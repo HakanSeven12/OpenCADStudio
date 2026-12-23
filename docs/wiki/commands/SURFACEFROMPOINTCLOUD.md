@@ -1,6 +1,6 @@
 ---
 summary: Creates a TIN surface from the points of attached point clouds, a whole cloud or the part inside a window, polygon or closed polyline.
-related: CREATESURFACE, POINTCLOUDATTACH, CREATESURFACEGRIDFROMDEM
+related: CREATESURFACE, POINTCLOUDATTACH, CREATESURFACEGRIDFROMDEM, POINTCLOUDCLASSIFY
 ---
 
 ## Usage
@@ -11,7 +11,7 @@ related: CREATESURFACE, POINTCLOUDATTACH, CREATESURFACEGRIDFROMDEM
 2. The **Create TIN Surface from Point Cloud** window opens with the points found:
    - **Information**: the surface's name (its button opens the name template), description, style and render material. The surface layer is shown.
    - **Point Cloud Selection**: one row per selection with the cloud's name, the points selected, the percentage to import and the **Distance Between Points**. Type a larger distance to thin the points. **Add point cloud** and **Add area** add more selections; **Remove** drops the selected row.
-   - **Non-Ground Point Filtering**: only **No filter** is available.
+   - **Non-Ground Point Filtering**: **No filter** keeps every point. **Ground points only** keeps only the ground points (class 2); it is available when the clouds have classes, found by [`POINTCLOUDCLASSIFY`](POINTCLOUDCLASSIFY-Command). Planar average and Kriging are shown but not available.
 3. Press **OK**.
 
 ## Notes

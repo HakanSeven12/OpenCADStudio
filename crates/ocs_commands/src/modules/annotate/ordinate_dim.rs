@@ -72,7 +72,8 @@ impl OrdinateDimCommand {
 
     fn build_dimension(&self, feature: DVec3, point: DVec3) -> EntityType {
         let feature = self.plane.to_local(feature);
-        let point = self.plane.to_local(point);
+        // The leader stays level with the feature, whatever height the pick had.
+        let point = self.plane.to_local(point).with_z(feature.z);
         let is_x = match self.datum_mode {
             DatumMode::Automatic => is_x_type(feature, point),
             DatumMode::X => true,
@@ -239,7 +240,7 @@ impl CadCommand for OrdinateDimCommand {
             _ => return None,
         };
         let feature = self.plane.to_local(feature);
-        let pt = self.plane.to_local(pt);
+        let pt = self.plane.to_local(pt).with_z(feature.z);
         let is_x = match self.datum_mode {
             DatumMode::Automatic => is_x_type(feature, pt),
             DatumMode::X => true,

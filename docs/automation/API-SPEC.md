@@ -482,14 +482,14 @@ REST: `POST /blocks`, `DELETE /blocks/{name}` (add `?force=true` to erase the re
 The `page_setup` read object contains `initialized`, `paper`,
 `paper_width_mm`, `paper_height_mm`, `rotation` (0/90/180/270 degrees),
 `orientation`, `scale:{numerator,denominator,fit}`, `center`, `plot_style`,
-`area`, `view`, `window`, `offset_x`, and `offset_y`. `window` is
+`transparency`, `area`, `view`, `window`, `offset_x`, and `offset_y`. `window` is
 `[x0,y0,x1,y1]` for a window plot and `null` otherwise.
 
 `page_setup_set` retains its compatible request shape: `layout`, `paper`
 (catalog name), `orientation` (`portrait`/`landscape`), `fit:true` or
 `scale:"1:100"`, `center`, `offset_x`/`offset_y` (finite millimetre values),
 `area` (`extents`/`display`/`limits`/`layout`/`window`),
-`window:[x0,y0,x1,y1]`, and `plot_style`. Explicit fields win; every omitted
+`window:[x0,y0,x1,y1]`, `plot_style`, and `transparency`. Explicit fields win; every omitted
 field keeps its stored value, so an orientation-only update preserves paper,
 scale, offsets, area, and all other settings. Orientation is the effective sheet
 orientation: a natively landscape medium uses rotation 0 for landscape and a
@@ -669,7 +669,9 @@ for the mutations.
 | `run` | Execute one command line headlessly (`"cmd":"LINE 0,0 10,10"` — command name + space-separated prompt answers; points `x,y[,z]`, options by displayed token). Response `status` is `completed` or `waiting_input`. Requires `document_id`. Words a one-shot command leaves start the next command (`REGEN CIRCLE 0,0 5`); with `"chain": false` only the first command runs and the rest is reported in `unconsumed`. |
 | `start` / `input` | Interactive dialog: `start` opens a command, `state.command.accepts` lists the valid input kinds (`text`, `token`, `point`, `entity`, `structure`, `selection`, `enter`), `input` feeds one. |
 | `cancel` | Aborts the running command — or retracts this client's own pending pick (§6.12). A command another client holds is refused with `command_busy` unless the request carries `"force":true`; `state.command_owner_client_id` names the holder (null when the user holds it). |
-| `batch` | `steps[]` — sequential ops (≤ 64) where each step sees the previous step's state; stops at the first failure and reports `completed_steps` / `next_step`. |
+| `batch` | `steps[]` — sequential ops (≤ 64) where each step sees the previous step's state; stops at the first failure and reports `completed_steps` / `next_step`. With `"atomic":true` (optional `"label"`) the steps run inside one held transaction: one undo step on success, rolled back leaving no trace on any step or assertion failure (`rolled_back`, commit result under `transaction`); interactive, document-replacing and file-writing steps are refused. `"require"` assertions gate the first step, `"expect"` assertions gate completion (before the commit), and a step may carry its own `"expect"`; each assertion is `{check?, path?, <one operator>: expected}` - see the batch-bindings guide. |
+| `tx_begin` / `tx_commit` / `tx_rollback` | Held transaction on the active document: edits between begin and commit form one undo step; rollback restores the begin state with no undo entry. One transaction at a time, owned by its client (`transaction_busy`); the id is the begin `request_id` (`transaction_mismatch` on a wrong id); auto-rolls-back after 10 minutes or on user interaction at the screen. |
+| `checkpoint_save` / `checkpoint_restore` / `checkpoint_discard` / `checkpoint_list` | Named marks on the active document's undo stream (at most 32): restore moves along undo/redo to the mark and fails `stale_checkpoint` when it was trimmed or branched away; the read also reports undo/redo depths and any open transaction. |
 | `select` | Change the current selection (`handles`, `clear`, filters). |
 | `events` | Cursor-paged event stream (command lifecycle, document and selection changes, 128-event ring, `resync` flag). Polling by design. |
 | `history` | Command-line history (also the person's view of what clients did — see §6.12). |

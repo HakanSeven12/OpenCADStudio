@@ -93,6 +93,12 @@ impl OpenCADStudio {
         out
     }
 
+    /// POINTCLOUDSTYLIZE's result, for the tests of other commands.
+    #[cfg(test)]
+    pub(in crate::app) fn stylize_point_clouds_for_test(&mut self, i: usize, handles: &[document::Handle], stylization: i16) {
+        self.stylize_point_clouds(i, handles, stylization);
+    }
+
     /// POINTCLOUDSTYLIZE's result: the clouds that carry the data take the
     /// stylization (one undo step); the rest are named.
     fn stylize_point_clouds(&mut self, i: usize, handles: &[document::Handle], stylization: i16) {
@@ -108,10 +114,17 @@ impl OpenCADStudio {
             let document::entities::ExtendedEntityData::PointCloudEx(data) = &extended.data else {
                 continue;
             };
-            let cloud = crate::scene::model::point_cloud::resolve_source(document, data)
-                .and_then(|path| crate::scene::model::point_cloud::cached(&path));
+            let source = crate::scene::model::point_cloud::resolve_source(document, data);
+            let cloud = source
+                .as_ref()
+                .and_then(|path| crate::scene::model::point_cloud::cached(path));
             let supported = match (stylization, &cloud) {
-                (6, _) => false,
+                // Classification needs classes: found by POINTCLOUDCLASSIFY.
+                (6, None) => false,
+                (6, Some(c)) => source.as_ref().is_some_and(|path| {
+                    crate::scene::model::point_cloud::classes::get(path, c.positions.len())
+                        .is_some()
+                }),
                 (_, None) => true,
                 (1, Some(c)) => c.has_rgb,
                 (5, Some(c)) => c.has_intensity,

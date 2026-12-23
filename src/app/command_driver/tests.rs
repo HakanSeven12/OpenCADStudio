@@ -2,6 +2,10 @@
 #[path = "trim_hatch_tests.rs"]
 mod trim_hatch_tests;
 
+#[cfg(test)]
+#[path = "unsuitable_pick_tests.rs"]
+mod unsuitable_pick_tests;
+
 use super::*;
 use crate::ui::window::block_definition::BlockDefMsg;
 
@@ -113,6 +117,12 @@ mod parametric_constraint_undo_tests;
 
 #[cfg(test)]
 mod offset_appearance_tests;
+
+#[cfg(test)]
+mod last_object_tests;
+
+#[cfg(test)]
+mod paste_block_undo_tests;
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod delobj_tests {
@@ -4142,6 +4152,81 @@ mod refclose_command_tests {
             .collect();
         assert_eq!(model, ["Insert"], "nothing but the reference stays in model space");
     }
+
+    #[test]
+    fn refclose_brings_a_new_annotative_objects_scales_into_the_definition() {
+        // An annotative object drawn during REFEDIT keeps each scale's copy
+        // in world space; REFCLOSE must bring them into the definition with
+        // the object, or that scale draws it far from the block (#5414).
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        app.tabs[i].scene.define_block_raw(
+            "PANEL",
+            Vector3::ZERO,
+            vec![EntityType::Line(Line::from_points(
+                Vector3::ZERO,
+                Vector3::new(10.0, 0.0, 0.0),
+            ))],
+        );
+        let reference = app.tabs[i]
+            .scene
+            .session.document
+            .add_entity(EntityType::Insert(Insert::new(
+                "PANEL",
+                Vector3::new(1000.0, 500.0, 0.0),
+            )))
+            .unwrap();
+        app.tabs[i].scene.select_entity(reference, true);
+        let _ = app.run_command_line("-REFEDIT");
+        let _ = app.feed_command(StepInput::Text("O".into()));
+        let _ = app.feed_command(StepInput::Enter);
+        let _ = app.feed_command(StepInput::Enter);
+        assert!(app.tabs[i].refedit_session.is_some());
+
+        let scales: Vec<_> = ["1:1", "1:2"]
+            .iter()
+            .map(|name| app.tabs[i].scene.scale_handle_ensuring(name).unwrap())
+            .collect();
+        let document = &mut app.tabs[i].scene.session.document;
+        let text = document
+            .add_entity(EntityType::Text(document::entities::Text::with_value(
+                "A",
+                Vector3::new(1005.0, 500.0, 0.0),
+            )))
+            .unwrap();
+        for scale in &scales {
+            assert!(crate::scene::annotative::create_annotation_context(document, text, *scale));
+        }
+        crate::scene::annotative::set_entity_annotative(document, text, true);
+
+        let _ = app.run_command_line("REFCLOSE");
+        let _ = app.feed_command(StepInput::Enter);
+        assert!(app.tabs[i].refedit_session.is_none(), "the session closed");
+
+        let document = &app.tabs[i].scene.session.document;
+        let saved = document
+            .block_records
+            .get("PANEL")
+            .unwrap()
+            .entity_handles
+            .iter()
+            .filter_map(|h| document.get_entity(*h))
+            .find(|e| matches!(e, EntityType::Text(_)))
+            .expect("the text was saved to the definition");
+        for scale in scales {
+            let shown =
+                crate::scene::annotative::entity_for_annotation_context(document, saved, Some(scale));
+            let EntityType::Text(shown) = shown.as_ref() else {
+                panic!("a text stays a text");
+            };
+            let at = shown.insertion_point;
+            assert!(
+                (at.x - 5.0).abs() < 1e-6 && at.y.abs() < 1e-6,
+                "scale {scale:?} draws the text at {at:?}, not at the block's 5,0"
+            );
+        }
+    }
 }
 
 
@@ -4622,6 +4707,42 @@ mod drafting_settings_command_tests {
 mod dash_hatch_alias_tests {
     use super::super::*;
 
+    /// -MTEXT reads its lines on the command line and saves the text without
+    /// opening the editor, as one undo step; MTEXT still opens the editor.
+    #[test]
+    fn dash_mtext_reads_the_text_on_the_command_line() {
+        let texts = |app: &OpenCADStudio| -> Vec<(String, f64)> {
+            app.tabs[app.active_tab]
+                .scene
+                .session
+                .document
+                .entities()
+                .filter_map(|entity| match entity {
+                    document::EntityType::MText(text) => {
+                        Some((text.value.clone(), text.rectangle_width))
+                    },
+                    _ => None,
+                })
+                .collect()
+        };
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        let _ = app.run_command_line(r#"-MTEXT 0,0 20,10 "Hello world" "second line" """#);
+        assert_eq!(texts(&app), [("Hello world\\Psecond line".to_string(), 20.0)]);
+        assert!(app.mtext_editor.is_none());
+        assert!(app.tabs[app.active_tab].active_cmd.is_none());
+        app.undo_active_tab();
+        assert!(texts(&app).is_empty(), "one undo step");
+
+        // No text: nothing is drawn.
+        let _ = app.run_command_line(r#"-MTEXT 0,0 W 30 """#);
+        assert!(texts(&app).is_empty());
+        assert!(app.mtext_editor.is_none());
+
+        let _ = app.run_command_line("MTEXT 0,0 20,10");
+        assert!(app.mtext_editor.is_some());
+    }
+
     #[test]
     fn dash_hatch_starts_the_hatch_command() {
         let mut app = OpenCADStudio::new_for_test();
@@ -4638,6 +4759,28 @@ mod dash_hatch_alias_tests {
             "{}",
             command.prompt()
         );
+    }
+
+    /// Without a closed boundary a script or a headless session gets the
+    /// message, not a window nobody is there to close.
+    #[test]
+    fn a_missed_boundary_opens_no_window_when_nobody_can_close_it() {
+        for (headless, script) in [(true, false), (false, true), (false, false)] {
+            let mut app = OpenCADStudio::new_for_test();
+            let _ = app.automation_op(r#"{"op":"new"}"#);
+            app.lifecycle.headless = headless;
+            app.scripts.script_running = script;
+            app.hatch_boundary_missed(String::new());
+            let window = Some(crate::app::ModalKind::HatchBoundaryWarning);
+            let attended = !headless && !script;
+            assert_eq!(app.active_modal == window, attended, "{headless} {script}");
+            assert_eq!(
+                app.command_line
+                    .history_plain_text()
+                    .contains(&crate::tr!("hatch-cmd", "no-valid-boundary")),
+                !attended,
+            );
+        }
     }
 }
 
@@ -4666,5 +4809,845 @@ mod dash_text_alias_tests {
                 .unwrap_or_else(|| panic!("{cmd} did not start a command"));
             assert!(active.prompt().contains(prompt), "{cmd}: {}", active.prompt());
         }
+    }
+}
+
+// An edit that splits an object keeps the object: its handle, and with it its
+// groups, dimensions and hatches.
+mod edits_keep_the_object_tests {
+    use super::super::*;
+    use document::EntityType;
+
+    fn drawing(lines: &[&str]) -> (OpenCADStudio, Vec<Handle>) {
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        for line in lines {
+            let _ = app.run_command_line(line);
+            assert!(app.command_line.last_error.is_none(), "{line}: {:?}", app.command_line.last_error);
+        }
+        let handles = app.tabs[app.active_tab]
+            .scene
+            .session.document
+            .entities()
+            .map(|entity| entity.common().handle)
+            .collect();
+        (app, handles)
+    }
+
+    fn entity(app: &OpenCADStudio, handle: Handle) -> &EntityType {
+        app.tabs[app.active_tab]
+            .scene
+            .session.document
+            .get_entity(handle)
+            .expect("the edited object is still there")
+    }
+
+    fn start(app: &mut OpenCADStudio, command: &str) {
+        let task = app.dispatch_command(command);
+        app.drive_headless_task(task).unwrap();
+    }
+
+    fn pick(app: &mut OpenCADStudio, handle: Handle, x: f64, y: f64) {
+        let _ = app.feed_command(StepInput::EntityPick(handle, glam::DVec3::new(x, y, 0.0)));
+    }
+
+    #[test]
+    fn fillet_keeps_both_lines() {
+        let (mut app, h) = drawing(&["LINE 0,0 100,0 \"\"", "LINE 0,0 0,100 \"\""]);
+        start(&mut app, "FILLET");
+        let _ = app.feed_active_cmd("R");
+        let _ = app.feed_active_cmd("10");
+        pick(&mut app, h[0], 50.0, 0.0);
+        pick(&mut app, h[1], 0.0, 50.0);
+        for handle in [h[0], h[1]] {
+            let EntityType::Line(line) = entity(&app, handle) else {
+                panic!("a line stays a line");
+            };
+            let length = (line.end.x - line.start.x).hypot(line.end.y - line.start.y);
+            assert!((length - 90.0).abs() < 1e-6, "{length}");
+        }
+    }
+
+    #[test]
+    fn a_polyline_cut_in_two_stays_as_one_of_the_pieces() {
+        let (mut app, h) = drawing(&[
+            "PLINE 0,0 100,0 100,50 \"\"",
+            "LINE 40,-10 40,10 \"\"",
+            "LINE 60,-10 60,10 \"\"",
+        ]);
+        let i = app.active_tab;
+        app.tabs[i].scene.select_entity(h[1], false);
+        app.tabs[i].scene.select_entity(h[2], false);
+        start(&mut app, "TRIM");
+        pick(&mut app, h[0], 50.0, 0.0);
+        assert!(matches!(entity(&app, h[0]), EntityType::LwPolyline(_)));
+        assert_eq!(app.tabs[i].scene.session.document.entities().count(), 4);
+    }
+
+    #[test]
+    fn join_keeps_the_first_object_and_splinefit_its_layer() {
+        let (mut app, h) = drawing(&["LINE 0,0 10,0 \"\"", "LINE 10,0 20,0 \"\""]);
+        let _ = app.handle_join_entities(vec![h[0], h[1]]);
+        assert!(matches!(entity(&app, h[0]), EntityType::Line(line) if line.length() == 20.0));
+        let i = app.active_tab;
+        assert_eq!(app.tabs[i].scene.session.document.entities().count(), 1);
+        app.undo_active_tab();
+        assert_eq!(app.tabs[i].scene.session.document.entities().count(), 2);
+
+        let (mut app, h) = drawing(&["-LAYER M Walls \"\"", "PLINE 0,0 10,0 20,10 \"\""]);
+        let i = app.active_tab;
+        app.tabs[i].scene.select_entity(h[0], true);
+        start(&mut app, "SPLINEFIT");
+        let mut entities = app.tabs[i].scene.session.document.entities();
+        let spline = entities.next().expect("the spline");
+        assert!(matches!(spline, EntityType::Spline(_)));
+        assert_eq!(spline.common().layer, "Walls");
+        assert!(entities.next().is_none());
+    }
+}
+
+#[cfg(test)]
+mod impossible_value_tests {
+    use super::super::*;
+
+    fn drawing(setup: &[&str]) -> OpenCADStudio {
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        for line in setup {
+            let _ = app.run_command_line(line);
+        }
+        app
+    }
+
+    fn count(app: &OpenCADStudio) -> usize {
+        app.tabs[app.active_tab].scene.session.document.entities().count()
+    }
+
+    /// A size no object can have is refused with a message. The rest of the
+    /// line does not run, so the closing Enter draws no default either.
+    #[test]
+    fn a_refused_value_ends_the_line_and_draws_nothing() {
+        for line in [
+            "CIRCLE 0,0 0",
+            "CIRCLE 0,0 -3",
+            "CIRCLE 0,0 abc",
+            "CIRCLE 0,0 D 0",
+            "POLYGON 2 0,0 I 5",
+            "POLYGON 2000 0,0 I 5",
+            "POLYGON 6 0,0 I 0",
+            "POLYGON 6 0,0 I -5",
+            "DONUT -1 5 0,0",
+            "PLINE 0,0 W -1",
+            "OFFSET 0",
+            "OFFSET -3",
+            "BOX 0,0 C 0",
+            "BOX 0,0 L 0",
+            "BOX 0,0 5,5 0",
+            "SPHERE 0,0 0",
+            "SPHERE 0,0 -3",
+            "SPHERE 0,0 D 0",
+            "CYLINDER 0,0 0",
+            "CYLINDER 0,0 -3",
+            "CYLINDER 0,0 3 0",
+            "CONE 0,0 0",
+            "CONE 0,0 -3",
+            "TORUS 0,0 0",
+            "TORUS 0,0 5 -1",
+            "PYRAMID 0,0 0",
+            "PYRAMID S 2",
+            "DIMLINEAR 0,0 10,0 R abc",
+            "DIMLINEAR 0,0 10,0 A abc",
+        ] {
+            let mut app = drawing(&[]);
+            let before = count(&app);
+            let errors = app.command_line.error_revision;
+            let _ = app.run_command_line(line);
+            assert_ne!(app.command_line.error_revision, errors, "{line} says why");
+            assert_eq!(count(&app), before, "{line} draws nothing");
+            assert!(
+                app.tabs[app.active_tab].active_cmd.is_none(),
+                "{line} leaves no command open"
+            );
+        }
+    }
+
+    /// What a line drew before the refused value stays.
+    #[test]
+    fn a_refused_arc_angle_keeps_the_segments_before_it() {
+        let mut app = drawing(&[]);
+        let errors = app.command_line.error_revision;
+        let _ = app.run_command_line("PLINE 0,0 10,0 A A 0");
+        assert_ne!(app.command_line.error_revision, errors);
+        assert!(app.tabs[app.active_tab].active_cmd.is_none());
+        let drawn: Vec<_> = app.tabs[app.active_tab]
+            .scene
+            .session
+            .document
+            .entities()
+            .filter_map(|entity| match entity {
+                document::EntityType::LwPolyline(pline) => Some(pline.vertices.len()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(drawn, [2]);
+    }
+
+    /// A radius or chord that joins nothing ends ARC without an arc.
+    #[test]
+    fn arc_refuses_values_that_give_no_arc() {
+        for line in [
+            "ARC 0,0 E 10,0 R 1",
+            "ARC 0,0 E 10,0 R 0",
+            "ARC C 0,0 5,0 L 100",
+            "ARC C 0,0 5,0 L 0",
+        ] {
+            let mut app = drawing(&[]);
+            let before = count(&app);
+            let _ = app.run_command_line(line);
+            assert_eq!(count(&app), before, "{line} draws nothing");
+            assert!(app.tabs[app.active_tab].active_cmd.is_none(), "{line}");
+        }
+    }
+
+    /// Typed step by step, the prompt stays and takes a good value next.
+    #[test]
+    fn the_prompt_stays_after_a_refused_value() {
+        let mut app = drawing(&[]);
+        let before = count(&app);
+        let task = app.dispatch_command("CIRCLE");
+        app.drive_headless_task(task).unwrap();
+        for word in ["0,0", "-3", "abc", "0"] {
+            let _ = app.feed_active_cmd(word);
+            assert!(app.tabs[app.active_tab].active_cmd.is_some(), "{word}");
+            assert_eq!(count(&app), before, "{word}");
+        }
+        let _ = app.feed_active_cmd("3");
+        assert_eq!(count(&app), before + 1);
+    }
+
+    /// The same for commands that work on an object.
+    #[test]
+    fn divide_and_measure_refuse_impossible_answers() {
+        for (command, value) in [("DIVIDE", "1"), ("DIVIDE", "0"), ("MEASURE", "0"), ("MEASURE", "-2")] {
+            let mut app = drawing(&["LINE 0,0 10,0"]);
+            let line = app.tabs[app.active_tab]
+                .scene
+                .session
+                .document
+                .entities()
+                .next()
+                .unwrap()
+                .common()
+                .handle;
+            let line = &format!("{command} 0x{:X} {value}", line.value());
+            let before = count(&app);
+            let errors = app.command_line.error_revision;
+            let _ = app.run_command_line(line);
+            assert_ne!(app.command_line.error_revision, errors, "{line} says why");
+            assert_eq!(count(&app), before, "{line} adds nothing");
+        }
+    }
+
+    /// SCALE by nothing or less leaves the object as it was.
+    #[test]
+    fn scale_refuses_impossible_factors() {
+        for value in ["0", "-3", "R 0", "R -3", "R 2 0"] {
+            let mut app = drawing(&["CIRCLE 0,0 2"]);
+            let circle = |app: &OpenCADStudio| {
+                app.tabs[app.active_tab]
+                    .scene
+                    .session
+                    .document
+                    .entities()
+                    .find_map(|e| match e {
+                        document::EntityType::Circle(c) => Some((c.common.handle, c.radius)),
+                        _ => None,
+                    })
+                    .unwrap()
+            };
+            let (handle, _) = circle(&app);
+            let errors = app.command_line.error_revision;
+            let line = format!("SCALE 0x{:X} \"\" 0,0 {value}", handle.value());
+            let _ = app.run_command_line(&line);
+            assert_ne!(app.command_line.error_revision, errors, "{line} says why");
+            assert_eq!(circle(&app).1, 2.0, "{line}");
+        }
+    }
+
+    /// A point more than the command asks for does not undo the rest.
+    #[test]
+    fn a_surplus_point_stops_nothing() {
+        let mut app = drawing(&[]);
+        let before = count(&app);
+        let _ = app.run_command_line("CIRCLE 0,0 D 4 9,9");
+        assert_eq!(count(&app), before + 1);
+    }
+
+    /// Good values still work on one line.
+    #[test]
+    fn possible_values_still_draw() {
+        for line in [
+            "CIRCLE 0,0 3",
+            "CIRCLE 0,0 D 4",
+            "POLYGON 6 0,0 I 5",
+            "DONUT 0 5 0,0",
+            "PLINE 0,0 W 1 2 10,0",
+            "RECTANG 0,0 10,5",
+        ] {
+            let mut app = drawing(&[]);
+            let before = count(&app);
+            let _ = app.run_command_line(line);
+            assert_eq!(count(&app), before + 1, "{line}: {}", app.command_line.history_plain_text());
+        }
+    }
+}
+
+#[cfg(test)]
+mod dialog_verb_line_tests {
+    use super::super::*;
+
+    /// BLOCK, INSERT and TABLE open a window or palette by themselves; with
+    /// values on the line they are the command line forms.
+    #[test]
+    fn values_after_a_dialog_verb_go_to_its_command_line_form() {
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let run = |app: &mut OpenCADStudio, cmd: &str| {
+            let reply = app.automation_op(&serde_json::json!({"op":"run","cmd":cmd}).to_string());
+            assert!(app.active_modal.is_none(), "{cmd}: {reply:?}");
+            let i = app.active_tab;
+            assert!(app.tabs[i].active_cmd.is_none(), "{cmd}: {reply:?}");
+        };
+        run(&mut app, "CIRCLE 0,0 5");
+        run(&mut app, "BLOCK Hole 0,0 ALL \"\"");
+        run(&mut app, "INSERT Hole 40,20 1 1 0");
+        run(&mut app, "_.insert Hole 60,20 1 1 0");
+        run(&mut app, "TABLE 3 4 90,-5");
+        let i = app.active_tab;
+        let document = &app.tabs[i].scene.session.document;
+        let at = |x: f64| {
+            document.entities().any(|entity| {
+                matches!(entity, document::EntityType::Insert(insert)
+                    if (insert.insert_point.x - x).abs() < 1e-9 && insert.insert_point.y == 20.0)
+            })
+        };
+        assert!(at(40.0) && at(60.0));
+        assert!(document
+            .entities()
+            .any(|entity| matches!(entity, document::EntityType::Table(_))));
+        // Without values the verb still opens its window.
+        let _ = app.run_command_line("BLOCK");
+        assert_eq!(app.active_modal, Some(crate::app::ModalKind::BlockDefinition));
+    }
+}
+
+#[cfg(test)]
+mod derived_object_appearance_tests {
+    use super::*;
+    use document::types::{Color, LineWeight};
+
+    /// Run `command` on two red, heavy lines of layer SOURCE while the current
+    /// properties are ByLayer on layer OTHER, and check the object it adds.
+    fn new_object_looks_like_the_lines(command: &str, options: &[&str]) {
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        for line in ["-LAYER Make SOURCE \"\"", "LINE 0,0 40,0", "LINE 50,10 50,60"] {
+            let _ = app.run_command_line(line);
+        }
+        let i = app.active_tab;
+        let handles: Vec<Handle> = app.tabs[i]
+            .scene
+            .session
+            .document
+            .entities()
+            .map(|entity| entity.common().handle)
+            .collect();
+        assert_eq!(handles.len(), 2);
+        for &handle in &handles {
+            let entity = app.tabs[i]
+                .scene
+                .session
+                .document
+                .get_entity_mut(handle)
+                .unwrap();
+            entity.common_mut().color = Color::Index(1);
+            entity.common_mut().line_weight = LineWeight::from_value(50);
+        }
+        let _ = app.run_command_line("-LAYER Make OTHER \"\"");
+
+        let task = app.dispatch_command(command);
+        app.drive_headless_task(task).unwrap();
+        for option in options {
+            let _ = app.feed_active_cmd(option);
+        }
+        for (handle, point) in [
+            (handles[0], glam::DVec3::new(35.0, 0.0, 0.0)),
+            (handles[1], glam::DVec3::new(50.0, 15.0, 0.0)),
+        ] {
+            let _ = app.feed_command(crate::command::StepInput::EntityPick(handle, point));
+        }
+
+        let added: Vec<_> = app.tabs[i]
+            .scene
+            .session
+            .document
+            .entities()
+            .filter(|entity| !handles.contains(&entity.common().handle))
+            .map(|entity| {
+                let common = entity.common();
+                (common.layer.clone(), common.color, common.line_weight)
+            })
+            .collect();
+        assert_eq!(
+            added,
+            [(
+                "SOURCE".to_string(),
+                Color::Index(1),
+                LineWeight::from_value(50)
+            )],
+            "{command}"
+        );
+    }
+
+    #[test]
+    fn a_no_trim_fillet_arc_looks_like_its_line() {
+        new_object_looks_like_the_lines("FILLET", &["R", "5", "T", "N"]);
+    }
+
+    #[test]
+    fn a_no_trim_chamfer_line_looks_like_its_line() {
+        new_object_looks_like_the_lines("CHAMFER", &["D", "5", "5", "T", "N"]);
+    }
+
+    #[test]
+    fn a_blend_spline_looks_like_its_first_curve() {
+        new_object_looks_like_the_lines("BLEND", &[]);
+    }
+}
+
+mod gathered_selection_tests {
+    use super::super::*;
+
+    fn two_circles() -> OpenCADStudio {
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        for line in ["CIRCLE 0,0 5", "CIRCLE 30,0 5"] {
+            let _ = app.run_command_line(line);
+        }
+        app
+    }
+
+    fn selected(app: &OpenCADStudio) -> usize {
+        app.tabs[app.active_tab].scene.session.selection_set.selected.len()
+    }
+
+    // The set a command asked for is its own: the next command must not find it.
+    #[test]
+    fn a_command_that_asked_for_its_objects_leaves_none_selected() {
+        for line in [
+            "LIST L \"\"",
+            "CHPROP L \"\" C 1",
+            "DRAWORDER L \"\" F",
+            "SETBYLAYER L \"\" Y Y",
+            "REVERSE L \"\"",
+            "FLATTEN L \"\"",
+            "COPYCLIP L \"\"",
+            "HYPERLINK L \"\" https://example.com",
+        ] {
+            let mut app = two_circles();
+            let _ = app.run_command_line(line);
+            assert!(app.tabs[app.active_tab].active_cmd.is_none(), "{line}");
+            assert_eq!(selected(&app), 0, "{line}");
+        }
+    }
+
+    #[test]
+    fn the_next_command_works_on_the_object_it_is_given() {
+        let mut app = two_circles();
+        let _ = app.run_command_line("LIST L \"\"");
+        let _ = app.run_command_line("ERASE 5,0 \"\"");
+        let i = app.active_tab;
+        let left: Vec<f64> = app.tabs[i]
+            .scene
+            .session
+            .document
+            .entities()
+            .filter_map(|e| match e {
+                document::EntityType::Circle(c) => Some(c.center.x),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(left, [30.0], "{}", app.command_line.history_plain_text());
+        // Previous still brings the last set back.
+        let _ = app.run_command_line("LIST ALL \"\"");
+        let _ = app.run_command_line("ERASE P \"\"");
+        assert_eq!(app.tabs[i].scene.session.document.entities().count(), 0);
+    }
+
+    #[test]
+    fn select_leaves_its_objects_selected() {
+        let mut app = two_circles();
+        let _ = app.run_command_line("SELECT ALL \"\"");
+        assert_eq!(selected(&app), 2);
+        // A set selected before the command stays as it was.
+        let _ = app.run_command_line("LIST");
+        assert_eq!(selected(&app), 2);
+    }
+}
+
+#[cfg(test)]
+mod box_corner_height_tests {
+    use super::super::*;
+
+    fn box_bounds(line: &str) -> Option<[f64; 6]> {
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        let _ = app.run_command_line(line);
+        let found = app.automation_op(r#"{"op":"query","detail":"full"}"#);
+        let bounds = &found["entities"].as_array().expect("entities").first()?["bounds"];
+        let value = |end: &str, k: usize| (bounds[end][k].as_f64().unwrap() * 1000.0).round() / 1000.0;
+        Some([
+            value("min", 0),
+            value("min", 1),
+            value("min", 2),
+            value("max", 0),
+            value("max", 1),
+            value("max", 2),
+        ])
+    }
+
+    #[test]
+    fn two_corners_at_different_heights_span_the_box() {
+        assert_eq!(box_bounds("BOX 0,0,0 10,8,5"), Some([0.0, 0.0, 0.0, 10.0, 8.0, 5.0]));
+        assert_eq!(box_bounds("BOX 0,0,0 10,8,-5"), Some([0.0, 0.0, -5.0, 10.0, 8.0, 0.0]));
+    }
+
+    #[test]
+    fn corners_at_one_height_still_ask_for_the_height() {
+        assert_eq!(box_bounds("BOX 0,0 10,8 5"), Some([0.0, 0.0, 0.0, 10.0, 8.0, 5.0]));
+        assert_eq!(box_bounds("BOX 0,0,2 10,8,2 5"), Some([0.0, 0.0, 2.0, 10.0, 8.0, 7.0]));
+    }
+}
+
+#[cfg(test)]
+mod array_base_point_tests {
+    use super::super::*;
+
+    #[test]
+    fn the_base_point_of_a_rectangular_array_is_asked_for_and_reads_as_a_point() {
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        let _ = app.run_command_line("CIRCLE 5,5 1");
+        let i = app.active_tab;
+        let circle = app.tabs[i].scene.session.document.entities().next().unwrap().common().handle;
+        app.tabs[i].scene.select_entity(circle, true);
+        let task = app.dispatch_command("ARRAYRECT");
+        app.drive_headless_task(task).unwrap();
+        let prompt = |app: &OpenCADStudio| app.tabs[i].active_cmd.as_ref().expect("still asking").prompt();
+        let rows = prompt(&app);
+
+        let _ = app.feed_active_cmd("B");
+        assert!(prompt(&app).contains("base point"), "{}", prompt(&app));
+        let _ = app.feed_command(StepInput::Enter);
+        assert_eq!(prompt(&app), rows, "Enter goes back to the row count");
+
+        // A point, not a list of plain numbers: feet and inches are read too.
+        let _ = app.feed_active_cmd("B");
+        let _ = app.feed_active_cmd("1',2'");
+        assert_eq!(prompt(&app), rows);
+        for value in ["2", "2", "10", "10"] {
+            let _ = app.feed_active_cmd(value);
+        }
+        assert!(app.tabs[i].active_cmd.is_none(), "{}", app.command_line.history_plain_text());
+    }
+}
+
+#[cfg(test)]
+mod typed_point_picks_drawn_objects_tests {
+    use super::super::*;
+
+    fn left_after(lines: &[&str]) -> (usize, String) {
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        for line in lines {
+            let _ = app.run_command_line(line);
+        }
+        // The lines of a table's picture sit in a block of their own.
+        let scene = &app.tabs[app.active_tab].scene;
+        let space = scene.model_space_block_handle();
+        let left = scene
+            .session
+            .document
+            .entities()
+            .filter(|entity| entity.common().owner_handle == space)
+            .count();
+        (left, app.command_line.history_plain_text())
+    }
+
+    #[test]
+    fn a_point_on_what_an_object_draws_selects_it() {
+        for lines in [
+            &["BOX 0,0 10,10 5", "ERASE 5,0 \"\""][..],
+            &["CIRCLE 0,0 5", "REGION L \"\"", "ERASE 5,0 \"\""],
+            &["SOLID 0,0 10,0 0,10 10,10 \"\"", "ERASE 5,0 \"\""],
+            &["3DFACE 0,0 10,0 10,10 0,10 \"\"", "ERASE 5,0 \"\""],
+            &["MLINE J Z S 1 0,0 10,0 \"\"", "ERASE 5,0.5 \"\""],
+            &["WIPEOUT 0,0 10,0 10,10 \"\"", "ERASE 5,0 \"\""],
+            &["TABLE 2 2 0,0", "ERASE 0,0 \"\""],
+            &["HELIX 0,0 10 10 T 3 30", "ERASE 10,0 \"\""],
+            &["HELIX 0,0 10 10 T 3 30", "ERASE 0,10 \"\""],
+            // Splines out of plane.
+            &["SPLINE 0,0,0 20,10,5 40,-10,20 60,0,0 \"\" \"\" \"\"", "ERASE 0,0 \"\""],
+            &["SPLINE 0,0,0 20,10,5 40,-10,20 60,0,0 \"\" \"\" \"\"", "ERASE 20,10 \"\""],
+            // On the band, off the centre line.
+            &["PLINE 0,0 W 4 4 50,0 \"\"", "ERASE 25,1.5 \"\""],
+            &["DONUT 5 10 0,0 \"\"", "ERASE 4.5,0 \"\""],
+            &["-ATTDEF \"\" TAG prompt val 0,0 2 0", "ERASE 1,1 \"\""],
+        ] {
+            let (left, said) = left_after(lines);
+            assert_eq!(left, 0, "{lines:?}: {said}");
+        }
+    }
+
+    /// A miss would leave the path prompt without a word.
+    #[test]
+    fn sweep_takes_a_typed_point_on_a_helix() {
+        let (volume, said) =
+            volume_after(&["CIRCLE 150,0 1", "HELIX 0,0 10 10 T 3 30", "SWEEP 151,0 \"\" 10,0"]);
+        // The circle's area times the length of three turns, about 191.
+        let length = (3.0 * std::f64::consts::TAU * 10.0_f64).hypot(30.0);
+        assert!((volume / (std::f64::consts::PI * length) - 1.0).abs() < 0.02, "{volume}: {said}");
+    }
+
+    #[test]
+    fn a_point_inside_a_donut_hole_finds_nothing() {
+        let (left, _) = left_after(&["DONUT 5 10 0,0 \"\"", "ERASE 0,0 1,1 \"\""]);
+        assert_eq!(left, 1);
+    }
+
+    #[test]
+    fn a_point_beside_them_still_opens_a_window() {
+        let (left, _) = left_after(&["BOX 0,0 10,10 5", "ERASE -3,-3 12,12 \"\""]);
+        assert_eq!(left, 0, "the window takes the box");
+        let (left, _) = left_after(&["BOX 0,0 10,10 5", "ERASE 20,20 30,30 \"\""]);
+        assert_eq!(left, 1, "an empty window takes nothing");
+    }
+
+    #[test]
+    fn a_command_ended_with_enter_is_not_reported_as_cancelled() {
+        let said = |lines: &[&str]| {
+            let mut app = OpenCADStudio::new_for_test();
+            app.automation_op(r#"{"op":"new"}"#);
+            for line in lines {
+                let task = app.run_command_line(line);
+                app.drive_headless_task(task).unwrap();
+            }
+            assert!(app.tabs[app.active_tab].active_cmd.is_none(), "{lines:?} has ended");
+            app.command_line.history_plain_text()
+        };
+        for lines in [
+            &["LINE 0,0 10,0 \"\""][..],
+            &["LINE 0,0 10,0 X"],
+            &["RAY 0,0 10,0 \"\""],
+            &["XLINE 0,0 10,0 \"\""],
+            &["LINE 0,0 10,0 \"\"", "LINE 5,-5 5,5 \"\"", "TRIM 9,0 \"\""],
+        ] {
+            assert!(!said(lines).contains("Command cancelled."), "{lines:?}: {}", said(lines));
+        }
+        // Nothing was drawn yet: still a cancellation.
+        assert!(said(&["LINE 0,0 \"\""]).contains("Command cancelled."));
+    }
+
+    #[test]
+    fn a_line_over_a_solid_is_still_found_first() {
+        let (left, _) = left_after(&["LINE 0,0 10,0 \"\"", "BOX 0,0 10,10 5", "ERASE 5,0 \"\""]);
+        assert_eq!(left, 1);
+    }
+    /// The solids after `lines`: handle, layer, colour and box of each.
+    fn solids_after(lines: &[&str]) -> Vec<(document::Handle, String, document::Color, [[f64; 3]; 2])> {
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        for line in lines {
+            let task = app.run_command_line(line);
+            app.drive_headless_task(task).unwrap();
+        }
+        let i = app.active_tab;
+        let found: Vec<_> = app.tabs[i]
+            .scene
+            .session
+            .document
+            .entities()
+            .filter(|entity| matches!(entity, document::EntityType::Solid3D(_)))
+            .map(|entity| (entity.common().handle, entity.common().layer.clone(), entity.common().color))
+            .collect();
+        found
+            .into_iter()
+            .map(|(handle, layer, color)| {
+                app.tabs[i].scene.restore_solid_models(&[handle]);
+                let body = &app.tabs[i].scene.models.solid_models[&handle];
+                let (low, high) = crate::scene::model::solid_model::extent(body).expect("an extent");
+                (handle, layer, color, [low, high])
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_3d_transforms_keep_the_solid_and_its_layer() {
+        let drawn = ["-LAYER N Walls S Walls \"\"", "COLOR 1", "BOX 0,0,0 10,20,0 30", "-LAYER S 0 \"\"", "COLOR BYLAYER"];
+        let after = |last: &str| solids_after(&[&drawn[..], &["SELECT ALL \"\"", last][..]].concat());
+        let near = |got: [[f64; 3]; 2], want: [[f64; 3]; 2]| {
+            got.iter().flatten().zip(want.iter().flatten()).all(|(a, b)| (a - b).abs() < 1e-6)
+        };
+        let before = solids_after(&drawn);
+        assert_eq!(before.len(), 1);
+        assert_eq!(before[0].1, "Walls");
+        assert_eq!(before[0].2, document::Color::Index(1));
+
+        for (line, extent) in [
+            // About X through the middle (5,10,15): Y and Z change places.
+            ("3DROTATE X 90", [[0.0, -5.0, 5.0], [10.0, 25.0, 25.0]]),
+            ("ROTATE3D 90", [[-5.0, 5.0, 0.0], [15.0, 15.0, 30.0]]),
+            // X goes to Y and Y to -X, from the origin to (100,0,0).
+            (
+                "3DALIGN 0 0 0 1 0 0 0 1 0 100 0 0 100 1 0 99 0 0",
+                [[80.0, 0.0, 0.0], [100.0, 10.0, 30.0]],
+            ),
+            (
+                "3DALIGN 0,0,0 1,0,0 0,1,0 100,0,0 100,1,0 99,0,0",
+                [[80.0, 0.0, 0.0], [100.0, 10.0, 30.0]],
+            ),
+        ] {
+            let solids = after(line);
+            assert_eq!(solids.len(), 1, "{line}");
+            assert_eq!(solids[0].0, before[0].0, "{line}: the same object");
+            assert_eq!(solids[0].1, "Walls", "{line}");
+            assert_eq!(solids[0].2, document::Color::Index(1), "{line}");
+            assert!(near(solids[0].3, extent), "{line}: {:?}", solids[0].3);
+        }
+
+        for axis in ["X", "Y", "Z"] {
+            let solids = after(&format!("3DMIRROR {axis}"));
+            assert_eq!(solids.len(), 2, "{axis}");
+            for (_, layer, color, extent) in &solids {
+                assert_eq!(layer, "Walls", "{axis}");
+                assert_eq!(*color, document::Color::Index(1), "{axis}");
+                assert!(near(*extent, before[0].3), "{axis}: {extent:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_3d_mirror_copy_is_reflected() {
+        // The low edge of the wedge changes ends across X only.
+        let share = |line: &str| {
+            let mut app = OpenCADStudio::new_for_test();
+            app.automation_op(r#"{"op":"new"}"#);
+            let i = app.active_tab;
+            for line in ["WEDGE 0,0,0 10,20,0 30", "SELECT ALL \"\"", line, "UNION ALL \"\""] {
+                let task = app.run_command_line(line);
+                app.drive_headless_task(task).unwrap();
+                // The copy stays selected, and UNION would take it alone.
+                if line.starts_with("3DMIRROR") {
+                    app.tabs[i].scene.session.deselect_all();
+                }
+            }
+            let handle = app.tabs[i]
+                .scene
+                .session
+                .document
+                .entities()
+                .find(|entity| matches!(entity, document::EntityType::Solid3D(_)))
+                .map(|entity| entity.common().handle)
+                .expect("the union");
+            app.tabs[i].scene.restore_solid_models(&[handle]);
+            ocs_solid::model::volume(&app.tabs[i].scene.models.solid_models[&handle]).expect("a volume")
+        };
+        // Half of the box, and with its mirror image three quarters of it.
+        assert!((share("3DMIRROR X") - 4500.0).abs() < 1e-3);
+        assert!((share("3DMIRROR Z") - 4500.0).abs() < 1e-3);
+    }
+
+    /// The volume of the only solid, and what the command line said.
+    fn volume_after(lines: &[&str]) -> (f64, String) {
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        for line in lines {
+            let _ = app.run_command_line(line);
+        }
+        let i = app.active_tab;
+        let handle = app.tabs[i]
+            .scene
+            .session
+            .document
+            .entities()
+            .find(|entity| matches!(entity, document::EntityType::Solid3D(_)))
+            .map(|entity| entity.common().handle)
+            .expect("the solid");
+        app.tabs[i].scene.restore_solid_models(&[handle]);
+        let volume = ocs_solid::model::volume(&app.tabs[i].scene.models.solid_models[&handle]).expect("a volume");
+        (volume, app.command_line.history_plain_text())
+    }
+
+    #[test]
+    fn chamferedge_takes_two_edges_of_either_face() {
+        // Both edges meet at a corner of the solid; what the two bevels take
+        // away overlaps by a third there.
+        for picks in ["5,0,5 10,5,5", "10,5,5 5,0,5", "5,0,5 0,0,2", "0,0,2 5,0,5", "10,5,5 10,0,2", "10,0,2 10,5,5"] {
+            let line = format!("CHAMFEREDGE D 1 1 {picks} \"\" \"\"");
+            let (volume, said) = volume_after(&["BOX 0,0 10,10 5", &line]);
+            let taken = if picks.contains(",2") { 5.0 * 0.5 + 5.0 } else { 10.0 } - 1.0 / 3.0;
+            assert!((volume - (500.0 - taken)).abs() < 1.0e-6, "{picks}: {volume}: {said}");
+        }
+        // No face has both of these.
+        let (volume, said) = volume_after(&["BOX 0,0 10,10 5", "CHAMFEREDGE D 1 1 5,0,5 5,10,0 \"\" \"\""]);
+        assert!(said.contains("The edge is not on the same face as the edges already selected."), "{said}");
+        assert!((volume - 495.0).abs() < 1.0e-6, "{volume}: {said}");
+    }
+
+    #[test]
+    fn sweep_says_why_a_path_is_refused() {
+        let said = |pick: &str| {
+            let mut app = OpenCADStudio::new_for_test();
+            app.automation_op(r#"{"op":"new"}"#);
+            for line in ["CIRCLE 0,0 2", "POINT 30,30", &format!("SWEEP 2,0 \"\" {pick}")] {
+                let task = app.run_command_line(line);
+                app.drive_headless_task(task).unwrap();
+            }
+            app.command_line.history_plain_text()
+        };
+        for (pick, expected) in [
+            ("50,50", "Nothing found at that point."),
+            ("30,30", "The selected path curve is not valid."),
+            ("2,0", "The selected path curve is not valid."),
+        ] {
+            assert!(said(pick).contains(expected), "{pick}: {}", said(pick));
+        }
+    }
+
+    #[test]
+    fn a_point_on_a_face_picks_that_face() {
+        let (volume, said) = volume_after(&["BOX 0,0 10,10 5", "SOLIDEDIT F E 5,5,5 \"\" 3"]);
+        assert!((volume - 800.0).abs() < 1.0e-6, "{volume}: {said}");
+    }
+
+    #[test]
+    fn deleting_a_face_closes_the_solid_or_leaves_it_alone() {
+        let hole = ["BOX 0,0 10,10 5", "CYLINDER 5,5 2 8", "SUBTRACT 10,10,5 \"\" 7,5,8 \"\""];
+        let (volume, said) = volume_after(&hole);
+        assert!((volume - (500.0 - 20.0 * std::f64::consts::PI)).abs() < 1.0e-3, "{volume}: {said}");
+        let (volume, said) = volume_after(&[&hole[..], &["SOLIDEDIT F D 7,5,2 \"\""]].concat());
+        assert!((volume - 500.0).abs() < 1.0e-6, "{volume}: {said}");
+        let (volume, said) = volume_after(&["BOX 0,0 10,10 5", "SOLIDEDIT F D 5,5,5 \"\""]);
+        assert!((volume - 500.0).abs() < 1.0e-6, "{volume}: {said}");
+        assert!(said.contains("it was left unchanged"), "{said}");
+    }
+
+    #[test]
+    fn a_miss_at_a_face_prompt_is_reported() {
+        let (volume, said) = volume_after(&["BOX 0,0 10,10 5", "SOLIDEDIT F E 5,5,40"]);
+        assert!((volume - 500.0).abs() < 1.0e-6);
+        assert!(said.contains("Nothing found at that point."), "{said}");
+        let (_, said) = volume_after(&["BOX 0,0 10,10 5", "SOLIDEDIT F E ALL"]);
+        assert!(said.contains("Select a 3D solid."), "{said}");
     }
 }

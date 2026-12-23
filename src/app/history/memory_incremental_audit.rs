@@ -28,7 +28,7 @@ fn timed_append(
         let redo = history.take_redo();
         (redo, trim(&mut history, entries, bytes))
     } else {
-        history.undo_stack.push(entry, 0);
+        history.undo_stack.push(entry, 0, 0);
         let redo = history.redo_stack.take();
         (redo, scan_trim(&mut history, entries, bytes))
     };
@@ -74,9 +74,9 @@ fn timed_replay(source: &HistoryState, modern: bool) -> f64 {
             history.finish_replay(black_box(step), false);
         } else {
             let step = history.undo_stack.pop().unwrap().0;
-            history.redo_stack.push(black_box(step), 0);
+            history.redo_stack.push(black_box(step), 0, 0);
             let step = history.redo_stack.pop().unwrap().0;
-            history.undo_stack.push(black_box(step), 0);
+            history.undo_stack.push(black_box(step), 0, 0);
         }
     }
     let elapsed = start.elapsed().as_secs_f64() * 1e6 / 1000.0;
@@ -256,7 +256,7 @@ fn retention_arm(strategy: &str) -> serde_json::Value {
             assert_census(&history);
             assert!(history.budget.as_ref().unwrap().total() <= LIMIT);
         } else {
-            history.undo_stack.push(entry, 0);
+            history.undo_stack.push(entry, 0, 0);
             if strategy == "before_full_scan" {
                 drop(scan_trim(&mut history, 256, LIMIT));
             } else {

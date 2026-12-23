@@ -213,7 +213,7 @@ impl<'a> HostSession<'a> {
                 instance.class_id, handles[index]
             ));
         }
-        self.bump_geometry();
+        self.app.tabs[self.tab].scene.bump_geometry_after_named_changes();
         self.set_dirty();
         self.publish_document_view();
         if own_scope {

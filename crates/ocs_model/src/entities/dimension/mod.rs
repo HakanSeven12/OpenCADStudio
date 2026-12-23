@@ -85,6 +85,8 @@ pub use self::text_layout::*;
 #[cfg(test)]
 mod angular_unit_tests;
 #[cfg(test)]
+mod arc_symbol_tests;
+#[cfg(test)]
 mod arch_format_tests;
 #[cfg(test)]
 mod arrow_tip_grips_tests;
@@ -92,6 +94,8 @@ mod arrow_tip_grips_tests;
 mod dim_color_override_tests;
 #[cfg(test)]
 mod dimtad_tests;
+#[cfg(test)]
+mod dim_text_height_tests;
 #[cfg(test)]
 mod dimtmove_leader_tests;
 #[cfg(test)]

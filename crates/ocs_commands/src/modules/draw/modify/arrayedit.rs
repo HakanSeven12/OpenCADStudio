@@ -135,6 +135,23 @@ impl CadCommand for ArrayEditCommand {
     fn on_enter(&mut self) -> CmdResult {
         CmdResult::Cancel
     }
+
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+}
+
+impl crate::command::EntityPickOptions for ArrayEditCommand {
+    fn entity_pick_refusal(&self, document: &document::Document, handle: Handle) -> Option<String> {
+        document.get_entity(handle)?;
+        crate::scene::assoc_array::array_of_insert(document, handle)
+            .is_none()
+            .then(|| crate::t!("ARRAYEDIT: the selected object is not an associative array.").into_owned())
+    }
 }
 
 inventory::submit!(crate::command::CommandRegistration {

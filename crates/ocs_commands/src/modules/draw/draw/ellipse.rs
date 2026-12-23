@@ -17,8 +17,83 @@ use crate::scene::model::wire_model::{TangentGeom, WireModel};
 use glam::DVec3;
 use crate::command::result::DocumentEdit;
 
-fn parse_num(text: &str) -> Option<f64> {
-    text.trim().replace(',', ".").parse().ok()
+/// The refusal of a size that draws nothing.
+fn size_error() -> CmdResult {
+    CmdResult::ReportError(t!("Value must be positive and nonzero.").into_owned())
+}
+
+/// The refusal of a point that leaves an axis without a length.
+fn axis_error() -> CmdResult {
+    CmdResult::ReportError(t!("Invalid point.").into_owned())
+}
+
+/// A typed half-length of the second axis as a ratio to the first one. It may
+/// be the longer of the two. `None` for text that is no length.
+fn typed_ratio(text: &str, major: DVec3) -> Option<Result<f64, CmdResult>> {
+    let half = crate::entities::common::parse_typed_length(text)?;
+    Some(if half.is_finite() && half > 0.0 {
+        Ok((half / major.length()).max(1e-6))
+    } else {
+        Err(size_error())
+    })
+}
+
+/// The angle the ellipse, seen as a turned circle, is turned about its first
+/// axis, as a ratio of the axes: 0 is a circle, 60 degrees one half.
+fn rotation_ratio(angle: f64) -> Result<f64, CmdResult> {
+    let ratio = angle.cos().abs();
+    // Near a quarter turn the circle is seen on edge: nothing is left to draw.
+    if ratio.is_finite() && ratio >= 0.01 {
+        Ok(ratio)
+    } else {
+        Err(CmdResult::ReportError(
+            t!("Rotation must be below 89.4 degrees.").into_owned(),
+        ))
+    }
+}
+
+/// The rotation a picked point gives: the angle from the first axis.
+fn picked_rotation(center: DVec3, major: DVec3, pt: DVec3) -> Result<f64, CmdResult> {
+    let to_pt = pt - center;
+    if to_pt.length() < 1e-9 {
+        return Err(axis_error());
+    }
+    rotation_ratio(major.angle_between(to_pt))
+}
+
+/// The ratio a word or value typed at the second axis gives: a half-length,
+/// or an angle once `rotating`. The Rotation option itself turns it on.
+fn typed_second_axis(
+    text: &str,
+    major: DVec3,
+    rotating: &mut bool,
+) -> Option<Result<f64, CmdResult>> {
+    if *rotating {
+        return Some(rotation_ratio(crate::entities::common::parse_typed_angle(text)?));
+    }
+    if matches!(text.trim().to_ascii_uppercase().as_str(), "R" | "ROTATION") {
+        *rotating = true;
+        return Some(Err(CmdResult::NeedPoint));
+    }
+    typed_ratio(text, major)
+}
+
+/// The ratio a point picked at the second axis gives.
+fn picked_second_axis(
+    center: DVec3,
+    major: DVec3,
+    pt: DVec3,
+    rotating: bool,
+) -> Result<f64, CmdResult> {
+    if rotating {
+        picked_rotation(center, major, pt)
+    } else {
+        Ok(minor_ratio(center, major, pt))
+    }
+}
+
+fn rotation_option() -> Vec<crate::command::CmdOption> {
+    vec![crate::command::CmdOption::new("Rotation", "R")]
 }
 
 const TAU: f64 = std::f64::consts::TAU;
@@ -57,7 +132,7 @@ pub const ICON: IconKind = ICON_CTR;
 fn ellipse_wire(
     center: DVec3,
     major: DVec3, // vector from center to major-axis endpoint
-    ratio: f64,   // minor/major
+    ratio: f64,   // second axis / first axis, above 1 when the second is longer
     t_start: f64,
     t_end: f64,
     plane: WorkingPlane,
@@ -79,13 +154,14 @@ fn ellipse_wire(
         })
         .collect();
     let mut wire = WireModel::solid_f64("rubber_band".into(), pts, WireModel::CYAN, false);
+    let shape = ellipse_entity(center, major, ratio, t_start, t_e, plane);
     wire.tangent_geoms.push(TangentGeom::PlanarEllipse {
         center: [center.x, center.y, center.z],
-        major_axis: [major.x, major.y, major.z],
+        major_axis: [shape.major_axis.x, shape.major_axis.y, shape.major_axis.z],
         normal: plane.z.to_array(),
-        minor_axis_ratio: ratio,
-        start_param: t_start,
-        end_param: t_e,
+        minor_axis_ratio: shape.minor_axis_ratio,
+        start_param: shape.start_parameter,
+        end_param: shape.end_parameter,
     });
     wire
 }
@@ -115,7 +191,19 @@ fn make_ellipse(
             return polyline;
         }
     }
-    EntityType::Ellipse(Ellipse {
+    EntityType::Ellipse(ellipse_entity(center, major, ratio, t_start, t_end, plane))
+}
+
+/// The ellipse of two axes in either order of length.
+fn ellipse_entity(
+    center: DVec3,
+    major: DVec3,
+    ratio: f64,
+    t_start: f64,
+    t_end: f64,
+    plane: WorkingPlane,
+) -> Ellipse {
+    let mut ellipse = Ellipse {
         center: Vector3::new(center.x, center.y, center.z),
         major_axis: Vector3::new(major.x, major.y, major.z),
         minor_axis_ratio: ratio,
@@ -123,7 +211,9 @@ fn make_ellipse(
         end_parameter: t_end,
         normal: Vector3::new(plane.z.x, plane.z.y, plane.z.z),
         ..Default::default()
-    })
+    };
+    crate::entities::ellipse::put_longer_axis_first(&mut ellipse);
+    ellipse
 }
 
 /// PELLIPSE 1: two tangent arcs per eighth of the ellipse (16 for a full
@@ -307,8 +397,8 @@ impl CadCommand for EllipseIsoCommand {
             return Some(CmdResult::NeedPoint);
         }
         let size = crate::entities::common::parse_typed_length(text)?;
-        if size <= 0.0 {
-            return None;
+        if !size.is_finite() || size <= 0.0 {
+            return Some(size_error());
         }
         let (major, ratio) = self.shape(size, diameter);
         Some(CmdResult::Edit(DocumentEdit::CommitAndExit(make_ellipse(
@@ -340,6 +430,7 @@ enum CtrStep {
 
 pub struct EllipseCommand {
     step: CtrStep,
+    rotating: bool,
     plane: WorkingPlane,
 }
 
@@ -353,6 +444,7 @@ impl EllipseCommand {
     pub fn new() -> Self {
         Self {
             step: CtrStep::Center,
+            rotating: false,
             plane: WorkingPlane::default(),
         }
     }
@@ -371,6 +463,9 @@ impl CadCommand for EllipseCommand {
         match &self.step {
             CtrStep::Center => t!("ELLIPSE  Specify center:").into_owned(),
             CtrStep::MajorAxis { .. } => t!("ELLIPSE  Specify major axis endpoint:").into_owned(),
+            CtrStep::MinorRatio { .. } if self.rotating => {
+                t!("ELLIPSE  Specify rotation around major axis:").into_owned()
+            }
             CtrStep::MinorRatio { major, .. } => crate::tf!(
                 "ELLIPSE  Specify minor axis point or type half-length  [major r={}]:",
                 crate::entities::prompt_values::length(major.length())
@@ -386,12 +481,14 @@ impl CadCommand for EllipseCommand {
                 CmdOption::new("Arc", "ARC"),
                 CmdOption::new("aXis", "AXIS"),
             ]),
+            CtrStep::MinorRatio { .. } if !self.rotating => rotation_option(),
             _ => vec![],
         }
     }
 
     fn point_step_accepts_keywords(&self) -> bool {
         matches!(self.step, CtrStep::Center)
+            || matches!(self.step, CtrStep::MinorRatio { .. }) && !self.rotating
     }
 
     fn on_point(&mut self, pt: DVec3) -> CmdResult {
@@ -402,6 +499,9 @@ impl CadCommand for EllipseCommand {
             }
             CtrStep::MajorAxis { center } => {
                 let center = *center;
+                if center.distance(pt) < 1e-9 {
+                    return axis_error();
+                }
                 self.step = CtrStep::MinorRatio {
                     center,
                     major: pt - center,
@@ -410,7 +510,10 @@ impl CadCommand for EllipseCommand {
             }
             CtrStep::MinorRatio { center, major } => {
                 let (center, major) = (*center, *major);
-                let ratio = minor_ratio(center, major, pt);
+                let ratio = match picked_second_axis(center, major, pt, self.rotating) {
+                    Ok(ratio) => ratio,
+                    Err(refusal) => return refusal,
+                };
                 CmdResult::Edit(DocumentEdit::CommitAndExit(make_ellipse(center, major, ratio, 0.0, TAU, self.plane)))
             }
         }
@@ -431,13 +534,12 @@ impl CadCommand for EllipseCommand {
             };
         }
         if let CtrStep::MinorRatio { center, major } = &self.step {
-            let r_minor = parse_num(text)?;
-            if r_minor > 0.0 {
-                let ratio = (r_minor / major.length()).clamp(1e-6, 1.0);
-                return Some(CmdResult::Edit(DocumentEdit::CommitAndExit(make_ellipse(
+            return Some(match typed_second_axis(text, *major, &mut self.rotating)? {
+                Ok(ratio) => CmdResult::Edit(DocumentEdit::CommitAndExit(make_ellipse(
                     *center, *major, ratio, 0.0, TAU, self.plane,
-                ))));
-            }
+                ))),
+                Err(refusal) => refusal,
+            });
         }
         None
     }
@@ -446,7 +548,9 @@ impl CadCommand for EllipseCommand {
         match &self.step {
             CtrStep::MajorAxis { center } => Some(line_wire(*center, pt)),
             CtrStep::MinorRatio { center, major } => {
-                let ratio = minor_ratio(*center, *major, pt).max(0.001);
+                let ratio = picked_second_axis(*center, *major, pt, self.rotating)
+                    .ok()?
+                    .max(0.001);
                 Some(ellipse_wire(*center, *major, ratio, 0.0, TAU, self.plane))
             }
             _ => None,
@@ -467,6 +571,12 @@ impl crate::command::DynamicInput for EllipseCommand {
             CtrStep::Center | CtrStep::MajorAxis { .. } => None,
             // Minor axis: half-length measured square to the major axis. Show
             // the perpendicular drop from the cursor onto the major axis.
+            CtrStep::MinorRatio { center, .. } if self.rotating => Some(DynSpec {
+                anchor: DynAnchor::Point(*center),
+                fields: vec![DynFieldSpec::new(DynRole::Angle)],
+                guide: DynGuide::Polar,
+                ref_point: None,
+            }),
             CtrStep::MinorRatio { center, major } => Some(DynSpec {
                 anchor: DynAnchor::Point(*center),
                 fields: vec![DynFieldSpec::new(DynRole::Distance)],
@@ -476,6 +586,9 @@ impl crate::command::DynamicInput for EllipseCommand {
         }
     }
     fn dyn_live_value(&self, cursor: DVec3) -> Option<f64> {
+        if self.rotating {
+            return None;
+        }
         if let CtrStep::MinorRatio { center, major } = &self.step {
             Some(minor_ratio(*center, *major, cursor) * major.length())
         } else {
@@ -495,6 +608,7 @@ enum AxisStep {
 
 pub struct EllipseAxisCommand {
     step: AxisStep,
+    rotating: bool,
     plane: WorkingPlane,
 }
 
@@ -508,6 +622,7 @@ impl EllipseAxisCommand {
     pub fn new() -> Self {
         Self {
             step: AxisStep::Pt1,
+            rotating: false,
             plane: WorkingPlane::default(),
         }
     }
@@ -529,12 +644,14 @@ impl CadCommand for EllipseAxisCommand {
                 CmdOption::new("Arc", "ARC"),
                 CmdOption::new("Center", "C"),
             ]),
+            AxisStep::MinorRatio { .. } if !self.rotating => rotation_option(),
             _ => vec![],
         }
     }
 
     fn point_step_accepts_keywords(&self) -> bool {
         matches!(self.step, AxisStep::Pt1)
+            || matches!(self.step, AxisStep::MinorRatio { .. }) && !self.rotating
     }
 
     fn prompt(&self) -> String {
@@ -544,6 +661,9 @@ impl CadCommand for EllipseAxisCommand {
             }
             AxisStep::Pt2 { .. } => {
                 t!("ELLIPSE (Axis)  Specify second endpoint of major axis:").into_owned()
+            }
+            AxisStep::MinorRatio { .. } if self.rotating => {
+                t!("ELLIPSE (Axis)  Specify rotation around major axis:").into_owned()
             }
             AxisStep::MinorRatio { major, .. } => crate::tf!(
                 "ELLIPSE (Axis)  Specify minor axis point or type half-length  [major r={}]:",
@@ -562,12 +682,18 @@ impl CadCommand for EllipseAxisCommand {
             AxisStep::Pt2 { p1 } => {
                 let center = (*p1 + pt) * 0.5;
                 let major = pt - center; // half-vector
+                if major.length() < 1e-9 {
+                    return axis_error();
+                }
                 self.step = AxisStep::MinorRatio { center, major };
                 CmdResult::NeedPoint
             }
             AxisStep::MinorRatio { center, major } => {
                 let (center, major) = (*center, *major);
-                let ratio = minor_ratio(center, major, pt);
+                let ratio = match picked_second_axis(center, major, pt, self.rotating) {
+                    Ok(ratio) => ratio,
+                    Err(refusal) => return refusal,
+                };
                 CmdResult::Edit(DocumentEdit::CommitAndExit(make_ellipse(center, major, ratio, 0.0, TAU, self.plane)))
             }
         }
@@ -587,13 +713,12 @@ impl CadCommand for EllipseAxisCommand {
             };
         }
         if let AxisStep::MinorRatio { center, major } = &self.step {
-            let r_minor = parse_num(text)?;
-            if r_minor > 0.0 {
-                let ratio = (r_minor / major.length()).clamp(1e-6, 1.0);
-                return Some(CmdResult::Edit(DocumentEdit::CommitAndExit(make_ellipse(
+            return Some(match typed_second_axis(text, *major, &mut self.rotating)? {
+                Ok(ratio) => CmdResult::Edit(DocumentEdit::CommitAndExit(make_ellipse(
                     *center, *major, ratio, 0.0, TAU, self.plane,
-                ))));
-            }
+                ))),
+                Err(refusal) => refusal,
+            });
         }
         None
     }
@@ -603,7 +728,9 @@ impl CadCommand for EllipseAxisCommand {
             AxisStep::Pt1 => None,
             AxisStep::Pt2 { p1 } => Some(line_wire(*p1, pt)),
             AxisStep::MinorRatio { center, major } => {
-                let ratio = minor_ratio(*center, *major, pt).max(0.001);
+                let ratio = picked_second_axis(*center, *major, pt, self.rotating)
+                    .ok()?
+                    .max(0.001);
                 Some(ellipse_wire(*center, *major, ratio, 0.0, TAU, self.plane))
             }
         }
@@ -622,6 +749,12 @@ impl crate::command::DynamicInput for EllipseAxisCommand {
             // the previous point) is right.
             AxisStep::Pt1 | AxisStep::Pt2 { .. } => None,
             // Minor half-length, square to the major axis.
+            AxisStep::MinorRatio { center, .. } if self.rotating => Some(DynSpec {
+                anchor: DynAnchor::Point(*center),
+                fields: vec![DynFieldSpec::new(DynRole::Angle)],
+                guide: DynGuide::Polar,
+                ref_point: None,
+            }),
             AxisStep::MinorRatio { center, major } => Some(DynSpec {
                 anchor: DynAnchor::Point(*center),
                 fields: vec![DynFieldSpec::new(DynRole::Distance)],
@@ -631,6 +764,9 @@ impl crate::command::DynamicInput for EllipseAxisCommand {
         }
     }
     fn dyn_live_value(&self, cursor: DVec3) -> Option<f64> {
+        if self.rotating {
+            return None;
+        }
         if let AxisStep::MinorRatio { center, major } = &self.step {
             Some(minor_ratio(*center, *major, cursor) * major.length())
         } else {
@@ -666,6 +802,7 @@ enum ArcStep {
 
 pub struct EllipseArcCommand {
     step: ArcStep,
+    rotating: bool,
     prev_pt: Option<DVec3>,
     cw: bool,
     plane: WorkingPlane,
@@ -681,6 +818,7 @@ impl EllipseArcCommand {
     pub fn new() -> Self {
         Self {
             step: ArcStep::Center,
+            rotating: false,
             prev_pt: None,
             cw: false,
             plane: WorkingPlane::default(),
@@ -703,6 +841,9 @@ impl CadCommand for EllipseArcCommand {
             ArcStep::MajorAxis { .. } => {
                 t!("ELLIPSE ARC  Specify major axis endpoint:").into_owned()
             }
+            ArcStep::MinorRatio { .. } if self.rotating => {
+                t!("ELLIPSE ARC  Specify rotation around major axis:").into_owned()
+            }
             ArcStep::MinorRatio { major, .. } => {
                 let r = crate::entities::prompt_values::length(major.length());
                 t!(
@@ -714,8 +855,9 @@ impl CadCommand for EllipseArcCommand {
             ArcStep::StartAngle { .. } => {
                 t!("ELLIPSE ARC  Specify start angle point or type an angle:").into_owned()
             }
-            ArcStep::EndAngle { t_start, .. } => {
-                let sa = crate::entities::prompt_values::angle(*t_start);
+            ArcStep::EndAngle { t_start, ratio, .. } => {
+                let sa =
+                    crate::entities::prompt_values::angle(angle_of_param(*t_start, *ratio));
                 t!(
                     "ELLIPSE ARC  Specify end angle point or type an angle  [start=%{sa}]:",
                     sa = sa
@@ -723,6 +865,17 @@ impl CadCommand for EllipseArcCommand {
                 .into_owned()
             }
         }
+    }
+
+    fn options(&self) -> Vec<crate::command::CmdOption> {
+        match self.step {
+            ArcStep::MinorRatio { .. } if !self.rotating => rotation_option(),
+            _ => vec![],
+        }
+    }
+
+    fn point_step_accepts_keywords(&self) -> bool {
+        matches!(self.step, ArcStep::MinorRatio { .. }) && !self.rotating
     }
 
     fn on_point(&mut self, pt: DVec3) -> CmdResult {
@@ -733,6 +886,9 @@ impl CadCommand for EllipseArcCommand {
             }
             ArcStep::MajorAxis { center } => {
                 let center = *center;
+                if center.distance(pt) < 1e-9 {
+                    return axis_error();
+                }
                 self.step = ArcStep::MinorRatio {
                     center,
                     major: pt - center,
@@ -741,7 +897,10 @@ impl CadCommand for EllipseArcCommand {
             }
             ArcStep::MinorRatio { center, major } => {
                 let (center, major) = (*center, *major);
-                let ratio = minor_ratio(center, major, pt);
+                let ratio = match picked_second_axis(center, major, pt, self.rotating) {
+                    Ok(ratio) => ratio,
+                    Err(refusal) => return refusal,
+                };
                 self.step = ArcStep::StartAngle {
                     center,
                     major,
@@ -788,34 +947,29 @@ impl CadCommand for EllipseArcCommand {
     }
 
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
-        let angle_step = matches!(
-            &self.step,
-            ArcStep::StartAngle { .. } | ArcStep::EndAngle { .. }
-        );
-        let val = if angle_step {
-            crate::entities::common::parse_typed_angle(text)?
-        } else {
-            parse_num(text)?
+        let typed_angle = |ratio: f64| {
+            let angle = crate::entities::common::parse_typed_angle(text)?;
+            angle.is_finite().then(|| param_of_angle(angle, ratio))
         };
         match &self.step {
             ArcStep::MinorRatio { center, major } => {
-                if val > 0.0 {
-                    let ratio = (val / major.length()).clamp(1e-6, 1.0);
-                    let (c, m) = (*center, *major);
-                    self.step = ArcStep::StartAngle {
-                        center: c,
-                        major: m,
-                        ratio,
-                    };
-                    return Some(CmdResult::NeedPoint);
-                }
+                let ratio = match typed_second_axis(text, *major, &mut self.rotating)? {
+                    Ok(ratio) => ratio,
+                    Err(refusal) => return Some(refusal),
+                };
+                self.step = ArcStep::StartAngle {
+                    center: *center,
+                    major: *major,
+                    ratio,
+                };
+                return Some(CmdResult::NeedPoint);
             }
             ArcStep::StartAngle {
                 center,
                 major,
                 ratio,
             } => {
-                let t_start = val;
+                let t_start = typed_angle(*ratio)?;
                 let (c, m, r) = (*center, *major, *ratio);
                 self.prev_pt = None;
                 self.step = ArcStep::EndAngle {
@@ -833,7 +987,7 @@ impl CadCommand for EllipseArcCommand {
                 t_start,
             } => {
                 // Positive is CCW; negative is CW.
-                let t_end = val;
+                let t_end = typed_angle(*ratio)?;
                 return Some(CmdResult::Edit(DocumentEdit::CommitAndExit(make_ellipse(
                     *center, *major, *ratio, *t_start, t_end, self.plane,
                 ))));
@@ -847,7 +1001,9 @@ impl CadCommand for EllipseArcCommand {
         match &self.step {
             ArcStep::MajorAxis { center } => Some(line_wire(*center, pt)),
             ArcStep::MinorRatio { center, major } => {
-                let ratio = minor_ratio(*center, *major, pt).max(0.001);
+                let ratio = picked_second_axis(*center, *major, pt, self.rotating)
+                    .ok()?
+                    .max(0.001);
                 Some(ellipse_wire(*center, *major, ratio, 0.0, TAU, self.plane))
             }
             ArcStep::StartAngle { center, .. } => {
@@ -907,6 +1063,12 @@ impl crate::command::DynamicInput for EllipseArcCommand {
         match &self.step {
             ArcStep::Center | ArcStep::MajorAxis { .. } => None,
             // Minor half-length, square to the major axis.
+            ArcStep::MinorRatio { center, .. } if self.rotating => Some(DynSpec {
+                anchor: DynAnchor::Point(*center),
+                fields: vec![DynFieldSpec::new(DynRole::Angle)],
+                guide: DynGuide::Polar,
+                ref_point: None,
+            }),
             ArcStep::MinorRatio { center, major } => Some(DynSpec {
                 anchor: DynAnchor::Point(*center),
                 fields: vec![DynFieldSpec::new(DynRole::Distance)],
@@ -926,6 +1088,9 @@ impl crate::command::DynamicInput for EllipseArcCommand {
         }
     }
     fn dyn_live_value(&self, cursor: DVec3) -> Option<f64> {
+        if self.rotating {
+            return None;
+        }
         if let ArcStep::MinorRatio { center, major } = &self.step {
             Some(minor_ratio(*center, *major, cursor) * major.length())
         } else {
@@ -945,7 +1110,22 @@ fn minor_ratio(center: DVec3, major: DVec3, pt: DVec3) -> f64 {
     let to_pt = pt - center;
     let perp = to_pt - major_dir * to_pt.dot(major_dir);
     let r_minor = perp.length().max(1e-6);
-    (r_minor / r_major).clamp(1e-6, 1.0)
+    (r_minor / r_major).max(1e-6)
+}
+
+/// The parameter of the point a ray at `angle` from the first axis meets, on
+/// the same turn as the angle: a typed angle then gives the arc a click in
+/// that direction gives.
+fn param_of_angle(angle: f64, ratio: f64) -> f64 {
+    let (sin, cos) = angle.sin_cos();
+    angle + sin.atan2(cos * ratio) - sin.atan2(cos)
+}
+
+/// The angle from the first axis of the point at parameter `t`: the reverse
+/// of [`param_of_angle`].
+fn angle_of_param(t: f64, ratio: f64) -> f64 {
+    let (sin, cos) = t.sin_cos();
+    t + (sin * ratio).atan2(cos) - sin.atan2(cos)
 }
 
 fn angle_from_point(
@@ -1012,6 +1192,128 @@ mod tests {
             ));
         }
         assert_eq!(EllipseCommand::new().name(), "ELLIPSE_CENTER");
+    }
+
+    fn ellipse(result: Option<CmdResult>) -> Ellipse {
+        match result {
+            Some(CmdResult::Edit(DocumentEdit::CommitAndExit(EntityType::Ellipse(e)))) => e,
+            _ => panic!("an ellipse"),
+        }
+    }
+
+    fn at(e: &Ellipse, t: f64) -> DVec3 {
+        let v = |v: Vector3| DVec3::new(v.x, v.y, v.z);
+        let major = v(e.major_axis);
+        v(e.center) + major * t.cos() + v(e.normal).cross(major) * e.minor_axis_ratio * t.sin()
+    }
+
+    /// The second axis may be the longer one: typed or picked it is drawn at
+    /// its length, not cut to a circle.
+    #[test]
+    fn a_longer_second_axis_is_drawn_at_its_length() {
+        crate::modules::draw::defaults::set_pellipse(false);
+        let axis = |typed: bool| {
+            let mut command = EllipseAxisCommand::new();
+            command.on_point(DVec3::ZERO);
+            command.on_point(DVec3::new(10.0, 0.0, 0.0));
+            ellipse(if typed {
+                command.on_text_input("20")
+            } else {
+                Some(command.on_point(DVec3::new(5.0, 20.0, 0.0)))
+            })
+        };
+        let mut center = EllipseCommand::new();
+        center.on_point(DVec3::new(5.0, 0.0, 0.0));
+        center.on_point(DVec3::new(10.0, 0.0, 0.0));
+        for e in [axis(true), axis(false), ellipse(center.on_text_input("20"))] {
+            assert!((e.major_axis.y.abs() - 20.0).abs() < 1e-9 && e.major_axis.x.abs() < 1e-9);
+            assert!((e.minor_axis_ratio - 0.25).abs() < 1e-9);
+            assert!(e.is_full());
+        }
+    }
+
+    /// The arc runs from the start to the end angle seen from the first axis,
+    /// whichever axis is longer, and a typed angle is the direction of a click.
+    #[test]
+    fn an_elliptical_arc_keeps_its_ends_with_a_longer_second_axis() {
+        crate::modules::draw::defaults::set_pellipse(false);
+        for half in ["2", "20"] {
+            let start = || {
+                let mut command = EllipseArcCommand::new();
+                command.on_point(DVec3::ZERO);
+                command.on_point(DVec3::new(5.0, 0.0, 0.0));
+                command.on_text_input(half);
+                command
+            };
+            let mut typed = start();
+            typed.on_text_input("0");
+            let typed = ellipse(typed.on_text_input("45"));
+            let mut picked = start();
+            picked.on_point(DVec3::new(9.0, 0.0, 0.0));
+            let picked = ellipse(Some(picked.on_point(DVec3::new(7.0, 7.0, 0.0))));
+            for e in [typed, picked] {
+                assert!(e.minor_axis_ratio <= 1.0);
+                assert!(at(&e, e.start_parameter).distance(DVec3::new(5.0, 0.0, 0.0)) < 1e-9);
+                let end = at(&e, e.end_parameter);
+                assert!((end.x - end.y).abs() < 1e-9 && end.x > 1.0, "{half}: {end}");
+                let sweep = (e.end_parameter - e.start_parameter).rem_euclid(TAU);
+                assert!(sweep < TAU / 4.0, "{half}: {sweep}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_full_turn_typed_as_angles_stays_a_full_ellipse() {
+        assert!((param_of_angle(TAU, 0.3) - TAU).abs() < 1e-12);
+        assert!((param_of_angle(-TAU / 4.0, 0.3) + TAU / 4.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn an_axis_without_a_length_is_refused() {
+        let refused = |r: Option<CmdResult>| matches!(r, Some(CmdResult::ReportError(_)));
+        let mut command = EllipseAxisCommand::new();
+        command.on_point(DVec3::ZERO);
+        assert!(refused(Some(command.on_point(DVec3::ZERO))));
+        command.on_point(DVec3::new(10.0, 0.0, 0.0));
+        for size in ["0", "-3"] {
+            assert!(refused(command.on_text_input(size)), "{size}");
+        }
+    }
+
+    /// Rotation gives the second axis as the angle a circle is turned about
+    /// the first one: 60 degrees leaves half its width.
+    #[test]
+    fn rotation_sets_the_second_axis_from_an_angle() {
+        let far = DVec3::new(10.0, 0.0, 0.0);
+        for typed in [true, false] {
+            let mut center = EllipseCommand::new();
+            center.on_point(DVec3::ZERO);
+            center.on_point(far);
+            let mut axis = EllipseAxisCommand::new();
+            axis.on_point(-far);
+            axis.on_point(far);
+            for command in [&mut center as &mut dyn CadCommand, &mut axis] {
+                assert!(matches!(command.on_text_input("R"), Some(CmdResult::NeedPoint)));
+                assert!(command.prompt().contains("rotation"), "{}", command.prompt());
+                assert!(command.options().is_empty());
+                assert!(matches!(command.on_text_input("90"), Some(CmdResult::ReportError(_))));
+                let done = if typed {
+                    command.on_text_input("60")
+                } else {
+                    Some(command.on_point(DVec3::new(1.0, 3.0_f64.sqrt(), 0.0)))
+                };
+                let e = ellipse(done);
+                assert!((e.minor_axis_ratio - 0.5).abs() < 1e-12, "{}", e.minor_axis_ratio);
+            }
+        }
+        let mut arc = EllipseArcCommand::new();
+        arc.on_point(DVec3::ZERO);
+        arc.on_point(far);
+        arc.on_text_input("R");
+        arc.on_text_input("60");
+        arc.on_text_input("0");
+        let e = ellipse(arc.on_text_input("90"));
+        assert!((e.minor_axis_ratio - 0.5).abs() < 1e-12);
     }
 
     /// PELLIPSE 1: a full ellipse is a closed 16-arc polyline, an elliptical

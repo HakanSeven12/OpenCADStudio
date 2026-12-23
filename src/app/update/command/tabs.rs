@@ -43,6 +43,14 @@ impl OpenCADStudio {
                 self.close_when_saving(tab_id);
                 continue;
             }
+            if self.tabs[idx].dirty && self.lifecycle.headless {
+                // Nobody sees the save question: the drawing stays open.
+                let name = self.drawing_file_name(idx);
+                self.command_line.push_error(&format!(
+                    "{name} has unsaved changes and stays open: save it, or CLOSE it."
+                ));
+                continue;
+            }
             if self.tabs[idx].dirty {
                 self.pending.pending_close = Some(crate::app::PendingClose::Tab(tab_id));
                 tasks.push(self.open_unsaved_dialog_window());

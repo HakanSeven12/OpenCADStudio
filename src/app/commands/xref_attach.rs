@@ -90,8 +90,9 @@ impl OpenCADStudio {
             Some((verb, rest)) => (verb.to_ascii_uppercase(), rest.trim()),
             None => (upper.clone(), ""),
         };
-        // FILEDIA 0 sends the picking commands to their command-line forms.
-        let dialog = crate::sys::file_dia();
+        // FILEDIA 0, or no window, sends the picking commands to their
+        // command-line forms.
+        let dialog = crate::sys::file_dia() && !self.lifecycle.headless;
         match (verb.as_str(), rest.is_empty()) {
             ("ATTACH", true) if dialog => Some(Task::done(Message::AttachFile(AttachFileMsg::AttachPick))),
             ("ATTACH", true) | ("-ATTACH", _) => {
@@ -152,6 +153,10 @@ impl OpenCADStudio {
                 std::path::PathBuf::from(rest.trim_matches('"')),
             ))))),
             ("XATTACH", false) => {
+                let path = rest.trim_matches('"');
+                if self.refuse_missing_file(path) {
+                    return Some(self.finish_dispatch(cmd));
+                }
                 Some(self.open_xref_attach_dialog(std::path::PathBuf::from(rest.trim_matches('"'))))
             }
             // XREF opens the External References palette; -XREF asks on the
@@ -184,6 +189,21 @@ impl OpenCADStudio {
             }
             _ => None,
         }
+    }
+
+    /// Says that the file typed after a command is not there. Asking for it
+    /// also permits a server the user named.
+    pub(in crate::app) fn refuse_missing_file(&mut self, path: &str) -> bool {
+        crate::servers::allow_chosen(std::path::Path::new(path));
+        let there = crate::scene::model::pdf_raster::registered_source_bytes(path).is_some()
+            || std::path::Path::new(path).is_file();
+        if !there {
+            self.command_line.push_error(&format!(
+                "{} not found.",
+                crate::entities::underlay::display_path(path)
+            ));
+        }
+        !there
     }
 
     /// Saved paths by reference name, for -XREF.

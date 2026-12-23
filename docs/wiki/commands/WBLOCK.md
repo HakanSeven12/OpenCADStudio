@@ -31,7 +31,7 @@ web: In the web app the new drawing is downloaded by the browser.
 2. `Enter name of existing block or [= (block=output file)/* (whole drawing)] <define new drawing>:` Type a block name, `=` for the block with the same name as the file, `*` for the whole drawing, or press Enter to write objects.
 3. For objects: `Specify insertion base point or [mOde]:`, then `Select objects:` (skipped when objects were selected before). **mOde** (`O`) chooses **Convert to block** (`C`), **Retain** (`R`) or **Delete** (`D`).
 
-When [`FILEDIA`](FILEDIA-System-Variable) is 1, `-WBLOCK` asks for the output file in a save dialog and the rest on the command line.
+When [`FILEDIA`](FILEDIA-System-Variable) is 1, `-WBLOCK` asks for the output file in a save dialog and the rest on the command line. With the file name on the same line no dialog opens: `-WBLOCK parts/chair.dwg CHAIR` writes the block CHAIR.
 
 ## Notes
 - `WBLOCK <block name>` writes that block and `WBLOCK *` writes the selected objects; both ask for the file in a save dialog.

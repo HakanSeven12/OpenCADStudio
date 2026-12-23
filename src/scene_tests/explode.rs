@@ -45,6 +45,40 @@ fn exploding_a_linear_dimension_off_world_z_keeps_its_plane() {
     }
 }
 
+/// The pieces of an exploded dimension are new objects. The text used to keep
+/// the handle of the erased dimension, so its block listed it twice and a DXF
+/// file held it twice.
+#[test]
+fn exploding_a_dimension_lists_its_text_once() {
+    let mut scene = crate::scene::Scene::new();
+    let mut d = DimensionLinear::new(Vector3::new(0.0, 0.0, 0.0), Vector3::new(50.0, 0.0, 0.0));
+    d.definition_point = Vector3::new(50.0, 10.0, 0.0);
+    let handle = scene.add_entity(EntityType::Dimension(Box::new(Dimension::Linear(d))));
+
+    let source = scene.session.document.get_entity(handle).unwrap().clone();
+    let pieces = explode_entity(&source, &scene.session.document);
+    assert!(pieces.iter().any(|piece| matches!(piece, EntityType::Text(_))));
+    assert!(pieces.iter().all(|piece| piece.common().handle.is_null()));
+    apply_explode_replacements(&mut scene, vec![(handle, pieces)]);
+
+    let text = scene
+        .session
+        .document
+        .entities()
+        .find(|entity| matches!(entity, EntityType::Text(_)))
+        .map(|entity| entity.common().handle)
+        .expect("the text of the dimension");
+    let listed = scene
+        .session
+        .document
+        .block_records
+        .iter()
+        .flat_map(|record| &record.entity_handles)
+        .filter(|member| **member == text)
+        .count();
+    assert_eq!(listed, 1);
+}
+
 /// The line segments EXPLODE turns the dimension into.
 fn exploded_segments(dim: &Dimension, doc: &Document) -> Vec<(DVec3, DVec3)> {
     let point = |v: Vector3| DVec3::new(v.x, v.y, v.z);

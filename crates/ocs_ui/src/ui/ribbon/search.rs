@@ -48,6 +48,10 @@ const BOX_GAP: f32 = 5.0;
 const BOX_BUTTON: f32 = 18.0;
 /// The magnifier button that stands for the box.
 pub(super) const MAGNIFIER_W: f32 = 24.0;
+/// Between the box and the Interface Settings button after it.
+pub(super) const SETTINGS_GAP: f32 = 4.0;
+/// The room that button takes in the tab row.
+const SETTINGS_ROOM: f32 = SETTINGS_GAP + metrics::QAT_BUTTON;
 const MAGNIFIER_H: f32 = 20.0;
 /// Size of the typed text and the placeholder.
 const INPUT_SIZE: f32 = crate::ui::style::text::UI;
@@ -843,7 +847,8 @@ impl Ribbon {
             return None;
         }
         let (logo, _) = self.tab_span.insets();
-        Some(logo + flow + super::TAB_ROW_GAP + BOX_W + super::TAB_BAR_PAD_RIGHT <= self.win_w)
+        let end = BOX_W + SETTINGS_ROOM + super::TAB_BAR_PAD_RIGHT;
+        Some(logo + flow + super::TAB_ROW_GAP + end <= self.win_w)
     }
 
     /// Whether the app's title bar holds its start (logo and toolbar), room
@@ -1709,6 +1714,38 @@ mod tests {
         });
     }
 
+    /// Where the app draws no title bar (a tiling desktop), the Interface
+    /// Settings button follows the search box in the ribbon.
+    #[test]
+    fn the_settings_button_follows_the_box_without_a_title_bar() {
+        use crate::ui::interface_settings::{InterfaceMsg, INTERFACE_SETTINGS_ID};
+        use crate::ui::wrap_bar::dropdown_bounds;
+        crate::ui::with_headless_ui(|| {
+            let mut ribbon = Ribbon::new();
+            ribbon.set_window_size((1800.0, 900.0));
+            for with_menus in [false, true] {
+                let menus = || with_menus.then(|| iced::widget::text("menus").into());
+                let mut ui = iced_test::simulator::Simulator::with_size(
+                    iced::Settings::default(),
+                    (1800.0, 260.0),
+                    ribbon.view(menus(), false, false, false, 0, 0, false, None),
+                );
+                let _ = ui.snapshot(&Theme::Dark);
+                let search = dropdown_bounds(BOX_ID).expect("the box is laid out");
+                let button = dropdown_bounds(INTERFACE_SETTINGS_ID).expect("so is the button");
+                assert_eq!(button.x, search.x + search.width + SETTINGS_GAP, "{with_menus}");
+                assert!(button.x + button.width <= 1800.0, "{with_menus}");
+                ui.point_at(button.center());
+                let _ = ui.simulate(iced_test::simulator::click());
+                assert!(
+                    ui.into_messages()
+                        .any(|m| matches!(m, Message::Interface(InterfaceMsg::Toggle))),
+                    "{with_menus}: a click opens the popover"
+                );
+            }
+        });
+    }
+
     #[test]
     fn the_box_collapses_before_the_tab_row_wraps() {
         crate::ui::with_headless_ui(|| {
@@ -1731,6 +1768,7 @@ mod tests {
                 + flow
                 + super::super::TAB_ROW_GAP
                 + MAGNIFIER_W
+                + SETTINGS_ROOM
                 + super::super::TAB_BAR_PAD_RIGHT
                 + 40.0;
             assert!(width > NARROW, "the window is not narrow: {width}");
@@ -1764,7 +1802,12 @@ mod tests {
             let flow = f32::from_bits(ribbon.tab_flow_natural.load(Ordering::Relaxed));
             let (logo, _) = ribbon.tab_span.insets();
             let room =
-                logo + flow + super::super::TAB_ROW_GAP + BOX_W + super::super::TAB_BAR_PAD_RIGHT;
+                logo
+                    + flow
+                    + super::super::TAB_ROW_GAP
+                    + BOX_W
+                    + SETTINGS_ROOM
+                    + super::super::TAB_BAR_PAD_RIGHT;
             let width = room + 10.0;
             assert!(
                 width < NARROW,

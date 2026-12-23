@@ -42,28 +42,12 @@ impl OpenCADStudio {
             return;
         }
 
-        let bounds: Vec<_> = self.tabs[i]
-            .scene
-            .session.selected_object_units(&handles)
+        let units = self.tabs[i].scene.session.selected_object_units(&handles);
+        let bounds: Vec<_> = units
             .into_iter()
             .filter_map(|unit| {
-                let mut min_x = f64::INFINITY;
-                let mut min_y = f64::INFINITY;
-                let mut max_x = f64::NEG_INFINITY;
-                let mut max_y = f64::NEG_INFINITY;
-                for handle in &unit {
-                    let entity = self.tabs[i].scene.session.document.get_entity(*handle)?;
-                    let bb = entity.as_entity().bounding_box();
-                    min_x = min_x.min(bb.min.x);
-                    min_y = min_y.min(bb.min.y);
-                    max_x = max_x.max(bb.max.x);
-                    max_y = max_y.max(bb.max.y);
-                }
-                let bounds = [min_x, min_y, max_x, max_y];
-                bounds
-                    .iter()
-                    .all(|value| value.is_finite())
-                    .then_some((unit, bounds))
+                let bounds = self.unit_bounds(i, &unit)?;
+                Some((unit, bounds))
             })
             .collect();
         if bounds.len() < 2 {
@@ -74,7 +58,12 @@ impl OpenCADStudio {
         let offsets = ocs_geom::space::align_aabbs_2d(&extents, alignment)
             .expect("validated at least two finite bounds");
         let pending = self.begin_undo(i, label, handles.len(), true);
-        for ((unit, _), [dx, dy]) in bounds.iter().zip(offsets) {
+        for ((unit, before), [dx, dy]) in bounds.iter().zip(offsets) {
+            // A hatch, dimension or center mark goes along with the object it
+            // is attached to. One that has moved already stays there.
+            if self.unit_bounds(i, unit).as_ref() != Some(before) {
+                continue;
+            }
             self.tabs[i]
                 .scene
                 .transform_entities(unit, &EntityTransform::Translate(DVec3::new(dx, dy, 0.0)));
@@ -86,6 +75,23 @@ impl OpenCADStudio {
         }
         self.command_line
             .push_output(crate::tf!("{command}: aligned {} object(s).", bounds.len()).as_ref());
+    }
+
+    /// What the objects of `unit` take up together: `[min x, min y, max x, max y]`.
+    fn unit_bounds(&self, i: usize, unit: &[document::Handle]) -> Option<[f64; 4]> {
+        let document = &self.tabs[i].scene.session.document;
+        let mut bounds = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
+        for handle in unit {
+            let entity = document.get_entity(*handle)?;
+            let (min, max) = crate::scene::convert::tess::entity_bounds_in(document, entity);
+            bounds = [
+                bounds[0].min(min[0]),
+                bounds[1].min(min[1]),
+                bounds[2].max(max[0]),
+                bounds[3].max(max[1]),
+            ];
+        }
+        bounds.iter().all(|value| value.is_finite()).then_some(bounds)
     }
 
     pub(super) fn dispatch_inquiry(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
@@ -787,6 +793,108 @@ mod align_selected_bounds_tests {
             5.0,
             "undo should restore the original geometry"
         );
+    }
+
+    /// A hatch and a dimension move with the object they are attached to, once.
+    #[test]
+    fn attached_objects_align_with_what_they_belong_to() {
+        for command in ["ALIGNRIGHT", "ALIGNLEFT", "ALIGNTOP", "ALIGNBOTTOM", "ALIGNHCENTER", "ALIGNVCENTER"] {
+            let mut app = OpenCADStudio::new_for_test();
+            let _ = app.automation_op(r#"{"op":"new"}"#);
+            let i = app.active_tab;
+            for line in [
+                "RECTANG 0,0 10,6",
+                "-HATCH 5,3 \"\"",
+                "CIRCLE 25,3 3",
+                "DIMRADIUS 28,3 32,6",
+                "CENTERMARK 28,3 \"\"",
+                "LINE -30,-10 -30,10 \"\"",
+                "LINE 50,-20 50,30 \"\"",
+            ] {
+                let task = app.run_command_line(line);
+                app.drive_headless_task(task).unwrap();
+            }
+            let bounds = |app: &OpenCADStudio, kind: fn(&document::EntityType) -> bool| {
+                let document = &app.tabs[i].scene.session.document;
+                let entity = document.entities().find(|e| kind(e)).expect("the object is drawn");
+                let (min, max) = crate::scene::convert::tess::entity_bounds_in(document, entity);
+                [min[0], min[1], max[0], max[1]]
+            };
+            let kinds: [(&str, fn(&document::EntityType) -> bool, fn(&document::EntityType) -> bool); 2] = [
+                (
+                    "hatch",
+                    |e| matches!(e, document::EntityType::LwPolyline(_)),
+                    |e| matches!(e, document::EntityType::Hatch(_)),
+                ),
+                (
+                    "radius",
+                    |e| matches!(e, document::EntityType::Circle(_)),
+                    |e| matches!(e, document::EntityType::Dimension(_)),
+                ),
+            ];
+            let gaps = |app: &OpenCADStudio| {
+                kinds.map(|(name, base, attached)| {
+                    let (base, attached) = (bounds(app, base), bounds(app, attached));
+                    (name, [attached[0] - base[0], attached[1] - base[1]])
+                })
+            };
+            let before = gaps(&app);
+            let start = bounds(&app, kinds[0].1);
+            let handles: Vec<_> =
+                app.tabs[i].scene.session.document.entities().map(|e| e.common().handle).collect();
+            app.tabs[i].scene.select_entities(&handles);
+            app.dispatch_families(command, i);
+            assert_ne!(bounds(&app, kinds[0].1), start, "{command} moves the rectangle");
+            for ((name, was), (_, is)) in before.iter().zip(gaps(&app)) {
+                assert!(
+                    (was[0] - is[0]).abs() < 1e-6 && (was[1] - is[1]).abs() < 1e-6,
+                    "{command}: the {name} left its object, {was:?} is now {is:?}"
+                );
+            }
+        }
+    }
+
+    /// The edge met is the one drawn: round the arc of a polyline, and round
+    /// what a block reference draws rather than its insertion point.
+    #[test]
+    fn aligns_arcs_and_block_references_by_what_they_draw() {
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        for line in ["LINE 2,0 3,0 ", "-BLOCK B 0,0 ALL ", "ERASE ALL ", "-INSERT B 20,0 1 1 0"] {
+            let _ = app.run_command_line(line);
+        }
+        let _ = app.run_command_line("PLINE 0,0 A S -5,5 0,10 ");
+        let i = app.active_tab;
+        let place = |app: &OpenCADStudio| {
+            let document = &app.tabs[i].scene.session.document;
+            document.entities().find_map(|e| match e {
+                document::EntityType::Insert(insert) => Some(insert.insert_point.x),
+                _ => None,
+            })
+        };
+        let arc = |app: &OpenCADStudio| {
+            let document = &app.tabs[i].scene.session.document;
+            document.entities().find_map(|e| match e {
+                document::EntityType::LwPolyline(pl) => Some((pl.common.handle, pl.vertices[0].location.x)),
+                _ => None,
+            })
+        };
+        let (polyline, at) = arc(&app).expect("a polyline");
+        assert_eq!((at, place(&app)), (0.0, Some(20.0)));
+        let insert = app.tabs[i]
+            .scene
+            .session
+            .document
+            .entities()
+            .find(|e| matches!(e, document::EntityType::Insert(_)))
+            .map(|e| e.common().handle)
+            .expect("a block reference");
+        app.tabs[i].scene.select_entities(&[polyline, insert]);
+        app.dispatch_families("ALIGNLEFT", i);
+        assert_eq!(arc(&app).map(|(_, x)| x), Some(0.0));
+        // The line in the block starts 2 to the right of the insertion point.
+        let x = place(&app).expect("a block reference");
+        assert!((x + 7.0).abs() < 1e-9, "{x}");
     }
 
     /// A complete, fully-selected group (`Scene::selected_object_units`)
@@ -2493,7 +2601,7 @@ fn start_cal_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
         .unwrap_or("")
         .trim();
     if expr.is_empty() {
-        app.command_line.push_info(
+        app.command_line.push_error(
             crate::t!("Usage: CAL <expression>   e.g. CAL (2+3)*4").as_ref(),
         );
     } else {

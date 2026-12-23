@@ -12,7 +12,7 @@ use std::f64::consts::TAU;
 use crate::snap::DimensionAssociationSource;
 
 use super::dimension_assoc_chain::{self as chain, ChainError, FeatureContext, ReferenceChain};
-use super::viewport_ref::{AcceptedSnap, MeasurementScale, ViewportFrame};
+use super::viewport_ref::{AcceptedSnap, MeasurementScale, SnapSourceRef, ViewportFrame};
 use super::{ChangeKind, Scene};
 
 #[path = "dimension_reassociate_snap.rs"]
@@ -1117,75 +1117,15 @@ impl Scene {
         let mut reactor_targets = Vec::new();
 
         for (index, snap) in snaps.iter().enumerate().take(references.len()) {
-            let Some(snap) = snap else { continue };
-            let Some(source) = snap.source.as_ref() else {
+            let Some((reference, targets)) =
+                snap.as_ref().and_then(|snap| self.snap_reference(snap))
+            else {
                 continue;
             };
-            let entity_handle = source.source.handle;
-            let Some(entity) = self.session.document.get_entity(entity_handle) else {
-                continue;
-            };
-            // dimension -> [viewport] -> [insert ...] -> entity
-            let mut xrefs = Vec::new();
-            if let Some(viewport) = snap.viewport {
-                xrefs.push(viewport);
-            }
-            xrefs.extend(source.block_path.iter().copied());
-            xrefs.push(entity_handle);
-            let Ok(walked) = chain::walk_chain(&self.session.document, &xrefs) else {
-                continue;
-            };
-            let Some(inverse) = chain::invert(&walked.transform) else {
-                continue;
-            };
-            let local = inverse.apply(dvec3(snap.model_point));
-            let osnap_type = chain::osnap_type_for(source.snap_type);
-            let marker_parameter = source
-                .source
-                .marker
-                .map(|marker| (marker, source.source.parameter))
-                .or_else(|| self.solid_feature_marker(entity_handle, local))
-                .or_else(|| feature_reference(entity, local, source.snap_type));
-            let Some((marker, parameter)) = marker_parameter else {
-                continue;
-            };
-            let (subent, marker, parameter) = if osnap_type == chain::osnap::END {
-                stored_marker(entity, marker, parameter)
-            } else {
-                (1, marker, parameter)
-            };
-            let mut intersection_objects = Vec::new();
-            if matches!(
-                source.snap_type,
-                crate::snap::SnapType::Intersection | crate::snap::SnapType::ApparentIntersection
-            ) {
-                let Some(other) = source.intersection.as_ref() else {
-                    continue;
-                };
-                intersection_objects.extend(snap.viewport);
-                intersection_objects.extend(other.block_path.iter().copied());
-                intersection_objects.push(other.source.handle);
-                if chain::walk_chain(&self.session.document, &intersection_objects).is_err() {
-                    continue;
-                }
-                reactor_targets.extend(intersection_objects.iter().copied());
-            }
-            trans_space |= snap.viewport.is_some();
-            reactor_targets.extend(xrefs.iter().copied());
+            trans_space |= snap.as_ref().is_some_and(|snap| snap.viewport.is_some());
+            reactor_targets.extend(targets);
             associativity |= 1 << index;
-            references[index].push(AssocDimensionReference {
-                class_name: "AcDbOsnapPointRef".to_string(),
-                osnap_type,
-                xrefs,
-                intersection_objects,
-                main_subent_type: subent,
-                main_gs_marker: marker,
-                osnap_distance: parameter,
-                // Store the source's owning-space point: model coordinates for
-                // viewport features, paper coordinates for direct sheet features.
-                osnap_point: dvec3(snap.model_point),
-                ..AssocDimensionReference::default()
-            });
+            references[index].push(reference);
         }
         if associativity == 0 {
             return;
@@ -1197,6 +1137,154 @@ impl Scene {
             trans_space,
             reactor_targets,
         );
+    }
+
+    /// The stored reference for one accepted snap, and every object it
+    /// depends on.
+    fn snap_reference(
+        &self,
+        snap: &AcceptedSnap,
+    ) -> Option<(AssocDimensionReference, Vec<Handle>)> {
+        let source = snap.source.as_ref()?;
+        let entity_handle = source.source.handle;
+        let entity = self.session.document.get_entity(entity_handle)?;
+        // dimension -> [viewport] -> [insert ...] -> entity
+        let mut xrefs = Vec::new();
+        xrefs.extend(snap.viewport);
+        xrefs.extend(source.block_path.iter().copied());
+        xrefs.push(entity_handle);
+        let walked = chain::walk_chain(&self.session.document, &xrefs).ok()?;
+        let inverse = chain::invert(&walked.transform)?;
+        let local = inverse.apply(dvec3(snap.model_point));
+        let osnap_type = chain::osnap_type_for(source.snap_type);
+        let (marker, parameter) = source
+            .source
+            .marker
+            .map(|marker| (marker, source.source.parameter))
+            .or_else(|| self.solid_feature_marker(entity_handle, local))
+            .or_else(|| feature_reference(entity, local, source.snap_type))?;
+        let (subent, marker, parameter) = if osnap_type == chain::osnap::END {
+            stored_marker(entity, marker, parameter)
+        } else {
+            (1, marker, parameter)
+        };
+        let mut targets = Vec::new();
+        let mut intersection_objects = Vec::new();
+        if matches!(
+            source.snap_type,
+            crate::snap::SnapType::Intersection | crate::snap::SnapType::ApparentIntersection
+        ) {
+            let other = source.intersection.as_ref()?;
+            intersection_objects.extend(snap.viewport);
+            intersection_objects.extend(other.block_path.iter().copied());
+            intersection_objects.push(other.source.handle);
+            chain::walk_chain(&self.session.document, &intersection_objects).ok()?;
+            targets.extend(intersection_objects.iter().copied());
+        }
+        targets.extend(xrefs.iter().copied());
+        Some((
+            AssocDimensionReference {
+                class_name: "AcDbOsnapPointRef".to_string(),
+                osnap_type,
+                xrefs,
+                intersection_objects,
+                main_subent_type: subent,
+                main_gs_marker: marker,
+                osnap_distance: parameter,
+                // Store the source's owning-space point: model coordinates for
+                // viewport features, paper coordinates for direct sheet features.
+                osnap_point: dvec3(snap.model_point),
+                ..AssocDimensionReference::default()
+            },
+            targets,
+        ))
+    }
+
+    /// Persist the association of a dimension measured directly in its own
+    /// space when a definition point was snapped to something other than an end
+    /// point: a midpoint, a centre, an intersection, an insertion point.
+    ///
+    /// `inferred` is what [`Scene::infer_dimension_sources`] found; those
+    /// points keep that source. The snaps only answer for the points it found
+    /// nothing for, and only when the stored reference leads back to the very
+    /// point that was picked. Returns `false`, and changes nothing, when no
+    /// snap adds a source.
+    pub fn attach_snapped_dimension_association(
+        &mut self,
+        dimension: Handle,
+        inferred: &[Option<Handle>],
+        snaps: &[AcceptedSnap],
+    ) -> bool {
+        let Some(EntityType::Dimension(entity)) = self.session.document.get_entity(dimension)
+        else {
+            return false;
+        };
+        let owner = entity.base().common.owner_handle;
+        let slots = dimension_reference_points(entity);
+        let mut references: [Vec<AssocDimensionReference>; 4] = std::array::from_fn(|_| Vec::new());
+        let mut associativity = 0;
+        let mut targets = Vec::new();
+        let mut snapped = false;
+        for (index, slot) in slots.iter().enumerate().take(references.len()) {
+            let at = glam::DVec3::new(slot.x, slot.y, slot.z);
+            let source = inferred.get(index).copied().flatten();
+            let found = if let Some(source) = source {
+                let on_circle = matches!(
+                    self.session.document.get_entity(source),
+                    Some(EntityType::Circle(_))
+                );
+                self.snap_reference(&AcceptedSnap {
+                    source: Some(SnapSourceRef {
+                        source: DimensionAssociationSource::inferred(source),
+                        block_path: Vec::new(),
+                        snap_type: if on_circle {
+                            crate::snap::SnapType::Nearest
+                        } else {
+                            crate::snap::SnapType::Endpoint
+                        },
+                        intersection: None,
+                    }),
+                    ..AcceptedSnap::free(at)
+                })
+            } else {
+                let tolerance = at.abs().max_element().max(1.0) * 1e-9;
+                let from = slots
+                    .iter()
+                    .enumerate()
+                    .find(|(other, _)| *other != index)
+                    .map(|(_, point)| *point);
+                snaps
+                    .iter()
+                    .filter(|snap| {
+                        snap.viewport.is_none()
+                            && snap.model_point.distance(at) <= tolerance
+                            && snap.source.as_ref().is_some_and(|source| {
+                                let top = source.block_path.first().unwrap_or(&source.source.handle);
+                                self.session
+                                    .document
+                                    .get_entity(*top)
+                                    .is_some_and(|top| top.common().owner_handle == owner)
+                            })
+                    })
+                    .filter_map(|snap| self.snap_reference(snap))
+                    .find(|(reference, _)| {
+                        resolve_reference_chain(self, reference, from).is_ok_and(|resolved| {
+                            point_distance_squared(resolved.space, *slot) <= tolerance * tolerance
+                        })
+                    })
+                    .inspect(|_| snapped = true)
+            };
+            if let Some((reference, objects)) = found {
+                references[index].push(reference);
+                associativity |= 1 << index;
+                targets.extend(objects);
+            }
+        }
+        if !snapped {
+            return false;
+        }
+        self.store_dimension_association_full(dimension, references, associativity, false, targets);
+        true
     }
 
     /// The radial half of [`Scene::attach_viewport_dimension_association`].
@@ -1876,6 +1964,73 @@ impl Scene {
         any
     }
 
+    /// Where the polyline corner of a reference is now. The edge number is
+    /// right when it named the measured point before the open edit; the inner
+    /// `None` is an edge number that did not. `None` when that cannot be told.
+    fn followed_corner(
+        &self,
+        association: &AssocDimensionAssociation,
+        index: usize,
+    ) -> Option<Option<Vector3>> {
+        let reference = association.references[index].first()?;
+        let recording = self.session.undo_recording.as_ref()?;
+        let document = &self.session.document;
+        let earlier = |handle: Handle| match recording.before.get(&handle) {
+            Some(before) => before.as_deref(),
+            None => document.get_entity(handle),
+        };
+        let walked = chain::walk_chain(document, &reference.xrefs).ok()?;
+        let (now, edges) = chain::later_edge_end(document.get_entity(walked.entity)?, reference)?;
+        let before = chain::walk_chain_in(document, &reference.xrefs, earlier).ok()?;
+        let (was, edges_before) = chain::later_edge_end(earlier(walked.entity)?, reference)?;
+        if edges != edges_before {
+            return None;
+        }
+        let was = before.transform.apply(was);
+        let measured = match earlier(association.dimension)? {
+            EntityType::Dimension(dimension) if walked.viewport.is_none() => {
+                dimension_reference_points(dimension).get(index).copied()
+            }
+            _ => None,
+        };
+        let near = |point: Vector3| point_distance_squared(point, was) < 1e-10;
+        if near(reference.osnap_point) || measured.is_some_and(near) {
+            return Some(Some(walked.transform.apply(now)));
+        }
+        measured.map(|_| None)
+    }
+
+    /// Store where the polyline corners of a dimension are now, so that its
+    /// references still name them after a save or a later edit.
+    fn store_followed_corners(&mut self, association: Handle, points: [Option<Vector3>; 4]) {
+        let outdated = matches!(
+            self.session.document.objects.get(&association),
+            Some(ObjectType::Associative(object)) if matches!(
+                &object.data,
+                AssociativeData::DimensionAssociation(data)
+                    if data.references.iter().zip(points).any(|(slot, point)| {
+                        slot.first().zip(point).is_some_and(|(reference, point)| reference.osnap_point != point)
+                    })
+            )
+        );
+        if !outdated {
+            return;
+        }
+        if self.session.is_recording_undo() {
+            let before = self.session.document.objects.get(&association).cloned();
+            self.session.record_undo_object_before(association, before);
+        }
+        if let Some(ObjectType::Associative(object)) = self.session.document.objects.get_mut(&association) {
+            if let AssociativeData::DimensionAssociation(data) = &mut object.data {
+                for (slot, point) in data.references.iter_mut().zip(points) {
+                    if let (Some(reference), Some(point)) = (slot.first_mut(), point) {
+                        reference.osnap_point = point;
+                    }
+                }
+            }
+        }
+    }
+
     /// `doc(hidden)` public only so `benches/dimension_association_refresh.rs`
     /// can time the real per-edit production entry point.
     #[doc(hidden)]
@@ -1891,8 +2046,8 @@ impl Scene {
             .session
             .document
             .objects
-            .values()
-            .filter_map(|object| {
+            .iter()
+            .filter_map(|(handle, object)| {
                 let ObjectType::Associative(object) = object else {
                     return None;
                 };
@@ -1914,12 +2069,19 @@ impl Scene {
                             .chain(reference.intersection_objects.iter())
                             .any(|handle| changed.contains(handle))
                     })
-                    .then(|| association.clone())
+                    .then(|| (*handle, association.clone()))
             })
             .collect();
 
         let mut refreshed = Vec::new();
-        for association in associations {
+        for (object, mut association) in associations {
+            for index in 0..association.references.len() {
+                match self.followed_corner(&association, index) {
+                    Some(Some(point)) => association.references[index][0].osnap_point = point,
+                    Some(None) => association.references[index].clear(),
+                    None => {}
+                }
+            }
             let Ok(frame) = self.association_measurement_frame(&association) else {
                 continue;
             };
@@ -1992,6 +2154,12 @@ impl Scene {
                 resolved[index]
                     .filter(|value| value.viewport.is_some())
                     .map(|value| value.model)
+            });
+            let corners: [Option<Vector3>; 4] = std::array::from_fn(|index| {
+                let reference = association.references[index].first()?;
+                let walked = chain::walk_chain(&self.session.document, &reference.xrefs).ok()?;
+                chain::later_edge_end(self.session.document.get_entity(walked.entity)?, reference)?;
+                resolved[index].map(|value| value.model)
             });
             let resolved: [Option<Vector3>; 4] =
                 std::array::from_fn(|index| resolved[index].map(|value| value.space));
@@ -2344,6 +2512,7 @@ impl Scene {
                 crate::entities::dimension::reset_automatic_text_position(dimension.base_mut());
                 dimension.base_mut().block_name.clear();
             }
+            self.store_followed_corners(object, corners);
             refreshed.push((association.dimension, ChangeKind::Modified));
         }
         refreshed

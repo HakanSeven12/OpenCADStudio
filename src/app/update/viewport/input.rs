@@ -699,7 +699,8 @@ impl OpenCADStudio {
             view_rot,
             eye,
             bounds,
-            crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box) * 2.0,
+            (crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box) * 2.0)
+                .max(self.cycle_vertex_reach()),
         );
         let candidate_ms = candidate_started.elapsed().as_secs_f64() * 1000.0;
         let candidate_count = hover_candidates.len();
@@ -727,21 +728,32 @@ impl OpenCADStudio {
             .and(self.selection_ui.lit_cycle)
             .map(|lit| lit.handle);
         if held.is_none() {
+            let context = crate::command::PointPickContext {
+                view: view_rot,
+                eye,
+                bounds,
+                aperture_px: crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
+            };
             let hits = if can_cycle {
-                let context = crate::command::PointPickContext {
-                    view: view_rot,
-                    eye,
-                    bounds,
-                    aperture_px: crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
-                };
                 self.overlapping_objects(i, p, context, &hover_candidates, candidate_handles.as_ref())
             } else {
                 Vec::new()
             };
-            self.status_ui.cycle_badge = cursor
-                .filter(|_| hits.len() >= 2)
+            // A command that gathers objects has no use for their vertices.
+            let vertices = match cursor {
+                Some(cursor) if can_cycle && self.tabs[i].active_cmd.is_none() => {
+                    let pane = cursor - p;
+                    self.vertices_in_reach(i, p, pane, context, &hover_candidates, &hits)
+                }
+                _ => Vec::new(),
+            };
+            self.status_ui.cycle_point = cursor
+                .filter(|_| hits.len() >= 2 || !vertices.is_empty())
                 .map(|point| (self.tabs[i].id, point));
             self.status_ui.cycle_hits = hits;
+            self.status_ui.cycle_vertices = vertices;
+            let epochs = &self.tabs[i].scene.epochs;
+            self.status_ui.cycle_vertices_at = (epochs.camera_generation, epochs.geometry_epoch);
             self.selection_ui.lit_cycle = None;
         }
         let mut hovered = if held.is_some() {

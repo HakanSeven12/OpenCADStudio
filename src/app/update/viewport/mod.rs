@@ -524,6 +524,9 @@ mod selection_preview_tests;
 mod selection_cycle_hover_tests;
 
 #[cfg(test)]
+mod selection_cycle_vertex_tests;
+
+#[cfg(test)]
 mod behind_eye_snap_tests;
 
 /// Where a box selection spent its time, in milliseconds since each step's
@@ -571,6 +574,8 @@ mod grip_mtp_tests;
 
 #[cfg(test)]
 mod grip_perpendicular_tests;
+#[cfg(test)]
+mod grip_click_hold_tests;
 
 #[cfg(test)]
 mod grip_typed_point_tests;

@@ -9,6 +9,7 @@ pub mod pdf_export;
 pub mod plot;
 pub mod plot_device;
 pub mod print_to_printer;
+pub mod profile_print;
 pub mod svg_clipboard;
 pub mod svg_export;
 pub mod windows_media;

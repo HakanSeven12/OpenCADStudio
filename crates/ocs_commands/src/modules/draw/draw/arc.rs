@@ -2029,6 +2029,12 @@ impl ArcCommand {
         crate::entities::common::parse_typed_angle(text.trim())
     }
 
+    /// The arc of a typed value; a value that gives none (a radius shorter
+    /// than half the chord) is refused.
+    fn commit_typed(&self, arc: Option<(DVec3, f64, f64, f64)>) -> CmdResult {
+        arc.map_or_else(invalid, |arc| self.commit(Some(arc)))
+    }
+
     fn commit(&self, arc: Option<(DVec3, f64, f64, f64)>) -> CmdResult {
         match arc {
             Some((c, r, sa, ea)) => arc_result(c, r, sa, ea, self.plane),
@@ -2223,16 +2229,16 @@ impl CadCommand for ArcCommand {
                     return Some(invalid());
                 }
                 let included = turns.copysign(included);
-                Some(self.commit(arc_from_endpoints_angle(s, e, included, self.plane)))
+                Some(self.commit_typed(arc_from_endpoints_angle(s, e, included, self.plane)))
             }
             ArcStep::DirectionSE { s, e } => {
                 let angle = Self::typed_angle(text)?;
                 let tangent = self.plane.x * angle.cos() + self.plane.y * angle.sin();
-                Some(self.commit(arc_continue(s, tangent, e, self.cw, self.plane)))
+                Some(self.commit_typed(arc_continue(s, tangent, e, self.cw, self.plane)))
             }
             ArcStep::RadiusSE { s, e } => {
                 let r = Self::typed_number(text)?;
-                Some(self.commit(arc_from_endpoints_radius(s, e, r, self.cw, self.plane)))
+                Some(self.commit_typed(arc_from_endpoints_radius(s, e, r, self.cw, self.plane)))
             }
             _ => None,
         }
@@ -3045,14 +3051,17 @@ impl CadCommand for ArcSCLCommand {
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         if self.step == 2 {
             let chord = crate::entities::common::parse_typed_length(text)?;
-            if chord != 0.0 {
-                let ea = end_angle_from_chord_len(self.sa, chord, self.r)?;
+            if chord == 0.0 {
+                return crate::command::refuse_value("Value must be nonzero.");
+            }
+            if let Some(ea) = end_angle_from_chord_len(self.sa, chord, self.r) {
                 return Some(if self.cw {
                     arc_result(self.c, self.r, ea, self.sa, self.plane)
                 } else {
                     arc_result(self.c, self.r, self.sa, ea, self.plane)
                 });
             }
+            return Some(invalid());
         }
         None
     }
@@ -3185,8 +3194,11 @@ impl CadCommand for ArcSEACommand {
         if self.ctrl {
             included = -included;
         }
-        let (center, radius, sa, ea) =
-            arc_from_endpoints_angle(self.s, self.e, included, self.plane)?;
+        let Some((center, radius, sa, ea)) =
+            arc_from_endpoints_angle(self.s, self.e, included, self.plane)
+        else {
+            return Some(invalid());
+        };
         Some(arc_result(center, radius, sa, ea, self.plane))
     }
     fn on_mouse_move(&mut self, pt: DVec3) -> Option<WireModel> {
@@ -3309,8 +3321,11 @@ impl CadCommand for ArcSERCommand {
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         if self.step == 2 {
             let r = crate::entities::common::parse_typed_length(text)?;
-            let (center, radius, sa, ea) =
-                arc_from_endpoints_radius(self.s, self.e, r, self.ctrl, self.plane)?;
+            let Some((center, radius, sa, ea)) =
+                arc_from_endpoints_radius(self.s, self.e, r, self.ctrl, self.plane)
+            else {
+                return Some(invalid());
+            };
             return Some(arc_result(center, radius, sa, ea, self.plane));
         }
         None
@@ -3445,8 +3460,11 @@ impl CadCommand for ArcSEDCommand {
         }
         let angle = crate::entities::common::parse_typed_angle(text)?;
         let tangent = self.plane.x * angle.cos() + self.plane.y * angle.sin();
-        let (center, radius, sa, ea) =
-            arc_continue(self.s, tangent, self.e, self.ctrl, self.plane)?;
+        let Some((center, radius, sa, ea)) =
+            arc_continue(self.s, tangent, self.e, self.ctrl, self.plane)
+        else {
+            return Some(invalid());
+        };
         Some(arc_result(center, radius, sa, ea, self.plane))
     }
     fn on_mouse_move(&mut self, pt: DVec3) -> Option<WireModel> {
@@ -3741,14 +3759,17 @@ impl CadCommand for ArcCSLCommand {
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         if self.step == 2 {
             let chord = crate::entities::common::parse_typed_length(text)?;
-            if chord != 0.0 {
-                let ea = end_angle_from_chord_len(self.sa, chord, self.r)?;
+            if chord == 0.0 {
+                return crate::command::refuse_value("Value must be nonzero.");
+            }
+            if let Some(ea) = end_angle_from_chord_len(self.sa, chord, self.r) {
                 return Some(if self.cw {
                     arc_result(self.c, self.r, ea, self.sa, self.plane)
                 } else {
                     arc_result(self.c, self.r, self.sa, ea, self.plane)
                 });
             }
+            return Some(invalid());
         }
         None
     }

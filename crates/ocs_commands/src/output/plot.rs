@@ -423,6 +423,170 @@ pub fn wire_curve_spans(wire: &WireModel, view_h: f64) -> Option<Vec<[glam::DVec
     }
 }
 
+/// One stroke along the centre line of a constant-width band: the start, then
+/// each step's end with the control points of a curved one. `closed` when the
+/// last step ends on the start, so the backend closes the path and that corner
+/// gets its join like the others.
+pub struct BandPath {
+    pub start: glam::DVec2,
+    pub steps: Vec<(Option<[glam::DVec2; 2]>, glam::DVec2)>,
+    pub closed: bool,
+}
+
+/// The dashes of a wire in world coordinates, cut as the screen lays them out:
+/// a run ends on dashes and a closed one holds whole periods. A dash running on
+/// across a vertex is one run. `None` for a solid wire, and for a pattern
+/// shorter on paper than a pen resolves; `scale` is paper millimetres per unit.
+pub fn dash_runs(wire: &WireModel, view_h: f64, scale: f32) -> Option<Vec<Vec<glam::DVec2>>> {
+    use crate::output::pdf_export::{dash_ranges, MIN_PLOT_PATTERN_MM};
+    let pattern_len = wire.pattern_length();
+    let pattern = wire.pattern();
+    if pattern_len <= 1e-6
+        || pattern.iter().all(|v| *v == 0.0)
+        || pattern_len * scale < MIN_PLOT_PATTERN_MM
+    {
+        return None;
+    }
+    let dashes = crate::scene::pipeline::wire_gpu::wire_distances(wire);
+    let mut runs: Vec<Vec<glam::DVec2>> = Vec::new();
+    let mut run: Vec<glam::DVec2> = Vec::new();
+    for index in 0..wire.points.len().saturating_sub(1) {
+        if !wire.points[index][0].is_finite() || !wire.points[index + 1][0].is_finite() {
+            runs.push(std::mem::take(&mut run));
+            continue;
+        }
+        let start = wire.point_world(index, view_h).truncate();
+        let end = wire.point_world(index + 1, view_h).truncate();
+        let point = |t: f32| start + (end - start) * t as f64;
+        let ranges = dash_ranges(
+            dashes.dists[index],
+            dashes.dists[index + 1],
+            dashes.run_totals[index],
+            pattern_len,
+            &pattern,
+        );
+        if ranges.is_empty() {
+            runs.push(std::mem::take(&mut run));
+        }
+        for [from, to] in ranges {
+            if from > 1e-5 || run.is_empty() {
+                runs.push(std::mem::take(&mut run));
+                run.push(point(from));
+            }
+            run.push(point(to));
+            if to < 1.0 - 1e-5 {
+                runs.push(std::mem::take(&mut run));
+            }
+        }
+    }
+    runs.push(run);
+    runs.retain(|run| run.len() >= 2);
+    Some(runs)
+}
+
+/// The centre lines of a wide polyline's constant band. Its pieces arrive pen-up
+/// separated; where one starts on the end of the one before, or the last one
+/// ends on the first one's start, they are one path. Arcs are their curves.
+pub fn band_paths(wire: &WireModel, view_h: f64) -> Vec<BandPath> {
+    use glam::DVec2;
+    // Without vertices nothing tells a curve's chords from a polyline's edges.
+    let spans = (!wire.key_vertices.is_empty() || wire.tangent_geoms.len() == 1)
+        .then(|| wire_curve_spans(wire, view_h))
+        .flatten();
+    let steps: Vec<[DVec2; 4]> = spans.unwrap_or_else(|| {
+        let points: Vec<DVec2> = (0..wire.points.len())
+            .map(|index| wire.point_world(index, view_h).truncate())
+            .collect();
+        points
+            .windows(2)
+            .filter(|pair| pair[0].is_finite() && pair[1].is_finite())
+            .map(|pair| [pair[0], pair[0].lerp(pair[1], 1.0 / 3.0), pair[0].lerp(pair[1], 2.0 / 3.0), pair[1]])
+            .collect()
+    });
+    // Sheet millimetres: a pen cannot show a gap this small.
+    let meet = |a: DVec2, b: DVec2| a.distance(b) <= 1e-4;
+    let mut paths: Vec<BandPath> = Vec::new();
+    for [p, c1, c2, q] in steps {
+        if p == q {
+            continue;
+        }
+        let bend = |c: DVec2| (c - p).perp_dot(q - p).abs() / (q - p).length_squared();
+        let controls = (bend(c1).max(bend(c2)) > 1e-9).then_some([c1, c2]);
+        match paths.last_mut() {
+            Some(path) if path.steps.last().is_some_and(|last| meet(last.1, p)) => {
+                path.steps.push((controls, q));
+            }
+            _ => paths.push(BandPath { start: p, steps: vec![(controls, q)], closed: false }),
+        }
+    }
+    let end = |path: &BandPath| path.steps.last().map_or(path.start, |last| last.1);
+    if paths.len() > 1 && meet(end(&paths[paths.len() - 1]), paths[0].start) {
+        if let Some(mut tail) = paths.pop() {
+            tail.steps.append(&mut paths[0].steps);
+            paths[0].start = tail.start;
+            paths[0].steps = tail.steps;
+        }
+    }
+    for path in &mut paths {
+        path.closed = path.steps.len() > 1 && meet(end(path), path.start);
+        if path.closed {
+            // A straight step back is the closing edge itself.
+            if path.steps.len() > 2 && path.steps.last().is_some_and(|last| last.0.is_none()) {
+                path.steps.pop();
+            } else if let Some(last) = path.steps.last_mut() {
+                last.1 = path.start;
+            }
+        }
+    }
+    paths
+}
+
+/// A piece of a band whose width varies along it.
+pub enum TaperPiece {
+    /// The corners of the area the segment covers.
+    Quad([glam::DVec2; 4]),
+    /// A segment without width: a line at the pen's weight.
+    Line(glam::DVec2, glam::DVec2),
+}
+
+/// The pieces of a tapered band, in the coordinates of the wire's points. Two
+/// straight segments of one width at their common vertex are mitred there.
+pub fn taper_pieces(wire: &WireModel, view_h: f64) -> Vec<TaperPiece> {
+    use crate::entities::common::{mitre_wide_joins, polyline_segment_fill, WideSegment};
+    use glam::DVec2;
+    let at = |i: usize| wire.point_world(i, view_h).truncate();
+    let half = |i: usize| wire.taper_widths.get(i).copied().unwrap_or(0.0) * 0.5;
+    let Some(origin) = (0..wire.points.len()).map(at).find(|p| p.is_finite()) else {
+        return Vec::new();
+    };
+    let mut pieces = Vec::new();
+    let mut segments: Vec<WideSegment> = Vec::new();
+    let mut bands = Vec::new();
+    for i in 0..wire.points.len().saturating_sub(1) {
+        let (a, b) = (at(i), at(i + 1));
+        if !a.is_finite() || !b.is_finite() || a.distance(b) <= 1e-12 {
+            continue;
+        }
+        let (wa, wb) = (half(i), half(i + 1));
+        if wa <= 0.0 && wb <= 0.0 {
+            pieces.push(TaperPiece::Line(a, b));
+            continue;
+        }
+        let (p, q) = ((a - origin).as_vec2().to_array(), (b - origin).as_vec2().to_array());
+        if let Some(band) = polyline_segment_fill(p, q, wa, wb, 0.0) {
+            segments.push((p, q, wa, wb, 0.0));
+            bands.push(band);
+        }
+    }
+    let ring = segments.len() > 2;
+    mitre_wide_joins(&mut bands, &segments, ring);
+    pieces.extend(bands.iter().filter_map(|band| {
+        let corner = |k: usize| band.get(k).map(|c| origin + DVec2::new(c[0].into(), c[1].into()));
+        Some(TaperPiece::Quad([corner(0)?, corner(1)?, corner(2)?, corner(3)?]))
+    }));
+    pieces
+}
+
 /// A polyline's points (NaN between its pieces, which run either way along
 /// it) as spans: three or more points from one vertex `keys` to another on
 /// one circle as that arc's curve, any other chord as a straight span. A
@@ -770,6 +934,72 @@ mod tests {
         let mut polygon = arc_wire(std::f64::consts::TAU, 6);
         polygon.clear_tangent_geometry();
         assert!(super::wire_arc_beziers(&polygon, 1.0).is_none());
+    }
+
+    /// Points of the edges of `corners`, pen-up between them, and the width at
+    /// each point.
+    fn band_wire(corners: &[[f32; 2]], closed: bool, width: impl Fn(usize) -> f32) -> WireModel {
+        let mut points = Vec::new();
+        let mut widths = Vec::new();
+        let edges = if closed { corners.len() } else { corners.len() - 1 };
+        for i in 0..edges {
+            let (p, q) = (corners[i], corners[(i + 1) % corners.len()]);
+            points.extend([[p[0], p[1], 0.0], [q[0], q[1], 0.0], [f32::NAN; 3]]);
+            widths.extend([width(i), width((i + 1) % corners.len()), 0.0]);
+        }
+        let taper = widths.iter().step_by(3).any(|w| *w != widths[0]);
+        WireModel {
+            world_width: 2.0,
+            geom: std::sync::Arc::new(crate::scene::WireGeom {
+                points: points.into(),
+                extras: crate::scene::model::wire_model::WireExtras {
+                    taper_widths: if taper { widths } else { Vec::new() },
+                    ..Default::default()
+                }
+                .into_optional(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }
+    }
+
+    const SQUARE: [[f32; 2]; 4] = [[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]];
+
+    #[test]
+    fn a_closed_band_is_one_closed_path() {
+        let paths = super::band_paths(&band_wire(&SQUARE, true, |_| 2.0), 1.0);
+        assert_eq!(paths.len(), 1);
+        assert!(paths[0].closed);
+        // The fourth edge is the close itself.
+        assert_eq!(paths[0].steps.len(), 3);
+        let open = super::band_paths(&band_wire(&SQUARE, false, |_| 2.0), 1.0);
+        assert_eq!((open.len(), open[0].closed, open[0].steps.len()), (1, false, 3));
+    }
+
+    #[test]
+    fn a_tapered_band_is_mitred_where_the_widths_agree() {
+        // No width at the first corner only.
+        let width = |i: usize| if i == 0 { 0.0 } else { 2.0 };
+        let wire = band_wire(&SQUARE, true, width);
+        let pieces = super::taper_pieces(&wire, 1.0);
+        let quads: Vec<_> = pieces
+            .iter()
+            .filter_map(|piece| match piece {
+                super::TaperPiece::Quad(quad) => Some(quad),
+                super::TaperPiece::Line(..) => None,
+            })
+            .collect();
+        assert_eq!(quads.len(), 4);
+        let has = |x: f64, y: f64| {
+            quads
+                .iter()
+                .filter(|quad| quad.iter().any(|p| p.distance(glam::DVec2::new(x, y)) < 1e-4))
+                .count()
+        };
+        // The outer corner belongs to both edges that meet there.
+        assert_eq!(has(11.0, 11.0), 2);
+        assert_eq!(has(-1.0, 11.0), 2);
+        assert_eq!(has(0.0, 0.0), 2);
     }
 
     #[test]

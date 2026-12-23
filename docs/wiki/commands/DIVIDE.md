@@ -5,7 +5,7 @@ ribbon: Draw tab › Draw panel
 ---
 
 ## Usage
-1. Select the object to divide.
+1. Select the object to divide, or type `L` for the last object drawn.
 2. Enter the number of segments, or type **Block**.
 
 Markers are placed between the segments. An open object gets one marker fewer than the number of segments; a closed object gets one marker per segment. The object itself is not changed.

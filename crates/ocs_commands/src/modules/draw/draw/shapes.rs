@@ -863,6 +863,18 @@ impl CadCommand for RectCommand {
                     height: value,
                 };
             }
+            RectStep::ChamferFirst
+            | RectStep::ChamferSecond
+            | RectStep::Fillet
+            | RectStep::Width => {
+                return crate::command::refuse_value("Value must be positive.");
+            }
+            RectStep::AreaValue
+            | RectStep::AreaDimension { .. }
+            | RectStep::DimensionsLength
+            | RectStep::DimensionsWidth(_) => {
+                return crate::command::refuse_value("Value must be positive and nonzero.");
+            }
             _ => return None,
         }
         Some(CmdResult::NeedPoint)
@@ -1397,7 +1409,7 @@ impl CadCommand for PolyCommand {
                         self.step = 1;
                     }
                     _ if word.is_empty() => self.step = 1,
-                    _ => {}
+                    _ => return crate::command::refuse_count(3, 1024),
                 }
                 Some(CmdResult::NeedPoint)
             }
@@ -1410,12 +1422,15 @@ impl CadCommand for PolyCommand {
                     "I" | "INSCRIBED" => self.choose(false),
                     "C" | "CIRCUMSCRIBED" => self.choose(true),
                     "" => self.choose(self.circumscribed),
-                    _ => {}
+                    _ => return crate::command::refuse_value("Invalid option keyword."),
                 }
                 Some(CmdResult::NeedPoint)
             }
             _ => {
-                let r = crate::entities::common::parse_typed_length(&word).filter(|r| *r > 0.0)?;
+                let r = crate::entities::common::parse_typed_length(&word)?;
+                if r <= 0.0 {
+                    return crate::command::refuse_value("Value must be positive and nonzero.");
+                }
                 let (vertex_r, start) = self.typed(r);
                 let vertices = poly_verts(self.center, vertex_r, self.sides, start, self.plane);
                 Some(CmdResult::Edit(DocumentEdit::CommitAndExit(make_pline(&vertices, self.plane))))
@@ -1561,7 +1576,13 @@ impl CadCommand for PolyCCommand {
     }
 
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
-        if let Some(n) = polygon_sides(text) {
+        if self.step != 0 {
+            return None;
+        }
+        if !text.trim().is_empty() {
+            let Some(n) = polygon_sides(text) else {
+                return crate::command::refuse_count(3, 1024);
+            };
             self.sides = n;
             defaults::set_polygon_sides(n as f64);
         }
@@ -1706,7 +1727,13 @@ impl CadCommand for PolyECommand {
     }
 
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
-        if let Some(n) = polygon_sides(text) {
+        if self.step != 0 {
+            return None;
+        }
+        if !text.trim().is_empty() {
+            let Some(n) = polygon_sides(text) else {
+                return crate::command::refuse_count(3, 1024);
+            };
             self.sides = n;
             defaults::set_polygon_sides(n as f64);
         }

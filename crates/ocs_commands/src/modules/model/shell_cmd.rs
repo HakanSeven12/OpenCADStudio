@@ -17,6 +17,8 @@ pub struct ShellCommand {
     target: Option<Handle>,
     actions: Vec<ShellFaceAction>,
     default_distance: f64,
+    /// The object about to be picked is no solid.
+    not_a_solid: bool,
 }
 
 impl ShellCommand {
@@ -30,6 +32,7 @@ impl ShellCommand {
             target,
             actions: Vec::new(),
             default_distance: 1.0,
+            not_a_solid: false,
         }
     }
 
@@ -109,6 +112,9 @@ impl CadCommand for ShellCommand {
         }
         match self.step {
             ShellStep::SelectSolid => {
+                if std::mem::take(&mut self.not_a_solid) {
+                    return CmdResult::ReportError(crate::t!("Select a 3D solid.").into_owned());
+                }
                 self.target = Some(handle);
                 self.step = ShellStep::RemoveFaces;
             }
@@ -118,7 +124,10 @@ impl CadCommand for ShellCommand {
             ShellStep::AddFaces if self.target == Some(handle) => {
                 self.actions.push(ShellFaceAction::Add(point));
             }
-            _ => {}
+            ShellStep::RemoveFaces | ShellStep::AddFaces => {
+                return CmdResult::ReportError(crate::t!("Select a face of the same solid.").into_owned());
+            }
+            ShellStep::Distance => {}
         }
         CmdResult::NeedPoint
     }
@@ -198,6 +207,14 @@ impl CadCommand for ShellCommand {
         }
     }
 
+    fn pick_injection(&self) -> Option<&dyn crate::command::PickInjection> {
+        Some(self)
+    }
+
+    fn pick_injection_mut(&mut self) -> Option<&mut dyn crate::command::PickInjection> {
+        Some(self)
+    }
+
     fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
         Some(self)
     }
@@ -207,7 +224,22 @@ impl CadCommand for ShellCommand {
     }
 }
 
+impl crate::command::PickInjection for ShellCommand {
+    fn inject_before_entity_pick(&self) -> bool {
+        matches!(self.step, ShellStep::SelectSolid)
+    }
+    fn inject_picked_entity(&mut self, entity: document::EntityType) {
+        self.not_a_solid = !matches!(
+            entity,
+            document::EntityType::Solid3D(_) | document::EntityType::Body(_)
+        );
+    }
+}
+
 impl crate::command::EntityPickOptions for ShellCommand {
+    fn entity_pick_accepts_last(&self) -> bool {
+        self.step == ShellStep::SelectSolid
+    }
     fn entity_pick_includes_fills(&self) -> bool {
         true
     }

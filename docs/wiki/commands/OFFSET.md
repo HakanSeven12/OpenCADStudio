@@ -7,7 +7,7 @@ ribbon: Draw tab › Modify panel
 ## Usage
 1. The current settings are shown (Erase source, Layer and `OFFSETGAPTYPE`).
 2. Specify offset distance or [Through/Erase/Layer]. Type a distance, press Enter to keep the last one, or pick two points to measure it.
-3. Select object to offset or [Exit/Undo] <Exit>.
+3. Select object to offset or [Exit/Undo] <Exit>. Type `L` for the last object drawn.
 4. Specify point on side to offset. The copy is made on that side.
 5. Select the next object, or press Enter to finish.
 

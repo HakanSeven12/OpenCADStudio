@@ -1732,7 +1732,7 @@ selected entry: " (vl-princ-to-string pick)))
   <h2><span class="num">R10</span>Calling commands</h2>
   <p>command, command-s and what they leave behind.</p>
   <table class="ref"><tr><th>Function</th><th>Meaning</th><th>Status</th><th>Note</th></tr>
-  <tr><td><code>command</code></td><td>Executes CAD host commands step-by-step</td><td class="st ran">runs</td><td>commands with picks: GUI check pending</td></tr>
+  <tr><td><code>command</code></td><td>Executes CAD host commands step-by-step. HATCH and MTEXT ask on the command line, not in a panel or editor; an empty string ends the lines of an MTEXT</td><td class="st ran">runs</td><td>commands with picks: GUI check pending</td></tr>
   <tr><td><code>command-s</code></td><td>Synchronously executes CAD host commands using command-line mode by default unless...</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>graphscr</code></td><td>Switches to the graphics viewport window and returns nil</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>initdia</code></td><td>Forces the next CAD command invoked by (command ...) to display its GUI dialog box...</td><td class="st ran">runs</td><td>ran without error, result not compared</td></tr>
@@ -1897,6 +1897,7 @@ selected entry: " (vl-princ-to-string pick)))
   <ul>
     <li><code>(open path "r")</code> on a file that does not exist returns <code>nil</code> instead of an error.</li>
     <li><code>entmake</code> of a TEXT keeps the justification (groups 72/73 and the 11 point); <code>entmake</code> of an XLINE or a RAY makes the object.</li>
+    <li><code>setvar</code> on <code>FILLETRAD</code>, <code>CHAMFERA</code> to <code>CHAMFERD</code>, <code>CHAMMODE</code>, <code>TRIMMODE</code>, <code>OFFSETDIST</code>, <code>POLYSIDES</code>, <code>CIRCLERAD</code>, <code>PLINEWID</code>, <code>DONUTID</code> and <code>DONUTOD</code> sets what the next command starts with; <code>getvar</code> reads the value in use.</li>
     <li><code>(getvar "UCSNAME")</code> returns <code>""</code> in the world UCS; <code>defun-q</code> and <code>defun-q-list-ref</code> work.</li>
     <li><code>repeat</code> with a negative count runs no times; <code>(rem 7)</code>, <code>(rem 17 5 3)</code> and <code>(/)</code> give 7, 2 and 0.</li>
     <li><code>boundp</code> is <code>nil</code> for a symbol set to <code>nil</code>.</li>

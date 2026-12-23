@@ -2,14 +2,17 @@
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{mpsc, Arc, Mutex, TryLockError};
+use std::sync::{mpsc, Arc, Mutex, MutexGuard, TryLockError};
+use std::thread::ThreadId;
 use std::time::{Duration, Instant};
 
 use interprocess::local_socket::Stream;
 use interprocess::TryClone;
 
 use crate::host::{CommandSource, ExecutionResult, HostApi, HostNotification, PluginNotification};
-use crate::ipc::protocol::{HostRequest, HostResponse, PluginRequest, PluginResponse};
+use crate::ipc::protocol::{
+    HostRequest, HostResponse, InteractiveEvent, PluginRequest, PluginResponse,
+};
 use crate::ipc::server::handle_plugin_request;
 use crate::ipc::transport::send;
 use crate::ipc::v4::protocol::{HostToPluginV4, NotificationEnvelope};
@@ -87,6 +90,62 @@ fn foreign_tab_error(requested_tab: u64, current_tab_id: u64) -> PluginResponse 
     })
 }
 
+/// Whether a step of an interactive command carries `payload` out: it reads
+/// the drawing, changes its symbol tables and holds messages. The rest waits
+/// for the step's result ([`StepHost`]) and is refused, for an answer would
+/// look carried out while nothing was.
+///
+/// [`StepHost`]: crate::process::StepHost
+fn a_step_carries_out(payload: &PluginRequest) -> bool {
+    use PluginRequest::*;
+    matches!(
+        payload,
+        PushInfo(_)
+            | PushOutput(_)
+            | PushError(_)
+            | GetTabId
+            | DocumentPath { .. }
+            | DocumentSnapshot
+            | OpenDocumentView
+            | OpenDocumentViewV4 { .. }
+            | CloseDocumentViewV4 { .. }
+            | GetSystemVariable { .. }
+            | QueryEntities { .. }
+            | GetEntitiesBatch { .. }
+            | ReadRecord { .. }
+            | ReadXRecord { .. }
+            | ReadXRecords { .. }
+            | ListXRecords { .. }
+            | ListXRecordsWithEntries { .. }
+            | Xrefs
+            | PlotMediaNames { .. }
+            | TableOperation { .. }
+            | AddLayer(_)
+            | ModifyLayer(_)
+    )
+}
+
+/// The error for a request that is not served while the host waits on a
+/// call, `None` for one that is.
+fn refusal(
+    in_step: bool,
+    tab_id: Option<u64>,
+    payload: &PluginRequest,
+    current_tab_id: u64,
+) -> Option<PluginResponse> {
+    if !serves_inline(tab_id, payload, current_tab_id) {
+        let requested_tab = tab_id.expect("an unserviceable foreign-tab request has a tab id");
+        return Some(foreign_tab_error(requested_tab, current_tab_id));
+    }
+    (in_step && !a_step_carries_out(payload)).then(|| {
+        PluginResponse::Error(
+            "this request cannot be served inline while the host waits on a step of an \
+             interactive command; send it again after that step returns"
+                .to_string(),
+        )
+    })
+}
+
 /// Maximum plugin requests served per `drain_requests` tick: bounds one
 /// host frame's plugin work; the rest stay queued for the next tick.
 const MAX_REQUESTS_PER_DRAIN: usize = 256;
@@ -131,11 +190,54 @@ struct Detached {
     hard_deadline: Option<Instant>,
 }
 
+/// Holds [`V4Connection::call_lock`] and says which thread does.
+struct CallGuard<'a> {
+    holder: &'a Mutex<Option<ThreadId>>,
+    _lock: MutexGuard<'a, ()>,
+}
+
+impl<'a> CallGuard<'a> {
+    fn new(lock: MutexGuard<'a, ()>, holder: &'a Mutex<Option<ThreadId>>) -> Self {
+        *holder.lock().unwrap_or_else(|e| e.into_inner()) = Some(std::thread::current().id());
+        Self {
+            holder,
+            _lock: lock,
+        }
+    }
+}
+
+impl Drop for CallGuard<'_> {
+    fn drop(&mut self) {
+        *self.holder.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+}
+
+/// Whether `req` tells the plugin that an interactive command of its ended.
+/// Nothing depends on the answer, and a plugin that never hears it waits for
+/// good, so the connection sends it later if it cannot now.
+fn ends_a_command(req: &HostRequest) -> bool {
+    matches!(
+        req,
+        HostRequest::DropInteractive { .. }
+            | HostRequest::InteractiveEvent {
+                event: InteractiveEvent::Cancel,
+                ..
+            }
+    )
+}
+
 pub(crate) struct V4Connection {
     shared: Arc<V4HostShared>,
     incoming: Mutex<mpsc::Receiver<HostIncoming>>,
     deferred: Mutex<VecDeque<DeferredRequest>>,
     call_lock: Mutex<()>,
+    /// The thread that holds `call_lock`. What the host does for a request of
+    /// the plugin can call the plugin again (`CommandRequest::Cancel` ends the
+    /// plugin's own command): on this thread that call would wait for good.
+    call_holder: Mutex<Option<ThreadId>>,
+    /// The ends of commands ([`ends_a_command`]) that could not be sent yet,
+    /// for [`Self::next_owed`].
+    owed: Mutex<VecDeque<HostRequest>>,
     next_id: AtomicU64,
     reader_handle: Mutex<Option<std::thread::JoinHandle<()>>>,
     /// Identity of the plugin process on this connection. Served requests
@@ -198,6 +300,8 @@ impl V4Connection {
             incoming: Mutex::new(incoming_rx),
             deferred: Mutex::new(VecDeque::new()),
             call_lock: Mutex::new(()),
+            call_holder: Mutex::new(None),
+            owed: Mutex::new(VecDeque::new()),
             next_id: AtomicU64::new(1),
             reader_handle: Mutex::new(Some(handle)),
             plugin_id: Mutex::new(String::new()),
@@ -260,6 +364,67 @@ impl V4Connection {
         req: HostRequest,
         on_start_interactive: &mut dyn FnMut(u64),
     ) -> Result<HostResponse, PluginError> {
+        self.call_serving(host, req, on_start_interactive, false)
+    }
+
+    /// [`Self::call`] for a step of an interactive command: `host` drops what
+    /// the step does not carry out, so such a request is refused.
+    #[allow(clippy::result_large_err)]
+    pub fn call_step(
+        &self,
+        host: &mut dyn HostApi,
+        req: HostRequest,
+    ) -> Result<HostResponse, PluginError> {
+        self.call_serving(host, req, &mut |_| {}, true)
+    }
+
+    /// Take the connection for a call; an error if this thread has it.
+    #[allow(clippy::result_large_err)]
+    fn hold(&self) -> Result<CallGuard<'_>, PluginError> {
+        if self.held_here() {
+            return Err(PluginError::Runner(
+                "the host is still answering a request of this plugin; try again after it".into(),
+            ));
+        }
+        let lock = self.call_lock.lock().unwrap_or_else(|e| e.into_inner());
+        Ok(CallGuard::new(lock, &self.call_holder))
+    }
+
+    fn held_here(&self) -> bool {
+        *self.call_holder.lock().unwrap_or_else(|e| e.into_inner())
+            == Some(std::thread::current().id())
+    }
+
+    /// The next request that had to wait ([`ends_a_command`]), once the plugin
+    /// can be called again.
+    pub fn next_owed(&self) -> Option<HostRequest> {
+        if self.dispatch_running() || self.held_here() {
+            return None;
+        }
+        self.owed
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .pop_front()
+    }
+
+    #[allow(clippy::result_large_err)]
+    fn call_serving(
+        &self,
+        host: &mut dyn HostApi,
+        req: HostRequest,
+        on_start_interactive: &mut dyn FnMut(u64),
+        in_step: bool,
+    ) -> Result<HostResponse, PluginError> {
+        if ends_a_command(&req) && (self.dispatch_running() || self.held_here()) {
+            self.owed
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push_back(req);
+            crate::process::note_background_work();
+            return Err(PluginError::Runner(
+                "the plugin is told that its command ended once it can be called".into(),
+            ));
+        }
         if self.dispatch_running() {
             // Its frames belong to `poll_dispatch`; waiting here would take
             // them (and the serving thread may be this one).
@@ -267,7 +432,7 @@ impl V4Connection {
                 "a command of this plugin is still running; try again when it ends".into(),
             ));
         }
-        let _call_guard = self.call_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let _call_guard = self.hold()?;
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let kind = request_kind(&req);
         let timeout = request_timeout(kind);
@@ -292,7 +457,7 @@ impl V4Connection {
             }
         }
 
-        self.answer_parked(host, on_start_interactive)?;
+        self.answer_parked(host, on_start_interactive, in_step)?;
 
         {
             let mut writer = self.shared.writer.lock().unwrap_or_else(|e| e.into_inner());
@@ -369,16 +534,15 @@ impl V4Connection {
                     // communicates (including periodic keep-alive heartbeats
                     // while paused in an interactive debugger).
                     deadline = Instant::now() + timeout;
-                    let current_tab_id = host.tab_id();
-                    if serves_inline(tab_id, &payload, current_tab_id) {
-                        self.respond_to_plugin_request(host, rid, payload, on_start_interactive)?;
-                    } else {
+                    if let Some(error) = refusal(in_step, tab_id, &payload, host.tab_id()) {
                         // Deferring here causes a cycle: the runner waits for this
                         // nested response before answering Dispatch, while this call
                         // holds call_lock and blocks drain_requests from servicing
                         // the deferred queue. Wrong-tab execution is forbidden, so
                         // refuse the nested request and let the runner proceed.
-                        self.refuse_foreign_tab(rid, tab_id, current_tab_id)?;
+                        self.refuse(rid, error)?;
+                    } else {
+                        self.respond_to_plugin_request(host, rid, payload, on_start_interactive)?;
                     }
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => {
@@ -414,6 +578,7 @@ impl V4Connection {
         &self,
         host: &mut dyn HostApi,
         on_start_interactive: &mut dyn FnMut(u64),
+        in_step: bool,
     ) -> Result<(), PluginError> {
         let parked: Vec<_> = self
             .deferred
@@ -422,27 +587,19 @@ impl V4Connection {
             .drain(..)
             .collect();
         for (rid, tab_id, payload) in parked {
-            let current_tab_id = host.tab_id();
-            if serves_inline(tab_id, &payload, current_tab_id) {
-                self.respond_to_plugin_request(host, rid, payload, on_start_interactive)?;
+            if let Some(error) = refusal(in_step, tab_id, &payload, host.tab_id()) {
+                self.refuse(rid, error)?;
             } else {
-                self.refuse_foreign_tab(rid, tab_id, current_tab_id)?;
+                self.respond_to_plugin_request(host, rid, payload, on_start_interactive)?;
             }
         }
         Ok(())
     }
 
-    /// Answer a request stamped with another tab than the one the host
-    /// serves with an error, so the runner goes on instead of waiting.
+    /// Answer a request that is not served now with an error, so the runner
+    /// goes on instead of waiting.
     #[allow(clippy::result_large_err)]
-    fn refuse_foreign_tab(
-        &self,
-        rid: u64,
-        tab_id: Option<u64>,
-        current_tab_id: u64,
-    ) -> Result<(), PluginError> {
-        let requested_tab = tab_id.expect("an unserviceable foreign-tab request has a tab id");
-        let response = foreign_tab_error(requested_tab, current_tab_id);
+    fn refuse(&self, rid: u64, response: PluginResponse) -> Result<(), PluginError> {
         let mut writer = self.shared.writer.lock().unwrap_or_else(|e| e.into_inner());
         let stream = writer.as_mut().ok_or_else(|| {
             PluginError::Io(std::io::Error::new(
@@ -479,7 +636,7 @@ impl V4Connection {
         if !self.is_alive() {
             return Err(PluginError::Runner("V4 connection is dead".into()));
         }
-        let _call_guard = self.call_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let _call_guard = self.hold()?;
         let mut detached = self.detached.lock().unwrap_or_else(|e| e.into_inner());
         if detached.is_some() {
             return Err(PluginError::Runner(
@@ -541,7 +698,7 @@ impl V4Connection {
         host: &mut dyn HostApi,
         on_start_interactive: &mut dyn FnMut(u64),
     ) -> Result<Option<HostResponse>, PluginError> {
-        let _call_guard = self.call_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let _call_guard = self.hold()?;
         let Some(mut state) = *self.detached.lock().unwrap_or_else(|e| e.into_inner()) else {
             return Err(PluginError::Runner(
                 "no command of this plugin is running".into(),
@@ -563,7 +720,7 @@ impl V4Connection {
                 return Ok(Some(payload));
             }
         }
-        if let Err(e) = self.answer_parked(host, on_start_interactive) {
+        if let Err(e) = self.answer_parked(host, on_start_interactive, false) {
             self.end_detached();
             return Err(e);
         }
@@ -703,8 +860,10 @@ impl V4Connection {
             return Ok(());
         }
         let _call_guard = match self.call_lock.try_lock() {
-            Ok(guard) => guard,
-            Err(TryLockError::Poisoned(error)) => error.into_inner(),
+            Ok(lock) => CallGuard::new(lock, &self.call_holder),
+            Err(TryLockError::Poisoned(error)) => {
+                CallGuard::new(error.into_inner(), &self.call_holder)
+            }
             Err(TryLockError::WouldBlock) => {
                 crate::process::note_background_work();
                 return Ok(());
@@ -813,7 +972,7 @@ impl V4Connection {
         if !self.is_alive() {
             return Err(PluginError::Runner("V4 connection is dead".into()));
         }
-        let _call_guard = self.call_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let _call_guard = self.hold()?;
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         {
             let mut writer = self.shared.writer.lock().unwrap_or_else(|e| e.into_inner());
@@ -891,7 +1050,7 @@ impl V4Connection {
         host: &mut dyn HostApi,
         wait: Duration,
     ) -> Result<Option<(u64, HostResponse)>, PluginError> {
-        let _call_guard = self.call_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let _call_guard = self.hold()?;
         let deadline = Instant::now() + wait;
         // Deferred first: the answer may have arrived during a drain tick.
         {
@@ -2413,6 +2572,94 @@ mod tests {
         assert!(
             !matches!(message[0], PluginResponse::Error(_)),
             "{message:?}"
+        );
+    }
+
+    /// What another thread of the plugin asks of drawing 1 while the host
+    /// waits on a step of a command: a change the step host drops is
+    /// refused, not answered as if carried out; a read is still served.
+    #[test]
+    fn a_change_a_step_does_not_carry_out_is_refused() {
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        set_test_env();
+        let (host_stream, mut runner_stream) = connect_pair();
+        let handler: Arc<dyn Fn(Option<u64>, PluginNotification) + Send + Sync> =
+            Arc::new(|_, _| {});
+        let conn = V4Connection::new(host_stream, handler, None).unwrap();
+        let (done_tx, done_rx) = mpsc::channel::<()>();
+        let runner = thread::spawn(move || {
+            let HostToPluginV4::Request { id, .. } =
+                recv::<HostToPluginV4>(&mut runner_stream).unwrap()
+            else {
+                panic!("expected InteractiveEvent")
+            };
+            let mut answers = Vec::new();
+            for (n, payload) in [
+                PluginRequest::BeginUndoGroup { label: "x".into() },
+                PluginRequest::AddEntity(document::EntityType::Point(
+                    document::entities::Point::new(),
+                )),
+                PluginRequest::RemoveEntities {
+                    handles: vec![Handle::new(0x2A)],
+                },
+                PluginRequest::EndUndoGroup,
+                PluginRequest::GetSystemVariable {
+                    name: "LTSCALE".into(),
+                },
+                PluginRequest::PushInfo("note".into()),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                send(
+                    &mut runner_stream,
+                    &PluginToHostV4::Request {
+                        id: 90 + n as u64,
+                        tab_id: Some(1),
+                        payload,
+                    },
+                )
+                .unwrap();
+                match recv::<HostToPluginV4>(&mut runner_stream).unwrap() {
+                    HostToPluginV4::Response { payload, .. } => answers.push(payload),
+                    other => panic!("unexpected: {other:?}"),
+                }
+            }
+            send(
+                &mut runner_stream,
+                &PluginToHostV4::Response {
+                    id,
+                    payload: HostResponse::Bool(true),
+                },
+            )
+            .unwrap();
+            let _ = done_rx.recv_timeout(Duration::from_secs(10));
+            answers
+        });
+        let mut drawing_host = DummyHost::with_tab_id(1);
+        let mut host = crate::process::StepHost {
+            host: &mut drawing_host,
+            null: crate::process::NullHost::default(),
+        };
+        conn.call_step(
+            &mut host,
+            HostRequest::InteractiveEvent {
+                command_id: 1,
+                event: crate::ipc::protocol::InteractiveEvent::Cancel,
+            },
+        )
+        .unwrap();
+        done_tx.send(()).unwrap();
+        let answers = runner.join().unwrap();
+        restore_test_env();
+        let (changes, served) = answers.split_at(4);
+        assert!(
+            changes.iter().all(|a| matches!(a, PluginResponse::Error(_))),
+            "a change the step dropped was answered as if carried out: {changes:?}"
+        );
+        assert!(
+            served.iter().all(|a| !matches!(a, PluginResponse::Error(_))),
+            "{served:?}"
         );
     }
 }

@@ -2104,6 +2104,10 @@ pub(crate) const COMMAND_VARS: &[CommandVar] = &[
         run: setvar_donutid,
     },
     CommandVar {
+        names: &crate::app::commands::default_vars::NAMES,
+        run: setvar_command_default,
+    },
+    CommandVar {
         names: &["PLINEWID"],
         run: setvar_plinewid,
     },
@@ -2228,7 +2232,8 @@ pub(crate) const COMMAND_VARS: &[CommandVar] = &[
 /// A value typed for SETVAR, read once for the handlers that read a plain
 /// number: arithmetic works (`=2*4`). HPGAPTOL, DONUTID, DONUTOD, PLINEWID,
 /// CENTEREXE, SKETCHINC and COMPARETOLERANCE are lengths: unit names work.
-/// ANGBASE and SNAPANG are in degrees, so a plain number stays degrees and an
+/// So are the radii and distances FILLET, CHAMFER, OFFSET and CIRCLE start with.
+/// ANGBASE, SNAPANG and CHAMFERD are in degrees, so a plain number stays degrees and an
 /// angle unit name converts (`100g`). The header table reads its own values with their kinds, and
 /// text that is not a number (a name, a path) passes through unchanged.
 pub(crate) fn typed_value(name: &str, value: &str) -> String {
@@ -2240,11 +2245,12 @@ pub(crate) fn typed_value(name: &str, value: &str) -> String {
     }
     let number = parse_entry(value, EntryKind::Scalar).ok();
     let number = match name {
-        "ANGBASE" | "SNAPANG" => number
+        "ANGBASE" | "SNAPANG" | "CHAMFERD" => number
             .or_else(|| crate::entities::common::parse_typed_angle(value).map(f64::to_degrees)),
         // Lengths kept outside the header table, in drawing units.
         "HPGAPTOL" | "DONUTID" | "DONUTOD" | "PLINEWID" | "CENTEREXE" | "SKETCHINC"
-        | "COMPARETOLERANCE" => crate::entities::common::parse_typed_length(value),
+        | "COMPARETOLERANCE" | "FILLETRAD" | "CHAMFERA" | "CHAMFERB" | "CHAMFERC"
+        | "OFFSETDIST" | "CIRCLERAD" => crate::entities::common::parse_typed_length(value),
         _ => number,
     };
     number.map_or_else(|| value.to_string(), |n| n.to_string())
@@ -3360,6 +3366,18 @@ fn setvar_constraintsolvemode(
     Some(app.finish_dispatch(cmd))
 }
 
+/// FILLETRAD, TRIMMODE, OFFSETDIST and the like.
+fn setvar_command_default(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    name: &String,
+    value: &Option<String>,
+    cmd: &str,
+) -> Option<Task<Message>> {
+    app.command_default_setvar(name, value.as_deref());
+    Some(app.finish_dispatch(cmd))
+}
+
 /// PLINEWID: the width PLINE starts with. PLINE's Width option sets it too.
 fn setvar_plinewid(
     app: &mut OpenCADStudio,
@@ -3455,13 +3473,10 @@ const OWN_COMMANDS: &[&str] = &[
     "CELTYPE",
     "CETRANSPARENCY",
     "CLAYER",
-    "FILLMODE",
     "HPLAYER",
     "LTSCALE",
-    "ORTHOMODE",
     "PDMODE",
     "PDSIZE",
-    "TEXTSIZE",
     "TEXTSTYLE",
     "UCSFOLLOW",
     "USERI1",
@@ -3713,11 +3728,13 @@ fn setvar_osmode(
     match &value {
         Some(v) => v
             .parse::<i32>()
+            .ok()
+            .filter(|x| *x >= 0)
             .map(|x| {
                 h.object_snap_mode = x;
                 (format!("OSMODE = {x}"), true)
             })
-            .map_err(|_| "SETVAR: integer value required.".into()),
+            .ok_or_else(|| "SETVAR: non-negative integer required.".into()),
         None => Ok((format!("OSMODE = {}", h.object_snap_mode), false)),
     }
 }

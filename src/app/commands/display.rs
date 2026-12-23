@@ -216,12 +216,14 @@ impl OpenCADStudio {
     /// LANDXMLIMPORT: reads and parses the file off the UI thread; the
     /// points and surfaces are placed when the read ends
     /// ([`Self::finish_landxml_import`]).
+    #[cfg(not(target_arch = "wasm32"))]
     pub(in crate::app) fn read_landxml(&mut self, i: usize, path: &str) -> Task<Message> {
         self.read_landxml_with(i, path, read_landxml_file)
     }
 
     /// [`Self::read_landxml`] with the reader given, so a test can give one
     /// that panics.
+    #[cfg(not(target_arch = "wasm32"))]
     pub(in crate::app) fn read_landxml_with(
         &mut self,
         i: usize,
@@ -361,12 +363,18 @@ impl OpenCADStudio {
 
 /// The LANDXMLIMPORT reader: the file's `<CgPoint>` survey points and TIN
 /// surfaces, or why the file cannot be read.
+#[cfg(not(target_arch = "wasm32"))]
 fn read_landxml_file(path: &str) -> Result<LandXmlData, String> {
     let xml = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    landxml_data(&xml)
+}
+
+/// What LANDXMLIMPORT places from the text of a LandXML file.
+pub(in crate::app) fn landxml_data(xml: &str) -> Result<LandXmlData, String> {
     Ok(LandXmlData {
-        points: parse_landxml_cgpoints(&xml),
-        surfaces: parse_landxml_surfaces(&xml)?,
-        alignments: landxml_alignments(&xml),
+        points: parse_landxml_cgpoints(xml),
+        surfaces: parse_landxml_surfaces(xml)?,
+        alignments: landxml_alignments(xml),
     })
 }
 
@@ -906,6 +914,11 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_grid
 ));
 
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "GRID ",
+    start: start_drafting_aid_args,
+});
+
 /// SNAP — toggle cursor snapping to the grid.
 fn start_snap(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
     Some(Task::done(Message::StatusBar(StatusBarMsg::ToggleGridSnap)))
@@ -916,6 +929,11 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_snap
 ));
 
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "SNAP ",
+    start: start_drafting_aid_args,
+});
+
 /// POLAR — toggle polar tracking.
 fn start_polar(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
     Some(Task::done(Message::StatusBar(StatusBarMsg::TogglePolar)))
@@ -925,6 +943,87 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     &["POLAR"],
     start_polar
 ));
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "POLAR ",
+    start: start_drafting_aid_args,
+});
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "ORTHO ",
+    start: start_drafting_aid_args,
+});
+
+/// `GRID ON`, `SNAP OFF`, `ORTHO ON`, `POLAR OFF`: the aid in the state the
+/// word names. `GRID 10`, `SNAP 5` and `SNAP 5,10` set the spacing of the
+/// active view as well and turn the aid on.
+fn start_drafting_aid_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let (aid, value) = command_text.split_once(' ')?;
+    let aid = aid.to_ascii_uppercase();
+    let value = value.trim();
+    let (is_on, toggle) = match aid.as_str() {
+        "GRID" => (app.panels_shown.show_grid, StatusBarMsg::ToggleGrid),
+        "SNAP" => (app.snapper.grid_snap(), StatusBarMsg::ToggleGridSnap),
+        "POLAR" => (app.prefs.polar, StatusBarMsg::TogglePolar),
+        _ => (app.drafting_settings.ortho_mode, StatusBarMsg::ToggleOrtho),
+    };
+    let spaced = matches!(aid.as_str(), "GRID" | "SNAP");
+    let on = match value.to_ascii_uppercase().as_str() {
+        "ON" => true,
+        "OFF" => false,
+        _ if spaced => {
+            let mut parts = value
+                .split(',')
+                .map(crate::ui::window::drafting_settings::parse_snap_spacing);
+            let x = parts.next().flatten();
+            let y = parts.next().unwrap_or(x);
+            let (Some(x), Some(y), None) = (x, y, parts.next()) else {
+                app.command_line
+                    .push_error(&format!("Usage: {aid} [ON|OFF|<spacing>|<x>,<y>]"));
+                return Some(app.finish_dispatch(command_text));
+            };
+            let mut spacing = app.tabs[i].scene.active_view_spacing();
+            if aid == "GRID" {
+                spacing.grid = [x, y];
+            } else {
+                spacing.snap = [x, y];
+            }
+            app.set_view_spacing(i, spacing);
+            true
+        }
+        _ => {
+            app.command_line
+                .push_error(&format!("Usage: {aid} [ON|OFF]"));
+            return Some(app.finish_dispatch(command_text));
+        }
+    };
+    if on != is_on {
+        // At once, so the next command on the line works with it.
+        return Some(app.update(Message::StatusBar(toggle)));
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+/// CELTYPE <name> — the current linetype, as LINETYPE SET.
+fn start_celtype_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
+    let (_, name) = command_text.split_once(' ')?;
+    app.try_dispatch_command(&format!("LINETYPE SET {}", name.trim()), false)
+}
+
+/// CELTYPE on its own reports it, as SETVAR does.
+fn start_celtype(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
+    app.try_dispatch_command("SETVAR CELTYPE", false)
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["CELTYPE"],
+    start_celtype
+));
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: "CELTYPE ",
+    start: start_celtype_args,
+});
 
 /// DSETTINGS / OSNAP — open the drafting-settings popup, which is OCS's
 /// settings surface (the persisted DYN/ORTHO/POLAR/OSNAP prefs).
@@ -2114,8 +2213,39 @@ fn start_landxmlimport_args(app: &mut OpenCADStudio, command_text: &str, i: usiz
         );
         return Some(Task::none());
     }
+    // Web: nothing is behind a typed path; the file is picked in the browser.
+    #[cfg(target_arch = "wasm32")]
+    {
+        app.command_line.push_info(
+            crate::t!("The browser cannot open a typed path; pick the file instead.").as_ref(),
+        );
+        return Some(pick_landxml(app, i));
+    }
+    #[cfg(not(target_arch = "wasm32"))]
     Some(app.read_landxml(i, path))
 }
+
+/// Web LANDXMLIMPORT: the browser's file picker instead of a typed path.
+#[cfg(target_arch = "wasm32")]
+fn pick_landxml(app: &mut OpenCADStudio, i: usize) -> Task<Message> {
+    let tab_id = app.tabs[i].id;
+    let generation = app.tabs[i].document_generation;
+    Task::perform(crate::io::pick_landxml_web(), move |picked| {
+        Message::FileImport(FileImportMsg::LandXmlPicked(tab_id, generation, picked))
+    })
+}
+
+#[cfg(target_arch = "wasm32")]
+fn start_landxmlimport_web(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let picked = pick_landxml(app, i);
+    Some(Task::batch([picked, app.finish_dispatch(command_text)]))
+}
+
+#[cfg(target_arch = "wasm32")]
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["LANDXMLIMPORT"],
+    start_landxmlimport_web
+));
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: "LANDXMLIMPORT ",
@@ -5228,6 +5358,8 @@ mod landxml_read_tests {
     }
 }
 
+// The web build picks the file instead (`start_landxmlimport_web`).
+#[cfg(not(target_arch = "wasm32"))]
 inventory::submit!(crate::command::CommandStart::new(
     &["LANDXMLIMPORT"],
     || Box::new(crate::command::FreeTextValuePromptCommand::new(

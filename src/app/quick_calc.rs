@@ -58,8 +58,11 @@ const HEADER_NUMBERS: [&str; 34] = [
 ];
 
 /// The values of [`HEADER_NUMBERS`]: a few dozen numbers, cheap to read on
-/// every update.
+/// every update. The radius, distances and width that FILLET, CHAMFER and
+/// PLINE start with are the ones those commands use, which the header does not
+/// follow.
 fn header_numbers(h: &document::document::HeaderVariables) -> [f64; 34] {
+    use crate::modules::draw::defaults;
     let i = |v: i16| f64::from(v);
     [
         i(h.linear_unit_format),
@@ -73,12 +76,12 @@ fn header_numbers(h: &document::document::HeaderVariables) -> [f64; 34] {
         h.linetype_scale,
         h.current_entity_linetype_scale,
         h.text_height,
-        h.fillet_radius,
-        h.chamfer_distance_a,
-        h.chamfer_distance_b,
+        defaults::get_fillet_radius(),
+        defaults::get_chamfer_dist1(),
+        defaults::get_chamfer_dist2(),
         i(h.point_display_mode),
         h.point_display_size,
-        h.polyline_width,
+        defaults::get_pline_width(),
         h.trace_width,
         h.sketch_increment,
         h.thickness,
@@ -108,6 +111,19 @@ pub(super) fn sysvars(tab: &DocumentTab) -> SysVars {
         .into_iter()
         .zip(header_numbers(h).map(n))
         .collect();
+    for (name, key) in [
+        ("CHAMFERC", "chamferc"),
+        ("CHAMFERD", "chamferd"),
+        ("CHAMMODE", "chammode"),
+        ("TRIMMODE", "trimmode"),
+        ("OFFSETDIST", "offsetdist"),
+        ("POLYSIDES", "polysides"),
+        ("CIRCLERAD", "circlerad"),
+    ] {
+        if let Some(value) = crate::app::commands::default_vars::read(name) {
+            map.insert(key, n(value));
+        }
+    }
     map.extend([
         (
             "matchmode",
@@ -126,8 +142,8 @@ pub(super) fn sysvars(tab: &DocumentTab) -> SysVars {
     // A getvar is an explicit read: measure as of this edit, not the last frame
     // (the windowless host draws none).
     if let Some((min, max)) = tab.scene.model_space_extents_exact() {
-        map.insert("extmin", SysVar::Point(min.as_dvec3()));
-        map.insert("extmax", SysVar::Point(max.as_dvec3()));
+        map.insert("extmin", SysVar::Point(min));
+        map.insert("extmax", SysVar::Point(max));
     }
     SysVars(Arc::new(move |name: &str| map.get(name).copied()))
 }

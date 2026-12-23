@@ -1418,6 +1418,24 @@ impl OpenCADStudio {
         } else {
             None
         };
+        // HATCHEDIT starts over on the hatch picked, with its own values.
+        if let Some(handle) = picked_handle.filter(|handle| {
+            !handle.is_null()
+                && self.tabs[i]
+                    .active_cmd
+                    .as_ref()
+                    .is_some_and(|c| c.name() == "HATCHEDIT" && c.needs_entity_pick())
+        }) {
+            if let Some(cmd) = self.hatchedit_on(i, handle) {
+                self.command_line.push_info(&crate::command::CadCommand::prompt(&cmd));
+                self.tabs[i].active_cmd = Some(Box::new(cmd));
+            } else {
+                self.command_line
+                    .push_error(crate::t!("HATCHEDIT: not a hatch entity.").as_ref());
+                self.tabs[i].active_cmd = None;
+            }
+            return (Task::none(), true);
+        }
         let is_escape = matches!(&input, StepInput::Escape);
         let keyed = matches!(&input, StepInput::Text(_) | StepInput::Enter);
         let typed = matches!(&input, StepInput::Text(_));
@@ -1681,10 +1699,43 @@ impl OpenCADStudio {
         self.run_command_line_impl(cmd, finish, chain, true)
     }
 
+    /// `INSERT B1 40,20 …` as `-INSERT B1 40,20 …`; `BLOCK` and `TABLE 3 4 …`
+    /// the same. `TABLE INSERTROW 2` stays: it edits the selected table.
+    fn command_line_form(&self, line: &str) -> Option<String> {
+        let (verb, rest) = line.trim_start().split_once(char::is_whitespace)?;
+        let first = rest.split_whitespace().next()?;
+        let verb = self
+            .resolve_alias(verb)
+            .unwrap_or_else(|| verb.to_string())
+            .to_ascii_uppercase();
+        let dashed = match verb.trim_start_matches(['_', '.']) {
+            "INSERT" => "-INSERT",
+            "BLOCK" | "BMAKE" => "-BLOCK",
+            "TABLE" if first.parse::<u32>().is_ok() => "-TABLE",
+            _ => return None,
+        };
+        Some(format!("{dashed} {rest}"))
+    }
+
     /// `chain`: words a command that took none leaves behind start the next
     /// command, as a script line (`REGEN CIRCLE 0,0 5`) expects. Off, they stay
     /// unconsumed.
     pub(in crate::app) fn run_command_line_impl(
+        &mut self,
+        cmd: &str,
+        finish: bool,
+        chain: bool,
+        script_restricted: bool,
+    ) -> Task<Message> {
+        // A word alone is a command typed or clicked, unless a script sent it.
+        let fed = u32::from(!finish || script_restricted || quoted_words(cmd).len() > 1);
+        self.fed_lines += fed;
+        let task = self.run_command_line_words(cmd, finish, chain, script_restricted);
+        self.fed_lines -= fed;
+        task
+    }
+
+    fn run_command_line_words(
         &mut self,
         cmd: &str,
         finish: bool,
@@ -1728,6 +1779,29 @@ impl OpenCADStudio {
                 chain,
                 script_restricted,
             );
+        }
+        // The bare verb opens a palette or window, which takes no words: with
+        // values on the line the command line form answers them.
+        if starts {
+            if let Some(line) = self.command_line_form(cmd) {
+                return self.run_command_line_impl(&line, finish, chain, script_restricted);
+            }
+        }
+        // Words after -WBLOCK answer its prompts, the file name first: no file
+        // dialog opens.
+        if let Some((verb, words)) = trimmed.split_once(char::is_whitespace) {
+            if starts
+                && matches!(verb.to_ascii_uppercase().as_str(), "-WBLOCK" | "-WB")
+                && !words.trim().is_empty()
+            {
+                // A script was let through above, and may not name a step.
+                return self.run_command_line_impl(
+                    &format!("_-WBLOCKFILE {words}"),
+                    finish,
+                    chain,
+                    false,
+                );
+            }
         }
         // A plugin command runs beside the window: nothing new until it ends.
         if self.plugin_run_refuses(cmd) {
@@ -1791,7 +1865,10 @@ impl OpenCADStudio {
             // `VIEW WINDOW <name> <x1,y1> <x2,y2>` takes its arguments in one line.
             || tokens[0].eq_ignore_ascii_case("VIEW")
             // `UNDO 3` is three steps; the bare verb already takes one back.
-            || (tokens[0].eq_ignore_ascii_case("UNDO") && tokens[1].parse::<usize>().is_ok())
+            // So does `UNDO Mark`: the word is an option, not the next command.
+            || (tokens[0].eq_ignore_ascii_case("UNDO")
+                && (tokens[1].parse::<usize>().is_ok()
+                    || crate::app::commands::is_undo_option(tokens[1])))
             // A path after OPEN / SAVEAS may hold spaces; it is one answer.
             || tokens[0].eq_ignore_ascii_case("OPEN")
             || tokens[0].eq_ignore_ascii_case("SAVEAS")
@@ -1884,12 +1961,16 @@ impl OpenCADStudio {
             // ATTSYNC <block> names its block on the line; a bare ATTSYNC
             // still asks its [?/Name/Select] question.
             || (tokens[0].eq_ignore_ascii_case("ATTSYNC") && tokens.len() > 1)
+            // CELTYPE names its linetype on the same line.
+            || (tokens[0].eq_ignore_ascii_case("CELTYPE") && tokens.len() > 1)
             // COUNT C counts the preselection; probing the verb alone would
             // install the area-asking command and swallow the answer.
             || tokens[0].eq_ignore_ascii_case("COUNT")
             // CREATECOMPOSITESURFACE takes its options and quoted names on one
             // line; a bare one opens the palette.
             || tokens[0].eq_ignore_ascii_case("CREATECOMPOSITESURFACE")
+            // EXTENDGRADE the same.
+            || tokens[0].eq_ignore_ascii_case("EXTENDGRADE")
             // SURFACEELEVATIONS the same.
             || tokens[0].eq_ignore_ascii_case("SURFACEELEVATIONS")
             // SHRINKWRAP the same.
@@ -1898,6 +1979,8 @@ impl OpenCADStudio {
             || tokens[0].eq_ignore_ascii_case("SURFACEOFFSET")
             // CUTFILLMAP the same.
             || tokens[0].eq_ignore_ascii_case("CUTFILLMAP")
+            // CHANGEELEVATION the same.
+            || tokens[0].eq_ignore_ascii_case("CHANGEELEVATION")
             // `SLICE [X|Y|Z] <value> [TOP|BOTTOM]` cuts at a world plane in
             // one line; probing the verb alone would start the interactive
             // SLICE and take X as an unknown option.
@@ -1905,6 +1988,24 @@ impl OpenCADStudio {
                 && slice_line_form(&tokens[1..]))
         {
             return self.dispatch_command(cmd);
+        }
+        // `ORTHO ON`, `SNAP 5`: the verb alone would switch the aid over. The
+        // rest of the line goes on to the next command.
+        if drafting_aid_with_value(&tokens) {
+            let set = self.dispatch_command(&format!("{} {}", tokens[0], tokens[1]));
+            if tokens.len() == 2 {
+                return set;
+            }
+            if !chain {
+                self.command_line.unconsumed =
+                    tokens[2..].iter().map(|s| s.to_string()).collect();
+                return set;
+            }
+            let rest = tokens[2..].join(" ");
+            return Task::batch([
+                set,
+                self.run_command_line_impl(&rest, finish, chain, script_restricted),
+            ]);
         }
         // Close an earlier step first so only what the probe opens is dropped below.
         self.finish_pending_history(i);
@@ -1999,6 +2100,7 @@ impl OpenCADStudio {
         // line that stopped at the content step). Only the editor this line
         // opens by feeding its own tokens may be handed the tail.
         let editor_was_open = self.text_inline.is_some();
+        let mtext_was_open = self.mtext_editor.is_some();
         let mut tasks = Vec::new();
         // First token is the command verb itself; prompts start consuming after it.
         let mut consumed = 1;
@@ -2082,11 +2184,58 @@ impl OpenCADStudio {
             // On a failed commit the tokens stay unconsumed (assigned below), so
             // the caller still sees the text it passed in.
         }
+        // The same for a note typed after the points of MLEADER or MTEXT: it is
+        // the text of the editor this line opened. A last empty word ends it.
+        let note = tokens[consumed.min(tokens.len())..]
+            .iter()
+            .map(|word| unquote(word))
+            .collect::<Vec<_>>()
+            .join(" ");
+        if !mtext_was_open && !note.trim().is_empty() {
+            if let Some(editor) = self.mtext_editor.as_mut() {
+                editor.content =
+                    iced::widget::text_editor::Content::with_text(note.trim_end());
+                let committed = self.mtext_commit();
+                if self.mtext_editor.is_none() {
+                    tasks.push(self.post_editor_closed(committed));
+                    consumed = tokens.len();
+                }
+            }
+        }
         if consumed < tokens.len() {
             self.command_line.unconsumed = tokens[consumed..].to_vec();
         }
         if !paused && finish {
             tasks.push(self.feed_command(StepInput::Enter));
+            tasks.push(self.finish_line_attributes(i));
+        }
+        Task::batch(tasks)
+    }
+
+    /// A line that runs an insert to its end answers the block's attributes
+    /// too: the ones it gives no value for keep their default. The attribute
+    /// form that opened over the insert has nothing left to ask.
+    fn finish_line_attributes(&mut self, i: usize) -> Task<Message> {
+        let rows = |app: &Self| {
+            app.attribute_dialogs
+                .insert_attr_dialog
+                .as_ref()
+                .filter(|dialog| dialog.edit.is_none())
+                .map(|dialog| dialog.rows.len())
+        };
+        let Some(count) = rows(self) else {
+            return Task::none();
+        };
+        let mut tasks = Vec::new();
+        for _ in 0..count {
+            if self.tabs[i].active_cmd.is_none() {
+                break;
+            }
+            tasks.push(self.feed_command(StepInput::Enter));
+        }
+        if self.tabs[i].active_cmd.is_none() && rows(self).is_some() {
+            self.attribute_dialogs.insert_attr_dialog = None;
+            self.close_active_modal();
         }
         Task::batch(tasks)
     }
@@ -2775,13 +2924,10 @@ impl OpenCADStudio {
                 .as_ref()
                 .is_some_and(|command| command.entity_pick_options().is_some_and(|c| c.entity_pick_accepts_last()));
         if last {
-            // Highest handle among the selectable wires of the current space:
-            // the most recently created object, as the selection's Last.
-            let handle = self.tabs[i]
-                .scene
-                .whole_hit_test_wires()
-                .handles()
-                .max_by_key(|h| h.value())
+            // The object the selection's Last finds, hatches included.
+            let handle = self
+                .resolve_selection_keyword_handles(i, "L")
+                .and_then(|found| found.first().copied())
                 .unwrap_or(Handle::NULL);
             self.push_ucs_to_cmd(i);
             return Some(self.feed_command(StepInput::EntityPick(handle, glam::DVec3::ZERO)));
@@ -2868,6 +3014,17 @@ impl OpenCADStudio {
         }
         self.point_input.last_point = Some(wcs);
         self.push_ucs_to_cmd(i);
+        // A fill has no line of its own: it is found where a click would
+        // find it, when the prompt takes fills.
+        let found = found.or_else(|| {
+            let takes_fills = self.tabs[i]
+                .active_cmd
+                .as_ref()
+                .is_some_and(|c| c.entity_pick_options().is_some_and(|c| c.entity_pick_includes_fills()));
+            (takes_fills && self.typed_point_in_view(i, wcs))
+                .then(|| self.tabs[i].scene.fill_at_point_xy(owner, wcs.truncate(), tolerance.unwrap_or(1.0e-6)))
+                .flatten()
+        });
         Some(self.feed_command(StepInput::EntityPick(found.unwrap_or(Handle::NULL), wcs)))
     }
 
@@ -3191,6 +3348,20 @@ impl OpenCADStudio {
         // 4. No command is active: run as top-level command.
         self.run_command_line(trimmed)
     }
+}
+
+/// Whether the line starts with a drafting aid and the state or the spacing to
+/// give it. Any other word after the verb is a command of its own.
+fn drafting_aid_with_value<S: AsRef<str>>(tokens: &[S]) -> bool {
+    let (Some(verb), Some(value)) = (tokens.first(), tokens.get(1)) else {
+        return false;
+    };
+    let verb = verb.as_ref().to_ascii_uppercase();
+    let value = value.as_ref();
+    matches!(verb.as_str(), "ORTHO" | "POLAR" | "SNAP" | "GRID")
+        && (value.eq_ignore_ascii_case("ON")
+            || value.eq_ignore_ascii_case("OFF")
+            || value.starts_with(|c: char| c.is_ascii_digit() || "+-.=".contains(c)))
 }
 
 /// Whether the words after SLICE are its world-plane form: an optional

@@ -243,6 +243,7 @@ mod panel_list_keys;
 mod panel_tab;
 pub(super) mod tool_palettes;
 pub(in crate::app) use file::background_task;
+pub(in crate::app) use file::background_task_with_progress;
 #[cfg(not(target_arch = "wasm32"))]
 pub(in crate::app) use file::native_paths_match;
 #[cfg(not(target_arch = "wasm32"))]
@@ -341,6 +342,10 @@ impl OpenCADStudio {
         #[cfg(not(target_arch = "wasm32"))]
         if self.active_modal == Some(SpreadsheetDrop) {
             self.dialogs.import_dialogs.spreadsheet_drop = None;
+        }
+        // Closing the window of a running change cancels it.
+        if self.active_modal == Some(ChangeElevation) {
+            self.change_elevation_cancel();
         }
         if self.active_modal == Some(ShrinkWrap) {
             self.shrink_wrap_closed();

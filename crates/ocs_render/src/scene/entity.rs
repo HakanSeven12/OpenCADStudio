@@ -2728,7 +2728,7 @@ impl Scene {
                 };
 
                 let mut placed = EntityType::Hatch(source_hatch.clone());
-                placed.apply_transform(&context.transform);
+                crate::entities::transform::place_entity(&mut placed, &context.transform);
                 let EntityType::Hatch(hatch) = placed else {
                     return;
                 };

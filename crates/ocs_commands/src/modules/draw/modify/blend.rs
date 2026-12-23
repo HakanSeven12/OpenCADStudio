@@ -221,6 +221,10 @@ impl CadCommand for BlendCommand {
         }
     }
 
+    fn commit_preferences(&self) -> Option<&dyn crate::command::CommitPreferences> {
+        Some(self)
+    }
+
     fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
         Some(self)
     }
@@ -263,6 +267,17 @@ impl crate::command::HoverEntity for BlendCommand {
             ));
         }
         wires
+    }
+}
+
+/// The new spline takes its layer and properties from the first curve.
+impl crate::command::CommitPreferences for BlendCommand {
+    fn preserve_commit_layer(&self) -> bool {
+        true
+    }
+
+    fn preserve_commit_appearance(&self) -> bool {
+        true
     }
 }
 

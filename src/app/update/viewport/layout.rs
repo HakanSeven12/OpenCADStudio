@@ -11,8 +11,8 @@ impl OpenCADStudio {
         }
         let task = self.on_layout_switch_inner(name, false, true);
         // Drawing views follow the model when their layout opens (VIEWUPDATEAUTO).
-        self.auto_update_drawing_views();
-        task
+        let update = self.auto_update_drawing_views();
+        Task::batch([task, update])
     }
 
     /// Automation activation changes only view state. Interactive first-open
@@ -254,7 +254,7 @@ impl OpenCADStudio {
             return Task::none();
         }
         if let Some(Err(why)) = name.as_deref().map(|name| {
-            crate::app::plugin_host::validation::validated_symbol_name(name, "a layout name")
+            crate::app::symbol_names::validated_symbol_name(name, "a layout name")
         }) {
             self.command_line.push_error(&format!("LAYOUT: {why}."));
             return Task::none();

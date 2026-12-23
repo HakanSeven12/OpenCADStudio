@@ -584,6 +584,30 @@ fn emit_wire(stream: &mut Stream, wire: &WireModel, context: &Context) {
     let pen = context.pen(width_mm);
     let view_h = context.map.paper_h / scale;
 
+    // A tapered band fills the area each segment covers; a segment without
+    // width is a plain line at the pen weight.
+    if wire.world_width > 0.0 && !wire.taper_widths.is_empty() {
+        let place = |p: glam::DVec2| context.place(p.x, p.y);
+        for piece in crate::output::plot::taper_pieces(wire, view_h) {
+            match piece {
+                crate::output::plot::TaperPiece::Quad(quad) => {
+                    fill_polygon(stream, color, &quad.map(place), context.bounds);
+                }
+                crate::output::plot::TaperPiece::Line(a, b) => {
+                    for piece in clip_polyline(&[place(a), place(b)], context.bounds) {
+                        let points = rounded(&piece);
+                        if points.len() >= 2 {
+                            stream.color(color);
+                            stream.weight(context.pen(context.lineweight_mm(style_mm, wire.line_weight_px)));
+                            stream.polyline(&points);
+                        }
+                    }
+                }
+            }
+        }
+        return;
+    }
+
     // A dashed wire is cut into its dashes as the screen lays them out. A
     // pattern shorter on paper than a pen resolves plots as a solid line.
     let pattern_len = wire.pattern_length();
@@ -631,6 +655,26 @@ fn emit_wire(stream: &mut Stream, wire: &WireModel, context: &Context) {
             }
         }
         runs.push(run);
+    } else if wire.world_width > 0.0 {
+        // The segments of a band that meet are one run, back to its start when
+        // the band is closed.
+        for path in crate::output::plot::band_paths(wire, view_h) {
+            let place = |p: glam::DVec2| context.place(p.x, p.y);
+            let mut at = place(path.start);
+            let mut run = vec![at];
+            for (controls, end) in path.steps {
+                let end = place(end);
+                match controls {
+                    Some([c1, c2]) => flatten_cubic(&mut run, at, place(c1), place(c2), end),
+                    None => run.push(end),
+                }
+                at = end;
+            }
+            if path.closed && run.last() != run.first() {
+                run.push(run[0]);
+            }
+            runs.push(run);
+        }
     } else if let Some(spans) = crate::output::plot::wire_arc_beziers(wire, view_h) {
         // A circle or arc is drawn along its curve, not along the screen's
         // chords.

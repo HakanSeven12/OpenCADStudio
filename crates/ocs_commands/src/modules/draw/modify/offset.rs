@@ -20,7 +20,7 @@ use document::entities::{
     Arc as ArcEnt, Circle as CircleEnt, Ellipse as EllipseEnt, Line as LineEnt, LwPolyline,
     Spline as SplineEnt, XLine as XLineEnt,
 };
-use document::types::Vector3;
+use document::types::{Vector2, Vector3};
 use document::{EntityType, Handle};
 // Polyline offsetting, and the angle normalisation that goes with it, come
 // from the kernel; only the entity conversion stays here.
@@ -190,24 +190,91 @@ fn offset_lwpolylines(p: &LwPolyline, dist: f64, side_pt: Vec3) -> Vec<EntityTyp
         2 => ocs_geom::geom2d::OffsetGap::Chamfer,
         _ => ocs_geom::geom2d::OffsetGap::Extend,
     };
+    let varying = p
+        .vertices
+        .iter()
+        .any(|v| v.start_width != 0.0 || v.end_width != 0.0);
     offset_polyline_with_gap(&source, dist, [side_pt.x as f64, side_pt.y as f64], gap)
         .into_iter()
         .map(|result| {
             let mut new_polyline = p.clone();
             new_polyline.common.handle = Handle::NULL;
             new_polyline.is_closed = result.closed;
+            let next = |i: usize| (i + 1) % result.vertices.len();
             new_polyline.vertices = result
                 .vertices
                 .iter()
-                .map(|vertex| {
+                .enumerate()
+                .map(|(i, vertex)| {
                     let mut output = LwVertex::from_coords(vertex.position[0], vertex.position[1]);
                     output.bulge = vertex.bulge;
+                    if varying && (result.closed || i + 1 < result.vertices.len()) {
+                        [output.start_width, output.end_width] =
+                            offset_widths(&p, output.location, result.vertices[next(i)].position, vertex.bulge);
+                    }
                     output
                 })
                 .collect();
             EntityType::LwPolyline(new_polyline)
         })
         .collect()
+}
+
+/// The widths of the offset segment `a`→`b`: those of the source segment it
+/// runs along, turned round when it runs the other way. A segment the offset
+/// added round a corner has the width of that corner.
+fn offset_widths(source: &LwPolyline, a: Vector2, b: [f64; 2], bulge: f64) -> [f64; 2] {
+    let (a, b) = (glam::DVec2::new(a.x, a.y), glam::DVec2::from(b));
+    // The point halfway along: the sagitta is half the chord times the bulge.
+    let mid = (a + b) * 0.5 - (b - a).perp() * 0.5 * bulge;
+    let count = source.vertices.len();
+    let edges = if source.is_closed { count } else { count.saturating_sub(1) };
+    let mut best: Option<(f64, [f64; 2])> = None;
+    for i in 0..edges {
+        let (from, to) = (&source.vertices[i], &source.vertices[(i + 1) % count]);
+        let p = glam::DVec2::new(from.location.x, from.location.y);
+        let q = glam::DVec2::new(to.location.x, to.location.y);
+        if p == q {
+            continue;
+        }
+        // How far along the segment a point lies, 0 to 1, and its distance.
+        let along = |point: glam::DVec2| {
+            if from.bulge.abs() < 1e-9 || !from.bulge.is_finite() {
+                let t = ((point - p).dot(q - p) / (q - p).length_squared()).clamp(0.0, 1.0);
+                return (t, point.distance(p.lerp(q, t)));
+            }
+            let quarter = (1.0 - from.bulge * from.bulge) / (4.0 * from.bulge);
+            let center = (p + q) * 0.5 + (q - p).perp() * quarter;
+            let sweep = 4.0 * from.bulge.atan();
+            let turn = ((p - center).angle_to(point - center) * sweep.signum())
+                .rem_euclid(std::f64::consts::TAU);
+            if turn <= sweep.abs() {
+                let gap = point.distance(center) - p.distance(center);
+                (turn / sweep.abs(), gap.abs())
+            } else if point.distance(p) <= point.distance(q) {
+                (0.0, point.distance(p))
+            } else {
+                (1.0, point.distance(q))
+            }
+        };
+        let distance = along(mid).1;
+        if best.as_ref().is_some_and(|(nearest, _)| distance >= nearest - 1e-9 * nearest.abs()) {
+            continue;
+        }
+        let (start, end) = (along(a).0, along(b).0);
+        let widths = [from.start_width, from.end_width];
+        best = Some((
+            distance,
+            if (start - end).abs() < 1e-6 {
+                [widths[0] + (widths[1] - widths[0]) * start; 2]
+            } else if start < end {
+                widths
+            } else {
+                [widths[1], widths[0]]
+            },
+        ));
+    }
+    best.map_or([0.0; 2], |(_, widths)| widths)
 }
 
 #[cfg(test)]
@@ -464,6 +531,17 @@ thread_local! {
     static LAYER_CURRENT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static THROUGH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
+
+/// Whether OFFSET starts with Through instead of a distance (a negative
+/// OFFSETDIST).
+pub fn through_mode() -> bool {
+    THROUGH.get()
+}
+
+pub fn set_through_mode(through: bool) {
+    THROUGH.set(through);
+}
+
 thread_local! {
     /// OFFSETGAPTYPE: how a polyline offset outward closes its corner gaps
     /// (0 extend, 1 fillet, 2 chamfer); a profile setting.
@@ -1227,6 +1305,39 @@ mod offset_tests {
 
     fn approx(a: [f64; 4], b: [f64; 4]) -> bool {
         a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-6)
+    }
+
+    #[test]
+    fn an_offset_polyline_keeps_its_widths() {
+        let widths = [[1.0, 2.0], [2.0, 2.0], [2.0, 0.0], [0.0, 0.0]];
+        let corners = [[0.0, 0.0], [100.0, 0.0], [100.0, 60.0], [0.0, 60.0]];
+        let mut p = LwPolyline::new();
+        p.vertices = corners
+            .iter()
+            .zip(widths)
+            .map(|(at, [start, end])| {
+                let mut vertex = LwVertex::from_coords(at[0], at[1]);
+                (vertex.start_width, vertex.end_width) = (start, end);
+                vertex
+            })
+            .collect();
+        p.vertices[1].bulge = 0.5;
+        // Outward, inward, and with the source drawn open.
+        for (closed, side) in [(true, 200.0), (true, 50.0), (false, 50.0)] {
+            p.is_closed = closed;
+            let Some(EntityType::LwPolyline(copy)) =
+                offset_lwpolyline(&p, 5.0, Vec3::new(side, 30.0, 0.0))
+            else {
+                panic!("no offset");
+            };
+            let mut found: Vec<[f64; 2]> =
+                copy.vertices.iter().map(|v| [v.start_width, v.end_width]).collect();
+            let first = found.iter().position(|w| *w == widths[0]).expect("the first edge");
+            found.rotate_left(first);
+            // The pieces that join the arc to its neighbours carry its width.
+            found.dedup();
+            assert_eq!(found, widths, "closed {closed}, side {side}");
+        }
     }
 
     // A pick *outside* the loop must offset outward and a pick *inside* must

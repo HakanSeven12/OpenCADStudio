@@ -29,6 +29,7 @@ pub mod quick_profile;
 pub mod water_drop;
 pub mod surface_tools;
 pub mod composite;
+pub mod change_elevation;
 pub mod surface_elevations;
 pub mod surface_offset;
 pub mod conform;
@@ -37,6 +38,8 @@ pub mod cutfill_map;
 pub mod conform_drainage;
 pub mod conform_string;
 pub mod mc_export;
+pub mod grade;
+pub mod extend_grade;
 pub mod conform_point;
 pub mod feature_line;
 mod typed;
@@ -595,6 +598,7 @@ impl CadModule for CivilModule {
                                 ("SURFACESLOPEARROWS", "Slope Arrows", icon!("surfaces/slopearrows")),
                                 ("SURFACEEXTRACT", "Extract Contours", icon!("surfaces/extract")),
                                 ("SURFACEDRAPE", "Drape Objects", icon!("surfaces/drape")),
+                                ("CHANGEELEVATION", "Change Elevation", icon!("surfaces/changeelevation")),
                                 ("SURFACEADDPOINT", "Add Point", icon!("surfaces/addpoint")),
                                 ("SURFACEDELETEPOINT", "Delete Point", icon!("surfaces/deletepoint")),
                                 ("SURFACESWAPEDGE", "Swap Edge", icon!("surfaces/swapedge")),
@@ -659,6 +663,7 @@ impl CadModule for CivilModule {
                                 ("GRADINGTOOLS", "Grading Creation Tools", icon!("grading")),
                                 ("CREATEGRADINGINFILL", "Create Grading Infill", icon!("gradinginfill")),
                                 ("CREATEGRADINGGROUP", "Create Grading Group", icon!("gradinggroup")),
+                                ("EXTENDGRADE", "Extend Grade", icon!("extendgrade")),
                             ],
                             default: "",
                         },

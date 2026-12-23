@@ -360,8 +360,12 @@ pub enum ModalKind {
     SurfaceOffset,
     /// CUTFILLMAP: the cut/fill map of two surfaces.
     CutFillMap,
+    /// CHANGEELEVATION: levels from a surface, to a level, or up and down.
+    ChangeElevation,
     /// CONFORMSTRING: the string conformance report's settings.
     ConformString,
+    /// EXTENDGRADE: carry an edge on at its grade.
+    ExtendGrade,
     /// CONFORMDRAINAGE: the drainage conformance report's settings.
     ConformDrainage,
     /// MCEXPORT: the machine-control export's settings.
@@ -2466,6 +2470,10 @@ pub enum FileImportMsg {
     /// was started for, that document's generation, the file, and its
     /// survey points and surfaces or why it cannot be read.
     LandXmlImportFinished(u64, u64, String, Result<LandXmlData, String>),
+    /// Web LANDXMLIMPORT: the file picked in the browser for the tab and
+    /// document generation it was started for, as (name, text); `None` when
+    /// the pick was cancelled.
+    LandXmlPicked(u64, u64, Option<(String, String)>),
     // ── Picture import (WMF/SVG) ──────────────────────────────────────────
     /// Completion of a WMF or SVG import read off the UI thread: the tab it
     /// was started for, that document's generation, the file (none for SVG

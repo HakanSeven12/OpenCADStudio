@@ -415,28 +415,7 @@ impl OpenCADStudio {
                 if layer != "0" || entity.as_entity().layer().is_empty() {
                     entity.as_entity_mut().set_layer(layer);
                 }
-                crate::scene::view::dispatch::apply_named_color(
-                    &mut entity,
-                    self.ribbon.active_color,
-                    self.ribbon.active_color_name(),
-                );
-                crate::scene::view::dispatch::apply_common_prop(
-                    &mut entity,
-                    "linetype",
-                    &self.ribbon.active_linetype.clone(),
-                );
-                crate::scene::view::dispatch::apply_line_weight(
-                    &mut entity,
-                    self.ribbon.active_lineweight,
-                );
-                let celtscale = self.tabs[i]
-                    .scene
-                    .session.document
-                    .header
-                    .current_entity_linetype_scale;
-                if (celtscale - 1.0).abs() > 1e-9 && celtscale.abs() > 1e-9 {
-                    entity.common_mut().linetype_scale = celtscale;
-                }
+                self.apply_current_appearance(i, &mut entity);
                 crate::scene::creation_style::apply_current_creation_styles(
                     &self.tabs[i].scene.session.document,
                     &mut entity,
@@ -576,28 +555,7 @@ impl OpenCADStudio {
                 if layer != "0" || entity.as_entity().layer().is_empty() {
                     entity.as_entity_mut().set_layer(layer);
                 }
-                crate::scene::view::dispatch::apply_named_color(
-                    &mut entity,
-                    self.ribbon.active_color,
-                    self.ribbon.active_color_name(),
-                );
-                crate::scene::view::dispatch::apply_common_prop(
-                    &mut entity,
-                    "linetype",
-                    &self.ribbon.active_linetype.clone(),
-                );
-                crate::scene::view::dispatch::apply_line_weight(
-                    &mut entity,
-                    self.ribbon.active_lineweight,
-                );
-                let celtscale = self.tabs[i]
-                    .scene
-                    .session.document
-                    .header
-                    .current_entity_linetype_scale;
-                if (celtscale - 1.0).abs() > 1e-9 && celtscale.abs() > 1e-9 {
-                    entity.common_mut().linetype_scale = celtscale;
-                }
+                self.apply_current_appearance(i, &mut entity);
                 crate::scene::creation_style::apply_current_creation_styles(
                     &self.tabs[i].scene.session.document,
                     &mut entity,

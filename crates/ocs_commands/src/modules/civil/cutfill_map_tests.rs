@@ -1,5 +1,5 @@
 use super::*;
-use crate::modules::civil::cutfill::bands::Side;
+use crate::modules::civil::cutfill::bands::{Colour, Side};
 
 #[test]
 fn a_line_is_read() {
@@ -370,3 +370,93 @@ fn the_legend_columns_end_on_one_line_each() {
         assert!(edges.len() > 5 && edges.iter().all(|x| *x == edges[0]), "{unit}: {edges:?}");
     }
 }
+
+#[test]
+fn each_choice_of_colours_has_cut_one_side_and_fill_the_other() {
+    let at = |line: &str, v: f64| {
+        let classes = bands(&parse(line).unwrap(), (-0.4, 0.4), 1.0).unwrap();
+        let c = classes.classes()[classes.class_of(v)].colour;
+        [c.red, c.green, c.blue]
+    };
+    let plain = "CUTFILLMAP FROM a TO b";
+    assert_eq!(parse(plain).unwrap().colors, Scheme::RedBlue);
+    // Saying red and blue gives what saying nothing gives.
+    for v in [-0.39, -0.01, 0.01, 0.39] {
+        assert_eq!(at(plain, v), at(&format!("{plain} COLORS REDBLUE"), v));
+    }
+    let mountain = format!("{plain} COLORS mountaindepth TOLERANCE 0.01");
+    assert_eq!(at(&mountain, -0.011), [187, 219, 243], "a pale blue near the zero");
+    assert_eq!(at(&mountain, -0.41), [10, 30, 90], "dark blue at the deepest");
+    assert_eq!(at(&mountain, 0.011), [46, 125, 50], "green");
+    assert_eq!(at(&mountain, 0.41), [220, 100, 30], "orange");
+    assert_eq!(at(&mountain, 0.0), [200, 200, 200], "a grey band, not green");
+    // Red high has nothing to swap here.
+    assert_eq!(at(&mountain, -0.4), at(&format!("{mountain} REDHIGH YES"), -0.4));
+    let yellow = format!("{plain} COLORS BLUEYELLOW TOLERANCE 0.01");
+    assert_eq!(at(&yellow, -0.41), [23, 34, 109]);
+    assert_eq!(at(&yellow, 0.41), [252, 220, 103]);
+    assert_eq!(at(&yellow, -0.011), [126, 129, 125]);
+    assert_eq!(at(&yellow, 0.0), [200, 200, 200]);
+    // Stepped too, and a band alone on its side takes the middle colour.
+    let stepped = format!("{mountain} STEP 0.2");
+    assert_eq!((at(&stepped, -0.1), at(&stepped, -0.3)), ([187, 219, 243], [10, 30, 90]));
+    let Some(Color::Rgb { r, g, b }) = crate::modules::civil::color_schemes::side_color_at("MOUNTAINDEPTH", crate::modules::civil::color_schemes::Side::Above, 0.5) else { panic!() };
+    assert_eq!(at(&format!("{mountain} STEP 1"), 0.3), [r, g, b]);
+    assert!(parse(&format!("{plain} COLORS RAINBOW")).unwrap_err().contains("BLUEYELLOW"));
+}
+
+#[test]
+fn the_legend_follows_the_colours() {
+    let map = drawn("CUTFILLMAP FROM a TO b STEP 0.2 TOLERANCE 0.02 HEIGHT 1 COLORS MOUNTAINDEPTH", 1.0);
+    let swatches: Vec<Color> = map.entities.iter().filter_map(|(_, e)| if let EntityType::Solid(s) = e { Some(s.common.color) } else { None }).collect();
+    assert!(swatches.contains(&Color::Rgb { r: 187, g: 219, b: 243 }) && swatches.contains(&Color::Rgb { r: 200, g: 200, b: 200 }), "{swatches:?}");
+}
+
+#[test]
+fn every_label_reads_on_the_band_under_it() {
+    let rgb = |c: Color| match c {
+        Color::Rgb { r, g, b } => Colour { red: r, green: g, blue: b },
+        other => panic!("{other:?}"),
+    };
+    let (black, white) = (Colour { red: 0, green: 0, blue: 0 }, Colour { red: 255, green: 255, blue: 255 });
+    for colors in ["REDBLUE", "MOUNTAINDEPTH", "BLUEYELLOW"] {
+        for stepped in ["", "STEP 0.1"] {
+            for own in ["LAYER", "MAP"] {
+                let line = format!("CUTFILLMAP FROM a TO b GRID 5 HEIGHT 1 LEVELS YES CONTOUREVERY 0.1 TOLERANCE 0.02 LEGEND NO COLORS {colors} {stepped} LABELCOLOUR {own}");
+                let r = parse(&line).unwrap();
+                let classes = bands(&r, (-0.4, 0.4), 1.0).unwrap();
+                let map = drawn(&line, 1.0);
+                let mut seen = 0;
+                for (layer, e) in map.entities.iter().filter(|(l, _)| *l == LAYER_LABELS || *l == LAYER_CONTOURS) {
+                    let at = match e {
+                        EntityType::Text(t) => room_of(t).centre(),
+                        EntityType::Line(l) if *layer == LAYER_LABELS => [(l.start.x + l.end.x) / 2.0, (l.start.y + l.end.y) / 2.0],
+                        _ => continue,
+                    };
+                    // Off the map: the layer's colour.
+                    if !(0.0..=40.0).contains(&at[0]) || !(0.0..=40.0).contains(&at[1]) {
+                        assert_eq!(e.common().color, Color::ByLayer, "{line} {at:?}");
+                        continue;
+                    }
+                    let value = 0.02 * (at[0] - 20.0);
+                    let written = rgb(e.common().color);
+                    // A text or mark may sit on the edge of two bands.
+                    let beside = [value - 1e-6, value + 1e-6].map(|v| classes.classes()[classes.class_of(v)].colour);
+                    let least = if beside[0] == beside[1] { 4.5 } else { 2.8 };
+                    for band in beside {
+                        assert!(contrast(written, band) >= least, "{line}: {written:?} on {band:?}");
+                    }
+                    if own == "LAYER" || *layer == LAYER_CONTOURS {
+                        assert!(written == black || written == white, "{written:?}");
+                    }
+                    seen += 1;
+                }
+                assert!(seen > 50, "{line}: {seen}");
+            }
+        }
+    }
+    // An uncoloured side keeps the layer's colour.
+    let map = drawn("CUTFILLMAP FROM a TO b GRID 10 HEIGHT 1 LEGEND NO UNCOLOURED BOTH TOLERANCE 0.02", 1.0);
+    assert!(map.entities.iter().any(|(l, e)| *l == LAYER_LABELS && e.common().color == Color::ByLayer));
+}
+

@@ -175,6 +175,9 @@ pub enum HostRequest {
         /// Existing-entity edits leave this as `None` and load the document
         /// entity instead.
         template: Option<Box<document::MText>>,
+        /// The text is complete (-MTEXT): save it at once, without showing
+        /// the editor.
+        commit: bool,
     },
     /// Collect rich text without creating an MText entity.
     SuspendForMTextInput {

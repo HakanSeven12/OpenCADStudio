@@ -2,7 +2,8 @@
 //!
 //! Modeled on the plain INSERT command but simpler: there is no attribute
 //! filling. The user picks a block name and an insertion point, then types the
-//! array parameters (rows, columns, row spacing, column spacing). The committed
+//! scale and rotation and the array parameters (rows, columns, row spacing,
+//! column spacing). The committed
 //! entity is a single [`Insert`] with its array fields set, which the renderer
 //! replicates over `row_count × column_count` using the row/column spacing.
 
@@ -43,6 +44,9 @@ enum Step {
 /// The numeric array parameter currently being typed.
 #[derive(Clone, Copy)]
 enum ParamIdx {
+    XScale,
+    YScale,
+    Rotation,
     Rows,
     Columns,
     RowSpacing,
@@ -52,6 +56,9 @@ enum ParamIdx {
 impl ParamIdx {
     fn next(self) -> Option<ParamIdx> {
         match self {
+            ParamIdx::XScale => Some(ParamIdx::YScale),
+            ParamIdx::YScale => Some(ParamIdx::Rotation),
+            ParamIdx::Rotation => Some(ParamIdx::Rows),
             ParamIdx::Rows => Some(ParamIdx::Columns),
             ParamIdx::Columns => Some(ParamIdx::RowSpacing),
             ParamIdx::RowSpacing => Some(ParamIdx::ColumnSpacing),
@@ -64,6 +71,11 @@ pub struct MinsertCommand {
     picker: crate::modules::insert::picker::BlockPicker,
     step: Step,
     /// Collected array parameters (defaults applied as the user Enters through).
+    scale_x: f64,
+    /// `None` takes the X scale factor.
+    scale_y: Option<f64>,
+    /// Radians.
+    rotation: f64,
     rows: u16,
     columns: u16,
     row_spacing: f64,
@@ -83,6 +95,9 @@ impl MinsertCommand {
         Self {
             picker,
             step: Step::Name,
+            scale_x: 1.0,
+            scale_y: None,
+            rotation: 0.0,
             rows: 1,
             columns: 1,
             row_spacing: 0.0,
@@ -93,12 +108,50 @@ impl MinsertCommand {
 
     /// Build the array Insert from the collected parameters and finish.
     fn build(&self, name: &str, point: Vector3) -> CmdResult {
-        let mut ins = Insert::new(name.to_string(), point);
+        let scale_y = self.scale_y.unwrap_or(self.scale_x);
+        let mut ins =
+            Insert::new(name.to_string(), point).with_scale(self.scale_x, scale_y, self.scale_x);
+        ins.rotation = self.rotation;
         ins.row_count = self.rows.max(1);
         ins.column_count = self.columns.max(1);
         ins.row_spacing = self.row_spacing;
         ins.column_spacing = self.column_spacing;
         CmdResult::Edit(DocumentEdit::CommitAndExit(self.plane.place_entity(EntityType::Insert(ins))))
+    }
+
+    /// Store the value typed for `idx`, or say what it needs.
+    fn set_param(&mut self, idx: ParamIdx, typed: &str) -> Result<(), String> {
+        use crate::entities::common::{parse_typed_angle, parse_typed_length};
+        use crate::entities::entry::{parse_entry, EntryKind};
+        let number = || t!("Requires numeric value.").into_owned();
+        let scale = |typed: &str| match parse_entry(typed, EntryKind::Scalar) {
+            Ok(v) if v != 0.0 => Ok(v),
+            Ok(_) => Err(t!("Value must be nonzero.").into_owned()),
+            Err(_) => Err(number()),
+        };
+        let count = |typed: &str| {
+            typed_count(typed)
+                .filter(|n| *n > 0)
+                .ok_or_else(|| t!("Requires a whole number from 1 to 65535.").into_owned())
+        };
+        match idx {
+            ParamIdx::XScale => self.scale_x = scale(typed)?,
+            ParamIdx::YScale => self.scale_y = Some(scale(typed)?),
+            ParamIdx::Rotation => {
+                self.rotation = parse_typed_angle(typed).ok_or_else(|| {
+                    t!("Requires valid numeric angle or second point.").into_owned()
+                })?
+            }
+            ParamIdx::Rows => self.rows = count(typed)?,
+            ParamIdx::Columns => self.columns = count(typed)?,
+            ParamIdx::RowSpacing => {
+                self.row_spacing = parse_typed_length(typed).ok_or_else(number)?
+            }
+            ParamIdx::ColumnSpacing => {
+                self.column_spacing = parse_typed_length(typed).ok_or_else(number)?
+            }
+        }
+        Ok(())
     }
 
     /// Advance from the parameter currently at `idx` to the next, or build the
@@ -170,6 +223,11 @@ impl CadCommand for MinsertCommand {
             )
             .into_owned(),
             Step::Params { idx, .. } => match idx {
+                ParamIdx::XScale => t!("MINSERT  Enter X scale factor <1>:").into_owned(),
+                ParamIdx::YScale => {
+                    t!("MINSERT  Enter Y scale factor <use X scale factor>:").into_owned()
+                }
+                ParamIdx::Rotation => t!("MINSERT  Specify rotation angle <0>:").into_owned(),
                 ParamIdx::Rows => {
                     t!("MINSERT  Enter number of rows <%{rows}>:", rows = self.rows).into_owned()
                 }
@@ -202,11 +260,27 @@ impl CadCommand for MinsertCommand {
                 self.step = Step::Params {
                     name,
                     point,
-                    idx: ParamIdx::Rows,
+                    idx: ParamIdx::XScale,
                 };
                 CmdResult::NeedPoint
             }
-            // Numeric-parameter steps ignore stray clicks and keep prompting.
+            // A point at the rotation step gives the angle from the insertion
+            // point.
+            Step::Params {
+                name,
+                point,
+                idx: ParamIdx::Rotation,
+            } => {
+                let (name, point) = (name.clone(), *point);
+                let toward = self.plane.to_local(pt);
+                let (dx, dy) = (toward.x - point.x, toward.y - point.y);
+                if dx.hypot(dy) <= 1e-12 {
+                    return CmdResult::NeedPoint;
+                }
+                self.rotation = dy.atan2(dx);
+                self.advance_param(name, point, ParamIdx::Rotation)
+            }
+            // The other parameter steps ignore stray clicks and keep prompting.
             Step::Params { .. } => CmdResult::NeedPoint,
         }
     }
@@ -261,27 +335,8 @@ impl CadCommand for MinsertCommand {
                 let typed = text.trim();
                 // Empty input keeps the default; otherwise parse and store.
                 if !typed.is_empty() {
-                    match idx {
-                        ParamIdx::Rows => {
-                            if let Some(v) = typed_count(typed) {
-                                self.rows = v.max(1);
-                            }
-                        }
-                        ParamIdx::Columns => {
-                            if let Some(v) = typed_count(typed) {
-                                self.columns = v.max(1);
-                            }
-                        }
-                        ParamIdx::RowSpacing => {
-                            if let Some(v) = crate::entities::common::parse_typed_length(typed) {
-                                self.row_spacing = v;
-                            }
-                        }
-                        ParamIdx::ColumnSpacing => {
-                            if let Some(v) = crate::entities::common::parse_typed_length(typed) {
-                                self.column_spacing = v;
-                            }
-                        }
+                    if let Err(why) = self.set_param(idx, typed) {
+                        return Some(CmdResult::ReportError(why));
                     }
                 }
                 Some(self.advance_param(name, point, idx))

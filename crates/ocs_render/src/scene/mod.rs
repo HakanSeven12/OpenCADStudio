@@ -5096,7 +5096,7 @@ pub struct RenderCaches {
     paper_projected_cache: RefCell<HashMap<Handle, (u64, Vec<WireModel>)>>,
     /// Cached model-space bounding box, keyed by geometry_epoch.
     /// Avoids re-tessellating all entities on every ZOOM E / auto-fit call.
-    model_extents_cache: RefCell<Option<(u64, Option<(glam::Vec3, glam::Vec3)>)>>,
+    model_extents_cache: RefCell<Option<(u64, Option<(glam::DVec3, glam::DVec3)>)>>,
     /// Objects edited since the dependency index was built
     /// ([`Scene::note_dependency_changes`]).
     dependency_dirty: RefCell<HashSet<Handle>>,
@@ -11738,6 +11738,49 @@ impl Scene {
             .collect()
     }
 
+    /// The hatch of `owner` drawn on top at `point`, seen from above: inside
+    /// its boundary and, for a pattern, within `tolerance` of a stroke.
+    pub fn fill_at_point_xy(&self, owner: Handle, point: glam::DVec2, tolerance: f64) -> Option<Handle> {
+        let depths = self.draw_depth_map();
+        let depth = |handle: &Handle| depths.get(&handle.value()).copied().unwrap_or([0.0; 2]);
+        self.visible_hatches_for_click(None)
+            .into_iter()
+            .filter(|(handle, hatch)| {
+                let owned = self
+                    .session.document
+                    .get_entity(*handle)
+                    .is_some_and(|entity| {
+                        matches!(entity, EntityType::Hatch(_)) && entity.common().owner_handle == owner
+                    });
+                if !owned {
+                    return false;
+                }
+                let ring: Vec<iced::Point> = hatch
+                    .world_outline()
+                    .into_iter()
+                    .map(|[x, y, _]| iced::Point::new(x as f32, y as f32))
+                    .collect();
+                let local = iced::Point::new(
+                    (point.x - hatch.world_origin[0]) as f32,
+                    (point.y - hatch.world_origin[1]) as f32,
+                );
+                ring.len() >= 3
+                    && pick::hit_test::point_in_polygon(local, &ring)
+                    && (!hatch.lies_level()
+                        || hatch
+                            .pattern_distance([point.x, point.y])
+                            .is_none_or(|distance| distance <= tolerance))
+            })
+            .map(|(handle, _)| handle)
+            .max_by(|a, b| {
+                let (da, db) = (depth(a), depth(b));
+                da[0]
+                    .total_cmp(&db[0])
+                    .then(da[1].total_cmp(&db[1]))
+                    .then(a.value().cmp(&b.value()))
+            })
+    }
+
     /// Hatches eligible for click / box / lasso hit-testing in the current
     /// layout. Filters out block-internal source hatches (stored in
     /// `self.models.hatches` at block-local coords for the block-defn position,
@@ -12022,7 +12065,7 @@ impl Scene {
                             return;
                         };
                         let mut placed = EntityType::Hatch(source.clone());
-                        placed.apply_transform(&context.transform);
+                        crate::entities::transform::place_entity(&mut placed, &context.transform);
                         let EntityType::Hatch(hatch) = placed else {
                             return;
                         };
@@ -17483,7 +17526,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
 
     /// Compute the axis-aligned bounding box of all model-space entities.
     /// Result is epoch-cached so repeated ZOOM E / auto-fit calls are O(1).
-    pub fn model_space_extents(&self) -> Option<(glam::Vec3, glam::Vec3)> {
+    pub fn model_space_extents(&self) -> Option<(glam::DVec3, glam::DVec3)> {
         {
             let cached = *self.caches.model_extents_cache.borrow();
             if let Some((epoch, ext)) = cached {
@@ -17598,7 +17641,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
     /// [`Scene::model_space_extents`] as of this very epoch, tessellating
     /// what has not been yet: for framing (ZOOM EXTENTS, fitting a viewport)
     /// right after an edit, before the frame that catches the sets up.
-    pub fn model_space_extents_exact(&self) -> Option<(glam::Vec3, glam::Vec3)> {
+    pub fn model_space_extents_exact(&self) -> Option<(glam::DVec3, glam::DVec3)> {
         let cached = *self.caches.model_extents_cache.borrow();
         if let Some((epoch, extents)) = cached {
             if epoch == self.epochs.geometry_epoch || self.model_space_unchanged_since(epoch) {
@@ -17638,7 +17681,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
     fn compute_model_space_extents(
         &self,
         allow_build: bool,
-    ) -> Option<Option<(glam::Vec3, glam::Vec3)>> {
+    ) -> Option<Option<(glam::DVec3, glam::DVec3)>> {
         let model_block = self.model_space_block_handle();
         // Shared with ZOOM EXTENTS so the two never disagree about what the
         // drawing covers. The previous walk here read only `key_vertices`,
@@ -17648,7 +17691,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         // extents (plot Extents, sheet-set framing, viewport auto-fit,
         // SpaceMouse model bounds) inherited that blind spot.
         if let Some((min, max)) = self.visible_block_bounds_with(model_block, allow_build)? {
-            return Some(Some((min.as_vec3(), max.as_vec3())));
+            return Some(Some((min, max)));
         }
         // Last resort: saved EXTMIN/EXTMAX before the wire cache is built.
         const SANE_EXTENT: f64 = 1.0e16;
@@ -17663,8 +17706,8 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             && hmax.y.abs() < SANE_EXTENT
         {
             return Some(Some((
-                glam::Vec3::new(hmin.x as f32, hmin.y as f32, hmin.z as f32),
-                glam::Vec3::new(hmax.x as f32, hmax.y as f32, hmax.z as f32),
+                glam::DVec3::new(hmin.x, hmin.y, hmin.z),
+                glam::DVec3::new(hmax.x, hmax.y, hmax.z),
             )));
         }
         Some(None)
@@ -17684,7 +17727,6 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             Some(e) => e,
             None => return,
         };
-        let (min, max) = (min.as_dvec3(), max.as_dvec3());
         let center = (min + max) * 0.5;
 
         let vp = match self.session.document.get_entity_mut(vp_handle) {

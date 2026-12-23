@@ -198,6 +198,8 @@ pub(super) struct DocumentTab {
     /// views were last compared with the model, so opening a layout repeats no work while
     /// nothing in model space has changed.
     pub(super) drawing_views_seen: Option<(u64, u64, u64)>,
+    /// The update of the drawing views that runs in the background since a layout opened.
+    pub(super) drawing_views_update: Option<super::drawing_views::AutoUpdate>,
     /// A whole document replaced this tab's content (file open, template new,
     /// system open) and native plugins have not been told yet: the
     /// message boundary (`OpenCADStudio::notify_plugins_document_opened`,
@@ -1039,6 +1041,7 @@ impl DocumentTab {
             edit_revision: 0,
             document_generation: 0,
             drawing_views_seen: None,
+            drawing_views_update: None,
             document_opened_pending: true,
             prev_selection: Vec::new(),
             tab_title: format!("Drawing{}", n),
@@ -1684,6 +1687,9 @@ pub(super) struct HistoryState {
     /// The command that the open run belongs to, from the first entry made
     /// in the run.
     pub(super) command_run_name: Option<&'static str>,
+    /// The run of the group that UNDO Begin opened: until UNDO End, every
+    /// entry belongs to it, whatever command makes it.
+    pub(super) undo_group: Option<u64>,
 }
 
 pub(super) struct PendingHistorySnapshot {

@@ -82,6 +82,8 @@ mod insert_attributes_tests;
 #[cfg(test)]
 mod insert_units_tests;
 #[cfg(test)]
+mod placed_block_tests;
+#[cfg(test)]
 mod ifccad_instance_clip_tests;
 #[cfg(test)]
 mod insunits_default_tests;
@@ -180,6 +182,7 @@ pub use crate::ui::panel_events;
 mod paste_special_tests;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod plugin_host;
+mod symbol_names;
 #[cfg(test)]
 mod named_parameters_dialog_tests;
 /// Pure panel surface store (api v29): publish/ownership/revision
@@ -852,6 +855,9 @@ pub(super) struct OpenCADStudio {
     /// applies a follow-up result must not clear or drain the report its
     /// caller is still filling.
     result_depth: u32,
+    /// How many command lines that answer their own prompts, or belong to a script, are being
+    /// run. What such a line starts must be done when the next answer comes.
+    pub(in crate::app) fed_lines: u32,
     /// Rejection message recorded when a script-restricted command chain fails mid-line.
     pub(in crate::app) script_command_rejected: Option<String>,
     /// The schema the next STEPOUT writes (`STEPOUT AP203|AP214|AP242`).
@@ -1288,7 +1294,14 @@ pub(crate) struct DialogStates {
     pub(crate) surface_offset_dialog: Option<crate::ui::window::surface_offset::State>,
     /// The CUTFILLMAP panel.
     pub(crate) cutfill_map_dialog: Option<crate::ui::window::cutfill_map::State>,
+    /// The CHANGEELEVATION window.
+    pub(crate) change_elevation_dialog: Option<crate::ui::window::change_elevation::State>,
+    pub(crate) change_elevation_job: Option<crate::app::commands::change_elevation::Job>,
     conform_string_dialog: Option<crate::ui::window::conform_string::State>,
+    /// The EXTENDGRADE panel.
+    pub(crate) extend_grade_dialog: Option<crate::ui::window::extend_grade::State>,
+    /// What the EXTENDGRADE panel's preview worked out, for its section.
+    extend_grade_worked: Option<std::sync::Arc<crate::app::commands::extend_grade::Worked>>,
     conform_drainage_dialog: Option<crate::ui::window::conform_drainage::State>,
     mc_export_dialog: Option<crate::ui::window::mc_export::State>,
     conform_point_dialog: Option<crate::ui::window::conform_point::State>,
@@ -1491,6 +1504,8 @@ pub(crate) struct FileJobs {
     /// Solids whose meshes are being built after their drawing opened.
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) deferred_meshes: Vec<deferred_meshes::DeferredMeshFeed>,
+    /// Drawing views being worked out off the UI thread.
+    pub(super) drawing_views: Vec<drawing_views::ViewJob>,
 }
 
 
@@ -2147,8 +2162,9 @@ pub(crate) struct HatchUi {
     hatch_panel_shown: bool,
     /// The Hatch boundary warning window.
     hatch_boundary_warning: Option<crate::ui::window::hatch_dialogs::BoundaryWarningState>,
-    /// The command being dispatched was typed as -HATCH (its alias makes it
-    /// HATCH): it starts at the internal point prompt.
+    /// The command being dispatched was typed with a leading `-` that its
+    /// alias takes off: -HATCH starts at the internal point prompt, and
+    /// -MTEXT reads its text on the command line.
     hatch_dash_start: bool,
 }
 
@@ -3262,7 +3278,11 @@ impl OpenCADStudio {
                 shrink_wrap_dialog: None,
                 surface_offset_dialog: None,
                 cutfill_map_dialog: None,
+                change_elevation_dialog: None,
+                change_elevation_job: None,
                 conform_string_dialog: None,
+                extend_grade_dialog: None,
+                extend_grade_worked: None,
                 conform_drainage_dialog: None,
                 mc_export_dialog: None,
                 conform_point_dialog: None,
@@ -3357,6 +3377,7 @@ impl OpenCADStudio {
                 pending_image_reads: 0,
                 #[cfg(not(target_arch = "wasm32"))]
                 deferred_meshes: Vec::new(),
+                drawing_views: Vec::new(),
             }),
             theme: ThemeState {
                 default_bg_color: None,
@@ -4030,6 +4051,7 @@ impl OpenCADStudio {
             interface_settings: Default::default(),
             spell: None,
             result_depth: 0,
+            fed_lines: 0,
             script_command_rejected: None,
             step_schema: crate::io::step::Schema::Ap214,
             property_target_override: None,

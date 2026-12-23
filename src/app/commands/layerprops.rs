@@ -1,5 +1,5 @@
 use super::*;
-use crate::app::plugin_host::validation::{validated_layer_name, validated_symbol_name};
+use crate::app::symbol_names::{validated_layer_name, validated_symbol_name};
 use crate::ui::style::mlstyle::MlMsg;
 use crate::ui::style::tablestyle::TableStyleMsg;
 use crate::ui::style::textstyle::TextStyleMsg;
@@ -9,7 +9,7 @@ use crate::ui::style::dimstyle::DsMsg;
 /// Report why `name` cannot name a drawing record. A name with one of the
 /// characters a drawing file does not allow is refused before it is stored.
 fn name_refused(app: &mut OpenCADStudio, command: &str, name: &str) -> bool {
-    match crate::app::plugin_host::validation::validated_symbol_name(name, "a name") {
+    match validated_symbol_name(name, "a name") {
         Ok(_) => false,
         Err(reason) => {
             app.command_line.push_error(&format!("{command}: {reason}."));
@@ -2357,6 +2357,7 @@ fn start_dimstyle_args(app: &mut OpenCADStudio, command_text: &str, i: usize) ->
                     .text_styles
                     .get(value)
                     .map(|style| (style.handle, style.name.clone()));
+                let spacing = doc.dim_styles.get(&style_name).map(|style| style.dimdli);
                 let set = doc.dim_styles.get_mut(&style_name).map(|style| {
                     crate::app::dim_variables::set(
                         style,
@@ -2368,6 +2369,13 @@ fn start_dimstyle_args(app: &mut OpenCADStudio, command_text: &str, i: usize) ->
                 });
                 match set {
                     Some(Ok((_, new_value))) => {
+                        if let Some(was) = spacing {
+                            crate::scene::creation_style::follow_style_dimdli(
+                                doc,
+                                &style_name,
+                                was,
+                            );
+                        }
                         app.tabs[i].dirty = true;
                         app.tabs[i]
                             .scene

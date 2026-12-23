@@ -102,6 +102,43 @@ fn chprop_refuses_impossible_values() {
     );
 }
 
+/// A shortened property name means the same on one line as at the prompt, and
+/// `LT` is the linetype in both.
+#[test]
+fn chprop_reads_short_property_names() {
+    for asked in [false, true] {
+        let mut app = millimetre_drawing();
+        let i = app.active_tab;
+        let _ = app.automation_op(r#"{"op":"run","cmd":"LINE 0,0 10,0"}"#);
+        for (typed, value) in [("C", "1"), ("LTS", "3"), ("T", "20"), ("LT", "ByBlock")] {
+            if asked {
+                app.tabs[i].scene.session.deselect_all();
+                let _ = app.run_command_line(&format!("CHPROP ALL \"\" {typed} {value}"));
+            } else {
+                let _ = app.automation_op(r#"{"op":"select","type":"Line"}"#);
+                let _ = app.dispatch_command(&format!("CHPROP {typed} {value}"));
+            }
+        }
+        let line = app.tabs[i]
+            .scene
+            .session
+            .document
+            .entities()
+            .find(|e| matches!(e, document::EntityType::Line(_)))
+            .expect("the line")
+            .common()
+            .clone();
+        assert_eq!(line.color, document::types::Color::from_index(1), "{asked}");
+        assert_eq!(line.linetype_scale, 3.0, "{asked}");
+        assert!(line.linetype.eq_ignore_ascii_case("ByBlock"), "{asked}");
+        assert_eq!(
+            line.transparency,
+            document::types::Transparency::from_percent_points(20.0),
+            "{asked}"
+        );
+    }
+}
+
 /// COLOR takes 1-255, ByLayer and ByBlock; any other number is refused, not
 /// taken as white.
 #[test]
@@ -116,5 +153,74 @@ fn color_refuses_a_number_out_of_range() {
     for bad in ["COLOR 300", "COLOR -3", "COLOR 1.5"] {
         let _ = app.dispatch_command(bad);
         assert_eq!(current(&app), document::types::Color::Index(5), "{bad}");
+    }
+}
+
+/// A note typed after the points of MLEADER or MTEXT is the text: it used to
+/// be dropped, leaving an empty leader and the editor open.
+#[test]
+fn a_note_typed_after_the_points_is_written() {
+    let notes = |app: &OpenCADStudio| -> Vec<String> {
+        app.tabs[app.active_tab]
+            .scene
+            .session
+            .document
+            .entities()
+            .filter_map(|entity| match entity {
+                document::EntityType::MultiLeader(leader) => {
+                    Some(leader.context.text_string.clone())
+                }
+                document::EntityType::MText(text) => Some(text.value.clone()),
+                _ => None,
+            })
+            .collect()
+    };
+    for (line, expected) in [
+        ("MLEADER 0,0 20,20 note", "note"),
+        ("MLEADER 0,0 20,20 two words", "two words"),
+        ("MLEADER 0,0 20,20 \"two  words\" \"\"", "two  words"),
+        ("MTEXT 0,0 20,10 hello world", "hello world"),
+    ] {
+        let mut app = millimetre_drawing();
+        let _ = app.run_command_line(line);
+        assert_eq!(notes(&app), [expected], "{line}");
+        assert!(app.mtext_editor.is_none(), "{line}: the editor is closed");
+        assert!(app.command_line.unconsumed.is_empty(), "{line}");
+    }
+    // Without a note the editor opens for it, as before.
+    let mut app = millimetre_drawing();
+    let _ = app.run_command_line("MLEADER 0,0 20,20");
+    assert!(app.mtext_editor.is_some());
+}
+
+/// A stretched dimension line is where the next dimension of the chain goes:
+/// STRETCH moved the line but left the copy of its point DIMCONTINUE and
+/// DIMBASELINE start from.
+#[test]
+fn a_chain_goes_on_from_a_stretched_dimension_line() {
+    for (chain, expected) in [("DIMCONTINUE", 15.0), ("DIMBASELINE", 15.0)] {
+        let mut app = millimetre_drawing();
+        let i = app.active_tab;
+        let _ = app.run_command_line("DIMLINEAR 0,0 10,0 5,5");
+        let _ = app.run_command_line("STRETCH C -5,3 15,8 \"\" 0,0 0,10");
+        let _ = app.run_command_line(&format!("{chain} 20,0 \"\" \"\""));
+        let lines: Vec<(f64, f64)> = app.tabs[i]
+            .scene
+            .session
+            .document
+            .entities()
+            .filter_map(|entity| match entity {
+                document::EntityType::Dimension(dimension) => match &**dimension {
+                    document::entities::Dimension::Linear(linear) => {
+                        Some((linear.definition_point.y, linear.base.definition_point.y))
+                    }
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect();
+        assert_eq!(lines.len(), 2, "{chain}: {lines:?}");
+        assert_eq!(lines[0], (15.0, 15.0), "{chain}: the stretched one");
+        assert!(lines[1].0 >= expected, "{chain}: the next one: {lines:?}");
     }
 }

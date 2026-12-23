@@ -24,6 +24,10 @@ Each column covers two runs in opposite test orders. The later-move values are t
 
 After integrating `e9d52f4d`, the same test passed again. The first movement took 31.94 ms in the model, 179.67 ms on the sheet and 7.17 s in the viewport. The first movement after reselection in the viewport took 17.33 ms. All 1,752 enabled renderer tests and 633 focused application tests passed on Windows. The architecture check found no upward dependencies.
 
+## Drawing views
+
+A view of a model with thousands of faces no longer stops the window. `VIEWBASE`, `VIEWPROJ`, `VIEWSECTION`, `VIEWDETAIL` and `VIEWUPDATE` work their views out on a thread, and so does the update when a layout opens. The drawing changes once the views are ready, as one undo step. Esc, another command, UNDO or closing the drawing cancels them; a newer update replaces the one that runs. Scripts, automation and plots still get their views before they go on.
+
 ## Hatch boundaries
 
 Hatches with long edge lists could take extra time to prepare. The renderer now skips edges that cannot improve the current match and stops at the first exact join. On a synthetic 4,096-edge boundary, median chaining time fell from 14.27 ms to 0.14 ms in order and from 14.68 ms to 5.51 ms after shuffling. The resulting points and directions matched on 1,000 generated inputs. Regression tests cover ties, reversals, gaps and empty edges.

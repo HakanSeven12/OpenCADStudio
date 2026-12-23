@@ -115,6 +115,14 @@ pub(crate) use clipboard::{
 use crate::command::result::HostRequest;
 use crate::command::result::DocumentEdit;
 
+/// Whether the command a gathered set is handed to is meant to end with the
+/// set selected.
+fn leaves_objects_selected(command: &str) -> bool {
+    let verb = command.split_whitespace().next().unwrap_or("");
+    verb == crate::modules::draw::select::IMPLIED_PATH_DONE
+        || matches!(verb, "_SELECT_DONE" | "SELECTSIMILAR")
+}
+
 impl OpenCADStudio {
     /// Applies one command result, then — when that result ended the active
     /// command — drops the selection. Editing tools (MOVE, COPY, ROTATE, …) and
@@ -124,6 +132,8 @@ impl OpenCADStudio {
     /// `Relaunch`/`Dispatch` are excepted: they end the front-end command only
     /// to immediately start another and hand it a deliberate selection (the
     /// pick-first selector relaunching MOVE on the picked set works this way).
+    /// A set handed to a command that is over at once (LIST, CHPROP) is dropped
+    /// too, unless selecting is what the command does.
     /// Pure-selection commands (SELECTALL, QSELECT, …) run without an active
     /// command, so `was_active` is false and their selection is preserved.
     pub(super) fn apply_cmd_result(&mut self, mut result: CmdResult) -> Task<Message> {
@@ -391,6 +401,14 @@ impl OpenCADStudio {
             }
         }
         let was_active = self.tabs[self.active_tab].active_cmd.is_some();
+        // The set gathered for a command, which may be done as soon as it is
+        // handed over (LIST, CHPROP, DRAWORDER).
+        let handed_over = match &result {
+            CmdResult::Relaunch(command, handles) if !leaves_objects_selected(command) => {
+                Some(handles.clone())
+            }
+            _ => None,
+        };
         let preserve_selection = matches!(
             &result,
             CmdResult::Relaunch(..)
@@ -412,6 +430,7 @@ impl OpenCADStudio {
                 // A parameter grip keeps its references selected, as other grips do.
                 | CmdResult::Edit(DocumentEdit::EvaluateBlockParameter { insert: Some(_), .. })
         );
+        let started_on = self.active_tab;
         self.result_depth += 1;
         let task = self.apply_cmd_result_inner(result);
         self.result_depth -= 1;
@@ -469,8 +488,18 @@ impl OpenCADStudio {
         self.tabs[i]
             .scene
             .set_command_preview_hidden(&preview_hidden);
+        // The command the set was handed to is over, and nothing it opened
+        // still works on the set.
+        let hand_over_done = i == started_on
+            && self.active_modal.is_none()
+            && self.mtext_editor.is_none()
+            && self.text_inline.is_none()
+            && handed_over.is_some_and(|handles| {
+                let selected = &self.tabs[i].scene.session.selection_set.selected;
+                selected.len() == handles.len() && handles.iter().all(|h| selected.contains(h))
+            });
         if was_active
-            && !preserve_selection
+            && (!preserve_selection || hand_over_done)
             && self.table_edit_ui.table_cell_editor.is_none()
             && self.tabs[i].active_cmd.is_none()
             && !self.tabs[i].scene.session.selection_set.selected.is_empty()
@@ -756,53 +785,60 @@ impl OpenCADStudio {
             .and_then(|c| c.point_step_details().and_then(|cap| cap.pending_anchor()))
     }
 
-    /// Apply a command replacement without deleting a one-to-one entity edit.
-    /// Splits and entity-type conversions still allocate replacement identities.
-    fn replace_command_entity(
+    /// Apply a command replacement without deleting the edited object: it
+    /// lives on as its first piece of the same type, so groups, dimensions
+    /// and hatches keep their object when an edit splits it. The other pieces,
+    /// and an object of another type, are new objects.
+    pub(in crate::app) fn replace_command_entity(
         &mut self,
         tab: usize,
         handle: Handle,
         mut entities: Vec<document::EntityType>,
     ) -> Vec<Handle> {
-        let same_type = entities.len() == 1
-            && self.tabs[tab]
-                .scene
-                .session.document
-                .get_entity(handle)
-                .is_some_and(|original| {
-                    std::mem::discriminant(original) == std::mem::discriminant(&entities[0])
-                });
-        let handles = if same_type {
-            let mut entity = entities.pop().expect("one replacement");
+        let original = self.tabs[tab]
+            .scene
+            .session.document
+            .get_entity(handle)
+            .map(|original| {
+                (
+                    std::mem::discriminant(original),
+                    original.common().owner_handle,
+                )
+            });
+        let kept = original.and_then(|(kind, _)| {
+            entities
+                .iter()
+                .position(|entity| std::mem::discriminant(entity) == kind)
+        });
+        let edited = kept.map(|at| (at, entities.remove(at)));
+        let mut handles: Vec<Handle> = entities
+            .into_iter()
+            .map(|mut entity| {
+                entity.common_mut().handle = Handle::NULL;
+                if let Some((_, owner)) = original {
+                    entity.common_mut().owner_handle = owner;
+                }
+                self.tabs[tab].scene.add_entity(entity)
+            })
+            .collect();
+        if let Some((at, mut entity)) = edited {
             entity.common_mut().handle = handle;
+            handles.insert(at, handle);
+            if handles.len() > 1 {
+                // The new pieces join the hatch boundaries of the original
+                // while it is still whole.
+                self.tabs[tab].scene.split_hatch_source(handle, &handles);
+            }
             // Scene::update_entity also retains the live owning block and
             // refreshes dependent render caches without erase notifications.
-            if self.tabs[tab].scene.update_entity(entity) {
-                vec![handle]
-            } else {
-                Vec::new()
+            if !self.tabs[tab].scene.update_entity(entity) {
+                handles.remove(at);
             }
         } else {
-            let owner = self.tabs[tab]
-                .scene
-                .session.document
-                .get_entity(handle)
-                .map(|entity| entity.common().owner_handle);
-            let pieces: Vec<Handle> = entities
-                .into_iter()
-                .map(|mut entity| {
-                    entity.common_mut().handle = Handle::NULL;
-                    if let Some(owner) = owner {
-                        entity.common_mut().owner_handle = owner;
-                    }
-                    self.tabs[tab].scene.add_entity(entity)
-                })
-                .collect();
             // Hand the hatch associations over before the original goes.
-            self.tabs[tab].scene.split_hatch_source(handle, &pieces);
+            self.tabs[tab].scene.split_hatch_source(handle, &handles);
             self.tabs[tab].scene.erase_entities(&[handle]);
-            pieces
-        };
+        }
         for &updated in &handles {
             if matches!(
                 self.tabs[tab].scene.session.document.get_entity(updated),
@@ -1620,7 +1656,7 @@ impl OpenCADStudio {
                 self.tabs[i].scene.remember_current_view();
                 self.tabs[i]
                     .scene
-                    .zoom_to_window(p1.as_vec3(), p2.as_vec3());
+                    .zoom_to_window(p1, p2);
             }
             CmdResult::Edit(DocumentEdit::CommitAndZoom { entity, p1, p2 }) => {
                 self.handle_commit_entities_and_exit(vec![entity], false, false);

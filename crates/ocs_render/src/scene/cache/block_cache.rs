@@ -2046,7 +2046,27 @@ fn tessellate_sub_local(
     // Pass `local_offset` as the f64 world-offset so tessellate subtracts it
     // before casting to f32 — same precision-preservation trick used for
     // top-level entities, applied per-defn.
-    let wires_out = if let EntityType::Dimension(dimension) = sub {
+    //
+    // An application object draws the preview it carries, as at the top level;
+    // its colours stay raw here, like `sub_color`.
+    let proxy_wires = crate::scene::convert::tess::proxy_wires(
+        doc,
+        sub,
+        crate::scene::convert::tess::ProxyInherit {
+            color: sub_color,
+            aci,
+            pattern_length: pat_len,
+            pattern: pat,
+            line_weight_px: lw_px,
+        },
+        viewport,
+        false,
+        &|color| color,
+    );
+    let is_proxy = proxy_wires.is_some();
+    let wires_out = if let Some(wires) = proxy_wires {
+        wires
+    } else if let EntityType::Dimension(dimension) = sub {
         use crate::scene::convert::dimension_tess::DimensionTess;
         // Block-definition members never carry the reference-only
         // designation (it targets top-level geometry — see the API v9
@@ -2149,6 +2169,8 @@ fn tessellate_sub_local(
         }
         let implicit_node = wire.implicit_node_snap();
         let implicit_tangent = wire.implicit_line_tangent();
+        let own_rank = wire.depth_override().unwrap_or(0.0);
+        let own_pattern = (wire.pattern_length(), wire.pattern());
         let geom = std::sync::Arc::unwrap_or_clone(wire.geom);
 
         // Geometry is stored absolute; the double-single (high/low) render path
@@ -2228,8 +2250,13 @@ fn tessellate_sub_local(
             Some((_, (color, pattern_length, pattern, aci))) => {
                 (color, aci, pattern_length, pattern)
             }
+            None if is_proxy => (wire.color, wire.aci, own_pattern.0, own_pattern.1),
             None => (wire.color, aci, pat_len, pat),
         };
+        // A preview primitive with a linetype or lineweight of its own keeps
+        // it; only one drawn in the object's own inherits from the INSERT.
+        let own_lt = is_proxy && own_pattern != (pat_len, pat);
+        let own_lw = is_proxy && wire.line_weight_px != lw_px;
         // The strokes of a `\C256;` run are in the member's layer colour,
         // which on layer 0 inherits like a ByLayer colour.
         let strokes_by_layer = geom.strokes_by_layer;
@@ -2278,7 +2305,12 @@ fn tessellate_sub_local(
                         },
                     )
                 }
-                None => (lt_is_byblock, lt_l0, own_complex.clone(), complex_walk),
+                None => (
+                    lt_is_byblock && !own_lt,
+                    lt_l0 && !own_lt,
+                    own_complex.clone(),
+                    complex_walk,
+                ),
             };
         let mut extras = geom.extras.map(|extras| *extras).unwrap_or_default();
         if extras.snap_pts.is_empty() {
@@ -2322,7 +2354,7 @@ fn tessellate_sub_local(
             aci: wire_aci,
             pattern_length: wire_pattern_length,
             pattern: wire_pattern,
-            line_weight_px: lw_px,
+            line_weight_px: if is_proxy { wire.line_weight_px } else { lw_px },
             pattern_stations: extras.pattern_stations,
             world_width: wire.world_width,
             taper_widths: extras.taper_widths,
@@ -2345,11 +2377,11 @@ fn tessellate_sub_local(
             own_complex,
             complex_lt_scale,
             dash_closure: wire.dash_closure,
-            lw_is_byblock,
+            lw_is_byblock: lw_is_byblock && !own_lw,
             color_l0: wire_color_l0,
             transparency_l0,
             lt_l0,
-            lw_l0,
+            lw_l0: lw_l0 && !own_lw,
             aabb_local,
             // A wipeout's frame sits half a rank above its own mask, as at
             // the top level (convert/tess.rs). At the mask's rank the later
@@ -2359,6 +2391,9 @@ fn tessellate_sub_local(
             local_rank: depth_map.get(&h.value()).map_or(0.0, |d| {
                 if matches!(sub, EntityType::Wipeout(_)) {
                     d[0] + 0.5 * d[1]
+                } else if is_proxy {
+                    // Its fills stay under its lines, within its own slot.
+                    d[0] + own_rank * d[1]
                 } else {
                     d[0]
                 }
@@ -6545,5 +6580,132 @@ mod stroke_run_tests {
             cache.clip_source_id(9, &[[i as f64, 0.0], [i as f64 + 1.0, 1.0]], [0.0; 3]);
         }
         assert!(cache.clip_prototypes.lock().unwrap().len() <= MAX_CLIP_PROTOTYPES);
+    }
+}
+
+#[cfg(test)]
+mod proxy_member_tests {
+    use super::*;
+    use document::entities::{Insert, UnknownEntity};
+    use document::tables::BlockRecord;
+
+    /// A preview of `records` as `(type, data)`.
+    fn preview(records: &[(u32, Vec<u8>)]) -> Vec<u8> {
+        let mut body = Vec::new();
+        for (kind, data) in records {
+            body.extend_from_slice(&(8 + data.len() as u32).to_le_bytes());
+            body.extend_from_slice(&kind.to_le_bytes());
+            body.extend_from_slice(data);
+        }
+        let mut blob = (8 + body.len() as u32).to_le_bytes().to_vec();
+        blob.extend_from_slice(&(records.len() as u32).to_le_bytes());
+        blob.extend(body);
+        blob
+    }
+
+    fn word(value: u32) -> Vec<u8> {
+        value.to_le_bytes().to_vec()
+    }
+
+    fn points(points: &[[f64; 2]]) -> Vec<u8> {
+        let mut data = word(points.len() as u32);
+        for [x, y] in points {
+            for value in [*x, *y, 0.0] {
+                data.extend_from_slice(&value.to_le_bytes());
+            }
+        }
+        data
+    }
+
+    /// What a block holding one application object with `records` draws, seen
+    /// through an insert at (100, 0) with the colour green.
+    fn drawn(records: &[(u32, Vec<u8>)], invisible: bool) -> Vec<WireModel> {
+        let mut document = Document::new();
+        let mut block = BlockRecord::new("PART");
+        block.handle = document.allocate_handle();
+        let owner = block.handle;
+        document.block_records.add(block).unwrap();
+        let mut entity = EntityType::Unknown(UnknownEntity::new("ACME_SHEET"));
+        entity.common_mut().owner_handle = owner;
+        entity.common_mut().color = AcadColor::ByBlock;
+        entity.common_mut().invisible = invisible;
+        entity.common_mut().graphic_data = Some(preview(records));
+        let member = document.add_entity(entity).unwrap();
+        let mut insert = Insert::new("PART", Vector3::new(100.0, 0.0, 0.0));
+        insert.common.color = AcadColor::Index(3);
+        let handle = document.add_entity(EntityType::Insert(insert)).unwrap();
+        let mut ranks = crate::scene::slot_table::DrawDepthMap::default();
+        ranks.insert(member.value(), [0.0, 0.5]);
+        let background = [0.0, 0.0, 0.0, 1.0];
+        let cache = BlockCache::build(
+            &document,
+            1.0,
+            None,
+            true,
+            background,
+            None,
+            &ranks,
+            Default::default(),
+        );
+        crate::scene::convert::tess::tessellate_entity(
+            &document,
+            &Default::default(),
+            None,
+            background,
+            1.0,
+            None,
+            document.get_entity(handle).unwrap(),
+            Some(&cache),
+            None,
+            None,
+            None,
+            &Default::default(),
+            Default::default(),
+        )
+    }
+
+    /// An application object in a block draws the preview it carries, placed by
+    /// the insert, as one placed in the drawing itself does.
+    #[test]
+    fn an_application_object_in_a_block_draws_its_preview() {
+        let run = points(&[[0.0, 0.0], [4.0, 0.0], [4.0, 2.0]]);
+        let wires = drawn(&[(6, run.clone())], false);
+        let stroke = wires
+            .iter()
+            .find(|wire| !wire.points.is_empty())
+            .expect("the preview is drawn");
+        assert_eq!(stroke.point_world(0, 1.0).x, 100.0);
+        // ByBlock primitive of a ByBlock object: the insert's own colour.
+        assert_eq!(stroke.color[..3], [0.0, 1.0, 0.0]);
+
+        assert!(drawn(&[(6, run)], true)
+            .iter()
+            .all(|wire| wire.points.is_empty()));
+    }
+
+    /// A primitive with traits of its own keeps them, whatever the insert has,
+    /// and a filled area lies under the outline drawn with it.
+    #[test]
+    fn a_preview_in_a_block_keeps_its_traits_and_order() {
+        let square = points(&[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]);
+        let wires = drawn(
+            &[(14, word(1)), (23, word(200)), (20, word(1)), (7, square)],
+            false,
+        );
+        let fill = wires
+            .iter()
+            .find(|wire| !wire.fill_tris.is_empty())
+            .expect("the filled area is drawn");
+        let outline = wires
+            .iter()
+            .find(|wire| !wire.points.is_empty())
+            .expect("the outline is drawn");
+        for wire in [fill, outline] {
+            assert_eq!(wire.color[..3], [1.0, 0.0, 0.0]);
+            assert_eq!(wire.aci, 1);
+        }
+        let width = crate::scene::view::render::lineweight_to_px(&LineWeight::Value(200));
+        assert_eq!(outline.line_weight_px, width);
+        assert!(fill.depth_override() < outline.depth_override());
     }
 }

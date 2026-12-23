@@ -84,6 +84,108 @@ fn has(c: &InteractionCandidates, pt: DVec3) -> bool {
     })
 }
 
+fn model_with_viewport() -> (Scene, Handle, Handle) {
+    let (mut scene, view, layer) = fixture();
+    scene.session.active_viewport = None;
+    scene.set_current_layout("Model".into());
+    scene.view_state.bg_color = [0., 0., 0., 1.];
+    scene.view_state.paper_bg_color = [1.; 4];
+    scene.display_settings.display_options.xref = 70;
+    assert!(scene.sets_follow_background());
+    (scene, view, layer)
+}
+
+#[test]
+fn first_grip_borrows_model_definitions_without_publishing_them_for_display() {
+    let (mut scene, view, layer) = model_with_viewport();
+    let model = scene.block_cache_arc_for(None, true, None);
+    scene.set_current_layout("Sheet".into());
+    scene.session.active_viewport = Some(view);
+    let source = scene.block_cache_for_use(None, false, Some(view), true);
+    assert!(Arc::ptr_eq(&source, &model));
+    let target = DVec3::new(6000., 0., 0.);
+    assert!(has(&local(&scene, view, target), target));
+    let Some(EntityType::Viewport(vp)) = scene.session.document.get_entity_mut(view) else {
+        unreachable!()
+    };
+    vp.frozen_layers = vec![layer];
+    assert!(!has(&local(&scene, view, target), target));
+    assert_eq!(scene.caches.block_defn_cache.borrow().len(), 1);
+    let display = scene.block_cache_arc_for(None, false, Some(view));
+    assert!(!Arc::ptr_eq(&display, &model));
+    assert!(Arc::ptr_eq(
+        &scene.block_cache_for_use(None, false, Some(view), true),
+        &display
+    ));
+}
+
+#[test]
+fn viewport_overrides_and_block_edits_prevent_reusing_the_old_definition() {
+    use document::objects::{KnownXRecordKind, XRecordValue};
+    let (mut scene, view, layer) = model_with_viewport();
+    scene.session.document.set_layer_viewport_override(
+        layer,
+        KnownXRecordKind::LayerViewportColorOverride,
+        view,
+        XRecordValue::Int32(
+            crate::scene::view::render::pack_layer_override_color(
+                &document::types::Color::from_index(1),
+            )
+            .unwrap(),
+        ),
+    );
+    let model = scene.block_cache_arc_for(None, true, None);
+    scene.set_current_layout("Sheet".into());
+    scene.session.active_viewport = Some(view);
+    let styled = scene.block_cache_for_use(None, false, Some(view), true);
+    assert_ne!(model.defn_ptr("PART"), styled.defn_ptr("PART"));
+    scene.bump_geometry();
+    let fresh = scene.block_cache_for_use(None, false, None, true);
+    assert_ne!(model.defn_ptr("PART"), fresh.defn_ptr("PART"));
+}
+
+#[test]
+fn grip_rebuilds_only_annotative_definitions_for_the_sheet_scale() {
+    use crate::scene::annotative::{create_annotation_context, ensure_scale_object};
+    use document::objects::Scale;
+    let (mut scene, view, _) = model_with_viewport();
+    let mut label = document::entities::Text::new();
+    label.value = "detail".into();
+    scene.define_block_raw("LABEL", Vector3::ZERO, vec![EntityType::Text(label)]);
+    scene.add_entity(EntityType::Insert(Insert::new("LABEL", Vector3::ZERO)));
+    let doc = &mut scene.session.document;
+    let owner = doc.block_records.get("LABEL").unwrap().entity_handles[0];
+    let one = ensure_scale_object(doc, &Scale::new("1:1", 1., 1.));
+    let fifty = ensure_scale_object(doc, &Scale::new("1:50", 1., 50.));
+    assert!(create_annotation_context(doc, owner, one));
+    scene.bump_geometry();
+    let model = scene.block_cache_arc_for(Some(one), true, None);
+    assert!(!model.defn("LABEL").unwrap().subs.is_empty());
+    scene.set_current_layout("Sheet".into());
+    scene.session.active_viewport = Some(view);
+    let source = scene.block_cache_for_use(Some(fifty), false, Some(view), true);
+    assert_eq!(model.defn_ptr("PART"), source.defn_ptr("PART"));
+    assert!(source.defn("LABEL").unwrap().subs.is_empty());
+    assert!(!model.defn("LABEL").unwrap().subs.is_empty());
+    // Moving out of one snap window must not retessellate the same labels.
+    let next = scene.block_cache_for_use(Some(fifty), false, Some(view), true);
+    assert!(Arc::ptr_eq(&source, &next));
+    assert_ne!(source.defn_ptr("LABEL"), model.defn_ptr("LABEL"));
+    let display = scene.block_cache_arc_for(Some(fifty), false, Some(view));
+    assert!(display.defn("LABEL").unwrap().subs.is_empty());
+    assert!(!Arc::ptr_eq(&display, &source));
+    scene.set_current_layout("Model".into());
+    scene.session.active_viewport = None;
+    assert!(Arc::ptr_eq(
+        &scene.block_cache_arc_for(Some(one), true, None),
+        &model
+    ));
+    assert!(Arc::ptr_eq(
+        &scene.block_cache_arc_for(Some(fifty), false, None),
+        &source
+    ));
+}
+
 #[test]
 fn first_grip_move_finds_the_second_placement_without_populating_a_display_set() {
     let (scene, view, _) = fixture();

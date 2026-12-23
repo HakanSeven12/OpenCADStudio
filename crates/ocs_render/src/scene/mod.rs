@@ -5918,6 +5918,16 @@ impl Scene {
         all_visible: bool,
         viewport: Option<Handle>,
     ) -> Arc<cache::block_cache::BlockCache> {
+        self.block_cache_for_use(annotation_scale_handle, all_visible, viewport, false)
+    }
+
+    fn block_cache_for_use(
+        &self,
+        annotation_scale_handle: Option<Handle>,
+        all_visible: bool,
+        viewport: Option<Handle>,
+        grip: bool,
+    ) -> Arc<cache::block_cache::BlockCache> {
         // A viewport only changes block content through its layer overrides.
         // One without any draws the blocks like every other, so it shares
         // their cache instead of rebuilding every definition for itself.
@@ -5932,34 +5942,48 @@ impl Scene {
         // on the first switch between them.
         let all_visible = all_visible || !self.blocks_hold_annotative();
         let bg = self.current_bg();
-        // Everything but the scale: caches of one family differ only in their
-        // annotative members.
-        let mut key = 0u64;
-        for component in self.key_bg(bg) {
-            key = key.rotate_left(13) ^ component.to_bits() as u64;
-        }
-        key = key.rotate_left(13) ^ all_visible as u64;
-        key = key.rotate_left(13) ^ viewport.map(|handle| handle.value()).unwrap_or(0);
-        // Loading a linetype does not move the block epoch, and a cache built
-        // before the drawing had a complex one kept no path for its children.
-        key = key.rotate_left(13) ^ crate::catalog::linetypes::defines_complex_lt(&self.session.document) as u64;
-        // Members bake their block-local rank from the depth map, so a full
-        // rebuild that moves depths without a block edit (a pasted block's
-        // members after BCLOSE, #5167) must not hand back the old ranks.
+        // Members bake their block-local rank. A full rebuild can move
+        // depths without a block edit (a pasted block after BCLOSE, #5167).
         self.draw_depth_map();
-        key = key.rotate_left(13) ^ self.draw_depth_generation();
-        let family = key;
+        let depth = self.draw_depth_generation();
+        // Loading a complex linetype need not advance the block epoch.
+        let complex = crate::catalog::linetypes::defines_complex_lt(&self.session.document);
+        let family_for = |background, visible: bool| {
+            let mut key = 0u64;
+            for component in self.key_bg(background) {
+                key = key.rotate_left(13) ^ component.to_bits() as u64;
+            }
+            key = key.rotate_left(13) ^ visible as u64;
+            key = key.rotate_left(13) ^ viewport.map(|handle| handle.value()).unwrap_or(0);
+            key = key.rotate_left(13) ^ complex as u64;
+            key.rotate_left(13) ^ depth
+        };
+        let family = family_for(bg, all_visible);
         let scale_mix = |handle: Option<Handle>| {
             handle.map_or(0, |handle| (handle.value() | 1 << 56).wrapping_mul(0x9E37_79B9_7F4A_7C15))
         };
-        let key = family ^ scale_mix(annotation_scale_handle);
+        let scale = scale_mix(annotation_scale_handle);
+        let key = family ^ scale;
+        // A grip uses positions, not the colours baked for drawing. It can
+        // borrow model definitions unless the viewport restyles its layers.
+        let model_family = (grip && viewport.is_none() && !self.constraint_shading_active())
+            .then(|| family_for(self.view_state.bg_color, all_visible));
         let stale = {
             let cache = self.caches.block_defn_cache.borrow();
-            match cache.get(&key) {
+            let stale = match cache.get(&key) {
                 Some((epoch, arc)) if *epoch == self.epochs.block_epoch => return Arc::clone(arc),
                 Some((epoch, arc)) => Some((*epoch, Arc::clone(arc))),
                 None => None,
+            };
+            if let Some((epoch, model)) = model_family.and_then(|m| cache.get(&(m ^ scale))) {
+                if *epoch == self.epochs.block_epoch {
+                    if crate::perf::enabled() {
+                        crate::perf_record!("[perf] grip-blocks reused model definitions");
+                    }
+                    return Arc::clone(model);
+                }
             }
+            stale
         };
         // Only layers were switched since this cache was built: rebuild the
         // definitions that hold their objects, keep the rest.
@@ -6003,22 +6027,31 @@ impl Scene {
                 return arc;
             }
         }
-        // Another scale of the same family is current: only the definitions
-        // holding annotative members differ (85 ms for every definition of a
-        // large drawing on each new viewport scale).
+        // Derive a new scale from current definitions. If a grip borrows
+        // the model, build and store the result under the model background.
+        // The next snap window can reuse it without changing sheet colours.
         let sibling = (!self.constraint_shading_active())
             .then(|| {
                 let cache = self.caches.block_defn_cache.borrow();
-                cache
-                    .iter()
-                    .find(|(other, (epoch, defns))| {
-                        *epoch == self.epochs.block_epoch
-                            && **other ^ scale_mix(defns.scale_handle) == family
+                let find = |wanted: u64| {
+                    cache.iter().find_map(|(other, (epoch, defns))| {
+                        (*epoch == self.epochs.block_epoch
+                            && *other ^ scale_mix(defns.scale_handle) == wanted)
+                            .then(|| Arc::clone(defns))
                     })
-                    .map(|(_, (_, defns))| Arc::clone(defns))
+                };
+                if let Some(source) = find(family) {
+                    return Some((source, bg, key));
+                }
+                let model = model_family?;
+                let background = self.view_state.bg_color;
+                let source = find(model).or_else(|| find(family_for(background, !all_visible)))?;
+                Some((source, background, model ^ scale))
             })
             .flatten();
-        if let Some(sibling) = sibling {
+        if let Some((sibling, bg, key)) = sibling {
+            // Only definitions with annotative members can differ when
+            // the sheet changes scale or hides off-scale annotations.
             let started = crate::perf::enabled().then(iced::time::Instant::now);
             let names = self.annotative_blocks();
             let mut built = sibling.with_rebuilt_blocks(
@@ -15426,7 +15459,12 @@ impl Scene {
         // viewport borders does not need the model's block definitions.
         let needs_blocks = is_model_block || visible.iter().any(|e| entity_uses_block_cache(e));
         let blk_cache = needs_blocks.then(|| {
-            self.block_cache_arc_for(annotation_scale_handle, all_visible, style_viewport)
+            self.block_cache_for_use(
+                annotation_scale_handle,
+                all_visible,
+                style_viewport,
+                grip_window.is_some(),
+            )
         });
         let local = grip_window
             .zip(blk_cache.as_deref())

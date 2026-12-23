@@ -5810,6 +5810,23 @@ fn plot_ordered_layouts_writes_merged_multipage_pdf() {
 }
 
 #[test]
+fn viewport_create_on_an_existing_layer_keeps_the_model_block_cache() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let i = app.active_tab;
+    let before = app.tabs[i].scene.active_block_cache_arc();
+    let res = mutate(
+        &mut app,
+        r#"{"protocol":1,"op":"viewport_create","request_id":"vp-cache","document_id":{doc},"layout":"Layout1","rect":[10,20,210,120],"scale":"1:100","layer":"0"}"#,
+    );
+    assert_eq!(res["ok"], true, "{res}");
+    assert!(app.tabs[i].dirty);
+    assert_eq!(app.tabs[i].scene.session.current_layout, "Model");
+    let after = app.tabs[i].scene.active_block_cache_arc();
+    assert!(std::sync::Arc::ptr_eq(&before, &after));
+}
+
+#[test]
 fn viewport_create_builds_locked_scaled_viewport_with_frozen_layers() {
     let mut app = OpenCADStudio::new_for_test();
     app.automation_op(r#"{"op":"new"}"#);

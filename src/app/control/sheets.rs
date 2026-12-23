@@ -832,12 +832,13 @@ impl OpenCADStudio {
         }
 
         self.push_undo_snapshot(i, "VIEWPORTCREATE");
+        let mut added_layer = false;
         if let Some(l_name) = layer_name {
             let doc = &mut self.tabs[i].scene.session.document;
             if !doc.layers.contains(l_name) {
                 let mut layer_record = document::tables::Layer::new(l_name.to_string());
                 layer_record.handle = doc.allocate_handle();
-                let _ = doc.layers.add(layer_record);
+                added_layer = doc.layers.add(layer_record).is_ok();
             }
         }
 
@@ -868,10 +869,16 @@ impl OpenCADStudio {
             self.discard_last_undo_entry(i);
             return Err(failure("create_failed", "Could not create viewport"));
         }
-        if layer_name.is_some() {
+        if added_layer {
+            // A new layer may affect existing block members.
+            self.post_ref_op(i);
+        } else {
+            // add_entity already journalled the viewport. There is no
+            // reference reload here: repopulating all hatches, meshes and
+            // images would invalidate every model definition before a grip.
             self.refresh_layer_panel();
+            self.refresh_properties();
         }
-        self.post_ref_op(i);
         self.tabs[i].dirty = true;
         self.set_control_result(json!({
             "handle": format!("{:X}", handle.value()),

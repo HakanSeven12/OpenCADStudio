@@ -5,6 +5,7 @@
 use crate::modules::surface::command::{Filter, Opt, OptKind, Step};
 use crate::modules::{CadModule, IconKind, ModuleEvent, RibbonGroup, RibbonItem, ToolDef};
 
+pub mod color_schemes;
 pub mod point_interp;
 pub mod point_manual;
 pub mod point_geodetic;

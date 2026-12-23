@@ -2,7 +2,7 @@
 //! and coloured, whether the colours fade into each other, and how far what
 //! is under the surface shows through. Apply keeps the panel open.
 
-use crate::modules::civil::surface_elevations::{ranges, Division, Request, SCHEMES};
+use crate::modules::civil::surface_elevations::{ranges, Division, Request, MOUNTAIN_DEPTH, SCHEMES};
 use crate::t;
 use crate::ui::message::Message;
 use crate::ui::style::common::muted_style;
@@ -26,6 +26,8 @@ pub struct State {
     pub to: String,
     /// Index into [`SCHEMES`].
     pub scheme: usize,
+    /// The water level of "Mountain and depth"; empty says it is missing.
+    pub water: String,
     pub reverse: bool,
     pub fade: bool,
     /// Percent; empty leaves the surface's.
@@ -48,6 +50,7 @@ impl Default for State {
             from: String::new(),
             to: String::new(),
             scheme: 0,
+            water: String::new(),
             reverse: false,
             fade: true,
             transparency: String::new(),
@@ -66,6 +69,7 @@ pub enum SurfaceElevationsMsg {
     From(String),
     To(String),
     Scheme(String),
+    Water(String),
     Reverse(bool),
     Fade(bool),
     Transparency(String),
@@ -75,7 +79,16 @@ pub enum SurfaceElevationsMsg {
 }
 
 fn scheme_names() -> Vec<String> {
-    let names: [std::borrow::Cow<'static, str>; SCHEMES.len()] = [t!("Rainbow, red high"), t!("Terrain"), t!("Blue"), t!("Grey")];
+    let names: [std::borrow::Cow<'static, str>; SCHEMES.len()] = [
+        t!("Rainbow, red high"),
+        t!("Terrain"),
+        t!("Blue"),
+        t!("Grey"),
+        t!("Mountain, green low to orange high"),
+        t!("Depth, dark blue low to white"),
+        t!("Mountain and depth, at a water level"),
+        t!("Blue to yellow, for color-blind eyes"),
+    ];
     names.into_iter().map(|n| n.into_owned()).collect()
 }
 
@@ -91,6 +104,7 @@ impl State {
             M::From(v) => self.from = v,
             M::To(v) => self.to = v,
             M::Scheme(v) => self.scheme = scheme_names().iter().position(|n| *n == v).unwrap_or(self.scheme),
+            M::Water(v) => self.water = v,
             M::Reverse(v) => self.reverse = v,
             M::Fade(v) => self.fade = v,
             M::Transparency(v) => self.transparency = v,
@@ -115,8 +129,16 @@ impl State {
         if transparency.is_some_and(|t| !(0.0..=90.0).contains(&t)) {
             return None;
         }
-        let request = Request { division, from: optional(&self.from)?, to: optional(&self.to)?, scheme: SCHEMES[self.scheme].into(), reverse: self.reverse, fade: self.fade, transparency, true_height: Some(self.true_height), ..Request::default() };
+        // Mountain and depth has its water level and no other way round.
+        let water = self.water_level();
+        let zero = if water { optional(&self.water)? } else { None };
+        let request = Request { division, from: optional(&self.from)?, to: optional(&self.to)?, scheme: SCHEMES[self.scheme].into(), reverse: self.reverse && !water, fade: self.fade, zero, transparency, true_height: Some(self.true_height), ..Request::default() };
         Some((h, request))
+    }
+
+    /// Whether the scheme divides at a water level.
+    fn water_level(&self) -> bool {
+        SCHEMES[self.scheme] == MOUNTAIN_DEPTH
     }
 
     /// The colours as Apply would give them, or why it would not.
@@ -152,6 +174,10 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
     let own = state.source.and_then(|k| state.limits.get(k).copied().flatten());
     let limit = |v: Option<f64>| v.map(|v| format!("{v:.3}")).unwrap_or_default();
     let schemes = scheme_names();
+    let mut colours = column![row![label("Colors"), pick_list(Some(schemes[state.scheme].clone()), schemes, |s: &String| s.clone()).on_select(|s| msg(M::Scheme(s))).text_size(12).width(wide)].spacing(8).align_y(iced::Center)].spacing(8);
+    if state.water_level() {
+        colours = colours.push(row![label("Water level"), field(String::new(), &state.water, M::Water).width(100), text(t!("Depth colors below it, mountain colors above.")).size(11).style(muted_style)].spacing(8).align_y(iced::Center));
+    }
     let mut page = column![
         row![label("Surface"), pick_list(chosen, names, |s: &String| s.clone()).on_select(|s| msg(M::Surface(s))).placeholder(t!("Select a surface").into_owned()).text_size(12).width(wide)]
             .spacing(8)
@@ -167,11 +193,10 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
         row![label("From / to elevation"), field(limit(own.map(|o| o.0)), &state.from, M::From).width(100), field(limit(own.map(|o| o.1)), &state.to, M::To).width(100)]
             .spacing(8)
             .align_y(iced::Center),
-        row![label("Colors"), pick_list(Some(schemes[state.scheme].clone()), schemes, |s: &String| s.clone()).on_select(|s| msg(M::Scheme(s))).text_size(12).width(wide)]
-            .spacing(8)
-            .align_y(iced::Center),
+        colours,
         row![
-            checkbox(state.reverse).label(t!("Reverse")).on_toggle(|v| msg(M::Reverse(v))).size(15).text_size(12),
+            // Greyed out where the colours cannot go the other way round.
+            checkbox(state.reverse && !state.water_level()).label(t!("Reverse")).on_toggle_maybe((!state.water_level()).then_some(|v| msg(M::Reverse(v)))).size(15).text_size(12),
             checkbox(state.fade).label(t!("Fade the colors into each other")).on_toggle(|v| msg(M::Fade(v))).size(15).text_size(12),
         ]
         .spacing(16)
@@ -238,6 +263,36 @@ mod tests {
         s.update(SurfaceElevationsMsg::From("13".into()));
         assert!(matches!(s.preview(), Some(Err(_))));
         assert!(s.request(true).unwrap().1.off);
+    }
+
+    #[test]
+    fn mountain_and_depth_asks_for_its_water_level_and_does_not_reverse() {
+        use crate::ui::modal::ModalSizing;
+        use iced_test::simulator::Simulator;
+        let mut s = panel();
+        s.reverse = true;
+        let shown = |s: &State| Simulator::with_size(iced::Settings::default(), (900.0, 700.0), view_window(s, ModalSizing::INTRINSIC)).find(t!("Water level").as_ref()).is_ok();
+        assert!(!shown(&s));
+        assert!(s.request(false).unwrap().1.reverse);
+        s.update(SurfaceElevationsMsg::Scheme(t!("Mountain and depth, at a water level").into_owned()));
+        assert_eq!(SCHEMES[s.scheme], MOUNTAIN_DEPTH);
+        assert!(shown(&s));
+        // No level: said, and nothing to apply.
+        let (_, r) = s.request(false).unwrap();
+        assert_eq!((r.zero, r.reverse), (None, false));
+        assert!(matches!(s.preview(), Some(Err(e)) if e.contains("water level")));
+        s.update(SurfaceElevationsMsg::Water("x".into()));
+        assert!(s.request(false).is_none());
+        s.update(SurfaceElevationsMsg::Water("11.2".into()));
+        let (_, r) = s.request(false).unwrap();
+        assert_eq!((r.zero, r.reverse, r.scheme.as_str()), (Some(11.2), false, MOUNTAIN_DEPTH));
+        let colours = s.preview().unwrap().unwrap();
+        assert!(colours.len() > 2);
+        // Another scheme forgets the level and takes Reverse again.
+        s.update(SurfaceElevationsMsg::Scheme(t!("Blue to yellow, for color-blind eyes").into_owned()));
+        let (_, r) = s.request(false).unwrap();
+        assert_eq!((r.zero, r.reverse, r.scheme.as_str()), (None, true, "BLUEYELLOW"));
+        assert_eq!(scheme_names().len(), SCHEMES.len());
     }
 
     /// On a wide screen the window asks for the width of its fields.

@@ -14826,6 +14826,14 @@ ui-text =
     .saving-count = __ocs_fmt_0__ đang lưu
     .ticked-of-ticked = Đã chọn __ocs_fmt_0__/__ocs_fmt_1__
     .open-drawings-have-unsaved-changes = __ocs_fmt_0__ trong __ocs_fmt_1__ bản vẽ đang mở có thay đổi chưa lưu. Bản vẽ được chọn sẽ được lưu, số còn lại mất thay đổi.
+    .discard-and-quit = Bỏ qua & Thoát
+    .save-and-quit = Lưu & Thoát
+    .save-selected-and-quit = Lưu mục đã chọn & Thoát
+    .new-drawing-save-asks-for-filename = Bản vẽ mới — Lưu sẽ hỏi tên tệp
+    .saving-the-selected-drawings = Đang lưu các bản vẽ đã chọn…
+    .one-drawing-has-unsaved-changes = 1 bản vẽ có thay đổi chưa lưu.
+    .drawings-have-unsaved-changes = __ocs_fmt_0__ bản vẽ có thay đổi chưa lưu.
+    .action-to-take = Hành động
 
 bparameter-type =
     .base = Điểm gốc

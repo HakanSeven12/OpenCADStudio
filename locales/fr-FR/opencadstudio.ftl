@@ -14829,6 +14829,14 @@ ui-text =
     .saving-count = __ocs_fmt_0__ en cours d'enregistrement
     .ticked-of-ticked = __ocs_fmt_0__ sur __ocs_fmt_1__ coché(s)
     .open-drawings-have-unsaved-changes = __ocs_fmt_0__ des __ocs_fmt_1__ dessins ouverts ont des modifications non enregistrées. Les dessins cochés sont enregistrés, les autres perdent leurs modifications.
+    .discard-and-quit = Ignorer et quitter
+    .save-and-quit = Enregistrer et quitter
+    .save-selected-and-quit = Enregistrer la sélection et quitter
+    .new-drawing-save-asks-for-filename = Nouveau dessin — Enregistrer demandera un nom de fichier
+    .saving-the-selected-drawings = Enregistrement des dessins sélectionnés…
+    .one-drawing-has-unsaved-changes = 1 dessin comporte des modifications non enregistrées.
+    .drawings-have-unsaved-changes = __ocs_fmt_0__ dessins comportent des modifications non enregistrées.
+    .action-to-take = Action à effectuer
 
 bparameter-type =
     .base = Point de base

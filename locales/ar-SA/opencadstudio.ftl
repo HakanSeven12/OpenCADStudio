@@ -14836,6 +14836,14 @@ ui-text =
     .saving-count = __ocs_fmt_0__ قيد الحفظ
     .ticked-of-ticked = __ocs_fmt_0__ من __ocs_fmt_1__ محدد
     .open-drawings-have-unsaved-changes = __ocs_fmt_0__ من __ocs_fmt_1__ رسومات مفتوحة بها تغييرات غير محفوظة. تُحفظ الرسومات المحددة، ويفقد الباقي تغييراته.
+    .discard-and-quit = تجاهل وإنهاء
+    .save-and-quit = حفظ وإنهاء
+    .save-selected-and-quit = حفظ المحدد وإنهاء
+    .new-drawing-save-asks-for-filename = رسم جديد — سيطلب الحفظ اسم ملف
+    .saving-the-selected-drawings = جارٍ حفظ الرسومات المحددة…
+    .one-drawing-has-unsaved-changes = يوجد رسم واحد به تغييرات غير محفوظة.
+    .drawings-have-unsaved-changes = توجد __ocs_fmt_0__ رسومات بها تغييرات غير محفوظة.
+    .action-to-take = الإجراء المطلوب
 
 bparameter-type =
     .base = نقطة الأساس

@@ -14807,6 +14807,14 @@ ui-text =
     .saving-count = __ocs_fmt_0__ mentése folyik
     .ticked-of-ticked = __ocs_fmt_0__ / __ocs_fmt_1__ bejelölve
     .open-drawings-have-unsaved-changes = __ocs_fmt_1__ nyitott rajzból __ocs_fmt_0__ nem mentett változásokat tartalmaz. A bejelölt rajzok mentésre kerülnek, a többiek elvesztik a változásaikat.
+    .discard-and-quit = Elvetés és kilépés
+    .save-and-quit = Mentés és kilépés
+    .save-selected-and-quit = Kijelöltek mentése és kilépés
+    .new-drawing-save-asks-for-filename = Új rajz — A mentés fájlnevet fog kérni
+    .saving-the-selected-drawings = Kijelölt rajzok mentése…
+    .one-drawing-has-unsaved-changes = 1 rajz mentetlen módosításokat tartalmaz.
+    .drawings-have-unsaved-changes = __ocs_fmt_0__ rajz mentetlen módosításokat tartalmaz.
+    .action-to-take = Művelet
 
 bparameter-type =
     .base = Bázispont

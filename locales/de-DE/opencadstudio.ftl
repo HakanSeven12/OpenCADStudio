@@ -14827,6 +14827,14 @@ ui-text =
     .saving-count = __ocs_fmt_0__ werden gespeichert
     .ticked-of-ticked = __ocs_fmt_0__ von __ocs_fmt_1__ markiert
     .open-drawings-have-unsaved-changes = __ocs_fmt_0__ von __ocs_fmt_1__ offenen Zeichnungen haben ungespeicherte Änderungen. Markierte Zeichnungen werden gespeichert, die übrigen verlieren ihre Änderungen.
+    .discard-and-quit = Verwerfen & Beenden
+    .save-and-quit = Speichern & Beenden
+    .save-selected-and-quit = Auswahl speichern & Beenden
+    .new-drawing-save-asks-for-filename = Neue Zeichnung — Speichern fragt nach einem Dateinamen
+    .saving-the-selected-drawings = Ausgewählte Zeichnungen werden gespeichert…
+    .one-drawing-has-unsaved-changes = 1 Zeichnung hat ungespeicherte Änderungen.
+    .drawings-have-unsaved-changes = __ocs_fmt_0__ Zeichnungen haben ungespeicherte Änderungen.
+    .action-to-take = Aktion
 
 bparameter-type =
     .base = Basispunkt

@@ -14741,6 +14741,14 @@ ui-text =
     .saving-count = __ocs_fmt_0__ kaydediliyor
     .ticked-of-ticked = __ocs_fmt_0__ / __ocs_fmt_1__ işaretli
     .open-drawings-have-unsaved-changes = Açık __ocs_fmt_1__ çizimin __ocs_fmt_0__ tanesinde kaydedilmemiş değişiklik var. İşaretli çizimler kaydedilir, diğerlerinin değişiklikleri kaybolur.
+    .discard-and-quit = Vazgeç ve Çık
+    .save-and-quit = Kaydet ve Çık
+    .save-selected-and-quit = Seçilenleri Kaydet ve Çık
+    .new-drawing-save-asks-for-filename = Yeni çizim — Kaydetme dosya adı isteyecektir
+    .saving-the-selected-drawings = Seçilen çizimler kaydediliyor…
+    .one-drawing-has-unsaved-changes = 1 çizimde kaydedilmemiş değişiklikler var.
+    .drawings-have-unsaved-changes = __ocs_fmt_0__ çizimde kaydedilmemiş değişiklikler var.
+    .action-to-take = Yapılacak işlem
 
 bparameter-type =
     .base = Temel nokta

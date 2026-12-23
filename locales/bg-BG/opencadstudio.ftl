@@ -14829,6 +14829,14 @@ ui-text =
     .saving-count = __ocs_fmt_0__ се записват
     .ticked-of-ticked = Отметнати __ocs_fmt_0__ от __ocs_fmt_1__
     .open-drawings-have-unsaved-changes = __ocs_fmt_0__ от __ocs_fmt_1__ отворени чертежа имат незаписани промени. Отметнатите се записват, останалите губят промените си.
+    .discard-and-quit = Отхвърли и излез
+    .save-and-quit = Запиши и излез
+    .save-selected-and-quit = Запиши избраните и излез
+    .new-drawing-save-asks-for-filename = Нов чертеж — Записът ще поиска име на файл
+    .saving-the-selected-drawings = Записване на избраните чертежи…
+    .one-drawing-has-unsaved-changes = 1 чертеж има незаписани промени.
+    .drawings-have-unsaved-changes = __ocs_fmt_0__ чертежа имат незаписани промени.
+    .action-to-take = Действие
 
 bparameter-type =
     .base = Базова точка

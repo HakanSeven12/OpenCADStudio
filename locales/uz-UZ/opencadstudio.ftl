@@ -14828,6 +14828,14 @@ ui-text =
     .saving-count = __ocs_fmt_0__ saqlanmoqda
     .ticked-of-ticked = __ocs_fmt_1__ tadan __ocs_fmt_0__ tasi belgilangan
     .open-drawings-have-unsaved-changes = __ocs_fmt_1__ ta ochiq chizmadan __ocs_fmt_0__ tasida saqlanmagan o'zgarishlar bor. Belgilanganlari saqlanadi, qolganlarining o'zgarishlari yo'qoladi.
+    .discard-and-quit = Bekor qilish va chiqish
+    .save-and-quit = Saqlash va chiqish
+    .save-selected-and-quit = Tanlanganlarni saqlash va chiqish
+    .new-drawing-save-asks-for-filename = Yangi chizma — Saqlash fayl nomini so'raydi
+    .saving-the-selected-drawings = Tanlangan chizmalar saqlanmoqda…
+    .one-drawing-has-unsaved-changes = 1 ta chizmada saqlanmagan o'zgarishlar bor.
+    .drawings-have-unsaved-changes = __ocs_fmt_0__ ta chizmada saqlanmagan o'zgarishlar bor.
+    .action-to-take = Bajariladigan amal
 
 bparameter-type =
     .base = Tayanç nuqta

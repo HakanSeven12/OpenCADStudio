@@ -14834,6 +14834,14 @@ ui-text =
     .saving-count = __ocs_fmt_0__ сохраняется
     .ticked-of-ticked = Отмечено __ocs_fmt_0__ из __ocs_fmt_1__
     .open-drawings-have-unsaved-changes = В __ocs_fmt_0__ из __ocs_fmt_1__ открытых чертежей есть несохранённые изменения. Отмеченные чертежи будут сохранены, остальные потеряют изменения.
+    .discard-and-quit = Отменить и выйти
+    .save-and-quit = Сохранить и выйти
+    .save-selected-and-quit = Сохранить выбранные и выйти
+    .new-drawing-save-asks-for-filename = Новый чертёж — при сохранении потребуется имя файла
+    .saving-the-selected-drawings = Сохранение выбранных чертежей…
+    .one-drawing-has-unsaved-changes = 1 чертёж содержит несохранённые изменения.
+    .drawings-have-unsaved-changes = Несохранённые изменения в __ocs_fmt_0__ чертежах.
+    .action-to-take = Действие
 
 bparameter-type =
     .base = Базовая точка

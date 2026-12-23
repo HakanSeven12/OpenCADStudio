@@ -14813,6 +14813,14 @@ ui-text =
     .saving-count = __ocs_fmt_0__ सहेजे जा रहे हैं
     .ticked-of-ticked = __ocs_fmt_1__ में से __ocs_fmt_0__ चिह्नित
     .open-drawings-have-unsaved-changes = __ocs_fmt_1__ खुली ड्रॉइंग में से __ocs_fmt_0__ में बिना सहेजे बदलाव हैं। चिह्नित ड्रॉइंग सहेजी जाती हैं, बाकी के बदलाव खो जाते हैं।
+    .discard-and-quit = त्यागें और बाहर निकलें
+    .save-and-quit = सहेजें और बाहर निकलें
+    .save-selected-and-quit = चयनित सहेजें और बाहर निकलें
+    .new-drawing-save-asks-for-filename = नया ड्रॉइंग — सहेजने पर फ़ाइल नाम पूछा जाएगा
+    .saving-the-selected-drawings = चयनित ड्रॉइंग सहेजे जा रहे हैं…
+    .one-drawing-has-unsaved-changes = 1 ड्रॉइंग में असहेजे गए बदलाव हैं।
+    .drawings-have-unsaved-changes = __ocs_fmt_0__ ड्रॉइंग में असहेजे गए बदलाव हैं।
+    .action-to-take = कार्रवाई
 
 bparameter-type =
     .base = आधार बिंदु

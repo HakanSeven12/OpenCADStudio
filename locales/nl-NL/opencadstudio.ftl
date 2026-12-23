@@ -14827,6 +14827,14 @@ ui-text =
     .saving-count = __ocs_fmt_0__ worden opgeslagen
     .ticked-of-ticked = __ocs_fmt_0__ van __ocs_fmt_1__ aangevinkt
     .open-drawings-have-unsaved-changes = __ocs_fmt_0__ van __ocs_fmt_1__ open tekeningen hebben niet-opgeslagen wijzigingen. Aangevinkte tekeningen worden opgeslagen, de rest verliest de wijzigingen.
+    .discard-and-quit = Verwerpen en afsluiten
+    .save-and-quit = Opslaan en afsluiten
+    .save-selected-and-quit = Selectie opslaan en afsluiten
+    .new-drawing-save-asks-for-filename = Nieuwe tekening — Opslaan vraagt om een bestandsnaam
+    .saving-the-selected-drawings = Geselecteerde tekeningen opslaan…
+    .one-drawing-has-unsaved-changes = 1 tekening heeft niet-opgeslagen wijzigingen.
+    .drawings-have-unsaved-changes = __ocs_fmt_0__ tekeningen hebben niet-opgeslagen wijzigingen.
+    .action-to-take = Actie
 
 bparameter-type =
     .base = Basispunt

@@ -11497,6 +11497,14 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "{saving} saving" => Some(("ui-text", "saving-count")),
         "{ticked} of {} ticked" => Some(("ui-text", "ticked-of-ticked")),
         "{} of {} open drawings have unsaved changes. Ticked drawings are saved, the rest lose their changes." => Some(("ui-text", "open-drawings-have-unsaved-changes")),
+        "Discard & Quit" => Some(("ui-text", "discard-and-quit")),
+        "Save & Quit" => Some(("ui-text", "save-and-quit")),
+        "Save Selected & Quit" => Some(("ui-text", "save-selected-and-quit")),
+        "New drawing — Save will ask for a filename" => Some(("ui-text", "new-drawing-save-asks-for-filename")),
+        "Saving the selected drawings…" => Some(("ui-text", "saving-the-selected-drawings")),
+        "1 drawing has unsaved changes." => Some(("ui-text", "one-drawing-has-unsaved-changes")),
+        "{} drawings have unsaved changes." => Some(("ui-text", "drawings-have-unsaved-changes")),
+        "Action to take" => Some(("ui-text", "action-to-take")),
         _ => None,
     }
 }

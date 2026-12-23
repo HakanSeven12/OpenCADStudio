@@ -14794,6 +14794,14 @@ ui-text =
     .saving-count = __ocs_fmt_0__ 个正在保存
     .ticked-of-ticked = 已勾选 __ocs_fmt_0__/__ocs_fmt_1__
     .open-drawings-have-unsaved-changes = __ocs_fmt_1__ 个打开的图形中有 __ocs_fmt_0__ 个包含未保存的更改。勾选的图形将被保存，其余的更改将丢失。
+    .discard-and-quit = 放弃并退出
+    .save-and-quit = 保存并退出
+    .save-selected-and-quit = 保存所选并退出
+    .new-drawing-save-asks-for-filename = 新建图纸 — 保存时将提示输入文件名
+    .saving-the-selected-drawings = 正在保存所选图纸…
+    .one-drawing-has-unsaved-changes = 1 张图纸有未保存的更改。
+    .drawings-have-unsaved-changes = __ocs_fmt_0__ 张图纸有未保存的更改。
+    .action-to-take = 操作
 
 bparameter-type =
     .base = 基点

@@ -497,16 +497,32 @@ impl HostApi for PluginHostApi {
     }
 
     fn begin_undo_group(&mut self, label: &str) {
-        if let Err(e) = self.client.request(PluginRequest::BeginUndoGroup {
+        match self.client.request(PluginRequest::BeginUndoGroup {
             label: label.to_string(),
         }) {
-            eprintln!("[plugin] begin_undo_group failed: {e}");
+            Ok(PluginResponse::Ok) => {}
+            Ok(reply) => eprintln!("[plugin] begin_undo_group rejected: {reply:?}"),
+            Err(e) => eprintln!("[plugin] begin_undo_group failed: {e}"),
+        }
+    }
+
+    fn begin_undo_group_joining(&mut self, label: &str, tab_id: u64, version: u64) {
+        match self.client.request(PluginRequest::BeginUndoGroupJoining {
+            label: label.to_owned(),
+            tab_id,
+            version,
+        }) {
+            Ok(PluginResponse::Ok) => {}
+            Ok(reply) => eprintln!("[plugin] begin_undo_group_joining rejected: {reply:?}"),
+            Err(e) => eprintln!("[plugin] begin_undo_group_joining failed: {e}"),
         }
     }
 
     fn end_undo_group(&mut self) {
-        if let Err(e) = self.client.request(PluginRequest::EndUndoGroup) {
-            eprintln!("[plugin] end_undo_group failed: {e}");
+        match self.client.request(PluginRequest::EndUndoGroup) {
+            Ok(PluginResponse::Ok) => {}
+            Ok(reply) => eprintln!("[plugin] end_undo_group rejected: {reply:?}"),
+            Err(e) => eprintln!("[plugin] end_undo_group failed: {e}"),
         }
     }
 
@@ -1604,6 +1620,24 @@ mod tests {
             std::rc::Rc::new(std::cell::RefCell::new(std::collections::HashMap::new())),
         );
         (api, client_stream)
+    }
+
+    #[test]
+    fn joining_group_sends_the_notified_tab_and_version() {
+        let (mut api, mut peer) = make_client();
+        let runner = thread::spawn(move || {
+            let PluginToHost::Request(request) = recv(&mut peer).unwrap() else {
+                panic!("expected request");
+            };
+            assert!(matches!(
+                *request,
+                PluginRequest::BeginUndoGroupJoining { label, tab_id: 7, version: 42 }
+                    if label == "repair"
+            ));
+            send(&mut peer, &HostToPlugin::Response(Box::new(PluginResponse::Ok))).unwrap();
+        });
+        api.begin_undo_group_joining("repair", 7, 42);
+        runner.join().unwrap();
     }
 
     #[test]

@@ -315,6 +315,7 @@ impl<'a> HostSession<'a> {
         // `Ok` arm), so no snapshot failure can force the flag here.
         let snapshot_failed = false;
         let fresh = tab.take_document_boundary(snapshot, snapshot_failed);
+        tab.history.remember_delta_run(tab.scene.epochs.geometry_epoch);
         v4_support::publish_document_delta(tab.id, tab.scene.epochs.geometry_epoch, fresh);
     }
 

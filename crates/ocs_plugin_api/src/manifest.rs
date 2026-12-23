@@ -501,7 +501,10 @@
 /// Properties palette for the selected objects, without storing them in the
 /// drawing. A v85 host cannot decode it, so a plugin that sends it declares
 /// v86.
-pub const API_VERSION: u32 = 86;
+///
+/// v87 appends BeginUndoGroupJoining (request tag 82). Plugins that
+/// respond to a document delta with a joining group require v87.
+pub const API_VERSION: u32 = 87;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

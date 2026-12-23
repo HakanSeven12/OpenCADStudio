@@ -2461,6 +2461,27 @@ pub trait HostApi {
     fn begin_undo_group(&mut self, label: &str) {
         self.push_undo(label);
     }
+    /// Open a group in response to DocumentChangedDelta. At close, join
+    /// the change only if its run is still adjacent on the same tab.
+    /// Hosts without run tracking keep the ordinary standalone group.
+    fn begin_undo_group_joining(&mut self, label: &str, _tab_id: u64, _version: u64) {
+        self.begin_undo_group(label);
+    }
+    /// The dispatcher checks the authenticated caller before opening or
+    /// closing a group. Hosts without an owner registry keep their behavior.
+    fn can_control_undo_group(&self, _plugin_id: &str) -> bool {
+        true
+    }
+    /// Dispatcher entry point for hosts tracking group ownership.
+    fn begin_undo_group_joining_for_plugin(
+        &mut self,
+        _plugin_id: &str,
+        label: &str,
+        tab_id: u64,
+        version: u64,
+    ) {
+        self.begin_undo_group_joining(label, tab_id, version);
+    }
     /// Close the step [`HostApi::begin_undo_group`] opened.
     fn end_undo_group(&mut self) {}
 

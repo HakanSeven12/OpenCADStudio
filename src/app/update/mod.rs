@@ -879,6 +879,7 @@ impl OpenCADStudio {
         let tab = &mut self.tabs[self.active_tab];
         tab.plugin_dirty_overflow = true;
         let fresh = tab.take_document_boundary(snapshot, snapshot_failed);
+        tab.history.remember_delta_run(tab.scene.epochs.geometry_epoch);
         crate::plugin::v4_support::publish_document_delta(
             tab.id,
             tab.scene.epochs.geometry_epoch,

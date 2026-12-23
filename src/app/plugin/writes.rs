@@ -584,6 +584,18 @@ pub(crate) fn op_group_owned_by(plugin_id: &str, session: &HostSession<'_>) -> b
         .is_some_and(|entry| entry.owner.as_deref() == Some(plugin_id))
 }
 
+/// Unlike a write, a control request must never claim an unbound group.
+/// Only a live record with a known, different owner blocks the request.
+pub(crate) fn foreign_group(plugin_id: &str, session: &HostSession<'_>) -> bool {
+    let Some(identity) = session.op_open_group_identity() else {
+        return false;
+    };
+    let groups = OPEN_GROUPS.lock().unwrap_or_else(|e| e.into_inner());
+    groups.get(&identity.0).is_some_and(|entry| {
+        entry.identity == identity && entry.owner.as_deref().is_some_and(|id| id != plugin_id)
+    })
+}
+
 /// Resolves whether `plugin_id` may join the open group on this tab: the
 /// entry must exist (the live pending is the group), the owner, when the
 /// opening named one, must be the calling plugin. Allocates nothing: the

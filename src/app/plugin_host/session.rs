@@ -29,6 +29,20 @@ impl<'a> HostSession<'a> {
         }
     }
 
+    pub fn begin_undo_group_joining(&mut self, label: &str, tab_id: u64, version: u64) {
+        if self.undo_group_open() {
+            return;
+        }
+        self.begin_undo_group(label);
+        let tab = &mut self.app.tabs[self.tab];
+        if tab.id == tab_id {
+            let target = tab.history.delta_run(version).map(|run| (version, run));
+            if let Some(pending) = tab.history.pending.as_mut() {
+                pending.join_target = target;
+            }
+        }
+    }
+
     pub fn query_entities(
         &mut self,
         query: &str,

@@ -905,3 +905,120 @@ fn a_scripted_ole_frame_move_keeps_its_header_corners_on_the_frame() {
         (Vector3::new(75.0, 50.0, 0.0), Vector3::new(15.0, 20.0, 0.0))
     );
 }
+
+#[test]
+fn joining_group_undoes_and_redoes_erase_and_both_repairs_together() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    let mut host = HostSession::new(&mut app, 0);
+    let handles = [1., 2., 3.].map(|x| host.add_entity(reference_test_line(x, 0., Handle::NULL)));
+    host.begin_undo_group("erase");
+    assert!(host.remove_entity(handles[0]));
+    let tab = host.tab_id();
+    let version = host.geometry_epoch();
+    host.end_undo_group();
+
+    // The host published the erase before the pending group landed.
+    for &handle in &handles[1..] {
+        ocs_plugin_api::host::HostApi::begin_undo_group_joining_for_plugin(
+            &mut host, "repair", "close gap", tab, version,
+        );
+        assert!(crate::plugin::writes::op_group_owned_by("repair", &host));
+        ocs_plugin_api::host::HostApi::close_plugin_undo_groups(&mut host, "other");
+        assert!(host.undo_group_open());
+        assert!(host.remove_entity(handle));
+        ocs_plugin_api::host::HostApi::end_undo_group(&mut host);
+    }
+    drop(host);
+    app.undo_steps(1);
+    assert!(handles.iter().all(|&h| app.tabs[0].scene.session.document.get_entity(h).is_some()));
+    app.redo_steps(1);
+    assert!(handles.iter().all(|&h| app.tabs[0].scene.session.document.get_entity(h).is_none()));
+}
+
+#[test]
+fn joining_group_requires_the_original_tab_version_and_adjacent_run() {
+    for case in ["other tab", "unknown", "command", "replayed", "expired", "empty"] {
+        let mut app = OpenCADStudio::new_for_test();
+        app.tabs[0].is_start = false;
+        let mut host = HostSession::new(&mut app, 0);
+        let [a, b, c] = [1., 2., 3.].map(|x| host.add_entity(reference_test_line(x, 0., Handle::NULL)));
+        host.begin_undo_group("erase");
+        assert!(host.remove_entity(a));
+        host.end_undo_group();
+        let tab = host.tab_id();
+        let version = host.geometry_epoch();
+        let history = &mut host.app.tabs[0].history;
+        // Simulate the built-in message boundary, after the entry landed.
+        history.remember_delta_run(version);
+        if case == "expired" {
+            for next in 1..=8 {
+                history.remember_delta_run(version + next);
+            }
+        }
+        if case == "replayed" {
+            host.app.undo_steps(1);
+            host.app.redo_steps(1);
+            let history = &mut host.app.tabs[0].history;
+            history.remember_delta_run(version + 1);
+            assert!(history.delta_run(version + 1).is_none());
+        }
+        if case == "command" || case == "empty" {
+            host.begin_undo_group("intervening");
+            assert!(host.remove_entity(b));
+            host.end_undo_group();
+        }
+        let depth = host.undo_stack_len();
+        host.begin_undo_group_joining(
+            "repair",
+            tab.wrapping_add(u64::from(case == "other tab")),
+            if case == "unknown" { u64::MAX } else { version },
+        );
+        if case != "empty" {
+            assert!(host.remove_entity(c));
+        }
+        host.end_undo_group();
+        assert_eq!(host.undo_stack_len(), depth + usize::from(case != "empty"));
+        drop(host);
+        app.undo_steps(1);
+        let doc = &app.tabs[0].scene.session.document;
+        assert!(doc.get_entity(a).is_none(), "{case}");
+        assert_eq!(doc.get_entity(b).is_none(), case == "command", "{case}");
+        assert!(doc.get_entity(c).is_some(), "{case}");
+    }
+}
+
+#[test]
+fn joining_group_dispatch_rejects_foreign_begin_and_end() {
+    use ocs_plugin_api::ipc::protocol::{PluginRequest as Request, PluginResponse as Reply};
+    use ocs_plugin_api::ipc::server::handle_plugin_request;
+
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    let mut host = HostSession::new(&mut app, 0);
+    let tab_id = host.tab_id();
+    // The caller's identity comes from the connection, never from the payload.
+    let dispatch = |host: &mut HostSession<'_>, caller: &str, request: Request| {
+        let bytes = bincode::serialize(&request).unwrap();
+        handle_plugin_request(host, caller, bincode::deserialize(&bytes).unwrap(), &mut |_| {}, true)
+    };
+    let join = || Request::BeginUndoGroupJoining {
+        label: "repair".into(),
+        tab_id,
+        version: u64::MAX,
+    };
+    assert!(matches!(dispatch(&mut host, "owner", join()), Reply::Ok));
+    for request in [
+        join(),
+        Request::BeginUndoGroup { label: "other".into() },
+        Request::EndUndoGroup,
+    ] {
+        assert!(matches!(dispatch(&mut host, "other", request), Reply::Error(_)));
+        assert!(crate::plugin::writes::op_group_owned_by("owner", &host));
+    }
+    assert!(matches!(dispatch(&mut host, "owner", Request::EndUndoGroup), Reply::Ok));
+    assert!(!host.undo_group_open());
+    assert!(matches!(dispatch(&mut host, "other", join()), Reply::Ok));
+    ocs_plugin_api::host::HostApi::close_plugin_undo_groups(&mut host, "other");
+    assert!(!host.undo_group_open());
+}

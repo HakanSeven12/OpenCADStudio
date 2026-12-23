@@ -1684,6 +1684,10 @@ pub(super) struct HistoryState {
     pub(super) command_run: Option<u64>,
     /// The number of command runs opened on this tab; the next run's id.
     pub(super) runs_started: u64,
+    /// A replay exposes an older entry, not a new edit for a plugin to repair.
+    pub(super) replayed: bool,
+    /// Recent DocumentChangedDelta versions and their undo runs, local to this tab.
+    pub(super) delta_runs: std::collections::VecDeque<(u64, u64)>,
     /// The command that the open run belongs to, from the first entry made
     /// in the run.
     pub(super) command_run_name: Option<&'static str>,
@@ -1725,6 +1729,10 @@ pub(super) struct PendingHistorySnapshot {
     /// A plugin's undo group: message boundaries leave it open until the
     /// plugin ends it or the user runs a command.
     pub(super) held: bool,
+    /// Only a group opened for this tab's delta may request a join.
+    pub(super) join_target: Option<(u64, u64)>,
+    /// Plugin writes can publish before their undo entry lands.
+    pub(super) published_version: Option<u64>,
     /// The node graph when a graph evaluation opened this step.
     pub(super) graph_before: Option<crate::ui::node_graph::GraphUndo>,
     /// Entities that came in with a document put in place inside this step

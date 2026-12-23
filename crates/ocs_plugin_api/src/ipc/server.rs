@@ -255,8 +255,17 @@ pub fn handle_plugin_request(
             host.push_undo(&label);
             PluginResponse::Ok
         }
+        BeginUndoGroup { .. } | BeginUndoGroupJoining { .. } | EndUndoGroup
+            if !host.can_control_undo_group(plugin_id) =>
+        {
+            PluginResponse::Error("another plugin owns the open undo group".into())
+        }
         BeginUndoGroup { label } => {
             host.begin_undo_group_for_plugin(plugin_id, &label);
+            PluginResponse::Ok
+        }
+        BeginUndoGroupJoining { label, tab_id, version } => {
+            host.begin_undo_group_joining_for_plugin(plugin_id, &label, tab_id, version);
             PluginResponse::Ok
         }
         EndUndoGroup => {
@@ -741,6 +750,7 @@ mod tests {
         snapshot: Option<PanelSnapshot>,
         document_reads: usize,
         document_writes: usize,
+        undo_label: Option<String>,
     }
 
     struct RecordingHost {
@@ -812,7 +822,9 @@ mod tests {
                 false
             }
 
-            fn push_undo(&mut self, _label: &str) {}
+            fn push_undo(&mut self, label: &str) {
+                self.state.get_mut().unwrap().undo_label = Some(label.to_owned());
+            }
             fn set_dirty(&mut self) {}
             fn push_info(&mut self, _msg: &str) {}
             fn push_output(&mut self, _msg: &str) {}
@@ -1069,6 +1081,24 @@ mod tests {
                 Ok(snapshot)
             }
         }
+    }
+
+    #[test]
+    fn joining_group_falls_back_to_an_ordinary_group_on_a_legacy_host() {
+        let mut host = LegacyHost::default();
+        let reply = handle_plugin_request(
+            &mut host,
+            "repair",
+            PluginRequest::BeginUndoGroupJoining {
+                label: "close gap".into(),
+                tab_id: 1,
+                version: 42,
+            },
+            &mut |_| unreachable!(),
+            false,
+        );
+        assert!(matches!(reply, PluginResponse::Ok));
+        assert_eq!(host.state.lock().unwrap().undo_label.as_deref(), Some("close gap"));
     }
 
     impl HostApi for LegacyHost {

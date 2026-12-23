@@ -305,6 +305,7 @@ impl HistoryState {
             budget.retain(&snapshot);
         }
         self.undo_stack.push(snapshot, run.unwrap_or(0));
+        self.replayed = false;
     }
 
     #[cfg(test)]
@@ -317,6 +318,7 @@ impl HistoryState {
 
     pub(in crate::app) fn pop_undo(&mut self) -> Option<HistorySnapshot> {
         let (snapshot, _) = self.undo_stack.pop()?;
+        self.delta_runs.clear();
         if let Some(budget) = &mut self.budget {
             budget.release(&snapshot);
             budget.compact();
@@ -341,6 +343,7 @@ impl HistoryState {
 
     pub(in crate::app) fn last_undo_mut(&mut self) -> Option<HistoryEdit<'_>> {
         let snapshot = self.undo_stack.0.last_mut()?;
+        self.delta_runs.clear();
         if let Some(budget) = &mut self.budget {
             budget.release(snapshot);
         }
@@ -357,6 +360,9 @@ impl HistoryState {
             &mut self.redo_stack
         }
         .pop()?;
+        // Even a redo restoring the same run cannot revive an old notification.
+        self.delta_runs.clear();
+        self.replayed = true;
         let overhead = if self.budget.is_some() {
             snapshot.estimated_overhead_bytes()
         } else {
@@ -451,6 +457,37 @@ impl HistoryState {
         for entry_run in &mut self.undo_stack.1[from..] {
             *entry_run = run;
         }
+    }
+
+    /// Record the run at publication, before a plugin can respond. A
+    /// standalone entry needs a unique id: zero is shared by unrelated steps.
+    pub(in crate::app) fn remember_delta_run(&mut self, version: u64) {
+        const RECENT: usize = 8;
+        self.delta_runs.retain(|&(v, _)| v != version);
+        // An unpublished pending edit must never name the entry below it.
+        if let Some(pending) = self.pending.as_mut() {
+            pending.published_version = Some(version);
+            return;
+        }
+        // An undo/redo delta must not give the exposed entry a fresh version.
+        if self.replayed {
+            return;
+        }
+        let Some(run) = self.undo_stack.1.last_mut() else {
+            return;
+        };
+        if *run == 0 {
+            self.runs_started += 1;
+            *run = self.runs_started;
+        }
+        if self.delta_runs.len() == RECENT {
+            self.delta_runs.pop_front();
+        }
+        self.delta_runs.push_back((version, *run));
+    }
+
+    pub(in crate::app) fn delta_run(&self, version: u64) -> Option<u64> {
+        self.delta_runs.iter().find_map(|&(v, run)| (v == version).then_some(run))
     }
 
     /// The newest undo entry, made in no run, joins `run` when the entry

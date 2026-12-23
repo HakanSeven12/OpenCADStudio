@@ -66,6 +66,24 @@ impl HostApi for HostSession<'_> {
     fn begin_undo_group(&mut self, label: &str) {
         self.begin_undo_group(label)
     }
+    fn begin_undo_group_joining(&mut self, label: &str, tab_id: u64, version: u64) {
+        self.begin_undo_group_joining(label, tab_id, version);
+    }
+    fn can_control_undo_group(&self, plugin_id: &str) -> bool {
+        !crate::plugin::writes::foreign_group(plugin_id, self)
+    }
+    fn begin_undo_group_joining_for_plugin(
+        &mut self,
+        plugin_id: &str,
+        label: &str,
+        tab_id: u64,
+        version: u64,
+    ) {
+        if !self.undo_group_open() {
+            self.begin_undo_group_joining(label, tab_id, version);
+            crate::plugin::writes::op_group_opened(Some(plugin_id), self);
+        }
+    }
     fn end_undo_group(&mut self) {
         self.end_undo_group();
         // The group closed (a step landed or the closing dropped an empty

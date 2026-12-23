@@ -574,6 +574,17 @@ impl OpenCADStudio {
             label: pending.label,
         };
         self.push_undo_entry(i, HistorySnapshot::Delta(Box::new(delta)));
+        // Only a group that actually landed can join. Empty groups returned
+        // above, and a forced flush of a still-held group is not an end.
+        let history = &mut self.tabs[i].history;
+        if let Some((version, run)) = pending.join_target {
+            if !pending.held && history.delta_run(version) == Some(run) {
+                history.join_run(run);
+            }
+        }
+        if let Some(version) = pending.published_version {
+            history.remember_delta_run(version);
+        }
     }
 
     /// Finish the pending history step, dropping it when it changed nothing
@@ -712,6 +723,8 @@ impl OpenCADStudio {
             plugin_owned: false,
             keep_empty: false,
             held: false,
+            join_target: None,
+            published_version: None,
             graph_before: None,
             added_by_replacement: Vec::new(),
         });

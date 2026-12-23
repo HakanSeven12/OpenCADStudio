@@ -634,6 +634,12 @@ pub enum PluginRequest {
         revision: u64,
         sections: Vec<crate::host::PropertySection>,
     },
+    /// v87: answer a DocumentChangedDelta with a joinable undo group.
+    BeginUndoGroupJoining {
+        label: String,
+        tab_id: u64,
+        version: u64,
+    },
 }
 
 /// Responses the host sends back for `PluginRequest`.
@@ -836,6 +842,22 @@ mod tests {
     fn discriminant_of<T: Serialize>(value: &T) -> u32 {
         let bytes = bincode::serialize(value).expect("serialize");
         u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])
+    }
+
+    #[test]
+    fn joining_group_round_trips_at_the_wire_tail() {
+        let request = PluginRequest::BeginUndoGroupJoining {
+            label: "repair".into(),
+            tab_id: 17,
+            version: u64::MAX,
+        };
+        assert_eq!(discriminant_of(&request), 82);
+        let bytes = bincode::serialize(&request).unwrap();
+        assert!(matches!(
+            bincode::deserialize::<PluginRequest>(&bytes).unwrap(),
+            PluginRequest::BeginUndoGroupJoining { label, tab_id: 17, version: u64::MAX }
+                if label == "repair"
+        ));
     }
 
     #[test]

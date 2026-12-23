@@ -142,8 +142,8 @@ pub(super) fn sysvars(tab: &DocumentTab) -> SysVars {
     // A getvar is an explicit read: measure as of this edit, not the last frame
     // (the windowless host draws none).
     if let Some((min, max)) = tab.scene.model_space_extents_exact() {
-        map.insert("extmin", SysVar::Point(min.as_dvec3()));
-        map.insert("extmax", SysVar::Point(max.as_dvec3()));
+        map.insert("extmin", SysVar::Point(min));
+        map.insert("extmax", SysVar::Point(max));
     }
     SysVars(Arc::new(move |name: &str| map.get(name).copied()))
 }

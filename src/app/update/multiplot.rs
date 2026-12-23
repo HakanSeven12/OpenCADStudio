@@ -190,8 +190,8 @@ impl OpenCADStudio {
                         let pad_x = (aabb[2] - aabb[0]) * 0.1;
                         let pad_y = (aabb[3] - aabb[1]) * 0.1;
                         scene.zoom_to_window(
-                            glam::Vec3::new((aabb[0] - pad_x) as f32, (aabb[1] - pad_y) as f32, 0.0),
-                            glam::Vec3::new((aabb[2] + pad_x) as f32, (aabb[3] + pad_y) as f32, 0.0),
+                            glam::DVec3::new(aabb[0] - pad_x, aabb[1] - pad_y, 0.0),
+                            glam::DVec3::new(aabb[2] + pad_x, aabb[3] + pad_y, 0.0),
                         );
                     }
                 }

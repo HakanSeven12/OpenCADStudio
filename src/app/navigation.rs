@@ -122,11 +122,7 @@ impl OpenCADStudio {
         let span = glam::DVec3::splat(camera.distance.max(1.) as f64);
         let (min, max) = camera
             .model_bounds
-            .or_else(|| {
-                scene
-                    .model_space_extents()
-                    .map(|(min, max)| (min.as_dvec3(), max.as_dvec3()))
-            })
+            .or_else(|| scene.model_space_extents())
             .unwrap_or((center - span, center + span));
         let mode = self.spacemouse_mode();
         let target = self.navigation_target();

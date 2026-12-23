@@ -2562,8 +2562,8 @@ impl OpenCADStudio {
         let (page_w, page_h, offset_x, offset_y) =
             if let Some((min, max)) = scene.model_space_extents() {
                 let margin = 1.05_f64;
-                let width = ((max.x - min.x) as f64 * margin).max(1.0);
-                let height = ((max.y - min.y) as f64 * margin).max(1.0);
+                let width = ((max.x - min.x) * margin).max(1.0);
+                let height = ((max.y - min.y) * margin).max(1.0);
                 if width < MIN_MODEL_SHEET_MM || height < MIN_MODEL_SHEET_MM {
                     // Per-axis: a thin-but-long profile keeps its long
                     // dimension instead of being clipped to the sheet, and
@@ -2574,17 +2574,17 @@ impl OpenCADStudio {
                     (
                         page_w,
                         page_h,
-                        (page_w - width) * 0.5 - min.x as f64,
-                        (page_h - height) * 0.5 - min.y as f64,
+                        (page_w - width) * 0.5 - min.x,
+                        (page_h - height) * 0.5 - min.y,
                     )
                 } else {
-                    let pad_x = (width - (max.x - min.x) as f64) * 0.5;
-                    let pad_y = (height - (max.y - min.y) as f64) * 0.5;
+                    let pad_x = (width - (max.x - min.x)) * 0.5;
+                    let pad_y = (height - (max.y - min.y)) * 0.5;
                     (
                         width,
                         height,
-                        -(min.x as f64) + pad_x,
-                        -(min.y as f64) + pad_y,
+                        pad_x - min.x,
+                        pad_y - min.y,
                     )
                 }
             } else {
@@ -4489,12 +4489,7 @@ impl OpenCADStudio {
                 return self.area_plot_job(self.view_frame_box((min.x, min.y, max.x, max.y)));
             }
             let (min, max) = scene.model_space_extents()?;
-            return self.area_plot_job(self.view_frame_box((
-                min.x as f64,
-                min.y as f64,
-                max.x as f64,
-                max.y as f64,
-            )));
+            return self.area_plot_job(self.view_frame_box((min.x, min.y, max.x, max.y)));
         }
         let content = plot_scene_content(
             scene,

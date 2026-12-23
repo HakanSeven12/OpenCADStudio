@@ -19,7 +19,7 @@ use std::path::Path;
 
 use sha2::{Digest, Sha256};
 
-use crate::output::pdf_export::{adapt_to_paper, dash_ranges, index_to_paper, MIN_PLOT_PATTERN_MM};
+use crate::output::pdf_export::{adapt_to_paper, index_to_paper};
 use crate::output::plot::{PlotImage, PlotOptions, PlotPage, PlotQuality, PlotWire};
 use crate::io::plot_style::PlotStyleTable;
 use crate::output::svg_export::{plot_stamp_label, plotted_color, stamp_wire_from_atlas};
@@ -608,53 +608,14 @@ fn emit_wire(stream: &mut Stream, wire: &WireModel, context: &Context) {
         return;
     }
 
-    // A dashed wire is cut into its dashes as the screen lays them out. A
-    // pattern shorter on paper than a pen resolves plots as a solid line.
-    let pattern_len = wire.pattern_length();
-    let pattern = wire.pattern();
-    let dashed = pattern_len > 1e-6
-        && pattern.iter().any(|v| *v != 0.0)
-        && pattern_len * scale as f32 >= MIN_PLOT_PATTERN_MM;
+    // A dashed wire is cut into its dashes as the screen lays them out.
     let mut runs: Vec<Vec<[f64; 2]>> = Vec::new();
-    if dashed {
-        let dashes = crate::scene::pipeline::wire_gpu::wire_distances(wire);
-        let mut run: Vec<[f64; 2]> = Vec::new();
-        for index in 0..wire.points.len().saturating_sub(1) {
-            if !wire.points[index][0].is_finite() || !wire.points[index + 1][0].is_finite() {
-                runs.push(std::mem::take(&mut run));
-                continue;
-            }
-            let start = wire.point_world(index, view_h);
-            let end = wire.point_world(index + 1, view_h);
-            let point = |t: f32| {
-                context.place(
-                    start.x + (end.x - start.x) * t as f64,
-                    start.y + (end.y - start.y) * t as f64,
-                )
-            };
-            let ranges = dash_ranges(
-                dashes.dists[index],
-                dashes.dists[index + 1],
-                dashes.run_totals[index],
-                pattern_len,
-                &pattern,
-            );
-            if ranges.is_empty() {
-                runs.push(std::mem::take(&mut run));
-            }
-            for [from, to] in ranges {
-                // A dash running on across a vertex stays one stroke.
-                if from > 1e-5 || run.is_empty() {
-                    runs.push(std::mem::take(&mut run));
-                    run.push(point(from));
-                }
-                run.push(point(to));
-                if to < 1.0 - 1e-5 {
-                    runs.push(std::mem::take(&mut run));
-                }
-            }
-        }
-        runs.push(run);
+    if let Some(dashes) = crate::output::plot::dash_runs(wire, view_h, scale as f32) {
+        runs.extend(
+            dashes
+                .iter()
+                .map(|run| run.iter().map(|p| context.place(p.x, p.y)).collect()),
+        );
     } else if wire.world_width > 0.0 {
         // The segments of a band that meet are one run, back to its start when
         // the band is closed.

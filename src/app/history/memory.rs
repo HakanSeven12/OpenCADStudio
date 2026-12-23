@@ -111,27 +111,41 @@ impl EntityBudget {
 /// (0: made outside a command run). UNDO and REDO take back the entries of
 /// one finished run as one step.
 #[derive(Default, Clone)]
-pub(in crate::app) struct HistoryStack(Vec<HistorySnapshot>, Vec<u64>);
+pub(in crate::app) struct HistoryStack(Vec<HistorySnapshot>, Vec<u64>, Vec<u64>);
 
 impl HistoryStack {
-    fn push(&mut self, snapshot: HistorySnapshot, run: u64) {
+    fn push(&mut self, snapshot: HistorySnapshot, run: u64, serial: u64) {
         self.0.push(snapshot);
         self.1.push(run);
+        self.2.push(serial);
     }
 
-    fn pop(&mut self) -> Option<(HistorySnapshot, u64)> {
+    fn pop(&mut self) -> Option<(HistorySnapshot, u64, u64)> {
         let snapshot = self.0.pop()?;
-        Some((snapshot, self.1.pop().unwrap_or(0)))
+        Some((
+            snapshot,
+            self.1.pop().unwrap_or(0),
+            self.2.pop().unwrap_or(0),
+        ))
     }
 
     fn take(&mut self) -> Vec<HistorySnapshot> {
         self.1.clear();
+        self.2.clear();
         std::mem::take(&mut self.0)
     }
 
     fn drain_oldest(&mut self, count: usize) -> std::vec::Drain<'_, HistorySnapshot> {
         self.1.drain(..count);
+        self.2.drain(..count);
         self.0.drain(..count)
+    }
+
+    /// The stable identity of the state reached by applying entry `index`.
+    /// Checkpoints compare it so a trimmed or branched stack cannot restore
+    /// to a different state that happens to sit at the same depth.
+    pub(in crate::app) fn serial_at(&self, index: usize) -> Option<u64> {
+        self.2.get(index).copied()
     }
 
     /// The entries that `steps` user steps take from the top of this stack.
@@ -291,6 +305,7 @@ pub(in crate::app) struct HistoryReplay {
     pub(in crate::app) snapshot: HistorySnapshot,
     overhead: usize,
     run: u64,
+    serial: u64,
 }
 
 impl HistoryState {
@@ -304,7 +319,9 @@ impl HistoryState {
         if let Some(budget) = &mut self.budget {
             budget.retain(&snapshot);
         }
-        self.undo_stack.push(snapshot, run.unwrap_or(0));
+        self.next_entry_serial = self.next_entry_serial.wrapping_add(1).max(1);
+        let serial = self.next_entry_serial;
+        self.undo_stack.push(snapshot, run.unwrap_or(0), serial);
         self.undo_changes += 1;
     }
 
@@ -313,17 +330,45 @@ impl HistoryState {
         if let Some(budget) = &mut self.budget {
             budget.retain(&snapshot);
         }
-        self.redo_stack.push(snapshot, 0);
+        self.next_entry_serial = self.next_entry_serial.wrapping_add(1).max(1);
+        let serial = self.next_entry_serial;
+        self.redo_stack.push(snapshot, 0, serial);
     }
 
     pub(in crate::app) fn pop_undo(&mut self) -> Option<HistorySnapshot> {
-        let (snapshot, _) = self.undo_stack.pop()?;
+        let (snapshot, _, _) = self.undo_stack.pop()?;
         self.undo_changes += 1;
         if let Some(budget) = &mut self.budget {
             budget.release(&snapshot);
             budget.compact();
         }
         Some(snapshot)
+    }
+
+    /// Move the redo stack out while keeping both the stack and the budget
+    /// untouched: entries are released from the budget while detached and
+    /// retained again by [`Self::restore_redo`]. A transaction rollback
+    /// detaches it so an uncommitted entry can be replayed back without
+    /// losing redo entries that predate the scope.
+    pub(in crate::app) fn detach_redo(&mut self) -> HistoryStack {
+        let stack = std::mem::take(&mut self.redo_stack);
+        if let Some(budget) = &mut self.budget {
+            for snapshot in stack.iter() {
+                budget.release(snapshot);
+            }
+            budget.compact();
+        }
+        stack
+    }
+
+    pub(in crate::app) fn restore_redo(&mut self, stack: HistoryStack) {
+        if let Some(budget) = &mut self.budget {
+            for snapshot in stack.iter() {
+                budget.retain(snapshot);
+            }
+            budget.compact();
+        }
+        self.redo_stack = stack;
     }
 
     pub(in crate::app) fn take_redo(&mut self) -> Vec<HistorySnapshot> {
@@ -353,7 +398,7 @@ impl HistoryState {
     }
 
     pub(in crate::app) fn take_replay(&mut self, undo: bool) -> Option<HistoryReplay> {
-        let (snapshot, run) = if undo {
+        let (snapshot, run, serial) = if undo {
             &mut self.undo_stack
         } else {
             &mut self.redo_stack
@@ -371,6 +416,7 @@ impl HistoryState {
             snapshot,
             overhead,
             run,
+            serial,
         })
     }
 
@@ -389,7 +435,7 @@ impl HistoryState {
         } else {
             &mut self.undo_stack
         }
-        .push(replay.snapshot, replay.run);
+        .push(replay.snapshot, replay.run, replay.serial);
     }
 
     /// Entries made from now on belong to a new command run, until
@@ -539,6 +585,11 @@ pub(super) fn trim(
         }
     }
     let mut discarded = Vec::with_capacity(undo + redo);
+    if undo > 0 {
+        if let Some(last) = history.undo_stack.serial_at(undo - 1) {
+            history.base_serial = last;
+        }
+    }
     discarded.extend(history.undo_stack.drain_oldest(undo));
     discarded.extend(history.redo_stack.drain_oldest(redo));
     discarded

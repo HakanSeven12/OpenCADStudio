@@ -1444,6 +1444,14 @@ mod tests {
             changes: vec![],
             state: Some(json!({"revision":4,"command":{"accepts":["point"]}})),
             terminal: None,
+            atomic: false,
+            tx_id: None,
+            tx_open: false,
+            rolled_back: false,
+            require_checked: false,
+            expect_checked: false,
+            failure: None,
+            tx_commit_result: None,
         };
         let running = batch_result(&batch, "running", true);
         let summary = summarize_batch_response(running.clone(), "s1");
@@ -1538,6 +1546,14 @@ mod tests {
                     changes: vec![],
                     state: None,
                     terminal: None,
+                    atomic: false,
+                    tx_id: None,
+                    tx_open: false,
+                    rolled_back: false,
+                    require_checked: false,
+                    expect_checked: false,
+                    failure: None,
+                    tx_commit_result: None,
                 });
         }
         trim_batches(&mut clients.get_mut("s1").unwrap().batches);

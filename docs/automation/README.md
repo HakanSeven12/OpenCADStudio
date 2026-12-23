@@ -204,7 +204,7 @@ A complete command can be sent with `run`. Prompt answers are separated by space
 }
 ```
 
-Use `batch` when the steps are already known. OCS supplies each step with the state produced by the previous one and stops on the first failure. `completed_steps` and `next_step` show exactly what committed:
+Use `batch` when the steps are already known. OCS supplies each step with the state produced by the previous one and stops on the first failure. `completed_steps` and `next_step` show exactly what committed. For an all-or-nothing batch, set `"atomic": true`: the steps then run inside one held transaction - a single undo step on success, rolled back leaving no trace on any failure - and `require`/`expect` assertions (batch-level or per step) verify preconditions and results inline (`code: "assertion_failed"` with an `assertions` detail array). See the batch-bindings guide.
 
 ```json
 {

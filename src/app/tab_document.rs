@@ -1694,6 +1694,31 @@ pub(super) struct ReferenceDesignationDelta {
     pub(super) after: bool,
 }
 
+/// A named position on the undo stream. It is a mark, not a document copy:
+/// the serial of the entry at `undo_depth` is compared when restoring so a
+/// trimmed stack or a branch after undo can never restore to another state
+/// that merely sits at the same depth.
+#[derive(Clone)]
+pub(super) struct HistoryCheckpoint {
+    pub(super) name: String,
+    pub(super) undo_depth: usize,
+    pub(super) serial: u64,
+    pub(super) revision: u64,
+}
+
+/// The automation transaction currently holding the tab's pending history
+/// scope. Every edit made while it is open joins the one pending snapshot and
+/// lands as a single undo entry on commit, or is replayed back on rollback.
+#[derive(Clone)]
+pub(super) struct TransactionState {
+    pub(super) id: String,
+    pub(super) label: String,
+    pub(super) client: String,
+    pub(super) document_id: u64,
+    pub(super) undo_depth: usize,
+    pub(super) started: iced::time::Instant,
+}
+
 #[derive(Default)]
 pub(super) struct HistoryState {
     pub(super) undo_stack: super::history::memory::HistoryStack,
@@ -1714,6 +1739,18 @@ pub(super) struct HistoryState {
     /// Counts every entry put on or taken off the undo stack, so that two
     /// readings tell whether anything happened to it in between.
     pub(super) undo_changes: u64,
+    /// The next stable entry serial handed to an undo or redo entry.
+    pub(super) next_entry_serial: u64,
+    /// The serial of the entry immediately below the undo stack's bottom
+    /// (0 when the stack still reaches the initial state). Trimming moves it.
+    pub(super) base_serial: u64,
+    /// Named savepoints on the undo stream (checkpoint save).
+    pub(super) checkpoints: Vec<HistoryCheckpoint>,
+    /// The open automation transaction, when one holds the pending scope.
+    pub(super) transaction: Option<TransactionState>,
+    /// A rollback temporarily pushes and replays an uncommitted entry; the
+    /// history limit must not evict older entries while it settles.
+    pub(super) suspend_trim: bool,
 }
 
 pub(super) struct PendingHistorySnapshot {
@@ -1744,6 +1781,9 @@ pub(super) struct PendingHistorySnapshot {
     /// Opened by a plugin's `push_undo`: while a plugin request runs, the
     /// commands it drives join this scope instead of closing it.
     pub(super) plugin_owned: bool,
+    /// Opened by `tx_begin`: edits join this held scope until the automation
+    /// commits it as one undo step or rolls it back.
+    pub(super) transaction_owned: bool,
     /// Kept as an undo step even when nothing changed.
     pub(super) keep_empty: bool,
     /// A plugin's undo group: message boundaries leave it open until the

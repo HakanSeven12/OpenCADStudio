@@ -7105,6 +7105,7 @@ plot =
     .fit-to-paper = An Papier anpassen
     .layout-plots-the-current-sheet-using-the-selec = Das Layout plottet das aktuelle Blatt mit dem ausgewählten Papierformat.
     .sheet-sizes-and-printable-areas-reported-by-th = Sheet sizes and printable areas reported by the printer.
+    .only-custom-sizes = Nur eigene Formate
     .custom-paper-size = Custom paper size
     .printable-margins = Printable margins
     .enter-a-positive-width-and-height = Enter a positive width and height.

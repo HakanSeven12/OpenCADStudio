@@ -7109,6 +7109,7 @@ plot =
     .fit-to-paper = Вписать в лист
     .layout-plots-the-current-sheet-using-the-selec = Лист печатается на выбранном формате бумаги.
     .sheet-sizes-and-printable-areas-reported-by-th = Sheet sizes and printable areas reported by the printer.
+    .only-custom-sizes = Only custom sizes
     .custom-paper-size = Custom paper size
     .printable-margins = Printable margins
     .enter-a-positive-width-and-height = Enter a positive width and height.

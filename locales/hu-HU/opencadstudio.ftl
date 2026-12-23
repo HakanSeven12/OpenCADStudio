@@ -7090,6 +7090,7 @@ plot =
     .fit-to-paper = Papírhoz igazítás
     .layout-plots-the-current-sheet-using-the-selec = Az Elrendezés az aktuális lapot a kiválasztott papírmérettel nyomtatja.
     .sheet-sizes-and-printable-areas-reported-by-th = A nyomtató által megadott lapméretek és nyomtatható területek.
+    .only-custom-sizes = Only custom sizes
     .custom-paper-size = Egyéni papírméret
     .printable-margins = Nyomtatható margók
     .enter-a-positive-width-and-height = Adjon meg pozitív szélességet és magasságot.

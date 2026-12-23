@@ -7108,6 +7108,7 @@ plot =
     .fit-to-paper = Qoğozga siğdiriş
     .layout-plots-the-current-sheet-using-the-selec = Varaq joriy sahifani tanlangan qoğoz ölçamidan foydalanib çop etadi.
     .sheet-sizes-and-printable-areas-reported-by-th = Printer tomonidan xabar qilingan varaq ölçamlari va çop etiladigan hududlar.
+    .only-custom-sizes = Only custom sizes
     .custom-paper-size = Maxsus qoğoz ölçami
     .printable-margins = Çop etiladigan çetlar
     .enter-a-positive-width-and-height = Musbat kenglik va balandlik kiriting.

@@ -7079,6 +7079,7 @@ plot =
     .fit-to-paper = 布满图纸
     .layout-plots-the-current-sheet-using-the-selec = 布局使用所选纸张尺寸打印当前图纸。
     .sheet-sizes-and-printable-areas-reported-by-th = 打印机报告的纸张尺寸和可打印区域。
+    .only-custom-sizes = Only custom sizes
     .custom-paper-size = 自定义纸张尺寸
     .printable-margins = 可打印边距
     .enter-a-positive-width-and-height = 请输入正数和正高度。

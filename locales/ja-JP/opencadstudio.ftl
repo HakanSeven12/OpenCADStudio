@@ -7092,6 +7092,7 @@ plot =
     .fit-to-paper = 用紙にフィット
     .layout-plots-the-current-sheet-using-the-selec = 選択した用紙サイズで現在のシートを印刷します。
     .sheet-sizes-and-printable-areas-reported-by-th = Sheet sizes and printable areas reported by the printer.
+    .only-custom-sizes = Only custom sizes
     .custom-paper-size = Custom paper size
     .printable-margins = Printable margins
     .enter-a-positive-width-and-height = Enter a positive width and height.

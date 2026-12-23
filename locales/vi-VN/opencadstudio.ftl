@@ -7114,6 +7114,7 @@ plot =
     .fit-to-paper = Vừa khổ giấy
     .layout-plots-the-current-sheet-using-the-selec = Layout in trang hiện tại theo khổ giấy đã chọn.
     .sheet-sizes-and-printable-areas-reported-by-th = Khổ giấy và vùng in được do máy in báo cáo.
+    .only-custom-sizes = Only custom sizes
     .custom-paper-size = Kích thước giấy tùy chỉnh
     .printable-margins = Lề có thể in được
     .enter-a-positive-width-and-height = Nhập chiều rộng và chiều cao dương.

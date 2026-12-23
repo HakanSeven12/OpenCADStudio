@@ -7091,6 +7091,7 @@ plot =
     .fit-to-paper = कागज़ पर फ़िट करें
     .layout-plots-the-current-sheet-using-the-selec = लेआउट चयनित कागज़ आकार पर वर्तमान शीट प्लॉट करता है।
     .sheet-sizes-and-printable-areas-reported-by-th = Sheet sizes and printable areas reported by the printer.
+    .only-custom-sizes = Only custom sizes
     .custom-paper-size = Custom paper size
     .printable-margins = Printable margins
     .enter-a-positive-width-and-height = Enter a positive width and height.

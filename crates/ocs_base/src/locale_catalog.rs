@@ -4645,6 +4645,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Layout name cannot be empty." => Some(("common", "layout-name-cannot-be-empty")),
         "Layout plots the current sheet using the selected paper size." => Some(("plot", "layout-plots-the-current-sheet-using-the-selec")),
         "Sheet sizes and printable areas reported by the printer." => Some(("plot", "sheet-sizes-and-printable-areas-reported-by-th")),
+        "Only custom sizes" => Some(("plot", "only-custom-sizes")),
         "Custom paper size" => Some(("plot", "custom-paper-size")),
         "Printable margins" => Some(("plot", "printable-margins")),
         "Enter a positive width and height." => Some(("plot", "enter-a-positive-width-and-height")),

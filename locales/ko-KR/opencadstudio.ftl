@@ -7106,6 +7106,7 @@ plot =
     .fit-to-paper = 종이에 맞추기
     .layout-plots-the-current-sheet-using-the-selec = 레이아웃은 선택한 용지 크기를 사용하여 현재 시트를 플롯합니다.
     .sheet-sizes-and-printable-areas-reported-by-th = Sheet sizes and printable areas reported by the printer.
+    .only-custom-sizes = Only custom sizes
     .custom-paper-size = Custom paper size
     .printable-margins = Printable margins
     .enter-a-positive-width-and-height = Enter a positive width and height.

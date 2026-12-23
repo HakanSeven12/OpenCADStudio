@@ -7108,6 +7108,7 @@ plot =
     .fit-to-paper = Ajuster au papier
     .layout-plots-the-current-sheet-using-the-selec = La présentation trace la feuille courante avec le format de papier sélectionné.
     .sheet-sizes-and-printable-areas-reported-by-th = Formats de papier et zones imprimables indiqués par l'imprimante.
+    .only-custom-sizes = Only custom sizes
     .custom-paper-size = Format de papier personnalisé
     .printable-margins = Marges d'impression
     .enter-a-positive-width-and-height = Entrez une largeur et une hauteur positives.

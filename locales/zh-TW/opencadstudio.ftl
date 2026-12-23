@@ -7102,6 +7102,7 @@ plot =
     .fit-to-paper = 布滿圖紙
     .layout-plots-the-current-sheet-using-the-selec = 配置會使用所選圖紙尺寸列印目前圖紙。
     .sheet-sizes-and-printable-areas-reported-by-th = 印表機回報的圖紙尺寸與可列印區域。
+    .only-custom-sizes = Only custom sizes
     .custom-paper-size = 自訂圖紙尺寸
     .printable-margins = 可列印邊界
     .enter-a-positive-width-and-height = 輸入正數的寬度與高度。

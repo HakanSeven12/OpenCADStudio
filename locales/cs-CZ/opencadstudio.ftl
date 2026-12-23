@@ -7110,6 +7110,7 @@ plot =
     .fit-to-paper = Přizpůsobit papíru
     .layout-plots-the-current-sheet-using-the-selec = Rozvržení vykreslí aktuální list pomocí zvolené velikosti papíru.
     .sheet-sizes-and-printable-areas-reported-by-th = Velikosti listů a oblasti tisku hlášené tiskárnou.
+    .only-custom-sizes = Only custom sizes
     .custom-paper-size = Vlastní velikost papíru
     .printable-margins = Okraje oblasti tisku
     .enter-a-positive-width-and-height = Zadejte kladnou šířku a výšku.

@@ -7107,6 +7107,7 @@ plot =
     .fit-to-paper = Προσαρμογή στο χαρτί
     .layout-plots-the-current-sheet-using-the-selec = Η επιλογή Διάταξη εκτυπώνει το τρέχον φύλλο με το επιλεγμένο μέγεθος χαρτιού.
     .sheet-sizes-and-printable-areas-reported-by-th = Μεγέθη φύλλων και εκτυπώσιμες περιοχές όπως τα αναφέρει ο εκτυπωτής.
+    .only-custom-sizes = Only custom sizes
     .custom-paper-size = Προσαρμοσμένο μέγεθος χαρτιού
     .printable-margins = Εκτυπώσιμα περιθώρια
     .enter-a-positive-width-and-height = Δώστε θετικό πλάτος και ύψος.

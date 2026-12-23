@@ -7108,6 +7108,7 @@ plot =
     .fit-to-paper = ພໍດີກັບໜ້າເຈ້ຍ
     .layout-plots-the-current-sheet-using-the-selec = ເລເອົາຕ໌ຈະພິມແຜ່ນງານປັດຈຸບັນໂດຍໃຊ້ຂະໜາດເຈ້ຍທີ່ເລືອກ.
     .sheet-sizes-and-printable-areas-reported-by-th = ຂະໜາດແຜ່ນເຈ້ຍ ແລະ ພື້ນທີ່ພິມໄດ້ທີ່ເຄື່ອງພິມລາຍງານ.
+    .only-custom-sizes = Only custom sizes
     .custom-paper-size = ຂະໜາດເຈ້ຍກຳນົດເອງ
     .printable-margins = ຂອບເຈ້ຍທີ່ພິມໄດ້
     .enter-a-positive-width-and-height = ປ້ອນຄວາມກວ້າງ ແລະ ຄວາມສູງເປັນຄ່າບວກ.

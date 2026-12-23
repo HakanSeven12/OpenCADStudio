@@ -4943,3 +4943,42 @@ mod impossible_value_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod dialog_verb_line_tests {
+    use super::super::*;
+
+    /// BLOCK, INSERT and TABLE open a window or palette by themselves; with
+    /// values on the line they are the command line forms.
+    #[test]
+    fn values_after_a_dialog_verb_go_to_its_command_line_form() {
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let run = |app: &mut OpenCADStudio, cmd: &str| {
+            let reply = app.automation_op(&serde_json::json!({"op":"run","cmd":cmd}).to_string());
+            assert!(app.active_modal.is_none(), "{cmd}: {reply:?}");
+            let i = app.active_tab;
+            assert!(app.tabs[i].active_cmd.is_none(), "{cmd}: {reply:?}");
+        };
+        run(&mut app, "CIRCLE 0,0 5");
+        run(&mut app, "BLOCK Hole 0,0 ALL \"\"");
+        run(&mut app, "INSERT Hole 40,20 1 1 0");
+        run(&mut app, "_.insert Hole 60,20 1 1 0");
+        run(&mut app, "TABLE 3 4 90,-5");
+        let i = app.active_tab;
+        let document = &app.tabs[i].scene.session.document;
+        let at = |x: f64| {
+            document.entities().any(|entity| {
+                matches!(entity, document::EntityType::Insert(insert)
+                    if (insert.insert_point.x - x).abs() < 1e-9 && insert.insert_point.y == 20.0)
+            })
+        };
+        assert!(at(40.0) && at(60.0));
+        assert!(document
+            .entities()
+            .any(|entity| matches!(entity, document::EntityType::Table(_))));
+        // Without values the verb still opens its window.
+        let _ = app.run_command_line("BLOCK");
+        assert_eq!(app.active_modal, Some(crate::app::ModalKind::BlockDefinition));
+    }
+}

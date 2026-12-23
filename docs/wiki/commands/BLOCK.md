@@ -27,7 +27,7 @@ ribbon: Insert tab › Block Definition panel; Draw tab › Block panel
 | **Open in block editor after creating** | Opens the new block in the Block Editor right away. |
 
 ## Command-line form
-`-BLOCK` works at the command line without the dialog. It first prints the current object conversion setting.
+`-BLOCK` works at the command line without the dialog. It first prints the current object conversion setting. `BLOCK` with values on the same line is the same.
 1. Enter the block name, or `?` to list the blocks of the drawing.
 2. If the name already exists, answer whether to redefine it. Press Enter for **No**.
 3. Specify the insertion base point, or type an option:

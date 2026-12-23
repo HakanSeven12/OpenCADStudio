@@ -14826,6 +14826,14 @@ ui-text =
     .saving-count = __ocs_fmt_0__ guardándose
     .ticked-of-ticked = __ocs_fmt_0__ de __ocs_fmt_1__ marcados
     .open-drawings-have-unsaved-changes = __ocs_fmt_0__ de __ocs_fmt_1__ dibujos abiertos tienen cambios sin guardar. Los dibujos marcados se guardan; los demás pierden sus cambios.
+    .discard-and-quit = Descartar y salir
+    .save-and-quit = Guardar y salir
+    .save-selected-and-quit = Guardar seleccionados y salir
+    .new-drawing-save-asks-for-filename = Dibujo nuevo — Guardar pedirá un nombre de archivo
+    .saving-the-selected-drawings = Guardando los dibujos seleccionados…
+    .one-drawing-has-unsaved-changes = 1 dibujo tiene cambios sin guardar.
+    .drawings-have-unsaved-changes = __ocs_fmt_0__ dibujos tienen cambios sin guardar.
+    .action-to-take = Acción
 
 bparameter-type =
     .base = Punto base

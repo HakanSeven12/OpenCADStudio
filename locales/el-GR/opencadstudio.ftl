@@ -14826,6 +14826,14 @@ ui-text =
     .saving-count = __ocs_fmt_0__ αποθηκεύονται
     .ticked-of-ticked = __ocs_fmt_0__ από __ocs_fmt_1__ επιλεγμένα
     .open-drawings-have-unsaved-changes = __ocs_fmt_0__ από __ocs_fmt_1__ ανοιχτά σχέδια έχουν μη αποθηκευμένες αλλαγές. Τα επιλεγμένα αποθηκεύονται, τα υπόλοιπα χάνουν τις αλλαγές τους.
+    .discard-and-quit = Απόρριψη & Έξοδος
+    .save-and-quit = Αποθήκευση & Έξοδος
+    .save-selected-and-quit = Αποθήκευση επιλεγμένων & Έξοδος
+    .new-drawing-save-asks-for-filename = Νέο σχέδιο — Η αποθήκευση θα ζητήσει όνομα αρχείου
+    .saving-the-selected-drawings = Αποθήκευση επιλεγμένων σχεδίων…
+    .one-drawing-has-unsaved-changes = 1 σχέδιο έχει μη αποθηκευμένες αλλαγές.
+    .drawings-have-unsaved-changes = __ocs_fmt_0__ σχέδια έχουν μη αποθηκευμένες αλλαγές.
+    .action-to-take = Ενέργεια
 
 bparameter-type =
     .base = Βασικό σημείο

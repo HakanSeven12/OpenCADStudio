@@ -14825,6 +14825,14 @@ ui-text =
     .saving-count = __ocs_fmt_0__ in salvataggio
     .ticked-of-ticked = __ocs_fmt_0__ di __ocs_fmt_1__ selezionati
     .open-drawings-have-unsaved-changes = __ocs_fmt_0__ di __ocs_fmt_1__ disegni aperti hanno modifiche non salvate. I disegni selezionati vengono salvati, gli altri perdono le modifiche.
+    .discard-and-quit = Scarta ed esci
+    .save-and-quit = Salva ed esci
+    .save-selected-and-quit = Salva selezionati ed esci
+    .new-drawing-save-asks-for-filename = Nuovo disegno — Salva chiederà un nome file
+    .saving-the-selected-drawings = Salvataggio dei disegni selezionati…
+    .one-drawing-has-unsaved-changes = 1 disegno presenta modifiche non salvate.
+    .drawings-have-unsaved-changes = __ocs_fmt_0__ disegni presentano modifiche non salvate.
+    .action-to-take = Azione
 
 bparameter-type =
     .base = Punto base

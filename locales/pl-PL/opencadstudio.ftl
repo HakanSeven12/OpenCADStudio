@@ -14828,6 +14828,14 @@ ui-text =
     .saving-count = __ocs_fmt_0__ w trakcie zapisu
     .ticked-of-ticked = __ocs_fmt_0__ z __ocs_fmt_1__ zaznaczonych
     .open-drawings-have-unsaved-changes = __ocs_fmt_0__ z __ocs_fmt_1__ otwartych rysunków ma niezapisane zmiany. Zaznaczone rysunki zostaną zapisane, pozostałe utracą zmiany.
+    .discard-and-quit = Odrzuć i zamknij
+    .save-and-quit = Zapisz i zamknij
+    .save-selected-and-quit = Zapisz zaznaczone i zamknij
+    .new-drawing-save-asks-for-filename = Nowy rysunek — Zapis poprosi o nazwę pliku
+    .saving-the-selected-drawings = Zapisywanie zaznaczonych rysunków…
+    .one-drawing-has-unsaved-changes = 1 rysunek zawiera niezapisane zmiany.
+    .drawings-have-unsaved-changes = __ocs_fmt_0__ rysunków zawiera niezapisane zmiany.
+    .action-to-take = Akcja
 
 bparameter-type =
     .base = Punkt bazowy

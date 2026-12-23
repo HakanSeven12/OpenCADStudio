@@ -14815,6 +14815,14 @@ ui-text =
     .saving-count = __ocs_fmt_0__개 저장 중
     .ticked-of-ticked = __ocs_fmt_1__개 중 __ocs_fmt_0__개 선택
     .open-drawings-have-unsaved-changes = 열린 도면 __ocs_fmt_1__개 중 __ocs_fmt_0__개에 저장되지 않은 변경 내용이 있습니다. 선택한 도면은 저장되고 나머지는 변경 내용을 잃습니다.
+    .discard-and-quit = 버리고 종료
+    .save-and-quit = 저장 후 종료
+    .save-selected-and-quit = 선택 항목 저장 후 종료
+    .new-drawing-save-asks-for-filename = 새 도면 — 저장 시 파일 이름을 묻습니다
+    .saving-the-selected-drawings = 선택한 도면을 저장하는 중…
+    .one-drawing-has-unsaved-changes = 1개의 도면에 저장되지 않은 변경 사항이 있습니다.
+    .drawings-have-unsaved-changes = __ocs_fmt_0__개의 도면에 저장되지 않은 변경 사항이 있습니다.
+    .action-to-take = 수행할 작업
 
 bparameter-type =
     .base = 기준점

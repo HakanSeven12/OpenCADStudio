@@ -14833,6 +14833,14 @@ ui-text =
     .saving-count = __ocs_fmt_0__ se ukládá
     .ticked-of-ticked = __ocs_fmt_0__ z __ocs_fmt_1__ zaškrtnuto
     .open-drawings-have-unsaved-changes = __ocs_fmt_0__ z __ocs_fmt_1__ otevřených výkresů má neuložené změny. Zaškrtnuté výkresy se uloží, ostatní změny ztratí.
+    .discard-and-quit = Zahodit a ukončit
+    .save-and-quit = Uložit a ukončit
+    .save-selected-and-quit = Uložit vybrané a ukončit
+    .new-drawing-save-asks-for-filename = Nový výkres — Uložit si vyžádá název souboru
+    .saving-the-selected-drawings = Ukládání vybraných výkresů…
+    .one-drawing-has-unsaved-changes = 1 výkres má neuložené změny.
+    .drawings-have-unsaved-changes = __ocs_fmt_0__ výkresy mají neuložené změny.
+    .action-to-take = Akce
 
 bparameter-type =
     .base = Základní bod

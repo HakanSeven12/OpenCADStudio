@@ -2957,6 +2957,9 @@ pub(super) struct PendingPluginEmbedPicture {
 /// changes of the rest, then quits.
 #[derive(Debug, Clone, Default)]
 pub(super) struct QuitList {
+    /// Drawings saved during this quit flow (kept visible as "Saved" while
+    /// remaining drawings finish or if a later save fails).
+    pub(super) saved: std::collections::HashSet<u64>,
     /// Drawings the user unticked: Apply drops their changes.
     pub(super) unticked: std::collections::HashSet<u64>,
     /// Apply is running.

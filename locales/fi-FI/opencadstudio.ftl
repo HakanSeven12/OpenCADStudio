@@ -14823,6 +14823,14 @@ ui-text =
     .saving-count = __ocs_fmt_0__ tallentumassa
     .ticked-of-ticked = __ocs_fmt_0__/__ocs_fmt_1__ valittu
     .open-drawings-have-unsaved-changes = __ocs_fmt_0__/__ocs_fmt_1__ avoimesta piirustuksesta sisältää tallentamattomia muutoksia. Valitut tallennetaan, muut menettävät muutoksensa.
+    .discard-and-quit = Hylkää ja lopeta
+    .save-and-quit = Tallenna ja lopeta
+    .save-selected-and-quit = Tallenna valitut ja lopeta
+    .new-drawing-save-asks-for-filename = Uusi piirustus — Tallennus kysyy tiedostonimeä
+    .saving-the-selected-drawings = Tallennetaan valittuja piirustuksia…
+    .one-drawing-has-unsaved-changes = 1 piirustuksessa on tallentamattomia muutoksia.
+    .drawings-have-unsaved-changes = __ocs_fmt_0__ piirustuksessa on tallentamattomia muutoksia.
+    .action-to-take = Toiminto
 
 bparameter-type =
     .base = Peruspiste

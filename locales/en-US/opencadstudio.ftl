@@ -14825,6 +14825,14 @@ ui-text =
     .saving-count = __ocs_fmt_0__ saving
     .ticked-of-ticked = __ocs_fmt_0__ of __ocs_fmt_1__ ticked
     .open-drawings-have-unsaved-changes = __ocs_fmt_0__ of __ocs_fmt_1__ open drawings have unsaved changes. Ticked drawings are saved, the rest lose their changes.
+    .discard-and-quit = Discard & Quit
+    .save-and-quit = Save & Quit
+    .save-selected-and-quit = Save Selected & Quit
+    .new-drawing-save-asks-for-filename = New drawing — Save will ask for a filename
+    .saving-the-selected-drawings = Saving the selected drawings…
+    .one-drawing-has-unsaved-changes = 1 drawing has unsaved changes.
+    .drawings-have-unsaved-changes = __ocs_fmt_0__ drawings have unsaved changes.
+    .action-to-take = Action to take
 
 bparameter-type =
     .base = Base

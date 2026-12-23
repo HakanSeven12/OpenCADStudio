@@ -31,6 +31,40 @@ fn a_single_object_prompt_takes_the_last_object() {
     }
 }
 
+/// GCSYMMETRIC's symmetry line and the curve of GCCOINCIDENT's Object option
+/// take a typed point as a click there.
+#[test]
+fn constraint_object_prompts_take_a_typed_point() {
+    use crate::scene::parametric_constraints::{ConstraintKind, ParametricScope};
+    for (draw, command, kind) in [
+        (
+            ["LINE 5,0 10,0 ", "LINE -12,3 -20,3 ", "LINE 0,20 0,30 "].as_slice(),
+            "GCSYMMETRIC 2P 10,0 -12,3 0,22",
+            ConstraintKind::Symmetric,
+        ),
+        (
+            ["CIRCLE 0,0 3", "LINE 10,0 20,0 "].as_slice(),
+            "GCCOINCIDENT O 3,0 10,0",
+            ConstraintKind::PointOnCurve,
+        ),
+    ] {
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        for line in draw {
+            let _ = app.run_command_line(line);
+        }
+        let task = app.run_command_line(command);
+        app.drive_headless_task(task).unwrap();
+        assert!(app.command_line.last_error.is_none(), "{command}: {:?}", app.command_line.last_error);
+        let set = app.tabs[app.active_tab]
+            .scene
+            .parametric_constraint_set(ParametricScope::ModelSpace)
+            .unwrap_or_else(|| panic!("{command} adds no constraint"));
+        let kinds: Vec<_> = set.constraints.iter().map(|constraint| constraint.kind).collect();
+        assert_eq!(kinds, [kind], "{command}");
+    }
+}
+
 /// The last object can be a hatch, which is drawn without a wire.
 #[test]
 fn hatchedit_takes_the_last_hatch() {

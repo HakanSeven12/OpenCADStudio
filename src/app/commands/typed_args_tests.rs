@@ -81,6 +81,10 @@ fn chprop_refuses_impossible_values() {
         "LINETYPE NOPE",
         "LTSCALE 0",
         "LTSCALE -2",
+        "LWEIGHT 0.26",
+        "LWEIGHT -1",
+        "LWEIGHT thick",
+        "LWEIGHT nan",
         "TRANSPARENCY 200",
         "TRANSPARENCY -5",
         "COLOR 300",
@@ -110,7 +114,7 @@ fn chprop_reads_short_property_names() {
         let mut app = millimetre_drawing();
         let i = app.active_tab;
         let _ = app.automation_op(r#"{"op":"run","cmd":"LINE 0,0 10,0"}"#);
-        for (typed, value) in [("C", "1"), ("LTS", "3"), ("T", "20"), ("LT", "ByBlock")] {
+        for (typed, value) in [("C", "1"), ("LTS", "3"), ("LW", "0.5"), ("T", "20"), ("LT", "ByBlock")] {
             if asked {
                 app.tabs[i].scene.session.deselect_all();
                 let _ = app.run_command_line(&format!("CHPROP ALL \"\" {typed} {value}"));
@@ -130,6 +134,7 @@ fn chprop_reads_short_property_names() {
             .clone();
         assert_eq!(line.color, document::types::Color::from_index(1), "{asked}");
         assert_eq!(line.linetype_scale, 3.0, "{asked}");
+        assert_eq!(line.line_weight, document::types::LineWeight::Value(50), "{asked}");
         assert!(line.linetype.eq_ignore_ascii_case("ByBlock"), "{asked}");
         assert_eq!(
             line.transparency,

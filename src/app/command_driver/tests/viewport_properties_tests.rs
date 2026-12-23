@@ -238,4 +238,61 @@ mod viewport_properties_tests {
             "a locked viewport refuses a new scale"
         );
     }
+
+    /// The Standard scale row lists the drawing's own scales and names the
+    /// chosen one in the drawing's units: 1:500 in a drawing in metres read
+    /// "2:1", the bare factor to a sheet in millimetres.
+    #[test]
+    fn the_standard_scale_row_names_the_scale_in_the_drawings_units() {
+        use crate::scene::model::object::PropValue;
+
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        let handle = {
+            let scene = &mut app.tabs[i].scene;
+            scene.session.document.header.insertion_units = 6;
+            scene.session.document.add_layout("Sheet").unwrap();
+            scene.set_current_layout("Sheet".into());
+            for (name, drawing) in [("1:500", 500.0), ("Site plan", 0.8)] {
+                crate::scene::annotative::ensure_scale_object(
+                    &mut scene.session.document,
+                    &Scale::new(name, 1.0, drawing),
+                );
+            }
+            let mut viewport = Viewport::new();
+            viewport.id = 2;
+            viewport.width = 100.0;
+            viewport.height = 50.0;
+            viewport.view_height = 70.0;
+            viewport.turn_on();
+            scene.add_entity(EntityType::Viewport(Box::new(viewport)))
+        };
+        app.tabs[i].scene.select_entity(handle, true);
+        app.tabs[i].selected_handle = Some(handle);
+        app.refresh_properties();
+
+        let section = |field: &str| {
+            app.tabs[i]
+                .properties
+                .sections
+                .iter()
+                .position(|section| section.props.iter().any(|property| property.field == field))
+        };
+        assert!(section("frozen_layers").is_some());
+        assert_eq!(section("frozen_layers"), section("vp_layer_overrides"));
+
+        for name in ["1:500", "Site plan"] {
+            let _ = app
+                .set_property_value(row(&app, "vscale_std"), &serde_json::json!(name))
+                .unwrap();
+            app.finish_pending_history(i);
+            app.refresh_properties();
+            let PropValue::Choice { selected, options } = row(&app, "vscale_std").value else {
+                panic!("the row is a list")
+            };
+            assert_eq!(selected, name);
+            assert!(options.iter().any(|option| option == "Site plan"), "{options:?}");
+        }
+    }
 }

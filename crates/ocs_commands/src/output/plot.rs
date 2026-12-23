@@ -433,6 +433,57 @@ pub struct BandPath {
     pub closed: bool,
 }
 
+/// The dashes of a wire in world coordinates, cut as the screen lays them out:
+/// a run ends on dashes and a closed one holds whole periods. A dash running on
+/// across a vertex is one run. `None` for a solid wire, and for a pattern
+/// shorter on paper than a pen resolves; `scale` is paper millimetres per unit.
+pub fn dash_runs(wire: &WireModel, view_h: f64, scale: f32) -> Option<Vec<Vec<glam::DVec2>>> {
+    use crate::output::pdf_export::{dash_ranges, MIN_PLOT_PATTERN_MM};
+    let pattern_len = wire.pattern_length();
+    let pattern = wire.pattern();
+    if pattern_len <= 1e-6
+        || pattern.iter().all(|v| *v == 0.0)
+        || pattern_len * scale < MIN_PLOT_PATTERN_MM
+    {
+        return None;
+    }
+    let dashes = crate::scene::pipeline::wire_gpu::wire_distances(wire);
+    let mut runs: Vec<Vec<glam::DVec2>> = Vec::new();
+    let mut run: Vec<glam::DVec2> = Vec::new();
+    for index in 0..wire.points.len().saturating_sub(1) {
+        if !wire.points[index][0].is_finite() || !wire.points[index + 1][0].is_finite() {
+            runs.push(std::mem::take(&mut run));
+            continue;
+        }
+        let start = wire.point_world(index, view_h).truncate();
+        let end = wire.point_world(index + 1, view_h).truncate();
+        let point = |t: f32| start + (end - start) * t as f64;
+        let ranges = dash_ranges(
+            dashes.dists[index],
+            dashes.dists[index + 1],
+            dashes.run_totals[index],
+            pattern_len,
+            &pattern,
+        );
+        if ranges.is_empty() {
+            runs.push(std::mem::take(&mut run));
+        }
+        for [from, to] in ranges {
+            if from > 1e-5 || run.is_empty() {
+                runs.push(std::mem::take(&mut run));
+                run.push(point(from));
+            }
+            run.push(point(to));
+            if to < 1.0 - 1e-5 {
+                runs.push(std::mem::take(&mut run));
+            }
+        }
+    }
+    runs.push(run);
+    runs.retain(|run| run.len() >= 2);
+    Some(runs)
+}
+
 /// The centre lines of a wide polyline's constant band. Its pieces arrive pen-up
 /// separated; where one starts on the end of the one before, or the last one
 /// ends on the first one's start, they are one path. Arcs are their curves.

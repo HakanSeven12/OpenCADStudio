@@ -569,6 +569,7 @@ impl OpenCADStudio {
                     .clear_left_selection_gesture();
                 let task = self.begin_plugin_grip_drag(i, &candidate);
                 self.grip_edit.grip_engage_press = Some(p_full);
+                self.grip_edit.grip_held = true;
                 self.sync_dyn_fields();
                 return task;
             }

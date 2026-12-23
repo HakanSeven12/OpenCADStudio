@@ -598,6 +598,7 @@ impl OpenCADStudio {
             // Nothing placed yet — the grip simply stays hot.
             return Task::none();
         }
+        self.grip_edit.grip_held = false;
         self.flush_rigid_grip_drag();
         // A typed `<angle` holds for this placement only.
         self.keys.angle_override = None;

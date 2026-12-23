@@ -2620,6 +2620,32 @@ fn evaluate_impl(
                 }
                 crate::entities::dispatch::apply_transform(entity, &moved);
             }
+            // A Flip puts text where the mirror puts its box but keeps it
+            // reading the right way, as MIRROR does with MIRRTEXT off (#4965).
+            DynamicBlockData::FlipAction(_)
+                if matches!(
+                    transform,
+                    crate::entities::transform::EntityTransform::Mirror { .. }
+                ) && !baseline.header.mirror_text =>
+            {
+                let orient = match entity {
+                    EntityType::AttributeDefinition(a) => {
+                        let mut shown = a.clone();
+                        if let Some(text) = reference_text(&a.tag) {
+                            shown.default_value = text;
+                        }
+                        ocs_session::copy_entities::capture_text_orient(
+                            &EntityType::AttributeDefinition(shown),
+                            baseline,
+                        )
+                    }
+                    _ => ocs_session::copy_entities::capture_text_orient(entity, baseline),
+                };
+                crate::entities::dispatch::apply_transform(entity, transform);
+                if let Some(orient) = orient {
+                    ocs_session::copy_entities::restore_text_orient(entity, &orient, transform);
+                }
+            }
             _ => crate::entities::dispatch::apply_transform(entity, transform),
         }
         if matches!(kind, Kind::Rotate | Kind::Scale)
@@ -2827,9 +2853,30 @@ fn evaluate_impl(
             }
         }
     }
-    // A parameter carried whole by Stretch bindings keeps its own length and
-    // sits where the transport puts its definition frame; publish that frame,
-    // or its grips stay behind while the geometry it measures moves.
+    // A parameter carried whole by Stretch or Polar Stretch bindings keeps
+    // its own shape and sits where those actions put its definition frame,
+    // as they put the geometry they measure; publish that frame, or its
+    // grips stay behind. That holds for every kind a selection can carry: a
+    // Polar arm, a Rotation or a Flip axis moves along with the Point that
+    // stretches it, and turns with the Polar arm that carries it (#4965).
+    let parameters_now = all_parameters(baseline, definition);
+    for &index in &order {
+        let (action, _, kind, _) = all[index];
+        if kind != Kind::PolarStretch {
+            continue;
+        }
+        if let Some(ObjectType::DynamicBlock(object)) = baseline.objects.get(&action) {
+            if let DynamicBlockData::PolarStretchAction(polar) = &object.data {
+                for code in &polar.codes {
+                    if code.indexes.contains(&0) && code.indexes.contains(&1) {
+                        if let Some(p) = parameters_now.iter().find(|p| p.id == code.code) {
+                            carried_whole.insert(p.handle);
+                        }
+                    }
+                }
+            }
+        }
+    }
     let mut carried_frames = Vec::new();
     for handle in &carried_whole {
         if *handle == parameter
@@ -2840,21 +2887,84 @@ fn evaluate_impl(
         {
             continue;
         }
-        let Some(p) = all_parameters(baseline, definition)
-            .into_iter()
-            .find(|p| p.handle == *handle && p.linear)
+        let Some(p) = parameters_now
+            .iter()
+            .find(|p| p.handle == *handle && !p.point)
+            .cloned()
         else {
             continue;
         };
+        // The definition base goes through the carrying actions in the
+        // order they run; the frame's span turns by what each carrying Polar
+        // Stretch turns now, against the turn it had before this edit.
+        let mut base = p.base;
+        let mut turn = 0.;
+        for &index in &order {
+            let (action, _, kind, source) = all[index];
+            let Some((q, own_base, own_end, transform)) = prepared.get(&action) else {
+                continue;
+            };
+            let Some(ObjectType::DynamicBlock(object)) = baseline.objects.get(&action) else {
+                continue;
+            };
+            match &object.data {
+                DynamicBlockData::StretchAction(s) if kind == Kind::Stretch => {
+                    let holds = stretch_transports(baseline, definition, s, source)
+                        .iter()
+                        .any(|(code, base, _)| *code == p.id && *base);
+                    if let (true, crate::entities::transform::EntityTransform::Translate(d)) =
+                        (holds, transform)
+                    {
+                        base += *d;
+                    }
+                }
+                DynamicBlockData::PolarStretchAction(polar)
+                    if kind == Kind::PolarStretch
+                        && polar.codes.iter().any(|c| c.code == p.id) =>
+                {
+                    base = stretch::polar_point(
+                        polar,
+                        p.id,
+                        base,
+                        q.base,
+                        q.end,
+                        *own_base,
+                        *own_end,
+                        polar_partners[&action],
+                    )?;
+                    let before = match (
+                        evaluation.previous_bases.and_then(|b| b.get(&q.handle)),
+                        evaluation.previous_values.and_then(|v| v.get(&q.handle)),
+                    ) {
+                        (Some(b), Some(e)) => *e - *b,
+                        _ => q.end - q.base,
+                    };
+                    let after = *own_end - *own_base;
+                    turn += before.cross(after).z.atan2(before.dot(after));
+                }
+                _ => {}
+            }
+        }
         // Opposed stretches sharing a scale pivot also shift what they carry
         // by their pivot's move (`stretch_origins`), the parameter included.
-        let (offset, _) = transported[handle];
-        let base = p.base + offset + stretch_origins.get(handle).copied().unwrap_or_default();
-        let end = base + (current(staged, &p) - base_for(&p));
-        carried_frames.push((p, instance::ParameterFrame { base, end }));
+        base += stretch_origins.get(handle).copied().unwrap_or_default();
+        // A Rotation or Flip frame keeps the shape it has now, turned only
+        // with the arm that carries it: its angle or axis is its own value.
+        let span = if p.rotation || p.flip {
+            let Some(frame) = evaluation.frames.and_then(|frames| frames.get(handle)) else {
+                continue;
+            };
+            frame.end - frame.base
+        } else {
+            current(staged, &p) - base_for(&p)
+        };
+        let span = glam::DQuat::from_rotation_z(turn) * span;
+        carried_frames.push((p, instance::ParameterFrame { base, end: base + span }));
     }
     for (p, frame) in carried_frames {
-        set_value(staged, &p, Value::Point(frame.end))?;
+        if !p.flip {
+            set_value(staged, &p, Value::Point(frame.end))?;
+        }
         if let Some(frames) = evaluation.resolved_frames.as_deref_mut() {
             frames.insert(p.handle, frame);
         }
@@ -2880,6 +2990,46 @@ fn evaluate_impl(
         *doc = staged;
     }
     Ok(true)
+}
+
+thread_local! {
+    static REFERENCE_TEXTS: std::cell::RefCell<Vec<(String, String)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The attribute texts of the reference being evaluated, for the length of
+/// the evaluation: a Flip mirrors an attribute's box at the length of the
+/// text the reference shows, not of its definition's default (#4965).
+pub(crate) struct ReferenceTexts(Vec<(String, String)>);
+
+impl ReferenceTexts {
+    pub(crate) fn enter(doc: &Document, insert: Handle) -> Self {
+        let texts = match doc.get_entity(insert) {
+            Some(EntityType::Insert(reference)) => reference
+                .attributes
+                .iter()
+                .map(|a| (a.tag.clone(), a.value.clone()))
+                .collect(),
+            _ => Vec::new(),
+        };
+        Self(REFERENCE_TEXTS.with(|t| std::mem::replace(&mut *t.borrow_mut(), texts)))
+    }
+}
+
+impl Drop for ReferenceTexts {
+    fn drop(&mut self) {
+        let outer = std::mem::take(&mut self.0);
+        REFERENCE_TEXTS.with(|t| *t.borrow_mut() = outer);
+    }
+}
+
+fn reference_text(tag: &str) -> Option<String> {
+    REFERENCE_TEXTS.with(|t| {
+        t.borrow()
+            .iter()
+            .find(|(t, _)| t.eq_ignore_ascii_case(tag))
+            .map(|(_, v)| v.clone())
+    })
 }
 
 /// The parameter points a Stretch carries, as (parameter id, base, end):
@@ -3109,6 +3259,33 @@ fn action_schedule(
             {
                 ordering[before].push(rotate);
                 predecessors[rotate] += 1;
+            }
+        }
+    }
+    // A Stretch that carries another parameter (its `codes`, or a parameter
+    // its selection holds) moves that parameter's frame, so it runs before the
+    // parameter's own actions measure from that frame. Run the other way, a
+    // Point stretch carrying a Polar arm turned the selection about the
+    // arm's moved pivot before moving it there (#4965).
+    for (stretch, (handle, _, kind, source)) in all.iter().enumerate() {
+        if *kind != Kind::Stretch {
+            continue;
+        }
+        let Some(ObjectType::DynamicBlock(object)) = doc.objects.get(handle) else {
+            continue;
+        };
+        let DynamicBlockData::StretchAction(action) = &object.data else {
+            continue;
+        };
+        let carried = stretch_transports(doc, definition, action, *source);
+        for (after, (_, _, _, id)) in all.iter().enumerate() {
+            if after != stretch
+                && *id != *source
+                && carried.iter().any(|(code, _, _)| code == id)
+                && !ordering[stretch].contains(&after)
+            {
+                ordering[stretch].push(after);
+                predecessors[after] += 1;
             }
         }
     }

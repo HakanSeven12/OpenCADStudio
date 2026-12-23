@@ -1,11 +1,11 @@
 ---
-summary: Changes the layer, colour, linetype, linetype scale or transparency of selected objects at the command line.
+summary: Changes the layer, colour, linetype, linetype scale, lineweight or transparency of selected objects at the command line.
 related: PROPERTIES, MATCHPROP, SETBYLAYER
 ---
 
 ## Usage
 1. Select the objects, or run `CHPROP` and select them, then press Enter.
-2. At "CHPROP  property  [Layer / Color / Linetype / LtScale / Transparency]:", type a property.
+2. At "CHPROP  property  [Layer / Color / Linetype / LtScale / LWeight / Transparency]:", type a property.
 3. Type the new value and press Enter. The command reports how many objects were updated.
 
 ## Options
@@ -15,6 +15,7 @@ related: PROPERTIES, MATCHPROP, SETBYLAYER
 | **Color** (`COLOR`) | Sets the colour as a colour number: 1–255, 256 for ByLayer, 0 for ByBlock. |
 | **Linetype** (`LINETYPE`, `LT`) | Sets the linetype you name. |
 | **LtScale** (`LTSCALE`) | Sets the linetype scale of the objects. |
+| **LWeight** (`LWEIGHT`) | Sets the lineweight in millimetres, for example `0.5`, or ByLayer, ByBlock or Default. Only the standard lineweights are accepted. |
 | **Transparency** (`TRANSPARENCY`) | Sets the transparency, from 0 to 90 percent. |
 
 ## Command-line form

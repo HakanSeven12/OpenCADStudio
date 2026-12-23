@@ -1737,26 +1737,35 @@ fn daylight(document: &Document, link: &Link) -> Option<[[f64; 3]; 2]> {
 /// reference (see [`distance_record`]); the record keeps the grading's
 /// link, so [`adopt_real_gradings`] makes it a grading of these tools again
 /// when the drawing is opened. A grading the records cannot hold (or that
-/// the record writer refuses) stays a block reference.
+/// the record writer refuses) stays a block reference, and so do the
+/// other gradings of its group.
 pub fn write_real_gradings(document: &mut Document) {
     let gradings: Vec<(Handle, Link, String)> = document
         .entities()
         .filter(|e| matches!(e, EntityType::Insert(_)))
         .filter_map(|e| link_of(e).map(|l| (e.common().handle, l, e.common().layer.clone())))
         .collect();
-    for (insert, link, layer) in gradings {
-        let Some(record) = distance_record(document, &link, &layer) else { continue };
-        // ponytail: one copy of the drawing per grading written, so a
-        // refusal half way leaves nothing behind; a writer that refuses
-        // before it changes anything would spare the copies.
+    whole_groups(document, &gradings, |g| g.1.group, |document, (insert, link, layer)| {
+        let record = distance_record(document, link, layer).ok_or(())?;
+        let real = c3d::create::add_grading_to_distance(document, &record).map_err(|_| ())?;
+        remove_member(document, *insert);
+        crate::entities::dispatch::set_entity_xdata(document, real, GRADING_APP, Some(xdata_of(link)));
+        Ok(())
+    });
+}
+
+/// Runs `each` on every grading in turn, the gradings of one `unit`
+/// (their group) all or none: when one fails, the drawing goes back and
+/// the rest run again without its unit, so no group is left part records,
+/// part gradings of these tools.
+fn whole_groups(document: &mut Document, gradings: &[(Handle, Link, String)], unit: impl Fn(&(Handle, Link, String)) -> Handle, mut each: impl FnMut(&mut Document, &(Handle, Link, String)) -> Result<(), ()>) {
+    let mut left_out: Vec<Handle> = Vec::new();
+    loop {
         let before = document.clone();
-        match c3d::create::add_grading_to_distance(document, &record) {
-            Ok(real) => {
-                remove_member(document, insert);
-                crate::entities::dispatch::set_entity_xdata(document, real, GRADING_APP, Some(xdata_of(&link)));
-            }
-            Err(_) => *document = before,
-        }
+        let failed = gradings.iter().filter(|g| !left_out.contains(&unit(g))).find(|g| each(document, g).is_err());
+        let Some(failed) = failed else { return };
+        *document = before;
+        left_out.push(unit(failed));
     }
 }
 
@@ -1764,22 +1773,59 @@ pub fn write_real_gradings(document: &mut Document) {
 /// tools (written by [`write_real_gradings`]) a grading of these tools
 /// again: the record is taken back and the grading made from its link. A
 /// record that is no longer the one written (the grading was changed
-/// elsewhere) stays the drawing's record.
+/// elsewhere) stays the drawing's record, and so do the other records of
+/// its group. A record made elsewhere in the form these records hold (see
+/// [`made_link`]) is taken the same way, on its own: one that does not
+/// take back stays the drawing's record.
 pub fn adopt_real_gradings(document: &mut Document) {
-    let records: Vec<(Handle, Link, String)> = document
+    let mut records: Vec<(Handle, Link, String)> = document
         .entities()
         .filter_map(|e| record_link_of(e).map(|l| (e.common().handle, l, e.common().layer.clone())))
         .collect();
-    for (real, link, layer) in records {
-        let Some(record) = distance_record(document, &link, &layer) else { continue };
-        let before = document.clone();
-        let adopted = c3d::create::remove_grading_to_distance(document, real, &record)
-            .map_err(|e| e.to_string())
-            .and_then(|()| create(document, link, &layer));
-        if adopted.is_err() {
-            *document = before;
-        }
-    }
+    let made: Vec<(Handle, Link, String)> = document
+        .entities()
+        .filter(|e| tie::arch(e).is_some_and(|a| a.dxf_name == "AECC_GRADING") && kept(e, GRADING).is_none())
+        .filter_map(|e| made_link(document, e.common().handle))
+        .collect();
+    let own: Vec<Handle> = made.iter().map(|r| r.0).collect();
+    records.extend(made);
+    // Last written first: a record is taken back only while it is the
+    // last its site's container gave.
+    records.sort_by_key(|r| std::cmp::Reverse(r.0.value()));
+    whole_groups(document, &records, |r| if own.contains(&r.0) { r.0 } else { r.1.group }, |document, (real, link, layer)| {
+        let record = distance_record(document, link, layer).ok_or(())?;
+        c3d::create::remove_grading_to_distance(document, *real, &record).map_err(|_| ())?;
+        create(document, link.clone(), layer).map(|_| ()).map_err(|_| ())
+    });
+}
+
+/// The link of a grading record made elsewhere by Grade to Distance from a
+/// feature line, as the drawing keeps it (its criteria, cut style, side,
+/// distance and slope), with its layer; `None` for any other record.
+fn made_link(document: &Document, grading: Handle) -> Option<(Handle, Link, String)> {
+    let g = c3d::create::grade_to_distance_of(document, grading)?;
+    let name = |h: Handle| match document.objects.get(&h) {
+        Some(document::objects::ObjectType::Arch(a)) => a.decode().strings.into_iter().next(),
+        _ => None,
+    };
+    let link = Link {
+        footprint: g.feature_line,
+        group: g.group,
+        criteria: name(g.criteria)?,
+        spec: Spec {
+            target: Target::Distance(g.distance),
+            cut_grade: g.slope,
+            fill_grade: g.slope,
+            grade: g.slope,
+            side: if g.left { Side::Left } else { Side::Right },
+            range: None,
+        },
+        // ponytail: shown as slopes; the criteria's slope format keys are
+        // not read yet.
+        grades: [false; 3],
+        styles: [name(g.style)?, String::new()],
+    };
+    Some((grading, link, g.layer))
 }
 
 /// The group's tessellation spacing and angle (radians), kept with its

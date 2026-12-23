@@ -239,11 +239,7 @@ impl OpenCADStudio {
                     })
                     .unwrap_or_else(|| "Global".to_string()),
             };
-            let mut options = vec![
-                "ByLayer".to_string(),
-                "ByBlock".to_string(),
-                "Global".to_string(),
-            ];
+            let mut options = crate::scene::creation_style::material_options(doc);
             if !options.contains(&selected) && !selected.is_empty() {
                 options.push(selected.clone());
             }
@@ -872,7 +868,11 @@ impl OpenCADStudio {
                 .filter(|n| !n.is_empty())
                 .collect();
 
-            if let Some(geom) = sections.last_mut() {
+            // Beside "Layer property overrides", not at the end of Clipping.
+            if let Some(geom) = sections
+                .iter_mut()
+                .find(|section| section.props.iter().any(|p| p.field == "vp_layer_overrides"))
+            {
                 geom.props.push(crate::scene::model::object::Property {
                     label: t!("Frozen Layers").into_owned(),
                     field: "frozen_layers",
@@ -924,13 +924,17 @@ impl OpenCADStudio {
                     .iter()
                     .find(|(_, _, f)| (f - eff).abs() < 0.001 * f.max(0.001))
                     .map(|(n, _, _)| n.clone())
-                    .unwrap_or_default();
+                    // None of them: the bare factor. A ratio would name a
+                    // scale the drawing's units do not give it.
+                    .unwrap_or_else(|| crate::entities::common::format_decimal(eff));
                 let options: Vec<String> = file_scales.iter().map(|(n, _, _)| n.clone()).collect();
-                if let Some(geom) = sections.last_mut() {
-                    if let Some(prop) = geom.props.iter_mut().find(|p| p.field == "vscale_std") {
-                        prop.value =
-                            crate::scene::model::object::PropValue::Choice { selected, options };
-                    }
+                if let Some(prop) = sections
+                    .iter_mut()
+                    .flat_map(|section| section.props.iter_mut())
+                    .find(|p| p.field == "vscale_std")
+                {
+                    prop.value =
+                        crate::scene::model::object::PropValue::Choice { selected, options };
                 }
             }
         }
@@ -1097,6 +1101,11 @@ impl OpenCADStudio {
                 // units the reference was authored in.
                 let (display_name, definition, _) =
                     crate::app::control::block_ops::resolve_effective_block(doc, ins);
+                // The attributes group under the same name (#4965).
+                let generated = format!("Block:{}", ins.block_name);
+                for section in sections.iter_mut().filter(|s| s.title == generated) {
+                    section.title = format!("Block:{display_name}");
+                }
                 let src = definition
                     .and_then(|handle| {
                         doc.block_records
@@ -2768,19 +2777,7 @@ impl OpenCADStudio {
                     } else {
                         "ByLayer".to_string()
                     };
-                    let material = if header.current_material_handle.is_null() {
-                        "ByLayer".to_string()
-                    } else {
-                        doc.objects
-                            .get(&header.current_material_handle)
-                            .and_then(|object| match object {
-                                document::objects::ObjectType::Material(material) => {
-                                    Some(material.name.clone())
-                                }
-                                _ => None,
-                            })
-                            .unwrap_or_else(|| "ByLayer".to_string())
-                    };
+                    let material = crate::scene::creation_style::current_material_label(doc);
                     let plot_style = if header.plotstyle_mode {
                         "ByColor"
                     } else {
@@ -2943,17 +2940,7 @@ impl OpenCADStudio {
                                 field: "material",
                                 value: PropValue::Choice {
                                     selected: material.clone(),
-                                    options: {
-                                        let mut opts = vec![
-                                            "ByLayer".to_string(),
-                                            "ByBlock".to_string(),
-                                            "Global".to_string(),
-                                        ];
-                                        if !opts.contains(&material) && !material.is_empty() {
-                                            opts.push(material.clone());
-                                        }
-                                        opts
-                                    },
+                                    options: crate::scene::creation_style::material_options(doc),
                                 },
                             }],
                         },

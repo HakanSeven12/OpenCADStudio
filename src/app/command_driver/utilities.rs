@@ -326,6 +326,7 @@ impl OpenCADStudio {
     pub(in crate::app) fn cancel_active_grip_edit(&mut self) -> bool {
         let i = self.active_tab;
         self.grip_edit.grip_engage_press = None;
+        self.grip_edit.grip_held = false;
         self.grip_edit.grip_ctrl_cycle = None;
         // API v11/v12: a custom plugin-grip drag cancels through the same
         // lifecycle exit every other interruption uses (Esc, another command
@@ -2949,9 +2950,28 @@ impl OpenCADStudio {
             .typed_point_in_view(i, wcs)
             .then(|| {
                 entity_at_typed_point(&self.tabs[i].scene.session.document, owner, wcs, keep, tolerance, upright)
-                    .or_else(|| dimension_at_typed_point(&self.tabs[i].scene, owner, wcs, keep, tolerance))
+                    .or_else(|| drawn_object_at_typed_point(&self.tabs[i].scene, owner, wcs, keep, tolerance))
             })
             .flatten();
+        // A prompt for a face: a point on a solid's face finds the solid, as a
+        // click on that face does.
+        use crate::scene::sub_select::PartPick;
+        let part = self.tabs[i]
+            .active_cmd
+            .as_ref()
+            .filter(|_| !gathering)
+            .and_then(|command| command.entity_pick_options()?.entity_pick_part());
+        let found = match (found, part) {
+            (None, Some(PartPick::Face | PartPick::EdgeOrFace)) if self.typed_point_in_view(i, wcs) => {
+                self.body_with_face_at(i, owner, wcs, tolerance)
+            }
+            (found, _) => found,
+        };
+        if found.is_none() && matches!(part, Some(PartPick::Face | PartPick::Edge | PartPick::EdgeOrFace)) {
+            self.command_line
+                .push_error(crate::t!("Nothing found at that point.").as_ref());
+            return Some(Task::none());
+        }
         if gathering {
             self.point_input.last_point = Some(wcs);
             // In SUbobject mode a polyline gives the segment under the
@@ -3026,6 +3046,40 @@ impl OpenCADStudio {
                 .flatten()
         });
         Some(self.feed_command(StepInput::EntityPick(found.unwrap_or(Handle::NULL), wcs)))
+    }
+
+    /// The solid or surface of `owner` with a face within `reach` of `point`, the nearest
+    /// one if several.
+    fn body_with_face_at(
+        &mut self,
+        i: usize,
+        owner: Handle,
+        point: glam::DVec3,
+        reach: Option<f64>,
+    ) -> Option<Handle> {
+        let reach = reach.unwrap_or(1.0e-6);
+        let scene = &self.tabs[i].scene;
+        let bodies: Vec<Handle> = scene
+            .session
+            .document
+            .entities()
+            .filter(|entity| {
+                matches!(entity, document::EntityType::Solid3D(_) | document::EntityType::Surface(_))
+                    && entity.common().owner_handle == owner
+                    && scene.entity_pickable(entity.common().handle)
+            })
+            .map(|entity| entity.common().handle)
+            .collect();
+        bodies
+            .into_iter()
+            .filter_map(|handle| {
+                let body = self.surfacing_body(i, handle)?;
+                let faces: Vec<u32> = (0..body.faces.len() as u32).collect();
+                let (_, distance) = ocs_solid::model::nearest_face(&body, &faces, point.to_array())?;
+                (distance <= reach).then_some((distance, handle))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, handle)| handle)
     }
 
     /// A handle typed (or sent by LISP as `0x…`) at a selection prompt adds

@@ -270,7 +270,7 @@ impl NurbsCurve {
         let step = 1.0 / coarse as f64;
         let narrow = |mut low: f64, mut high: f64| {
             let mut best = (low + high) * 0.5;
-            for _ in 0..60 {
+            for _ in 0..80 {
                 if high - low < 1e-15 {
                     break;
                 }
@@ -597,12 +597,17 @@ impl NurbsCurve {
             return None;
         }
         let u = start + t.clamp(0.0, 1.0) * (end - start);
-        if !(u.is_finite() && u > start + 1e-12 && u < end - 1e-12) {
+        // Knots of a fitted curve run over its length in drawing units, so the
+        // rounding of `u` grows with the curve.
+        let slack = 1e-12 * start.abs().max(end.abs());
+        if !(u.is_finite() && u > start + slack && u < end - slack) {
             return None;
         }
 
         let mut work = self.clone();
-        let existing = work.knots.iter().filter(|k| (**k - u).abs() < 1e-12).count();
+        // A cut at an existing knot takes that knot's own value.
+        let u = work.knots.iter().copied().find(|k| (k - u).abs() <= slack).unwrap_or(u);
+        let existing = work.knots.iter().filter(|k| **k == u).count();
         for _ in existing..self.degree {
             let before_len = work.knots.len();
             work.insert_knot(u);
@@ -616,7 +621,7 @@ impl NurbsCurve {
         let cut = work
             .knots
             .iter()
-            .rposition(|k| (*k - u).abs() < 1e-12)?;
+            .rposition(|k| *k == u)?;
         let degree = self.degree;
         if cut < degree || cut - degree + 1 > work.control_points.len() {
             return None;
@@ -1614,6 +1619,22 @@ mod tests {
         for i in 0..=10 {
             let f = i as f64 / 10.0;
             assert!(close(left.point_at(f), curve.point_at(f * 0.45), 1e-9));
+        }
+    }
+
+    #[test]
+    fn a_long_curve_is_cut_at_its_own_knots_without_doubled_points() {
+        for size in [1.0, 1.0e3, 1.0e6] {
+            let fit = [[0.0, 0.0], [10.0, 10.0], [20.0, 0.0], [30.0, 10.0]]
+                .map(|p| [p[0] * size, p[1] * size]);
+            let curve =
+                NurbsCurve::interpolate(&fit, None, None, Parameterization::Chord).unwrap();
+            let (from, to) = (curve.parameter_at(fit[1]), curve.parameter_at(fit[2]));
+            let middle = curve.trimmed(from, to).expect("the middle part");
+            let first = curve.trimmed(0.0, from).expect("the first part");
+            for part in [first, middle] {
+                assert_eq!(part.control_points().len(), 4, "size {size}");
+            }
         }
     }
 

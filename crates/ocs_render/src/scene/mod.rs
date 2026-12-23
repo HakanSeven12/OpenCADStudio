@@ -14413,6 +14413,21 @@ impl Scene {
         )
     }
 
+    /// The objects drawn by mesh edges that pass within `reach` of a plan
+    /// point, each with its distance: what a click there would find in plan.
+    pub fn mesh_edges_near_xy(&self, point: glam::DVec2, reach: f64) -> Vec<(f64, Handle)> {
+        self.interaction_meshes_arc()
+            .iter()
+            .filter_map(|set| {
+                let handle = set.entity_handle()?;
+                let (edges, edges_low) = set.geometry_edges();
+                let distance =
+                    pick::hit_test::mesh_edge_plan_distance((handle, edges, edges_low, set.instance_transform), point)?;
+                (distance <= reach).then_some((distance, handle))
+            })
+            .collect()
+    }
+
     pub fn solid_edge_hover_hit(
         &self,
         cursor: iced::Point,

@@ -1480,11 +1480,33 @@ impl OpenCADStudio {
         }
     }
 
+    /// Whether a clicked grip at `grip` still holds the pointer: it does until
+    /// the pointer first goes past the distance that hovers a grip. The hold
+    /// is then over, so a short stretch can still be placed on the way back.
+    pub(super) fn grip_still_held(
+        &mut self,
+        pointer: iced::Point,
+        grip: glam::DVec3,
+        view_rot: glam::Mat4,
+        eye: glam::DVec3,
+        bounds: iced::Rectangle,
+    ) -> bool {
+        let ndc = view_rot.project_point3((grip - eye).as_vec3());
+        let at = iced::Point::new(
+            (ndc.x + 1.0) * 0.5 * bounds.width,
+            (1.0 - ndc.y) * 0.5 * bounds.height,
+        );
+        self.grip_edit.grip_held &=
+            pointer.distance(at) <= crate::scene::pick::grip::GRIP_THRESHOLD_PX;
+        self.grip_edit.grip_held
+    }
+
     /// Start the drag of `edit`, picked up by a press at `press`.
     pub(in crate::app) fn engage_grip(&mut self, i: usize, edit: GripEdit, press: iced::Point) {
         self.tabs[i].active_grip = Some(edit);
         self.grip_edit.grip_ctrl_cycle = None;
         self.grip_edit.grip_engage_press = Some(press);
+        self.grip_edit.grip_held = true;
         self.grip_edit.grip_hover = None;
         self.grip_edit.grip_popup = None;
         self.tabs[i]

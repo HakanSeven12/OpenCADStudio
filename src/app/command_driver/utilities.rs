@@ -2830,13 +2830,10 @@ impl OpenCADStudio {
                 .as_ref()
                 .is_some_and(|command| command.entity_pick_options().is_some_and(|c| c.entity_pick_accepts_last()));
         if last {
-            // Highest handle among the selectable wires of the current space:
-            // the most recently created object, as the selection's Last.
-            let handle = self.tabs[i]
-                .scene
-                .whole_hit_test_wires()
-                .handles()
-                .max_by_key(|h| h.value())
+            // The object the selection's Last finds, hatches included.
+            let handle = self
+                .resolve_selection_keyword_handles(i, "L")
+                .and_then(|found| found.first().copied())
                 .unwrap_or(Handle::NULL);
             self.push_ucs_to_cmd(i);
             return Some(self.feed_command(StepInput::EntityPick(handle, glam::DVec3::ZERO)));

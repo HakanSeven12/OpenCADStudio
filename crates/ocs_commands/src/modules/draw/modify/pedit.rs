@@ -503,6 +503,14 @@ impl CadCommand for PeditCommand {
         matches!(self.mode, Mode::PickTarget)
     }
 
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
     fn on_entity_pick(&mut self, handle: Handle, _pt: DVec3) -> CmdResult {
         if handle.is_null() {
             return CmdResult::NeedPoint;
@@ -1093,6 +1101,12 @@ impl CadCommand for PeditCommand {
 
     fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
         Some(self)
+    }
+}
+
+impl crate::command::EntityPickOptions for PeditCommand {
+    fn entity_pick_accepts_last(&self) -> bool {
+        matches!(self.mode, Mode::PickTarget)
     }
 }
 

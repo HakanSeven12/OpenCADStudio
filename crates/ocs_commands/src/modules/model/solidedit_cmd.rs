@@ -413,6 +413,10 @@ impl CadCommand for SolidEditCommand {
                     self.picks.push(FacePick::All);
                     CmdResult::NeedPoint
                 }
+                // ALL takes every face of the solid a first pick names.
+                "ALL" if !self.edges() => {
+                    CmdResult::ReportError(crate::t!("Select a 3D solid.").into_owned())
+                }
                 _ => CmdResult::NeedPoint,
             },
             Step::Height => match Self::number(value) {

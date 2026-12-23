@@ -3021,9 +3021,35 @@ fn spatial_pick_distance(entity: &document::EntityType, point: glam::DVec3) -> O
     Some(glam::DVec3::from_array(planar.plane.point_at(nearest.point)).distance(point))
 }
 
-/// The dimension whose drawn lines or text a typed coordinate lands on. A
-/// dimension has no curve of its own; it answers by what it draws.
-fn dimension_at_typed_point(
+/// Whether an object has no plan curve or extent for [`entity_at_typed_point`]
+/// to measure, and so answers a typed coordinate by what it draws.
+fn picked_by_drawn_lines(entity: &document::EntityType) -> bool {
+    use document::EntityType as E;
+    matches!(
+        entity,
+        E::Dimension(_)
+            | E::Solid3D(_)
+            | E::Region(_)
+            | E::Body(_)
+            | E::Surface(_)
+            | E::Mesh(_)
+            | E::PolyfaceMesh(_)
+            | E::PolygonMesh(_)
+            | E::Solid(_)
+            | E::Face3D(_)
+            | E::MLine(_)
+            | E::Leader(_)
+            | E::Table(_)
+            | E::Tolerance(_)
+            | E::Wipeout(_)
+            | E::RasterImage(_)
+    )
+}
+
+/// The dimension, solid, region, face, multiline, table or other object
+/// without a curve of its own whose drawn lines, fill or text a typed
+/// coordinate lands on.
+fn drawn_object_at_typed_point(
     scene: &crate::scene::Scene,
     owner: Handle,
     point: glam::DVec3,
@@ -3032,7 +3058,7 @@ fn dimension_at_typed_point(
 ) -> Option<Handle> {
     let document = &scene.session.document;
     let is_target = |entity: &document::EntityType| {
-        matches!(entity, document::EntityType::Dimension(_))
+        picked_by_drawn_lines(entity)
             && entity.common().owner_handle == owner
             && keep.is_none_or(|keep| keep(entity))
     };
@@ -3105,6 +3131,13 @@ fn dimension_at_typed_point(
             if distance <= tolerance && nearest.is_none_or(|(best, _)| distance <= best) {
                 nearest = Some((distance, handle));
             }
+        }
+    }
+    // Solids, regions and meshes draw by their edges, which are kept apart from
+    // the wires.
+    for (distance, handle) in scene.mesh_edges_near_xy(p, tolerance) {
+        if document.get_entity(handle).is_some_and(is_target) && nearest.is_none_or(|(best, _)| distance <= best) {
+            nearest = Some((distance, handle));
         }
     }
     nearest.map(|(_, handle)| handle)

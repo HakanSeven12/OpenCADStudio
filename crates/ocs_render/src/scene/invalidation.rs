@@ -754,6 +754,16 @@ impl Scene {
     /// text changed. Returns the number of hosts whose text changed and the
     /// number of fields the hosts hold.
     pub fn update_fields(&mut self, event: i32, hosts: Option<&[Handle]>) -> (usize, usize) {
+        // A regeneration also reads each reference's visibility state into
+        // the attribute fields that show it (#4965).
+        if event & 16 != 0 {
+            let shown = crate::scene::block_actions::instance::refresh_all_visibility_fields(
+                &mut self.session.document,
+            );
+            if !shown.is_empty() {
+                self.bump_text_hosts(&shown);
+            }
+        }
         let (changed, found) =
             crate::entities::field::update_fields(&mut self.session.document, event, hosts);
         if !changed.is_empty() {

@@ -1097,6 +1097,11 @@ impl OpenCADStudio {
                 // units the reference was authored in.
                 let (display_name, definition, _) =
                     crate::app::control::block_ops::resolve_effective_block(doc, ins);
+                // The attributes group under the same name (#4965).
+                let generated = format!("Block:{}", ins.block_name);
+                for section in sections.iter_mut().filter(|s| s.title == generated) {
+                    section.title = format!("Block:{display_name}");
+                }
                 let src = definition
                     .and_then(|handle| {
                         doc.block_records

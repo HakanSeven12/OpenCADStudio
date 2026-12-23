@@ -392,6 +392,7 @@ pub fn update_attribute_visibility(doc: &mut Document, insert: Handle, index: us
             Some((def.tag.clone(), !state.visible_blocks.contains(h)))
         })
         .collect::<Vec<_>>();
+    let (node, name) = (parameter.eval_node_id, state.name.clone());
     if let Some(EntityType::Insert(reference)) = doc.get_entity_mut(insert) {
         for attr in &mut reference.attributes {
             if let Some(i) = flags
@@ -402,6 +403,133 @@ pub fn update_attribute_visibility(doc: &mut Document, insert: Handle, index: us
             }
         }
     }
+    refresh_visibility_fields(doc, insert, node, &name);
+}
+
+/// Every reference whose attribute shows its visibility state through a
+/// field, read again: a regeneration brings such text up to date, as it does
+/// for drawings saved while it was stale.
+pub fn refresh_all_visibility_fields(doc: &mut Document) -> Vec<Handle> {
+    let mut changed = Vec::new();
+    if !doc.fields.values().any(|f| f.code.contains(".VisibilityState")) {
+        return changed;
+    }
+    let inserts: Vec<Handle> = doc
+        .entities()
+        .filter_map(|e| match e {
+            EntityType::Insert(i) if !i.attributes.is_empty() => Some(i.common.handle),
+            _ => None,
+        })
+        .collect();
+    for insert in inserts {
+        let Some(def) = definition(doc, insert) else {
+            continue;
+        };
+        let Some(index) = super::representation::visibility_state(doc, doc, def, insert) else {
+            continue;
+        };
+        let Some((_, parameter)) = doc.dynamic_visibility_for_insert(insert) else {
+            continue;
+        };
+        let Some(state) = parameter.states.get(index) else {
+            continue;
+        };
+        let (node, name) = (parameter.eval_node_id, state.name.clone());
+        changed.extend(refresh_visibility_fields(doc, insert, node, &name));
+    }
+    changed
+}
+
+/// An attribute whose field shows the reference's visibility state
+/// (`Object(…).Parameter(<node>).VisibilityState`) reads the state the
+/// reference is in now, as soon as it changes (#4965).
+fn refresh_visibility_fields(
+    doc: &mut Document,
+    insert: Handle,
+    node: i32,
+    name: &str,
+) -> Vec<Handle> {
+    let mut changed = Vec::new();
+    let Some(EntityType::Insert(reference)) = doc.get_entity(insert) else {
+        return changed;
+    };
+    let hosts: Vec<Handle> = reference.attributes.iter().map(|a| a.common.handle).collect();
+    let property = format!(".Parameter({node}).VisibilityState");
+    // The attribute a `_text` container belongs to: up its owner chain
+    // (field, ACAD_FIELD dictionary, extension dictionary, attribute).
+    let host_of = |doc: &Document, mut h: Handle| {
+        for _ in 0..6 {
+            h = match (doc.fields.get(&h), doc.objects.get(&h)) {
+                (Some(field), _) => field.owner,
+                (None, Some(ObjectType::Dictionary(d))) => d.owner,
+                _ => return None,
+            };
+            if hosts.contains(&h) {
+                return Some(h);
+            }
+        }
+        None
+    };
+    let mut updates = Vec::new();
+    for container in doc.fields.values().filter(|f| f.evaluator == "_text") {
+        let Some(host) = host_of(doc, container.handle) else {
+            continue;
+        };
+        let mut kids: Vec<_> = doc
+            .fields
+            .values()
+            .filter(|f| f.owner == container.handle)
+            .collect();
+        kids.sort_by_key(|f| u64::from(f.handle));
+        let mut text = container.code.clone();
+        let mut state_fields = Vec::new();
+        for (index, kid) in kids.iter().enumerate() {
+            let shows_state = kid.code.contains(&property)
+                && (kid.objects.contains(&insert) || kid.code.contains("?BlockRefId"));
+            let shown = if shows_state {
+                state_fields.push(kid.handle);
+                name.to_string()
+            } else {
+                match doc.objects.get(&kid.handle) {
+                    Some(ObjectType::Field(f)) if !f.value.display().is_empty() => {
+                        f.value.display().to_string()
+                    }
+                    Some(ObjectType::Field(f)) => f.value_string.clone(),
+                    _ => String::new(),
+                }
+            };
+            text = text.replace(&format!("%<\\_FldIdx {index}>%"), &shown);
+        }
+        if !state_fields.is_empty() {
+            updates.push((host, text, state_fields));
+        }
+    }
+    for (host, text, state_fields) in updates {
+        for field in state_fields {
+            if let Some(ObjectType::Field(f)) = doc.objects.get_mut(&field) {
+                f.value.text = name.to_string();
+                f.value.formatted_value = name.to_string();
+                f.value_string = name.to_string();
+                f.value_string_length = name.encode_utf16().count() as i32;
+            }
+        }
+        if let Some(EntityType::Insert(reference)) = doc.get_entity_mut(insert) {
+            if let Some(attribute) = reference
+                .attributes
+                .iter_mut()
+                .find(|a| a.common.handle == host)
+            {
+                if attribute.value != text {
+                    changed.push(host);
+                }
+                attribute.value = text.clone();
+            }
+        }
+        if let Some(EntityType::AttributeEntity(stored)) = doc.get_entity_mut(host) {
+            stored.value = text;
+        }
+    }
+    changed
 }
 
 /// Whether the reference's visibility state shows a parameter. States saved
@@ -1476,6 +1604,7 @@ fn evaluate_input(
     input: Value,
     requested: Option<ParameterFrame>,
 ) -> Result<Option<Document>, &'static str> {
+    let _texts = super::ReferenceTexts::enter(doc, insert);
     let def =
         definition(doc, insert).ok_or("Select a uniformly scaled dynamic block reference.")?;
     if let Some(plan) = super::flip_graph::Plan::new(doc, def) {
@@ -2273,6 +2402,7 @@ pub fn refresh_after_edit(
         Vec::new()
     };
     for insert in inserts {
+        let _texts = super::ReferenceTexts::enter(&staged, insert);
         let mut evaluated = staged.clone();
         let parameters = all_parameters(&staged, def);
         let mut frames = load_frames(&staged, &mut evaluated, insert, &parameters)?;

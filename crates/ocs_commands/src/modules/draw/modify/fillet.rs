@@ -1956,6 +1956,13 @@ fn trim_line_to_point(line: &LineEnt, isect: [f64; 2], click: [f64; 2]) -> Optio
 
 // ── Chamfer ────────────────────────────────────────────────────────────────
 
+/// The picked object cannot be used: says so and asks again.
+fn not_filleted() -> CmdResult {
+    CmdResult::ReportError(
+        t!("Select a line, an arc, a circle, a curve or a 2D polyline.").into_owned(),
+    )
+}
+
 fn lines_parallel(l1: &LineEnt, l2: &LineEnt) -> bool {
     let (_, _, u1, _) = line_geom(l1);
     let (_, _, u2, _) = line_geom(l2);
@@ -2376,7 +2383,7 @@ impl CadCommand for FilletCommand {
                     });
 
                 let Some(poly) = poly else {
-                    return CmdResult::NeedPoint;
+                    return CmdResult::ReportError(t!("Select a 2D polyline.").into_owned());
                 };
 
                 let Some(result) = fillet_entire_lwpolyline(&poly, self.radius) else {
@@ -2403,7 +2410,7 @@ impl CadCommand for FilletCommand {
                     };
                     CmdResult::NeedPoint
                 } else {
-                    CmdResult::NeedPoint
+                    not_filleted()
                 }
             }
             FilletStep::Second { h1, e1, click1 } => {
@@ -2497,7 +2504,7 @@ impl CadCommand for FilletCommand {
                         None => CmdResult::ReportError(t!("Radius is too large.").into_owned()),
                     }
                 } else {
-                    CmdResult::NeedPoint
+                    not_filleted()
                 }
             }
         }

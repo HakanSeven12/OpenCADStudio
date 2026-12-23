@@ -189,7 +189,7 @@ impl CadCommand for BlendCommand {
             BlendStep::First => {
                 let Some(endpoint) = self.entity(handle).and_then(|e| endpoint_frame(e, click))
                 else {
-                    return CmdResult::NeedPoint;
+                    return not_blended();
                 };
                 self.step = BlendStep::Second { handle, endpoint };
                 CmdResult::NeedPoint
@@ -201,7 +201,7 @@ impl CadCommand for BlendCommand {
                 .blend_for(first_handle, first, handle, click)
                 .map(EntityType::Spline)
                 .map(|v0| CmdResult::Edit(DocumentEdit::CommitAndExit(v0)))
-                .unwrap_or(CmdResult::NeedPoint),
+                .unwrap_or_else(not_blended),
             BlendStep::Continuity { .. } => CmdResult::NeedPoint,
         }
     }
@@ -348,6 +348,13 @@ fn endpoint_speed(chord: f64, curvature: f64) -> f64 {
     } else {
         chord.min((2.0 * chord / curvature).sqrt())
     }
+}
+
+/// The picked object cannot be used: says so and asks again.
+fn not_blended() -> CmdResult {
+    CmdResult::ReportError(
+        t!("No open end to blend there. Select a line, an arc or an open curve.").into_owned(),
+    )
 }
 
 fn endpoint_frame(entity: &EntityType, click: DVec3) -> Option<EndpointFrame> {

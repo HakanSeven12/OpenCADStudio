@@ -510,7 +510,9 @@ impl CadCommand for PeditCommand {
         match &mut self.mode {
             Mode::PickTarget => {
                 let Some(info) = self.info.get(&handle.value()).copied() else {
-                    return CmdResult::NeedPoint;
+                    return CmdResult::ReportError(
+                        t!("Select a polyline, a line or an arc.").into_owned(),
+                    );
                 };
                 if info.is_poly {
                     self.target = Some(handle);

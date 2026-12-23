@@ -568,8 +568,13 @@ impl CadCommand for DimBaselineCommand {
         let Some(entity) = self.injected.take() else {
             return CmdResult::NeedPoint;
         };
-        let _ = self.install_base(&entity, Some(point));
-        CmdResult::NeedPoint
+        if self.install_base(&entity, Some(point)) {
+            CmdResult::NeedPoint
+        } else {
+            CmdResult::ReportError(
+                crate::t!("Select a linear, aligned, angular or ordinate dimension.").into_owned(),
+            )
+        }
     }
 
     fn on_point(&mut self, point: DVec3) -> CmdResult {

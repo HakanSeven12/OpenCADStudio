@@ -116,8 +116,13 @@ impl<const MEASURE: bool> CadCommand for CurveMarkerCommand<MEASURE> {
     }
 
     fn on_entity_pick(&mut self, handle: Handle, point: DVec3) -> CmdResult {
-        if handle.is_null() || !self.valid_pick {
+        if handle.is_null() {
             return CmdResult::NeedPoint;
+        }
+        if !self.valid_pick {
+            return CmdResult::ReportError(
+                crate::t!("That object has no length to mark. Select a line or a curve.").into_owned(),
+            );
         }
         self.target = Some(handle);
         self.pick_point = point;

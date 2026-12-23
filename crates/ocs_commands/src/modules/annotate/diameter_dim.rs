@@ -237,7 +237,9 @@ impl CadCommand for DiameterDimensionCommand {
             &entity,
             Vector3::new(point.x, point.y, point.z),
         ) else {
-            return CmdResult::NeedPoint;
+            return CmdResult::ReportError(
+                t!("Select an arc, a circle or a polyline arc segment.").into_owned(),
+            );
         };
         if !source.radius.is_finite() || source.radius <= 1e-12 {
             return CmdResult::NeedPoint;

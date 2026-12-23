@@ -517,8 +517,11 @@ impl CadCommand for SplineditCommand {
         matches!(self.step, Step::SelectSpline)
     }
     fn on_entity_pick(&mut self, handle: document::Handle, _pt: DVec3) -> CmdResult {
-        if handle.is_null() || self.spline.is_none() {
+        if handle.is_null() {
             return CmdResult::NeedPoint;
+        }
+        if self.spline.is_none() {
+            return CmdResult::ReportError(crate::t!("Select a spline.").into_owned());
         }
         self.handle = handle;
         self.step = Step::Options;

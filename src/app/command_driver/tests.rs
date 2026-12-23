@@ -2,6 +2,10 @@
 #[path = "trim_hatch_tests.rs"]
 mod trim_hatch_tests;
 
+#[cfg(test)]
+#[path = "unsuitable_pick_tests.rs"]
+mod unsuitable_pick_tests;
+
 use super::*;
 use crate::ui::window::block_definition::BlockDefMsg;
 

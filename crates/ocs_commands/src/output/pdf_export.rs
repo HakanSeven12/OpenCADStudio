@@ -2246,7 +2246,7 @@ fn append_pdf_page(
                 };
                 physical / pen_divisor
             };
-            if last_lw.map(|l| (l - lw_pt).abs() > 0.01).unwrap_or(true) {
+            if last_lw.is_none_or(|last| pen_differs(last, lw_pt)) {
                 ops.push(Op::SetOutlineThickness { pt: Pt(lw_pt) });
                 last_lw = Some(lw_pt);
             }
@@ -2379,7 +2379,7 @@ fn append_pdf_page(
                 for piece in crate::output::plot::taper_pieces(wire, page_h) {
                     match piece {
                         crate::output::plot::TaperPiece::Line(a, b) => {
-                            if last_lw.is_none_or(|l| (l - thin).abs() > 0.01) {
+                            if last_lw.is_none_or(|last| pen_differs(last, thin)) {
                                 ops.push(Op::SetOutlineThickness { pt: Pt(thin) });
                                 last_lw = Some(thin);
                             }
@@ -2785,6 +2785,13 @@ fn flush_stroke(
             is_closed: closed,
         },
     });
+}
+
+/// Whether a pen of `next` needs its own width in the page after one of
+/// `last`. Both are divided by the plot scale, so a drawing in metres has pens
+/// of a few hundredths: only their ratio tells them apart.
+fn pen_differs(last: f32, next: f32) -> bool {
+    (last - next).abs() > 0.01 * last.max(next)
 }
 
 /// The stroked rectangle a path of four axis-aligned edges back to its start
@@ -5393,6 +5400,32 @@ mod tests {
             (styled[1] / styled[0] - 3.0).abs() < 0.1,
             "weight hierarchy matches the unstyled plot: {styled:?}"
         );
+    }
+
+    #[test]
+    fn a_drawing_in_metres_keeps_the_pens_of_its_objects_apart() {
+        // 1:20 in metres enlarges the drawing 50 times, so pens of 0.9 pt and
+        // 1.2 pt are written as 0.018 and 0.024.
+        let wire = |px: f32, y: f32| {
+            let mut wire = PlotWire {
+                wire: WireModel::solid(
+                    "test".into(),
+                    vec![[0.0, y, 0.0], [2.0, y, 0.0]],
+                    [1.0, 0.0, 0.0, 1.0],
+                    false,
+                ),
+                draw_depth: 0.0,
+            };
+            wire.wire.line_weight_px = px;
+            wire
+        };
+        let mut page = test_page(vec![wire(1.2, 1.0), wire(1.6, 2.0)]);
+        page.scale = 50.0;
+        let text = pdf_stream_text(&render_pdf_bytes(&[page], None).unwrap());
+        let mut widths = stroke_widths(&text);
+        widths.retain(|w| *w > 0.0 && *w < 0.1);
+        assert_eq!(widths.len(), 2, "one pen for each line: {widths:?}");
+        assert!((widths[1] / widths[0] - 1.6 / 1.2).abs() < 0.01, "{widths:?}");
     }
 
     // Build a WireModel carrying the SDF glyph quads for `text` in the embedded

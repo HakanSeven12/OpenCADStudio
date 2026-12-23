@@ -239,11 +239,7 @@ impl OpenCADStudio {
                     })
                     .unwrap_or_else(|| "Global".to_string()),
             };
-            let mut options = vec![
-                "ByLayer".to_string(),
-                "ByBlock".to_string(),
-                "Global".to_string(),
-            ];
+            let mut options = crate::scene::creation_style::material_options(doc);
             if !options.contains(&selected) && !selected.is_empty() {
                 options.push(selected.clone());
             }
@@ -2773,19 +2769,7 @@ impl OpenCADStudio {
                     } else {
                         "ByLayer".to_string()
                     };
-                    let material = if header.current_material_handle.is_null() {
-                        "ByLayer".to_string()
-                    } else {
-                        doc.objects
-                            .get(&header.current_material_handle)
-                            .and_then(|object| match object {
-                                document::objects::ObjectType::Material(material) => {
-                                    Some(material.name.clone())
-                                }
-                                _ => None,
-                            })
-                            .unwrap_or_else(|| "ByLayer".to_string())
-                    };
+                    let material = crate::scene::creation_style::current_material_label(doc);
                     let plot_style = if header.plotstyle_mode {
                         "ByColor"
                     } else {
@@ -2948,17 +2932,7 @@ impl OpenCADStudio {
                                 field: "material",
                                 value: PropValue::Choice {
                                     selected: material.clone(),
-                                    options: {
-                                        let mut opts = vec![
-                                            "ByLayer".to_string(),
-                                            "ByBlock".to_string(),
-                                            "Global".to_string(),
-                                        ];
-                                        if !opts.contains(&material) && !material.is_empty() {
-                                            opts.push(material.clone());
-                                        }
-                                        opts
-                                    },
+                                    options: crate::scene::creation_style::material_options(doc),
                                 },
                             }],
                         },

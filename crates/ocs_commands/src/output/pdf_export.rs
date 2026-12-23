@@ -4425,6 +4425,7 @@ fn renumber_glyphs(
 /// so one em (`units_per_em` font units) spans `k · units_per_em` 9-units.
 /// With `Tf` size 1 a text-space unit is one em, which this matrix carries to
 /// sheet points under the page's CTM — the same space the wire pass draws in.
+/// An outline scaled and moved along the line takes the glyph with it.
 #[allow(clippy::too_many_arguments)]
 fn glyph_text_matrix(
     source: &crate::scene::text::ttf_glyph::GlyphSource,
@@ -4441,16 +4442,17 @@ fn glyph_text_matrix(
     // World displacement per 9-unit along the glyph's x and y axes.
     let ex = [(br[0] - bl[0]) / sx, (br[1] - bl[1]) / sx];
     let ey = [(tl[0] - bl[0]) / sy, (tl[1] - bl[1]) / sy];
+    let [along, shift] = source.along.map(f64::from);
     // Glyph origin (9-unit 0,0 = pen position on the baseline) in world space.
-    let (px, py) = (pmin[0] as f64, pmin[1] as f64);
+    let (px, py) = (pmin[0] as f64 - shift, pmin[1] as f64);
     let origin = [
         bl[0] - px * ex[0] - py * ey[0],
         bl[1] - px * ex[1] - py * ey[1],
     ];
     let pt = MM_TO_PT as f64;
     [
-        (ex[0] * em * pt) as f32,
-        (ex[1] * em * pt) as f32,
+        (ex[0] * along * em * pt) as f32,
+        (ex[1] * along * em * pt) as f32,
         (ey[0] * em * pt) as f32,
         (ey[1] * em * pt) as f32,
         ((origin[0] + ox) * pt) as f32,
@@ -6095,6 +6097,32 @@ mod tests {
             "outside run must be culled by the clip"
         );
     }
+    /// A letter that takes the room of another font's is scaled and moved along
+    /// the line, and so is the one embedded in its place.
+    #[test]
+    fn an_embedded_glyph_moves_with_its_outline() {
+        use crate::scene::text::ttf_glyph::{FontBlob, GlyphSource};
+        let blob = FontBlob { data: Vec::new(), index: 0, id: (0, 0, 0) };
+        let source = GlyphSource {
+            font: std::sync::Arc::new(blob),
+            gid: 1,
+            k: 0.01,
+            units_per_em: 1000,
+            along: [0.5, 2.0],
+        };
+        // The tile of the outline starts at (3, 1) and is 4 units by 10.
+        let (bl, br, tl) = ([100.0, 50.0], [104.0, 50.0], [100.0, 60.0]);
+        let m = glyph_text_matrix(&source, [3.0, 1.0], [4.0, 10.0], bl, br, tl, 0.0, 0.0);
+        for [x, y] in [[0.0_f32, 0.0], [400.0, 700.0]] {
+            let drawn = [100.0 + x * 0.01 * 0.5 + 2.0 - 3.0, 50.0 + y * 0.01 - 1.0];
+            let [x, y] = [x / 1000.0, y / 1000.0];
+            let embedded = [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+            for (a, b) in embedded.iter().zip(drawn) {
+                assert!((a - b * MM_TO_PT).abs() < 1e-2, "{embedded:?} for {drawn:?} mm");
+            }
+        }
+    }
+
     // A filled TrueType glyph exports as text in an embedded subset of its
     // face — not as its tessellated outline, which for a CJK face is hundreds
     // of triangles per glyph (a 28-sheet DFKai-SB set came out at 320 MB).

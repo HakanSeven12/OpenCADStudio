@@ -7,6 +7,7 @@ pub mod font_face;
 pub mod font_name;
 pub mod font_repo;
 pub mod glyph_quads;
+pub mod known_fonts;
 pub mod lff;
 pub mod sdf_atlas;
 pub mod shape_files;

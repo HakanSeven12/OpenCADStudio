@@ -3,16 +3,16 @@
 //! A text style and the `\f` and `\F` codes of an MTEXT name a font in one of
 //! two ways. A typeface (`Arial`) is the installed family of that very name. A
 //! font file (`romans`, `arial.ttf`) is an SHX file first, then an installed
-//! TrueType file. Text whose font is nowhere draws in `simplex.shx` (see
-//! [`Face::resolve`]), not in a font of a similar name. (Measured with some
-//! nine hundred names, each in a drawing of its own.)
+//! TrueType file; never a font of a similar name. (Measured with some nine
+//! hundred names, each in a drawing of its own.) [`Face::resolve`] tells what
+//! draws for a font that is nowhere.
 
 use std::path::{Path, PathBuf};
 
 use document::Document;
 
 use super::font_face::Face;
-use super::{font_repo, lff, shx, sysfont};
+use super::{font_repo, known_fonts, lff, shx, sysfont};
 
 /// The TrueType files that took the place of the PostScript fonts of older
 /// drawings, by the name of those fonts without the `_` that fill it up to
@@ -66,9 +66,9 @@ impl FontFiles {
             Some(family) if family.eq_ignore_ascii_case(name) => Some(family),
             // The stroke font of a family that is not installed stands in.
             _ if lff::is_builtin(stem(name)) => None,
-            _ => sysfont::family_for_reference_at(name, self.folder.as_deref()),
+            _ => self.installed(name),
         };
-        family.map_or_else(|| stem(name).to_string(), true_type)
+        true_type(family.unwrap_or_else(|| stem(name).to_string()))
     }
 
     /// The font, as [`Face::resolve`] takes it, of the font file `name`.
@@ -85,8 +85,10 @@ impl FontFiles {
         if !is_true_type(name) && lff::is_builtin(stem(name)) {
             return stem(name).to_string();
         }
-        self.true_type_file(name)
-            .map_or_else(|| stem(name).to_string(), true_type)
+        self.true_type_file(name).map_or_else(
+            || stem(postscript(name).unwrap_or(name)).to_string(),
+            true_type,
+        )
     }
 
     /// The installed family of the TrueType font file `name`, which may leave
@@ -103,7 +105,14 @@ impl FontFiles {
                 return Some(family);
             }
         }
+        self.installed(name)
+    }
+
+    /// The installed family that a typeface or a font file names, but not one
+    /// that only looks like it: [`Face::resolve`] knows that one by the name.
+    fn installed(&self, name: &str) -> Option<String> {
         sysfont::family_for_reference_at(name, self.folder.as_deref())
+            .filter(|_| !sysfont::is_look_alike(name) || sysfont::family_for_file(name).is_some())
     }
 
     /// `font` paired with the big font file `big`, which supplies the
@@ -144,11 +153,11 @@ impl FontFiles {
     }
 }
 
-/// An installed `family` told from the embedded stroke font of its name:
-/// `RomanS` is the family of `romans__.ttf` too, and a name that led to the
-/// TrueType face means that one. An empty style suffix tells them apart.
+/// A `family` told from the stroke font of its name: `RomanS` is the family of
+/// `romans__.ttf` too, and a name that means the TrueType face means that one.
+/// An empty style suffix tells them apart.
 fn true_type(family: String) -> String {
-    if lff::is_builtin(&family) {
+    if lff::is_builtin(&family) || known_fonts::shx(&family).is_some() {
         format!("{family}{}", sysfont::STYLE_SEP)
     } else {
         family
@@ -251,6 +260,17 @@ mod tests {
         assert_eq!(files.typeface(&whole[..31]), whole);
         for name in [&whole[..30], &whole[..32]] {
             assert_eq!(files.typeface(name), name);
+        }
+    }
+
+    /// A typeface that is not here is not the stroke font of its name.
+    #[test]
+    fn a_typeface_is_told_from_the_stroke_font_of_its_name() {
+        let files = FontFiles::default();
+        for name in ["RomanS", "GENISO"] {
+            let (typeface, file) = (files.typeface(name), files.file(&format!("{name}.shx")));
+            assert!(Face::resolve(&typeface).is_typeface(), "{typeface}");
+            assert!(!Face::resolve(&file).is_typeface(), "{file}");
         }
     }
 

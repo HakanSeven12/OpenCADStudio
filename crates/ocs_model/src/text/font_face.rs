@@ -5,13 +5,17 @@
 //
 // Dispatch rule: a name that matches an embedded LFF font wins (so DXF stroke
 // fonts like `txt`/`romans` keep rendering as before); otherwise, if it matches
-// an installed system family, the TrueType path is used; otherwise the text
-// draws in `simplex.shx`. `font_name` tells which name a drawing means.
+// an installed system family, the TrueType path is used; otherwise a font like
+// it draws, or `simplex.shx`, with each letter in the room it has in the missing
+// font (see `known_fonts`). `font_name` tells which name a drawing means.
 
 use std::borrow::Cow;
 use std::ops::Deref;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
 
+use rustc_hash::FxHashMap;
+
+use crate::text::known_fonts::{self, KnownFont};
 use crate::text::lff::{self, Glyph};
 use crate::text::{font_repo, shx, sysfont, ttf_glyph, web_font};
 
@@ -57,6 +61,21 @@ pub enum Face {
         /// Absolute path of the `AutoCAD-86 bigfont 1.0` file.
         big: String,
     },
+    /// A font this computer does not have, in the letters of another one.
+    Fitted(Arc<Fitted>),
+}
+
+/// The letters of `drawn` in place of those of a `font` that is not here: each
+/// takes the room it has in that one, so that lines keep their length.
+pub struct Fitted {
+    name: String,
+    font: KnownFont,
+    drawn: Face,
+    /// The scale most of its letters take, for outlines.
+    usual: Option<f32>,
+    /// It asks for an italic, and strokes draw for it.
+    leans: bool,
+    glyphs: Mutex<FxHashMap<char, Option<Arc<Glyph>>>>,
 }
 
 /// Separator between a style's primary font name and its big-font path in
@@ -114,6 +133,97 @@ fn big_font_glyph(primary: &Face, big: &str, ch: char) -> Option<Arc<Glyph>> {
     shx::bigfont_glyph(big, ch)
 }
 
+/// Those in use, by the name of the font.
+fn fitted_faces() -> &'static Mutex<FxHashMap<String, Arc<Fitted>>> {
+    static FACES: OnceLock<Mutex<FxHashMap<String, Arc<Fitted>>>> = OnceLock::new();
+    FACES.get_or_init(Default::default)
+}
+
+/// Forgets what draws for the fonts that are not here, for others may have
+/// come.
+pub fn clear_fitted_faces() {
+    fitted_faces().lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
+/// Typefaces whose lines are as thin as strokes.
+const THIN: &[&str] = &["CityBlueprint", "CountryBlueprint", "TechnicLite"];
+
+/// Whether the name of a typeface tells of heavy letters: Arial Black,
+/// TechnicBold, Swis721 BlkCn BT.
+fn is_heavy(name: &str) -> bool {
+    name.to_lowercase().split(' ').any(|word| {
+        matches!(word, "black" | "demi" | "heavy" | "impact")
+            || word.ends_with("bold")
+            || word.starts_with("blk")
+    })
+}
+
+/// The scale that most letters of `drawn` take in the room of `font`; `None`
+/// for strokes, whose pen does not scale.
+fn usual_scale(drawn: &Face, font: KnownFont) -> Option<f32> {
+    let letters = "HOno".chars().filter(|_| drawn.is_typeface());
+    let scale = |ch| Some(font.fit(ch, &*drawn.glyph(ch)?, None)?.scale);
+    let mut scales: Vec<f32> = letters.filter_map(scale).collect();
+    scales.sort_by(f32::total_cmp);
+    scales.get(scales.len() / 2).copied()
+}
+
+impl Fitted {
+    fn new(name: &str, font: KnownFont, drawn: Face, italic: bool) -> Self {
+        Self {
+            name: name.to_string(),
+            font,
+            usual: usual_scale(&drawn, font),
+            leans: italic && !drawn.is_typeface(),
+            drawn,
+            glyphs: Mutex::default(),
+        }
+    }
+
+    /// The face the letters come from.
+    pub fn drawn(&self) -> &Face {
+        &self.drawn
+    }
+
+    fn glyph(&self, ch: char) -> Option<Arc<Glyph>> {
+        let glyphs = || self.glyphs.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(hit) = glyphs().get(&ch) {
+            return hit.clone();
+        }
+        let glyph = self.drawn.glyph(ch).map(|glyph| {
+            let own = glyph.advance + self.drawn.spacing_after(ch);
+            // The room is that of a leaning letter, or else of the upright one
+            // that leans.
+            let leans_first = self.leans && self.font.is_italic;
+            let glyph = if leans_first { ttf_glyph::leaning(&glyph) } else { glyph.clone() };
+            let fitted = match self.font.fit(ch, &glyph, self.usual) {
+                Some(fit) => fit.place(&glyph),
+                None => Glyph { advance: own, ..glyph },
+            };
+            let leans_then = self.leans && !leans_first;
+            let fitted = if leans_then { ttf_glyph::leaning(&fitted) } else { fitted };
+            Arc::new(Glyph { advance: fitted.advance - self.letter_spacing(), ..fitted })
+        });
+        glyphs().insert(ch, glyph.clone());
+        glyph
+    }
+
+    /// The part of an advance that tracking scales: in place of an SHX font, that
+    /// of the strokes drawn.
+    fn letter_spacing(&self) -> f32 {
+        if self.font.is_typeface { 0.0 } else { self.drawn.letter_spacing() }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn glyph_source(&self, ch: char) -> Option<ttf_glyph::GlyphSource> {
+        let source = self.drawn.glyph_source(ch).filter(|_| !self.leans)?;
+        Some(match self.font.fit(ch, &*self.drawn.glyph(ch)?, self.usual) {
+            Some(fit) => source.along([fit.scale, fit.shift]),
+            None => source,
+        })
+    }
+}
+
 impl Face {
     /// Resolve a style's font name to a concrete face. Embedded stroke fonts
     /// take priority; only otherwise-unknown names try the system fonts.
@@ -155,23 +265,55 @@ impl Face {
             };
         }
         // An SHX file that does not load still has the stroke font of its name.
-        let stroke_name = font_name.rsplit(['/', '\\']).next().unwrap_or(font_name);
-        let is_builtin = lff::is_builtin(stroke_name);
+        let name = font_name.rsplit(['/', '\\']).next().unwrap_or(font_name);
+        if lff::is_builtin(name) {
+            return Face::Lff(lff::get_font(name));
+        }
         // A missing `.shx` file draws with a stroke substitute, never with a
         // TrueType face of a similar name (measured).
-        if !is_builtin && !lff::is_shx_name(font_name) && sysfont::has_family(font_name) {
-            let canonical =
-                sysfont::canonical_family_name(font_name).unwrap_or_else(|| font_name.to_string());
-            let word = ttf_glyph::space_advance(&canonical);
-            return Face::Ttf {
-                family: canonical,
-                word,
-            };
+        if !lff::is_shx_name(name) && !sysfont::is_look_alike(font_name) {
+            if let Some(family) = sysfont::canonical_family_name(font_name) {
+                return Face::of_family(family);
+            }
         }
-        if is_builtin {
-            return Face::Lff(lff::get_font(stroke_name));
+        Face::stand_in(name)
+    }
+
+    fn of_family(family: String) -> Face {
+        let word = ttf_glyph::space_advance(&family);
+        Face::Ttf { family, word }
+    }
+
+    /// The face of text in a font `name` that is not here: a typeface like it, or
+    /// the built-in strokes of its name, or else `simplex` (measured). Where the
+    /// room of its letters is known they take it.
+    fn stand_in(name: &str) -> Face {
+        let faces = || fitted_faces().lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(face) = faces().get(name) {
+            return Face::Fitted(face.clone());
         }
-        Face::missing()
+        let font = known_fonts::find(name);
+        let (base, bold, italic) = sysfont::split_style(name);
+        let plain = || sysfont::plain_family().filter(|_| font.is_some_and(|font| font.is_typeface));
+        let is_thin = THIN.iter().any(|name| name.eq_ignore_ascii_case(base));
+        let strokes = if is_thin { "simplex" } else { base };
+        let drawn = if lff::is_builtin(strokes) {
+            Face::Lff(lff::get_font(strokes))
+        } else if lff::is_shx_name(name) {
+            Face::missing()
+        } else {
+            let bold = bold || is_heavy(base);
+            let family = sysfont::canonical_family_name(base).or_else(plain);
+            family.map_or_else(Face::missing, |family| {
+                Face::of_family(sysfont::styled_family(&family, bold, italic).unwrap_or(family))
+            })
+        };
+        let Some(font) = font else {
+            return drawn;
+        };
+        let face = Arc::new(Fitted::new(name, font, drawn, italic));
+        faces().insert(name.to_string(), face.clone());
+        Face::Fitted(face)
     }
 
     /// The face of text whose font is nowhere: `simplex.shx`, or else the
@@ -184,12 +326,11 @@ impl Face {
     }
 
     /// Whether this face of `font_name` stands in for a font that is nowhere,
-    /// so that its letters may be wider or narrower. A free twin has the widths
-    /// of its original.
+    /// so that its letters may be wider or narrower.
     pub fn stands_in_for(&self, font_name: &str) -> bool {
         match self {
             Face::Ttf { .. } => false,
-            Face::Lff(_) => true,
+            Face::Lff(_) | Face::Fitted(_) => true,
             Face::Shx { path, .. } => !font_name.starts_with(path.as_str()),
             Face::WithBig { primary, .. } => primary.stands_in_for(font_name),
         }
@@ -201,6 +342,7 @@ impl Face {
     pub fn drawn_name<'a>(&self, font_name: &'a str) -> Cow<'a, str> {
         match self {
             Face::Lff(font) if std::ptr::eq(*font, lff::get_font("simplex")) => "simplex".into(),
+            Face::Fitted(face) if face.name != font_name => face.name.clone().into(),
             Face::Shx { path, code_page, .. } if self.stands_in_for(font_name) => {
                 Self::with_code_page(path, code_page).into()
             }
@@ -240,7 +382,7 @@ impl Face {
     /// provides). The TTF path mirrors this for its single-glyph lookups.
     pub fn glyph(&self, ch: char) -> Option<GlyphRef<'_>> {
         match self {
-            Face::Lff(f) => match f.glyph(ch).or_else(|| lff::get_font("unicode").glyph(ch)) {
+            Face::Lff(f) => match f.drawn(ch) {
                 Some(g) => Some(GlyphRef::Borrowed(g)),
                 None => ttf_glyph::fallback_glyph(ch).map(GlyphRef::Owned),
             },
@@ -257,6 +399,7 @@ impl Face {
                 Some(g) => Some(GlyphRef::Owned(g)),
                 None => primary.glyph(ch),
             },
+            Face::Fitted(face) => face.glyph(ch).map(GlyphRef::Owned),
         }
     }
 
@@ -270,6 +413,8 @@ impl Face {
                 path, code_page, ..
             } => shx::font_char_glyph(path, ch, code_page).map(GlyphRef::Owned),
             Face::WithBig { primary, .. } => primary.own_glyph(ch),
+            Face::Fitted(face) if face.font.tells(ch) => self.glyph(ch),
+            Face::Fitted(face) => face.drawn.own_glyph(ch),
         }
     }
 
@@ -280,7 +425,7 @@ impl Face {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn glyph_source(&self, ch: char) -> Option<ttf_glyph::GlyphSource> {
         match self {
-            Face::Lff(f) => match f.glyph(ch).or_else(|| lff::get_font("unicode").glyph(ch)) {
+            Face::Lff(f) => match f.drawn(ch) {
                 Some(_) => None,
                 None => ttf_glyph::fallback_source(ch),
             },
@@ -304,6 +449,7 @@ impl Face {
                 }
                 primary.glyph_source(ch)
             }
+            Face::Fitted(face) => face.glyph_source(ch),
         }
     }
 
@@ -315,6 +461,7 @@ impl Face {
             Face::Ttf { .. } => 0.0,
             // SHX advances already include the trailing gap by design.
             Face::Shx { .. } => 0.0,
+            Face::Fitted(face) => face.letter_spacing(),
             Face::WithBig { primary, .. } => primary.letter_spacing(),
         }
     }
@@ -326,11 +473,7 @@ impl Face {
     /// by a third of the height per character (#1470).
     pub fn spacing_after(&self, ch: char) -> f32 {
         match self {
-            Face::Lff(f)
-                if f.glyph(ch).is_none() && lff::get_font("unicode").glyph(ch).is_none() =>
-            {
-                0.0
-            }
+            Face::Lff(f) if f.drawn(ch).is_none() => 0.0,
             Face::WithBig { primary, big } => {
                 if big_font_glyph(primary, big, ch).is_some() {
                     0.0
@@ -346,6 +489,9 @@ impl Face {
     /// a fifth of the text height outside a stroke font's letters, along the
     /// line box of a TrueType one, and through the middle (measured).
     pub fn decoration_rows(&self) -> [f32; 3] {
+        if let Face::Fitted(face) = self {
+            return face.drawn.decoration_rows();
+        }
         let [under, over] = self
             .ttf_family()
             .and_then(ttf_glyph::line_metrics)
@@ -359,6 +505,37 @@ impl Face {
             Face::Lff(f) => f.word_spacing,
             Face::Ttf { word, .. } | Face::Shx { word, .. } => *word,
             Face::WithBig { primary, .. } => primary.word_spacing(),
+            Face::Fitted(face) => face.font.space().unwrap_or_else(|| face.drawn.word_spacing()),
+        }
+    }
+
+    /// Whether the letters are those of an SHX font, there or not.
+    pub fn is_shx(&self) -> bool {
+        match self {
+            Face::Shx { .. } => true,
+            Face::Fitted(face) => !face.font.is_typeface,
+            Face::WithBig { primary, .. } => primary.is_shx(),
+            Face::Lff(_) | Face::Ttf { .. } => false,
+        }
+    }
+
+    /// Whether they are those of a TrueType font, there or not.
+    pub fn is_typeface(&self) -> bool {
+        match self {
+            Face::Ttf { .. } => true,
+            Face::Fitted(face) => face.font.is_typeface,
+            Face::WithBig { primary, .. } => primary.is_typeface(),
+            Face::Lff(_) | Face::Shx { .. } => false,
+        }
+    }
+
+    /// The TrueType family that the shaper sets a script that needs it in.
+    fn family_to_shape_in(&self) -> &str {
+        match self {
+            Face::Ttf { family, .. } => family,
+            Face::WithBig { primary, .. } => primary.family_to_shape_in(),
+            Face::Fitted(face) => face.drawn.family_to_shape_in(),
+            Face::Lff(_) | Face::Shx { .. } => web_font::primary_script().family(),
         }
     }
 
@@ -380,7 +557,7 @@ impl Face {
                 })
                 .all(|ch| shx::font_char_glyph(path, ch, code_page).is_some()),
             Face::WithBig { primary, .. } => primary.draws_unshaped(text),
-            Face::Lff(_) | Face::Ttf { .. } => false,
+            Face::Lff(_) | Face::Ttf { .. } | Face::Fitted(_) => false,
         }
     }
 
@@ -396,8 +573,7 @@ impl Face {
     /// face, else that of the primary script. Any other text is set letter by
     /// letter, in a TrueType font too.
     pub fn shaping_family(&self, text: &str) -> Option<&str> {
-        let own = || self.ttf_family().unwrap_or_else(|| web_font::primary_script().family());
-        self.needs_shaper(text).then(own)
+        self.needs_shaper(text).then(|| self.family_to_shape_in())
     }
 
     /// The system family name when this is a TrueType face, else `None`. Lets
@@ -406,7 +582,7 @@ impl Face {
     pub fn ttf_family(&self) -> Option<&str> {
         match self {
             Face::Ttf { family, .. } => Some(family),
-            Face::Lff(_) | Face::Shx { .. } => None,
+            Face::Lff(_) | Face::Shx { .. } | Face::Fitted(_) => None,
             Face::WithBig { primary, .. } => primary.ttf_family(),
         }
     }
@@ -426,6 +602,7 @@ impl Face {
                 .map_or(1.0 / 3.0, |metrics| metrics.descent / ttf_glyph::CAP_UNITS),
             Face::Lff(_) => 1.0 / 3.0,
             Face::WithBig { primary, .. } => primary.descent_ratio(),
+            Face::Fitted(face) => face.drawn.descent_ratio(),
         }
     }
 
@@ -438,6 +615,7 @@ impl Face {
             Face::Lff(f) => f.line_spacing,
             Face::Ttf { .. } | Face::Shx { .. } => 1.0,
             Face::WithBig { primary, .. } => primary.line_spacing(),
+            Face::Fitted(face) => face.drawn.line_spacing(),
         }
     }
 }
@@ -491,6 +669,145 @@ mod tests {
             assert_eq!(face.drawn_name(name), drawn, "{name}");
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The first and last point of `ch` along the line, and its advance.
+    fn room(face: &Face, ch: char) -> [f32; 3] {
+        let glyph = face.glyph(ch).unwrap();
+        let points = || glyph.strokes.iter().flatten().map(|p| p[0]);
+        let [from, to] = [points().fold(f32::MAX, f32::min), points().fold(f32::MIN, f32::max)];
+        [from, to, glyph.advance + face.spacing_after(ch)]
+    }
+
+    /// The built-in strokes leave the same gaps between letters as the font
+    /// whose name they answer to.
+    #[test]
+    fn built_in_strokes_take_the_room_of_the_shx_font() {
+        for (name, ch, steps) in [
+            ("romans.shx", 'A', [1.0, 17.0, 18.0]),
+            ("romans.shx", 'L', [4.0, 16.0, 17.0]),
+            ("simplex", 'L', [0.0, 12.0, 17.0]),
+        ] {
+            let got = room(&Face::resolve(name), ch).map(|x| x / 9.0 * 21.0);
+            let near = got.iter().zip(steps).all(|(a, b)| (a - b).abs() < 0.1);
+            assert!(near, "{name} {ch}: {got:?} for {steps:?}");
+        }
+        let space = Face::resolve("romans.shx").word_spacing();
+        assert!((space / 9.0 * 21.0 - 21.0).abs() < 1e-3, "{space}");
+    }
+
+    /// Text in a typeface this computer does not have is as long as it was,
+    /// in bold too.
+    #[test]
+    fn a_known_typeface_that_is_nowhere_keeps_its_widths() {
+        for name in [
+            "Century Gothic",
+            "Century Gothic\u{2}b",
+            "RomanS\u{2}",
+            "ISOCPEUR\u{2}i",
+            "geniso.shx",
+        ] {
+            let font = known_fonts::find(name).unwrap();
+            let face = Face::stand_in(name);
+            assert!(face.stands_in_for(name) && face.drawn_name(name) == name, "{name}");
+            assert_eq!(face.is_shx(), name.ends_with(".shx"), "{name}");
+            assert_eq!(face.word_spacing(), font.space().unwrap());
+            for ch in "PLANTAGeneral".chars() {
+                let fit = font.fit(ch, &face.glyph(ch).unwrap(), None).unwrap();
+                let [from, to, advance] = room(&face, ch);
+                assert!((advance - fit.advance).abs() < 1e-4, "{name} {ch}");
+                // It stands in the middle of its place, where another fit leaves it,
+                // unless it leans out of there.
+                let middle = (from + to) / 2.0;
+                let is_there = (middle * fit.scale + fit.shift - middle).abs() < 1e-2;
+                assert!(is_there || name.ends_with('i'), "{name} {ch}: {fit:?}");
+            }
+        }
+        let [plain, bold] = ["", "\u{2}b"].map(|style| {
+            room(&Face::stand_in(&format!("Century Gothic{style}")), 'l')[2]
+        });
+        assert_ne!(plain, bold);
+        // The strokes that draw for an italic lean, stem and all.
+        let stem = |name: &str| {
+            let glyph = Face::stand_in(name).glyph('I').unwrap().strokes.concat();
+            let end = |up: f32| glyph.iter().find(|p| p[1] == up).unwrap()[0];
+            let top = glyph.iter().map(|p| p[1]).fold(0.0, f32::max);
+            end(top) - end(0.0)
+        };
+        for name in ["RomanS", "ISOCPEUR"] {
+            assert_eq!(stem(&format!("{name}\u{2}")), 0.0, "{name}");
+            assert!(stem(&format!("{name}\u{2}i")) > 1.0, "{name}");
+        }
+    }
+
+    /// One whose widths nobody may hand on is known as a typeface all the same, and
+    /// drawn in the outlines of another one, at the widths of that one.
+    #[test]
+    fn a_typeface_known_by_its_name_draws_as_what_stands_in() {
+        let name = "MS Gothic";
+        let Face::Fitted(face) = Face::stand_in(name) else {
+            panic!("{name} is known");
+        };
+        assert!(face.font.is_typeface && !face.font.tells('A'));
+        let drawn = |ch| room(&face.drawn, ch);
+        let face = Face::Fitted(face.clone());
+        assert!(face.is_typeface() && face.stands_in_for(name));
+        for ch in "PLANTAGeneralñ1".chars() {
+            assert_eq!(room(&face, ch), drawn(ch), "{ch}");
+        }
+        if let Some(plain) = sysfont::plain_family() {
+            let drawn = face.drawn_name(name);
+            assert_eq!(drawn, name, "{plain} draws under the name it stands for");
+        }
+    }
+
+    /// What draws for it is bold too.
+    #[test]
+    fn a_heavy_typeface_is_told_by_its_name() {
+        for (name, heavy) in [
+            ("Arial Black", true),
+            ("TechnicBold", true),
+            ("Swis721 BlkCn BT", true),
+            ("Segoe UI Semibold", true),
+            ("Blackadder ITC", false),
+            ("Swis721 BT", false),
+        ] {
+            assert_eq!(is_heavy(name), heavy, "{name}");
+        }
+    }
+
+    /// Its stem would become a block.
+    #[test]
+    fn a_bar_that_draws_for_a_letter_with_a_loop_stays_a_bar() {
+        let Some(plain) = sysfont::plain_family() else {
+            eprintln!("no plain typeface installed; skipping");
+            return;
+        };
+        let script = known_fonts::find("Monotype Corsiva").unwrap();
+        let face = Fitted::new("Monotype Corsiva", script, Face::of_family(plain), false);
+        let face = Face::Fitted(Arc::new(face));
+        let width = |ch| room(&face, ch)[1] - room(&face, ch)[0];
+        assert!(width('l') < 0.3 * width('n'), "{} {}", width('l'), width('n'));
+    }
+
+    /// An export embeds the font that draws and moves its letter the same way.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_letter_that_stands_in_is_exported_from_its_own_font() {
+        let name = "Century Gothic";
+        let Face::Fitted(face) = Face::stand_in(name) else {
+            panic!("{name} is known");
+        };
+        let Some(own) = face.drawn().glyph_source('R') else {
+            eprintln!("no TrueType font draws for it; skipping");
+            return;
+        };
+        let [scale, shift] = Face::stand_in(name).glyph_source('R').unwrap().along;
+        assert_eq!(own.along, [1.0, 0.0]);
+        let (drawn, fitted) = (face.drawn().glyph('R').unwrap(), face.glyph('R').unwrap());
+        for (from, to) in drawn.fill_tris.iter().zip(&fitted.fill_tris) {
+            assert!((from[0] * scale + shift - to[0]).abs() < 1e-4);
+        }
     }
 
     // `txt`/`monotxt` are the DXF *stroke* text fonts. An installed TrueType
@@ -585,6 +902,10 @@ mod tests {
                         test_name
                     );
                 }
+                Face::Fitted(_) => assert!(
+                    expected.is_none() || sysfont::is_look_alike(test_name),
+                    "{expected:?} is there for {test_name}"
+                ),
                 Face::WithBig { .. } => {
                     panic!("Font {test_name} resolved unexpectedly");
                 }

@@ -19,6 +19,7 @@
 use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 use std::sync::{Mutex, OnceLock};
 
+use crate::text::known_fonts::{self, KnownFont};
 use crate::text::signs::{Sign, Signs};
 
 // ── Embedded fonts ─────────────────────────────────────────────────────────
@@ -433,6 +434,17 @@ pub struct Glyph {
     pub fill_tris: Vec<[f32; 2]>,
 }
 
+impl Glyph {
+    /// The glyph with each point where `place` takes it.
+    pub fn moved(&self, place: impl Fn(&[f32; 2]) -> [f32; 2]) -> Glyph {
+        Glyph {
+            strokes: self.strokes.iter().map(|s| s.iter().map(&place).collect()).collect(),
+            fill_tris: self.fill_tris.iter().map(&place).collect(),
+            advance: self.advance,
+        }
+    }
+}
+
 /// A parsed LFF font.
 #[derive(Clone)]
 pub struct Font {
@@ -441,6 +453,16 @@ pub struct Font {
     pub word_spacing: f32,
     pub line_spacing: f32,
     glyphs: HashMap<char, Glyph>,
+    /// Glyphs of the `unicode` font for characters this one lacks.
+    lent: HashMap<char, Glyph>,
+    /// The space and the advances its name has in [`SHX_SPACE`] and
+    /// [`SHX_ADVANCE`], which go before those of the table.
+    space: Option<f32>,
+    advances: &'static [(u32, f32)],
+    /// What the table knows of the SHX font of its name, and this font with each
+    /// character in the room it takes there, made when it is first asked for.
+    shx: Option<KnownFont>,
+    in_its_room: OnceLock<Box<Font>>,
     /// Named shapes — blocks whose `[hex] LABEL` label is a word rather than
     /// the single codepoint character (used by `ltypeshp` for complex
     /// linetype shapes, keyed by name since codepoints collide).
@@ -451,6 +473,42 @@ impl Font {
     /// Look up a glyph by Unicode character.
     pub fn glyph(&self, c: char) -> Option<&Glyph> {
         self.glyphs.get(&c)
+    }
+    /// The strokes drawn for `c`: this font's or, where it lacks the character,
+    /// those of the bundled `unicode` font.
+    pub fn drawn(&self, c: char) -> Option<&Glyph> {
+        self.glyph(c)
+            .or_else(|| self.lent.get(&c))
+            .or_else(|| get_font("unicode").glyph(c))
+    }
+    /// Give the characters of [`SHX_ADVANCE`] the advances they have there, which
+    /// hold the letter spacing too.
+    fn take_advances(&mut self) {
+        for (code, advance) in self.advances {
+            if let Some(glyph) = char::from_u32(*code).and_then(|c| self.glyphs.get_mut(&c)) {
+                glyph.advance = (advance - self.letter_spacing).max(0.0);
+            }
+        }
+    }
+    /// This font with each character in the room it takes in `shx`.
+    fn in_the_room_of(&self, shx: KnownFont) -> Font {
+        let unicode = get_font("unicode");
+        let mut font = self.clone();
+        font.word_spacing = self.space.or(shx.space()).unwrap_or(self.word_spacing);
+        for ch in known_fonts::characters() {
+            let (glyph, glyphs) = match self.glyph(ch) {
+                Some(own) => (Some(own), &mut font.glyphs),
+                None => (unicode.glyph(ch), &mut font.lent),
+            };
+            let fit = |glyph| shx.fit(ch, glyph, None);
+            let fitted = glyph.and_then(|glyph| Some(fit(glyph)?.place(glyph)));
+            if let Some(mut fitted) = fitted {
+                fitted.advance -= self.letter_spacing;
+                glyphs.insert(ch, fitted);
+            }
+        }
+        font.take_advances();
+        font
     }
     /// Look up a named shape (case-insensitive).
     pub fn shape(&self, name: &str) -> Option<&Glyph> {
@@ -500,21 +558,21 @@ fn fonts_map() -> &'static HashMap<String, Font> {
             }
         }
         // Those names keep the reference font's space width and character
-        // advances (a glyph's advance plus the letter spacing).
+        // advances, and the letters the place in their room that the table tells.
         for (name, word) in SHX_SPACE {
             if let Some(f) = map.get_mut(*name) {
+                f.space = Some(*word);
                 f.word_spacing = *word;
             }
         }
         for (name, advances) in SHX_ADVANCE {
             if let Some(f) = map.get_mut(*name) {
-                let spacing = f.letter_spacing;
-                for (code, advance) in advances.iter() {
-                    if let Some(glyph) = char::from_u32(*code).and_then(|c| f.glyphs.get_mut(&c)) {
-                        glyph.advance = (advance - spacing).max(0.0);
-                    }
-                }
+                f.advances = advances;
+                f.take_advances();
             }
+        }
+        for (name, font) in map.iter_mut() {
+            font.shx = known_fonts::shx(name);
         }
         // Use the tuned Simplex metrics when a drawing's custom SIMPLEX2
         // file is unavailable. The font resolver still prefers a local SHX.
@@ -567,6 +625,15 @@ pub fn is_embedded_font(name: &str) -> bool {
 }
 
 pub fn get_font(name: &str) -> &'static Font {
+    let font = own_font(name);
+    match font.shx {
+        Some(shx) => font.in_its_room.get_or_init(|| Box::new(font.in_the_room_of(shx))),
+        None => font,
+    }
+}
+
+/// The font of [`get_font`] as its file has it.
+pub(super) fn own_font(name: &str) -> &'static Font {
     let map = fonts_map();
     let key = name.trim().to_ascii_uppercase();
     map.get(&key)
@@ -896,6 +963,11 @@ fn parse_lff(src: &str) -> Font {
         word_spacing: 6.75,
         line_spacing: 1.0,
         glyphs: HashMap::default(),
+        lent: HashMap::default(),
+        space: None,
+        advances: &[],
+        shx: None,
+        in_its_room: OnceLock::new(),
         shapes: HashMap::default(),
     };
 
@@ -1119,10 +1191,10 @@ mod tests {
     /// coordinate checksum) so the shared-tokenizer refactor that adds the TTF
     /// shaping path cannot silently change stroke-font rendering.
     #[rstest]
-    #[case("ABC 123", 8, 80, 3189.9030)]
-    #[case("A\\LB\\lC", 6, 43, 841.5505)]
-    #[case("10%%d Ö", 6, 60, 1627.2223)]
-    #[case("Hello, World!", 15, 113, 6029.0805)]
+    #[case("ABC 123", 8, 80, 3267.7537)]
+    #[case("A\\LB\\lC", 6, 43, 866.7848)]
+    #[case("10%%d Ö", 6, 60, 1660.1000)]
+    #[case("Hello, World!", 15, 113, 6104.9383)]
     fn lff_tessellation_golden(
         #[case] t: &str,
         #[case] segs: usize,

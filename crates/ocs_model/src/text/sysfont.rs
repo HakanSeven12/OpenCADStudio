@@ -800,8 +800,16 @@ pub fn picker_families() -> Vec<String> {
     families()
 }
 
-fn canonical_cache() -> &'static Mutex<HashMap<String, Option<String>>> {
-    static CACHE: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceLock::new();
+/// The installed family that draws for a requested name.
+#[derive(Clone)]
+struct Canonical {
+    family: String,
+    /// It is another typeface with other widths, the nearest there is.
+    is_look_alike: bool,
+}
+
+fn canonical_cache() -> &'static Mutex<HashMap<String, Option<Canonical>>> {
+    static CACHE: OnceLock<Mutex<HashMap<String, Option<Canonical>>>> = OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
@@ -819,6 +827,16 @@ pub fn canonical_family_name(family: &str) -> Option<String> {
     if let Some((base, style)) = family.split_once(STYLE_SEP) {
         return canonical_family_name(base).map(|c| format!("{c}{STYLE_SEP}{style}"));
     }
+    canonical(family).map(|canonical| canonical.family)
+}
+
+/// Whether the family [`canonical_family_name`] finds for `family` is another
+/// typeface with other widths, for want of the one that is asked for.
+pub fn is_look_alike(family: &str) -> bool {
+    canonical(split_style(family).0).is_some_and(|canonical| canonical.is_look_alike)
+}
+
+fn canonical(family: &str) -> Option<Canonical> {
     if let Some(hit) = canonical_cache()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -826,7 +844,10 @@ pub fn canonical_family_name(family: &str) -> Option<String> {
     {
         return hit.clone();
     }
-    let resolved = canonical_family_name_uncached(family);
+    let found = |is_look_alike| move |family| Canonical { family, is_look_alike };
+    let resolved = own_family_name(family)
+        .map(found(false))
+        .or_else(|| look_alike_name(family).map(found(true)));
     canonical_cache()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -952,6 +973,45 @@ fn desktop_metric_twins(key: &str) -> Option<&'static [&'static str]> {
     }
 }
 
+/// Typefaces with serifs, and with letters of one width, that no other font is
+/// made after: Times New Roman and Courier New look the most like them.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+const WITH_SERIFS: &[&str] = &[
+    "baskerville old face",
+    "bell mt",
+    "book antiqua",
+    "bookman old style",
+    "californian fb",
+    "calisto mt",
+    "centaur",
+    "century",
+    "century schoolbook",
+    "constantia",
+    "dutch801 rm bt",
+    "euroroman",
+    "garamond",
+    "goudy old style",
+    "high tower text",
+    "lucida bright",
+    "minion pro",
+    "palatino linotype",
+    "panroman",
+    "perpetua",
+    "romantic",
+    "sylfaen",
+];
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+const OF_ONE_WIDTH: &[&str] = &[
+    "cascadia code",
+    "cascadia mono",
+    "consolas",
+    "courier std",
+    "lucida console",
+    "lucida sans typewriter",
+    "monospac821 bt",
+    "ocr a extended",
+];
+
 /// First desktop metric-twin candidate that `known` reports as available.
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 fn desktop_twin_resolution(family_lower: &str, known: impl Fn(&str) -> bool) -> Option<&'static str> {
@@ -962,14 +1022,11 @@ fn desktop_twin_resolution(family_lower: &str, known: impl Fn(&str) -> bool) -> 
         .find(|t| known(t))
 }
 
-fn canonical_family_name_uncached(family: &str) -> Option<String> {
+/// The installed family that `family` means.
+fn own_family_name(family: &str) -> Option<String> {
     // Snapshot so the families lock is never held across the db lock below
     // (`register_web_font` takes them in the opposite order, scoped).
-    let families = fonts()
-        .families
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone();
+    let families = families_snapshot();
 
     // 1. Try exact match first. fontdb also matches a face's localized
     //    names (`宋体` for SimSun), while `families` lists each face by its
@@ -1037,9 +1094,21 @@ fn canonical_family_name_uncached(family: &str) -> Option<String> {
         }
     }
 
-    // 3b. Swiss 721 is Bitstream's Helvetica: without it, a free Helvetica
-    //     clone keeps the text's widths. The condensed cut (`Swis721 Cn BT`,
-    //     `swissc*.ttf`) only takes a narrow face, so lines still fit.
+    // A family that only shares a part of the name is another font: text in
+    // `Montserrat` is not set in `Montserrat ExtraBold`, nor one in `Roman`
+    // in `RomanC`.
+    None
+}
+
+/// The nearest installed family for one that is not there.
+fn look_alike_name(family: &str) -> Option<String> {
+    let families = families_snapshot();
+    let family_lower = family.to_lowercase();
+    let normalized = normalize_family_key(&family_lower);
+
+    // Swiss 721 is Bitstream's Helvetica: without it, a free Helvetica clone
+    // keeps the text's widths. The condensed cut (`Swis721 Cn BT`,
+    // `swissc*.ttf`) only takes a narrow face, so lines still fit.
     if normalized.starts_with("swis721") || normalized.starts_with("swiss") {
         let condensed = normalized.starts_with("swissc")
             || normalized.split_whitespace().any(|word| word == "cn");
@@ -1066,23 +1135,27 @@ fn canonical_family_name_uncached(family: &str) -> Option<String> {
         }
     }
 
-    // 3c. Desktop: common Windows/macOS TrueType families (Arial, Times New
-    //     Roman, Courier New, …) stand in via installed metric-compatible free
-    //     clones (Liberation / Croscore / Nimbus / DejaVu / Noto) when the
-    //     proprietary face is absent, instead of falling back to single
-    //     strokes.
+    // Desktop: common Windows/macOS TrueType families (Arial, Times New Roman,
+    // Courier New, …) stand in via installed metric-compatible free clones
+    // (Liberation / Croscore / Nimbus / DejaVu / Noto) when the proprietary
+    // face is absent, instead of falling back to single strokes.
     #[cfg(not(target_arch = "wasm32"))]
     {
         let known = |name: &str| families.iter().any(|f| f.eq_ignore_ascii_case(name));
-        if let Some(target) = desktop_twin_resolution(&family_lower, known) {
+        let alike = match normalized {
+            name if WITH_SERIFS.contains(&name) => "times new roman",
+            name if OF_ONE_WIDTH.contains(&name) => "courier new",
+            name => name,
+        };
+        if let Some(target) = desktop_twin_resolution(alike, known) {
             if let Some(matched) = families.iter().find(|&f| f.eq_ignore_ascii_case(target)) {
                 return Some(matched.clone());
             }
         }
     }
 
-    // 4. Web: the common office/CAD families the client cannot have installed
-    //    stand in via the fetched Noto set (#141).
+    // Web: the common office/CAD families the client cannot have installed
+    // stand in via the fetched Noto set (#141).
     #[cfg(target_arch = "wasm32")]
     if let Some(target) = alias_resolution(normalized, |name| {
         families.iter().any(|f| f.eq_ignore_ascii_case(name))
@@ -1092,10 +1165,17 @@ fn canonical_family_name_uncached(family: &str) -> Option<String> {
         }
     }
 
-    // A family that only shares a part of the name is another font: text in
-    // `Montserrat` is not set in `Montserrat ExtraBold`, nor one in `Roman`
-    // in `RomanC`.
     None
+}
+
+/// The installed family with plain letters that draws for a typeface nobody
+/// knows a look-alike of.
+pub fn plain_family() -> Option<String> {
+    const PLAIN: &[&str] =
+        &["Arial", "Liberation Sans", "Helvetica", "DejaVu Sans", "Noto Sans", "Roboto"];
+    let families = families_snapshot();
+    let installed = |name: &&str| families.iter().find(|f| f.eq_ignore_ascii_case(name));
+    PLAIN.iter().find_map(|name| installed(name)).cloned()
 }
 
 /// Separator between a family and the face of it a [`styled_family`] name
@@ -1122,10 +1202,15 @@ pub fn styled_family(family: &str, bold: bool, italic: bool) -> Option<String> {
     if !bold && !italic {
         return None;
     }
-    let canonical = canonical_family_name(base)?;
-    let b = if bold { "b" } else { "" };
-    let i = if italic { "i" } else { "" };
-    Some(format!("{canonical}{STYLE_SEP}{b}{i}"))
+    Some(with_style(&canonical_family_name(base)?, bold, italic))
+}
+
+/// The name of `family` in bold and/or italic, over the style it has.
+pub fn with_style(family: &str, bold: bool, italic: bool) -> String {
+    let (base, was_bold, was_italic) = split_style(family);
+    let b = if bold || was_bold { "b" } else { "" };
+    let i = if italic || was_italic { "i" } else { "" };
+    format!("{base}{STYLE_SEP}{b}{i}")
 }
 
 /// What a [`styled_family`] name asks for and the face it draws with does

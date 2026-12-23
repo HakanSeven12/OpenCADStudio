@@ -275,7 +275,7 @@ fn drawing_fonts(doc: &Document) -> Vec<(FontChoice, Option<String>)> {
         let missing = match &font {
             // The file of a style that names its typeface is not asked for.
             FontChoice::TrueType(family) if !style.true_type_font.trim().is_empty() => {
-                !sysfont::has_family(family)
+                !sysfont::has_family(family) || sysfont::is_look_alike(family)
             }
             FontChoice::TrueType(_) => {
                 let font = files.file(&style.font_file);
@@ -305,17 +305,22 @@ pub fn drawn_with(choice: &FontChoice) -> String {
         FontChoice::Stroke(name) => (name, files.file(name)),
         FontChoice::TrueType(name) => (name, files.typeface(name)),
     };
-    match Face::resolve(&font) {
+    let face = Face::resolve(&font);
+    let face = match &face {
+        Face::Fitted(fitted) => fitted.drawn(),
+        face => face,
+    };
+    match face {
         Face::Lff(font) => STROKE_FONTS
             .iter()
-            .find(|(label, _)| std::ptr::eq(lff::get_font(label), font))
+            .find(|(label, _)| std::ptr::eq(lff::get_font(label), *font))
             .map_or_else(|| font.name.clone(), |(label, _)| label.to_string()),
-        Face::Ttf { family, .. } => sysfont::split_style(&family).0.to_string(),
+        Face::Ttf { family, .. } => sysfont::split_style(family).0.to_string(),
         Face::Shx { path, .. } => {
-            let file = crate::io::font_repo::font_key(&path);
+            let file = crate::io::font_repo::font_key(path);
             FontChoice::Stroke(file).label().into_owned()
         }
-        Face::WithBig { .. } => name.clone(),
+        Face::WithBig { .. } | Face::Fitted(_) => name.clone(),
     }
 }
 

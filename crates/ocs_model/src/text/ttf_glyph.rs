@@ -414,6 +414,11 @@ fn simulate(contours: &mut [Vec<[f32; 2]>], add: sysfont::Simulated, origin: [f3
     }
 }
 
+/// `glyph`, a stroke one, leaning like the italic of a family without one.
+pub fn leaning(glyph: &Glyph) -> Glyph {
+    glyph.moved(|p| [p[0] + LEAN * p[1], p[1]])
+}
+
 /// Widen the strokes of `contours` by `by`: every point moves out to where
 /// the moved sides meet, along neither axis farther than a side does. The
 /// glyph grows up and to the right and is then brought back to its height.
@@ -1042,6 +1047,17 @@ pub struct GlyphSource {
     /// outline's tile.
     pub k: f32,
     pub units_per_em: u16,
+    /// Scale and shift (9-unit) of the outline along the line, for one that
+    /// takes the room of another font's.
+    pub along: [f32; 2],
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl GlyphSource {
+    pub fn along(self, [scale, shift]: [f32; 2]) -> Self {
+        let [own_scale, own_shift] = self.along;
+        Self { along: [own_scale * scale, own_shift * scale + shift], ..self }
+    }
 }
 
 /// Copy each font file once per process, bounded by LRU capacity.
@@ -1084,6 +1100,7 @@ fn source_for(
         gid: gid.0,
         k,
         units_per_em: face.units_per_em(),
+        along: [1.0, 0.0],
     })
 }
 
@@ -2049,6 +2066,7 @@ pub fn clear_fallback_cache() {
         let mut searched = searched_cache().lock().unwrap_or_else(|e| e.into_inner());
         searched.clear();
     }
+    crate::text::font_face::clear_fitted_faces();
     crate::text::sdf_atlas::reset_font_entries();
 }
 

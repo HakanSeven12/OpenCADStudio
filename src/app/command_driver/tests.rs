@@ -5410,6 +5410,110 @@ mod typed_point_picks_drawn_objects_tests {
         let (left, _) = left_after(&["LINE 0,0 10,0 \"\"", "BOX 0,0 10,10 5", "ERASE 5,0 \"\""]);
         assert_eq!(left, 1);
     }
+    /// The solids after `lines`: handle, layer, colour and box of each.
+    fn solids_after(lines: &[&str]) -> Vec<(document::Handle, String, document::Color, [[f64; 3]; 2])> {
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        for line in lines {
+            let task = app.run_command_line(line);
+            app.drive_headless_task(task).unwrap();
+        }
+        let i = app.active_tab;
+        let found: Vec<_> = app.tabs[i]
+            .scene
+            .session
+            .document
+            .entities()
+            .filter(|entity| matches!(entity, document::EntityType::Solid3D(_)))
+            .map(|entity| (entity.common().handle, entity.common().layer.clone(), entity.common().color))
+            .collect();
+        found
+            .into_iter()
+            .map(|(handle, layer, color)| {
+                app.tabs[i].scene.restore_solid_models(&[handle]);
+                let body = &app.tabs[i].scene.models.solid_models[&handle];
+                let (low, high) = crate::scene::model::solid_model::extent(body).expect("an extent");
+                (handle, layer, color, [low, high])
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_3d_transforms_keep_the_solid_and_its_layer() {
+        let drawn = ["-LAYER N Walls S Walls \"\"", "COLOR 1", "BOX 0,0,0 10,20,0 30", "-LAYER S 0 \"\"", "COLOR BYLAYER"];
+        let after = |last: &str| solids_after(&[&drawn[..], &["SELECT ALL \"\"", last][..]].concat());
+        let near = |got: [[f64; 3]; 2], want: [[f64; 3]; 2]| {
+            got.iter().flatten().zip(want.iter().flatten()).all(|(a, b)| (a - b).abs() < 1e-6)
+        };
+        let before = solids_after(&drawn);
+        assert_eq!(before.len(), 1);
+        assert_eq!(before[0].1, "Walls");
+        assert_eq!(before[0].2, document::Color::Index(1));
+
+        for (line, extent) in [
+            // About X through the middle (5,10,15): Y and Z change places.
+            ("3DROTATE X 90", [[0.0, -5.0, 5.0], [10.0, 25.0, 25.0]]),
+            ("ROTATE3D 90", [[-5.0, 5.0, 0.0], [15.0, 15.0, 30.0]]),
+            // X goes to Y and Y to -X, from the origin to (100,0,0).
+            (
+                "3DALIGN 0 0 0 1 0 0 0 1 0 100 0 0 100 1 0 99 0 0",
+                [[80.0, 0.0, 0.0], [100.0, 10.0, 30.0]],
+            ),
+            (
+                "3DALIGN 0,0,0 1,0,0 0,1,0 100,0,0 100,1,0 99,0,0",
+                [[80.0, 0.0, 0.0], [100.0, 10.0, 30.0]],
+            ),
+        ] {
+            let solids = after(line);
+            assert_eq!(solids.len(), 1, "{line}");
+            assert_eq!(solids[0].0, before[0].0, "{line}: the same object");
+            assert_eq!(solids[0].1, "Walls", "{line}");
+            assert_eq!(solids[0].2, document::Color::Index(1), "{line}");
+            assert!(near(solids[0].3, extent), "{line}: {:?}", solids[0].3);
+        }
+
+        for axis in ["X", "Y", "Z"] {
+            let solids = after(&format!("3DMIRROR {axis}"));
+            assert_eq!(solids.len(), 2, "{axis}");
+            for (_, layer, color, extent) in &solids {
+                assert_eq!(layer, "Walls", "{axis}");
+                assert_eq!(*color, document::Color::Index(1), "{axis}");
+                assert!(near(*extent, before[0].3), "{axis}: {extent:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_3d_mirror_copy_is_reflected() {
+        // The low edge of the wedge changes ends across X only.
+        let share = |line: &str| {
+            let mut app = OpenCADStudio::new_for_test();
+            app.automation_op(r#"{"op":"new"}"#);
+            let i = app.active_tab;
+            for line in ["WEDGE 0,0,0 10,20,0 30", "SELECT ALL \"\"", line, "UNION ALL \"\""] {
+                let task = app.run_command_line(line);
+                app.drive_headless_task(task).unwrap();
+                // The copy stays selected, and UNION would take it alone.
+                if line.starts_with("3DMIRROR") {
+                    app.tabs[i].scene.session.deselect_all();
+                }
+            }
+            let handle = app.tabs[i]
+                .scene
+                .session
+                .document
+                .entities()
+                .find(|entity| matches!(entity, document::EntityType::Solid3D(_)))
+                .map(|entity| entity.common().handle)
+                .expect("the union");
+            app.tabs[i].scene.restore_solid_models(&[handle]);
+            ocs_solid::model::volume(&app.tabs[i].scene.models.solid_models[&handle]).expect("a volume")
+        };
+        // Half of the box, and with its mirror image three quarters of it.
+        assert!((share("3DMIRROR X") - 4500.0).abs() < 1e-3);
+        assert!((share("3DMIRROR Z") - 4500.0).abs() < 1e-3);
+    }
+
     /// The volume of the only solid, and what the command line said.
     fn volume_after(lines: &[&str]) -> (f64, String) {
         let mut app = OpenCADStudio::new_for_test();

@@ -152,7 +152,7 @@ pub fn symbol_radius(doc: &Document, block: Handle, scale: f64) -> f64 {
         |_, _| true,
         |entity, context| {
             let mut placed = entity.clone();
-            placed.apply_transform(&context.transform);
+            crate::entities::transform::place_entity(&mut placed, &context.transform);
             let distance = |x: f64, y: f64| x.hypot(y);
             let extent = match &placed {
                 EntityType::Ellipse(ellipse) => {
@@ -339,7 +339,7 @@ pub fn place_block_wires(
         |_, _| true,
         |entity, context| {
             let mut placed = entity.clone();
-            placed.apply_transform(&context.transform);
+            crate::entities::transform::place_entity(&mut placed, &context.transform);
             out.extend(super::tessellate::tessellate(
                 doc,
                 entity.common().handle,

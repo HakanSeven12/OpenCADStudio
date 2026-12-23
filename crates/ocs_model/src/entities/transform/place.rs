@@ -1,0 +1,364 @@
+//! Placing the objects of a block: the document library's transform, with the
+//! things it does not know about.
+//!
+//! - A dimension whose text is placed automatically stores no text point
+//!   (zero). Transforming that zero gave it a point, and the text jumped to
+//!   where the drawing origin lands.
+//! - A hatch boundary stored as a polyline has bulges, which describe circular
+//!   arcs only. Under an uneven scale they become elliptical arcs.
+//! - A mirror turns an elliptical arc of a hatch boundary around, but the
+//!   library starts it from the wrong side.
+
+use document::entities::hatch::{BoundaryEdge, CircularArcEdge, LineEdge, PolylineEdge};
+use document::entities::{Dimension, Hatch, Insert};
+use document::types::{Matrix3, Transform, Vector2, Vector3};
+use document::{Document, EntityType};
+
+/// Whether the text of `dim` is placed by its style, with no point stored.
+pub fn dimension_text_is_automatic(dim: &Dimension) -> bool {
+    let base = dim.base();
+    !base.text_user_positioned && base.text_middle_point == Vector3::ZERO
+}
+
+/// Move `entity` by `transform`, as a block reference places its objects.
+pub fn place_entity(entity: &mut EntityType, transform: &Transform) {
+    let automatic_text = match entity {
+        EntityType::Dimension(dim) => dimension_text_is_automatic(dim),
+        EntityType::Hatch(hatch) => {
+            prepare_boundaries(hatch, transform);
+            false
+        }
+        _ => false,
+    };
+    entity.as_entity_mut().apply_transform(transform);
+    if automatic_text {
+        if let EntityType::Dimension(dim) = entity {
+            dim.base_mut().text_middle_point = Vector3::ZERO;
+        }
+    }
+}
+
+/// The pieces `insert` explodes into, from the objects of its block already
+/// moved to the block's base point.
+pub fn explode_insert(
+    document: &Document,
+    insert: &Insert,
+    mut entities: Vec<EntityType>,
+) -> Vec<EntityType> {
+    let transform = insert.get_transform();
+    for entity in &mut entities {
+        let automatic_text = match document.get_entity(entity.common().handle) {
+            Some(EntityType::Dimension(stored)) => dimension_text_is_automatic(stored),
+            _ => false,
+        };
+        match entity {
+            // Not a number stays that through the transform, so the pieces
+            // whose text had no point are known afterwards.
+            EntityType::Dimension(dim) if automatic_text => {
+                dim.base_mut().text_middle_point = Vector3::new(f64::NAN, f64::NAN, f64::NAN);
+            }
+            EntityType::Hatch(hatch) => prepare_boundaries(hatch, &transform),
+            _ => {}
+        }
+    }
+    let mut pieces = insert.explode(&entities);
+    for piece in &mut pieces {
+        if let EntityType::Dimension(dim) = piece {
+            if dim.base().text_middle_point.x.is_nan() {
+                dim.base_mut().text_middle_point = Vector3::ZERO;
+            }
+        }
+    }
+    pieces
+}
+
+/// Ready the boundary of `hatch` for the library's transform.
+fn prepare_boundaries(hatch: &mut Hatch, transform: &Transform) {
+    split_bulged_boundaries(hatch, transform);
+    turn_mirrored_arcs(hatch, transform);
+}
+
+/// The library negates the stored start angle of an arc that a mirror makes
+/// (or leaves) elliptical, although a clockwise edge already stores its angles
+/// mirrored. Negated here first, the angle comes out right.
+fn turn_mirrored_arcs(hatch: &mut Hatch, transform: &Transform) {
+    let plane = Matrix3::arbitrary_axis(hatch.normal);
+    let to_new = Matrix3::arbitrary_axis(transform.apply_rotation(hatch.normal).normalize())
+        .transpose();
+    let moved = |v: Vector2| {
+        let v = to_new * transform.apply_rotation(plane * Vector3::new(v.x, v.y, 0.0));
+        Vector2::new(v.x, v.y)
+    };
+    let (x, y) = (moved(Vector2::new(1.0, 0.0)), moved(Vector2::new(0.0, 1.0)));
+    if x.x * y.y - x.y * y.x >= 0.0 {
+        return;
+    }
+    let (lx, ly) = (x.x.hypot(x.y), y.x.hypot(y.y));
+    let round = (lx - ly).abs() < 1e-10 && (x.x * y.x + x.y * y.y).abs() < 1e-10;
+    for edge in hatch.paths.iter_mut().flat_map(|path| &mut path.edges) {
+        let (start, end, turned) = match edge {
+            BoundaryEdge::CircularArc(arc) if !round => {
+                (&mut arc.start_angle, &mut arc.end_angle, 0.0)
+            }
+            BoundaryEdge::EllipticArc(arc) => {
+                let major = arc.major_axis_endpoint;
+                let minor = Vector2::new(
+                    -major.y * arc.minor_axis_ratio,
+                    major.x * arc.minor_axis_ratio,
+                );
+                let (major, minor) = (moved(major), moved(minor));
+                // The axes change places: the library takes the minor one on
+                // the other side.
+                let swapped = minor.x.hypot(minor.y) > major.x.hypot(major.y) + 1e-12;
+                let turned = if swapped { std::f64::consts::PI } else { 0.0 };
+                (&mut arc.start_angle, &mut arc.end_angle, turned)
+            }
+            _ => continue,
+        };
+        let sweep = *end - *start;
+        *start = turned - *start;
+        *end = *start + sweep;
+    }
+}
+
+/// Replace the bulged polylines in the boundary of `hatch` with lines and arcs
+/// when `transform` would not keep a circle in its plane round. Other
+/// boundaries and transforms are left as they are.
+pub fn split_bulged_boundaries(hatch: &mut Hatch, transform: &Transform) {
+    let plane = Matrix3::arbitrary_axis(hatch.normal);
+    let x = transform.apply_rotation(plane * Vector3::UNIT_X);
+    let y = transform.apply_rotation(plane * Vector3::UNIT_Y);
+    let (lx, ly) = (x.length(), y.length());
+    let size = lx.max(ly);
+    if (lx - ly).abs() <= 1e-10 * size && x.dot(&y).abs() <= 1e-10 * size * size {
+        return;
+    }
+    for path in &mut hatch.paths {
+        let bulged = |edge: &BoundaryEdge| {
+            matches!(edge, BoundaryEdge::Polyline(p) if p.vertices.iter().any(|v| v.z.abs() > 1e-10))
+        };
+        if !path.edges.iter().any(bulged) {
+            continue;
+        }
+        path.edges = std::mem::take(&mut path.edges)
+            .into_iter()
+            .flat_map(|edge| match edge {
+                BoundaryEdge::Polyline(polyline) => polyline_edges(&polyline),
+                edge => vec![edge],
+            })
+            .collect();
+        path.flags.set_polyline(false);
+    }
+}
+
+/// The sides of a boundary polyline as separate lines and arcs. A boundary is
+/// always closed, whether or not the polyline says so.
+fn polyline_edges(polyline: &PolylineEdge) -> Vec<BoundaryEdge> {
+    let count = polyline.vertices.len();
+    let mut edges = Vec::with_capacity(count);
+    for (index, from) in polyline.vertices.iter().enumerate() {
+        let to = polyline.vertices[(index + 1) % count];
+        let (start, end) = (Vector2::new(from.x, from.y), Vector2::new(to.x, to.y));
+        let (dx, dy) = (end.x - start.x, end.y - start.y);
+        if dx.hypot(dy) <= 1e-12 {
+            continue;
+        }
+        let last = index + 1 == count;
+        let bulge = if last && !polyline.is_closed { 0.0 } else { from.z };
+        if bulge.abs() <= 1e-10 {
+            edges.push(BoundaryEdge::Line(LineEdge { start, end }));
+            continue;
+        }
+        // The centre stands off the middle of the chord, on its left for a
+        // counterclockwise arc of less than half a turn.
+        let off = (1.0 - bulge * bulge) / (4.0 * bulge);
+        let center = Vector2::new(
+            (start.x + end.x) * 0.5 - dy * off,
+            (start.y + end.y) * 0.5 + dx * off,
+        );
+        let radius = (start.x - center.x).hypot(start.y - center.y);
+        let from_angle = (start.y - center.y).atan2(start.x - center.x);
+        let counter_clockwise = bulge > 0.0;
+        // A clockwise edge stores its angles mirrored, still increasing.
+        let start_angle = if counter_clockwise { from_angle } else { -from_angle }
+            .rem_euclid(std::f64::consts::TAU);
+        edges.push(BoundaryEdge::CircularArc(CircularArcEdge {
+            center,
+            radius,
+            start_angle,
+            end_angle: start_angle + 4.0 * bulge.abs().atan(),
+            counter_clockwise,
+        }));
+    }
+    edges
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use document::entities::hatch::BoundaryPath;
+    use document::entities::DimensionLinear;
+
+    fn bulged_hatch(sign: f64) -> Hatch {
+        // A 40 x 30 box whose right side is a half circle.
+        let mut corners = vec![
+            Vector3::new(0.0, 0.0, 0.0),
+            Vector3::new(40.0, 0.0, 1.0),
+            Vector3::new(40.0, 30.0, 0.0),
+            Vector3::new(0.0, 30.0, 0.0),
+        ];
+        if sign < 0.0 {
+            corners = vec![
+                Vector3::new(0.0, 0.0, 0.0),
+                Vector3::new(0.0, 30.0, 0.0),
+                Vector3::new(40.0, 30.0, -1.0),
+                Vector3::new(40.0, 0.0, 0.0),
+            ];
+        }
+        let mut path = BoundaryPath::external();
+        path.add_edge(BoundaryEdge::Polyline(PolylineEdge {
+            vertices: corners,
+            is_closed: true,
+        }));
+        let mut hatch = Hatch::new();
+        hatch.paths = vec![path];
+        hatch
+    }
+
+    /// Points along the boundary, each arc in the direction it is drawn.
+    fn ends(edge: &BoundaryEdge) -> [Vector2; 3] {
+        match edge {
+            BoundaryEdge::Line(l) => {
+                let middle =
+                    Vector2::new((l.start.x + l.end.x) * 0.5, (l.start.y + l.end.y) * 0.5);
+                [l.start, middle, l.end]
+            }
+            BoundaryEdge::EllipticArc(e) => {
+                let at = |stored: f64| {
+                    let t = if e.counter_clockwise { stored } else { -stored };
+                    let major = e.major_axis_endpoint;
+                    let minor = Vector2::new(-major.y, major.x);
+                    Vector2::new(
+                        e.center.x + major.x * t.cos() + minor.x * e.minor_axis_ratio * t.sin(),
+                        e.center.y + major.y * t.cos() + minor.y * e.minor_axis_ratio * t.sin(),
+                    )
+                };
+                [
+                    at(e.start_angle),
+                    at((e.start_angle + e.end_angle) * 0.5),
+                    at(e.end_angle),
+                ]
+            }
+            other => panic!("unexpected edge {other:?}"),
+        }
+    }
+
+    #[test]
+    fn an_uneven_scale_stretches_the_arcs_of_a_hatch_boundary() {
+        let quarter = Transform::from_rotation(Vector3::UNIT_Z, 0.5);
+        for (sx, sy) in [(1.0, 0.5), (0.5, 1.0), (-1.0, 0.5), (2.0, -1.0)] {
+            for sign in [1.0, -1.0] {
+                for turn in [None, Some(&quarter)] {
+                    let mut transform = Transform::from_scaling(Vector3::new(sx, sy, 1.0));
+                    if let Some(turn) = turn {
+                        transform = transform.then(turn);
+                    }
+                    let mut placed = EntityType::Hatch(Box::new(bulged_hatch(sign)));
+                    place_entity(&mut placed, &transform);
+                    let EntityType::Hatch(hatch) = placed else {
+                        unreachable!()
+                    };
+                    let path = &hatch.paths[0];
+                    assert!(!path.is_polyline());
+                    let sides: Vec<_> = path.edges.iter().map(ends).collect();
+                    assert_eq!(sides.len(), 4);
+                    for (index, side) in sides.iter().enumerate() {
+                        let next = sides[(index + 1) % 4][0];
+                        assert!(
+                            (side[2].x - next.x).hypot(side[2].y - next.y) < 1e-9,
+                            "{sx} {sy} {sign}: gap after side {index}"
+                        );
+                    }
+                    let top = transform.apply(Vector3::new(55.0, 15.0, 0.0));
+                    assert!(
+                        sides
+                            .iter()
+                            .any(|s| (s[1].x - top.x).hypot(s[1].y - top.y) < 1e-9),
+                        "{sx} {sy} {sign}: the arc misses {top:?}: {sides:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn an_even_scale_keeps_the_boundary_polyline() {
+        let mut placed = EntityType::Hatch(Box::new(bulged_hatch(1.0)));
+        place_entity(&mut placed, &Transform::from_scale(3.0));
+        let EntityType::Hatch(hatch) = placed else {
+            unreachable!()
+        };
+        assert!(hatch.paths[0].is_polyline());
+    }
+
+    #[test]
+    fn automatic_dimension_text_stays_automatic() {
+        let shift = Transform::from_translation(Vector3::new(200.0, 0.0, 0.0));
+        let mut dimension = DimensionLinear::new(
+            Vector3::ZERO,
+            Vector3::new(40.0, 0.0, 0.0),
+        );
+        let mut placed = EntityType::Dimension(Box::new(Dimension::Linear(dimension.clone())));
+        place_entity(&mut placed, &shift);
+        let EntityType::Dimension(moved) = &placed else {
+            unreachable!()
+        };
+        assert!(dimension_text_is_automatic(moved));
+
+        // A point the user chose moves along.
+        dimension.base.text_middle_point = Vector3::new(5.0, 6.0, 0.0);
+        dimension.base.text_user_positioned = true;
+        let mut placed = EntityType::Dimension(Box::new(Dimension::Linear(dimension)));
+        place_entity(&mut placed, &shift);
+        let EntityType::Dimension(moved) = &placed else {
+            unreachable!()
+        };
+        assert_eq!(moved.base().text_middle_point, Vector3::new(205.0, 6.0, 0.0));
+    }
+
+    /// Half ellipses of both directions, mirrored with an even and an uneven
+    /// scale: the ends and the middle land where the points themselves do.
+    #[test]
+    fn a_mirrored_elliptic_side_keeps_its_ends() {
+        use document::entities::hatch::EllipticArcEdge;
+        for (sx, sy) in [(-1.0, 1.0), (1.0, -1.0), (-0.2, 1.0), (1.0, -5.0)] {
+            for counter_clockwise in [true, false] {
+                let edge = BoundaryEdge::EllipticArc(EllipticArcEdge {
+                    center: Vector2::new(7.0, 3.0),
+                    major_axis_endpoint: Vector2::new(10.0, 0.0),
+                    minor_axis_ratio: 0.5,
+                    start_angle: 0.4,
+                    end_angle: 2.4,
+                    counter_clockwise,
+                });
+                let transform = Transform::from_scaling(Vector3::new(sx, sy, 1.0));
+                let want = ends(&edge).map(|p| transform.apply(Vector3::new(p.x, p.y, 0.0)));
+                let mut path = BoundaryPath::external();
+                path.add_edge(edge);
+                let mut hatch = Hatch::new();
+                hatch.paths = vec![path];
+                let mut placed = EntityType::Hatch(Box::new(hatch));
+                place_entity(&mut placed, &transform);
+                let EntityType::Hatch(hatch) = placed else {
+                    unreachable!()
+                };
+                for (got, want) in ends(&hatch.paths[0].edges[0]).iter().zip(want) {
+                    assert!(
+                        (got.x - want.x).hypot(got.y - want.y) < 1e-9,
+                        "{sx} {sy} {counter_clockwise}: {got:?}, want {want:?}"
+                    );
+                }
+            }
+        }
+    }
+}

@@ -33,6 +33,8 @@ pub enum Filter {
     Alignments,
     /// Civil 3D assemblies.
     Assemblies,
+    /// Civil 3D corridors; a step of them may be passed with none selected.
+    OptionalCorridors,
     /// Civil 3D sample line groups.
     SampleLineGroups,
     /// Civil 3D TIN surfaces; a step of them may be passed with none selected.
@@ -107,6 +109,7 @@ impl Filter {
             Filter::Alignments | Filter::OptionalAlignments => |e| civil_class(e) == Some("AECC_ALIGNMENT"),
             Filter::BaseStrings => |e| matches!(e, EntityType::Polyline3D(_)) || matches!(civil_class(e), Some("AECC_FEATURE_LINE" | "AECC_SVFIGURE")),
             Filter::Assemblies => |e| civil_class(e) == Some("AECC_ASSEMBLY"),
+            Filter::OptionalCorridors => |e| civil_class(e) == Some("AECC_CORRIDOR"),
             Filter::SampleLineGroups => |e| civil_class(e) == Some("AECC_SAMPLE_LINE_GROUP"),
             Filter::TinSurfaces => |e| civil_class(e) == Some("AECC_TIN_SURFACE"),
             Filter::FeatureLines => |e| civil_class(e) == Some("AECC_FEATURE_LINE"),
@@ -562,7 +565,7 @@ impl CadCommand for SurfaceCommand {
             // Enter with nothing selected ends the command.
             Some(Step::Objects { slot, filter, .. })
                 if self.request.objects[slot].is_empty()
-                    && !matches!(filter, Filter::TinSurfaces | Filter::CogoPoints | Filter::SurfacePoints | Filter::OptionalPaths | Filter::Gradings | Filter::OptionalAlignments) =>
+                    && !matches!(filter, Filter::TinSurfaces | Filter::CogoPoints | Filter::SurfacePoints | Filter::OptionalPaths | Filter::Gradings | Filter::OptionalAlignments | Filter::OptionalCorridors) =>
             {
                 CmdResult::Done
             }

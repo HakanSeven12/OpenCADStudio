@@ -1,0 +1,387 @@
+//! Rebuilds the corridors of real drawings and compares them with what the
+//! host application built and stored in the same records. The drawings are
+//! not in the repository: `OCS_CIVIL_CORRIDOR_DIR` names a folder of them.
+
+use document::classes::arch::ArchEntityData;
+use document::classes::civil::CorridorSection;
+use document::entities::ExtendedEntityData;
+use document::{Document, EntityType};
+use ocs_corridor::Subassembly;
+use ocs_model::entities::corridor::{rebuild, rebuild_drawn, Note, Outcome, Rebuilt};
+
+/// The application's stations are stored to about this.
+const STATION: f64 = 2e-3;
+/// Between a rebuilt place in the drawing and the stored one: the length of
+/// an alignment is solved to about a millimetre.
+const PLACE: f64 = 2e-3;
+const SHAPE: f64 = 1e-6;
+
+fn same(ours: &Subassembly, theirs: &CorridorSection) -> bool {
+    theirs.subassemblies.iter().any(|t| {
+        t.subassembly == ours.key
+            && t.points.len() == ours.shape.points.len()
+            && t.points.iter().zip(&ours.shape.points).all(|(t, o)| {
+                (t.offset - o.offset).abs() < SHAPE && (t.elevation - o.elevation).abs() < SHAPE
+            })
+            && t.links.len() == ours.shape.links.len()
+            && t.links
+                .iter()
+                .zip(&ours.shape.links)
+                .all(|(t, o)| t.points.iter().copied().eq(o.members.iter().copied()))
+    })
+}
+
+/// The worst distance, in plan and in elevation, between the vertices of the
+/// stored feature lines and the stored section points placed by the rebuilt
+/// baseline.
+fn placing(
+    data: &ArchEntityData,
+    stored: &[CorridorSection],
+    built: &Rebuilt,
+) -> (usize, f64, f64) {
+    let (mut count, mut plan, mut height) = (0, 0f64, 0f64);
+    for (b, groups) in data.corridor_baselines().iter().enumerate() {
+        let line = &built.baselines[b].baseline;
+        for (station, p) in groups.iter().flatten().flatten() {
+            let near = stored
+                .iter()
+                .filter(|t| t.baseline == b && (t.station - station).abs() < STATION)
+                .flat_map(|t| t.subassemblies.iter().flat_map(|m| &m.points))
+                .filter_map(|q| line.world(q.station, q.offset, q.elevation))
+                .map(|w| ((w[0] - p.x).hypot(w[1] - p.y), (w[2] - p.z).abs()))
+                .min_by(|a, b| (a.0 + a.1).total_cmp(&(b.0 + b.1)))
+                .expect("a feature line vertex lies at a built station");
+            count += 1;
+            plan = plan.max(near.0);
+            height = height.max(near.1);
+        }
+    }
+    (count, plan, height)
+}
+
+#[test]
+fn corridors_match_what_the_application_built() {
+    let Some(dir) = std::env::var_os("OCS_CIVIL_CORRIDOR_DIR") else {
+        eprintln!(
+            "skipped: set OCS_CIVIL_CORRIDOR_DIR to a folder of drawings with built corridors"
+        );
+        return;
+    };
+    let (mut corridors, mut failures) = (0, Vec::new());
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path
+            .extension()
+            .is_none_or(|e| !e.eq_ignore_ascii_case("dwg"))
+        {
+            continue;
+        }
+        let doc = Document::from(
+            document::io::dwg::DwgReader::from_file(&path)
+                .unwrap()
+                .read()
+                .unwrap(),
+        );
+        for e in doc.entities() {
+            let EntityType::Extended(x) = e else { continue };
+            let ExtendedEntityData::Arch(data) = &x.data else {
+                continue;
+            };
+            let stored = data.corridor_sections();
+            if stored.is_empty() {
+                continue;
+            }
+            corridors += 1;
+            let name = format!(
+                "{} {:X}",
+                path.file_name().unwrap().to_string_lossy(),
+                x.common.handle.value()
+            );
+            let built = match rebuild(&doc, data) {
+                Ok(built) => built,
+                Err(e) => {
+                    failures.push(format!("{name}: refused, {e}"));
+                    continue;
+                }
+            };
+            let definition = data.corridor_definition().unwrap();
+            let mut region = 0;
+            for (b, line) in built.baselines.iter().enumerate() {
+                let tilted = built.notes.contains(&Note::Superelevation(b));
+                for (r, made) in line.regions.iter().enumerate() {
+                    let theirs: Vec<_> = stored
+                        .iter()
+                        .filter(|s| s.baseline == b && s.region == region)
+                        .collect();
+                    let nodes = &line.baseline.regions[r].assembly.nodes;
+                    // What a target or superelevation reaches: a
+                    // subassembly and all that hangs on it.
+                    let mut moved: Vec<bool> = Vec::new();
+                    for n in nodes {
+                        let own = tilted
+                            || definition.baselines[b].regions[r]
+                                .targets
+                                .iter()
+                                .any(|t| t.subassembly == n.key);
+                        moved.push(own || n.parent.is_some_and(|(p, _)| moved[p]));
+                    }
+                    let (mut found, mut fixed, mut right, mut kept) = (0, 0, 0, 0);
+                    for s in &made.sections {
+                        let Some(t) = theirs
+                            .iter()
+                            .find(|t| (t.station - s.station).abs() < STATION)
+                        else {
+                            failures.push(format!(
+                                "{name}: region {region} has no station {}",
+                                s.station
+                            ));
+                            continue;
+                        };
+                        found += 1;
+                        for (m, moved) in s.subassemblies.iter().zip(&moved) {
+                            let same = usize::from(same(m, t));
+                            if *moved {
+                                kept += same;
+                            } else {
+                                fixed += 1;
+                                right += same;
+                            }
+                        }
+                    }
+                    println!("{name} region {region}: {found} of {} stations; {right} of {fixed} subassemblies out of targets' reach, {kept} of {} within", theirs.len(), found * moved.iter().filter(|m| **m).count());
+                    if right != fixed {
+                        failures.push(format!(
+                            "{name}: region {region} differs in {} subassemblies",
+                            fixed - right
+                        ));
+                    }
+                    region += 1;
+                }
+            }
+            if built.notes.is_empty() {
+                // Nothing changes the assembly here: the feature lines are
+                // the stored ones, vertex for vertex.
+                let codes = data.corridor_point_codes();
+                let mut theirs: Vec<(String, usize)> = Vec::new();
+                for groups in data.corridor_baselines() {
+                    for (code, runs) in groups.iter().enumerate() {
+                        let code = codes.get(code).cloned().unwrap_or_default();
+                        theirs.extend(runs.iter().map(|r| (code.clone(), r.len())));
+                    }
+                }
+                let mut ours: Vec<(String, usize)> = built.drawn().lines.iter().map(|(c, p)| (c.clone(), p.len())).collect();
+                theirs.sort();
+                ours.sort();
+                println!("{name}: feature lines {ours:?}, stored {theirs:?}");
+                if ours != theirs {
+                    failures.push(format!("{name}: other feature lines than the stored ones"));
+                }
+            }
+            let (count, plan, height) = placing(data, &stored, &built);
+            println!("{name}: {count} feature line vertices within {plan:.1e} in plan, {height:.1e} in elevation");
+            if plan > PLACE || height > 1e-6 {
+                failures.push(format!(
+                    "{name}: feature lines off by {plan} in plan, {height} in elevation"
+                ));
+            }
+        }
+    }
+    assert!(corridors > 0, "no built corridor in the folder");
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+mod invented {
+    use super::*;
+    use document::classes::civil::pkt::{
+        chain, new_part_name, parameter_side, point_delta, PktPackage, PktSide,
+    };
+    use document::classes::civil::{
+        add_alignment_with_curves, add_assembly, add_corridor, add_pkt_subassembly,
+        add_pkt_subassembly_on, add_profile, PktSource, VertexCurve,
+    };
+    use document::io::dwg::{DwgReader, DwgWriter};
+    use document::types::{DxfVersion, Vector2, Vector3};
+    use document::CadDocument;
+
+    /// A strip `width` wide that falls by `drop`.
+    fn strip(
+        name: &str,
+        width: &str,
+        drop: &str,
+        code: &'static [&'static str],
+    ) -> (PktPackage, PktSource) {
+        let mut p = PktPackage::new_package(name, &new_part_name(name));
+        p.parameters = vec![parameter_side(PktSide::Right)];
+        (p.flowchart, p.start) = chain(vec![
+            point_delta(1, "P1", None, None, "0", "0", &[]),
+            point_delta(
+                2,
+                "P2",
+                Some("P1"),
+                Some(("L1", &["Top"])),
+                width,
+                drop,
+                code,
+            ),
+        ]);
+        let path = format!("C:\\packages\\{name}.pkt");
+        let source = PktSource {
+            library: format!("[ \"{}\" ]", path.replace('\\', "\\\\")),
+            path,
+        };
+        (p, source)
+    }
+
+    /// A road of 200 with a curve in the middle, written to a drawing and
+    /// read back, rebuilt with nothing but its records.
+    #[test]
+    fn a_corridor_no_application_built() {
+        let mut doc = CadDocument::new();
+        doc.version = DxfVersion::AC1032;
+        let corners = [
+            Vector2::new(0.0, 0.0),
+            Vector2::new(100.0, 0.0),
+            Vector2::new(100.0, 100.0),
+        ];
+        let alignment =
+            add_alignment_with_curves(&mut doc, "Road", &corners, &[VertexCurve::Arc(40.0)], None)
+                .unwrap();
+        let length = 120.0 + 40.0 * std::f64::consts::FRAC_PI_2;
+        let profile = add_profile(
+            &mut doc,
+            alignment,
+            "Grade",
+            &[
+                Vector2::new(0.0, 50.0),
+                Vector2::new(90.0, 53.0),
+                Vector2::new(length, 50.0),
+            ],
+            &[30.0],
+            None,
+        )
+        .unwrap();
+        let assembly =
+            add_assembly(&mut doc, "Section", Vector3::new(300.0, 0.0, 0.0), None).unwrap();
+        let (lane, lane_source) = strip("Lane", "3.5", "-0.07", &["ETW"]);
+        let (side, side_source) = strip("Side", "2", "-1", &["Daylight"]);
+        for hand in [PktSide::Right, PktSide::Left] {
+            let inner = add_pkt_subassembly(
+                &mut doc,
+                assembly,
+                &format!("Lane {hand:?}"),
+                &lane_source,
+                &lane,
+                hand,
+                &[],
+                None,
+            )
+            .unwrap();
+            add_pkt_subassembly_on(
+                &mut doc,
+                inner,
+                1,
+                &format!("Side {hand:?}"),
+                &side_source,
+                &side,
+                hand,
+                &[],
+                None,
+            )
+            .unwrap();
+        }
+        let corridor = add_corridor(
+            &mut doc, "Corridor", "Baseline", "Region", alignment, profile, assembly, None,
+        )
+        .unwrap();
+
+        let bytes = DwgWriter::write_to_vec(&doc).unwrap();
+        let doc = Document::from(
+            DwgReader::from_stream(std::io::Cursor::new(bytes))
+                .read()
+                .unwrap(),
+        );
+        let Some(EntityType::Extended(x)) = doc.get_entity(corridor) else {
+            panic!("the corridor is in the drawing")
+        };
+        let ExtendedEntityData::Arch(data) = &x.data else {
+            panic!("the corridor reads as one")
+        };
+        assert!(
+            data.corridor_sections().is_empty(),
+            "nothing is built in the file"
+        );
+
+        let built = rebuild(&doc, data).unwrap();
+        assert_eq!(built.notes, []);
+        let line = &built.baselines[0];
+        let sections = &line.regions[0].sections;
+        let at = |s: f64| {
+            sections
+                .iter()
+                .find(|x| (x.station - s).abs() < 1e-6)
+                .unwrap()
+        };
+        // A new region counts 25 along the alignment and 10 along the
+        // vertical curve (75 to 105), and adds no geometry points.
+        let want = [
+            0.0, 25.0, 50.0, 75.0, 80.0, 90.0, 100.0, 125.0, 150.0, 175.0, length,
+        ];
+        assert_eq!(sections.len(), want.len());
+        want.iter()
+            .for_each(|s| assert!((at(*s).station - s).abs() < 1e-6));
+        // The right side's outer point: 5.5 out and 1.07 down.
+        let outer = |s: f64, side: f64| {
+            let points = at(s)
+                .subassemblies
+                .iter()
+                .flat_map(|m| &m.shape.points)
+                .filter(|p| p.codes.iter().any(|c| c == "Daylight"));
+            let p = points.into_iter().find(|p| p.offset * side > 0.0).unwrap();
+            line.baseline.world(s, p.offset, p.elevation).unwrap()
+        };
+        let near = |got: [f64; 3], want: [f64; 3]| {
+            assert!(
+                got.iter().zip(want).all(|(g, w)| (g - w).abs() < 1e-3),
+                "{got:?} is not {want:?}"
+            )
+        };
+        near(outer(0.0, 1.0), [0.0, -5.5, 48.93]);
+        near(outer(0.0, -1.0), [0.0, 5.5, 48.93]);
+        // 15 into the curve, whose center is at (60, 40).
+        let t = 15.0f64 / 40.0;
+        near(
+            outer(75.0, 1.0),
+            [60.0 + 45.5 * t.sin(), 40.0 - 45.5 * t.cos(), 51.43],
+        );
+        near(outer(length, 1.0), [105.5, 100.0, 48.93]);
+
+        // Drawn from memory: nothing before the rebuild, the links and the
+        // feature lines after it, and the records as they were.
+        let draws = |doc: &Document| {
+            let Some(EntityType::Extended(x)) = doc.get_entity(corridor) else { panic!("the corridor is in the drawing") };
+            let ExtendedEntityData::Arch(data) = &x.data else { panic!("the corridor reads as one") };
+            ocs_model::entities::civil::decoded(data, corridor.value(), doc).unwrap().polylines.len()
+        };
+        assert_eq!(draws(&doc), 0);
+        let before = DwgWriter::write_to_vec(&doc).unwrap();
+        assert_eq!(rebuild_drawn(&doc, corridor), Ok(Outcome::Rebuilt { sections: want.len(), notes: vec![] }));
+        let drawn = line_count(&built);
+        assert_eq!(drawn, (4 * want.len(), 4));
+        assert_eq!(draws(&doc), drawn.0 + drawn.1);
+        assert_eq!(DwgWriter::write_to_vec(&doc).unwrap(), before, "the drawing did not change");
+
+        // Another profile: the result no longer holds; the old one back, it does.
+        let mut edited = doc;
+        let old = edited.get_entity(profile).unwrap().clone();
+        let raised = [Vector2::new(0.0, 60.0), Vector2::new(length, 60.0)];
+        document::classes::civil::set_profile_pvis(&mut edited, profile, &raised, &[]).unwrap();
+        assert_eq!(draws(&edited), 0);
+        *edited.get_entity_mut(profile).unwrap() = old;
+        assert_eq!(draws(&edited), drawn.0 + drawn.1);
+    }
+
+    fn line_count(built: &Rebuilt) -> (usize, usize) {
+        let drawn = built.drawn();
+        (drawn.links.len(), drawn.lines.len())
+    }
+}

@@ -82,7 +82,7 @@ pub fn render(data: &ArchEntityData, handle: u64, document: &document::Document)
         .get_entity(Handle::new(handle))
         .and_then(|e| e.common().graphic_data.as_deref())
         .is_some_and(crate::entities::bounds::civil_drawn_cache);
-    if cached {
+    if cached && super::corridor::shown(document, data).is_none() {
         return None;
     }
     let drawn = decoded(data, handle, document)?;
@@ -757,6 +757,9 @@ fn tin_surface(data: &ArchEntityData, document: &document::Document, out: &mut D
 /// Feature lines of a corridor, each code's group drawn with the feature
 /// line style the corridor gives that code.
 fn corridor(data: &ArchEntityData, document: &document::Document, out: &mut Decoded) {
+    if let Some(drawn) = super::corridor::shown(document, data) {
+        return rebuilt_corridor(data, &drawn, document, out);
+    }
     let baselines: Vec<Vec<Vec<[f64; 3]>>> = cached(data, 0, |data| {
         Some(
             data.corridor_baselines()
@@ -804,6 +807,30 @@ fn corridor(data: &ArchEntityData, document: &document::Document, out: &mut Deco
     }
 }
 
+/// A corridor rebuilt in this session: its links, then its feature lines
+/// in the style the corridor gives their code, else the code set does.
+fn rebuilt_corridor(data: &ArchEntityData, drawn: &super::corridor::Drawn, document: &document::Document, out: &mut Decoded) {
+    let handles = data.decode().handles;
+    draw_links(&drawn.links, &handles, document, out);
+    let own: Vec<u64> = handles
+        .iter()
+        .skip(3)
+        .copied()
+        .take_while(|h| object_arch(document, *h).is_some_and(|o| o.dxf_name == "AECC_FEATURELINE_STYLE"))
+        .collect();
+    let codes = data.corridor_point_codes();
+    let entries = handles.get(2).and_then(|h| object_arch(document, *h)).map(|c| c.code_set()).unwrap_or_default();
+    for (code, points) in &drawn.lines {
+        let of_corridor = codes.iter().position(|c| c == code).filter(|_| own.len() == codes.len()).map(|i| own[i]);
+        let of_set = || code_set_styles(document, &entries, &[], std::slice::from_ref(code), "AECC_FEATURELINE_STYLE", 0, 0).pop();
+        let style = match of_corridor.or_else(of_set) {
+            Some(style) => style_component(document, style, 0),
+            None => Some(ProxyStyle::default()),
+        };
+        styled(out, style, points.clone());
+    }
+}
+
 /// The links of the corridor's applied subassemblies at each built station,
 /// placed by station and offset on their baseline's alignment, at their
 /// elevation above its profile, and styled by their codes through the
@@ -846,6 +873,12 @@ fn corridor_links(data: &ArchEntityData, handles: &[u64], document: &document::D
         }
         Some(out)
     });
+    draw_links(&links, handles, document, out);
+}
+
+/// Links in their order, each styled by its codes through the corridor's
+/// code set style.
+fn draw_links(links: &[(Vec<String>, Vec<[f64; 3]>)], handles: &[u64], document: &document::Document, out: &mut Decoded) {
     let code_set = handles.get(2).and_then(|h| object_arch(document, *h)).filter(|o| o.dxf_name == "AECC_ROADWAY_STYLE_SET");
     let entries = code_set.map(|c| c.code_set()).unwrap_or_default();
     let defaults = code_set.map(|c| c.code_set_defaults()).unwrap_or_default();
@@ -854,8 +887,8 @@ fn corridor_links(data: &ArchEntityData, handles: &[u64], document: &document::D
     // median's style, a "SubBase, Datum" one in the datum's), and the links
     // in their record order, so a later one covers an earlier one in plan.
     for (codes, points) in links {
-        if let Some(style) = code_set_styles(document, &entries, &defaults, &codes, "AECC_ROADWAYLINK_STYLE", 1, 4).last() {
-            styled(out, style_component(document, *style, 0), points);
+        if let Some(style) = code_set_styles(document, &entries, &defaults, codes, "AECC_ROADWAYLINK_STYLE", 1, 4).last() {
+            styled(out, style_component(document, *style, 0), points.clone());
         }
     }
 }

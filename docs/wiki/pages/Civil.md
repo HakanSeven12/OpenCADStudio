@@ -115,6 +115,7 @@ Select a surface and open [`PROPERTIES`](PROPERTIES-Command):
 | [`EDITFEATURELINE`](EDITFEATURELINE-Command) | Inserts, sets or deletes feature line points. |
 | [`CREATEASSEMBLY`](CREATEASSEMBLY-Command) | Creates a road assembly. |
 | [`CREATECORRIDOR`](CREATECORRIDOR-Command) | Creates a corridor along an alignment with an assembly. |
+| [`REBUILDCORRIDOR`](REBUILDCORRIDOR-Command) | Works out corridors again and draws them. |
 | [`CREATESAMPLELINES`](CREATESAMPLELINES-Command) | Creates sample lines along an alignment. |
 | [`CREATESECTIONVIEWS`](CREATESECTIONVIEWS-Command) | Creates section views of a sample line group. |
 | [`CREATEINTERSECTION`](CREATEINTERSECTION-Command) | Creates an intersection of two alignments. |

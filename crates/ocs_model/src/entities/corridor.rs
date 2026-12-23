@@ -1,0 +1,462 @@
+//! Rebuilds a Civil 3D corridor from what its record defines: reads the
+//! baselines, profiles and assemblies out of the drawing and hands them to
+//! `ocs_corridor`. Nothing is written to the drawing: what a rebuild draws
+//! is kept in memory (see [`rebuild_drawn`]) until the drawing is closed.
+//!
+//! Each subassembly takes the shape its own record stores, so stock and
+//! third-party subassemblies are built without the program that made them.
+//! That shape is the one in the assembly: a width or slope a target or a
+//! superelevation would change is not changed here, and [`Note`] says so.
+
+use std::hash::{Hash, Hasher};
+use std::num::NonZeroUsize;
+use std::sync::{Arc, Mutex, OnceLock};
+
+use document::classes::arch::ArchEntityData;
+use document::classes::civil::{
+    self as c3d, AlignmentPiece, CivilKind, CurveStations, ProfilePiece, SubassemblyShape,
+};
+use document::entities::ExtendedEntityData;
+use document::{Document, EntityType, Handle};
+use ocs_corridor::{
+    Assembly, Baseline, BuiltRegion, CurveSpacing, Error, Frequency, Link, Node, Path, PathPiece,
+    PieceKind, Point, Profile, Pvi, Region, Shape,
+};
+
+/// Something a rebuild left out, so its result can differ from the host
+/// application's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Note {
+    /// The region (baseline, region) has targets, which are not followed.
+    Targets(usize, usize),
+    /// The baseline's alignment is superelevated; slopes stay as in the
+    /// assembly.
+    Superelevation(usize),
+    /// The critical stations of the baseline's superelevation cannot be told
+    /// and are missing.
+    CriticalStations(usize),
+    /// The baseline's profile has a curve that is no symmetric parabola and
+    /// is followed by its points.
+    ProfileCurve(usize),
+}
+
+/// One baseline as rebuilt.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RebuiltBaseline {
+    pub baseline: Baseline,
+    pub regions: Vec<BuiltRegion>,
+}
+
+/// A corridor as rebuilt.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Rebuilt {
+    pub baselines: Vec<RebuiltBaseline>,
+    pub notes: Vec<Note>,
+}
+
+fn refuse(message: impl Into<String>) -> Error {
+    Error(message.into())
+}
+
+fn civil(document: &Document, handle: u64, kind: CivilKind) -> Option<&ArchEntityData> {
+    let EntityType::Extended(entity) = document.get_entity(Handle::new(handle))? else {
+        return None;
+    };
+    let ExtendedEntityData::Arch(data) = &entity.data else {
+        return None;
+    };
+    (data.civil_kind() == Some(kind)).then_some(data)
+}
+
+/// The alignment by station.
+pub fn path(alignment: &ArchEntityData) -> Result<Path, Error> {
+    let start = alignment
+        .alignment_start_station()
+        .ok_or_else(|| refuse("the alignment has no start station"))?;
+    let marks = alignment.alignment_geometry_points();
+    let pieces = alignment.alignment_pieces_with_curvature();
+    // Pieces of a second run follow a gap: a baseline is the first run.
+    let pieces = pieces
+        .into_iter()
+        .zip(marks.windows(2))
+        .map(|((kind, curvature, points), ends)| PathPiece {
+            kind: match kind {
+                AlignmentPiece::Line => PieceKind::Line,
+                AlignmentPiece::Curve => PieceKind::Curve,
+                AlignmentPiece::Spiral => PieceKind::Spiral,
+            },
+            curvature,
+            points: points.iter().map(|p| [p.x, p.y]).collect(),
+            length: ends[1].distance - ends[0].distance,
+        })
+        .collect();
+    Path::new(start, pieces)
+}
+
+/// The profile by station, and whether its vertical curves are all
+/// symmetric parabolas.
+pub fn profile(data: &ArchEntityData) -> Result<(Profile, bool), Error> {
+    let exact = !data.profile_pieces().iter().any(|(kind, _)| {
+        matches!(
+            kind,
+            ProfilePiece::AsymmetricParabola | ProfilePiece::Circular
+        )
+    });
+    let pvis = data.profile_pvis();
+    let vertices: Vec<Pvi> = if exact && pvis.len() > 1 {
+        pvis.iter()
+            .map(|p| Pvi {
+                station: p.point.x,
+                elevation: p.point.y,
+                curve: p.curve_length,
+            })
+            .collect()
+    } else {
+        let mut points: Vec<Pvi> = data
+            .profile_polylines()
+            .into_iter()
+            .next()
+            .unwrap_or_default()
+            .iter()
+            .map(|p| Pvi {
+                station: p.x,
+                elevation: p.y,
+                curve: 0.0,
+            })
+            .collect();
+        points.dedup_by(|b, a| b.station <= a.station);
+        points
+    };
+    if vertices.len() < 2 {
+        return Err(refuse("the profile has no elevations"));
+    }
+    Ok((Profile::new(vertices)?, exact))
+}
+
+fn shape(stored: &SubassemblyShape) -> Shape {
+    let codes = |list: &[Vec<String>], i: usize| list.get(i).cloned().unwrap_or_default();
+    let members = |lists: &[Vec<u32>], names: &[Vec<String>]| {
+        lists
+            .iter()
+            .enumerate()
+            .map(|(i, m)| Link {
+                members: m.iter().map(|x| *x as usize).collect(),
+                codes: codes(names, i),
+            })
+            .collect()
+    };
+    Shape {
+        points: stored
+            .points
+            .iter()
+            .enumerate()
+            .map(|(i, p)| Point {
+                offset: p.x,
+                elevation: p.y,
+                codes: codes(&stored.point_codes, i),
+            })
+            .collect(),
+        links: members(&stored.links, &stored.link_codes),
+        areas: members(&stored.areas, &stored.area_codes),
+    }
+}
+
+/// The assembly `handle` with its subassemblies' stored shapes, each parent
+/// before what hangs on it.
+pub fn assembly(document: &Document, handle: u64) -> Result<Assembly, Error> {
+    let data = civil(document, handle, CivilKind::Assembly)
+        .ok_or_else(|| refuse("a region's assembly is not in the drawing"))?;
+    let mut left = data
+        .assembly_layout()
+        .ok_or_else(|| refuse("a region's assembly cannot be read"))?
+        .attachments;
+    let mut nodes: Vec<Node> = Vec::with_capacity(left.len());
+    while !left.is_empty() {
+        let before = left.len();
+        let mut waiting = Vec::new();
+        for a in left {
+            let parent = match a.parent {
+                0 => None,
+                p => match nodes.iter().position(|n| n.key == p) {
+                    Some(at) => Some((at, a.point as usize)),
+                    None => {
+                        waiting.push(a);
+                        continue;
+                    }
+                },
+            };
+            let stored = civil(document, a.subassembly, CivilKind::Subassembly)
+                .and_then(|s| s.subassembly_shape())
+                .ok_or_else(|| refuse("a subassembly's shape cannot be read"))?;
+            nodes.push(Node {
+                key: a.subassembly,
+                parent,
+                shape: shape(&stored),
+            });
+        }
+        if waiting.len() == before {
+            return Err(refuse(
+                "a subassembly hangs on one its assembly does not hold",
+            ));
+        }
+        left = waiting;
+    }
+    Ok(Assembly { nodes })
+}
+
+fn frequency(f: &c3d::RegionFrequency) -> Frequency {
+    Frequency {
+        tangents: f.along_tangents,
+        curves: f.along_curves,
+        spirals: f.along_spirals,
+        profile_curves: f.along_profile_curves,
+        curve_spacing: match f.curves {
+            CurveStations::AtIncrement => CurveSpacing::Increment,
+            CurveStations::ByCurvature => CurveSpacing::MidOrdinate(f.curve_mid_ordinate),
+            CurveStations::Both => CurveSpacing::Both(f.curve_mid_ordinate),
+        },
+        horizontal_geometry: f.at_horizontal_geometry_points,
+        profile_geometry: f.at_profile_geometry_points,
+        profile_high_low: f.at_profile_high_low_points,
+    }
+}
+
+/// Where the alignment's superelevation has its critical stations: each is
+/// kept as a distance from the start or the end of the element it names.
+/// `None` when those cannot be told: superelevation this reader does not
+/// know, or elements that are not one piece each (a curve with its spirals).
+fn critical_stations(alignment: &ArchEntityData, path: &Path) -> Option<Vec<f64>> {
+    let curves = alignment.alignment_superelevation()?;
+    if curves.is_empty() {
+        return Some(Vec::new());
+    }
+    let elements = alignment.alignment_elements()?;
+    let mut order = Vec::with_capacity(elements.len());
+    let mut next = elements.iter().find(|e| e.previous == 0);
+    while let Some(e) = next.filter(|_| order.len() < elements.len()) {
+        order.push(e.id);
+        next = elements.iter().find(|n| n.id == e.next);
+    }
+    let ranges: Vec<(f64, f64)> = path.ranges().map(|r| (r.2, r.3)).collect();
+    if ranges.len() != order.len() {
+        return None;
+    }
+    let mut out = Vec::new();
+    for c in &curves {
+        let (from, to) = ranges[order.iter().position(|id| *id == c.element)?];
+        out.extend(
+            c.stations
+                .iter()
+                .map(|s| s.offset + if s.ending { to } else { from }),
+        );
+    }
+    Some(out)
+}
+
+/// Works out the corridor `data` again from its definition.
+pub fn rebuild(document: &Document, data: &ArchEntityData) -> Result<Rebuilt, Error> {
+    let definition = data
+        .corridor_definition()
+        .ok_or_else(|| refuse("the corridor's definition cannot be read"))?;
+    let mut out = Rebuilt::default();
+    for (b, line) in definition.baselines.iter().enumerate() {
+        let alignment = civil(document, line.alignment, CivilKind::Alignment)
+            .ok_or_else(|| refuse("a baseline's alignment is not in the drawing"))?;
+        let along = path(alignment)?;
+        let (profile, exact) = profile(
+            civil(document, line.profile, CivilKind::Profile)
+                .ok_or_else(|| refuse("a baseline's profile is not in the drawing"))?,
+        )?;
+        if !exact {
+            out.notes.push(Note::ProfileCurve(b));
+        }
+        let critical = critical_stations(alignment, &along);
+        if critical.as_ref().is_none_or(|c| !c.is_empty()) {
+            out.notes.push(Note::Superelevation(b));
+        }
+        if critical.is_none() {
+            out.notes.push(Note::CriticalStations(b));
+        }
+        let critical = critical.unwrap_or_default();
+        let mut regions = Vec::with_capacity(line.regions.len());
+        for (r, region) in line.regions.iter().enumerate() {
+            if !region.targets.is_empty() {
+                out.notes.push(Note::Targets(b, r));
+            }
+            let mut extra_stations: Vec<f64> = line.stations.iter().map(|s| s.0).collect();
+            if region.frequency.at_superelevation_critical_points {
+                extra_stations.extend(&critical);
+            }
+            regions.push(Region {
+                start: region.start,
+                end: region.end,
+                frequency: frequency(&region.frequency),
+                assembly: assembly(document, region.assembly)?,
+                extra_stations,
+            });
+        }
+        let baseline = Baseline {
+            path: along,
+            profile,
+            regions,
+        };
+        let regions = baseline.build()?;
+        out.baselines.push(RebuiltBaseline { baseline, regions });
+    }
+    Ok(out)
+}
+
+/// What a rebuilt corridor draws, in the drawing's coordinates.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Drawn {
+    /// The links at each station with their codes, in the order the record
+    /// of a built corridor lists them.
+    pub links: Vec<(Vec<String>, Vec<[f64; 3]>)>,
+    /// The feature lines with their code.
+    pub lines: Vec<(String, Vec<[f64; 3]>)>,
+}
+
+impl Rebuilt {
+    pub fn drawn(&self) -> Drawn {
+        let mut out = Drawn::default();
+        for line in &self.baselines {
+            let place = |s: f64, o: f64, e: f64| line.baseline.world(s, o, e);
+            for region in &line.regions {
+                for section in &region.sections {
+                    for shape in section.subassemblies.iter().map(|m| &m.shape) {
+                        for link in &shape.links {
+                            let points: Option<Vec<[f64; 3]>> = link
+                                .members
+                                .iter()
+                                .map(|i| {
+                                    let p = shape.points.get(*i)?;
+                                    place(section.station, p.offset, p.elevation)
+                                })
+                                .collect();
+                            if let Some(points) = points.filter(|p| p.len() > 1) {
+                                out.links.push((link.codes.clone(), points));
+                            }
+                        }
+                    }
+                }
+                for l in region.feature_lines() {
+                    let points: Vec<[f64; 3]> = l
+                        .points
+                        .iter()
+                        .filter_map(|[s, o, e]| place(*s, *o, *e))
+                        .collect();
+                    if points.len() > 1 {
+                        out.lines.push((l.code, points));
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    pub fn section_count(&self) -> usize {
+        let regions = self.baselines.iter().flat_map(|b| &b.regions);
+        regions.map(|r| r.sections.len()).sum()
+    }
+}
+
+/// A rebuild kept for drawing: the objects it was worked out from, and a
+/// fingerprint of their records.
+struct Kept {
+    from: Vec<u64>,
+    print: u64,
+    drawn: Arc<Drawn>,
+}
+
+/// Rebuilds kept at once; the least recently drawn goes first.
+const MOST_KEPT: usize = 64;
+
+/// The rebuilds, by their corridor record's fingerprint and the
+/// fingerprint of all they came from. An alignment, profile or assembly
+/// edited since no longer matches, and undoing the edit matches again.
+fn kept() -> &'static Mutex<lru::LruCache<u64, Vec<Kept>>> {
+    static KEPT: OnceLock<Mutex<lru::LruCache<u64, Vec<Kept>>>> = OnceLock::new();
+    KEPT.get_or_init(|| Mutex::new(lru::LruCache::new(NonZeroUsize::new(MOST_KEPT).expect("not zero"))))
+}
+
+fn any(document: &Document, handle: u64) -> Option<&ArchEntityData> {
+    let EntityType::Extended(entity) = document.get_entity(Handle::new(handle))? else {
+        return None;
+    };
+    match &entity.data {
+        ExtendedEntityData::Arch(data) => Some(data),
+        _ => None,
+    }
+}
+
+fn fingerprint<'a>(records: impl IntoIterator<Item = Option<&'a ArchEntityData>>) -> Option<u64> {
+    let mut hasher = rustc_hash::FxHasher::default();
+    for record in records {
+        record?.raw_dwg_data.as_ref()?.hash(&mut hasher);
+    }
+    Some(hasher.finish())
+}
+
+fn inputs(document: &Document, data: &ArchEntityData) -> Vec<u64> {
+    let mut out = Vec::new();
+    for b in data.corridor_definition().into_iter().flat_map(|d| d.baselines) {
+        out.extend([b.alignment, b.profile]);
+        for region in b.regions {
+            out.push(region.assembly);
+            let layout = civil(document, region.assembly, CivilKind::Assembly).and_then(|a| a.assembly_layout());
+            out.extend(layout.into_iter().flat_map(|l| l.attachments).map(|a| a.subassembly));
+        }
+    }
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
+/// What the rebuild of the corridor `data` draws, when it was rebuilt with
+/// its alignments, profiles and assemblies as they are now.
+pub fn shown(document: &Document, data: &ArchEntityData) -> Option<Arc<Drawn>> {
+    let mut kept = kept().lock().ok()?;
+    if kept.is_empty() {
+        return None;
+    }
+    let list = kept.get(&fingerprint([Some(data)])?)?;
+    list.iter()
+        .find(|k| fingerprint(k.from.iter().map(|h| any(document, *h))) == Some(k.print))
+        .map(|k| k.drawn.clone())
+}
+
+/// What [`rebuild_drawn`] did.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Outcome {
+    /// The corridor now draws `sections` rebuilt sections.
+    Rebuilt { sections: usize, notes: Vec<Note> },
+    /// The drawing holds the sections the host application built, and a
+    /// rebuild here would leave out what the notes say: those stay.
+    KeptBuilt { notes: Vec<Note> },
+}
+
+/// Rebuilds the corridor `handle` and keeps the result for drawing it. The
+/// drawing's records do not change.
+pub fn rebuild_drawn(document: &Document, handle: Handle) -> Result<Outcome, Error> {
+    let data = civil(document, handle.value(), CivilKind::Corridor).ok_or_else(|| refuse("the object is not a corridor"))?;
+    let built = rebuild(document, data)?;
+    if !built.notes.is_empty() && !data.corridor_sections().is_empty() {
+        return Ok(Outcome::KeptBuilt { notes: built.notes });
+    }
+    let sections = built.section_count();
+    if sections == 0 {
+        return Err(refuse("the corridor has no region to build"));
+    }
+    let from = inputs(document, data);
+    let prints = fingerprint([Some(data)]).zip(fingerprint(from.iter().map(|h| any(document, *h))));
+    let (key, print) = prints.ok_or_else(|| refuse("the corridor's records cannot be read"))?;
+    let drawn = Arc::new(built.drawn());
+    let mut kept = kept().lock().map_err(|_poisoned| refuse("the rebuilt corridors cannot be kept"))?;
+    let list = kept.get_or_insert_mut(key, Vec::new);
+    list.retain(|k| k.print != print);
+    if list.len() >= MOST_KEPT {
+        list.remove(0);
+    }
+    list.push(Kept { from, print, drawn });
+    Ok(Outcome::Rebuilt { sections, notes: built.notes })
+}

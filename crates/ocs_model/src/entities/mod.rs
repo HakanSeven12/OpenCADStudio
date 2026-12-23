@@ -12,6 +12,7 @@ pub mod centerline;
 pub mod centermark;
 pub mod circle;
 pub mod civil;
+pub mod corridor;
 pub mod common;
 pub mod construction;
 pub mod coord_parse;

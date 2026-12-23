@@ -4968,6 +4968,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "ocs_corridor"
+version = "0.1.0"
+
+[[package]]
 name = "ocs_expr"
 version = "0.1.0"
 
@@ -5102,6 +5106,7 @@ dependencies = [
  "lyon_tessellation",
  "md-5",
  "ocs_base",
+ "ocs_corridor",
  "ocs_expr",
  "ocs_geom",
  "ocs_plugin_api",

@@ -842,3 +842,38 @@ fn a_plugin_duplicates_a_civil_style_under_a_new_name() {
     assert!(styles.iter().any(|s| s.0 == "Contours 1m" && s.1 == copy));
     assert_eq!(c3d::surface_style(&app.tabs[i].scene.session.document, a), Some(style), "the surface keeps its style");
 }
+
+/// REBUILDCORRIDOR draws a corridor nothing has built, picks every corridor when none is given,
+/// and leaves the drawing unmodified, with no undo step.
+#[test]
+fn rebuilding_a_corridor_draws_it_and_leaves_the_drawing_alone() {
+    use c3d::pkt::{chain, new_part_name, parameter_side, point_delta, PktPackage, PktSide};
+    let (mut app, i) = app();
+    let rebuild = |app: &mut OpenCADStudio| run_at(i, app, "REBUILDCORRIDOR", Default::default(), &[], &[], &[]);
+    assert!(rebuild(&mut app).is_err(), "no corridor yet");
+
+    let mut strip = PktPackage::new_package("Strip", &new_part_name("Strip"));
+    strip.parameters = vec![parameter_side(PktSide::Right)];
+    (strip.flowchart, strip.start) = chain(vec![
+        point_delta(1, "P1", None, None, "0", "0", &[]),
+        point_delta(2, "P2", Some("P1"), Some(("L1", &["Top"])), "3.5", "-0.07", &["ETW"]),
+    ]);
+    let source = c3d::PktSource { library: "[ \"C:\\\\Strip.pkt\" ]".into(), path: "C:\\Strip.pkt".into() };
+    let doc = &mut app.tabs[i].scene.session.document;
+    let alignment = c3d::add_alignment(doc, "Road", &[Vector2::new(0.0, 0.0), Vector2::new(100.0, 0.0)], None).unwrap();
+    let profile = c3d::add_profile(doc, alignment, "Grade", &[Vector2::new(0.0, 50.0), Vector2::new(100.0, 52.0)], &[], None).unwrap();
+    let assembly = c3d::add_assembly(doc, "Section", document::types::Vector3::new(0.0, 50.0, 0.0), None).unwrap();
+    c3d::add_pkt_subassembly(doc, assembly, "Lane", &source, &strip, PktSide::Right, &[], None).unwrap();
+    let corridor = c3d::add_corridor(doc, "Corridor", "Baseline", "Region", alignment, profile, assembly, None).unwrap();
+    app.tabs[i].dirty = false;
+    let undo = app.tabs[i].history.undo_stack.len();
+
+    let draws = |app: &OpenCADStudio| cv::decoded(arch_data(app, corridor), corridor.value(), &app.tabs[i].scene.session.document).unwrap().polylines.len();
+    assert_eq!(draws(&app), 0);
+    let message = rebuild(&mut app).unwrap();
+    // Every 25 from 0 to 100.
+    assert_eq!(message, "Corridor Corridor rebuilt with 5 section(s).");
+    assert_eq!(draws(&app), 5 + 1, "a link per section and the edge line");
+    assert!(!app.tabs[i].dirty, "nothing to save");
+    assert_eq!(app.tabs[i].history.undo_stack.len(), undo, "no undo step");
+}

@@ -623,6 +623,10 @@ impl OpenCADStudio {
             document::error::DxfError::Parse(message) => message,
             e => e.to_string(),
         };
+        if name == "REBUILDCORRIDOR" {
+            // Nothing is written: no undo step, and the drawing stays unmodified.
+            return self.rebuild_corridors(i, &req.objects[0]);
+        }
         let mut changes: Vec<(Handle, ChangeKind)> = Vec::new();
         let message = match name {
             "CREATEPOINTS" => {
@@ -1865,6 +1869,60 @@ impl OpenCADStudio {
             self.tabs[i].scene.bump_entities(&changes);
         }
         Ok(message)
+    }
+
+    /// Rebuilds `picked` corridors, or all of them when none is picked (one not built yet draws
+    /// nothing to pick), and draws the result; the drawing's records do not change.
+    fn rebuild_corridors(&mut self, i: usize, picked: &[Handle]) -> Result<String, String> {
+        use crate::entities::corridor::{rebuild_drawn, Note, Outcome};
+        let doc = &self.tabs[i].scene.session.document;
+        let corridors: Vec<Handle> = if picked.is_empty() {
+            let is_corridor = |h: &Handle| arch(doc, *h).is_some_and(|a| a.dxf_name == "AECC_CORRIDOR");
+            doc.entities().map(|e| e.common().handle).filter(is_corridor).collect()
+        } else {
+            picked.to_vec()
+        };
+        if corridors.is_empty() {
+            return Err(crate::t!("There are no corridors in the current drawing.").into_owned());
+        }
+        let mut lines = Vec::new();
+        let mut redraw = Vec::new();
+        for h in corridors {
+            let name = arch(doc, h).and_then(|a| a.corridor_definition()).map(|d| d.name).filter(|n| !n.is_empty());
+            let name = name.unwrap_or_else(|| format!("{:X}", h.value()));
+            let notes = match rebuild_drawn(doc, h) {
+                Ok(Outcome::Rebuilt { sections, notes }) => {
+                    redraw.push((h, ChangeKind::Modified));
+                    lines.push(crate::tf!("Corridor {} rebuilt with {} section(s).", name, sections).into_owned());
+                    notes
+                }
+                Ok(Outcome::KeptBuilt { notes }) => {
+                    lines.push(crate::tf!("Corridor {} keeps the sections the drawing holds: rebuilding it here would lose some of them.", name).into_owned());
+                    notes
+                }
+                Err(e) => {
+                    lines.push(crate::tf!("Corridor {} was not rebuilt: {}.", name, e.to_string()).into_owned());
+                    continue;
+                }
+            };
+            let mut said: Vec<std::borrow::Cow<'static, str>> = Vec::new();
+            for note in notes {
+                let text = match note {
+                    Note::Targets(..) => crate::t!("Its targets are not followed: widths and slopes are the assembly's."),
+                    Note::Superelevation(_) => crate::t!("Its superelevation is not applied."),
+                    Note::CriticalStations(_) => crate::t!("The stations of its superelevation cannot be read."),
+                    Note::ProfileCurve(_) => crate::t!("A vertical curve of its profile is followed by points."),
+                };
+                if !said.contains(&text) {
+                    said.push(text);
+                }
+            }
+            lines.extend(said.into_iter().map(|t| format!("  {t}")));
+        }
+        if !redraw.is_empty() {
+            self.tabs[i].scene.bump_entities(&redraw);
+        }
+        Ok(lines.join("\n"))
     }
 
     /// A COGO point command at a field of the point it makes, with the

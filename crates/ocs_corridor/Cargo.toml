@@ -1,0 +1,10 @@
+[package]
+name = "ocs_corridor"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Open CAD Studio's corridor engine: a road's stations, applied sections and links from its baseline, profile and assembly, with no knowledge of the drawing."
+publish = false
+
+[lints]
+workspace = true

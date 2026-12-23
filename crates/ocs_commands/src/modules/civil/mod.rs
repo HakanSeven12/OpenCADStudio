@@ -110,6 +110,7 @@ pub const COMMANDS: &[&str] = &[
     "CREATEPARCELFROMOBJECTS",
     "CREATEPARCELROW",
     "CREATECORRIDOR",
+    "REBUILDCORRIDOR",
     "CREATESAMPLELINES",
     "CREATESECTIONVIEWS",
     "CREATEINTERSECTION",
@@ -461,6 +462,9 @@ pub fn steps(name: &str) -> Option<Vec<Step>> {
             Step::Objects { prompt: "Select an assembly:", filter: Assemblies, slot: 1 },
             Step::Accept { prompt: "Press Enter to create the corridor or [Surfaces/Lock]:", options: CORRIDOR_OPTIONS },
         ],
+        "REBUILDCORRIDOR" => vec![
+            Step::Objects { prompt: "Select corridors to rebuild or press Enter for all:", filter: OptionalCorridors, slot: 0 },
+        ],
         "CREATESAMPLELINES" => vec![
             Step::Objects { prompt: "Select an alignment for the sample lines:", filter: Alignments, slot: 0 },
             Step::Objects { prompt: "Select TIN surfaces to sample or press Enter for none:", filter: TinSurfaces, slot: 1 },
@@ -681,6 +685,7 @@ impl CadModule for CivilModule {
                         tool("EDITFEATURELINE", "Edit Feature Line", icon!("editfeatureline")),
                         tool("CREATEASSEMBLY", "Create Assembly", icon!("assembly")),
                         tool("CREATECORRIDOR", "Create Corridor", icon!("corridor")),
+                        tool("REBUILDCORRIDOR", "Rebuild Corridor", icon!("rebuildcorridor")),
                         tool("CREATESAMPLELINES", "Create Sample Lines", icon!("samplelines")),
                         tool("CREATESECTIONVIEWS", "Create Section Views", icon!("sectionviews")),
                         tool("CREATEINTERSECTION", "Create Intersection", icon!("intersection")),

@@ -4704,6 +4704,42 @@ mod drafting_settings_command_tests {
 mod dash_hatch_alias_tests {
     use super::super::*;
 
+    /// -MTEXT reads its lines on the command line and saves the text without
+    /// opening the editor, as one undo step; MTEXT still opens the editor.
+    #[test]
+    fn dash_mtext_reads_the_text_on_the_command_line() {
+        let texts = |app: &OpenCADStudio| -> Vec<(String, f64)> {
+            app.tabs[app.active_tab]
+                .scene
+                .session
+                .document
+                .entities()
+                .filter_map(|entity| match entity {
+                    document::EntityType::MText(text) => {
+                        Some((text.value.clone(), text.rectangle_width))
+                    },
+                    _ => None,
+                })
+                .collect()
+        };
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        let _ = app.run_command_line(r#"-MTEXT 0,0 20,10 "Hello world" "second line" """#);
+        assert_eq!(texts(&app), [("Hello world\\Psecond line".to_string(), 20.0)]);
+        assert!(app.mtext_editor.is_none());
+        assert!(app.tabs[app.active_tab].active_cmd.is_none());
+        app.undo_active_tab();
+        assert!(texts(&app).is_empty(), "one undo step");
+
+        // No text: nothing is drawn.
+        let _ = app.run_command_line(r#"-MTEXT 0,0 W 30 """#);
+        assert!(texts(&app).is_empty());
+        assert!(app.mtext_editor.is_none());
+
+        let _ = app.run_command_line("MTEXT 0,0 20,10");
+        assert!(app.mtext_editor.is_some());
+    }
+
     #[test]
     fn dash_hatch_starts_the_hatch_command() {
         let mut app = OpenCADStudio::new_for_test();

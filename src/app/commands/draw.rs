@@ -2849,6 +2849,8 @@ fn start_mtext(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<
     );
     let new_cmd =
         MTextCommand::with_defaults(height, style).with_annotative(annotative);
+    // -MTEXT (scripts, LISP) reads its text on the command line.
+    let new_cmd = if app.hatch_ui.hatch_dash_start { new_cmd.with_typed_text() } else { new_cmd };
     app.command_line.push_info(&new_cmd.prompt());
     app.tabs[i].active_cmd = Some(Box::new(new_cmd));
     Some(app.finish_dispatch(command_text))

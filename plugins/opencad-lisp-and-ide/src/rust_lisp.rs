@@ -4921,6 +4921,8 @@ fn map_dual_mode_command_to_cmdline(upper_bare: &str, second_upper: &str) -> Opt
         "HYPERLINK" => Some("-HYPERLINK"),
         "FIELD" => Some("-FIELD"),
         "TEXTMASK" => Some("-TEXTMASK"),
+        "MTEXT" | "MT" => Some("-MTEXT"),
+        "HATCH" | "H" | "BH" => Some("-HATCH"),
         "DIMINSPECT" => Some("-DIMINSPECT"),
         "DATAEXTRACTION" | "DX" => Some("-DATAEXTRACTION"),
         "PARAMETERS" | "PAR" => Some("-PARAMETERS"),
@@ -15327,6 +15329,15 @@ mod tests {
             bridge.lock().unwrap().executed_commands.last().map(|s| s.as_str()),
             Some("-LAYER _m TestLay3 ENTER")
         );
+
+        // MTEXT and HATCH also have a `-` form that opens no window.
+        for (typed, sent) in [("_.MTEXT", "-MTEXT"), ("_.HATCH", "-HATCH")] {
+            lisp_core::eval_str(&format!(r#"(command "{typed}" "0,0" "")"#), &mut env).unwrap();
+            assert_eq!(
+                bridge.lock().unwrap().executed_commands.last().cloned(),
+                Some(format!("{sent} 0,0 ENTER"))
+            );
+        }
 
         // 3. (initdia 1) preserves GUI dialog command once, then resets init_dia_flag
         lisp_core::eval_str(r#"(initdia 1)"#, &mut env).unwrap();

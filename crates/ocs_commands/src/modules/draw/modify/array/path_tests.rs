@@ -200,3 +200,28 @@ fn path_line_uses_the_picked_end_and_a_constant_direction_at_large_coordinates()
         assert_point(items[n].1.transform_point3(local), expected);
     }
 }
+
+/// Rounding turns the segments of a straight run a little at survey
+/// coordinates; the copies past its vertex are still plain moves.
+#[test]
+fn a_straight_run_with_a_vertex_moves_the_copies() {
+    let start = DVec3::new(6_517_637.0, 6_568_363.0, 0.0);
+    for turn in 1..40 {
+        let direction = DVec3::new((turn as f64 * 0.157).cos(), (turn as f64 * 0.157).sin(), 0.0);
+        let mut path = LwPolyline::new();
+        path.vertices = [0.0, 37.3, 100.0]
+            .map(|at| start + direction * at)
+            .map(|p| LwVertex::from_coords(p.x, p.y))
+            .to_vec();
+        let mut cmd = command(EntityType::LwPolyline(path));
+        cmd.on_entity_pick(Handle::new(2), start);
+        let CmdResult::Edit(DocumentEdit::BatchCopy(_, transforms)) = cmd.on_enter() else {
+            panic!("expected copies")
+        };
+        assert_eq!(transforms.len(), 3);
+        assert!(
+            transforms.iter().all(|t| matches!(t, EntityTransform::Translate(_))),
+            "direction {turn}"
+        );
+    }
+}

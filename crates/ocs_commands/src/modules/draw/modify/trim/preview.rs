@@ -87,24 +87,70 @@ pub fn trim_removed_only(wires: Vec<WireModel>) -> Vec<WireModel> {
     out
 }
 
-/// Position along a sampled curve, in segment indices. Only the ordering
-/// comes from the samples. The actual endpoints come from the edit result.
-fn path_position(path: &[[f64; 3]], point: [f64; 3]) -> f64 {
+/// Positions along a sampled curve, in segment indices: several where the
+/// curve crosses itself at `point`. Only the ordering comes from the samples.
+/// The actual endpoints come from the edit result.
+fn path_positions(path: &[[f64; 3]], point: [f64; 3]) -> Vec<f64> {
     let q = DVec3::from_array(point);
-    let mut best = (f64::INFINITY, 0.0);
+    let mut near: Vec<(f64, f64)> = Vec::new();
     for (i, pair) in path.windows(2).enumerate() {
         let a = DVec3::from_array(pair[0]);
         let d = DVec3::from_array(pair[1]) - a;
         let len2 = d.length_squared();
         if len2 > 0.0 {
             let t = ((q - a).dot(d) / len2).clamp(0.0, 1.0);
-            let dist = q.distance_squared(a + t * d);
-            if dist < best.0 {
-                best = (dist, i as f64 + t);
-            }
+            near.push((q.distance(a + t * d), i as f64 + t));
         }
     }
-    best.1
+    let best = near.iter().map(|(dist, _)| *dist).fold(f64::INFINITY, f64::min);
+    let mut found: Vec<f64> = near
+        .into_iter()
+        .filter(|(dist, _)| *dist <= best + 1e-6)
+        .map(|(_, at)| at)
+        .collect();
+    // Two segments meet at the vertex they share.
+    found.dedup_by(|b, a| *b - *a < 1e-9);
+    found
+}
+
+fn path_length(path: &[[f64; 3]]) -> f64 {
+    path.windows(2)
+        .map(|pair| DVec3::from_array(pair[0]).distance(DVec3::from_array(pair[1])))
+        .sum()
+}
+
+/// Length of the curve from its start to the position `at`.
+fn length_to(path: &[[f64; 3]], at: f64) -> f64 {
+    let whole = (at.floor() as usize).min(path.len() - 1);
+    let rest = path.get(whole..whole + 2).map_or(0.0, path_length);
+    path_length(&path[..=whole]) + rest * at.fract()
+}
+
+/// Where `cover` starts and ends on `path`. At a self-crossing several
+/// positions share one point: the pair as far apart as `cover` is long counts.
+fn cover_ends(path: &[[f64; 3]], cover: &[[f64; 3]], closed: bool) -> Option<(f64, f64)> {
+    let on_path = |point, vertex: usize| {
+        if coincident(point, path[vertex]) {
+            vec![vertex as f64]
+        } else {
+            path_positions(path, point)
+        }
+    };
+    let starts = on_path(cover[0], 0);
+    let ends = on_path(cover[cover.len() - 1], path.len() - 1);
+    if starts.len() < 2 && ends.len() < 2 {
+        return Some((*starts.first()?, *ends.first()?));
+    }
+    let length = path_length(cover);
+    let misses = |&(a, b): &(f64, f64)| {
+        let along = length_to(path, b) - length_to(path, a);
+        let along = if along < 0.0 && closed { along + path_length(path) } else { along.abs() };
+        (along - length).abs()
+    };
+    starts
+        .iter()
+        .flat_map(|&a| ends.iter().map(move |&b| (a, b)))
+        .min_by(|x, y| misses(x).total_cmp(&misses(y)))
 }
 
 fn coincident(a: [f64; 3], b: [f64; 3]) -> bool {
@@ -123,18 +169,11 @@ pub fn uncovered_runs(points: &[[f64; 3]], covers: &[&[[f64; 3]]]) -> Vec<Vec<[f
     let closed = coincident(start.1, end.1);
     let mut spans = Vec::new();
     for cover in covers.iter().filter(|c| c.len() >= 2) {
-        let first = cover[0];
-        let last = cover[cover.len() - 1];
-        let a = if coincident(first, start.1) {
-            start
-        } else {
-            (path_position(points, first), first)
+        let Some((from, to)) = cover_ends(points, cover, closed) else {
+            continue;
         };
-        let b = if coincident(last, end.1) {
-            end
-        } else {
-            (path_position(points, last), last)
-        };
+        let a = (from, cover[0]);
+        let b = (to, cover[cover.len() - 1]);
         if a.0 <= b.0 {
             spans.push((a, b));
         } else if closed {
@@ -190,16 +229,22 @@ pub fn entity_pts(e: &EntityType) -> Vec<[f64; 3]> {
 
 /// Only split the coordinates for GPU upload after locating the cuts in f64.
 pub(super) fn trim_result_preview(orig: &EntityType, pieces: &[EntityType]) -> Vec<WireModel> {
-    let original = entity_pts(orig);
+    let endless = matches!(orig, EntityType::Ray(_) | EntityType::XLine(_));
+    // One segment of the whole display extent can vanish at close zoom.
+    let original = if endless {
+        super::super::geom::entity_wire_pts(orig)
+    } else {
+        entity_pts(orig)
+    };
     let mut kept: Vec<_> = pieces.iter().map(entity_pts).collect();
-    if matches!(orig, EntityType::Ray(_) | EntityType::XLine(_)) && original.len() == 2 {
+    if let (true, [near, .., far]) = (endless, original.as_slice()) {
         // A surviving ray has a new base, but its infinite end is still
         // the same. Don't leave a phantom gap at the display extent.
-        let direction = DVec3::from_array(original[1]) - DVec3::from_array(original[0]);
+        let direction = DVec3::from_array(*far) - DVec3::from_array(*near);
         for (piece, path) in pieces.iter().zip(&mut kept) {
             if matches!(piece, EntityType::Ray(_)) && path.len() == 2 {
                 let d = DVec3::from_array(path[1]) - DVec3::from_array(path[0]);
-                path[1] = original[usize::from(d.dot(direction) > 0.0)];
+                path[1] = if d.dot(direction) > 0.0 { *far } else { *near };
             }
         }
     }
@@ -304,11 +349,11 @@ fn tail_from_points(op: &[[f64; 3]], ep: &[[f64; 3]], name: &str) -> Option<Wire
     let to = op[op.len() - 1];
     let mut tail = Vec::new();
     if !coincident(to, ep[ep.len() - 1]) {
-        let i = path_position(&ep, to).floor() as usize;
+        let i = path_positions(&ep, to).last().map_or(0.0, |at| at.floor()) as usize;
         tail.push(to);
         tail.extend_from_slice(&ep[i + 1..]);
     } else if !coincident(from, ep[0]) {
-        let i = path_position(&ep, from).ceil() as usize;
+        let i = path_positions(&ep, from).first().map_or(0.0, |at| at.ceil()) as usize;
         tail.extend_from_slice(&ep[..i]);
         tail.push(from);
     }

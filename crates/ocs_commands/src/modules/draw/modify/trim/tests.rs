@@ -887,7 +887,8 @@ fn survey_xline_trim_has_no_spurious_gap_at_the_virtual_extent() {
         }
         if pick <= 0.0 {
             let to = if pick < 0.0 { -0.2 } else { 0.2 };
-            assert!(wires[0].point_world(1, 2.0).distance(cut(to)) < 1e-6);
+            let last = wires[0].points.len() - 1;
+            assert!(wires[0].point_world(last, 2.0).distance(cut(to)) < 1e-6);
         }
     }
 }
@@ -3181,6 +3182,20 @@ fn trim_preview_marks_only_the_removed_part() {
     assert_eq!(marked.len(), 1);
     assert_eq!(&*marked[0].name, "halo:trim_rm_0");
     assert_eq!(marked[0].color, WireModel::remove());
+}
+
+/// Where a polyline crosses itself one point has two places on it: the mark
+/// covers the removed loop or tail, not the piece that stays.
+#[test]
+fn trim_preview_marks_the_right_part_of_a_self_crossing() {
+    let path = [[0.0, 0.0, 0.0], [10.0, 10.0, 0.0], [10.0, 0.0, 0.0], [0.0, 10.0, 0.0]];
+    let cross = [5.0, 5.0, 0.0];
+    // The tail goes: everything up to the second pass of the crossing stays.
+    let runs = uncovered_runs(&path, &[&[path[0], path[1], path[2], cross]]);
+    assert_eq!(runs, vec![vec![cross, path[3]]]);
+    // The piece from the corner to the crossing goes.
+    let runs = uncovered_runs(&path, &[&path[..3], &[cross, path[3]]]);
+    assert_eq!(runs, vec![vec![path[2], cross]]);
 }
 
 /// #5359: the mark ends at the cuts, not at the last sample before them,

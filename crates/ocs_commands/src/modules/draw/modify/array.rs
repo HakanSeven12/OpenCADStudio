@@ -845,7 +845,10 @@ impl ArrayPathCommand {
             .map(|(point, tangent)| {
                 let delta = point - start;
                 let angle_rad = initial.perp_dot(tangent).atan2(initial.dot(tangent));
-                if angle_rad.abs() < 1e-12 {
+                // Rounding alone turns two segments of a straight run by up to
+                // 1e-9 at survey coordinates. The centre of such a turn lies
+                // too far away to place the copy exactly.
+                if angle_rad.abs() < 1e-7 {
                     return EntityTransform::Translate(delta);
                 }
                 // Rotate about the fixed point of x' = point + R(x - start).

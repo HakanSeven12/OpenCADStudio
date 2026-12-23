@@ -1321,7 +1321,7 @@ impl OpenCADStudio {
     ) {
         use crate::io::xref_model::{RefKind, RefStatus, UnloadKey};
         let Some(path) = self.tabs[i].current_path.clone() else {
-            self.command_line.push_error(crate::t!("Save the drawing first.").as_ref());
+            self.command_line.push_error(crate::t!("XREF  Save the drawing first to resolve relative XREF paths.").as_ref());
             return;
         };
         let Some(base) = path.parent() else { return };

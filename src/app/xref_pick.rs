@@ -627,7 +627,7 @@ fn walk_insert(
 
 fn resolve_layer_from_hit(doc: &Document, hit: &BestHit, top_xref_name: &str) -> Option<String> {
     // Build candidate list from innermost entity outward through non-top-XREF
-    // INSERT containers (mirrors Xlayer v3.1 `_xr-selection-layer-candidates`).
+    // INSERT containers.
     let mut candidates: Vec<String> = Vec::new();
     let mut push_uniq = |s: &str| {
         if !s.is_empty() && !candidates.iter().any(|c| c.eq_ignore_ascii_case(s)) {

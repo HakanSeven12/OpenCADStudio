@@ -171,7 +171,12 @@ pub fn extend_spline(spl: &SplineEnt, t_click: f64, geos: &[Geo]) -> Option<Enti
     let at_end = t_click >= 0.5;
     let (t, sign) = if at_end { (t1, 1.0) } else { (t0, -1.0) };
     let ep = DVec3::from_array(curve.point_at_knot(t));
-    let tangent = DVec3::from_array(curve.derivative_at_knot(t)) * sign;
+    let mut tangent = DVec3::from_array(curve.derivative_at_knot(t)) * sign;
+    if tangent.x.hypot(tangent.y) < 1e-12 {
+        // The last control points coincide: take the direction just before.
+        let step = (t1 - t0) * 1e-4;
+        tangent = (ep - DVec3::from_array(curve.point_at_knot(t - sign * step))) / step;
+    }
     let speed = tangent.x.hypot(tangent.y);
     if !speed.is_finite() || speed < 1e-12 {
         return None;

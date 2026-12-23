@@ -1497,8 +1497,9 @@ pub struct RecoveryCopy {
 
 /// The recovery copy of `document`, opened from or saved to `path`: in the
 /// format of that file, or as DWG when that format would lose something and a
-/// DWG does not. A drawing without a file goes as DWG. After a crash nobody can be asked what may go. IFCCAD goes in
-/// its binary form, which writes fastest.
+/// DWG does not: after a crash nobody can be asked what may go. A drawing
+/// without a file goes as DWG. IFCCAD goes in its binary form, which writes
+/// fastest.
 pub fn recovery_copy(
     path: Option<&Path>,
     document: &Document,

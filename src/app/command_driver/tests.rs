@@ -4721,6 +4721,28 @@ mod dash_hatch_alias_tests {
             command.prompt()
         );
     }
+
+    /// Without a closed boundary a script or a headless session gets the
+    /// message, not a window nobody is there to close.
+    #[test]
+    fn a_missed_boundary_opens_no_window_when_nobody_can_close_it() {
+        for (headless, script) in [(true, false), (false, true), (false, false)] {
+            let mut app = OpenCADStudio::new_for_test();
+            let _ = app.automation_op(r#"{"op":"new"}"#);
+            app.lifecycle.headless = headless;
+            app.scripts.script_running = script;
+            app.hatch_boundary_missed(String::new());
+            let window = Some(crate::app::ModalKind::HatchBoundaryWarning);
+            let attended = !headless && !script;
+            assert_eq!(app.active_modal == window, attended, "{headless} {script}");
+            assert_eq!(
+                app.command_line
+                    .history_plain_text()
+                    .contains(&crate::tr!("hatch-cmd", "no-valid-boundary")),
+                !attended,
+            );
+        }
+    }
 }
 
 

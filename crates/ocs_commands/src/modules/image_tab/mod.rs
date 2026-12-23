@@ -101,8 +101,12 @@ impl CadModule for ImageTabModule {
                         RibbonItem::LargeTool(ToolDef {
                             id: "EXTERNALREFERENCES",
                             label: "External\nReferences",
+                            // The palette's own icon, as on its side panel button
+                            // and the other contextual tabs; Attach keeps its own.
+                            icon: IconKind::Svg(include_bytes!(
+                                "../../../../../assets/icons/ui/folder_open.svg"
+                            )),
                             event: ModuleEvent::Command("EXTERNALREFERENCES".to_string()),
-                            ..crate::modules::insert::xattach::tool()
                         }),
                     ],
                 },

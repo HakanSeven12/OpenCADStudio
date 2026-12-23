@@ -6,10 +6,16 @@ use std::path::Path;
 
 use super::image_source;
 use super::pdf_source::BudgetedRasterCache;
+use rayon::prelude::*;
 use std::sync::{Arc, Mutex, OnceLock};
 
 const OPEN_FILES: usize = 4;
-const BLOCK_BYTES: usize = 8 << 20; // per file
+/// Blocks kept per file: the view with its margin on a large screen, so a pan
+/// finds the part it already read.
+const BLOCK_BYTES: usize = 64 << 20;
+/// A window off the sampling grid is only found again by the same request, so
+/// just small ones are kept.
+const WINDOW_BYTES: usize = 8 << 20;
 const SIDE: u32 = 256;
 
 type Block = ([u32; 4], (u32, u32));
@@ -68,7 +74,7 @@ fn opened(path: &str) -> Result<Arc<Opened>, String> {
 fn cached(
     blocks: &Blocks,
     key: Block,
-    read: &mut impl FnMut(Block) -> Result<Vec<u8>, String>,
+    read: &impl Fn(Block) -> Result<Vec<u8>, String>,
 ) -> Result<Pixels, String> {
     if let Some(pixels) = blocks.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
         return Ok(pixels);
@@ -87,7 +93,7 @@ fn read_window(
     (full_w, full_h): (u32, u32),
     rect @ [x, y, width, height]: [u32; 4],
     out @ (w, h): (u32, u32),
-    mut read: impl FnMut(Block) -> Result<Vec<u8>, String>,
+    read: impl Fn(Block) -> Result<Vec<u8>, String> + Sync,
 ) -> Result<Vec<u8>, String> {
     let bytes = usize::try_from(u64::from(w) * u64::from(h) * 4).map_err(|e| e.to_string())?;
     // Only split a window on the decoder's exact sampling grid. Fractional
@@ -100,29 +106,38 @@ fn read_window(
         && y % step == 0;
     let (cols, rows) = (full_w / step, full_h / step);
     if !aligned || (step > 1 && (w == 1 || h == 1 || cols % SIDE == 1 || rows % SIDE == 1)) {
-        if bytes > BLOCK_BYTES {
+        if bytes > WINDOW_BYTES {
             return read((rect, out));
         }
-        return cached(blocks, (rect, out), &mut read).map(Arc::unwrap_or_clone);
+        return cached(blocks, (rect, out), &read).map(Arc::unwrap_or_clone);
     }
     let (left, top) = (x / step, y / step);
     let (right, bottom) = (left + w, top + h);
     let mut result = Vec::new();
     result.try_reserve_exact(bytes).map_err(|e| e.to_string())?;
     result.resize(bytes, 0);
+    let mut parts = Vec::new();
     for by in (top / SIDE * SIDE..bottom).step_by(SIDE as usize) {
-        let bh = (rows - by).min(SIDE);
         for bx in (left / SIDE * SIDE..right).step_by(SIDE as usize) {
-            let bw = (cols - bx).min(SIDE);
+            parts.push([bx, by, (cols - bx).min(SIDE), (rows - by).min(SIDE)]);
+        }
+    }
+    // A block costs about twice its share of one continuous read (each one
+    // starts its own wavelet rows), so they are read side by side.
+    let pixels: Vec<Pixels> = parts
+        .par_iter()
+        .map(|&[bx, by, bw, bh]| {
             let block = [bx * step, by * step, bw * step, bh * step];
-            let pixels = cached(blocks, (block, (bw, bh)), &mut read)?;
-            let start = left.max(bx);
-            let len = (right.min(bx + bw) - start) as usize * 4;
-            for row in top.max(by)..bottom.min(by + bh) {
-                let src = ((row - by) * bw + (start - bx)) as usize * 4;
-                let dst = ((row - top) * w + (start - left)) as usize * 4;
-                result[dst..dst + len].copy_from_slice(&pixels[src..src + len]);
-            }
+            cached(blocks, (block, (bw, bh)), &read)
+        })
+        .collect::<Result<_, _>>()?;
+    for ([bx, by, bw, bh], pixels) in parts.into_iter().zip(pixels) {
+        let start = left.max(bx);
+        let len = (right.min(bx + bw) - start) as usize * 4;
+        for row in top.max(by)..bottom.min(by + bh) {
+            let src = ((row - by) * bw + (start - bx)) as usize * 4;
+            let dst = ((row - top) * w + (start - left)) as usize * 4;
+            result[dst..dst + len].copy_from_slice(&pixels[src..src + len]);
         }
     }
     Ok(result)
@@ -195,25 +210,34 @@ impl RegionDecoder for EcwRegionDecoder {
                     out_height: h,
                 };
                 let channels = if info.channels() >= 3 { 3 } else { 1 };
-                let mut reader = file
-                    .image
-                    .rows_with_channels(window, 0, h, channels)
-                    .map_err(|e| e.to_string())?;
                 let n =
                     usize::try_from(u64::from(w) * u64::from(h) * 4).map_err(|e| e.to_string())?;
                 let mut pixels = Vec::new();
                 pixels.try_reserve_exact(n).map_err(|e| e.to_string())?;
-                let mut row = vec![0; w as usize * channels];
-                for _ in 0..h {
-                    reader.read_row(&mut row).map_err(|e| e.to_string())?;
-                    for src in row.chunks_exact(channels) {
-                        if channels == 1 {
-                            pixels.extend_from_slice(&[src[0], src[0], src[0], 255]);
-                        } else {
-                            pixels.extend_from_slice(&[src[0], src[1], src[2], 255]);
+                pixels.resize(n, 0);
+                // Strips of one window decode to the same pixels as the whole.
+                let strip = h.div_ceil(rayon::current_num_threads() as u32).max(SIDE);
+                let line = w as usize * 4;
+                pixels
+                    .par_chunks_mut(line * strip as usize)
+                    .zip((0..h).into_par_iter().step_by(strip as usize))
+                    .try_for_each(|(lines, first)| {
+                        let count = (lines.len() / line) as u32;
+                        let mut reader = file
+                            .image
+                            .rows_with_channels(window, first, count, channels)
+                            .map_err(|e| e.to_string())?;
+                        let mut row = vec![0; w as usize * channels];
+                        for out in lines.chunks_exact_mut(line) {
+                            reader.read_row(&mut row).map_err(|e| e.to_string())?;
+                            for (to, from) in out.chunks_exact_mut(4).zip(row.chunks_exact(channels))
+                            {
+                                let rgb = if channels == 1 { [from[0]; 3] } else { [from[0], from[1], from[2]] };
+                                to.copy_from_slice(&[rgb[0], rgb[1], rgb[2], 255]);
+                            }
                         }
-                    }
-                }
+                        Ok::<_, String>(())
+                    })?;
                 Ok(pixels)
             },
         )
@@ -223,15 +247,15 @@ impl RegionDecoder for EcwRegionDecoder {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::Cell;
+    use std::sync::atomic::{AtomicU32, Ordering};
 
     #[test]
     fn panning_reuses_blocks_across_edges_and_separates_resolutions() {
         let blocks = Mutex::new(BudgetedRasterCache::new());
-        let reads = Cell::new(0);
+        let reads = AtomicU32::new(0);
         let sample = |x: u32, y: u32| [x as u8, y as u8, (x / 256) as u8, 255];
         let fetch = |([x, y, width, height], (w, h)): Block| {
-            reads.set(reads.get() + 1);
+            reads.fetch_add(1, Ordering::Relaxed);
             let mut pixels = Vec::new();
             for row in 0..h {
                 for col in 0..w {
@@ -255,15 +279,15 @@ mod tests {
             }
         };
         check(220, 220, 80, 80, 1);
-        assert_eq!(reads.get(), 4);
+        assert_eq!(reads.load(Ordering::Relaxed), 4);
         check(240, 240, 80, 80, 1);
-        assert_eq!(reads.get(), 4);
+        assert_eq!(reads.load(Ordering::Relaxed), 4);
         check(500, 300, 50, 20, 2);
-        assert_eq!(reads.get(), 6);
+        assert_eq!(reads.load(Ordering::Relaxed), 6);
         check(508, 304, 40, 20, 2);
-        assert_eq!(reads.get(), 6);
+        assert_eq!(reads.load(Ordering::Relaxed), 6);
         check(1050, 850, 50, 50, 1);
-        assert_eq!(reads.get(), 7);
+        assert_eq!(reads.load(Ordering::Relaxed), 7);
     }
 
     #[test]
@@ -271,22 +295,23 @@ mod tests {
         let blocks = Mutex::new(BudgetedRasterCache::new());
         let out = (256, 256);
         let first = ([0, 0, 511, 501], out);
-        let mut reads = 0;
-        for x in (0..=32).chain([32, 0]) {
+        let reads = AtomicU32::new(0);
+        // The budget holds 256 of these windows.
+        for x in (0..=256).chain([256, 0]) {
             let rect = [x, 0, 511, 501];
             let got = read_window(&blocks, (800, 600), rect, out, |key| {
                 assert_eq!(key, (rect, out));
-                reads += 1;
+                reads.fetch_add(1, Ordering::Relaxed);
                 Ok(vec![x as u8; 256 * 256 * 4])
             })
             .unwrap();
             assert_eq!(got[0], x as u8);
             let mut cache = blocks.lock().unwrap();
             assert!(cache.bytes <= BLOCK_BYTES);
-            if x == 32 {
+            if x == 256 {
                 assert!(cache.get(&first).is_none());
             }
         }
-        assert_eq!(reads, 34);
+        assert_eq!(reads.load(Ordering::Relaxed), 258);
     }
 }

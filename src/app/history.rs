@@ -801,6 +801,9 @@ impl OpenCADStudio {
         let structure_before = (!delta_safe || self.tabs[i].active_block_edit.is_some())
             .then(|| self.tabs[i].scene.session.document.snapshot_structure());
         self.tabs[i].scene.begin_undo_recording();
+        if let Some(recording) = self.tabs[i].scene.session.undo_recording.as_mut() {
+            recording.structure_kept = structure_before.is_some();
+        }
         Some(PendingDelta {
             label,
             current_layout: self.tabs[i].scene.session.current_layout.clone(),

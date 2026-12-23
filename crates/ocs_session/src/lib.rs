@@ -248,6 +248,10 @@ pub struct UndoRecording {
     /// and designation together.
     pub reference_designations_before: Vec<(Handle, bool)>,
     pub poisoned: bool,
+    /// The undo entry of this recording also puts back the block records, so
+    /// members that a command takes out of a block or adds to it are to be
+    /// recorded one by one.
+    pub structure_kept: bool,
 }
 
 impl UndoRecording {

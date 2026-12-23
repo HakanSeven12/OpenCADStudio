@@ -1293,10 +1293,27 @@ impl Scene {
                     }
                     // A fresh picture adds block records and entities outside
                     // the table's entity delta; undo needs the full snapshot.
-                    if name.is_empty() || shared {
+                    let fresh = name.is_empty() || shared;
+                    if fresh {
                         self.session.poison_undo_recording();
                     }
+                    // The document makes and removes the lines and texts of
+                    // the picture itself. The open recording has to know them,
+                    // or undo takes the block away and leaves its members in
+                    // the drawing without an owner.
+                    let members = self
+                        .session
+                        .undo_recording
+                        .as_ref()
+                        .is_some_and(|recording| fresh || recording.structure_kept)
+                        .then(|| self.session.document.begin_entity_change_recording());
                     rebuilt |= self.session.document.refresh_table_block(*handle);
+                    if let Some(members) = members {
+                        self.session.document.end_entity_change_recording();
+                        for (member, before) in members.take_before_images() {
+                            self.session.record_undo_before(member, before);
+                        }
+                    }
                     rebuilt |= !crate::entities::field::refresh_table_formulas(
                         &mut self.session.document,
                         *handle,

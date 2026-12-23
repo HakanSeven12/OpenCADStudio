@@ -52,11 +52,22 @@ impl std::error::Error for Error {}
 /// The geometry report as plain text.
 pub fn geometry_text(alignment: &Alignment, options: &ReportOptions) -> Result<String, Error> {
     let horizontal = horizontal::build(alignment).map_err(Error::Horizontal)?;
+    geometry_text_of(alignment, &horizontal, options)
+}
+
+/// The geometry report as plain text, of a horizontal geometry already
+/// worked out (from a drawing's pieces); `alignment` gives the name, the
+/// start chainage and the profiles.
+pub fn geometry_text_of(alignment: &Alignment, horizontal: &Horizontal, options: &ReportOptions) -> Result<String, Error> {
+    let horizontal = horizontal.clone();
     let profiles = build_profiles(alignment)?;
     let mut out = String::new();
     out.push_str(&header(alignment, &horizontal, options));
     out.push_str(&equation_table(&horizontal, options));
     out.push_str(&element_table(&horizontal, options));
+    out.push_str(&unread_table(&horizontal, options));
+    out.push_str(&transition_table(&horizontal, options));
+    out.push_str(&join_table(&horizontal, options));
     out.push_str(&corner_table(&horizontal, options));
     out.push_str(&key_point_table(&horizontal, options));
     for profile in &profiles {
@@ -68,6 +79,13 @@ pub fn geometry_text(alignment: &Alignment, options: &ReportOptions) -> Result<S
 /// The geometry report as comma separated values.
 pub fn geometry_csv(alignment: &Alignment, options: &ReportOptions) -> Result<String, Error> {
     let horizontal = horizontal::build(alignment).map_err(Error::Horizontal)?;
+    geometry_csv_of(alignment, &horizontal, options)
+}
+
+/// The geometry report as comma separated values, of a horizontal
+/// geometry already worked out.
+pub fn geometry_csv_of(alignment: &Alignment, horizontal: &Horizontal, options: &ReportOptions) -> Result<String, Error> {
+    let horizontal = horizontal.clone();
     let profiles = build_profiles(alignment)?;
     let mut out = String::new();
     out.push_str(&csv_table(
@@ -99,6 +117,8 @@ pub fn geometry_csv(alignment: &Alignment, options: &ReportOptions) -> Result<St
         ],
         &element_rows(&horizontal, options),
     ));
+    out.push_str(&csv_table("transitions", &TRANSITION_HEADERS, &transition_rows(&horizontal, options)));
+    out.push_str(&csv_table("joins", &JOIN_HEADERS, &join_rows(&horizontal, options)));
     out.push_str(&csv_table(
         "corners",
         &[
@@ -166,10 +186,20 @@ pub fn setout_text(alignment: &Alignment, options: &ReportOptions) -> Result<Str
     Ok(setout_table_text(&table, options))
 }
 
+/// The set-out table as plain text, from a table already worked out.
+pub fn setout_text_of(table: &SetoutTable, options: &ReportOptions) -> String {
+    setout_table_text(table, options)
+}
+
 /// The set-out table as comma separated values.
 pub fn setout_csv(alignment: &Alignment, options: &ReportOptions) -> Result<String, Error> {
     let table = build_setout(alignment, options)?;
-    Ok(csv_table(
+    Ok(setout_csv_of(&table, options))
+}
+
+/// The set-out table as comma separated values, from a table already worked out.
+pub fn setout_csv_of(table: &SetoutTable, options: &ReportOptions) -> String {
+    csv_table(
         "set out",
         &[
             "chainage",
@@ -182,17 +212,23 @@ pub fn setout_csv(alignment: &Alignment, options: &ReportOptions) -> Result<Stri
             "bearing",
             "radius",
         ],
-        &setout_rows(&table, options),
-    ))
+        &setout_rows(table, options),
+    )
 }
 
 /// Works out the set-out table of an alignment.
 pub fn build_setout(alignment: &Alignment, options: &ReportOptions) -> Result<SetoutTable, Error> {
+    options.setout.as_ref().ok_or(Error::NoProfile("none given".to_string()))?;
+    let horizontal = horizontal::build(alignment).map_err(Error::Horizontal)?;
+    build_setout_of(alignment, &horizontal, options)
+}
+
+/// Works out the set-out table of a horizontal geometry already worked out.
+pub fn build_setout_of(alignment: &Alignment, horizontal: &Horizontal, options: &ReportOptions) -> Result<SetoutTable, Error> {
     let spec = options
         .setout
         .as_ref()
         .ok_or(Error::NoProfile("none given".to_string()))?;
-    let horizontal = horizontal::build(alignment).map_err(Error::Horizontal)?;
     let profile = match &spec.profile {
         None => None,
         Some(name) => Some(
@@ -204,7 +240,7 @@ pub fn build_setout(alignment: &Alignment, options: &ReportOptions) -> Result<Se
                 .and_then(|p| vertical::build(p).map_err(Error::Vertical))?,
         ),
     };
-    setout::build(&horizontal, profile.as_ref(), spec).map_err(Error::Setout)
+    setout::build(horizontal, profile.as_ref(), spec).map_err(Error::Setout)
 }
 
 /// The vertical profiles of an alignment.
@@ -292,6 +328,9 @@ fn element_table(horizontal: &Horizontal, options: &ReportOptions) -> String {
 
 /// The corners.
 fn corner_table(horizontal: &Horizontal, options: &ReportOptions) -> String {
+    if horizontal.corners.is_empty() {
+        return String::new();
+    }
     let mut out = String::new();
     out.push_str("CORNERS\n");
     out.push_str(&text_table(
@@ -413,14 +452,29 @@ fn equation_rows(horizontal: &Horizontal, options: &ReportOptions) -> Vec<Vec<St
 fn element_rows(horizontal: &Horizontal, options: &ReportOptions) -> Vec<Vec<String>> {
     let mut rows: Vec<Vec<String>> = Vec::new();
     for (index, element) in horizontal.elements.iter().enumerate() {
-        let kind = match element.kind {
-            horizontal::ElementKind::Straight => "straight",
-            horizontal::ElementKind::Arc(_) => "arc",
-            horizontal::ElementKind::Spiral(_) => "spiral",
-        };
+        let kind = element_name(&element.kind);
+        if let horizontal::ElementKind::Unread(_) = element.kind {
+            // Only what is known: where it is and how long; no bearings.
+            rows.push(vec![
+                (index + 1).to_string(),
+                kind,
+                format_number(element.chainage_start, options.decimals),
+                format_number(element.chainage_end, options.decimals),
+                format_number(element.start[0], options.decimals),
+                format_number(element.start[1], options.decimals),
+                format_number(element.end[0], options.decimals),
+                format_number(element.end[1], options.decimals),
+                String::new(),
+                String::new(),
+                format_number(element.length, options.decimals),
+                String::new(),
+                String::new(),
+            ]);
+            continue;
+        }
         rows.push(vec![
             (index + 1).to_string(),
-            kind.to_string(),
+            kind,
             format_number(element.chainage_start, options.decimals),
             format_number(element.chainage_end, options.decimals),
             format_number(element.start[0], options.decimals),
@@ -484,14 +538,8 @@ fn corner_rows(horizontal: &Horizontal, options: &ReportOptions) -> Vec<Vec<Stri
                 Some(spiral) => format_number(spiral.parameter_a, options.decimals),
                 None => String::new(),
             },
-            match corner.spiral {
-                Some(spiral) => format_number(spiral.length, options.decimals),
-                None => String::new(),
-            },
-            match corner.spiral {
-                Some(spiral) => format_number(spiral.radius, options.decimals),
-                None => String::new(),
-            },
+            corner_spiral(horizontal, corner, true).map(|l| format_number(l, options.decimals)).unwrap_or_default(),
+            corner_spiral(horizontal, corner, false).map(|l| format_number(l, options.decimals)).unwrap_or_default(),
             match corner.arc_length {
                 Some(value) => format_number(value, options.decimals),
                 None => String::new(),
@@ -576,6 +624,21 @@ fn curve_rows(profile: &VerticalProfile, chainages: &Chainages, options: &Report
 fn setout_rows(table: &SetoutTable, options: &ReportOptions) -> Vec<Vec<String>> {
     let mut rows: Vec<Vec<String>> = Vec::new();
     for station in &table.stations {
+        if station.points.is_empty() {
+            // A station on a part not read: named, nothing set out.
+            rows.push(vec![
+                format_number(station.chainage, options.decimals),
+                format_number(station.along, options.decimals),
+                if station.key_points.is_empty() { station.description.clone() } else { format!("{} {}", station.key_points.join(" / "), station.description) },
+                String::new(),
+                String::new(),
+                String::new(),
+                String::new(),
+                String::new(),
+                String::new(),
+            ]);
+            continue;
+        }
         for (number, point) in station.points.iter().enumerate() {
             let name = match (station.key_points.is_empty(), number) {
                 (false, 0) => station.key_points.join(" / "),
@@ -603,6 +666,163 @@ fn setout_rows(table: &SetoutTable, options: &ReportOptions) -> Vec<Vec<String>>
         }
     }
     rows
+}
+
+/// What an element is, in a report.
+pub fn element_name(kind: &horizontal::ElementKind) -> String {
+    match kind {
+        horizontal::ElementKind::Straight => "straight".to_string(),
+        horizontal::ElementKind::Arc(_) => "arc".to_string(),
+        horizontal::ElementKind::Spiral(spiral) => format!("spiral, {}", spiral.shape.name()),
+        horizontal::ElementKind::Unread(why) => format!("NOT READ: {}", unread_text(*why)),
+    }
+}
+
+/// Why a part is not read, in words.
+fn unread_text(why: horizontal::Unread) -> String {
+    match why {
+        horizontal::Unread::UnknownShape(code) => format!("transition of unknown shape (code {code})"),
+        horizontal::Unread::NotMatched => "transition whose points match none of the shapes listed".to_string(),
+        horizontal::Unread::NotSolved => "a part the drawing does not solve".to_string(),
+    }
+}
+
+/// The length of a corner's spiral in (or out), from its elements.
+fn corner_spiral(horizontal: &Horizontal, corner: &horizontal::CornerInfo, inward: bool) -> Option<f64> {
+    if corner.kind != horizontal::CornerKind::Spiral {
+        return None;
+    }
+    let index = if inward { corner.curve_elements.first()? } else { corner.curve_elements.last()? };
+    match horizontal.elements.get(*index)?.kind {
+        horizontal::ElementKind::Spiral(spiral) if spiral.spiral_in == inward => Some(spiral.length),
+        _ => None,
+    }
+}
+
+/// The parts not read.
+fn unread_table(horizontal: &Horizontal, options: &ReportOptions) -> String {
+    let rows: Vec<Vec<String>> = horizontal
+        .elements
+        .iter()
+        .enumerate()
+        .filter_map(|(index, element)| match element.kind {
+            horizontal::ElementKind::Unread(why) => Some(vec![
+                (index + 1).to_string(),
+                unread_text(why),
+                format_number(element.chainage_start, options.decimals),
+                format_number(element.chainage_end, options.decimals),
+            ]),
+            _ => None,
+        })
+        .collect();
+    if rows.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from("NOT READ: no values are given along these parts, and nothing is set out on them\n");
+    out.push_str(&text_table(&["No", "What", "Start Ch", "End Ch"], &rows));
+    out.push('\n');
+    out
+}
+
+const TRANSITION_HEADERS: [&str; 16] = [
+    "element", "shape", "start chainage", "end chainage", "length", "radius at start", "radius at end", "angle", "shift",
+    "tangent extension", "X", "Y", "bearing at start", "bearing at end", "parameter A", "end E N",
+];
+
+/// The transitions, each with its own values.
+fn transition_table(horizontal: &Horizontal, options: &ReportOptions) -> String {
+    let rows = transition_rows(horizontal, options);
+    if rows.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from("TRANSITIONS (radius: of the curve itself at that end, blank where straight; X, Y, shift and tangent extension from the straight end)\n");
+    out.push_str(&text_table(
+        &["No", "Shape", "Start Ch", "End Ch", "Length", "Radius start", "Radius end", "Angle", "Shift", "Tangent ext", "X", "Y", "Bearing start", "Bearing end", "A", "End E N"],
+        &rows,
+    ));
+    out.push('\n');
+    out
+}
+
+/// The transitions as rows of text.
+fn transition_rows(horizontal: &Horizontal, options: &ReportOptions) -> Vec<Vec<String>> {
+    let number = |v: Option<f64>| v.map(|v| format_number(v, options.decimals)).unwrap_or_default();
+    let mut rows = Vec::new();
+    for (index, element) in horizontal.elements.iter().enumerate() {
+        let horizontal::ElementKind::Spiral(spiral) = element.kind else { continue };
+        let t = spiral.transition;
+        let (radius_start, radius_end) = t.end_radii();
+        let from = t.from_straight();
+        rows.push(vec![
+            (index + 1).to_string(),
+            t.shape.name(),
+            format_number(element.chainage_start, options.decimals),
+            format_number(element.chainage_end, options.decimals),
+            format_number(element.length, options.decimals),
+            number(radius_start),
+            number(radius_end),
+            super::angle::format_angle(spiral.turn, options.bearing_decimals),
+            number(from.map(|f| f.shift)),
+            number(from.map(|f| f.tangent_extension)),
+            number(from.map(|f| f.x)),
+            number(from.map(|f| f.y)),
+            super::angle::format_bearing(element.bearing_in, options.bearing_decimals),
+            super::angle::format_bearing(element.bearing_out, options.bearing_decimals),
+            number(t.parameter_a()),
+            format!("{} {}", format_number(element.end[0], options.decimals), format_number(element.end[1], options.decimals)),
+        ]);
+    }
+    rows
+}
+
+const JOIN_HEADERS: [&str; 5] = ["chainage", "elements", "position", "direction", "name"];
+
+/// Where the pieces meet, and how far apart.
+fn join_table(horizontal: &Horizontal, options: &ReportOptions) -> String {
+    if horizontal.joins.is_empty() {
+        return String::new();
+    }
+    let largest_position = horizontal.joins.iter().map(|j| j.position).fold(0.0, f64::max);
+    let largest_direction = horizontal.joins.iter().map(|j| j.direction.abs()).fold(0.0, f64::max);
+    let mut out = String::from("JOINS (where each piece meets the next: the gap between them and the change of direction)\n");
+    out.push_str(&format!(
+        "Largest: {} m, {}\n",
+        format_number(largest_position, options.decimals.max(4)),
+        super::angle::format_angle(shown_angle(largest_direction, options.bearing_decimals.max(1)), options.bearing_decimals.max(1))
+    ));
+    out.push_str(&text_table(&["Chainage", "Elements", "Position", "Direction", "Name"], &join_rows(horizontal, options)));
+    out.push('\n');
+    out
+}
+
+/// An angle that rounds to no seconds at `decimals` shown as nought, not
+/// as a minus nought.
+fn shown_angle(angle: f64, decimals: usize) -> f64 {
+    let seconds = angle.to_degrees() * 3600.0;
+    if seconds.abs() < 0.5 * 10f64.powi(-(decimals as i32)) { 0.0 } else { angle }
+}
+
+/// The joins as rows of text.
+fn join_rows(horizontal: &Horizontal, options: &ReportOptions) -> Vec<Vec<String>> {
+    horizontal
+        .joins
+        .iter()
+        .map(|join| {
+            let name = horizontal
+                .key_points
+                .iter()
+                .find(|k| (k.along - join.along).abs() < 1e-9 && k.name != "BOA" && k.name != "EOA" && k.name != "APEX")
+                .map(|k| k.name.clone())
+                .unwrap_or_default();
+            vec![
+                format_number(join.chainage, options.decimals),
+                format!("{}-{}", join.element + 1, join.element + 2),
+                format_number(join.position, options.decimals.max(4)),
+                super::angle::format_angle(shown_angle(join.direction, options.bearing_decimals.max(1)), options.bearing_decimals.max(1)),
+                name,
+            ]
+        })
+        .collect()
 }
 
 /// A table of text, with the columns as wide as they need to be.

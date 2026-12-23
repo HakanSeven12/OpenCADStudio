@@ -5,7 +5,7 @@
 //! drawing (a different way in: no drawing, no solved points).
 
 use super::*;
-use crate::modules::civil::alignreport::{horizontal, report::ReportOptions, setout::Offset, setout::SetoutSpec};
+use crate::modules::civil::alignreport::horizontal;
 use ocs_survey::alignment_in::{Alignment, Corner, Crest, Profile, StationEquation};
 
 const E: f64 = 500_000.0;
@@ -41,6 +41,14 @@ fn alignment(name: &str, start: f64, vertices: &[[f64; 2]], corners: Vec<Corner>
         corners,
         profiles: Vec::new(),
     }
+}
+
+/// The notes say only how close the report is to the drawing, and it is
+/// within a tenth of a millimetre.
+fn only_the_precision(notes: &[String]) {
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    let within: f64 = notes[0].split_whitespace().find_map(|w| w.parse().ok()).expect("a distance");
+    assert!(notes[0].starts_with("Every solved point") && within <= 1e-4, "{notes:?}");
 }
 
 fn near(got: f64, want: f64, tolerance: f64) {
@@ -79,7 +87,7 @@ fn a_right_hand_curve_from_a_start_chainage_that_is_not_zero() {
     let design = alignment("Right", 1000.0, &[[0.0, 0.0], [200.0, 0.0], [200.0, -200.0]], vec![Corner::Arc(100.0)]);
     let doc = drawing(std::slice::from_ref(&design));
     let drawn = read_back(&doc, "Right");
-    assert!(drawn.notes.is_empty(), "{:?}", drawn.notes);
+    only_the_precision(&drawn.notes);
     let Corner::Arc(radius) = drawn.alignment.corners[0] else { panic!("{:?}", drawn.alignment.corners) };
     near(radius, 100.0, 1e-6);
     near(drawn.alignment.start_chainage, 1000.0, 1e-9);
@@ -184,7 +192,7 @@ fn the_vertical_geometry_of_the_layout_profile() {
     let doc = drawing(&[with_profile()]);
     let r = parse("ALIGNMENTREPORT ALIGNMENT \"Right\" PROFILE \"Design\" DECIMALS 4 SECONDS 1 INTERVAL 50 RIGHT \"5@2\"").unwrap();
     let made = work_out(&doc, &r).unwrap();
-    assert!(made.notes.is_empty(), "{:?}", made.notes);
+    only_the_precision(&made.notes);
     assert!(made.geometry_text.contains("1183.3333"), "{}", made.geometry_text);
     assert!(made.geometry_text.contains("104.1667"), "{}", made.geometry_text);
     let table = made.table.unwrap();
@@ -405,7 +413,7 @@ fn the_made_up_road_reads_back_as_designed() {
     same_geometry(&road, &drawn);
     let r = parse("ALIGNMENTREPORT ALIGNMENT \"MC10\" PROFILE \"Design FSL\" DECIMALS 3 SECONDS 1 INTERVAL 20 LEFT \"3.5@3\" RIGHT \"3.5@3\"").unwrap();
     let made = work_out(&doc, &r).unwrap();
-    assert!(made.notes.is_empty(), "{:?}", made.notes);
+    only_the_precision(&made.notes);
     let table = made.table.unwrap();
     near(table.stations[0].chainage, 2500.0, 1e-9);
     near(table.stations[0].points[0].easting, E, 1e-6);
@@ -413,4 +421,92 @@ fn the_made_up_road_reads_back_as_designed() {
     // Past the equation the chainage reads from 3000 (300 m along).
     let s = table.stations.iter().find(|s| (s.along - 320.0).abs() < 1e-6).unwrap();
     near(s.chainage, 3020.0, 1e-6);
+}
+
+/// Curb returns drawn with each of the seven transition shapes, turning
+/// left and right, with a shorter transition in than out: each reads back
+/// as its own shape, with its lengths and radius, and the report's
+/// geometry is within a tenth of a millimetre of every solved point.
+#[test]
+fn every_transition_shape_drawn_reads_back_as_itself() {
+    use crate::modules::civil::alignreport::transition::Shape;
+    use document::classes::civil::{add_alignment, add_curb_return_with, CurbReturnCurve, SpiralShape};
+    let v = |x: f64, y: f64| document::types::Vector2::new(E + x, N + y);
+    let shapes = [
+        (SpiralShape::Clothoid, Shape::Clothoid),
+        (SpiralShape::SineHalfWave, Shape::SineHalfWave),
+        (SpiralShape::JapaneseCubic, Shape::JapaneseCubic),
+        (SpiralShape::Bloss, Shape::Bloss),
+        (SpiralShape::CubicParabola, Shape::CubicParabola),
+        (SpiralShape::Sinusoidal, Shape::Sinusoidal),
+        (SpiralShape::Biquadratic, Shape::Biquadratic),
+    ];
+    let mut worst = 0.0f64;
+    for (drawn_shape, shape) in shapes {
+        for left in [true, false] {
+            let mut doc = document::Document::new();
+            doc.header.insertion_units = 6;
+            let a = add_alignment(&mut doc, "AL1", &[v(0.0, 0.0), v(400.0, 0.0)], None).unwrap();
+            let b = if left {
+                add_alignment(&mut doc, "AL2", &[v(200.0, -200.0), v(200.0, 200.0)], None).unwrap()
+            } else {
+                add_alignment(&mut doc, "AL2", &[v(200.0, 200.0), v(200.0, -200.0)], None).unwrap()
+            };
+            let curve = CurbReturnCurve::SpiralCurveSpiral { spiral_in: 20.0, radius: 60.0, spiral_out: 30.0, shape: drawn_shape };
+            let offset = if left { -10.0 } else { 10.0 };
+            let h = add_curb_return_with(&mut doc, "CR", a, offset, b, offset, true, curve, (5.0, 5.0), None).unwrap_or_else(|e| panic!("{shape:?} left {left}: {e:?}"));
+            let read = from_drawing::read(&doc, doc.get_entity(h).unwrap()).unwrap_or_else(|e| panic!("{shape:?} left {left}: {e}"));
+            // The drawing stores the arc a little off the 60 m asked for
+            // (its writer places the transitions first): the report is held
+            // to the drawing's own radius.
+            let parts = crate::modules::civil::point_alignment::alignment_parts(doc.get_entity(h).unwrap()).unwrap();
+            let drawn_radius = parts.pieces.iter().find(|p| p.0 == document::classes::civil::AlignmentPiece::Curve).map(|p| 1.0 / p.1.abs()).unwrap();
+            near(drawn_radius, 60.0, 1e-3);
+            // The library draws three of the shapes as 1 m chords: the
+            // report says how far their corners stand off the true curve,
+            // and the straight after such a transition starts at the last
+            // corner, which the joins show.
+            let chorded = matches!(shape, Shape::Bloss | Shape::Sinusoidal | Shape::Biquadratic);
+            let chords_off = if chorded {
+                assert_eq!(read.notes.len(), 2, "{shape:?}: {:?}", read.notes);
+                let note = read.notes.iter().find(|n| n.contains("chords")).expect("the chords are named");
+                let off: f64 = note.split_whitespace().filter_map(|w| w.parse().ok()).nth(1).expect("how far");
+                assert!(off > 1e-4 && off < 1e-3, "{note}");
+                only_the_precision(&read.notes.iter().filter(|n| !n.contains("chords")).cloned().collect::<Vec<_>>());
+                off
+            } else {
+                only_the_precision(&read.notes);
+                0.0
+            };
+            worst = worst.max(read.largest_difference);
+            let transitions: Vec<_> = read
+                .horizontal
+                .elements
+                .iter()
+                .filter_map(|e| match e.kind {
+                    horizontal::ElementKind::Spiral(s) => Some(s.transition),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(transitions.len(), 2, "{shape:?} left {left}: {:?}", read.horizontal.elements);
+            let turn = if left { 1.0 } else { -1.0 };
+            for (t, length, inward) in [(transitions[0], 20.0, true), (transitions[1], 30.0, false)] {
+                assert_eq!(t.shape, shape, "left {left}");
+                near(t.length, length, 1e-4);
+                let curved = if inward { t.k_end } else { t.k_start };
+                assert_eq!(curved.signum(), turn, "{shape:?} left {left}");
+                near(1.0 / curved.abs(), drawn_radius, 1e-6);
+                let (start, end) = t.end_radii();
+                assert!((if inward { start } else { end }).is_none(), "{shape:?}: one end straight");
+            }
+            let arc = read.horizontal.elements.iter().find_map(|e| match e.kind {
+                horizontal::ElementKind::Arc(_) => e.radius(),
+                _ => None,
+            });
+            near(arc.expect("the arc between"), drawn_radius, 1e-6);
+            let gap = read.horizontal.joins.iter().map(|j| j.position).fold(0.0, f64::max);
+            assert!(gap < 1e-4 + chords_off, "{shape:?} left {left}: joins {gap}");
+        }
+    }
+    eprintln!("every shape drawn: worst {worst:.2e} m from the solved points");
 }

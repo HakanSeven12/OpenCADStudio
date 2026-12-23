@@ -65,14 +65,23 @@ pub(in crate::app) fn work_out(doc: &document::Document, r: &Request) -> Result<
         None => alignment.profiles.clear(),
     }
     let failed = |e: report::Error| e.to_string();
-    let geometry_text = report::geometry_text(&alignment, &options).map_err(failed)?;
-    let geometry_csv = report::geometry_csv(&alignment, &options).map_err(failed)?;
+    let horizontal = &read.horizontal;
+    let mut geometry_text = report::geometry_text_of(&alignment, horizontal, &options).map_err(failed)?;
+    // What should be known about the reading goes in the report itself.
+    if !read.notes.is_empty() {
+        let mut head = String::from("NOTES\n");
+        for note in &read.notes {
+            head.push_str(&format!("- {note}\n"));
+        }
+        head.push('\n');
+        geometry_text.insert_str(0, &head);
+    }
+    let geometry_csv = report::geometry_csv_of(&alignment, horizontal, &options).map_err(failed)?;
     let (setout_text, setout_csv, table) = match options.setout {
-        Some(_) => (
-            Some(report::setout_text(&alignment, &options).map_err(failed)?),
-            Some(report::setout_csv(&alignment, &options).map_err(failed)?),
-            Some(report::build_setout(&alignment, &options).map_err(failed)?),
-        ),
+        Some(_) => {
+            let table = report::build_setout_of(&alignment, horizontal, &options).map_err(failed)?;
+            (Some(report::setout_text_of(&table, &options)), Some(report::setout_csv_of(&table, &options)), Some(table))
+        }
         None => (None, None, None),
     };
     Ok(Made { geometry_text, geometry_csv, setout_text, setout_csv, table, notes: read.notes })

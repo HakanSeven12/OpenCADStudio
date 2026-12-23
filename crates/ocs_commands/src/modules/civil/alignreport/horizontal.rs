@@ -1,7 +1,8 @@
-//! The horizontal geometry of an alignment: straights, arcs and clothoids.
+//! The horizontal geometry of an alignment: straights, arcs and transitions.
 //!
-//! The alignment in the file is a list of vertices and a corner at each inner
-//! vertex. This module turns that into the elements a surveyor walks:
+//! An alignment comes either as a list of vertices with a corner at each
+//! inner vertex ([`build`]) or as the pieces a drawing has, in their order
+//! ([`from_pieces`]). This module turns that into the elements a surveyor walks:
 //! straights, arcs and spirals, each with its own chainage, bearings and
 //! coordinates, and it answers the two questions that matter on site: where
 //! is the point at this chainage and offset, and what chainage and offset is
@@ -11,7 +12,8 @@ use ocs_survey::alignment_in::{Alignment, Corner};
 use super::angle::{bearing_of_heading, heading_of_bearing, wrap, wrap_signed};
 use super::chainage::Chainages;
 use super::spiral::{spiral_in_delta, spiral_out_delta, spiral_turn};
-use std::f64::consts::{FRAC_PI_2, PI};
+use super::transition::{Shape, Transition};
+use std::f64::consts::FRAC_PI_2;
 use std::fmt;
 
 /// Which way a curve turns.
@@ -64,10 +66,10 @@ pub struct ArcData {
     pub start_angle: f64,
 }
 
-/// The data of a clothoid.
+/// The data of a transition (a spiral).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SpiralData {
-    /// The parameter A of the spiral, in metres.
+    /// The parameter A of a clothoid, in metres; not a number for other shapes.
     pub parameter_a: f64,
     /// The tight radius of the spiral, in metres.
     pub radius: f64,
@@ -75,8 +77,41 @@ pub struct SpiralData {
     pub length: f64,
     /// The turn of the spiral in radians, positive to the left.
     pub turn: f64,
-    /// True for the spiral at the start of a spiral-arc-spiral.
+    /// True when the curve tightens along it (the spiral at the start of
+    /// a spiral-arc-spiral).
     pub spiral_in: bool,
+    /// The shape of the transition.
+    pub shape: Shape,
+    /// The transition itself, placed where it starts: every place on it
+    /// is worked out from this.
+    pub transition: Transition,
+}
+
+/// Why a part of the alignment is not worked out.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Unread {
+    /// A transition of a shape whose law is not known, by its code.
+    UnknownShape(i32),
+    /// A transition whose points match none of the shapes it could be.
+    NotMatched,
+    /// A part the drawing does not solve.
+    NotSolved,
+}
+
+/// A clothoid's data, placed at the origin until its element places it.
+fn clothoid(parameter_a: f64, radius: f64, length: f64, turn: f64, spiral_in: bool) -> SpiralData {
+    let k = turn.signum() / radius;
+    let (k_start, k_end) = if spiral_in { (0.0, k) } else { (k, 0.0) };
+    SpiralData {
+        parameter_a,
+        radius,
+        length,
+        turn,
+        spiral_in,
+        shape: Shape::Clothoid,
+        transition: Transition::new(Shape::Clothoid, length, k_start, k_end, [0.0, 0.0], 0.0)
+            .expect("a clothoid of a positive length and radius"),
+    }
 }
 
 /// What an element of the alignment is.
@@ -86,8 +121,11 @@ pub enum ElementKind {
     Straight,
     /// An arc of constant radius.
     Arc(ArcData),
-    /// A clothoid.
+    /// A transition (a spiral) of any shape.
     Spiral(SpiralData),
+    /// A part of the alignment that is not worked out: nothing is given
+    /// along it.
+    Unread(Unread),
 }
 
 /// One element of the alignment.
@@ -122,6 +160,7 @@ impl Element {
             ElementKind::Straight => None,
             ElementKind::Arc(arc) => Some(arc.radius),
             ElementKind::Spiral(spiral) => Some(spiral.radius),
+            ElementKind::Unread(_) => None,
         }
     }
 
@@ -131,6 +170,7 @@ impl Element {
             ElementKind::Straight => Side::None,
             ElementKind::Arc(arc) => Side::of_turn(arc.turn),
             ElementKind::Spiral(spiral) => Side::of_turn(spiral.turn),
+            ElementKind::Unread(_) => Side::None,
         }
     }
 }
@@ -198,6 +238,37 @@ pub struct Horizontal {
     pub start: [f64; 2],
     /// The east and north of the end of the alignment.
     pub end: [f64; 2],
+    /// Where each piece meets the next: empty when the alignment was built
+    /// from vertices, where they meet by construction.
+    pub joins: Vec<Join>,
+}
+
+/// Where one piece of an alignment meets the next, and how well.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Join {
+    /// The distance along the alignment to the join.
+    pub along: f64,
+    /// The chainage the surveyor reads there.
+    pub chainage: f64,
+    /// The element before the join; the one after is the next.
+    pub element: usize,
+    /// How far the end of the one stands from the start of the next.
+    pub position: f64,
+    /// The change of direction across the join, in radians, positive to the left.
+    pub direction: f64,
+}
+
+/// A piece of an alignment as a drawing has it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PieceIn {
+    /// A straight.
+    Straight { start: [f64; 2], end: [f64; 2] },
+    /// An arc round `centre`, turning `turn` radians (positive to the left).
+    Arc { start: [f64; 2], end: [f64; 2], centre: [f64; 2], radius: f64, turn: f64 },
+    /// A transition.
+    Transition(Transition),
+    /// A part not worked out, of a length along the alignment.
+    Unread { start: [f64; 2], end: [f64; 2], length: f64, why: Unread },
 }
 
 /// A point on the alignment.
@@ -290,6 +361,11 @@ pub enum Error {
     NotFinite,
     /// The spirals are longer than the corner allows.
     SpiralTooLong,
+    /// The place is on a part of the alignment that is not worked out.
+    Unread {
+        /// The distance along the alignment asked for.
+        along: f64,
+    },
     /// The chainage is not on the alignment.
     ChainageOff {
         /// The chainage asked for.
@@ -317,6 +393,7 @@ impl fmt::Display for Error {
             Error::ZeroLength => write!(f, "two vertices are at the same place"),
             Error::NotFinite => write!(f, "a number in the alignment is not a real number"),
             Error::SpiralTooLong => write!(f, "the spirals are longer than the corner allows"),
+            Error::Unread { along } => write!(f, "distance {along} along is on a part of the alignment that is not read"),
             Error::ChainageOff { chainage } => write!(f, "chainage {chainage} is not on the alignment"),
             Error::AlongOff { along, length } => {
                 write!(f, "distance {along} along is off the alignment of length {length}")
@@ -414,6 +491,7 @@ fn spiral_element(
     bearing_out: f64,
     along_start: f64,
 ) -> Element {
+    let spiral = SpiralData { transition: spiral.transition.placed(start, heading_of_bearing(bearing_in)), ..spiral };
     Element {
         kind: ElementKind::Spiral(spiral),
         start,
@@ -744,13 +822,7 @@ pub fn build(alignment: &Alignment) -> Result<Horizontal, Error> {
                 elements.push(shortened);
                 let along = elements[elements.len() - 1].along_end;
                 if spiral_in_length > 0.0 {
-                    let spiral = SpiralData {
-                        parameter_a: corner.a_squared_in.sqrt(),
-                        radius,
-                        length: spiral_in_length,
-                        turn: sign * corner.turn_in,
-                        spiral_in: true,
-                    };
+                    let spiral = clothoid(corner.a_squared_in.sqrt(), radius, spiral_in_length, sign * corner.turn_in, true);
                     let bearing_in = bearing_of_heading(heading_in);
                     let bearing_out = bearing_of_heading(heading_in + sign * corner.turn_in);
                     let element = spiral_element(
@@ -776,13 +848,7 @@ pub fn build(alignment: &Alignment) -> Result<Horizontal, Error> {
                 elements.push(arc_element);
                 let along = elements[elements.len() - 1].along_end;
                 if spiral_out_length > 0.0 {
-                    let spiral = SpiralData {
-                        parameter_a: corner.a_squared_out.sqrt(),
-                        radius,
-                        length: spiral_out_length,
-                        turn: sign * corner.turn_out,
-                        spiral_in: false,
-                    };
+                    let spiral = clothoid(corner.a_squared_out.sqrt(), radius, spiral_out_length, sign * corner.turn_out, false);
                     let heading_arc_end = heading_in + sign * (corner.turn_in + corner.turn_arc);
                     let bearing_in = bearing_of_heading(heading_arc_end);
                     let bearing_out = bearing_of_heading(heading_out);
@@ -809,13 +875,7 @@ pub fn build(alignment: &Alignment) -> Result<Horizontal, Error> {
                     shift: Some(corner.shift),
                     radius: Some(radius),
                     arc_length: Some(radius * corner.turn_arc.abs()),
-                    spiral: Some(SpiralData {
-                        parameter_a: corner.a_squared_in.sqrt(),
-                        radius,
-                        length: spiral_in_length,
-                        turn: sign * corner.turn_in,
-                        spiral_in: true,
-                    }),
+                    spiral: (spiral_in_length > 0.0).then(|| clothoid(corner.a_squared_in.sqrt(), radius, spiral_in_length, sign * corner.turn_in, true)),
                     curve_elements,
                 });
                 pending = straight_element(corner.end, next_vertex, along)?;
@@ -862,7 +922,121 @@ pub fn build(alignment: &Alignment) -> Result<Horizontal, Error> {
         length,
         start,
         end,
+        joins: Vec::new(),
     })
+}
+
+/// Builds the horizontal geometry from the pieces a drawing has, in their
+/// order: any straights, arcs, transitions and parts not read, in any
+/// order. Each piece keeps its own start; where it meets the one before is
+/// measured and kept in [`Horizontal::joins`].
+pub fn from_pieces(pieces: &[PieceIn], chainages: Chainages) -> Result<Horizontal, Error> {
+    if pieces.is_empty() {
+        return Err(Error::TooFewVertices);
+    }
+    let mut elements: Vec<Element> = Vec::with_capacity(pieces.len());
+    let mut along = 0.0;
+    for piece in pieces {
+        let element = match piece {
+            PieceIn::Straight { start, end } => straight_element(*start, *end, along)?,
+            PieceIn::Arc { start, end, centre, radius, turn } => {
+                if !radius.is_finite() || *radius <= 0.0 {
+                    return Err(Error::BadRadius(*radius));
+                }
+                // The arc ends where its turn takes it, so a drawn end
+                // that is not on it shows at the join.
+                let _ = end;
+                let start_angle = (start[1] - centre[1]).atan2(start[0] - centre[0]);
+                let end_angle = start_angle + turn;
+                let end = [centre[0] + radius * end_angle.cos(), centre[1] + radius * end_angle.sin()];
+                arc_element(*start, end, ArcData { centre: *centre, radius: *radius, turn: *turn, start_angle }, along)
+            }
+            PieceIn::Transition(t) => {
+                let tighter = t.k_start.abs().max(t.k_end.abs());
+                let data = SpiralData {
+                    parameter_a: t.parameter_a().unwrap_or(f64::NAN),
+                    radius: 1.0 / tighter,
+                    length: t.arc_length(),
+                    turn: t.turn(),
+                    spiral_in: t.k_end.abs() > t.k_start.abs(),
+                    shape: t.shape,
+                    transition: *t,
+                };
+                let end = t.end();
+                spiral_element(t.start, end.point, data, bearing_of_heading(t.heading), bearing_of_heading(end.heading), along)
+            }
+            PieceIn::Unread { start, end, length, why } => Element {
+                kind: ElementKind::Unread(*why),
+                start: *start,
+                end: *end,
+                bearing_in: f64::NAN,
+                bearing_out: f64::NAN,
+                length: *length,
+                along_start: along,
+                along_end: along + length,
+                chainage_start: 0.0,
+                chainage_end: 0.0,
+            },
+        };
+        along = element.along_end;
+        elements.push(element);
+    }
+    for element in &mut elements {
+        element.chainage_start = chainages.chainage_at(element.along_start);
+        element.chainage_end = chainages.chainage_at(element.along_end);
+    }
+    let mut joins = Vec::new();
+    for (i, pair) in elements.windows(2).enumerate() {
+        let (a, b) = (&pair[0], &pair[1]);
+        if matches!(a.kind, ElementKind::Unread(_)) || matches!(b.kind, ElementKind::Unread(_)) {
+            continue;
+        }
+        joins.push(Join {
+            along: a.along_end,
+            chainage: chainages.chainage_at(a.along_end),
+            element: i,
+            position: (a.end[0] - b.start[0]).hypot(a.end[1] - b.start[1]),
+            direction: wrap_signed(heading_of_bearing(b.bearing_in) - heading_of_bearing(a.bearing_out)),
+        });
+    }
+    let mut key_points = key_points(&elements, &[], &chainages);
+    for (i, pair) in elements.windows(2).enumerate() {
+        let (name, description) = join_name(&pair[0], &pair[1]);
+        let join = &elements[i];
+        let at = if matches!(pair[0].kind, ElementKind::Unread(_)) { pair[1].start } else { join.end };
+        key_points.push(KeyPoint {
+            name: name.to_string(),
+            description: description.to_string(),
+            along: join.along_end,
+            chainage: chainages.chainage_at(join.along_end),
+            easting: at[0],
+            northing: at[1],
+        });
+    }
+    key_points.sort_by(|a, b| a.along.partial_cmp(&b.along).unwrap_or(std::cmp::Ordering::Equal));
+    let length = elements[elements.len() - 1].along_end;
+    let start = elements[0].start;
+    let end = elements[elements.len() - 1].end;
+    Ok(Horizontal { elements, corners: Vec::new(), key_points, chainages, length, start, end, joins })
+}
+
+/// The name of the point where one element meets the next, and what it is.
+fn join_name(a: &Element, b: &Element) -> (&'static str, &'static str) {
+    use ElementKind::{Arc, Spiral, Straight, Unread as NotRead};
+    match (&a.kind, &b.kind) {
+        (NotRead(_), _) => ("UR", "end of a part not read"),
+        (_, NotRead(_)) => ("UR", "start of a part not read"),
+        (Straight, Straight) => ("IP", "intersection point, the straights meet here"),
+        (Straight, Arc(_)) => ("TP", "tangent point, straight to curve"),
+        (Arc(_), Straight) => ("TP", "tangent point, curve to straight"),
+        (Straight, Spiral(_)) => ("TS", "tangent to spiral"),
+        (Spiral(_), Straight) => ("ST", "spiral to tangent"),
+        (Spiral(_), Arc(_)) => ("SC", "spiral to curve"),
+        (Arc(_), Spiral(_)) => ("CS", "curve to spiral"),
+        (Spiral(_), Spiral(_)) => ("SS", "spiral to spiral"),
+        (Arc(x), Arc(y)) if x.turn.signum() == y.turn.signum() => ("PCC", "compound curve, one radius to the next"),
+        (Arc(_), Arc(_)) => ("PRC", "reverse curve, the turn changes side"),
+    }
 }
 
 /// The points a surveyor needs: the ends, the tangent and spiral points, and
@@ -1045,6 +1219,9 @@ impl Horizontal {
                 length: self.length,
             })?;
         let element = &self.elements[index];
+        if let ElementKind::Unread(_) = element.kind {
+            return Err(Error::Unread { along });
+        }
         let (easting, northing, heading, radius) = element_point(element, along, offset);
         Ok(Point {
             easting,
@@ -1148,51 +1325,25 @@ fn element_point(element: &Element, along: f64, offset: f64) -> (f64, f64, f64, 
             (easting, northing, heading, Some(radial.abs()))
         }
         ElementKind::Spiral(spiral) => {
-            let (easting, northing, heading) = spiral_point(element, spiral, distance);
-            let (rx, ry) = right_normal(heading);
-            let a_squared = spiral.parameter_a * spiral.parameter_a;
-            // The radius of the curve at the point: the curvature grows on
-            // the way in and falls away on the way out.
-            let to_go = if spiral.spiral_in {
-                distance
-            } else {
-                spiral.length - distance
-            };
-            let local = if to_go > 0.0 {
-                Some(a_squared / to_go)
-            } else {
-                None
-            };
+            let place = spiral.transition.at(distance);
+            let (rx, ry) = right_normal(place.heading);
+            // The radius of the curve at the point: none where it is straight.
+            let local = (place.curvature.abs() > 1e-15).then(|| 1.0 / place.curvature.abs());
             (
-                easting + offset * rx,
-                northing + offset * ry,
-                heading,
+                place.point[0] + offset * rx,
+                place.point[1] + offset * ry,
+                place.heading,
                 local,
             )
         }
+        ElementKind::Unread(_) => (f64::NAN, f64::NAN, f64::NAN, None),
     }
 }
 
 /// The point on a spiral at a distance from its start, and the heading there.
-fn spiral_point(element: &Element, spiral: SpiralData, distance: f64) -> (f64, f64, f64) {
-    let a_squared = spiral.parameter_a * spiral.parameter_a;
-    let heading_in = heading_of_bearing(element.bearing_in);
-    let sign = if spiral.turn >= 0.0 { 1.0 } else { -1.0 };
-    if spiral.spiral_in {
-        let (dx, dy) = spiral_in_delta(heading_in, a_squared, distance, sign);
-        let heading = heading_in + sign * spiral_turn(a_squared, distance);
-        (element.start[0] + dx, element.start[1] + dy, heading)
-    } else {
-        // The exit spiral is the entry spiral of the alignment read
-        // backwards, so it is walked from its end: the point at a distance
-        // d from the start of the exit spiral is L - d along the reversed
-        // entry spiral, measured from the spiral to tangent point.
-        let heading_out = heading_of_bearing(element.bearing_out);
-        let back = spiral.length - distance;
-        let (dx, dy) = spiral_in_delta(heading_out + PI, a_squared, back, -sign);
-        let heading = heading_out - sign * spiral_turn(a_squared, back);
-        (element.end[0] + dx, element.end[1] + dy, heading)
-    }
+fn spiral_point(_element: &Element, spiral: SpiralData, distance: f64) -> (f64, f64, f64) {
+    let place = spiral.transition.at(distance);
+    (place.point[0], place.point[1], place.heading)
 }
 
 /// The places on an element that fit a point.
@@ -1208,6 +1359,7 @@ fn element_candidates(
         ElementKind::Spiral(spiral) => {
             spiral_candidates(element, index, spiral, easting, northing)
         }
+        ElementKind::Unread(_) => Vec::new(),
     }
 }
 

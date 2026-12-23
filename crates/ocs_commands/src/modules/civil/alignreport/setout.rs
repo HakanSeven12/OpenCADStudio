@@ -170,7 +170,22 @@ pub fn build(
     for (along, key_points, description) in merged {
         let chainage = horizontal.chainages.chainage_at(along);
         let on_profile = horizontal.chainages.profile_chainage_at(along);
-        let centre = horizontal.point_at_along(along, 0.0)?;
+        let centre = match horizontal.point_at_along(along, 0.0) {
+            Ok(centre) => centre,
+            Err(super::horizontal::Error::Unread { .. }) => {
+                // On a part not read: the station is named, nothing is set out.
+                let index = horizontal.element_index_at(along).unwrap_or(0);
+                rows.push(Station {
+                    chainage,
+                    along,
+                    key_points,
+                    description: super::report::element_name(&horizontal.elements[index].kind),
+                    points: Vec::new(),
+                });
+                continue;
+            }
+            Err(error) => return Err(error.into()),
+        };
         let centre_level = match profile {
             Some(profile) => profile.level_at(on_profile).ok(),
             None => None,
@@ -241,7 +256,7 @@ fn element_text(horizontal: &Horizontal, along: f64) -> String {
         Some(index) => match horizontal.elements[index].kind {
             super::horizontal::ElementKind::Straight => "straight".to_string(),
             super::horizontal::ElementKind::Arc(_) => "arc".to_string(),
-            super::horizontal::ElementKind::Spiral(_) => "spiral".to_string(),
+            ref kind => super::report::element_name(kind),
         },
         None => String::new(),
     }

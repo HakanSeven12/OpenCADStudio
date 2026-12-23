@@ -706,6 +706,7 @@ common =
     .menu-edit-spline = 编辑样条曲线
     .menu-edit-polyline = 编辑多段线
     .menu-edit-hatch = 编辑图案填充
+    .menu-generate-hatch-boundary = 生成图案填充边界
     .menu-edit-block-in-place = 在位编辑块
     .menu-edit-xref-in-place = 在位编辑外部参照
     .menu-open-xref = 打开外部参照

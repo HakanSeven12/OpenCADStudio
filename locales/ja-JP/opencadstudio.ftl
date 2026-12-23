@@ -716,6 +716,7 @@ common =
     .menu-edit-spline = スプライン編集
     .menu-edit-polyline = ポリライン編集
     .menu-edit-hatch = ハッチング編集
+    .menu-generate-hatch-boundary = ハッチング境界を生成
     .menu-edit-block-in-place = ブロックのインプレイス編集
     .menu-edit-xref-in-place = 外部参照のインプレイス編集
     .menu-open-xref = 外部参照を開く

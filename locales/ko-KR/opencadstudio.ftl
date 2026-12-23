@@ -728,6 +728,7 @@ common =
     .menu-edit-spline = 스플라인 편집
     .menu-edit-polyline = 폴리선 편집
     .menu-edit-hatch = 해치 편집
+    .menu-generate-hatch-boundary = 해치 경계 생성
     .menu-edit-block-in-place = 블록 내부 편집
     .menu-edit-xref-in-place = 외부 참조 내부 편집
     .menu-open-xref = 외부 참조 열기

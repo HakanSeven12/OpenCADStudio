@@ -729,6 +729,7 @@ common =
     .menu-edit-spline = Spline bewerken
     .menu-edit-polyline = Polylijn bewerken
     .menu-edit-hatch = Arcering bewerken
+    .menu-generate-hatch-boundary = Arceringsbegrenzing genereren
     .menu-edit-block-in-place = Blok ter plaatse bewerken
     .menu-edit-xref-in-place = Xref ter plaatse bewerken
     .menu-open-xref = Xref openen

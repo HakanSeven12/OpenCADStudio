@@ -713,6 +713,7 @@ common =
     .menu-edit-spline = स्प्लाइन संपादित करें
     .menu-edit-polyline = पॉलीलाइन संपादित करें
     .menu-edit-hatch = हैच संपादित करें
+    .menu-generate-hatch-boundary = हैच सीमा बनाएँ
     .menu-edit-block-in-place = ब्लॉक को उसी स्थान पर संपादित करें
     .menu-edit-xref-in-place = बाहरी संदर्भ को उसी स्थान पर संपादित करें
     .menu-open-xref = बाहरी संदर्भ खोलें

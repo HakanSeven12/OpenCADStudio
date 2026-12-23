@@ -745,6 +745,7 @@ common =
     .menu-edit-spline = تحرير المنحنى
     .menu-edit-polyline = تحرير الخط المتعدد
     .menu-edit-hatch = تحرير التظليل
+    .menu-generate-hatch-boundary = إنشاء حد التظليل
     .menu-edit-block-in-place = تحرير الكتلة في مكانها
     .menu-edit-xref-in-place = تحرير المرجع الخارجي في مكانه
     .menu-open-xref = فتح المرجع الخارجي

@@ -5406,6 +5406,31 @@ mod typed_point_picks_drawn_objects_tests {
     }
 
     #[test]
+    fn a_command_ended_with_enter_is_not_reported_as_cancelled() {
+        let said = |lines: &[&str]| {
+            let mut app = OpenCADStudio::new_for_test();
+            app.automation_op(r#"{"op":"new"}"#);
+            for line in lines {
+                let task = app.run_command_line(line);
+                app.drive_headless_task(task).unwrap();
+            }
+            assert!(app.tabs[app.active_tab].active_cmd.is_none(), "{lines:?} has ended");
+            app.command_line.history_plain_text()
+        };
+        for lines in [
+            &["LINE 0,0 10,0 \"\""][..],
+            &["LINE 0,0 10,0 X"],
+            &["RAY 0,0 10,0 \"\""],
+            &["XLINE 0,0 10,0 \"\""],
+            &["LINE 0,0 10,0 \"\"", "LINE 5,-5 5,5 \"\"", "TRIM 9,0 \"\""],
+        ] {
+            assert!(!said(lines).contains("Command cancelled."), "{lines:?}: {}", said(lines));
+        }
+        // Nothing was drawn yet: still a cancellation.
+        assert!(said(&["LINE 0,0 \"\""]).contains("Command cancelled."));
+    }
+
+    #[test]
     fn a_line_over_a_solid_is_still_found_first() {
         let (left, _) = left_after(&["LINE 0,0 10,0 \"\"", "BOX 0,0 10,10 5", "ERASE 5,0 \"\""]);
         assert_eq!(left, 1);

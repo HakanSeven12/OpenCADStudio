@@ -540,8 +540,9 @@ fn segs_of(e: &EntityType) -> Option<Vec<Seg>> {
 /// chain, otherwise chain by chain, leaving alone what joins nothing (a
 /// closed polyline, a lone object, a branching set). Lines and arcs left
 /// over then join across gaps: collinear lines into one line, arcs on the
-/// same circle into one arc. Returns `(removed_handles, new_entities)`, or
-/// `None` when nothing joined.
+/// same circle into one arc. Returns `(joined_handles, results)`, or `None`
+/// when nothing joined. A result carries the handle of the first object of
+/// its chain, which lives on as the result; the other handles go.
 pub fn join_entities(entities: &[(Handle, &EntityType)]) -> Option<(Vec<Handle>, Vec<EntityType>)> {
     let (mut removed, mut merged) = join_touching(entities).unwrap_or_default();
     let mut rest: Vec<(Handle, &EntityType)> = entities
@@ -553,9 +554,8 @@ pub fn join_entities(entities: &[(Handle, &EntityType)]) -> Option<(Vec<Handle>,
         .collect();
     while !rest.is_empty() {
         let (handle, source) = rest.remove(0);
-        if let Some((mut joined, consumed)) = join_to_source(source, &rest) {
+        if let Some((joined, consumed)) = join_to_source(source, &rest) {
             rest.retain(|(handle, _)| !consumed.contains(handle));
-            joined.common_mut().handle = Handle::NULL;
             removed.push(handle);
             removed.extend(consumed);
             merged.push(joined);
@@ -706,7 +706,7 @@ fn join_chain(
     {
         let mut line = document::entities::Line::new();
         line.common = common;
-        line.common.handle = Handle::NULL;
+        line.common.handle = handles[0];
         line.start = v3(verts.first().unwrap().0);
         line.end = v3(verts.last().unwrap().0);
         line.normal = v3(normal);
@@ -745,7 +745,7 @@ fn join_chain(
             .collect();
         let mut pl = document::entities::LwPolyline::new();
         pl.common = common;
-        pl.common.handle = Handle::NULL;
+        pl.common.handle = handles[0];
         pl.vertices = lw_verts;
         pl.is_closed = closed;
         pl.elevation = if flipped { -z0 } else { z0 };
@@ -810,7 +810,7 @@ fn join_chain(
     }
     let mut pl = document::entities::Polyline3D::new();
     pl.common = common;
-    pl.common.handle = Handle::NULL;
+    pl.common.handle = handles[0];
     pl.vertices = verts
         .iter()
         .map(|(p, _)| document::entities::Vertex3DPolyline::new(v3(*p)))

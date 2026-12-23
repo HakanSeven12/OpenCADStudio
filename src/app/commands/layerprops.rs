@@ -1,9 +1,22 @@
 use super::*;
+use crate::app::symbol_names::{validated_layer_name, validated_symbol_name};
 use crate::ui::style::mlstyle::MlMsg;
 use crate::ui::style::tablestyle::TableStyleMsg;
 use crate::ui::style::textstyle::TextStyleMsg;
 use crate::ui::style::mleaderstyle::MLeaderMsg;
 use crate::ui::style::dimstyle::DsMsg;
+
+/// Report why `name` cannot name a drawing record. A name with one of the
+/// characters a drawing file does not allow is refused before it is stored.
+fn name_refused(app: &mut OpenCADStudio, command: &str, name: &str) -> bool {
+    match validated_symbol_name(name, "a name") {
+        Ok(_) => false,
+        Err(reason) => {
+            app.command_line.push_error(&format!("{command}: {reason}."));
+            true
+        }
+    }
+}
 
 impl OpenCADStudio {
 
@@ -135,6 +148,20 @@ impl OpenCADStudio {
                 let parsed = parsed.ok_or_else(|| {
                     crate::tf!("'{prop}' takes a number, not '{value}'.").to_string()
                 })?;
+                // Text and the scale need a size; a landing, gap or arrow may
+                // be 0.
+                let smallest_excluded = matches!(
+                    prop.as_str(),
+                    "text_height" | "textheight" | "txth" | "text" | "txt" | "scale" | "scale_factor"
+                );
+                if parsed < 0.0 || (smallest_excluded && parsed == 0.0) {
+                    return Err(crate::t!(if smallest_excluded {
+                        "Value must be positive and nonzero."
+                    } else {
+                        "Value must be positive."
+                    })
+                    .into_owned());
+                }
                 if let Some(ObjectType::MultiLeaderStyle(style)) =
                     self.tabs[i].scene.session.document.objects.get_mut(&handle)
                 {
@@ -450,7 +477,7 @@ fn start_plan_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opt
             let name = parts.get(2).map(|s| s.trim()).unwrap_or("");
             if name.is_empty() {
                 app.command_line
-                    .push_info(crate::t!("Usage: PLAN UCS <name>").as_ref());
+                    .push_error(crate::t!("Usage: PLAN UCS <name>").as_ref());
             } else {
                 let ucs = app.tabs[i]
                     .scene
@@ -474,7 +501,7 @@ fn start_plan_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opt
                 }
             }
         }
-        _ => app.command_line.push_info(
+        _ => app.command_line.push_error(
             crate::t!("Usage: PLAN [CURRENT / UCS <name> / WORLD]").as_ref(),
         ),
     }
@@ -513,9 +540,12 @@ fn start_view_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opt
             if name.is_empty() {
                 app.command_line
                     .push_error(crate::t!("Usage: VIEW SAVE <name>").as_ref());
+            } else if name_refused(app, "VIEW", &name) {
             } else {
+                app.push_undo_snapshot(i, "VIEW");
                 let new_view = app.tabs[i].scene.current_as_named_view(&name);
                 app.tabs[i].scene.session.document.views.add_or_replace(new_view);
+                app.tabs[i].dirty = true;
                 app.command_line
                     .push_output(crate::tf!("View '{}' saved.", name).as_ref());
             }
@@ -539,6 +569,9 @@ fn start_view_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opt
                 args.get(2).and_then(|s| corner(s)),
             ) {
                 (Some(name), Some(a), Some(b)) if a.0 != b.0 && a.1 != b.1 => {
+                    if name_refused(app, "VIEW", name) {
+                        return Some(app.finish_dispatch(command_text));
+                    }
                     use document::types::Vector3;
                     let mut view = app.tabs[i].scene.current_as_named_view(name);
                     view.target = Vector3 {
@@ -553,7 +586,9 @@ fn start_view_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opt
                     };
                     view.width = (b.0 - a.0).abs();
                     view.height = (b.1 - a.1).abs();
+                    app.push_undo_snapshot(i, "VIEW");
                     app.tabs[i].scene.session.document.views.add_or_replace(view);
+                    app.tabs[i].dirty = true;
                     app.command_line
                         .push_output(crate::tf!("View '{}' saved.", name).as_ref());
                 }
@@ -568,7 +603,11 @@ fn start_view_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opt
                 app.command_line
                     .push_error(crate::t!("Usage: VIEW DELETE <name>").as_ref());
             } else {
+                if app.tabs[i].scene.session.document.views.get(&name).is_some() {
+                    app.push_undo_snapshot(i, "VIEW");
+                }
                 if let Some(view) = app.tabs[i].scene.session.document.views.remove(&name) {
+                    app.tabs[i].dirty = true;
                     crate::scene::erase_background(
                         &mut app.tabs[i].scene.session.document,
                         view.background_handle,
@@ -633,6 +672,41 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
     start: start_view_args,
 });
 
+/// What follows the option word of a one-line command: `My walls` in
+/// `SET My walls`.
+fn after_option(rest: &str) -> &str {
+    rest.split_once(char::is_whitespace).map_or("", |(_, names)| names.trim())
+}
+
+/// `name` without the quotes a name with spaces may be typed in.
+fn unquoted(name: &str) -> &str {
+    name.strip_prefix('"').and_then(|name| name.strip_suffix('"')).unwrap_or(name)
+}
+
+/// The layers a one-line `LAYER` option names: one name, which may hold
+/// spaces, or several names or patterns with spaces or commas between them.
+/// Each one that matches no layer is reported.
+fn typed_layers(app: &mut OpenCADStudio, i: usize, list: &str) -> Vec<String> {
+    let whole = unquoted(list);
+    if let Some(layer) = app.tabs[i].scene.session.document.layers.get(whole) {
+        return vec![layer.name.clone()];
+    }
+    let mut names = Vec::new();
+    for word in list.split(|c: char| c.is_whitespace() || c == ',').filter(|w| !w.is_empty()) {
+        for name in app.listed_layers(i, unquoted(word)) {
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+    }
+    if list.is_empty() {
+        app.command_line.push_error(
+            crate::t!("Usage: LAYER LIST | NEW <name> | ON/OFF/FREEZE/THAW/LOCK/UNLOCK <name> | COLOR <name> <color> | SET <name>").as_ref(),
+        );
+    }
+    names
+}
+
 /// ── LAYER management ─────────────────────────────────────────
 fn start_layer_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
@@ -670,7 +744,7 @@ fn start_layer_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
                 .push_output(crate::tf!("Layers: {}", info.join(", ")).as_ref());
         }
         "NEW" | "N" => {
-            let name = parts.get(1).map(|s| s.trim()).unwrap_or("").to_string();
+            let name = unquoted(after_option(raw_rest)).to_string();
             if name.is_empty() {
                 app.command_line
                     .push_error(crate::t!("Usage: LAYER NEW <name>").as_ref());
@@ -678,6 +752,8 @@ fn start_layer_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
                 app.command_line.push_error(
                     crate::tf!("LAYER: '{}' already exists.", name).as_ref(),
                 );
+            } else if let Err(reason) = validated_layer_name(&name) {
+                app.command_line.push_error(&format!("LAYER: {reason}."));
             } else {
                 // The snapshot records the state before the
                 // change, so every option takes it first.
@@ -692,80 +768,45 @@ fn start_layer_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
                     .push_output(crate::tf!("LAYER: '{}' created.", name).as_ref());
             }
         }
-        "ON" => {
-            app.push_undo_snapshot(i, "LAYER ON");
-            for name in &parts[1..] {
-                if let Some(l) = app.tabs[i].scene.session.document.layers.get_mut(name) {
-                    l.flags.off = false;
-                    l.flags.frozen = false;
+        "ON" | "OFF" | "FREEZE" | "FR" | "THAW" | "TH" | "LOCK" | "LO" | "UNLOCK" | "UL" => {
+            let mut names = typed_layers(app, i, after_option(raw_rest));
+            // New objects go on the current layer, so it stays thawed.
+            if matches!(sub.as_str(), "FREEZE" | "FR") {
+                let current = app.tabs[i].scene.session.document.header.current_layer_name.clone();
+                let asked = names.len();
+                names.retain(|name| !name.eq_ignore_ascii_case(&current));
+                if names.len() != asked {
+                    app.command_line.push_error(
+                        crate::tf!(
+                            "Cannot freeze layer \"{}\". It is the CURRENT layer.",
+                            current
+                        )
+                        .as_ref(),
+                    );
                 }
             }
-            app.tabs[i].dirty = true;
-            app.command_line
-                .push_output(crate::t!("LAYER: layers turned on.").as_ref());
-        }
-        "OFF" => {
-            app.push_undo_snapshot(i, "LAYER OFF");
-            for name in &parts[1..] {
-                if let Some(l) = app.tabs[i].scene.session.document.layers.get_mut(name) {
-                    l.flags.off = true;
-                }
+            if !names.is_empty() {
+                let (label, edit, done): (&str, fn(&mut Layer), _) = match sub.as_str() {
+                    "ON" => (
+                        "LAYER ON",
+                        |layer| {
+                            layer.turn_on();
+                            layer.thaw();
+                        },
+                        crate::t!("LAYER: layers turned on."),
+                    ),
+                    "OFF" => ("LAYER OFF", Layer::turn_off, crate::t!("LAYER: layers turned off.")),
+                    "FREEZE" | "FR" => {
+                        ("LAYER FREEZE", Layer::freeze, crate::t!("LAYER: layers frozen."))
+                    }
+                    "THAW" | "TH" => ("LAYER THAW", Layer::thaw, crate::t!("LAYER: layers thawed.")),
+                    "LOCK" | "LO" => ("LAYER LOCK", Layer::lock, crate::t!("LAYER: layers locked.")),
+                    _ => ("LAYER UNLOCK", Layer::unlock, crate::t!("LAYER: layers unlocked.")),
+                };
+                app.edit_layers(i, label, &names, edit);
+                app.refresh_properties();
+                app.command_line.push_output(done.as_ref());
             }
-            app.tabs[i].dirty = true;
-            app.command_line
-                .push_output(crate::t!("LAYER: layers turned off.").as_ref());
-        }
-        "FREEZE" | "FR" => {
-            app.push_undo_snapshot(i, "LAYER FREEZE");
-            for name in &parts[1..] {
-                if let Some(l) = app.tabs[i].scene.session.document.layers.get_mut(name) {
-                    l.flags.frozen = true;
-                }
-            }
-            app.tabs[i].dirty = true;
-            app.command_line
-                .push_output(crate::t!("LAYER: layers frozen.").as_ref());
-        }
-        "THAW" | "TH" => {
-            app.push_undo_snapshot(i, "LAYER THAW");
-            for name in &parts[1..] {
-                if let Some(l) = app.tabs[i].scene.session.document.layers.get_mut(name) {
-                    l.flags.frozen = false;
-                }
-            }
-            app.tabs[i].dirty = true;
-            app.command_line
-                .push_output(crate::t!("LAYER: layers thawed.").as_ref());
-        }
-        "LOCK" | "LO" => {
-            app.push_undo_snapshot(i, "LAYER LOCK");
-            let names: Vec<String> =
-                parts[1..].iter().map(|name| (*name).to_string()).collect();
-            for name in &parts[1..] {
-                if let Some(l) = app.tabs[i].scene.session.document.layers.get_mut(name) {
-                    l.flags.locked = true;
-                }
-            }
-            app.tabs[i].scene.invalidate_layer_dependencies(&names);
-            app.tabs[i].dirty = true;
-            app.refresh_properties();
-            app.command_line
-                .push_output(crate::t!("LAYER: layers locked.").as_ref());
-        }
-        "UNLOCK" | "UL" => {
-            app.push_undo_snapshot(i, "LAYER UNLOCK");
-            let names: Vec<String> =
-                parts[1..].iter().map(|name| (*name).to_string()).collect();
-            for name in &parts[1..] {
-                if let Some(l) = app.tabs[i].scene.session.document.layers.get_mut(name) {
-                    l.flags.locked = false;
-                }
-            }
-            app.tabs[i].scene.invalidate_layer_dependencies(&names);
-            app.tabs[i].dirty = true;
-            app.refresh_properties();
-            app.command_line
-                .push_output(crate::t!("LAYER: layers unlocked.").as_ref());
         }
         "COLOR" | "C" => {
             use document::types::Color;
@@ -824,19 +865,28 @@ fn start_layer_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
             );
         }
         "SET" | "S" | "CURRENT" => {
-            let name = parts.get(1).map(|s| s.trim()).unwrap_or("").to_string();
-            if app.tabs[i].scene.session.document.layers.contains(&name) {
-                app.tabs[i].layers.current_layer = name.clone();
-                app.command_line.push_output(
-                    crate::tf!("LAYER: current layer set to '{}'.", name).as_ref(),
-                );
-            } else {
-                app.command_line
-                    .push_error(crate::tf!("LAYER: '{}' not found.", name).as_ref());
+            let typed = unquoted(after_option(raw_rest));
+            let name = app.tabs[i]
+                .scene
+                .session.document
+                .layers
+                .get(typed)
+                .map(|layer| layer.name.clone());
+            match name {
+                Some(name) => {
+                    app.push_undo_snapshot(i, "LAYER SET");
+                    let _ = app.set_current_layer_name(i, &name);
+                    app.command_line.push_output(
+                        crate::tf!("LAYER: current layer set to '{}'.", name).as_ref(),
+                    );
+                }
+                None => app
+                    .command_line
+                    .push_error(crate::tf!("LAYER: '{}' not found.", typed).as_ref()),
             }
         }
         _ => {
-            app.command_line.push_info(
+            app.command_line.push_error(
                 crate::t!("Usage: LAYER LIST | NEW <name> | ON/OFF/FREEZE/THAW/LOCK/UNLOCK <name> | COLOR <name> <color> | SET <name>").as_ref()
             );
         }
@@ -959,6 +1009,7 @@ fn start_tablestyle_args(app: &mut OpenCADStudio, command_text: &str, i: usize) 
             if name.is_empty() {
                 app.command_line
                     .push_error(crate::t!("Usage: TABLESTYLE NEW <name>").as_ref());
+            } else if name_refused(app, "TABLESTYLE", &name) {
             } else {
                 let doc = &app.tabs[i].scene.session.document;
                 let exists = doc.objects.values().any(|o| {
@@ -1208,6 +1259,7 @@ fn start_mlstyle_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> 
             if name.is_empty() {
                 app.command_line
                     .push_error(crate::t!("Usage: MLSTYLE NEW <name>").as_ref());
+            } else if name_refused(app, "MLSTYLE", &name) {
             } else {
                 let doc = &app.tabs[i].scene.session.document;
                 let exists = doc.objects.values().any(|o| {
@@ -1307,6 +1359,18 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 });
 
 /// ── UCS management (inline `UCS <option> …`) ─────────────────────
+/// Store the current UCS inside the undo step that is open, so the change of
+/// the UCS table and of the current UCS are one step. A block editor has its
+/// own way: true asks the caller for [`OpenCADStudio::commit_active_ucs_change`].
+fn keep_ucs_in_open_step(app: &mut OpenCADStudio, i: usize) -> bool {
+    if app.tabs[i].active_block_edit.is_some() {
+        return true;
+    }
+    app.tabs[i].persist_active_ucs();
+    app.tabs[i].sync_ucs_to_scene();
+    false
+}
+
 fn start_ucs_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
     use super::super::helpers::{ucs_rotated_z, ucs_to_wcs, ucs_z_axis};
@@ -1353,8 +1417,10 @@ fn start_ucs_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
             if name.is_empty() {
                 app.command_line
                     .push_error(crate::t!("Usage: UCS SAVE <name>").as_ref());
+            } else if name_refused(app, "UCS", &name) {
             } else {
                 // Save the current active UCS under this name.
+                app.push_undo_snapshot(i, "UCS");
                 let mut ucs = match &app.tabs[i].active_ucs {
                     Some(u) => {
                         let mut saved = u.clone();
@@ -1374,7 +1440,7 @@ fn start_ucs_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
                 app.tabs[i].scene.session.document.ucss.add_or_replace(ucs.clone());
                 app.tabs[i].scene.bump_ucs_epoch();
                 app.tabs[i].active_ucs = Some(ucs);
-                active_changed = true;
+                active_changed = keep_ucs_in_open_step(app, i);
                 app.tabs[i].dirty = true;
                 app.command_line
                     .push_output(crate::tf!("UCS '{}' saved.", name).as_ref());
@@ -1385,8 +1451,14 @@ fn start_ucs_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
             if name.is_empty() {
                 app.command_line
                     .push_error(crate::t!("Usage: UCS DELETE <name>").as_ref());
-            } else if let Some(removed) = app.tabs[i].scene.session.document.ucss.remove(&name)
-            {
+            } else if app.tabs[i].scene.session.document.ucss.get(&name).is_none() {
+                app.command_line
+                    .push_error(crate::tf!("UCS '{}' not found.", name).as_ref());
+            } else {
+                app.push_undo_snapshot(i, "UCS");
+                let Some(removed) = app.tabs[i].scene.session.document.ucss.remove(&name) else {
+                    return Some(app.finish_dispatch(command_text));
+                };
                 app.tabs[i].scene.bump_ucs_epoch();
                 let removed_handle = removed.handle;
                 for entity in app.tabs[i].scene.session.document.entities_mut() {
@@ -1408,14 +1480,11 @@ fn start_ucs_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
                         active.named_ucs_handle = document::Handle::NULL;
                         active.base_ucs_handle = document::Handle::NULL;
                     }
-                    active_changed = true;
+                    active_changed = keep_ucs_in_open_step(app, i);
                 }
                 app.tabs[i].dirty = true;
                 app.command_line
                     .push_output(crate::tf!("UCS '{}' deleted.", name).as_ref());
-            } else {
-                app.command_line
-                    .push_error(crate::tf!("UCS '{}' not found.", name).as_ref());
             }
         }
         "W" | "WORLD" => {
@@ -1867,6 +1936,7 @@ fn start_mleaderstyle_args(app: &mut OpenCADStudio, command_text: &str, i: usize
                     crate::t!("Usage: MLEADERSTYLE NEW <name> [property value …]")
                         .as_ref(),
                 );
+            } else if name_refused(app, "MLEADERSTYLE", &name) {
             } else if !parts[2..].len().is_multiple_of(2) {
                 app.command_line.push_error(
                     crate::t!("MLEADERSTYLE: name each option and its value in pairs, e.g. NEW NOTE-2.5 TEXT 2.5 ARROW CLOSED.").as_ref(),
@@ -1887,6 +1957,8 @@ fn start_mleaderstyle_args(app: &mut OpenCADStudio, command_text: &str, i: usize
                         crate::tf!("MLEADERSTYLE: '{}' already exists.", name).as_ref(),
                     );
                 } else {
+                    // Before the style is there, so undo removes it.
+                    app.push_undo_snapshot(i, "MLEADERSTYLE NEW");
                     let handle = app.tabs[i].scene.session.document.allocate_handle();
                     let mut style = MultiLeaderStyle::new(&name);
                     style.description = name.clone();
@@ -1899,12 +1971,14 @@ fn start_mleaderstyle_args(app: &mut OpenCADStudio, command_text: &str, i: usize
                     crate::app::style_ops::sync_mleaderstyle_dictionary(
                         &mut app.tabs[i].scene.session.document,
                     );
-                    app.push_undo_snapshot(i, "MLEADERSTYLE NEW");
                     let mut applied_options = Vec::new();
                     for (prop, value) in &options {
                         match app.set_mleader_style_property(i, &name, prop, value) {
                             Ok(_) => applied_options.push(prop.clone()),
                             Err(why) => {
+                                // No half-made style stays behind.
+                                app.undo_entries_reported(1, false);
+                                drop(app.tabs[i].history.take_redo());
                                 app.command_line.push_error(
                                     crate::tf!("MLEADERSTYLE: {why}").as_ref(),
                                 );
@@ -1959,9 +2033,11 @@ fn start_mleaderstyle_args(app: &mut OpenCADStudio, command_text: &str, i: usize
                             .as_ref(),
                         );
                     }
-                    Err(why) => app
-                        .command_line
-                        .push_error(crate::tf!("MLEADERSTYLE: {why}").as_ref()),
+                    Err(why) => {
+                        app.discard_last_undo_entry(i);
+                        app.command_line
+                            .push_error(crate::tf!("MLEADERSTYLE: {why}").as_ref());
+                    }
                 }
             }
         }
@@ -2100,7 +2176,7 @@ fn start_mleaderstyle_args(app: &mut OpenCADStudio, command_text: &str, i: usize
             }
         }
         _ => {
-            app.command_line.push_info(
+            app.command_line.push_error(
                 crate::t!("Usage: MLEADERSTYLE LIST | NEW <name> [prop value …] | SET <name> <prop> <val> | APPLY <name> [ALL] | INFO [ALL] | CURRENT [<name>]").as_ref()
             );
         }
@@ -2238,13 +2314,17 @@ fn start_dimstyle_args(app: &mut OpenCADStudio, command_text: &str, i: usize) ->
                 app.command_line.push_error(
                     crate::tf!("DIMSTYLE: '{}' already exists.", name).as_ref(),
                 );
+            } else if let Err(reason) = validated_symbol_name(&name, "a style name") {
+                app.command_line
+                    .push_error(crate::tf!("DIMSTYLE: {}.", reason).as_ref());
             } else {
                 let undo = app.begin_dim_style_undo(
                     i,
                     "DIMSTYLE NEW",
                     std::slice::from_ref(&name),
                 );
-                let style = DimStyle::new(&name);
+                let mut style = DimStyle::new(&name);
+                style.handle = app.tabs[i].scene.session.document.allocate_handle();
                 let _ = app.tabs[i].scene.session.document.dim_styles.add(style);
                 app.tabs[i].dirty = true;
                 app.commit_dim_style_undo(i, undo);
@@ -2253,89 +2333,68 @@ fn start_dimstyle_args(app: &mut OpenCADStudio, command_text: &str, i: usize) ->
             }
         }
         "SET" | "S" => {
-            // DIMSTYLE SET <name> <property> <value>
+            // DIMSTYLE SET <name> <variable> <value>
             // e.g. DIMSTYLE SET Standard dimtxt 2.5
             let style_name = parts.get(1).map(|s| s.trim()).unwrap_or("").to_string();
             let prop = parts.get(2).map(|s| s.to_lowercase()).unwrap_or_default();
-            let val_str = parts.get(3).map(|s| s.trim()).unwrap_or("");
-            if let Ok(val) = val_str.parse::<f64>() {
+            let value = parts.get(3).map(|s| s.trim()).unwrap_or("");
+            if value.is_empty() {
+                app.command_line.push_error(
+                    crate::t!("Usage: DIMSTYLE SET <name> <property> <value>").as_ref(),
+                );
+            } else {
                 let undo = app.begin_dim_style_undo(
                     i,
                     "DIMSTYLE SET",
                     std::slice::from_ref(&style_name),
                 );
-                if let Some(ds) =
-                    app.tabs[i].scene.session.document.dim_styles.get_mut(&style_name)
-                {
-                    match prop.as_str() {
-                        "dimtxt" => {
-                            ds.dimtxt = val;
-                        }
-                        "dimasz" => {
-                            ds.dimasz = val;
-                        }
-                        "dimdli" => {
-                            ds.dimdli = val;
-                        }
-                        "dimexo" => {
-                            ds.dimexo = val;
-                        }
-                        "dimexe" => {
-                            ds.dimexe = val;
-                        }
-                        "dimgap" => {
-                            ds.dimgap = val;
-                        }
-                        "dimscale" => {
-                            ds.dimscale = val;
-                        }
-                        "dimlfac" => {
-                            ds.dimlfac = val;
-                        }
-                        "dimdle" => {
-                            ds.dimdle = val;
-                        }
-                        "dimtvp" => {
-                            ds.dimtvp = val;
-                        }
-                        "dimcen" => {
-                            ds.dimcen = val;
-                        }
-                        "dimtsz" => {
-                            ds.dimtsz = val;
-                        }
-                        "dimfxl" => {
-                            ds.dimfxl = val;
-                        }
-                        _ => {
-                            app.command_line.push_error(crate::tf!(
-                                "DIMSTYLE: unknown property '{}'. Try: dimtxt dimasz dimdli dimexo dimexe dimgap dimscale dimlfac dimdle dimcen dimtsz", prop
-                            ).as_ref());
-                            return Some(Task::none());
-                        }
-                    }
-                    app.tabs[i].dirty = true;
-                    app.tabs[i]
-                        .scene
-                        .invalidate_dim_style_dependencies(&style_name);
-                    app.commit_dim_style_undo(i, undo);
-                    app.command_line.push_output(
-                        crate::tf!("DIMSTYLE: '{style_name}'.{prop} = {val:.3}")
+                let doc = &mut app.tabs[i].scene.session.document;
+                let block = doc
+                    .block_records
+                    .get(value)
+                    .map(|record| (record.handle, record.name.clone()));
+                let text_style = doc
+                    .text_styles
+                    .get(value)
+                    .map(|style| (style.handle, style.name.clone()));
+                let set = doc.dim_styles.get_mut(&style_name).map(|style| {
+                    crate::app::dim_variables::set(
+                        style,
+                        &prop.to_uppercase(),
+                        value,
+                        &|_| block.clone(),
+                        &|_| text_style.clone(),
+                    )
+                });
+                match set {
+                    Some(Ok((_, new_value))) => {
+                        app.tabs[i].dirty = true;
+                        app.tabs[i]
+                            .scene
+                            .invalidate_dim_style_dependencies(&style_name);
+                        app.commit_dim_style_undo(i, undo);
+                        app.command_line.push_output(
+                            crate::tf!(
+                                "DIMSTYLE: {} = {} in '{}'.",
+                                prop.to_uppercase(),
+                                new_value,
+                                style_name
+                            )
                             .as_ref(),
-                    );
-                } else {
-                    app.command_line.push_error(
+                        );
+                    }
+                    Some(Err(reason)) => {
+                        app.command_line
+                            .push_error(crate::tf!("DIMSTYLE: {}.", reason).as_ref());
+                    }
+                    None => app.command_line.push_error(
                         crate::tf!("DIMSTYLE: '{}' not found.", style_name).as_ref(),
-                    );
+                    ),
                 }
-            } else {
-                app.command_line.push_error(
-                    crate::t!("Usage: DIMSTYLE SET <name> <property> <value>").as_ref(),
-                );
             }
         }
         _ => {
-            app.command_line.push_info(
+            app.command_line.push_error(
                 crate::t!(
                     "Usage: DIMSTYLE LIST | NEW <name> | SET <name> <prop> <val>"
                 )
@@ -2402,20 +2461,34 @@ fn start_style_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
             }
         }
         "SET" | "S" => {
-            // STYLE SET <name> — set active text style (for future text commands)
-            let name = parts.get(1).map(|s| s.trim()).unwrap_or("");
-            if app.tabs[i].scene.session.document.text_styles.get(name).is_some() {
-                app.command_line.push_output(
-                    crate::tf!("{prefix}: active style set to '{name}'.").as_ref(),
-                );
-            } else {
-                app.command_line.push_error(
-                    crate::tf!("{prefix}: style '{name}' not found.").as_ref(),
-                );
+            // STYLE SET <name> — the style new text takes.
+            let typed = unquoted(after_option(rest));
+            let name = app.tabs[i]
+                .scene
+                .session.document
+                .text_styles
+                .get(typed)
+                .map(|style| style.name.clone());
+            match name {
+                Some(name) => {
+                    let _ = app.on_ribbon_style_changed(
+                        crate::modules::StyleKey::TextStyle,
+                        name.clone(),
+                    );
+                    app.command_line.push_output(
+                        crate::tf!("{prefix}: active style set to '{name}'.").as_ref(),
+                    );
+                }
+                None => {
+                    let name = typed;
+                    app.command_line.push_error(
+                        crate::tf!("{prefix}: style '{name}' not found.").as_ref(),
+                    );
+                }
             }
         }
         "NEW" | "N" => {
-            let name = parts.get(1).map(|s| s.trim()).unwrap_or("").to_string();
+            let name = unquoted(after_option(rest)).to_string();
             if name.is_empty() {
                 app.command_line
                     .push_error(crate::tf!("Usage: {prefix} NEW <name>").as_ref());
@@ -2423,13 +2496,16 @@ fn start_style_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
                 app.command_line.push_error(
                     crate::tf!("{prefix}: style '{name}' already exists.").as_ref(),
                 );
+            } else if let Err(reason) = validated_symbol_name(&name, "a style name") {
+                app.command_line.push_error(&format!("{prefix}: {reason}."));
             } else {
                 let undo = app.begin_text_style_undo(
                     i,
                     "STYLE NEW",
                     std::slice::from_ref(&name),
                 );
-                let style = document::tables::TextStyle::new(&name);
+                let mut style = document::tables::TextStyle::new(&name);
+                style.handle = app.tabs[i].scene.session.document.allocate_handle();
                 let _ = app.tabs[i].scene.session.document.text_styles.add(style);
                 app.tabs[i].dirty = true;
                 app.commit_text_style_undo(i, undo);
@@ -2477,10 +2553,15 @@ fn start_style_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
             // STYLE WIDTH <name> <factor>
             let style_name = parts.get(1).map(|s| s.trim()).unwrap_or("").to_string();
             let factor_str = parts.get(2).map(|s| s.trim()).unwrap_or("");
-            if let Ok(factor) = crate::entities::entry::parse_entry(
+            let factor = crate::entities::entry::parse_entry(
                 factor_str,
                 crate::entities::entry::EntryKind::Scalar,
-            ) {
+            );
+            if factor.as_ref().is_ok_and(|factor| !(0.01..=100.0).contains(factor)) {
+                app.command_line.push_error(
+                    crate::t!("Width factor out of range (0.01 to 100.0).").as_ref(),
+                );
+            } else if let Ok(factor) = factor {
                 let undo = app.begin_text_style_undo(
                     i,
                     "STYLE WIDTH",
@@ -2518,9 +2599,11 @@ fn start_style_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
             let style_name = parts.get(1).map(|s| s.trim()).unwrap_or("").to_string();
             let angle_str = parts.get(2).map(|s| s.trim()).unwrap_or("");
             // In degrees, as the style keeps it; any angle unit typed.
-            if let Some(deg) =
-                crate::entities::common::parse_typed_angle(angle_str).map(f64::to_degrees)
-            {
+            let deg = crate::entities::common::parse_typed_angle(angle_str).map(f64::to_degrees);
+            if deg.is_some_and(|deg| deg.abs() > 85.0) {
+                app.command_line
+                    .push_error(crate::t!("Obliquing angle too large.").as_ref());
+            } else if let Some(deg) = deg {
                 let undo = app.begin_text_style_undo(
                     i,
                     "STYLE OBLIQUE",
@@ -2555,7 +2638,7 @@ fn start_style_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
             }
         }
         _ => {
-            app.command_line.push_info(crate::tf!(
+            app.command_line.push_error(crate::tf!(
                 "Usage: {prefix} LIST | NEW <name> | FONT <style> <file> | WIDTH <style> <factor> | OBLIQUE <style> <angle>"
             ).as_ref());
         }
@@ -2585,6 +2668,11 @@ mod tests {
     fn run(app: &mut OpenCADStudio, line: &str) {
         let result = app.automation_op(&serde_json::json!({"op": "run", "cmd": line}).to_string());
         assert_eq!(result["status"], "completed", "{line}: {result}");
+    }
+
+    fn refused(app: &mut OpenCADStudio, line: &str) {
+        let result = app.automation_op(&serde_json::json!({"op": "run", "cmd": line}).to_string());
+        assert_eq!(result["ok"], false, "{line}: {result}");
     }
 
     fn layers(app: &OpenCADStudio) -> Vec<document::tables::Layer> {
@@ -2628,6 +2716,131 @@ mod tests {
             assert_eq!(entities(&app), 1, "{option}: UNDO took back the line");
             app.redo_active_tab();
             assert_eq!(layers(&app), after, "{option}: REDO");
+        }
+    }
+
+    /// `LAYER SET` moves the layer new objects take, not only the panel's.
+    #[test]
+    fn layer_set_is_the_layer_new_objects_take() {
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        run(&mut app, "LAYER NEW My walls");
+        run(&mut app, "LAYER SET my walls");
+        run(&mut app, "LINE 0,0 10,0 ");
+        let doc = &app.tabs[app.active_tab].scene.session.document;
+        assert_eq!(doc.header.current_layer_name, "My walls");
+        let line = doc.entities().next().expect("the line");
+        assert_eq!(line.common().layer, "My walls");
+        // The line, then the current layer: one undo step each.
+        app.undo_active_tab();
+        app.undo_active_tab();
+        let tab = &app.tabs[app.active_tab];
+        assert_eq!(tab.scene.session.document.header.current_layer_name, "0");
+        assert_eq!(tab.active_layer, "0");
+    }
+
+    /// An option that names no layer, or that would freeze the current one,
+    /// says so and changes nothing.
+    #[test]
+    fn a_layer_option_that_cannot_be_done_is_an_error() {
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        run(&mut app, "LAYER NEW Walls");
+        let before = layers(&app);
+        for line in [
+            "LAYER OFF NOPE",
+            "LAYER LOCK NOPE",
+            "LAYER FREEZE 0",
+            "LAYER SET NOPE",
+            "LAYER NEW a<b",
+            "-LAYER NEW a<b ",
+            "LAYER NOPE",
+        ] {
+            refused(&mut app, line);
+            assert_eq!(layers(&app), before, "{line} changed a layer");
+        }
+        run(&mut app, "LAYER OFF 0 Walls");
+        assert!(layers(&app).iter().all(|layer| layer.flags.off));
+    }
+
+    /// `STYLE SET` makes the style current for new text, in one undo step.
+    #[test]
+    fn style_set_is_the_style_new_text_takes() {
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        run(&mut app, "STYLE NEW Notes");
+        run(&mut app, "STYLE SET notes");
+        let current = |app: &OpenCADStudio| {
+            let header = &app.tabs[app.active_tab].scene.session.document.header;
+            (header.current_text_style_name.clone(), header.current_text_style_handle)
+        };
+        let (name, handle) = current(&app);
+        assert_eq!(name, "Notes");
+        assert!(!handle.is_null());
+        app.undo_active_tab();
+        assert_eq!(current(&app).0, "Standard");
+    }
+
+    /// Style values a style cannot hold are refused.
+    #[test]
+    fn a_style_value_out_of_range_is_an_error() {
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        for line in [
+            "STYLE WIDTH Standard -3",
+            "STYLE WIDTH Standard 0",
+            "STYLE OBLIQUE Standard 89",
+            "STYLE NEW a<b",
+            "STYLE NOPE",
+            "DIMSTYLE SET Standard dimtxt -5",
+            "DIMSTYLE SET Standard dimscale -1",
+            "DIMSTYLE SET Standard nope 1",
+            "DIMSTYLE NEW a<b",
+            "DIMSTYLE NOPE",
+        ] {
+            refused(&mut app, line);
+        }
+        run(&mut app, "DIMSTYLE SET Standard dimtxt 5");
+        let doc = &app.tabs[app.active_tab].scene.session.document;
+        assert_eq!(doc.dim_styles.get("Standard").unwrap().dimtxt, 5.0);
+        assert_eq!(doc.text_styles.get("Standard").unwrap().width_factor, 1.0);
+    }
+
+    /// VIEW and UCS DELETE change the drawing: one undo step each, and the
+    /// drawing has something to save.
+    #[test]
+    fn a_saved_view_and_a_deleted_ucs_are_undo_steps() {
+        let saved = |app: &OpenCADStudio| {
+            let doc = &app.tabs[app.active_tab].scene.session.document;
+            let mut names: Vec<String> = doc.views.iter().map(|view| view.name.clone()).collect();
+            names.extend(doc.ucss.iter().map(|ucs| format!("ucs {}", ucs.name)));
+            names
+        };
+        for (setup, line) in [
+            ("", "VIEW SAVE Plan"),
+            ("", "VIEW WINDOW Detail 0,0 20,10"),
+            ("VIEW SAVE Plan", "VIEW DELETE Plan"),
+            ("", "UCS SAVE Site"),
+            ("UCS SAVE Site", "UCS DELETE Site"),
+        ] {
+            let mut app = OpenCADStudio::new_for_test();
+            app.automation_op(r#"{"op":"new"}"#);
+            if !setup.is_empty() {
+                run(&mut app, setup);
+            }
+            run(&mut app, "LINE 0,0 10,0 ");
+            let before = saved(&app);
+            app.tabs[app.active_tab].dirty = false;
+            run(&mut app, line);
+            let after = saved(&app);
+            assert_ne!(after, before, "{line} changed nothing");
+            assert!(app.tabs[app.active_tab].dirty, "{line}: nothing to save");
+
+            app.undo_active_tab();
+            assert_eq!(saved(&app), before, "{line}: UNDO");
+            assert_eq!(entities(&app), 1, "{line}: UNDO took back the line");
+            app.redo_active_tab();
+            assert_eq!(saved(&app), after, "{line}: REDO");
         }
     }
 }

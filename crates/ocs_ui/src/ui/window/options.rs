@@ -90,6 +90,8 @@ pub struct AppPrefs {
     pub autocomplete: bool,
     /// CMDDESCRIPTIONS: the list shows each command's description.
     pub command_descriptions: bool,
+    /// Show the command line only on the active tab (move it into active detached drawing windows).
+    pub command_line_follow_active_tab: bool,
     /// COMMANDLINEOPACITY: command-line panel opacity in percent.
     pub command_line_opacity: u8,
     /// Command line font family ("" = interface font) and size in pixels.
@@ -1107,6 +1109,16 @@ pub fn view_window<'a>(
                     .var("CMDDESCRIPTIONS")
                     .desc(crate::t!(
                         "Show a one-line description beside each command in the list under the command line. Off, the list shows the names only (CMDDESCRIPTIONS)."
+                    )),
+                    #[cfg(not(target_arch = "wasm32"))]
+                    Setting::new(
+                        crate::t!("Show command line only on active tab"),
+                        switch(prefs.command_line_follow_active_tab).on_toggle(|v0| {
+                            Message::Options(OptionsMsg::CommandLineFollowActiveTabChanged(v0))
+                        }),
+                    )
+                    .desc(crate::t!(
+                        "Move the command line into the active detached drawing window and hide it from the main window while a detached tab is active. Off, the command line stays in the main window."
                     )),
                     Setting::new(
                         crate::t!("History fade time"),
@@ -2735,6 +2747,7 @@ pub enum OptionsMsg {
     /// AUTOCOMPLETEMODE: whether typing lists the matching commands.
     AutocompleteChanged(bool),
     CommandDescriptionsChanged(bool),
+    CommandLineFollowActiveTabChanged(bool),
     /// Set CURSORTYPE from Options.
     CursorTypeChanged(crate::ui::prefs::CursorType),
     /// Set the model-space lineweight preview scale from Options.

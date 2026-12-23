@@ -267,10 +267,7 @@ pub fn text_local_bounds(
     let mut min_y = f32::INFINITY;
     let mut max_y = f32::NEG_INFINITY;
 
-    let shaping_family = face.ttf_family().or_else(|| {
-        crate::text::web_font::requires_shaping(text)
-            .then(|| crate::text::web_font::primary_script().family())
-    });
+    let shaping_family = face.shaping_family(text);
     if let Some(family) = shaping_family {
         if let Some(run) = crate::text::ttf_glyph::shape_run(family, text) {
             let advance = run.advance * scale * wf;
@@ -355,10 +352,7 @@ pub fn text_char_cells(
     let face = Face::resolve(font_name);
     let scale = height / 9.0;
     let wf = width_factor.abs().clamp(0.01, 100.0);
-    let shaping_family = face.ttf_family().or_else(|| {
-        crate::text::web_font::requires_shaping(text)
-            .then(|| crate::text::web_font::primary_script().family())
-    });
+    let shaping_family = face.shaping_family(text);
     if let Some(run) =
         shaping_family.and_then(|family| crate::text::ttf_glyph::shape_run(family, text))
     {
@@ -1110,9 +1104,19 @@ pub fn rtl_display_word(word: String) -> String {
 /// `متر 25 شارع` and `العرض 25` shows `25 العرض`, the number keeping its
 /// own digits in order. A number before the first right-to-left word, and
 /// punctuation after the last one, stay where they are.
-pub fn reorder_rtl_runs(atoms: Vec<LayoutAtom>) -> Vec<LayoutAtom> {
+///
+/// A word whose font draws it itself (`Face::draws_unshaped`, a Persian SHX
+/// font) keeps its place: such a font reads left to right.
+pub fn reorder_rtl_runs(atoms: Vec<LayoutAtom>, base_font: &str) -> Vec<LayoutAtom> {
     let class = |a: &LayoutAtom| match &a.kind {
-        AtomKind::Word(w) => rtl_run_class(w),
+        AtomKind::Word(w) => match rtl_run_class(w) {
+            RtlRunClass::Rtl
+                if Face::resolve(&resolve_font(&a.state, base_font)).draws_unshaped(w) =>
+            {
+                RtlRunClass::Other
+            }
+            class => class,
+        },
         _ => RtlRunClass::Other,
     };
     let space = |a: &LayoutAtom| matches!(a.kind, AtomKind::Space);
@@ -1255,7 +1259,7 @@ pub fn word_runs<'t>(text: &'t str, face: &Face) -> Vec<(&'t str, bool)> {
     if face.ttf_family().is_some() {
         return vec![(text, true)];
     }
-    if !requires_shaping(text) {
+    if !requires_shaping(text) || face.draws_unshaped(text) {
         return vec![(text, false)];
     }
     let mut runs: Vec<(&str, bool)> = Vec::new();
@@ -2040,8 +2044,13 @@ const NO_WRAP_WIDTH_RATIO: f32 = 0.1;
 /// text block.
 pub fn layout_mtext(opts: &MTextRenderOpts) -> MTextLayout {
     // Vertical text stacks characters one per cell and has no runs to turn.
-    let display_word = |word: String| {
-        if opts.vertical_text {
+    // A run whose font draws it itself (a Persian SHX font) keeps its words
+    // as stored.
+    let display_word = |word: String, state: &RunState| {
+        if opts.vertical_text
+            || !word.chars().any(is_rtl_char)
+            || Face::resolve(&resolve_font(state, &opts.style.font_name)).draws_unshaped(&word)
+        {
             word
         } else {
             rtl_display_word(word)
@@ -2126,7 +2135,10 @@ pub fn layout_mtext(opts: &MTextRenderOpts) -> MTextLayout {
                         } else if ch == ' ' || ch == '\t' {
                             if !word.is_empty() {
                                 atoms.push(LayoutAtom {
-                                    kind: AtomKind::Word(display_word(std::mem::take(&mut word))),
+                                    kind: AtomKind::Word(display_word(
+                                        std::mem::take(&mut word),
+                                        &run.state,
+                                    )),
                                     state: run.state.clone(),
                                     char_offset: word_start,
                                 });
@@ -2154,9 +2166,10 @@ pub fn layout_mtext(opts: &MTextRenderOpts) -> MTextLayout {
                             if let Some(prev) = word.chars().last() {
                                 if cjk_break_between(prev, ch) {
                                     atoms.push(LayoutAtom {
-                                        kind: AtomKind::Word(display_word(std::mem::take(
-                                            &mut word,
-                                        ))),
+                                        kind: AtomKind::Word(display_word(
+                                            std::mem::take(&mut word),
+                                            &run.state,
+                                        )),
                                         state: run.state.clone(),
                                         char_offset: word_start,
                                     });
@@ -2169,7 +2182,7 @@ pub fn layout_mtext(opts: &MTextRenderOpts) -> MTextLayout {
                     }
                     if !word.is_empty() {
                         atoms.push(LayoutAtom {
-                            kind: AtomKind::Word(display_word(word)),
+                            kind: AtomKind::Word(display_word(word, &run.state)),
                             state: run.state.clone(),
                             char_offset: word_start,
                         });
@@ -2256,7 +2269,7 @@ pub fn layout_mtext(opts: &MTextRenderOpts) -> MTextLayout {
             let atoms = if opts.vertical_text {
                 atoms
             } else {
-                reorder_rtl_runs(atoms)
+                reorder_rtl_runs(atoms, &base_font_name)
             };
             sub_lines.push(SubLine {
                 atoms,
@@ -4160,7 +4173,7 @@ mod v_anchor_tests {
                     char_offset: 0,
                 })
                 .collect();
-            super::reorder_rtl_runs(atoms)
+            super::reorder_rtl_runs(atoms, "txt")
                 .into_iter()
                 .map(|a| match a.kind {
                     super::AtomKind::Word(w) => w,
@@ -4205,7 +4218,7 @@ mod v_anchor_tests {
                     char_offset: 0,
                 });
             }
-            super::reorder_rtl_runs(atoms)
+            super::reorder_rtl_runs(atoms, "txt")
                 .into_iter()
                 .map(|a| match a.kind {
                     super::AtomKind::Word(w) => w,

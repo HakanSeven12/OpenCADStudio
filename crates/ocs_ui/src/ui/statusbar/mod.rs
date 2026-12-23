@@ -26,7 +26,7 @@ use crate::t;
 use crate::ui::statusbar::status_menu::Entry as StatusMenuEntry;
 use crate::ui::window::drafting_settings::DraftingSettingsTab;
 use crate::ui::statusbar::statusbar_config::{StatusBarConfig, StatusPill};
-use crate::ui::wrap_bar::WrapBar;
+use crate::ui::wrap_bar::{WrapBar, WrapFlow};
 use crate::ui::messages::LayoutMsg;
 use crate::ui::messages::PluginMsg;
 use crate::ui::messages::BlockEditMsg;
@@ -65,6 +65,9 @@ pub struct StatusMenuData<'a> {
     /// The workspace menu: the current workspace, every one offered, and
     /// whether the button names the current one (#4930).
     pub workspace: crate::ui::popup::workspace_popup::WorkspaceMenu,
+    /// The tallest a status-bar menu may grow before its rows scroll: the
+    /// window height less the strips below and around the bar (#5529).
+    pub menu_max_height: f32,
 }
 
 /// Drawing/layout inputs used to build the status bar's layout and scale controls.
@@ -311,6 +314,7 @@ impl StatusBar {
             selection_filter,
             tooltip_hidden,
             workspace,
+            menu_max_height,
         } = menu_data;
 
         // Leftmost hamburger: opens a dropdown listing Model + every layout, so
@@ -321,6 +325,8 @@ impl StatusBar {
             crate::ui::icons::themed_secondary(crate::ui::icons::MENU, 16.0)
         };
         let menu_button = button(menu_icon).style(button::subtle).padding([4, 8]);
+        let (layout_rows, layout_menu_w) =
+            statusbar_menu::layout_entries(&layout_names, current_layout, menu_max_height);
         let menu_btn = if is_start {
             tip(
                 menu_button.into(),
@@ -335,8 +341,8 @@ impl StatusBar {
                     t!("Model and layout list"),
                     tooltip_hidden,
                 ),
-                statusbar_menu::layout_entries(&layout_names, current_layout),
-                200.0,
+                layout_rows,
+                layout_menu_w,
             )
         };
 
@@ -839,24 +845,29 @@ impl StatusBar {
         // beside the pills, not among them: a pill shown or hidden from this
         // menu shifted its place in the list, which handed the open menu's
         // state to another widget and closed it after every click (#5089).
+        let (custom_rows, custom_w) =
+            statusbar_menu::customization_entries(config, menu_max_height);
         let customize = status_menu::menu_bar(
             menu_tip(
                 customize_btn(),
                 t!("Customization\nShow or hide status-bar items"),
                 tooltip_hidden,
             ),
-            statusbar_menu::customization_entries(config),
-            200.0,
+            custom_rows,
+            custom_w,
         );
-        let pills = iced::widget::Row::with_children(pills)
-            .spacing(2.0)
-            .align_y(iced::Center)
-            .wrap()
-            .vertical_spacing(0.0)
-            .align_x(iced::alignment::Horizontal::Right);
-        let right_status = iced::widget::row![pills, customize]
-            .spacing(2.0)
-            .align_y(iced::Center);
+        // The handle stays at the right end of the bottom row, and the pills
+        // fill that row from it leftwards; the ones that do not fit go to a
+        // row above (#5520). It keeps the first child slot (#5089).
+        let mut items = Vec::with_capacity(pills.len() + 1);
+        items.push(customize);
+        items.extend(pills);
+        let right_status = WrapFlow::new(items)
+            .spacing_x(2.0)
+            .row_h(ROW_HEIGHT)
+            .justify_end(true)
+            .fill_from_bottom(true)
+            .first_item_last(true);
 
         // Left area: hamburger menu + Model/layout tabs in a flex-wrap flow, so
         // they spill onto lower rows when narrow (no scroll arrows). The pills

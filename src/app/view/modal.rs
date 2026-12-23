@@ -57,7 +57,10 @@ impl OpenCADStudio {
             Some(K::SurfaceElevations) => crate::t!("Elevation Colors").into_owned(),
             Some(K::ShrinkWrap) => crate::t!("Shrink Wrap").into_owned(),
             Some(K::SurfaceOffset) => crate::t!("Offset Surface").into_owned(),
+            Some(K::CutFillMap) => crate::t!("Cut/Fill Map").into_owned(),
+            Some(K::ChangeElevation) => crate::t!("Change Elevation").into_owned(),
             Some(K::ConformString) => crate::t!("String Conformance").into_owned(),
+            Some(K::ExtendGrade) => crate::t!("Extend Grade").into_owned(),
             Some(K::ConformDrainage) => crate::t!("Drainage Conformance").into_owned(),
             Some(K::McExport) => crate::t!("Machine Control Export").into_owned(),
             Some(K::ConformPoint) => crate::t!("Point Conformance").into_owned(),
@@ -423,6 +426,7 @@ impl OpenCADStudio {
                             xref_fade: self.ribbon.xref_fade,
                             autocomplete: self.prefs.autocomplete,
                             command_descriptions: self.prefs.command_descriptions,
+                            command_line_follow_active_tab: self.prefs.command_line_follow_active_tab,
                             command_line_opacity: self.command_line.opacity_percent(),
                             command_line_font: self.command_line.font_family().to_owned(),
                             command_line_font_size: self.command_line.font_size(),
@@ -625,9 +629,21 @@ impl OpenCADStudio {
                     crate::ui::window::composite_surface::view_window(state, flow)
                 })
             }
+            super::super::ModalKind::CutFillMap => {
+                let state = self.dialogs.cutfill_map_dialog.as_ref()?;
+                automatic_flow(ex, |flow| crate::ui::window::cutfill_map::view_window(state, flow))
+            }
             super::super::ModalKind::SurfaceOffset => {
                 let state = self.dialogs.surface_offset_dialog.as_ref()?;
                 automatic_flow(ex, |flow| crate::ui::window::surface_offset::view_window(state, flow))
+            }
+            super::super::ModalKind::ExtendGrade => {
+                let state = self.dialogs.extend_grade_dialog.as_ref()?;
+                automatic_flow(ex, |flow| crate::ui::window::extend_grade::view_window(state, flow))
+            }
+            super::super::ModalKind::ChangeElevation => {
+                let state = self.dialogs.change_elevation_dialog.as_ref()?;
+                automatic_flow(ex, |flow| crate::ui::window::change_elevation::view_window(state, flow))
             }
             super::super::ModalKind::ConformString => {
                 let state = self.dialogs.conform_string_dialog.as_ref()?;

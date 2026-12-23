@@ -320,8 +320,9 @@ fn generated_tool_name(plugin_id: &str, command_id: &str) -> String {
 /// `pointer` gained optional `settle`: the rollover is picked while its modifier keys are held.
 /// `layout_create` gained `viewport`; `save_verified` became a batch step; `layout` reaches `blocks`;
 /// `response_detail: summary` counts a single operation's changes (#5332, #5335).
+/// `page_setup_set` gained `transparency`.
 #[cfg(test)]
-pub(crate) const TOOL_SCHEMA_DIGEST: &str = "b00000fb445fbca547a615deddef2081f24ccdc18f00cf6fa5414a982596c1bc";
+pub(crate) const TOOL_SCHEMA_DIGEST: &str = "f2a079b4b77277b6c77b73796e44fd0e127dc1bcb65a8b0c272db47fa9e39ba6";
 
 
 pub const INSTRUCTIONS: &str = "Prefer intent tools: ocs_inspect, ocs_query, ocs_run, ocs_new/open/save, ocs_render. Inspect and drive plugin panel surfaces with ocs_panels and ocs_panel_action. Use ocs_read/ocs_execute for advanced work and explicit envelopes. ocs_session_id is optional with one session. Intent calls need no request_id, but reuse one to retry a mutation; after an uncertain outcome query the operation, and never replay a mutation with a new id. Read capabilities and record_schema before unfamiliar ops; use entity_schema for creation, validate for preflight. Preserve document_id and revision from state. running/waiting_input are not completion: follow state.command.accepts, options, input_example. Let the geometry kernel do the math. Before delivery audit the target format/version, then save_verified or ocs_save_verified to an absolute path. Announce the bridge build on connection and change. For batches use response_detail: summary; bindings reuse earlier results. Read guides via cad://guides/{name} or ocs_read op: guide, parameters.name: workflow, architecture, capture, plugin-panels, batch-bindings. Read architecture before floorplan vectorization; capture before visual verification.";

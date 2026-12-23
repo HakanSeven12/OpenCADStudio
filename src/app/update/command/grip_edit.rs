@@ -703,10 +703,7 @@ impl OpenCADStudio {
             match pieces {
                 Some(pieces) => {
                     self.push_undo_snapshot(i, "BREAK");
-                    self.tabs[i].scene.erase_entities(&[popup.handle]);
-                    for e in pieces {
-                        self.tabs[i].scene.add_entity(e);
-                    }
+                    self.replace_command_entity(i, popup.handle, pieces);
                     self.tabs[i].dirty = true;
                     self.refresh_selected_grips();
                     self.refresh_properties();

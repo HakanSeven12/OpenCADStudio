@@ -744,6 +744,18 @@ impl CadCommand for CylinderCommand {
     }
 
     fn on_text_input(&mut self, raw: &str) -> Option<CmdResult> {
+        let size = match self.step {
+            Step::BaseRadius
+            | Step::BaseDiameter
+            | Step::EllipseCenterFirstAxis(_)
+            | Step::TtrRadius { .. } => crate::entities::common::parse_typed_length(raw.trim()),
+            // A height may point down, but not be nothing.
+            Step::Height => crate::entities::common::parse_typed_length(raw.trim()).map(f64::abs),
+            _ => None,
+        };
+        if size.is_some_and(|size| size < 1e-6) {
+            return crate::command::refuse_value("Value must be positive and nonzero.");
+        }
         self.on_text(raw)
     }
 

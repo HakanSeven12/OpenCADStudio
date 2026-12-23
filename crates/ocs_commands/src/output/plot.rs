@@ -365,8 +365,19 @@ impl Default for PlotOptions {
 /// which a layout viewport has already carried onto the sheet. A spline or
 /// ellipse wire (no straight-segment vertices, no circle) is drawn through
 /// its points by [`smooth_spans`] (#3526). `None` for any other wire, or when
-/// a point is off that circle: the chords are plotted.
+/// a point is off that circle: the chords are plotted. A polyline with arc
+/// segments draws each arc between its vertices as its curve and each line
+/// as a straight span (#5488).
 pub fn wire_arc_beziers(wire: &WireModel, view_h: f64) -> Option<Vec<[glam::DVec2; 4]>> {
+    if wire.world_width > 0.0 {
+        return None;
+    }
+    wire_curve_spans(wire, view_h)
+}
+
+/// [`wire_arc_beziers`] for a wire drawn as its centre line only (a band's
+/// width left out, as the clipboard's outlines do).
+pub fn wire_curve_spans(wire: &WireModel, view_h: f64) -> Option<Vec<[glam::DVec2; 4]>> {
     use crate::scene::model::wire_model::TangentGeom;
     use glam::DVec2;
     let arc = matches!(
@@ -378,8 +389,12 @@ pub fn wire_arc_beziers(wire: &WireModel, view_h: f64) -> Option<Vec<[glam::DVec
             wire.tangent_geoms.as_slice(),
             [] | [TangentGeom::PlanarEllipse { .. }]
         );
-    if !(arc || sampled)
-        || wire.world_width > 0.0
+    let polyline = !wire.key_vertices.is_empty()
+        && wire
+            .tangent_geoms
+            .iter()
+            .any(|geom| matches!(geom, TangentGeom::Arc { .. }));
+    if !(arc || sampled || polyline)
         || wire.point_marker.is_some()
         || wire.stub().is_some()
         || wire.points.len() < if arc { 5 } else { 3 }
@@ -389,6 +404,14 @@ pub fn wire_arc_beziers(wire: &WireModel, view_h: f64) -> Option<Vec<[glam::DVec
     let points: Vec<DVec2> = (0..wire.points.len())
         .map(|index| wire.point_world(index, view_h).truncate())
         .collect();
+    if polyline && !arc {
+        let keys: Vec<DVec2> = wire
+            .key_vertices
+            .iter()
+            .map(|&[x, y, _]| DVec2::new(x, y))
+            .collect();
+        return polyline_spans(&points, &keys);
+    }
     // A NaN pen-up (a clipped or dashed piece) is left to the chords.
     if !points.iter().all(|point| point.is_finite()) {
         return None;
@@ -398,6 +421,52 @@ pub fn wire_arc_beziers(wire: &WireModel, view_h: f64) -> Option<Vec<[glam::DVec
     } else {
         smooth_spans(&points)
     }
+}
+
+/// A polyline's points (NaN between its pieces, which run either way along
+/// it) as spans: three or more points from one vertex `keys` to another on
+/// one circle as that arc's curve, any other chord as a straight span. A
+/// piece starts where the span before it does not end. `None` when no piece
+/// curves.
+fn polyline_spans(points: &[glam::DVec2], keys: &[glam::DVec2]) -> Option<Vec<[glam::DVec2; 4]>> {
+    use glam::DVec2;
+    // A point without its low residual is a float away from the vertex.
+    let tolerance = |p: DVec2| 4.0 * f64::from(f32::EPSILON) * (1.0 + p.length());
+    let mut keys = keys.to_vec();
+    keys.sort_by(|a, b| a.x.total_cmp(&b.x));
+    let key = |p: DVec2| {
+        let tol = tolerance(p);
+        let first = keys.partition_point(|k| k.x < p.x - tol);
+        keys[first..]
+            .iter()
+            .take_while(|k| k.x <= p.x + tol)
+            .any(|k| p.distance(*k) <= tol)
+    };
+    let straight = |p: DVec2, q: DVec2| [p, p.lerp(q, 1.0 / 3.0), p.lerp(q, 2.0 / 3.0), q];
+    let mut curved = false;
+    let mut spans = Vec::new();
+    for run in points.split(|point| !point.is_finite()) {
+        let vertex: Vec<bool> = run.iter().map(|&point| key(point)).collect();
+        let mut start = 0;
+        for end in 1..run.len() {
+            if !(vertex[end] || end + 1 == run.len()) {
+                continue;
+            }
+            let piece = &run[start..=end];
+            let arc = (piece.len() >= 3 && vertex[start] && vertex[end])
+                .then(|| circle_beziers(piece))
+                .flatten();
+            match arc {
+                Some(arc) => {
+                    curved = true;
+                    spans.extend(arc);
+                }
+                None => spans.extend(piece.windows(2).map(|chord| straight(chord[0], chord[1]))),
+            }
+            start = end;
+        }
+    }
+    curved.then_some(spans)
 }
 
 /// Chords sampled from a smooth curve (a spline or an ellipse tessellated for
@@ -701,6 +770,25 @@ mod tests {
         let mut polygon = arc_wire(std::f64::consts::TAU, 6);
         polygon.clear_tangent_geometry();
         assert!(super::wire_arc_beziers(&polygon, 1.0).is_none());
+    }
+
+    #[test]
+    fn polyline_arcs_plot_as_curves_between_vertices() {
+        use glam::DVec2;
+        // A half circle from (10,0) to (-10,0), a pen-up, then a line back
+        // drawn the other way, as a polyline's wire holds them (#5488).
+        let mut points: Vec<DVec2> = (0..=12)
+            .map(|i| 10.0 * DVec2::from_angle(std::f64::consts::PI * i as f64 / 12.0))
+            .collect();
+        points.extend([DVec2::NAN, DVec2::new(10.0, 0.0), DVec2::new(-10.0, 0.0)]);
+        let keys = [DVec2::new(10.0, 0.0), DVec2::new(-10.0, 0.0)];
+        let spans = super::polyline_spans(&points, &keys).unwrap();
+        // Two quarter turns, then the line as one straight span.
+        assert_eq!(spans.len(), 3);
+        assert!(spans[1][3].distance(spans[2][0]) > 1.0);
+        // Without its vertices among the points (a regular polygon) nothing
+        // curves.
+        assert!(super::polyline_spans(&points[..13], &[DVec2::new(0.0, 99.0)]).is_none());
     }
 
     #[test]

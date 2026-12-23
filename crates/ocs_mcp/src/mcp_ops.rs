@@ -1516,6 +1516,7 @@ pub static PAGE_SETUP_SET: OpDef = OpDef {
         opt("offset_x", Ty::Num, "X offset in mm."),
         opt("offset_y", Ty::Num, "Y offset in mm."),
         opt("plot_style", Ty::Str, "CTB file path or named style."),
+        opt("transparency", Ty::Bool, "Plot transparency."),
         opt(
             "area",
             Ty::EnumCi(&["extents", "display", "limits", "layout", "window"]),

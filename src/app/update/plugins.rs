@@ -1098,20 +1098,13 @@ impl OpenCADStudio {
             }
             PluginPanelMsg::FilePick(panel_id, control_id) => {
                 use crate::ui::window::plugin_dialog::{pick_path, pick_target, PickTarget};
-                // A panel's file field opens files without a filter, as
-                // before; its folder field the folder dialog.
                 let panel = self.plugin_panels.get(&panel_id);
-                let folder = panel.is_some_and(|p| {
-                    pick_target(&p.def.controls, &control_id) == Some(PickTarget::Folder)
-                });
-                let target = if folder {
-                    PickTarget::Folder
-                } else {
-                    PickTarget::File {
+                let target = panel
+                    .and_then(|p| pick_target(&p.def.controls, &control_id))
+                    .unwrap_or(PickTarget::File {
                         save: false,
                         extensions: Vec::new(),
-                    }
-                };
+                    });
                 let start = panel
                     .and_then(|p| p.file_values.get(&control_id))
                     .map(std::path::PathBuf::from);

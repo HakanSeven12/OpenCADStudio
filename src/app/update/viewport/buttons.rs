@@ -388,6 +388,15 @@ impl OpenCADStudio {
             }
         }
 
+        // Tab or Shift+Space lit a vertex: the click takes it, whatever grip
+        // is nearer the cursor.
+        if self.tabs[i].active_grip.is_none() {
+            if let Some(vertex) = self.lit_cycle_vertex(i) {
+                self.take_cycle_vertex(i, vertex, p_full);
+                return Task::none();
+            }
+        }
+
         if self.tabs[i].active_cmd.is_none()
             && self.tabs[i].active_grip.is_none()
             && !self.tabs[i].selected_grips.is_empty()
@@ -537,21 +546,7 @@ impl OpenCADStudio {
                         self.command_line
                             .push_info(crate::t!("Specify point or enter radius:").as_ref());
                     }
-                    self.tabs[i].active_grip = Some(edit);
-                    self.grip_edit.grip_ctrl_cycle = None;
-                    self.grip_edit.grip_engage_press = Some(p);
-                    self.grip_edit.grip_hover = None;
-                    self.grip_edit.grip_popup = None;
-                    self.tabs[i]
-                        .scene
-                        .selection
-                        .borrow_mut()
-                        .clear_left_selection_gesture();
-
-                    // A grip edit is not a CAD command, so explicitly seed the shared
-                    // dynamic-input fields for the newly engaged grip.
-                    self.sync_dyn_fields();
-
+                    self.engage_grip(i, edit, p);
                     return Task::none();
                 }
             }

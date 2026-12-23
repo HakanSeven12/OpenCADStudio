@@ -832,6 +832,25 @@ fn read_file_attempt(
     }
 }
 
+/// What the app does to a drawing's records it keeps in a form of its own:
+/// the first hook after a DWG drawing is read (the drawing's records back to
+/// the app's form), the second in the copy a DWG save writes (the app's form
+/// to the drawing's records). Set once, at start.
+static RECORD_HOOKS: std::sync::OnceLock<(fn(&mut Document), fn(&mut Document))> = std::sync::OnceLock::new();
+
+/// Sets the hooks of [`RECORD_HOOKS`]: `load` after a DWG read, `save` before
+/// a DWG write.
+pub fn set_record_hooks(load: fn(&mut Document), save: fn(&mut Document)) {
+    let _ = RECORD_HOOKS.set((load, save));
+}
+
+/// Runs the save hook of [`RECORD_HOOKS`] on a copy a DWG save writes.
+fn save_records(doc: &mut Document) {
+    if let Some((_, save)) = RECORD_HOOKS.get() {
+        save(doc);
+    }
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 pub fn finalize_loaded_outcome(
     path: &Path,
@@ -855,6 +874,11 @@ pub fn finalize_loaded_outcome(
     resolve_raster_image_paths(doc, path.parent());
     doc.source_path = Some(path.to_string_lossy().into_owned());
     crate::entities::civil::load_file_grids(doc, path);
+    if outcome.stats.source_format == Some(document::SourceFormat::Dwg) {
+        if let Some((load, _)) = RECORD_HOOKS.get() {
+            load(doc);
+        }
+    }
     crate::text::sysfont::load_drawing_fonts(path.parent(), doc);
     // Opening is a field evaluation event (FIELDEVAL bit 1).
     crate::entities::field::update_fields(doc, 1, None);
@@ -2663,6 +2687,7 @@ where
         crate::entities::spline::complete_nurbs_for_dxf(&mut doc);
         ocs_save::prune_omitted_dxf_records(&mut doc);
     } else if ocs_save::external_format(&ext).is_none() {
+        save_records(&mut doc);
         // Records with no DWG bytes of this version cannot be written; the
         // Save As warning already told the user they are dropped (#4379).
         ocs_save::prune_unwritable_dwg_records(&mut doc, version);
@@ -3094,7 +3119,10 @@ pub fn save_to_bytes(
 ) -> Result<Vec<u8>, String> {
     let perf = crate::perf::enabled();
     let total_started = iced_core::time::Instant::now();
-    let doc = prepare_document_for_save(doc.clone(), version);
+    let mut doc = prepare_document_for_save(doc.clone(), version);
+    if ext.eq_ignore_ascii_case("dwg") {
+        save_records(&mut doc);
+    }
     let write_started = iced_core::time::Instant::now();
     let result = ocs_save::serialize_document(&doc, ext);
     if perf {

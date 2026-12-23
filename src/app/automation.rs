@@ -8,7 +8,7 @@
 //! Operations:
 //! - `{"op":"new"}`                          — start an empty document
 //! - `{"op":"open","path":"file.dwg"}`       — load a drawing
-//! - `{"op":"run","cmd":"LAYER Walls"}`      — run a command (the same dispatcher
+//! - `{"op":"run","cmd":"LAYER SET Walls"}`      — run a command (the same dispatcher
 //!                                             the GUI command line uses)
 //! - `{"op":"entities"}`                     — summary count by entity type
 //! - `{"op":"save","path":"out.dwg"}`        — write the document (path optional
@@ -1061,6 +1061,7 @@ impl OpenCADStudio {
         let mut app = Self::new();
         app.lifecycle.read_only = read_only;
         app.lifecycle.headless = true;
+        crate::sys::disable_file_dialogs();
         app.control.enabled = true;
         app
     }
@@ -2471,6 +2472,7 @@ impl OpenCADStudio {
     ) -> Result<(), String> {
         use iced::futures::StreamExt;
         let mut streams = Vec::new();
+        let mut refused = None;
         if let Some(stream) = iced_runtime::task::into_stream(task) {
             streams.push(stream);
         }
@@ -2489,14 +2491,25 @@ impl OpenCADStudio {
                 | Some(iced_runtime::Action::Window(
                     iced_runtime::window::Action::GainFocus(_),
                 )) => {}
-                Some(action) => return Err(format!("GUI runtime required for {action:?}")),
+                // The rest still runs: a request settles in its last message,
+                // and one that never settled kept the session busy.
+                Some(action) => {
+                    refused
+                        .get_or_insert_with(|| format!("GUI runtime required for {action:?}"));
+                }
                 None => {
                     streams.pop();
                 }
             }
         }
         self.finish_all_pending_history();
-        Ok(())
+        // The command that asked for a file ended as if it was cancelled.
+        if crate::sys::take_file_dialog_refused() {
+            self.command_line.push_error(
+                "This session has no window to pick a file in: give the command a file path.",
+            );
+        }
+        refused.map_or(Ok(()), Err)
     }
 
     /// The first message that `task` gives, not yet given to `update`: a
@@ -7194,7 +7207,7 @@ DEAD
         }));
         let refusal = &app.command_line.history[start..];
         assert_eq!(refusal.len(), 1, "LINE must emit one refusal");
-        assert_eq!(refusal[0].kind, EntryKind::Info);
+        assert_eq!(refusal[0].kind, EntryKind::Error);
         assert!(
             app.tabs[app.active_tab].active_cmd.is_none(),
             "LINE must not have started"

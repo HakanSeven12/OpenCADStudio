@@ -1514,7 +1514,7 @@ fn start_ucsicon_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> 
                 .push_output(crate::tf!("UCSICON {state}").as_ref());
         }
         _ => {
-            app.command_line.push_info(
+            app.command_line.push_error(
                 crate::t!("Usage: UCSICON ON | OFF | NOORIGIN | ORIGIN").as_ref(),
             );
         }
@@ -1742,7 +1742,7 @@ fn start_xdata_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
                     .push_output(crate::t!("XDATA: cleared.").as_ref());
             }
             _ => {
-                app.command_line.push_info(
+                app.command_line.push_error(
                     crate::t!("Usage: XDATA LIST | SET <app_name> <value> | CLEAR [app_name]")
                         .as_ref(),
                 );
@@ -1789,7 +1789,7 @@ fn start_exportdwf_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) 
     let path_text = path_text.trim().trim_matches('"');
     if path_text.is_empty() {
         app.command_line
-            .push_info(crate::t!("Usage: EXPORTDWF <file.dwf> [ALL]").as_ref());
+            .push_error(crate::t!("Usage: EXPORTDWF <file.dwf> [ALL]").as_ref());
         return Some(Task::none());
     }
     let path = std::path::PathBuf::from(path_text);
@@ -2069,7 +2069,7 @@ fn start_datalink_args(app: &mut OpenCADStudio, command_text: &str, i: usize) ->
     let path = cmd.trim_start_matches("DATALINK").trim();
     if path.is_empty() {
         app.command_line
-            .push_info(crate::t!("Usage: DATALINK <path-to-.csv>").as_ref());
+            .push_error(crate::t!("Usage: DATALINK <path-to-.csv>").as_ref());
         return Some(Task::none());
     }
     // Web: nothing is behind a typed path — pick the .csv through
@@ -2106,7 +2106,7 @@ fn start_landxmlimport_args(app: &mut OpenCADStudio, command_text: &str, i: usiz
     let cmd = command_text;
     let path = cmd.trim_start_matches("LANDXMLIMPORT").trim().trim_matches('"');
     if path.is_empty() {
-        app.command_line.push_info(
+        app.command_line.push_error(
             crate::t!(
                 "Usage: LANDXMLIMPORT <path-to-.xml>  (imports CgPoint survey points)"
             )
@@ -2345,7 +2345,7 @@ fn start_exportpdf_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) 
     let path_text = path_text.trim().trim_matches('"');
     if path_text.is_empty() {
         app.command_line
-            .push_info(crate::t!("Usage: EXPORTPDF <file.pdf> [ALL]").as_ref());
+            .push_error(crate::t!("Usage: EXPORTPDF <file.pdf> [ALL]").as_ref());
         return Some(Task::none());
     }
     let path = std::path::PathBuf::from(path_text);
@@ -2540,7 +2540,7 @@ fn start_scalelistedit_args(app: &mut OpenCADStudio, command_text: &str, i: usiz
                 _ => (false, arg),
             };
             if name.is_empty() {
-                app.command_line.push_info(
+                app.command_line.push_error(
                     crate::t!("Usage: SCALELISTEDIT DELETE [FORCE] <name>").as_ref(),
                 );
             } else if name.eq_ignore_ascii_case(&current) {
@@ -2575,7 +2575,8 @@ fn start_scalelistedit_args(app: &mut OpenCADStudio, command_text: &str, i: usiz
                             crate::tf!("Removed annotation scale {name}.").as_ref(),
                         );
                     } else {
-                        app.command_line.push_info(
+                        app.discard_last_undo_entry(i);
+                        app.command_line.push_error(
                             crate::tf!("No annotation scale named {name}.").as_ref(),
                         );
                     }
@@ -2727,7 +2728,7 @@ fn start_table_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
         _ => None,
     };
     let Some(action) = action else {
-        app.command_line.push_info(
+        app.command_line.push_error(
             crate::t!("Usage: TABLE CELL | INSERTROW | DELETEROW | INSERTCOL | DELETECOL | MERGE | UNMERGE | ROWHEIGHT | COLWIDTH | LOCK | BLOCK | FORMULA | FIELD").as_ref(),
         );
         return Some(Task::none());
@@ -3013,7 +3014,7 @@ fn start_publish_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> 
     };
     if path_text.is_empty() {
         app.command_line
-            .push_info(crate::t!("Usage: PUBLISH <file.pdf> [sheet names…]").as_ref());
+            .push_error(crate::t!("Usage: PUBLISH <file.pdf> [sheet names…]").as_ref());
         return Some(Task::none());
     }
     let available: Vec<String> = app.tabs[i]
@@ -3106,7 +3107,7 @@ fn start_pagesetup_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -
     let action = words.next().unwrap_or("").to_uppercase();
     let name = words.next().unwrap_or("");
     match action.as_str() {
-        "" => app.command_line.push_info(
+        "" => app.command_line.push_error(
             crate::t!(
                 "Usage: -PAGESETUP SAVE <name> | APPLY <name> | RENAME <old> <new> | DELETE <name> | LIST"
             )

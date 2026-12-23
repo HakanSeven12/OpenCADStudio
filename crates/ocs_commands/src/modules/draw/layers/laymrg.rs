@@ -132,7 +132,7 @@ impl CadCommand for LayMrgCommand {
         if self.step == Step::Confirm {
             vec![CmdOption::new("Yes", "Yes"), CmdOption::new("No", "No")]
         } else {
-            vec![CmdOption::new("Name", "Name")]
+            vec![CmdOption::new("Name", "N")]
         }
     }
 

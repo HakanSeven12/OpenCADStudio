@@ -1202,6 +1202,40 @@ pub fn station_offset_reader(e: &EntityType) -> Option<impl Fn(f64, f64) -> Opti
     Some(move |x: f64, y: f64| alignment.station_offset(DVec2::new(x, y)).map(|(raw, offset)| (alignment.station(raw), offset)))
 }
 
+/// An alignment as the line a cut/fill map's labels are placed along. Its
+/// chainages are the distance along it from its start station;
+/// [`RoadLine::shown`] gives the station after the station equations.
+pub struct RoadLine(Alignment);
+
+impl RoadLine {
+    pub fn of(e: &EntityType) -> Option<RoadLine> {
+        Alignment::of(e).map(RoadLine)
+    }
+
+    pub fn shown(&self, chainage: f64) -> f64 {
+        self.0.station(chainage)
+    }
+}
+
+impl crate::modules::civil::cutfill::alignment::Alignment for RoadLine {
+    fn start(&self) -> f64 {
+        self.0.start
+    }
+
+    fn end(&self) -> f64 {
+        self.0.end()
+    }
+
+    fn at(&self, chainage: f64) -> Option<crate::modules::civil::cutfill::alignment::RoadPoint> {
+        if chainage < self.0.start || chainage > self.0.end() {
+            return None;
+        }
+        let p = self.0.at(chainage, 0.0);
+        let t = self.0.tangent(chainage - self.0.start);
+        Some(crate::modules::civil::cutfill::alignment::RoadPoint { east: p.x, north: p.y, direction: [t.x, t.y] })
+    }
+}
+
 impl crate::command::ScenePlacement for AlignmentPointCommand {
     fn wants_point_pick_context(&self) -> bool {
         matches!(self.step, Step::Profile)

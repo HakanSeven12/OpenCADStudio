@@ -239,11 +239,13 @@ impl OpenCADStudio {
             // runs to the end here, and what it starts does not wait.
             let beside = self.plugins.plugin_frame_drawn && !self.plugins.plugin_frame_pass;
             let pass = std::mem::replace(&mut self.plugins.plugin_frame_pass, !beside);
+            self.fed_lines += 1;
             let task = if restricted {
                 self.run_script_command_line(&line, true, true)
             } else {
                 self.run_command_line_streaming(&line, true)
             };
+            self.fed_lines -= 1;
             if beside && self.plugin_running() {
                 self.plugins.plugin_frame_pass = pass;
                 self.plugins.plugin_frame_drawn = false;

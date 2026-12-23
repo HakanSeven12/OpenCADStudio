@@ -1766,10 +1766,13 @@ pub fn write_real_gradings(document: &mut Document) {
 /// record that is no longer the one written (the grading was changed
 /// elsewhere) stays the drawing's record.
 pub fn adopt_real_gradings(document: &mut Document) {
-    let records: Vec<(Handle, Link, String)> = document
+    let mut records: Vec<(Handle, Link, String)> = document
         .entities()
         .filter_map(|e| record_link_of(e).map(|l| (e.common().handle, l, e.common().layer.clone())))
         .collect();
+    // Last written first: a record is taken back only while it is the
+    // last its site's container gave.
+    records.sort_by_key(|r| std::cmp::Reverse(r.0.value()));
     for (real, link, layer) in records {
         let Some(record) = distance_record(document, &link, &layer) else { continue };
         let before = document.clone();

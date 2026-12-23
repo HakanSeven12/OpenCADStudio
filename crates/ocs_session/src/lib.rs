@@ -24,6 +24,7 @@ mod groups;
 mod images;
 mod undo_recording;
 mod plot_settings;
+pub use plot_settings::{plot_transparency, StoredPageSetup};
 mod limits;
 mod solid_history;
 mod viewports;

@@ -3723,7 +3723,7 @@ pub struct CountDisplay {
 }
 
 pub use ocs_session::{
-    LayerWalkState, ObjectIsolationState, SelectionSet, Session, UndoRecording, Visibility,
+    plot_transparency, StoredPageSetup, LayerWalkState, ObjectIsolationState, SelectionSet, Session, UndoRecording, Visibility,
 };
 
 /// Selected handles, picked segments, the selected-only annotation

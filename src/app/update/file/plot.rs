@@ -1317,11 +1317,15 @@ impl OpenCADStudio {
         let i = self.active_tab;
         let layout_name = self.tabs[i].scene.session.current_layout.clone();
         let ps = self.plot_settings_from_dialog(self.dialog_base_settings());
+        let transparency = self.plot_ui.plot_dialog.transparency;
         if layout_name == "Model" {
             // Model keeps its page setup too (#1620); it has no sheet limits.
             self.tabs[i]
                 .scene
                 .set_layout_plot_settings(&layout_name, &ps);
+            self.tabs[i]
+                .scene
+                .set_layout_plot_transparency(&layout_name, transparency);
             self.tabs[i].dirty = true;
             return;
         }
@@ -1332,6 +1336,9 @@ impl OpenCADStudio {
         self.tabs[i]
             .scene
             .set_layout_plot_settings(&layout_name, &ps);
+        self.tabs[i]
+            .scene
+            .set_layout_plot_transparency(&layout_name, transparency);
         // Layout limits are the sheet in paper-space units, which the
         // settings just written define, placed the way the commercial
         // application places it: the printable area's corner is the paper
@@ -3617,8 +3624,7 @@ impl OpenCADStudio {
                 // Create a setup from the current editor values, then start an
                 // inline rename so the user can name it.
                 let name = self.next_page_setup_name("Setup");
-                let ps = self.dialog_to_plotsettings();
-                self.tabs[self.active_tab].scene.page_setup_save(&name, ps);
+                self.save_dialog_page_setup(&name);
                 self.tabs[self.active_tab].dirty = true;
                 self.plot_ui.plot_dialog.selected_setup = name.clone();
                 self.refresh_page_setups();
@@ -3699,8 +3705,7 @@ impl OpenCADStudio {
                                 .scene
                                 .page_setup_rename(&old, &name);
                         } else {
-                            let ps = self.dialog_to_plotsettings();
-                            self.tabs[self.active_tab].scene.page_setup_save(&name, ps);
+                            self.save_dialog_page_setup(&name);
                         }
                         self.tabs[self.active_tab].dirty = true;
                         self.plot_ui.plot_dialog.selected_setup = name;
@@ -3835,6 +3840,15 @@ impl OpenCADStudio {
         self.plot_settings_from_dialog(self.dialog_base_settings())
     }
 
+    /// Store the dialog's values as the named page setup `name`.
+    pub(in crate::app) fn save_dialog_page_setup(&mut self, name: &str) {
+        let ps = self.dialog_to_plotsettings();
+        let transparency = self.plot_ui.plot_dialog.transparency;
+        let scene = &mut self.tabs[self.active_tab].scene;
+        scene.page_setup_save(name, ps);
+        scene.set_page_setup_transparency(name, transparency);
+    }
+
     /// Load a `PlotSettings` into the dialog editor fields.
     pub(in crate::app) fn load_plotsettings_into_dialog(
         &mut self,
@@ -3896,7 +3910,12 @@ impl OpenCADStudio {
         }
         .to_string();
         let family_unit_mm = self.tabs[self.active_tab].scene.scale_family_unit_mm();
+        let transparency = crate::scene::plot_transparency(
+            &self.tabs[self.active_tab].scene.session.document,
+            ps.handle,
+        );
         let d = &mut self.plot_ui.plot_dialog;
+        d.transparency = transparency;
         d.paper = paper.canonical.to_string();
         d.paper_width_mm = ps.paper_width.max(1.0);
         d.paper_height_mm = ps.paper_height.max(1.0);
@@ -4094,6 +4113,10 @@ impl OpenCADStudio {
             .scene
             .set_layout_plot_settings(layout_name, &ps)
         {
+            let transparency = self.plot_ui.plot_dialog.transparency;
+            self.tabs[i]
+                .scene
+                .set_layout_plot_transparency(layout_name, transparency);
             self.tabs[i].dirty = true;
             // A page set on a never-opened layout opens it, as PAGESETUP does.
             if self.tabs[i].scene.layout_setup.unopened_layouts.remove(layout_name) {

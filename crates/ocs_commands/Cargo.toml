@@ -48,6 +48,7 @@ sha2 = "0.11"
 fontdb = "0.23"
 ttf-parser = "0.25"
 parry2d-f64 = "0.31"
+rayon = "1"
 
 [dev-dependencies]
 ocs_base = { path = "../ocs_base", features = ["test-isolation"] }

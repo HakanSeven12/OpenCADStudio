@@ -36,6 +36,7 @@ pub mod surface_elevations;
 pub mod surface_offset;
 pub mod conform;
 pub mod cutfill;
+pub mod pointcloud_class;
 pub mod cutfill_map;
 pub mod conform_drainage;
 pub mod conform_string;

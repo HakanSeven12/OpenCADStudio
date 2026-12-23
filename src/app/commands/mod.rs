@@ -136,6 +136,7 @@ pub(in crate::app) mod composite_surface;
 mod conform_surface;
 pub(crate) mod change_elevation;
 pub(crate) mod section_volumes;
+pub(crate) mod pointcloud_classify;
 mod surface_offset;
 mod cutfill_map;
 mod conform_drainage;

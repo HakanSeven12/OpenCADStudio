@@ -1300,6 +1300,8 @@ pub(crate) struct DialogStates {
     /// The SECTIONVOLUMES panel and its work.
     pub(crate) section_volumes_dialog: Option<crate::ui::window::section_volumes::State>,
     pub(crate) section_volumes_job: Option<crate::app::commands::section_volumes::Job>,
+    /// POINTCLOUDCLASSIFY: its settings and its run.
+    pub(crate) pointcloud_classify: crate::app::commands::pointcloud_classify::Classify,
     conform_string_dialog: Option<crate::ui::window::conform_string::State>,
     /// The EXTENDGRADE panel.
     pub(crate) extend_grade_dialog: Option<crate::ui::window::extend_grade::State>,
@@ -3290,6 +3292,7 @@ impl OpenCADStudio {
                 change_elevation_job: None,
                 section_volumes_dialog: None,
                 section_volumes_job: None,
+                pointcloud_classify: Default::default(),
                 conform_string_dialog: None,
                 extend_grade_dialog: None,
                 extend_grade_worked: None,

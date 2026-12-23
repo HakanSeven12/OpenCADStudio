@@ -7651,6 +7651,9 @@ ui =
     .window-reference-manager-web = Správce referencí — web
     .window-externalreferences-on-the-web-build = EXTERNALREFERENCES ve webové verzi
     .window-embed-image-in-drawing = Vložit obrázek (do výkresu)
+    .undo-end-no-undo-group-is-open = UNDO End: no undo group is open.
+    .undo-back-there-is-no-mark-nothing-was-undone = UNDO Back: there is no mark, nothing was undone.
+    .usage-undo-number-of-steps-begin-end-mark-back = Usage: UNDO [number of steps/BEgin/End/Mark/Back]
 
 dimstyle =
     .user-arrow = Uživatelská šipka…

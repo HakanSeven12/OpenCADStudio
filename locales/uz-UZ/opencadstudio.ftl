@@ -7649,6 +7649,9 @@ ui =
     .window-reference-manager-web = Havolalar boşqaruvçisi — Veb
     .window-externalreferences-on-the-web-build = Veb-versiyada EXTERNALREFERENCES
     .window-embed-image-in-drawing = Tasvirni joylaştiriş (çizmaga)
+    .undo-end-no-undo-group-is-open = UNDO End: no undo group is open.
+    .undo-back-there-is-no-mark-nothing-was-undone = UNDO Back: there is no mark, nothing was undone.
+    .usage-undo-number-of-steps-begin-end-mark-back = Usage: UNDO [number of steps/BEgin/End/Mark/Back]
 
 dimstyle =
     .user-arrow = Foydalanuvçi strelkasi…

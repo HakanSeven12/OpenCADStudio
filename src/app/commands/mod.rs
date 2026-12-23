@@ -109,6 +109,7 @@ mod draw;
 pub(crate) mod extraction_eval;
 mod field;
 mod fileops;
+pub(in crate::app) use fileops::is_undo_option;
 mod group_display;
 mod hatch_dialogs;
 mod hatch_tab;

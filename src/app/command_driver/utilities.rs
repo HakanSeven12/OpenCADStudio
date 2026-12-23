@@ -1790,7 +1790,10 @@ impl OpenCADStudio {
             // `VIEW WINDOW <name> <x1,y1> <x2,y2>` takes its arguments in one line.
             || tokens[0].eq_ignore_ascii_case("VIEW")
             // `UNDO 3` is three steps; the bare verb already takes one back.
-            || (tokens[0].eq_ignore_ascii_case("UNDO") && tokens[1].parse::<usize>().is_ok())
+            // So does `UNDO Mark`: the word is an option, not the next command.
+            || (tokens[0].eq_ignore_ascii_case("UNDO")
+                && (tokens[1].parse::<usize>().is_ok()
+                    || crate::app::commands::is_undo_option(tokens[1])))
             // A path after OPEN / SAVEAS may hold spaces; it is one answer.
             || tokens[0].eq_ignore_ascii_case("OPEN")
             || tokens[0].eq_ignore_ascii_case("SAVEAS")

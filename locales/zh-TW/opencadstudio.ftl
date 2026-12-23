@@ -7643,6 +7643,9 @@ ui =
     .window-reference-manager-web = 參考管理員 — 網頁版
     .window-externalreferences-on-the-web-build = 網頁組建上的 EXTERNALREFERENCES
     .window-embed-image-in-drawing = 嵌入影像（於圖面中）
+    .undo-end-no-undo-group-is-open = UNDO End: no undo group is open.
+    .undo-back-there-is-no-mark-nothing-was-undone = UNDO Back: there is no mark, nothing was undone.
+    .usage-undo-number-of-steps-begin-end-mark-back = Usage: UNDO [number of steps/BEgin/End/Mark/Back]
 
 dimstyle =
     .user-arrow = 使用者箭頭…

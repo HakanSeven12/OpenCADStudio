@@ -26,7 +26,7 @@ use crate::t;
 use crate::ui::statusbar::status_menu::Entry as StatusMenuEntry;
 use crate::ui::window::drafting_settings::DraftingSettingsTab;
 use crate::ui::statusbar::statusbar_config::{StatusBarConfig, StatusPill};
-use crate::ui::wrap_bar::WrapBar;
+use crate::ui::wrap_bar::{WrapBar, WrapFlow};
 use crate::ui::messages::LayoutMsg;
 use crate::ui::messages::PluginMsg;
 use crate::ui::messages::BlockEditMsg;
@@ -848,15 +848,18 @@ impl StatusBar {
             statusbar_menu::customization_entries(config),
             200.0,
         );
-        let pills = iced::widget::Row::with_children(pills)
-            .spacing(2.0)
-            .align_y(iced::Center)
-            .wrap()
-            .vertical_spacing(0.0)
-            .align_x(iced::alignment::Horizontal::Right);
-        let right_status = iced::widget::row![pills, customize]
-            .spacing(2.0)
-            .align_y(iced::Center);
+        // The handle stays at the right end of the bottom row, and the pills
+        // fill that row from it leftwards; the ones that do not fit go to a
+        // row above (#5520). It keeps the first child slot (#5089).
+        let mut items = Vec::with_capacity(pills.len() + 1);
+        items.push(customize);
+        items.extend(pills);
+        let right_status = WrapFlow::new(items)
+            .spacing_x(2.0)
+            .row_h(ROW_HEIGHT)
+            .justify_end(true)
+            .fill_from_bottom(true)
+            .first_item_last(true);
 
         // Left area: hamburger menu + Model/layout tabs in a flex-wrap flow, so
         // they spill onto lower rows when narrow (no scroll arrows). The pills

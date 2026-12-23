@@ -1737,26 +1737,35 @@ fn daylight(document: &Document, link: &Link) -> Option<[[f64; 3]; 2]> {
 /// reference (see [`distance_record`]); the record keeps the grading's
 /// link, so [`adopt_real_gradings`] makes it a grading of these tools again
 /// when the drawing is opened. A grading the records cannot hold (or that
-/// the record writer refuses) stays a block reference.
+/// the record writer refuses) stays a block reference, and so do the
+/// other gradings of its group.
 pub fn write_real_gradings(document: &mut Document) {
     let gradings: Vec<(Handle, Link, String)> = document
         .entities()
         .filter(|e| matches!(e, EntityType::Insert(_)))
         .filter_map(|e| link_of(e).map(|l| (e.common().handle, l, e.common().layer.clone())))
         .collect();
-    for (insert, link, layer) in gradings {
-        let Some(record) = distance_record(document, &link, &layer) else { continue };
-        // ponytail: one copy of the drawing per grading written, so a
-        // refusal half way leaves nothing behind; a writer that refuses
-        // before it changes anything would spare the copies.
+    whole_groups(document, &gradings, |document, (insert, link, layer)| {
+        let record = distance_record(document, link, layer).ok_or(())?;
+        let real = c3d::create::add_grading_to_distance(document, &record).map_err(|_| ())?;
+        remove_member(document, *insert);
+        crate::entities::dispatch::set_entity_xdata(document, real, GRADING_APP, Some(xdata_of(link)));
+        Ok(())
+    });
+}
+
+/// Runs `each` on every grading in turn, a group's gradings all or none:
+/// when one of a group's gradings fails, the drawing goes back and the
+/// rest run again without that group, so no group is left part records,
+/// part gradings of these tools.
+fn whole_groups(document: &mut Document, gradings: &[(Handle, Link, String)], mut each: impl FnMut(&mut Document, &(Handle, Link, String)) -> Result<(), ()>) {
+    let mut left_out: Vec<Handle> = Vec::new();
+    loop {
         let before = document.clone();
-        match c3d::create::add_grading_to_distance(document, &record) {
-            Ok(real) => {
-                remove_member(document, insert);
-                crate::entities::dispatch::set_entity_xdata(document, real, GRADING_APP, Some(xdata_of(&link)));
-            }
-            Err(_) => *document = before,
-        }
+        let failed = gradings.iter().filter(|g| !left_out.contains(&g.1.group)).find(|g| each(document, g).is_err());
+        let Some(failed) = failed else { return };
+        *document = before;
+        left_out.push(failed.1.group);
     }
 }
 
@@ -1764,7 +1773,8 @@ pub fn write_real_gradings(document: &mut Document) {
 /// tools (written by [`write_real_gradings`]) a grading of these tools
 /// again: the record is taken back and the grading made from its link. A
 /// record that is no longer the one written (the grading was changed
-/// elsewhere) stays the drawing's record.
+/// elsewhere) stays the drawing's record, and so do the other records of
+/// its group.
 pub fn adopt_real_gradings(document: &mut Document) {
     let mut records: Vec<(Handle, Link, String)> = document
         .entities()
@@ -1773,16 +1783,11 @@ pub fn adopt_real_gradings(document: &mut Document) {
     // Last written first: a record is taken back only while it is the
     // last its site's container gave.
     records.sort_by_key(|r| std::cmp::Reverse(r.0.value()));
-    for (real, link, layer) in records {
-        let Some(record) = distance_record(document, &link, &layer) else { continue };
-        let before = document.clone();
-        let adopted = c3d::create::remove_grading_to_distance(document, real, &record)
-            .map_err(|e| e.to_string())
-            .and_then(|()| create(document, link, &layer));
-        if adopted.is_err() {
-            *document = before;
-        }
-    }
+    whole_groups(document, &records, |document, (real, link, layer)| {
+        let record = distance_record(document, link, layer).ok_or(())?;
+        c3d::create::remove_grading_to_distance(document, *real, &record).map_err(|_| ())?;
+        create(document, link.clone(), layer).map(|_| ()).map_err(|_| ())
+    });
 }
 
 /// The group's tessellation spacing and angle (radians), kept with its

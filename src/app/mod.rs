@@ -101,6 +101,8 @@ pub use commands::ModelImportBenchHarness;
 mod constraint_edit_tests;
 #[cfg(test)]
 mod dim_constraint_value_tests;
+#[cfg(test)]
+mod region_profile_tests;
 mod dim_variables;
 pub(crate) mod dim_viewport;
 #[cfg(test)]

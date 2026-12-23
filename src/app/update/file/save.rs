@@ -2190,13 +2190,16 @@ impl OpenCADStudio {
         // Warn before a lossy Save-As that would drop unsupported
         // (AEC / application) objects kept only as verbatim
         // source-version bytes — let the user keep them by saving in the
-        // source version, or proceed and drop them.
-        if !self.save_warnings.aec_drop_acknowledged && ocs_save::external_format(ext).is_none() {
-            let is_dxf = ext.eq_ignore_ascii_case("dxf");
+        // source version, or proceed and drop them. A save as DXF, also one
+        // without this dialog, asks in `conversion_losses_to_confirm`.
+        if !self.save_warnings.aec_drop_acknowledged
+            && ocs_save::external_format(ext).is_none()
+            && !ext.eq_ignore_ascii_case("dxf")
+        {
             let n = crate::io::dropped_on_save_count(
                 &self.tabs[self.active_tab].scene.session.document,
                 version,
-                is_dxf,
+                false,
             );
             if n > 0 {
                 self.save_warnings.aec_drop_count = n;
@@ -2556,6 +2559,9 @@ impl OpenCADStudio {
                         .map(|(loss, count)| loss.message(count)),
                 );
                 losses.extend(crate::io::review_note_losses_on_save(doc, ext, version));
+            }
+            if ext == "dxf" {
+                losses.extend(crate::io::dropped_on_dxf_save(&self.tabs[i].scene.session.document));
             }
             return (!losses.is_empty()).then_some(losses);
         };

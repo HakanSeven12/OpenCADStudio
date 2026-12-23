@@ -922,3 +922,8 @@ rfd = "0.18"
 [target.'cfg(target_os = "android")'.dependencies]
 rfd_android = { path = "crates/rfd_android" }
 
+# A grading group's first grading written when the group keeps its surface
+# (hakanaktt/acadrust#1674) and a grading group surface keeping its group
+# (#1684); drop once the document pin includes them.
+[patch."https://github.com/hakanaktt/acadrust.git"]
+acadrust = { git = "https://github.com/ramox81/cadcodec.git", rev = "26c370a040eb194b6b495343887344e940a49da9" }

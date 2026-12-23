@@ -13933,6 +13933,7 @@ grading-cmd =
     .gr-cut-fill-turn-elevation-read-only = 挖填方轉折點 (高程唯讀)
     .gr-rows-selected = 已選取 __ocs_fmt_0__ 列
     .gr-this-feature-line-s-site-is-graded-changing-it-would-reb = 此特徵線的工址已進行整地: 變更它會重建其整地, 目前尚不支援此功能. 未進行變更.
+    .gr-the-grading-group-s-surface-is-not-built-again-it-holds = The grading group's surface is not built again: it holds gradings these tools cannot work out.
 
 ui-text =
     .ucs-face-select-a-face-to-draw-on = UCS FACE  選取要繪製的面:

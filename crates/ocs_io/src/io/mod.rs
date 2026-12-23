@@ -2372,6 +2372,9 @@ pub fn image_file_size(path: PathBuf) -> Result<(PathBuf, u32, u32), String> {
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| reference.clone());
+    // A drawing or an earlier attempt may have asked for the file before it
+    // was there.
+    crate::media::image_source::forget_failed(&reference);
     let decoded = crate::media::image_source::resolve_image(&reference).ok_or_else(|| {
         // An over-budget decode refusal explains itself (dims + limit);
         // anything else stays the generic unsupported/corrupt message.
@@ -2382,7 +2385,10 @@ pub fn image_file_size(path: PathBuf) -> Result<(PathBuf, u32, u32), String> {
             .iter()
             .find(|note| note.contains(&format!("\"{}\"", short)))
             .cloned()
-            .unwrap_or_else(|| format!("Unsupported or corrupt image \"{short}\""))
+            .unwrap_or_else(|| match path.is_file() || reference.contains("://") {
+                true => format!("Unsupported or corrupt image \"{short}\""),
+                false => format!("\"{short}\" not found."),
+            })
     })?;
     // Entity sizing truth: the file's ORIGINAL pixel dimensions, not the
     // display-capped buffer's, so a downsampled aerial still places at its

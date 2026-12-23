@@ -88,6 +88,25 @@ fn typed_count(text: &str) -> Option<u32> {
     crate::entities::common::parse_typed_count(text).and_then(|n| u32::try_from(n).ok())
 }
 
+/// The answer to a word that is not the count the prompt asks for. Only an
+/// empty answer takes the default.
+pub(super) fn count_error() -> CmdResult {
+    CmdResult::ReportError(crate::t!("Requires a positive integer.").into_owned())
+}
+
+/// The same for a distance or an angle.
+pub(super) fn number_error() -> CmdResult {
+    CmdResult::ReportError(crate::t!("Not a numeric value").into_owned())
+}
+
+/// The angle between neighbours of a polar array. A full turn has as many
+/// gaps as items; an open one ends on its last item and has one gap less.
+fn polar_step(total_rad: f64, count: u32) -> f64 {
+    let full = (total_rad.abs() - std::f64::consts::TAU).abs() < 1.0e-9;
+    let gaps = if full { count } else { count.saturating_sub(1) };
+    total_rad / f64::from(gaps.max(1))
+}
+
 // ── Rectangular Array ──────────────────────────────────────────────────────
 
 /// Spacing offered when the selection has no extent to measure (a point).
@@ -293,10 +312,18 @@ impl CadCommand for ArrayRectCommand {
         let t = t.as_str();
         match self.step {
             RectStep::Rows => {
+                // ARRAY starts here: the answer to a type question that is
+                // already settled is no row count.
+                if matches!(t.to_ascii_uppercase().as_str(), "R" | "RECTANGULAR") {
+                    return Some(CmdResult::NeedPoint);
+                }
                 let rows = if t.is_empty() {
                     self.default_rows
                 } else {
-                    let v = typed_count(t).unwrap_or(self.default_rows).max(1);
+                    let Some(v) = typed_count(t) else {
+                        return Some(count_error());
+                    };
+                    let v = v.max(1);
                     if !array_items_within_limit(&[v as u64]) {
                         return Some(array_limit_error());
                     }
@@ -311,7 +338,10 @@ impl CadCommand for ArrayRectCommand {
                 let cols = if t.is_empty() {
                     self.default_cols
                 } else {
-                    typed_count(t).unwrap_or(self.default_cols).max(1)
+                    let Some(v) = typed_count(t) else {
+                        return Some(count_error());
+                    };
+                    v.max(1)
                 };
                 if !array_items_within_limit(&[rows as u64, cols as u64]) {
                     return Some(array_limit_error());
@@ -327,7 +357,10 @@ impl CadCommand for ArrayRectCommand {
                 let row_sp = if t.is_empty() {
                     self.default_row_sp
                 } else {
-                    crate::entities::common::parse_typed_length(t).unwrap_or(self.default_row_sp)
+                    let Some(v) = crate::entities::common::parse_typed_length(t) else {
+                        return Some(number_error());
+                    };
+                    v
                 };
                 self.step = RectStep::ColSp { rows, cols, row_sp };
                 None
@@ -336,7 +369,10 @@ impl CadCommand for ArrayRectCommand {
                 let col_sp = if t.is_empty() {
                     self.default_col_sp
                 } else {
-                    crate::entities::common::parse_typed_length(t).unwrap_or(self.default_col_sp)
+                    let Some(v) = crate::entities::common::parse_typed_length(t) else {
+                        return Some(number_error());
+                    };
+                    v
                 };
                 if self.associative && world_plane(self.plane) {
                     return Some(CmdResult::Edit(DocumentEdit::AssocArray {
@@ -505,7 +541,10 @@ impl CadCommand for ArrayPolarCommand {
                 let count = if t.is_empty() {
                     self.default_count
                 } else {
-                    let v = typed_count(t).unwrap_or(self.default_count).max(2);
+                    let Some(v) = typed_count(t) else {
+                        return Some(count_error());
+                    };
+                    let v = v.max(2);
                     if !array_items_within_limit(&[v as u64]) {
                         return Some(array_limit_error());
                     }
@@ -523,9 +562,10 @@ impl CadCommand for ArrayPolarCommand {
                     self.default_angle
                 } else {
                     // Held in degrees, which is what the stored default is.
-                    let v = crate::entities::common::parse_typed_angle(t)
-                        .map(f64::to_degrees)
-                        .unwrap_or(self.default_angle);
+                    let Some(v) = crate::entities::common::parse_typed_angle(t) else {
+                        return Some(number_error());
+                    };
+                    let v = v.to_degrees();
                     defaults::set_array_p_angle(v);
                     v
                 };
@@ -540,7 +580,7 @@ impl CadCommand for ArrayPolarCommand {
                         },
                     }));
                 }
-                let step_rad = total_deg.to_radians() / count as f64;
+                let step_rad = polar_step(total_deg.to_radians(), count);
                 let transforms = (1..count)
                     .map(|n| EntityTransform::Rotate {
                         center,
@@ -560,7 +600,7 @@ impl CadCommand for ArrayPolarCommand {
             PolarStep::Count { center } => (*center, self.default_count, self.default_angle),
             PolarStep::Angle { center, count } => (*center, *count, self.default_angle),
         };
-        let step_rad = total_deg.to_radians() / count as f64;
+        let step_rad = polar_step(total_deg.to_radians(), count);
         let axis = self.plane.z;
         let mut out: Vec<WireModel> = (1..count)
             .flat_map(|n| {
@@ -1071,7 +1111,7 @@ impl CadCommand for ArrayPathCommand {
                 } else {
                     match crate::entities::common::parse_typed_length(&t) {
                         Some(v) if v.is_finite() && v > 0.0 => v,
-                        _ => return None,
+                        _ => return Some(number_error()),
                     }
                 };
                 self.default_spacing = spacing;
@@ -1094,7 +1134,7 @@ impl CadCommand for ArrayPathCommand {
                 } else {
                     match typed_count(&t) {
                         Some(v) if v >= 1 => v.min(*maximum),
-                        _ => return None,
+                        _ => return Some(count_error()),
                     }
                 };
                 if let Some(result) = self.associative_result(path_entity, count, *spacing) {
@@ -1111,7 +1151,10 @@ impl CadCommand for ArrayPathCommand {
         let count = if t.is_empty() {
             self.default_count
         } else {
-            let v = typed_count(&t).unwrap_or(self.default_count).max(2);
+            let Some(v) = typed_count(&t) else {
+                return Some(count_error());
+            };
+            let v = v.max(2);
             if !array_items_within_limit(&[v as u64]) {
                 return Some(array_limit_error());
             }
@@ -1364,7 +1407,10 @@ impl CadCommand for Array3DCommand {
                 let v = if t.is_empty() {
                     2
                 } else {
-                    typed_count(t).unwrap_or(2).max(1)
+                    let Some(v) = typed_count(t) else {
+                        return Some(count_error());
+                    };
+                    v.max(1)
                 };
                 if !array_items_within_limit(&[v as u64]) {
                     return Some(array_limit_error());
@@ -1376,7 +1422,10 @@ impl CadCommand for Array3DCommand {
                 let v = if t.is_empty() {
                     2
                 } else {
-                    typed_count(t).unwrap_or(2).max(1)
+                    let Some(v) = typed_count(t) else {
+                        return Some(count_error());
+                    };
+                    v.max(1)
                 };
                 if !array_items_within_limit(&[rows as u64, v as u64]) {
                     return Some(array_limit_error());
@@ -1388,7 +1437,10 @@ impl CadCommand for Array3DCommand {
                 let v = if t.is_empty() {
                     2
                 } else {
-                    typed_count(t).unwrap_or(2).max(1)
+                    let Some(v) = typed_count(t) else {
+                        return Some(count_error());
+                    };
+                    v.max(1)
                 };
                 if !array_items_within_limit(&[rows as u64, cols as u64, v as u64]) {
                     return Some(array_limit_error());
@@ -1404,7 +1456,10 @@ impl CadCommand for Array3DCommand {
                 let v: f64 = if t.is_empty() {
                     1.0
                 } else {
-                    crate::entities::common::parse_typed_length(t).unwrap_or(1.0)
+                    let Some(v) = crate::entities::common::parse_typed_length(t) else {
+                        return Some(number_error());
+                    };
+                    v
                 };
                 self.step = Array3DStep::ColSp {
                     rows,
@@ -1423,7 +1478,10 @@ impl CadCommand for Array3DCommand {
                 let v: f64 = if t.is_empty() {
                     1.0
                 } else {
-                    crate::entities::common::parse_typed_length(t).unwrap_or(1.0)
+                    let Some(v) = crate::entities::common::parse_typed_length(t) else {
+                        return Some(number_error());
+                    };
+                    v
                 };
                 self.step = Array3DStep::LvlSp {
                     rows,
@@ -1444,7 +1502,10 @@ impl CadCommand for Array3DCommand {
                 let v: f64 = if t.is_empty() {
                     1.0
                 } else {
-                    crate::entities::common::parse_typed_length(t).unwrap_or(1.0)
+                    let Some(v) = crate::entities::common::parse_typed_length(t) else {
+                        return Some(number_error());
+                    };
+                    v
                 };
                 let transforms = Self::build_transforms(rows, cols, levels, row_sp, col_sp, v);
                 Some(CmdResult::Edit(DocumentEdit::BatchCopy(self.handles.clone(), transforms)))
@@ -1567,6 +1628,18 @@ mod default_grid_tests {
     }
 
     #[test]
+    fn a_typed_array_type_is_not_a_row_count() {
+        let mut rect = ArrayRectCommand::new(vec![Handle::new(1)], Vec::new());
+        for word in ["R", "rectangular"] {
+            assert!(matches!(rect.on_text_input(word), Some(CmdResult::NeedPoint)));
+            assert!(matches!(rect.step, RectStep::Rows));
+        }
+        assert!(matches!(rect.on_text_input("x"), Some(CmdResult::ReportError(_))));
+        assert!(rect.on_text_input("2").is_none());
+        assert!(matches!(rect.step, RectStep::Cols { rows: 2 }));
+    }
+
+    #[test]
     fn default_grid_is_four_columns_by_three_rows_spaced_from_the_selection() {
         // 30 wide, 10 high, away from the origin.
         let rect = wire(&[
@@ -1640,6 +1713,63 @@ mod typed_unit_tests {
             let _ = command.on_text_input("1cm");
             assert!(matches!(command.step, Array3DStep::ColSp { row_sp, .. } if row_sp == 10.0));
         });
+    }
+}
+
+#[cfg(test)]
+mod answer_tests {
+    use super::*;
+
+    fn error(result: Option<CmdResult>) -> bool {
+        matches!(result, Some(CmdResult::ReportError(_)))
+    }
+
+    /// A word that is no number was taken as Enter: the default went in.
+    #[test]
+    fn a_word_does_not_accept_the_default() {
+        let mut rect = ArrayRectCommand::new(vec![], vec![]);
+        assert!(error(rect.on_text_input("wide")));
+        // The type ARRAY asks for is already settled here.
+        assert!(matches!(rect.on_text_input("R"), Some(CmdResult::NeedPoint)));
+        assert!(matches!(rect.step, RectStep::Rows));
+        assert!(rect.on_text_input("2").is_none() && rect.on_text_input("3").is_none());
+        assert!(error(rect.on_text_input("wide")));
+        assert!(matches!(rect.step, RectStep::RowSp { rows: 2, cols: 3 }));
+
+        let mut polar = ArrayPolarCommand::new(vec![], vec![]);
+        polar.step = PolarStep::Count { center: DVec3::ZERO };
+        assert!(error(polar.on_text_input("I")));
+        assert!(polar.on_text_input("4").is_none());
+        assert!(error(polar.on_text_input("half")));
+        assert!(matches!(polar.step, PolarStep::Angle { count: 4, .. }));
+
+        let mut cube = Array3DCommand::new(vec![]);
+        assert!(error(cube.on_text_input("P")));
+        assert!(matches!(cube.step, Array3DStep::Rows));
+    }
+
+    /// The last item of an open polar array lies at the end of the fill
+    /// angle, as in an associative one.
+    #[test]
+    fn an_open_polar_array_ends_at_its_fill_angle() {
+        let angles = |fill: &str| {
+            let mut polar = ArrayPolarCommand::new(vec![Handle::new(1)], vec![]);
+            polar.associative = false;
+            polar.step = PolarStep::Angle { center: DVec3::ZERO, count: 4 };
+            match polar.on_text_input(fill) {
+                Some(CmdResult::Edit(DocumentEdit::BatchCopy(_, turns))) => turns
+                    .iter()
+                    .map(|turn| match turn {
+                        EntityTransform::Rotate { angle_rad, .. } => angle_rad.to_degrees().round(),
+                        _ => panic!("a polar array only turns"),
+                    })
+                    .collect::<Vec<_>>(),
+                _ => panic!("the angle ends the command"),
+            }
+        };
+        assert_eq!(angles("90"), [30.0, 60.0, 90.0]);
+        assert_eq!(angles("-90"), [-30.0, -60.0, -90.0]);
+        assert_eq!(angles("360"), [90.0, 180.0, 270.0]);
     }
 }
 

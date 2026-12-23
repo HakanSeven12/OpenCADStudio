@@ -5289,5 +5289,36 @@ mod gathered_selection_tests {
         // A set selected before the command stays as it was.
         let _ = app.run_command_line("LIST");
         assert_eq!(selected(&app), 2);
+#[cfg(test)]
+mod box_corner_height_tests {
+    use super::super::*;
+
+    fn box_bounds(line: &str) -> Option<[f64; 6]> {
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        let _ = app.run_command_line(line);
+        let found = app.automation_op(r#"{"op":"query","detail":"full"}"#);
+        let bounds = &found["entities"].as_array().expect("entities").first()?["bounds"];
+        let value = |end: &str, k: usize| (bounds[end][k].as_f64().unwrap() * 1000.0).round() / 1000.0;
+        Some([
+            value("min", 0),
+            value("min", 1),
+            value("min", 2),
+            value("max", 0),
+            value("max", 1),
+            value("max", 2),
+        ])
+    }
+
+    #[test]
+    fn two_corners_at_different_heights_span_the_box() {
+        assert_eq!(box_bounds("BOX 0,0,0 10,8,5"), Some([0.0, 0.0, 0.0, 10.0, 8.0, 5.0]));
+        assert_eq!(box_bounds("BOX 0,0,0 10,8,-5"), Some([0.0, 0.0, -5.0, 10.0, 8.0, 0.0]));
+    }
+
+    #[test]
+    fn corners_at_one_height_still_ask_for_the_height() {
+        assert_eq!(box_bounds("BOX 0,0 10,8 5"), Some([0.0, 0.0, 0.0, 10.0, 8.0, 5.0]));
+        assert_eq!(box_bounds("BOX 0,0,2 10,8,2 5"), Some([0.0, 0.0, 2.0, 10.0, 8.0, 7.0]));
     }
 }

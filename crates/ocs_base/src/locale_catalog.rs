@@ -7935,6 +7935,8 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "List the matching commands and drawing names under the command line as you type. Off, a typed command name or alias runs as typed (AUTOCOMPLETEMODE)." => Some(("common", "autocompletemode-description")),
         "Show command descriptions" => Some(("common", "show-command-descriptions")),
         "Show a one-line description beside each command in the list under the command line. Off, the list shows the names only (CMDDESCRIPTIONS)." => Some(("common", "cmddescriptions-description")),
+        "Show command line only on active tab" => Some(("common", "show-command-line-only-active-tab")),
+        "Move the command line into the active detached drawing window and hide it from the main window while a detached tab is active. Off, the command line stays in the main window." => Some(("common", "command-line-follow-active-tab-description")),
         "System Variables" => Some(("common", "system-variables")),
         "Hatch Patterns" => Some(("common", "hatch-patterns")),
         "Text Styles" => Some(("common", "text-styles")),

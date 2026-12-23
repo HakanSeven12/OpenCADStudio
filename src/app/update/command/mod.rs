@@ -400,6 +400,28 @@ impl OpenCADStudio {
         Some(self.focus_cmd_input())
     }
 
+    /// Refuses text the running step has no use for, as the reference does,
+    /// with a plain line before asking again. Text that tried to be a number
+    /// gets the reason after it (`step_error`, or the last read's); a mistyped
+    /// keyword does not.
+    pub(in crate::app) fn refuse_typed_text(
+        &mut self,
+        text: &str,
+        step_error: Option<crate::entities::entry::EntryError>,
+    ) {
+        let Some(command) = self.tabs[self.active_tab].active_cmd.as_deref() else {
+            return;
+        };
+        let mut line = crate::command::point_rejection_line(command);
+        let tried_a_number =
+            text.starts_with('=') || text.contains(|c: char| c.is_ascii_digit());
+        let why = step_error.or_else(crate::entities::entry::take_last_entry_error);
+        if let Some(why) = why.filter(|_| tried_a_number) {
+            line = format!("{line} ({why})");
+        }
+        self.command_line.push_rejection(&line);
+    }
+
     /// Attempt direct distance entry: if an active command is expecting a point,
     /// has an established anchor, and `text` parses as a scalar distance,
     /// project along the active reference ray (if any) or the current cursor

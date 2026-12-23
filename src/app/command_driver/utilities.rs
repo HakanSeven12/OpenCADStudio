@@ -2017,8 +2017,26 @@ impl OpenCADStudio {
                 paused = true;
                 break;
             }
+            let before = self.typed_step_state(i);
             tasks.push(self.feed_active_cmd(unquote(tok)));
             consumed += 1;
+            // A refused value stops the line: the next word is no answer to
+            // this prompt, and Enter would take its default instead. A point
+            // more than the command asks for is no value and stops nothing.
+            if finish
+                && crate::app::helpers::parse_coord(unquote(tok)).is_none()
+                && before.is_some_and(|before| self.typed_step_refused(i, before))
+            {
+                self.command_line.unconsumed = tokens[consumed..].to_vec();
+                // Inside an option the first Escape only leaves the option.
+                for _ in 0..4 {
+                    if self.tabs[i].active_cmd.is_none() {
+                        break;
+                    }
+                    tasks.push(self.feed_command(StepInput::Escape));
+                }
+                return Task::batch(tasks);
+            }
             // A command that waits for a read takes the rest of the line
             // when the read ends, as after a PAUSE.
             if self.tabs[i]
@@ -2068,6 +2086,24 @@ impl OpenCADStudio {
             tasks.push(self.feed_command(StepInput::Enter));
         }
         Task::batch(tasks)
+    }
+
+    /// What a typed value is checked against by [`Self::typed_step_refused`]:
+    /// the errors printed so far and what the step shows. `None` while objects
+    /// are selected, where a word that finds nothing does not end the step.
+    fn typed_step_state(&self, i: usize) -> Option<(u64, (String, Vec<String>))> {
+        let command = self.tabs[i].active_cmd.as_deref()?;
+        let selecting = command.needs_entity_pick()
+            || command.selection_gathering().is_some_and(|cap| cap.is_selection_gathering());
+        (!selecting)
+            .then(|| (self.command_line.error_revision, crate::command::step_signature(command)))
+    }
+
+    /// True when the value just typed was refused: an error was printed and
+    /// the command still asks the same question.
+    fn typed_step_refused(&self, i: usize, before: (u64, (String, Vec<String>))) -> bool {
+        self.command_line.error_revision != before.0
+            && self.typed_step_state(i).is_some_and(|now| now.1 == before.1)
     }
 
     /// Classify one typed token into a [`StepInput`] and route it through the
@@ -3064,13 +3100,17 @@ impl OpenCADStudio {
                     return distance;
                 }
             }
+            // A read before this one must not answer for the step.
+            let _ = crate::entities::entry::take_last_entry_error();
             let (task, consumed) = self.feed_command_consumed(StepInput::Text(token.to_string()));
             if consumed {
                 return task;
             }
+            let step_error = crate::entities::entry::take_last_entry_error();
             if let Some(distance) = self.try_direct_distance_entry(token) {
                 return distance;
             }
+            self.refuse_typed_text(token, step_error);
             task
         }
     }

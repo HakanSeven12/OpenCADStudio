@@ -323,7 +323,7 @@ impl CadCommand for MlineCommand {
                 )
                 .ok()?;
                 if value == 0.0 {
-                    return None;
+                    return crate::command::refuse_value("Value must be nonzero.");
                 }
                 self.scale = value;
                 self.step = Step::Start;

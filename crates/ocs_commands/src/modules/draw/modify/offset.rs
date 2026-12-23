@@ -932,6 +932,9 @@ impl CadCommand for OffsetCommand {
                     return Some(self.advance_from_distance(None));
                 }
                 if let Some(d) = crate::entities::common::parse_typed_length(&t) {
+                    if d <= 0.0 {
+                        return crate::command::refuse_value("Value must be positive and nonzero.");
+                    }
                     return Some(self.accept_distance(d));
                 }
                 // A typed coordinate is a point: the first of two for the distance.

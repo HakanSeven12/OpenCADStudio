@@ -2122,6 +2122,18 @@ impl OpenCADStudio {
         )
     }
 
+    /// The canvas a typed window or path is tested on. A drawing no window
+    /// shows (`--serve`, or a tab not drawn yet) has none: projected onto an
+    /// empty canvas every point falls together, so it gets one of a usual size.
+    fn pick_canvas(&self, i: usize) -> (f32, f32) {
+        let canvas = self.tabs[i].scene.selection.borrow().view.vp_size;
+        if canvas.0 > 0.0 && canvas.1 > 0.0 {
+            canvas
+        } else {
+            (1600.0, 900.0)
+        }
+    }
+
     /// A window between two typed corners, run through the same box test
     /// as a dragged one: a box upright on the screen (so in a twisted or 3D
     /// view its sides follow the screen), window or crossing by the drag's
@@ -2132,7 +2144,7 @@ impl OpenCADStudio {
         second: glam::DVec3,
     ) -> Task<Message> {
         let i = self.active_tab;
-        let canvas = self.tabs[i].scene.selection.borrow().view.vp_size;
+        let canvas = self.pick_canvas(i);
         let bounds = iced::Rectangle {
             x: 0.0,
             y: 0.0,
@@ -2206,7 +2218,7 @@ impl OpenCADStudio {
         closed: bool,
         crossing: bool,
     ) -> Vec<Handle> {
-        let canvas = self.tabs[i].scene.selection.borrow().view.vp_size;
+        let canvas = self.pick_canvas(i);
         let bounds = iced::Rectangle {
             x: 0.0,
             y: 0.0,

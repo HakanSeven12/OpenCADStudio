@@ -53,11 +53,14 @@ impl OpenCADStudio {
                 let mut max_y = f64::NEG_INFINITY;
                 for handle in &unit {
                     let entity = self.tabs[i].scene.session.document.get_entity(*handle)?;
-                    let bb = entity.as_entity().bounding_box();
-                    min_x = min_x.min(bb.min.x);
-                    min_y = min_y.min(bb.min.y);
-                    max_x = max_x.max(bb.max.x);
-                    max_y = max_y.max(bb.max.y);
+                    let (min, max) = crate::scene::convert::tess::entity_bounds_in(
+                        &self.tabs[i].scene.session.document,
+                        entity,
+                    );
+                    min_x = min_x.min(min[0]);
+                    min_y = min_y.min(min[1]);
+                    max_x = max_x.max(max[0]);
+                    max_y = max_y.max(max[1]);
                 }
                 let bounds = [min_x, min_y, max_x, max_y];
                 bounds
@@ -787,6 +790,49 @@ mod align_selected_bounds_tests {
             5.0,
             "undo should restore the original geometry"
         );
+    }
+
+    /// The edge met is the one drawn: round the arc of a polyline, and round
+    /// what a block reference draws rather than its insertion point.
+    #[test]
+    fn aligns_arcs_and_block_references_by_what_they_draw() {
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        for line in ["LINE 2,0 3,0 ", "-BLOCK B 0,0 ALL ", "ERASE ALL ", "-INSERT B 20,0 1 1 0"] {
+            let _ = app.run_command_line(line);
+        }
+        let _ = app.run_command_line("PLINE 0,0 A S -5,5 0,10 ");
+        let i = app.active_tab;
+        let place = |app: &OpenCADStudio| {
+            let document = &app.tabs[i].scene.session.document;
+            document.entities().find_map(|e| match e {
+                document::EntityType::Insert(insert) => Some(insert.insert_point.x),
+                _ => None,
+            })
+        };
+        let arc = |app: &OpenCADStudio| {
+            let document = &app.tabs[i].scene.session.document;
+            document.entities().find_map(|e| match e {
+                document::EntityType::LwPolyline(pl) => Some((pl.common.handle, pl.vertices[0].location.x)),
+                _ => None,
+            })
+        };
+        let (polyline, at) = arc(&app).expect("a polyline");
+        assert_eq!((at, place(&app)), (0.0, Some(20.0)));
+        let insert = app.tabs[i]
+            .scene
+            .session
+            .document
+            .entities()
+            .find(|e| matches!(e, document::EntityType::Insert(_)))
+            .map(|e| e.common().handle)
+            .expect("a block reference");
+        app.tabs[i].scene.select_entities(&[polyline, insert]);
+        app.dispatch_families("ALIGNLEFT", i);
+        assert_eq!(arc(&app).map(|(_, x)| x), Some(0.0));
+        // The line in the block starts 2 to the right of the insertion point.
+        let x = place(&app).expect("a block reference");
+        assert!((x + 7.0).abs() < 1e-9, "{x}");
     }
 
     /// A complete, fully-selected group (`Scene::selected_object_units`)

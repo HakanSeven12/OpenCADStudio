@@ -5391,10 +5391,35 @@ mod typed_point_picks_drawn_objects_tests {
             &["MLINE J Z S 1 0,0 10,0 \"\"", "ERASE 5,0.5 \"\""],
             &["WIPEOUT 0,0 10,0 10,10 \"\"", "ERASE 5,0 \"\""],
             &["TABLE 2 2 0,0", "ERASE 0,0 \"\""],
+            &["HELIX 0,0 10 10 T 3 30", "ERASE 10,0 \"\""],
+            &["HELIX 0,0 10 10 T 3 30", "ERASE 0,10 \"\""],
+            // Splines out of plane.
+            &["SPLINE 0,0,0 20,10,5 40,-10,20 60,0,0 \"\" \"\" \"\"", "ERASE 0,0 \"\""],
+            &["SPLINE 0,0,0 20,10,5 40,-10,20 60,0,0 \"\" \"\" \"\"", "ERASE 20,10 \"\""],
+            // On the band, off the centre line.
+            &["PLINE 0,0 W 4 4 50,0 \"\"", "ERASE 25,1.5 \"\""],
+            &["DONUT 5 10 0,0 \"\"", "ERASE 4.5,0 \"\""],
+            &["-ATTDEF \"\" TAG prompt val 0,0 2 0", "ERASE 1,1 \"\""],
         ] {
             let (left, said) = left_after(lines);
             assert_eq!(left, 0, "{lines:?}: {said}");
         }
+    }
+
+    /// A miss would leave the path prompt without a word.
+    #[test]
+    fn sweep_takes_a_typed_point_on_a_helix() {
+        let (volume, said) =
+            volume_after(&["CIRCLE 150,0 1", "HELIX 0,0 10 10 T 3 30", "SWEEP 151,0 \"\" 10,0"]);
+        // The circle's area times the length of three turns, about 191.
+        let length = (3.0 * std::f64::consts::TAU * 10.0_f64).hypot(30.0);
+        assert!((volume / (std::f64::consts::PI * length) - 1.0).abs() < 0.02, "{volume}: {said}");
+    }
+
+    #[test]
+    fn a_point_inside_a_donut_hole_finds_nothing() {
+        let (left, _) = left_after(&["DONUT 5 10 0,0 \"\"", "ERASE 0,0 1,1 \"\""]);
+        assert_eq!(left, 1);
     }
 
     #[test]

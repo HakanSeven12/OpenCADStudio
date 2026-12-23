@@ -650,6 +650,25 @@ pub fn existing_reference(scene: &Scene, name: &str) -> Option<String> {
         .map(|br| br.name.clone())
 }
 
+/// Opening a drawing leaves out an unplaced reference that a nested one already
+/// loaded (`XrefStatus::Deferred`). Before `name` is placed it needs its content.
+pub fn load_empty_reference(scene: &mut Scene, name: &str, host_file: Option<&std::path::Path>) {
+    let Some(base_dir) = host_file.and_then(std::path::Path::parent) else {
+        return;
+    };
+    let doc = &mut scene.session.document;
+    let Some(key) = doc
+        .block_records
+        .get(name)
+        .filter(|br| br.entity_handles.is_empty() && !br.flags.is_xref_unloaded)
+        .map(|br| br.handle)
+    else {
+        return;
+    };
+    let _ = crate::io::xref::resolve_xrefs_for_keys(doc, base_dir, &[key].into_iter().collect());
+    scene.bump_geometry();
+}
+
 /// The path to store for `request`: full, relative to the saved host, or
 /// the file name alone. A relative path needs a saved host; until then the
 /// full path is kept, as the reference does.
@@ -732,6 +751,7 @@ pub fn prepare_named_xref_definition_with(
 ) -> String {
     let stem = stem.to_string();
     if let Some(existing) = existing_reference(scene, &stem) {
+        load_empty_reference(scene, &existing, host_file);
         return existing;
     }
     prepare_new_xref_definition(&mut scene.session.document, request, host_file, &stem, read)

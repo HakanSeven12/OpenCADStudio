@@ -21,4 +21,5 @@ related: SHELL
 | **eXit** (`X`) | Ends the command. |
 
 ## Notes
+- **Delete** takes away a feature: a round, a bevel, a hole, a pocket or a boss. Pick all faces of the feature; the faces around it close the gap. If they cannot, as for a side of a box, the solid stays as it was.
 - If nothing is found at a typed point, the command says so and asks again.

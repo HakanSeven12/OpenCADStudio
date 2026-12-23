@@ -538,8 +538,10 @@ impl ExtendCommand {
                     // Same snapshot bookkeeping as TRIM.
                     self.pending = vec![(handle, new_entities.clone())];
                     CmdResult::Edit(DocumentEdit::ReplaceEntity(handle, new_entities))
+                } else if self.shift {
+                    CmdResult::ReportError(crate::t!("Nothing crosses the object there.").into_owned())
                 } else {
-                    CmdResult::NeedPoint
+                    CmdResult::ReportError(crate::t!("The object meets nothing to extend to.").into_owned())
                 }
             }
         }
@@ -708,7 +710,7 @@ impl ExtendCommand {
                         .iter()
                         .find(|e| e.common().handle == handle)
                     {
-                        return vec![WireModel::solid(
+                        return vec![WireModel::solid_f64(
                             "trim_delete".into(),
                             entity_pts(entity),
                             TRIM_REMOVE_GRAY,
@@ -720,21 +722,7 @@ impl ExtendCommand {
                 let Some(entity) = self.entity_index.get(&self.all_entities, handle) else {
                     return vec![];
                 };
-                let mut out = vec![WireModel::solid(
-                    "trim_rm".into(),
-                    entity_pts(entity),
-                    TRIM_REMOVE_GRAY,
-                    false,
-                )];
-                for (i, e) in pieces.iter().enumerate() {
-                    out.push(WireModel::solid(
-                        format!("trim_keep_{i}"),
-                        entity_pts(e),
-                        WireModel::CYAN,
-                        false,
-                    ));
-                }
-                return trim_removed_only(out);
+                return trim_result_preview(entity, &pieces);
             }
             return vec![];
         }

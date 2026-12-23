@@ -280,6 +280,7 @@ impl OpenCADStudio {
             .collect();
         self.multiplot.available_plot_styles = crate::io::plot_style::available_table_names();
         self.multiplot.custom_papers = self.plot_ui.plot_dialog.custom_papers.clone();
+        self.multiplot.only_custom_papers = self.plot_ui.plot_dialog.only_custom_papers;
     }
 
     fn on_multiplot_open(&mut self) -> Task<Message> {

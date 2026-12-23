@@ -827,6 +827,7 @@ fn entity_transaction_validates_before_mutation_and_undoes_as_one_step() {
     );
 }
 
+mod center_objects;
 mod xrecord;
 mod host_tables;
 
@@ -5727,6 +5728,8 @@ fn bundled_lisp_plugin_discovers_spawns_and_evaluates() {
         host.app.command_line.history.iter().map(|e| &e.text).collect::<Vec<_>>()
     );
 }
+
+mod panel_typing;
 
 mod plugin_panels;
 

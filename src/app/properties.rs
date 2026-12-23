@@ -83,6 +83,63 @@ fn visual_style_properties_text(style: &document::objects::VisualStyle) -> Strin
 #[cfg(not(target_arch = "wasm32"))]
 const PLUGIN_SELECTION_FIELD: &str = "plugin_selection_value";
 
+/// Joins plugin id, section id and row id into the key of an editable
+/// plugin row (API v88); refused inside the ids.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) const PLUGIN_EDIT_KEY_SEPARATOR: char = '\u{1f}';
+
+/// The palette section of one editable section `plugin` gave (API v88): its
+/// title says how many of the `selected` objects it stands for when that is
+/// not all of them.
+#[cfg(not(target_arch = "wasm32"))]
+fn plugin_edit_section(
+    plugin: &str,
+    section: &ocs_plugin_api::host::EditablePropertySection,
+    selected: usize,
+) -> crate::scene::model::object::PropSection {
+    use crate::scene::model::object::{PropValue, Property};
+    use ocs_plugin_api::host::{PropertyEditor, PropertyValue};
+    let title = if section.targets.len() < selected {
+        format!("{} ({}/{})", section.title, section.targets.len(), selected)
+    } else {
+        section.title.clone()
+    };
+    let props = section
+        .rows
+        .iter()
+        .map(|row| {
+            let mixed = row.value == PropertyValue::Mixed;
+            let value = match &row.value {
+                _ if mixed => String::new(),
+                _ if !row.display.is_empty() => row.display.clone(),
+                PropertyValue::Text(text) => text.clone(),
+                PropertyValue::Number(number) => number.to_string(),
+                PropertyValue::Mixed => String::new(),
+            };
+            let options = match &row.editor {
+                PropertyEditor::ReadOnly => {
+                    let shown = if mixed { crate::entities::common::VARIES_LABEL.to_string() } else { value };
+                    return crate::entities::common::ro_prop(&row.label, PLUGIN_SELECTION_FIELD, shown);
+                }
+                PropertyEditor::Choice(options) => options.clone(),
+                PropertyEditor::Text | PropertyEditor::Number { .. } => Vec::new(),
+            };
+            let separator = PLUGIN_EDIT_KEY_SEPARATOR;
+            Property {
+                label: row.label.clone(),
+                field: crate::ui::properties::PLUGIN_EDIT_FIELD,
+                value: PropValue::PluginEdit {
+                    key: format!("{plugin}{separator}{}{separator}{}", section.id, row.id),
+                    value,
+                    mixed,
+                    options,
+                },
+            }
+        })
+        .collect();
+    crate::scene::model::object::PropSection { title, props }
+}
+
 impl OpenCADStudio {
     /// Put the sections plugins gave for the current selection of tab `i`
     /// (`HostApi::set_selection_properties`) at the end of its Properties
@@ -103,8 +160,9 @@ impl OpenCADStudio {
                     && given.fingerprint == fingerprint
                     && !self.plugin_ui.disabled_plugins.contains(plugin)
             })
-            .flat_map(|(_, given)| &given.sections)
-            .map(|section| crate::scene::model::object::PropSection {
+            .collect::<Vec<_>>();
+        let read_only = shown.iter().flat_map(|(_, given)| &given.sections).map(|section| {
+            crate::scene::model::object::PropSection {
                 title: section.title.clone(),
                 props: section
                     .rows
@@ -113,10 +171,19 @@ impl OpenCADStudio {
                         crate::entities::common::ro_prop(&row.label, PLUGIN_SELECTION_FIELD, row.value.as_str())
                     })
                     .collect(),
-            })
-            .collect::<Vec<_>>();
+            }
+        });
+        let selected = self.tabs[i].scene.selected_handles_in_order().len();
+        let editable = shown.iter().flat_map(|((_, plugin), given)| {
+            given.editable.iter().map(move |section| plugin_edit_section(plugin, section, selected))
+        });
+        let shown: Vec<_> = read_only.chain(editable).collect();
         let sections = &mut self.tabs[i].properties.sections;
-        sections.retain(|section| section.props.first().is_none_or(|row| row.field != PLUGIN_SELECTION_FIELD));
+        sections.retain(|section| {
+            section.props.first().is_none_or(|row| {
+                row.field != PLUGIN_SELECTION_FIELD && row.field != crate::ui::properties::PLUGIN_EDIT_FIELD
+            })
+        });
         sections.extend(shown);
     }
 
@@ -5385,6 +5452,13 @@ fn make_sections_read_only(
             PropValue::Stepper { display, .. } => display.clone(),
             PropValue::AttrText { value, .. } => value.clone(),
             PropValue::PluginParam { value, .. } => value.clone(),
+            PropValue::PluginEdit { value, mixed, .. } => {
+                if *mixed {
+                    crate::entities::common::VARIES_LABEL.to_string()
+                } else {
+                    value.clone()
+                }
+            }
             // The Constraints/Parameters sections aren't per-entity editable
             // fields to begin with (a constraint link is a navigation
             // action, not a value; a parameter belongs to the whole

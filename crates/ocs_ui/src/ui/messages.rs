@@ -372,6 +372,8 @@ pub enum ModalKind {
     ConformString,
     /// EXTENDGRADE: carry an edge on at its grade.
     ExtendGrade,
+    /// ALIGNMENTREPORT: an alignment's geometry report and set-out table.
+    AlignmentReport,
     /// CONFORMDRAINAGE: the drainage conformance report's settings.
     ConformDrainage,
     /// MCEXPORT: the machine-control export's settings.

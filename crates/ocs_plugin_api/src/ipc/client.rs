@@ -1248,6 +1248,29 @@ impl HostApi for PluginHostApi {
         }
     }
 
+    fn set_editable_selection_properties(
+        &mut self,
+        tab_id: u64,
+        revision: u64,
+        sections: Vec<crate::host::EditablePropertySection>,
+    ) -> bool {
+        match self.client.request(PluginRequest::SetEditableSelectionProperties {
+            tab_id,
+            revision,
+            sections,
+        }) {
+            Ok(PluginResponse::Bool(shown)) => shown,
+            Ok(other) => {
+                eprintln!("[plugin] unexpected SetEditableSelectionProperties response: {other:?}");
+                false
+            }
+            Err(e) => {
+                eprintln!("[plugin] SetEditableSelectionProperties request failed: {e}");
+                false
+            }
+        }
+    }
+
     fn plot_media_names(&mut self, device: &str) -> Result<Vec<String>, String> {
         match self.client.request(PluginRequest::PlotMediaNames { device: device.to_owned() }) {
             Ok(PluginResponse::PlotMediaNames(result)) => result,

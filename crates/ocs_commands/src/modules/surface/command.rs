@@ -684,7 +684,45 @@ impl crate::command::SelectionEntities for SurfaceCommand {
     }
 }
 
+/// Why a pick step asking `prompt` cannot use `entity`: what the command would
+/// only say after its last prompt.
+fn pick_refusal(prompt: &str, entity: &EntityType) -> Option<String> {
+    use crate::modules::draw::inquiry::divide::points_along;
+    let body = || matches!(entity, EntityType::Surface(_) | EntityType::Solid3D(_) | EntityType::Region(_) | EntityType::Body(_));
+    let curve = || points_along(entity, 1).is_some();
+    let open = || points_along(entity, 1).is_some_and(|(_, closed)| !closed);
+    let (fits, reason) = match prompt {
+        "Select first surface edge to blend:" | "Select second surface edge to blend:" | "Select surface edges to extend:" => {
+            (body(), crate::t!("Select a 3D solid or surface edge."))
+        }
+        "Select first surface to fillet:"
+        | "Select second surface to fillet:"
+        | "Select surface to un-trim:"
+        | "Select point on surface:"
+        | "Select point on a NURBS surface:"
+        | "Select face:"
+        | "Select a surface or solid face to project onto:" => (body(), crate::t!("Select a surface or a 3D solid.")),
+        "Select object to revolve:" | "Select first defining curve:" | "Select second defining curve:" | "Select object for path curve:" => {
+            (curve(), crate::t!("The object is not a curve that can define a mesh."))
+        }
+        "Select object that defines the axis of revolution:" => (open(), crate::t!("The axis must be a line or an open polyline.")),
+        "Select object for direction vector:" => (open(), crate::t!("The direction vector must be a line or an open polyline.")),
+        "Select object 1 for surface edge:"
+        | "Select object 2 for surface edge:"
+        | "Select object 3 for surface edge:"
+        | "Select object 4 for surface edge:" => (open(), crate::t!("Each edge must be an open curve.")),
+        _ => return None,
+    };
+    (!fits).then(|| reason.into_owned())
+}
+
 impl crate::command::EntityPickOptions for SurfaceCommand {
+    fn entity_pick_refusal(&self, document: &document::Document, handle: Handle) -> Option<String> {
+        let Some(Step::Picks { prompt, .. }) = self.step() else {
+            return None;
+        };
+        pick_refusal(prompt, document.get_entity(handle)?)
+    }
     fn entity_pick_includes_fills(&self) -> bool {
         true
     }

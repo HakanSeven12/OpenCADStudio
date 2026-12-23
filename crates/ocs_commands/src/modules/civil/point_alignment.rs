@@ -1202,6 +1202,20 @@ pub fn station_offset_reader(e: &EntityType) -> Option<impl Fn(f64, f64) -> Opti
     Some(move |x: f64, y: f64| alignment.station_offset(DVec2::new(x, y)).map(|(raw, offset)| (alignment.station(raw), offset)))
 }
 
+/// What an alignment's report reads of it: its start station, its station
+/// equations (raw station, station ahead, +1 or -1 after it) and its solved
+/// pieces, each with the curvature a curve was solved with.
+pub struct AlignmentParts {
+    pub start: f64,
+    pub equations: Vec<(f64, f64, f64)>,
+    pub pieces: Vec<(document::classes::civil::AlignmentPiece, f64, Vec<DVec2>)>,
+}
+
+/// Alignment `e`'s parts, read as every alignment command here reads them.
+pub fn alignment_parts(e: &EntityType) -> Option<AlignmentParts> {
+    Alignment::of(e).map(|a| AlignmentParts { start: a.start, equations: a.equations, pieces: a.pieces })
+}
+
 /// An alignment as the line a cut/fill map's labels are placed along. Its
 /// chainages are the distance along it from its start station;
 /// [`RoadLine::shown`] gives the station after the station equations.

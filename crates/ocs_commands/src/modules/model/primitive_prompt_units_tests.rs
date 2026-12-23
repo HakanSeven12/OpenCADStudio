@@ -156,3 +156,14 @@ fn wedge_height_default_follows_lunits() {
     LAST_WEDGE_HEIGHT.set(saved);
     assert_eq!(prompt, "WEDGE  Specify height or [2Point] <2'-6\">:");
 }
+
+#[test]
+fn a_new_cone_or_pyramid_is_pointed_after_a_truncated_one() {
+    cone_defaults().lock().unwrap().top_radius = 5.0;
+    pyramid_defaults().lock().unwrap().displayed_top_radius = 5.0;
+    assert_eq!(PrimitiveCommand::new("CONE").cone_top_radius, 0.0);
+    assert_eq!(PrimitiveCommand::new("PYRAMID").pyramid_top_radius, 0.0);
+    // Other tests share the remembered values.
+    cone_defaults().lock().unwrap().top_radius = 0.0;
+    pyramid_defaults().lock().unwrap().displayed_top_radius = 0.0;
+}

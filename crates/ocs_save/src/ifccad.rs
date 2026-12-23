@@ -535,7 +535,8 @@ impl Format for IfccadFormat {
     }
 
     fn read(&self, bytes: &[u8]) -> Result<(Document, Vec<Loss>), Error> {
-        document::Ifccad.read(bytes)
+        let result = document::Ifccad.import_ifccad(&read_native_drawing(bytes)?)?;
+        Ok((result.document, result.losses))
     }
 
     fn write(&self, document: &Document) -> Result<(Vec<u8>, Vec<Loss>), Error> {

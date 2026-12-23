@@ -86,6 +86,7 @@ pub mod section_volumes;
 pub mod conform_surface;
 pub mod conform_string;
 pub mod extend_grade;
+pub mod alignment_report;
 pub mod conform_drainage;
 pub mod mc_export;
 pub mod conform_point;

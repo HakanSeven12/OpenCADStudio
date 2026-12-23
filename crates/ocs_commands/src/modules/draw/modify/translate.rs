@@ -146,23 +146,7 @@ impl CadCommand for MoveCommand {
         let Step::Target(base) = &self.step else {
             return vec![];
         };
-        let delta = pt - *base;
-        // Translated ghost of each selected object + rubber-band line.
-        let mut out: Vec<WireModel> = self
-            .wire_models
-            .iter()
-            .map(|w| w.translated(delta.as_vec3()))
-            .collect();
-        out.push(WireModel::solid(
-            "rubber_band".into(),
-            vec![
-                [base.x as f32, base.y as f32, base.z as f32],
-                [pt.x as f32, pt.y as f32, pt.z as f32],
-            ],
-            WireModel::CYAN,
-            false,
-        ));
-        out
+        translation_preview(&self.wire_models, *base, pt, &[pt - *base])
     }
 
     fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
@@ -182,12 +166,70 @@ impl crate::command::PointStepDetails for MoveCommand {
     }
 }
 
+/// MOVE and COPY share one guide, even when COPY previews several placements.
+/// Rounding its endpoints to f32 can erase a short drag at survey coordinates.
+pub(super) fn translation_preview(
+    wires: &[WireModel],
+    base: DVec3,
+    cursor: DVec3,
+    offsets: &[DVec3],
+) -> Vec<WireModel> {
+    let mut out = Vec::with_capacity(wires.len() * offsets.len() + 1);
+    for &offset in offsets {
+        out.extend(wires.iter().map(|wire| wire.translated_precise(offset)));
+    }
+    out.push(WireModel::solid_f64(
+        "rubber_band".into(),
+        vec![base.to_array(), cursor.to_array()],
+        WireModel::CYAN,
+        false,
+    ));
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn keywords(cmd: &MoveCommand) -> Vec<String> {
         cmd.options().into_iter().map(|o| o.keyword).collect()
+    }
+
+    #[test]
+    fn move_and_copy_keep_the_guide_and_object_together_at_survey_coordinates() {
+        use crate::modules::draw::modify::copy::CopyCommand;
+
+        let base = DVec3::new(6_517_636.1566, 6_568_363.8997, 0.0);
+        let end = base + DVec3::new(0.8, 0.15, 0.0);
+        let wire = WireModel::solid_f64(
+            "line".into(),
+            vec![base.to_array(), end.to_array()],
+            WireModel::WHITE,
+            false,
+        );
+        let handles = vec![Handle::new(1)];
+        let mut commands: [Box<dyn CadCommand>; 2] = [
+            Box::new(MoveCommand::new(handles.clone(), vec![wire.clone()])),
+            Box::new(CopyCommand::new(handles, vec![wire])),
+        ];
+        for cmd in &mut commands {
+            cmd.on_point(base);
+            for delta in [
+                DVec3::new(0.16, 0.12, 0.0),
+                DVec3::new(-0.16, -0.12, 0.0),
+                DVec3::new(123_456.123, -98_765.456, 0.25),
+            ] {
+                let cursor = base + delta;
+                let preview = cmd.on_preview_wires(cursor);
+                assert_eq!(preview.len(), 2);
+                let guide = &preview[1];
+                assert_eq!(guide.name.as_str(), "rubber_band");
+                assert!(guide.point_world(0, 1.0).distance(base) < 1e-7);
+                assert!(guide.point_world(1, 1.0).distance(cursor) < 1e-7);
+                assert!(preview[0].point_world(0, 1.0).distance(cursor) < 1e-7);
+                assert!(preview[0].point_world(1, 1.0).distance(end + delta) < 1e-7);
+            }
+        }
     }
 
     #[test]

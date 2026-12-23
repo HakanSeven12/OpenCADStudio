@@ -2121,6 +2121,7 @@ fn dialog_help_topic(kind: ModalKind) -> Option<&'static str> {
         ModalKind::SectionVolumes => "SECTIONVOLUMES",
         ModalKind::ConformString => "CONFORMSTRING",
         ModalKind::ExtendGrade => "EXTENDGRADE",
+        ModalKind::AlignmentReport => "ALIGNMENTREPORT",
         ModalKind::ConformDrainage => "CONFORMDRAINAGE",
         ModalKind::McExport => "MCEXPORT",
         ModalKind::ConformPoint => "CONFORMPOINT",

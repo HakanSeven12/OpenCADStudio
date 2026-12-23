@@ -725,7 +725,9 @@ impl OpenCADStudio {
             parameter.def_point,
             name,
         );
+        let texts = crate::scene::block_actions::instance::attribute_texts(doc, key.insert);
         crate::scene::block_actions::instance::update_attribute_visibility(doc, key.insert, state);
+        crate::scene::block_actions::instance::replace_flipped_texts(doc, key.insert, &texts);
         Ok(Some(scene.session.document))
     }
 
@@ -1036,7 +1038,9 @@ impl OpenCADStudio {
                     !visible || crate::scene::block_construction::is_construction(e.common());
             }
         }
+        let texts = crate::scene::block_actions::instance::attribute_texts(doc, insert_handle);
         crate::scene::block_actions::instance::update_attribute_visibility(doc, insert_handle, state_idx);
+        crate::scene::block_actions::instance::replace_flipped_texts(doc, insert_handle, &texts);
         scene.bump_block_visibility(insert_handle, &anon_name);
         true
     }

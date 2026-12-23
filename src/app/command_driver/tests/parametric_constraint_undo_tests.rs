@@ -1157,6 +1157,25 @@ mod parametric_constraint_undo_tests {
     }
 
     #[test]
+    fn the_delete_command_keeps_a_parameter_another_formula_reads() {
+        let mut app = OpenCADStudio::new_for_test();
+        let i = app.active_tab;
+        app.create_parameter(i, "w", "20");
+        app.create_parameter(i, "d1", "w * 2");
+        app.command_line.last_error = None;
+        app.delete_parameter(i, "w");
+        assert_eq!(
+            app.command_line.last_error.as_deref(),
+            Some("Parameter w is used by parameter d1.")
+        );
+        assert_eq!(app.tabs[i].scene.named_parameters().resolve("d1"), Ok(40.0));
+
+        app.delete_parameter(i, "d1");
+        app.delete_parameter(i, "w");
+        assert!(app.tabs[i].scene.named_parameters().is_empty());
+    }
+
+    #[test]
     fn a_multiple_selection_links_together_and_shows_only_a_shared_source() {
         use crate::entities::{dim_override, property_link::drawing_links};
         use document::entities::{Dimension, DimensionLinear};

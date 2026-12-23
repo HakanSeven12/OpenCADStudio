@@ -439,6 +439,41 @@ answer never lands on another object. They stay when a selected object is
 edited: a plugin that shows a value of the geometry sends its rows again. At
 most 200 rows per plugin. Data that belongs to the object goes in its XDATA instead, so it stays with the drawing.
 
+### Editable rows in Properties for the selection (API v88)
+
+A plugin can also give rows the user edits, for some or all of the selected
+objects (several INSERTs of different blocks that the plugin reads as one kind,
+for example):
+
+1. On `SelectionChangedDigest` it calls
+   `host.set_editable_selection_properties(tab_id, revision, sections)` with
+   `EditablePropertySection { id, title, targets, rows }`. Each
+   `EditablePropertyRow { id, label, value, display, editor }` has a
+   `PropertyValue` (`Mixed`, `Text`, `Number`) and a `PropertyEditor`
+   (`ReadOnly`, `Text`, `Number { min, max }`, `Choice(options)`); `display`
+   is what the row shows for the value (empty shows the value itself).
+2. The palette shows each section under its title, with `(12/15)` after it
+   when its `targets` are not the whole selection. A `Mixed` row shows
+   *VARIES* and sends nothing until a value is typed or picked.
+3. Enter, leaving the field or a pick in the list commits the row. The host
+   checks the value against the editor (a number that reads and lies within
+   `min..=max`, one of the choices), that the selection is still the one the
+   rows were given for and that no target is on a locked layer, and reports a
+   refused value on the command line. A value equal to the row's own sends
+   nothing.
+4. The plugin that gave the row, and no other, gets
+   `HostNotification::SelectionPropertyEdited { tab_id, revision, section_id,
+   row_id, targets, value }`, once, for the changed row only. It checks its own
+   data again, applies the change as one undo step with
+   `update_entities_transaction` (nothing changes when it fails), or refuses
+   with `push_error`, and then gives the rows again with the new values.
+
+The call returns `false` for an older `revision`, nothing selected, a target
+that is not selected, an empty or repeated section or row id, more than 200
+rows or a text over 4096 bytes. The read-only rows of v86 stay as they are;
+both kinds go away when the selection changes or the plugin is unloaded, and
+none of it is saved with the drawing.
+
 ### Entity class display labels (API v10)
 
 A plugin can give its XDATA-stamped entities human type names in the host UI.

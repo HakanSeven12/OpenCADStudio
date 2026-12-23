@@ -18,6 +18,7 @@ ribbon: Model tab › Edges panel
 | **Expression** (`E`) | At a distance prompt, type the distance as an expression. |
 
 ## Notes
+- All the edges must lie on one face of the solid; Distance1 is measured on that face. An edge that shares no face with the ones already selected is refused with a message.
 - Edges selected before you start the command are used.
 - Press Escape to cancel without changing the solid.
 - [`SOLIDCHAMFER`](SOLIDCHAMFER-Command) runs the same command.

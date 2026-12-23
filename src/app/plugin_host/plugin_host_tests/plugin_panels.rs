@@ -507,6 +507,114 @@ fn a_plugin_shows_rows_in_properties_for_the_selection_it_was_told_about() {
     assert!(!give(&mut app, "acme", none, rows("0.42")), "nothing is selected");
 }
 
+/// A plugin's editable rows show for the objects they stand for; an edit is
+/// checked against the row and the selection and goes to that plugin as one
+/// event for the changed row only (API v88, #5646).
+#[test]
+fn a_plugin_edits_its_rows_in_properties_for_part_of_the_selection() {
+    use crate::app::Message;
+    use crate::scene::model::object::PropValue;
+    use crate::ui::properties::PropMsg;
+    use ocs_plugin_api::host::{
+        EditablePropertyRow, EditablePropertySection, PropertyEditor, PropertyValue,
+    };
+
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    let tab_id = app.tabs[0].id;
+    let mut line = || {
+        let line = document::entities::Line::from_points(
+            document::types::Vector3::new(0.0, 0.0, 0.0),
+            document::types::Vector3::new(1.0, 0.0, 0.0),
+        );
+        app.tabs[0].scene.add_entity(EntityType::Line(line))
+    };
+    let (a, b, c) = (line(), line(), line());
+    app.tabs[0].scene.replace_selection_exact(&[a, b, c]);
+    app.refresh_properties();
+    app.notify_plugins_selection_changed();
+    let revision = app.selection_revision(tab_id);
+    let section = |targets: Vec<Handle>| EditablePropertySection {
+        id: "marks".into(),
+        title: "Elevation marks".into(),
+        targets,
+        rows: vec![
+            EditablePropertyRow {
+                id: "height".into(),
+                label: "Text height".into(),
+                value: PropertyValue::Mixed,
+                display: String::new(),
+                editor: PropertyEditor::Number { min: Some(0.0), max: None },
+            },
+            EditablePropertyRow {
+                id: "position".into(),
+                label: "Label position".into(),
+                value: PropertyValue::Text("Above".into()),
+                display: String::new(),
+                editor: PropertyEditor::Choice(vec!["Above".into(), "Below".into()]),
+            },
+        ],
+    };
+    let give = |app: &mut OpenCADStudio, sections| {
+        HostSession::new(app, 0)
+            .set_editable_selection_properties_for_plugin("acme", tab_id, revision, sections)
+    };
+    let stray = Handle::new(0xFFFF);
+    assert!(!give(&mut app, vec![section(vec![a, stray])]), "a target that is not selected");
+    let mut twice = section(vec![a]);
+    twice.rows[1].id = "height".into();
+    assert!(!give(&mut app, vec![twice]), "a repeated row id");
+    assert!(give(&mut app, vec![section(vec![a, b])]));
+
+    let shown = app.tabs[0]
+        .properties
+        .sections
+        .iter()
+        .find(|section| section.title == "Elevation marks (2/3)")
+        .expect("the section, with how many of the selection it stands for")
+        .props
+        .clone();
+    let key = match &shown[0].value {
+        PropValue::PluginEdit { key, mixed: true, options, .. } if options.is_empty() => key.clone(),
+        other => panic!("a mixed number row: {other:?}"),
+    };
+    assert!(matches!(&shown[1].value, PropValue::PluginEdit { options, mixed: false, .. } if options.len() == 2));
+
+    // Only the edits: the message boundary announces other things as well.
+    let edits = || {
+        let log = crate::plugin::v4_support::take_test_dispatch_log();
+        log.into_iter().filter(|entry| entry.starts_with("SelectionPropertyEdited")).collect::<Vec<_>>()
+    };
+    edits();
+    let commit = |app: &mut OpenCADStudio, value: &str| {
+        let _ = app.update(Message::Prop(PropMsg::PluginEditInput { key: key.clone(), value: value.into() }));
+        let _ = app.update(Message::Prop(PropMsg::PluginEditCommit(key.clone())));
+        edits()
+    };
+    assert!(commit(&mut app, "abc").is_empty(), "not a number");
+    assert!(commit(&mut app, "-1").is_empty(), "below the minimum");
+    let _ = app.update(Message::Prop(PropMsg::PluginEditCommit(key.clone())));
+    assert!(edits().is_empty(), "nothing typed, nothing sent");
+    assert_eq!(
+        commit(&mut app, " 3.5 "),
+        [format!("SelectionPropertyEdited({tab_id}, marks, height, 2 targets, Number(3.5))")]
+    );
+    let position = match &shown[1].value {
+        PropValue::PluginEdit { key, .. } => key.clone(),
+        _ => unreachable!(),
+    };
+    let _ = app.update(Message::Prop(PropMsg::PluginEditPick { key: position.clone(), value: "Above".into() }));
+    assert!(edits().is_empty(), "the value it already has");
+    let _ = app.update(Message::Prop(PropMsg::PluginEditPick { key: position, value: "Below".into() }));
+    assert_eq!(edits().len(), 1);
+
+    app.tabs[0].scene.replace_selection_exact(&[a]);
+    app.refresh_properties();
+    app.notify_plugins_selection_changed();
+    assert!(commit(&mut app, "4").is_empty(), "rows of another selection send nothing");
+    assert!(!app.tabs[0].properties.sections.iter().any(|section| section.title.starts_with("Elevation marks")));
+}
+
 #[test]
 fn api17_update_panel_for_plugin_allows_owned_modal_dialog() {
     use ocs_plugin_api::dialog::{DialogControl, DialogDef, DialogValue};

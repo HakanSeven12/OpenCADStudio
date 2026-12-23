@@ -12,10 +12,10 @@ use crate::t;
 use document::Handle;
 use glam::DVec3;
 
+use crate::command::result::DocumentEdit;
 use crate::command::{CadCommand, CmdResult, EntityTransform, WorkingPlane};
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
-use crate::command::result::DocumentEdit;
 
 pub fn tool() -> ToolDef {
     ToolDef {
@@ -166,28 +166,24 @@ impl CadCommand for MirrorCommand {
         let mut out: Vec<WireModel> = self
             .wire_models
             .iter()
-            .map(|w| w.mirrored_in_plane(p1.as_vec3(), p2.as_vec3(), self.plane.z.as_vec3()))
+            .map(|w| w.mirrored_in_plane_precise(p1, p2, self.plane.z))
             .collect();
         // Text ghosts honour MIRRTEXT: on → true glyph mirror (full reflection);
         // off → keep glyphs readable, relocate to the mirror-symmetric position
         // by reflecting the box centre and translating.
         for (w, center) in &self.text_ghosts {
             if self.mirror_text {
-                out.push(w.mirrored_in_plane(p1.as_vec3(), p2.as_vec3(), self.plane.z.as_vec3()));
+                out.push(w.mirrored_in_plane_precise(p1, p2, self.plane.z));
             } else {
                 let reflected =
                     crate::scene::view::transform::reflected_point(*center, p1, p2, self.plane.z);
-                let delta = (reflected - *center).as_vec3();
-                out.push(w.translated(delta));
+                out.push(w.translated_precise(reflected - *center));
             }
         }
         // Mirror-axis line (rubber-band).
-        out.push(WireModel::solid(
+        out.push(WireModel::solid_f64(
             "rubber_band".into(),
-            vec![
-                [p1.x as f32, p1.y as f32, p1.z as f32],
-                [p2.x as f32, p2.y as f32, p2.z as f32],
-            ],
+            vec![p1.to_array(), p2.to_array()],
             WireModel::CYAN,
             false,
         ));
@@ -215,3 +211,50 @@ impl MirrorCommand {
 #[cfg(test)]
 #[path = "mirror_prompt_units_tests.rs"]
 mod mirror_prompt_units_tests;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mirror_at_survey_coordinates_tracks_and_locks_a_short_axis() {
+        let base = DVec3::new(6_517_636.9466, 6_568_363.2197, 0.0);
+        let end = base + DVec3::new(0.16, 0.12, 0.0);
+        let start = base + DVec3::X;
+        let wire = WireModel::solid_f64(
+            "line".into(),
+            vec![start.to_array(), (start + DVec3::Y).to_array()],
+            WireModel::CYAN,
+            false,
+        );
+        for mirror_text in [false, true] {
+            let mut cmd = MirrorCommand::new(
+                vec![],
+                vec![wire.clone()],
+                vec![(wire.clone(), start)],
+                mirror_text,
+            );
+            cmd.on_point(base);
+            let check = |wires: &[WireModel], sign: f64| {
+                let expected = base + DVec3::new(0.28, sign * 0.96, 0.0);
+                let reflected_y = DVec3::new(sign * 0.96, -0.28, 0.0);
+                let text_y = if mirror_text { reflected_y } else { DVec3::Y };
+                for (wire, step) in wires.iter().zip([reflected_y, text_y]) {
+                    assert!(wire.point_world(0, 2.0).distance(expected) < 1e-6);
+                    assert!(wire.point_world(1, 2.0).distance(expected + step) < 1e-6);
+                }
+                let axis = &wires[2];
+                let tip = base + DVec3::new(0.16, sign * 0.12, 0.0);
+                assert!(axis.point_world(0, 2.0).distance(base) < 1e-6);
+                assert!(axis.point_world(1, 2.0).distance(tip) < 1e-6);
+            };
+            check(
+                &cmd.on_preview_wires(base + DVec3::new(0.16, -0.12, 0.0)),
+                -1.0,
+            );
+            check(&cmd.on_preview_wires(end), 1.0);
+            cmd.on_point(end);
+            check(&cmd.on_preview_wires(base - DVec3::Y), 1.0);
+        }
+    }
+}

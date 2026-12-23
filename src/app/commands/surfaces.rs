@@ -275,7 +275,7 @@ impl OpenCADStudio {
         let clouds: Vec<(Handle, [f64; 4])> = cloud_points(&self.tabs[i].scene.session.document)
             .into_iter()
             .filter(|c| !c.2.is_empty())
-            .map(|(h, _, p, _)| (h, p.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, q| [b[0].min(q[0] - m), b[1].min(q[1] - m), b[2].max(q[0] + m), b[3].max(q[1] + m)])))
+            .map(|(h, _, p, _, _)| (h, p.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, q| [b[0].min(q[0] - m), b[1].min(q[1] - m), b[2].max(q[0] + m), b[3].max(q[1] + m)])))
             .collect();
         let c = match adding {
             _ if for_list => crate::modules::civil::cloud_pick::PointCloudAreaCommand::for_list(clouds),
@@ -338,28 +338,37 @@ impl OpenCADStudio {
                 }
             }
             nodes.extend(c.3);
-            ranked.push((c.0, c.1, c.2, ranks));
+            ranked.push((c.0, c.1, c.2, ranks, c.4));
         }
         let nodes = std::sync::Arc::new(nodes);
         let row = match kind {
             "cloud" => {
                 let h = rest.first().and_then(|h| u64::from_str_radix(h, 16).ok()).unwrap_or(0);
-                ranked.into_iter().find(|c| c.0.value() == h).map(|c| CloudRow::new(CloudArea::Cloud, c.1, c.2, c.3, nodes.clone()))
+                ranked.into_iter().find(|c| c.0.value() == h).map(|c| CloudRow::new(CloudArea::Cloud, c.1, c.2, c.3, nodes.clone()).with_classes(c.4.map(|c| c.to_vec())))
             }
             _ => {
                 let v: Vec<f64> = rest.iter().filter_map(|v| v.parse().ok()).collect();
                 let area: Vec<[f64; 2]> = v.chunks_exact(2).map(|p| [p[0], p[1]]).collect();
                 (area.len() >= 3).then(|| {
-                    let (points, ranks): (Vec<[f64; 3]>, Vec<(u32, u32)>) = ranked
-                        .into_iter()
-                        .flat_map(|c| c.2.into_iter().zip(c.3).filter(|(p, _)| crate::modules::civil::surface_pick::inside(&area, [p[0], p[1]])))
-                        .unzip();
+                    // A point of a cloud without classes has none: the row
+                    // then has no classes at all.
+                    let all_classed = ranked.iter().all(|c| c.4.is_some());
+                    let (mut points, mut ranks, mut classes) = (Vec::new(), Vec::new(), Vec::new());
+                    for c in ranked {
+                        for (k, (p, r)) in c.2.into_iter().zip(c.3).enumerate() {
+                            if crate::modules::civil::surface_pick::inside(&area, [p[0], p[1]]) {
+                                points.push(p);
+                                ranks.push(r);
+                                classes.push(c.4.as_ref().map_or(0, |c| c[k]));
+                            }
+                        }
+                    }
                     let kind = match kind {
                         "Window" => CloudArea::Window,
                         "Polygon" => CloudArea::Polygon,
                         _ => CloudArea::Polyline,
                     };
-                    CloudRow::new(kind, String::new(), points, ranks, nodes.clone())
+                    CloudRow::new(kind, String::new(), points, ranks, nodes.clone()).with_classes(all_classed.then_some(classes))
                 })
             }
         };
@@ -373,6 +382,8 @@ impl OpenCADStudio {
             self.open_create_surface(Purpose::PointCloud);
         }
         if let Some(w) = self.dialogs.surface_dialogs.create.as_mut() {
+            let mut row = row;
+            row.set_ground_only(w.filter == CloudFilter::Ground);
             w.cloud.rows.push(row);
         }
         self.active_modal = Some(ModalKind::CreateSurface);
@@ -587,6 +598,7 @@ impl OpenCADStudio {
             M::Filter(f) => {
                 if let Some(w) = self.dialogs.surface_dialogs.create.as_mut() {
                     w.filter = f;
+                    w.cloud.rows.iter_mut().for_each(|r| r.set_ground_only(f == CloudFilter::Ground));
                 }
             }
             M::CloudRowPick(k) => {
@@ -1488,9 +1500,13 @@ mod tests {
     }
 }
 
-/// Every point cloud of the drawing: its handle, name and all the points
-/// its scan file holds, placed through the cloud's origin and axes.
-fn cloud_points(doc: &document::Document) -> Vec<(Handle, String, Vec<[f64; 3]>, Vec<crate::scene::model::point_cloud::OctreeNode>)> {
+/// A point cloud of the drawing: its handle, name, all the points its scan
+/// file holds (placed through the cloud's origin and axes), its octree nodes,
+/// and the class of every point when POINTCLOUDCLASSIFY found them.
+pub(in crate::app) type CloudOfDrawing = (Handle, String, Vec<[f64; 3]>, Vec<crate::scene::model::point_cloud::OctreeNode>, Option<std::sync::Arc<Vec<u8>>>);
+
+/// Every point cloud of the drawing (see [`CloudOfDrawing`]).
+pub(in crate::app) fn cloud_points(doc: &document::Document) -> Vec<CloudOfDrawing> {
     use crate::scene::model::point_cloud;
     doc.entities()
         .filter_map(|e| match e {
@@ -1501,7 +1517,9 @@ fn cloud_points(doc: &document::Document) -> Vec<(Handle, String, Vec<[f64; 3]>,
             _ => None,
         })
         .map(|(h, d)| {
-            let cloud = point_cloud::resolve_source(doc, d).and_then(|path| point_cloud::cached(&path).or_else(|| point_cloud::load(&path)));
+            let source = point_cloud::resolve_source(doc, d);
+            let cloud = source.as_ref().and_then(|path| point_cloud::cached(path).or_else(|| point_cloud::load(path)));
+            let classes = source.as_ref().zip(cloud.as_ref()).and_then(|(path, c)| point_cloud::classes::get(path, c.positions.len())).map(|c| c.values);
             let (o, a) = (d.ucs_origin, [d.ucs_x_direction, d.ucs_y_direction, d.ucs_z_direction]);
             // The octree nodes, their edges placed with the cloud's scale.
             let nodes = cloud
@@ -1519,7 +1537,7 @@ fn cloud_points(doc: &document::Document) -> Vec<(Handle, String, Vec<[f64; 3]>,
                         .collect()
                 })
                 .unwrap_or_default();
-            (h, d.name.clone(), points, nodes)
+            (h, d.name.clone(), points, nodes, classes)
         })
         .collect()
 }

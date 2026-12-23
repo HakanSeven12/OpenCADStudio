@@ -985,12 +985,22 @@ fn start_stretch(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Optio
             let win_min = glam::DVec3::new(min_x, min_y, 0.0);
             let win_max = glam::DVec3::new(max_x, max_y, 0.0);
 
-            let touches = |h: document::Handle| -> bool {
-                aabb_by_handle.get(&h).is_some_and(|boxes| {
-                    boxes.iter().any(|[x0, y0, x1, y1]| {
-                        *x0 <= max_x && *x1 >= min_x && *y0 <= max_y && *y1 >= min_y
-                    })
-                })
+            let overlaps = |[x0, y0, x1, y1]: [f64; 4]| {
+                x0 <= max_x && x1 >= min_x && y0 <= max_y && y1 >= min_y
+            };
+            let touches = |h: document::Handle| {
+                // A rounded display box can miss a small crossing window by
+                // centimetres. Check the model before inferring a whole pick.
+                aabb_by_handle
+                    .get(&h)
+                    .is_some_and(|boxes| boxes.iter().copied().any(overlaps))
+                    || app.tabs[i]
+                        .scene
+                        .session
+                        .document
+                        .get_entity(h)
+                        .and_then(crate::scene::entity_world_aabb_f64)
+                        .is_some_and(overlaps)
             };
 
             if handles.iter().any(|h| touches(*h)) {
@@ -2211,6 +2221,8 @@ fn start_textmask_args(app: &mut OpenCADStudio, command_text: &str, i: usize) ->
             .push_error(crate::t!("TEXTMASK: select text objects first.").as_ref());
         return Some(Task::none());
     }
+    app.finish_pending_history(i);
+    let undo_before = app.tabs[i].history.undo_stack.len();
     app.push_undo_snapshot(i, "TEXTMASK");
     let n = app.apply_textmasks(i, &handles);
     app.tabs[i]
@@ -2219,7 +2231,11 @@ fn start_textmask_args(app: &mut OpenCADStudio, command_text: &str, i: usize) ->
     app.tabs[i].dirty = true;
     app.command_line
         .push_output(crate::tf!("TEXTMASK: masked {n} text object(s).").as_ref());
-    app.dispatch_families("DRAWORDER FRONT", i)
+    let task = app.dispatch_families("DRAWORDER FRONT", i);
+    // The masks and the text put in front of them are one undo step.
+    app.finish_pending_history(i);
+    app.tabs[i].history.join_entries_from(undo_before);
+    task
 }
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {

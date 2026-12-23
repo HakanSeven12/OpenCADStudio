@@ -4921,6 +4921,8 @@ fn start_3dalign_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) ->
     let n: Vec<f64> = cmd
         .split_whitespace()
         .skip(1)
+        // Points may be typed as `x,y,z` too.
+        .flat_map(|word| word.split(','))
         .filter_map(crate::entities::common::parse_length)
         .collect();
     if n.len() >= 18 {

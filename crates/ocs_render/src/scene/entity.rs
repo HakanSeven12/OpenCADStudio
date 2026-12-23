@@ -820,6 +820,7 @@ impl Scene {
         let mut results = Vec::with_capacity(updates.len());
         let mut changed = Vec::with_capacity(updates.len());
         let mut block_owners = Vec::new();
+        let mut leftovers = Vec::new();
         for entity in updates {
             if !allow_reference_only
                 && (self.session.is_reference_only(entity.common().handle)
@@ -828,11 +829,15 @@ impl Scene {
                 results.push(false);
                 continue;
             }
-            let ok = self.update_entity_impl(entity, &mut changed, &mut block_owners);
+            let ok =
+                self.update_entity_impl(entity, &mut changed, &mut block_owners, &mut leftovers);
             results.push(ok);
         }
         if !changed.is_empty() || !block_owners.is_empty() {
             self.publish_entity_updates(changed, block_owners);
+        }
+        for left in leftovers {
+            self.drop_constraint_leftovers(left);
         }
         results
     }
@@ -859,6 +864,7 @@ impl Scene {
         mut entity: EntityType,
         changed: &mut Vec<(Handle, ChangeKind)>,
         block_owners: &mut Vec<Handle>,
+        leftovers: &mut Vec<crate::scene::ConstraintLeftovers>,
     ) -> bool {
         let handle = entity.common().handle;
         if self.is_layer_locked(handle) {
@@ -943,6 +949,10 @@ impl Scene {
             if creates_layer || affects_blocks {
                 self.session.poison_undo_recording();
             }
+        }
+
+        if let Some(before) = self.session.document.get_entity_arc(handle) {
+            leftovers.push(self.follow_constraint_edit(&before, &entity));
         }
 
         // Write the new entity into the live slot.

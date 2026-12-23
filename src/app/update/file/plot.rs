@@ -3473,6 +3473,13 @@ impl OpenCADStudio {
                 self.plot_ui.plot_dialog.offset_y = s;
                 Task::none()
             }
+            M::Flag(PlotFlag::OnlyCustomPapers) => {
+                let d = &mut self.plot_ui.plot_dialog;
+                d.only_custom_papers = !d.only_custom_papers;
+                // Saved at once, like the custom sheets themselves.
+                self.save_config();
+                Task::none()
+            }
             M::Flag(f) => {
                 let d = &mut self.plot_ui.plot_dialog;
                 match f {

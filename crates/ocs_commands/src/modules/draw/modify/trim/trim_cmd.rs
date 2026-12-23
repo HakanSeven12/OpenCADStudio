@@ -611,19 +611,6 @@ impl crate::command::DragSelection for TrimCommand {
 
 // ══════════════════════════════════════════════════════════════════════════
 
-/// The stretch of a ray or construction line that a pick at `t_click`
-/// removes (#5194): from the nearest cut below it (or `lower`, a ray's base)
-/// to the nearest cut above it. An end that runs to infinity is drawn as far
-/// as the line itself is (1e6 units), so the preview marks only that side.
-fn infinite_removed_span(ts: &[f64], t_click: f64, lower: f64, direction: Vector3) -> (f64, f64) {
-    let reach = 1.0e6 / direction.x.hypot(direction.y).hypot(direction.z).max(1e-12);
-    let below = ts.iter().copied().filter(|&t| t < t_click).fold(lower, f64::max);
-    let above = ts.iter().copied().filter(|&t| t > t_click).fold(f64::INFINITY, f64::min);
-    let low = if below.is_finite() { below } else { above.min(t_click) - reach };
-    let high = if above.is_finite() { above } else { low.max(t_click) + reach };
-    (low, high)
-}
-
 impl TrimCommand {
     fn local_entity_pick(&mut self, handle: Handle, pt: DVec3) -> CmdResult {
         if handle.is_null() {
@@ -683,7 +670,7 @@ impl TrimCommand {
                             | EntityType::Dimension(_)
                     )
                 ) {
-                    return CmdResult::NeedPoint;
+                    return CmdResult::ReportError(crate::t!("That object cannot be trimmed.").into_owned());
                 }
                 let new_entities = if self.shift {
                     // Shift+click swaps to Extend for this pick (#336).
@@ -717,8 +704,10 @@ impl TrimCommand {
                     // document has accepted the edit and assigned handles.
                     self.pending = vec![(handle, new_entities.clone())];
                     CmdResult::Edit(DocumentEdit::ReplaceEntity(handle, new_entities))
+                } else if self.shift {
+                    CmdResult::ReportError(crate::t!("The object meets nothing to extend to.").into_owned())
                 } else {
-                    CmdResult::NeedPoint
+                    CmdResult::ReportError(crate::t!("Nothing crosses the object there.").into_owned())
                 }
             }
         }
@@ -887,7 +876,7 @@ impl TrimCommand {
                     .iter()
                     .find(|e| e.common().handle == handle)
                 {
-                    return vec![WireModel::solid(
+                    return vec![WireModel::solid_f64(
                         "erase_prev".into(),
                         entity_pts(e),
                         TRIM_REMOVE_GRAY,
@@ -915,7 +904,7 @@ impl TrimCommand {
                         self.implied_edges,
                     );
                 }
-                return vec![WireModel::solid(
+                return vec![WireModel::solid_f64(
                     "extend_prev".into(),
                     entity_pts(&ext),
                     WireModel::CYAN,
@@ -960,10 +949,12 @@ impl TrimCommand {
             self.nearby_geos(handle)
         };
         let geos = nearby_geos.as_slice();
-        let entity = self.entity_index.get(&self.all_entities, handle);
+        let Some(entity) = self.entity_index.get(&self.all_entities, handle) else {
+            return vec![];
+        };
 
         let mut hover_wires = match entity {
-            Some(EntityType::Line(l)) => {
+            EntityType::Line(l) => {
                 let ax = l.start.x;
                 let ay = l.start.y;
                 let bx = l.end.x;
@@ -973,9 +964,9 @@ impl TrimCommand {
                     .unwrap_or_else(|| line_seg_ts(ax, ay, bx, by, handle, geos));
                 if ts.is_empty() {
                     if self.quick && (bx - ax).hypot(by - ay) > 1e-9 {
-                        return vec![WireModel::solid(
+                        return vec![WireModel::solid_f64(
                             "trim_delete".into(),
-                            entity_pts(&EntityType::Line(l.clone())),
+                            entity_pts(entity),
                             TRIM_REMOVE_GRAY,
                             false,
                         )];
@@ -991,23 +982,18 @@ impl TrimCommand {
                     0.5
                 };
                 let survivors = trim_line(l, &ts, t_click);
-                let removed_points = trimmed_line_removed_preview(l, &survivors, t_click)
-                    .unwrap_or_else(|| entity_pts(&EntityType::Line(l.clone())));
-                let removed =
-                    WireModel::solid("trim_rm".into(), removed_points, TRIM_REMOVE_GRAY, false);
-                let mut out = vec![removed];
-                for (i, e) in survivors.iter().enumerate() {
-                    let pts = entity_pts(e);
-                    out.push(WireModel::solid(
-                        format!("trim_keep_{i}"),
-                        pts,
-                        WireModel::CYAN,
-                        false,
-                    ));
-                }
-                out
+                trimmed_line_removed_preview(l, &survivors, t_click)
+                    .map(|points| {
+                        vec![WireModel::solid_f64(
+                            "trim_rm_0".into(),
+                            points,
+                            TRIM_REMOVE_GRAY,
+                            false,
+                        )]
+                    })
+                    .unwrap_or_default()
             }
-            Some(EntityType::Arc(a)) => {
+            EntityType::Arc(a) => {
                 let cx = a.center.x;
                 let cy = a.center.y;
                 let a0 = a.start_angle;
@@ -1021,21 +1007,9 @@ impl TrimCommand {
                 let click_angle = (pt.y - cy).atan2(pt.x - cx);
                 let t_click = arc_t(click_angle, a0, a1);
                 let survivors = trim_arc(a, &ts, t_click);
-                let orig_pts = arc_pts(cx, cy, a.radius, a0, a1, a.center.z);
-                let removed = WireModel::solid("trim_rm".into(), orig_pts, TRIM_REMOVE_GRAY, false);
-                let mut out = vec![removed];
-                for (i, e) in survivors.iter().enumerate() {
-                    let pts = entity_pts(e);
-                    out.push(WireModel::solid(
-                        format!("trim_keep_{i}"),
-                        pts,
-                        WireModel::CYAN,
-                        false,
-                    ));
-                }
-                out
+                trim_result_preview(entity, &survivors)
             }
-            Some(EntityType::Circle(c)) => {
+            EntityType::Circle(c) => {
                 let cx = c.center.x;
                 let cy = c.center.y;
                 let ts = hover_cuts
@@ -1050,23 +1024,9 @@ impl TrimCommand {
                 if survivors.is_empty() {
                     return vec![];
                 }
-                let orig_pts = arc_pts(cx, cy, c.radius, 0.0, TAU, c.center.z);
-                let removed = WireModel::solid("trim_rm".into(), orig_pts, TRIM_REMOVE_GRAY, false);
-                let mut out = vec![removed];
-                for (i, e) in survivors.iter().enumerate() {
-                    let pts = entity_pts(e);
-                    out.push(WireModel::solid(
-                        format!("trim_keep_{i}"),
-                        pts,
-                        WireModel::CYAN,
-                        false,
-                    ));
-                }
-                out
+                trim_result_preview(entity, &survivors)
             }
-            Some(EntityType::Ray(r)) => {
-                let bx = r.base_point.x;
-                let by = r.base_point.y;
+            EntityType::Ray(r) => {
                 let curve = ray_curve(r);
                 let ts = hover_cuts
                     .clone()
@@ -1075,24 +1035,10 @@ impl TrimCommand {
                     return vec![];
                 }
                 let t_click = curve.parameter_at([pt.x, pt.y]);
-                let (ta, tb) = infinite_removed_span(&ts, t_click, 0.0, r.direction);
-                let at = |t: f64| {
-                    [
-                        (bx + r.direction.x * t) as f32,
-                        (by + r.direction.y * t) as f32,
-                        (r.base_point.z + r.direction.z * t) as f32,
-                    ]
-                };
-                vec![WireModel::solid(
-                    "trim_rm".into(),
-                    vec![at(ta), at(tb)],
-                    TRIM_REMOVE_GRAY,
-                    false,
-                )]
+                let survivors = trim_ray(r, &ts, t_click);
+                trim_result_preview(entity, &survivors)
             }
-            Some(EntityType::XLine(x)) => {
-                let bx = x.base_point.x;
-                let by = x.base_point.y;
+            EntityType::XLine(x) => {
                 let curve = xline_curve(x);
                 let ts = hover_cuts
                     .clone()
@@ -1101,22 +1047,10 @@ impl TrimCommand {
                     return vec![];
                 }
                 let t_click = curve.parameter_at([pt.x, pt.y]);
-                let (ta, tb) = infinite_removed_span(&ts, t_click, f64::NEG_INFINITY, x.direction);
-                let at = |t: f64| {
-                    [
-                        (bx + x.direction.x * t) as f32,
-                        (by + x.direction.y * t) as f32,
-                        (x.base_point.z + x.direction.z * t) as f32,
-                    ]
-                };
-                vec![WireModel::solid(
-                    "trim_rm".into(),
-                    vec![at(ta), at(tb)],
-                    TRIM_REMOVE_GRAY,
-                    false,
-                )]
+                let survivors = trim_xline(x, &ts, t_click);
+                trim_result_preview(entity, &survivors)
             }
-            Some(EntityType::Ellipse(e)) => {
+            EntityType::Ellipse(e) => {
                 let a = (e.major_axis.x.powi(2) + e.major_axis.y.powi(2)).sqrt();
                 if a < 1e-9 {
                     return vec![];
@@ -1144,22 +1078,12 @@ impl TrimCommand {
                 let t_ell = ellipse_closest_parameter(a, b, xl, yl);
                 let t_click = arc_t(t_ell, t0, t1);
                 let survivors = trim_ellipse(e, &ts, t_click);
-                let orig_pts =
-                    ellipse_pts(e.center.x, e.center.y, a, b, nx, ny, t0, t1, e.center.z);
-                let removed = WireModel::solid("trim_rm".into(), orig_pts, TRIM_REMOVE_GRAY, false);
-                let mut out = vec![removed];
-                for (i, ent) in survivors.iter().enumerate() {
-                    let pts = entity_pts(ent);
-                    out.push(WireModel::solid(
-                        format!("trim_keep_{i}"),
-                        pts,
-                        WireModel::CYAN,
-                        false,
-                    ));
+                if survivors.is_empty() {
+                    return vec![];
                 }
-                out
+                trim_result_preview(entity, &survivors)
             }
-            Some(EntityType::Spline(s)) => {
+            EntityType::Spline(s) => {
                 let ts = hover_cuts
                     .clone()
                     .unwrap_or_else(|| spline_seg_ts(s, handle, geos));
@@ -1172,22 +1096,10 @@ impl TrimCommand {
                         Some(t_to_rel(t_actual, t0, t1))
                     })
                     .unwrap_or(0.5);
-                let orig_pts = spline_pts_wire(s);
-                let removed = WireModel::solid("trim_rm".into(), orig_pts, TRIM_REMOVE_GRAY, false);
                 let survivors = trim_spline(s, &ts, t_click);
-                let mut out = vec![removed];
-                for (i, ent) in survivors.iter().enumerate() {
-                    let pts = entity_pts(ent);
-                    out.push(WireModel::solid(
-                        format!("trim_keep_{i}"),
-                        pts,
-                        WireModel::CYAN,
-                        false,
-                    ));
-                }
-                out
+                trim_result_preview(entity, &survivors)
             }
-            Some(EntityType::Hatch(hatch)) => {
+            EntityType::Hatch(hatch) => {
                 if hatch_is_standalone_circle(hatch) {
                     return hatch
                         .paths
@@ -1219,7 +1131,7 @@ impl TrimCommand {
                 }
                 preview
             }
-            Some(EntityType::LwPolyline(p)) => {
+            EntityType::LwPolyline(p) => {
                 let started = crate::perf::enabled().then(iced::time::Instant::now);
                 let result = if let Some(cuts) = hover_cuts.as_ref() {
                     trim_lwpolyline_with_cuts(p, pt.x, pt.y, cuts)
@@ -1233,22 +1145,7 @@ impl TrimCommand {
                 let Some(survivors) = result else {
                     return vec![];
                 };
-                let orig = WireModel::solid(
-                    "trim_rm".into(),
-                    entity_pts(entity.unwrap()),
-                    TRIM_REMOVE_GRAY,
-                    false,
-                );
-                let mut out = vec![orig];
-                for (i, ent) in survivors.iter().enumerate() {
-                    out.push(WireModel::solid(
-                        format!("trim_keep_{i}"),
-                        entity_pts(ent),
-                        WireModel::CYAN,
-                        false,
-                    ));
-                }
-                out
+                trim_result_preview(entity, &survivors)
             }
             _ => vec![],
         };
@@ -1256,11 +1153,8 @@ impl TrimCommand {
         // Edge: Extend — explain cuts landing on an IMPLIED boundary with a
         // dashed guide from that boundary's drawn end to the cut point (#336).
         if self.implied_edges && !hover_wires.is_empty() {
-            if let (Some(orig), Some(pieces)) = (
-                entity,
-                pick_trim_at(&self.all_entities, geos, handle, pt.x, pt.y),
-            ) {
-                let cuts = piece_cut_points(orig, &pieces);
+            if let Some(pieces) = pick_trim_at(&self.all_entities, geos, handle, pt.x, pt.y) {
+                let cuts = piece_cut_points(entity, &pieces);
                 hover_wires.extend(implied_cut_guides(&self.all_entities, handle, &cuts));
             }
         }

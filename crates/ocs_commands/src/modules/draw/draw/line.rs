@@ -122,6 +122,16 @@ impl LineCommand {
         })
     }
 
+    /// The end of the command: finished once a segment is drawn, cancelled
+    /// before.
+    fn finish(&self) -> CmdResult {
+        if self.points.len() >= 2 {
+            CmdResult::Done
+        } else {
+            CmdResult::Cancel
+        }
+    }
+
     fn line_between(a: DVec3, b: DVec3) -> EntityType {
         EntityType::Line(Line::from_points(
             Vector3::new(a.x, a.y, a.z),
@@ -280,7 +290,7 @@ impl CadCommand for LineCommand {
     }
 
     fn on_enter(&mut self) -> CmdResult {
-        CmdResult::Cancel
+        self.finish()
     }
 
     fn enter_accepts_default_start(&self) -> bool {
@@ -317,7 +327,7 @@ impl CadCommand for LineCommand {
             }
             // eXit: end the command keeping every segment drawn so far
             // (the third LINE keyword of commercial solutions).
-            "X" | "EXIT" => Some(CmdResult::Cancel),
+            "X" | "EXIT" => Some(self.finish()),
             "U" | "UNDO" => {
                 if self.points.len() >= 2 {
                     // Drop the last vertex and revert its committed segment.

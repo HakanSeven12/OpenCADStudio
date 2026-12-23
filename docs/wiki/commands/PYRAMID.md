@@ -20,5 +20,5 @@ ribbon: Model tab › Create panel (primitives drop-down)
 | **Top radius** (`T`) | Gives the pyramid a flat top of this radius. 0 makes a pointed pyramid. |
 
 ## Notes
-- The values you use are remembered as the next defaults.
+- The values you use are remembered as the next defaults. A pyramid is pointed unless you give a top radius with **Top radius** (`T`).
 - The default radius and height in angle brackets use the drawing's length format ([`LUNITS`](LUNITS-System-Variable), [`LUPREC`](LUPREC-System-Variable)). An architectural drawing shows `<1'-6">` where a decimal drawing shows `<18.0000>`.

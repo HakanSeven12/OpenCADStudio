@@ -542,8 +542,10 @@ fn start_view_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opt
                     .push_error(crate::t!("Usage: VIEW SAVE <name>").as_ref());
             } else if name_refused(app, "VIEW", &name) {
             } else {
+                app.push_undo_snapshot(i, "VIEW");
                 let new_view = app.tabs[i].scene.current_as_named_view(&name);
                 app.tabs[i].scene.session.document.views.add_or_replace(new_view);
+                app.tabs[i].dirty = true;
                 app.command_line
                     .push_output(crate::tf!("View '{}' saved.", name).as_ref());
             }
@@ -584,7 +586,9 @@ fn start_view_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opt
                     };
                     view.width = (b.0 - a.0).abs();
                     view.height = (b.1 - a.1).abs();
+                    app.push_undo_snapshot(i, "VIEW");
                     app.tabs[i].scene.session.document.views.add_or_replace(view);
+                    app.tabs[i].dirty = true;
                     app.command_line
                         .push_output(crate::tf!("View '{}' saved.", name).as_ref());
                 }
@@ -599,7 +603,11 @@ fn start_view_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opt
                 app.command_line
                     .push_error(crate::t!("Usage: VIEW DELETE <name>").as_ref());
             } else {
+                if app.tabs[i].scene.session.document.views.get(&name).is_some() {
+                    app.push_undo_snapshot(i, "VIEW");
+                }
                 if let Some(view) = app.tabs[i].scene.session.document.views.remove(&name) {
+                    app.tabs[i].dirty = true;
                     crate::scene::erase_background(
                         &mut app.tabs[i].scene.session.document,
                         view.background_handle,
@@ -1351,6 +1359,18 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 });
 
 /// ── UCS management (inline `UCS <option> …`) ─────────────────────
+/// Store the current UCS inside the undo step that is open, so the change of
+/// the UCS table and of the current UCS are one step. A block editor has its
+/// own way: true asks the caller for [`OpenCADStudio::commit_active_ucs_change`].
+fn keep_ucs_in_open_step(app: &mut OpenCADStudio, i: usize) -> bool {
+    if app.tabs[i].active_block_edit.is_some() {
+        return true;
+    }
+    app.tabs[i].persist_active_ucs();
+    app.tabs[i].sync_ucs_to_scene();
+    false
+}
+
 fn start_ucs_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
     use super::super::helpers::{ucs_rotated_z, ucs_to_wcs, ucs_z_axis};
@@ -1400,6 +1420,7 @@ fn start_ucs_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
             } else if name_refused(app, "UCS", &name) {
             } else {
                 // Save the current active UCS under this name.
+                app.push_undo_snapshot(i, "UCS");
                 let mut ucs = match &app.tabs[i].active_ucs {
                     Some(u) => {
                         let mut saved = u.clone();
@@ -1419,7 +1440,7 @@ fn start_ucs_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
                 app.tabs[i].scene.session.document.ucss.add_or_replace(ucs.clone());
                 app.tabs[i].scene.bump_ucs_epoch();
                 app.tabs[i].active_ucs = Some(ucs);
-                active_changed = true;
+                active_changed = keep_ucs_in_open_step(app, i);
                 app.tabs[i].dirty = true;
                 app.command_line
                     .push_output(crate::tf!("UCS '{}' saved.", name).as_ref());
@@ -1430,8 +1451,14 @@ fn start_ucs_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
             if name.is_empty() {
                 app.command_line
                     .push_error(crate::t!("Usage: UCS DELETE <name>").as_ref());
-            } else if let Some(removed) = app.tabs[i].scene.session.document.ucss.remove(&name)
-            {
+            } else if app.tabs[i].scene.session.document.ucss.get(&name).is_none() {
+                app.command_line
+                    .push_error(crate::tf!("UCS '{}' not found.", name).as_ref());
+            } else {
+                app.push_undo_snapshot(i, "UCS");
+                let Some(removed) = app.tabs[i].scene.session.document.ucss.remove(&name) else {
+                    return Some(app.finish_dispatch(command_text));
+                };
                 app.tabs[i].scene.bump_ucs_epoch();
                 let removed_handle = removed.handle;
                 for entity in app.tabs[i].scene.session.document.entities_mut() {
@@ -1453,14 +1480,11 @@ fn start_ucs_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
                         active.named_ucs_handle = document::Handle::NULL;
                         active.base_ucs_handle = document::Handle::NULL;
                     }
-                    active_changed = true;
+                    active_changed = keep_ucs_in_open_step(app, i);
                 }
                 app.tabs[i].dirty = true;
                 app.command_line
                     .push_output(crate::tf!("UCS '{}' deleted.", name).as_ref());
-            } else {
-                app.command_line
-                    .push_error(crate::tf!("UCS '{}' not found.", name).as_ref());
             }
         }
         "W" | "WORLD" => {
@@ -2780,5 +2804,43 @@ mod tests {
         let doc = &app.tabs[app.active_tab].scene.session.document;
         assert_eq!(doc.dim_styles.get("Standard").unwrap().dimtxt, 5.0);
         assert_eq!(doc.text_styles.get("Standard").unwrap().width_factor, 1.0);
+    }
+
+    /// VIEW and UCS DELETE change the drawing: one undo step each, and the
+    /// drawing has something to save.
+    #[test]
+    fn a_saved_view_and_a_deleted_ucs_are_undo_steps() {
+        let saved = |app: &OpenCADStudio| {
+            let doc = &app.tabs[app.active_tab].scene.session.document;
+            let mut names: Vec<String> = doc.views.iter().map(|view| view.name.clone()).collect();
+            names.extend(doc.ucss.iter().map(|ucs| format!("ucs {}", ucs.name)));
+            names
+        };
+        for (setup, line) in [
+            ("", "VIEW SAVE Plan"),
+            ("", "VIEW WINDOW Detail 0,0 20,10"),
+            ("VIEW SAVE Plan", "VIEW DELETE Plan"),
+            ("", "UCS SAVE Site"),
+            ("UCS SAVE Site", "UCS DELETE Site"),
+        ] {
+            let mut app = OpenCADStudio::new_for_test();
+            app.automation_op(r#"{"op":"new"}"#);
+            if !setup.is_empty() {
+                run(&mut app, setup);
+            }
+            run(&mut app, "LINE 0,0 10,0 ");
+            let before = saved(&app);
+            app.tabs[app.active_tab].dirty = false;
+            run(&mut app, line);
+            let after = saved(&app);
+            assert_ne!(after, before, "{line} changed nothing");
+            assert!(app.tabs[app.active_tab].dirty, "{line}: nothing to save");
+
+            app.undo_active_tab();
+            assert_eq!(saved(&app), before, "{line}: UNDO");
+            assert_eq!(entities(&app), 1, "{line}: UNDO took back the line");
+            app.redo_active_tab();
+            assert_eq!(saved(&app), after, "{line}: REDO");
+        }
     }
 }

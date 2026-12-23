@@ -5,8 +5,10 @@
 //!
 //! Each subassembly takes the shape its own record stores, so stock and
 //! third-party subassemblies are built without the program that made them.
-//! That shape is the one in the assembly: a width or slope a target or a
-//! superelevation would change is not changed here, and [`Note`] says so.
+//! What a target or a superelevation changes in it follows from the shape
+//! and from the parameters stored with it (see [`fitting`]); a subassembly
+//! whose change cannot be told keeps the assembly's shape, and [`Note`]
+//! says so.
 
 use std::hash::{Hash, Hasher};
 use std::num::NonZeroUsize;
@@ -19,19 +21,23 @@ use document::classes::civil::{
 use document::entities::ExtendedEntityData;
 use document::{Document, EntityType, Handle};
 use ocs_corridor::{
-    Assembly, Baseline, BuiltRegion, CurveSpacing, Error, Frequency, Link, Node, Path, PathPiece,
-    PieceKind, Point, Profile, Pvi, Region, Shape,
+    fit::{strip_edges, Face, Reach, Slopes, Step},
+    Assembly, Baseline, BuiltRegion, CurveSpacing, Error, Fit, Frequency, Link, Node, Path,
+    PathPiece, PieceKind, Point, Profile, Pvi, Region, Shape,
 };
+
+use super::corridor_site::Ground;
 
 /// Something a rebuild left out, so its result can differ from the host
 /// application's.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Note {
-    /// The region (baseline, region) has targets, which are not followed.
-    Targets(usize, usize),
-    /// The baseline's alignment is superelevated; slopes stay as in the
-    /// assembly.
-    Superelevation(usize),
+    /// A subassembly of the region (baseline, region, subassembly) has
+    /// targets that are not followed.
+    Targets(usize, usize, u64),
+    /// A subassembly of the region (baseline, region, subassembly) takes
+    /// the alignment's superelevation, which is not applied to it.
+    Superelevation(usize, usize, u64),
     /// The critical stations of the baseline's superelevation cannot be told
     /// and are missing.
     CriticalStations(usize),
@@ -192,6 +198,7 @@ pub fn assembly(document: &Document, handle: u64) -> Result<Assembly, Error> {
                 key: a.subassembly,
                 parent,
                 shape: shape(&stored),
+                fit: None,
             });
         }
         if waiting.len() == before {
@@ -221,11 +228,12 @@ fn frequency(f: &c3d::RegionFrequency) -> Frequency {
     }
 }
 
-/// Where the alignment's superelevation has its critical stations: each is
-/// kept as a distance from the start or the end of the element it names.
-/// `None` when those cannot be told: superelevation this reader does not
-/// know, or elements that are not one piece each (a curve with its spirals).
-fn critical_stations(alignment: &ArchEntityData, path: &Path) -> Option<Vec<f64>> {
+/// The critical stations of the alignment's superelevation with their cross
+/// slopes: each is kept as a distance from the start or the end of the
+/// element it names. `None` when those cannot be told: superelevation this
+/// reader does not know, or elements that are not one piece each (a curve
+/// with its spirals).
+fn superelevation(alignment: &ArchEntityData, path: &Path) -> Option<Vec<(f64, [f64; 8])>> {
     let curves = alignment.alignment_superelevation()?;
     if curves.is_empty() {
         return Some(Vec::new());
@@ -247,10 +255,226 @@ fn critical_stations(alignment: &ArchEntityData, path: &Path) -> Option<Vec<f64>
         out.extend(
             c.stations
                 .iter()
-                .map(|s| s.offset + if s.ending { to } else { from }),
+                .map(|s| (s.offset + if s.ending { to } else { from }, s.slopes)),
         );
     }
     Some(out)
+}
+
+/// The cross slopes in the order a critical station keeps them, as the
+/// subassemblies' `UseSuperelevation` parameter names them.
+const CROSS_SLOPES: [&str; 8] = [
+    "LeftOutsideLane",
+    "LeftInsideLane",
+    "RightOutsideLane",
+    "RightInsideLane",
+    "LeftOutsideShoulder",
+    "LeftInsideShoulder",
+    "RightOutsideShoulder",
+    "RightInsideShoulder",
+];
+
+/// A subassembly's parameters by name.
+struct Parameters(Vec<c3d::Parameter>);
+
+impl Parameters {
+    fn number(&self, name: &str) -> Option<f64> {
+        match self.0.iter().find(|p| p.name == name)?.value {
+            c3d::ParameterValue::Double(v) => Some(v),
+            c3d::ParameterValue::Integer(v) => Some(f64::from(v)),
+            c3d::ParameterValue::Text(_) => None,
+        }
+    }
+
+    /// The name of the choice an integer parameter is set to.
+    fn choice(p: &c3d::Parameter) -> Option<&str> {
+        let c3d::ParameterValue::Integer(v) = p.value else {
+            return None;
+        };
+        p.choices.iter().find(|c| c.2 == v).map(|c| c.0.as_str())
+    }
+
+    /// The cross slope the subassembly takes from the superelevation.
+    fn cross_slope(&self) -> Option<usize> {
+        self.0
+            .iter()
+            .filter(|p| p.name.starts_with("UseSuperelevation"))
+            .find_map(|p| CROSS_SLOPES.iter().position(|n| Some(*n) == Self::choice(p)))
+    }
+
+    /// Whether a slope is set to follow the lanes' (`LO` low side, `LI`).
+    fn follows_lanes(&self) -> bool {
+        self.0
+            .iter()
+            .any(|p| p.name.contains("SlopeMethod") && matches!(Self::choice(p), Some("LO" | "LI")))
+    }
+}
+
+/// `CorteBanDir-7` is `CorteBanDir-`, numbered 7.
+fn numbered(code: &str) -> Option<(&str, u32)> {
+    let stem = code.trim_end_matches(|c: char| c.is_ascii_digit());
+    code[stem.len()..].parse().ok().map(|n| (stem, n))
+}
+
+/// A slope of one gradient up or down to the ground (`BasicSideSlope…`,
+/// `DaylightMaxWidth`): cut and fill slopes within a width.
+fn plain_slopes(p: &Parameters, shape: &Shape, side: f64) -> Option<Vec<Face>> {
+    let (cut, fill) = (p.number("CutSlope")?, p.number("FillSlope")?);
+    let width = p.number("MaxWidth").filter(|w| *w > 0.0)?;
+    if p.number("RoundingOption").is_some_and(|r| r != 0.0) || side == 0.0 {
+        return None;
+    }
+    let hinge = shape.points.first()?.codes.first()?.clone();
+    let face = |up: bool, slope: f64| {
+        let kind = if up { "Cut" } else { "Fill" };
+        let end = format!("Daylight_{kind}");
+        Face {
+            cut: up,
+            start: vec![hinge.clone(), format!("{hinge}_{kind}")],
+            berm: None,
+            slopes: vec![(
+                Step {
+                    run: width,
+                    rise: width * if up { slope } else { -slope },
+                    point: Vec::new(),
+                    link: ["Top", "Daylight", &end, "Datum"].map(String::from).to_vec(),
+                },
+                vec!["Daylight".into(), end],
+                None,
+            )],
+        }
+    };
+    (cut > 0.0 && fill > 0.0).then(|| vec![face(true, cut), face(false, fill)])
+}
+
+/// A berm, then slopes of a height each with a bench between them, up or
+/// down as the assembly draws it (road departments' subassemblies with the
+/// parameters `AlturaTalude_n`, `DeclividadeTalude_n`, `LarguraBanqueta_n`
+/// and `DeclividadeBanqueta_n`; a slope is rise over run).
+fn benched_slopes(p: &Parameters, shape: &Shape, side: f64) -> Option<Vec<Face>> {
+    let (berm, fall) = (p.number("LarguraBerma")?, p.number("DeclividadeBerma")?);
+    let [_, toe, top, bench, last] = &shape.points[..] else {
+        return None;
+    };
+    let cut = top.elevation > toe.elevation;
+    let up = if cut { 1.0 } else { -1.0 };
+    let link = |n: usize| shape.links.get(n).map(|l| l.codes.clone()).unwrap_or_default();
+    // The codes are numbered on from the first point's.
+    let count = numbered(toe.codes.first()?)?.1;
+    let code = |like: &Point, n: usize| -> Option<String> {
+        let (stem, _) = numbered(like.codes.first()?)?;
+        Some(format!("{stem}{}", count + u32::try_from(n).ok()?))
+    };
+    let mut slopes = Vec::new();
+    for n in 1.. {
+        let Some(height) = p.number(&format!("AlturaTalude_{n}")) else {
+            break;
+        };
+        let slope = p.number(&format!("DeclividadeTalude_{n}")).filter(|s| *s > 0.0)?;
+        let run = p.number(&format!("LarguraBanqueta_{n}"))?;
+        let fall = p.number(&format!("DeclividadeBanqueta_{n}"))?;
+        let at = 2 * n - 1;
+        slopes.push((
+            Step {
+                run: height / slope,
+                rise: height * up,
+                point: vec![code(top, at)?],
+                link: link(1),
+            },
+            vec!["Daylight".into(), code(last, at)?],
+            Some(Step {
+                run,
+                rise: run * fall,
+                point: vec![code(bench, at + 1)?],
+                link: link(2),
+            }),
+        ));
+    }
+    let start = shape.points[0].codes.clone();
+    (side != 0.0 && !slopes.is_empty()).then(|| {
+        vec![Face {
+            cut,
+            start,
+            berm: Some(Step {
+                run: berm,
+                rise: berm * fall,
+                point: toe.codes.clone(),
+                link: link(0),
+            }),
+            slopes,
+        }]
+    })
+}
+
+/// What changes a subassembly along the road, and what of it cannot be
+/// followed: (its targets, its superelevation).
+fn fitting(
+    part: &ArchEntityData,
+    shape: &Shape,
+    targets: &[&c3d::RegionTarget],
+    tilt: Option<&[(f64, [f64; 8])]>,
+    ground: &mut Ground<'_>,
+) -> (Option<Fit>, bool, bool) {
+    let p = Parameters(part.subassembly_parameters().unwrap_or_default());
+    let superelevated = tilt.is_none_or(|t| !t.is_empty());
+    let cross = p.cross_slope().filter(|_| superelevated);
+    let mut left_tilt = superelevated && (cross.is_some() || p.follows_lanes());
+    let of = |kind: c3d::TargetKind| {
+        let mut list = targets.iter().filter(move |t| t.kind == kind && !t.objects.is_empty());
+        (list.next().copied(), list.next().is_some())
+    };
+    let ((surface, surfaces), (line, lines)) =
+        (of(c3d::TargetKind::Surface), of(c3d::TargetKind::Offset));
+    if surfaces || lines || of(c3d::TargetKind::Elevation).0.is_some() {
+        return (None, true, left_tilt);
+    }
+    let reach = match line {
+        Some(t) if !t.objects.iter().all(|o| ground.line(*o)) => return (None, true, left_tilt),
+        t => t.map(|t| Reach {
+            lines: t.objects.clone(),
+            // The option the codec names the farthest is the nearest
+            // (measured: of the lines a section crosses, every built
+            // section with it set runs to the nearest).
+            farthest: !t.farthest,
+        }),
+    };
+    let Some(surface) = surface else {
+        if strip_edges(shape).is_none() {
+            return (None, reach.is_some(), left_tilt);
+        }
+        let slope = cross.zip(tilt).map(|(c, t)| Slopes::new(t.iter().map(|(s, v)| (*s, v[c])).collect()));
+        left_tilt &= slope.is_none();
+        let fit = (slope.is_some() || reach.is_some()).then_some(Fit::Strip { slope, reach });
+        return (fit, false, left_tilt);
+    };
+    let on = match surface.objects[..] {
+        [on] if ground.surface(on) => on,
+        _ => return (None, true, left_tilt),
+    };
+    let side = shape.points.last().map_or(0.0, |q| if q.offset < 0.0 { -1.0 } else { 1.0 });
+    let link = p.number("Offset").zip(p.number("Link Slope")).filter(|_| shape.points.len() == 2);
+    if let Some((offset, slope)) = link {
+        let fit = Fit::ToSurface {
+            surface: on,
+            reach,
+            offset,
+            slope,
+        };
+        return (Some(fit), false, left_tilt);
+    }
+    let faces = plain_slopes(&p, shape, side).or_else(|| benched_slopes(&p, shape, side));
+    match faces.filter(|_| reach.is_none()) {
+        Some(faces) => {
+            let fit = Fit::Daylight {
+                surface: on,
+                side,
+                faces,
+                start: shape.points[0].codes.clone(),
+            };
+            (Some(fit), false, left_tilt)
+        }
+        None => (None, true, left_tilt),
+    }
 }
 
 /// Works out the corridor `data` again from its definition.
@@ -259,6 +483,7 @@ pub fn rebuild(document: &Document, data: &ArchEntityData) -> Result<Rebuilt, Er
         .corridor_definition()
         .ok_or_else(|| refuse("the corridor's definition cannot be read"))?;
     let mut out = Rebuilt::default();
+    let mut ground = Ground::new(document);
     for (b, line) in definition.baselines.iter().enumerate() {
         let alignment = civil(document, line.alignment, CivilKind::Alignment)
             .ok_or_else(|| refuse("a baseline's alignment is not in the drawing"))?;
@@ -270,28 +495,40 @@ pub fn rebuild(document: &Document, data: &ArchEntityData) -> Result<Rebuilt, Er
         if !exact {
             out.notes.push(Note::ProfileCurve(b));
         }
-        let critical = critical_stations(alignment, &along);
-        if critical.as_ref().is_none_or(|c| !c.is_empty()) {
-            out.notes.push(Note::Superelevation(b));
-        }
-        if critical.is_none() {
-            out.notes.push(Note::CriticalStations(b));
-        }
-        let critical = critical.unwrap_or_default();
+        let tilt = superelevation(alignment, &along);
         let mut regions = Vec::with_capacity(line.regions.len());
         for (r, region) in line.regions.iter().enumerate() {
-            if !region.targets.is_empty() {
-                out.notes.push(Note::Targets(b, r));
+            let mut assembly = assembly(document, region.assembly)?;
+            for node in &mut assembly.nodes {
+                let Some(part) = civil(document, node.key, CivilKind::Subassembly) else {
+                    continue;
+                };
+                let targets: Vec<_> = region.targets.iter().filter(|t| t.subassembly == node.key).collect();
+                let (fit, target, slope) = fitting(part, &node.shape, &targets, tilt.as_deref(), &mut ground);
+                node.fit = fit;
+                if target {
+                    out.notes.push(Note::Targets(b, r, node.key));
+                }
+                if slope {
+                    out.notes.push(Note::Superelevation(b, r, node.key));
+                }
             }
             let mut extra_stations: Vec<f64> = line.stations.iter().map(|s| s.0).collect();
             if region.frequency.at_superelevation_critical_points {
-                extra_stations.extend(&critical);
+                match &tilt {
+                    Some(t) => extra_stations.extend(t.iter().map(|t| t.0)),
+                    None if !out.notes.contains(&Note::CriticalStations(b)) => {
+                        out.notes.push(Note::CriticalStations(b));
+                    }
+                    None => {}
+                }
             }
+            extra_stations.extend(ground.stations(&along, region));
             regions.push(Region {
                 start: region.start,
                 end: region.end,
                 frequency: frequency(&region.frequency),
-                assembly: assembly(document, region.assembly)?,
+                assembly,
                 extra_stations,
             });
         }
@@ -300,7 +537,7 @@ pub fn rebuild(document: &Document, data: &ArchEntityData) -> Result<Rebuilt, Er
             profile,
             regions,
         };
-        let regions = baseline.build()?;
+        let regions = baseline.build(&ground)?;
         out.baselines.push(RebuiltBaseline { baseline, regions });
     }
     Ok(out)
@@ -379,21 +616,23 @@ fn kept() -> &'static Mutex<lru::LruCache<u64, Vec<Kept>>> {
     KEPT.get_or_init(|| Mutex::new(lru::LruCache::new(NonZeroUsize::new(MOST_KEPT).expect("not zero"))))
 }
 
-fn any(document: &Document, handle: u64) -> Option<&ArchEntityData> {
-    let EntityType::Extended(entity) = document.get_entity(Handle::new(handle))? else {
-        return None;
-    };
-    match &entity.data {
-        ExtendedEntityData::Arch(data) => Some(data),
-        _ => None,
+fn fingerprint(document: &Document, handles: &[u64]) -> Option<u64> {
+    let mut hasher = rustc_hash::FxHasher::default();
+    for h in handles {
+        match document.get_entity(Handle::new(*h))? {
+            EntityType::Extended(entity) => match &entity.data {
+                ExtendedEntityData::Arch(data) => data.raw_dwg_data.as_ref()?.hash(&mut hasher),
+                _ => return None,
+            },
+            other => super::corridor_site::hash_line(other, &mut hasher)?,
+        }
     }
+    Some(hasher.finish())
 }
 
-fn fingerprint<'a>(records: impl IntoIterator<Item = Option<&'a ArchEntityData>>) -> Option<u64> {
+fn record(data: &ArchEntityData) -> Option<u64> {
     let mut hasher = rustc_hash::FxHasher::default();
-    for record in records {
-        record?.raw_dwg_data.as_ref()?.hash(&mut hasher);
-    }
+    data.raw_dwg_data.as_ref()?.hash(&mut hasher);
     Some(hasher.finish())
 }
 
@@ -403,25 +642,31 @@ fn inputs(document: &Document, data: &ArchEntityData) -> Vec<u64> {
         out.extend([b.alignment, b.profile]);
         for region in b.regions {
             out.push(region.assembly);
+            out.extend(region.targets.iter().flat_map(|t| &t.objects));
             let layout = civil(document, region.assembly, CivilKind::Assembly).and_then(|a| a.assembly_layout());
             out.extend(layout.into_iter().flat_map(|l| l.attachments).map(|a| a.subassembly));
         }
     }
     out.sort_unstable();
     out.dedup();
+    // A target since erased is in no fingerprint.
+    out.retain(|h| document.get_entity(Handle::new(*h)).is_some());
     out
 }
 
 /// What the rebuild of the corridor `data` draws, when it was rebuilt with
 /// its alignments, profiles and assemblies as they are now.
 pub fn shown(document: &Document, data: &ArchEntityData) -> Option<Arc<Drawn>> {
+    if data.civil_kind() != Some(CivilKind::Corridor) {
+        return None;
+    }
     let mut kept = kept().lock().ok()?;
     if kept.is_empty() {
         return None;
     }
-    let list = kept.get(&fingerprint([Some(data)])?)?;
+    let list = kept.get(&record(data)?)?;
     list.iter()
-        .find(|k| fingerprint(k.from.iter().map(|h| any(document, *h))) == Some(k.print))
+        .find(|k| fingerprint(document, &k.from) == Some(k.print))
         .map(|k| k.drawn.clone())
 }
 
@@ -448,7 +693,7 @@ pub fn rebuild_drawn(document: &Document, handle: Handle) -> Result<Outcome, Err
         return Err(refuse("the corridor has no region to build"));
     }
     let from = inputs(document, data);
-    let prints = fingerprint([Some(data)]).zip(fingerprint(from.iter().map(|h| any(document, *h))));
+    let prints = record(data).zip(fingerprint(document, &from));
     let (key, print) = prints.ok_or_else(|| refuse("the corridor's records cannot be read"))?;
     let drawn = Arc::new(built.drawn());
     let mut kept = kept().lock().map_err(|_poisoned| refuse("the rebuilt corridors cannot be kept"))?;

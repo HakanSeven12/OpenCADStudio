@@ -29,6 +29,9 @@ pub struct Frequency {
 
 /// Stations closer than this are one.
 const SAME: f64 = 1e-4;
+/// A station this near an end of the region is the end (measured: 0.3 mm
+/// is, 3 mm is not).
+const AT_END: f64 = 1e-3;
 /// More stations than this in one region is a mistyped frequency.
 const MOST: usize = 200_000;
 
@@ -121,7 +124,7 @@ pub fn stations(
     }
     at.extend(extra);
     // The ends are kept as they are, and nothing a hair inside them.
-    at.retain(|s| *s > start + SAME && *s < end - SAME);
+    at.retain(|s| *s > start + AT_END && *s < end - AT_END);
     at.sort_by(f64::total_cmp);
     at.dedup_by(|b, a| *b - *a < SAME);
     at.insert(0, start);

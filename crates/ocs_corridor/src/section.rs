@@ -1,5 +1,7 @@
 //! An assembly and the section it makes at a station.
 
+use crate::fit::{Fit, Scene, Site};
+use crate::path::Placed;
 use crate::{invalid, Error};
 
 /// A point of a shape: where it is from the point the subassembly hangs on.
@@ -27,13 +29,26 @@ pub struct Shape {
 }
 
 /// A subassembly in its assembly: its key (the drawing's handle), what it
-/// hangs on (a node and one of its points; the baseline when `None`) and
-/// its shape.
+/// hangs on (a node and one of its points; the baseline when `None`), its
+/// shape and what changes that from station to station.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Node {
     pub key: u64,
     pub parent: Option<(usize, usize)>,
     pub shape: Shape,
+    pub fit: Option<Fit>,
+}
+
+impl Shape {
+    /// The shape measured from the baseline, hung at `from`.
+    pub(crate) fn moved(&self, from: (f64, f64)) -> Shape {
+        let mut out = self.clone();
+        for p in &mut out.points {
+            p.offset += from.0;
+            p.elevation += from.1;
+        }
+        out
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -88,19 +103,33 @@ impl Assembly {
         Ok(())
     }
 
-    /// The section at `station`, for an assembly [`Assembly::check`] takes.
-    pub fn apply(&self, station: f64) -> Section {
+    /// The section at `station`, for an assembly [`Assembly::check`] takes:
+    /// `at` is where the baseline is and `base` its elevation there.
+    pub fn apply(
+        &self,
+        station: f64,
+        at: Option<&Placed>,
+        base: f64,
+        site: &dyn Site,
+    ) -> Section {
+        let scene = at.map(|at| Scene {
+            site,
+            station,
+            at,
+            base,
+        });
         let mut subassemblies: Vec<Subassembly> = Vec::with_capacity(self.nodes.len());
         for n in &self.nodes {
-            let (x, y) = n.parent.map_or((0.0, 0.0), |(p, at)| {
-                let hung = &subassemblies[p].shape.points[at];
-                (hung.offset, hung.elevation)
+            // What hangs on a point this station lacks is left out too.
+            let from = n.parent.map_or(Some((0.0, 0.0)), |(p, at)| {
+                let hung = subassemblies[p].shape.points.get(at)?;
+                Some((hung.offset, hung.elevation))
             });
-            let mut shape = n.shape.clone();
-            for p in &mut shape.points {
-                p.offset += x;
-                p.elevation += y;
-            }
+            let shape = match (from, &n.fit, &scene) {
+                (None, ..) => Shape::default(),
+                (Some(from), Some(fit), Some(scene)) => fit.apply(&n.shape, from, scene),
+                (Some(from), ..) => n.shape.moved(from),
+            };
             subassemblies.push(Subassembly { key: n.key, shape });
         }
         Section {
@@ -138,21 +167,24 @@ mod tests {
                     key: 1,
                     parent: None,
                     shape: strip(3.5, -0.07),
+                    fit: None,
                 },
                 Node {
                     key: 2,
                     parent: Some((0, 1)),
                     shape: strip(1.0, -0.04),
+                    fit: None,
                 },
                 Node {
                     key: 3,
                     parent: Some((1, 1)),
                     shape: strip(3.0, -1.5),
+                    fit: None,
                 },
             ],
         };
         a.check().unwrap();
-        let end = &a.apply(12.0).subassemblies[2].shape.points[1];
+        let end = &a.apply(12.0, None, 0.0, &crate::Bare).subassemblies[2].shape.points[1];
         assert!((end.offset - 7.5).abs() < 1e-12 && (end.elevation + 1.61).abs() < 1e-12);
     }
 
@@ -162,6 +194,7 @@ mod tests {
             key: 0,
             parent,
             shape,
+            fit: None,
         };
         assert!(Assembly {
             nodes: vec![node(Some((0, 0)), strip(1.0, 0.0))]

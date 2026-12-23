@@ -155,6 +155,41 @@ impl Path {
         })
     }
 
+    /// The station whose square to the path meets `point`, the one nearest
+    /// to it of several. `None` for a point beyond the ends.
+    pub fn station_of(&self, point: [f64; 2]) -> Option<f64> {
+        // Along the path from where it is at `s` to the point.
+        let ahead = |s: f64| {
+            let at = self.at(s)?;
+            let v = [point[0] - at.point[0], point[1] - at.point[1]];
+            let along = v[0] * at.direction[0] + v[1] * at.direction[1];
+            Some((along, v[0].hypot(v[1])))
+        };
+        let mut best: Option<(f64, f64)> = None;
+        for w in self.runs.iter().flat_map(|r| r.stations.windows(2)) {
+            let (mut a, mut b) = (w[0], w[1]);
+            let (Some(from), Some(to)) = (ahead(a), ahead(b)) else {
+                continue;
+            };
+            if from.0 < -1e-6 || to.0 > 1e-6 {
+                continue;
+            }
+            for _ in 0..60 {
+                let m = (a + b) / 2.0;
+                match ahead(m) {
+                    Some((along, _)) if along > 0.0 => a = m,
+                    _ => b = m,
+                }
+            }
+            let s = (a + b) / 2.0;
+            let far = ahead(s)?.1;
+            if best.is_none_or(|(_, f)| far < f) {
+                best = Some((s, far));
+            }
+        }
+        best.map(|(s, _)| s)
+    }
+
     /// The place at `station`; `None` off the path.
     pub fn at(&self, station: f64) -> Option<Placed> {
         if !(self.start() - END_SLACK..=self.end() + END_SLACK).contains(&station) {
@@ -189,10 +224,11 @@ impl Path {
             let reach = 2.0 * (v / 2.0).sin() / full;
             ((v / 2.0 - h).cos() * reach, (v / 2.0 - h).sin() * reach)
         };
+        let past = station - s;
         Some(Placed {
             point: [
-                a[0] + d[0] * along - d[1] * aside,
-                a[1] + d[1] * along + d[0] * aside,
+                a[0] + d[0] * along - d[1] * aside + direction[0] * past,
+                a[1] + d[1] * along + d[0] * aside + direction[1] * past,
             ],
             direction,
         })

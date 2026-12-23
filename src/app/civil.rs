@@ -1908,8 +1908,8 @@ impl OpenCADStudio {
             let mut said: Vec<std::borrow::Cow<'static, str>> = Vec::new();
             for note in notes {
                 let text = match note {
-                    Note::Targets(..) => crate::t!("Its targets are not followed: widths and slopes are the assembly's."),
-                    Note::Superelevation(_) => crate::t!("Its superelevation is not applied."),
+                    Note::Targets(..) => crate::t!("Some of its targets are not followed: those subassemblies keep the assembly's widths and slopes."),
+                    Note::Superelevation(..) => crate::t!("Its superelevation is not applied to some subassemblies."),
                     Note::CriticalStations(_) => crate::t!("The stations of its superelevation cannot be read."),
                     Note::ProfileCurve(_) => crate::t!("A vertical curve of its profile is followed by points."),
                 };

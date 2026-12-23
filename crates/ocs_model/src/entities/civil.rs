@@ -395,7 +395,7 @@ fn is_large(data: &ArchEntityData) -> bool {
     const TIN_VERTEX_BYTES: f64 = 10.4 * 1024.0;
     let (count, bytes, fallback) = match grid_surface(data) {
         Some(g) => (g.columns.iter().map(|c| c.nodes.len()).sum::<usize>(), GRID_NODE_BYTES, 272_000),
-        None => match data.tin_surface() {
+        None => match stored_tin(data) {
             Some(t) => (t.vertices.len(), TIN_VERTEX_BYTES, 256_000),
             None => return false,
         },
@@ -483,7 +483,7 @@ pub fn less_detail_step(data: &ArchEntityData, world_per_pixel: f64) -> f64 {
         let (spacing, zs): (f64, Vec<f64>) = match grid_surface(d) {
             Some(g) => ((g.spacing.x * g.spacing.y).abs().sqrt(), g.columns.iter().flat_map(|c| c.nodes.iter().flatten().copied()).collect()),
             None => {
-                let t = d.tin_surface()?;
+                let t = stored_tin(d)?;
                 let points: Vec<_> = t.vertices.iter().filter(|v| v.flags & 0x80 != 0 && v.flags & 1 == 0).map(|v| v.position).collect();
                 let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
                 for p in &points {
@@ -543,9 +543,18 @@ pub fn reduced_surfaces(doc: &document::Document) -> Vec<(Handle, &ArchEntityDat
         .collect()
 }
 
+/// The mesh a TIN surface's record keeps, found by its mark in the forms
+/// the codec does not read whole.
+fn stored_tin(data: &ArchEntityData) -> Option<TinSurface> {
+    if data.civil_kind() != Some(CivilKind::TinSurface) {
+        return None;
+    }
+    data.tin_surface().or_else(|| super::tin_scan::mesh(data.raw_dwg_data.as_ref()?))
+}
+
 /// A TIN surface's triangulation, or a grid surface's grid as triangles.
 pub fn surface_tin(data: &ArchEntityData) -> Option<TinSurface> {
-    data.tin_surface().or_else(|| grid_surface(data).map(|g| g.to_tin()))
+    stored_tin(data).or_else(|| grid_surface(data).map(|g| g.to_tin()))
 }
 
 /// A drawing point as the surface engine takes it.

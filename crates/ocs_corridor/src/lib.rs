@@ -8,11 +8,13 @@
 //! marked *measured* were compared with corridors the host application built
 //! (`crates/ocs_model/tests/corridor_build.rs` repeats the comparison).
 
+pub mod fit;
 pub mod path;
 pub mod profile;
 pub mod section;
 pub mod stations;
 
+pub use fit::{Bare, Fit, Site};
 pub use path::{Path, PathPiece, PieceKind, Placed};
 pub use profile::{Profile, Pvi};
 pub use section::{Assembly, Link, Node, Point, Section, Shape, Subassembly};
@@ -71,33 +73,44 @@ pub struct FeatureLine {
 
 impl BuiltRegion {
     /// The feature lines: each coded point of each subassembly joined from
-    /// section to section. Points that several subassemblies share make one
-    /// line.
+    /// section to section, broken where a section lacks the code. Points
+    /// that several subassemblies share make one line.
     pub fn feature_lines(&self) -> Vec<FeatureLine> {
-        let Some(first) = self.sections.first() else {
-            return Vec::new();
-        };
         let mut lines: Vec<FeatureLine> = Vec::new();
-        for (n, node) in first.subassemblies.iter().enumerate() {
-            for (i, point) in node.shape.points.iter().enumerate() {
-                if point.codes.is_empty() {
+        let parts = self.sections.first().map_or(0, |s| s.subassemblies.len());
+        for n in 0..parts {
+            // The runs of this subassembly: the code, which of its points
+            // with that code, the last section and the vertices.
+            let mut runs: Vec<(FeatureLine, usize, usize)> = Vec::new();
+            for (at, s) in self.sections.iter().enumerate() {
+                let Some(part) = s.subassemblies.get(n) else {
                     continue;
-                }
-                let points: Vec<[f64; 3]> = self
-                    .sections
-                    .iter()
-                    .filter_map(|s| {
-                        let p = s.subassemblies.get(n)?.shape.points.get(i)?;
-                        Some([s.station, p.offset, p.elevation])
-                    })
-                    .collect();
-                for code in &point.codes {
-                    if !lines.iter().any(|l| l.code == *code && l.points == points) {
-                        lines.push(FeatureLine {
-                            code: code.clone(),
-                            points: points.clone(),
-                        });
+                };
+                let mut seen: Vec<&String> = Vec::new();
+                for p in &part.shape.points {
+                    let vertex = [s.station, p.offset, p.elevation];
+                    for code in &p.codes {
+                        let which = seen.iter().filter(|c| **c == code).count();
+                        seen.push(code);
+                        let open = runs
+                            .iter_mut()
+                            .find(|(l, w, last)| *w == which && last + 1 == at && l.code == *code);
+                        if let Some((line, _, last)) = open {
+                            line.points.push(vertex);
+                            *last = at;
+                        } else {
+                            let line = FeatureLine {
+                                code: code.clone(),
+                                points: vec![vertex],
+                            };
+                            runs.push((line, which, at));
+                        }
                     }
+                }
+            }
+            for (line, ..) in runs {
+                if !lines.contains(&line) {
+                    lines.push(line);
                 }
             }
         }
@@ -106,8 +119,8 @@ impl BuiltRegion {
 }
 
 impl Baseline {
-    /// Builds every region.
-    pub fn build(&self) -> Result<Vec<BuiltRegion>, Error> {
+    /// Builds every region on `site`.
+    pub fn build(&self, site: &dyn Site) -> Result<Vec<BuiltRegion>, Error> {
         self.regions
             .iter()
             .map(|r| {
@@ -120,8 +133,13 @@ impl Baseline {
                     &r.frequency,
                     &r.extra_stations,
                 )?;
-                let sections = at.into_iter().map(|s| r.assembly.apply(s)).collect();
-                Ok(BuiltRegion { sections })
+                let sections = at.into_iter().map(|s| {
+                    let base = self.profile.elevation(s).unwrap_or(0.0);
+                    r.assembly.apply(s, self.path.at(s).as_ref(), base, site)
+                });
+                Ok(BuiltRegion {
+                    sections: sections.collect(),
+                })
             })
             .collect()
     }
@@ -155,6 +173,7 @@ mod tests {
         let node = |parent, points| Node {
             key: 1,
             parent,
+            fit: None,
             shape: Shape {
                 points,
                 ..Shape::default()
@@ -166,10 +185,32 @@ mod tests {
                 node(Some((0, 1)), vec![at(0.0, "ETW"), at(1.0, "EPS")]),
             ],
         };
-        let sections = vec![assembly.apply(0.0), assembly.apply(10.0)];
+        let sections = [0.0, 10.0].map(|s| assembly.apply(s, None, 0.0, &Bare)).to_vec();
         let lines = BuiltRegion { sections }.feature_lines();
         let codes: Vec<&str> = lines.iter().map(|l| l.code.as_str()).collect();
         assert_eq!(codes, ["Crown", "ETW", "EPS"]);
         assert_eq!(lines[2].points, [[0.0, 4.0, 0.0], [10.0, 4.0, 0.0]]);
+    }
+
+    #[test]
+    fn a_feature_line_breaks_where_the_code_is_missing() {
+        let section = |station: f64, code: &str| Section {
+            station,
+            subassemblies: vec![Subassembly {
+                key: 1,
+                shape: Shape {
+                    points: vec![Point {
+                        codes: vec![code.into()],
+                        ..Point::default()
+                    }],
+                    ..Shape::default()
+                },
+            }],
+        };
+        let sections = ["Cut", "Cut", "Fill", "Cut"].iter().zip([0.0, 1.0, 2.0, 3.0]);
+        let sections = sections.map(|(c, s)| section(s, c)).collect();
+        let lines = BuiltRegion { sections }.feature_lines();
+        let runs: Vec<_> = lines.iter().map(|l| (l.code.as_str(), l.points.len())).collect();
+        assert_eq!(runs, [("Cut", 2), ("Fill", 1), ("Cut", 1)]);
     }
 }

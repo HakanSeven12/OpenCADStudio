@@ -13,6 +13,8 @@ pub mod centermark;
 pub mod circle;
 pub mod civil;
 pub mod corridor;
+mod corridor_site;
+mod tin_scan;
 pub mod common;
 pub mod construction;
 pub mod coord_parse;

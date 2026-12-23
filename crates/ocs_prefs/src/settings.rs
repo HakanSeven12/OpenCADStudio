@@ -408,6 +408,9 @@ pub struct UserSettings {
     /// one-line description beside its name (CMDDESCRIPTIONS). Off, the
     /// list shows the names only.
     pub command_descriptions: bool,
+    /// Whether the command line follows the active tab into detached drawing
+    /// windows and hides from the main window while a detached tab is active.
+    pub command_line_follow_active_tab: bool,
     /// Whether the Quad cursor menu exists at all (F12, the status-bar QUAD
     /// field, `SETVAR QUAD`). Off by default: with a target present the quad
     /// takes over the right-click, so existing users keep their habit until
@@ -708,6 +711,11 @@ pub struct UserSettings {
     /// Help › Check for Updates still asks on demand.
     #[serde(default = "default_true")]
     pub check_updates_at_startup: bool,
+    /// A newer release found at startup is downloaded and put in place
+    /// without the notice, where this install takes updates in place; it
+    /// starts with the next launch (#5582).
+    #[serde(default)]
+    pub install_updates_automatically: bool,
     /// The application menu under the logo lists the recent drawings.
     #[serde(default = "default_true")]
     pub app_menu_recent: bool,
@@ -1152,6 +1160,7 @@ impl Default for UserSettings {
             input_search_delay_ms: 300,
             autocomplete: true,
             command_descriptions: true,
+            command_line_follow_active_tab: true,
             // The quad is opt-in in v1 (see the run of `quad_*` fields); when
             // it is on, every trigger except command-launch ships enabled,
             // and the layout matches the commercial default of 6 columns.
@@ -1263,6 +1272,7 @@ impl Default for UserSettings {
             trusted_servers: Vec::new(),
             allow_all_servers: false,
             check_updates_at_startup: true,
+            install_updates_automatically: false,
             app_menu_recent: true,
             start_recent: true,
             start_recent_centre: false,
@@ -1746,6 +1756,7 @@ impl UserSettings {
             M::BackupOnSaveChanged(on) => self.backup_on_save = on,
             M::CheckMissingFontsChanged(on) => self.check_missing_fonts = on,
             M::CheckUpdatesAtStartupChanged(on) => self.check_updates_at_startup = on,
+            M::InstallUpdatesAutomaticallyChanged(on) => self.install_updates_automatically = on,
             M::AppMenuRecentChanged(on) => self.app_menu_recent = on,
             M::StartRecentChanged(on) => self.start_recent = on,
             M::StartRecentCentreChanged(on) => self.start_recent_centre = on,
@@ -1780,5 +1791,23 @@ impl UserSettings {
             other => return Some(other),
         }
         None
+    }
+}
+
+#[cfg(test)]
+mod command_line_follow_tests {
+    use super::UserSettings;
+
+    #[test]
+    fn command_line_follow_active_tab_defaults_true_and_roundtrips() {
+        let from_legacy: UserSettings = serde_json::from_str("{}").expect("empty prefs json");
+        assert!(from_legacy.command_line_follow_active_tab);
+
+        let mut prefs = UserSettings::default();
+        assert!(prefs.command_line_follow_active_tab);
+        prefs.command_line_follow_active_tab = false;
+        let json = serde_json::to_string(&prefs).expect("serialize prefs");
+        let parsed: UserSettings = serde_json::from_str(&json).expect("deserialize prefs");
+        assert!(!parsed.command_line_follow_active_tab);
     }
 }

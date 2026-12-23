@@ -3031,7 +3031,7 @@ fn custom_arrow_from_block_where(
                 return;
             }
             let mut placed = entity.clone();
-            placed.apply_transform(&context.transform);
+            crate::entities::transform::place_entity(&mut placed, &context.transform);
             append_custom_arrow_leaf(doc, &placed, &mut lines, &mut fill);
         },
     );

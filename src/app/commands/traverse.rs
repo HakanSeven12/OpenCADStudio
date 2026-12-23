@@ -136,7 +136,7 @@ fn write_bytes(_path: &std::path::Path, _bytes: &[u8]) -> Result<(), String> {
 fn pick(save: bool, title: String, name: Option<String>, filters: Vec<(String, Vec<&'static str>)>, done: fn(Option<std::path::PathBuf>) -> Message) -> Task<Message> {
     Task::perform(
         async move {
-            let mut d = rfd::AsyncFileDialog::new().set_title(title.as_str());
+            let mut d = crate::sys::FileDialog::new().set_title(title.as_str());
             for (n, ext) in &filters {
                 d = d.add_filter(n.as_str(), ext);
             }

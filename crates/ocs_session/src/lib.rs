@@ -24,6 +24,7 @@ mod groups;
 mod images;
 mod undo_recording;
 mod plot_settings;
+pub use plot_settings::{plot_transparency, StoredPageSetup};
 mod limits;
 mod solid_history;
 mod viewports;
@@ -247,6 +248,10 @@ pub struct UndoRecording {
     /// and designation together.
     pub reference_designations_before: Vec<(Handle, bool)>,
     pub poisoned: bool,
+    /// The undo entry of this recording also puts back the block records, so
+    /// members that a command takes out of a block or adds to it are to be
+    /// recorded one by one.
+    pub structure_kept: bool,
 }
 
 impl UndoRecording {

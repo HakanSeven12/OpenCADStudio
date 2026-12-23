@@ -118,15 +118,20 @@ pub fn unscale_attribute_grip(
     }
 }
 
+/// Whether the reference of `attribute` draws it. One on layer 0 shows on the
+/// layer of the reference, as the members of its block there do, whatever the
+/// state of layer 0; whoever draws the reference answers for that layer.
 pub fn attribute_is_render_visible(
     document: &Document,
     visibility: i16,
     attribute: &document::entities::AttributeEntity,
 ) -> bool {
-    let layer_visible = document
-        .layers
-        .get(&attribute.common.layer)
-        .is_none_or(|layer| !layer.flags.off && !layer.flags.frozen);
+    let layer = attribute.common.layer.as_str();
+    let layer_visible = crate::entities::block_ref::is_effective_layer_zero(layer)
+        || document
+            .layers
+            .get(layer)
+            .is_none_or(|layer| !layer.flags.off && !layer.flags.frozen);
     // ATTMODE controls the ATTRIB's own invisible flag, but the common entity
     // visibility flag still hides the entity independently.
     layer_visible
@@ -793,6 +798,29 @@ mod tests {
             vec!["TAG_VALUE".to_string()],
             "the definition already draws the constant, so the reference adds nothing"
         );
+    }
+
+    /// A title block's attributes on layer 0 stay on the sheet when that layer
+    /// is frozen or turned off, as the rest of the block does.
+    #[test]
+    fn an_attribute_on_layer_0_does_not_follow_that_layer() {
+        let zero = |frozen: bool| {
+            let mut zero = Layer::new("0");
+            (zero.flags.frozen, zero.flags.off) = (frozen, !frozen);
+            zero
+        };
+        for (layer, frozen) in [("0", true), ("0", false), ("sheet|0", true)] {
+            let mut dependent = zero(true);
+            dependent.name = "sheet|0".into();
+            let mut document = document_with_layers(vec![zero(frozen), dependent]);
+            document.header.attribute_visibility = 1;
+            let mut date = attribute("DATE", 1.0, 1.0);
+            date.common.layer = layer.into();
+            let reference = block_with(vec![date]);
+            let policy = BlockScalePolicy::FromInsert;
+            let painted = insert_attribute_entities(&document, &reference, 1.0, None, policy);
+            assert_eq!(painted.len(), 1, "layer {layer}, frozen {frozen}");
+        }
     }
 
     #[test]

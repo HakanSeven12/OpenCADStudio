@@ -22,6 +22,9 @@ const INT_RANGES: &[(&str, i64, i64)] = &[
     ("DIMZIN", 0, 15),
     ("ORTHOMODE", 0, 1),
     ("CMDECHO", 0, 1),
+    ("CHAMMODE", 0, 1),
+    ("TRIMMODE", 0, 1),
+    ("POLYSIDES", 3, 1024),
     ("FILEDIA", 0, 1),
     ("ANGDIR", 0, 1),
     ("MIRRTEXT", 0, 1),
@@ -36,9 +39,12 @@ const INT_RANGES: &[(&str, i64, i64)] = &[
 ];
 
 /// Real variables that refuse zero, and those that refuse anything below zero.
-const NOT_ZERO: &[&str] = &["TEXTSIZE", "HPSCALE"];
-const POSITIVE: &[&str] = &["LTSCALE"];
-const NOT_NEGATIVE: &[&str] = &["DIMSCALE", "DIMASZ", "PLINEWID", "FILLETRAD", "CHAMFERA"];
+const NOT_ZERO: &[&str] = &["TEXTSIZE", "HPSCALE", "OFFSETDIST"];
+const POSITIVE: &[&str] = &["LTSCALE", "CIRCLERAD", "DONUTOD"];
+const NOT_NEGATIVE: &[&str] = &[
+    "DIMSCALE", "DIMASZ", "PLINEWID", "FILLETRAD", "CHAMFERA", "CHAMFERB", "CHAMFERC", "CHAMFERD",
+    "DONUTID",
+];
 
 /// Whether `val` is refused for `key`, whose value is now `current` (None = not known here).
 pub(super) fn refused(key: &str, current: Option<&DxfValue>, val: &DxfValue) -> bool {

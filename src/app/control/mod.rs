@@ -1334,8 +1334,11 @@ impl OpenCADStudio {
         if !offscreen_capture_req && self.tabs[self.active_tab].active_cmd.is_some() {
             self.control.owner = Some((self.tabs[self.active_tab].id, client));
         }
-        if matches!(op, "new" | "activate" | "switch_document" | "dgn_import")
-            && self
+        // A command line may leave another drawing current too (NEW, QNEW).
+        if matches!(
+            op,
+            "new" | "activate" | "switch_document" | "dgn_import" | "run" | "start"
+        ) && self
                 .control
                 .pending
                 .as_ref()
@@ -1556,7 +1559,13 @@ impl OpenCADStudio {
                             }
                             _ => return Err(failure("invalid_space", "Use wcs, ucs or relative")),
                         };
-                        self.feed_command(StepInput::Point(p))
+                        // At an object prompt the point is a pick on the object
+                        // there, as the same coordinate typed.
+                        let typed = format!("*{},{},{}", p.x, p.y, p.z);
+                        match self.coordinate_names_object(i, &typed).then(|| self.typed_object_pick(&typed)) {
+                            Some(Some(task)) => task,
+                            _ => self.feed_command(StepInput::Point(p)),
+                        }
                     }
                     "entity" | "structure" => {
                         let h = handle(req)?;
@@ -1925,8 +1934,8 @@ impl OpenCADStudio {
                             bounds[2].as_f64(),
                             bounds[3].as_f64(),
                         ) {
-                            let p1 = glam::Vec3::new(x0 as f32, y0 as f32, 0.0);
-                            let p2 = glam::Vec3::new(x1 as f32, y1 as f32, 0.0);
+                            let p1 = glam::DVec3::new(x0, y0, 0.0);
+                            let p2 = glam::DVec3::new(x1, y1, 0.0);
                             self.tabs[self.active_tab].scene.zoom_to_window(p1, p2);
                         }
                     }
@@ -8542,6 +8551,8 @@ mod tests {
         use ocs_plugin_api::dialog::{DialogControl, PanelDef};
 
         let mut app = OpenCADStudio::new_for_test();
+        // The panel's button runs a drawing command: refused on the start page.
+        app.tabs[0].is_start = false;
         let panel_id = "cvifc.ifc_h_properties";
         let panel = PanelDef::new(panel_id, "IFC properties")
             .with_control(DialogControl::Number {
@@ -8619,7 +8630,9 @@ mod tests {
                 "control_id": "apply",
             }),
         );
-        assert_eq!(response["ok"], true, "{response}");
+        // The button runs its command; no plugin is loaded here to know it.
+        assert_eq!(response["ok"], false, "{response}");
+        assert!(response.to_string().contains("CVI_IFC_PANEL_APPLY"), "{response}");
         assert_eq!(app.tabs[0].scene.session.document, before);
         assert_eq!(app.tabs[0].history.undo_stack.len(), before_undo);
     }

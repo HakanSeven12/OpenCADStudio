@@ -1472,6 +1472,40 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_hatch
 ));
 
+impl OpenCADStudio {
+    /// HATCHEDIT on a hatch, showing its own pattern, scale, angle and
+    /// appearance. `None` when the object is not a hatch.
+    pub(in crate::app) fn hatchedit_on(
+        &self,
+        i: usize,
+        handle: document::Handle,
+    ) -> Option<crate::modules::draw::draw::hatchedit::HatcheditCommand> {
+        use crate::modules::draw::draw::hatchedit::HatcheditCommand;
+        let scene = &self.tabs[i].scene;
+        let model = scene.models.hatches.get(&handle)?;
+        let document = &scene.session.document;
+        let entity = document.get_entity(handle);
+        let annotative =
+            entity.is_some_and(|entity| crate::scene::annotative::is_annotative(document, entity));
+        let (scale, angle) = match entity {
+            Some(document::EntityType::Hatch(hatch)) => (
+                hatch.pattern_scale as f32,
+                hatch.pattern_angle.to_degrees() as f32,
+            ),
+            _ => (model.scale, model.angle_offset.to_degrees()),
+        };
+        Some(
+            HatcheditCommand::with_handle(handle, model.name.clone(), scale, angle, annotative)
+                .with_appearance(
+                    entity,
+                    document.header.current_entity_color,
+                    document.current_entity_transparency(),
+                )
+                .with_origin(document.hatch_origin()),
+        )
+    }
+}
+
 fn start_hatchedit(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     use crate::modules::draw::draw::hatchedit::HatcheditCommand;
     // Each edit shows the picked hatch's own values: what was typed into the
@@ -1481,34 +1515,7 @@ fn start_hatchedit(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opt
     let sel = app.tabs[i].scene.selected_entities();
     if sel.len() == 1 {
         let (h, _) = sel[0];
-        if let Some(model) = app.tabs[i].scene.models.hatches.get(&h).cloned() {
-            let entity = app.tabs[i].scene.session.document.get_entity(h);
-            let annotative = entity.is_some_and(|entity| {
-                crate::scene::annotative::is_annotative(
-                    &app.tabs[i].scene.session.document,
-                    entity,
-                )
-            });
-            let (scale, angle) = match entity {
-                Some(document::EntityType::Hatch(hatch)) => (
-                    hatch.pattern_scale as f32,
-                    hatch.pattern_angle.to_degrees() as f32,
-                ),
-                _ => (model.scale, model.angle_offset.to_degrees()),
-            };
-            let cmd = HatcheditCommand::with_handle(
-                h,
-                model.name.clone(),
-                scale,
-                angle,
-                annotative,
-            )
-            .with_appearance(
-                entity,
-                app.tabs[i].scene.session.document.header.current_entity_color,
-                app.tabs[i].scene.session.document.current_entity_transparency(),
-            )
-            .with_origin(app.tabs[i].scene.session.document.hatch_origin());
+        if let Some(cmd) = app.hatchedit_on(i, h) {
             app.command_line.push_info(&cmd.prompt());
             app.tabs[i].active_cmd = Some(Box::new(cmd));
         } else {
@@ -1533,6 +1540,36 @@ fn start_hatchedit(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opt
 inventory::submit!(crate::app::commands::AppCommandStart::new(
     &["HATCHEDIT"],
     start_hatchedit
+));
+
+/// A hatch selected beforehand is used at once, as HATCHEDIT does; without
+/// one the command asks for objects.
+fn start_hatch_generate_boundary(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    i: usize,
+) -> Option<Task<Message>> {
+    use crate::modules::draw::draw::hatch_generate_boundary::HatchGenerateBoundaryCommand;
+    let selected = app.tabs[i].scene.selected_entities();
+    let has_hatch = selected
+        .iter()
+        .any(|(_, entity)| matches!(entity, document::EntityType::Hatch(_)));
+    let handles: Vec<document::Handle> = selected.into_iter().map(|(handle, _)| handle).collect();
+    let command = HatchGenerateBoundaryCommand::default();
+    if !has_hatch {
+        app.command_line.push_info(&command.prompt());
+    }
+    app.tabs[i].active_cmd = Some(Box::new(command));
+    let task = app.finish_dispatch(command_text);
+    if !has_hatch {
+        return Some(task);
+    }
+    Some(app.feed_command(crate::command::StepInput::SelectionComplete(handles)))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["HATCHGENERATEBOUNDARY"],
+    start_hatch_generate_boundary
 ));
 
 fn start_gradient(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
@@ -2819,6 +2856,8 @@ fn start_mtext(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<
     );
     let new_cmd =
         MTextCommand::with_defaults(height, style).with_annotative(annotative);
+    // -MTEXT (scripts, LISP) reads its text on the command line.
+    let new_cmd = if app.hatch_ui.hatch_dash_start { new_cmd.with_typed_text() } else { new_cmd };
     app.command_line.push_info(&new_cmd.prompt());
     app.tabs[i].active_cmd = Some(Box::new(new_cmd));
     Some(app.finish_dispatch(command_text))
@@ -3147,7 +3186,7 @@ fn start_section_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) ->
         .and_then(|s| crate::entities::common::parse_length(s))
     {
         Some(v) => return Some(app.solid_section(axis, v)),
-        None => app.command_line.push_info(
+        None => app.command_line.push_error(
             crate::t!(
                 "Usage: SECTION [X|Y|Z] <value>   (cross-sections the selected solid)"
             )
@@ -3228,7 +3267,7 @@ fn start_pyramid_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) ->
         let sides = nums.get(2).map(|s| *s as usize).unwrap_or(4);
         return Some(app.solid_pyramid(nums[0], nums[1], sides));
     }
-    app.command_line.push_info(
+    app.command_line.push_error(
         crate::t!("Usage: PYRAMID <radius> <height> [sides]   (default 4 sides)")
             .as_ref(),
     );
@@ -3257,7 +3296,7 @@ fn start_3dmirror_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -
         Some("Y") => 1,
         Some("Z") => 2,
         _ => {
-            app.command_line.push_info(
+            app.command_line.push_error(
                 crate::t!("Usage: 3DMIRROR [X|Y|Z]   (mirrors the selected solid across that plane)").as_ref(),
             );
             return None;
@@ -3295,7 +3334,7 @@ fn start_3drotate_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -
         .map(f64::to_degrees);
     match angle {
         Some(a) => return Some(app.solid_rotate3d(axis, a)),
-        None => app.command_line.push_info(
+        None => app.command_line.push_error(
             crate::t!("Usage: 3DROTATE [X|Y|Z] <angle>   (rotates the selected solid)")
                 .as_ref(),
         ),
@@ -3341,7 +3380,7 @@ fn start_slice_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> O
                 + glam::DVec3::from_array(normal) * if keep_low { -1.0 } else { 1.0 };
             return Some(app.slice_selected(plane, Some(side)));
         }
-        None => app.command_line.push_info(
+        None => app.command_line.push_error(
             crate::t!(
                 "Usage: SLICE [X|Y|Z] <value> [TOP|BOTTOM]   (cuts the selected solid)"
             )
@@ -4893,7 +4932,7 @@ fn start_3dalign_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) ->
         ];
         return Some(app.solid_align3d(src, dst));
     }
-    app.command_line.push_info(
+    app.command_line.push_error(
         crate::t!("Usage: 3DALIGN <sx1 sy1 sz1 … sx3 sy3 sz3  dx1 dy1 dz1 … dx3 dy3 dz3>  (18 numbers: 3 source then 3 destination points)").as_ref(),
     );
     Some(app.finish_dispatch(command_text))

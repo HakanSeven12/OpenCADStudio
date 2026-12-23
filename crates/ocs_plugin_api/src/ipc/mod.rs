@@ -745,6 +745,24 @@ mod tests {
     }
 
     #[test]
+    fn joining_undo_group_request_tag_is_eighty_two() {
+        use crate::ipc::protocol::PluginRequest;
+        let request = PluginRequest::BeginUndoGroupJoining {
+            label: "Close gap".into(),
+            tab_id: 2,
+            version: 41,
+        };
+        let bytes = bincode::serialize(&request).unwrap();
+        assert_eq!(bytes[0], 82);
+        match bincode::deserialize::<PluginRequest>(&bytes).unwrap() {
+            PluginRequest::BeginUndoGroupJoining { label, tab_id: 2, version: 41 } => {
+                assert_eq!(label, "Close gap");
+            }
+            other => panic!("unexpected: {other:?}"),
+        }
+    }
+
+    #[test]
     fn selection_properties_request_tag_is_eighty_one() {
         use crate::host::{PropertyRow, PropertySection};
         use crate::ipc::protocol::PluginRequest;

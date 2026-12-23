@@ -96,7 +96,10 @@ impl PointCloudAttachCommand {
         let path = PathBuf::from(text);
         // A file that is not there is asked for again.
         if !path.is_file() {
-            return CmdResult::NeedPoint;
+            return CmdResult::ReportError(format!(
+                "{} not found.",
+                crate::entities::underlay::display_path(text)
+            ));
         }
         // The host reads the file off the UI thread; if no scan can be read,
         // it says so and the command ends.

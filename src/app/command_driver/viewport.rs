@@ -595,7 +595,9 @@ impl OpenCADStudio {
                 .parse::<f64>()
                 .map(|p| (0.0..=90.0).contains(&p))
                 .unwrap_or(false),
-            VpOverrideChannel::Lineweight => !value.trim().is_empty(),
+            VpOverrideChannel::Lineweight => {
+                crate::ui::window::attman_dialog::parse_lineweight(value).is_some()
+            }
         };
         if !valid {
             self.command_line.push_error(
@@ -650,17 +652,10 @@ impl OpenCADStudio {
                     )
                 }
                 VpOverrideChannel::Lineweight => {
-                    use document::types::LineWeight;
-                    let line_weight = match value.trim() {
-                        "ByLayer" => LineWeight::ByLayer,
-                        "ByBlock" => LineWeight::ByBlock,
-                        "Default" => LineWeight::Default,
-                        other => other
-                            .trim_end_matches("mm")
-                            .trim()
-                            .parse::<f64>()
-                            .map(|mm| LineWeight::Value((mm * 100.0).round() as i16))
-                            .unwrap_or(LineWeight::ByBlock),
+                    let Some(line_weight) =
+                        crate::ui::window::attman_dialog::parse_lineweight(value)
+                    else {
+                        continue;
                     };
                     self.tabs[i].scene.session.document.set_layer_viewport_override(
                         layer_handle,
@@ -719,7 +714,7 @@ impl OpenCADStudio {
         self.tabs[i].scene.remember_current_view();
         self.tabs[i]
             .scene
-            .zoom_to_window(p1.as_vec3(), p2.as_vec3());
+            .zoom_to_window(p1, p2);
         self.command_line
             .push_output(crate::t!("Zoom Window").as_ref());
     }

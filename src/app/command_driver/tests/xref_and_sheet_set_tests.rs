@@ -890,6 +890,47 @@ mod xref_and_sheet_set_tests {
         assert!((world_width - 5.0).abs() < 1.0e-6, "{world_width}");
     }
 
+    /// IMAGEATTACH says that a file is not there, and attaches it once it is.
+    #[test]
+    fn imageattach_reads_a_file_that_arrives_later() {
+        use base64::Engine as _;
+        let mut app = new_app();
+        let (_path_dir, path) = temp_named("later-pic", "png");
+        let attach = |app: &mut OpenCADStudio| {
+            let task = app.run_command_line(&format!("IMAGEATTACH \"{}\"", path.display()));
+            let _ = app.drive_headless_task(task);
+        };
+        attach(&mut app);
+        let error = app.command_line.last_error.clone().expect("a missing file is refused");
+        assert!(error.contains("not found."), "{error}");
+
+        let png = base64::engine::general_purpose::STANDARD
+            .decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
+            .expect("the fixture is valid base64");
+        std::fs::write(&path, png).expect("the picture is written");
+        attach(&mut app);
+        let out = out_text(&app);
+        assert!(out.contains("Specify insertion point"), "{out}");
+    }
+
+    /// XATTACH and POINTCLOUDATTACH name a file that is not there: no window
+    /// opens on it, and the prompt does not just come back.
+    #[test]
+    fn attaching_a_missing_file_says_so() {
+        let mut app = new_app();
+        let (_path_dir, path) = temp_named("no-such-file", "dwg");
+        for (command, extension) in [("XATTACH", "dwg"), ("XATTACH", "ifc"), ("POINTCLOUDATTACH", "las")] {
+            let path = path.with_extension(extension);
+            app.command_line.last_error = None;
+            let task = app.run_command_line(&format!("{command} \"{}\"", path.display()));
+            let _ = app.drive_headless_task(task);
+            let error = app.command_line.last_error.clone().unwrap_or_default();
+            assert!(error.contains("not found."), "{command} {extension}: {error:?}");
+            assert_eq!(app.active_modal, None, "{command} {extension}");
+            app.tabs[app.active_tab].active_cmd = None;
+        }
+    }
+
     /// A table with a title row merged across both columns. Columns are 20
     /// wide and rows 10 high; the insertion point is the world origin.
     fn merged_title_table(app: &mut OpenCADStudio) -> document::Handle {

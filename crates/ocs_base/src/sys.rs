@@ -777,11 +777,120 @@ pub fn handle_path(h: &rfd::FileHandle) -> std::path::PathBuf {
     std::path::PathBuf::from(h.file_name())
 }
 
+/// Whether this process has a person at a window to answer a file dialog.
+static FILE_DIALOGS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+thread_local! {
+    /// A dialog was asked for while there is nobody to answer it.
+    static FILE_DIALOG_REFUSED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// A session without a window calls this: from now on no file dialog opens,
+/// and each one asked for answers at once as if it was cancelled.
+pub fn disable_file_dialogs() {
+    FILE_DIALOGS.store(false, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether a file dialog was refused on this thread since the last call.
+pub fn take_file_dialog_refused() -> bool {
+    FILE_DIALOG_REFUSED.take()
+}
+
+/// `rfd::AsyncFileDialog`, except in a session without a window, where
+/// nobody can answer it: there every picker returns `None` at once.
+pub struct FileDialog(Option<rfd::AsyncFileDialog>);
+
+impl FileDialog {
+    /// A dialog without a starting folder; see [`file_dialog`].
+    pub fn new() -> Self {
+        let shown = FILE_DIALOGS.load(std::sync::atomic::Ordering::Relaxed);
+        if !shown {
+            FILE_DIALOG_REFUSED.set(true);
+        }
+        Self(shown.then(rfd::AsyncFileDialog::new))
+    }
+
+    pub fn add_filter(self, name: impl Into<String>, extensions: &[impl ToString]) -> Self {
+        Self(self.0.map(|dialog| dialog.add_filter(name, extensions)))
+    }
+
+    pub fn set_directory(self, path: impl AsRef<std::path::Path>) -> Self {
+        Self(self.0.map(|dialog| dialog.set_directory(path)))
+    }
+
+    pub fn set_file_name(self, name: impl Into<String>) -> Self {
+        Self(self.0.map(|dialog| dialog.set_file_name(name)))
+    }
+
+    pub fn set_title(self, title: impl Into<String>) -> Self {
+        Self(self.0.map(|dialog| dialog.set_title(title)))
+    }
+
+    /// Keeps the dialog over `parent`, a tool window that stays above the main one.
+    #[cfg(target_os = "windows")]
+    pub fn set_parent(self, parent: &dyn iced::window::Window) -> Self {
+        Self(self.0.map(|dialog| dialog.set_parent(parent)))
+    }
+
+    pub fn pick_file(self) -> impl std::future::Future<Output = Option<rfd::FileHandle>> {
+        let picked = self.0.map(|dialog| dialog.pick_file());
+        async move { picked?.await }
+    }
+
+    pub fn pick_files(self) -> impl std::future::Future<Output = Option<Vec<rfd::FileHandle>>> {
+        let picked = self.0.map(|dialog| dialog.pick_files());
+        async move { picked?.await }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn pick_folder(self) -> impl std::future::Future<Output = Option<rfd::FileHandle>> {
+        let picked = self.0.map(|dialog| dialog.pick_folder());
+        async move { picked?.await }
+    }
+
+    pub fn save_file(self) -> impl std::future::Future<Output = Option<rfd::FileHandle>> {
+        let picked = self.0.map(|dialog| dialog.save_file());
+        async move { picked?.await }
+    }
+}
+
+impl Default for FileDialog {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// The system's ANSI code page (874 Thai, 1254 Turkish, 932 Japanese, …);
+/// 1252 (Western) off Windows.
+pub fn ansi_code_page() -> u32 {
+    #[cfg(windows)]
+    {
+        // SAFETY: GetACP takes no arguments and only reads the system setting.
+        unsafe { windows_sys::Win32::Globalization::GetACP() }
+    }
+    #[cfg(not(windows))]
+    {
+        1252
+    }
+}
+
+/// The code page a new drawing records ($DWGCODEPAGE): the system's, as a
+/// drawing started on that system gets it. Text in a legacy (non-Unicode)
+/// SHX font is mapped to its shapes through it, so Thai text in a Thai SHX
+/// font needs ANSI_874 (#5521). A system page a drawing cannot record
+/// (UTF-8) gives ANSI_1252.
+pub fn new_drawing_code_page() -> String {
+    match ansi_code_page() {
+        page @ (874 | 932 | 936 | 949 | 950 | 1250..=1258) => format!("ANSI_{page}"),
+        _ => "ANSI_1252".to_string(),
+    }
+}
+
 /// New async file dialog seeded with the last directory a dialog was used in.
 /// All pickers should start from this instead of `rfd::AsyncFileDialog::new()`.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn file_dialog() -> rfd::AsyncFileDialog {
-    let dlg = rfd::AsyncFileDialog::new();
+pub fn file_dialog() -> FileDialog {
+    let dlg = FileDialog::new();
     match crate::config::last_dialog_dir() {
         Some(dir) => dlg.set_directory(dir),
         None => dlg,
@@ -804,8 +913,8 @@ pub fn blocking_file_dialog() -> rfd::FileDialog {
 
 /// Web: no filesystem paths, nothing to remember.
 #[cfg(target_arch = "wasm32")]
-pub fn file_dialog() -> rfd::AsyncFileDialog {
-    rfd::AsyncFileDialog::new()
+pub fn file_dialog() -> FileDialog {
+    FileDialog::new()
 }
 
 // ── FILEDIA and file pickers that keep their file type ───────────────────────

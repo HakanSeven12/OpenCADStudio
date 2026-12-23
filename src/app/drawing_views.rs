@@ -1022,7 +1022,12 @@ fn beyond_plane(breps: &[Brep], origin: DVec3, sight: DVec3) -> Result<Vec<Brep>
 }
 
 /// The geometry of a view of `breps` as `spec` defines it (a section is cut first).
-pub(crate) fn view_geometry(breps: &[Brep], spec: &ViewSpec) -> Result<ViewGeometry, String> {
+/// Once `cancel` says so the work stops, with an error.
+pub(crate) fn view_geometry(
+    breps: &[Brep],
+    spec: &ViewSpec,
+    cancel: &(dyn Fn() -> bool + Sync),
+) -> Result<ViewGeometry, String> {
     let frame = spec.frame;
     let section = spec.kind == ViewKind::Section;
     let shown: Vec<Brep> = if section {
@@ -1034,11 +1039,12 @@ pub(crate) fn view_geometry(breps: &[Brep], spec: &ViewSpec) -> Result<ViewGeome
     // A detail keeps what lies inside its circle (on paper, around its insertion point).
     let window = (spec.kind == ViewKind::Detail).then(|| detail_circle(spec));
     if !shown.is_empty() {
-        let projection = ocs_solid::model::projected_view(
+        let projection = ocs_solid::model::projected_view_cancellable(
             &shown,
             frame.x.to_array(),
             frame.y.to_array(),
             frame.d.to_array(),
+            cancel,
         )?;
         let shift = DVec2::new(spec.anchor.dot(frame.x), spec.anchor.dot(frame.y));
         let add = |curves: &[(r::Curve, [f64; 2])],
@@ -1494,9 +1500,111 @@ fn block_solids(
     }
 }
 
+/// What a view's block holds and the fingerprint of the solids it was drawn from.
+type Contents = Result<(Vec<EntityType>, u64), String>;
+
+/// The block contents of the view `spec` (not a marking) of `solids`. It reads nothing of the
+/// application, so it can run on any thread; once `cancel` says so it stops, with an error.
+fn draw_view(
+    solids: &[(Handle, Brep)],
+    spec: &ViewSpec,
+    cancel: &(dyn Fn() -> bool + Sync),
+) -> Contents {
+    let contents = draw_contents(solids, spec, cancel)?;
+    Ok((contents, fingerprint(solids)))
+}
+
+fn draw_contents(
+    solids: &[(Handle, Brep)],
+    spec: &ViewSpec,
+    cancel: &(dyn Fn() -> bool + Sync),
+) -> Result<Vec<EntityType>, String> {
+    if solids.is_empty() {
+        return Err(crate::t!("the model has no 3D solids to show").into_owned());
+    }
+    let breps: Vec<Brep> = solids.iter().map(|(_, b)| b.clone()).collect();
+    let geometry = view_geometry(&breps, spec, cancel)?;
+    let mut contents = Vec::new();
+    contents.extend(geometry.hatch);
+    contents.extend(geometry.hidden);
+    contents.extend(geometry.visible);
+    if spec.kind == ViewKind::Section {
+        contents.extend(section_label(spec, geometry.extents));
+    }
+    if spec.kind == ViewKind::Detail {
+        if contents.is_empty() {
+            return Err(
+                crate::t!("nothing of the model lies inside the detail circle").into_owned(),
+            );
+        }
+        let (centre, radius) = detail_circle(spec);
+        contents.push(circle(centre, radius, LAYER_ANNOTATION));
+        contents.extend(detail_label(spec));
+    }
+    if contents.is_empty() {
+        return Err(crate::t!("nothing of the model is seen in this view").into_owned());
+    }
+    Ok(contents)
+}
+
+/// A view worked out before it is placed.
+#[derive(Clone, Debug)]
+struct Drawn {
+    spec: ViewSpec,
+    contents: Contents,
+}
+
+/// A placed view drawn again, as it was defined when the update started.
+#[derive(Clone, Debug)]
+struct UpdatedView {
+    handle: Handle,
+    spec: ViewSpec,
+    contents: Contents,
+}
+
+/// An update of the views of a drawing: copies of what they are drawn from.
+struct ViewsUpdate {
+    /// The solids of the views, once for all the views that show the same ones.
+    solids: Vec<(Vec<Handle>, Vec<(Handle, Brep)>)>,
+    /// The views that show the model, each with its place in `solids`.
+    views: Vec<(Handle, ViewSpec, usize)>,
+    /// Draw every view, not only those whose model changed.
+    all: bool,
+}
+
+impl ViewsUpdate {
+    /// The views drawn again. Once `cancel` says so the rest is left out.
+    fn run(self, cancel: &(dyn Fn() -> bool + Sync)) -> Vec<UpdatedView> {
+        let mut out = Vec::new();
+        for (group, (_, solids)) in self.solids.iter().enumerate() {
+            if cancel() {
+                break;
+            }
+            let print = fingerprint(solids);
+            for (handle, spec, _) in self.views.iter().filter(|(.., of)| *of == group) {
+                if cancel() {
+                    break;
+                }
+                if self.all || print != spec.fingerprint {
+                    out.push(UpdatedView {
+                        handle: *handle,
+                        spec: spec.clone(),
+                        contents: draw_contents(solids, spec, cancel).map(|c| (c, print)),
+                    });
+                }
+            }
+        }
+        out
+    }
+}
+
 /// A request an interactive command hands to the application when its input is complete.
 #[derive(Clone, Debug)]
 enum Request {
+    /// The views VIEWUPDATE has drawn again.
+    Update {
+        views: Result<Vec<UpdatedView>, String>,
+    },
     /// The solids picked for a base view, and the layout VIEWBASE was started on.
     Solids {
         picked: Vec<Handle>,
@@ -1530,12 +1638,17 @@ enum Request {
 thread_local! {
     /// The request handed from a command to the application. Per thread: the commands and
     /// their dispatch run on the one UI thread, and tests running side by side keep their own.
-    static PENDING: std::cell::RefCell<Option<Request>> = const { std::cell::RefCell::new(None) };
+    static PENDING: std::cell::RefCell<Option<(Request, Option<Drawn>)>> = const { std::cell::RefCell::new(None) };
 }
 const RUN: &str = "_OCSDRAWVIEWRUN";
 
 fn hand_over(request: Request) -> CmdResult {
-    PENDING.with(|pending| *pending.borrow_mut() = Some(request));
+    hand_over_drawn(request, None)
+}
+
+/// [`hand_over`] with the view the request places, when it is worked out already.
+fn hand_over_drawn(request: Request, drawn: Option<Drawn>) -> CmdResult {
+    PENDING.with(|pending| *pending.borrow_mut() = Some((request, drawn)));
     CmdResult::Dispatch(RUN.to_string())
 }
 
@@ -1729,12 +1842,7 @@ impl OpenCADStudio {
     }
 
     /// The block contents of `spec` drawn from the current model.
-    fn view_contents(
-        &self,
-        i: usize,
-        spec: &ViewSpec,
-        all_views: &[PlacedView],
-    ) -> Result<(Vec<EntityType>, u64), String> {
+    fn view_contents(&self, i: usize, spec: &ViewSpec, all_views: &[PlacedView]) -> Contents {
         if let Some(marked) = spec.kind.marked() {
             let owner = all_views
                 .iter()
@@ -1753,39 +1861,19 @@ impl OpenCADStudio {
             };
             return Ok((marking, 0));
         }
-        let solids = self.model_solids(i, &spec.sources);
-        if solids.is_empty() {
-            return Err(crate::t!("the model has no 3D solids to show").into_owned());
-        }
-        let breps: Vec<Brep> = solids.iter().map(|(_, b)| b.clone()).collect();
-        let geometry = view_geometry(&breps, spec)?;
-        let mut contents = Vec::new();
-        contents.extend(geometry.hatch);
-        contents.extend(geometry.hidden);
-        contents.extend(geometry.visible);
-        if spec.kind == ViewKind::Section {
-            contents.extend(section_label(spec, geometry.extents));
-        }
-        if spec.kind == ViewKind::Detail {
-            if contents.is_empty() {
-                return Err(
-                    crate::t!("nothing of the model lies inside the detail circle").into_owned(),
-                );
-            }
-            let (centre, radius) = detail_circle(spec);
-            contents.push(circle(centre, radius, LAYER_ANNOTATION));
-            contents.extend(detail_label(spec));
-        }
-        if contents.is_empty() {
-            return Err(crate::t!("nothing of the model is seen in this view").into_owned());
-        }
-        Ok((contents, fingerprint(&solids)))
+        draw_view(&self.model_solids(i, &spec.sources), spec, &|| false)
     }
 
-    /// Put a new view on the current layout at paper point `at`; its handle.
-    fn place_view(&mut self, i: usize, mut spec: ViewSpec, at: DVec2) -> Result<Handle, String> {
-        let views = self.placed_views(i);
-        let (contents, print) = self.view_contents(i, &spec, &views)?;
+    /// Put a new view, drawn as `contents`, on the current layout at paper point `at`; its
+    /// handle.
+    fn place_view(
+        &mut self,
+        i: usize,
+        mut spec: ViewSpec,
+        at: DVec2,
+        contents: Contents,
+    ) -> Result<Handle, String> {
+        let (contents, print) = contents?;
         spec.fingerprint = print;
         let stem = match spec.kind {
             ViewKind::Cut => "_OCSCUT",
@@ -1806,14 +1894,21 @@ impl OpenCADStudio {
         Ok(handle)
     }
 
-    /// Draw `view` again from the model. A cutting line also moves with its parent view.
+    /// Put a marking (a cutting line or a detail's circle) on its parent view at `at`.
+    fn place_marking(&mut self, i: usize, spec: ViewSpec, at: DVec2) -> Result<Handle, String> {
+        let contents = self.view_contents(i, &spec, &self.placed_views(i));
+        self.place_view(i, spec, at, contents)
+    }
+
+    /// Replace what `view` shows by `contents`. A cutting line also moves with its parent view.
     fn regenerate_view(
         &mut self,
         i: usize,
         view: &PlacedView,
         all_views: &[PlacedView],
+        contents: Contents,
     ) -> Result<(), String> {
-        let (contents, print) = self.view_contents(i, &view.spec, all_views)?;
+        let (contents, print) = contents?;
         let parent_at = all_views
             .iter()
             .find(|v| v.spec.id == view.spec.parent && !v.spec.kind.is_marking())
@@ -1853,7 +1948,7 @@ impl OpenCADStudio {
     }
 
     fn run_view_request(&mut self, i: usize) -> Task<Message> {
-        let Some(request) = PENDING.with(|pending| pending.borrow_mut().take()) else {
+        let Some((request, drawn)) = PENDING.with(|pending| pending.borrow_mut().take()) else {
             return Task::none();
         };
         match request {
@@ -1862,8 +1957,20 @@ impl OpenCADStudio {
                 let switched = layout.map_or_else(Task::none, |name| self.on_layout_switch(name));
                 Task::batch([switched, self.start_base_view(i, &picked)])
             }
+            Request::Update { views } => {
+                let result = views.and_then(|views| self.apply_views_update(i, views, true));
+                self.report_views_update(result);
+                Task::none()
+            }
             Request::Base { spec, at } => {
                 let label = "VIEWBASE";
+                let again = spec.clone();
+                let contents = match self
+                    .drawn_or_waiting(i, label, &spec, drawn, || Request::Base { spec: again, at })
+                {
+                    Ok(contents) => contents,
+                    Err(waiting) => return waiting,
+                };
                 self.push_undo_snapshot(i, label);
                 self.ensure_view_styles(i);
                 let mut spec = spec;
@@ -1874,7 +1981,7 @@ impl OpenCADStudio {
                     PROJECTION_VARIABLE,
                     projection,
                 );
-                match self.place_view(i, spec.clone(), at) {
+                match self.place_view(i, spec.clone(), at, contents) {
                     Ok(handle) => {
                         self.finish_view_edit(i);
                         self.command_line.push_output(&crate::tf!(
@@ -1903,11 +2010,17 @@ impl OpenCADStudio {
                         .push_error(&crate::t!("VIEWPROJ: no view can be projected that way."));
                     return self.start_viewproj(i, Some(parent));
                 };
+                let contents = match self.drawn_or_waiting(i, "VIEWPROJ", &spec, drawn, || {
+                    Request::Projected { parent, toward, at }
+                }) {
+                    Ok(contents) => contents,
+                    Err(waiting) => return waiting,
+                };
                 self.push_undo_snapshot(i, "VIEWPROJ");
                 self.ensure_view_styles(i);
                 let mut spec = spec;
                 spec.id = self.next_view_id(i);
-                match self.place_view(i, spec, at) {
+                match self.place_view(i, spec, at, contents) {
                     Ok(_) => {
                         self.finish_view_edit(i);
                         self.command_line
@@ -1920,6 +2033,7 @@ impl OpenCADStudio {
                 self.start_viewproj(i, Some(parent))
             }
             Request::Section { parent, a, b, at } => {
+                let picked = at;
                 let views = self.placed_views(i);
                 let Some(parent_view) = views.iter().find(|v| v.handle == parent).cloned() else {
                     self.command_line
@@ -1933,18 +2047,29 @@ impl OpenCADStudio {
                     ));
                     return Task::none();
                 };
+                let contents = match self.drawn_or_waiting(i, "VIEWSECTION", &spec, drawn, || {
+                    Request::Section {
+                        parent,
+                        a,
+                        b,
+                        at: picked,
+                    }
+                }) {
+                    Ok(contents) => contents,
+                    Err(waiting) => return waiting,
+                };
                 self.push_undo_snapshot(i, "VIEWSECTION");
                 self.ensure_view_styles(i);
                 let mut spec = spec;
                 spec.id = self.next_view_id(i);
-                match self.place_view(i, spec.clone(), at) {
+                match self.place_view(i, spec.clone(), at, contents) {
                     Ok(_) => {
                         let mut cut = spec.clone();
                         cut.kind = ViewKind::Cut;
                         cut.section = spec.id;
                         cut.parent = parent_view.spec.id;
                         cut.id = spec.id + 1;
-                        if let Err(error) = self.place_view(i, cut, parent_view.at) {
+                        if let Err(error) = self.place_marking(i, cut, parent_view.at) {
                             self.command_line.push_error(&crate::tf!(
                                 "VIEWSECTION: the cutting line: {}.",
                                 error
@@ -1983,18 +2108,29 @@ impl OpenCADStudio {
                         .push_error(&crate::t!("VIEWDETAIL: the circle must have a size."));
                     return Task::none();
                 };
+                let contents =
+                    match self.drawn_or_waiting(i, "VIEWDETAIL", &spec, drawn, || Request::Detail {
+                        parent,
+                        centre,
+                        radius,
+                        scale,
+                        at,
+                    }) {
+                        Ok(contents) => contents,
+                        Err(waiting) => return waiting,
+                    };
                 self.push_undo_snapshot(i, "VIEWDETAIL");
                 self.ensure_view_styles(i);
                 let mut spec = spec;
                 spec.id = self.next_view_id(i);
-                match self.place_view(i, spec.clone(), at) {
+                match self.place_view(i, spec.clone(), at, contents) {
                     Ok(_) => {
                         let mut mark = spec.clone();
                         mark.kind = ViewKind::Mark;
                         mark.section = spec.id;
                         mark.parent = parent_view.spec.id;
                         mark.id = spec.id + 1;
-                        if let Err(error) = self.place_view(i, mark, parent_view.at) {
+                        if let Err(error) = self.place_marking(i, mark, parent_view.at) {
                             self.command_line.push_error(&crate::tf!(
                                 "VIEWDETAIL: the detail circle: {}.",
                                 error
@@ -2033,35 +2169,55 @@ impl OpenCADStudio {
     /// VIEWUPDATE: draw every drawing view again from the model (`all`), or only the views
     /// whose model changed. The number of views drawn.
     pub(crate) fn update_drawing_views(&mut self, i: usize, all: bool) -> Result<usize, String> {
-        let views = self.placed_views(i);
-        if views.is_empty() {
-            return Ok(0);
-        }
-        // Views of the same solids share one fingerprint.
-        let mut prints: Vec<(&[Handle], u64)> = Vec::new();
-        let mut stale: Vec<PlacedView> = Vec::new();
-        for view in &views {
-            let changed = all
-                || match view.spec.kind {
-                    ViewKind::Cut | ViewKind::Mark => false,
-                    _ => {
-                        let sources = view.spec.sources.as_slice();
-                        let print = match prints.iter().find(|(s, _)| *s == sources) {
-                            Some((_, print)) => *print,
-                            None => {
-                                let print = fingerprint(&self.model_solids(i, sources));
-                                prints.push((sources, print));
-                                print
-                            }
-                        };
-                        print != view.spec.fingerprint
-                    }
-                };
-            if changed {
-                stale.push(view.clone());
+        let views = self.views_update(i, all).run(&|| false);
+        self.apply_views_update(i, views, all)
+    }
+
+    /// What an update of the views of drawing `i` is drawn from.
+    fn views_update(&self, i: usize, all: bool) -> ViewsUpdate {
+        let mut update = ViewsUpdate {
+            solids: Vec::new(),
+            views: Vec::new(),
+            all,
+        };
+        for view in self.placed_views(i) {
+            if view.spec.kind.is_marking() {
+                continue;
             }
+            let sources = &view.spec.sources;
+            let group = match update.solids.iter().position(|(of, _)| of == sources) {
+                Some(group) => group,
+                None => {
+                    let solids = self.model_solids(i, sources);
+                    update.solids.push((sources.clone(), solids));
+                    update.solids.len() - 1
+                }
+            };
+            update.views.push((view.handle, view.spec, group));
         }
-        if stale.is_empty() {
+        update
+    }
+
+    /// Put the views `updated` into drawing `i`, with the cutting lines and marks that go with
+    /// them (`all` of them for VIEWUPDATE). A view that was erased or defined anew since is
+    /// left as it is. The number of views drawn.
+    fn apply_views_update(
+        &mut self,
+        i: usize,
+        updated: Vec<UpdatedView>,
+        all: bool,
+    ) -> Result<usize, String> {
+        let views = self.placed_views(i);
+        let mut contents: Vec<(Handle, Contents)> = updated
+            .into_iter()
+            .filter(|u| {
+                views
+                    .iter()
+                    .any(|v| v.handle == u.handle && v.spec == u.spec)
+            })
+            .map(|u| (u.handle, u.contents))
+            .collect();
+        if views.is_empty() || (contents.is_empty() && !all) {
             return Ok(0);
         }
         self.push_undo_snapshot(i, "VIEWUPDATE");
@@ -2069,8 +2225,10 @@ impl OpenCADStudio {
         let mut count = 0;
         let mut errors = Vec::new();
         // Views first, then the cutting lines and detail marks drawn on them.
-        let mut order: Vec<&PlacedView> =
-            stale.iter().filter(|v| !v.spec.kind.is_marking()).collect();
+        let mut order: Vec<&PlacedView> = views
+            .iter()
+            .filter(|v| contents.iter().any(|(handle, _)| *handle == v.handle))
+            .collect();
         let redrawn: Vec<(ViewKind, u32)> = order
             .iter()
             .filter(|v| matches!(v.spec.kind, ViewKind::Section | ViewKind::Detail))
@@ -2095,7 +2253,14 @@ impl OpenCADStudio {
             .collect();
         order.extend(cuts);
         for view in order {
-            match self.regenerate_view(i, view, &views) {
+            let drawn = match contents
+                .iter()
+                .position(|(handle, _)| *handle == view.handle)
+            {
+                Some(at) => contents.swap_remove(at).1,
+                None => self.view_contents(i, &view.spec, &views),
+            };
+            match self.regenerate_view(i, view, &views, drawn) {
                 Ok(()) => count += 1,
                 Err(error) => errors.push(error),
             }
@@ -2112,20 +2277,20 @@ impl OpenCADStudio {
     /// The switch itself stays cheap: with no edit since the last look, or edits on paper
     /// only, it returns before reading a solid. Only an edit that may touch model space (or
     /// a journal that cannot say) leads to the fingerprint comparison.
-    pub(crate) fn auto_update_drawing_views(&mut self) {
+    pub(crate) fn auto_update_drawing_views(&mut self) -> Task<Message> {
         let i = self.active_tab;
         if self.tabs[i].is_start || !self.in_paper_space(i) {
-            return;
+            return Task::none();
         }
         let tab = &self.tabs[i];
         if let Some((generation, revision, epoch)) = tab.drawing_views_seen {
             if generation == tab.document_generation {
                 if revision == tab.edit_revision {
-                    return;
+                    return Task::none();
                 }
                 if !self.model_changed_since(i, epoch) {
                     self.remember_views_seen(i);
-                    return;
+                    return Task::none();
                 }
             }
         }
@@ -2137,21 +2302,45 @@ impl OpenCADStudio {
         if !on {
             // Views left stale while it was off are compared again once it is on.
             self.tabs[i].drawing_views_seen = None;
-            return;
+            return Task::none();
         }
         if !self.placed_views(i).is_empty() {
-            match self.update_drawing_views(i, false) {
-                Ok(0) => {}
-                Ok(n) => self.command_line.push_output(&crate::tf!(
-                    "VIEWUPDATE: {} view(s) brought up to date with the model.",
-                    n
-                )),
-                Err(error) => self
-                    .command_line
-                    .push_error(&crate::tf!("VIEWUPDATE: {}.", error)),
+            if let Some(started) = self.start_auto_update(i) {
+                return started;
             }
+            let result = self.update_drawing_views(i, false);
+            self.report_auto_update(result);
         }
         self.remember_views_seen(i);
+        Task::none()
+    }
+
+    fn report_auto_update(&mut self, result: Result<usize, String>) {
+        match result {
+            Ok(0) => {}
+            Ok(n) => self.command_line.push_output(&crate::tf!(
+                "VIEWUPDATE: {} view(s) brought up to date with the model.",
+                n
+            )),
+            Err(error) => self
+                .command_line
+                .push_error(&crate::tf!("VIEWUPDATE: {}.", error)),
+        }
+    }
+
+    fn report_views_update(&mut self, result: Result<usize, String>) {
+        match result {
+            Ok(0) => self
+                .command_line
+                .push_output(&crate::t!("VIEWUPDATE: there are no drawing views.")),
+            Ok(n) => self.command_line.push_output(&crate::tf!(
+                "VIEWUPDATE: {} view(s) drawn again from the model.",
+                n
+            )),
+            Err(error) => self
+                .command_line
+                .push_error(&crate::tf!("VIEWUPDATE: {}.", error)),
+        }
     }
 
     /// The edit revision and geometry epoch the drawing views were last compared at.
@@ -3376,18 +3565,11 @@ fn start_viewupdate(
     if app.tabs[i].is_start {
         return Some(Task::none());
     }
-    match app.update_drawing_views(i, true) {
-        Ok(0) => app
-            .command_line
-            .push_output(&crate::t!("VIEWUPDATE: there are no drawing views.")),
-        Ok(n) => app.command_line.push_output(&crate::tf!(
-            "VIEWUPDATE: {} view(s) drawn again from the model.",
-            n
-        )),
-        Err(error) => app
-            .command_line
-            .push_error(&crate::tf!("VIEWUPDATE: {}.", error)),
+    if let Some(waiting) = app.start_views_update(i) {
+        return Some(waiting);
     }
+    let result = app.update_drawing_views(i, true);
+    app.report_views_update(result);
     Some(app.finish_dispatch(command_text))
 }
 
@@ -3449,6 +3631,11 @@ inventory::submit!(crate::app::commands::AppCommandStart::internal(
     &[RUN],
     start_run
 ));
+
+#[path = "drawing_view_jobs.rs"]
+mod jobs;
+pub(in crate::app) use jobs::AutoUpdate;
+pub(crate) use jobs::ViewJob;
 
 #[cfg(test)]
 #[path = "drawing_views_tests.rs"]

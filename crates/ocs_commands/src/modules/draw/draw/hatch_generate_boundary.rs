@@ -88,7 +88,3 @@ impl crate::command::SelectionEntities for HatchGenerateBoundaryCommand {
 inventory::submit!(crate::command::CommandRegistration {
     names: &["HATCHGENERATEBOUNDARY"]
 });
-
-inventory::submit!(crate::command::CommandStart::new(&["HATCHGENERATEBOUNDARY"], || Box::new(
-    HatchGenerateBoundaryCommand::default()
-)));

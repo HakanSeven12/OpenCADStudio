@@ -106,7 +106,21 @@ pub fn boolean(a: &Brep, b: &Brep, op: BooleanOp) -> Result<Option<Brep>, Error>
 pub fn transform(brep: &Brep, matrix: &[[f64; 4]; 4]) -> Result<Brep, Error> {
     let (body, _) = open(brep)?;
     body.transform(matrix)?;
-    record(&body)
+    let moved = record(&body)?;
+    // The kernel reflects a cut torus face onto the other side of its cut.
+    let [x, y, z] = [0, 1, 2].map(|i| [matrix[i][0], matrix[i][1], matrix[i][2]]);
+    let scale = crate::geometry::dot(crate::geometry::cross(x, y), z);
+    if scale >= 0.0 || !brep.faces.iter().any(|face| matches!(face.surface, r::Surface::Torus { .. })) {
+        return Ok(moved);
+    }
+    let Ok(expected) = volume(brep).map(|v| v.abs() * -scale) else { return Ok(moved) };
+    let kept = |part: &Brep| volume(part).is_ok_and(|v| (v.abs() - expected).abs() <= 1e-5 * expected);
+    // Both sides of a cut through the middle have one volume, so the body put
+    // together from its own reflected faces comes first.
+    crate::geometry::reassembled(brep, matrix)
+        .filter(kept)
+        .or_else(|| Some(moved).filter(kept))
+        .ok_or(Error::Argument)
 }
 
 /// The affine taking x, y and z to `x`, `y` and `z` and the origin to `origin`.
@@ -446,6 +460,50 @@ mod tests {
     }
 
     #[test]
+    fn a_mirrored_part_of_a_torus_keeps_its_side_of_the_cut() {
+        let torus = make_torus([0.0; 3], 45.0, 4.0).unwrap();
+        let mirror = affine([-1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [0.0; 3]);
+        for (origin, normal) in [
+            ([0.0, 0.0, 0.0], [0.0, 0.0, 1.0]),
+            ([0.0, 0.0, 0.0], [1.0, 0.0, 0.0]),
+            ([0.0, 0.0, 1.0], [0.0, 0.0, 1.0]),
+            ([7.0, 0.0, 0.0], [1.0, 0.0, 0.0]),
+            ([0.0, 7.0, 0.0], [0.0, 1.0, 0.0]),
+        ] {
+            let (back, front) = slice(&torus, origin, normal).unwrap().unwrap();
+            for part in [back, front] {
+                let turned = transform(&part, &mirror).unwrap();
+                let (before, after) = (volume(&part).unwrap(), volume(&turned).unwrap());
+                assert!((before - after).abs() < 1e-5 * before, "{normal:?}: {before} became {after}");
+                let ((low, high), (new_low, new_high)) = (bounds(&part).unwrap(), bounds(&turned).unwrap());
+                let expected = ([-high[0], low[1], low[2]], [-low[0], high[1], high[2]]);
+                for axis in 0..3 {
+                    assert!((new_low[axis] - expected.0[axis]).abs() < 0.05, "{normal:?}: {new_low:?} {new_high:?}");
+                    assert!((new_high[axis] - expected.1[axis]).abs() < 0.05, "{normal:?}: {new_low:?} {new_high:?}");
+                }
+                assert!(open(&turned).is_ok());
+            }
+        }
+    }
+
+    #[test]
+    fn a_mirrored_rounded_cylinder_keeps_its_round() {
+        let cylinder = make_cylinder([20.0, 0.0, 0.0], 10.0, 20.0).unwrap();
+        let rims: Vec<u32> = (0..cylinder.edges.len() as u32)
+            .filter(|&e| matches!(cylinder.edges[e as usize].curve, r::Curve::Circle { .. }))
+            .collect();
+        assert_eq!(rims.len(), 2);
+        let mirror = affine([-1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [0.0; 3]);
+        for rim in rims {
+            for radius in [0.1, 2.0] {
+                let rounded = fillet(&cylinder, &[rim], radius).unwrap();
+                let (before, after) = (volume(&rounded).unwrap(), volume(&transform(&rounded, &mirror).unwrap()).unwrap());
+                assert!((before - after).abs() < 1e-5 * before, "edge {rim}, {radius}: {before} became {after}");
+            }
+        }
+    }
+
+    #[test]
     fn a_plane_that_misses_a_body_does_not_slice_it() {
         let cylinder = make_cylinder([300.0, 100.0, 0.0], 50.0, 252.0).unwrap();
         let across = std::f64::consts::FRAC_1_SQRT_2;
@@ -471,6 +529,14 @@ mod tests {
         let block = make_box([0.0; 3], [600.0, 400.0, 300.0]).unwrap();
         let hole = make_cylinder([300.0, 200.0, -10.0], 100.0, 320.0).unwrap();
         boolean(&block, &hole, BooleanOp::Subtract).unwrap().unwrap()
+    }
+
+    #[test]
+    fn a_cancelled_projection_ends_with_an_error() {
+        let front = ([1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]);
+        let part = [block_with_hole()];
+        assert!(projected_view_cancellable(&part, front.0, front.1, front.2, &|| true).is_err());
+        assert!(projected_view_cancellable(&part, front.0, front.1, front.2, &|| false).is_ok());
     }
 
     #[test]
@@ -846,16 +912,22 @@ impl solidcore_ops::hlr::Workers for HlrWorkers {
 /// hidden pieces, drawn flat on screen axes `x` and `y` (z = 0). A hidden piece that lies on a
 /// visible one is left out (hidden lines never show through visible ones).
 pub fn projected_view(breps: &[Brep], x: [f64; 3], y: [f64; 3], sight: [f64; 3]) -> Result<ProjectedView, String> {
+    projected_view_cancellable(breps, x, y, sight, &|| false)
+}
+
+/// [`projected_view`], polling `cancel` while it works; when that returns true the call ends
+/// with an error.
+pub fn projected_view_cancellable(breps: &[Brep], x: [f64; 3], y: [f64; 3], sight: [f64; 3], cancel: &(dyn Fn() -> bool + Sync)) -> Result<ProjectedView, String> {
     use solidcore_ops::hlr;
     use solidcore_record::{Seg2, Vec3};
     let v = |a: [f64; 3]| Vec3 { x: a[0], y: a[1], z: a[2] };
     let opts = hlr::Options::default();
-    let defs = breps.iter().map(|brep| hlr::prepare(brep, &opts)).collect::<Result<Vec<_>, _>>().map_err(|e| format!("{e:?}"))?;
+    let defs = breps.iter().map(|brep| hlr::prepare_cancellable(brep, &opts, cancel)).collect::<Result<Vec<_>, _>>().map_err(|e| format!("{e:?}"))?;
     let scene: Vec<hlr::Placement> = (0..defs.len())
         .map(|body| hlr::Placement { body, rotation: [v([1.0, 0.0, 0.0]), v([0.0, 1.0, 0.0]), v([0.0, 0.0, 1.0])], translation: v([0.0; 3]) })
         .collect();
     let view = hlr::View { x: v(x), y: v(y), d: v(sight) };
-    let drawing = hlr::hidden_lines_on(&defs, &scene, &view, &opts, &|| false, &HlrWorkers).map_err(|e| format!("{e:?}"))?;
+    let drawing = hlr::hidden_lines_on(&defs, &scene, &view, &opts, cancel, &HlrWorkers).map_err(|e| format!("{e:?}"))?;
     let flat = |p: solidcore_record::Vec2| [p.x, p.y, 0.0];
     let ends = |n: usize| [vec![0.0; n + 1], vec![1.0; n + 1]].concat();
     let mut out = ProjectedView::default();

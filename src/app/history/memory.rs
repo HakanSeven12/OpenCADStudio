@@ -305,6 +305,7 @@ impl HistoryState {
             budget.retain(&snapshot);
         }
         self.undo_stack.push(snapshot, run.unwrap_or(0));
+        self.undo_changes += 1;
     }
 
     #[cfg(test)]
@@ -317,6 +318,7 @@ impl HistoryState {
 
     pub(in crate::app) fn pop_undo(&mut self) -> Option<HistorySnapshot> {
         let (snapshot, _) = self.undo_stack.pop()?;
+        self.undo_changes += 1;
         if let Some(budget) = &mut self.budget {
             budget.release(&snapshot);
             budget.compact();
@@ -357,6 +359,9 @@ impl HistoryState {
             &mut self.redo_stack
         }
         .pop()?;
+        if undo {
+            self.undo_changes += 1;
+        }
         let overhead = if self.budget.is_some() {
             snapshot.estimated_overhead_bytes()
         } else {
@@ -375,6 +380,9 @@ impl HistoryState {
                 .bytes
                 .saturating_sub(replay.overhead)
                 .saturating_add(replay.snapshot.estimated_overhead_bytes());
+        }
+        if !undo {
+            self.undo_changes += 1;
         }
         if undo {
             &mut self.redo_stack
@@ -397,6 +405,18 @@ impl HistoryState {
         self.command_run_name = None;
     }
 
+    /// Entries made from now on are one step, until
+    /// [`Self::end_undo_group`]. A group that is still open ends here.
+    pub(in crate::app) fn begin_undo_group(&mut self) {
+        self.runs_started += 1;
+        self.undo_group = Some(self.runs_started);
+    }
+
+    /// Whether a group was open.
+    pub(in crate::app) fn end_undo_group(&mut self) -> bool {
+        self.undo_group.take().is_some()
+    }
+
     /// The run of an entry made while `running` is the command that runs:
     /// none when no run is open. With no command running, the run's command
     /// has ended, and so has the run. A command that took
@@ -404,6 +424,9 @@ impl HistoryState {
     /// double-click) starts a run of its own, so two commands never share
     /// one step.
     pub(in crate::app) fn run_for_entry(&mut self, running: Option<&'static str>) -> Option<u64> {
+        if self.undo_group.is_some() {
+            return self.undo_group;
+        }
         let Some(name) = running else {
             self.end_command_run();
             return None;
@@ -426,6 +449,11 @@ impl HistoryState {
         if self.undo_stack.len().saturating_sub(from) < 2 {
             return;
         }
+        // Entries of a group that began before `from` stay in that group.
+        let runs = &self.undo_stack.1;
+        if from > 0 && runs[from] != 0 && runs[from] == runs[from - 1] {
+            return;
+        }
         self.runs_started += 1;
         let run = self.runs_started;
         for entry_run in &mut self.undo_stack.1[from..] {
@@ -443,6 +471,24 @@ impl HistoryState {
             if *below == run && *newest == 0 {
                 *newest = run;
             }
+        }
+    }
+
+    /// The newest undo entry, made in no run, becomes one step with the
+    /// entry under it: it joins that entry's run, or the two get a run of
+    /// their own when the entry under it is a step by itself. A plugin's
+    /// follow-up group joins the change it answers this way (#5445).
+    pub(in crate::app) fn join_entry_below(&mut self) {
+        let next = self.runs_started + 1;
+        if let [.., below, newest] = self.undo_stack.1.as_mut_slice() {
+            if *newest != 0 {
+                return;
+            }
+            if *below == 0 {
+                *below = next;
+                self.runs_started = next;
+            }
+            *newest = *below;
         }
     }
 }
@@ -816,6 +862,35 @@ mod tests {
         assert_eq!(history.undo_stack.entries_in_steps(2, None), 3);
         assert_eq!(history.run_for_entry(None), None, "no command runs");
         assert_eq!(history.command_run, None, "and the run has ended");
+    }
+
+    #[test]
+    fn a_group_is_one_step_across_commands_and_ends_with_the_next_group() {
+        let mut history = HistoryState::default();
+        let entry = |history: &mut HistoryState, running| {
+            let run = history.run_for_entry(running);
+            history.push_undo_in_run(line_entry(), run);
+        };
+        entry(&mut history, None);
+        history.begin_undo_group();
+        history.begin_command_run();
+        entry(&mut history, Some("LINE"));
+        history.end_command_run();
+        entry(&mut history, None);
+        let open = history.undo_group;
+        assert_eq!(history.undo_stack.entries_in_steps(1, open), 1, "still open");
+        history.join_entries_from(2);
+        history.begin_undo_group();
+        entry(&mut history, None);
+        entry(&mut history, None);
+        assert!(history.end_undo_group());
+        assert!(!history.end_undo_group(), "no group is open");
+        entry(&mut history, None);
+        let stack = &history.undo_stack;
+        assert_eq!(stack.entries_in_steps(1, None), 1);
+        assert_eq!(stack.entries_in_steps(2, None), 3, "the second group");
+        assert_eq!(stack.entries_in_steps(3, None), 5, "the first group");
+        assert_eq!(stack.entries_in_steps(4, None), 6);
     }
 
     /// A history with one run of one entry, ended; and the run.

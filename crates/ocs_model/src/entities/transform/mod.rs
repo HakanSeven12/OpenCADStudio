@@ -7,6 +7,8 @@ use glam::DVec3;
 
 mod apply;
 pub use apply::*;
+mod place;
+pub use place::*;
 pub mod stretch_area;
 pub use stretch_area::*;
 pub mod stretch_plan;
@@ -110,7 +112,26 @@ impl WorkingPlane {
             &mut entity,
             &EntityTransform::Affine(self.to_world_transform()),
         );
+        if let EntityType::Dimension(dimension) = &mut entity {
+            self.record_in_dimension(dimension);
+        }
         entity
+    }
+
+    /// Stores the direction of this plane's X axis in a dimension that was
+    /// worked out in it. An ordinate dimension measures along that axis, and
+    /// the text of every dimension reads upright by it. Moving the finished
+    /// dimension does not do this: a rotated one keeps the axis it was drawn
+    /// with.
+    fn record_in_dimension(self, dimension: &mut document::entities::Dimension) {
+        let normal = dimension.base().normal;
+        let (x, y) = ocs_axes((normal.x, normal.y, normal.z));
+        let along = |axis: (f64, f64, f64)| self.x.dot(DVec3::new(axis.0, axis.1, axis.2));
+        // Subtracted, so the world's own axis is 0 and not -0.
+        dimension.base_mut().horizontal_direction = 0.0 - along(y).atan2(along(x));
+        if let document::entities::Dimension::Ordinate(ordinate) = dimension {
+            ordinate.refresh_measurement();
+        }
     }
 }
 
@@ -143,6 +164,65 @@ pub enum EntityTransform {
 #[cfg(test)]
 mod working_plane_tests {
     use super::*;
+
+    fn placed(plane: WorkingPlane, dimension: document::entities::Dimension) -> document::entities::Dimension {
+        let EntityType::Dimension(placed) =
+            plane.place_entity(EntityType::Dimension(Box::new(dimension)))
+        else {
+            panic!("a dimension stays a dimension");
+        };
+        *placed
+    }
+
+    #[test]
+    fn an_ordinate_dimension_measures_from_the_ucs_it_is_drawn_in() {
+        use document::entities::{Dimension, DimensionOrdinate};
+        use document::types::Vector3;
+        let (sin, cos) = 30f64.to_radians().sin_cos();
+        let origin = DVec3::new(100.0, 50.0, 7.0);
+        for plane in [
+            WorkingPlane::new(origin, DVec3::X, DVec3::Y),
+            WorkingPlane::new(origin, DVec3::new(cos, sin, 0.0), DVec3::new(-sin, cos, 0.0)),
+            WorkingPlane::new(origin, DVec3::NEG_X, DVec3::NEG_Y),
+            WorkingPlane::new(origin, DVec3::X, DVec3::Z),
+            WorkingPlane::new(origin, DVec3::new(0.0, cos, sin), DVec3::NEG_X),
+        ] {
+            for (is_x, expected) in [(true, 3.0), (false, 4.0)] {
+                let Dimension::Ordinate(ordinate) = placed(
+                    plane,
+                    Dimension::Ordinate(DimensionOrdinate::new(
+                        Vector3::new(3.0, 4.0, 0.0),
+                        Vector3::new(6.0, 9.0, 0.0),
+                        is_x,
+                    )),
+                ) else {
+                    panic!("an ordinate dimension stays one");
+                };
+                let measured = ordinate.base.actual_measurement;
+                assert!((measured - expected).abs() < 1e-9, "{plane:?}: {measured}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_dimension_records_the_direction_of_its_ucs() {
+        use document::entities::{Dimension, DimensionLinear};
+        use document::types::Vector3;
+        let linear = || {
+            Dimension::Linear(DimensionLinear::new(
+                Vector3::new(0.0, 0.0, 0.0),
+                Vector3::new(10.0, 0.0, 0.0),
+            ))
+        };
+        let world = placed(WorkingPlane::default(), linear());
+        assert_eq!(world.base().horizontal_direction.to_bits(), 0f64.to_bits());
+        let turned = placed(
+            WorkingPlane::new(DVec3::ZERO, DVec3::Y, DVec3::NEG_X),
+            linear(),
+        );
+        let quarter = std::f64::consts::FRAC_PI_2;
+        assert!((turned.base().horizontal_direction + quarter).abs() < 1e-12);
+    }
 
     #[test]
     fn translated_and_rotated_frame_round_trips_points_and_vectors() {

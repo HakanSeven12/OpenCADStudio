@@ -520,7 +520,7 @@ impl PlineCommand {
         match self.sub {
             Sub::WidthStart { half } => {
                 if value < 0.0 {
-                    return None;
+                    return crate::command::refuse_value("Value must be positive.");
                 }
                 let start = if half { value * 2.0 } else { value };
                 self.sub = Sub::WidthEnd { half, start };
@@ -528,7 +528,7 @@ impl PlineCommand {
             }
             Sub::WidthEnd { half, start } => {
                 if value < 0.0 {
-                    return None;
+                    return crate::command::refuse_value("Value must be positive.");
                 }
                 let end = if half { value * 2.0 } else { value };
                 self.cur_width = (start, end);
@@ -538,7 +538,7 @@ impl PlineCommand {
             }
             Sub::Length => {
                 if value.abs() < 1e-9 {
-                    return None;
+                    return crate::command::refuse_value("Value must be nonzero.");
                 }
                 let e = a + self.tangent2() * value;
                 Some(self.push_segment(e, z, 0.0))
@@ -546,14 +546,14 @@ impl PlineCommand {
             Sub::ArcAngle => {
                 let angle = value.to_radians();
                 if angle.abs() < 1e-9 || angle.abs() >= std::f64::consts::TAU {
-                    return None;
+                    return Some(CmdResult::ReportError("*Invalid*".into()));
                 }
                 self.sub = Sub::ArcAngleEnd { angle };
                 Some(CmdResult::NeedPoint)
             }
             Sub::ArcAngleRadius { angle } => {
                 if value <= 0.0 {
-                    return None;
+                    return crate::command::refuse_value("Value must be positive and nonzero.");
                 }
                 self.sub = Sub::ArcAngleRadiusDir { angle, r: value };
                 Some(CmdResult::NeedPoint)
@@ -573,7 +573,7 @@ impl PlineCommand {
             }
             Sub::ArcRadius => {
                 if value <= 0.0 {
-                    return None;
+                    return crate::command::refuse_value("Value must be positive and nonzero.");
                 }
                 self.sub = Sub::ArcRadiusEnd { r: value };
                 Some(CmdResult::NeedPoint)
@@ -1156,7 +1156,10 @@ impl CadCommand for PlineCommand {
         if let Some(first) = self.vertices.first() {
             let enough = self.vertices.len() >= 3
                 || (self.vertices.len() == 2 && matches!(self.mode, SegMode::Arc));
-            let d2 = (pt.x - first.x).powi(2) + (pt.y - first.y).powi(2);
+            // Compared in the UCS plane: on an upright UCS a vertex can stand
+            // straight above the first one in the world.
+            let apart = self.plane.vector_to_local(pt - *first).truncate();
+            let d2 = apart.length_squared();
             if enough && d2 < 1e-12 {
                 self.widths[last_idx] = self.cur_width;
                 return self.sync_live(true, true);
@@ -1490,6 +1493,23 @@ mod tests {
             .expect("polyline with vertices should have a preview");
 
         assert_eq!(preview.points, vec![[10.0, 5.0, 0.0], [15.0, 5.0, 0.0]]);
+    }
+
+    #[test]
+    fn a_vertex_above_the_first_one_does_not_close_an_upright_polyline() {
+        let mut command = PlineCommand::new();
+        command.set_working_plane(WorkingPlane::new(DVec3::ZERO, DVec3::X, DVec3::Z));
+        for (x, z) in [(0.0, 0.0), (10.0, 0.0), (10.0, 5.0), (0.0, 5.0)] {
+            command.on_point(DVec3::new(x, 0.0, z));
+        }
+        assert_eq!(command.vertices.len(), 4);
+        // Back on the first vertex it does close.
+        assert!(matches!(
+            command.on_point(DVec3::ZERO),
+            CmdResult::Edit(DocumentEdit::UpdateLiveEntity { finish: true, .. })
+                | CmdResult::Edit(DocumentEdit::CommitLiveEntity(_))
+                | CmdResult::Edit(DocumentEdit::CommitAndExit(_))
+        ));
     }
 
     #[test]

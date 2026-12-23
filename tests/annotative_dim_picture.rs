@@ -8,8 +8,9 @@ use document::types::Vector3;
 use document::Handle;
 use OpenCADStudio::scene::{annotative, Scene};
 
-/// A dimension whose picture holds only a line no dimension would draw, so
-/// finding the line means the picture was drawn.
+/// A dimension whose picture holds only a line no dimension would draw, by its
+/// own points (a picture that lies elsewhere is left out), so finding the line
+/// means the picture was drawn.
 fn scene_with_pictured_dimension() -> (Scene, Handle) {
     let mut scene = Scene::new();
     let block = scene.session.document.allocate_handle();
@@ -17,8 +18,8 @@ fn scene_with_pictured_dimension() -> (Scene, Handle) {
     record.handle = block;
     scene.session.document.block_records.add(record).unwrap();
     let mut line = EntityType::Line(Line::from_points(
-        Vector3::new(500.0, 500.0, 0.0),
-        Vector3::new(600.0, 700.0, 0.0),
+        Vector3::new(10.0, 10.0, 0.0),
+        Vector3::new(110.0, 60.0, 0.0),
     ));
     line.common_mut().owner_handle = block;
     scene.add_entity(line);
@@ -47,10 +48,10 @@ fn draws_picture(scene: &Scene) -> bool {
         (0..wire.points.len().saturating_sub(1)).any(|index| {
             let a = wire.point_world(index, 1.0);
             let b = wire.point_world(index + 1, 1.0);
-            (a.x - 500.0).abs() < 1e-3
-                && (a.y - 500.0).abs() < 1e-3
-                && (b.x - 600.0).abs() < 1e-3
-                && (b.y - 700.0).abs() < 1e-3
+            (a.x - 10.0).abs() < 1e-3
+                && (a.y - 10.0).abs() < 1e-3
+                && (b.x - 110.0).abs() < 1e-3
+                && (b.y - 60.0).abs() < 1e-3
         })
     })
 }

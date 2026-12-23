@@ -566,7 +566,9 @@ impl KeywordCommand {
     }
 }
 
-fn match_cmd_option<'a>(
+/// The option a typed word means: its keyword or label in full, or a start of
+/// one that no other option shares.
+pub fn match_cmd_option<'a>(
     options: &'a [(&'static str, &'static str, Option<&'static str>)],
     text: &str,
 ) -> Option<&'a (&'static str, &'static str, Option<&'static str>)> {
@@ -643,7 +645,9 @@ impl CadCommand for KeywordCommand {
                     .map_or(t, |(_, keyword)| keyword);
                 let Some((_, keyword, value_prompt)) = match_cmd_option(&self.options, t) else {
                     // Unknown verb — keep prompting rather than dispatch garbage.
-                    return Some(CmdResult::NeedPoint);
+                    return Some(CmdResult::ReportError(
+                        crate::t!("Invalid option keyword.").into_owned(),
+                    ));
                 };
                 match value_prompt {
                     Some(vp) => {
@@ -1418,6 +1422,8 @@ pub struct SelectThenKeywordCommand {
     gathering: bool,
     selected: Vec<Handle>,
     pending: Option<(&'static str, &'static str)>,
+    /// Short keys standing for a keyword, as in [`KeywordCommand`].
+    aliases: &'static [(&'static str, &'static str)],
 }
 
 impl SelectThenKeywordCommand {
@@ -1434,7 +1440,14 @@ impl SelectThenKeywordCommand {
             gathering: !has_selection,
             selected: Vec::new(),
             pending: None,
+            aliases: &[],
         }
+    }
+
+    /// Accept short keys for keywords, as `(key, keyword)` pairs.
+    pub fn with_aliases(mut self, aliases: &'static [(&'static str, &'static str)]) -> Self {
+        self.aliases = aliases;
+        self
     }
 }
 
@@ -1499,10 +1512,17 @@ impl CadCommand for SelectThenKeywordCommand {
                 }
             }
             None => {
+                let t = self
+                    .aliases
+                    .iter()
+                    .find(|(key, _)| key.eq_ignore_ascii_case(t))
+                    .map_or(t, |(_, keyword)| keyword);
                 let Some((_, keyword, value_prompt)) = match_cmd_option(&self.options, t) else {
                     // Unknown verb — consumed, keep prompting (`None` would
                     // feed the same text to the command a second time).
-                    return Some(CmdResult::NeedPoint);
+                    return Some(CmdResult::ReportError(
+                        crate::t!("Invalid option keyword.").into_owned(),
+                    ));
                 };
                 match value_prompt {
                     Some(vp) => {
@@ -1573,6 +1593,18 @@ impl SelectThenValueCommand {
     }
 }
 
+impl SelectThenValueCommand {
+    /// A set gathered here goes with the line; one that was selected before
+    /// stays as it is.
+    fn run(&mut self, line: String) -> CmdResult {
+        if self.selected.is_empty() {
+            CmdResult::Dispatch(line)
+        } else {
+            CmdResult::Relaunch(line, std::mem::take(&mut self.selected))
+        }
+    }
+}
+
 impl CadCommand for SelectThenValueCommand {
     fn name(&self) -> &'static str {
         self.name
@@ -1602,7 +1634,7 @@ impl CadCommand for SelectThenValueCommand {
         if t.is_empty() {
             return None;
         }
-        Some(CmdResult::Dispatch(format!("{} {t}", self.name)))
+        Some(self.run(format!("{} {t}", self.name)))
     }
 
     fn on_point(&mut self, _pt: DVec3) -> CmdResult {
@@ -1618,7 +1650,7 @@ impl CadCommand for SelectThenValueCommand {
             return CmdResult::NeedPoint;
         }
         // Value step, nothing typed: the no-argument form (optional value).
-        CmdResult::Dispatch(format!("{} ", self.name))
+        self.run(format!("{} ", self.name))
     }
 
     fn selection_gathering(&self) -> Option<&dyn crate::command::SelectionGathering> {
@@ -2263,6 +2295,18 @@ pub fn point_rejection_line(command: &dyn CadCommand) -> String {
             crate::t!("Point or option keyword required.").into_owned()
         }
     })
+}
+
+/// The answer to a typed value the step read but cannot use (a radius of 0):
+/// `reason` is printed and the prompt stays.
+pub fn refuse_value(reason: &str) -> Option<CmdResult> {
+    Some(CmdResult::ReportError(crate::t!(reason).into_owned()))
+}
+
+/// The answer to a typed count outside `min..=max`; the prompt stays.
+pub fn refuse_count(min: u32, max: u32) -> Option<CmdResult> {
+    let reason = crate::tf!("Requires an integer between {min} and {max}.", min = min, max = max);
+    Some(CmdResult::ReportError(reason.into_owned()))
 }
 
 /// The per-viewport layer override channel VPLAYER writes.
@@ -2990,6 +3034,18 @@ pub trait PointStepDetails {
     /// of the selection window. Object snap still applies. Default `false`.
     fn picks_base_point(&self) -> bool {
         false
+    }
+    /// The step asks for a displacement: a typed `x,y` is a vector along the
+    /// UCS axes, which neither the UCS origin nor ELEVATION is added to.
+    /// Default `false`.
+    fn takes_displacement(&self) -> bool {
+        false
+    }
+    /// The first point of the edit, where Enter at the second one takes its
+    /// coordinates as the displacement. The host reads them in the UCS and
+    /// feeds the second point. Default `None`.
+    fn first_point_as_displacement(&self) -> Option<DVec3> {
+        None
     }
     /// The step picks the opposite corner of an axis-aligned rectangle
     /// (REVCLOUD Rectangular): Ortho/Polar would pin it to an axis through

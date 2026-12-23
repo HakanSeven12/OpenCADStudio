@@ -198,6 +198,8 @@ pub(super) struct DocumentTab {
     /// views were last compared with the model, so opening a layout repeats no work while
     /// nothing in model space has changed.
     pub(super) drawing_views_seen: Option<(u64, u64, u64)>,
+    /// The update of the drawing views that runs in the background since a layout opened.
+    pub(super) drawing_views_update: Option<super::drawing_views::AutoUpdate>,
     /// A whole document replaced this tab's content (file open, template new,
     /// system open) and native plugins have not been told yet: the
     /// message boundary (`OpenCADStudio::notify_plugins_document_opened`,
@@ -312,6 +314,15 @@ pub(super) struct DocumentTab {
     /// in between, so the sets degrade to empty.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub(super) plugin_dirty_epoch: u64,
+    /// The undo stack as each of the last few `DocumentChangedDelta`
+    /// notifications found it: (version, `undo_changes`, a step still
+    /// pending). A plugin's follow-up group names the version it answers
+    /// and joins that change's step while nothing came between (#5445).
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    pub(super) plugin_undo_marks: std::collections::VecDeque<(u64, u64, bool)>,
+    /// The mark the open plugin group joins at its end, if it asked to.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    pub(super) plugin_group_join: Option<(u64, bool)>,
     /// The active custom-grip drag, if any (at most one; rides the same
     /// drag/active-command lifecycle as built-in grip drags).
     #[cfg(not(target_arch = "wasm32"))]
@@ -526,6 +537,19 @@ impl DocumentTab {
         }
     }
 
+    /// The block whose objects a pick can reach: the block being edited, the
+    /// sheet of the current layout, or model space (also through a viewport).
+    pub(super) fn edited_space(&self) -> document::Handle {
+        let session = &self.scene.session;
+        if self.active_block_edit_session().is_none()
+            && session.active_viewport.is_none()
+            && session.current_layout != "Model"
+        {
+            return self.scene.current_layout_block_handle();
+        }
+        self.current_parametric_scope().owner_handle(&session.document)
+    }
+
     /// Record one entity a plugin write touched (API v13 dirty regions).
     /// `epoch_before` is the geometry epoch before that write.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
@@ -604,6 +628,16 @@ impl DocumentTab {
         snapshot: Option<ocs_plugin_api::host::DocumentDeltaSnapshot>,
         snapshot_failed: bool,
     ) -> crate::plugin::v4_support::DocumentBoundary {
+        // Both publishers send the geometry epoch as the boundary's version.
+        // ponytail: the last 8 boundaries; a later answer stays its own step.
+        if self.plugin_undo_marks.len() == 8 {
+            self.plugin_undo_marks.pop_front();
+        }
+        self.plugin_undo_marks.push_back((
+            self.scene.epochs.geometry_epoch,
+            self.history.undo_changes,
+            self.history.pending.is_some(),
+        ));
         // The journal anchor must be captured BEFORE the drain resets it:
         // these are the changes since the last published boundary.
         let anchor = self.plugin_dirty_epoch;
@@ -1026,6 +1060,7 @@ impl DocumentTab {
             edit_revision: 0,
             document_generation: 0,
             drawing_views_seen: None,
+            drawing_views_update: None,
             document_opened_pending: true,
             prev_selection: Vec::new(),
             tab_title: format!("Drawing{}", n),
@@ -1065,6 +1100,8 @@ impl DocumentTab {
             plugin_dirty_records: Default::default(),
             plugin_dirty_overflow: false,
             plugin_dirty_epoch: 0,
+            plugin_undo_marks: Default::default(),
+            plugin_group_join: None,
             #[cfg(not(target_arch = "wasm32"))]
             active_plugin_grip: None,
             hot_grips: rustc_hash::FxHashSet::default(),
@@ -1671,6 +1708,12 @@ pub(super) struct HistoryState {
     /// The command that the open run belongs to, from the first entry made
     /// in the run.
     pub(super) command_run_name: Option<&'static str>,
+    /// The run of the group that UNDO Begin opened: until UNDO End, every
+    /// entry belongs to it, whatever command makes it.
+    pub(super) undo_group: Option<u64>,
+    /// Counts every entry put on or taken off the undo stack, so that two
+    /// readings tell whether anything happened to it in between.
+    pub(super) undo_changes: u64,
 }
 
 pub(super) struct PendingHistorySnapshot {

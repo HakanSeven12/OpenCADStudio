@@ -478,6 +478,10 @@ impl CadCommand for HatcheditCommand {
     }
 
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
+        // The options belong to a hatch: none is taken before one is picked.
+        if matches!(self.step, HatcheditStep::PickHatch) {
+            return None;
+        }
         let keyword = text.trim().to_ascii_uppercase();
         if let Some(input) = self.input {
             use document::types::{Color, Transparency};
@@ -1061,6 +1065,9 @@ impl crate::command::PreviewExtras for HatcheditCommand {
 }
 
 impl crate::command::EntityPickOptions for HatcheditCommand {
+    fn entity_pick_accepts_last(&self) -> bool {
+        matches!(self.step, HatcheditStep::PickHatch)
+    }
     /// A hatch has no boundary wire, so picking one must hit-test fills.
     fn entity_pick_includes_fills(&self) -> bool {
         matches!(self.step, HatcheditStep::PickHatch)

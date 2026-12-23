@@ -230,7 +230,10 @@ impl CadCommand for ScaleCommand {
                     crate::entities::entry::EntryKind::Scalar,
                 )
                 .ok()?;
-                (factor > 0.0).then(|| self.commit(base, factor))
+                if factor <= 0.0 {
+                    return crate::command::refuse_value("Value must be positive and nonzero.");
+                }
+                Some(self.commit(base, factor))
             }
             Step::RefFirst { base } => {
                 let base = *base;
@@ -239,14 +242,17 @@ impl CadCommand for ScaleCommand {
                     self.step = Step::RefNew { base, ref_dist };
                     return Some(CmdResult::NeedPoint);
                 }
-                None
+                crate::command::refuse_value("Value must be positive and nonzero.")
             }
             Step::RefSecond { .. } => None,
             Step::RefNew { base, ref_dist } => {
                 let (base, ref_dist) = (*base, *ref_dist);
                 let new_len = crate::entities::common::parse_typed_length(t)?;
                 let factor = new_len / ref_dist;
-                (factor.is_finite() && factor > 0.0).then(|| self.commit(base, factor))
+                if !factor.is_finite() || factor <= 0.0 {
+                    return crate::command::refuse_value("Value must be positive and nonzero.");
+                }
+                Some(self.commit(base, factor))
             }
             Step::Base => None,
         }

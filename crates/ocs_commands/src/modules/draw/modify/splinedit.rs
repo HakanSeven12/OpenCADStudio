@@ -516,9 +516,20 @@ impl CadCommand for SplineditCommand {
     fn needs_entity_pick(&self) -> bool {
         matches!(self.step, Step::SelectSpline)
     }
+
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
     fn on_entity_pick(&mut self, handle: document::Handle, _pt: DVec3) -> CmdResult {
-        if handle.is_null() || self.spline.is_none() {
+        if handle.is_null() {
             return CmdResult::NeedPoint;
+        }
+        if self.spline.is_none() {
+            return CmdResult::ReportError(crate::t!("Select a spline.").into_owned());
         }
         self.handle = handle;
         self.step = Step::Options;
@@ -548,6 +559,8 @@ impl CadCommand for SplineditCommand {
             return Some(self.on_enter());
         }
         match self.step {
+            // The object prompt has no options: the word may name an object.
+            Step::SelectSpline => return None,
             Step::Options => match upper.as_str() {
                 "F" | "FIT" if self.has_fit_data() => self.step = Step::FitOptions,
                 "P" | "POLYLINE" => self.step = Step::PolylinePrecision,
@@ -1008,6 +1021,12 @@ impl CadCommand for SplineditCommand {
 
     fn selection_gathering_mut(&mut self) -> Option<&mut dyn crate::command::SelectionGathering> {
         Some(self)
+    }
+}
+
+impl crate::command::EntityPickOptions for SplineditCommand {
+    fn entity_pick_accepts_last(&self) -> bool {
+        matches!(self.step, Step::SelectSpline)
     }
 }
 

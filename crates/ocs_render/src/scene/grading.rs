@@ -1728,14 +1728,36 @@ fn distance_record(document: &Document, link: &Link, layer: &str) -> Option<c3d:
     })
 }
 
-/// The daylight's ends of the grading `link` describes, across from its
-/// footprint's start and end: its first and last projections.
-fn daylight(document: &Document, link: &Link) -> Option<[[f64; 3]; 2]> {
+/// The daylight's points of the grading `link` describes, from across its
+/// footprint's start to across its end: its first and last projections,
+/// and on a footprint of three points the corner's between (the faces'
+/// meeting point on the inside of the turn, the ends of the arc round its
+/// outside). A corner it cannot tell gives only the ends, which the record
+/// writer refuses, so the grading stays a block reference.
+fn daylight(document: &Document, link: &Link) -> Option<Vec<[f64; 3]>> {
     let graded = work_out(document, link).ok()?;
     let ends = || graded.runs.iter().flat_map(|r| r.points.iter()).filter_map(|(f, p)| f.map(|f| (f.chainage, *p)));
     let first = ends().min_by(|a, b| a.0.total_cmp(&b.0))?.1;
     let last = ends().max_by(|a, b| a.0.total_cmp(&b.0))?.1;
-    Some([[first.x, first.y, first.z], [last.x, last.y, last.z]])
+    let mut points = vec![first];
+    if let ([_, second], [run]) = (&graded.segments[..], &graded.runs[..]) {
+        // The projections from the corner, and a crossing where a loop was
+        // cut off.
+        let mut corner: Vec<Vector3> = run
+            .points
+            .iter()
+            .filter(|(f, _)| f.is_none_or(|f| (f.chainage - second.from).abs() <= SAME))
+            .map(|(_, p)| *p)
+            .collect();
+        corner.dedup_by(|p, q| (p.x - q.x).hypot(p.y - q.y) <= SAME);
+        match corner[..] {
+            [m] => points.push(m),
+            [q1, .., q2] => points.extend([q1, q2]),
+            [] => {}
+        }
+    }
+    points.push(last);
+    Some(points.iter().map(|p| [p.x, p.y, p.z]).collect())
 }
 
 /// Writes, in the copy of a drawing a DWG save writes, each grading the

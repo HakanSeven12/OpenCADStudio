@@ -98,13 +98,19 @@ pub(crate) mod commands;
 #[cfg(any(test, not(target_arch = "wasm32")))]
 pub use commands::ModelImportBenchHarness;
 #[cfg(test)]
+mod constraint_edit_tests;
+#[cfg(test)]
 mod dim_constraint_value_tests;
+#[cfg(test)]
+mod region_profile_tests;
 mod dim_variables;
 pub(crate) mod dim_viewport;
 #[cfg(test)]
 mod dimension_convert_tests;
 #[cfg(test)]
 mod dimension_polyline_reference_tests;
+#[cfg(test)]
+mod dimension_snapped_point_tests;
 #[cfg(test)]
 mod dimension_preview_tests;
 mod dock;
@@ -1297,11 +1303,20 @@ pub(crate) struct DialogStates {
     /// The CHANGEELEVATION window.
     pub(crate) change_elevation_dialog: Option<crate::ui::window::change_elevation::State>,
     pub(crate) change_elevation_job: Option<crate::app::commands::change_elevation::Job>,
+    /// The SECTIONVOLUMES panel and its work.
+    pub(crate) section_volumes_dialog: Option<crate::ui::window::section_volumes::State>,
+    pub(crate) section_volumes_job: Option<crate::app::commands::section_volumes::Job>,
+    /// POINTCLOUDCLASSIFY: its settings and its run.
+    pub(crate) pointcloud_classify: crate::app::commands::pointcloud_classify::Classify,
+    /// STOCKPILEVOLUME: its settings and its run.
+    pub(crate) stockpile_volume: crate::app::commands::stockpile_volume::Stockpile,
     conform_string_dialog: Option<crate::ui::window::conform_string::State>,
     /// The EXTENDGRADE panel.
     pub(crate) extend_grade_dialog: Option<crate::ui::window::extend_grade::State>,
     /// What the EXTENDGRADE panel's preview worked out, for its section.
     extend_grade_worked: Option<std::sync::Arc<crate::app::commands::extend_grade::Worked>>,
+    /// The ALIGNMENTREPORT panel.
+    pub(crate) alignment_report_dialog: Option<crate::ui::window::alignment_report::State>,
     conform_drainage_dialog: Option<crate::ui::window::conform_drainage::State>,
     mc_export_dialog: Option<crate::ui::window::mc_export::State>,
     conform_point_dialog: Option<crate::ui::window::conform_point::State>,
@@ -2162,8 +2177,9 @@ pub(crate) struct HatchUi {
     hatch_panel_shown: bool,
     /// The Hatch boundary warning window.
     hatch_boundary_warning: Option<crate::ui::window::hatch_dialogs::BoundaryWarningState>,
-    /// The command being dispatched was typed as -HATCH (its alias makes it
-    /// HATCH): it starts at the internal point prompt.
+    /// The command being dispatched was typed with a leading `-` that its
+    /// alias takes off: -HATCH starts at the internal point prompt, and
+    /// -MTEXT reads its text on the command line.
     hatch_dash_start: bool,
 }
 
@@ -2540,6 +2556,9 @@ pub(crate) struct GripEditing {
     /// near it, the press was a click and the grip stays hot for a second
     /// click to place it.
     grip_engage_press: Option<Point>,
+    /// The grip was just clicked and the pointer has not left it yet: the
+    /// crosshairs and the edited point stay on the grip, as while hovering.
+    grip_held: bool,
     /// A point an MTP / M2P modifier resolved while a grip was hot: the next
     /// grip placement uses it instead of the typed or cursor point.
     grip_point_override: Option<glam::DVec3>,
@@ -2956,6 +2975,9 @@ pub(super) struct PendingPluginEmbedPicture {
 /// changes of the rest, then quits.
 #[derive(Debug, Clone, Default)]
 pub(super) struct QuitList {
+    /// Drawings saved during this quit flow (kept visible as "Saved" while
+    /// remaining drawings finish or if a later save fails).
+    pub(super) saved: std::collections::HashSet<u64>,
     /// Drawings the user unticked: Apply drops their changes.
     pub(super) unticked: std::collections::HashSet<u64>,
     /// Apply is running.
@@ -3278,9 +3300,14 @@ impl OpenCADStudio {
                 cutfill_map_dialog: None,
                 change_elevation_dialog: None,
                 change_elevation_job: None,
+                section_volumes_dialog: None,
+                section_volumes_job: None,
+                pointcloud_classify: Default::default(),
+                stockpile_volume: Default::default(),
                 conform_string_dialog: None,
                 extend_grade_dialog: None,
                 extend_grade_worked: None,
+                alignment_report_dialog: None,
                 conform_drainage_dialog: None,
                 mc_export_dialog: None,
                 conform_point_dialog: None,
@@ -3835,6 +3862,7 @@ impl OpenCADStudio {
                 grip_history_originals: Vec::new(),
                 grip_dirty_before: None,
                 grip_engage_press: None,
+                grip_held: false,
                 grip_point_override: None,
                 grip_reference_wires: Vec::new(),
                 grip_text_verts: Vec::new(),

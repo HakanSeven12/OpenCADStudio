@@ -341,28 +341,7 @@ impl OpenCADStudio {
                 let label = self.history_label_from_active_cmd(i, "BREAK");
                 self.push_undo_snapshot(i, label);
                 let count = frags.len();
-                let owner = self.tabs[i]
-                    .scene
-                    .session.document
-                    .get_entity(handle)
-                    .map(|entity| entity.common().owner_handle);
-                let mut fragments = frags.into_iter();
-                if let Some(mut first) = fragments.next() {
-                    first.common_mut().handle = handle;
-                    self.tabs[i].scene.update_entity(first);
-                    let fragments = fragments
-                        .map(|mut fragment| {
-                            fragment.common_mut().handle = Handle::NULL;
-                            if let Some(owner) = owner {
-                                fragment.common_mut().owner_handle = owner;
-                            }
-                            fragment
-                        })
-                        .collect();
-                    self.tabs[i].scene.add_entities(fragments);
-                } else {
-                    self.tabs[i].scene.erase_entities(&[handle]);
-                }
+                self.replace_command_entity(i, handle, frags);
                 self.tabs[i].dirty = true;
                 self.tabs[i].scene.clear_preview_wire();
                 self.tabs[i].active_cmd = None;

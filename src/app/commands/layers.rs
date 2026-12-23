@@ -1744,7 +1744,7 @@ fn start_group_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
                     .push_info(crate::t!("GROUP: no groups in this drawing.").as_ref());
             } else {
                 app.command_line.push_output(
-                    crate::tf!("Groups:\n  {}", rows.join("\n  ")).as_ref(),
+                    &format!("{}\n  {}", crate::t!("Groups:"), rows.join("\n  ")),
                 );
             }
         }

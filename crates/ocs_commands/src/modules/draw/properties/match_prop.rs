@@ -172,6 +172,9 @@ impl crate::command::HoverEntity for MatchPropCommand {
 }
 
 impl crate::command::EntityPickOptions for MatchPropCommand {
+    fn entity_pick_accepts_last(&self) -> bool {
+        !self.phase1_done()
+    }
     /// A typed coordinate at the source prompt picks the object there.
     fn typed_point_picks_entity(&self) -> bool {
         !self.phase1_done()

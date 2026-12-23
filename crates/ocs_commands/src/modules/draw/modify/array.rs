@@ -239,6 +239,9 @@ impl CadCommand for ArrayRectCommand {
     }
 
     fn options(&self) -> Vec<crate::command::CmdOption> {
+        if self.awaiting_base {
+            return Vec::new();
+        }
         vec![
             associative_option(self.associative),
             crate::command::CmdOption::new("Basepoint", "B"),
@@ -252,6 +255,9 @@ impl CadCommand for ArrayRectCommand {
     }
 
     fn prompt(&self) -> String {
+        if self.awaiting_base {
+            return crate::t!("ARRAYRECT  Specify base point:").into_owned();
+        }
         match self.step {
             RectStep::Rows => {
                 crate::tf!("ARRAYRECT  Enter row count <{}>:", self.default_rows).into_owned()
@@ -278,7 +284,8 @@ impl CadCommand for ArrayRectCommand {
     }
 
     fn wants_text_input(&self) -> bool {
-        true
+        // The base point is a point: picked, or typed in the current UCS.
+        !self.awaiting_base
     }
 
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
@@ -286,23 +293,6 @@ impl CadCommand for ArrayRectCommand {
             self.associative = !self.associative;
             defaults::set_array_assoc(f64::from(u8::from(self.associative)));
             return None;
-        }
-        if self.awaiting_base {
-            self.awaiting_base = false;
-            let mut parts = text.split(',');
-            let parsed = (|| {
-                let x = parts.next()?.trim().parse().ok()?;
-                let y = parts.next()?.trim().parse().ok()?;
-                let z = parts.next().and_then(|z| z.trim().parse().ok()).unwrap_or(0.0);
-                Some(DVec3::new(x, y, z))
-            })();
-            return Some(match parsed {
-                Some(pt) => {
-                    self.base_point = Some(pt);
-                    CmdResult::NeedPoint
-                }
-                None => CmdResult::ReportError("Enter a base point as x,y[,z].".to_string()),
-            });
         }
         if matches!(text.trim().to_ascii_uppercase().as_str(), "B" | "BASEPOINT" | "BP") {
             self.awaiting_base = true;
@@ -441,6 +431,11 @@ impl CadCommand for ArrayRectCommand {
     }
 
     fn on_enter(&mut self) -> CmdResult {
+        if self.awaiting_base {
+            // No other base point: back to the question it came from.
+            self.awaiting_base = false;
+            return CmdResult::NeedPoint;
+        }
         // Enter with empty input = use default for current step
         self.on_text_input("").map_or(CmdResult::NeedPoint, |r| r)
     }
@@ -456,6 +451,9 @@ impl CadCommand for ArrayRectCommand {
 
 impl crate::command::DynamicInput for ArrayRectCommand {
     fn dyn_field(&self) -> crate::command::DynField {
+        if self.awaiting_base {
+            return crate::command::DynField::Point;
+        }
         crate::command::DynField::Scalar
     }
 }

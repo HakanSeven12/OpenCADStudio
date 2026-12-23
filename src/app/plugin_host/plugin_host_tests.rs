@@ -827,6 +827,7 @@ fn entity_transaction_validates_before_mutation_and_undoes_as_one_step() {
     );
 }
 
+mod center_objects;
 mod xrecord;
 mod host_tables;
 
@@ -5727,6 +5728,8 @@ fn bundled_lisp_plugin_discovers_spawns_and_evaluates() {
         host.app.command_line.history.iter().map(|e| &e.text).collect::<Vec<_>>()
     );
 }
+
+mod panel_typing;
 
 mod plugin_panels;
 
@@ -12877,4 +12880,82 @@ fn drawing_file_variables_of_an_unsaved_drawing() {
         host.system_variable("PRODUCT"),
         Some(HostSettingValue::Text(name)) if name == "OpenCAD Studio"
     ));
+}
+
+/// #5445: a line the user erases, told to plugins at the boundary, and a
+/// plugin group answering that `version`. `settle` lands the erase as a step
+/// before the boundary (a command that closed its step) instead of leaving
+/// it pending (a command whose step lands at the next one); `between` makes
+/// another step after the boundary. Returns the app, the erased line, the
+/// plugin's line and the undo steps.
+fn erase_then_follow_up(
+    settle: bool,
+    between: bool,
+    version_offset: u64,
+) -> (OpenCADStudio, Handle, Handle, usize) {
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    let line = |x: f64| {
+        EntityType::Line(Line::from_coords(x, 0.0, 0.0, x + 1.0, 0.0, 0.0))
+    };
+    let erased;
+    {
+        let mut host = HostSession::new(&mut app, 0);
+        host.push_undo("Draw");
+        erased = host.add_entity(line(0.0));
+    }
+    app.finish_pending_history(0);
+    app.push_undo_snapshot(0, "Erase");
+    assert!(HostSession::new(&mut app, 0).remove_entity(erased));
+    if settle {
+        app.finish_pending_history(0);
+    }
+    let _ = app.tabs[0].take_document_boundary(None, false);
+    let version = app.tabs[0].scene.epochs.geometry_epoch + version_offset;
+    let tab_id = app.tabs[0].id;
+    if between {
+        app.finish_pending_history(0);
+        let mut host = HostSession::new(&mut app, 0);
+        host.push_undo("Other");
+        host.add_entity(line(5.0));
+        drop(host);
+        app.finish_pending_history(0);
+    }
+    let added;
+    {
+        let mut host = HostSession::new(&mut app, 0);
+        host.begin_undo_group_joining("Close gap", tab_id, version);
+        added = host.add_entity(line(10.0));
+        host.end_undo_group();
+    }
+    let steps = app.tabs[0].history.undo_stack.step_labels(None).len();
+    (app, erased, added, steps)
+}
+
+#[test]
+fn a_plugin_follow_up_joins_the_erase_it_answers() {
+    for settle in [false, true] {
+        let (mut app, erased, added, steps) = erase_then_follow_up(settle, false, 0);
+        assert_eq!(steps, 2, "draw, then erase + follow-up as one step (settle {settle})");
+        app.undo_steps(1);
+        let doc = &app.tabs[0].scene.session.document;
+        assert!(doc.get_entity(erased).is_some(), "one undo brings the line back");
+        assert!(doc.get_entity(added).is_none(), "and takes the follow-up away");
+        app.redo_steps(1);
+        let doc = &app.tabs[0].scene.session.document;
+        assert!(doc.get_entity(erased).is_none(), "one redo erases it again");
+        assert!(doc.get_entity(added).is_some(), "and repeats the follow-up");
+    }
+}
+
+#[test]
+fn a_plugin_follow_up_stays_its_own_step_after_another_change() {
+    let (_, _, _, steps) = erase_then_follow_up(false, true, 0);
+    assert_eq!(steps, 4, "draw, erase, other, follow-up");
+}
+
+#[test]
+fn a_plugin_follow_up_naming_an_unknown_version_stays_its_own_step() {
+    let (_, _, _, steps) = erase_then_follow_up(true, false, 1);
+    assert_eq!(steps, 3, "draw, erase, follow-up");
 }

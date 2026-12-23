@@ -476,6 +476,20 @@ impl OpenCADStudio {
                     (cam.view_proj_rte(bounds), cam.eye())
                 }
             };
+            // Dragged with the button down, even a short way, it follows at once.
+            if self
+                .grip_edit
+                .grip_engage_press
+                .is_some_and(|press| p_full.distance(press) > 1.0)
+            {
+                self.grip_edit.grip_held = false;
+            }
+            if self.grip_still_held(p, active.origin_world, view_rot, eye, bounds) {
+                self.tabs[i].last_cursor_world = active.origin_world;
+                self.tabs[i].last_cursor_screen = p_full;
+                self.tabs[i].snap_result = None;
+                return Task::none();
+            }
             let all_wires =
                 if let (Some(_), Some(h)) = (&edit_cam, self.tabs[i].scene.session.active_viewport) {
                     self.tabs[i]
@@ -1094,6 +1108,17 @@ impl OpenCADStudio {
                     }
                 };
                 snapped -= grab;
+            }
+            // The click itself moves nothing: a press beside the grip's centre
+            // would otherwise stretch the object by that distance.
+            if table_fill_follows_cursor(&self.grip_edit.grip_originals, grip.handle, grip.grip_id) {
+                self.grip_edit.grip_held = false;
+            } else if self.grip_still_held(p, grip.origin_world, view_rot, eye, bounds) {
+                snapped = grip.origin_world;
+                self.tabs[i].snap_result = None;
+                self.otrack.otrack_active = None;
+                self.otrack.otrack_cross = None;
+                self.otrack.otrack_kind = None;
             }
 
             let snap_ms = snap_started.elapsed().as_secs_f64() * 1000.0;

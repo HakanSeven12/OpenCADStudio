@@ -714,7 +714,7 @@ impl OpenCADStudio {
         self.tabs[i].scene.remember_current_view();
         self.tabs[i]
             .scene
-            .zoom_to_window(p1.as_vec3(), p2.as_vec3());
+            .zoom_to_window(p1, p2);
         self.command_line
             .push_output(crate::t!("Zoom Window").as_ref());
     }

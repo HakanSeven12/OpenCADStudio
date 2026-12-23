@@ -347,6 +347,9 @@ impl OpenCADStudio {
         if self.active_modal == Some(ChangeElevation) {
             self.change_elevation_cancel();
         }
+        if self.active_modal == Some(SectionVolumes) {
+            self.section_volumes_cancel();
+        }
         if self.active_modal == Some(ShrinkWrap) {
             self.shrink_wrap_closed();
         }
@@ -771,7 +774,17 @@ impl OpenCADStudio {
             return;
         }
         self.plugin_ui.last_plugin_tab_in_front = Some(tab_id);
+        self.end_typing_in_plugin_panels();
         crate::plugin::v4_support::publish_tab_activated(tab_id);
+    }
+
+    /// The user picked other objects or another drawing: a plugin panel that
+    /// shows them now shows their values, not what was typed for the last ones.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn end_typing_in_plugin_panels(&mut self) {
+        for panel in self.plugin_panels.values_mut() {
+            panel.end_typing();
+        }
     }
 
     /// Emit `SelectionChangedV4` to V4 plugins when the active tab's selection
@@ -789,6 +802,7 @@ impl OpenCADStudio {
             return;
         }
         self.plugin_ui.last_plugin_selection = Some(key);
+        self.end_typing_in_plugin_panels();
         let revision = self.bump_selection_revision(tab_id);
         let handles = self.tabs[i].scene.selected_handles_in_order();
         let document = &self.tabs[i].scene.session.document;

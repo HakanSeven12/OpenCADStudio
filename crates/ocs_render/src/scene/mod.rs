@@ -4574,6 +4574,14 @@ impl DisplaySettings {
 }
 
 
+/// What the constraints an edit took out leave behind.
+#[derive(Debug, Default)]
+#[must_use]
+pub struct ConstraintLeftovers {
+    dimensions: Vec<Handle>,
+    parameters: Vec<String>,
+}
+
 /// The drawing's parametric state as the session keeps it: the constraint
 /// sets and what a solve moved, how constraints and dynamic dimensions are
 /// shown and hidden, the named parameters and the native graph fingerprint.
@@ -4587,6 +4595,9 @@ pub struct Parametrics {
     /// anyone asked for a report. Only a constraint addition copies it into
     /// `constraint_network_moves`; every other solve drops it.
     solve_moved: Vec<Handle>,
+    /// The edit being written trims its objects (FILLET, TRIM, BREAK): a
+    /// constrained end it moves lets go instead of pulling the edit back.
+    pub edit_cuts_ends: bool,
     /// CONSTRAINTNAMEFORMAT: what a dynamic dimension's text shows —
     /// 0 the parameter name, 1 the value, 2 `name=value`.
     pub constraint_name_format: u8,
@@ -4623,6 +4634,7 @@ impl Parametrics {
         Self {
             constraint_network_moves: Vec::new(),
             solve_moved: Vec::new(),
+            edit_cuts_ends: false,
             constraint_name_format: 2,
             dynamic_constraint_display: true,
             hidden_dynamic_dimensions: HashSet::default(),
@@ -5093,7 +5105,7 @@ pub struct RenderCaches {
     paper_projected_cache: RefCell<HashMap<Handle, (u64, Vec<WireModel>)>>,
     /// Cached model-space bounding box, keyed by geometry_epoch.
     /// Avoids re-tessellating all entities on every ZOOM E / auto-fit call.
-    model_extents_cache: RefCell<Option<(u64, Option<(glam::Vec3, glam::Vec3)>)>>,
+    model_extents_cache: RefCell<Option<(u64, Option<(glam::DVec3, glam::DVec3)>)>>,
     /// Objects edited since the dependency index was built
     /// ([`Scene::note_dependency_changes`]).
     dependency_dirty: RefCell<HashSet<Handle>>,
@@ -6877,6 +6889,10 @@ impl Scene {
                 self.discard_views_beside_model();
             }
             self.session.persist_current_layout_state();
+            // An entered viewport belongs to the sheet it sits on. Left set,
+            // picks and snaps in the next space (the Block Editor opened from
+            // a sheet viewport) still ran through that viewport (#5597).
+            self.session.active_viewport = None;
             self.session.current_layout = name;
             self.load_current_layout_state();
             self.sync_active_space_to_document();
@@ -8066,6 +8082,48 @@ impl Scene {
         for name in &unread {
             self.named_parameters_mut().remove(name);
         }
+    }
+
+    /// Carries the constraints on an edited object over to the pieces they
+    /// were put on, before the solve that follows the edit reads them. Hand
+    /// the result to [`Self::drop_constraint_leftovers`] once the edit is in
+    /// the drawing.
+    pub fn follow_constraint_edit(
+        &mut self,
+        old: &EntityType,
+        new: &EntityType,
+    ) -> ConstraintLeftovers {
+        let handle = old.common().handle;
+        let cut = self.parametrics.edit_cuts_ends;
+        let mut leftovers = ConstraintLeftovers::default();
+        for index in 0..self.session.parametric_constraints.len() {
+            let set = &self.session.parametric_constraints[index];
+            if set.constraints_referencing(handle).next().is_none() {
+                continue;
+            }
+            let mut followed = set.clone();
+            let Some(removed) = followed.follow_edit(handle, old, new, cut) else {
+                continue;
+            };
+            let before = std::mem::replace(&mut self.session.parametric_constraints[index], followed);
+            self.record_undo_parametric_constraints_before(before.scope, before);
+            for (constraint, dimension) in removed {
+                leftovers.dimensions.extend(dimension);
+                if let Some(named_parameters::DrivingValue::Named(name)) = constraint.driving_param {
+                    leftovers.parameters.push(name);
+                }
+            }
+            self.bump_constraints_epoch();
+        }
+        leftovers
+    }
+
+    /// Erases the dimensions and parameters of the constraints an edit took out.
+    pub fn drop_constraint_leftovers(&mut self, leftovers: ConstraintLeftovers) {
+        if !leftovers.dimensions.is_empty() {
+            self.erase_constraint_owned(&leftovers.dimensions);
+        }
+        self.drop_unread_named_parameters(leftovers.parameters);
     }
 
     /// Invalidate constraint-glyph consumers. Call on EVERY mutation of the
@@ -11733,6 +11791,49 @@ impl Scene {
             .collect()
     }
 
+    /// The hatch of `owner` drawn on top at `point`, seen from above: inside
+    /// its boundary and, for a pattern, within `tolerance` of a stroke.
+    pub fn fill_at_point_xy(&self, owner: Handle, point: glam::DVec2, tolerance: f64) -> Option<Handle> {
+        let depths = self.draw_depth_map();
+        let depth = |handle: &Handle| depths.get(&handle.value()).copied().unwrap_or([0.0; 2]);
+        self.visible_hatches_for_click(None)
+            .into_iter()
+            .filter(|(handle, hatch)| {
+                let owned = self
+                    .session.document
+                    .get_entity(*handle)
+                    .is_some_and(|entity| {
+                        matches!(entity, EntityType::Hatch(_)) && entity.common().owner_handle == owner
+                    });
+                if !owned {
+                    return false;
+                }
+                let ring: Vec<iced::Point> = hatch
+                    .world_outline()
+                    .into_iter()
+                    .map(|[x, y, _]| iced::Point::new(x as f32, y as f32))
+                    .collect();
+                let local = iced::Point::new(
+                    (point.x - hatch.world_origin[0]) as f32,
+                    (point.y - hatch.world_origin[1]) as f32,
+                );
+                ring.len() >= 3
+                    && pick::hit_test::point_in_polygon(local, &ring)
+                    && (!hatch.lies_level()
+                        || hatch
+                            .pattern_distance([point.x, point.y])
+                            .is_none_or(|distance| distance <= tolerance))
+            })
+            .map(|(handle, _)| handle)
+            .max_by(|a, b| {
+                let (da, db) = (depth(a), depth(b));
+                da[0]
+                    .total_cmp(&db[0])
+                    .then(da[1].total_cmp(&db[1]))
+                    .then(a.value().cmp(&b.value()))
+            })
+    }
+
     /// Hatches eligible for click / box / lasso hit-testing in the current
     /// layout. Filters out block-internal source hatches (stored in
     /// `self.models.hatches` at block-local coords for the block-defn position,
@@ -14323,6 +14424,21 @@ impl Scene {
             bounds,
             tolerance_px,
         )
+    }
+
+    /// The objects drawn by mesh edges that pass within `reach` of a plan
+    /// point, each with its distance: what a click there would find in plan.
+    pub fn mesh_edges_near_xy(&self, point: glam::DVec2, reach: f64) -> Vec<(f64, Handle)> {
+        self.interaction_meshes_arc()
+            .iter()
+            .filter_map(|set| {
+                let handle = set.entity_handle()?;
+                let (edges, edges_low) = set.geometry_edges();
+                let distance =
+                    pick::hit_test::mesh_edge_plan_distance((handle, edges, edges_low, set.instance_transform), point)?;
+                (distance <= reach).then_some((distance, handle))
+            })
+            .collect()
     }
 
     pub fn solid_edge_hover_hit(
@@ -17414,6 +17530,57 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         wires
     }
 
+    /// The wires of many objects, in order, as [`Self::tessellate_one_in`]
+    /// gives them one by one. A long list is worked out on all cores: a block
+    /// holding tens of thousands of objects takes seconds on one.
+    fn tessellate_all(&self, entities: &[&EntityType]) -> Vec<WireModel> {
+        const MIN_PARALLEL: usize = 256;
+        let context = std::cell::OnceCell::new();
+        if entities.len() < MIN_PARALLEL {
+            return entities.iter().flat_map(|e| self.tessellate_one_in(&context, e)).collect();
+        }
+        use crate::par::prelude::*;
+        let (bg, anno, annotation_scale_handle, blk_cache, paper) = self.tessellation_context();
+        if entities.iter().any(|e| entity_uses_block_cache(e)) {
+            let _ = blk_cache.set(self.block_cache_arc_for(
+                annotation_scale_handle,
+                self.annotation_all_visible(),
+                self.session.active_viewport,
+            ));
+        }
+        let blk_cache = blk_cache.get().map(Arc::as_ref);
+        let document = &self.session.document;
+        let selected = &self.session.selection_set.selected;
+        let active_viewport = self.session.active_viewport;
+        let reference_only = self.session.visibility.reference_only.handles();
+        let display_options = self.display_settings.display_options;
+        let mut tessellated: Vec<Vec<WireModel>> = entities
+            .par_iter()
+            .map(|e| {
+                tessellate_entity(
+                    document,
+                    selected,
+                    active_viewport,
+                    bg,
+                    anno,
+                    annotation_scale_handle,
+                    e,
+                    blk_cache.filter(|_| entity_uses_block_cache(e)),
+                    None,
+                    None,
+                    paper.then_some(1.0),
+                    reference_only,
+                    display_options,
+                )
+            })
+            .collect();
+        for (e, wires) in entities.iter().zip(&mut tessellated) {
+            self.attach_solid_snaps(e.common().handle, wires);
+            self.shade_constraint_wires(e.common().owner_handle, wires);
+        }
+        tessellated.into_iter().flatten().collect()
+    }
+
     /// `doc(hidden)` public only so `benches/model_space_handle_lookup.rs`
     /// can time the real production lookup.
     #[doc(hidden)]
@@ -17459,7 +17626,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
 
     /// Compute the axis-aligned bounding box of all model-space entities.
     /// Result is epoch-cached so repeated ZOOM E / auto-fit calls are O(1).
-    pub fn model_space_extents(&self) -> Option<(glam::Vec3, glam::Vec3)> {
+    pub fn model_space_extents(&self) -> Option<(glam::DVec3, glam::DVec3)> {
         {
             let cached = *self.caches.model_extents_cache.borrow();
             if let Some((epoch, ext)) = cached {
@@ -17574,7 +17741,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
     /// [`Scene::model_space_extents`] as of this very epoch, tessellating
     /// what has not been yet: for framing (ZOOM EXTENTS, fitting a viewport)
     /// right after an edit, before the frame that catches the sets up.
-    pub fn model_space_extents_exact(&self) -> Option<(glam::Vec3, glam::Vec3)> {
+    pub fn model_space_extents_exact(&self) -> Option<(glam::DVec3, glam::DVec3)> {
         let cached = *self.caches.model_extents_cache.borrow();
         if let Some((epoch, extents)) = cached {
             if epoch == self.epochs.geometry_epoch || self.model_space_unchanged_since(epoch) {
@@ -17614,7 +17781,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
     fn compute_model_space_extents(
         &self,
         allow_build: bool,
-    ) -> Option<Option<(glam::Vec3, glam::Vec3)>> {
+    ) -> Option<Option<(glam::DVec3, glam::DVec3)>> {
         let model_block = self.model_space_block_handle();
         // Shared with ZOOM EXTENTS so the two never disagree about what the
         // drawing covers. The previous walk here read only `key_vertices`,
@@ -17624,7 +17791,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         // extents (plot Extents, sheet-set framing, viewport auto-fit,
         // SpaceMouse model bounds) inherited that blind spot.
         if let Some((min, max)) = self.visible_block_bounds_with(model_block, allow_build)? {
-            return Some(Some((min.as_vec3(), max.as_vec3())));
+            return Some(Some((min, max)));
         }
         // Last resort: saved EXTMIN/EXTMAX before the wire cache is built.
         const SANE_EXTENT: f64 = 1.0e16;
@@ -17639,8 +17806,8 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             && hmax.y.abs() < SANE_EXTENT
         {
             return Some(Some((
-                glam::Vec3::new(hmin.x as f32, hmin.y as f32, hmin.z as f32),
-                glam::Vec3::new(hmax.x as f32, hmax.y as f32, hmax.z as f32),
+                glam::DVec3::new(hmin.x, hmin.y, hmin.z),
+                glam::DVec3::new(hmax.x, hmax.y, hmax.z),
             )));
         }
         Some(None)
@@ -17660,7 +17827,6 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             Some(e) => e,
             None => return,
         };
-        let (min, max) = (min.as_dvec3(), max.as_dvec3());
         let center = (min + max) * 0.5;
 
         let vp = match self.session.document.get_entity_mut(vp_handle) {

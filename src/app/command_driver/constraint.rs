@@ -86,7 +86,7 @@ impl OpenCADStudio {
         let retain_size = self.prefs.constraint_solve_mode && driving_param.is_none();
         // The prompt names the first object as the reference, so it is held
         // through this first solve and only the second one gives way.
-        let anchor = (kind == ConstraintKind::Parallel)
+        let anchor = matches!(kind, ConstraintKind::Parallel | ConstraintKind::Colinear)
             .then(|| refs.first().copied())
             .flatten();
         let moved = refs.get(1).copied();
@@ -102,7 +102,7 @@ impl OpenCADStudio {
         );
         let pre_move: Vec<(Handle, EntityType)> = match (anchor, moved) {
             (Some(datum), Some(moved)) => self
-                .align_second_line_onto_datum(datum, moved)
+                .align_second_line_onto_datum(datum, moved, kind == ConstraintKind::Colinear)
                 .into_iter()
                 .collect(),
             _ => Vec::new(),
@@ -170,11 +170,13 @@ impl OpenCADStudio {
     /// angular gradient — the first solve would stretch the second line
     /// instead of turning it. Seed the order the prompt promises: leave the
     /// datum alone and turn the second line about its own start point to the
-    /// datum's nearer direction, keeping its length.
+    /// datum's nearer direction, keeping its length. `onto_line` also slides it
+    /// sideways until it lies on the datum's line.
     fn align_second_line_onto_datum(
         &mut self,
         datum: crate::scene::parametric_constraints::ParametricRef,
         moving: crate::scene::parametric_constraints::ParametricRef,
+        onto_line: bool,
     ) -> Option<(Handle, EntityType)> {
         let i = self.active_tab;
         let datum_line = self.tabs[i]
@@ -213,12 +215,18 @@ impl OpenCADStudio {
             tx = -tx;
             ty = -ty;
         }
+        let mut start = moving_line.start;
+        if onto_line {
+            let offset = (datum_line.start.x - start.x) * -ty + (datum_line.start.y - start.y) * tx;
+            start.x -= offset * ty;
+            start.y += offset * tx;
+        }
         let end = document::types::Vector3::new(
-            moving_line.start.x + tx * moving_len,
-            moving_line.start.y + ty * moving_len,
+            start.x + tx * moving_len,
+            start.y + ty * moving_len,
             moving_line.end.z,
         );
-        if end == moving_line.end {
+        if start == moving_line.start && end == moving_line.end {
             return None;
         }
         self.tabs[i]
@@ -227,6 +235,7 @@ impl OpenCADStudio {
         if let Some(document::EntityType::Line(line)) =
             self.tabs[i].scene.session.document.get_entity_mut(moving.entity)
         {
+            line.start = start;
             line.end = end;
         }
         self.tabs[i].scene.mark_entity_dirty(moving.entity);
@@ -2030,6 +2039,12 @@ impl OpenCADStudio {
         self.tabs[i]
             .scene
             .record_undo_parametric_constraints_before(scope, constraints_before);
+        let pre_move =
+            if kind == crate::scene::parametric_constraints::ConstraintKind::Coincident {
+                self.move_second_point_onto_first(scope, first_ref, second_ref)
+            } else {
+                Vec::new()
+            };
         let id = self.tabs[i]
             .scene
             .parametric_constraint_set_mut(scope)
@@ -2053,7 +2068,7 @@ impl OpenCADStudio {
                 &changes,
                 &[first_ref],
                 self.prefs.constraint_solve_mode,
-                &[],
+                &pre_move,
             );
         self.tabs[i].dirty = true;
         self.tabs[i].snap_result = None;
@@ -2079,6 +2094,53 @@ impl OpenCADStudio {
             self.commit_undo_delta(i, pd);
         }
         None
+    }
+
+    /// The first point stays, so the second object goes to it as a whole,
+    /// together with what is constrained to it: a solve from scratch would turn
+    /// the second object and pull the first one out of shape. Leaves the
+    /// geometry alone when the two already hang together or the second side is
+    /// fixed. Returns the moved objects as they were.
+    fn move_second_point_onto_first(
+        &mut self,
+        scope: crate::scene::parametric_constraints::ParametricScope,
+        first: crate::scene::parametric_constraints::ParametricRef,
+        second: crate::scene::parametric_constraints::ParametricRef,
+    ) -> Vec<(Handle, EntityType)> {
+        use crate::command::EntityTransform;
+        use crate::scene::parametric_constraints::{resolve_point, ConstraintKind};
+        let scene = &mut self.tabs[self.active_tab].scene;
+        let point = |reference: crate::scene::parametric_constraints::ParametricRef| {
+            let entity = scene.session.document.get_entity(reference.entity)?;
+            resolve_point(entity, reference.marker?)
+        };
+        let (Some(target), Some(from)) = (point(first), point(second)) else {
+            return Vec::new();
+        };
+        let delta = glam::DVec3::new(target.x - from.x, target.y - from.y, 0.0);
+        if delta.length() <= 1.0e-9 {
+            return Vec::new();
+        }
+        let moving = scene.parametric_connected_handles(scope, &[second.entity], true);
+        let fixed = scene.parametric_constraint_set(scope).is_some_and(|set| {
+            set.constraints.iter().any(|constraint| {
+                constraint.enabled
+                    && constraint.kind == ConstraintKind::Fixed
+                    && constraint
+                        .refs
+                        .iter()
+                        .any(|reference| moving.contains(&reference.entity))
+            })
+        });
+        if fixed || moving.contains(&first.entity) {
+            return Vec::new();
+        }
+        let before = moving
+            .iter()
+            .filter_map(|&handle| Some((handle, scene.session.document.get_entity(handle)?.clone())))
+            .collect();
+        scene.transform_entities(&moving, &EntityTransform::Translate(delta));
+        before
     }
 
     pub(super) fn handle_add_auto_coincident_constraints(&mut self, handles: Vec<Handle>) {

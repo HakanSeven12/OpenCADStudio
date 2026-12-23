@@ -814,6 +814,19 @@ pub fn drawing_dimdli(doc: &Document) -> f64 {
         .map_or(header, |style| style.dimdli)
 }
 
+/// Style `name` had a DIMDLI of `was` and changed: when it is the current one,
+/// the drawing's DIMDLI goes with it, unless it was set apart from the style.
+pub fn follow_style_dimdli(doc: &mut Document, name: &str, was: f64) {
+    if !doc.header.current_dimstyle_name.eq_ignore_ascii_case(name)
+        || (doc.header.dim_line_increment - was).abs() > 1e-9 * (1.0 + was.abs())
+    {
+        return;
+    }
+    if let Some(now) = doc.dim_styles.get(name).map(|style| style.dimdli) {
+        doc.header.dim_line_increment = now;
+    }
+}
+
 /// A DIMDLI set for the drawing that differs from the current dimension
 /// style goes on a new dimension as an override. Written before the
 /// dimension is committed, so the override is part of the added object and
@@ -865,7 +878,101 @@ pub fn apply_current_creation_styles(doc: &Document, entity: &mut EntityType) {
     entity.common_mut().transparency = doc.current_entity_transparency();
     apply_text_defaults(doc, entity);
     apply_dimension_defaults(doc, entity);
+    apply_current_material(doc, entity);
     apply_object_defaults(doc, entity);
+}
+
+/// The material sources every drawing offers, in the order of their stored
+/// numbers. Each has a material object of the same name.
+const MATERIAL_SOURCES: [&str; 3] = ["ByLayer", "ByBlock", "Global"];
+
+/// The material of `doc` called `name`.
+fn material_named(doc: &Document, name: &str) -> Option<Handle> {
+    doc.objects.iter().find_map(|(handle, object)| match object {
+        document::objects::ObjectType::Material(material) if material.name.eq_ignore_ascii_case(name) => {
+            Some(*handle)
+        }
+        _ => None,
+    })
+}
+
+/// The choices a material row offers: the sources, then the drawing's own
+/// materials by name.
+pub fn material_options(doc: &Document) -> Vec<String> {
+    let mut named: Vec<String> = doc
+        .objects
+        .values()
+        .filter_map(|object| match object {
+            document::objects::ObjectType::Material(material) => Some(material.name.clone()),
+            _ => None,
+        })
+        .filter(|name| !name.is_empty() && !MATERIAL_SOURCES.iter().any(|source| source.eq_ignore_ascii_case(name)))
+        .collect();
+    named.sort_by_key(|name| name.to_lowercase());
+    named.dedup();
+    MATERIAL_SOURCES.iter().map(|source| source.to_string()).chain(named).collect()
+}
+
+/// The name of the material new objects get.
+pub fn current_material_label(doc: &Document) -> String {
+    match doc.objects.get(&doc.header.current_material_handle) {
+        Some(document::objects::ObjectType::Material(material)) => MATERIAL_SOURCES
+            .iter()
+            .find(|source| source.eq_ignore_ascii_case(&material.name))
+            .map_or_else(|| material.name.clone(), |source| source.to_string()),
+        _ => MATERIAL_SOURCES[0].to_string(),
+    }
+}
+
+/// Makes `name` the material of new objects. A source the drawing has no
+/// material object for yet gets one, since the current material is stored as
+/// a handle. `false` when the drawing has no such material.
+pub fn set_current_material(doc: &mut Document, name: &str) -> bool {
+    let handle = match material_named(doc, name) {
+        Some(handle) => handle,
+        None if name.eq_ignore_ascii_case(MATERIAL_SOURCES[0]) => Handle::NULL,
+        None => {
+            let Some(source) = MATERIAL_SOURCES.iter().find(|source| source.eq_ignore_ascii_case(name)) else {
+                return false;
+            };
+            let owner = doc.header.acad_material_dict_handle;
+            if !matches!(doc.objects.get(&owner), Some(document::objects::ObjectType::Dictionary(_))) {
+                return false;
+            }
+            let mut material = document::objects::Material::new();
+            let handle = doc.allocate_handle();
+            material.handle = handle;
+            material.owner = owner;
+            material.name = source.to_string();
+            if let Some(document::objects::ObjectType::Dictionary(dictionary)) = doc.objects.get_mut(&owner) {
+                dictionary.add_entry(source.to_string(), handle);
+            }
+            doc.objects
+                .insert(handle, document::objects::ObjectType::Material(Box::new(material)));
+            handle
+        }
+    };
+    doc.header.current_material_handle = handle;
+    true
+}
+
+/// Gives a new object without a material of its own the current one.
+fn apply_current_material(doc: &Document, entity: &mut EntityType) {
+    let current = doc.header.current_material_handle;
+    let common = entity.common_mut();
+    if current.is_null() || common.material_flags != 0 || common.material_handle.is_some() {
+        return;
+    }
+    let Some(document::objects::ObjectType::Material(material)) = doc.objects.get(&current) else {
+        return;
+    };
+    match MATERIAL_SOURCES.iter().position(|source| source.eq_ignore_ascii_case(&material.name)) {
+        Some(source) => common.material_flags = source as _,
+        None => {
+            common.material_flags = 3;
+            common.material_handle = Some(current);
+        }
+    }
 }
 
 pub use crate::entities::properties::transparency_options;

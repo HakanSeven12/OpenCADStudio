@@ -774,26 +774,26 @@ fn section_symbol_wires(
 
 /// The proxy entity's own resolved style — what ByBlock primitives draw in.
 #[derive(Clone, Copy)]
-struct ProxyInherit {
-    color: [f32; 4],
-    aci: u8,
-    pattern_length: f32,
-    pattern: [f32; 8],
-    line_weight_px: f32,
+pub(crate) struct ProxyInherit {
+    pub color: [f32; 4],
+    pub aci: u8,
+    pub pattern_length: f32,
+    pub pattern: [f32; 8],
+    pub line_weight_px: f32,
 }
 
 /// Wires for a decoded proxy-graphics preview. Each primitive's traits
 /// resolve against its sub-entity layer (ByLayer) or the proxy entity itself
-/// (ByBlock); primitives sharing a style share one wire.
+/// (ByBlock); primitives sharing a style share one wire. `show` turns a colour
+/// a primitive brings along into the one drawn (background, locked layer).
 fn proxy_preview_wires(
     document: &document::Document,
     e: &EntityType,
     dec: &convert::proxy_graphics::Decoded,
     own: ProxyInherit,
     active_viewport: Option<Handle>,
-    bg_color: [f32; 4],
     sel: bool,
-    display_options: crate::scene::cache::block_cache::DisplayOptions,
+    show: &dyn Fn([f32; 4]) -> [f32; 4],
 ) -> Vec<WireModel> {
     use crate::scene::convert::proxy_graphics::{MarkerSize, ProxyColor, ProxyStyle, LT_BYBLOCK, LT_BYLAYER, MARKER};
     use std::collections::BTreeMap;
@@ -807,15 +807,6 @@ fn proxy_preview_wires(
         index
             .and_then(|i| document.layers.iter().nth(i as usize))
             .map_or(e.common().layer.as_str(), |layer| layer.name.as_str())
-    };
-    let show = |c: [f32; 4]| {
-        fade_if_locked(
-            document,
-            e,
-            view::render::adapt_to_bg(c, bg_color),
-            bg_color,
-            display_options,
-        )
     };
     // (colour, aci, pattern length, pattern, lineweight px) of a style.
     let resolve = |style: &ProxyStyle| -> ([f32; 4], u8, f32, [f32; 8], f32) {
@@ -1352,63 +1343,25 @@ fn tessellate_entity_inner(
     // resident geometry at its model-space scale prevents every MSPACE wheel
     // tick from rebuilding and uploading the viewport's complete wire set.
     let pslt_factor = 1.0_f32;
-    // ── Proxy entity: draw its cached preview ───────────────────────────────
-    //
-    // An unsupported application-specific entity arrives as `Unknown`. Its data is
-    // a private format we cannot decode — but it usually ships a proxy-graphics
-    // blob, the vector preview its author cached for exactly this case. Draw it
-    // when the object enabler is missing, so the entity
-    // occupies its real place instead of silently disappearing.
-    let proxy_blob = proxy_blob(e);
-    // ── Civil 3D objects ─────────────────────────────────────────────────────
-    //
-    // The display cache Civil 3D saved, when it kept one, is what the object
-    // draws, styles applied; draw it as a proxy below. Otherwise the cache is
-    // a placeholder (the class name and a box) and the object is rebuilt from
-    // its record, styled by its Civil 3D style; a class not decoded draws
-    // nothing.
-    if let EntityType::Extended(entity) = e {
-        if let document::entities::ExtendedEntityData::Arch(data) = &entity.data {
-            if data.civil_kind().is_some()
-                && (!proxy_blob.as_deref().is_some_and(civil_drawn_cache) || crate::entities::civil::is_reduced(data))
-            {
-                let Some(dec) = crate::entities::civil::decoded(data, e.common().handle.value(), document) else {
-                    return Vec::new();
-                };
-                let inherited = ProxyInherit {
-                    color: entity_color,
-                    aci,
-                    pattern_length,
-                    pattern,
-                    line_weight_px,
-                };
-                return proxy_preview_wires(
-                    document,
-                    e,
-                    &dec,
-                    inherited,
-                    active_viewport,
-                    bg_color,
-                    sel,
-                    display_options,
-                );
-            }
-        }
-    }
-    if let Some(blob) = proxy_blob {
-        let dec = convert::proxy_graphics::decode(blob.as_ref());
-        let inherited = ProxyInherit {
+    // ── Proxy / application object: draw its cached preview ──────────────────
+    if let Some(wires) = proxy_wires(
+        document,
+        e,
+        ProxyInherit {
             color: entity_color,
             aci,
             pattern_length,
             pattern,
             line_weight_px,
-        };
-        let wires =
-            proxy_preview_wires(document, e, &dec, inherited, active_viewport, bg_color, sel, display_options);
-        if !wires.is_empty() {
-            return wires;
-        }
+        },
+        active_viewport,
+        sel,
+        &|color| {
+            let color = view::render::adapt_to_bg(color, bg_color);
+            fade_if_locked(document, e, color, bg_color, display_options)
+        },
+    ) {
+        return wires;
     }
 
     // ── Section symbol (AcDbSectionSymbol): draw the "A-A" cut mark ──────────
@@ -2431,6 +2384,48 @@ fn proxy_blob(e: &EntityType) -> Option<std::borrow::Cow<'_, [u8]>> {
     }
 }
 
+/// The wires of a proxy or application object, at the top level or as a block
+/// member. `None` when `e` has no preview that draws anything, so the caller
+/// goes on to its other paths.
+///
+/// An unsupported application-specific entity arrives as `Unknown`. Its data is
+/// a private format we cannot decode — but it usually ships a proxy-graphics
+/// blob, the vector preview its author cached for exactly this case. Draw it
+/// when the object enabler is missing, so the entity
+/// occupies its real place instead of silently disappearing.
+///
+/// The display cache Civil 3D saved, when it kept one, is what a Civil 3D
+/// object draws, styles applied. Otherwise the cache is a placeholder (the
+/// class name and a box) and the object is rebuilt from its record, styled by
+/// its Civil 3D style; a class not decoded draws nothing (`Some` and empty).
+pub(crate) fn proxy_wires(
+    document: &document::Document,
+    e: &EntityType,
+    own: ProxyInherit,
+    active_viewport: Option<Handle>,
+    sel: bool,
+    show: &dyn Fn([f32; 4]) -> [f32; 4],
+) -> Option<Vec<WireModel>> {
+    let blob = proxy_blob(e);
+    if let EntityType::Extended(entity) = e {
+        if let document::entities::ExtendedEntityData::Arch(data) = &entity.data {
+            if data.civil_kind().is_some()
+                && (!blob.as_deref().is_some_and(civil_drawn_cache) || crate::entities::civil::is_reduced(data))
+            {
+                return Some(
+                    crate::entities::civil::decoded(data, e.common().handle.value(), document)
+                        .map_or_else(Vec::new, |dec| {
+                            proxy_preview_wires(document, e, &dec, own, active_viewport, sel, show)
+                        }),
+                );
+            }
+        }
+    }
+    let dec = convert::proxy_graphics::decode(blob?.as_ref());
+    let wires = proxy_preview_wires(document, e, &dec, own, active_viewport, sel, show);
+    (!wires.is_empty()).then_some(wires)
+}
+
 /// What a proxy, application or civil object draws, decoded into
 /// primitives: the civil object rebuilt from its record when its cache is
 /// only a placeholder, otherwise its proxy-graphics preview. `None` when it
@@ -2701,9 +2696,8 @@ mod proxy_wire_grouping_tests {
                 line_weight_px: 1.0,
             },
             None,
-            [0.0, 0.0, 0.0, 1.0],
             false,
-            Default::default(),
+            &|color| view::render::adapt_to_bg(color, [0.0, 0.0, 0.0, 1.0]),
         )
     }
 

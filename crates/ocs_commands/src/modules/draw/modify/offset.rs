@@ -531,6 +531,17 @@ thread_local! {
     static LAYER_CURRENT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static THROUGH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
+
+/// Whether OFFSET starts with Through instead of a distance (a negative
+/// OFFSETDIST).
+pub fn through_mode() -> bool {
+    THROUGH.get()
+}
+
+pub fn set_through_mode(through: bool) {
+    THROUGH.set(through);
+}
+
 thread_local! {
     /// OFFSETGAPTYPE: how a polyline offset outward closes its corner gaps
     /// (0 extend, 1 fillet, 2 chamfer); a profile setting.
@@ -745,6 +756,12 @@ impl OffsetCommand {
     }
 }
 
+impl crate::command::EntityPickOptions for OffsetCommand {
+    fn entity_pick_accepts_last(&self) -> bool {
+        self.needs_entity_pick()
+    }
+}
+
 impl CadCommand for OffsetCommand {
     fn name(&self) -> &'static str {
         "OFFSET"
@@ -905,6 +922,14 @@ impl CadCommand for OffsetCommand {
         matches!(self.step, Step::SelectObject { .. })
     }
 
+    fn entity_pick_options(&self) -> Option<&dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
+    fn entity_pick_options_mut(&mut self) -> Option<&mut dyn crate::command::EntityPickOptions> {
+        Some(self)
+    }
+
     fn on_entity_pick(&mut self, handle: Handle, _pt: DVec3) -> CmdResult {
         let locked = match &self.step {
             Step::SelectObject { locked } => *locked,
@@ -931,7 +956,7 @@ impl CadCommand for OffsetCommand {
                 self.targets_are_sources = true;
                 CmdResult::NeedPoint
             }
-            _ => CmdResult::NeedPoint,
+            _ => CmdResult::ReportError(crate::t!("That object cannot be offset.").into_owned()),
         }
     }
 

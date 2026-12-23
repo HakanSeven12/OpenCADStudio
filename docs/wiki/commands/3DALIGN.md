@@ -7,7 +7,8 @@ related: ALIGN, 3DMOVE, 3DROTATE, 3DMIRROR
 1. Select exactly one 3D solid.
 2. Type `3DALIGN` followed by 18 numbers: the X, Y and Z of the three source points, then the X, Y and Z of the three destination points.
    Example: `3DALIGN 0 0 0 10 0 0 0 10 0  5 5 0 5 15 0 -5 5 0`
-3. The solid is replaced by the aligned solid, which stays selected.
+   The points can also be typed with commas: `3DALIGN 0,0,0 10,0,0 0,10,0 5,5,0 5,15,0 -5,5,0`.
+3. The solid moves to its new place. It keeps its layer and color and stays selected.
 
 ## Notes
 - Typing `3DALIGN` on its own does not prompt for points. It only prints the usage line.

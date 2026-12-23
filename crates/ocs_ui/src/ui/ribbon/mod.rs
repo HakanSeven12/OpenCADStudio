@@ -1920,7 +1920,7 @@ impl Ribbon {
         // Without the menu row the search box ends the tab row.
         if own_ends {
             tab_row = tab_row.push(
-                PosReport::new(TAB_ROW_SEARCH_ID, self.search_box())
+                PosReport::new(TAB_ROW_SEARCH_ID, self.search_and_settings())
                     .report_width(span.after(), TAB_ROW_GAP + TAB_BAR_PAD_RIGHT),
             );
         }
@@ -2011,7 +2011,18 @@ impl Ribbon {
         )))
     }
 
-    /// The menu row with the search box at its right end.
+    /// The search box and the Interface Settings button after it, as they
+    /// stand in the title bar, for a window whose title bar the app does not
+    /// draw (a tiling desktop, the web).
+    fn search_and_settings(&self) -> Element<'_, Message> {
+        row![self.search_box(), self.interface_settings_button()]
+            .spacing(search::SETTINGS_GAP)
+            .align_y(iced::Center)
+            .into()
+    }
+
+    /// The menu row with the search box and the Interface Settings button at
+    /// its right end.
     pub fn with_search_box<'a>(&'a self, menu_row: Element<'a, Message>) -> Element<'a, Message> {
         // The box sits in the menu row now, also when the app shows that row
         // without the ribbon's own view.
@@ -2019,7 +2030,7 @@ impl Ribbon {
         container(
             row![
                 container(menu_row).width(Fill),
-                container(self.search_box()).padding([0, 6]),
+                container(self.search_and_settings()).padding([0, 6]),
             ]
             .align_y(iced::Center),
         )

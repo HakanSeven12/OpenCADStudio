@@ -88,11 +88,11 @@ impl State {
     fn badge(self) -> (String, Color) {
         match self {
             State::Saved => (crate::t!("Saved").into_owned(), t::OK()),
-            State::Unsaved { save: true } => (crate::t!("Pending save").into_owned(), t::WARN()),
-            State::Unsaved { save: false } => (crate::t!("Discard changes").into_owned(), t::DANGER()),
+            State::Unsaved { save: true } => (crate::t!("Save").into_owned(), t::WARN()),
+            State::Unsaved { save: false } => (crate::t!("Discard").into_owned(), t::DANGER()),
             State::Saving => (crate::t!("Saving…").into_owned(), t::ACCENT()),
             State::Failed { save: true } => (crate::t!("Save failed").into_owned(), t::DANGER()),
-            State::Failed { save: false } => (crate::t!("Discard changes").into_owned(), t::DANGER()),
+            State::Failed { save: false } => (crate::t!("Discard").into_owned(), t::DANGER()),
         }
     }
 }
@@ -127,8 +127,23 @@ pub fn summary(lines: &[Line]) -> String {
     if drop > 0 {
         parts.push(crate::tf!("{drop} to discard"));
     }
-    parts.push(crate::tf!("{saved} saved"));
+    if saved > 0 {
+        parts.push(crate::tf!("{saved} saved"));
+    }
     parts.join(" · ")
+}
+
+/// Primary footer button label based on the current selection and save state.
+pub fn primary_action_label(busy: bool, ticked: usize, open_count: usize) -> String {
+    if busy {
+        crate::t!("Saving…").into_owned()
+    } else if ticked == 0 {
+        crate::t!("Discard & Quit").into_owned()
+    } else if ticked == open_count {
+        crate::t!("Save & Quit").into_owned()
+    } else {
+        crate::t!("Save Selected & Quit").into_owned()
+    }
 }
 
 fn msg(m: UnsavedDialogMsg) -> Message {
@@ -145,7 +160,11 @@ fn line_view<'a>(line: &Line, busy: bool) -> Element<'a, Message> {
         ),
     };
     let folder = if line.folder.is_empty() {
-        crate::t!("Not saved yet: Save asks for a name").into_owned()
+        if line.state == State::Saved {
+            String::new()
+        } else {
+            crate::t!("New drawing — Save will ask for a filename").into_owned()
+        }
     } else {
         line.folder.clone()
     };
@@ -204,14 +223,11 @@ pub fn view<'a>(
         _ => Mark::Some,
     };
     let lead = if busy {
-        crate::t!("Saving the ticked drawings. The program closes when they are done.").to_string()
+        crate::t!("Saving the selected drawings…").to_string()
+    } else if open.len() == 1 {
+        crate::t!("1 drawing has unsaved changes.").to_string()
     } else {
-        crate::tf!(
-            "{} of {} open drawings have unsaved changes. Ticked drawings are saved, the rest lose their changes.",
-            open.len(),
-            lines.len()
-        )
-        .to_string()
+        crate::tf!("{} drawings have unsaved changes.", open.len()).to_string()
     };
     let header = row![
         Space::new().width(4),
@@ -226,7 +242,7 @@ pub fn view<'a>(
             })
         ),
         text(crate::t!("Drawings")).size(14).width(Length::Fill),
-        text(crate::tf!("{ticked} of {} ticked", open.len()))
+        text(crate::t!("Action to take"))
             .size(12)
             .color(t::MUTED()),
     ]
@@ -237,7 +253,6 @@ pub fn view<'a>(
     for line in lines {
         list = list.push(line_view(line, busy));
     }
-    let choose = !busy && !open.is_empty();
     let body = column![
         row![
             t::ui_icon(t::art::FILE, 20.0, t::MUTED()),
@@ -268,24 +283,11 @@ pub fn view<'a>(
                 .color(t::MUTED())
                 .width(Length::Fill),
             t::secondary_button(
-                crate::t!("Save All").into_owned(),
-                choose.then(|| msg(UnsavedDialogMsg::SaveAll))
-            ),
-            t::secondary_button(
-                crate::t!("Discard All").into_owned(),
-                choose.then(|| msg(UnsavedDialogMsg::DiscardAll))
-            ),
-        ]
-        .spacing(10)
-        .align_y(Alignment::Center),
-        row![
-            Space::new().width(Length::Fill),
-            t::secondary_button(
                 crate::t!("Cancel").into_owned(),
                 (!busy).then(|| msg(UnsavedDialogMsg::Cancel))
             ),
             t::primary_button(
-                crate::t!("Apply").into_owned(),
+                primary_action_label(busy, ticked, open.len()),
                 (!busy).then(|| msg(UnsavedDialogMsg::Apply))
             ),
         ]
@@ -329,6 +331,27 @@ mod tests {
             line(5, State::Saving),
         ];
         assert_eq!(summary(&lines), "1 saving · 2 to save · 1 to discard · 1 saved");
+
+        let only_unsaved = [
+            line(1, State::Unsaved { save: true }),
+            line(2, State::Unsaved { save: false }),
+        ];
+        assert_eq!(summary(&only_unsaved), "1 to save · 1 to discard");
+    }
+
+    #[test]
+    fn badges_and_primary_action_labels_match_selection() {
+        assert_eq!(State::Unsaved { save: true }.badge().0, "Save");
+        assert_eq!(State::Unsaved { save: false }.badge().0, "Discard");
+        assert_eq!(State::Saving.badge().0, "Saving…");
+        assert_eq!(State::Saved.badge().0, "Saved");
+        assert_eq!(State::Failed { save: true }.badge().0, "Save failed");
+        assert_eq!(State::Failed { save: false }.badge().0, "Discard");
+
+        assert_eq!(primary_action_label(false, 2, 2), "Save & Quit");
+        assert_eq!(primary_action_label(false, 1, 2), "Save Selected & Quit");
+        assert_eq!(primary_action_label(false, 0, 2), "Discard & Quit");
+        assert_eq!(primary_action_label(true, 1, 2), "Saving…");
     }
 
     /// The window as the app hosts it (measure, then fill) at a tiled, a normal and a large size:

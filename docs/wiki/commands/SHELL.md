@@ -5,7 +5,7 @@ ribbon: Model tab › Edges panel
 ---
 
 ## Usage
-1. Select a 3D solid. If you selected one solid before you start the command, this step is skipped.
+1. Select a 3D solid, or type `L` for the last object drawn. If you selected one solid before you start the command, this step is skipped.
 2. Click the faces you want to remove (to leave open), or press Enter to keep all faces closed.
 3. Enter the shell offset distance, or press Enter to use the default shown.
 

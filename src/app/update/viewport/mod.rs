@@ -574,6 +574,8 @@ mod grip_mtp_tests;
 
 #[cfg(test)]
 mod grip_perpendicular_tests;
+#[cfg(test)]
+mod grip_click_hold_tests;
 
 #[cfg(test)]
 mod grip_typed_point_tests;

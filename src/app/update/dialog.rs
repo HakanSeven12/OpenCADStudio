@@ -86,15 +86,12 @@ impl OpenCADStudio {
     }
 
     pub(in crate::app) fn open_unsaved_dialog_window(&mut self) -> Task<Message> {
-        // The list comes back while Apply runs only when a save stopped
-        // (failed, or its Save As was cancelled): stop Apply, mark that line.
+        // The list comes back while Apply runs when Save As is cancelled:
+        // pause Apply without marking the drawing as failed (real save errors
+        // mark `failed` in `restore_failed_save_continuation`).
         if self.pending.quit_list.applying {
             self.pending.quit_list.applying = false;
-            if let Some(id) = self.pending.quit_list.current.take() {
-                if self.tabs.iter().any(|tab| tab.id == id && tab.dirty) {
-                    self.pending.quit_list.failed.insert(id);
-                }
-            }
+            self.pending.quit_list.current = None;
         }
         self.active_modal = Some(crate::app::ModalKind::Unsaved);
         // Native prompts open in their own window after measurement. A main

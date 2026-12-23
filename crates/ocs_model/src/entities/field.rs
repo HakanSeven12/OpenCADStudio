@@ -1309,6 +1309,18 @@ mod tests {
         }
     }
 
+    /// A drawing saved on a sheet without a CTAB is on that sheet, not in Model.
+    #[test]
+    fn ctab_names_the_sheet_a_drawing_without_the_variable_was_saved_on() {
+        let mut document = Document::new();
+        document.add_layout("Sheet 3").unwrap();
+        document.header.show_model_space = false;
+        for code in [r"\AcVar ctab", r"\AcDiesel $(getvar,ctab)"] {
+            let shown = evaluate(&document, code, &[], None);
+            assert_eq!(shown.as_deref(), Some("Layout1"), "{code}");
+        }
+    }
+
     /// A regen updates every field of the drawing, but each sheet's CTAB
     /// field shows its own sheet, as each sheet of the reference does. A
     /// text in model space shows Model, and a text in a block definition the

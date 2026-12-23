@@ -111,3 +111,38 @@ fn a_drawing_opened_over_the_starting_drawing_keeps_its_layout_view() {
         "the view on screen is the saved one, not one centred at {target:?}"
     );
 }
+
+/// A drawing saved on a sheet by a program that keeps no current tab (CTAB)
+/// opens on that sheet: the one used last is drawn by the `*Paper_Space` block,
+/// whatever its place among the tabs.
+#[test]
+fn a_drawing_without_a_current_tab_opens_on_the_sheet_it_was_saved_on() {
+    for format in ["dwg", "dxf"] {
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        let document = &mut app.tabs[i].scene.session.document;
+        document.add_layout("Cover").expect("add a sheet");
+        for object in document.objects.values_mut() {
+            if let document::objects::ObjectType::Layout(layout) = object {
+                match layout.name.as_str() {
+                    "Cover" => layout.tab_order = 1,
+                    "Layout1" => layout.tab_order = 2,
+                    _ => {}
+                }
+            }
+        }
+        document.header.show_model_space = false;
+        let name = format!("ocs_without_ctab_{}.{format}", std::process::id());
+        let path = std::env::temp_dir().join(name);
+        crate::io::save(document, &path).expect("save the fixture");
+
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        open(&mut app, &path);
+        let _ = std::fs::remove_file(&path);
+        let scene = &app.tabs[app.active_tab].scene;
+        assert_eq!(scene.layout_names(), ["Model", "Cover", "Layout1"], "{format}");
+        assert_eq!(scene.session.current_layout, "Layout1", "{format}");
+    }
+}

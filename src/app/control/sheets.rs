@@ -1100,6 +1100,8 @@ impl OpenCADStudio {
         document.source_path = Some(path.to_string_lossy().into_owned());
         // The template keeps its identity; the drawing started from it is new.
         document.header.fingerprint_guid = crate::scene::block_authoring::new_guid();
+        // It records the code page of the system it is started on.
+        document.header.code_page = crate::sys::new_drawing_code_page();
         let i = self.active_tab;
         {
             let scene = &mut self.tabs[i].scene;

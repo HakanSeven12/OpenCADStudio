@@ -854,6 +854,32 @@ impl Default for FileDialog {
     }
 }
 
+/// The system's ANSI code page (874 Thai, 1254 Turkish, 932 Japanese, …);
+/// 1252 (Western) off Windows.
+pub fn ansi_code_page() -> u32 {
+    #[cfg(windows)]
+    {
+        // SAFETY: GetACP takes no arguments and only reads the system setting.
+        unsafe { windows_sys::Win32::Globalization::GetACP() }
+    }
+    #[cfg(not(windows))]
+    {
+        1252
+    }
+}
+
+/// The code page a new drawing records ($DWGCODEPAGE): the system's, as a
+/// drawing started on that system gets it. Text in a legacy (non-Unicode)
+/// SHX font is mapped to its shapes through it, so Thai text in a Thai SHX
+/// font needs ANSI_874 (#5521). A system page a drawing cannot record
+/// (UTF-8) gives ANSI_1252.
+pub fn new_drawing_code_page() -> String {
+    match ansi_code_page() {
+        page @ (874 | 932 | 936 | 949 | 950 | 1250..=1258) => format!("ANSI_{page}"),
+        _ => "ANSI_1252".to_string(),
+    }
+}
+
 /// New async file dialog seeded with the last directory a dialog was used in.
 /// All pickers should start from this instead of `rfd::AsyncFileDialog::new()`.
 #[cfg(not(target_arch = "wasm32"))]

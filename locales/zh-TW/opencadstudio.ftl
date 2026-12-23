@@ -14887,6 +14887,7 @@ ui-text =
     .the-result-is-not-a-valid-solid = 結果不是有效的實體。
     .there-is-no-room-for-the-result-use-a-smaller-va = 沒有足夠空間容納結果: 請使用較小的值。
     .the-walls-of-the-result-would-touch-use-a-smalle = 結果的壁面會互相接觸: 請使用較小的值。
+    .the-faces-beside-this-edge-already-meet-smoothly = The faces beside this edge already meet smoothly: there is nothing to round or bevel.
     .not-supported = 不支援: __ocs_fmt_0__
     .mtext-a-field-can-be-inserted-only-into-existing = MTEXT: 欄位只能插入至現有文字中。
     .mtext-this-field-s-value-cannot-be-placed-in-the = MTEXT: 此欄位的值無法放入文字中。

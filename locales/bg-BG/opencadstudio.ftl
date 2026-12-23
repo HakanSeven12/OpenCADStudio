@@ -14902,6 +14902,7 @@ ui-text =
     .the-result-is-not-a-valid-solid = The result is not a valid solid.
     .there-is-no-room-for-the-result-use-a-smaller-va = There is no room for the result: use a smaller value.
     .the-walls-of-the-result-would-touch-use-a-smalle = The walls of the result would touch: use a smaller value.
+    .the-faces-beside-this-edge-already-meet-smoothly = The faces beside this edge already meet smoothly: there is nothing to round or bevel.
     .not-supported = Not supported: __ocs_fmt_0__
     .mtext-a-field-can-be-inserted-only-into-existing = MTEXT: a field can be inserted only into existing text.
     .mtext-this-field-s-value-cannot-be-placed-in-the = MTEXT: this field's value cannot be placed in the text.

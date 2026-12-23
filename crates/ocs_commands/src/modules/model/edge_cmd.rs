@@ -466,7 +466,7 @@ impl CadCommand for SolidEdgeCommand {
             return CmdResult::NeedPoint;
         }
         let Some(seed) = self.body(handle).and_then(|body| {
-            crate::scene::model::solid_model::nearest_edge(body, point.to_array())
+            ocs_solid::model::nearest_real_edge(body, point.to_array()).map(|(edge, _)| edge)
         }) else {
             return CmdResult::NeedPoint;
         };
@@ -812,8 +812,8 @@ impl crate::command::HoverEntity for SolidEdgeCommand {
             return wires;
         }
         if let Some(body) = self.body(handle) {
-            if let Some(points) = crate::scene::model::solid_model::nearest_edge(body, point.to_array())
-                .and_then(|edge| ocs_solid::model::edge_points(body, edge, 48))
+            if let Some(points) = ocs_solid::model::nearest_real_edge(body, point.to_array())
+                .and_then(|(edge, _)| ocs_solid::model::edge_points(body, edge, 48))
             {
                 wires.push(WireModel::halo("edge-hover", points, WireModel::hover()));
             }

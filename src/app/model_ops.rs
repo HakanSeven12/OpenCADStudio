@@ -238,7 +238,10 @@ pub(super) fn modelling_error(error: &ModelError) -> String {
         ModelError::NoRoom => crate::t!("There is no room for the result: use a smaller value.").into_owned(),
         ModelError::WallsTouch => crate::t!("The walls of the result would touch: use a smaller value.").into_owned(),
         ModelError::Unsupported(what) => crate::tf!("Not supported: {}", what).into_owned(),
-        other => format!("{other:?}"),
+        ModelError::EdgeNotBlendable { reason: model::Unblendable::Smooth, .. } => {
+            crate::t!("The faces beside this edge already meet smoothly: there is nothing to round or bevel.").into_owned()
+        }
+        other => other.to_string(),
     }
 }
 

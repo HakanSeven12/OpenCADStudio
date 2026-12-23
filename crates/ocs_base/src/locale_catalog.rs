@@ -11561,6 +11561,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "The result is not a valid solid." => Some(("ui-text", "the-result-is-not-a-valid-solid")),
         "There is no room for the result: use a smaller value." => Some(("ui-text", "there-is-no-room-for-the-result-use-a-smaller-va")),
         "The walls of the result would touch: use a smaller value." => Some(("ui-text", "the-walls-of-the-result-would-touch-use-a-smalle")),
+        "The faces beside this edge already meet smoothly: there is nothing to round or bevel." => Some(("ui-text", "the-faces-beside-this-edge-already-meet-smoothly")),
         "Not supported: {}" => Some(("ui-text", "not-supported")),
         "MTEXT: a field can be inserted only into existing text." => Some(("ui-text", "mtext-a-field-can-be-inserted-only-into-existing")),
         "MTEXT: this field's value cannot be placed in the text." => Some(("ui-text", "mtext-this-field-s-value-cannot-be-placed-in-the")),

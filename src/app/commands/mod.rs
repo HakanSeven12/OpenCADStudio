@@ -60,6 +60,8 @@ mod bricscad_visibility;
 mod bvisibility;
 mod count;
 #[cfg(test)]
+mod audit_erased_tests;
+#[cfg(test)]
 mod cutbase_tests;
 mod dash;
 mod dash_group;

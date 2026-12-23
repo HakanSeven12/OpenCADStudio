@@ -1942,6 +1942,8 @@ impl OpenCADStudio {
             // ATTSYNC <block> names its block on the line; a bare ATTSYNC
             // still asks its [?/Name/Select] question.
             || (tokens[0].eq_ignore_ascii_case("ATTSYNC") && tokens.len() > 1)
+            // CELTYPE names its linetype on the same line.
+            || (tokens[0].eq_ignore_ascii_case("CELTYPE") && tokens.len() > 1)
             // COUNT C counts the preselection; probing the verb alone would
             // install the area-asking command and swallow the answer.
             || tokens[0].eq_ignore_ascii_case("COUNT")
@@ -1967,6 +1969,24 @@ impl OpenCADStudio {
                 && slice_line_form(&tokens[1..]))
         {
             return self.dispatch_command(cmd);
+        }
+        // `ORTHO ON`, `SNAP 5`: the verb alone would switch the aid over. The
+        // rest of the line goes on to the next command.
+        if drafting_aid_with_value(&tokens) {
+            let set = self.dispatch_command(&format!("{} {}", tokens[0], tokens[1]));
+            if tokens.len() == 2 {
+                return set;
+            }
+            if !chain {
+                self.command_line.unconsumed =
+                    tokens[2..].iter().map(|s| s.to_string()).collect();
+                return set;
+            }
+            let rest = tokens[2..].join(" ");
+            return Task::batch([
+                set,
+                self.run_command_line_impl(&rest, finish, chain, script_restricted),
+            ]);
         }
         // Close an earlier step first so only what the probe opens is dropped below.
         self.finish_pending_history(i);
@@ -3298,6 +3318,20 @@ impl OpenCADStudio {
         // 4. No command is active: run as top-level command.
         self.run_command_line(trimmed)
     }
+}
+
+/// Whether the line starts with a drafting aid and the state or the spacing to
+/// give it. Any other word after the verb is a command of its own.
+fn drafting_aid_with_value<S: AsRef<str>>(tokens: &[S]) -> bool {
+    let (Some(verb), Some(value)) = (tokens.first(), tokens.get(1)) else {
+        return false;
+    };
+    let verb = verb.as_ref().to_ascii_uppercase();
+    let value = value.as_ref();
+    matches!(verb.as_str(), "ORTHO" | "POLAR" | "SNAP" | "GRID")
+        && (value.eq_ignore_ascii_case("ON")
+            || value.eq_ignore_ascii_case("OFF")
+            || value.starts_with(|c: char| c.is_ascii_digit() || "+-.=".contains(c)))
 }
 
 /// Whether the words after SLICE are its world-plane form: an optional

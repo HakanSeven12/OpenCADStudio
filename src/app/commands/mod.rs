@@ -41,6 +41,8 @@ mod typed_prompt_args_tests;
 #[cfg(test)]
 mod refused_input_tests;
 #[cfg(test)]
+mod drafting_aid_tests;
+#[cfg(test)]
 mod typed_setvar_tests;
 #[cfg(test)]
 mod unitmode_setvar_tests;

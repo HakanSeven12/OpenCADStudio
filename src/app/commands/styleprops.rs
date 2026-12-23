@@ -2396,6 +2396,7 @@ fn start_linetype_args(app: &mut OpenCADStudio, command_text: &str, i: usize) ->
                 };
                 match canon {
                     Some((nm, handle)) => {
+                        app.push_undo_snapshot(i, "LINETYPE");
                         let h = &mut app.tabs[i].scene.session.document.header;
                         h.current_linetype_name = nm.clone();
                         h.current_linetype_handle = handle;

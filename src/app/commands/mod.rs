@@ -20,6 +20,7 @@ pub(crate) mod blockvars;
 #[cfg(test)]
 mod celweight_tests;
 pub(crate) mod center_vars;
+pub(crate) mod default_vars;
 pub(crate) mod purge;
 #[cfg(test)]
 mod hatch_panel_typed_tests;

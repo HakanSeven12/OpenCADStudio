@@ -159,6 +159,28 @@ pub fn block_definition_bounds(
     block_bounds(doc, name, &mut BlockBounds::default(), 0)
 }
 
+/// Box of what a table cell shows of the named block, in the block's own
+/// coordinates: its contents and the places of its attributes.
+pub fn cell_block_bounds(
+    doc: &document::Document,
+    name: &str,
+) -> Option<document::types::BoundingBox3D> {
+    let base = crate::entities::block_ref::block_base_point(doc, name);
+    let mut out = None;
+    if let Some(bb) = block_definition_bounds(doc, name) {
+        include(&mut out, bb.min + base);
+        include(&mut out, bb.max + base);
+    }
+    for &handle in &doc.block_records.get(name)?.entity_handles {
+        if let Some(e @ document::EntityType::AttributeDefinition(_)) = doc.get_entity(handle) {
+            let bb = e.as_entity().bounding_box();
+            include(&mut out, bb.min);
+            include(&mut out, bb.max);
+        }
+    }
+    out
+}
+
 /// Box of a block definition's contents, relative to its base point. Attribute
 /// definitions are left out: a reference draws its attributes instead.
 fn block_bounds(

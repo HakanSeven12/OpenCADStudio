@@ -1680,6 +1680,24 @@ impl OpenCADStudio {
         self.run_command_line_impl(cmd, finish, chain, true)
     }
 
+    /// `INSERT B1 40,20 …` as `-INSERT B1 40,20 …`; `BLOCK` and `TABLE 3 4 …`
+    /// the same. `TABLE INSERTROW 2` stays: it edits the selected table.
+    fn command_line_form(&self, line: &str) -> Option<String> {
+        let (verb, rest) = line.trim_start().split_once(char::is_whitespace)?;
+        let first = rest.split_whitespace().next()?;
+        let verb = self
+            .resolve_alias(verb)
+            .unwrap_or_else(|| verb.to_string())
+            .to_ascii_uppercase();
+        let dashed = match verb.trim_start_matches(['_', '.']) {
+            "INSERT" => "-INSERT",
+            "BLOCK" | "BMAKE" => "-BLOCK",
+            "TABLE" if first.parse::<u32>().is_ok() => "-TABLE",
+            _ => return None,
+        };
+        Some(format!("{dashed} {rest}"))
+    }
+
     /// `chain`: words a command that took none leaves behind start the next
     /// command, as a script line (`REGEN CIRCLE 0,0 5`) expects. Off, they stay
     /// unconsumed.
@@ -1727,6 +1745,13 @@ impl OpenCADStudio {
                 chain,
                 script_restricted,
             );
+        }
+        // The bare verb opens a palette or window, which takes no words: with
+        // values on the line the command line form answers them.
+        if starts {
+            if let Some(line) = self.command_line_form(cmd) {
+                return self.run_command_line_impl(&line, finish, chain, script_restricted);
+            }
         }
         // A plugin command runs beside the window: nothing new until it ends.
         if self.plugin_run_refuses(cmd) {

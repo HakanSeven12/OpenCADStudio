@@ -2866,9 +2866,7 @@ fn save_as_dialog_window(
 
         items.push(Space::new().height(12).into());
         items.push(row![
-            text("ⓘ").size(14).style(|theme: &Theme| iced::widget::text::Style {
-                color: Some(theme.palette().primary.base.color),
-            }),
+            crate::ui::icons::themed_primary(crate::ui::icons::INFO, 14.0),
             text(crate::tr!("ifccad-ui", "alpha-note"))
                 .size(12).width(Fill).wrapping(iced::widget::text::Wrapping::WordOrGlyph)
         ].spacing(8).into());
@@ -2893,7 +2891,7 @@ fn save_as_dialog_window(
             text(crate::tr!("ifccad-ui", "impact")).size(12),
         ].spacing(3).width(Fill);
         let toggle = button(row![
-            text("⚠").size(16),
+            crate::ui::icons::themed_warning(crate::ui::icons::WARNING, 16.0),
             summary,
             save_disclosure(preview.expanded),
         ].spacing(9).align_y(iced::Center))

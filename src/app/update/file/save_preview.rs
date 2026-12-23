@@ -63,7 +63,8 @@ impl OpenCADStudio {
             self.save_dialog.preview.error = session.check_destination(doc, ext).err();
         }
         let mut losses = self.conversion_losses_to_confirm(i, ext, version).unwrap_or_default();
-        let dropped = crate::io::dropped_on_save_count(doc, version, ext == "dxf");
+        // For a DXF the losses above already name the objects it cannot hold.
+        let dropped = if ext == "dxf" { 0 } else { crate::io::dropped_on_save_count(doc, version, false) };
         if dropped > 0 {
             losses.insert(0, crate::tr!("ifccad-ui", "dropped", count = dropped.to_string()));
             if let Some(source) = doc.dwg_source_version {

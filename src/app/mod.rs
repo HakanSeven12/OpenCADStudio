@@ -1309,6 +1309,8 @@ pub(crate) struct DialogStates {
     pub(crate) extend_grade_dialog: Option<crate::ui::window::extend_grade::State>,
     /// What the EXTENDGRADE panel's preview worked out, for its section.
     extend_grade_worked: Option<std::sync::Arc<crate::app::commands::extend_grade::Worked>>,
+    /// The ALIGNMENTREPORT panel.
+    pub(crate) alignment_report_dialog: Option<crate::ui::window::alignment_report::State>,
     conform_drainage_dialog: Option<crate::ui::window::conform_drainage::State>,
     mc_export_dialog: Option<crate::ui::window::mc_export::State>,
     conform_point_dialog: Option<crate::ui::window::conform_point::State>,
@@ -3299,6 +3301,7 @@ impl OpenCADStudio {
                 conform_string_dialog: None,
                 extend_grade_dialog: None,
                 extend_grade_worked: None,
+                alignment_report_dialog: None,
                 conform_drainage_dialog: None,
                 mc_export_dialog: None,
                 conform_point_dialog: None,

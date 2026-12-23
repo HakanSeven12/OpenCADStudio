@@ -58,6 +58,8 @@ pub enum Message {
     ConformString(crate::ui::window::conform_string::ConformStringMsg),
     /// The EXTENDGRADE panel.
     ExtendGrade(crate::ui::window::extend_grade::ExtendGradeMsg),
+    /// The ALIGNMENTREPORT panel.
+    AlignmentReport(crate::ui::window::alignment_report::AlignmentReportMsg),
     /// The CONFORMDRAINAGE dialog.
     ConformDrainage(crate::ui::window::conform_drainage::ConformDrainageMsg),
     /// The MCEXPORT dialog.

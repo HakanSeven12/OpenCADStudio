@@ -639,6 +639,7 @@ impl OpenCADStudio {
             Message::SectionVolumes(msg) => self.update_section_volumes(msg),
             Message::ConformString(msg) => self.update_conform_string(msg),
             Message::ExtendGrade(msg) => self.update_extend_grade(msg),
+            Message::AlignmentReport(msg) => self.update_alignment_report(msg),
             Message::ConformDrainage(msg) => self.update_conform_drainage(msg),
             Message::McExport(msg) => self.update_mc_export(msg),
             Message::ConformPoint(msg) => self.update_conform_point(msg),

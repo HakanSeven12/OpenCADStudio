@@ -501,6 +501,20 @@ pub fn dash_closure_of(
     let closed_polyline = match entity {
         EntityType::Circle(_) => return DashClosure::Curve,
         EntityType::Ellipse(ellipse) if ellipse.is_full() => return DashClosure::Curve,
+        // Endless both ways: the pattern starts at the point the line is given
+        // by. The ends it is drawn to are not ends to align on.
+        EntityType::Ray(_) | EntityType::XLine(_) => {
+            let Some(base) = key_vertices.first() else {
+                return DashClosure::Open;
+            };
+            let off = |p: &[f64; 3]| (0..3).map(|i| (p[i] - base[i]).abs()).sum::<f64>();
+            let nearest = points
+                .enumerate()
+                .min_by(|(_, a), (_, b)| off(a).total_cmp(&off(b)));
+            return DashClosure::Polyline {
+                start: nearest.map_or(0, |(index, _)| index as u32),
+            };
+        }
         EntityType::LwPolyline(polyline) => polyline.is_closed && polyline.plinegen,
         EntityType::Polyline2D(polyline) => {
             polyline.is_closed()
@@ -2356,6 +2370,8 @@ fn tessellate_wires(
                         | EntityType::Spline(_)
                         | EntityType::LwPolyline(_)
                         | EntityType::Polyline2D(_)
+                        | EntityType::Ray(_)
+                        | EntityType::XLine(_)
                 ) || matches!(entity, EntityType::Polyline3D(_)) && display_options.linetype_3d_pline
                 {
                     (pattern_length, pattern)

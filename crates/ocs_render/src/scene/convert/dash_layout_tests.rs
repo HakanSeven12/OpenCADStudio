@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use document::entities::{
     Circle, Ellipse, Insert, Line, LwPolyline, LwVertex, MLine, Polyline2D, Polyline3D,
-    PolylineFlags, Vertex2D,
+    PolylineFlags, Ray, Vertex2D, XLine,
 };
 use document::tables::linetype::LineTypeElement;
 use document::tables::{BlockRecord, Layer, LineType};
@@ -343,6 +343,39 @@ fn a_run_total_survives_its_two_sixteen_bit_slots() {
         // `dash_run_total` in dash_layout.wgsl, from the sign-extended attribute.
         let bits = ((low as i32 as u32) & 0xffff) | ((high as i32 as u32) << 16);
         assert_eq!(f32::from_bits(bits), total);
+    }
+}
+
+/// A construction line's dashes start at its base point, wherever that is, and
+/// keep their length: 20 lit, 20 dark.
+#[test]
+fn a_construction_line_is_dashed_from_its_base_point() {
+    let base = Vector3::new(412_345.678, 523_456.789, 0.0);
+    let along = Vector3::new(3.0, 4.0, 0.0);
+    for (entity, backwards) in [
+        (EntityType::Ray(Ray::new(base, along)), false),
+        (EntityType::XLine(XLine::new(base, along)), true),
+    ] {
+        let wire = dashed_wire(entity);
+        let DashClosure::Polyline { start } = wire.dash_closure else {
+            panic!("{:?}", wire.dash_closure);
+        };
+        let start = start as usize;
+        assert_eq!(start > 0, backwards);
+        let low = wire.points_low.get(start).unwrap_or([0.0; 3]);
+        let at = f64::from(wire.points[start][0]) + f64::from(low[0]);
+        assert!((at - base.x).abs() < 1e-6, "{at}");
+        let dashes = wire_distances(&wire);
+        assert_eq!(dashes.dists[start], 0.0);
+        // The next point is 1 on, the one before it 1 back.
+        assert!((dashes.dists[start + 1] - 1.0).abs() < 1e-3);
+        if backwards {
+            assert!((dashes.dists[start - 1] + 1.0).abs() < 0.1);
+        }
+        let length = -dashes.run_totals[start];
+        assert!(length >= 1.0e6, "{length}");
+        let period = length / closed_dash_periods(length, 40.0);
+        assert!((period - 40.0).abs() < 1e-3, "{period}");
     }
 }
 

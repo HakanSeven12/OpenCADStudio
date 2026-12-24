@@ -15,8 +15,8 @@ pub fn wildcard_match_with_digits(name: &str, pattern: &str) -> bool {
 }
 
 fn wildcard_match_inner(name: &str, pattern: &str, digits: bool) -> bool {
-    let n: Vec<char> = name.chars().flat_map(|c| c.to_lowercase()).collect();
-    let p: Vec<char> = pattern.chars().flat_map(|c| c.to_lowercase()).collect();
+    let n: Vec<char> = name.chars().map(fold_case).collect();
+    let p: Vec<char> = pattern.chars().map(fold_case).collect();
     let mut si = 0usize;
     let mut pi = 0usize;
     let mut star: Option<usize> = None;
@@ -46,4 +46,31 @@ fn wildcard_match_inner(name: &str, pattern: &str, digits: bool) -> bool {
         pi += 1;
     }
     pi == p.len()
+}
+
+/// The lowercase of `c` as one character. `İ` lowercases to `i` and a
+/// combining dot; keeping both would make it two characters for `?`, and `i`
+/// would not match it.
+fn fold_case(c: char) -> char {
+    c.to_lowercase().next().unwrap_or(c)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_dotted_capital_i_is_one_character() {
+        assert!(wildcard_match("İÇ DUVAR", "?ç*"));
+        assert!(wildcard_match("KAT İ", "kat ?"));
+        assert!(!wildcard_match("KAT İ", "kat ??"));
+    }
+
+    #[test]
+    fn a_dotted_capital_i_matches_a_small_i() {
+        assert!(wildcard_match("İÇ DUVAR", "iç*"));
+        assert!(wildcard_match("iç duvar", "İÇ*"));
+        assert!(wildcard_match_with_digits("İSKELE 1", "iskele #"));
+        assert!(!wildcard_match("İÇ DUVAR", "dış*"));
+    }
 }

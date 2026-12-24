@@ -197,6 +197,14 @@ impl<'a> HostSession<'a> {
             "CVPORT" => Some(HostSettingValue::Number(f64::from(
                 self.app.tabs[self.tab].scene.current_viewport_number(),
             ))),
+            // The visual style of the current viewport, as VSCURRENT takes it.
+            "VSCURRENT" => {
+                let tab = &self.app.tabs[self.tab];
+                let mode = tab.scene.session.active_viewport_render_mode().unwrap_or(tab.render_mode);
+                Some(HostSettingValue::Text(
+                    crate::modules::view::visual_style::keyword_for(mode).to_string(),
+                ))
+            }
             // The current view: its height in drawing units, its centre, and
             // the size of the drawing area in pixels (once it has been drawn).
             "VIEWSIZE" => {

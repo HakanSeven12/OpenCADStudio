@@ -109,7 +109,7 @@ pub fn export_headless(
         .map(|(loss, count)| loss.message(count))
         .collect();
     if is_dxf {
-        losses.extend(crate::io::dropped_on_dxf_save(&doc));
+        losses.extend(crate::io::dropped_on_dxf_save(&doc, version));
     }
     for loss in &losses {
         eprintln!("export: {} would lose {loss}", output.display());

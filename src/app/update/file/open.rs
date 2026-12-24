@@ -410,7 +410,8 @@ impl OpenCADStudio {
         let name = path.display().to_string();
         self.save_tab_synchronously_protected_as(i, path, version, set_current_path, false)?;
         if is_dxf {
-            let dropped = crate::io::dropped_on_dxf_save(&self.tabs[i].scene.session.document);
+            let document = &self.tabs[i].scene.session.document;
+            let dropped = crate::io::dropped_on_dxf_save(document, version);
             if !dropped.is_empty() {
                 self.command_line.push_error(&format!("{name} would lose {}", dropped.join(", ")));
             }

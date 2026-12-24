@@ -2645,7 +2645,8 @@ impl OpenCADStudio {
                 losses.extend(crate::io::review_note_losses_on_save(doc, ext, version));
             }
             if ext == "dxf" {
-                losses.extend(crate::io::dropped_on_dxf_save(&self.tabs[i].scene.session.document));
+                let document = &self.tabs[i].scene.session.document;
+                losses.extend(crate::io::dropped_on_dxf_save(document, version));
             }
             return (!losses.is_empty()).then_some(losses);
         };

@@ -40,13 +40,13 @@ fn find_root_dict_handle(doc: &Document) -> Handle {
         .unwrap_or(Handle::NULL)
 }
 
-/// Toolset records a DXF of `doc` leaves out. The writer keeps the others:
+/// Toolset records a DXF of `doc` in `version` leaves out. The writer keeps the others:
 /// one with stored DXF groups as its class, one read from DWG as a proxy that
 /// carries its graphics and class body. It leaves out a record with neither,
 /// and one whose body refers to a record it leaves out. R12 has no proxy, so
 /// there every toolset record without DXF groups is left out.
-fn toolset_records_omitted(doc: &Document) -> HashSet<Handle> {
-    if doc.version == DxfVersion::AC1009 {
+fn toolset_records_omitted(doc: &Document, version: DxfVersion) -> HashSet<Handle> {
+    if version == DxfVersion::AC1009 {
         let entities = doc.entities().filter_map(|entity| match entity {
             EntityType::Extended(ext) => ext
                 .data
@@ -64,6 +64,7 @@ fn toolset_records_omitted(doc: &Document) -> HashSet<Handle> {
         return entities.chain(objects).collect();
     }
     document::DxfWriter::new(doc)
+        .with_version(version)
         .omitted_architecture_records()
         .into_iter()
         .map(|omission| omission.handle)
@@ -113,13 +114,14 @@ fn dxf_skips_object(object: &ObjectType, doc: &Document, toolset_omitted: &HashS
     }
 }
 
-/// The type of every record of `doc` that a DXF file cannot hold: one kept
-/// only as DWG bytes has no DXF groups, so at most its picture is written.
-pub fn records_lost_in_dxf(doc: &Document) -> Vec<&str> {
+/// The type of every record of `doc` that a DXF file of `version` cannot hold:
+/// one kept only as DWG bytes has no DXF groups, so at most its picture is
+/// written.
+pub fn records_lost_in_dxf(doc: &Document, version: DxfVersion) -> Vec<&str> {
     fn lost<'a, T>(name: &'a str, codes: &Option<Vec<T>>) -> Option<&'a str> {
         codes.as_ref().is_none_or(|codes| codes.is_empty()).then_some(name)
     }
-    let toolset_omitted = toolset_records_omitted(doc);
+    let toolset_omitted = toolset_records_omitted(doc, version);
     let entities = doc.entities().filter_map(|entity| match entity {
         EntityType::Unknown(entity) => lost(&entity.dxf_name, &entity.raw_dxf_codes),
         EntityType::Extended(entity) => entity
@@ -234,7 +236,7 @@ fn collect_omitted_handles(
 ) -> (HashSet<Handle>, HashSet<Handle>) {
     let root_dict_handle = find_root_dict_handle(doc);
     let toolset_omitted = if dwg.is_none() {
-        toolset_records_omitted(doc)
+        toolset_records_omitted(doc, doc.version)
     } else {
         HashSet::new()
     };

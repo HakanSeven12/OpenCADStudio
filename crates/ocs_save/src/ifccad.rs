@@ -8,10 +8,13 @@ use document::{Document, Error, Format, Loss};
 use document::ifccad::{load_ifccad_drawing, IfccadEncoding, IfccadStorage};
 use serde_json::Value;
 
+use super::WriteRefusal;
+
 /// State owned by one open tab, shared with that tab's save snapshots.
 #[derive(Clone, Debug, Default)]
 pub struct IfccadSession(
-    Option<Arc<Mutex<document::IfccadRoundtripContext>>>,
+    // Shared with a running save, which converts from it without the lock.
+    Option<Arc<Mutex<Arc<document::IfccadRoundtripContext>>>>,
     Arc<BTreeMap<document::Handle, document::ifccad::IfccadExternalSource>>,
     pub(crate) Arc<Mutex<super::xref_sources::XrefSourceRegistry>>,
     pub(crate) Arc<Mutex<BTreeMap<document::ifccad::IfccadExternalSourceId, String>>>,
@@ -35,15 +38,19 @@ impl IfccadSession {
         self.5 = Some(messages);
     }
 
-    fn check_review(&self, losses: &[Loss]) -> Result<(), String> {
-        if let Some(approved) = &self.5 {
-            for message in super::save_warning_messages(losses) {
-                if !approved.contains(&message) {
-                    return Err(format!("IFCCAD: {message}"));
-                }
-            }
+    /// Whether the writer may drop `losses`: all of them once the user allowed
+    /// it, else only those the user has seen for this file.
+    fn check_review(&self, losses: &[Loss], allow_loss: bool) -> Result<(), WriteRefusal> {
+        let messages = super::save_warning_messages(losses);
+        let accepted = match &self.5 {
+            Some(approved) => messages.iter().all(|message| approved.contains(message)),
+            None => allow_loss || messages.is_empty(),
+        };
+        if accepted {
+            Ok(())
+        } else {
+            Err(WriteRefusal::Losses(messages))
         }
-        Ok(())
     }
 
     pub fn storage(&self) -> Option<IfccadStorage> {
@@ -141,9 +148,10 @@ impl IfccadSession {
             .iter()
             .find(|r| r.handle == handle)
             .ok_or("XREF definition is unavailable")?;
-        context
+        let mut context = context
             .lock()
-            .map_err(|_| "IFCCAD source state is unavailable")?
+            .map_err(|_| "IFCCAD source state is unavailable")?;
+        Arc::make_mut(&mut context)
             .register_external_source(
                 handle,
                 record.name.clone(),
@@ -353,16 +361,17 @@ impl IfccadSession {
         }
     }
 
+    /// Convert `doc`. `allow_loss` is `None` for a preview, which changes
+    /// nothing in the session.
     pub(super) fn export(
         &self,
         doc: &Document,
-        preview: bool,
-    ) -> Result<document::IfccadExportOutcome, String> {
+        allow_loss: Option<bool>,
+    ) -> Result<document::IfccadExportOutcome, WriteRefusal> {
         if let Some(context) = &self.0 {
-            let mut context = context
-                .lock()
-                .map_err(|_| "IFCCAD save state is unavailable")?;
-            let mut candidate = context.clone();
+            let unavailable = "IFCCAD save state is unavailable";
+            let base = context.lock().map_err(|_| unavailable.to_string())?.clone();
+            let mut candidate = (*base).clone();
             for (handle, source) in self.1.iter() {
                 let Some(document::objects::ObjectType::Layout(layout)) = doc.objects.get(handle)
                 else {
@@ -380,9 +389,14 @@ impl IfccadSession {
             let result = document::Ifccad
                 .export_ifccad_preserving(doc, &mut candidate)
                 .map_err(|e| e.to_string())?;
-            if !preview {
-                self.check_review(&result.losses)?;
-                *context = candidate;
+            if let Some(allow_loss) = allow_loss {
+                self.check_review(&result.losses, allow_loss)?;
+                let mut context = context.lock().map_err(|_| unavailable.to_string())?;
+                // A reference attached during the save stays: the next save
+                // remembers what this one wrote.
+                if Arc::ptr_eq(&context, &base) {
+                    *context = Arc::new(candidate);
+                }
             }
             return Ok(result);
         }
@@ -436,8 +450,8 @@ impl IfccadSession {
             }
         }
 
-        if !preview {
-            self.check_review(&result.losses)?;
+        if let Some(allow_loss) = allow_loss {
+            self.check_review(&result.losses, allow_loss)?;
         }
         Ok(result)
     }
@@ -510,7 +524,7 @@ pub fn read_ifccad_for_edit(
     let (outcome, context, sources, storage) =
         read().map_err(|error| read_error(bytes, &error.to_string()))?;
     let session = Some(IfccadSession(
-        Some(Arc::new(Mutex::new(context))),
+        Some(Arc::new(Mutex::new(Arc::new(context)))),
         Arc::new(sources),
         Default::default(),
         Default::default(),

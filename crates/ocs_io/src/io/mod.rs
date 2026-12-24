@@ -1637,7 +1637,10 @@ pub fn recovery_copy(
         let (bytes, incomplete) = match write(false) {
             Ok(bytes) => (bytes, None),
             Err(_) if dwg_loss().is_none() => return Ok(copy("dwg", None)),
-            Err(loss) => (write(true)?, Some(loss)),
+            Err(loss) => {
+                let bytes = write(true).map_err(|error| error.to_string())?;
+                (bytes, Some(loss.to_string()))
+            }
         };
         return Ok(RecoveryCopy { ext: "cbor", bytes: Some(bytes), incomplete });
     }
@@ -2116,6 +2119,9 @@ pub struct SaveFailure {
     pub message: String,
     pub file_in_use: bool,
     pub externally_modified: bool,
+    /// What the format cannot carry over. A save wrote nothing and the user
+    /// decides; a recovery copy was written without it.
+    pub losses: Vec<String>,
 }
 
 impl SaveFailure {
@@ -2124,6 +2130,7 @@ impl SaveFailure {
             message: message.into(),
             file_in_use: false,
             externally_modified: false,
+            losses: Vec::new(),
         }
     }
 
@@ -2133,6 +2140,7 @@ impl SaveFailure {
             message: message.into(),
             file_in_use: true,
             externally_modified: false,
+            losses: Vec::new(),
         }
     }
 
@@ -2141,6 +2149,7 @@ impl SaveFailure {
             message: format!("replace {}: {error}", path.display()),
             file_in_use: replace_error_is_file_in_use(&error),
             externally_modified: false,
+            losses: Vec::new(),
         }
     }
 
@@ -2149,6 +2158,17 @@ impl SaveFailure {
             message: format!("{} changed on disk after it was opened", path.display()),
             file_in_use: false,
             externally_modified: true,
+            losses: Vec::new(),
+        }
+    }
+}
+
+impl From<ocs_save::WriteRefusal> for SaveFailure {
+    fn from(refusal: ocs_save::WriteRefusal) -> Self {
+        let failure = Self::other(refusal.to_string());
+        match refusal {
+            ocs_save::WriteRefusal::Losses(losses) => Self { losses, ..failure },
+            ocs_save::WriteRefusal::Failed(_) => failure,
         }
     }
 }
@@ -2395,7 +2415,12 @@ mod save_failure_tests {
 
             REFUSED.set(Some(".ocs-save-"));
             let error = save_over(folder.path(), name, None).expect_err(name);
-            assert_eq!(error.message, "the drawing is not saved: no storage space", "{name}");
+            // A recovery copy (.sv$) that fails says nothing about the drawing.
+            let refused = match name {
+                "plan.sv$" => "no storage space",
+                _ => "the drawing is not saved: no storage space",
+            };
+            assert_eq!(error.message, refused, "{name}");
             assert_eq!(read(name), b"the drawing", "{name}");
             assert_eq!(read("plan.bak"), b"the backup", "{name}");
             assert_eq!(names_in(folder.path()), ["plan.bak", name]);
@@ -3091,6 +3116,14 @@ where
         // Save As warning already told the user they are dropped (#4379).
         ocs_save::prune_unwritable_dwg_records(&mut doc, version);
     }
+    let converted = match recovery.as_mut().and_then(|copy| copy.bytes.take()) {
+        None => ocs_save::external_format(&ext)
+            .map(|format| {
+                ocs_save::write_external_for_edit(&doc, format, allow_loss, ifccad_session)
+            })
+            .transpose()?,
+        converted => converted,
+    };
     let written = write_save_temp(&temp_path, |file| match ext.as_str() {
         "dxf" => {
             let options = take_dxf_save_options(path);
@@ -3107,30 +3140,16 @@ where
             writer.set_binary(options.binary);
             writer.write_to_writer(file).map_err(|e| e.to_string())
         }
-        other => match ocs_save::external_format(other) {
-            Some(format) => {
-                let converted = recovery.as_mut().and_then(|copy| copy.bytes.take());
-                converted
-                    .map_or_else(
-                        || {
-                            ocs_save::write_external_for_edit(
-                                &doc,
-                                format,
-                                allow_loss,
-                                ifccad_session,
-                            )
-                        },
-                        Ok,
-                    )
-                    .and_then(|bytes| {
-                        std::io::Write::write_all(file, &bytes).map_err(|e| e.to_string())
-                    })
-            }
+        _ => match &converted {
+            Some(bytes) => std::io::Write::write_all(file, bytes).map_err(|e| e.to_string()),
             None => DwgWriter::write_to_writer(file, &doc).map_err(|e| e.to_string()),
         },
     });
     if let Err(error) = written {
-        return Err(SaveFailure::other(format!("the drawing is not saved: {error}")));
+        return Err(SaveFailure::other(match recovery {
+            Some(_) => error,
+            None => format!("the drawing is not saved: {error}"),
+        }));
     }
     if let Err(error) = before_replace(path) {
         let _ = std::fs::remove_file(&temp_path);
@@ -3168,7 +3187,10 @@ where
         );
     }
     match recovery.and_then(|copy| copy.incomplete) {
-        Some(loss) => Err(SaveFailure::other(incomplete_recovery_copy(&loss))),
+        Some(loss) => Err(SaveFailure {
+            losses: vec![loss.clone()],
+            ..SaveFailure::other(incomplete_recovery_copy(&loss))
+        }),
         None => Ok(()),
     }
 }
@@ -4043,7 +4065,8 @@ pub async fn serialize_prepared_document(
             format,
             allow_conversion_loss,
             ifccad_session,
-        );
+        )
+        .map_err(|error| format!("{}: {error}", format.name()));
     }
     let mut cad_copy;
     let prepared = if let Some(session) = ifccad_session {

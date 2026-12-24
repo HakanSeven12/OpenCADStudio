@@ -133,25 +133,38 @@ impl OpenCADStudio {
         inline: Option<Vec<String>>,
     ) -> Vec<String> {
         let reviewed = inline.is_some();
-        let losses = inline.unwrap_or_else(|| {
-            let mut losses = self.conversion_losses_to_confirm(i, ext, version).unwrap_or_default();
-            // The Save dialog asks about these itself; SAVEAS typed with a
-            // path has only this question (#5852).
-            if matches!(ext, "dwg" | "dwt") && !self.save_warnings.aec_drop_acknowledged {
-                let document = &self.tabs[i].scene.session.document;
-                let dropped = crate::io::dropped_on_save(document, version, false);
-                losses.extend(crate::io::dropped_by_type(&dropped));
+        // A converter finds its losses by converting, seconds of work on a
+        // large drawing. On the desktop that is once, on the writer's thread:
+        // it writes nothing on a loss not seen before, and the save asks then.
+        let found_by_writer =
+            !reviewed && cfg!(not(target_arch = "wasm32")) && ocs_save::external_format(ext).is_some();
+        let losses = match inline {
+            Some(losses) => losses,
+            None if found_by_writer => Vec::new(),
+            None => {
+                let mut losses = self.conversion_losses_to_confirm(i, ext, version).unwrap_or_default();
+                // The Save dialog asks about these itself; SAVEAS typed with a
+                // path has only this question (#5852).
+                if matches!(ext, "dwg" | "dwt") && !self.save_warnings.aec_drop_acknowledged {
+                    let document = &self.tabs[i].scene.session.document;
+                    let dropped = crate::io::dropped_on_save(document, version, false);
+                    losses.extend(crate::io::dropped_by_type(&dropped));
+                }
+                if ext == "dxf" {
+                    let document = &self.tabs[i].scene.session.document;
+                    losses.extend(crate::io::view_templates_lost_in_r12_dxf(document, path));
+                }
+                losses
             }
-            if ext == "dxf" {
-                let document = &self.tabs[i].scene.session.document;
-                losses.extend(crate::io::view_templates_lost_in_r12_dxf(document, path));
-            }
-            losses
-        });
+        };
         let tab = &mut self.tabs[i];
         let previous = tab.saved_review.as_ref().filter(|r| {
             r.destination == path && r.version == version && tab.current_path.as_deref() == Some(path)
         });
+        let losses = match previous {
+            Some(previous) if found_by_writer => previous.losses.clone(),
+            _ => losses,
+        };
         let new = if reviewed {
             Vec::new()
         } else {

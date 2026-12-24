@@ -1314,7 +1314,6 @@ fn emit_text(stream: &mut Stream, wire: &WireModel, context: &Context) {
         }
         PlacedQuad::Bar(_) => false,
     });
-    let scale = context.map.scale;
     for (quad, color) in &quads {
         let color = plotted(*color);
         match quad {
@@ -1336,25 +1335,10 @@ fn emit_text(stream: &mut Stream, wire: &WireModel, context: &Context) {
                 }
             }
             PlacedQuad::Glyph(glyph, basis) => {
-                // The plot style's lineweight when it sets one, else the pen
-                // the glyph was drawn with; a bold glyph's is 1.7 times as wide.
-                let width_mm = match style_mm {
-                    Some(mm) => {
-                        let mm = if glyph.bold { mm * 1.7 } else { mm };
-                        if context.options.scale_lineweights {
-                            mm * scale
-                        } else {
-                            mm
-                        }
-                    }
-                    None => {
-                        glyph_to_world::nominal_pen_world_mm(
-                            glyph.bold,
-                            basis.glyph_unit_mm() as f32,
-                        ) * scale
-                    }
-                }
-                .max(0.1 * PT_TO_MM);
+                // The pen of the object's lines; a bold glyph's is 1.7 times
+                // as wide.
+                let width_mm = context.lineweight_mm(style_mm, wire.line_weight_px)
+                    * if glyph.bold { 1.7 } else { 1.0 };
                 let pen = context.pen(width_mm);
                 for stroke in &glyph.strokes {
                     let points: Vec<[f64; 2]> = stroke
@@ -2661,7 +2645,9 @@ mod tests {
     fn text_in_a_font_of_pen_strokes_goes_out_as_its_strokes() {
         use crate::scene::text::glyph_to_world::{self, QuadBasis};
 
-        let (text, glyphs) = pen_text("A");
+        let (mut text, glyphs) = pen_text("A");
+        text.line_weight_px = 2.0;
+        let text_px = text.line_weight_px;
         // Every piece of the glyph's strokes, where its quad places it.
         let quad = glyph_to_world::wire_quads(&text).next().expect("a glyph");
         let glyph = glyphs
@@ -2676,7 +2662,7 @@ mod tests {
             .map(|piece| [basis.world(&piece[0]), basis.world(&piece[1])])
             .collect();
         assert!(expected.len() >= 3, "{expected:?}");
-        let pen_mm = glyph_to_world::nominal_pen_world_mm(false, basis.glyph_unit_mm() as f32);
+        let pen_mm = f64::from(text_px) * PX_TO_MM;
 
         let sheet = read_with(&page(wires(vec![text]), 297.0, 210.0), &glyphs);
 
@@ -2815,17 +2801,19 @@ mod tests {
     }
 
     #[test]
-    fn a_pen_font_text_turns_with_the_page_and_follows_the_plot_scale() {
+    fn a_pen_font_text_turns_with_the_page_and_keeps_its_pen() {
         use crate::scene::text::glyph_to_world::{self, QuadBasis};
 
-        let (text, glyphs) = pen_text("A");
+        let (mut text, glyphs) = pen_text("A");
+        text.line_weight_px = 2.0;
+        let text_px = text.line_weight_px;
         let quad = glyph_to_world::wire_quads(&text).next().expect("a glyph");
         let glyph = glyphs
             .glyph(glyph_to_world::quad_uv_key(quad))
             .expect("the glyph of the quad");
         let basis = QuadBasis::of(quad, glyph).expect("a quad with a size");
         let first = basis.world(&glyph.strokes[0][0]);
-        let pen_mm = glyph_to_world::nominal_pen_world_mm(false, basis.glyph_unit_mm() as f32);
+        let pen_mm = f64::from(text_px) * PX_TO_MM;
         let mut written = page(wires(vec![text]), 297.0, 210.0);
         written.scale = 0.5;
         written.rotation_deg = 90;
@@ -2841,8 +2829,9 @@ mod tests {
             "{:?} for {turned:?}",
             drawn[0][0]
         );
-        // The pen is the glyph's: half as wide on paper at half the scale.
-        let width = sheet.paths[0].stroke.expect("a stroke").1;
+        // The pen is the text's own on paper: at half the scale it is twice as
+        // wide in the drawing units the sheet reads back in.
+        let width = 0.5 * sheet.paths[0].stroke.expect("a stroke").1;
         assert!(
             (width - pen_mm).abs() <= 2.0 * UNIT_MM,
             "{width} for a pen of {pen_mm}"

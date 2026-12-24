@@ -3997,22 +3997,25 @@ fn emit_text(
         if let Some(ctb) = plot_style {
             if wire.aci > 0 || ctb.is_stb {
                 ctb_color = ctb.resolve_style_color(wire.aci);
-                lw_override = options
-                    .object_lineweights
-                    .then(|| {
-                        ctb.resolve_style_lineweight(wire.aci).map(|mm| {
-                            let divisor = if options.scale_lineweights {
-                                1.0
-                            } else {
-                                scale.max(1e-6)
-                            };
-                            (mm * MM_TO_PT).max(0.1) / divisor
-                        })
-                    })
-                    .flatten();
+                lw_override = ctb
+                    .resolve_style_lineweight(wire.aci)
+                    .map(|mm| (mm * MM_TO_PT).max(0.1));
                 screening = ctb.resolve_style_screening(wire.aci);
             }
         }
+        // Under the plot CTM, as the wire pass writes its pens.
+        let stroke_pen = {
+            let physical = if options.object_lineweights {
+                lw_override.unwrap_or_else(|| (wire.line_weight_px * LW_PX_TO_PT).max(0.1))
+            } else {
+                0.1
+            };
+            if options.scale_lineweights {
+                physical
+            } else {
+                physical / scale.max(1e-6)
+            }
+        };
         for quad in verts.as_chunks::<4>().0 {
             let a = quad[0].color[3];
             if a < 0.01 {
@@ -4093,11 +4096,8 @@ fn emit_text(
                     }
                 } else {
                     // Stroke (LFF/SHX pen) font or hollow glyph: polylines.
-                    // Match the SDF atlas' nominal glyph-space pen instead of
-                    // borrowing the entity lineweight: Roman Duplex and similar
-                    // multi-stroke faces rely on that band to close the narrow
-                    // gaps between parallel centrelines. An explicit CTB
-                    // lineweight still wins and stays absolute under the plot CTM.
+                    // Its strokes are lines of the object and take the pen its
+                    // lines take: the plot style's, else the object's own.
                     ops.push(Op::SetOutlineColor {
                         col: Color::Rgb(Rgb {
                             r,
@@ -4106,20 +4106,7 @@ fn emit_text(
                             icc_profile: None,
                         }),
                     });
-                    let pen = if let Some(ctb_pen) = lw_override {
-                        if ge.bold {
-                            ctb_pen * 1.7
-                        } else {
-                            ctb_pen
-                        }
-                    } else {
-                        // The pen is in page user space (under the plot CTM),
-                        // so the 0.1 pt physical floor is divided by the scale.
-                        (glyph_to_world::nominal_pen_world_mm(ge.bold, basis.glyph_unit_mm() as f32)
-                            as f32
-                            * MM_TO_PT)
-                            .max(0.1 / scale.max(1e-6))
-                    };
+                    let pen = if ge.bold { stroke_pen * 1.7 } else { stroke_pen };
                     ops.push(Op::SetOutlineThickness { pt: Pt(pen) });
                     for stroke in &ge.strokes {
                         if stroke.len() < 2 {
@@ -4175,7 +4162,7 @@ fn emit_text(
 // ── Embedded TrueType text ─────────────────────────────────────────────────
 
 /// The atlas export snapshot, shared with the SVG outline path — the quad
-/// maths (uv key, plane mapping, glyph units, nominal pen) lives in
+/// maths (uv key, plane mapping, glyph units) lives in
 /// [`crate::scene::text::glyph_to_world`].
 type GlyphTable = std::sync::Arc<crate::scene::text::glyph_to_world::GlyphSnapshot>;
 
@@ -5454,6 +5441,41 @@ mod tests {
             },
             draw_depth: 0.0,
         }
+    }
+
+    #[test]
+    fn a_pen_font_text_is_drawn_with_the_pen_of_its_object() {
+        let widths = |px: f32, scale: f32, options: PdfPlotOptions| {
+            let mut wire = text_wire("HELLO", [20.0, 20.0, 0.0]).wire;
+            wire.line_weight_px = px;
+            let mut ops = Vec::new();
+            let mut fonts = TextFonts::default();
+            emit_text(&mut ops, &mut fonts, &[wire], 0.0, 0.0, scale, None, options);
+            let mut widths: Vec<f32> = ops
+                .iter()
+                .filter_map(|op| match op {
+                    Op::SetOutlineThickness { pt } => Some(pt.0 * scale),
+                    _ => None,
+                })
+                .collect();
+            widths.dedup();
+            widths
+        };
+        let plain = PdfPlotOptions::default();
+        for (px, scale) in [(1.0, 1.0), (2.0, 1.0), (2.0, 0.02), (4.0, 50.0)] {
+            let drawn = widths(px, scale, plain);
+            assert_eq!(drawn.len(), 1, "{drawn:?}");
+            assert!(
+                (drawn[0] - px * LW_PX_TO_PT).abs() < 1e-3,
+                "{px} px at {scale}: {drawn:?}"
+            );
+        }
+        let thin = PdfPlotOptions {
+            object_lineweights: false,
+            ..plain
+        };
+        let drawn = widths(4.0, 1.0, thin);
+        assert!((drawn[0] - 0.1).abs() < 1e-4, "no lineweights: {drawn:?}");
     }
 
     // Draw ops `emit_text` produces for one run of glyph vertices.

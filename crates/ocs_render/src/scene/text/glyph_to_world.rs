@@ -1,7 +1,7 @@
 //! The glyph-quad maths the PDF and SVG plot text paths share: the atlas'
 //! export snapshot, uv-key → tile lookup and the affine lift from a placed
 //! quad's glyph plane into world coordinates. One copy, so the two exporters
-//! cannot drift apart on plane mapping, glyph units or the atlas' nominal pen.
+//! cannot drift apart on plane mapping or glyph units.
 
 use super::sdf_atlas::{self, GlyphAtlas, GlyphExport};
 use crate::scene::pipeline::text_gpu::TextVertex;
@@ -90,13 +90,6 @@ impl QuadBasis {
         ]
     }
 
-    /// The placed glyph's height unit (world mm of one glyph-plane unit) —
-    /// the scale the atlas' nominal pen width rides on.
-    pub fn glyph_unit_mm(&self) -> f64 {
-        ((self.tl[0] - self.bl[0]).powi(2) + (self.tl[1] - self.bl[1]).powi(2)).sqrt()
-            / self.sy.abs()
-    }
-
     /// The glyph-plane size the tile's points normalise against.
     pub fn plane_size(&self) -> [f64; 2] {
         [self.sx, self.sy]
@@ -106,17 +99,6 @@ impl QuadBasis {
 /// The tile a quad resolves to, through its uv-min corner (`tl`).
 pub fn quad_uv_key(quad: &[TextVertex; 4]) -> u64 {
     sdf_atlas::uv_key([quad[3].uv[0], quad[3].uv[1]])
-}
-
-/// The atlas' nominal pen width of a stroke glyph, in world millimetres:
-/// two pen half-widths wide in glyph-plane units, scaled to the glyph's
-/// placed size. The exporters translate this into their own page units and
-/// floors; an explicit CTB lineweight still wins over it, gaining the same
-/// 1.7× the atlas bakes into bold strokes.
-pub fn nominal_pen_world_mm(bold: bool, glyph_unit_mm: f32) -> f64 {
-    // f32 exactly as the atlas pens were always computed; nothing behind the
-    // cast should move a plotted pixel.
-    (2.0 * sdf_atlas::stroke_pen_half_units(bold) * glyph_unit_mm) as f64
 }
 
 /// One glyph-quad chunk of a wire's text vertices, for the exporters that

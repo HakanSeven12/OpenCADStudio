@@ -731,7 +731,63 @@ pub fn entity_bounds_in(
         }
         return (min, max);
     }
+    if let Some(bounds) = drawn_object_bounds(document, e) {
+        return bounds;
+    }
     entity_bounds(e)
+}
+
+/// The box of an application object whose record states none: a surface by
+/// its triangles, whatever its style shows of them, any other object by what
+/// it draws.
+fn drawn_object_bounds(
+    document: &document::Document,
+    e: &document::EntityType,
+) -> Option<([f64; 3], [f64; 3])> {
+    let (own_min, own_max) = match e {
+        document::EntityType::Extended(_) | document::EntityType::Unknown(_) => entity_bounds(e),
+        _ => return None,
+    };
+    if own_min != [0.0; 3] || own_max != [0.0; 3] {
+        return None;
+    }
+    let mut min = [f64::INFINITY; 3];
+    let mut max = [f64::NEG_INFINITY; 3];
+    let mut add = |p: [f64; 3]| {
+        // A break between two runs of a line.
+        if p.iter().all(|v| v.is_finite()) {
+            for k in 0..3 {
+                min[k] = min[k].min(p[k]);
+                max[k] = max[k].max(p[k]);
+            }
+        }
+    };
+    let civil = match e {
+        document::EntityType::Extended(entity) => match &entity.data {
+            document::entities::ExtendedEntityData::Civil(data) => Some(data),
+            _ => None,
+        },
+        _ => None,
+    };
+    if let Some(tin) = civil.and_then(|data| crate::entities::civil::surface_tin(data)) {
+        tin.visible_triangles().flatten().for_each(|p| add([p.x, p.y, p.z]));
+    } else {
+        let cache = e.common().graphic_data.as_deref();
+        let drawn = match (civil, cache) {
+            (_, Some(cache)) if civil.is_none() || civil_drawn_cache(cache) => {
+                crate::entities::proxy_graphics::decode(cache)
+            }
+            (Some(data), _) => {
+                crate::entities::civil::decoded(data, e.common().handle.value(), document)?
+            }
+            _ => return None,
+        };
+        drawn.polylines.iter().for_each(|line| line.points.iter().copied().for_each(&mut add));
+        drawn.fills.iter().for_each(|fill| fill.tris.iter().copied().for_each(&mut add));
+        drawn.texts.iter().for_each(|text| add(text.position));
+        drawn.markers.iter().for_each(|marker| add(marker.at));
+    }
+    (min[0] <= max[0]).then_some((min, max))
 }
 
 /// [`entity_aabb`] with the document (see [`entity_bounds_in`]).

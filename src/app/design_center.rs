@@ -271,8 +271,8 @@ impl OpenCADStudio {
                         match crate::sys::FileDialog::new()
                             .set_title(crate::tr!("design-center", "browse-title"))
                             .add_filter(
-                                crate::t!("DWG/DXF Files").as_ref(),
-                                &["dwg", "dxf", "DWG", "DXF"],
+                                crate::t!("CAD Files").as_ref(),
+                                &ocs_save::drawing_extensions(&[]),
                             )
                             .pick_file()
                             .await

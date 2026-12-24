@@ -2794,11 +2794,11 @@ fn save_as_dialog_window(
     measuring: bool,
 ) -> Element<'_, Message> {
     use crate::ui::style::form::{dialog_button_styled_opt, labeled_pick_list};
-    const IFCCAD_LABEL: &str = "IFCCAD (.ifccad)";
     let storage = state.ifccad_storage;
     let preview = &state.preview;
     let kind = match crate::io::parse_save_format(&state.save_dialog_format).0 {
-        "ifccad" => IFCCAD_LABEL,
+        "ifccad" => "IFCCAD",
+        "ifcx" => "IFCX",
         "dxf" => "DXF",
         "dwt" => "DWT",
         _ => "DWG",
@@ -2814,11 +2814,13 @@ fn save_as_dialog_window(
         items.push(Space::new().height(8).into());
     }
     items.push(labeled_pick_list(
-        t!("Format:"), vec!["DWG", "DXF", "DWT", IFCCAD_LABEL], Some(kind),
-        move |name| Message::Save(SaveMsg::DialogFormatChanged(match name {
-            IFCCAD_LABEL => "IFCCAD".to_owned(),
-            "DWT" => "DWT 2018".to_owned(),
-            _ => format!("{name} {year}"),
+        t!("Format:"),
+        ["DWG", "DXF", "DWT", "IFCCAD", "IFCX"].map(crate::io::save_format_label).to_vec(),
+        Some(crate::io::save_format_label(kind)),
+        move |label| Message::Save(SaveMsg::DialogFormatChanged(match label.split(' ').next() {
+            Some("DWT") => "DWT 2018".to_owned(),
+            Some(name @ ("DWG" | "DXF")) => format!("{name} {year}"),
+            name => name.unwrap_or_default().to_owned(),
         })),
         Fill,
     ));
@@ -2841,7 +2843,7 @@ fn save_as_dialog_window(
             list,
         ].spacing(8).align_y(iced::Center).into());
     }
-    if kind == IFCCAD_LABEL {
+    if kind == "IFCCAD" {
         use crate::ui::style::form::{form_radio, LABEL_WIDTH};
         let binary = storage.encoding == document::ifccad::IfccadEncoding::Cbor;
         let change = |value| Message::Save(SaveMsg::DialogIfccadCbor(value));
@@ -2873,7 +2875,8 @@ fn save_as_dialog_window(
             ]
             .into(),
         );
-
+    }
+    if matches!(kind, "IFCCAD" | "IFCX") {
         items.push(Space::new().height(12).into());
         items.push(row![
             crate::ui::icons::themed_primary(crate::ui::icons::INFO, 14.0),

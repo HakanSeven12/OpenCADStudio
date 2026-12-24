@@ -575,7 +575,7 @@ pub fn view_window<'a>(
                         crate::ui::dropdown_list::pick_list(
                             Some(default_save_format),
                             crate::io::drawing_save_formats(),
-                            |value| value.to_string(),
+                            |format| crate::io::save_format_label(format),
                         ).style(crate::ui::style::panel_look::choice_style).menu_style(crate::ui::style::panel_look::choice_menu).text_size(crate::ui::style::panel_look::CHOICE_TEXT).padding(crate::ui::style::panel_look::CHOICE_PADDING)
                         .on_select(|format: &str| {
                             Message::Options(OptionsMsg::DefaultSaveFormatChanged(format.to_string()))

@@ -471,10 +471,14 @@ impl InsertBlockCommand {
     }
 
     fn not_found(&self, name: &str) -> CmdResult {
-        let file = if name.to_ascii_lowercase().ends_with(".dwg") {
+        let file = if ocs_save::is_drawing_path(std::path::Path::new(name)) {
             name.to_string()
         } else {
-            format!("{name}.dwg")
+            ocs_save::drawing_extensions(&[])
+                .into_iter()
+                .map(|extension| format!("{name}.{extension}"))
+                .find(|file| std::path::Path::new(file).is_file())
+                .unwrap_or_else(|| format!("{name}.dwg"))
         };
         let path = std::path::Path::new(&file);
         if path.is_file() {

@@ -2004,10 +2004,9 @@ impl OpenCADStudio {
                     if let Some(index) = self.xref_ui.xref_manager.row_index(&id) {
                         if let Some(entry) = self.xref_ui.xref_manager.entries.get(index) {
                             if let Some(found) = entry.found_at.clone() {
-                                let is_dwg = found.to_ascii_lowercase().ends_with(".dwg")
-                                    || found.to_ascii_lowercase().ends_with(".dxf");
+                                let is_drawing = ocs_save::is_drawing_path(std::path::Path::new(&found));
                                 #[cfg(not(target_arch = "wasm32"))]
-                                if !is_dwg
+                                if !is_drawing
                                     && !crate::modules::insert::xattach::is_reference_document(
                                         std::path::Path::new(&found),
                                     )
@@ -2024,7 +2023,7 @@ impl OpenCADStudio {
                                 self.command_line.push_output(
                                     crate::tf!("XOPEN: opening \"{}\".", found).as_ref(),
                                 );
-                                if is_dwg {
+                                if is_drawing {
                                     return self.update(Message::FileOpen(
                                         FileOpenMsg::OpenRecent(std::path::PathBuf::from(found)),
                                     ));

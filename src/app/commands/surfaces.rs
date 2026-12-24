@@ -838,7 +838,7 @@ impl OpenCADStudio {
                 return Task::perform(
                     async move {
                         let dialog = match existing {
-                            true => crate::sys::file_dialog().add_filter(crate::t!("Drawing (*.dwg)").as_ref(), &["dwg"]),
+                            true => crate::sys::file_dialog().add_filter(crate::t!("Drawing").as_ref(), &ocs_save::drawing_extensions(&[])),
                             false => crate::sys::file_dialog().set_title(crate::t!("Select template").as_ref()).add_filter(crate::t!("Drawing Template (*.dwt)").as_ref(), &["dwt"]),
                         };
                         let handle = dialog.pick_file().await?;

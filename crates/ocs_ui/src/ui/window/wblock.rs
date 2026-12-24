@@ -680,7 +680,11 @@ impl WblockState {
         if !is_default_or_block {
             return;
         }
-        let new_file_name = format!("{trimmed}.dwg");
+        let extension = current_path
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .unwrap_or("dwg");
+        let new_file_name = format!("{trimmed}.{extension}");
         self.file_path = match current_path.parent() {
             Some(parent) if !parent.as_os_str().is_empty() => {
                 parent.join(new_file_name).to_string_lossy().to_string()

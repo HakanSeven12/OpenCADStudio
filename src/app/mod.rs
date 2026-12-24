@@ -2189,6 +2189,9 @@ pub(crate) struct SaveDialogState {
     /// Editable filename (without path), e.g. "drawing.dwg" — seeds the native
     /// OS save dialog's default name (native) or the download name (web).
     save_dialog_filename: String,
+    /// The folder of a name typed in the OS dialog that must be asked again.
+    #[cfg(not(target_arch = "wasm32"))]
+    typed_folder: Option<PathBuf>,
     /// True when triggered from the unsaved-changes flow.
     save_dialog_for_unsaved: bool,
 }
@@ -3104,7 +3107,7 @@ impl PendingConversionSave {
         };
         // A DWG/DXF loss depends on the target version, so name it too.
         ocs_save::external_format(&ext)
-            .map(|format| ocs_save::external_format_label(format).to_string())
+            .map(|format| format.name().to_string())
             .unwrap_or_else(|| {
                 crate::io::format_for_version(version, ext.eq_ignore_ascii_case("dxf"))
             })
@@ -3742,6 +3745,8 @@ impl OpenCADStudio {
                 #[cfg(target_arch = "wasm32")]
                 pending_storage: Default::default(),
                 save_dialog_filename: "drawing.dwg".to_string(),
+                #[cfg(not(target_arch = "wasm32"))]
+                typed_folder: None,
                 save_dialog_for_unsaved: false,
             },
             tool_ui: ToolWindowUi {

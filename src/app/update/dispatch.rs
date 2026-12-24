@@ -58,7 +58,7 @@ impl OpenCADStudio {
                                 .set_title(crate::t!("Select External Reference File").as_ref())
                                 .add_filter(
                                     crate::tr!("ifc2plan", "reference-files"),
-                                    &["dwg", "dxf", "bak", "ifc", "DWG", "DXF", "BAK", "IFC"],
+                                    &ocs_save::drawing_extensions(&["bak", "ifc"]),
                                 )
                                 .add_filter(crate::t!("DWG Files").as_ref(), &["dwg", "DWG"])
                                 .add_filter(crate::t!("DXF Files").as_ref(), &["dxf", "DXF"])

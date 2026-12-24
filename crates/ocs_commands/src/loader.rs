@@ -405,9 +405,7 @@ pub async fn pick_and_load_web(progress: Arc<OpenProgressState>) -> WebOpenOutco
         .set_title(crate::t!("Open CAD file").as_ref())
         .add_filter(
             crate::t!("CAD Files").as_ref(),
-            &[
-                "dwg", "dxf", "dwt", "DWG", "DXF", "DWT", "ifccad", "ifcx", "IFCCAD", "IFCX", "cbor", "CBOR",
-            ],
+            &ocs_save::drawing_extensions(&["dwt"]),
         )
         .add_filter(
             crate::t!("Drawing Template (*.dwt)").as_ref(),

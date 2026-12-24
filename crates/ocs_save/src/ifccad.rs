@@ -573,7 +573,7 @@ impl Format for IfccadFormat {
     }
 
     fn extensions(&self) -> &[&str] {
-        &["ifccad", "ifcx"]
+        &["ifccad"]
     }
 
     fn read(&self, bytes: &[u8]) -> Result<(Document, Vec<Loss>), Error> {
@@ -584,6 +584,27 @@ impl Format for IfccadFormat {
 
     fn write(&self, document: &Document) -> Result<(Vec<u8>, Vec<Loss>), Error> {
         document::Ifccad.write(document)
+    }
+}
+
+/// The same drawing as plain IFCX text, under the extension IFCX programs share.
+pub(super) struct IfcxFormat;
+
+impl Format for IfcxFormat {
+    fn name(&self) -> &str {
+        "IFCX"
+    }
+
+    fn extensions(&self) -> &[&str] {
+        &["ifcx"]
+    }
+
+    fn read(&self, bytes: &[u8]) -> Result<(Document, Vec<Loss>), Error> {
+        IfccadFormat.read(bytes)
+    }
+
+    fn write(&self, document: &Document) -> Result<(Vec<u8>, Vec<Loss>), Error> {
+        IfccadFormat.write(document)
     }
 }
 

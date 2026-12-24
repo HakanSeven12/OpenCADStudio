@@ -34,7 +34,7 @@ impl OpenCADStudio {
         }
         let mut path = path;
         if path.extension().is_none() {
-            path.set_extension("dwg");
+            path.set_extension(self.new_drawing_extension());
         }
         let ifccad_session = if matches!(
             &source,
@@ -2249,12 +2249,12 @@ impl OpenCADStudio {
         let extension = if crate::io::source_is_ifccad(path, tab.ifccad_session.as_ref())
             && tab.recovery_save_as_required
         {
-            Some("ifccad")
+            Some(crate::io::recovered_ifccad_extension(path))
         } else {
             path.and_then(|path| path.extension()).and_then(|ext| ext.to_str())
         };
         if let Some(converter) = extension.and_then(ocs_save::external_format) {
-            return ocs_save::external_format_label(converter).to_string();
+            return converter.name().to_string();
         }
         let document = &tab.scene.session.document;
         let is_dxf = crate::io::source_is_dxf(path, document);
@@ -2273,7 +2273,7 @@ impl OpenCADStudio {
         let path = self.tabs[tab_idx].current_path.as_deref()?;
         let ext = path.extension()?.to_str()?;
         if let Some(converter) = ocs_save::external_format(ext) {
-            return Some(ocs_save::external_format_label(converter).to_string());
+            return Some(converter.name().to_string());
         }
         let is_dxf = ext.eq_ignore_ascii_case("dxf");
         (is_dxf || ext.eq_ignore_ascii_case("dwg")).then(|| {
@@ -2327,8 +2327,8 @@ impl OpenCADStudio {
         } else {
             name.to_string()
         };
-        let filename = if ext == "ifccad" && !filename.to_ascii_lowercase().ends_with(".ifccad") {
-            std::path::Path::new(&filename).with_extension("ifccad").to_string_lossy().into_owned()
+        let filename = if ocs_save::external_format(ext).is_some() {
+            std::path::Path::new(&filename).with_extension(ext).to_string_lossy().into_owned()
         } else {
             filename
         };
@@ -2345,15 +2345,16 @@ impl OpenCADStudio {
             let seed_dir = if ext.eq_ignore_ascii_case("dwt") {
                 self.template_dir()
             } else {
-                self.tabs[i]
-                    .current_path
-                    .as_ref()
-                    .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+                let typed = self.save_dialog.typed_folder.take();
+                typed.or_else(|| {
+                    let current = self.tabs[i].current_path.as_ref()?;
+                    current.parent().map(|d| d.to_path_buf())
+                })
             };
             let default_name = filename;
             let (filter_label, filter_ext): (&str, &str) =
                 if let Some(converter) = ocs_save::external_format(ext) {
-                    (ocs_save::external_format_label(converter), ext)
+                    (converter.name(), ext)
                 } else if ext.eq_ignore_ascii_case("dxf") {
                     ("DXF Files", "dxf")
                 } else if ext.eq_ignore_ascii_case("dwt") {
@@ -2640,7 +2641,11 @@ impl OpenCADStudio {
             }
             return Task::none();
         };
-        let (selected_ext, version) = crate::io::parse_save_format(&self.save_dialog.save_dialog_format);
+        let (path, taken) = self.follow_typed_extension(path);
+        if taken {
+            return self.on_save_dialog_confirm();
+        }
+        let (ext, version) = crate::io::parse_save_format(&self.save_dialog.save_dialog_format);
         let i = self.active_tab;
         if self.save_dialog.preview.confirmed
             && self.save_dialog.preview.owner != Some(self.preview_owner(i))
@@ -2653,7 +2658,7 @@ impl OpenCADStudio {
             // Not every system dialog adds the extension to a typed name.
             let mut name = path.into_os_string();
             name.push(".");
-            name.push(selected_ext);
+            name.push(ext);
             path = name.into();
             // The system's dialog asked about the name without its extension.
             if path.exists() {
@@ -2673,9 +2678,7 @@ impl OpenCADStudio {
         } else {
             crate::app::SaveContinuation::None
         };
-        let purpose = if selected_ext == "ifccad"
-            && path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("ifccad"))
-        {
+        let purpose = if ext == "ifccad" {
             crate::app::SavePurpose::SaveAsIfccad(self.save_dialog.ifccad_storage)
         } else {
             crate::app::SavePurpose::SaveAs
@@ -2689,6 +2692,40 @@ impl OpenCADStudio {
             true,
             true,
         )
+    }
+
+    /// The name typed in the desktop's file dialog says the format, also when
+    /// that dialog puts the extension of its list behind it: `plan.ifcx`, not
+    /// `plan.ifcx.dwg`. Whether the file is there is part of the answer: that
+    /// dialog has not asked about replacing it.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn follow_typed_extension(&mut self, picked: std::path::PathBuf) -> (std::path::PathBuf, bool) {
+        let dialog = &mut self.save_dialog;
+        let (listed, version) = crate::io::parse_save_format(&dialog.save_dialog_format);
+        let has = |path: &std::path::Path, ext: &str| path.extension().is_some_and(|e| e.eq_ignore_ascii_case(ext));
+        let offered = picked.file_name().is_some_and(|name| name == dialog.save_dialog_filename.as_str());
+        let typed = picked.with_extension("");
+        let doubled = has(&picked, listed) && ocs_save::is_drawing_path(&typed) && !offered && !picked.exists();
+        let path = if doubled { typed } else { picked };
+        if !has(&path, listed) {
+            let ext = path.extension().and_then(|ext| ext.to_str()).unwrap_or_default();
+            let format = match ocs_save::external_format(ext) {
+                Some(converter) => converter.name().to_string(),
+                None if ocs_save::is_drawing_path(&path) => {
+                    crate::io::format_for_version(version, has(&path, "dxf"))
+                }
+                None => return (path, false),
+            };
+            dialog.save_dialog_format = format;
+            dialog.preview.confirmed = false;
+        }
+        let taken = doubled && path.exists();
+        if taken {
+            dialog.save_dialog_filename =
+                path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+            dialog.typed_folder = path.parent().map(std::path::Path::to_path_buf);
+        }
+        (path, taken)
     }
 
     /// What a converter would lose saving tab `i` as `ext`, when the user has to
@@ -2768,7 +2805,8 @@ impl OpenCADStudio {
         pending: crate::app::PendingConversionSave,
     ) -> Task<Message> {
         self.save_warnings.conversion_losses = losses;
-        let ifccad = pending.format_name() == "IFCCAD" && self.needs_ifccad_alpha_consent("ifccad");
+        let (ext, _) = crate::io::parse_save_format(&pending.format_name());
+        let ifccad = self.needs_ifccad_alpha_consent(ext);
         self.pending.pending_conversion_save = Some(pending);
         self.active_modal = Some(if ifccad {
             crate::app::ModalKind::IfccadAlphaWarning

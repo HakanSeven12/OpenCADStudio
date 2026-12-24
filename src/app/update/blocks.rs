@@ -530,6 +530,7 @@ impl OpenCADStudio {
         }
         let document = self.tabs[i].id;
         let folder = self.block_file_folder(i);
+        let ext = self.new_drawing_extension();
         // A name may hold characters a file name cannot.
         let file: String = name
             .chars()
@@ -537,11 +538,9 @@ impl OpenCADStudio {
             .collect();
         Task::perform(
             async move {
-                let mut dialog = crate::sys::file_dialog()
+                let mut dialog = crate::io::with_written_formats(crate::sys::file_dialog(), ext)
                     .set_title(crate::t!("Save Block to File").as_ref())
-                    .set_file_name(format!("{file}.dwg"))
-                    .add_filter(crate::t!("DWG Files").as_ref(), &["dwg"])
-                    .add_filter(crate::t!("DXF Files").as_ref(), &["dxf"]);
+                    .set_file_name(format!("{file}.{ext}"));
                 if let Some(folder) = folder {
                     dialog = dialog.set_directory(folder);
                 }
@@ -588,7 +587,7 @@ impl OpenCADStudio {
             return Task::none();
         };
         if path.extension().is_none() {
-            path.set_extension("dwg");
+            path.set_extension(self.new_drawing_extension());
             // The system's dialog asked about the name without its extension.
             if path.exists() {
                 self.command_line
@@ -633,6 +632,7 @@ impl OpenCADStudio {
                     return Task::none();
                 }
                 let name = block_name.clone();
+                let ext = self.new_drawing_extension();
                 let title = if block_name == "-" {
                     crate::t!("Create Drawing File").into_owned()
                 } else {
@@ -640,11 +640,9 @@ impl OpenCADStudio {
                 };
                 Task::perform(
                     async move {
-                        let path = crate::sys::file_dialog()
+                        let path = crate::io::with_written_formats(crate::sys::file_dialog(), ext)
                             .set_title(&title)
-                            .set_file_name("block.dwg")
-                            .add_filter(crate::t!("DWG Files").as_ref(), &["dwg"])
-                            .add_filter(crate::t!("DXF Files").as_ref(), &["dxf"])
+                            .set_file_name(format!("block.{ext}"))
                             .save_file()
                             .await
                             .map(|h| crate::sys::handle_path(&h));
@@ -694,22 +692,19 @@ impl OpenCADStudio {
                 self.on_qselect_open()
             }
             WblockMsg::BrowsePath => {
-                let default_name = if let Some(state) = self.dialogs.wblock.as_ref() {
-                    let p = std::path::Path::new(&state.file_path);
-                    p.file_name()
-                        .and_then(|f| f.to_str())
-                        .unwrap_or("new_block.dwg")
-                        .to_string()
-                } else {
-                    "new_block.dwg".to_string()
-                };
+                let typed = self.dialogs.wblock.as_ref().map(|state| std::path::PathBuf::from(&state.file_path));
+                let default_name = typed
+                    .as_deref()
+                    .and_then(|path| path.file_name()?.to_str())
+                    .map_or_else(|| format!("new_block.{}", self.new_drawing_extension()), str::to_string);
+                let ext = typed
+                    .and_then(|path| ocs_save::external_format(path.extension()?.to_str()?)?.extensions().first().copied())
+                    .unwrap_or_else(|| self.new_drawing_extension());
                 Task::perform(
                     async move {
-                        let path = crate::sys::file_dialog()
+                        let path = crate::io::with_written_formats(crate::sys::file_dialog(), ext)
                             .set_title(crate::t!("Save Block As").as_ref())
                             .set_file_name(&default_name)
-                            .add_filter(crate::t!("DWG Files").as_ref(), &["dwg"])
-                            .add_filter(crate::t!("DXF Files").as_ref(), &["dxf"])
                             .save_file()
                             .await
                             .map(|h| crate::sys::handle_path(&h));
@@ -733,6 +728,7 @@ impl OpenCADStudio {
                     );
                     return Task::none();
                 }
+                let new_extension = self.new_drawing_extension();
                 let Some(state) = self.dialogs.wblock.as_mut() else {
                     return Task::none();
                 };
@@ -782,7 +778,7 @@ impl OpenCADStudio {
 
                 let mut path = std::path::PathBuf::from(path_str);
                 if path.extension().is_none() {
-                    path.set_extension("dwg");
+                    path.set_extension(new_extension);
                 }
 
                 let i = self.active_tab;

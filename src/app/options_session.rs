@@ -86,6 +86,11 @@ impl OpenCADStudio {
             .map_or((standard, None), |(plugin, format)| (format, Some(if plugin.name.is_empty() { plugin.id.as_str() } else { plugin.name.as_str() })))
     }
 
+    /// The extension of a new drawing file that is named without one.
+    pub(super) fn new_drawing_extension(&self) -> &'static str {
+        crate::io::parse_save_format(self.new_drawing_format().0).0
+    }
+
     /// The window opens: remember the state to come back to.
     pub(super) fn options_open(&mut self) {
         self.active_modal = Some(super::ModalKind::Options);
@@ -215,6 +220,10 @@ mod tests {
             app.plugin_ui.external_plugins = vec![plugin.clone()];
             assert_eq!(app.new_drawing_format(), (standard, None), "{unusable}");
         }
+        plugin.default_save_format = Some("ifcx".into());
+        app.plugin_ui.external_plugins = vec![plugin.clone()];
+        assert_eq!(app.new_drawing_format(), ("IFCX", Some("Pipes")));
+        assert_eq!(app.new_drawing_extension(), "ifcx");
         plugin.default_save_format = Some("DXF 2013".into());
         app.plugin_ui.external_plugins = vec![plugin.clone()];
 

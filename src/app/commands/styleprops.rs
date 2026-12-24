@@ -2325,7 +2325,7 @@ fn start_compare(_app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Op
         async {
             crate::sys::file_dialog()
                 .set_title(crate::t!("Compare with drawing").as_ref())
-                .add_filter(crate::t!("Drawing").as_ref(), &["dwg", "dxf"])
+                .add_filter(crate::t!("Drawing").as_ref(), &ocs_save::drawing_extensions(&[]))
                 .pick_file()
                 .await
                 .map(|handle| crate::sys::handle_path(&handle))

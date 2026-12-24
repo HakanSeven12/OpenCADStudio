@@ -38,6 +38,7 @@ pub mod pdf_compact;
 pub mod pdf_publish;
 pub mod picture_import;
 pub use crate::catalog::plot_style;
+pub use ocs_save::is_drawing_path;
 pub mod recovery;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod single_instance;
@@ -225,10 +226,7 @@ pub async fn pick_open_path() -> Option<(PathBuf, u64)> {
         .set_title(crate::t!("Open CAD file").as_ref())
         .add_filter(
             crate::t!("CAD Files").as_ref(),
-            &[
-                "dwg", "dxf", "dwt", "bak", "sv$", "DWG", "DXF", "DWT", "BAK", "ifccad", "ifcx",
-                "IFCCAD", "IFCX",
-            ],
+            &ocs_save::drawing_extensions(&["dwt", "bak", "sv$"]),
         )
         .add_filter(crate::t!("DWG Files").as_ref(), &["dwg", "DWG"])
         .add_filter(crate::t!("DXF Files").as_ref(), &["dxf", "DXF"])
@@ -242,7 +240,7 @@ pub async fn pick_open_path() -> Option<(PathBuf, u64)> {
         );
     for format in ocs_save::external_formats() {
         dialog = dialog.add_filter(
-            ocs_save::external_format_label(*format),
+            format.name(),
             format.extensions(),
         );
     }
@@ -263,7 +261,7 @@ pub async fn pick_layer_standard_path() -> Option<PathBuf> {
         .set_title(crate::t!("Load layer standard").as_ref())
         .add_filter(
             crate::t!("Drawings and standards").as_ref(),
-            &["dwg", "dws", "dwt", "dxf", "DWG", "DWS", "DWT", "DXF"],
+            &ocs_save::drawing_extensions(&["dws", "dwt"]),
         )
         .add_filter(crate::t!("All Files").as_ref(), &["*"])
         .pick_file()
@@ -427,7 +425,7 @@ async fn parse_web_document(name: &str, bytes: &[u8]) -> Result<Document, String
 pub async fn pick_and_parse_web(
     title: &str,
     filter_label: &str,
-    extensions: &[&str],
+    extensions: &[impl ToString],
 ) -> Result<Option<(String, Document)>, String> {
     let Some(handle) = crate::sys::file_dialog()
         .set_title(title)
@@ -465,7 +463,7 @@ pub async fn pick_and_register_xref_web() -> Result<PathBuf, String> {
         .set_title(crate::t!("Select External Reference File").as_ref())
         .add_filter(
             crate::tr!("ifc2plan", "reference-files"),
-            &["dwg", "dxf", "bak", "ifc", "DWG", "DXF", "BAK", "IFC"],
+            &ocs_save::drawing_extensions(&["bak", "ifc"]),
         )
         .add_filter(crate::t!("DWG Files").as_ref(), &["dwg", "DWG"])
         .add_filter(crate::t!("DXF Files").as_ref(), &["dxf", "DXF"])
@@ -1479,15 +1477,33 @@ pub const SAVE_FORMAT_OPTIONS: &[&str] = &[
 ];
 
 fn save_formats() -> impl Iterator<Item = &'static str> {
-    let converters = ocs_save::external_formats()
-        .iter()
-        .map(|format| ocs_save::external_format_label(*format));
+    let converters = ocs_save::external_formats().iter().map(|format| format.name());
     SAVE_FORMAT_OPTIONS.iter().copied().chain(converters)
 }
 
 /// The Save As format list: the DWG/DXF targets, then each listed converter.
 pub fn save_format_options() -> Vec<String> {
     save_formats().map(str::to_string).collect()
+}
+
+/// The list of a dialog that writes a drawing: every format once, `first` on top.
+pub fn with_written_formats(dialog: crate::sys::FileDialog, first: &str) -> crate::sys::FileDialog {
+    let mut formats = vec!["dwg", "dxf"];
+    formats.extend(ocs_save::external_formats().iter().flat_map(|format| format.extensions()));
+    formats.sort_by_key(|ext| *ext != first);
+    formats.into_iter().fold(dialog, |dialog, ext| match ocs_save::external_format(ext) {
+        Some(converter) => dialog.add_filter(converter.name(), &[ext]),
+        None if ext == "dxf" => dialog.add_filter(crate::t!("DXF Files"), &[ext]),
+        None => dialog.add_filter(crate::t!("DWG Files"), &[ext]),
+    })
+}
+
+/// What the lists show for a format: a converter's name with its extension.
+pub fn save_format_label(format: &str) -> String {
+    match ocs_save::external_format_by_name(format) {
+        Some(converter) => format!("{} (.{})", converter.name(), parse_save_format(format).0),
+        None => format.to_string(),
+    }
 }
 
 /// The formats a new drawing can be saved in by default: the Save As list
@@ -1502,8 +1518,8 @@ pub fn canonical_save_format(format: &str) -> &'static str {
 
 /// The format of this name as the lists write it; none when no format has it.
 pub fn known_save_format(format: &str) -> Option<&'static str> {
-    if let Some(converter) = ocs_save::external_format_by_label(format) {
-        return Some(ocs_save::external_format_label(converter));
+    if let Some(converter) = ocs_save::external_format_by_name(format) {
+        return Some(converter.name());
     }
     SAVE_FORMAT_OPTIONS
         .iter()
@@ -1575,6 +1591,16 @@ pub fn source_is_ifccad(path: Option<&Path>, session: Option<&ocs_save::IfccadSe
     }
 }
 
+/// The extension of the IFCCAD drawing that the recovery copy or backup at
+/// `path` belongs to: a copy names its drawing, a backup lies next to it.
+pub fn recovered_ifccad_extension(path: Option<&Path>) -> &'static str {
+    let is_ifcx = path.is_some_and(|path| match copied_drawing(path) {
+        Some(drawing) => drawing.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("ifcx")),
+        None => path.with_extension("ifcx").exists(),
+    });
+    if is_ifcx { "ifcx" } else { "ifccad" }
+}
+
 /// How to write the recovery copy of a drawing.
 pub struct RecoveryCopy {
     pub ext: &'static str,
@@ -1638,7 +1664,7 @@ fn incomplete_recovery_copy(loss: &str) -> String {
 /// `(extension, DxfVersion)`.  Falls back to ("dwg", AC1032) for unknown strings.
 pub fn parse_save_format(format: &str) -> (&'static str, document::DxfVersion) {
     // A converter writes its own format; the DXF version does not apply.
-    if let Some(converter) = ocs_save::external_format_by_label(format) {
+    if let Some(converter) = ocs_save::external_format_by_name(format) {
         let ext = converter.extensions().first().copied().unwrap_or("dwg");
         return (ext, document::DxfVersion::AC1032);
     }

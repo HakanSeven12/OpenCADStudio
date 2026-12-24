@@ -1,10 +1,17 @@
 # Experimental IFCCAD drawings in IFCX
 
-OCS's **IFCCAD** format choice reads and writes CAD drawings in the experimental
-IFCCAD profile of IFCX. New files use `.ifccad`; existing `.ifcx` drawings remain
-readable through the same converter. The underlying IFCX JSON structure is
-unchanged. The choice does not
-mean that OCS can open every IFCX document or BIM geometry representation.
+OCS reads and writes CAD drawings in the experimental IFCCAD profile of IFCX. The
+format list offers them twice, with the same contents:
+
+- **IFCCAD (.ifccad)** is compressed CBOR unless you choose otherwise. New files
+  use `.ifccad`.
+- **IFCX (.ifcx)** is always plain JSON, the form other IFCX programs read. Choose
+  it in Save As, or as the default save format in Options. A plugin asks for it
+  with `default_save_format = "IFCX"`.
+
+The extension you type in the file dialog decides, also when another type is
+selected in its list. The underlying IFCX JSON structure is unchanged. Neither
+choice means that OCS can open every IFCX document or BIM geometry representation.
 
 buildingSMART's IFCX examples, such as Hello Wall, contain building-model
 information and geometry. They do not contain an IFCCAD drawing that the current
@@ -50,9 +57,7 @@ ModelSpace MLINEs that cannot be reconstructed appear as retained entities
 without geometry in the command line. Save as IFCCAD to carry their records
 forward. WBLOCK of the entire drawing uses the same restriction and preserves
 the retained records in IFCCAD output. Exporting a selected block or set of
-objects still exports the selection. When the drawing opens with retained
-entities, OCS reports that autosave is disabled for that drawing. Use a manual
-IFCCAD save to keep recent edits.
+objects still exports the selection.
 
 ## Alpha compatibility
 
@@ -61,9 +66,8 @@ may not open a file saved today. Backward compatibility and automatic or manual
 migration tools are not guaranteed. Do not use an experimental `.ifccad` drawing as
 the only retained copy or for long-term archiving.
 
-OCS asks for acknowledgement before the first interactive IFCCAD save in each
-open drawing session. Reopening the drawing or restarting OCS asks again. The
-Save As dialog also identifies the experimental status. The same dialog always explains alpha compatibility first and then lists any
+OCS asks for acknowledgement once, before your first interactive save as IFCCAD or
+IFCX. The Save As dialog also identifies the experimental status. The same dialog always explains alpha compatibility first and then lists any
 conversion losses. Its save button confirms the displayed warning and losses together.
 Autosave recovery and headless operations do not wait for this interactive modal;
 the same alpha limitations still apply to all IFCCAD output.

@@ -952,7 +952,7 @@ impl OpenCADStudio {
                             crate::io::pick_and_parse_web(
                                 crate::t!("Load layer standard").as_ref(),
                                 crate::t!("Drawings and standards").as_ref(),
-                                &["dwg", "dws", "dwt", "dxf", "DWG", "DWS", "DWT", "DXF"],
+                                &ocs_save::drawing_extensions(&["dws", "dwt"]),
                             )
                             .await
                             .and_then(|picked| {

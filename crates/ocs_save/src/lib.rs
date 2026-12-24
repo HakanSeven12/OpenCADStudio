@@ -91,29 +91,15 @@ pub fn serialize_document(doc: &Document, ext: &str) -> Result<Vec<u8>, String> 
 /// and write paths. A converter crate implementing [`Format`] is listed here to
 /// become available to open, save and the file dialogs.
 const EXTERNAL_FORMATS: &[&(dyn Format + Sync)] =
-    &[&ifccad::IfccadFormat, &ifccad::IfccadCborFormat];
+    &[&ifccad::IfccadFormat, &ifccad::IfcxFormat, &ifccad::IfccadCborFormat];
 
 pub fn external_formats() -> &'static [&'static (dyn Format + Sync)] {
     EXTERNAL_FORMATS
 }
 
-/// Compact application label; the converter's machine identifier stays unchanged.
-pub fn external_format_label(format: &dyn Format) -> &str {
-    if format.extensions().contains(&"ifcx") {
-        "IFCCAD"
-    } else {
-        format.name()
-    }
-}
-
-/// Accept the display label and the old converter name in stored settings.
-pub fn external_format_by_label(label: &str) -> Option<&'static (dyn Format + Sync)> {
-    // "IFCX" is the IFCCAD converter's former name.
-    let label = if label.eq_ignore_ascii_case("IFCX") { "IFCCAD" } else { label };
-    external_formats().iter().copied().find(|format| {
-        external_format_label(*format).eq_ignore_ascii_case(label)
-            || format.name().eq_ignore_ascii_case(label)
-    })
+/// The listed converter with this name, in any case.
+pub fn external_format_by_name(name: &str) -> Option<&'static (dyn Format + Sync)> {
+    external_formats().iter().copied().find(|format| format.name().eq_ignore_ascii_case(name))
 }
 
 /// The listed converter for files with extension `ext`, if any.
@@ -127,10 +113,28 @@ pub fn external_format(ext: &str) -> Option<&'static (dyn Format + Sync)> {
 }
 
 pub fn is_ifccad_extension(ext: &str) -> bool {
-    [&ifccad::IfccadFormat as &dyn Format, &ifccad::IfccadCborFormat]
+    [&ifccad::IfccadFormat as &dyn Format, &ifccad::IfcxFormat, &ifccad::IfccadCborFormat]
         .into_iter()
         .flat_map(|format| format.extensions())
         .any(|candidate| candidate.eq_ignore_ascii_case(ext))
+}
+
+/// The extensions of the drawings that can be read, and `also` these: what every
+/// file dialog that asks for a drawing lists. Some desktops tell case apart.
+pub fn drawing_extensions(also: &[&'static str]) -> Vec<String> {
+    let converters = external_formats().iter().flat_map(|format| format.extensions());
+    ["dwg", "dxf"]
+        .iter()
+        .chain(converters)
+        .chain(also)
+        .flat_map(|ext| [ext.to_string(), ext.to_uppercase()])
+        .collect()
+}
+
+/// Whether `path` has the extension of a drawing that can be read.
+pub fn is_drawing_path(path: &std::path::Path) -> bool {
+    let extension = path.extension().and_then(|ext| ext.to_str());
+    extension.is_some_and(|ext| drawing_extensions(&[]).iter().any(|known| known.eq_ignore_ascii_case(ext)))
 }
 
 /// Filename gate shared by browser drop and URL opening. Matches the reader's
@@ -190,10 +194,10 @@ pub fn write_external_for_edit(
     let (bytes, losses) = if let Some(session) = session.filter(|_| is_ifccad_extension(extension))
     {
         let result = session.export(doc, Some(allow_loss))?;
-        let storage = if extension.eq_ignore_ascii_case("cbor") {
-            document::ifccad::IfccadStorage { compressed: false, ..NEW_IFCCAD_STORAGE }
-        } else {
-            session.storage().unwrap_or(IFCX_STORAGE)
+        let storage = match extension {
+            "cbor" => document::ifccad::IfccadStorage { compressed: false, ..NEW_IFCCAD_STORAGE },
+            "ifcx" => IFCX_STORAGE,
+            _ => session.storage().unwrap_or(IFCX_STORAGE),
         };
         let bytes = storage.encode(&result.drawing).map_err(|error| error.to_string())?;
         (bytes, result.losses)
@@ -505,9 +509,9 @@ mod tests {
                 .any(|e| matches!(e, EntityType::Line(_))));
             assert!(read_external(format, b"{}").is_err());
         }
-        for label in ["IFCCAD", "IFCX", "ifccad"] {
-            let format = external_format_by_label(label).unwrap();
-            assert_eq!(format.extensions().first(), Some(&"ifccad"));
+        for name in ["ifccad", "ifcx"] {
+            let format = external_format_by_name(name).unwrap();
+            assert_eq!(format.extensions(), [name]);
         }
     }
 

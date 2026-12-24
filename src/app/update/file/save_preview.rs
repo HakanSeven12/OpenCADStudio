@@ -116,7 +116,7 @@ impl OpenCADStudio {
         {
             return None;
         }
-        if ext == "ifccad" {
+        if ocs_save::is_ifccad_extension(ext) {
             self.prefs.ifccad_notice_accepted = true;
         }
         Some(std::mem::take(&mut preview.losses))

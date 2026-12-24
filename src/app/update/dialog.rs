@@ -80,9 +80,10 @@ impl OpenCADStudio {
             self.save_dialog.save_dialog_filename = format!("{stem}_recovered.{ext}");
         }
         self.save_warnings.aec_drop_acknowledged = false;
-        if self.save_dialog.save_dialog_format == "IFCCAD" {
+        let (ext, _) = crate::io::parse_save_format(&self.save_dialog.save_dialog_format);
+        if ocs_save::external_format(ext).is_some() {
             let path = std::path::Path::new(&self.save_dialog.save_dialog_filename);
-            self.save_dialog.save_dialog_filename = path.with_extension("ifccad").to_string_lossy().into_owned();
+            self.save_dialog.save_dialog_filename = path.with_extension(ext).to_string_lossy().into_owned();
         }
         self.active_modal = Some(crate::app::ModalKind::SaveDialog);
         self.save_dialog.cad_version = "2018".into();

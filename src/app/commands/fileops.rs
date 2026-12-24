@@ -1790,7 +1790,7 @@ fn start_new(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<
                 .set_title(crate::t!("Select Template").as_ref())
                 .add_filter(
                     crate::t!("Drawing Template (*.dwt)").as_ref(),
-                    &["dwt", "DWT", "dwg", "DWG", "dxf", "DXF"],
+                    &ocs_save::drawing_extensions(&["dwt"]),
                 )
                 .pick_file()
                 .await

@@ -380,7 +380,7 @@ mod browser {
             "description",
             &JsValue::from_str(
                 if let Some(format) = ocs_save::external_format(ext) {
-                    ocs_save::external_format_label(format)
+                    format.name()
                 } else if ext.eq_ignore_ascii_case("dxf") {
                     "DXF Drawing"
                 } else {

@@ -2612,7 +2612,7 @@ impl OpenCADStudio {
                 async {
                     let handle = crate::sys::file_dialog()
                         .set_title(crate::t!("Select Template").as_ref())
-                        .add_filter(crate::t!("Drawing").as_ref(), &["dwt", "dwg", "dxf"])
+                        .add_filter(crate::t!("Drawing").as_ref(), &ocs_save::drawing_extensions(&["dwt"]))
                         .pick_file()
                         .await?;
                     Some(crate::sys::handle_path(&handle))

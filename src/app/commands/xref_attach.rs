@@ -14,7 +14,8 @@ use crate::ui::window::xref_attach::{XrefAttachMsg, XrefAttachState};
 use crate::ui::window::xref_manager::XrefMsg;
 use crate::ui::messages::AttachFileMsg;
 
-/// ATTACH's file types, in the reference order (the picker counts from 1).
+/// ATTACH's file types, in the reference order (the picker counts from 1). The
+/// type without extensions lists every drawing.
 const ATTACH_FILTERS: &[(&str, &[&str])] = &[
     ("All image files", IMAGE_EXTENSIONS),
     ("DWF files (*.dwfx; *.dwf)", &["dwfx", "dwf"]),
@@ -22,7 +23,7 @@ const ATTACH_FILTERS: &[(&str, &[&str])] = &[
     ("All DGN Files (*.*)", &["*"]),
     ("PDF files (*.pdf)", &["pdf"]),
     ("Point Cloud (*.rcp; *.rcs; *.las)", POINT_CLOUD_EXTENSIONS),
-    ("Drawing", &["dwg", "dxf", "ifccad", "ifcx", "cbor"]),
+    ("Drawing", &[]),
     ("All files (*.*)", &["*"]),
     ("IFC (*.ifc)", &["ifc"]),
 ];
@@ -864,7 +865,13 @@ impl OpenCADStudio {
             Message::AttachFile(AttachFileMsg::AttachPick) => {
                 let filters: Vec<_> = ATTACH_FILTERS
                     .iter()
-                    .map(|(label, extensions)| (crate::t!(label).to_string(), *extensions))
+                    .map(|(label, extensions)| {
+                        let extensions = match extensions {
+                            [] => ocs_save::drawing_extensions(&[]),
+                            listed => listed.iter().map(|ext| ext.to_string()).collect(),
+                        };
+                        (crate::t!(label).to_string(), extensions)
+                    })
                     .collect();
                 let title = crate::t!("Select Reference File").to_string();
                 let index = self.prefs.attach_filter;
@@ -873,7 +880,7 @@ impl OpenCADStudio {
                     async move {
                         let mut dialog = crate::sys::file_dialog().set_title(title);
                         for (label, extensions) in filters {
-                            dialog = dialog.add_filter(label, extensions);
+                            dialog = dialog.add_filter(label, &extensions);
                         }
                         let handle = dialog.pick_file().await.ok_or("Cancelled".to_string())?;
                         let path = crate::sys::handle_path(&handle);
@@ -909,10 +916,9 @@ impl OpenCADStudio {
                     .map(|e| e.to_string_lossy().to_ascii_lowercase())
                     .unwrap_or_default();
                 // Any file picked under "All DGN Files" is a DGN.
-                let known = [
-                    "dwg", "dxf", "ifccad", "ifcx", "cbor", "pdf", "dwf", "dwfx", "dgn", "ifc",
-                ];
+                let known = ["pdf", "dwf", "dwfx", "dgn", "ifc"];
                 if self.prefs.attach_filter == ALL_DGN_FILTER
+                    && !ocs_save::is_drawing_path(&path)
                     && !known.contains(&ext.as_str())
                     && !IMAGE_EXTENSIONS.contains(&ext.as_str())
                     && !POINT_CLOUD_EXTENSIONS.contains(&ext.as_str())
@@ -1005,7 +1011,7 @@ impl OpenCADStudio {
                             .set_title(crate::t!("Select Reference File").as_ref())
                             .add_filter(
                                 crate::t!("Drawing").as_ref(),
-                                &["dwg", "dxf", "ifccad", "ifcx", "cbor"],
+                                &ocs_save::drawing_extensions(&[]),
                             )
                             .add_filter("IFC (*.ifc)", &["ifc", "IFC"])
                             .pick_file()

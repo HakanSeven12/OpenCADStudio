@@ -1192,7 +1192,7 @@ impl OpenCADStudio {
                     async {
                         crate::sys::file_dialog()
                             .set_title(crate::t!("Select Drawing").as_ref())
-                            .add_filter(crate::t!("Drawing (*.dwg)").as_ref(), &["dwg", "DWG", "dwt", "DWT"])
+                            .add_filter(crate::t!("Drawing").as_ref(), &ocs_save::drawing_extensions(&["dwt"]))
                             .pick_file()
                             .await
                             .map(|h| crate::sys::handle_path(&h))
@@ -1339,7 +1339,7 @@ impl OpenCADStudio {
                         crate::sys::file_dialog()
                             .set_title(crate::t!("Select Layout as Sheet Template").as_ref())
                             .add_filter(crate::t!("Drawing Template (*.dwt)").as_ref(), &["dwt", "DWT"])
-                            .add_filter(crate::t!("Drawing (*.dwg)").as_ref(), &["dwg", "DWG"])
+                            .add_filter(crate::t!("Drawing").as_ref(), &ocs_save::drawing_extensions(&[]))
                             .pick_file()
                             .await
                             .map(|h| crate::sys::handle_path(&h))

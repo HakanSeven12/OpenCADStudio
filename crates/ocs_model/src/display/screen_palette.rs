@@ -1,7 +1,7 @@
 //! The colours an index colour (ACI) is drawn in on screen.
 //!
-//! An index's RGB ([`aci_to_rgb`]) is what its properties show and what a
-//! plot without a plot style prints. The screen draws the indices from the
+//! An index's RGB ([`aci_to_rgb`]) is what its properties show; a plot without
+//! a plot style prints a lighter shade of it ([`plot_shade`]). The screen draws the indices from the
 //! DXF display palette instead, [`SCREEN`]: darker shades for most hues
 //! (index 12 is 165,0,0, not 204,0,0) and another grey ramp (250-255 run
 //! 0, 101, 102, 153, 204, 255, not 51 to 255).
@@ -16,6 +16,10 @@
 //! at most. A colour chosen by value is a whole number of steps, so the mark
 //! tells an index's screen colour from the same RGB chosen as a true colour,
 //! and the entries that share a colour (129, 139, 149) from each other.
+//!
+//! The darker shades of a hue (12 to 19, 22 to 29 and so on) carry a mark in
+//! blue instead, so that a plot knows them wherever they turn up: in one word
+//! of a text, say, whose other words have another colour ([`plot_index`]).
 //!
 //! The shaders do not read the mark. The background rule of a marked colour
 //! names its entry ([`entry_on_dark`]), and `resolve_bg` takes the colour for
@@ -331,6 +335,28 @@ pub const ON_LIGHT: [(u8, [u8; 3]); 26] = [
     (255, [179, 179, 179]),
 ];
 
+/// `rgb` with blue moved off its whole step, toward the middle: the mark of a
+/// darker shade the background leaves alone.
+fn shade_marked(rgb: [u8; 3]) -> [f32; 3] {
+    let blue = rgb[2] as f32 / 255.0;
+    [
+        rgb[0] as f32 / 255.0,
+        rgb[1] as f32 / 255.0,
+        if rgb[2] < 128 { blue + MARK } else { blue - MARK },
+    ]
+}
+
+/// True when blue sits off a whole display step, as [`shade_marked`] puts it.
+fn blue_off_step(rgb: [f32; 3]) -> bool {
+    let steps = rgb[2] * 255.0;
+    (steps - steps.round()).abs() > 0.002
+}
+
+/// True for the darker shades of a hue: all but the first two of each ten.
+fn is_darker_shade(index: u8) -> bool {
+    (10..250).contains(&index) && index % 10 >= 2
+}
+
 fn entry(index: u8) -> Option<usize> {
     ON_LIGHT.iter().position(|(i, _)| *i == index)
 }
@@ -386,6 +412,7 @@ pub fn screen_rgb(index: u8) -> [f32; 3] {
     let rgb = SCREEN[index as usize];
     match entry(index) {
         Some(entry) => marked(rgb, entry),
+        None if is_darker_shade(index) => shade_marked(rgb),
         None => authored_rgb([
             rgb[0] as f32 / 255.0,
             rgb[1] as f32 / 255.0,
@@ -449,30 +476,67 @@ pub fn is_marked(rgb: [f32; 3]) -> bool {
     entry_on_dark(rgb).is_some()
 }
 
-/// The colour a plot prints for `rgb` drawn by `index`: the index's own RGB
-/// when `rgb` is its screen colour on either background, or is any index's
-/// marked screen colour (an inline index colour in a text); `rgb` otherwise.
-/// Colour 7 is left to the plot's own adaptation to the sheet.
+/// The colour a plot without a plot style prints `index` in, 0-255.
+///
+/// The hues keep the hue and the tint of the index's own RGB in lighter
+/// shades: the five levels are 255, 221, 184, 149 and 89 where the RGB has
+/// 255, 204, 153, 127 and 76. The greys 250-254 run from 84 to 219. These are
+/// the colours other CAD programs write to a plot. The remaining indices print
+/// their own RGB.
+pub fn plot_shade(index: u8) -> Option<[u8; 3]> {
+    match index {
+        10..=249 => {
+            let level = [255u16, 221, 184, 149, 89][(index % 10 / 2) as usize];
+            // The hue in quarters of a sixth of the colour circle.
+            let step = index / 10 - 1;
+            let (up, down) = (u16::from(step % 4), 4 - u16::from(step % 4));
+            let hue = match step / 4 {
+                0 => [4, up, 0],
+                1 => [down, 4, 0],
+                2 => [0, 4, up],
+                3 => [0, down, 4],
+                4 => [up, 0, 4],
+                _ => [4, 0, down],
+            };
+            // An odd index is halfway between its hue and white.
+            let eighths = |quarters: u16| if index % 2 == 1 { 4 + quarters } else { 2 * quarters };
+            Some(hue.map(|quarters| (level * eighths(quarters) / 8) as u8))
+        }
+        250 => Some([84; 3]),
+        251 => Some([118; 3]),
+        252 => Some([152; 3]),
+        253 => Some([186; 3]),
+        254 => Some([219; 3]),
+        _ => aci_to_rgb(index).map(|(r, g, b)| [r, g, b]),
+    }
+}
+
+/// The index `rgb` is the screen colour of, on either background: `index`, the
+/// one its object is drawn by, or any other whose screen colour is marked (an
+/// inline index colour in a text). `None` for a colour that is no index's and
+/// for colour 7, which the sheet turns black.
+pub fn plot_index(index: u8, rgb: [f32; 3]) -> Option<u8> {
+    if index != 0 && index != 7 && (rgb == screen_rgb(index) || rgb == screen_rgb_on_light(index)) {
+        return Some(index);
+    }
+    if index_250_for(rgb, 0.0).is_some() {
+        return Some(250);
+    }
+    if !off_step(rgb) && !blue_off_step(rgb) {
+        return None;
+    }
+    (10..=255).find(|&other| {
+        (entry(other).is_some() || is_darker_shade(other))
+            && (rgb == screen_rgb(other) || rgb == screen_rgb_on_light(other))
+    })
+}
+
+/// The colour a plot prints for `rgb` drawn by `index`: the shade the index
+/// plots in ([`plot_shade`]) when `rgb` is an index's screen colour
+/// ([`plot_index`]); `rgb` otherwise. Colour 7 is left to the plot's own
+/// adaptation to the sheet.
 pub fn plot_rgb(index: u8, rgb: [f32; 3]) -> [f32; 3] {
-    let marked_index = off_step(rgb)
-        .then(|| {
-            ON_LIGHT
-                .iter()
-                .enumerate()
-                .find_map(|(entry, (index, on_light))| {
-                    (rgb == marked(SCREEN[*index as usize], entry)
-                        || rgb == marked(*on_light, entry))
-                    .then_some(*index)
-                })
-        })
-        .flatten();
-    let index = match marked_index {
-        Some(index) => index,
-        None if index == 0 || index == 7 => return rgb,
-        None if rgb != screen_rgb(index) => return rgb,
-        None => index,
-    };
-    aci_to_rgb(index).map_or(rgb, |(r, g, b)| {
+    plot_index(index, rgb).and_then(plot_shade).map_or(rgb, |[r, g, b]| {
         authored_rgb([r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0])
     })
 }
@@ -546,16 +610,54 @@ mod tests {
     }
 
     #[test]
-    fn a_plot_prints_the_index_rgb() {
-        assert_eq!(plot_rgb(12, screen_rgb(12)), [204.0 / 255.0, 0.0, 0.0]);
-        assert_eq!(plot_rgb(1, screen_rgb_on_light(253)), [173.0 / 255.0; 3]);
-        assert_eq!(
-            plot_rgb(255, screen_rgb_on_light(255)),
-            authored_rgb([1.0; 3])
-        );
+    fn a_plot_prints_an_index_in_its_plot_shade() {
+        let steps = |rgb: [f32; 3]| rgb.map(|c| (c * 255.0).round() as u8);
+        for (index, shade) in [
+            (1, [255, 0, 0]),
+            (8, [128, 128, 128]),
+            (11, [255, 127, 127]),
+            (12, [221, 0, 0]),
+            (18, [89, 0, 0]),
+            (23, [221, 138, 110]),
+            (36, [149, 74, 0]),
+            (63, [193, 221, 110]),
+            (113, [110, 221, 165]),
+            (163, [110, 138, 221]),
+            (193, [165, 110, 221]),
+            (222, [221, 0, 165]),
+            (250, [84, 84, 84]),
+            (253, [186, 186, 186]),
+            (254, [219, 219, 219]),
+        ] {
+            assert_eq!(steps(plot_rgb(index, screen_rgb(index))), shade, "index {index}");
+            assert_eq!(steps(plot_rgb(index, screen_rgb_on_light(index))), shade, "index {index}");
+        }
+        assert_eq!(plot_rgb(255, screen_rgb_on_light(255)), authored_rgb([1.0; 3]));
         // A true colour equal to a screen colour plots as chosen.
         let chosen = [165.0 / 255.0, 0.0, 0.0];
         assert_eq!(plot_rgb(0, chosen), chosen);
         assert_eq!(plot_rgb(7, [1.0; 3]), [1.0; 3]);
+    }
+
+    /// A word coloured by its own index inside an object of another colour.
+    #[test]
+    fn a_plot_knows_an_index_colour_inside_another_object() {
+        for index in (10..=254).filter(|i| is_darker_shade(*i) || *i >= 250) {
+            for object in [0, 1, 7] {
+                assert_eq!(
+                    plot_rgb(object, screen_rgb(index)),
+                    plot_rgb(index, screen_rgb(index)),
+                    "index {index} in an object of colour {object}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_shade_mark_does_not_move_the_drawn_colour() {
+        for index in (10..250).filter(|i| is_darker_shade(*i)) {
+            let drawn = screen_rgb(index).map(|c| (c * 255.0).round() as u8);
+            assert_eq!(drawn, SCREEN[index as usize], "index {index}");
+        }
     }
 }

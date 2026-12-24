@@ -2178,9 +2178,9 @@ fn append_pdf_page(
             // Colour 7 plots black on the white sheet (only when no CTB
             // override was applied).
             // `aci == 0` is an explicit true colour and plots as drawn, like the
-            // hatch pass (#1621); only a pure white there is an unresolved colour 7.
-            if !color_overridden && (wire.aci != 0 || [r, g, b] == [1.0; 3]) {
-                [r, g, b] = index_to_paper(wire.aci, [r, g, b]);
+            // hatch pass (#1621).
+            if !color_overridden {
+                [r, g, b] = object_to_paper(wire.aci, [r, g, b]);
             }
             [r, g, b] = plotted_color([r, g, b], a, screening, options);
 
@@ -2986,8 +2986,8 @@ fn emit_wire_fills(
                     screening = table.resolve_style_screening(wire.aci);
                 }
             }
-            if !color_overridden && (wire.aci != 0 || [r, g, b] == [1.0; 3]) {
-                [r, g, b] = index_to_paper(wire.aci, [r, g, b]);
+            if !color_overridden {
+                [r, g, b] = object_to_paper(wire.aci, [r, g, b]);
             }
             [r, g, b] = plotted_color([r, g, b], a, screening, options);
         }
@@ -3534,9 +3534,29 @@ pub fn adapt_to_paper([r, g, b]: [f32; 3]) -> [f32; 3] {
 }
 
 /// [`adapt_to_paper`] for a colour drawn by index `aci`: the sheet takes the
-/// index's own RGB, not the colour the screen draws it in.
+/// shade the index plots in, not the colour the screen draws it in. Only colour
+/// 7 turns black; the light grey of index 254 stays a light grey.
 pub fn index_to_paper(aci: u8, rgb: [f32; 3]) -> [f32; 3] {
-    adapt_to_paper(crate::display::screen_palette::plot_rgb(aci, rgb))
+    use crate::display::screen_palette::{plot_index, plot_rgb};
+    match plot_index(aci, rgb) {
+        Some(_) => plot_rgb(aci, rgb),
+        None => adapt_to_paper(rgb),
+    }
+}
+
+/// The sheet colour of a line or a glyph of an object drawn by index `aci`.
+/// `aci == 0` is a true colour and plots as drawn, but for a part with an index
+/// colour of its own (a word of a text) and for pure white, an unresolved
+/// colour 7.
+pub fn object_to_paper(aci: u8, rgb: [f32; 3]) -> [f32; 3] {
+    let by_index = aci != 0
+        || rgb == [1.0; 3]
+        || crate::display::screen_palette::plot_index(aci, rgb).is_some();
+    if by_index {
+        index_to_paper(aci, rgb)
+    } else {
+        rgb
+    }
 }
 
 /// Invisible searchable text layer for laid-out runs (`Tr 3`).
@@ -3646,11 +3666,7 @@ fn emit_searchable_text(
             }
             let rgb = ctb_color.unwrap_or_else(|| {
                 let raw = [run.color[0], run.color[1], run.color[2]];
-                if wire.aci != 0 || raw == [1.0; 3] {
-                    index_to_paper(wire.aci, raw)
-                } else {
-                    raw
-                }
+                object_to_paper(wire.aci, raw)
             });
             let [r, g, b] = plotted_color(rgb, run.color[3], screening, options);
             // World mm → page points; the page CTM (plot scale/rotation/clip)
@@ -4023,11 +4039,7 @@ fn emit_text(
             // black and leaves the text on its screen colour.
             let rgb = ctb_color.unwrap_or_else(|| {
                 let raw = [quad[0].color[0], quad[0].color[1], quad[0].color[2]];
-                if wire.aci != 0 || raw == [1.0; 3] {
-                    index_to_paper(wire.aci, raw)
-                } else {
-                    raw
-                }
+                object_to_paper(wire.aci, raw)
             });
             let [r, g, b] = plotted_color(rgb, a, screening, options);
 
@@ -4660,6 +4672,22 @@ mod tests {
         for rgb in [[1.0, 1.0, 0.0], [0.0, 1.0, 1.0], [1.0, 1.0, 0.5]] {
             assert_eq!(adapt_to_paper(rgb), rgb, "{rgb:?} must plot as drawn");
         }
+    }
+
+    #[test]
+    fn an_index_colour_plots_in_its_plot_shade() {
+        use crate::display::screen_palette::screen_rgb;
+        let steps = |rgb: [f32; 3]| rgb.map(|c| (c * 255.0).round() as u8);
+        assert_eq!(steps(object_to_paper(12, screen_rgb(12))), [221, 0, 0]);
+        // The lightest grey is not colour 7 and does not turn black.
+        assert_eq!(steps(object_to_paper(254, screen_rgb(254))), [219; 3]);
+        // One word in index 14 inside a text in colour 7, or in a true colour.
+        assert_eq!(steps(object_to_paper(7, screen_rgb(14))), [184, 0, 0]);
+        assert_eq!(steps(object_to_paper(0, screen_rgb(14))), [184, 0, 0]);
+        assert_eq!(object_to_paper(7, [1.0; 3]), [0.0; 3]);
+        // A true colour plots as chosen.
+        let chosen = [0.9, 0.9, 0.9];
+        assert_eq!(object_to_paper(0, chosen), chosen);
     }
 
     fn test_page(wires: Vec<PlotWire>) -> PdfPageInput {

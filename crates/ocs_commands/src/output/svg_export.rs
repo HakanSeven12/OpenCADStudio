@@ -17,7 +17,7 @@
 
 use std::path::Path;
 
-use crate::output::pdf_export::{adapt_to_paper, index_to_paper};
+use crate::output::pdf_export::{index_to_paper, object_to_paper};
 use crate::output::plot::{PlotImage, PlotOptions, PlotPage, PlotWire};
 use crate::io::plot_style::PlotStyleTable;
 use crate::scene::WireModel;
@@ -557,8 +557,8 @@ fn emit_wire(
             }
         }
     }
-    if !color_overridden && (wire.aci != 0 || [r, g, b] == [1.0; 3]) {
-        [r, g, b] = index_to_paper(wire.aci, [r, g, b]);
+    if !color_overridden {
+        [r, g, b] = object_to_paper(wire.aci, [r, g, b]);
     }
     [r, g, b] = plotted_color([r, g, b], a, screening, options);
 
@@ -767,8 +767,8 @@ fn emit_wire_fills(
                 screening = table.resolve_screening(wire.aci);
             }
         }
-        if !color_overridden && (wire.aci != 0 || [r, g, b] == [1.0; 3]) {
-            [r, g, b] = index_to_paper(wire.aci, [r, g, b]);
+        if !color_overridden {
+            [r, g, b] = object_to_paper(wire.aci, [r, g, b]);
         }
         [r, g, b] = plotted_color([r, g, b], a, screening, options);
     }
@@ -914,7 +914,7 @@ fn emit_hatch(
 
     if let HatchPattern::Gradient { color2, .. } = &hatch.pattern {
         let second = plotted_color(
-            adapt_to_paper([color2[0], color2[1], color2[2]]),
+            index_to_paper(0, [color2[0], color2[1], color2[2]]),
             color2[3],
             screening,
             options,
@@ -1126,11 +1126,7 @@ fn emit_text_outlines(out: &mut String, wire: &WireModel, context: OutlineContex
         }
         let rgb = ctb_color.unwrap_or_else(|| {
             let raw = [quad[0].color[0], quad[0].color[1], quad[0].color[2]];
-            if wire.aci != 0 || raw == [1.0; 3] {
-                index_to_paper(wire.aci, raw)
-            } else {
-                raw
-            }
+            object_to_paper(wire.aci, raw)
         });
         let color = plotted_color(rgb, a, screening, options);
         let opacity = svg_opacity(a, options.transparency);
@@ -1270,11 +1266,7 @@ fn emit_searchable_text(
         }
         let rgb = ctb_color.unwrap_or_else(|| {
             let raw = [run.color[0], run.color[1], run.color[2]];
-            if wire.aci != 0 || raw == [1.0; 3] {
-                index_to_paper(wire.aci, raw)
-            } else {
-                raw
-            }
+            object_to_paper(wire.aci, raw)
         });
         let [r, g, b] = plotted_color(rgb, run.color[3], screening, options);
         let (sx, sy) = map.apply(run.origin[0] + ox, run.origin[1] + oy);

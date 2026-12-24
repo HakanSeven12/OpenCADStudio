@@ -622,6 +622,7 @@ impl OpenCADStudio {
     pub(in crate::app) fn reset_plot_session_for_opened_document(&mut self) {
         self.plot_ui.plot_prev = None;
         self.plot_ui.plot_prev_context = None;
+        self.plot_ui.plot_context_setup = None;
         self.plot_ui.plot_reconcile_printer_media = None;
         self.plot_ui.plot_setup_template = None;
         self.plot_ui.plot_window = None;

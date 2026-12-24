@@ -2187,14 +2187,16 @@ pub fn set_group_surfaces(
 /// graded area shown), then each infill's boundary as a breakline and an
 /// area shown.
 fn group_definitions(document: &Document, group: Handle) -> Vec<c3d::TinDefinition> {
-    definitions_with(document, group, &[])
+    definitions_with(document, group, &[], Vec::new())
 }
 
 /// [`group_definitions`] with the gradings `records` describe (the
 /// group's gradings the drawing keeps as its own records).
-fn definitions_with(document: &Document, group: Handle, records: &[Link]) -> Vec<c3d::TinDefinition> {
+fn definitions_with(document: &Document, group: Handle, records: &[Link], faces: Vec<Vec<Vector3>>) -> Vec<c3d::TinDefinition> {
     let mut graded = tie::Tie::default();
-    let mut infills = Vec::new();
+    // A face of a record these tools cannot work out goes in as an infill
+    // does: its boundary a breakline and an area shown.
+    let mut infills = faces;
     for link in records {
         if let Ok(g) = work_out(document, link) {
             graded.strings.extend(g.strings().strings);
@@ -2281,24 +2283,28 @@ fn record_surface(document: &Document, group: Handle) -> Option<Handle> {
 
 /// Builds the surface the group's record keeps (see [`record_surface`])
 /// again from all its gradings: these tools' and the drawing's own
-/// records. Left as it is, with a notice (see [`take_notice`]), when one
-/// of the records is not a grading these tools can work out.
+/// records, a record these tools cannot work out by the faces it keeps.
+/// Left as it is, with a notice (see [`take_notice`]), when a record's
+/// faces cannot be read either.
 fn rebuild_record_surface(document: &mut Document, group: Handle) -> Result<Option<Handle>, String> {
     let Some(surface) = record_surface(document, group) else { return Ok(None) };
     let Some(document::objects::ObjectType::Civil(a)) = document.objects.get(&group) else { return Ok(None) };
     let Some(c3d::GradingGroupRecord::Group(g)) = a.grading_group() else { return Ok(None) };
-    let records: Option<Vec<Link>> = g
-        .references
-        .iter()
-        .map(|h| Handle::new(*h))
-        .filter(|h| document.get_entity(*h).and_then(tie::arch).is_some_and(|a| a.dxf_name == "AECC_GRADING"))
-        .map(|h| made_link(document, h).map(|r| r.1).filter(|l| work_out(document, l).is_ok()))
-        .collect();
-    let Some(records) = records else {
-        NOTICE.with(|n| *n.borrow_mut() = Some("The grading group's surface is not built again: it holds gradings these tools cannot work out.".into()));
-        return Ok(None);
-    };
-    let definitions = definitions_with(document, group, &records);
+    let (mut records, mut faces) = (Vec::new(), Vec::new());
+    for h in g.references.iter().map(|h| Handle::new(*h)).filter(|h| document.get_entity(*h).and_then(tie::arch).is_some_and(|a| a.dxf_name == "AECC_GRADING")) {
+        match made_link(document, h).map(|r| r.1).filter(|l| work_out(document, l).is_ok()) {
+            Some(link) => records.push(link),
+            // Its faces as the record keeps them.
+            None => match c3d::create::grading_face_rings(document, h) {
+                Some(rings) => faces.extend(rings.into_iter().filter(|r| r.len() > 3).map(|r| r.into_iter().map(|[x, y, z]| Vector3::new(x, y, z)).collect::<Vec<_>>())),
+                None => {
+                    NOTICE.with(|n| *n.borrow_mut() = Some("The grading group's surface is not built again: it holds gradings these tools cannot work out.".into()));
+                    return Ok(None);
+                }
+            },
+        }
+    }
+    let definitions = definitions_with(document, group, &records, faces);
     c3d::create::set_tin_surface_triangles(document, surface, &definitions).map_err(tie::refused)?;
     ocs_model::entities::civil::refresh_elevation_ranges(document, surface);
     Ok(Some(surface))

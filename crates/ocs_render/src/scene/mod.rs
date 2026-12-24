@@ -11178,6 +11178,80 @@ impl Scene {
         arc
     }
 
+    /// Each point cloud the content of `target_block` shows, through blocks,
+    /// with the `frozen` layers and the objects hidden for now left out:
+    /// its handle, its data, the colour Object Color stylization draws it
+    /// in, and the block's transform when it is in one.
+    fn each_point_cloud(
+        &self,
+        target_block: Handle,
+        frozen: &HashSet<Handle>,
+        layer_walk: Option<&HashSet<Handle>>,
+        mut found: impl FnMut(Handle, &document::entities::PointCloudExData, [u8; 3], Option<&document::types::Transform>),
+    ) {
+        let depths = crate::scene::slot_table::DrawDepthMap::default();
+        let visibility_reveal = self.visibility_reveal_handles();
+        let graph = render_graph::RenderSceneGraph::new(
+            &self.session.document,
+            (!frozen.is_empty()).then_some(frozen),
+            None,
+            true,
+            &depths,
+        )
+        .with_visibility_reveal(&visibility_reveal)
+        .with_layer_walk(layer_walk);
+        graph.walk_root(
+            self.render_scene_root(target_block),
+            |entity, context| {
+                context.is_instanced()
+                    || !self.entity_temporarily_hidden(entity.common().handle)
+            },
+            |entity, context| {
+                let EntityType::Extended(extended) = entity else {
+                    return;
+                };
+                let document::entities::ExtendedEntityData::PointCloudEx(data) = &extended.data
+                else {
+                    return;
+                };
+                let transform = context.is_instanced().then_some(&context.transform);
+                // Object Color stylization draws the cloud in its own colour.
+                let common = entity.common();
+                let color = if matches!(common.color, document::types::Color::ByLayer) {
+                    self.session.document
+                        .layers
+                        .get(&common.layer)
+                        .map(|layer| layer.color)
+                        .unwrap_or(common.color)
+                } else {
+                    common.color
+                };
+                let object_color = color.rgb().map_or([255; 3], |_| {
+                    let [r, g, b, _] = crate::display::tess_util::aci_to_rgba(&color);
+                    [r, g, b].map(|c| (c * 255.0).round() as u8)
+                });
+                found(common.handle, data, object_color, transform);
+            },
+        );
+    }
+
+    /// The point clouds model space shows, as they are shown (place, crops,
+    /// hidden scans, colours), for reading every one of their points apart
+    /// from the drawing. A cloud whose file is not found is left out.
+    pub fn point_cloud_views(&self) -> Vec<crate::scene::model::point_cloud::CloudView> {
+        use crate::scene::model::point_cloud;
+        let mut views = Vec::new();
+        if !self.has_point_cloud_definition() {
+            return views;
+        }
+        let model = self.model_space_block_handle();
+        let layer_walk = self.render_space_layer_walk(model, None);
+        self.each_point_cloud(model, &HashSet::default(), layer_walk, |_, data, object_color, transform| {
+            views.extend(point_cloud::CloudView::of(&self.session.document, data, object_color, transform, &point_cloud::hidden(data)));
+        });
+        views
+    }
+
     /// Point clouds of the model content, with a content viewport's frozen
     /// layers removed. The paper sheet shows none. The set is rebuilt per
     /// geometry epoch; unchanged clouds keep their placed points (and GPU
@@ -11219,63 +11293,22 @@ impl Scene {
             }
         }
         let arc = if self.has_point_cloud_definition() {
-            let depths = crate::scene::slot_table::DrawDepthMap::default();
-            let visibility_reveal = self.visibility_reveal_handles();
-            let graph = render_graph::RenderSceneGraph::new(
-                &self.session.document,
-                (!frozen.is_empty()).then_some(frozen),
-                None,
-                true,
-                &depths,
-            )
-            .with_visibility_reveal(&visibility_reveal)
-            .with_layer_walk(layer_walk);
             let mut clouds = Vec::new();
             let mut entities = Vec::new();
-            graph.walk_root(
-                self.render_scene_root(target_block),
-                |entity, context| {
-                    context.is_instanced()
-                        || !self.entity_temporarily_hidden(entity.common().handle)
-                },
-                |entity, context| {
-                    let EntityType::Extended(extended) = entity else {
-                        return;
-                    };
-                    let document::entities::ExtendedEntityData::PointCloudEx(data) = &extended.data
-                    else {
-                        return;
-                    };
-                    let transform = context.is_instanced().then_some(&context.transform);
-                    // Object Color stylization draws the cloud in its own colour.
-                    let common = entity.common();
-                    let color = if matches!(common.color, document::types::Color::ByLayer) {
-                        self.session.document
-                            .layers
-                            .get(&common.layer)
-                            .map(|layer| layer.color)
-                            .unwrap_or(common.color)
-                    } else {
-                        common.color
-                    };
-                    let object_color = color.rgb().map_or([255; 3], |_| {
-                        let [r, g, b, _] = crate::display::tess_util::aci_to_rgba(&color);
-                        [r, g, b].map(|c| (c * 255.0).round() as u8)
-                    });
-                    let placed = point_cloud::placed(
-                        &self.session.document,
-                        data,
-                        object_color,
-                        transform,
-                        &point_cloud::hidden(data),
-                        focus.as_ref(),
-                    );
-                    if let Some(cloud) = placed {
-                        clouds.push(cloud);
-                        entities.push(common.handle);
-                    }
-                },
-            );
+            self.each_point_cloud(target_block, frozen, layer_walk, |handle, data, object_color, transform| {
+                let placed = point_cloud::placed(
+                    &self.session.document,
+                    data,
+                    object_color,
+                    transform,
+                    &point_cloud::hidden(data),
+                    focus.as_ref(),
+                );
+                if let Some(cloud) = placed {
+                    clouds.push(cloud);
+                    entities.push(handle);
+                }
+            });
             if clouds.is_empty() {
                 empty()
             } else {

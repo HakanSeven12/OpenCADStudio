@@ -8,6 +8,7 @@
 
 use crate::output::profile_print::{Align, Mark};
 use crate::modules::civil::quick_profile::{difference, elevation_at, grade_text, grades, GradeStyle, Section};
+use crate::modules::civil::quick_profile_clouds::CloudCut;
 use crate::ui::dock::PanelId;
 use crate::ui::kit;
 use crate::ui::message::Message;
@@ -18,6 +19,8 @@ use iced::widget::canvas;
 use iced::widget::{column, container, row, text, text_input, Space};
 use iced::{Color, Element, Fill, Point, Rectangle, Theme};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 /// The pallet's icon (the surface profile tool's).
 pub const ICON: &[u8] = include_bytes!("../../../../../assets/icons/civil/surfaceprofile.svg");
@@ -49,7 +52,82 @@ pub struct Profile {
     pub keep: bool,
     /// The chart's size on screen, last seen: printing shows the same part.
     pub chart_size: Option<iced::Size>,
+    /// The point clouds along the line.
+    pub clouds: Clouds,
 }
+
+/// The point clouds of one profile: shown or not, the slice's thickness, and
+/// what the last cut found.
+#[derive(Debug, Clone, Default)]
+pub struct Clouds {
+    /// The tick box: the clouds are cut and shown.
+    pub on: bool,
+    /// The slice's whole width, half each side of the line, as typed, in
+    /// drawing units.
+    pub thickness: String,
+    pub state: CloudState,
+    /// Set to stop the cut under way.
+    pub stop: Option<Arc<AtomicBool>>,
+    /// The number of the last cut started: only its result is taken.
+    pub job: u64,
+}
+
+impl Clouds {
+    /// The thickness typed, when it is a length above 0.
+    pub fn thickness(&self) -> Option<f64> {
+        self.thickness.trim().parse::<f64>().ok().filter(|v| v.is_finite() && *v > 0.0)
+    }
+
+    /// The points shown: the last cut's while the box is ticked.
+    pub fn shown(&self) -> Option<&CloudCut> {
+        match &self.state {
+            CloudState::Done(cut) if self.on => Some(cut),
+            _ => None,
+        }
+    }
+
+    /// Stops the cut under way, if any.
+    fn stop(&mut self) {
+        if let Some(stop) = self.stop.take() {
+            stop.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
+/// Where the cut of the clouds stands.
+#[derive(Debug, Clone, Default)]
+pub enum CloudState {
+    /// Nothing cut: the box is not ticked or the thickness is not a length.
+    #[default]
+    Idle,
+    /// Being read and cut in the background.
+    Reading,
+    Done(Arc<CloudCut>),
+}
+
+/// A cut to start, for the host: which profile and which cut, the line, the
+/// thickness and the switch that stops it.
+#[derive(Debug, Clone)]
+pub struct CloudJob {
+    pub profile: u32,
+    pub job: u64,
+    pub path: Vec<[f64; 2]>,
+    pub thickness: f64,
+    pub stop: Arc<AtomicBool>,
+}
+
+/// A finished cut, handed back to the pallet: equal when it is the same one.
+#[derive(Debug, Clone)]
+pub struct CutDone(pub Arc<CloudCut>);
+
+impl PartialEq for CutDone {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+/// Stands for a point of a cloud where a [`Spot`] names its surface.
+pub const CLOUD_POINT: u64 = 0;
 
 /// A point picked on the chart: true chainage and elevation, and the
 /// surface it was snapped to.
@@ -92,7 +170,10 @@ impl Measure {
 /// A measurement as a line of the list: both points with the surfaces they
 /// are on, and the distances and slope.
 pub fn measure_text(profile: &Profile, m: &Measure) -> String {
-    let name = |s: &Spot| s.surface.and_then(|h| profile.section.surfaces.iter().find(|x| x.handle.value() == h)).map(|x| format!(" {}", x.name)).unwrap_or_default();
+    let name = |s: &Spot| match s.surface {
+        Some(CLOUD_POINT) => format!(" {}", crate::tr!("quick-profile", "cloud-point")),
+        h => h.and_then(|h| profile.section.surfaces.iter().find(|x| x.handle.value() == h)).map(|x| format!(" {}", x.name)).unwrap_or_default(),
+    };
     let (ch, rl) = (crate::tr!("quick-profile", "chainage"), crate::tr!("quick-profile", "rl"));
     let spot = |s: &Spot| format!("{ch} {:.3} {rl} {:.3}{}", s.chainage, s.elevation, name(s));
     let mut text = format!(
@@ -136,6 +217,13 @@ pub fn snap(profile: &Profile, f: &Frame, at: Point, first: Option<Spot>, free: 
         }
     }
     let vertices = shown.iter().flat_map(|s| s.runs.iter().flatten().map(move |q| (Spot { chainage: q[0], elevation: q[1], surface: Some(s.handle.value()) }, f.point(q[0], q[1]).distance(at))));
+    // The points of the clouds are points to snap to, as the vertices are.
+    let (c_lo, c_hi) = (f.chainage(at.x - SNAP), f.chainage(at.x + SNAP));
+    let cloud = profile.clouds.shown().map(|cut| {
+        let from = cut.points.partition_point(|p| p.chainage < c_lo);
+        cut.points[from..].iter().take_while(|p| p.chainage <= c_hi).map(|p| (Spot { chainage: p.chainage, elevation: p.elevation, surface: Some(CLOUD_POINT) }, f.point(p.chainage, p.elevation).distance(at)))
+    });
+    let vertices = vertices.chain(cloud.into_iter().flatten());
     if let Some(s) = nearest(vertices.collect()) {
         return s;
     }
@@ -214,11 +302,17 @@ pub struct QuickProfilePalette {
     next_id: u32,
     /// The surface list is open (its bar opens and closes it).
     pub list_open: bool,
+    /// The settings are open (their bar opens and closes them).
+    pub settings_open: bool,
     pub grade_style: GradeStyle,
     /// Shortest piece given its own grade, as typed.
     pub min_length: String,
     /// The paper printed on.
     pub paper: Paper,
+    /// The point clouds' tick and thickness last used: a new profile starts
+    /// with them.
+    pub clouds_on: bool,
+    pub thickness: String,
 }
 
 /// Paper for printing, landscape.
@@ -249,7 +343,7 @@ pub enum PrintKind {
 
 impl Default for QuickProfilePalette {
     fn default() -> Self {
-        Self { show: false, profiles: Vec::new(), front: BTreeMap::new(), next_id: 1, list_open: false, grade_style: GradeStyle::Percent, min_length: "1".into(), paper: Paper::A4 }
+        Self { show: false, profiles: Vec::new(), front: BTreeMap::new(), next_id: 1, list_open: false, settings_open: false, grade_style: GradeStyle::Percent, min_length: "1".into(), paper: Paper::A4, clouds_on: false, thickness: String::new() }
     }
 }
 
@@ -299,6 +393,7 @@ impl QuickProfilePalette {
             first: None,
             keep: true,
             chart_size: None,
+            clouds: Clouds { on: self.clouds_on, thickness: self.thickness.clone(), ..Clouds::default() },
         });
         self.front.insert(tab, id);
         self.show = true;
@@ -308,7 +403,9 @@ impl QuickProfilePalette {
     /// Closes profile `id`; the tab next to it comes to the front.
     fn close(&mut self, id: u32) {
         let Some(k) = self.profiles.iter().position(|p| p.id == id) else { return };
-        let tab = self.profiles.remove(k).tab;
+        let mut closed = self.profiles.remove(k);
+        closed.clouds.stop();
+        let tab = closed.tab;
         if self.front.get(&tab) == Some(&id) {
             let next = self.profiles[k..].iter().chain(self.profiles[..k].iter().rev()).find(|p| p.tab == tab).map(|p| p.id);
             match next {
@@ -318,10 +415,30 @@ impl QuickProfilePalette {
         }
     }
 
+    /// Starts the points of the clouds over for the profile in front in
+    /// drawing tab `tab`: the cut under way stops, and while the box is ticked
+    /// with a thickness typed, the new cut for the host to run is given.
+    pub fn start_cut(&mut self, tab: u64) -> Option<CloudJob> {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let p = self.profile_mut(tab)?;
+        p.clouds.stop();
+        let thickness = p.clouds.thickness().filter(|_| p.clouds.on);
+        let Some(thickness) = thickness else {
+            p.clouds.state = CloudState::Idle;
+            return None;
+        };
+        let stop = Arc::new(AtomicBool::new(false));
+        p.clouds.job = NEXT.fetch_add(1, Ordering::Relaxed);
+        p.clouds.state = CloudState::Reading;
+        p.clouds.stop = Some(stop.clone());
+        Some(CloudJob { profile: p.id, job: p.clouds.job, path: p.section.path.clone(), thickness, stop })
+    }
+
     /// Applies `msg` from the pallet shown over drawing tab `tab`.
     pub fn update(&mut self, tab: u64, msg: QuickProfileMsg) {
         match msg {
             QuickProfileMsg::List => self.list_open = !self.list_open,
+            QuickProfileMsg::Settings => self.settings_open = !self.settings_open,
             QuickProfileMsg::MinLength(v) => self.min_length = v,
             QuickProfileMsg::GradeStyle(s) => self.grade_style = s,
             QuickProfileMsg::Paper(p) => self.paper = p,
@@ -336,6 +453,24 @@ impl QuickProfilePalette {
             }
             QuickProfileMsg::Close(id) => self.close(id),
             QuickProfileMsg::Again => {}
+            QuickProfileMsg::Clouds => {
+                if let Some(p) = self.profile_mut(tab) {
+                    p.clouds.on = !p.clouds.on;
+                    self.clouds_on = p.clouds.on;
+                }
+            }
+            QuickProfileMsg::Thickness(v) => {
+                if let Some(p) = self.profile_mut(tab) {
+                    p.clouds.thickness = v.clone();
+                    self.thickness = v;
+                }
+            }
+            QuickProfileMsg::CloudsCut { profile, job, cut } => {
+                if let Some(p) = self.profiles.iter_mut().find(|p| p.id == profile && p.clouds.job == job) {
+                    p.clouds.state = CloudState::Done(cut.0);
+                    p.clouds.stop = None;
+                }
+            }
             m => {
                 if let Some(p) = self.profile_mut(tab) {
                     p.update(m);
@@ -351,6 +486,8 @@ pub enum QuickProfileMsg {
     Toggle(u64),
     /// Open or close the surface list.
     List,
+    /// Open or close the settings.
+    Settings,
     Exaggeration(String),
     /// Zoom at a point of a chart of this size; more than 0 zooms in.
     Zoom { at: Point, size: iced::Size, notches: f64 },
@@ -388,6 +525,12 @@ pub enum QuickProfileMsg {
     Close(u32),
     /// Take another section (runs QUICKPROFILE).
     Again,
+    /// Tick the point clouds on or off.
+    Clouds,
+    /// The slice thickness, as typed.
+    Thickness(String),
+    /// Cut `job` of the clouds of profile `profile` has ended.
+    CloudsCut { profile: u32, job: u64, cut: CutDone },
 }
 
 fn msg(m: QuickProfileMsg) -> Message {
@@ -416,9 +559,6 @@ pub fn view<'a>(palette: &'a QuickProfilePalette, tab: u64, width: f32, chrome: 
     let tools = row![
         again,
         Space::new().width(Fill),
-        kit::text_button("%", Some(msg(QuickProfileMsg::GradeStyle(GradeStyle::Percent))), percent),
-        kit::text_button(crate::tr!("quick-profile", "one-in"), Some(msg(QuickProfileMsg::GradeStyle(GradeStyle::OneIn))), !percent),
-        Space::new().width(8),
         kit::text_button("A4", Some(msg(QuickProfileMsg::Paper(Paper::A4))), palette.paper == Paper::A4),
         kit::text_button("A3", Some(msg(QuickProfileMsg::Paper(Paper::A3))), palette.paper == Paper::A3),
         kit::text_button("PDF", Some(msg(QuickProfileMsg::Print(PrintKind::Pdf))), false),
@@ -434,11 +574,38 @@ pub fn view<'a>(palette: &'a QuickProfilePalette, tab: u64, width: f32, chrome: 
         .spacing(6)
         .align_y(iced::Center)
     };
-    let settings = column![
-        field(crate::tr!("quick-profile", "exaggeration"), &profile.view.exaggeration, QuickProfileMsg::Exaggeration),
-        field(crate::tr!("quick-profile", "min-length"), &palette.min_length, QuickProfileMsg::MinLength),
+    // The point clouds: a tick box, and the slice's thickness while it is
+    // ticked.
+    let mut clouds = row![kit::form::check(crate::tr!("quick-profile", "point-clouds"), profile.clouds.on, Some(msg(QuickProfileMsg::Clouds)))].spacing(6).align_y(iced::Center);
+    if profile.clouds.on {
+        clouds = clouds.push(Space::new().width(Fill)).push(text(crate::tr!("quick-profile", "thickness")).size(12)).push(text_input("", &profile.clouds.thickness).on_input(|v| msg(QuickProfileMsg::Thickness(v))).padding([2, 6]).size(12).width(70));
+    }
+    let grades = row![
+        text(crate::tr!("quick-profile", "grades-as")).size(12).width(Fill),
+        kit::text_button("%", Some(msg(QuickProfileMsg::GradeStyle(GradeStyle::Percent))), percent),
+        kit::text_button(crate::tr!("quick-profile", "one-in"), Some(msg(QuickProfileMsg::GradeStyle(GradeStyle::OneIn))), !percent),
     ]
-    .spacing(4);
+    .spacing(km::TOOL_GAP)
+    .align_y(iced::Center);
+    // The settings' bar gives the exaggeration in force, as the surfaces'
+    // gives how many are crossed; what the clouds say stays under it,
+    // open or closed, so a warning is never folded away.
+    let bar = kit::category_bar(format!("{}  ×{}", crate::t!("Settings"), profile.view.exaggeration.trim()), !palette.settings_open, msg(QuickProfileMsg::Settings));
+    let mut settings = column![bar].spacing(4);
+    if palette.settings_open {
+        settings = settings.push(
+            column![
+                grades,
+                field(crate::tr!("quick-profile", "exaggeration"), &profile.view.exaggeration, QuickProfileMsg::Exaggeration),
+                field(crate::tr!("quick-profile", "min-length"), &palette.min_length, QuickProfileMsg::MinLength),
+                clouds,
+            ]
+            .spacing(4),
+        );
+    }
+    if let Some(status) = cloud_status(profile) {
+        settings = settings.push(text(status).size(11));
+    }
 
     let mut list = column![].spacing(2);
     for (k, s) in section.surfaces.iter().enumerate() {
@@ -534,6 +701,57 @@ pub fn readout(profile: &Profile) -> String {
         }
     }
     parts.join("  ")
+}
+
+/// What the point clouds' line under the tick box says: while the box is
+/// ticked, that they are being read, how many points the slice holds and
+/// how many are drawn, or that none are there, and any cloud not read.
+pub fn cloud_status(profile: &Profile) -> Option<String> {
+    let clouds = &profile.clouds;
+    if !clouds.on {
+        return None;
+    }
+    if clouds.thickness().is_none() {
+        return Some(crate::tr!("quick-profile", "thickness-needed"));
+    }
+    let CloudState::Done(cut) = &clouds.state else {
+        return Some(crate::tr!("quick-profile", "clouds-reading"));
+    };
+    let mut said = if cut.clouds == 0 && cut.unread.is_empty() {
+        crate::tr!("quick-profile", "no-clouds")
+    } else if cut.found == 0 {
+        crate::tr!("quick-profile", "no-cloud-crossed")
+    } else if cut.thinned() {
+        crate::tr!("quick-profile", "cloud-points-thinned", shown = cut.points.len().to_string(), found = cut.found.to_string())
+    } else {
+        crate::tr!("quick-profile", "cloud-points", found = cut.found.to_string())
+    };
+    if !cut.unread.is_empty() {
+        said = format!("{said}  {}", crate::tr!("quick-profile", "clouds-unread", names = cut.unread.join(", ")));
+    }
+    for (name, step) in &cut.read_thinned {
+        said = format!("{said}  {}", crate::tr!("quick-profile", "clouds-read-thinned", name = name.as_str(), step = step.to_string()));
+    }
+    // Without the marks that keep a number's direction apart: the printed
+    // page's font has no letter for them.
+    Some(said.replace(['\u{2068}', '\u{2069}'], ""))
+}
+
+/// The points of the clouds the chart of `size` shows through `f`: a
+/// square `side` wide each, one mark per colour.
+pub fn cloud_marks(profile: &Profile, f: &Frame, size: iced::Size, side: f32) -> Vec<Mark> {
+    let Some(cut) = profile.clouds.shown() else { return Vec::new() };
+    let (c_lo, c_hi) = (f.chainage(f.left), f.chainage(size.width - RIGHT));
+    let (top, bottom) = (TOP as f64, f.bottom as f64);
+    let from = cut.points.partition_point(|p| p.chainage < c_lo);
+    let mut by_color: BTreeMap<[u8; 3], Vec<[f32; 2]>> = BTreeMap::new();
+    for p in cut.points[from..].iter().take_while(|p| p.chainage <= c_hi) {
+        let [x, y] = f.pixel(p.chainage, p.elevation);
+        if (top..=bottom).contains(&y) {
+            by_color.entry(p.color).or_default().push([x as f32, y as f32]);
+        }
+    }
+    by_color.into_iter().map(|([r, g, b], at)| Mark::Squares { at, side, color: [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 1.0] }).collect()
 }
 
 /// What a chart has to show: a section's length and its elevations.
@@ -774,7 +992,8 @@ fn label_place(f: &Frame, plot: Rectangle, run: &Vec<[f64; 2]>, (from, to): (f64
 fn z_range(profile: &Profile) -> Option<(f64, f64)> {
     let section = &profile.section;
     let shown = section.surfaces.iter().filter(|s| !profile.hidden.contains(&s.handle.value()));
-    let zs = shown.flat_map(|s| s.runs.iter().flatten().map(|p| p[1])).chain(section.crossings.iter().filter_map(|c| c.elevation));
+    let clouds = profile.clouds.shown().and_then(|cut| cut.z).into_iter().flat_map(|(lo, hi)| [lo, hi]);
+    let zs = shown.flat_map(|s| s.runs.iter().flatten().map(|p| p[1])).chain(section.crossings.iter().filter_map(|c| c.elevation)).chain(clouds);
     zs.fold(None, |r: Option<(f64, f64)>, z| Some(r.map_or((z, z), |(lo, hi)| (lo.min(z), hi.max(z)))))
 }
 
@@ -808,6 +1027,14 @@ fn paint(frame: &mut canvas::Frame, marks: &[Mark]) {
                 frame.stroke(&path, canvas::Stroke::default().with_color(color(*c)).with_width(*width));
             }
             Mark::Dot { at, radius, color: c } => frame.fill(&canvas::Path::circle(pt(*at), *radius), color(*c)),
+            Mark::Squares { at, side, color: c } => {
+                let path = canvas::Path::new(|p| {
+                    for q in at {
+                        p.rectangle(Point::new(q[0] - side / 2.0, q[1] - side / 2.0), iced::Size::new(*side, *side));
+                    }
+                });
+                frame.fill(&path, color(*c));
+            }
             Mark::Text { at, text, size, color: c, align } => {
                 let align_x = match align {
                     Align::Left => iced::alignment::Horizontal::Left,
@@ -1025,6 +1252,13 @@ pub fn print_page(palette: &QuickProfilePalette, profile: &Profile, paper: Paper
         marks.push(Mark::Text { at: [x + 20.0, y], text: s.name.clone(), size: 9.0, color: black, align: Align::Left });
         x += 34.0 + crate::output::profile_print::text_width(&s.name, 9.0);
     }
+    // The point clouds: a grey square, the thickness and what is drawn.
+    if let Some(status) = cloud_status(profile).filter(|_| profile.clouds.shown().is_some()) {
+        let y = m + 24.0;
+        marks.push(Mark::Squares { at: vec![[x + 8.0, y]], side: 5.0, color: [0.5, 0.5, 0.5, 1.0] });
+        let said = format!("{} {} {}  {status}", crate::tr!("quick-profile", "point-clouds"), crate::tr!("quick-profile", "thickness").to_lowercase(), profile.clouds.thickness.trim());
+        marks.push(Mark::Text { at: [x + 20.0, y], text: said, size: 9.0, color: black, align: Align::Left });
+    }
     // The measurements under the chart, as many as fit in a fifth of the page.
     let lines: Vec<String> = profile.measures.iter().map(|ms| measure_text(profile, ms)).collect();
     let shown = lines.len().min(((h / 5.0) / 11.0) as usize);
@@ -1035,6 +1269,7 @@ pub fn print_page(palette: &QuickProfilePalette, profile: &Profile, paper: Paper
     shown_profile.cursor = None;
     shown_profile.first = None;
     if let Some(f) = page_frame(profile, chart) {
+        marks.extend(cloud_marks(profile, &f, chart, 1.0).into_iter().map(|mk| mk.moved([m, top])));
         marks.extend(chart_marks(palette, &shown_profile, &f, chart, black, None).into_iter().map(|mk| mk.moved([m, top])));
     }
     for (k, text) in lines.into_iter().take(shown).enumerate() {
@@ -1057,6 +1292,10 @@ struct ChartState {
     turned: f32,
     /// The size last reported.
     size: Option<iced::Size>,
+    /// The points of the clouds as last drawn, and what they were drawn for:
+    /// the cursor moving does not draw them again.
+    clouds: canvas::Cache,
+    clouds_for: std::cell::Cell<Option<(Frame, iced::Size, usize)>>,
 }
 
 /// Pixels of a touchpad's scroll that count as a notch of the wheel.
@@ -1151,8 +1390,18 @@ impl canvas::Program<Message> for Chart<'_> {
             .filter(|p| state.pan.is_none() && (LEFT..=size.width - RIGHT).contains(&p.x) && (TOP..=f.bottom).contains(&p.y))
             .map(|p| snap(self.profile, &f, p, self.profile.first, state.modifiers.shift()));
         let ink = rgba(theme.palette().background.base.text);
+        let mut layers = Vec::new();
+        if let Some(cut) = self.profile.clouds.shown() {
+            let key = Some((f, size, cut as *const CloudCut as usize));
+            if state.clouds_for.get() != key {
+                state.clouds.clear();
+                state.clouds_for.set(key);
+            }
+            layers.push(state.clouds.draw(renderer, size, |frame| paint(frame, &cloud_marks(self.profile, &f, size, 2.0))));
+        }
         paint(&mut frame, &chart_marks(self.palette, self.profile, &f, size, ink, hover));
-        vec![frame.into_geometry()]
+        layers.push(frame.into_geometry());
+        layers
     }
 
     fn mouse_interaction(&self, state: &ChartState, bounds: Rectangle, cursor: mouse::Cursor) -> mouse::Interaction {
@@ -1200,7 +1449,7 @@ mod tests {
         let height = |p: &QuickProfilePalette| {
             let mut ui = Simulator::with_size(iced::Settings::default(), (420.0, 800.0), view(p, 1, 420.0, chrome));
             let length = format!("{} 80.000", crate::tr!("quick-profile", "length"));
-            let list_end = ui.find(crate::tr!("quick-profile", "min-length").as_str()).unwrap().bounds();
+            let list_end = ui.find(format!("{}  2 / 132", crate::t!("Surfaces")).as_str()).unwrap().bounds();
             let readout = ui.find(length.as_str()).unwrap().bounds();
             (readout.y - list_end.y, readout.y + readout.height)
         };
@@ -1498,6 +1747,106 @@ mod tests {
         assert!(p.profile(1).is_none() && p.profile(2).is_some());
     }
 
+    /// The top row holds only New Section, paper and printing; the
+    /// settings and the surfaces each have a bar, both closed at first and
+    /// each opening alone.
+    #[test]
+    fn settings_and_surfaces_are_two_bars_closed_at_first() {
+        use iced_test::simulator::Simulator;
+        let mut p = QuickProfilePalette::default();
+        p.open(1, section());
+        let settings = format!("{}  ×5", crate::t!("Settings"));
+        let surfaces = format!("{}  2 / 2", crate::t!("Surfaces"));
+        let exaggeration = crate::tr!("quick-profile", "exaggeration");
+        let one_in = crate::tr!("quick-profile", "one-in");
+        fn ui(p: &QuickProfilePalette) -> Simulator<'_, Message> {
+            let chrome = crate::ui::dock::Chrome { auto_collapse: false, floating: false, title_hovered: false };
+            Simulator::with_size(iced::Settings::default(), (420.0, 700.0), view(p, 1, 420.0, chrome))
+        }
+        {
+            let mut ui = ui(&p);
+            for shown in ["A4", "A3", "PDF", "JPG", crate::tr!("quick-profile", "new-section").as_str(), settings.as_str(), surfaces.as_str()] {
+                assert!(ui.find(shown).is_ok(), "{shown}");
+            }
+            for hidden in [exaggeration.as_str(), one_in.as_str(), "%", "Design", crate::tr!("quick-profile", "point-clouds").as_str()] {
+                assert!(ui.find(hidden).is_err(), "{hidden} is in a closed bar");
+            }
+            ui.click(settings.as_str()).unwrap();
+            assert!(ui.into_messages().any(|m| matches!(m, Message::QuickProfile(QuickProfileMsg::Settings))));
+        }
+        p.update(1, QuickProfileMsg::Settings);
+        {
+            let mut ui = ui(&p);
+            assert!(ui.find(exaggeration.as_str()).is_ok() && ui.find(one_in.as_str()).is_ok());
+            assert!(ui.find("Design").is_err(), "the surfaces stay closed");
+            // The fields work once open.
+            ui.click(one_in.as_str()).unwrap();
+            ui.click(crate::tr!("quick-profile", "point-clouds").as_str()).unwrap();
+            let got: Vec<_> = ui.into_messages().collect();
+            assert!(got.iter().any(|m| matches!(m, Message::QuickProfile(QuickProfileMsg::GradeStyle(GradeStyle::OneIn)))));
+            assert!(got.iter().any(|m| matches!(m, Message::QuickProfile(QuickProfileMsg::Clouds))));
+        }
+        p.update(1, QuickProfileMsg::Settings);
+        p.update(1, QuickProfileMsg::List);
+        {
+            let mut ui = ui(&p);
+            assert!(ui.find("Design").is_ok());
+            assert!(ui.find(exaggeration.as_str()).is_err(), "the settings stay closed");
+        }
+        // The settings bar gives the exaggeration in force.
+        p.update(1, QuickProfileMsg::Exaggeration("10".into()));
+        let mut ui = ui(&p);
+        assert!(ui.find(format!("{}  ×10", crate::t!("Settings")).as_str()).is_ok());
+    }
+
+    /// With the settings closed and the clouds ticked, what the clouds say,
+    /// a warning above all, is still read under the bar.
+    #[test]
+    fn the_cloud_warning_is_read_with_the_settings_closed() {
+        use iced_test::simulator::Simulator;
+        let chrome = crate::ui::dock::Chrome { auto_collapse: false, floating: false, title_hovered: false };
+        let mut p = QuickProfilePalette::default();
+        p.open(1, section());
+        p.update(1, QuickProfileMsg::Clouds);
+        p.update(1, QuickProfileMsg::Thickness("0.2".into()));
+        let mut cut = cloud_cut();
+        cut.unread = vec!["far.rcs".into()];
+        cut.read_thinned = vec![("flight".into(), 3)];
+        p.profile_mut(1).unwrap().clouds.state = CloudState::Done(Arc::new(cut));
+        let said = cloud_status(p.profile(1).unwrap()).unwrap();
+        assert!(said.contains("far.rcs"), "{said}");
+        assert!(said.contains("flight: one point in every 3 read from its file."), "{said}");
+        assert!(!p.settings_open);
+        {
+            let mut ui = Simulator::with_size(iced::Settings::default(), (420.0, 700.0), view(&p, 1, 420.0, chrome));
+            assert!(ui.find(said.as_str()).is_ok());
+        }
+        // Unticked, nothing is said.
+        p.update(1, QuickProfileMsg::Clouds);
+        let mut ui = Simulator::with_size(iced::Settings::default(), (420.0, 700.0), view(&p, 1, 420.0, chrome));
+        assert!(ui.find(said.as_str()).is_err());
+    }
+
+    /// The height the closed settings leave goes to the chart: it is
+    /// taller than with them open, as they all were before.
+    #[test]
+    fn closed_settings_give_the_chart_their_height() {
+        use iced_test::simulator::Simulator;
+        let chrome = crate::ui::dock::Chrome { auto_collapse: false, floating: false, title_hovered: false };
+        let mut p = QuickProfilePalette::default();
+        p.open(1, section());
+        let chart = |p: &QuickProfilePalette| {
+            let mut ui = Simulator::with_size(iced::Settings::default(), (420.0, 700.0), view(p, 1, 420.0, chrome));
+            let bar = ui.find(format!("{}  2 / 2", crate::t!("Surfaces")).as_str()).unwrap().bounds();
+            let readout = ui.find(format!("{} 80.000", crate::tr!("quick-profile", "length")).as_str()).unwrap().bounds();
+            readout.y - (bar.y + bar.height)
+        };
+        let closed = chart(&p);
+        p.update(1, QuickProfileMsg::Settings);
+        let open = chart(&p);
+        assert!(closed > open + 60.0, "closed {closed}, open {open}");
+    }
+
     /// The tab strip shows once there is a second profile.
     #[test]
     fn the_tabs_show_from_the_second_profile() {
@@ -1667,5 +2016,102 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A cut of made-up cloud points: along the section from chainage 10 to
+    /// 70, a metre under the design, in two colours.
+    fn cloud_cut() -> CloudCut {
+        use crate::modules::civil::quick_profile_clouds::CloudPoint;
+        let points: Vec<CloudPoint> = (0..=60).map(|k| CloudPoint { chainage: 10.0 + k as f64, elevation: 9.0 + 0.01 * k as f64, color: if k < 30 { [200, 120, 40] } else { [40, 120, 200] } }).collect();
+        CloudCut { found: points.len(), clouds: 1, unread: Vec::new(), read_thinned: Vec::new(), z: Some((9.0, 9.6)), points }
+    }
+
+    /// The tick box is there for every section; the thickness box only
+    /// while it is ticked.
+    #[test]
+    fn the_thickness_box_shows_only_while_the_clouds_are_ticked() {
+        use iced_test::simulator::Simulator;
+        let chrome = crate::ui::dock::Chrome { auto_collapse: false, floating: false, title_hovered: false };
+        let mut p = QuickProfilePalette::default();
+        p.open(1, section());
+        p.update(1, QuickProfileMsg::Settings);
+        let clouds = crate::tr!("quick-profile", "point-clouds");
+        let thickness = crate::tr!("quick-profile", "thickness");
+        {
+            let mut ui = Simulator::with_size(iced::Settings::default(), (420.0, 700.0), view(&p, 1, 420.0, chrome));
+            assert!(ui.find(thickness.as_str()).is_err());
+            ui.click(clouds.as_str()).unwrap();
+            assert!(ui.into_messages().any(|m| matches!(m, Message::QuickProfile(QuickProfileMsg::Clouds))));
+        }
+        p.update(1, QuickProfileMsg::Clouds);
+        let mut ui = Simulator::with_size(iced::Settings::default(), (420.0, 700.0), view(&p, 1, 420.0, chrome));
+        assert!(ui.find(thickness.as_str()).is_ok());
+    }
+
+    /// Unticked, the chart and the page are what they were without clouds,
+    /// whatever was cut before; ticked, the points are drawn and the levels
+    /// reach them.
+    #[test]
+    fn unticked_clouds_change_nothing_on_the_chart_or_the_page() {
+        let mut p = QuickProfilePalette::default();
+        p.open(1, section());
+        let size = iced::Size::new(600.0, 300.0);
+        p.update(1, QuickProfileMsg::ChartSize(size));
+        let before = p.profile(1).unwrap().clone();
+        let ink = [1.0, 1.0, 1.0, 1.0];
+        let f = before.frame(size).unwrap();
+        let chart = chart_marks(&p, &before, &f, size, ink, None);
+        let page = print_page(&p, &before, Paper::A4, "2026-12-24");
+        let profile = p.profile_mut(1).unwrap();
+        profile.clouds.state = CloudState::Done(Arc::new(cloud_cut()));
+        let unticked = p.profile(1).unwrap().clone();
+        assert_eq!(unticked.frame(size), Some(f));
+        assert_eq!(chart_marks(&p, &unticked, &f, size, ink, None), chart);
+        assert!(cloud_marks(&unticked, &f, size, 2.0).is_empty());
+        assert_eq!(print_page(&p, &unticked, Paper::A4, "2026-12-24"), page);
+        assert_eq!(cloud_status(&unticked), None);
+
+        p.profile_mut(1).unwrap().clouds.on = true;
+        let ticked = p.profile(1).unwrap().clone();
+        let g = ticked.frame(size).unwrap();
+        assert!(g.elevation(g.bottom) < 9.0, "the levels reach the points");
+        let dots = cloud_marks(&ticked, &g, size, 2.0);
+        assert_eq!(dots.len(), 2, "one mark per colour");
+        let shown: usize = dots.iter().map(|m| if let Mark::Squares { at, .. } = m { at.len() } else { 0 }).sum();
+        assert_eq!(shown, 61);
+        let page = print_page(&p, &ticked, Paper::A4, "2026-12-24");
+        assert!(page.iter().any(|m| matches!(m, Mark::Squares { at, .. } if at.len() > 1)));
+    }
+
+    /// A cut starts only while the box is ticked with a thickness; a new one
+    /// stops the one under way, whose end is then not taken.
+    #[test]
+    fn a_new_cut_stops_the_last_and_only_the_last_is_taken() {
+        let mut p = QuickProfilePalette::default();
+        p.open(1, section());
+        assert!(p.start_cut(1).is_none(), "not ticked");
+        p.update(1, QuickProfileMsg::Clouds);
+        p.update(1, QuickProfileMsg::Thickness("0".into()));
+        assert!(p.start_cut(1).is_none(), "no thickness");
+        assert!(matches!(p.profile(1).unwrap().clouds.state, CloudState::Idle));
+        p.update(1, QuickProfileMsg::Thickness("0.2".into()));
+        let first = p.start_cut(1).expect("a cut");
+        assert_eq!((first.thickness, first.path.clone()), (0.2, section().path));
+        let second = p.start_cut(1).expect("a cut");
+        assert!(first.stop.load(Ordering::Relaxed) && !second.stop.load(Ordering::Relaxed));
+        let cut = CutDone(Arc::new(cloud_cut()));
+        p.update(1, QuickProfileMsg::CloudsCut { profile: first.profile, job: first.job, cut: cut.clone() });
+        assert!(matches!(p.profile(1).unwrap().clouds.state, CloudState::Reading));
+        p.update(1, QuickProfileMsg::CloudsCut { profile: second.profile, job: second.job, cut });
+        assert!(p.profile(1).unwrap().clouds.shown().is_some());
+        // Unticked: nothing shown, and ticked again it is there at once.
+        p.update(1, QuickProfileMsg::Clouds);
+        assert!(p.profile(1).unwrap().clouds.shown().is_none());
+        // Closing the tab stops its cut.
+        p.update(1, QuickProfileMsg::Clouds);
+        let third = p.start_cut(1).expect("a cut");
+        let id = p.profile(1).unwrap().id;
+        p.update(1, QuickProfileMsg::Close(id));
+        assert!(third.stop.load(Ordering::Relaxed));
     }
 }

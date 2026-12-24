@@ -1667,6 +1667,7 @@ fn append_pdf_page(
     let plot_style = page.plot_style.as_ref().or(fallback_plot_style);
     let options = page.options;
     let line_step = vector_step(options, scale);
+    let dash_window = page.drawn_window();
     let mut ops: Vec<Op> = Vec::new();
     let mut named_styles: std::collections::HashMap<String, Option<PlotStyleTable>> =
         std::collections::HashMap::new();
@@ -2291,20 +2292,20 @@ fn append_pdf_page(
                     }
                     let start = wire.point_world(index, page_h);
                     let end = wire.point_world(index + 1, page_h);
-                    let point = |t: f32| LinePoint {
+                    let point = |t: f64| LinePoint {
                         p: Point::new(
-                            Mm((start.x + (end.x - start.x) * t as f64 + ox) as f32),
-                            Mm((start.y + (end.y - start.y) * t as f64 + oy) as f32),
+                            Mm((start.x + (end.x - start.x) * t + ox) as f32),
+                            Mm((start.y + (end.y - start.y) * t + oy) as f32),
                         ),
                         bezier: false,
                     };
-                    let ranges = dash_ranges(
-                        dashes.dists[index],
-                        dashes.dists[index + 1],
-                        dashes.run_totals[index],
-                        pattern_len,
-                        &pattern,
+                    let ranges = crate::output::plot::segment_dashes(
+                        wire,
+                        &dashes,
+                        index,
+                        [start.truncate(), end.truncate()],
                         dot,
+                        dash_window,
                     );
                     if ranges.is_empty() {
                         flush_line(&mut ops, &stroke, None, line_step);
@@ -2312,13 +2313,13 @@ fn append_pdf_page(
                     }
                     for [from, to] in ranges {
                         // A dash running on across a vertex stays one stroke.
-                        if from > 1e-5 || stroke.is_empty() {
+                        if from > 0.0 || stroke.is_empty() {
                             flush_line(&mut ops, &stroke, None, line_step);
                             stroke.clear();
                             stroke.push(point(from));
                         }
                         stroke.push(point(to));
-                        if to < 1.0 - 1e-5 {
+                        if to < 1.0 {
                             flush_line(&mut ops, &stroke, None, line_step);
                             stroke.clear();
                         }
@@ -4657,6 +4658,40 @@ mod tests {
         // Only a pen with a butt end needs a length to show one.
         assert_eq!(super::linetype_dot_mm(true, 0.5), 0.5);
         assert!(super::linetype_dot_mm(false, 0.5) < 0.1);
+    }
+
+    /// Two dashed segments that meet, the sheet showing only the corner. The
+    /// dash across it stays one stroke, and the others stay where they were.
+    #[test]
+    fn a_dashed_corner_far_along_its_line_plots_like_a_near_one() {
+        let ends = |reach: f32| {
+            let mut wire = WireModel::solid(
+                "synthetic".into(),
+                vec![[100.0 - reach, 50.0, 0.0], [100.0, 50.0, 0.0], [100.0, 50.0 + reach, 0.0]],
+                WireModel::WHITE,
+                false,
+            );
+            wire.set_dash_pattern(20.0, [12.0, -8.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+            // Tiled from the corner, whatever the length.
+            wire.pattern_stations = vec![-reach, 0.0, reach, 0.0];
+            let page = test_page(vec![PlotWire { wire, draw_depth: 0.0 }]);
+            let text = pdf_stream_text(&render_pdf_bytes(&[page], None).unwrap());
+            let on_sheet = text
+                .lines()
+                .filter(|line| line.ends_with(" l") || line.ends_with(" m"))
+                .filter(|line| {
+                    let at = |i: usize| line.split(' ').nth(i).unwrap().parse::<f32>().unwrap();
+                    (0.0..500.0).contains(&at(0)) && (0.0..500.0).contains(&at(1))
+                })
+                .map(String::from)
+                .collect::<Vec<_>>();
+            (on_sheet, text.len())
+        };
+        let (near, near_bytes) = ends(2_000.0);
+        let (far, far_bytes) = ends(200_000.0);
+        assert!(near.len() > 10, "{near:?}");
+        assert_eq!(near, far);
+        assert!(far_bytes < 2 * near_bytes, "{near_bytes} and {far_bytes} bytes");
     }
 
     #[test]

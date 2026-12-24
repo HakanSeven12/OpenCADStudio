@@ -406,6 +406,7 @@ fn page_stream(
             options: page.options,
             map: &paper,
             bounds: sheet,
+            window: None,
         };
         emit_stamp(&mut stream, stamp, &context);
     }
@@ -434,6 +435,7 @@ fn emit_page_content(
     let content = &page.content;
     let offset = (page.offset_x, page.offset_y);
     let options = page.options;
+    let window = page.drawn_window();
     let (first_wires, second_wires) = content
         .wires
         .split_at(content.group_splits.wires.min(content.wires.len()));
@@ -487,6 +489,7 @@ fn emit_page_content(
                 options,
                 map,
                 bounds,
+                window,
             };
             match item {
                 DrawItem::WireFill(wire) => emit_wire_fills(stream, &wire.wire, &context),
@@ -508,6 +511,8 @@ struct Context<'a> {
     options: PlotOptions,
     map: &'a PageMap,
     bounds: [f64; 4],
+    /// What the page shows of the drawing.
+    window: Option<[f64; 4]>,
 }
 
 impl Context<'_> {
@@ -611,7 +616,7 @@ fn emit_wire(stream: &mut Stream, wire: &WireModel, context: &Context) {
     // A dashed wire is cut into its dashes as the screen lays them out.
     let mut runs: Vec<Vec<[f64; 2]>> = Vec::new();
     let dot = linetype_dot_mm(wire.world_width > 0.0, wire.line_weight_px * PX_TO_MM as f32);
-    if let Some(dashes) = crate::output::plot::dash_runs(wire, view_h, scale as f32, dot) {
+    if let Some(dashes) = crate::output::plot::dash_runs(wire, view_h, scale as f32, dot, context.window) {
         runs.extend(
             dashes
                 .iter()

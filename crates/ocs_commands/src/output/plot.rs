@@ -309,6 +309,33 @@ pub fn turned_bounds(angle: f64, [x0, y0, x1, y1]: [f64; 4]) -> [f64; 4] {
 }
 
 impl PlotPage {
+    /// Bounds of the plotted part of the drawing, in the coordinates of
+    /// `content`, a little beyond the sheet or the plot window.
+    pub(super) fn drawn_window(&self) -> Option<[f64; 4]> {
+        const MARGIN_MM: f64 = 25.0;
+        let scale = f64::from(self.scale);
+        if !(scale.is_finite() && scale > 0.0) {
+            return None;
+        }
+        let (w, h) = if matches!(self.rotation_deg, 90 | 270) {
+            (self.paper_h / scale, self.paper_w / scale)
+        } else {
+            (self.paper_w / scale, self.paper_h / scale)
+        };
+        let [x, y, w, h] = self
+            .clip
+            .map_or([0.0, 0.0, w, h], |(x, y, w, h)| [x, y, w, h].map(f64::from));
+        let turned = turned_bounds(-self.content_rotation, [x, y, x + w, y + h]);
+        let margin = MARGIN_MM / scale;
+        let window = [
+            turned[0] - self.offset_x - margin,
+            turned[1] - self.offset_y - margin,
+            turned[2] - self.offset_x + margin,
+            turned[3] - self.offset_y + margin,
+        ];
+        window.iter().all(|v| v.is_finite()).then_some(window)
+    }
+
     pub fn validate_plot_styles(
         &self,
         fallback: Option<&PlotStyleTable>,
@@ -433,18 +460,79 @@ pub struct BandPath {
     pub closed: bool,
 }
 
+/// The part of the segment `start`-`end` inside `window`, as fractions of it.
+fn span_in_window(start: glam::DVec2, end: glam::DVec2, window: [f64; 4]) -> Option<[f64; 2]> {
+    let (mut from, mut to) = (0.0_f64, 1.0_f64);
+    for axis in 0..2 {
+        let (at, step) = (start[axis], end[axis] - start[axis]);
+        let (low, high) = (window[axis], window[axis + 2]);
+        if step == 0.0 {
+            if at < low || at > high {
+                return None;
+            }
+            continue;
+        }
+        let (a, b) = ((low - at) / step, (high - at) / step);
+        from = from.max(a.min(b));
+        to = to.min(a.max(b));
+    }
+    (from <= to).then_some([from, to])
+}
+
+/// The lit parts of segment `index` of a dashed wire, from `start` to `end`,
+/// as fractions of it: exactly 0 and 1 where a dash reaches its ends. Only what
+/// `window` shows is cut into dashes; a line can be thousands of sheets long.
+pub(super) fn segment_dashes(
+    wire: &WireModel,
+    dashes: &crate::scene::pipeline::wire_gpu::WireDashes,
+    index: usize,
+    [start, end]: [glam::DVec2; 2],
+    dot: f32,
+    window: Option<[f64; 4]>,
+) -> Vec<[f64; 2]> {
+    let half = 0.5 * f64::from(wire.world_width.max(0.0));
+    let span = match window {
+        Some([x0, y0, x1, y1]) => {
+            span_in_window(start, end, [x0 - half, y0 - half, x1 + half, y1 + half])
+        }
+        None => Some([0.0, 1.0]),
+    };
+    let Some([from, to]) = span else {
+        return Vec::new();
+    };
+    let (first, last) = (f64::from(dashes.dists[index]), f64::from(dashes.dists[index + 1]));
+    let station = |t: f64| (first + (last - first) * t) as f32;
+    let place = |t: f32| match t {
+        t if t <= 1e-5 => from,
+        t if t >= 1.0 - 1e-5 => to,
+        t => from + (to - from) * f64::from(t),
+    };
+    crate::output::pdf_export::dash_ranges(
+        station(from),
+        station(to),
+        dashes.run_totals[index],
+        wire.pattern_length(),
+        &wire.pattern(),
+        dot,
+    )
+    .into_iter()
+    .map(|range| range.map(place))
+    .collect()
+}
+
 /// The dashes of a wire in world coordinates, cut as the screen lays them out:
 /// a run ends on dashes and a closed one holds whole periods. A dash running on
 /// across a vertex is one run. `None` for a solid wire, and for a pattern
 /// shorter on paper than a pen resolves; `scale` is paper millimetres per unit.
-/// `dot_mm` is the length of a dot on paper.
+/// `dot_mm` is the length of a dot on paper, `window` what the page shows.
 pub fn dash_runs(
     wire: &WireModel,
     view_h: f64,
     scale: f32,
     dot_mm: f32,
+    window: Option<[f64; 4]>,
 ) -> Option<Vec<Vec<glam::DVec2>>> {
-    use crate::output::pdf_export::{dash_ranges, MIN_PLOT_PATTERN_MM};
+    use crate::output::pdf_export::MIN_PLOT_PATTERN_MM;
     let pattern_len = wire.pattern_length();
     let pattern = wire.pattern();
     if pattern_len <= 1e-6
@@ -463,25 +551,19 @@ pub fn dash_runs(
         }
         let start = wire.point_world(index, view_h).truncate();
         let end = wire.point_world(index + 1, view_h).truncate();
-        let point = |t: f32| start + (end - start) * t as f64;
-        let ranges = dash_ranges(
-            dashes.dists[index],
-            dashes.dists[index + 1],
-            dashes.run_totals[index],
-            pattern_len,
-            &pattern,
-            dot_mm / scale.max(1e-6),
-        );
+        let point = |t: f64| start + (end - start) * t;
+        let dot = dot_mm / scale.max(1e-6);
+        let ranges = segment_dashes(wire, &dashes, index, [start, end], dot, window);
         if ranges.is_empty() {
             runs.push(std::mem::take(&mut run));
         }
         for [from, to] in ranges {
-            if from > 1e-5 || run.is_empty() {
+            if from > 0.0 || run.is_empty() {
                 runs.push(std::mem::take(&mut run));
                 run.push(point(from));
             }
             run.push(point(to));
-            if to < 1.0 - 1e-5 {
+            if to < 1.0 {
                 runs.push(std::mem::take(&mut run));
             }
         }

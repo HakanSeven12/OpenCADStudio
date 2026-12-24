@@ -1893,6 +1893,14 @@ fn the_raster_edge_band_is_painted_and_the_inside_kept() {
 /// A layout with a 20 × 20 × 10 box seen at an angle through one
 /// shaded-with-edges viewport, and that viewport.
 fn shaded_box_sheet(mode: document::entities::ViewportRenderMode) -> (OpenCADStudio, document::Handle) {
+    shaded_box_sheet_of(mode, None)
+}
+
+/// As `shaded_box_sheet`, the box made of `material`.
+fn shaded_box_sheet_of(
+    mode: document::entities::ViewportRenderMode,
+    material: Option<document::objects::Material>,
+) -> (OpenCADStudio, document::Handle) {
     use document::entities::Solid3D;
     use document::EntityType;
     let mut app = OpenCADStudio::new_for_test();
@@ -1903,6 +1911,16 @@ fn shaded_box_sheet(mode: document::entities::ViewportRenderMode) -> (OpenCADStu
     let sat = crate::scene::convert::acis_export::solid_to_sat(&body).expect("sat");
     let mut solid = Solid3D::new();
     solid.set_sat_document(&sat);
+    if let Some(mut material) = material {
+        let document = &mut app.tabs[i].scene.session.document;
+        material.handle = document.allocate_handle();
+        solid.common.material_flags = 3;
+        solid.common.material_handle = Some(material.handle);
+        document.objects.insert(
+            material.handle,
+            document::objects::ObjectType::Material(Box::new(material)),
+        );
+    }
     app.tabs[i].scene.add_entity(EntityType::Solid3D(solid));
     let _ = app.update(Message::Layout(LayoutMsg::Switch("Layout1".into())));
     let scene = &mut app.tabs[i].scene;
@@ -2078,6 +2096,49 @@ fn a_see_through_shaded_viewport_keeps_the_edges_of_its_image() {
         asked[0].image.image.pixels == off[0].image.image.pixels,
         "the image lost its own edges"
     );
+}
+
+/// A box has flat faces, so flat and smooth shading light it the same: the
+/// faces turned to the viewer are not left dark by a normal pointing away.
+#[test]
+fn a_flat_shaded_box_is_lit_like_a_smooth_shaded_one() {
+    use document::entities::ViewportRenderMode;
+    let brightness = |mode| {
+        // A material lights one side of a face only, so it tells which way the
+        // face is taken to look. It has a colour of its own: the default one
+        // is black on paper, lit or not.
+        let mut material = document::objects::Material::new();
+        material.diffuse_color.flag = 1;
+        material.diffuse_color.rgb = Some(0x00c0_c0c0);
+        assert!(!material.two_sided_material);
+        let (app, _) = shaded_box_sheet_of(mode, Some(material));
+        let scene = &app.tabs[app.active_tab].scene;
+        let rasters = crate::app::control::shaded_viewport_rasters(scene, None, false, 150.0, false);
+        rasters.first().map(|raster| raster.image.image.pixels.clone())
+    };
+    let (Some(flat), Some(smooth)) = (
+        brightness(ViewportRenderMode::FlatShaded),
+        brightness(ViewportRenderMode::GouraudShaded),
+    ) else {
+        eprintln!("no GPU: the shaded viewport is not rasterized, nothing to check");
+        return;
+    };
+    assert_eq!(flat.len(), smooth.len());
+    // Three faces show, each in its shade.
+    let mut shades = std::collections::BTreeMap::new();
+    for pixel in smooth.chunks_exact(4) {
+        *shades.entry([pixel[0], pixel[1], pixel[2]]).or_insert(0usize) += 1;
+    }
+    shades.retain(|rgb, count| *rgb != [255; 3] && *count > 1000);
+    assert!(shades.len() >= 3, "{shades:?}");
+    let different = flat
+        .chunks_exact(4)
+        .zip(smooth.chunks_exact(4))
+        .filter(|(a, b)| a.iter().zip(*b).any(|(a, b)| a.abs_diff(*b) > 12))
+        .count();
+    // The pixels along the edges between two faces may differ.
+    let share = different as f64 / (flat.len() / 4) as f64;
+    assert!(share < 0.01, "{:.1} % of the picture differs", share * 100.0);
 }
 
 /// A shaded style without edges plots none: the edges follow the screen.

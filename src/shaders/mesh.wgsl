@@ -361,11 +361,16 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     if (u.flat_shade > 0.5) {
         // Per-triangle face normal: derivatives of the interpolated
         // world position are constant across the primitive, so every
-        // fragment in the same triangle sees the same normal.
+        // fragment in the same triangle sees the same normal. Framebuffer
+        // y runs down, so y before x is the order that faces the viewer.
         n = safe_normalize(
-            cross(dpdx(in.world_pos), dpdy(in.world_pos)),
+            cross(dpdy(in.world_pos), dpdx(in.world_pos)),
             vec3<f32>(0.0, 0.0, 1.0),
         );
+        // The side the surface itself faces, as smooth shading lights it.
+        if (dot(n, in.normal) < 0.0) {
+            n = -n;
+        }
     } else {
         n = safe_normalize(in.normal, vec3<f32>(0.0, 0.0, 1.0));
     }

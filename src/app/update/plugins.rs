@@ -734,6 +734,7 @@ impl OpenCADStudio {
                 };
                 let target = target.unwrap_or(PickTarget::File {
                     save: false,
+                    filter_name: String::new(),
                     extensions: Vec::new(),
                 });
                 let id_clone = id.clone();
@@ -1174,6 +1175,7 @@ impl OpenCADStudio {
                     .and_then(|p| pick_target(&p.def.controls, &control_id))
                     .unwrap_or(PickTarget::File {
                         save: false,
+                        filter_name: String::new(),
                         extensions: Vec::new(),
                     });
                 let start = panel

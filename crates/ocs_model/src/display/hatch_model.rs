@@ -141,6 +141,7 @@ impl GradientKind {
 }
 
 pub fn plot_style_fill_pattern(style: u8) -> Option<HatchPattern> {
+    // The step is in the family's own frame: `dx` along the line, `dy` across.
     let family = |angle_deg, dx, dy, dashes: &[f32]| PatFamily {
         angle_deg,
         x0: 0.0,
@@ -153,11 +154,11 @@ pub fn plot_style_fill_pattern(style: u8) -> Option<HatchPattern> {
         64 => HatchPattern::Solid,
         65 => HatchPattern::Pattern(vec![
             family(0.0, 0.0, 2.0, &[2.0, -2.0]),
-            family(90.0, 2.0, 0.0, &[2.0, -2.0]),
+            family(90.0, 0.0, 2.0, &[2.0, -2.0]),
         ]),
         66 => HatchPattern::Pattern(vec![
             family(0.0, 0.0, 2.0, &[]),
-            family(90.0, 2.0, 0.0, &[]),
+            family(90.0, 0.0, 2.0, &[]),
         ]),
         67 => HatchPattern::Pattern(vec![
             family(45.0, 0.0, 2.0, &[]),
@@ -167,7 +168,7 @@ pub fn plot_style_fill_pattern(style: u8) -> Option<HatchPattern> {
         69 => HatchPattern::Pattern(vec![family(135.0, 0.0, 2.0, &[])]),
         70 => HatchPattern::Pattern(vec![family(45.0, 0.0, 2.0, &[])]),
         71 => HatchPattern::Pattern(vec![family(0.0, 0.0, 2.0, &[0.0, -2.0])]),
-        72 => HatchPattern::Pattern(vec![family(90.0, 2.0, 0.0, &[])]),
+        72 => HatchPattern::Pattern(vec![family(90.0, 0.0, 2.0, &[])]),
         _ => return None,
     };
     Some(pattern)
@@ -1613,5 +1614,59 @@ mod tests {
             hatch.gradient_box(0.0).is_none(),
             "no area across the angle"
         );
+    }
+
+    #[test]
+    fn the_line_fills_of_a_plot_style_run_every_way_they_name() {
+        // Style code → the directions of its lines, in degrees.
+        for (style, expected) in [
+            (65, &[0, 90][..]),
+            (66, &[0, 90]),
+            (67, &[45, 135]),
+            (68, &[0]),
+            (69, &[135]),
+            (70, &[45]),
+            (72, &[90]),
+        ] {
+            let model = HatchModel {
+                entity: None,
+                effective_layer: None,
+                pattern_origin: None,
+                render_instance: None,
+                world_origin: [0.0, 0.0],
+                boundary: std::sync::Arc::new(vec![
+                    [0.5, 0.5],
+                    [20.5, 0.5],
+                    [20.5, 20.5],
+                    [0.5, 20.5],
+                ]),
+                boundary_wcs: None,
+                fill_plane: None,
+                fill_plane_boundary: None,
+                boundary_exterior: None,
+                boundary_sources: None,
+                boundary_paths: None,
+                style: document::entities::HatchStyleType::Normal,
+                pattern: plot_style_fill_pattern(style).unwrap(),
+                name: "SOLID".into(),
+                color: [0.0, 0.0, 0.0, 1.0],
+                aci: 0,
+                line_weight_px: 1.0,
+                angle_offset: 0.0,
+                scale: 1.0,
+                draw_depth: 0.0,
+            };
+            let mut directions: Vec<i64> = model
+                .pattern_segments_for_plot()
+                .iter()
+                .map(|[a, b]| {
+                    let angle = (b[1] - a[1]).atan2(b[0] - a[0]).to_degrees();
+                    (angle.rem_euclid(180.0).round() as i64) % 180
+                })
+                .collect();
+            directions.sort_unstable();
+            directions.dedup();
+            assert_eq!(directions, expected, "fill style {style}");
+        }
     }
 }

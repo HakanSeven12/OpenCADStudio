@@ -26,7 +26,7 @@ use crate::ui::window::plugin_dialog::{
     TableSorts, TextAreas, apply_control_value_updates, collect_svg_handles, column_width,
     current_cad_color, display_order, fill_table_column, find_choice_option_in_controls,
     format_slider_value, grouped, header_title, host_color_field, host_name_field, is_listbox_multi_select,
-    list_row, list_row_content, list_tree_row, search_field, sized_width, sketch_view, sort_message, sortable,
+    list_row, only_in_a_dialog, list_row_content, list_tree_row, search_field, sized_width, sketch_view, sort_message, sortable,
     stacked, styled_text, svg_image, text_area_field, typed_table_cell,
 };
 
@@ -339,7 +339,9 @@ impl PluginPanelState {
                 DialogControl::Svg { .. } | DialogControl::ImageButton { .. } => {}
                 // A host-paged table is display state the host serves; it
                 // holds no form value of the plugin's.
-                DialogControl::HostPagedTable { .. } | DialogControl::Sketch { .. } => {}
+                DialogControl::HostPagedTable { .. }
+                | DialogControl::Sketch { .. }
+                | DialogControl::Map { .. } => {}
                 DialogControl::Label { id, text, .. } => {
                     tv.insert(id.clone(), text.clone());
                 }
@@ -538,7 +540,9 @@ impl PluginPanelState {
                     }
                     // A host-paged table is display state the host serves;
                     // it is no form value of the plugin's.
-                    DialogControl::HostPagedTable { id, .. } | DialogControl::Sketch { id, .. } => {
+                    DialogControl::HostPagedTable { id, .. }
+                    | DialogControl::Sketch { id, .. }
+                    | DialogControl::Map { id, .. } => {
                         declare_control(id, None, ids, expected, errors);
                     }
                     DialogControl::Text { id, .. }
@@ -976,6 +980,7 @@ impl PluginPanelState {
                 column_widths: &self.def.column_widths,
                 sortable_tables: &self.def.sortable_tables,
                 sketches: &self.sketches,
+                maps: None,
                 submits: &[],
                 svg_handles: &self.svg_handles,
                 open_calendar: &self.open_calendar,
@@ -1295,6 +1300,7 @@ impl PluginPanelState {
             DialogControl::TextArea {
                 id, label, lines, ..
             } => self.palette_text_area(id, label, *lines, is_disabled),
+            DialogControl::Map { .. } => only_in_a_dialog(),
             DialogControl::Sketch {
                 id,
                 width,

@@ -239,6 +239,50 @@ the row's id:
 
 Declare API v92 or later when sending a `ListRow`.
 
+## A web map in a dialog (API v95)
+
+A `Map` is a web map in a modal dialog. The host drags it, zooms it with the
+wheel about the cursor and draws an area on it. The plugin brings the tiles,
+so the host does no networking and knows no map service.
+
+```rust
+use ocs_plugin_api::dialog::{DialogControl, MapView};
+
+let map = DialogControl::Map {
+    id: "map".into(),
+    height: 480.0,
+    view: MapView { center: [4.66, 51.81], zoom: 15.0 },
+    area: vec![[4.65, 51.80], [4.67, 51.80], [4.67, 51.82], [4.65, 51.82]],
+    credit: "© OpenStreetMap contributors".into(),
+};
+```
+
+`on_dialog_action` hears:
+
+| What happens | `action` | `value` |
+|---|---|---|
+| The view lacks tiles | `tiles` | `MapTiles`, the middle first |
+| A click on the map | `click` | `MapPoints`, one point |
+| A side or corner of the area moves | `resize` | `MapPoints`, the four corners |
+| It is let go | `resized` | `MapPoints`, the four corners |
+
+- Answer with `UpdateValues` and a `DialogValue::Map`: pictures to add
+  (`tiles`), a place to move to (`view`), an area to draw instead (`area`).
+  Each part is optional.
+- `tiles` waits for the plugin, as every dialog action does: return what is at
+  hand and fetch the rest on another thread. Send it from there with
+  `PluginRequest::UpdatePanel`, the dialog's title as its `panel_id`.
+- A later `tiles` list replaces the earlier one: drop what is no longer in it.
+- A tile with an empty `picture` says that there is nothing at its place; the
+  map does not ask for it again.
+- Points are degrees east and north. The four corners need not lie along the
+  map; a side keeps its angle.
+- The terms of a map service ask for its credit: `credit` stands in the
+  corner for as long as the map shows.
+- The map is no form value and shows in a dialog only.
+
+Declare API v95 or later when sending a `Map`.
+
 ## Icons
 
 - A panel brings its own icon with `PanelDef::with_icon(IconKind::Svg(...))`

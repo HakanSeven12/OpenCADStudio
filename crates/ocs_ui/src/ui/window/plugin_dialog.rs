@@ -20,6 +20,7 @@ mod controls;
 mod form_view;
 mod host_pickers;
 mod list_row;
+mod map;
 mod popup;
 mod search_choice;
 mod sketch;
@@ -34,6 +35,8 @@ pub use popup::popup_ids;
 
 pub use controls::*;
 pub use form_view::*;
+pub use map::Maps;
+pub(crate) use map::only_in_a_dialog;
 pub use host_pickers::{HostPickers, acad_color, cad_color};
 pub(crate) use host_pickers::{
     PickerMessages, current_cad_color, host_color_field, host_name_field,
@@ -81,6 +84,8 @@ pub struct PluginDialogState {
     /// The drawings the plugin sent its sketches since they opened (api
     /// v64).
     pub sketches: Sketches,
+    /// What the plugin gave the dialog's maps since they opened (api v95).
+    pub maps: Maps,
     /// Parsed-once handles of the dialog's [`DialogControl::Svg`] images,
     /// by control id (see [`collect_svg_handles`]).
     pub svg_handles: HashMap<String, iced::widget::svg::Handle>,
@@ -133,6 +138,7 @@ impl PluginDialogState {
                 | DialogControl::Svg { .. }
                 | DialogControl::ImageButton { .. }
                 | DialogControl::HostPagedTable { .. }
+                | DialogControl::Map { .. }
                 | DialogControl::Sketch { .. } => {}
                 DialogControl::Label { id, text, .. } => {
                     text_values.insert(id.clone(), text.clone());
@@ -300,6 +306,7 @@ impl PluginDialogState {
             text_areas,
             table_sorts: TableSorts::default(),
             sketches: Sketches::default(),
+            maps: Maps::default(),
             svg_handles,
             open_calendar: None,
         }
@@ -345,6 +352,7 @@ impl PluginDialogState {
 
     pub fn update_values(&mut self, mut values: HashMap<String, DialogValue>) {
         self.sketches.take_updates(&mut values);
+        self.maps.take_updates(&mut values);
         apply_control_value_updates(
             values,
             &mut self.text_values,
@@ -387,6 +395,7 @@ impl PluginDialogState {
             | DialogControl::ImageButton { .. }
             | DialogControl::HostPagedTable { .. }
             | DialogControl::Sketch { .. }
+            | DialogControl::Map { .. }
             | DialogControl::Popup { .. }
             | DialogControl::Button { .. }
             | DialogControl::StyledButton { .. }
@@ -772,6 +781,7 @@ impl PluginDialogState {
             column_widths: &self.def.column_widths,
             sortable_tables: &self.def.sortable_tables,
             sketches: &self.sketches,
+            maps: Some(&self.maps),
             submits: &self.def.submits,
             svg_handles: &self.svg_handles,
             open_calendar: &self.open_calendar,
@@ -866,6 +876,8 @@ pub(crate) fn plugin_number(text: &str) -> Option<f64> {
 mod host_pickers_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod list_row_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod map_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod open_state_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]

@@ -194,6 +194,8 @@ mod frozen_view_text_tests;
 #[cfg(test)]
 mod frozen_fill_tests;
 #[cfg(test)]
+mod viewport_fill_colour_tests;
+#[cfg(test)]
 mod locked_fill_fade_tests;
 #[cfg(test)]
 mod locked_text_fade_tests;

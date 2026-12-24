@@ -749,6 +749,7 @@ impl Scene {
                 self.viewport_scale_handle(viewport.common.handle),
                 self.annotation_all_visible(),
                 true,
+                Some(viewport.common.handle),
             );
             for hatch in hatches {
                 if matches!(&hatch.pattern, HatchPattern::Pattern(_)) {

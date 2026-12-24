@@ -164,6 +164,20 @@ opens it disabled: a message or a list that shows only when there is something
 in it. A `DialogValue::Visible(true)` update shows it. An older host ignores
 `hidden` and shows the control.
 
+## Numbers the wheel changes (API v97)
+
+`PanelDef::with_wheel_steps` and `DialogDef::wheel_steps` give a `Text` or
+`Number` control the numbers the mouse wheel walks over, from small to large
+and written as the field is to show them:
+
+```rust
+let panel = panel.with_wheel_steps("resolution", ["0.1", "0.25", "0.5", "1"]);
+```
+
+The wheel works while the field has the focus and the pointer is over it; the
+panel does not scroll along. A step reports what typing that text reports.
+The user can still type any number. An older host ignores the steps.
+
 ## List row accents (API v85)
 
 Use `list_row_id` with a zero-based option index to give a `ListBox` row

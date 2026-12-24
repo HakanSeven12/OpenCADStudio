@@ -1381,6 +1381,11 @@ pub struct DialogDef {
     /// takes its size from what shows.
     #[serde(default, deserialize_with = "deserialize_tail_default")]
     pub hidden: Vec<String>,
+    /// The numbers the mouse wheel walks over in a `Text` or `Number`
+    /// control, by control id (API v97): from small to large, written as the
+    /// field is to show them. The wheel turns while the field has the focus.
+    #[serde(default, deserialize_with = "deserialize_tail_default")]
+    pub steps: HashMap<String, Vec<String>>,
 }
 
 impl DialogDef {
@@ -1402,6 +1407,7 @@ impl DialogDef {
             list_trees: HashMap::new(),
             submits: Vec::new(),
             hidden: Vec::new(),
+            steps: HashMap::new(),
         }
     }
 
@@ -1493,6 +1499,18 @@ impl DialogDef {
     /// Opens the control `id` hidden (API v96).
     pub fn hidden(mut self, id: impl Into<String>) -> Self {
         self.hidden.push(id.into());
+        self
+    }
+
+    /// Lets the mouse wheel walk over `steps` in the text field `id` (API
+    /// v97).
+    pub fn wheel_steps<S: Into<String>>(
+        mut self,
+        id: impl Into<String>,
+        steps: impl IntoIterator<Item = S>,
+    ) -> Self {
+        self.steps
+            .insert(id.into(), steps.into_iter().map(Into::into).collect());
         self
     }
 }
@@ -1597,6 +1615,11 @@ pub struct PanelDef {
     /// or with a glyph, the panel has the host's plugin panel icon.
     #[serde(default, deserialize_with = "deserialize_tail_default")]
     pub icon: Option<OwnedIconKind>,
+    /// The numbers the mouse wheel walks over in a `Text` or `Number`
+    /// control, by control id (API v97): from small to large, written as the
+    /// field is to show them. The wheel turns while the field has the focus.
+    #[serde(default, deserialize_with = "deserialize_tail_default")]
+    pub steps: HashMap<String, Vec<String>>,
 }
 
 impl PanelDef {
@@ -1619,6 +1642,7 @@ impl PanelDef {
             footer: 0,
             fill_heights: HashMap::new(),
             icon: None,
+            steps: HashMap::new(),
         }
     }
 
@@ -1723,6 +1747,18 @@ impl PanelDef {
     /// Shows the rows of the `ListBox` `id` as a tree (API v90).
     pub fn with_list_tree(mut self, id: impl Into<String>, rows: Vec<ListTreeRow>) -> Self {
         self.list_trees.insert(id.into(), rows);
+        self
+    }
+
+    /// Lets the mouse wheel walk over `steps` in the text field `id` (API
+    /// v97).
+    pub fn with_wheel_steps<S: Into<String>>(
+        mut self,
+        id: impl Into<String>,
+        steps: impl IntoIterator<Item = S>,
+    ) -> Self {
+        self.steps
+            .insert(id.into(), steps.into_iter().map(Into::into).collect());
         self
     }
 }
@@ -2821,13 +2857,15 @@ mod tests {
         .unwrap();
         let dialog_bytes = bincode::serialize(&dialog).unwrap();
         let panel_bytes = bincode::serialize(&panel).unwrap();
-        // The fields that report Enter (API v94) and the controls that open
-        // hidden (API v96).
-        let v92_dialog = dialog_bytes.strip_suffix(&[0; 8 + 8]).unwrap();
+        // The fields that report Enter (API v94), the controls that open hidden
+        // (API v96) and the steps of the wheel (API v97).
+        let v92_dialog = dialog_bytes.strip_suffix(&[0; 8 + 8 + 8]).unwrap();
         assert_eq!(bincode::deserialize::<DialogDef>(v92_dialog).unwrap(), dialog);
         let old_dialog = v92_dialog.strip_suffix(empty.as_slice()).unwrap();
         let no_icon = bincode::serialize(&None::<OwnedIconKind>).unwrap();
-        let v92_panel = panel_bytes.strip_suffix(no_icon.as_slice()).unwrap();
+        let v96_panel = panel_bytes.strip_suffix(&[0; 8]).unwrap();
+        assert_eq!(bincode::deserialize::<PanelDef>(v96_panel).unwrap(), panel);
+        let v92_panel = v96_panel.strip_suffix(no_icon.as_slice()).unwrap();
         assert_eq!(bincode::deserialize::<PanelDef>(v92_panel).unwrap(), panel);
         // The footer count and the fill heights (API v91).
         let v90_panel = v92_panel.strip_suffix(&[0; 2 + 8]).unwrap();
@@ -2835,7 +2873,7 @@ mod tests {
         assert_eq!(bincode::deserialize::<DialogDef>(old_dialog).unwrap(), dialog);
         assert_eq!(bincode::deserialize::<PanelDef>(old_panel).unwrap(), panel);
 
-        let dialog = dialog.row_color(&id, rgb).submits("name").hidden("note");
+        let dialog = dialog.row_color(&id, rgb).submits("name").hidden("note").wheel_steps("size", ["1", "2"]);
         let panel = panel
             .with_row_color(&id, rgb)
             .with_icon(crate::ribbon::IconKind::Svg(b"<svg/>"));
@@ -2863,9 +2901,9 @@ mod tests {
         let panel = PanelDef::new("browse", "Objects").with_row_color("objects#0", [1, 2, 3]);
         let empty = bincode::serialize(&HashMap::<String, Vec<ListTreeRow>>::new()).unwrap();
         let bytes = bincode::serialize(&panel).unwrap();
-        // The tree map, the footer count and the fill heights (API v91), and
-        // the icon (API v94).
-        let old = bytes.strip_suffix([empty.as_slice(), &[0; 2], &[0; 8], &[0]].concat().as_slice()).unwrap();
+        // The tree map, the footer count and the fill heights (API v91), the
+        // icon (API v94) and the steps of the wheel (API v97).
+        let old = bytes.strip_suffix([empty.as_slice(), &[0; 2], &[0; 8], &[0], &[0; 8]].concat().as_slice()).unwrap();
         assert_eq!(bincode::deserialize::<PanelDef>(old).unwrap(), panel);
         let panel = panel.with_list_tree("objects", rows.clone());
         let bytes = bincode::serialize(&panel).unwrap();
@@ -2892,8 +2930,9 @@ mod tests {
         };
         let panel = PanelDef::new("browse", "Objects").with_control(list("tree"));
         let bytes = bincode::serialize(&panel).unwrap();
-        // A v90 payload ends before the count, the empty map and the icon.
-        let old = &bytes[..bytes.len() - 2 - 8 - 1];
+        // A v90 payload ends before the count, the empty map, the icon and the
+        // steps of the wheel.
+        let old = &bytes[..bytes.len() - 2 - 8 - 1 - 8];
         assert_eq!(bincode::deserialize::<PanelDef>(old).unwrap(), panel);
         let panel = panel
             .with_footer(list("fields"))

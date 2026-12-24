@@ -14,7 +14,7 @@
 // them resolve to filled TTF glyphs instead of falling back to LFF strokes.
 
 use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Mutex, OnceLock, RwLock};
 
 #[derive(Clone)]
 struct FileFace {
@@ -367,6 +367,27 @@ pub fn picker_families() -> Vec<String> {
 fn canonical_cache() -> &'static Mutex<HashMap<String, Option<String>>> {
     static CACHE: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Requested family → its face at each weight asked for so far.
+type FaceIds = HashMap<String, Vec<(fontdb::Weight, Option<fontdb::ID>)>>;
+
+fn face_id_cache() -> &'static RwLock<FaceIds> {
+    static CACHE: OnceLock<RwLock<FaceIds>> = OnceLock::new();
+    CACHE.get_or_init(Default::default)
+}
+
+/// Names resolve against the fonts loaded so far: called after fonts join the
+/// database.
+fn forget_resolved_names() {
+    canonical_cache()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clear();
+    face_id_cache()
+        .write()
+        .unwrap_or_else(|e| e.into_inner())
+        .clear();
 }
 
 /// Resolve a requested family name to the canonical installed system family name (with exact case).
@@ -967,10 +988,27 @@ fn face_id(family: &str) -> Option<fontdb::ID> {
 /// Resolve a family name to a concrete face id at the requested weight
 /// (e.g. bold runs). Falls back through fontdb's fuzzy matching, so a
 /// family without a bold face still resolves — to its regular face.
+///
+/// Memoised: a text run asks for its face each time it is measured and each
+/// time it is laid out, and the query walks every installed face while it holds
+/// the database lock, so the threads that open a drawing would wait in line
+/// for it.
 fn face_id_weighted(family: &str, weight: fontdb::Weight) -> Option<fontdb::ID> {
+    let known = |ids: &FaceIds| {
+        let (_, id) = *ids.get(family)?.iter().find(|(at, _)| *at == weight)?;
+        Some(id)
+    };
+    if let Some(id) = known(&face_id_cache().read().unwrap_or_else(|e| e.into_inner())) {
+        return id;
+    }
     let resolved = canonical_family_name(family)?;
     let (canonical, bold, italic) = split_style(&resolved);
-    let query = fontdb::Query {
+    // Stored before the database lock is released: a font that joins the
+    // database afterwards clears this answer, never misses it.
+    let db = fonts().db.lock().unwrap_or_else(|e| e.into_inner());
+    #[cfg(test)]
+    tests::FACE_QUERIES.set(tests::FACE_QUERIES.get() + 1);
+    let id = db.query(&fontdb::Query {
         families: &[fontdb::Family::Name(canonical)],
         weight: if bold { fontdb::Weight::BOLD } else { weight },
         style: if italic {
@@ -979,12 +1017,12 @@ fn face_id_weighted(family: &str, weight: fontdb::Weight) -> Option<fontdb::ID> 
             fontdb::Style::Normal
         },
         ..Default::default()
-    };
-    fonts()
-        .db
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .query(&query)
+    });
+    let mut ids = face_id_cache().write().unwrap_or_else(|e| e.into_inner());
+    if known(&ids).is_none() {
+        ids.entry(family.to_string()).or_default().push((weight, id));
+    }
+    id
 }
 
 /// The file name (lower case) of the installed face of exactly `family` —
@@ -1215,10 +1253,7 @@ pub fn register_web_font(bytes: &[u8]) {
     };
     *sys.families.lock().unwrap_or_else(|e| e.into_inner()) = std::sync::Arc::new(names);
     invalidate_fontdb_snapshot(sys);
-    canonical_cache()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clear();
+    forget_resolved_names();
 }
 
 /// Add a font file a host supplies at run time (the `font_register` control
@@ -1268,10 +1303,7 @@ pub fn register_font_file(file_name: &str, bytes: &[u8]) -> Option<(String, usiz
         );
     *sys.families.lock().unwrap_or_else(|e| e.into_inner()) = std::sync::Arc::new(names);
     invalidate_fontdb_snapshot(sys);
-    canonical_cache()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clear();
+    forget_resolved_names();
     #[cfg(not(target_arch = "wasm32"))]
     crate::text::ttf_glyph::register_shaper_font_bytes(bytes.to_vec());
     crate::text::ttf_glyph::clear_fallback_cache();
@@ -1389,10 +1421,7 @@ pub fn load_drawing_fonts(base: Option<&std::path::Path>, doc: &document::Docume
         *sys.families.lock().unwrap_or_else(|e| e.into_inner()) = std::sync::Arc::new(names);
     }
     invalidate_fontdb_snapshot(sys);
-    canonical_cache()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clear();
+    forget_resolved_names();
     crate::text::ttf_glyph::register_shaper_font_dirs(&dirs);
     crate::text::ttf_glyph::clear_fallback_cache();
 }
@@ -1516,6 +1545,33 @@ mod tests {
         assert_eq!(register_font_file("Broken-Test.ttf", b"not a font"), None);
         assert_eq!(family_for_reference("Broken-Test.ttf"), None);
         assert_eq!(register_font_file("", &bytes), None);
+    }
+
+    thread_local! {
+        /// How many times this thread searched the font database for a face.
+        pub(super) static FACE_QUERIES: std::cell::Cell<usize> =
+            const { std::cell::Cell::new(0) };
+    }
+
+    /// A drawing's texts ask for the same few faces over and over: the
+    /// database is not searched each time, and a name that had no face finds
+    /// it once new fonts have joined. Tests beside this one can store the
+    /// answer first or clear it, so the searches are few and not a fixed count.
+    #[test]
+    fn a_face_is_remembered_until_fonts_join() {
+        let _one = one_at_a_time();
+        let bytes = renamed_face(b"Oncextest", false);
+        assert!(!has_family("Oncextest"));
+        register_font_file("OnceFace-Test.ttf", &bytes).expect("a face");
+        let before = FACE_QUERIES.get();
+        let italic = format!("Oncextest{STYLE_SEP}i");
+        for _ in 0..100 {
+            assert!(has_family("Oncextest"));
+            assert!(has_family(&italic));
+            assert!(with_face_data_weighted("Oncextest", fontdb::Weight::BOLD, |_, _| ()).is_some());
+        }
+        let searches = FACE_QUERIES.get() - before;
+        assert!(searches < 30, "300 questions took {searches} searches");
     }
 
     /// `bytes` (a font) as a condensed face: its width class set to condensed

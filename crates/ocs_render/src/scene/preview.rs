@@ -1389,7 +1389,7 @@ impl Scene {
                 break_long_words: false,
             });
             for stroke in &layout.strokes {
-                let Some(run) = &stroke.run else { continue };
+                let Some(run) = stroke.run() else { continue };
                 let (quads, _) = crate::scene::text::glyph_quads::layout_glyph_quads(
                     &mut atlas,
                     run.height,

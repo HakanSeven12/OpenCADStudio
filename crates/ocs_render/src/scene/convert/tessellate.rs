@@ -184,7 +184,7 @@ fn field_run_corner_groups(
             for (line_text, group) in text.split("\\P").zip(stroke_groups) {
                 let range = start..start + line_text.len();
                 start = range.end + 2;
-                let run = group.run.as_ref()?;
+                let run = group.run()?;
                 let resolved = resolve_dxf_special_chars(line_text);
                 let cells = text_char_cells(&run.font, &resolved, run.height, run.width_factor);
                 let char_at = |byte: usize| {
@@ -1650,8 +1650,8 @@ fn tessellate_wires(
                 // cluster-position data.
                 for group in stroke_groups.iter().filter(|group| {
                     force_text_strokes
-                        || group.run.is_none()
-                        || group.run.as_ref().is_some_and(|run| {
+                        || group.run().is_none()
+                        || group.run().is_some_and(|run| {
                             crate::text::web_font::requires_shaping(&run.text)
                         })
                 }) {
@@ -1659,20 +1659,21 @@ fn tessellate_wires(
                     let ly_v = group.origin[1];
                     let slx_v = (lx_v - ref_lx_v) * anno + ref_lx_v;
                     let sly_v = (ly_v - ref_ly_v) * anno + ref_ly_v;
+                    let (strokes, fill_tris) = group.outlines();
                     let bin_key = if split_by_color { group.color } else { None };
                     let bin_by_layer = split_by_color && group.by_layer;
-                    let group_bold = group.run.as_ref().is_some_and(|r| r.bold);
+                    let group_bold = group.run().is_some_and(|r| r.bold);
                     let bi = find_or_make(
                         bin_key,
                         bin_by_layer,
                         group_bold,
-                        !group.fill_tris.is_empty(),
+                        !fill_tris.is_empty(),
                         &mut bins,
                         &mut bin_first,
                     );
 
                     // 1. Process outline strokes
-                    for stroke in &group.strokes {
+                    for stroke in strokes.iter() {
                         if stroke.len() < 2 {
                             continue;
                         }
@@ -1708,7 +1709,7 @@ fn tessellate_wires(
                     }
 
                     // 2. Process fill triangles
-                    for &[x, y] in &group.fill_tris {
+                    for &[x, y] in fill_tris.iter() {
                         let world = if let Some(plane) = group.plane {
                             let scaled_origin = [
                                 plane.scale_origin[0]
@@ -1757,7 +1758,7 @@ fn tessellate_wires(
                         // Selection tints the whole run; otherwise inline `\C`
                         // colours (bin key) win, falling back to entity colour.
                         for group in &stroke_groups {
-                            let Some(run) = &group.run else { continue };
+                            let Some(run) = group.run() else { continue };
                             if crate::text::web_font::requires_shaping(&run.text) {
                                 continue;
                             }
@@ -1908,7 +1909,7 @@ fn tessellate_wires(
                         EntityType::MText(m) => {
                             let rotation = stroke_groups
                                 .iter()
-                                .find_map(|group| group.run.as_ref().map(|run| run.rotation as f64))
+                                .find_map(|group| group.run().map(|run| run.rotation as f64))
                                 .unwrap_or(m.rotation);
                             oriented_mtext_corner_groups(&sdf_verts, m, rotation, 0.0, anno)
                         }
@@ -1972,7 +1973,7 @@ fn tessellate_wires(
                                 let text_rotation = stroke_groups
                                     .iter()
                                     .find_map(|group| {
-                                        group.run.as_ref().map(|run| run.rotation as f64)
+                                        group.run().map(|run| run.rotation as f64)
                                     })
                                     .unwrap_or(m.rotation);
                                 let text_height = m.height * anno;

@@ -9,10 +9,9 @@ use crate::entities::text_support::{
 };
 use crate::entities::traits::{Grippable, PropertyEditable, RenderConvertible, Transformable};
 use crate::entities::transform::EntityTransform;
-use crate::display::render_entity::{GlyphRun, RenderEntity, RenderObject, TextStroke};
+use crate::display::render_entity::{GlyphRun, RenderEntity, RenderObject, TextShape, TextStroke};
 use crate::entities::object::{GripApply, GripDef, PropSection, PropValue, Property};
 use crate::display::wire_model::SnapHint;
-use crate::text::lff;
 use crate::t;
 
 /// Combined single-line-text justification (horizontal × vertical) shown as one
@@ -141,31 +140,19 @@ pub fn to_render_at_scale(
     let snap_pt = glam::DVec3::new(p.wcs_insertion[0], p.wcs_insertion[1], p.wcs_insertion[2]);
     // Parse `%%` codes via document, re-encoded for the stroke tessellator.
     let value = acad_text_encode(&p.value);
-    // Strokes are in glyph-local space (origin = [0,0]).
-    let (strokes, fill_tris) = lff::tessellate_text_ex(
-        [0.0, 0.0],
-        p.height,
-        p.rotation,
-        p.width_factor,
-        p.oblique_angle,
-        &p.font,
-        &value,
-    );
     RenderEntity {
         pick_tris: Vec::new(),
         object: RenderObject::Text(vec![TextStroke {
-            strokes,
             origin: p.origin,
             color: None,
             by_layer: false,
-            fill_tris,
             // Text out of the XY plane lies in its own object coordinate plane.
             plane: crate::display::render_entity::ocs_text_plane(
                 t.normal,
                 p.origin,
                 t.insertion_point.z,
             ),
-            run: Some(GlyphRun {
+            shape: TextShape::Run(GlyphRun {
                 text: value,
                 font: p.font.clone(),
                 height: p.height,
@@ -763,6 +750,30 @@ mod tests {
         assert_eq!(axes(&t), (1.0, -1.0, true));
         let placed = text_run_placement_at_scale(&t, &document, 1.0);
         assert!((placed.origin[0] - 10.0).abs() < 1.0e-4, "{:?}", placed.origin);
+    }
+
+    /// The drawing shows a text from the glyph atlas; what asks for its
+    /// outlines gets those of the whole text as it is drawn.
+    #[test]
+    fn a_text_gives_the_outlines_of_its_run() {
+        let mut t = Text::with_value("A%%uB", document::types::Vector3::new(4.0, 5.0, 0.0));
+        t.height = 2.5;
+        t.rotation = 0.5;
+        let RenderObject::Text(groups) =
+            to_render_at_scale(&t, &document::Document::new(), 1.0).object
+        else {
+            panic!("a text renders as text")
+        };
+        let [group] = groups.as_slice() else {
+            panic!("one line of text is one group")
+        };
+        let run = group.run().expect("a text is a run of glyphs");
+        let traced = crate::text::lff::tessellate_text_run(
+            [0.0, 0.0], 2.5, 0.5, 1.0, 0.0, 1.0, &run.font, &run.text,
+        );
+        let (strokes, fill_tris) = group.outlines();
+        assert!(!strokes.is_empty());
+        assert_eq!((strokes.into_owned(), fill_tris), traced);
     }
 
     /// A justified TEXT whose insertion point is the start of its baseline

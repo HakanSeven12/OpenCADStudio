@@ -68,6 +68,7 @@ impl Fields {
             current: 0,
             total: 0,
             focused: None,
+            reached: None,
         });
         loop {
             self.operate(operation.as_mut());
@@ -98,6 +99,20 @@ fn tab_passes_over_a_disabled_field_and_wraps() {
     assert_eq!(fields.focused(), ["c"]);
     fields.step(true);
     assert_eq!(fields.focused(), ["a"], "after the last field, the first");
+}
+
+#[test]
+fn tab_selects_all_of_the_field_it_reaches() {
+    let held = text_input::Value::new("217");
+    let mut fields = Fields::new(&["a", "b"]);
+    fields.step(true);
+    fields.step(true);
+    assert_eq!(fields.focused(), ["b"]);
+    assert_eq!(
+        fields.state(1).cursor().selection(&held),
+        Some((0, 3)),
+        "typing replaces what the field holds"
+    );
 }
 
 #[test]

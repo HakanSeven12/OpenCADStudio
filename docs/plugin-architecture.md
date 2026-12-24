@@ -1076,6 +1076,9 @@ the host answers each request under the caps the entry declares.
 Frame caps apply to every op (an op may be tighter): 256 items per request,
 64 KiB of JSON per item, 256 KiB per request, 1 MiB per response; reads that
 scan document data declare the shared scan cap of 100,000 rows examined.
+`drawing.write@1` takes 4,096 items and 64 MiB per request, because a long
+object arrives in many items; a host before that takes the common caps, and
+`ops.catalog@1` says which. `write_drawing` asks it and splits accordingly.
 Writes run under the declaring plugin's identity and only for the kinds its
 manifest capability names (`entity.write.cogo_point@1`,
 `entity.write.alignment@1`, `entity.write.point_group@1`,

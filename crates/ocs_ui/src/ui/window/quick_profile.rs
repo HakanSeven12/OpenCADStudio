@@ -1295,7 +1295,7 @@ struct ChartState {
     /// The points of the clouds as last drawn, and what they were drawn for:
     /// the cursor moving does not draw them again.
     clouds: canvas::Cache,
-    clouds_for: std::cell::Cell<Option<(Frame, iced::Size, usize)>>,
+    clouds_for: std::cell::Cell<Option<(Frame, iced::Size, u64)>>,
 }
 
 /// Pixels of a touchpad's scroll that count as a notch of the wheel.
@@ -1391,8 +1391,8 @@ impl canvas::Program<Message> for Chart<'_> {
             .map(|p| snap(self.profile, &f, p, self.profile.first, state.modifiers.shift()));
         let ink = rgba(theme.palette().background.base.text);
         let mut layers = Vec::new();
-        if let Some(cut) = self.profile.clouds.shown() {
-            let key = Some((f, size, cut as *const CloudCut as usize));
+        if self.profile.clouds.shown().is_some() {
+            let key = Some((f, size, self.profile.clouds.job));
             if state.clouds_for.get() != key {
                 state.clouds.clear();
                 state.clouds_for.set(key);

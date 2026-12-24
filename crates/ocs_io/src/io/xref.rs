@@ -477,10 +477,10 @@ mod native_attachment_tests {
         std::fs::create_dir_all(&host).unwrap();
         std::fs::create_dir_all(&plans).unwrap();
         std::fs::write(plans.join("ground.dwg"), b"plan").unwrap();
-        assert_eq!(
-            resolve_path_in(r"Q:\Work\Site\Architect\Ground.dwg", &host, &[]),
-            Some(plans.join("ground.dwg"))
-        );
+        let found = resolve_path_in(r"Q:\Work\Site\Architect\Ground.dwg", &host, &[]).unwrap();
+        // Windows opens the file under either name, and keeps the one stored.
+        let (found, plan) = (found.to_string_lossy(), plans.join("ground.dwg"));
+        assert!(found.eq_ignore_ascii_case(&plan.to_string_lossy()), "{found}");
         assert_eq!(
             resolve_path_in(r"Q:\Work\Elsewhere\ground.dwg", &host, &[]),
             None

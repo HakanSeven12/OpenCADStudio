@@ -187,6 +187,10 @@ impl Picture {
             height: rendered.height,
         };
         let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+        // Another plot may have drawn it meanwhile: both share that one.
+        if let Some(raster) = hit(&guard) {
+            return Some(raster);
+        }
         guard.push_back((key, raster.clone()));
         while guard.len() > 1
             && guard.iter().map(|(_, r)| r.pixels.len()).sum::<usize>() > MAX_PRINT_BYTES
@@ -234,5 +238,20 @@ mod tests {
         let other = pic.render_whole(400).expect("different side");
         assert_eq!((other.width, other.height), (400, 400));
         assert!(!Arc::ptr_eq(&first.pixels, &other.pixels));
+    }
+
+    /// Plots that draw the same metafile at once share its pixels, so that it is
+    /// written to the file once.
+    #[test]
+    fn plots_at_once_share_a_metafile() {
+        let picture = Picture::Emf(gdi::test_hairline_emf(None));
+        let drawn: Vec<WholeRaster> = std::thread::scope(|scope| {
+            let plots: Vec<_> = (0..4).map(|_| scope.spawn(|| picture.render_print())).collect();
+            let drawn = plots.into_iter().map(|plot| plot.join().unwrap());
+            drawn.map(|raster| raster.expect("renders")).collect()
+        });
+        for raster in &drawn {
+            assert!(Arc::ptr_eq(&raster.pixels, &drawn[0].pixels));
+        }
     }
 }

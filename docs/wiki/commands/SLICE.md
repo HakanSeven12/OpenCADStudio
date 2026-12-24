@@ -24,7 +24,9 @@ related: SECTIONPLANE, SECTION, INTERFERE, SUBTRACT
 `SLICE X|Y|Z <value> [TOP|BOTTOM]` cuts the selected objects at once with a world plane, for example `SLICE Z 10`. The plane is perpendicular to the given axis at that value (Z if you give no axis). The lower side is kept unless you add `TOP`. This form suits scripts.
 
 ## Notes
-- If the plane does not cross every selected object, nothing is changed and a message says so.
+- Selected objects that the plane misses stay as they are if they lie on the side you keep, and are erased if they lie on the other side. With both sides kept, they all stay. The command line reports how many.
+- If the plane crosses none of the selected objects, nothing is changed and a message says so.
+- A cutting surface must cross every selected object, or nothing is changed.
 - A closed mesh whose volume cannot be cut is clipped face by face instead and stays a mesh, open along the cut.
 - Objects on locked layers are not sliced.
-- The cut can be undone.
+- The cut is one undo step.

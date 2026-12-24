@@ -932,3 +932,9 @@ rfd = "0.18"
 [target.'cfg(target_os = "android")'.dependencies]
 rfd_android = { path = "crates/rfd_android" }
 
+
+# Gradings to an elevation, a relative elevation and a surface, and the
+# marks a session's gradings leave (hakanaktt/acadrust
+# codex/civil-grading-targets); drop once the document pin includes it.
+[patch."https://github.com/hakanaktt/acadrust.git"]
+acadrust = { git = "https://github.com/ramox81/cadcodec.git", rev = "840d9624b5f325e3985ce459f517c2c13d8b842c" }

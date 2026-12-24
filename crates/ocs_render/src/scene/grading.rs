@@ -1324,12 +1324,13 @@ fn draw(document: &mut Document, record: Handle, layer: &str, link: &Link, grade
         }
         // Measured: a projection line is drawn at each end of the grading
         // and where the footprint turns (a corner's fan only at its first
-        // and last ray), not at the stations between.
+        // and last ray), not at the stations between. A ring has no ends:
+        // its last station is one between.
         let feet: Vec<(Foot, Vector3)> = run.points.iter().filter_map(|(f, p)| f.map(|f| (f, *p))).collect();
         let vertex = |c: f64| graded.segments.iter().any(|s| (s.from - c).abs() <= SAME || (s.from + s.length - c).abs() <= SAME);
         for (k, &(f, p)) in feet.iter().enumerate() {
             let shared = |j: Option<usize>| j.and_then(|j| feet.get(j)).is_some_and(|g| (g.0.chainage - f.chainage).abs() <= SAME);
-            let end = k == 0 || k + 1 == feet.len();
+            let end = !run.ring && (k == 0 || k + 1 == feet.len());
             let turn = vertex(f.chainage) && !(shared(k.checked_sub(1)) && shared(Some(k + 1)));
             if (end || turn) && (f.base.x - p.x).hypot(f.base.y - p.y) > SAME {
                 lines.push((vec![f.base, p], false, p.z > f.base.z, 1));

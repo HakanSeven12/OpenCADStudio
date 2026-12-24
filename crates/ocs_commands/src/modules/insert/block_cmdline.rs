@@ -545,6 +545,7 @@ pub struct DashWblockCommand {
     step: WblockStep,
     table: BlockTable,
     path: String,
+    extension: &'static str,
     mode: BlockObjectMode,
     base: DVec3,
     preselected: Vec<Handle>,
@@ -557,11 +558,17 @@ impl DashWblockCommand {
             step: WblockStep::File,
             table,
             path: String::new(),
+            extension: "dwg",
             mode: defaults().wblock_mode,
             base: DVec3::ZERO,
             preselected,
             handles: Vec::new(),
         }
+    }
+
+    /// The type of an output file that is named without an extension.
+    pub fn with_extension(self, extension: &'static str) -> Self {
+        Self { extension, ..self }
     }
 
     pub fn settings_line(&self) -> String {
@@ -607,13 +614,13 @@ impl DashWblockCommand {
     }
 }
 
-/// The output path -WBLOCK writes: `.dwg` is added when no extension is given.
-pub fn wblock_output_path(text: &str) -> String {
+/// The output path -WBLOCK writes: `extension` is added when none is given.
+fn wblock_output_path(text: &str, extension: &str) -> String {
     let path = text.trim().trim_matches('"').to_string();
     if ocs_save::is_drawing_path(std::path::Path::new(&path)) {
         path
     } else {
-        format!("{path}.dwg")
+        format!("{path}.{extension}")
     }
 }
 
@@ -671,7 +678,7 @@ impl CadCommand for DashWblockCommand {
                 if t.is_empty() {
                     return Some(CmdResult::Cancel);
                 }
-                self.path = wblock_output_path(t);
+                self.path = wblock_output_path(t, self.extension);
                 self.step = if std::path::Path::new(&self.path).exists() {
                     WblockStep::Replace
                 } else {
@@ -1449,8 +1456,8 @@ mod tests {
                 .unwrap()
                 .as_nanos()
         ));
-        let named = dir.join("PLAN.dwg");
-        let mut command = DashWblockCommand::new(plan_table(), Vec::new());
+        let named = dir.join("PLAN");
+        let mut command = DashWblockCommand::new(plan_table(), Vec::new()).with_extension("ifcx");
         assert!(matches!(
             command.on_text_input(&named.to_string_lossy()).unwrap(),
             CmdResult::NeedPoint
@@ -1463,5 +1470,6 @@ mod tests {
             .expect("the write request");
         let request: serde_json::Value = serde_json::from_str(payload).expect("valid JSON");
         assert_eq!(request["source"]["block"], "PLAN");
+        assert_eq!(request["path"], dir.join("PLAN.ifcx").to_string_lossy().as_ref());
     }
 }

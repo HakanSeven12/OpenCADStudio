@@ -2030,12 +2030,12 @@ impl OpenCADStudio {
 
     /// Save in the unsaved-drawing notice: pick where the drawing goes.
     pub(super) fn on_data_extraction_save_drawing(&mut self) -> Task<Message> {
-        let name = format!("{}.dwg", self.tabs[self.active_tab].tab_display_name());
+        let ext = self.new_drawing_extension();
+        let name = format!("{}.{ext}", self.tabs[self.active_tab].tab_display_name());
         Task::perform(
             async move {
-                let handle = crate::sys::file_dialog()
+                let handle = crate::io::with_written_formats(crate::sys::file_dialog(), ext)
                     .set_title(crate::t!("Save Drawing As").as_ref())
-                    .add_filter(crate::t!("Drawing (*.dwg)").as_ref(), &["dwg"])
                     .set_file_name(&name)
                     .save_file()
                     .await?;

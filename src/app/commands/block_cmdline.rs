@@ -515,7 +515,7 @@ fn start_wblock(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
     }
     let preselected: Vec<_> = app.tabs[i].scene.session.selection_set.selected.iter().copied().collect();
     let table = BlockTable::of(&app.tabs[i].scene.session.document);
-    let command = DashWblockCommand::new(table, preselected);
+    let command = DashWblockCommand::new(table, preselected).with_extension(app.new_drawing_extension());
     app.command_line.push_output(&command.settings_line());
     let typed = command_text.starts_with("_-WBLOCKFILE");
     if crate::sys::file_dia() && !app.lifecycle.headless && !typed {
@@ -594,7 +594,7 @@ fn start_wblockfile_args(app: &mut OpenCADStudio, command_text: &str, i: usize) 
     let path = cmd["_-WBLOCKFILE ".len()..].trim().to_string();
     let preselected: Vec<_> = app.tabs[i].scene.session.selection_set.selected.iter().copied().collect();
     let table = BlockTable::of(&app.tabs[i].scene.session.document);
-    let mut command = DashWblockCommand::new(table, preselected);
+    let mut command = DashWblockCommand::new(table, preselected).with_extension(app.new_drawing_extension());
     let _ = crate::command::CadCommand::on_text_input(&mut command, &path);
     app.start_block_cmdline(i, Box::new(command));
     Some(app.finish_dispatch(command_text))

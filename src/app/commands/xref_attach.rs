@@ -1360,6 +1360,10 @@ mod xref_attach_read_tests {
             .collect();
         paths.sort();
         assert_eq!(paths, ["xref/after.ifcx", "xref/before.ifccad"]);
+
+        let line = format!("SAVEAS {}", folder.path().join("copy").display());
+        app.automation_op(&serde_json::json!({"op": "run", "cmd": line}).to_string());
+        assert!(folder.path().join("copy.ifcx").exists());
     }
 
     #[test]

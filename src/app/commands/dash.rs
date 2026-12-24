@@ -1192,6 +1192,16 @@ impl OpenCADStudio {
                     let flow = dimstyle_flow(current, existing);
                     start(self, ScriptPromptCommand::new("-DIMSTYLE", flow));
                 } else {
+                    // A prompt run arrives as a JSON array, the typed write
+                    // form of VARIABLES as words.
+                    let args: Vec<String> = serde_json::from_str(rest).unwrap_or_else(|_| {
+                        let mut words = split_quoted(rest);
+                        if let Some(option) = words.first_mut() {
+                            *option = "VARIABLES".to_string();
+                        }
+                        words
+                    });
+                    let arg = |n: usize| args.get(n).map(String::as_str).unwrap_or("");
                     self.dash_dimstyle(i, &args);
                     // After a new style from ANnotative the options come again.
                     if arg(0) == "ANNOTATIVE" {
@@ -2155,6 +2165,21 @@ impl OpenCADStudio {
                         .push_error(crate::tf!("DIMSTYLE: '{}' not found.", current).as_ref());
                     return;
                 };
+                // The variables changed since the style was made current are
+                // part of what is saved.
+                let changed = self.tabs[i].scene.annotation_edits.dim_overrides.as_ref();
+                if let Some((_, values)) =
+                    changed.filter(|(owner, _)| owner.eq_ignore_ascii_case(&current))
+                {
+                    crate::entities::dim_override::apply_pairs(&mut style, values);
+                    // A text style override names its style by handle.
+                    if let Some(text) =
+                        doc.text_styles.iter().find(|text| text.handle == style.dimtxsty_handle)
+                    {
+                        style.dimtxsty = text.name.clone();
+                    }
+                }
+                style.dimdli = crate::scene::creation_style::drawing_dimdli(doc);
                 let undo =
                     self.begin_dim_style_undo(i, "DIMSTYLE SAVE", std::slice::from_ref(&name));
                 let doc = &mut self.tabs[i].scene.session.document;
@@ -2170,6 +2195,8 @@ impl OpenCADStudio {
                         let _ = doc.dim_styles.add(style);
                     }
                 }
+                // They are the saved style's own values now.
+                self.tabs[i].scene.annotation_edits.dim_overrides = None;
                 self.tabs[i].dirty = true;
                 self.tabs[i].scene.invalidate_dim_style_dependencies(&name);
                 self.commit_dim_style_undo(i, undo);

@@ -1912,9 +1912,12 @@ impl OpenCADStudio {
             || tokens[0].eq_ignore_ascii_case("LT")
             // -LINETYPE takes its option and quoted names on one line.
             || tokens[0].eq_ignore_ascii_case("-LINETYPE")
-            // -DIMSTYLE takes its option list on one line (the write
-            // form of VARIABLES), e.g. `-DIMSTYLE VARIABLES ISO-25 DIMTXT 3.0`.
-            || tokens[0].eq_ignore_ascii_case("-DIMSTYLE")
+            // -DIMSTYLE takes its finished answers as a list, and the write
+            // form of VARIABLES, `-DIMSTYLE VARIABLES ISO-25 DIMTXT 3.0`, on
+            // one line. Anything else typed after it answers its prompts.
+            || (tokens[0].eq_ignore_ascii_case("-DIMSTYLE")
+                && (tokens.get(1).is_some_and(|word| word.starts_with('['))
+                    || dimstyle_write_form(&tokens[1..])))
             || tokens[0].eq_ignore_ascii_case("LAYERFILTER")
             || tokens[0].eq_ignore_ascii_case("-LAYERFILTER")
             || tokens[0].eq_ignore_ascii_case("LAYERGROUP")
@@ -3487,6 +3490,15 @@ fn slice_line_form(args: &[&str]) -> bool {
         }
         first => number(first),
     }
+}
+
+/// Whether the words after -DIMSTYLE write a variable of a style:
+/// `VARIABLES ISO-25 DIMTXT 3.0`.
+fn dimstyle_write_form(args: &[&str]) -> bool {
+    args.len() >= 4
+        && ["V", "VARIABLES"]
+            .iter()
+            .any(|option| args[0].eq_ignore_ascii_case(option))
 }
 
 /// `line` with its first word in uppercase, as the command line sends it, or

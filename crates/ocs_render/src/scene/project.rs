@@ -940,13 +940,11 @@ impl Scene {
             let Some(handle) = set.entity_handle() else {
                 continue;
             };
-            let mut points = mesh_set_edge_points(set, view, EdgelessMesh::Triangles);
-            if let Some(occluders) = &occluders {
-                points = points
-                    .chunks_exact(3)
-                    .flat_map(|seg| occluders.visible_parts(seg[0], seg[1]))
-                    .collect();
-            }
+            let mut points: Vec<[f64; 3]> = Vec::new();
+            mesh_set_edges(set, view, EdgelessMesh::Triangles, |a, b, through| match &occluders {
+                Some(occluders) => points.extend(occluders.visible_parts(a, b, through)),
+                None => points.extend([a, b, [f64::NAN; 3]]),
+            });
             if points.is_empty() {
                 continue;
             }
@@ -1067,12 +1065,37 @@ impl Scene {
     }
 }
 
+/// One face of a plotted mesh.
+struct Occluder {
+    corners: [[f64; 3]; 3],
+    /// Its extent across the view: `[min_u, min_v, max_u, max_v]`.
+    extent: [f64; 4],
+    /// Its nearest depth toward the viewer.
+    near: f64,
+    /// How far the flat face may lie from the curved surface it stands for;
+    /// 0 for a face of a flat surface.
+    sagitta: f64,
+}
+
+/// How far a flat triangle strays from the smooth surface its vertex
+/// `normals` describe: the sagitta over its longest-reaching side.
+fn facet_sagitta(corners: [[f64; 3]; 3], normals: [[f32; 3]; 3]) -> f64 {
+    [[0, 1], [1, 2], [2, 0]]
+        .into_iter()
+        .map(|[a, b]| {
+            let side = glam::DVec3::from(corners[a]).distance(glam::DVec3::from(corners[b]));
+            let unit = |i: usize| glam::Vec3::from(normals[i]).as_dvec3().normalize_or_zero();
+            let turn = unit(a).distance(unit(b));
+            // Normals that agree to single precision are those of a flat face.
+            if turn > 1e-5 { side * turn / 8.0 } else { 0.0 }
+        })
+        .fold(0.0, f64::max)
+}
+
 /// The faces of every plotted mesh, for hiding the edges they cover when a
 /// viewport plots hidden or shaded.
 struct Occluders {
-    /// Triangle corners, then the triangle's extent across the view
-    /// (`[min_u, min_v, max_u, max_v]`) and its nearest depth toward the viewer.
-    tris: Vec<([[f64; 3]; 3], [f64; 4], f64)>,
+    tris: Vec<Occluder>,
     axes: [glam::DVec3; 3],
     eps: f64,
     /// The triangles whose extent touches each cell of a `cells` × `cells`
@@ -1122,7 +1145,12 @@ impl Occluders {
                     ];
                     near = near.max(c.dot(w));
                 }
-                tris.push((corners, extent, near));
+                let sagitta = if mesh.normals.len() == mesh.verts.len() {
+                    facet_sagitta(corners, [0, 1, 2].map(|k| mesh.normals[tri[k] as usize]))
+                } else {
+                    0.0
+                };
+                tris.push(Occluder { corners, extent, near, sagitta });
             }
         }
         let eps = if tris.is_empty() {
@@ -1131,7 +1159,7 @@ impl Occluders {
             (hi - lo).length() * 1e-7
         };
         let mut bounds = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
-        for (_, e, _) in &tris {
+        for Occluder { extent: e, .. } in &tris {
             bounds = [
                 bounds[0].min(e[0]),
                 bounds[1].min(e[1]),
@@ -1148,7 +1176,7 @@ impl Occluders {
             cells,
             bounds,
         };
-        for (index, (_, e, _)) in tris.iter().enumerate() {
+        for (index, Occluder { extent: e, .. }) in tris.iter().enumerate() {
             let (c0, r0) = occluders.cell(e[0], e[1]);
             let (c1, r1) = occluders.cell(e[2], e[3]);
             for row in r0..=r1 {
@@ -1159,7 +1187,7 @@ impl Occluders {
         }
         // Nearest first: a sample stops at the first face behind it.
         for cell in &mut occluders.grid {
-            cell.sort_unstable_by(|a, b| tris[*b as usize].2.total_cmp(&tris[*a as usize].2));
+            cell.sort_unstable_by(|a, b| tris[*b as usize].near.total_cmp(&tris[*a as usize].near));
         }
         occluders.tris = tris;
         occluders
@@ -1176,8 +1204,12 @@ impl Occluders {
         (at(pu, u0, u1), at(pv, v0, v1))
     }
 
-    /// Whether a face lies between `p` and the viewer.
-    fn hidden(&self, p: glam::DVec3) -> bool {
+    /// Whether a face lies between `p` and the viewer. A point drawn on a
+    /// curved surface may lie behind the flat faces that stand for it, by
+    /// as much as those stray from the surface; that does not hide it. Nor
+    /// does the face an outline runs `through` or one beside it: the surface
+    /// turns away from the viewer there, the next flat face not yet.
+    fn hidden(&self, p: glam::DVec3, through: Option<[[f64; 3]; 3]>) -> bool {
         let [u, v, w] = self.axes;
         let (pu, pv, pw) = (p.dot(u), p.dot(v), p.dot(w));
         let [u0, v0, u1, v1] = self.bounds;
@@ -1188,13 +1220,14 @@ impl Occluders {
         self.grid[row * self.cells + col]
             .iter()
             .map(|&index| &self.tris[index as usize])
-            .take_while(|(_, _, near)| *near > pw + self.eps)
-            .any(|(c, e, _)| {
+            .take_while(|tri| tri.near > pw + self.eps)
+            .any(|tri| {
+                let e = tri.extent;
                 if pu < e[0] || pu > e[2] || pv < e[1] || pv > e[3] {
                     return false;
                 }
                 // Ray from `p` toward the viewer against the triangle.
-                let [a, b, c] = c.map(glam::DVec3::from);
+                let [a, b, c] = tri.corners.map(glam::DVec3::from);
                 let (e1, e2) = (b - a, c - a);
                 let h = w.cross(e2);
                 let det = e1.dot(h);
@@ -1208,12 +1241,34 @@ impl Occluders {
                 }
                 let q = s.cross(e1);
                 let bv = w.dot(q) / det;
-                bv >= 0.0 && bu + bv <= 1.0 && e2.dot(q) / det > self.eps
+                let ahead = e2.dot(q) / det;
+                if bv < 0.0 || bu + bv > 1.0 || ahead <= self.eps {
+                    return false;
+                }
+                // `det` is the ray along the face's normal, by its length.
+                let off = ahead * det.abs() / e1.cross(e2).length();
+                off > 2.0 * tri.sagitta && !through.is_some_and(|face| self.touch(tri, face))
             })
     }
 
+    /// Whether `tri` shares a corner with `face`.
+    fn touch(&self, tri: &Occluder, face: [[f64; 3]; 3]) -> bool {
+        // Corners in single precision pairs against the same in double.
+        let near = self.eps * 10.0;
+        tri.corners.iter().any(|a| {
+            let a = glam::DVec3::from(*a);
+            face.iter().any(|b| a.distance(glam::DVec3::from(*b)) <= near)
+        })
+    }
+
     /// The pieces of `a`–`b` no face hides, as `[start, end, NaN]` triples.
-    fn visible_parts(&self, a: [f64; 3], b: [f64; 3]) -> Vec<[f64; 3]> {
+    /// `through` is the smooth face an outline runs through.
+    fn visible_parts(
+        &self,
+        a: [f64; 3],
+        b: [f64; 3],
+        through: Option<[[f64; 3]; 3]>,
+    ) -> Vec<[f64; 3]> {
         let (a, b) = (glam::DVec3::from(a), glam::DVec3::from(b));
         if !a.is_finite() || !b.is_finite() {
             return Vec::new();
@@ -1223,7 +1278,7 @@ impl Occluders {
         let mut out = Vec::new();
         let mut start = None;
         for i in 0..n {
-            let shown = !self.hidden(a.lerp(b, (i as f64 + 0.5) / n as f64));
+            let shown = !self.hidden(a.lerp(b, (i as f64 + 0.5) / n as f64), through);
             match (shown, start) {
                 (true, None) => start = Some(i),
                 (false, Some(s)) => {
@@ -1261,6 +1316,19 @@ pub(super) fn mesh_set_edge_points(
     view: [f64; 3],
     edgeless: EdgelessMesh,
 ) -> Vec<[f64; 3]> {
+    let mut points = Vec::new();
+    mesh_set_edges(set, view, edgeless, |a, b, _| points.extend([a, b, [f64::NAN; 3]]));
+    points
+}
+
+/// Gives `emit` each edge of [`mesh_set_edge_points`], a silhouette with the
+/// smooth face it runs through.
+fn mesh_set_edges(
+    set: &MeshLodSet,
+    view: [f64; 3],
+    edgeless: EdgelessMesh,
+    mut emit: impl FnMut([f64; 3], [f64; 3], Option<[[f64; 3]; 3]>),
+) {
     use document::types::Vector3;
     let place = |p: [f64; 3]| -> [f64; 3] {
         set.instance_transform.map_or(p, |xform| {
@@ -1272,10 +1340,7 @@ pub(super) fn mesh_set_edge_points(
         let low = low.copied().unwrap_or([0.0; 3]);
         std::array::from_fn(|i| high[i] as f64 + low[i] as f64)
     };
-    let mut points: Vec<[f64; 3]> = Vec::new();
-    let mut segment = |a: [f64; 3], b: [f64; 3]| {
-        points.extend([place(a), place(b), [f64::NAN; 3]]);
-    };
+    let mut segment = |a: [f64; 3], b: [f64; 3]| emit(place(a), place(b), None);
     let (edges, edges_low) = set.geometry_edges();
     if edges.len() >= 2 {
         for (i, pair) in edges.chunks_exact(2).enumerate() {
@@ -1310,7 +1375,7 @@ pub(super) fn mesh_set_edge_points(
                     Vec::new()
                 };
                 for [a, b] in mesh_feature_edges(&placed, &normals, &mesh.indices, view, eye) {
-                    points.extend([placed[a], placed[b], [f64::NAN; 3]]);
+                    emit(placed[a], placed[b], None);
                 }
             }
         }
@@ -1343,11 +1408,10 @@ pub(super) fn mesh_set_edge_points(
             continue;
         }
         let source = placed.as_ref().unwrap_or(&generator.source);
-        for pair in source.outline(view).chunks_exact(2) {
-            points.extend([pair[0], pair[1], [f64::NAN; 3]]);
+        for ([a, b], through) in source.outline_pieces(view) {
+            emit(a, b, through);
         }
     }
-    points
 }
 
 /// Share of a mesh's size within which two of its vertices are one.

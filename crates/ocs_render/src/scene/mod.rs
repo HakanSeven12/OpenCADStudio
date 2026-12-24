@@ -116,6 +116,8 @@ mod resident_patch_shorter_runs_tests;
 #[cfg(test)]
 mod solid_box_select_tests;
 #[cfg(test)]
+mod hidden_plot_outline_tests;
+#[cfg(test)]
 mod solid_highlight_outline_tests;
 #[cfg(test)]
 mod sub_part_tests;

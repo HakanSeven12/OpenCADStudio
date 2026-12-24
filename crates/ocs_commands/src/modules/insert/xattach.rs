@@ -147,6 +147,9 @@ pub const IMAGE_EXTENSIONS: &[&str] = &[
     "ecw",
 ];
 
+/// Point cloud files: a project of scans, a scan, a survey.
+pub const POINT_CLOUD_EXTENSIONS: &[&str] = &["rcp", "rcs", "las"];
+
 /// Whether `path`, the file of a reference, may go to the program that the
 /// system has for it. A drawing can name any file as its image, also a program,
 /// and the system would run it. So only the types that a reference can have
@@ -160,7 +163,8 @@ pub fn is_reference_document(path: &std::path::Path) -> bool {
             .is_some_and(|ext| {
                 let ext = ext.to_ascii_lowercase();
                 IMAGE_EXTENSIONS.contains(&ext.as_str())
-                    || ["pdf", "dwf", "dwfx", "dgn", "rcp", "rcs", "ifc"].contains(&ext.as_str())
+                    || POINT_CLOUD_EXTENSIONS.contains(&ext.as_str())
+                    || ["pdf", "dwf", "dwfx", "dgn", "ifc"].contains(&ext.as_str())
             })
     };
     known(path) && std::fs::canonicalize(path).is_ok_and(|target| known(&target))

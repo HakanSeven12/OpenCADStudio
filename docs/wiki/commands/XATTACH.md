@@ -6,6 +6,7 @@ ribbon: Insert tab › Reference panel (Attach XREF)
 
 ## Usage
 1. Run `XATTACH`. In the file dialog, choose a DWG, DXF, backup drawing or IFC file.
+   A file name typed after the command skips the file dialog; the name of a point cloud (RCP, RCS or LAS) goes on to the [`POINTCLOUDATTACH`](POINTCLOUDATTACH-Command) dialog.
 2. In the Attach External Reference dialog, check the settings and click **OK**.
 3. Answer the prompts for every value marked **Specify On-screen**:
    - `Specify insertion point or [Scale/X/Y/Z/Rotate/PScale/PX/PY/PZ/PRotate]:`

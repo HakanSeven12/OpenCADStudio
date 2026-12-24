@@ -24,7 +24,7 @@ Lengths are in drawing units. Volumes, areas and tonnes are given in metres, by 
 
 | Setting | What it sets | Needed |
 |---|---|---|
-| `POINTS` | `GROUND`: only the ground points found by [`POINTCLOUDCLASSIFY`](POINTCLOUDCLASSIFY-Command); `ALL`: every point | always |
+| `POINTS` | `GROUND`: only the ground points of a LAS file with classes, or those found by [`POINTCLOUDCLASSIFY`](POINTCLOUDCLASSIFY-Command); `ALL`: every point | always |
 | `TOE` | `FIND` the piles, or `DRAWN`: the closed outlines selected with the cloud | always |
 | `BASE` | `LEVEL`: a flat level; `PLANE`: a plane fitted through the ground at each drawn toe; `SURFACE`: a surface of the drawing | always |
 | `LEVEL` | Level of a flat base | `BASE=LEVEL` |
@@ -48,5 +48,5 @@ Lengths are in drawing units. Volumes, areas and tonnes are given in metres, by 
 
 ## Notes
 - The attached file is never changed.
-- `POINTS=GROUND` needs the cloud classified first in the same session.
+- `POINTS=GROUND` needs a cloud with classes: its LAS file has them, or it is classified first in the same session.
 - The report's own text is in English.

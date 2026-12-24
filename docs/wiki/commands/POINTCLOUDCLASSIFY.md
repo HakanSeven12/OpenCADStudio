@@ -60,7 +60,7 @@ Select the point cloud and one or more closed outlines around the points to chan
 | `FROM=<class>,<class>` | Only points that have one of these classes now (optional) |
 | `LOW=<level> HIGH=<level>` | Only points between these levels (optional, both together) |
 
-A class is a name (`UNCLASSIFIED`, `GROUND`, `LOWVEG`, `MEDIUMVEG`, `HIGHVEG`, `BUILDING`, `LOWNOISE`, `HIGHNOISE`) or a LAS class number. A cloud that was never classified starts with every point not classified. The command line says how many points changed; `POINTCLOUDCLASSIFY UNDO` takes the last change back. A new classification run replaces the changes by hand.
+A class is a name (`UNCLASSIFIED`, `GROUND`, `LOWVEG`, `MEDIUMVEG`, `HIGHVEG`, `BUILDING`, `LOWNOISE`, `HIGHNOISE`) or a LAS class number. The change starts from the classes found before, else from those of the LAS file; a cloud without any starts with every point not classified. The command line says how many points changed; `POINTCLOUDCLASSIFY UNDO` takes the last change back. A new classification run replaces the changes by hand.
 
 ## How it works
 - Noise: a point whose mean distance to its nearest neighbours is far above the others, or that has too few neighbours, or hangs below them, is a suspect. A suspect that is alone and below or above the ground becomes low or high noise.
@@ -69,7 +69,7 @@ A class is a name (`UNCLASSIFIED`, `GROUND`, `LOWVEG`, `MEDIUMVEG`, `HIGHVEG`, `
 - Buildings: points above `BUILDINGHEIGHT` that lie on flat planes are building. Walls, small roofs and steep roofs can be missed.
 
 ## Notes
-- The attached file is never changed. The classes are kept with the open program, for that file as it is on disk. Closing the program forgets them; a file that changes on disk drops them.
+- The attached file is never changed. The classes are kept with the open program, for that file as it is on disk. Closing the program forgets them; a file that changes on disk drops them. A LAS file that has classes shows its own until a run or a change by hand.
 - Colour the cloud by class with [`POINTCLOUDSTYLIZE`](POINTCLOUDSTYLIZE-Command) › Classification. Make a surface from the ground with [`SURFACEFROMPOINTCLOUD`](SURFACEFROMPOINTCLOUD-Command) › Non-Ground Point Filtering › **Ground points only**.
 - Every point of the file is used, whatever crops or hidden scans the cloud shows.
 - Time and memory grow with the number of points. On a made-up drone cloud of 25 points per m², 10 million points took about 4 minutes and 1.4 GB of memory on a 16-thread computer.

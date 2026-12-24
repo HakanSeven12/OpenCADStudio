@@ -1350,8 +1350,8 @@ impl OpenCADStudio {
                     );
                 }
             }
-            // Point cloud: the saved path from its definition; the scan's
-            // metres against the drawing's units.
+            // Point cloud: the saved path from its definition; the unit of
+            // its file against the drawing's.
             document::EntityType::Extended(extended) => {
                 if let document::entities::ExtendedEntityData::PointCloudEx(data) = &extended.data {
                     if let Some(definition) =
@@ -1363,8 +1363,10 @@ impl OpenCADStudio {
                             definition.source_filename.clone(),
                         );
                     }
-                    set_row(&mut sections, "ext_pcx_unit", t!("Meters").into_owned());
-                    let factor = insert_unit_scale(doc.header.insertion_units, 6).unwrap_or(1.0);
+                    let unit = crate::scene::model::point_cloud::resolve_source(doc, data)
+                        .map_or(6, |path| crate::scene::model::point_cloud::unit(&path));
+                    set_row(&mut sections, "ext_pcx_unit", t!(insunits_name(unit)).into_owned());
+                    let factor = insert_unit_scale(doc.header.insertion_units, unit).unwrap_or(1.0);
                     set_row(
                         &mut sections,
                         "ext_pcx_unit_factor",

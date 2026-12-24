@@ -195,3 +195,56 @@ fn one_undo_takes_a_snapped_dimension_away() {
     assert_eq!(app.tabs[i].scene.session.document.entities().count(), 2);
     assert_eq!(reactors(&app), before);
 }
+
+/// Measures from a corner of `entity` to a fixed point, moves the entity and
+/// expects the dimension to come along.
+fn follows_the_corner(entity: EntityType, kind: SnapType, at: [f64; 2]) {
+    let what = format!("{} at {at:?}", crate::entities::names::ui_name(&entity));
+    let (mut app, _) = drawing(&[]);
+    let i = app.active_tab;
+    let on = app.tabs[i].scene.add_entity(entity);
+    let _ = app.dispatch_command("DIMALIGNED");
+    snap(&mut app, on, None, kind, DVec3::new(at[0], at[1], 0.0));
+    let _ = app.feed_command(StepInput::Point(DVec3::new(100.0, 0.0, 0.0)));
+    let _ = app.feed_command(StepInput::Point(DVec3::new(20.0, 30.0, 0.0)));
+    assert_ends(&app, [at, [100.0, 0.0]], &what);
+    shift(&mut app, &[on], DVec3::new(3.0, 4.0, 0.0));
+    assert_ends(&app, [[at[0] + 3.0, at[1] + 4.0], [100.0, 0.0]], &what);
+}
+
+#[test]
+fn a_dimension_follows_the_corners_of_every_flat_shape() {
+    use document::entities::{Ellipse, Face3D, MLine, Polyline3D, Solid, Wipeout};
+    use document::types::{Vector2, Vector3};
+    let v = |x: f64, y: f64| Vector3::new(x, y, 0.0);
+    let square = [v(0.0, 0.0), v(10.0, 0.0), v(10.0, 5.0), v(0.0, 5.0)];
+    let [a, b, c, d] = square;
+    let ellipse = Ellipse::from_center_axes(v(0.0, 0.0), v(10.0, 0.0), 0.5);
+    for at in [[10.0, 0.0], [0.0, 5.0], [-10.0, 0.0], [0.0, -5.0]] {
+        follows_the_corner(EntityType::Ellipse(ellipse.clone()), SnapType::Quadrant, at);
+    }
+    let mut arc = ellipse;
+    arc.start_parameter = std::f64::consts::FRAC_PI_4;
+    arc.end_parameter = 3.0;
+    let half = std::f64::consts::FRAC_1_SQRT_2;
+    follows_the_corner(EntityType::Ellipse(arc), SnapType::Endpoint, [10.0 * half, 5.0 * half]);
+    let end = SnapType::Endpoint;
+    follows_the_corner(EntityType::Polyline3D(Polyline3D::from_points(square.into())), end, [10.0, 5.0]);
+    follows_the_corner(EntityType::MLine(MLine::from_points(&square)), end, [10.0, 0.0]);
+    follows_the_corner(EntityType::Face3D(Face3D::new(a, b, c, d)), end, [0.0, 5.0]);
+    follows_the_corner(EntityType::Solid(Solid::new(a, b, d, c)), end, [10.0, 5.0]);
+    follows_the_corner(EntityType::Wipeout(Wipeout::from_corners(a, c)), end, [10.0, 5.0]);
+    let outline = [Vector2::new(0.0, 0.0), Vector2::new(8.0, 1.0), Vector2::new(3.0, 6.0)];
+    follows_the_corner(EntityType::Wipeout(Wipeout::polygonal(&outline, 0.0)), end, [3.0, 6.0]);
+}
+
+#[test]
+fn a_dimension_follows_the_corners_of_a_region() {
+    let (app, on) = drawing(&["PLINE 0,0 10,0 A 10,6 L 0,6 C", "REGION ALL \"\""]);
+    let i = app.active_tab;
+    let region = app.tabs[i].scene.session.document.get_entity(*on.last().unwrap()).unwrap();
+    assert!(matches!(region, EntityType::Region(_)), "{region:?}");
+    for at in [[0.0, 0.0], [10.0, 0.0], [10.0, 6.0], [0.0, 6.0]] {
+        follows_the_corner(region.clone(), SnapType::Endpoint, at);
+    }
+}

@@ -188,12 +188,13 @@ fn raster_image_to_render(image: &RasterImage, document: &document::Document) ->
     let frame_w = (uw[0] * uw[0] + uw[1] * uw[1]).sqrt();
     let frame_h = (vh[0] * vh[0] + vh[1] * vh[1]).sqrt();
     if frame_w > 1e-9 && frame_h > 1e-9 {
+        let label = literal_text(path);
         let u_hat = [uw[0] / frame_w, uw[1] / frame_w];
         let v_hat = [vh[0] / frame_h, vh[1] / frame_h];
         let rotation = (u_hat[1] as f32).atan2(u_hat[0] as f32);
         let font = resolve_text_style("", document).font_name;
         // advance at height 1.0 → width per unit height.
-        let adv = text_local_bounds(&font, path, 1.0, 1.0, 0.0)
+        let adv = text_local_bounds(&font, &label, 1.0, 1.0, 0.0)
             .map(|b| b.advance)
             .filter(|a| *a > 1e-3)
             .unwrap_or(0.6 * path.chars().count().max(1) as f32);
@@ -208,7 +209,7 @@ fn raster_image_to_render(image: &RasterImage, document: &document::Document) ->
             center[1] - u_hat[1] * text_w * 0.5 - v_hat[1] * height as f64 * 0.35,
         ];
         let (strokes, fill_tris) =
-            lff::tessellate_text_ex([0.0, 0.0], height, rotation, 1.0, 0.0, &font, path);
+            lff::tessellate_text_ex([0.0, 0.0], height, rotation, 1.0, 0.0, &font, &label);
         groups.push(TextStroke {
             strokes,
             origin,
@@ -217,7 +218,7 @@ fn raster_image_to_render(image: &RasterImage, document: &document::Document) ->
             fill_tris,
             plane: None,
             run: Some(GlyphRun {
-                text: path.to_string(),
+                text: label,
                 font,
                 height,
                 rotation,
@@ -240,6 +241,20 @@ fn raster_image_to_render(image: &RasterImage, document: &document::Document) ->
     })
 }
 
+/// `path` as text that draws letter by letter: a folder starting with L, O or
+/// K after its backslash is no underline, overline or strikethrough code, and
+/// `%%` no special character. An unseen mark keeps the pairs apart.
+fn literal_text(path: &str) -> String {
+    let mut out = String::with_capacity(path.len() + 8);
+    for c in path.chars() {
+        out.push(c);
+        if matches!(c, '\\' | '%') {
+            out.push(crate::text::ttf_glyph::LRM);
+        }
+    }
+    out
+}
+
 /// What `entity` draws as, before tessellation: underlays and raster images
 /// here, since they read the file they reference; everything else from the
 /// drawing model.
@@ -251,5 +266,41 @@ pub fn convert(
         document::EntityType::Underlay(u) => underlay_to_render(u, document),
         document::EntityType::RasterImage(image) => raster_image_to_render(image, document),
         _ => entity.to_render_entity(document),
+    }
+}
+
+#[cfg(test)]
+mod literal_path_tests {
+    use super::*;
+
+    /// `\Locations` in the path of a missing picture lost its `\L` and was
+    /// underlined.
+    #[test]
+    fn a_missing_pictures_path_is_drawn_as_written() {
+        let path = r"C:\Plans\Locations\old\Kept\100%%d.png";
+        let shown: String = lff::tokenize_run(&literal_text(path))
+            .into_iter()
+            .map(|tok| match tok {
+                lff::Tok::Glyph(c) => c,
+                lff::Tok::Space => ' ',
+                lff::Tok::Missing => '?',
+                lff::Tok::Deco(..) => '_',
+            })
+            .collect();
+        assert_eq!(shown, path);
+
+        let mut image = RasterImage::default();
+        image.file_path = path.to_string();
+        image.size = document::types::Vector2::new(100.0, 50.0);
+        image.u_vector = document::types::Vector3::new(1.0, 0.0, 0.0);
+        image.v_vector = document::types::Vector3::new(0.0, 1.0, 0.0);
+        let document = document::Document::new();
+        let Some(RenderObject::Text(groups)) =
+            raster_image_to_render(&image, &document).map(|entity| entity.object)
+        else {
+            panic!("a missing picture draws its path");
+        };
+        let run = groups.iter().find_map(|group| group.run.as_ref()).unwrap();
+        assert_eq!(run.text, literal_text(path));
     }
 }

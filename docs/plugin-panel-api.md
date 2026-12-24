@@ -83,6 +83,15 @@ its automatic sizing. Declare API v84 or later when sending `Sized`.
   an idempotent UI draft write — records and geometry never change
   implicitly.
 
+## List row clicks
+
+A `ListBox` row reports `change` on a click, `double_click` on a second click
+and, from API v90 on, `right_click` on a right-click. `right_click` always
+carries the one row it hit as `DialogValue::Choice { index, text }`. A list
+without `multi_select` also marks that row as its value, so the user sees what
+was hit; a list with it keeps its checks. A disabled row or list reports
+nothing. The same holds in dialogs.
+
 ## List row accents (API v85)
 
 Use `list_row_id` with a zero-based option index to give a `ListBox` row

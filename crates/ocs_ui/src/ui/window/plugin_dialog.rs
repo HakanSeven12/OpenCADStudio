@@ -776,6 +776,8 @@ pub enum PluginDialogMsg {
     SliderChange(String, f64),
     /// ListBox row click in a plugin modal dialog control (API v37).
     ListSelect(String, usize),
+    /// A right-click on a ListBox row (API v90).
+    ListRightClick(String, usize),
     /// Color selection change in a plugin modal dialog control.
     ColorChange(String, [u8; 3]),
     /// User clicked Browse on a file picker control in a plugin modal dialog.

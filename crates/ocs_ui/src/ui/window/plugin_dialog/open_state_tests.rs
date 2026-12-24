@@ -140,6 +140,37 @@ fn clicked_row(element: Element<'_, Message>, label: &str) -> Option<usize> {
     })
 }
 
+/// A right-click on a row is a message of its own; a disabled row has none
+/// (#5762).
+#[test]
+fn a_right_click_names_the_row_it_hit() {
+    use ocs_plugin_api::dialog::list_row_id;
+    use iced::mouse::{Button, Event as MouseEvent};
+
+    let right_clicked = |state: &PluginDialogState, label: &str| {
+        let mut ui = Simulator::with_size(iced::Settings::default(), (700.0, 400.0), state.view());
+        let row = ui.find(label).expect("list row").visible_bounds().expect("visible row");
+        ui.point_at(row.center());
+        ui.simulate([
+            iced::Event::Mouse(MouseEvent::ButtonPressed(Button::Right)),
+            iced::Event::Mouse(MouseEvent::ButtonReleased(Button::Right)),
+        ]);
+        ui.into_messages()
+            .filter_map(|message| match message {
+                Message::PluginDialog(PluginDialogMsg::ListRightClick(id, index)) => Some((id, index)),
+                Message::PluginDialog(PluginDialogMsg::ListSelect(..)) => panic!("a click"),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let def = DialogDef::new("Objects").with_control(object_list());
+    let mut state = PluginDialogState::new(def);
+    assert_eq!(right_clicked(&state, "Paving"), [("objects".to_string(), 1)]);
+    state.update_values(HashMap::from([(list_row_id("objects", 1), DialogValue::Enabled(false))]));
+    assert!(right_clicked(&state, "Paving").is_empty());
+    assert_eq!(right_clicked(&state, "Kerbs"), [("objects".to_string(), 2)]);
+}
+
 #[test]
 fn dialog_row_accents_change_and_reset_without_changing_clicks() {
     use ocs_plugin_api::dialog::list_row_id;

@@ -1352,12 +1352,16 @@ impl PluginPanelState {
                     .padding([0.0, km::CELL_PAD_X])
                     .width(Fill);
                     let row_disabled = self.disabled_controls.contains(&row_id);
-                    if !is_disabled && !row_disabled {
-                        item_btn = item_btn.on_press(Message::PluginPanel(
-                            PluginPanelMsg::ListSelect(pid, cid, idx),
-                        ));
+                    if is_disabled || row_disabled {
+                        list_col = list_col.push(item_btn);
+                        continue;
                     }
-                    list_col = list_col.push(item_btn);
+                    item_btn = item_btn.on_press(Message::PluginPanel(
+                        PluginPanelMsg::ListSelect(pid.clone(), cid.clone(), idx),
+                    ));
+                    list_col = list_col.push(iced::widget::mouse_area(item_btn).on_right_press(
+                        Message::PluginPanel(PluginPanelMsg::ListRightClick(pid, cid, idx)),
+                    ));
                 }
                 let box_h = height
                     .filter(|h| h.is_finite())
@@ -2178,6 +2182,8 @@ pub enum PluginPanelMsg {
     ChoiceSelect(String, String, usize, String),
     SliderChange(String, String, f64),
     ListSelect(String, String, usize),
+    /// A right-click on a ListBox row (API v90): panel, control, row.
+    ListRightClick(String, String, usize),
     FilePick(String, String),
     FilePicked(String, String, Option<std::path::PathBuf>),
     FileTextChange(String, String, String),

@@ -981,15 +981,24 @@ impl<'a> FormControlView<'a> {
                             }
                         });
                     let row_disabled = self.disabled_controls.contains(&row_id);
-                    if !is_disabled && !row_disabled {
-                        let msg = if let Some(p) = pid {
-                            Message::PluginPanel(PluginPanelMsg::ListSelect(p, cid, idx))
-                        } else {
-                            Message::PluginDialog(PluginDialogMsg::ListSelect(cid, idx))
-                        };
-                        item_btn = item_btn.on_press(msg);
+                    if is_disabled || row_disabled {
+                        list_col = list_col.push(item_btn);
+                        continue;
                     }
-                    list_col = list_col.push(item_btn);
+                    let (left, right) = if let Some(p) = pid {
+                        (
+                            Message::PluginPanel(PluginPanelMsg::ListSelect(p.clone(), cid.clone(), idx)),
+                            Message::PluginPanel(PluginPanelMsg::ListRightClick(p, cid, idx)),
+                        )
+                    } else {
+                        (
+                            Message::PluginDialog(PluginDialogMsg::ListSelect(cid.clone(), idx)),
+                            Message::PluginDialog(PluginDialogMsg::ListRightClick(cid, idx)),
+                        )
+                    };
+                    item_btn = item_btn.on_press(left);
+                    list_col =
+                        list_col.push(iced::widget::mouse_area(item_btn).on_right_press(right));
                 }
                 let box_h = height
                     .filter(|h| h.is_finite())

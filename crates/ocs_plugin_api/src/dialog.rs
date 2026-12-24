@@ -405,7 +405,10 @@ pub enum DialogControl {
     /// double-click activation (API v37). When `multi_select` is false its
     /// value is [`DialogValue::Choice`]; when true its value is
     /// [`DialogValue::MultiChoice`]. Clicking reports `"change"` and
-    /// double-clicking a row reports `"double_click"`. Wire tail (tag 20).
+    /// double-clicking a row reports `"double_click"`. A right-click reports
+    /// `"right_click"` (API v90), always with the one row it hit as
+    /// [`DialogValue::Choice`]: a list without `multi_select` also marks that
+    /// row as its value, one with it keeps its checks. Wire tail (tag 20).
     ///
     /// A single row is disabled by its [`list_row_id`] (API v78), in the
     /// def's `disabled` list or by an [`DialogValue::Enabled`] update: it

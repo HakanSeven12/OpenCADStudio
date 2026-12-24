@@ -79,6 +79,7 @@ fn placed(name: &str, file: &[u8]) -> PlotImage {
         clips: Vec::new(),
         raster_fade: 0,
         region_adjustments: None,
+        underlay_page: None,
     }
 }
 

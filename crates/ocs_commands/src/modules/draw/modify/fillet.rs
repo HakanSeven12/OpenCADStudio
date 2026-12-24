@@ -4090,7 +4090,7 @@ mod tests {
         defaults::set_chamfer_by_angle(false);
     }
 
-    /// An object CHAMFER cannot cut is refused with a reason, at both picks.
+    /// A chamfer of a polyline with another object makes one polyline of them.
     #[test]
     fn chamfer_joins_a_polyline_with_a_line_or_another_polyline() {
         let polyline = |handle: u64, points: &[[f64; 2]]| {
@@ -4175,6 +4175,7 @@ mod tests {
         }
     }
 
+    /// An object CHAMFER cannot cut is refused with a reason, at both picks.
     #[test]
     fn chamfer_refuses_an_object_it_cannot_cut() {
         let handled = |mut e: EntityType, handle: u64| {

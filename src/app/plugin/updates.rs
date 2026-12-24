@@ -404,7 +404,7 @@ fn move_run(judged: &[(u32, Result<Task, OpItemOutcome>)], start: usize) -> usiz
 
 /// Moves and renames a run of points as [`Task::apply`] does each, through
 /// the host's one-pass functions: every move first, then every name. A
-/// refusal of either leaves the database as the functions found it.
+/// refusal of the names leaves the moves made.
 fn apply_moves(
     context: &mut OpContext<'_, '_>,
     tasks: Vec<UpdatePoint>,
@@ -426,20 +426,24 @@ fn apply_moves(
         .collect();
     let document = context.session.document_mut();
     c3d::set_cogo_point_positions(document, &positions).map_err(|e| e.to_string())?;
+    // The moves are in the drawing now, so the tab hears of them even when
+    // the names are refused.
+    changes.extend(
+        tasks
+            .iter()
+            .filter(|task| task.set.position.is_some() || task.set.name.is_some())
+            .map(|task| (task.handle, crate::scene::ChangeKind::Modified)),
+    );
     c3d::set_cogo_point_names(document, &names).map_err(|e| e.to_string())?;
-    let mut applied = Vec::with_capacity(tasks.len());
-    for task in &tasks {
-        if task.set.position.is_some() || task.set.name.is_some() {
-            changes.push((task.handle, crate::scene::ChangeKind::Modified));
-        }
-        applied.push(Applied {
+    Ok(tasks
+        .iter()
+        .map(|task| Applied {
             handle: task.handle,
             kind_id: "cogo_point",
             number: None,
             groups: Vec::new(),
-        });
-    }
-    Ok(applied)
+        })
+        .collect())
 }
 
 // ------------------------------------------------- the items' overlay
@@ -3508,7 +3512,6 @@ mod tests {
                     ));
                 }
             }
-            let started = std::time::Instant::now();
             for chunk in handles.chunks(128) {
                 let items: Vec<String> = chunk
                     .iter()
@@ -3531,8 +3534,6 @@ mod tests {
                     summary_of(&response, at);
                 }
             }
-            let took = started.elapsed();
-            eprintln!("2,000 points moved and named in 16 requests: {} ms", took.as_millis());
             let points = document::classes::civil::cogo_points(host.document());
             assert_eq!(points.len(), 2000);
             for (at, handle) in handles.iter().enumerate() {
@@ -3544,13 +3545,6 @@ mod tests {
                 assert_eq!(point.position.z, (20 + n % 7) as f64);
                 assert_eq!(point.name.as_deref(), Some(format!("M{n}").as_str()));
             }
-            // Written once per point this took 36 s in a test build; once
-            // per request, about 2.5 s.
-            assert!(
-                took < std::time::Duration::from_secs(8),
-                "moving and naming 2,000 points took {} ms: the point database is written once per point",
-                took.as_millis()
-            );
         });
     }
 

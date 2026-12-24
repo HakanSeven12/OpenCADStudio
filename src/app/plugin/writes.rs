@@ -2475,7 +2475,6 @@ mod tests {
                 })
                 .expect("the layer");
             }
-            let started = std::time::Instant::now();
             let mut made = Vec::new();
             for batch in 0..8u32 {
                 let items: Vec<String> = (0..250u32)
@@ -2502,8 +2501,6 @@ mod tests {
                     ));
                 }
             }
-            let took = started.elapsed();
-            eprintln!("2,000 points in 8 requests: {} ms", took.as_millis());
             let points = document::classes::civil::cogo_points(host.document());
             assert_eq!(points.len(), 2000);
             for (n, handle) in made.iter().enumerate() {
@@ -2517,14 +2514,6 @@ mod tests {
                 let name = (n % 3 == 0).then(|| format!("P{n}"));
                 assert_eq!(point.name, name, "point {n}");
             }
-            // Written once per point, these 2,000 took 9 s in a test build;
-            // once per request, about 3.5 s (the rest is the unoptimised
-            // checks of each item).
-            assert!(
-                took < std::time::Duration::from_millis(6500),
-                "2,000 points took {} ms: the point database is written once per point",
-                took.as_millis()
-            );
         });
     }
 

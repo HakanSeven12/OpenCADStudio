@@ -528,6 +528,7 @@ fn desktop_metric_twins(key: &str) -> Option<&'static [&'static str]> {
 
 /// Whether a font file of [`desktop_metric_twins`] (already lower-cased, as a
 /// drawing names it) holds the bold and the italic face of its family.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 fn file_style(file_lower: &str) -> (bool, bool) {
     match normalize_family_key(file_lower) {
         "arialbd" | "arialnb" | "timesbd" | "courbd" | "calibrib" | "cambriab" | "tahomabd"
@@ -739,7 +740,7 @@ fn canonical_family_name_uncached(family: &str) -> Option<String> {
             .to_string();
             // The file of a bold or italic face (`arialbd.ttf`) asks for that
             // face of the stand-in too.
-            let (bold, italic) = file_face_style(normalized);
+            let (bold, italic) = file_style(normalized);
             return Some(styled_family(&drawn, bold, italic).unwrap_or(drawn));
         }
     }
@@ -774,23 +775,6 @@ fn canonical_family_name_uncached(family: &str) -> Option<String> {
     }
 
     None
-}
-
-/// Whether the file name stem `key` (lower case) of a common Windows font is
-/// that of its bold and its italic face.
-#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-fn file_face_style(key: &str) -> (bool, bool) {
-    match key {
-        "arialbd" | "arialnb" | "timesbd" | "courbd" | "calibrib" | "cambriab" | "tahomabd"
-        | "verdanab" | "segoeuib" | "georgiab" | "gothicb" => (true, false),
-        "ariali" | "arialni" | "timesi" | "couri" | "calibrii" | "cambriai" | "verdanai" => {
-            (false, true)
-        }
-        "arialbi" | "arialnbi" | "timesbi" | "courbi" | "calibriz" | "cambriaz" | "verdanaz" => {
-            (true, true)
-        }
-        _ => (false, false),
-    }
 }
 
 /// A common font that free fonts copy the advance widths of, so that they can
@@ -1161,12 +1145,7 @@ pub fn family_for_reference(reference: &str) -> Option<String> {
     // The file name is exact; the family lookup ends in a prefix/subset match
     // that a longer file name loses to (`ISOCPEUI.TTF` would take `ISOCP`), so
     // an installed face file answers first.
-    family_for_file(reference).or_else(|| {
-        // The file of a bold or italic face asks a stand-in for that face too.
-        let family = canonical_family_name(reference)?;
-        let (bold, italic) = file_style(&reference.to_lowercase());
-        styled_family(&family, bold, italic).or(Some(family))
-    })
+    family_for_file(reference).or_else(|| canonical_family_name(reference))
 }
 
 /// Whether a face's OS/2 table lists a Japanese, Chinese or Korean code page

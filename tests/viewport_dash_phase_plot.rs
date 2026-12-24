@@ -46,7 +46,7 @@ fn dashes(mut entity: EntityType) -> Vec<[f64; 4]> {
     model
         .iter()
         .filter(|wire| wire.pattern_length() > 0.0)
-        .flat_map(|wire| dash_runs(wire, 200.0, 1.0).expect("dashes"))
+        .flat_map(|wire| dash_runs(wire, 200.0, 1.0, 0.0, None).expect("dashes"))
         .map(|run| {
             let (a, b) = (run[0], run[run.len() - 1]);
             [a.x, a.y, b.x, b.y]

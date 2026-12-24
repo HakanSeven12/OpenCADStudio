@@ -1648,7 +1648,7 @@ mod tests {
             ..Default::default()
         };
         let mut line = String::new();
-        emit_wire(&mut line, &wire, 0.0, 0.0, None, options, &map);
+        emit_wire(&mut line, &wire, 0.0, 0.0, None, options, &map, None);
         assert!(line.contains("stroke=\"#ff0000\""), "{line}");
         assert_eq!(line.matches("opacity=\"0.4\"").count(), 1, "{line}");
         let mut fill = String::new();

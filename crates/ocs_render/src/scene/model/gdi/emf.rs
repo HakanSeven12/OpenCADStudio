@@ -161,6 +161,35 @@ impl Player {
     }
 }
 
+/// The device-space box the picture fills (left, top, right, bottom): the
+/// header's frame, which is what a player fits into the place of the
+/// picture. The header's bounds only enclose the ink, and their right and
+/// bottom are the last pixels of it, so a border there fell off the edge.
+/// They stand in where the header states no usable frame.
+fn picture_box(data: &[u8]) -> [f32; 4] {
+    let int = |at: usize| f64::from(i32_at(data, at));
+    let bounds = [8, 12, 16, 20].map(|at| int(at) as f32);
+    let frame = [24, 28, 32, 36].map(int); // in 0.01 mm
+    // The device's size in 0.01 mm, exact where the header has it in µm.
+    let micro = u32_at(data, 4) >= 108 && data.len() >= 108 && int(100) > 0.0 && int(104) > 0.0;
+    let (across, down) = if micro {
+        (int(100) / 10.0, int(104) / 10.0)
+    } else {
+        (int(80) * 100.0, int(84) * 100.0)
+    };
+    let (kx, ky) = (int(72) / across, int(76) / down);
+    let usable = across > 0.0
+        && down > 0.0
+        && kx > 0.0
+        && ky > 0.0
+        && frame[2] > frame[0]
+        && frame[3] > frame[1];
+    if !usable {
+        return bounds;
+    }
+    [frame[0] * kx, frame[1] * ky, frame[2] * kx, frame[3] * ky].map(|v| v as f32)
+}
+
 pub fn render(data: &[u8], target: Target) -> Option<Rendered> {
     render_lined(data, target, 1.0)
 }
@@ -170,16 +199,11 @@ pub fn render_lined(data: &[u8], target: Target, hair: f32) -> Option<Rendered> 
     if data.len() < 88 || u32_at(data, 0) != 1 || &data[40..44] != b" EMF" {
         return None;
     }
-    // Header bounds: the device-space box the picture occupies, plus device metrics
-    // used by fixed physical mapping modes (MM_LOMETRIC..MM_TWIPS).
-    let (bl, bt, br, bb) = (
-        i32_at(data, 8) as f32,
-        i32_at(data, 12) as f32,
-        i32_at(data, 16) as f32,
-        i32_at(data, 20) as f32,
-    );
+    // The device metrics, used by the fixed physical mapping modes
+    // (MM_LOMETRIC..MM_TWIPS).
     let (dev_x, dev_y) = (i32_at(data, 72) as f32, i32_at(data, 76) as f32);
     let (mm_x, mm_y) = (i32_at(data, 80) as f32, i32_at(data, 84) as f32);
+    let [bl, bt, br, bb] = picture_box(data);
     let super::Frame {
         mut canvas,
         dev_scale,
@@ -1155,5 +1179,81 @@ mod font_style_tests {
             ink(&through, 30..60) > ink(&plain, 30..60),
             "a line through the text"
         );
+    }
+}
+
+#[cfg(test)]
+mod picture_box_tests {
+    use super::polypoly_size_tests::{emf_with, record};
+    use super::render;
+    use crate::scene::model::gdi::{Rendered, Target};
+
+    /// A frame drawn along the first and last pixels of a 100×50 device,
+    /// 200 µm a pixel, in a header with the given frame (0.01 mm).
+    fn bordered(frame: [i32; 4], micrometres: bool) -> Rendered {
+        let point = |ty: u32, x: i32, y: i32| {
+            let mut body = x.to_le_bytes().to_vec();
+            body.extend_from_slice(&y.to_le_bytes());
+            record(ty, &body)
+        };
+        let mut emf = emf_with(&[
+            point(27, 0, 0),
+            point(54, 99, 0),
+            point(54, 99, 49),
+            point(54, 0, 49),
+            point(54, 0, 0),
+        ]);
+        let mut put = |at: usize, v: i32| emf[at..at + 4].copy_from_slice(&v.to_le_bytes());
+        for (i, v) in [0, 0, 99, 49].into_iter().chain(frame).enumerate() {
+            put(8 + i * 4, v); // rclBounds, rclFrame
+        }
+        for (i, v) in [100, 50, 20, 10].into_iter().enumerate() {
+            put(72 + i * 4, v); // szlDevice, szlMillimeters
+        }
+        if micrometres {
+            // The whole millimetres are rounded: the micrometres count.
+            put(4, 108);
+            put(80, 19);
+            put(84, 9);
+            let rest = [0i32, 0, 0, 20_000, 10_000].map(i32::to_le_bytes).concat();
+            emf.splice(88..88, rest);
+        }
+        let target = Target {
+            long_side: 400,
+            region: None,
+        };
+        render(&emf, target).expect("renders")
+    }
+
+    fn dark(r: &Rendered, x: u32, y: u32) -> bool {
+        r.pixels[((y * r.width + x) * 4) as usize] < 128
+    }
+
+    /// Whether any pixel of a short span across a border is dark.
+    fn border(r: &Rendered, x: std::ops::Range<u32>, y: std::ops::Range<u32>) -> bool {
+        x.into_iter().any(|x| y.clone().any(|y| dark(r, x, y)))
+    }
+
+    #[test]
+    fn the_borders_on_the_last_pixels_show() {
+        for micrometres in [false, true] {
+            let r = bordered([0, 0, 2000, 1000], micrometres);
+            assert_eq!((r.width, r.height), (400, 200));
+            assert!(border(&r, 0..4, 100..101), "left");
+            assert!(border(&r, 200..201, 0..4), "top");
+            assert!(border(&r, 394..400, 100..101), "right");
+            assert!(border(&r, 200..201, 194..200), "bottom");
+        }
+    }
+
+    #[test]
+    fn the_margin_of_a_frame_wider_than_the_ink_stays() {
+        // 50 pixels of margin left and right.
+        let r = bordered([-1000, 0, 3000, 1000], false);
+        assert_eq!((r.width, r.height), (400, 100));
+        assert!(!border(&r, 0..98, 50..51), "the left margin is empty");
+        assert!(border(&r, 98..104, 50..51), "the left border");
+        assert!(border(&r, 294..300, 50..51), "the right border");
+        assert!(!border(&r, 302..400, 50..51), "the right margin is empty");
     }
 }

@@ -236,6 +236,8 @@ fn a_new_drawing_starts_with_a_compatible_default_layout() {
     assert_eq!(ps.plot_type, PlotType::Layout);
     assert_eq!(ps.scale_type, ScaledType::OneToOne);
     assert!(ps.flags.use_standard_scale && ps.flags.print_lineweights);
+    // Shaded viewports plot at the normal resolution, not as a draft.
+    assert_eq!(ps.shade_plot_resolution, document::objects::ShadePlotResolutionLevel::Normal);
     // The sheet on screen is the landscape A4 the rotation describes.
     let ((x0, y0), (x1, y1)) = app.tabs[app.active_tab].scene.paper_limits().unwrap();
     assert_eq!((x1 - x0, y1 - y0), (297.0, 210.0));
@@ -244,6 +246,7 @@ fn a_new_drawing_starts_with_a_compatible_default_layout() {
     let _ = app.on_plot_dialog_open();
     assert_eq!(app.plot_ui.plot_dialog.orientation, "Landscape");
     assert!(!app.plot_ui.plot_dialog.upside_down);
+    assert_eq!(app.plot_ui.plot_dialog.quality, "Normal");
 }
 
 #[test]

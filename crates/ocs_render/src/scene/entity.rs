@@ -4518,6 +4518,11 @@ impl Scene {
                     crate::scene::apply_default_page_setup(l, "");
                     self.layout_setup.unopened_layouts.insert(l.name.clone());
                 }
+                // The Model tab plots shaded views at normal quality too.
+                document::objects::ObjectType::Layout(l) => {
+                    l.shade_plot_resolution =
+                        document::objects::ShadePlotResolutionLevel::Normal.to_code();
+                }
                 // The codec's Standard multileader style is sized in inches;
                 // the metric template's is in millimetres. Left as-is, a new
                 // leader's arrow and landing were a fraction of a millimetre,

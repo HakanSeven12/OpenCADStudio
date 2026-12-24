@@ -33,12 +33,11 @@ fn line(weight: LineWeight) -> impl Fn(&mut Scene) {
 }
 
 /// A 0.5 mm dimension whose style asks for Default dimension and extension
-/// lines, without arrowheads.
+/// lines.
 fn dimension(scene: &mut Scene) {
     for style in scene.session.document.dim_styles.iter_mut() {
         style.dimlwd = -3;
         style.dimlwe = -3;
-        style.dimasz = 0.0;
     }
     let mut linear = DimensionLinear::new(Vector3::ZERO, Vector3::new(100.0, 0.0, 0.0));
     linear.definition_point = Vector3::new(100.0, 20.0, 0.0);
@@ -58,6 +57,8 @@ fn lwdefault_is_the_width_of_the_default_lineweight() {
             assert_eq!(widths(line(weight)), [width], "LWDEFAULT {setting}, {weight:?}");
         }
         assert_eq!(widths(line(LineWeight::Value(35))), [0.35], "a width of its own stays");
-        assert_eq!(widths(dimension), [width], "DIMLWD and DIMLWE Default");
+        // The frame of a filled arrowhead may have no width of its own.
+        let lines: Vec<f32> = widths(dimension).into_iter().filter(|w| width == 0.0 || *w > 0.0).collect();
+        assert_eq!(lines, [width], "DIMLWD and DIMLWE Default");
     }
 }

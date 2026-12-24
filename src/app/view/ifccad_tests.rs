@@ -2,18 +2,53 @@ use super::*;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::app::{SaveContinuation, SavePurpose};
 use iced::Task;
-use crate::ui::messages::SaveWarningMsg;
+use crate::ui::messages::{SaveMsg, SaveWarningMsg};
 
 #[test]
-fn ifccad_format_label_prefers_ifccad_and_keeps_legacy_selection() {
+fn ifccad_and_ifcx_are_file_types_of_their_own() {
     let options = crate::io::save_format_options();
-    assert!(options.contains(&"IFCCAD".to_string()));
-    assert!(!options.contains(&"IFCX".to_string()));
-    for label in ["IFCCAD", "IFCX", "ifccad"] {
-        assert_eq!(crate::io::parse_save_format(label).0, "ifccad");
-        assert_eq!(crate::io::canonical_save_format(label), "IFCCAD");
+    for (name, extension) in [("IFCCAD", "ifccad"), ("IFCX", "ifcx")] {
+        assert!(options.contains(&name.to_string()));
+        assert_eq!(crate::io::parse_save_format(name).0, extension);
+        assert_eq!(crate::io::canonical_save_format(extension), name);
+        assert_eq!(crate::io::save_format_label(name), format!("{name} (.{extension})"));
     }
-    assert_eq!(document::Format::name(&document::Ifccad), "IFCCAD");
+}
+
+/// The name typed in the desktop's dialog says the format, whatever the list
+/// says and whatever that dialog puts behind it.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_typed_ifcx_name_is_kept_and_written_as_text() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("nieuw.ifcx");
+    for listed in ["DWG 2018", "IFCCAD", "IFCX"] {
+        let _ = std::fs::remove_file(&path);
+        let mut app = OpenCADStudio::new_for_test();
+        let preview = app.open_save_dialog_window(0);
+        app.drive_headless_task(preview).unwrap();
+        let preview = app.update(Message::Save(SaveMsg::DialogFormatChanged(listed.into())));
+        app.drive_headless_task(preview).unwrap();
+        let _ = app.update(Message::Save(SaveMsg::DialogConfirm));
+        let (extension, _) = crate::io::parse_save_format(listed);
+        let picked = if extension == "ifcx" { path.clone() } else { folder.path().join(format!("nieuw.ifcx.{extension}")) };
+        let save = app.on_save_dialog_path_picked(Some(picked.clone()));
+        app.drive_headless_task(save).unwrap();
+        assert_eq!(app.active_modal, None, "{listed}");
+        assert_eq!(app.tabs[0].current_path.as_ref(), Some(&path), "{listed}");
+        assert_eq!(std::fs::read(&path).unwrap().first(), Some(&b'{'), "{listed}");
+        assert!(picked == path || !picked.exists(), "{listed}");
+    }
+
+    let mut app = OpenCADStudio::new_for_test();
+    let before = std::fs::read(&path).unwrap();
+    app.save_dialog.save_dialog_format = "DWG 2018".into();
+    app.save_dialog.save_dialog_filename = "Drawing1.dwg".into();
+    let _ = app.on_save_dialog_path_picked(Some(folder.path().join("nieuw.ifcx.dwg")));
+    assert_eq!(app.tabs[0].current_path, None, "the desktop did not ask about replacing nieuw.ifcx");
+    assert_eq!(app.save_dialog.save_dialog_filename, "nieuw.ifcx");
+    assert_eq!(app.save_dialog.save_dialog_format, "IFCX");
+    assert_eq!(std::fs::read(&path).unwrap(), before);
 }
 
 #[cfg(not(target_arch = "wasm32"))]

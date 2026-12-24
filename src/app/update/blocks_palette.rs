@@ -84,12 +84,6 @@ fn file_stem(path: &Path) -> String {
         .unwrap_or_else(|| "Block".to_string())
 }
 
-fn is_drawing(path: &Path) -> bool {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| e.eq_ignore_ascii_case("dwg") || e.eq_ignore_ascii_case("dxf"))
-}
-
 impl OpenCADStudio {
     /// Where the Libraries tab's Browse buttons start: the library the path
     /// box shows (the folder of a library drawing), else the folder on show,
@@ -136,8 +130,8 @@ impl OpenCADStudio {
                     async {
                         crate::io::pick_and_parse_web(
                             crate::t!("Select Drawing to Insert as Block").as_ref(),
-                            crate::t!("DWG/DXF Files").as_ref(),
-                            &["dwg", "dxf", "DWG", "DXF"],
+                            crate::t!("CAD Files").as_ref(),
+                            &ocs_save::drawing_extensions(&[]),
                         )
                         .await
                         .and_then(|picked| picked.ok_or_else(|| "Cancelled".to_string()))
@@ -172,8 +166,8 @@ impl OpenCADStudio {
                         let handle = crate::sys::FileDialog::new()
                             .set_title(crate::t!("Select Drawing to Insert as Block").as_ref())
                             .add_filter(
-                                crate::t!("DWG/DXF Files").as_ref(),
-                                &["dwg", "dxf", "DWG", "DXF"],
+                                crate::t!("CAD Files").as_ref(),
+                                &ocs_save::drawing_extensions(&[]),
                             )
                             .pick_file()
                             .await;
@@ -209,8 +203,8 @@ impl OpenCADStudio {
                         match dialog
                             .set_title(crate::t!("Select a Drawing to List Its Blocks").as_ref())
                             .add_filter(
-                                crate::t!("DWG/DXF Files").as_ref(),
-                                &["dwg", "dxf", "DWG", "DXF"],
+                                crate::t!("CAD Files").as_ref(),
+                                &ocs_save::drawing_extensions(&[]),
                             )
                             .pick_file()
                             .await
@@ -376,7 +370,7 @@ impl OpenCADStudio {
         self.block_dialogs.library_read_ticket =
             self.block_dialogs.library_read_ticket.wrapping_add(1);
         let ticket = self.block_dialogs.library_read_ticket;
-        if is_drawing(&dir) && dir.is_file() {
+        if ocs_save::is_drawing_path(&dir) && dir.is_file() {
             let work_dir = dir.clone();
             return super::file::background_task(
                 crate::t!("Libraries"),
@@ -424,7 +418,7 @@ impl OpenCADStudio {
                         thumb: None,
                         block: None,
                     })
-                } else if is_drawing(&path) {
+                } else if ocs_save::is_drawing_path(&path) {
                     // The thumbnail is read in the background.
                     Some(LibraryEntry {
                         path,

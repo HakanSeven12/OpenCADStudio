@@ -1198,13 +1198,6 @@ fn collect_records(
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn is_drawing_file(path: &Path) -> bool {
-    path.extension()
-        .and_then(|value| value.to_str())
-        .is_some_and(|value| value.eq_ignore_ascii_case("dwg") || value.eq_ignore_ascii_case("dxf"))
-}
-
-#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn collect_drawing_paths(
     path: &Path,
     recursive: bool,
@@ -1212,7 +1205,7 @@ pub(super) fn collect_drawing_paths(
 ) -> Result<(), String> {
     check_server(path)?;
     if path.is_file() {
-        if is_drawing_file(path) {
+        if ocs_save::is_drawing_path(path) {
             out.push(path.to_path_buf());
         }
         return Ok(());
@@ -1225,7 +1218,7 @@ pub(super) fn collect_drawing_paths(
     for entry in std::fs::read_dir(path).map_err(|error| error.to_string())? {
         let entry = entry.map_err(|error| error.to_string())?;
         let child = entry.path();
-        if child.is_file() && is_drawing_file(&child) {
+        if child.is_file() && ocs_save::is_drawing_path(&child) {
             out.push(child);
         } else if recursive && child.is_dir() {
             collect_drawing_paths(&child, true, out)?;
@@ -2988,7 +2981,7 @@ impl OpenCADStudio {
                     .set_title(crate::t!("Add Drawings").as_ref())
                     .add_filter(
                         crate::t!("CAD Files").as_ref(),
-                        &["dwg", "dxf", "DWG", "DXF"],
+                        &ocs_save::drawing_extensions(&[]),
                     )
                     .add_filter(crate::t!("All Files").as_ref(), &["*"])
                     .pick_files()
@@ -3015,7 +3008,7 @@ impl OpenCADStudio {
                     .set_title(crate::t!("Add Drawings").as_ref())
                     .add_filter(
                         crate::t!("CAD Files").as_ref(),
-                        &["dwg", "dxf", "DWG", "DXF"],
+                        &ocs_save::drawing_extensions(&[]),
                     )
                     .add_filter(crate::t!("All Files").as_ref(), &["*"])
                     .pick_files()

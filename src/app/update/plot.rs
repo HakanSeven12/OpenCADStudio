@@ -550,7 +550,7 @@ impl OpenCADStudio {
                         .set_title(crate::t!("Select Drawing to Import Page Setups From").as_ref())
                         .add_filter(
                             crate::t!("Drawings and templates").as_ref(),
-                            &["dwg", "dxf", "dwt", "DWG", "DXF", "DWT"],
+                            &ocs_save::drawing_extensions(&["dwt"]),
                         )
                         .pick_file()
                         .await;

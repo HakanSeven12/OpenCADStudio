@@ -168,7 +168,7 @@ impl OpenCADStudio {
                     crate::sys::file_dialog()
                         .add_filter(
                             crate::t!("Drawing Template (*.dwt)").as_ref(),
-                            &["dwt", "DWT", "dwg", "DWG", "dxf", "DXF"],
+                            &ocs_save::drawing_extensions(&["dwt"]),
                         )
                         .pick_file()
                         .await

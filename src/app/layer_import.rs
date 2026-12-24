@@ -405,7 +405,7 @@ fn pick() -> Task<Message> {
                 crate::io::pick_and_parse_web(
                     crate::t!("Import layers").as_ref(),
                     crate::t!("Drawings and standards").as_ref(),
-                    &["dwg", "dws", "dwt", "dxf", "DWG", "DWS", "DWT", "DXF"],
+                    &ocs_save::drawing_extensions(&["dws", "dwt"]),
                 )
                 .await
                 .map(|picked| picked.map(|(name, document)| (name, Box::new(document))))

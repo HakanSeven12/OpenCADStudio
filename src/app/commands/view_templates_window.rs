@@ -327,7 +327,7 @@ fn pick_import(number: i64) -> Task<Message> {
                 crate::io::pick_and_parse_web(
                     crate::t!("Import view templates").as_ref(),
                     crate::t!("Drawings and standards").as_ref(),
-                    &["dwg", "dws", "dwt", "dxf", "DWG", "DWS", "DWT", "DXF"],
+                    &ocs_save::drawing_extensions(&["dws", "dwt"]),
                 )
                 .await
                 .map(|picked| picked.map(|(name, doc)| (name, Arc::new(Import::read(&doc)))))

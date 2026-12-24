@@ -610,8 +610,7 @@ impl DashWblockCommand {
 /// The output path -WBLOCK writes: `.dwg` is added when no extension is given.
 pub fn wblock_output_path(text: &str) -> String {
     let path = text.trim().trim_matches('"').to_string();
-    let lower = path.to_ascii_lowercase();
-    if lower.ends_with(".dwg") || lower.ends_with(".dxf") {
+    if ocs_save::is_drawing_path(std::path::Path::new(&path)) {
         path
     } else {
         format!("{path}.dwg")

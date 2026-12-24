@@ -948,7 +948,7 @@ pub fn take_pdf_import_pick() -> Option<std::path::PathBuf> {
 
 /// A file type of [`pick_file_with_filter`]: its label and extensions
 /// (`"*"` for every file).
-pub type FileFilter = (String, &'static [&'static str]);
+pub type FileFilter = (String, Vec<String>);
 
 /// Open-file dialog that starts on file type `index` (1-based) and returns the
 /// picked path with the file type the dialog was left on.

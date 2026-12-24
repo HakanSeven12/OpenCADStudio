@@ -1178,7 +1178,7 @@ impl OpenCADStudio {
                     return Task::perform(
                         async {
                             crate::sys::FileDialog::new()
-                                .add_filter("Drawing", &["dwg", "dxf"])
+                                .add_filter("Drawing", &ocs_save::drawing_extensions(&[]))
                                 .pick_file()
                                 .await
                                 .map(|h| crate::sys::handle_path(&h))

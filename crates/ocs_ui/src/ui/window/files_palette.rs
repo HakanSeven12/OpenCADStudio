@@ -89,12 +89,7 @@ pub enum FileAction {
     Reveal,
 }
 
-/// A drawing the palette lists (DWG, DXF).
-pub fn is_drawing(path: &Path) -> bool {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| e.eq_ignore_ascii_case("dwg") || e.eq_ignore_ascii_case("dxf"))
-}
+pub use crate::io::is_drawing_path as is_drawing;
 
 /// The sub-folders of `dir`, then its drawings, each sorted by name without
 /// regard to case; hidden entries (a leading dot) are left out.

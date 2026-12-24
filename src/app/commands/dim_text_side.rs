@@ -6,6 +6,7 @@ use document::entities::AttachmentPointType;
 use document::{EntityType, Handle};
 use iced::Task;
 
+use crate::app::command_driver::dim_edit::displayed_dimension;
 use crate::app::{Message, OpenCADStudio};
 use crate::command::result::DocumentEdit;
 use crate::command::CmdResult;
@@ -25,7 +26,8 @@ fn start_dim_text_side(app: &mut OpenCADStudio, command_text: &str, i: usize) ->
         return Some(Task::none());
     };
     // Only a linear or aligned dimension has a left and a right.
-    let Some(place) = justified_text_position(doc, dimension, side) else {
+    let shown = displayed_dimension(&app.tabs[i].scene, handle);
+    let Some(place) = shown.and_then(|shown| justified_text_position(doc, &shown, side)) else {
         return Some(Task::none());
     };
     let mut entity = EntityType::Dimension(dimension.clone());
@@ -100,5 +102,36 @@ mod tests {
             let at = placed(linear(from, to, [-20.0, to[1]], up), "L");
             assert!(0.0 < at.y && at.y < 40.0, "{at:?}");
         }
+    }
+
+    /// An annotative dimension whose line stands elsewhere at the displayed
+    /// scale: placing the text leaves the line there (#5796).
+    #[test]
+    fn placing_the_text_leaves_the_line_the_scale_keeps() {
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        let dimension = linear([0.0, 0.0], [100.0, 0.0], [100.0, 20.0], 0.0);
+        let handle = app.tabs[i].scene.add_entity(EntityType::Dimension(Box::new(dimension)));
+        let doc = &mut app.tabs[i].scene.session.document;
+        let name = doc.header.current_annotation_scale.clone();
+        let scale = crate::entities::annotative::ensure_scale_object(doc, &document::objects::Scale::new(&name, 1.0, 1.0));
+        crate::entities::annotative::create_annotation_context(doc, handle, scale);
+        // The object's own line moves away from the one its scale keeps.
+        if let Some(EntityType::Dimension(dimension)) = doc.get_entity_mut(handle) {
+            if let Dimension::Linear(d) = &mut **dimension {
+                d.definition_point.y = 50.0;
+                d.base.definition_point.y = 50.0;
+            }
+        }
+        let _ = app.dispatch_command("DIMTEDIT");
+        let _ = app.feed_command(StepInput::EntityPick(handle, glam::DVec3::ZERO));
+        let _ = app.feed_command(StepInput::Text("L".to_string()));
+        let Some(Dimension::Linear(shown)) = displayed_dimension(&app.tabs[i].scene, handle) else {
+            panic!("expected the linear dimension");
+        };
+        assert_eq!(shown.definition_point.y, 20.0);
+        let text = shown.base.text_middle_point;
+        assert!(shown.base.text_user_positioned && text.x < 40.0 && (text.y - 20.0).abs() < 10.0, "{text:?}");
     }
 }

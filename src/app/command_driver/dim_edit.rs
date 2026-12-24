@@ -885,7 +885,7 @@ fn apply_dim_distribute(
 
 /// The dimension as it is drawn: an annotative one keeps a dimension line and
 /// a text place of its own for each of its scales.
-fn displayed_dimension(scene: &crate::scene::Scene, handle: Handle) -> Option<document::entities::Dimension> {
+pub(crate) fn displayed_dimension(scene: &crate::scene::Scene, handle: Handle) -> Option<document::entities::Dimension> {
     let doc = &scene.session.document;
     let entity = doc.get_entity(handle)?;
     let scale = scene.drawn_annotation_scale_handle(handle);
@@ -1142,7 +1142,7 @@ mod dimspace_tests {
             .map(|e| e.common().handle)
             .collect();
         let name = doc.header.current_annotation_scale.clone();
-        let scale = crate::entities::annotative::scale_handle_by_name(doc, &name).expect("the current scale");
+        let scale = crate::entities::annotative::ensure_scale_object(doc, &document::objects::Scale::new(&name, 1.0, 1.0));
         for handle in &handles {
             crate::entities::annotative::create_annotation_context(doc, *handle, scale);
         }

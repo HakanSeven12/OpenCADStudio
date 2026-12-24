@@ -105,6 +105,17 @@ impl Scene {
         )
     }
 
+    /// [`Self::sync_displayed_annotation_context`] for a dimension edited
+    /// from `before`: only what the edit changed goes to the displayed scale.
+    pub fn sync_displayed_dimension_edit(
+        &mut self,
+        handle: Handle,
+        before: &document::entities::Dimension,
+    ) -> bool {
+        let scale = self.drawn_annotation_scale_handle(handle);
+        crate::scene::annotative::sync_dimension_edit(&mut self.session.document, handle, scale, before)
+    }
+
     /// Invalidate a dimension's baked block inside an edit.
     ///
     /// Only the reference goes: the old picture stays a block of its own,

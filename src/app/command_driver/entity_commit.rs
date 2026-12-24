@@ -1220,7 +1220,10 @@ impl OpenCADStudio {
         }
         let label = self.history_label_from_active_cmd(i, "EDIT");
         self.push_undo_snapshot(i, label);
-        let is_dimension = matches!(entity, document::EntityType::Dimension(_));
+        let dimension_before = match self.tabs[i].scene.session.document.get_entity(handle) {
+            Some(document::EntityType::Dimension(before)) => Some(before.clone()),
+            _ => None,
+        };
         // The updated object's xdata applications must be registered, as
         // for a new object.
         let apps: Vec<String> = entity
@@ -1235,11 +1238,11 @@ impl OpenCADStudio {
         }
         if let Some(current) = self.tabs[i].scene.session.document.get_entity_mut(handle) {
             *current = entity;
-            if is_dimension {
+            if let Some(before) = dimension_before {
                 self.tabs[i].scene.invalidate_dim_block_recorded(handle);
                 // An annotative dimension is drawn from the place its scale
                 // keeps, not from the object's own (#5796).
-                self.tabs[i].scene.sync_displayed_annotation_context(handle);
+                self.tabs[i].scene.sync_displayed_dimension_edit(handle, &before);
             }
             self.tabs[i]
                 .scene

@@ -452,7 +452,12 @@ pub fn view_window<'a>(
 
     // Changes show at once but are committed by OK / Apply; Cancel and the
     // window's × put them back without asking.
-    let ok = pl::primary_button(crate::t!("OK"), Some(Message::Options(OptionsMsg::Ok)));
+    let ok = pl::primary_button(
+        crate::t!("OK"),
+        Some(crate::ui::style::form::on_enter(Message::Options(
+            OptionsMsg::Ok,
+        ))),
+    );
     let apply = pl::secondary_button(
         crate::t!("Apply"),
         dirty.then_some(Message::Options(OptionsMsg::Apply)),

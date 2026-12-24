@@ -599,7 +599,11 @@ fn footer<'a>(help: &'static str, cancel: Message, ok: Option<Message>) -> Eleme
         button(text("?").size(12)).on_press(msg(SurfaceDialogMsg::Help(help))).style(button_style(false)).padding([5, 11]),
         Space::new().width(Fill),
         dialog_button(t!("Cancel"), cancel, false),
-        crate::ui::style::form::dialog_button_styled_opt(t!("OK"), ok, button::primary),
+        crate::ui::style::form::dialog_button_styled_opt(
+            t!("OK"),
+            crate::ui::style::form::on_enter_maybe(ok),
+            button::primary
+        ),
     ]
     .spacing(6)
     .align_y(iced::Center)
@@ -1210,7 +1214,13 @@ pub fn view_corridor<'a>(state: &'a CorridorSurfacesWindow, sizing: crate::ui::m
         small(t!("The surfaces are copied without a link to the corridor.").into_owned()).style(muted_style),
         Space::new().width(Fill),
         dialog_button(t!("Cancel"), Message::CloseModal, false),
-        crate::ui::style::form::dialog_button_styled_opt(crate::tf!("Create {} Surfaces", picked), (picked > 0).then(|| msg(SurfaceDialogMsg::CorridorOk)), button::primary),
+        crate::ui::style::form::dialog_button_styled_opt(
+            crate::tf!("Create {} Surfaces", picked),
+            crate::ui::style::form::on_enter_maybe(
+                (picked > 0).then(|| msg(SurfaceDialogMsg::CorridorOk))
+            ),
+            button::primary
+        ),
     ]
     .spacing(8)
     .align_y(iced::Center);

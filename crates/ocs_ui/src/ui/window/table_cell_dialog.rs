@@ -215,7 +215,9 @@ fn footer<'a>() -> Element<'a, Message> {
         ),
         dialog_button_styled_opt(
             crate::t!("OK"),
-            Some(msg(TableCellDialogMsg::Ok)),
+            Some(crate::ui::style::form::on_enter(msg(
+                TableCellDialogMsg::Ok
+            ))),
             button::primary
         ),
     ]
@@ -826,7 +828,9 @@ pub fn view_warning<'a>(
             ),
             dialog_button_styled_opt(
                 std::borrow::Cow::Owned(crate::tr!("table-cells", "warning-ok")),
-                Some(msg(TableCellDialogMsg::WarnOk)),
+                Some(crate::ui::style::form::on_enter(msg(
+                    TableCellDialogMsg::WarnOk
+                ))),
                 iced::widget::button::primary
             ),
         ]

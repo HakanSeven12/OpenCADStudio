@@ -429,11 +429,23 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
     if let Some(e) = problem {
         page = page.push(text(e).size(11).style(text::danger).width(fixed(360.0)));
     }
-    page.push(row![dialog_button(t!("Close"), Message::CloseModal, false), dialog_button_styled_opt(t!("Apply"), (open && state.changed()).then(|| msg(M::Apply)), button::primary)].spacing(8))
-        .padding(12)
-        .width(sizing.width)
-        .height(sizing.height)
-        .into()
+    page.push(
+        row![
+            dialog_button(t!("Close"), Message::CloseModal, false),
+            dialog_button_styled_opt(
+                t!("Apply"),
+                crate::ui::style::form::on_enter_maybe(
+                    (open && state.changed()).then(|| msg(M::Apply))
+                ),
+                button::primary
+            )
+        ]
+        .spacing(8),
+    )
+    .padding(12)
+    .width(sizing.width)
+    .height(sizing.height)
+    .into()
 }
 
 #[cfg(test)]

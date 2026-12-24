@@ -754,7 +754,7 @@ pub fn view(state: &IfcPlanDialog, sizing: crate::ui::modal::ModalSizing) -> Ele
                     } else {
                         crate::tr!("common", "import")
                     },
-                    ready.then(|| msg(IfcPlanMsg::Import)),
+                    crate::ui::style::form::on_enter_maybe(ready.then(|| msg(IfcPlanMsg::Import))),
                     button::primary
                 )
             ]

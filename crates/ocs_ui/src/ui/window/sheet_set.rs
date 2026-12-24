@@ -1496,7 +1496,9 @@ fn wizard_view<'a>(w: &'a Wizard) -> Element<'a, Message> {
         .padding([6, 14]);
     let next: Element<'a, Message> = match next_step {
         Some(s) => button(text(t!("Next").into_owned()).size(crate::ui::style::text::UI_LARGE))
-            .on_press(msg(SheetSetMsg::Wizard(WizardMsg::Step(s))))
+            .on_press(crate::ui::style::form::on_enter(msg(SheetSetMsg::Wizard(
+                WizardMsg::Step(s),
+            ))))
             .style(button_style(true))
             .padding([6, 14])
             .into(),
@@ -1672,7 +1674,13 @@ fn properties_view<'a>(p: &'a Properties) -> Element<'a, Message> {
                                     msg(SheetSetMsg::AddCustomCancel),
                                     false
                                 ),
-                                dialog_button(t!("OK"), msg(SheetSetMsg::AddCustomOk), true),
+                                dialog_button(
+                                    t!("OK"),
+                                    crate::ui::style::form::on_enter_first(msg(
+                                        SheetSetMsg::AddCustomOk
+                                    )),
+                                    true
+                                ),
                             ]
                             .spacing(6),
                         ]

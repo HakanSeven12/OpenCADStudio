@@ -842,7 +842,7 @@ pub fn view_window<'a>(
         Space::new().width(Fill),
         dialog_button_styled_opt(
             find_label,
-            has_search.then_some(msg(FindMsg::Find)),
+            crate::ui::style::form::on_enter_maybe(has_search.then_some(msg(FindMsg::Find))),
             button::primary,
         ),
         dialog_button_styled_opt(

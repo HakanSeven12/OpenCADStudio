@@ -659,7 +659,11 @@ pub(crate) fn window_event_with_context(
                     return None;
                 }
                 keyboard::Key::Named(keyboard::key::Named::Escape) => "ESCAPE",
-                keyboard::Key::Named(keyboard::key::Named::Enter) if status == Status::Ignored => {
+                // Not the repeats of a held key: the Enter that opened a dialog
+                // must not answer it too.
+                keyboard::Key::Named(keyboard::key::Named::Enter)
+                    if status == Status::Ignored && !repeat =>
+                {
                     "ENTER"
                 }
                 // A list's or a grid's arrow keys, with Shift for a list that

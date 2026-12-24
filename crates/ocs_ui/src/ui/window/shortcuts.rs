@@ -446,7 +446,9 @@ pub fn view_window<'a>(
                     .padding([4, 12])
                     .style(button::danger),
                 button(text(t!("Keep editing")).size(12))
-                    .on_press(Message::Shortcut(ShortcutMsg::EditorCloseKeep))
+                    .on_press(crate::ui::style::form::on_enter(Message::Shortcut(
+                        ShortcutMsg::EditorCloseKeep
+                    )))
                     .padding([4, 12])
                     .style(button::secondary),
             ]

@@ -625,9 +625,20 @@ pub fn view_blocks<'a>(state: &'a PointBlocksWindow, sizing: crate::ui::modal::M
                 small(t!("Click rows to select the point groups; the arrows set their draw order.")).style(muted_style),
                 row![
                     Space::new().width(Fill),
-                    button(small(t!("Cancel"))).on_press(msg(PointToolMsg::PickerCancel)).style(button_style(false)).padding([4, 10]),
-                    button(small(t!("Apply"))).on_press(msg(PointToolMsg::PickerApply)).style(button_style(false)).padding([4, 10]),
-                    button(small(t!("OK"))).on_press(msg(PointToolMsg::PickerOk)).style(button_style(true)).padding([4, 10]),
+                    button(small(t!("Cancel")))
+                        .on_press(msg(PointToolMsg::PickerCancel))
+                        .style(button_style(false))
+                        .padding([4, 10]),
+                    button(small(t!("Apply")))
+                        .on_press(msg(PointToolMsg::PickerApply))
+                        .style(button_style(false))
+                        .padding([4, 10]),
+                    button(small(t!("OK")))
+                        .on_press(crate::ui::style::form::on_enter_first(msg(
+                            PointToolMsg::PickerOk
+                        )))
+                        .style(button_style(true))
+                        .padding([4, 10]),
                 ]
                 .spacing(6)
                 .align_y(iced::Center),

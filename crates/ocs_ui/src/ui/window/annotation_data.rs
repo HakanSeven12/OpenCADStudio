@@ -1332,7 +1332,9 @@ pub fn data_link_view(
         );
         let insert = dialog_button_styled_opt(
             t!("Insert Table"),
-            enabled.then_some(Message::DataLink(DataLinkMsg::Insert)),
+            crate::ui::style::form::on_enter_maybe(
+                enabled.then_some(Message::DataLink(DataLinkMsg::Insert)),
+            ),
             button::primary,
         );
         let close = dialog_button(t!("Close"), Message::DataLink(DataLinkMsg::Close), false);
@@ -1365,14 +1367,13 @@ fn wizard_nav(state: &DataExtractionState) -> iced::widget::Row<'_, Message> {
         } else {
             t!("Next")
         },
-        state
-            .error
-            .is_empty()
-            .then_some(if state.page == ExtractionPage::Finish {
+        crate::ui::style::form::on_enter_maybe(state.error.is_empty().then_some(
+            if state.page == ExtractionPage::Finish {
                 Message::DataExtraction(DataExtractionMsg::Finish)
             } else {
                 Message::DataExtraction(DataExtractionMsg::Next)
-            }),
+            },
+        )),
         button::primary,
     );
     row![Space::new().width(Fill), back, cancel, next].spacing(8)

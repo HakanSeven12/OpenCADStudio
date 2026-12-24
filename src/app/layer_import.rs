@@ -715,7 +715,9 @@ mod view {
                 dialog_button(t!("Cancel"), msg(LayerImportMsg::Close), false),
                 dialog_button_styled_opt(
                     t!("Import"),
-                    (ticked > 0).then_some(msg(LayerImportMsg::Import)),
+                    crate::ui::style::form::on_enter_maybe(
+                        (ticked > 0).then_some(msg(LayerImportMsg::Import)),
+                    ),
                     button::primary,
                 ),
             ]

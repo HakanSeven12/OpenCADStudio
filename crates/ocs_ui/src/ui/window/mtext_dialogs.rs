@@ -340,7 +340,7 @@ fn footer<'a>(ok: bool) -> Element<'a, Message> {
         ),
         dialog_button_styled_opt(
             crate::t!("OK"),
-            ok.then(|| msg(MTextDialogMsg::Ok)),
+            crate::ui::style::form::on_enter_maybe(ok.then(|| msg(MTextDialogMsg::Ok))),
             button::primary
         ),
     ]
@@ -755,7 +755,9 @@ pub fn view_find<'a>(
                 text(notice.clone()).size(11),
                 Space::new().width(Fill),
                 button(text(crate::t!("OK")).size(11))
-                    .on_press(msg(M::DismissNotice))
+                    .on_press(crate::ui::style::form::on_enter_first(msg(
+                        M::DismissNotice
+                    )))
                     .style(button_style(true))
                     .padding([4, 14]),
             ]

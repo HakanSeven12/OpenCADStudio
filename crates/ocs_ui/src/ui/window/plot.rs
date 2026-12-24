@@ -1064,7 +1064,7 @@ fn page_setup_import_chooser<'a>(
         .style(btn(true))
         .padding([4, 8]);
     if any {
-        import = import.on_press(msg(PageSetupImportMsg::Apply));
+        import = import.on_press(form::on_enter_first(msg(PageSetupImportMsg::Apply)));
     }
     column![
         text(draft.file.clone()).size(10).style(muted_style),
@@ -1244,7 +1244,9 @@ fn printer_options_editor<'a>(
     if draft.options.is_some() {
         buttons = buttons.push(
             button(text(t!("Apply")).size(11))
-                .on_press(Message::Plot(PlotMsg::Dlg(PlotDlgMsg::PrinterOptionsApply)))
+                .on_press(form::on_enter_first(Message::Plot(PlotMsg::Dlg(
+                    PlotDlgMsg::PrinterOptionsApply,
+                ))))
                 .style(btn(true))
                 .padding([4, 12]),
         );
@@ -1358,7 +1360,7 @@ fn custom_paper_editor<'a>(draft: &'a CustomPaperDraft, width: Length) -> Elemen
                     .style(btn(false))
                     .padding([4, 10]),
                 button(text(t!("Add")).size(11))
-                    .on_press(msg(CustomPaperMsg::Add))
+                    .on_press(form::on_enter_first(msg(CustomPaperMsg::Add)))
                     .style(btn(true))
                     .padding([4, 12]),
             ]
@@ -1473,7 +1475,9 @@ pub fn view_window(
             row![
                 Space::new().width(Length::Fill),
                 button(text(t!("Save")).size(11))
-                    .on_press(Message::Plot(PlotMsg::Dlg(PlotDlgMsg::NameCommit)))
+                    .on_press(form::on_enter_first(Message::Plot(PlotMsg::Dlg(
+                        PlotDlgMsg::NameCommit
+                    ))))
                     .style(btn(true))
                     .padding([4, 8]),
                 button(crate::ui::icons::semantic(crate::ui::icons::CLOSE, 11.0))
@@ -2191,7 +2195,9 @@ pub fn view_window(
         .push(Space::new().width(6));
     toolbar_row = toolbar_row.push(
         button(text(action).size(11))
-            .on_press(Message::Plot(PlotMsg::Dlg(PlotDlgMsg::Commit)))
+            .on_press(form::on_enter(Message::Plot(PlotMsg::Dlg(
+                PlotDlgMsg::Commit,
+            ))))
             .style(btn(true))
             .padding([4, 18]),
     );
@@ -2407,7 +2413,9 @@ pub fn view_preview<'a>(
         ),
         form::dialog_button_styled_opt(
             t!("Plot"),
-            Some(Message::Plot(PlotMsg::Dlg(PlotDlgMsg::PreviewPlot))),
+            Some(form::on_enter(Message::Plot(PlotMsg::Dlg(
+                PlotDlgMsg::PreviewPlot
+            )))),
             button::primary
         ),
     ]

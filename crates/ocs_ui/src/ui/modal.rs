@@ -491,7 +491,7 @@ pub fn discard_guard<'a>(
                     .padding([5, 14])
                     .style(crate::ui::style::form::neutral_button),
                 button(iced::widget::text(crate::t!("Keep editing")).size(12))
-                    .on_press(on_keep)
+                    .on_press(crate::ui::style::form::on_enter(on_keep))
                     .padding([5, 14])
                     .style(crate::ui::style::form::accent_button),
             ]

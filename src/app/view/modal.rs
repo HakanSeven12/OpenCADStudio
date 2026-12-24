@@ -315,6 +315,15 @@ impl OpenCADStudio {
         self.modal_content_for(self.active_modal?, self.modal_frame.modal_resize)
     }
 
+    /// What Enter does in dialog `kind`: the message of its default button, as
+    /// the dialog shows it now.
+    pub(in crate::app) fn dialog_enter_answer(
+        &self,
+        kind: super::super::ModalKind,
+    ) -> Option<Message> {
+        crate::ui::style::form::enter_answer(|| self.modal_content_for(kind, iced::Vector::ZERO))
+    }
+
     /// Dialog `kind`'s content, `ex` past its natural size: the active modal,
     /// an open tool's frame, or a window of its own.
     pub(crate) fn modal_content_for<'s>(
@@ -2941,7 +2950,10 @@ fn save_as_dialog_window(
         Space::new().width(Fill),
         dialog_button_styled_opt(
             t!("Save"),
-            (!preview.pending && preview.error.is_none()).then_some(Message::Save(SaveMsg::DialogConfirm)),
+            crate::ui::style::form::on_enter_maybe(
+                (!preview.pending && preview.error.is_none())
+                    .then_some(Message::Save(SaveMsg::DialogConfirm)),
+            ),
             button::primary,
         ),
         dialog_button(t!("Cancel"), Message::Save(SaveMsg::DialogCancel), button::secondary),
@@ -3001,11 +3013,11 @@ fn unsaved_changes_dialog_window(
                     } else {
                         format!("{} (S)", t!("Save")).into()
                     },
-                    if block_edit {
+                    crate::ui::style::form::on_enter(if block_edit {
                         Message::BlockEdit(BlockEditMsg::ChangesSave)
                     } else {
                         Message::UnsavedDialog(UnsavedDialogMsg::Save)
-                    },
+                    }),
                     crate::ui::style::form::accent_button
                 ),
                 iced::widget::Space::new().width(8),
@@ -3085,7 +3097,7 @@ fn autosave_restore_dialog_window(
         .push(iced::widget::Space::new().height(20));
     let mut buttons = row![dialog_button(
         t!("Restore"),
-        Message::Web(WebMsg::AutosaveRestore),
+        crate::ui::style::form::on_enter(Message::Web(WebMsg::AutosaveRestore)),
         button::primary
     )];
     // Only worth its width once there is a batch to take in one click.
@@ -3148,7 +3160,7 @@ fn file_in_use_dialog_window(
             row![
                 dialog_button(
                     t!("Retry"),
-                    Message::Save(SaveMsg::FileInUseRetry),
+                    crate::ui::style::form::on_enter(Message::Save(SaveMsg::FileInUseRetry)),
                     button::primary
                 ),
                 Space::new().width(8),
@@ -3363,7 +3375,9 @@ fn aec_drop_dialog_window(
             row![
                 dialog_button(
                     t!("Save in source version"),
-                    Message::SaveWarning(SaveWarningMsg::AecDropSameVersion),
+                    crate::ui::style::form::on_enter(Message::SaveWarning(
+                        SaveWarningMsg::AecDropSameVersion
+                    )),
                     button::primary
                 ),
                 iced::widget::Space::new().width(8),
@@ -3475,7 +3489,11 @@ fn gpu_warning_window(
             body,
             Space::new().height(20),
             row![
-                dialog_button(t!("OK"), Message::CloseModal, button::primary),
+                dialog_button(
+                    t!("OK"),
+                    crate::ui::style::form::on_enter(Message::CloseModal),
+                    button::primary
+                ),
                 Space::new().width(8),
                 dialog_button(
                     crate::tr!("gpu", "silence"),

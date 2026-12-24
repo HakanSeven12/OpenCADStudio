@@ -285,8 +285,18 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
                 true => dialog_button(t!("Cancel"), msg(M::Cancel), false),
                 false => dialog_button(t!("Close"), Message::CloseModal, false),
             },
-            dialog_button_styled_opt(t!("Work out"), ready.then_some(msg(M::WorkOut)), button::secondary),
-            dialog_button_styled_opt(t!("Write"), (ready && state.current()).then_some(msg(M::Write)), button::primary),
+            dialog_button_styled_opt(
+                t!("Work out"),
+                ready.then_some(msg(M::WorkOut)),
+                button::secondary
+            ),
+            dialog_button_styled_opt(
+                t!("Write"),
+                crate::ui::style::form::on_enter_maybe(
+                    (ready && state.current()).then_some(msg(M::Write))
+                ),
+                button::primary
+            ),
         ]
         .spacing(8)
         .align_y(iced::Center),

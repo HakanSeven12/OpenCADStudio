@@ -495,7 +495,11 @@ fn footer<'a>(
             .padding([5, 11]),
         Space::new().width(Fill),
         dialog_button(t!("Cancel"), Message::CloseModal, false),
-        dialog_button_styled_opt(action, ok, button::primary),
+        dialog_button_styled_opt(
+            action,
+            crate::ui::style::form::on_enter_maybe(ok),
+            button::primary
+        ),
     ]
     .spacing(6)
     .align_y(iced::Center)
@@ -911,7 +915,7 @@ pub fn view_tds_import<'a>(
         ))
         .push(dialog_button_styled_opt(
             crate::tr!("import-3ds", "import"),
-            any.then(|| msg(ImportDialogMsg::TdsOk)),
+            crate::ui::style::form::on_enter_maybe(any.then(|| msg(ImportDialogMsg::TdsOk))),
             button::primary,
         ));
     column![
@@ -1220,7 +1224,7 @@ pub fn view_tds_map<'a>(
             Space::new().width(Fill),
             dialog_button_styled_opt(
                 std::borrow::Cow::Owned(crate::tr!("import-3ds-map", "ok")),
-                Some(Message::CloseModal),
+                Some(crate::ui::style::form::on_enter(Message::CloseModal)),
                 button::primary
             ),
         ],

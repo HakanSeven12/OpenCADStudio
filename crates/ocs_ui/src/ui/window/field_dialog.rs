@@ -2130,7 +2130,7 @@ pub fn view<'a>(
         .style(button_style(true))
         .padding([6, 16]);
     if state.complete() {
-        insert = insert.on_press(msg(FieldDialogMsg::Ok));
+        insert = insert.on_press(crate::ui::style::form::on_enter(msg(FieldDialogMsg::Ok)));
     }
     let footer = row![
         button(text("?").size(12))

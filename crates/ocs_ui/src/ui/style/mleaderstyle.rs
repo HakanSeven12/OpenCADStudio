@@ -1156,7 +1156,7 @@ pub fn load_linetypes_card<'a>(
             dialog_button(tr!("mleader-style", "cancel"), on_cancel, false),
             crate::ui::style::form::dialog_button_styled_opt(
                 tr!("mleader-style", "ok"),
-                (!load.picked.is_empty()).then_some(on_ok),
+                crate::ui::style::form::on_enter_maybe((!load.picked.is_empty()).then_some(on_ok)),
                 button::primary,
             ),
         ]

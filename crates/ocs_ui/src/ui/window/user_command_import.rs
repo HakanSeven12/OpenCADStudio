@@ -213,7 +213,7 @@ pub(super) fn view<'a>(review: &Review, _height: Length) -> Element<'a, Message>
             ),
             t::primary_button(
                 crate::tr!("user-commands", "import"),
-                Some(msg(Msg::Import))
+                Some(crate::ui::style::form::on_enter(msg(Msg::Import)))
             ),
         ]
         .spacing(10)

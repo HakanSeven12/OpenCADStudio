@@ -152,7 +152,13 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
     page.push(
         row![
             dialog_button(t!("Close"), Message::CloseModal, false),
-            dialog_button_styled_opt(t!("Apply"), (state.ready && state.request().is_some()).then_some(msg(M::Apply)), button::primary),
+            dialog_button_styled_opt(
+                t!("Apply"),
+                crate::ui::style::form::on_enter_maybe(
+                    (state.ready && state.request().is_some()).then_some(msg(M::Apply))
+                ),
+                button::primary
+            ),
         ]
         .spacing(8)
         .align_y(iced::Center),

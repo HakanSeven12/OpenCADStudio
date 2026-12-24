@@ -601,7 +601,9 @@ pub fn view_window<'a>(
         form::dialog_button(t!("Cancel"), Message::MultiPlot(MultiPlotMsg::Close), false),
         form::dialog_button_styled_opt(
             publish_label,
-            can_publish.then_some(Message::MultiPlot(MultiPlotMsg::Publish)),
+            crate::ui::style::form::on_enter_maybe(
+                can_publish.then_some(Message::MultiPlot(MultiPlotMsg::Publish))
+            ),
             button::primary,
         ),
     ]

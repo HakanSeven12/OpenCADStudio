@@ -138,7 +138,9 @@ pub fn view(state: &State, sizing: crate::ui::modal::ModalSizing) -> Element<'_,
         error_text,
         Space::new().width(Fill),
         button(text(crate::t!("OK").into_owned()))
-            .on_press_maybe(can_apply.then_some(Message::BlockEdit(BlockEditMsg::PickerApply)))
+            .on_press_maybe(crate::ui::style::form::on_enter_maybe(
+                can_apply.then_some(Message::BlockEdit(BlockEditMsg::PickerApply)),
+            ))
             .style(button::primary),
         button(text(crate::t!("Cancel").into_owned())).on_press(Message::CloseModal),
     ]

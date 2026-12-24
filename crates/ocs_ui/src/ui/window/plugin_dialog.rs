@@ -717,7 +717,13 @@ impl PluginDialogState {
 
         let mut actions = row![
             Space::new().width(Fill),
-            dialog_button(&self.def.submit_label, Message::PluginDialog(PluginDialogMsg::Submit), true),
+            // Not the default button: the plugin API says that Enter does
+            // nothing in a field that does not report it.
+            crate::ui::style::form::dialog_button_styled(
+                &self.def.submit_label,
+                Message::PluginDialog(PluginDialogMsg::Submit),
+                iced::widget::button::primary,
+            ),
         ];
 
         if !self.def.cancel_label.trim().is_empty() {

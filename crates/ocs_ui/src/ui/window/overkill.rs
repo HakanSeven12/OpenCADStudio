@@ -131,7 +131,12 @@ pub fn view_window(
             dialog_button(t!("Cancel"), Message::CloseModal, false),
             dialog_button_styled_opt(
                 t!("OK"),
-                state.parsed().is_some().then_some(Message::Overkill(OverkillMsg::Ok)),
+                crate::ui::style::form::on_enter_maybe(
+                    state
+                        .parsed()
+                        .is_some()
+                        .then_some(Message::Overkill(OverkillMsg::Ok))
+                ),
                 button::primary,
             ),
         ]

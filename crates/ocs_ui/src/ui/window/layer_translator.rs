@@ -185,7 +185,10 @@ pub fn view_window<'a>(
         dialog_button(t!("Cancel"), Message::CloseModal, false),
         dialog_button_styled_opt(
             t!("Translate"),
-            (!state.mappings.is_empty()).then_some(Message::LayerTranslator(LayerTranslatorMsg::Translate)),
+            crate::ui::style::form::on_enter_maybe(
+                (!state.mappings.is_empty())
+                    .then_some(Message::LayerTranslator(LayerTranslatorMsg::Translate))
+            ),
             button::primary,
         ),
     ]

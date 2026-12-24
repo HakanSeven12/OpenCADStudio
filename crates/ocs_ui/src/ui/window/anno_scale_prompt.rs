@@ -74,7 +74,7 @@ pub fn view<'a>(
             Space::new().width(Fill),
             dialog_button_styled_opt(
                 std::borrow::Cow::Owned(crate::tr!("anno-scale-prompt", "ok")),
-                Some(msg(AnnoScaleMsg::Ok)),
+                Some(crate::ui::style::form::on_enter(msg(AnnoScaleMsg::Ok))),
                 iced::widget::button::primary
             ),
         ],

@@ -199,7 +199,7 @@ pub fn view<'a>(
         ),
         dialog_button_styled_opt(
             crate::t!("OK"),
-            Some(msg(DimInspectMsg::Ok)),
+            Some(crate::ui::style::form::on_enter(msg(DimInspectMsg::Ok))),
             button::primary
         ),
     ]

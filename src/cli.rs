@@ -130,8 +130,9 @@ pub struct Cli {
     pub target_version: Option<String>,
 
     /// Let --export write an older DWG or DXF target that cannot store some
-    /// MTEXT data (columns, box height, background mask, line spacing), or a DXF
-    /// without the civil objects it cannot store. Without it such an export is
+    /// MTEXT data (columns, box height, background mask, line spacing), a DXF
+    /// without the civil objects it cannot store, or an IFCCAD file without the
+    /// objects it cannot store. Without it such an export is
     /// refused with exit code 3 and nothing is written.
     #[arg(long, requires = "export")]
     pub allow_lossy: bool,

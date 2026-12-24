@@ -162,14 +162,18 @@ impl PluginPanelState {
         control: &DialogControl,
         view: Element<'a, Message>,
     ) -> Element<'a, Message> {
+        let heads_group = matches!(control, DialogControl::ListRow { heads_group: true, .. });
+        // Asked first: looking for the control above walks the stack, too
+        // much to do for every row of a long list.
+        if !(heads_group || self.opens_with_heading(control)) {
+            return view;
+        }
         let above = self
             .shown(controls)
             .take_while(|shown| !std::ptr::eq(*shown, control))
             .last();
         let follows_row = matches!(above, Some(DialogControl::ListRow { .. }));
-        let starts_groups = !follows_row
-            && matches!(control, DialogControl::ListRow { heads_group: true, .. });
-        if above.is_none_or(is_blank_line) || !(starts_groups || self.opens_with_heading(control)) {
+        if above.is_none_or(is_blank_line) || (heads_group && follows_row) {
             return view;
         }
         let room = if follows_row { HEADING_ROOM_AFTER_ROW } else { HEADING_ROOM };

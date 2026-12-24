@@ -54,6 +54,32 @@ fn apply_draw_order(clip: vec4<f32>, order: f32) -> vec4<f32> {
 @group(0) @binding(7) var mesh_depth: texture_2d<f32>;
 override hidden_by_meshes: bool = true;
 
+// See-through lines blend over what lies under them, so they are drawn after
+// it (`Pipeline::render`). They write depth like any line: drawn earlier, they
+// would keep out whatever is under them and drawn after them, and cut holes in
+// it. 0 draws every line, 1
+// leaves the see-through ones to that later pass while the view has any
+// (`draw_order_share.z`), 2 draws only those.
+override line_pass: i32 = 0;
+
+fn left_to_other_pass(alpha: f32, transparency_enable: f32) -> bool {
+    let see_through = alpha < 0.999 && transparency_enable > 0.5;
+    if line_pass == 2 {
+        return !see_through;
+    }
+    return line_pass == 1 && see_through && draw_order_share.z > 0.5;
+}
+
+// Text is smooth at its edges, so it too is drawn after what lies under it and
+// before what lies over it. 0 draws every text, 1 the texts below the highest
+// see-through line or fill (`draw_order_share.w`), 2 the others.
+override text_pass: i32 = 0;
+
+fn text_in_other_pass(order: f32) -> bool {
+    let below = order < draw_order_share.w;
+    return (text_pass == 1 && !below) || (text_pass == 2 && below);
+}
+
 fn behind_meshes(frag: vec4<f32>, raw: vec2<f32>) -> bool {
     if !hidden_by_meshes || raw.y <= 0.0 {
         return false;

@@ -133,6 +133,9 @@ fn vs_main(v: VertIn) -> VertOut {
     out.clip_pos = u.view_rot * vec4<f32>(rel, 1.0);
     out.raw_depth = out.clip_pos.zw;
     out.clip_pos = apply_draw_order(out.clip_pos, v.source_depth + v.instance_depth);
+    if text_in_other_pass(v.source_depth + v.instance_depth) {
+        out.clip_pos = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+    }
     out.uv = v.uv;
     out.color = resolve_bg(v.color, v.bg_rule);
     out.pen = v.pen;

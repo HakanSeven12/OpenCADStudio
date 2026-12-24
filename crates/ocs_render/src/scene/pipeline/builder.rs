@@ -340,7 +340,7 @@ impl Pipeline {
             cache: None,
         });
 
-        let make_wire_pipeline = |label: &'static str, selection_pull: f64| {
+        let make_wire_pipeline = |label: &'static str, selection_pull: f64, fragment_options| {
             crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&wire_layout),
@@ -378,16 +378,22 @@ impl Pipeline {
                         blend: Some(wgpu::BlendState::ALPHA_BLENDING),
                         write_mask: wgpu::ColorWrites::ALL,
                     })],
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    compilation_options: fragment_options,
                 }),
                 multiview_mask: None,
                 cache: None,
             })
         };
-        let wire_pipeline = make_wire_pipeline("wire.pipeline", 0.0);
+        let wire_pipeline = make_wire_pipeline("wire.pipeline", 0.0, solid_lines_options());
+        let wire_see_through_pipeline =
+            make_wire_pipeline("wire.see_through.pipeline", 0.0, see_through_lines_options());
         // The selection pass draws highlighted lines a pixel in front of
         // where they lie (`SELECTION_PULL`).
-        let wire_selection_pipeline = make_wire_pipeline("wire.selection.pipeline", SELECTION_PULL);
+        let wire_selection_pipeline = make_wire_pipeline(
+            "wire.selection.pipeline",
+            SELECTION_PULL,
+            wgpu::PipelineCompilationOptions::default(),
+        );
 
         // The plain points: the wires' packed shader, whichever one the wires
         // themselves use, with a vertex stage that takes a point.
@@ -664,7 +670,8 @@ impl Pipeline {
              fragment: &'static str,
              depth_write_enabled: bool,
              depth_compare: wgpu::CompareFunction,
-             selection_pull: f64| {
+             selection_pull: f64,
+             fragment_options| {
                 crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
                     label: Some(label),
                     layout: Some(&block_wire_layout),
@@ -705,7 +712,7 @@ impl Pipeline {
                             blend: Some(wgpu::BlendState::ALPHA_BLENDING),
                             write_mask: wgpu::ColorWrites::ALL,
                         })],
-                        compilation_options: draw_order_options(depth_compare),
+                        compilation_options: fragment_options,
                     }),
                     multiview_mask: None,
                     cache: None,
@@ -717,6 +724,15 @@ impl Pipeline {
             true,
             wgpu::CompareFunction::LessEqual,
             0.0,
+            solid_lines_options(),
+        );
+        let block_wire_see_through_pipeline = make_block_wire_pipeline(
+            "block_wire.see_through.pipeline",
+            "fs_main",
+            true,
+            wgpu::CompareFunction::LessEqual,
+            0.0,
+            see_through_lines_options(),
         );
         let block_wire_selection_pipeline = make_block_wire_pipeline(
             "block_wire.selection.pipeline",
@@ -724,6 +740,7 @@ impl Pipeline {
             true,
             wgpu::CompareFunction::LessEqual,
             SELECTION_PULL,
+            wgpu::PipelineCompilationOptions::default(),
         );
         let block_wire_black_pipeline = make_block_wire_pipeline(
             "block_wire.black.pipeline",
@@ -731,6 +748,7 @@ impl Pipeline {
             true,
             wgpu::CompareFunction::LessEqual,
             0.0,
+            wgpu::PipelineCompilationOptions::default(),
         );
         let block_wire_xray_pipeline = make_block_wire_pipeline(
             "block_wire.xray.pipeline",
@@ -738,6 +756,7 @@ impl Pipeline {
             false,
             wgpu::CompareFunction::Always,
             0.0,
+            over_meshes_options(),
         );
         // Sample-count-one, depth-free twin for the direct preview overlay,
         // so a preview holding block references no longer re-renders the
@@ -1998,12 +2017,14 @@ impl Pipeline {
 
         // ── Text (SDF glyph quads) ─────────────────────────────────────────
         let text_atlas_bgl = text_gpu::TextAtlasGpu::bind_group_layout(device);
-        let (
-            text_pipeline,
-            text_highlight_pipeline,
-            block_text_pipeline,
-            block_text_highlight_pipeline,
-        ) = text_gpu::create_pipelines(
+        let text_gpu::TextPipelines {
+            under: text_under_pipeline,
+            over: text_pipeline,
+            highlight: text_highlight_pipeline,
+            block_under: block_text_under_pipeline,
+            block_over: block_text_pipeline,
+            block_highlight: block_text_highlight_pipeline,
+        } = text_gpu::create_pipelines(
             device,
             &frame_bgl,
             &text_atlas_bgl,
@@ -2019,7 +2040,12 @@ impl Pipeline {
         let ellipse_preview_overlay_pipeline =
             ellipse_gpu::create_overlay_pipeline(device, &frame_bgl, format);
 
-        let (circle_pipeline, circle_xray_pipeline) = circle_gpu::create_pipelines(
+        let circle_gpu::CirclePipelines {
+            solid: circle_pipeline,
+            see_through: circle_see_through_pipeline,
+            selection: circle_selection_pipeline,
+            xray: circle_xray_pipeline,
+        } = circle_gpu::create_pipelines(
             device,
             &frame_bgl,
             format,
@@ -2027,7 +2053,12 @@ impl Pipeline {
             &content_stencil,
         );
 
-        let (ellipse_pipeline, ellipse_xray_pipeline) = ellipse_gpu::create_pipelines(
+        let ellipse_gpu::EllipsePipelines {
+            solid: ellipse_pipeline,
+            see_through: ellipse_see_through_pipeline,
+            selection: ellipse_selection_pipeline,
+            xray: ellipse_xray_pipeline,
+        } = ellipse_gpu::create_pipelines(
             device,
             &frame_bgl,
             format,
@@ -2278,6 +2309,7 @@ impl Pipeline {
             shadow_pipeline,
             shadow_plain_pipeline,
             wire_pipeline,
+            wire_see_through_pipeline,
             wire_selection_pipeline,
             point_glyph_bgl,
             point_pipeline,
@@ -2285,6 +2317,7 @@ impl Pipeline {
             point_xray_pipeline,
             points: Default::default(),
             block_wire_pipeline,
+            block_wire_see_through_pipeline,
             block_wire_selection_pipeline,
             clip_mask_pipeline,
             wire_black_pipeline,
@@ -2297,8 +2330,12 @@ impl Pipeline {
             text_preview_overlay_pipeline,
             preview_overlay_direct: false,
             circle_pipeline,
+            circle_see_through_pipeline,
+            circle_selection_pipeline,
             circle_xray_pipeline,
             ellipse_pipeline,
+            ellipse_see_through_pipeline,
+            ellipse_selection_pipeline,
             ellipse_xray_pipeline,
             block_wire_xray_pipeline,
             wire_const_bgl,
@@ -2311,7 +2348,9 @@ impl Pipeline {
             image_pipeline,
             point_cloud_pipeline,
             text_pipeline,
+            text_under_pipeline,
             block_text_pipeline,
+            block_text_under_pipeline,
             text_highlight_pipeline,
             block_text_highlight_pipeline,
             text_atlas_bgl,
@@ -2469,6 +2508,7 @@ impl Pipeline {
             cached_mesh_hover_generation: None,
             gpu_face3d_fill: None,
             gpu_face3d_edges: vec![],
+            see_through: Default::default(),
             viewcube,
             cached_hatch_source: None,
             cached_preview_hatch_source: None,

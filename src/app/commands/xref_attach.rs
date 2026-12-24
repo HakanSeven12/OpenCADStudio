@@ -1346,6 +1346,20 @@ mod xref_attach_read_tests {
         assert!(crate::io::save(&read, &dwg).unwrap_err().contains("convert the external source to DWG"));
         assert_eq!(crate::app::export_headless(&path, &dwg, None, false), 1);
         assert!(!dwg.exists());
+
+        // A package holds the drawing in its own format, with the new paths.
+        app.automation_op(r#"{"op":"run","cmd":"ARCHIVE"}"#);
+        let packed = folder.path().join("plan_archive").join("plan.ifcx");
+        assert!(std::fs::read(&packed).unwrap().starts_with(b"{"));
+        let packed = crate::io::load_file(&packed).unwrap();
+        let mut paths: Vec<_> = packed
+            .block_records
+            .iter()
+            .filter(|record| record.flags.is_xref)
+            .map(|record| record.xref_path.as_str())
+            .collect();
+        paths.sort();
+        assert_eq!(paths, ["xref/after.ifcx", "xref/before.ifccad"]);
     }
 
     #[test]

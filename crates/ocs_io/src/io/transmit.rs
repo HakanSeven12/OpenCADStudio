@@ -862,16 +862,29 @@ fn rewrite_formatted_font(text: &mut String, dependency: &Dependency, packaged: 
     *text = output;
 }
 
-fn serialize(doc: &Document, name: &str) -> Result<Vec<u8>, String> {
+/// A package entry in the format its original has. A backup hides that format
+/// behind its extension.
+fn serialize(
+    doc: &Document,
+    name: &str,
+    original: &[u8],
+    ifccad_session: Option<&ocs_save::IfccadSession>,
+) -> Result<Vec<u8>, String> {
     let extension = std::path::Path::new(name)
         .extension()
         .and_then(|extension| extension.to_str())
-        .unwrap_or("dwg");
-    let format = if extension.eq_ignore_ascii_case("dxf") {
-        "dxf"
-    } else {
-        "dwg"
+        .unwrap_or("dwg")
+        .to_ascii_lowercase();
+    let format = match extension.as_str() {
+        "bak" | "sv$" => crate::io::sniff_dwg_or_dxf_bytes(original),
+        other => other,
     };
+    if let Some(converter) = ocs_save::external_format(format) {
+        let prepared = crate::io::prepare_document_for_save(doc.clone(), doc.version);
+        return ocs_save::write_external_for_edit(&prepared, converter, false, ifccad_session)
+            .map_err(|error| error.to_string());
+    }
+    let format = if format == "dxf" { "dxf" } else { "dwg" };
     crate::io::save_to_bytes(doc, format, doc.version)
 }
 
@@ -879,6 +892,18 @@ fn serialize(doc: &Document, name: &str) -> Result<Vec<u8>, String> {
 mod native {
     use super::*;
     use std::path::{Path, PathBuf};
+
+    /// The drawing in `bytes`, and what its IFCCAD file holds beside it.
+    fn read(
+        name: &str,
+        bytes: &[u8],
+    ) -> Result<(Document, Option<ocs_save::IfccadSession>), String> {
+        if crate::io::is_ifccad_path(Path::new(name), Some(bytes)) {
+            return ocs_save::read_ifccad_for_edit(bytes)
+                .map(|(outcome, session)| (outcome.document, session));
+        }
+        crate::io::load_bytes(name, bytes.to_vec()).map(|doc| (doc, None))
+    }
 
     pub fn collect(
         _doc: &Document,
@@ -891,7 +916,7 @@ mod native {
             .map_err(|error| format!("cannot read {}: {error}", source.display()))?;
         // The native command packages the last-saved drawing, not unsaved scene
         // edits. Read that same snapshot before cloning and rewriting it.
-        let saved = crate::io::load_bytes(&source.to_string_lossy(), original.clone())
+        let (saved, session) = read(&source.to_string_lossy(), &original)
             .map_err(|error| format!("cannot inspect {}: {error}", source.display()))?;
         let mut package = TransmittalPackage::with_layout(drawing_name, layout)?;
         package.reserve_source(DependencyKind::Xref, identity(source), drawing_name);
@@ -906,7 +931,7 @@ mod native {
             &mut package,
         );
         let drawing = if changed {
-            serialize(&rewritten, drawing_name)?
+            serialize(&rewritten, drawing_name, &original, session.as_ref())?
         } else {
             original
         };
@@ -979,8 +1004,8 @@ mod native {
                 continue;
             }
             let nested_owner_folder = package.nested_owner_folder(&addition.path);
-            match crate::io::load_bytes(&dependency.reference, original_bytes.clone()) {
-                Ok(nested) => {
+            match read(&dependency.reference, &original_bytes) {
+                Ok((nested, session)) => {
                     let nested_source = PathBuf::from(&original_identity);
                     let (nested, nested_changed) = rewrite(
                         &nested,
@@ -991,7 +1016,7 @@ mod native {
                         package,
                     );
                     if nested_changed {
-                        match serialize(&nested, &addition.path) {
+                        match serialize(&nested, &addition.path, &original_bytes, session.as_ref()) {
                             Ok(bytes) => package.replace(&addition.path, bytes),
                             Err(error) => package.fail(
                                 &dependency,
@@ -1242,7 +1267,8 @@ mod web {
                         package,
                     );
                     if nested_changed {
-                        match serialize(&nested, &addition.path) {
+                        let original = crate::io::xref::registered_bytes(&key).unwrap_or_default();
+                        match serialize(&nested, &addition.path, &original, None) {
                             Ok(bytes) => package.replace(&addition.path, bytes),
                             Err(error) => package.fail(
                                 &dependency,

@@ -1712,3 +1712,50 @@ fn a_reference_with_a_scale_representation_still_obeys_its_definitions_flag() {
         assert_eq!(lookups, 1, "flag {flag:?}");
     }
 }
+
+/// ANNORESET gives every scale the point of the scale shown. A centred text
+/// then starts as far from it as its letters reach at each: other programs
+/// draw it from there.
+#[test]
+fn a_centred_text_keeps_a_start_at_each_scale_it_is_reset_to() {
+    use crate::scene::annotative::reset_annotation_context_positions;
+    use document::entities::TextHorizontalAlignment;
+    use document::objects::ObjectContextKind;
+    let mut scene = scene_on(None);
+    let document = &mut scene.session.document;
+    let at_1 = ensure_scale_object(document, &Scale::new("1:1", 1.0, 1.0));
+    let at_50 = ensure_scale_object(document, &Scale::new("1:50", 1.0, 50.0));
+    let at = Vector3::new(100.0, 0.0, 0.0);
+    let mut text = Text::with_value("AB", at).with_height(2.5);
+    text.horizontal_alignment = TextHorizontalAlignment::Center;
+    text.alignment_point = Some(at);
+    text.insertion_point.x -= 2.0;
+    let text = document.add_entity(EntityType::Text(text)).unwrap();
+    for scale in [at_1, at_50] {
+        assert!(create_annotation_context(document, text, scale));
+    }
+    let points = |document: &Document| {
+        [at_1, at_50].map(|scale| {
+            let leaf = document.objects.values().find_map(|object| match object {
+                ObjectType::ObjectContextData(leaf) if leaf.scale == scale => match &leaf.kind {
+                    ObjectContextKind::Text {
+                        insertion,
+                        alignment,
+                        ..
+                    } => Some((insertion.x, alignment.x)),
+                    _ => None,
+                },
+                _ => None,
+            });
+            leaf.expect("the text at the scale")
+        })
+    };
+    assert_eq!(points(document), [(98.0, 100.0), (0.0, 100.0)]);
+
+    if let Some(EntityType::Text(text)) = document.get_entity_mut(text) {
+        text.insertion_point.x += 50.0;
+        text.alignment_point = Some(Vector3::new(150.0, 0.0, 0.0));
+    }
+    assert!(reset_annotation_context_positions(document, text, Some(at_1)));
+    assert_eq!(points(document), [(148.0, 150.0), (50.0, 150.0)]);
+}

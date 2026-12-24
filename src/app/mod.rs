@@ -244,6 +244,8 @@ mod table_cells_clipboard;
 mod table_cells_clipboard_tests;
 mod text_inline;
 #[cfg(test)]
+mod text_start_tests;
+#[cfg(test)]
 mod text_style_data_tests;
 mod text_style_draft;
 #[cfg(test)]

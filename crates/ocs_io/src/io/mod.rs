@@ -3560,7 +3560,8 @@ fn fill_justified_insertions(doc: &mut Document) {
 /// lay text out (viewers, DWG consumers) draw it from the insertion point,
 /// which must be the left end of the baseline. Text placed here kept the
 /// alignment point in both, so it showed left-aligned elsewhere (#3130).
-/// Only that stale case is filled in; a computed insertion point is kept.
+/// Only that stale case is filled in; a computed insertion point is kept, and
+/// an edit takes it along (`entities::text_start`).
 fn sync_justified_text_insertion(doc: &mut Document) {
     use document::entities::{TextHorizontalAlignment as HA, TextVerticalAlignment as VA};
     let stale: Vec<(document::Handle, [f64; 2])> = doc
@@ -3589,12 +3590,14 @@ fn sync_justified_text_insertion(doc: &mut Document) {
             (moved && origin.iter().all(|v| v.is_finite())).then_some((t.common.handle, origin))
         })
         .collect();
-    for (handle, [x, y]) in stale {
+    for &(handle, [x, y]) in &stale {
         if let Some(document::EntityType::Text(t)) = doc.get_entity_mut(handle) {
             t.insertion_point.x = x;
             t.insertion_point.y = y;
         }
     }
+    let filled: Vec<_> = stale.into_iter().map(|(handle, _)| handle).collect();
+    crate::entities::text_start::start_every_scale(doc, &filled);
 }
 
 /// The font each text style of `doc` resolves to, read from the document
@@ -3698,7 +3701,7 @@ fn sync_justified_attribute_insertion(doc: &mut Document) {
             _ => {}
         }
     }
-    for (handle, index, start) in starts {
+    for &(handle, index, start) in &starts {
         match (doc.get_entity_mut(handle), index) {
             (Some(EntityType::AttributeDefinition(a)), None) => a.insertion_point = start,
             (Some(EntityType::AttributeEntity(a)), None) => a.insertion_point = start,
@@ -3710,6 +3713,9 @@ fn sync_justified_attribute_insertion(doc: &mut Document) {
             _ => {}
         }
     }
+    let mut filled: Vec<_> = starts.into_iter().map(|(handle, ..)| handle).collect();
+    filled.dedup();
+    crate::entities::text_start::start_every_scale(doc, &filled);
 }
 
 /// Prepare captured save snapshots on demand. Keep the original capture point
@@ -5132,6 +5138,47 @@ mod justified_attribute_save_tests {
             })
             .expect("attdef");
         assert!(def.insertion_point.x < at.x - 0.5, "ATTDEF too: {:?}", def.insertion_point);
+    }
+
+    /// A new annotative text is saved with a start at each of its scales, as
+    /// far from its point as its letters reach there.
+    #[test]
+    fn save_starts_a_centred_annotative_text_at_every_scale() {
+        use crate::entities::annotative::{create_annotation_context, ensure_scale_object};
+        use document::entities::{Text, TextHorizontalAlignment};
+        use document::objects::{ObjectContextKind, ObjectType, Scale};
+        let mut doc = Document::new();
+        let small = ensure_scale_object(&mut doc, &Scale::new("1:10", 1.0, 10.0));
+        let large = ensure_scale_object(&mut doc, &Scale::new("1:100", 1.0, 100.0));
+        let at = Vector3::new(100.0, 0.0, 0.0);
+        let mut text = Text::with_value("ABCD", at).with_height(25.0);
+        text.horizontal_alignment = TextHorizontalAlignment::Center;
+        text.alignment_point = Some(at);
+        let text = doc.add_entity(EntityType::Text(text)).unwrap();
+        for scale in [small, large] {
+            assert!(create_annotation_context(&mut doc, text, scale));
+        }
+
+        let saved = prepare_document_for_save(doc, document::DxfVersion::AC1032);
+        let Some(EntityType::Text(text)) = saved.get_entity(text) else {
+            panic!("the text is saved");
+        };
+        let half = at.x - text.insertion_point.x;
+        assert!(half > 25.0, "four letters 25 high: {half}");
+        for (scale, times) in [(small, 1.0), (large, 10.0)] {
+            let start = saved.objects.values().find_map(|object| match object {
+                ObjectType::ObjectContextData(leaf) if leaf.scale == scale => match &leaf.kind {
+                    ObjectContextKind::Text { insertion, .. } => Some(insertion.x),
+                    _ => None,
+                },
+                _ => None,
+            });
+            let start = start.expect("the text at the scale");
+            assert!(
+                (at.x - start - half * times).abs() < 1e-6,
+                "{times}: {start}, {half}"
+            );
+        }
     }
 
     /// #3845: the desktop save (`save_as_version`, on a thread of its own as

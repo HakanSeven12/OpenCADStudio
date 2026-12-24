@@ -886,6 +886,7 @@ pub fn create_annotation_context(
     if let Some(ObjectType::Dictionary(coll)) = doc.objects.get_mut(&coll_h) {
         coll.add_entry(key, leaf_h);
     }
+    crate::entities::text_start::start_copies(doc, entity_handle, None, &[leaf_h]);
     true
 }
 

@@ -81,6 +81,7 @@ pub mod solid3d;
 pub mod spline;
 pub mod table;
 pub mod text;
+pub mod text_start;
 pub mod text_support;
 pub mod tolerance;
 pub mod traits;

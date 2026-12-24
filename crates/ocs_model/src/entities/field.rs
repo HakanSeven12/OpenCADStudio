@@ -13,6 +13,8 @@ use document::fields::FieldContext;
 use document::types::Handle;
 use document::Document;
 
+use crate::entities::text_start::{follow_new_values, holders};
+
 /// OCS's environment provider for field evaluation. With the document at
 /// hand it also answers the system variables the engine asks the host for.
 struct OcsFieldContext<'a> {
@@ -213,7 +215,8 @@ pub fn update_fields(
 /// [`Document::update_fields`], where a field that reads CTAB names the
 /// layout its text is on: the name it shows while its sheet is the open tab,
 /// which a regen or save on another tab must not replace. A field in a block
-/// definition reads the current tab.
+/// definition reads the current tab. A justified text takes the start of its
+/// baseline along with its new value.
 fn update_fields_on_layouts(
     document: &mut Document,
     snapshot: &Document,
@@ -233,16 +236,15 @@ fn update_fields_on_layouts(
         }
     };
     let groups = ctab_hosts_by_layout(snapshot, hosts);
-    if groups.is_empty() {
-        return update(document, Ctab::Current, hosts);
-    }
-    let (mut changed, found) = update(document, Ctab::Deferred, hosts);
+    let every = if groups.is_empty() { Ctab::Current } else { Ctab::Deferred };
+    let (mut changed, found) = update(document, every, hosts);
     for (layout, group) in &groups {
         let ctab = layout.map_or(Ctab::Current, Ctab::Named);
         changed.extend(update(document, ctab, Some(group)).0);
     }
     let mut seen = HashSet::new();
     changed.retain(|host| seen.insert(*host));
+    follow_new_values(document, &holders(snapshot, &changed));
     (changed, found)
 }
 
@@ -907,6 +909,15 @@ pub fn attach_attribute_fields(document: &mut Document, insert: Handle) -> Vec<H
 /// resolves (`####`: its set was closed or not found) keeps its stored value.
 pub fn refresh_sheet_set_fields(document: &mut Document) -> Vec<Handle> {
     let context = OcsFieldContext::new(None);
+    let mut hosts: Vec<Handle> = document
+        .fields
+        .values()
+        .filter(|f| f.evaluator.starts_with("AcSm"))
+        .filter_map(|f| field_host(document, f.handle))
+        .collect();
+    hosts.sort_unstable();
+    hosts.dedup();
+    let before = holders(document, &hosts);
     let unresolved: Vec<(Handle, String)> = document
         .fields
         .values()
@@ -932,6 +943,7 @@ pub fn refresh_sheet_set_fields(document: &mut Document) -> Vec<Handle> {
             f.evaluator = evaluator;
         }
     }
+    follow_new_values(document, &before);
     changed
 }
 
@@ -1084,7 +1096,9 @@ pub fn stamp_layout_plot_fields(
         document: Some(&snapshot),
         ctab: Ctab::Named(layout),
     });
-    document.update_fields(&context, 4, Some(&hosts)).0
+    let changed = document.update_fields(&context, 4, Some(&hosts)).0;
+    follow_new_values(document, &holders(&snapshot, &changed));
+    changed
 }
 
 /// The app context while a plot is produced.
@@ -1423,6 +1437,103 @@ mod tests {
         assert_eq!(sheet(&document), "06");
         update_fields(&mut document, 16, None);
         assert_eq!(sheet(&document), "06");
+    }
+
+    /// A centred text and a centred attribute start where the letters of their
+    /// new value do, whatever gave their field that value: other programs draw
+    /// them from there (`entities::text_start`).
+    #[test]
+    fn a_centred_text_starts_where_its_new_value_does() {
+        use crate::entities::text::text_run_placement_at_scale;
+        use document::entities::{
+            AttributeEntity, HorizontalAlignment, Insert, Text, TextHorizontalAlignment,
+        };
+        use document::sheet_set::{LayoutReference, SheetSetDatabase};
+        use document::types::Vector3;
+        const SHEET: &str = "A-101 Ground floor";
+        const DRAWING: &str = "C:/work/plans.dwg";
+        let at = Vector3::new(100.0, 50.0, 0.0);
+        let centred = |document: &Document, value: &str| {
+            let mut text = Text::with_value(value, at).with_height(10.0);
+            text.horizontal_alignment = TextHorizontalAlignment::Center;
+            text.alignment_point = Some(at);
+            let [x, y] = text_run_placement_at_scale(&text, document, 1.0).origin;
+            text.insertion_point = Vector3::new(x, y, 0.0);
+            text
+        };
+
+        let _sets = sheet_sets_one_at_a_time();
+        let mut set = SheetSetDatabase::new("Set", "");
+        let root = set.sheet_set().id().to_string();
+        let sheet = set.add_sheet(&root, "A-101", SHEET, "").unwrap();
+        let reference = LayoutReference {
+            file_name: DRAWING.into(),
+            name: SHEET.into(),
+            ..LayoutReference::default()
+        };
+        assert!(set.set_layout_reference(&sheet, "Layout", &reference));
+        set_sheet_sets(vec![set]);
+
+        type Update = fn(&mut Document) -> Vec<Handle>;
+        let ways: [(&str, &str, Update); 4] = [
+            ("a regen", r"\AcVar ctab", |d| update_fields(d, 16, None).0),
+            ("a plot", r"\AcVar ctab", |d| stamp_plot_fields(d)),
+            ("the plot of a sheet", r"\AcVar ctab", |d| {
+                let sheet = d.objects.values().find_map(|object| match object {
+                    document::objects::ObjectType::Layout(l) if l.name == SHEET => {
+                        Some(l.block_record)
+                    }
+                    _ => None,
+                });
+                stamp_layout_plot_fields(d, SHEET, sheet.unwrap())
+            }),
+            ("a sheet set", r"\AcSm Sheet.Title", refresh_sheet_set_fields),
+        ];
+        for (way, code, update) in ways {
+            let mut document = Document::new();
+            document.source_path = Some(DRAWING.into());
+            document.add_layout(SHEET).unwrap();
+            let line = centred(&document, "1");
+            let mut attribute = AttributeEntity::new("TITLE".into(), "1".into());
+            attribute.horizontal_alignment = HorizontalAlignment::Center;
+            attribute.height = line.height;
+            attribute.alignment_point = at;
+            attribute.insertion_point = line.insertion_point;
+            attribute.common.handle = document.allocate_handle();
+            let hosted = attribute.common.handle;
+            let mut insert = Insert::new("TB", Vector3::ZERO);
+            insert.attributes.push(attribute);
+            let text = document
+                .add_entity_to_layout(EntityType::Text(line), SHEET)
+                .unwrap();
+            let insert = document
+                .add_entity_to_layout(EntityType::Insert(insert), SHEET)
+                .unwrap();
+            for host in [text, hosted] {
+                set_text_field(&mut document, host, Some((code.into(), vec![])), "1");
+            }
+
+            assert_eq!(update(&mut document).len(), 2, "{way}");
+            let expected = centred(&document, SHEET).insertion_point;
+            let shown = match (document.get_entity(text), document.get_entity(insert)) {
+                (Some(EntityType::Text(t)), Some(EntityType::Insert(i))) => [
+                    (t.value.clone(), t.insertion_point),
+                    (
+                        i.attributes[0].value.clone(),
+                        i.attributes[0].insertion_point,
+                    ),
+                ],
+                other => panic!("expected the text and the reference, got {other:?}"),
+            };
+            for (value, start) in shown {
+                assert_eq!(value, SHEET, "{way}");
+                assert!(
+                    (start - expected).length() < 1e-6,
+                    "{way}: starts at {start:?}, not at {expected:?}"
+                );
+            }
+        }
+        set_sheet_sets(Vec::new());
     }
 
     /// The plot-time stamp before a Print All updates the fields of every

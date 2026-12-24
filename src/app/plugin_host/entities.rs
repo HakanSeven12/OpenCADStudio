@@ -21,6 +21,24 @@ impl<'a> HostSession<'a> {
         if let EntityType::Dimension(dimension) = entity {
             crate::entities::dimension::normalize_scripted_dimension(dimension);
         }
+        // The start of a justified text goes along now, not when the undo step
+        // closes: the plugin reads the drawing back before that.
+        let nested = match entity {
+            EntityType::AttributeEntity(a) if old.is_none() => {
+                match self.document().get_entity(a.common.owner_handle) {
+                    Some(EntityType::Insert(insert)) => insert
+                        .attributes
+                        .iter()
+                        .find(|b| b.common.handle == a.common.handle)
+                        .cloned()
+                        .map(EntityType::AttributeEntity),
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
+        let before = old.or(nested.as_ref());
+        crate::entities::text_start::follow_edit(self.document(), before, entity);
         if let EntityType::Viewport(viewport) = entity {
             // A viewport needs an id unique in its layout and at least 2 (id 1
             // is the never-drawn sheet viewport, and a lone id 0 can be taken for

@@ -1072,10 +1072,11 @@ fn run_mesh_lifecycle(case: &MeshCase) {
             .replace("LAYER0", &layer0.unwrap_or_default().to_string()),
     );
     let expected = host.document().get_entity(handle).unwrap().clone();
-    assert_eq!(
-        (case.digest)(&expected),
+    let digest = (case.digest)(&expected);
+    assert!(
+        digest_matches(&digest, case.expect_edited),
+        "edit failed: {digest} != {}: {}",
         case.expect_edited,
-        "edit failed: {}",
         last_output(&host)
     );
     assert_eq!(expected.common(), created.common());

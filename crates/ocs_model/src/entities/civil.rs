@@ -2576,6 +2576,7 @@ fn place(
                 oblique: 0.0,
                 text: line_text,
                 font: style.font.clone().unwrap_or_else(|| label_font(document)),
+                typeface: None,
                 style: ProxyStyle {
                     layer: style.layer,
                     color: match style.colors.get(k).copied().unwrap_or(ProxyColor::ByBlock) {
@@ -3976,6 +3977,7 @@ fn profile_view(data: &ToolsetEntity, document: &document::Document, out: &mut D
                             oblique: 0.0,
                             text: LabelPart::format_value(options, if along_stations { shown(value) } else { value }),
                             font: label_font(document),
+                            typeface: None,
                             style: text_style,
                             align,
                         });

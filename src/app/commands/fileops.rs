@@ -331,9 +331,12 @@ impl OpenCADStudio {
             let extension = path
                 .extension()
                 .map(|ext| ext.to_string_lossy().to_ascii_lowercase());
-            if dxf || extension.is_none() {
-                let dxf = dxf || crate::io::source_is_dxf(None, &self.tabs[i].scene.session.document);
-                path.set_extension(if dxf { "dxf" } else { "dwg" });
+            if dxf {
+                path.set_extension("dxf");
+            } else if extension.is_none() && !format.is_empty() {
+                path.set_extension("dwg");
+            } else if extension.is_none() {
+                self.complete_typed_name(i, &mut path, &mut version);
             }
             if dxf && dxf_options["objects"] == true {
                 // Only the objects selected next are written, as a drawing

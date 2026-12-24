@@ -265,16 +265,17 @@ impl<'a> HostSession<'a> {
             words.truncate(words.len() - usize::from(answer.is_some()));
         }
         let mut version = self.document().version;
-        let mut dxf = None;
+        let mut typed_extension = None;
         if verb == "SAVEAS" && words.len() > 1 {
             let format = words.remove(0);
             if format.eq_ignore_ascii_case("DXF") {
-                dxf = Some("dxf");
+                typed_extension = Some("dxf");
             } else if !format.eq_ignore_ascii_case("ENTER") {
                 version = match crate::io::parse_target_version(format) {
                     Ok(version) => version,
                     Err(error) => return Some(Err(error.to_string())),
                 };
+                typed_extension = Some("dwg");
             }
         }
         let named = words.join(" ");
@@ -284,8 +285,14 @@ impl<'a> HostSession<'a> {
             ("" | "ENTER", None) => return Some(Err(format!("{verb}: no file name"))),
             (named, _) => std::path::PathBuf::from(named),
         };
-        if dxf.is_some() || path.extension().is_none() {
-            path.set_extension(dxf.unwrap_or("dwg"));
+        match typed_extension {
+            Some(extension) if extension == "dxf" || path.extension().is_none() => {
+                path.set_extension(extension);
+            }
+            None if path.extension().is_none() => {
+                self.app.complete_typed_name(self.tab, &mut path, &mut version);
+            }
+            _ => {}
         }
         if answer == Some(false) && path.exists() {
             return Some(Ok(()));

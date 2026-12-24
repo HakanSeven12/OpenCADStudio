@@ -6071,6 +6071,9 @@ fn a_routine_saves_with_the_save_commands() {
     assert_eq!(format(), b"AC1027", "QSAVE keeps the format of the file");
     assert!(host.execute_command(&format!("SAVEAS DXF \"{}\" _Y", dir.join("t").display())));
     assert!(dir.join("t.dxf").is_file());
+    assert!(host.execute_command(&format!("SAVEAS \"{}\"", dir.join("u.ifcx").display())));
+    assert!(host.execute_command(&format!("SAVEAS \"{}\"", dir.join("v").display())));
+    assert!(dir.join("v.ifcx").is_file(), "a name without an extension keeps the type");
     assert!(!host.execute_command("SAVEAS 1066 x"));
     assert!(!host.execute_command("_.QUIT"));
     drop(host);

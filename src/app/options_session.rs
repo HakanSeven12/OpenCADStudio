@@ -86,6 +86,24 @@ impl OpenCADStudio {
             .map_or((standard, None), |(plugin, format)| (format, Some(if plugin.name.is_empty() { plugin.id.as_str() } else { plugin.name.as_str() })))
     }
 
+    /// Completes the name of a drawing typed without an extension: with the
+    /// format of the file it has, or that of new drawings.
+    pub(super) fn complete_typed_name(
+        &self,
+        i: usize,
+        path: &mut std::path::PathBuf,
+        version: &mut document::DxfVersion,
+    ) {
+        path.set_extension(match self.current_file_format(i) {
+            Some(own) => crate::io::parse_save_format(&own).0,
+            None => {
+                let (new, new_version) = crate::io::parse_save_format(self.new_drawing_format().0);
+                *version = new_version;
+                new
+            }
+        });
+    }
+
     /// The extension of a new drawing file that is named without one.
     pub(super) fn new_drawing_extension(&self) -> &'static str {
         crate::io::parse_save_format(self.new_drawing_format().0).0

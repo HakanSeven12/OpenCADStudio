@@ -25,8 +25,17 @@
 
 - Drag the header of a column with the mouse to move the column. A line shows where it lands. **Move Left** and **Move Right** in the right-click menu work as before (#6055).
 
+## IFCCAD and IFCX
+
+- `.ifcx` is a file type of its own in Save As and in the default save format: always plain JSON, the form other IFCX programs read. The extension you type decides, also in a file dialog that puts the extension of its list behind it (#5888).
+- Every dialog that picks a drawing, `-INSERT`, `-WBLOCK`, `XOPEN` and the Files palette know `.ifccad` and `.ifcx` beside `.dwg` and `.dxf`. The installers and "Set as default" cover them too (#5888).
+- A drawing keeps the ids of its objects from its first save as IFCCAD on, and takes an IFCCAD reference before and right after that save. It had to be closed and opened first. A drawing with such a reference can also be inserted, taken a sheet or a layer from, and opened by `--serve` and `--export` (#5888).
+- ETRANSMIT and ARCHIVE pack an IFCCAD drawing as IFCCAD. When a path in it changed, the package held a DWG named `.ifcx` or `.ifccad`, which no program could open (#5888).
+
 ## Fixes
 
+- **Autosave** leaves a drawing alone that has not changed since its last recovery copy. It was written again at every interval (#5888).
+- **SAVEAS name** without an extension keeps the type of the drawing, and gives a new drawing the default type. Both became a DXF. `-WBLOCK` and the save that Data Extraction asks for follow the default type too (#5888).
 - **Dimensions:** the text in a saved dimension's block is aligned to the middle of its line, as other programs write it. It sat a trace lower, 0.006 mm on paper for a 2.5 mm text (#6070).
 - **ROTATE, 3DROTATE:** a typed angle turns counterclockwise, and a negative one clockwise, wherever the cursor is. With the cursor below the base point it turned the other way (#6120).
 - **Grips:** Space goes on to the next mode (Stretch, Move, Rotate, Scale, Mirror) also when it is set to `FINALIZE` in the keyboard shortcuts. It placed the grip. The letters `MO`, `RO`, `SC`, `MI`, `C` and `B` now work on the grips of circles and rectangles too (#5060).

@@ -1422,10 +1422,13 @@ impl Scene {
             };
         self.write_block_definition_xdata(br_handle, block_handle, &options);
 
-        let source_entities: Vec<_> = options
-            .handles
-            .iter()
-            .filter_map(|&h| self.session.document.get_entity(h).cloned().map(|e| (h, e)))
+        // The definition draws its contents in the order they are added, so
+        // they go in as they are drawn, not as they were picked.
+        let sources =
+            ocs_session::copy_entities::in_drawing_order(&self.session.document, &options.handles);
+        let source_entities: Vec<_> = sources
+            .into_iter()
+            .filter_map(|h| self.session.document.get_entity(h).cloned().map(|e| (h, e)))
             .collect();
         // No objects at all defines an empty block (the reference's
         // "Continue" / an empty selection at -BLOCK); objects that all vanished

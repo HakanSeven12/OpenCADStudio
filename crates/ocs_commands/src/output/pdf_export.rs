@@ -246,6 +246,37 @@ fn photos_as_jpeg(lo: &mut lopdf::Document, quality: u8) {
     }
 }
 
+/// The image of a JPEG file as a PDF image that holds the file's own data.
+fn jpeg_xobject(
+    file: crate::output::jpeg_source::JpegSource,
+    width: u32,
+    height: u32,
+) -> printpdf::XObject {
+    use printpdf::DictItem;
+    let name = |name: &str| DictItem::Name(name.as_bytes().to_vec());
+    let color_space = if file.gray { "DeviceGray" } else { "DeviceRGB" };
+    printpdf::XObject::External(printpdf::ExternalXObject {
+        stream: printpdf::ExternalStream {
+            dict: [
+                ("Type", name("XObject")),
+                ("Subtype", name("Image")),
+                ("Width", DictItem::Int(i64::from(width))),
+                ("Height", DictItem::Int(i64::from(height))),
+                ("ColorSpace", name(color_space)),
+                ("BitsPerComponent", DictItem::Int(8)),
+                ("Filter", name("DCTDecode")),
+            ]
+            .map(|(key, value)| (key.to_owned(), value))
+            .into(),
+            content: file.bytes,
+            compress: false,
+        },
+        width: Some(printpdf::Px(width as usize)),
+        height: Some(printpdf::Px(height as usize)),
+        dpi: None,
+    })
+}
+
 /// RGBA pixels as opaque RGB, through the brightness/contrast table `lut`
 /// and blended `fade` percent toward paper white.
 fn opaque_rgb(rgba: &[u8], lut: Option<&[u8; 256]>, fade: u8) -> Vec<u8> {
@@ -825,6 +856,21 @@ fn emit_image(
         .entry(key)
         .or_insert_with(|| {
             let id = printpdf::XObjectId::new();
+            // A JPEG file shown as it is goes in as it is.
+            let file = (options.quality != PlotQuality::Low
+                && paper_fade == 0
+                && (width, height) == (image.width, image.height))
+            .then(|| {
+                crate::output::jpeg_source::jpeg_source(&image.file_path, &pixels, width, height)
+            })
+            .flatten();
+            if let Some(file) = file {
+                doc.resources
+                    .xobjects
+                    .map
+                    .insert(id.clone(), jpeg_xobject(file, width, height));
+                return id;
+            }
             let mut rgba = pixels.into_owned();
             if paper_fade != 0 {
                 let fade = u16::from(paper_fade);

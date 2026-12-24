@@ -76,12 +76,12 @@ fn up(p: [f64; 2], angle: f64) -> f64 {
     -p[0] * s + p[1] * c
 }
 
-/// A TEXT value as MTEXT content: `%%u` / `%%o` become underline / overline
-/// switches, braces are escaped, other `%%` codes stay, and a backslash is
+/// A TEXT value as MTEXT content: `%%u` / `%%o` / `%%k` become underline /
+/// overline / strikethrough switches, braces are escaped, other `%%` codes stay, and a backslash is
 /// dropped unless it starts a `\U+` / `\M+` character code.
 fn text_content(value: &str) -> String {
     let chars: Vec<char> = value.chars().collect();
-    let (mut under, mut over) = (false, false);
+    let (mut under, mut over, mut strike) = (false, false, false);
     let mut out = String::new();
     let mut i = 0;
     while i < chars.len() {
@@ -98,6 +98,12 @@ fn text_content(value: &str) -> String {
                 Some('o') => {
                     out.push_str(if over { "\\o" } else { "\\O" });
                     over = !over;
+                    i += 3;
+                    continue;
+                }
+                Some('k') => {
+                    out.push_str(if strike { "\\k" } else { "\\K" });
+                    strike = !strike;
                     i += 3;
                     continue;
                 }
@@ -401,5 +407,16 @@ impl Default for Txt2MtxtSettings {
             word_wrap: true,
             uniform_spacing: true,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn line_codes_become_switches() {
+        assert_eq!(
+            super::text_content("%%uA%%u %%oB%%o %%kC%%K"),
+            "\\LA\\l \\OB\\o \\KC\\k"
+        );
     }
 }

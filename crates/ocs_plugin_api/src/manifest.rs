@@ -572,8 +572,11 @@
 /// brings the tiles. A v94 host cannot decode it, so a plugin that sends it
 /// declares v95.
 ///
+/// v96 adds `hidden` at the end of `DialogDef`: the controls that open hidden.
+/// An older host ignores it and shows them.
+///
 /// [`ListTreeRow`]: crate::dialog::ListTreeRow
-pub const API_VERSION: u32 = 95;
+pub const API_VERSION: u32 = 96;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

@@ -38,3 +38,11 @@ fn save_worker_panic_becomes_a_save_failure() {
     let error = block_on(native_save_worker(|| panic!("worker exploded"))).unwrap_err();
     assert_eq!(error.to_string(), "save worker panicked");
 }
+
+#[test]
+fn save_work_leaves_the_pool_of_the_ui_thread_free() {
+    let pool = block_on(native_save_worker(|| {
+        std::thread::current().name().unwrap_or_default().to_string()
+    }));
+    assert!(pool.unwrap().starts_with("ocs-background-"));
+}

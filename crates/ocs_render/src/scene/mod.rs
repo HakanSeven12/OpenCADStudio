@@ -305,7 +305,7 @@ pub fn tessellate_entity(
         view_aabb,
         world_per_pixel,
         viewport_lt.map(viewport_walk::ViewportLt::plain).as_ref(),
-        reference_only,
+        ocs_session::EntityMarks { reference_only, attached: None },
         display_options,
     )
 }
@@ -325,7 +325,7 @@ pub fn tessellate_entity_in(
     view_aabb: Option<[f32; 4]>,
     world_per_pixel: Option<f32>,
     viewport_lt: Option<&viewport_walk::ViewportLt>,
-    reference_only: &HashSet<Handle>,
+    marks: ocs_session::EntityMarks<'_>,
     display_options: cache::block_cache::DisplayOptions,
 ) -> Vec<WireModel> {
     let mut wires = convert::tess::tessellate_entity(
@@ -340,7 +340,7 @@ pub fn tessellate_entity_in(
         view_aabb,
         world_per_pixel,
         viewport_lt,
-        reference_only,
+        marks.reference_only,
         display_options,
     );
     if matches!(entity, EntityType::Solid3D(_) | EntityType::Surface(_)) {
@@ -393,7 +393,7 @@ pub fn tessellate_entity_in(
                     view_aabb,
                     world_per_pixel,
                     viewport_lt,
-                    reference_only,
+                    marks.reference_only,
                     Default::default(),
                 )
             };
@@ -420,7 +420,48 @@ pub fn tessellate_entity_in(
             ));
         }
     }
+    // What plugins show with the object draws, plots and is picked as part of
+    // it: each part takes the object's handle, layer and properties.
+    if let Some(attached) = marks.attached.filter(|store| store.has(entity.common().handle)) {
+        for part in attached.entities(entity.common(), f64::from(anno_scale)) {
+            wires.extend(convert::tess::tessellate_entity(
+                document,
+                selected,
+                active_viewport,
+                bg_color,
+                anno_scale,
+                annotation_scale_handle,
+                &part,
+                None,
+                view_aabb,
+                world_per_pixel,
+                viewport_lt,
+                marks.reference_only,
+                display_options,
+            ));
+        }
+    }
     wires
+}
+
+/// The box the spatial index holds an object by: its own, grown over what
+/// plugins show with it.
+fn indexed_aabb(
+    document: &Document,
+    attached: &ocs_session::attached_graphics::AttachedStore,
+    scale: f64,
+    entity: &EntityType,
+) -> Option<[f64; 4]> {
+    let own = entity_world_aabb_f64(entity)?;
+    if !attached.has(entity.common().handle) {
+        return Some(own);
+    }
+    attached.entities(entity.common(), scale).iter().try_fold(own, |all, part| {
+        let (min, max) = crate::entities::bounds::entity_bounds_in(document, part);
+        let grown =
+            [all[0].min(min[0]), all[1].min(min[1]), all[2].max(max[0]), all[3].max(max[1])];
+        grown.iter().all(|v| v.is_finite()).then_some(grown)
+    })
 }
 
 /// The xdata application a paper layout's "show every annotative object" lives
@@ -15609,7 +15650,7 @@ impl Scene {
         };
         // The reference-only designation set drives the wire stamp; captured
         // as a shared ref like `doc`/`sel` so the rayon workers can read it.
-        let reference_only_set = self.session.visibility.reference_only.handles();
+        let marks = self.session.visibility.marks();
         let fades = self.display_settings.display_options;
         let bg = self.current_bg();
         let anno = self.effective_anno(anno_scale_override);
@@ -15642,7 +15683,7 @@ impl Scene {
                     None,
                     None,
                     paper,
-                    reference_only_set,
+                    marks,
                     fades,
                 )
             };
@@ -15841,7 +15882,7 @@ impl Scene {
                                 view_aabb,
                                 wpp,
                                 paper,
-                                reference_only_set,
+                                marks,
                                 fades,
                             );
                             if Self::is_solid_shell_entity(e) {
@@ -15905,7 +15946,7 @@ impl Scene {
                             view_aabb,
                             wpp,
                             paper,
-                            reference_only_set,
+                            marks,
                             fades,
                         );
                         (e.common().handle, Self::is_solid_shell_entity(e), w)
@@ -15949,7 +15990,7 @@ impl Scene {
                         view_aabb,
                         wpp,
                         paper,
-                        reference_only_set,
+                        marks,
                         fades,
                     )
                 })
@@ -15990,7 +16031,7 @@ impl Scene {
                         view_aabb,
                         wpp,
                         paper,
-                        reference_only_set,
+                        marks,
                         fades,
                     )),
                     Ok(None) => Some(Vec::new()),
@@ -17547,6 +17588,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
     /// wire path via a separate scan (their WCS bbox depends on
     /// transforms handled elsewhere).
     pub fn entity_index(&self) -> std::cell::Ref<'_, EntityIndex> {
+        let scale = f64::from(self.display_settings.annotation_scale);
         {
             let cache = self.caches.entity_index_cache.borrow();
             if let Some((epoch, _)) = *cache {
@@ -17580,7 +17622,12 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
                             match self.session.document.get_entity(*h) {
                                 None => ops.push(IdxOp::Remove(*h)),
                                 Some(e) if is_unindexable_entity(e) => ops.push(IdxOp::Remove(*h)),
-                                Some(e) => match entity_world_aabb_f64(e) {
+                                Some(e) => match indexed_aabb(
+                                    &self.session.document,
+                                    &self.session.visibility.attached_graphics,
+                                    scale,
+                                    e,
+                                ) {
                                     Some(ab) => ops.push(IdxOp::SetBounded(*h, ab)),
                                     None => ops.push(IdxOp::SetUnbounded(*h)),
                                 },
@@ -17639,9 +17686,12 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
                 .entities()
                 .filter(|e| !is_unindexable_entity(e))
                 .collect();
+            let session = &self.session;
+            let document = &session.document;
+            let attached = &session.visibility.attached_graphics;
             entities
                 .par_iter()
-                .map(|e| (e.common().handle, entity_world_aabb_f64(e)))
+                .map(|e| (e.common().handle, indexed_aabb(document, attached, scale, e)))
                 .collect()
         };
         for (handle, aabb) in measured {
@@ -17763,7 +17813,8 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         });
         // tessellate_one is used for one-off lookups (hit test, properties).
         // Skip culling here so the caller always gets the full geometry.
-        let mut wires = tessellate_entity(
+        let viewport_lt = paper.then_some(1.0).map(viewport_walk::ViewportLt::plain);
+        let mut wires = tessellate_entity_in(
             &self.session.document,
             &self.session.selection_set.selected,
             self.session.active_viewport,
@@ -17774,8 +17825,8 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             blk_cache,
             None,
             None,
-            paper.then_some(1.0),
-            self.session.visibility.reference_only.handles(),
+            viewport_lt.as_ref(),
+            self.session.visibility.marks(),
             self.display_settings.display_options,
         );
         // Same solid-corner snaps as the resident paths, so one-off consumers
@@ -17807,12 +17858,13 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         let document = &self.session.document;
         let selected = &self.session.selection_set.selected;
         let active_viewport = self.session.active_viewport;
-        let reference_only = self.session.visibility.reference_only.handles();
+        let marks = self.session.visibility.marks();
+        let viewport_lt = paper.then_some(1.0).map(viewport_walk::ViewportLt::plain);
         let display_options = self.display_settings.display_options;
         let mut tessellated: Vec<Vec<WireModel>> = entities
             .par_iter()
             .map(|e| {
-                tessellate_entity(
+                tessellate_entity_in(
                     document,
                     selected,
                     active_viewport,
@@ -17823,8 +17875,8 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
                     blk_cache.filter(|_| entity_uses_block_cache(e)),
                     None,
                     None,
-                    paper.then_some(1.0),
-                    reference_only,
+                    viewport_lt.as_ref(),
+                    marks,
                     display_options,
                 )
             })

@@ -71,6 +71,7 @@ pub mod picks;
 /// store they serve — display-session state, never persisted, never in
 /// undo, so the web build has no use for it.
 #[cfg(not(target_arch = "wasm32"))]
+pub mod graphics;
 pub mod staging;
 pub mod marketplace;
 /// The declared commands' placements in the host UI (S07): the

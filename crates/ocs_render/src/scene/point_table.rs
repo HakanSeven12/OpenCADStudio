@@ -1229,6 +1229,7 @@ impl<'a> PointPacker<'a> {
             sources: Vec<(PointSource, &'e EntityType)>,
         }
         let reference_only = self.scene.session.visibility.reference_only.handles();
+        let attached = &self.scene.session.visibility.attached_graphics;
         let runs: Vec<Run> = entities
             .par_chunks(CHUNK_ROWS)
             .map(|entities| {
@@ -1243,6 +1244,10 @@ impl<'a> PointPacker<'a> {
                         continue;
                     };
                     let common = &point.common;
+                    // A plugin shows more with it than a row can say.
+                    if attached.has(common.handle) {
+                        continue;
+                    }
                     let reference_only = reference_only.contains(&common.handle);
                     if !run
                         .sources
@@ -1314,6 +1319,9 @@ impl<'a> PointPacker<'a> {
         entity: &EntityType,
     ) -> Option<PointEntry> {
         let point = Self::plain(entity)?;
+        if self.scene.session.visibility.attached_graphics.has(point.common.handle) {
+            return None;
+        }
         let at = self.source(entity);
         let known = &self.known[at];
         let look = known.look.as_ref()?;

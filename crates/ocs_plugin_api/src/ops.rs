@@ -673,6 +673,32 @@ pub const OP_STAGE: &str = "entity.stage@1";
 /// refused with a reason.
 pub const OP_STAGE_DISCARD: &str = "entity.stage_discard@1";
 
+/// Shows graphics with an existing object (`entity.graphics_set@1`, API v89).
+/// Each item carries `{"owner": handle, "parts": [...], "mode"?: "append",
+/// "paper_anchor"?: [x, y, z], "expected_rev"?: u64}` and replaces what the
+/// plugin showed with that object; an empty list takes it away. The parts are
+/// `line`, `polyline`, `circle`, `arc`, `fill` and `text`, in world units, or
+/// in paper units about `paper_anchor`, drawn at the annotation scale of each
+/// view. The host draws, plots, highlights and picks them as part of the
+/// object. Nothing is saved, no undo step opens and the drawing stays clean.
+pub const OP_GRAPHICS_SET: &str = "entity.graphics_set@1";
+
+/// Takes away what the plugin shows (`entity.graphics_clear@1`, API v89):
+/// `{"owner": handle}` for one object, `{"all": true}` for the drawing.
+pub const OP_GRAPHICS_CLEAR: &str = "entity.graphics_clear@1";
+
+/// Most parts one object may show for one plugin.
+pub const MAX_GRAPHICS_PARTS: usize = 256;
+
+/// Most parts one plugin may show in one drawing.
+pub const MAX_GRAPHICS_TOTAL_PARTS: usize = 100_000;
+
+/// Most points one polyline part carries.
+pub const MAX_GRAPHICS_POINTS: usize = 2_000;
+
+/// Most characters one text part carries.
+pub const MAX_GRAPHICS_TEXT_CHARS: usize = 1_000;
+
 /// Most provisional overlays one plugin may hold on one drawing tab. A
 /// stage above the cap is refused with a reason (the boundary's overlay
 /// cap).
@@ -1327,6 +1353,27 @@ pub fn builtin_ops() -> &'static [OpDescriptor] {
         },
         OpDescriptor {
             op_id: OP_STAGE_DISCARD,
+            effect: OpEffect::Stage,
+            best_effort: false,
+            max_items: MAX_OP_ITEMS as u32,
+            max_item_json_bytes: MAX_OP_JSON_BYTES as u32,
+            max_request_bytes: MAX_OP_REQUEST_BYTES as u32,
+            max_response_bytes: MAX_OP_RESPONSE_BYTES as u32,
+            max_rows_examined: None,
+        },
+        // API v89: graphics shown with existing objects, display state as well.
+        OpDescriptor {
+            op_id: OP_GRAPHICS_SET,
+            effect: OpEffect::Stage,
+            best_effort: false,
+            max_items: MAX_OP_ITEMS as u32,
+            max_item_json_bytes: MAX_OP_JSON_BYTES as u32,
+            max_request_bytes: MAX_OP_REQUEST_BYTES as u32,
+            max_response_bytes: MAX_OP_RESPONSE_BYTES as u32,
+            max_rows_examined: None,
+        },
+        OpDescriptor {
+            op_id: OP_GRAPHICS_CLEAR,
             effect: OpEffect::Stage,
             best_effort: false,
             max_items: MAX_OP_ITEMS as u32,
@@ -2910,7 +2957,9 @@ mod tests {
                 OP_COMMANDS,
                 OP_READ_GRANT,
                 OP_STAGE,
-                OP_STAGE_DISCARD
+                OP_STAGE_DISCARD,
+                OP_GRAPHICS_SET,
+                OP_GRAPHICS_CLEAR
             ]
         );
     }
@@ -4248,17 +4297,16 @@ mod tests {
         assert_eq!(listed.max_rows_examined, None);
         let listed = find_op(OP_STAGE_DISCARD).expect("the discard op is listed");
         assert_eq!(listed.effect, OpEffect::Stage);
-        // The registry tail: the stage ops are the catalog's last entries.
-        let ops = builtin_ops();
-        assert_eq!(ops[ops.len() - 2].op_id, OP_STAGE);
-        assert_eq!(ops[ops.len() - 1].op_id, OP_STAGE_DISCARD);
+        // The registry tail: the display-state ops are the catalog's last entries.
+        let tail: Vec<&str> = builtin_ops().iter().rev().take(4).map(|op| op.op_id).collect();
+        assert_eq!(tail, [OP_GRAPHICS_CLEAR, OP_GRAPHICS_SET, OP_STAGE_DISCARD, OP_STAGE]);
         // The catalog read lists them with their effect.
         let catalog = catalog_json();
         assert!(catalog.contains("\"op_id\":\"entity.stage@1\""));
         assert!(catalog.contains("\"op_id\":\"entity.stage_discard@1\""));
 
         // Undo settings are refused for both, before anything runs.
-        for op_id in [OP_STAGE, OP_STAGE_DISCARD] {
+        for op_id in [OP_STAGE, OP_STAGE_DISCARD, OP_GRAPHICS_SET, OP_GRAPHICS_CLEAR] {
             let mut request = OpRequest::new(9, op_id, 1, "{}".to_owned());
             request.undo = Some(OpUndo {
                 label: "preview".to_owned(),

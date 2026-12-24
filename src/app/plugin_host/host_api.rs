@@ -1001,6 +1001,27 @@ impl<'a> HostSession<'a> {
         self.app.tabs[self.tab].edit_revision
     }
 
+    /// What the plugins show with the drawing's objects.
+    pub(crate) fn attached_graphics(&self) -> &ocs_session::attached_graphics::AttachedStore {
+        &self.app.tabs[self.tab].scene.session.visibility.attached_graphics
+    }
+
+    pub(crate) fn attached_graphics_mut(
+        &mut self,
+    ) -> &mut ocs_session::attached_graphics::AttachedStore {
+        &mut self.app.tabs[self.tab].scene.session.visibility.attached_graphics
+    }
+
+    /// The blocks of model space and the sheets.
+    pub(crate) fn layout_blocks(&self) -> rustc_hash::FxHashSet<document::Handle> {
+        self.app.tabs[self.tab].scene.session.layout_block_handles()
+    }
+
+    /// Draws the objects whose attached graphics changed again.
+    pub(crate) fn redraw_attached(&mut self, owners: &[document::Handle]) {
+        self.app.redraw_attached_graphics(self.tab, owners);
+    }
+
     /// The tab's staged overlay store and its scene, in one split borrow —
     /// the surface the stage ops serve on (S09 part 3): the store is the
     /// truth, the scene's `plugin_overlays` wires are its projection.

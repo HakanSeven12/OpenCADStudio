@@ -1697,7 +1697,7 @@ impl Scene {
             let document = &self.session.document;
             let selection = &empty_sel;
             let viewport_lt = self.viewport_lt_for(anno_scale_override);
-            let reference_only = self.session.visibility.reference_only.handles();
+            let marks = self.session.visibility.marks();
             let fades = self.display_settings.display_options;
             move |e: &EntityType, block_cache: Option<&cache::block_cache::BlockCache>| {
                 crate::scene::tessellate_entity_in(
@@ -1712,7 +1712,7 @@ impl Scene {
                     None,
                     None,
                     viewport_lt.as_ref(),
-                    reference_only,
+                    marks,
                     fades,
                 )
             }
@@ -2551,7 +2551,7 @@ impl Scene {
                 None,
                 None,
                 viewport_lt.as_ref(),
-                self.session.visibility.reference_only.handles(),
+                self.session.visibility.marks(),
                 self.display_settings.display_options,
             )
         };

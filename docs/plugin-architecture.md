@@ -1061,6 +1061,8 @@ the host answers each request under the caps the entry declares.
 | `entity.read_grant@1` | Control | Open, extend or drop a read grant | `plugin_command` |
 | `entity.stage@1` | Stage | Stage a provisional preview overlay | `plugin_command` |
 | `entity.stage_discard@1` | Stage | Discard a staged overlay | `plugin_command` |
+| `entity.graphics_set@1` | Stage | Show graphics with existing objects while the drawing is open (API v89) | `plugin_command` |
+| `entity.graphics_clear@1` | Stage | Take those graphics away (API v89) | `plugin_command` |
 | `solid.boundary@1` | Read | A solid's faces with their surfaces, the edges round each and the faces each edge joins, under a read grant (API v82) | `plugin_command` |
 
 Frame caps apply to every op (an op may be tighter): 256 items per request,
@@ -1242,6 +1244,53 @@ optional `expected_rev` — that the host draws and discards at the end of the
 command; `entity.stage_discard@1` discards it earlier. Staging touches no
 document data and lands no undo step; an applied stage answer carries no
 internal field.
+
+### Graphics shown with existing objects (API v89)
+
+An application that keeps its marks in the data of an ordinary object (an
+elevation mark on a polyline) can have them drawn without a single new entity.
+The plugin works them out from the drawing and publishes them with
+`entity.graphics_set@1`, one item per object:
+
+```json
+{ "owner": "2F1", "mode": "append", "expected_rev": 12,
+  "parts": [
+    { "kind": "line", "a": [1000, 0, 0], "b": [1000, 350, 0] },
+    { "kind": "polyline", "points": [[1000, 350, 0], [1800, 350, 0]] },
+    { "kind": "fill", "points": [[1000, 0, 0], [950, 80, 0], [1050, 80, 0]], "color": 1 },
+    { "kind": "text", "at": [1400, 500, 0], "anchor": "middle_center",
+      "value": "+2,500", "height": 175, "style": "Standard" } ] }
+```
+
+- **Parts:** `line` (`a`, `b`), `polyline` (`points`, `closed`), `circle`
+  (`center`, `radius`), `arc` (`center`, `radius`, `start_deg`, `end_deg`,
+  counter-clockwise), `fill` (`points`: three or four, round the edge) and
+  `text` (`at`, `value`, `height`, `style`, `rotation_deg`, `width_factor`,
+  `anchor`: `baseline`, `bottom`, `middle` or `top`, then `_left`, `_center` or
+  `_right`). A part may name a `color` index; everything else, the layer's
+  visibility, lock and freeze included, comes from the object.
+- **Paper units:** with `"paper_anchor": [x, y, z]` the parts are offsets from
+  that point in paper units, drawn times the annotation scale of each view, so
+  a 3.5 high label is 3.5 on paper in a 1:75 and in a 1:100 viewport.
+- The object itself is always drawn (`append` is the only mode). Its parts are
+  drawn, plotted, highlighted, picked, window-selected and snapped to with it,
+  and count in ZOOM Extents.
+- An item replaces what the plugin showed with that object; an empty `parts`
+  takes it away, as `entity.graphics_clear@1` does with `{"owner": handle}` or
+  `{"all": true}`. The same parts again change nothing.
+- With `expected_rev` a request worked out from an older revision is refused
+  (`StaleRevision`). All items of a request are applied or none. An object in a
+  block definition is refused.
+- Caps: 256 parts per object, 100,000 per plugin and drawing, 2,000 points in a
+  polyline, 1,000 characters in a text.
+
+Nothing is saved, no undo step opens, the revision and the modified mark stay,
+and no document-change notification follows. A plugin may publish from any
+notification handler. The graphics follow neither an edit of the object nor a
+copy of it: the plugin publishes again on `DocumentChangedDelta`, undo and redo
+included. They go with the plugin when it is disabled or stops, and with the
+drawing when it is closed or replaced, so publish on `DocumentOpened`, and when
+the plugin starts while a drawing is open.
 
 ### The recipe dialect (API v54)
 

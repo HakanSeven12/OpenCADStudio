@@ -516,7 +516,13 @@
 /// some of the selected objects and gets each committed edit back (#5646).
 /// A v87 host cannot decode the request and a v87 runner the notification,
 /// so a plugin that uses them declares v88.
-pub const API_VERSION: u32 = 88;
+///
+/// v89 adds the operations `entity.graphics_set@1` and
+/// `entity.graphics_clear@1`: a plugin shows graphics with existing objects
+/// for as long as the drawing is open (#5750). They travel in the op frames of
+/// v47, so nothing is appended to the wire; an older host refuses them as
+/// unknown, and a plugin that needs them declares v89.
+pub const API_VERSION: u32 = 89;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

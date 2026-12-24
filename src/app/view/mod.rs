@@ -3327,6 +3327,7 @@ bg={bg_ms:.1}ms n={view_count}"
             if self.hatch_panel_visible() {
                 if let Some(settings) = self.running_hatch_settings() {
                     let layers = self.hatch_layer_names();
+                    let defaults = self.hatch_defaults(&settings);
                     // It fits between its top and the command line.
                     let top = 40.0;
                     let max_height = tab.scene.selection.borrow().view.vp_size.1
@@ -3342,6 +3343,7 @@ bg={bg_ms:.1}ms n={view_count}"
                         crate::ui::window::hatch_panel::view(
                             settings,
                             &self.hatch_ui.hatch_drafts,
+                            defaults,
                             layers,
                             max_height,
                             inherit,

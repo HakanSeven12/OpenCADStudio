@@ -17,7 +17,8 @@ use crate::ui::message::Message;
 use crate::ui::style::text as ui_text;
 use crate::ui::window::attman_dialog::{color_label, COLORS};
 use crate::ui::window::hatch_panel::{
-    current_label, island_code, kind_code, none_label, number, Drafts, HatchPanelMsg,
+    color_square, current_label, hatch_color_label, island_code, kind_code, none_label, number,
+    transparency_slider, Defaults, Drafts, HatchPanelMsg,
 };
 
 /// What the tab shows of the running command.
@@ -26,6 +27,8 @@ pub struct HatchTab {
     pub settings: HatchSettings,
     /// Numbers as typed, shared with the floating panel.
     pub drafts: Drafts,
+    /// What the hatch gets where it has nothing of its own.
+    pub defaults: Defaults,
     pub layers: Vec<String>,
     /// Whether the floating Hatch panel shows.
     pub panel: bool,
@@ -82,6 +85,7 @@ pub fn lit(id: &str) -> bool {
 pub(super) fn trail<'a>(key: &str) -> Option<Element<'a, Message>> {
     match key {
         "hatch_editor/Pattern" => with(pattern_controls),
+        "hatch_editor/Colors" => with(color_controls),
         "hatch_editor/Properties" => with(property_controls),
         "hatch_editor/Options" => with(option_controls),
         _ => None,
@@ -91,6 +95,9 @@ pub(super) fn trail<'a>(key: &str) -> Option<Element<'a, Message>> {
 const LIST_W: f32 = 150.0;
 const BOX_W: f32 = 64.0;
 const CAPTION_W: f32 = 78.0;
+const PERCENT_W: f32 = 40.0;
+/// Three rows and the gaps between them fill the panel.
+const ROW_H: f32 = (BODY_H - 4.0) / 3.0;
 
 fn tr(key: &str) -> String {
     crate::i18n::loader().get_attr("hatch-panel", key)
@@ -128,13 +135,13 @@ fn choice<'a>(
     })
 }
 
-/// A number box with its caption; text that does not read as `kind` shows
-/// the red edge and the reason.
-fn number_box<'a>(
-    key: &str,
+/// A number box; text that does not read as `kind` shows the red edge and
+/// the reason.
+fn checked_box<'a>(
     draft: &Option<String>,
     value: String,
     kind: EntryKind,
+    width: f32,
     on: fn(String) -> HatchPanelMsg,
 ) -> Element<'a, Message> {
     let value = draft.clone().unwrap_or(value);
@@ -142,9 +149,19 @@ fn number_box<'a>(
         .on_input(move |typed| Message::HatchPanel(on(typed)))
         .size(ui_text::UI)
         .padding([2, 6])
-        .width(BOX_W);
-    let input =
-        crate::ui::style::panel_look::number_checked(input, &value, kind, text_input::default);
+        .width(width);
+    crate::ui::style::panel_look::number_checked(input, &value, kind, text_input::default)
+}
+
+/// A number box with its caption.
+fn number_box<'a>(
+    key: &str,
+    draft: &Option<String>,
+    value: String,
+    kind: EntryKind,
+    on: fn(String) -> HatchPanelMsg,
+) -> Element<'a, Message> {
+    let input = checked_box(draft, value, kind, BOX_W, on);
     let caption = text(tr(key))
         .size(ui_text::UI)
         .wrapping(iced::advanced::text::Wrapping::None)
@@ -333,34 +350,85 @@ fn pattern_controls<'a>(state: &HatchTab) -> Element<'a, Message> {
     })
 }
 
-/// A colour list led by a square of the colour it is set to; an outline alone
-/// stands for "current" and "none".
-fn color_list<'a>(
-    key: &str,
-    options: Vec<String>,
-    selected: String,
-    color: Option<document::types::Color>,
-    on: impl Fn(String) -> HatchPanelMsg + 'a,
-) -> Element<'a, Message> {
-    let fill = color
-        .and_then(|color| color.rgb())
-        .map(|(r, g, b)| iced::Color::from_rgb8(r, g, b));
-    let square = container(iced::widget::Space::new())
-        .width(14)
-        .height(14)
-        .style(move |theme: &Theme| container::Style {
-            background: fill.map(iced::Background::Color),
-            border: iced::Border {
-                color: crate::ui::style::chrome::muted(theme),
-                width: 1.0,
-                radius: 2.0.into(),
-            },
-            ..Default::default()
-        });
-    row![square, list(key, options, selected, on)]
-        .spacing(4)
-        .align_y(iced::Center)
-        .into()
+/// Rows of a caption and what it names, the captions as wide as the longest.
+fn captioned<'a>(rows: Vec<(&str, Element<'a, Message>)>) -> Element<'a, Message> {
+    let (mut captions, mut controls) = (column![].spacing(2), column![].spacing(2));
+    for (key, control) in rows {
+        let caption = text(tr(key))
+            .size(ui_text::UI)
+            .wrapping(iced::advanced::text::Wrapping::None)
+            .style(|theme: &Theme| text::Style {
+                color: Some(crate::ui::style::chrome::muted(theme)),
+            });
+        captions = captions.push(container(caption).center_y(ROW_H));
+        controls = controls.push(container(control).center_y(ROW_H));
+    }
+    row![captions, controls].spacing(6).into()
+}
+
+/// The colours, apart from the other settings: each is named and leads its
+/// list with a square of it. A gradient has its two stops instead.
+fn color_controls<'a>(state: &HatchTab) -> Element<'a, Message> {
+    let settings = &state.settings;
+    let lead = |color: Option<(u8, u8, u8)>, list: Element<'a, Message>| -> Element<'a, Message> {
+        row![color_square(color), list]
+            .spacing(4)
+            .align_y(iced::Center)
+            .into()
+    };
+    let rows = if matches!(settings.fill, HatchFill::Gradient(..)) {
+        let stops: Vec<String> = COLORS[2..].iter().map(|color| color.to_string()).collect();
+        let [first, second] = settings.gradient_colors;
+        vec![
+            (
+                "color-1",
+                lead(
+                    first.rgb(),
+                    list(
+                        "color-1",
+                        stops.clone(),
+                        color_label(first),
+                        HatchPanelMsg::GradientColor1,
+                    ),
+                ),
+            ),
+            (
+                "color-2",
+                lead(
+                    second.rgb(),
+                    list("color-2", stops, color_label(second), HatchPanelMsg::GradientColor2),
+                ),
+            ),
+        ]
+    } else {
+        vec![
+            (
+                "color",
+                lead(
+                    state.defaults.shown,
+                    list(
+                        "color",
+                        colors(current_label()),
+                        hatch_color_label(settings, &state.defaults),
+                        HatchPanelMsg::Color,
+                    ),
+                ),
+            ),
+            (
+                "background",
+                lead(
+                    settings.background.and_then(|color| color.rgb()),
+                    list(
+                        "background",
+                        colors(none_label()),
+                        settings.background.map_or_else(none_label, color_label),
+                        HatchPanelMsg::Background,
+                    ),
+                ),
+            ),
+        ]
+    };
+    frame(captioned(rows))
 }
 
 fn property_controls<'a>(state: &HatchTab) -> Element<'a, Message> {
@@ -370,121 +438,100 @@ fn property_controls<'a>(state: &HatchTab) -> Element<'a, Message> {
         settings.fill,
         HatchFill::Pattern(_) | HatchFill::User { .. }
     );
-    let kind = row![
-        iced::widget::Space::new().width(14),
-        choice(
-            "type",
-            &["solid", "gradient", "pattern", "user-defined"],
-            kind_code(&settings.fill),
-            HatchPanelMsg::Kind,
-        )
-    ]
-    .spacing(4);
-    let mut lists = column![kind].spacing(2);
-    if matches!(settings.fill, HatchFill::Gradient(..)) {
-        let stops: Vec<String> = COLORS[2..].iter().map(|color| color.to_string()).collect();
-        let [first, second] = settings.gradient_colors;
-        lists = lists
-            .push(color_list(
-                "color-1",
-                stops.clone(),
-                color_label(first),
-                Some(first),
-                HatchPanelMsg::GradientColor1,
-            ))
-            .push(color_list(
-                "color-2",
-                stops,
-                color_label(second),
-                Some(second),
-                HatchPanelMsg::GradientColor2,
-            ));
-    } else {
-        lists = lists
-            .push(color_list(
-                "color",
-                colors(current_label()),
-                settings.color.map_or_else(current_label, color_label),
-                settings.color,
-                HatchPanelMsg::Color,
-            ))
-            .push(color_list(
-                "background",
-                colors(none_label()),
-                settings.background.map_or_else(none_label, color_label),
-                settings.background,
-                HatchPanelMsg::Background,
-            ));
-    }
-    let mut numbers = column![
-        number_box(
-            "transparency",
+    let layers = std::iter::once(current_label())
+        .chain(state.layers.iter().cloned())
+        .collect();
+    let transparency = row![
+        transparency_slider(settings, &state.defaults, LIST_W - PERCENT_W - 6.0),
+        checked_box(
             &drafts.transparency,
             settings
                 .transparency
                 .map(|value| value.to_string())
                 .unwrap_or_default(),
             EntryKind::Count,
+            PERCENT_W,
             HatchPanelMsg::Transparency,
         ),
-        number_box(
-            "angle",
-            &drafts.angle,
-            number(settings.angle_deg),
-            EntryKind::Angle,
-            HatchPanelMsg::Angle,
-        ),
     ]
+    .spacing(6)
+    .align_y(iced::Center);
+    let lists = captioned(vec![
+        (
+            "type",
+            choice(
+                "type",
+                &["solid", "gradient", "pattern", "user-defined"],
+                kind_code(&settings.fill),
+                HatchPanelMsg::Kind,
+            ),
+        ),
+        (
+            "layer",
+            list(
+                "layer",
+                layers,
+                settings.layer.clone().unwrap_or_else(current_label),
+                HatchPanelMsg::Layer,
+            ),
+        ),
+        ("transparency", transparency.into()),
+    ]);
+    let row_of = |control: Element<'a, Message>| -> Element<'a, Message> {
+        container(control).center_y(ROW_H).into()
+    };
+    let mut numbers = column![row_of(number_box(
+        "angle",
+        &drafts.angle,
+        number(settings.angle_deg),
+        EntryKind::Angle,
+        HatchPanelMsg::Angle,
+    ))]
     .spacing(2);
     match &settings.fill {
         HatchFill::Pattern(_) => {
-            numbers = numbers.push(number_box(
+            numbers = numbers.push(row_of(number_box(
                 "scale",
                 &drafts.scale,
                 number(settings.scale),
                 EntryKind::Scalar,
                 HatchPanelMsg::Scale,
-            ));
+            )));
         }
         HatchFill::User { spacing, .. } => {
-            numbers = numbers.push(number_box(
+            numbers = numbers.push(row_of(number_box(
                 "spacing",
                 &drafts.spacing,
                 number(*spacing),
                 LENGTH,
                 HatchPanelMsg::Spacing,
-            ));
+            )));
         }
         _ => {}
     }
-    let layers = std::iter::once(current_label())
-        .chain(state.layers.iter().cloned())
-        .collect();
-    let mut place = column![list(
-        "layer",
-        layers,
-        settings.layer.clone().unwrap_or_else(current_label),
-        HatchPanelMsg::Layer,
-    )]
-    .spacing(2);
+    let mut controls = row![lists, numbers].spacing(10);
     if lined {
-        place = place
-            .push(number_box(
-                "origin-x",
-                &drafts.origin_x,
-                number(settings.origin[0]),
-                LENGTH,
-                HatchPanelMsg::OriginX,
-            ))
-            .push(number_box(
-                "origin-y",
-                &drafts.origin_y,
-                number(settings.origin[1]),
-                LENGTH,
-                HatchPanelMsg::OriginY,
-            ));
+        controls = controls.push(
+            column![
+                row_of(number_box(
+                    "origin-x",
+                    &drafts.origin_x,
+                    number(settings.origin[0]),
+                    LENGTH,
+                    HatchPanelMsg::OriginX,
+                )),
+                row_of(number_box(
+                    "origin-y",
+                    &drafts.origin_y,
+                    number(settings.origin[1]),
+                    LENGTH,
+                    HatchPanelMsg::OriginY,
+                )),
+            ]
+            .spacing(2),
+        );
     }
-    frame(row![lists, numbers, place].spacing(10))
+    frame(controls)
 }
 
 fn option_controls<'a>(state: &HatchTab) -> Element<'a, Message> {

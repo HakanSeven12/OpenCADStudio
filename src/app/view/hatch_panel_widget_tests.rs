@@ -252,6 +252,69 @@ fn hatchedit_panel_does_not_keep_what_was_typed_for_the_last_hatch() {
     assert_eq!(drafts.transparency, None, "no transparency typed for this edit");
 }
 
+/// The colour a new hatch will get is named and shown, not left as "Use
+/// current" beside an empty square; the panel and the tab draw both from here.
+#[test]
+fn the_colour_section_names_and_shows_the_colour_the_hatch_gets() {
+    use crate::ui::window::hatch_panel::{hatch_color_label, HatchPanelMsg};
+    use document::types::Color;
+    let _guard = crate::headless_ui_lock();
+    let mut app = hatching();
+    let i = app.active_tab;
+    let seen = |app: &OpenCADStudio| {
+        let settings = app.running_hatch_settings().expect("HATCH runs");
+        let defaults = app.hatch_defaults(&settings);
+        (hatch_color_label(&settings, &defaults), defaults.shown)
+    };
+    let layer = app.tabs[i].active_layer.clone();
+    let doc = &mut app.tabs[i].scene.session.document;
+    doc.layers.get_mut(&layer).unwrap().color = Color::Index(1);
+    assert_eq!(seen(&app), ("ByLayer".to_string(), Some((255, 0, 0))));
+
+    app.tabs[i].scene.session.document.header.current_entity_color = Color::Index(5);
+    assert_eq!(seen(&app), ("Blue".to_string(), Some((0, 0, 255))));
+
+    let _ = app.update(Message::HatchPanel(HatchPanelMsg::Color("Green".into())));
+    assert_eq!(seen(&app), ("Green".to_string(), Some((0, 255, 0))));
+
+    let mut ui = Simulator::with_size(Default::default(), SIZE, app.view_main());
+    assert!(ui.find(crate::t!("Colors").into_owned()).is_ok(), "a section of its own");
+}
+
+/// The transparency can be dragged as well as typed: a click near the far
+/// end of the bar beside the panel's box sets that value, and the box shows it.
+#[test]
+fn the_transparency_slider_sets_what_the_box_shows() {
+    let _guard = crate::headless_ui_lock();
+    let mut app = hatching();
+    app.tabs[app.active_tab].scene.selection.borrow_mut().view.vp_size = (1300.0, 740.0);
+    let b = {
+        // The tab names it too: the panel's is the lower one.
+        use iced_test::core::widget;
+        let mut renderer = renderer();
+        let mut ui =
+            UserInterface::build(app.view_main(), SIZE, Cache::default(), &mut renderer);
+        let mut find = iced_test::Selector::find_all(label("transparency"));
+        ui.operate(&renderer, &mut widget::operation::black_box(&mut find));
+        let widget::operation::Outcome::Some(found) = widget::Operation::finish(&find) else {
+            panic!("no transparency")
+        };
+        found
+            .iter()
+            .filter_map(|text| text.visible_bounds())
+            .max_by(|a, b| a.y.total_cmp(&b.y))
+            .expect("the row is on screen")
+    };
+    // The panel's padding on both sides and the room left for its scroll bar.
+    let right = b.x + crate::ui::window::hatch_panel::WIDTH - 20.0 - 8.0;
+    let (mut renderer, mut cache) = (renderer(), Cache::default());
+    let at = iced::Point::new(right - 3.0, b.center_y());
+    click(&mut app, &mut renderer, &mut cache, at);
+    let set = app.running_hatch_settings().unwrap().transparency.expect("a value is set");
+    assert!((85..=90).contains(&set), "{set}");
+    assert_eq!(app.hatch_ui.hatch_drafts.transparency, Some(set.to_string()));
+}
+
 /// In a short window (a raised UI scale leaves fewer units of height) the
 /// panel's OK and Cancel stay on screen: its settings scroll above them.
 #[test]

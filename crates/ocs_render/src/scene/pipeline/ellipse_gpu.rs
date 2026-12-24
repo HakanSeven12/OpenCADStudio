@@ -106,14 +106,23 @@ impl EllipseGpu {
     }
 }
 
-/// Build the base and xray ellipse pipelines.
+pub struct EllipsePipelines {
+    pub solid: wgpu::RenderPipeline,
+    /// The see-through ones, drawn after the text.
+    pub see_through: wgpu::RenderPipeline,
+    /// The selection pass draws them all.
+    pub selection: wgpu::RenderPipeline,
+    pub xray: wgpu::RenderPipeline,
+}
+
+/// Build the base, selection and xray ellipse pipelines.
 pub fn create_pipelines(
     device: &wgpu::Device,
     frame_bgl: &wgpu::BindGroupLayout,
     color_format: wgpu::TextureFormat,
     sample_count: u32,
     content_stencil: &wgpu::StencilState,
-) -> (wgpu::RenderPipeline, wgpu::RenderPipeline) {
+) -> EllipsePipelines {
     let shader = crate::scene::pipeline::shared_shader_module(device, wgpu::ShaderModuleDescriptor {
         label: Some("ellipse.wgsl"),
         source: wgpu::ShaderSource::Wgsl(draw_order_shader!("ellipse.wgsl").into()),
@@ -123,83 +132,53 @@ pub fn create_pipelines(
         bind_group_layouts: &[Some(frame_bgl)],
         immediate_size: 0,
     });
-    let ellipse_pipeline = crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
-        label: Some("ellipse.pipeline"),
-        layout: Some(&layout),
-        vertex: wgpu::VertexState {
-            module: &shader,
-            entry_point: Some("vs_main"),
-            buffers: &[EllipseInstance::layout()],
-            compilation_options: Default::default(),
-        },
-        fragment: Some(wgpu::FragmentState {
-            module: &shader,
-            entry_point: Some("fs_main"),
-            targets: &[Some(wgpu::ColorTargetState {
-                format: color_format,
-                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-            compilation_options: Default::default(),
-        }),
-        primitive: wgpu::PrimitiveState {
-            topology: wgpu::PrimitiveTopology::TriangleList,
-            ..Default::default()
-        },
-        depth_stencil: Some(wgpu::DepthStencilState {
-            format: wgpu::TextureFormat::Depth24PlusStencil8,
-            depth_write_enabled: Some(true),
-            depth_compare: Some(wgpu::CompareFunction::LessEqual),
-            stencil: content_stencil.clone(),
-            bias: wgpu::DepthBiasState::default(),
-        }),
-        multisample: wgpu::MultisampleState {
-            count: sample_count,
-            mask: !0,
-            alpha_to_coverage_enabled: false,
-        },
-        multiview_mask: None,
-        cache: None,
-    });
-    let ellipse_xray_pipeline = crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
-        label: Some("ellipse_xray.pipeline"),
-        layout: Some(&layout),
-        vertex: wgpu::VertexState {
-            module: &shader,
-            entry_point: Some("vs_main"),
-            buffers: &[EllipseInstance::layout()],
-            compilation_options: Default::default(),
-        },
-        fragment: Some(wgpu::FragmentState {
-            module: &shader,
-            entry_point: Some("fs_main"),
-            targets: &[Some(wgpu::ColorTargetState {
-                format: color_format,
-                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-            compilation_options: super::over_meshes_options(),
-        }),
-        primitive: wgpu::PrimitiveState {
-            topology: wgpu::PrimitiveTopology::TriangleList,
-            ..Default::default()
-        },
-        depth_stencil: Some(wgpu::DepthStencilState {
-            format: wgpu::TextureFormat::Depth24PlusStencil8,
-            depth_write_enabled: Some(false),
-            depth_compare: Some(wgpu::CompareFunction::Always),
-            stencil: content_stencil.clone(),
-            bias: wgpu::DepthBiasState::default(),
-        }),
-        multisample: wgpu::MultisampleState {
-            count: sample_count,
-            mask: !0,
-            alpha_to_coverage_enabled: false,
-        },
-        multiview_mask: None,
-        cache: None,
-    });
-    (ellipse_pipeline, ellipse_xray_pipeline)
+    let create = |label: &'static str, fragment_options, compare: wgpu::CompareFunction| {
+        crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
+            label: Some(label),
+            layout: Some(&layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_main"),
+                buffers: &[EllipseInstance::layout()],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_main"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: color_format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: fragment_options,
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth24PlusStencil8,
+                depth_write_enabled: Some(compare != wgpu::CompareFunction::Always),
+                depth_compare: Some(compare),
+                stencil: content_stencil.clone(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState {
+                count: sample_count,
+                mask: !0,
+                alpha_to_coverage_enabled: false,
+            },
+            multiview_mask: None,
+            cache: None,
+        })
+    };
+    let less_equal = wgpu::CompareFunction::LessEqual;
+    EllipsePipelines {
+        solid: create("ellipse.pipeline", super::solid_lines_options(), less_equal),
+        see_through: create("ellipse.see_through.pipeline", super::see_through_lines_options(), less_equal),
+        selection: create("ellipse.selection.pipeline", Default::default(), less_equal),
+        xray: create("ellipse_xray.pipeline", super::over_meshes_options(), wgpu::CompareFunction::Always),
+    }
 }
 
 /// Sample-count-one, depth-free ellipse pipeline for the direct preview overlay

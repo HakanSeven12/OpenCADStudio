@@ -23,6 +23,36 @@ thread_local! {
     static SENDER: RefCell<Option<Arc<dyn ocs_plugin_api::host::PluginRequestSender>>> = const { RefCell::new(None) };
     static DEBUG_ACTIVE: RefCell<bool> = const { RefCell::new(false) };
     static THREAD_TAB_ID: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+    /// The way to the drawing a notification names, while this thread works on it.
+    static TASK_SENDER: RefCell<Option<Arc<dyn ocs_plugin_api::host::PluginRequestSender>>> = const { RefCell::new(None) };
+    /// The host of that drawing between two calls, with the copy of the drawing it fetched.
+    static TASK_HOST: RefCell<Option<DebugHost>> = const { RefCell::new(None) };
+    /// Whether a request went past `TASK_HOST`, so that its copy may be old.
+    static TASK_COPY_IS_OLD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Sends the host calls of this thread to the drawing of `sender` until it drops; with
+/// `None` they go where the last dispatch went. LISP that a notification starts works on
+/// the drawing it names, whichever one LISP last ran in (#5807).
+pub struct TaskSenderGuard(Option<Arc<dyn ocs_plugin_api::host::PluginRequestSender>>);
+
+impl TaskSenderGuard {
+    pub fn enter(sender: Option<Arc<dyn ocs_plugin_api::host::PluginRequestSender>>) -> Self {
+        TASK_HOST.with(|cell| cell.take());
+        TaskSenderGuard(TASK_SENDER.with(|cell| cell.replace(sender)))
+    }
+}
+
+impl Drop for TaskSenderGuard {
+    fn drop(&mut self) {
+        TASK_HOST.with(|cell| cell.take());
+        TASK_SENDER.with(|cell| cell.replace(self.0.take()));
+    }
+}
+
+/// The sender [`TaskSenderGuard`] set on this thread.
+pub fn task_sender() -> Option<Arc<dyn ocs_plugin_api::host::PluginRequestSender>> {
+    TASK_SENDER.with(|cell| cell.borrow().clone())
 }
 
 static GLOBAL_SENDER: std::sync::Mutex<Option<Arc<dyn ocs_plugin_api::host::PluginRequestSender>>> =
@@ -98,6 +128,12 @@ pub fn set_global_sender(sender: Option<Arc<dyn ocs_plugin_api::host::PluginRequ
 }
 
 pub fn get_global_sender() -> Option<Arc<dyn ocs_plugin_api::host::PluginRequestSender>> {
+    if let Some(sender) = task_sender() {
+        // What the caller asks may change the drawing.
+        TASK_COPY_IS_OLD.with(|old| old.set(true));
+        TASK_HOST.with(|cell| cell.take());
+        return Some(sender);
+    }
     GLOBAL_SENDER.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
@@ -397,10 +433,14 @@ impl HostApi for DebugHost {
     fn write_record(&mut self, handle: ocs_plugin_api::host::Handle, record: ocs_plugin_api::host::codec::xdata::ExtendedDataRecord) -> bool {
         use ocs_plugin_api::ipc::protocol::{PluginRequest, PluginResponse};
         match &self.sender {
-            Some(s) => matches!(
-                s.request(PluginRequest::WriteRecord { handle, record }),
-                Ok(PluginResponse::Bool(true))
-            ),
+            Some(s) => {
+                let written = matches!(
+                    s.request(PluginRequest::WriteRecord { handle, record }),
+                    Ok(PluginResponse::Bool(true))
+                );
+                *self.doc.get_mut() = None;
+                written
+            }
             // No host: keep the record in the local drawing, and the application name
             // in its table, as the host does.
             None => {
@@ -423,10 +463,14 @@ impl HostApi for DebugHost {
     fn remove_record(&mut self, handle: ocs_plugin_api::host::Handle, app_name: &str) -> bool {
         use ocs_plugin_api::ipc::protocol::{PluginRequest, PluginResponse};
         match &self.sender {
-            Some(s) => matches!(
-                s.request(PluginRequest::RemoveRecord { handle, app_name: app_name.to_string() }),
-                Ok(PluginResponse::Bool(true))
-            ),
+            Some(s) => {
+                let removed = matches!(
+                    s.request(PluginRequest::RemoveRecord { handle, app_name: app_name.to_string() }),
+                    Ok(PluginResponse::Bool(true))
+                );
+                *self.doc.get_mut() = None;
+                removed
+            }
             None => true,
         }
     }
@@ -532,6 +576,7 @@ impl HostApi for DebugHost {
         if let Some(s) = &self.sender {
             use ocs_plugin_api::ipc::protocol::{PluginRequest, PluginResponse};
             if let Ok(PluginResponse::SolidResult(res)) = s.request(PluginRequest::SolidOperation { operation }) {
+                *self.doc.get_mut() = None;
                 return res;
             }
         }
@@ -859,7 +904,19 @@ where
         return Err("No active OpenCAD Studio host session");
     }
 
-    // 4. Background thread fallback via global sender (e.g. IDE RunScript, DebugScript, or REPL)
+    // 4. LISP a notification started: one host for all its calls, so that the drawing is not
+    // copied anew for each `tblnext`.
+    if let Some(sender) = task_sender() {
+        let mut host = TASK_HOST.with(|cell| cell.take()).unwrap_or_else(|| DebugHost::new(Some(sender)));
+        TASK_COPY_IS_OLD.with(|old| old.set(false));
+        let res = f(&mut host);
+        if !TASK_COPY_IS_OLD.with(|old| old.get()) {
+            TASK_HOST.with(|cell| cell.replace(Some(host)));
+        }
+        return Ok(res);
+    }
+
+    // 5. Background thread fallback via global sender (e.g. IDE RunScript, DebugScript, or REPL)
     if let Some(sender) = get_global_sender() {
         let mut host = DebugHost::new(Some(sender));
         return Ok(f(&mut host));

@@ -346,6 +346,11 @@ enum LispTask {
         deleted: Vec<u64>,
         all: bool,
     },
+    /// A task a notification started, with the way to the drawing it names.
+    From {
+        sender: Arc<dyn ocs_plugin_api::host::PluginRequestSender>,
+        task: Box<LispTask>,
+    },
     WithTab {
         tab_id: u64,
         task: Box<LispTask>,
@@ -623,16 +628,25 @@ fn fire_object_events(
     errors
 }
 
+/// Queues `task`; one that a notification starts takes the way to its drawing along.
+fn send_task(task: LispTask) {
+    let task = match crate::context::task_sender() {
+        Some(sender) => LispTask::From { sender, task: Box::new(task) },
+        None => task,
+    };
+    let _ = get_task_tx().send(task);
+}
+
 /// Queues object changes for `tab_id`'s object reactors on the LISP worker.
 pub(crate) fn queue_object_changes(tab_id: u64, added: Vec<u64>, modified: Vec<u64>, deleted: Vec<u64>, all: bool) {
     let task = LispTask::FireObjectReactors { added, modified, deleted, all };
-    let _ = get_task_tx().send(LispTask::WithTab { tab_id, task: Box::new(task) });
+    send_task(LispTask::WithTab { tab_id, task: Box::new(task) });
 }
 
 /// Queues a reactor event for `tab_id` on the LISP worker.
 pub(crate) fn queue_reactor_event(tab_id: u64, event: &'static str, args: Vec<String>) {
     let task = LispTask::FireReactors { event, args };
-    let _ = get_task_tx().send(LispTask::WithTab { tab_id, task: Box::new(task) });
+    send_task(LispTask::WithTab { tab_id, task: Box::new(task) });
 }
 
 /// Flush any buffered host entity writes on the global bridge if it is not currently
@@ -993,6 +1007,11 @@ fn get_task_tx() -> &'static std::sync::mpsc::Sender<LispTask> {
                 // Per tab: the data of each object-reactor owner after its last event.
                 let mut owner_prints: HashMap<u64, HashMap<u64, String>> = HashMap::new();
                 while let Ok(task) = rx.recv() {
+                    let (sender, task) = match task {
+                        LispTask::From { sender, task } => (Some(sender), *task),
+                        task => (None, task),
+                    };
+                    let _sender = crate::context::TaskSenderGuard::enter(sender);
                     let (active_tab, task) = match task {
                         LispTask::CloseTab { tab_id } => {
                             tab_envs.remove(&tab_id);
@@ -1021,7 +1040,7 @@ fn get_task_tx() -> &'static std::sync::mpsc::Sender<LispTask> {
                             })
                             .clone();
                         match task {
-                            LispTask::CloseTab { .. } | LispTask::WithTab { .. } => unreachable!(),
+                            LispTask::CloseTab { .. } | LispTask::WithTab { .. } | LispTask::From { .. } => unreachable!(),
                             LispTask::Eval { code, resp, worker_tx } => {
                                 run_worker_eval_task(
                                     &code,
@@ -11502,7 +11521,7 @@ pub fn eval_lisp_str_headless_tracked(code: &str, unspanned: bool) -> (Result<Op
             finished_emitted: Arc::clone(&finished_emitted),
         }),
     };
-    let _ = get_task_tx().send(task);
+    send_task(task);
 
     let mut fallback_host = crate::context::DebugHost::new(crate::context::get_global_sender());
 
@@ -12315,7 +12334,7 @@ pub fn load_lisp_file_headless(path: &Path) -> Result<(), String> {
             worker_tx,
         }),
     };
-    let _ = get_task_tx().send(task);
+    send_task(task);
 
     let mut fallback_host = crate::context::DebugHost::new(crate::context::get_global_sender());
 

@@ -17220,7 +17220,16 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             .values_mut()
             .chain(caches.frozen_mesh_cache.get_mut().values_mut())
             .map(|entry| &mut entry.0);
-        for epoch in hatches.chain(masks).chain(meshes) {
+        // A wire can share an INSERT with a raster. The wire-only check
+        // above rules out changes to the raster and its placement, so keep
+        // the image lists that the viewport's detail crops refer to.
+        let images = caches
+            .image_cache
+            .get_mut()
+            .values_mut()
+            .chain(caches.frozen_image_cache.get_mut().values_mut())
+            .map(|entry| &mut entry.0);
+        for epoch in hatches.chain(masks).chain(meshes).chain(images) {
             if *epoch == previous {
                 *epoch = self.epochs.geometry_epoch;
             }

@@ -2783,6 +2783,17 @@ impl OpenCADStudio {
         )
     }
 
+    /// Window or Crossing was asked for by name at the running "Select
+    /// objects" prompt and its first corner is still to come.
+    pub(in crate::app) fn awaits_box_corner(&self, i: usize) -> bool {
+        let gesture = &self.tabs[i].scene.selection.borrow().gesture;
+        gesture.box_crossing_locked
+            && gesture.box_anchor.is_none()
+            && self.tabs[i].active_cmd.as_ref().is_some_and(|command| {
+                command.selection_gathering().is_some_and(|cap| cap.is_selection_gathering())
+            })
+    }
+
     /// A typed first corner draws its box out to the cursor, as a clicked
     /// one does; a click then finishes it through the same machinery.
     fn open_typed_window_box(&mut self, i: usize, corner: glam::DVec3) {
@@ -3020,8 +3031,9 @@ impl OpenCADStudio {
             f64::from(crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box)) * per_px
         });
         let upright = self.tabs[i].ucs_xform().axes().3.z.abs() < 1.0 - 1.0e-9;
-        let found = self
-            .typed_point_in_view(i, wcs)
+        // After Window or Crossing the point is the first corner of the box,
+        // whatever lies under it.
+        let found = (!self.awaits_box_corner(i) && self.typed_point_in_view(i, wcs))
             .then(|| {
                 entity_at_typed_point(&self.tabs[i].scene.session.document, owner, wcs, keep, tolerance, upright)
                     .or_else(|| drawn_object_at_typed_point(&self.tabs[i].scene, owner, wcs, keep, tolerance))

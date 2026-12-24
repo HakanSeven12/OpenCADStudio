@@ -2585,10 +2585,13 @@ properties={:.1}ms picked={}",
                         // Gated behind the toggle, so default picking is
                         // unchanged when off.
                         let mut handled_by_cycling = false;
+                        // After Window or Crossing the click is the first
+                        // corner of the box, whatever lies under it.
+                        let box_corner = self.awaits_box_corner(i);
                         // Tab or Shift+Space lit one of the overlapping
                         // objects under the cursor: the click picks that one.
                         let holds = self.selection_cycle_holds(i, p_full);
-                        let lit = self.selection_ui.lit_cycle.take().filter(|_| holds);
+                        let lit = self.selection_ui.lit_cycle.take().filter(|_| holds && !box_corner);
                         if let Some(crate::app::LitCycle { handle, .. }) = lit {
                             self.tabs[i].scene.set_hover_highlight(None);
                             selection_just_completed = self.commit_point_selection(
@@ -2599,7 +2602,7 @@ properties={:.1}ms picked={}",
                             );
                             handled_by_cycling = true;
                         }
-                        if !handled_by_cycling && self.selection_ui.selection_cycling == 2 {
+                        if !handled_by_cycling && !box_corner && self.selection_ui.selection_cycling == 2 {
                             let context = crate::command::PointPickContext {
                                 view: view_rot,
                                 eye,
@@ -2652,7 +2655,7 @@ properties={:.1}ms picked={}",
                                     candidate_ms,
                                     handles_ms,
                                 )
-                                .filter(|&h| self.tabs[i].scene.passes_selection_filter(h));
+                                .filter(|&h| !box_corner && self.tabs[i].scene.passes_selection_filter(h));
                             if let Some(handle) = hit {
                                 selection_just_completed = self.commit_point_selection(
                                     i,
@@ -2667,7 +2670,7 @@ properties={:.1}ms picked={}",
                                 // (or Esc) decides what happens to the
                                 // selection.
                                 self.prepare_empty_selection_click(i, selection_pick_add);
-                                if self.prefs.pick_auto & 1 == 0 || self.pick_drag_mode == 1 {
+                                if !box_corner && (self.prefs.pick_auto & 1 == 0 || self.pick_drag_mode == 1) {
                                     self.tabs[i]
                                         .scene
                                         .selection

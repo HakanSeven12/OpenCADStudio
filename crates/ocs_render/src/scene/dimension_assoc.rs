@@ -223,11 +223,80 @@ fn source_reference(entity: &EntityType, point: Vector3) -> Option<(i32, f64)> {
     if let Some(parameter) = curve_parameter {
         return Some((-2, parameter));
     }
+    if matches!(entity, EntityType::Region(_)) {
+        return region_corners(entity)
+            .into_iter()
+            .min_by(|(_, _, first), (_, _, second)| {
+                point_distance_squared(*first, point)
+                    .total_cmp(&point_distance_squared(*second, point))
+            })
+            .map(|(marker, parameter, _)| (marker, parameter));
+    }
     source_marker(entity, point).map(|marker| (marker, 0.0))
 }
 
+/// The points a dimension can hold on to, by their non-negative marker:
+/// [`source_points`], and the corners of the kinds constraints do not know.
+fn corner_points(entity: &EntityType) -> Vec<Vector3> {
+    match entity {
+        // The ends of both axes, then those of an elliptical arc.
+        EntityType::Ellipse(ellipse) => {
+            let major = ellipse.major_axis;
+            let minor = ellipse.normal.normalize().cross(&major) * ellipse.minor_axis_ratio;
+            let at = |t: f64| ellipse.center + major * t.cos() + minor * t.sin();
+            vec![
+                ellipse.center + major,
+                ellipse.center + minor,
+                ellipse.center - major,
+                ellipse.center - minor,
+                at(ellipse.start_parameter),
+                at(ellipse.end_parameter),
+            ]
+        }
+        EntityType::Polyline3D(polyline) => {
+            polyline.vertices.iter().map(|vertex| vertex.position).collect()
+        }
+        EntityType::MLine(mline) => mline.vertices.iter().map(|vertex| vertex.position).collect(),
+        EntityType::Face3D(face) => {
+            vec![face.first_corner, face.second_corner, face.third_corner, face.fourth_corner]
+        }
+        EntityType::Solid(solid) => {
+            [solid.first_corner, solid.second_corner, solid.third_corner, solid.fourth_corner]
+                .map(|corner| ocs_point(corner.x, corner.y, corner.z, solid.normal))
+                .into()
+        }
+        EntityType::Wipeout(wipeout)
+            if wipeout.clip_type == document::entities::WipeoutClipType::Polygonal =>
+        {
+            wipeout.world_boundary_vertices()
+        }
+        EntityType::Wipeout(wipeout) => wipeout.corners().into(),
+        EntityType::RasterImage(image) => image.corners().into(),
+        _ => source_points(entity),
+    }
+}
+
+/// The corners of a region: the piece of the boundary that starts or ends
+/// there, and where on it: the angle on an arc, 0 or 1 on another curve.
+fn region_corners(entity: &EntityType) -> Vec<(i32, f64, Vector3)> {
+    let Some((plane, pieces)) = region_boundary_pieces(entity) else {
+        return Vec::new();
+    };
+    pieces
+        .iter()
+        .enumerate()
+        .flat_map(|(marker, piece)| {
+            [0.0, 1.0].map(|t| {
+                let point = vector3(plane.point_at(piece.curve.point_at(t)));
+                let parameter = piece.radial.map_or(t, |radial| radial.angle_at(dpoint(point)));
+                (marker as i32, parameter, point)
+            })
+        })
+        .collect()
+}
+
 fn source_marker(entity: &EntityType, point: Vector3) -> Option<i32> {
-    source_points(entity)
+    corner_points(entity)
         .into_iter()
         .enumerate()
         .min_by(|(_, first), (_, second)| {
@@ -398,7 +467,10 @@ fn chain_map(scene: &Scene, walked: &ReferenceChain) -> ChainMap {
 /// choose between two readings of a stored osnap point, so an approximate
 /// answer for exotic entities is fine.
 fn hint_error(entity: &EntityType, point: Vector3) -> f64 {
-    if let Some(distance) = source_distance_squared(entity, point) {
+    // The nearest corner says little about a point somewhere on an ellipse or
+    // the edge of a region.
+    let curve = matches!(entity, EntityType::Ellipse(_) | EntityType::Region(_));
+    if let Some(distance) = source_distance_squared(entity, point).filter(|_| !curve) {
         if distance.is_finite() {
             return distance;
         }
@@ -545,8 +617,12 @@ fn resolve_local_by_marker(
         return polyline_arc_center(entity, segment as usize);
     }
     if matches!(entity, EntityType::Region(_)) && reference.main_gs_marker >= 0 {
-        let radial = radial_source_for_marker(entity, reference.main_gs_marker)?;
-        return Some(radial.point_at_angle(reference.osnap_distance));
+        let (plane, pieces) = region_boundary_pieces(entity)?;
+        let piece = pieces.get(reference.main_gs_marker as usize)?;
+        return Some(match piece.radial {
+            Some(radial) => radial.point_at_angle(reference.osnap_distance),
+            None => vector3(plane.point_at(piece.curve.point_at(reference.osnap_distance))),
+        });
     }
     if reference.main_gs_marker == -3 {
         return match entity {
@@ -592,7 +668,7 @@ fn resolve_local_by_marker(
             circle.normal,
         ));
     }
-    source_points(entity)
+    corner_points(entity)
         .get(reference.main_gs_marker.max(0) as usize)
         .copied()
 }
@@ -627,7 +703,13 @@ fn source_distance_squared(entity: &EntityType, point: Vector3) -> Option<f64> {
         let plane_error = point.2 - circle.center.z;
         return Some(radial_error * radial_error + plane_error * plane_error);
     }
-    source_points(entity)
+    if matches!(entity, EntityType::Region(_)) {
+        return region_corners(entity)
+            .into_iter()
+            .map(|(_, _, corner)| point_distance_squared(corner, point))
+            .min_by(f64::total_cmp);
+    }
+    corner_points(entity)
         .into_iter()
         .map(|candidate| point_distance_squared(candidate, point))
         .min_by(f64::total_cmp)
@@ -759,6 +841,13 @@ pub fn constraint_from_associative_dimension(
     }
     let point = |index: usize| {
         let reference = association.references.get(index)?.first()?;
+        // Constraints hold on to fewer kinds of objects than dimensions do.
+        let entity = document.get_entity(*reference.xrefs.first()?)?;
+        if source_points(entity).is_empty() && !corner_points(entity).is_empty()
+            || matches!(entity, EntityType::Region(_))
+        {
+            return None;
+        }
         // An edge reference (subentity 2) names a vertex as the start (0) or
         // the end (1) of a one-based edge.
         let vertex = if reference.main_subent_type == 2 {
@@ -2839,8 +2928,16 @@ fn feature_reference(
         S::Node | S::Insertion => Some((0, 0.0)),
         S::Center if matches!(entity, EntityType::Ellipse(_)) => Some((-3, 0.0)),
         S::Endpoint | S::ObjectPick | S::Center => {
+            if kind != S::Center && matches!(entity, EntityType::Region(_)) {
+                if let Some(found) = region_corners(entity)
+                    .into_iter()
+                    .find(|(_, _, corner)| point_distance_squared(*corner, point) < 1e-12)
+                {
+                    return Some((found.0, found.1));
+                }
+            }
             if kind != S::Center {
-                if let Some(index) = source_points(entity)
+                if let Some(index) = corner_points(entity)
                     .iter()
                     .position(|candidate| point_distance_squared(*candidate, point) < 1e-12)
                 {

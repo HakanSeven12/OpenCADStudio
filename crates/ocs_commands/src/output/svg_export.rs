@@ -1465,15 +1465,13 @@ fn svg_opacity(alpha: f32, transparency: bool) -> String {
     }
 }
 
+/// The plot stamp: the program, who plotted and when.
 pub(super) fn plot_stamp_label() -> String {
-    let timestamp = ocs_base::sys::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
+    let when = crate::entities::field::sortable_date_time_now();
     let user = std::env::var("USER")
         .or_else(|_| std::env::var("USERNAME"))
         .unwrap_or_else(|_| "user".into());
-    format!("Open CAD Studio | {user} | {timestamp}")
+    format!("Open CAD Studio | {user} | {when}")
 }
 
 fn stamp_glyph_quads(
@@ -1652,6 +1650,16 @@ mod tests {
         emit_wire_fills(&mut fill, &wire, 0.0, 0.0, None, options, &map);
         assert!(fill.contains("fill=\"#ff0000\""), "{fill}");
         assert_eq!(fill.matches("opacity=\"0.4\"").count(), 1, "{fill}");
+    }
+
+    #[test]
+    fn the_plot_stamp_shows_a_date_and_time() {
+        let label = plot_stamp_label();
+        let when = label.rsplit(" | ").next().unwrap();
+        let shape: String =
+            when.chars().map(|c| if c.is_ascii_digit() { '0' } else { c }).collect();
+        assert_eq!(shape, "0000-00-00 00:00", "{label}");
+        assert!(when.starts_with("20"), "{label}");
     }
 
     #[test]

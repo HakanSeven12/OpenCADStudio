@@ -995,6 +995,13 @@ pub fn long_date_time_now() -> String {
     document::fields::format_dt_in(document::fields::julian_parts(now), &picture, &locale)
 }
 
+/// Now in local time as `2026-10-05 09:26`, the same on every computer.
+pub fn sortable_date_time_now() -> String {
+    let now = now_utc_julian() + utc_offset_days();
+    let locale = document::fields::DateLocale::default();
+    document::fields::format_dt_in(document::fields::julian_parts(now), "yyyy-MM-dd HH:mm", &locale)
+}
+
 /// [`attach_attribute_fields`] with every field code passed through `map`.
 pub fn attach_attribute_fields_mapped(
     document: &mut Document,

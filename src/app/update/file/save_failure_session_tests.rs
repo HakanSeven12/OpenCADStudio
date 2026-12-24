@@ -124,7 +124,7 @@ fn a_failed_save_as_keeps_the_path_the_edited_mark_and_the_recovery_copy() {
     let _ = app.on_save_finished(failed);
 
     let error = app.command_line.last_error.as_deref().unwrap_or_default();
-    assert!(error.starts_with("The recovery copy could not be written: "), "{error}");
+    assert!(error.starts_with("Save failed"), "{error}");
     assert!(app.tabs[i].dirty, "the drawing is still edited");
     assert_eq!(app.tabs[i].current_path.as_deref(), Some(drawing.as_path()));
     assert!(copy.is_file(), "the recovery copy stays");
@@ -296,7 +296,7 @@ fn autosave_writes_only_when_the_drawing_differs_from_its_recovery_copy() {
     writes(&mut app, "nothing changed after the failure", false);
 }
 
-/// An alignment is a DWG object: IFCCAD cannot store it, and a DXF carries it
+/// An alignment is a DWG object: IFCCAD keeps its bytes, and a DXF carries it
 /// as a proxy that a DWG turns back into it.
 #[test]
 fn a_recovery_copy_keeps_what_the_format_of_the_drawing_cannot() {
@@ -322,7 +322,7 @@ fn a_recovery_copy_keeps_what_the_format_of_the_drawing_cannot() {
             assert_eq!(alignments_of(&crate::io::load_file(&back).unwrap()), 1);
             continue;
         }
-        assert_eq!(crate::io::sniff_dwg_or_dxf(&copy), "dwg", "{ext}");
+        assert_eq!(crate::io::sniff_dwg_or_dxf(&copy), ext, "{ext}");
 
         // The program ends without a save; the user opens the copy.
         let name = copy.file_name().unwrap().to_string_lossy().into_owned();
@@ -335,7 +335,7 @@ fn a_recovery_copy_keeps_what_the_format_of_the_drawing_cannot() {
         app.drive_headless_task(task).unwrap();
         assert_eq!(alignments(&app), 1, "{ext}: the alignment is still there");
 
-        // The drawing keeps its own format, and the save to it asks first.
+        // The drawing keeps its own format.
         let i = app.active_tab;
         let _ = app.open_save_dialog_window(i);
         let format = app.save_dialog.save_dialog_format.clone();
@@ -353,9 +353,11 @@ fn a_recovery_copy_keeps_what_the_format_of_the_drawing_cannot() {
                 false,
             );
             app.drive_headless_task(task).unwrap();
-            assert_eq!(app.active_modal, Some(ModalKind::ConversionLoss));
-            assert!(!app.save_warnings.conversion_losses.is_empty());
-            assert!(!target.exists());
+            let losses = &app.save_warnings.conversion_losses;
+            assert_ne!(app.active_modal, Some(ModalKind::ConversionLoss), "{losses:?}");
+            let task = app.update(Message::FileOpen(FileOpenMsg::OpenRecent(target)));
+            app.drive_headless_task(task).unwrap();
+            assert_eq!(alignments(&app), 1, "the saved drawing has the alignment");
         }
     }
 }
@@ -587,7 +589,7 @@ fn a_failed_save_from_the_close_prompt_keeps_the_drawing_open_and_asks_again() {
     let _ = app.on_save_finished(failed);
 
     let error = app.command_line.last_error.as_deref().unwrap_or_default();
-    assert!(error.starts_with("The recovery copy could not be written: "), "{error}");
+    assert!(error.starts_with("Save failed"), "{error}");
     assert!(has_tab(&app, id), "the drawing stays open");
     assert!(app.tabs[i].dirty, "the drawing is still edited");
     assert_eq!(app.tabs[i].current_path, None);
@@ -623,7 +625,7 @@ fn a_failed_save_at_quit_keeps_the_app_open_and_asks_again() {
     let _ = app.on_save_finished(failed);
 
     let error = app.command_line.last_error.as_deref().unwrap_or_default();
-    assert!(error.starts_with("The recovery copy could not be written: "), "{error}");
+    assert!(error.starts_with("Save failed"), "{error}");
     assert!(!app.lifecycle.exit_requested, "the app does not quit");
     assert!(app.tabs[i].dirty, "the drawing is still edited");
     assert!(matches!(app.pending.pending_close, Some(PendingClose::Quit)));

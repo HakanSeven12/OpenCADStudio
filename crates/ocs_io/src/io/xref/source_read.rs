@@ -52,7 +52,8 @@ pub(super) fn read(
         | IfccadExternalSourceFormat::Font
         | IfccadExternalSourceFormat::Ctb
         | IfccadExternalSourceFormat::Stb
-        | IfccadExternalSourceFormat::DataFile => {
+        | IfccadExternalSourceFormat::DataFile
+        | IfccadExternalSourceFormat::Image => {
             Err("External file resources cannot be loaded as XREF drawings".into())
         }
     }
@@ -90,6 +91,7 @@ mod tests {
             IfccadExternalSourceFormat::Ctb,
             IfccadExternalSourceFormat::Stb,
             IfccadExternalSourceFormat::DataFile,
+            IfccadExternalSourceFormat::Image,
         ] {
             let result = read("file.dwg", b"AC1032", format, None);
             assert!(result

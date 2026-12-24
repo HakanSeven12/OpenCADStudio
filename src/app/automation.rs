@@ -9069,13 +9069,10 @@ mod mtext_loss_tests {
             document::types::Vector3::new(4.0, 3.0, 0.0),
         );
         doc.add_entity(document::EntityType::Line(line)).unwrap();
-        let picture = document::entities::RasterImage::new(
-            "photo.png",
-            document::types::Vector3::ZERO,
-            4.0,
-            4.0,
-        );
-        doc.add_entity(document::EntityType::RasterImage(picture)).unwrap();
+        let mut styled = document::entities::Line::new();
+        styled.common.plotstyle_flags = 3;
+        styled.common.plotstyle_handle = Some(document::Handle::new(0xDEAD));
+        doc.add_entity(document::EntityType::Line(styled)).unwrap();
         crate::io::save_as_version(&doc, &input, DxfVersion::AC1032).unwrap();
 
         let output = dir.join("drawing.ifcx");
@@ -9083,11 +9080,12 @@ mod mtext_loss_tests {
         assert!(!output.exists());
         assert_eq!(super::export_headless(&input, &output, None, true), 0);
         let written = crate::io::load_file(&output).unwrap();
-        let kinds = |wanted: fn(&document::EntityType) -> bool| {
-            written.entities().filter(|entity| wanted(entity)).count()
-        };
-        assert_eq!(kinds(|entity| matches!(entity, document::EntityType::Line(_))), 1);
-        assert_eq!(kinds(|entity| matches!(entity, document::EntityType::RasterImage(_))), 0);
+        let lines: Vec<_> = written
+            .entities()
+            .filter(|entity| matches!(entity, document::EntityType::Line(_)))
+            .collect();
+        assert_eq!(lines.len(), 2);
+        assert!(lines.iter().all(|line| line.common().plotstyle_handle.is_none()));
         std::fs::remove_dir_all(&dir).ok();
     }
 }

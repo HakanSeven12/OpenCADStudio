@@ -1976,13 +1976,16 @@ impl Scene {
         // instead of the raw ACI table (#415).
         let (bg_color, bg_aci) = match bg {
             document::types::Color::ByLayer => {
-                let layer = self.session.document.layers.get(&dxf.common.layer);
-                let aci = layer
-                    .and_then(|layer| match &layer.color {
-                        document::types::Color::Index(index) => Some(*index),
-                        _ => None,
-                    })
-                    .unwrap_or(0);
+                // The index a plot style table maps, of the colour the layer
+                // has in this viewport.
+                let mut common = dxf.common.clone();
+                common.color = document::types::Color::ByLayer;
+                let aci = crate::scene::view::render::render_style_for_common_viewport(
+                    &self.session.document,
+                    &common,
+                    viewport,
+                )
+                .4;
                 (
                     crate::scene::view::render::layer_render_style_viewport(
                         &self.session.document,

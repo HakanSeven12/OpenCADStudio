@@ -472,6 +472,7 @@ pub struct SaveOutcome {
     pub version: document::DxfVersion,
     pub previous_autosave: Option<PathBuf>,
     pub set_current_path: bool,
+    pub check_external_change: bool,
     pub purpose: SavePurpose,
     pub continuation: SaveContinuation,
     pub refreshed_preview: Option<Option<document::Preview>>,

@@ -1979,6 +1979,7 @@ mod tests {
             version: app.tabs[i].scene.session.document.version,
             previous_autosave: None,
             set_current_path: true,
+            check_external_change: true,
             purpose: crate::app::SavePurpose::SaveAs,
             continuation: crate::app::SaveContinuation::None,
             refreshed_preview: None,

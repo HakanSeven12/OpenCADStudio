@@ -312,6 +312,64 @@ fn a_recovery_copy_keeps_what_the_format_of_the_drawing_cannot() {
     }
 }
 
+/// Runs `task` to its end, with everything that follows from it.
+fn settle(app: &mut OpenCADStudio, task: iced::Task<Message>) {
+    app.drive_headless_task(task).unwrap();
+}
+
+fn save_drawing(app: &mut OpenCADStudio, path: &Path) {
+    let i = app.active_tab;
+    let version = app.tabs[i].scene.session.document.version;
+    let task = app.queue_native_save(
+        i,
+        path.to_path_buf(),
+        version,
+        SavePurpose::Manual,
+        SaveContinuation::None,
+        false,
+        true,
+    );
+    settle(app, task);
+}
+
+#[test]
+fn a_save_that_would_lose_something_asks_before_it_touches_the_file() {
+    let scratch = Scratch::new("loss");
+    let (mut app, drawing) = app_with_drawing_saved_as(&scratch, "ifccad");
+    let i = app.active_tab;
+    let before = std::fs::read(&drawing).unwrap();
+    let copy = app.autosave_target(i);
+    app.add_what_ifccad_loses(i);
+
+    // The recovery copy is written without a question.
+    let task = app.on_autosave();
+    settle(&mut app, task);
+    assert!(copy.is_file(), "{:?}", app.command_line.last_error);
+    assert_eq!(crate::io::sniff_dwg_or_dxf(&copy), "dwg");
+    assert_eq!(app.active_modal, None);
+
+    save_drawing(&mut app, &drawing);
+    assert_eq!(app.active_modal, Some(ModalKind::ConversionLoss));
+    let asked = app.save_warnings.conversion_losses.join(" ");
+    assert!(asked.contains("plot-style assignment"), "{asked}");
+    assert_eq!(std::fs::read(&drawing).unwrap(), before);
+    assert!(app.tabs[i].dirty);
+    assert!(copy.is_file(), "the recovery copy stays");
+
+    let task = app.on_conversion_loss_proceed();
+    settle(&mut app, task);
+    assert_eq!(app.active_modal, None);
+    assert!(!app.tabs[i].dirty, "{:?}", app.command_line.last_error);
+    assert_ne!(std::fs::read(&drawing).unwrap(), before);
+
+    // What the user agreed to is not asked again.
+    app.automation_op(r#"{"op":"run","cmd":"CIRCLE 5,5 2"}"#);
+    assert!(app.tabs[i].dirty);
+    save_drawing(&mut app, &drawing);
+    assert_eq!(app.active_modal, None);
+    assert!(!app.tabs[i].dirty, "{:?}", app.command_line.last_error);
+}
+
 #[test]
 fn a_failed_autosave_is_reported_and_the_next_one_writes_the_copy() {
     let scratch = Scratch::new("autosave");

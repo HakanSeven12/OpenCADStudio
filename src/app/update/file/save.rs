@@ -1416,6 +1416,7 @@ impl OpenCADStudio {
                             version,
                             previous_autosave,
                             set_current_path,
+                            check_external_change,
                             purpose,
                             continuation,
                             refreshed_preview: None,
@@ -1519,6 +1520,7 @@ impl OpenCADStudio {
                         version,
                         previous_autosave,
                         set_current_path,
+                        check_external_change,
                         purpose,
                         continuation,
                         refreshed_preview,
@@ -1655,6 +1657,17 @@ impl OpenCADStudio {
         )
     }
 
+    /// The save took the drawing handle for its replace; lock again.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn relock_after_failed_save(&mut self, i: usize) {
+        let current = self.tabs[i].current_path.clone();
+        if let (Some(path), Some(lease)) = (current, self.tabs[i].edit_lease.as_mut()) {
+            if !lease.holds_drawing() {
+                let _ = lease.refresh_drawing_lock(&path);
+            }
+        }
+    }
+
     #[cfg(not(target_arch = "wasm32"))]
     fn apply_save_outcome(&mut self, mut outcome: crate::app::SaveOutcome) -> Task<Message> {
         let latest = self.file_jobs.active_save_jobs.get(&outcome.tab_id).copied() == Some(outcome.job_id);
@@ -1685,18 +1698,36 @@ impl OpenCADStudio {
             let review = self.tabs[i].pending_review.take().filter(|review| {
                 review.destination == outcome.path && review.version == outcome.version
             });
-            if outcome.result.is_ok() {
-                self.tabs[i].saved_review = review;
+            match &mut outcome.result {
+                Ok(()) => self.tabs[i].saved_review = review,
+                Err(failure) if !failure.losses.is_empty() => {
+                    let losses = std::mem::take(&mut failure.losses);
+                    let seen = review.map(|review| review.losses).unwrap_or_default();
+                    let new = losses.iter().filter(|line| !seen.contains(line)).cloned().collect();
+                    self.tabs[i].pending_review = Some(crate::app::SaveReview {
+                        destination: outcome.path.clone(),
+                        version: outcome.version,
+                        losses,
+                    });
+                    self.relock_after_failed_save(i);
+                    let save = crate::app::PendingNativeThumbnailSave {
+                        tab_id: outcome.tab_id,
+                        path: outcome.path,
+                        version: outcome.version,
+                        purpose: outcome.purpose,
+                        continuation: outcome.continuation,
+                        set_current_path: outcome.set_current_path,
+                        check_external_change: outcome.check_external_change,
+                        allow_conversion_loss: false,
+                    };
+                    return self
+                        .ask_conversion_loss(new, crate::app::PendingConversionSave::Native(save));
+                }
+                Err(_) => {}
             }
         }
         if outcome.result.is_err() {
-            // The save took the drawing handle for its replace; lock again.
-            let current = self.tabs[i].current_path.clone();
-            if let (Some(path), Some(lease)) = (current, self.tabs[i].edit_lease.as_mut()) {
-                if !lease.holds_drawing() {
-                    let _ = lease.refresh_drawing_lock(&path);
-                }
-            }
+            self.relock_after_failed_save(i);
         }
         if let Err(error) = &outcome.result {
             if error.externally_modified && outcome.purpose != crate::app::SavePurpose::Autosave {

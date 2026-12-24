@@ -27,6 +27,11 @@ pub const NEW_IFCCAD_STORAGE: document::ifccad::IfccadStorage = document::ifccad
     encoding: document::ifccad::IfccadEncoding::Cbor,
     compressed: true,
 };
+/// Plain IFCX: JSON text, what other programs expect in an `.ifcx` file.
+pub(crate) const IFCX_STORAGE: document::ifccad::IfccadStorage = document::ifccad::IfccadStorage {
+    encoding: document::ifccad::IfccadEncoding::Json,
+    compressed: false,
+};
 mod save_warning_groups;
 #[cfg(test)]
 mod save_warning_tests;
@@ -146,6 +151,30 @@ pub fn write_external(
     allow_loss: bool,
 ) -> Result<Vec<u8>, String> {
     write_external_for_edit(doc, format, allow_loss, None)
+        .map_err(|error| format!("{}: {error}", format.name()))
+}
+
+/// Why a converter wrote nothing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WriteRefusal {
+    /// The format cannot carry this content, and the user has not been asked.
+    Losses(Vec<String>),
+    Failed(String),
+}
+
+impl From<String> for WriteRefusal {
+    fn from(error: String) -> Self {
+        Self::Failed(error)
+    }
+}
+
+impl std::fmt::Display for WriteRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Losses(losses) => write!(f, "cannot carry over: {}", losses.join("; ")),
+            Self::Failed(error) => f.write_str(error),
+        }
+    }
 }
 
 pub fn write_external_for_edit(
@@ -153,40 +182,34 @@ pub fn write_external_for_edit(
     format: &dyn Format,
     allow_loss: bool,
     session: Option<&IfccadSession>,
-) -> Result<Vec<u8>, String> {
+) -> Result<Vec<u8>, WriteRefusal> {
     let extension = format.extensions().first().copied().unwrap_or_default();
     if let Some(session) = session {
         session.check_destination(doc, extension)?;
     }
     let (bytes, losses) = if let Some(session) = session.filter(|_| is_ifccad_extension(extension))
     {
-        let result = session.export(doc, false)?;
-        let bytes = if extension.eq_ignore_ascii_case("cbor") {
-            document::ifccad::encode_ifccad_cbor_document(&result.drawing)
-                .map_err(|error| error.to_string())?
-                .into_bytes()
-        } else if let Some(storage) = session.storage() {
-            storage.encode(&result.drawing).map_err(|error| error.to_string())?
+        let result = session.export(doc, Some(allow_loss))?;
+        let storage = if extension.eq_ignore_ascii_case("cbor") {
+            document::ifccad::IfccadStorage { compressed: false, ..NEW_IFCCAD_STORAGE }
         } else {
-            document::ifccad::encode_ifccad_document(&result.drawing)
-                .map_err(|error| error.to_string())?
-                .into_bytes()
+            session.storage().unwrap_or(IFCX_STORAGE)
         };
+        let bytes = storage.encode(&result.drawing).map_err(|error| error.to_string())?;
         (bytes, result.losses)
     } else {
-        format
+        let (bytes, losses) = format
             .write(doc)
-            .map_err(|e| format!("{}: {e}", format.name()))?
+            .map_err(|e| format!("{}: {e}", format.name()))?;
+        if !losses.is_empty() && !allow_loss {
+            return Err(WriteRefusal::Losses(save_warning_messages(&losses)));
+        }
+        (bytes, losses)
     };
-    if losses.is_empty() || allow_loss {
-        return Ok(bytes);
+    for message in save_warning_messages(&losses) {
+        log::warn!("{} does not carry over: {message}", format.name());
     }
-    let lost: Vec<&str> = losses.iter().map(|loss| loss.message.as_str()).collect();
-    Err(format!(
-        "{} cannot carry over: {}",
-        format.name(),
-        lost.join("; ")
-    ))
+    Ok(bytes)
 }
 
 /// What writing `doc` with `format` would lose, so the user can be asked
@@ -211,7 +234,7 @@ pub fn external_losses_for_edit(
     if !is_ifccad_extension(extension) {
         return external_save_warnings(doc, format);
     }
-    let outcome = session.export(doc, true)?;
+    let outcome = session.export(doc, None).map_err(|error| error.to_string())?;
     Ok(save_warning_messages(&outcome.losses))
 }
 

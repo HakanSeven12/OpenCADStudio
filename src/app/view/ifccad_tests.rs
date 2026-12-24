@@ -104,24 +104,16 @@ fn ifccad_consent_belongs_to_the_saved_tab_and_includes_conversion_losses() {
     ));
     crate::io::load_file(&path).expect("accepted save reopens through production reader");
     std::fs::remove_file(&path).unwrap();
-    app.tabs[0]
-        .scene
-        .session.document
-        .add_entity(document::EntityType::Face3D(document::entities::Face3D::new(
-            document::types::Vector3::ZERO,
-            document::types::Vector3::UNIT_X,
-            document::types::Vector3::UNIT_Y,
-            document::types::Vector3::ZERO,
-        )))
-        .unwrap();
-    let _ = save(&mut app, 0, "ifcx", SavePurpose::Manual);
+    app.add_what_ifccad_loses(0);
+    let task = save(&mut app, 0, "ifcx", SavePurpose::Manual);
+    app.drive_headless_task(task).unwrap();
     assert!(app.tabs[0].ifccad_alpha_acknowledged);
     assert!(!app.tabs[1].ifccad_alpha_acknowledged);
     assert_eq!(app.active_modal, Some(ModalKind::IfccadAlphaWarning));
     assert!(app
         .save_warnings.conversion_losses
         .iter()
-        .any(|loss| loss.to_ascii_lowercase().contains("3dface")));
+        .any(|loss| loss.contains("plot-style assignment")));
     assert!(!app.save_warnings.conversion_loss_allowed);
     let _ = app.update(Message::CloseModal);
     let _ = ask_alpha(&mut app, 1, SavePurpose::Manual);
@@ -347,19 +339,14 @@ fn ifccad_save_dialog_ignores_stale_previews_and_only_asks_about_new_losses() {
     let _ = app.update(Message::Save(SaveMsg::DialogPreviewReady(old, Err("stale".into()))));
     assert!(app.save_dialog.preview.error.is_none());
     let add_loss = |app: &mut OpenCADStudio| {
-        app.tabs[0].scene.session.document.add_entity(document::EntityType::Face3D(
-            document::entities::Face3D::new(
-                document::types::Vector3::ZERO, document::types::Vector3::UNIT_X,
-                document::types::Vector3::UNIT_Y, document::types::Vector3::ZERO,
-            ),
-        )).unwrap();
+        app.add_what_ifccad_loses(0);
         app.tabs[0].edit_revision += 1;
     };
     add_loss(&mut app);
     let preview = app.update(select("IFCCAD"));
     app.drive_headless_task(preview).unwrap();
     assert!(!app.save_dialog.preview.pending);
-    assert!(app.save_dialog.preview.losses.iter().any(|m| m.to_lowercase().contains("3dface")));
+    assert!(app.save_dialog.preview.losses.iter().any(|m| m.to_lowercase().contains("plot-style assignment")));
     let dir = std::env::temp_dir().join(format!("ocs-preview-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("loss.ifccad");
@@ -383,9 +370,10 @@ fn ifccad_save_dialog_ignores_stale_previews_and_only_asks_about_new_losses() {
     app.drive_headless_task(again).unwrap();
     let original = std::fs::read(&path).unwrap();
     add_loss(&mut app);
-    let _ = app.on_save_file();
+    let save = app.on_save_file();
+    app.drive_headless_task(save).unwrap();
     assert!(app.pending.pending_conversion_save.is_some());
-    assert!(app.save_warnings.conversion_losses.iter().all(|m| m.to_lowercase().contains("3dface")));
+    assert!(app.save_warnings.conversion_losses.iter().all(|m| m.to_lowercase().contains("plot-style assignment")));
     assert_eq!(std::fs::read(&path).unwrap(), original);
     drop(app);
     std::fs::remove_dir_all(dir).unwrap();

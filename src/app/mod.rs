@@ -4261,6 +4261,17 @@ impl OpenCADStudio {
         id
     }
 
+    /// Gives tab `i` something IFCCAD cannot store: a line with a plot style
+    /// that is not there.
+    #[cfg(test)]
+    pub(in crate::app) fn add_what_ifccad_loses(&mut self, i: usize) {
+        let mut line = document::entities::Line::new();
+        line.common.plotstyle_flags = 3;
+        line.common.plotstyle_handle = Some(document::Handle::new(0xDEAD));
+        let document = &mut self.tabs[i].scene.session.document;
+        document.add_entity(document::EntityType::Line(line)).unwrap();
+    }
+
     /// Open a declarative plugin modal dialog on the currently active tab.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn open_plugin_dialog(&mut self, def: ocs_plugin_api::dialog::DialogDef) {

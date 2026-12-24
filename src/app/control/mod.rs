@@ -4304,17 +4304,8 @@ mod tests {
         let i = app.active_tab;
         app.tabs[i].scene.session.document.summary_info.custom_properties =
             vec![("Client".into(), "ACME".into())];
-        // IFCX has no ray: a real converter loss.
-        app.tabs[i]
-            .scene
-            .session.document
-            .add_entity(document::entities::EntityType::Ray(
-                document::entities::Ray::new(
-                    document::types::Vector3::ZERO,
-                    document::types::Vector3::UNIT_X,
-                ),
-            ))
-            .unwrap();
+        app.add_what_ifccad_loses(i);
+        app.tabs[i].ifccad_alpha_acknowledged = true;
         let path = std::env::temp_dir().join(format!(
             "ocs_allow_lossy_converter_{}.ifcx",
             std::process::id()
@@ -4325,8 +4316,8 @@ mod tests {
             json!({"op":"save","path":path,"overwrite":true,"allow_lossy":true}),
         );
         let asked = app.active_modal == Some(crate::app::ModalKind::IfccadAlphaWarning);
-        let _ = std::fs::remove_file(&path);
         assert!(asked, "converter target must still ask");
+        assert!(!path.exists(), "nothing is written before the answer");
     }
 
     #[test]

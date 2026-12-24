@@ -13,7 +13,7 @@ mod rcs;
 use document::entities::{PointCloudExCrop, PointCloudExData};
 use document::objects::{ClassObjectData, ObjectType};
 use document::types::{Transform, Vector3};
-use document::Document;
+use document::{Document, Handle};
 use rustc_hash::FxHashMap;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
@@ -731,6 +731,8 @@ pub struct PlacedCloud {
 pub struct PointCloudSet {
     pub point_size: f32,
     pub clouds: Vec<Arc<PlacedCloud>>,
+    /// The cloud objects drawn, for their place in the draw order.
+    pub entities: Vec<Handle>,
 }
 
 /// POINTCLOUDPOINTSIZE in pixels (1–10, default 2).

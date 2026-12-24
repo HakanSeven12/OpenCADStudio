@@ -11216,6 +11216,7 @@ impl Scene {
             .with_visibility_reveal(&visibility_reveal)
             .with_layer_walk(layer_walk);
             let mut clouds = Vec::new();
+            let mut entities = Vec::new();
             graph.walk_root(
                 self.render_scene_root(target_block),
                 |entity, context| {
@@ -11246,14 +11247,18 @@ impl Scene {
                         let [r, g, b, _] = crate::display::tess_util::aci_to_rgba(&color);
                         [r, g, b].map(|c| (c * 255.0).round() as u8)
                     });
-                    clouds.extend(point_cloud::placed(
+                    let placed = point_cloud::placed(
                         &self.session.document,
                         data,
                         object_color,
                         transform,
                         &point_cloud::hidden(data),
                         focus.as_ref(),
-                    ));
+                    );
+                    if let Some(cloud) = placed {
+                        clouds.push(cloud);
+                        entities.push(common.handle);
+                    }
                 },
             );
             if clouds.is_empty() {
@@ -11262,6 +11267,7 @@ impl Scene {
                 Arc::new(point_cloud::PointCloudSet {
                     point_size: point_cloud::point_size(&self.session.document),
                     clouds,
+                    entities,
                 })
             }
         } else {
@@ -11273,6 +11279,7 @@ impl Scene {
             Some((epoch, _, old))
                 if epoch == self.epochs.geometry_epoch
                     && old.point_size == arc.point_size
+                    && old.entities == arc.entities
                     && old.clouds.iter().map(|c| c.key).eq(arc.clouds.iter().map(|c| c.key)) =>
             {
                 old

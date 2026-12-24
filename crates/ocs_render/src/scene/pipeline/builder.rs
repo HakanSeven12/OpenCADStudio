@@ -1951,10 +1951,9 @@ impl Pipeline {
         });
         let point_cloud_shader = crate::scene::pipeline::shared_shader_module(device, wgpu::ShaderModuleDescriptor {
             label: Some("point_cloud.shader"),
-            source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Borrowed(include_str!(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/../../src/shaders/point_cloud.wgsl"
-            )))),
+            source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Borrowed(draw_order_shader!(
+                "point_cloud.wgsl"
+            ))),
         });
         let point_cloud_pipeline = crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
             label: Some("point_cloud.pipeline"),

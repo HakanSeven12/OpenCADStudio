@@ -86,6 +86,7 @@ mod solids;
 mod tables;
 pub(in crate::app) mod validation;
 mod xrecords;
+pub(crate) use self::xrecords::record_root;
 
 pub(in crate::app) use self::classes::{
     PluginClassInstanceBinding, find_design_record_entries, resolve_plugin_class_binding,

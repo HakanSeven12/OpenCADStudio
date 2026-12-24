@@ -128,6 +128,11 @@ pub struct DrawingObject {
     /// empty list takes the application's data away.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub xdata: BTreeMap<String, Vec<DataValue>>,
+    /// Records of the object's own dictionary to write together with it (API
+    /// v93), each over the one of its name; the others stay. Their `owner` is
+    /// left out. Write only: [`RecordQuery::owner`] reads them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub records: Vec<DataRecord>,
     /// Read only: the vertices the object has in all (of a mesh its vertices
     /// and faces), when the answer carries a part of them.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -399,8 +404,13 @@ pub struct PatternLine {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DataRecord {
-    /// The dictionaries from the drawing's root to the record's own, such as
-    /// `["MY_APP"]`. A write makes the ones that are missing.
+    /// The handle of the object whose own (extension) dictionary holds the
+    /// record; left out, the drawing's (API v93).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+    /// The dictionaries from the drawing's root, or the owner's dictionary, to
+    /// the record's own, such as `["MY_APP"]`. A write makes the ones that are
+    /// missing, the owner's too.
     pub path: Vec<String>,
     pub name: String,
     pub entries: Vec<RecordEntry>,
@@ -448,6 +458,9 @@ pub enum RecordValue {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct RecordQuery {
+    /// As [`DataRecord::owner`] (API v93).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
     /// The dictionary, as [`DataRecord::path`]. One the drawing lacks has no
     /// records.
     pub path: Vec<String>,
@@ -601,8 +614,13 @@ pub enum DrawingChange {
     Record(DataRecord),
     /// More entries at the end of a record (API v91).
     AppendRecord(DataRecord),
-    /// Takes a record away (API v91).
-    EraseRecord { path: Vec<String>, name: String },
+    /// Takes a record away (API v91); `owner` as [`DataRecord::owner`].
+    EraseRecord {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        owner: Option<String>,
+        path: Vec<String>,
+        name: String,
+    },
     /// The object with this handle.
     Erase(String),
     Layer(LayerDef),
@@ -971,6 +989,7 @@ pub fn read_records(
         for record in &mut page.records {
             while record.entries_total.is_some_and(|total| record.entries.len() < total as usize) {
                 let rest = RecordQuery {
+                    owner: query.owner.clone(),
                     path: query.path.clone(),
                     names: Some(vec![record.name.clone()]),
                     entries_from: Some(record.entries.len() as u32),
@@ -1137,6 +1156,7 @@ fn split_record(record: &mut DataRecord) -> Result<Vec<DrawingChange>, String> {
     record.entries = parts.next().unwrap_or_default();
     let more = |entries| {
         DrawingChange::AppendRecord(DataRecord {
+            owner: record.owner.clone(),
             path: record.path.clone(),
             name: record.name.clone(),
             entries,

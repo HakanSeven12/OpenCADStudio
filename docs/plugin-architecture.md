@@ -1384,6 +1384,34 @@ kind is refused. `drawing.records@1` answers the records of a dictionary by name
 dictionaries inside it are named on the first page. A record longer than one
 answer comes in parts, with `entries_total` and `entries_from`.
 
+#### Records of an object (API v93)
+
+Many programs keep their data in an object's own (extension) dictionary, beside
+its extended data. `owner`, the object's handle, addresses a record there; the
+path starts at that dictionary, which a write makes when the object has none:
+
+```json
+{ "record": { "owner": "2F1", "path": [], "name": "my.mark",
+              "entries": [{ "code": 1, "type": "text", "value": "+1.815" }] } }
+```
+
+`append_record`, `erase_record` and the query of `drawing.records@1` take
+`owner` the same way. A `create` or an `update` writes records together with
+the object, which is the way to give a new object its records in one item:
+
+```json
+{ "create": { "shape": { "kind": "polyline", "vertices": [[0, 0], [0, 0]] },
+              "xdata": { "MY.APP": [{ "type": "int16", "value": 1 }] },
+              "records": [{ "name": "my.mark",
+                            "entries": [{ "code": 1, "type": "text", "value": "0.000" }] }] } }
+```
+
+The object's other records, its handle and its extended data stay as they are.
+An object that is gone or on a locked layer is refused, and with it the whole
+request. Reading an object does not answer its records; ask
+`drawing.records@1` for them with its handle. The plugins hear the owner as a
+changed object.
+
 Within `@1` only additions are made: an optional field, or a new shape kind,
 which an older plugin reads as `Shape::Unknown`. Any other change is a new
 operation beside this one, and the host serves both for a while.

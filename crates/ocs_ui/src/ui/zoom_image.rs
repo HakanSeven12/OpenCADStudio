@@ -117,7 +117,7 @@ pub fn max_scale(pixels: Size, fitted: Size) -> f32 {
 }
 
 /// Wheel notches in a scroll, up (zoom in) positive.
-fn notches(delta: mouse::ScrollDelta) -> f32 {
+pub(crate) fn notches(delta: mouse::ScrollDelta) -> f32 {
     match delta {
         mouse::ScrollDelta::Lines { y, .. } => y,
         mouse::ScrollDelta::Pixels { y, .. } => y / PIXELS_PER_NOTCH,

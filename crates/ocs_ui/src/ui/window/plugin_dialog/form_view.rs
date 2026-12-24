@@ -246,6 +246,8 @@ pub struct FormControlView<'a> {
     pub sortable_tables: &'a [String],
     /// The drawings the plugin sent its sketches (api v64).
     pub sketches: &'a Sketches,
+    /// The dialog's maps (api v95); a panel has none.
+    pub maps: Option<&'a Maps>,
     /// The dialog's text fields that report Enter (api v94).
     pub submits: &'a [String],
     pub svg_handles: &'a HashMap<String, iced::widget::svg::Handle>,
@@ -628,6 +630,10 @@ impl<'a> FormControlView<'a> {
                 height,
                 items,
             } => sketch_view(self.sketches.get(id).unwrap_or(items), *width, *height),
+            DialogControl::Map { .. } => match self.maps {
+                Some(maps) => map::map_view(control, maps),
+                None => map::only_in_a_dialog(),
+            },
             DialogControl::InfoText { text: msg, align_h }
             | DialogControl::Label {
                 text: msg, align_h, ..

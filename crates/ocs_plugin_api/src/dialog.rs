@@ -663,6 +663,115 @@ pub enum DialogControl {
         #[serde(default)]
         heads_group: bool,
     },
+    /// A web map (API v95), `height` logical pixels tall and as wide as the
+    /// dialog. The host drags it and zooms it with the wheel about the
+    /// cursor by itself; it asks the plugin for the pictures and shows them
+    /// as they arrive, 256 pixels in the usual web map grid (`{z}/{x}/{y}`).
+    /// The host does no networking and knows no map service.
+    /// `credit` stands in the corner of the map for as long as it shows.
+    /// `area` is a quadrangle in ring order drawn on the map, empty for none;
+    /// the user moves its sides and corners.
+    ///
+    /// The plugin hears `"tiles"` with a [`DialogValue::MapTiles`], the
+    /// pictures the view lacks in the order to fetch them, the middle first; a
+    /// later list replaces an earlier one. It hears `"click"` with one point, and `"resize"` while
+    /// a side moves and `"resized"` when it is let go with the four corners,
+    /// each a [`DialogValue::MapPoints`]. A [`DialogValue::Map`] update
+    /// brings pictures, moves the view or replaces the area. It is no form
+    /// value, and shows in a dialog only. Appended at the wire tail (tag
+    /// 33): a plugin that sends it declares v95.
+    Map {
+        id: String,
+        height: f32,
+        view: MapView,
+        #[serde(deserialize_with = "budgeted_map_points")]
+        area: Vec<LonLat>,
+        credit: String,
+    },
+}
+
+/// Degrees east and north (WGS 84).
+pub type LonLat = [f64; 2];
+
+/// What a [`DialogControl::Map`] shows: the point in its middle, and the
+/// zoom of a web map (0 shows the world in one tile, each whole step doubles
+/// it; between steps is allowed).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct MapView {
+    pub center: LonLat,
+    pub zoom: f64,
+}
+
+/// A place in a square grid that halves at every zoom, counted from the north
+/// west: at 0 one tile covers it all. Which grid that is, and how many pixels
+/// a tile has, is said where the id is used.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct MapTileId {
+    pub zoom: u8,
+    pub x: u32,
+    pub y: u32,
+}
+
+/// The picture of one tile, a PNG or JPEG file's bytes. An empty one says that
+/// there is nothing at its place, so that the host does not ask again.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MapTile {
+    pub id: MapTileId,
+    #[cfg_attr(feature = "host", serde(with = "serde_bytes"))]
+    pub picture: Vec<u8>,
+}
+
+/// What changes on a [`DialogControl::Map`].
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct MapUpdate {
+    /// Pictures to add to those it has.
+    #[serde(deserialize_with = "budgeted_map_tiles")]
+    pub tiles: Vec<MapTile>,
+    /// Where to move the view.
+    pub view: Option<MapView>,
+    /// The area to draw instead; empty for none.
+    #[serde(deserialize_with = "budgeted_map_area")]
+    pub area: Option<Vec<LonLat>>,
+}
+
+/// Most tiles one [`DialogValue`] may name or carry.
+pub const MAX_MAP_TILES: usize = 512;
+/// Most points one [`DialogValue::MapPoints`] or map area may carry.
+pub const MAX_MAP_POINTS: usize = 64;
+
+fn at_most<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(
+    deserializer: D,
+    most: usize,
+) -> Result<Vec<T>, D::Error> {
+    let list = Vec::<T>::deserialize(deserializer)?;
+    if list.len() > most {
+        return Err(serde::de::Error::custom(format!("the list carries more than {most} entries")));
+    }
+    Ok(list)
+}
+
+fn budgeted_map_tiles<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<T>, D::Error> {
+    at_most(deserializer, MAX_MAP_TILES)
+}
+
+fn budgeted_map_points<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<LonLat>, D::Error> {
+    at_most(deserializer, MAX_MAP_POINTS)
+}
+
+fn budgeted_map_area<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Vec<LonLat>>, D::Error> {
+    let area = Option::<Vec<LonLat>>::deserialize(deserializer)?;
+    if area.as_ref().is_some_and(|area| area.len() > MAX_MAP_POINTS) {
+        return Err(serde::de::Error::custom(format!(
+            "the area carries more than {MAX_MAP_POINTS} points"
+        )));
+    }
+    Ok(area)
 }
 
 /// The switch in front of a [`DialogControl::ListRow`], and whether it
@@ -1120,6 +1229,7 @@ impl DialogControl {
             | Self::Sketch { id, .. }
             | Self::Popup { id, .. }
             | Self::ListRow { id, .. }
+            | Self::Map { id, .. }
             | Self::Button { id, .. }
             | Self::StyledButton { id, .. } => Some(id.as_str()),
         }
@@ -1739,6 +1849,13 @@ pub enum DialogValue {
     /// id with `:tree` after it, so one update carries it together with the
     /// [`DialogValue::ChoiceOptions`] it belongs to. A display update only.
     ListTree(Vec<ListTreeRow>),
+    /// Pictures, a view or an area for a [`DialogControl::Map`] (API v95,
+    /// wire tag 16).
+    Map(MapUpdate),
+    /// The tiles a [`DialogControl::Map`] lacks (API v95, wire tag 17).
+    MapTiles(#[serde(deserialize_with = "budgeted_map_tiles")] Vec<MapTileId>),
+    /// Points of a [`DialogControl::Map`] (API v95, wire tag 18).
+    MapPoints(#[serde(deserialize_with = "budgeted_map_points")] Vec<LonLat>),
 }
 
 // ── Panel values with the direct-edit fields (API v51, stage S08) ───────────
@@ -2824,6 +2941,51 @@ mod tests {
         let icons = [RowIcon::Add, RowIcon::ZoomTo, RowIcon::Stop, RowIcon::Again];
         for (icon, icon_tag) in icons.into_iter().zip(0..) {
             assert_eq!(tag(&bincode::serialize(&icon).expect("serialize icon")), icon_tag);
+        }
+    }
+
+    /// API v95: a map appends at the control wire tail (tag 33), its values
+    /// at the value tail (16 to 18), and all round-trip over bincode; a list
+    /// of points past the cap is refused.
+    #[cfg(feature = "host")]
+    #[test]
+    fn map_v95_wire_tail_is_pinned() {
+        let tag = |bytes: &[u8]| u32::from_le_bytes(bytes[..4].try_into().expect("variant tag"));
+        let view = MapView { center: [4.69, 51.81], zoom: 15.5 };
+        let corners = vec![[4.68, 51.80], [4.70, 51.80], [4.70, 51.82], [4.68, 51.82]];
+        let map = DialogControl::Map {
+            id: "map".to_owned(),
+            height: 400.0,
+            view,
+            area: corners.clone(),
+            credit: "© someone".to_owned(),
+        };
+        let bytes = bincode::serialize(&map).expect("serialize control");
+        assert_eq!(tag(&bytes), 33);
+        let back: DialogControl = bincode::deserialize(&bytes).expect("deserialize control");
+        assert_eq!(back, map);
+        assert_eq!(back.id(), Some("map"));
+
+        let id = MapTileId { zoom: 15, x: 16810, y: 10855 };
+        let update = MapUpdate {
+            tiles: vec![MapTile { id, picture: vec![137, 80, 78, 71] }],
+            view: Some(view),
+            area: Some(corners.clone()),
+        };
+        for (value, value_tag) in [
+            (DialogValue::Map(update), 16),
+            (DialogValue::MapTiles(vec![id]), 17),
+            (DialogValue::MapPoints(corners), 18),
+        ] {
+            let bytes = bincode::serialize(&value).expect("serialize value");
+            assert_eq!(tag(&bytes), value_tag);
+            assert_eq!(bincode::deserialize::<DialogValue>(&bytes).expect("deserialize value"), value);
+        }
+        let many = vec![[0.0, 0.0]; MAX_MAP_POINTS + 1];
+        let area = MapUpdate { area: Some(many.clone()), ..MapUpdate::default() };
+        for value in [DialogValue::MapPoints(many), DialogValue::Map(area)] {
+            let bytes = bincode::serialize(&value).expect("serialize value");
+            assert!(bincode::deserialize::<DialogValue>(&bytes).is_err());
         }
     }
 

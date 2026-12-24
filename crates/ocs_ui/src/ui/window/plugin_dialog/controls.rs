@@ -144,6 +144,9 @@ pub fn apply_control_value_updates(
             }
             // A sketch's drawing (api v64) is taken by its window first.
             DialogValue::Sketch(_) => {}
+            // A map's update (api v95) is taken by its dialog first; the
+            // other two only ever come from a map.
+            DialogValue::Map(_) | DialogValue::MapTiles(_) | DialogValue::MapPoints(_) => {}
             DialogValue::FilePath(f) => {
                 file_values.insert(k, f);
             }

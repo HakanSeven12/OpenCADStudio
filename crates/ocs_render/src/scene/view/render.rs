@@ -7581,6 +7581,13 @@ impl Scene {
         } else {
             (Vec::new(), Vec::new())
         };
+        // VPAREAS: the layout viewports' areas, in the Model tab only.
+        let viewport_area_wires =
+            if show_live_overlay && !inst.paper_sheet && self.session.current_layout == "Model" {
+                self.viewport_area_wires()
+            } else {
+                Arc::new(Vec::new())
+            };
         let (interim_wire, command_preview) = self.shown_rubber_band();
         let mut preview_wires = if !show_live_overlay
             || (interim_wire.is_none()
@@ -7595,6 +7602,7 @@ impl Scene {
                 && self.previews.kept_temp_graphics.is_empty()
                 && self.previews.plugin_overlays.is_empty()
                 && indicator_wires.is_empty()
+                && viewport_area_wires.is_empty()
                 && other_scale_wires.is_empty())
         {
             Arc::new(Vec::new())
@@ -7614,6 +7622,7 @@ impl Scene {
                     + self.previews.kept_temp_graphics.len()
                     + self.previews.plugin_overlays.len()
                     + indicator_wires.len()
+                    + viewport_area_wires.len()
                     + other_scale_wires.len(),
             );
             if let Some(iw) = interim_wire {
@@ -7633,6 +7642,7 @@ impl Scene {
             // touch them (the overlay store owns their lifetime).
             v.extend(self.previews.plugin_overlays.iter().cloned());
             v.extend(indicator_wires);
+            v.extend(viewport_area_wires.iter().cloned());
             // A selected annotative object's other scale representations,
             // dimmed and drawn as they are (no halo).
             v.extend(other_scale_wires.iter().cloned());

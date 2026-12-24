@@ -185,9 +185,11 @@ mod project;
 pub mod reference_only;
 mod scene_markers;
 mod selection;
+mod viewport_areas;
 mod viewport_color;
 pub use selection::TableCellSelection;
 pub use selection::SELECT_SIMILAR_DEFAULT;
+pub use viewport_areas::ViewportArea;
 #[cfg(test)]
 mod base_walk_tests;
 #[cfg(test)]
@@ -4597,6 +4599,8 @@ pub struct DisplaySettings {
     pub selection_anno_display: i16,
     /// ANNOMONITOR: 1 marks dimensions whose association no longer resolves.
     pub anno_monitor: i16,
+    /// VPAREAS: the Model view outlines the area of each layout viewport.
+    pub viewport_areas: bool,
     /// PICKLOCKED: objects on a locked layer can be selected (they are never
     /// editable). Off takes them out of every selection; they stay visible
     /// and snappable.
@@ -4634,6 +4638,7 @@ impl DisplaySettings {
             annotation_scale: 1.0,
             selection_anno_display: 1,
             anno_monitor: -2,
+            viewport_areas: false,
             pick_locked: true,
             display_options: cache::block_cache::profile_display_options(),
             edge_smooth: crate::entities::mesh::DEFAULT_EDGE_SMOOTH,
@@ -5205,6 +5210,10 @@ pub struct RenderCaches {
     /// edit (not only an add) updates them from the change journal.
     layout_type_names_cache: RefCell<Option<selection::LayoutTypeNames>>,
     layout_names_cache: RefCell<Option<(u64, std::sync::Arc<Vec<String>>)>>,
+    /// VPAREAS: the area of each layout viewport, by geometry and layout epoch.
+    viewport_areas_cache: RefCell<Option<viewport_areas::AreasCache>>,
+    /// VPAREAS: the areas as overlay wires, with the same key.
+    viewport_area_wires_cache: RefCell<Option<viewport_areas::AreaWiresCache>>,
     scale_picker_cache: RefCell<
         Option<(
             u64,
@@ -5406,6 +5415,8 @@ impl RenderCaches {
             unindexable_cache: RefCell::new(None),
             layout_type_names_cache: RefCell::new(None),
             layout_names_cache: RefCell::new(None),
+            viewport_areas_cache: RefCell::new(None),
+            viewport_area_wires_cache: RefCell::new(None),
             scale_picker_cache: RefCell::new(None),
             ucs_names_cache: RefCell::new(None),
             dependency_index_cache: RefCell::new(None),

@@ -272,6 +272,7 @@ impl OpenCADStudio {
         self.prefs.group_display_mode = s.group_display_mode.clamp(0, 2);
         self.set_selection_anno_display(s.selection_anno_display);
         self.set_anno_monitor(s.anno_monitor);
+        self.set_viewport_areas(s.viewport_areas);
         // The log's folder and mode are process-wide, and every test that builds
         // an app comes through here beside the one test that turns the log on.
         if !cfg!(test) {
@@ -602,6 +603,7 @@ impl OpenCADStudio {
         tab.scene.display_settings.selection_halo = f32::from(self.theme.model_space.selection_halo_width.min(14));
         tab.scene.display_settings.selection_anno_display = self.prefs.selection_anno_display;
         tab.scene.display_settings.anno_monitor = self.prefs.anno_monitor;
+        tab.scene.display_settings.viewport_areas = self.prefs.viewport_areas;
         tab.scene.display_settings.pick_locked = self.prefs.pick_locked;
         tab.scene.display_settings.display_options = self.display_options;
         tab.scene.set_edge_smooth(self.theme.model_space.edge_smooth);

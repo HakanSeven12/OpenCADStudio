@@ -200,6 +200,7 @@ fn a_view_with_point_clouds_draws_them_whole_again_once_it_rests() {
                 normal: [0; 4],
             }],
         })],
+        entities: Vec::new(),
     });
     let with_clouds = |scene: &Scene| {
         let mut primitive = frame(scene);

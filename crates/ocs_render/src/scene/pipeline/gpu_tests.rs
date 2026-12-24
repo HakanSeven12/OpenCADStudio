@@ -1185,6 +1185,7 @@ fn a_released_slot_keeps_no_point_cloud() {
     let set = PointCloudSet {
         point_size: 2.0,
         clouds: vec![std::sync::Arc::new(PlacedCloud { key: 7, instances })],
+        entities: Vec::new(),
     };
     pipeline.upload_point_clouds(&device, &queue, &set);
     assert!(

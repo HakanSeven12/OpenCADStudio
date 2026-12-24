@@ -560,7 +560,7 @@ fn emit_wire(
     if !color_overridden && (wire.aci != 0 || [r, g, b] == [1.0; 3]) {
         [r, g, b] = index_to_paper(wire.aci, [r, g, b]);
     }
-    [r, g, b] = plotted_color([r, g, b], a, screening, options);
+    [r, g, b] = screened_color([r, g, b], screening);
 
     let s = map.scale;
     let physical = if options.object_lineweights {
@@ -770,7 +770,7 @@ fn emit_wire_fills(
         if !color_overridden && (wire.aci != 0 || [r, g, b] == [1.0; 3]) {
             [r, g, b] = index_to_paper(wire.aci, [r, g, b]);
         }
-        [r, g, b] = plotted_color([r, g, b], a, screening, options);
+        [r, g, b] = screened_color([r, g, b], screening);
     }
     let mut d = String::new();
     for (ti, tri) in wire.fill_tris.chunks_exact(3).enumerate() {
@@ -856,7 +856,7 @@ fn emit_hatch(
     {
         [r, g, b] = index_to_paper(hatch.aci, [r, g, b]);
     }
-    [r, g, b] = plotted_color([r, g, b], a, screening, options);
+    [r, g, b] = screened_color([r, g, b], screening);
     let (wox, woy) = (hatch.world_origin[0], hatch.world_origin[1]);
 
     if matches!(hatch.pattern, HatchPattern::Pattern(_)) {
@@ -913,12 +913,7 @@ fn emit_hatch(
     }
 
     if let HatchPattern::Gradient { color2, .. } = &hatch.pattern {
-        let second = plotted_color(
-            adapt_to_paper([color2[0], color2[1], color2[2]]),
-            color2[3],
-            screening,
-            options,
-        );
+        let second = screened_color(adapt_to_paper([color2[0], color2[1], color2[2]]), screening);
         [r, g, b] = [
             (r + second[0]) * 0.5,
             (g + second[1]) * 0.5,
@@ -1132,7 +1127,7 @@ fn emit_text_outlines(out: &mut String, wire: &WireModel, context: OutlineContex
                 raw
             }
         });
-        let color = plotted_color(rgb, a, screening, options);
+        let color = screened_color(rgb, screening);
         let opacity = svg_opacity(a, options.transparency);
         let fill_style = || {
             format!(
@@ -1276,7 +1271,7 @@ fn emit_searchable_text(
                 raw
             }
         });
-        let [r, g, b] = plotted_color(rgb, run.color[3], screening, options);
+        let [r, g, b] = screened_color(rgb, screening);
         let (sx, sy) = map.apply(run.origin[0] + ox, run.origin[1] + oy);
         if !sx.is_finite() || !sy.is_finite() {
             continue;
@@ -1451,24 +1446,10 @@ fn emit_image(
 
 // ── Colour / dash / formatting helpers ─────────────────────────────────────
 
-/// Screening/alpha blend towards white, mirroring `plotted_color` in PDF export.
-pub(super) fn plotted_color(
-    rgb: [f32; 3],
-    alpha: f32,
-    screening: f32,
-    options: PlotOptions,
-) -> [f32; 3] {
-    let amount = screening.clamp(0.0, 1.0)
-        * if options.transparency {
-            alpha.clamp(0.0, 1.0)
-        } else {
-            1.0
-        };
-    [
-        1.0 - (1.0 - rgb[0]) * amount,
-        1.0 - (1.0 - rgb[1]) * amount,
-        1.0 - (1.0 - rgb[2]) * amount,
-    ]
+/// The colour screened towards white. Transparency is not in it: an element
+/// carries that as its opacity.
+pub(super) fn screened_color(rgb: [f32; 3], screening: f32) -> [f32; 3] {
+    rgb.map(|channel| 1.0 - (1.0 - channel) * screening.clamp(0.0, 1.0))
 }
 
 fn hex_color([r, g, b]: [f32; 3]) -> String {
@@ -1634,6 +1615,43 @@ mod tests {
         let paired = crate::scene::text::font_face::Face::with_big_font(&font, "chineset.shx");
         assert_eq!(svg_font_family(&font), "cs_ENGINEERING.shx, sans-serif");
         assert_eq!(svg_font_family(&paired), "cs_ENGINEERING.shx, sans-serif");
+    }
+
+    /// See-through objects keep their colour and carry the transparency once,
+    /// as the element's opacity: a paler colour as well would fade them twice.
+    #[test]
+    fn transparency_is_the_opacity_and_not_a_paler_colour() {
+        let wire = WireModel {
+            color: [1.0, 0.0, 0.0, 0.4],
+            geom: std::sync::Arc::new(crate::scene::WireGeom {
+                points: vec![[0.0, 0.0, 0.0], [20.0, 0.0, 0.0]].into(),
+                extras: crate::scene::model::wire_model::WireExtras {
+                    fill_tris: vec![[0.0, 0.0, 0.0], [20.0, 0.0, 0.0], [20.0, 20.0, 0.0]],
+                    ..Default::default()
+                }
+                .into_optional(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let map = PageMap {
+            paper_w: 100.0,
+            paper_h: 100.0,
+            scale: 1.0,
+            rotation_deg: 0,
+        };
+        let options = PlotOptions {
+            transparency: true,
+            ..Default::default()
+        };
+        let mut line = String::new();
+        emit_wire(&mut line, &wire, 0.0, 0.0, None, options, &map);
+        assert!(line.contains("stroke=\"#ff0000\""), "{line}");
+        assert_eq!(line.matches("opacity=\"0.4\"").count(), 1, "{line}");
+        let mut fill = String::new();
+        emit_wire_fills(&mut fill, &wire, 0.0, 0.0, None, options, &map);
+        assert!(fill.contains("fill=\"#ff0000\""), "{fill}");
+        assert_eq!(fill.matches("opacity=\"0.4\"").count(), 1, "{fill}");
     }
 
     #[test]

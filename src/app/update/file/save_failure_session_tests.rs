@@ -124,7 +124,7 @@ fn a_failed_save_as_keeps_the_path_the_edited_mark_and_the_recovery_copy() {
     let _ = app.on_save_finished(failed);
 
     let error = app.command_line.last_error.as_deref().unwrap_or_default();
-    assert!(error.starts_with("Save failed"), "{error}");
+    assert!(error.starts_with("The recovery copy could not be written: "), "{error}");
     assert!(app.tabs[i].dirty, "the drawing is still edited");
     assert_eq!(app.tabs[i].current_path.as_deref(), Some(drawing.as_path()));
     assert!(copy.is_file(), "the recovery copy stays");
@@ -387,7 +387,7 @@ fn a_failed_autosave_is_reported_and_the_next_one_writes_the_copy() {
     let _ = app.on_save_finished(failed);
 
     let error = app.command_line.last_error.as_deref().unwrap_or_default();
-    assert!(error.starts_with("Save failed"), "{error}");
+    assert!(error.starts_with("Autosave copy could not be stored: "), "{error}");
     assert!(app.tabs[i].dirty, "the drawing is still edited");
     assert_eq!(std::fs::read(&drawing).unwrap(), before);
 
@@ -516,7 +516,7 @@ fn a_failed_save_from_the_close_prompt_keeps_the_drawing_open_and_asks_again() {
     let _ = app.on_save_finished(failed);
 
     let error = app.command_line.last_error.as_deref().unwrap_or_default();
-    assert!(error.starts_with("Save failed"), "{error}");
+    assert!(error.starts_with("The recovery copy could not be written: "), "{error}");
     assert!(has_tab(&app, id), "the drawing stays open");
     assert!(app.tabs[i].dirty, "the drawing is still edited");
     assert_eq!(app.tabs[i].current_path, None);
@@ -552,7 +552,7 @@ fn a_failed_save_at_quit_keeps_the_app_open_and_asks_again() {
     let _ = app.on_save_finished(failed);
 
     let error = app.command_line.last_error.as_deref().unwrap_or_default();
-    assert!(error.starts_with("Save failed"), "{error}");
+    assert!(error.starts_with("The recovery copy could not be written: "), "{error}");
     assert!(!app.lifecycle.exit_requested, "the app does not quit");
     assert!(app.tabs[i].dirty, "the drawing is still edited");
     assert!(matches!(app.pending.pending_close, Some(PendingClose::Quit)));

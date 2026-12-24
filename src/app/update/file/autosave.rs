@@ -2,6 +2,17 @@ use super::*;
 use super::super::util::*;
 use crate::ui::messages::WebMsg;
 
+/// The message for an autosave that failed: the drawing itself is untouched,
+/// only its recovery copy is missing or incomplete.
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn autosave_failure(error: &crate::io::SaveFailure) -> String {
+    if error.losses.is_empty() {
+        crate::tf!("Autosave copy could not be stored: {error}").into_owned()
+    } else {
+        format!("{}: {error}", crate::t!("Autosave"))
+    }
+}
+
 impl OpenCADStudio {
     /// SAVEFILEPATH: the folder recovery copies go to, `autosave` in the
     /// settings folder unless one was set.

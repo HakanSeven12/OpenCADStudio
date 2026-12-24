@@ -1785,8 +1785,12 @@ impl OpenCADStudio {
                 self.active_modal = Some(crate::app::ModalKind::FileInUse);
                 return Task::none();
             }
-            self.command_line
-                .push_error(crate::tf!("Save failed: {error}").as_ref());
+            let message = if outcome.purpose == crate::app::SavePurpose::Autosave {
+                super::autosave::autosave_failure(error)
+            } else {
+                crate::tf!("Save failed: {error}").into_owned()
+            };
+            self.command_line.push_error(&message);
             return match outcome.continuation {
                 crate::app::SaveContinuation::CloseTab => {
                     self.pending.pending_close = Some(crate::app::PendingClose::Tab(self.tabs[i].id));

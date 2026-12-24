@@ -365,6 +365,10 @@ pub fn render(data: &[u8], target: Target) -> Option<Rendered> {
                     escapement: i16_at(prm, 4) as f32,
                     facename: name,
                     charset: prm[13],
+                    weight: i32::from(i16_at(prm, 8)),
+                    italic: prm[10] != 0,
+                    underline: prm[11] != 0,
+                    strikeout: prm[12] != 0,
                 }));
             }
             // Other object-creating records occupy a slot even when unused.

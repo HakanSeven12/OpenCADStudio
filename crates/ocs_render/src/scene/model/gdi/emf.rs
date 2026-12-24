@@ -538,6 +538,10 @@ pub fn render(data: &[u8], target: Target) -> Option<Rendered> {
                         escapement: i32_at(rec, 20) as f32,
                         facename: name,
                         charset: rec[35], // lfCharSet: LOGFONT offset 23 → record 35
+                        weight: i32_at(rec, 28),
+                        italic: rec[32] != 0,
+                        underline: rec[33] != 0,
+                        strikeout: rec[34] != 0,
                     }),
                 );
             }
@@ -1039,5 +1043,111 @@ pub(super) mod size_tests {
         .expect("renders");
         assert_eq!(rgb(&r, 20, 20), [0, 255, 0], "transparent mask preserves green");
         assert_eq!(rgb(&r, 60, 60), [255, 0, 0], "foreground mask draws pure red");
+    }
+}
+
+#[cfg(test)]
+mod font_style_tests {
+    use super::polypoly_size_tests::{emf_with, record};
+    use super::render;
+    use crate::scene::model::gdi::{Rendered, Target};
+    use crate::text::sysfont;
+
+    /// A family that has its own bold and italic faces, if any is installed.
+    fn styled_family() -> Option<String> {
+        ["Liberation Sans", "Arial", "DejaVu Sans"]
+            .into_iter()
+            .map(String::from)
+            .chain(sysfont::families())
+            .find(|f| {
+                sysfont::styled_family(f, true, false).is_some()
+                    && sysfont::styled_family(f, false, true).is_some()
+            })
+    }
+
+    /// "HHH" 40 units high on the baseline y = 60 of a 100×100 picture.
+    /// `style`: the LOGFONT's italic, underline and strikeout bytes.
+    fn text(family: &str, weight: i32, style: [u8; 3]) -> Rendered {
+        let mut font = 1u32.to_le_bytes().to_vec(); // ihFont
+        for v in [-40i32, 0, 0, 0, weight] {
+            font.extend_from_slice(&v.to_le_bytes());
+        }
+        font.extend_from_slice(&style);
+        font.extend_from_slice(&[0; 5]); // charset, precisions, quality, pitch
+        let mut name: Vec<u8> = family.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        name.resize(64, 0);
+        font.extend_from_slice(&name);
+
+        let mut out = vec![0u8; 16]; // rclBounds
+        out.extend_from_slice(&1u32.to_le_bytes()); // GM_COMPATIBLE
+        out.extend_from_slice(&[0; 8]); // exScale, eyScale
+        for v in [5i32, 60] {
+            out.extend_from_slice(&v.to_le_bytes()); // the reference point
+        }
+        for v in [3u32, 76, 0] {
+            out.extend_from_slice(&v.to_le_bytes()); // count, text offset, options
+        }
+        out.extend_from_slice(&[0; 16]); // rcl
+        out.extend_from_slice(&84u32.to_le_bytes()); // advance offset
+        out.extend("HHH".encode_utf16().flat_map(u16::to_le_bytes));
+        out.extend_from_slice(&[0; 2]);
+        for _ in 0..3 {
+            out.extend_from_slice(&30u32.to_le_bytes());
+        }
+
+        let records = [
+            record(82, &font),
+            record(37, &1u32.to_le_bytes()),  // EMR_SELECTOBJECT
+            record(22, &24u32.to_le_bytes()), // EMR_SETTEXTALIGN: baseline
+            record(84, &out),
+        ];
+        let target = Target {
+            long_side: 400,
+            region: None,
+        };
+        render(&emf_with(&records), target).expect("renders")
+    }
+
+    /// How dark the picture's rows are in all, between two heights (0..100).
+    fn ink(r: &Rendered, rows: std::ops::Range<u32>) -> u64 {
+        let row = |y: u32| (y * r.height / 100 * r.width * 4) as usize;
+        r.pixels[row(rows.start)..row(rows.end)]
+            .chunks_exact(4)
+            .map(|p| 255 - u64::from(p[0]))
+            .sum()
+    }
+
+    #[test]
+    fn text_is_drawn_in_the_bold_and_the_italic_face_it_asks_for() {
+        let Some(family) = styled_family() else {
+            return;
+        };
+        let regular = text(&family, 400, [0; 3]);
+        assert!(ink(&regular, 0..100) > 0, "the text shows");
+        let bold = text(&family, 700, [0; 3]);
+        assert!(
+            ink(&bold, 0..100) * 10 > ink(&regular, 0..100) * 12,
+            "bold stems are thicker"
+        );
+        let italic = text(&family, 400, [1, 0, 0]);
+        assert!(italic.pixels != regular.pixels, "italic stems slant");
+    }
+
+    #[test]
+    fn text_has_the_lines_under_and_through_it() {
+        let Some(family) = styled_family() else {
+            return;
+        };
+        let plain = text(&family, 400, [0; 3]);
+        let under = text(&family, 400, [0, 1, 0]);
+        let through = text(&family, 400, [0, 0, 1]);
+        // An H has nothing below its baseline.
+        assert_eq!(ink(&plain, 62..75), 0);
+        assert!(ink(&under, 62..75) > 0, "a line under the text");
+        assert_eq!(ink(&through, 62..75), 0);
+        assert!(
+            ink(&through, 30..60) > ink(&plain, 30..60),
+            "a line through the text"
+        );
     }
 }

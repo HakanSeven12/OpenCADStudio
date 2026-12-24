@@ -155,13 +155,41 @@ pub fn size(brep: &Brep) -> f64 {
     }
 }
 
+/// How far from the origin a body is measured where it is, in drawing units.
+const MEASURED_IN_PLACE: f64 = 1000.0;
+
+/// `brep` moved to the origin by whole units, and the move, for a body far from it: Solidcore
+/// integrates about the origin, so at survey coordinates the accuracy asked for is lost to
+/// cancellation and its integrator works some 70 times longer to reach it. `None` for a body
+/// near the origin, or one that does not move.
+fn near_origin(brep: &Brep) -> Option<(Brep, [f64; 3])> {
+    let shift = brep.vertices.first()?.point.map(f64::round);
+    if !shift.iter().all(|v| v.is_finite()) || shift.iter().all(|v| v.abs() < MEASURED_IN_PLACE) {
+        return None;
+    }
+    let back = affine([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], shift.map(|v| -v));
+    Some((crate::geometry::rigidly_moved(brep, &back)?, shift))
+}
+
 /// How much material `brep` encloses.
 pub fn volume(brep: &Brep) -> Result<f64, Error> {
+    if let Some((moved, _)) = near_origin(brep) {
+        if let Ok(volume) = open(&moved).and_then(|(body, _)| body.volume(1e-6)) {
+            return Ok(volume);
+        }
+    }
     open(brep)?.0.volume(1e-6)
 }
 
 /// `brep`'s area, volume, centroid and moments.
 pub fn mass_properties(brep: &Brep) -> Result<solidcore_ops::measure::MassPropertiesEstimate, Error> {
+    if let Some((moved, shift)) = near_origin(brep) {
+        if let Ok(mut found) = open(&moved).and_then(|(body, _)| body.mass_properties(1e-6)) {
+            // The moments are about the centroid, so only the centroid moves back.
+            found.centroid = crate::geometry::add(found.centroid, shift);
+            return Ok(found);
+        }
+    }
     open(brep)?.0.mass_properties(1e-6)
 }
 
@@ -464,6 +492,71 @@ pub fn make_pyramid_frustum(origin: [f64; 3], base_radius: f64, top_radius: f64,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const FAR: [f64; 3] = [500_000.0, 6_900_000.0, 40.0];
+
+    fn moved_far(brep: &Brep) -> Brep {
+        placed(brep, &Placement { x_axis: [1.0, 0.0, 0.0], y_axis: [0.0, 1.0, 0.0], z_axis: [0.0, 0.0, 1.0], origin: FAR }).unwrap()
+    }
+
+    #[test]
+    fn a_body_at_survey_coordinates_measures_as_it_does_near_the_origin() {
+        let boxed = make_box([1.0, 2.0, 3.0], [4.0, 5.0, 6.0]).unwrap();
+        let hole = make_cylinder([3.0, 4.0, 0.0], 1.0, 20.0).unwrap();
+        let cut = boolean(&boxed, &hole, BooleanOp::Subtract).unwrap().unwrap();
+        let bodies = [
+            ("box", boxed),
+            ("cylinder", make_cylinder([1.0, 2.0, 3.0], 0.5, 20.0).unwrap()),
+            ("sphere", make_sphere([1.0, 2.0, 3.0], 2.0).unwrap()),
+            ("cone", make_cone([1.0, 2.0, 3.0], 2.0, 1.0, 4.0).unwrap()),
+            ("torus", make_torus([1.0, 2.0, 3.0], 5.0, 1.0).unwrap()),
+            ("box with a hole", cut),
+        ];
+        for (name, body) in bodies {
+            let near = mass_properties(&body).unwrap();
+            let away = moved_far(&body);
+            let far = mass_properties(&away).unwrap();
+            assert!((far.volume - near.volume).abs() < 1e-6 * near.volume, "{name}: {} against {}", far.volume, near.volume);
+            assert!((volume(&away).unwrap() - near.volume).abs() < 1e-6 * near.volume, "{name}");
+            assert!((far.area - near.area).abs() < 1e-6 * near.area, "{name}: {} against {}", far.area, near.area);
+            for k in 0..3 {
+                assert!((far.centroid[k] - near.centroid[k] - FAR[k]).abs() < 1e-6, "{name}: {:?} against {:?}", far.centroid, near.centroid);
+                for j in 0..3 {
+                    let scale = near.tensor[0][0].abs().max(near.tensor[2][2].abs());
+                    assert!((far.tensor[k][j] - near.tensor[k][j]).abs() < 1e-5 * scale, "{name}: {:?} against {:?}", far.tensor, near.tensor);
+                }
+            }
+        }
+    }
+
+    /// A bent sixteen-sided bar of 290 flat faces at survey coordinates took over 3 s to
+    /// measure, 70 times what it takes near the origin.
+    #[test]
+    fn a_body_of_many_flat_faces_at_survey_coordinates_is_measured_quickly() {
+        let (sides, stations) = (16_usize, 10_usize);
+        let corners: Vec<[f64; 3]> = (0..stations * sides)
+            .map(|i| {
+                let (along, turn) = ((i / sides) as f64, std::f64::consts::TAU * (i % sides) as f64 / sides as f64);
+                [FAR[0] + along, FAR[1] + (along / 5.0).sin() + 0.1 * turn.cos(), FAR[2] + 0.1 * turn.sin()]
+            })
+            .collect();
+        let mut faces: Vec<Vec<usize>> = (0..(stations - 1) * sides)
+            .flat_map(|a| {
+                let b = a / sides * sides + (a + 1) % sides;
+                [vec![a, a + sides, b], vec![b, a + sides, b + sides]]
+            })
+            .collect();
+        faces.push((0..sides).collect());
+        faces.push((0..sides).rev().map(|k| (stations - 1) * sides + k).collect());
+        let sat = document::primitives::build_planar_body(&corners, &faces).unwrap();
+        let (bodies, loss) = crate::lift(&sat);
+        assert!(loss.is_empty(), "{loss:?}");
+        let started = std::time::Instant::now();
+        let mass = mass_properties(&bodies[0].brep).unwrap();
+        let took = started.elapsed();
+        assert!((mass.volume - 0.275_532_071_3).abs() < 1e-8, "{}", mass.volume);
+        assert!(took < std::time::Duration::from_secs(1), "{took:?}");
+    }
 
     #[test]
     fn a_scaled_or_reflected_body_keeps_its_material() {

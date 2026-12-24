@@ -35,10 +35,15 @@ pub fn tool() -> ToolDef {
 
 // ── Geometry ───────────────────────────────────────────────────────────────
 
-/// Break `entity` between world-space points `p1` and `p2`.
-/// Returns the replacement entities (empty vec means "erase, no replacement").
 /// Whether [`break_entity`] can cut this kind of object.
 fn is_breakable(entity: &EntityType) -> bool {
+    if let EntityType::Polyline3D(p) = entity {
+        // The vertices of a smoothed one also hold its control frame.
+        return p.vertices.len() > 1
+            && !p.flags.spline_fit
+            && !p.flags.is_3d_mesh
+            && !p.flags.is_polyface_mesh;
+    }
     matches!(
         entity,
         EntityType::Line(_)
@@ -50,6 +55,20 @@ fn is_breakable(entity: &EntityType) -> bool {
     )
 }
 
+/// Whether the object is a full circle or ellipse: cut at one point it would
+/// be an arc whose ends meet, which cannot be told from the whole.
+fn is_full_conic(entity: &EntityType) -> bool {
+    match entity {
+        EntityType::Circle(_) => true,
+        EntityType::Ellipse(e) => {
+            (e.end_parameter - e.start_parameter).abs() >= std::f64::consts::TAU - 1e-9
+        }
+        _ => false,
+    }
+}
+
+/// Break `entity` between world-space points `p1` and `p2`.
+/// Returns the replacement entities (empty vec means "erase, no replacement").
 pub fn break_entity(entity: &EntityType, p1: DVec3, p2: DVec3) -> Option<Vec<EntityType>> {
     match entity {
         EntityType::Line(line) => Some(break_line(line, p1, p2)),
@@ -58,6 +77,7 @@ pub fn break_entity(entity: &EntityType, p1: DVec3, p2: DVec3) -> Option<Vec<Ent
         EntityType::LwPolyline(p) => Some(break_lwpolyline(p, p1, p2)),
         EntityType::Ellipse(e) => Some(break_ellipse(e, p1, p2)),
         EntityType::Spline(s) => Some(break_spline(s, p1, p2)),
+        EntityType::Polyline3D(p) if is_breakable(entity) => Some(break_polyline3d(p, p1, p2)),
         _ => None,
     }
 }
@@ -100,6 +120,86 @@ fn break_line(line: &LineEnt, p1: DVec3, p2: DVec3) -> Vec<EntityType> {
         result.push(EntityType::Line(ent));
     }
     result
+}
+
+/// The place on the chain nearest to `point`: segment index plus fraction.
+fn nearest_on_chain(chain: &[DVec3], point: DVec3) -> f64 {
+    let mut best = (f64::INFINITY, 0.0);
+    for (index, pair) in chain.windows(2).enumerate() {
+        let along = pair[1] - pair[0];
+        let length2 = along.length_squared();
+        let t = if length2 > 0.0 {
+            ((point - pair[0]).dot(along) / length2).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let distance = (pair[0] + along * t).distance_squared(point);
+        if distance < best.0 {
+            best = (distance, index as f64 + t);
+        }
+    }
+    best.1
+}
+
+/// Break a 3D polyline. An open one keeps what lies outside the two points; a
+/// closed one keeps the way round from the second point to the first, or two
+/// pieces that meet at its start when both points are the same.
+fn break_polyline3d(p: &document::entities::Polyline3D, p1: DVec3, p2: DVec3) -> Vec<EntityType> {
+    let mut chain: Vec<DVec3> = p
+        .vertices
+        .iter()
+        .map(|v| DVec3::new(v.position.x, v.position.y, v.position.z))
+        .collect();
+    if p.flags.closed {
+        chain.push(chain[0]);
+    }
+    let end = (chain.len() - 1) as f64;
+    let (a, b) = (nearest_on_chain(&chain, p1), nearest_on_chain(&chain, p2));
+    let at = |t: f64| {
+        let index = (t.floor() as usize).min(chain.len() - 2);
+        chain[index].lerp(chain[index + 1], t - index as f64)
+    };
+    // The points between two places, both included, without doubled ones.
+    let stretch = |from: f64, to: f64| {
+        let inner = (0..chain.len()).filter(|i| (*i as f64) > from && (*i as f64) < to);
+        let mut points = vec![at(from)];
+        points.extend(inner.map(|i| chain[i]));
+        points.push(at(to));
+        points.dedup_by(|a, b| a.distance(*b) <= 1e-9);
+        points
+    };
+    let same = at(a).distance(at(b)) <= 1e-9;
+    let pieces = if p.flags.closed && !same {
+        if a < b {
+            let mut round = stretch(b, end);
+            round.extend(stretch(0.0, a));
+            round.dedup_by(|a, b| a.distance(*b) <= 1e-9);
+            vec![round]
+        } else {
+            vec![stretch(b, a)]
+        }
+    } else {
+        vec![stretch(0.0, a.min(b)), stretch(a.max(b), end)]
+    };
+    pieces
+        .into_iter()
+        .filter(|points| points.len() > 1)
+        .map(|points| {
+            let mut piece = p.clone();
+            piece.common.handle = Handle::NULL;
+            piece.flags.closed = false;
+            piece.vertices = points
+                .into_iter()
+                .map(|point| {
+                    let mut vertex = p.vertices[0].clone();
+                    vertex.handle = Handle::NULL;
+                    vertex.position = vec3_to_v3(point);
+                    vertex
+                })
+                .collect();
+            EntityType::Polyline3D(piece)
+        })
+        .collect()
 }
 
 fn picked_spans(curve: &ocs_geom::space::PlanarCurve, p1: DVec3, p2: DVec3) -> Option<Vec<[f64; 2]>> {
@@ -353,7 +453,7 @@ impl CadCommand for BreakInteractiveCommand {
         }
         if std::mem::take(&mut self.unsuitable) {
             return CmdResult::ReportError(
-                t!("Select a line, an arc, a circle, a curve or a 2D polyline.").into_owned(),
+                t!("Select a line, an arc, a circle, a curve or a polyline.").into_owned(),
             );
         }
         self.target = Some(handle);
@@ -422,6 +522,8 @@ pub struct BreakAtPointCommand {
     target: Option<Handle>,
     /// The object about to be picked cannot be broken.
     unsuitable: bool,
+    /// The object about to be picked is a full circle or ellipse.
+    full_conic: bool,
 }
 
 impl Default for BreakAtPointCommand {
@@ -435,6 +537,7 @@ impl BreakAtPointCommand {
         Self {
             target: None,
             unsuitable: false,
+            full_conic: false,
         }
     }
 }
@@ -462,7 +565,12 @@ impl CadCommand for BreakAtPointCommand {
         }
         if std::mem::take(&mut self.unsuitable) {
             return CmdResult::ReportError(
-                t!("Select a line, an arc, a circle, a curve or a 2D polyline.").into_owned(),
+                t!("Select a line, an arc, a circle, a curve or a polyline.").into_owned(),
+            );
+        }
+        if std::mem::take(&mut self.full_conic) {
+            return CmdResult::ReportError(
+                t!("A full circle or ellipse cannot be broken at one point.").into_owned(),
             );
         }
         self.target = Some(handle);
@@ -507,6 +615,7 @@ impl crate::command::PickInjection for BreakAtPointCommand {
     }
     fn inject_picked_entity(&mut self, entity: EntityType) {
         self.unsuitable = !is_breakable(&entity);
+        self.full_conic = is_full_conic(&entity);
     }
 }
 
@@ -527,6 +636,69 @@ mod tests {
     use super::*;
     use document::entities::LwVertex;
     use document::types::Vector2;
+
+    #[test]
+    fn a_3d_polyline_is_broken_like_a_flat_one() {
+        let corners = [[0.0, 0.0, 0.0], [10.0, 0.0, 5.0], [10.0, 10.0, 5.0], [0.0, 10.0, 0.0]];
+        let mut polyline = document::entities::Polyline3D::from_points(
+            corners.iter().map(|c| Vector3::new(c[0], c[1], c[2])).collect(),
+        );
+        let cut = |p: &document::entities::Polyline3D, a: DVec3, b: DVec3| -> Vec<Vec<[f64; 3]>> {
+            break_entity(&EntityType::Polyline3D(p.clone()), a, b)
+                .expect("3D polylines break")
+                .into_iter()
+                .map(|piece| {
+                    let EntityType::Polyline3D(piece) = piece else { panic!("another kind") };
+                    assert!(!piece.flags.closed);
+                    let tidy = |v: f64| (v * 1e6).round() / 1e6;
+                    piece
+                        .vertices
+                        .iter()
+                        .map(|v| [tidy(v.position.x), tidy(v.position.y), tidy(v.position.z)])
+                        .collect()
+                })
+                .collect()
+        };
+        let low = DVec3::new(4.0, 0.0, 2.0);
+        let side = DVec3::new(10.0, 5.0, 5.0);
+        let before = vec![corners[0], [4.0, 0.0, 2.0]];
+        let after = vec![[10.0, 5.0, 5.0], corners[2], corners[3]];
+        // Either order, and one point only.
+        assert_eq!(cut(&polyline, low, side), vec![before.clone(), after.clone()]);
+        assert_eq!(cut(&polyline, side, low), vec![before.clone(), after.clone()]);
+        assert_eq!(
+            cut(&polyline, side, side),
+            vec![vec![corners[0], corners[1], [10.0, 5.0, 5.0]], after.clone()]
+        );
+        // Off the end: the rest goes.
+        assert_eq!(cut(&polyline, low, DVec3::new(-5.0, 10.0, 0.0)), vec![before.clone()]);
+
+        polyline.flags.closed = true;
+        assert_eq!(
+            cut(&polyline, low, side),
+            vec![vec![[10.0, 5.0, 5.0], corners[2], corners[3], corners[0], [4.0, 0.0, 2.0]]]
+        );
+        assert_eq!(
+            cut(&polyline, side, low),
+            vec![vec![[4.0, 0.0, 2.0], corners[1], [10.0, 5.0, 5.0]]]
+        );
+    }
+
+    #[test]
+    fn a_full_circle_is_refused_at_one_point() {
+        let mut command = BreakAtPointCommand::new();
+        let circle = EntityType::Circle(document::entities::Circle::new());
+        let pick = |command: &mut BreakAtPointCommand, entity: EntityType| {
+            crate::command::PickInjection::inject_picked_entity(command, entity);
+            command.on_entity_pick(Handle::new(7), DVec3::X)
+        };
+        assert!(matches!(pick(&mut command, circle), CmdResult::ReportError(text) if text.contains("one point")));
+        assert!(command.needs_entity_pick());
+        assert!(matches!(
+            pick(&mut command, EntityType::Arc(ArcEnt::new())),
+            CmdResult::NeedPoint
+        ));
+    }
 
     #[test]
     fn first_option_replaces_the_selection_point_and_at_reuses_it() {

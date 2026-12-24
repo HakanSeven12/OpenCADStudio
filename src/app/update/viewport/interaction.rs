@@ -197,7 +197,7 @@ impl OpenCADStudio {
             .and_then(|h| self.tabs[i].scene.viewport_screen_rect(h, (vw, vh)))
         {
             Some(rect) => (
-                rect.x + rect.width - VIEWCUBE_PAD - VIEWCUBE_HIT_SIZE,
+                rect.x + rect.width - VIEWCUBE_PAD - VIEWCUBE_REGION_PX,
                 rect.y + VIEWCUBE_PAD,
             ),
             None => {
@@ -205,7 +205,7 @@ impl OpenCADStudio {
                 // top-right corner.
                 let tb = self.tabs[i].scene.active_model_tile_bounds(vw, vh);
                 (
-                    tb.x + tb.width - VIEWCUBE_PAD - VIEWCUBE_HIT_SIZE,
+                    tb.x + tb.width - VIEWCUBE_PAD - VIEWCUBE_REGION_PX,
                     tb.y + VIEWCUBE_PAD,
                 )
             }

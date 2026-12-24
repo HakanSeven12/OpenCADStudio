@@ -10,7 +10,7 @@ use crate::entities::text_support::{
 };
 use crate::entities::traits::{Grippable, PropertyEditable, RenderConvertible, Transformable};
 use crate::entities::transform::EntityTransform;
-use crate::display::render_entity::{RenderEntity, RenderObject, TextPlane};
+use crate::display::render_entity::{RenderEntity, RenderObject, TextPlane, TextStroke};
 use crate::entities::object::{GripApply, GripDef, PropSection, PropValue, Property};
 use crate::display::wire_model::SnapHint;
 use crate::t;
@@ -311,21 +311,78 @@ fn to_render(t: &MText, document: &document::Document) -> RenderEntity {
     }
 }
 
-/// EXPLODE: one single-line TEXT per laid-out run, at the run's own baseline
-/// origin, height, rotation and width, so the result sits where the MTEXT was
-/// drawn. Inline colours carry over, index colours as indices. (#760)
-// ponytail: one TEXT per run (word), not merged per line; merge same-format runs if users ask.
+/// The laid-out words of a line joined into one run each time they share a
+/// format and stand whole spaces apart, so one text can stand for them. A
+/// word a tab or a justified line moved elsewhere, and right-to-left words
+/// (laid out in reading order from the right), stay runs of their own.
+fn joined_runs(strokes: Vec<TextStroke>) -> Vec<TextStroke> {
+    use crate::entities::text_support::{run_width, word_runs};
+    use crate::text::{font_face::Face, ttf_glyph::is_rtl_char};
+    let mut joined: Vec<TextStroke> = Vec::new();
+    // Where the last run's last word ends, from its first word's start.
+    let mut end = 0.0_f64;
+    for stroke in strokes {
+        let Some(run) = stroke.run.as_ref().filter(|run| !run.text.trim().is_empty()) else {
+            continue;
+        };
+        let face = Face::resolve(&run.font);
+        let scale = run.height / 9.0 * run.width_factor.abs();
+        let width = |text: &str| -> f64 {
+            word_runs(text, &face)
+                .into_iter()
+                .map(|(part, shaped)| run_width(&face, part, shaped, run.tracking, scale) as f64)
+                .sum()
+        };
+        let own = width(&run.text);
+        let last = joined.last_mut().and_then(|last| {
+            let (origin, color, by_layer) = (last.origin, last.color, last.by_layer);
+            let before = last.run.as_mut()?;
+            let same = color == stroke.color
+                && by_layer == stroke.by_layer
+                && before.aci == run.aci
+                && before.font == run.font
+                && before.bold == run.bold
+                && [before.height, before.rotation, before.width_factor, before.oblique, before.tracking]
+                    == [run.height, run.rotation, run.width_factor, run.oblique, run.tracking]
+                && run.width_factor > 0.0
+                && !before.text.chars().chain(run.text.chars()).any(is_rtl_char);
+            let (sin, cos) = (run.rotation as f64).sin_cos();
+            let (dx, dy) = (stroke.origin[0] - origin[0], stroke.origin[1] - origin[1]);
+            let (along, across) = (dx * cos + dy * sin, dy * cos - dx * sin);
+            let (gap, space) = (along - end, width(" "));
+            let spaces = if space > 0.0 { (gap / space).round() } else { 0.0 };
+            // The layout is worked out in f32, from the text's own corner.
+            let near = run.height as f64 * 0.02;
+            (same && across.abs() < near && spaces >= 0.0 && (gap - spaces * space).abs() < near)
+                .then_some((before, along, spaces as usize))
+        });
+        match last {
+            Some((before, along, spaces)) => {
+                before.text.extend(std::iter::repeat_n(' ', spaces));
+                before.text.push_str(&run.text);
+                end = along + own;
+            }
+            None => {
+                end = own;
+                joined.push(stroke);
+            }
+        }
+    }
+    joined
+}
+
+/// EXPLODE: one single-line TEXT per line and format, at the baseline
+/// origin, height, rotation and width it was laid out with, so the result
+/// sits where the MTEXT was drawn. Inline colours carry over, index colours
+/// as indices. (#760, #5756)
 pub fn explode_mtext(t: &MText, document: &document::Document) -> Vec<document::EntityType> {
     let RenderObject::Text(strokes) = to_render(t, document).object else {
         return Vec::new();
     };
-    strokes
+    joined_runs(strokes)
         .into_iter()
         .filter_map(|stroke| {
             let run = stroke.run?;
-            if run.text.trim().is_empty() {
-                return None;
-            }
             let mut text = document::entities::Text::with_value(
                 run.text,
                 document::types::Vector3::new(
@@ -1106,5 +1163,51 @@ mod turned_style_tests {
         let turned = layout_of(&t, &document, false);
         assert_eq!(turned.local_bounds, plain.local_bounds);
         assert!(turned.local_bounds[2] > turned.local_bounds[0].max(0.0));
+    }
+}
+
+#[cfg(test)]
+mod explode_tests {
+    use super::*;
+    use document::EntityType;
+
+    /// The texts EXPLODE makes of `content`, with where they start.
+    fn exploded(content: &str, width: f64) -> Vec<(String, [f64; 2])> {
+        let mut text = MText::with_value(content, document::types::Vector3::new(5000.0, 300.0, 0.0));
+        text.height = 2.5;
+        text.rotation = 0.4;
+        text.rectangle_width = width;
+        explode_mtext(&text, &document::Document::new())
+            .into_iter()
+            .map(|entity| match entity {
+                EntityType::Text(t) => (t.value, [t.insertion_point.x, t.insertion_point.y]),
+                other => panic!("{other:?}"),
+            })
+            .collect()
+    }
+
+    fn values(content: &str, width: f64) -> Vec<String> {
+        exploded(content, width).into_iter().map(|(value, _)| value).collect()
+    }
+
+    /// One text per line, not one per word (#5756).
+    #[test]
+    fn a_line_explodes_into_one_text() {
+        assert_eq!(values("ESTANTES EMPLACADOS", 0.0), ["ESTANTES EMPLACADOS"]);
+        assert_eq!(values("one two  three\\Pfour five", 0.0), ["one two  three", "four five"]);
+        // A line the box breaks is a line of its own.
+        let wrapped = values("alpha beta gamma delta", 25.0);
+        assert!(wrapped.len() > 1, "{wrapped:?}");
+        assert_eq!(wrapped.join(" "), "alpha beta gamma delta");
+    }
+
+    /// Another colour or height starts another text, where it was drawn.
+    #[test]
+    fn another_format_explodes_into_a_text_of_its_own() {
+        let parts = exploded("red {\\C1;one two} rest of it", 0.0);
+        let names: Vec<&str> = parts.iter().map(|(value, _)| value.as_str()).collect();
+        assert_eq!(names, ["red", "one two", "rest of it"]);
+        let along = |at: [f64; 2]| at[0] * 0.4_f64.cos() + at[1] * 0.4_f64.sin();
+        assert!(parts.windows(2).all(|pair| along(pair[0].1) < along(pair[1].1)));
     }
 }

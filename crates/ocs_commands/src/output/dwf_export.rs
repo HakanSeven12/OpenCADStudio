@@ -22,7 +22,7 @@ use sha2::{Digest, Sha256};
 use crate::output::pdf_export::{adapt_to_paper, index_to_paper};
 use crate::output::plot::{PlotImage, PlotOptions, PlotPage, PlotQuality, PlotWire};
 use crate::io::plot_style::PlotStyleTable;
-use crate::output::svg_export::{plot_stamp_label, plotted_color, stamp_wire_from_atlas};
+use crate::output::svg_export::{plot_stamp_label, screened_color, stamp_wire_from_atlas};
 use crate::scene::model::hatch_model::{HatchModel, HatchPattern};
 use crate::scene::model::underlay_vector::CAP_PER_EM;
 use crate::scene::model::wire_model::SearchableTextRun;
@@ -538,6 +538,13 @@ impl Context<'_> {
             physical
         }
     }
+}
+
+/// The colour screened towards white. A DWF colour holds no transparency, so
+/// a plot that keeps it blends the colour with the paper.
+fn plotted_color(rgb: [f32; 3], alpha: f32, screening: f32, options: PlotOptions) -> [f32; 3] {
+    let shown = if options.transparency { alpha.clamp(0.0, 1.0) } else { 1.0 };
+    screened_color(rgb, screening.clamp(0.0, 1.0) * shown)
 }
 
 fn rgb_bytes([r, g, b]: [f32; 3]) -> [u8; 3] {

@@ -19,7 +19,7 @@ use std::path::Path;
 
 use sha2::{Digest, Sha256};
 
-use crate::output::pdf_export::{adapt_to_paper, index_to_paper, linetype_dot_mm};
+use crate::output::pdf_export::{index_to_paper, linetype_dot_mm, object_to_paper};
 use crate::output::plot::{PlotImage, PlotOptions, PlotPage, PlotQuality, PlotWire};
 use crate::io::plot_style::{ObjectPlotStyles, PlotStyleTable, PlotStyleTableExt};
 use crate::output::svg_export::{plot_stamp_label, screened_color, stamp_wire_from_atlas};
@@ -587,8 +587,8 @@ fn emit_wire(stream: &mut Stream, wire: &WireModel, context: &Context) {
             screening = table.resolve_style_screening(wire.aci);
         }
     }
-    if !color_overridden && (wire.aci != 0 || [r, g, b] == [1.0; 3]) {
-        [r, g, b] = index_to_paper(wire.aci, [r, g, b]);
+    if !color_overridden {
+        [r, g, b] = object_to_paper(wire.aci, [r, g, b]);
     }
     let color = rgb_bytes(plotted_color([r, g, b], a, screening, context.options));
     let scale = context.map.scale;
@@ -748,8 +748,8 @@ fn emit_wire_fills(stream: &mut Stream, wire: &WireModel, context: &Context) {
                 screening = table.resolve_style_screening(wire.aci);
             }
         }
-        if !color_overridden && (wire.aci != 0 || [r, g, b] == [1.0; 3]) {
-            [r, g, b] = index_to_paper(wire.aci, [r, g, b]);
+        if !color_overridden {
+            [r, g, b] = object_to_paper(wire.aci, [r, g, b]);
         }
         [r, g, b] = plotted_color([r, g, b], a, screening, context.options);
     }
@@ -839,7 +839,7 @@ fn emit_hatch(stream: &mut Stream, hatch: &HatchModel, context: &Context) {
     if let HatchPattern::Gradient { color2, .. } = &hatch.pattern {
         // One colour between the gradient's two.
         let second = plotted_color(
-            adapt_to_paper([color2[0], color2[1], color2[2]]),
+            index_to_paper(0, [color2[0], color2[1], color2[2]]),
             color2[3],
             screening,
             context.options,
@@ -1316,13 +1316,7 @@ fn emit_text(stream: &mut Stream, wire: &WireModel, context: &Context) {
         }
     }
     let plotted = |[r, g, b, a]: [f32; 4]| {
-        let rgb = style_color.unwrap_or_else(|| {
-            if wire.aci != 0 || [r, g, b] == [1.0; 3] {
-                index_to_paper(wire.aci, [r, g, b])
-            } else {
-                [r, g, b]
-            }
-        });
+        let rgb = style_color.unwrap_or_else(|| object_to_paper(wire.aci, [r, g, b]));
         rgb_bytes(plotted_color(rgb, a, screening, context.options))
     };
 

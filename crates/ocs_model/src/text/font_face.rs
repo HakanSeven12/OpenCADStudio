@@ -75,10 +75,7 @@ pub const CODE_PAGE_SEP: char = '\u{2}';
 /// `?` itself is drawn. A full-width character keeps the stand-in as it is
 /// (a missing big font); spaces and invisible marks stay blank.
 fn shx_missing_glyph(path: &str, ch: char) -> Option<Arc<Glyph>> {
-    let invisible = ch.is_whitespace()
-        || ch.is_control()
-        || matches!(ch, '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{206F}' | '\u{FEFF}');
-    if invisible || ttf_glyph::is_full_width(ch) {
+    if ttf_glyph::is_blank(ch) || ttf_glyph::is_full_width(ch) {
         return None;
     }
     let mark = shx::font_glyph(path, '?' as u16)?;
@@ -187,6 +184,7 @@ impl Face {
     /// single-stroke lines (#3643), and only then from a system TrueType font
     /// chosen by cosmic-text (filled outline, so covers scripts no stroke font
     /// provides). The TTF path mirrors this for its single-glyph lookups.
+    /// A no-break space no font lends is blank and as wide as this face's space.
     pub fn glyph(&self, ch: char) -> Option<GlyphRef<'_>> {
         match self {
             Face::Lff(f) => match f.glyph(ch).or_else(|| lff::get_font("unicode").glyph(ch)) {
@@ -207,6 +205,14 @@ impl Face {
                 None => primary.glyph(ch),
             },
         }
+        .or_else(|| {
+            (ch == '\u{A0}').then(|| {
+                GlyphRef::Owned(Arc::new(Glyph {
+                    advance: self.word_spacing(),
+                    ..Glyph::default()
+                }))
+            })
+        })
     }
 
     /// `ch`'s glyph from this face itself, without the TrueType fallback
@@ -440,6 +446,103 @@ mod tests {
             Some(g) => assert!(!g.strokes.is_empty(), "fallback glyph has contours"),
             None => eprintln!("no CJK system font; fallback skipped"),
         }
+    }
+
+    /// A TrueType font of one 500 x 700 bar, which it holds at each of `codes`.
+    fn bar_font(family: &str, codes: &[u16]) -> Vec<u8> {
+        fn be(values: &[u16]) -> Vec<u8> {
+            values.iter().flat_map(|v| v.to_be_bytes()).collect()
+        }
+        let mut head = be(&[1, 0, 1, 0, 0, 0, 0x5F0F, 0x3CF5, 0, 1000]);
+        head.extend([0; 16]); // created, modified
+        head.extend(be(&[0, 0, 500, 700, 0, 8, 2, 0, 0]));
+        let mut hhea = be(&[1, 0, 800, 0, 0, 600]);
+        hhea.extend([0; 22]);
+        hhea.extend(be(&[2]));
+        let mut maxp = be(&[1, 0, 2, 4, 1]);
+        maxp.extend([0; 22]);
+        // One contour of four points on the curve, coordinates as words.
+        let mut glyf = be(&[1, 0, 0, 500, 700, 3, 0]);
+        glyf.extend([1; 4]);
+        glyf.extend(be(&[0, 500, 0, (-500_i16) as u16, 0, 0, 700, 0]));
+        let segments = codes.len() as u16 + 1;
+        let mut ends = codes.to_vec();
+        ends.push(0xFFFF);
+        let deltas: Vec<u16> = codes
+            .iter()
+            .map(|code| 1_u16.wrapping_sub(*code))
+            .chain([1])
+            .collect();
+        let mut subtable = vec![4, 16 + 8 * segments, 0, 2 * segments, 0, 0, 0];
+        subtable.extend(&ends);
+        subtable.push(0);
+        subtable.extend(&ends); // each segment starts where it ends
+        subtable.extend(&deltas);
+        subtable.extend(vec![0; ends.len()]);
+        let mut cmap = be(&[0, 1, 3, 1, 0, 12]);
+        cmap.extend(be(&subtable));
+        let text = be(&family.encode_utf16().collect::<Vec<_>>());
+        let len = text.len() as u16;
+        // The family and the PostScript name, both the same text.
+        let mut name = be(&[0, 2, 30, 3, 1, 0x409, 1, len, 0, 3, 1, 0x409, 6, len, 0]);
+        name.extend(&text);
+        let tables: [(&[u8; 4], Vec<u8>); 8] = [
+            (b"cmap", cmap),
+            (b"glyf", glyf.clone()),
+            (b"head", head),
+            (b"hhea", hhea),
+            (b"hmtx", be(&[600, 0, 600, 0])),
+            (b"loca", be(&[0, 0, glyf.len() as u16 / 2])),
+            (b"maxp", maxp),
+            (b"name", name),
+        ];
+        let mut font = be(&[1, 0, tables.len() as u16, 128, 3, 0]);
+        let start = font.len() + 16 * tables.len();
+        let mut body = Vec::new();
+        for (tag, data) in &tables {
+            font.extend(*tag);
+            font.extend([0; 4]);
+            font.extend(((start + body.len()) as u32).to_be_bytes());
+            font.extend((data.len() as u32).to_be_bytes());
+            body.extend(data);
+            body.resize(body.len().next_multiple_of(4), 0);
+        }
+        font.extend(body);
+        font
+    }
+
+    /// A symbol font may keep a sign at the code of the no-break space. No
+    /// stroke font has that code, and the sign must not stand between words.
+    #[test]
+    fn a_no_break_space_borrows_no_sign_and_is_as_wide_as_a_space() {
+        // U+E9A7 shows that the lookup does reach the font.
+        let bytes = bar_font("OCS Bar Test", &[0xA0, 0xE9A7]);
+        let (_, faces) = sysfont::register_font_file("OCS-Bar-Test.ttf", &bytes).expect("a font");
+        assert_eq!(faces, 1);
+        for name in ["txt", "simplex", "standard"] {
+            let face = Face::resolve(name);
+            assert!(!face.glyph('\u{E9A7}').expect("lent").strokes.is_empty());
+            let blank = face.glyph('\u{A0}').expect("a blank");
+            assert!(
+                blank.strokes.is_empty() && blank.fill_tris.is_empty(),
+                "{name}"
+            );
+            #[cfg(not(target_arch = "wasm32"))]
+            assert!(face.glyph_source('\u{A0}').is_none(), "{name}");
+
+            let lines = |text| lff::tessellate_text_ex([0.0; 2], 9.0, 0.0, 1.0, 0.0, name, text);
+            assert_eq!(lines("A\u{A0}B"), lines("A B"), "{name}");
+        }
+    }
+
+    /// A euro sign no stroke font has still comes from another font.
+    #[test]
+    fn a_euro_sign_is_still_borrowed() {
+        let bytes = bar_font("OCS Euro Test", &[0x20AC]);
+        sysfont::register_font_file("OCS-Euro-Test.ttf", &bytes).expect("a font");
+        let euro = Face::resolve("txt");
+        let euro = euro.glyph('€').expect("lent");
+        assert!(!euro.strokes.is_empty() && euro.advance > 0.0);
     }
 
     #[test]

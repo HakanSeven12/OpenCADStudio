@@ -130,7 +130,14 @@ pub fn contains(boundary: &[Curve], point: [f64; 2], tolerance: Tolerance) -> bo
         return true;
     }
 
-    for direction in CAST_DIRECTIONS {
+    // A ray over an edge two touching areas share meets both pieces at one
+    // point. That reads as a graze, so the other directions are tried first;
+    // where every one of them meets such an edge (a band between two others,
+    // say), the crossings count for what they are.
+    for (shared_edges, direction) in [false, true]
+        .into_iter()
+        .flat_map(|shared| CAST_DIRECTIONS.map(|direction| (shared, direction)))
+    {
         let reached: Vec<&Curve> = boundary
             .iter()
             .zip(&boxes)
@@ -139,7 +146,7 @@ pub fn contains(boundary: &[Curve], point: [f64; 2], tolerance: Tolerance) -> bo
             })
             .map(|(curve, _)| curve)
             .collect();
-        if let Some(inside) = cast(&reached, point, direction, tolerance) {
+        if let Some(inside) = cast(&reached, point, direction, tolerance, shared_edges) {
             return inside;
         }
     }
@@ -200,18 +207,21 @@ fn ray_meets_box(origin: [f64; 2], direction: [f64; 2], [low, high]: &[[f64; 2];
     near <= far
 }
 
-/// One ray cast. `None` when the result cannot be trusted.
+/// One ray cast. `None` when the result cannot be trusted. With `shared_edges`
+/// two pieces crossed at one point, neither at its end, are two crossings.
 fn cast(
     boundary: &[&Curve],
     point: [f64; 2],
     direction: [f64; 2],
     tolerance: Tolerance,
+    shared_edges: bool,
 ) -> Option<bool> {
     let ray = Curve::Ray(Ray {
         origin: point,
         direction,
     });
-    let mut hits: Vec<Vec2> = Vec::new();
+    let mut hits: Vec<(usize, Vec2)> = Vec::new();
+    let mut index = 0;
     for &curve in boundary {
         // Keep polyline corners visible to the endpoint-degeneracy check.
         let segments = curve.segments();
@@ -221,6 +231,7 @@ fn cast(
             std::slice::from_ref(curve)
         };
         for piece in pieces {
+            index += 1;
             // A straight piece the ray runs along reports no crossing, and
             // its neighbours' ends a hair either side of the ray then decide
             // the count by which side of the hair they were put.
@@ -242,7 +253,7 @@ fn cast(
                 {
                     return None;
                 }
-                hits.push(Vec2::from(crossing.point));
+                hits.push((index, Vec2::from(crossing.point)));
             }
         }
     }
@@ -250,15 +261,14 @@ fn cast(
     // Two pieces meeting at a corner both report the same point; counting it
     // once is right, but it also means the ray grazed rather than passed
     // through, so the parity is not to be trusted either.
-    let mut unique: Vec<Vec2> = Vec::with_capacity(hits.len());
-    for hit in hits {
-        if unique
-            .iter()
-            .any(|kept| kept.distance(hit) <= tolerance.linear())
-        {
+    let mut unique: Vec<(usize, Vec2)> = Vec::with_capacity(hits.len());
+    for (piece, hit) in hits {
+        if unique.iter().any(|(kept_piece, kept)| {
+            (!shared_edges || *kept_piece == piece) && kept.distance(hit) <= tolerance.linear()
+        }) {
             return None;
         }
-        unique.push(hit);
+        unique.push((piece, hit));
     }
 
     Some(unique.len() % 2 == 1)
@@ -463,5 +473,49 @@ mod tests {
         });
         assert!(contains(std::slice::from_ref(&far), [origin[0] + 5.0, origin[1] + 3.0], tol()));
         assert!(!contains(std::slice::from_ref(&far), [origin[0] - 5.0, origin[1] + 3.0], tol()));
+    }
+
+    /// Three areas on top of each other, sharing their edges, turned by 32
+    /// degrees. Rays from the middle one meet two pieces at one point in every
+    /// direction; its points are inside all the same.
+    #[test]
+    fn a_point_between_areas_sharing_edges_is_inside() {
+        let rings: [&[[f64; 2]]; 3] = [
+            &[[0.0, 0.0], [60.0, 0.0], [60.0, 20.0], [0.0, 20.0]],
+            &[
+                [60.0, 20.0], [60.0, 33.0], [40.0, 33.0], [40.0, 28.0],
+                [30.0, 28.0], [30.0, 33.0], [0.0, 33.0], [0.0, 20.0],
+            ],
+            &[
+                [0.0, 33.0], [30.0, 33.0], [30.0, 38.0], [40.0, 38.0],
+                [40.0, 33.0], [60.0, 33.0], [60.0, 60.0], [0.0, 60.0],
+            ],
+        ];
+        let (sin, cos) = 32.0f64.to_radians().sin_cos();
+        let turned = |[x, y]: [f64; 2]| [x * cos - y * sin, x * sin + y * cos];
+        let boundary: Vec<Curve> = rings
+            .iter()
+            .flat_map(|ring| {
+                (0..ring.len())
+                    .map(|i| segment(turned(ring[i]), turned(ring[(i + 1) % ring.len()])))
+            })
+            .collect();
+        for step in 1..60 {
+            let x = step as f64 + 0.137;
+            for y in [10.0, 26.5, 50.0] {
+                assert!(contains(&boundary, turned([x, y]), tol()), "({x}, {y}) is inside");
+            }
+            for y in [-3.0, 63.0] {
+                assert!(!contains(&boundary, turned([x, y]), tol()), "({x}, {y}) is outside");
+            }
+        }
+        // The gap the middle and the upper area leave between them.
+        assert!(!contains(&boundary, turned([35.0, 31.0]), tol()));
+    }
+
+    /// An outline given twice still encloses nothing.
+    #[test]
+    fn a_boundary_given_twice_stays_empty() {
+        assert!(!contains(&[rectangle(), rectangle()], [5.0, 3.0], tol()));
     }
 }

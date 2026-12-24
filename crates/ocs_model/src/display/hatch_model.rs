@@ -1225,8 +1225,8 @@ struct EdgeQuery<'a> {
     generation: u32,
     candidates: Vec<u32>,
     cuts: Vec<f64>,
-    hits: Vec<[f64; 2]>,
-    unique: Vec<[f64; 2]>,
+    hits: Vec<(u32, [f64; 2])>,
+    unique: Vec<(u32, [f64; 2])>,
 }
 
 impl<'a> EdgeQuery<'a> {
@@ -1342,9 +1342,15 @@ impl<'a> EdgeQuery<'a> {
             }
         }
 
-        for direction in CAST_DIRECTIONS {
-            if let Some(inside) = self.cast_ray(point, direction, boundary, tolerance) {
-                return inside;
+        // Edges two touching areas share count once every direction has met
+        // one, as in the kernel.
+        for shared_edges in [false, true] {
+            for direction in CAST_DIRECTIONS {
+                if let Some(inside) =
+                    self.cast_ray(point, direction, boundary, tolerance, shared_edges)
+                {
+                    return inside;
+                }
             }
         }
         // Every direction was degenerate: the kernel declines to the safer
@@ -1366,6 +1372,7 @@ impl<'a> EdgeQuery<'a> {
         direction: [f64; 2],
         boundary: &[KernelCurve],
         tolerance: Tolerance,
+        shared_edges: bool,
     ) -> Option<bool> {
         let ray = KernelCurve::Ray(KernelRay {
             origin: point,
@@ -1414,7 +1421,7 @@ impl<'a> EdgeQuery<'a> {
                         degenerate = true;
                         return false;
                     }
-                    self.hits.push(crossing.point);
+                    self.hits.push((edge, crossing.point));
                 }
             }
             true
@@ -1428,15 +1435,14 @@ impl<'a> EdgeQuery<'a> {
         // it once is right, but it also means the ray grazed rather than
         // passed through, so the parity is not to be trusted either.
         self.unique.clear();
-        for hit in &self.hits {
-            if self
-                .unique
-                .iter()
-                .any(|kept| KernelVec2::from(*kept).distance(KernelVec2::from(*hit)) <= linear)
-            {
+        for (edge, hit) in &self.hits {
+            if self.unique.iter().any(|(kept_edge, kept)| {
+                (!shared_edges || kept_edge == edge)
+                    && KernelVec2::from(*kept).distance(KernelVec2::from(*hit)) <= linear
+            }) {
                 return None;
             }
-            self.unique.push(*hit);
+            self.unique.push((*edge, *hit));
         }
         Some(self.unique.len() % 2 == 1)
     }
@@ -1545,6 +1551,57 @@ mod tests {
                      grid spans diverge from the kernel"
                 );
             }
+        }
+    }
+
+    /// The grid path keeps the lines of an area whose neighbours share its
+    /// edges on every side a ray leaves it, as the kernel does.
+    #[test]
+    fn grid_spans_cover_an_area_between_two_others() {
+        let rings: [&[[f64; 2]]; 3] = [
+            &[[0.0, 0.0], [60.0, 0.0], [60.0, 20.0], [0.0, 20.0]],
+            &[
+                [60.0, 20.0], [60.0, 33.0], [40.0, 33.0], [40.0, 28.0],
+                [30.0, 28.0], [30.0, 33.0], [0.0, 33.0], [0.0, 20.0],
+            ],
+            &[
+                [0.0, 33.0], [30.0, 33.0], [30.0, 38.0], [40.0, 38.0],
+                [40.0, 33.0], [60.0, 33.0], [60.0, 60.0], [0.0, 60.0],
+            ],
+        ];
+        let (sin, cos) = 32.0f64.to_radians().sin_cos();
+        // Each side in five, for enough edges to build the grid.
+        let mut points: Vec<[f64; 2]> = Vec::new();
+        for ring in rings {
+            points.push([f64::NAN, f64::NAN]);
+            for i in 0..ring.len() {
+                let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
+                for k in 0..5 {
+                    let t = k as f64 / 5.0;
+                    let (x, y) = (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t);
+                    points.push([x * cos - y * sin, x * sin + y * cos]);
+                }
+            }
+        }
+        let edges = edges_of(&points);
+        let boundary: Vec<KernelCurve> = edges
+            .iter()
+            .map(|(a, b)| KernelCurve::Line(KernelLine { start: *a, end: *b }))
+            .collect();
+        let index = EdgeIndex::build(&edges).expect("grid built");
+        let mut query = EdgeQuery::new(&index, edges.len());
+        let tolerance = Tolerance::new(CLIP_TOLERANCE_LINEAR);
+        // Lines along the areas' long sides, each 60 long inside them.
+        let direction = [cos, sin];
+        for step in 0..12 {
+            let y = 20.37 + step as f64 * 0.6;
+            let base = [-y * sin, y * cos];
+            let covered: f64 = query
+                .spans(&boundary, base, direction, tolerance)
+                .iter()
+                .map(|[start, end]| (end - start).abs())
+                .sum();
+            assert!((covered - 60.0).abs() < 1.0e-6, "line at {y}: {covered} of 60 covered");
         }
     }
 

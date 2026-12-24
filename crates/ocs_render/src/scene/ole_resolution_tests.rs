@@ -78,12 +78,43 @@ fn an_ole_picture_on_a_sheet_follows_the_sheet_zoom() {
         zoomed.height
     );
 
-    // A plot does not depend on the zoom: the picture plots at its own size.
+    // A plot does not depend on the zoom: the picture plots at the
+    // resolution of paper.
     let entity = scene.session.document.get_entity(handle).expect("the picture");
     let printed = scene
         .print_underlay_image(entity)
         .expect("a picture sized to the view plots at its own size");
-    assert_eq!((printed.width, printed.height), (1600, 1600));
+    assert_eq!((printed.width, printed.height), (4096, 4096));
+}
+
+/// A plot draws a metafile picture finer than the screen does, whether or
+/// not a view was shown before, and its thinnest line stays as wide on paper
+/// as it was in the screen's picture.
+#[test]
+fn a_plot_draws_an_ole_metafile_at_the_resolution_of_paper() {
+    let (scene, handle) = sheet_with_ole();
+    let images = scene.paper_plot_images();
+    let [plot] = images.as_slice() else {
+        panic!("one picture on the sheet, got {}", images.len());
+    };
+    assert_eq!((plot.image.width, plot.image.height), (4096, 4096));
+    assert_eq!(plot.image.corners, scene.models.images[&handle].corners);
+    let dark = |image: &ImageModel| {
+        let middle = image.width as usize / 2;
+        let rows = image.pixels.chunks_exact(image.width as usize * 4);
+        let sum: u32 = rows.map(|row| 255 - u32::from(row[middle * 4])).sum();
+        f64::from(sum) / 255.0 / f64::from(image.height)
+    };
+    let (printed, shown) = (dark(&plot.image), dark(&scene.models.images[&handle]));
+    assert!(
+        (printed / shown - 1.0).abs() < 0.25,
+        "the line takes {printed} of the height, {shown} on screen"
+    );
+
+    // Another plot shares the pixels, so a picture on every sheet of a set
+    // is written to the file once.
+    let again = scene.paper_plot_images();
+    assert!(Arc::ptr_eq(&again[0].image.pixels, &plot.image.pixels));
 }
 
 // ── The sheet shows the raster a zoom step draws again ──

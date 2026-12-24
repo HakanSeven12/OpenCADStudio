@@ -53,6 +53,8 @@ Everything in the program is a command, and every command can be typed. The comm
 
 **Ctrl+9** hides or shows the command line.
 
+**Keeping the last lines in view.** The lines above the command line fade after a few seconds. To keep them, set **History fade time** to 0 in Options, with **Prompt lines** at the number you want (or `COMMANDLINEFADETIME` 0 and `CLIPROMPTLINES` 3).
+
 **Spaces in a line.** Space submits like Enter. To keep spaces in the line (for a command with its answers, or a text), start it with `>` or turn on the **>** button beside the command line.
 
 Press **Esc** to cancel a running command. Enter or Space ends commands that take a series of points.

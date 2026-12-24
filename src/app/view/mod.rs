@@ -4320,7 +4320,8 @@ bg={bg_ms:.1}ms n={view_count}"
             .map_or(host_height, |b| b.height);
         let suggest_below = band == 0.0 && -off.y > drawing_height / 2.0;
         let command_line = self.command_line.view(
-            (band > 0.0).then_some(1),
+            // Lines the user keeps for good all stay over a docked pallet too.
+            (band > 0.0 && !self.command_line.keeps_lines()).then_some(1),
             allow_autocomplete && !suggest_below,
             inline_allowed,
             dyn_capturing,

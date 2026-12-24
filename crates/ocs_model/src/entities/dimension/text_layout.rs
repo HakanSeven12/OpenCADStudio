@@ -1203,7 +1203,13 @@ pub fn justified_text_position(document: &Document, dim: &Dimension, side: TextS
 fn styled_text_position(document: &Document, dim: &Dimension, beside: Option<i16>) -> Option<Vector3> {
     let source = dimension_source_style(document, dim)?;
     let mut style = resolved_dimension_style(source, dim, document);
-    style.dimjust = beside.unwrap_or(style.dimjust);
+    if let Some(beside) = beside {
+        style.dimjust = beside;
+        // An annotative dimension's text is as large as its scale draws it.
+        if style.dimscale <= 1e-6 {
+            style.dimscale = crate::entities::annotative::annotative_picture_scale(dim, document);
+        }
+    }
     let scale = if style.dimscale > 1e-6 {
         style.dimscale
     } else {

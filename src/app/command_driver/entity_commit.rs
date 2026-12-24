@@ -1237,6 +1237,9 @@ impl OpenCADStudio {
             *current = entity;
             if is_dimension {
                 self.tabs[i].scene.invalidate_dim_block_recorded(handle);
+                // An annotative dimension is drawn from the place its scale
+                // keeps, not from the object's own (#5796).
+                self.tabs[i].scene.sync_displayed_annotation_context(handle);
             }
             self.tabs[i]
                 .scene

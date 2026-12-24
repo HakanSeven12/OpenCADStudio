@@ -65,6 +65,8 @@ A drawing with objects only another application can read (BricsCAD's mechanical 
 
 `DIMTEDIT` with Left or Right puts the text at that end of the dimension line, whichever extension line was picked first; a dimension drawn from right to left had them the wrong way round. The text now stands inside the extension line, clear of the arrowhead, and Center keeps it above the line when the style says so (#5791).
 
+`DIMSPACE`, the Distribute option of `DIM` and `DIMTEDIT` move annotative dimensions on screen too. They changed the dimension, but not the place its annotation scale keeps, which is the one that is drawn (#5796).
+
 ## Find and Replace
 
 A search also finds the texts and block attributes of objects that name no owner, which the drawing shows but the search left out (#5789).

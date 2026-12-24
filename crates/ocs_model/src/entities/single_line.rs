@@ -356,12 +356,16 @@ mod tests {
 
     /// `A` inks 2 to 6 of the 8 it advances and lies on the baseline, a blank
     /// advances 6: Center, Right and Middle go by the ink, with the blanks the
-    /// text ends in and the lines along it.
+    /// text ends in and the lines along it. A no-break space is as wide as a
+    /// blank, and does not count at the end.
     #[rstest]
     #[case("AA", 2.0, 14.0, 0.0)]
     #[case("AA ", 0.0, 22.0, 0.0)]
     #[case("  AA", 14.0, 26.0, 0.0)]
     #[case("  ", 0.0, 12.0, 0.0)]
+    #[case("A\u{A0}A", 2.0, 20.0, 0.0)]
+    #[case("\u{A0}AA", 8.0, 20.0, 0.0)]
+    #[case("AA\u{A0}", 2.0, 14.0, 0.0)]
     #[case("%%uAA%%u", -1.2, 14.8, -1.6)]
     #[case("%%uAA", -1.2, 14.8, -1.6)]
     #[case("A%%o %%oA", 2.0, 20.0, 9.6)]

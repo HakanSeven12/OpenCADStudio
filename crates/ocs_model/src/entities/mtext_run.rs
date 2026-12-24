@@ -157,14 +157,12 @@ impl RunFormat {
         })
     }
 
-    /// What a no-break space is drawn as: that of a TrueType font may be wider
-    /// or narrower than its space (measured).
+    /// What a no-break space is drawn as.
     pub fn no_break_space(&self) -> char {
-        let own = self.kind == FontKind::TrueType && !self.face.lacks('\u{A0}');
-        if own {
-            '\u{A0}'
-        } else {
+        if self.face.has_as_its_blank('\u{A0}') {
             ' '
+        } else {
+            '\u{A0}'
         }
     }
 

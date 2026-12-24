@@ -393,6 +393,12 @@ impl Face {
     /// provides). An ideograph comes from the system first, for `unicode` holds
     /// too few of them. The TTF path mirrors this for its single-glyph lookups.
     pub fn glyph(&self, ch: char) -> Option<GlyphRef<'_>> {
+        if self.has_as_its_blank(ch) {
+            return Some(GlyphRef::Owned(Arc::new(Glyph {
+                advance: self.word_spacing(),
+                ..Glyph::default()
+            })));
+        }
         self.glyph_beside(ch, None)
     }
 
@@ -432,7 +438,7 @@ impl Face {
                 path, code_page, ..
             } => shx::font_char_glyph(path, ch, code_page).map(GlyphRef::Owned),
             Face::WithBig { primary, .. } => primary.own_glyph(ch),
-            Face::Fitted(face) if face.font.tells(ch) => self.glyph(ch),
+            Face::Fitted(face) if face.font.tells(ch) => face.glyph(ch).map(GlyphRef::Owned),
             Face::Fitted(face) => face.drawn.own_glyph(ch),
         }
     }
@@ -476,12 +482,21 @@ impl Face {
         }
     }
 
+    /// Whether `ch` is a no-break space and this font draws its blank for it: a
+    /// typeface may have one of another width, a stroke font never (measured).
+    pub fn has_as_its_blank(&self, ch: char) -> bool {
+        ch == '\u{A0}' && (!self.is_typeface() || self.lacks(ch))
+    }
+
     /// The TrueType face [`glyph`](Self::glyph) takes `ch`'s outline from, or
     /// `None` when that glyph is a stroke (LFF / SHX / big-font) glyph. Follows
     /// the exact dispatch of `glyph` so an exporter that embeds the face draws
     /// the same glyph the screen shows.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn glyph_source(&self, ch: char) -> Option<ttf_glyph::GlyphSource> {
+        if self.has_as_its_blank(ch) {
+            return None;
+        }
         self.glyph_source_beside(ch, None)
     }
 
@@ -541,6 +556,7 @@ impl Face {
     /// by a third of the height per character (#1470).
     pub fn spacing_after(&self, ch: char) -> f32 {
         match self {
+            _ if self.has_as_its_blank(ch) => 0.0,
             Face::Lff(f) if !draws_in_strokes(f, ch, Borrower::strokes(None)) => 0.0,
             Face::WithBig { primary, big, .. } => {
                 if big_font_glyph(primary, big, ch).is_some() {
@@ -729,6 +745,7 @@ impl Face {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::text::test_font::{bear_shx_style, Letter, TestFont};
 
     #[test]
     fn ttf_dispatches_through_tessellation() {
@@ -988,6 +1005,33 @@ mod tests {
         match txt.glyph('中') {
             Some(g) => assert!(!g.strokes.is_empty(), "fallback glyph has contours"),
             None => eprintln!("no CJK system font; fallback skipped"),
+        }
+    }
+
+    /// A symbol font may keep a sign at the code of the no-break space: none
+    /// comes between two words, only the blank of their own font.
+    #[test]
+    fn a_no_break_space_is_the_blank_of_a_stroke_font() {
+        let bar = |ch: Option<char>| Letter::bar(ch, (0, 0), (500, 700));
+        let font = TestFont::new("Sign In A Blank", vec![bar(None), bar(Some('\u{A0}'))]);
+        font.register("Sign In A Blank.ttf");
+        for name in ["txt", "simplex", &bear_shx_style().font_name] {
+            let lines = |text| lff::tessellate_text_ex([0.0; 2], 9.0, 0.0, 1.0, 0.0, name, text);
+            assert_eq!(lines("A\u{A0}B"), lines("A B"), "{name}");
+            #[cfg(not(target_arch = "wasm32"))]
+            assert!(Face::resolve(name).glyph_source('\u{A0}').is_none(), "{name}");
+        }
+    }
+
+    /// That of a typeface that is nowhere is blank too, and as wide as its space.
+    #[test]
+    fn a_missing_typeface_has_a_no_break_space() {
+        for name in ["Arial", "Arial\u{2}b", "Times New Roman", "Courier New", "MS Gothic"] {
+            let face = Face::stand_in(name);
+            let blank = face.glyph('\u{A0}').expect("a blank");
+            assert!(blank.strokes.is_empty() && blank.fill_tris.is_empty(), "{name}");
+            let wide = blank.advance + face.spacing_after('\u{A0}');
+            assert!((wide - face.word_spacing()).abs() < 1e-3, "{name}: {wide}");
         }
     }
 

@@ -70,6 +70,32 @@ fn boundary(solid: &Solid) -> Vec<[f64; 3]> {
     }
 }
 
+/// The two triangles of an outline whose opposite sides cross: corners given
+/// round the edge instead of in the zigzag order the entity stores. Such a
+/// solid is filled as a bow tie. `None` when no sides cross.
+fn crossed_fill(base: &[[f64; 3]], tolerance: f64) -> Option<Vec<[f64; 3]>> {
+    let [a, b, c, d] = *base else { return None };
+    // The point where the sides p-q and r-s cross, both strictly inside.
+    let crossing = |p: [f64; 3], q: [f64; 3], r: [f64; 3], s: [f64; 3]| {
+        let (p, r) = (dvec3(p), dvec3(r));
+        let (u, v) = (dvec3(q) - p, dvec3(s) - r);
+        let n = u.cross(v);
+        let area = n.length_squared();
+        if area.is_nan() || area <= (u.length() * v.length() * 1.0e-12).powi(2) {
+            return None;
+        }
+        let t = (r - p).cross(v).dot(n) / area;
+        let w = (r - p).cross(u).dot(n) / area;
+        let inside = |x: f64| x > 1.0e-9 && x < 1.0 - 1.0e-9;
+        let (at, other) = (p + u * t, r + v * w);
+        (inside(t) && inside(w) && at.distance(other) <= tolerance).then(|| at.to_array())
+    };
+    if let Some(x) = crossing(a, b, c, d) {
+        return Some(vec![a, x, d, x, b, c]);
+    }
+    crossing(b, c, d, a).map(|x| vec![a, b, x, x, c, d])
+}
+
 fn boundary_edges(points: &[[f64; 3]]) -> Vec<Edge> {
     (0..points.len())
         .map(|index| (points[index], points[(index + 1) % points.len()]))
@@ -116,6 +142,15 @@ fn extrusion_body(
 fn solid_geometry(solid: &Solid) -> Option<SolidGeometry> {
     let base = boundary(solid);
     let tolerance = kernel_tolerance(&base);
+    if solid.thickness.abs() <= 1.0e-10 {
+        if let Some(fill_tris) = crossed_fill(&base, tolerance) {
+            return Some(SolidGeometry {
+                edges: boundary_edges(&base),
+                fill_tris,
+                extruded: false,
+            });
+        }
+    }
     let fill_tris =
         ocs_geom::space::polygon::triangulate(&base, ocs_geom::geom2d::Tolerance::new(tolerance));
     if solid.thickness.abs() <= 1.0e-10 {
@@ -384,5 +419,39 @@ mod overflow_tests {
         );
         let _ = wcs_bounds(&solid);
         let _ = solid_geometry(&solid);
+    }
+}
+
+#[cfg(test)]
+mod crossed_fill_tests {
+    use super::*;
+    use document::types::Vector3;
+
+    fn fill_area(corners: [[f64; 2]; 4]) -> f64 {
+        let v = |p: [f64; 2]| Vector3::new(p[0], p[1], 0.0);
+        let [a, b, c, d] = corners.map(v);
+        let geometry = solid_geometry(&Solid::new(a, b, c, d)).unwrap();
+        geometry
+            .fill_tris
+            .chunks_exact(3)
+            .map(|t| {
+                let (p, q, r) = (dvec3(t[0]), dvec3(t[1]), dvec3(t[2]));
+                (q - p).cross(r - p).length() * 0.5
+            })
+            .sum()
+    }
+
+    /// Corners given round the edge make the outline cross itself: other CAD
+    /// programs fill the two triangles, whichever pair of sides crosses.
+    #[test]
+    fn a_solid_with_crossed_sides_is_filled() {
+        let (a, b, c, d) = ([0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]);
+        assert!((fill_area([a, b, c, d]) - 50.0).abs() < 1e-9);
+        assert!((fill_area([b, c, d, a]) - 50.0).abs() < 1e-9);
+        // In the entity's own zigzag order the whole square is filled.
+        assert!((fill_area([a, b, d, c]) - 100.0).abs() < 1e-9);
+        // Unequal triangles, crossing off the middle.
+        let area = fill_area([[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 4.0]]);
+        assert!((area - 200.0 / 7.0).abs() < 1e-9, "{area}");
     }
 }

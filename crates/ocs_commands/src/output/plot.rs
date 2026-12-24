@@ -171,12 +171,28 @@ pub struct PlotContent {
     pub destination: Option<String>,
     /// The layout this page plots: its bookmark in a PDF of several pages.
     pub sheet_name: Option<String>,
+    /// What a length on the page measures in the drawing, for formats a
+    /// viewer can measure in: the whole page first, then each viewport.
+    pub scales: Vec<PlotScaleArea>,
     /// The data of the plotted block references with attributes, for formats
     /// that carry object data (the PDF's `/UserProperties`).
     pub object_data: Vec<ObjectData>,
     /// The `object_data` entry a plotted object belongs to: the block
     /// reference itself and each of its attributes.
     pub object_of: std::collections::HashMap<document::Handle, usize>,
+}
+
+/// The scale of an area of a plotted page.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PlotScaleArea {
+    /// The area in drawing coordinates (`[x0, y0, x1, y1]`); `None` for the
+    /// whole page.
+    pub area: Option<[f64; 4]>,
+    /// Measured units per plotted unit: 1 for the page itself, the model
+    /// height over the paper height for a viewport.
+    pub ratio: f64,
+    /// The sign of the measured units (`mm`, `m`); empty when unitless.
+    pub unit: &'static str,
 }
 
 /// The data of one plotted object: its name and its properties as

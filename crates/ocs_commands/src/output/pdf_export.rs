@@ -1021,6 +1021,7 @@ fn render_pdf_bytes_impl(
 ) -> Result<Vec<u8>, String> {
     let mut lo = render_pdf_document(pages, plot_style, FontEmbedding::Subset)?;
     install_bookmarks(&mut lo, pages);
+    install_page_labels(&mut lo, pages);
     set_document_info(&mut lo, title, ocs_base::sys::now());
     let precise = if include_geopdf {
         crate::output::geopdf_export::apply_metadata(&mut lo, pages)?
@@ -1233,6 +1234,7 @@ pub fn render_pdf_document(
         .filter_map(|(index, page)| Some((index, page.content.destination.clone()?)))
         .collect();
     install_links(&mut lo, annotations, destinations);
+    install_scales(&mut lo, pages);
     install_object_data(&mut lo, pages, &tagged);
     Ok(lo)
 }
@@ -1381,6 +1383,62 @@ pub enum LinkAction {
     Uri(String),
 }
 
+/// Where `area` of the content (page offset added) lies on the page, in
+/// points: turned, scaled and rotated as the page is and cut to its clip
+/// and paper. `None` for less than a point across.
+fn page_rect_points(page: &PdfPageInput, area: [f64; 4]) -> Option<[f32; 4]> {
+    let s = page.scale as f64;
+    let k = MM_TO_PT as f64;
+    let (paper_w, paper_h) = (page.paper_w, page.paper_h);
+    // The page's own mapping: content turn, then page rotation and scale.
+    let (cos, sin, tx, ty) = match page.rotation_deg {
+        90 => (0.0, 1.0, paper_w, 0.0),
+        180 => (-1.0, 0.0, paper_w, paper_h),
+        270 => (0.0, -1.0, 0.0, paper_h),
+        _ => (1.0, 0.0, 0.0, 0.0),
+    };
+    let mut turned = crate::output::plot::turned_bounds(page.content_rotation, area);
+    if let Some((cx, cy, cw, ch)) = page.clip {
+        turned = [
+            turned[0].max(cx as f64),
+            turned[1].max(cy as f64),
+            turned[2].min((cx + cw) as f64),
+            turned[3].min((cy + ch) as f64),
+        ];
+        if turned[2] <= turned[0] || turned[3] <= turned[1] {
+            return None;
+        }
+    }
+    let mut rect = [
+        f64::INFINITY,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::NEG_INFINITY,
+    ];
+    for (x, y) in [
+        (turned[0], turned[1]),
+        (turned[2], turned[1]),
+        (turned[2], turned[3]),
+        (turned[0], turned[3]),
+    ] {
+        let px = (cos * s * x - sin * s * y + tx) * k;
+        let py = (sin * s * x + cos * s * y + ty) * k;
+        rect = [
+            rect[0].min(px),
+            rect[1].min(py),
+            rect[2].max(px),
+            rect[3].max(py),
+        ];
+    }
+    let rect = [
+        rect[0].max(0.0),
+        rect[1].max(0.0),
+        rect[2].min(paper_w * k),
+        rect[3].min(paper_h * k),
+    ];
+    (rect[2] - rect[0] >= 1.0 && rect[3] - rect[1] >= 1.0).then(|| rect.map(|v| v as f32))
+}
+
 /// The link annotations of a page: the area each linked object covers on
 /// the page, in points (`[x0, y0, x1, y1]`), and what it opens. The area is
 /// the object's plotted ink, or its own bounds where it plots none, mapped
@@ -1429,18 +1487,6 @@ pub fn page_link_annotations(page: &PdfPageInput) -> Vec<([f32; 4], LinkAction)>
             }
         }
     }
-    // The page's own mapping: content turn, then page rotation and scale.
-    let (paper_w, paper_h) = (page.paper_w, page.paper_h);
-    let (cos, sin, tx, ty) = match page.rotation_deg {
-        90 => (0.0, 1.0, paper_w, 0.0),
-        180 => (-1.0, 0.0, paper_w, paper_h),
-        270 => (0.0, -1.0, 0.0, paper_h),
-        _ => (1.0, 0.0, 0.0, 0.0),
-    };
-    let k = MM_TO_PT as f64;
-    let clip = page
-        .clip
-        .map(|(cx, cy, cw, ch)| [cx as f64, cy as f64, (cx + cw) as f64, (cy + ch) as f64]);
     let mut annotations = Vec::new();
     for link in &content.links {
         let area = link
@@ -1458,50 +1504,11 @@ pub fn page_link_annotations(page: &PdfPageInput) -> Vec<([f32; 4], LinkAction)>
             (None, "") => continue,
             (None, url) => LinkAction::Uri(link_uri(url, link.is_web())),
         };
-        let mut turned = crate::output::plot::turned_bounds(page.content_rotation, area);
-        if let Some(window) = clip {
-            turned = [
-                turned[0].max(window[0]),
-                turned[1].max(window[1]),
-                turned[2].min(window[2]),
-                turned[3].min(window[3]),
-            ];
-            if turned[2] <= turned[0] || turned[3] <= turned[1] {
-                continue;
-            }
-        }
-        let mut rect = [
-            f64::INFINITY,
-            f64::INFINITY,
-            f64::NEG_INFINITY,
-            f64::NEG_INFINITY,
-        ];
-        for (x, y) in [
-            (turned[0], turned[1]),
-            (turned[2], turned[1]),
-            (turned[2], turned[3]),
-            (turned[0], turned[3]),
-        ] {
-            let px = (cos * s * x - sin * s * y + tx) * k;
-            let py = (sin * s * x + cos * s * y + ty) * k;
-            rect = [
-                rect[0].min(px),
-                rect[1].min(py),
-                rect[2].max(px),
-                rect[3].max(py),
-            ];
-        }
-        let rect = [
-            rect[0].max(0.0),
-            rect[1].max(0.0),
-            rect[2].min(paper_w * k),
-            rect[3].min(paper_h * k),
-        ];
         // Less than a point across is nothing to click.
-        if !(rect[2] - rect[0] >= 1.0 && rect[3] - rect[1] >= 1.0) {
+        let Some(rect) = page_rect_points(page, area) else {
             continue;
-        }
-        annotations.push((rect.map(|v| v as f32), action));
+        };
+        annotations.push((rect, action));
     }
     annotations
 }
@@ -1628,6 +1635,101 @@ fn install_bookmarks(doc: &mut lopdf::Document, pages: &[PdfPageInput]) {
     if let Ok(catalog) = doc.catalog_mut() {
         catalog.set("Outlines", Object::Reference(root));
         catalog.set("PageMode", Object::Name(b"UseOutlines".to_vec()));
+    }
+}
+
+/// Name the pages by their layouts, which a viewer shows in place of the
+/// page numbers.
+fn install_page_labels(doc: &mut lopdf::Document, pages: &[PdfPageInput]) {
+    use lopdf::{Dictionary, Object};
+    if pages.iter().all(|page| page.content.sheet_name.is_none()) {
+        return;
+    }
+    let mut numbers = Vec::with_capacity(pages.len() * 2);
+    for (index, page) in pages.iter().enumerate() {
+        let label = match page.content.sheet_name.as_deref() {
+            Some(name) => Dictionary::from_iter([("P", pdf_text_string(name))]),
+            None => Dictionary::from_iter([
+                ("S", Object::Name(b"D".to_vec())),
+                ("St", Object::Integer(index as i64 + 1)),
+            ]),
+        };
+        numbers.push(Object::Integer(index as i64));
+        numbers.push(Object::Dictionary(label));
+    }
+    if let Ok(catalog) = doc.catalog_mut() {
+        catalog.set("PageLabels", Dictionary::from_iter([("Nums", Object::Array(numbers))]));
+    }
+}
+
+/// Give each page its scales (PDF 32000-1 §12.9): a viewer measures in
+/// drawing units, and the page attached to a drawing comes in at its size.
+fn install_scales(doc: &mut lopdf::Document, pages: &[PdfPageInput]) {
+    use lopdf::{Dictionary, Object, StringFormat};
+    let name = |name: &str| Object::Name(name.as_bytes().to_vec());
+    let text = |text: &str| Object::String(text.as_bytes().to_vec(), StringFormat::Literal);
+    let ids: Vec<lopdf::ObjectId> = doc.get_pages().into_values().collect();
+    for (page, id) in pages.iter().zip(ids) {
+        let mm_per_unit = page.scale as f64;
+        if !(mm_per_unit.is_finite() && mm_per_unit > 0.0) {
+            continue;
+        }
+        let k = MM_TO_PT as f64;
+        let mut viewports = Vec::new();
+        for scale in &page.content.scales {
+            let rect = match scale.area {
+                None => Some([0.0, 0.0, (page.paper_w * k) as f32, (page.paper_h * k) as f32]),
+                Some([x0, y0, x1, y1]) => {
+                    let (ox, oy) = (page.offset_x, page.offset_y);
+                    page_rect_points(page, [x0 + ox, y0 + oy, x1 + ox, y1 + oy])
+                }
+            };
+            let per_mm = scale.ratio / mm_per_unit;
+            let per_point = (per_mm * 25.4 / 72.0) as f32;
+            let Some(rect) = rect.filter(|_| per_point.is_finite() && per_point > 0.0) else {
+                continue;
+            };
+            let format = |unit: &str, factor: f32| {
+                Object::Array(vec![Object::Dictionary(Dictionary::from_iter([
+                    ("U", text(unit)),
+                    ("C", Object::Real(factor)),
+                    ("D", Object::Integer(1000)),
+                ]))])
+            };
+            let area_unit = match scale.unit {
+                "" => String::new(),
+                unit => format!("sq {unit}"),
+            };
+            let measure = Dictionary::from_iter([
+                ("Type", name("Measure")),
+                ("Subtype", name("RL")),
+                ("R", text(format!("1 mm = {} {}", trimmed(per_mm), scale.unit).trim_end())),
+                ("X", format(scale.unit, per_point)),
+                ("D", format(scale.unit, 1.0)),
+                ("A", format(&area_unit, 1.0)),
+            ]);
+            viewports.push(Object::Dictionary(Dictionary::from_iter([
+                ("Type", name("Viewport")),
+                ("BBox", Object::Array(rect.map(Object::Real).to_vec())),
+                ("Measure", Object::Dictionary(measure)),
+            ])));
+        }
+        if viewports.is_empty() {
+            continue;
+        }
+        if let Ok(dict) = doc.get_dictionary_mut(id) {
+            dict.set("VP", Object::Array(viewports));
+        }
+    }
+}
+
+/// `value` to four significant digits, without trailing zeros.
+fn trimmed(value: f64) -> String {
+    let digits = (3 - value.abs().log10().floor() as i32).clamp(0, 12) as usize;
+    let text = format!("{value:.digits$}");
+    match text.contains('.') {
+        true => text.trim_end_matches('0').trim_end_matches('.').to_string(),
+        false => text,
     }
 }
 
@@ -6065,6 +6167,60 @@ mod tests {
         );
         let one = lopdf::Document::load_mem(&render_pdf_bytes(&pages[..1], None).unwrap()).unwrap();
         assert!(one.catalog().unwrap().get(b"Outlines").is_err());
+    }
+
+    /// A viewer measures the sheet in paper units and a viewport in model
+    /// units, and names each page after its layout.
+    #[test]
+    fn a_page_carries_its_scales_and_its_layouts_name() {
+        let mut page = linked_page();
+        page.content.sheet_name = Some("Fațadă".into());
+        page.content.scales = vec![
+            crate::output::plot::PlotScaleArea { area: None, ratio: 1.0, unit: "mm" },
+            // 1:100 of a drawing in metres.
+            crate::output::plot::PlotScaleArea {
+                area: Some([20.0, 30.0, 120.0, 90.0]),
+                ratio: 0.1,
+                unit: "m",
+            },
+            // Off the page: nothing to measure in.
+            crate::output::plot::PlotScaleArea {
+                area: Some([-90.0, -90.0, -20.0, -20.0]),
+                ratio: 0.1,
+                unit: "m",
+            },
+        ];
+        let bytes = render_pdf_bytes(&[page], None).unwrap();
+        let doc = lopdf::Document::load_mem(&bytes).unwrap();
+        let id = doc.get_pages().into_values().next().unwrap();
+        let viewports = doc.get_dictionary(id).unwrap().get(b"VP").unwrap().as_array().unwrap();
+        let read = |index: usize| {
+            let viewport = viewports[index].as_dict().unwrap();
+            let numbers: Vec<f32> = viewport.get(b"BBox").unwrap().as_array().unwrap().iter()
+                .map(|v| v.as_float().unwrap()).collect();
+            let measure = viewport.get(b"Measure").unwrap().as_dict().unwrap();
+            let x = measure.get(b"X").unwrap().as_array().unwrap()[0].as_dict().unwrap();
+            let ratio = String::from_utf8(measure.get(b"R").unwrap().as_str().unwrap().to_vec());
+            let unit = String::from_utf8(x.get(b"U").unwrap().as_str().unwrap().to_vec());
+            (
+                <[f32; 4]>::try_from(numbers).unwrap(),
+                x.get(b"C").unwrap().as_float().unwrap(),
+                unit.unwrap(),
+                ratio.unwrap(),
+            )
+        };
+        assert_eq!(viewports.len(), 2);
+        let (_, per_point, unit, ratio) = read(0);
+        assert!((per_point - 25.4 / 72.0).abs() < 1e-5, "{per_point}");
+        assert_eq!((unit.as_str(), ratio.as_str()), ("mm", "1 mm = 1 mm"));
+        let (rect, per_point, unit, ratio) = read(1);
+        assert!(near(rect, [20.0, 30.0, 120.0, 90.0]), "{rect:?}");
+        assert!((per_point - 2.54 / 72.0).abs() < 1e-6, "{per_point}");
+        assert_eq!((unit.as_str(), ratio.as_str()), ("m", "1 mm = 0.1 m"));
+        let labels = doc.catalog().unwrap().get(b"PageLabels").unwrap().as_dict().unwrap();
+        let labels = labels.get(b"Nums").unwrap().as_array().unwrap();
+        let label = labels[1].as_dict().unwrap().get(b"P").unwrap();
+        assert_eq!(lopdf::decode_text_string(label).unwrap(), "Fațadă");
     }
 
     /// A link covers its object's plotted ink, or its own area where it

@@ -569,6 +569,7 @@ pub(crate) fn plot_scene_content_with_rasters(
             links: plot_links(scene),
             destination: None,
             sheet_name: Some(scene.session.current_layout.clone()),
+            scales: plot_scale_areas(scene),
             object_data,
             object_of,
         };
@@ -650,9 +651,53 @@ pub(crate) fn plot_scene_content_with_rasters(
         links: plot_links(scene),
         destination: None,
         sheet_name: Some(scene.session.current_layout.clone()),
+        scales: plot_scale_areas(scene),
         object_data,
         object_of,
     }
+}
+
+/// What a length on the page measures: paper units on a sheet, model units
+/// on a Model plot and inside each viewport of a sheet. A perspective view
+/// has no one scale and is left out.
+fn plot_scale_areas(scene: &crate::scene::Scene) -> Vec<crate::output::plot::PlotScaleArea> {
+    use crate::output::plot::PlotScaleArea;
+    let document = &scene.session.document;
+    let model_unit = crate::entities::units::insunits_sign(document.header.insertion_units);
+    if scene.session.current_layout == "Model" {
+        return vec![PlotScaleArea { area: None, ratio: 1.0, unit: model_unit }];
+    }
+    let units_per_mm = scene.paper_space_unit_factor();
+    let unit = if (units_per_mm - 1.0).abs() < 1e-6 {
+        "mm"
+    } else if (units_per_mm * 25.4 - 1.0).abs() < 1e-4 {
+        "in"
+    } else {
+        ""
+    };
+    let mut areas = vec![PlotScaleArea { area: None, ratio: 1.0, unit }];
+    let (block, _, viewports) = scene.paper_viewport_handles();
+    for handle in viewports.iter() {
+        let Some(document::EntityType::Viewport(viewport)) = document.get_entity(*handle) else {
+            continue;
+        };
+        let ratio = viewport.view_height / viewport.height;
+        if viewport.common.owner_handle != block
+            || !viewport.is_on()
+            || viewport.status.perspective
+            || !(ratio.is_finite() && ratio > 0.0)
+        {
+            continue;
+        }
+        let (x, y) = (viewport.center.x, viewport.center.y);
+        let (w, h) = (viewport.width * 0.5, viewport.height * 0.5);
+        areas.push(PlotScaleArea {
+            area: Some([x - w, y - h, x + w, y + h]),
+            ratio,
+            unit: model_unit,
+        });
+    }
+    areas
 }
 
 /// The block references among the plotted objects that carry attributes,

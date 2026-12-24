@@ -215,13 +215,18 @@ pub fn text_run_placement_at_scale(
         resolved_style.width_factor.max(0.01)
     };
     // Backward mirrors text left-right (negative width factor); upside-down
-    // rotates 180° about the anchor. The effective state is the TextStyle flag
+    // mirrors it over its baseline, which is the same as half a turn about the
+    // anchor of backward text. The effective state is the TextStyle flag
     // XOR the entity's own generation flags (DXF group 71: bit 2 = backward,
     // bit 4 = upside-down). A MIRROR toggles the entity bit for a true glyph
     // mirror, and XOR keeps a double mirror an involution.
     let eff_backward = resolved_style.is_backward ^ (t.generation_flags & 0x2 != 0);
     let eff_upside = resolved_style.is_upside_down ^ (t.generation_flags & 0x4 != 0);
-    let mut width_factor = if eff_backward { -base_wf } else { base_wf };
+    let mut width_factor = if eff_backward ^ eff_upside {
+        -base_wf
+    } else {
+        base_wf
+    };
     // An oblique angle of 0 is the text's own (an upright text of a slanted
     // style stays upright); only the width factor, never 0, falls back.
     let oblique_angle = t.oblique_angle as f32;
@@ -727,6 +732,37 @@ impl Grippable for Text {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Group 71 = 4 mirrors a text over its baseline: it still runs to the
+    /// right of its insertion point, with its letters hanging down. Only
+    /// together with 2 (backward) is it half a turn.
+    #[test]
+    fn upside_down_text_is_mirrored_over_its_baseline() {
+        use document::types::Vector3;
+        let document = document::Document::new();
+        // Where the text's own right and up point, as signs along x and y.
+        let axes = |t: &Text| {
+            let placed = text_run_placement_at_scale(t, &document, 1.0);
+            let (sin, cos) = placed.rotation.sin_cos();
+            ((cos * placed.width_factor).signum(), cos.signum(), sin.abs() < 1.0e-5)
+        };
+        let mut t = Text::default();
+        t.value = "ABC".to_string();
+        t.height = 2.5;
+        t.insertion_point = Vector3::new(10.0, 20.0, 0.0);
+        for (flags, right, up) in [(0, 1.0, 1.0), (2, -1.0, 1.0), (4, 1.0, -1.0), (6, -1.0, -1.0)] {
+            t.generation_flags = flags;
+            assert_eq!(axes(&t), (right, up, true), "flags {flags}");
+        }
+
+        // Aligned upside-down text stays between its two points.
+        t.generation_flags = 4;
+        t.horizontal_alignment = HA::Aligned;
+        t.alignment_point = Some(Vector3::new(40.0, 20.0, 0.0));
+        assert_eq!(axes(&t), (1.0, -1.0, true));
+        let placed = text_run_placement_at_scale(&t, &document, 1.0);
+        assert!((placed.origin[0] - 10.0).abs() < 1.0e-4, "{:?}", placed.origin);
+    }
 
     /// A justified TEXT whose insertion point is the start of its baseline
     /// (as a file or JUSTIFYTEXT / MATCHPROP leaves it) shows one grip, at

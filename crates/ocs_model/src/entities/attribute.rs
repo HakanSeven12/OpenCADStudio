@@ -150,15 +150,14 @@ fn build_attr_layout(
     // TextStyle's own is_backward is XOR-combined so mirror-twice cancels.
     let attr_backward = (input.text_generation_flags & 2) != 0;
     let mut width_factor = base_wf;
-    if attr_backward ^ resolved.is_backward {
+    // Upside-down (bit 4 / TextStyle.is_upside_down) mirrors the text over its
+    // baseline: half a turn of backward text — same as Text.
+    let attr_upside_down = (input.text_generation_flags & 4) != 0;
+    let upside_down = attr_upside_down ^ resolved.is_upside_down;
+    if attr_backward ^ resolved.is_backward ^ upside_down {
         width_factor = -width_factor;
     }
 
-    // Upside-down (bit 4 / TextStyle.is_upside_down) rotates by π around the
-    // insertion point. Combined with rotation we get a 180° flip about the
-    // anchor — same as Text.
-    let attr_upside_down = (input.text_generation_flags & 4) != 0;
-    let upside_down = attr_upside_down ^ resolved.is_upside_down;
     let rotation = if upside_down {
         input.rotation as f32 + std::f32::consts::PI
     } else {
@@ -190,6 +189,9 @@ fn build_attr_layout(
         {
             let scale = length / b.advance as f64;
             rotation = span.1.atan2(span.0) as f32;
+            if upside_down {
+                rotation += std::f32::consts::PI;
+            }
             if matches!(input.horizontal_alignment, AHA::Aligned) {
                 input.height *= scale;
             } else {
@@ -352,11 +354,14 @@ fn build_attr_layout(
         );
         let (anchor_local_x, anchor_local_y) = if let Some(b) = bounds {
             // Horizontal anchor uses the pen advance box so leading /
-            // trailing spaces keep their width.
+            // trailing spaces keep their width. Backward text grows in −x.
             let ax = match input.horizontal_alignment {
                 AHA::Left => 0.0,
-                AHA::Center | AHA::Middle => b.advance * 0.5,
-                AHA::Right | AHA::Aligned | AHA::Fit => b.advance,
+                AHA::Center | AHA::Middle => b.advance * 0.5 * width_factor.signum(),
+                AHA::Right => b.advance * width_factor.signum(),
+                // Back from the second point, along the line to the first.
+                AHA::Aligned | AHA::Fit if upside_down => -b.advance,
+                AHA::Aligned | AHA::Fit => b.advance,
             };
             // As TEXT: the font's height and descender decide, Middle
             // (72 = 4) centres on the strokes.
@@ -1540,6 +1545,65 @@ impl crate::entities::traits::TextContent for document::entities::AttributeEntit
         if cur.to_lowercase().contains(&search_lc) {
             self.set_value(cur.replace(search, rep));
         }
+    }
+}
+
+#[cfg(test)]
+mod generation_flag_tests {
+    use super::*;
+
+    /// The run of a one-line attribute: where it starts and ends along x, and
+    /// whether its letters stand up.
+    fn run(attribute: &AttributeEntity) -> (f64, f64, bool) {
+        let document = document::Document::new();
+        let rendered = attribute.to_render(&document).expect("attribute render");
+        let RenderObject::Text(strokes) = rendered.object else {
+            panic!("attribute must render as text");
+        };
+        let run = strokes[0].run.as_ref().expect("glyph run");
+        let bounds = text_local_bounds(&run.font, "ABC", run.height, 1.0, 0.0).expect("bounds");
+        let (start, cos) = (strokes[0].origin[0], run.rotation.cos() as f64);
+        assert!(run.rotation.sin().abs() < 1.0e-5);
+        (start, start + (bounds.advance * run.width_factor) as f64 * cos, cos > 0.0)
+    }
+
+    /// Group 71 = 4 mirrors an attribute over its baseline, 2 along it, and
+    /// neither moves it off its alignment point.
+    #[test]
+    fn upside_down_and_backward_attributes_stay_on_their_point() {
+        let near = |a: f64, b: f64| (a - b).abs() < 1.0e-3;
+        let mut a = AttributeEntity::new("NOTA".into(), "ABC".into());
+        a.height = 2.5;
+        a.insertion_point = Vector3::new(10.0, 20.0, 0.0);
+        a.alignment_point = Vector3::new(10.0, 20.0, 0.0);
+        let width = {
+            let (start, end, up) = run(&a);
+            assert!(near(start, 10.0) && end > start && up);
+            end - start
+        };
+        for (flags, along, up) in [(2, -1.0, true), (4, 1.0, false), (6, -1.0, false)] {
+            a.text_generation_flags = flags;
+            a.horizontal_alignment = AHA::Left;
+            let (start, end, stands) = run(&a);
+            assert!(near(start, 10.0) && near(end, 10.0 + along * width), "{flags}: {start}..{end}");
+            assert_eq!(stands, up, "{flags}");
+
+            a.horizontal_alignment = AHA::Center;
+            let (start, end, _) = run(&a);
+            assert!(near((start + end) * 0.5, 10.0), "{flags}: {start}..{end}");
+
+            a.horizontal_alignment = AHA::Right;
+            let (_, end, _) = run(&a);
+            assert!(near(end, 10.0), "{flags}: ..{end}");
+        }
+
+        // Aligned upside-down text runs from the first point to the second.
+        a.text_generation_flags = 4;
+        a.horizontal_alignment = AHA::Aligned;
+        a.alignment_point = Vector3::new(40.0, 20.0, 0.0);
+        let (start, end, up) = run(&a);
+        assert!(near(start, 10.0) && !up, "{start}..{end}");
+        assert!(end > 30.0, "{start}..{end}");
     }
 }
 

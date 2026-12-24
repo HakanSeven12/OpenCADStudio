@@ -883,7 +883,8 @@ pub fn adapt_mtext_paragraphs(
         }
         let (align, indent_first, indent_left, indent_right, tab_stops) = (
             carried_align,
-            carried_left + carried_first,
+            // No further out than the edge of the text's box (#5812).
+            (carried_left + carried_first).max(0.0),
             carried_left,
             carried_right,
             carried_tabs.clone(),

@@ -2996,7 +2996,12 @@ mod view {
                     } else {
                         Length::Fixed(240.0)
                     }),
-                    row![dialog_button(t!("Done"), msg(FilterMsg::SampleDone), true)].spacing(6),
+                    row![dialog_button(
+                        t!("Done"),
+                        crate::ui::style::form::on_enter_first(msg(FilterMsg::SampleDone)),
+                        true
+                    )]
+                    .spacing(6),
                 ]
                 .spacing(8)
                 .width(Fill)
@@ -3194,8 +3199,10 @@ mod view {
                 (Some(command), None) => crate::tf!("Use {} in {}", state.live_count, command),
                 (None, None) => crate::tf!("Select {}", state.live_count),
             },
-            (problem.is_none() && !set_blocked && state.live_count > 0)
-                .then_some(msg(FilterMsg::Apply)),
+            crate::ui::style::form::on_enter_maybe(
+                (problem.is_none() && !set_blocked && state.live_count > 0)
+                    .then_some(msg(FilterMsg::Apply)),
+            ),
             button::primary,
         );
         // ── Target: the selection or a saved set ─────────────────────────
@@ -3262,8 +3269,10 @@ mod view {
                 dialog_button(t!("Cancel"), msg(FilterMsg::Close), false),
                 dialog_button_styled_opt(
                     t!("Save filter"),
-                    (!name.trim().is_empty() && problem.is_none())
-                        .then_some(msg(FilterMsg::SaveLayerFilter)),
+                    crate::ui::style::form::on_enter_maybe(
+                        (!name.trim().is_empty() && problem.is_none())
+                            .then_some(msg(FilterMsg::SaveLayerFilter)),
+                    ),
                     button::primary,
                 ),
             ]

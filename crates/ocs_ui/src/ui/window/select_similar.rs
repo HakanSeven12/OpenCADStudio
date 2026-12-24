@@ -27,7 +27,9 @@ pub fn view_window(mode: u16) -> Element<'static, Message> {
     let buttons = row![
         Space::new().width(Fill),
         button(text(crate::t!("OK").into_owned()))
-            .on_press(Message::SelectSimilarSettings(SelectSimilarSettingsMsg::Ok))
+            .on_press(crate::ui::style::form::on_enter(
+                Message::SelectSimilarSettings(SelectSimilarSettingsMsg::Ok,)
+            ))
             .style(button::primary),
         button(text(crate::t!("Cancel").into_owned())).on_press(Message::CloseModal),
     ]

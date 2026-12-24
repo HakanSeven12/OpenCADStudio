@@ -206,7 +206,11 @@ pub fn view_window(state: &State, limit: u64, sizing: crate::ui::modal::ModalSiz
             ),
             Space::new().width(Fill),
             dialog_button(t!("Cancel"), msg(ArrayClassicMsg::Cancel), false),
-            dialog_button_styled_opt(t!("OK"), valid.then_some(msg(ArrayClassicMsg::Ok)), button::primary),
+            dialog_button_styled_opt(
+                t!("OK"),
+                crate::ui::style::form::on_enter_maybe(valid.then_some(msg(ArrayClassicMsg::Ok))),
+                button::primary
+            ),
         ]
         .spacing(8)
         .align_y(iced::Center),

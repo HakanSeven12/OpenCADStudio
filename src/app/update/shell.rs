@@ -1390,11 +1390,13 @@ impl OpenCADStudio {
                 if let Ok(bytes) = &result {
                     crate::sys::download_bytes(&filename, bytes);
                 }
-                self.update(Message::Wblock(WblockMsg::WriteFinished(
-                    block_name,
-                    path,
-                    result.map(|_| ()),
-                )))
+                self.update(Message::Wblock(
+                    crate::ui::window::wblock::WblockMsg::WriteFinished(
+                        block_name,
+                        path,
+                        result.map(|_| ()),
+                    ),
+                ))
             }
             #[cfg(target_arch = "wasm32")]
             WebMsg::SaveScreenshot {

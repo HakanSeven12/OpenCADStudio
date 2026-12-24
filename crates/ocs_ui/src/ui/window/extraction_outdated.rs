@@ -91,9 +91,14 @@ pub fn view<'a>(
         );
     }
     let choice = |label: String, choice: OutdatedChoice, primary: bool| {
+        let answer = Message::DataExtraction(DataExtractionMsg::ExtractionOutdated(choice));
         dialog_button_styled_opt(
             std::borrow::Cow::Owned(label),
-            Some(Message::DataExtraction(DataExtractionMsg::ExtractionOutdated(choice))),
+            Some(if primary {
+                crate::ui::style::form::on_enter(answer)
+            } else {
+                answer
+            }),
             if primary {
                 button::primary
             } else {

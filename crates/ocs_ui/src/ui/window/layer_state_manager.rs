@@ -637,7 +637,9 @@ pub fn view_editor<'a>(
                     .style(button::secondary)
                     .padding([5, 12]),
                 button(text(t!("Save Changes")).size(11))
-                    .on_press(Message::LayerState(LayerStateMsg::EditorSave))
+                    .on_press(crate::ui::style::form::on_enter(Message::LayerState(
+                        LayerStateMsg::EditorSave,
+                    )))
                     .style(button::primary)
                     .padding([5, 12]),
             ]

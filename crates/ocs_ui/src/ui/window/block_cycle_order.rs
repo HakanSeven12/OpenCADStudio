@@ -137,7 +137,9 @@ pub fn view_window(state: &State) -> Element<'_, Message> {
         row![
             Space::new().width(Fill),
             button(text(crate::t!("Cancel"))).on_press(Message::CloseModal),
-            button(text(crate::t!("Apply"))).on_press(Message::BlockCycle(BlockCycleMsg::Apply)),
+            button(text(crate::t!("Apply"))).on_press(crate::ui::style::form::on_enter(
+                Message::BlockCycle(BlockCycleMsg::Apply)
+            )),
         ]
         .spacing(8),
     );

@@ -3262,7 +3262,11 @@ fn qselect_content<'a>(
                 .width(sizing.width),
             Space::new().height(6),
             row![
-                dialog_button(t!("Add ticked conditions"), Message::QSelect(QSelectMsg::SampleAdd), true),
+                dialog_button(
+                    t!("Add ticked conditions"),
+                    crate::ui::style::form::on_enter_first(Message::QSelect(QSelectMsg::SampleAdd)),
+                    true
+                ),
                 dialog_button(t!("Cancel"), Message::QSelect(QSelectMsg::SampleCancel), false),
             ]
             .spacing(6),
@@ -3562,7 +3566,9 @@ fn qselect_content<'a>(
             (Some(command), None) => crate::tf!("Use {} in {}", state.live_count, command),
             (None, None) => crate::tf!("Select {}", state.live_count),
         },
-        (can_select && !set_blocked).then_some(Message::QSelect(QSelectMsg::Apply)),
+        crate::ui::style::form::on_enter_maybe(
+            (can_select && !set_blocked).then_some(Message::QSelect(QSelectMsg::Apply)),
+        ),
         button::primary,
     );
     // The same conditions in FILTER, with groups and NOT (#2611).

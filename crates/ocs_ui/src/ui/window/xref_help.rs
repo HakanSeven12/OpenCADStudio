@@ -42,10 +42,10 @@ pub fn view_window(sizing: crate::ui::modal::ModalSizing) -> Element<'static, Me
         .into_owned(),
     );
 
-    let report_button = dialog_button(
+    let report_button = crate::ui::style::form::dialog_button_styled(
         crate::t!("Report an issue"),
         Message::FileOpen(FileOpenMsg::OpenUrl(XREF_ISSUES_URL.to_string())),
-        true,
+        iced::widget::button::primary,
     );
     let close_button = dialog_button(crate::t!("Close"), Message::CloseModal, false);
     let action_row: Element<'static, Message> =

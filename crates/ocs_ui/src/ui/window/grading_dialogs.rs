@@ -888,7 +888,11 @@ fn footer<'a>(help: &'static str, ok: Option<Message>) -> Element<'a, Message> {
         button(text("?").size(12)).on_press(msg(GradingDialogMsg::Help(help))).style(button_style(false)).padding([5, 11]),
         Space::new().width(Fill),
         dialog_button(t!("Cancel"), Message::CloseModal, false),
-        crate::ui::style::form::dialog_button_styled_opt(t!("OK"), ok, button::primary),
+        crate::ui::style::form::dialog_button_styled_opt(
+            t!("OK"),
+            crate::ui::style::form::on_enter_maybe(ok),
+            button::primary
+        ),
     ]
     .spacing(6)
     .align_y(iced::Center)
@@ -1278,7 +1282,11 @@ fn view_style(w: &GradingStyleWindow, h: Length) -> Element<'_, Message> {
         Space::new().width(Fill),
         dialog_button(t!("Apply"), msg(gstyle(StyleMsg::Apply)), false),
         dialog_button(t!("Cancel"), Message::CloseModal, false),
-        crate::ui::style::form::dialog_button_styled_opt(t!("OK"), Some(msg(GradingDialogMsg::Ok)), button::primary),
+        crate::ui::style::form::dialog_button_styled_opt(
+            t!("OK"),
+            Some(crate::ui::style::form::on_enter(msg(GradingDialogMsg::Ok))),
+            button::primary
+        ),
     ]
     .spacing(6)
     .align_y(iced::Center);
@@ -1325,7 +1333,11 @@ fn view_style_detail(w: &GradingStyleDetailWindow, h: Length) -> Element<'_, Mes
         button(text("?").size(12)).on_press(msg(GradingDialogMsg::Help("style_detail"))).style(button_style(false)).padding([5, 11]),
         Space::new().width(Fill),
         dialog_button(t!("Cancel"), Message::CloseModal, false),
-        crate::ui::style::form::dialog_button_styled_opt(t!("OK"), Some(msg(GradingDialogMsg::Ok)), button::primary),
+        crate::ui::style::form::dialog_button_styled_opt(
+            t!("OK"),
+            Some(crate::ui::style::form::on_enter(msg(GradingDialogMsg::Ok))),
+            button::primary
+        ),
     ]
     .spacing(6)
     .align_y(iced::Center);
@@ -2129,7 +2141,11 @@ fn view_grading_props(w: &GradingPropsWindow, h: Length) -> Element<'_, Message>
         pick,
         Space::new().width(Fill),
         dialog_button(t!("Cancel"), Message::CloseModal, false),
-        crate::ui::style::form::dialog_button_styled_opt(t!("OK"), Some(msg(GradingDialogMsg::Ok)), button::primary),
+        crate::ui::style::form::dialog_button_styled_opt(
+            t!("OK"),
+            Some(crate::ui::style::form::on_enter(msg(GradingDialogMsg::Ok))),
+            button::primary
+        ),
     ]
     .spacing(6)
     .align_y(iced::Center);
@@ -2193,7 +2209,11 @@ fn view_group_props(w: &GroupPropsWindow, h: Length) -> Element<'_, Message> {
         Space::new().width(Fill),
         dialog_button(t!("Cancel"), Message::CloseModal, false),
         dialog_button(t!("Apply"), msg(GradingDialogMsg::Apply), false),
-        crate::ui::style::form::dialog_button_styled_opt(t!("OK"), Some(msg(GradingDialogMsg::Ok)), button::primary),
+        crate::ui::style::form::dialog_button_styled_opt(
+            t!("OK"),
+            Some(crate::ui::style::form::on_enter(msg(GradingDialogMsg::Ok))),
+            button::primary
+        ),
     ]
     .spacing(6)
     .align_y(iced::Center);

@@ -323,7 +323,11 @@ fn footer<'a>(help: &'static str, ok_label: &'static str, ok: Message, cancel: M
         button(text("?").size(12)).on_press(msg(FeatureLineDialogMsg::Help(help))).style(button_style(false)).padding([5, 11]),
         Space::new().width(Fill),
         dialog_button(t!("Cancel"), cancel, false),
-        crate::ui::style::form::dialog_button_styled_opt(t!(ok_label), Some(ok), button::primary),
+        crate::ui::style::form::dialog_button_styled_opt(
+            t!(ok_label),
+            Some(crate::ui::style::form::on_enter(ok)),
+            button::primary
+        ),
     ]
     .spacing(6)
     .align_y(iced::Center)

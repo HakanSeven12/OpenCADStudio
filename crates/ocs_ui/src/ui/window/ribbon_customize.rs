@@ -762,7 +762,7 @@ pub fn view_window<'a>(
                 .clip(true),
             t::primary_button(
                 crate::tr!("ribbon-customize", "close"),
-                Some(Message::CloseModal)
+                Some(crate::ui::style::form::on_enter(Message::CloseModal))
             ),
         ]
         .spacing(12)
@@ -786,6 +786,11 @@ pub fn view_window<'a>(
     .height(height)
     .style(t::window)
     .into();
+    // A popup covers Close: without a default button of its own, Enter does
+    // nothing.
+    if state.transfer.is_some() || state.review.is_some() {
+        crate::ui::style::form::on_enter_maybe(None);
+    }
     let popup: Option<Element<'a, Message>> = if let Some(transfer) = &state.transfer {
         Some(super::cui_transfer::view(transfer, Length::Fill))
     } else if let Some(review) = &state.review {

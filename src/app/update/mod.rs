@@ -5,7 +5,6 @@ use crate::ui::command_line::CommandHistoryMsg;
 use crate::ui::command_line::CommandLineMsg;
 use crate::ui::font_picker::FontChoice;
 use crate::ui::messages::BackgroundMsg;
-use crate::ui::messages::BlockEditMsg;
 use crate::ui::messages::FileOpenMsg;
 use crate::ui::messages::FramePulseMsg;
 use crate::ui::messages::HistoryMsg;
@@ -24,10 +23,8 @@ use crate::ui::messages::ViewportMsg;
 use crate::ui::messages::WindowMsg;
 use crate::ui::window::alias_editor::AliasMsg;
 use crate::ui::window::plugin_dialog::PluginDialogMsg;
-use crate::ui::window::block_definition::BlockDefMsg;
 use crate::ui::window::find_replace::FindMsg;
 use crate::ui::window::shortcuts::ShortcutMsg;
-use crate::ui::window::wblock::WblockMsg;
 use crate::ui::PropertiesPanel;
 use iced::time::Instant;
 use iced::Task;
@@ -1465,51 +1462,14 @@ impl OpenCADStudio {
                 }
                 return self.update(Message::CloseModal);
             }
-            if self.active_modal == Some(super::ModalKind::BlockDefinition)
-                && (matches!(msg, Message::CommandLine(CommandLineMsg::Finalize))
-                    || matches!(&msg, Message::Shortcut(ShortcutMsg::Pressed(key)) if key.rsplit('+').next() == Some("ENTER") || key.rsplit('+').next() == Some("RETURN")))
+            // Enter presses the dialog's default button.
+            if matches!(msg, Message::CommandLine(CommandLineMsg::Finalize))
+                || matches!(&msg, Message::Shortcut(ShortcutMsg::Pressed(key)) if matches!(key.rsplit('+').next(), Some("ENTER" | "RETURN")))
             {
-                if let Some(ref state) = self.block_dialogs.block_definition {
-                    if state.confirm_redefine.is_some() {
-                        // Default to "No" so an accidental Enter doesn't nuke a definition.
-                        return self.update(Message::BlockDef(BlockDefMsg::ConfirmRedefine(false)));
-                    } else {
-                        return self.update(Message::BlockDef(BlockDefMsg::Apply));
-                    }
-                }
-            }
-            // Enter in the unsaved-block question saves and closes.
-            if self.active_modal == Some(super::ModalKind::BlockEditChanges)
-                && (matches!(msg, Message::CommandLine(CommandLineMsg::Finalize))
-                    || matches!(&msg, Message::Shortcut(ShortcutMsg::Pressed(key)) if key.rsplit('+').next() == Some("ENTER") || key.rsplit('+').next() == Some("RETURN")))
-            {
-                return self.update(Message::BlockEdit(BlockEditMsg::ChangesSave));
-            }
-            if self.active_modal == Some(super::ModalKind::BlockEditPicker)
-                && (matches!(msg, Message::CommandLine(CommandLineMsg::Finalize))
-                    || matches!(&msg, Message::Shortcut(ShortcutMsg::Pressed(key)) if key.rsplit('+').next() == Some("ENTER") || key.rsplit('+').next() == Some("RETURN")))
-            {
-                return self.apply_bedit_dialog();
-            }
-            if self.active_modal == Some(super::ModalKind::BlockSaveAs)
-                && (matches!(msg, Message::CommandLine(CommandLineMsg::Finalize))
-                    || matches!(&msg, Message::Shortcut(ShortcutMsg::Pressed(key)) if key.rsplit('+').next() == Some("ENTER") || key.rsplit('+').next() == Some("RETURN")))
-            {
-                return self.apply_block_save_as_dialog();
-            }
-            if self.active_modal == Some(super::ModalKind::InsertAttributes)
-                && (matches!(msg, Message::CommandLine(CommandLineMsg::Finalize))
-                    || matches!(&msg, Message::Shortcut(ShortcutMsg::Pressed(key)) if key.rsplit('+').next() == Some("ENTER") || key.rsplit('+').next() == Some("RETURN")))
-            {
-                return self.update(Message::InsertAttrDialog(
-                    crate::ui::window::insert_attr_dialog::InsertAttrMsg::Ok,
-                ));
-            }
-            if self.active_modal == Some(super::ModalKind::WriteBlock)
-                && (matches!(msg, Message::CommandLine(CommandLineMsg::Finalize))
-                    || matches!(&msg, Message::Shortcut(ShortcutMsg::Pressed(key)) if key.rsplit('+').next() == Some("ENTER") || key.rsplit('+').next() == Some("RETURN")))
-            {
-                return self.update(Message::Wblock(WblockMsg::Apply));
+                return match self.dialog_enter_answer(kind) {
+                    Some(answer) => self.update(answer),
+                    None => Task::none(),
+                };
             }
             // The help key opens the page of the dialog that is up.
             if let Message::Shortcut(ShortcutMsg::Pressed(key)) = &msg {

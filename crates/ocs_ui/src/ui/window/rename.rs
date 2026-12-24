@@ -161,7 +161,9 @@ pub fn view(state: &State, sizing: crate::ui::modal::ModalSizing) -> Element<'_,
     let buttons = row![
         Space::new().width(Fill),
         button(text(crate::t!("OK").into_owned()))
-            .on_press(Message::Rename(RenameMsg::Ok))
+            .on_press(crate::ui::style::form::on_enter(Message::Rename(
+                RenameMsg::Ok
+            )))
             .style(button::primary),
         button(text(crate::t!("Cancel").into_owned())).on_press(Message::CloseModal),
     ]

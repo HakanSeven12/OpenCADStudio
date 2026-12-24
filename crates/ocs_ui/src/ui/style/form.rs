@@ -11,10 +11,66 @@ use crate::ui::style::common::muted_style;
 use iced::widget::{button, container, radio, row, text, text_input, Space};
 use iced::{Background, Border, Element, Length, Theme};
 use std::borrow::Cow;
+use std::cell::RefCell;
+
+/// What Enter does in a dialog, as its buttons say while it is built.
+#[derive(Default)]
+struct EnterAnswer {
+    message: Option<Message>,
+    /// A question open in the dialog has the key: no other button takes it.
+    asked: bool,
+}
+
+thread_local! {
+    /// The answer [`enter_answer`] collects; `None` while a dialog is built
+    /// only to be drawn.
+    static ENTER_ANSWER: RefCell<Option<EnterAnswer>> = const { RefCell::new(None) };
+}
+
+/// The message Enter sends in the dialog that `build` builds: that of its
+/// default button. `None` when it has none, or when the button is disabled.
+pub fn enter_answer<T>(build: impl FnOnce() -> T) -> Option<Message> {
+    ENTER_ANSWER.set(Some(EnterAnswer::default()));
+    let _ = build();
+    ENTER_ANSWER.take().and_then(|answer| answer.message)
+}
+
+/// Marks the action of a dialog's default button: Enter does the same. A
+/// disabled button (`None`) counts too, so that Enter does not reach a button
+/// under a question card. The button built last wins, because a card is built
+/// after the dialog it covers.
+pub fn on_enter_maybe(on_press: Option<Message>) -> Option<Message> {
+    ENTER_ANSWER.with_borrow_mut(|answer| {
+        if let Some(answer) = answer.as_mut().filter(|answer| !answer.asked) {
+            answer.message = on_press.clone();
+        }
+    });
+    on_press
+}
+
+/// [`on_enter_maybe`] for a button that is never disabled.
+pub fn on_enter(on_press: Message) -> Message {
+    on_enter_maybe(Some(on_press.clone()));
+    on_press
+}
+
+/// [`on_enter`] for a question or a short form open inside a dialog: Enter
+/// answers it and not the dialog, whose own buttons can be built after it.
+pub fn on_enter_first(on_press: Message) -> Message {
+    ENTER_ANSWER.with_borrow_mut(|answer| {
+        if let Some(answer) = answer {
+            answer.message = Some(on_press.clone());
+            answer.asked = true;
+        }
+    });
+    on_press
+}
 
 /// Standard dialog footer action button (OK, Cancel, Apply, Close, Help, etc.),
 /// matching the Drafting Settings / Options appearance: 12px text, [6, 18] padding,
-/// themed primary or secondary style.
+/// themed primary or secondary style. The primary one is the dialog's default
+/// button: Enter presses it (see [`on_enter`]). Use [`dialog_button_styled`]
+/// for a highlighted button that Enter must not press.
 pub fn dialog_button<'a>(
     label: impl text::IntoFragment<'a>,
     on_press: Message,
@@ -22,7 +78,11 @@ pub fn dialog_button<'a>(
 ) -> button::Button<'a, Message> {
     dialog_button_styled(
         label,
-        on_press,
+        if primary {
+            on_enter(on_press)
+        } else {
+            on_press
+        },
         if primary {
             button::primary
         } else {

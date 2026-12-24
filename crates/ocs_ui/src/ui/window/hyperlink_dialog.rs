@@ -303,7 +303,9 @@ pub fn view<'a>(
         ))
         .push(dialog_button_styled_opt(
             crate::t!("OK"),
-            ready.then_some(Message::HyperlinkDialog(HyperlinkMsg::Apply)),
+            crate::ui::style::form::on_enter_maybe(
+                ready.then_some(Message::HyperlinkDialog(HyperlinkMsg::Apply)),
+            ),
             button::primary,
         ));
     column![body, Space::new().height(Fill), footer]

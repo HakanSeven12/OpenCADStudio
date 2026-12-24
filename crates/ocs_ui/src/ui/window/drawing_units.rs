@@ -266,7 +266,12 @@ pub fn view_window<'a>(
 
     let actions = row![
         Space::new().width(Fill),
-        pl::primary_button(t!("OK"), Some(Message::DrawingUnits(DrawingUnitsMsg::Apply))),
+        pl::primary_button(
+            t!("OK"),
+            Some(crate::ui::style::form::on_enter(Message::DrawingUnits(
+                DrawingUnitsMsg::Apply
+            )))
+        ),
         pl::secondary_button(t!("Cancel"), Some(Message::CloseModal)),
     ]
     .spacing(8)

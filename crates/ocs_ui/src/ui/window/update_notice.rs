@@ -316,7 +316,9 @@ fn view_up_to_date<'a>(sizing: crate::ui::modal::ModalSizing) -> Element<'a, Mes
         sizing.width,
     );
     let ok = button(text(t!("OK")).size(11))
-        .on_press(Message::Update(UpdateMsg::NoticeClose))
+        .on_press(crate::ui::style::form::on_enter(Message::Update(
+            UpdateMsg::NoticeClose,
+        )))
         .style(button::primary)
         .padding([6, 16]);
     container(

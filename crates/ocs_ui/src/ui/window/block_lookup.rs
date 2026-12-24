@@ -369,7 +369,7 @@ pub fn view(state: &State, sizing: crate::ui::modal::ModalSizing) -> Element<'_,
             row![
                 Space::new().width(Fill),
                 button(text(crate::t!("OK").into_owned()))
-                    .on_press(send(Action::Apply))
+                    .on_press(crate::ui::style::form::on_enter(send(Action::Apply)))
                     .style(button::primary),
                 button(text(crate::t!("Cancel").into_owned())).on_press(Message::CloseModal)
             ]

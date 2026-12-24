@@ -189,7 +189,9 @@ pub fn view_prompt<'a>(
             .style(button::secondary)
             .padding([6, 14]),
         button(text(crate::tr!("recovery", "attempt")).size(12))
-            .on_press(Message::Recovery(RecoveryMsg::Attempt))
+            .on_press(crate::ui::style::form::on_enter(Message::Recovery(
+                RecoveryMsg::Attempt
+            )))
             .style(button::primary)
             .padding([6, 14]),
     ]

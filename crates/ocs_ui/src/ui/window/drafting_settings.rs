@@ -813,7 +813,12 @@ pub fn view_window<'a>(
     };
 
     // ── Bottom Action Buttons ────────────────────────────────────────────
-    let ok_button = pl::primary_button(crate::t!("OK"), Some(Message::Drafting(DraftingMsg::SettingsOk)));
+    let ok_button = pl::primary_button(
+        crate::t!("OK"),
+        Some(crate::ui::style::form::on_enter(Message::Drafting(
+            DraftingMsg::SettingsOk,
+        ))),
+    );
     let apply_button = pl::secondary_button(
         crate::t!("Apply"),
         dirty.then_some(Message::Drafting(DraftingMsg::SettingsApply)),

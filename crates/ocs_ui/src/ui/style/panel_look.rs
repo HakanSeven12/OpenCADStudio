@@ -1348,7 +1348,8 @@ pub fn popup_title<'a, M: Clone + 'a>(
 }
 
 /// A question in a popup: title, text, a secondary and a primary button at
-/// the bottom right.
+/// the bottom right. Enter does nothing in it: the primary button resets or
+/// deletes something, and the dialog below must not take the key.
 #[allow(clippy::too_many_arguments)]
 pub fn confirm<'a, M: Clone + 'a>(
     icon: &'static [u8],
@@ -1358,6 +1359,7 @@ pub fn confirm<'a, M: Clone + 'a>(
     cancel: (String, M),
     go: (String, M),
 ) -> Element<'a, M> {
+    crate::ui::style::form::on_enter_maybe(None);
     let card = container(
         column![
             popup_title(icon, title, close_tip, cancel.1.clone()),

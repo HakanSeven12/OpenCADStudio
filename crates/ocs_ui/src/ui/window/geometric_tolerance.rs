@@ -560,7 +560,11 @@ pub fn view_window<'a>(
     }
     actions = actions.push(dialog_button_styled_opt(
         t!("OK"),
-        state.is_valid().then_some(Message::ToleranceDialog(ToleranceDialogMsg::Ok)),
+        crate::ui::style::form::on_enter_maybe(
+            state
+                .is_valid()
+                .then_some(Message::ToleranceDialog(ToleranceDialogMsg::Ok)),
+        ),
         button::primary,
     ));
 

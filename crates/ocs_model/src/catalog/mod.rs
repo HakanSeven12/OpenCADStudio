@@ -7,6 +7,7 @@ pub mod crs;
 #[cfg(test)]
 mod linetype_imperial_tests;
 pub mod linetypes;
+pub mod live_map;
 pub mod paper_catalog;
 pub mod patterns;
 pub mod plot_style;

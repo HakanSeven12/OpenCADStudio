@@ -46,6 +46,7 @@ pub mod creation_style;
 pub mod frame;
 pub use crate::entities::hyperlink;
 pub mod linetype_service;
+pub mod live_map;
 pub mod model;
 pub mod pick;
 pub mod pipeline;
@@ -3607,6 +3608,7 @@ pub struct ModelTile {
     pub spacing: ViewSpacing,
     /// The 2D lock of this viewport alone. The file does not store it.
     pub plan_lock: PlanLock,
+    pub geo_map: live_map::GeoMapMode,
 }
 
 /// The 2D lock (PLANLOCK) of one Model pane. The app applies it.
@@ -3934,6 +3936,8 @@ pub struct Scene {
     pub parametrics: Box<Parametrics>,
     /// What the view highlights beyond the selection (`Highlights`).
     pub highlights: Box<Highlights>,
+    /// The map behind the drawing: what the plugins offer and what the view lacks (`LiveMap`).
+    pub live_map: live_map::LiveMap,
     /// How the drawing is looked at: camera, tiles and panes (`ViewState`).
     pub view_state: Box<ViewState>,
     /// What commands and tools show before they change the drawing (`Previews`).
@@ -5021,6 +5025,7 @@ impl ViewState {
                 snap_on: false,
                 spacing: ViewSpacing::default(),
                 plan_lock: PlanLock::default(),
+                geo_map: live_map::GeoMapMode::OFF,
             }]),
             active_model_tile: std::cell::Cell::new(0),
             // One pane mapped to tile 0 — matches the single default tile above.
@@ -5710,6 +5715,7 @@ impl Scene {
             display_settings: DisplaySettings::new(),
             parametrics: Box::new(Parametrics::new()),
             highlights: Box::new(Highlights::new()),
+            live_map: Default::default(),
             view_state: Box::new(ViewState::new()),
             previews: Box::new(Previews::new()),
             caches: Box::new(RenderCaches::new()),

@@ -1178,6 +1178,7 @@ impl Scene {
             let mode = vp.render_mode;
             let (grid_on, snap_on) = (vp.grid_on, vp.snap_on);
             let spacing = ViewSpacing::of_vport(vp, metric);
+            let geo_map = live_map::GeoMapMode::of_viewport(&self.session.document, vp.handle);
             let mut tiles = self.view_state.model_tiles.borrow_mut();
             let active = self
                 .view_state.active_model_tile
@@ -1188,6 +1189,7 @@ impl Scene {
                 t.grid_on = grid_on;
                 t.snap_on = snap_on;
                 t.spacing = spacing;
+                t.geo_map = geo_map;
             }
         }
         // Restore from the standard *Active VPORT entry. (Earlier builds also
@@ -1466,6 +1468,7 @@ impl Scene {
                     snap_on: vp.snap_on,
                     spacing: ViewSpacing::of_vport(vp, metric),
                     plan_lock: plan_lock(vp),
+                    geo_map: live_map::GeoMapMode::of_viewport(&self.session.document, vp.handle),
                 })
             })
             .collect();
@@ -1678,7 +1681,9 @@ impl Scene {
                     scene_objects_changed = true;
                 }
             }
+            let vport = entry.handle;
             self.session.document.vports.add_allow_duplicate(entry);
+            tile.geo_map.store_in_viewport(&mut self.session.document, vport);
         }
         if scene_objects_changed {
             self.caches.object_data_cache = crate::entities::object_data::build_cache(&self.session.document);

@@ -182,6 +182,10 @@ impl Uniforms {
             pixel_scale: [1.0, 1.0, 0.0, 0.0],
         }
     }
+
+    pub fn eye(&self) -> glam::DVec3 {
+        glam::Vec3::from(self.eye_high).as_dvec3() + glam::Vec3::from(self.eye_low).as_dvec3()
+    }
 }
 
 /// The `edge_rgb` uniform for an edge colour (`None`: black).

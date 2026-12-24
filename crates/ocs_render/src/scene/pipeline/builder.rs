@@ -1961,6 +1961,9 @@ impl Pipeline {
             cache: None,
         });
 
+        let live_map_pipeline =
+            live_map_gpu::LiveMapPipeline::new(device, format, content_stencil.clone(), msaa_samples());
+
         // ── Point cloud sprites ────────────────────────────────────────────
         let point_cloud_bgl1 = point_cloud_gpu::params_layout(device);
         let point_cloud_layout = crate::scene::pipeline::shared_pipeline_layout(device, &wgpu::PipelineLayoutDescriptor {
@@ -2346,6 +2349,7 @@ impl Pipeline {
             hatch_gpu,
             hatch_translucent_gpu,
             image_pipeline,
+            live_map_pipeline,
             point_cloud_pipeline,
             text_pipeline,
             text_under_pipeline,
@@ -2494,6 +2498,7 @@ impl Pipeline {
             gpu_wipeouts: Default::default(),
             wipeout_skip_flags: vec![],
             gpu_images: vec![],
+            gpu_live_map: Default::default(),
             gpu_point_clouds,
             gpu_mesh_batch: Default::default(),
             gpu_mesh_dynamic: vec![],

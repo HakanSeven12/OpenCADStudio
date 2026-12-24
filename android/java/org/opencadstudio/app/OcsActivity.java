@@ -40,7 +40,8 @@ public class OcsActivity extends NativeActivity {
     private static volatile String picked;
     /** Cache paths for drawings opened via ACTION_VIEW / ACTION_SEND intents. */
     private static final ConcurrentLinkedQueue<String> pendingOpens = new ConcurrentLinkedQueue<String>();
-    private static final AtomicLong externalSeq = new AtomicLong();
+    /** Goes on from the clock, so a later run does not write over the copies of an earlier one. */
+    private static final AtomicLong externalSeq = new AtomicLong(System.currentTimeMillis());
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -85,7 +86,9 @@ public class OcsActivity extends NativeActivity {
             if (data != null) {
                 uris.add(data);
             }
-            writable = (intent.getFlags() & Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != 0;
+            // A file:// address has no permission behind it that the sender could grant.
+            writable = data != null && "content".equals(data.getScheme())
+                    && (intent.getFlags() & Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != 0;
         } else if (Intent.ACTION_SEND.equals(action)) {
             @SuppressWarnings("deprecation")
             Uri stream = intent.getParcelableExtra(Intent.EXTRA_STREAM);

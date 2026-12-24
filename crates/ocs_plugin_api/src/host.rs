@@ -2500,6 +2500,12 @@ pub trait HostApi {
 
     // ── Undo / dirty ────────────────────────────────────────────────────────
     fn push_undo(&mut self, label: &str);
+    /// Check the authenticated caller before either begin or end. Hosts
+    /// without plugin-bound groups retain their existing behaviour.
+    fn check_undo_group_owner(&self, _plugin_id: &str) -> Result<(), String> {
+        Ok(())
+    }
+
     /// Open one undo step that spans several messages (API v14): every edit
     /// until [`HostApi::end_undo_group`] joins it, including writes a worker
     /// thread sends through [`HostApi::plugin_request_sender`], and

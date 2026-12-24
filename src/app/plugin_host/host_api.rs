@@ -63,6 +63,9 @@ impl HostApi for HostSession<'_> {
     fn push_undo(&mut self, label: &str) {
         self.push_undo(label)
     }
+    fn check_undo_group_owner(&self, plugin_id: &str) -> Result<(), String> {
+        self.check_undo_group_owner(plugin_id)
+    }
     fn begin_undo_group(&mut self, label: &str) {
         self.begin_undo_group(label)
     }

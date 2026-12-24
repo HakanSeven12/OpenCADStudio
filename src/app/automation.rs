@@ -1801,7 +1801,7 @@ impl OpenCADStudio {
                         json!({
                             "ok": true,
                             "saved": path.to_string_lossy(),
-                            "target_format": if is_dxf { "dxf" } else { "dwg" },
+                            "target_format": source_format(Some(&path), is_dxf),
                             "target_version": format!("{version:?}"),
                             "dropped_on_save": dropped,
                             "dropped_records": losses.records_json(),

@@ -525,6 +525,71 @@ fn desktop_twin_resolution(family_lower: &str, known: impl Fn(&str) -> bool) -> 
         .find(|t| known(t))
 }
 
+/// The TrueType face that a PostScript font file of older drawings
+/// (`romb____.pfb`) stands for.
+struct PostScriptFace {
+    /// The family the TrueType edition of the font is installed under.
+    family: &'static str,
+    /// The common family nearest to it, for hosts without that edition.
+    nearest: &'static str,
+    bold: bool,
+    italic: bool,
+}
+
+/// The face meant by `reference` when it names one of the PostScript fonts
+/// that drafting programs shipped, by file name with or without a folder.
+fn postscript_face(reference: &str) -> Option<PostScriptFace> {
+    let file = reference.trim().rsplit(['/', '\\']).next()?.to_ascii_lowercase();
+    let stem = file.strip_suffix(".pfb")?.trim_end_matches('_');
+    const SERIF: &str = "Times New Roman";
+    const SANS: &str = "Arial";
+    let (family, nearest, bold, italic) = match stem {
+        "cibt" => ("CityBlueprint", SANS, false, false),
+        "cobt" => ("CountryBlueprint", SANS, false, false),
+        "eur" => ("EuroRoman", SERIF, false, false),
+        "euro" => ("EuroRoman", SERIF, false, true),
+        "par" => ("PanRoman", SERIF, false, false),
+        "rom" => ("Romantic", SERIF, false, false),
+        "romb" => ("Romantic", SERIF, true, false),
+        "romi" => ("Romantic", SERIF, false, true),
+        "sas" => ("SansSerif", SANS, false, false),
+        "sasb" => ("SansSerif", SANS, true, false),
+        "sasbo" => ("SansSerif", SANS, true, true),
+        "saso" => ("SansSerif", SANS, false, true),
+        "suf" => ("SuperFrench", SERIF, false, false),
+        "te" => ("Technic", SANS, false, false),
+        "teb" => ("Technic", SANS, true, false),
+        "tel" => ("TechnicLite", SANS, false, false),
+        _ => return None,
+    };
+    Some(PostScriptFace {
+        family,
+        nearest,
+        bold,
+        italic,
+    })
+}
+
+/// The installed family that draws `face`: its own TrueType edition, whose
+/// bold cut may be a family of its own (`RomanticBold`), else the nearest
+/// common one.
+fn postscript_family(face: &PostScriptFace, families: &[String]) -> Option<String> {
+    let installed = |name: &str| {
+        families
+            .iter()
+            .find(|family| family.eq_ignore_ascii_case(name))
+            .cloned()
+    };
+    if face.bold && !face.italic {
+        let own = [format!("{}Bold", face.family), format!("{} Bold", face.family)];
+        if let Some(found) = own.iter().find_map(|name| installed(name)) {
+            return Some(found);
+        }
+    }
+    let family = installed(face.family).or_else(|| canonical_family_name_uncached(face.nearest))?;
+    Some(styled_family(&family, face.bold, face.italic).unwrap_or(family))
+}
+
 fn canonical_family_name_uncached(family: &str) -> Option<String> {
     // Snapshot so the families lock is never held across the db lock below
     // (`register_web_font` takes them in the opposite order, scoped).
@@ -533,6 +598,12 @@ fn canonical_family_name_uncached(family: &str) -> Option<String> {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .clone();
+
+    // 0. A PostScript font file names no installed family: the font it holds
+    //    is drawn by its TrueType edition or by the nearest common face.
+    if let Some(face) = postscript_face(family) {
+        return postscript_family(&face, &families);
+    }
 
     // 1. Try exact match first. fontdb also matches a face's localized
     //    names (`宋体` for SimSun), while `families` lists each face by its
@@ -1161,6 +1232,40 @@ pub fn load_drawing_fonts(base: Option<&std::path::Path>, doc: &document::Docume
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Older drawings name the PostScript fonts of their time by file. Such a
+    /// text draws in the TrueType edition of the font, or in the common face
+    /// nearest to it, not in a thin pen font.
+    #[test]
+    fn a_postscript_font_file_draws_in_an_outline_face() {
+        let _one = one_at_a_time();
+        let face = postscript_face("ROMB____.PFB").unwrap();
+        assert_eq!((face.family, face.bold, face.italic), ("Romantic", true, false));
+        assert!(postscript_face(r"C:\fonts\sasbo___.pfb").is_some_and(|f| f.bold && f.italic));
+        assert!(postscript_face("romans.shx").is_none());
+        assert!(postscript_face("unknown_.pfb").is_none());
+
+        // The font's own TrueType edition wins where it is installed.
+        let own = [String::from("Romantic"), String::from("RomanticBold")];
+        assert_eq!(postscript_family(&face, &own).as_deref(), Some("RomanticBold"));
+
+        // Otherwise the nearest common face, in the same cut.
+        for (file, nearest) in [
+            ("rom_____.pfb", "Times New Roman"),
+            ("sas_____.pfb", "Arial"),
+        ] {
+            assert_eq!(
+                family_for_reference(file),
+                canonical_family_name(nearest),
+                "{file}"
+            );
+        }
+        let bold = canonical_family_name("Times New Roman")
+            .and_then(|family| styled_family(&family, true, false));
+        if bold.is_some() {
+            assert_eq!(family_for_reference("ROMB____.PFB"), bold);
+        }
+    }
 
     /// The drawing's folder gives only the font files right beside it: no
     /// subfolder and no linked share is scanned (#4852).

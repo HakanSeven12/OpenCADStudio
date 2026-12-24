@@ -530,7 +530,8 @@ impl OpenCADStudio {
         // Capture every table record needed by the top-level entities and their
         // nested block definitions. Importing only the definitions leaves
         // source-only layers, linetypes, and text/dimension styles dangling.
-        let deps = crate::app::ClipboardDeps::capture_drawing(&doc, &entities);
+        let mut deps = crate::app::ClipboardDeps::capture_drawing(&doc, &entities);
+        let toolset_sources = if deps.toolset.is_empty() { Vec::new() } else { entities.clone() };
         // The entities' extension dictionaries are the file's handles: each
         // captured graph is recreated on the new members below (#4801).
         let top_count = entities.len();
@@ -584,6 +585,7 @@ impl OpenCADStudio {
             };
             rename_map.insert(def.name.clone(), dest_name);
         }
+        deps.toolset.rename_blocks(|name| rename_map.get(name).cloned());
         // Rewrite every INSERT in the model-space entities and in every captured
         // definition, then rename the definitions and define them.
         for entity in entities
@@ -663,7 +665,8 @@ impl OpenCADStudio {
         // a dynamic reference keeps the link to its definition, an
         // annotative object its scale contexts (#4801).
         {
-            use crate::app::command_driver::clipboard::{block_record_map, recreate_ext_subtree};
+            use crate::app::command_driver::clipboard::{block_record_map, def_copies, recreate_ext_objects};
+            use crate::entities::arch::{settle_copies, Copy};
             let document = &mut self.tabs[i].scene.session.document;
             let members = document
                 .block_records
@@ -671,6 +674,12 @@ impl OpenCADStudio {
                 .map(|record| crate::scene::block_authoring::members(document, record.handle))
                 .unwrap_or_default();
             if members.len() == top_count {
+                let mut toolset_copies: Vec<Copy> = toolset_sources
+                    .iter()
+                    .zip(&members)
+                    .map(|(entity, member)| Copy::Entity(entity, *member))
+                    .chain(defs.iter().flat_map(|def| def_copies(document, def)))
+                    .collect();
                 let mut records = block_record_map(document, &defs);
                 for cap in &deps.ext_objects {
                     if let Some(&member) = members.get(cap.entity_index) {
@@ -693,10 +702,11 @@ impl OpenCADStudio {
                     let Some(owner) = owner else {
                         continue;
                     };
-                    let Some(root) = recreate_ext_subtree(document, cap, Some(owner), &records)
+                    let Some((root, copies)) = recreate_ext_objects(document, cap, Some(owner), &records)
                     else {
                         continue;
                     };
+                    toolset_copies.extend(copies);
                     match (cap.attribute_index, document.get_entity_mut(member)) {
                         (None, Some(entity)) => {
                             entity.common_mut().xdictionary_handle = Some(root);
@@ -710,6 +720,11 @@ impl OpenCADStudio {
                         _ => {}
                     }
                 }
+                // The other two ways keep the file's own coordinates.
+                let to_block = crate::command::EntityTransform::Translate(-base);
+                let shift = (!redefine && file_def.is_none()).then_some(&to_block);
+                let new_id = crate::scene::block_authoring::new_guid;
+                settle_copies(document, &deps.toolset, &toolset_copies, shift, new_id);
             }
         }
         // The block is drawn in the file's units: a reference placed later

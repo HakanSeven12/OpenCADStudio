@@ -69,7 +69,7 @@ fn stored(p: DVec3) -> Vector3 {
 }
 
 /// Runs `edit` over every number and point of a record and of what it owns.
-fn each_value(record: &mut AecRecord, edit: &mut impl FnMut(&str, &mut AecValue)) {
+pub(super) fn each_value(record: &mut AecRecord, edit: &mut impl FnMut(&str, &mut AecValue)) {
     for field in &mut record.fields {
         match &mut field.value {
             AecValue::Object(owned) | AecValue::Optional(Some(owned)) => each_value(owned, edit),
@@ -322,7 +322,7 @@ fn is_opening(class: &str) -> bool {
 pub fn follows(document: &Document, handle: Handle, t: &EntityTransform) -> bool {
     let follow = || {
         let map = Map::read(t)?;
-        let data = arch_entity(document, handle).filter(|data| data.dwg_source_version == Some(document.version))?;
+        let data = arch_entity(document, handle)?;
         let record = data.native_record().ok()?;
         let body = record.body()?;
         Frame::read(body)?;

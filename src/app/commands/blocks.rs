@@ -1357,7 +1357,8 @@ fn start_pasteblock(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
         // Recreate each entity's xdictionary graph (XCLIP filters)
         // and stamp the new root onto the wrapped entity, so the
         // block's nested insert keeps its clip. (#xclip-paste)
-        let ext_roots = app.recreate_clipboard_ext_roots(i);
+        let deps = app.copied.clipboard_deps.clone();
+        let (ext_roots, mut toolset_copies) = app.recreate_clipboard_ext_roots(i, &deps.ext_objects);
         let name = app.unique_block_name("Block");
         let base = app.copied.clipboard_base;
         let mut entities = app.copied.clipboard.clone();
@@ -1398,6 +1399,16 @@ fn start_pasteblock(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
                         -base,
                     );
                 }
+                use crate::entities::arch::{settle_copies, Copy};
+                let sources = app.copied.clipboard.iter().zip(&entity_handles);
+                toolset_copies.extend(sources.map(|(entity, member)| Copy::Entity(entity, *member)));
+                settle_copies(
+                    &mut scene.session.document,
+                    &deps.toolset,
+                    &toolset_copies,
+                    Some(&crate::command::EntityTransform::Translate(-base)),
+                    crate::scene::block_authoring::new_guid,
+                );
                 let changes: Vec<(document::Handle, crate::scene::ChangeKind)> =
                     entity_handles
                         .iter()

@@ -1760,9 +1760,26 @@ pub fn dropped_on_save_count(
     if doc.dwg_source_version == Some(target_version) {
         return rebuilt_ole;
     }
-    let objects = doc.objects.values().filter(|object| ocs_save::dwg_skips_object(object, target_version));
-    let entities = doc.entities().filter(|entity| ocs_save::dwg_skips_entity(entity, target_version));
-    objects.count() + entities.count() + rebuilt_ole
+    let skipped = |doc: &document::Document| {
+        let objects = doc.objects.values().filter(|object| ocs_save::dwg_skips_object(object, target_version));
+        let entities = doc.entities().filter(|entity| ocs_save::dwg_skips_entity(entity, target_version));
+        objects.count() + entities.count()
+    };
+    let mut count = skipped(doc);
+    if count > 0 {
+        // Toolset records take the form of the version when their class is known.
+        let mut converted = doc.clone();
+        converted.version = writable_version(target_version);
+        convert_toolset_records(&mut converted);
+        count = skipped(&converted);
+    }
+    count + rebuilt_ole
+}
+
+/// Stores the toolset records of `doc` as its version has them. The ones that
+/// cannot be stay as they are, and are dropped by the save.
+fn convert_toolset_records(doc: &mut document::Document) {
+    let _ = document::classes::arch::convert_native_records(doc);
 }
 
 fn is_rebuilt_ole(entity: &document::EntityType) -> bool {
@@ -2931,6 +2948,7 @@ where
         ocs_save::prune_omitted_dxf_records(&mut doc);
     } else if ocs_save::external_format(&ext).is_none() {
         save_records(&mut doc);
+        convert_toolset_records(&mut doc);
         // Records with no DWG bytes of this version cannot be written; the
         // Save As warning already told the user they are dropped (#4379).
         ocs_save::prune_unwritable_dwg_records(&mut doc, version);

@@ -6449,7 +6449,8 @@ fn a_viewport_pasted_as_a_block_keeps_its_scale_and_the_standard_scales() {
     app.tabs[target].scene.session.current_layout = "Layout1".to_string();
     let offered = app.tabs[target].scene.scale_list().len();
     app.active_tab = target;
-    let roots = app.recreate_clipboard_ext_roots(target);
+    let captures = app.copied.clipboard_deps.ext_objects.clone();
+    let (roots, _) = app.recreate_clipboard_ext_roots(target, &captures);
 
     let document = &app.tabs[target].scene.session.document;
     let kept = roots.values().find_map(|root| {

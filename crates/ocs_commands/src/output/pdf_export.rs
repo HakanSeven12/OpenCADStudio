@@ -1029,6 +1029,28 @@ fn render_pdf_bytes_impl(
     crate::output::geopdf_export::save_document(&mut lo, &precise)
 }
 
+/// Say what the file is. printpdf heads it PDF 1.3, under which transparency
+/// (1.4), layers (1.5) and an OpenType font program (1.6) do not exist, claims
+/// the PDF/X print standard the plot does not follow, and leaves the program
+/// that wrote it empty.
+fn describe_document(doc: &mut lopdf::Document) {
+    doc.version = "1.7".to_string();
+    let Ok(id) = doc.trailer.get(b"Info").and_then(lopdf::Object::as_reference) else {
+        return;
+    };
+    let Ok(info) = doc.get_dictionary_mut(id) else {
+        return;
+    };
+    info.remove(b"GTS_PDFXVersion");
+    // Of the PDF/X claim too: a random word no reader knows.
+    info.remove(b"Identifier");
+    for key in ["Author", "Subject", "Keywords"] {
+        info.remove(key.as_bytes());
+    }
+    info.set("Creator", pdf_text_string("Open CAD Studio"));
+    info.set("Producer", pdf_text_string("Open CAD Studio"));
+}
+
 /// Write the document information dictionary: `/Title` (when given) and
 /// the creation and modification dates, which printpdf otherwise leaves at
 /// 1970-01-01 under the fixed title "Open CAD Studio Export".
@@ -1166,6 +1188,7 @@ pub fn render_pdf_document(
         ..PdfSaveOptions::default()
     };
     let mut lo = printpdf::to_lopdf_doc(&doc, &save_options, &mut warnings);
+    describe_document(&mut lo);
     // Photographs (orthophotos, site photos) are re-encoded as JPEG at the
     // quality the plot asks for, keeping their pixels: unlike #3635 nothing
     // is downsampled, and line art stays lossless.
@@ -3922,13 +3945,15 @@ fn subset_family(
     let (ascent, descent) = (sub.ascender(), sub.descender());
     let cp_map: std::collections::BTreeMap<u32, u16> =
         gid_chars.iter().map(|(c, g)| (*c as u32, *g)).collect();
-    // A styled family (its bold / italic face) reads as a plain font name.
-    let (base, styled_bold, italic) = crate::scene::text::sysfont::split_style(family);
-    let name = format!(
-        "{base}{}{}",
-        if styled_bold { " Bold" } else { "" },
-        if italic { " Italic" } else { "" }
-    );
+    let name = embedded_font_name(&bytes, index, Some(&ids)).unwrap_or_else(|| {
+        // A styled family (its bold / italic face) reads as a plain font name.
+        let (base, styled_bold, italic) = crate::scene::text::sysfont::split_style(family);
+        format!(
+            "{base}{}{}",
+            if styled_bold { " Bold" } else { "" },
+            if italic { " Italic" } else { "" }
+        )
+    });
     let parsed = printpdf::ParsedFont::with_glyph_data(
         subset_bytes,
         0,
@@ -4302,7 +4327,8 @@ impl TextFonts {
                 && (font.blob.data.starts_with(&[0, 1, 0, 0])
                     || font.blob.data.starts_with(b"true"));
             if fonts_as == FontEmbedding::Whole && plain_truetype {
-                if let Some(parsed) = parsed_with_widths(font.blob.data.clone(), 0) {
+                if let Some(mut parsed) = parsed_with_widths(font.blob.data.clone(), 0) {
+                    parsed.font_name = embedded_font_name(&font.blob.data, 0, None);
                     doc.resources
                         .fonts
                         .map
@@ -4317,7 +4343,9 @@ impl TextFonts {
             let subset =
                 subset_font(&font.blob, &gids).and_then(|bytes| parsed_with_widths(bytes, 0));
             let parsed = match subset {
-                Some(parsed) => {
+                Some(mut parsed) => {
+                    parsed.font_name =
+                        embedded_font_name(&font.blob.data, font.blob.index, Some(&gids));
                     let remap: std::collections::HashMap<u16, u16> = gids
                         .iter()
                         .enumerate()
@@ -4330,7 +4358,11 @@ impl TextFonts {
                     log::warn!("PDF export: font subsetting failed; embedding the whole face");
                     let whole = parsed_with_widths(font.blob.data.clone(), font.blob.index);
                     match whole {
-                        Some(parsed) => parsed,
+                        Some(mut parsed) => {
+                            parsed.font_name =
+                                embedded_font_name(&font.blob.data, font.blob.index, None);
+                            parsed
+                        }
                         None => continue, // `font_for` already checked it parses
                     }
                 }
@@ -4341,6 +4373,43 @@ impl TextFonts {
                 .insert(font.id, PdfFont::new(parsed));
         }
     }
+}
+
+/// The name a PDF gives an embedded font: the face's PostScript name, which
+/// readers list and preflight tools match, after the six-letter tag that marks
+/// a subset (ISO 32000-1, 9.6.4). The tag follows the glyphs, so two different
+/// subsets of one face are told apart. `None` for a face without a name.
+fn embedded_font_name(data: &[u8], index: u32, subset: Option<&[u16]>) -> Option<String> {
+    use std::hash::{Hash, Hasher};
+    let face = ttf_parser::Face::parse(data, index).ok()?;
+    let named = |id| {
+        face.names()
+            .into_iter()
+            .filter(|name| name.name_id == id)
+            .find_map(|name| name.to_string())
+    };
+    let name: String = named(ttf_parser::name_id::POST_SCRIPT_NAME)
+        .or_else(|| named(ttf_parser::name_id::FULL_NAME))?
+        .chars()
+        .filter(|c| c.is_ascii_graphic() && !"()<>[]{}/%#+".contains(*c))
+        .collect();
+    if name.is_empty() {
+        return None;
+    }
+    let Some(gids) = subset else {
+        return Some(name);
+    };
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    (&name, gids).hash(&mut hasher);
+    let mut hash = hasher.finish();
+    let tag: String = std::iter::repeat_with(|| {
+        let letter = char::from(b'A' + (hash % 26) as u8);
+        hash /= 26;
+        letter
+    })
+    .take(6)
+    .collect();
+    Some(format!("{tag}+{name}"))
 }
 
 /// A [`ParsedFont`] for `bytes` that carries the face's real glyph advances
@@ -4712,7 +4781,7 @@ mod tests {
     fn geopdf_plot_export_is_opt_in_precise_and_excluded_from_plain_rendering() {
         let page = geopdf_test_page(0);
         let plain = render_pdf_bytes(std::slice::from_ref(&page), None).unwrap();
-        assert!(plain.starts_with(b"%PDF-1.3"));
+        assert!(plain.starts_with(b"%PDF-1.7"));
         assert!(!plain.windows(b"/VP".len()).any(|window| window == b"/VP"));
 
         let bytes = render_plot_pdf_bytes(std::slice::from_ref(&page), None).unwrap();
@@ -6320,7 +6389,42 @@ mod tests {
 
 #[cfg(test)]
 mod document_info_tests {
-    use super::{pdf_date, set_document_info};
+    use super::{embedded_font_name, pdf_date, set_document_info};
+
+    #[test]
+    fn a_plot_says_what_it_is() {
+        let bytes = super::render_pdf_bytes(&[], None).unwrap();
+        assert!(bytes.starts_with(b"%PDF-1.7"), "transparency and layers need 1.5");
+        let doc = lopdf::Document::load_mem(&bytes).unwrap();
+        let id = doc.trailer.get(b"Info").unwrap().as_reference().unwrap();
+        let info = doc.get_dictionary(id).unwrap();
+        assert!(info.get(b"GTS_PDFXVersion").is_err(), "a plot is not PDF/X");
+        for key in [&b"Creator"[..], b"Producer"] {
+            assert_eq!(info.get(key).unwrap().as_str().unwrap(), b"Open CAD Studio");
+        }
+    }
+
+    #[test]
+    fn an_embedded_font_keeps_its_name() {
+        let Some((data, index)) = ["DejaVu Sans", "Liberation Sans", "Arial"]
+            .iter()
+            .find_map(|family| {
+                crate::scene::text::sysfont::with_face_data(family, |data, index| {
+                    (data.to_vec(), index)
+                })
+            })
+        else {
+            eprintln!("no TrueType system font: skipped");
+            return;
+        };
+        let whole = embedded_font_name(&data, index, None).unwrap();
+        assert!(["DejaVuSans", "LiberationSans", "ArialMT"].contains(&whole.as_str()), "{whole}");
+        let subset = embedded_font_name(&data, index, Some(&[0, 5])).unwrap();
+        let (tag, name) = subset.split_once('+').unwrap();
+        assert_eq!(name, whole);
+        assert!(tag.len() == 6 && tag.bytes().all(|b| b.is_ascii_uppercase()), "{tag}");
+        assert_ne!(subset, embedded_font_name(&data, index, Some(&[0, 6])).unwrap());
+    }
 
     fn at(secs: u64) -> std::time::SystemTime {
         std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs)

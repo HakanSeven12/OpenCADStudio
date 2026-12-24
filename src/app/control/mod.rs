@@ -7185,6 +7185,45 @@ mod tests {
         assert!(xrefs.iter().all(|x| x["status"] == "not_found"), "{opened}");
     }
 
+    /// A picture whose file is gone is named like a missing reference; one
+    /// that lies in its folder beside the drawing is not.
+    #[test]
+    fn open_with_a_missing_picture_names_it() {
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::create_dir(folder.path().join("Maps")).unwrap();
+        std::fs::write(folder.path().join("Maps/here.png"), b"x").unwrap();
+        let mut doc = document::Document::new();
+        for name in ["here.png", "gone.png"] {
+            let handle = doc.allocate_handle();
+            let stored = format!("/no/such/place/Maps/{name}");
+            let mut definition = document::objects::ImageDefinition::with_dimensions(&stored, 10, 10);
+            definition.handle = handle;
+            doc.objects.insert(handle, document::objects::ObjectType::ImageDefinition(definition));
+            let mut image = document::entities::RasterImage::new(
+                &stored,
+                document::types::Vector3::new(0.0, 0.0, 0.0),
+                10.0,
+                10.0,
+            );
+            image.definition_handle = Some(handle);
+            doc.add_entity(document::EntityType::RasterImage(image)).unwrap();
+        }
+        let path = folder.path().join("site.dwg");
+        crate::io::save(&doc, &path).unwrap();
+        let mut app = OpenCADStudio::new_for_test();
+        let opened = request(&mut app, json!({"op":"open","path":path}));
+        assert_eq!(opened["ok"], true, "{opened}");
+        let missing: Vec<_> = opened["state"]["xrefs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| (entry["name"].as_str().unwrap(), entry["status"].as_str().unwrap()))
+            .collect();
+        assert_eq!(missing, [("gone.png", "not_found")], "{opened}");
+        let said = app.command_line.history_plain_text();
+        assert!(said.contains("/no/such/place/Maps/gone.png"), "{said}");
+    }
+
     #[test]
     fn open_from_bytes_validates_the_request() {
         let ok = open_bytes_request(&json!({"name":"C:\\plans\\plan.dwg","data_base64":"AAEC"}));

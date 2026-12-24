@@ -302,7 +302,9 @@ pub fn drawn_with(choice: &FontChoice) -> String {
             .iter()
             .find(|(label, _)| std::ptr::eq(lff::get_font(label), font))
             .map_or_else(|| font.name.clone(), |(label, _)| label.to_string()),
-        Face::Ttf { family, .. } => family,
+        Face::Ttf { family, .. } => crate::scene::text::sysfont::split_style(&family)
+            .0
+            .to_string(),
         Face::Shx { path, .. } => crate::io::font_repo::font_key(&path),
         Face::WithBig { .. } => name.clone(),
     }

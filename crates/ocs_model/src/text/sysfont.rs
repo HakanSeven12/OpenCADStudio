@@ -229,16 +229,17 @@ fn legacy_family_name(data: &[u8], index: u32) -> Option<String> {
 /// only by its typographic family finds it (`Arial`, condensed, for `Arial
 /// Narrow`). `None` for any other family.
 pub fn typographic_face(family: &str) -> Option<(String, fontdb::Stretch, fontdb::Weight)> {
-    let canonical = canonical_family_name(family)?;
+    let resolved = canonical_family_name(family)?;
+    let canonical = split_style(&resolved).0;
     let db = fonts().db.lock().unwrap_or_else(|e| e.into_inner());
     let face = db.face(db.query(&fontdb::Query {
-        families: &[fontdb::Family::Name(&canonical)],
+        families: &[fontdb::Family::Name(canonical)],
         ..Default::default()
     })?)?;
     let (first, _) = face.families.first()?;
     let (typographic, _) = face.families.get(1)?;
     first
-        .eq_ignore_ascii_case(&canonical)
+        .eq_ignore_ascii_case(canonical)
         .then(|| (typographic.clone(), face.stretch, face.weight))
 }
 
@@ -379,8 +380,18 @@ fn canonical_cache() -> &'static Mutex<HashMap<String, Option<String>>> {
 /// (font still in flight) must not stick.
 pub fn canonical_family_name(family: &str) -> Option<String> {
     // A styled name keeps its style on the canonical family.
-    if let Some((base, style)) = family.split_once(STYLE_SEP) {
-        return canonical_family_name(base).map(|c| format!("{c}{STYLE_SEP}{style}"));
+    if family.contains(STYLE_SEP) {
+        let asked = FaceName::parse(family);
+        return canonical_family_name(asked.family).map(|c| {
+            let found = FaceName::parse(&c);
+            FaceName {
+                family: found.family,
+                stands_for: asked.stands_for.or(found.stands_for),
+                bold: asked.bold || found.bold,
+                italic: asked.italic || found.italic,
+            }
+            .to_string()
+        });
     }
     if let Some(hit) = canonical_cache()
         .lock()
@@ -634,7 +645,17 @@ fn canonical_family_name_uncached(family: &str) -> Option<String> {
         families.iter().any(|f| f.eq_ignore_ascii_case(name))
     }) {
         if let Some(matched) = families.iter().find(|&f| f.eq_ignore_ascii_case(target)) {
-            return Some(matched.clone());
+            let drawn = FaceName {
+                family: matched,
+                stands_for: Original::with_twin(normalized, target),
+                bold: false,
+                italic: false,
+            }
+            .to_string();
+            // The file of a bold or italic face (`arialbd.ttf`) asks for that
+            // face of the stand-in too.
+            let (bold, italic) = file_face_style(normalized);
+            return Some(styled_family(&drawn, bold, italic).unwrap_or(drawn));
         }
     }
 
@@ -670,17 +691,157 @@ fn canonical_family_name_uncached(family: &str) -> Option<String> {
     None
 }
 
-/// Separator between a family and the face of it a [`styled_family`] name
+/// Whether the file name stem `key` (lower case) of a common Windows font is
+/// that of its bold and its italic face.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+fn file_face_style(key: &str) -> (bool, bool) {
+    match key {
+        "arialbd" | "arialnb" | "timesbd" | "courbd" | "calibrib" | "cambriab" | "tahomabd"
+        | "verdanab" | "segoeuib" | "georgiab" | "gothicb" => (true, false),
+        "ariali" | "arialni" | "timesi" | "couri" | "calibrii" | "cambriai" | "verdanai" => {
+            (false, true)
+        }
+        "arialbi" | "arialnbi" | "timesbi" | "courbi" | "calibriz" | "cambriaz" | "verdanaz" => {
+            (true, true)
+        }
+        _ => (false, false),
+    }
+}
+
+/// A common font that free fonts copy the advance widths of, so that they can
+/// stand in for it without moving a line break.
+///
+/// The widths agree at the same em size, but a text height is the height of
+/// the capital A, and that one the free fonts do not copy: Liberation Sans's
+/// is 1409 units where Arial's is 1466. Text in a stand-in therefore takes
+/// its em size from the font it stands for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Original {
+    Arial,
+    TimesNewRoman,
+    CourierNew,
+    Calibri,
+    Cambria,
+    Georgia,
+}
+
+impl Original {
+    /// Every original, with the letter that names it after [`STYLE_SEP`].
+    const ALL: [(Self, char); 6] = [
+        (Self::Arial, 'A'),
+        (Self::TimesNewRoman, 'T'),
+        (Self::CourierNew, 'C'),
+        (Self::Calibri, 'L'),
+        (Self::Cambria, 'M'),
+        (Self::Georgia, 'G'),
+    ];
+
+    /// The original that `twin`, drawn for a request of `key` (see
+    /// [`desktop_metric_twins`]), copies the widths of.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    fn with_twin(key: &str, twin: &str) -> Option<Self> {
+        let (original, twins): (Self, &[&str]) = match *desktop_metric_twins(key)?.first()? {
+            "Arial" | "Arial Unicode MS" => (
+                Self::Arial,
+                &["Liberation Sans", "Arimo", "Nimbus Sans", "TeX Gyre Heros"],
+            ),
+            // Arial Narrow has Arial's heights.
+            "Arial Narrow" => (
+                Self::Arial,
+                &["Liberation Sans Narrow", "Nimbus Sans Narrow", "TeX Gyre Heros Cn"],
+            ),
+            "Times New Roman" => (
+                Self::TimesNewRoman,
+                &["Liberation Serif", "Tinos", "Nimbus Roman", "TeX Gyre Termes"],
+            ),
+            "Courier New" => (
+                Self::CourierNew,
+                &["Liberation Mono", "Cousine", "Nimbus Mono PS", "TeX Gyre Cursor"],
+            ),
+            "Calibri" => (Self::Calibri, &["Carlito"]),
+            "Cambria" => (Self::Cambria, &["Caladea"]),
+            "Georgia" => (Self::Georgia, &["Gelasio"]),
+            _ => return None,
+        };
+        twins
+            .iter()
+            .any(|t| t.eq_ignore_ascii_case(twin))
+            .then_some(original)
+    }
+
+    /// The top of the capital A in this font, as a fraction of the em.
+    pub fn capital_ratio(self, bold: bool, italic: bool) -> f32 {
+        let units = match self {
+            Self::Arial => 1466.0,
+            Self::TimesNewRoman if bold && !italic => 1384.0,
+            Self::TimesNewRoman => 1387.0,
+            Self::CourierNew if bold => 1213.0,
+            Self::CourierNew => 1170.0,
+            Self::Calibri => 1300.0,
+            Self::Cambria => 1381.0,
+            Self::Georgia => 1439.0,
+        };
+        units / 2048.0
+    }
+}
+
+/// The parts of a resolved family name: the installed family, the font it
+/// stands for, and the face of it that is asked for.
+struct FaceName<'a> {
+    family: &'a str,
+    stands_for: Option<Original>,
+    bold: bool,
+    italic: bool,
+}
+
+impl<'a> FaceName<'a> {
+    fn parse(name: &'a str) -> Self {
+        let (family, style) = name.split_once(STYLE_SEP).unwrap_or((name, ""));
+        Self {
+            family,
+            stands_for: Original::ALL
+                .into_iter()
+                .find(|(_, letter)| style.contains(*letter))
+                .map(|(original, _)| original),
+            bold: style.contains('b'),
+            italic: style.contains('i'),
+        }
+    }
+}
+
+impl std::fmt::Display for FaceName<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.family)?;
+        if self.stands_for.is_none() && !self.bold && !self.italic {
+            return Ok(());
+        }
+        write!(f, "{STYLE_SEP}")?;
+        for (original, letter) in Original::ALL {
+            if self.stands_for == Some(original) {
+                write!(f, "{letter}")?;
+            }
+        }
+        f.write_str(if self.bold { "b" } else { "" })?;
+        f.write_str(if self.italic { "i" } else { "" })
+    }
+}
+
+/// The font that the installed family of the resolved name `name` stands for,
+/// when it copies that font's widths.
+pub fn stands_for(name: &str) -> Option<Original> {
+    FaceName::parse(name).stands_for
+}
+
+/// Separator between a family and what a resolved name says about it: the
+/// font it stands for ([`Original`]) and the face a [`styled_family`] name
 /// asks for; a control character no family name contains.
 pub const STYLE_SEP: char = '\u{2}';
 
 /// A [`styled_family`] name split into the family and whether it asks for
 /// the bold and the italic face. A plain family asks for neither.
 pub fn split_style(name: &str) -> (&str, bool, bool) {
-    match name.split_once(STYLE_SEP) {
-        Some((family, style)) => (family, style.contains('b'), style.contains('i')),
-        None => (name, false, false),
-    }
+    let name = FaceName::parse(name);
+    (name.family, name.bold, name.italic)
 }
 
 /// The family name that draws `family`'s own bold and/or italic face — a
@@ -689,15 +850,20 @@ pub fn split_style(name: &str) -> (&str, bool, bool) {
 /// installed faces really have is asked for; `None` when they have neither,
 /// so the caller keeps the plain family.
 pub fn styled_family(family: &str, bold: bool, italic: bool) -> Option<String> {
-    let (base, was_bold, was_italic) = split_style(family);
+    let (_, was_bold, was_italic) = split_style(family);
     let (bold, italic) = (bold || was_bold, italic || was_italic);
     if !bold && !italic {
         return None;
     }
-    let canonical = canonical_family_name(base)?;
+    let resolved = canonical_family_name(family)?;
+    let FaceName {
+        family: canonical,
+        stands_for,
+        ..
+    } = FaceName::parse(&resolved);
     let db = fonts().db.lock().unwrap_or_else(|e| e.into_inner());
     let face = db.face(db.query(&fontdb::Query {
-        families: &[fontdb::Family::Name(&canonical)],
+        families: &[fontdb::Family::Name(canonical)],
         weight: if bold {
             fontdb::Weight::BOLD
         } else {
@@ -713,9 +879,13 @@ pub fn styled_family(family: &str, bold: bool, italic: bool) -> Option<String> {
     let bold = bold && face.weight.0 >= fontdb::Weight::SEMIBOLD.0;
     let italic = italic && face.style != fontdb::Style::Normal;
     (bold || italic).then(|| {
-        let b = if bold { "b" } else { "" };
-        let i = if italic { "i" } else { "" };
-        format!("{canonical}{STYLE_SEP}{b}{i}")
+        FaceName {
+            family: canonical,
+            stands_for,
+            bold,
+            italic,
+        }
+        .to_string()
     })
 }
 
@@ -729,10 +899,10 @@ fn face_id(family: &str) -> Option<fontdb::ID> {
 /// (e.g. bold runs). Falls back through fontdb's fuzzy matching, so a
 /// family without a bold face still resolves — to its regular face.
 fn face_id_weighted(family: &str, weight: fontdb::Weight) -> Option<fontdb::ID> {
-    let (family, bold, italic) = split_style(family);
-    let canonical = canonical_family_name(family)?;
+    let resolved = canonical_family_name(family)?;
+    let (canonical, bold, italic) = split_style(&resolved);
     let query = fontdb::Query {
-        families: &[fontdb::Family::Name(&canonical)],
+        families: &[fontdb::Family::Name(canonical)],
         weight: if bold { fontdb::Weight::BOLD } else { weight },
         style: if italic {
             fontdb::Style::Italic
@@ -1751,5 +1921,66 @@ mod tests {
         if !families().iter().any(|f| f.eq_ignore_ascii_case("Arial Tur")) {
             assert!(transmittal_face("Arial Tur", false, false).is_none());
         }
+    }
+
+    /// Text height is the height of the capital A, which the free fonts do not
+    /// copy along with the widths: only a stand-in that copies the widths takes
+    /// the height of the font it stands for.
+    #[test]
+    fn a_stand_in_with_the_same_widths_names_its_original() {
+        assert_eq!(Original::with_twin("arial", "Liberation Sans"), Some(Original::Arial));
+        assert_eq!(Original::with_twin("arialbd", "Arimo"), Some(Original::Arial));
+        assert_eq!(
+            Original::with_twin("times", "Liberation Serif"),
+            Some(Original::TimesNewRoman)
+        );
+        assert_eq!(Original::with_twin("calibri", "Carlito"), Some(Original::Calibri));
+        // The font itself, and fonts with widths of their own.
+        assert_eq!(Original::with_twin("arial", "Arial"), None);
+        assert_eq!(Original::with_twin("arial", "DejaVu Sans"), None);
+        assert_eq!(Original::with_twin("calibri", "Liberation Sans"), None);
+        assert_eq!(Original::with_twin("segoe ui", "Liberation Sans"), None);
+        assert_eq!(Original::with_twin("no such family", "Arimo"), None);
+
+        for name in ["Arimo", "Arimo\u{2}A", "Arimo\u{2}Abi", "Arimo\u{2}i"] {
+            assert_eq!(FaceName::parse(name).to_string(), name);
+        }
+        assert_eq!(split_style("Arimo\u{2}A"), ("Arimo", false, false));
+        assert_eq!(split_style("Arimo\u{2}Tb"), ("Arimo", true, false));
+    }
+
+    #[test]
+    fn a_missing_font_file_keeps_its_face_and_its_original() {
+        let _one = one_at_a_time();
+        let installed = |name: &str| families().iter().any(|f| f.eq_ignore_ascii_case(name));
+        if installed("Arial") || !installed("Liberation Sans") {
+            eprintln!("needs Liberation Sans in the place of Arial; skipping");
+            return;
+        }
+        for name in ["Arial", "arial.ttf", "Arial Tur"] {
+            let drawn = canonical_family_name(name).unwrap();
+            assert_eq!(split_style(&drawn), ("Liberation Sans", false, false), "{name}");
+            assert_eq!(stands_for(&drawn), Some(Original::Arial), "{name}");
+            // A resolved name resolves to itself.
+            assert_eq!(canonical_family_name(&drawn).as_ref(), Some(&drawn));
+        }
+        let own = canonical_family_name("Liberation Sans").unwrap();
+        assert_eq!(stands_for(&own), None);
+
+        if styled_family("Liberation Sans", true, true).is_none() {
+            return;
+        }
+        for (file, bold, italic) in [
+            ("arialbd.ttf", true, false),
+            ("ariali.ttf", false, true),
+            ("arialbi.ttf", true, true),
+        ] {
+            let drawn = canonical_family_name(file).unwrap();
+            assert_eq!(split_style(&drawn), ("Liberation Sans", bold, italic), "{file}");
+            assert_eq!(stands_for(&drawn), Some(Original::Arial), "{file}");
+        }
+        let bold = styled_family("Arial", true, false).unwrap();
+        assert_eq!(stands_for(&bold), Some(Original::Arial));
+        assert_eq!(split_style(&bold), ("Liberation Sans", true, false));
     }
 }

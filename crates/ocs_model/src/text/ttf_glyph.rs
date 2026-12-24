@@ -420,7 +420,7 @@ pub fn glyph(family: &str, ch: char) -> Option<Arc<Glyph>> {
     let built = sysfont::with_face_data(family, |data, index| {
         let face = ttf_parser::Face::parse(data, index).ok()?;
         let gid = glyph_id(&face, ch)?;
-        let k = cap_scale(&face);
+        let k = family_scale(family, &face);
 
         let advance = face.glyph_hor_advance(gid).unwrap_or(0) as f32 * k;
         let mut fl = OutlineFlattener::new(k);
@@ -493,6 +493,24 @@ fn cap_scale(face: &ttf_parser::Face) -> f32 {
     CAP_UNITS / capital_units(face)
 }
 
+/// [`cap_scale`] for the face of `family` (see [`family_capital_units`]).
+fn family_scale(family: &str, face: &ttf_parser::Face) -> f32 {
+    CAP_UNITS / family_capital_units(family, face)
+}
+
+/// The units of `face`, the installed face of `family`, that a text height
+/// spans: [`capital_units`] of the face itself, or of the font it stands in
+/// for with the same widths, which then keep to the drawing.
+pub fn family_capital_units(family: &str, face: &ttf_parser::Face) -> f32 {
+    match sysfont::stands_for(family) {
+        Some(original) => {
+            let (_, bold, italic) = sysfont::split_style(family);
+            original.capital_ratio(bold, italic) * face.units_per_em() as f32
+        }
+        None => capital_units(face),
+    }
+}
+
 /// The glyph of `ch`. A symbol font maps its characters at U+F000 + code
 /// (the Symbol font's bullet `·` is U+F0B7), so a character of the first 256
 /// codes it has not at its own code is looked up there — only in a symbol
@@ -548,7 +566,7 @@ fn unkerned() -> cosmic_text::FontFeatures {
 pub fn descent_ratio(family: &str) -> Option<f32> {
     sysfont::with_face_data(family, |data, index| {
         let face = ttf_parser::Face::parse(data, index).ok()?;
-        let depth = (face.descender() as f32).abs() * cap_scale(&face) / CAP_UNITS;
+        let depth = (face.descender() as f32).abs() * family_scale(family, &face) / CAP_UNITS;
         (depth > 0.0).then_some(depth)
     })
     .flatten()
@@ -887,7 +905,7 @@ pub fn glyph_source(family: &str, ch: char) -> Option<GlyphSource> {
     let built = sysfont::with_face_data(family, |data, index| {
         let face = ttf_parser::Face::parse(data, index).ok()?;
         let gid = glyph_id(&face, ch)?;
-        source_for(data, index, &face, gid, cap_scale(&face))
+        source_for(data, index, &face, gid, family_scale(family, &face))
     })
     .flatten();
     let evicted = {
@@ -1627,7 +1645,7 @@ fn cached_primary_metrics(family: &str) -> Option<(f32, f32)> {
     }
     let computed = sysfont::with_face_data(family, |data, idx| {
         let f = ttf_parser::Face::parse(data, idx).ok()?;
-        Some((f.units_per_em() as f32, capital_units(&f)))
+        Some((f.units_per_em() as f32, family_capital_units(family, &f)))
     })
     .flatten();
     primary_metrics_cache()
@@ -2594,5 +2612,40 @@ mod tests {
             crate::text::sdf_atlas::generation() > before,
             "clear_fallback_cache must advance sdf_atlas generation"
         );
+    }
+
+    /// Text in a font that is not installed keeps the widths it has where the
+    /// font is: the line breaks and alignments of a drawing depend on them.
+    #[test]
+    fn a_stand_in_font_sets_text_as_wide_as_its_original() {
+        // The original, its stand-in, the advance of an H in 2048ths of the em
+        // (the same in both) and the original's capital height.
+        for (font, twin, advance, capital) in [
+            ("Arial", "Liberation Sans", 1479.0, 1466.0),
+            ("Times New Roman", "Liberation Serif", 1479.0, 1387.0),
+            ("Courier New", "Liberation Mono", 1229.0, 1170.0),
+        ] {
+            let installed = |name: &str| {
+                sysfont::families().iter().any(|f| f.eq_ignore_ascii_case(name))
+            };
+            if installed(font) || !installed(twin) {
+                eprintln!("needs {twin} in the place of {font}; skipping");
+                continue;
+            }
+            let drawn = sysfont::canonical_family_name(font).unwrap();
+            let wide = advance / capital * CAP_UNITS;
+            let one = glyph(&drawn, 'H').unwrap().advance;
+            assert!((one - wide).abs() < 0.01, "{font}: {one}, not {wide}");
+            let run = shape_run(&drawn, "HHHH").unwrap().advance;
+            assert!((run - 4.0 * wide).abs() < 0.05, "{font}: {run}, not {}", 4.0 * wide);
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                let k = glyph_source(&drawn, 'H').unwrap().k;
+                assert!((k * advance - wide).abs() < 0.01, "{font}: glyph scale {k}");
+            }
+            // Asked for by its own name the font has its own capital height.
+            let own = glyph(twin, 'H').unwrap().advance;
+            assert!((own - wide).abs() > 0.05, "{twin}: {own}");
+        }
     }
 }

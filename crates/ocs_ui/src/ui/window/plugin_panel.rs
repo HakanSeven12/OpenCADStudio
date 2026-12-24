@@ -872,6 +872,7 @@ impl PluginPanelState {
                 disabled_controls: &self.disabled_controls,
                 row_colors: &self.row_colors,
                 list_trees: &self.list_trees,
+                panel_def: Some(&self.def),
                 placeholders: &self.def.placeholders,
                 tooltips: &self.def.tooltips,
                 hidden_controls: &self.hidden_controls,
@@ -887,45 +888,58 @@ impl PluginPanelState {
                 open_calendar: &self.open_calendar,
                 host_tables: Some(&self.host_tables),
             };
-            let mut body_col = column![].spacing(FORM_SPACING).width(Fill);
-            for control in &self.def.controls {
-                if control
-                    .id()
-                    .is_some_and(|id| self.hidden_controls.contains(id))
-                {
-                    continue;
-                }
-                body_col = body_col.push(form_view.view_control_inner(control, false));
-            }
-            if !self.cell_errors.is_empty() || !self.kpis.is_empty() {
-                body_col = body_col.push(host_edit_fields_view(&self.cell_errors, &self.kpis));
-            }
-            return kit::palette(
-                tbar,
-                kit::scroll_area(container(body_col).padding(FORM_BODY_PAD).width(Fill)),
-                width,
-            );
+            return self.palette_view(tbar, width, FORM_SPACING, FORM_BODY_PAD.into(), move |control| {
+                form_view.view_control_inner(control, false)
+            });
         }
 
-        let mut body_col = column![].spacing(km::TOOL_GAP).width(Fill);
-        for control in &self.def.controls {
-            if control
-                .id()
-                .is_some_and(|id| self.hidden_controls.contains(id))
-            {
-                continue;
-            }
-            body_col = body_col.push(self.view_control_inner(control, false));
-        }
-        if !self.cell_errors.is_empty() || !self.kpis.is_empty() {
-            body_col = body_col.push(host_edit_fields_view(&self.cell_errors, &self.kpis));
-        }
+        self.palette_view(tbar, width, km::TOOL_GAP, Padding::ZERO.top(km::TOOL_GAP), |control| {
+            self.view_control_inner(control, false)
+        })
+    }
 
-        kit::palette(
-            tbar,
-            kit::scroll_area(container(body_col).padding(Padding::ZERO.top(km::TOOL_GAP))),
-            width,
-        )
+    /// The panel's body in a scroll area, its filling lists as tall as the
+    /// height left, and the footer under it.
+    fn palette_view<'a>(
+        &'a self,
+        title_bar: Element<'a, Message>,
+        width: f32,
+        spacing: f32,
+        padding: Padding,
+        view: impl Fn(&'a DialogControl) -> Element<'a, Message> + 'a,
+    ) -> Element<'a, Message> {
+        let shown = |controls: &'a [DialogControl]| {
+            controls.iter().filter(|c| !c.id().is_some_and(|id| self.hidden_controls.contains(id)))
+        };
+        let (body, footer) = self.def.controls.split_at(self.def.body().len());
+        let footer = (shown(footer).count() > 0).then(|| {
+            let controls = shown(footer).fold(column![].spacing(spacing).width(Fill), |col, c| col.push(view(c)));
+            container(container(controls).padding(padding)).padding(Padding {
+                left: km::GRID_INSET_L,
+                right: km::GRID_INSET_R,
+                bottom: km::TOOL_GAP,
+                ..Padding::ZERO
+            })
+        });
+        let fields = !self.cell_errors.is_empty() || !self.kpis.is_empty();
+        let items = move || {
+            let fields = fields.then(|| (host_edit_fields_view(&self.cell_errors, &self.kpis), None));
+            let least = |c: &DialogControl| c.id().and_then(|id| self.def.fill_height(id));
+            shown(body).map(|c| (view(c), least(c))).chain(fields).collect::<Vec<_>>()
+        };
+        let fills = shown(body).any(|c| c.id().is_some_and(|id| self.def.fill_height(id).is_some()));
+        let area: Element<'a, Message> = if fills {
+            iced::widget::responsive(move |size| {
+                let height = size.height - padding.top - padding.bottom;
+                let column = fill_column::FillColumn::new(items(), height, spacing);
+                kit::scroll_area(container(column).padding(padding).width(Fill))
+            })
+            .into()
+        } else {
+            let col = items().into_iter().fold(column![].spacing(spacing).width(Fill), |col, (item, _)| col.push(item));
+            kit::scroll_area(container(col).padding(padding).width(Fill))
+        };
+        kit::palette(title_bar, column![area].push(footer).height(Fill), width)
     }
 
     /// A value control as a row of the Properties grid: its label in the
@@ -1390,8 +1404,11 @@ impl PluginPanelState {
                     .filter(|h| h.is_finite())
                     .unwrap_or(TABLE_MAX_HEIGHT_PX / 3.0)
                     .clamp(km::ROW_H * 2.0, TABLE_MAX_HEIGHT_PX);
-                let list_box = container(scrollable(list_col).height(Length::Fixed(box_h)))
+                let fills = self.def.fill_height(id).is_some();
+                let (box_h, outer_h) = if fills { (Fill, Fill) } else { (Length::Fixed(box_h), Length::Shrink) };
+                let list_box = container(scrollable(list_col).height(box_h))
                     .width(Fill)
+                    .height(outer_h)
                     .style(|theme: &Theme| container::Style {
                         background: Some(iced::Background::Color(chrome::surface(theme))),
                         border: iced::Border {
@@ -1407,6 +1424,7 @@ impl PluginPanelState {
                     column![kit::value_text(label, false), list_box]
                         .spacing(km::TOOL_GAP)
                         .width(Fill)
+                        .height(outer_h)
                         .into()
                 }
             }
@@ -2305,6 +2323,7 @@ pub enum PluginPanelMsg {
     HostTableFetchNext(String, String),
 }
 
+mod fill_column;
 mod host_pickers;
 mod search_choice;
 mod popup;

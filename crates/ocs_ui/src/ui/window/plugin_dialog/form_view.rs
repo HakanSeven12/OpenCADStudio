@@ -213,6 +213,8 @@ pub struct FormControlView<'a> {
     pub disabled_controls: &'a HashSet<String>,
     pub row_colors: &'a HashMap<String, [u8; 3]>,
     pub list_trees: &'a HashMap<String, Vec<ocs_plugin_api::dialog::ListTreeRow>>,
+    /// The panel whose lists may take the height it has left (api v91).
+    pub panel_def: Option<&'a ocs_plugin_api::dialog::PanelDef>,
     /// The hint each empty text-entry control shows, by id (api v56).
     pub placeholders: &'a HashMap<String, String>,
     /// The tooltip of each control, by id (api v59).
@@ -1059,9 +1061,12 @@ impl<'a> FormControlView<'a> {
                     .filter(|h| h.is_finite())
                     .unwrap_or(120.0)
                     .clamp(48.0, 360.0);
-                let list_box = container(scrollable(list_col).height(Length::Fixed(box_h)))
+                let fills = self.panel_def.is_some_and(|def| def.fill_height(id).is_some());
+                let (box_h, outer_h) = if fills { (Fill, Fill) } else { (Length::Fixed(box_h), Length::Shrink) };
+                let list_box = container(scrollable(list_col).height(box_h))
                     .padding(4)
                     .width(Fill)
+                    .height(outer_h)
                     .style(|theme: &Theme| {
                         let palette = theme.palette();
                         container::Style {
@@ -1082,6 +1087,7 @@ impl<'a> FormControlView<'a> {
                     column![text(label).size(11), list_box]
                         .spacing(4)
                         .width(Fill)
+                        .height(outer_h)
                         .into()
                 }
             }

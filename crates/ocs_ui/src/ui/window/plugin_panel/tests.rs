@@ -741,3 +741,43 @@ fn a_table_menu_fills_only_the_requested_panel_column() {
         ));
     }
 }
+
+/// A list that fills is as long as the panel allows, and the footer stands at
+/// the bottom edge; in a low panel the list keeps its least height.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_filling_list_takes_the_height_left_above_the_footer() {
+    use iced_test::simulator::Simulator;
+
+    let _guard = crate::ui::headless_ui_lock();
+    for style in [PanelStyle::Palette, PanelStyle::Form] {
+        let list = DialogControl::ListBox {
+            id: "tree".into(),
+            label: String::new(),
+            options: (0..60).map(|n| format!("Row {n}")).collect(),
+            default_selected: vec![],
+            multi_select: false,
+            height: None,
+        };
+        let info = |text: &str| DialogControl::InfoText { text: text.to_string(), align_h: None };
+        let def = PanelDef::new("tree", "Tree")
+            .with_style(style)
+            .with_control(info("Above"))
+            .with_control(list)
+            .with_control(info("Below"))
+            .with_footer(info("Pinned"))
+            .with_fill_height("tree", 100.0);
+        let state = PluginPanelState::from_def(def);
+        let places = |height: f32| {
+            let mut ui = Simulator::with_size(iced::Settings::default(), (300.0, height),
+                state.view(1, 300.0, Chrome::default()));
+            ["Above", "Below", "Pinned"].map(|name| ui.find(name).unwrap().bounds())
+        };
+        let [_, below, pinned] = places(700.0);
+        assert!(pinned.y + pinned.height > 680.0 && pinned.y + pinned.height <= 700.0, "{style:?}: {pinned:?}");
+        assert!(below.y > pinned.y - 50.0 && below.y + below.height <= pinned.y, "{style:?}: {below:?}");
+        let [above, below, pinned] = places(120.0);
+        assert!(pinned.y + pinned.height <= 120.0, "{style:?}: {pinned:?}");
+        assert!(below.y - (above.y + above.height) >= 100.0, "{style:?}: {below:?}");
+    }
+}

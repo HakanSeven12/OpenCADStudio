@@ -750,6 +750,7 @@ impl PluginDialogState {
             disabled_controls: &self.disabled_controls,
             row_colors: &self.row_colors,
             list_trees: &self.list_trees,
+            panel_def: None,
             placeholders: &self.def.placeholders,
             tooltips: &self.def.tooltips,
             hidden_controls: &self.hidden_controls,

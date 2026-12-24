@@ -121,6 +121,29 @@ it. The triangle of a row disabled through `list_row_id` still works; that
 of a disabled list does not. An empty `ListTree` shows the rows plain again.
 Declare API v90 or later when sending tree rows.
 
+## A list that fills the panel, and a footer (API v91)
+
+```rust
+let panel = PanelDef::new("objects", "Objects")
+    .with_control(filter)
+    .with_control(tree)                 // a ListBox with the id "tree"
+    .with_fill_height("tree", 120.0)
+    .with_footer(properties);           // a Fields group
+```
+
+`with_footer` puts a control at the bottom edge of the panel, in view whatever
+the rest is scrolled to; several stand in the order they are added. Keep the
+footer low: it takes its height first, and does not scroll.
+
+`with_fill_height(id, least)` gives a `ListBox` the height that is left above
+the footer, and never less than `least` pixels (48 to 2000). When the user
+folds a `Fields` group, the list grows by itself. Several such lists share the
+height. In a panel too low for all of it, the part above the footer scrolls.
+It holds for a list added to the panel itself; one inside a row, column, tab,
+popup, group or the footer keeps its `height`. Both work in both panel styles.
+Declare API v91 or later when using them; an older host shows the footer after
+the other controls, or refuses the plugin.
+
 ## List row accents (API v85)
 
 Use `list_row_id` with a zero-based option index to give a `ListBox` row

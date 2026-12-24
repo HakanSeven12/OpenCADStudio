@@ -1367,6 +1367,17 @@ pub struct PanelDef {
     /// row past the list, like a list not named, shows plain.
     #[serde(default, deserialize_with = "deserialize_tail_default")]
     pub list_trees: HashMap<String, Vec<ListTreeRow>>,
+    /// How many of the last `controls` stand at the bottom edge of the panel,
+    /// under the part that scrolls (API v91).
+    #[serde(default, deserialize_with = "deserialize_tail_default")]
+    pub footer: u16,
+    /// The `ListBox` controls that take the height the panel has left, by id,
+    /// each with its least height in logical pixels (API v91). Several share
+    /// it equally. A panel too low for them scrolls. It holds for a list that
+    /// is a control of the panel itself, above the footer; one inside another
+    /// control keeps its own height.
+    #[serde(default, deserialize_with = "deserialize_tail_default")]
+    pub fill_heights: HashMap<String, f32>,
 }
 
 impl PanelDef {
@@ -1386,12 +1397,42 @@ impl PanelDef {
             sortable_tables: Vec::new(),
             row_colors: HashMap::new(),
             list_trees: HashMap::new(),
+            footer: 0,
+            fill_heights: HashMap::new(),
         }
     }
 
     pub fn with_control(mut self, control: DialogControl) -> Self {
-        self.controls.push(control);
+        let footer = self.body().len();
+        self.controls.insert(footer, control);
         self
+    }
+
+    /// Adds a control at the bottom edge of the panel, in view whatever the
+    /// rest is scrolled to (API v91).
+    pub fn with_footer(mut self, control: DialogControl) -> Self {
+        self.controls.push(control);
+        self.footer += 1;
+        self
+    }
+
+    /// Gives the `ListBox` `id` the height the panel has left, `least` or
+    /// more (API v91).
+    pub fn with_fill_height(mut self, id: impl Into<String>, least: f32) -> Self {
+        self.fill_heights.insert(id.into(), least);
+        self
+    }
+
+    /// The controls that scroll, without the footer.
+    pub fn body(&self) -> &[DialogControl] {
+        &self.controls[..self.controls.len().saturating_sub(self.footer.into())]
+    }
+
+    /// The least height of the list `id` when it takes the height left.
+    pub fn fill_height(&self, id: &str) -> Option<f32> {
+        let least = self.fill_heights.get(id)?;
+        let is_list = |c: &DialogControl| matches!(c, DialogControl::ListBox { id: own, .. } if own == id);
+        self.body().iter().any(is_list).then(|| if least.is_finite() { least.clamp(48.0, 2000.0) } else { 48.0 })
     }
 
     pub fn with_width(mut self, width: f32) -> Self {
@@ -2576,7 +2617,8 @@ mod tests {
         let panel = PanelDef::new("browse", "Objects").with_row_color("objects#0", [1, 2, 3]);
         let empty = bincode::serialize(&HashMap::<String, Vec<ListTreeRow>>::new()).unwrap();
         let bytes = bincode::serialize(&panel).unwrap();
-        let old = bytes.strip_suffix(empty.as_slice()).unwrap();
+        // The tree map, the footer count and the fill heights (API v91).
+        let old = bytes.strip_suffix([empty.as_slice(), &[0; 2], &[0; 8]].concat().as_slice()).unwrap();
         assert_eq!(bincode::deserialize::<PanelDef>(old).unwrap(), panel);
         let panel = panel.with_list_tree("objects", rows.clone());
         let bytes = bincode::serialize(&panel).unwrap();
@@ -2588,6 +2630,35 @@ mod tests {
         let bytes = bincode::serialize(&update).unwrap();
         assert_eq!(bytes[..4], 15u32.to_le_bytes());
         assert_eq!(bincode::deserialize::<DialogValue>(&bytes).unwrap(), update);
+    }
+
+    #[cfg(feature = "host")]
+    #[test]
+    fn footer_and_fill_heights_trail_v90_panels() {
+        let list = |id: &str| DialogControl::ListBox {
+            id: id.to_owned(),
+            label: String::new(),
+            options: vec![],
+            default_selected: vec![],
+            multi_select: false,
+            height: None,
+        };
+        let panel = PanelDef::new("browse", "Objects").with_control(list("tree"));
+        let bytes = bincode::serialize(&panel).unwrap();
+        // A v90 payload ends before the count and the empty map.
+        let old = &bytes[..bytes.len() - 2 - 8];
+        assert_eq!(bincode::deserialize::<PanelDef>(old).unwrap(), panel);
+        let panel = panel
+            .with_footer(list("fields"))
+            .with_control(list("after"))
+            .with_fill_height("tree", 5.0)
+            .with_fill_height("fields", 100.0);
+        let ids = |controls: &[DialogControl]| controls.iter().filter_map(|c| c.id().map(str::to_owned)).collect::<Vec<_>>();
+        assert_eq!(ids(panel.body()), ["tree", "after"]);
+        assert_eq!(ids(&panel.controls), ["tree", "after", "fields"]);
+        assert_eq!((panel.fill_height("tree"), panel.fill_height("fields")), (Some(48.0), None));
+        let bytes = bincode::serialize(&panel).unwrap();
+        assert_eq!(bincode::deserialize::<PanelDef>(&bytes).unwrap(), panel);
     }
 
     /// API v84: a sized column appends at the control wire tail (tag 31)

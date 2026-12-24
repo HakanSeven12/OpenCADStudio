@@ -651,6 +651,13 @@ pub(crate) fn window_event_with_context(
                     "CTRL+A"
                 }
                 keyboard::Key::Named(keyboard::key::Named::F2) if status == Status::Ignored => "F2",
+                // An open drop-down list took it to close itself.
+                keyboard::Key::Named(keyboard::key::Named::Escape)
+                    if status == Status::Captured
+                        && crate::ui::dropdown_list::take_dropdown_escape_captured() =>
+                {
+                    return None;
+                }
                 keyboard::Key::Named(keyboard::key::Named::Escape) => "ESCAPE",
                 keyboard::Key::Named(keyboard::key::Named::Enter) if status == Status::Ignored => {
                     "ENTER"

@@ -466,6 +466,56 @@ fn landscape_letter_at_one_to_one_in_an_inch_drawing() {
     check_sheet(&reopened);
 }
 
+/// One inch of paper space (or of the model) at 1:1 is 25.4 mm on the page,
+/// whichever area is plotted.
+#[test]
+fn an_inch_drawing_plots_its_extents_and_window_in_inches() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let i = app.active_tab;
+    app.tabs[i].scene.session.document.header.insertion_units = 1;
+    for layout in ["Model", "Layout1"] {
+        let _ = app.update(Message::Layout(LayoutMsg::Switch(layout.into())));
+        let drawn = app.automation_op(r#"{"op":"run","cmd":"LINE 1,1 5,4 "}"#);
+        assert_eq!(drawn["ok"], true, "{drawn}");
+        let _ = app.on_plot_dialog_open();
+        let _ = app.on_plot_dlg(PlotDlgMsg::Paper("Letter_(8.50_x_11.00_Inches)".into()));
+        let _ = app.on_plot_dlg(PlotDlgMsg::PaperUnits("Inches".into()));
+        let _ = app.on_plot_dlg(PlotDlgMsg::Area("Extents".into()));
+        if app.plot_ui.plot_dialog.fit_to_paper {
+            let _ = app.on_plot_dlg(PlotDlgMsg::Flag(
+                crate::ui::window::plot::PlotFlag::FitToPaper,
+            ));
+        }
+        let _ = app.on_plot_dlg(PlotDlgMsg::Scale("1:1".into()));
+        let window = app.area_plot_job((1.0, 1.0, 5.0, 4.0)).unwrap();
+        assert!((window.scale - 25.4).abs() < 1e-4, "{layout} window {}", window.scale);
+        if layout != "Model" {
+            let extents = app.layout_plot_page_for("Extents");
+            assert!((extents.scale - 25.4).abs() < 1e-4, "{layout} extents {}", extents.scale);
+        }
+        // Half size halves it.
+        let _ = app.on_plot_dlg(PlotDlgMsg::Scale("1:2".into()));
+        let window = app.area_plot_job((1.0, 1.0, 5.0, 4.0)).unwrap();
+        assert!((window.scale - 12.7).abs() < 1e-4, "{layout} window {}", window.scale);
+    }
+}
+
+/// The sheet of a metre drawing is in millimetres: on another paper it plots
+/// at 1:1, not a thousand times larger.
+#[test]
+fn a_metre_drawings_sheet_keeps_its_size_on_another_paper() {
+    let mut app = app_with_printer_named_sheet();
+    let i = app.active_tab;
+    app.tabs[i].scene.session.document.header.insertion_units = 6;
+    let _ = app.on_plot_dialog_open();
+    let _ = app.on_plot_dlg(PlotDlgMsg::Area("Layout".into()));
+    let _ = app.on_plot_dlg(PlotDlgMsg::Paper("ISO_A3_(297.00_x_420.00_MM)".into()));
+    assert!(!app.plot_ui.plot_dialog.fit_to_paper);
+    let page = app.layout_plot_page_for("Layout");
+    assert!((page.scale - 1.0).abs() < 1e-6, "{}", page.scale);
+}
+
 #[test]
 fn reapplying_an_inch_page_repairs_the_old_one_to_one_scale() {
     use document::objects::{PlotPaperUnits, ScaledType};

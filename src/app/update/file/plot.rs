@@ -1167,6 +1167,14 @@ impl OpenCADStudio {
             .unwrap_or_else(|| custom_scale_entry(&mut d.scales, factor));
     }
 
+    /// Millimetres on the page per drawing unit at the dialog's scale. Its
+    /// factor counts paper in the drawing's scale-family unit, which is an
+    /// inch for an imperial drawing.
+    fn dialog_plot_mm_per_unit(&self) -> f64 {
+        plot_dialog_scale_factor(&self.plot_ui.plot_dialog)
+            * self.tabs[self.active_tab].scene.scale_family_unit_mm()
+    }
+
     pub(in crate::app) fn dialog_plot_offsets_mm(&self) -> (f64, f64) {
         let d = &self.plot_ui.plot_dialog;
         let millimetres = |offset: &str| {
@@ -2452,9 +2460,8 @@ impl OpenCADStudio {
                 let scale_sel = if self.plot_ui.plot_dialog.fit_to_paper {
                     PlotScale::Fit
                 } else {
-                    // Millimetres per paper unit already, as in
-                    // `area_plot_job` (#3437, #3769).
-                    PlotScale::Ratio(plot_dialog_scale_factor(&self.plot_ui.plot_dialog))
+                    // As in `area_plot_job` (#3437, #3769).
+                    PlotScale::Ratio(self.dialog_plot_mm_per_unit())
                 };
                 // Fitted and centred on the printable area, as in
                 // `area_plot_job`.
@@ -2484,7 +2491,15 @@ impl OpenCADStudio {
                 let other_paper = (selected_sheet.0 - paper_w).abs() > 0.5
                     || (selected_sheet.1 - paper_h).abs() > 0.5;
                 let scale = if other_paper && !self.plot_ui.plot_dialog.fit_to_paper {
-                    plot_dialog_scale_factor(&self.plot_ui.plot_dialog) * mm_per_unit
+                    // The sheet is in paper units, so the ratio counts as
+                    // it is written: the scale's factor also converts the
+                    // model's units, a thousandfold for a metre drawing.
+                    let name = &self.plot_ui.plot_dialog.scale;
+                    let ratio = scene.scale_ratio(name).map_or_else(
+                        || plot_dialog_scale_factor(&self.plot_ui.plot_dialog),
+                        |(paper, drawing)| paper / drawing,
+                    );
+                    ratio * mm_per_unit
                 } else {
                     fitted
                 };
@@ -4698,13 +4713,12 @@ impl OpenCADStudio {
         let scale_sel = if self.plot_ui.plot_dialog.fit_to_paper {
             PlotScale::Fit
         } else {
-            let factor = plot_dialog_scale_factor(&self.plot_ui.plot_dialog);
-            if factor > 0.0 {
-                // The factor is already millimetres per drawing unit in paper
-                // space too: a layout's paper unit comes from its own plot
-                // scale, so applying that again plotted a 1:200 window at
-                // 1:40000 (#3437).
-                PlotScale::Ratio(factor)
+            let mm_per_unit = self.dialog_plot_mm_per_unit();
+            if mm_per_unit > 0.0 {
+                // Millimetres per drawing unit in paper space too: a layout's
+                // paper unit comes from its own plot scale, so applying that
+                // again plotted a 1:200 window at 1:40000 (#3437).
+                PlotScale::Ratio(mm_per_unit)
             } else {
                 PlotScale::Fit
             }

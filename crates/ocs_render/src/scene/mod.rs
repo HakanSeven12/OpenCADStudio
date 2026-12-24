@@ -8629,6 +8629,11 @@ impl Scene {
                     }
                     account(prints, block, draw_depth_entry_print(value, depth), true);
                 };
+                // What a block defined since holds, spread over the whole
+                // range once it is all known: its references draw it within
+                // the narrow band of their own depth, where the labels of a
+                // block growing by the stride would round to one depth.
+                let mut defined: HashMap<Handle, Vec<(u64, u64)>> = HashMap::default();
                 for &(handle, kind) in &deltas {
                     match kind {
                         ChangeKind::Modified => {}
@@ -8682,6 +8687,14 @@ impl Scene {
                             // A newly allocated handle cannot already have a
                             // SortEntitiesTable override; its effective key is
                             // therefore its own handle.
+                            if block != ms
+                                && block != cache.home
+                                && !sheets.contains(&block)
+                                && !cache.blocks.contains_key(&block)
+                            {
+                                defined.entry(block).or_default().push((value, value));
+                                continue;
+                            }
                             let order = cache.blocks.entry(block).or_default();
                             let position =
                                 order.partition_point(|entry| entry.sort_key(&cache.keys) <= (value, value));
@@ -8708,6 +8721,14 @@ impl Scene {
                     }
                 }
                 if incremental_ok {
+                    for (block, order) in defined {
+                        let entries = seed_draw_depth_entries(order);
+                        for entry in &entries {
+                            cache.owners.insert(entry.handle, block);
+                            set_depth(map, &mut prints, block, entry.handle, entry.depth());
+                        }
+                        cache.blocks.insert(block, entries);
+                    }
                     self.epochs.draw_depth_prints.set(prints);
                     cache.depths = depths;
                     cache.epoch = self.epochs.geometry_epoch;

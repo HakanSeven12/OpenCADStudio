@@ -2626,9 +2626,9 @@ pub fn layout_mtext(opts: &MTextRenderOpts) -> MTextLayout {
         .enumerate()
         .min_by(|a, b| a.1.total_cmp(b.1))
         .map(|(index, _)| index);
-    let last_line_descent = last_line_index
-        .and_then(|index| sub_lines.get(index))
-        .map(|line| {
+    // How far the ink of a line reaches below its baseline.
+    let line_descent = |index: usize| {
+        sub_lines.get(index).map_or(0.0, |line| {
             line.atoms
                 .iter()
                 .filter_map(|atom| {
@@ -2647,7 +2647,8 @@ pub fn layout_mtext(opts: &MTextRenderOpts) -> MTextLayout {
                 })
                 .fold(0.0_f32, f32::max)
         })
-        .unwrap_or(0.0);
+    };
+    let last_line_descent = last_line_index.map_or(0.0, line_descent);
 
     let v_offset = match opts.v_anchor {
         MTextVAnchor::Top => -first_line_ascent,
@@ -2655,12 +2656,16 @@ pub fn layout_mtext(opts: &MTextRenderOpts) -> MTextLayout {
         // line's bottom.
         MTextVAnchor::Middle => (total_depth + last_line_descent - first_line_ascent) * 0.5,
         MTextVAnchor::Bottom => total_depth + last_line_descent,
-        // The middle of the first / last line is half THAT line's character
-        // height, which an inline `\H` can make smaller or larger than the
-        // object's.
-        MTextVAnchor::MiddleOfTopLine => -metrics.first().map_or(h, |m| m.cap) * 0.5,
+        // The middle of the first / last line lies halfway between the top of
+        // THAT line's character height, which an inline `\H` can make smaller
+        // or larger than the object's, and the bottom of its ink: a descender
+        // lifts the line.
+        MTextVAnchor::MiddleOfTopLine => {
+            (line_descent(0) - metrics.first().map_or(h, |m| m.cap)) * 0.5
+        }
         MTextVAnchor::MiddleOfBottomLine => {
-            total_depth - last_line_index.and_then(|i| metrics.get(i)).map_or(h, |m| m.cap) * 0.5
+            let cap = last_line_index.and_then(|i| metrics.get(i)).map_or(h, |m| m.cap);
+            total_depth + (last_line_descent - cap) * 0.5
         }
         MTextVAnchor::BottomOfTopLine => 0.0,
     };
@@ -4732,6 +4737,30 @@ mod v_anchor_tests {
         assert!((mixed.line_baselines[1] + 0.5).abs() < 0.02, "{:?}", mixed.line_baselines);
         let plain = layout_anchored(r"test\P123", MTextVAnchor::MiddleOfBottomLine);
         assert!((plain.line_baselines[1] + 2.0).abs() < 0.02, "{:?}", plain.line_baselines);
+    }
+
+    /// A descender in the line that meets the leader lifts it by half its
+    /// depth; one in another line does not.
+    #[test]
+    fn the_middle_of_a_line_counts_its_descenders() {
+        let baseline = |value: &str, anchor, line: usize| {
+            layout_anchored(value, anchor).line_baselines[line]
+        };
+        // The depth of the "p": the bottom attachment rests on it.
+        let depth = layout_anchored("pin", MTextVAnchor::Bottom).line_baselines[0];
+        assert!(depth > 0.5, "no descender: {depth}");
+        let lifted = -2.0 + depth * 0.5;
+        for (value, anchor, line, wanted) in [
+            ("pin", MTextVAnchor::MiddleOfTopLine, 0, lifted),
+            ("pin", MTextVAnchor::MiddleOfBottomLine, 0, lifted),
+            (r"pin\Pin", MTextVAnchor::MiddleOfTopLine, 0, lifted),
+            (r"in\Ppin", MTextVAnchor::MiddleOfTopLine, 0, -2.0),
+            (r"in\Ppin", MTextVAnchor::MiddleOfBottomLine, 1, lifted),
+            (r"pin\Pin", MTextVAnchor::MiddleOfBottomLine, 1, -2.0),
+        ] {
+            let got = baseline(value, anchor, line);
+            assert!((got - wanted).abs() < 0.02, "{value}: {got}, wanted {wanted}");
+        }
     }
 
     /// Exactly keeps the entity-height pitch even when every run is smaller.

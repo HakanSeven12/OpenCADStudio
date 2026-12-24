@@ -56,6 +56,10 @@
 - The Quick Profile pallet shows the points of the attached point clouds in a slice along the line, in their colours. Measuring snaps to them and the printed page has them (#5819).
 - **Keep in drawing** turns a section along an alignment into surface profiles and a profile view at the chart's exaggeration, in one undo step (#4611). `CREATESURFACEPROFILE` along the alignment itself now stores the elevations too, so the profile shows at once.
 
+## Drawings with large corridors open faster
+
+A built corridor keeps millions of short texts in its record, the codes of every point and link at every station. Drawing one read the whole record several times over. It is now read once for its links, and its references are read without the texts.
+
 ## Architectural objects
 
 Walls, doors, windows, openings, stairs and multi-view blocks of architectural drawings are drawn from their own data, and MOVE, COPY, ROTATE, MIRROR, SCALE, ERASE and arrays work on them.

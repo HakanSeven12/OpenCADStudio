@@ -195,6 +195,7 @@ ribbon-menu =
     .already-default = La barra multifunzione corrisponde già al layout predefinito
     .show-panel-titles = Mostra titoli dei gruppi
     .center-ribbon = Centra la barra multifunzione
+    .large-toolbar-buttons = Pulsanti grandi
     .wheel-switches-tabs = Cambia scheda con la rotellina del mouse
     .show-menu-bar = Mostra barra dei menu
     .hide-menu-bar = Nascondi barra dei menu

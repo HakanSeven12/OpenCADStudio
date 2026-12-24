@@ -195,6 +195,7 @@ ribbon-menu =
     .already-default = Lenta allaqaçon standart joylaşuvga mos
     .show-panel-titles = Panel sarlavhalarini körsatiş
     .center-ribbon = Lentani markazlaştiriş
+    .large-toolbar-buttons = Katta tugmalar
     .wheel-switches-tabs = Siçqonça ğildiragi bilan varaqalarni almaştiriş
     .show-menu-bar = Menyu satrini körsatiş
     .hide-menu-bar = Menyu satrini yaşiriş

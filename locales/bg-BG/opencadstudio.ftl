@@ -195,6 +195,7 @@ ribbon-menu =
     .already-default = Лентата вече съответства на оформлението по подразбиране
     .show-panel-titles = Показване на заглавията на панелите
     .center-ribbon = Центриране на лентата
+    .large-toolbar-buttons = Големи бутони
     .wheel-switches-tabs = Превключване на разделите с колелцето на мишката
     .show-menu-bar = Показване на лентата с менюта
     .hide-menu-bar = Скриване на лентата с менюта

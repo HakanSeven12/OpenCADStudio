@@ -195,6 +195,7 @@ ribbon-menu =
     .already-default = Dải băng đã khớp với bố cục mặc định
     .show-panel-titles = Hiện tiêu đề bảng
     .center-ribbon = Căn giữa dải băng
+    .large-toolbar-buttons = Nút lớn
     .wheel-switches-tabs = Chuyển thẻ bằng con lăn chuột
     .show-menu-bar = Hiện thanh menu
     .hide-menu-bar = Ẩn thanh menu

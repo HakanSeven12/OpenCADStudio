@@ -195,6 +195,7 @@ ribbon-menu =
     .already-default = Le ruban correspond déjà à la disposition par défaut
     .show-panel-titles = Afficher les titres des groupes de fonctions
     .center-ribbon = Centrer le ruban
+    .large-toolbar-buttons = Grands boutons
     .wheel-switches-tabs = Changer d'onglet avec la molette de la souris
     .show-menu-bar = Afficher la barre de menus
     .hide-menu-bar = Masquer la barre de menus

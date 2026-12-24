@@ -195,6 +195,7 @@ ribbon-menu =
     .already-default = रिबन पहले से डिफ़ॉल्ट लेआउट से मेल खाता है
     .show-panel-titles = पैनल शीर्षक दिखाएँ
     .center-ribbon = रिबन को बीच में रखें
+    .large-toolbar-buttons = बड़े बटन
     .wheel-switches-tabs = माउस व्हील से टैब बदलें
     .show-menu-bar = मेनू बार दिखाएँ
     .hide-menu-bar = मेनू बार छिपाएँ

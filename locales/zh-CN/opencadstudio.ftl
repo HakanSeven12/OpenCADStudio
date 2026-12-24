@@ -189,6 +189,7 @@ ribbon-menu =
     .already-default = 功能区已是默认布局
     .show-panel-titles = 显示面板标题
     .center-ribbon = 功能区居中
+    .large-toolbar-buttons = 大按钮
     .wheel-switches-tabs = 使用鼠标滚轮切换选项卡
     .show-menu-bar = 显示菜单栏
     .hide-menu-bar = 隐藏菜单栏

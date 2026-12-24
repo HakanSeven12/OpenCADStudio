@@ -197,6 +197,7 @@ ribbon-menu =
     .already-default = Pás karet již odpovídá výchozímu rozvržení
     .show-panel-titles = Zobrazit názvy panelů
     .center-ribbon = Vycentrovat pás karet
+    .large-toolbar-buttons = Velká tlačítka
     .wheel-switches-tabs = Přepínat karty kolečkem myši
     .show-menu-bar = Zobrazit řádek nabídek
     .hide-menu-bar = Skrýt řádek nabídek

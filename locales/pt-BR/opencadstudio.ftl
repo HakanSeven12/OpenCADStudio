@@ -195,6 +195,7 @@ ribbon-menu =
     .already-default = A faixa de opções já corresponde ao layout padrão
     .show-panel-titles = Mostrar títulos dos painéis
     .center-ribbon = Centralizar a faixa de opções
+    .large-toolbar-buttons = Botões grandes
     .wheel-switches-tabs = Alternar guias com a roda do mouse
     .show-menu-bar = Mostrar barra de menus
     .hide-menu-bar = Ocultar barra de menus

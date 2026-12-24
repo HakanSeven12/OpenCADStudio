@@ -195,6 +195,7 @@ ribbon-menu =
     .already-default = Wstążka ma już domyślny układ
     .show-panel-titles = Pokaż tytuły paneli
     .center-ribbon = Wyśrodkuj wstążkę
+    .large-toolbar-buttons = Duże przyciski
     .wheel-switches-tabs = Przełączaj karty kółkiem myszy
     .show-menu-bar = Pokaż pasek menu
     .hide-menu-bar = Ukryj pasek menu

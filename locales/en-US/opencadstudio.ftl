@@ -195,6 +195,7 @@ ribbon-menu =
     .already-default = The ribbon already matches the default layout
     .show-panel-titles = Show Panel Titles
     .center-ribbon = Center the Ribbon
+    .large-toolbar-buttons = Large Buttons
     .wheel-switches-tabs = Switch Tabs with the Mouse Wheel
     .show-menu-bar = Show Menu Bar
     .hide-menu-bar = Hide Menu Bar

@@ -195,6 +195,7 @@ ribbon-menu =
     .already-default = Valintanauha vastaa jo oletusasettelua
     .show-panel-titles = Näytä paneelien otsikot
     .center-ribbon = Keskitä valintanauha
+    .large-toolbar-buttons = Suuret painikkeet
     .wheel-switches-tabs = Vaihda välilehteä hiiren rullalla
     .show-menu-bar = Näytä valikkorivi
     .hide-menu-bar = Piilota valikkorivi

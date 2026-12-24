@@ -195,6 +195,7 @@ ribbon-menu =
     .already-default = ແຖບໂບກົງກັບການຈັດວາງເລີ່ມຕົ້ນແລ້ວ
     .show-panel-titles = ສະແດງຫົວຂໍ້ແຜງ
     .center-ribbon = ຈັດໂບໄວ້ກາງ
+    .large-toolbar-buttons = ປຸ່ມໃຫຍ່
     .wheel-switches-tabs = ສະຫຼັບແຖບດ້ວຍລໍ້ເມົາສ໌
     .show-menu-bar = ສະແດງແຖບເມນູ
     .hide-menu-bar = ເຊື່ອງແຖບເມນູ

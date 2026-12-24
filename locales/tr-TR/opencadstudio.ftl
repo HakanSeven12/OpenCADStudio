@@ -195,6 +195,7 @@ ribbon-menu =
     .already-default = Şerit zaten varsayılan düzende
     .show-panel-titles = Panel başlıklarını göster
     .center-ribbon = Şeridi ortala
+    .large-toolbar-buttons = Büyük düğmeler
     .wheel-switches-tabs = Sekmeleri fare tekerleğiyle değiştir
     .show-menu-bar = Menü çubuğunu göster
     .hide-menu-bar = Menü çubuğunu gizle

@@ -195,6 +195,7 @@ ribbon-menu =
     .already-default = 리본이 이미 기본 배치와 같습니다
     .show-panel-titles = 패널 제목 표시
     .center-ribbon = 리본 가운데 맞춤
+    .large-toolbar-buttons = 큰 버튼
     .wheel-switches-tabs = 마우스 휠로 탭 전환
     .show-menu-bar = 메뉴 막대 표시
     .hide-menu-bar = 메뉴 막대 숨기기

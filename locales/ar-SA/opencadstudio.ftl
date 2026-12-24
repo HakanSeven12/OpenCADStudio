@@ -195,6 +195,7 @@ ribbon-menu =
     .already-default = يطابق الشريط التخطيط الافتراضي بالفعل
     .show-panel-titles = إظهار عناوين اللوحات
     .center-ribbon = توسيط الشريط
+    .large-toolbar-buttons = أزرار كبيرة
     .wheel-switches-tabs = التنقل بين علامات التبويب بعجلة الماوس
     .show-menu-bar = إظهار شريط القوائم
     .hide-menu-bar = إخفاء شريط القوائم

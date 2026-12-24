@@ -195,6 +195,7 @@ ribbon-menu =
     .already-default = Η κορδέλα έχει ήδη την προεπιλεγμένη διάταξη
     .show-panel-titles = Εμφάνιση τίτλων πλαισίων
     .center-ribbon = Κεντράρισμα κορδέλας
+    .large-toolbar-buttons = Μεγάλα κουμπιά
     .wheel-switches-tabs = Εναλλαγή καρτελών με τον τροχό του ποντικιού
     .show-menu-bar = Εμφάνιση γραμμής μενού
     .hide-menu-bar = Απόκρυψη γραμμής μενού

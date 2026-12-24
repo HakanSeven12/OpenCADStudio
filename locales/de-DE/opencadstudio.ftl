@@ -195,6 +195,7 @@ ribbon-menu =
     .already-default = Die Multifunktionsleiste entspricht bereits dem Standardlayout
     .show-panel-titles = Gruppentitel anzeigen
     .center-ribbon = Menüband zentrieren
+    .large-toolbar-buttons = Große Schaltflächen
     .wheel-switches-tabs = Registerkarten mit dem Mausrad wechseln
     .show-menu-bar = Menüleiste anzeigen
     .hide-menu-bar = Menüleiste ausblenden

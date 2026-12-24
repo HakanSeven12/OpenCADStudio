@@ -189,6 +189,7 @@ ribbon-menu =
     .already-default = A szalag már az alapértelmezett elrendezést mutatja
     .show-panel-titles = Panelcímek megjelenítése
     .center-ribbon = Menüszalag középre igazítása
+    .large-toolbar-buttons = Nagy gombok
     .wheel-switches-tabs = Lapváltás az egér görgőjével
     .show-menu-bar = Menüsor megjelenítése
     .hide-menu-bar = Menüsor elrejtése

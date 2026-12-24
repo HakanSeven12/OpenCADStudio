@@ -195,6 +195,7 @@ ribbon-menu =
     .already-default = Лента уже соответствует расположению по умолчанию
     .show-panel-titles = Показывать заголовки панелей
     .center-ribbon = Центрировать ленту
+    .large-toolbar-buttons = Крупные кнопки
     .wheel-switches-tabs = Переключать вкладки колесом мыши
     .show-menu-bar = Показать строку меню
     .hide-menu-bar = Скрыть строку меню

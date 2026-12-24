@@ -195,6 +195,7 @@ ribbon-menu =
     .already-default = La cinta de opciones ya coincide con la disposición por defecto
     .show-panel-titles = Mostrar títulos de grupo
     .center-ribbon = Centrar la cinta de opciones
+    .large-toolbar-buttons = Botones grandes
     .wheel-switches-tabs = Cambiar de ficha con la rueda del ratón
     .show-menu-bar = Mostrar barra de menús
     .hide-menu-bar = Ocultar barra de menús

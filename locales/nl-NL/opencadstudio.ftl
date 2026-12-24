@@ -195,6 +195,7 @@ ribbon-menu =
     .already-default = Het lint komt al overeen met de standaardindeling
     .show-panel-titles = Paneeltitels tonen
     .center-ribbon = Lint centreren
+    .large-toolbar-buttons = Grote knoppen
     .wheel-switches-tabs = Tabbladen wisselen met het muiswiel
     .show-menu-bar = Menubalk tonen
     .hide-menu-bar = Menubalk verbergen

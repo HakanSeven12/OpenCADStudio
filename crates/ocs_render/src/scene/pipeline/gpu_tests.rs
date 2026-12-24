@@ -577,7 +577,7 @@ fn bounded_gpu_uploads_preserve_geometry_and_instancing() {
     let first = source(triangles);
     let mut second = first.clone();
     second.instance_handle = Some(Handle::new(102));
-    let (mesh, total) = mesh_gpu::build_mesh_batch(&device, &queue, &[first, second]);
+    let (mesh, total) = mesh_gpu::build_mesh_batch(&device, &queue, &[first, second], &Default::default());
     assert!(mesh.len() > 1);
     assert_eq!(total, (triangles * 2) as u64);
     assert_eq!(
@@ -618,7 +618,7 @@ fn bounded_gpu_uploads_preserve_geometry_and_instancing() {
     for (index, set) in repeated.iter_mut().enumerate() {
         set.instance_handle = Some(Handle::new(1000 + index as u64));
     }
-    let (mut mesh, total) = mesh_gpu::build_mesh_batch(&device, &queue, &repeated);
+    let (mut mesh, total) = mesh_gpu::build_mesh_batch(&device, &queue, &repeated, &Default::default());
     assert_eq!(mesh.len(), 2);
     assert_eq!(total, instance_count as u64);
     assert_eq!(mesh[0].vertex_buffer, mesh[1].vertex_buffer);
@@ -725,7 +725,7 @@ fn instances_of_a_solid_draw_its_coarser_levels_when_they_are_small() {
         })
         .collect();
 
-    let (chunks, total) = mesh_gpu::build_mesh_batch(&device, &queue, &placements);
+    let (chunks, total) = mesh_gpu::build_mesh_batch(&device, &queue, &placements, &Default::default());
     assert_eq!(total, (full / 3 * 400) as u64);
     assert_eq!(chunks.len(), 1, "one chunk of 400 instances");
     let chunk = &chunks[0];

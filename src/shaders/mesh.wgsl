@@ -141,6 +141,8 @@ struct EdgeVertexIn {
     @location(0) position:     vec3<f32>,
     @location(2) color:        vec4<f32>,
     @location(3) position_low: vec3<f32>,
+    // The mesh's place in the draw order.
+    @location(6) order: f32,
 };
 
 struct EdgeVertexOut {
@@ -264,7 +266,15 @@ fn vs_edge(
     var out: EdgeVertexOut;
     let instance = mesh_instance(i);
     let rel = relative_position(v.position, v.position_low, instance);
-    out.clip_pos = beneath_if_backdrop(u.view_rot * vec4<f32>(rel, 1.0), instance);
+    out.clip_pos = u.view_rot * vec4<f32>(rel, 1.0);
+    // A wireframe lays the edges in the draw order like any other line, the
+    // 3-D one in the share of it that it keeps; elsewhere their true depth
+    // keeps them on their faces.
+    if is_wireframe() {
+        out.clip_pos = apply_draw_order(out.clip_pos, v.order + instance.translation_low.w);
+    } else {
+        out.clip_pos = beneath_if_backdrop(out.clip_pos, instance);
+    }
     out.color = v.color;
     return out;
 }

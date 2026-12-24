@@ -1,6 +1,7 @@
 // GPU buffers for triangle meshes.
 
 use crate::scene::model::mesh_model::{MeshLodSet, MeshModel};
+use crate::scene::slot_table::DrawDepthMap;
 use iced::wgpu;
 
 // ── Vertex layout ─────────────────────────────────────────────────────────
@@ -84,6 +85,11 @@ impl MeshVertex {
                 shader_location: 3,
                 format: wgpu::VertexFormat::Float32x3,
             },
+            wgpu::VertexAttribute {
+                offset: std::mem::offset_of!(MeshEdgeVertex, order) as u64,
+                shader_location: 6,
+                format: wgpu::VertexFormat::Float32,
+            },
         ];
         wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<MeshEdgeVertex>() as u64,
@@ -134,6 +140,28 @@ pub struct MeshEdgeVertex {
     pub position: [f32; 3],
     pub color: [f32; 4],
     pub position_low: [f32; 3],
+    /// The mesh's place in the draw order, by which a wireframe draws its
+    /// edges. An instance adds its own
+    /// ([`MeshInstanceGpu::translation_low`]).
+    pub order: f32,
+}
+
+/// One end of a triangle edge drawn as a line.
+#[derive(Copy, Clone)]
+struct WireEnd {
+    vertex: u32,
+    order: f32,
+}
+
+fn triangle_edges([a, b, c]: [u32; 3], order: f32) -> [WireEnd; 6] {
+    [a, b, b, c, c, a].map(|vertex| WireEnd { vertex, order })
+}
+
+/// Where the object of `set` lies in the draw order (`Scene::solid_draw_order`).
+pub fn order_of(set: &MeshLodSet, orders: &DrawDepthMap) -> f32 {
+    set.entity_handle()
+        .and_then(|handle| orders.get(&handle.value()))
+        .map_or(0.0, |[order, _]| *order)
 }
 
 #[repr(C)]
@@ -213,6 +241,8 @@ pub struct MeshInstanceGpu {
     pub model_row_0: [f32; 4],
     pub model_row_1: [f32; 4],
     pub model_row_2: [f32; 4],
+    /// The fourth value is the instance's place in the draw order, with
+    /// [`BACKDROP`] added for a mesh that lies beneath the drawing.
     pub translation_low: [f32; 4],
     pub normal_row_0: [f32; 4],
     pub normal_row_1: [f32; 4],
@@ -239,7 +269,7 @@ impl MeshInstanceGpu {
         }
     }
 
-    fn from_transform(transform: document::types::Transform) -> Self {
+    fn from_transform(transform: document::types::Transform, order: f32) -> Self {
         let m = transform.matrix.m;
         let translation = [m[0][3], m[1][3], m[2][3]];
         let translation_high = [
@@ -279,7 +309,7 @@ impl MeshInstanceGpu {
                 (translation[0] - translation_high[0] as f64) as f32,
                 (translation[1] - translation_high[1] as f64) as f32,
                 (translation[2] - translation_high[2] as f64) as f32,
-                0.0,
+                order,
             ],
             normal_row_0: [n[0] as f32, n[3] as f32, n[6] as f32, 0.0],
             normal_row_1: [n[1] as f32, n[4] as f32, n[7] as f32, 0.0],
@@ -440,7 +470,7 @@ fn make_chunk(
     verts: &[MeshVertex],
     indices: &[u32],
     transp_indices: &[u32],
-    wire_indices: &[u32],
+    wire_indices: &[WireEnd],
     edge_verts: &[MeshEdgeVertex],
     highlight_ranges: &[MeshBatchRange],
     instances: &[MeshInstanceGpu],
@@ -520,8 +550,10 @@ fn make_chunk(
     };
     let mut wire_vertices = Vec::with_capacity(wire_indices.len());
     for line in wire_indices.chunks_exact(2) {
-        let (Some(start), Some(end)) = (verts.get(line[0] as usize), verts.get(line[1] as usize))
-        else {
+        let (Some(start), Some(end)) = (
+            verts.get(line[0].vertex as usize),
+            verts.get(line[1].vertex as usize),
+        ) else {
             continue;
         };
         for vertex in [start, end] {
@@ -529,6 +561,7 @@ fn make_chunk(
                 position: vertex.position,
                 color: face_color,
                 position_low: vertex.position_low,
+                order: line[0].order,
             });
         }
     }
@@ -1667,6 +1700,7 @@ fn build_instanced_chunks(
     stubs: &MeshBatchStubs,
     buffers: &mut InstancedBufferCache,
     parts: &[MeshBatchPart<'_>],
+    orders: &DrawDepthMap,
     profile_enabled: bool,
 ) -> Option<(Vec<MeshBatchChunk>, u64, InstancedBuildProfile)> {
     let started = profile_enabled.then(iced::time::Instant::now);
@@ -1790,6 +1824,7 @@ fn build_instanced_chunks(
                     .get(index)
                     .copied()
                     .unwrap_or([0.0; 3]),
+                order: 0.0,
             })
             .collect()
     } else {
@@ -1800,14 +1835,7 @@ fn build_instanced_chunks(
     if first.include_edges && !has_feature_edges && !from_brep && !split_geometry {
         wire_indices.reserve(first.indices.len() * 2);
         for triangle in first.indices.chunks_exact(3) {
-            wire_indices.extend_from_slice(&[
-                triangle[0],
-                triangle[1],
-                triangle[1],
-                triangle[2],
-                triangle[2],
-                triangle[0],
-            ]);
+            wire_indices.extend(triangle_edges([triangle[0], triangle[1], triangle[2]], 0.0));
         }
     }
     let edges_at = profile_enabled.then(iced::time::Instant::now);
@@ -1839,8 +1867,8 @@ fn build_instanced_chunks(
     for part in parts {
         let transform = part.set.instance_transform?;
         let instance_start = instances.len() as u32;
-        let mut instance = MeshInstanceGpu::from_transform(transform);
-        instance.translation_low[3] = backdrop_order(part.set.backdrop);
+        let mut instance = MeshInstanceGpu::from_transform(transform, order_of(part.set, orders));
+        instance.translation_low[3] += backdrop_order(part.set.backdrop);
         instances.push(instance);
         let own = [
             part.set.world_aabb[0],
@@ -1901,7 +1929,7 @@ fn build_instanced_chunks(
                 let wire_indices: Vec<_> = if needs_wire_vertices {
                     indices
                         .chunks_exact(3)
-                        .flat_map(|t| [t[0], t[1], t[1], t[2], t[2], t[0]])
+                        .flat_map(|t| triangle_edges([t[0], t[1], t[2]], 0.0))
                         .collect()
                 } else {
                     Vec::new()
@@ -2284,8 +2312,9 @@ pub fn build_mesh_batch(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     sets: &[MeshLodSet],
+    orders: &DrawDepthMap,
 ) -> (Vec<MeshBatchChunk>, u64) {
-    build_mesh_batch_filtered(device, queue, sets, None)
+    build_mesh_batch_filtered(device, queue, sets, None, orders)
 }
 
 pub fn build_mesh_batch_filtered(
@@ -2293,6 +2322,7 @@ pub fn build_mesh_batch_filtered(
     queue: &wgpu::Queue,
     sets: &[MeshLodSet],
     handles: Option<&rustc_hash::FxHashSet<document::Handle>>,
+    orders: &DrawDepthMap,
 ) -> (Vec<MeshBatchChunk>, u64) {
     let perf_started = crate::perf::enabled().then(iced::time::Instant::now);
     // Derive the caps from the real device limit and vertex size. The previous
@@ -2309,7 +2339,7 @@ pub fn build_mesh_batch_filtered(
     let mut verts: Vec<MeshVertex> = Vec::new();
     let mut indices: Vec<u32> = Vec::new();
     let mut transp_indices: Vec<u32> = Vec::new();
-    let mut wire_indices: Vec<u32> = Vec::new();
+    let mut wire_indices: Vec<WireEnd> = Vec::new();
     let mut edge_verts: Vec<MeshEdgeVertex> = Vec::new();
     let mut highlight_ranges: Vec<MeshBatchRange> = Vec::new();
     let mut chunk_handles: rustc_hash::FxHashSet<document::Handle> =
@@ -2651,6 +2681,7 @@ pub fn build_mesh_batch_filtered(
         let uv_mesh = part.uv_mesh;
         let local_bounds = mesh_bounds(uv_mesh);
         let model_bounds = mesh_bounds(mesh);
+        let order = order_of(set, orders);
         let edge_base = set.edge_color.unwrap_or(part.display_color);
         let edge_color = set
             .visual_style
@@ -2773,6 +2804,7 @@ pub fn build_mesh_batch_filtered(
                         position: set.edge_verts[i],
                         color: own.unwrap_or(edge_color),
                         position_low: set.edge_verts_low.get(i).copied().unwrap_or([0.0; 3]),
+                        order,
                     });
                 }
                 edge_start += take;
@@ -2874,7 +2906,7 @@ pub fn build_mesh_batch_filtered(
                         si.extend_from_slice(&[b, b + 1, b + 2]);
                     }
                     if part.include_edges && triangle_wire {
-                        swi.extend_from_slice(&[b, b + 1, b + 1, b + 2, b + 2, b]);
+                        swi.extend(triangle_edges([b, b + 1, b + 2], order));
                     }
                 }
                 // The whole mesh shares one colour, so a sub-chunk is entirely
@@ -3022,8 +3054,8 @@ pub fn build_mesh_batch_filtered(
         }
         if part.include_edges && triangle_wire {
             for tri in part.indices.chunks_exact(3) {
-                let (a, b, c) = (base + tri[0], base + tri[1], base + tri[2]);
-                wire_indices.extend_from_slice(&[a, b, b, c, c, a]);
+                let corners = [base + tri[0], base + tri[1], base + tri[2]];
+                wire_indices.extend(triangle_edges(corners, order));
             }
         }
     }
@@ -3062,6 +3094,7 @@ pub fn build_mesh_batch_filtered(
             &stubs,
             &mut instanced_buffers,
             parts,
+            orders,
             perf_started.is_some(),
         ) {
             total_tris += triangles;

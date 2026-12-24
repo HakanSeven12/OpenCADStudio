@@ -30,6 +30,31 @@ fn beneath_the_drawing(clip: vec4<f32>) -> vec4<f32> {
     return vec4<f32>(clip.xy, clip.w - (clip.w - clip.z) / 16.0, clip.w);
 }
 
+fn is_wireframe_2d() -> bool {
+    return abs(draw_order_share.y - 1.0) < 0.5;
+}
+
+fn is_wireframe_3d() -> bool {
+    return draw_order_share.x < 1.0;
+}
+
+// A wireframe has no faces, so no edge of a mesh has to stay on one.
+fn is_wireframe() -> bool {
+    return is_wireframe_2d() || is_wireframe_3d();
+}
+
+// The place in the depth range of what the order alone sorts. Only for what is
+// inside the clip volume, so what the view clips stays clipped. Orders run from
+// 0 to 2 (`Scene::draw_depth_map`), and a drawing read from a file spreads a
+// block's members over all of it: the whole range maps into the depth, or
+// everything past 1 would tie.
+fn by_order_alone(clip: vec4<f32>, order: f32) -> vec4<f32> {
+    if clip.z < 0.0 || clip.z > clip.w {
+        return clip;
+    }
+    return vec4<f32>(clip.xy, clip.w * (0.5 - 0.225 * clamp(order, -2.0, 2.0)), clip.w);
+}
+
 fn apply_draw_order(clip: vec4<f32>, order: f32) -> vec4<f32> {
     // An instance hidden in place carries a depth no entity ever has: send it
     // outside the clip volume so it draws nothing until it is written back.
@@ -37,7 +62,14 @@ fn apply_draw_order(clip: vec4<f32>, order: f32) -> vec4<f32> {
         return vec4<f32>(2.0, 2.0, 2.0, 1.0);
     }
     if backdrop(order) {
-        return beneath_the_drawing(in_draw_order(clip, order - BACKDROP));
+        let own = order - BACKDROP;
+        // A 3-D wireframe has no faces to tell heights apart: seen from above
+        // the order sorts the ground, as on paper, or the bare net of a terrain
+        // would lie over the photo drawn on it.
+        if is_wireframe_3d() && draw_order_share.y > 1.5 {
+            return beneath_the_drawing(by_order_alone(clip, own));
+        }
+        return beneath_the_drawing(in_draw_order(clip, own));
     }
     return in_draw_order(clip, order);
 }
@@ -53,14 +85,10 @@ fn in_draw_order(clip: vec4<f32>, order: f32) -> vec4<f32> {
         return vec4<f32>(clip.xy, clip.w * (1.0 - 1.0e-6), clip.w);
     }
     let kept = order * draw_order_share.x;
-    // The 2-D wireframe (`draw_order_share.y` is 1) sets the depth by the order
-    // alone: what is drawn later lies over what is drawn before it, whatever
-    // their heights. Only inside the clip volume, so what the view clips
-    // stays clipped. Orders run from 0 to 2 (`Scene::draw_depth_map`), and a
-    // drawing read from a file spreads a block's members over all of it: the
-    // whole range maps into the depth, or everything past 1 would tie.
-    if abs(draw_order_share.y - 1.0) < 0.5 && clip.z >= 0.0 && clip.z <= clip.w {
-        return vec4<f32>(clip.xy, clip.w * (0.5 - 0.225 * clamp(kept, -2.0, 2.0)), clip.w);
+    // The 2-D wireframe sets the depth by the order alone: what is drawn later
+    // lies over what is drawn before it, whatever their heights.
+    if is_wireframe_2d() && clip.z >= 0.0 && clip.z <= clip.w {
+        return by_order_alone(clip, kept);
     }
     let room = 0.5 * max(0.0, min(clip.z, clip.w - clip.z));
     let scale = min(0.02 * max(clip.w, 0.0), room / (1.0 + abs(kept)));

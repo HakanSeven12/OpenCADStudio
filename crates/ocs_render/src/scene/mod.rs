@@ -2415,10 +2415,28 @@ fn draw_depth_home<V>(blocks: &HashMap<Handle, Vec<V>>, model: Handle) -> Handle
         .map_or(model, |(block, _)| *block)
 }
 
+/// Objects drawn at their true depth instead of their place in the order.
+fn keeps_true_depth(entity: &EntityType) -> bool {
+    matches!(
+        entity,
+        EntityType::Solid3D(_)
+            | EntityType::Region(_)
+            | EntityType::Body(_)
+            | EntityType::Surface(_)
+            | EntityType::Mesh(_)
+            | EntityType::PolygonMesh(_)
+            | EntityType::PolyfaceMesh(_)
+    )
+}
+
 #[derive(Clone)]
 pub struct DrawDepthCache {
     epoch: u64,
     depths: Arc<crate::scene::slot_table::DrawDepthMap>,
+    /// The same for the objects that keep their true depth
+    /// ([`keeps_true_depth`]) and the block references that can hold them:
+    /// only the wireframes go by it.
+    solids: Arc<crate::scene::slot_table::DrawDepthMap>,
     /// Per-block stable order labels, including deleted tombstones retained for
     /// symmetric Undo/Redo.
     blocks: HashMap<Handle, Vec<DrawDepthEntry>>,
@@ -8663,11 +8681,27 @@ impl Scene {
         (paper, model_wires)
     }
 
+    /// Where each wire lies in the order of a plot. The edges of a solid or
+    /// mesh take the place of their object, as in the 2-D wireframe; with its
+    /// faces filled the object keeps to the order its faces were sorted in.
     pub fn plot_wire_depths(&self, wires: &[WireModel]) -> Vec<f32> {
         let depths = self.draw_depth_map();
+        let solids = self.solid_draw_order();
+        let filled: HashSet<&str> = wires
+            .iter()
+            .filter(|wire| !wire.fill_tris.is_empty())
+            .map(|wire| &*wire.name)
+            .collect();
+        let in_order = |wire: &WireModel| {
+            Self::handle_from_wire_name(&wire.name)
+                .is_some_and(|handle| depths.contains_key(&handle.value()))
+        };
         wires
             .iter()
-            .map(|wire| pipeline::wire_gpu::wire_draw_depth(wire, depths.as_ref()))
+            .map(|wire| {
+                let by = if in_order(wire) || filled.contains(&*wire.name) { &depths } else { &solids };
+                pipeline::wire_gpu::wire_draw_depth(wire, by.as_ref())
+            })
             .collect()
     }
 
@@ -8741,6 +8775,8 @@ impl Scene {
 
                 let mut depths = std::mem::take(&mut cache.depths);
                 let map = Arc::make_mut(&mut depths);
+                let mut solids_in_order = std::mem::take(&mut cache.solids);
+                let solids = Arc::make_mut(&mut solids_in_order);
                 let ms = self.model_space_block_handle();
                 let mut incremental_ok = true;
                 let mut prints = self.epochs.draw_depth_prints.get();
@@ -8775,6 +8811,7 @@ impl Scene {
                     match kind {
                         ChangeKind::Modified => {}
                         ChangeKind::Removed => {
+                            solids.remove(&handle.value());
                             if let Some(old) = map.remove(&handle.value()) {
                                 let block = draw_depth_owner(&cache, handle.value()).unwrap_or(ms);
                                 account(&mut prints, block, draw_depth_entry_print(handle.value(), old), false);
@@ -8784,18 +8821,8 @@ impl Scene {
                             let Some(entity) = self.session.document.get_entity(handle) else {
                                 continue;
                             };
-                            if matches!(
-                                entity,
-                                EntityType::Solid3D(_)
-                                    | EntityType::Region(_)
-                                    | EntityType::Body(_)
-                                    | EntityType::Surface(_)
-                                    | EntityType::Mesh(_)
-                                    | EntityType::PolygonMesh(_)
-                                    | EntityType::PolyfaceMesh(_)
-                            ) {
-                                continue;
-                            }
+                            let solid = keeps_true_depth(entity);
+                            let block_reference = matches!(entity, EntityType::Insert(_));
                             let common = entity.common();
                             let block = if common.owner_handle.is_null() {
                                 ms
@@ -8818,7 +8845,13 @@ impl Scene {
                                     incremental_ok = false;
                                     break;
                                 };
-                                set_depth(map, &mut prints, block, value, entry.depth());
+                                let depth = entry.depth();
+                                if solid || block_reference {
+                                    solids.insert(value, depth);
+                                }
+                                if !solid {
+                                    set_depth(map, &mut prints, block, value, depth);
+                                }
                                 continue;
                             }
                             // A newly allocated handle cannot already have a
@@ -8853,7 +8886,13 @@ impl Scene {
                             if block != cache.home {
                                 cache.owners.insert(value, block);
                             }
-                            set_depth(map, &mut prints, block, value, draw_depth_value(label, half_label));
+                            let depth = draw_depth_value(label, half_label);
+                            if solid || block_reference {
+                                solids.insert(value, depth);
+                            }
+                            if !solid {
+                                set_depth(map, &mut prints, block, value, depth);
+                            }
                         }
                     }
                 }
@@ -8868,6 +8907,7 @@ impl Scene {
                     }
                     self.epochs.draw_depth_prints.set(prints);
                     cache.depths = depths;
+                    cache.solids = solids_in_order;
                     cache.epoch = self.epochs.geometry_epoch;
                     let arc = Arc::clone(&cache.depths);
                     *self.caches.draw_depth_cache.borrow_mut() = Some(cache);
@@ -8903,21 +8943,16 @@ impl Scene {
         let ms = self.model_space_block_handle();
         // Group entities by owning block, carrying each entity's effective key.
         let mut by_block: HashMap<Handle, Vec<(u64, u64)>> = HashMap::default();
+        // 3D meshes keep real geometric depth — their place in the order goes
+        // in a map of its own, so 3D occlusion is never flattened.
+        let mut true_depth: HashSet<u64> = HashSet::default();
+        let mut block_references: HashSet<u64> = HashSet::default();
         for e in self.session.document.entities() {
             let c = e.common();
-            // 3D meshes keep real geometric depth — exclude them from
-            // draw-order biasing so 3D occlusion is never flattened.
-            if matches!(
-                e,
-                EntityType::Solid3D(_)
-                    | EntityType::Region(_)
-                    | EntityType::Body(_)
-                    | EntityType::Surface(_)
-                    | EntityType::Mesh(_)
-                    | EntityType::PolygonMesh(_)
-                    | EntityType::PolyfaceMesh(_)
-            ) {
-                continue;
+            if keeps_true_depth(e) {
+                true_depth.insert(c.handle.value());
+            } else if matches!(e, EntityType::Insert(_)) {
+                block_references.insert(c.handle.value());
             }
             let block = if c.owner_handle.is_null() {
                 ms
@@ -8935,6 +8970,7 @@ impl Scene {
         let total_entries: usize = by_block.values().map(Vec::len).sum();
         let mut depth_map: crate::scene::slot_table::DrawDepthMap =
             slot_table::DrawDepthMap::with_capacity(total_entries);
+        let mut solids = slot_table::DrawDepthMap::new();
         let mut owners = slot_table::DrawDepthOwners::new();
         let mut keys = slot_table::DrawDepthKeys::new();
         let mut blocks: HashMap<Handle, Vec<DrawDepthEntry>> =
@@ -8947,7 +8983,14 @@ impl Scene {
             }
             let entries = seed_draw_depth_entries(order);
             for entry in &entries {
-                depth_map.insert(entry.handle, entry.depth());
+                let depth = entry.depth();
+                let solid = true_depth.contains(&entry.handle);
+                if solid || block_references.contains(&entry.handle) {
+                    solids.insert(entry.handle, depth);
+                }
+                if !solid {
+                    depth_map.insert(entry.handle, depth);
+                }
                 if block != home {
                     owners.insert(entry.handle, block);
                 }
@@ -8994,6 +9037,7 @@ impl Scene {
         *self.caches.draw_depth_cache.borrow_mut() = Some(DrawDepthCache {
             epoch: self.epochs.geometry_epoch,
             depths: Arc::clone(&arc),
+            solids: Arc::new(solids),
             blocks,
             owners,
             keys,
@@ -9007,6 +9051,14 @@ impl Scene {
             );
         }
         arc
+    }
+
+    /// Where the meshes, the solids and the block references lie in the same
+    /// order as [`Self::draw_depth_map`].
+    pub(in crate::scene) fn solid_draw_order(&self) -> Arc<slot_table::DrawDepthMap> {
+        self.draw_depth_map();
+        let cache = self.caches.draw_depth_cache.borrow();
+        cache.as_ref().map(|cache| Arc::clone(&cache.solids)).unwrap_or_default()
     }
 
     #[cfg(any(test, feature = "test-hooks"))]

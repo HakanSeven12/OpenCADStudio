@@ -13879,6 +13879,7 @@ quick-profile =
     .new-section = Yeni Kesit
     .empty = Boyunca yüzeyleri görmek için QUICKPROFILE ile bir çizgi ya da iki nokta seçin.
     .one-in = 1/x
+    .grades-as = Grades shown as
     .exaggeration = Düşey abartma
     .min-length = En kısa eğim parçası
     .not-crossed = (kesişmiyor)

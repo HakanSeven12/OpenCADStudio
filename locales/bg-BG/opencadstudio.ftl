@@ -13967,6 +13967,7 @@ quick-profile =
     .new-section = Нов разрез
     .empty = Изберете линия или две точки с QUICKPROFILE, за да видите повърхнините по нея.
     .one-in = 1 към x
+    .grades-as = Grades shown as
     .exaggeration = Вертикално преувеличение
     .min-length = Най-къс участък с наклон
     .not-crossed = (не се пресича)

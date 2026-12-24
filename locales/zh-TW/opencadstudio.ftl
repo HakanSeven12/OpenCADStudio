@@ -13952,6 +13952,7 @@ quick-profile =
     .new-section = 新增剖面
     .empty = 使用 QUICKPROFILE 選取一條線或兩點，以檢視沿線的曲面。
     .one-in = 1:x
+    .grades-as = Grades shown as
     .exaggeration = 垂直誇張
     .min-length = 最短坡度段
     .not-crossed = （未相交）

@@ -12,15 +12,18 @@ The Quick Profile pallet opens (it can float or dock) with the section, chainage
 Every section opens in a new tab, like a web browser: running QUICKPROFILE again or **New Section** adds `pview2`, `pview3` ... The tabs show along the top of the pallet once there are two. Click a name to bring it to the front, × to close it; closing the last one closes the pallet. Each tab keeps its own section, zoom, exaggeration, ticked surfaces, A / B and measurements. The yellow line on the plan is the one of the tab in front. Tabs belong to the drawing they were taken in.
 
 ## The pallet
+Along the top: **New Section**, the paper (**A4** / **A3**) and **PDF** / **JPG**. Under them two bars, **Settings** and **Surfaces**, both closed at first; click a bar to open or close it. Closed, they leave their height to the chart.
+
 | Part | What it does |
 |---|---|
-| **Surfaces** | Closed at first; click the bar to open the list. The numbers are the surfaces the line crosses and all of them. Every TIN and grid surface of the drawing; the tick shows or hides one. A surface the line misses is marked *(not crossed)* and comes after the others. A long list scrolls. |
-| **A** / **B** | Pick the two surfaces whose height difference (A − B) is read under the cursor. A also gets the grades. |
-| **%** / **1 in x** | How grades are written. |
+| **New Section** | Runs QUICKPROFILE again. |
+| **Settings** | Closed at first. The bar gives the vertical exaggeration in force (×5). While the point clouds are ticked, the line under the bar says what was found, open or closed. |
+| Grades shown as **%** / **1 in x** | How grades are written. |
 | Vertical exaggeration | How much the heights are stretched (1 to 100). Ctrl + wheel over the chart changes it too. |
 | Shortest graded piece | Pieces shorter than this (metres) are joined to the next for the grade. |
 | **Point clouds** | Off at first. Ticked, the points of the attached point clouds near the line are shown, and the **Slice thickness** box appears beside it (see below). |
-| **New Section** | Runs QUICKPROFILE again. |
+| **Surfaces** | Closed at first. The numbers are the surfaces the line crosses and all of them. Every TIN and grid surface of the drawing; the tick shows or hides one. A surface the line misses is marked *(not crossed)* and comes after the others. A long list scrolls. |
+| **A** / **B** | Pick the two surfaces whose height difference (A − B) is read under the cursor. A also gets the grades. |
 
 Lines the section crosses are marked with a tick and their name or code: feature lines and survey figures by name, surface breaklines by their definition's name, lines and polylines by their layer. A 3D line shows its height where it is crossed.
 
@@ -32,8 +35,8 @@ Tick **Point clouds** to show the points of every attached point cloud within a 
 - **Slice thickness** is the whole width of the slice, in drawing units, half of it each side of the line, measured level and square to the line. It starts at 0.2 m.
 - At a bend, a point belongs to the nearest part of the line and is shown once; round the outside of the bend the slice is round and those points take the bend's chainage. At the two ends of the line the slice stops square: points past either end are not shown.
 - The cloud is placed, cropped and coloured as the drawing shows it; scans turned off stay out. The points are read from the cloud's file, all of them, not the thinned set the screen shows.
-- Reading and cutting run in the background and the pallet stays usable. A new thickness, a new line or a closed tab stops a cut under way. The line under the box says what was found: the number of points, *No point cloud crosses this line*, *The drawing has no point cloud*, or a cloud whose file could not be read.
-- The chart draws at most 200,000 points. A slice holding more is drawn with points evenly spread through it, and the line under the box says how many of how many are drawn.
+- Reading and cutting run in the background and the pallet stays usable. A new thickness, a new line or a closed tab stops a cut under way. The line under the Settings bar says what was found: the number of points, *No point cloud crosses this line*, *The drawing has no point cloud*, or a cloud whose file could not be read.
+- The chart draws at most 200,000 points. A slice holding more is drawn with points evenly spread through it, and the line under the Settings bar says how many of how many are drawn.
 - Each tab keeps its own tick and thickness; a new tab starts with the last ones used.
 - Measuring snaps to the points too, and the page printed shows them.
 

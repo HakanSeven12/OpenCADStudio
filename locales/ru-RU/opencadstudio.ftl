@@ -13972,6 +13972,7 @@ quick-profile =
     .new-section = Новый разрез
     .empty = Выберите линию или две точки командой QUICKPROFILE, чтобы увидеть поверхности вдоль неё.
     .one-in = 1 к x
+    .grades-as = Grades shown as
     .exaggeration = Вертикальное искажение
     .min-length = Кратчайший участок уклона
     .not-crossed = (не пересекается)

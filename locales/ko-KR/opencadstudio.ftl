@@ -13956,6 +13956,7 @@ quick-profile =
     .new-section = 새 단면
     .empty = QUICKPROFILE로 선 또는 두 점을 선택하면 그 선을 따라 지표면이 표시됩니다.
     .one-in = 1:x
+    .grades-as = Grades shown as
     .exaggeration = 수직 과장
     .min-length = 가장 짧은 경사 구간
     .not-crossed = (교차 안 됨)

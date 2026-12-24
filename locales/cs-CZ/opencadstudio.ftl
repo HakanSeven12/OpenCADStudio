@@ -13974,6 +13974,7 @@ quick-profile =
     .new-section = Nový řez
     .empty = Vyberte čáru nebo dva body příkazem QUICKPROFILE a zobrazte povrchy podél ní.
     .one-in = 1 ku x
+    .grades-as = Grades shown as
     .exaggeration = Převýšení
     .min-length = Nejkratší úsek se sklonem
     .not-crossed = (neprotnuto)

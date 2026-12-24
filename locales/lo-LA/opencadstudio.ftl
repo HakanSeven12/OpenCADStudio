@@ -13958,6 +13958,7 @@ quick-profile =
     .new-section = ພາກຕັດໃໝ່
     .empty = ເລືອກເສັ້ນ ຫຼື ສອງຈຸດດ້ວຍ QUICKPROFILE ເພື່ອເບິ່ງພື້ນຜິວຕາມມັນ.
     .one-in = 1 ໃນ x
+    .grades-as = Grades shown as
     .exaggeration = ການຂະຫຍາຍແນວຕັ້ງ
     .min-length = ສ່ວນຄວາມຊັນທີ່ສັ້ນທີ່ສຸດ
     .not-crossed = (ບໍ່ຕັດຜ່ານ)

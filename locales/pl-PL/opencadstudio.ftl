@@ -13969,6 +13969,7 @@ quick-profile =
     .new-section = Nowy przekrój
     .empty = Wybierz linię lub dwa punkty poleceniem QUICKPROFILE, aby zobaczyć powierzchnie wzdłuż niej.
     .one-in = 1 na x
+    .grades-as = Grades shown as
     .exaggeration = Przewyższenie pionowe
     .min-length = Najkrótszy odcinek spadku
     .not-crossed = (nie przecina)

@@ -13965,6 +13965,7 @@ quick-profile =
     .new-section = Nieuwe doorsnede
     .empty = Kies met QUICKPROFILE een lijn of twee punten om de oppervlakken erlangs te zien.
     .one-in = 1 op x
+    .grades-as = Grades shown as
     .exaggeration = Verticale overdrijving
     .min-length = Kortste hellingsdeel
     .not-crossed = (niet gekruist)

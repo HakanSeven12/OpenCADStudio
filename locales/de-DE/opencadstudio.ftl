@@ -13965,6 +13965,7 @@ quick-profile =
     .new-section = Neuer Schnitt
     .empty = Wählen Sie mit QUICKPROFILE eine Linie oder zwei Punkte, um die DGMs entlang dieser Linie zu sehen.
     .one-in = 1 zu x
+    .grades-as = Grades shown as
     .exaggeration = Vertikale Überhöhung
     .min-length = Kürzester Neigungsabschnitt
     .not-crossed = (nicht geschnitten)

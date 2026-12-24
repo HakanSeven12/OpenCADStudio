@@ -13966,6 +13966,7 @@ quick-profile =
     .new-section = Yangi kesim
     .empty = Uning bo'ylab sirtlarni ko'rish uchun QUICKPROFILE bilan chiziq yoki ikki nuqtani tanlang.
     .one-in = 1 ga x
+    .grades-as = Grades shown as
     .exaggeration = Vertikal bo'rttirish
     .min-length = Eng qisqa qiyalik bo'lagi
     .not-crossed = (kesishmaydi)

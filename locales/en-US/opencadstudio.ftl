@@ -13966,6 +13966,7 @@ quick-profile =
     .new-section = New Section
     .empty = Pick a line or two points with QUICKPROFILE to see the surfaces along it.
     .one-in = 1 in x
+    .grades-as = Grades shown as
     .exaggeration = Vertical exaggeration
     .min-length = Shortest graded piece
     .not-crossed = (not crossed)

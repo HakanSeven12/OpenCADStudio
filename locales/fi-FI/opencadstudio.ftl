@@ -13964,6 +13964,7 @@ quick-profile =
     .new-section = Uusi leikkaus
     .empty = Valitse viiva tai kaksi pistettä QUICKPROFILE-komennolla nähdäksesi pinnat sen varrella.
     .one-in = 1 per x
+    .grades-as = Grades shown as
     .exaggeration = Pystysuuntainen korotus
     .min-length = Lyhin kaltevuusosuus
     .not-crossed = (ei leikkaa)

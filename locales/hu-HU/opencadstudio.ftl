@@ -13945,6 +13945,7 @@ quick-profile =
     .new-section = Új metszet
     .empty = Válasszon vonalat vagy két pontot a QUICKPROFILE paranccsal a mentén lévő felületek megtekintéséhez.
     .one-in = 1 : x
+    .grades-as = Grades shown as
     .exaggeration = Függőleges torzítás
     .min-length = Legrövidebb lejtős szakasz
     .not-crossed = (nem metszi)

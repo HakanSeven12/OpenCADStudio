@@ -302,6 +302,8 @@ pub struct QuickProfilePalette {
     next_id: u32,
     /// The surface list is open (its bar opens and closes it).
     pub list_open: bool,
+    /// The settings are open (their bar opens and closes them).
+    pub settings_open: bool,
     pub grade_style: GradeStyle,
     /// Shortest piece given its own grade, as typed.
     pub min_length: String,
@@ -341,7 +343,7 @@ pub enum PrintKind {
 
 impl Default for QuickProfilePalette {
     fn default() -> Self {
-        Self { show: false, profiles: Vec::new(), front: BTreeMap::new(), next_id: 1, list_open: false, grade_style: GradeStyle::Percent, min_length: "1".into(), paper: Paper::A4, clouds_on: false, thickness: String::new() }
+        Self { show: false, profiles: Vec::new(), front: BTreeMap::new(), next_id: 1, list_open: false, settings_open: false, grade_style: GradeStyle::Percent, min_length: "1".into(), paper: Paper::A4, clouds_on: false, thickness: String::new() }
     }
 }
 
@@ -436,6 +438,7 @@ impl QuickProfilePalette {
     pub fn update(&mut self, tab: u64, msg: QuickProfileMsg) {
         match msg {
             QuickProfileMsg::List => self.list_open = !self.list_open,
+            QuickProfileMsg::Settings => self.settings_open = !self.settings_open,
             QuickProfileMsg::MinLength(v) => self.min_length = v,
             QuickProfileMsg::GradeStyle(s) => self.grade_style = s,
             QuickProfileMsg::Paper(p) => self.paper = p,
@@ -483,6 +486,8 @@ pub enum QuickProfileMsg {
     Toggle(u64),
     /// Open or close the surface list.
     List,
+    /// Open or close the settings.
+    Settings,
     Exaggeration(String),
     /// Zoom at a point of a chart of this size; more than 0 zooms in.
     Zoom { at: Point, size: iced::Size, notches: f64 },
@@ -554,9 +559,6 @@ pub fn view<'a>(palette: &'a QuickProfilePalette, tab: u64, width: f32, chrome: 
     let tools = row![
         again,
         Space::new().width(Fill),
-        kit::text_button("%", Some(msg(QuickProfileMsg::GradeStyle(GradeStyle::Percent))), percent),
-        kit::text_button(crate::tr!("quick-profile", "one-in"), Some(msg(QuickProfileMsg::GradeStyle(GradeStyle::OneIn))), !percent),
-        Space::new().width(8),
         kit::text_button("A4", Some(msg(QuickProfileMsg::Paper(Paper::A4))), palette.paper == Paper::A4),
         kit::text_button("A3", Some(msg(QuickProfileMsg::Paper(Paper::A3))), palette.paper == Paper::A3),
         kit::text_button("PDF", Some(msg(QuickProfileMsg::Print(PrintKind::Pdf))), false),
@@ -578,12 +580,29 @@ pub fn view<'a>(palette: &'a QuickProfilePalette, tab: u64, width: f32, chrome: 
     if profile.clouds.on {
         clouds = clouds.push(Space::new().width(Fill)).push(text(crate::tr!("quick-profile", "thickness")).size(12)).push(text_input("", &profile.clouds.thickness).on_input(|v| msg(QuickProfileMsg::Thickness(v))).padding([2, 6]).size(12).width(70));
     }
-    let mut settings = column![
-        field(crate::tr!("quick-profile", "exaggeration"), &profile.view.exaggeration, QuickProfileMsg::Exaggeration),
-        field(crate::tr!("quick-profile", "min-length"), &palette.min_length, QuickProfileMsg::MinLength),
-        clouds,
+    let grades = row![
+        text(crate::tr!("quick-profile", "grades-as")).size(12).width(Fill),
+        kit::text_button("%", Some(msg(QuickProfileMsg::GradeStyle(GradeStyle::Percent))), percent),
+        kit::text_button(crate::tr!("quick-profile", "one-in"), Some(msg(QuickProfileMsg::GradeStyle(GradeStyle::OneIn))), !percent),
     ]
-    .spacing(4);
+    .spacing(km::TOOL_GAP)
+    .align_y(iced::Center);
+    // The settings' bar gives the exaggeration in force, as the surfaces'
+    // gives how many are crossed; what the clouds say stays under it,
+    // open or closed, so a warning is never folded away.
+    let bar = kit::category_bar(format!("{}  ×{}", crate::t!("Settings"), profile.view.exaggeration.trim()), !palette.settings_open, msg(QuickProfileMsg::Settings));
+    let mut settings = column![bar].spacing(4);
+    if palette.settings_open {
+        settings = settings.push(
+            column![
+                grades,
+                field(crate::tr!("quick-profile", "exaggeration"), &profile.view.exaggeration, QuickProfileMsg::Exaggeration),
+                field(crate::tr!("quick-profile", "min-length"), &palette.min_length, QuickProfileMsg::MinLength),
+                clouds,
+            ]
+            .spacing(4),
+        );
+    }
     if let Some(status) = cloud_status(profile) {
         settings = settings.push(text(status).size(11));
     }
@@ -1427,7 +1446,7 @@ mod tests {
         let height = |p: &QuickProfilePalette| {
             let mut ui = Simulator::with_size(iced::Settings::default(), (420.0, 800.0), view(p, 1, 420.0, chrome));
             let length = format!("{} 80.000", crate::tr!("quick-profile", "length"));
-            let list_end = ui.find(crate::tr!("quick-profile", "min-length").as_str()).unwrap().bounds();
+            let list_end = ui.find(format!("{}  2 / 132", crate::t!("Surfaces")).as_str()).unwrap().bounds();
             let readout = ui.find(length.as_str()).unwrap().bounds();
             (readout.y - list_end.y, readout.y + readout.height)
         };
@@ -1725,6 +1744,104 @@ mod tests {
         assert!(p.profile(1).is_none() && p.profile(2).is_some());
     }
 
+    /// The top row holds only New Section, paper and printing; the
+    /// settings and the surfaces each have a bar, both closed at first and
+    /// each opening alone.
+    #[test]
+    fn settings_and_surfaces_are_two_bars_closed_at_first() {
+        use iced_test::simulator::Simulator;
+        let mut p = QuickProfilePalette::default();
+        p.open(1, section());
+        let settings = format!("{}  ×5", crate::t!("Settings"));
+        let surfaces = format!("{}  2 / 2", crate::t!("Surfaces"));
+        let exaggeration = crate::tr!("quick-profile", "exaggeration");
+        let one_in = crate::tr!("quick-profile", "one-in");
+        fn ui(p: &QuickProfilePalette) -> Simulator<'_, Message> {
+            let chrome = crate::ui::dock::Chrome { auto_collapse: false, floating: false, title_hovered: false };
+            Simulator::with_size(iced::Settings::default(), (420.0, 700.0), view(p, 1, 420.0, chrome))
+        }
+        {
+            let mut ui = ui(&p);
+            for shown in ["A4", "A3", "PDF", "JPG", crate::tr!("quick-profile", "new-section").as_str(), settings.as_str(), surfaces.as_str()] {
+                assert!(ui.find(shown).is_ok(), "{shown}");
+            }
+            for hidden in [exaggeration.as_str(), one_in.as_str(), "%", "Design", crate::tr!("quick-profile", "point-clouds").as_str()] {
+                assert!(ui.find(hidden).is_err(), "{hidden} is in a closed bar");
+            }
+            ui.click(settings.as_str()).unwrap();
+            assert!(ui.into_messages().any(|m| matches!(m, Message::QuickProfile(QuickProfileMsg::Settings))));
+        }
+        p.update(1, QuickProfileMsg::Settings);
+        {
+            let mut ui = ui(&p);
+            assert!(ui.find(exaggeration.as_str()).is_ok() && ui.find(one_in.as_str()).is_ok());
+            assert!(ui.find("Design").is_err(), "the surfaces stay closed");
+            // The fields work once open.
+            ui.click(one_in.as_str()).unwrap();
+            ui.click(crate::tr!("quick-profile", "point-clouds").as_str()).unwrap();
+            let got: Vec<_> = ui.into_messages().collect();
+            assert!(got.iter().any(|m| matches!(m, Message::QuickProfile(QuickProfileMsg::GradeStyle(GradeStyle::OneIn)))));
+            assert!(got.iter().any(|m| matches!(m, Message::QuickProfile(QuickProfileMsg::Clouds))));
+        }
+        p.update(1, QuickProfileMsg::Settings);
+        p.update(1, QuickProfileMsg::List);
+        {
+            let mut ui = ui(&p);
+            assert!(ui.find("Design").is_ok());
+            assert!(ui.find(exaggeration.as_str()).is_err(), "the settings stay closed");
+        }
+        // The settings bar gives the exaggeration in force.
+        p.update(1, QuickProfileMsg::Exaggeration("10".into()));
+        let mut ui = ui(&p);
+        assert!(ui.find(format!("{}  ×10", crate::t!("Settings")).as_str()).is_ok());
+    }
+
+    /// With the settings closed and the clouds ticked, what the clouds say,
+    /// a warning above all, is still read under the bar.
+    #[test]
+    fn the_cloud_warning_is_read_with_the_settings_closed() {
+        use iced_test::simulator::Simulator;
+        let chrome = crate::ui::dock::Chrome { auto_collapse: false, floating: false, title_hovered: false };
+        let mut p = QuickProfilePalette::default();
+        p.open(1, section());
+        p.update(1, QuickProfileMsg::Clouds);
+        p.update(1, QuickProfileMsg::Thickness("0.2".into()));
+        let mut cut = cloud_cut();
+        cut.unread = vec!["far.rcs".into()];
+        p.profile_mut(1).unwrap().clouds.state = CloudState::Done(Arc::new(cut));
+        let said = cloud_status(p.profile(1).unwrap()).unwrap();
+        assert!(said.contains("far.rcs"), "{said}");
+        assert!(!p.settings_open);
+        {
+            let mut ui = Simulator::with_size(iced::Settings::default(), (420.0, 700.0), view(&p, 1, 420.0, chrome));
+            assert!(ui.find(said.as_str()).is_ok());
+        }
+        // Unticked, nothing is said.
+        p.update(1, QuickProfileMsg::Clouds);
+        let mut ui = Simulator::with_size(iced::Settings::default(), (420.0, 700.0), view(&p, 1, 420.0, chrome));
+        assert!(ui.find(said.as_str()).is_err());
+    }
+
+    /// The height the closed settings leave goes to the chart: it is
+    /// taller than with them open, as they all were before.
+    #[test]
+    fn closed_settings_give_the_chart_their_height() {
+        use iced_test::simulator::Simulator;
+        let chrome = crate::ui::dock::Chrome { auto_collapse: false, floating: false, title_hovered: false };
+        let mut p = QuickProfilePalette::default();
+        p.open(1, section());
+        let chart = |p: &QuickProfilePalette| {
+            let mut ui = Simulator::with_size(iced::Settings::default(), (420.0, 700.0), view(p, 1, 420.0, chrome));
+            let bar = ui.find(format!("{}  2 / 2", crate::t!("Surfaces")).as_str()).unwrap().bounds();
+            let readout = ui.find(format!("{} 80.000", crate::tr!("quick-profile", "length")).as_str()).unwrap().bounds();
+            readout.y - (bar.y + bar.height)
+        };
+        let closed = chart(&p);
+        p.update(1, QuickProfileMsg::Settings);
+        let open = chart(&p);
+        assert!(closed > open + 60.0, "closed {closed}, open {open}");
+    }
+
     /// The tab strip shows once there is a second profile.
     #[test]
     fn the_tabs_show_from_the_second_profile() {
@@ -1912,6 +2029,7 @@ mod tests {
         let chrome = crate::ui::dock::Chrome { auto_collapse: false, floating: false, title_hovered: false };
         let mut p = QuickProfilePalette::default();
         p.open(1, section());
+        p.update(1, QuickProfileMsg::Settings);
         let clouds = crate::tr!("quick-profile", "point-clouds");
         let thickness = crate::tr!("quick-profile", "thickness");
         {

@@ -13942,6 +13942,7 @@ quick-profile =
     .new-section = 新しい断面
     .empty = QUICKPROFILE で線または 2 点を選択すると、それに沿ったサーフェスが表示されます。
     .one-in = 1/x
+    .grades-as = Grades shown as
     .exaggeration = 鉛直方向の誇張
     .min-length = 勾配を表示する最短区間
     .not-crossed = (交差なし)

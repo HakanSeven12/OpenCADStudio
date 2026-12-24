@@ -13951,6 +13951,7 @@ quick-profile =
     .new-section = नया सेक्शन
     .empty = इसके साथ सतहें देखने के लिए QUICKPROFILE से एक लाइन या दो बिंदु चुनें।
     .one-in = x में 1
+    .grades-as = Grades shown as
     .exaggeration = ऊर्ध्वाधर अतिशयोक्ति
     .min-length = सबसे छोटा ढलान खंड
     .not-crossed = (नहीं कटी)

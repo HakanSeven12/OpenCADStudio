@@ -13967,6 +13967,7 @@ quick-profile =
     .new-section = Νέα τομή
     .empty = Επιλέξτε μια γραμμή ή δύο σημεία με το QUICKPROFILE για να δείτε τις επιφάνειες κατά μήκος της.
     .one-in = 1 προς x
+    .grades-as = Grades shown as
     .exaggeration = Κατακόρυφη υπερύψωση
     .min-length = Μικρότερο τμήμα κλίσης
     .not-crossed = (δεν τέμνεται)

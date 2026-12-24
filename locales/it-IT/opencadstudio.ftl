@@ -13966,6 +13966,7 @@ quick-profile =
     .new-section = Nuova sezione
     .empty = Scegliere una linea o due punti con QUICKPROFILE per vedere le superfici lungo di essa.
     .one-in = 1 su x
+    .grades-as = Grades shown as
     .exaggeration = Esagerazione verticale
     .min-length = Tratto di pendenza più corto
     .not-crossed = (non attraversata)

@@ -13974,6 +13974,7 @@ quick-profile =
     .new-section = مقطع جديد
     .empty = اختر خطًا أو نقطتين باستخدام QUICKPROFILE لرؤية الأسطح على امتداده.
     .one-in = 1 في x
+    .grades-as = Grades shown as
     .exaggeration = المبالغة الرأسية
     .min-length = أقصر جزء مُدرَّج
     .not-crossed = (غير متقاطع)

@@ -13964,6 +13964,7 @@ quick-profile =
     .new-section = Mặt cắt mới
     .empty = Chọn một đường hoặc hai điểm bằng QUICKPROFILE để xem các bề mặt dọc theo nó.
     .one-in = 1 trên x
+    .grades-as = Grades shown as
     .exaggeration = Phóng đại đứng
     .min-length = Đoạn dốc ngắn nhất
     .not-crossed = (không cắt qua)

@@ -493,17 +493,17 @@ fn desktop_metric_twins(key: &str) -> Option<&'static [&'static str]> {
         "verdana" | "verdanab" | "verdanai" | "verdanaz" => {
             Some(&["Verdana", "DejaVu Sans", "Liberation Sans", "Noto Sans"])
         }
-        "segoe ui" | "segoeui" | "segoeuib" => {
+        "segoe ui" | "segoeui" | "segoeuib" | "segoeuii" | "segoeuiz" => {
             Some(&["Segoe UI", "Liberation Sans", "DejaVu Sans", "Noto Sans"])
         }
-        "georgia" | "georgiab" => Some(&[
+        "georgia" | "georgiab" | "georgiai" | "georgiaz" => Some(&[
             "Georgia",
             "Gelasio",
             "Liberation Serif",
             "DejaVu Serif",
             "Noto Serif",
         ]),
-        "century gothic" | "gothic" | "gothicb" => Some(&[
+        "century gothic" | "gothic" | "gothicb" | "gothici" | "gothicbi" => Some(&[
             "Century Gothic",
             "URW Gothic",
             "TeX Gyre Adventor",
@@ -512,6 +512,20 @@ fn desktop_metric_twins(key: &str) -> Option<&'static [&'static str]> {
             "Noto Sans",
         ]),
         _ => None,
+    }
+}
+
+/// Whether a font file of [`desktop_metric_twins`] (already lower-cased, as a
+/// drawing names it) holds the bold and the italic face of its family.
+fn file_style(file_lower: &str) -> (bool, bool) {
+    match normalize_family_key(file_lower) {
+        "arialbd" | "arialnb" | "timesbd" | "courbd" | "calibrib" | "cambriab" | "tahomabd"
+        | "verdanab" | "segoeuib" | "georgiab" | "gothicb" => (true, false),
+        "ariali" | "arialni" | "timesi" | "couri" | "calibrii" | "cambriai" | "verdanai"
+        | "segoeuii" | "georgiai" | "gothici" => (false, true),
+        "arialbi" | "arialnbi" | "timesbi" | "courbi" | "calibriz" | "cambriaz" | "verdanaz"
+        | "segoeuiz" | "georgiaz" | "gothicbi" => (true, true),
+        _ => (false, false),
     }
 }
 
@@ -906,7 +920,12 @@ pub fn family_for_reference(reference: &str) -> Option<String> {
     // The file name is exact; the family lookup ends in a prefix/subset match
     // that a longer file name loses to (`ISOCPEUI.TTF` would take `ISOCP`), so
     // an installed face file answers first.
-    family_for_file(reference).or_else(|| canonical_family_name(reference))
+    family_for_file(reference).or_else(|| {
+        // The file of a bold or italic face asks a stand-in for that face too.
+        let family = canonical_family_name(reference)?;
+        let (bold, italic) = file_style(&reference.to_lowercase());
+        styled_family(&family, bold, italic).or(Some(family))
+    })
 }
 
 /// Whether a face's OS/2 table lists a Japanese, Chinese or Korean code page
@@ -1361,6 +1380,33 @@ mod tests {
         );
         assert_eq!(family_for_file("no-such-face-9f3.ttf"), None);
         assert_eq!(family_for_reference("   "), None);
+    }
+
+    /// `arialbd.ttf` on a machine without it takes the bold face of the family
+    /// that stands in, not its regular one.
+    #[test]
+    fn a_bold_or_italic_file_keeps_its_style_in_a_stand_in_family() {
+        for (file, style) in [
+            ("arial.ttf", (false, false)),
+            ("arialbd.ttf", (true, false)),
+            ("ARIALI.TTF", (false, true)),
+            ("C:\\Windows\\Fonts\\timesbi.ttf", (true, true)),
+            ("couri.ttf", (false, true)),
+            ("romans.shx", (false, false)),
+        ] {
+            assert_eq!(file_style(&file.to_lowercase()), style, "{file}");
+            if family_for_file(file).is_some() || style == (false, false) {
+                continue;
+            }
+            // As far as the family that stands in has the face.
+            let Some(family) = canonical_family_name(file) else {
+                continue;
+            };
+            let Some(styled) = styled_family(&family, style.0, style.1) else {
+                continue;
+            };
+            assert_eq!(family_for_reference(file), Some(styled), "{file}");
+        }
     }
 
     /// The bundled face with its family renamed (same length) and, when

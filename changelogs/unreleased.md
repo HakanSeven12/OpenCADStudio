@@ -14,6 +14,15 @@
 - The Quick Profile pallet shows the points of the attached point clouds in a slice along the line, in their colours. Measuring snaps to them and the printed page has them (#5819).
 - **Keep in drawing** turns a section along an alignment into surface profiles and a profile view at the chart's exaggeration, in one undo step (#4611). `CREATESURFACEPROFILE` along the alignment itself now stores the elevations too, so the profile shows at once.
 
+## Architectural objects
+
+Walls, doors, windows, openings, stairs and multi-view blocks of architectural drawings are drawn from their own data, and MOVE, COPY, ROTATE, MIRROR, SCALE, ERASE and arrays work on them.
+
+- A copied wall takes its doors, windows and openings along.
+- Copy and paste, paste as block, and inserting a file bring the styles and blocks these objects use into the other drawing.
+- Save As in another DWG version keeps them, from 2000 to 2018. Before, they were left out.
+- 3D views show their bodies, also inside blocks. Stairs of straight flights and turns show their steps. Doors and windows of a style with its own profile show that shape. Stairs with round flights or landings still show their plan only.
+
 ## Properties of your own on any object
 
 `PROPERTYSETDEFINE` defines a named set of properties (text, real, integer, yes or no, a running number), and `PROPERTYSET` attaches it to objects. The Properties palette shows a section for each set of the selection and edits its values, for many objects at once. Data extraction lists the properties, so they reach tables and files. Copies and pasted objects have their own values. The sets are stored as architectural CAD programs store theirs, so sets in such drawings show and can be edited too (#2475).

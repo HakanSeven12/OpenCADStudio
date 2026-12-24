@@ -550,6 +550,36 @@ fn write_segments(queue: &wgpu::Queue, texture: &wgpu::Texture, segments: &[[f32
 
 // ── Pipeline ─────────────────────────────────────────────────────────────────
 
+pub struct TextPipelines {
+    /// The texts below the highest see-through line or fill, drawn before it.
+    pub under: wgpu::RenderPipeline,
+    /// The others, drawn after it.
+    pub over: wgpu::RenderPipeline,
+    pub highlight: wgpu::RenderPipeline,
+    pub block_under: wgpu::RenderPipeline,
+    pub block_over: wgpu::RenderPipeline,
+    pub block_highlight: wgpu::RenderPipeline,
+}
+
+/// `text_pass` in draw_order.wgsl.
+#[derive(Clone, Copy)]
+enum TextPass {
+    All,
+    Under,
+    Over,
+}
+
+fn vertex_options(pass: TextPass) -> wgpu::PipelineCompilationOptions<'static> {
+    wgpu::PipelineCompilationOptions {
+        constants: match pass {
+            TextPass::All => &[("text_pass", 0.0)],
+            TextPass::Under => &[("text_pass", 1.0)],
+            TextPass::Over => &[("text_pass", 2.0)],
+        },
+        ..Default::default()
+    }
+}
+
 /// Build the base and highlight text pipelines. The base mirrors the image
 /// pipeline (`LessEqual` depth with write); the highlight variant always draws
 /// without changing depth, matching the selected-wire xray overlay.
@@ -561,12 +591,7 @@ pub fn create_pipelines(
     color_format: wgpu::TextureFormat,
     sample_count: u32,
     content_stencil: &wgpu::StencilState,
-) -> (
-    wgpu::RenderPipeline,
-    wgpu::RenderPipeline,
-    wgpu::RenderPipeline,
-    wgpu::RenderPipeline,
-) {
+) -> TextPipelines {
     let shader = crate::scene::pipeline::shared_shader_module(device, wgpu::ShaderModuleDescriptor {
         label: Some("text.wgsl"),
         source: wgpu::ShaderSource::Wgsl(draw_order_shader!("text.wgsl").into()),
@@ -576,7 +601,7 @@ pub fn create_pipelines(
         bind_group_layouts: &[frame_bgl, atlas_bgl].map(Some),
         immediate_size: 0,
     });
-    let create = |label, depth_write_enabled, depth_compare: Option<_>| {
+    let create = |label, pass, depth_write_enabled, depth_compare: Option<_>| {
         crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
             label: Some(label),
             layout: Some(&layout),
@@ -584,7 +609,7 @@ pub fn create_pipelines(
                 module: &shader,
                 entry_point: Some("vs_main"),
                 buffers: &[text_vertex_layout()],
-                compilation_options: Default::default(),
+                compilation_options: vertex_options(pass),
             },
             fragment: Some(wgpu::FragmentState {
                 module: &shader,
@@ -622,7 +647,7 @@ pub fn create_pipelines(
         label: Some("block_text.wgsl"),
         source: wgpu::ShaderSource::Wgsl(draw_order_shader!("block_text.wgsl").into()),
     });
-    let create_block = |label, depth_write_enabled, depth_compare: Option<_>| {
+    let create_block = |label, pass, depth_write_enabled, depth_compare: Option<_>| {
         crate::scene::pipeline::shared_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
             label: Some(label),
             layout: Some(&layout),
@@ -630,7 +655,7 @@ pub fn create_pipelines(
                 module: &block_shader,
                 entry_point: Some("vs_main"),
                 buffers: &[text_vertex_layout(), BlockTextInstance::layout()],
-                compilation_options: Default::default(),
+                compilation_options: vertex_options(pass),
             },
             fragment: Some(wgpu::FragmentState {
                 module: &block_shader,
@@ -664,36 +689,24 @@ pub fn create_pipelines(
             cache: None,
         })
     };
-    (
-        create(
-            "text.pipeline",
-            Some(true),
-            Some(wgpu::CompareFunction::LessEqual),
-        ),
-        create(
-            "text.highlight.pipeline",
-            Some(false),
-            // Depth-tested like the text itself (same vertices, same depth):
-            // the highlight shows where the text shows. Through-everything
-            // drew the hidden part of a glyph, and its halo edge, over a fill
-            // drawn in front (panel numbers under a string arrow).
-            Some(wgpu::CompareFunction::LessEqual),
-        ),
-        create_block(
-            "block_text.pipeline",
-            Some(true),
-            Some(wgpu::CompareFunction::LessEqual),
-        ),
-        create_block(
+    let less_equal = Some(wgpu::CompareFunction::LessEqual);
+    // Depth-tested like the text itself (same vertices, same depth): the
+    // highlight shows where the text shows. Through-everything drew the hidden
+    // part of a glyph, and its halo edge, over a fill drawn in front (panel
+    // numbers under a string arrow).
+    TextPipelines {
+        under: create("text.under.pipeline", TextPass::Under, Some(true), less_equal),
+        over: create("text.pipeline", TextPass::Over, Some(true), less_equal),
+        highlight: create("text.highlight.pipeline", TextPass::All, Some(false), less_equal),
+        block_under: create_block("block_text.under.pipeline", TextPass::Under, Some(true), less_equal),
+        block_over: create_block("block_text.pipeline", TextPass::Over, Some(true), less_equal),
+        block_highlight: create_block(
             "block_text.highlight.pipeline",
+            TextPass::All,
             Some(false),
-            // Depth-tested like the text itself (same vertices, same depth):
-            // the highlight shows where the text shows. Through-everything
-            // drew the hidden part of a glyph, and its halo edge, over a fill
-            // drawn in front (panel numbers under a string arrow).
-            Some(wgpu::CompareFunction::LessEqual),
+            less_equal,
         ),
-    )
+    }
 }
 
 /// Sample-count-one, depth-free glyph pipeline for the direct preview overlay

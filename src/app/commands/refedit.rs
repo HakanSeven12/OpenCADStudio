@@ -909,6 +909,7 @@ impl OpenCADStudio {
             &blocks,
             &apps,
             &Default::default(),
+            &deps.toolset,
         );
         for entity in &mut copies {
             rename_symbols(entity, &rename);

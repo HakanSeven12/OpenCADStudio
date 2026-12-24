@@ -250,6 +250,8 @@ pub struct FormControlView<'a> {
     pub maps: Option<&'a Maps>,
     /// The dialog's text fields that report Enter (api v94).
     pub submits: &'a [String],
+    /// The numbers the wheel walks over in a text field, by id (api v97).
+    pub steps: &'a HashMap<String, Vec<String>>,
     pub svg_handles: &'a HashMap<String, iced::widget::svg::Handle>,
     pub open_calendar: &'a crate::ui::window::date_field::OpenCalendar,
     /// The host-served projections of the panel's host-paged tables
@@ -358,6 +360,8 @@ impl<'a> FormControlView<'a> {
                     .on_submit_maybe(self.submit(id, is_disabled));
                 let on_input = (!is_disabled).then(|| text_change(&panel_id, id));
                 input = input.on_input_maybe(on_input.clone());
+                let steps = self.steps.get(id).map_or(&[][..], Vec::as_slice);
+                let input = kit::stepped(input, current, steps, on_input.clone());
                 let input = kit::undoing(input, current, on_input);
 
                 row![
@@ -848,6 +852,8 @@ impl<'a> FormControlView<'a> {
                     .on_submit_maybe(self.submit(id, is_disabled));
                 let on_input = (!is_disabled).then(|| text_change(&panel_id, id));
                 input = input.on_input_maybe(on_input.clone());
+                let steps = self.steps.get(id).map_or(&[][..], Vec::as_slice);
+                let input = kit::stepped(input, current, steps, on_input.clone());
                 let input = kit::undoing(input, current, on_input);
 
                 column![text(label).size(11), input]

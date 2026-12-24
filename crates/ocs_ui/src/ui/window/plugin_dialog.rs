@@ -790,6 +790,7 @@ impl PluginDialogState {
             sketches: &self.sketches,
             maps: Some(&self.maps),
             submits: &self.def.submits,
+            steps: &self.def.steps,
             svg_handles: &self.svg_handles,
             open_calendar: &self.open_calendar,
             host_tables: None,
@@ -897,6 +898,8 @@ mod sketch_tests;
 mod table_columns_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tabs_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod wheel_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod text_area_tests;
 

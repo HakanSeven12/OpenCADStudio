@@ -1434,6 +1434,17 @@ impl Primitive {
                 inner.skip_geometry = true;
                 continue;
             };
+            let overlay = vp
+                .arena_base
+                .as_ref()
+                .map_or((0, &[][..]), |base| (base.overlay_id, base.overlay.as_slice()));
+            inner.note_see_through_wires(
+                queue,
+                [(arena_content, arena_wires.as_slice()), overlay],
+                arena_patch.map(|(base, patch)| (*base, patch.as_ref())),
+                &draw_depths,
+                vp.draw_depth_generation,
+            );
             // Third component is the *selected-set* signature (not
             // selection_generation, which also bumps on hover) so a rollover
             // doesn't re-upload the static hatch / face3d buffers.

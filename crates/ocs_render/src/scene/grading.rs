@@ -333,39 +333,44 @@ pub fn side_of(document: &Document, footprint: Handle, pick: [f64; 2]) -> Option
 // on a plane; a TIN fold between two samples can hide a double crossing.
 pub fn cut_fill_points(document: &Document, footprint: Handle) -> Vec<(f64, f64)> {
     let Some((segments, _)) = footprint_segments(document, footprint) else { return Vec::new() };
-    let total = segments.last().map_or(0.0, |s| s.from + s.length);
-    let mut out: Vec<(f64, f64)> = Vec::new();
-    for link in document.entities().filter_map(link_of).filter(|l| l.footprint == footprint) {
-        let Target::Surface(surface) = link.spec.target else { continue };
-        let (lo, hi) = link.spec.range.unwrap_or((0.0, total));
-        let mut samples: Vec<(f64, Vector3)> = Vec::new();
-        for s in &segments {
-            let n = (s.length / 0.5).ceil().max(1.0) as usize;
-            samples.extend((0..n).map(|k| s.from + s.length * k as f64 / n as f64).filter(|c| (lo..=hi).contains(c)).map(|c| (c, s.at(c))));
-        }
-        if let Some(last) = segments.last().filter(|_| hi >= total - SAME) {
-            samples.push((total, last.b));
-        }
-        let ground = surface_elevations(document, surface, &samples.iter().map(|(_, p)| [p.x, p.y]).collect::<Vec<_>>());
-        let mut before: Option<(f64, f64, f64)> = None;
-        for ((c, p), g) in samples.iter().zip(ground) {
-            let Some(g) = g else {
-                before = None;
-                continue;
-            };
-            let d = p.z - g;
-            if d.abs() < 1e-9 {
-                continue;
-            }
-            if let Some((c0, z0, d0)) = before.filter(|b| b.2.signum() != d.signum()) {
-                let t = d0 / (d0 - d);
-                out.push((c0 + t * (c - c0), z0 + t * (p.z - z0)));
-            }
-            before = Some((*c, p.z, d));
-        }
-    }
+    let mut out: Vec<(f64, f64)> = document.entities().filter_map(link_of).filter(|l| l.footprint == footprint).flat_map(|l| crossings(document, &segments, &l)).collect();
     out.sort_by(|a, b| a.0.total_cmp(&b.0));
     out.dedup_by(|a, b| (a.0 - b.0).abs() < SAME);
+    out
+}
+
+/// Where a grading to a surface crosses it along its footprint `segments`
+/// (chainage and elevation), in its range; none for another target.
+fn crossings(document: &Document, segments: &[tie::Segment], link: &Link) -> Vec<(f64, f64)> {
+    let Target::Surface(surface) = link.spec.target else { return Vec::new() };
+    let total = segments.last().map_or(0.0, |s| s.from + s.length);
+    let (lo, hi) = link.spec.range.unwrap_or((0.0, total));
+    let mut samples: Vec<(f64, Vector3)> = Vec::new();
+    for s in segments {
+        let n = (s.length / 0.5).ceil().max(1.0) as usize;
+        samples.extend((0..n).map(|k| s.from + s.length * k as f64 / n as f64).filter(|c| (lo..=hi).contains(c)).map(|c| (c, s.at(c))));
+    }
+    if let Some(last) = segments.last().filter(|_| hi >= total - SAME) {
+        samples.push((total, last.b));
+    }
+    let ground = surface_elevations(document, surface, &samples.iter().map(|(_, p)| [p.x, p.y]).collect::<Vec<_>>());
+    let mut out = Vec::new();
+    let mut before: Option<(f64, f64, f64)> = None;
+    for ((c, p), g) in samples.iter().zip(ground) {
+        let Some(g) = g else {
+            before = None;
+            continue;
+        };
+        let d = p.z - g;
+        if d.abs() < 1e-9 {
+            continue;
+        }
+        if let Some((c0, z0, d0)) = before.filter(|b| b.2.signum() != d.signum()) {
+            let t = d0 / (d0 - d);
+            out.push((c0 + t * (c - c0), z0 + t * (p.z - z0)));
+        }
+        before = Some((*c, p.z, d));
+    }
     out
 }
 
@@ -1827,9 +1832,25 @@ fn distance_record(document: &Document, link: &Link, layer: &str) -> Option<c3d:
     };
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
     let graded = work_out(document, link).ok()?;
-    let day = daylight_of(&graded)?;
+    let mut day = daylight_of(&graded)?;
+    let mut anchor = anchor_of(link, &graded)?;
+    let mut second_anchor = None;
+    // A straight footprint crossing its surface: the daylight meets the
+    // footprint there, parting the grading in a face either side, each
+    // with its marker at its label point.
+    // ponytail: a marker's elevation is its face's mean (the records' rule
+    // not found).
+    if let ([segment], [first, last], [(c, _)]) = (&graded.segments[..], &day.clone()[..], &crossings(document, &graded.segments, link)[..]) {
+        let m = segment.at(*c);
+        let (a, m, b) = ([segment.a.x, segment.a.y, segment.a.z], [m.x, m.y, m.z], [segment.b.x, segment.b.y, segment.b.z]);
+        let mark = |face: [[f64; 3]; 3]| label_point(&[face.iter().map(|p| [p[0], p[1]]).collect()]).map(|[x, y]| [x, y, face.iter().map(|p| p[2]).sum::<f64>() / 3.0]);
+        day = vec![*first, m, *last];
+        anchor = kept_anchor(link, &day).or_else(|| mark([a, m, *first]))?;
+        second_anchor = Some(mark([m, b, *last])?);
+    }
     Some(c3d::create::GradeToDistance {
-        anchor: anchor_of(link, &graded)?,
+        anchor,
+        second_anchor,
         feature_line: link.footprint,
         group: link.group,
         criteria: named("AECC_GRADING_CRITERIA", &link.criteria)?,
@@ -2012,9 +2033,16 @@ pub fn adopt_real_gradings(document: &mut Document) {
     let before = document.clone();
     let mut taken: Vec<(Handle, Link, String)> = Vec::new();
     whole_groups(document, &records, |r| if own.contains(&r.0) { r.0 } else { r.1.group }, |document, (real, link, layer)| {
-        let record = distance_record(document, link, layer).ok_or(())?;
+        let read = c3d::create::grade_to_distance_of(document, *real);
+        // A record made elsewhere is taken back as it reads (its daylight
+        // solved to its own digits); one these tools wrote, as they would
+        // write it now, so a changed one stays.
+        let record = match read.clone().filter(|_| own.contains(real)) {
+            Some(g) => g,
+            None => distance_record(document, link, layer).ok_or(())?,
+        };
         // The marker stays where the record kept it.
-        let anchor = c3d::create::grade_to_distance_of(document, *real).map(|g| (g.anchor, g.daylight));
+        let anchor = read.map(|g| (g.anchor, g.daylight));
         c3d::create::remove_grading_to_distance(document, *real, &record).map_err(|_| ())?;
         taken.push((*real, Link { anchor, ..link.clone() }, layer.clone()));
         Ok(())

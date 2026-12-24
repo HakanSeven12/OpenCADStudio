@@ -3,16 +3,18 @@
 //! leaf and swing, windows, openings, polygons, and the block a multi-view
 //! block reference shows from above.
 //!
-//! Their cached preview is only a box around the object. A door or window
-//! whose shape its drawing defines, and a record that does not read, is
-//! `None`: the box is drawn as before.
+//! Their cached preview is only a box around the object. A record that does
+//! not read is `None`: the box is drawn as before.
 
 mod body;
+mod carry;
 mod edit;
 mod openings;
+mod stairs;
 mod walls;
 
 pub use body::{block_body, body, model_block, Body};
+pub use carry::{settle_copies, Carried, Copy, Table};
 pub use edit::{adopt_copies, follows, openings_held_by, redraw_neighbours, transform, Written};
 pub use walls::{forget_plans, keep_plans, walls_redrawn};
 

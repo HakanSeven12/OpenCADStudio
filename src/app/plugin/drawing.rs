@@ -1196,13 +1196,13 @@ impl Checker {
             DrawingChange::AppendPoints { handle, points } => {
                 let handle = handle_of(&handle)?;
                 let more = More::Points(points);
-                appended(self.writable(document, handle)?, &more)?;
+                tail_of(self.writable(document, handle)?, &more)?;
                 Change::Append(handle, more)
             }
             DrawingChange::AppendLoops { handle, loops } => {
                 let handle = handle_of(&handle)?;
                 let more = More::Loops(loops);
-                appended(self.writable(document, handle)?, &more)?;
+                tail_of(self.writable(document, handle)?, &more)?;
                 Change::Append(handle, more)
             }
             DrawingChange::AppendMesh { handle, vertices, faces } => {
@@ -1463,14 +1463,15 @@ fn apply(
             }
             Change::Append(handle, more) => {
                 let entity = context.session.document().get_entity(handle).ok_or("an object is gone")?;
-                let mut entity = appended(entity, &more).map_err(|(_, message)| message)?;
+                let mut entity = entity.clone();
+                append(&mut entity, &more).map_err(|(_, message)| message)?;
                 let mut count = 1;
                 // The parts of one long object are drawn once.
                 while let Some(Change::Append(next, more)) = changes.peek() {
                     if *next != handle {
                         break;
                     }
-                    entity = appended(&entity, more).map_err(|(_, message)| message)?;
+                    append(&mut entity, more).map_err(|(_, message)| message)?;
                     changes.next();
                     count += 1;
                 }
@@ -2138,10 +2139,41 @@ fn vertex_3d(position: Vector3, layer: &str) -> Vertex3DPolyline {
     vertex
 }
 
-/// `entity` with `more` at its end.
-fn appended(entity: &EntityType, more: &More) -> Result<EntityType, Refusal> {
+/// What an object of one kind gets at its end.
+enum Tail {
+    Vertices(Vec<LwVertex>),
+    Points(Vec<Vertex3DPolyline>),
+    /// Vertices the last loop goes on with, and loops of their own.
+    Loops(Vec<Vector3>, Vec<BoundaryPath>),
+    Mesh(Vec<Vector3>, Vec<MeshFace>),
+}
+
+/// Puts `more` at the end of `entity`, in place: an object made of many parts
+/// is copied once, not once for every part.
+fn append(entity: &mut EntityType, more: &More) -> Result<(), Refusal> {
+    match (tail_of(entity, more)?, entity) {
+        (Tail::Vertices(vertices), EntityType::LwPolyline(line)) => line.vertices.extend(vertices),
+        (Tail::Points(points), EntityType::Polyline3D(line)) => line.vertices.extend(points),
+        (Tail::Loops(rest, new), EntityType::Hatch(hatch)) => {
+            let last = hatch.paths.last_mut().map(|path| path.edges.as_mut_slice());
+            if let Some([BoundaryEdge::Polyline(line)]) = last {
+                line.vertices.extend(rest);
+            }
+            hatch.paths.extend(new);
+        }
+        (Tail::Mesh(vertices, faces), EntityType::Mesh(mesh)) => {
+            mesh.vertices.extend(vertices);
+            mesh.faces.extend(faces);
+        }
+        _ => unreachable!("a tail is made for the kind of its object"),
+    }
+    Ok(())
+}
+
+/// `more` as `entity` takes it, or why it does not.
+fn tail_of(entity: &EntityType, more: &More) -> Result<Tail, Refusal> {
     match (entity, more) {
-        (_, More::Points(points)) => with_points(entity, points),
+        (_, More::Points(points)) => points_of(entity, points),
         (EntityType::Hatch(hatch), More::Loops(more)) => {
             if more.iter().map(Vec::len).sum::<usize>() > MAX_POINTS_AT_ONCE {
                 return Err(invalid(format!("more than {MAX_POINTS_AT_ONCE} vertices at once")));
@@ -2149,34 +2181,26 @@ fn appended(entity: &EntityType, more: &More) -> Result<EntityType, Refusal> {
             if more.iter().flatten().flatten().any(|number| !number.is_finite()) {
                 return Err(invalid("a coordinate is no number"));
             }
-            let mut hatch = hatch.clone();
             let Some((rest, new)) = more.split_first() else {
                 return Err(invalid("no loops to append"));
             };
-            if !rest.is_empty() {
-                let last = hatch.paths.last_mut().map(|path| path.edges.as_mut_slice());
-                let Some([BoundaryEdge::Polyline(line)]) = last else {
-                    return Err(invalid("the hatch's last loop is no polyline to go on with"));
-                };
-                line.vertices.extend(rest.iter().copied().map(vector));
+            let last = hatch.paths.last().map(|path| path.edges.as_slice());
+            if !rest.is_empty() && !matches!(last, Some([BoundaryEdge::Polyline(_)])) {
+                return Err(invalid("the hatch's last loop is no polyline to go on with"));
             }
-            for one in new {
-                hatch.paths.push(path_of(one)?);
-            }
-            Ok(EntityType::Hatch(hatch))
+            let new = new.iter().map(|one| path_of(one)).collect::<Result<_, _>>()?;
+            Ok(Tail::Loops(rest.iter().copied().map(vector).collect(), new))
         }
-        (EntityType::Mesh(mesh), More::Mesh(vertices, faces)) => {
-            let mut mesh = mesh.clone();
-            mesh.vertices.extend(vertices.iter().copied().map(vector));
-            mesh.faces.extend(faces.iter().map(mesh_face));
-            Ok(EntityType::Mesh(mesh))
-        }
+        (EntityType::Mesh(_), More::Mesh(vertices, faces)) => Ok(Tail::Mesh(
+            vertices.iter().copied().map(vector).collect(),
+            faces.iter().map(mesh_face).collect(),
+        )),
         _ => Err(("UnsupportedKind", "loops are appended to hatches".to_owned())),
     }
 }
 
-/// The polyline `entity` with `points` at its end.
-fn with_points(entity: &EntityType, points: &[Vec<f64>]) -> Result<EntityType, Refusal> {
+/// `points` as vertices of the polyline `entity`.
+fn points_of(entity: &EntityType, points: &[Vec<f64>]) -> Result<Tail, Refusal> {
     if points.is_empty() || points.len() > MAX_POINTS_AT_ONCE {
         return Err(invalid(format!("append 1 to {MAX_POINTS_AT_ONCE} points at once")));
     }
@@ -2184,29 +2208,26 @@ fn with_points(entity: &EntityType, points: &[Vec<f64>]) -> Result<EntityType, R
         return Err(invalid("a coordinate is no number"));
     }
     match entity {
-        EntityType::LwPolyline(line) => {
-            let mut line = line.clone();
-            for numbers in points {
+        EntityType::LwPolyline(line) => points
+            .iter()
+            .map(|numbers| {
                 let mut point =
                     vertex(numbers).ok_or_else(|| invalid("a polyline vertex has two to five numbers"))?;
                 if numbers.len() < 4 {
                     (point[3], point[4]) = (line.constant_width, line.constant_width);
                 }
-                line.vertices.push(lw_vertex(point));
-            }
-            Ok(EntityType::LwPolyline(line))
-        }
-        EntityType::Polyline3D(line) if line.smooth_type == Smooth3D::None => {
-            let mut line = line.clone();
-            let layer = line.common.layer.clone();
-            for numbers in points {
-                let &[x, y, z] = numbers.as_slice() else {
-                    return Err(invalid("a 3D polyline's point has three numbers"));
-                };
-                line.vertices.push(vertex_3d(Vector3::new(x, y, z), &layer));
-            }
-            Ok(EntityType::Polyline3D(line))
-        }
+                Ok(lw_vertex(point))
+            })
+            .collect::<Result<_, _>>()
+            .map(Tail::Vertices),
+        EntityType::Polyline3D(line) if line.smooth_type == Smooth3D::None => points
+            .iter()
+            .map(|numbers| match numbers.as_slice() {
+                &[x, y, z] => Ok(vertex_3d(Vector3::new(x, y, z), &line.common.layer)),
+                _ => Err(invalid("a 3D polyline's point has three numbers")),
+            })
+            .collect::<Result<_, _>>()
+            .map(Tail::Points),
         _ => Err(("UnsupportedKind", "points are appended to polylines and 3D polylines".to_owned())),
     }
 }

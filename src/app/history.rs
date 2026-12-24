@@ -1575,7 +1575,7 @@ impl OpenCADStudio {
     pub(super) fn delta_copy_safe(&self, i: usize, handles: &[Handle]) -> bool {
         let scene = &self.tabs[i].scene;
         let doc = &scene.session.document;
-        !scene.handles_expanded_for_leader_annotations(handles)
+        !scene.handles_copied_with(handles)
             .into_iter()
             .any(|handle| match doc.get_entity(handle) {
                 Some(EntityType::Dimension(_) | EntityType::Table(_)) => true,

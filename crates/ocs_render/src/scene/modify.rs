@@ -797,13 +797,21 @@ impl Scene {
         self.copy_entities_at_transforms(handles, std::slice::from_ref(t))
     }
 
+    /// `handles` and what a copy of them takes along: the annotation of a
+    /// leader, and the doors, windows and openings in a wall.
+    pub fn handles_copied_with(&self, handles: &[Handle]) -> Vec<Handle> {
+        let mut all = self.handles_expanded_for_leader_annotations(handles);
+        all.extend(crate::entities::arch::openings_held_by(&self.session.document, &all));
+        all
+    }
+
     pub fn copy_entities_at_transforms(
         &mut self,
         handles: &[Handle],
         transforms: &[EntityTransform],
     ) -> Vec<Handle> {
         let handles = self.without_sheet_viewports(handles);
-        let copy_handles = self.handles_expanded_for_leader_annotations(&handles);
+        let copy_handles = self.handles_copied_with(&handles);
         // Objects on a locked layer can be selected but not copied.
         let sources: Vec<Handle> = copy_handles
             .into_iter()

@@ -1,11 +1,11 @@
 //! Doors, windows and plain openings: what each type draws in plan, and the
 //! boxes it is made of.
 
-use super::{arch_entity, object_record, on_wall, Frame, Line};
+use super::{arch_entity, object_record, on_wall, ring_points, Frame, Line};
 use document::classes::arch::AecRecord;
 use document::classes::ToolsetEntity;
 use document::Document;
-use glam::DVec2;
+use glam::{DVec2, DVec3};
 use std::f64::consts::PI;
 
 pub(super) type Quad = [DVec2; 4];
@@ -32,6 +32,40 @@ pub(super) struct Opening {
     glass: f64,
     /// Across the wall, where the frame begins and ends.
     span: [f64; 2],
+    /// The rings of a shape its drawing defines, seen from the front, in
+    /// shares of the width and the height: the outline, then its holes.
+    shape: Vec<Vec<DVec2>>,
+}
+
+/// An upright board with holes: its outline and holes on one face, and the
+/// way to the other face.
+pub(super) struct Plate {
+    pub(super) rings: Vec<Vec<DVec3>>,
+    pub(super) by: DVec3,
+}
+
+/// The rings of the profile a style takes its shape from, the largest first.
+fn shape_rings(style: &AecRecord, document: &Document) -> Option<Vec<Vec<DVec2>>> {
+    let definition = object_record(document, style.reference("profile")?)?;
+    let mut rings: Vec<Vec<DVec2>> =
+        definition.body()?.object("profile")?.items("rings").map(ring_points).collect::<Option<_>>()?;
+    for ring in &mut rings {
+        // A closed ring ends where it began.
+        if ring.first() == ring.last() {
+            ring.pop();
+        }
+    }
+    rings.retain(|ring| ring.len() > 2);
+    let area = |ring: &[DVec2]| (0..ring.len()).map(|i| ring[i].perp_dot(ring[(i + 1) % ring.len()])).sum::<f64>().abs();
+    rings.sort_by(|a, b| area(b).total_cmp(&area(a)));
+    let outline = rings.first()?;
+    let low = outline.iter().copied().fold(DVec2::INFINITY, DVec2::min);
+    let size = outline.iter().copied().fold(DVec2::NEG_INFINITY, DVec2::max) - low;
+    if size.min_element() <= 0.0 {
+        return None;
+    }
+    rings.iter_mut().flatten().for_each(|p| *p = (*p - low) / size);
+    Some(rings)
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -89,6 +123,7 @@ impl Opening {
                 sash_width: 0.0,
                 glass: 0.0,
                 span: [-wall / 2.0, wall / 2.0],
+                shape: Vec::new(),
             });
         }
         let style = style_body(body, document)?;
@@ -122,6 +157,7 @@ impl Opening {
             sash_width: size("sash_width").unwrap_or(0.0),
             glass: size("glass_thickness").unwrap_or(0.0),
             span,
+            shape: shape_rings(&style, document).unwrap_or_default(),
         })
     }
 
@@ -162,7 +198,7 @@ impl Opening {
             }
             Kind::Window(kind) => {
                 let mut lines = Vec::new();
-                for sash in self.sashes(kind)? {
+                for sash in self.sashes(kind) {
                     let ([left, right], [near, far]) = (sash.x, sash.y);
                     outlines.push(quad(sash.x, sash.y));
                     let (left, right) = (left + self.sash_width, right - self.sash_width);
@@ -195,15 +231,19 @@ impl Opening {
             Kind::Door(kind) => {
                 // An overhead door opens upwards.
                 let lift = if kind == 15 { self.open * head } else { 0.0 };
-                boxes.extend(self.door(kind)?.leaves.into_iter().map(|leaf| (leaf, [foot + lift, head + lift])));
+                if self.shape.is_empty() {
+                    boxes.extend(self.door(kind)?.leaves.into_iter().map(|leaf| (leaf, [foot + lift, head + lift])));
+                }
             }
+            // The shape is that of the window as a whole.
+            Kind::Window(_) if !self.shape.is_empty() => boxes.clear(),
             Kind::Window(kind) => {
                 if self.frame_width > 0.0 {
                     boxes.push((across, [foot, self.frame_width]));
                 }
                 let (low, high) = (foot + self.frame_width, head);
                 let rail = self.sash_width;
-                for sash in self.sashes(kind)? {
+                for sash in self.sashes(kind) {
                     let [left, right] = sash.x;
                     let middle = (sash.y[0] + sash.y[1]) / 2.0;
                     let glass = [middle - self.glass / 2.0, middle + self.glass / 2.0];
@@ -221,8 +261,49 @@ impl Opening {
         Some(boxes)
     }
 
-    /// The leaves of a door and the other lines it draws; `None` for a type
-    /// a drawing defines itself.
+    /// The leaves of a door, or the frame of a window, in the shape the
+    /// drawing gives them, with glass in the holes.
+    // ponytail: the frame of a door and the hole in its wall stay square;
+    // offset the outline when a drawing asks for more.
+    pub(super) fn plates(&self) -> Vec<Plate> {
+        let Some((outline, holes)) = self.shape.split_first() else {
+            return Vec::new();
+        };
+        let boards: Vec<(Quad, [f64; 2])> = match self.kind {
+            Kind::Door(kind) => {
+                let head = self.height - self.frame_width;
+                let lift = if kind == 15 { self.open * head } else { 0.0 };
+                let leaves = self.door(kind).map(|door| door.leaves).unwrap_or_default();
+                leaves.into_iter().map(|leaf| (leaf, [lift, head + lift])).collect()
+            }
+            _ => vec![(quad([0.0, self.total], self.span), [0.0, self.height])],
+        };
+        let mut plates = Vec::new();
+        for ([a, b, c, d], z) in boards {
+            // Along the leaf is the longer way; a leaf turned on a hinge
+            // begins with the shorter.
+            let (along, across) = if a.distance(b) >= a.distance(d) { (b - a, d - a) } else { (d - a, b - a) };
+            debug_assert!((a + along + across).distance(c) < 1e-6 * (1.0 + a.distance(c)));
+            let world = |p: DVec2| DVec3::from(self.frame.at(p));
+            let place = |ring: &Vec<DVec2>, in_from: f64| -> Vec<DVec3> {
+                ring.iter()
+                    .map(|p| world(a + along * p.x + across * in_from) + self.frame.z * (z[0] + (z[1] - z[0]) * p.y))
+                    .collect()
+            };
+            let by = world(a + across) - world(a);
+            let rings = std::iter::once(outline).chain(holes).map(|ring| place(ring, 0.0)).collect();
+            plates.push(Plate { rings, by });
+            let glass = (self.glass / across.length()).clamp(0.0, 1.0);
+            if glass > 0.0 {
+                let panes = holes.iter().map(|hole| Plate { rings: vec![place(hole, (1.0 - glass) / 2.0)], by: by * glass });
+                plates.extend(panes);
+            }
+        }
+        plates
+    }
+
+    /// The leaves of a door and the other lines it draws. Only the frame of a
+    /// type that is not known.
     fn door(&self, kind: i32) -> Option<Door> {
         let clear = self.total - 2.0 * self.frame_width;
         let left = self.frame_width;
@@ -307,30 +388,28 @@ impl Opening {
                 door.swing(&hinge(false, false), clear, thick, open, false);
                 door.swing(&hinge(false, true), clear, thick, open, false);
             }
-            _ => return None,
+            _ => {}
         }
         Some(door)
     }
 
-    /// The sashes a window shows in plan; `None` for a type a drawing defines
-    /// itself.
-    fn sashes(&self, kind: i32) -> Option<Vec<Sash>> {
+    /// The sashes a window shows in plan.
+    fn sashes(&self, kind: i32) -> Vec<Sash> {
         let (left, right) = (self.frame_width, self.total - self.frame_width);
         let (centre, middle) = ((left + right) / 2.0, self.middle());
         let sash = |from: f64, to: f64, track: f64| Sash {
             x: [from, to],
             y: [middle + (track - 0.5) * self.thickness, middle + (track + 0.5) * self.thickness],
         };
-        Some(match kind {
+        match kind {
             // Two casements that meet in the middle.
             5 => vec![sash(left, centre, 0.0), sash(centre, right, 0.0)],
             // One pane slides behind the other.
             6 => vec![sash(left, centre, -0.5), sash(centre, right, 0.5)],
             // Nothing to look through.
             8 => Vec::new(),
-            1..=15 => vec![sash(left, right, 0.0)],
-            _ => return None,
-        })
+            _ => vec![sash(left, right, 0.0)],
+        }
     }
 }
 

@@ -22,6 +22,9 @@ use glam::DVec3;
 /// `O <handle>` (a picked object, hexadecimal).
 pub const PICKED: &str = "_QUICKPROFILE_PICKED";
 
+/// Keeps the section in front in the drawing.
+pub const KEEP: &str = "_QUICKPROFILE_KEEP";
+
 /// Arcs are cut into chords at this many segments per radian (a 50 m
 /// radius is off its chords by under 2 mm).
 const SEGMENTS_PER_RADIAN: f64 = 64.0;
@@ -270,6 +273,48 @@ pub struct Section {
     pub length: f64,
     pub surfaces: Vec<SurfaceCut>,
     pub crossings: Vec<Crossing>,
+    /// The alignment the section was taken along, if it was one: such a
+    /// section can be kept in the drawing.
+    pub alignment: Option<Handle>,
+}
+
+/// A part of a surface along an alignment, as a surface profile keeps it.
+pub struct SampledRun {
+    /// Where it runs along the alignment, as distances from its start; none
+    /// for the whole of it.
+    pub range: Option<(f64, f64)>,
+    /// Station and elevation at every triangle edge crossed, stations rising.
+    pub chain: Vec<document::types::Vector2>,
+}
+
+/// TIN surface `surface` along `alignment`: one run, or one for each part
+/// where the surface has holes or ends. Empty when they do not meet, or when
+/// either is not of its kind.
+pub fn surface_along(doc: &document::Document, alignment: Handle, surface: Handle) -> Vec<SampledRun> {
+    let is = |h: Handle, class: &str| doc.get_entity(h).filter(|e| arch(e).is_some_and(|a| a.dxf_name == class));
+    let (Some(entity), Some(_)) = (is(alignment, "AECC_ALIGNMENT"), is(surface, "AECC_TIN_SURFACE")) else { return Vec::new() };
+    let (Some(path), Some(stations), Some(tin)) = (object_path(doc, entity), super::point_alignment::StationReader::of(entity), crate::entities::civil::current_tin(doc, surface)) else {
+        return Vec::new();
+    };
+    let line: Vec<ocs_tin::Vector2> = path.iter().map(|p| ocs_tin::Vector2::new(p[0], p[1])).collect();
+    let cut = ocs_model::entities::civil::engine_tin_of(&tin).cut(&line).unwrap_or_default();
+    let (start, length) = (stations.start(), stations.length());
+    cut.iter()
+        .filter_map(|run| {
+            let mut chain: Vec<document::types::Vector2> = Vec::with_capacity(run.len());
+            for p in run {
+                // The path is the alignment's chords: the station is read
+                // from the curve itself.
+                let station = stations.at(p.position.x, p.position.y);
+                if chain.last().is_none_or(|q| station > q.x + 1e-9) {
+                    chain.push(document::types::Vector2::new(station, p.position.z));
+                }
+            }
+            let (from, to) = (chain.first()?.x - start, chain.last()?.x - start);
+            let whole = from <= 1e-6 && to >= length - 1e-6;
+            (chain.len() >= 2).then(|| SampledRun { range: (!whole).then(|| (from.max(0.0), to.min(length))), chain })
+        })
+        .collect()
 }
 
 /// The surfaces of the drawing (TIN and grid), by handle and name.
@@ -300,7 +345,8 @@ pub fn section(doc: &document::Document, path: &[[f64; 2]], skip: Option<Handle>
     let mut crossings: Vec<Crossing> = linework(doc).into_iter().filter(|l| Some(l.handle) != skip).flat_map(|l| crossings_of(path, &l)).collect();
     crossings.sort_by(|a, b| a.chainage.total_cmp(&b.chainage).then_with(|| a.label.cmp(&b.label)));
     crossings.dedup_by(|a, b| (a.chainage - b.chainage).abs() < 1e-9 && a.label == b.label);
-    Section { path: path.to_vec(), length, surfaces, crossings }
+    let alignment = skip.filter(|h| doc.get_entity(*h).and_then(arch).is_some_and(|a| a.dxf_name == "AECC_ALIGNMENT"));
+    Section { path: path.to_vec(), length, surfaces, crossings, alignment }
 }
 
 /// Where `l` crosses the plan path: chainage and its elevation there.

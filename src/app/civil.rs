@@ -6,6 +6,7 @@ use document::types::{Vector2, Vector3};
 use document::{EntityType, Handle};
 
 use crate::app::OpenCADStudio;
+use crate::modules::civil::quick_profile::surface_along;
 use crate::modules::surface::command::{civil_class, SurfaceRequest};
 use crate::scene::ChangeKind;
 
@@ -35,6 +36,28 @@ pub(in crate::app) fn next_name(document: &document::Document, dxf: &str, base: 
             .filter(|o| matches!(o, document::objects::ObjectType::Civil(a) if a.dxf_name == dxf))
             .count();
     format!("{base} {}", n + 1)
+}
+
+/// A surface profile of `alignment` for each of `surfaces`, with the
+/// elevations read now; one for each part of a surface with holes. A part
+/// that already has its profile gets no second one.
+fn keep_surface_profiles(doc: &mut document::Document, alignment: Handle, surfaces: &[Handle], layer: Option<&str>) -> Result<(), document::error::DxfError> {
+    for surface in surfaces {
+        for run in surface_along(doc, alignment, *surface) {
+            let there = doc.entities().any(|e| {
+                civil_class(e) == Some("AECC_PROFILE")
+                    && arch(doc, e.common().handle).is_some_and(|a| {
+                        let handles = a.decode().handles;
+                        handles.contains(&alignment.value()) && handles.contains(&surface.value()) && a.profile_surface_chain().iter().map(|p| p.point).eq(run.chain.iter().copied())
+                    })
+            });
+            if !there {
+                let name = next_name(doc, "AECC_PROFILE", "Profile");
+                c3d::add_surface_profile_with_chain(doc, alignment, *surface, &name, 0.0, run.range, &run.chain, layer)?;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The boundary kind of a corridor surface drawn along the corridor's extents (the codec's
@@ -1121,7 +1144,14 @@ impl OpenCADStudio {
                 let profile = next_name(&self.tabs[i].scene.session.document, "AECC_PROFILE", "Profile");
                 self.push_undo_snapshot(i, name);
                 let doc = &mut self.tabs[i].scene.session.document;
-                let h = c3d::add_surface_profile(doc, alignment, surface, &profile, offset, None, layer).map_err(refused)?;
+                // Along the alignment itself the elevations go into the record,
+                // so that the profile shows before it is rebuilt.
+                let runs = if offset == 0.0 { surface_along(doc, alignment, surface) } else { Vec::new() };
+                let chain = match runs.as_slice() {
+                    [run] if run.range.is_none() => run.chain.as_slice(),
+                    _ => &[],
+                };
+                let h = c3d::add_surface_profile_with_chain(doc, alignment, surface, &profile, offset, None, chain, layer).map_err(refused)?;
                 changes.push((alignment, ChangeKind::Modified));
                 changes.push((h, ChangeKind::Added));
                 crate::tf!("Surface profile {} created.", profile).into_owned()
@@ -1148,6 +1178,8 @@ impl OpenCADStudio {
                 let view = next_name(&self.tabs[i].scene.session.document, "AECC_PROFILE_VIEW", "Profile View");
                 self.push_undo_snapshot(i, name);
                 let doc = &mut self.tabs[i].scene.session.document;
+                // Surfaces (Quick Profile's Keep): a profile of each first.
+                keep_surface_profiles(doc, alignment, &req.objects[1], layer).map_err(refused)?;
                 // A range given at the closing prompt, both of its ends; none: the automatic one.
                 let range = |lo: &str, hi: &str| -> Result<Option<(f64, f64)>, String> {
                     match (req.values.get(lo), req.values.get(hi)) {
@@ -1156,7 +1188,7 @@ impl OpenCADStudio {
                         _ => Err(crate::t!("Give both ends of a station or elevation range.").into_owned()),
                     }
                 };
-                let stations = range("station_start", "station_end")?;
+                let mut stations = range("station_start", "station_end")?;
                 let elevations = range("elevation_min", "elevation_max")?;
                 // Another vertical exaggeration: the drawing's view style with it, or a new one.
                 let style = match req.values.get("exaggeration").copied() {
@@ -1180,6 +1212,13 @@ impl OpenCADStudio {
                     _ => &[],
                 };
                 let origin = Vector2::new(corner.x, corner.y);
+                // A kept section shows the length it was taken along.
+                if !req.objects[1].is_empty() && kinds.is_empty() && stations.is_none() {
+                    stations = doc
+                        .get_entity(alignment)
+                        .and_then(crate::modules::civil::point_alignment::StationReader::of)
+                        .map(|a| (a.start(), a.start() + a.length()));
+                }
                 if kinds.is_empty() {
                     c3d::add_profile_view_with_style(doc, alignment, &view, origin, style, stations, elevations, layer).map_err(refused)?;
                 } else if stations.is_some() || elevations.is_some() {

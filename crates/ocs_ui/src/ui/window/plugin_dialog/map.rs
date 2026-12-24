@@ -437,7 +437,7 @@ impl Widget<Message, Theme, Renderer> for Map<'_> {
         match event {
             Event::Mouse(mouse::Event::WheelScrolled { delta }) => {
                 let Some(at) = cursor.position_over(bounds) else { return };
-                let notches = crate::ui::zoom_image::notches(*delta);
+                let notches = crate::ui::kit::notches(*delta);
                 if state.drag.is_none() {
                     state.seen.zoom_at(bounds, at, f64::from(notches) * NOTCH);
                 }

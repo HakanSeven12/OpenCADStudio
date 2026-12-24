@@ -68,7 +68,7 @@ pub fn serve(read_only: bool) {
 /// Headless one-shot format conversion (`--export IN OUT`). Loads `input`,
 /// writes `output` (format chosen from `output`'s extension), and returns a
 /// process exit code (0 on success, 3 when MTEXT data, or an object that a DXF
-/// cannot hold, would be lost without `allow_lossy`). No window is created.
+/// or a converter's format cannot hold, would be lost without `allow_lossy`). No window is created.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn export_headless(
     input: &std::path::Path,
@@ -111,6 +111,12 @@ pub fn export_headless(
     if is_dxf {
         losses.extend(crate::io::dropped_on_dxf_save(&doc, version));
     }
+    let extension = output.extension().unwrap_or_default().to_string_lossy();
+    if let Some(format) = ocs_save::external_format(&extension) {
+        let prepared = crate::io::prepare_document_for_save(doc.clone(), version);
+        // A write that fails outright is reported by the save itself.
+        losses.extend(ocs_save::external_losses(&prepared, format).unwrap_or_default());
+    }
     for loss in &losses {
         eprintln!("export: {} would lose {loss}", output.display());
     }
@@ -118,7 +124,7 @@ pub fn export_headless(
         eprintln!("export: refused; pass --allow-lossy to write it anyway");
         return 3;
     }
-    match crate::io::save_as_version(&doc, output, version) {
+    match crate::io::save_copy(&doc, output, version, allow_lossy) {
         Ok(()) => {
             println!("Exported {} → {}", input.display(), output.display());
             0
@@ -9050,6 +9056,38 @@ mod mtext_loss_tests {
         }
         let new = dir.join("new.dwg");
         assert_eq!(super::export_headless(&input, &new, Some("2018"), false), 0);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_cli_export_leaves_out_what_a_converter_cannot_hold_with_allow_lossy() {
+        let dir = scratch("cli-converter");
+        let input = dir.join("source.dwg");
+        let mut doc = document::Document::new();
+        let line = document::entities::Line::from_points(
+            document::types::Vector3::ZERO,
+            document::types::Vector3::new(4.0, 3.0, 0.0),
+        );
+        doc.add_entity(document::EntityType::Line(line)).unwrap();
+        let picture = document::entities::RasterImage::new(
+            "photo.png",
+            document::types::Vector3::ZERO,
+            4.0,
+            4.0,
+        );
+        doc.add_entity(document::EntityType::RasterImage(picture)).unwrap();
+        crate::io::save_as_version(&doc, &input, DxfVersion::AC1032).unwrap();
+
+        let output = dir.join("drawing.ifcx");
+        assert_eq!(super::export_headless(&input, &output, None, false), 3);
+        assert!(!output.exists());
+        assert_eq!(super::export_headless(&input, &output, None, true), 0);
+        let written = crate::io::load_file(&output).unwrap();
+        let kinds = |wanted: fn(&document::EntityType) -> bool| {
+            written.entities().filter(|entity| wanted(entity)).count()
+        };
+        assert_eq!(kinds(|entity| matches!(entity, document::EntityType::Line(_))), 1);
+        assert_eq!(kinds(|entity| matches!(entity, document::EntityType::RasterImage(_))), 0);
         std::fs::remove_dir_all(&dir).ok();
     }
 }

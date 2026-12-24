@@ -2755,6 +2755,17 @@ pub fn save_as_version(
     path: &Path,
     version: document::DxfVersion,
 ) -> Result<(), String> {
+    save_copy(doc, path, version, false)
+}
+
+/// [`save_as_version`]; with `allow_loss` also to a converter's format that has
+/// no place for some of the drawing, which is then left out.
+pub fn save_copy(
+    doc: &Document,
+    path: &Path,
+    version: document::DxfVersion,
+    allow_loss: bool,
+) -> Result<(), String> {
     let clone_started = iced_core::time::Instant::now();
     let snapshot = doc.clone();
     let clone_ms = clone_started.elapsed().as_secs_f64() * 1000.0;
@@ -2763,7 +2774,7 @@ pub fn save_as_version(
         path,
         version,
         false,
-        false,
+        allow_loss,
         clone_ms,
         false,
         None,

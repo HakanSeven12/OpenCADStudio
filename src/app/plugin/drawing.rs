@@ -11,6 +11,7 @@ use document::entities::{
     Polyline3D, SmoothSurfaceType, Spline, Text, TextHorizontalAlignment, TextVerticalAlignment,
     Vertex3DPolyline,
 };
+use document::entities::polyline3d::SmoothSurfaceType as Smooth3D;
 use document::types::{Color, LineWeight, Matrix3, Transform, Vector2, Vector3};
 use document::xdata::{ExtendedDataRecord, XDataValue};
 use document::{Document, Entity, EntityType, Handle};
@@ -137,10 +138,11 @@ fn page_of(
     }
     let wanted = |entity: &EntityType| {
         let common = entity.common();
-        match space {
+        let in_space = match space {
             Some(block) => common.owner_handle == block,
             None => query.handles.is_some() || spaces.contains_key(&common.owner_handle),
-        }
+        };
+        in_space
             && after.is_none_or(|after| common.handle.value() > after.value())
             && query.layer.as_deref().is_none_or(|pattern| {
                 crate::io::xref_model::wildcard_match(&common.layer, pattern)
@@ -289,7 +291,7 @@ fn kind_of(entity: &EntityType) -> &'static str {
         EntityType::Ellipse(_) => "ellipse",
         EntityType::LwPolyline(_) => "polyline",
         EntityType::Polyline2D(line) if is_plain(line) => "polyline",
-        EntityType::Polyline3D(line) if line.smooth_type == SmoothSurfaceType::None => "polyline3d",
+        EntityType::Polyline3D(line) if line.smooth_type == Smooth3D::None => "polyline3d",
         EntityType::Spline(_) => "spline",
         EntityType::Text(_) => "text",
         EntityType::MText(_) => "mtext",
@@ -373,7 +375,7 @@ fn shape_of(entity: &EntityType) -> Option<Shape> {
             elevation: line.elevation,
             normal: xyz(line.normal),
         },
-        EntityType::Polyline3D(line) if line.smooth_type == SmoothSurfaceType::None => {
+        EntityType::Polyline3D(line) if line.smooth_type == Smooth3D::None => {
             Shape::Polyline3D {
                 points: line.vertices.iter().map(|v| xyz(v.position)).collect(),
                 closed: line.flags.closed,
@@ -770,7 +772,7 @@ impl Checker {
         }
     }
 
-    fn check(&mut self, context: &OpContext<'_, '_>, args_json: &str) -> Result<Change, Refusal> {
+    fn check(&mut self, context: &mut OpContext<'_, '_>, args_json: &str) -> Result<Change, Refusal> {
         let value: Value = serde_json::from_str(args_json)
             .map_err(|_| invalid("the item's arguments are not a JSON object"))?;
         let document = context.session.document();
@@ -869,7 +871,7 @@ impl Checker {
     /// plugins declare for theirs.
     fn records(
         &self,
-        context: &OpContext<'_, '_>,
+        context: &mut OpContext<'_, '_>,
         object: &DrawingObject,
     ) -> Result<Records, Refusal> {
         object
@@ -921,6 +923,14 @@ fn apply(
                     let Some(Change::Create(entity, records)) = changes.next() else { break };
                     entities.push(*entity);
                     data.push(records);
+                }
+                // A layer an item before it made is known by its own spelling
+                // only now.
+                let layers = &context.session.document().layers;
+                for entity in &mut entities {
+                    if let Some(layer) = layers.get(&entity.common().layer) {
+                        entity.common_mut().layer = layer.name.clone();
+                    }
                 }
                 let made = context.session.add_entities(entities);
                 for (handle, records) in made.into_iter().zip(data) {
@@ -1036,7 +1046,13 @@ fn updated(
         None => entity.clone(),
     };
     set_common(document, &mut new, object)?;
-    ocs_plugin_api::entity_coverage::validate_entity_mutation(entity, &new)
+    // The geometry check takes a block reference's attributes for fixed; here
+    // they go along with it and get the values given.
+    let mut before = entity.clone();
+    if let (EntityType::Insert(before), EntityType::Insert(new)) = (&mut before, &new) {
+        before.attributes = new.attributes.clone();
+    }
+    ocs_plugin_api::entity_coverage::validate_entity_mutation(&before, &new)
         .map_err(|message| ("InvalidGeometry", message))?;
     Ok(new)
 }
@@ -1398,7 +1414,7 @@ fn appended(entity: &EntityType, points: &[Vec<f64>]) -> Result<EntityType, Refu
             }
             Ok(EntityType::LwPolyline(line))
         }
-        EntityType::Polyline3D(line) if line.smooth_type == SmoothSurfaceType::None => {
+        EntityType::Polyline3D(line) if line.smooth_type == Smooth3D::None => {
             let mut line = line.clone();
             let layer = line.common.layer.clone();
             for numbers in points {

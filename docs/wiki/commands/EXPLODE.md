@@ -17,7 +17,7 @@ ribbon: Draw tab › Modify panel
 | Multiline | Lines, one run for each style element |
 | Dimension | Lines, arrowheads and text |
 | Leader and multileader | Their lines, arrowheads and text |
-| Multiline text | Single-line text objects |
+| Multiline text | One single-line text for each line; a change of colour, height or font inside a line starts another |
 | Region | Lines, arcs, circles, ellipses and splines |
 | Hatch (pattern) | The lines of its pattern, clipped to the boundary |
 | Center mark | Separate lines |

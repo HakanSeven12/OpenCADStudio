@@ -2917,7 +2917,7 @@ dependencies = [
 [[package]]
 name = "opencaddocument"
 version = "0.1.0"
-source = "git+https://github.com/HakanSeven12/opencaddocument.git?rev=3af1ca48788a72503520d9bf8214b5cbfcf1cba8#3af1ca48788a72503520d9bf8214b5cbfcf1cba8"
+source = "git+https://github.com/HakanSeven12/opencaddocument.git?rev=1eb4c45c62e08cdff81d6e023fce1025dd7ce0fd#1eb4c45c62e08cdff81d6e023fce1025dd7ce0fd"
 dependencies = [
  "acadrust",
  "serde",

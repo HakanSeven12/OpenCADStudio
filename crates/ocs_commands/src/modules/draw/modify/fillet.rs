@@ -839,7 +839,7 @@ fn lwpoly_shorten_seg(
 /// straight segments. Joining a point on the chord would erase the bulge.
 fn chamfer_segment(poly: &LwPolyline, click: [f64; 2]) -> Option<usize> {
     let seg = lwpoly_nearest_seg(poly, click);
-    (poly.vertices.len() >= 3 && poly.vertices[seg].bulge.abs() < 1e-9).then_some(seg)
+    (poly.vertices.len() >= 2 && poly.vertices[seg].bulge.abs() < 1e-9).then_some(seg)
 }
 
 #[derive(Clone, Copy)]
@@ -1553,8 +1553,15 @@ fn join_poly_fillet(
         xy(&moved.vertices[end_idx])
     };
 
-    // The fillet arc runs from T to T2 on the other object.
+    // The fillet arc, or the chamfer line, runs from T to T2 on the other
+    // object.
     let (t2, fillet_center) = match fillet {
+        Some(EntityType::Line(l)) => {
+            let a = [l.start.x, l.start.y];
+            let b = [l.end.x, l.end.y];
+            let dist = |p: [f64; 2]| (p[0] - t[0]).hypot(p[1] - t[1]);
+            (if dist(a) > dist(b) { a } else { b }, None)
+        }
         Some(EntityType::Arc(a)) if a.normal.z > 0.0 => {
             let (c, r, sa, ea, _) = arc_geom(a);
             let p0 = [c[0] + r * sa.cos(), c[1] + r * sa.sin()];
@@ -1643,7 +1650,7 @@ fn join_poly_fillet(
         vertices.extend_from_slice(&open[..=seg_idx]);
         let bulge = fillet_center.map_or(0.0, |c| compute_bulge(t, t2, c));
         vertices.push(vertex(t, bulge));
-        if fillet_center.is_some() {
+        if fillet.is_some() {
             vertices.push(vertex(t2, first_bulge));
         } else if let Some(last) = vertices.last_mut() {
             last.bulge = first_bulge;
@@ -1659,8 +1666,9 @@ fn join_poly_fillet(
         for (k, &(p, _)) in chain.iter().enumerate().rev() {
             vertices.push(vertex(p, -arriving[k]));
         }
-        if let Some(c) = fillet_center {
-            vertices.push(vertex(t2, compute_bulge(t2, t, c)));
+        if fillet.is_some() {
+            let bulge = fillet_center.map_or(0.0, |c| compute_bulge(t2, t, c));
+            vertices.push(vertex(t2, bulge));
         }
         vertices.push(vertex(t, 0.0));
         vertices.extend_from_slice(&open[seg_idx + 1..]);
@@ -2968,6 +2976,50 @@ fn chamfer_lwpoly_corner(
     }
 }
 
+/// What a chamfer of two objects, at least one of them a polyline, makes of
+/// them.
+struct PolyChamfer {
+    parts: PickedResult,
+    /// The one polyline the parts join into, and whether it takes the first
+    /// pick's place.
+    joined: Option<(LwPolyline, bool)>,
+}
+
+/// Chamfer a segment of a polyline with a line or with a segment of another
+/// polyline. The objects join into one polyline, as a fillet joins them.
+fn chamfer_with_polyline(
+    e1: &FilletEntity,
+    click1: [f64; 2],
+    e2: &FilletEntity,
+    click2: [f64; 2],
+    cut: ChamferCut,
+) -> Option<PolyChamfer> {
+    let as_line = |e: &FilletEntity| match e {
+        FilletEntity::Line(l) => Some(l.clone()),
+        FilletEntity::LwPoly { poly, seg_idx, .. } => Some(lwpoly_seg_as_line(poly, *seg_idx)),
+        FilletEntity::Arc(_) | FilletEntity::Curve(_) => None,
+    };
+    let rebuilt = |e: &FilletEntity, orig: &LineEnt, trimmed: EntityType| match (e, &trimmed) {
+        (FilletEntity::LwPoly { poly, seg_idx, .. }, EntityType::Line(l)) => {
+            EntityType::LwPolyline(rebuild_poly_from_trimmed_line(poly, *seg_idx, orig, l))
+        }
+        _ => trimmed,
+    };
+    let (l1, l2) = (as_line(e1)?, as_line(e2)?);
+    let (first, second, connector) = compute_plan_chamfer(&l1, click1, &l2, click2, cut)?;
+    let first = rebuilt(e1, &l1, first);
+    let second = rebuilt(e2, &l2, second);
+    let joined = joined_poly_fillet(e1, e2, &first, &second, connector.as_ref(), false);
+    Some(PolyChamfer {
+        parts: PickedResult {
+            first,
+            second,
+            connector,
+        },
+        joined,
+    })
+}
+
 enum ChamferStep {
     First,
     /// Polyline option: the next pick chamfers every corner of a polyline.
@@ -2983,8 +3035,8 @@ enum ChamferStep {
         /// they share.
         click1: DVec3,
     },
-    /// First pick was an LwPolyline segment; waiting for the second segment
-    /// of the same polyline to chamfer the shared corner.
+    /// First pick was an LwPolyline segment; waiting for another segment of
+    /// that polyline, whose shared corner is cut, or for another object.
     SecondPoly {
         h1: Handle,
         poly: LwPolyline,
@@ -3053,6 +3105,97 @@ impl ChamferCommand {
         } else {
             ChamferCut::Distances(self.dist1, self.dist2)
         }
+    }
+
+    /// A second pick that is a line or a polyline with a straight segment
+    /// under the cursor.
+    fn second_object(&self, handle: Handle, click: [f64; 2]) -> Option<FilletEntity> {
+        match self.entity_index.get(&self.all_entities, handle)? {
+            EntityType::LwPolyline(p) => {
+                chamfer_segment(p, click).map(|_| FilletEntity::from_lwpoly(p, handle, click))
+            }
+            e => line_or_infinite(e).map(FilletEntity::Line),
+        }
+    }
+
+    /// The chamfer of a polyline with another object; an XLINE or RAY is not
+    /// taken into the polyline.
+    fn polyline_chamfer(
+        &self,
+        (h1, e1, click1): (Handle, &FilletEntity, [f64; 2]),
+        (h2, e2, click2): (Handle, &FilletEntity, [f64; 2]),
+    ) -> Option<PolyChamfer> {
+        let mut made = chamfer_with_polyline(e1, click1, e2, click2, self.cut())?;
+        let infinite = |h| is_infinite(self.entity_index.get(&self.all_entities, h));
+        if infinite(h1) || infinite(h2) {
+            made.joined = None;
+        }
+        Some(made)
+    }
+
+    fn commit_polyline_chamfer(
+        &mut self,
+        first: (Handle, &FilletEntity, [f64; 2]),
+        second: (Handle, &FilletEntity, [f64; 2]),
+    ) -> CmdResult {
+        let (h1, h2) = (first.0, second.0);
+        let Some(PolyChamfer { parts, joined }) = self.polyline_chamfer(first, second) else {
+            let parallel = match (first.1, second.1) {
+                (FilletEntity::LwPoly { poly, seg_idx, .. }, FilletEntity::Line(l))
+                | (FilletEntity::Line(l), FilletEntity::LwPoly { poly, seg_idx, .. }) => {
+                    lines_parallel(&lwpoly_seg_as_line(poly, *seg_idx), l)
+                }
+                (
+                    FilletEntity::LwPoly { poly: p1, seg_idx: s1, .. },
+                    FilletEntity::LwPoly { poly: p2, seg_idx: s2, .. },
+                ) => lines_parallel(&lwpoly_seg_as_line(p1, *s1), &lwpoly_seg_as_line(p2, *s2)),
+                _ => false,
+            };
+            return if parallel {
+                CmdResult::NeedPoint
+            } else {
+                CmdResult::ReportError(t!("Distance is too large.").into_owned())
+            };
+        };
+        if let Some((poly, into_first)) = joined {
+            let (keep, gone) = if into_first { (h1, h2) } else { (h2, h1) };
+            return self.commit(vec![
+                (keep, vec![EntityType::LwPolyline(poly)]),
+                (gone, Vec::new()),
+            ]);
+        }
+        let original = |h| self.entity_index.get(&self.all_entities, h);
+        let mut new_first = vec![restore_infinite(original(h1), parts.first)];
+        let new_second = restore_infinite(original(h2), parts.second);
+        new_first.extend(parts.connector);
+        self.commit(vec![(h1, new_first), (h2, vec![new_second])])
+    }
+
+    /// The preview of [`Self::commit_polyline_chamfer`].
+    fn preview_polyline_chamfer(
+        &self,
+        first: (Handle, &FilletEntity, [f64; 2]),
+        second: (Handle, &FilletEntity, [f64; 2]),
+        result: &mut Option<PickedResult>,
+    ) -> Vec<WireModel> {
+        let Some(PolyChamfer { parts, joined }) = self.polyline_chamfer(first, second) else {
+            return vec![];
+        };
+        *result = Some(PickedResult {
+            first: parts.first.clone(),
+            second: parts.second.clone(),
+            connector: parts.connector.clone(),
+        });
+        if let Some((poly, _)) = joined {
+            return vec![result_wire("chamfer_joined", EntityType::LwPolyline(poly))];
+        }
+        let original = |h| self.entity_index.get(&self.all_entities, h);
+        let mut wires = vec![
+            result_wire("chamfer_l1", restore_infinite(original(first.0), parts.first)),
+            result_wire("chamfer_l2", restore_infinite(original(second.0), parts.second)),
+        ];
+        wires.extend(parts.connector.map(|line| result_wire("chamfer_line", line)));
+        wires
     }
 
     fn set_by_angle(&mut self, by_angle: bool) {
@@ -3485,10 +3628,13 @@ impl CadCommand for ChamferCommand {
                 let poly = poly.clone();
                 let click1 = *click1;
                 if handle != h1 {
-                    // Chamfer corners only within the same polyline.
-                    return CmdResult::ReportError(
-                        t!("Select another segment of the same polyline.").into_owned(),
-                    );
+                    let Some(e2) = self.second_object(handle, click) else {
+                        return CmdResult::ReportError(
+                            t!("Select a line or a 2D polyline.").into_owned(),
+                        );
+                    };
+                    let e1 = FilletEntity::from_lwpoly(&poly, h1, click1);
+                    return self.commit_polyline_chamfer((h1, &e1, click1), (handle, &e2, click));
                 }
                 match chamfer_lwpoly_corner(&poly, click1, click, self.cut()) {
                     Some(new_poly) => self.commit(vec![(h1, vec![new_poly])]),
@@ -3553,8 +3699,12 @@ impl CadCommand for ChamferCommand {
                     self.step = ChamferStep::First;
                     self.resume_pick = None;
                     CmdResult::ReportError(NO_TRIM_CHAMFER_LINES_ONLY.to_string())
+                } else if let Some(e2) = self.second_object(handle, click) {
+                    let e1 = FilletEntity::Line(l1);
+                    let click1 = [click1.x, click1.y];
+                    self.commit_polyline_chamfer((h1, &e1, click1), (handle, &e2, click))
                 } else {
-                    CmdResult::ReportError(t!("Select a second line.").into_owned())
+                    CmdResult::ReportError(t!("Select a line or a 2D polyline.").into_owned())
                 }
             }
         }
@@ -3775,6 +3925,14 @@ impl ChamferCommand {
                         wires.extend(cut);
                         return wires;
                     }
+                } else if let Some(e2) = self.second_object(handle, click).filter(|_| self.trim) {
+                    let e1 = FilletEntity::Line(l1);
+                    let click1 = [click1.x, click1.y];
+                    return self.preview_polyline_chamfer(
+                        (*h1, &e1, click1),
+                        (handle, &e2, click),
+                        result,
+                    );
                 }
                 vec![]
             }
@@ -3783,7 +3941,15 @@ impl ChamferCommand {
                     return vec![];
                 }
                 if handle != *h1 {
-                    return vec![];
+                    let Some(e2) = self.second_object(handle, click) else {
+                        return vec![];
+                    };
+                    let e1 = FilletEntity::from_lwpoly(poly, *h1, *click1);
+                    return self.preview_polyline_chamfer(
+                        (*h1, &e1, *click1),
+                        (handle, &e2, click),
+                        result,
+                    );
                 }
                 if let Some(new_poly) =
                     chamfer_lwpoly_corner(poly, *click1, click, self.cut())
@@ -3925,6 +4091,90 @@ mod tests {
     }
 
     /// An object CHAMFER cannot cut is refused with a reason, at both picks.
+    #[test]
+    fn chamfer_joins_a_polyline_with_a_line_or_another_polyline() {
+        let polyline = |handle: u64, points: &[[f64; 2]]| {
+            let mut p = LwPolyline::new();
+            for &[x, y] in points {
+                p.add_point(document::types::Vector2::new(x, y));
+            }
+            p.common.handle = Handle::new(handle);
+            EntityType::LwPolyline(p)
+        };
+        let line = |handle: u64, points: &[[f64; 2]]| {
+            let [a, b] = [points[0], points[1]];
+            let mut l = LineEnt::from_coords(a[0], a[1], 0.0, b[0], b[1], 0.0);
+            l.common.handle = Handle::new(handle);
+            EntityType::Line(l)
+        };
+        let upright = [[0.0, 10.0], [0.0, 3.0]];
+        // The corner past a middle segment is dropped, as FILLET drops it.
+        let flat = [[3.0, -5.0], [3.0, 0.0], [10.0, 0.0], [10.0, 5.0]];
+        for (upright_is_line, upright_first, flip_upright, flip_flat) in
+            (0..16).map(|k| (k & 1 > 0, k & 2 > 0, k & 4 > 0, k & 8 > 0))
+        {
+            let (mut a, mut b) = (upright.to_vec(), flat.to_vec());
+            if flip_upright {
+                a.reverse();
+            }
+            if flip_flat {
+                b.reverse();
+            }
+            let one = if upright_is_line { line(1, &a) } else { polyline(1, &a) };
+            let mut command = ChamferCommand::new(1.0, vec![one, polyline(2, &b)]);
+            command.set_distances(1.0, 2.0);
+            let picks = [(1, DVec3::new(0.0, 6.0, 0.0)), (2, DVec3::new(6.0, 0.0, 0.0))];
+            let (p, q) = if upright_first {
+                (picks[0], picks[1])
+            } else {
+                (picks[1], picks[0])
+            };
+            assert!(matches!(
+                command.on_entity_pick(Handle::new(p.0), p.1),
+                CmdResult::NeedPoint
+            ));
+            let CmdResult::Edit(DocumentEdit::ReplaceMany(replacements, added)) =
+                command.on_entity_pick(Handle::new(q.0), q.1)
+            else {
+                panic!("CHAMFER should replace both objects");
+            };
+            assert!(added.is_empty());
+            // A line goes into the polyline, a polyline into the first pick.
+            let keep = if upright_is_line { 2 } else { p.0 };
+            let of = |handle: u64| {
+                let found = replacements.iter().find(|(h, _)| *h == Handle::new(handle));
+                &found.expect("both are replaced").1
+            };
+            assert!(of(3 - keep).is_empty());
+            let [EntityType::LwPolyline(joined)] = of(keep).as_slice() else {
+                panic!("one polyline");
+            };
+            assert!(!joined.is_closed);
+            let mut points: Vec<[f64; 2]> = joined
+                .vertices
+                .iter()
+                .map(|v| [v.location.x, v.location.y])
+                .collect();
+            // It runs whichever way the kept polyline ran.
+            if points[0] != [0.0, 10.0] {
+                points.reverse();
+            }
+            // The first distance is along the first pick.
+            let (up, along) = if upright_first { (1.0, 2.0) } else { (2.0, 1.0) };
+            let expected = [
+                [0.0, 10.0],
+                [0.0, up],
+                [along, 0.0],
+                [10.0, 0.0],
+                [10.0, 5.0],
+            ];
+            assert_eq!(points.len(), expected.len(), "{points:?}");
+            for (p, e) in points.iter().zip(expected) {
+                assert!((p[0] - e[0]).hypot(p[1] - e[1]) < 1e-9, "{points:?}");
+            }
+        }
+    }
+
     #[test]
     fn chamfer_refuses_an_object_it_cannot_cut() {
         let handled = |mut e: EntityType, handle: u64| {

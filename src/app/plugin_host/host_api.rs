@@ -1020,6 +1020,17 @@ impl<'a> HostSession<'a> {
         self.app.tabs[self.tab].scene.session.layout_block_handles()
     }
 
+    /// Model space and the sheets by the handle of their block.
+    pub(crate) fn space_names(&self) -> rustc_hash::FxHashMap<document::Handle, String> {
+        let scene = &self.app.tabs[self.tab].scene;
+        scene
+            .layout_names()
+            .into_iter()
+            .map(|name| (scene.layout_block_handle(&name), name))
+            .filter(|(block, _)| !block.is_null())
+            .collect()
+    }
+
     /// Draws the objects whose attached graphics changed again.
     pub(crate) fn redraw_attached(&mut self, owners: &[document::Handle]) {
         self.app.redraw_attached_graphics(self.tab, owners);

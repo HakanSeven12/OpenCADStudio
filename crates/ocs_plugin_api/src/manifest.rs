@@ -522,7 +522,15 @@
 /// for as long as the drawing is open (#5750). They travel in the op frames of
 /// v47, so nothing is appended to the wire; an older host refuses them as
 /// unknown, and a plugin that needs them declares v89.
-pub const API_VERSION: u32 = 89;
+///
+/// v90 adds plugins that are free of the codec types (#5337):
+/// `BuiltinPlugin::codec_free` in the library and `wire_schema = "none"` in
+/// `plugin.toml` say that a plugin exchanges none of them, and the host then
+/// loads it whatever its own wire schema is. The operations
+/// `drawing.read@1`, `drawing.layers@1` and `drawing.write@1`
+/// (`crate::drawing`) give such a plugin the drawing's objects and layers in
+/// types of the contract itself. Nothing is appended to the wire.
+pub const API_VERSION: u32 = 90;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

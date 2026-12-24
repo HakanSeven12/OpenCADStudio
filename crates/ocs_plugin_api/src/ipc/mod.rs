@@ -22,6 +22,7 @@
 
 #[cfg(feature = "host")]
 pub mod client;
+pub(crate) mod codec_free;
 #[cfg(feature = "host")]
 pub mod protocol;
 #[cfg(feature = "host")]

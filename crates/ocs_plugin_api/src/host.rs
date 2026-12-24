@@ -1817,6 +1817,22 @@ pub trait BuiltinPlugin: Send + Sync {
     ) -> Result<Vec<u8>, String> {
         Err("this plugin decodes no rasters".to_string())
     }
+
+    /// Whether the plugin exchanges none of the codec's types with the host
+    /// (API v90). Such a plugin is not matched on the wire schema, so a
+    /// change of the codec types leaves it working; its `plugin.toml` says
+    /// `wire_schema = "none"`.
+    ///
+    /// It reads and changes the drawing with [`crate::drawing`] and the other
+    /// host operations, runs commands, and has its ribbon, panels, dialogs,
+    /// interactive commands, grips and notifications as any plugin. The calls
+    /// that take or give an entity, a document, a record or a layer in the
+    /// codec's types are refused with a message that names the call. An
+    /// interactive command keeps what it collected and ends with `Dispatch` of
+    /// a command of the plugin, which writes it, in place of `Commit`.
+    fn codec_free(&self) -> bool {
+        false
+    }
 }
 
 /// What a plugin's region decoder knows of a raster before reading pixels

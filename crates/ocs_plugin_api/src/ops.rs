@@ -1382,6 +1382,37 @@ pub fn builtin_ops() -> &'static [OpDescriptor] {
             max_response_bytes: MAX_OP_RESPONSE_BYTES as u32,
             max_rows_examined: None,
         },
+        // API v90: the drawing's objects and layers in the contract's own types.
+        OpDescriptor {
+            op_id: crate::drawing::OP_DRAWING_READ,
+            effect: OpEffect::Read,
+            best_effort: false,
+            max_items: MAX_OP_ITEMS as u32,
+            max_item_json_bytes: MAX_OP_JSON_BYTES as u32,
+            max_request_bytes: MAX_OP_REQUEST_BYTES as u32,
+            max_response_bytes: MAX_OP_RESPONSE_BYTES as u32,
+            max_rows_examined: None,
+        },
+        OpDescriptor {
+            op_id: crate::drawing::OP_DRAWING_LAYERS,
+            effect: OpEffect::Read,
+            best_effort: false,
+            max_items: MAX_OP_ITEMS as u32,
+            max_item_json_bytes: MAX_OP_JSON_BYTES as u32,
+            max_request_bytes: MAX_OP_REQUEST_BYTES as u32,
+            max_response_bytes: MAX_OP_RESPONSE_BYTES as u32,
+            max_rows_examined: None,
+        },
+        OpDescriptor {
+            op_id: crate::drawing::OP_DRAWING_WRITE,
+            effect: OpEffect::Mutate,
+            best_effort: false,
+            max_items: MAX_OP_ITEMS as u32,
+            max_item_json_bytes: MAX_OP_JSON_BYTES as u32,
+            max_request_bytes: MAX_OP_REQUEST_BYTES as u32,
+            max_response_bytes: MAX_OP_RESPONSE_BYTES as u32,
+            max_rows_examined: None,
+        },
     ]
 }
 
@@ -2959,7 +2990,10 @@ mod tests {
                 OP_STAGE,
                 OP_STAGE_DISCARD,
                 OP_GRAPHICS_SET,
-                OP_GRAPHICS_CLEAR
+                OP_GRAPHICS_CLEAR,
+                crate::drawing::OP_DRAWING_READ,
+                crate::drawing::OP_DRAWING_LAYERS,
+                crate::drawing::OP_DRAWING_WRITE
             ]
         );
     }
@@ -4297,8 +4331,8 @@ mod tests {
         assert_eq!(listed.max_rows_examined, None);
         let listed = find_op(OP_STAGE_DISCARD).expect("the discard op is listed");
         assert_eq!(listed.effect, OpEffect::Stage);
-        // The registry tail: the display-state ops are the catalog's last entries.
-        let tail: Vec<&str> = builtin_ops().iter().rev().take(4).map(|op| op.op_id).collect();
+        // The registry tail: the display-state ops, then the drawing ops.
+        let tail: Vec<&str> = builtin_ops().iter().rev().skip(3).take(4).map(|op| op.op_id).collect();
         assert_eq!(tail, [OP_GRAPHICS_CLEAR, OP_GRAPHICS_SET, OP_STAGE_DISCARD, OP_STAGE]);
         // The catalog read lists them with their effect.
         let catalog = catalog_json();

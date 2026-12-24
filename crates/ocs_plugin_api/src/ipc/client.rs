@@ -63,6 +63,7 @@ impl IpcClient {
         &self,
         req: PluginRequest,
     ) -> Result<PluginResponse, crate::ipc::transport::TransportError> {
+        crate::ipc::codec_free::check_request(&req)?;
         send(
             &mut self.stream.borrow_mut(),
             &PluginToHost::Request(Box::new(req)),

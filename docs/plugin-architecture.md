@@ -107,6 +107,10 @@ commits that do not change those shapes, which is most of them, leave a
 plugin working. Rebuild against a newer `ocs_plugin_api` when the message
 says so.
 
+A plugin that exchanges **no** codec type is not matched on the fingerprint at
+all and keeps working when the codec types change; see
+[Plugins free of the codec types](#plugins-free-of-the-codec-types-api-v90).
+
 Name the fingerprint in each release's `plugin.toml` (`[opencad] wire_schema`)
 and declare `repository`, and an update of the program takes the plugin along:
 
@@ -1064,6 +1068,9 @@ the host answers each request under the caps the entry declares.
 | `entity.graphics_set@1` | Stage | Show graphics with existing objects while the drawing is open (API v89) | `plugin_command` |
 | `entity.graphics_clear@1` | Stage | Take those graphics away (API v89) | `plugin_command` |
 | `solid.boundary@1` | Read | A solid's faces with their surfaces, the edges round each and the faces each edge joins, under a read grant (API v82) | `plugin_command` |
+| `drawing.read@1` | Read | The drawing's objects in the contract's own types, in pages, under a read grant (API v90) | `plugin_command` |
+| `drawing.layers@1` | Read | The layers, in pages, under a read grant (API v90) | `plugin_command` |
+| `drawing.write@1` | Mutate | Make, change and erase objects and layers in the contract's own types; all-or-nothing (API v90) | `plugin_command` |
 
 Frame caps apply to every op (an op may be tighter): 256 items per request,
 64 KiB of JSON per item, 256 KiB per request, 1 MiB per response; reads that
@@ -1291,6 +1298,67 @@ copy of it: the plugin publishes again on `DocumentChangedDelta`, undo and redo
 included. They go with the plugin when it is disabled or stops, and with the
 drawing when it is closed or replaced, so publish on `DocumentOpened`, and when
 the plugin starts while a drawing is open.
+
+### Plugins free of the codec types (API v90)
+
+The codec's types (`EntityType` and what it holds) change with the file format,
+and a plugin that exchanges them is built again each time. A plugin can do
+without them:
+
+1. `BuiltinPlugin::codec_free` returns `true`.
+2. `plugin.toml` says `wire_schema = "none"` and `api_version = 90` or later.
+3. It reads and writes the drawing with `drawing.read@1`, `drawing.layers@1` and
+   `drawing.write@1`. Their types are in `ocs_plugin_api::drawing`, with
+   `read_drawing` and `write_drawing` for whole pages and long objects.
+
+Every host from v90 on loads such a plugin, whatever its own wire schema is.
+Everything else works as in any plugin: ribbon, panels, dialogs, interactive
+commands, grips, notifications, `ExecuteCommand` and the other operations. The
+calls that take or give an entity, a document, a record or a layer in the
+codec's types are refused on the plugin's side with a message that names the
+call, also when the schemas happen to agree, so the author sees it at once. An
+interactive command ends with `Dispatch` of a command of the plugin, which
+writes the result, in place of `Commit`.
+
+A read names what it wants and answers one page:
+
+```json
+{ "kinds": ["line", "polyline"], "layer": "A-WALL*", "space": "Model",
+  "bounds": [0, 0, 5000, 5000], "xdata": ["MY_APP"], "limit": 200 }
+```
+
+```json
+{ "rev": 12, "next": "2F1", "objects": [
+    { "handle": "2F1", "space": "Model", "layer": "A-WALL", "color": "bylayer",
+      "linetype": "ByLayer", "linetype_scale": 1.0, "lineweight": "bylayer",
+      "visible": true,
+      "shape": { "kind": "line", "start": [0, 0, 0], "end": [1000, 0, 0] } } ] }
+```
+
+A write is a list of `create`, `update`, `append_points`, `erase` and `layer`
+items, applied in order as one undo step or not at all. The plugin's
+declarations list the capability `drawing.write@1`.
+
+```json
+{ "update": { "handle": "2F1", "layer": "A-WALL-NEW", "color": [200, 30, 30],
+              "xdata": { "MY_APP": [{ "type": "real", "value": 3.5 }] } } }
+```
+
+- **Shapes:** `point`, `line`, `circle`, `arc`, `ellipse`, `polyline`,
+  `polyline3d`, `spline`, `text`, `mtext` and `block_ref`. Points are world
+  coordinates and angles are degrees. Any other object is read as `other` with
+  its DXF name: its properties and extended data can be changed and it can be
+  erased, its geometry can't be written.
+- **An update** changes the fields it names; a `shape` replaces the geometry
+  whole and must be of the object's own kind.
+- Objects on locked layers, in block definitions' spaces for new objects, and
+  unknown layers, linetypes, styles and blocks are refused.
+- An answer carries at most 500 vertices of one object. `points_total` says how
+  many there are and `points_from` asks for the next ones.
+
+Within `@1` only additions are made: an optional field, or a new shape kind,
+which an older plugin reads as `Shape::Unknown`. Any other change is a new
+operation beside this one, and the host serves both for a while.
 
 ### The recipe dialect (API v54)
 

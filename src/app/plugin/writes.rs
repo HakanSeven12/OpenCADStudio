@@ -131,13 +131,18 @@ fn capability_verdict(
 /// real load, which needs a cdylib these tests do not build); production
 /// never reads the stand-in.
 pub(crate) fn write_allowed(plugin_id: &str, kind_id: &str) -> Result<(), String> {
-    let capability = capability_of_kind(kind_id);
+    capability_granted(plugin_id, &capability_of_kind(kind_id))
+}
+
+/// Whether the declarations of `plugin_id` list `capability`; see
+/// [`write_allowed`].
+pub(crate) fn capability_granted(plugin_id: &str, capability: &str) -> Result<(), String> {
     let verdict = crate::plugin::external::with_manager(|manager| {
         manager.process(plugin_id).map(|process| {
             capability_verdict(
                 process.declarations(),
                 process.declarations_json(),
-                &capability,
+                capability,
             )
         })
     });
@@ -152,7 +157,7 @@ pub(crate) fn write_allowed(plugin_id: &str, kind_id: &str) -> Result<(), String
                 .with(|map| map.borrow().get(plugin_id).copied())
                 .map(|text| {
                     let parsed = serde_json::from_str(text).ok();
-                    capability_verdict(Some(text), parsed.as_ref(), &capability)
+                    capability_verdict(Some(text), parsed.as_ref(), capability)
                 }),
         }
     };

@@ -39,6 +39,7 @@
 //! its argument schema, its caps, its tests and its check of the calling
 //! plugin's rights.
 
+use ocs_plugin_api::drawing::{OP_DRAWING_LAYERS, OP_DRAWING_READ, OP_DRAWING_WRITE};
 use ocs_plugin_api::ops::{self, OpDescriptor, OpRequest, OpResponse};
 
 use crate::app::plugin_host::HostSession;
@@ -150,6 +151,9 @@ pub(crate) fn invoke(
         ops::OP_STAGE_DISCARD => crate::plugin::staging::entity_stage_discard(context, request),
         ops::OP_GRAPHICS_SET => crate::plugin::graphics::graphics_set(context, request),
         ops::OP_GRAPHICS_CLEAR => crate::plugin::graphics::graphics_clear(context, request),
+        OP_DRAWING_READ => crate::plugin::drawing::read(context, request),
+        OP_DRAWING_LAYERS => crate::plugin::drawing::layers(context, request),
+        OP_DRAWING_WRITE => crate::plugin::drawing::write(context, request),
         ops::OP_COMMANDS => ops::commands_response(
             context.plugin_id,
             &declared_commands_of(context.plugin_id),

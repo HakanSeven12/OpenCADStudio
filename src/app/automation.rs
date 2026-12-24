@@ -3480,30 +3480,34 @@ mod tests {
                 ocs_plugin_api::ops::OP_DELETE,
                 // S07: the plugin's own command read, then the S03d
                 // read-grant control, then the S09 provisional preview ops
-                // and the v89 graphics ops close the list.
+                // and the v89 graphics ops.
                 ocs_plugin_api::ops::OP_COMMANDS,
                 ocs_plugin_api::ops::OP_READ_GRANT,
                 ocs_plugin_api::ops::OP_STAGE,
                 ocs_plugin_api::ops::OP_STAGE_DISCARD,
                 ocs_plugin_api::ops::OP_GRAPHICS_SET,
                 ocs_plugin_api::ops::OP_GRAPHICS_CLEAR,
+                // v90: the drawing in the contract's own types.
+                ocs_plugin_api::drawing::OP_DRAWING_READ,
+                ocs_plugin_api::drawing::OP_DRAWING_LAYERS,
+                ocs_plugin_api::drawing::OP_DRAWING_WRITE,
             ]
         );
         assert_eq!(ops[0]["effect"], "Read");
-        let delete = &ops[ops.len() - 7];
+        let delete = &ops[ops.len() - 10];
         assert_eq!(delete["op_id"], ocs_plugin_api::ops::OP_DELETE);
         assert_eq!(delete["effect"], "Mutate");
-        let commands = &ops[ops.len() - 6];
+        let commands = &ops[ops.len() - 9];
         assert_eq!(commands["op_id"], ocs_plugin_api::ops::OP_COMMANDS);
         assert_eq!(commands["effect"], "Read");
-        let grant = &ops[ops.len() - 5];
+        let grant = &ops[ops.len() - 8];
         assert_eq!(grant["op_id"], ocs_plugin_api::ops::OP_READ_GRANT);
         assert_eq!(grant["effect"], "Control");
         assert_eq!(grant["max_rows_examined"], serde_json::Value::Null);
-        let stage = &ops[ops.len() - 3];
+        let stage = &ops[ops.len() - 6];
         assert_eq!(stage["op_id"], ocs_plugin_api::ops::OP_STAGE_DISCARD);
         assert_eq!(stage["effect"], "Stage");
-        let stage = &ops[ops.len() - 4];
+        let stage = &ops[ops.len() - 7];
         assert_eq!(stage["op_id"], ocs_plugin_api::ops::OP_STAGE);
         assert_eq!(stage["effect"], "Stage");
         assert_eq!(stage["max_rows_examined"], serde_json::Value::Null);

@@ -33,7 +33,11 @@ Requirements for the linked repo:
   the `ocs_plugin_api` it was built against (written to
   `target/release/build/ocs_plugin_api-*/out/version_info.json`); a host of
   another schema then shows it as Incompatible without starting it, and the
-  Plugin Manager does not offer such a release.
+  Plugin Manager does not offer such a release. From API 90 on a plugin that
+  exchanges no codec type (`BuiltinPlugin::codec_free`) says
+  `wire_schema = "none"` and keeps loading when those types change; see
+  "Plugins free of the codec types" in
+  [plugin-architecture.md](../docs/plugin-architecture.md).
 
 The host reads the release matching the user's platform, checks the API
 version, and installs it into the user's plugins folder.

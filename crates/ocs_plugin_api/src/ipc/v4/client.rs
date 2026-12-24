@@ -412,6 +412,7 @@ fn send_plugin_request(
     tab_id: Option<u64>,
     req: PluginRequest,
 ) -> Result<PluginResponse, crate::ipc::transport::TransportError> {
+    crate::ipc::codec_free::check_request(&req)?;
     let id = shared.next_id.fetch_add(1, Ordering::Relaxed);
     let (tx, rx) = mpsc::channel();
     shared
@@ -457,6 +458,7 @@ fn send_plugin_request_pipelined(
     tab_id: Option<u64>,
     req: PluginRequest,
 ) -> Result<(), crate::ipc::transport::TransportError> {
+    crate::ipc::codec_free::check_request(&req)?;
     let id = shared.next_id.fetch_add(1, Ordering::Relaxed);
     let can_pipeline = {
         let mut guard = shared.in_flight.lock().unwrap_or_else(|e| e.into_inner());

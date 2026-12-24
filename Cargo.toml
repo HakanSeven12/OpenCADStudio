@@ -927,4 +927,4 @@ rfd_android = { path = "crates/rfd_android" }
 # gradings (hakanaktt/acadrust codex/civil-grading-corner-roundtrip);
 # drop once the document pin includes it.
 [patch."https://github.com/hakanaktt/acadrust.git"]
-acadrust = { git = "https://github.com/ramox81/cadcodec.git", rev = "20d8bbcd2862a7e8933e4b455d63a653ec9faf5f" }
+acadrust = { git = "https://github.com/ramox81/cadcodec.git", rev = "9f0d61f61190fa05aab7b7334316286f50f783b7" }

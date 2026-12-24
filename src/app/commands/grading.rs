@@ -1177,6 +1177,7 @@ impl OpenCADStudio {
             spec,
             grades: [0, 1, 2].map(|k| flags.get(k).copied().unwrap_or(false)),
             styles,
+            anchor: None,
         };
         if self.dialogs.grading_dialogs.transition {
             return self.grading_transition_values(link, kind, [sx, sy], [value, cut, fill, slope], &criteria);

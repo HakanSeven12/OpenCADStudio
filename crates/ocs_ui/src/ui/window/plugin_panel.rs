@@ -982,6 +982,7 @@ impl PluginPanelState {
                 sketches: &self.sketches,
                 maps: None,
                 submits: &[],
+                steps: &self.def.steps,
                 svg_handles: &self.svg_handles,
                 open_calendar: &self.open_calendar,
                 host_tables: Some(&self.host_tables),
@@ -1087,7 +1088,8 @@ impl PluginPanelState {
                 let current = self.text_values.get(id).map(|s| s.as_str()).unwrap_or("");
                 let pid = panel_id.clone();
                 let cid = id.clone();
-                field_row(label, current, self.hint(id), is_disabled, false, submit(&panel_id, id), move |val| {
+                let steps = self.def.steps.get(id).map_or(&[][..], Vec::as_slice);
+                field_row(label, current, self.hint(id), is_disabled, false, steps, submit(&panel_id, id), move |val| {
                     Message::PluginPanel(PluginPanelMsg::TextChange(pid.clone(), cid.clone(), val))
                 })
             }
@@ -1095,7 +1097,7 @@ impl PluginPanelState {
                 let current = self.text_values.get(id).map(|s| s.as_str()).unwrap_or("");
                 let pid = panel_id.clone();
                 let cid = id.clone();
-                field_row(label, current, self.hint(id), is_disabled, true, submit(&panel_id, id), move |val| {
+                field_row(label, current, self.hint(id), is_disabled, true, &[], submit(&panel_id, id), move |val| {
                     Message::PluginPanel(PluginPanelMsg::TextChange(pid.clone(), cid.clone(), val))
                 })
             }
@@ -1957,22 +1959,27 @@ fn grid_row<'a>(label: &str, value: impl Into<Element<'a, Message>>) -> Element<
 /// field), so it is drawn as a box one toolbar row high.
 fn field_row<'a>(
     label: &str,
-    current: &str,
+    current: &'a str,
     hint: &str,
     disabled: bool,
     secure: bool,
+    steps: &'a [String],
     on_submit: Message,
     on_input: impl Fn(String) -> Message + Clone + 'a,
 ) -> Element<'a, Message> {
     let on_input = (!disabled).then_some(on_input);
     let field = panel_field(current, hint, on_submit, on_input.clone()).secure(secure);
+    let finished = |field| {
+        let field = kit::stepped(field, current, steps, on_input.clone());
+        kit::undoing(field, current, on_input)
+    };
     if !label.is_empty() {
-        return grid_row(label, kit::undoing(field, current, on_input));
+        return grid_row(label, finished(field));
     }
     let field = field
         .padding([(km::TOOL_H - ui_text::UI_LINE) / 2.0, km::CELL_PAD_X])
         .style(box_field_style);
-    container(kit::undoing(field, current, on_input))
+    container(finished(field))
         .padding([FIELD_ROOM, 0.0])
         .width(Fill)
         .into()

@@ -575,8 +575,11 @@
 /// v96 adds `hidden` at the end of `DialogDef`: the controls that open hidden.
 /// An older host ignores it and shows them.
 ///
+/// v97 adds `steps` at the end of `DialogDef` and `PanelDef`: the numbers the
+/// mouse wheel walks over in a text field. An older host ignores it.
+///
 /// [`ListTreeRow`]: crate::dialog::ListTreeRow
-pub const API_VERSION: u32 = 96;
+pub const API_VERSION: u32 = 97;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

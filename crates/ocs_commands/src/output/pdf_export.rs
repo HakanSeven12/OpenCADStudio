@@ -4053,7 +4053,8 @@ fn subset_family(
     // The drawn text's capital measure, read from the full face: the subset
     // may not hold its A.
     let cap_ratio = Some(
-        crate::scene::text::ttf_glyph::capital_units(&orig) / orig.units_per_em().max(1) as f32,
+        crate::scene::text::ttf_glyph::family_capital_units(family, &orig)
+            / orig.units_per_em().max(1) as f32,
     )
     .filter(|r| (0.2..=1.0).contains(r))
     .unwrap_or(0.7);

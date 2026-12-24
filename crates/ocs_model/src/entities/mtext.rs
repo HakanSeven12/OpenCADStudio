@@ -114,8 +114,8 @@ thread_local! {
 }
 
 /// Runs `f` with MTEXT drawn from the layout [`glyph_boxes`] gives the caret:
-/// blank first and last lines keep their place, where a finished drawing drops
-/// them. Without it a middle or bottom aligned text stays put when Enter opens
+/// an empty last line keeps its place, where a finished drawing drops it.
+/// Without it a middle or bottom aligned text stays put when Enter opens
 /// a line below it, and the caret of that line lands on the text.
 pub fn laid_out_for_editor<R>(f: impl FnOnce() -> R) -> R {
     struct Restore(bool);

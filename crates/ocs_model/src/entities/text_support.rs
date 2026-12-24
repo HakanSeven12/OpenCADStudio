@@ -628,12 +628,27 @@ pub enum ParaLineSpacing {
 }
 
 impl MTextLine {
-    pub fn is_blank(&self) -> bool {
-        self.runs.iter().all(|r| match &r.kind {
-            MTextRunKind::Glyphs(t) => t.trim().is_empty(),
-            MTextRunKind::Tab => false,
-            MTextRunKind::Stack { .. } => false,
-        })
+    /// Whether the line holds no character at all, not even a space.
+    fn is_empty(&self) -> bool {
+        self.runs
+            .iter()
+            .all(|run| matches!(&run.kind, MTextRunKind::Glyphs(text) if text.is_empty()))
+    }
+
+    /// The height factor of a line of spaces: its tallest space, `None` for a
+    /// line that shows something or holds nothing.
+    fn blank_height_mul(&self) -> Option<f32> {
+        let mut tallest = None;
+        for run in &self.runs {
+            match &run.kind {
+                MTextRunKind::Glyphs(text) if text.is_empty() => {}
+                MTextRunKind::Glyphs(text) if text.trim().is_empty() => {
+                    tallest = Some(run.state.height_mul.max(tallest.unwrap_or(0.0)));
+                }
+                _ => return None,
+            }
+        }
+        tallest
     }
 }
 
@@ -695,7 +710,7 @@ pub fn mtext_visible_count(s: &str) -> usize {
 pub fn adapt_mtext_paragraphs(
     s: &str,
     entity_height: f32,
-    trim_blank_edges: bool,
+    drop_empty_end: bool,
 ) -> Vec<MTextLine> {
     use document::entities::mtext_format::{
         parse_mtext, MTextColor, MTextLineAlignment, MTextLineSpacing, MTextParagraphAlignment,
@@ -913,16 +928,17 @@ pub fn adapt_mtext_paragraphs(
         lines.push(line);
     }
 
-    if !trim_blank_edges {
-        return lines;
+    // A break at the very end opens a paragraph without a character: it takes
+    // no line. One that holds a space does, and so does every paragraph above
+    // the text, which stands lower for it.
+    if drop_empty_end {
+        let end = lines
+            .iter()
+            .rposition(|line| !line.is_empty())
+            .map_or(0, |last| last + 1);
+        lines.truncate(end);
     }
-    let start = lines.iter().position(|l| !l.is_blank()).unwrap_or(0);
-    let end = lines
-        .iter()
-        .rposition(|l| !l.is_blank())
-        .map(|i| i + 1)
-        .unwrap_or(0);
-    lines[start..end].to_vec()
+    lines
 }
 
 // Legacy MText helpers (`strip_mtext_codes`, `split_mtext_lines`,
@@ -2075,7 +2091,7 @@ pub fn layout_mtext(opts: &MTextRenderOpts) -> MTextLayout {
     };
 
     // ── 1. Parse ─────────────────────────────────────────────────────────
-    // The editor (want_glyph_boxes) keeps blank edges so a freshly typed
+    // The editor (want_glyph_boxes) keeps an empty end so a freshly typed
     // trailing newline yields an empty paragraph the caret can sit on.
     let paragraphs = adapt_mtext_paragraphs(opts.value, entity_h, !opts.want_glyph_boxes);
 
@@ -2100,6 +2116,8 @@ pub fn layout_mtext(opts: &MTextRenderOpts) -> MTextLayout {
         space_after: f32,
         /// Paragraph line-spacing override applied to this line's advance.
         line_spacing: Option<ParaLineSpacing>,
+        /// The character height of a line that holds only spaces.
+        blank_cap: Option<f32>,
     }
 
     let cols = opts.columns.clone();
@@ -2111,6 +2129,9 @@ pub fn layout_mtext(opts: &MTextRenderOpts) -> MTextLayout {
     let mut sub_lines: Vec<SubLine> = Vec::new();
     let mut doc_char_offset: usize = 0;
     for (para_idx, para) in paragraphs.iter().enumerate() {
+        // The editor puts a space on an empty last line for the caret: that
+        // line is no taller than the one above it.
+        let caret_line = opts.want_glyph_boxes && para_idx + 1 == paragraphs.len();
         if cols.active() && para.starts_column {
             column = (column + 1).min(last_col);
         }
@@ -2291,6 +2312,10 @@ pub fn layout_mtext(opts: &MTextRenderOpts) -> MTextLayout {
                     0.0
                 },
                 line_spacing: para.line_spacing,
+                blank_cap: para
+                    .blank_height_mul()
+                    .filter(|_| !caret_line)
+                    .map(|mul| mul * entity_h),
             });
         }
     }
@@ -2309,6 +2334,7 @@ pub fn layout_mtext(opts: &MTextRenderOpts) -> MTextLayout {
             space_before: 0.0,
             space_after: 0.0,
             line_spacing: None,
+            blank_cap: None,
         });
     }
 
@@ -2326,7 +2352,8 @@ pub fn layout_mtext(opts: &MTextRenderOpts) -> MTextLayout {
         ascent: f32,
         advance: f32,
     }
-    // A blank paragraph inherits the previous line's cap height.
+    // A line of spaces has their height, an empty one the height of the line
+    // above it.
     let mut last_cap = entity_h;
     let metrics: Vec<LineMetrics> = sub_lines
         .iter()
@@ -2342,7 +2369,7 @@ pub fn layout_mtext(opts: &MTextRenderOpts) -> MTextLayout {
             // j) by that overshoot, with SHX and TrueType fonts alike
             // (measured by exploding MTEXT to TEXT).
             let measure_ascent = true;
-            let mut cap = 0.0_f32;
+            let mut cap = line.blank_cap.unwrap_or(0.0);
             let mut ascent = 0.0_f32;
             for atom in &line.atoms {
                 match &atom.kind {
@@ -3758,6 +3785,51 @@ mod tests {
         assert!((two.v_offset - two.line_height).abs() < 1e-3);
         let two = layout("ABC\\PAgp", MTextVAnchor::Bottom);
         assert!((two.v_offset - two.line_height - 10.0 / 3.0).abs() < 1e-3);
+    }
+
+    /// A line that shows nothing is placed like one that does, with the height
+    /// of its spaces. Only a break with nothing behind it opens no line.
+    #[test]
+    fn a_blank_line_at_an_edge_takes_its_place() {
+        let baselines = |value: &str, v_anchor| {
+            layout_mtext(&MTextRenderOpts {
+                layer_color: None,
+                columns: Default::default(),
+                value,
+                insertion: [0.0, 0.0, 0.0],
+                height: 10.0,
+                rect_w: 0.0,
+                rotation: 0.0,
+                style: &style("txt"),
+                attach_h_anchor: 0.5,
+                v_anchor,
+                line_spacing_factor: 1.0,
+                exact_line_spacing: false,
+                rectangle_height: 0.0,
+                vertical_text: false,
+                want_glyph_boxes: false,
+                break_long_words: false,
+            })
+            .line_baselines
+        };
+        for v_anchor in [MTextVAnchor::Top, MTextVAnchor::Middle, MTextVAnchor::Bottom] {
+            for (blank, shown) in [
+                ("ABC\\P ", "ABC\\PABC"),
+                ("ABC\\P\\H0.5x; ", "ABC\\P\\H0.5x;ABC"),
+                ("\\PABC", "ABC\\PABC"),
+                (" \\PABC", "ABC\\PABC"),
+                ("ABC\\P", "ABC"),
+                ("ABC\\P\\P", "ABC"),
+                ("{\\H2x;{\\H0.5x;ABC}\\P}", "ABC"),
+            ] {
+                let (blank_at, shown_at) =
+                    (baselines(blank, v_anchor), baselines(shown, v_anchor));
+                assert_eq!(blank_at.len(), shown_at.len(), "{blank}");
+                for (a, b) in blank_at.iter().zip(&shown_at) {
+                    assert!((a - b).abs() < 1e-3, "{blank}: {blank_at:?} {shown_at:?}");
+                }
+            }
+        }
     }
 
     #[test]

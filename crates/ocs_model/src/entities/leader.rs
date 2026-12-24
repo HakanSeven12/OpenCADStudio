@@ -18,7 +18,12 @@ use crate::t;
 /// every hookline on DWG-loaded leaders: a text-annotated leader gets a
 /// horizontal hook whenever its final segment leaves the horizontal by more
 /// than 15°.
+///
+/// A spline leader never has one: its end runs into the annotation instead.
 pub fn draws_hookline(leader: &Leader) -> bool {
+    if leader.path_type == LeaderPathType::Spline {
+        return false;
+    }
     if leader.hookline_enabled {
         return true;
     }
@@ -43,6 +48,31 @@ pub fn draws_hookline(leader: &Leader) -> bool {
     cos < (15.0f64).to_radians().cos()
 }
 
+/// The line of a leader, from its tip to its last vertex: through the vertices,
+/// straight or as a curve. The curve of an annotated leader arrives along the
+/// leader's horizontal direction, on the side it comes from.
+pub fn path_points(leader: &Leader) -> Vec<[f64; 3]> {
+    let straight = || leader.vertices.iter().map(|v| [v.x, v.y, v.z]).collect();
+    let [.., prev, last] = leader.vertices.as_slice() else {
+        return straight();
+    };
+    if leader.path_type != LeaderPathType::Spline {
+        return straight();
+    }
+    let mut curve = document::entities::Spline::new();
+    curve.fit_points = leader.vertices.clone();
+    let along = leader.horizontal_direction;
+    let length = along.length();
+    let heading = (*last - *prev).dot(&along);
+    if leader.creation_type != LeaderCreationType::NoAnnotation
+        && length > 1e-9
+        && heading.abs() > 1e-9 * length
+    {
+        curve.end_tangent = along * (heading.signum() / length);
+    }
+    crate::entities::spline::fit_spline_polyline(&curve)
+}
+
 fn to_render(leader: &Leader) -> RenderEntity {
     let verts = &leader.vertices;
     let nan = [f64::NAN; 3];
@@ -54,11 +84,13 @@ fn to_render(leader: &Leader) -> RenderEntity {
     let mut key_verts: Vec<[f64; 3]> = Vec::new();
 
     // Main leader path
-    for v in verts {
-        points.push(p3(v));
-        key_verts.push(p3(v));
-    }
+    points.extend(path_points(leader));
+    key_verts.extend(verts.iter().map(p3));
+    let straight = leader.path_type != LeaderPathType::Spline;
     for i in 0..verts.len().saturating_sub(1) {
+        if !straight {
+            break;
+        }
         // TangentGeom uses f32 (UI-only); cast at construction.
         tangents.push(TangentGeom::Line {
             p1: p3f(&verts[i]),

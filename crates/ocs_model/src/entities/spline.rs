@@ -588,7 +588,7 @@ fn catmull_rom_polyline(pts: &[document::types::Vector3], closed: bool) -> Vec<[
 /// passes through every fit point, clamped to the stored start/end tangents when
 /// present (natural end otherwise), so its ends follow the specified tangents
 /// instead of the local slopes Catmull-Rom would use.
-fn fit_spline_polyline(spl: &Spline) -> Vec<[f64; 3]> {
+pub(crate) fn fit_spline_polyline(spl: &Spline) -> Vec<[f64; 3]> {
     let p: Vec<[f64; 3]> = spl.fit_points.iter().map(|q| [q.x, q.y, q.z]).collect();
     let n = p.len();
     if n < 2 {

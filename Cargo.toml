@@ -932,3 +932,10 @@ rfd = "0.18"
 [target.'cfg(target_os = "android")'.dependencies]
 rfd_android = { path = "crates/rfd_android" }
 
+
+# Closed footprints graded clockwise, sloped or from a right turn, and site
+# containers an erased grading left vacant entries in
+# (hakanaktt/acadrust codex/civil-grading-erased-slots); drop once the
+# document pin includes it.
+[patch."https://github.com/hakanaktt/acadrust.git"]
+acadrust = { git = "https://github.com/ramox81/cadcodec.git", rev = "02e1a101c7323ef8e77fe8a0545fe2e04d6402b7" }

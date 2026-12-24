@@ -568,6 +568,7 @@ pub(crate) fn plot_scene_content_with_rasters(
             entity_plot_styles,
             links: plot_links(scene),
             destination: None,
+            sheet_name: Some(scene.session.current_layout.clone()),
             object_data,
             object_of,
         };
@@ -648,6 +649,7 @@ pub(crate) fn plot_scene_content_with_rasters(
         entity_plot_styles,
         links: plot_links(scene),
         destination: None,
+        sheet_name: Some(scene.session.current_layout.clone()),
         object_data,
         object_of,
     }

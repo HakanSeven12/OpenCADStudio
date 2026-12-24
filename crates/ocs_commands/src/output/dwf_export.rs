@@ -2060,6 +2060,7 @@ mod tests {
             clips: Vec::new(),
             raster_fade: 0,
             region_adjustments: None,
+            underlay_page: None,
         }
     }
 

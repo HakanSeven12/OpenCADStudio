@@ -8,6 +8,7 @@
 // is needed — we shift the coordinates by (offset_x, offset_y) to place the
 // drawing origin at the paper origin.
 
+use super::pdf_underlay::UnderlayForms;
 use crate::io::plot_style::{PlotStyleTable, PlotStyleTableExt};
 use crate::scene::model::hatch_model::HatchModel;
 use crate::scene::model::hatch_model::HatchPattern;
@@ -528,6 +529,7 @@ fn region_print_tiles(
 fn emit_image(
     doc: &mut PdfDocument,
     resources: &mut ImageResources,
+    underlays: &mut UnderlayForms,
     ops: &mut Vec<Op>,
     plot: &PlotImage,
     ox: f64,
@@ -572,6 +574,33 @@ fn emit_image(
     {
         return Err("Cannot plot bitmap: invalid coordinates, clip boundary, or opacity.".into());
     }
+    // The boundaries of the blocks and the viewport the picture is in, and
+    // the part of the picture its own clip shows.
+    let clip_rings = |ops: &mut Vec<Op>| {
+        for clip in &plot.clips {
+            let ring = clip
+                .iter()
+                .map(|p| {
+                    [
+                        ((p[0] + ox) * MM_TO_PT as f64) as f32,
+                        ((p[1] + oy) * MM_TO_PT as f64) as f32,
+                    ]
+                })
+                .collect();
+            clip_path(ops, vec![ring]);
+        }
+    };
+    let visible_triangles = || -> Vec<Vec<[f32; 2]>> {
+        image
+            .verts
+            .chunks_exact(3)
+            .map(|tri| {
+                tri.iter()
+                    .map(|vertex| to_page(vertex.pos, vertex.pos_low))
+                    .collect()
+            })
+            .collect()
+    };
     // Quality caps the raster resolution (None = native pixels). Effective DPI
     // is pixels per inch on paper: the page-space corner edges are points,
     // / MM_TO_PT and × the page CTM `scale` give on-paper mm.
@@ -656,33 +685,9 @@ fn emit_image(
             );
             ops.push(Op::LoadGraphicsState { gs });
         }
-        for clip in &plot.clips {
-            clip_path(
-                ops,
-                vec![clip
-                    .iter()
-                    .map(|p| {
-                        [
-                            ((p[0] + ox) * MM_TO_PT as f64) as f32,
-                            ((p[1] + oy) * MM_TO_PT as f64) as f32,
-                        ]
-                    })
-                    .collect()],
-            );
-        }
+        clip_rings(ops);
         // The image's own clip, then every tile mapped onto its quad.
-        clip_path(
-            ops,
-            image
-                .verts
-                .chunks_exact(3)
-                .map(|tri| {
-                    tri.iter()
-                        .map(|vertex| to_page(vertex.pos, vertex.pos_low))
-                        .collect()
-                })
-                .collect(),
-        );
+        clip_path(ops, visible_triangles());
         for (id, c) in region_tiles {
             let (u, v) = (
                 [c[1][0] - c[0][0], c[1][1] - c[0][1]],
@@ -707,6 +712,69 @@ fn emit_image(
             });
             ops.push(Op::RestoreGraphicsState);
         }
+        ops.push(Op::RestoreGraphicsState);
+        return Ok(());
+    }
+    let u = [corners[1][0] - corners[0][0], corners[1][1] - corners[0][1]];
+    let v = [corners[3][0] - corners[0][0], corners[3][1] - corners[0][1]];
+    let tolerance = 1e-5
+        * u[0]
+            .abs()
+            .max(u[1].abs())
+            .max(v[0].abs())
+            .max(v[1].abs())
+            .max(1.0);
+    let affine = (0..2)
+        .all(|axis| (corners[2][axis] - corners[0][axis] - u[axis] - v[axis]).abs() <= tolerance)
+        && image.verts.iter().all(|vertex| {
+            let point = to_page(vertex.pos, vertex.pos_low);
+            (0..2).all(|axis| {
+                let mapped =
+                    corners[0][axis] + u[axis] * vertex.uv[0] + v[axis] * (1.0 - vertex.uv[1]);
+                (point[axis] - mapped).abs() <= tolerance
+            })
+        });
+    // A PDF underlay's page goes in as it is in its file.
+    let page_form = plot.underlay_page.as_ref().filter(|_| affine).and_then(|page| {
+        let blended = page.white_clear || (options.transparency && image.opacity < 1.0);
+        underlays.add(&page.source, page.page, blended, options.pdf_layers)
+    });
+    if let (Some((name, [page_w, page_h])), Some(page)) = (page_form, &plot.underlay_page) {
+        ops.push(Op::SaveGraphicsState);
+        let mut state = ExtendedGraphicsState::default();
+        let mut blended = false;
+        if options.transparency && image.opacity < 1.0 {
+            let alpha = image.opacity.clamp(0.0, 1.0);
+            state = state
+                .with_current_fill_alpha(alpha)
+                .with_current_stroke_alpha(alpha);
+            blended = true;
+        }
+        if page.white_clear {
+            // White times what lies under it leaves that as it was.
+            state = state.with_blend_mode(BlendMode::multiply());
+            blended = true;
+        }
+        if blended {
+            let gs = doc.add_graphics_state(state);
+            ops.push(Op::LoadGraphicsState { gs });
+        }
+        clip_rings(ops);
+        clip_path(ops, visible_triangles());
+        ops.push(Op::SetTransformationMatrix {
+            matrix: printpdf::CurTransMat::Raw([
+                u[0] / page_w,
+                u[1] / page_w,
+                v[0] / page_h,
+                v[1] / page_h,
+                corners[0][0],
+                corners[0][1],
+            ]),
+        });
+        ops.push(Op::Unknown {
+            key: "Do".into(),
+            value: vec![printpdf::DictItem::Name(name.into_bytes())],
+        });
         ops.push(Op::RestoreGraphicsState);
         return Ok(());
     }
@@ -796,20 +864,7 @@ fn emit_image(
         );
         ops.push(Op::LoadGraphicsState { gs });
     }
-    for clip in &plot.clips {
-        clip_path(
-            ops,
-            vec![clip
-                .iter()
-                .map(|p| {
-                    [
-                        ((p[0] + ox) * MM_TO_PT as f64) as f32,
-                        ((p[1] + oy) * MM_TO_PT as f64) as f32,
-                    ]
-                })
-                .collect()],
-        );
-    }
+    clip_rings(ops);
     let draw = |ops: &mut Vec<Op>, matrix: [f32; 6]| {
         ops.push(Op::SetTransformationMatrix {
             matrix: printpdf::CurTransMat::Raw(matrix),
@@ -827,39 +882,9 @@ fn emit_image(
             },
         });
     };
-    let u = [corners[1][0] - corners[0][0], corners[1][1] - corners[0][1]];
-    let v = [corners[3][0] - corners[0][0], corners[3][1] - corners[0][1]];
-    let tolerance = 1e-5
-        * u[0]
-            .abs()
-            .max(u[1].abs())
-            .max(v[0].abs())
-            .max(v[1].abs())
-            .max(1.0);
-    let affine = (0..2)
-        .all(|axis| (corners[2][axis] - corners[0][axis] - u[axis] - v[axis]).abs() <= tolerance)
-        && image.verts.iter().all(|vertex| {
-            let point = to_page(vertex.pos, vertex.pos_low);
-            (0..2).all(|axis| {
-                let mapped =
-                    corners[0][axis] + u[axis] * vertex.uv[0] + v[axis] * (1.0 - vertex.uv[1]);
-                (point[axis] - mapped).abs() <= tolerance
-            })
-        });
     if affine {
         // A single draw preserves intrinsic IMAGE clipping without overlapping image draws.
-        clip_path(
-            ops,
-            image
-                .verts
-                .chunks_exact(3)
-                .map(|tri| {
-                    tri.iter()
-                        .map(|vertex| to_page(vertex.pos, vertex.pos_low))
-                        .collect()
-                })
-                .collect(),
-        );
+        clip_path(ops, visible_triangles());
         draw(ops, [u[0], u[1], v[0], v[1], corners[0][0], corners[0][1]]);
     } else {
         // PDF transforms are affine; perspective sampling is approximate.
@@ -1127,15 +1152,18 @@ pub fn render_pdf_document(
     // One optional-content group per drawing layer, shared by every page.
     let mut layer_ids = std::collections::HashMap::new();
     let mut shadings = GradientShadings::default();
+    let mut underlays = UnderlayForms::default();
     let mut tagged = Vec::with_capacity(pages.len());
     for (index, page) in pages.iter().enumerate() {
         shadings.page = index;
+        underlays.page = index;
         let page_tags = append_pdf_page(
             &mut doc,
             &mut image_resources,
             &mut text_fonts,
             &mut layer_ids,
             &mut shadings,
+            &mut underlays,
             page,
             plot_style,
             &fonts,
@@ -1216,6 +1244,7 @@ pub fn render_pdf_document(
     // Every page as compact as it draws the same.
     crate::io::pdf_compact::compact_document(&mut lo);
     shadings.install(&mut lo);
+    underlays.install(&mut lo);
     compress_font_programs(&mut lo);
     let annotations = pages
         .iter()
@@ -1620,6 +1649,7 @@ fn append_pdf_page(
     text_fonts: &mut TextFonts,
     layer_ids: &mut std::collections::HashMap<String, printpdf::LayerInternalId>,
     shadings: &mut GradientShadings,
+    underlays: &mut UnderlayForms,
     page: &PdfPageInput,
     fallback_plot_style: Option<&PlotStyleTable>,
     fonts: &SearchableFontSet,
@@ -2117,6 +2147,7 @@ fn append_pdf_page(
                     emit_image(
                         doc,
                         image_resources,
+                        underlays,
                         &mut ops,
                         image,
                         ox,
@@ -3078,7 +3109,7 @@ impl GradientShadings {
     /// Name each shading in its page's resources. The names are unique in
     /// the document, so pages sharing one resource dictionary are fine.
     fn install(self, doc: &mut lopdf::Document) {
-        use lopdf::{Dictionary, Object};
+        use lopdf::Object;
         let pages: Vec<lopdf::ObjectId> = doc.get_pages().into_values().collect();
         for (number, (page, shading)) in self.entries.into_iter().enumerate() {
             let Some(&page_id) = pages.get(page) else {
@@ -3089,42 +3120,54 @@ impl GradientShadings {
                 Object::Stream(stream) => Object::Reference(doc.add_object(stream)),
                 other => other,
             };
-            let shared = match doc
-                .get_dictionary(page_id)
-                .and_then(|page| page.get(b"Resources"))
-            {
-                Ok(Object::Reference(id)) => Some(*id),
-                _ => None,
-            };
-            let resources = match shared {
-                Some(id) => doc.get_dictionary_mut(id).ok(),
-                None => doc.get_dictionary_mut(page_id).ok().and_then(|page| {
-                    if !page.has(b"Resources") {
-                        page.set("Resources", Dictionary::new());
-                    }
-                    page.get_mut(b"Resources").ok()?.as_dict_mut().ok()
-                }),
-            };
-            let Some(resources) = resources else {
-                continue;
-            };
-            if !resources.has(b"Shading") {
-                resources.set("Shading", Dictionary::new());
+            name_page_resource(doc, page_id, "Shading", format!("OcsSh{number}"), shading);
+        }
+    }
+}
+
+/// Add `object` under `name` to a kind (`Shading`, `XObject`) of a page's
+/// resources.
+pub(super) fn name_page_resource(
+    doc: &mut lopdf::Document,
+    page_id: lopdf::ObjectId,
+    kind: &str,
+    name: String,
+    object: lopdf::Object,
+) {
+    use lopdf::{Dictionary, Object};
+    let shared = match doc
+        .get_dictionary(page_id)
+        .and_then(|page| page.get(b"Resources"))
+    {
+        Ok(Object::Reference(id)) => Some(*id),
+        _ => None,
+    };
+    let resources = match shared {
+        Some(id) => doc.get_dictionary_mut(id).ok(),
+        None => doc.get_dictionary_mut(page_id).ok().and_then(|page| {
+            if !page.has(b"Resources") {
+                page.set("Resources", Dictionary::new());
             }
-            let name = format!("OcsSh{number}");
-            // printpdf writes the page's shading names as an object of
-            // their own, referenced from the resources.
-            match resources.get_mut(b"Shading") {
-                Ok(Object::Dictionary(names)) => names.set(name, shading),
-                Ok(Object::Reference(id)) => {
-                    let id = *id;
-                    if let Ok(names) = doc.get_dictionary_mut(id) {
-                        names.set(name, shading);
-                    }
-                }
-                _ => {}
+            page.get_mut(b"Resources").ok()?.as_dict_mut().ok()
+        }),
+    };
+    let Some(resources) = resources else {
+        return;
+    };
+    if !resources.has(kind.as_bytes()) {
+        resources.set(kind, Dictionary::new());
+    }
+    // printpdf writes the page's names of a kind as an object of their own,
+    // referenced from the resources.
+    match resources.get_mut(kind.as_bytes()) {
+        Ok(Object::Dictionary(names)) => names.set(name, object),
+        Ok(Object::Reference(id)) => {
+            let id = *id;
+            if let Ok(names) = doc.get_dictionary_mut(id) {
+                names.set(name, object);
             }
         }
+        _ => {}
     }
 }
 

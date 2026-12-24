@@ -2125,4 +2125,18 @@ pub struct PlotImage {
     /// Brightness and contrast of an image with a region decoder, which the
     /// plot applies to the source pixels it reads again.
     pub region_adjustments: Option<[u8; 2]>,
+    /// The page of a PDF underlay the picture is a raster of, when it is
+    /// shown in its own colours: a PDF takes the page itself.
+    pub underlay_page: Option<UnderlayPage>,
+}
+
+/// A page of a PDF file that an underlay shows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UnderlayPage {
+    /// The file, or the registered copy of it with the underlay's layers.
+    pub source: String,
+    /// Counted from 0.
+    pub page: usize,
+    /// White lets what lies under the page show (the background adjustment).
+    pub white_clear: bool,
 }

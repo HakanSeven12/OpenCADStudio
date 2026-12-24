@@ -1837,6 +1837,7 @@ fn a_shaded_viewport_plots_as_its_raster_instead_of_vector_triangles() {
                 clips: Vec::new(),
                 raster_fade: 0,
                 region_adjustments: None,
+                underlay_page: None,
             },
             edges: Vec::new(),
         }],

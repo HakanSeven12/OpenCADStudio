@@ -933,6 +933,12 @@ pub(crate) fn window_event_with_context(
             {
                 return None;
             }
+            // A text field used Ctrl+Z or Ctrl+Y for its own text.
+            if status == Status::Captured
+                && crate::ui::kit::undo_or_redo(&key, physical_key, modifiers).is_some()
+            {
+                return None;
+            }
             if status == Status::Ignored || crate::app::shortcuts::is_global_key(&shortcut) {
                 return Some(Message::Shortcut(ShortcutMsg::Pressed(shortcut)));
             }

@@ -999,21 +999,21 @@ impl PluginPanelState {
                 let current = self.text_values.get(id).map(|s| s.as_str()).unwrap_or("");
                 let pid = panel_id.clone();
                 let cid = id.clone();
-                let mut input = text_input(self.hint(id), current)
+                let on_input = (!is_disabled).then(|| {
+                    move |val| {
+                        Message::PluginPanel(PluginPanelMsg::TextChange(pid.clone(), cid.clone(), val))
+                    }
+                });
+                let input = text_input(self.hint(id), current)
                     .secure(true)
                     .size(ui_text::UI)
                     .line_height(ui_text::line())
                     .padding(kit::FIELD_PAD)
                     .style(grid_field_style)
-                    .width(Fill);
-                if !is_disabled {
-                    input = input
-                        .on_input(move |val| {
-                            Message::PluginPanel(PluginPanelMsg::TextChange(pid.clone(), cid.clone(), val))
-                        })
-                        .on_submit(enter_stays());
-                }
-                grid_row(label, input)
+                    .width(Fill)
+                    .on_input_maybe(on_input.clone())
+                    .on_submit_maybe((!is_disabled).then(enter_stays));
+                grid_row(label, kit::undoing(input, current, on_input))
             }
             DialogControl::Slider {
                 id,
@@ -1724,7 +1724,7 @@ impl PluginPanelState {
                             let cell = typed_table_cell(
                                 kinds.get(c_idx),
                                 cell_text,
-                                ti.into(),
+                                kit::undoing(ti, cell_text, (!is_disabled).then(|| change.clone())),
                                 is_disabled,
                                 ui_text::UI,
                                 change,
@@ -1852,18 +1852,18 @@ fn grid_field<'a>(
     current: &str,
     hint: &str,
     disabled: bool,
-    on_input: impl Fn(String) -> Message + 'a,
+    on_input: impl Fn(String) -> Message + Clone + 'a,
 ) -> Element<'a, Message> {
-    let mut input = text_input(hint, current)
+    let on_input = (!disabled).then_some(on_input);
+    let input = text_input(hint, current)
         .size(ui_text::UI)
         .line_height(ui_text::line())
         .padding(kit::FIELD_PAD)
         .style(grid_field_style)
-        .width(Fill);
-    if !disabled {
-        input = input.on_input(on_input).on_submit(enter_stays());
-    }
-    input.into()
+        .width(Fill)
+        .on_input_maybe(on_input.clone())
+        .on_submit_maybe((!disabled).then(enter_stays));
+    kit::undoing(input, current, on_input)
 }
 
 /// A value cell's content inset like the grid's text.
@@ -2031,25 +2031,26 @@ pub(crate) fn host_paged_table_body<'a>(
                 let draft = cell_shown(&state.drafts, &draft_key, cell_text);
                 let (pid_input, tid_input) = (pid.clone(), tid.clone());
                 let (pid_submit, tid_submit) = (pid, tid);
-                let mut field = text_input("", draft.as_str())
+                let on_input = move |val| {
+                    Message::PluginPanel(PluginPanelMsg::HostTableCellDraft(
+                        pid_input.clone(),
+                        tid_input.clone(),
+                        r_idx,
+                        c_idx,
+                        val,
+                    ))
+                };
+                let field = text_input("", draft.as_str())
                     .style(cell_field_style)
                     .padding(kit::FIELD_PAD)
                     .size(ui_text::UI)
                     .line_height(ui_text::line())
                     .width(Fill)
-                    .on_input(move |val| {
-                        Message::PluginPanel(PluginPanelMsg::HostTableCellDraft(
-                            pid_input.clone(),
-                            tid_input.clone(),
-                            r_idx,
-                            c_idx,
-                            val,
-                        ))
-                    });
-                field = field.on_submit(Message::PluginPanel(
-                    PluginPanelMsg::HostTableCellCommit(pid_submit, tid_submit, r_idx, c_idx),
-                ));
-                field.into()
+                    .on_input(on_input.clone())
+                    .on_submit(Message::PluginPanel(PluginPanelMsg::HostTableCellCommit(
+                        pid_submit, tid_submit, r_idx, c_idx,
+                    )));
+                kit::undoing(field, draft.as_str(), Some(on_input))
             };
             r_widget = r_widget.push(container(cell).padding(indent).width(Fill));
         }

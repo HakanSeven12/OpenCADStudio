@@ -781,3 +781,52 @@ fn a_filling_list_takes_the_height_left_above_the_footer() {
         assert!(below.y - (above.y + above.height) >= 100.0, "{style:?}: {below:?}");
     }
 }
+
+/// Ctrl+Z in a field takes back what was typed in it and says so, so that the
+/// drawing does not undo a step as well.
+#[test]
+fn a_field_with_the_focus_keeps_the_undo_key() {
+    use iced::keyboard::{self, Modifiers};
+    use iced_test::simulator::{press_key, Simulator};
+
+    fn ctrl(letter: &str) -> [iced::Event; 2] {
+        let mut event = press_key(keyboard::Key::Character(letter.into()), None);
+        if let iced::Event::Keyboard(keyboard::Event::KeyPressed { modifiers, .. }) = &mut event {
+            *modifiers = Modifiers::COMMAND;
+        }
+        [iced::Event::Keyboard(keyboard::Event::ModifiersChanged(Modifiers::COMMAND)), event]
+    }
+
+    for style in [PanelStyle::Palette, PanelStyle::Form] {
+        let mut state = panel_state(vec![text_control("name", "")]);
+        state.def.style = style;
+        let chrome = Chrome { auto_collapse: false, floating: false, title_hovered: false };
+        let mut ui = Simulator::with_size(
+            iced::Settings::default(),
+            (320.0, 400.0),
+            state.view(0, 320.0, chrome),
+        );
+        assert_eq!(
+            ui.simulate(ctrl("z")).last(),
+            Some(&iced::event::Status::Ignored),
+            "{style:?}: the drawing's key without a focus"
+        );
+
+        let field = ui
+            .find(|candidate: iced_test::selector::Candidate<'_>| match candidate {
+                iced_test::selector::Candidate::TextInput { visible_bounds, .. } => visible_bounds,
+                _ => None,
+            })
+            .expect("a text field");
+        ui.point_at(field.center());
+        let _ = ui.simulate(iced_test::simulator::click());
+        for letter in ["z", "y", "a", "c", "x"] {
+            assert_eq!(
+                ui.simulate(ctrl(letter)).last(),
+                Some(&iced::event::Status::Captured),
+                "{style:?} {letter}"
+            );
+        }
+        assert_eq!(ui.tap_key(keyboard::key::Named::Delete), iced::event::Status::Captured, "{style:?}");
+    }
+}

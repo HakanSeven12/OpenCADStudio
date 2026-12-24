@@ -169,15 +169,26 @@ impl<'a> HostSession<'a> {
                 path.set_extension("dwg");
             }
             let version = self.app.tabs[self.tab].scene.session.document.version;
-            self.app
-                .save_tab_unattended(self.tab, path, version, true)
-                .map_err(|error| error.to_string())?;
-            self.publish_document_view();
-            Ok(Handle::NULL)
+            self.save_drawing_at(path, version).map(|()| Handle::NULL)
         }
         #[cfg(target_arch = "wasm32")]
         {
             let _ = path;
+            Err("saving is not available here".to_owned())
+        }
+    }
+
+    /// Writes the drawing to `path`; its tab is that file from then on.
+    pub(super) fn save_drawing_at(&mut self, path: std::path::PathBuf, version: document::DxfVersion) -> Result<(), String> {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.app.save_tab_unattended(self.tab, path, version, true).map_err(|error| error.to_string())?;
+            self.publish_document_view();
+            Ok(())
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = (path, version);
             Err("saving is not available here".to_owned())
         }
     }

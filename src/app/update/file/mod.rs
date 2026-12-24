@@ -33,12 +33,14 @@ pub(in crate::app) async fn on_worker_thread<T: Send + 'static>(
 }
 
 /// Wait for save work without occupying the executor; a worker panic follows
-/// save failure handling just like the former join error.
+/// save failure handling just like the former join error. Every save, autosave
+/// and check of a save off the UI thread runs here, its parallel work on the
+/// background pool: an edit made meanwhile would wait for it on the global one.
 #[cfg(not(target_arch = "wasm32"))]
 async fn native_save_worker<T: Send + 'static>(
     work: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T, crate::io::SaveFailure> {
-    on_worker_thread(work)
+    on_worker_thread(|| crate::par::background(work))
         .await
         .ok_or_else(|| crate::io::SaveFailure::other("save worker panicked"))
 }

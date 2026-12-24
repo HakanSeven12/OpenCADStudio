@@ -1738,27 +1738,32 @@ pub fn wrap_paragraph(
                 cur.push(atom);
             }
             AtomKind::Tab => {
-                let start_x = line_start_x(subline_idx);
-                let local = cur_w + start_x;
-                let is_align = tab_stops
-                    .iter()
-                    .find(|ts| ts.position > local + 1e-4)
-                    .map(|ts| !matches!(ts.kind, TabKind::Left))
-                    .unwrap_or(false);
-                let new_w =
-                    next_tab_position(cur_w + start_x, tab_stops, indent_left, entity_h) - start_x;
-                let max_w = line_max_w(subline_idx);
-                if new_w > max_w && !cur.is_empty() {
+                let step = |cur_w: f32, idx: usize| {
+                    let start_x = line_start_x(idx);
+                    next_tab_position(cur_w + start_x, tab_stops, indent_left, entity_h) - start_x
+                };
+                let mut new_w = step(cur_w, subline_idx);
+                if new_w > line_max_w(subline_idx) && !cur.is_empty() {
+                    // A tab whose stop lies past the edge starts the next line
+                    // and moves the text after it to that line's first stop.
                     sublines.push(std::mem::take(&mut cur));
                     cur_w = 0.0;
                     subline_idx += 1;
-                } else {
-                    cur.push(atom);
-                    cur_w = new_w.min(max_w);
+                    new_w = step(cur_w, subline_idx);
                 }
-                after_align_tab = is_align;
+                let local = cur_w + line_start_x(subline_idx);
+                after_align_tab = tab_stops
+                    .iter()
+                    .find(|ts| ts.position > local + 1e-4)
+                    .is_some_and(|ts| !matches!(ts.kind, TabKind::Left));
+                cur.push(atom);
+                cur_w = new_w.min(line_max_w(subline_idx));
             }
         }
+    }
+    // A tab that ends the paragraph past the edge makes no line of its own.
+    if !sublines.is_empty() && cur.iter().all(|a| matches!(a.kind, AtomKind::Tab)) {
+        cur.clear();
     }
     if !cur.is_empty() {
         sublines.push(cur);
@@ -4856,6 +4861,64 @@ mod v_anchor_tests {
             "no wrapped line may overshoot the column: {:?}",
             layout.line_widths
         );
+    }
+
+    /// A tab whose stop lies past the edge goes to the next line and moves the
+    /// words after it to that line's first stop. At the end of a paragraph it makes no line.
+    #[test]
+    fn a_tab_past_the_edge_leads_the_next_line() {
+        use crate::entities::text_support::{
+            layout_mtext, MTextRenderOpts, MTextVAnchor, ResolvedTextStyle,
+        };
+        let style = ResolvedTextStyle {
+            font_name: "Standard".to_string(),
+            width_factor: 1.0,
+            oblique_angle: 0.0,
+            is_backward: false,
+            is_upside_down: false,
+            is_vertical: false,
+        };
+        // Stops every 48 units, the last one before the edge at 144.
+        let starts = |value: &str| -> Vec<(f64, f64)> {
+            let layout = layout_mtext(&MTextRenderOpts {
+                layer_color: None,
+                columns: Default::default(),
+                value,
+                insertion: [0.0, 0.0, 0.0],
+                height: 12.0,
+                rect_w: 160.0,
+                rotation: 0.0,
+                style: &style,
+                attach_h_anchor: 0.0,
+                v_anchor: MTextVAnchor::Top,
+                line_spacing_factor: 1.0,
+                exact_line_spacing: false,
+                rectangle_height: 0.0,
+                vertical_text: false,
+                want_glyph_boxes: false,
+                break_long_words: false,
+            });
+            let mut lines: Vec<(f64, f64)> = Vec::new();
+            for stroke in &layout.strokes {
+                let (x, y) = (stroke.origin[0] as f64, stroke.origin[1] as f64);
+                match lines.iter_mut().find(|line| (line.1 - y).abs() < 1.0) {
+                    Some(line) => line.0 = line.0.min(x),
+                    None => lines.push((x, y)),
+                }
+            }
+            lines
+        };
+        // The words end at 66, the tabs after them at 96, 144 and 192.
+        let lines = starts("\tAA\t\t\tBB");
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert!((lines[0].0 - 48.0).abs() < 0.01, "{lines:?}");
+        assert!((lines[1].0 - 48.0).abs() < 0.01, "{lines:?}");
+        let gap = |value: &str| {
+            let lines = starts(value);
+            assert_eq!(lines.len(), 2, "{value:?}: {lines:?}");
+            lines[0].1 - lines[1].1
+        };
+        assert!((gap("\tAA\t\t\t\\PBB") - gap("\tAA\\PBB")).abs() < 0.01);
     }
 
     /// A bare `\pi…;` list measures in drawing units and its tab stop from the

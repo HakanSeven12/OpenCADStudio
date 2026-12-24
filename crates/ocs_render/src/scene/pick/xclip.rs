@@ -471,6 +471,13 @@ pub fn clip_wires(wires: &mut Vec<WireModel>, poly: &[[f64; 2]]) {
     };
 
     for w in wires.iter_mut() {
+        // A wire the boundary does not touch keeps its geometry as it is, and
+        // with it the curve a circle or an arc is drawn from. One that is cut
+        // becomes a plain polyline, so take fine enough points first.
+        let untouched = wire_lies_inside(w, poly);
+        if !untouched {
+            w.resample_plot_curve(None);
+        }
         let keep_marker = w.point_marker.as_deref().copied().map(|marker| {
             contains(
                 &boundary,
@@ -483,7 +490,7 @@ pub fn clip_wires(wires: &mut Vec<WireModel>, poly: &[[f64; 2]]) {
             w.points_low.clear();
             w.pattern_stations.clear();
             w.point_marker = None;
-        } else if keep_marker.is_none() && !w.points.is_empty() {
+        } else if keep_marker.is_none() && !untouched && !w.points.is_empty() {
             // Absolute → local f32 (NaN separators preserved).
             let local: Vec<[f32; 3]> = (0..w.points.len())
                 .map(|i| {
@@ -549,7 +556,7 @@ pub fn clip_wires(wires: &mut Vec<WireModel>, poly: &[[f64; 2]]) {
             };
             w.clear_tangent_geometry();
         }
-        if !w.fill_tris.is_empty() {
+        if !untouched && !w.fill_tris.is_empty() {
             let local: Vec<[f32; 3]> = (0..w.fill_tris.len())
                 .map(|i| {
                     let hi = w.fill_tris[i];
@@ -575,7 +582,7 @@ pub fn clip_wires(wires: &mut Vec<WireModel>, poly: &[[f64; 2]]) {
         // centroid is inside the boundary. Whole-glyph granularity so block-
         // instance text is bounded by the xclip region instead of bleeding past
         // it — the stroke path clips per-segment, but per-glyph reads cleanly.
-        if !w.text_verts.is_empty() {
+        if !untouched && !w.text_verts.is_empty() {
             let mut kept = Vec::with_capacity(w.text_verts.len());
             for quad in w.text_verts.chunks_exact(4) {
                 let n = quad.len() as f64;
@@ -608,6 +615,9 @@ pub fn clip_wires(wires: &mut Vec<WireModel>, poly: &[[f64; 2]]) {
                 }
             }
         }
+        if untouched {
+            continue;
+        }
         // AABB from surviving points + fills, then fold in the surviving glyph
         // quads so a text-only wire keeps a tight (non-degenerate) pick box.
         let mut bb = recompute_aabb(&w.points, &w.fill_tris);
@@ -630,6 +640,72 @@ pub fn clip_wires(wires: &mut Vec<WireModel>, poly: &[[f64; 2]]) {
         w.aabb = bb;
     }
     wires.retain(|w| !w.points.is_empty() || !w.fill_tris.is_empty() || !w.text_verts.is_empty());
+}
+
+/// Whether everything `wire` draws lies inside the closed ring `poly`, clear of
+/// its edges. Judged by the box around the wire, so `false` may also mean
+/// "near an edge".
+fn wire_lies_inside(wire: &WireModel, poly: &[[f64; 2]]) -> bool {
+    let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+    let mut add = |high: [f32; 3], low: [f32; 3]| {
+        for axis in 0..2 {
+            let v = high[axis] as f64 + low[axis] as f64;
+            if v.is_finite() {
+                lo[axis] = lo[axis].min(v);
+                hi[axis] = hi[axis].max(v);
+            }
+        }
+    };
+    for (index, &point) in wire.points.iter().enumerate() {
+        add(point, wire.points_low.get(index).unwrap_or([0.0; 3]));
+    }
+    for (index, &point) in wire.fill_tris.iter().enumerate() {
+        add(point, wire.fill_tris_low.get(index).copied().unwrap_or([0.0; 3]));
+    }
+    for vert in &wire.text_verts {
+        add(vert.pos, vert.pos_low);
+    }
+    if lo[0] > hi[0] || lo[1] > hi[1] {
+        return false;
+    }
+    // Half the width of a wide line, and the bulge of a curve past its chords.
+    let mut pad = wire
+        .taper_widths
+        .iter()
+        .fold(wire.world_width.max(0.0), |widest, &width| widest.max(width)) as f64
+        * 0.5;
+    if !wire.tangent_geoms.is_empty() {
+        pad += 0.02 * (hi[0] - lo[0]).max(hi[1] - lo[1]);
+    }
+    let (lo, hi) = (lo.map(|v| v - pad), hi.map(|v| v + pad));
+    let edge_meets_box = |a: [f64; 2], b: [f64; 2]| {
+        let (mut from, mut to) = (0.0f64, 1.0f64);
+        for axis in 0..2 {
+            let step = b[axis] - a[axis];
+            if step == 0.0 {
+                if a[axis] < lo[axis] || a[axis] > hi[axis] {
+                    return false;
+                }
+                continue;
+            }
+            let (t0, t1) = ((lo[axis] - a[axis]) / step, (hi[axis] - a[axis]) / step);
+            from = from.max(t0.min(t1));
+            to = to.min(t0.max(t1));
+        }
+        from <= to
+    };
+    let edges = || poly.iter().copied().zip(poly.iter().copied().cycle().skip(1));
+    if edges().any(|(a, b)| edge_meets_box(a, b)) {
+        return false;
+    }
+    // No edge meets the box, so one point answers for all of it.
+    let [x, y] = lo;
+    edges()
+        .filter(|(a, b)| (a[1] > y) != (b[1] > y))
+        .filter(|(a, b)| x < a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0]))
+        .count()
+        % 2
+        == 1
 }
 
 /// Double-single split of an f64 into (high, low) f32 — mirrors
@@ -1376,5 +1452,56 @@ mod tests {
         assert_eq!(wires[0].taper_widths.len(), wires[0].points.len());
         assert!((wires[0].taper_widths[0] - 2.0).abs() < 1e-4);
         assert!((wires[0].taper_widths[1] - 4.0).abs() < 1e-4);
+    }
+
+    /// A coarse circle wire, as the display set keeps it.
+    fn circle_wire(center: [f64; 2], radius: f64) -> WireModel {
+        let points: Vec<[f32; 3]> = (0..=16)
+            .map(|k| {
+                let a = std::f64::consts::TAU * k as f64 / 16.0;
+                [
+                    (center[0] + radius * a.cos()) as f32,
+                    (center[1] + radius * a.sin()) as f32,
+                    0.0,
+                ]
+            })
+            .collect();
+        let mut wire = WireModel {
+            geom: std::sync::Arc::new(crate::scene::WireGeom {
+                points: points.into(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        wire.set_tangent_geoms(vec![crate::display::wire_model::TangentGeom::Circle {
+            center: [center[0] as f32, center[1] as f32, 0.0],
+            radius: radius as f32,
+        }]);
+        wire
+    }
+
+    #[test]
+    fn a_circle_the_boundary_does_not_touch_stays_a_circle() {
+        let poly: Vec<[f64; 2]> = square().iter().map(|p| p.map(f64::from)).collect();
+        let mut wires = vec![circle_wire([5.0, 5.0], 3.0), circle_wire([30.0, 5.0], 3.0)];
+        clip_wires(&mut wires, &poly);
+        assert_eq!(wires.len(), 1, "the circle outside is gone");
+        assert_eq!(wires[0].tangent_geoms.len(), 1);
+        assert_eq!(wires[0].points.len(), 17);
+    }
+
+    #[test]
+    fn a_circle_cut_by_the_boundary_stays_round() {
+        let poly: Vec<[f64; 2]> = square().iter().map(|p| p.map(f64::from)).collect();
+        let mut wires = vec![circle_wire([10.0, 5.0], 3.0)];
+        clip_wires(&mut wires, &poly);
+        let points = &wires[0].points;
+        assert!(points.iter().all(|p| p[0].is_nan() || p[0] <= 10.0 + 1e-3));
+        for (a, b) in points.iter().zip(points.iter().skip(1)) {
+            let mid = [(a[0] + b[0]) * 0.5 - 10.0, (a[1] + b[1]) * 0.5 - 5.0];
+            let off = 3.0 - mid[0].hypot(mid[1]);
+            // `NAN < x` is false, so a break between runs passes.
+            assert!(!(off.abs() > 1e-3), "a chord lies {off} inside the circle");
+        }
     }
 }

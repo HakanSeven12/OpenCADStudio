@@ -1151,8 +1151,14 @@ fn marker_point(run: &Run, segments: &[tie::Segment]) -> Option<Vector3> {
 fn anchor_of(link: &Link, graded: &Graded) -> Option<[f64; 3]> {
     let ruled = daylight_of(graded).and_then(|day| {
         kept_anchor(link, &day).or_else(|| {
-            let (Target::Distance(_), None) = (link.spec.target, link.spec.range) else { return None };
-            distance_anchor(&footprint_of(graded), &day)
+            let footprint = footprint_of(graded);
+            // Straight gradings to an elevation or a relative elevation
+            // keep the rule too (measured); their corners are not known.
+            match (link.spec.target, link.spec.range) {
+                (Target::Distance(_), None) => distance_anchor(&footprint, &day),
+                (Target::Elevation(_) | Target::RelativeElevation(_), None) if footprint.len() == 2 => distance_anchor(&footprint, &day),
+                _ => None,
+            }
         })
     });
     ruled.or_else(|| graded.runs.first().and_then(|r| marker_point(r, &graded.segments)).map(|p| [p.x, p.y, p.z]))
@@ -1272,6 +1278,7 @@ fn label_point(rings: &[Vec<[f64; 2]>]) -> Option<[f64; 2]> {
 fn draw(document: &mut Document, record: Handle, layer: &str, link: &Link, graded: &Graded) -> Result<(), String> {
     let looks = [style_looks(document, &link.styles[0]), style_looks(document, &link.styles[1])];
     let mut lines: Vec<(Vec<Vector3>, bool, bool, usize)> = Vec::new();
+    let mut first_cut = None;
     for run in &graded.runs {
         // Each point's rise above its foot (a point without one: the last).
         let mut rise = 0.0;
@@ -1302,6 +1309,7 @@ fn draw(document: &mut Document, record: Handle, layer: &str, link: &Link, grade
             }
         }
         let whole = run.ring && pieces.len() == 1;
+        first_cut = first_cut.or(pieces.first().map(|p| p.0));
         for (cut, mut line) in pieces {
             if whole {
                 line.pop();
@@ -1338,9 +1346,11 @@ fn draw(document: &mut Document, record: Handle, layer: &str, link: &Link, grade
         }
         document.add_entity(EntityType::Polyline3D(polyline)).map_err(|e| e.to_string())?;
     }
-    // The center marker: the cut style's, at its size.
+    // The center marker: its first part's style's (cut or fill, measured:
+    // a grading down to an elevation shows the fill style's), at its size.
     let at = anchor_of(link, graded).map(|p| Vector3::new(p[0], p[1], p[2]));
-    if let (Some(at), Some((look, size))) = (at, style_marker(document, &link.styles[0])) {
+    let style = if first_cut == Some(false) && !link.styles[1].is_empty() { &link.styles[1] } else { &link.styles[0] };
+    if let (Some(at), Some((look, size))) = (at, style_marker(document, style)) {
         if look.visible {
             use ocs_model::entities::proxy_graphics::{MarkerSize, MARKER};
             let scale = match size {

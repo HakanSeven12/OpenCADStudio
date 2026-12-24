@@ -13,6 +13,8 @@ use document::fields::FieldContext;
 use document::types::Handle;
 use document::Document;
 
+use crate::entities::text_start::{follow_new_values, holders};
+
 /// OCS's environment provider for field evaluation. With the document at
 /// hand it also answers the system variables the engine asks the host for.
 struct OcsFieldContext<'a> {
@@ -213,7 +215,8 @@ pub fn update_fields(
 /// [`Document::update_fields`], where a field that reads CTAB names the
 /// layout its text is on: the name it shows while its sheet is the open tab,
 /// which a regen or save on another tab must not replace. A field in a block
-/// definition reads the current tab.
+/// definition reads the current tab. A justified text takes the start of its
+/// baseline along with its new value.
 fn update_fields_on_layouts(
     document: &mut Document,
     snapshot: &Document,
@@ -233,16 +236,15 @@ fn update_fields_on_layouts(
         }
     };
     let groups = ctab_hosts_by_layout(snapshot, hosts);
-    if groups.is_empty() {
-        return update(document, Ctab::Current, hosts);
-    }
-    let (mut changed, found) = update(document, Ctab::Deferred, hosts);
+    let every = if groups.is_empty() { Ctab::Current } else { Ctab::Deferred };
+    let (mut changed, found) = update(document, every, hosts);
     for (layout, group) in &groups {
         let ctab = layout.map_or(Ctab::Current, Ctab::Named);
         changed.extend(update(document, ctab, Some(group)).0);
     }
     let mut seen = HashSet::new();
     changed.retain(|host| seen.insert(*host));
+    follow_new_values(document, &holders(snapshot, &changed));
     (changed, found)
 }
 
@@ -907,6 +909,15 @@ pub fn attach_attribute_fields(document: &mut Document, insert: Handle) -> Vec<H
 /// resolves (`####`: its set was closed or not found) keeps its stored value.
 pub fn refresh_sheet_set_fields(document: &mut Document) -> Vec<Handle> {
     let context = OcsFieldContext::new(None);
+    let mut hosts: Vec<Handle> = document
+        .fields
+        .values()
+        .filter(|f| f.evaluator.starts_with("AcSm"))
+        .filter_map(|f| field_host(document, f.handle))
+        .collect();
+    hosts.sort_unstable();
+    hosts.dedup();
+    let before = holders(document, &hosts);
     let unresolved: Vec<(Handle, String)> = document
         .fields
         .values()
@@ -932,6 +943,7 @@ pub fn refresh_sheet_set_fields(document: &mut Document) -> Vec<Handle> {
             f.evaluator = evaluator;
         }
     }
+    follow_new_values(document, &before);
     changed
 }
 
@@ -1084,7 +1096,9 @@ pub fn stamp_layout_plot_fields(
         document: Some(&snapshot),
         ctab: Ctab::Named(layout),
     });
-    document.update_fields(&context, 4, Some(&hosts)).0
+    let changed = document.update_fields(&context, 4, Some(&hosts)).0;
+    follow_new_values(document, &holders(&snapshot, &changed));
+    changed
 }
 
 /// The app context while a plot is produced.

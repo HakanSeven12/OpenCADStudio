@@ -184,6 +184,7 @@ impl OpenCADStudio {
             if delta.view.is_none() {
                 delta.view = Some(Box::new(self.tabs[i].scene.view_state.camera.borrow().clone()));
             }
+            self.follow_text_edits(i, delta);
         }
         // Only what a running command changes joins its run. A change made
         // after the command ended, before the message boundary closes the
@@ -196,6 +197,45 @@ impl OpenCADStudio {
         }
         self.clear_redo_history(i);
         self.trim_history(i);
+    }
+
+    /// Every edit closes as a step of the history, whichever command, editor,
+    /// plugin or request made it, so this is where the start of a justified text
+    /// goes along with the edit (`entities::text_start`), in the same step.
+    fn follow_text_edits(&mut self, i: usize, delta: &mut DeltaSnapshot) {
+        let document = &mut self.tabs[i].scene.session.document;
+        let edited = delta
+            .entities
+            .iter()
+            .map(|(handle, before, _)| (*handle, before.as_deref()));
+        let moved = crate::entities::text_start::follow_edits(document, edited);
+        if !moved.entities.is_empty() {
+            for (handle, _, after) in &mut delta.entities {
+                if moved.entities.contains(handle) {
+                    *after = document.get_entity_arc(*handle);
+                }
+            }
+        }
+        // A whole structure image already holds the objects as they were.
+        let whole = delta.structure.as_ref().is_some_and(StructureSnapshot::is_full);
+        if moved.scales.is_empty() || whole {
+            return;
+        }
+        let scales = moved
+            .scales
+            .into_iter()
+            .map(|(handle, before)| ObjectEntryDelta {
+                handle,
+                before: Some(before),
+                after: document.objects.get(&handle).cloned(),
+            })
+            .collect();
+        let scales = StructureSnapshot::Objects(scales);
+        // Undo takes the parts back in this order: the last change first.
+        delta.structure = Some(match delta.structure.take() {
+            Some(earlier) => StructureSnapshot::Combined(vec![scales, earlier]),
+            None => scales,
+        });
     }
 
     pub(super) fn push_object_visibility_history(

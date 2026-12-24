@@ -482,7 +482,8 @@ fn refresh_visibility_fields(
     name: &str,
 ) -> Vec<Handle> {
     let mut changed = Vec::new();
-    let Some(EntityType::Insert(reference)) = doc.get_entity(insert) else {
+    let before = doc.get_entity_arc(insert);
+    let Some(EntityType::Insert(reference)) = before.as_deref() else {
         return changed;
     };
     let hosts: Vec<Handle> = reference.attributes.iter().map(|a| a.common.handle).collect();
@@ -560,6 +561,9 @@ fn refresh_visibility_fields(
         if let Some(EntityType::AttributeEntity(stored)) = doc.get_entity_mut(host) {
             stored.value = text;
         }
+    }
+    if !changed.is_empty() {
+        crate::entities::text_start::follow_edits(doc, [(insert, before.as_deref())]);
     }
     changed
 }

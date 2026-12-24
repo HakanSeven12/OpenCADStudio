@@ -3488,7 +3488,8 @@ fn fill_justified_insertions(doc: &mut Document) {
 /// lay text out (viewers, DWG consumers) draw it from the insertion point,
 /// which must be the left end of the baseline. Text placed here kept the
 /// alignment point in both, so it showed left-aligned elsewhere (#3130).
-/// Only that stale case is filled in; a computed insertion point is kept.
+/// Only that stale case is filled in; a computed insertion point is kept, and
+/// an edit takes it along (`entities::text_start`).
 fn sync_justified_text_insertion(doc: &mut Document) {
     use document::entities::{TextHorizontalAlignment as HA, TextVerticalAlignment as VA};
     let stale: Vec<(document::Handle, [f64; 2])> = doc
@@ -3517,12 +3518,14 @@ fn sync_justified_text_insertion(doc: &mut Document) {
             (moved && origin.iter().all(|v| v.is_finite())).then_some((t.common.handle, origin))
         })
         .collect();
-    for (handle, [x, y]) in stale {
+    for &(handle, [x, y]) in &stale {
         if let Some(document::EntityType::Text(t)) = doc.get_entity_mut(handle) {
             t.insertion_point.x = x;
             t.insertion_point.y = y;
         }
     }
+    let filled: Vec<_> = stale.into_iter().map(|(handle, _)| handle).collect();
+    crate::entities::text_start::start_every_scale(doc, &filled);
 }
 
 /// The font each text style of `doc` resolves to, read from the document
@@ -3626,7 +3629,7 @@ fn sync_justified_attribute_insertion(doc: &mut Document) {
             _ => {}
         }
     }
-    for (handle, index, start) in starts {
+    for &(handle, index, start) in &starts {
         match (doc.get_entity_mut(handle), index) {
             (Some(EntityType::AttributeDefinition(a)), None) => a.insertion_point = start,
             (Some(EntityType::AttributeEntity(a)), None) => a.insertion_point = start,
@@ -3638,6 +3641,9 @@ fn sync_justified_attribute_insertion(doc: &mut Document) {
             _ => {}
         }
     }
+    let mut filled: Vec<_> = starts.into_iter().map(|(handle, ..)| handle).collect();
+    filled.dedup();
+    crate::entities::text_start::start_every_scale(doc, &filled);
 }
 
 /// Prepare captured save snapshots on demand. Keep the original capture point

@@ -50,6 +50,34 @@ fn colour_7_and_byblock_hatches_plot_dark_from_model() {
     assert_eq!((red, black), (1, 3), "{colors:?}");
 }
 
+/// A colour 7 fill inside a block plots dark too (#5813).
+#[test]
+fn a_colour_7_hatch_in_a_block_plots_dark_from_model() {
+    use document::entities::{BoundaryEdge, BoundaryPath, Hatch, PolylineEdge};
+    use document::types::{Color, Vector2};
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let i = app.active_tab;
+    let square = [[0.0, 0.0], [100.0, 0.0], [100.0, 100.0], [0.0, 100.0]];
+    let mut path = BoundaryPath::new();
+    path.add_edge(BoundaryEdge::Polyline(PolylineEdge::new(
+        square.into_iter().map(|p| Vector2::new(p[0], p[1])).collect(),
+        true,
+    )));
+    let mut hatch = Hatch::solid();
+    hatch.common.color = Color::Index(7);
+    hatch.paths.push(path);
+    let scene = &mut app.tabs[i].scene;
+    let hatch = vec![document::EntityType::Hatch(Box::new(hatch))];
+    scene.define_block_raw("DOT", document::types::Vector3::ZERO, hatch);
+    let insert = document::entities::Insert::new("DOT", document::types::Vector3::ZERO);
+    scene.add_entity(document::EntityType::Insert(insert));
+    let page = app.layout_plot_page();
+    let colors: Vec<_> = page.content.hatches.iter().map(|h| h.color).collect();
+    assert_eq!(colors.len(), 1, "{colors:?}");
+    assert_eq!(colors[0][..3], [0.0; 3], "{colors:?}");
+}
+
 /// Solids draw on screen as GPU meshes and a thickened wide polyline's band
 /// is a fill: both must reach model and layout plots (#1904, #1882).
 #[test]

@@ -7,6 +7,7 @@ use iced::widget::{
 };
 
 use super::*;
+use crate::ui::kit;
 
 /// Keep the stripe inside the button so its full width remains clickable.
 /// Unmarked rows keep the original label and the theme's text colour.
@@ -65,12 +66,22 @@ const TABLE_SHRINK_ROWS: usize = 14;
 
 /// The message a text-like field of a dialog (`panel_id` `None`) or a
 /// form panel sends for each edit.
-fn text_change(panel_id: &Option<String>, id: &str) -> impl Fn(String) -> Message + 'static {
+fn text_change(panel_id: &Option<String>, id: &str) -> impl Fn(String) -> Message + Clone + 'static {
     let pid = panel_id.clone();
     let cid = id.to_string();
     move |val| match &pid {
         Some(p) => Message::PluginPanel(PluginPanelMsg::TextChange(p.clone(), cid.clone(), val)),
         None => Message::PluginDialog(PluginDialogMsg::TextChange(cid.clone(), val)),
+    }
+}
+
+/// The message a path typed in a file or folder field sends.
+fn file_text_change(panel_id: &Option<String>, id: &str) -> impl Fn(String) -> Message + Clone + 'static {
+    let pid = panel_id.clone();
+    let cid = id.to_string();
+    move |val| match &pid {
+        Some(p) => Message::PluginPanel(PluginPanelMsg::FileTextChange(p.clone(), cid.clone(), val)),
+        None => Message::PluginDialog(PluginDialogMsg::FileTextChange(cid.clone(), val)),
     }
 }
 
@@ -88,7 +99,7 @@ fn table_cell_change(
     id: &str,
     row: usize,
     col: usize,
-) -> impl Fn(String) -> Message + 'static {
+) -> impl Fn(String) -> Message + Clone + 'static {
     let pid = panel_id.clone();
     let tid = id.to_string();
     move |val| match &pid {
@@ -269,6 +280,7 @@ impl<'a> FormControlView<'a> {
             .filter(|(open, _, _)| open == id)
             .map(|(_, year, month)| (*year, *month));
         let pid = self.panel_id.map(str::to_string);
+        let input = kit::undoing(input, current, (!is_disabled).then(|| text_change(&pid, id)));
         let cid = id.to_string();
         let on_date = move |msg| match &pid {
             Some(p) => Message::PluginPanel(PluginPanelMsg::Date(p.clone(), cid.clone(), msg)),
@@ -320,22 +332,14 @@ impl<'a> FormControlView<'a> {
             }
             DialogControl::Text { id, label, .. } | DialogControl::Number { id, label, .. } => {
                 let current = self.text_values.get(id).map(|s| s.as_str()).unwrap_or("");
-                let id_clone = id.clone();
-                let pid = panel_id.clone();
                 let mut input = text_input(self.hint(id), current)
                     .padding([3, 6])
                     .size(12)
                     .style(dimmable_field_style)
                     .on_submit_maybe(panel_keeps_enter(&panel_id, is_disabled));
-                if !is_disabled {
-                    input = input.on_input(move |val| {
-                        if let Some(p) = pid.clone() {
-                            Message::PluginPanel(PluginPanelMsg::TextChange(p, id_clone.clone(), val))
-                        } else {
-                            Message::PluginDialog(PluginDialogMsg::TextChange(id_clone.clone(), val))
-                        }
-                    });
-                }
+                let on_input = (!is_disabled).then(|| text_change(&panel_id, id));
+                input = input.on_input_maybe(on_input.clone());
+                let input = kit::undoing(input, current, on_input);
 
                 row![
                     container(text(label).size(11)).width(Length::Fixed(LABEL_WIDTH)),
@@ -355,9 +359,9 @@ impl<'a> FormControlView<'a> {
                     .style(dimmable_field_style)
                     .width(Fill)
                     .on_submit_maybe(panel_keeps_enter(&panel_id, is_disabled));
-                if !is_disabled {
-                    input = input.on_input(text_change(&panel_id, id));
-                }
+                let on_input = (!is_disabled).then(|| text_change(&panel_id, id));
+                input = input.on_input_maybe(on_input.clone());
+                let input = kit::undoing(input, current, on_input);
                 row![
                     container(text(label).size(11)).width(Length::Fixed(LABEL_WIDTH)),
                     input
@@ -516,9 +520,7 @@ impl<'a> FormControlView<'a> {
             DialogControl::FilePicker { id, label, .. }
             | DialogControl::FolderPicker { id, label, .. } => {
                 let current = self.file_values.get(id).map(|s| s.as_str()).unwrap_or("");
-                let id_clone = id.clone();
                 let id_for_pick = id.clone();
-                let pid = panel_id.clone();
                 let pid_pick = panel_id.clone();
 
                 let mut input = text_input(self.hint(id), current)
@@ -526,15 +528,9 @@ impl<'a> FormControlView<'a> {
                     .size(12)
                     .style(dimmable_field_style)
                     .on_submit_maybe(panel_keeps_enter(&panel_id, is_disabled));
-                if !is_disabled {
-                    input = input.on_input(move |val| {
-                        if let Some(p) = pid.clone() {
-                            Message::PluginPanel(PluginPanelMsg::FileTextChange(p, id_clone.clone(), val))
-                        } else {
-                            Message::PluginDialog(PluginDialogMsg::FileTextChange(id_clone.clone(), val))
-                        }
-                    });
-                }
+                let on_input = (!is_disabled).then(|| file_text_change(&panel_id, id));
+                input = input.on_input_maybe(on_input.clone());
+                let input = kit::undoing(input, current, on_input);
 
                 let mut browse_btn = button(text(crate::tr!("plugin-dialog", "browse")).size(11))
                     .style(button_style(false))
@@ -821,22 +817,14 @@ impl<'a> FormControlView<'a> {
             }
             DialogControl::Text { id, label, .. } | DialogControl::Number { id, label, .. } => {
                 let current = self.text_values.get(id).map(|s| s.as_str()).unwrap_or("");
-                let id_clone = id.clone();
-                let pid = panel_id.clone();
                 let mut input = text_input(self.hint(id), current)
                     .padding(5)
                     .size(12)
                     .style(dimmable_field_style)
                     .on_submit_maybe(panel_keeps_enter(&panel_id, is_disabled));
-                if !is_disabled {
-                    input = input.on_input(move |val| {
-                        if let Some(p) = pid.clone() {
-                            Message::PluginPanel(PluginPanelMsg::TextChange(p, id_clone.clone(), val))
-                        } else {
-                            Message::PluginDialog(PluginDialogMsg::TextChange(id_clone.clone(), val))
-                        }
-                    });
-                }
+                let on_input = (!is_disabled).then(|| text_change(&panel_id, id));
+                input = input.on_input_maybe(on_input.clone());
+                let input = kit::undoing(input, current, on_input);
 
                 column![text(label).size(11), input]
                     .spacing(4)
@@ -851,9 +839,9 @@ impl<'a> FormControlView<'a> {
                     .size(12)
                     .style(dimmable_field_style)
                     .on_submit_maybe(panel_keeps_enter(&panel_id, is_disabled));
-                if !is_disabled {
-                    input = input.on_input(text_change(&panel_id, id));
-                }
+                let on_input = (!is_disabled).then(|| text_change(&panel_id, id));
+                input = input.on_input_maybe(on_input.clone());
+                let input = kit::undoing(input, current, on_input);
                 column![text(label).size(11), input]
                     .spacing(4)
                     .width(Fill)
@@ -1214,9 +1202,7 @@ impl<'a> FormControlView<'a> {
             DialogControl::FilePicker { id, label, .. }
             | DialogControl::FolderPicker { id, label, .. } => {
                 let current = self.file_values.get(id).map(|s| s.as_str()).unwrap_or("");
-                let id_clone = id.clone();
                 let id_for_pick = id.clone();
-                let pid = panel_id.clone();
                 let pid_pick = panel_id.clone();
 
                 let mut input = text_input(self.hint(id), current)
@@ -1224,15 +1210,9 @@ impl<'a> FormControlView<'a> {
                     .size(12)
                     .style(dimmable_field_style)
                     .on_submit_maybe(panel_keeps_enter(&panel_id, is_disabled));
-                if !is_disabled {
-                    input = input.on_input(move |val| {
-                        if let Some(p) = pid.clone() {
-                            Message::PluginPanel(PluginPanelMsg::FileTextChange(p, id_clone.clone(), val))
-                        } else {
-                            Message::PluginDialog(PluginDialogMsg::FileTextChange(id_clone.clone(), val))
-                        }
-                    });
-                }
+                let on_input = (!is_disabled).then(|| file_text_change(&panel_id, id));
+                input = input.on_input_maybe(on_input.clone());
+                let input = kit::undoing(input, current, on_input);
 
                 let mut browse_btn = button(text(crate::tr!("plugin-dialog", "browse")).size(11))
                     .style(button_style(false))
@@ -1410,8 +1390,6 @@ impl<'a> FormControlView<'a> {
                             .align_y(iced::Alignment::Center)
                             .width(Fill);
                         for (c_idx, cell_text) in row_cells.iter().enumerate() {
-                            let id_clone = id.clone();
-                            let pid_cell = panel_id.clone();
                             let mut ti = text_input("", cell_text.as_str())
                                 .style(|theme: &Theme, status| {
                                     let palette = theme.palette();
@@ -1470,31 +1448,14 @@ impl<'a> FormControlView<'a> {
                                 .size(12)
                                 .width(Fill)
                                 .on_submit_maybe(panel_keeps_enter(&panel_id, is_disabled));
-                            if !is_disabled {
-                                ti = ti.on_input(move |val| {
-                                    if let Some(p) = pid_cell.clone() {
-                                        Message::PluginPanel(PluginPanelMsg::TableCellChange(
-                                            p,
-                                            id_clone.clone(),
-                                            r_idx,
-                                            c_idx,
-                                            val,
-                                        ))
-                                    } else {
-                                        Message::PluginDialog(PluginDialogMsg::TableCellChange(
-                                            id_clone.clone(),
-                                            r_idx,
-                                            c_idx,
-                                            val,
-                                        ))
-                                    }
-                                });
-                            }
+                            let on_input =
+                                (!is_disabled).then(|| table_cell_change(&panel_id, id, r_idx, c_idx));
+                            ti = ti.on_input_maybe(on_input.clone());
 
                             let cell = typed_table_cell(
                                 kinds.get(c_idx),
                                 cell_text,
-                                ti.into(),
+                                kit::undoing(ti, cell_text, on_input),
                                 is_disabled,
                                 12.0,
                                 table_cell_change(&panel_id, id, r_idx, c_idx),

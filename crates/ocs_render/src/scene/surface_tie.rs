@@ -850,30 +850,27 @@ pub fn surface_definitions(tie: &Tie) -> Vec<c3d::TinDefinition> {
         c3d::TinOperation::Breaklines(c3d::TinBreaklineType::Standard, lines(breaklines)),
         "Tie strings",
     )];
-    for (k, (outer, hole)) in areas.into_iter().enumerate() {
-        let boundary_type = if k == 0 {
-            c3d::TinBoundaryType::Outer
-        } else {
-            c3d::TinBoundaryType::Show
-        };
-        out.push(definition(
-            c3d::TinOperation::Boundary {
-                boundary_type,
-                non_destructive: false,
-                lines: lines(vec![outer]),
-            },
-            "Tie area",
-        ));
-        if let Some(hole) = hole {
-            out.push(definition(
-                c3d::TinOperation::Boundary {
-                    boundary_type: c3d::TinBoundaryType::Hide,
-                    non_destructive: false,
-                    lines: lines(vec![hole]),
-                },
-                "Tie hole",
-            ));
-        }
+    // The first area bounds the surface; every other one shows in one
+    // boundary, and the closed ones' insides hide in one after them: a
+    // surface holds 31 definitions, a group many gradings.
+    // ponytail: a grading inside another's hidden inside hides with it.
+    let mut areas = areas.into_iter();
+    let boundary = |boundary_type, polylines: Vec<Vec<Vector3>>, name| definition(c3d::TinOperation::Boundary { boundary_type, non_destructive: false, lines: lines(polylines) }, name);
+    let mut holes = Vec::new();
+    if let Some((outer, hole)) = areas.next() {
+        out.push(boundary(c3d::TinBoundaryType::Outer, vec![outer], "Tie area"));
+        holes.extend(hole);
+    }
+    let mut shown = Vec::new();
+    for (outer, hole) in areas {
+        shown.push(outer);
+        holes.extend(hole);
+    }
+    if !shown.is_empty() {
+        out.push(boundary(c3d::TinBoundaryType::Show, shown, "Tie area"));
+    }
+    if !holes.is_empty() {
+        out.push(boundary(c3d::TinBoundaryType::Hide, holes, "Tie hole"));
     }
     out
 }

@@ -15542,3 +15542,14 @@ view-templates =
     .follow = VIEWTEMPLATE: ວິວພອດທີ່ຕິດຕາມ "__ocs_fmt_1__": __ocs_fmt_0__, ການຕັ້ງຄ່າທີ່ຖືກແທນທີ່: __ocs_fmt_2__.
     .unlinked = VIEWTEMPLATE: ວິວພອດທີ່ຍົກເລີກການເຊື່ອມຕໍ່: __ocs_fmt_0__.
     .deleted = VIEWTEMPLATE: ລຶບ "__ocs_fmt_0__" ແລ້ວ, ວິວພອດທີ່ຍົກເລີກການເຊື່ອມຕໍ່: __ocs_fmt_1__.
+
+geomap =
+    .online-map = ແຜນທີ່ອອນລາຍ
+    .map-aerial = ພາບຖ່າຍທາງອາກາດ
+    .map-road = ແຜນທີ່ເສັ້ນທາງ
+    .map-hybrid = ແຜນທີ່ປະສົມ
+    .map-off = ປິດແຜນທີ່
+    .no-location = GEOMAP: ຮູບແຕ້ມຍັງບໍ່ມີຕໍາແໜ່ງທາງພູມສາດ. ຕັ້ງຄ່າດ້ວຍ GEOGRAPHICLOCATION.
+    .no-source = GEOMAP: ຍັງບໍ່ມີປລັກອິນທີ່ໂຫຼດແລ້ວສະໜອງແຜນທີ່ນີ້ສຳລັບສະຖານທີ່ຂອງຮູບແຕ້ມ. ມັນຈະສະແດງທັນທີທີ່ມີ.
+    .no-viewport = GEOMAP: ເຂົ້າໄປໃນວິວພອດກ່ອນ; ແຜນທີ່ຕັ້ງຄ່າແຍກແຕ່ລະວິວພອດ.
+    .choices = GEOMAP: ຕ້ອງເປັນ Aerial, Road, Hybrid ຫຼື Off.

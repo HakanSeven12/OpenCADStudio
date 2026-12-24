@@ -15549,3 +15549,14 @@ view-templates =
     .follow = VIEWTEMPLATE: __ocs_fmt_0__ kijkvenster(s) gekoppeld aan "__ocs_fmt_1__", __ocs_fmt_2__ instelling(en) vervangen.
     .unlinked = VIEWTEMPLATE: __ocs_fmt_0__ kijkvenster(s) ontkoppeld.
     .deleted = VIEWTEMPLATE: "__ocs_fmt_0__" verwijderd, __ocs_fmt_1__ kijkvenster(s) ontkoppeld.
+
+geomap =
+    .online-map = Onlinekaart
+    .map-aerial = Luchtfoto
+    .map-road = Wegenkaart
+    .map-hybrid = Hybride kaart
+    .map-off = Kaart uit
+    .no-location = GEOMAP: de tekening heeft nog geen geografische locatie. Stel die in met GEOGRAPHICLOCATION.
+    .no-source = GEOMAP: nog geen geladen plug-in biedt deze kaart aan voor de plaats van deze tekening. De kaart verschijnt zodra dat wel zo is.
+    .no-viewport = GEOMAP: ga eerst een viewport in; de kaart wordt per viewport ingesteld.
+    .choices = GEOMAP: kies Aerial, Road, Hybrid of Off.

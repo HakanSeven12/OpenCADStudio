@@ -15526,3 +15526,14 @@ view-templates =
     .follow = VIEWTEMPLATE: __ocs_fmt_0__ 個のビューポートが "__ocs_fmt_1__" に従います。__ocs_fmt_2__ 個の設定を置き換えました。
     .unlinked = VIEWTEMPLATE: __ocs_fmt_0__ 個のビューポートのリンクを解除しました。
     .deleted = VIEWTEMPLATE: "__ocs_fmt_0__" を削除し、__ocs_fmt_1__ 個のビューポートのリンクを解除しました。
+
+geomap =
+    .online-map = オンライン マップ
+    .map-aerial = 航空写真
+    .map-road = 道路地図
+    .map-hybrid = ハイブリッド マップ
+    .map-off = マップ オフ
+    .no-location = GEOMAP: 図面にはまだ地理的位置がありません。GEOGRAPHICLOCATION で設定してください。
+    .no-source = GEOMAP: この図面の場所のマップを提供するプラグインはまだ読み込まれていません。提供され次第表示されます。
+    .no-viewport = GEOMAP: 先にビューポートに入ってください。マップはビューポートごとに設定されます。
+    .choices = GEOMAP: Aerial、Road、Hybrid、Off のいずれかを指定してください。

@@ -15558,3 +15558,14 @@ view-templates =
     .follow = VIEWTEMPLATE: منافذ العرض التي تتبع "__ocs_fmt_1__": __ocs_fmt_0__، الإعدادات المستبدلة: __ocs_fmt_2__.
     .unlinked = VIEWTEMPLATE: منافذ العرض التي أُلغي ربطها: __ocs_fmt_0__.
     .deleted = VIEWTEMPLATE: حُذف "__ocs_fmt_0__"، منافذ العرض التي أُلغي ربطها: __ocs_fmt_1__.
+
+geomap =
+    .online-map = خريطة عبر الإنترنت
+    .map-aerial = صورة جوية
+    .map-road = خريطة الطرق
+    .map-hybrid = خريطة مختلطة
+    .map-off = إيقاف الخريطة
+    .no-location = GEOMAP: لا يحتوي الرسم على موقع جغرافي بعد. عيّنه باستخدام GEOGRAPHICLOCATION.
+    .no-source = GEOMAP: لا تقدم أي إضافة محمّلة هذه الخريطة لموقع هذا الرسم بعد. ستظهر بمجرد توفرها.
+    .no-viewport = GEOMAP: ادخل إلى منفذ عرض أولاً؛ تُضبط الخريطة لكل منفذ عرض.
+    .choices = GEOMAP: المتوقع Aerial أو Road أو Hybrid أو Off.

@@ -15549,3 +15549,14 @@ view-templates =
     .follow = VIEWTEMPLATE: __ocs_fmt_0__ Ansichtsfenster mit "__ocs_fmt_1__" verknüpft, __ocs_fmt_2__ Einstellung(en) ersetzt.
     .unlinked = VIEWTEMPLATE: Verknüpfung von __ocs_fmt_0__ Ansichtsfenster(n) aufgehoben.
     .deleted = VIEWTEMPLATE: "__ocs_fmt_0__" gelöscht, Verknüpfung von __ocs_fmt_1__ Ansichtsfenster(n) aufgehoben.
+
+geomap =
+    .online-map = Online-Karte
+    .map-aerial = Luftbild
+    .map-road = Straßenkarte
+    .map-hybrid = Hybridkarte
+    .map-off = Karte aus
+    .no-location = GEOMAP: Die Zeichnung hat noch keine geografische Position. Legen Sie sie mit GEOGRAPHICLOCATION fest.
+    .no-source = GEOMAP: Noch bietet kein geladenes Plugin diese Karte für den Ort dieser Zeichnung an. Sie erscheint, sobald eines es tut.
+    .no-viewport = GEOMAP: Aktivieren Sie zuerst ein Ansichtsfenster; die Karte gilt je Ansichtsfenster.
+    .choices = GEOMAP: Aerial, Road, Hybrid oder Off erwartet.

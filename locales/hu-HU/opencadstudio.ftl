@@ -15529,3 +15529,14 @@ view-templates =
     .follow = VIEWTEMPLATE: __ocs_fmt_0__ nézetablak követi: „__ocs_fmt_1__”, __ocs_fmt_2__ beállítás lecserélve.
     .unlinked = VIEWTEMPLATE: __ocs_fmt_0__ nézetablak leválasztva.
     .deleted = VIEWTEMPLATE: „__ocs_fmt_0__” törölve, __ocs_fmt_1__ nézetablak leválasztva.
+
+geomap =
+    .online-map = Online térkép
+    .map-aerial = Légi felvétel
+    .map-road = Úttérkép
+    .map-hybrid = Hibrid térkép
+    .map-off = Térkép ki
+    .no-location = GEOMAP: a rajznak még nincs földrajzi helye. Adja meg a GEOGRAPHICLOCATION paranccsal.
+    .no-source = GEOMAP: még egyetlen betöltött bővítmény sem kínálja ezt a térképet a rajz helyéhez. Megjelenik, amint valamelyik kínálja.
+    .no-viewport = GEOMAP: előbb lépjen be egy nézetablakba; a térkép nézetablakonként állítható.
+    .choices = GEOMAP: a várt érték Aerial, Road, Hybrid vagy Off.

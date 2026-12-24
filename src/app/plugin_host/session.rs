@@ -136,6 +136,9 @@ impl<'a> HostSession<'a> {
             "OSMODE" | "ORTHOMODE" => {
                 self.app.live_drafting_aid(name).map(|value| HostSettingValue::Number(value.into()))
             }
+            "GEOMAPMODE" => Some(HostSettingValue::Number(f64::from(
+                self.app.tabs[self.tab].scene.geo_map_mode().number(),
+            ))),
             // What the next HATCH starts with (#5263); HPANG in degrees.
             "HPNAME" => Some(HostSettingValue::Text(hatch::hpname())),
             "HPSCALE" => Some(HostSettingValue::Number(hatch::hpscale())),

@@ -1581,6 +1581,7 @@ impl OpenCADStudio {
                 self.pump_deferred_meshes();
                 self.pump_drawing_views()
             }
+            BackgroundMsg::LiveMapLook => Task::none(),
             BackgroundMsg::BackgroundTaskFailed { context, detail } => {
                 self.command_line
                     .push_error(crate::tf!("{context} failed: {detail}").as_ref());

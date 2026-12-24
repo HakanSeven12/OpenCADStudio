@@ -15516,3 +15516,14 @@ view-templates =
     .follow = VIEWTEMPLATE：__ocs_fmt_0__ 个视口跟随“__ocs_fmt_1__”，已替换 __ocs_fmt_2__ 项设置。
     .unlinked = VIEWTEMPLATE：已取消 __ocs_fmt_0__ 个视口的链接。
     .deleted = VIEWTEMPLATE：已删除“__ocs_fmt_0__”，已取消 __ocs_fmt_1__ 个视口的链接。
+
+geomap =
+    .online-map = 联机地图
+    .map-aerial = 航拍地图
+    .map-road = 道路地图
+    .map-hybrid = 混合地图
+    .map-off = 关闭地图
+    .no-location = GEOMAP: 图形还没有地理位置。请使用 GEOGRAPHICLOCATION 设置。
+    .no-source = GEOMAP: 尚无已加载的插件为此图形的位置提供该地图。一旦提供即会显示。
+    .no-viewport = GEOMAP: 请先进入一个视口；地图按视口设置。
+    .choices = GEOMAP: 应为 Aerial、Road、Hybrid 或 Off。

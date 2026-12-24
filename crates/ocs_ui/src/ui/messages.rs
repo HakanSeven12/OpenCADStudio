@@ -2521,6 +2521,7 @@ pub enum BackgroundMsg {
     /// A wake-up while background jobs run, so the status bar redraws and
     /// shows (or updates) their pill with nothing else going on.
     JobsPulse,
+    LiveMapLook,
     /// The end of a read of a file that a node graph node reads.
     GraphFileRead(Box<FileRead>),
     /// The end of the automation `node_graph` `load` read: the drawing it

@@ -15553,3 +15553,14 @@ view-templates =
     .follow = VIEWTEMPLATE: rzutnie zgodne z „__ocs_fmt_1__”: __ocs_fmt_0__, zastąpione ustawienia: __ocs_fmt_2__.
     .unlinked = VIEWTEMPLATE: odłączone rzutnie: __ocs_fmt_0__.
     .deleted = VIEWTEMPLATE: usunięto „__ocs_fmt_0__”, odłączone rzutnie: __ocs_fmt_1__.
+
+geomap =
+    .online-map = Mapa online
+    .map-aerial = Mapa lotnicza
+    .map-road = Mapa drogowa
+    .map-hybrid = Mapa hybrydowa
+    .map-off = Mapa wyłączona
+    .no-location = GEOMAP: rysunek nie ma jeszcze położenia geograficznego. Ustaw je poleceniem GEOGRAPHICLOCATION.
+    .no-source = GEOMAP: żadna wczytana wtyczka nie oferuje jeszcze tej mapy dla miejsca rysunku. Pojawi się, gdy tylko któraś ją udostępni.
+    .no-viewport = GEOMAP: najpierw wejdź do rzutni; mapę ustawia się dla każdej rzutni osobno.
+    .choices = GEOMAP: oczekiwano Aerial, Road, Hybrid lub Off.

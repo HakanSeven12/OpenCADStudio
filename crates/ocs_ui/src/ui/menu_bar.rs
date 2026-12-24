@@ -411,6 +411,15 @@ const MENUS: &[(&str, &[Entry])] = &[
                 ],
             ),
             Cmd("Geographic Location...", "GEOGRAPHICLOCATION", ""),
+            Sub(
+                "Online Map",
+                &[
+                    Cmd("Map Aerial", "GEOMAP AERIAL", ""),
+                    Cmd("Map Road", "GEOMAP ROAD", ""),
+                    Cmd("Map Hybrid", "GEOMAP HYBRID", ""),
+                    Cmd("Map Off", "GEOMAP OFF", ""),
+                ],
+            ),
             Sep,
             Cmd("Drafting Settings...", "DSETTINGS", ""),
             Cmd("Group", "GROUP", ""),

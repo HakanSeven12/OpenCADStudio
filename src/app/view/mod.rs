@@ -430,12 +430,12 @@ const VIEWCUBE_HIT_SIZE: f32 = VIEWCUBE_REGION_PX;
 /// it the control poll that carries the embed bridge, web automation and
 /// drop-open — a few seconds after load (#1775, #3882).
 #[cfg(not(target_arch = "wasm32"))]
-fn every(period: std::time::Duration) -> Subscription<iced::time::Instant> {
+pub(in crate::app) fn every(period: std::time::Duration) -> Subscription<iced::time::Instant> {
     iced::time::every(period)
 }
 
 #[cfg(target_arch = "wasm32")]
-fn every(period: std::time::Duration) -> Subscription<()> {
+pub(in crate::app) fn every(period: std::time::Duration) -> Subscription<()> {
     Subscription::run_with(period, |period| {
         use iced::futures::StreamExt;
         use wasm_bindgen::{closure::Closure, JsCast};
@@ -3187,6 +3187,10 @@ bg={bg_ms:.1}ms n={view_count}"
                 viewport_stack = viewport_stack.push(input);
             }
 
+            if let Some(notice) = tab.scene.live_map_notice() {
+                viewport_stack = viewport_stack.push(super::live_map::notice(notice, command_line_inset_for_tab(self, i)));
+            }
+
             // Model-space render-mode picker, top-left. Sits ABOVE the
             // viewport mouse_area so clicks inside its bounds reach it
             // instead of the shader behind it; `opaque` stops them bubbling
@@ -5415,6 +5419,7 @@ impl OpenCADStudio {
         } else {
             Subscription::none()
         };
+        let live_map_look = self.live_map_look();
         // A deferred Properties rebuild (huge selection commit) runs on the
         // next frame instead of blocking the click that committed it.
         let properties_refresh = if self.pointer_pulses.properties_refresh_pending.is_some() {
@@ -5712,6 +5717,7 @@ impl OpenCADStudio {
             plugin_frame_drawn,
             plugin_frame,
             jobs_pulse,
+            live_map_look,
             properties_refresh,
             qselect_input,
             nav_settle,

@@ -5822,6 +5822,8 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "SLICE: a result could not be committed; all source objects were retained." => Some(("common", "slice-result-commit-failed")),
         "SLICE: a retained result could not be updated." => Some(("common", "slice-retained-update-failed")),
         "SLICE: created %{count} result object(s)." => Some(("common", "slice-created-results")),
+        "SLICE: the cutting plane does not cross any selected object; no object was changed." => Some(("common", "slice-plane-misses-all")),
+        "SLICE: the cutting plane missed %{missed} object(s): kept %{kept}, erased %{erased}." => Some(("common", "slice-missed-objects")),
         "SECTIONCULL: a cut object could not be prepared; nothing was changed." => Some(("common", "sectioncull-prepare-failed")),
         "SECTIONCULL: erased %{erased} object(s) and cut %{cut} across the section." => Some(("common", "sectioncull-result")),
         "SECTIONCULL: nothing lies outside the section." => Some(("common", "sectioncull-nothing-outside")),

@@ -959,7 +959,8 @@ impl NurbsCurve3 {
         points
     }
 
-    /// Samples by maximum tangent rotation, in radians.
+    /// Samples by maximum tangent rotation, in radians, no chord farther from
+    /// the curve than [`crate::tessellation::spline_deviation`].
     pub fn tessellate_angle(&self, max_angle: f64) -> Vec<[f64; 3]> {
         let max_angle = crate::tessellation::angle(max_angle);
         let (from, to) = self.domain();
@@ -970,6 +971,7 @@ impl NurbsCurve3 {
             }
         }
         boundaries.push(to);
+        let deviation = crate::tessellation::spline_deviation(&self.control_points);
         let mut points = vec![self.point_at_knot(from)];
         let widths = || boundaries.windows(2).map(|pair| pair[1] - pair[0]);
         for pair in boundaries.windows(2) {
@@ -977,7 +979,7 @@ impl NurbsCurve3 {
                 points.push(self.point_at_knot(pair[1]));
                 continue;
             }
-            self.refine_angle(pair[0], pair[1], max_angle, 0, &mut points);
+            self.refine_angle(pair[0], pair[1], max_angle, deviation, 0, &mut points);
         }
         points
     }
@@ -987,17 +989,25 @@ impl NurbsCurve3 {
         from: f64,
         to: f64,
         max_angle: f64,
+        deviation: f64,
         depth: u32,
         out: &mut Vec<[f64; 3]>,
     ) {
         const MAX_DEPTH: u32 = 16;
         let directions = [0.0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1.0]
             .map(|unit| self.tangent_at_knot(from + (to - from) * unit));
-        let split = depth < 2 || crate::tessellation::max_direction_angle(&directions) > max_angle;
+        let split = depth < 2
+            || crate::tessellation::max_direction_angle(&directions) > max_angle
+            || crate::tessellation::leaves_chord(
+                |knot| self.point_at_knot(knot),
+                from,
+                to,
+                deviation,
+            );
         if split && depth < MAX_DEPTH {
             let middle = 0.5 * (from + to);
-            self.refine_angle(from, middle, max_angle, depth + 1, out);
-            self.refine_angle(middle, to, max_angle, depth + 1, out);
+            self.refine_angle(from, middle, max_angle, deviation, depth + 1, out);
+            self.refine_angle(middle, to, max_angle, deviation, depth + 1, out);
         } else {
             out.push(self.point_at_knot(to));
         }

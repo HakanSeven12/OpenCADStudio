@@ -79,11 +79,61 @@ pub fn max_direction_angle<const N: usize>(directions: &[[f64; N]]) -> f64 {
     smallest.acos()
 }
 
-/// Samples a parametric space curve by tangent rotation.
+/// How far a sampled spline may leave the curve, as a share of its extent:
+/// 0.02 mm on a spline drawn 200 mm long.
+const SPLINE_DEVIATION: f64 = 1e-4;
+
+/// The deviation allowed a spline spanning `points` (its control or fit
+/// points). The angle alone is not enough: a long span near an inflection
+/// turns very little and still lies well off its chord.
+pub fn spline_deviation<const N: usize>(points: &[[f64; N]]) -> f64 {
+    let mut square = 0.0;
+    for axis in 0..N {
+        let values = points.iter().map(|point| point[axis]);
+        let least = values.clone().fold(f64::INFINITY, f64::min);
+        let most = values.fold(f64::NEG_INFINITY, f64::max);
+        square += (most - least) * (most - least);
+    }
+    square.sqrt() * SPLINE_DEVIATION
+}
+
+/// Whether the curve between `from` and `to` lies farther than `limit` from
+/// the chord joining its ends.
+pub fn leaves_chord<const N: usize>(
+    point_at: impl Fn(f64) -> [f64; N],
+    from: f64,
+    to: f64,
+    limit: f64,
+) -> bool {
+    let start = point_at(from);
+    let end = point_at(to);
+    let chord: [f64; N] = std::array::from_fn(|axis| end[axis] - start[axis]);
+    let length = chord.iter().map(|value| value * value).sum::<f64>();
+    // Quarter points too: an S lies on its chord at the middle.
+    [0.25, 0.5, 0.75].into_iter().any(|unit| {
+        let point = point_at(from + (to - from) * unit);
+        let along = if length > 0.0 {
+            let dot = (0..N)
+                .map(|axis| (point[axis] - start[axis]) * chord[axis])
+                .sum::<f64>();
+            (dot / length).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let away = (0..N)
+            .map(|axis| (point[axis] - start[axis] - chord[axis] * along).powi(2))
+            .sum::<f64>();
+        away > limit * limit
+    })
+}
+
+/// Samples a parametric space curve by tangent rotation, no chord farther
+/// from it than `deviation`.
 pub fn sample_curve3_angle<P, T>(
     point_at: P,
     tangent_at: T,
     max_angle: f64,
+    deviation: f64,
 ) -> Vec<[f64; 3]>
 where
     P: Fn(f64) -> [f64; 3],
@@ -95,6 +145,7 @@ where
         from: f64,
         to: f64,
         max_angle: f64,
+        deviation: f64,
         depth: u32,
         out: &mut Vec<[f64; 3]>,
     ) where
@@ -104,7 +155,9 @@ where
         const MAX_DEPTH: u32 = 16;
         let directions = [0.0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1.0]
             .map(|unit| tangent_at(from + (to - from) * unit));
-        let split = depth < 2 || max_direction_angle(&directions) > max_angle;
+        let split = depth < 2
+            || max_direction_angle(&directions) > max_angle
+            || leaves_chord(point_at, from, to, deviation);
         if split && depth < MAX_DEPTH {
             let middle = 0.5 * (from + to);
             refine(
@@ -113,6 +166,7 @@ where
                 from,
                 middle,
                 max_angle,
+                deviation,
                 depth + 1,
                 out,
             );
@@ -122,6 +176,7 @@ where
                 middle,
                 to,
                 max_angle,
+                deviation,
                 depth + 1,
                 out,
             );
@@ -138,6 +193,7 @@ where
         0.0,
         1.0,
         max_angle,
+        deviation,
         0,
         &mut out,
     );

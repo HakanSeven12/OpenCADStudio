@@ -705,7 +705,11 @@ impl OpenCADStudio {
         relative: Option<(bool, &[document::Handle])>,
     ) -> Option<Option<bool>> {
         use document::objects::ObjectType;
-        let selected: Vec<document::Handle> = selected.to_vec();
+        // The group keeps its own order, whatever order it was picked in.
+        let selected = ocs_session::copy_entities::in_drawing_order(
+            &self.tabs[i].scene.session.document,
+            selected,
+        );
         let relative_assignments = relative.and_then(|(above, references)| {
             assign_relative_group_keys(
                 &self.tabs[i].scene.session.document,
@@ -3794,6 +3798,57 @@ mod tests {
             line_sort > s1.max(s2).max(s3),
             "the pinned line ({line_sort}) must still render above every hatch ({s1}, {s2}, {s3})"
         );
+    }
+
+    /// Two lines starting at x = 1 and x = 2, added in that order.
+    fn two_lines(app: &mut OpenCADStudio) -> [document::Handle; 2] {
+        [1.0, 2.0].map(|x| {
+            let mut line = document::entities::Line::new();
+            line.start.x = x;
+            app.tabs[app.active_tab].scene.add_entity(EntityType::Line(line))
+        })
+    }
+
+    fn line_starts<'a>(entities: impl Iterator<Item = &'a EntityType>) -> Vec<f64> {
+        entities
+            .filter_map(|entity| match entity {
+                EntityType::Line(line) => Some(line.start.x),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// A block and the clipboard take the objects as they are drawn, not in
+    /// the order they were picked: neither has a draw-order table to say more.
+    #[test]
+    fn a_block_and_the_clipboard_keep_the_draw_order_of_their_objects() {
+        let mut app = fresh_app();
+        let i = app.active_tab;
+        let [first, second] = two_lines(&mut app);
+        let _ = app.apply_draw_order(i, &[first], Some(true), None);
+
+        app.copy_entities_to_clipboard(i, &[first, second], glam::DVec3::ZERO);
+        assert_eq!(line_starts(app.copied.clipboard.iter()), [2.0, 1.0]);
+
+        let same = document::types::Transform::identity();
+        let scene = &mut app.tabs[i].scene;
+        scene.create_block_from_entities(&[first, second], "PAIR", &same, &same).unwrap();
+        let held = scene.session.document.entities_in_block("PAIR");
+        assert_eq!(line_starts(held), [2.0, 1.0]);
+    }
+
+    /// Objects sent to the front or back together keep the order among them.
+    #[test]
+    fn a_group_moved_in_the_draw_order_keeps_its_own_order() {
+        for to_front in [true, false] {
+            let mut app = fresh_app();
+            let i = app.active_tab;
+            let [first, second] = two_lines(&mut app);
+            two_lines(&mut app);
+            let _ = app.apply_draw_order(i, &[second, first], Some(to_front), None);
+            let keys = effective_sort_map(&app);
+            assert!(keys[&first.value()] < keys[&second.value()], "to front: {to_front}");
+        }
     }
 
     #[test]

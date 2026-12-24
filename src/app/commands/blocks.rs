@@ -211,10 +211,13 @@ impl OpenCADStudio {
         handles: &[document::Handle],
         base: glam::DVec3,
     ) -> usize {
+        // Pasted objects draw in the order they arrive.
+        let document = &self.tabs[i].scene.session.document;
+        let handles = ocs_session::copy_entities::in_drawing_order(document, handles);
         // Clone + dep-capture live in the shared kernel; storage stays here.
         let (entities, deps) = super::super::command_driver::copy_to_clipboard_kernel(
-            &self.tabs[i].scene.session.document,
-            handles,
+            document,
+            &handles,
         );
         let count = entities.len();
         self.copied.clipboard_base = base;

@@ -587,6 +587,70 @@ pub fn taper_pieces(wire: &WireModel, view_h: f64) -> Vec<TaperPiece> {
     pieces
 }
 
+/// The outline of an area given as pieces that meet along whole edges (the
+/// triangles of a fill, the quads of a band), as closed rings for a nonzero
+/// fill. Filled one by one, the pieces show a hairline of paper between them in
+/// a viewer that smooths edges. An edge two pieces share is left out; pieces
+/// that overlap, or that meet along part of an edge, stay whole in the one path.
+pub fn merged_outline<'a>(pieces: impl Iterator<Item = &'a [[f32; 2]]>) -> Vec<Vec<[f32; 2]>> {
+    type Key = [u32; 2];
+    // `+ 0.0` makes a negative zero equal to zero.
+    let key = |p: [f32; 2]| -> Key { p.map(|v| (v + 0.0).to_bits()) };
+    let point = |k: Key| k.map(f32::from_bits);
+    // The edges left so far, by their start: every piece runs the same way
+    // round, so a shared edge comes once in each direction.
+    let mut edges: rustc_hash::FxHashMap<Key, Vec<Key>> = Default::default();
+    let mut starts = Vec::new();
+    for piece in pieces {
+        let mut keys: Vec<Key> = piece.iter().map(|&p| key(p)).collect();
+        keys.dedup();
+        if keys.len() > 1 && keys.first() == keys.last() {
+            keys.pop();
+        }
+        let next = |i: usize| (i + 1) % keys.len();
+        let double_area: f64 = (0..keys.len())
+            .map(|i| {
+                let ([x0, y0], [x1, y1]) = (point(keys[i]), point(keys[next(i)]));
+                f64::from(x0) * f64::from(y1) - f64::from(x1) * f64::from(y0)
+            })
+            .sum();
+        // No area (or no number) covers nothing.
+        if keys.len() < 3 || !double_area.is_finite() || double_area == 0.0 {
+            continue;
+        }
+        if double_area < 0.0 {
+            keys.reverse();
+        }
+        for i in 0..keys.len() {
+            let (from, to) = (keys[i], keys[(i + 1) % keys.len()]);
+            if let Some(back) = edges.get_mut(&to) {
+                if let Some(at) = back.iter().position(|&end| end == from) {
+                    back.swap_remove(at);
+                    continue;
+                }
+            }
+            edges.entry(from).or_default().push(to);
+            starts.push(from);
+        }
+    }
+    // As many edges leave a point as reach it, so a walk always comes back.
+    let mut rings = Vec::new();
+    for start in starts {
+        while let Some(mut at) = edges.get_mut(&start).and_then(Vec::pop) {
+            let mut ring = vec![point(start)];
+            while at != start {
+                ring.push(point(at));
+                let Some(to) = edges.get_mut(&at).and_then(Vec::pop) else {
+                    break;
+                };
+                at = to;
+            }
+            rings.push(ring);
+        }
+    }
+    rings
+}
+
 /// A polyline's points (NaN between its pieces, which run either way along
 /// it) as spans: three or more points from one vertex `keys` to another on
 /// one circle as that arc's curve, any other chord as a straight span. A
@@ -870,6 +934,39 @@ pub fn hatch_with_fine_arcs(hatch: &HatchModel) -> Option<HatchModel> {
 
 #[cfg(test)]
 mod tests {
+    /// Shared edges go, the way round of a piece does not matter, and a hole
+    /// runs against the outside so a nonzero fill leaves it open.
+    #[test]
+    fn merged_pieces_leave_only_the_outline() {
+        let outline = |pieces: &[&[[f32; 2]]]| super::merged_outline(pieces.iter().copied());
+        let area = |ring: &[[f32; 2]]| -> f32 {
+            (0..ring.len())
+                .map(|i| {
+                    let ([x0, y0], [x1, y1]) = (ring[i], ring[(i + 1) % ring.len()]);
+                    (x0 * y1 - x1 * y0) / 2.0
+                })
+                .sum()
+        };
+        // A frame of four quads round a hole, two of them clockwise.
+        let (a, b, c, d) = ([0.0, 0.0], [9.0, 0.0], [9.0, 9.0], [0.0, 9.0]);
+        let (e, f, g, h) = ([3.0, 3.0], [6.0, 3.0], [6.0, 6.0], [3.0, 6.0]);
+        let rings = outline(&[&[a, b, f, e], &[b, f, g, c], &[c, d, h, g], &[d, h, e, a]]);
+        let mut areas: Vec<f32> = rings.iter().map(|ring| area(ring)).collect();
+        areas.sort_by(f32::total_cmp);
+        assert_eq!(areas, [-9.0, 81.0], "{rings:?}");
+        assert!(rings.iter().all(|ring| ring.len() == 4), "{rings:?}");
+        // Pieces apart stay apart; one without area or with no number goes.
+        let far = [[20.0, 0.0], [29.0, 0.0], [29.0, 9.0]];
+        let flat = [[0.0, 0.0], [4.0, 0.0], [8.0, 0.0]];
+        let nan = [[0.0, 0.0], [f32::NAN, 0.0], [8.0, 3.0]];
+        let rings = outline(&[&[a, b, c], &far, &flat, &nan]);
+        assert_eq!(rings.len(), 2, "{rings:?}");
+        // The same piece twice covers what it covers once: both keep their
+        // direction, so the fill stays whole.
+        let twice = outline(&[&[a, b, c], &[c, b, a]]);
+        assert!(!twice.is_empty() && twice.iter().all(|ring| area(ring) > 0.0));
+    }
+
     #[test]
     fn parse_dpi_blank_is_unset_and_typed_values_are_kept() {
         assert_eq!(super::parse_dpi(""), None);

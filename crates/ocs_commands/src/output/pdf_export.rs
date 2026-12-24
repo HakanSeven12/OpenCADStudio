@@ -2376,6 +2376,8 @@ fn append_pdf_page(
                 } else {
                     0.1
                 } / pen_divisor;
+                // The band's quads meet at its vertices: one path for all.
+                let mut quads: Vec<[[f32; 2]; 4]> = Vec::new();
                 for piece in crate::output::plot::taper_pieces(wire, page_h) {
                     match piece {
                         crate::output::plot::TaperPiece::Line(a, b) => {
@@ -2386,16 +2388,11 @@ fn append_pdf_page(
                             flush_line(&mut ops, &[mm(a), mm(b)], None, line_step);
                         }
                         crate::output::plot::TaperPiece::Quad(quad) => {
-                            ops.push(Op::DrawPolygon {
-                                polygon: Polygon {
-                                    rings: vec![PolygonRing { points: quad.map(mm).to_vec() }],
-                                    mode: PaintMode::Fill,
-                                    winding_order: WindingOrder::NonZero,
-                                },
-                            });
+                            quads.push(quad.map(|p| [(p.x + ox) as f32, (p.y + oy) as f32]));
                         }
                     }
                 }
+                emit_merged_fill(&mut ops, quads.iter().map(|quad| &quad[..]));
                 continue;
             }
 
@@ -2999,28 +2996,51 @@ fn emit_wire_fills(
                 icc_profile: None,
             }),
         });
-        for (triangle_index, triangle) in wire.fill_tris.chunks_exact(3).enumerate() {
-            let mut points = Vec::with_capacity(3);
-            for (point_index, &[x, y, _]) in triangle.iter().enumerate() {
-                let index = triangle_index * 3 + point_index;
-                let low = wire.fill_tris_low.get(index).copied().unwrap_or([0.0; 3]);
-                points.push(LinePoint {
-                    p: Point::new(
-                        Mm((x as f64 + low[0] as f64 + ox) as f32),
-                        Mm((y as f64 + low[1] as f64 + oy) as f32),
-                    ),
-                    bezier: false,
-                });
-            }
-            ops.push(Op::DrawPolygon {
-                polygon: Polygon {
-                    rings: vec![PolygonRing { points }],
-                    mode: PaintMode::Fill,
-                    winding_order: WindingOrder::NonZero,
-                },
-            });
-        }
+        let corners = wire_fill_sheet(wire, ox, oy);
+        emit_merged_fill(ops, corners.as_chunks::<3>().0.iter().map(|t| &t[..]));
     }
+}
+
+/// The fill triangles of a wire in sheet millimetres, three points each.
+fn wire_fill_sheet(wire: &WireModel, ox: f64, oy: f64) -> Vec<[f32; 2]> {
+    let whole = wire.fill_tris.len() / 3 * 3;
+    wire.fill_tris[..whole]
+        .iter()
+        .enumerate()
+        .map(|(index, &[x, y, _])| {
+            let low = wire.fill_tris_low.get(index).copied().unwrap_or([0.0; 3]);
+            [
+                (f64::from(x) + f64::from(low[0]) + ox) as f32,
+                (f64::from(y) + f64::from(low[1]) + oy) as f32,
+            ]
+        })
+        .collect()
+}
+
+/// Fill the pieces of one area (sheet millimetres) as a single path.
+fn emit_merged_fill<'a>(ops: &mut Vec<Op>, pieces: impl Iterator<Item = &'a [[f32; 2]]>) {
+    let rings: Vec<PolygonRing> = crate::output::plot::merged_outline(pieces)
+        .into_iter()
+        .map(|ring| PolygonRing {
+            points: ring
+                .into_iter()
+                .map(|[x, y]| LinePoint {
+                    p: Point::new(Mm(x), Mm(y)),
+                    bezier: false,
+                })
+                .collect(),
+        })
+        .collect();
+    if rings.is_empty() {
+        return;
+    }
+    ops.push(Op::DrawPolygon {
+        polygon: Polygon {
+            rings,
+            mode: PaintMode::Fill,
+            winding_order: WindingOrder::NonZero,
+        },
+    });
 }
 
 fn emit_plot_stamp(ops: &mut Vec<Op>) {
@@ -4073,24 +4093,16 @@ fn emit_text(
                             continue;
                         }
                     }
-                    // Otherwise one filled triangle per triple.
-                    for tri in ge.fill_tris.chunks_exact(3) {
-                        ops.push(Op::DrawPolygon {
-                            polygon: Polygon {
-                                rings: vec![PolygonRing {
-                                    points: tri
-                                        .iter()
-                                        .map(|&p| LinePoint {
-                                            p: map(p),
-                                            bezier: false,
-                                        })
-                                        .collect(),
-                                }],
-                                mode: PaintMode::Fill,
-                                winding_order: WindingOrder::NonZero,
-                            },
-                        });
-                    }
+                    // Otherwise the outline of its triangles, in one path.
+                    let corners: Vec<[f32; 2]> = ge
+                        .fill_tris
+                        .iter()
+                        .map(|p| {
+                            let [wx, wy] = basis.world(p);
+                            [(wx + ox) as f32, (wy + oy) as f32]
+                        })
+                        .collect();
+                    emit_merged_fill(ops, corners.as_chunks::<3>().0.iter().map(|t| &t[..]));
                 } else {
                     // Stroke (LFF/SHX pen) font or hollow glyph: polylines.
                     // Match the SDF atlas' nominal glyph-space pen instead of
@@ -6222,6 +6234,54 @@ mod tests {
                 "a collection or a big face is subset"
             );
         }
+    }
+
+    /// Every filled path of `ops`, as its rings in sheet millimetres.
+    fn filled_paths(ops: &[Op]) -> Vec<Vec<Vec<[f32; 2]>>> {
+        ops.iter()
+            .filter_map(|op| match op {
+                Op::DrawPolygon { polygon } if polygon.mode == PaintMode::Fill => Some(
+                    polygon
+                        .rings
+                        .iter()
+                        .map(|ring| {
+                            let mm = |v: Pt| (v.0 / MM_TO_PT * 1e3).round() / 1e3;
+                            ring.points.iter().map(|p| [mm(p.p.x), mm(p.p.y)]).collect()
+                        })
+                        .collect(),
+                ),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Two triangles filled one by one leave a hairline of paper along the
+    /// edge between them; one path round both has no edge there.
+    #[test]
+    fn a_fill_of_triangles_is_one_path_round_them() {
+        let mut wire = WireModel::default();
+        wire.color = [1.0, 0.0, 0.0, 1.0];
+        wire.fill_tris = vec![
+            [0.0, 0.0, 0.0],
+            [20.0, 0.0, 0.0],
+            [20.0, 20.0, 0.0],
+            // The other half, given the other way round.
+            [0.0, 0.0, 0.0],
+            [0.0, 20.0, 0.0],
+            [20.0, 20.0, 0.0],
+        ];
+        let mut ops = Vec::new();
+        let options = PdfPlotOptions::default();
+        let mut shadings = GradientShadings::default();
+        emit_wire_fills(
+            &mut ops, &mut shadings, &[wire], 0.0, 5.0, 0.0, None, 1.0, options, None,
+        );
+        let paths = filled_paths(&ops);
+        assert_eq!(paths.len(), 1, "{paths:?}");
+        assert_eq!(paths[0].len(), 1, "{paths:?}");
+        let mut corners = paths[0][0].clone();
+        corners.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        assert_eq!(corners, [[5.0, 0.0], [5.0, 20.0], [25.0, 0.0], [25.0, 20.0]]);
     }
 
     #[test]

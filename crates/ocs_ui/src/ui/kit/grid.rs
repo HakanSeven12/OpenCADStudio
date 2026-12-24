@@ -93,6 +93,20 @@ pub fn value_text<'a>(value: impl Into<String>, muted: bool) -> Element<'a, Mess
         .into()
 }
 
+/// The part of a [`shrinking_row_view`] its name column takes, in percent.
+const NAME_SHARE: u16 = 45;
+
+/// A [`row_view`] whose name column gives way in a narrow palette, so the
+/// value keeps more than half of the row.
+pub fn shrinking_row_view<'a>(
+    name: Element<'a, Message>,
+    value: Element<'a, Message>,
+) -> Element<'a, Message> {
+    let name_w = Length::FillPortion(NAME_SHARE).max(km::NAME_COL_W);
+    let value_w = Length::FillPortion(100 - NAME_SHARE);
+    row_of_widths(name, value, false, None, [name_w, value_w])
+}
+
 /// One grid row: `name` in the fixed name column, `value` filling the
 /// rest. `selected` paints the name cell `row_selected`. Pressing the row
 /// sends `on_select` (when given): the name cell selects it without
@@ -104,8 +118,19 @@ pub fn row_view<'a>(
     selected: bool,
     on_select: Option<Message>,
 ) -> Element<'a, Message> {
+    let widths = [Length::Fixed(km::NAME_COL_W), Length::Fill];
+    row_of_widths(name, value, selected, on_select, widths)
+}
+
+fn row_of_widths<'a>(
+    name: Element<'a, Message>,
+    value: Element<'a, Message>,
+    selected: bool,
+    on_select: Option<Message>,
+    [name_w, value_w]: [Length; 2],
+) -> Element<'a, Message> {
     let name_cell = container(name)
-        .width(Length::Fixed(km::NAME_COL_W))
+        .width(name_w)
         .height(Length::Fixed(km::ROW_H))
         .padding(Padding::ZERO.left(km::CELL_PAD_X).right(km::CELL_PAD_X))
         .align_y(iced::Center)
@@ -119,7 +144,7 @@ pub fn row_view<'a>(
             ..Default::default()
         });
     let value_cell = container(value)
-        .width(Length::Fill)
+        .width(value_w)
         .height(Length::Fixed(km::ROW_H))
         .align_y(iced::Center)
         .clip(true)

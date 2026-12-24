@@ -645,7 +645,10 @@ impl<'a> FormControlView<'a> {
                 text: msg,
                 style,
                 align_h,
-            } => styled_text(msg, *style, *align_h),
+            } => {
+                let size = if *style == TextStyle::Heading { 15 } else { 12 };
+                styled_text(text(msg).size(size), *style, *align_h)
+            }
             DialogControl::Svg { id, height, .. } => svg_image(self.svg_handles.get(id), *height),
             DialogControl::Row {
                 controls,
@@ -1622,14 +1625,13 @@ impl<'a> FormControlView<'a> {
 }
 
 /// A [`DialogControl::StyledText`] (API v19), shared by dialogs and dock
-/// panels.
+/// panels: `shown`, at the size of the surface it is on, in `style`.
 pub fn styled_text<'a>(
-    msg: &'a str,
+    shown: iced::widget::Text<'a>,
     style: TextStyle,
     align_h: Option<HorizontalAlign>,
 ) -> Element<'a, Message> {
-    let size = if style == TextStyle::Heading { 15 } else { 12 };
-    let shown = in_text_style(text(msg).size(size), style);
+    let shown = in_text_style(shown, style);
     match align_h {
         Some(h) => container(shown.align_x(match h {
             HorizontalAlign::Left => iced::alignment::Horizontal::Left,

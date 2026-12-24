@@ -128,3 +128,25 @@ fn a_panel_shows_the_selected_tabs_page_and_snapshots_it() {
         );
     }
 }
+
+/// The tabs of a disabled strip stay readable and report nothing.
+#[test]
+fn a_disabled_tab_strip_reports_nothing() {
+    for style in [PanelStyle::Form, PanelStyle::Palette] {
+        let def = PanelDef::new("selection", "Selection")
+            .with_style(style)
+            .with_control(tabs());
+        let mut state = PluginPanelState::from_def(def);
+        state.disabled_controls.insert("kind".to_string());
+        let mut ui = Simulator::with_size(
+            iced::Settings::default(),
+            (700.0, 400.0),
+            state.view(1, 320.0, Chrome::default()),
+        );
+        ui.click("Valves").expect("the second tab");
+        assert!(
+            !ui.into_messages().any(|m| matches!(m, Message::PluginPanel(_))),
+            "{style:?}"
+        );
+    }
+}

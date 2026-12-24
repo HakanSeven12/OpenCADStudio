@@ -31,7 +31,6 @@ mod tooltips;
 pub(crate) use list_row::{grouped, list_row, stacked};
 pub(crate) use popup::popup;
 pub use popup::popup_ids;
-pub(crate) use tabs::tab_style;
 
 pub use controls::*;
 pub use form_view::*;

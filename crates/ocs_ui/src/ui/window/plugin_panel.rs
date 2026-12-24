@@ -11,7 +11,7 @@ use iced::widget::{
 use iced::{Element, Fill, Length, Padding, Theme};
 use ocs_plugin_api::dialog::{
     ButtonStyle, DialogControl, DialogValue, HorizontalAlign, PanelDef, PanelSnapshot, PanelStyle,
-    VerticalAlign,
+    TextStyle, VerticalAlign,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -135,7 +135,74 @@ pub struct HostTableViewState {
     pub expanded: HashSet<String>,
 }
 
+/// The room inside the edge of a field group without a title.
+const GROUP_INSET: f32 = km::GRID_INSET_L;
+
+/// The room a heading takes above it, on top of the gap between controls:
+/// the eye then sees about twice the room above it that is under it.
+const HEADING_ROOM: f32 = km::ROW_H;
+/// The same after a list row, which has room of its own under its text.
+const HEADING_ROOM_AFTER_ROW: f32 = 10.0;
+
+/// The height of a button that runs over the panel, and of a primary one.
+const BUTTON_H: f32 = 26.0;
+const PRIMARY_H: f32 = 30.0;
+
+/// The room above and under a field without a label, on top of the gap
+/// between controls.
+const FIELD_ROOM: f32 = 2.0;
+
 impl PluginPanelState {
+    /// The `view` of `control` in the stack `controls`: a heading, and the
+    /// first of the rows that head a group, stands clear of what it follows,
+    /// unless the plugin left a blank line there.
+    fn in_stack<'a>(
+        &self,
+        controls: &[DialogControl],
+        control: &DialogControl,
+        view: Element<'a, Message>,
+    ) -> Element<'a, Message> {
+        let heads_group = matches!(control, DialogControl::ListRow { heads_group: true, .. });
+        // Asked first: looking for the control above walks the stack, too
+        // much to do for every row of a long list.
+        if !(heads_group || self.opens_with_heading(control)) {
+            return view;
+        }
+        let above = self
+            .shown(controls)
+            .take_while(|shown| !std::ptr::eq(*shown, control))
+            .last();
+        let follows_row = matches!(above, Some(DialogControl::ListRow { .. }));
+        if above.is_none_or(is_blank_line) || (heads_group && follows_row) {
+            return view;
+        }
+        let room = if follows_row { HEADING_ROOM_AFTER_ROW } else { HEADING_ROOM };
+        container(view).padding(Padding::ZERO.top(room)).into()
+    }
+
+    fn shown<'a>(
+        &'a self,
+        controls: &'a [DialogControl],
+    ) -> impl Iterator<Item = &'a DialogControl> + 'a {
+        controls
+            .iter()
+            .filter(|control| !control.id().is_some_and(|id| self.hidden_controls.contains(id)))
+    }
+
+    fn first_shown<'a>(&'a self, controls: &'a [DialogControl]) -> Option<&'a DialogControl> {
+        self.shown(controls).next()
+    }
+
+    fn opens_with_heading(&self, control: &DialogControl) -> bool {
+        match control {
+            DialogControl::StyledText { style, .. } => *style == TextStyle::Heading,
+            DialogControl::Column { controls, .. } | DialogControl::Sized { controls, .. } => self
+                .first_shown(controls)
+                .is_some_and(|first| self.opens_with_heading(first)),
+            _ => false,
+        }
+    }
+
     /// The hint the empty text-entry control `id` shows; empty when none.
     fn hint(&self, id: &str) -> &str {
         self.def.placeholders.get(id).map_or("", String::as_str)
@@ -910,7 +977,7 @@ impl PluginPanelState {
         }
 
         self.palette_view(tbar, width, km::TOOL_GAP, Padding::ZERO.top(km::TOOL_GAP), |control| {
-            self.view_control_inner(control, false)
+            self.in_stack(&self.def.controls, control, self.view_control_inner(control, false))
         })
     }
 
@@ -1005,32 +1072,17 @@ impl PluginPanelState {
                 let current = self.text_values.get(id).map(|s| s.as_str()).unwrap_or("");
                 let pid = panel_id.clone();
                 let cid = id.clone();
-                grid_row(
-                    label,
-                    grid_field(current, self.hint(id), is_disabled, move |val| {
-                        Message::PluginPanel(PluginPanelMsg::TextChange(pid.clone(), cid.clone(), val))
-                    }),
-                )
+                field_row(label, current, self.hint(id), is_disabled, false, move |val| {
+                    Message::PluginPanel(PluginPanelMsg::TextChange(pid.clone(), cid.clone(), val))
+                })
             }
             DialogControl::Password { id, label, .. } => {
                 let current = self.text_values.get(id).map(|s| s.as_str()).unwrap_or("");
                 let pid = panel_id.clone();
                 let cid = id.clone();
-                let on_input = (!is_disabled).then(|| {
-                    move |val| {
-                        Message::PluginPanel(PluginPanelMsg::TextChange(pid.clone(), cid.clone(), val))
-                    }
-                });
-                let input = text_input(self.hint(id), current)
-                    .secure(true)
-                    .size(ui_text::UI)
-                    .line_height(ui_text::line())
-                    .padding(kit::FIELD_PAD)
-                    .style(grid_field_style)
-                    .width(Fill)
-                    .on_input_maybe(on_input.clone())
-                    .on_submit_maybe((!is_disabled).then(enter_stays));
-                grid_row(label, kit::undoing(input, current, on_input))
+                field_row(label, current, self.hint(id), is_disabled, true, move |val| {
+                    Message::PluginPanel(PluginPanelMsg::TextChange(pid.clone(), cid.clone(), val))
+                })
             }
             DialogControl::Slider {
                 id,
@@ -1280,7 +1332,14 @@ impl PluginPanelState {
                 text: msg,
                 style,
                 align_h,
-            } => styled_text(msg, *style, *align_h),
+            } => {
+                let shown = if *style == TextStyle::Heading {
+                    text(msg).size(ui_text::UI_TITLE).line_height(ui_text::large_line())
+                } else {
+                    text(msg).size(ui_text::UI).line_height(ui_text::line())
+                };
+                styled_text(shown, *style, *align_h)
+            }
             DialogControl::Svg { id, height, .. } => svg_image(self.svg_handles.get(id), *height),
             DialogControl::ImageButton {
                 id,
@@ -1496,7 +1555,7 @@ impl PluginPanelState {
             }
             DialogControl::Sized { controls, width } => {
                 stacked(controls, &self.hidden_controls, km::TOOL_GAP, |c| {
-                    self.view_control_inner(c, is_disabled)
+                    self.in_stack(controls, c, self.view_control_inner(c, is_disabled))
                 })
                 .width(sized_width(*width))
                 .into()
@@ -1507,7 +1566,7 @@ impl PluginPanelState {
                 align_v,
             } => {
                 let mut col_el = stacked(controls, &self.hidden_controls, km::TOOL_GAP, |c| {
-                    self.view_control_inner(c, is_disabled)
+                    self.in_stack(controls, c, self.view_control_inner(c, is_disabled))
                 });
                 match align_h {
                     Some(HorizontalAlign::Left) => {
@@ -1564,7 +1623,9 @@ impl PluginPanelState {
                 let pid = panel_id.clone();
                 let cid = id.clone();
                 let act = action.clone();
-                let mut label_txt = text(label).size(ui_text::UI).line_height(ui_text::line());
+                let mut label_txt = kit::one_line(text(label))
+                    .size(ui_text::UI)
+                    .line_height(ui_text::line());
                 if let Some(h) = align_h {
                     match h {
                         HorizontalAlign::Left => {
@@ -1582,7 +1643,7 @@ impl PluginPanelState {
                 }
                 let mut btn = button(container(label_txt.width(Fill)).center_y(Fill))
                     .style(kit::text_button_style(primary))
-                    .height(Length::Fixed(km::TOOL_H))
+                    .height(Length::Fixed(if primary { PRIMARY_H } else { BUTTON_H }))
                     .padding([0.0, km::MENU_PAD_X]);
                 if !is_disabled {
                     btn = btn.on_press(Message::PluginPanel(PluginPanelMsg::ButtonClick(pid, cid, act)));
@@ -1624,10 +1685,26 @@ impl PluginPanelState {
                         if c.id().is_some_and(|cid| self.hidden_controls.contains(cid)) {
                             continue;
                         }
-                        group_col = group_col.push(self.view_field_item(c, is_disabled));
+                        let view = self.view_field_item(c, is_disabled);
+                        group_col = group_col.push(self.in_stack(controls, c, view));
                     }
                 }
-                group_col.into()
+                let is_empty = is_collapsed || self.first_shown(controls).is_none();
+                if title.is_some() || is_empty {
+                    return group_col.into();
+                }
+                container(group_col)
+                    .padding(GROUP_INSET + km::line())
+                    .width(Fill)
+                    .style(|theme: &Theme| container::Style {
+                        border: iced::Border {
+                            color: chrome::surface_raised(theme),
+                            width: km::line(),
+                            radius: 0.0.into(),
+                        },
+                        ..Default::default()
+                    })
+                    .into()
             }
             DialogControl::Table {
                 id,
@@ -1852,9 +1929,36 @@ impl PluginPanelState {
 // ── Kit mapping ──────────────────────────────────────────────────────────────
 
 /// A control as a row of the Properties grid: `label` in the name cell,
-/// `value` in the value cell.
+/// `value` in the value cell. Without a label, `value` over the full width.
 fn grid_row<'a>(label: &str, value: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
-    kit::row_view(kit::name_text(label.to_string()), value.into(), false, None)
+    if label.is_empty() {
+        return container(value).width(Fill).into();
+    }
+    kit::shrinking_row_view(kit::name_text(label.to_string()), value.into())
+}
+
+/// A text field as a [`grid_row`]. Without a label it stands alone (a search
+/// field), so it is drawn as a box one toolbar row high.
+fn field_row<'a>(
+    label: &str,
+    current: &str,
+    hint: &str,
+    disabled: bool,
+    secure: bool,
+    on_input: impl Fn(String) -> Message + Clone + 'a,
+) -> Element<'a, Message> {
+    let on_input = (!disabled).then_some(on_input);
+    let field = panel_field(current, hint, on_input.clone()).secure(secure);
+    if !label.is_empty() {
+        return grid_row(label, kit::undoing(field, current, on_input));
+    }
+    let field = field
+        .padding([(km::TOOL_H - ui_text::UI_LINE) / 2.0, km::CELL_PAD_X])
+        .style(box_field_style);
+    container(kit::undoing(field, current, on_input))
+        .padding([FIELD_ROOM, 0.0])
+        .width(Fill)
+        .into()
 }
 
 /// What Enter in a text field of a panel sends: nothing happens, and the key
@@ -1872,15 +1976,23 @@ fn grid_field<'a>(
     on_input: impl Fn(String) -> Message + Clone + 'a,
 ) -> Element<'a, Message> {
     let on_input = (!disabled).then_some(on_input);
-    let input = text_input(hint, current)
+    kit::undoing(panel_field(current, hint, on_input.clone()), current, on_input)
+}
+
+fn panel_field<'a>(
+    current: &str,
+    hint: &str,
+    on_input: Option<impl Fn(String) -> Message + 'a>,
+) -> text_input::TextInput<'a, Message> {
+    let on_submit = on_input.as_ref().map(|_| enter_stays());
+    text_input(hint, current)
         .size(ui_text::UI)
         .line_height(ui_text::line())
         .padding(kit::FIELD_PAD)
         .style(grid_field_style)
         .width(Fill)
-        .on_input_maybe(on_input.clone())
-        .on_submit_maybe((!disabled).then(enter_stays));
-    kit::undoing(input, current, on_input)
+        .on_input_maybe(on_input)
+        .on_submit_maybe(on_submit)
 }
 
 /// A value cell's content inset like the grid's text.
@@ -2199,6 +2311,19 @@ fn grid_field_style(theme: &Theme, status: text_input::Status) -> text_input::St
     style
 }
 
+/// The style of a field that stands alone: the kit's filled box, with an
+/// edge that shows where to type on a light surface too.
+fn box_field_style(theme: &Theme, status: text_input::Status) -> text_input::Style {
+    let mut style = kit::combo_style(theme, status);
+    if !matches!(status, text_input::Status::Focused { .. }) {
+        style.border.color = chrome::border(theme);
+    }
+    if matches!(status, text_input::Status::Disabled) {
+        style.value = chrome::muted(theme);
+    }
+    style
+}
+
 /// A table cell's field: plain text until hovered or typed in.
 fn cell_field_style(theme: &Theme, status: text_input::Status) -> text_input::Style {
     let mut style = kit::field_style(theme, status);
@@ -2210,6 +2335,10 @@ fn cell_field_style(theme: &Theme, status: text_input::Status) -> text_input::St
         style.border.color = iced::Color::TRANSPARENT;
     }
     style
+}
+
+fn is_blank_line(control: &DialogControl) -> bool {
+    matches!(control, DialogControl::StyledText { text, .. } if text.trim().is_empty())
 }
 
 /// Whether a control in `controls`, at any depth, has id `id`.

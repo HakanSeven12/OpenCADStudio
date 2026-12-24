@@ -1425,6 +1425,103 @@ mod tests {
         assert_eq!(sheet(&document), "06");
     }
 
+    /// A centred text and a centred attribute start where the letters of their
+    /// new value do, whatever gave their field that value: other programs draw
+    /// them from there (`entities::text_start`).
+    #[test]
+    fn a_centred_text_starts_where_its_new_value_does() {
+        use crate::entities::text::text_run_placement_at_scale;
+        use document::entities::{
+            AttributeEntity, HorizontalAlignment, Insert, Text, TextHorizontalAlignment,
+        };
+        use document::sheet_set::{LayoutReference, SheetSetDatabase};
+        use document::types::Vector3;
+        const SHEET: &str = "A-101 Ground floor";
+        const DRAWING: &str = "C:/work/plans.dwg";
+        let at = Vector3::new(100.0, 50.0, 0.0);
+        let centred = |document: &Document, value: &str| {
+            let mut text = Text::with_value(value, at).with_height(10.0);
+            text.horizontal_alignment = TextHorizontalAlignment::Center;
+            text.alignment_point = Some(at);
+            let [x, y] = text_run_placement_at_scale(&text, document, 1.0).origin;
+            text.insertion_point = Vector3::new(x, y, 0.0);
+            text
+        };
+
+        let _sets = sheet_sets_one_at_a_time();
+        let mut set = SheetSetDatabase::new("Set", "");
+        let root = set.sheet_set().id().to_string();
+        let sheet = set.add_sheet(&root, "A-101", SHEET, "").unwrap();
+        let reference = LayoutReference {
+            file_name: DRAWING.into(),
+            name: SHEET.into(),
+            ..LayoutReference::default()
+        };
+        assert!(set.set_layout_reference(&sheet, "Layout", &reference));
+        set_sheet_sets(vec![set]);
+
+        type Update = fn(&mut Document) -> Vec<Handle>;
+        let ways: [(&str, &str, Update); 4] = [
+            ("a regen", r"\AcVar ctab", |d| update_fields(d, 16, None).0),
+            ("a plot", r"\AcVar ctab", |d| stamp_plot_fields(d)),
+            ("the plot of a sheet", r"\AcVar ctab", |d| {
+                let sheet = d.objects.values().find_map(|object| match object {
+                    document::objects::ObjectType::Layout(l) if l.name == SHEET => {
+                        Some(l.block_record)
+                    }
+                    _ => None,
+                });
+                stamp_layout_plot_fields(d, SHEET, sheet.unwrap())
+            }),
+            ("a sheet set", r"\AcSm Sheet.Title", refresh_sheet_set_fields),
+        ];
+        for (way, code, update) in ways {
+            let mut document = Document::new();
+            document.source_path = Some(DRAWING.into());
+            document.add_layout(SHEET).unwrap();
+            let line = centred(&document, "1");
+            let mut attribute = AttributeEntity::new("TITLE".into(), "1".into());
+            attribute.horizontal_alignment = HorizontalAlignment::Center;
+            attribute.height = line.height;
+            attribute.alignment_point = at;
+            attribute.insertion_point = line.insertion_point;
+            attribute.common.handle = document.allocate_handle();
+            let hosted = attribute.common.handle;
+            let mut insert = Insert::new("TB", Vector3::ZERO);
+            insert.attributes.push(attribute);
+            let text = document
+                .add_entity_to_layout(EntityType::Text(line), SHEET)
+                .unwrap();
+            let insert = document
+                .add_entity_to_layout(EntityType::Insert(insert), SHEET)
+                .unwrap();
+            for host in [text, hosted] {
+                set_text_field(&mut document, host, Some((code.into(), vec![])), "1");
+            }
+
+            assert_eq!(update(&mut document).len(), 2, "{way}");
+            let expected = centred(&document, SHEET).insertion_point;
+            let shown = match (document.get_entity(text), document.get_entity(insert)) {
+                (Some(EntityType::Text(t)), Some(EntityType::Insert(i))) => [
+                    (t.value.clone(), t.insertion_point),
+                    (
+                        i.attributes[0].value.clone(),
+                        i.attributes[0].insertion_point,
+                    ),
+                ],
+                other => panic!("expected the text and the reference, got {other:?}"),
+            };
+            for (value, start) in shown {
+                assert_eq!(value, SHEET, "{way}");
+                assert!(
+                    (start - expected).length() < 1e-6,
+                    "{way}: starts at {start:?}, not at {expected:?}"
+                );
+            }
+        }
+        set_sheet_sets(Vec::new());
+    }
+
     /// The plot-time stamp before a Print All updates the fields of every
     /// sheet, and leaves each CTAB field its own sheet's name rather than
     /// the tab that was open.

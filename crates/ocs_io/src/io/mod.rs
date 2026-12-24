@@ -5062,6 +5062,47 @@ mod justified_attribute_save_tests {
         assert!(def.insertion_point.x < at.x - 0.5, "ATTDEF too: {:?}", def.insertion_point);
     }
 
+    /// A new annotative text is saved with a start at each of its scales, as
+    /// far from its point as its letters reach there.
+    #[test]
+    fn save_starts_a_centred_annotative_text_at_every_scale() {
+        use crate::entities::annotative::{create_annotation_context, ensure_scale_object};
+        use document::entities::{Text, TextHorizontalAlignment};
+        use document::objects::{ObjectContextKind, ObjectType, Scale};
+        let mut doc = Document::new();
+        let small = ensure_scale_object(&mut doc, &Scale::new("1:10", 1.0, 10.0));
+        let large = ensure_scale_object(&mut doc, &Scale::new("1:100", 1.0, 100.0));
+        let at = Vector3::new(100.0, 0.0, 0.0);
+        let mut text = Text::with_value("ABCD", at).with_height(25.0);
+        text.horizontal_alignment = TextHorizontalAlignment::Center;
+        text.alignment_point = Some(at);
+        let text = doc.add_entity(EntityType::Text(text)).unwrap();
+        for scale in [small, large] {
+            assert!(create_annotation_context(&mut doc, text, scale));
+        }
+
+        let saved = prepare_document_for_save(doc, document::DxfVersion::AC1032);
+        let Some(EntityType::Text(text)) = saved.get_entity(text) else {
+            panic!("the text is saved");
+        };
+        let half = at.x - text.insertion_point.x;
+        assert!(half > 25.0, "four letters 25 high: {half}");
+        for (scale, times) in [(small, 1.0), (large, 10.0)] {
+            let start = saved.objects.values().find_map(|object| match object {
+                ObjectType::ObjectContextData(leaf) if leaf.scale == scale => match &leaf.kind {
+                    ObjectContextKind::Text { insertion, .. } => Some(insertion.x),
+                    _ => None,
+                },
+                _ => None,
+            });
+            let start = start.expect("the text at the scale");
+            assert!(
+                (at.x - start - half * times).abs() < 1e-6,
+                "{times}: {start}, {half}"
+            );
+        }
+    }
+
     /// #3845: the desktop save (`save_as_version`, on a thread of its own as
     /// the editor's save worker) writes the baseline start of a centred ATTRIB,
     /// ATTDEF and TEXT made with the alignment point in both, measured with

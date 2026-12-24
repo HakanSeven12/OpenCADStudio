@@ -1719,6 +1719,9 @@ pub(crate) struct PluginUi {
     /// API v65); `None` until they are told once.
     #[cfg(not(target_arch = "wasm32"))]
     last_plugin_tab_in_front: Option<u64>,
+    /// The plugin panels last told to their owner as being on screen.
+    #[cfg(not(target_arch = "wasm32"))]
+    plugin_panels_on_screen: std::collections::BTreeSet<String>,
     /// External add-on packages found in the plugins folder, refreshed when the
     /// Plugin Manager opens.
     external_plugins: Vec<crate::plugin::external::ExternalPlugin>,
@@ -3549,6 +3552,8 @@ impl OpenCADStudio {
                 last_plugin_document: None,
                 #[cfg(not(target_arch = "wasm32"))]
                 last_plugin_tab_in_front: None,
+                #[cfg(not(target_arch = "wasm32"))]
+                plugin_panels_on_screen: std::collections::BTreeSet::new(),
                 external_plugins: Vec::new(),
                 loaded_plugin_ids: rustc_hash::FxHashSet::default(),
                 repo_release_tags: rustc_hash::FxHashMap::default(),

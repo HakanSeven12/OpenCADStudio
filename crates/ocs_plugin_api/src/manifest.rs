@@ -578,8 +578,13 @@
 /// v97 adds `steps` at the end of `DialogDef` and `PanelDef`: the numbers the
 /// mouse wheel walks over in a text field. An older host ignores it.
 ///
+/// v98 tells the owner of a panel when it comes on screen and when it leaves
+/// it: `HostNotification::PanelAction` with an empty `control_id` and the
+/// action `"shown"` or `"hidden"`. The frame is unchanged; only a plugin that
+/// declares v98 receives them.
+///
 /// [`ListTreeRow`]: crate::dialog::ListTreeRow
-pub const API_VERSION: u32 = 97;
+pub const API_VERSION: u32 = 98;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

@@ -893,6 +893,10 @@ pub enum HostNotification {
         records: Vec<(Handle, String)>,
     },
     /// V7 panel control event (button click, value change). Discriminant 12.
+    ///
+    /// An event of the panel itself carries an empty `control_id` (API v98):
+    /// `shown` when the panel came on screen and `hidden` when it left it
+    /// (closed, behind another pallet, on a folded edge, no drawing in front).
     PanelAction {
         panel_id: String,
         control_id: String,

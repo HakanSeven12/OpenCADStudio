@@ -101,6 +101,50 @@ fn solids_and_thick_band_fills_reach_model_and_layout_plots() {
     check(&app, "layout");
 }
 
+/// The mark of the geographic location and the camera glyph of a saved
+/// perspective view help on screen; neither is part of the plotted drawing.
+#[test]
+fn the_location_mark_and_camera_glyphs_stay_off_the_plot() {
+    use document::entities::Line;
+    use document::objects::{GeoData, ObjectType};
+    use document::types::Vector3;
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let i = app.active_tab;
+    let scene = &mut app.tabs[i].scene;
+    let line = scene.add_entity(document::EntityType::Line(Line::from_points(
+        Vector3::new(-20.0, 0.0, 0.0),
+        Vector3::new(20.0, 10.0, 0.0),
+    )));
+    let document = &mut scene.session.document;
+    let mut geo = GeoData::default();
+    geo.handle = document.allocate_handle();
+    document.objects.insert(geo.handle, ObjectType::GeoData(Box::new(geo)));
+    document.header.camera_display = true;
+    let mut view = document::tables::View::new("Camera1");
+    view.perspective = true;
+    view.direction = Vector3::new(0.0, -10.0, 5.0);
+    document.views.add(view).unwrap();
+    scene.bump_geometry();
+
+    let helper = |name: &str| name.starts_with("geomarker-") || name.starts_with("camera-");
+    let on_screen = app.tabs[i].scene.entity_wires();
+    assert_eq!(on_screen.iter().filter(|wire| helper(wire.name.as_str())).count(), 2);
+
+    let check = |app: &OpenCADStudio, space: &str| {
+        let page = app.layout_plot_page();
+        let names: Vec<&str> = page.content.wires.iter().map(|wire| wire.name.as_str()).collect();
+        assert!(names.contains(&line.value().to_string().as_str()), "{space}: {names:?}");
+        assert!(!names.iter().any(|name| helper(name)), "{space}: {names:?}");
+    };
+    check(&app, "model");
+    let _ = app.update(Message::Layout(LayoutMsg::Switch("Layout1".into())));
+    let _ = app.run_command_line("MSPACE");
+    let _ = app.run_command_line("ZOOM EXTENTS");
+    let _ = app.run_command_line("PSPACE");
+    check(&app, "layout");
+}
+
 /// A hidden-line plot drops the edges of a solid that a nearer solid covers
 /// and keeps the nearer solid's own edges (#3970 binned the faces).
 #[test]

@@ -759,6 +759,7 @@ impl OpenCADStudio {
                 // This snapshot is visual/reference-only: do NOT append it to
                 // `snap_candidates`, otherwise phantom self-snapping can return.
                 self.grip_edit.grip_reference_wires = snap.clone();
+                self.grip_edit.grip_snap_cache = None;
 
                 // The engaged grip is always an intentional OTRACK reference.
                 self.snapper
@@ -858,16 +859,8 @@ impl OpenCADStudio {
             // The edited entity is hidden, so it's already absent from
             // `hit_test_wires` — snap against the set directly, no clone
             // and no self-snap.
-            let all_wires =
-                if let (Some(_), Some(h)) = (&edit_cam, self.tabs[i].scene.session.active_viewport) {
-                    self.tabs[i]
-                        .scene
-                        .model_wires_for_viewport_arc(h, bounds.height)
-                } else {
-                    self.tabs[i].scene.hit_test_wires()
-                };
-            let mut snap_candidates = self.tabs[i].scene.interaction_candidates_near(
-                all_wires,
+            let mut snap_candidates = self.tabs[i].scene.grip_snap_candidates_near(
+                &mut self.grip_edit.grip_snap_cache,
                 raw,
                 view_rot,
                 eye,
@@ -884,6 +877,7 @@ impl OpenCADStudio {
                         .is_some_and(|handle| edited.contains(&handle))
                 });
             }
+            let snap_source = perf_move.then(|| snap_started.elapsed());
             // The engaged grip is the rubber-band origin. Perpendicular
             // snapping must drop its foot from this point, including when a
             // hot-grip set is moved by the same drag vector. A line's end
@@ -952,6 +946,7 @@ impl OpenCADStudio {
                 )
             });
 
+            let snap_pair = perf_move.then(|| snap_started.elapsed());
             // The two passes compete by the snap ordering (a coincident real
             // snap on the rest of the drawing keeps the tie); otherwise the
             // reference point both shows and places the grip, so the marker is
@@ -1573,6 +1568,14 @@ impl OpenCADStudio {
             // value and can monopolize the UI thread during a drag.
             let total_ms = grip_started.elapsed().as_secs_f64() * 1000.0;
             if perf_move && total_ms >= 50.0 {
+                if let (Some(source), Some(pair)) = (snap_source, snap_pair) {
+                    crate::perf_record!(
+                        "[perf] grip-snap source={:.2} pair={:.2} rest={:.2}ms",
+                        source.as_secs_f64() * 1000.0,
+                        (pair - source).as_secs_f64() * 1000.0,
+                        snap_ms - pair.as_secs_f64() * 1000.0,
+                    );
+                }
                 crate::perf_record!(
                     "[perf] grip-move          {:>7.1}ms setup={:.1} snap={:.1} apply={:.1} preview={:.1} grips={:.1}",
                     total_ms,

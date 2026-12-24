@@ -1583,6 +1583,7 @@ pub struct ResidentWireLayout {
     /// First synthesized marker wire. Markers have no entity handle and remain
     /// at the tail while entity runs are inserted/removed before them.
     marker_start: usize,
+    grip_bounds: Vec<[f32; 4]>,
 }
 
 /// One memoized entity tessellation.
@@ -8234,6 +8235,8 @@ impl Scene {
     }
 }
 
+mod grip_snap;
+pub use grip_snap::GripSnapCache;
 mod resident_wires;
 pub use resident_wires::IDLE_CPU_VIEW_BUDGET;
 
@@ -13054,7 +13057,14 @@ impl Scene {
             InteractionCandidates::pending(wires)
         } else {
             match near {
-                Some(aabb) => InteractionCandidates::all_near(wires, aabb),
+                Some(aabb) => {
+                    let sets = self.tessellation.resident_wire_sets.borrow();
+                    let bounds = sets.values()
+                        .find(|set| Arc::ptr_eq(&set.wires, &wires))
+                        .and_then(|set| set.layout.as_ref())
+                        .map_or(&[][..], |layout| layout.grip_bounds.as_slice());
+                    InteractionCandidates::near_with_slot_bounds(wires, aabb, bounds)
+                }
                 None => InteractionCandidates::all(wires),
             }
         }
@@ -15535,10 +15545,15 @@ impl Scene {
         let paper = self.viewport_lt_for(anno_scale_override);
         let paper = paper.as_ref();
         let t_blk = perf.then(iced::time::Instant::now);
-        let blk_cache =
-            self.block_cache_arc_for(annotation_scale_handle, all_visible, style_viewport);
+        // A first paper-space grip can be the first query at this sheet's
+        // scale. Match the patch path: a sheet with only linework and
+        // viewport borders does not need the model's block definitions.
+        let needs_blocks = is_model_block || visible.iter().any(|e| entity_uses_block_cache(e));
+        let blk_cache = needs_blocks.then(|| {
+            self.block_cache_arc_for(annotation_scale_handle, all_visible, style_viewport)
+        });
         let blk_ms = crate::perf::elapsed_ms(t_blk);
-        let blk_ref: &cache::block_cache::BlockCache = &blk_cache;
+        let blk_ref = blk_cache.as_deref();
         if let Some(points) = points {
             let tessellate = |e: &EntityType| {
                 tessellate_entity_in(
@@ -15549,7 +15564,7 @@ impl Scene {
                     anno,
                     annotation_scale_handle,
                     e,
-                    Some(blk_ref),
+                    blk_ref,
                     None,
                     None,
                     paper,
@@ -15748,7 +15763,7 @@ impl Scene {
                                 anno,
                                 annotation_scale_handle,
                                 e,
-                                Some(blk_ref),
+                                blk_ref,
                                 view_aabb,
                                 wpp,
                                 paper,
@@ -15812,7 +15827,7 @@ impl Scene {
                             anno,
                             annotation_scale_handle,
                             e,
-                            Some(blk_ref),
+                            blk_ref,
                             view_aabb,
                             wpp,
                             paper,
@@ -15856,7 +15871,7 @@ impl Scene {
                         anno,
                         annotation_scale_handle,
                         e,
-                        Some(blk_ref),
+                        blk_ref,
                         view_aabb,
                         wpp,
                         paper,
@@ -15897,7 +15912,7 @@ impl Scene {
                         anno,
                         annotation_scale_handle,
                         &entity,
-                        Some(blk_ref),
+                        blk_ref,
                         view_aabb,
                         wpp,
                         paper,

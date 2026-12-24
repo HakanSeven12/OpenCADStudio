@@ -229,6 +229,8 @@ mod paper_sheet_depth_tests;
 #[cfg(test)]
 mod hatch_elevation_depth_tests;
 #[cfg(test)]
+mod viewport_areas_tests;
+#[cfg(test)]
 mod viewport_depth_tests;
 pub mod viewport_dimension_pick;
 #[cfg(test)]

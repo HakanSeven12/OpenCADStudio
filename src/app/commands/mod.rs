@@ -218,6 +218,8 @@ pub(in crate::app) use user_commands::UserRun;
 mod view;
 mod view_presets;
 mod viewport_areas;
+#[cfg(test)]
+mod viewport_areas_tests;
 mod xclip;
 mod xref_attach;
 

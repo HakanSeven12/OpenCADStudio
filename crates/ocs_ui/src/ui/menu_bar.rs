@@ -1476,4 +1476,36 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_row_is_grayed_out_or_checked_by_the_menu_state() {
+        use super::{row_state, MenuState};
+        use crate::ui::message::Message;
+        let press = Some(Box::new(Message::MenuCommand("VPAREAS".into())));
+        let other = Some(Box::new(Message::MenuCommand("REGEN".into())));
+        let state = MenuState {
+            disabled: vec!["VPAREAS"],
+            checked: Vec::new(),
+        };
+        assert!(
+            row_state(&press, &state).0.is_none(),
+            "a disabled line sends nothing"
+        );
+        assert!(
+            row_state(&other, &state).0.is_some(),
+            "other lines still run"
+        );
+        let state = MenuState {
+            disabled: Vec::new(),
+            checked: vec!["VPAREAS"],
+        };
+        assert!(
+            row_state(&press, &state).1,
+            "a checked line shows the check"
+        );
+        assert!(!row_state(&other, &state).1);
+        assert!(
+            row_state(&None, &state).0.is_none(),
+            "a missing command stays grayed out"
+        );
+    }
 }

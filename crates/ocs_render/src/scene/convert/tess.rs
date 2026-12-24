@@ -1296,18 +1296,22 @@ fn tessellate_entity_inner(
             return vec![];
         }
         let is_active = active_viewport == Some(h);
+        let (style_color, style_length, style_pattern, line_weight_px, aci) =
+            view::render::render_style_for_viewport(document, e, active_viewport);
         let color = if sel {
             [1.0, 1.0, 1.0, 1.0]
         } else if is_active {
             [1.0, 0.90, 0.20, 1.0]
         } else {
-            let color = view::render::render_style_for_viewport(document, e, active_viewport).0;
-            view::render::adapt_to_bg(color, bg_color)
+            view::render::adapt_to_bg(style_color, bg_color)
         };
-        let (pattern_length, pattern) = if is_active {
-            (1.5_f32, [0.8, -0.4, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0_f32])
+        // The marks of the active viewport are the editor's own; any other
+        // border draws like the rest of the sheet, in the linetype, lineweight
+        // and pen of its viewport.
+        let (pattern_length, pattern, line_weight_px) = if is_active {
+            (1.5_f32, [0.8, -0.4, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0_f32], 1.5)
         } else {
-            (0.0_f32, [0.0f32; 8])
+            (style_length, style_pattern, line_weight_px)
         };
         let mut wires = convert::tessellate::tessellate(
             document,
@@ -1317,7 +1321,7 @@ fn tessellate_entity_inner(
             color,
             pattern_length,
             pattern,
-            1.5,
+            line_weight_px,
             1.0,
             annotation_scale_handle,
             world_per_pixel,
@@ -1327,6 +1331,9 @@ fn tessellate_entity_inner(
         );
         let ab = entity_aabb_in(document, e);
         for w in &mut wires {
+            if !is_active {
+                w.aci = aci;
+            }
             set_wire_aabb(w, ab);
         }
         return wires;
@@ -2598,6 +2605,54 @@ mod civil_proxy_tests {
 #[cfg(test)]
 mod viewport_colour_tests {
     use super::*;
+
+    /// A border was 1.5 px wide, solid and without a pen, whatever the
+    /// viewport and its layer said, so a sheet printed it too thick and a
+    /// plot style table could not reach it.
+    #[test]
+    fn a_viewport_border_draws_in_its_own_lineweight_linetype_and_pen() {
+        use document::types::{Color, LineWeight};
+        let mut document = document::Document::new();
+        let mut dashed = document::tables::LineType::new("DASHED");
+        dashed.handle = document.allocate_handle();
+        dashed.add_element(document::tables::linetype::LineTypeElement::dash(2.0));
+        dashed.add_element(document::tables::linetype::LineTypeElement::space(1.0));
+        dashed.pattern_length = 3.0;
+        document.line_types.add(dashed).unwrap();
+        let layer = document.layers.get_mut("0").unwrap();
+        layer.color = Color::Index(3);
+        layer.line_type = "DASHED".into();
+        let border = |weight: LineWeight, active: bool| {
+            let mut viewport = document::entities::Viewport::new();
+            viewport.id = 2;
+            viewport.common.handle = Handle::new(0x500);
+            viewport.common.line_weight = weight;
+            let entity = EntityType::Viewport(Box::new(viewport));
+            let wires = tessellate_entity(
+                &document,
+                &HashSet::default(),
+                active.then_some(Handle::new(0x500)),
+                [1.0; 4],
+                1.0,
+                None,
+                &entity,
+                None,
+                None,
+                None,
+                None,
+                &HashSet::default(),
+                Default::default(),
+            );
+            let wire = &wires[0];
+            (wire.line_weight_px, wire.pattern_length(), wire.aci)
+        };
+        let thin = border(LineWeight::Value(0), false);
+        let thick = border(LineWeight::Value(100), false);
+        assert!(thin.0 < 0.5 && thick.0 > 3.0, "{thin:?} {thick:?}");
+        assert!(thin.1 > 0.0, "the layer's dashes: {thin:?}");
+        assert_eq!(thin.2, 3, "the layer's pen");
+        assert_eq!(border(LineWeight::Value(100), true).0, 1.5, "the active one keeps its mark");
+    }
 
     #[test]
     fn inactive_viewport_frame_uses_entity_and_layer_colour() {

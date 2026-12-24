@@ -13958,6 +13958,9 @@ quick-profile =
     .clouds-unread = Not read: { $names }
     .clouds-read-thinned = { $name }: one point in every { $step } read from its file.
     .cloud-point = point cloud
+    .keep-section = 保留到图形
+    .keep-section-tip = 为勾选的曲面创建曲面纵断面和纵断面图。用于沿路线所取的剖面。
+    .keep-nothing = 只有沿路线并穿过已勾选 TIN 曲面的剖面才能保留。
 
 featureline-cmd =
     .fl-difference = Difference

@@ -13993,6 +13993,9 @@ quick-profile =
     .clouds-unread = Not read: { $names }
     .clouds-read-thinned = { $name }: one point in every { $step } read from its file.
     .cloud-point = point cloud
+    .keep-section = Garder dans le dessin
+    .keep-section-tip = Crée les profils de surface et un dessin de profil en long des surfaces cochées. Pour une coupe le long d'un axe.
+    .keep-nothing = Seule une coupe le long d'un axe qui croise une surface TIN cochée peut être gardée.
 
 featureline-cmd =
     .fl-difference = Difference

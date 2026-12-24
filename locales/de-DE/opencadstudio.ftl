@@ -13991,6 +13991,9 @@ quick-profile =
     .clouds-unread = Not read: { $names }
     .clouds-read-thinned = { $name }: one point in every { $step } read from its file.
     .cloud-point = point cloud
+    .keep-section = In Zeichnung behalten
+    .keep-section-tip = Erstellt Oberflächenprofile und einen Höhenplan der angehakten Oberflächen. Für einen Schnitt entlang einer Achse.
+    .keep-nothing = Nur ein Schnitt entlang einer Achse, der eine angehakte TIN-Oberfläche kreuzt, kann behalten werden.
 
 featureline-cmd =
     .fl-difference = Difference

@@ -13990,6 +13990,9 @@ quick-profile =
     .clouds-unread = Not read: { $names }
     .clouds-read-thinned = { $name }: one point in every { $step } read from its file.
     .cloud-point = point cloud
+    .keep-section = Säilytä piirustuksessa
+    .keep-section-tip = Luo valituista pinnoista pintaprofiilit ja profiilinäkymän. Linjausta pitkin otetulle leikkaukselle.
+    .keep-nothing = Vain linjausta pitkin otettu leikkaus, joka leikkaa valitun TIN-pinnan, voidaan säilyttää.
 
 featureline-cmd =
     .fl-difference = Difference

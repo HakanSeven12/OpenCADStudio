@@ -452,7 +452,7 @@ impl QuickProfilePalette {
                 }
             }
             QuickProfileMsg::Close(id) => self.close(id),
-            QuickProfileMsg::Again => {}
+            QuickProfileMsg::Again | QuickProfileMsg::Keep => {}
             QuickProfileMsg::Clouds => {
                 if let Some(p) = self.profile_mut(tab) {
                     p.clouds.on = !p.clouds.on;
@@ -525,6 +525,8 @@ pub enum QuickProfileMsg {
     Close(u32),
     /// Take another section (runs QUICKPROFILE).
     Again,
+    /// Make surface profiles and a profile view of the section in front.
+    Keep,
     /// Tick the point clouds on or off.
     Clouds,
     /// The slice thickness, as typed.
@@ -556,8 +558,11 @@ pub fn view<'a>(palette: &'a QuickProfilePalette, tab: u64, width: f32, chrome: 
     };
     let section = &profile.section;
     let percent = palette.grade_style == GradeStyle::Percent;
+    // Only an alignment can hold a profile.
+    let keep = kit::text_button(crate::tr!("quick-profile", "keep-section"), section.alignment.map(|_| msg(QuickProfileMsg::Keep)), false);
     let tools = row![
         again,
+        kit::tooltip(keep, crate::tr!("quick-profile", "keep-section-tip"), kit::TipPosition::Bottom),
         Space::new().width(Fill),
         kit::text_button("A4", Some(msg(QuickProfileMsg::Paper(Paper::A4))), palette.paper == Paper::A4),
         kit::text_button("A3", Some(msg(QuickProfileMsg::Paper(Paper::A3))), palette.paper == Paper::A3),
@@ -1430,6 +1435,7 @@ mod tests {
                 SurfaceCut { handle: Handle::new(0x11), name: "Asbuilt".into(), runs: vec![vec![[0.0, 10.25], [30.0, 11.75]]] },
             ],
             crossings: Vec::new(),
+            alignment: None,
         }
     }
 

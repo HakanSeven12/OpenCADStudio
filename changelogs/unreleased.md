@@ -9,6 +9,11 @@
 - A solid hatch in colour 7 inside a block plots black, as one outside a block does (#5813).
 - A negative first-line indent no longer moves an MTEXT line out of its box (#5812).
 
+## Quick Profile: point clouds, and keeping a section
+
+- The Quick Profile pallet shows the points of the attached point clouds in a slice along the line, in their colours. Measuring snaps to them and the printed page has them (#5819).
+- **Keep in drawing** turns a section along an alignment into surface profiles and a profile view at the chart's exaggeration, in one undo step (#4611). `CREATESURFACEPROFILE` along the alignment itself now stores the elevations too, so the profile shows at once.
+
 ## Properties of your own on any object
 
 `PROPERTYSETDEFINE` defines a named set of properties (text, real, integer, yes or no, a running number), and `PROPERTYSET` attaches it to objects. The Properties palette shows a section for each set of the selection and edits its values, for many objects at once. Data extraction lists the properties, so they reach tables and files. Copies and pasted objects have their own values. The sets are stored as architectural CAD programs store theirs, so sets in such drawings show and can be edited too (#2475).

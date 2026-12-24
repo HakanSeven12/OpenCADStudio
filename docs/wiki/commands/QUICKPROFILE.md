@@ -12,7 +12,7 @@ The Quick Profile pallet opens (it can float or dock) with the section, chainage
 Every section opens in a new tab, like a web browser: running QUICKPROFILE again or **New Section** adds `pview2`, `pview3` ... The tabs show along the top of the pallet once there are two. Click a name to bring it to the front, × to close it; closing the last one closes the pallet. Each tab keeps its own section, zoom, exaggeration, ticked surfaces, A / B and measurements. The yellow line on the plan is the one of the tab in front. Tabs belong to the drawing they were taken in.
 
 ## The pallet
-Along the top: **New Section**, the paper (**A4** / **A3**) and **PDF** / **JPG**. Under them two bars, **Settings** and **Surfaces**, both closed at first; click a bar to open or close it. Closed, they leave their height to the chart.
+Along the top: **New Section**, **Keep in drawing** (see below), the paper (**A4** / **A3**) and **PDF** / **JPG**. Under them two bars, **Settings** and **Surfaces**, both closed at first; click a bar to open or close it. Closed, they leave their height to the chart.
 
 | Part | What it does |
 |---|---|
@@ -61,6 +61,13 @@ Click two points on the chart. The list under the chart gets a line with both ch
 
 ## Printing
 **A4** / **A3** pick the paper (landscape); **PDF** writes a page of vectors, **JPG** a picture of it at 150 dpi. The page has the tab's name, the date and the exaggeration, the surfaces' colours and names, the point clouds with the slice thickness when they are ticked, the part of the chart shown on screen (in black on white, the points in their colours), and the measurements.
+
+## Keeping a section
+A section taken along an alignment can become part of the drawing. **Keep in drawing** asks for the lower left corner of a profile view, then makes a surface profile of every ticked TIN surface the alignment crosses and a profile view that shows them, at the chart's vertical exaggeration. One undo takes all of it back.
+
+- A surface with a hole gets a profile for each part. A profile that is already there is not made twice.
+- The view also shows the alignment's other profiles, as every profile view does. Its options can be set before Enter, as with [`CREATEPROFILEVIEW`](CREATEPROFILEVIEW-Command).
+- For two points or any other line the button is off: only an alignment can hold a profile.
 
 ## Notes
 - The surfaces are cut exactly: a point at every triangle edge crossed, and a break where a surface has a hole or ends.

@@ -13992,6 +13992,9 @@ quick-profile =
     .clouds-unread = Not read: { $names }
     .clouds-read-thinned = { $name }: one point in every { $step } read from its file.
     .cloud-point = point cloud
+    .keep-section = Chizmada saqlash
+    .keep-section-tip = Belgilangan yuzalarning yuza profillari va profil ko‘rinishini yaratadi. Trassa bo‘ylab olingan kesim uchun.
+    .keep-nothing = Faqat belgilangan TIN yuzasini kesib o‘tuvchi, trassa bo‘ylab olingan kesimni saqlash mumkin.
 
 featureline-cmd =
     .fl-difference = Difference

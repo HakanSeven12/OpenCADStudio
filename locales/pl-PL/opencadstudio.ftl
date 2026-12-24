@@ -13995,6 +13995,9 @@ quick-profile =
     .clouds-unread = Not read: { $names }
     .clouds-read-thinned = { $name }: one point in every { $step } read from its file.
     .cloud-point = point cloud
+    .keep-section = Zachowaj w rysunku
+    .keep-section-tip = Tworzy profile powierzchni i widok profilu zaznaczonych powierzchni. Dla przekroju wzdłuż trasy.
+    .keep-nothing = Zachować można tylko przekrój wzdłuż trasy, który przecina zaznaczoną powierzchnię TIN.
 
 featureline-cmd =
     .fl-difference = Difference

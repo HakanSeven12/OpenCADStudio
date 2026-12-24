@@ -14000,6 +14000,9 @@ quick-profile =
     .clouds-unread = Not read: { $names }
     .clouds-read-thinned = { $name }: one point in every { $step } read from its file.
     .cloud-point = point cloud
+    .keep-section = Ponechat ve výkresu
+    .keep-section-tip = Vytvoří profily povrchů a pohled profilu zaškrtnutých povrchů. Pro řez podél trasy.
+    .keep-nothing = Ponechat lze jen řez podél trasy, který protíná zaškrtnutý povrch TIN.
 
 featureline-cmd =
     .fl-difference = Difference

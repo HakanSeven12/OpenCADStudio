@@ -14000,6 +14000,9 @@ quick-profile =
     .clouds-unread = Not read: { $names }
     .clouds-read-thinned = { $name }: one point in every { $step } read from its file.
     .cloud-point = point cloud
+    .keep-section = الاحتفاظ في الرسم
+    .keep-section-tip = ينشئ مقاطع السطوح وعرض مقطع طولي للسطوح المحددة. لمقطع على طول محور.
+    .keep-nothing = لا يمكن الاحتفاظ إلا بمقطع على طول محور يقطع سطح TIN محددًا.
 
 featureline-cmd =
     .fl-difference = Difference

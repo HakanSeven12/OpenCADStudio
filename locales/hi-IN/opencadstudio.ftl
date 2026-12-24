@@ -13977,6 +13977,9 @@ quick-profile =
     .clouds-unread = Not read: { $names }
     .clouds-read-thinned = { $name }: one point in every { $step } read from its file.
     .cloud-point = point cloud
+    .keep-section = ड्रॉइंग में रखें
+    .keep-section-tip = चुनी गई सतहों के सतह प्रोफ़ाइल और एक प्रोफ़ाइल दृश्य बनाता है। संरेखण के साथ लिए गए सेक्शन के लिए।
+    .keep-nothing = केवल संरेखण के साथ लिया गया वह सेक्शन रखा जा सकता है जो चुनी गई TIN सतह को काटता है।
 
 featureline-cmd =
     .fl-difference = Difference

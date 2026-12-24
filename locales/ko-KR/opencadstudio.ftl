@@ -13982,6 +13982,9 @@ quick-profile =
     .clouds-unread = Not read: { $names }
     .clouds-read-thinned = { $name }: one point in every { $step } read from its file.
     .cloud-point = point cloud
+    .keep-section = 도면에 유지
+    .keep-section-tip = 선택한 표면의 표면 종단과 종단 뷰를 만듭니다. 선형을 따라 만든 단면용입니다.
+    .keep-nothing = 선택한 TIN 표면을 지나는, 선형을 따라 만든 단면만 유지할 수 있습니다.
 
 featureline-cmd =
     .fl-difference = Difference

@@ -13905,6 +13905,9 @@ quick-profile =
     .clouds-unread = Not read: { $names }
     .clouds-read-thinned = { $name }: one point in every { $step } read from its file.
     .cloud-point = point cloud
+    .keep-section = Çizimde tut
+    .keep-section-tip = İşaretli yüzeylerin yüzey profillerini ve bir profil görünümünü oluşturur. Bir güzergâh boyunca alınan kesit içindir.
+    .keep-nothing = Yalnızca bir güzergâh boyunca alınan ve işaretli bir TIN yüzeyini kesen kesit tutulabilir.
 
 featureline-cmd =
     .fl-difference = Fark

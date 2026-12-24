@@ -13984,6 +13984,9 @@ quick-profile =
     .clouds-unread = Not read: { $names }
     .clouds-read-thinned = { $name }: one point in every { $step } read from its file.
     .cloud-point = point cloud
+    .keep-section = ເກັບໄວ້ໃນແບບ
+    .keep-section-tip = ສ້າງໂປຣໄຟລ໌ພື້ນຜິວ ແລະ ມຸມມອງໂປຣໄຟລ໌ຂອງພື້ນຜິວທີ່ໝາຍໄວ້. ສຳລັບໜ້າຕັດຕາມແນວທາງ.
+    .keep-nothing = ເກັບໄດ້ສະເພາະໜ້າຕັດຕາມແນວທາງທີ່ຕັດຜ່ານພື້ນຜິວ TIN ທີ່ໝາຍໄວ້.
 
 featureline-cmd =
     .fl-difference = Difference

@@ -13990,6 +13990,9 @@ quick-profile =
     .clouds-unread = Not read: { $names }
     .clouds-read-thinned = { $name }: one point in every { $step } read from its file.
     .cloud-point = point cloud
+    .keep-section = Giữ trong bản vẽ
+    .keep-section-tip = Tạo trắc dọc bề mặt và khung nhìn trắc dọc của các bề mặt được chọn. Dành cho mặt cắt dọc theo tuyến.
+    .keep-nothing = Chỉ có thể giữ mặt cắt dọc theo tuyến cắt qua một bề mặt TIN được chọn.
 
 featureline-cmd =
     .fl-difference = Difference

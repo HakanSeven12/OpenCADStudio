@@ -13992,6 +13992,9 @@ quick-profile =
     .clouds-unread = Not read: { $names }
     .clouds-read-thinned = { $name }: one point in every { $step } read from its file.
     .cloud-point = point cloud
+    .keep-section = Mantieni nel disegno
+    .keep-section-tip = Crea i profili di superficie e una vista profilo delle superfici spuntate. Per una sezione lungo un tracciato.
+    .keep-nothing = Si può mantenere solo una sezione lungo un tracciato che attraversa una superficie TIN spuntata.
 
 featureline-cmd =
     .fl-difference = Difference

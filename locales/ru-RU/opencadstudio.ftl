@@ -13998,6 +13998,9 @@ quick-profile =
     .clouds-unread = Not read: { $names }
     .clouds-read-thinned = { $name }: one point in every { $step } read from its file.
     .cloud-point = point cloud
+    .keep-section = Сохранить в чертеже
+    .keep-section-tip = Создаёт профили поверхностей и вид профиля для отмеченных поверхностей. Для сечения вдоль трассы.
+    .keep-nothing = Сохранить можно только сечение вдоль трассы, пересекающее отмеченную поверхность TIN.
 
 featureline-cmd =
     .fl-difference = Difference

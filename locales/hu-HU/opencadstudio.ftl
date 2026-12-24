@@ -13971,6 +13971,9 @@ quick-profile =
     .clouds-unread = Not read: { $names }
     .clouds-read-thinned = { $name }: one point in every { $step } read from its file.
     .cloud-point = point cloud
+    .keep-section = Megtartás a rajzban
+    .keep-section-tip = Felületprofilokat és profilnézetet készít a bejelölt felületekből. Nyomvonal mentén vett metszethez.
+    .keep-nothing = Csak olyan, nyomvonal mentén vett metszet tartható meg, amely bejelölt TIN felületet metsz.
 
 featureline-cmd =
     .fl-difference = Difference

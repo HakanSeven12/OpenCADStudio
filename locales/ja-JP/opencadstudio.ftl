@@ -13968,6 +13968,9 @@ quick-profile =
     .clouds-unread = Not read: { $names }
     .clouds-read-thinned = { $name }: one point in every { $step } read from its file.
     .cloud-point = point cloud
+    .keep-section = 図面に残す
+    .keep-section-tip = チェックしたサーフェスのサーフェス縦断と縦断ビューを作成します。線形に沿った断面用です。
+    .keep-nothing = 残せるのは、チェックした TIN サーフェスと交差する線形に沿った断面だけです。
 
 featureline-cmd =
     .fl-difference = Difference

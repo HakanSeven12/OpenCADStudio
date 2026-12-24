@@ -13991,6 +13991,9 @@ quick-profile =
     .clouds-unread = Not read: { $names }
     .clouds-read-thinned = { $name }: one point in every { $step } read from its file.
     .cloud-point = point cloud
+    .keep-section = In tekening bewaren
+    .keep-section-tip = Maakt oppervlakprofielen en een profielaanzicht van de aangevinkte oppervlakken. Voor een doorsnede langs een as.
+    .keep-nothing = Alleen een doorsnede langs een as die een aangevinkt TIN-oppervlak kruist, kan worden bewaard.
 
 featureline-cmd =
     .fl-difference = Difference

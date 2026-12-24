@@ -13993,6 +13993,9 @@ quick-profile =
     .clouds-unread = Not read: { $names }
     .clouds-read-thinned = { $name }: one point in every { $step } read from its file.
     .cloud-point = point cloud
+    .keep-section = Conservar en el dibujo
+    .keep-section-tip = Crea perfiles de superficie y una vista del perfil de las superficies marcadas. Para una sección a lo largo de una alineación.
+    .keep-nothing = Solo se puede conservar una sección a lo largo de una alineación que cruce una superficie TIN marcada.
 
 featureline-cmd =
     .fl-difference = Difference

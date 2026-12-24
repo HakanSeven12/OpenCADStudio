@@ -13993,6 +13993,9 @@ quick-profile =
     .clouds-unread = Not read: { $names }
     .clouds-read-thinned = { $name }: one point in every { $step } read from its file.
     .cloud-point = point cloud
+    .keep-section = Διατήρηση στο σχέδιο
+    .keep-section-tip = Δημιουργεί προφίλ επιφανειών και μια όψη προφίλ των επιλεγμένων επιφανειών. Για τομή κατά μήκος χάραξης.
+    .keep-nothing = Μπορεί να διατηρηθεί μόνο τομή κατά μήκος χάραξης που τέμνει επιλεγμένη επιφάνεια TIN.
 
 featureline-cmd =
     .fl-difference = Difference

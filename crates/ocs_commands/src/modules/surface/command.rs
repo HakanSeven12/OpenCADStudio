@@ -337,6 +337,12 @@ impl SurfaceCommand {
         self
     }
 
+    /// Objects given to `slot` before the first step.
+    pub fn with_objects(mut self, slot: usize, objects: Vec<Handle>) -> Self {
+        self.request.objects[slot] = objects;
+        self
+    }
+
     /// Whether every step is passed: the request is ready as the command starts.
     pub fn ready(&self) -> bool {
         self.at >= self.steps.len()

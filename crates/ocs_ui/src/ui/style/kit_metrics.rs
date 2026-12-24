@@ -108,6 +108,12 @@ pub const ROW_ICON: f32 = 16.0;
 pub const BAR_BUTTON: f32 = 18.0;
 /// Icon size in such a button.
 pub const BAR_ICON: f32 = 12.0;
+/// Room above and under the text of a row with a line of detail.
+pub const ROW_AIR: f32 = 5.0;
+/// Height of a row that heads a group of rows.
+pub const GROUP_ROW_H: f32 = 30.0;
+/// Side of the flat icon button at the end of a list row.
+pub const ROW_ACTION: f32 = 32.0;
 /// Size of a check box in a row.
 pub const CHECK: f32 = 14.0;
 

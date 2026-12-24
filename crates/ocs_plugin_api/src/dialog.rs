@@ -618,6 +618,83 @@ pub enum DialogControl {
         controls: Vec<DialogControl>,
         width: ControlWidth,
     },
+    /// One row of a list as a control of its own (API v92), for a list whose
+    /// rows hold more than a text, or that has other controls between them.
+    /// It is drawn as the host's own palettes draw theirs: no frame, lit
+    /// under the pointer, and rows that follow one another touch. From left
+    /// to right: the triangle of `tree`, the `mark`, the `title`, the muted
+    /// `note` and the `button`; under the title the `detail`, in
+    /// `detail_style`. In a panel a title beside no note wraps; otherwise a
+    /// title or note without room is cut with "…" and whole in a tooltip. The
+    /// detail wraps.
+    ///
+    /// `button` is the caption of the button. With an `icon` the button shows
+    /// that instead, flat until the pointer is on it, and the caption in a
+    /// tooltip. `tree` means what it does in a [`DialogControl::ListBox`]: the
+    /// depth moves all but the note and the button to the right, six levels
+    /// at most. A row that `heads_group` has a larger, bold title.
+    ///
+    /// The plugin hears `"click"` for the row, `"toggle"` for its triangle,
+    /// `"change"` for the mark and `"button"` for the button; one press is
+    /// one of these. The plugin keeps what is open and puts the controls that
+    /// belong under the row after it.
+    ///
+    /// The value of a row with a mark is a [`DialogValue::Bool`], which a
+    /// `Bool` update sets; a row without one has no value. A row in
+    /// `disabled` is greyed and only its triangle still works. Appended at
+    /// the wire tail (tag 32): a plugin that sends it declares v92.
+    ListRow {
+        id: String,
+        title: String,
+        #[serde(default)]
+        detail: Option<String>,
+        #[serde(default)]
+        detail_style: TextStyle,
+        #[serde(default)]
+        mark: Option<RowMark>,
+        #[serde(default)]
+        note: Option<String>,
+        #[serde(default)]
+        button: Option<String>,
+        #[serde(default)]
+        icon: Option<RowIcon>,
+        #[serde(default)]
+        tree: ListTreeRow,
+        #[serde(default)]
+        heads_group: bool,
+    },
+}
+
+/// The switch in front of a [`DialogControl::ListRow`], and whether it
+/// starts on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RowMark {
+    /// A check box.
+    Check(bool),
+    /// Whether something shows in the drawing, as an open or closed eye.
+    Eye(bool),
+}
+
+impl RowMark {
+    pub fn is_on(self) -> bool {
+        match self {
+            Self::Check(on) | Self::Eye(on) => on,
+        }
+    }
+}
+
+/// What the button of a [`DialogControl::ListRow`] does, drawn as the host's
+/// own icon for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RowIcon {
+    /// Add it to the drawing.
+    Add,
+    /// Zoom the drawing to it.
+    ZoomTo,
+    /// Stop what is running.
+    Stop,
+    /// Do it once more.
+    Again,
 }
 
 /// The width of a [`DialogControl::Sized`].
@@ -1042,6 +1119,7 @@ impl DialogControl {
             | Self::TextArea { id, .. }
             | Self::Sketch { id, .. }
             | Self::Popup { id, .. }
+            | Self::ListRow { id, .. }
             | Self::Button { id, .. }
             | Self::StyledButton { id, .. } => Some(id.as_str()),
         }
@@ -1811,7 +1889,8 @@ pub enum DialogActionResponse {
 ///   when their current text is a valid finite number. Partial or otherwise malformed numeric
 ///   text is retained in [`raw_text`](Self::raw_text) and reported in [`errors`](Self::errors),
 ///   rather than being replaced by a default or a normalized value.
-/// - [`DialogControl::Checkbox`] produces [`DialogValue::Bool`].
+/// - [`DialogControl::Checkbox`] and a [`DialogControl::ListRow`] with a mark produce
+///   [`DialogValue::Bool`].
 /// - [`DialogControl::Choice`] and [`DialogControl::RadioGroup`] produce [`DialogValue::Choice`],
 ///   carrying both the selected `index` and its current `text`.
 /// - [`DialogControl::ListBox`] produces [`DialogValue::Choice`] when `multi_select` is false
@@ -2674,6 +2753,39 @@ mod tests {
             let back: DialogControl = bincode::deserialize(&bytes).expect("deserialize control");
             assert_eq!(back, sized);
             assert_eq!(back.id(), None);
+        }
+    }
+
+    /// API v92: a list row appends at the control wire tail (tag 32) and
+    /// round-trips over bincode; its marks and icons keep their tags.
+    #[cfg(feature = "host")]
+    #[test]
+    fn list_row_v92_wire_tail_is_pinned() {
+        let tag = |bytes: &[u8]| u32::from_le_bytes(bytes[..4].try_into().expect("variant tag"));
+        for (mark, mark_tag) in [(RowMark::Check(true), 0), (RowMark::Eye(false), 1)] {
+            assert_eq!(tag(&bincode::serialize(&mark).expect("serialize mark")), mark_tag);
+            let row = DialogControl::ListRow {
+                id: "roads".to_owned(),
+                title: "Roads".to_owned(),
+                detail: Some("No answer".to_owned()),
+                detail_style: TextStyle::Danger,
+                mark: Some(mark),
+                note: Some("3".to_owned()),
+                button: Some("Add".to_owned()),
+                icon: Some(RowIcon::Add),
+                tree: ListTreeRow { depth: 2, expanded: Some(true) },
+                heads_group: true,
+            };
+            let bytes = bincode::serialize(&row).expect("serialize control");
+            assert_eq!(tag(&bytes), 32);
+            assert_eq!(bytes[bytes.len() - 5..], [2, 0, 1, 1, 1]);
+            let back: DialogControl = bincode::deserialize(&bytes).expect("deserialize control");
+            assert_eq!(back, row);
+            assert_eq!(back.id(), Some("roads"));
+        }
+        let icons = [RowIcon::Add, RowIcon::ZoomTo, RowIcon::Stop, RowIcon::Again];
+        for (icon, icon_tag) in icons.into_iter().zip(0..) {
+            assert_eq!(tag(&bincode::serialize(&icon).expect("serialize icon")), icon_tag);
         }
     }
 

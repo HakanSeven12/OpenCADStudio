@@ -48,6 +48,33 @@ pub const TTF_FLAG_ITALIC: i32 = 0x0100_0000;
 /// Bold bit of a text style's TrueType typeface flags.
 pub const TTF_FLAG_BOLD: i32 = 0x0200_0000;
 
+/// The common family nearest to a style's TrueType font, for a font that is
+/// not installed: an outline font must not turn into a stroke font. The style
+/// states the class of its font (serif, fixed pitch, ...) next to its name.
+/// `None` for a style that names no TrueType font, and for a symbol font,
+/// whose signs no text face has.
+fn nearest_truetype_family(style: &document::tables::TextStyle) -> Option<String> {
+    let flags = if style.true_type_font.trim().is_empty() {
+        let file = style.font_file.trim().to_ascii_lowercase();
+        [".ttf", ".otf", ".ttc"]
+            .iter()
+            .any(|extension| file.ends_with(extension))
+            .then_some(0)?
+    } else {
+        style.true_type_font_flags
+    };
+    const SYMBOL_CHARSET: i32 = 2;
+    if (flags >> 8) & 0xFF == SYMBOL_CHARSET {
+        return None;
+    }
+    let nearest = match flags & 0xF0 {
+        0x10 => "Times New Roman",
+        0x30 => "Courier New",
+        _ => "Arial",
+    };
+    crate::text::sysfont::canonical_family_name(nearest)
+}
+
 pub struct ResolvedTextStyle {
     pub font_name: String,
     pub width_factor: f32,
@@ -157,6 +184,8 @@ fn resolve_style(
     if !lff::is_builtin(&font_name) && !lff::is_shx_name(&font_name) {
         if let Some(canonical) = crate::text::sysfont::canonical_family_name(&font_name) {
             font_name = canonical;
+        } else if let Some(family) = style.and_then(nearest_truetype_family) {
+            font_name = family;
         }
     }
 
@@ -5163,6 +5192,41 @@ mod font_style_tests {
         let shx = resolve_text_style("SHX", &doc).font_name;
         assert!(shx.ends_with("NLCS-ISO.shx"), "{shx}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A TrueType font that is not installed is drawn in the common face of its
+    /// class, not in a stroke font. Symbol fonts and stroke fonts are left alone.
+    #[test]
+    fn a_missing_truetype_font_draws_in_an_outline_face() {
+        use crate::text::sysfont::{canonical_family_name, split_style};
+        let resolve = |family: &str, file: &str, flags: i32| {
+            let mut doc = document::Document::new();
+            let mut style = document::tables::TextStyle::new("S");
+            style.true_type_font = family.into();
+            style.font_file = file.into();
+            style.true_type_font_flags = flags;
+            doc.text_styles.add(style).unwrap();
+            resolve_text_style("S", &doc).font_name
+        };
+        let gone = "Zz Not Installed";
+        for (flags, nearest) in [
+            (0x22, "Arial"),
+            (0x12, "Times New Roman"),
+            (0x31, "Courier New"),
+        ] {
+            let Some(expected) = canonical_family_name(nearest) else {
+                continue;
+            };
+            let expected = split_style(&expected).0;
+            assert_eq!(split_style(&resolve(gone, "zzgone.ttf", flags)).0, expected);
+            let bold = resolve(gone, "zzgone.ttf", flags | TTF_FLAG_BOLD);
+            assert_eq!(split_style(&bold).0, expected);
+        }
+        if let Some(sans) = canonical_family_name("Arial") {
+            assert_eq!(split_style(&resolve("", "zzgone.ttf", 0)).0, split_style(&sans).0);
+        }
+        assert_eq!(resolve(gone, "zzgone.ttf", 0x0202), gone);
+        assert_eq!(resolve("", "zzgone", 0), "zzgone");
     }
 
     #[test]

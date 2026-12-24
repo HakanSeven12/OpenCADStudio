@@ -21,8 +21,9 @@ Older builds may be unable to read compressed or binary drawings.
 
 Opening checks the contents, including when restoring a backup. Regular Save
 retains the drawing's encoding and compression. Save As starts with those
-settings for an existing IFCCAD drawing. The experimental-format warning and
-conversion loss checks still apply.
+settings for an existing IFCCAD drawing. The experimental-format notice appears
+at your first save as IFCCAD, not for every drawing. Conversion loss checks
+always apply.
 
 ## Try the current drawing workflow
 

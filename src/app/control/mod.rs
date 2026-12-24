@@ -4305,7 +4305,7 @@ mod tests {
         app.tabs[i].scene.session.document.summary_info.custom_properties =
             vec![("Client".into(), "ACME".into())];
         app.add_what_ifccad_loses(i);
-        app.tabs[i].ifccad_alpha_acknowledged = true;
+        app.prefs.ifccad_notice_accepted = true;
         let path = std::env::temp_dir().join(format!(
             "ocs_allow_lossy_converter_{}.ifcx",
             std::process::id()
@@ -4315,7 +4315,7 @@ mod tests {
             &mut app,
             json!({"op":"save","path":path,"overwrite":true,"allow_lossy":true}),
         );
-        let asked = app.active_modal == Some(crate::app::ModalKind::IfccadAlphaWarning);
+        let asked = app.active_modal == Some(crate::app::ModalKind::ConversionLoss);
         assert!(asked, "converter target must still ask");
         assert!(!path.exists(), "nothing is written before the answer");
     }

@@ -80,7 +80,7 @@ fn ifccad_alpha_cancel_does_not_acknowledge_the_warning() {
 
 #[test]
 #[cfg(not(target_arch = "wasm32"))]
-fn ifccad_consent_belongs_to_the_saved_tab_and_includes_conversion_losses() {
+fn the_ifccad_notice_is_asked_once_and_a_loss_every_time() {
     use crate::app::ModalKind;
     let mut app = OpenCADStudio::new_for_test();
     app.windows.main_window = Some(iced::window::Id::unique());
@@ -107,17 +107,15 @@ fn ifccad_consent_belongs_to_the_saved_tab_and_includes_conversion_losses() {
     app.add_what_ifccad_loses(0);
     let task = save(&mut app, 0, "ifcx", SavePurpose::Manual);
     app.drive_headless_task(task).unwrap();
-    assert!(app.tabs[0].ifccad_alpha_acknowledged);
-    assert!(!app.tabs[1].ifccad_alpha_acknowledged);
-    assert_eq!(app.active_modal, Some(ModalKind::IfccadAlphaWarning));
+    assert_eq!(app.active_modal, Some(ModalKind::ConversionLoss));
     assert!(app
         .save_warnings.conversion_losses
         .iter()
         .any(|loss| loss.contains("plot-style assignment")));
     assert!(!app.save_warnings.conversion_loss_allowed);
     let _ = app.update(Message::CloseModal);
-    let _ = ask_alpha(&mut app, 1, SavePurpose::Manual);
-    assert_eq!(app.active_modal, Some(ModalKind::IfccadAlphaWarning));
+    let _ = save(&mut app, 1, "ifccad", SavePurpose::Manual);
+    assert_eq!(app.active_modal, None, "another drawing");
 }
 
 #[test]
@@ -352,7 +350,7 @@ fn ifccad_save_dialog_ignores_stale_previews_and_only_asks_about_new_losses() {
     let path = dir.join("loss.ifccad");
     let _ = app.update(Message::Save(SaveMsg::DialogConfirm));
     let _ = app.on_save_dialog_path_picked(None);
-    assert!(!app.tabs[0].ifccad_alpha_acknowledged);
+    assert!(!app.prefs.ifccad_notice_accepted);
     assert!(app.tabs[0].saved_review.is_none());
     let preview = app.open_save_dialog_window(0);
     drop(preview);
@@ -362,7 +360,7 @@ fn ifccad_save_dialog_ignores_stale_previews_and_only_asks_about_new_losses() {
     let save = app.on_save_dialog_path_picked(Some(path.clone()));
     assert!(app.pending.pending_conversion_save.is_none());
     app.drive_headless_task(save).unwrap();
-    assert!(app.tabs[0].ifccad_alpha_acknowledged);
+    assert!(app.prefs.ifccad_notice_accepted);
     assert_eq!(app.tabs[0].current_path.as_ref(), Some(&path));
     crate::io::load_file(&path).unwrap();
     let again = app.on_save_file();

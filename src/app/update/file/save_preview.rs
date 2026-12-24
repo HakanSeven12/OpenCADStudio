@@ -117,7 +117,7 @@ impl OpenCADStudio {
             return None;
         }
         if ext == "ifccad" {
-            self.tabs[i].ifccad_alpha_acknowledged = true;
+            self.prefs.ifccad_notice_accepted = true;
         }
         Some(std::mem::take(&mut preview.losses))
     }

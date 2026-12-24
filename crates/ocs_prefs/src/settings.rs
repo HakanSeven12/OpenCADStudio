@@ -837,6 +837,8 @@ pub struct UserSettings {
     /// Whether the user picked `default_save_format`. Until then a plugin may
     /// ask for another one (`default_save_format` in its `plugin.toml`).
     pub default_save_format_chosen: bool,
+    /// Whether the user agreed to the notice that IFCCAD is an alpha format.
+    pub ifccad_notice_accepted: bool,
     /// PICKADD (#226): `true` (default) = a plain click ADDS to the selection
     /// (Shift removes); `false` = OS-style — a click REPLACES the selection
     /// and Shift+click toggles membership.
@@ -1318,6 +1320,7 @@ impl Default for UserSettings {
             script_commands: true,
             default_save_format: crate::io::DEFAULT_SAVE_FORMAT.to_string(),
             default_save_format_chosen: false,
+            ifccad_notice_accepted: false,
             pick_add: true,
             pick_add_retains: true,
             pick_drag_rect: false,

@@ -903,7 +903,6 @@ impl OpenCADStudio {
         self.tabs[i].scene.layout_setup.unopened_layouts.clear();
         self.tabs[i].xref_unloaded =
             crate::io::xref_model::UnloadSet::from_document(&self.tabs[i].scene.session.document);
-        self.tabs[i].ifccad_alpha_acknowledged = false;
         if let Some(session) = ifccad_session.as_ref().filter(|session| {
             session.requires_ifccad_preservation(&self.tabs[i].scene.session.document)
         }) {

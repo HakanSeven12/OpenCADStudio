@@ -2424,6 +2424,11 @@ fn append_pdf_page(
                     });
                     last_dash = Some(Vec::new());
                 }
+                let pen = lw_override
+                    .filter(|_| options.object_lineweights)
+                    .unwrap_or(wire.line_weight_px * LW_PX_TO_PT);
+                let dot = linetype_dot_mm(cap == LineCapStyle::Butt, pen / MM_TO_PT)
+                    / scale.max(1e-6);
                 let dashes = crate::scene::pipeline::wire_gpu::wire_distances(wire);
                 let mut stroke: Vec<LinePoint> = Vec::new();
                 for index in 0..wire.points.len().saturating_sub(1) {
@@ -2448,6 +2453,7 @@ fn append_pdf_page(
                         dashes.run_totals[index],
                         pattern_len,
                         &pattern,
+                        dot,
                     );
                     if ranges.is_empty() {
                         flush_line(&mut ops, &stroke, None, line_step);
@@ -2716,15 +2722,28 @@ fn dash_array_from_pattern(pattern_length: f32, pattern: &[f32; 8], mm_to_pt: f3
         .collect()
 }
 
+/// How long the dot of a linetype is on paper, in millimetres: the pen draws a
+/// point there. Only a pen that ends square at the end of its line needs a
+/// length to show one, its own width.
+pub(super) fn linetype_dot_mm(butt: bool, pen_mm: f32) -> f32 {
+    const POINT_MM: f32 = 0.05;
+    if butt {
+        pen_mm.max(POINT_MM)
+    } else {
+        POINT_MM
+    }
+}
+
 /// The lit parts of a segment running from distance `start` to `end`, as
 /// fractions of it, under the run layout of `wire_distances`. What the shader's
-/// `in_dash` draws.
+/// `in_dash` draws, with dots `dot` long in the units of the distances.
 pub fn dash_ranges(
     start: f32,
     end: f32,
     run_total: f32,
     pattern_length: f32,
     pattern: &[f32; 8],
+    dot: f32,
 ) -> Vec<[f32; 2]> {
     use crate::scene::pipeline::wire_gpu::{
         aligned_end_dash, closed_dash_solid, closed_dash_stretch,
@@ -2735,10 +2754,10 @@ pub fn dash_ranges(
             return vec![[0.0, 1.0]];
         }
         let stretch = closed_dash_stretch(length, pattern_length);
-        return visible_station_ranges(start * stretch, end * stretch, pattern_length, pattern);
+        return visible_station_ranges(start * stretch, end * stretch, pattern_length, pattern, dot);
     }
     if run_total == 0.0 {
-        return visible_station_ranges(start, end, pattern_length, pattern);
+        return visible_station_ranges(start, end, pattern_length, pattern, dot);
     }
     let first = pattern[0].max(0.0);
     let end_dash = aligned_end_dash(run_total, pattern_length, first);
@@ -2770,6 +2789,7 @@ pub fn dash_ranges(
             inner_to + resume,
             pattern_length,
             pattern,
+            dot,
         ) {
             push(t0 + (t1 - t0) * from, t0 + (t1 - t0) * to);
         }
@@ -2778,78 +2798,68 @@ pub fn dash_ranges(
     ranges
 }
 
+/// [`dash_ranges`] of a pattern tiled from station zero. A dot sits on its
+/// station, `dot` long, and takes its length from the gaps beside it.
 fn visible_station_ranges(
     start: f32,
     end: f32,
     pattern_length: f32,
     pattern: &[f32; 8],
+    dot: f32,
 ) -> Vec<[f32; 2]> {
     let count = pattern
         .iter()
         .rposition(|value| *value != 0.0)
         .map_or(0, |i| i + 1);
-    if count == 0 || pattern_length <= 1e-6 {
-        return vec![[0.0, 1.0]];
-    }
-    let dot = 1.0 / MM_TO_PT;
-    let mut elements: Vec<(f32, bool)> = pattern[..count]
-        .iter()
-        .map(|value| (if *value == 0.0 { dot } else { value.abs() }, *value >= 0.0))
-        .collect();
-    let total: f32 = elements.iter().map(|(length, _)| *length).sum();
-    if total <= 1e-6 {
+    let total: f32 = pattern[..count].iter().map(|value| value.abs()).sum();
+    if pattern_length <= 1e-6 || total <= 1e-6 {
         return vec![[0.0, 1.0]];
     }
     let factor = pattern_length / total;
-    for (length, _) in &mut elements {
-        *length *= factor;
+    let half = 0.5 * dot.min(pattern_length);
+    let mut lit: Vec<[f32; 2]> = Vec::new();
+    let mut offset = 0.0;
+    for value in &pattern[..count] {
+        let next = offset + value.abs() * factor;
+        if *value == 0.0 {
+            lit.push([offset - half, offset + half]);
+        } else if *value > 0.0 {
+            lit.push([offset, next]);
+        }
+        offset = next;
     }
     let delta = end - start;
-    let state = |station: f32, forward: bool| {
-        let mut phase = station.rem_euclid(pattern_length);
-        if !forward && phase <= 1e-6 {
-            phase = pattern_length;
-        }
-        let mut offset = 0.0;
-        if forward {
-            for &(length, drawn) in &elements {
-                let end = offset + length;
-                if phase < end - 1e-6 {
-                    return (drawn, end - phase);
-                }
-                offset = end;
-            }
-            (elements[0].1, elements[0].0)
-        } else {
-            offset = pattern_length;
-            for &(length, drawn) in elements.iter().rev() {
-                offset -= length;
-                if phase > offset + 1e-6 {
-                    return (drawn, phase - offset);
-                }
-            }
-            let last = elements[elements.len() - 1];
-            (last.1, last.0)
-        }
-    };
     if delta.abs() <= 1e-6 {
-        return state(start, true)
-            .0
-            .then_some([0.0, 1.0])
-            .into_iter()
-            .collect();
+        let phase = start.rem_euclid(pattern_length);
+        let on = lit.iter().any(|[from, to]| {
+            [phase, phase - pattern_length].iter().any(|at| from <= at && at < to)
+        });
+        return on.then_some([0.0, 1.0]).into_iter().collect();
     }
 
-    let mut ranges = Vec::new();
-    let mut t = 0.0;
-    while t < 1.0 - 1e-6 {
-        let station = start + delta * t;
-        let (drawn, remaining) = state(station, delta > 0.0);
-        let next = (t + remaining / delta.abs()).clamp(t + 1e-6, 1.0);
-        if drawn {
-            ranges.push([t, next]);
+    let (low, high) = (start.min(end), start.max(end));
+    let mut ranges: Vec<[f32; 2]> = Vec::new();
+    let first = ((low - half) / pattern_length).floor() as i64;
+    let last = ((high + half) / pattern_length).floor() as i64;
+    for period in first..=last {
+        let base = period as f32 * pattern_length;
+        for [from, to] in &lit {
+            let (from, to) = ((base + from).max(low), (base + to).min(high));
+            if to <= from {
+                continue;
+            }
+            match ranges.last_mut() {
+                Some(last) if from - last[1] <= 1e-6 * delta.abs() => last[1] = last[1].max(to),
+                _ => ranges.push([from, to]),
+            }
         }
-        t = next;
+    }
+    for range in &mut ranges {
+        *range = range.map(|station| ((station - start) / delta).clamp(0.0, 1.0));
+        range.sort_by(f32::total_cmp);
+    }
+    if delta < 0.0 {
+        ranges.reverse();
     }
     ranges
 }
@@ -4925,7 +4935,7 @@ mod tests {
         pattern[0] = 20.0;
         pattern[1] = -20.0;
         // L = 110, k = 2, D = 25: 0-25, 45-65, 85-110.
-        let ranges = super::dash_ranges(0.0, 110.0, 110.0, 40.0, &pattern);
+        let ranges = super::dash_ranges(0.0, 110.0, 110.0, 40.0, &pattern, 0.0);
         let expected = [[0.0, 25.0], [45.0, 65.0], [85.0, 110.0]];
         assert_eq!(ranges.len(), expected.len(), "{ranges:?}");
         for (range, want) in ranges.iter().zip(expected) {
@@ -4933,16 +4943,41 @@ mod tests {
             assert!((range[1] * 110.0 - want[1]).abs() < 1e-2, "{ranges:?}");
         }
         // The same run in two segments, split inside its middle dash.
-        let first = super::dash_ranges(0.0, 55.0, 110.0, 40.0, &pattern);
+        let first = super::dash_ranges(0.0, 55.0, 110.0, 40.0, &pattern, 0.0);
         assert_eq!(first.len(), 2);
         assert!((first[1][1] - 1.0).abs() < 1e-4, "{first:?}");
-        let second = super::dash_ranges(55.0, 110.0, 110.0, 40.0, &pattern);
+        let second = super::dash_ranges(55.0, 110.0, 110.0, 40.0, &pattern, 0.0);
         assert!(second[0][0].abs() < 1e-4, "{second:?}");
         // A run no longer than a period is one dash.
         assert_eq!(
-            super::dash_ranges(0.0, 30.0, 30.0, 40.0, &pattern),
+            super::dash_ranges(0.0, 30.0, 30.0, 40.0, &pattern, 0.0),
             vec![[0.0, 1.0]]
         );
+    }
+
+    #[test]
+    fn a_dot_sits_on_its_station_and_moves_no_dash() {
+        let near = |ranges: &[[f32; 2]], length: f32, want: &[[f32; 2]]| {
+            assert_eq!(ranges.len(), want.len(), "{ranges:?}");
+            for (range, want) in ranges.iter().zip(want) {
+                assert!((range[0] * length - want[0]).abs() < 1e-3, "{ranges:?}");
+                assert!((range[1] * length - want[1]).abs() < 1e-3, "{ranges:?}");
+            }
+        };
+        let dash_dot = [10.0, -5.0, 0.0, -5.0, 0.0, 0.0, 0.0, 0.0];
+        let want = [[0.0, 10.0], [14.5, 15.5], [20.0, 30.0]];
+        near(&super::dash_ranges(0.0, 30.0, 0.0, 20.0, &dash_dot, 1.0), 30.0, &want);
+        // The same stretch from its other end.
+        let want = [[0.0, 10.0], [14.5, 15.5], [20.0, 30.0]];
+        near(&super::dash_ranges(30.0, 0.0, 0.0, 20.0, &dash_dot, 1.0), 30.0, &want);
+        // Dots alone, and a stretch that begins in the middle of one.
+        let dots = [0.0, -5.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        let want = [[0.0, 0.5], [4.5, 5.5], [9.5, 10.5]];
+        near(&super::dash_ranges(0.0, 12.0, 0.0, 5.0, &dots, 1.0), 12.0, &want);
+        assert!(super::dash_ranges(1.0, 4.0, 0.0, 5.0, &dots, 1.0).is_empty());
+        // Only a pen with a butt end needs a length to show one.
+        assert_eq!(super::linetype_dot_mm(true, 0.5), 0.5);
+        assert!(super::linetype_dot_mm(false, 0.5) < 0.1);
     }
 
     #[test]
@@ -4951,7 +4986,7 @@ mod tests {
         pattern[0] = 20.0;
         pattern[1] = -20.0;
         // L = 100 holds 2 periods of 50: 0-25, 50-75.
-        let ranges = super::dash_ranges(0.0, 100.0, -100.0, 40.0, &pattern);
+        let ranges = super::dash_ranges(0.0, 100.0, -100.0, 40.0, &pattern, 0.0);
         let expected = [[0.0, 25.0], [50.0, 75.0]];
         assert_eq!(ranges.len(), expected.len(), "{ranges:?}");
         for (range, want) in ranges.iter().zip(expected) {
@@ -4960,14 +4995,14 @@ mod tests {
         }
         // Before the start of the pattern, as on a polyline's first segment:
         // the gap that closes the last period, and the dash ahead of it.
-        assert!(super::dash_ranges(-25.0, 0.0, -100.0, 40.0, &pattern).is_empty());
+        assert!(super::dash_ranges(-25.0, 0.0, -100.0, 40.0, &pattern, 0.0).is_empty());
         assert_eq!(
-            super::dash_ranges(-50.0, -25.0, -100.0, 40.0, &pattern),
+            super::dash_ranges(-50.0, -25.0, -100.0, 40.0, &pattern, 0.0),
             vec![[0.0, 1.0]]
         );
         // Shorter than a period: solid.
         assert_eq!(
-            super::dash_ranges(0.0, 39.0, -39.0, 40.0, &pattern),
+            super::dash_ranges(0.0, 39.0, -39.0, 40.0, &pattern, 0.0),
             vec![[0.0, 1.0]]
         );
     }

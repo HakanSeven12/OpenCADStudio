@@ -264,6 +264,7 @@ fn drawn_spans(wire: &crate::scene::model::wire_model::WireModel) -> Vec<[f32; 2
             total,
             wire.pattern_length(),
             &wire.pattern(),
+            0.0,
         ) {
             let span = [at + range[0] * length, at + range[1] * length];
             match spans.last_mut() {

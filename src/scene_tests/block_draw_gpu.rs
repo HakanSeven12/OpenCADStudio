@@ -189,6 +189,7 @@ fn plotted_dashes(line: &WireModel) -> Vec<[f32; 2]> {
         dashes.run_totals[0],
         line.pattern_length(),
         &line.pattern(),
+        0.0,
     )
     .into_iter()
     .map(|[from, to]| [to_column(a + (b - a) * from), to_column(a + (b - a) * to)])

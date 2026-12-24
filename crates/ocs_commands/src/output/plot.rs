@@ -398,12 +398,7 @@ pub fn wire_curve_spans(wire: &WireModel, view_h: f64) -> Option<Vec<[glam::DVec
             .iter()
             .any(|geom| matches!(geom, TangentGeom::Arc { .. }));
     // A polyline's arcs, apart from its lines and vertices.
-    let arcs = wire.key_vertices.is_empty()
-        && wire.tangent_geoms.len() > 1
-        && wire
-            .tangent_geoms
-            .iter()
-            .all(|geom| matches!(geom, TangentGeom::Arc { .. }));
+    let arcs = wire.key_vertices.is_empty() && wire.tangent_geoms.len() > 1 && arc_runs(wire);
     if !(arc || sampled || polyline || arcs)
         || wire.point_marker.is_some()
         || wire.stub().is_some()
@@ -444,6 +439,131 @@ pub struct BandPath {
     pub start: glam::DVec2,
     pub steps: Vec<(Option<[glam::DVec2; 2]>, glam::DVec2)>,
     pub closed: bool,
+}
+
+/// Whether each pen-up separated run of the wire is an arc, or a single chord
+/// beside one as [`join_bands`] puts them.
+fn arc_runs(wire: &WireModel) -> bool {
+    use crate::scene::model::wire_model::TangentGeom;
+    let geoms = &wire.tangent_geoms;
+    let arcs = geoms.iter().filter(|geom| matches!(geom, TangentGeom::Arc { .. })).count();
+    if arcs == geoms.len() {
+        return arcs > 0;
+    }
+    let mut runs = wire.points.split(|point| !point.iter().all(|v| v.is_finite()));
+    arcs > 0
+        && geoms.iter().all(|geom| match (geom, runs.next()) {
+            (TangentGeom::Arc { .. }, Some(_)) => true,
+            (TangentGeom::Line { .. }, Some(run)) => run.len() == 2,
+            _ => false,
+        })
+        && runs.next().is_none()
+}
+
+/// The wires with the pieces of each wide polyline in one wire. Its arcs and
+/// its straight segments are bands of their own for the screen; stroked apart
+/// they leave a hairline of the background where they meet (#2200 closes the
+/// turns), so [`band_paths`] gets them together.
+pub fn join_bands(wires: &[PlotWire]) -> Vec<std::borrow::Cow<'_, PlotWire>> {
+    use crate::scene::model::wire_model::TangentGeom;
+    use std::borrow::Cow;
+    let plain = |wire: &PlotWire| {
+        wire.world_width > 0.0
+            && wire.pattern_length() <= 0.0
+            && wire.taper_widths.is_empty()
+            && wire.point_marker.is_none()
+            && wire.stub().is_none()
+            && wire.render_instance.is_none()
+            && wire.fill_tris.is_empty()
+            && wire.text_verts.is_empty()
+            && wire.searchable_text.is_empty()
+    };
+    let arcs = |wire: &PlotWire| {
+        !wire.tangent_geoms.is_empty()
+            && wire.tangent_geoms.iter().all(|geom| matches!(geom, TangentGeom::Arc { .. }))
+            && wire.points.split(|point| !point[0].is_finite()).count() == wire.tangent_geoms.len()
+    };
+    let lines = |wire: &PlotWire| {
+        wire.tangent_geoms.iter().all(|geom| matches!(geom, TangentGeom::Line { .. }))
+    };
+    let same_band = |a: &PlotWire, b: &PlotWire| {
+        a.name == b.name
+            && crate::scene::Scene::handle_from_wire_name(&a.name).is_some()
+            && a.block_member() == b.block_member()
+            && a.draw_depth.to_bits() == b.draw_depth.to_bits()
+            && a.world_width.to_bits() == b.world_width.to_bits()
+            && a.line_weight_px.to_bits() == b.line_weight_px.to_bits()
+            && a.color == b.color
+            && a.aci == b.aci
+            && a.plot_visible == b.plot_visible
+            && a.effective_layer_str() == b.effective_layer_str()
+            && match (&a.plot_clip, &b.plot_clip) {
+                (Some(a), Some(b)) => a[..] == b[..],
+                (None, None) => true,
+                _ => false,
+            }
+    };
+    let mut out: Vec<Cow<PlotWire>> = Vec::with_capacity(wires.len());
+    let mut index = 0;
+    while index < wires.len() {
+        let first = &wires[index];
+        let piece = |wire: &PlotWire| plain(wire) && (arcs(wire) || lines(wire));
+        let count = if piece(first) {
+            1 + wires[index + 1..]
+                .iter()
+                .take_while(|wire| same_band(first, wire) && piece(wire))
+                .count()
+        } else {
+            1
+        };
+        let group = &wires[index..index + count];
+        index += count;
+        if count == 1 || !group.iter().any(arcs) {
+            out.extend(group.iter().map(Cow::Borrowed));
+            continue;
+        }
+        let mut points: Vec<[f32; 3]> = Vec::new();
+        let mut low: Vec<[f32; 3]> = Vec::new();
+        let mut geoms = Vec::new();
+        let mut aabb = first.aabb;
+        for wire in group {
+            let residual = |i: usize| wire.points_low.get(i).unwrap_or([0.0; 3]);
+            let mut run = |range: std::ops::Range<usize>| {
+                if !points.is_empty() {
+                    points.push([f32::NAN; 3]);
+                    low.push([0.0; 3]);
+                }
+                points.extend(range.clone().map(|i| wire.points[i]));
+                low.extend(range.map(residual));
+            };
+            if arcs(wire) {
+                run(0..wire.points.len());
+                geoms.extend(wire.tangent_geoms.iter().cloned());
+            } else {
+                for i in 1..wire.points.len() {
+                    let (p1, p2) = (wire.points[i - 1], wire.points[i]);
+                    if p1[0].is_finite() && p2[0].is_finite() {
+                        run(i - 1..i + 1);
+                        geoms.push(TangentGeom::Line { p1, p2 });
+                    }
+                }
+            }
+            aabb = [
+                aabb[0].min(wire.aabb[0]),
+                aabb[1].min(wire.aabb[1]),
+                aabb[2].max(wire.aabb[2]),
+                aabb[3].max(wire.aabb[3]),
+            ];
+        }
+        let mut joined = first.clone();
+        joined.wire.aabb = aabb;
+        joined.wire.points = points.into();
+        joined.wire.points_low = low.into();
+        joined.wire.key_vertices = Vec::new();
+        joined.wire.set_tangent_geoms(geoms);
+        out.push(Cow::Owned(joined));
+    }
+    out
 }
 
 /// The dashes of a wire in world coordinates, cut as the screen lays them out:
@@ -504,17 +624,114 @@ pub fn dash_runs(
     Some(runs)
 }
 
+/// The cosine of a turn too small to see: two bands meeting so are one.
+const SMOOTH: f64 = 1.0 - 1e-5;
+
+impl BandPath {
+    fn at(&self, end: bool) -> glam::DVec2 {
+        self.steps.last().filter(|_| end).map_or(self.start, |last| last.1)
+    }
+
+    /// The direction the path would run on in, past its end or its start.
+    fn leaves(&self, end: bool) -> glam::DVec2 {
+        let n = self.steps.len();
+        let from = match (end, n) {
+            (_, 0) => self.start,
+            (true, 1) => self.steps[0].0.map_or(self.start, |c| c[1]),
+            (true, _) => self.steps[n - 1].0.map_or(self.steps[n - 2].1, |c| c[1]),
+            (false, _) => self.steps[0].0.map_or(self.steps[0].1, |c| c[0]),
+        };
+        (self.at(end) - from).normalize_or_zero()
+    }
+
+    /// Whether the end (or start) of this path and that of `other` draw as one
+    /// where they meet: two lines turn with a mitre, a turn at an arc is
+    /// bevelled by triangles of its own.
+    fn runs_into(&self, end: bool, other: &Self, other_end: bool) -> bool {
+        let line = |path: &Self, end: bool| {
+            let step = if end { path.steps.last() } else { path.steps.first() };
+            step.is_some_and(|step| step.0.is_none())
+        };
+        line(self, end) && line(other, other_end)
+            || self.leaves(end).dot(-other.leaves(other_end)) > SMOOTH
+    }
+
+    fn reversed(self) -> Self {
+        let mut points = vec![self.start];
+        points.extend(self.steps.iter().map(|step| step.1));
+        let steps = (0..self.steps.len())
+            .rev()
+            .map(|i| (self.steps[i].0.map(|[c1, c2]| [c2, c1]), points[i]))
+            .collect();
+        BandPath { start: points[points.len() - 1], steps, closed: self.closed }
+    }
+}
+
+/// The paths with those that run on into each other as one. Where
+/// more than two meet, nothing tells which belong together, so they stay.
+fn link_paths(paths: Vec<BandPath>) -> Vec<BandPath> {
+    // Every path end by its x, so a partner is found among its neighbours.
+    let mut ends: Vec<(glam::DVec2, usize, bool)> = paths
+        .iter()
+        .enumerate()
+        .flat_map(|(i, path)| [false, true].map(|end| (path.at(end), i, end)))
+        .collect();
+    ends.sort_by(|a, b| a.0.x.total_cmp(&b.0.x));
+    let partner = |path: usize, end: bool| {
+        let p = paths[path].at(end);
+        let from = ends.partition_point(|other| other.0.x < p.x - 1e-4);
+        let mut near = ends[from..]
+            .iter()
+            .take_while(|other| other.0.x <= p.x + 1e-4)
+            .filter(|other| other.0.distance(p) <= 1e-4 && (other.1, other.2) != (path, end));
+        let &(_, other, other_end) = near.next()?;
+        (near.next().is_none() && paths[path].runs_into(end, &paths[other], other_end))
+            .then_some((other, other_end))
+    };
+    let links: Vec<[Option<(usize, bool)>; 2]> =
+        (0..paths.len()).map(|i| [partner(i, false), partner(i, true)]).collect();
+    let mut paths: Vec<Option<BandPath>> = paths.into_iter().map(Some).collect();
+    let mut out = Vec::new();
+    // The chains from their free ends first, then the rings.
+    let mut starts: Vec<(usize, bool)> = (0..links.len())
+        .flat_map(|i| [(i, false), (i, true)])
+        .filter(|&(i, end)| links[i][usize::from(end)].is_none())
+        .collect();
+    starts.extend((0..links.len()).map(|i| (i, false)));
+    for (first, entered) in starts {
+        let (mut index, mut entry) = (first, entered);
+        let mut chain: Option<BandPath> = None;
+        while let Some(path) = paths[index].take() {
+            let path = if entry { path.reversed() } else { path };
+            match &mut chain {
+                Some(chain) => chain.steps.extend(path.steps),
+                None => chain = Some(path),
+            }
+            let Some(next) = links[index][usize::from(!entry)] else {
+                break;
+            };
+            (index, entry) = next;
+        }
+        out.extend(chain);
+    }
+    out
+}
+
 /// The centre lines of a wide polyline's constant band. Its pieces arrive pen-up
 /// separated; where one starts on the end of the one before, or the last one
-/// ends on the first one's start, they are one path. Arcs are their curves.
+/// ends on the first one's start, they are one path. Arcs are their curves, and
+/// a path running on smoothly into another one, whichever way that one is
+/// drawn, takes it in.
 pub fn band_paths(wire: &WireModel, view_h: f64) -> Vec<BandPath> {
     use glam::DVec2;
     // Without vertices nothing tells a curve's chords from a polyline's edges.
-    let arcs = !wire.tangent_geoms.is_empty()
+    let arcs = arc_runs(wire);
+    // A turn between a line and an arc is bevelled, by triangles of its own.
+    let bevelled = arcs
         && wire
             .tangent_geoms
             .iter()
-            .all(|geom| matches!(geom, crate::scene::model::wire_model::TangentGeom::Arc { .. }));
+            .any(|geom| matches!(geom, crate::scene::model::wire_model::TangentGeom::Line { .. }));
     let spans = (!wire.key_vertices.is_empty() || wire.tangent_geoms.len() == 1 || arcs)
         .then(|| wire_curve_spans(wire, view_h))
         .flatten();
@@ -537,15 +754,20 @@ pub fn band_paths(wire: &WireModel, view_h: f64) -> Vec<BandPath> {
         }
         let bend = |c: DVec2| (c - p).perp_dot(q - p).abs() / (q - p).length_squared();
         let controls = (bend(c1).max(bend(c2)) > 1e-9).then_some([c1, c2]);
+        let piece = BandPath { start: p, steps: vec![(controls, q)], closed: false };
         match paths.last_mut() {
-            Some(path) if path.steps.last().is_some_and(|last| meet(last.1, p)) => {
-                path.steps.push((controls, q));
+            Some(path)
+                if meet(path.at(true), p) && (!bevelled || path.runs_into(true, &piece, false)) =>
+            {
+                path.steps.extend(piece.steps);
             }
-            _ => paths.push(BandPath { start: p, steps: vec![(controls, q)], closed: false }),
+            _ => paths.push(piece),
         }
     }
     let end = |path: &BandPath| path.steps.last().map_or(path.start, |last| last.1);
-    if paths.len() > 1 && meet(end(&paths[paths.len() - 1]), paths[0].start) {
+    if bevelled {
+        paths = link_paths(paths);
+    } else if paths.len() > 1 && meet(end(&paths[paths.len() - 1]), paths[0].start) {
         if let Some(mut tail) = paths.pop() {
             tail.steps.append(&mut paths[0].steps);
             paths[0].start = tail.start;
@@ -553,7 +775,9 @@ pub fn band_paths(wire: &WireModel, view_h: f64) -> Vec<BandPath> {
         }
     }
     for path in &mut paths {
-        path.closed = path.steps.len() > 1 && meet(end(path), path.start);
+        path.closed = path.steps.len() > 1
+            && meet(end(path), path.start)
+            && (!bevelled || path.runs_into(true, path, false));
         if path.closed {
             // A straight step back is the closing edge itself.
             if path.steps.len() > 2 && path.steps.last().is_some_and(|last| last.0.is_none()) {
@@ -1193,6 +1417,79 @@ mod tests {
         let paths = super::band_paths(&wire, 1.0);
         assert_eq!(paths.iter().map(|path| path.steps.len()).collect::<Vec<_>>(), [2, 1]);
         assert!(paths.iter().flat_map(|path| &path.steps).all(|step| step.0.is_some()));
+    }
+
+    /// The wires a wide polyline reaches the plot as, from the drawing.
+    fn polyline_wires(vertices: &[([f64; 2], f64)], closed: bool) -> Vec<super::PlotWire> {
+        use document::{entities::LwVertex, types::Vector2, EntityType, LwPolyline};
+        let mut document = document::Document::new();
+        let mut pline = LwPolyline::new();
+        pline.constant_width = 2.0;
+        pline.is_closed = closed;
+        for &([x, y], bulge) in vertices {
+            let mut vertex = LwVertex::new(Vector2::new(x, y));
+            vertex.bulge = bulge;
+            pline.vertices.push(vertex);
+        }
+        document.add_entity(EntityType::LwPolyline(pline)).expect("the polyline is added");
+        let mut scene = crate::scene::Scene::new();
+        scene.session.document = document;
+        scene
+            .entity_wires()
+            .iter()
+            .map(|wire| super::PlotWire { wire: wire.clone(), draw_depth: 0.0 })
+            .collect()
+    }
+
+    /// The straight sides and the arcs of a wide slot are wires of their own;
+    /// stroked apart, they leave a hairline where they meet.
+    #[test]
+    fn a_wide_slot_is_one_closed_path() {
+        for bulge in [1.0, -1.0] {
+            let y = 10.0 * bulge;
+            let slot = [([0.0, 0.0], 0.0), ([40.0, 0.0], bulge), ([40.0, y], 0.0), ([0.0, y], bulge)];
+            let wires = polyline_wires(&slot, true);
+            assert!(wires.len() > 1, "the screen draws its lines and arcs apart");
+            let joined = super::join_bands(&wires);
+            assert_eq!(joined.len(), 1);
+            let paths = super::band_paths(&joined[0], 1000.0);
+            assert_eq!(paths.len(), 1);
+            assert!(paths[0].closed);
+            let curves = paths[0].steps.iter().filter(|step| step.0.is_some()).count();
+            assert_eq!(curves, 4, "each half turn is two curves");
+        }
+    }
+
+    /// A turn at an arc keeps the bevel the screen draws, one between two lines
+    /// its mitre, the closing one too.
+    #[test]
+    fn only_smooth_joints_of_arcs_are_joined() {
+        // Up, along, a half disc bulging right off a line going right, back.
+        let shape = [([0.0, 0.0], 0.0), ([0.0, 20.0], 0.0), ([30.0, 20.0], -1.0), ([30.0, 0.0], 0.0)];
+        let wires = polyline_wires(&shape, true);
+        let joined = super::join_bands(&wires);
+        let paths = super::band_paths(&joined[0], 1000.0);
+        // The half disc leaves the lines smoothly here: one path, all closed.
+        assert_eq!((paths.len(), paths[0].closed), (1, true));
+
+        let notched = [([0.0, 0.0], 0.0), ([0.0, 20.0], 0.0), ([30.0, 20.0], -0.4), ([30.0, 0.0], 0.0)];
+        let wires = polyline_wires(&notched, true);
+        let joined = super::join_bands(&wires);
+        let paths = super::band_paths(&joined[0], 1000.0);
+        assert_eq!(paths.len(), 2, "the arc, and the three lines");
+        assert!(paths.iter().all(|path| !path.closed));
+        assert!(paths.iter().any(|path| path.steps.len() == 3 && path.steps.iter().all(|s| s.0.is_none())));
+    }
+
+    #[test]
+    fn bands_of_other_entities_stay_apart() {
+        let slot = [([0.0, 0.0], 0.0), ([40.0, 0.0], 1.0), ([40.0, 10.0], 0.0), ([0.0, 10.0], 1.0)];
+        let mut wires = polyline_wires(&slot, true);
+        let count = wires.len();
+        for (index, wire) in wires.iter_mut().enumerate() {
+            wire.wire.color[0] = index as f32 / 8.0;
+        }
+        assert_eq!(super::join_bands(&wires).len(), count);
     }
 
     #[test]

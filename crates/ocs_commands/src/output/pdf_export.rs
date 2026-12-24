@@ -1964,7 +1964,8 @@ fn append_pdf_page(
         let mut draw_items =
             Vec::with_capacity(wires.len() * 2 + hatches.len() + wipeouts.len() + images.len());
         let mut sequence = 0usize;
-        for wire in wires {
+        let joined = crate::output::plot::join_bands(wires);
+        for wire in joined.iter().map(|wire| &**wire) {
             if !wire.fill_tris.is_empty() {
                 draw_items.push((wire.draw_depth, 0u8, sequence, DrawItem::WireFill(wire)));
                 sequence += 1;

@@ -548,6 +548,17 @@ impl Default for CommandLine {
     }
 }
 
+/// The drawing object a history entry tells about (a `LIST` result), bound to
+/// the document it was read from: a closed tab, or a tab whose document was
+/// replaced, no longer matches.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HistoryObject {
+    pub tab: u64,
+    pub generation: u64,
+    pub layout: String,
+    pub handle: document::Handle,
+}
+
 #[derive(Clone, Debug)]
 pub struct HistoryEntry {
     pub kind: EntryKind,
@@ -560,6 +571,8 @@ pub struct HistoryEntry {
     /// while the user is still working on that step. When the step
     /// completes the pin is cleared and the normal cooldown resumes.
     pub pinned: bool,
+    /// The object the entry leads to, for a `LIST` result.
+    pub object: Option<HistoryObject>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -842,6 +855,28 @@ impl CommandLine {
     pub fn push_output(&mut self, msg: &str) {
         self.push(EntryKind::Output, msg.to_string());
     }
+    /// A result that tells about `object`: the history can show it in the drawing.
+    pub fn push_object(&mut self, msg: &str, object: HistoryObject) {
+        if self.quiet_replay > 0 {
+            return;
+        }
+        self.push(EntryKind::Output, msg.to_string());
+        if let Some(entry) = self.history.last_mut() {
+            entry.object = Some(object);
+        }
+    }
+    /// The object told about on `line` of the whole log.
+    pub fn object_at_line(&self, line: usize) -> Option<&HistoryObject> {
+        let mut end = 0;
+        self.history
+            .iter()
+            .find(|entry| {
+                end += entry.text.split('\n').count();
+                line < end
+            })?
+            .object
+            .as_ref()
+    }
     /// One row of a space-aligned listing (`?` tables); see [`EntryKind::Table`].
     pub fn push_table(&mut self, row: &str) {
         self.push(EntryKind::Table, row.to_string());
@@ -912,6 +947,7 @@ impl CommandLine {
             text,
             created_at: Instant::now(),
             pinned: false,
+            object: None,
         });
         if self.history.len() > MAX_HISTORY {
             self.history.remove(0);
@@ -1688,7 +1724,14 @@ impl CommandLine {
         ))
         .style(kit::scroll_style)
         .anchor_bottom();
+        let object = self.object_at_line(history_content.cursor().position.line);
         let tools = kit::toolbar(vec![
+            kit::tool_button(
+                kit::tool_icon(crate::ui::icons::zoom_icon()),
+                t!("Zoom Object").into_owned(),
+                object.map(|o| Message::CommandHistory(CommandHistoryMsg::ShowObject(o.clone()))),
+                false,
+            ),
             kit::tool_button(
                 kit::tool_icon(crate::ui::icons::COPY),
                 t!("Copy").into_owned(),
@@ -2051,6 +2094,18 @@ impl CommandLine {
                     // line rather than being squeezed until its text spills
                     // out of its border.
                     col.push(container(r.wrap().vertical_spacing(BUTTON_GAP)).padding(LINE_PAD))
+                } else if let Some(object) = &entry.object {
+                    // A LIST result: the button beside it lights the object
+                    // under the pointer and zooms to it on a click.
+                    let go = button(crate::ui::icons::themed(crate::ui::icons::zoom_icon(), 11.0))
+                        .on_press(Message::CommandHistory(CommandHistoryMsg::ShowObject(object.clone())))
+                        .style(header_btn_style)
+                        .padding(0);
+                    let go = iced::widget::mouse_area(go)
+                        .on_enter(Message::CommandHistory(CommandHistoryMsg::LightObject(Some(object.clone()))))
+                        .on_exit(Message::CommandHistory(CommandHistoryMsg::LightObject(None)));
+                    let line = row![go, entry_text(entry.text.clone())].spacing(ITEM_GAP);
+                    col.push(container(line).padding(LINE_PAD))
                 } else {
                     col.push(container(entry_text(entry.text.clone())).padding(LINE_PAD))
                 }
@@ -2392,6 +2447,21 @@ impl CommandLine {
             .on_press(Message::CommandHistory(CommandHistoryMsg::Clear))
             .style(header_btn_style)
             .padding(BUTTON_PAD);
+            // The object of the LIST result the caret stands in.
+            let object = self.object_at_line(history_content.cursor().position.line);
+            let object_btn = button(
+                row![
+                    crate::ui::icons::themed(crate::ui::icons::zoom_icon(), 11.0),
+                    text(t!("Zoom Object")).size(ui_text::UI),
+                ]
+                .spacing(km::TOOL_GAP)
+                .align_y(iced::Center),
+            )
+            .on_press_maybe(
+                object.map(|o| Message::CommandHistory(CommandHistoryMsg::ShowObject(o.clone()))),
+            )
+            .style(header_btn_style)
+            .padding(BUTTON_PAD);
             // Collapses the console back to the single input line (#1094).
             let collapse_btn = button(crate::ui::icons::themed_arrow_down(11.0))
                 .on_press(Message::CommandHistory(CommandHistoryMsg::Toggle))
@@ -2400,6 +2470,7 @@ impl CommandLine {
             let header = container(
                 row![
                     Space::new().width(Length::Fill),
+                    object_btn,
                     copy_btn,
                     clear_btn,
                     collapse_btn
@@ -3006,6 +3077,10 @@ pub enum CommandHistoryMsg {
     Edit(iced::widget::text_editor::Action),
     /// The pointer entered (true) or left the command line's overlay history.
     Hover(bool),
+    /// Light the object of a LIST result in the drawing, or none.
+    LightObject(Option<HistoryObject>),
+    /// Zoom to the object of a LIST result.
+    ShowObject(HistoryObject),
 }
 
 #[cfg(test)]

@@ -173,6 +173,8 @@ mod import_command_tests;
 #[cfg(test)]
 mod helix_typed_values_tests;
 #[cfg(test)]
+mod list_history_tests;
+#[cfg(test)]
 mod mtext_follows_style_tests;
 #[cfg(test)]
 mod mtext_import_tests;
@@ -1957,6 +1959,8 @@ pub(crate) struct CommandLineUi {
     /// the log can be drag-selected across lines and copied (issue #232).
     /// Rebuilt from the history each time the dropdown is opened.
     history_content: iced::widget::text_editor::Content,
+    /// The object of a LIST result lit in the drawing from the history.
+    lit_history_object: Option<document::Handle>,
 }
 
 
@@ -3626,6 +3630,7 @@ impl OpenCADStudio {
                 command_text_color_input: String::new(),
                 command_mtext_input: false,
                 history_content: iced::widget::text_editor::Content::new(),
+                lit_history_object: None,
             },
             mtext_ui: MtextUi {
                 mtext_dialog: None,

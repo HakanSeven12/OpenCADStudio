@@ -2231,10 +2231,12 @@ impl WireModel {
             .sum()
     }
 
-    /// Plot output: a lone circle, arc or ellipse drawn as one unbroken run
-    /// takes its points again from its geometry, fine enough that a large
-    /// radius stays round on paper. The display set keeps few points for such
-    /// curves, since the GPU draws them analytically.
+    /// Plot output: a circle, arc or ellipse drawn as one unbroken run, and
+    /// each of a polyline's arcs (one pen-up separated run per arc), takes its
+    /// points again from its geometry, fine enough that a large radius stays
+    /// round on paper; a tapered arc's widths follow its points. The display
+    /// set keeps few points for such curves, since the GPU draws them
+    /// analytically.
     ///
     /// The chord tolerance is relative (sagitta ≤ 2e-5 of the radius), so a
     /// large radius stays round. `max_sagitta`, in the wire's own units, is
@@ -2245,20 +2247,97 @@ impl WireModel {
     /// 0.1 m circle drawn 0.08 mm wide (100 000 of them made a 950 MB page).
     pub fn resample_plot_curve(&mut self, max_sagitta: Option<f64>) {
         use glam::DVec3;
-        const MAX_POINTS: usize = 16384;
-        if self.tangent_geoms.len() != 1
+        if self.tangent_geoms.is_empty()
             || self.points.len() < 2
-            || self.world_width > 0.0
             || self.point_marker.is_some()
             || !self.pattern_stations.is_empty()
-            || !self.taper_widths.is_empty()
-            || self.points.iter().flatten().any(|v| !v.is_finite())
+            || !(self.taper_widths.is_empty() || self.taper_widths.len() == self.points.len())
+            || matches!(self.dash_closure, DashClosure::Polyline { .. })
         {
             return;
         }
+        let pen_up = |p: &[f32; 3]| p.iter().any(|v| !v.is_finite());
+        let count = self.tangent_geoms.len();
+        if self.points.split(pen_up).count() != count {
+            return;
+        }
+        let runs: Vec<Option<Vec<DVec3>>> = {
+            let mut start = 0;
+            self.points
+                .split(pen_up)
+                .zip(self.tangent_geoms.iter())
+                .map(|(run, geom)| {
+                    let range = start..start + run.len();
+                    start = range.end + 1;
+                    self.resampled_run(range, geom, max_sagitta)
+                })
+                .collect()
+        };
+        if runs.iter().all(Option::is_none) {
+            return;
+        }
+        let tapered = !self.taper_widths.is_empty();
+        let mut points = Vec::new();
+        let mut low = Vec::new();
+        let mut widths = Vec::new();
+        let mut start = 0;
+        for run in runs {
+            let len = self.points[start..].iter().take_while(|p| !pen_up(p)).count();
+            let range = start..start + len;
+            if start > 0 {
+                points.push([f32::NAN; 3]);
+                low.push([0.0; 3]);
+                widths.push(0.0);
+            }
+            match run {
+                Some(run) => {
+                    if tapered {
+                        let (from, to) =
+                            (self.taper_widths[range.start], self.taper_widths[range.end - 1]);
+                        let last = (run.len() - 1) as f32;
+                        widths.extend((0..run.len()).map(|k| from + (to - from) * k as f32 / last));
+                    }
+                    for p in run {
+                        let high = p.as_vec3();
+                        points.push(high.to_array());
+                        low.push((p - high.as_dvec3()).as_vec3().to_array());
+                    }
+                }
+                None => {
+                    if tapered {
+                        widths.extend_from_slice(&self.taper_widths[range.clone()]);
+                    }
+                    for index in range.clone() {
+                        points.push(self.points[index]);
+                        low.push(self.points_low.get(index).unwrap_or([0.0; 3]));
+                    }
+                }
+            }
+            start = range.end + 1;
+        }
+        self.points = points.into();
+        self.points_low = low.into();
+        if tapered {
+            self.taper_widths = widths;
+        }
+    }
+
+    /// The points of one run of [`Self::resample_plot_curve`] taken again from
+    /// its curve, or `None` when the run stays as it is.
+    fn resampled_run(
+        &self,
+        run: std::ops::Range<usize>,
+        geom: &TangentGeom,
+        max_sagitta: Option<f64>,
+    ) -> Option<Vec<glam::DVec3>> {
+        use glam::DVec3;
+        const MAX_POINTS: usize = 16384;
+        if run.len() < 2 {
+            return None;
+        }
         let v = |a: [f64; 3]| DVec3::from_array(a);
         // (centre, x axis, y axis, start, end), each axis carrying its radius.
-        let (c, ax, ay, t0, t1) = match self.tangent_geoms[0] {
+        let (c, ax, ay, t0, t1) = match *geom {
             TangentGeom::Circle { center, radius } => (
                 DVec3::new(center[0] as f64, center[1] as f64, center[2] as f64),
                 DVec3::X * radius as f64,
@@ -2319,15 +2398,16 @@ impl WireModel {
                     },
                 )
             }
-            TangentGeom::Line { .. } => return,
+            TangentGeom::Line { .. } => return None,
         };
         let size = ax.length().max(ay.length());
         if !(size.is_finite() && size > 0.0 && (t1 - t0).is_finite()) {
-            return;
+            return None;
         }
         let at = |t: f64| c + ax * t.cos() + ay * t.sin();
-        let last = self.points.len() - 1;
-        let (first_pt, last_pt) = (self.point_world(0, 1.0), self.point_world(last, 1.0));
+        let last = run.len() - 1;
+        let (first_pt, last_pt) =
+            (self.point_world(run.start, 1.0), self.point_world(run.end - 1, 1.0));
         let close = |a: DVec3, b: DVec3| a.distance(b) <= size * 1e-4 + 1e-9;
         // The run must be this curve, in either direction.
         let reversed = if close(first_pt, at(t0)) && close(last_pt, at(t1)) {
@@ -2335,26 +2415,23 @@ impl WireModel {
         } else if close(first_pt, at(t1)) && close(last_pt, at(t0)) {
             true
         } else {
-            return;
+            return None;
         };
         let n =
             (((t1 - t0) / plot_curve_step(size, max_sagitta)).ceil() as usize).clamp(1, MAX_POINTS);
         // Without a plot tolerance the display points are only ever refined;
         // with one the curve also sheds the points the paper cannot show.
         if n == last || (n < last && max_sagitta.is_none()) {
-            return;
+            return None;
         }
-        let mut points = Vec::with_capacity(n + 1);
-        let mut low = Vec::with_capacity(n + 1);
-        for k in 0..=n {
-            let k = if reversed { n - k } else { k };
-            let p = at(t0 + (t1 - t0) * k as f64 / n as f64);
-            let high = p.as_vec3();
-            points.push(high.to_array());
-            low.push((p - high.as_dvec3()).as_vec3().to_array());
-        }
-        self.points = points.into();
-        self.points_low = low.into();
+        Some(
+            (0..=n)
+                .map(|k| {
+                    let k = if reversed { n - k } else { k };
+                    at(t0 + (t1 - t0) * k as f64 / n as f64)
+                })
+                .collect(),
+        )
     }
 
     pub fn point_world(&self, index: usize, view_height: f64) -> glam::DVec3 {
@@ -2795,6 +2872,51 @@ mod tests {
         let mut wire = plotted_circle(0.1, 600);
         wire.resample_plot_curve(None);
         assert_eq!(wire.points.len(), 601);
+    }
+
+    #[test]
+    fn each_arc_of_a_polyline_is_plotted_fine_and_keeps_its_taper() {
+        use std::f64::consts::PI;
+        // Two arcs of 16 chords with a pen-up between them, as a polyline's
+        // arcs reach the plot.
+        let arc = |x: f64| TangentGeom::Arc {
+            center: [x, 0.0, 0.0],
+            axis_x: [1.0, 0.0, 0.0],
+            axis_y: [0.0, 1.0, 0.0],
+            radius: 40.0,
+            start_angle: 0.0,
+            end_angle: PI,
+        };
+        let run = |x: f64| {
+            (0..=16).map(move |i| {
+                let t = PI * i as f64 / 16.0;
+                [(x + 40.0 * t.cos()) as f32, (40.0 * t.sin()) as f32, 0.0]
+            })
+        };
+        let points: Vec<[f32; 3]> =
+            run(0.0).chain([[f32::NAN; 3]]).chain(run(500.0)).collect();
+        let mut wire = WireModel::default();
+        wire.taper_widths = (0..points.len()).map(|i| (i % 17) as f32 / 16.0).collect();
+        wire.taper_widths[17] = 0.0;
+        for i in 0..=16 {
+            wire.taper_widths[18 + i] = 5.0 - i as f32 / 4.0;
+        }
+        wire.points_low = vec![[0.0; 3]; points.len()].into();
+        wire.points = points.into();
+        wire.set_tangent_geoms(vec![arc(0.0), arc(500.0)]);
+        wire.world_width = 5.0;
+        wire.resample_plot_curve(None);
+        let runs: Vec<_> = wire.points.split(|p| p[0].is_nan()).collect();
+        assert_eq!(runs.len(), 2);
+        assert!(runs.iter().all(|run| run.len() > 200), "{}", runs[0].len());
+        assert_eq!(wire.taper_widths.len(), wire.points.len());
+        assert_eq!(wire.points_low.len(), wire.points.len());
+        let second = runs[0].len() + 1;
+        assert_eq!((wire.taper_widths[0], wire.taper_widths[second - 2]), (0.0, 1.0));
+        assert_eq!(wire.taper_widths[second], 5.0);
+        assert_eq!(wire.taper_widths.last(), Some(&1.0));
+        let p = wire.point_world(second, 1.0);
+        assert!(p.distance(glam::DVec3::new(540.0, 0.0, 0.0)) < 1e-6);
     }
 
     #[test]

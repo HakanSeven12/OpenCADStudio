@@ -11,7 +11,7 @@ related: CREATECORRIDOR, EDITPROFILEGEOMETRY, EDITALIGNMENTGEOMETRY
 - The result is drawn at once and is not an undo step. Saving the drawing writes it into the file, with the surfaces the corridor makes, so the corridor opens built. A corridor whose rebuild leaves something out (see below) is saved as it was.
 - A corridor that is drawn follows edits of its alignments, profiles, assemblies and targets by itself; the edit and the corridor are one undo step. If it cannot follow one, the command line says so and it keeps the sections the drawing holds.
 - The corridor's surfaces are worked out with it and follow it: commands that read surfaces, such as SECTIONVOLUMES, CORRIDOREXTRACTSURFACES and QUICKPROFILE, read them as they are now, and a surface the drawing has an object for is drawn again.
-- A corridor surface covers only the strips between one section and the next. Where two regions or links leave a gap, it stays open; Civil 3D can fill it when the surface has no boundary.
+- A corridor surface covers only the strips between one section and the next. Where two regions or links leave a gap, it stays open; the program that made the drawing can fill it when the surface has no boundary.
 - A surface with a boundary along feature lines, or with an edit OpenCAD Studio does not carry out, keeps the triangles the drawing holds, and the command line names it.
 - Sections are placed at the region's frequencies, counted from station 0, at both ends of each region, and at the geometry points its settings ask for.
 - Superelevation: a lane set to follow one of the alignment's cross slopes takes it, straight between critical stations; a pavement course with a slope of its own keeps it.

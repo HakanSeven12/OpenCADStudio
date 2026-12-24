@@ -9,7 +9,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, OnceLock};
 
-use document::classes::arch::ArchEntityData;
+use document::classes::ToolsetEntity;
 use document::classes::civil::{self as c3d, CorridorBoundary, CorridorDefinition, CorridorSurfaceDefinition, TinSurface};
 use ocs_corridor::{Baseline, Section};
 use ocs_tin::definition::{TinBoundaryType, TinBreaklineType, TinCrossingElevation, TinDefinition, TinLines, TinOperation};
@@ -31,7 +31,7 @@ const EXTENTS: u32 = 0x8000_0002;
 /// surface's name, its link codes and its feature line codes, then per
 /// surface with boundaries its name and each boundary's name and
 /// description.
-pub(super) fn name_surfaces(data: &ArchEntityData, found: &mut CorridorDefinition) {
+pub(super) fn name_surfaces(data: &ToolsetEntity, found: &mut CorridorDefinition) {
     if found.surfaces.iter().all(|s| !s.name.is_empty()) {
         return;
     }

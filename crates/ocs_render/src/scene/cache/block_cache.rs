@@ -368,7 +368,9 @@ pub struct BlockMetrics {
 
 #[derive(Clone, Debug)]
 pub struct BlockDefn {
-    pub subs: Vec<LocalSub>,
+    /// Local members are immutable once built. Recomputing a parent's
+    /// metrics after a layer toggle must not copy all its wires and inserts.
+    pub subs: Arc<Vec<LocalSub>>,
     pub metrics: BlockMetrics,
     /// Point cost when this whole subtree is safe and cheap to fold into its
     /// parent's batches. `None` keeps the regular instanced expansion path.
@@ -396,7 +398,7 @@ pub struct BlockDefn {
 impl Default for BlockDefn {
     fn default() -> Self {
         Self {
-            subs: Vec::new(),
+            subs: Arc::default(),
             metrics: BlockMetrics::default(),
             inline_point_cost: None,
             child_count: 0,
@@ -433,8 +435,97 @@ impl Default for BlockCache {
     }
 }
 
-#[cfg(any(test, feature = "test-hooks"))]
 impl BlockCache {
+    /// Estimate the extra storage of keeping this version alongside its
+    /// replacement. Unchanged definitions (including their prototypes) are
+    /// shared. Stop as soon as the optional cache exceeds its budget.
+    pub(in crate::scene) fn retained_bytes_over(&self, next: &Self, budget: usize) -> usize {
+        fn heap<T>(items: &Vec<T>) -> usize {
+            items.capacity() * std::mem::size_of::<T>()
+        }
+        fn wire_heap(w: &LocalWire) -> usize {
+            let path = match &w.complex_walk {
+                ComplexWalk::Path(points, _, widths) => {
+                    heap(points) + widths.as_ref().map_or(0, |v| heap(v))
+                }
+                _ => 0,
+            };
+            let details = w.details.as_ref().map_or(0, |d| {
+                std::mem::size_of::<LocalWireDetails>()
+                    + heap(&d.text_verts)
+                    + heap(&d.text_by_layer)
+                    + heap(&d.searchable_text)
+                    + d.searchable_text
+                        .iter()
+                        .map(|r| r.text.capacity() + r.font.capacity())
+                        .sum::<usize>()
+                    + heap(&d.fill_tris)
+                    + heap(&d.fill_tris_low)
+                    + heap(&d.pick_tris)
+                    + heap(&d.pick_tris_low)
+            });
+            path + details
+                + w.point_marker.as_deref().map_or(0, std::mem::size_of_val)
+                + heap(&w.points)
+                + heap(&w.points_low)
+                + heap(&w.key_vertices)
+                + heap(&w.snap_pts)
+                + heap(&w.tangent_geoms)
+                + heap(&w.pattern_stations)
+                + heap(&w.taper_widths)
+                + w.source_layer.len()
+        }
+        let mut bytes = (self.defns.capacity() + self.defns_upper.capacity())
+            * std::mem::size_of::<(String, Arc<BlockDefn>)>();
+        for (name, defn) in &self.defns {
+            bytes += 2 * name.capacity();
+            if bytes > budget {
+                break;
+            }
+            let replacement = next.defns.get(name);
+            if replacement.is_some_and(|new| Arc::ptr_eq(new, defn)) {
+                continue;
+            }
+            bytes += std::mem::size_of::<BlockDefn>() + 2 * std::mem::size_of::<usize>();
+            // A parent whose child changed has its own bounds and prototypes,
+            // but both caches can still use the same local geometry.
+            if !replacement.is_some_and(|new| Arc::ptr_eq(&new.subs, &defn.subs)) {
+                bytes += std::mem::size_of::<Vec<LocalSub>>()
+                    + 2 * std::mem::size_of::<usize>()
+                    + heap(&defn.subs);
+                for sub in defn.subs.iter() {
+                    if bytes > budget {
+                        return bytes;
+                    }
+                    bytes += match sub {
+                        LocalSub::Wire(w) => wire_heap(w),
+                        LocalSub::Nested(r) => {
+                            r.block_name.capacity()
+                                + r.source_layer.len()
+                                + heap(&r.instance_offsets)
+                                + r.clip_poly.as_ref().map_or(0, heap)
+                                + heap(&r.attachments)
+                                + r.attachments.iter().map(wire_heap).sum::<usize>()
+                        }
+                    };
+                }
+            }
+            if defn.is_prototype {
+                let Ok(entries) = defn.prototypes.entries.try_read() else {
+                    return usize::MAX;
+                };
+                for entry in entries.values().flatten() {
+                    match &entry.state {
+                        PrototypeState::Ready(expansion) => bytes += expansion.estimated_bytes(),
+                        PrototypeState::InFlight(_) => return usize::MAX,
+                    }
+                }
+            }
+        }
+        bytes
+    }
+
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn defn_ptr(&self, name: &str) -> Option<usize> {
         self.defns.get(name).map(|arc| Arc::as_ptr(arc) as usize)
     }
@@ -995,10 +1086,21 @@ impl BlockCache {
                 removed.push(name);
             }
         }
+        // A shared layer can touch thousands of definitions. Checking every
+        // changed name against the whole rebuild list made this quadratic.
+        // Keep the spelling used by the cache, including on mixed-case edits.
+        let mut seen = (changed.len() > 8).then(|| {
+            rebuilt
+                .iter()
+                .map(|name| name.to_ascii_uppercase())
+                .collect::<HashSet<_>>()
+        });
         for name in changed {
-            if !rebuilt.iter().any(|r| r.eq_ignore_ascii_case(name))
-                && doc.block_records.get(name).is_some()
-            {
+            let missing = match &mut seen {
+                Some(seen) => seen.insert(name.to_ascii_uppercase()),
+                None => !rebuilt.iter().any(|r| r.eq_ignore_ascii_case(name)),
+            };
+            if missing && doc.block_records.get(name).is_some() {
                 rebuilt.push(name.clone());
             }
         }
@@ -1038,7 +1140,7 @@ impl BlockCache {
             let mut parents: HashMap<&str, Vec<&str>> = HashMap::default();
             for (name, defn) in &cache.defns {
                 if defn.has_nested {
-                    for sub in &defn.subs {
+                    for sub in defn.subs.iter() {
                         if let LocalSub::Nested(reference) = sub {
                             parents
                                 .entry(reference.block_name.as_str())
@@ -1155,7 +1257,8 @@ impl BlockCache {
             .collect();
         for (name, metrics, inline_point_cost) in resolved {
             if let Some(defn_arc) = self.defns.get_mut(name) {
-                // Unshared while the cache is being built: no deep copy.
+                // An unchanged parent can still be in the old cache. Its
+                // clone shares members but starts with fresh prototypes.
                 let defn = Arc::make_mut(defn_arc);
                 defn.metrics = metrics;
                 defn.inline_point_cost = inline_point_cost;
@@ -1177,11 +1280,16 @@ impl BlockCache {
             return None;
         }
         let defn = self.defns.get(block_name)?;
+        // A leaf already counted its wires when it was built. Many dimension
+        // pictures can refer to the same leaf after a layer toggle.
+        if !defn.has_nested && !defn.subs.is_empty() {
+            return defn.inline_point_cost;
+        }
         visited.push(block_name.to_string());
         let result = (|| {
             let mut cost = 0usize;
             let mut nested_costs = HashMap::<&str, usize>::default();
-            for sub in &defn.subs {
+            for sub in defn.subs.iter() {
                 let sub_cost = match sub {
                     LocalSub::Wire(wire) => inline_wire_point_cost(wire)?,
                     LocalSub::Nested(nested)
@@ -1220,10 +1328,13 @@ impl BlockCache {
         let Some(defn) = self.defns.get(block_name) else {
             return BlockMetrics::default();
         };
+        if !defn.has_nested {
+            return defn.metrics;
+        }
         visited.push(block_name.to_string());
         let mut metrics = BlockMetrics::default();
         let mut nested_metrics = HashMap::<&str, BlockMetrics>::default();
-        for sub in &defn.subs {
+        for sub in defn.subs.iter() {
             match sub {
                 LocalSub::Wire(wire) => {
                     metrics.aabb_local = aabb_union(metrics.aabb_local, wire.aabb_local);
@@ -1594,7 +1705,7 @@ fn build_defn_from_record(
     }
 
     BlockDefn {
-        subs,
+        subs: Arc::new(subs),
         metrics: if has_nested {
             BlockMetrics::default()
         } else {

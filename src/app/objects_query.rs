@@ -2,7 +2,7 @@
 //! over the Civil 3D dictionary families the codec decodes cleanly.
 //!
 //! Both ops answer from the already-decoded dictionary objects
-//! (`ArchObject`) without touching the document, the way the civil query
+//! (`ToolsetObject`) without touching the document, the way the civil query
 //! ops answer from decoded civil records. The families are the
 //! dictionary-resident AECC classes with clean typed decoders at the
 //! current acadrust pin: point groups (name, membership, query, draw
@@ -102,14 +102,12 @@ fn known_classes() -> Vec<String> {
 fn arch_objects<'a>(
     document: &'a Document,
     class: &str,
-) -> Vec<&'a document::classes::arch::ArchObject> {
+) -> Vec<&'a document::classes::ToolsetObject> {
     let mut out: Vec<_> = document
         .objects
         .values()
-        .filter_map(|o| match o {
-            ObjectType::Arch(a) if a.dxf_name == class => Some(a),
-            _ => None,
-        })
+        .filter_map(|o| o.toolset_record().map(|(_, a)| a))
+        .filter(|a| a.dxf_name == class)
         .collect();
     out.sort_by_key(|a| a.handle.value());
     out
@@ -124,7 +122,7 @@ fn err(msg: impl std::fmt::Display) -> Value {
 /// text for the criteria-set records (the wrapper stores its name past an
 /// empty head text), the first text for the other styles and criteria —
 /// the text the application writes the record's name as.
-fn object_name(object: &document::classes::arch::ArchObject) -> Option<String> {
+fn object_name(object: &document::classes::ToolsetObject) -> Option<String> {
     let strings = &object.decode().strings;
     match object.dxf_name.as_str() {
         "AECC_POINT_PG" => {
@@ -159,7 +157,7 @@ fn optional_handle(handle: u64) -> Value {
 /// of another class. Gated out of the web build with the reads.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn point_group_civil_value(
-    object: &document::classes::arch::ArchObject,
+    object: &document::classes::ToolsetObject,
     path: &str,
 ) -> Value {
     if object.dxf_name != "AECC_POINT_PG" {
@@ -228,7 +226,7 @@ pub(crate) fn list_objects(document: &Document, req: &Value) -> Value {
         Resolved::Family(id) => FAMILIES.iter().find(|f| f.id == *id).expect("family").classes.to_vec(),
         Resolved::Class(name) => vec![name.as_str()],
     };
-    let objects: Vec<&document::classes::arch::ArchObject> = classes
+    let objects: Vec<&document::classes::ToolsetObject> = classes
         .iter()
         .flat_map(|class| arch_objects(document, class))
         .collect();
@@ -269,7 +267,7 @@ pub(crate) fn list_objects(document: &Document, req: &Value) -> Value {
 /// name a record among its family without the full decode.
 fn identity_fields(
     document: &Document,
-    object: &document::classes::arch::ArchObject,
+    object: &document::classes::ToolsetObject,
 ) -> Option<Value> {
     match object.dxf_name.as_str() {
         "AECC_POINT_PG" => {
@@ -303,7 +301,7 @@ fn identity_fields(
                     document
                         .objects
                         .get(&Handle::new(*h))
-                        .is_some_and(|o| matches!(o, ObjectType::Arch(a) if a.dxf_name == "AECC_GRADING_CRITERIA"))
+                        .is_some_and(|o| matches!(o, ObjectType::Civil(a) if a.dxf_name == "AECC_GRADING_CRITERIA"))
                 })
                 .map(handle_json)
                 .collect();
@@ -352,9 +350,9 @@ pub(crate) fn get_object(document: &Document, req: &Value) -> Value {
     let Some(handle) = super::automation::request_handle(&req["handle"]) else {
         return err("get_object: missing or invalid \"handle\"");
     };
-    let object = match document.objects.get(&handle) {
-        Some(ObjectType::Arch(object)) => object,
-        Some(_) => {
+    let object = match document.objects.get(&handle).map(|object| object.toolset_record()) {
+        Some(Some((_, object))) => object,
+        Some(None) => {
             return err(format!(
                 "get_object: handle {:X} is not a Civil dictionary object",
                 handle.value()
@@ -390,7 +388,7 @@ pub(crate) fn get_object(document: &Document, req: &Value) -> Value {
 
 /// The family's typed fields as the reader exposes them, `None` for a
 /// class whose typed decoder is off this surface.
-fn typed_fields(document: &Document, object: &document::classes::arch::ArchObject) -> Option<Value> {
+fn typed_fields(document: &Document, object: &document::classes::ToolsetObject) -> Option<Value> {
     match object.dxf_name.as_str() {
         "AECC_POINT_PG" => {
             let handle = object.handle.value();
@@ -567,18 +565,18 @@ fn query_json(query: &PointQuery) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use document::classes::arch::ArchObject;
+    use document::classes::ToolsetObject;
 
-    fn document_with(object: ArchObject) -> Document {
+    fn document_with(object: ToolsetObject) -> Document {
         let mut document = Document::new();
         document
             .objects
-            .insert(object.handle, ObjectType::Arch(object));
+            .insert(object.handle, ObjectType::Civil(object));
         document
     }
 
-    fn point_group(handle: u64) -> ArchObject {
-        ArchObject::new("AECC_POINT_PG", Handle::new(handle), Handle::new(0))
+    fn point_group(handle: u64) -> ToolsetObject {
+        ToolsetObject::new("AECC_POINT_PG", Handle::new(handle), Handle::new(0))
     }
 
     #[test]
@@ -657,7 +655,7 @@ mod tests {
             assert_eq!(point_group_civil_value(&group, path), expect, "{path}");
         }
         // A record of another class answers null on every path.
-        let other = ArchObject::new("AECC_POINT_STYLE", Handle::new(0x51), Handle::new(0));
+        let other = ToolsetObject::new("AECC_POINT_STYLE", Handle::new(0x51), Handle::new(0));
         assert_eq!(point_group_civil_value(&other, "/civil/name"), Value::Null);
     }
 
@@ -678,7 +676,7 @@ mod tests {
         // A dictionary object whose family is off the surface still gets
         // its decoded envelope — class, texts, references — with no
         // family and no typed fields invented for it.
-        let object = ArchObject::new("ACDBDICTIONARY", Handle::new(0x11), Handle::new(0));
+        let object = ToolsetObject::new("ACDBDICTIONARY", Handle::new(0x11), Handle::new(0));
         let document = document_with(object);
         let out = get_object(&document, &json!({ "handle": "11" }));
         assert_eq!(out["ok"], true);
@@ -693,7 +691,7 @@ mod tests {
         for handle in [0x10u64, 0x20, 0x30] {
             document
                 .objects
-                .insert(Handle::new(handle), ObjectType::Arch(point_group(handle)));
+                .insert(Handle::new(handle), ObjectType::Civil(point_group(handle)));
         }
         let out = list_objects(&document, &json!({ "class": "point_group", "offset": 1, "limit": 1 }));
         assert_eq!(out["total"], 3);
@@ -707,10 +705,10 @@ mod tests {
         let mut document = Document::new();
         document
             .objects
-            .insert(Handle::new(0x50), ObjectType::Arch(point_group(0x50)));
+            .insert(Handle::new(0x50), ObjectType::Civil(point_group(0x50)));
         document.objects.insert(
             Handle::new(0x60),
-            ObjectType::Arch(ArchObject::new(
+            ObjectType::Civil(ToolsetObject::new(
                 "AECC_POINT_STYLE",
                 Handle::new(0x60),
                 Handle::new(0),

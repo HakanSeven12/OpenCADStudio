@@ -104,11 +104,11 @@ pub struct CompositeProperties {
     pub color: Option<Color>,
 }
 
-fn arch(entity: &EntityType) -> Option<&document::classes::arch::ArchEntityData> {
+fn arch(entity: &EntityType) -> Option<&document::classes::ToolsetEntity> {
     let EntityType::Extended(x) = entity else {
         return None;
     };
-    let ExtendedEntityData::Arch(a) = &x.data else {
+    let ExtendedEntityData::Civil(a) = &x.data else {
         return None;
     };
     Some(a)
@@ -118,7 +118,7 @@ fn arch(entity: &EntityType) -> Option<&document::classes::arch::ArchEntityData>
 fn tin_record(
     document: &Document,
     handle: Handle,
-) -> Option<&document::classes::arch::ArchEntityData> {
+) -> Option<&document::classes::ToolsetEntity> {
     document
         .get_entity(handle)
         .and_then(arch)

@@ -1040,7 +1040,7 @@ pub(crate) fn point_support_refusal(
             .objects
             .values()
             .filter_map(move |object| match object {
-                ObjectType::Arch(record) if record.dxf_name == dxf => Some(record),
+                ObjectType::Civil(record) if record.dxf_name == dxf => Some(record),
                 _ => None,
             })
     };
@@ -1097,7 +1097,7 @@ pub(crate) fn point_support_refusal(
     if let Some(node) = node {
         let listed = node.decode().handles.iter().any(|handle| {
             match document.objects.get(&Handle::new(*handle)) {
-                Some(ObjectType::Arch(record)) if record.dxf_name == "AECC_POINT_PG" => {
+                Some(ObjectType::Civil(record)) if record.dxf_name == "AECC_POINT_PG" => {
                     record
                         .decode()
                         .strings
@@ -1459,7 +1459,7 @@ fn point_group_names(document: &document::Document) -> Vec<String> {
         .objects
         .values()
         .filter_map(|object| match object {
-            document::objects::ObjectType::Arch(record) if record.dxf_name == "AECC_POINT_PG" => {
+            document::objects::ObjectType::Civil(record) if record.dxf_name == "AECC_POINT_PG" => {
                 record
                     .decode()
                     .strings
@@ -2400,7 +2400,7 @@ mod tests {
             };
             let record = match host.document().get_entity(point_handle) {
                 Some(document::EntityType::Extended(extended)) => match &extended.data {
-                    document::entities::ExtendedEntityData::Arch(data) => Some(data),
+                    document::entities::ExtendedEntityData::Civil(data) => Some(data),
                     _ => None,
                 },
                 _ => None,
@@ -2644,7 +2644,7 @@ mod tests {
             .objects
             .values()
             .filter_map(|object| match object {
-                document::objects::ObjectType::Arch(record)
+                document::objects::ObjectType::Civil(record)
                     if record.dxf_name == "AECC_POINT_PG" =>
                 {
                     record.decode().strings.first().cloned()

@@ -455,7 +455,7 @@ pub(crate) fn entity_type_matches(entity: &document::EntityType, requested: &str
     // A civil / AEC Extended entity's identity is its class record's dxf_name
     // ("AECC_ALIGNMENT", "AECC_COGO_POINT"), which `dxf_name()` hides behind
     // the "ENTITY" blacklisted above. Compare the class name too, so scripts
-    // can query these by class instead of only via `where /data/Arch/...`.
+    // can query these by class instead of only via `where /data/<Toolset>/...`.
     if let document::EntityType::Extended(extended) = entity {
         if extended.class_name().eq_ignore_ascii_case(requested) {
             return true;
@@ -650,7 +650,7 @@ pub(crate) fn entity_json(
         // name, description and location (it has no geometry record of its
         // own to read them from).
         E::Extended(x) => {
-            if let document::entities::ExtendedEntityData::Arch(a) = &x.data {
+            if let Some((_, a)) = x.data.toolset_record() {
                 map.insert("class".into(), json!(a.dxf_name));
                 let number = (a.dxf_name == "AECC_COGO_POINT")
                     .then(|| a.cogo_point_number())
@@ -9061,14 +9061,14 @@ mod type_name_tests {
     fn civil_entity(dxf_name: &str) -> document::EntityType {
         document::EntityType::Extended(Box::new(document::entities::ExtendedEntity {
             common: document::entities::EntityCommon::new(),
-            data: document::entities::ExtendedEntityData::Arch(
-                document::classes::arch::ArchEntityData::from_parts(dxf_name, "", None),
+            data: document::entities::ExtendedEntityData::Civil(
+                document::classes::ToolsetEntity::from_parts(dxf_name, "", None),
             ),
         }))
     }
 
     /// R3.2: a civil entity is findable by its class name, not only as
-    /// "Extended Entity" or through `where /data/Arch/dxf_name`.
+    /// "Extended Entity" or through `where /data/Civil/dxf_name`.
     #[test]
     fn civil_class_names_find_extended_entities() {
         let alignment = civil_entity("AECC_ALIGNMENT");

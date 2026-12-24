@@ -953,7 +953,7 @@ mod tests {
     fn group_members(app: &mut OpenCADStudio, tab: usize, group: Handle) -> Vec<u32> {
         let doc = &app.tabs[tab].scene.session.document;
         match doc.objects.get(&group) {
-            Some(document::objects::ObjectType::Arch(record)) => record.point_group_numbers(),
+            Some(document::objects::ObjectType::Civil(record)) => record.point_group_numbers(),
             _ => panic!("the group's own record is gone"),
         }
     }

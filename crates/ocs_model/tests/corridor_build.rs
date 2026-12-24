@@ -2,13 +2,13 @@
 //! host application built and stored in the same records. The drawings are
 //! not in the repository: `OCS_CIVIL_CORRIDOR_DIR` names a folder of them.
 
-use document::classes::arch::ArchEntityData;
+use document::classes::ToolsetEntity;
 use document::classes::civil::CorridorSection;
 use document::entities::ExtendedEntityData;
 use document::{Document, EntityType};
 use ocs_corridor::Subassembly;
 use ocs_model::entities::civil::{engine_tin, engine_tin_of};
-use ocs_model::entities::corridor::{rebuild, rebuild_drawn, surface, surfaces as surface_handles, Note, Outcome, Rebuilt};
+use ocs_model::entities::corridor::{rebuild, rebuild_drawn, Rebuilds, surface, surfaces as surface_handles, Note, Outcome, Rebuilt};
 
 /// The application's stations are stored to about this.
 const STATION: f64 = 2e-3;
@@ -36,7 +36,7 @@ fn same(ours: &Subassembly, theirs: &CorridorSection, within: f64) -> bool {
 /// stored feature lines and the stored section points placed by the rebuilt
 /// baseline.
 fn placing(
-    data: &ArchEntityData,
+    data: &ToolsetEntity,
     stored: &[CorridorSection],
     built: &Rebuilt,
 ) -> (usize, f64, f64) {
@@ -104,9 +104,10 @@ fn corridors_match_what_the_application_built() {
                 .read()
                 .unwrap(),
         );
+        let rebuilds = Rebuilds::default();
         for e in doc.entities() {
             let EntityType::Extended(x) = e else { continue };
-            let ExtendedEntityData::Arch(data) = &x.data else {
+            let ExtendedEntityData::Civil(data) = &x.data else {
                 continue;
             };
             let stored = data.corridor_sections();
@@ -226,7 +227,7 @@ fn corridors_match_what_the_application_built() {
             let surfaces = surface_handles(data);
             let stored_tins: Vec<_> = surfaces.iter().map(|h| engine_tin(&doc, *h)).collect();
             // One that cannot be followed whole keeps what the file holds.
-            let kept = matches!(rebuild_drawn(&doc, x.common.handle), Ok(Outcome::KeptBuilt { .. }));
+            let kept = matches!(rebuild_drawn(&rebuilds, &doc, x.common.handle), Ok(Outcome::KeptBuilt { .. }));
             if kept == built.notes.is_empty() {
                 failures.push(format!("{name}: kept as built {kept}, with notes {:?}", built.notes));
             }
@@ -254,7 +255,7 @@ fn corridors_match_what_the_application_built() {
         let back = Document::from(document::io::dwg::DwgReader::from_stream(std::io::Cursor::new(bytes)).read().unwrap());
         for e in doc.entities() {
             let (h, EntityType::Extended(x)) = (e.common().handle, e) else { continue };
-            let ExtendedEntityData::Arch(data) = &x.data else { continue };
+            let ExtendedEntityData::Civil(data) = &x.data else { continue };
             if ocs_model::entities::corridor::shown(&doc, data).is_none() {
                 continue;
             }
@@ -264,7 +265,7 @@ fn corridors_match_what_the_application_built() {
                 continue;
             }
             let Some(EntityType::Extended(y)) = back.get_entity(h) else { panic!("{name} is not in the file") };
-            let ExtendedEntityData::Arch(now) = &y.data else { panic!("{name} is not read") };
+            let ExtendedEntityData::Civil(now) = &y.data else { panic!("{name} is not read") };
             let built = rebuild(&doc, data).unwrap();
             let made: Vec<_> = built.baselines.iter().flat_map(|b| &b.regions).flat_map(|r| &r.sections).collect();
             let stored = now.corridor_sections();
@@ -399,7 +400,7 @@ mod invented {
         let Some(EntityType::Extended(x)) = doc.get_entity(corridor) else {
             panic!("the corridor is in the drawing")
         };
-        let ExtendedEntityData::Arch(data) = &x.data else {
+        let ExtendedEntityData::Civil(data) = &x.data else {
             panic!("the corridor reads as one")
         };
         assert!(
@@ -455,12 +456,13 @@ mod invented {
         // feature lines after it, and the records as they were.
         let draws = |doc: &Document| {
             let Some(EntityType::Extended(x)) = doc.get_entity(corridor) else { panic!("the corridor is in the drawing") };
-            let ExtendedEntityData::Arch(data) = &x.data else { panic!("the corridor reads as one") };
+            let ExtendedEntityData::Civil(data) = &x.data else { panic!("the corridor reads as one") };
             ocs_model::entities::civil::decoded(data, corridor.value(), doc).unwrap().polylines.len()
         };
         assert_eq!(draws(&doc), 0);
         let before = DwgWriter::write_to_vec(&doc).unwrap();
-        assert_eq!(rebuild_drawn(&doc, corridor), Ok(Outcome::Rebuilt { sections: want.len(), notes: vec![], left: vec![] }));
+        let rebuilds = Rebuilds::default();
+        assert_eq!(rebuild_drawn(&rebuilds, &doc, corridor), Ok(Outcome::Rebuilt { sections: want.len(), notes: vec![], left: vec![] }));
         let drawn = line_count(&built);
         assert_eq!(drawn, (4 * want.len(), 4));
         assert_eq!(draws(&doc), drawn.0 + drawn.1);
@@ -472,7 +474,7 @@ mod invented {
         let bytes = DwgWriter::write_to_vec(&saved).unwrap();
         let back = Document::from(DwgReader::from_stream(std::io::Cursor::new(bytes)).read().unwrap());
         let Some(EntityType::Extended(x)) = back.get_entity(corridor) else { panic!("the corridor is in the file") };
-        let ExtendedEntityData::Arch(data) = &x.data else { panic!("the corridor reads as one") };
+        let ExtendedEntityData::Civil(data) = &x.data else { panic!("the corridor reads as one") };
         assert!(ocs_model::entities::corridor::is_built(data));
         let made = built.baselines[0].regions.iter().flat_map(|r| &r.sections);
         let stored = data.corridor_sections();
@@ -523,7 +525,7 @@ mod invented {
         let mut doc = Document::from(doc);
         let arch = |doc: &Document| {
             let Some(EntityType::Extended(x)) = doc.get_entity(corridor) else { panic!("the corridor is in the drawing") };
-            let ExtendedEntityData::Arch(data) = &x.data else { panic!("the corridor reads as one") };
+            let ExtendedEntityData::Civil(data) = &x.data else { panic!("the corridor reads as one") };
             data.clone()
         };
         let target = document::classes::civil::RegionTarget {
@@ -549,7 +551,8 @@ mod invented {
         }
 
         let drawn = |doc: &Document| ocs_model::entities::corridor::shown(doc, &arch(doc)).is_some();
-        assert!(matches!(rebuild_drawn(&doc, corridor), Ok(Outcome::Rebuilt { .. })));
+        let rebuilds = Rebuilds::default();
+        assert!(matches!(rebuild_drawn(&rebuilds, &doc, corridor), Ok(Outcome::Rebuilt { .. })));
         assert!(drawn(&doc));
         let Some(EntityType::LwPolyline(line)) = doc.get_entity_mut(edge) else { panic!("the edge is a polyline") };
         line.vertices[2].location.y = -9.0;

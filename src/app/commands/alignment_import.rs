@@ -21,7 +21,7 @@ pub(crate) fn add_all(doc: &mut document::CadDocument, alignments: &[Alignment],
         .entities()
         .filter_map(|e| match e {
             EntityType::Extended(x) => match &x.data {
-                document::entities::ExtendedEntityData::Arch(a) => a.alignment_name().map(|n| n.to_lowercase()),
+                document::entities::ExtendedEntityData::Civil(a) => a.alignment_name().map(|n| n.to_lowercase()),
                 _ => None,
             },
             _ => None,
@@ -224,11 +224,11 @@ mod tests {
         assert!((got[0] - want[0]).hypot(got[1] - want[1]) < 0.002, "{got:?} is not {want:?}");
     }
 
-    fn arch(doc: &document::Document, h: document::Handle) -> &document::classes::arch::ArchEntityData {
+    fn arch(doc: &document::Document, h: document::Handle) -> &document::classes::ToolsetEntity {
         doc.entities()
             .find_map(|e| match e {
                 EntityType::Extended(x) if x.common.handle == h => match &x.data {
-                    document::entities::ExtendedEntityData::Arch(a) => Some(a),
+                    document::entities::ExtendedEntityData::Civil(a) => Some(a),
                     _ => None,
                 },
                 _ => None,

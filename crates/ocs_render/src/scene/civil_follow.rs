@@ -2,13 +2,13 @@
 //!
 //! An edited alignment, profile, assembly, target line or target surface
 //! changes the corridors made from it. They are worked out again at once and
-//! drawn from memory: nothing is added to the edit's undo step, and undoing
+//! drawn from what the session keeps: nothing is added to the edit's undo step, and undoing
 //! the edit finds the corridor as it was (see
 //! [`crate::entities::corridor::shown`]).
 
 use super::{ChangeKind, Scene};
-use crate::entities::corridor::{self, Outcome};
-use document::classes::arch::ArchEntityData;
+use crate::entities::corridor::{self, Outcome, Rebuilds};
+use document::classes::ToolsetEntity;
 use document::classes::civil::CivilKind;
 use document::entities::{EntityType, ExtendedEntityData};
 use document::{Document, Handle};
@@ -46,17 +46,17 @@ impl CivilFollow {
     }
 }
 
-fn arch(entity: &EntityType) -> Option<&ArchEntityData> {
+fn arch(entity: &EntityType) -> Option<&ToolsetEntity> {
     match entity {
         EntityType::Extended(x) => match &x.data {
-            ExtendedEntityData::Arch(data) => Some(data),
+            ExtendedEntityData::Civil(data) => Some(data),
             _ => None,
         },
         _ => None,
     }
 }
 
-fn follows(data: &ArchEntityData) -> bool {
+fn follows(data: &ToolsetEntity) -> bool {
     matches!(data.dxf_name.as_str(), "AECC_CORRIDOR" | "AECC_PROFILE_VIEW") || data.dxf_name.contains("LABEL")
 }
 
@@ -119,7 +119,7 @@ impl Scene {
         if changes.is_empty() {
             return Vec::new();
         }
-        let document = &self.session.document;
+        let (document, rebuilds) = (&self.session.document, &self.session.rebuilds);
         // Not noted before this edit: what the corridors were made from is
         // not known.
         let before = self.civil_follow.followers.is_some();
@@ -138,7 +138,7 @@ impl Scene {
             };
             if let Some(data) = arch(now) {
                 let follow = match data.dxf_name.as_str() {
-                    "AECC_CORRIDOR" => follow_corridor(document, data, f, &changed, before, &mut notices),
+                    "AECC_CORRIDOR" => follow_corridor(rebuilds, document, data, f, &changed, before, &mut notices),
                     _ => true,
                 };
                 if follow {
@@ -160,7 +160,7 @@ impl Scene {
             // A corridor nothing has built is drawn as it is made.
             let unbuilt = arch(&new.own).filter(|d| d.dxf_name == "AECC_CORRIDOR" && !corridor::is_built(d));
             if let Some(data) = unbuilt {
-                rebuild(document, data, *h, &mut notices);
+                rebuild(rebuilds, document, data, *h, &mut notices);
                 redraw.push((*h, ChangeKind::Modified));
             }
             known.push(new);
@@ -175,8 +175,8 @@ impl Scene {
     }
 }
 
-fn rebuild(document: &Document, data: &ArchEntityData, handle: Handle, notices: &mut Vec<LeftBehind>) {
-    let reason = match corridor::rebuild_drawn(document, handle) {
+fn rebuild(rebuilds: &Rebuilds, document: &Document, data: &ToolsetEntity, handle: Handle, notices: &mut Vec<LeftBehind>) {
+    let reason = match corridor::rebuild_drawn(rebuilds, document, handle) {
         Ok(Outcome::Rebuilt { .. }) => return,
         Ok(Outcome::KeptBuilt { .. }) => None,
         Err(e) => Some(e.to_string()),
@@ -187,7 +187,7 @@ fn rebuild(document: &Document, data: &ArchEntityData, handle: Handle, notices: 
 
 /// Works the corridor `data` out again when an edit changed what it is made
 /// from. Whether it is to be drawn again.
-fn follow_corridor(document: &Document, data: &ArchEntityData, was: &Follower, changed: &FxHashMap<Handle, ChangeKind>, before: bool, notices: &mut Vec<LeftBehind>) -> bool {
+fn follow_corridor(rebuilds: &Rebuilds, document: &Document, data: &ToolsetEntity, was: &Follower, changed: &FxHashMap<Handle, ChangeKind>, before: bool, notices: &mut Vec<LeftBehind>) -> bool {
     let Some(old) = arch(&was.own) else {
         return false;
     };
@@ -200,18 +200,18 @@ fn follow_corridor(document: &Document, data: &ArchEntityData, was: &Follower, c
     }
     let built = corridor::is_built(old);
     if before && built {
-        corridor::keep_stored(&then, old);
+        corridor::keep_stored(rebuilds, &then, old);
     }
-    if corridor::is_settled(document, data) {
+    if corridor::is_settled(rebuilds, document, data) {
         return true;
     }
-    let drawn = corridor::was_rebuilt(old);
+    let drawn = corridor::was_rebuilt(rebuilds, old);
     let inputs_changed = from.iter().any(|h| changed.contains_key(&Handle::new(*h))) || !corridor::same_definition(old, data);
     // One nothing has built or drawn is left alone, and one restyled keeps
     // the sections the drawing holds.
     if !(built || drawn) || !inputs_changed && !drawn {
         return false;
     }
-    rebuild(document, data, was.handle, notices);
+    rebuild(rebuilds, document, data, was.handle, notices);
     true
 }

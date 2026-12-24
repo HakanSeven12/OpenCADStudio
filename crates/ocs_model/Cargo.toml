@@ -24,7 +24,7 @@ bytemuck = { version = "1.25", features = ["derive"] }
 glam = { version = "0.34", features = ["bytemuck"] }
 log = "0.4"
 inventory = "0.3"
-document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "4b7a767fc9b3cd1a4bb1161f9d921b70561c544f", features = ["serde", "mline-pilot"] }
+document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "38938d630a7e26ec2d1c92782947a38a6917e30e", features = ["serde", "mline-pilot", "toolsets"] }
 ocs_geom = { path = "../ocs_geom" }
 ocs_tin = { path = "../ocs_tin" }
 ocs_corridor = { path = "../ocs_corridor" }
@@ -67,6 +67,7 @@ windows-sys = { version = "0.61", features = ["Win32_UI_Shell", "Win32_UI_Window
 libc = "0.2"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+ecw2tiff = { git = "https://github.com/itamarwe/ecw2tiff.git", rev = "20aab5cb82c010cf23fbdd37fece1a4c97bd3b9b", default-features = false }
 rayon = "1"
 getrandom = "0.4"
 ocs_plugin_api = { path = "../ocs_plugin_api", features = ["host"] }

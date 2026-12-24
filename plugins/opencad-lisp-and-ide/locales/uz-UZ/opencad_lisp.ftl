@@ -350,10 +350,3 @@ color-purple-lavender = Binafşa / Lavanda (#BD93F9)
 color-magenta = Puşti-binafşa (#FF79C6)
 color-classic-purple = Klassik binafşa (#800080)
 color-sienna-brown = Siyena jigarrang (#A0522D)
-
-## Tajribaviy plagin ogohlantiriş oynasi
-experimental-notice-title = Tajribaviy plagin haqida ogohlantiriş
-experimental-notice-heading = ⚠ OpenCAD LISP hali tajribaviy bosqiçda
-experimental-notice-body = Uşbu plagin hali tajribaviy bosqiçda va faol rivojlantirilmoqda. Ehtimol, hali töğri işlamaydigan LISP funksiyalari yoki buyruqlariga duç kelasiz. Agar şunday holatga duç kelsangiz, uni tuzatişimiz uçun repozitoriyda muammo (issue) oçing.
-experimental-notice-issues-label = GitHub’da muammo oçiş:
-experimental-notice-btn-dismiss = Yopiş

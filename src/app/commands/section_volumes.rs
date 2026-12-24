@@ -61,7 +61,7 @@ fn groups(doc: &document::Document) -> Vec<(String, u64, Vec<f64>, f64, f64)> {
     doc.entities()
         .filter_map(|e| {
             let EntityType::Extended(x) = e else { return None };
-            let document::entities::ExtendedEntityData::Arch(a) = &x.data else { return None };
+            let document::entities::ExtendedEntityData::Civil(a) = &x.data else { return None };
             if a.dxf_name != "AECC_SAMPLE_LINE_GROUP" {
                 return None;
             }

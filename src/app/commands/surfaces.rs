@@ -121,26 +121,26 @@ fn new_layer_columns() -> [String; 5] {
 /// The classes of surface entities.
 const SURFACE_CLASSES: [&str; 4] = ["AECC_TIN_SURFACE", "AECC_GRID_SURFACE", "AECC_TIN_VOLUME_SURFACE", "AECC_GRID_VOLUME_SURFACE"];
 
-pub(super) fn arch_entity(e: &document::EntityType) -> Option<&document::classes::arch::ArchEntityData> {
+pub(super) fn arch_entity(e: &document::EntityType) -> Option<&document::classes::ToolsetEntity> {
     match e {
         document::EntityType::Extended(x) => match &x.data {
-            document::entities::ExtendedEntityData::Arch(a) => Some(a),
+            document::entities::ExtendedEntityData::Civil(a) => Some(a),
             _ => None,
         },
         _ => None,
     }
 }
 
-pub(super) fn arch(o: &ObjectType) -> Option<&document::classes::arch::ArchObject> {
+pub(super) fn arch(o: &ObjectType) -> Option<&document::classes::ToolsetObject> {
     match o {
-        ObjectType::Arch(a) => Some(a),
+        ObjectType::Civil(a) => Some(a),
         _ => None,
     }
 }
 
 /// A surface's name: the reader's, else the first text after the two
 /// leading empty ones (the shell of a surface keeps no definitions).
-pub(super) fn surface_name(a: &document::classes::arch::ArchEntityData) -> String {
+pub(super) fn surface_name(a: &document::classes::ToolsetEntity) -> String {
     a.surface_name().or_else(|| a.decode().strings.get(2).filter(|s| !s.is_empty()).cloned()).unwrap_or_default()
 }
 
@@ -177,7 +177,7 @@ pub(super) fn site_of(doc: &document::Document, parcel: Option<u64>) -> Option<S
     }).map(site_name)
 }
 
-fn site_name(a: &document::classes::arch::ArchEntityData) -> String {
+fn site_name(a: &document::classes::ToolsetEntity) -> String {
     // The record's strings start with its implementation class name.
     a.decode().strings.into_iter().find(|t| !t.is_empty() && !t.starts_with("AeccImp")).unwrap_or_else(|| "Site".into())
 }
@@ -1102,7 +1102,7 @@ impl OpenCADStudio {
                 // without the nodes the command's elevation limits leave out.
                 let kept = c3d::dem_grid(doc, &grid);
                 if let Some(document::EntityType::Extended(x)) = doc.get_entity(h) {
-                    if let document::entities::ExtendedEntityData::Arch(data) = &x.data {
+                    if let document::entities::ExtendedEntityData::Civil(data) = &x.data {
                         crate::entities::civil::register_file_grid(data, kept);
                     }
                 }

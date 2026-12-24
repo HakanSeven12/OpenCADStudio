@@ -107,6 +107,11 @@ pub struct Link {
     pub grades: [bool; 3],
     /// The grading's cut and fill styles.
     pub styles: [String; 2],
+    /// Where a grading record opened as this grading kept its center
+    /// marker, with the daylight it stood for: the marker stays there (and
+    /// a record written again keeps it) while the grading's daylight is
+    /// that one.
+    pub anchor: Option<([f64; 3], Vec<[f64; 3]>)>,
 }
 
 /// An infill: its group and the closed boundary of the area it fills
@@ -153,6 +158,12 @@ impl Reader<'_> {
     fn real(&mut self) -> Option<f64> {
         match self.0.next()? {
             XDataValue::Real(v) => Some(*v),
+            _ => None,
+        }
+    }
+    fn point(&mut self) -> Option<[f64; 3]> {
+        match self.0.next()? {
+            XDataValue::Point3D(p) => Some([p.x, p.y, p.z]),
             _ => None,
         }
     }
@@ -208,6 +219,9 @@ fn link_in(mut r: Reader<'_>) -> Option<Link> {
         }
         _ => Target::Distance(value),
     };
+    // Kept since an opened record's marker stays: its point, then the
+    // daylight's.
+    let anchor = r.point().map(|at| (at, std::iter::from_fn(|| r.point()).collect()));
     Some(Link {
         footprint,
         group,
@@ -222,6 +236,7 @@ fn link_in(mut r: Reader<'_>) -> Option<Link> {
         },
         grades: [grades & 1 != 0, grades & 2 != 0, grades & 4 != 0],
         styles,
+        anchor,
     })
 }
 
@@ -262,6 +277,7 @@ fn xdata_of(link: &Link) -> Vec<XDataValue> {
         Target::Ramp(a, b) => a.into_iter().chain(b).map(XDataValue::Real).collect(),
         _ => Vec::new(),
     })
+    .chain(link.anchor.iter().flat_map(|(at, day)| std::iter::once(at).chain(day)).map(|p| XDataValue::Point3D(Vector3::new(p[0], p[1], p[2]))))
     .collect()
 }
 
@@ -391,7 +407,7 @@ fn footprint_points(document: &Document, entity: &EntityType) -> Option<Vec<Vect
     };
     let handle = entity.common().handle.value();
     let points = document.objects.values().find_map(|o| match o {
-        document::objects::ObjectType::Arch(a) if a.site_members().contains(&handle) => {
+        document::objects::ObjectType::Civil(a) if a.site_members().contains(&handle) => {
             let topology = a.topology()?;
             let index = topology.edge_ids.iter().position(|e| *e == edge)?;
             Some(topology.edge_points(index))
@@ -1080,7 +1096,7 @@ fn style_looks(document: &Document, name: &str) -> Option<[c3d::ParcelStyleCompo
 
 fn style_named(document: &Document, name: &str) -> Option<Handle> {
     document.objects.iter().find_map(|(h, o)| match o {
-        document::objects::ObjectType::Arch(a) if a.dxf_name == "AECC_GRADING_STYLE" && a.decode().strings.first().is_some_and(|s| s == name) => Some(*h),
+        document::objects::ObjectType::Civil(a) if a.dxf_name == "AECC_GRADING_STYLE" && a.decode().strings.first().is_some_and(|s| s == name) => Some(*h),
         _ => None,
     })
 }
@@ -1125,6 +1141,63 @@ fn marker_point(run: &Run, segments: &[tie::Segment]) -> Option<Vector3> {
     let foot = mean(&mut base.iter().map(|p| p.z));
     let face = mean(&mut base.iter().chain(&target).map(|p| p.z));
     Some(Vector3::new(x, y, (foot + face) / 2.0))
+}
+
+/// Where the center marker of the grading `link` describes stands, the way
+/// its record holds it: the point an opened record kept while the daylight
+/// is still the one it stood for, else for a grading the drawing's records
+/// can hold (see [`distance_record`]) by the records' own rule. `None`
+/// leaves it to [`marker_point`].
+fn anchor_of(link: &Link, graded: &Graded) -> Option<[f64; 3]> {
+    let day = daylight_of(graded)?;
+    kept_anchor(link, &day).or_else(|| {
+        let (Target::Distance(_), None) = (link.spec.target, link.spec.range) else { return None };
+        distance_anchor(&footprint_of(graded), &day)
+    })
+}
+
+/// The footprint's points of a worked-out grading.
+fn footprint_of(graded: &Graded) -> Vec<[f64; 3]> {
+    let segments = &graded.segments;
+    segments.first().map(|s| s.a).into_iter().chain(segments.iter().map(|s| s.b)).map(|p| [p.x, p.y, p.z]).collect()
+}
+
+/// The records' rule for where the center marker of a grading by Grade to
+/// Distance stands, from its footprint's and daylight's points (as
+/// [`daylight_of`] gives them): a straight grading's at its face's middle,
+/// a corner's on the last segment's face, at the measured elevations.
+/// `None` for other forms.
+// ponytail: four of the six corner stages; a 90° outside corner and a
+// sharp inside one put it elsewhere (their rule not found).
+fn distance_anchor(footprint: &[[f64; 3]], daylight: &[[f64; 3]]) -> Option<[f64; 3]> {
+    let foot = footprint.first()?[2];
+    let mean = |q: [[f64; 3]; 4], i: usize| (q[0][i] + q[1][i] + q[2][i] + q[3][i]) / 4.0;
+    match (footprint, daylight) {
+        ([a, b], [d, c]) => {
+            let q = [*a, *b, *c, *d];
+            Some([mean(q, 0), mean(q, 1), (foot + mean(q, 2)) / 2.0])
+        }
+        ([_, p, b], [_, rest @ .., c]) => {
+            let (q2, w) = match rest {
+                // The inside: the last face runs back from the daylight's
+                // end by the segment's length.
+                [_] => ([c[0] - (b[0] - p[0]), c[1] - (b[1] - p[1]), c[2]], 1.0 / 3.0),
+                [_, q2] => (*q2, 3.0 / 7.0),
+                _ => return None,
+            };
+            let q = [*p, *b, *c, q2];
+            Some([mean(q, 0), mean(q, 1), foot + (c[2] - foot) * w])
+        }
+        _ => None,
+    }
+}
+
+/// The marker point `link` kept, while `daylight` is the one it stood for.
+fn kept_anchor(link: &Link, daylight: &[[f64; 3]]) -> Option<[f64; 3]> {
+    let (at, day) = link.anchor.as_ref()?;
+    // A record made elsewhere solves its daylight to a few millionths.
+    let same = day.len() == daylight.len() && day.iter().zip(daylight).all(|(p, q)| p.iter().zip(q).all(|(a, b)| (a - b).abs() <= 1e-3));
+    same.then_some(*at)
 }
 
 /// A face's label point: from the middle of its extents, slid along the
@@ -1264,7 +1337,8 @@ fn draw(document: &mut Document, record: Handle, layer: &str, link: &Link, grade
         document.add_entity(EntityType::Polyline3D(polyline)).map_err(|e| e.to_string())?;
     }
     // The center marker: the cut style's, at its size.
-    if let (Some(at), Some((look, size))) = (graded.runs.first().and_then(|r| marker_point(r, &graded.segments)), style_marker(document, &link.styles[0])) {
+    let at = anchor_of(link, graded).map(|p| Vector3::new(p[0], p[1], p[2])).or_else(|| graded.runs.first().and_then(|r| marker_point(r, &graded.segments)));
+    if let (Some(at), Some((look, size))) = (at, style_marker(document, &link.styles[0])) {
         if look.visible {
             use ocs_model::entities::proxy_graphics::{MarkerSize, MARKER};
             let scale = match size {
@@ -1706,12 +1780,15 @@ fn distance_record(document: &Document, link: &Link, layer: &str) -> Option<c3d:
     // the criteria of a set.
     let named = |class: &str, name: &str| {
         document.objects.iter().find_map(|(h, o)| match o {
-            document::objects::ObjectType::Arch(a) if a.dxf_name == class && a.decode().strings.first().is_some_and(|s| s == name) => Some(*h),
+            document::objects::ObjectType::Civil(a) if a.dxf_name == class && a.decode().strings.first().is_some_and(|s| s == name) => Some(*h),
             _ => None,
         })
     };
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
+    let graded = work_out(document, link).ok()?;
+    let day = daylight_of(&graded)?;
     Some(c3d::create::GradeToDistance {
+        anchor: kept_anchor(link, &day).or_else(|| distance_anchor(&footprint_of(&graded), &day))?,
         feature_line: link.footprint,
         group: link.group,
         criteria: named("AECC_GRADING_CRITERIA", &link.criteria)?,
@@ -1719,7 +1796,7 @@ fn distance_record(document: &Document, link: &Link, layer: &str) -> Option<c3d:
         left: link.spec.side == Side::Left,
         distance,
         slope: link.spec.grade,
-        daylight: daylight(document, link)?,
+        daylight: day,
         layer: layer.to_string(),
         user: std::env::var("USERNAME").or_else(|_| std::env::var("USER")).unwrap_or_default(),
         now,
@@ -1728,14 +1805,13 @@ fn distance_record(document: &Document, link: &Link, layer: &str) -> Option<c3d:
     })
 }
 
-/// The daylight's points of the grading `link` describes, from across its
+/// The daylight's points of a worked-out grading, from across its
 /// footprint's start to across its end: its first and last projections,
 /// and on a footprint of three points the corner's between (the faces'
 /// meeting point on the inside of the turn, the ends of the arc round its
 /// outside). A corner it cannot tell gives only the ends, which the record
 /// writer refuses, so the grading stays a block reference.
-fn daylight(document: &Document, link: &Link) -> Option<Vec<[f64; 3]>> {
-    let graded = work_out(document, link).ok()?;
+fn daylight_of(graded: &Graded) -> Option<Vec<[f64; 3]>> {
     let ends = || graded.runs.iter().flat_map(|r| r.points.iter()).filter_map(|(f, p)| f.map(|f| (f.chainage, *p)));
     let first = ends().min_by(|a, b| a.0.total_cmp(&b.0))?.1;
     let last = ends().max_by(|a, b| a.0.total_cmp(&b.0))?.1;
@@ -1822,9 +1898,11 @@ pub fn adopt_real_gradings(document: &mut Document) {
     records.sort_by_key(|r| std::cmp::Reverse(r.0.value()));
     whole_groups(document, &records, |r| if own.contains(&r.0) { r.0 } else { r.1.group }, |document, (real, link, layer)| {
         let record = distance_record(document, link, layer).ok_or(())?;
+        // The marker stays where the record kept it.
+        let anchor = c3d::create::grade_to_distance_of(document, *real).map(|g| (g.anchor, g.daylight));
         c3d::create::remove_grading_to_distance(document, *real, &record).map_err(|_| ())?;
         // The same grading: the group's surface stays as it is.
-        make(document, link.clone(), layer).map(|_| ()).map_err(|_| ())
+        make(document, Link { anchor, ..link.clone() }, layer).map(|_| ()).map_err(|_| ())
     });
 }
 
@@ -1834,7 +1912,7 @@ pub fn adopt_real_gradings(document: &mut Document) {
 fn made_link(document: &Document, grading: Handle) -> Option<(Handle, Link, String)> {
     let g = c3d::create::grade_to_distance_of(document, grading)?;
     let name = |h: Handle| match document.objects.get(&h) {
-        Some(document::objects::ObjectType::Arch(a)) => a.decode().strings.into_iter().next(),
+        Some(document::objects::ObjectType::Civil(a)) => a.decode().strings.into_iter().next(),
         _ => None,
     };
     let link = Link {
@@ -1853,6 +1931,7 @@ fn made_link(document: &Document, grading: Handle) -> Option<(Handle, Link, Stri
         // not read yet.
         grades: [false; 3],
         styles: [name(g.style)?, String::new()],
+        anchor: None,
     };
     Some((grading, link, g.layer))
 }
@@ -1877,7 +1956,7 @@ pub fn tessellation_of(document: &Document, group: Handle) -> (f64, f64) {
 /// The settings the group's record keeps (description aside).
 pub fn group_settings(document: &Document, group: Handle) -> Option<c3d::GradingGroupSettings> {
     match document.objects.get(&group) {
-        Some(document::objects::ObjectType::Arch(a)) => match a.grading_group()? {
+        Some(document::objects::ObjectType::Civil(a)) => match a.grading_group()? {
             c3d::GradingGroupRecord::Group(g) => g.settings,
             _ => None,
         },
@@ -2065,7 +2144,7 @@ pub fn take_notice() -> Option<String> {
 /// The surface the group's own record keeps as made from its gradings
 /// (its one definition is the grading group, with the group as source).
 fn record_surface(document: &Document, group: Handle) -> Option<Handle> {
-    let Some(document::objects::ObjectType::Arch(a)) = document.objects.get(&group) else { return None };
+    let Some(document::objects::ObjectType::Civil(a)) = document.objects.get(&group) else { return None };
     let c3d::GradingGroupRecord::Group(g) = a.grading_group()? else { return None };
     g.references.iter().map(|h| Handle::new(*h)).find(|h| {
         document.get_entity(*h).and_then(tie::arch).and_then(|a| a.tin_definitions()).is_some_and(|(d, _)| {
@@ -2080,7 +2159,7 @@ fn record_surface(document: &Document, group: Handle) -> Option<Handle> {
 /// of the records is not a grading these tools can work out.
 fn rebuild_record_surface(document: &mut Document, group: Handle) -> Result<Option<Handle>, String> {
     let Some(surface) = record_surface(document, group) else { return Ok(None) };
-    let Some(document::objects::ObjectType::Arch(a)) = document.objects.get(&group) else { return Ok(None) };
+    let Some(document::objects::ObjectType::Civil(a)) = document.objects.get(&group) else { return Ok(None) };
     let Some(c3d::GradingGroupRecord::Group(g)) = a.grading_group() else { return Ok(None) };
     let records: Option<Vec<Link>> = g
         .references

@@ -1082,7 +1082,7 @@ impl<'a> HostSession<'a> {
         let doc = &self.app.tabs[self.tab].scene.session.document;
         // A point group keeps the style it is not given.
         let group = match doc.objects.get(&object) {
-            Some(ObjectType::Arch(a)) if a.dxf_name == "AECC_POINT_PG" => {
+            Some(ObjectType::Civil(a)) if a.dxf_name == "AECC_POINT_PG" => {
                 let refs = a.decode().handles;
                 Some((
                     style.map_or(refs.get(1).copied().unwrap_or(0), |h| h.value()),
@@ -1398,7 +1398,7 @@ impl<'a> HostSession<'a> {
         let doc = self.document();
         let is_alignment = match doc.get_entity(alignment) {
             Some(document::EntityType::Extended(x)) => match &x.data {
-                document::entities::ExtendedEntityData::Arch(a) => a.alignment_name().is_some(),
+                document::entities::ExtendedEntityData::Civil(a) => a.alignment_name().is_some(),
                 _ => false,
             },
             _ => false,

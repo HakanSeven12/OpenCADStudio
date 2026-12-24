@@ -1149,6 +1149,62 @@ mod tests {
         }
     }
 
+    /// A centred attribute that shows the visibility state starts where the
+    /// letters of the state's name do: other programs draw it from there.
+    #[test]
+    fn a_centred_attribute_starts_where_the_state_it_shows_does() {
+        use document::entities::{
+            AttributeEntity, HorizontalAlignment, Text, TextHorizontalAlignment,
+        };
+        let mut scene = Scene::new();
+        scene.define_block_raw(
+            "door",
+            Vector3::ZERO,
+            vec![EntityType::Line(Line::from_coords(0.0, 0.0, 0.0, 1.0, 0.0, 0.0))],
+        );
+        let document = &mut scene.session.document;
+        let definition = document.block_records.get("door").unwrap().handle;
+        create(document, definition, Vector3::ZERO).unwrap();
+        let node = parameter(document, definition).unwrap().eval_node_id;
+        finish_editing(document, definition);
+
+        let at = Vector3::new(100.0, 50.0, 0.0);
+        let start_of = |document: &Document, value: &str| {
+            let mut text = Text::with_value(value, at).with_height(10.0);
+            text.horizontal_alignment = TextHorizontalAlignment::Center;
+            text.alignment_point = Some(at);
+            crate::entities::text::text_run_placement_at_scale(&text, document, 1.0).origin
+        };
+        let mut attribute = AttributeEntity::new("STATE".into(), "-".into());
+        attribute.horizontal_alignment = HorizontalAlignment::Center;
+        attribute.height = 10.0;
+        attribute.alignment_point = at;
+        let [x, y] = start_of(document, "-");
+        attribute.insertion_point = Vector3::new(x, y, 0.0);
+        attribute.common.handle = document.allocate_handle();
+        let host = attribute.common.handle;
+        let mut insert = Insert::new("door", Vector3::ZERO);
+        insert.attributes.push(attribute);
+        let insert = scene.add_entity(EntityType::Insert(insert));
+        let document = &mut scene.session.document;
+        let code = format!(r"\AcObjProp Object(?BlockRefId).Parameter({node}).VisibilityState");
+        crate::entities::field::set_text_field(document, host, Some((code, vec![insert])), "-");
+
+        let shown = crate::scene::block_actions::instance::refresh_all_visibility_fields(document);
+        assert_eq!(shown, [host]);
+        let Some(EntityType::Insert(insert)) = document.get_entity(insert) else {
+            panic!("the reference");
+        };
+        let attribute = &insert.attributes[0];
+        assert_eq!(attribute.value, "VisibilityState0");
+        let [x, y] = start_of(document, "VisibilityState0");
+        let start = attribute.insertion_point;
+        assert!(
+            (start.x - x).hypot(start.y - y) < 1e-6,
+            "starts at {start:?}, not at {x}, {y}"
+        );
+    }
+
     /// An object drawn after the state set exists joins the state that was
     /// current when it was drawn, and every other state hides it.
     #[test]

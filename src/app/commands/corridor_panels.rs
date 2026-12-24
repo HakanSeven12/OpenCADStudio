@@ -60,6 +60,7 @@ impl OpenCADStudio {
         let slots = assemblies.iter().map(|a| (a.1, edit::target_slots(doc, a.1))).collect();
         let lines = scene.selected_handles_in_order().into_iter().filter(|h| doc.get_entity(*h).is_some_and(edit::is_line)).map(|h| h.value()).collect();
         let mut state = properties::State {
+            tab: self.tabs[i].id,
             corridors,
             corridor: Some(corridor),
             now: (*was).clone(),
@@ -89,6 +90,7 @@ impl OpenCADStudio {
             Err(e) => (None, Some(e)),
         };
         let mut state = section::State {
+            tab: self.tabs[i].id,
             corridors,
             corridor: Some(corridor),
             cuts,
@@ -112,24 +114,46 @@ impl OpenCADStudio {
         state.ground_line = found().unwrap_or_default();
     }
 
+    /// The drawing a panel was opened on: another can be shown by now.
+    fn corridor_panel_tab(&self, tab: u64) -> Result<usize, String> {
+        self.tabs.iter().position(|t| t.id == tab).ok_or_else(|| crate::t!("The drawing is no longer open.").into_owned())
+    }
+
     /// Writes `now` into the corridor and builds it again.
     fn write_corridor_definition(&mut self, i: usize, corridor: u64, now: &CorridorDefinition, label: &'static str) -> Result<(), String> {
         let handle = Handle::new(corridor);
-        edit::editable(&self.tabs[i].scene.session.document, handle).map_err(|r| why(&r))?;
+        // A refusal comes before the undo step.
+        let change = edit::change(&self.tabs[i].scene.session.document, handle, now).map_err(|r| why(&r))?;
         self.tabs[i].scene.watch_civil_followers();
         self.push_undo_snapshot(i, label);
-        edit::set_definition(&mut self.tabs[i].scene.session.document, handle, now).map_err(|r| why(&r))?;
+        if let Err(r) = change.write(&mut self.tabs[i].scene.session.document) {
+            self.discard_last_undo_entry(i);
+            return Err(why(&r));
+        }
         self.tabs[i].dirty = true;
+        // Builds a corridor that was built or drawn again; one nothing has
+        // built yet is built here.
         self.tabs[i].scene.bump_entities(&[(handle, ChangeKind::Modified)]);
-        let said = self.rebuild_corridors(i, &[handle])?;
+        let session = &self.tabs[i].scene.session;
+        let said = match crate::entities::corridor::rebuilt(&session.rebuilds, &session.document, handle) {
+            Some(outcome) => self.rebuild_report(i, handle, &outcome),
+            None => self.rebuild_corridors(i, &[handle])?,
+        };
         self.command_line.push_output(&said);
         Ok(())
     }
 
     /// A field or button of the properties panel.
     pub(in crate::app) fn update_corridor_properties(&mut self, msg: CorridorPropertiesMsg) -> Task<Message> {
-        let i = self.active_tab;
         let Some(mut state) = self.dialogs.corridor_properties_dialog.take() else { return Task::none() };
+        let i = match self.corridor_panel_tab(state.tab) {
+            Ok(i) => i,
+            Err(e) => {
+                state.error = Some(e);
+                self.dialogs.corridor_properties_dialog = Some(state);
+                return Task::none();
+            }
+        };
         match msg {
             CorridorPropertiesMsg::Corridor(c) => match self.corridor_properties_state(i, Some(c.1)) {
                 Ok(new) => state = new,
@@ -158,8 +182,15 @@ impl OpenCADStudio {
     /// A field or button of the section panel.
     pub(in crate::app) fn update_corridor_section(&mut self, msg: CorridorSectionMsg) -> Task<Message> {
         use CorridorSectionMsg as M;
-        let i = self.active_tab;
         let Some(mut state) = self.dialogs.corridor_section_dialog.take() else { return Task::none() };
+        let i = match self.corridor_panel_tab(state.tab) {
+            Ok(i) => i,
+            Err(e) => {
+                state.error = Some(e);
+                self.dialogs.corridor_section_dialog = Some(state);
+                return Task::none();
+            }
+        };
         state.error = None;
         let done = match msg {
             M::Corridor(c) => self.corridor_section_state(i, Some(c.1)).map(|new| state = new),

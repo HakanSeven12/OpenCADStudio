@@ -18,7 +18,7 @@ pub const POLYLINE_PICKED: &str = "_TRAVERSE_POLYLINE";
 pub fn cogo_number(entity: &EntityType) -> Option<u32> {
     match entity {
         EntityType::Extended(x) => match &x.data {
-            document::entities::ExtendedEntityData::Arch(a) if a.dxf_name == "AECC_COGO_POINT" => a.cogo_point_number(),
+            document::entities::ExtendedEntityData::Civil(a) if a.dxf_name == "AECC_COGO_POINT" => a.cogo_point_number(),
             _ => None,
         },
         _ => None,

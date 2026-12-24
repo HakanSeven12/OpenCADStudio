@@ -1147,7 +1147,7 @@ pub(crate) fn append_wire_segments(
     append_wire_native(instances, wire, wire_id, wire.color, 0.0)
 }
 
-fn append_wire_native(
+pub(super) fn append_wire_native(
     instances: &mut Vec<WireInstance>,
     wire: &WireModel,
     wire_id: u32,

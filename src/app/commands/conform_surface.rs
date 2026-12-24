@@ -22,9 +22,9 @@ pub(super) fn point_id(p: &c3d::CogoPoint) -> String {
     p.name.clone().filter(|n| !n.is_empty()).unwrap_or_else(|| p.number.to_string())
 }
 
-pub(super) fn civil<'a>(e: &'a EntityType, dxf_name: &str) -> Option<&'a document::classes::arch::ArchEntityData> {
+pub(super) fn civil<'a>(e: &'a EntityType, dxf_name: &str) -> Option<&'a document::classes::ToolsetEntity> {
     let EntityType::Extended(x) = e else { return None };
-    let ExtendedEntityData::Arch(a) = &x.data else { return None };
+    let ExtendedEntityData::Civil(a) = &x.data else { return None };
     (a.dxf_name == dxf_name).then_some(a)
 }
 

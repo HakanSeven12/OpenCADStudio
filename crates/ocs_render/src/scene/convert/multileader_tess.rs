@@ -6,7 +6,7 @@ use document::entities::MultiLeader;
 use crate::entities::multileader::*;
 use crate::entities::text_support::{MTextRenderOpts, MTextVAnchor};
 use crate::entities::text_support::layout_mtext;
-use crate::entities::text_support::resolve_text_style;
+use crate::entities::text_support::resolve_mtext_style;
 use crate::display::wire_model::TangentGeom;
 use document::entities::LeaderContentType;
 use document::entities::MultiLeaderPathType;
@@ -629,10 +629,7 @@ impl MultiLeaderFrameTess for MultiLeader {
                         .map(|s| s.name.clone())
                 })
                 .unwrap_or_else(|| "STANDARD".to_string());
-            let style = resolve_text_style(&style_name, document);
-            if style.is_upside_down {
-                rot += std::f32::consts::PI;
-            }
+            let style = resolve_mtext_style(&style_name, document);
             let (cos_r, sin_r) = (rot.cos(), rot.sin());
 
             // The stored text attachment point is the insertion's horizontal

@@ -2201,8 +2201,9 @@ impl RenderConvertible for Table {
                     font_name,
                     width_factor: style.map(|s| s.width_factor as f32).unwrap_or(1.0),
                     oblique_angle: style.map(|s| s.oblique_angle as f32).unwrap_or(0.0),
-                    is_backward: style.map(|s| s.is_backward()).unwrap_or(false),
-                    is_upside_down: style.map(|s| s.is_upside_down()).unwrap_or(false),
+                    // Single-line text only, as in `resolve_mtext_style`.
+                    is_backward: false,
+                    is_upside_down: false,
                     is_vertical: style.map(|s| s.is_vertical).unwrap_or(false),
                 }
             };
@@ -2502,8 +2503,9 @@ pub fn tessellate_table(
                 font_name,
                 width_factor: style.map(|s| s.width_factor as f32).unwrap_or(1.0),
                 oblique_angle: style.map(|s| s.oblique_angle as f32).unwrap_or(0.0),
-                is_backward: style.map(|s| s.is_backward()).unwrap_or(false),
-                is_upside_down: style.map(|s| s.is_upside_down()).unwrap_or(false),
+                // Single-line text only, as in `resolve_mtext_style`.
+                is_backward: false,
+                is_upside_down: false,
                 is_vertical: style.map(|s| s.is_vertical).unwrap_or(false),
             }
         };
@@ -5452,7 +5454,7 @@ pub fn table_indicator(
     let style_name = style_handle
         .and_then(|handle| document.text_styles.iter().find(|s| s.handle == handle))
         .map_or_else(|| "Standard".to_string(), |s| s.name.clone());
-    let style = crate::entities::text_support::resolve_text_style(&style_name, document);
+    let style = crate::entities::text_support::resolve_mtext_style(&style_name, document);
     // The grid's typical row / column (the median), not its smallest: one
     // row or column dragged down to almost nothing must not shrink every
     // band and label with it.

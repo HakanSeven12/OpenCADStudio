@@ -782,6 +782,20 @@ pub(crate) struct ProxyInherit {
     pub line_weight_px: f32,
 }
 
+/// The strokes of a preview's text, unrotated from the left end of its base
+/// line, and its width.
+fn text_strokes(t: &convert::proxy_graphics::ProxyText) -> (Vec<Vec<[f64; 2]>>, f64) {
+    let font = t.font.trim();
+    let font = font.rsplit_once('.').map_or(font, |(stem, _)| stem);
+    let font = if font.is_empty() { "standard" } else { font };
+    let factor = if t.width_factor > 0.0 { t.width_factor } else { 1.0 };
+    let (strokes, _) = crate::scene::text::lff::tessellate_text_ex([0.0, 0.0], t.height as f32, 0.0, factor as f32, t.oblique as f32, font, &t.text);
+    let reach = strokes.iter().flatten().fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), p| (lo.min(p[0]), hi.max(p[0])));
+    let (min_x, width) = if reach.0 <= reach.1 { (f64::from(reach.0), f64::from(reach.1 - reach.0)) } else { (0.0, 0.0) };
+    let strokes = strokes.iter().map(|s| s.iter().map(|&[x, y]| [f64::from(x) - min_x, f64::from(y)]).collect()).collect();
+    (strokes, width)
+}
+
 /// Wires for a decoded proxy-graphics preview. Each primitive's traits
 /// resolve against its sub-entity layer (ByLayer) or the proxy entity itself
 /// (ByBlock); primitives sharing a style share one wire. `show` turns a colour
@@ -892,40 +906,16 @@ fn proxy_preview_wires(
     }
     // Text labels: the glyph strokes, after the lines.
     for t in &dec.texts {
-        let font = t.font.trim();
-        let font = font.rsplit_once('.').map_or(font, |(stem, _)| stem);
-        let font = if font.is_empty() { "standard" } else { font };
-        let width = if t.width_factor > 0.0 {
-            t.width_factor
-        } else {
-            1.0
-        };
-        // Lay out unrotated, shift by the alignment, then turn.
-        let (strokes, _) = crate::scene::text::lff::tessellate_text_ex(
-            [0.0, 0.0],
-            t.height as f32,
-            0.0,
-            width as f32,
-            t.oblique as f32,
-            font,
-            &t.text,
-        );
-        let (min_x, max_x) = strokes
-            .iter()
-            .flatten()
-            .fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), p| (lo.min(p[0]), hi.max(p[0])));
-        let shift_x = if min_x <= max_x {
-            -(min_x as f64 + t.align[0] * (max_x - min_x) as f64)
-        } else {
-            0.0
-        };
+        let (strokes, width) = text_strokes(t);
+        // Laid out unrotated: shift by the alignment, then turn.
+        let shift_x = -t.align[0] * width;
         let shift_y = -t.align[1] * t.height;
         let (sin, cos) = t.rotation.sin_cos();
         for stroke in strokes.iter().filter(|s| s.len() >= 2) {
             let run: Vec<[f64; 3]> = stroke
                 .iter()
                 .map(|&[x, y]| {
-                    let (x, y) = (x as f64 + shift_x, y as f64 + shift_y);
+                    let (x, y) = (x + shift_x, y + shift_y);
                     [
                         t.position[0] + x * cos - y * sin,
                         t.position[1] + x * sin + y * cos,
@@ -2371,9 +2361,10 @@ fn proxy_blob(e: &EntityType) -> Option<std::borrow::Cow<'_, [u8]>> {
             document::entities::ExtendedEntityData::Proxy(proxy) => {
                 Some(std::borrow::Cow::Owned(proxy.graphics.data()))
             }
-            // Arch objects the codec names but does not draw (walls, doors,
-            // windows…) still carry the preview their application cached.
-            document::entities::ExtendedEntityData::Arch(_) => e
+            // Toolset objects the codec names but does not draw (walls,
+            // doors, windows…) still carry the preview their application
+            // cached.
+            data if data.toolset_record().is_some() => e
                 .common()
                 .graphic_data
                 .as_deref()
@@ -2408,7 +2399,7 @@ pub(crate) fn proxy_wires(
 ) -> Option<Vec<WireModel>> {
     let blob = proxy_blob(e);
     if let EntityType::Extended(entity) = e {
-        if let document::entities::ExtendedEntityData::Arch(data) = &entity.data {
+        if let document::entities::ExtendedEntityData::Civil(data) = &entity.data {
             if data.civil_kind().is_some()
                 && (!blob.as_deref().is_some_and(civil_drawn_cache) || crate::entities::civil::is_reduced(data) || crate::entities::corridor::shown(document, data).is_some())
             {
@@ -2436,7 +2427,7 @@ pub fn proxy_preview(
 ) -> Option<convert::proxy_graphics::Decoded> {
     let blob = proxy_blob(e);
     if let EntityType::Extended(entity) = e {
-        if let document::entities::ExtendedEntityData::Arch(data) = &entity.data {
+        if let document::entities::ExtendedEntityData::Civil(data) = &entity.data {
             if data.civil_kind().is_some()
                 && (!blob.as_deref().is_some_and(civil_drawn_cache) || crate::entities::civil::is_reduced(data) || crate::entities::corridor::shown(document, data).is_some())
             {
@@ -2449,10 +2440,37 @@ pub fn proxy_preview(
         .filter(|dec| !dec.is_empty())
 }
 
+/// Draws the picture other programs show of the civil object `handle` again,
+/// after an edit of what it is drawn from. An object without such a picture
+/// is left without one, and one this program draws nothing of keeps its own.
+pub fn redraw_saved_picture(document: &mut document::Document, handle: Handle) {
+    let blob = |document: &document::Document| {
+        let e = document.get_entity(handle)?;
+        let EntityType::Extended(entity) = e else { return None };
+        let document::entities::ExtendedEntityData::Civil(data) = &entity.data else { return None };
+        proxy_blob(e).filter(|b| civil_drawn_cache(b.as_ref()))?;
+        let mut drawn = crate::entities::civil::decoded(data, handle.value(), document).filter(|d| !d.is_empty())?;
+        for t in drawn.texts.iter_mut().filter(|t| t.align != [0.0; 2]) {
+            let (_, width) = text_strokes(t);
+            let (x, y) = (-t.align[0] * width, -t.align[1] * t.height);
+            let (sin, cos) = t.rotation.sin_cos();
+            t.position[0] += x * cos - y * sin;
+            t.position[1] += x * sin + y * cos;
+            t.align = [0.0; 2];
+        }
+        convert::proxy_graphics::encode(&drawn)
+    };
+    if let Some(blob) = blob(document) {
+        if let Some(e) = document.get_entity_mut(handle) {
+            e.common_mut().graphic_data = Some(blob);
+        }
+    }
+}
+
 #[cfg(test)]
 mod civil_proxy_tests {
     use super::*;
-    use document::classes::arch::{ArchEntityData, ArchKind};
+    use document::classes::ToolsetEntity;
     use document::entities::{EntityCommon, ExtendedEntity, ExtendedEntityData, ProxyGraphicRecord, ProxyGraphics};
 
     fn boxed(dxf_name: &str, placeholder: bool, document: &mut document::Document) -> EntityType {
@@ -2497,10 +2515,9 @@ mod civil_proxy_tests {
         assert!(common.set_proxy_graphics(&ProxyGraphics { records }));
         EntityType::Extended(Box::new(ExtendedEntity {
             common,
-            data: ExtendedEntityData::Arch(ArchEntityData {
+            data: ExtendedEntityData::Civil(ToolsetEntity {
                 dxf_name: dxf_name.into(),
                 cpp_class_name: String::new(),
-                kind: ArchKind::Other,
                 profiles: Vec::new(),
                 dwg_type_code: 0,
                 dwg_handle_bits: 0,
@@ -2667,10 +2684,9 @@ mod proxy_wire_grouping_tests {
         common.handle = document::types::Handle::new(1);
         EntityType::Extended(Box::new(document::entities::ExtendedEntity {
             common,
-            data: document::entities::ExtendedEntityData::Arch(document::classes::arch::ArchEntityData {
+            data: document::entities::ExtendedEntityData::Civil(document::classes::ToolsetEntity {
                 dxf_name: "TEST".into(),
                 cpp_class_name: String::new(),
-                kind: document::classes::arch::ArchKind::Other,
                 profiles: Vec::new(),
                 dwg_type_code: 0,
                 dwg_handle_bits: 0,

@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use document::classes::civil::{self as c3d, CivilKind, CorridorDefinition, TargetKind};
+use document::classes::civil::{self as c3d, CivilKind, CorridorBuild, CorridorDefinition, TargetKind};
 use document::{Document, EntityType, Handle};
 use ocs_corridor::Baseline;
 use ocs_tin::Vector2;
@@ -40,16 +40,37 @@ pub fn editable(document: &Document, handle: Handle) -> Result<(), Refusal> {
     Ok(())
 }
 
-/// Writes `new` as the definition of the corridor `handle`, which keeps its
-/// handle, its styles and whatever else its record holds. A corridor that is
-/// built is written with the sections `new` gives. Refused, with the drawing
-/// as it was, when some of them would be lost or the record is not written.
-pub fn set_definition(document: &mut Document, handle: Handle, new: &CorridorDefinition) -> Result<(), Refusal> {
-    editable(document, handle)?;
-    if civil(document, handle.value(), CivilKind::Corridor).is_some_and(is_built) {
-        return super::corridor_write::set_built(document, handle, new);
+/// A new definition of a corridor that is known to be writable.
+pub struct Change {
+    corridor: Handle,
+    definition: CorridorDefinition,
+    /// The sections `definition` gives, for a corridor that is built.
+    build: Option<CorridorBuild>,
+}
+
+impl Change {
+    /// Writes the change into the drawing it was made for. The corridor keeps
+    /// its handle, its styles and whatever else its record holds.
+    pub fn write(&self, document: &mut Document) -> Result<(), Refusal> {
+        let done = match &self.build {
+            Some(build) => c3d::set_built_corridor(document, self.corridor, &self.definition, build),
+            None => c3d::set_corridor_definition(document, self.corridor, &self.definition),
+        };
+        done.map_err(|e| Refusal::Writer(e.to_string()))
     }
-    c3d::set_corridor_definition(document, handle, new).map_err(|e| Refusal::Writer(e.to_string()))
+}
+
+/// `new` as a change of the corridor `handle`, tried on a copy: the drawing
+/// is not touched. A corridor that is built is written with the sections
+/// `new` gives. Refused when some of them would be lost or the record cannot
+/// be written.
+pub fn change(document: &Document, handle: Handle, new: &CorridorDefinition) -> Result<Change, Refusal> {
+    editable(document, handle)?;
+    let built = civil(document, handle.value(), CivilKind::Corridor).is_some_and(is_built);
+    let build = built.then(|| super::corridor_write::build_of(document, new)).transpose()?;
+    let change = Change { corridor: handle, definition: new.clone(), build };
+    change.write(&mut document.clone())?;
+    Ok(change)
 }
 
 /// The alignment's stations a baseline runs over: its start and end.

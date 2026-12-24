@@ -53,6 +53,14 @@ impl OpenCADStudio {
             self.new_drawing_format().0.to_string()
         };
 
+        self.save_dialog.ifccad_storage = self.tabs[tab_idx]
+            .ifccad_session.as_ref().and_then(ocs_save::IfccadSession::storage)
+            .unwrap_or(ocs_save::NEW_IFCCAD_STORAGE);
+        // Keep legacy .cbor files readable and save them in place on QSAVE.
+        // Save As presents one IFCCAD entry for both encodings.
+        if self.save_dialog.save_dialog_format == "IFCCAD CBOR" {
+            self.save_dialog.save_dialog_format = "IFCCAD".into();
+        }
         // Pre-fill the default file name from the current path or the tab name;
         // the destination folder comes from the native OS dialog that follows.
         if let Some(p) = &self.tabs[tab_idx].current_path.clone() {
@@ -72,11 +80,17 @@ impl OpenCADStudio {
             self.save_dialog.save_dialog_filename = format!("{stem}_recovered.{ext}");
         }
         self.save_warnings.aec_drop_acknowledged = false;
+        if self.save_dialog.save_dialog_format == "IFCCAD" {
+            let path = std::path::Path::new(&self.save_dialog.save_dialog_filename);
+            self.save_dialog.save_dialog_filename = path.with_extension("ifccad").to_string_lossy().into_owned();
+        }
         self.active_modal = Some(crate::app::ModalKind::SaveDialog);
-        Task::none()
+        self.save_dialog.cad_version = "2018".into();
+        self.refresh_save_preview(tab_idx)
     }
 
     pub(in crate::app) fn close_save_dialog_window(&mut self) -> Task<Message> {
+        self.save_dialog.preview.pending = false;
         self.save_warnings.aec_drop_acknowledged = false;
         if self.focus_dialog(crate::app::ModalKind::SaveDialog) {
             self.active_modal = None;
@@ -772,6 +786,7 @@ impl OpenCADStudio {
             .unwrap_or_else(|| std::path::PathBuf::from("."));
         let tab_id = self.tabs[i].id;
         let revision = self.tabs[i].edit_revision;
+        self.xref_ui.xref_manager.set_source_tab(tab_id);
         let (host_name, host_path) = match &self.tabs[i].current_path {
             Some(p) => (
                 p.file_stem()
@@ -781,22 +796,21 @@ impl OpenCADStudio {
             ),
             None => (String::new(), String::new()),
         };
-        let baselines = {
-            let tab = &self.tabs[i];
-            self.xref_ui.xref_manager.refresh(
-                &tab.scene.session.document,
-                &base_dir,
-                tab.xref_unloaded.as_set(),
-                &tab.xref_stat_cache.0,
-                &host_name,
-                &host_path,
-            )
-        };
         let tab = &mut self.tabs[i];
-        crate::io::xref::apply_native_source_status(
-            &mut self.xref_ui.xref_manager.entries,
-            tab.ifccad_session.as_ref(),
+        let doc = &tab.scene.session.document;
+        let mut entries = crate::io::xref::collect_entries_with_prev(
+            doc,
+            &base_dir,
+            tab.xref_unloaded.as_set(),
+            &tab.xref_stat_cache.0,
         );
+        // Native sources can replace nested rows. Index the final rows so
+        // tree actions and selection refer to the displayed occurrences.
+        crate::io::xref::apply_native_source_status(&mut entries, tab.ifccad_session.as_ref());
+        let baselines = self
+            .xref_ui
+            .xref_manager
+            .refresh_entries(doc, entries, &host_name, &host_path);
         for (key, mtime) in baselines {
             tab.xref_stat_cache.insert(key, mtime);
         }
@@ -809,7 +823,7 @@ impl OpenCADStudio {
         {
             tab.xref_missing = 0;
         }
-        self.xref_ui.xref_manager.source_tab_id = Some(tab_id);
+        self.xref_ui.xref_manager.update_filter();
         self.xref_ui.xref_manager.source_edit_revision = revision;
         self.sync_ifc_reference_review();
     }

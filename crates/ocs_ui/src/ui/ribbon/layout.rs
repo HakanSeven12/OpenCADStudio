@@ -276,6 +276,9 @@ pub struct RibbonLayout {
     pub centered: bool,
     /// Turning the mouse wheel over the ribbon steps through its tabs.
     pub wheel_switches_tabs: bool,
+    /// Docked toolbars show small buttons, so more of them fit beside the
+    /// drawing.
+    pub small_toolbar_buttons: bool,
 }
 
 /// A panel of the user's: a title and the commands its buttons run.
@@ -312,6 +315,7 @@ impl Default for RibbonLayout {
             user_commands: Vec::new(),
             centered: false,
             wheel_switches_tabs: true,
+            small_toolbar_buttons: false,
         }
     }
 }

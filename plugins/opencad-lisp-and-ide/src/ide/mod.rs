@@ -1050,8 +1050,6 @@ pub enum IdeMessage {
     ConfirmSaveAndProceed,
     DiscardAndProceed,
     CancelSavePrompt,
-    DismissExperimentalNotice,
-    OpenExperimentalIssuesUrl,
     OpenFind,
     OpenReplace,
     CloseFind,
@@ -1226,12 +1224,6 @@ mod tests {
             assert_eq!(
                 crate::appload::startup_scripts_file(),
                 expected_dir.join("opencad_lisp_startup.json")
-            );
-        }
-        if std::env::var("OCS_EXPERIMENTAL_NOTICE_FILE").map(|v| v.trim().is_empty()).unwrap_or(true) {
-            assert_eq!(
-                crate::experimental_notice::notice_state_file(),
-                expected_dir.join("opencad_lisp_notice.json")
             );
         }
         // User scripts folder intentionally remains outside the plugin folder.

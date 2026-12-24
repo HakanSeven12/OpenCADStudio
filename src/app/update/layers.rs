@@ -28,11 +28,13 @@ impl OpenCADStudio {
                 let targets = self.layer_row_action_targets(i, idx);
                 if let Some(on) = on {
                     if !targets.is_empty() {
+                        #[cfg(not(target_arch = "wasm32"))]
+                        let pending = self.reserve_layer_pick();
                         let undo = self.begin_layer_undo(i, "LAYER OFF/ON", &targets);
+                        #[cfg(not(target_arch = "wasm32"))]
+                        let previous_epoch = self.tabs[i].scene.epochs.geometry_epoch;
+                        self.tabs[i].scene.set_layers_visible(&targets, on);
                         for name in &targets {
-                            if let Some(dl) = self.tabs[i].scene.session.document.layers.get_mut(name) {
-                                dl.flags.off = !on;
-                            }
                             if let Some(pl) = self.tabs[i]
                                 .layers
                                 .layers
@@ -42,9 +44,20 @@ impl OpenCADStudio {
                                 pl.visible = on;
                             }
                         }
-                        self.tabs[i].scene.invalidate_layer_visibility(&targets);
                         self.tabs[i].dirty = true;
                         self.commit_layer_undo(i, undo);
+                        #[cfg(not(target_arch = "wasm32"))]
+                        {
+                            let tab = &self.tabs[i];
+                            if tab.scene.session.current_layout == "Model"
+                                && crate::scene::Scene::low_memory_viewing()
+                                && tab.active_cmd.is_none()
+                                && tab.suspended_cmd.is_none()
+                                && tab.active_block_edit.is_none()
+                            {
+                                self.command_line.defer_idle_caret();
+                            }
+                        }
                         self.command_line.push_output(
                             crate::tf!(
                                 "{} layer(s) turned {}",
@@ -54,6 +67,10 @@ impl OpenCADStudio {
                             .as_ref(),
                         );
                         self.sync_ribbon_layers();
+                        #[cfg(not(target_arch = "wasm32"))]
+                        if self.tabs[i].scene.epochs.geometry_epoch != previous_epoch {
+                            return self.follow_model_layer_pick(i, pending);
+                        }
                     }
                 }
                 Task::none()

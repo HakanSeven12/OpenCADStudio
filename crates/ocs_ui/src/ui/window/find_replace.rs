@@ -895,8 +895,10 @@ pub struct FindReplaceState {
     pub list_keys: ListKeys,
     /// Objects changed since the search started, counted once each.
     pub changed: Vec<(document::Handle, Option<usize>)>,
-    /// One undo step for the whole window.
-    pub undo_pushed: bool,
+    /// The drawing, and its edit revision after the window's last replacement.
+    /// With nothing done in between the next one joins it: the window is one
+    /// undo step.
+    pub last_step: Option<(u64, u64)>,
     pub notice: Option<crate::ui::window::find_replace::FindNotice>,
     /// A replacement waiting for an answer about locked layers, a block or an
     /// external reference.

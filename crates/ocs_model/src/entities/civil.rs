@@ -3,9 +3,9 @@
 //! The drawing's proxy graphics for these classes are only a bounding box,
 //! so each kind is rebuilt from the decoded record.
 
-use document::classes::arch::ArchEntityData;
+use document::classes::ToolsetEntity;
 use document::classes::civil as c3d;
-use document::classes::arch::ArchObject;
+use document::classes::ToolsetObject;
 use document::classes::civil::{
     display_station, parse_format, property, AlignmentPiece, CogoPoint, AssemblyLayout, CivilKind, DisplayComponent, LabelPart, LabelText,
     ProfilePiece, ProfileViewFrame, TinSurface,
@@ -41,9 +41,9 @@ type PointGroup = (std::sync::Arc<Vec<u32>>, Vec<u64>, Option<document::classes:
 const CIVIL_CACHE_MAX_ENTRIES: usize = 256;
 
 fn cached<T: Clone + Default + Send + Sync + 'static>(
-    data: &ArchEntityData,
+    data: &ToolsetEntity,
     tag: u64,
-    build: impl FnOnce(&ArchEntityData) -> Option<T>,
+    build: impl FnOnce(&ToolsetEntity) -> Option<T>,
 ) -> T {
     use std::any::Any;
     use std::num::NonZeroUsize;
@@ -76,7 +76,7 @@ fn cached<T: Clone + Default + Send + Sync + 'static>(
 }
 
 /// Every line a Civil 3D object draws, for picking and extents.
-pub fn render(data: &ArchEntityData, handle: u64, document: &document::Document) -> Option<RenderEntity> {
+pub fn render(data: &ToolsetEntity, handle: u64, document: &document::Document) -> Option<RenderEntity> {
     // A drawn display cache is what the object draws; it is picked as a proxy.
     let cached = document
         .get_entity(Handle::new(handle))
@@ -263,7 +263,7 @@ pub fn set_elevation_ranges(doc: &mut document::Document, handle: Handle, ranges
 /// takes it; empty when it has none.
 pub fn elevation_ranges(doc: &document::Document, handle: Handle) -> Vec<(document::types::Color, f64, f64)> {
     let Some(document::EntityType::Extended(x)) = doc.get_entity(handle) else { return Vec::new() };
-    let ExtendedEntityData::Arch(data) = &x.data else { return Vec::new() };
+    let ExtendedEntityData::Civil(data) = &x.data else { return Vec::new() };
     let ranges = data.tin_elevation_ranges().unwrap_or_default();
     ranges.iter().filter_map(|r| Some((r.color()?, r.min_elevation, r.max_elevation))).collect()
 }
@@ -321,7 +321,7 @@ pub fn is_major_contour(z: f64, major: f64) -> bool {
 /// The `(minor, major)` contour intervals of surface `handle`'s style.
 pub fn surface_intervals(document: &document::Document, handle: Handle) -> Option<(f64, f64)> {
     let Some(EntityType::Extended(x)) = document.get_entity(handle) else { return None };
-    let ExtendedEntityData::Arch(data) = &x.data else { return None };
+    let ExtendedEntityData::Civil(data) = &x.data else { return None };
     contour_intervals(document, &data.decode().handles)
 }
 
@@ -340,7 +340,7 @@ pub fn surface_component_common(document: &document::Document, handle: Handle, i
     common.graphic_data = None;
     common.extended_data = Default::default();
     let EntityType::Extended(x) = entity else { return Some(common) };
-    let ExtendedEntityData::Arch(data) = &x.data else { return Some(common) };
+    let ExtendedEntityData::Civil(data) = &x.data else { return Some(common) };
     let Some(c) = style_components(document, &data.decode().handles, "AECC_SURFACE_STYLE").and_then(|cs| cs.get(index).cloned()) else {
         return Some(common);
     };
@@ -365,7 +365,7 @@ pub fn surface_component_common(document: &document::Document, handle: Handle, i
 
 /// The contour runs a TIN surface draws: those of its style's major and
 /// minor contour components that are shown.
-pub fn surface_contours(data: &ArchEntityData, handle: Handle, document: &document::Document) -> Vec<Vec<[f64; 3]>> {
+pub fn surface_contours(data: &ToolsetEntity, handle: Handle, document: &document::Document) -> Vec<Vec<[f64; 3]>> {
     let handles = data.decode().handles;
     let Some((minor, major)) = contour_intervals(document, &handles) else { return Vec::new() };
     let built = super::corridor::surface(document, handle).map(|b| b.1);
@@ -391,12 +391,12 @@ pub fn surface_contours(data: &ArchEntityData, handle: Handle, document: &docume
 /// as the drawing opens, with what this program itself holds given back.
 // ponytail: fitted limits; without a memory figure the node counts measured
 // on the first morning's machine stand in.
-fn is_large(data: &ArchEntityData) -> bool {
+fn is_large(data: &ToolsetEntity) -> bool {
     const GRID_NODE_BYTES: f64 = 8.5 * 1024.0;
     const TIN_VERTEX_BYTES: f64 = 10.4 * 1024.0;
     let (count, bytes, fallback) = match grid_surface(data) {
         Some(g) => (g.columns.iter().map(|c| c.nodes.len()).sum::<usize>(), GRID_NODE_BYTES, 272_000),
-        None => match stored_tin(data) {
+        None => match surface_tin(data) {
             Some(t) => (t.vertices.len(), TIN_VERTEX_BYTES, 256_000),
             None => return false,
         },
@@ -410,11 +410,11 @@ fn is_large(data: &ArchEntityData) -> bool {
 /// The large surfaces the question asks about: those not already drawn
 /// with less detail (measured: a drawing whose large surface was saved with
 /// less detail opens without the question).
-fn large(doc: &document::Document) -> Vec<(Handle, &ArchEntityData)> {
+fn large(doc: &document::Document) -> Vec<(Handle, &ToolsetEntity)> {
     doc.entities()
         .filter_map(|e| match e {
             EntityType::Extended(x) => match &x.data {
-                ExtendedEntityData::Arch(d) if matches!(d.dxf_name.as_str(), "AECC_TIN_SURFACE" | "AECC_GRID_SURFACE") && !is_reduced(d) && is_large(d) => Some((e.common().handle, d)),
+                ExtendedEntityData::Civil(d) if matches!(d.dxf_name.as_str(), "AECC_TIN_SURFACE" | "AECC_GRID_SURFACE") && !is_reduced(d) && is_large(d) => Some((e.common().handle, d)),
                 _ => None,
             },
             _ => None,
@@ -434,7 +434,7 @@ pub fn set_large_surfaces_less_detail(doc: &mut document::Document, on: bool) ->
     let handles: Vec<Handle> = large(doc).into_iter().map(|(h, _)| h).collect();
     for h in &handles {
         if let Some(EntityType::Extended(x)) = doc.get_entity_mut(*h) {
-            if let ExtendedEntityData::Arch(d) = &mut x.data {
+            if let ExtendedEntityData::Civil(d) = &mut x.data {
                 d.set_surface_less_detail(on);
             }
         }
@@ -444,7 +444,7 @@ pub fn set_large_surfaces_less_detail(doc: &mut document::Document, on: bool) ->
 
 /// Whether the surface is drawn with less detail; such a surface is rebuilt
 /// from its record rather than drawn from the display cache it was saved with.
-pub fn is_reduced(data: &ArchEntityData) -> bool {
+pub fn is_reduced(data: &ToolsetEntity) -> bool {
     data.surface_less_detail() == Some(true)
 }
 
@@ -476,7 +476,7 @@ fn view_scale() -> f64 {
 // ponytail: fitted to those samples (the range enters squared because a
 // range of 5 is never thinned out at the second level); a TIN takes the mean
 // spacing of its points.
-pub fn less_detail_step(data: &ArchEntityData, world_per_pixel: f64) -> f64 {
+pub fn less_detail_step(data: &ToolsetEntity, world_per_pixel: f64) -> f64 {
     if !(world_per_pixel > 0.0 && world_per_pixel.is_finite()) {
         return 0.0;
     }
@@ -484,7 +484,7 @@ pub fn less_detail_step(data: &ArchEntityData, world_per_pixel: f64) -> f64 {
         let (spacing, zs): (f64, Vec<f64>) = match grid_surface(d) {
             Some(g) => ((g.spacing.x * g.spacing.y).abs().sqrt(), g.columns.iter().flat_map(|c| c.nodes.iter().flatten().copied()).collect()),
             None => {
-                let t = stored_tin(d)?;
+                let t = surface_tin(d)?;
                 let points: Vec<_> = t.vertices.iter().filter(|v| v.flags & 0x80 != 0 && v.flags & 1 == 0).map(|v| v.position).collect();
                 let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
                 for p in &points {
@@ -532,11 +532,11 @@ fn display_scale() -> f64 {
 }
 
 /// The surfaces drawn with less detail, with their record.
-pub fn reduced_surfaces(doc: &document::Document) -> Vec<(Handle, &ArchEntityData)> {
+pub fn reduced_surfaces(doc: &document::Document) -> Vec<(Handle, &ToolsetEntity)> {
     doc.entities()
         .filter_map(|e| match e {
             EntityType::Extended(x) => match &x.data {
-                ExtendedEntityData::Arch(d) if matches!(d.dxf_name.as_str(), "AECC_TIN_SURFACE" | "AECC_GRID_SURFACE") && is_reduced(d) => Some((e.common().handle, d)),
+                ExtendedEntityData::Civil(d) if matches!(d.dxf_name.as_str(), "AECC_TIN_SURFACE" | "AECC_GRID_SURFACE") && is_reduced(d) => Some((e.common().handle, d)),
                 _ => None,
             },
             _ => None,
@@ -544,18 +544,9 @@ pub fn reduced_surfaces(doc: &document::Document) -> Vec<(Handle, &ArchEntityDat
         .collect()
 }
 
-/// The mesh a TIN surface's record keeps, found by its mark in the forms
-/// the codec does not read whole.
-fn stored_tin(data: &ArchEntityData) -> Option<TinSurface> {
-    if data.civil_kind() != Some(CivilKind::TinSurface) {
-        return None;
-    }
-    data.tin_surface().or_else(|| super::tin_scan::mesh(data.raw_dwg_data.as_ref()?))
-}
-
 /// A TIN surface's triangulation, or a grid surface's grid as triangles.
-pub fn surface_tin(data: &ArchEntityData) -> Option<TinSurface> {
-    stored_tin(data).or_else(|| grid_surface(data).map(|g| g.to_tin()))
+pub fn surface_tin(data: &ToolsetEntity) -> Option<TinSurface> {
+    data.tin_surface().or_else(|| grid_surface(data).map(|g| g.to_tin()))
 }
 
 /// The triangles the surface `handle` has now: those its corridor's rebuild
@@ -565,7 +556,7 @@ pub fn current_tin(document: &document::Document, handle: Handle) -> Option<Arc<
         return Some(tin);
     }
     let Some(EntityType::Extended(x)) = document.get_entity(handle) else { return None };
-    let ExtendedEntityData::Arch(data) = &x.data else { return None };
+    let ExtendedEntityData::Civil(data) = &x.data else { return None };
     // The built triangulation, or the snapshot of the last build.
     data.tin_surface().or_else(|| data.tin_snapshot()).or_else(|| surface_tin(data)).map(Arc::new)
 }
@@ -593,7 +584,7 @@ pub fn engine_tin(document: &document::Document, handle: document::Handle) -> Op
         return Some(engine_tin_of(&tin));
     }
     let Some(document::EntityType::Extended(x)) = document.get_entity(handle) else { return None };
-    let ExtendedEntityData::Arch(data) = &x.data else { return None };
+    let ExtendedEntityData::Civil(data) = &x.data else { return None };
     Some(engine_tin_of(&surface_tin(data)?))
 }
 
@@ -621,7 +612,7 @@ pub(super) fn surface_cutter(document: &document::Document, handle: document::Ha
 /// A corridor's definition and whether its record holds built sections,
 /// kept while the record is the same: a built one takes over a second to
 /// read.
-pub(super) fn corridor_read(data: &ArchEntityData) -> (Option<std::sync::Arc<document::classes::civil::CorridorDefinition>>, bool) {
+pub(super) fn corridor_read(data: &ToolsetEntity) -> (Option<std::sync::Arc<document::classes::civil::CorridorDefinition>>, bool) {
     cached(data, 0xC0Du64 << 48, |d| {
         let (definition, sections) = (|| d.corridor_definition(), || d.corridor_sections().is_empty());
         // Each reads the whole record.
@@ -679,7 +670,7 @@ fn zip_now() -> zip::DateTime {
 
 /// A grid surface's grid, from its record or (a million nodes or more) from
 /// the file beside its drawing that [`load_file_grids`] read.
-pub fn grid_surface(data: &ArchEntityData) -> Option<document::classes::civil::GridSurface> {
+pub fn grid_surface(data: &ToolsetEntity) -> Option<document::classes::civil::GridSurface> {
     data.grid_surface().or_else(|| {
         data.grid_surface_file()?;
         file_grids().lock().ok()?.get(&data.decode().strings).map(|g| (**g).clone())
@@ -688,7 +679,7 @@ pub fn grid_surface(data: &ArchEntityData) -> Option<document::classes::civil::G
 
 /// Keeps the grid of a surface just made whose nodes go to a file beside
 /// the drawing (written with it, see [`write_file_grids`]).
-pub fn register_file_grid(data: &ArchEntityData, grid: document::classes::civil::GridSurface) {
+pub fn register_file_grid(data: &ToolsetEntity, grid: document::classes::civil::GridSurface) {
     if data.grid_surface_file().is_some() {
         let key = data.decode().strings;
         if let Ok(mut members) = file_members().lock() {
@@ -708,7 +699,7 @@ pub fn write_file_grids(doc: &document::Document, path: &std::path::Path) {
     let (Some(dir), Some(stem)) = (path.parent(), path.file_stem()) else { return };
     for e in doc.entities() {
         let EntityType::Extended(x) = e else { continue };
-        let ExtendedEntityData::Arch(data) = &x.data else { continue };
+        let ExtendedEntityData::Civil(data) = &x.data else { continue };
         let Some(suffix) = data.grid_surface_file() else { continue };
         let Some(grid) = grid_surface(data) else { continue };
         let member = document::classes::civil::grid_file_member(&grid);
@@ -734,7 +725,7 @@ pub fn load_file_grids(doc: &document::Document, path: &std::path::Path) {
     let (Some(dir), Some(stem)) = (path.parent(), path.file_stem()) else { return };
     for e in doc.entities() {
         let EntityType::Extended(x) = e else { continue };
-        let ExtendedEntityData::Arch(data) = &x.data else { continue };
+        let ExtendedEntityData::Civil(data) = &x.data else { continue };
         let Some(suffix) = data.grid_surface_file() else { continue };
         let file = dir.join(format!("{}{suffix}", stem.to_string_lossy()));
         let member = std::fs::File::open(&file).ok().and_then(|f| zip::ZipArchive::new(f).ok()).and_then(|mut z| {
@@ -756,11 +747,11 @@ pub fn load_file_grids(doc: &document::Document, path: &std::path::Path) {
     }
 }
 
-fn tin_surface(data: &ArchEntityData, handle: u64, document: &document::Document, out: &mut Decoded) {
+fn tin_surface(data: &ToolsetEntity, handle: u64, document: &document::Document, out: &mut Decoded) {
     // A corridor rebuilt in this session gives the surface other triangles.
     let built = super::corridor::surface(document, Handle::new(handle));
     let state = built.as_ref().map_or(0, |b| b.0);
-    let surface_tin = |d: &ArchEntityData| built.as_ref().map(|b| b.1.clone()).or_else(|| surface_tin(d).map(Arc::new));
+    let surface_tin = |d: &ToolsetEntity| built.as_ref().map(|b| b.1.clone()).or_else(|| surface_tin(d).map(Arc::new));
     let handles = data.decode().handles;
     let components = style_components(document, &handles, "AECC_SURFACE_STYLE");
     let components = components.as_deref();
@@ -816,7 +807,7 @@ fn tin_surface(data: &ArchEntityData, handle: u64, document: &document::Document
 
 /// Feature lines of a corridor, each code's group drawn with the feature
 /// line style the corridor gives that code.
-fn corridor(data: &ArchEntityData, document: &document::Document, out: &mut Decoded) {
+fn corridor(data: &ToolsetEntity, document: &document::Document, out: &mut Decoded) {
     if let Some(drawn) = super::corridor::shown(document, data) {
         return rebuilt_corridor(data, &drawn, document, out);
     }
@@ -843,7 +834,7 @@ fn corridor(data: &ArchEntityData, document: &document::Document, out: &mut Deco
     // one feature line style per code, in code order.
     let handles = data.decode().handles;
     corridor_links(data, &handles, document, out);
-    let styles: Vec<&ArchObject> = handles
+    let styles: Vec<&ToolsetObject> = handles
         .iter()
         .skip(3)
         .map_while(|h| object_arch(document, *h).filter(|o| o.dxf_name == "AECC_FEATURELINE_STYLE"))
@@ -869,7 +860,7 @@ fn corridor(data: &ArchEntityData, document: &document::Document, out: &mut Deco
 
 /// A corridor rebuilt in this session: its links, then its feature lines
 /// in the style the corridor gives their code, else the code set does.
-fn rebuilt_corridor(data: &ArchEntityData, drawn: &super::corridor::Drawn, document: &document::Document, out: &mut Decoded) {
+fn rebuilt_corridor(data: &ToolsetEntity, drawn: &super::corridor::Drawn, document: &document::Document, out: &mut Decoded) {
     let handles = data.decode().handles;
     draw_links(&drawn.links, &handles, document, out);
     let own: Vec<u64> = handles
@@ -896,7 +887,7 @@ fn rebuilt_corridor(data: &ArchEntityData, drawn: &super::corridor::Drawn, docum
 /// elevation above its profile, and styled by their codes through the
 /// corridor's code set style (measured: the links at a station and their
 /// codes as the application lists them).
-fn corridor_links(data: &ArchEntityData, handles: &[u64], document: &document::Document, out: &mut Decoded) {
+fn corridor_links(data: &ToolsetEntity, handles: &[u64], document: &document::Document, out: &mut Decoded) {
     // ponytail: cached on the corridor record alone; an alignment edited
     // without the corridor rebuilt keeps the links where they were.
     let links: Vec<(Vec<String>, Vec<[f64; 3]>)> = cached(data, 1, |data| {
@@ -955,7 +946,7 @@ fn draw_links(links: &[(Vec<String>, Vec<[f64; 3]>)], handles: &[u64], document:
 
 /// Alignment style components in plan view (`AlignmentDisplayStyleType`),
 /// drawn only outside the alignment's masked station ranges.
-fn alignment(data: &ArchEntityData, document: &document::Document, out: &mut Decoded) {
+fn alignment(data: &ToolsetEntity, document: &document::Document, out: &mut Decoded) {
     let components = style_components(document, &data.decode().handles, "AECC_ALIGNMENT_STYLE");
     let masks = data.alignment_masked_ranges();
     let mut station = data.alignment_start_station().unwrap_or(0.0);
@@ -1066,7 +1057,7 @@ fn marker_style(document: &document::Document, handle: u64) -> Option<(document:
 /// An assembly's baseline marker, baseline line and assembly marker, from
 /// its style's marker styles (baseline, offset, baseline line, offset line,
 /// assembly).
-fn assembly(data: &ArchEntityData, document: &document::Document, out: &mut Decoded) -> Option<()> {
+fn assembly(data: &ToolsetEntity, document: &document::Document, out: &mut Decoded) -> Option<()> {
     let origin = data.assembly_layout()?.origin;
     let at = Vector2::new(origin.x, origin.y);
     let style = data
@@ -1093,7 +1084,7 @@ fn assembly(data: &ArchEntityData, document: &document::Document, out: &mut Deco
 /// point, each styled by its code through the code set style: the first
 /// code the set lists picks the style; codes the set does not list, or no
 /// codes, take the set's defaults.
-fn subassembly(data: &ArchEntityData, handle: u64, document: &document::Document, out: &mut Decoded) -> Option<()> {
+fn subassembly(data: &ToolsetEntity, handle: u64, document: &document::Document, out: &mut Decoded) -> Option<()> {
     let shape = data.subassembly_shape()?;
     let assembly = arch_of(document, data.subassembly_assembly()?, CivilKind::Assembly)?;
     let layout = assembly.assembly_layout()?;
@@ -1339,11 +1330,11 @@ fn chains(runs: impl Iterator<Item = Vec<[f64; 3]>>) -> Vec<[f64; 3]> {
     points
 }
 
-fn profile_entity(document: &document::Document, handle: u64) -> Option<&ArchEntityData> {
+fn profile_entity(document: &document::Document, handle: u64) -> Option<&ToolsetEntity> {
     let EntityType::Extended(entity) = document.get_entity(Handle::new(handle))? else {
         return None;
     };
-    let ExtendedEntityData::Arch(data) = &entity.data else {
+    let ExtendedEntityData::Civil(data) = &entity.data else {
         return None;
     };
     (data.civil_kind() == Some(CivilKind::Profile)).then_some(data)
@@ -1376,7 +1367,7 @@ const DEFAULT_PLOTTED_HEIGHT: f64 = 0.0025;
 /// What a Civil 3D object draws, styled by its style's display
 /// components. `None` for classes this module does not draw; an object its
 /// style hides draws nothing.
-pub fn decoded(data: &ArchEntityData, handle: u64, document: &document::Document) -> Option<Decoded> {
+pub fn decoded(data: &ToolsetEntity, handle: u64, document: &document::Document) -> Option<Decoded> {
     let mut out = Decoded::default();
     match data.civil_kind()? {
         CivilKind::TinSurface | CivilKind::GridSurface => tin_surface(data, handle, document, &mut out),
@@ -1420,7 +1411,7 @@ pub fn decoded(data: &ArchEntityData, handle: u64, document: &document::Document
 }
 
 /// A parcel without a drawn cache: the boundary of its face in its site's topology.
-fn parcel(data: &ArchEntityData, handle: u64, document: &document::Document, out: &mut Decoded) -> Option<()> {
+fn parcel(data: &ToolsetEntity, handle: u64, document: &document::Document, out: &mut Decoded) -> Option<()> {
     // A parcel union covers the faces of every parcel it joined.
     let faces: Vec<i32> = match data.parcel_entries() {
         Some((_, parts)) => parts.into_iter().flat_map(|e| e.faces).collect(),
@@ -1519,7 +1510,7 @@ fn site_topology(document: &document::Document, site: u64) -> Option<document::c
     let fp = {
         let mut hasher = DefaultHasher::new();
         for o in document.objects.values() {
-            let ObjectType::Arch(a) = o else { continue };
+            let ObjectType::Civil(a) = o else { continue };
             (a.handle.value(), a.raw_dwg_data.as_ref().map_or(0, |b| b.len())).hash(&mut hasher);
         }
         hasher.finish()
@@ -1533,7 +1524,7 @@ fn site_topology(document: &document::Document, site: u64) -> Option<document::c
             // Rebuild: one decoding pass over the objects.
             let mut index: Index = std::collections::HashMap::new();
             for o in document.objects.values() {
-                let ObjectType::Arch(a) = o else { continue };
+                let ObjectType::Civil(a) = o else { continue };
                 let Some(topology) = a.topology() else { continue };
                 for h in a.decode().handles {
                     index.insert(h, topology.clone());
@@ -1557,7 +1548,7 @@ fn lot_line_vertices(handle: u64, document: &document::Document) -> Option<Vec<d
     // the site's alignments and parcels, so their order is not the edges').
     let edge = arch_of(document, handle, CivilKind::Other).and_then(|a| a.parcel_segment_edge());
     document.objects.values().find_map(|o| match o {
-        ObjectType::Arch(a) => {
+        ObjectType::Civil(a) => {
             let members = a.site_members();
             let index = members.iter().position(|h| *h == handle)?;
             let topology = a.topology()?;
@@ -1582,7 +1573,7 @@ fn lot_line(handle: u64, document: &document::Document, out: &mut Decoded) -> Op
 
 /// A section view without a drawn cache: its frame.
 // ponytail: frame only; draw the grid, axes and sections from its style once views are sampled.
-fn section_view(data: &ArchEntityData, out: &mut Decoded) -> Option<()> {
+fn section_view(data: &ToolsetEntity, out: &mut Decoded) -> Option<()> {
     let f = data.section_view_frame()?;
     let at = |offset: f64, elevation: f64| {
         let p = f.to_drawing(offset, elevation);
@@ -1596,7 +1587,7 @@ fn section_view(data: &ArchEntityData, out: &mut Decoded) -> Option<()> {
 /// Where a COGO point entity is, with its elevation.
 pub fn cogo_point_position(entity: &EntityType, document: &document::Document) -> Option<glam::DVec3> {
     let EntityType::Extended(x) = entity else { return None };
-    let ExtendedEntityData::Arch(data) = &x.data else { return None };
+    let ExtendedEntityData::Civil(data) = &x.data else { return None };
     if data.dxf_name != "AECC_COGO_POINT" {
         return None;
     }
@@ -1608,7 +1599,7 @@ pub fn cogo_point_position(entity: &EntityType, document: &document::Document) -
 /// it has none), as a point table lists them.
 pub fn cogo_point_row(entity: &EntityType, document: &document::Document) -> Option<(u32, glam::DVec3, String)> {
     let EntityType::Extended(x) = entity else { return None };
-    let ExtendedEntityData::Arch(data) = &x.data else { return None };
+    let ExtendedEntityData::Civil(data) = &x.data else { return None };
     if data.dxf_name != "AECC_COGO_POINT" {
         return None;
     }
@@ -1623,7 +1614,7 @@ pub fn cogo_point_row(entity: &EntityType, document: &document::Document) -> Opt
 /// 2.2–3.6 ms each, 5.7–8.8 s across 2,405 points). The key hashes every
 /// point node's record bytes in handle order, so an edited or renumbered
 /// database decodes again.
-fn cogo_point_of(data: &ArchEntityData, document: &document::Document) -> Option<CogoPoint> {
+fn cogo_point_of(data: &ToolsetEntity, document: &document::Document) -> Option<CogoPoint> {
     use std::collections::hash_map::DefaultHasher;
     use std::hash::{Hash, Hasher};
     use std::sync::{Arc, Mutex, OnceLock};
@@ -1633,11 +1624,11 @@ fn cogo_point_of(data: &ArchEntityData, document: &document::Document) -> Option
     // the per-point calls; the records' full bytes are hashed only when the
     // fingerprint changes (an edit), so a same-length edit is caught by any
     // edit that reshapes the object set. See the round report's fidelity note.
-    let mut nodes: Vec<&ArchObject> = document
+    let mut nodes: Vec<&ToolsetObject> = document
         .objects
         .values()
         .filter_map(|o| match o {
-            ObjectType::Arch(a) if a.dxf_name == "AECC_POINT_NODE" => Some(a),
+            ObjectType::Civil(a) if a.dxf_name == "AECC_POINT_NODE" => Some(a),
             _ => None,
         })
         .collect();
@@ -1713,12 +1704,12 @@ fn point_group_index(document: &document::Document) -> std::sync::Arc<Vec<PointG
     use std::hash::{Hash, Hasher};
     use std::sync::{Mutex, OnceLock};
     static CACHE: OnceLock<Mutex<std::collections::HashMap<u64, std::sync::Arc<Vec<PointGroup>>>>> = OnceLock::new();
-    let mut nodes: Vec<&ArchObject> = Vec::new();
-    let mut groups: Vec<&ArchObject> = Vec::new();
+    let mut nodes: Vec<&ToolsetObject> = Vec::new();
+    let mut groups: Vec<&ToolsetObject> = Vec::new();
     for o in document.objects.values() {
         match o {
-            ObjectType::Arch(a) if a.dxf_name == "AECC_POINT_GROUP_NODE" => nodes.push(a),
-            ObjectType::Arch(a) if a.dxf_name == "AECC_POINT_PG" => groups.push(a),
+            ObjectType::Civil(a) if a.dxf_name == "AECC_POINT_GROUP_NODE" => nodes.push(a),
+            ObjectType::Civil(a) if a.dxf_name == "AECC_POINT_PG" => groups.push(a),
             _ => {}
         }
     }
@@ -1769,7 +1760,7 @@ fn lift(out: &mut Decoded, z: f64) {
 }
 
 /// A COGO point: its marker, then its label at the point, at its elevation.
-fn cogo_point(data: &ArchEntityData, document: &document::Document, out: &mut Decoded) -> Option<()> {
+fn cogo_point(data: &ToolsetEntity, document: &document::Document, out: &mut Decoded) -> Option<()> {
     let point = cogo_point_of(data, document)?;
     let at = Vector2::new(point.position.x, point.position.y);
     let (point_style, label_style) = point_styles(&point, document);
@@ -1869,7 +1860,7 @@ pub const STRUCTURE_SIZE_FIELDS: [(&str, &str, &str); 18] = [
 
 /// A structure's catalog family (its record's family text) and the current
 /// values of the family's size fields, by code, from its part definition.
-pub fn structure_part_size(data: &ArchEntityData, document: &document::Document) -> Option<(String, Vec<(&'static str, f64)>)> {
+pub fn structure_part_size(data: &ToolsetEntity, document: &document::Document) -> Option<(String, Vec<(&'static str, f64)>)> {
     if data.dxf_name != "AECC_STRUCTURE" {
         return None;
     }
@@ -1888,7 +1879,7 @@ pub fn structure_part_size(data: &ArchEntityData, document: &document::Document)
 
 /// The catalog family and size name of a pipe network part: its part
 /// definition's `PrtSN` text, and the pipe family whose sizes list it.
-pub fn pipe_part_size(data: &ArchEntityData, document: &document::Document) -> Option<(&'static str, String)> {
+pub fn pipe_part_size(data: &ToolsetEntity, document: &document::Document) -> Option<(&'static str, String)> {
     let strings = object_arch(document, data.pipe_part_definition()?)?.decode().strings;
     let size = (0..strings.len().saturating_sub(6))
         .find(|&i| strings[i] == "AeccNetworkPartDataField" && strings[i + 2] == "PrtSN")
@@ -1929,12 +1920,12 @@ pub const SURFACE_STYLE: &str = "ext_civil_surface_style";
 /// objects listed in the styles' collection (whose class is the same, but
 /// whose owner is the style tree).
 pub fn surface_style_choices(document: &document::Document) -> Vec<(String, Handle)> {
-    let is_style = |o: &ArchObject| o.dxf_name == "AECC_SURFACE_STYLE";
+    let is_style = |o: &ToolsetObject| o.dxf_name == "AECC_SURFACE_STYLE";
     let mut list: Vec<(String, Handle)> = document
         .objects
         .iter()
         .filter_map(|(h, o)| match o {
-            ObjectType::Arch(a) if is_style(a) && object_arch(document, a.owner.value()).is_some_and(is_style) => {
+            ObjectType::Civil(a) if is_style(a) && object_arch(document, a.owner.value()).is_some_and(is_style) => {
                 Some((a.decode().strings.into_iter().next().filter(|s| !s.is_empty()).unwrap_or_else(|| "Standard".into()), *h))
             }
             _ => None,
@@ -1946,7 +1937,7 @@ pub fn surface_style_choices(document: &document::Document) -> Vec<(String, Hand
 
 /// Whether `entity` is a parcel (a site's face, not the site itself).
 pub fn is_parcel(entity: &EntityType) -> bool {
-    matches!(entity, EntityType::Extended(e) if matches!(&e.data, ExtendedEntityData::Arch(a) if a.dxf_name == "AECC_PARCEL" && a.parcel_site().is_some()))
+    matches!(entity, EntityType::Extended(e) if matches!(&e.data, ExtendedEntityData::Civil(a) if a.dxf_name == "AECC_PARCEL" && a.parcel_site().is_some()))
 }
 
 /// A parcel's Properties sections, as the palette shows them (measured):
@@ -1954,7 +1945,7 @@ pub fn is_parcel(entity: &EntityType) -> bool {
 /// Description) and Data (Parcel Site Name and Parcel Area read only;
 /// Parcel Perimeter shows an editor but does not take a value, so it is
 /// read only here too; Parcel Number, Parcel Address and Parcel Tax ID).
-fn parcel_sections(data: &ArchEntityData, handle: u64, document: &document::Document) -> Vec<crate::entities::object::PropSection> {
+fn parcel_sections(data: &ToolsetEntity, handle: u64, document: &document::Document) -> Vec<crate::entities::object::PropSection> {
     use crate::entities::common::ro_prop;
     use crate::entities::object::{PropSection, PropValue, Property};
     let h = Handle::new(handle);
@@ -1979,7 +1970,7 @@ fn parcel_sections(data: &ArchEntityData, handle: u64, document: &document::Docu
     ];
     let site = data.parcel_site().and_then(|s| match document.get_entity(Handle::new(s)) {
         Some(EntityType::Extended(x)) => match &x.data {
-            ExtendedEntityData::Arch(a) => a.face_name().map(|n| n.0),
+            ExtendedEntityData::Civil(a) => a.face_name().map(|n| n.0),
             _ => None,
         },
         _ => None,
@@ -2017,14 +2008,14 @@ fn parcel_sections(data: &ArchEntityData, handle: u64, document: &document::Docu
 
 /// A parcel's area and perimeter from its site's topology: each face's
 /// outer loop less its holes, arcs exact.
-fn parcel_measures(data: &ArchEntityData, document: &document::Document) -> Option<(f64, f64)> {
+fn parcel_measures(data: &ToolsetEntity, document: &document::Document) -> Option<(f64, f64)> {
     let faces: Vec<i32> = match data.parcel_entries() {
         Some((_, parts)) => parts.into_iter().flat_map(|e| e.faces).collect(),
         None => vec![data.parcel_face()?.1],
     };
     let Some(EntityType::Extended(site)) = document.get_entity(Handle::new(data.parcel_site()?)) else { return None };
-    let ExtendedEntityData::Arch(sa) = &site.data else { return None };
-    let Some(ObjectType::Arch(o)) = document.objects.get(&Handle::new(sa.typed_handles().get(5)?.0)) else { return None };
+    let ExtendedEntityData::Civil(sa) = &site.data else { return None };
+    let Some(ObjectType::Civil(o)) = document.objects.get(&Handle::new(sa.typed_handles().get(5)?.0)) else { return None };
     let t = o.topology()?;
     let (mut area, mut perimeter) = (0.0, 0.0);
     for f in faces {
@@ -2110,7 +2101,7 @@ fn surface_style_rows(document: &document::Document, surface: u64) -> Vec<crate:
 pub fn properties(entity: &EntityType, document: &document::Document) -> Vec<crate::entities::object::PropSection> {
     use crate::entities::common::ro_prop;
     let EntityType::Extended(e) = entity else { return Vec::new() };
-    let ExtendedEntityData::Arch(data) = &e.data else { return Vec::new() };
+    let ExtendedEntityData::Civil(data) = &e.data else { return Vec::new() };
     if data.dxf_name == "AECC_PARCEL" && data.parcel_site().is_some() {
         return parcel_sections(data, e.common.handle.value(), document);
     }
@@ -2148,12 +2139,12 @@ pub fn properties(entity: &EntityType, document: &document::Document) -> Vec<cra
 
 /// Read-only rows of the civil records the codec names: sample lines, view frames, match
 /// lines, survey figures and networks, superelevation views.
-fn other_properties(data: &ArchEntityData, handle: u64, document: &document::Document) -> Vec<crate::entities::object::PropSection> {
+fn other_properties(data: &ToolsetEntity, handle: u64, document: &document::Document) -> Vec<crate::entities::object::PropSection> {
     use crate::entities::common::ro_prop;
     // The name of the civil record `h` (its third text, an alignment's fourth).
     let name_of = |h: u64| match document.get_entity(Handle::new(h)) {
         Some(EntityType::Extended(x)) => match &x.data {
-            ExtendedEntityData::Arch(a) => a.alignment_name().or_else(|| a.decode().strings.get(2).cloned()).unwrap_or_default(),
+            ExtendedEntityData::Civil(a) => a.alignment_name().or_else(|| a.decode().strings.get(2).cloned()).unwrap_or_default(),
             _ => String::new(),
         },
         _ => String::new(),
@@ -2327,20 +2318,20 @@ fn other_properties(data: &ArchEntityData, handle: u64, document: &document::Doc
 fn surface_name_of(document: &document::Document, h: u64) -> String {
     match document.get_entity(Handle::new(h)) {
         Some(EntityType::Extended(x)) => match &x.data {
-            ExtendedEntityData::Arch(a) => a.surface_name().unwrap_or_default(),
+            ExtendedEntityData::Civil(a) => a.surface_name().unwrap_or_default(),
             _ => String::new(),
         },
         _ => String::new(),
     }
 }
 
-fn shown_stations(alignment: Option<&ArchEntityData>) -> impl Fn(f64) -> f64 {
+fn shown_stations(alignment: Option<&ToolsetEntity>) -> impl Fn(f64) -> f64 {
     let equations = alignment.map(|a| a.alignment_station_equations()).unwrap_or_default();
     move |raw| display_station(&equations, raw)
 }
 
 /// The alignment among `handles`.
-fn alignment_among<'a>(document: &'a document::Document, handles: &[u64]) -> Option<&'a ArchEntityData> {
+fn alignment_among<'a>(document: &'a document::Document, handles: &[u64]) -> Option<&'a ToolsetEntity> {
     handles.iter().find_map(|h| arch_of(document, *h, CivilKind::Alignment))
 }
 
@@ -2433,9 +2424,9 @@ fn tick(out: &mut Decoded, document: &document::Document, layer: Option<u32>, bl
     }
 }
 
-fn object_arch(document: &document::Document, handle: u64) -> Option<&ArchObject> {
+fn object_arch(document: &document::Document, handle: u64) -> Option<&ToolsetObject> {
     match document.objects.get(&Handle::new(handle))? {
-        ObjectType::Arch(object) => Some(object),
+        ObjectType::Civil(object) => Some(object),
         _ => None,
     }
 }
@@ -2450,7 +2441,7 @@ fn label_style(document: &document::Document, handles: &[u64]) -> Option<LabelSt
     Some(collector(document, style))
 }
 
-fn collector(document: &document::Document, style: &ArchObject) -> LabelStyle {
+fn collector(document: &document::Document, style: &ToolsetObject) -> LabelStyle {
     let handles = style.decode().handles;
     // Layer 0 draws on the labelled object's layer, as in `component`.
     let layer = handles.iter().find_map(|h| {
@@ -2683,11 +2674,11 @@ fn place(
     }
 }
 
-fn arch_of(document: &document::Document, handle: u64, kind: CivilKind) -> Option<&ArchEntityData> {
+fn arch_of(document: &document::Document, handle: u64, kind: CivilKind) -> Option<&ToolsetEntity> {
     let EntityType::Extended(entity) = document.get_entity(Handle::new(handle))? else {
         return None;
     };
-    let ExtendedEntityData::Arch(data) = &entity.data else {
+    let ExtendedEntityData::Civil(data) = &entity.data else {
         return None;
     };
     (data.civil_kind() == Some(kind)).then_some(data)
@@ -2783,7 +2774,7 @@ fn structure_footprint(document: &document::Document, handle: u64) -> Option<Foo
     let EntityType::Extended(entity) = document.get_entity(Handle::new(handle))? else {
         return None;
     };
-    let ExtendedEntityData::Arch(data) = &entity.data else {
+    let ExtendedEntityData::Civil(data) = &entity.data else {
         return None;
     };
     let size = part_size(document, &data.decode().handles);
@@ -2813,7 +2804,7 @@ fn pipe_structures(document: &document::Document, handles: &[u64]) -> Vec<Footpr
         let EntityType::Extended(entity) = document.get_entity(Handle::new(h))? else {
             return None;
         };
-        let ExtendedEntityData::Arch(data) = &entity.data else {
+        let ExtendedEntityData::Civil(data) = &entity.data else {
             return None;
         };
         (data.dxf_name == "AECC_NETWORK_PART_CONNECTOR").then(|| data.decode().handles)
@@ -2867,7 +2858,7 @@ const PIPE_END_LINE: usize = 3;
 /// A Civil 3D pipe in plan: centerline, inside and outside walls and end
 /// lines, each styled by its pipe style, cut back where the pipe enters a
 /// structure. `None` when its ends or size do not read.
-fn pipe(data: &ArchEntityData, document: &document::Document, out: &mut Decoded) -> Option<()> {
+fn pipe(data: &ToolsetEntity, document: &document::Document, out: &mut Decoded) -> Option<()> {
     let (a3, b3) = data.pipe_ends()?;
     let (a, b) = (Vector2::new(a3.x, a3.y), Vector2::new(b3.x, b3.y));
     let handles = data.decode().handles;
@@ -2925,7 +2916,7 @@ fn structure(handle: u64, document: &document::Document, out: &mut Decoded) -> O
 }
 
 /// A pressure pipe without a drawn cache: its centerline, straight or curved.
-fn pressure_pipe(data: &ArchEntityData, out: &mut Decoded) -> Option<()> {
+fn pressure_pipe(data: &ToolsetEntity, out: &mut Decoded) -> Option<()> {
     let pipe = data.pressure_pipe()?;
     let (a, b) = (pipe.start, pipe.end);
     let points = match ocs_geom::geom2d::BulgeArc::from_bulge([a.x, a.y], [b.x, b.y], pipe.bulge) {
@@ -2946,7 +2937,7 @@ fn pressure_pipe(data: &ArchEntityData, out: &mut Decoded) -> Option<()> {
 }
 
 /// A fitting or appurtenance without a drawn cache: a leg from its middle to each port.
-fn pressure_part(data: &ArchEntityData, out: &mut Decoded) -> Option<()> {
+fn pressure_part(data: &ToolsetEntity, out: &mut Decoded) -> Option<()> {
     let ports = data.pressure_ports().filter(|p| !p.is_empty())?;
     let n = ports.len() as f64;
     let mid = ports.iter().fold([0.0; 3], |m, p| [m[0] + p.position.x / n, m[1] + p.position.y / n, m[2] + p.position.z / n]);
@@ -2961,11 +2952,11 @@ const FEATURE_LINE: usize = 0;
 
 /// A feature line keeps no geometry of its own: it is an edge of its site's
 /// topology, with the elevations in the nodes.
-fn feature_line(data: &ArchEntityData, handle: u64, document: &document::Document, out: &mut Decoded) -> Option<()> {
+fn feature_line(data: &ToolsetEntity, handle: u64, document: &document::Document, out: &mut Decoded) -> Option<()> {
     let container = object_arch(document, data.feature_line_container()?)?;
     // The site's gradings are listed with its members but own no edge.
     let grading = |h: &u64| match document.get_entity(Handle::new(*h)) {
-        Some(EntityType::Extended(x)) => matches!(&x.data, ExtendedEntityData::Arch(a) if a.dxf_name == "AECC_GRADING"),
+        Some(EntityType::Extended(x)) => matches!(&x.data, ExtendedEntityData::Civil(a) if a.dxf_name == "AECC_GRADING"),
         _ => false,
     };
     let members: Vec<u64> = container.site_members().into_iter().filter(|h| !grading(h)).collect();
@@ -3007,7 +2998,7 @@ fn grading(handle: u64, document: &document::Document, out: &mut Decoded) -> Opt
     // ponytail: the site's container is found by a scan of the containers;
     // keep a grading → container index if drawings with many sites slow down.
     let g = document.objects.iter().find_map(|(h, o)| match o {
-        ObjectType::Arch(a) if a.dxf_name.eq_ignore_ascii_case("AECC_FEATURE_STYLE") && a.decode().handles.contains(&handle) => {
+        ObjectType::Civil(a) if a.dxf_name.eq_ignore_ascii_case("AECC_FEATURE_STYLE") && a.decode().handles.contains(&handle) => {
             c3d::site_gradings(document, *h).into_iter().find(|g| g.grading.value() == handle)
         }
         _ => None,
@@ -3054,7 +3045,8 @@ const GRADING_PROJECTION: usize = 2;
 /// projection lines the site keeps no edge for: from each of its vertices
 /// that is not inside a run of arcs to the nearest point of the footprint,
 /// where the two are apart (measured: at a pad's corners, from the corner
-/// to both ends of the daylight's corner arc).
+/// to both ends of the daylight's corner arc); from the offsets' meeting
+/// point on the inside of a corner, to the corner.
 fn grading_edge(document: &document::Document, topology: &c3d::Topology, g: &c3d::SiteGrading, daylight: Option<&[c3d::TopologyVertex]>, points: &[[f64; 3]], out: &mut Decoded) {
     let footprint: Vec<[f64; 3]> = topology
         .edge_ids
@@ -3062,8 +3054,8 @@ fn grading_edge(document: &document::Document, topology: &c3d::Topology, g: &c3d
         .position(|id| *id == g.footprint_edge)
         .map(|i| topology.edge_points(i).into_iter().map(|p| [p.x, p.y, p.z]).collect())
         .unwrap_or_default();
-    // The footprint's point nearest `p` in plan, and its distance.
-    let nearest = |p: &[f64; 3]| -> Option<([f64; 3], f64)> {
+    // Each footprint segment's point nearest `p` in plan, and its distance.
+    let near_each = |p: &[f64; 3]| -> Vec<([f64; 3], f64)> {
         footprint
             .windows(2)
             .map(|w| {
@@ -3074,7 +3066,29 @@ fn grading_edge(document: &document::Document, topology: &c3d::Topology, g: &c3d
                 let q = [a[0] + t * dx, a[1] + t * dy, a[2] + t * (b[2] - a[2])];
                 (q, (p[0] - q[0]).hypot(p[1] - q[1]))
             })
-            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .collect()
+    };
+    // The footprint's point nearest `p` in plan, and its distance.
+    let nearest = |p: &[f64; 3]| near_each(p).into_iter().min_by(|a, b| a.1.total_cmp(&b.1));
+    // Where a projection line from daylight vertex `p` meets the
+    // footprint: its nearest point, but the corner itself for a point as
+    // near the two segments that meet there (the offsets' meeting point on
+    // the inside of a corner: its line halves the corner's angle).
+    let foot = |p: &[f64; 3]| -> Option<([f64; 3], f64)> {
+        let each = near_each(p);
+        let (k, &(q, d)) = each.iter().enumerate().min_by(|a, b| a.1 .1.total_cmp(&b.1 .1))?;
+        let same = |j: usize| each.get(j).is_some_and(|e| (e.1 - d).abs() <= 1e-6 * d.max(1.0));
+        let corner = if k + 1 < each.len() && same(k + 1) {
+            Some(footprint[k + 1])
+        } else if k > 0 && same(k - 1) {
+            Some(footprint[k])
+        } else if footprint.len() > 2 && footprint[0] == footprint[footprint.len() - 1] && ((k == 0 && same(each.len() - 1)) || (k + 1 == each.len() && same(0))) {
+            // A closed footprint's corner where it begins and ends.
+            Some(footprint[0])
+        } else {
+            None
+        };
+        Some(corner.map_or((q, d), |c| (c, (p[0] - c[0]).hypot(p[1] - c[1]))))
     };
     let rise = |p: &[f64; 3]| nearest(p).map_or(0.0, |(q, _)| p[2] - q[2]);
     let look = |cut: bool, index: usize| {
@@ -3093,7 +3107,7 @@ fn grading_edge(document: &document::Document, topology: &c3d::Topology, g: &c3d
                 continue;
             }
             let p = [v.point.x, v.point.y, v.z];
-            match nearest(&p) {
+            match foot(&p) {
                 Some((q, d)) if !inside && d > 1e-6 => styled(out, look(p[2] > q[2], GRADING_PROJECTION), vec![q, p]),
                 _ => {}
             }
@@ -3151,7 +3165,7 @@ fn point_at(run: &[Vector2], distance: f64) -> Option<(Vector2, Vector2)> {
     last.filter(|_| left <= end_tolerance)
 }
 
-fn label_group(data: &ArchEntityData, handle: u64, document: &document::Document, out: &mut Decoded) -> Option<()> {
+fn label_group(data: &ToolsetEntity, handle: u64, document: &document::Document, out: &mut Decoded) -> Option<()> {
     use property as p;
     let handles = data.decode().handles;
     let name = data.dxf_name.as_str();
@@ -3294,7 +3308,7 @@ fn label_group(data: &ArchEntityData, handle: u64, document: &document::Document
                 .entities()
                 .filter_map(|e| match e {
                     EntityType::Extended(x) => match &x.data {
-                        ExtendedEntityData::Arch(view) => view.profile_view_frame().map(|f| (f, view)),
+                        ExtendedEntityData::Civil(view) => view.profile_view_frame().map(|f| (f, view)),
                         _ => None,
                     },
                     _ => None,
@@ -3737,7 +3751,7 @@ const FG_ELEVATION: u32 = 33_661_045;
 
 /// Each sample line as a perpendicular across the parent alignment.
 fn sample_lines(
-    data: &ArchEntityData,
+    data: &ToolsetEntity,
     document: &document::Document,
 ) -> Option<Vec<(f64, Vector2, Vector2)>> {
     let alignment = data
@@ -3762,7 +3776,7 @@ fn sample_lines(
     )
 }
 
-fn sample_line_points(data: &ArchEntityData, document: &document::Document) -> Option<Vec<[f64; 3]>> {
+fn sample_line_points(data: &ToolsetEntity, document: &document::Document) -> Option<Vec<[f64; 3]>> {
     Some(chains(
         sample_lines(data, document)?
             .into_iter()
@@ -3772,9 +3786,9 @@ fn sample_line_points(data: &ArchEntityData, document: &document::Document) -> O
 
 /// A band's place under its profile view.
 struct BandSlot<'a> {
-    style: &'a ArchObject,
+    style: &'a ToolsetObject,
     /// The band's first and second profile.
-    profiles: Vec<&'a ArchEntityData>,
+    profiles: Vec<&'a ToolsetEntity>,
     top: f64,
     height: f64,
 }
@@ -3790,7 +3804,7 @@ fn is_band_style(name: &str) -> bool {
 /// references. Bands hang below the view, each below the one before.
 // ponytail: no gap between bands (none in the drawings seen); read the
 // view's per-band gap once a drawing sets one.
-fn band_slot<'a>(document: &'a document::Document, view: &'a ArchEntityData, group: u64) -> Option<BandSlot<'a>> {
+fn band_slot<'a>(document: &'a document::Document, view: &'a ToolsetEntity, group: u64) -> Option<BandSlot<'a>> {
     let handles = view.decode().handles;
     let bands: Vec<usize> = (0..handles.len())
         .filter(|&i| object_arch(document, handles[i]).is_some_and(|o| is_band_style(&o.dxf_name)))
@@ -3820,7 +3834,7 @@ fn band_slot<'a>(document: &'a document::Document, view: &'a ArchEntityData, gro
 }
 
 /// Label styles of a band style, one per band label kind.
-fn band_collectors(document: &document::Document, band: &ArchObject) -> Vec<LabelStyle> {
+fn band_collectors(document: &document::Document, band: &ToolsetObject) -> Vec<LabelStyle> {
     band.decode()
         .handles
         .iter()
@@ -3938,7 +3952,7 @@ fn multiples(from: f64, to: f64, step: f64) -> Vec<f64> {
 
 /// Axes, ticks, annotation, grid and profiles of a profile view, each
 /// styled by its component; profiles by the style the view gives them.
-fn profile_view(data: &ArchEntityData, document: &document::Document, out: &mut Decoded) -> Option<()> {
+fn profile_view(data: &ToolsetEntity, document: &document::Document, out: &mut Decoded) -> Option<()> {
     let frame = data.profile_view_frame()?;
     let handles = data.decode().handles;
     let view_style = handles
@@ -4112,7 +4126,7 @@ fn profile_view(data: &ArchEntityData, document: &document::Document, out: &mut 
 pub fn civil_class(entity: &EntityType) -> Option<&str> {
     match entity {
         EntityType::Extended(x) => match &x.data {
-            document::entities::ExtendedEntityData::Arch(a) => Some(a.dxf_name.as_str()),
+            document::entities::ExtendedEntityData::Civil(a) => Some(a.dxf_name.as_str()),
             _ => None,
         },
         _ => None,
@@ -4348,7 +4362,7 @@ mod cogo_point_elevation_tests {
         let mut doc = document::Document::new();
         let h = c3d::add_cogo_point(&mut doc, Some(1), Vector3::new(1000.0, 2000.0, z), Some("SPOT"), None, None).unwrap();
         let Some(EntityType::Extended(x)) = doc.get_entity(h) else { panic!("a COGO point") };
-        let ExtendedEntityData::Arch(data) = &x.data else { panic!("a civil entity") };
+        let ExtendedEntityData::Civil(data) = &x.data else { panic!("a civil entity") };
         let out = super::decoded(data, h.value(), &doc).expect("the point draws");
         out.polylines
             .iter()

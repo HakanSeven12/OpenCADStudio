@@ -3141,12 +3141,14 @@ pub(crate) fn apply_attr_row(a: &mut document::entities::AttributeEntity, row: &
     }
     // A multi-line attribute is placed by its text box's attachment (below);
     // its own single-line justification stays as it is.
-    if !row.multiline && a.horizontal_alignment != row.h_align {
-        a.horizontal_alignment = row.h_align;
-        ch = true;
-    }
-    if !row.multiline && a.vertical_alignment != row.v_align {
-        a.vertical_alignment = row.v_align;
+    use document::entities::{HorizontalAlignment, VerticalAlignment};
+    let justification = (a.horizontal_alignment, a.vertical_alignment);
+    if !row.multiline && justification != (row.h_align, row.v_align) {
+        // Left goes by the start and has no alignment point to give.
+        if justification == (HorizontalAlignment::Left, VerticalAlignment::Baseline) {
+            a.alignment_point = a.insertion_point;
+        }
+        (a.horizontal_alignment, a.vertical_alignment) = (row.h_align, row.v_align);
         ch = true;
     }
     // Text generation flags: bit 0x2 = backwards, bit 0x4 = upside down.

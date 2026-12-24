@@ -136,7 +136,7 @@ checksum = "366ffbaa4442f4684d91e2cd7c5ea7c4ed8add41959a31447066e279e432b618"
 [[package]]
 name = "acadrust"
 version = "0.6.9"
-source = "git+https://github.com/hakanaktt/acadrust.git?rev=3e2562d2bdbfaef3a083c3ab8d5ab7842d740e2b#3e2562d2bdbfaef3a083c3ab8d5ab7842d740e2b"
+source = "git+https://github.com/hakanaktt/acadrust.git?rev=ea10f8940bb76496fbb0634938e865c4d42de239#ea10f8940bb76496fbb0634938e865c4d42de239"
 dependencies = [
  "anyhow",
  "bitflags 2.13.2",
@@ -1681,6 +1681,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "26f2a8b3e564eba0877223dc343703ad0385794e882e6d13f3a4dd5c6b1f41ac"
 dependencies = [
  "cipher",
+]
+
+[[package]]
+name = "ecw2tiff"
+version = "0.2.0"
+source = "git+https://github.com/itamarwe/ecw2tiff.git?rev=20aab5cb82c010cf23fbdd37fece1a4c97bd3b9b#20aab5cb82c010cf23fbdd37fece1a4c97bd3b9b"
+dependencies = [
+ "flate2",
+ "jpeg-encoder",
+ "rayon",
 ]
 
 [[package]]
@@ -3326,8 +3336,8 @@ dependencies = [
 
 [[package]]
 name = "ifccad"
-version = "2026.50.0"
-source = "git+https://github.com/OpenAEC-Foundation/ifccad.git?rev=09cbd01eda99254665c714afe252366483751b2d#09cbd01eda99254665c714afe252366483751b2d"
+version = "2026.51.0"
+source = "git+https://github.com/OpenAEC-Foundation/ifccad.git?rev=1124e6561df2e009a5534b88179df75d51fb00c9#1124e6561df2e009a5534b88179df75d51fb00c9"
 dependencies = [
  "base64 0.22.1",
  "fpmath",
@@ -3340,6 +3350,7 @@ dependencies = [
  "serde_json",
  "thiserror 1.0.69",
  "uriparse",
+ "zstd",
 ]
 
 [[package]]
@@ -3610,6 +3621,12 @@ name = "jpeg-decoder"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "00810f1d8b74be64b13dbf3db89ac67740615d6c891f0e7b6179326533011a07"
+
+[[package]]
+name = "jpeg-encoder"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b454d911ac55068f53495488d8ccd0646eaa540c033a28ee15b07838afafb01f"
 
 [[package]]
 name = "js-sys"
@@ -5090,6 +5107,7 @@ dependencies = [
  "bytemuck",
  "cosmic-text",
  "crs-definitions",
+ "ecw2tiff",
  "encoding_rs",
  "flate2",
  "fontdb",
@@ -5369,7 +5387,7 @@ dependencies = [
 [[package]]
 name = "opencaddocument"
 version = "0.1.0"
-source = "git+https://github.com/HakanSeven12/opencaddocument.git?rev=4b7a767fc9b3cd1a4bb1161f9d921b70561c544f#4b7a767fc9b3cd1a4bb1161f9d921b70561c544f"
+source = "git+https://github.com/HakanSeven12/opencaddocument.git?rev=38938d630a7e26ec2d1c92782947a38a6917e30e#38938d630a7e26ec2d1c92782947a38a6917e30e"
 dependencies = [
  "acadrust",
  "ifccad",
@@ -9391,6 +9409,34 @@ dependencies = [
  "rustix 1.1.6",
  "socket2",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "zstd"
+version = "0.13.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e91ee311a569c327171651566e07972200e76fcfe2242a4fa446149a3881c08a"
+dependencies = [
+ "zstd-safe",
+]
+
+[[package]]
+name = "zstd-safe"
+version = "7.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "df2575690b2a3eccad509fe7898cdde32a5afca06a06449ff4dcfb318c7b7281"
+dependencies = [
+ "zstd-sys",
+]
+
+[[package]]
+name = "zstd-sys"
+version = "2.2.0+zstd.1.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c3f4089cda6dda4dc43c43dd9f8964140064fd2f752f3da46c3a483c3c175160"
+dependencies = [
+ "cc",
+ "pkg-config",
 ]
 
 [[package]]

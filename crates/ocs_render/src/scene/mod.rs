@@ -97,6 +97,7 @@ mod dwg_edit_after_open_tests;
 mod inline_bylayer_text_tests;
 #[cfg(test)]
 mod screen_palette_tests;
+mod layer_restore;
 #[cfg(test)]
 mod layer_visibility_block_cache_tests;
 #[cfg(test)]
@@ -1267,7 +1268,7 @@ impl RenderHandles<'_> {
 /// sized by the current annotation scale, so a new scale redraws it.
 fn civil_follows_annotation_scale(entity: &EntityType) -> bool {
     matches!(entity, EntityType::Extended(x)
-        if matches!(&x.data, document::entities::ExtendedEntityData::Arch(data) if data.civil_kind().is_some()))
+        if matches!(&x.data, document::entities::ExtendedEntityData::Civil(data) if data.civil_kind().is_some()))
 }
 
 #[derive(Default)]
@@ -1584,6 +1585,7 @@ pub struct ResidentWireLayout {
     /// First synthesized marker wire. Markers have no entity handle and remain
     /// at the tail while entity runs are inserted/removed before them.
     marker_start: usize,
+    grip_bounds: Vec<[f32; 4]>,
 }
 
 /// One memoized entity tessellation.
@@ -4096,6 +4098,11 @@ impl ContentHints {
 }
 
 
+type LayerPickWires = std::sync::Weak<Vec<WireModel>>;
+type LayerPickSender = iced::futures::channel::oneshot::Sender<LayerPickWires>;
+pub type LayerPickReceiver = iced::futures::channel::oneshot::Receiver<LayerPickWires>;
+type LayerPickDelivery = Box<std::sync::Mutex<Option<(LayerPickSender, LayerPickWires)>>>;
+
 /// How the scene turns the drawing into wires frame to frame: the resident
 /// wire sets and their memo, the complex-linetype atlases, the geometry
 /// journal the incremental patches read, the GPU patch, the interaction
@@ -4162,6 +4169,7 @@ pub struct Tessellation {
     /// cache miss returns no candidates temporarily instead of scanning the
     /// entire scene on the UI thread.
     interaction_index_pending_key: std::cell::Cell<Option<(u64, usize)>>,
+    layer_pick_source: RefCell<Option<(u64, LayerPickSender)>>,
     /// Geometry-journal replay for the overlay base, keyed on (base epoch,
     /// geometry epoch, space key). Pointer moves consult the overlay base
     /// several times per gesture; replay the journal once per key instead
@@ -4332,6 +4340,7 @@ impl Tessellation {
             viewport_interaction_sets: RefCell::new(None),
             wire_cache: RefCell::new(None),
             interaction_index_pending_key: std::cell::Cell::new(None),
+            layer_pick_source: RefCell::new(None),
             interaction_overlay_changes: RefCell::new(None),
             pending_refresh: std::cell::RefCell::new(rustc_hash::FxHashSet::default()),
             last_tess_ms: std::cell::Cell::new(0.0),
@@ -5195,6 +5204,7 @@ pub struct RenderCaches {
     /// differently; retaining both variants prevents a full block rebuild on
     /// every layout-tab switch.
     block_defn_cache: RefCell<HashMap<u64, (u64, Arc<cache::block_cache::BlockCache>)>>,
+    model_layer_restore: RefCell<Option<layer_restore::ModelLayerRestore>>,
     /// Spatial index + always-emit list for top-level entities
     /// (Phase 2.1). Lazily rebuilt by `entity_index()` on
     /// `geometry_epoch` change. See `EntityIndex` for what each side
@@ -5352,6 +5362,7 @@ impl RenderCaches {
             persisted_hidden_cache: std::cell::Cell::new(None),
             document_render_env_cache: RefCell::new(None),
             block_defn_cache: RefCell::new(HashMap::default()),
+            model_layer_restore: RefCell::new(None),
             entity_index_cache: RefCell::new(None),
             split_cache: RefCell::new(HashMap::default()),
             base_walk_cut: RefCell::new(None),
@@ -6030,6 +6041,12 @@ impl Scene {
                     );
                 }
                 let arc = Arc::new(built);
+                if viewport.is_none()
+                    && names.len() >= 64
+                    && self.caches.model_layer_restore.borrow().is_some()
+                {
+                    self.remember_visible_blocks(key, epoch, old, &arc);
+                }
                 let mut cache = self.caches.block_defn_cache.borrow_mut();
                 self.bound_block_defn_cache(&mut cache);
                 cache.insert(key, (self.epochs.block_epoch, Arc::clone(&arc)));
@@ -8238,6 +8255,8 @@ impl Scene {
     }
 }
 
+mod grip_snap;
+pub use grip_snap::GripSnapCache;
 mod resident_wires;
 pub use resident_wires::IDLE_CPU_VIEW_BUDGET;
 
@@ -12571,12 +12590,15 @@ impl Scene {
         epoch: u64,
         source: usize,
         wires: std::sync::Weak<Vec<WireModel>>,
-        index: Arc<crate::scene::pick::interaction_index::InteractionIndex>,
+        index: impl Into<Option<Arc<crate::scene::pick::interaction_index::InteractionIndex>>>,
         model_space: Option<u64>,
     ) -> bool {
         if self.tessellation.interaction_index_pending_key.get() == Some((epoch, source)) {
             self.tessellation.interaction_index_pending_key.set(None);
         }
+        let Some(index) = index.into() else {
+            return false;
+        };
         if epoch < self.epochs.geometry_epoch {
             // Interactive edits can continue while the index is built. The
             // journal tombstones and replaces any keys touched since this snapshot.
@@ -13058,7 +13080,14 @@ impl Scene {
             InteractionCandidates::pending(wires)
         } else {
             match near {
-                Some(aabb) => InteractionCandidates::all_near(wires, aabb),
+                Some(aabb) => {
+                    let sets = self.tessellation.resident_wire_sets.borrow();
+                    let bounds = sets.values()
+                        .find(|set| Arc::ptr_eq(&set.wires, &wires))
+                        .and_then(|set| set.layout.as_ref())
+                        .map_or(&[][..], |layout| layout.grip_bounds.as_slice());
+                    InteractionCandidates::near_with_slot_bounds(wires, aabb, bounds)
+                }
                 None => InteractionCandidates::all(wires),
             }
         }
@@ -15539,10 +15568,15 @@ impl Scene {
         let paper = self.viewport_lt_for(anno_scale_override);
         let paper = paper.as_ref();
         let t_blk = perf.then(iced::time::Instant::now);
-        let blk_cache =
-            self.block_cache_arc_for(annotation_scale_handle, all_visible, style_viewport);
+        // A first paper-space grip can be the first query at this sheet's
+        // scale. Match the patch path: a sheet with only linework and
+        // viewport borders does not need the model's block definitions.
+        let needs_blocks = is_model_block || visible.iter().any(|e| entity_uses_block_cache(e));
+        let blk_cache = needs_blocks.then(|| {
+            self.block_cache_arc_for(annotation_scale_handle, all_visible, style_viewport)
+        });
         let blk_ms = crate::perf::elapsed_ms(t_blk);
-        let blk_ref: &cache::block_cache::BlockCache = &blk_cache;
+        let blk_ref = blk_cache.as_deref();
         if let Some(points) = points {
             let tessellate = |e: &EntityType| {
                 tessellate_entity_in(
@@ -15553,7 +15587,7 @@ impl Scene {
                     anno,
                     annotation_scale_handle,
                     e,
-                    Some(blk_ref),
+                    blk_ref,
                     None,
                     None,
                     paper,
@@ -15752,7 +15786,7 @@ impl Scene {
                                 anno,
                                 annotation_scale_handle,
                                 e,
-                                Some(blk_ref),
+                                blk_ref,
                                 view_aabb,
                                 wpp,
                                 paper,
@@ -15816,7 +15850,7 @@ impl Scene {
                             anno,
                             annotation_scale_handle,
                             e,
-                            Some(blk_ref),
+                            blk_ref,
                             view_aabb,
                             wpp,
                             paper,
@@ -15860,7 +15894,7 @@ impl Scene {
                         anno,
                         annotation_scale_handle,
                         e,
-                        Some(blk_ref),
+                        blk_ref,
                         view_aabb,
                         wpp,
                         paper,
@@ -15901,7 +15935,7 @@ impl Scene {
                         anno,
                         annotation_scale_handle,
                         &entity,
-                        Some(blk_ref),
+                        blk_ref,
                         view_aabb,
                         wpp,
                         paper,
@@ -17063,7 +17097,27 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         if !targets.has_renders() {
             return;
         }
+        let previous_block = self.epochs.block_epoch;
         self.mark_layer_block_dependencies_dirty(&targets);
+        // The visibility baked into wires changed, but which definitions
+        // contain annotative objects and which reference them did not.
+        let block_epoch = self.epochs.block_epoch;
+        for (epoch, _) in self
+            .memos
+            .blocks_hold_annotative
+            .get_mut()
+            .iter_mut()
+            .chain(self.memos.scale_reaching_blocks.get_mut().iter_mut())
+        {
+            if *epoch == previous_block {
+                *epoch = block_epoch;
+            }
+        }
+        if let Some((epoch, _)) = self.memos.solids_follow_scale.get_mut() {
+            if *epoch == previous_block {
+                *epoch = block_epoch;
+            }
+        }
         // A visibility edit has no changed geometry, object dependencies or
         // raster settings. Keep direct runs for a later LAYON and invalidate
         // only the runs that baked the changed layer into a block placement.
@@ -17077,6 +17131,8 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             drop(resident);
             self.forget_parked_memo_runs(&targets.block_users);
         }
+        let previous = self.epochs.geometry_epoch;
+        let wires_only = self.layer_changes_only_wires(&targets);
         let hide_pick_replacements = names.iter().all(|name| {
             self.session.document.layers.get(name)
                 .is_some_and(|layer| layer.flags.off || layer.flags.frozen)
@@ -17086,6 +17142,93 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             .map(|handle| (handle, ChangeKind::Modified))
             .collect();
         self.publish_visibility_delta(changes, hide_pick_replacements);
+        if wires_only {
+            self.keep_unchanged_placements(previous);
+        }
+    }
+
+    /// A point in a dimension picture can share its drawing root with thousands
+    /// of unrelated fills. Check the changed members and the pictures they can
+    /// place, including currently hidden members that could reappear on LAYON.
+    fn layer_changes_only_wires(&self, targets: &DependencyTargets) -> bool {
+        if targets.block_users.is_empty()
+            || (targets.own.is_empty() && targets.source_only.is_empty())
+            || self.caches.dependency_index_cache.borrow().is_none()
+            || self.block_edit.block_edit_block.is_some()
+        {
+            return false;
+        }
+        let doc = &self.session.document;
+        let mut visited = HashSet::default();
+        let mut pending = Vec::new();
+        // Bound the extra work for a layer holding an entire external drawing.
+        let mut remaining = 32_768usize;
+        let mut sources = targets.sources();
+        loop {
+            let nested = !pending.is_empty();
+            let Some(handle) = pending.pop().or_else(|| sources.next()) else {
+                return true;
+            };
+            let name = match doc.get_entity(handle) {
+                Some(EntityType::Insert(insert)) => insert.block_name.as_str(),
+                Some(EntityType::Dimension(dim)) => dim.base().block_name.trim(),
+                Some(
+                    EntityType::Point(_)
+                    | EntityType::Line(_)
+                    | EntityType::Arc(_)
+                    | EntityType::Circle(_)
+                    | EntityType::Ellipse(_)
+                    | EntityType::LwPolyline(_)
+                    | EntityType::Text(_)
+                    | EntityType::MText(_)
+                    | EntityType::AttributeDefinition(_)
+                    | EntityType::AttributeEntity(_),
+                ) => continue,
+                // A dimension's 2D SOLID arrowhead is expanded as block wires.
+                // Direct SOLIDs have a separate fill model.
+                Some(EntityType::Solid(_)) if nested => continue,
+                _ => return false,
+            };
+            let Some(record) = render_graph::block_record_by_name(doc, name) else {
+                continue;
+            };
+            if visited.insert(record.name.as_str()) {
+                let Some(left) = remaining.checked_sub(record.entity_handles.len()) else {
+                    return false;
+                };
+                remaining = left;
+                pending.extend(record.entity_handles.iter().copied());
+            }
+        }
+    }
+
+    fn keep_unchanged_placements(&mut self, previous: u64) {
+        let caches = &mut self.caches;
+        // Only advance current entries. Keep the viewport, walk, scale and
+        // selection keys intact so their usual checks still apply.
+        let hatches = caches
+            .hatch_cache
+            .get_mut()
+            .values_mut()
+            .chain(caches.frozen_hatch_cache.get_mut().values_mut())
+            .map(|entry| &mut entry.0);
+        let masks = caches
+            .wipeout_cache
+            .get_mut()
+            .values_mut()
+            .chain(caches.frozen_wipeout_cache.get_mut().values_mut())
+            .map(|entry| &mut entry.0);
+        let meshes = caches
+            .mesh_cache
+            .get_mut()
+            .values_mut()
+            .chain(caches.frozen_mesh_cache.get_mut().values_mut())
+            .map(|entry| &mut entry.0);
+        for epoch in hatches.chain(masks).chain(meshes) {
+            if *epoch == previous {
+                *epoch = self.epochs.geometry_epoch;
+            }
+        }
     }
 
     /// A viewport mask gets its own render/pick key. Advance visibility caches

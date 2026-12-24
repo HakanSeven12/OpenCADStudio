@@ -20,6 +20,8 @@ pub type Named = (String, u64);
 
 #[derive(Clone, Debug, Default)]
 pub struct State {
+    /// The id of the drawing tab the panel was opened on.
+    pub tab: u64,
     pub corridors: Vec<Named>,
     pub corridor: Option<Named>,
     /// The definition as the drawing holds it, and as edited here.

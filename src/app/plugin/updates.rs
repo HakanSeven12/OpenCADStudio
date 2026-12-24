@@ -1267,7 +1267,7 @@ fn optional_text(value: &Value) -> Option<Option<String>> {
 fn point_number_of(document: &document::Document, handle: Handle) -> Option<u32> {
     match document.get_entity(handle) {
         Some(EntityType::Extended(extended)) => match &extended.data {
-            ExtendedEntityData::Arch(data) => data.cogo_point_number(),
+            ExtendedEntityData::Civil(data) => data.cogo_point_number(),
             _ => None,
         },
         _ => None,
@@ -1524,9 +1524,9 @@ fn empty_group() -> GroupNow {
 fn group_record(
     document: &document::Document,
     handle: Handle,
-) -> Option<&document::classes::arch::ArchObject> {
+) -> Option<&document::classes::ToolsetObject> {
     match document.objects.get(&handle) {
-        Some(document::objects::ObjectType::Arch(record)) if record.dxf_name == "AECC_POINT_PG" => {
+        Some(document::objects::ObjectType::Civil(record)) if record.dxf_name == "AECC_POINT_PG" => {
             Some(record)
         }
         _ => None,
@@ -1537,7 +1537,7 @@ fn group_record(
 /// the host's setter looks the group up by before it rewrites it.
 fn group_registered_in_node(document: &document::Document, handle: Handle) -> bool {
     document.objects.values().any(|object| match object {
-        document::objects::ObjectType::Arch(record)
+        document::objects::ObjectType::Civil(record)
             if record.dxf_name == "AECC_POINT_GROUP_NODE" =>
         {
             record.decode().handles.contains(&handle.value())
@@ -1553,7 +1553,7 @@ fn named_groups(document: &document::Document) -> Vec<(Handle, String)> {
         .objects
         .values()
         .filter_map(|object| match object {
-            document::objects::ObjectType::Arch(record) if record.dxf_name == "AECC_POINT_PG" => {
+            document::objects::ObjectType::Civil(record) if record.dxf_name == "AECC_POINT_PG" => {
                 let decoded = record.decode();
                 if decoded.strings.iter().any(|s| s == "AeccImpAllPointsPG") {
                     return None;
@@ -2348,7 +2348,7 @@ mod tests {
                 .objects
                 .values()
                 .find_map(|object| match object {
-                    document::objects::ObjectType::Arch(record)
+                    document::objects::ObjectType::Civil(record)
                         if record.dxf_name == "AECC_POINT_PG"
                             && record
                                 .decode()
@@ -3738,7 +3738,7 @@ mod tests {
                 .objects
                 .values()
                 .find_map(|object| match object {
-                    document::objects::ObjectType::Arch(record)
+                    document::objects::ObjectType::Civil(record)
                         if record.dxf_name == "AECC_POINT_GROUP_NODE" =>
                     {
                         Some(record.handle)
@@ -3830,7 +3830,7 @@ mod tests {
             let twin_handle = document::Handle::new(0x7F01);
             host.document_mut()
                 .objects
-                .insert(twin_handle, document::objects::ObjectType::Arch(record));
+                .insert(twin_handle, document::objects::ObjectType::Civil(record));
             let response = run_update(
                 host,
                 &update_request(&[&update_item(

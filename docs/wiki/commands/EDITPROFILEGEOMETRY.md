@@ -15,4 +15,4 @@ related: CREATEPROFILE, CREATEPROFILEVIEW, EDITALIGNMENTGEOMETRY
 - The first and last PVIs keep their stations: only their elevations change. An inner PVI stays between the PVIs beside it.
 - Corridors that are drawn follow the profile. The edit is one undo step.
 - Surface profiles and offset profiles follow what they are made from and are not edited.
-- Works with profiles made in Civil 3D. The picture Civil 3D saved of the profile and its views is dropped, and they are drawn from their data.
+- Works with profiles made in other programs, when they are laid out by tangents with a curve between them. The picture such a program saved of the views is drawn again with the moved profile.

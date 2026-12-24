@@ -23,6 +23,7 @@ pub mod dimreassociate;
 pub mod dimspace;
 pub mod dimtedit;
 pub mod field_cmd;
+pub mod iso_fit;
 pub mod jogged_radius_dim;
 pub mod leader_cmd;
 pub mod linear_dim;
@@ -31,15 +32,19 @@ pub mod mleader_edit;
 pub mod mtext;
 pub mod ordinate_dim;
 pub mod point_table_cmd;
+pub mod powerdim;
 pub mod qdim;
 pub mod radius_dim;
 pub mod review_note;
+pub mod surface_symbol;
+mod symbol_sketch;
 pub mod table_cmd;
 pub mod text;
 pub mod text_edit;
 pub mod textedit;
 pub mod tolerance_cmd;
 pub mod txt2mtxt;
+pub mod weld_symbol;
 
 #[cfg(test)]
 mod dim_angle_prompt_tests;
@@ -327,6 +332,17 @@ impl CadModule for AnnotateModule {
                     tools: vec![
                         RibbonItem::LargeTool(dimcenter::tool()),
                         RibbonItem::LargeTool(centerline::tool()),
+                    ],
+                },
+                // ── Symbols ──────────────────────────────────────────────────
+                // Surface texture and welding symbols, and ISO fits on
+                // dimensions.
+                RibbonGroup {
+                    title: "Symbols",
+                    tools: vec![
+                        RibbonItem::LargeTool(surface_symbol::tool()),
+                        RibbonItem::LargeTool(weld_symbol::tool()),
+                        RibbonItem::LargeTool(powerdim::tool()),
                     ],
                 },
                 // ── Leaders ──────────────────────────────────────────────────

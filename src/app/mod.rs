@@ -244,6 +244,8 @@ mod table_cells_clipboard;
 mod table_cells_clipboard_tests;
 mod text_inline;
 #[cfg(test)]
+mod text_start_tests;
+#[cfg(test)]
 mod text_style_data_tests;
 mod text_style_draft;
 #[cfg(test)]
@@ -1001,6 +1003,8 @@ pub(crate) struct MenuEditing {
     pub(super) menu_bar_popup: Option<usize>,
 }
 
+type LayerPickChange = (u64, crate::scene::LayerPickReceiver);
+type PendingLayerPick = iced::futures::channel::oneshot::Receiver<LayerPickChange>;
 
 /// The pick index being built off the UI thread, and the ones queued.
 pub(crate) struct InteractionIndexState {
@@ -1008,6 +1012,12 @@ pub(crate) struct InteractionIndexState {
     /// hold millions of entries, so file-open bursts must not multiply peak
     /// CPU and memory by the number of tabs.
     active_interaction_index: Option<(u64, u64, usize)>,
+    /// Pointer rest for which a rollover has already asked the active
+    /// worker for an index. A new move or camera rest has its own timestamp.
+    waiting_hover_since: Option<iced::time::Instant>,
+    /// A Model layer change can redirect the current worker to the next
+    /// visible region without waking the editor with obsolete geometry.
+    layer_pick: Option<std::sync::mpsc::Sender<PendingLayerPick>>,
     /// Latest resident source requested by each waiting tab. Jobs run
     /// serially behind `active_interaction_index`.
     queued_interaction_indices: std::collections::VecDeque<(
@@ -2121,8 +2131,31 @@ pub(crate) use crate::ui::style::tablestyle::TableStyleManager;
 pub(crate) use crate::ui::style::mlstyle::MlineStyleDialog;
 
 
+/// A preview is scoped to one dialog selection and drawing revision.
+#[derive(Default)]
+pub(crate) struct SavePreview {
+    request: u64,
+    owner: Option<(u64, u64, u64)>,
+    pending: bool,
+    error: Option<String>,
+    losses: Vec<String>,
+    source_format: Option<String>,
+    expanded: bool,
+    confirmed: bool,
+}
+
+/// Only a successful write establishes a baseline for subsequent saves.
+#[derive(Clone, Debug)]
+pub(crate) struct SaveReview {
+    destination: std::path::PathBuf,
+    version: document::DxfVersion,
+    losses: Vec<String>,
+}
+
 /// The Save dialog and the save jobs it starts.
 pub(crate) struct SaveDialogState {
+    preview: SavePreview,
+    cad_version: String,
     /// Web: whether the save in flight came from a plain Save
     /// (Save/QSAVE or the save-before-close flow), so the tab's retained
     /// File System Access handle (see io::fs_access) may be written
@@ -2137,6 +2170,10 @@ pub(crate) struct SaveDialogState {
     /// OS window for the custom Save As dialog.
     /// Currently selected format string, e.g. "DWG 2013".
     save_dialog_format: String,
+    ifccad_storage: document::ifccad::IfccadStorage,
+    /// Browser serialization and file picking can outlive the modal.
+    #[cfg(target_arch = "wasm32")]
+    pending_storage: std::collections::HashMap<u64, document::ifccad::IfccadStorage>,
     /// Editable filename (without path), e.g. "drawing.dwg" — seeds the native
     /// OS save dialog's default name (native) or the download name (web).
     save_dialog_filename: String,
@@ -2574,6 +2611,7 @@ pub(crate) struct GripEditing {
     /// hidden while dragging and this copy only preserves its original appearance
     /// and provides edge directions when the engaged grip is acquired for OTRACK.
     grip_reference_wires: Vec<crate::scene::model::wire_model::WireModel>,
+    grip_snap_cache: Option<Box<crate::scene::GripSnapCache>>,
     /// Drag-start snapshot of the dragged entity's SDF glyph quads. A whole-
     /// entity text move slides these each frame (translating the already-shaped
     /// glyphs) instead of re-tessellating the run every cursor move (issue #316).
@@ -3168,6 +3206,8 @@ impl OpenCADStudio {
             },
             interaction_index: InteractionIndexState {
                 active_interaction_index: None,
+                waiting_hover_since: None,
+                layer_pick: None,
                 queued_interaction_indices: std::collections::VecDeque::new(),
             },
             gpu: GpuState {
@@ -3677,11 +3717,16 @@ impl OpenCADStudio {
                 mln_elements: Vec::new(),
             },
             save_dialog: SaveDialogState {
+                preview: Default::default(),
+                cad_version: "2018".into(),
                 #[cfg(target_arch = "wasm32")]
                 save_plain_reuse_fs_handle: false,
                 #[cfg(not(target_arch = "wasm32"))]
                 save_job_serial: 0,
                 save_dialog_format: crate::io::DEFAULT_SAVE_FORMAT.to_string(),
+                ifccad_storage: ocs_save::NEW_IFCCAD_STORAGE,
+                #[cfg(target_arch = "wasm32")]
+                pending_storage: Default::default(),
                 save_dialog_filename: "drawing.dwg".to_string(),
                 save_dialog_for_unsaved: false,
             },
@@ -3873,6 +3918,7 @@ impl OpenCADStudio {
                 grip_held: false,
                 grip_point_override: None,
                 grip_reference_wires: Vec::new(),
+                grip_snap_cache: None,
                 grip_text_verts: Vec::new(),
                 grip_text_slide: false,
                 grip_rigid_translate: false,
@@ -4469,6 +4515,7 @@ impl OpenCADStudio {
                 res,
                 crate::command::CmdResult::Edit(DocumentEdit::CommitAndExit(_))
                     | crate::command::CmdResult::Edit(DocumentEdit::CommitEntitiesAndExit(_))
+                    | crate::command::CmdResult::Edit(DocumentEdit::CommitEntitiesAndReport(..))
                     | crate::command::CmdResult::Done
                     | crate::command::CmdResult::Script(_)
                     | crate::command::CmdResult::Cancel
@@ -4529,6 +4576,7 @@ impl OpenCADStudio {
                 res,
                 crate::command::CmdResult::Edit(DocumentEdit::CommitAndExit(_))
                     | crate::command::CmdResult::Edit(DocumentEdit::CommitEntitiesAndExit(_))
+                    | crate::command::CmdResult::Edit(DocumentEdit::CommitEntitiesAndReport(..))
                     | crate::command::CmdResult::Done
                     | crate::command::CmdResult::Script(_)
                     | crate::command::CmdResult::Cancel

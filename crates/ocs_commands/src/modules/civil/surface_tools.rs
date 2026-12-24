@@ -182,7 +182,7 @@ pub fn bounded_volume_report(document: &document::Document, at: [f64; 2], outlin
     let no_outline = || crate::tr!("surface-tools", "no-outline");
     let mut volumes = document.model_space_entities().filter_map(|e| {
         let EntityType::Extended(x) = e else { return None };
-        let document::entities::ExtendedEntityData::Arch(a) = &x.data else { return None };
+        let document::entities::ExtendedEntityData::Civil(a) = &x.data else { return None };
         let (definitions, _) = a.tin_definitions()?;
         let d = definitions.into_iter().find(|d| matches!(d.operation, TinOperation::TinVolume { .. } | TinOperation::GridVolume { .. }))?;
         let factors = match d.operation {

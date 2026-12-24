@@ -45,7 +45,7 @@ fn t(s: &'static str) -> String {
 
 /// Whether `e` is a TIN surface.
 fn is_surface(e: &EntityType) -> bool {
-    matches!(e, EntityType::Extended(x) if matches!(&x.data, ExtendedEntityData::Arch(a) if a.dxf_name == "AECC_TIN_SURFACE"))
+    matches!(e, EntityType::Extended(x) if matches!(&x.data, ExtendedEntityData::Civil(a) if a.dxf_name == "AECC_TIN_SURFACE"))
 }
 
 /// A TIN surface: its name, drawn triangles and the contours its style shows.
@@ -88,7 +88,7 @@ fn along(run: &[DVec3], distance: f64) -> Vec<DVec2> {
 impl Surface {
     pub fn of(e: &EntityType, document: &document::Document) -> Option<Surface> {
         let EntityType::Extended(x) = e else { return None };
-        let ExtendedEntityData::Arch(a) = &x.data else { return None };
+        let ExtendedEntityData::Civil(a) = &x.data else { return None };
         if a.dxf_name != "AECC_TIN_SURFACE" {
             return None;
         }

@@ -1,6 +1,47 @@
 use super::*;
 use super::point_table::{PointPacker, PointTable};
 
+impl ResidentWireLayout {
+    // The full primitive index may be absent on large xrefs. Keep the much
+    // smaller reject boxes with the slots, independent of any grip or camera.
+    fn grip_bounds_for(wires: &[WireModel]) -> Vec<[f32; 4]> {
+        if wires.len() < Scene::INTERACTION_INDEX_MIN_WIRES
+            || !wires.iter().any(|w| w.stub().is_some())
+        {
+            return Vec::new();
+        }
+        use crate::par::prelude::*;
+        wires
+            .par_iter()
+            .map(super::pick::interaction_index::grip_snap_bounds)
+            .collect()
+    }
+
+    fn patch_grip_bounds(&mut self, wires: &[WireModel], changes: &[(Handle, ChangeKind)]) {
+        if self.grip_bounds.is_empty() {
+            return;
+        }
+        // Patches never shift unchanged entity runs. They blank old slots
+        // and grow only at the tail. Blank slots are rejected by holds_nothing.
+        if self.marker_start > self.grip_bounds.capacity() {
+            self.grip_bounds
+                .reserve_exact((self.marker_start - self.grip_bounds.len()).max(256));
+        }
+        self.grip_bounds.resize(self.marker_start, [0.0; 4]);
+        for (handle, _) in changes {
+            if let Some(&(start, len)) = self.ranges.get(handle) {
+                let (start, len) = (start as usize, len as usize);
+                for (b, w) in self.grip_bounds[start..start + len]
+                    .iter_mut()
+                    .zip(&wires[start..start + len])
+                {
+                    *b = super::pick::interaction_index::grip_snap_bounds(w);
+                }
+            }
+        }
+    }
+}
+
 /// How many new entities a patch looks at to tell whether it has to decline,
 /// before it stops asking and goes on.
 const DECLINE_PROBES: usize = 4;
@@ -50,6 +91,7 @@ impl Scene {
         let resident: usize = t.resident_wire_sets.borrow().values().map(|set| {
             set.bytes() + set.layout.as_ref().map_or(0, |layout| {
                 layout.order.capacity() * std::mem::size_of::<Handle>()
+                    + layout.grip_bounds.capacity() * std::mem::size_of::<[f32; 4]>()
                     + layout.ranges.heap_bytes()
                     + layout.vacant.heap_bytes()
             })
@@ -136,6 +178,7 @@ impl Scene {
                 + set.points.heap_bytes()
                 + set.layout.as_ref().map_or(0, |layout| {
                     layout.order.capacity() * std::mem::size_of::<Handle>()
+                    + layout.grip_bounds.capacity() * std::mem::size_of::<[f32; 4]>()
                         + layout.ranges.heap_bytes()
                         + layout.vacant.heap_bytes()
                 });
@@ -202,6 +245,7 @@ impl Scene {
     }
 
     fn discard_view_caches(&mut self, keep_model: bool) {
+        self.caches.model_layer_restore.get_mut().take();
         let model = self.model_space_block_handle();
         let keep_memo = keep_model && self.memo_rides_on_model_base(model);
         let t = &mut *self.tessellation;
@@ -222,6 +266,7 @@ impl Scene {
         t.parked_resident_memo.get_mut().take();
         *t.tess_memo.get_mut() = Default::default();
         t.model_view_wires.get_mut().take();
+        t.layer_pick_source.get_mut().take();
         t.wire_cache.get_mut().take();
         t.last_sdf_text.get_mut().clear();
         t.interaction_index_pending_key.set(None);
@@ -290,6 +335,45 @@ impl Scene {
             "process_rss_bytes": rss,
             "process_private_commit_bytes": commit,
         }));
+    }
+
+    pub fn has_regional_pick_source(&self) -> bool {
+        Self::low_memory_viewing()
+            && self.view_state.model_tiles.borrow().len() <= 1
+            && self.tessellation.model_view_wires.borrow().is_some()
+    }
+
+    /// A pending idle pick can follow the next layer frame. Use the same
+    /// region the draw actually built, without tessellating it again or
+    /// keeping its wires alive after a later edit or camera change.
+    pub fn request_layer_pick_source(&self) -> crate::scene::LayerPickReceiver {
+        let (send, receive) = iced::futures::channel::oneshot::channel();
+        self.tessellation
+            .layer_pick_source
+            .replace(Some((self.epochs.geometry_epoch, send)));
+        receive
+    }
+
+    pub(super) fn take_layer_pick_source(&self) -> Option<crate::scene::LayerPickDelivery> {
+        let (epoch, send) = self.tessellation.layer_pick_source.take()?;
+        if send.is_canceled()
+            || epoch != self.epochs.geometry_epoch
+            || self.session.current_layout != "Model"
+        {
+            return None;
+        }
+        let views = self.tessellation.model_view_wires.borrow();
+        let view = views.as_ref()?;
+        if view.epoch != epoch {
+            return None;
+        }
+        let wires = &view.wires;
+        let (_, source) = self.interaction_index_build_key(wires, 1.0)?;
+        self.mark_interaction_index_pending(epoch, source);
+        Some(Box::new(std::sync::Mutex::new(Some((
+            send,
+            Arc::downgrade(wires),
+        )))))
     }
 
     pub(super) fn is_bounded_model_source(&self, wires: &Arc<Vec<WireModel>>) -> bool {
@@ -1235,6 +1319,7 @@ impl Scene {
             vacant: Default::default(),
             tombstoned_wires: 0,
             marker_start,
+            grip_bounds: ResidentWireLayout::grip_bounds_for(&wires[..marker_start]),
         })
     }
 
@@ -2274,6 +2359,7 @@ impl Scene {
 
         let place_done = t_patch.elapsed();
         let arc = Arc::new(reclaim.wires.take().unwrap_or_default());
+        layout.patch_grip_bounds(&arc, &deltas);
         self.tessellation.last_tess_wires.set(arc.len());
         self.tessellation.resident_patch_hits
             .set(self.tessellation.resident_patch_hits.get() + 1);

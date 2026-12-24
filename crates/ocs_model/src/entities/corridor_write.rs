@@ -56,14 +56,20 @@ fn build(built: &Rebuilt) -> Option<CorridorBuild> {
 /// Writes the corridor `handle` with the definition `new`, built as a
 /// rebuild here makes it. Refused, with the drawing as it was, when the
 /// rebuild would leave something out or the record cannot be written.
-pub(super) fn set_built(document: &mut Document, handle: Handle, new: &CorridorDefinition) -> Result<(), Refusal> {
+fn set_built(document: &mut Document, handle: Handle, new: &CorridorDefinition) -> Result<(), Refusal> {
+    let build = build_of(document, new)?;
+    c3d::set_built_corridor(document, handle, new, &build).map_err(|e| Refusal::Writer(e.to_string()))
+}
+
+/// The sections, feature lines and extents a rebuild here gives the
+/// definition `new`; refused when it would leave something out.
+pub(super) fn build_of(document: &Document, new: &CorridorDefinition) -> Result<CorridorBuild, Refusal> {
     let said = |e: ocs_corridor::Error| Refusal::Writer(e.to_string());
     let built = rebuild_defined(document, new).map_err(said)?;
     if !built.notes.is_empty() {
         return Err(Refusal::Lossy);
     }
-    let build = build(&built).ok_or(Refusal::Lossy)?;
-    c3d::set_built_corridor(document, handle, new, &build).map_err(|e| Refusal::Writer(e.to_string()))
+    build(&built).ok_or(Refusal::Lossy)
 }
 
 /// Puts into the records of a drawing about to be saved what its corridors

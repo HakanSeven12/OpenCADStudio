@@ -23,4 +23,4 @@ related: CREATECORRIDOR, REBUILDCORRIDOR, VIEWEDITCORRIDORSECTION
 - A new assembly clears the region's targets: they belonged to the parts of the old one.
 - A corridor that is built is written with its new sections. When rebuilding it here would lose some of them (a target or a superelevation that is not followed), it can be looked at but not changed.
 - Only targets OpenCAD Studio follows are offered. Any other target of a region is counted and kept as it is.
-- The parameter names written for new targets are those of the stock subassemblies (TargetHA for a width, TargetDTM for a surface). Civil 3D ignores a target its subassembly does not define.
+- The parameter names written for new targets are those of the stock subassemblies (TargetHA for a width, TargetDTM for a surface). Other programs ignore a target its subassembly does not define.

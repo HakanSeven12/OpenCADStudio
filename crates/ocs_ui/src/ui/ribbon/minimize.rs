@@ -36,8 +36,9 @@ const OPEN_DELAY: Duration = Duration::from_millis(400);
 /// The same while another popup is already open: moving along the tabs or titles
 /// switches quickly.
 const SWITCH_DELAY: Duration = Duration::from_millis(150);
-/// How long a popup stays after the pointer leaves it and its opener.
-const CLOSE_DELAY: Duration = Duration::from_millis(1000);
+/// How long a popup stays after the pointer leaves it and its opener: only
+/// long enough to cross the gap between them, as the slide-out panels do.
+const CLOSE_DELAY: Duration = Duration::from_millis(300);
 /// Two clicks on a tab within this time are a double click.
 const DOUBLE_CLICK: Duration = Duration::from_millis(400);
 /// The body of the open peek, whose width the extra tools in it take.
@@ -780,7 +781,7 @@ mod tests {
         ribbon.tick(t1 + Duration::from_secs(2));
         assert!(ribbon.popup_open());
 
-        // Leaving both closes it a second later, unless a dropdown is open.
+        // Leaving both closes it shortly after, unless a dropdown is open.
         let t2 = t1 + Duration::from_secs(3);
         ribbon.on_minimize(MinimizeMsg::LeavePopup, t2);
         ribbon.open_dropdown = Some("CIRCLE".into());

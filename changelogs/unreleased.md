@@ -1,6 +1,25 @@
 # OpenCADStudio - Unreleased (2026-12-21 to Present)
 
-> **Summary:** previews stay exact at survey coordinates; every sheet viewport sharpens its own part of a large image; grip snaps and object tracking share their curve work; `XLA`/`XLAYER` name the reference and the layer of a picked object; a nested DWG reference can be unloaded for the session; Opening a drawing skips an unplaced copy of a reference that a nested attachment already loaded; Faster chaining of hatch boundary edges while preserving join order; DWG references load when duplicate dependency rows carry the same valid fingerprint; Faster repeat refreshes of the External References palette on large drawing sets; Ctrl+PageUp/PageDown from the numeric keypad with NumLock off switch layouts again; MCP commands and scripts are one undo step each, with fixes for templates, paragraph breaks, paper-space blocks and managed-mode files; multileader bounds include their text; XREF attributes keep their text style; plugin panels no longer drop after many scene updates; Plugin API v83 creates alignments with station equations; dynamic block Stretch actions carry other parameters and fire their chained actions; XREF fading reaches hatches and references inside blocks; a minimized ribbon's tool area stays open under a panel slide-out; the ribbon and menu name the orthographic views with their view names; the pallet strip shows names again when set to show them; the MTEXT editor pastes a copied line any number of times; menus stay put when a submenu opens; text style lists leave out shape files; recent documents without a preview show their file type; surface edits work on imported surfaces; a plugin can ask for the default save format of new drawings; every new drawing has a fingerprint of its own; Elevation Colors adds mountain, depth, mountain-and-depth at a water level, and a blue-to-yellow scheme for color-blind eyes.
+> **Summary:** Large drawings switch layers with less block copying, and hiding or freezing a layer clears its grips. Grip snaps use the same dimension and table pictures as the viewport, and a grip drag stops expanding nearby blocks at the reuse limit; the External References palette has a name filter and detail actions; the External References tree shows a shared drawing under every parent; Save As offers JSON or CBOR and compression for IFCCAD, and lists conversion losses before the file is chosen; ECW images can be attached; previews stay exact at survey coordinates; every sheet viewport sharpens its own part of a large image; grip snaps and object tracking share their curve work; `XLA`/`XLAYER` name the reference and the layer of a picked object; a nested DWG reference can be unloaded for the session; Opening a drawing skips an unplaced copy of a reference that a nested attachment already loaded; Faster chaining of hatch boundary edges while preserving join order; DWG references load when duplicate dependency rows carry the same valid fingerprint; Faster repeat refreshes of the External References palette on large drawing sets; Ctrl+PageUp/PageDown from the numeric keypad with NumLock off switch layouts again; MCP commands and scripts are one undo step each, with fixes for templates, paragraph breaks, paper-space blocks and managed-mode files; multileader bounds include their text; XREF attributes keep their text style; plugin panels no longer drop after many scene updates; Plugin API v83 creates alignments with station equations; dynamic block Stretch actions carry other parameters and fire their chained actions; XREF fading reaches hatches and references inside blocks; a minimized ribbon's tool area stays open under a panel slide-out; the ribbon and menu name the orthographic views with their view names; the pallet strip shows names again when set to show them; the MTEXT editor pastes a copied line any number of times; menus stay put when a submenu opens; text style lists leave out shape files; recent documents without a preview show their file type; surface edits work on imported surfaces; a plugin can ask for the default save format of new drawings; every new drawing has a fingerprint of its own; Elevation Colors adds mountain, depth, mountain-and-depth at a water level, and a blue-to-yellow scheme for color-blind eyes.
+
+## Layer visibility on large referenced drawings
+
+Turning off or freezing a layer removes the grips of hidden objects while keeping grips on the remaining selection. The hidden grips can no longer intercept a click after the layer is shown again. Automation snap queries inside an active layout viewport use its camera and clipping bounds.
+
+When a nested block changes visibility, its parents can keep their local geometry and update their bounds. Independent fills and masks stay available. In Model, switching the same layer straight back on with an empty selection can restore the previous block definitions within a memory budget. Large references are packed in parallel. Matching indexed wire buffers can stay on the GPU. An idle rollover waits for current geometry without requesting frames while the pick index is being built.
+
+Compared with `54478b41e` on Windows with DirectX 12, a 1551 × 920 view and the same read-only DWG in low-memory mode (1,788,065 entities, 21,036 layers, 46 DWG references and 45 ECW images). After one warm-up, six unedited Model cycles toggled `Defpoints` with no selection, waiting for each edit frame to finish encoding. Median time through encoding fell from 4,131 to 2,510 ms to hide and from 4,582 to 2,170 ms to show. The median time to the first editor state response rose from 590 to 787 ms when hiding and fell from 762 to 668 ms when showing. This response can precede rendering. All six shows avoided rebuilding 6,072 block definitions. Extra retained storage was estimated at 53 MiB.
+
+The same drawing passed 54 checks in Model, Layout1 and its active viewport, up from 42 on the base. These covered selection, endpoint snaps, layer visibility and freezing, LINE preview, cancellation, completion, undo and restoration of the layer and image state. The change passed 3,000 renderer, application and UI tests, plus 73 of 78 GPU checks. The five GPU failures also occurred on the base with the same assertions.
+
+## Grip editing on large drawings with external references
+
+Grips use the same model geometry as the viewport. An empty search outside a stored dimension or table picture no longer creates snap targets on invisible, reconstructed lines. A sheet with only linework and viewport borders skips model block preparation. Creating a viewport on an existing layer no longer reloads the references.
+
+### Grip snapping during a drag
+
+- Reuse nearby insert geometry during a drag. Check the 4,000-wire and estimated 32 MiB budgets before cloning each leaf, including nested inserts. On overflow, discard the partial result and remember the miss for that area. When an edit changes the geometry or block revision during a drag, skip the wider expansion. The exact aperture still works in both cases.
+- Keep point queries, exclusions and the two snap passes from #5422 current on every move. Release the drag cache on commit or Escape.
 
 ## Drawing views
 
@@ -89,3 +108,19 @@ Two viewports that show distant parts of one large image are each sharp at their
 ## Previews at large coordinates
 
 The guide line of `MOVE` and `COPY` no longer jumps at survey coordinates, and the previews of `ARRAY`, `FILLET`, `CHAMFER`, `OFFSET`, `MIRROR`, `ROTATE`, `TRIM`, `EXTEND` and `JOIN` use the same curves as the finished geometry (#5385).
+
+## ECW images
+
+`IMAGEATTACH`, `ATTACH` and dropping a file take ECW images (versions 1 to 3) on the desktop. A zoomed-in view and a plot read only the part they show, at the resolution they need, and the placement stored in the file is offered before a world file. An opacity band is not used yet, and the web version does not read ECW (#5382).
+
+## Save As and IFCCAD files
+
+Save As has separate lists for the format and its version. For IFCCAD it offers CBOR or JSON, with or without Zstd compression; a new file is compressed CBOR and an existing one keeps its own settings. All four open directly as `.ifccad`. What a conversion would lose is listed in the dialog before you choose the file, and saving the same file again only asks about new losses (#5149).
+
+## External References tree
+
+A drawing that two references use is listed under both of them, at its own level, and folding one branch leaves the other open. The palette no longer reads the referenced drawings a second time to build the tree: with 65 references its first refresh fell from 2.5 s to 23 ms (#5648).
+
+## External References palette
+
+The list and the tree can be filtered by name; matching branches open for the search and fold back afterwards. The host drawing folds with its own arrow, and Shift-click follows the order shown. Right-click a detail to copy it, or a path to open its folder (#5649).

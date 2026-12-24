@@ -307,6 +307,11 @@ pub struct ProbeCaps {
     pub legacy: bool,
     /// Driver name and version as the adapter reports them (may be empty).
     pub driver: String,
+    /// True when the adapter is an integrated GPU. The probe ranks discrete
+    /// GPUs first, so an integrated winner on a machine with two GPUs means
+    /// the discrete one was passed over, and the window has to ask for the
+    /// low-power adapter to get the same GPU (#5658).
+    pub integrated: bool,
 }
 
 impl ProbeCaps {
@@ -322,6 +327,7 @@ impl ProbeCaps {
             software: false,
             legacy: std::env::var_os(FORCE_LEGACY_ENV).is_some_and(|_| backend != "gl"),
             driver: String::new(),
+            integrated: false,
         }
     }
 
@@ -339,6 +345,10 @@ impl ProbeCaps {
                 .and_then(|x| x.as_str())
                 .unwrap_or("")
                 .to_string(),
+            integrated: v
+                .get("integrated")
+                .and_then(|x| x.as_bool())
+                .unwrap_or(false),
         })
     }
 
@@ -350,6 +360,7 @@ impl ProbeCaps {
             "software": self.software,
             "legacy": self.legacy,
             "driver": self.driver,
+            "integrated": self.integrated,
         })
         .to_string()
     }
@@ -857,6 +868,18 @@ pub fn resolve_gpu(cli_backend: Option<&str>, safe_mode: bool) -> GpuResolution 
         sw,
         true,
     );
+    let chosen = results
+        .iter()
+        .filter(|(b, _)| Some(b) == d.backend_value.as_ref())
+        .find_map(|(_, c)| c.clone());
+    // The window asks for the high-performance adapter; when the probe
+    // settled on the integrated GPU, ask for that one instead, or the window
+    // would open on the discrete GPU the probe passed over.
+    if chosen.as_ref().is_some_and(|c| c.integrated)
+        && std::env::var_os("WGPU_POWER_PREF").is_none()
+    {
+        std::env::set_var("WGPU_POWER_PREF", "low");
+    }
     if let Some(v) = &d.backend_value {
         std::env::set_var("WGPU_BACKEND", v);
         if let Some(adapter) = &d.adapter_name {
@@ -869,10 +892,6 @@ pub fn resolve_gpu(cli_backend: Option<&str>, safe_mode: bool) -> GpuResolution 
             eprintln!("[gpu] {}", compat_notice());
         }
     }
-    let chosen = results
-        .iter()
-        .filter(|(b, _)| Some(b) == d.backend_value.as_ref())
-        .find_map(|(_, c)| c.clone());
     record_active(ActiveGpu {
         backend: d.backend_value.clone(),
         adapter: d.adapter_name.clone(),
@@ -986,6 +1005,14 @@ fn is_unreliable_gl_renderer(renderer: &str) -> bool {
     words.contains(&"AMD") && words.iter().any(|w| UNRELIABLE_GL_CHIPS.contains(w))
 }
 
+/// Whether `info` is Mesa's NVK (nouveau) Vulkan driver. On a laptop with a
+/// second GPU the kernel suspends the NVIDIA card while the window sits in
+/// the background, and on resume the glyph and icon textures come back
+/// garbled (#5658), so automatic selection tries the integrated GPU first.
+fn is_nvk(info: &iced::wgpu::AdapterInfo) -> bool {
+    info.driver.to_ascii_uppercase().contains("NVK") || info.name.contains("(NVK")
+}
+
 fn probe_single_backend(name: &str) -> Option<ProbeCaps> {
     use iced::wgpu;
     let backends = wgpu_backends_for(name);
@@ -1012,11 +1039,15 @@ fn probe_single_backend(name: &str) -> Option<ProbeCaps> {
         eprintln!("[gpu-probe] {name}: no hardware adapters enumerated");
         return None;
     }
-    candidates.sort_by_key(|a| match a.get_info().device_type {
-        wgpu::DeviceType::DiscreteGpu => 0,
-        wgpu::DeviceType::IntegratedGpu => 1,
-        wgpu::DeviceType::Other => 2,
-        _ => 3,
+    candidates.sort_by_key(|a| {
+        let info = a.get_info();
+        match info.device_type {
+            wgpu::DeviceType::DiscreteGpu if is_nvk(&info) => 2,
+            wgpu::DeviceType::DiscreteGpu => 0,
+            wgpu::DeviceType::IntegratedGpu => 1,
+            wgpu::DeviceType::Other => 3,
+            _ => 4,
+        }
     });
     for adapter in &candidates {
         if let Some(caps) = exercise_adapter(adapter) {
@@ -1118,6 +1149,7 @@ fn exercise_adapter(adapter: &iced::wgpu::Adapter) -> Option<ProbeCaps> {
             driver: format!("{} {}", info.driver, info.driver_info)
                 .trim()
                 .to_string(),
+            integrated: info.device_type == wgpu::DeviceType::IntegratedGpu,
         });
     }
     None
@@ -1314,6 +1346,7 @@ mod tests {
             software: false,
             legacy: false,
             driver: String::new(),
+            integrated: false,
         }
     }
 
@@ -1427,6 +1460,7 @@ mod tests {
             software: true,
             legacy: false,
             driver: String::new(),
+            integrated: false,
         };
         let d = decide_backend(
             None,
@@ -1476,6 +1510,7 @@ mod tests {
             software: false,
             legacy: false,
             driver: String::new(),
+            integrated: false,
         };
         let line = caps.to_json_line();
         assert_eq!(ProbeCaps::from_json_line(&line), Some(caps));

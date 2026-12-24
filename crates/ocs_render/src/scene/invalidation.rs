@@ -42,6 +42,8 @@ impl Scene {
         changes: Vec<(Handle, ChangeKind)>,
         full: bool,
     ) {
+        // Only a direct reversal of a layer hide can use its visible blocks.
+        self.caches.model_layer_restore.borrow_mut().take();
         let pending_categories = std::mem::take(&mut *self.tessellation.pending_removed_categories.borrow_mut());
         let removed_categories = if full {
             HashMap::default()
@@ -1922,6 +1924,7 @@ impl Scene {
         self.content_hints.has_section_objects.set(None);
         self.content_hints.has_tables.set(None);
         self.civil_follow.forget();
+        self.session.rebuilds.follow(&self.session.document);
         // Default: also invalidate block definitions. Safe for every caller;
         // operations that know blocks are untouched use `bump_geometry_no_blocks`.
         self.epochs.block_epoch = GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed);
@@ -2086,6 +2089,7 @@ impl Scene {
         self.content_hints.has_section_objects.set(None);
         self.content_hints.has_tables.set(None);
         self.civil_follow.forget();
+        self.session.rebuilds.follow(&self.session.document);
         self.invalidate_dependency_index();
         self.push_geometry_delta(epoch, Vec::new(), full);
     }

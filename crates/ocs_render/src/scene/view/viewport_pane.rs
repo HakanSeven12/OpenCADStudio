@@ -160,6 +160,7 @@ impl<Msg> shader::Program<Msg> for ReleaseClosedViewports {
             selection_widen: 0.0,
             selection_halo: 8.0,
             nav_perf: None,
+            layer_pick: None,
             geometry_epoch: 0,
             display_scale: None,
             off_canvas: Vec::new(),

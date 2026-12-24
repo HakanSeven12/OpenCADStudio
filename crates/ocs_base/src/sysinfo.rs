@@ -27,6 +27,37 @@ pub fn system_info() -> &'static SystemInfo {
     INFO.get_or_init(read)
 }
 
+/// Current headroom for optional, reproducible drawing data. On Windows both
+/// physical RAM and the commit limit constrain a new allocation.
+pub fn available_memory() -> Option<u64> {
+    #[cfg(target_os = "windows")]
+    {
+        use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+        // SAFETY: the OS writes a fixed-size structure with the supplied length.
+        unsafe {
+            let mut status: MEMORYSTATUSEX = std::mem::zeroed();
+            status.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
+            (GlobalMemoryStatusEx(&mut status) != 0)
+                .then_some(status.ullAvailPhys.min(status.ullAvailPageFile))
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let info = std::fs::read_to_string("/proc/meminfo").ok()?;
+        info.lines()
+            .find_map(|line| line.strip_prefix("MemAvailable:"))?
+            .split_whitespace()
+            .next()?
+            .parse::<u64>()
+            .ok()?
+            .checked_mul(1024)
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    {
+        None
+    }
+}
+
 /// Physical memory there would be without this program, bytes (0 =
 /// unknown): what is available now plus this program's own working set.
 /// Read again on each call.

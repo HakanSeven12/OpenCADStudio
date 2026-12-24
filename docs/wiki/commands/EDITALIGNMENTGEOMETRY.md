@@ -12,4 +12,4 @@ related: CREATEALIGNMENT, EDITPROFILEGEOMETRY, REBUILDCORRIDOR
 - Curves and spirals keep their radii and lengths, and must still fit between the PIs.
 - Corridors that are drawn follow the alignment. The edit is one undo step.
 - Profiles keep their stations. A shorter alignment whose profiles reach past its new end is refused.
-- Many alignments made in Civil 3D are not edited and stay as they are: those with superelevation, offset alignments, and those whose data OpenCAD Studio cannot write again. The command line gives the reason.
+- Many alignments made in other programs are not edited and stay as they are: those with superelevation, offset alignments, and those whose data OpenCAD Studio cannot write again. The command line gives the reason.

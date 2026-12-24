@@ -333,6 +333,7 @@ impl PluginProcessInteractiveAdapter {
             result,
             crate::command::CmdResult::Edit(DocumentEdit::CommitAndExit(_))
                 | crate::command::CmdResult::Edit(DocumentEdit::CommitEntitiesAndExit(_))
+                | crate::command::CmdResult::Edit(DocumentEdit::CommitEntitiesAndReport(..))
                 | crate::command::CmdResult::Done
                 | crate::command::CmdResult::Script(_)
                 | crate::command::CmdResult::Cancel
@@ -408,6 +409,7 @@ impl crate::command::CadCommand for PluginProcessInteractiveAdapter {
             result,
             crate::command::CmdResult::Edit(DocumentEdit::CommitAndExit(_))
                 | crate::command::CmdResult::Edit(DocumentEdit::CommitEntitiesAndExit(_))
+                | crate::command::CmdResult::Edit(DocumentEdit::CommitEntitiesAndReport(..))
                 | crate::command::CmdResult::Done
                 | crate::command::CmdResult::Script(_)
                 | crate::command::CmdResult::Cancel

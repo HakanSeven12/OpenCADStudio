@@ -891,6 +891,7 @@ pub fn finalize_loaded_outcome(
     fix_current_style_names(doc);
     crate::entities::field::local_header_dates(doc);
     resolve_raster_image_paths(doc, path.parent());
+    link_embedded_raster_pictures(doc);
     doc.source_path = Some(path.to_string_lossy().into_owned());
     crate::entities::civil::load_file_grids(doc, path);
     if outcome.stats.source_format == Some(document::SourceFormat::Dwg) {
@@ -1314,6 +1315,77 @@ pub fn resolve_image_references(doc: &mut Document, base_dir: Option<&Path>) {
 /// drawing — and write the result onto the entity so the renderer finds it.
 /// Native-only: its callers resolve against a real folder; web images bind
 /// through the name-keyed byte registry instead.
+/// An image embedded by the raster toolset keeps its picture in the drawing
+/// as CCITT Group 4 rows. Each picture found is registered as an in-memory
+/// TIFF under the embedded copy's own name, and the image draws from it.
+fn link_embedded_raster_pictures(doc: &mut Document) {
+    use document::objects::ObjectType;
+    use document::EntityType;
+
+    let links: Vec<(document::Handle, String)> = doc
+        .entities()
+        .filter_map(|e| match e {
+            EntityType::RasterImage(img) if img.stored_class.is_some() && img.file_path.trim().is_empty() => Some(img),
+            _ => None,
+        })
+        .filter_map(|img| {
+            let ObjectType::Raster(definition) = doc.objects.get(&img.definition_handle?)? else {
+                return None;
+            };
+            let name = definition.embedded_image_definition()?.name;
+            let picture = doc.embedded_image_picture(img)?;
+            let key = format!("{name}.tif");
+            ocs_model::media::image_source::register_source(&key, Arc::new(group4_tiff(&picture)));
+            Some((img.common.handle, key))
+        })
+        .collect();
+    // Mutable access drops the verbatim record; the image re-encodes to the
+    // same bytes.
+    for (handle, key) in links {
+        if let Some(EntityType::RasterImage(img)) = doc.get_entity_mut(handle) {
+            img.file_path = key;
+        }
+    }
+}
+
+/// A one-strip bilevel TIFF holding `picture`'s Group 4 rows as stored
+/// (white is zero).
+fn group4_tiff(picture: &document::classes::raster::EmbeddedBilevelPicture) -> Vec<u8> {
+    const SHORT: u16 = 3;
+    const LONG: u16 = 4;
+    const TAGS: u16 = 9;
+    let data_start = 8 + 2 + 12 * u32::from(TAGS) + 4;
+    let tags: [(u16, u16, u32); TAGS as usize] = [
+        (256, LONG, picture.width),
+        (257, LONG, picture.height),
+        (258, SHORT, 1),
+        (259, SHORT, 4),
+        (262, SHORT, 0),
+        (273, LONG, data_start),
+        (277, SHORT, 1),
+        (278, LONG, picture.height),
+        (279, LONG, picture.group4.len() as u32),
+    ];
+    let mut tiff = Vec::with_capacity(data_start as usize + picture.group4.len());
+    tiff.extend_from_slice(b"II*\0");
+    tiff.extend_from_slice(&8u32.to_le_bytes());
+    tiff.extend_from_slice(&TAGS.to_le_bytes());
+    for (tag, kind, value) in tags {
+        tiff.extend_from_slice(&tag.to_le_bytes());
+        tiff.extend_from_slice(&kind.to_le_bytes());
+        tiff.extend_from_slice(&1u32.to_le_bytes());
+        if kind == SHORT {
+            tiff.extend_from_slice(&(value as u16).to_le_bytes());
+            tiff.extend_from_slice(&[0, 0]);
+        } else {
+            tiff.extend_from_slice(&value.to_le_bytes());
+        }
+    }
+    tiff.extend_from_slice(&0u32.to_le_bytes());
+    tiff.extend_from_slice(&picture.group4);
+    tiff
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 fn resolve_raster_image_paths(doc: &mut Document, base_dir: Option<&Path>) {
     use document::objects::ObjectType;
@@ -2540,6 +2612,8 @@ macro_rules! pick_image_handle {
 
 const IMAGE_PICK_EXTENSIONS: &[&str] = &[
     "png", "jpg", "jpeg", "bmp", "tiff", "tif", "webp", "gif", "jp2",
+    #[cfg(not(target_arch = "wasm32"))]
+    "ecw",
 ];
 
 const EMBED_IMAGE_PICK_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "bmp", "tiff", "tif", "jp2"];
@@ -3487,7 +3561,8 @@ fn fill_justified_insertions(doc: &mut Document) {
 /// lay text out (viewers, DWG consumers) draw it from the insertion point,
 /// which must be the left end of the baseline. Text placed here kept the
 /// alignment point in both, so it showed left-aligned elsewhere (#3130).
-/// Only that stale case is filled in; a computed insertion point is kept.
+/// Only that stale case is filled in; a computed insertion point is kept, and
+/// an edit takes it along (`entities::text_start`).
 fn sync_justified_text_insertion(doc: &mut Document) {
     use document::entities::{TextHorizontalAlignment as HA, TextVerticalAlignment as VA};
     let stale: Vec<(document::Handle, [f64; 2])> = doc
@@ -3516,12 +3591,14 @@ fn sync_justified_text_insertion(doc: &mut Document) {
             (moved && origin.iter().all(|v| v.is_finite())).then_some((t.common.handle, origin))
         })
         .collect();
-    for (handle, [x, y]) in stale {
+    for &(handle, [x, y]) in &stale {
         if let Some(document::EntityType::Text(t)) = doc.get_entity_mut(handle) {
             t.insertion_point.x = x;
             t.insertion_point.y = y;
         }
     }
+    let filled: Vec<_> = stale.into_iter().map(|(handle, _)| handle).collect();
+    crate::entities::text_start::start_every_scale(doc, &filled);
 }
 
 /// The font each text style of `doc` resolves to, read from the document
@@ -3625,7 +3702,7 @@ fn sync_justified_attribute_insertion(doc: &mut Document) {
             _ => {}
         }
     }
-    for (handle, index, start) in starts {
+    for &(handle, index, start) in &starts {
         match (doc.get_entity_mut(handle), index) {
             (Some(EntityType::AttributeDefinition(a)), None) => a.insertion_point = start,
             (Some(EntityType::AttributeEntity(a)), None) => a.insertion_point = start,
@@ -3637,6 +3714,9 @@ fn sync_justified_attribute_insertion(doc: &mut Document) {
             _ => {}
         }
     }
+    let mut filled: Vec<_> = starts.into_iter().map(|(handle, ..)| handle).collect();
+    filled.dedup();
+    crate::entities::text_start::start_every_scale(doc, &filled);
 }
 
 /// Prepare captured save snapshots on demand. Keep the original capture point
@@ -5059,6 +5139,47 @@ mod justified_attribute_save_tests {
             })
             .expect("attdef");
         assert!(def.insertion_point.x < at.x - 0.5, "ATTDEF too: {:?}", def.insertion_point);
+    }
+
+    /// A new annotative text is saved with a start at each of its scales, as
+    /// far from its point as its letters reach there.
+    #[test]
+    fn save_starts_a_centred_annotative_text_at_every_scale() {
+        use crate::entities::annotative::{create_annotation_context, ensure_scale_object};
+        use document::entities::{Text, TextHorizontalAlignment};
+        use document::objects::{ObjectContextKind, ObjectType, Scale};
+        let mut doc = Document::new();
+        let small = ensure_scale_object(&mut doc, &Scale::new("1:10", 1.0, 10.0));
+        let large = ensure_scale_object(&mut doc, &Scale::new("1:100", 1.0, 100.0));
+        let at = Vector3::new(100.0, 0.0, 0.0);
+        let mut text = Text::with_value("ABCD", at).with_height(25.0);
+        text.horizontal_alignment = TextHorizontalAlignment::Center;
+        text.alignment_point = Some(at);
+        let text = doc.add_entity(EntityType::Text(text)).unwrap();
+        for scale in [small, large] {
+            assert!(create_annotation_context(&mut doc, text, scale));
+        }
+
+        let saved = prepare_document_for_save(doc, document::DxfVersion::AC1032);
+        let Some(EntityType::Text(text)) = saved.get_entity(text) else {
+            panic!("the text is saved");
+        };
+        let half = at.x - text.insertion_point.x;
+        assert!(half > 25.0, "four letters 25 high: {half}");
+        for (scale, times) in [(small, 1.0), (large, 10.0)] {
+            let start = saved.objects.values().find_map(|object| match object {
+                ObjectType::ObjectContextData(leaf) if leaf.scale == scale => match &leaf.kind {
+                    ObjectContextKind::Text { insertion, .. } => Some(insertion.x),
+                    _ => None,
+                },
+                _ => None,
+            });
+            let start = start.expect("the text at the scale");
+            assert!(
+                (at.x - start - half * times).abs() < 1e-6,
+                "{times}: {start}, {half}"
+            );
+        }
     }
 
     /// #3845: the desktop save (`save_as_version`, on a thread of its own as

@@ -85,7 +85,7 @@ pub fn ui_name(e: &EntityType) -> &'static str {
         EntityType::Extended(extended)
             if matches!(
                 &extended.data,
-                document::entities::ExtendedEntityData::Arch(a) if a.dxf_name == "AECC_COGO_POINT"
+                document::entities::ExtendedEntityData::Civil(a) if a.dxf_name == "AECC_COGO_POINT"
             ) =>
         {
             "COGO Point"

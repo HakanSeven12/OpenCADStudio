@@ -16,6 +16,8 @@ use crate::ui::style::form::{dialog_button, dialog_button_styled_opt};
 
 #[derive(Clone, Debug, Default)]
 pub struct State {
+    /// The id of the drawing tab the panel was opened on.
+    pub tab: u64,
     pub corridors: Vec<Named>,
     pub corridor: Option<Named>,
     pub cuts: Option<Arc<Cuts>>,

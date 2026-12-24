@@ -2,8 +2,11 @@
 //! (`RibbonLayout::docked`): one column at its left or right edge, one row
 //! above or below it.
 
+use iced::advanced::layout::{self, Layout};
+use iced::advanced::widget::{self, tree, Widget};
+use iced::advanced::{renderer, Shell};
 use iced::widget::{button, column, container, row, tooltip, Space};
-use iced::{Background, Border, Element, Length, Point, Theme};
+use iced::{mouse, Background, Border, Element, Event, Length, Point, Rectangle, Size, Theme};
 
 use super::extras;
 use super::layout::{DockedToolbar, ToolbarEdge};
@@ -40,9 +43,10 @@ fn arrow_button<'a>(
     open: &'static str,
     label: String,
     across: bool,
+    side: f32,
     tip: tooltip::Position,
 ) -> Element<'a, Message> {
-    let (width, height) = if across { (ARROW, 28.0) } else { (28.0, ARROW) };
+    let (width, height) = if across { (ARROW, side) } else { (side, ARROW) };
     let arrow = button(container(crate::ui::icons::dropdown_arrow()).center(Length::Fill))
         .on_press(Message::Panels(PanelsMsg::ToggleRibbonDropdown(
             open.to_string(),
@@ -219,9 +223,64 @@ impl Ribbon {
         }
     }
 
-    /// The toolbars docked at `edge`, one under the other in one band, each a
-    /// column of buttons under a grip that floats it again. `None` when
-    /// none is docked there.
+    /// The edge whose docked toolbars `at` is on or next to.
+    fn edge_under(&self, at: Point) -> Option<ToolbarEdge> {
+        self.layout.docked.iter().find_map(|toolbar| {
+            let b = crate::ui::wrap_bar::recent_bounds(&docked_id(&toolbar.key))?;
+            let near = at.x >= b.x - 8.0
+                && at.x <= b.x + b.width + 8.0
+                && at.y >= b.y - 8.0
+                && at.y <= b.y + b.height + 8.0;
+            near.then_some(toolbar.edge)
+        })
+    }
+
+    /// Docked toolbar `key` dragged by its grip and let go at `at`: on the
+    /// tool area it goes back into the ribbon, at an edge it docks there in
+    /// the place it was dropped, anywhere else it floats there. Whether
+    /// anything changed.
+    pub(super) fn drop_docked(&mut self, key: &str, at: Point) -> bool {
+        let Some(index) = self.layout.docked.iter().position(|t| t.key == key) else {
+            return false;
+        };
+        let over_ribbon = !self.closed
+            && crate::ui::wrap_bar::recent_bounds(super::TOOL_AREA_ID)
+                .is_some_and(|area| area.contains(at));
+        if over_ribbon {
+            return self.undock_toolbar(key);
+        }
+        let Some(edge) = self.edge_under(at).or_else(|| self.drop_edge(at)) else {
+            let toolbar = self.layout.docked.remove(index);
+            let title = key.split_once('/').map_or(key, |(_, title)| title).to_string();
+            let (x, y) = ((at.x - 10.0).max(0.0), (at.y - 10.0).max(0.0));
+            self.float_panel(&toolbar.module_id, &title, x, y);
+            return true;
+        };
+        let mut toolbar = self.layout.docked.remove(index);
+        toolbar.edge = edge;
+        // Before the first toolbar of that edge whose middle is past the
+        // drop point along the edge.
+        let across = matches!(edge, ToolbarEdge::Top | ToolbarEdge::Bottom);
+        let along = |p: Point| if across { p.x } else { p.y };
+        let place = self
+            .layout
+            .docked
+            .iter()
+            .position(|other| {
+                other.edge == edge
+                    && crate::ui::wrap_bar::recent_bounds(&docked_id(&other.key))
+                        .is_some_and(|b| along(b.center()) > along(at))
+            })
+            .unwrap_or(self.layout.docked.len());
+        self.layout.docked.insert(place, toolbar);
+        true
+    }
+
+    /// The toolbars docked at `edge`, side by side in one band (wrapping to
+    /// another row or column when they do not fit), each a row or column of
+    /// buttons behind a grip: a click on it floats the toolbar again, a drag
+    /// moves it to another place or edge. A right click offers the toolbars.
+    /// `None` when none is docked there.
     pub fn docked_toolbars(&self, edge: ToolbarEdge) -> Option<Element<'_, Message>> {
         let tip = match edge {
             ToolbarEdge::Left => tooltip::Position::Right,
@@ -230,43 +289,29 @@ impl Ribbon {
             ToolbarEdge::Bottom => tooltip::Position::Top,
         };
         let across = matches!(edge, ToolbarEdge::Top | ToolbarEdge::Bottom);
+        let small = self.layout.small_toolbar_buttons;
+        let side = if small { 22.0 } else { 28.0 };
         let bars: Vec<Element<'_, Message>> = self
             .docked_groups()
             .into_iter()
             .filter(|(_, toolbar)| toolbar.edge == edge)
             .map(|(group, toolbar)| {
-                let grip = if across {
-                    button(Space::new().width(4.0).height(Length::Fill))
+                let grip: Element<'_, Message> = if across {
+                    container(Space::new().width(4.0).height(Length::Fill))
                         .padding([4, 3])
                         .height(Length::Fill)
+                        .into()
                 } else {
-                    button(Space::new().width(Length::Fill).height(4.0))
+                    container(Space::new().width(Length::Fill).height(4.0))
                         .padding([3, 4])
                         .width(Length::Fill)
+                        .into()
                 };
-                let grip = grip
-                    .on_press(Message::RibbonFloat(super::FloatMsg::Undock(
-                        toolbar.key.clone(),
-                    )))
-                    .style(|theme: &Theme, status| {
-                        let palette = theme.palette();
-                        let hovered =
-                            matches!(status, button::Status::Hovered | button::Status::Pressed);
-                        button::Style {
-                            background: Some(Background::Color(if hovered {
-                                palette.primary.weak.color
-                            } else {
-                                palette.background.strong.color
-                            })),
-                            border: Border {
-                                radius: 2.0.into(),
-                                ..Default::default()
-                            },
-                            ..Default::default()
-                        }
-                    });
                 let grip = tooltip(
-                    grip,
+                    Grip {
+                        child: grip,
+                        key: toolbar.key.clone(),
+                    },
                     container(iced::widget::text(crate::t!(group.title).into_owned()).size(11))
                         .padding([2, 6])
                         .style(container::bordered_box),
@@ -274,12 +319,16 @@ impl Ribbon {
                 );
                 let mut buttons: Vec<Element<'_, Message>> = Vec::new();
                 for (tool, dropdown) in column_tools(group, &self.last_cmd) {
-                    let face = crate::ui::side_toolbar::compact_button(&tool, tip);
+                    let face = if small {
+                        crate::ui::side_toolbar::small_button(&tool, tip)
+                    } else {
+                        crate::ui::side_toolbar::compact_button(&tool, tip)
+                    };
                     buttons.push(match dropdown {
                         None => face,
                         Some(id) => {
                             let label = crate::ui::popup::view_direction_popup::tool_label(tool.id, tool.label).into_owned();
-                            let arrow = arrow_button(id.to_string(), id, label, across, tip);
+                            let arrow = arrow_button(id.to_string(), id, label, across, side, tip);
                             if across {
                                 row![face, arrow].into()
                             } else {
@@ -295,13 +344,20 @@ impl Ribbon {
                         panel.id,
                         crate::t!(group.title).into_owned(),
                         across,
+                        side,
                         tip,
                     ));
                 }
+                // A column taller than the drawing goes on in a second one.
                 let bar: Element<'_, Message> = if across {
-                    row![grip].extend(buttons).spacing(2).height(32.0).into()
+                    row![grip].extend(buttons).spacing(2).height(side + 4.0).into()
                 } else {
-                    column![grip].extend(buttons).spacing(2).width(32.0).into()
+                    column![
+                        grip,
+                        iced::widget::column(buttons).spacing(2).wrap().horizontal_spacing(2)
+                    ]
+                    .spacing(2)
+                    .into()
                 };
                 crate::ui::wrap_bar::PosReport::owned(docked_id(&toolbar.key), bar).into()
             })
@@ -309,30 +365,190 @@ impl Ribbon {
         if bars.is_empty() {
             return None;
         }
-        // Toolbars that do not fit beside each other go on a second row.
-        // ponytail: a column taller than the window is cut off.
+        // Toolbars that do not fit beside each other go on another row, or
+        // in another column at the sides.
         let band: Element<'_, Message> = if across {
             iced::widget::row(bars).spacing(6).wrap().into()
         } else {
-            iced::widget::column(bars).spacing(6).into()
+            iced::widget::column(bars).spacing(6).wrap().horizontal_spacing(6).into()
         };
         let (width, height) = if across {
             (Length::Fill, Length::Shrink)
         } else {
             (Length::Shrink, Length::Fill)
         };
-        Some(
-            container(band)
-                .padding(2)
-                .width(width)
-                .height(height)
-                .clip(true)
-                .style(|theme: &Theme| container::Style {
-                    background: Some(Background::Color(theme.palette().background.weak.color)),
-                    ..Default::default()
-                })
-                .into(),
+        let band = container(band)
+            .padding(2)
+            .width(width)
+            .height(height)
+            .clip(true)
+            .style(|theme: &Theme| container::Style {
+                background: Some(Background::Color(theme.palette().background.weak.color)),
+                ..Default::default()
+            });
+        Some(super::ribbon_menu::RightPress::for_target(
+            super::ribbon_menu::MenuTarget::Toolbars(Some(edge)),
+            band,
         )
+        .into())
+    }
+}
+
+/// A docked toolbar's grip. A click floats the toolbar beside its place; a
+/// drag lets go of it where the pointer is released (`Ribbon::drop_docked`).
+struct Grip<'a> {
+    child: Element<'a, Message>,
+    key: String,
+}
+
+/// Where the grip was pressed, and whether the pointer has moved off it.
+#[derive(Default)]
+struct GripPress {
+    press: Option<Point>,
+    moving: bool,
+    hovered: bool,
+}
+
+impl Widget<Message, Theme, iced::Renderer> for Grip<'_> {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<GripPress>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(GripPress::default())
+    }
+
+    fn diff(&mut self, tree: &mut widget::Tree) {
+        tree.diff_children(std::slice::from_mut(&mut self.child));
+    }
+
+    fn size(&self) -> Size<Length> {
+        self.child.as_widget().size()
+    }
+
+    fn layout(
+        &mut self,
+        tree: &mut widget::Tree,
+        renderer: &iced::Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        self.child
+            .as_widget_mut()
+            .layout(&mut tree.children[0], renderer, limits)
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut widget::Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        _renderer: &iced::Renderer,
+        shell: &mut Shell<'_, Message>,
+        _viewport: &Rectangle,
+    ) {
+        let state = tree.state.downcast_mut::<GripPress>();
+        match event {
+            Event::Mouse(mouse::Event::CursorMoved { position }) => {
+                let hovered = cursor.is_over(layout.bounds());
+                if hovered != state.hovered {
+                    state.hovered = hovered;
+                    shell.request_redraw();
+                }
+                if let Some(press) = state.press {
+                    if !state.moving && position.distance(press) >= 4.0 {
+                        state.moving = true;
+                        shell.request_redraw();
+                    }
+                }
+            }
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+                if shell.is_event_captured() {
+                    return;
+                }
+                if let Some(at) = cursor.position_over(layout.bounds()) {
+                    state.press = Some(at);
+                    state.moving = false;
+                    shell.capture_event();
+                }
+            }
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
+                if state.press.take().is_none() {
+                    return;
+                }
+                let key = self.key.clone();
+                let message = match (std::mem::take(&mut state.moving), cursor.position()) {
+                    (true, Some(at)) => super::FloatMsg::DockDrop { key, at },
+                    _ => super::FloatMsg::Undock(key),
+                };
+                shell.publish(Message::RibbonFloat(message));
+                shell.capture_event();
+            }
+            _ => {}
+        }
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &widget::Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        _viewport: &Rectangle,
+        _renderer: &iced::Renderer,
+    ) -> mouse::Interaction {
+        let state = tree.state.downcast_ref::<GripPress>();
+        if state.moving {
+            mouse::Interaction::Grabbing
+        } else if cursor.is_over(layout.bounds()) {
+            mouse::Interaction::Grab
+        } else {
+            mouse::Interaction::None
+        }
+    }
+
+    fn draw(
+        &self,
+        tree: &widget::Tree,
+        renderer: &mut iced::Renderer,
+        theme: &Theme,
+        _style: &renderer::Style,
+        layout: Layout<'_>,
+        _cursor: mouse::Cursor,
+        _viewport: &Rectangle,
+    ) {
+        use iced::advanced::Renderer as _;
+        let state = tree.state.downcast_ref::<GripPress>();
+        let palette = theme.palette();
+        let lit = state.hovered || state.press.is_some();
+        // The grip's bar inside its padding, as the button drew it.
+        let b = layout.bounds();
+        let inner = Rectangle {
+            x: b.x + if b.width > b.height { 4.0 } else { 3.0 },
+            y: b.y + if b.width > b.height { 3.0 } else { 4.0 },
+            width: (b.width - if b.width > b.height { 8.0 } else { 6.0 }).max(0.0),
+            height: (b.height - if b.width > b.height { 6.0 } else { 8.0 }).max(0.0),
+        };
+        renderer.fill_quad(
+            renderer::Quad {
+                bounds: inner,
+                border: Border {
+                    radius: 2.0.into(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            Background::Color(if lit {
+                palette.primary.weak.color
+            } else {
+                palette.background.strong.color
+            }),
+        );
+    }
+}
+
+impl<'a> From<Grip<'a>> for Element<'a, Message> {
+    fn from(grip: Grip<'a>) -> Self {
+        Element::new(grip)
     }
 }
 
@@ -378,6 +594,47 @@ mod tests {
         let mut ribbon = Ribbon::new();
         assert!(ribbon.dock_toolbar("draw", "Modify", edge));
         ribbon
+    }
+
+    #[test]
+    fn a_dragged_grip_reorders_moves_or_floats_the_toolbar_and_the_menu_docks_one() {
+        let mut ribbon = docked(ToolbarEdge::Left);
+        assert!(ribbon.dock_toolbar("draw", "Draw", ToolbarEdge::Left));
+        let at = |key: &str, y: f32| {
+            crate::ui::wrap_bar::set_drawn_bounds(
+                &docked_id(key),
+                iced::Rectangle::new(Point::new(0.0, y), iced::Size::new(32.0, 200.0)),
+            )
+        };
+        at("draw/Modify", 100.0);
+        at("draw/Draw", 310.0);
+        let order = |ribbon: &Ribbon| -> Vec<(String, ToolbarEdge)> {
+            ribbon.layout.docked.iter().map(|t| (t.key.clone(), t.edge)).collect()
+        };
+        // Dropped on the top of the band: Draw goes first.
+        assert!(ribbon.drop_docked("draw/Draw", Point::new(10.0, 110.0)));
+        assert_eq!(order(&ribbon)[0].0, "draw/Draw");
+        // Dropped at the right side of the window: docked there.
+        ribbon.win_w = 1000.0;
+        assert!(ribbon.drop_docked("draw/Draw", Point::new(995.0, 400.0)));
+        assert!(order(&ribbon).contains(&("draw/Draw".into(), ToolbarEdge::Right)));
+        // Dropped over the middle: it floats.
+        assert!(ribbon.drop_docked("draw/Draw", Point::new(500.0, 400.0)));
+        assert!(!ribbon.is_docked("draw/Draw"));
+        assert!(ribbon.layout.floating_panel("draw", "Draw").is_some());
+
+        // The band's right-click menu docks a panel at its edge and takes
+        // it off again.
+        use super::super::RibbonMenuMsg;
+        let toggle = RibbonMenuMsg::ToggleToolbar {
+            module: "draw",
+            title: "Layers",
+            edge: Some(ToolbarEdge::Left),
+        };
+        assert!(ribbon.on_menu(toggle.clone()));
+        assert!(ribbon.is_docked("draw/Layers"));
+        assert!(ribbon.on_menu(toggle));
+        assert!(!ribbon.is_docked("draw/Layers"));
     }
 
     #[test]

@@ -540,6 +540,10 @@ impl OpenCADStudio {
                 }
                 let first_measurement = self.modal_frame.modal_content_size.replace(size).is_none();
                 self.mark_startup_modal_shown();
+                #[cfg(not(target_arch = "wasm32"))]
+                if self.active_modal == Some(crate::app::ModalKind::SaveDialog) {
+                    return self.resize_save_dialog(size);
+                }
                 if first_measurement {
                     let initial_width = self.mtext_editor.as_ref().and_then(|editor| {
                         (editor.editing.is_none() && !editor.keep_width).then(|| {
@@ -1495,6 +1499,7 @@ impl OpenCADStudio {
             | BackgroundMsg::OleEditRendered(..)
             | BackgroundMsg::XrefNotifyPoll => Task::none(),
             BackgroundMsg::InteractionIndexReady {
+                request,
                 document_generation,
                 model_space,
                 tab_id,
@@ -1504,8 +1509,14 @@ impl OpenCADStudio {
                 index,
                 build_ms,
             } => {
-                if self.interaction_index.active_interaction_index == Some((tab_id, epoch, source)) {
+                if self.interaction_index.active_interaction_index
+                    == Some((tab_id, request.0, request.1))
+                {
                     self.interaction_index.active_interaction_index = None;
+                    self.interaction_index.layer_pick = None;
+                    // A layer switch can invalidate the result. Resume the
+                    // pending pick even then so it asks for the new geometry.
+                    self.interaction_index.waiting_hover_since = None;
                 }
                 let installed = self
                     .tabs

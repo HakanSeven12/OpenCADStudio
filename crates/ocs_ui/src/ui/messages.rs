@@ -483,6 +483,8 @@ pub struct SaveOutcome {
 pub enum SavePurpose {
     Manual,
     SaveAs,
+    /// Interactive selection travels with the save through prompts and retries.
+    SaveAsIfccad(document::ifccad::IfccadStorage),
     /// Control Save As without permission to replace an existing destination.
     SaveAsNew,
     Autosave,
@@ -1335,6 +1337,10 @@ pub enum SaveMsg {
     As,
     // ── Custom Save-As dialog ─────────────────────────────────────────────
     DialogFormatChanged(String),
+    DialogPreviewReady(u64, Result<Vec<String>, String>),
+    DialogToggleWarnings,
+    DialogIfccadCbor(bool),
+    DialogIfccadCompression(bool),
     DialogFilenameChanged(String),
     DialogConfirm,
     DialogCancel,
@@ -2515,13 +2521,15 @@ pub enum BackgroundMsg {
     ),
     /// Large projected interaction index finished preparing off the UI thread.
     InteractionIndexReady {
+        /// Original request, even if a layer switch replaced the source.
+        request: (u64, usize),
         document_generation: u64,
         model_space: Option<u64>,
         tab_id: u64,
         epoch: u64,
         source: usize,
         wires: std::sync::Weak<Vec<crate::scene::WireModel>>,
-        index: std::sync::Arc<crate::scene::pick::interaction_index::InteractionIndex>,
+        index: Option<std::sync::Arc<crate::scene::pick::interaction_index::InteractionIndex>>,
         build_ms: f64,
     },
     /// Completion of a PDF/preview/print job performed outside the UI thread.

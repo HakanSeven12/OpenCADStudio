@@ -50,7 +50,7 @@ fn alignments(app: &OpenCADStudio) -> Vec<Alignment> {
     doc.entities()
         .filter_map(|e| match e {
             EntityType::Extended(x) => match &x.data {
-                document::entities::ExtendedEntityData::Arch(a) if a.dxf_name == "AECC_ALIGNMENT" => {
+                document::entities::ExtendedEntityData::Civil(a) if a.dxf_name == "AECC_ALIGNMENT" => {
                     Some((a.alignment_elements()?, a.alignment_pieces_with_curvature()))
                 }
                 _ => None,
@@ -296,7 +296,7 @@ fn civil_of(app: &OpenCADStudio, dxf: &str) -> Vec<Handle> {
     doc.entities()
         .filter_map(|e| match e {
             EntityType::Extended(x) => match &x.data {
-                document::entities::ExtendedEntityData::Arch(a) if a.dxf_name == dxf => Some(x.common.handle),
+                document::entities::ExtendedEntityData::Civil(a) if a.dxf_name == dxf => Some(x.common.handle),
                 _ => None,
             },
             _ => None,
@@ -305,10 +305,10 @@ fn civil_of(app: &OpenCADStudio, dxf: &str) -> Vec<Handle> {
 }
 
 /// The arch entity data of `handle`.
-fn arch_data<'a>(app: &'a OpenCADStudio, handle: Handle) -> &'a document::classes::arch::ArchEntityData {
+fn arch_data<'a>(app: &'a OpenCADStudio, handle: Handle) -> &'a document::classes::ToolsetEntity {
     match app.tabs[app.active_tab].scene.session.document.get_entity(handle) {
         Some(EntityType::Extended(x)) => match &x.data {
-            document::entities::ExtendedEntityData::Arch(a) => a,
+            document::entities::ExtendedEntityData::Civil(a) => a,
             _ => panic!("not arch"),
         },
         _ => panic!("missing"),
@@ -363,7 +363,7 @@ fn a_mass_haul_line_is_written_against_its_style() {
     let style = doc.allocate_handle();
     doc.objects.insert(
         style,
-        document::objects::ObjectType::Arch(document::classes::arch::ArchObject::new("AECC_MASS_HAUL_LINE_STYLE", style, Handle::NULL)),
+        document::objects::ObjectType::Civil(document::classes::ToolsetObject::new("AECC_MASS_HAUL_LINE_STYLE", style, Handle::NULL)),
     );
     let (group, _) = {
         let doc = &mut app.tabs[i].scene.session.document;
@@ -504,7 +504,7 @@ fn a_network_part_s_name_is_set_in_its_record() {
         doc.get_entity(structures[0])
             .and_then(|e| match e {
                 EntityType::Extended(x) => match &x.data {
-                    document::entities::ExtendedEntityData::Arch(a) => a.network_part_name(),
+                    document::entities::ExtendedEntityData::Civil(a) => a.network_part_name(),
                     _ => None,
                 },
                 _ => None,
@@ -669,7 +669,7 @@ fn createsurface_from_breaklines_alone_takes_their_vertices() {
     let doc = &app.tabs[i].scene.session.document;
     let data = match doc.get_entity(surfaces[0]) {
         Some(EntityType::Extended(x)) => match &x.data {
-            document::entities::ExtendedEntityData::Arch(a) => a.clone(),
+            document::entities::ExtendedEntityData::Civil(a) => a.clone(),
             _ => unreachable!(),
         },
         _ => unreachable!(),
@@ -729,7 +729,7 @@ fn intervals_of(app: &OpenCADStudio, surface: Handle) -> (f64, f64) {
 fn contours_of(app: &OpenCADStudio, surface: Handle) -> usize {
     let doc = &app.tabs[app.active_tab].scene.session.document;
     let EntityType::Extended(x) = doc.get_entity(surface).unwrap() else { panic!() };
-    let document::entities::ExtendedEntityData::Arch(data) = &x.data else { panic!() };
+    let document::entities::ExtendedEntityData::Civil(data) = &x.data else { panic!() };
     crate::entities::civil::surface_contours(data, surface, doc).len()
 }
 
@@ -1109,7 +1109,7 @@ fn the_corridor_panels_change_the_definition_and_build_it_again() {
     // Saved, it opens built, and the panel changes it all the same.
     let built = |app: &OpenCADStudio| {
         let Some(EntityType::Extended(x)) = app.tabs[i].scene.session.document.get_entity(corridor) else { panic!("the corridor is in the drawing") };
-        let document::entities::ExtendedEntityData::Arch(data) = &x.data else { panic!("the corridor reads as one") };
+        let document::entities::ExtendedEntityData::Civil(data) = &x.data else { panic!("the corridor reads as one") };
         data.corridor_sections().len()
     };
     assert_eq!(built(&app), 0);
@@ -1131,6 +1131,128 @@ fn the_corridor_panels_change_the_definition_and_build_it_again() {
     app.close_active_modal();
     // An object that is no corridor has no definition to write.
     assert_eq!(edit::editable(&app.tabs[i].scene.session.document, edge), Err(edit::Refusal::Unread));
+}
+
+/// A file opened twice: a rebuild in one is not the other's,
+/// and a panel goes on changing the drawing it was opened on.
+#[test]
+fn a_corridor_panel_and_a_rebuild_keep_to_their_drawing() {
+    use crate::entities::corridor_edit as edit;
+    use crate::ui::window::corridor_properties::CorridorPropertiesMsg as P;
+    let (mut app, first) = app();
+    let [_, _, corridor] = road(&mut app);
+    app.tabs.push(crate::app::tab_document::DocumentTab::new_drawing(99));
+    let second = app.tabs.len() - 1;
+    let bytes = document::io::dwg::DwgWriter::write_to_vec(&app.tabs[first].scene.session.document).unwrap();
+    for i in [first, second] {
+        let read = document::io::dwg::DwgReader::from_stream(std::io::Cursor::new(bytes.clone())).read().unwrap();
+        app.tabs[i].scene.session.document = document::Document::from(read);
+    }
+    let record = |app: &OpenCADStudio, i: usize| {
+        let Some(EntityType::Extended(x)) = app.tabs[i].scene.session.document.get_entity(corridor) else { panic!("the corridor is in the drawing") };
+        let document::entities::ExtendedEntityData::Civil(data) = &x.data else { panic!("the corridor reads as one") };
+        data.clone()
+    };
+    let drawn = |app: &OpenCADStudio, i: usize| crate::entities::corridor::shown(&app.tabs[i].scene.session.document, &record(app, i)).is_some();
+    assert_eq!(record(&app, first).raw_dwg_data, record(&app, second).raw_dwg_data);
+    for i in [first, second] {
+        app.tabs[i].scene.bump_geometry();
+    }
+    run_at(first, &mut app, "REBUILDCORRIDOR", Default::default(), &[], &[], &[]).unwrap();
+    assert_eq!((drawn(&app, first), drawn(&app, second)), (true, false));
+    let copy = app.tabs[first].scene.session.document.clone();
+    assert!(crate::entities::corridor::shown(&copy, &record(&app, first)).is_some(), "a copy to save is the drawing");
+
+    // Every object replaced by an equal one, with no word of which.
+    let handles: Vec<Handle> = app.tabs[first].scene.session.document.entities().map(|e| e.common().handle).collect();
+    let kept = app.tabs[first].scene.session.document.clone();
+    for h in handles {
+        let _same = app.tabs[first].scene.session.document.get_entity_mut(h);
+    }
+    drop(kept);
+    app.tabs[first].scene.bump_geometry();
+    assert!(drawn(&app, first), "still rebuilt");
+
+    app.active_tab = first;
+    let _ = app.run_command_line("EDITCORRIDORPROPERTIES");
+    app.active_tab = second;
+    for m in [P::Tangents("10".into()), P::Apply] {
+        let _ = app.update_corridor_properties(m);
+    }
+    assert_eq!(app.dialogs.corridor_properties_dialog.as_ref().unwrap().error, None);
+    let spacing = |app: &OpenCADStudio, i: usize| edit::definition(&app.tabs[i].scene.session.document, corridor).unwrap().baselines[0].regions[0].frequency.along_tangents;
+    assert_eq!((spacing(&app, first), spacing(&app, second)), (10.0, 25.0));
+
+    // Its drawing closed, it says so and changes nothing.
+    app.dialogs.corridor_properties_dialog.as_mut().unwrap().tab = u64::MAX;
+    let _ = app.update_corridor_properties(P::Apply);
+    assert!(app.dialogs.corridor_properties_dialog.as_ref().unwrap().error.is_some());
+    assert_eq!((spacing(&app, first), spacing(&app, second)), (10.0, 25.0));
+}
+
+/// A definition the record's writer refuses changes nothing and leaves no
+/// undo step.
+#[test]
+fn a_refused_corridor_definition_leaves_no_undo_step() {
+    use crate::entities::corridor_edit as edit;
+    use crate::ui::window::corridor_properties::CorridorPropertiesMsg as P;
+    let (mut app, i) = app();
+    let [_, _, corridor] = road(&mut app);
+    app.tabs[i].scene.bump_geometry();
+    app.finish_pending_history(i);
+    let steps = app.tabs[i].history.undo_stack.len();
+    let was = app.tabs[i].scene.session.document.clone();
+    let _ = app.run_command_line("EDITCORRIDORPROPERTIES");
+    // An assembly the drawing does not have.
+    app.dialogs.corridor_properties_dialog.as_mut().unwrap().now.baselines[0].regions[0].assembly = 0xFFFF_FFF0;
+    let _ = app.update_corridor_properties(P::Apply);
+    assert!(app.dialogs.corridor_properties_dialog.as_ref().unwrap().error.is_some());
+    app.finish_pending_history(i);
+    assert_eq!(app.tabs[i].history.undo_stack.len(), steps);
+    assert!(app.tabs[i].scene.session.document == was);
+    assert!(edit::change(&was, corridor, &edit::definition(&was, corridor).unwrap()).is_ok());
+}
+
+/// The picture other programs draw a profile view and an alignment from
+/// follows an edit; an object without one gets none.
+#[test]
+fn a_geometry_edit_draws_the_saved_pictures_again() {
+    use crate::entities::proxy_graphics::{decode, encode};
+    let (mut app, i) = app();
+    let [alignment, profile, _] = road(&mut app);
+    let doc = &mut app.tabs[i].scene.session.document;
+    let view = c3d::add_profile_view(doc, alignment, "View", Vector2::new(1000.0, 500.0), None).unwrap();
+    let live = |app: &OpenCADStudio, h: Handle| cv::decoded(arch_data(app, h), h.value(), &app.tabs[i].scene.session.document).unwrap();
+    for h in [view, alignment] {
+        let blob = encode(&live(&app, h)).unwrap();
+        app.tabs[i].scene.session.document.get_entity_mut(h).unwrap().common_mut().graphic_data = Some(blob);
+    }
+    app.tabs[i].scene.bump_geometry();
+    let picture = |app: &OpenCADStudio, h: Handle| app.tabs[i].scene.session.document.get_entity(h).unwrap().common().graphic_data.clone();
+    let runs = |d: &crate::entities::proxy_graphics::Decoded| {
+        let mut runs: Vec<_> = d.polylines.iter().map(|p| p.points.to_vec()).collect();
+        runs.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        runs
+    };
+    let (of_view, of_road) = (picture(&app, view), picture(&app, alignment));
+
+    let frame = arch_data(&app, view).profile_view_frame().unwrap();
+    let place = |s, z| { let p = frame.to_drawing(s, z); [p.x, p.y, 0.0] };
+    run_at(i, &mut app, "EDITPROFILEGEOMETRY", [vec![view], vec![], vec![]], &[place(98.0, 52.2), place(100.0, 51.0)], &[], &[]).unwrap();
+    let now = picture(&app, view);
+    assert_ne!(now, of_view);
+    let (saved, drawn) = (decode(&now.unwrap()), live(&app, view));
+    assert_eq!(runs(&saved), runs(&drawn));
+    assert_eq!(saved.texts.len(), drawn.texts.len());
+    assert_eq!(picture(&app, alignment), of_road, "the alignment did not move");
+    assert_eq!(picture(&app, profile), None);
+
+    run_at(i, &mut app, "EDITALIGNMENTGEOMETRY", [vec![alignment], vec![], vec![]], &[[1.0, 1.0, 0.0], [0.0, 30.0, 0.0]], &[], &[]).unwrap();
+    assert_ne!(picture(&app, alignment), of_road);
+    assert_eq!(runs(&decode(&picture(&app, alignment).unwrap())), runs(&live(&app, alignment)));
+    undo(&mut app);
+    undo(&mut app);
+    assert_eq!((picture(&app, view), picture(&app, alignment)), (of_view, of_road));
 }
 
 /// A picture of a corridor panel, to look at. OCS_PICTURE is the file and

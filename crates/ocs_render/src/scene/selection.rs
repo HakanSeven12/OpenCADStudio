@@ -1478,7 +1478,7 @@ impl Scene {
                         .objects
                         .iter()
                         .filter(|(_, o)| {
-                            matches!(o, ObjectType::Arch(a) if a.dxf_name.starts_with("AECC_POINT")
+                            matches!(o, ObjectType::Civil(a) if a.dxf_name.starts_with("AECC_POINT")
                                 || a.dxf_name == "AECC_QUERY_STATEMENT")
                         })
                         .map(|(h, o)| (*h, o.clone()))

@@ -976,7 +976,7 @@ fn emit_hatch(
 use crate::scene::text::glyph_to_world;
 
 /// The atlas' export snapshot, shared with the PDF text path — the quad
-/// maths (uv key, plane mapping, glyph units, nominal pen) lives in
+/// maths (uv key, plane mapping, glyph units) lives in
 /// [`crate::scene::text::glyph_to_world`].
 type GlyphSnapshot = glyph_to_world::GlyphSnapshot;
 
@@ -1166,18 +1166,19 @@ fn emit_text_outlines(out: &mut String, wire: &WireModel, context: OutlineContex
                     ));
                 }
             } else {
-                let width_mm = if let Some(mm) = lw_override_mm {
-                    let mm = if glyph.bold { mm * 1.7 } else { mm };
-                    if options.scale_lineweights {
-                        mm * map_page.scale
-                    } else {
-                        mm
-                    }
+                // The pen of the object's lines: the plot style's, else its own.
+                let physical = if options.object_lineweights {
+                    lw_override_mm.unwrap_or(wire.line_weight_px as f64 * PX_TO_MM)
                 } else {
-                    glyph_to_world::nominal_pen_world_mm(glyph.bold, basis.glyph_unit_mm() as f32)
-                        * map_page.scale
+                    0.0
                 }
                 .max(0.1 * PT_TO_MM);
+                let bold = if glyph.bold { 1.7 } else { 1.0 };
+                let width_mm = if options.scale_lineweights {
+                    physical * bold * map_page.scale
+                } else {
+                    physical * bold
+                };
                 let style = format!(
                     "fill=\"none\" stroke=\"{}\" stroke-width=\"{}\"{}{}",
                     hex_color(color),
@@ -2374,6 +2375,20 @@ mod tests {
         assert!(
             paths.contains(&expected_decoration),
             "rotated underline moved: expected {expected_decoration} in {paths}"
+        );
+        // The strokes take the pen of the object, not one of the glyph's size.
+        let mut heavy = wire.clone();
+        heavy.line_weight_px = 3.0;
+        let (_, heavy) = emit(&heavy, &glyphs);
+        let pens: Vec<f64> = heavy
+            .split("stroke-width=\"")
+            .skip(1)
+            .map(|rest| rest.split('"').next().unwrap().parse().unwrap())
+            .collect();
+        assert!(!pens.is_empty(), "{heavy}");
+        assert!(
+            pens.iter().all(|pen| (pen - 3.0 * PX_TO_MM).abs() < 1e-3),
+            "{pens:?}"
         );
         let svg = format!("<svg xmlns=\"http://www.w3.org/2000/svg\">{paths}</svg>");
         roxmltree::Document::parse(&svg).expect("well-formed outline SVG");

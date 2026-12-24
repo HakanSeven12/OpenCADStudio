@@ -850,29 +850,46 @@ pub fn surface_definitions(tie: &Tie) -> Vec<c3d::TinDefinition> {
         c3d::TinOperation::Breaklines(c3d::TinBreaklineType::Standard, lines(breaklines)),
         "Tie strings",
     )];
-    // The first area bounds the surface; every other one shows in one
-    // boundary, and the closed ones' insides hide in one after them: a
-    // surface holds 31 definitions, a group many gradings.
-    // ponytail: a grading inside another's hidden inside hides with it.
-    let mut areas = areas.into_iter();
+    // The first area bounds the surface, its inside (a closed grading's)
+    // hidden; every other one shows in one boundary: a surface holds 31
+    // definitions, a group many gradings. A closed one shows as its ring
+    // alone, its outline run on round its inside and back (the inside test
+    // counts crossings), so its inside stays as it was and the faces show
+    // in any order, also one inside another's inside.
     let boundary = |boundary_type, polylines: Vec<Vec<Vector3>>, name| definition(c3d::TinOperation::Boundary { boundary_type, non_destructive: false, lines: lines(polylines) }, name);
-    let mut holes = Vec::new();
+    let mut areas = areas.into_iter();
     if let Some((outer, hole)) = areas.next() {
         out.push(boundary(c3d::TinBoundaryType::Outer, vec![outer], "Tie area"));
-        holes.extend(hole);
+        out.extend(hole.map(|hole| boundary(c3d::TinBoundaryType::Hide, vec![hole], "Tie hole")));
     }
-    let mut shown = Vec::new();
-    for (outer, hole) in areas {
-        shown.push(outer);
-        holes.extend(hole);
-    }
+    let shown: Vec<Vec<Vector3>> = areas.map(|(outer, hole)| hole.map_or_else(|| outer.clone(), |hole| ring_round(&outer, &hole))).collect();
     if !shown.is_empty() {
         out.push(boundary(c3d::TinBoundaryType::Show, shown, "Tie area"));
     }
-    if !holes.is_empty() {
-        out.push(boundary(c3d::TinBoundaryType::Hide, holes, "Tie hole"));
-    }
     out
+}
+
+/// A ring's area as one outline: `outer` round, on to the point of
+/// `inner` nearest its start, `inner` round and back.
+/// ponytail: the step across is to the nearest point, not checked against
+/// either outline; a deeply hollowed ring may need another.
+fn ring_round(outer: &[Vector3], inner: &[Vector3]) -> Vec<Vector3> {
+    let open = |r: &[Vector3]| -> Vec<Vector3> {
+        match r {
+            [first, .., last] if first.x == last.x && first.y == last.y => r[..r.len() - 1].to_vec(),
+            _ => r.to_vec(),
+        }
+    };
+    let (outer, inner) = (open(outer), open(inner));
+    let Some(&start) = outer.first() else { return inner };
+    let far = |p: &Vector3| (p.x - start.x).hypot(p.y - start.y);
+    let k = (0..inner.len()).min_by(|i, j| far(&inner[*i]).total_cmp(&far(&inner[*j]))).unwrap_or(0);
+    let mut ring = outer.clone();
+    ring.push(start);
+    ring.extend(inner[k..].iter().chain(&inner[..k]).copied());
+    ring.push(inner[k]);
+    ring.push(start);
+    ring
 }
 
 pub(crate) fn arch(entity: &EntityType) -> Option<&document::classes::ToolsetEntity> {

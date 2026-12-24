@@ -709,6 +709,19 @@ impl OpenCADStudio {
                 self.save_dialog.save_dialog_for_unsaved = false;
                 self.open_save_dialog_window(i)
             }
+            SaveMsg::DialogIfccadCbor(binary) => {
+                use document::ifccad::IfccadEncoding;
+                self.save_dialog.ifccad_storage.encoding = if binary {
+                    IfccadEncoding::Cbor
+                } else {
+                    IfccadEncoding::Json
+                };
+                Task::none()
+            }
+            SaveMsg::DialogIfccadCompression(enabled) => {
+                self.save_dialog.ifccad_storage.compressed = enabled;
+                Task::none()
+            }
             SaveMsg::DialogFormatChanged(fmt) => {
                 let (ext, _) = crate::io::parse_save_format(&fmt);
                 let stem = std::path::Path::new(&self.save_dialog.save_dialog_filename)
@@ -717,13 +730,31 @@ impl OpenCADStudio {
                     .unwrap_or_else(|| "drawing".to_string());
                 self.save_dialog.save_dialog_filename = format!("{stem}.{ext}");
                 self.save_dialog.save_dialog_format = fmt;
+                self.refresh_save_preview(self.active_tab)
+            }
+            SaveMsg::DialogPreviewReady(request, result) => {
+                self.finish_save_preview(request, result)
+            }
+            SaveMsg::DialogToggleWarnings => {
+                self.save_dialog.preview.expanded = !self.save_dialog.preview.expanded;
                 Task::none()
             }
             SaveMsg::DialogFilenameChanged(name) => {
                 self.save_dialog.save_dialog_filename = name;
                 Task::none()
             }
-            SaveMsg::DialogConfirm => self.on_save_dialog_confirm(),
+            SaveMsg::DialogConfirm => {
+                let i = self.active_tab;
+                let preview = &self.save_dialog.preview;
+                if preview.owner != Some(self.preview_owner(i)) {
+                    return self.refresh_save_preview(i);
+                }
+                if preview.pending || preview.error.is_some() {
+                    return Task::none();
+                }
+                self.save_dialog.preview.confirmed = true;
+                self.on_save_dialog_confirm()
+            }
             SaveMsg::DialogCancel => self.close_save_dialog_window(),
             #[cfg(not(target_arch = "wasm32"))]
             SaveMsg::DialogPathPicked(picked) => self.on_save_dialog_path_picked(picked),
@@ -1784,12 +1815,47 @@ impl OpenCADStudio {
 
 impl OpenCADStudio {
     pub(super) fn update_xref(&mut self, msg: XrefMsg) -> Task<Message> {
+        let selected = self.xref_ui.xref_manager.selected.len();
+        let filtering = matches!(msg, XrefMsg::FilterChanged(_));
         let Some(msg) = self.xref_ui.edit(msg) else {
-            return Task::none();
+            let scroll = if filtering {
+                iced::widget::operation::scroll_to(
+                    crate::ui::window::xref_manager::list_id(),
+                    iced::widget::scrollable::AbsoluteOffset { x: 0.0, y: 0.0 },
+                )
+            } else {
+                Task::none()
+            };
+            // Folding or filtering can hide a selected row.
+            if self.xref_ui.xref_manager.selected.len() < selected {
+                self.highlight_selected_references();
+                return Task::batch([scroll, self.select_ifc_reference_details()]);
+            }
+            return scroll;
         };
         match msg {
             XrefMsg::ManagerRefresh => {
                 self.refresh_xref_manager();
+                Task::none()
+            }
+            XrefMsg::DetailCopy(value) => iced::clipboard::write(value).discard(),
+            XrefMsg::DetailOpenLocation(location) => {
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    // Use the scanner's resolved path even for the Saved Path cell.
+                    // A stored relative path may be relative to a nested owner.
+                    let result = std::path::absolute(location)
+                        .and_then(|path| std::fs::metadata(&path).map(|_| path))
+                        .map_err(|error| error.to_string())
+                        .and_then(|path| crate::sys::reveal_in_file_manager(&path));
+                    if let Err(error) = result {
+                        self.command_line.push_error(
+                            crate::tf!("Could not open file location: {error}").as_ref(),
+                        );
+                    }
+                }
+                #[cfg(target_arch = "wasm32")]
+                let _ = location;
                 Task::none()
             }
             XrefMsg::ManagerSelect(id) => {

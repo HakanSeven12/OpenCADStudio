@@ -409,6 +409,8 @@ pub enum DocumentEdit {
     CommitEntities(Vec<document::EntityType>),
     /// Commit several entities in one undo step and end the command.
     CommitEntitiesAndExit(Vec<document::EntityType>),
+    /// `CommitEntitiesAndExit`, then print the message.
+    CommitEntitiesAndReport(Vec<document::EntityType>, String),
     /// Commit a document entity to the document and end the command.
     CommitAndExit(document::EntityType),
     /// `CommitAndExit`, then print the message.

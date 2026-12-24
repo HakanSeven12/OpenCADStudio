@@ -540,6 +540,10 @@ impl OpenCADStudio {
                 }
                 let first_measurement = self.modal_frame.modal_content_size.replace(size).is_none();
                 self.mark_startup_modal_shown();
+                #[cfg(not(target_arch = "wasm32"))]
+                if self.active_modal == Some(crate::app::ModalKind::SaveDialog) {
+                    return self.resize_save_dialog(size);
+                }
                 if first_measurement {
                     let initial_width = self.mtext_editor.as_ref().and_then(|editor| {
                         (editor.editing.is_none() && !editor.keep_width).then(|| {

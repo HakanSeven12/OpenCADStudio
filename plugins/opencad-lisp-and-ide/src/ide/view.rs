@@ -819,7 +819,6 @@ pub fn view_standalone_window<'a>(
     autocomplete_selected_index: usize,
     context_menu: Option<&'a ContextMenuState>,
     save_prompt: Option<&'a crate::ide::SavePromptState>,
-    experimental_notice_open: bool,
     find_replace: &'a crate::ide::FindReplaceState,
     window_width: f32,
     window_height: f32,
@@ -862,7 +861,6 @@ pub fn view_standalone_window<'a>(
         autocomplete_selected_index,
         context_menu,
         save_prompt,
-        experimental_notice_open,
         find_replace,
         window_width,
         window_height,
@@ -1969,7 +1967,6 @@ fn render_ide_layout<'a>(
     autocomplete_selected_index: usize,
     context_menu: Option<&'a ContextMenuState>,
     save_prompt: Option<&'a crate::ide::SavePromptState>,
-    experimental_notice_open: bool,
     find_replace: &'a crate::ide::FindReplaceState,
     window_width: f32,
     window_height: f32,
@@ -4188,27 +4185,6 @@ fn render_ide_layout<'a>(
         full_stack = full_stack.push(blocker).push(overlay);
     }
 
-    if experimental_notice_open {
-        let blocker = mouse_area(
-            container(Space::new())
-                .width(Fill)
-                .height(Fill),
-        )
-        .on_press(IdeMessage::Tick);
-
-        let overlay = container(render_experimental_notice_dialog())
-            .width(Fill)
-            .height(Fill)
-            .center_x(Fill)
-            .center_y(Fill)
-            .style(|_t: &Theme| container::Style {
-                background: Some(Background::Color(iced::Color::from_rgba(0.0, 0.0, 0.0, 0.55))),
-                ..Default::default()
-            });
-
-        full_stack = full_stack.push(blocker).push(overlay);
-    }
-
     if let Some(cm) = context_menu {
         full_stack = full_stack.push(render_context_menu_overlay(cm, window_width, window_height));
     }
@@ -4345,81 +4321,6 @@ fn render_save_confirmation_dialog<'a>(
     dialog_card.into()
 }
 
-fn render_experimental_notice_dialog<'a>() -> Element<'a, IdeMessage> {
-    let issues_link = button(
-        text(crate::experimental_notice::ISSUES_URL)
-            .size(12)
-            .font(iced::Font::MONOSPACE),
-    )
-    .on_press(IdeMessage::OpenExperimentalIssuesUrl)
-    .padding([2, 0])
-    .style(|_t: &Theme, status| {
-        let color = match status {
-            button::Status::Hovered => iced::Color::from_rgb(0.60, 0.84, 1.0),
-            button::Status::Pressed => iced::Color::from_rgb(0.32, 0.62, 0.95),
-            _ => iced::Color::from_rgb(0.42, 0.74, 1.0),
-        };
-        button::Style {
-            background: Some(Background::Color(iced::Color::TRANSPARENT)),
-            text_color: color,
-            border: Border::default(),
-            ..Default::default()
-        }
-    });
-
-    let btn_dismiss = button(text(tr("experimental-notice-btn-dismiss")).size(12))
-        .on_press(IdeMessage::DismissExperimentalNotice)
-        .padding([6, 18])
-        .style(button::primary);
-
-    let dialog_card = container(
-        column![
-            text(tr("experimental-notice-title")).size(15),
-            container(Space::new())
-                .width(Fill)
-                .height(Length::Fixed(1.0))
-                .style(|_t: &Theme| container::Style {
-                    background: Some(Background::Color(IDE_DARK_GRAY)),
-                    ..Default::default()
-                }),
-            text(tr("experimental-notice-heading"))
-                .size(13)
-                .style(|_t: &Theme| text::Style {
-                    color: Some(iced::Color::from_rgb(0.96, 0.76, 0.24)),
-                }),
-            text(tr("experimental-notice-body")).size(12),
-            column![
-                text(tr("experimental-notice-issues-label"))
-                    .size(11)
-                    .style(muted_style),
-                issues_link,
-            ]
-            .spacing(2),
-            Space::new().height(Length::Fixed(6.0)),
-            row![Space::new().width(Fill), btn_dismiss].align_y(iced::Center),
-        ]
-        .spacing(10)
-        .padding(16),
-    )
-    .width(Length::Fixed(480.0))
-    .style(|theme: &Theme| container::Style {
-        background: Some(Background::Color(theme.palette().background.base.color)),
-        border: Border {
-            color: iced::Color::from_rgba(0.4, 0.4, 0.45, 0.8),
-            width: 1.0,
-            radius: 6.0.into(),
-        },
-        shadow: iced::Shadow {
-            color: iced::Color::from_rgba(0.0, 0.0, 0.0, 0.6),
-            offset: iced::Vector::new(0.0, 8.0),
-            blur_radius: 20.0,
-        },
-        ..Default::default()
-    });
-
-    dialog_card.into()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -4494,7 +4395,6 @@ mod tests {
             0,
             None,
             None,
-            false,
             &find_replace,
             1000.0,
             780.0,
@@ -4539,7 +4439,6 @@ mod tests {
             0,
             None,
             None,
-            false,
             &find_replace,
             1000.0,
             780.0,
@@ -4581,13 +4480,12 @@ mod tests {
             0,
             None,
             None,
-            false,
             &find_replace,
             1000.0,
             780.0,
         );
 
-        // Case 4: Save confirmation + experimental notice modal dialog open
+        // Case 4: Save confirmation modal dialog open
         let save_prompt_state = crate::ide::SavePromptState {
             trigger: crate::ide::SavePromptTrigger::CloseWindow,
             dirty_files: vec![(0, "test.py".to_string())],
@@ -4627,7 +4525,6 @@ mod tests {
             0,
             None,
             Some(&save_prompt_state),
-            true,
             &find_replace,
             1000.0,
             780.0,

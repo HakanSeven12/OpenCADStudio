@@ -3350,6 +3350,10 @@ inquiry =
     .that-object-has-no-length-to-mark-select-a-lin = That object has no length to mark. Select a line or a curve.
 
 draw =
+    .ribbon-symbols = Symbols
+    .surface-texture = Surface Texture
+    .welding-symbol = Welding Symbol
+    .iso-fit = ISO Fit
     .shrink-shrink-wrap = Shrink Wrap
     .shrink-objects-have-no-lines-points = the objects have no lines or points.
     .shrink-too-many-points-select-fewer = too many points: select fewer objects.
@@ -4593,6 +4597,26 @@ annotate =
     .text-specify-rotation-angle = TEXT  Ορίστε γωνία περιστροφής <__ocs_fmt_0__>:
     .text-specify-second-endpoint = TEXT  { common.specify }: { common.endpoint-2 }:
     .tolerance-specify-insertion-point = TOLERANCE  Ορίστε σημείο εισαγωγής:
+    .powerdim-select-dimensions = POWERDIM  Select dimensions:
+    .powerdim-enter-fit = POWERDIM  Enter fit (H7, g6, H7/g6) or [Clear] <__ocs_fmt_0__>:
+    .powerdim-show = POWERDIM  Show [Zone/Deviations/Both/Limits] <Both>:
+    .powerdim-dimensions-left = POWERDIM: __ocs_fmt_0__ dimension(s) left as they were: the fit has no value for their size, or they measure no length.
+    .surfsym-specify-point = SURFSYM  Specify the point on the surface:
+    .surfsym-specify-rotation = SURFSYM  Specify rotation angle <0>:
+    .surfsym-symbol = SURFSYM  Symbol [Basic/Removal required/removal Prohibited] <Removal required>:
+    .surfsym-enter-roughness = SURFSYM  Enter roughness <__ocs_fmt_0__>:
+    .surfsym-enter-method = SURFSYM  Enter production method <none>:
+    .surfsym-lay = SURFSYM  Lay [Parallel/perpenDicular/Crossed/Multi/ciRcular/rAdial/parTiculate/None] <None>:
+    .surfsym-all-around = SURFSYM  All surfaces around [Yes/No] <No>:
+    .weldsym-specify-arrow = WELDSYM  Specify the arrow point on the joint:
+    .weldsym-specify-reference = WELDSYM  Specify the start of the reference line:
+    .weldsym-weld = WELDSYM  Weld [Fillet/Square/V/Bevel/U/Plug/sPot/sEam/None] <Fillet>:
+    .weldsym-side = WELDSYM  Weld on [Arrow side/Other side/Both sides] <Arrow side>:
+    .weldsym-size = WELDSYM  Enter weld size <none>:
+    .weldsym-length = WELDSYM  Enter weld length <none>:
+    .weldsym-all-around = WELDSYM  Weld all around [Yes/No] <No>:
+    .weldsym-field = WELDSYM  Field weld [Yes/No] <No>:
+    .weldsym-tail = WELDSYM  Enter tail note <none>:
     .tcell-row-above =
         Εισαγωγή γραμμής
         από πάνω
@@ -10065,7 +10089,13 @@ tool-windows =
 
 ifccad-ui =
     .alpha-title = IFCCAD alpha — save warning
+    .encoding = Κωδικοποίηση:
+    .compress = Συμπίεση (Zstd)
     .alpha-note = Alpha — file format under development.
+    .checking = Έλεγχος μετατροπής…
+    .warnings = Προειδοποιήσεις μετατροπής ({ $count })
+    .impact = Ορισμένα δεδομένα θα χαθούν κατά την αποθήκευση.
+    .dropped = Αντικείμενα AEC/Civil ή εφαρμογών που παραλείπονται ({ $count })
     .alpha-body =
         IFCCAD is an alpha file format in active development. A file saved today may not open in a later OCS version. Backward compatibility and migration are not guaranteed.
 
@@ -11446,6 +11476,40 @@ civil-entity =
     .cogo-point = COGO Point
 
 civil-cmd =
+    .sweptpath-too-short = SWEPTPATH: the path is too short.
+    .sweptpath-articulation = A trailer turns more than __ocs_fmt_0__° against the unit towing it at __ocs_fmt_1__ place(s), marked with red circles.
+    .sweptpath-width = SWEPTPATH  Body width (m) <__ocs_fmt_0__>:
+    .sweptpath-coupling = SWEPTPATH  Coupling ahead of the rear axle (m, behind it negative) <__ocs_fmt_0__>:
+    .sweptpath-front-overhang = SWEPTPATH  Front overhang ahead of the front axle (m) <__ocs_fmt_0__>:
+    .sweptpath-max-articulation = SWEPTPATH  Largest angle between tractor and trailer (degrees) <__ocs_fmt_0__>:
+    .sweptpath-max-steer = SWEPTPATH  Largest steering angle (degrees) <__ocs_fmt_0__>:
+    .sweptpath-rear-overhang = SWEPTPATH  Rear overhang behind the rear axle (m) <__ocs_fmt_0__>:
+    .sweptpath-select-drawn = SWEPTPATH  Select an object drawn by SWEPTPATH:
+    .sweptpath-direction = SWEPTPATH  Specify the direction it faces:
+    .sweptpath-next-point = SWEPTPATH  Specify the next point to drive to <done>:
+    .sweptpath-start = SWEPTPATH  Specify where the front axle starts:
+    .sweptpath-tows-trailer = SWEPTPATH  Tows a trailer [Yes/No] <__ocs_fmt_0__>:
+    .sweptpath-track = SWEPTPATH  Track, outside of the tyres (m) <__ocs_fmt_0__>:
+    .sweptpath-trailer-wheelbase = SWEPTPATH  Trailer: coupling to axle (m) <__ocs_fmt_0__>:
+    .sweptpath-trailer-front = SWEPTPATH  Trailer: front ahead of the coupling (m) <__ocs_fmt_0__>:
+    .sweptpath-trailer-rear = SWEPTPATH  Trailer: rear overhang behind its axle (m) <__ocs_fmt_0__>:
+    .sweptpath-wheelbase = SWEPTPATH  Wheelbase, front to rear axle (m) <__ocs_fmt_0__>:
+    .sweptpath-not-drawn = SWEPTPATH: that object was not drawn by SWEPTPATH.
+    .sweptpath-point-too-close = SWEPTPATH: that point lies inside the vehicle's turning circle (__ocs_fmt_0__ m); pick one farther away.
+    .sweptpath-path-gone = SWEPTPATH: the path of these objects is gone.
+    .sweptpath-steer-exceeded = SWEPTPATH: the path needs a steering angle of __ocs_fmt_0__° at __ocs_fmt_1__ m; the vehicle turns its wheels __ocs_fmt_2__° at most, so it cannot follow the path there.
+    .sweptpath-steer = SWEPTPATH: largest steering angle __ocs_fmt_0__° at __ocs_fmt_1__ m (the vehicle's lock is __ocs_fmt_2__°).
+    .sweptpath-select-path = SWEPTPATH  Select the path the front axle follows or [Points/Regenerate]:
+    .sweptpath-vehicle = SWEPTPATH  Vehicle [Car/Van/Truck/Bus/Articulated/Refuse/Custom] <__ocs_fmt_0__>:
+    .sweptpath-outlines = SWEPTPATH  Draw the body every how many metres (0 for start and end only) <__ocs_fmt_0__>:
+    .sweptpath-pick-curve = SWEPTPATH: pick a line, arc, polyline or spline.
+    .sweptpath-car = Car (4.7 m)
+    .sweptpath-van = Delivery van (6.9 m)
+    .sweptpath-truck = Rigid truck (10 m)
+    .sweptpath-bus = Bus (12 m)
+    .sweptpath-articulated = Articulated truck (16.5 m)
+    .sweptpath-refuse = Refuse truck (9.9 m)
+    .swept-path = Swept Path
     .specify-point-location = Specify location of point (x,y,z) or press Enter to end:
     .select-points-for-group = Select COGO points for the point group:
     .select-alignment-path = Select a line or polyline to make an alignment of:
@@ -15083,3 +15147,6 @@ xlayer =
     .report-nested-in = XREF = { $xref } (ένθετη στην αναφορά { $parent })
     .report-layer = {"  "}|  Στρώση = { $layer }
     .not-xref = Το επιλεγμένο αντικείμενο δεν ανήκει σε εξωτερική αναφορά.
+
+xref-palette =
+    .filter = Φιλτράρισμα αναφορών κατά όνομα…

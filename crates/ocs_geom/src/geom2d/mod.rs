@@ -38,6 +38,7 @@ pub mod polyline_edit;
 pub mod right_of_way;
 pub mod shrink_wrap;
 pub mod snap;
+pub mod swept_path;
 pub mod tessellate;
 pub mod triangulate;
 pub mod transform;

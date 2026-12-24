@@ -958,6 +958,14 @@ impl OpenCADStudio {
                     preserve_commit_layer,
                 );
             }
+            CmdResult::Edit(DocumentEdit::CommitEntitiesAndReport(entities, message)) => {
+                self.handle_commit_entities_and_exit(
+                    entities,
+                    preserve_commit_style,
+                    preserve_commit_layer,
+                );
+                self.command_line.push_output(&message);
+            }
             CmdResult::Edit(DocumentEdit::MviewCreate {
                 viewport,
                 preserve_view,

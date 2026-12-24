@@ -65,7 +65,6 @@ pub struct IdeApp {
     pub settings_backup_status: Option<(bool, String)>,
     pub last_backup_dir: Option<std::path::PathBuf>,
     pub save_prompt: Option<crate::ide::SavePromptState>,
-    pub experimental_notice_open: bool,
     pub find_replace: FindReplaceState,
     pub client: IdeClient,
     pub rx: Option<Receiver<PluginToIde>>,
@@ -635,7 +634,6 @@ impl IdeApp {
             settings_backup_status: None,
             last_backup_dir: None,
             save_prompt: None,
-            experimental_notice_open: crate::experimental_notice::claim_daily_notice(),
             find_replace: FindReplaceState::default(),
             client,
             rx: Some(rx),
@@ -2170,14 +2168,6 @@ impl IdeApp {
                 let _ = crate::i18n::set_language(self.settings.language.as_deref());
                 Task::none()
             }
-            IdeMessage::DismissExperimentalNotice => {
-                self.experimental_notice_open = false;
-                Task::none()
-            }
-            IdeMessage::OpenExperimentalIssuesUrl => {
-                let _ = crate::experimental_notice::open_issues_url();
-                Task::none()
-            }
             IdeMessage::SetFormatIndentSize(size) => {
                 self.settings.format_options.indent_size = size;
                 self.settings.save();
@@ -3338,7 +3328,6 @@ impl IdeApp {
             self.autocomplete_selected_index,
             self.context_menu.as_ref(),
             self.save_prompt.as_ref(),
-            self.experimental_notice_open,
             &self.find_replace,
             self.window_width,
             self.window_height,

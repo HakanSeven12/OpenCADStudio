@@ -195,7 +195,6 @@ pub fn flatten_dialog_values(values: &HashMap<String, DialogValue>) -> HashMap<S
 pub struct ApploadCommand {
     pub startup_files: Vec<PathBuf>,
     pub dialog_open: bool,
-    pub show_experimental_notice: bool,
 }
 
 impl ApploadCommand {
@@ -203,7 +202,6 @@ impl ApploadCommand {
         Self {
             startup_files: load_startup_scripts_list(),
             dialog_open: true,
-            show_experimental_notice: false,
         }
     }
 
@@ -211,13 +209,7 @@ impl ApploadCommand {
         Self {
             startup_files: deduplicate_startup_paths(&startup_files),
             dialog_open: true,
-            show_experimental_notice: false,
         }
-    }
-
-    pub fn with_experimental_notice(mut self, show: bool) -> Self {
-        self.show_experimental_notice = show;
-        self
     }
 
     /// Process a dialog submission using a custom config path (used by unit tests and `on_dialog_response`).
@@ -370,9 +362,6 @@ impl InteractiveCommand for ApploadCommand {
         if !self.dialog_open {
             return None;
         }
-        if self.show_experimental_notice {
-            return Some(crate::experimental_notice::build_plugin_notice_dialog());
-        }
 
         let rows: Vec<Vec<String>> = self
             .startup_files
@@ -436,9 +425,6 @@ impl InteractiveCommand for ApploadCommand {
     }
 
     fn on_dialog_action(&mut self, event: DialogEvent) -> DialogActionResponse {
-        if self.show_experimental_notice {
-            return crate::experimental_notice::handle_notice_dialog_action(&event);
-        }
         if event.control_id == "startup_add_file" && event.action == "pick" {
             if let Some(DialogValue::FilePath(p)) = event.value {
                 let trimmed = p.trim();
@@ -497,10 +483,6 @@ impl InteractiveCommand for ApploadCommand {
     }
 
     fn on_dialog_response(&mut self, response: DialogResponse) -> CommandStep {
-        if self.show_experimental_notice {
-            self.show_experimental_notice = false;
-            return CommandStep::NeedPoint;
-        }
         let path = startup_scripts_file();
         self.process_response_with_file(response, &path)
     }
@@ -647,23 +629,6 @@ mod tests {
             other => panic!("Expected DialogActionResponse::UpdateValues, got {:?}", other),
         }
         assert_eq!(cmd.startup_files.len(), 0);
-    }
-
-    #[test]
-    fn test_appload_transitions_from_experimental_notice_to_appload_dialog() {
-        let mut cmd = ApploadCommand::with_startup_files(vec![]).with_experimental_notice(true);
-
-        // First modal must be the single-button experimental notice
-        let notice = cmd.modal_dialog().expect("notice modal should open first");
-        assert_eq!(notice.title, "Experimental Plugin Notice");
-        assert_eq!(notice.submit_label, "Dismiss");
-        assert!(notice.cancel_label.trim().is_empty());
-
-        // Dismissing the notice transitions immediately into the APPLOAD dialog
-        let step = cmd.on_dialog_response(DialogResponse::Submitted(HashMap::new()));
-        assert!(matches!(step, CommandStep::NeedPoint));
-        let appload_dlg = cmd.modal_dialog().expect("APPLOAD modal should open next");
-        assert_eq!(appload_dlg.title, "Load/Unload Applications (APPLOAD)");
     }
 
     /// Runs `f` with HOME (and USERPROFILE) set to `home`, then restores them. The lock keeps

@@ -350,10 +350,3 @@ color-purple-lavender = Violet / Lavande (#BD93F9)
 color-magenta = Magenta (#FF79C6)
 color-classic-purple = Violet classique (#800080)
 color-sienna-brown = Brun sienne (#A0522D)
-
-## Experimental Notice Dialog
-experimental-notice-title = Avis concernant le plugin expérimental
-experimental-notice-heading = ⚠ OpenCAD LISP est encore en phase expérimentale
-experimental-notice-body = Ce plugin est encore en phase expérimentale et en cours de développement actif. Vous rencontrerez probablement des fonctions ou des commandes LISP qui ne fonctionnent pas encore correctement. Si vous en trouvez une, veuillez ouvrir un ticket dans le dépôt afin qu'elle puisse être corrigée.
-experimental-notice-issues-label = Ouvrir un ticket sur GitHub :
-experimental-notice-btn-dismiss = Fermer

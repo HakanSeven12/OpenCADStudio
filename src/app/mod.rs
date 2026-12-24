@@ -2118,8 +2118,31 @@ pub(crate) use crate::ui::style::tablestyle::TableStyleManager;
 pub(crate) use crate::ui::style::mlstyle::MlineStyleDialog;
 
 
+/// A preview is scoped to one dialog selection and drawing revision.
+#[derive(Default)]
+pub(crate) struct SavePreview {
+    request: u64,
+    owner: Option<(u64, u64, u64)>,
+    pending: bool,
+    error: Option<String>,
+    losses: Vec<String>,
+    source_format: Option<String>,
+    expanded: bool,
+    confirmed: bool,
+}
+
+/// Only a successful write establishes a baseline for subsequent saves.
+#[derive(Clone, Debug)]
+pub(crate) struct SaveReview {
+    destination: std::path::PathBuf,
+    version: document::DxfVersion,
+    losses: Vec<String>,
+}
+
 /// The Save dialog and the save jobs it starts.
 pub(crate) struct SaveDialogState {
+    preview: SavePreview,
+    cad_version: String,
     /// Web: whether the save in flight came from a plain Save
     /// (Save/QSAVE or the save-before-close flow), so the tab's retained
     /// File System Access handle (see io::fs_access) may be written
@@ -2134,6 +2157,10 @@ pub(crate) struct SaveDialogState {
     /// OS window for the custom Save As dialog.
     /// Currently selected format string, e.g. "DWG 2013".
     save_dialog_format: String,
+    ifccad_storage: document::ifccad::IfccadStorage,
+    /// Browser serialization and file picking can outlive the modal.
+    #[cfg(target_arch = "wasm32")]
+    pending_storage: std::collections::HashMap<u64, document::ifccad::IfccadStorage>,
     /// Editable filename (without path), e.g. "drawing.dwg" — seeds the native
     /// OS save dialog's default name (native) or the download name (web).
     save_dialog_filename: String,
@@ -3673,11 +3700,16 @@ impl OpenCADStudio {
                 mln_elements: Vec::new(),
             },
             save_dialog: SaveDialogState {
+                preview: Default::default(),
+                cad_version: "2018".into(),
                 #[cfg(target_arch = "wasm32")]
                 save_plain_reuse_fs_handle: false,
                 #[cfg(not(target_arch = "wasm32"))]
                 save_job_serial: 0,
                 save_dialog_format: crate::io::DEFAULT_SAVE_FORMAT.to_string(),
+                ifccad_storage: ocs_save::NEW_IFCCAD_STORAGE,
+                #[cfg(target_arch = "wasm32")]
+                pending_storage: Default::default(),
                 save_dialog_filename: "drawing.dwg".to_string(),
                 save_dialog_for_unsaved: false,
             },
@@ -4466,6 +4498,7 @@ impl OpenCADStudio {
                 res,
                 crate::command::CmdResult::Edit(DocumentEdit::CommitAndExit(_))
                     | crate::command::CmdResult::Edit(DocumentEdit::CommitEntitiesAndExit(_))
+                    | crate::command::CmdResult::Edit(DocumentEdit::CommitEntitiesAndReport(..))
                     | crate::command::CmdResult::Done
                     | crate::command::CmdResult::Script(_)
                     | crate::command::CmdResult::Cancel
@@ -4526,6 +4559,7 @@ impl OpenCADStudio {
                 res,
                 crate::command::CmdResult::Edit(DocumentEdit::CommitAndExit(_))
                     | crate::command::CmdResult::Edit(DocumentEdit::CommitEntitiesAndExit(_))
+                    | crate::command::CmdResult::Edit(DocumentEdit::CommitEntitiesAndReport(..))
                     | crate::command::CmdResult::Done
                     | crate::command::CmdResult::Script(_)
                     | crate::command::CmdResult::Cancel

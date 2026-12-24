@@ -70,15 +70,15 @@ impl OpenCADStudio {
         }
     }
 
-    /// The display width of the current lineweight (CELWEIGHT; ByLayer,
-    /// ByBlock and Default take the current layer's), as an entity gets it.
+    /// The display width of the current lineweight (CELWEIGHT; ByLayer
+    /// and ByBlock take the current layer's), as an entity gets it.
     pub(in crate::app) fn creation_preview_weight_px(&self, i: usize) -> f32 {
         use document::types::LineWeight;
         let tab = &self.tabs[i];
         let document = &tab.scene.session.document;
         let own = LineWeight::from_value(document.header.current_line_weight);
         let resolved = match own {
-            LineWeight::ByLayer | LineWeight::ByBlock | LineWeight::Default => document
+            LineWeight::ByLayer | LineWeight::ByBlock => document
                 .layers
                 .get(&tab.active_layer)
                 .map(|layer| layer.line_weight)

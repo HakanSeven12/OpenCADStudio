@@ -2020,11 +2020,7 @@ fn tessellate_sub_local(
         let lt = &sub.common().linetype;
         lt.is_empty() || lt.eq_ignore_ascii_case("bylayer")
     };
-    let lw_l0 = on_l0
-        && matches!(
-            sub.common().line_weight,
-            LineWeight::ByLayer | LineWeight::Default
-        );
+    let lw_l0 = on_l0 && matches!(sub.common().line_weight, LineWeight::ByLayer);
 
     // Pass `local_offset` as the f64 world-offset so tessellate subtracts it
     // before casting to f32 — same precision-preservation trick used for

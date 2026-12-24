@@ -977,6 +977,13 @@ impl OpenCADStudio {
             self.xref_ui.xref_manager.keys_active = false;
             self.palettes.files_palette.keys_active = false;
             self.panel_lists_release_keys();
+            // A click in the drawing between commands takes the next
+            // command's keys back from a clicked command line (#5757).
+            if !matches!(inner_msg, Message::CommandInput(_) | Message::CommandLine(_))
+                && self.tabs[self.active_tab].active_cmd.is_none()
+            {
+                self.command_line.claimed = false;
+            }
         }
         // The attribute editor checks a field as the cursor leaves it.
         if let Some(task) = self.attr_editor_leave_check(&msg) {
@@ -1718,7 +1725,9 @@ impl OpenCADStudio {
         if std::mem::take(&mut self.selection_ui.selection_reprompt) && gathering {
             self.command_line.set_step_prompt(None);
         }
-        if self.tabs[self.active_tab].active_cmd.is_none() {
+        if self.tabs[self.active_tab].active_cmd.is_some() {
+            self.command_line.claim_used = self.command_line.claimed;
+        } else if std::mem::take(&mut self.command_line.claim_used) {
             self.command_line.claimed = false;
         }
         self.command_line.set_step_prompt(prompt);

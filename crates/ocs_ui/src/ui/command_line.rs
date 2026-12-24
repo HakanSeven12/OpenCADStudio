@@ -404,9 +404,12 @@ pub struct CommandLine {
     /// Enter, node graph and MCP buttons folded away behind the arrow at the
     /// right end of the input row (#4486). Persisted.
     pub tools_hidden: bool,
-    /// The field was clicked while dynamic input held the keystrokes: it
-    /// takes them until the command ends (#4539).
+    /// The field was clicked: it takes the keystrokes from dynamic input
+    /// until the command ends (#4539). Clicked between commands, it takes
+    /// them for the next one, unless the drawing is clicked first (#5757).
     pub claimed: bool,
+    /// A command ran since the click: its end ends the claim.
+    pub claim_used: bool,
     /// Offset of the floating command line from its docked spot (bottom
     /// centre of the drawing area), in logical pixels. Zero is docked.
     pub float_offset: iced::Vector,
@@ -514,6 +517,7 @@ impl Default for CommandLine {
             width: WIDTH_DEFAULT,
             tools_hidden: false,
             claimed: false,
+            claim_used: false,
             float_offset: iced::Vector::ZERO,
             autocomplete_cursor: None,
             cursor_list_closed_for: None,
@@ -2134,14 +2138,14 @@ impl CommandLine {
                 ..text_input::default(theme, status)
             });
         let input = self.idle_caret_input(input, dyn_capturing);
-        // A click on the read-only field hands the keys to it (#4539).
-        let input: Element<'a, Message> = if dyn_capturing {
-            iced::widget::mouse_area(input)
-                .on_press(Message::CommandLine(CommandLineMsg::Claim))
-                .into()
-        } else {
-            input
-        };
+        // A click on the field hands the keys to it: during a command that
+        // dynamic input answers (#4539), and before one, for the command
+        // typed next (#5757).
+        let input = crate::ui::kit::press_first(
+            input,
+            iced::mouse::Button::Left,
+            Message::CommandLine(CommandLineMsg::Claim),
+        );
         let autocomplete = self.suggestions(show_autocomplete);
 
         // Dropdown trigger next to the input. Clicking it pops up the

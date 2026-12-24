@@ -3592,18 +3592,19 @@ pub fn index_to_paper(aci: u8, rgb: [f32; 3]) -> [f32; 3] {
 /// Decorations (underline/overline/strike), stroke fonts, shaped and mixed
 /// scripts keep working because their outlines are untouched.
 ///
-/// Font choice per run (review V3 — "why Helvetica, not the DWG font?"):
+/// Font choice per run (review V3 — the DWG font where it can be embedded):
 /// - A run whose style resolves to an installed TrueType family is set in a
 ///   **subset CIDFontType2 of that exact family** (+ `/ToUnicode`), cut down
 ///   by `allsorts` to the glyphs the plot uses. Bold runs resolve the bold
 ///   face via fontdb weight matching.
-/// - SHX/LFF stroke fonts have no embeddable font program (there is no TrueType
-///   behind `txt`/`romans` — only pen strokes), unresolvable names and CFF/
-///   collection edge cases fall back to Base-14 Helvetica/Helvetica-Bold.
-///   A Type3 font synthesized from the SDF atlas would cover those exactly and
-///   is the natural follow-up; it needs no new layout data.
+/// - Every other run (an SHX/LFF stroke font, which has no font program behind
+///   its pen strokes, a face that cannot be embedded, or a family that lacks
+///   some of the run's characters) is set in a small embedded font of empty
+///   glyphs (see [`blank_font`]) that carries the drawn font's advances and
+///   the characters. It reads in any script, and a selection covers what is
+///   drawn.
 /// - `Tf` takes an *em* size but `run.height` is a *cap* height: the em size
-///   is `height / cap_ratio` (the face's capital A height, 0.72 for Helvetica) so
+///   is `height / cap_ratio` (the face's capital A height) so
 ///   the invisible run aligns with the drawn cap height.
 /// - Width-matching (`Tz`, baked into the `Tm` x-basis — equivalent, and the
 ///   only horizontal scaling printpdf exposes): `k = laid_advance /
@@ -3628,8 +3629,6 @@ fn emit_searchable_text(
     fonts: &SearchableFontSet,
 ) -> usize {
     use crate::scene::model::wire_model::run_rect_overlap;
-    /// Helvetica cap height ≈ 0.72 em.
-    const HELVETICA_CAP_RATIO: f32 = 0.72;
     // Sizes are in page user space (under the plot CTM): floor at 0.1 pt on paper.
     let min_size = 0.1 / scale.max(1e-6);
     let mut emitted = 0;
@@ -3664,22 +3663,9 @@ fn emit_searchable_text(
                     continue;
                 }
             }
-            // Per-run font choice: the DWG style's own family when a subset
-            // is embedded, else the WinAnsi-gated Helvetica fallback.
-            enum RunFont<'a> {
-                Subset(&'a EmbeddedSubset),
-                Helvetica,
-            }
-            let choice = match crate::scene::text::font_face::Face::resolve(&run.font) {
-                crate::scene::text::font_face::Face::Ttf { family, .. } => fonts
-                    .find(&family, run.bold)
-                    .map(RunFont::Subset)
-                    .unwrap_or(RunFont::Helvetica),
-                _ => RunFont::Helvetica,
-            };
-            if matches!(choice, RunFont::Helvetica) && !is_winansi_encodable(&run.text) {
+            let Some(font) = fonts.pick(run) else {
                 continue;
-            }
+            };
             let rgb = ctb_color.unwrap_or_else(|| {
                 let raw = [run.color[0], run.color[1], run.color[2]];
                 if wire.aci != 0 || raw == [1.0; 3] {
@@ -3698,25 +3684,8 @@ fn emit_searchable_text(
             }
             // Em size from cap height, and width-match factor baked into the
             // Tm x-basis (= Tz, the only horizontal scaling printpdf exposes).
-            let (font_handle, size_pt, width_k) = match choice {
-                RunFont::Subset(sub) => {
-                    let size = (run.height * MM_TO_PT / sub.cap_ratio).max(min_size);
-                    (
-                        PdfFontHandle::External(sub.font_id.clone()),
-                        size,
-                        sub.width_factor(run),
-                    )
-                }
-                RunFont::Helvetica => {
-                    let size = (run.height * MM_TO_PT / HELVETICA_CAP_RATIO).max(min_size);
-                    let handle = PdfFontHandle::Builtin(if run.bold {
-                        BuiltinFont::HelveticaBold
-                    } else {
-                        BuiltinFont::Helvetica
-                    });
-                    (handle, size, 1.0)
-                }
-            };
+            let size_pt = (run.height * MM_TO_PT / font.cap_ratio).max(min_size);
+            let width_k = font.width_factor(run);
             if !size_pt.is_finite() {
                 continue;
             }
@@ -3727,7 +3696,7 @@ fn emit_searchable_text(
             ops.push(Op::SaveGraphicsState);
             ops.push(Op::StartTextSection);
             ops.push(Op::SetFont {
-                font: font_handle,
+                font: PdfFontHandle::External(font.font_id.clone()),
                 size: Pt(size_pt),
             });
             ops.push(Op::SetTextRenderingMode {
@@ -3762,26 +3731,13 @@ fn emit_searchable_text(
     emitted
 }
 
-/// Whether every char in `text` survives Base-14 WinAnsi encoding.
-///
-/// ASCII + Latin-1 incl. French accents and the `°±Ø` DXF specials — but NOT
-/// the C1 control range U+0080–U+009F (unassigned in WinAnsi; emitting them
-/// would mojibake). Anything else is rejected per-run so the exporter never
-/// emits a wrong `Tj` — those runs keep their outlines and stay unsearchable.
-/// (Runs set in an embedded subset bypass this gate: Identity-H covers any
-/// glyph the subset carries.)
-fn is_winansi_encodable(text: &str) -> bool {
-    text.chars().all(|c| {
-        let cp = c as u32;
-        cp <= 0xFF && !(0x80..=0x9F).contains(&cp)
-    })
-}
-
 // ── Embedded subset fonts (one system family × weight, cut to used glyphs) ──
 
-/// One embedded subset TrueType font for the search layer: a single system
-/// family at one weight, cut by `allsorts` to the glyphs the plot uses.
+/// One embedded TrueType font for the search layer: a single system family at
+/// one weight, cut by `allsorts` to the glyphs the plot uses, or the empty
+/// glyphs of [`blank_font`].
 struct EmbeddedSubset {
+    /// The system family, or for a blank font the run's font name.
     family: String,
     bold: bool,
     font_id: printpdf::FontId,
@@ -3821,17 +3777,19 @@ impl EmbeddedSubset {
     }
 }
 
-/// Embedded subsets for one export (Helvetica fallback needs no entry).
+/// Embedded fonts of the search layer for one export.
 #[derive(Default)]
 struct SearchableFontSet {
     subsets: Vec<EmbeddedSubset>,
+    /// Empty-glyph fonts for the runs no subset covers, by run font name.
+    blanks: Vec<EmbeddedSubset>,
 }
 
 impl SearchableFontSet {
     /// Collect every TTF-resolvable run's chars per (family, bold), subset
     /// each bucket with `allsorts`, and register the subsets on the document.
-    /// Anything unresolvable (SHX/LFF names, big-font pairs, CFF outlines,
-    /// missing files) simply gets no entry — those runs take Helvetica.
+    /// The runs no subset covers (SHX/LFF names, big-font pairs, CFF outlines,
+    /// missing files or characters) share one blank font per font name.
     fn build(doc: &mut PdfDocument, pages: &[PdfPageInput]) -> Self {
         use std::collections::{BTreeMap, BTreeSet};
         let mut buckets: BTreeMap<(String, bool), BTreeSet<char>> = BTreeMap::new();
@@ -3858,7 +3816,40 @@ impl SearchableFontSet {
                 out.subsets.push(subset);
             }
         }
+        let mut uncovered: BTreeMap<&str, BTreeSet<char>> = BTreeMap::new();
+        for page in pages {
+            for wire in page.content.wires.iter() {
+                for run in &wire.searchable_text {
+                    if !run.text.is_empty() && out.subset_for(run).is_none() {
+                        uncovered
+                            .entry(&run.font)
+                            .or_default()
+                            .extend(run.text.chars());
+                    }
+                }
+            }
+        }
+        for (font, chars) in &uncovered {
+            out.blanks.push(blank_font(doc, font, chars));
+        }
         out
+    }
+
+    /// The subset of the run's own family, when it holds every character.
+    fn subset_for(&self, run: &SearchableTextRun) -> Option<&EmbeddedSubset> {
+        let crate::scene::text::font_face::Face::Ttf { family, .. } =
+            crate::scene::text::font_face::Face::resolve(&run.font)
+        else {
+            return None;
+        };
+        self.find(&family, run.bold)
+            .filter(|subset| run.text.chars().all(|c| subset.gid_of.contains_key(&c)))
+    }
+
+    /// The font the run's text is set in.
+    fn pick(&self, run: &SearchableTextRun) -> Option<&EmbeddedSubset> {
+        self.subset_for(run)
+            .or_else(|| self.blanks.iter().find(|blank| blank.family == run.font))
     }
 
     fn find(&self, family: &str, bold: bool) -> Option<&EmbeddedSubset> {
@@ -3871,7 +3862,7 @@ impl SearchableFontSet {
 /// Subset one system family to `chars`, embed the subset, and register it.
 /// Returns `None` whenever embedding is impossible or pointless (no file, CFF
 /// outlines the stub can't describe, subset failure, nothing mappable) — the
-/// caller falls back to Helvetica, never to an invalid font dict.
+/// caller falls back to a [`blank_font`], never to an invalid font dict.
 fn subset_family(
     doc: &mut PdfDocument,
     family: &str,
@@ -3973,6 +3964,135 @@ fn subset_family(
         upem,
         cap_ratio,
     })
+}
+
+/// Embed a font of empty glyphs for `chars`, each as wide as the run font
+/// `font` draws it. The text layer it sets is invisible, so the glyphs need no
+/// outlines: only the characters, and the widths a selection follows.
+fn blank_font(
+    doc: &mut PdfDocument,
+    font: &str,
+    chars: &std::collections::BTreeSet<char>,
+) -> EmbeddedSubset {
+    use crate::scene::text::font_face::{Face, BIG_FONT_SEP, CODE_PAGE_SEP};
+    const UPEM: u16 = 1000;
+    const CAP: f32 = 700.0;
+    let face = Face::resolve(font);
+    let mut gid_of = std::collections::BTreeMap::new();
+    let mut width_of = std::collections::BTreeMap::new();
+    let mut widths = vec![0u16];
+    // Glyph 0 is `.notdef`; a font numbers its glyphs in 16 bits.
+    for (&c, gid) in chars.iter().zip(1..u16::MAX) {
+        let advance = if c.is_whitespace() {
+            face.word_spacing()
+        } else {
+            face.glyph(c)
+                .map_or(0.0, |g| g.advance + face.spacing_after(c))
+        };
+        // Glyph space has its capitals 9 units high.
+        let width = (advance.abs() * CAP / 9.0).round().min(f32::from(i16::MAX)) as u16;
+        gid_of.insert(c, gid);
+        width_of.insert(gid, width);
+        widths.push(width);
+    }
+    let name: String = font
+        .split([BIG_FONT_SEP, CODE_PAGE_SEP])
+        .next()
+        .and_then(|name| name.rsplit(['/', '\\']).next())
+        .map(|name| name.split('.').next().unwrap_or(name))
+        .into_iter()
+        .flat_map(str::chars)
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+        .collect();
+    let parsed = printpdf::ParsedFont::with_glyph_data(
+        blank_font_program(UPEM, &widths),
+        0,
+        Some(if name.is_empty() { "Text".into() } else { name }),
+        gid_of.iter().map(|(c, g)| (*c as u32, *g)).collect(),
+        width_of.clone(),
+        UPEM,
+        printpdf::FontMetrics {
+            ascent: BLANK_ASCENT,
+            descent: BLANK_DESCENT,
+        },
+    );
+    EmbeddedSubset {
+        family: font.to_string(),
+        bold: false,
+        font_id: doc.add_font(&parsed),
+        gid_of,
+        width_of,
+        upem: UPEM,
+        cap_ratio: CAP / f32::from(UPEM),
+    }
+}
+
+const BLANK_ASCENT: i16 = 750;
+const BLANK_DESCENT: i16 = -250;
+
+/// The bytes of a TrueType font whose glyphs are all empty, one per entry of
+/// `widths`: the tables a CIDFontType2 program must hold and no more.
+fn blank_font_program(upem: u16, widths: &[u16]) -> Vec<u8> {
+    fn words(values: &[i32]) -> Vec<u8> {
+        values
+            .iter()
+            .flat_map(|v| (*v as u16).to_be_bytes())
+            .collect()
+    }
+    let count = widths.len() as i32;
+    let widest = widths.iter().copied().max().unwrap_or(0) as i32;
+    let (ascent, descent) = (BLANK_ASCENT as i32, BLANK_DESCENT as i32);
+    // version 1.0, revision 1.0, checksum (set below), magic number, flags,
+    // units per em, two dates, bounds, style, smallest size, direction, short
+    // glyph offsets, glyph format.
+    let mut head = words(&[1, 0, 1, 0, 0, 0, 0x5F0F, 0x3CF5, 0, upem as i32]);
+    head.extend([0; 16]);
+    head.extend(words(&[0, descent, widest, ascent, 0, 8, 2, 0, 0]));
+    let mut hhea = words(&[1, 0, ascent, descent, 0, widest, 0, 0, widest, 1, 0, 0]);
+    hhea.extend(words(&[0, 0, 0, 0, 0, count]));
+    let mut maxp = words(&[1, 0, count, 0, 0, 0, 0, 2]);
+    maxp.extend([0; 16]);
+    let hmtx: Vec<u8> = widths
+        .iter()
+        .flat_map(|w| words(&[*w as i32, 0]))
+        .collect();
+    // Tables in tag order.
+    let tables: [(&[u8; 4], Vec<u8>); 6] = [
+        (b"glyf", vec![0; 4]),
+        (b"head", head),
+        (b"hhea", hhea),
+        (b"hmtx", hmtx),
+        (b"loca", vec![0; (widths.len() + 1) * 2]),
+        (b"maxp", maxp),
+    ];
+    let sum = |bytes: &[u8]| {
+        bytes.chunks(4).fold(0u32, |sum, chunk| {
+            let mut word = [0; 4];
+            word[..chunk.len()].copy_from_slice(chunk);
+            sum.wrapping_add(u32::from_be_bytes(word))
+        })
+    };
+    // Six tables: search range 64, selector 2, shift 32.
+    let mut out = words(&[1, 0, tables.len() as i32, 64, 2, 32]);
+    let mut offset = out.len() + tables.len() * 16;
+    let mut head_at = 0;
+    for (tag, data) in &tables {
+        if *tag == b"head" {
+            head_at = offset;
+        }
+        out.extend(*tag);
+        out.extend(sum(data).to_be_bytes());
+        out.extend((offset as u32).to_be_bytes());
+        out.extend((data.len() as u32).to_be_bytes());
+        offset += data.len().next_multiple_of(4);
+    }
+    for (_, data) in &tables {
+        out.extend(data);
+        out.resize(out.len().next_multiple_of(4), 0);
+    }
+    let adjust = 0xB1B0_AFBAu32.wrapping_sub(sum(&out));
+    out[head_at + 8..head_at + 12].copy_from_slice(&adjust.to_be_bytes());
+    out
 }
 
 /// Re-emit every wire's SDF text as vector geometry.
@@ -5628,6 +5748,16 @@ mod tests {
         }
     }
 
+    /// The first page's text, as a reader extracts it.
+    fn extracted_text(bytes: &[u8]) -> String {
+        lopdf::Document::load_mem(bytes)
+            .unwrap()
+            .extract_text(&[1])
+            .unwrap()
+            .trim()
+            .to_string()
+    }
+
     // Outline-only export exposes zero BT operators and no extractable text;
     // a preserved run must emit a real invisible (`Tr 3`) `BT … Tj ET` with
     // the string, on top of the unchanged outlines.
@@ -5641,14 +5771,7 @@ mod tests {
             stream.contains("BT"),
             "no text object (BT) in searchable export"
         );
-        assert!(
-            stream.contains("CMa-03"),
-            "searchable string missing from content stream"
-        );
-        assert!(
-            stream.contains("/Helvetica"),
-            "searchable export should reference the text font resource"
-        );
+        assert_eq!(extracted_text(&bytes), "CMa-03");
         assert!(
             stream.contains("Tj") || stream.contains("TJ"),
             "no text-showing operator (Tj/TJ)"
@@ -5698,13 +5821,14 @@ mod tests {
         let searchable_stream = pdf_stream_text(&searchable_bytes);
 
         assert!(
-            !outline_stream.contains("HELLO"),
+            !outline_stream.contains("BT") && extracted_text(&outline_bytes).is_empty(),
             "outline path must not leak extractable text"
         );
         assert!(
-            searchable_stream.contains("HELLO") && searchable_stream.contains("BT"),
-            "searchable path must carry extractable BT/Tj text"
+            searchable_stream.contains("BT"),
+            "searchable path must carry BT/Tj text"
         );
+        assert_eq!(extracted_text(&searchable_bytes), "HELLO");
         assert!(
             searchable_stream.contains("Tr"),
             "searchable text must render invisibly (Tr)"
@@ -5717,16 +5841,35 @@ mod tests {
         );
     }
 
-    // Per-run fallback: a non-WinAnsi run (Greek/Cyrillic/CJK/symbols) emits
-    // no `Tj` — its outlines still draw, so nothing renders as missing glyphs.
+    // A stroke font has no font program, whatever the script: its text still
+    // reads back whole.
     #[test]
-    fn searchable_text_skips_non_winansi_runs() {
-        let wire = searchable_wire("ΩΩ", [20.0, 20.0, 0.0]);
-        let stream = pdf_stream_text(&render_pdf_bytes(&[test_page(vec![wire])], None).unwrap());
-        assert!(
-            !stream.contains("BT"),
-            "non-encodable run must not emit a text object"
-        );
+    fn stroke_font_text_is_searchable_in_any_script() {
+        for text in ["Secțiune ăâîșț", "Кабель", "中文", "ΩΩ ≤ 4"] {
+            let wire = searchable_wire(text, [20.0, 20.0, 0.0]);
+            let bytes = render_pdf_bytes(&[test_page(vec![wire])], None).unwrap();
+            assert_eq!(extracted_text(&bytes), text);
+        }
+    }
+
+    // The invisible text is as wide as the drawn one, letter by letter, so a
+    // selection covers it: a wide W is not given the room of an i.
+    #[test]
+    fn blank_font_has_the_drawn_advances() {
+        use crate::scene::text::font_face::Face;
+        let mut doc = printpdf::PdfDocument::new("blank");
+        let font = blank_font(&mut doc, "romans.shx", &"Wi ".chars().collect());
+        let face = Face::resolve("romans.shx");
+        let drawn = |c| (face.glyph(c).unwrap().advance + face.spacing_after(c)) * 700.0 / 9.0;
+        for c in ['W', 'i'] {
+            let width = font.width_of[&font.gid_of[&c]] as f32;
+            assert!((width - drawn(c)).abs() <= 1.0, "{c}: {width}");
+        }
+        let program = blank_font_program(1000, &[0, 640, 210]);
+        let parsed = ttf_parser::Face::parse(&program, 0).unwrap();
+        assert_eq!(parsed.number_of_glyphs(), 3);
+        assert_eq!(parsed.units_per_em(), 1000);
+        assert_eq!(parsed.glyph_hor_advance(ttf_parser::GlyphId(1)), Some(640));
     }
 
     // Rotation must ride a text matrix (Tm), not just an angle — a 90° run
@@ -5735,26 +5878,13 @@ mod tests {
     fn searchable_text_rotation_uses_text_matrix() {
         let mut wire = searchable_wire("AB", [20.0, 20.0, 0.0]);
         wire.wire.searchable_text[0].rotation = std::f32::consts::FRAC_PI_2;
-        let stream = pdf_stream_text(&render_pdf_bytes(&[test_page(vec![wire])], None).unwrap());
-        assert!(stream.contains("AB"), "rotated run lost its string");
+        let bytes = render_pdf_bytes(&[test_page(vec![wire])], None).unwrap();
+        let stream = pdf_stream_text(&bytes);
+        assert_eq!(extracted_text(&bytes), "AB", "rotated run lost its string");
         assert!(
             stream.contains("Tm"),
             "rotated run needs an explicit text matrix (Tm)"
         );
-    }
-
-    #[test]
-    fn winansi_filter_covers_accents_and_rejects_cjk() {
-        assert!(is_winansi_encodable("CMa-03"));
-        assert!(is_winansi_encodable("crème °±Ø"));
-        assert!(!is_winansi_encodable("Ω"));
-        assert!(!is_winansi_encodable("中"));
-        // C1 controls are unassigned in WinAnsi: emitting them would mojibake
-        // (explicit \u escapes — a literal control char would not survive
-        // editors, and NBSP U+00A0 next door *is* encodable).
-        assert!(is_winansi_encodable("a\u{a0}b")); // NBSP is WinAnsi 0xA0
-        assert!(!is_winansi_encodable("a\u{80}b"));
-        assert!(!is_winansi_encodable("a\u{9f}b"));
     }
 
     #[test]
@@ -6161,12 +6291,8 @@ mod tests {
         // Same page, windowed clip around the origin run only.
         let mut page = test_page(vec![inside, outside]);
         page.clip = Some((0.0, 0.0, 100.0, 100.0));
-        let stream = pdf_stream_text(&render_pdf_bytes(&[page], None).unwrap());
-        assert!(stream.contains("IN"), "inside run must survive the clip");
-        assert!(
-            !stream.contains("OUT"),
-            "outside run must be culled by the clip"
-        );
+        let text = extracted_text(&render_pdf_bytes(&[page], None).unwrap());
+        assert_eq!(text, "IN", "only the inside run survives the clip");
     }
     // A filled TrueType glyph exports as text in an embedded subset of its
     // face — not as its tessellated outline, which for a CJK face is hundreds

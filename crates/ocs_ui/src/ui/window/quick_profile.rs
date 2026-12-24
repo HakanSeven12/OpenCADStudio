@@ -22,6 +22,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
+#[path = "quick_profile_bodies.rs"]
+mod bodies;
+pub use bodies::{body_marks, body_status, BodiesDone, Bodies, BodyJob, BodyState, BODY_POINT};
+
 /// The pallet's icon (the surface profile tool's).
 pub const ICON: &[u8] = include_bytes!("../../../../../assets/icons/civil/surfaceprofile.svg");
 
@@ -54,6 +58,8 @@ pub struct Profile {
     pub chart_size: Option<iced::Size>,
     /// The point clouds along the line.
     pub clouds: Clouds,
+    /// The IFC objects and 3D bodies the line cuts.
+    pub bodies: Bodies,
 }
 
 /// The point clouds of one profile: shown or not, the slice's thickness, and
@@ -172,6 +178,7 @@ impl Measure {
 pub fn measure_text(profile: &Profile, m: &Measure) -> String {
     let name = |s: &Spot| match s.surface {
         Some(CLOUD_POINT) => format!(" {}", crate::tr!("quick-profile", "cloud-point")),
+        Some(BODY_POINT) => format!(" {}", crate::tr!("quick-profile", "body-point")),
         h => h.and_then(|h| profile.section.surfaces.iter().find(|x| x.handle.value() == h)).map(|x| format!(" {}", x.name)).unwrap_or_default(),
     };
     let (ch, rl) = (crate::tr!("quick-profile", "chainage"), crate::tr!("quick-profile", "rl"));
@@ -223,8 +230,13 @@ pub fn snap(profile: &Profile, f: &Frame, at: Point, first: Option<Spot>, free: 
         let from = cut.points.partition_point(|p| p.chainage < c_lo);
         cut.points[from..].iter().take_while(|p| p.chainage <= c_hi).map(|p| (Spot { chainage: p.chainage, elevation: p.elevation, surface: Some(CLOUD_POINT) }, f.point(p.chainage, p.elevation).distance(at)))
     });
-    let vertices = vertices.chain(cloud.into_iter().flatten());
+    // The corners of the bodies as the vertices, then their edges.
+    let (corner, edge) = bodies::body_spot(profile, f, at);
+    let vertices = vertices.chain(cloud.into_iter().flatten()).chain(corner);
     if let Some(s) = nearest(vertices.collect()) {
+        return s;
+    }
+    if let Some((s, _)) = edge {
         return s;
     }
     let on = shown.iter().filter_map(|s| {
@@ -313,6 +325,8 @@ pub struct QuickProfilePalette {
     /// with them.
     pub clouds_on: bool,
     pub thickness: String,
+    /// The IFC objects' tick last used: a new profile starts with it.
+    pub bodies_on: bool,
 }
 
 /// Paper for printing, landscape.
@@ -343,7 +357,7 @@ pub enum PrintKind {
 
 impl Default for QuickProfilePalette {
     fn default() -> Self {
-        Self { show: false, profiles: Vec::new(), front: BTreeMap::new(), next_id: 1, list_open: false, settings_open: false, grade_style: GradeStyle::Percent, min_length: "1".into(), paper: Paper::A4, clouds_on: false, thickness: String::new() }
+        Self { show: false, profiles: Vec::new(), front: BTreeMap::new(), next_id: 1, list_open: false, settings_open: false, grade_style: GradeStyle::Percent, min_length: "1".into(), paper: Paper::A4, clouds_on: false, thickness: String::new(), bodies_on: false }
     }
 }
 
@@ -394,6 +408,7 @@ impl QuickProfilePalette {
             keep: true,
             chart_size: None,
             clouds: Clouds { on: self.clouds_on, thickness: self.thickness.clone(), ..Clouds::default() },
+            bodies: Bodies { on: self.bodies_on, ..Bodies::default() },
         });
         self.front.insert(tab, id);
         self.show = true;
@@ -405,6 +420,7 @@ impl QuickProfilePalette {
         let Some(k) = self.profiles.iter().position(|p| p.id == id) else { return };
         let mut closed = self.profiles.remove(k);
         closed.clouds.stop();
+        closed.bodies.stop();
         let tab = closed.tab;
         if self.front.get(&tab) == Some(&id) {
             let next = self.profiles[k..].iter().chain(self.profiles[..k].iter().rev()).find(|p| p.tab == tab).map(|p| p.id);
@@ -432,6 +448,30 @@ impl QuickProfilePalette {
         p.clouds.state = CloudState::Reading;
         p.clouds.stop = Some(stop.clone());
         Some(CloudJob { profile: p.id, job: p.clouds.job, path: p.section.path.clone(), thickness, stop })
+    }
+
+    /// Starts the cut of the IFC objects and bodies over for the profile in
+    /// front in drawing tab `tab`: the cut under way stops, and while the box
+    /// is ticked the new cut for the host to run is given.
+    pub fn start_bodies(&mut self, tab: u64) -> Option<BodyJob> {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let p = self.profile_mut(tab)?;
+        p.bodies.stop();
+        if !p.bodies.on {
+            p.bodies.state = BodyState::Idle;
+            return None;
+        }
+        let stop = Arc::new(AtomicBool::new(false));
+        p.bodies.job = NEXT.fetch_add(1, Ordering::Relaxed);
+        p.bodies.state = BodyState::Reading;
+        p.bodies.stop = Some(stop.clone());
+        Some(BodyJob { profile: p.id, job: p.bodies.job, path: p.section.path.clone(), stop })
+    }
+
+    /// Whether any profile has its IFC objects ticked: else the IFC files
+    /// read for them can go.
+    pub fn needs_bodies(&self) -> bool {
+        self.profiles.iter().any(|p| p.bodies.on)
     }
 
     /// Applies `msg` from the pallet shown over drawing tab `tab`.
@@ -463,6 +503,18 @@ impl QuickProfilePalette {
                 if let Some(p) = self.profile_mut(tab) {
                     p.clouds.thickness = v.clone();
                     self.thickness = v;
+                }
+            }
+            QuickProfileMsg::Bodies => {
+                if let Some(p) = self.profile_mut(tab) {
+                    p.bodies.on = !p.bodies.on;
+                    self.bodies_on = p.bodies.on;
+                }
+            }
+            QuickProfileMsg::BodiesCut { profile, job, cut } => {
+                if let Some(p) = self.profiles.iter_mut().find(|p| p.id == profile && p.bodies.job == job) {
+                    p.bodies.state = BodyState::Done(cut.0);
+                    p.bodies.stop = None;
                 }
             }
             QuickProfileMsg::CloudsCut { profile, job, cut } => {
@@ -533,6 +585,10 @@ pub enum QuickProfileMsg {
     Thickness(String),
     /// Cut `job` of the clouds of profile `profile` has ended.
     CloudsCut { profile: u32, job: u64, cut: CutDone },
+    /// Tick the IFC objects (and 3D bodies) on or off.
+    Bodies,
+    /// Cut `job` of the bodies of profile `profile` has ended.
+    BodiesCut { profile: u32, job: u64, cut: BodiesDone },
 }
 
 fn msg(m: QuickProfileMsg) -> Message {
@@ -585,6 +641,12 @@ pub fn view<'a>(palette: &'a QuickProfilePalette, tab: u64, width: f32, chrome: 
     if profile.clouds.on {
         clouds = clouds.push(Space::new().width(Fill)).push(text(crate::tr!("quick-profile", "thickness")).size(12)).push(text_input("", &profile.clouds.thickness).on_input(|v| msg(QuickProfileMsg::Thickness(v))).padding([2, 6]).size(12).width(70));
     }
+    // The IFC objects: a tick box; 3D solids are cut with them.
+    let bodies = kit::tooltip(
+        kit::form::check(crate::tr!("quick-profile", "ifc-objects"), profile.bodies.on, Some(msg(QuickProfileMsg::Bodies))),
+        crate::tr!("quick-profile", "ifc-objects-tip"),
+        kit::TipPosition::Top,
+    );
     let grades = row![
         text(crate::tr!("quick-profile", "grades-as")).size(12).width(Fill),
         kit::text_button("%", Some(msg(QuickProfileMsg::GradeStyle(GradeStyle::Percent))), percent),
@@ -604,11 +666,12 @@ pub fn view<'a>(palette: &'a QuickProfilePalette, tab: u64, width: f32, chrome: 
                 field(crate::tr!("quick-profile", "exaggeration"), &profile.view.exaggeration, QuickProfileMsg::Exaggeration),
                 field(crate::tr!("quick-profile", "min-length"), &palette.min_length, QuickProfileMsg::MinLength),
                 clouds,
+                bodies,
             ]
             .spacing(4),
         );
     }
-    if let Some(status) = cloud_status(profile) {
+    for status in [cloud_status(profile), body_status(profile)].into_iter().flatten() {
         settings = settings.push(text(status).size(11));
     }
 
@@ -998,7 +1061,7 @@ fn z_range(profile: &Profile) -> Option<(f64, f64)> {
     let section = &profile.section;
     let shown = section.surfaces.iter().filter(|s| !profile.hidden.contains(&s.handle.value()));
     let clouds = profile.clouds.shown().and_then(|cut| cut.z).into_iter().flat_map(|(lo, hi)| [lo, hi]);
-    let zs = shown.flat_map(|s| s.runs.iter().flatten().map(|p| p[1])).chain(section.crossings.iter().filter_map(|c| c.elevation)).chain(clouds);
+    let zs = shown.flat_map(|s| s.runs.iter().flatten().map(|p| p[1])).chain(section.crossings.iter().filter_map(|c| c.elevation)).chain(clouds).chain(bodies::body_z(profile));
     zs.fold(None, |r: Option<(f64, f64)>, z| Some(r.map_or((z, z), |(lo, hi)| (lo.min(z), hi.max(z)))))
 }
 
@@ -1264,17 +1327,24 @@ pub fn print_page(palette: &QuickProfilePalette, profile: &Profile, paper: Paper
         let said = format!("{} {} {}  {status}", crate::tr!("quick-profile", "point-clouds"), crate::tr!("quick-profile", "thickness").to_lowercase(), profile.clouds.thickness.trim());
         marks.push(Mark::Text { at: [x + 20.0, y], text: said, size: 9.0, color: black, align: Align::Left });
     }
+    // The IFC objects: a short line, and what was cut.
+    if let Some(status) = body_status(profile).filter(|_| profile.bodies.shown().is_some()) {
+        let y = m + 36.0;
+        marks.push(Mark::Line { points: vec![[m, y], [m + 16.0, y]], color: black, width: 1.2 });
+        marks.push(Mark::Text { at: [m + 20.0, y], text: format!("{}  {status}", crate::tr!("quick-profile", "ifc-objects")), size: 9.0, color: black, align: Align::Left });
+    }
     // The measurements under the chart, as many as fit in a fifth of the page.
     let lines: Vec<String> = profile.measures.iter().map(|ms| measure_text(profile, ms)).collect();
     let shown = lines.len().min(((h / 5.0) / 11.0) as usize);
     let below = if shown > 0 { 8.0 + 11.0 * shown as f32 } else { 0.0 };
-    let top = m + 36.0;
+    let top = m + if profile.bodies.shown().is_some() { 48.0 } else { 36.0 };
     let chart = iced::Size::new(w - 2.0 * m, (h - top - m - below).max(40.0));
     let mut shown_profile = profile.clone();
     shown_profile.cursor = None;
     shown_profile.first = None;
     if let Some(f) = page_frame(profile, chart) {
         marks.extend(cloud_marks(profile, &f, chart, 1.0).into_iter().map(|mk| mk.moved([m, top])));
+        marks.extend(body_marks(profile, &f, chart, black, 8.0).into_iter().map(|mk| mk.moved([m, top])));
         marks.extend(chart_marks(palette, &shown_profile, &f, chart, black, None).into_iter().map(|mk| mk.moved([m, top])));
     }
     for (k, text) in lines.into_iter().take(shown).enumerate() {
@@ -1404,6 +1474,7 @@ impl canvas::Program<Message> for Chart<'_> {
             }
             layers.push(state.clouds.draw(renderer, size, |frame| paint(frame, &cloud_marks(self.profile, &f, size, 2.0))));
         }
+        paint(&mut frame, &body_marks(self.profile, &f, size, ink, 10.0));
         paint(&mut frame, &chart_marks(self.palette, self.profile, &f, size, ink, hover));
         layers.push(frame.into_geometry());
         layers

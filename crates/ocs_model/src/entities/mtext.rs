@@ -5,7 +5,7 @@ use crate::entities::common::{
     ro_prop as ro, square_grip, triangle_grip,
 };
 use crate::entities::text_support::{
-    clamp_mtext_column_count, layout_mtext, resolve_text_style, GlyphBox, MTextColumns,
+    clamp_mtext_column_count, layout_mtext, resolve_mtext_style, GlyphBox, MTextColumns,
     MTextRenderOpts, MTextVAnchor,
 };
 use crate::entities::traits::{Grippable, PropertyEditable, RenderConvertible, Transformable};
@@ -157,7 +157,7 @@ pub fn layout_of(
     document: &document::Document,
     want_glyph_boxes: bool,
 ) -> crate::entities::text_support::MTextLayout {
-    let resolved_style = resolve_text_style(&t.style, document);
+    let resolved_style = resolve_mtext_style(&t.style, document);
     let attach_h_anchor: f32 = match t.attachment_point {
         AttachmentPoint::TopCenter
         | AttachmentPoint::MiddleCenter
@@ -178,11 +178,7 @@ pub fn layout_of(
         | AttachmentPoint::BottomCenter
         | AttachmentPoint::BottomRight => MTextVAnchor::Bottom,
     };
-    let rotation = if resolved_style.is_upside_down {
-        t.rotation as f32 + std::f32::consts::PI
-    } else {
-        t.rotation as f32
-    };
+    let rotation = t.rotation as f32;
     // A field shows its stored value: fields update on their evaluation
     // events (open, save, plot, regen, UPDATEFIELD), never on a redraw.
     let display = display_text(t, document);
@@ -216,7 +212,7 @@ pub fn layout_of(
 }
 
 fn to_render(t: &MText, document: &document::Document) -> RenderEntity {
-    let resolved_style = resolve_text_style(&t.style, document);
+    let resolved_style = resolve_mtext_style(&t.style, document);
     let attach_h_anchor: f32 = match t.attachment_point {
         AttachmentPoint::TopCenter
         | AttachmentPoint::MiddleCenter
@@ -237,11 +233,7 @@ fn to_render(t: &MText, document: &document::Document) -> RenderEntity {
         | AttachmentPoint::BottomCenter
         | AttachmentPoint::BottomRight => MTextVAnchor::Bottom,
     };
-    let rotation = if resolved_style.is_upside_down {
-        t.rotation as f32 + std::f32::consts::PI
-    } else {
-        t.rotation as f32
-    };
+    let rotation = t.rotation as f32;
     // A field shows its stored value: fields update on their evaluation
     // events (open, save, plot, regen, UPDATEFIELD), never on a redraw.
     let display = display_text(t, document);
@@ -1047,5 +1039,29 @@ mod column_gutter_tests {
         t.rectangle_width = 3.0;
         apply_geom_prop(&mut t, "columns", "Static");
         assert!((t.column_data.gutter - 0.25).abs() < 1e-9, "{}", t.column_data.gutter);
+    }
+}
+
+#[cfg(test)]
+mod turned_style_tests {
+    use super::*;
+
+    /// A style's Backward and Upside down settings leave an MTEXT as it is:
+    /// its letters stay inside its box (#5661).
+    #[test]
+    fn a_backward_upside_down_style_leaves_an_mtext_in_its_box() {
+        let mut document = document::Document::new();
+        let mut t = MText::with_value("sghl", document::types::Vector3::ZERO);
+        t.height = 2.5;
+        t.rectangle_width = 50.0;
+        t.rotation = 0.3;
+        let plain = layout_of(&t, &document, false);
+        for style in document.text_styles.iter_mut() {
+            style.set_backward(true);
+            style.set_upside_down(true);
+        }
+        let turned = layout_of(&t, &document, false);
+        assert_eq!(turned.local_bounds, plain.local_bounds);
+        assert!(turned.local_bounds[2] > turned.local_bounds[0].max(0.0));
     }
 }

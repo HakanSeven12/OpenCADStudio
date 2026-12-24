@@ -105,7 +105,7 @@ fn field_run_corner_groups(
     ref_origin: [f64; 2],
 ) -> Option<Vec<[[f64; 2]; 4]>> {
     use crate::entities::text_support::{
-        mtext_visible_count, resolve_dxf_special_chars, resolve_text_style, text_char_cells,
+        mtext_visible_count, resolve_dxf_special_chars, text_char_cells,
         GlyphBox,
     };
     let handle = entity.common().handle;
@@ -150,18 +150,13 @@ fn field_run_corner_groups(
         EntityType::MText(m) => {
             let spans = document::fields::field_spans(document, handle, &m.value)?;
             let cells = crate::entities::mtext::glyph_boxes(m, document);
-            let flip = if resolve_text_style(&m.style, document).is_upside_down {
-                std::f64::consts::PI
-            } else {
-                0.0
-            };
             from_cells(
                 &mut lines,
                 &cells,
                 &m.value,
                 &spans,
                 [m.insertion_point.x, m.insertion_point.y],
-                m.rotation + flip,
+                m.rotation,
             )?;
         }
         // A multi-line attribute is laid out like MTEXT.

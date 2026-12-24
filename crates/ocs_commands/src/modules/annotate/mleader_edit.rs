@@ -1089,6 +1089,28 @@ mod pick_tests {
         assert!(mleader_pick_distance(&ml, on_the_landing) > 2.0);
         assert!(mleader_pick_distance(&ml, on_the_way_to_its_end) < 1e-9);
     }
+
+    /// The leaders of a label in an elevation are told apart by how high they
+    /// are, which is not seen from above.
+    #[test]
+    fn a_leader_of_an_elevation_is_picked_in_its_plane() {
+        use crate::entities::transform::WorkingPlane;
+        let arrow = |up: f64| Vector3::new(-30.0, up, 0.0);
+        let mut ml = MultiLeader::with_text("NOTE", Vector3::ZERO, vec![arrow(10.0)]);
+        ml.context.leader_roots[0].create_line(vec![arrow(40.0)]);
+        let elevation = WorkingPlane::new(DVec3::ZERO, DVec3::X, DVec3::Z);
+        let placed = elevation.place_entity(EntityType::MultiLeader(Box::new(ml)));
+        let EntityType::MultiLeader(ml) = placed else {
+            panic!("still a label");
+        };
+        let higher = Vector3::new(-30.0, 0.0, 40.0);
+        assert_eq!(MLeaderEditCommand::leader_at(&ml, higher), Some((0, 1)));
+        assert!(mleader_pick_distance(&ml, higher) < 1e-9);
+        let below = Vector3::new(-15.0, 0.0, -20.0);
+        assert!(mleader_pick_distance(&ml, below) > 10.0);
+        let in_front = Vector3::new(-30.0, -500.0, 40.0);
+        assert!((mleader_pick_distance(&ml, in_front) - 500.0).abs() < 1e-9);
+    }
 }
 
 #[cfg(test)]

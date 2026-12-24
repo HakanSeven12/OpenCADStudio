@@ -112,10 +112,10 @@ fn asked(app: &OpenCADStudio, ml: &MultiLeader) -> [Vector3; 2] {
     place(&ml)
 }
 
-#[test]
-fn an_edited_label_is_stored_where_its_landing_asks() {
-    type Edit = fn(&mut OpenCADStudio, Handle);
-    let edits: [(&str, Edit); 7] = [
+type Edit = fn(&mut OpenCADStudio, Handle);
+
+fn edits() -> [(&'static str, Edit); 7] {
+    [
         ("height", |app, label| {
             type_property(app, label, "text_height", "5")
         }),
@@ -129,8 +129,12 @@ fn an_edited_label_is_stored_where_its_landing_asks() {
         ("find and replace", replace_text),
         ("editor", type_a_line),
         ("width", drag_the_width),
-    ];
-    for (name, edit) in edits {
+    ]
+}
+
+#[test]
+fn an_edited_label_is_stored_where_its_landing_asks() {
+    for (name, edit) in edits() {
         let mut app = OpenCADStudio::new_for_test();
         let _ = app.automation_op(r#"{"op":"new"}"#);
         let mut note = label(
@@ -179,6 +183,79 @@ fn a_new_label_is_stored_where_its_landing_asks() {
         assert_eq!(made.context.text_string, "NOTE");
         assert!(!made.context.word_break, "its long words run over");
         assert_eq!(place(made), asked(&app, made));
+    }
+}
+
+/// A drawing whose UCS `turns` stood up, with a label made in it whose leader goes
+/// from the origin to `end`.
+fn an_elevation(turns: &[&str], end: DVec3) -> (OpenCADStudio, Handle) {
+    let mut app = OpenCADStudio::new_for_test();
+    let _ = app.automation_op(r#"{"op":"new"}"#);
+    for turn in turns {
+        let _ = app.run_command_line(turn);
+    }
+    let _ = app.run_command_line("MLEADER");
+    let _ = app.feed_command(StepInput::Text("T".into()));
+    let _ = app.feed_command(StepInput::Text("NOTE NOTE NOTE".into()));
+    let _ = app.feed_command(StepInput::Point(DVec3::ZERO));
+    let _ = app.feed_command(StepInput::Point(end));
+    let handle = labels(&app).remove(0).common.handle;
+    (app, handle)
+}
+
+/// A style that puts a block in the place of its text leaves it in its plane,
+/// whatever the file it came from held for the normal of a block.
+#[test]
+fn a_label_of_an_elevation_takes_a_block_in_its_plane() {
+    use crate::scene::annotative::apply_mleader_style_to_object;
+    use document::objects::{LeaderContentType, MultiLeaderStyle};
+    let (mut app, handle) = an_elevation(&["UCS X 90"], DVec3::new(-10.0, 0.0, 10.0));
+    let document = &mut app.tabs[app.active_tab].scene.session.document;
+    let mut style = MultiLeaderStyle::new("TAGS");
+    style.content_type = LeaderContentType::Block;
+    style.block_content_handle = document.block_records.iter().map(|b| b.handle).next();
+    if let Some(EntityType::MultiLeader(ml)) = document.get_entity_mut(handle) {
+        ml.context.block_content_normal = Vector3::new(0.0, 0.0, 1.0);
+    }
+    assert!(apply_mleader_style_to_object(document, handle, &style));
+    let context = labels(&app).remove(0).context;
+    assert!(context.has_block_contents);
+    let front = Vector3::new(0.0, -1.0, 0.0);
+    assert!((context.block_content_normal - front).length() < 1e-9);
+}
+
+/// One made in an elevation stands there, and every edit leaves it there.
+#[test]
+fn a_label_of_an_elevation_is_edited_in_its_plane() {
+    for (name, edit) in edits() {
+        let (mut app, handle) = an_elevation(&["UCS X 90"], DVec3::new(-10.0, 0.0, 10.0));
+        if name == "width" {
+            type_property(&mut app, handle, "text_width", "40");
+        }
+        let before = labels(&app).remove(0);
+        edit(&mut app, handle);
+        let after = labels(&app).remove(0);
+        assert_ne!(place(&after), place(&before), "{name} moves the text");
+        for ml in [&before, &after] {
+            let context = &ml.context;
+            let front = Vector3::new(0.0, -1.0, 0.0);
+            let [at, base] = asked(&app, ml);
+            for (got, want) in [
+                (context.text_normal, front),
+                (context.text_direction, Vector3::new(1.0, 0.0, 0.0)),
+                (context.text_location, at),
+                (context.content_base_point, base),
+            ] {
+                assert!(
+                    (got - want).length() < 1e-9,
+                    "{name}: {got:?} is not {want:?}"
+                );
+            }
+            assert!(at.y.abs() < 1e-9, "{name}: {at:?} is off the plane");
+            // Beside the end of its leader, which is ten up.
+            assert!((base.z - 10.0).abs() < 1e-9, "{name}: {base:?}");
+            assert!((at.z - 10.0).abs() < 20.0, "{name}: {at:?}");
+        }
     }
 }
 

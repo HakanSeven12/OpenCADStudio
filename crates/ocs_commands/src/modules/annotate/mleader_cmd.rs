@@ -1608,6 +1608,37 @@ mod typed_unit_tests {
             command.enable_landing = true;
         }
     }
+
+    /// A label made from a paragraph reads the way the paragraph does, also in a
+    /// turned UCS and in an elevation.
+    #[test]
+    fn a_label_reads_as_the_paragraph_it_is_made_from() {
+        for (x, y) in [
+            (DVec3::X, DVec3::Y),
+            (DVec3::new(0.6, 0.8, 0.0), DVec3::new(-0.8, 0.6, 0.0)),
+            (DVec3::NEG_Y, DVec3::Z),
+        ] {
+            let plane = WorkingPlane::new(DVec3::new(5.0, 7.0, 2.0), x, y);
+            let at = |x, y| plane.to_world(DVec3::new(x, y, 0.0));
+            let mut text = document::entities::MText::with_value("NOTE", v3(at(20.0, 10.0)));
+            text.normal = v3(plane.z);
+            text.rotation = x.y.atan2(x.x);
+            text.dwg_x_direction = Some(v3(x));
+            let mut command = MLeaderCommand::new();
+            command.set_working_plane(plane);
+            command.picked_entity = Some(EntityType::MText(Box::new(text)));
+            let _ = command.on_entity_pick(document::Handle::NULL, DVec3::ZERO);
+            command.verts.push(at(0.0, 0.0));
+            let CmdResult::Edit(DocumentEdit::CommitAndExit(label)) = command.finish() else {
+                panic!("a label");
+            };
+            let EntityType::MultiLeader(ml) = label else {
+                panic!("a label");
+            };
+            let reads = ml.context.text_direction;
+            assert!((reads - v3(x)).length() < 1e-9, "{reads:?} is not {x}");
+        }
+    }
 }
 
 #[cfg(test)]

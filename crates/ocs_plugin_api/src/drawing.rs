@@ -1,6 +1,6 @@
-//! The drawing's objects and layers in types of the plugin contract itself
-//! (API v90, #5337): the ops `drawing.read@1`, `drawing.layers@1` and
-//! `drawing.write@1`.
+//! The drawing's objects, layers and records in types of the plugin contract
+//! itself (API v90, #5337): the ops `drawing.read@1`, `drawing.layers@1`,
+//! `drawing.write@1` and, from v91 on, `drawing.records@1`.
 //!
 //! The codec's own types (`document::EntityType` and what it holds) change
 //! with the file format, and a plugin that exchanges them has to be rebuilt
@@ -33,6 +33,10 @@ pub const OP_DRAWING_READ: &str = "drawing.read@1";
 /// is `{"rev", "layers": [LayerDef], "next": name or null}`, by name.
 pub const OP_DRAWING_LAYERS: &str = "drawing.layers@1";
 
+/// Reads XRecords (API v91). Each item is a [`RecordQuery`] with the caller's
+/// `grant_id`; the answer is a [`RecordPage`].
+pub const OP_DRAWING_RECORDS: &str = "drawing.records@1";
+
 /// Changes the drawing. Each item is a [`DrawingChange`]; the request is
 /// applied whole or not at all, in order, as one undo step. The plugin's
 /// declarations list the capability [`CAP_DRAWING_WRITE`]. An applied item
@@ -44,9 +48,12 @@ pub const CAP_DRAWING_WRITE: &str = "drawing.write@1";
 
 /// Most vertices an answer or a new object carries at once; the rest is read
 /// with [`DrawingQuery::points_from`] and written with
-/// [`DrawingChange::AppendPoints`]. [`read_drawing`] and [`write_drawing`] do
-/// both by themselves.
+/// [`DrawingChange::AppendPoints`], `AppendLoops` or `AppendMesh`.
+/// [`read_drawing`] and [`write_drawing`] do both by themselves.
 pub const MAX_POINTS_AT_ONCE: usize = 500;
+
+/// The same for a mesh, its vertices and faces counted together.
+pub const MAX_MESH_AT_ONCE: usize = 800;
 
 /// A colour: an index of the colour table, `[r, g, b]`, `"bylayer"` or
 /// `"byblock"`.
@@ -63,6 +70,14 @@ pub enum ObjectColor {
 #[serde(untagged)]
 pub enum ObjectLineweight {
     Mm(f64),
+    Named(Inherited),
+}
+
+/// A transparency: 0 to 90 percent, `"bylayer"` or `"byblock"`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum ObjectTransparency {
+    Percent(f64),
     Named(Inherited),
 }
 
@@ -101,6 +116,9 @@ pub struct DrawingObject {
     pub linetype_scale: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lineweight: Option<ObjectLineweight>,
+    /// API v91.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub transparency: Option<ObjectTransparency>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub visible: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -110,8 +128,8 @@ pub struct DrawingObject {
     /// empty list takes the application's data away.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub xdata: BTreeMap<String, Vec<DataValue>>,
-    /// Read only: the vertices the object has in all, when the answer
-    /// carries a part of them.
+    /// Read only: the vertices the object has in all (of a mesh its vertices
+    /// and faces), when the answer carries a part of them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub points_total: Option<u32>,
 }
@@ -225,6 +243,10 @@ pub enum Shape {
         style: String,
         #[serde(default = "top_left")]
         anchor: String,
+        /// The filled background (API v91). Left out of a read: there is
+        /// none. Left out of an update: it stays as it is.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mask: Option<TextMask>,
     },
     /// A block reference. A new one gets the attributes its block defines,
     /// with the values given by tag. An update changes the values given and
@@ -241,8 +263,94 @@ pub enum Shape {
         #[serde(default)]
         attributes: Vec<BlockAttribute>,
     },
+    /// A filled area (API v91). A loop is closed by itself and its vertices
+    /// are `[x, y, bulge]`, the bulge optional on a write; a loop inside
+    /// another is an island. `pattern` is `SOLID` or a pattern's name. On a
+    /// write without `lines` the host fills in the lines of the pattern it
+    /// knows by that name; `lines` give a pattern of one's own, at scale 1 and
+    /// angle 0. Coordinates are in the plane's own axes, as a polyline's.
+    ///
+    /// A hatch bounded by an ellipse or a spline is read as `other`, and a
+    /// gradient as `SOLID`; an update keeps the gradient.
+    Hatch {
+        #[serde(deserialize_with = "loops")]
+        loops: Vec<Vec<[f64; 3]>>,
+        #[serde(default = "solid")]
+        pattern: String,
+        #[serde(default)]
+        lines: Vec<PatternLine>,
+        #[serde(default = "one")]
+        scale: f64,
+        #[serde(default)]
+        angle_deg: f64,
+        #[serde(default)]
+        elevation: f64,
+        #[serde(default = "up", skip_serializing_if = "is_up")]
+        normal: [f64; 3],
+    },
+    /// Vertices and the faces between them, each three or more indices from 0
+    /// (API v91). An old polyface mesh is read as one too; its geometry can't
+    /// be written.
+    Mesh {
+        vertices: Vec<[f64; 3]>,
+        faces: Vec<Vec<u32>>,
+    },
+    /// Three or four corners in space, in order round the face (API v91).
+    /// `hidden_edges` is empty or says of each edge, from a corner to the
+    /// next, whether it is left out.
+    Face3d {
+        corners: Vec<[f64; 3]>,
+        #[serde(default)]
+        hidden_edges: Vec<bool>,
+    },
+    /// A filled 2D triangle or quadrilateral, its three or four corners in
+    /// order round it and in one plane (API v91).
+    Solid {
+        corners: Vec<[f64; 3]>,
+        #[serde(default = "up", skip_serializing_if = "is_up")]
+        normal: [f64; 3],
+    },
+    /// A picture (API v91): its lower left corner, and its lower and left
+    /// edge as vectors. `size_px` is read from the file, and ignored on a
+    /// write. The file is given on a create; an update can't change it.
+    Image {
+        file: String,
+        at: [f64; 3],
+        u: [f64; 3],
+        v: [f64; 3],
+        #[serde(default)]
+        size_px: [f64; 2],
+        /// 0 to 100.
+        #[serde(default)]
+        fade: u8,
+        /// Whether the picture's own transparent pixels are left out.
+        #[serde(default)]
+        transparent: bool,
+    },
+    /// A layout's view of the model (API v91), as `width` by `height` of paper
+    /// round `center`. It looks along `direction` (from the target to the eye)
+    /// at `target`, moved by `view_center` in the view's own axes; `view_height`
+    /// is what `height` shows of the model. A new one names its layout in
+    /// `space`.
+    Viewport {
+        center: [f64; 3],
+        width: f64,
+        height: f64,
+        target: [f64; 3],
+        #[serde(default)]
+        view_center: [f64; 2],
+        view_height: f64,
+        #[serde(default)]
+        twist_deg: f64,
+        #[serde(default = "up", skip_serializing_if = "is_up")]
+        direction: [f64; 3],
+        #[serde(default)]
+        locked: bool,
+        #[serde(default = "yes")]
+        on: bool,
+    },
     /// An object this version gives no geometry for: its kind by its DXF
-    /// name, such as `HATCH`. Its properties and extended data can
+    /// name, such as `DIMENSION`. Its properties and extended data can
     /// be read and written, and it can be erased.
     Other {
         #[serde(rename = "type")]
@@ -258,6 +366,116 @@ pub enum Shape {
 pub struct BlockAttribute {
     pub tag: String,
     pub value: String,
+}
+
+/// The filled background of a paragraph text. `color` left out is the
+/// drawing's own background, and `scale` its height over the text's.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TextMask {
+    #[serde(default = "yes")]
+    pub on: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<ObjectColor>,
+    #[serde(default = "mask_scale")]
+    pub scale: f64,
+}
+
+/// One family of parallel lines of a hatch pattern: a line through `base`,
+/// repeated by `offset`. `dashes` are lengths drawn (above zero), left out
+/// (below zero) and dots (zero); empty is a whole line.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PatternLine {
+    #[serde(default)]
+    pub angle_deg: f64,
+    #[serde(default)]
+    pub base: [f64; 2],
+    pub offset: [f64; 2],
+    #[serde(default)]
+    pub dashes: Vec<f64>,
+}
+
+/// An XRecord: typed values under a name, in a dictionary of the drawing.
+/// It draws nothing and is saved with the drawing (API v91).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DataRecord {
+    /// The dictionaries from the drawing's root to the record's own, such as
+    /// `["MY_APP"]`. A write makes the ones that are missing.
+    pub path: Vec<String>,
+    pub name: String,
+    pub entries: Vec<RecordEntry>,
+    /// Read only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub handle: Option<String>,
+    /// Read only: the entries the record has in all, when the answer carries
+    /// a part of them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub entries_total: Option<u32>,
+}
+
+/// One value of a record with its group code, such as
+/// `{"code": 1, "type": "text", "value": "a"}`. The code says what kind of
+/// value a drawing file stores: 1 to 9 and 300 to 309 text, 10 to 37 a point,
+/// 38 to 59 and 140 to 149 a real, 60 to 79 and 170 to 179 `int16`, 90 to 99
+/// `int32`, 160 to 169 `int64`, 280 to 289 `byte`, 290 to 299 `bool`, 310 to
+/// 319 `bytes`, 330 to 369 a handle. A write whose value is of another kind
+/// is refused. 5 and 105 are not free.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RecordEntry {
+    pub code: i32,
+    #[serde(flatten)]
+    pub value: RecordValue,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", content = "value", rename_all = "snake_case")]
+pub enum RecordValue {
+    Text(String),
+    Real(f64),
+    Int16(i16),
+    Int32(i32),
+    Int64(i64),
+    Byte(u8),
+    Bool(bool),
+    /// Hexadecimal.
+    Handle(String),
+    Point([f64; 3]),
+    /// At most 255 in one entry; longer data goes in several.
+    Bytes(Vec<u8>),
+}
+
+/// Which records to read (API v91).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RecordQuery {
+    /// The dictionary, as [`DataRecord::path`]. One the drawing lacks has no
+    /// records.
+    pub path: Vec<String>,
+    /// These records only; the ones the drawing lacks are left out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub names: Option<Vec<String>>,
+    /// Answer the names and handles alone.
+    pub list_only: bool,
+    /// The page after this name: the `next` of the page before.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub after: Option<String>,
+    /// The first entry to answer, for a record with more than one answer
+    /// carries.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub entries_from: Option<u32>,
+}
+
+/// One page of records, by name.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RecordPage {
+    /// The drawing's revision.
+    pub rev: u64,
+    pub records: Vec<DataRecord>,
+    /// The dictionaries in this one, on the first page.
+    pub dictionaries: Vec<String>,
+    /// What to give as `after` for the next page; `None` after the last.
+    pub next: Option<String>,
 }
 
 /// One value of extended data, such as `{"type": "real", "value": 3.5}`.
@@ -369,6 +587,22 @@ pub enum DrawingChange {
     /// More vertices at the end of a polyline (two to five numbers each) or
     /// a 3D polyline (three each).
     AppendPoints { handle: String, points: Vec<Vec<f64>> },
+    /// More of a hatch (API v91): the first loop goes on with the hatch's
+    /// last one, and is empty when that one is whole; the others are new.
+    AppendLoops {
+        handle: String,
+        #[serde(deserialize_with = "loops")]
+        loops: Vec<Vec<[f64; 3]>>,
+    },
+    /// More vertices and faces of a mesh (API v91); a face counts all the
+    /// vertices of the mesh, those given here too.
+    AppendMesh { handle: String, vertices: Vec<[f64; 3]>, faces: Vec<Vec<u32>> },
+    /// Writes a record, over the one of its name (API v91).
+    Record(DataRecord),
+    /// More entries at the end of a record (API v91).
+    AppendRecord(DataRecord),
+    /// Takes a record away (API v91).
+    EraseRecord { path: Vec<String>, name: String },
     /// The object with this handle.
     Erase(String),
     Layer(LayerDef),
@@ -389,6 +623,15 @@ fn full_turn() -> f64 {
 fn one() -> f64 {
     1.0
 }
+fn yes() -> bool {
+    true
+}
+fn mask_scale() -> f64 {
+    1.5
+}
+fn solid() -> String {
+    "SOLID".to_owned()
+}
 fn standard() -> String {
     "Standard".to_owned()
 }
@@ -408,6 +651,15 @@ fn vertices<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Vec<[f64; 5]>, 
             })
         })
         .collect()
+}
+
+fn loops<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Vec<Vec<[f64; 3]>>, D::Error> {
+    let vertex = |numbers: &Vec<f64>| match numbers[..] {
+        [x, y] => Ok([x, y, 0.0]),
+        [x, y, bulge] => Ok([x, y, bulge]),
+        _ => Err(serde::de::Error::custom("a loop's vertex is [x, y, bulge]")),
+    };
+    Vec::<Vec<Vec<f64>>>::deserialize(from)?.iter().map(|l| l.iter().map(vertex).collect()).collect()
 }
 
 /// A polyline vertex from two to five numbers.
@@ -434,32 +686,114 @@ impl Shape {
             Shape::Text { .. } => "text",
             Shape::Mtext { .. } => "mtext",
             Shape::BlockRef { .. } => "block_ref",
+            Shape::Hatch { .. } => "hatch",
+            Shape::Mesh { .. } => "mesh",
+            Shape::Face3d { .. } => "face3d",
+            Shape::Solid { .. } => "solid",
+            Shape::Image { .. } => "image",
+            Shape::Viewport { .. } => "viewport",
             Shape::Other { type_name } => type_name,
             Shape::Unknown => "unknown",
         }
     }
 
-    /// The vertices of a polyline or 3D polyline.
+    /// The vertices of a polyline, a 3D polyline or a hatch, and the vertices
+    /// and faces of a mesh.
     pub fn point_count(&self) -> Option<usize> {
         match self {
             Shape::Polyline { vertices, .. } => Some(vertices.len()),
             Shape::Polyline3D { points, .. } => Some(points.len()),
+            Shape::Hatch { loops, .. } => Some(loops.iter().map(Vec::len).sum()),
+            Shape::Mesh { vertices, faces } => Some(vertices.len() + faces.len()),
             _ => None,
         }
     }
 
-    /// Keeps the first `count` vertices and gives the others, as
-    /// [`DrawingChange::AppendPoints`] takes them.
-    pub fn split_points(&mut self, count: usize) -> Vec<Vec<f64>> {
+    /// How much of [`Self::point_count`] goes in one answer or request.
+    pub fn points_at_once(&self) -> usize {
         match self {
-            Shape::Polyline { vertices, .. } if vertices.len() > count => {
-                vertices.split_off(count).iter().map(|v| v.to_vec()).collect()
+            Shape::Mesh { .. } => MAX_MESH_AT_ONCE,
+            _ => MAX_POINTS_AT_ONCE,
+        }
+    }
+
+    /// Keeps what [`Self::point_count`] counts from `from` on, `count` of it.
+    /// The first loop left of a hatch then goes on with the loop before it,
+    /// as in [`DrawingChange::AppendLoops`].
+    pub fn keep_points(&mut self, from: usize, count: usize) {
+        fn keep<T>(list: &mut Vec<T>, from: usize, count: usize) {
+            list.truncate(from.saturating_add(count));
+            list.drain(..from.min(list.len()));
+        }
+        match self {
+            Shape::Polyline { vertices, .. } => keep(vertices, from, count),
+            Shape::Polyline3D { points, .. } => keep(points, from, count),
+            Shape::Mesh { vertices, faces } => {
+                let first = from.saturating_sub(vertices.len());
+                let left = count.saturating_sub(vertices.len().saturating_sub(from));
+                keep(faces, first, left);
+                keep(vertices, from, count);
             }
-            Shape::Polyline3D { points, .. } if points.len() > count => {
-                points.split_off(count).iter().map(|p| p.to_vec()).collect()
+            Shape::Hatch { loops, .. } => {
+                let (mut skip, mut left) = (from, count);
+                let mut kept: Vec<Vec<[f64; 3]>> = Vec::new();
+                for mut one in std::mem::take(loops) {
+                    if skip >= one.len() {
+                        skip -= one.len();
+                        continue;
+                    }
+                    if left == 0 {
+                        break;
+                    }
+                    if kept.is_empty() && from > 0 && skip == 0 {
+                        // A new loop: the one before it is whole.
+                        kept.push(Vec::new());
+                    }
+                    keep(&mut one, skip, left);
+                    (skip, left) = (0, left - one.len());
+                    kept.push(one);
+                }
+                *loops = kept;
+            }
+            _ => {}
+        }
+    }
+
+    /// Keeps what goes in one request and gives the rest as changes to the
+    /// object `handle`. A mesh's vertices may come in another order for it.
+    pub fn split(&mut self, handle: &str) -> Result<Vec<DrawingChange>, String> {
+        let handle = || handle.to_owned();
+        let at_once = self.points_at_once();
+        if self.point_count().is_none_or(|count| count <= at_once) {
+            return Ok(Vec::new());
+        }
+        Ok(match self {
+            Shape::Polyline { vertices, .. } => {
+                let rest: Vec<Vec<f64>> = vertices.split_off(at_once).iter().map(|v| v.to_vec()).collect();
+                rest.chunks(at_once)
+                    .map(|points| DrawingChange::AppendPoints { handle: handle(), points: points.to_vec() })
+                    .collect()
+            }
+            Shape::Polyline3D { points, .. } => {
+                let rest: Vec<Vec<f64>> = points.split_off(at_once).iter().map(|p| p.to_vec()).collect();
+                rest.chunks(at_once)
+                    .map(|points| DrawingChange::AppendPoints { handle: handle(), points: points.to_vec() })
+                    .collect()
+            }
+            Shape::Hatch { loops, .. } => {
+                let mut parts = split_loops(std::mem::take(loops), at_once).into_iter();
+                *loops = parts.next().unwrap_or_default();
+                parts.map(|loops| DrawingChange::AppendLoops { handle: handle(), loops }).collect()
+            }
+            Shape::Mesh { vertices, faces } => {
+                let mut parts = split_mesh(vertices, faces, at_once)?.into_iter();
+                (*vertices, *faces) = parts.next().unwrap_or_default();
+                parts
+                    .map(|(vertices, faces)| DrawingChange::AppendMesh { handle: handle(), vertices, faces })
+                    .collect()
             }
             _ => Vec::new(),
-        }
+        })
     }
 
     fn append(&mut self, more: Shape) {
@@ -470,13 +804,89 @@ impl Shape {
             (Shape::Polyline3D { points, .. }, Shape::Polyline3D { points: more, .. }) => {
                 points.extend(more)
             }
+            (Shape::Hatch { loops, .. }, Shape::Hatch { loops: more, .. }) => append_loops(loops, more),
+            (Shape::Mesh { vertices, faces }, Shape::Mesh { vertices: more, faces: more_faces }) => {
+                vertices.extend(more);
+                faces.extend(more_faces);
+            }
             _ => {}
         }
     }
 }
 
-/// Reads one page of objects, whole: the vertices of a long polyline are
-/// fetched to the end. `grant` is the plugin's read grant for the drawing,
+/// Puts `more` after `loops` as [`DrawingChange::AppendLoops`] says.
+fn append_loops(loops: &mut Vec<Vec<[f64; 3]>>, more: Vec<Vec<[f64; 3]>>) {
+    let mut more = more.into_iter();
+    if let (Some(last), Some(rest)) = (loops.last_mut(), more.next()) {
+        last.extend(rest);
+    }
+    loops.extend(more);
+}
+
+/// Loops in parts of `at_once` vertices, the first of every part but the first
+/// going on with the last of the part before. A loop is cut after three
+/// vertices or more, so that each part leaves a hatch that can be drawn.
+fn split_loops(loops: Vec<Vec<[f64; 3]>>, at_once: usize) -> Vec<Vec<Vec<[f64; 3]>>> {
+    let mut parts: Vec<Vec<Vec<[f64; 3]>>> = vec![Vec::new()];
+    let mut used = 0;
+    for mut one in loops {
+        if one.len() > at_once - used && at_once - used < 3 {
+            parts.push(vec![Vec::new()]);
+            used = 0;
+        }
+        loop {
+            let rest = one.split_off(one.len().min(at_once - used));
+            used += one.len();
+            parts.last_mut().expect("one part at least").push(one);
+            if rest.is_empty() {
+                break;
+            }
+            parts.push(Vec::new());
+            (one, used) = (rest, 0);
+        }
+    }
+    parts
+}
+
+/// The vertices and faces of a part of a mesh.
+type MeshPart = (Vec<[f64; 3]>, Vec<Vec<u32>>);
+
+/// A mesh in parts of `at_once` vertices and faces. Each part brings the
+/// vertices its faces need, so the mesh is whole after every one.
+fn split_mesh(vertices: &[[f64; 3]], faces: &[Vec<u32>], at_once: usize) -> Result<Vec<MeshPart>, String> {
+    let mut place: Vec<Option<u32>> = vec![None; vertices.len()];
+    let mut count = 0u32;
+    let mut parts: Vec<MeshPart> = vec![Default::default()];
+    let room = |parts: &mut Vec<MeshPart>, need: usize| {
+        let (vertices, faces) = parts.last().expect("one part at least");
+        if vertices.len() + faces.len() + need > at_once && !vertices.is_empty() {
+            parts.push(Default::default());
+        }
+    };
+    for face in faces {
+        room(&mut parts, face.len() + 1);
+        let part = parts.last_mut().expect("one part at least");
+        let mut own = Vec::with_capacity(face.len());
+        for index in face {
+            let at = *index as usize;
+            let vertex = vertices.get(at).ok_or_else(|| format!("a face names vertex {index}, and there are {}", vertices.len()))?;
+            own.push(*place[at].get_or_insert_with(|| {
+                part.0.push(*vertex);
+                count += 1;
+                count - 1
+            }));
+        }
+        part.1.push(own);
+    }
+    for (vertex, _) in vertices.iter().zip(&place).filter(|(_, place)| place.is_none()) {
+        room(&mut parts, 1);
+        parts.last_mut().expect("one part at least").0.push(*vertex);
+    }
+    Ok(parts)
+}
+
+/// Reads one page of objects, whole: the vertices of a long polyline, hatch
+/// or mesh are fetched to the end. `grant` is the plugin's read grant for the drawing,
 /// acquired here when there is none.
 pub fn read_drawing(
     host: &mut dyn HostApi,
@@ -522,8 +932,17 @@ fn read_page(
     grant: &mut Option<ReadGrant>,
     query: &DrawingQuery,
 ) -> Result<DrawingPage, String> {
+    ask(host, grant, OP_DRAWING_READ, query)
+}
+
+fn ask<T: serde::de::DeserializeOwned>(
+    host: &mut dyn HostApi,
+    grant: &mut Option<ReadGrant>,
+    op_id: &str,
+    query: &impl Serialize,
+) -> Result<T, String> {
     let args = serde_json::to_string(query).map_err(|e| e.to_string())?;
-    let answer = host.read_with_grant(grant, &OpRequest::new(1, OP_DRAWING_READ, 1, args))?;
+    let answer = host.read_with_grant(grant, &OpRequest::new(1, op_id, 1, args))?;
     match answer.results.first().map(|result| &result.outcome) {
         Some(OpItemOutcome::Applied { summary_json }) => {
             serde_json::from_str(summary_json).map_err(|e| format!("the host's answer: {e}"))
@@ -532,11 +951,54 @@ fn read_page(
     }
 }
 
+/// Reads the records a query names, to the end: every page, and a record with
+/// more entries than one answer carries whole (API v91). `grant` as for
+/// [`read_drawing`].
+pub fn read_records(
+    host: &mut dyn HostApi,
+    grant: &mut Option<ReadGrant>,
+    query: &RecordQuery,
+) -> Result<RecordPage, String> {
+    let changed = || "the drawing changed while its records were read".to_owned();
+    let mut whole: Option<RecordPage> = None;
+    let mut query = query.clone();
+    loop {
+        let mut page: RecordPage = ask(host, grant, OP_DRAWING_RECORDS, &query)?;
+        let rev = whole.as_ref().map_or(page.rev, |whole| whole.rev);
+        if page.rev != rev {
+            return Err(changed());
+        }
+        for record in &mut page.records {
+            while record.entries_total.is_some_and(|total| record.entries.len() < total as usize) {
+                let rest = RecordQuery {
+                    path: query.path.clone(),
+                    names: Some(vec![record.name.clone()]),
+                    entries_from: Some(record.entries.len() as u32),
+                    ..RecordQuery::default()
+                };
+                let rest: RecordPage = ask(host, grant, OP_DRAWING_RECORDS, &rest)?;
+                let more = rest.records.into_iter().next();
+                let more = more.filter(|more| rest.rev == rev && !more.entries.is_empty());
+                record.entries.extend(more.ok_or_else(changed)?.entries);
+            }
+            record.entries_total = None;
+        }
+        query.after = page.next.take();
+        match &mut whole {
+            Some(whole) => whole.records.append(&mut page.records),
+            None => whole = Some(page),
+        }
+        if query.after.is_none() {
+            return Ok(whole.unwrap_or_default());
+        }
+    }
+}
+
 /// Applies `changes` in order as one undo step named `label` and answers the
-/// handle of each: of the object, or of the layer.
+/// handle of each: of the object, the layer or the record.
 ///
 /// What one request does not hold (256 changes, 256 KiB, 500 vertices of one
-/// object) goes in several, inside one undo group. Each request is applied
+/// object, 64 KiB of one record) goes in several, inside one undo group. Each request is applied
 /// whole or not at all; when a later one is refused, the ones before it stay
 /// and the error says so. One UNDO takes them back.
 pub fn write_drawing(
@@ -555,7 +1017,10 @@ pub fn write_drawing(
             let mut items = Vec::with_capacity(batch.len());
             for (change, _) in &batch {
                 let mut change = change.clone();
-                if let DrawingChange::AppendPoints { handle, .. } = &mut change {
+                if let DrawingChange::AppendPoints { handle, .. }
+                | DrawingChange::AppendLoops { handle, .. }
+                | DrawingChange::AppendMesh { handle, .. } = &mut change
+                {
                     if handle.is_empty() {
                         // The rest of the object the change before it made.
                         *handle = handles
@@ -613,42 +1078,72 @@ fn batches(changes: Vec<DrawingChange>) -> Result<Vec<Batch>, String> {
     const ROOM: usize = MAX_OP_REQUEST_BYTES - 16 * 1024;
     let mut batches: Vec<Batch> = vec![Vec::new()];
     let mut size = 0;
-    for mut change in changes {
-        let (rest, handle) = match &mut change {
-            DrawingChange::Create(object) => (split(object), String::new()),
-            DrawingChange::Update(object) => {
-                (split(object), object.handle.clone().unwrap_or_default())
-            }
-            DrawingChange::AppendPoints { handle, points } => {
-                let at = MAX_POINTS_AT_ONCE.min(points.len());
-                (points.split_off(at), handle.clone())
-            }
-            _ => (Vec::new(), String::new()),
-        };
+    let mut put = |change: DrawingChange, counts: bool, alone: bool| -> Result<(), String> {
         let bytes = serde_json::to_vec(&change).map_err(|e| e.to_string())?.len() + 64;
         let batch = batches.last().expect("one batch at least");
-        if !batch.is_empty() && (batch.len() == MAX_OP_ITEMS || size + bytes > ROOM) {
+        if !batch.is_empty() && (alone || batch.len() == MAX_OP_ITEMS || size + bytes > ROOM) {
             batches.push(Vec::new());
             size = 0;
         }
         size += bytes;
-        batches.last_mut().expect("one batch at least").push((change, true));
-        for points in rest.chunks(MAX_POINTS_AT_ONCE) {
-            let more =
-                DrawingChange::AppendPoints { handle: handle.clone(), points: points.to_vec() };
-            batches.push(vec![(more, false)]);
-        }
-        if !rest.is_empty() {
-            batches.push(Vec::new());
-            size = 0;
+        batches.last_mut().expect("one batch at least").push((change, counts));
+        Ok(())
+    };
+    // Whether the change before was a long one: the next begins a request.
+    let mut after_long = false;
+    for mut change in changes {
+        let long = |object: &mut DrawingObject| {
+            let handle = object.handle.clone().unwrap_or_default();
+            object.shape.as_mut().map_or(Ok(Vec::new()), |shape| shape.split(&handle))
+        };
+        let rest = match &mut change {
+            DrawingChange::Create(object) | DrawingChange::Update(object) => long(object)?,
+            DrawingChange::AppendPoints { handle, points } => {
+                let rest = points.split_off(MAX_POINTS_AT_ONCE.min(points.len()));
+                rest.chunks(MAX_POINTS_AT_ONCE)
+                    .map(|points| DrawingChange::AppendPoints { handle: handle.clone(), points: points.to_vec() })
+                    .collect()
+            }
+            DrawingChange::Record(record) | DrawingChange::AppendRecord(record) => split_record(record)?,
+            _ => Vec::new(),
+        };
+        put(change, true, after_long)?;
+        after_long = !rest.is_empty();
+        for (number, more) in rest.into_iter().enumerate() {
+            // The rest of a new object waits for its handle.
+            put(more, false, number == 0)?;
         }
     }
     batches.retain(|batch| !batch.is_empty());
     Ok(batches)
 }
 
-fn split(object: &mut DrawingObject) -> Vec<Vec<f64>> {
-    object.shape.as_mut().map(|shape| shape.split_points(MAX_POINTS_AT_ONCE)).unwrap_or_default()
+/// Keeps the entries of `record` one item holds and gives the others as items
+/// that go on with it.
+fn split_record(record: &mut DataRecord) -> Result<Vec<DrawingChange>, String> {
+    const ROOM: usize = crate::ops::MAX_OP_JSON_BYTES - 4 * 1024;
+    let mut parts: Vec<Vec<RecordEntry>> = vec![Vec::new()];
+    let mut size = 0;
+    for entry in std::mem::take(&mut record.entries) {
+        let bytes = serde_json::to_vec(&entry).map_err(|e| e.to_string())?.len() + 1;
+        if size + bytes > ROOM && size > 0 {
+            parts.push(Vec::new());
+            size = 0;
+        }
+        size += bytes;
+        parts.last_mut().expect("one part at least").push(entry);
+    }
+    let mut parts = parts.into_iter();
+    record.entries = parts.next().unwrap_or_default();
+    let more = |entries| {
+        DrawingChange::AppendRecord(DataRecord {
+            path: record.path.clone(),
+            name: record.name.clone(),
+            entries,
+            ..DataRecord::default()
+        })
+    };
+    Ok(parts.map(more).collect())
 }
 
 /// The refusal that says why: an item that was only held back by another says
@@ -705,6 +1200,87 @@ mod tests {
     }
 
     #[test]
+    fn a_long_hatch_and_a_long_mesh_come_together_again() {
+        let ring = |n: usize, x: f64| (0..n).map(|y| [x, y as f64, 0.0]).collect::<Vec<_>>();
+        let hatch = |loops| Shape::Hatch {
+            loops,
+            pattern: solid(),
+            lines: vec![],
+            scale: 1.0,
+            angle_deg: 0.0,
+            elevation: 0.0,
+            normal: up(),
+        };
+        let whole = hatch(vec![ring(498, 0.0), ring(4, 1.0), ring(1000, 2.0), ring(3, 3.0)]);
+        let mut first = whole.clone();
+        let rest = first.split("A").unwrap();
+        assert_eq!(first, hatch(vec![ring(498, 0.0)]), "two vertices are no loop");
+        for part in rest {
+            let DrawingChange::AppendLoops { handle, loops } = part else { panic!("loops") };
+            assert_eq!(handle, "A");
+            assert!(loops.iter().map(Vec::len).sum::<usize>() <= MAX_POINTS_AT_ONCE);
+            first.append(hatch(loops));
+        }
+        assert_eq!(first, whole);
+        // As a host answers it, cut anywhere.
+        for at in [1, 498, 500, 502, 1501] {
+            let (mut head, mut tail) = (whole.clone(), whole.clone());
+            head.keep_points(0, at);
+            tail.keep_points(at, usize::MAX);
+            head.append(tail);
+            assert_eq!(head, whole, "{at}");
+        }
+
+        let vertices: Vec<[f64; 3]> = (0..900).map(|n| [n as f64, 0.0, 0.0]).collect();
+        let faces: Vec<Vec<u32>> = (0..890).map(|n| vec![899 - n, 898 - n, 897 - n]).collect();
+        let places = |shape: &Shape| {
+            let Shape::Mesh { vertices, faces } = shape else { panic!("a mesh") };
+            assert!(faces.iter().flatten().all(|index| (*index as usize) < vertices.len()));
+            let at = |index: &u32| vertices[*index as usize];
+            let faces = faces.iter().map(|face| face.iter().map(at).collect::<Vec<_>>()).collect::<Vec<_>>();
+            (vertices.len(), faces)
+        };
+        let whole = Shape::Mesh { vertices, faces };
+        let mut first = whole.clone();
+        for part in first.split("A").unwrap() {
+            places(&first);
+            let DrawingChange::AppendMesh { vertices, faces, .. } = part else { panic!("a mesh") };
+            assert!(vertices.len() + faces.len() <= MAX_MESH_AT_ONCE);
+            first.append(Shape::Mesh { vertices, faces });
+        }
+        assert_eq!(places(&first), places(&whole));
+        for at in [10, 899, 900, 1200] {
+            let (mut head, mut tail) = (whole.clone(), whole.clone());
+            head.keep_points(0, at);
+            tail.keep_points(at, usize::MAX);
+            head.append(tail);
+            assert_eq!(head, whole, "{at}");
+        }
+        let torn = Shape::Mesh { vertices: vec![[0.0; 3]; 900], faces: vec![vec![0, 1, 900]] };
+        assert!(torn.clone().split("A").unwrap_err().contains("900"));
+    }
+
+    #[test]
+    fn a_long_record_goes_in_several_items() {
+        let entry = |n: i32| RecordEntry { code: 300, value: RecordValue::Text(format!("{n:0>1000}")) };
+        let mut record = DataRecord { path: vec!["APP".into()], name: "A".into(), ..DataRecord::default() };
+        record.entries = (0..300).map(entry).collect();
+        let all = record.entries.clone();
+        let batches = batches(vec![DrawingChange::Record(record)]).unwrap();
+        let mut found = Vec::new();
+        for (change, _) in batches.iter().flatten() {
+            assert!(serde_json::to_vec(change).unwrap().len() <= crate::ops::MAX_OP_JSON_BYTES);
+            let (DrawingChange::Record(part) | DrawingChange::AppendRecord(part)) = change else { panic!("a record") };
+            assert_eq!((part.name.as_str(), part.path.len()), ("A", 1));
+            found.extend(part.entries.clone());
+        }
+        assert_eq!(found, all);
+        let text = serde_json::to_string(&RecordEntry { code: 90, value: RecordValue::Int32(7) }).unwrap();
+        assert_eq!(text, r#"{"code":90,"type":"int32","value":7}"#);
+        assert!(serde_json::from_str::<RecordEntry>(&text).is_ok());
+    }
+
+    #[test]
     fn long_objects_and_many_changes_go_in_several_requests() {
         let line = |n: usize| {
             DrawingChange::Create(DrawingObject {
@@ -722,6 +1298,6 @@ mod tests {
         assert_eq!(sizes(vec![line(2); 300]), [(256, 256), (44, 44)]);
         // 1,200 vertices: the object with 500, then 500 and 200 more, before
         // the next change is made.
-        assert_eq!(sizes(vec![line(1200), line(2)]), [(1, 1), (1, 0), (1, 0), (1, 1)]);
+        assert_eq!(sizes(vec![line(1200), line(2)]), [(1, 1), (2, 0), (1, 1)]);
     }
 }

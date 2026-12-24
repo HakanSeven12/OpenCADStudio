@@ -1,24 +1,28 @@
 //! The drawing's objects and layers in the types of the plugin contract
-//! (API v90, #5337): the ops `drawing.read@1`, `drawing.layers@1` and
-//! `drawing.write@1`.
+//! (API v90, #5337): the ops `drawing.read@1`, `drawing.layers@1`,
+//! `drawing.write@1` and `drawing.records@1`.
 //!
 //! This is the one place where the contract's types
 //! ([`ocs_plugin_api::drawing`]) meet the codec's. When the codec changes, the
 //! translation here follows and the JSON form stays.
 
 use document::entities::{
-    Arc, AttachmentPoint, Circle, Ellipse, Insert, Line, LwPolyline, LwVertex, MText, Point,
-    Polyline3D, SmoothSurfaceType, Spline, Text, TextHorizontalAlignment, TextVerticalAlignment,
-    Vertex3DPolyline,
+    Arc, AttachmentPoint, BoundaryEdge, BoundaryPath, Circle, Ellipse, Face3D, Hatch, HatchPattern,
+    HatchPatternLine, HatchPatternType, ImageDisplayFlags, Insert, InvisibleEdgeFlags, Line,
+    LwPolyline, LwVertex, MText, Mesh, MeshFace, Point, Polyline3D, PolylineEdge, RasterImage,
+    SmoothSurfaceType, Solid, Spline, Text, TextHorizontalAlignment, TextVerticalAlignment,
+    Vertex3DPolyline, VertexFlags, Viewport,
 };
 use document::entities::polyline3d::SmoothSurfaceType as Smooth3D;
-use document::types::{Color, LineWeight, Matrix3, Transform, Vector2, Vector3};
+use document::objects::{ObjectType, XRecordEntry, XRecordValue, XRecordValueType};
+use document::types::{Color, LineWeight, Matrix3, Transform, Transparency, Vector2, Vector3};
 use document::xdata::{ExtendedDataRecord, XDataValue};
 use document::{Document, Entity, EntityType, Handle};
 use ocs_plugin_api::drawing::{
-    BlockAttribute, CAP_DRAWING_WRITE, DataValue, DrawingChange, DrawingObject, DrawingPage,
-    DrawingQuery, Inherited, LayerDef, MAX_POINTS_AT_ONCE, ObjectColor, ObjectLineweight, Shape,
-    vertex,
+    BlockAttribute, CAP_DRAWING_WRITE, DataRecord, DataValue, DrawingChange, DrawingObject,
+    DrawingPage, DrawingQuery, Inherited, LayerDef, MAX_MESH_AT_ONCE, MAX_POINTS_AT_ONCE,
+    ObjectColor, ObjectLineweight, ObjectTransparency, PatternLine, RecordEntry, RecordPage,
+    RecordQuery, RecordValue, Shape, TextMask, vertex,
 };
 use ocs_plugin_api::host::{HostApi, LayerConfig, TableOperation};
 use ocs_plugin_api::ops::{
@@ -211,7 +215,7 @@ fn space_block(
 }
 
 /// An object as the contract gives it, small enough for one answer: of a long
-/// polyline the vertices from `from` on, and of anything else that is too
+/// polyline, hatch or mesh the vertices from `from` on, and of anything else that is too
 /// large its kind alone.
 fn object_of(
     document: &Document,
@@ -233,8 +237,9 @@ fn object_of(
         linetype: Some(common.linetype.clone()).filter(|name| !name.is_empty()),
         linetype_scale: Some(common.linetype_scale).filter(|scale| scale.is_finite()),
         lineweight: Some(lineweight_out(common.line_weight)),
+        transparency: Some(transparency_out(common.transparency)),
         visible: Some(!common.invisible),
-        shape: Some(shape_of(entity).unwrap_or_else(other)),
+        shape: Some(shape_of(document, entity).unwrap_or_else(other)),
         xdata: common
             .extended_data
             .records()
@@ -248,17 +253,12 @@ fn object_of(
             .collect(),
         points_total: None,
     };
-    let total = object.shape.as_ref().and_then(Shape::point_count).unwrap_or(0);
-    if total > MAX_POINTS_AT_ONCE || from > 0 {
-        if let Some(shape) = &mut object.shape {
-            match shape {
-                Shape::Polyline { vertices, .. } => drop(vertices.drain(..from.min(total))),
-                Shape::Polyline3D { points, .. } => drop(points.drain(..from.min(total))),
-                _ => {}
-            }
-            shape.split_points(MAX_POINTS_AT_ONCE);
+    if let Some(shape) = &mut object.shape {
+        let (total, at_once) = (shape.point_count().unwrap_or(0), shape.points_at_once());
+        if total > at_once || from > 0 {
+            shape.keep_points(from, at_once);
+            object.points_total = (total > 0).then_some(total as u32);
         }
-        object.points_total = (total > 0).then_some(total as u32);
     }
     // A number that is none (NaN) has no JSON form and would come out null.
     let text = json!(object.shape);
@@ -282,6 +282,8 @@ fn has_null(value: &Value) -> bool {
 }
 
 /// The kind a query names: a shape's, or the DXF name of what has none.
+///
+/// A layout's own sheet viewport (id 1) is no view a plugin could change.
 fn kind_of(entity: &EntityType) -> &'static str {
     match entity {
         EntityType::Point(_) => "point",
@@ -290,20 +292,91 @@ fn kind_of(entity: &EntityType) -> &'static str {
         EntityType::Arc(_) => "arc",
         EntityType::Ellipse(_) => "ellipse",
         EntityType::LwPolyline(_) => "polyline",
-        EntityType::Polyline2D(line) if is_plain(line) => "polyline",
+        EntityType::Polyline2D(_) => "polyline",
         EntityType::Polyline3D(line) if line.smooth_type == Smooth3D::None => "polyline3d",
         EntityType::Spline(_) => "spline",
         EntityType::Text(_) => "text",
         EntityType::MText(_) => "mtext",
         EntityType::Insert(_) => "block_ref",
+        EntityType::Hatch(hatch) if hatch_loops(hatch).is_some() => "hatch",
+        EntityType::Mesh(_) | EntityType::PolyfaceMesh(_) => "mesh",
+        EntityType::Face3D(_) => "face3d",
+        EntityType::Solid(_) => "solid",
+        EntityType::RasterImage(_) => "image",
+        EntityType::Viewport(viewport) if viewport.id != 1 => "viewport",
         _ => entity.as_entity().entity_type(),
     }
 }
 
-/// Whether an old-style polyline has the vertices it is drawn with: a fitted
-/// one also stores its frame.
-fn is_plain(line: &document::entities::Polyline2D) -> bool {
-    line.smooth_surface == SmoothSurfaceType::None && !line.flags.is_spline_fit()
+/// The vertices an old-style polyline is drawn with: a fitted one also stores
+/// its frame.
+fn drawn_vertices(line: &document::entities::Polyline2D) -> impl Iterator<Item = &document::entities::Vertex2D> {
+    let fitted = line.smooth_surface != SmoothSurfaceType::None || line.flags.is_spline_fit();
+    let frame = VertexFlags::SPLINE_CONTROL;
+    line.vertices.iter().filter(move |v| !fitted || v.flags.bits() & frame.bits() == 0)
+}
+
+/// A hatch's loops as vertices with bulges; `None` with an edge that is
+/// neither a line nor a circular arc.
+fn hatch_loops(hatch: &Hatch) -> Option<Vec<Vec<[f64; 3]>>> {
+    hatch.paths.iter().map(loop_of).collect()
+}
+
+fn loop_of(path: &BoundaryPath) -> Option<Vec<[f64; 3]>> {
+    let mut out: Vec<[f64; 3]> = Vec::new();
+    for edge in &path.edges {
+        match edge {
+            BoundaryEdge::Polyline(line) => out.extend(line.vertices.iter().map(|v| [v.x, v.y, v.z])),
+            BoundaryEdge::Line(line) => out.push([line.start.x, line.start.y, 0.0]),
+            BoundaryEdge::CircularArc(arc) => {
+                // A clockwise edge runs from its negated start angle.
+                let sign = if arc.counter_clockwise { 1.0 } else { -1.0 };
+                let turn = std::f64::consts::TAU;
+                let sweep = (arc.end_angle - arc.start_angle).rem_euclid(turn);
+                let sweep = if sweep < 1e-9 { turn } else { sweep };
+                // In halves: a bulge says no whole turn.
+                for half in 0..2 {
+                    let angle = sign * (arc.start_angle + sweep / 2.0 * f64::from(half));
+                    let at = arc.center + Vector2::new(angle.cos(), angle.sin()) * arc.radius;
+                    out.push([at.x, at.y, sign * (sweep / 8.0).tan()]);
+                }
+            }
+            BoundaryEdge::EllipticArc(_) | BoundaryEdge::Spline(_) => return None,
+        }
+    }
+    Some(out)
+}
+
+/// The lines of a hatch's pattern at scale 1 and angle 0; the drawing holds
+/// them scaled and turned.
+fn pattern_lines(hatch: &Hatch) -> Vec<PatternLine> {
+    if hatch.is_solid {
+        return Vec::new();
+    }
+    let mut pattern = hatch.pattern.clone();
+    pattern.update(Vector2::new(0.0, 0.0), -hatch.pattern_angle, 1.0);
+    let scale = if hatch.pattern_scale.abs() > f64::EPSILON { 1.0 / hatch.pattern_scale } else { 1.0 };
+    pattern.update(Vector2::new(0.0, 0.0), 0.0, scale);
+    let line = |line: &HatchPatternLine| PatternLine {
+        angle_deg: line.angle.to_degrees(),
+        base: [line.base_point.x, line.base_point.y],
+        offset: [line.offset.x, line.offset.y],
+        dashes: line.dash_lengths.clone(),
+    };
+    pattern.lines.iter().map(line).collect()
+}
+
+/// A polyface mesh's faces, their indices from 0.
+fn polyface_faces(mesh: &document::entities::PolyfaceMesh) -> Vec<Vec<u32>> {
+    let index = |i: i16| u32::from(i.unsigned_abs()).checked_sub(1);
+    mesh.faces.iter().map(|f| [f.index1, f.index2, f.index3, f.index4].into_iter().filter_map(index).collect()).collect()
+}
+
+fn image_file(document: &Document, image: &RasterImage) -> String {
+    match image.definition_handle.and_then(|handle| document.objects.get(&handle)) {
+        Some(ObjectType::ImageDefinition(definition)) if image.file_path.is_empty() => definition.file_name.clone(),
+        _ => image.file_path.clone(),
+    }
 }
 
 fn xyz(v: Vector3) -> [f64; 3] {
@@ -322,7 +395,7 @@ fn own(point: [f64; 3], normal: Vector3) -> Vector3 {
     Matrix3::arbitrary_axis(normal).transpose().transform_point(vector(point))
 }
 
-fn shape_of(entity: &EntityType) -> Option<Shape> {
+fn shape_of(document: &Document, entity: &EntityType) -> Option<Shape> {
     Some(match entity {
         EntityType::Point(point) => Shape::Point { at: xyz(point.location) },
         EntityType::Line(line) => Shape::Line { start: xyz(line.start), end: xyz(line.end) },
@@ -365,10 +438,8 @@ fn shape_of(entity: &EntityType) -> Option<Shape> {
             elevation: line.elevation,
             normal: xyz(line.normal),
         },
-        EntityType::Polyline2D(line) if is_plain(line) => Shape::Polyline {
-            vertices: line
-                .vertices
-                .iter()
+        EntityType::Polyline2D(line) => Shape::Polyline {
+            vertices: drawn_vertices(line)
                 .map(|v| [v.location.x, v.location.y, v.bulge, v.start_width, v.end_width])
                 .collect(),
             closed: line.flags.is_closed(),
@@ -420,6 +491,12 @@ fn shape_of(entity: &EntityType) -> Option<Shape> {
                 .find(|(_, point)| *point == text.attachment_point)?
                 .0
                 .to_owned(),
+            mask: (text.background_fill_flags & 0x03 != 0).then(|| TextMask {
+                on: true,
+                // Bit 2 fills with the drawing's own background.
+                color: color_out(text.background_color).filter(|_| text.background_fill_flags & 0x02 == 0),
+                scale: text.background_scale,
+            }),
         },
         EntityType::Insert(insert) => Shape::BlockRef {
             block: insert.block_name.clone(),
@@ -432,6 +509,71 @@ fn shape_of(entity: &EntityType) -> Option<Shape> {
                 .iter()
                 .map(|a| BlockAttribute { tag: a.tag.clone(), value: a.get_value().to_owned() })
                 .collect(),
+        },
+        EntityType::Hatch(hatch) => Shape::Hatch {
+            loops: hatch_loops(hatch)?,
+            pattern: if hatch.is_solid { "SOLID".to_owned() } else { hatch.pattern.name.clone() },
+            lines: pattern_lines(hatch),
+            scale: hatch.pattern_scale,
+            angle_deg: hatch.pattern_angle.to_degrees(),
+            elevation: hatch.elevation,
+            normal: xyz(hatch.normal),
+        },
+        EntityType::Mesh(mesh) => Shape::Mesh {
+            vertices: mesh.vertices.iter().copied().map(xyz).collect(),
+            faces: mesh.faces.iter().map(|f| f.vertices.iter().map(|i| *i as u32).collect()).collect(),
+        },
+        EntityType::PolyfaceMesh(mesh) => Shape::Mesh {
+            vertices: mesh.vertices.iter().map(|v| xyz(v.location)).collect(),
+            faces: polyface_faces(mesh),
+        },
+        EntityType::Face3D(face) => {
+            let mut corners = vec![face.first_corner, face.second_corner, face.third_corner, face.fourth_corner];
+            let hidden = |edge: u8| face.invisible_edges.bits() & (1 << edge) != 0;
+            let mut hidden_edges: Vec<bool> = (0..4).map(hidden).collect();
+            if face.fourth_corner == face.third_corner {
+                corners.pop();
+                hidden_edges.remove(2);
+            } else if face.fourth_corner == face.first_corner {
+                corners.pop();
+                hidden_edges.pop();
+            }
+            if !hidden_edges.contains(&true) {
+                hidden_edges.clear();
+            }
+            Shape::Face3d { corners: corners.into_iter().map(xyz).collect(), hidden_edges }
+        }
+        EntityType::Solid(solid) => {
+            // Stored zigzag; the contract goes round.
+            let mut corners = vec![solid.first_corner, solid.second_corner, solid.fourth_corner, solid.third_corner];
+            if solid.fourth_corner == solid.third_corner {
+                corners.pop();
+            }
+            Shape::Solid {
+                corners: corners.into_iter().map(|p| world(p, solid.normal)).collect(),
+                normal: xyz(solid.normal),
+            }
+        }
+        EntityType::RasterImage(image) => Shape::Image {
+            file: image_file(document, image),
+            at: xyz(image.insertion_point),
+            u: xyz(image.u_vector * image.size.x),
+            v: xyz(image.v_vector * image.size.y),
+            size_px: [image.size.x, image.size.y],
+            fade: image.fade,
+            transparent: image.flags.contains(ImageDisplayFlags::TRANSPARENCY_ON),
+        },
+        EntityType::Viewport(viewport) if viewport.id != 1 => Shape::Viewport {
+            center: xyz(viewport.center),
+            width: viewport.width,
+            height: viewport.height,
+            target: xyz(viewport.view_target),
+            view_center: [viewport.view_center.x, viewport.view_center.y],
+            view_height: viewport.view_height,
+            twist_deg: viewport.twist_angle.to_degrees(),
+            direction: xyz(viewport.view_direction),
+            locked: viewport.is_locked(),
+            on: viewport.is_on(),
         },
         _ => return None,
     })
@@ -541,6 +683,25 @@ fn lineweight_in(weight: ObjectLineweight) -> Result<LineWeight, Refusal> {
     })
 }
 
+fn transparency_out(transparency: Transparency) -> ObjectTransparency {
+    match transparency {
+        Transparency::ByLayer => ObjectTransparency::Named(Inherited::ByLayer),
+        Transparency::ByBlock => ObjectTransparency::Named(Inherited::ByBlock),
+        Transparency::Explicit(_) => ObjectTransparency::Percent(transparency.as_percent_points()),
+    }
+}
+
+fn transparency_in(transparency: ObjectTransparency) -> Result<Transparency, Refusal> {
+    Ok(match transparency {
+        ObjectTransparency::Named(Inherited::ByLayer) => Transparency::ByLayer,
+        ObjectTransparency::Named(Inherited::ByBlock) => Transparency::ByBlock,
+        ObjectTransparency::Percent(percent) if (0.0..=90.0).contains(&percent) => {
+            Transparency::from_percent_points(percent)
+        }
+        _ => return Err(invalid("\"transparency\" is 0 to 90 percent, \"bylayer\" or \"byblock\"")),
+    })
+}
+
 fn data_out(value: &XDataValue) -> DataValue {
     match value {
         XDataValue::String(text) => DataValue::Text(text.clone()),
@@ -642,18 +803,196 @@ pub(crate) fn layers(
     })
 }
 
+// ------------------------------------------------------------------ records
+
+/// Serves `drawing.records@1`: the XRecords of one dictionary by name, a page
+/// at a time.
+pub(crate) fn records(
+    context: &mut OpContext<'_, '_>,
+    request: &OpRequest,
+) -> Result<OpResponse, String> {
+    let (document, revision, grants, generation) = context.session.read_parts();
+    let mut budget = ReadBudget::new(context.plugin_id, generation, grants);
+    serve_budgeted(document, revision, &mut budget, request, |document, revision, budget, args| {
+        let mut map = match parsed_args(args) {
+            Ok(map) => map,
+            Err(outcome) => return outcome,
+        };
+        let grant = match named_grant(budget, &map) {
+            Ok(grant) => grant,
+            Err(outcome) => return outcome,
+        };
+        map.remove("grant_id");
+        let page = strict::<RecordQuery>(&Value::Object(map))
+            .and_then(|query| record_page(document, revision, &query));
+        match page {
+            Ok(page) => applied_charged(budget, &grant, page.records.len() as u64, json!(page)),
+            Err(refusal) => rejected(refusal),
+        }
+    })
+}
+
+/// The dictionary at `path` from the drawing's root; `None` when it, or one on
+/// the way, is not there.
+fn dictionary_at<'d>(document: &'d Document, path: &[String]) -> Option<&'d document::objects::Dictionary> {
+    let dictionary = |handle: Handle| match document.objects.get(&handle) {
+        Some(ObjectType::Dictionary(dictionary)) => Some(dictionary),
+        _ => None,
+    };
+    let root = dictionary(document.header.named_objects_dict_handle)?;
+    path.iter().try_fold(root, |at, name| dictionary(at.get(name.trim())?))
+}
+
+fn record_page(document: &Document, revision: u64, query: &RecordQuery) -> Result<RecordPage, Refusal> {
+    let mut page = RecordPage { rev: revision, ..RecordPage::default() };
+    let Some(dictionary) = dictionary_at(document, &query.path) else {
+        return Ok(page);
+    };
+    let key = |name: &str| (name.to_uppercase(), name.to_owned());
+    let mut found = Vec::new();
+    for (name, handle) in &dictionary.entries {
+        match document.objects.get(handle) {
+            Some(ObjectType::XRecord(record)) => found.push((name, *handle, record)),
+            Some(ObjectType::Dictionary(_)) if query.after.is_none() && query.names.is_none() => {
+                page.dictionaries.push(name.clone());
+            }
+            _ => {}
+        }
+    }
+    let after = query.after.as_deref().map(key);
+    found.retain(|(name, ..)| {
+        after.as_ref().is_none_or(|after| key(name) > *after)
+            && query.names.as_ref().is_none_or(|names| names.iter().any(|n| n.trim().eq_ignore_ascii_case(name)))
+    });
+    found.sort_by_cached_key(|(name, ..)| key(name));
+    page.dictionaries.sort_by_cached_key(|name| key(name));
+
+    let from = query.entries_from.unwrap_or(0) as usize;
+    let mut bytes = json!(page).to_string().len() + ENVELOPE_BYTES;
+    if bytes > MAX_OP_JSON_BYTES {
+        return Err(("AnswerTooLarge", "the dictionary holds more dictionaries than one answer names".to_owned()));
+    }
+    for (index, (name, handle, record)) in found.iter().enumerate() {
+        let mut row = DataRecord {
+            path: query.path.clone(),
+            name: (*name).clone(),
+            handle: Some(hex(*handle)),
+            ..DataRecord::default()
+        };
+        // Room for the row's own frame and the total.
+        bytes += json!(row).to_string().len() + 32;
+        let mut full = bytes > MAX_OP_JSON_BYTES;
+        if !query.list_only && !full {
+            for entry in record.entries.iter().skip(from) {
+                let entry = entry_out(entry);
+                let size = json!(entry).to_string().len() + 1;
+                if bytes + size > MAX_OP_JSON_BYTES {
+                    full = true;
+                    break;
+                }
+                bytes += size;
+                row.entries.push(entry);
+            }
+        }
+        if full && index > 0 {
+            page.next = Some(found[index - 1].0.clone());
+            break;
+        }
+        // The first record of a page may come in part.
+        if full && row.entries.is_empty() {
+            return Err(("AnswerTooLarge", format!("a value of record {name:?} is more than one answer holds")));
+        }
+        if full || from > 0 {
+            row.entries_total = Some(record.entries.len() as u32);
+        }
+        page.records.push(row);
+        if full {
+            page.next = (found.len() > 1).then(|| (*name).clone());
+            break;
+        }
+    }
+    Ok(page)
+}
+
+fn entry_out(entry: &XRecordEntry) -> RecordEntry {
+    // JSON has no number for these.
+    let real = |n: f64| if n.is_finite() { n } else { 0.0 };
+    let value = match &entry.value {
+        XRecordValue::String(text) => RecordValue::Text(text.clone()),
+        XRecordValue::Double(n) => RecordValue::Real(real(*n)),
+        XRecordValue::Int16(n) => RecordValue::Int16(*n),
+        XRecordValue::Int32(n) => RecordValue::Int32(*n),
+        XRecordValue::Int64(n) => RecordValue::Int64(*n),
+        XRecordValue::Byte(n) => RecordValue::Byte(*n),
+        XRecordValue::Bool(on) => RecordValue::Bool(*on),
+        XRecordValue::Handle(handle) => RecordValue::Handle(hex(*handle)),
+        XRecordValue::Point3D(x, y, z) => RecordValue::Point([real(*x), real(*y), real(*z)]),
+        XRecordValue::Chunk(bytes) => RecordValue::Bytes(bytes.clone()),
+    };
+    RecordEntry { code: entry.code, value }
+}
+
+/// An entry as the drawing stores it. The code alone says in a file what kind
+/// of value follows, so a value of another kind would read back as nonsense.
+fn entry_in(entry: &RecordEntry) -> Result<XRecordEntry, Refusal> {
+    use XRecordValueType as T;
+    let kind = T::from_code(entry.code);
+    let value = match (&entry.value, kind) {
+        (RecordValue::Text(text), T::String) => XRecordValue::String(text.clone()),
+        (RecordValue::Real(n), T::Double) if n.is_finite() => XRecordValue::Double(*n),
+        (RecordValue::Int16(n), T::Int16) => XRecordValue::Int16(*n),
+        (RecordValue::Int32(n), T::Int32) => XRecordValue::Int32(*n),
+        (RecordValue::Int64(n), T::Int64) => XRecordValue::Int64(*n),
+        (RecordValue::Byte(n), T::Byte) => XRecordValue::Byte(*n),
+        (RecordValue::Bool(on), T::Bool) => XRecordValue::Bool(*on),
+        (RecordValue::Handle(text), T::Handle | T::ObjectId) => XRecordValue::Handle(handle_of(text)?),
+        (RecordValue::Point([x, y, z]), T::Point3D) if [x, y, z].iter().all(|n| n.is_finite()) => {
+            XRecordValue::Point3D(*x, *y, *z)
+        }
+        (RecordValue::Bytes(bytes), T::Chunk) if bytes.len() <= 255 => XRecordValue::Chunk(bytes.clone()),
+        (RecordValue::Bytes(_), T::Chunk) => return Err(invalid("an entry holds at most 255 bytes; use several")),
+        _ => {
+            return Err(invalid(format!("the group code {} does not hold {}", entry.code, json!(entry.value))));
+        }
+    };
+    if !(1..=369).contains(&entry.code) || matches!(entry.code, 5 | 105) {
+        return Err(invalid(format!("the group code {} is not free for a record's values", entry.code)));
+    }
+    Ok(XRecordEntry { code: entry.code, value })
+}
+
 // ------------------------------------------------------------------ writing
 
 /// A change that was checked against the drawing as it is.
 enum Change {
     Create(Box<EntityType>, Records),
     Update(Handle, Box<DrawingObject>, Records),
-    Append(Handle, Vec<Vec<f64>>),
+    /// More of the object: points, loops, or vertices and faces.
+    Append(Handle, More),
+    Record(RecordWrite),
     Erase(Handle),
     Layer(Box<LayerDef>),
 }
 
 type Records = Vec<ExtendedDataRecord>;
+
+enum More {
+    Points(Vec<Vec<f64>>),
+    Loops(Vec<Vec<[f64; 3]>>),
+    Mesh(Vec<[f64; 3]>, Vec<Vec<u32>>),
+}
+
+struct RecordWrite {
+    path: Vec<String>,
+    name: String,
+    change: RecordChange,
+}
+
+enum RecordChange {
+    Set(Vec<XRecordEntry>),
+    Append(Vec<XRecordEntry>),
+    Erase,
+}
 
 /// Serves `drawing.write@1`: every item is checked, then all are applied in
 /// order inside one undo step, or none.
@@ -761,6 +1100,11 @@ struct Checker {
     /// Upper case.
     new_layers: FxHashSet<String>,
     erased: FxHashSet<Handle>,
+    /// The vertices of the meshes the items before went on with.
+    meshes: FxHashMap<Handle, usize>,
+    /// The records the items before wrote (true) or took away, by path and
+    /// name in upper case.
+    records: FxHashMap<Vec<String>, bool>,
 }
 
 impl Checker {
@@ -769,6 +1113,8 @@ impl Checker {
             spaces: context.session.space_names(),
             new_layers: FxHashSet::default(),
             erased: FxHashSet::default(),
+            meshes: FxHashMap::default(),
+            records: FxHashMap::default(),
         }
     }
 
@@ -782,6 +1128,13 @@ impl Checker {
                     return Err(invalid("a new object gets its handle from the host"));
                 }
                 let shape = object.shape.clone().ok_or_else(|| invalid("a new object has a shape"))?;
+                if matches!(shape, Shape::Viewport { .. }) {
+                    let layout = object.space.as_ref().ok_or_else(|| invalid("a new viewport names its layout in \"space\""))?;
+                    let block = space_block(document, &self.spaces, layout)?;
+                    if !document.block_records.iter().any(|r| r.handle == block && r.is_paper_space()) {
+                        return Err(invalid("a viewport stands on a layout"));
+                    }
+                }
                 let mut entity = shaped(document, None, shape)?;
                 self.check_common(document, &object)?;
                 set_common(document, &mut entity, &object)?;
@@ -822,8 +1175,36 @@ impl Checker {
             }
             DrawingChange::AppendPoints { handle, points } => {
                 let handle = handle_of(&handle)?;
-                appended(self.writable(document, handle)?, &points)?;
-                Change::Append(handle, points)
+                let more = More::Points(points);
+                appended(self.writable(document, handle)?, &more)?;
+                Change::Append(handle, more)
+            }
+            DrawingChange::AppendLoops { handle, loops } => {
+                let handle = handle_of(&handle)?;
+                let more = More::Loops(loops);
+                appended(self.writable(document, handle)?, &more)?;
+                Change::Append(handle, more)
+            }
+            DrawingChange::AppendMesh { handle, vertices, faces } => {
+                let handle = handle_of(&handle)?;
+                let entity = self.writable(document, handle)?;
+                let EntityType::Mesh(mesh) = entity else {
+                    return Err(("UnsupportedKind", "vertices and faces are appended to meshes".to_owned()));
+                };
+                let count = self.meshes.entry(handle).or_insert(mesh.vertices.len());
+                check_mesh(&vertices, &faces, *count + vertices.len())?;
+                *count += vertices.len();
+                Change::Append(handle, More::Mesh(vertices, faces))
+            }
+            DrawingChange::Record(record) => {
+                Change::Record(self.record(document, &record, |entries| RecordChange::Set(entries))?)
+            }
+            DrawingChange::AppendRecord(record) => {
+                Change::Record(self.record(document, &record, RecordChange::Append)?)
+            }
+            DrawingChange::EraseRecord { path, name } => {
+                let record = DataRecord { path, name, ..DataRecord::default() };
+                Change::Record(self.record(document, &record, |_| RecordChange::Erase)?)
             }
             DrawingChange::Erase(handle) => {
                 let handle = handle_of(&handle)?;
@@ -840,6 +1221,42 @@ impl Checker {
                 Change::Layer(Box::new(layer))
             }
         })
+    }
+
+    /// A record's change, when its dictionary and name are free for one and it
+    /// is there for a change that needs it.
+    fn record(
+        &mut self,
+        document: &Document,
+        record: &DataRecord,
+        change: impl FnOnce(Vec<XRecordEntry>) -> RecordChange,
+    ) -> Result<RecordWrite, Refusal> {
+        use crate::app::symbol_names::validated_symbol_name;
+        let path = record.path.iter().map(|name| validated_symbol_name(name, "a dictionary name"));
+        let path = path.collect::<Result<Vec<_>, _>>().map_err(invalid)?;
+        let name = validated_symbol_name(&record.name, "a record name").map_err(invalid)?;
+        let entries = record.entries.iter().map(entry_in).collect::<Result<Vec<_>, _>>()?;
+        let stored = |path: &[String], name: &str| {
+            dictionary_at(document, path)?.get(name).and_then(|handle| document.objects.get(&handle))
+        };
+        for depth in 0..path.len() {
+            if !matches!(stored(&path[..depth], &path[depth]), None | Some(ObjectType::Dictionary(_))) {
+                return Err(("NameTaken", format!("{:?} is no dictionary", path[depth])));
+            }
+        }
+        let there = match stored(&path, &name) {
+            None => false,
+            Some(ObjectType::XRecord(_)) => true,
+            Some(_) => return Err(("NameTaken", format!("{name:?} is another object of the drawing"))),
+        };
+        let key: Vec<String> = path.iter().chain([&name]).map(|name| name.to_uppercase()).collect();
+        let there = self.records.get(&key).copied().unwrap_or(there);
+        let change = change(entries);
+        if !there && !matches!(change, RecordChange::Set(_)) {
+            return Err(("UnknownRecord", format!("the drawing has no record {name:?} there")));
+        }
+        self.records.insert(key, !matches!(change, RecordChange::Erase));
+        Ok(RecordWrite { path, name, change })
     }
 
     /// The object `handle`, when a write may change it.
@@ -982,14 +1399,25 @@ fn apply(
                     handles.push(handle);
                 }
             }
-            Change::Append(handle, points) => {
+            Change::Append(handle, more) => {
                 let entity = context.session.document().get_entity(handle).ok_or("an object is gone")?;
-                let entity = appended(entity, &points).map_err(|(_, message)| message)?;
+                let mut entity = appended(entity, &more).map_err(|(_, message)| message)?;
+                let mut count = 1;
+                // The parts of one long object are drawn once.
+                while let Some(Change::Append(next, more)) = changes.peek() {
+                    if *next != handle {
+                        break;
+                    }
+                    entity = appended(&entity, more).map_err(|(_, message)| message)?;
+                    changes.next();
+                    count += 1;
+                }
                 if !context.session.update_entity(entity) {
                     return Err(format!("the host did not change object {}", hex(handle)));
                 }
-                handles.push(handle);
+                handles.extend(std::iter::repeat_n(handle, count));
             }
+            Change::Record(record) => handles.push(write_data_record(context, record)?),
             Change::Erase(handle) => {
                 let mut run = vec![handle];
                 while let Some(Change::Erase(_)) = changes.peek() {
@@ -1017,6 +1445,25 @@ fn apply(
         }
     }
     Ok(())
+}
+
+/// Writes one XRecord inside the open undo group and gives its handle.
+fn write_data_record(context: &mut OpContext<'_, '_>, record: RecordWrite) -> Result<Handle, String> {
+    let RecordWrite { path, name, change } = record;
+    let fragments: Vec<&str> = path.iter().map(String::as_str).collect();
+    let session = &mut *context.session;
+    match change {
+        RecordChange::Erase => session.delete_xrecord(&fragments, &name).map(|record| record.handle),
+        RecordChange::Append(mut more) => {
+            let mut entries = session.read_xrecord(&fragments, &name)?;
+            entries.append(&mut more);
+            session.update_xrecord(&fragments, &name, entries)
+        }
+        RecordChange::Set(entries) => match session.read_xrecord(&fragments, &name) {
+            Ok(_) => session.update_xrecord(&fragments, &name, entries),
+            Err(_) => session.create_xrecord(&fragments, &name, entries),
+        },
+    }
 }
 
 fn write_records(
@@ -1057,8 +1504,11 @@ fn updated(
     object: &DrawingObject,
 ) -> Result<EntityType, Refusal> {
     let mut new = match &object.shape {
-        Some(shape) => shaped(document, Some(entity), shape.clone())?,
-        None => entity.clone(),
+        // What a read gave changes nothing, also not the last digit.
+        Some(shape) if shape_of(document, entity).as_ref() != Some(shape) => {
+            shaped(document, Some(entity), shape.clone())?
+        }
+        _ => entity.clone(),
     };
     set_common(document, &mut new, object)?;
     // The geometry check takes a block reference's attributes for fixed; here
@@ -1108,6 +1558,12 @@ fn set_common(
     if let Some(weight) = object.lineweight {
         common.line_weight = lineweight_in(weight)?;
     }
+    if let Some(transparency) = object.transparency {
+        // The percent it already has is not rounded over the stored value.
+        if transparency_out(common.transparency) != transparency {
+            common.transparency = transparency_in(transparency)?;
+        }
+    }
     if let Some(visible) = object.visible {
         common.invisible = !visible;
     }
@@ -1121,19 +1577,21 @@ fn shaped(document: &Document, old: Option<&EntityType>, shape: Shape) -> Result
     if matches!(shape, Shape::Other { .. } | Shape::Unknown) {
         return Err(("UnsupportedKind", format!("{kind:?} has no geometry a plugin can write")));
     }
-    // Old-style polylines are read as polylines and keep their form: their
-    // vertices are records of their own.
+    // Old-style polylines and polyface meshes keep their form: their vertices
+    // are records of their own.
     if let Some(old) = old {
-        if kind_of(old) != kind || matches!(old, EntityType::Polyline2D(_)) {
+        if kind_of(old) != kind || matches!(old, EntityType::Polyline2D(_) | EntityType::PolyfaceMesh(_)) {
             return Err((
                 "UnsupportedKind",
                 format!("the geometry of this {} can't be replaced by a {kind}", old.as_entity().entity_type()),
             ));
         }
     }
-    if shape.point_count().is_some_and(|count| count > MAX_POINTS_AT_ONCE) {
+    let at_once = shape.points_at_once();
+    if shape.point_count().is_some_and(|count| count > at_once) {
         return Err(invalid(format!(
-            "more than {MAX_POINTS_AT_ONCE} vertices at once; send the rest with \"append_points\""
+            "more than {at_once} vertices at once; send the rest with \"append_points\", \
+             \"append_loops\" or \"append_mesh\""
         )));
     }
     if let Some(normal) = normal_of(&shape) {
@@ -1264,7 +1722,7 @@ fn shaped(document: &Document, old: Option<&EntityType>, shape: Shape) -> Result
             text.width_factor = width_factor;
             EntityType::Text(text)
         }
-        Shape::Mtext { at, value, height, width, rotation_deg, style, anchor } => {
+        Shape::Mtext { at, value, height, width, rotation_deg, style, anchor, mask } => {
             check_text(document, &value, height, &style)?;
             let mut text = base!(MText, Box::new(MText::new()));
             text.attachment_point = ATTACHMENTS
@@ -1282,13 +1740,222 @@ fn shaped(document: &Document, old: Option<&EntityType>, shape: Shape) -> Result
             text.height = height;
             text.rectangle_width = width;
             text.style = style;
+            match mask {
+                None => {}
+                Some(mask) if !mask.on => text.background_fill_flags &= !0x03,
+                Some(mask) => {
+                    if !(1.0..=5.0).contains(&mask.scale) {
+                        return Err(invalid("a mask's \"scale\" is 1 to 5"));
+                    }
+                    text.background_scale = mask.scale;
+                    text.background_fill_flags |= 0x03;
+                    if let Some(color) = mask.color {
+                        text.background_fill_flags &= !0x02;
+                        text.background_color = color_in(color)?;
+                    }
+                }
+            }
             EntityType::MText(text)
         }
         Shape::BlockRef { block, at, scale, rotation_deg, normal, attributes } => {
             block_ref(document, old, block, at, scale, rotation_deg, normal, attributes)?
         }
+        Shape::Hatch { loops, pattern, lines, scale, angle_deg, elevation, normal } => {
+            let mut hatch = base!(Hatch, Box::new(Hatch::new()));
+            let same_loops = old.is_some() && hatch_loops(&hatch).as_ref() == Some(&loops);
+            if !same_loops {
+                hatch.paths = loops.iter().map(|one| path_of(one)).collect::<Result<_, _>>()?;
+                // The outlines the hatch followed are not what it has now.
+                hatch.is_associative = false;
+                hatch.seed_points.clear();
+            }
+            set_pattern(&mut hatch, old.is_some(), pattern, lines, scale, angle_deg)?;
+            hatch.elevation = elevation;
+            hatch.normal = vector(normal).normalize();
+            EntityType::Hatch(hatch)
+        }
+        Shape::Mesh { vertices, faces } => {
+            check_mesh(&vertices, &faces, vertices.len())?;
+            let mut mesh = base!(Mesh, Mesh::new());
+            let faces = faces.iter().map(mesh_face).collect::<Vec<_>>();
+            if faces != mesh.faces {
+                // The creases name edges of the faces that were.
+                mesh.edges.clear();
+            }
+            mesh.vertices = vertices.into_iter().map(vector).collect();
+            mesh.faces = faces;
+            EntityType::Mesh(mesh)
+        }
+        Shape::Face3d { corners, hidden_edges } => {
+            let mut face = base!(Face3D, Face3D::new(Vector3::ZERO, Vector3::ZERO, Vector3::ZERO, Vector3::ZERO));
+            let [a, b, c, d] = four_corners(&corners)?;
+            if !hidden_edges.is_empty() && hidden_edges.len() != corners.len() {
+                return Err(invalid("\"hidden_edges\" is empty or has one value per corner"));
+            }
+            let mut hidden = hidden_edges;
+            if let [_, _, last] = hidden[..] {
+                // The third edge of a triangle has no length.
+                hidden.push(last);
+            }
+            let bits = hidden.iter().enumerate().fold(0u8, |bits, (edge, on)| bits | (u8::from(*on) << edge));
+            (face.first_corner, face.second_corner) = (vector(a), vector(b));
+            (face.third_corner, face.fourth_corner) = (vector(c), vector(d));
+            face.invisible_edges = InvisibleEdgeFlags::from_bits(bits);
+            EntityType::Face3D(face)
+        }
+        Shape::Solid { corners, normal } => {
+            let mut solid = base!(Solid, Solid::new(Vector3::ZERO, Vector3::ZERO, Vector3::ZERO, Vector3::ZERO));
+            solid.normal = vector(normal).normalize();
+            let [a, b, c, d] = four_corners(&corners)?.map(|p| own(p, solid.normal));
+            let near = 1e-6 * (1.0 + a.z.abs());
+            if [b, c, d].iter().any(|p| (p.z - a.z).abs() > near) {
+                return Err(invalid("the corners of a solid lie in one plane, square to its \"normal\""));
+            }
+            (solid.first_corner, solid.second_corner) = (a, b);
+            // Stored zigzag; a triangle has its last corner twice.
+            (solid.third_corner, solid.fourth_corner) = (d, c);
+            EntityType::Solid(solid)
+        }
+        Shape::Image { file, at, u, v, size_px: _, fade, transparent } => {
+            let mut image = match old {
+                Some(EntityType::RasterImage(old)) => {
+                    if image_file(document, old) != file {
+                        return Err(invalid("an image keeps its file; erase it and make another"));
+                    }
+                    old.clone()
+                }
+                _ => {
+                    let (width, height) = crate::app::plugin_host::image_pixels(&file).map_err(|message| ("UnreadableImage", message))?;
+                    RasterImage::new(&file, Vector3::ZERO, f64::from(width), f64::from(height))
+                }
+            };
+            if !(image.size.x > 0.0 && image.size.y > 0.0) {
+                return Err(invalid("the image has no size in pixels"));
+            }
+            image.insertion_point = vector(at);
+            image.u_vector = vector(u) * (1.0 / image.size.x);
+            image.v_vector = vector(v) * (1.0 / image.size.y);
+            image.fade = fade;
+            image.flags.set(ImageDisplayFlags::TRANSPARENCY_ON, transparent);
+            EntityType::RasterImage(image)
+        }
+        Shape::Viewport { center, width, height, target, view_center, view_height, twist_deg, direction, locked, on } => {
+            let mut viewport = base!(Viewport, Box::new(Viewport::new()));
+            let direction = vector(direction);
+            if !(direction.length().is_finite() && direction.length() > 1e-9) {
+                return Err(invalid("\"direction\" is a direction"));
+            }
+            viewport.center = vector(center);
+            (viewport.width, viewport.height) = (width, height);
+            viewport.view_target = vector(target);
+            viewport.view_center = Vector3::new(view_center[0], view_center[1], viewport.view_center.z);
+            viewport.view_height = view_height;
+            viewport.twist_angle = twist_deg.to_radians();
+            viewport.view_direction = direction;
+            // The host works it out again; it has to be one until then.
+            viewport.custom_scale = height / view_height;
+            if locked { viewport.lock() } else { viewport.unlock() }
+            if on { viewport.turn_on() } else { viewport.turn_off() }
+            EntityType::Viewport(viewport)
+        }
         Shape::Other { .. } | Shape::Unknown => unreachable!("refused above"),
     })
+}
+
+/// A closed loop of a hatch. One of two vertices, such as a circle, gets the
+/// middles of its arcs: a drawing file wants three.
+fn path_of(vertices: &[[f64; 3]]) -> Result<BoundaryPath, Refusal> {
+    let few = || invalid("a loop has three vertices or more, or two with a bulge");
+    let mut points: Vec<Vector3> = Vec::with_capacity(vertices.len().max(4));
+    match vertices {
+        [a, b] => {
+            for ([x, y, bulge], next) in [(a, b), (b, a)] {
+                points.push(Vector3::new(*x, *y, (bulge.atan() / 2.0).tan()));
+                if let Some(arc) = ocs_geom::geom2d::polyline::BulgeArc::from_bulge([*x, *y], [next[0], next[1]], *bulge) {
+                    let [x, y] = arc.sample(0.5);
+                    points.push(Vector3::new(x, y, (bulge.atan() / 2.0).tan()));
+                }
+            }
+        }
+        _ => points.extend(vertices.iter().copied().map(vector)),
+    }
+    if points.len() < 3 {
+        return Err(few());
+    }
+    let mut path = BoundaryPath::external();
+    path.add_edge(BoundaryEdge::Polyline(PolylineEdge { vertices: points, is_closed: true }));
+    Ok(path)
+}
+
+/// Gives `hatch` its pattern, unless it has that one already.
+fn set_pattern(
+    hatch: &mut Hatch,
+    has_one: bool,
+    pattern: String,
+    lines: Vec<PatternLine>,
+    scale: f64,
+    angle_deg: f64,
+) -> Result<(), Refusal> {
+    let solid = pattern.eq_ignore_ascii_case("SOLID");
+    if solid && !lines.is_empty() {
+        return Err(invalid("a solid fill has no \"lines\""));
+    }
+    if !(scale.is_finite() && scale > 0.0 && angle_deg.is_finite()) {
+        return Err(invalid("\"scale\" is above zero"));
+    }
+    let same_name = if solid { hatch.is_solid } else { !hatch.is_solid && hatch.pattern.name == pattern };
+    let same_size = hatch.pattern_scale == scale && hatch.pattern_angle.to_degrees() == angle_deg;
+    if has_one && same_name && (solid || (same_size && pattern_lines(hatch) == lines)) {
+        return Ok(());
+    }
+    hatch.gradient_color.enabled = false;
+    hatch.is_solid = solid;
+    hatch.pattern_scale = scale;
+    hatch.pattern_angle = angle_deg.to_radians();
+    hatch.pattern_type = if lines.is_empty() { HatchPatternType::Predefined } else { HatchPatternType::Custom };
+    hatch.pattern = HatchPattern::new(if solid { "SOLID".to_owned() } else { pattern });
+    for line in lines {
+        hatch.pattern.add_line(HatchPatternLine {
+            angle: line.angle_deg.to_radians(),
+            base_point: Vector2::new(line.base[0], line.base[1]),
+            offset: Vector2::new(line.offset[0], line.offset[1]),
+            dash_lengths: line.dashes,
+        });
+    }
+    let (origin, angle) = (Vector2::new(0.0, 0.0), hatch.pattern_angle);
+    hatch.pattern.update(origin, angle, scale);
+    // The lines of a pattern the host knows by its name.
+    crate::entities::hatch::normalize_scripted_hatch(hatch).map_err(|message| ("UnknownPattern", message))
+}
+
+fn mesh_face(indices: &Vec<u32>) -> MeshFace {
+    MeshFace::new(indices.iter().map(|index| *index as usize).collect())
+}
+
+/// Checks a mesh, or a part of one that then has `count` vertices.
+fn check_mesh(vertices: &[[f64; 3]], faces: &[Vec<u32>], count: usize) -> Result<(), Refusal> {
+    if vertices.len() + faces.len() > MAX_MESH_AT_ONCE {
+        return Err(invalid(format!("more than {MAX_MESH_AT_ONCE} vertices and faces at once")));
+    }
+    if vertices.iter().flatten().any(|n| !n.is_finite()) {
+        return Err(invalid("a coordinate is no number"));
+    }
+    if faces.iter().any(|face| face.len() < 3 || face.iter().any(|index| *index as usize >= count)) {
+        return Err(invalid(format!("a face has three or more of the {count} vertices, counted from 0")));
+    }
+    Ok(())
+}
+
+/// Three or four corners as four, the last twice.
+fn four_corners(corners: &[[f64; 3]]) -> Result<[[f64; 3]; 4], Refusal> {
+    if corners.iter().flatten().any(|n| !n.is_finite()) {
+        return Err(invalid("a coordinate is no number"));
+    }
+    match *corners {
+        [a, b, c] => Ok([a, b, c, c]),
+        [a, b, c, d] => Ok([a, b, c, d]),
+        _ => Err(invalid("three or four \"corners\"")),
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1377,6 +2044,8 @@ fn normal_of(shape: &Shape) -> Option<[f64; 3]> {
         | Shape::Ellipse { normal, .. }
         | Shape::Polyline { normal, .. }
         | Shape::Text { normal, .. }
+        | Shape::Hatch { normal, .. }
+        | Shape::Solid { normal, .. }
         | Shape::BlockRef { normal, .. } => Some(*normal),
         _ => None,
     }
@@ -1408,8 +2077,45 @@ fn vertex_3d(position: Vector3, layer: &str) -> Vertex3DPolyline {
     vertex
 }
 
+/// `entity` with `more` at its end.
+fn appended(entity: &EntityType, more: &More) -> Result<EntityType, Refusal> {
+    match (entity, more) {
+        (_, More::Points(points)) => with_points(entity, points),
+        (EntityType::Hatch(hatch), More::Loops(more)) => {
+            if more.iter().map(Vec::len).sum::<usize>() > MAX_POINTS_AT_ONCE {
+                return Err(invalid(format!("more than {MAX_POINTS_AT_ONCE} vertices at once")));
+            }
+            if more.iter().flatten().flatten().any(|number| !number.is_finite()) {
+                return Err(invalid("a coordinate is no number"));
+            }
+            let mut hatch = hatch.clone();
+            let Some((rest, new)) = more.split_first() else {
+                return Err(invalid("no loops to append"));
+            };
+            if !rest.is_empty() {
+                let last = hatch.paths.last_mut().map(|path| path.edges.as_mut_slice());
+                let Some([BoundaryEdge::Polyline(line)]) = last else {
+                    return Err(invalid("the hatch's last loop is no polyline to go on with"));
+                };
+                line.vertices.extend(rest.iter().copied().map(vector));
+            }
+            for one in new {
+                hatch.paths.push(path_of(one)?);
+            }
+            Ok(EntityType::Hatch(hatch))
+        }
+        (EntityType::Mesh(mesh), More::Mesh(vertices, faces)) => {
+            let mut mesh = mesh.clone();
+            mesh.vertices.extend(vertices.iter().copied().map(vector));
+            mesh.faces.extend(faces.iter().map(mesh_face));
+            Ok(EntityType::Mesh(mesh))
+        }
+        _ => Err(("UnsupportedKind", "loops are appended to hatches".to_owned())),
+    }
+}
+
 /// The polyline `entity` with `points` at its end.
-fn appended(entity: &EntityType, points: &[Vec<f64>]) -> Result<EntityType, Refusal> {
+fn with_points(entity: &EntityType, points: &[Vec<f64>]) -> Result<EntityType, Refusal> {
     if points.is_empty() || points.len() > MAX_POINTS_AT_ONCE {
         return Err(invalid(format!("append 1 to {MAX_POINTS_AT_ONCE} points at once")));
     }

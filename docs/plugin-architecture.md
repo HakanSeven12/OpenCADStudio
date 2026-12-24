@@ -1070,7 +1070,8 @@ the host answers each request under the caps the entry declares.
 | `solid.boundary@1` | Read | A solid's faces with their surfaces, the edges round each and the faces each edge joins, under a read grant (API v82) | `plugin_command` |
 | `drawing.read@1` | Read | The drawing's objects in the contract's own types, in pages, under a read grant (API v90) | `plugin_command` |
 | `drawing.layers@1` | Read | The layers, in pages, under a read grant (API v90) | `plugin_command` |
-| `drawing.write@1` | Mutate | Make, change and erase objects and layers in the contract's own types; all-or-nothing (API v90) | `plugin_command` |
+| `drawing.records@1` | Read | The drawing's XRecords in the contract's own types, in pages, under a read grant (API v91) | `plugin_command` |
+| `drawing.write@1` | Mutate | Make, change and erase objects, layers and records in the contract's own types; all-or-nothing (API v90, records v91) | `plugin_command` |
 
 Frame caps apply to every op (an op may be tighter): 256 items per request,
 64 KiB of JSON per item, 256 KiB per request, 1 MiB per response; reads that
@@ -1307,9 +1308,10 @@ without them:
 
 1. `BuiltinPlugin::codec_free` returns `true`.
 2. `plugin.toml` says `wire_schema = "none"` and `api_version = 90` or later.
-3. It reads and writes the drawing with `drawing.read@1`, `drawing.layers@1` and
-   `drawing.write@1`. Their types are in `ocs_plugin_api::drawing`, with
-   `read_drawing` and `write_drawing` for whole pages and long objects.
+3. It reads and writes the drawing with `drawing.read@1`, `drawing.layers@1`,
+   `drawing.records@1` (API v91) and `drawing.write@1`. Their types are in
+   `ocs_plugin_api::drawing`, with `read_drawing`, `read_records` and
+   `write_drawing` for whole pages and long objects.
 
 Every host from v90 on loads such a plugin, whatever its own wire schema is.
 Everything else works as in any plugin: ribbon, panels, dialogs, interactive
@@ -1336,7 +1338,8 @@ A read names what it wants and answers one page:
 ```
 
 A write is a list of `create`, `update`, `append_points`, `erase` and `layer`
-items, applied in order as one undo step or not at all. The plugin's
+items, from API v91 on also `append_loops`, `append_mesh`, `record`,
+`append_record` and `erase_record`, applied in order as one undo step or not at all. The plugin's
 declarations list the capability `drawing.write@1`.
 
 ```json
@@ -1345,7 +1348,8 @@ declarations list the capability `drawing.write@1`.
 ```
 
 - **Shapes:** `point`, `line`, `circle`, `arc`, `ellipse`, `polyline`,
-  `polyline3d`, `spline`, `text`, `mtext` and `block_ref`. Points are world
+  `polyline3d`, `spline`, `text`, `mtext` and `block_ref`; from API v91 on also
+  `hatch`, `mesh`, `face3d`, `solid`, `image` and `viewport`. Points are world
   coordinates and angles are degrees. Any other object is read as `other` with
   its DXF name: its properties and extended data can be changed and it can be
   erased, its geometry can't be written.
@@ -1353,8 +1357,32 @@ declarations list the capability `drawing.write@1`.
   whole and must be of the object's own kind.
 - Objects on locked layers, in block definitions' spaces for new objects, and
   unknown layers, linetypes, styles and blocks are refused.
-- An answer carries at most 500 vertices of one object. `points_total` says how
-  many there are and `points_from` asks for the next ones.
+- An answer carries at most 500 vertices of one object, and of a mesh 800
+  vertices and faces together. `points_total` says how many there are and
+  `points_from` asks for the next ones.
+- **Old kinds:** a heavy 2D polyline is read as a `polyline`, a fitted one by the
+  vertices it is drawn with, and a polyface mesh as a `mesh`. Their geometry
+  can't be written. A hatch bounded by an ellipse or a spline is `other`.
+
+#### Records (API v91)
+
+XRecords hold a plugin's own data in the drawing. A record has a name in a
+dictionary, given by its path from the drawing's root:
+
+```json
+{ "record": { "path": ["MY_APP", "Roads"], "name": "A1", "entries": [
+    { "code": 1, "type": "text", "value": "Main road" },
+    { "code": 40, "type": "real", "value": 7.5 },
+    { "code": 310, "type": "bytes", "value": [1, 2, 3] } ] } }
+```
+
+`record` writes over a record of that name and makes the dictionaries that are
+missing, `append_record` goes on with one, and `erase_record` takes one away. The
+group code says what kind of value the file stores, and an entry of another
+kind is refused. `drawing.records@1` answers the records of a dictionary by name,
+`{"path": ["MY_APP", "Roads"]}`, or with `"list_only": true` their names; the
+dictionaries inside it are named on the first page. A record longer than one
+answer comes in parts, with `entries_total` and `entries_from`.
 
 Within `@1` only additions are made: an optional field, or a new shape kind,
 which an older plugin reads as `Shape::Unknown`. Any other change is a new

@@ -71,7 +71,8 @@ pub mod picks;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod graphics;
 /// The drawing's objects and layers in the contract's own types (API v90):
-/// `drawing.read@1`, `drawing.layers@1` and `drawing.write@1`.
+/// `drawing.read@1`, `drawing.layers@1`, `drawing.write@1` and
+/// `drawing.records@1`.
 #[cfg(not(target_arch = "wasm32"))]
 pub mod drawing;
 /// The provisional preview overlays (API v52, stage S09 part 3):

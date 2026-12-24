@@ -534,7 +534,15 @@
 /// `ListBox` can show its rows as a tree (#5762): `list_trees` at the end of
 /// dialog and panel definitions and `DialogValue::ListTree` (tag 15). Plugins
 /// sending tree rows declare v90.
-pub const API_VERSION: u32 = 90;
+///
+/// v91 adds to the drawing operations of v90 (#5769): `drawing.records@1`
+/// and the changes `record`, `append_record` and `erase_record` for XRecords,
+/// the shapes `hatch`, `mesh`, `face3d`, `solid`, `image` and `viewport`, the
+/// mask of an `mtext` and the transparency of an object. A panel can pin
+/// controls to its bottom edge and let a `ListBox` take the height it has left
+/// (#5767): `footer` and `fill_heights` at the end of `PanelDef`. Nothing else
+/// is appended to the wire; a plugin that uses any of it declares v91.
+pub const API_VERSION: u32 = 91;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

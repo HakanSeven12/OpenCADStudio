@@ -3491,23 +3491,25 @@ mod tests {
                 ocs_plugin_api::drawing::OP_DRAWING_READ,
                 ocs_plugin_api::drawing::OP_DRAWING_LAYERS,
                 ocs_plugin_api::drawing::OP_DRAWING_WRITE,
+                // v91: its records.
+                ocs_plugin_api::drawing::OP_DRAWING_RECORDS,
             ]
         );
         assert_eq!(ops[0]["effect"], "Read");
-        let delete = &ops[ops.len() - 10];
+        let delete = &ops[ops.len() - 11];
         assert_eq!(delete["op_id"], ocs_plugin_api::ops::OP_DELETE);
         assert_eq!(delete["effect"], "Mutate");
-        let commands = &ops[ops.len() - 9];
+        let commands = &ops[ops.len() - 10];
         assert_eq!(commands["op_id"], ocs_plugin_api::ops::OP_COMMANDS);
         assert_eq!(commands["effect"], "Read");
-        let grant = &ops[ops.len() - 8];
+        let grant = &ops[ops.len() - 9];
         assert_eq!(grant["op_id"], ocs_plugin_api::ops::OP_READ_GRANT);
         assert_eq!(grant["effect"], "Control");
         assert_eq!(grant["max_rows_examined"], serde_json::Value::Null);
-        let stage = &ops[ops.len() - 6];
+        let stage = &ops[ops.len() - 7];
         assert_eq!(stage["op_id"], ocs_plugin_api::ops::OP_STAGE_DISCARD);
         assert_eq!(stage["effect"], "Stage");
-        let stage = &ops[ops.len() - 7];
+        let stage = &ops[ops.len() - 8];
         assert_eq!(stage["op_id"], ocs_plugin_api::ops::OP_STAGE);
         assert_eq!(stage["effect"], "Stage");
         assert_eq!(stage["max_rows_examined"], serde_json::Value::Null);

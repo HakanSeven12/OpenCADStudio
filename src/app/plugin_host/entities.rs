@@ -2,6 +2,17 @@
 
 use super::*;
 
+/// The size of an image file in pixels. A format the image crate does not read
+/// (ECW, a plugin's own) takes it from the region decoder that draws it.
+pub(crate) fn image_pixels(file: &str) -> Result<(u32, u32), String> {
+    match image::image_dimensions(file) {
+        Ok(size) => Ok(size),
+        Err(error) => ocs_model::media::region_decoder::region_decoder(file)
+            .map(|(_, info)| (info.width, info.height))
+            .ok_or_else(|| format!("cannot read image {file:?}: {error}")),
+    }
+}
+
 /// The pattern lines of a scripted hatch that only names its pattern. Done
 /// before an edit is validated: the checks ask for lines.
 pub(super) fn fill_scripted_hatch(entity: &mut EntityType) -> Result<(), String> {
@@ -127,14 +138,7 @@ impl<'a> HostSession<'a> {
         {
             return Ok(());
         }
-        // A format the image crate does not read (ECW, a plugin's own) takes
-        // its size from the region decoder that draws it.
-        let (width, height) = match image::image_dimensions(&image.file_path) {
-            Ok(size) => size,
-            Err(error) => ocs_model::media::region_decoder::region_decoder(&image.file_path)
-                .map(|(_, info)| (info.width, info.height))
-                .ok_or_else(|| format!("cannot read image {:?}: {error}", image.file_path))?,
-        };
+        let (width, height) = image_pixels(&image.file_path)?;
         // One definition per file, as AutoCAD keeps it: reuse an existing one.
         let existing = self
             .document()

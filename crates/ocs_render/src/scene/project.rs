@@ -868,7 +868,6 @@ impl Scene {
                 Some(&frozen),
                 self.viewport_scale_handle(viewport.common.handle),
                 self.annotation_all_visible(),
-                true,
                 Some(viewport.common.handle),
             );
             for hatch in hatches {

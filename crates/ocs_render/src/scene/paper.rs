@@ -654,7 +654,6 @@ impl Scene {
             frozen.as_ref(),
             self.session.paper_annotation_scale_handle(),
             self.annotation_all_visible(),
-            false,
             None,
         ))
     }
@@ -669,7 +668,6 @@ impl Scene {
         frozen: Option<&rustc_hash::FxHashSet<Handle>>,
         annotation_scale_handle: Option<Handle>,
         all_visible: bool,
-        include_solids: bool,
         viewport: Option<Handle>,
     ) -> Vec<HatchModel> {
         // The walked space hides its outside-set layers in sheet fills too;
@@ -703,7 +701,8 @@ impl Scene {
                 annotation_scale_handle,
             );
             let entity = contextual.as_ref();
-            if !include_solids && matches!(entity, EntityType::Solid(_)) {
+            // A SOLID is filled by its wire.
+            if matches!(entity, EntityType::Solid(_)) {
                 continue;
             }
             let common = entity.common();

@@ -575,13 +575,23 @@ pub(crate) fn op_group_closed(session: &HostSession<'_>) {
 /// Whether the open group of this tab is bound to `plugin_id` — the
 /// teardown's check before it closes a group it did not open.
 pub(crate) fn op_group_owned_by(plugin_id: &str, session: &HostSession<'_>) -> bool {
+    op_group_owner_matches(session, |owner| owner == plugin_id)
+}
+
+/// Read the owner without binding a host group or reviving a stale tab entry.
+pub(crate) fn op_group_owner_matches(
+    session: &HostSession<'_>,
+    matches: impl FnOnce(&str) -> bool,
+) -> bool {
     let Some(identity) = session.op_open_group_identity() else {
         return false;
     };
     let groups = OPEN_GROUPS.lock().unwrap_or_else(|e| e.into_inner());
     groups
         .get(&identity.0)
-        .is_some_and(|entry| entry.owner.as_deref() == Some(plugin_id))
+        .filter(|entry| entry.identity == identity)
+        .and_then(|entry| entry.owner.as_deref())
+        .is_some_and(matches)
 }
 
 /// Resolves whether `plugin_id` may join the open group on this tab: the

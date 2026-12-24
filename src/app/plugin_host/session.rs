@@ -22,6 +22,14 @@ impl<'a> HostSession<'a> {
             .is_some_and(|pending| pending.held)
     }
 
+    pub(super) fn check_undo_group_owner(&self, plugin_id: &str) -> Result<(), String> {
+        // Check before begin can reset the join target or end can land the step.
+        if crate::plugin::writes::op_group_owner_matches(self, |owner| owner != plugin_id) {
+            return Err("another plugin owns the open undo group".into());
+        }
+        Ok(())
+    }
+
     pub fn begin_undo_group(&mut self, label: &str) {
         self.app.tabs[self.tab].plugin_group_join = None;
         self.push_undo(label);

@@ -1394,6 +1394,13 @@ impl Scene {
                 let refreshed = self.refresh_associative_center_marks(&changes);
                 Self::absorb_refreshed(&mut changes, &mut refreshed_handles, refreshed);
             }
+            // A wall joins its neighbours and is cut at its openings.
+            let handles: Vec<Handle> = changes.iter().map(|(handle, _)| *handle).collect();
+            let refreshed = crate::entities::arch::walls_redrawn(&self.session.document, &handles)
+                .into_iter()
+                .map(|handle| (handle, ChangeKind::Modified))
+                .collect();
+            Self::absorb_refreshed(&mut changes, &mut refreshed_handles, refreshed);
             bump_mark("before-dimensions");
             let refreshed = self.refresh_associative_dimensions(&changes);
             Self::absorb_refreshed(&mut changes, &mut refreshed_handles, refreshed);
@@ -1910,6 +1917,7 @@ impl Scene {
     }
 
     pub fn bump_geometry(&mut self) {
+        crate::entities::arch::forget_plans();
         let epoch = GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed);
         self.epochs.geometry_epoch = epoch;
         self.invalidate_projection_bounds();
@@ -2077,6 +2085,9 @@ impl Scene {
     }
 
     pub fn bump_geometry_no_blocks_with(&mut self, full: bool) {
+        if full {
+            crate::entities::arch::forget_plans();
+        }
         let epoch = GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed);
         self.epochs.geometry_epoch = epoch;
         self.invalidate_projection_bounds();

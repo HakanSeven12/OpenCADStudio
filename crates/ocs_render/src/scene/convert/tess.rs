@@ -1443,6 +1443,41 @@ fn tessellate_entity_inner(
     // resident geometry at its model-space scale prevents every MSPACE wheel
     // tick from rebuilding and uploading the viewport's complete wire set.
     let pslt_factor = 1.0_f32;
+    // A multi-view block reference draws the block of its view from above.
+    if matches!(e, EntityType::Extended(_)) {
+        if let Some(block_use) =
+            crate::scene::render_graph::entity_render_block_uses(document, e, anno_scale)
+                .into_iter()
+                .next()
+        {
+            return expand_block_object(
+                document,
+                &block_use.insert,
+                h,
+                sel,
+                active_viewport,
+                bg_color,
+                anno_scale,
+                annotation_scale_handle,
+                block_cache,
+                view_aabb,
+                world_per_pixel,
+                pslt_factor,
+                BlockObjectOptions {
+                    scale_policy: block_use.scale_policy,
+                    complex_lt_anno: Some(complex_linetype_anno(
+                        document,
+                        linetype_anno,
+                        viewport_lt.map(|lt| lt.factor),
+                    )),
+                    ..BlockObjectOptions::default()
+                },
+                display_options,
+            )
+            .wires;
+        }
+    }
+
     // ── Proxy / application object: draw its cached preview ──────────────────
     if let Some(wires) = proxy_wires(
         document,
@@ -2516,6 +2551,9 @@ pub(crate) fn proxy_wires(
     sel: bool,
     show: &dyn Fn([f32; 4]) -> [f32; 4],
 ) -> Option<Vec<WireModel>> {
+    if let Some(dec) = crate::entities::arch::decoded(e, document) {
+        return Some(proxy_preview_wires(document, e, &dec, own, active_viewport, sel, show));
+    }
     let blob = proxy_blob(e);
     if let EntityType::Extended(entity) = e {
         if let document::entities::ExtendedEntityData::Civil(data) = &entity.data {
@@ -2544,6 +2582,9 @@ pub fn proxy_preview(
     document: &document::Document,
     e: &EntityType,
 ) -> Option<convert::proxy_graphics::Decoded> {
+    if let Some(dec) = crate::entities::arch::decoded(e, document) {
+        return Some(dec);
+    }
     let blob = proxy_blob(e);
     if let EntityType::Extended(entity) = e {
         if let document::entities::ExtendedEntityData::Civil(data) = &entity.data {

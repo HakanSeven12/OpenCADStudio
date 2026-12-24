@@ -1888,6 +1888,7 @@ fn append_defn_entity(
             | EntityType::Dimension(_)
             | EntityType::Table(_)
             | EntityType::MultiLeader(_)
+            | EntityType::Extended(_)
     ) {
         let mut replaces_host = false;
         for block_use in

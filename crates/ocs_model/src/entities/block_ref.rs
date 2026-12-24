@@ -219,6 +219,8 @@ pub enum BlockRole {
     TablePicture,
     TableCell,
     MultiLeaderContent,
+    /// The view from above of a multi-view block reference.
+    PlanView,
     LineStyleSymbol,
     ArrowHead,
 }
@@ -374,6 +376,19 @@ pub fn entity_owned_block_uses(
                 })
                 .unwrap_or_default()
         }
+        EntityType::Extended(_) => crate::entities::arch::plan_block(entity, document)
+            .map(|insert| {
+                vec![block_use(
+                    document,
+                    insert,
+                    BlockRole::PlanView,
+                    BlockScalePolicy::Applied,
+                    true,
+                    true,
+                    false,
+                )]
+            })
+            .unwrap_or_default(),
         _ => Vec::new(),
     }
 }

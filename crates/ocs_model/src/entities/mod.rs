@@ -2,6 +2,7 @@ pub mod acis_export;
 pub mod acis_import;
 pub mod annotative;
 pub mod arc;
+pub mod arch;
 pub mod arrowheads;
 pub mod leader_blocks;
 pub mod attribute;

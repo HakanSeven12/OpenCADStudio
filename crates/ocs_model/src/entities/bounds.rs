@@ -718,6 +718,9 @@ pub fn entity_bounds_in(
             return bounds;
         }
     }
+    if let Some(bounds) = arch_bounds(document, e) {
+        return bounds;
+    }
     if let document::EntityType::Insert(insert) = e {
         if let Some(bounds) = crate::entities::bounds::insert_world_bounds(document, insert) {
             return (
@@ -829,7 +832,31 @@ pub fn entity_aabb_in(document: &document::Document, e: &document::EntityType) -
             return [min[0] as f32, min[1] as f32, max[0] as f32, max[1] as f32];
         }
     }
+    if let Some((min, max)) = arch_bounds(document, e) {
+        return [min[0] as f32, min[1] as f32, max[0] as f32, max[1] as f32];
+    }
     entity_aabb(e)
+}
+
+/// The box of an architectural object drawn from its record: a door's open
+/// leaf reaches past the box its preview shows.
+fn arch_bounds(document: &document::Document, e: &document::EntityType) -> Option<([f64; 3], [f64; 3])> {
+    if !matches!(e, document::EntityType::Extended(_)) {
+        return None;
+    }
+    if let Some(insert) = crate::entities::arch::plan_block(e, document) {
+        let bounds = insert_world_bounds(document, &insert)?;
+        return Some((
+            [bounds.min.x, bounds.min.y, bounds.min.z],
+            [bounds.max.x, bounds.max.y, bounds.max.z],
+        ));
+    }
+    let drawn = crate::entities::arch::decoded(e, document)?;
+    let mut points = drawn.polylines.iter().flat_map(|line| line.points.iter());
+    let first = *points.next()?;
+    Some(points.fold((first, first), |(min, max), p| {
+        (std::array::from_fn(|k| min[k].min(p[k])), std::array::from_fn(|k| max[k].max(p[k])))
+    }))
 }
 
 pub fn entity_aabb(e: &document::EntityType) -> [f32; 4] {

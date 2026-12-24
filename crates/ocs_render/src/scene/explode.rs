@@ -219,7 +219,16 @@ fn explode_entity_in_context(
         EntityType::Mesh(_) | EntityType::PolygonMesh(_) | EntityType::PolyfaceMesh(_) => {
             explode_mesh(entity)
         }
-        EntityType::Unknown(_) | EntityType::Extended(_) => explode_proxy(entity, document),
+        EntityType::Unknown(_) | EntityType::Extended(_) => {
+            match crate::entities::arch::plan_block(entity, document) {
+                Some(insert) => explode_entity_in_context(
+                    &EntityType::Insert(insert),
+                    document,
+                    annotation_scale_handle,
+                ),
+                None => explode_proxy(entity, document),
+            }
+        }
         _ => vec![],
     }
 }

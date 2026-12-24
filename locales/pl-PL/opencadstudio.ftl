@@ -4075,6 +4075,8 @@ modify =
     .arrayrect-specify-base-point = ARRAYRECT  Specify base point:
     .no-open-end-to-blend-there-select-a-line-an-ar = No open end to blend there. Select a line, an arc or an open curve.
     .select-a-line-an-arc-a-circle-a-curve-or-a-2d = Select a line, an arc, a circle, a curve or a 2D polyline.
+    .select-a-line-an-arc-a-circle-a-curve-or-a-polyline = Select a line, an arc, a circle, a curve or a polyline.
+    .a-full-circle-cannot-be-broken-at-one-point = Pełnego okręgu ani elipsy nie można przerwać w jednym punkcie.
     .select-a-2d-polyline = Select a 2D polyline.
     .chamfer-select-first-line-length-length-angle = CHAMFER  Select first line  [Length=__ocs_arg_length__ Angle=__ocs_arg_angle__]:
     .chamfer-enter-chamfer-length-on-the-first-line = CHAMFER  Enter chamfer length on the first line <__ocs_arg_length__>:

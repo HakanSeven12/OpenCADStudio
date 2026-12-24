@@ -4075,6 +4075,8 @@ modify =
     .arrayrect-specify-base-point = ARRAYRECT  指定基準點:
     .no-open-end-to-blend-there-select-a-line-an-ar = 該處沒有開放端點可混成。請選取直線、弧或開放曲線。
     .select-a-line-an-arc-a-circle-a-curve-or-a-2d = 請選取直線、弧、圓、曲線或 2D 聚合線。
+    .select-a-line-an-arc-a-circle-a-curve-or-a-polyline = 請選取直線、弧、圓、曲線或聚合線。
+    .a-full-circle-cannot-be-broken-at-one-point = A full circle or ellipse cannot be broken at one point.
     .select-a-2d-polyline = 請選取 2D 聚合線。
     .chamfer-select-first-line-length-length-angle = CHAMFER  選取第一條線  [長度(Length)=__ocs_arg_length__ 角度(Angle)=__ocs_arg_angle__]:
     .chamfer-enter-chamfer-length-on-the-first-line = CHAMFER  輸入第一條線的倒角長度 <__ocs_arg_length__>:

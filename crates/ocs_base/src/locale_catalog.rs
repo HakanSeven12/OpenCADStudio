@@ -9318,6 +9318,8 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "OFFSET  Enter layer option for offset objects [Current/Source] <%{d}>:" => Some(("modify", "offset-enter-layer-option-for-offset-objects")),
         "No open end to blend there. Select a line, an arc or an open curve." => Some(("modify", "no-open-end-to-blend-there-select-a-line-an-ar")),
         "Select a line, an arc, a circle, a curve or a 2D polyline." => Some(("modify", "select-a-line-an-arc-a-circle-a-curve-or-a-2d")),
+        "Select a line, an arc, a circle, a curve or a polyline." => Some(("modify", "select-a-line-an-arc-a-circle-a-curve-or-a-polyline")),
+        "A full circle or ellipse cannot be broken at one point." => Some(("modify", "a-full-circle-cannot-be-broken-at-one-point")),
         "Select a 2D polyline." => Some(("modify", "select-a-2d-polyline")),
         "CHAMFER  Select first line  [Length=%{length} Angle=%{angle}]:" => Some(("modify", "chamfer-select-first-line-length-length-angle")),
         "CHAMFER  Enter chamfer length on the first line <%{length}>:" => Some(("modify", "chamfer-enter-chamfer-length-on-the-first-line")),

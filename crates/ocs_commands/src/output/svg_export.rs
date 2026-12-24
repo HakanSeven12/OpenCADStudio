@@ -17,7 +17,7 @@
 
 use std::path::Path;
 
-use crate::output::pdf_export::{adapt_to_paper, index_to_paper};
+use crate::output::pdf_export::{adapt_to_paper, index_to_paper, linetype_dot_mm};
 use crate::output::plot::{PlotImage, PlotOptions, PlotPage, PlotWire};
 use crate::io::plot_style::PlotStyleTable;
 use crate::scene::WireModel;
@@ -622,7 +622,8 @@ fn emit_wire(
     }
     // Each dash is a path of its own: `stroke-dasharray` would lay the pattern
     // out from the start of the path, not as the screen does.
-    if let Some(dashes) = crate::output::plot::dash_runs(wire, view_h, s as f32) {
+    let dot = linetype_dot_mm(band || cap == "butt", pen_mm as f32);
+    if let Some(dashes) = crate::output::plot::dash_runs(wire, view_h, s as f32, dot) {
         let mut d = String::new();
         for run in dashes {
             for (index, p) in run.into_iter().enumerate() {
@@ -2064,6 +2065,37 @@ mod tests {
             "{svg}"
         );
         assert!(!svg.contains("stroke-dasharray"), "{svg}");
+    }
+
+    /// A drawing in metres at 1:20. The dots were a point long in the units of
+    /// the drawing, and the dashes shrank to make room for them.
+    #[test]
+    fn the_dots_of_a_linetype_are_points_on_paper_at_any_scale() {
+        let mut wire = WireModel::solid(
+            "L1".to_string(),
+            vec![[0.0, 1.0, 0.0], [2.5, 1.0, 0.0]],
+            [1.0, 0.0, 0.0, 1.0],
+            false,
+        );
+        wire.set_dash_pattern(1.0, [0.5, -0.25, 0.0, -0.25, 0.0, 0.0, 0.0, 0.0]);
+        let content = crate::output::plot::PlotContent {
+            wires: std::sync::Arc::new(vec![PlotWire {
+                wire,
+                draw_depth: 0.5,
+            }]),
+            ..Default::default()
+        };
+        let mut page = page_with(content, 210.0, 297.0);
+        page.scale = 50.0;
+        let svg = build_svg(&page, None).expect("builds");
+        // On paper 25 - 12.5 - dot - 12.5, with a whole dash at each end.
+        assert!(
+            svg.contains(
+                "M 0 247 L 25 247 M 37.475 247 L 37.525 247 M 50 247 L 75 247 \
+                 M 87.475 247 L 87.525 247 M 100 247 L 125 247"
+            ),
+            "{svg}"
+        );
     }
 
     #[test]

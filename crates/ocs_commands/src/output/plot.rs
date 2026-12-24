@@ -437,7 +437,13 @@ pub struct BandPath {
 /// a run ends on dashes and a closed one holds whole periods. A dash running on
 /// across a vertex is one run. `None` for a solid wire, and for a pattern
 /// shorter on paper than a pen resolves; `scale` is paper millimetres per unit.
-pub fn dash_runs(wire: &WireModel, view_h: f64, scale: f32) -> Option<Vec<Vec<glam::DVec2>>> {
+/// `dot_mm` is the length of a dot on paper.
+pub fn dash_runs(
+    wire: &WireModel,
+    view_h: f64,
+    scale: f32,
+    dot_mm: f32,
+) -> Option<Vec<Vec<glam::DVec2>>> {
     use crate::output::pdf_export::{dash_ranges, MIN_PLOT_PATTERN_MM};
     let pattern_len = wire.pattern_length();
     let pattern = wire.pattern();
@@ -464,6 +470,7 @@ pub fn dash_runs(wire: &WireModel, view_h: f64, scale: f32) -> Option<Vec<Vec<gl
             dashes.run_totals[index],
             pattern_len,
             &pattern,
+            dot_mm / scale.max(1e-6),
         );
         if ranges.is_empty() {
             runs.push(std::mem::take(&mut run));

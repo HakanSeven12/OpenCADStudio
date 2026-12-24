@@ -19,7 +19,7 @@ use std::path::Path;
 
 use sha2::{Digest, Sha256};
 
-use crate::output::pdf_export::{adapt_to_paper, index_to_paper};
+use crate::output::pdf_export::{adapt_to_paper, index_to_paper, linetype_dot_mm};
 use crate::output::plot::{PlotImage, PlotOptions, PlotPage, PlotQuality, PlotWire};
 use crate::io::plot_style::PlotStyleTable;
 use crate::output::svg_export::{plot_stamp_label, plotted_color, stamp_wire_from_atlas};
@@ -610,7 +610,8 @@ fn emit_wire(stream: &mut Stream, wire: &WireModel, context: &Context) {
 
     // A dashed wire is cut into its dashes as the screen lays them out.
     let mut runs: Vec<Vec<[f64; 2]>> = Vec::new();
-    if let Some(dashes) = crate::output::plot::dash_runs(wire, view_h, scale as f32) {
+    let dot = linetype_dot_mm(wire.world_width > 0.0, wire.line_weight_px * PX_TO_MM as f32);
+    if let Some(dashes) = crate::output::plot::dash_runs(wire, view_h, scale as f32, dot) {
         runs.extend(
             dashes
                 .iter()

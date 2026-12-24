@@ -100,7 +100,10 @@ fn sample(curve: &Curve, remaining: &mut usize) -> Option<Vec<[f64; 2]>> {
             max[axis] = max[axis].max(point[axis]);
         }
     }
-    let tolerance = (max[0] - min[0]).hypot(max[1] - min[1]) * (1.0 - (DEFAULT_ANGLE * 0.5).cos());
+    // As close to the curve as the boundary this replaces.
+    let tolerance = ((max[0] - min[0]).hypot(max[1] - min[1])
+        * (1.0 - (DEFAULT_ANGLE * 0.5).cos()))
+    .min(crate::tessellation::spline_deviation(spline.control_points()));
     if !tolerance.is_finite() || tolerance <= 0.0 {
         return None;
     }

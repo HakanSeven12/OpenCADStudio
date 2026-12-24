@@ -71,11 +71,18 @@ impl Curve {
             Self::Ray(_) | Self::XLine(_) => vec![self.point_at(0.0), self.point_at(1.0)],
             Self::Circle(_) => sample_uniformly(self, angular_steps(TAU, max_angle)),
             Self::Arc(arc) => sample_uniformly(self, angular_steps(arc.sweep(), max_angle)),
-            Self::Ellipse(_) => angular_curve(self, &[0.0, 1.0], max_angle, 0),
+            Self::Ellipse(_) => angular_curve(self, &[0.0, 1.0], max_angle, None, 0),
             Self::Polyline(_) => self.polyline_angle(max_angle),
             Self::Nurbs(curve) => {
                 let wrapped = Self::Nurbs(curve.clone());
-                angular_curve(&wrapped, &span_boundaries(curve), max_angle, 2)
+                let deviation = crate::tessellation::spline_deviation(curve.control_points());
+                angular_curve(
+                    &wrapped,
+                    &span_boundaries(curve),
+                    max_angle,
+                    Some(deviation),
+                    2,
+                )
             }
         }
     }
@@ -194,6 +201,7 @@ fn angular_curve(
     curve: &Curve,
     boundaries: &[f64],
     max_angle: f64,
+    deviation: Option<f64>,
     minimum_depth: u32,
 ) -> Vec<[f64; 2]> {
     let Some(first) = boundaries.first().copied() else {
@@ -211,6 +219,7 @@ fn angular_curve(
             pair[0],
             pair[1],
             max_angle,
+            deviation,
             minimum_depth,
             0,
             &mut out,
@@ -224,6 +233,7 @@ fn subdivide_angle(
     from: f64,
     to: f64,
     max_angle: f64,
+    deviation: Option<f64>,
     minimum_depth: u32,
     depth: u32,
     out: &mut Vec<[f64; 2]>,
@@ -231,7 +241,10 @@ fn subdivide_angle(
     let directions = [0.0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1.0]
         .map(|unit| curve.tangent_at(from + (to - from) * unit));
     let split = depth < minimum_depth
-        || crate::tessellation::max_direction_angle(&directions) > max_angle;
+        || crate::tessellation::max_direction_angle(&directions) > max_angle
+        || deviation.is_some_and(|limit| {
+            crate::tessellation::leaves_chord(|at| curve.point_at(at), from, to, limit)
+        });
     if split && depth < MAX_DEPTH {
         let middle = 0.5 * (from + to);
         subdivide_angle(
@@ -239,6 +252,7 @@ fn subdivide_angle(
             from,
             middle,
             max_angle,
+            deviation,
             minimum_depth,
             depth + 1,
             out,
@@ -248,6 +262,7 @@ fn subdivide_angle(
             middle,
             to,
             max_angle,
+            deviation,
             minimum_depth,
             depth + 1,
             out,

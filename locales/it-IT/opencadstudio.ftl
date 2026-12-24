@@ -2423,7 +2423,7 @@ common =
     .laymrg-cannot-merge-the-current-layer-make-another-layer-current-first = LAYMRG: impossibile unire il layer corrente. Rendi prima corrente un altro layer.
     .layerstate-no-saved-states-use-layerstate-save-name = LAYERSTATE: nessuno stato salvato. Usa LAYERSTATE SAVE <nome>.
     .usage-color-bylayer-byblock-1-255-red-yellow-green-cyan-blue-magenta-white = Uso: COLOR <ByLayer|ByBlock|1-255|red|yellow|green|cyan|blue|magenta|white>
-    .usage-chprop-prop-val-props-layer-color-linetype-ltscale = Uso: CHPROP <{ common.property }> <{ common.value }> ({ common.property }: LAYER COLOR LINETYPE LTSCALE LWEIGHT TRANSPARENCY)
+    .usage-chprop-prop-val-props-layer-color-linetype-ltscale = Uso: CHPROP <{ common.property }> <{ common.value }> ({ common.property }: LAYER COLOR LINETYPE LTSCALE LWEIGHT TRANSPARENCY THICKNESS MATERIAL)
     .setvar-ltscale-celtscale-pdmode-pdsize-textsize-orthomode-fillmode-mirrtext-fram = SETVAR: LTSCALE CELTSCALE PDMODE PDSIZE TEXTSIZE ORTHOMODE FILLMODE MIRRTEXT FRAME IMAGEFRAME PDFFRAME WIPEOUTFRAME XCLIPFRAME POINTCLOUDCLIPFRAME ZOOMWHEEL ZOOMFACTOR CURSORSIZE PICKBOX CURSORTYPE SNAPANG TEXTFILL CLIPROMPTLINES COMMANDLINEFADETIME ATTREQ ATTDIA DIMASSOC DIMCONTINUEMODE ANGBASE ANGDIR SKETCHINC SKPOLY SKTOLERANCE DONUTID DONUTOD CENTEREXE CENTERLAYER CENTERLTYPE CENTERLTSCALE CENTERLTYPEFILE CENTERCROSSSIZE CENTERCROSSGAP CENTERMARKEXE COLORTHEME SELECTIONAREA SELECTIONAREAOPACITY SELECTIONEFFECT SELECTIONEFFECTCOLOR WINDOWSAREACOLOR CROSSINGAREACOLOR SELECTIONPREVIEW GRIPSIZE GRIPCOLOR GRIPHOT GRIPHOVER GRIPOBJLIMIT | CLAYER CELTYPE TEXTSTYLE ({ common.read-only })
     .setvar-dimcontinuemode-requires-0-or-1 = SETVAR: DIMCONTINUEMODE = 0 / 1.
     .setvar-donutid-requires-a-finite-value-greater-than-or-equal-to-zero = SETVAR: DONUTID richiede un valore finito maggiore o uguale a zero.
@@ -6873,12 +6873,14 @@ styles =
     .chprop-new-layer-name = CHPROP nome del nuovo livello:
     .chprop-new-linetype-name = CHPROP nome del nuovo tipo di linea:
     .chprop-new-linetype-scale = CHPROP nuova scala del tipo di linea:
+    .chprop-new-material-name = CHPROP  nome del nuovo materiale (ByLayer / ByBlock / Global):
+    .chprop-new-thickness = CHPROP  nuovo spessore:
     .chprop-new-lineweight = CHPROP  { common.lineweight-title-case } (mm / ByLayer / ByBlock / Default):
-    .chprop-property-layer-color-linetype-ltscale-t = Proprietà CHPROP [Livello / Colore / Tipo di linea / Scala Lt / { common.lineweight-title-case } / Trasparenza]:
+    .chprop-property-layer-color-linetype-ltscale-t = Proprietà CHPROP [Livello / Colore / Tipo di linea / Scala Lt / { common.lineweight-title-case } / Trasparenza / Spessore / Materiale]:
     .chprop-transparency-0-90 = CHPROP trasparenza 0-90:
     .chprop-invalid-value-for = CHPROP: valore non valido '__ocs_fmt_0__' per __ocs_fmt_1__.
     .chprop-no-entities-selected = CHPROP: nessuna entità selezionata.
-    .chprop-unknown-property-use-layer-color-linety = CHPROP: proprietà sconosciuta '__ocs_fmt_0__'. Utilizzo: LAYER COLOR LINETYPE LTSCALE LWEIGHT TRANSPARENCY
+    .chprop-unknown-property-use-layer-color-linety = CHPROP: proprietà sconosciuta '__ocs_fmt_0__'. Utilizzo: LAYER COLOR LINETYPE LTSCALE LWEIGHT TRANSPARENCY THICKNESS MATERIAL
     .chprop-entity-entities-updated = CHPROP: entità __ocs_fmt_0__ aggiornate.
     .clayer-new-current-layer-name = CLAYER nuovo nome del livello corrente:
     .clayer-cur = CLAYER = "__ocs_fmt_0__"

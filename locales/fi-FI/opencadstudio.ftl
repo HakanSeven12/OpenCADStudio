@@ -2423,7 +2423,7 @@ common =
     .laymrg-cannot-merge-the-current-layer-make-another-layer-current-first = LAYMRG: nykyistä tasoa ei voi yhdistää. Aseta ensin toinen taso nykyiseksi.
     .layerstate-no-saved-states-use-layerstate-save-name = LAYERSTATE: ei tallennettuja tiloja. Käytä LAYERSTATE SAVE <nimi>.
     .usage-color-bylayer-byblock-1-255-red-yellow-green-cyan-blue-magenta-white = Käyttö: COLOR <ByLayer|ByBlock|1-255|red|yellow|green|cyan|blue|magenta|white>
-    .usage-chprop-prop-val-props-layer-color-linetype-ltscale = Käyttö: CHPROP <{ common.property }> <{ common.value }> ({ common.property }: LAYER COLOR LINETYPE LTSCALE LWEIGHT TRANSPARENCY)
+    .usage-chprop-prop-val-props-layer-color-linetype-ltscale = Käyttö: CHPROP <{ common.property }> <{ common.value }> ({ common.property }: LAYER COLOR LINETYPE LTSCALE LWEIGHT TRANSPARENCY THICKNESS MATERIAL)
     .setvar-ltscale-celtscale-pdmode-pdsize-textsize-orthomode-fillmode-mirrtext-fram = SETVAR: LTSCALE CELTSCALE PDMODE PDSIZE TEXTSIZE ORTHOMODE FILLMODE MIRRTEXT FRAME IMAGEFRAME PDFFRAME WIPEOUTFRAME XCLIPFRAME POINTCLOUDCLIPFRAME ZOOMWHEEL ZOOMFACTOR CURSORSIZE PICKBOX CURSORTYPE SNAPANG TEXTFILL CLIPROMPTLINES COMMANDLINEFADETIME ATTREQ ATTDIA DIMASSOC DIMCONTINUEMODE ANGBASE ANGDIR SKETCHINC SKPOLY SKTOLERANCE DONUTID DONUTOD CENTEREXE CENTERLAYER CENTERLTYPE CENTERLTSCALE CENTERLTYPEFILE CENTERCROSSSIZE CENTERCROSSGAP CENTERMARKEXE COLORTHEME SELECTIONAREA SELECTIONAREAOPACITY SELECTIONEFFECT SELECTIONEFFECTCOLOR WINDOWSAREACOLOR CROSSINGAREACOLOR SELECTIONPREVIEW GRIPSIZE GRIPCOLOR GRIPHOT GRIPHOVER GRIPOBJLIMIT | CLAYER CELTYPE TEXTSTYLE ({ common.read-only })
     .setvar-dimcontinuemode-requires-0-or-1 = SETVAR: DIMCONTINUEMODE = 0 / 1.
     .setvar-donutid-requires-a-finite-value-greater-than-or-equal-to-zero = SETVAR: DONUTID vaatii äärellisen arvon, joka on vähintään nolla.
@@ -6873,12 +6873,14 @@ styles =
     .chprop-new-layer-name = CHPROP uuden kerroksen nimi:
     .chprop-new-linetype-name = CHPROP uuden linjatyypin nimi:
     .chprop-new-linetype-scale = CHPROP uusi viivatyyppiasteikko:
+    .chprop-new-material-name = CHPROP  uuden materiaalin nimi (ByLayer / ByBlock / Global):
+    .chprop-new-thickness = CHPROP  uusi paksuus:
     .chprop-new-lineweight = CHPROP  { common.lineweight-title-case } (mm / ByLayer / ByBlock / Default):
-    .chprop-property-layer-color-linetype-ltscale-t = CHPROP-ominaisuus [Layer / Color / Linetype / LtScale / LWeight / Transparency]:
+    .chprop-property-layer-color-linetype-ltscale-t = CHPROP-ominaisuus [Layer / Color / Linetype / LtScale / LWeight / Transparency / Thickness / Material]:
     .chprop-transparency-0-90 = CHPROP läpinäkyvyys 0-90:
     .chprop-invalid-value-for = CHPROP: virheellinen arvo '__ocs_fmt_0__' kohteelle __ocs_fmt_1__.
     .chprop-no-entities-selected = CHPROP: entiteettejä ei ole valittu.
-    .chprop-unknown-property-use-layer-color-linety = CHPROP: tuntematon ominaisuus '__ocs_fmt_0__'. Käyttö: LAYER COLOR LINETYPE LTSCALE LWEIGHT TRANSPARENCY
+    .chprop-unknown-property-use-layer-color-linety = CHPROP: tuntematon ominaisuus '__ocs_fmt_0__'. Käyttö: LAYER COLOR LINETYPE LTSCALE LWEIGHT TRANSPARENCY THICKNESS MATERIAL
     .chprop-entity-entities-updated = CHPROP: __ocs_fmt_0__-kokonaisuus/kokonaisuudet päivitetty.
     .clayer-new-current-layer-name = CLAYER uuden nykyisen kerroksen nimi:
     .clayer-cur = CLAYER = "__ocs_fmt_0__"

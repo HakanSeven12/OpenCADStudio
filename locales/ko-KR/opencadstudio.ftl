@@ -2423,7 +2423,7 @@ common =
     .laymrg-cannot-merge-the-current-layer-make-another-layer-current-first = LAYMRG: 현재 도면층을 병합할 수 없습니다. 먼저 다른 도면층을 현재로 설정하세요.
     .layerstate-no-saved-states-use-layerstate-save-name = LAYERSTATE: 저장된 상태가 없습니다. LAYERSTATE SAVE <이름>을 사용하세요.
     .usage-color-bylayer-byblock-1-255-red-yellow-green-cyan-blue-magenta-white = 사용법: COLOR <ByLayer|ByBlock|1-255|red|yellow|green|cyan|blue|magenta|white>
-    .usage-chprop-prop-val-props-layer-color-linetype-ltscale = 사용법: CHPROP <{ common.property }> <{ common.value }> ({ common.property }: LAYER COLOR LINETYPE LTSCALE LWEIGHT TRANSPARENCY)
+    .usage-chprop-prop-val-props-layer-color-linetype-ltscale = 사용법: CHPROP <{ common.property }> <{ common.value }> ({ common.property }: LAYER COLOR LINETYPE LTSCALE LWEIGHT TRANSPARENCY THICKNESS MATERIAL)
     .setvar-ltscale-celtscale-pdmode-pdsize-textsize-orthomode-fillmode-mirrtext-fram = SETVAR: LTSCALE CELTSCALE PDMODE PDSIZE TEXTSIZE ORTHOMODE FILLMODE MIRRTEXT FRAME IMAGEFRAME PDFFRAME WIPEOUTFRAME XCLIPFRAME POINTCLOUDCLIPFRAME ZOOMWHEEL ZOOMFACTOR CURSORSIZE PICKBOX CURSORTYPE SNAPANG TEXTFILL CLIPROMPTLINES COMMANDLINEFADETIME ATTREQ ATTDIA DIMASSOC DIMCONTINUEMODE ANGBASE ANGDIR SKETCHINC SKPOLY SKTOLERANCE DONUTID DONUTOD CENTEREXE CENTERLAYER CENTERLTYPE CENTERLTSCALE CENTERLTYPEFILE CENTERCROSSSIZE CENTERCROSSGAP CENTERMARKEXE COLORTHEME SELECTIONAREA SELECTIONAREAOPACITY SELECTIONEFFECT SELECTIONEFFECTCOLOR WINDOWSAREACOLOR CROSSINGAREACOLOR SELECTIONPREVIEW GRIPSIZE GRIPCOLOR GRIPHOT GRIPHOVER GRIPOBJLIMIT | CLAYER CELTYPE TEXTSTYLE ({ common.read-only })
     .setvar-dimcontinuemode-requires-0-or-1 = SETVAR: DIMCONTINUEMODE = 0 / 1.
     .setvar-donutid-requires-a-finite-value-greater-than-or-equal-to-zero = SETVAR: DONUTID에는 0 이상의 유한한 값이 필요합니다.
@@ -6873,12 +6873,14 @@ styles =
     .chprop-new-layer-name = CHPROP 새 레이어 이름:
     .chprop-new-linetype-name = CHPROP 새 선종류 이름:
     .chprop-new-linetype-scale = CHPROP 새로운 선종류 축척:
+    .chprop-new-material-name = CHPROP  새 재질 이름 (ByLayer / ByBlock / Global):
+    .chprop-new-thickness = CHPROP  새 두께:
     .chprop-new-lineweight = CHPROP  { common.lineweight-title-case } (mm / ByLayer / ByBlock / Default):
-    .chprop-property-layer-color-linetype-ltscale-t = CHPROP 특성 [레이어 / 색상 / 선종류 / LtScale / { common.lineweight-title-case } / 투명도]:
+    .chprop-property-layer-color-linetype-ltscale-t = CHPROP 특성 [레이어 / 색상 / 선종류 / LtScale / { common.lineweight-title-case } / 투명도 / 두께 / 소재]:
     .chprop-transparency-0-90 = CHPROP 투명도 0-90:
     .chprop-invalid-value-for = CHPROP: __ocs_fmt_1__에 대한 '__ocs_fmt_0__' 값이 잘못되었습니다.
     .chprop-no-entities-selected = CHPROP: 선택된 엔터티가 없습니다.
-    .chprop-unknown-property-use-layer-color-linety = CHPROP: 알 수 없는 속성 '__ocs_fmt_0__'. 사용: LAYER COLOR LINETYPE LTSCALE LWEIGHT TRANSPARENCY
+    .chprop-unknown-property-use-layer-color-linety = CHPROP: 알 수 없는 속성 '__ocs_fmt_0__'. 사용: LAYER COLOR LINETYPE LTSCALE LWEIGHT TRANSPARENCY THICKNESS MATERIAL
     .chprop-entity-entities-updated = CHPROP: __ocs_fmt_0__ 엔터티/엔티티가 업데이트되었습니다.
     .clayer-new-current-layer-name = CLAYER 새로운 현재 레이어 이름:
     .clayer-cur = CLAYER = "__ocs_fmt_0__"

@@ -2428,7 +2428,7 @@ common =
     .laymrg-cannot-merge-the-current-layer-make-another-layer-current-first = LAYMRG: нельзя объединить текущий слой. Сначала сделайте текущим другой слой.
     .layerstate-no-saved-states-use-layerstate-save-name = LAYERSTATE: нет сохранённых состояний. Используйте LAYERSTATE SAVE <имя>.
     .usage-color-bylayer-byblock-1-255-red-yellow-green-cyan-blue-magenta-white = Использование: COLOR <ByLayer|ByBlock|1-255|red|yellow|green|cyan|blue|magenta|white>
-    .usage-chprop-prop-val-props-layer-color-linetype-ltscale = Использование: CHPROP <{ common.property }> <{ common.value }> ({ common.property }: LAYER COLOR LINETYPE LTSCALE LWEIGHT TRANSPARENCY)
+    .usage-chprop-prop-val-props-layer-color-linetype-ltscale = Использование: CHPROP <{ common.property }> <{ common.value }> ({ common.property }: LAYER COLOR LINETYPE LTSCALE LWEIGHT TRANSPARENCY THICKNESS MATERIAL)
     .setvar-ltscale-celtscale-pdmode-pdsize-textsize-orthomode-fillmode-mirrtext-fram = SETVAR: LTSCALE CELTSCALE PDMODE PDSIZE TEXTSIZE ORTHOMODE FILLMODE MIRRTEXT FRAME IMAGEFRAME PDFFRAME WIPEOUTFRAME XCLIPFRAME POINTCLOUDCLIPFRAME ZOOMWHEEL ZOOMFACTOR CURSORSIZE PICKBOX CURSORTYPE SNAPANG TEXTFILL CLIPROMPTLINES COMMANDLINEFADETIME ATTREQ ATTDIA DIMASSOC DIMCONTINUEMODE ANGBASE ANGDIR SKETCHINC SKPOLY SKTOLERANCE DONUTID DONUTOD CENTEREXE CENTERLAYER CENTERLTYPE CENTERLTSCALE CENTERLTYPEFILE CENTERCROSSSIZE CENTERCROSSGAP CENTERMARKEXE COLORTHEME SELECTIONAREA SELECTIONAREAOPACITY SELECTIONEFFECT SELECTIONEFFECTCOLOR WINDOWSAREACOLOR CROSSINGAREACOLOR SELECTIONPREVIEW GRIPSIZE GRIPCOLOR GRIPHOT GRIPHOVER GRIPOBJLIMIT | CLAYER CELTYPE TEXTSTYLE ({ common.read-only })
     .setvar-dimcontinuemode-requires-0-or-1 = SETVAR: DIMCONTINUEMODE = 0 / 1.
     .setvar-donutid-requires-a-finite-value-greater-than-or-equal-to-zero = SETVAR: DONUTID требует конечное значение, большее или равное нулю.
@@ -6876,12 +6876,14 @@ styles =
     .chprop-new-layer-name = CHPROP  Название нового слоя:
     .chprop-new-linetype-name = CHPROP  Новое название линейки:
     .chprop-new-linetype-scale = CHPROP Новый масштаб типа линий:
+    .chprop-new-material-name = CHPROP  Название нового материала (ByLayer / ByBlock / Global):
+    .chprop-new-thickness = CHPROP  Новая толщина:
     .chprop-new-lineweight = CHPROP  { common.lineweight-title-case } (mm / ByLayer / ByBlock / Default):
-    .chprop-property-layer-color-linetype-ltscale-t = CHPROP  свойство [Слой / Цвет / Тип линии / LtScale / { common.lineweight-title-case } / Прозрачность]:
+    .chprop-property-layer-color-linetype-ltscale-t = CHPROP  свойство [Слой / Цвет / Тип линии / LtScale / { common.lineweight-title-case } / Прозрачность / Толщина / Материал]:
     .chprop-transparency-0-90 = CHPROP  Прозрачность 0-90:
     .chprop-invalid-value-for = CHPROP: недействительное значение __ocs_fmt_0__ для __ocs_fmt_1__.
     .chprop-no-entities-selected = CHPROP: не выбрано ни одного объекта.
-    .chprop-unknown-property-use-layer-color-linety = CHPROP: неизвестное свойство __ocs_fmt_0__. Используйте: LAYER COLOR LINETYPE LTSCALE LWEIGHT TRANSPARENCY
+    .chprop-unknown-property-use-layer-color-linety = CHPROP: неизвестное свойство __ocs_fmt_0__. Используйте: LAYER COLOR LINETYPE LTSCALE LWEIGHT TRANSPARENCY THICKNESS MATERIAL
     .chprop-entity-entities-updated = CHPROP: изменено объектов: __ocs_fmt_0__.
     .clayer-new-current-layer-name = CLAYER  Новое текущее название слоя:
     .clayer-cur = CLAYER = "__ocs_fmt_0__"

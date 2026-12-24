@@ -2411,7 +2411,7 @@ common =
     .laymrg-cannot-merge-the-current-layer-make-another-layer-current-first = LAYMRG: 現在の画層は結合できません。先に別の画層を現在に設定してください。
     .layerstate-no-saved-states-use-layerstate-save-name = LAYERSTATE: 保存済みの状態はありません。LAYERSTATE SAVE <名前>を使用してください。
     .usage-color-bylayer-byblock-1-255-red-yellow-green-cyan-blue-magenta-white = 使用法: COLOR <ByLayer|ByBlock|1-255|red|yellow|green|cyan|blue|magenta|white>
-    .usage-chprop-prop-val-props-layer-color-linetype-ltscale = 使用法: CHPROP <{ common.property }> <{ common.value }> ({ common.property }: LAYER COLOR LINETYPE LTSCALE LWEIGHT TRANSPARENCY)
+    .usage-chprop-prop-val-props-layer-color-linetype-ltscale = 使用法: CHPROP <{ common.property }> <{ common.value }> ({ common.property }: LAYER COLOR LINETYPE LTSCALE LWEIGHT TRANSPARENCY THICKNESS MATERIAL)
     .setvar-ltscale-celtscale-pdmode-pdsize-textsize-orthomode-fillmode-mirrtext-fram = SETVAR: LTSCALE CELTSCALE PDMODE PDSIZE TEXTSIZE ORTHOMODE FILLMODE MIRRTEXT FRAME IMAGEFRAME PDFFRAME WIPEOUTFRAME XCLIPFRAME POINTCLOUDCLIPFRAME ZOOMWHEEL ZOOMFACTOR CURSORSIZE PICKBOX CURSORTYPE SNAPANG TEXTFILL CLIPROMPTLINES COMMANDLINEFADETIME ATTREQ ATTDIA DIMASSOC DIMCONTINUEMODE ANGBASE ANGDIR SKETCHINC SKPOLY SKTOLERANCE DONUTID DONUTOD CENTEREXE CENTERLAYER CENTERLTYPE CENTERLTSCALE CENTERLTYPEFILE CENTERCROSSSIZE CENTERCROSSGAP CENTERMARKEXE COLORTHEME SELECTIONAREA SELECTIONAREAOPACITY SELECTIONEFFECT SELECTIONEFFECTCOLOR WINDOWSAREACOLOR CROSSINGAREACOLOR SELECTIONPREVIEW GRIPSIZE GRIPCOLOR GRIPHOT GRIPHOVER GRIPOBJLIMIT | CLAYER CELTYPE TEXTSTYLE ({ common.read-only })
     .setvar-dimcontinuemode-requires-0-or-1 = SETVAR: DIMCONTINUEMODE = 0 / 1.
     .setvar-donutid-requires-a-finite-value-greater-than-or-equal-to-zero = SETVAR: DONUTIDには0以上の有限の値が必要です。
@@ -6859,12 +6859,14 @@ styles =
     .chprop-new-layer-name = CHPROP  新しいレイヤー名:
     .chprop-new-linetype-name = CHPROP  新しい線種名:
     .chprop-new-linetype-scale = CHPROP  新しい線種尺度:
+    .chprop-new-material-name = CHPROP  新しいマテリアル名 (ByLayer / ByBlock / Global):
+    .chprop-new-thickness = CHPROP  新しい厚さ:
     .chprop-new-lineweight = CHPROP  { common.lineweight-title-case } (mm / ByLayer / ByBlock / Default):
-    .chprop-property-layer-color-linetype-ltscale-t = CHPROP  プロパティ [レイヤー / 色 / 線種 / 線種尺度 / { common.lineweight-title-case } / 透明度]:
+    .chprop-property-layer-color-linetype-ltscale-t = CHPROP  プロパティ [レイヤー / 色 / 線種 / 線種尺度 / { common.lineweight-title-case } / 透明度 / 厚さ / マテリアル]:
     .chprop-transparency-0-90 = CHPROP  透明度 0-90:
     .chprop-invalid-value-for = CHPROP: __ocs_fmt_1__ に無効な値 '__ocs_fmt_0__' です。
     .chprop-no-entities-selected = CHPROP: 図形が選択されていません。
-    .chprop-unknown-property-use-layer-color-linety = CHPROP: 不明なプロパティ '__ocs_fmt_0__'。使用可能: LAYER COLOR LINETYPE LTSCALE LWEIGHT TRANSPARENCY
+    .chprop-unknown-property-use-layer-color-linety = CHPROP: 不明なプロパティ '__ocs_fmt_0__'。使用可能: LAYER COLOR LINETYPE LTSCALE LWEIGHT TRANSPARENCY THICKNESS MATERIAL
     .chprop-entity-entities-updated = CHPROP: __ocs_fmt_0__ 個の図形を更新しました。
     .clayer-new-current-layer-name = CLAYER  新しい現在レイヤー名:
     .clayer-cur = CLAYER = "__ocs_fmt_0__"

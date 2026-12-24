@@ -842,3 +842,26 @@ fn a_plugin_duplicates_a_civil_style_under_a_new_name() {
     assert!(styles.iter().any(|s| s.0 == "Contours 1m" && s.1 == copy));
     assert_eq!(c3d::surface_style(&app.tabs[i].scene.session.document, a), Some(style), "the surface keeps its style");
 }
+
+/// A surface and an alignment state no box in their records: a query gives
+/// the box of their triangles and their drawn line, not zeros.
+#[test]
+fn a_query_gives_the_box_of_a_civil_object() {
+    let (mut app, _) = app();
+    grid_surface(&mut app, "EG", 4, |x, _| 100.0 + x / 10.0);
+    let line = polyline(&mut app, &[([10.0, 20.0], 0.0), ([60.0, 20.0], 0.0), ([60.0, 90.0], 0.0)], false);
+    create(&mut app, line, 0.0).expect("the alignment is created");
+    let mut bounds = |class: &str, axis: usize| {
+        let r = app.automation_op(&format!(r#"{{"op":"query","type":"{class}","detail":"full","fields":["bounds"]}}"#));
+        let value = |end: &str| r["entities"][0]["bounds"][end][axis].as_f64().unwrap_or(f64::NAN);
+        [value("min"), value("max")]
+    };
+    for (axis, wanted) in [[500_000.0, 500_100.0], [6_000_000.0, 6_000_100.0], [100.0, 110.0]].into_iter().enumerate() {
+        let got = bounds("AECC_TIN_SURFACE", axis);
+        assert!((got[0] - wanted[0]).abs() < 1e-6 && (got[1] - wanted[1]).abs() < 1e-6, "{axis}: {got:?}");
+    }
+    for (axis, wanted) in [[10.0, 60.0], [20.0, 90.0]].into_iter().enumerate() {
+        let got = bounds("AECC_ALIGNMENT", axis);
+        assert!((got[0] - wanted[0]).abs() < 1e-6 && (got[1] - wanted[1]).abs() < 1e-6, "{axis}: {got:?}");
+    }
+}

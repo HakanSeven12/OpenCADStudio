@@ -9,7 +9,7 @@ use crate::entities::common::{
     ro_prop as ro, square_grip, PropKind,
 };
 use crate::entities::text_support::{
-    layout_mtext, resolve_dxf_special_chars, resolve_text_style, text_local_bounds,
+    layout_mtext_as_stored, resolve_dxf_special_chars, resolve_text_style, text_local_bounds,
     MTextRenderOpts, MTextVAnchor, ResolvedTextStyle,
 };
 use crate::entities::traits::{Grippable, PropertyEditable, RenderConvertible, Transformable};
@@ -44,6 +44,8 @@ struct AttrTextInputs<'a> {
     is_multiline: bool,
     line_count: i16,
     rectangle_width: f64,
+    /// The width and height the embedded MTEXT was laid out at.
+    extents: [f64; 2],
     /// A multi-line attribute's embedded MTEXT: its insertion point and
     /// attachment point, which place the text.
     embedded: Option<(Vector3, document::entities::mtext::AttachmentPoint)>,
@@ -280,25 +282,28 @@ fn build_attr_layout(
             is_upside_down: false,
             is_vertical: false,
         };
-        let layout = layout_mtext(&MTextRenderOpts {
-            layer_color: crate::entities::text_support::layer_inline_color(input.layer, document),
-            // Not an MTEXT: text in a fixed box, never columnar.
-            columns: Default::default(),
-            value: &display_value,
-            insertion: [anchor_pt.x, anchor_pt.y, anchor_pt.z],
-            height: input.height as f32,
-            rect_w: input.rectangle_width as f32,
-            rotation,
-            style: &style_for_mtext,
-            attach_h_anchor,
-            v_anchor,
-            line_spacing_factor: 1.0,
-            exact_line_spacing: false,
-            rectangle_height: 0.0,
-            vertical_text: false,
-            want_glyph_boxes: cells.is_some(),
-            break_long_words: false,
-        });
+        let layout = layout_mtext_as_stored(
+            &MTextRenderOpts {
+                layer_color: crate::entities::text_support::layer_inline_color(input.layer, document),
+                // Not an MTEXT: text in a fixed box, never columnar.
+                columns: Default::default(),
+                value: &display_value,
+                insertion: [anchor_pt.x, anchor_pt.y, anchor_pt.z],
+                height: input.height as f32,
+                rect_w: input.rectangle_width as f32,
+                rotation,
+                style: &style_for_mtext,
+                attach_h_anchor,
+                v_anchor,
+                line_spacing_factor: 1.0,
+                exact_line_spacing: false,
+                rectangle_height: 0.0,
+                vertical_text: false,
+                want_glyph_boxes: cells.is_some(),
+                break_long_words: false,
+            },
+            &input.extents,
+        );
         if let Some(out) = cells {
             *out = Some((
                 layout.glyph_boxes.clone(),
@@ -466,6 +471,7 @@ impl RenderConvertible for AttributeDefinition {
                 is_multiline: false,
                 line_count: 1,
                 rectangle_width: 0.0,
+                extents: [0.0; 2],
                 embedded: None,
             },
             document,
@@ -1146,8 +1152,13 @@ fn attr_inputs(a: &AttributeEntity) -> AttrTextInputs<'_> {
         is_multiline: a.is_multiline,
         line_count: a.line_count,
         rectangle_width: a.embedded_mtext.as_ref().map_or(0.0, |m| m.rectangle_width),
+        extents: embedded_extents(a.embedded_mtext.as_deref()),
         embedded: embedded_anchor(a),
     }
+}
+
+fn embedded_extents(mtext: Option<&document::entities::MText>) -> [f64; 2] {
+    mtext.map_or([0.0; 2], |m| [m.extents_width, m.extents_height])
 }
 
 /// The point and attachment of a multi-line attribute's embedded MTEXT.
@@ -1189,6 +1200,7 @@ impl RenderConvertible for AttributeEntity {
                     .embedded_mtext
                     .as_ref()
                     .map_or(0.0, |m| m.rectangle_width),
+                extents: embedded_extents(self.embedded_mtext.as_deref()),
                 embedded: embedded_anchor(self),
             },
             document,

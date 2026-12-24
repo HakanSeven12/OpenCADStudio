@@ -5,7 +5,7 @@ use crate::entities::common::{
     ro_prop as ro, square_grip, triangle_grip,
 };
 use crate::entities::text_support::{
-    clamp_mtext_column_count, layout_mtext, resolve_mtext_style, GlyphBox, MTextColumns,
+    clamp_mtext_column_count, layout_mtext_as_stored, resolve_mtext_style, GlyphBox, MTextColumns,
     MTextRenderOpts, MTextVAnchor,
 };
 use crate::entities::traits::{Grippable, PropertyEditable, RenderConvertible, Transformable};
@@ -182,33 +182,36 @@ pub fn layout_of(
     // A field shows its stored value: fields update on their evaluation
     // events (open, save, plot, regen, UPDATEFIELD), never on a redraw.
     let display = display_text(t, document);
-    layout_mtext(&MTextRenderOpts {
-        layer_color: crate::entities::text_support::layer_inline_color(&t.common.layer, document),
-        value: &display,
-        insertion: [
-            t.insertion_point.x,
-            t.insertion_point.y,
-            t.insertion_point.z,
-        ],
-        height: t.height as f32,
-        rect_w: t.rectangle_width as f32,
-        rotation,
-        style: &resolved_style,
-        attach_h_anchor,
-        v_anchor,
-        line_spacing_factor: t.line_spacing_factor as f32,
-        exact_line_spacing: matches!(
-            t.line_spacing_style,
-            document::entities::LineSpacingStyle::Exactly
-        ),
-        rectangle_height: t.rectangle_height.unwrap_or(0.0) as f32,
-        vertical_text: matches!(t.drawing_direction, DrawingDirection::TopToBottom)
-            || matches!(t.drawing_direction, DrawingDirection::ByStyle)
-                && resolved_style.is_vertical,
-        want_glyph_boxes,
-        break_long_words: BREAK_LONG_WORDS.get(),
-        columns: columns_of(t),
-    })
+    layout_mtext_as_stored(
+        &MTextRenderOpts {
+            layer_color: crate::entities::text_support::layer_inline_color(&t.common.layer, document),
+            value: &display,
+            insertion: [
+                t.insertion_point.x,
+                t.insertion_point.y,
+                t.insertion_point.z,
+            ],
+            height: t.height as f32,
+            rect_w: t.rectangle_width as f32,
+            rotation,
+            style: &resolved_style,
+            attach_h_anchor,
+            v_anchor,
+            line_spacing_factor: t.line_spacing_factor as f32,
+            exact_line_spacing: matches!(
+                t.line_spacing_style,
+                document::entities::LineSpacingStyle::Exactly
+            ),
+            rectangle_height: t.rectangle_height.unwrap_or(0.0) as f32,
+            vertical_text: matches!(t.drawing_direction, DrawingDirection::TopToBottom)
+                || matches!(t.drawing_direction, DrawingDirection::ByStyle)
+                    && resolved_style.is_vertical,
+            want_glyph_boxes,
+            break_long_words: BREAK_LONG_WORDS.get(),
+            columns: columns_of(t),
+        },
+        &[t.extents_width],
+    )
 }
 
 /// MTEXT has no flag for mirrored text: its normal points down instead, and
@@ -257,33 +260,36 @@ fn to_render(t: &MText, document: &document::Document) -> RenderEntity {
     // A field shows its stored value: fields update on their evaluation
     // events (open, save, plot, regen, UPDATEFIELD), never on a redraw.
     let display = display_text(t, document);
-    let layout = layout_mtext(&MTextRenderOpts {
-        layer_color: crate::entities::text_support::layer_inline_color(&t.common.layer, document),
-        value: &display,
-        insertion: [
-            t.insertion_point.x,
-            t.insertion_point.y,
-            t.insertion_point.z,
-        ],
-        height: t.height as f32,
-        rect_w: t.rectangle_width as f32,
-        rotation,
-        style: &resolved_style,
-        attach_h_anchor,
-        v_anchor,
-        line_spacing_factor: t.line_spacing_factor as f32,
-        exact_line_spacing: matches!(
-            t.line_spacing_style,
-            document::entities::LineSpacingStyle::Exactly
-        ),
-        rectangle_height: t.rectangle_height.unwrap_or(0.0) as f32,
-        vertical_text: matches!(t.drawing_direction, DrawingDirection::TopToBottom)
-            || matches!(t.drawing_direction, DrawingDirection::ByStyle)
-                && resolved_style.is_vertical,
-        want_glyph_boxes: EDITOR_LAYOUT.get(),
-        break_long_words: BREAK_LONG_WORDS.get(),
-        columns: columns_of(t),
-    });
+    let layout = layout_mtext_as_stored(
+        &MTextRenderOpts {
+            layer_color: crate::entities::text_support::layer_inline_color(&t.common.layer, document),
+            value: &display,
+            insertion: [
+                t.insertion_point.x,
+                t.insertion_point.y,
+                t.insertion_point.z,
+            ],
+            height: t.height as f32,
+            rect_w: t.rectangle_width as f32,
+            rotation,
+            style: &resolved_style,
+            attach_h_anchor,
+            v_anchor,
+            line_spacing_factor: t.line_spacing_factor as f32,
+            exact_line_spacing: matches!(
+                t.line_spacing_style,
+                document::entities::LineSpacingStyle::Exactly
+            ),
+            rectangle_height: t.rectangle_height.unwrap_or(0.0) as f32,
+            vertical_text: matches!(t.drawing_direction, DrawingDirection::TopToBottom)
+                || matches!(t.drawing_direction, DrawingDirection::ByStyle)
+                    && resolved_style.is_vertical,
+            want_glyph_boxes: EDITOR_LAYOUT.get(),
+            break_long_words: BREAK_LONG_WORDS.get(),
+            columns: columns_of(t),
+        },
+        &[t.extents_width],
+    );
     let insertion = glam::DVec3::new(
         t.insertion_point.x,
         t.insertion_point.y,

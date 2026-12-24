@@ -609,6 +609,58 @@ impl Scene {
                     wire.pattern_length() * dash_scale,
                     wire.pattern().map(|v| v * dash_scale),
                 );
+                let changed = out.points.len() != projected_pts.len()
+                    || out.points.iter().zip(&projected_pts).any(|(a, b)| {
+                        // Pen-ups are equal; a NaN is not.
+                        a[0].to_bits() != b[0].to_bits() || a[1].to_bits() != b[1].to_bits()
+                    });
+                if plot && changed && out.pattern_length() > 1e-6 && !out.points.is_empty() {
+                    // The pattern was laid out on the whole line: what the
+                    // viewport shows of it keeps its dashes where they were.
+                    let mut whole = WireModel::solid(String::new(), projected_pts, wire.color, false);
+                    whole.set_dash_pattern(out.pattern_length(), out.pattern());
+                    whole.plinegen = wire.plinegen;
+                    whole.world_width = out.world_width;
+                    whole.dash_from_start = wire.dash_from_start;
+                    if !depth_clipped {
+                        whole.dash_closure = wire.dash_closure;
+                    }
+                    if let Some(source_length) = source_length {
+                        whole.pattern_stations = wire.pattern_stations[..wire.points.len()]
+                            .iter()
+                            .chain([&source_length])
+                            .map(|station| station * scale)
+                            .collect();
+                    }
+                    let rect = [vp_x0, vp_y0, vp_x1, vp_y1];
+                    let mut pieces = clipped_dash_pieces(&whole, rect, pcz).into_iter();
+                    if let Some((points, stations)) = pieces.next() {
+                        out.points = points.into();
+                        out.pattern_stations = stations;
+                        out.plinegen = true;
+                        out.dash_closure = Default::default();
+                        out.taper_widths = Vec::new();
+                    }
+                    let mut piece = out.clone();
+                    piece.geom_mut().extras = crate::scene::model::wire_model::WireExtras {
+                        plot_clip: plot_clip.clone(),
+                        strokes_by_layer: out.strokes_by_layer,
+                        element_linetype: out.element_linetype.clone(),
+                        element_color: out.element_color,
+                        solid_normal: out.solid_normal,
+                        ..Default::default()
+                    }
+                    .into_optional();
+                    piece.key_vertices = Vec::new();
+                    projected.push(out);
+                    for (points, stations) in pieces {
+                        let mut piece = piece.clone();
+                        piece.points = points.into();
+                        piece.pattern_stations = stations;
+                        projected.push(piece);
+                    }
+                    continue;
+                }
                 projected.push(out);
             }
 
@@ -2192,6 +2244,46 @@ fn clip_polyline_to_depth(pts: &[([f32; 3], f64)], back: f64, front: f64) -> Vec
         out.pop();
     }
     out
+}
+
+/// The parts of a dashed line inside `rect`, each with the stations of its
+/// points in the pattern of the whole line and, last, the layout of that
+/// pattern: the length of the run, or of a closed path as a negative number.
+fn clipped_dash_pieces(
+    whole: &WireModel,
+    rect: [f32; 4],
+    z: f32,
+) -> Vec<(Vec<[f32; 3]>, Vec<f32>)> {
+    let dashes = crate::scene::pipeline::wire_gpu::wire_distances(whole);
+    let points: Vec<[f32; 3]> = whole.points.iter().copied().collect();
+    let up = |p: &[f32; 3]| !p[0].is_finite() || !p[1].is_finite();
+    let mut pieces = Vec::new();
+    let mut start = 0;
+    while start < points.len() {
+        let end = points[start..].iter().position(up).map_or(points.len(), |n| start + n);
+        if end > start + 1 {
+            let (clipped, stations) = clip_polyline_to_rect(
+                &points[start..end],
+                Some(&dashes.dists[start..end]),
+                rect[0],
+                rect[1],
+                rect[2],
+                rect[3],
+                z,
+            );
+            let mut at = 0;
+            for piece in clipped.split(up) {
+                if piece.len() > 1 {
+                    let mut stations = stations[at..at + piece.len()].to_vec();
+                    stations.push(dashes.run_totals[start]);
+                    pieces.push((piece.to_vec(), stations));
+                }
+                at += piece.len() + 1;
+            }
+        }
+        start = end + 1;
+    }
+    pieces
 }
 
 fn clip_polyline_to_rect(

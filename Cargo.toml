@@ -896,6 +896,10 @@ name = "ucs_face_plane"
 path = "tests/ucs_face_plane.rs"
 
 [[test]]
+name = "viewport_dash_phase_plot"
+path = "tests/viewport_dash_phase_plot.rs"
+
+[[test]]
 name = "viewport_wide_polyline_plot_width"
 path = "tests/viewport_wide_polyline_plot_width.rs"
 

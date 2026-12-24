@@ -10,7 +10,7 @@ use crate::entities::text_support::{
 };
 use crate::entities::traits::{Grippable, PropertyEditable, RenderConvertible, Transformable};
 use crate::entities::transform::EntityTransform;
-use crate::display::render_entity::{RenderEntity, RenderObject};
+use crate::display::render_entity::{RenderEntity, RenderObject, TextPlane};
 use crate::entities::object::{GripApply, GripDef, PropSection, PropValue, Property};
 use crate::display::wire_model::SnapHint;
 use crate::t;
@@ -211,6 +211,26 @@ pub fn layout_of(
     })
 }
 
+/// MTEXT has no flag for mirrored text: its normal points down instead, and
+/// its lines, which keep their direction, stack the other way.
+fn is_seen_from_behind(t: &MText) -> bool {
+    t.normal.x.abs() < 1e-12 && t.normal.y.abs() < 1e-12 && t.normal.z < 0.0
+}
+
+/// The plane of a run laid out at `origin`, mirrored over the text direction
+/// through the insertion point.
+fn mirrored_plane(t: &MText, rotation: f64, origin: [f64; 2]) -> TextPlane {
+    let (sin, cos) = (2.0 * rotation).sin_cos();
+    let at = [t.insertion_point.x, t.insertion_point.y, t.insertion_point.z];
+    let (x, y) = (origin[0] - at[0], origin[1] - at[1]);
+    TextPlane {
+        origin: [at[0] + x * cos + y * sin, at[1] + x * sin - y * cos, at[2]],
+        scale_origin: at,
+        x_axis: [cos, sin, 0.0],
+        y_axis: [sin, -cos, 0.0],
+    }
+}
+
 fn to_render(t: &MText, document: &document::Document) -> RenderEntity {
     let resolved_style = resolve_mtext_style(&t.style, document);
     let attach_h_anchor: f32 = match t.attachment_point {
@@ -269,6 +289,12 @@ fn to_render(t: &MText, document: &document::Document) -> RenderEntity {
         t.insertion_point.y,
         t.insertion_point.z,
     );
+    let mut layout = layout;
+    if is_seen_from_behind(t) {
+        for stroke in &mut layout.strokes {
+            stroke.plane = Some(mirrored_plane(t, f64::from(rotation), stroke.origin));
+        }
+    }
     RenderEntity {
         pick_tris: Vec::new(),
         object: RenderObject::Text(layout.strokes),
@@ -320,6 +346,15 @@ pub fn explode_mtext(t: &MText, document: &document::Document) -> Vec<document::
             text.width_factor = run.width_factor as f64;
             text.oblique_angle = run.oblique as f64;
             text.normal = t.normal;
+            if let Some(plane) = stroke.plane {
+                // Backward text turned half a turn reads the same.
+                text.insertion_point =
+                    document::types::Vector3::new(plane.origin[0], plane.origin[1], plane.origin[2]);
+                text.rotation =
+                    (text.rotation + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU);
+                text.generation_flags ^= 2;
+                text.normal = document::types::Vector3::UNIT_Z;
+            }
             Some(document::EntityType::Text(text))
         })
         .collect()
@@ -389,6 +424,7 @@ fn grips(t: &MText) -> Vec<GripDef> {
     if height > 0.0 && !(columns_active && t.column_data.auto_height) {
         let (sin, cos) = t.rotation.sin_cos();
         let down = glam::DVec3::new(sin, -cos, 0.0);
+        let down = if is_seen_from_behind(t) { -down } else { down };
         let (_, vertical) = attach_anchors(t);
         let factor: f64 = match vertical {
             MTextVAnchor::Top | MTextVAnchor::MiddleOfTopLine | MTextVAnchor::BottomOfTopLine => {
@@ -789,6 +825,7 @@ fn apply_grip(t: &mut MText, grip_id: usize, apply: GripApply) {
         (2, GripApply::Absolute(p)) => {
             let (sin, cos) = t.rotation.sin_cos();
             let down = glam::DVec3::new(sin, -cos, 0.0);
+            let down = if is_seen_from_behind(t) { -down } else { down };
             let delta = glam::DVec3::new(
                 p.x - t.insertion_point.x,
                 p.y - t.insertion_point.y,

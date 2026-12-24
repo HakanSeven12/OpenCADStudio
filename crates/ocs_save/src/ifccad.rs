@@ -14,7 +14,8 @@ use super::WriteRefusal;
 #[derive(Clone, Debug, Default)]
 pub struct IfccadSession(
     // Shared with a running save, which converts from it without the lock.
-    Option<Arc<Mutex<Arc<document::IfccadRoundtripContext>>>>,
+    // Empty until the drawing is an IFCCAD file.
+    Arc<Mutex<Option<Arc<document::IfccadRoundtripContext>>>>,
     Arc<BTreeMap<document::Handle, document::ifccad::IfccadExternalSource>>,
     pub(crate) Arc<Mutex<super::xref_sources::XrefSourceRegistry>>,
     pub(crate) Arc<Mutex<BTreeMap<document::ifccad::IfccadExternalSourceId, String>>>,
@@ -34,6 +35,40 @@ pub struct ExternalSourceBytes {
 }
 
 impl IfccadSession {
+    fn context(&self) -> Option<Arc<document::IfccadRoundtripContext>> {
+        self.0.lock().unwrap_or_else(|error| error.into_inner()).clone()
+    }
+
+    /// The session a save writes with. The first IFCCAD save of a drawing fills
+    /// a context of its own, for [`Self::adopt`]: an autosave, a copy or a save
+    /// that fails leaves the drawing what it was.
+    pub fn for_save(session: Option<&Self>, path: &std::path::Path) -> Option<Self> {
+        let ifccad = path.extension().and_then(|ext| ext.to_str()).is_some_and(super::is_ifccad_extension);
+        if !ifccad || session.is_some_and(Self::has_native_context) {
+            return session.cloned();
+        }
+        let mut session = session.cloned().unwrap_or_default();
+        session.0 = Default::default();
+        Some(session)
+    }
+
+    /// The drawing is now the file `saved` was written to.
+    pub fn adopt(session: &mut Option<Self>, saved: Option<Self>) {
+        let Some(saved) = saved.filter(Self::has_native_context) else { return };
+        let session = session.get_or_insert_with(Default::default);
+        if !session.has_native_context() {
+            session.0 = saved.0;
+        }
+    }
+
+    /// Give a drawing that is no file yet the context to keep a source of any
+    /// format.
+    pub fn start(session: &mut Option<Self>, doc: &Document) -> Result<(), String> {
+        let context = document::IfccadRoundtripContext::for_document(doc).map_err(|error| error.to_string())?;
+        session.get_or_insert_with(Default::default).0 = Arc::new(Mutex::new(Some(Arc::new(context))));
+        Ok(())
+    }
+
     pub fn set_reviewed_losses(&mut self, messages: Vec<String>) {
         self.5 = Some(messages);
     }
@@ -108,29 +143,21 @@ impl IfccadSession {
     }
 
     pub(crate) fn source_by_id(&self, id: u64) -> Option<document::ifccad::IfccadExternalSource> {
-        self.0
-            .as_ref()?
-            .lock()
-            .ok()?
+        self.context()?
             .external_source_definitions()
             .find(|(_, s)| s.id.0 == id)
             .map(|(_, s)| s.clone())
     }
 
     pub fn has_native_context(&self) -> bool {
-        self.0.is_some()
+        self.context().is_some()
     }
 
     pub fn external_source(
         &self,
         handle: document::Handle,
     ) -> Option<document::ifccad::IfccadExternalSource> {
-        self.0
-            .as_ref()?
-            .lock()
-            .ok()?
-            .external_source(handle)
-            .cloned()
+        self.context()?.external_source(handle).cloned()
     }
 
     /// Remember source metadata read during an explicit native attachment.
@@ -140,7 +167,8 @@ impl IfccadSession {
         handle: document::Handle,
         content: document::ifccad::IfccadExternalSourceContent,
     ) -> Result<(), String> {
-        let Some(context) = &self.0 else {
+        let mut context = self.0.lock().unwrap_or_else(|error| error.into_inner());
+        let Some(context) = context.as_mut() else {
             return Ok(());
         };
         let record = doc
@@ -148,10 +176,7 @@ impl IfccadSession {
             .iter()
             .find(|r| r.handle == handle)
             .ok_or("XREF definition is unavailable")?;
-        let mut context = context
-            .lock()
-            .map_err(|_| "IFCCAD source state is unavailable")?;
-        Arc::make_mut(&mut context)
+        Arc::make_mut(context)
             .register_external_source(
                 handle,
                 record.name.clone(),
@@ -186,12 +211,9 @@ impl IfccadSession {
 
     /// Restore external definition metadata in a disposable CAD save copy.
     pub fn prepare_cad_external_sources(&self, doc: &mut Document) -> Result<(), String> {
-        let Some(context) = &self.0 else {
+        let Some(context) = self.context() else {
             return Ok(());
         };
-        let context = context
-            .lock()
-            .map_err(|_| "IFCCAD source state is unavailable")?;
         let sources = doc
             .block_records
             .iter()
@@ -300,12 +322,10 @@ impl IfccadSession {
 
     /// Human-readable notices for preserved content that has no CAD geometry.
     pub fn blocked_entities(&self) -> Vec<(u64, String)> {
-        let Some(context) = &self.0 else {
+        let Some(context) = self.context() else {
             return Vec::new();
         };
         context
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
             .blocked_entities()
             .map(|(id, reason)| (id, reason.to_owned()))
             .collect()
@@ -314,25 +334,13 @@ impl IfccadSession {
     /// Whether retained roots lack CAD geometry (diagnostics only).
     /// Save decisions must use `requires_ifccad_preservation` with the live document.
     pub fn has_blocked_entities(&self) -> bool {
-        self.0.as_ref().is_some_and(|context| {
-            context
-                .lock()
-                .unwrap_or_else(|error| error.into_inner())
-                .blocked_entities()
-                .next()
-                .is_some()
-        })
+        self.context().is_some_and(|context| context.blocked_entities().next().is_some())
     }
 
     /// Whether a CAD save or recovery snapshot would omit retained source data.
     /// Reassess the live document after edits, deletion and undo/redo.
     pub fn requires_ifccad_preservation(&self, doc: &Document) -> bool {
-        self.0.as_ref().is_some_and(|context| {
-            context
-                .lock()
-                .unwrap_or_else(|error| error.into_inner())
-                .requires_ifccad_preservation(doc)
-        })
+        self.context().is_some_and(|context| context.requires_ifccad_preservation(doc))
     }
 
     /// Prevent a save to a format that cannot carry the session's retained roots.
@@ -368,90 +376,36 @@ impl IfccadSession {
         doc: &Document,
         allow_loss: Option<bool>,
     ) -> Result<document::IfccadExportOutcome, WriteRefusal> {
-        if let Some(context) = &self.0 {
-            let unavailable = "IFCCAD save state is unavailable";
-            let base = context.lock().map_err(|_| unavailable.to_string())?.clone();
-            let mut candidate = (*base).clone();
-            for (handle, source) in self.1.iter() {
-                let Some(document::objects::ObjectType::Layout(layout)) = doc.objects.get(handle)
-                else {
-                    continue;
-                };
-                if source.source.sha256().is_some()
-                    && document::external_source_cad_path(source)
-                        .is_ok_and(|path| path.eq_ignore_ascii_case(&layout.plot_style_sheet))
-                {
-                    candidate
-                        .bind_plot_style_source(*handle, source)
-                        .map_err(|e| e.to_string())?;
-                }
-            }
-            let result = document::Ifccad
-                .export_ifccad_preserving(doc, &mut candidate)
-                .map_err(|e| e.to_string())?;
-            if let Some(allow_loss) = allow_loss {
-                self.check_review(&result.losses, allow_loss)?;
-                let mut context = context.lock().map_err(|_| unavailable.to_string())?;
-                // A reference attached during the save stays: the next save
-                // remembers what this one wrote.
-                if Arc::ptr_eq(&context, &base) {
-                    *context = Arc::new(candidate);
-                }
-            }
-            return Ok(result);
-        }
-        let mut result = document::Ifccad
-            .export_ifccad(doc)
-            .map_err(|e| e.to_string())?;
-        let drawing = &mut result.drawing;
-        let layouts = std::iter::once((drawing.model.id, "Model".to_owned()))
-            .chain(
-                drawing
-                    .paper_layouts
-                    .iter()
-                    .map(|layout| (layout.id, layout.name.clone())),
-            )
-            .collect::<Vec<_>>();
-        for (layout, name) in layouts {
-            let Some(id) = drawing.plot_styles.layout_sources.get(&layout).copied() else {
-                continue;
-            };
-            let Some(index) = drawing.external_sources.iter().position(|s| s.id == id) else {
-                continue;
-            };
-            let path = document::external_source_cad_path(&drawing.external_sources[index])
-                .map_err(|e| e.to_string())?;
-            let Some(selected) = self
-                .plot_style_source(doc, &name, &path)
-                .filter(|s| s.source.sha256().is_some())
+        let base = self.context();
+        let mut candidate = match &base {
+            Some(context) => (**context).clone(),
+            None => document::IfccadRoundtripContext::for_document(doc).map_err(|e| e.to_string())?,
+        };
+        for (handle, source) in self.1.iter() {
+            let Some(document::objects::ObjectType::Layout(layout)) = doc.objects.get(handle)
             else {
                 continue;
             };
-            // This first save has no native context. Bind only the existing CAD
-            // consumer; never identify an unrelated source by name or hash.
-            if drawing
-                .plot_styles
-                .layout_sources
-                .values()
-                .filter(|candidate| **candidate == id)
-                .count()
-                == 1
+            if source.source.sha256().is_some()
+                && document::external_source_cad_path(source)
+                    .is_ok_and(|path| path.eq_ignore_ascii_case(&layout.plot_style_sheet))
             {
-                drawing.external_sources[index].source = selected.source.clone();
-            } else {
-                let mut source = drawing.external_sources[index].clone();
-                source.id = drawing
-                    .id_counters
-                    .allocate_external_source_id()
+                candidate
+                    .bind_plot_style_source(*handle, source)
                     .map_err(|e| e.to_string())?;
-                source.source = selected.source.clone();
-                drawing.plot_styles.layout_sources.insert(layout, source.id);
-                drawing.external_sources.push(source);
             }
         }
-
+        let result = document::Ifccad
+            .export_ifccad_preserving(doc, &mut candidate)
+            .map_err(|e| e.to_string())?;
         if let Some(allow_loss) = allow_loss {
             self.check_review(&result.losses, allow_loss)?;
+            let mut context = self.0.lock().unwrap_or_else(|error| error.into_inner());
+            // A reference attached during the save stays: the next save
+            // remembers what this one wrote.
+            if context.as_ref().map(Arc::as_ptr) == base.as_ref().map(Arc::as_ptr) {
+                *context = Some(Arc::new(candidate));
+            }
         }
         Ok(result)
     }
@@ -524,7 +478,7 @@ pub fn read_ifccad_for_edit(
     let (outcome, context, sources, storage) =
         read().map_err(|error| read_error(bytes, &error.to_string()))?;
     let session = Some(IfccadSession(
-        Some(Arc::new(Mutex::new(Arc::new(context)))),
+        Arc::new(Mutex::new(Some(Arc::new(context)))),
         Arc::new(sources),
         Default::default(),
         Default::default(),

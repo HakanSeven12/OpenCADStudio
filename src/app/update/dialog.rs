@@ -2095,6 +2095,7 @@ mod tests {
             continuation: crate::app::SaveContinuation::None,
             refreshed_preview: None,
             own_folders: Default::default(),
+            ifccad_session: None,
             result: Ok(()),
         };
         let _ = app.on_save_finished(outcome);

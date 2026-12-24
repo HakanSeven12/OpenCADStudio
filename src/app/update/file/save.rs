@@ -40,7 +40,7 @@ impl OpenCADStudio {
             &source,
             crate::modules::insert::block_cmdline::WblockSource::Drawing
         ) {
-            self.tabs[i].ifccad_session.clone()
+            ocs_save::IfccadSession::for_save(self.tabs[i].ifccad_session.as_ref(), &path)
         } else {
             None
         };
@@ -1413,6 +1413,7 @@ impl OpenCADStudio {
                             continuation,
                             refreshed_preview: None,
                             own_folders: Default::default(),
+                            ifccad_session: None,
                             result: Err(error),
                         }
                     },
@@ -1428,7 +1429,7 @@ impl OpenCADStudio {
             path.clone()
         };
         let capture_window = thumbnail.and(capture_bounds).and(self.windows.main_window);
-        let mut ifccad_session = self.tabs[i].ifccad_session.clone();
+        let mut ifccad_session = ocs_save::IfccadSession::for_save(self.tabs[i].ifccad_session.as_ref(), &path);
         if let crate::app::SavePurpose::SaveAsIfccad(storage) = purpose {
             ifccad_session.get_or_insert_with(Default::default).set_storage(storage);
         }
@@ -1451,6 +1452,7 @@ impl OpenCADStudio {
         ));
         let mut run_save = move |screenshot: Option<iced::window::Screenshot>| {
             let (ifccad_session, old_path) = (ifccad_session.clone(), old_path.clone());
+            let written_session = ifccad_session.clone();
             let (
                 mut snapshot,
                 thumbnail,
@@ -1527,6 +1529,7 @@ impl OpenCADStudio {
                         continuation,
                         refreshed_preview,
                         own_folders,
+                        ifccad_session: written_session,
                         result,
                     }
                 },
@@ -1870,6 +1873,7 @@ impl OpenCADStudio {
                     }
                 }
                 if outcome.set_current_path {
+                    ocs_save::IfccadSession::adopt(&mut self.tabs[i].ifccad_session, outcome.ifccad_session);
                     if let crate::app::SavePurpose::SaveAsIfccad(storage) = outcome.purpose {
                         self.tabs[i].ifccad_session.get_or_insert_with(Default::default).set_storage(storage);
                     }

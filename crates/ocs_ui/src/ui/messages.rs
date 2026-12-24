@@ -485,6 +485,7 @@ pub struct SaveOutcome {
     pub continuation: SaveContinuation,
     pub refreshed_preview: Option<Option<document::Preview>>,
     pub own_folders: crate::io::own_folders::Carried,
+    pub ifccad_session: Option<crate::io::IfccadSession>,
     pub result: Result<(), crate::io::SaveFailure>,
 }
 

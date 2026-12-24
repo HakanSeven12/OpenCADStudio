@@ -802,11 +802,12 @@ impl HatchModel {
                 p_min = p_min.min(p);
                 p_max = p_max.max(p);
             }
-            let mut k_lo = (p_min / step_perp).floor() as i64 - 1;
-            let mut k_hi = (p_max / step_perp).ceil() as i64 + 1;
-            if k_lo > k_hi {
-                std::mem::swap(&mut k_lo, &mut k_hi);
-            }
+            // A step against the perpendicular turns the two ends round; they
+            // are ordered before the range is widened, or it loses the
+            // outermost lines instead.
+            let (first, last) = (p_min / step_perp, p_max / step_perp);
+            let k_lo = first.min(last).floor() as i64 - 1;
+            let mut k_hi = first.max(last).ceil() as i64 + 1;
             // Cap the line COUNT (span), not the absolute index. A hatch far
             // from the pattern origin (0,0) — e.g. a fine-spaced fill at large
             // drawing coordinates — has large-magnitude k at both ends but a

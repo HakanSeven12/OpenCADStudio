@@ -470,3 +470,30 @@ fn a_selected_tiny_fill_rings_its_dot_without_another_pass() {
     pipeline.prepare_selection_hatches(&device, &queue, &std::sync::Arc::new(vec![large]));
     assert_eq!(pipeline.hatch_gpu.selection_states(), vec![1]);
 }
+
+/// A family whose lines step against their own perpendicular fills the
+/// boundary to its corners, as the same lines counted the other way do.
+#[test]
+fn a_family_stepping_backwards_keeps_its_outermost_lines() {
+    let lines = |step: f32| {
+        let family = PatFamily {
+            angle_deg: 45.0,
+            x0: 0.0,
+            y0: 0.0,
+            dx: 0.0,
+            dy: step,
+            dashes: Vec::new(),
+        };
+        let hatch = square(3.0, 2.0, 10.0, HatchPattern::Pattern(vec![family]), [1.0; 4]);
+        let mut ends: Vec<[i64; 4]> = hatch
+            .pattern_segments_for_plot()
+            .into_iter()
+            .map(|[a, b]| [a[0], a[1], b[0], b[1]].map(|v| (v * 1000.0).round() as i64))
+            .collect();
+        ends.sort_unstable();
+        ends
+    };
+    let forwards = lines(1.0);
+    assert_eq!(forwards.len(), 14);
+    assert_eq!(lines(-1.0), forwards);
+}

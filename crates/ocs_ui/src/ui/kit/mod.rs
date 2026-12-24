@@ -59,8 +59,8 @@ mod status;
 mod tabs;
 mod toolbar;
 mod tooltip;
-mod undoing;
 mod tree;
+mod undoing;
 
 pub use dropdown::*;
 pub use field::*;
@@ -72,5 +72,5 @@ pub use status::*;
 pub use tabs::*;
 pub use toolbar::*;
 pub use tooltip::*;
-pub use undoing::*;
 pub use tree::*;
+pub use undoing::*;

@@ -8,6 +8,16 @@ use iced::advanced::{mouse, overlay, renderer, Shell};
 use iced::keyboard::{self, Modifiers};
 use iced::{Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector};
 
+/// Set when an [`undoing`] field took an undo or redo key for its own text.
+static TOOK_KEY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether an [`undoing`] field took the last undo or redo key, and clear it.
+/// Another field that captures the key (one that types it as a letter) has no
+/// undo of its own, so the drawing's still runs.
+pub fn take_undo_captured() -> bool {
+    TOOK_KEY.swap(false, std::sync::atomic::Ordering::Relaxed)
+}
+
 /// `field`, showing `shown`. While it has the focus, Ctrl+Z takes back what
 /// was typed in it and Ctrl+Y (or Ctrl+Shift+Z) brings that back, through
 /// `on_change`; with nothing to take back the key ends here too. A field that
@@ -155,6 +165,7 @@ impl Widget<Message, Theme, Renderer> for Undoing<'_> {
                 if let Some(text) = tree.state.downcast_mut::<Steps>().step(back) {
                     shell.publish((self.on_change)(text));
                 }
+                TOOK_KEY.store(true, std::sync::atomic::Ordering::Relaxed);
                 shell.capture_event();
             }
             return;

@@ -943,6 +943,7 @@ pub(crate) fn window_event_with_context(
             // A text field used Ctrl+Z or Ctrl+Y for its own text.
             if status == Status::Captured
                 && crate::ui::kit::undo_or_redo(&key, physical_key, modifiers).is_some()
+                && crate::ui::kit::take_undo_captured()
             {
                 return None;
             }

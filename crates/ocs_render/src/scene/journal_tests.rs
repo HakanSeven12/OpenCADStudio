@@ -300,6 +300,51 @@ fn a_batch_of_additions_leaves_existing_draw_depths_alone() {
     }
 }
 
+/// The objects of a block defined in the session draw in their order within
+/// each reference: their depths stay apart in the narrow band of depths a
+/// reference has among the objects of the drawing.
+#[test]
+fn the_objects_of_a_new_block_keep_depths_apart_in_its_references() {
+    use document::entities::Line;
+    use document::types::Vector3;
+
+    let mut scene = Scene::new();
+    // The more the drawing holds, the narrower the band of a reference.
+    for x in 0..20_000 {
+        scene.add_entity(EntityType::Line(Line::from_points(
+            Vector3::new(f64::from(x), 5.0, 0.0),
+            Vector3::new(f64::from(x), 6.0, 0.0),
+        )));
+    }
+    scene.draw_depth_map();
+    let lines: Vec<Handle> = (0..12)
+        .map(|x| {
+            let handle = scene.add_entity(EntityType::Line(Line::from_points(
+                Vector3::new(f64::from(x), 0.0, 0.0),
+                Vector3::new(f64::from(x), 1.0, 0.0),
+            )));
+            scene.draw_depth_map();
+            handle
+        })
+        .collect();
+    let same = document::types::Transform::identity();
+    let reference = scene.create_block_from_entities(&lines[..8], "NEW", &same, &same).unwrap();
+
+    let depths = scene.draw_depth_map();
+    let [base, half] = depths[&reference.value()];
+    let placed: Vec<f32> = scene
+        .session
+        .document
+        .entities_in_block("NEW")
+        .filter(|entity| matches!(entity, EntityType::Line(_)))
+        .map(|entity| base + depths[&entity.common().handle.value()][0] * half)
+        .collect();
+    assert_eq!(placed.len(), 8);
+    assert!(placed.windows(2).all(|pair| pair[0] < pair[1]), "{placed:?}");
+    // The drawing's own objects were not moved for it.
+    assert!(depths[&lines[11].value()][0] < base);
+}
+
 /// Additions that find no room left at the end of the draw order spread every
 /// depth again. The gathered fills, masks and pictures follow, or a picture
 /// put under a line covers it from then on.

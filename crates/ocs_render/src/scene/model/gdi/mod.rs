@@ -156,6 +156,8 @@ pub struct Dc {
     pub dev_scale: (f32, f32),
     /// Canvas pixels per output pixel.
     pub ss: f32,
+    /// The width of the thinnest line, output pixels.
+    pub hair: f32,
     /// Where the canvas starts inside the whole picture, canvas pixels: not
     /// zero when only a region of the picture is drawn.
     pub canvas_off: (f32, f32),
@@ -208,6 +210,7 @@ impl Dc {
             dev_org: (0.0, 0.0),
             dev_scale: (1.0, 1.0),
             ss: SS as f32,
+            hair: 1.0,
             canvas_off: (0.0, 0.0),
             pen: Pen {
                 color: Rgba([0, 0, 0, 255]),
@@ -260,9 +263,9 @@ impl Dc {
         if self.pen.width <= 0.0 {
             // Cosmetic pen: one device pixel regardless of transforms — at the
             // supersampled canvas resolution that's `ss` pixels.
-            self.ss
+            self.ss * self.hair
         } else {
-            (self.pen.width * self.scale_avg()).max(self.ss)
+            (self.pen.width * self.scale_avg()).max(self.ss * self.hair)
         }
     }
 
@@ -513,6 +516,22 @@ pub fn render_emf(data: &[u8]) -> Option<(Vec<u8>, u32, u32)> {
 /// Rasterize an EMF picture, or a region of it, at `target`.
 pub fn render_emf_at(data: &[u8], target: Target) -> Option<Rendered> {
     emf::render(data, target)
+}
+
+/// A metafile picture whole, for a plot: as fine as [`REGION_SIDE`] allows.
+/// Its thinnest lines keep the width that they have in a picture drawn at
+/// [`TARGET_DIM`], so they do not fade away on paper.
+pub fn render_for_print(data: &[u8], is_wmf: bool) -> Option<Rendered> {
+    let target = Target {
+        long_side: REGION_SIDE,
+        region: Some([0.0, 0.0, 1.0, 1.0]),
+    };
+    let hair = REGION_SIDE as f32 / TARGET_DIM as f32;
+    if is_wmf {
+        wmf::render_lined(data, target, hair)
+    } else {
+        emf::render_lined(data, target, hair)
+    }
 }
 
 /// Rasterize a WMF picture, placeable or standard. WMFC-wrapped enhanced

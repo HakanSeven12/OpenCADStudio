@@ -3939,26 +3939,15 @@ impl Scene {
     }
 
     /// A PDF underlay's image for a plot, drawn at print resolution, a DWF
-    /// underlay's whole, and an OLE picture's at its own size, not the
-    /// view's; `None` for anything else, which plots as it is shown.
+    /// underlay's whole, and an OLE metafile's, not as the view shows it;
+    /// `None` for anything else, which plots as it is shown.
     pub(super) fn print_underlay_image(
         &self,
         entity: &document::entities::EntityType,
     ) -> Option<ImageModel> {
         if let EntityType::Ole2Frame(ole) = entity {
-            // Only a metafile drawn for the view in sight differs from its
-            // own size; anything else plots the raster already shown.
-            let sized_to_view = self.raster_refresh.ole_scale.world_per_pixel.is_some()
-                && ole.common.owner_handle == self.current_layout_block_handle();
-            if !sized_to_view {
-                return None;
-            }
-            let picture = crate::scene::model::ole_pres::picture(&ole.encoded_payload())?;
-            if !picture.is_metafile() {
-                return None;
-            }
             let shown = self.models.images.get(&ole.common.handle)?;
-            return ImageModel::from_ole2frame(ole).map(|model| ImageModel {
+            return ImageModel::from_ole2frame_for_print(ole).map(|model| ImageModel {
                 render_instance: shown.render_instance.clone(),
                 draw_depth: shown.draw_depth,
                 ..model

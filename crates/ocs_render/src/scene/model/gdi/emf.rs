@@ -162,6 +162,11 @@ impl Player {
 }
 
 pub fn render(data: &[u8], target: Target) -> Option<Rendered> {
+    render_lined(data, target, 1.0)
+}
+
+/// [`render`] with the thinnest lines `hair` output pixels wide.
+pub fn render_lined(data: &[u8], target: Target, hair: f32) -> Option<Rendered> {
     if data.len() < 88 || u32_at(data, 0) != 1 || &data[40..44] != b" EMF" {
         return None;
     }
@@ -190,6 +195,7 @@ pub fn render(data: &[u8], target: Target) -> Option<Rendered> {
     p.dc.dev_scale = dev_scale;
     p.dc.canvas_off = offset;
     p.dc.ss = canvas.ss as f32;
+    p.dc.hair = hair;
 
     let mut off = 0usize;
     let mut guard = 0usize;

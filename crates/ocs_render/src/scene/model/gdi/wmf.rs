@@ -153,6 +153,11 @@ fn blit_dib(
 }
 
 pub fn render(data: &[u8], target: Target) -> Option<Rendered> {
+    render_lined(data, target, 1.0)
+}
+
+/// [`render`] with the thinnest lines `hair` output pixels wide.
+pub fn render_lined(data: &[u8], target: Target, hair: f32) -> Option<Rendered> {
     let (data, placeable_box) = strip_placeable(data);
     let first = header_ok(data)?;
 
@@ -207,6 +212,7 @@ pub fn render(data: &[u8], target: Target) -> Option<Rendered> {
     p.dc.vp_ext = full;
     p.dc.canvas_off = offset;
     p.dc.ss = canvas.ss as f32;
+    p.dc.hair = hair;
 
     for (func, prm) in (Records {
         d: data,

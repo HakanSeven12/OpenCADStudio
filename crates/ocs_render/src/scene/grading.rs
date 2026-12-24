@@ -1811,8 +1811,8 @@ fn distance_record(document: &Document, link: &Link, layer: &str) -> Option<c3d:
         criteria: named("AECC_GRADING_CRITERIA", &link.criteria)?,
         style: named("AECC_GRADING_STYLE", &link.styles[0])?,
         left: link.spec.side == Side::Left,
-        distance,
-        slope: link.spec.grade,
+        fill_style: Handle::NULL,
+        target: c3d::create::GradeTarget::Distance { distance, slope: link.spec.grade },
         daylight: day,
         layer: layer.to_string(),
         user: std::env::var("USERNAME").or_else(|_| std::env::var("USER")).unwrap_or_default(),
@@ -2009,6 +2009,7 @@ pub fn adopt_real_gradings(document: &mut Document) {
 /// distance and slope), with its layer; `None` for any other record.
 fn made_link(document: &Document, grading: Handle) -> Option<(Handle, Link, String)> {
     let g = c3d::create::grade_to_distance_of(document, grading)?;
+    let c3d::create::GradeTarget::Distance { distance, slope } = g.target else { return None };
     let name = |h: Handle| match document.objects.get(&h) {
         Some(document::objects::ObjectType::Civil(a)) => a.decode().strings.into_iter().next(),
         _ => None,
@@ -2018,10 +2019,10 @@ fn made_link(document: &Document, grading: Handle) -> Option<(Handle, Link, Stri
         group: g.group,
         criteria: name(g.criteria)?,
         spec: Spec {
-            target: Target::Distance(g.distance),
-            cut_grade: g.slope,
-            fill_grade: g.slope,
-            grade: g.slope,
+            target: Target::Distance(distance),
+            cut_grade: slope,
+            fill_grade: slope,
+            grade: slope,
             side: if g.left { Side::Left } else { Side::Right },
             range: None,
         },

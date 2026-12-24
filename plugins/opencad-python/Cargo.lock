@@ -5,7 +5,7 @@ version = 4
 [[package]]
 name = "acadrust"
 version = "0.6.9"
-source = "git+https://github.com/hakanaktt/acadrust.git?rev=f1cebbca6cdf733a1b21d0c9f7bed796a53594b2#f1cebbca6cdf733a1b21d0c9f7bed796a53594b2"
+source = "git+https://github.com/hakanaktt/acadrust.git?rev=acd2f86aad7d4c1fc8a12ba40a7089db19ab848b#acd2f86aad7d4c1fc8a12ba40a7089db19ab848b"
 dependencies = [
  "anyhow",
  "bitflags",
@@ -1302,7 +1302,7 @@ dependencies = [
 [[package]]
 name = "opencaddocument"
 version = "0.1.0"
-source = "git+https://github.com/HakanSeven12/opencaddocument.git?rev=2a090342ec0dac6cef1abd3d374779630dfc72c8#2a090342ec0dac6cef1abd3d374779630dfc72c8"
+source = "git+https://github.com/HakanSeven12/opencaddocument.git?rev=c61598a3a9dfcbd831f58a2dd4c199cc29ff2158#c61598a3a9dfcbd831f58a2dd4c199cc29ff2158"
 dependencies = [
  "acadrust",
  "serde",

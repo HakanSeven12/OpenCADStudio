@@ -3364,6 +3364,7 @@ fn emit_hatch(
             kind,
             invert,
             shift,
+            ..
         } => {
             // A plot style colour paints the whole fill.
             if color_overridden {
@@ -5832,6 +5833,7 @@ mod tests {
                 kind,
                 invert: false,
                 shift: 0.0,
+                frame: None,
             },
             name: "GRADIENT".into(),
             color,

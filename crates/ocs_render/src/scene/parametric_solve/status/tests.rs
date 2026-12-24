@@ -415,6 +415,7 @@ fn block_constraint_shading_covers_gradient_fills_and_restores_their_colors() {
         kind: GradientKind::Linear,
         invert: false,
         shift: 0.,
+        frame: None,
     };
     scene.add_hatch(hatch, Some("0"), None);
     let original = scene.hatch_models_arc();

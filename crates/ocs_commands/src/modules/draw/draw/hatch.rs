@@ -423,6 +423,7 @@ pub fn fill_pattern(
                 kind: *kind,
                 invert: *invert,
                 shift: 0.0,
+                frame: None,
             },
         ),
     }

@@ -361,3 +361,64 @@ fn a_click_snaps_to_a_point_of_the_cloud_and_the_page_shows_the_points() {
     assert!(legend, "the legend names the clouds");
     let _ = std::fs::remove_file(path);
 }
+
+/// A LAS file is cut where the drawing shows it, in its file's colours and
+/// classes; the points its file withholds, and all of it with the unassigned
+/// points turned off, stay out.
+#[test]
+fn a_las_cloud_is_cut_with_its_colours_and_classes() {
+    use crate::scene::model::point_cloud::las::{TestFile, TestPoint};
+    // Rows along y = 10 and 10.05 every 0.5 m, level 20 + x / 100, in
+    // millimetres from E 500000 / N 6900000: ground, and the far half
+    // buildings; a withheld point on the line itself.
+    let mut points = Vec::new();
+    for dy in [0.0, 0.05] {
+        for k in 0..=100 {
+            let x = k as f64 * 0.5;
+            let mm = |v: f64| (v * 1000.0).round() as i32;
+            let far = x > 30.0;
+            points.push(TestPoint {
+                at: [mm(x), mm(10.0 + dy), mm(20.0 + x / 100.0)],
+                rgb: if far { [200 * 256, 40 * 256, 40 * 256] } else { [40 * 256, 160 * 256, 60 * 256] },
+                class: if far { 6 } else { 2 },
+                ..Default::default()
+            });
+        }
+    }
+    points.push(TestPoint { at: [12_250, 10_000, 30_000], class: 2, withheld: true, ..Default::default() });
+    let mut file = TestFile::new(2, 3, points);
+    file.offset = [E, N, 0.0];
+    let path = file.write("qp-las.las");
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let i = app.active_tab;
+    let placement = PointCloudPlacement { path: path.clone(), insertion: DVec3::ZERO, axes: [DVec3::X, DVec3::Y, DVec3::Z], options: AttachOptions::default() };
+    let task = app.attach_point_cloud(i, "POINTCLOUDATTACH".into(), placement);
+    app.drive_headless_task(task).expect("the attach");
+    let cloud = app.tabs[i].scene.session.document.entities().find(|e| matches!(e, EntityType::Extended(x) if matches!(x.data, ExtendedEntityData::PointCloudEx(_)))).map(|e| e.common().handle).expect("the cloud");
+    open(&mut app, i, [E + 5.0, N + 10.0], [E + 45.0, N + 10.0]);
+    tick(&mut app, "0.2");
+    // Its own colours, at its own place, the withheld point left out.
+    let by_colour = cut(&app, i);
+    assert_eq!(by_colour.found, 2 * 81, "{}", status(&app, i));
+    assert!(by_colour.points.iter().all(|p| p.elevation < 21.0), "the withheld point stays out");
+    assert_eq!(by_colour.points.first().map(|p| p.color), Some([40, 160, 60]));
+    assert_eq!(by_colour.points.last().map(|p| p.color), Some([200, 40, 40]));
+    let first = by_colour.points.first().unwrap();
+    assert!((first.chainage - 0.0).abs() < 1e-3 && (first.elevation - 20.05).abs() < 1e-3, "{first:?}");
+    same_as_drawing(&by_colour, &drawing_slice(&app, i, 0.2, [255; 3]));
+    // By the classes of its file.
+    data_mut(&mut app, i, cloud).stylization_type = 6;
+    send(&mut app, QuickProfileMsg::Thickness("0.2".into()));
+    let by_class = cut(&app, i);
+    assert_eq!(by_class.points.first().map(|p| p.color), Some(point_cloud::classes::color(2)));
+    assert_eq!(by_class.points.last().map(|p| p.color), Some(point_cloud::classes::color(6)));
+    same_as_drawing(&by_class, &drawing_slice(&app, i, 0.2, [255; 3]));
+    // The unassigned points turned off: the drawing shows none, nor does the
+    // slice.
+    data_mut(&mut app, i, cloud).hidden_regions.push(0);
+    send(&mut app, QuickProfileMsg::Thickness("0.2".into()));
+    assert_eq!(cut(&app, i).found, 0);
+    assert_eq!(status(&app, i), "No point cloud crosses this line.");
+    let _ = std::fs::remove_file(path);
+}

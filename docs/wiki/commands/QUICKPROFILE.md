@@ -36,6 +36,7 @@ Tick **Point clouds** to show the points of every attached point cloud within a 
 - At a bend, a point belongs to the nearest part of the line and is shown once; round the outside of the bend the slice is round and those points take the bend's chainage. At the two ends of the line the slice stops square: points past either end are not shown.
 - The cloud is placed, cropped and coloured as the drawing shows it; scans turned off stay out. The points are read from the cloud's file, all of them, not the thinned set the screen shows.
 - Reading and cutting run in the background and the pallet stays usable. A new thickness, a new line or a closed tab stops a cut under way. The line under the Settings bar says what was found: the number of points, *No point cloud crosses this line*, *The drawing has no point cloud*, or a cloud whose file could not be read.
+- The points are those the cloud's file gives. A LAS file larger than the reader takes is read one point in every so many; the line under the Settings bar then says so for that cloud.
 - The chart draws at most 200,000 points. A slice holding more is drawn with points evenly spread through it, and the line under the Settings bar says how many of how many are drawn.
 - Each tab keeps its own tick and thickness; a new tab starts with the last ones used.
 - Measuring snaps to the points too, and the page printed shows them.

@@ -13990,6 +13990,7 @@ quick-profile =
     .cloud-points = { $found } points in the slice.
     .cloud-points-thinned = { $shown } of the { $found } points in the slice are drawn, evenly spread.
     .clouds-unread = Not read: { $names }
+    .clouds-read-thinned = { $name }: one point in every { $step } read from its file.
     .cloud-point = point cloud
 
 featureline-cmd =

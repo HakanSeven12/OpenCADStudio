@@ -40,6 +40,9 @@ pub struct CloudCut {
     pub clouds: usize,
     /// The clouds whose file could not be read, by name.
     pub unread: Vec<String>,
+    /// The clouds whose reader gave one point in every so many of the file
+    /// (a LAS file over the reader's limit), by name.
+    pub read_thinned: Vec<(String, u64)>,
     /// The lowest and highest level in the slice.
     pub z: Option<(f64, f64)>,
 }
@@ -157,6 +160,9 @@ pub fn cut(clouds: &[CloudView], path: &[[f64; 2]], thickness: f64, stop: &Atomi
             continue;
         };
         found.clouds += 1;
+        if cloud.step > 1 {
+            found.read_thinned.push((view.name.clone(), cloud.step));
+        }
         let pick = |w: [f64; 3]| Some((slicer.station([w[0], w[1]])?, w[2]));
         let points = view.points(&cloud, |lo, hi| slicer.near(lo, hi), pick, stop)?;
         all.extend(points.into_iter().map(|((chainage, elevation), color)| CloudPoint { chainage, elevation, color }));

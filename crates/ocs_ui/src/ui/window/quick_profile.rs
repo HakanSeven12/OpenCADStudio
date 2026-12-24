@@ -729,6 +729,9 @@ pub fn cloud_status(profile: &Profile) -> Option<String> {
     if !cut.unread.is_empty() {
         said = format!("{said}  {}", crate::tr!("quick-profile", "clouds-unread", names = cut.unread.join(", ")));
     }
+    for (name, step) in &cut.read_thinned {
+        said = format!("{said}  {}", crate::tr!("quick-profile", "clouds-read-thinned", name = name.as_str(), step = step.to_string()));
+    }
     // Without the marks that keep a number's direction apart: the printed
     // page's font has no letter for them.
     Some(said.replace(['\u{2068}', '\u{2069}'], ""))
@@ -1808,9 +1811,11 @@ mod tests {
         p.update(1, QuickProfileMsg::Thickness("0.2".into()));
         let mut cut = cloud_cut();
         cut.unread = vec!["far.rcs".into()];
+        cut.read_thinned = vec![("flight".into(), 3)];
         p.profile_mut(1).unwrap().clouds.state = CloudState::Done(Arc::new(cut));
         let said = cloud_status(p.profile(1).unwrap()).unwrap();
         assert!(said.contains("far.rcs"), "{said}");
+        assert!(said.contains("flight: one point in every 3 read from its file."), "{said}");
         assert!(!p.settings_open);
         {
             let mut ui = Simulator::with_size(iced::Settings::default(), (420.0, 700.0), view(&p, 1, 420.0, chrome));
@@ -2018,7 +2023,7 @@ mod tests {
     fn cloud_cut() -> CloudCut {
         use crate::modules::civil::quick_profile_clouds::CloudPoint;
         let points: Vec<CloudPoint> = (0..=60).map(|k| CloudPoint { chainage: 10.0 + k as f64, elevation: 9.0 + 0.01 * k as f64, color: if k < 30 { [200, 120, 40] } else { [40, 120, 200] } }).collect();
-        CloudCut { found: points.len(), clouds: 1, unread: Vec::new(), z: Some((9.0, 9.6)), points }
+        CloudCut { found: points.len(), clouds: 1, unread: Vec::new(), read_thinned: Vec::new(), z: Some((9.0, 9.6)), points }
     }
 
     /// The tick box is there for every section; the thickness box only

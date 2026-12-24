@@ -746,7 +746,7 @@ pub(crate) fn plot_links(scene: &crate::scene::Scene) -> Vec<crate::output::plot
             links.push(plot_link(
                 link,
                 Some(entity.common().handle),
-                link_bounds(entity),
+                link_bounds(doc, entity),
             ));
         }
     }
@@ -774,7 +774,16 @@ pub(crate) fn plot_links(scene: &crate::scene::Scene) -> Vec<crate::output::plot
             let Some(link) = linked(entity) else {
                 continue;
             };
-            let Some([x0, y0, x1, y1]) = link_bounds(entity) else {
+            // What the viewport does not show has no link either.
+            if !viewport.frozen_layers.is_empty()
+                && doc
+                    .layers
+                    .get(&entity.common().layer)
+                    .is_some_and(|layer| viewport.frozen_layers.contains(&layer.handle))
+            {
+                continue;
+            }
+            let Some([x0, y0, x1, y1]) = link_bounds(doc, entity) else {
                 continue;
             };
             let mut area = [
@@ -850,8 +859,9 @@ pub(crate) fn link_layouts_within(
 /// stretched over a table row as the link of that row. A text between two
 /// points (fit, aligned) spans them, from below its baseline to above its
 /// height as the reference application sizes it (0.226 and 0.834 of the
-/// height); other objects their extents, a flat text given its height.
-fn link_bounds(entity: &document::EntityType) -> Option<[f64; 4]> {
+/// height); other objects their extents (a block those of its contents, a
+/// paragraph text those of its lines), a flat text given its height.
+fn link_bounds(doc: &document::Document, entity: &document::EntityType) -> Option<[f64; 4]> {
     use document::entities::TextHorizontalAlignment as Horizontal;
     let (below, above) = (0.226, 0.834);
     let corners: Vec<[f64; 2]> = match entity {
@@ -881,7 +891,7 @@ fn link_bounds(entity: &document::EntityType) -> Option<[f64; 4]> {
                 .collect()
         }
         _ => {
-            let (min, max) = crate::scene::convert::tess::entity_bounds(entity);
+            let (min, max) = crate::scene::convert::tess::entity_bounds_in(doc, entity);
             let (mut y0, mut y1) = (min[1], max[1]);
             if let document::EntityType::Text(text) = entity {
                 if y1 - y0 <= 0.0 {

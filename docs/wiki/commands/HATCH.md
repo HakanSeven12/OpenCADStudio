@@ -40,7 +40,8 @@ After **Draw**, the prompt is "Specify start point or [picK internal point/Selec
 
 ## Hatch settings panel
 - **Type**: pattern, solid, gradient or user defined, with **Pattern**, **Angle**, **Scale**, **Spacing** and **Double** where they apply.
-- **Color**, **Background**, **Color 1** and **Color 2** for gradients, **Layer** and **Transparency**.
+- **Colors**: **Color** and **Background**, or **Color 1** and **Color 2** for a gradient, each beside a square of the color. Until you choose another, **Color** shows the current color of the drawing, such as ByLayer. **Transparency** is a slider and a number.
+- **Layer**.
 - **Origin X** and **Origin Y** for the pattern origin.
 - **Boundaries**: pick internal points, select objects or draw a boundary; **Remove boundaries** (as the option above); **Keep boundaries**.
 - **Islands**: Normal, Outer or Ignore.

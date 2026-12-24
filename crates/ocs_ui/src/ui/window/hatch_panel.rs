@@ -81,6 +81,57 @@ pub struct Drafts {
 
 pub const WIDTH: f32 = 290.0;
 
+/// The highest transparency an object takes, in percent.
+const MAX_TRANSPARENCY: u8 = 90;
+
+/// What the hatch gets where its settings name nothing of their own.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Defaults {
+    /// The drawing's current colour.
+    pub color: document::types::Color,
+    /// The colour the hatch shows in, with ByLayer taken from its layer.
+    pub shown: Option<(u8, u8, u8)>,
+    /// The transparency it shows with, in percent.
+    pub transparency: u8,
+}
+
+/// The colour the hatch has or will get, by name.
+pub fn hatch_color_label(settings: &HatchSettings, defaults: &Defaults) -> String {
+    color_label(settings.color.unwrap_or(defaults.color))
+}
+
+/// A square of a colour; an outline alone stands for none.
+pub fn color_square<'a>(rgb: Option<(u8, u8, u8)>) -> Element<'a, Message> {
+    let fill = rgb.map(|(r, g, b)| iced::Color::from_rgb8(r, g, b));
+    container(iced::widget::Space::new())
+        .width(14)
+        .height(14)
+        .style(move |theme: &Theme| container::Style {
+            background: fill.map(Background::Color),
+            border: Border {
+                color: crate::ui::style::chrome::muted(theme),
+                width: 1.0,
+                radius: 2.0.into(),
+            },
+            ..Default::default()
+        })
+        .into()
+}
+
+/// Drags the transparency; the box beside it takes it as a number.
+pub fn transparency_slider<'a>(
+    settings: &HatchSettings,
+    defaults: &Defaults,
+    width: impl Into<Length>,
+) -> Element<'a, Message> {
+    let value = settings.transparency.unwrap_or(defaults.transparency);
+    iced::widget::slider(0..=MAX_TRANSPARENCY, value.min(MAX_TRANSPARENCY), |percent| {
+        Message::HatchPanel(HatchPanelMsg::Transparency(percent.to_string()))
+    })
+    .width(width)
+    .into()
+}
+
 pub fn island_code(style: HatchStyleType) -> u8 {
     match style {
         HatchStyleType::Normal => 0,
@@ -268,6 +319,7 @@ pub(crate) fn preview<'a>(settings: &HatchSettings) -> Element<'a, Message> {
 pub fn view<'a>(
     settings: HatchSettings,
     drafts: &'a Drafts,
+    defaults: Defaults,
     layers: Vec<String>,
     max_height: f32,
     inherit: bool,
@@ -301,19 +353,35 @@ pub fn view<'a>(
         _ => {}
     }
     fill = fill.push(preview(&settings));
+    // The colours are a section of their own, each beside a square of it.
+    let color_list = |key: &str,
+                      options: Vec<String>,
+                      selected: String,
+                      rgb: Option<(u8, u8, u8)>,
+                      on: fn(String) -> HatchPanelMsg| {
+        row![list(tr(key), options, selected, on), color_square(rgb)]
+            .spacing(6)
+            .align_y(iced::Center)
+    };
+    fill = fill
+        .push(form::hdivider(Length::Fill))
+        .push(form::section_label(crate::t!("Colors").into_owned().into()));
     if matches!(settings.fill, HatchFill::Gradient(..)) {
         let stops: Vec<String> = COLORS[2..].iter().map(|c| c.to_string()).collect();
+        let [first, second] = settings.gradient_colors;
         fill = fill
-            .push(list(
-                tr("color-1"),
+            .push(color_list(
+                "color-1",
                 stops.clone(),
-                color_label(settings.gradient_colors[0]),
+                color_label(first),
+                first.rgb(),
                 HatchPanelMsg::GradientColor1,
             ))
-            .push(list(
-                tr("color-2"),
+            .push(color_list(
+                "color-2",
                 stops,
-                color_label(settings.gradient_colors[1]),
+                color_label(second),
+                second.rgb(),
                 HatchPanelMsg::GradientColor2,
             ));
     } else {
@@ -322,19 +390,51 @@ pub fn view<'a>(
         let mut backgrounds = vec![none_label()];
         backgrounds.extend(COLORS.iter().map(|c| c.to_string()));
         fill = fill
-            .push(list(
-                tr("color"),
+            .push(color_list(
+                "color",
                 colors,
-                settings.color.map_or_else(current_label, color_label),
+                hatch_color_label(&settings, &defaults),
+                defaults.shown,
                 HatchPanelMsg::Color,
             ))
-            .push(list(
-                tr("background"),
+            .push(color_list(
+                "background",
                 backgrounds,
                 settings.background.map_or_else(none_label, color_label),
+                settings.background.and_then(|color| color.rgb()),
                 HatchPanelMsg::Background,
             ));
     }
+    let mut layer_names = vec![current_label()];
+    layer_names.extend(layers);
+    let layer = list(
+        tr("layer"),
+        layer_names,
+        settings.layer.clone().unwrap_or_else(current_label),
+        HatchPanelMsg::Layer,
+    );
+    let transparency = field(
+        tr("transparency"),
+        EntryKind::Count,
+        drafts.transparency.clone().unwrap_or_else(|| {
+            settings
+                .transparency
+                .map(|t| t.to_string())
+                .unwrap_or_default()
+        }),
+        HatchPanelMsg::Transparency,
+    );
+    let transparency = row![
+        container(transparency).width(Length::Fixed(LABEL_WIDTH + 8.0 + 44.0)),
+        transparency_slider(&settings, &defaults, Length::Fill),
+    ]
+    .spacing(8)
+    .align_y(iced::Center);
+    // Near the top, where a short window shows them without scrolling.
+    fill = fill
+        .push(transparency)
+        .push(form::hdivider(Length::Fill))
+        .push(layer);
     fill = fill.push(field(
         tr("angle"),
         // The box shows degrees: `common::parse_typed_degrees` reads it.
@@ -460,25 +560,6 @@ pub fn view<'a>(
         |choice: Choice| Message::HatchPanel(HatchPanelMsg::DrawOrder(choice.0)),
         Length::Fill,
     );
-    let mut layer_names = vec![current_label()];
-    layer_names.extend(layers);
-    let layer = list(
-        tr("layer"),
-        layer_names,
-        settings.layer.clone().unwrap_or_else(current_label),
-        HatchPanelMsg::Layer,
-    );
-    let transparency = field(
-        tr("transparency"),
-        EntryKind::Count,
-        drafts.transparency.clone().unwrap_or_else(|| {
-            settings
-                .transparency
-                .map(|t| t.to_string())
-                .unwrap_or_default()
-        }),
-        HatchPanelMsg::Transparency,
-    );
     // Inherit Properties has a row of its own: with longer labels (es-ES
     // "Heredar propiedades") the three buttons do not fit the panel's width
     // and OK was squeezed to a sliver (#5639).
@@ -531,8 +612,6 @@ pub fn view<'a>(
         ),
         gap,
         draw_order,
-        layer,
-        transparency,
     ]
     .spacing(7)
     .padding(iced::Padding { right: 8.0, ..Default::default() });

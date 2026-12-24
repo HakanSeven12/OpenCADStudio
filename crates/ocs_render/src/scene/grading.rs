@@ -1155,7 +1155,21 @@ fn anchor_of(link: &Link, graded: &Graded) -> Option<[f64; 3]> {
             distance_anchor(&footprint_of(graded), &day)
         })
     });
-    ruled.or_else(|| graded.runs.first().and_then(|r| marker_point(r, &graded.segments)).map(|p| [p.x, p.y, p.z]))
+    ruled.or_else(|| {
+        let run = graded.runs.first()?;
+        let p = marker_point(run, &graded.segments)?;
+        // A closed grading's record keeps it at the mean elevation of its
+        // footprint's corners and its daylight's points.
+        let z = match (run.ring, link.spec.target, link.spec.range, daylight_of(graded)) {
+            (true, Target::Distance(_), None, Some(day)) => {
+                let foot = footprint_of(graded);
+                let all: Vec<f64> = foot[1..].iter().chain(&day).map(|q| q[2]).collect();
+                all.iter().sum::<f64>() / all.len() as f64
+            }
+            _ => p.z,
+        };
+        Some([p.x, p.y, z])
+    })
 }
 
 /// The footprint's points of a worked-out grading.

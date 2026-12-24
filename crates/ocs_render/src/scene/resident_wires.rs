@@ -245,6 +245,7 @@ impl Scene {
     }
 
     fn discard_view_caches(&mut self, keep_model: bool) {
+        self.caches.model_layer_restore.get_mut().take();
         let model = self.model_space_block_handle();
         let keep_memo = keep_model && self.memo_rides_on_model_base(model);
         let t = &mut *self.tessellation;
@@ -265,6 +266,7 @@ impl Scene {
         t.parked_resident_memo.get_mut().take();
         *t.tess_memo.get_mut() = Default::default();
         t.model_view_wires.get_mut().take();
+        t.layer_pick_source.get_mut().take();
         t.wire_cache.get_mut().take();
         t.last_sdf_text.get_mut().clear();
         t.interaction_index_pending_key.set(None);
@@ -333,6 +335,45 @@ impl Scene {
             "process_rss_bytes": rss,
             "process_private_commit_bytes": commit,
         }));
+    }
+
+    pub fn has_regional_pick_source(&self) -> bool {
+        Self::low_memory_viewing()
+            && self.view_state.model_tiles.borrow().len() <= 1
+            && self.tessellation.model_view_wires.borrow().is_some()
+    }
+
+    /// A pending idle pick can follow the next layer frame. Use the same
+    /// region the draw actually built, without tessellating it again or
+    /// keeping its wires alive after a later edit or camera change.
+    pub fn request_layer_pick_source(&self) -> crate::scene::LayerPickReceiver {
+        let (send, receive) = iced::futures::channel::oneshot::channel();
+        self.tessellation
+            .layer_pick_source
+            .replace(Some((self.epochs.geometry_epoch, send)));
+        receive
+    }
+
+    pub(super) fn take_layer_pick_source(&self) -> Option<crate::scene::LayerPickDelivery> {
+        let (epoch, send) = self.tessellation.layer_pick_source.take()?;
+        if send.is_canceled()
+            || epoch != self.epochs.geometry_epoch
+            || self.session.current_layout != "Model"
+        {
+            return None;
+        }
+        let views = self.tessellation.model_view_wires.borrow();
+        let view = views.as_ref()?;
+        if view.epoch != epoch {
+            return None;
+        }
+        let wires = &view.wires;
+        let (_, source) = self.interaction_index_build_key(wires, 1.0)?;
+        self.mark_interaction_index_pending(epoch, source);
+        Some(Box::new(std::sync::Mutex::new(Some((
+            send,
+            Arc::downgrade(wires),
+        )))))
     }
 
     pub(super) fn is_bounded_model_source(&self, wires: &Arc<Vec<WireModel>>) -> bool {

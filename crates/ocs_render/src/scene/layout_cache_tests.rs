@@ -786,3 +786,68 @@ fn an_entity_owned_by_another_sheet_goes_there() {
     assert_eq!(owner(owned), p2);
     assert_eq!(owner(unowned), block_of(&scene, "P1"));
 }
+
+// The read-only, low-memory option is set once for the entire process.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+#[ignore = "requires an isolated low-memory GUI configuration"]
+fn regional_layer_pick_follows_only_the_latest_drawn_source() {
+    use document::types::Vector3;
+    crate::config::GUI_CONFIG
+        .set(crate::config::GuiConfig {
+            read_only: true,
+            low_memory: true,
+            ..Default::default()
+        })
+        .unwrap();
+
+    let mut scene = Scene::new();
+    for n in 0..4_100 {
+        let y = n as f64 * 0.0001;
+        scene.add_entity(EntityType::Line(document::entities::Line::from_points(
+            Vector3::new(0.0, y, 0.0),
+            Vector3::new(1.0, y, 0.0),
+        )));
+    }
+    let camera = Camera::default();
+    let first = scene.bounded_model_wires(&camera, 1.0).unwrap();
+    assert!(scene.has_regional_pick_source());
+    let mut obsolete = scene.request_layer_pick_source();
+    scene.add_entity(EntityType::Line(document::entities::Line::new()));
+    assert!(scene.take_layer_pick_source().is_none());
+    assert!(obsolete.try_recv().is_err());
+
+    let mut replaced = scene.request_layer_pick_source();
+    let mut latest = scene.request_layer_pick_source();
+    assert!(replaced.try_recv().is_err());
+    let current = scene.bounded_model_wires(&camera, 1.0).unwrap();
+    assert!(!Arc::ptr_eq(&first, &current));
+    let ticket = scene.take_layer_pick_source().unwrap();
+    assert!(scene.take_layer_pick_source().is_none());
+    assert!(latest.try_recv().unwrap().is_none());
+    let (send, source) = ticket.lock().unwrap().take().unwrap();
+    send.send(source).unwrap();
+    let result = latest.try_recv().unwrap().unwrap();
+    assert!(Arc::ptr_eq(&current, &result.upgrade().unwrap()));
+    drop(current);
+    scene.discard_idle_view_caches();
+    assert!(
+        result.upgrade().is_none(),
+        "a pending pick must not pin the region"
+    );
+    layer_pick_does_not_index_small_or_discarded_regions();
+}
+
+fn layer_pick_does_not_index_small_or_discarded_regions() {
+    let mut scene = Scene::new();
+    scene.add_entity(EntityType::Line(document::entities::Line::new()));
+    let _ = scene.bounded_model_wires(&Camera::default(), 1.0);
+    let mut small = scene.request_layer_pick_source();
+    assert!(scene.take_layer_pick_source().is_none());
+    assert!(small.try_recv().is_err());
+    let mut removed = scene.request_layer_pick_source();
+    scene.discard_idle_view_caches();
+    assert!(!scene.has_regional_pick_source());
+    assert!(scene.take_layer_pick_source().is_none());
+    assert!(removed.try_recv().is_err());
+}

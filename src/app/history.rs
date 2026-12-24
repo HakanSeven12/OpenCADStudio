@@ -1178,6 +1178,14 @@ impl OpenCADStudio {
                 }
             }
         }
+        // A visibility change can only remove items from this selection.
+        // Refresh before returning even when we joined an outer undo step.
+        if i == self.active_tab
+            && self.tabs[i].scene.session.selection_set.selected.len()
+                < pending.selected_before.len()
+        {
+            self.refresh_grips_after_layer_hide();
+        }
         if pending.joined {
             return;
         }

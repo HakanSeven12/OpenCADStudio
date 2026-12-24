@@ -2,6 +2,34 @@ use super::OpenCADStudio;
 use crate::ui;
 
 impl OpenCADStudio {
+    /// The scene has already removed hidden entities from the selection.
+    /// Recompute grips for the survivors: a partial group or a selection
+    /// below GRIPOBJLIMIT can now show grips that were previously absent.
+    pub(super) fn refresh_grips_after_layer_hide(&mut self) {
+        let selected = &self.tabs[self.active_tab]
+            .scene
+            .session
+            .selection_set
+            .selected;
+        if self
+            .grip_edit
+            .grip_hover
+            .as_ref()
+            .is_some_and(|h| !selected.contains(&h.handle))
+        {
+            self.grip_edit.grip_hover = None;
+        }
+        if self
+            .grip_edit
+            .grip_popup
+            .as_ref()
+            .is_some_and(|p| !selected.contains(&p.handle))
+        {
+            self.grip_edit.grip_popup = None;
+        }
+        self.refresh_selected_grips();
+    }
+
     /// Apply the current layer to the document header and all per-tab/UI
     /// creation state. Both built-in commands and plugin settings use this.
     pub(super) fn set_current_layer_name(&mut self, tab: usize, layer: &str) -> Result<(), String> {

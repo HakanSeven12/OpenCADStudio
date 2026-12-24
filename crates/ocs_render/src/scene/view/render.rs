@@ -226,6 +226,8 @@ pub struct ViewportData {
     /// drops off-canvas viewports, so this lets the slot detect when it has been
     /// reused by a different viewport and reset its (index-addressed) caches.
     pub(in crate::scene) instance_id: u64,
+    /// A Model visibility change may leave whole regular wire buffers intact.
+    reuse_visibility_buffers: bool,
     /// Weak resident source. Scene owns the strong Arc; retaining another one
     /// in the previous shader Primitive prevented the next UI event from
     /// splicing a changed entity in place and forced a full rebuild.
@@ -434,6 +436,8 @@ pub struct Primitive {
     pub(in crate::scene) selection_halo: f32,
     /// One input-to-render sample, carried only when PERF tracing is enabled.
     pub(in crate::scene) nav_perf: Option<NavPerfSample>,
+    // Only the live layer frame hands its pick source to the worker.
+    pub(in crate::scene) layer_pick: Option<crate::scene::LayerPickDelivery>,
     /// The scene's `geometry_epoch` when the frame was built.
     pub(in crate::scene) geometry_epoch: u64,
     /// Shared display scale factor slot updated by `prepare_inner`.
@@ -1887,13 +1891,24 @@ impl Primitive {
                                 .arena_pool
                                 .take(arena_content, vp.draw_depth_generation)
                                 .or_else(|| {
-                                    WireArena::build(
+                                    // A rejected patch may already have changed the CPU
+                                    // mirror. Only compare with an untouched full build.
+                                    let previous = (vp.reuse_visibility_buffers
+                                        && arena_patch.is_none()
+                                        && const_bgl.is_some()
+                                        && inner.wire_arena_id != u64::MAX
+                                        && inner.wire_arena_depth_generation
+                                            == vp.draw_depth_generation)
+                                        .then(|| inner.wire_arena.take())
+                                        .flatten();
+                                    WireArena::build_reusing(
                                         device,
                                         queue,
                                         &regular,
                                         &draw_depths,
                                         const_bgl,
                                         false,
+                                        previous,
                                     )
                                 });
                             if inner.wire_arena.is_none() && !regular.is_empty() {
@@ -2867,6 +2882,11 @@ retained_contributors={}",
                     encoder.on_submitted_work_done(move || {
                         report_frame_memory(frame, None, "frame-complete", None);
                     });
+                }
+            }
+            if let Some(delivery) = &self.layer_pick {
+                if let Some((send, wires)) = delivery.lock().unwrap().take() {
+                    let _ = send.send(wires);
                 }
             }
             let render_ms = nav_render_started.elapsed().as_secs_f64() * 1000.0;
@@ -6855,6 +6875,7 @@ impl Scene {
             selection_halo: self.display_settings.selection_halo,
             nav_perf: perf_nav,
             off_canvas,
+            layer_pick: self.take_layer_pick_source(),
         }
     }
 
@@ -7079,6 +7100,7 @@ impl Scene {
             selection_halo: self.display_settings.selection_halo,
             nav_perf: None,
             off_canvas: Vec::new(),
+            layer_pick: None,
         }
     }
 
@@ -7118,6 +7140,7 @@ impl Scene {
                 selection_halo: self.display_settings.selection_halo,
                 nav_perf: None,
                 off_canvas: Vec::new(),
+                layer_pick: None,
             };
         };
         let active = self.view_state.active_model_tile.get();
@@ -7190,6 +7213,7 @@ impl Scene {
             nav_perf: perf_nav,
             // A Model pane fills its own widget: no viewport of it is off.
             off_canvas: Vec::new(),
+            layer_pick: self.take_layer_pick_source(),
         }
     }
 
@@ -7999,6 +8023,17 @@ impl Scene {
             self.cached_viewport_interaction_sets(show_interaction);
         Some(ViewportData {
             instance_id,
+            reuse_visibility_buffers: self.session.current_layout == "Model"
+                && self
+                    .tessellation
+                    .geometry_deltas
+                    .borrow()
+                    .back()
+                    .is_some_and(|delta| {
+                        delta.epoch == self.epochs.geometry_epoch
+                            && delta.visibility_only
+                            && !delta.full
+                    }),
             force_rasterize,
             full_mesh_detail: false,
             wires: Arc::downgrade(&all_wires),

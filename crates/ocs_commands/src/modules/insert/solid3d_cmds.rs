@@ -1856,7 +1856,12 @@ impl crate::command::SelectionGathering for RevolveCommand {
     fn is_selection_gathering(&self) -> bool {
         self.step == RevolveStep::Pick
     }
-    fn on_selection_complete(&mut self, _handles: Vec<Handle>) -> CmdResult {
+    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
+        if !handles.is_empty() && self.handles.is_empty() {
+            return CmdResult::ReportError(
+                t!("Select a supported planar curve or region cross-section.").into_owned(),
+            );
+        }
         CmdResult::NeedPoint
     }
 }
@@ -2487,7 +2492,12 @@ impl crate::command::SelectionGathering for SweepCommand {
     fn is_selection_gathering(&self) -> bool {
         self.step == SweepStep::PickProfiles
     }
-    fn on_selection_complete(&mut self, _handles: Vec<Handle>) -> CmdResult {
+    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
+        if !handles.is_empty() && self.profiles.is_empty() {
+            return CmdResult::ReportError(
+                t!("Select a supported planar curve or region cross-section.").into_owned(),
+            );
+        }
         CmdResult::NeedPoint
     }
 }
@@ -3617,6 +3627,9 @@ mod thicken_command_tests {
 #[cfg(test)]
 #[path = "extrude_pick_tests.rs"]
 mod extrude_pick_tests;
+#[cfg(test)]
+#[path = "revolve_sweep_pick_tests.rs"]
+mod revolve_sweep_pick_tests;
 #[cfg(test)]
 #[path = "solid3d_prompt_units_tests.rs"]
 mod solid3d_prompt_units_tests;

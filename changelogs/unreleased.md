@@ -53,6 +53,10 @@ An attachment could appear in the reference list without its geometry when more 
 
 Editing a drawing with the palette open could trigger a reread of every referenced drawing after the scan cache reached 64 entries. OCS now evicts individual old scans and rechecks file stamps before reuse. With 65 synthetic DWG references, median list refresh time fell from 95.69 ms to 2.79 ms and repeat reads fell from 65 to zero. Changing one file caused one reread. Tests also cover missing and reappearing nested drawings.
 
+## Keynotes
+
+`KEYNOTE` opens a palette with a numbered list of notes, kept in the drawing. **Place** puts a note's key on a multileader, **Convert Leaders** turns multileaders already written into numbered tags, and **Legend** places a table on a layout that lists only the notes its viewports show. A tag can show the text too, and words of its own in brackets. A note taken out of use keeps its number as *Not used*. The list is imported and exported as tab-separated text.
+
 ## Keyboard shortcuts
 
 With NumLock off, the keypad 9 and 3 keys are PageUp and PageDown again, so Ctrl with them switches to the previous or next layout (#5327). With NumLock on, Ctrl with a keypad digit is still the digit's shortcut (#5046).

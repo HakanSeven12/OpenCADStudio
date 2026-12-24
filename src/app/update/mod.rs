@@ -1804,6 +1804,7 @@ impl OpenCADStudio {
         // The Selection Sets palette builds its rows again when a set, a
         // layer or an object changed.
         self.refresh_named_selections_palette();
+        self.refresh_keynotes_palette();
         let task = Task::batch([task, self.geometry_cleanup_start_job()]);
         #[cfg(not(target_arch = "wasm32"))]
         let task = Task::batch([task, self.take_plugin_embed_picture_tasks()]);

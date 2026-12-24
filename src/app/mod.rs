@@ -1139,6 +1139,8 @@ pub(crate) struct Palettes {
     pub(crate) surface_facts: std::collections::HashMap<u64, crate::scene::surface_explorer::FactsCache>,
     /// The Selection Sets palette (NAMEDSELOPEN).
     pub(crate) named_selections: crate::ui::window::named_selections::NamedSelectionsPalette,
+    /// The Keynotes palette (KEYNOTE).
+    pub(crate) keynotes: crate::ui::window::keynotes::KeynotesPalette,
     pub(crate) bricscad_visibility: crate::ui::window::bricscad_visibility::VisibilityPanel,
     /// The Files palette (FILESPALETTE).
     pub(crate) files_palette: crate::ui::window::files_palette::FilesPalette,
@@ -3274,6 +3276,7 @@ impl OpenCADStudio {
                 surface_explorer: Default::default(),
                 surface_facts: Default::default(),
                 named_selections: Default::default(),
+                keynotes: Default::default(),
                 bricscad_visibility: Default::default(),
                 files_palette: Default::default(),
                 quick_calc: Default::default(),

@@ -67,7 +67,7 @@ Tabs that appear only in context: **Block Editor** (while editing a block) and *
 | Symbols | [`SURFSYM`](SURFSYM-Command) · [`WELDSYM`](WELDSYM-Command) · [`POWERDIM`](POWERDIM-Command) |
 | Leaders | [`MLEADER`](MLEADER-Command) · multileader style list · add, remove, align and collect leaders |
 | Tables | [`TABLE`](TABLE-Command) · table style list · [`DATAEXTRACTION`](DATAEXTRACTION-Command) · [`DATALINK`](DATALINK-Command) |
-| Markup | [`WIPEOUT`](WIPEOUT-Command) · [`REVCLOUD`](REVCLOUD-Command) list · [`REVIEWNOTE`](REVIEWNOTE-Command) |
+| Markup | [`WIPEOUT`](WIPEOUT-Command) · [`REVCLOUD`](REVCLOUD-Command) list · [`REVIEWNOTE`](REVIEWNOTE-Command) · [`KEYNOTE`](KEYNOTE-Command) |
 | Annotation Scaling | the current annotation scale · [`SCALELISTEDIT`](SCALELISTEDIT-Command) · [`OBJECTSCALE`](OBJECTSCALE-Command) · [`ANNORESET`](ANNORESET-Command) |
 
 ## View

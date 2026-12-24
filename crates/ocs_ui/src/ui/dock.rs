@@ -200,6 +200,8 @@ pub enum PanelId {
     SurfaceExplorer,
     /// The selection sets saved by name (NAMEDSELOPEN).
     NamedSelections,
+    /// The keynote list (KEYNOTE).
+    Keynotes,
     /// Visibility states of a BricsCAD parametric block (VISIBILITYSTATESPANELOPEN).
     BricscadVisibility,
     /// The open sheet sets: subsets and sheets.
@@ -240,7 +242,7 @@ pub enum PanelId {
 
 impl PanelId {
     /// Every panel, in the order the pallet menu lists them.
-    pub const ALL: [PanelId; 32] = [
+    pub const ALL: [PanelId; 33] = [
         PanelId::Properties,
         PanelId::GraphicAttributes,
         PanelId::BlockPalette,
@@ -257,6 +259,7 @@ impl PanelId {
         PanelId::QuickProfile,
         PanelId::SurfaceExplorer,
         PanelId::NamedSelections,
+        PanelId::Keynotes,
         PanelId::BricscadVisibility,
         PanelId::SheetSetManager,
         PanelId::Files,
@@ -293,6 +296,7 @@ impl PanelId {
             PanelId::QuickProfile => "Quick Profile",
             PanelId::SurfaceExplorer => "Surface Explorer",
             PanelId::NamedSelections => "Selection Sets",
+            PanelId::Keynotes => "Keynotes",
             PanelId::BricscadVisibility => "Visibility States",
             PanelId::SheetSetManager => "Sheet Set Manager",
             PanelId::Files => "Files",
@@ -336,6 +340,7 @@ impl PanelId {
             PanelId::NamedSelections => {
                 include_bytes!("../../../../assets/icons/blocks/select_objects.svg")
             }
+            PanelId::Keynotes => include_bytes!("../../../../assets/icons/keynote.svg"),
             PanelId::BricscadVisibility => include_bytes!("../../../../assets/icons/ui/eye.svg"),
             PanelId::SheetSetManager => include_bytes!("../../../../assets/icons/sheetset.svg"),
             PanelId::Files => crate::ui::icons::FOLDER_TREE,
@@ -375,6 +380,7 @@ impl PanelId {
             PanelId::QuickProfile => 420.0,
             PanelId::SurfaceExplorer => 360.0,
             PanelId::NamedSelections => 280.0,
+            PanelId::Keynotes => 320.0,
             PanelId::BricscadVisibility => 280.0,
             PanelId::SheetSetManager => 280.0,
             PanelId::Files => 260.0,

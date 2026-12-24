@@ -745,7 +745,11 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_leader
 ));
 
-fn start_mleader(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+/// MLEADER with the current style, scale and layer of tab `i`.
+pub(super) fn mleader_command(
+    app: &OpenCADStudio,
+    i: usize,
+) -> crate::modules::annotate::mleader_cmd::MLeaderCommand {
     use crate::modules::annotate::mleader_cmd::MLeaderCommand;
     let name = app.tabs[i]
         .scene
@@ -792,12 +796,16 @@ fn start_mleader(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Optio
         .iter()
         .map(|style| (style.name.clone(), style.handle))
         .collect();
-    let new_cmd = style
+    style
         .map_or_else(MLeaderCommand::new, |style| {
             MLeaderCommand::with_style(*(style), multiplier)
         })
         .with_drawing_resources(block_sources, layers, text_styles)
-        .with_layer(app.mleader_layer(i));
+        .with_layer(app.mleader_layer(i))
+}
+
+fn start_mleader(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    let new_cmd = mleader_command(app, i);
     app.command_line.push_info(&new_cmd.prompt());
     app.tabs[i].active_cmd = Some(Box::new(new_cmd));
     Some(app.finish_dispatch(command_text))

@@ -127,3 +127,64 @@ fn a_dimension_line_does_not_run_under_its_closed_arrowheads() {
         }
     }
 }
+
+/// The weight of every wire that has strokes, for one entity on a layer
+/// with a heavy lineweight.
+fn stroke_weights(document: &mut Document, mut entity: EntityType) -> Vec<f32> {
+    entity.common_mut().line_weight = document::types::LineWeight::Value(100);
+    let handle = document.add_entity(entity).unwrap();
+    let entity = document.get_entity(handle).unwrap().clone();
+    let wires: Vec<WireModel> = crate::scene::tessellate_entity(
+        document,
+        &HashSet::default(),
+        None,
+        [0.0, 0.0, 0.0, 1.0],
+        1.0,
+        None,
+        &entity,
+        None,
+        None,
+        None,
+        None,
+        &HashSet::default(),
+        Default::default(),
+    );
+    assert!(wires.iter().any(|w| !w.fill_tris.is_empty()), "it is filled");
+    wires
+        .iter()
+        .filter(|w| !w.points.is_empty() && w.text_verts.is_empty())
+        .map(|w| w.line_weight_px)
+        .collect()
+}
+
+#[test]
+fn the_frame_of_a_filled_arrowhead_has_no_weight() {
+    let mut document = Document::new();
+    let mut dim = DimensionLinear::new(Vector3::ZERO, Vector3::new(100.0, 0.0, 0.0));
+    dim.definition_point = Vector3::new(100.0, 20.0, 0.0);
+    let weights = stroke_weights(
+        &mut document,
+        EntityType::Dimension(Box::new(Dimension::Linear(dim))),
+    );
+    assert!(weights.contains(&0.0), "arrowheads: {weights:?}");
+    assert!(weights.iter().any(|w| *w > 3.0), "the lines keep theirs: {weights:?}");
+
+    let leader = document::entities::Leader::from_vertices(vec![
+        Vector3::ZERO,
+        Vector3::new(50.0, 50.0, 0.0),
+    ]);
+    let weights = stroke_weights(&mut document, EntityType::Leader(leader));
+    assert!(weights.contains(&0.0), "leader arrowhead: {weights:?}");
+    assert!(weights.iter().any(|w| *w > 3.0), "its line: {weights:?}");
+}
+
+#[test]
+fn the_perimeter_of_a_filled_solid_has_no_weight() {
+    let solid = document::entities::Solid::triangle(
+        Vector3::ZERO,
+        Vector3::new(3.0, 1.0, 0.0),
+        Vector3::new(3.0, -1.0, 0.0),
+    );
+    let weights = stroke_weights(&mut Document::new(), EntityType::Solid(solid));
+    assert!(!weights.is_empty() && weights.iter().all(|w| *w == 0.0), "{weights:?}");
+}

@@ -168,6 +168,7 @@ fn a_solid_fill_is_picked_anywhere_inside() {
         kind: crate::scene::model::hatch_model::GradientKind::Linear,
         invert: false,
         shift: 0.0,
+        frame: None,
     };
     for pattern in [HatchPattern::Solid, gradient] {
         let fills = [(1, fill([2.0, 1.0], 16.0, 8.0, pattern))];
@@ -441,6 +442,7 @@ fn a_crossing_box_inside_a_solid_fill_takes_it() {
         kind: crate::scene::model::hatch_model::GradientKind::Linear,
         invert: false,
         shift: 0.0,
+        frame: None,
     };
     for pattern in [HatchPattern::Solid, gradient] {
         let fills = [(1, fill([2.0, 1.0], 16.0, 8.0, pattern))];

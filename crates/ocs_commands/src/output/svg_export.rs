@@ -17,9 +17,9 @@
 
 use std::path::Path;
 
-use crate::output::pdf_export::{adapt_to_paper, index_to_paper};
+use crate::output::pdf_export::{index_to_paper, linetype_dot_mm, object_to_paper};
 use crate::output::plot::{PlotImage, PlotOptions, PlotPage, PlotWire};
-use crate::io::plot_style::PlotStyleTable;
+use crate::io::plot_style::{ObjectPlotStyles, PlotStyleTable, PlotStyleTableExt};
 use crate::scene::WireModel;
 use crate::scene::model::hatch_model::{HatchModel, HatchPattern};
 
@@ -322,6 +322,7 @@ fn emit_page_content(
     let content = &page.content;
     let (ox, oy) = (page.offset_x, page.offset_y);
     let options = page.options;
+    let window = page.drawn_window();
 
     let (first_wires, second_wires) = content
         .wires
@@ -336,6 +337,7 @@ fn emit_page_content(
         .images
         .split_at(content.group_splits.images.min(content.images.len()));
 
+    let mut plot_styles = ObjectPlotStyles::new(plot_style);
     let mut vp_clips: rustc_hash::FxHashMap<(usize, usize), String> =
         rustc_hash::FxHashMap::default();
     for (wires, hatches, wipeouts, images) in [
@@ -345,7 +347,8 @@ fn emit_page_content(
         let mut items =
             Vec::with_capacity(wires.len() * 2 + hatches.len() + wipeouts.len() + images.len());
         let mut sequence = 0usize;
-        for wire in wires {
+        let joined = crate::output::plot::join_bands(wires);
+        for wire in joined.iter().map(|wire| &**wire) {
             if !wire.fill_tris.is_empty() {
                 items.push((wire.draw_depth, 0u8, sequence, DrawItem::WireFill(wire)));
                 sequence += 1;
@@ -389,6 +392,13 @@ fn emit_page_content(
                 }
             } else {
                 None
+            };
+            let plot_style = match &item {
+                DrawItem::WireFill(w) | DrawItem::Wire(w) | DrawItem::Text(w) => {
+                    plot_styles.table(content.wire_plot_style(&w.wire))
+                }
+                DrawItem::Hatch(h) => plot_styles.table(content.hatch_plot_style(h)),
+                DrawItem::Image(_) => None,
             };
             let vp_clip_ring = match &item {
                 DrawItem::WireFill(w) | DrawItem::Wire(w) | DrawItem::Text(w) => {
@@ -436,7 +446,7 @@ fn emit_page_content(
                     }
                 }
                 DrawItem::Wire(wire) => {
-                    emit_wire(&mut rendered, &wire.wire, ox, oy, plot_style, options, map)
+                    emit_wire(&mut rendered, &wire.wire, ox, oy, plot_style, options, map, window)
                 }
                 DrawItem::Image(image) => emit_image(&mut rendered, image, ox, oy, options, map)?,
             };
@@ -519,6 +529,7 @@ fn emit_wire(
     plot_style: Option<&PlotStyleTable>,
     options: PlotOptions,
     map: &PageMap,
+    window: Option<[f64; 4]>,
 ) {
     let [mut r, mut g, mut b, a] = wire.color;
     if a < 0.01 {
@@ -536,13 +547,13 @@ fn emit_wire(
     let mut cap = "round";
     let mut join = "round";
     if let Some(table) = plot_style {
-        if wire.aci > 0 {
-            if let Some([cr, cg, cb]) = table.resolve_color(wire.aci) {
+        if wire.aci > 0 || table.is_stb {
+            if let Some([cr, cg, cb]) = table.resolve_style_color(wire.aci) {
                 [r, g, b] = [cr, cg, cb];
                 color_overridden = true;
             }
-            lw_override_mm = table.resolve_lineweight(wire.aci).map(|mm| mm as f64);
-            screening = table.resolve_screening(wire.aci);
+            lw_override_mm = table.resolve_style_lineweight(wire.aci).map(|mm| mm as f64);
+            screening = table.resolve_style_screening(wire.aci);
             if let Some(entry) = table.aci_entries.get(wire.aci as usize) {
                 cap = match entry.end_style {
                     0 => "butt",
@@ -557,10 +568,10 @@ fn emit_wire(
             }
         }
     }
-    if !color_overridden && (wire.aci != 0 || [r, g, b] == [1.0; 3]) {
-        [r, g, b] = index_to_paper(wire.aci, [r, g, b]);
+    if !color_overridden {
+        [r, g, b] = object_to_paper(wire.aci, [r, g, b]);
     }
-    [r, g, b] = plotted_color([r, g, b], a, screening, options);
+    [r, g, b] = screened_color([r, g, b], screening);
 
     let s = map.scale;
     let physical = if options.object_lineweights {
@@ -622,7 +633,8 @@ fn emit_wire(
     }
     // Each dash is a path of its own: `stroke-dasharray` would lay the pattern
     // out from the start of the path, not as the screen does.
-    if let Some(dashes) = crate::output::plot::dash_runs(wire, view_h, s as f32) {
+    let dot = linetype_dot_mm(band || cap == "butt", pen_mm as f32);
+    if let Some(dashes) = crate::output::plot::dash_runs(wire, view_h, s as f32, dot, window) {
         let mut d = String::new();
         for run in dashes {
             for (index, p) in run.into_iter().enumerate() {
@@ -759,18 +771,18 @@ fn emit_wire_fills(
         let mut screening = 1.0;
         let mut color_overridden = false;
         if let Some(table) = plot_style {
-            if wire.aci > 0 {
-                if let Some(color) = table.resolve_color(wire.aci) {
+            if wire.aci > 0 || table.is_stb {
+                if let Some(color) = table.resolve_style_color(wire.aci) {
                     [r, g, b] = color;
                     color_overridden = true;
                 }
-                screening = table.resolve_screening(wire.aci);
+                screening = table.resolve_style_screening(wire.aci);
             }
         }
-        if !color_overridden && (wire.aci != 0 || [r, g, b] == [1.0; 3]) {
-            [r, g, b] = index_to_paper(wire.aci, [r, g, b]);
+        if !color_overridden {
+            [r, g, b] = object_to_paper(wire.aci, [r, g, b]);
         }
-        [r, g, b] = plotted_color([r, g, b], a, screening, options);
+        [r, g, b] = screened_color([r, g, b], screening);
     }
     let mut d = String::new();
     for (ti, tri) in wire.fill_tris.chunks_exact(3).enumerate() {
@@ -838,13 +850,13 @@ fn emit_hatch(
     let mut color_overridden = false;
     if !is_wipeout {
         if let Some(table) = plot_style {
-            if hatch.aci > 0 {
-                if let Some([cr, cg, cb]) = table.resolve_color(hatch.aci) {
+            if hatch.aci > 0 || table.is_stb {
+                if let Some([cr, cg, cb]) = table.resolve_style_color(hatch.aci) {
                     [r, g, b] = [cr, cg, cb];
                     color_overridden = true;
                 }
-                screening = table.resolve_screening(hatch.aci);
-                lw_override_mm = table.resolve_lineweight(hatch.aci).map(|mm| mm as f64);
+                screening = table.resolve_style_screening(hatch.aci);
+                lw_override_mm = table.resolve_style_lineweight(hatch.aci).map(|mm| mm as f64);
             }
         }
     }
@@ -856,7 +868,7 @@ fn emit_hatch(
     {
         [r, g, b] = index_to_paper(hatch.aci, [r, g, b]);
     }
-    [r, g, b] = plotted_color([r, g, b], a, screening, options);
+    [r, g, b] = screened_color([r, g, b], screening);
     let (wox, woy) = (hatch.world_origin[0], hatch.world_origin[1]);
 
     if matches!(hatch.pattern, HatchPattern::Pattern(_)) {
@@ -913,12 +925,7 @@ fn emit_hatch(
     }
 
     if let HatchPattern::Gradient { color2, .. } = &hatch.pattern {
-        let second = plotted_color(
-            adapt_to_paper([color2[0], color2[1], color2[2]]),
-            color2[3],
-            screening,
-            options,
-        );
+        let second = screened_color(index_to_paper(0, [color2[0], color2[1], color2[2]]), screening);
         [r, g, b] = [
             (r + second[0]) * 0.5,
             (g + second[1]) * 0.5,
@@ -981,7 +988,7 @@ fn emit_hatch(
 use crate::scene::text::glyph_to_world;
 
 /// The atlas' export snapshot, shared with the PDF text path — the quad
-/// maths (uv key, plane mapping, glyph units, nominal pen) lives in
+/// maths (uv key, plane mapping, glyph units) lives in
 /// [`crate::scene::text::glyph_to_world`].
 type GlyphSnapshot = glyph_to_world::GlyphSnapshot;
 
@@ -1103,11 +1110,11 @@ fn emit_text_outlines(out: &mut String, wire: &WireModel, context: OutlineContex
     let mut lw_override_mm = None;
     let mut screening = 1.0;
     if let Some(table) = context.plot_style {
-        if wire.aci > 0 {
-            ctb_color = table.resolve_color(wire.aci);
-            screening = table.resolve_screening(wire.aci);
+        if wire.aci > 0 || table.is_stb {
+            ctb_color = table.resolve_style_color(wire.aci);
+            screening = table.resolve_style_screening(wire.aci);
             if context.options.object_lineweights {
-                lw_override_mm = table.resolve_lineweight(wire.aci).map(|mm| mm as f64);
+                lw_override_mm = table.resolve_style_lineweight(wire.aci).map(|mm| mm as f64);
             }
         }
     }
@@ -1126,13 +1133,9 @@ fn emit_text_outlines(out: &mut String, wire: &WireModel, context: OutlineContex
         }
         let rgb = ctb_color.unwrap_or_else(|| {
             let raw = [quad[0].color[0], quad[0].color[1], quad[0].color[2]];
-            if wire.aci != 0 || raw == [1.0; 3] {
-                index_to_paper(wire.aci, raw)
-            } else {
-                raw
-            }
+            object_to_paper(wire.aci, raw)
         });
-        let color = plotted_color(rgb, a, screening, options);
+        let color = screened_color(rgb, screening);
         let opacity = svg_opacity(a, options.transparency);
         let fill_style = || {
             format!(
@@ -1171,18 +1174,19 @@ fn emit_text_outlines(out: &mut String, wire: &WireModel, context: OutlineContex
                     ));
                 }
             } else {
-                let width_mm = if let Some(mm) = lw_override_mm {
-                    let mm = if glyph.bold { mm * 1.7 } else { mm };
-                    if options.scale_lineweights {
-                        mm * map_page.scale
-                    } else {
-                        mm
-                    }
+                // The pen of the object's lines: the plot style's, else its own.
+                let physical = if options.object_lineweights {
+                    lw_override_mm.unwrap_or(wire.line_weight_px as f64 * PX_TO_MM)
                 } else {
-                    glyph_to_world::nominal_pen_world_mm(glyph.bold, basis.glyph_unit_mm() as f32)
-                        * map_page.scale
+                    0.0
                 }
                 .max(0.1 * PT_TO_MM);
+                let bold = if glyph.bold { 1.7 } else { 1.0 };
+                let width_mm = if options.scale_lineweights {
+                    physical * bold * map_page.scale
+                } else {
+                    physical * bold
+                };
                 let style = format!(
                     "fill=\"none\" stroke=\"{}\" stroke-width=\"{}\"{}{}",
                     hex_color(color),
@@ -1259,9 +1263,9 @@ fn emit_searchable_text(
     let mut ctb_color: Option<[f32; 3]> = None;
     let mut screening = 1.0;
     if let Some(table) = plot_style {
-        if wire.aci > 0 {
-            ctb_color = table.resolve_color(wire.aci);
-            screening = table.resolve_screening(wire.aci);
+        if wire.aci > 0 || table.is_stb {
+            ctb_color = table.resolve_style_color(wire.aci);
+            screening = table.resolve_style_screening(wire.aci);
         }
     }
     for run in &wire.searchable_text {
@@ -1270,13 +1274,9 @@ fn emit_searchable_text(
         }
         let rgb = ctb_color.unwrap_or_else(|| {
             let raw = [run.color[0], run.color[1], run.color[2]];
-            if wire.aci != 0 || raw == [1.0; 3] {
-                index_to_paper(wire.aci, raw)
-            } else {
-                raw
-            }
+            object_to_paper(wire.aci, raw)
         });
-        let [r, g, b] = plotted_color(rgb, run.color[3], screening, options);
+        let [r, g, b] = screened_color(rgb, screening);
         let (sx, sy) = map.apply(run.origin[0] + ox, run.origin[1] + oy);
         if !sx.is_finite() || !sy.is_finite() {
             continue;
@@ -1451,24 +1451,10 @@ fn emit_image(
 
 // ── Colour / dash / formatting helpers ─────────────────────────────────────
 
-/// Screening/alpha blend towards white, mirroring `plotted_color` in PDF export.
-pub(super) fn plotted_color(
-    rgb: [f32; 3],
-    alpha: f32,
-    screening: f32,
-    options: PlotOptions,
-) -> [f32; 3] {
-    let amount = screening.clamp(0.0, 1.0)
-        * if options.transparency {
-            alpha.clamp(0.0, 1.0)
-        } else {
-            1.0
-        };
-    [
-        1.0 - (1.0 - rgb[0]) * amount,
-        1.0 - (1.0 - rgb[1]) * amount,
-        1.0 - (1.0 - rgb[2]) * amount,
-    ]
+/// The colour screened towards white. Transparency is not in it: an element
+/// carries that as its opacity.
+pub(super) fn screened_color(rgb: [f32; 3], screening: f32) -> [f32; 3] {
+    rgb.map(|channel| 1.0 - (1.0 - channel) * screening.clamp(0.0, 1.0))
 }
 
 fn hex_color([r, g, b]: [f32; 3]) -> String {
@@ -1484,15 +1470,13 @@ fn svg_opacity(alpha: f32, transparency: bool) -> String {
     }
 }
 
+/// The plot stamp: the program, who plotted and when.
 pub(super) fn plot_stamp_label() -> String {
-    let timestamp = ocs_base::sys::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
+    let when = crate::entities::field::sortable_date_time_now();
     let user = std::env::var("USER")
         .or_else(|_| std::env::var("USERNAME"))
         .unwrap_or_else(|_| "user".into());
-    format!("Open CAD Studio | {user} | {timestamp}")
+    format!("Open CAD Studio | {user} | {when}")
 }
 
 fn stamp_glyph_quads(
@@ -1636,6 +1620,53 @@ mod tests {
         assert_eq!(svg_font_family(&paired), "cs_ENGINEERING.shx, sans-serif");
     }
 
+    /// See-through objects keep their colour and carry the transparency once,
+    /// as the element's opacity: a paler colour as well would fade them twice.
+    #[test]
+    fn transparency_is_the_opacity_and_not_a_paler_colour() {
+        let wire = WireModel {
+            color: [1.0, 0.0, 0.0, 0.4],
+            geom: std::sync::Arc::new(crate::scene::WireGeom {
+                points: vec![[0.0, 0.0, 0.0], [20.0, 0.0, 0.0]].into(),
+                extras: crate::scene::model::wire_model::WireExtras {
+                    fill_tris: vec![[0.0, 0.0, 0.0], [20.0, 0.0, 0.0], [20.0, 20.0, 0.0]],
+                    ..Default::default()
+                }
+                .into_optional(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let map = PageMap {
+            paper_w: 100.0,
+            paper_h: 100.0,
+            scale: 1.0,
+            rotation_deg: 0,
+        };
+        let options = PlotOptions {
+            transparency: true,
+            ..Default::default()
+        };
+        let mut line = String::new();
+        emit_wire(&mut line, &wire, 0.0, 0.0, None, options, &map, None);
+        assert!(line.contains("stroke=\"#ff0000\""), "{line}");
+        assert_eq!(line.matches("opacity=\"0.4\"").count(), 1, "{line}");
+        let mut fill = String::new();
+        emit_wire_fills(&mut fill, &wire, 0.0, 0.0, None, options, &map);
+        assert!(fill.contains("fill=\"#ff0000\""), "{fill}");
+        assert_eq!(fill.matches("opacity=\"0.4\"").count(), 1, "{fill}");
+    }
+
+    #[test]
+    fn the_plot_stamp_shows_a_date_and_time() {
+        let label = plot_stamp_label();
+        let when = label.rsplit(" | ").next().unwrap();
+        let shape: String =
+            when.chars().map(|c| if c.is_ascii_digit() { '0' } else { c }).collect();
+        assert_eq!(shape, "0000-00-00 00:00", "{label}");
+        assert!(when.starts_with("20"), "{label}");
+    }
+
     #[test]
     fn a_wide_polyline_keeps_its_corners_and_its_taper() {
         let draw = |widths: Vec<f32>| {
@@ -1662,7 +1693,7 @@ mod tests {
                 rotation_deg: 0,
             };
             let mut out = String::new();
-            emit_wire(&mut out, &wire, 0.0, 0.0, None, PlotOptions::default(), &map);
+            emit_wire(&mut out, &wire, 0.0, 0.0, None, PlotOptions::default(), &map, None);
             out
         };
         // One closed path with mitred corners and square ends.
@@ -2066,6 +2097,65 @@ mod tests {
         assert!(!svg.contains("stroke-dasharray"), "{svg}");
     }
 
+    /// A drawing in metres at 1:20. The dots were a point long in the units of
+    /// the drawing, and the dashes shrank to make room for them.
+    #[test]
+    fn the_dots_of_a_linetype_are_points_on_paper_at_any_scale() {
+        let mut wire = WireModel::solid(
+            "L1".to_string(),
+            vec![[0.0, 1.0, 0.0], [2.5, 1.0, 0.0]],
+            [1.0, 0.0, 0.0, 1.0],
+            false,
+        );
+        wire.set_dash_pattern(1.0, [0.5, -0.25, 0.0, -0.25, 0.0, 0.0, 0.0, 0.0]);
+        let content = crate::output::plot::PlotContent {
+            wires: std::sync::Arc::new(vec![PlotWire {
+                wire,
+                draw_depth: 0.5,
+            }]),
+            ..Default::default()
+        };
+        let mut page = page_with(content, 210.0, 297.0);
+        page.scale = 50.0;
+        let svg = build_svg(&page, None).expect("builds");
+        // On paper 25 - 12.5 - dot - 12.5, with a whole dash at each end.
+        assert!(
+            svg.contains(
+                "M 0 247 L 25 247 M 37.475 247 L 37.525 247 M 50 247 L 75 247 \
+                 M 87.475 247 L 87.525 247 M 100 247 L 125 247"
+            ),
+            "{svg}"
+        );
+    }
+
+    /// A line of a million units through the sheet, dashed 20 with gaps of 5.
+    #[test]
+    fn only_the_part_of_a_long_line_on_the_sheet_is_cut_into_dashes() {
+        let mut wire = WireModel::solid(
+            "L1".to_string(),
+            vec![[-1_000_000.0, 100.0, 0.0], [1_000_000.0, 100.0, 0.0]],
+            [1.0, 0.0, 0.0, 1.0],
+            false,
+        );
+        wire.set_dash_pattern(25.0, [20.0, -5.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+        let content = crate::output::plot::PlotContent {
+            wires: std::sync::Arc::new(vec![PlotWire {
+                wire,
+                draw_depth: 0.5,
+            }]),
+            ..Default::default()
+        };
+        let svg = build_svg(&page_with(content, 210.0, 297.0), None).expect("builds");
+        let path = svg
+            .lines()
+            .find(|line| line.contains("stroke=\"#ff0000\""))
+            .expect("the line");
+        // The sheet is 210 wide, with a margin on each side.
+        let dashes = path.matches("M ").count();
+        assert!((9..=13).contains(&dashes), "{dashes} dashes: {path}");
+        assert_eq!(path.matches(" L ").count(), dashes, "{path}");
+    }
+
     #[test]
     fn nan_splits_subpaths_and_helpers_stay_paper_coloured() {
         let wire = WireModel::solid(
@@ -2348,6 +2438,20 @@ mod tests {
         assert!(
             paths.contains(&expected_decoration),
             "rotated underline moved: expected {expected_decoration} in {paths}"
+        );
+        // The strokes take the pen of the object, not one of the glyph's size.
+        let mut heavy = wire.clone();
+        heavy.line_weight_px = 3.0;
+        let (_, heavy) = emit(&heavy, &glyphs);
+        let pens: Vec<f64> = heavy
+            .split("stroke-width=\"")
+            .skip(1)
+            .map(|rest| rest.split('"').next().unwrap().parse().unwrap())
+            .collect();
+        assert!(!pens.is_empty(), "{heavy}");
+        assert!(
+            pens.iter().all(|pen| (pen - 3.0 * PX_TO_MM).abs() < 1e-3),
+            "{pens:?}"
         );
         let svg = format!("<svg xmlns=\"http://www.w3.org/2000/svg\">{paths}</svg>");
         roxmltree::Document::parse(&svg).expect("well-formed outline SVG");

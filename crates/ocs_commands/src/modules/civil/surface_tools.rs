@@ -110,6 +110,8 @@ pub struct SurfaceToolCommand {
     surfaces: Vec<(Handle, ocs_tin::Tin)>,
     /// SURFACEEXTRACT: each surface's style, in `surfaces` order.
     extract: Vec<ExtractStyle>,
+    /// SURFACEBOUNDEDVOLUME: the surfaces that hold a volume.
+    volumes: Vec<Handle>,
     picked: Option<usize>,
     /// Where the surface was picked (SURFACEADDPOINT adds the point there).
     at: DVec3,
@@ -173,24 +175,25 @@ pub fn drape(document: &document::Document, handle: Handle) -> Option<Vec<Entity
     Some(runs.into_iter().filter_map(|run| polyline(run, false, None)).collect())
 }
 
+/// The sources and the cut and fill factors of the volume surface `e`;
+/// `None` for anything else.
+fn volume_definition(e: &EntityType) -> Option<(Vec<u64>, (f64, f64))> {
+    use document::classes::civil::TinOperation;
+    let EntityType::Extended(x) = e else { return None };
+    let document::entities::ExtendedEntityData::Civil(a) = &x.data else { return None };
+    a.tin_definitions()?.0.into_iter().find_map(|d| match d.operation {
+        TinOperation::TinVolume { cut_factor, fill_factor } | TinOperation::GridVolume { cut_factor, fill_factor, .. } => Some((d.sources, (cut_factor, fill_factor))),
+        _ => None,
+    })
+}
+
 /// The cut, fill and net volume of the volume surface under `at` inside
 /// the closed polyline `outline`, its cut and fill factors applied, as the
 /// line the command reports; `Err` the reason when there is none.
 pub fn bounded_volume_report(document: &document::Document, at: [f64; 2], outline: Handle) -> Result<String, String> {
-    use document::classes::civil::TinOperation;
     let no_volume = || crate::tr!("surface-tools", "no-volume-surface");
     let no_outline = || crate::tr!("surface-tools", "no-outline");
-    let mut volumes = document.model_space_entities().filter_map(|e| {
-        let EntityType::Extended(x) = e else { return None };
-        let document::entities::ExtendedEntityData::Civil(a) = &x.data else { return None };
-        let (definitions, _) = a.tin_definitions()?;
-        let d = definitions.into_iter().find(|d| matches!(d.operation, TinOperation::TinVolume { .. } | TinOperation::GridVolume { .. }))?;
-        let factors = match d.operation {
-            TinOperation::TinVolume { cut_factor, fill_factor } | TinOperation::GridVolume { cut_factor, fill_factor, .. } => (cut_factor, fill_factor),
-            _ => (1.0, 1.0),
-        };
-        Some((e.common().handle, d.sources, factors))
-    });
+    let mut volumes = document.model_space_entities().filter_map(|e| volume_definition(e).map(|(sources, factors)| (e.common().handle, sources, factors)));
     let (_, sources, (cut_factor, fill_factor)) = volumes
         .find(|(h, _, _)| crate::entities::civil::engine_tin(document, *h).is_some_and(|t| t.elevations().at(at[0], at[1]).is_some()))
         .ok_or_else(no_volume)?;
@@ -198,12 +201,12 @@ pub fn bounded_volume_report(document: &document::Document, at: [f64; 2], outlin
     let drawn = |h: Option<&u64>| h.and_then(|h| crate::entities::civil::engine_tin(document, Handle::new(*h))).map(|t| t.drawn_triangles()).ok_or_else(no_volume);
     let (comparison, base) = (drawn(sources.first())?, drawn(sources.get(1))?);
     let mut path = document.get_entity(outline).and_then(|e| super::quick_profile::object_path(document, e)).ok_or_else(no_outline)?;
-    if path.len() > 3 && path.first() == path.last() {
-        path.pop();
-    }
-    if path.len() < 3 {
+    // A closed object ends where it starts; an open one bounds nothing.
+    let closed = path.len() > 3 && path.first().zip(path.last()).is_some_and(|(a, b)| (0..2).all(|k| (a[k] - b[k]).abs() <= 1e-9 * a[k].abs().max(1.0)));
+    if !closed {
         return Err(no_outline());
     }
+    path.pop();
     let outline: Vec<ocs_tin::Vector3> = path.iter().map(|p| ocs_tin::Vector3::new(p[0], p[1], 0.0)).collect();
     let r = ocs_tin::volume::bounded_volume(&base, &comparison, crate::entities::civil::metres_per_unit(document), &outline).map_err(|e| e.0)?;
     let (cut, fill) = (r.cut * cut_factor, r.fill * fill_factor);
@@ -226,7 +229,11 @@ impl SurfaceToolCommand {
                 .collect(),
             _ => Vec::new(),
         };
-        SurfaceToolCommand { kind, surfaces, extract, picked: None, at: DVec3::ZERO }
+        let volumes = match kind {
+            Kind::BoundedVolume => document.model_space_entities().filter(|e| volume_definition(e).is_some()).map(|e| e.common().handle).collect(),
+            _ => Vec::new(),
+        };
+        SurfaceToolCommand { kind, surfaces, extract, volumes, picked: None, at: DVec3::ZERO }
     }
 
     /// The edit a pick at `pt` on surface `k` answers, for the edits that
@@ -426,8 +433,10 @@ impl CadCommand for SurfaceToolCommand {
         if self.picked.is_some() || self.kind == Kind::Drape {
             return CmdResult::NeedPoint;
         }
-        let Some(k) = self.surfaces.iter().position(|(_, s)| s.elevations().at(pt.x, pt.y).is_some()) else {
-            return CmdResult::ReportError(crate::tr!("surface-tools", "off-surface"));
+        // The volume surface lies over the surfaces it compares.
+        let volume = self.kind == Kind::BoundedVolume;
+        let Some(k) = self.surfaces.iter().position(|(h, s)| (!volume || self.volumes.contains(h)) && s.elevations().at(pt.x, pt.y).is_some()) else {
+            return CmdResult::ReportError(if volume { crate::tr!("surface-tools", "no-volume-surface") } else { crate::tr!("surface-tools", "off-surface") });
         };
         if self.kind.asks_value() {
             self.picked = Some(k);
@@ -497,7 +506,7 @@ mod tests {
     }
 
     fn command(kind: Kind) -> SurfaceToolCommand {
-        SurfaceToolCommand { kind, surfaces: vec![(Handle::new(0x2A), bowls())], extract: Vec::new(), picked: None, at: DVec3::ZERO }
+        SurfaceToolCommand { kind, surfaces: vec![(Handle::new(0x2A), bowls())], extract: Vec::new(), volumes: vec![Handle::new(0x2A)], picked: None, at: DVec3::ZERO }
     }
 
     fn drawn(r: CmdResult) -> Vec<EntityType> {
@@ -599,6 +608,17 @@ mod tests {
         let report = bounded_volume_report(&doc, [40.0, 40.0], outline).unwrap();
         assert!(report.contains("1800.000") && report.contains("800.000") && report.contains("-1000.000") && report.contains("2000.000"), "{report}");
         assert!(bounded_volume_report(&doc, [500.0, 500.0], outline).is_err());
+        // The same corners left open bound nothing.
+        let Some(EntityType::LwPolyline(line)) = doc.get_entity_mut(outline) else { panic!("the outline") };
+        line.is_closed = false;
+        assert_eq!(bounded_volume_report(&doc, [40.0, 40.0], outline), Err(crate::tr!("surface-tools", "no-outline")));
+        // The pick finds the volume surface over the surfaces it compares,
+        // and refuses a spot that only one of those covers.
+        let mut c = SurfaceToolCommand::new(Kind::BoundedVolume, &doc);
+        assert!(c.surfaces.len() == 3 && c.volumes.len() == 1);
+        assert!(matches!(c.on_point(DVec3::new(-10.0, 50.0, 0.0)), CmdResult::ReportError(_)));
+        assert!(matches!(c.on_point(DVec3::new(40.0, 40.0, 0.0)), CmdResult::NeedPoint));
+        assert_eq!(c.picked.map(|k| c.surfaces[k].0), Some(c.volumes[0]));
     }
 
     /// Enter or a number at the outline prompt draws nothing.

@@ -281,7 +281,8 @@ impl OpenCADStudio {
         let raw = crate::t!("Record Fields");
         let at = sections.iter().position(|s| s.title == raw.as_ref()).unwrap_or(sections.len());
         let composite = crate::app::commands::composite_surface::properties(&self.tabs[i].scene, handle);
-        sections.splice(at..at, civil.into_iter().chain(composite));
+        let arch = crate::entities::arch::properties(entity, &self.tabs[i].scene.session.document);
+        sections.splice(at..at, civil.into_iter().chain(arch).chain(composite));
 
         // Turn the Material row into an editable picker: the source
         // options (ByLayer / ByBlock) plus every named material the
@@ -1350,8 +1351,8 @@ impl OpenCADStudio {
                     );
                 }
             }
-            // Point cloud: the saved path from its definition; the scan's
-            // metres against the drawing's units.
+            // Point cloud: the saved path from its definition; the unit of
+            // its file against the drawing's.
             document::EntityType::Extended(extended) => {
                 if let document::entities::ExtendedEntityData::PointCloudEx(data) = &extended.data {
                     if let Some(definition) =
@@ -1363,8 +1364,10 @@ impl OpenCADStudio {
                             definition.source_filename.clone(),
                         );
                     }
-                    set_row(&mut sections, "ext_pcx_unit", t!("Meters").into_owned());
-                    let factor = insert_unit_scale(doc.header.insertion_units, 6).unwrap_or(1.0);
+                    let unit = crate::scene::model::point_cloud::resolve_source(doc, data)
+                        .map_or(6, |path| crate::scene::model::point_cloud::unit(&path));
+                    set_row(&mut sections, "ext_pcx_unit", t!(insunits_name(unit)).into_owned());
+                    let factor = insert_unit_scale(doc.header.insertion_units, unit).unwrap_or(1.0);
                     set_row(
                         &mut sections,
                         "ext_pcx_unit_factor",

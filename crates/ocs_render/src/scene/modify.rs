@@ -127,14 +127,54 @@ impl Scene {
 
     // ── Modify (transform / copy) ─────────────────────────────────────────
 
+    /// Moves `handles` by the records of their classes. Returns the entities
+    /// that changed.
+    fn move_records(&mut self, handles: &[Handle], t: &EntityTransform) -> Vec<Handle> {
+        let records = crate::entities::arch::moved(&self.session.document, handles, t);
+        if records.is_empty() {
+            return Vec::new();
+        }
+        let before: Vec<_> = records
+            .iter()
+            .map(|(handle, _)| (*handle, self.session.document.get_entity_arc(*handle)))
+            .collect();
+        let objects: Vec<_> = before
+            .iter()
+            .filter(|(_, entity)| entity.is_none())
+            .map(|(handle, _)| (*handle, self.session.document.objects.get(handle).cloned()))
+            .collect();
+        let written = document::classes::arch::set_native_records(&mut self.session.document, &records);
+        if written.is_err() {
+            return Vec::new();
+        }
+        if self.session.is_recording_undo() {
+            for (handle, object) in objects {
+                self.session.record_undo_object_before(handle, object);
+            }
+        }
+        let mut changed = Vec::new();
+        for (handle, entity) in before.into_iter().filter(|(_, entity)| entity.is_some()) {
+            if self.session.is_recording_undo() {
+                self.record_undo_before(handle, entity);
+            }
+            changed.push(handle);
+        }
+        changed
+    }
+
     pub fn transform_entities(&mut self, handles: &[Handle], t: &EntityTransform) {
         // Never transform objects on a locked layer (defense-in-depth: the pick
         // path already excludes them, but programmatic callers may not).
         let handles: Vec<Handle> = self
             .without_sheet_viewports(handles)
             .into_iter()
-            .filter(|&h| !self.is_layer_locked(h) && !self.session.is_fixed_in_place(h))
+            .filter(|&h| !self.is_layer_locked(h) && !self.session.stays_put(h, t))
             .collect();
+        // What is left of these follows by its record, and may take along or
+        // change others.
+        let (by_record, handles): (Vec<Handle>, Vec<Handle>) =
+            handles.into_iter().partition(|&h| self.session.is_fixed_in_place(h));
+        let moved_records = self.move_records(&by_record, t);
         let handles = &handles[..];
         let selection: rustc_hash::FxHashSet<Handle> = handles.iter().copied().collect();
         // The only consumer of these pre-edit images is the parametric solve:
@@ -498,7 +538,7 @@ impl Scene {
         // resident set re-tessellates only them and every derived cache patches
         // per-handle, keeping the block cache + all other memoized wires.
         let changes: Vec<(Handle, ChangeKind)> =
-            handles.iter().map(|&h| (h, ChangeKind::Modified)).collect();
+            handles.iter().chain(&moved_records).map(|&h| (h, ChangeKind::Modified)).collect();
         self.bump_entities_with_parametric_transform_policy(
             &changes,
             &driven_refs,

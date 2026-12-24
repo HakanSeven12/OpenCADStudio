@@ -153,6 +153,11 @@ fn blit_dib(
 }
 
 pub fn render(data: &[u8], target: Target) -> Option<Rendered> {
+    render_lined(data, target, 1.0)
+}
+
+/// [`render`] with the thinnest lines `hair` output pixels wide.
+pub fn render_lined(data: &[u8], target: Target, hair: f32) -> Option<Rendered> {
     let (data, placeable_box) = strip_placeable(data);
     let first = header_ok(data)?;
 
@@ -207,6 +212,7 @@ pub fn render(data: &[u8], target: Target) -> Option<Rendered> {
     p.dc.vp_ext = full;
     p.dc.canvas_off = offset;
     p.dc.ss = canvas.ss as f32;
+    p.dc.hair = hair;
 
     for (func, prm) in (Records {
         d: data,
@@ -365,6 +371,10 @@ pub fn render(data: &[u8], target: Target) -> Option<Rendered> {
                     escapement: i16_at(prm, 4) as f32,
                     facename: name,
                     charset: prm[13],
+                    weight: i32::from(i16_at(prm, 8)),
+                    italic: prm[10] != 0,
+                    underline: prm[11] != 0,
+                    strikeout: prm[12] != 0,
                 }));
             }
             // Other object-creating records occupy a slot even when unused.

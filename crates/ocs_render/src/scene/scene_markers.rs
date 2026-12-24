@@ -182,12 +182,13 @@ impl Scene {
                 let pts = geo_daisy(c, north, MARKER_R);
                 // A muted geo-marker colour (nonprint helper); the reader keeps
                 // no display colour for GEODATA, so use a fixed grey-cyan.
-                let w = WireModel::solid_f64(
+                let mut w = WireModel::solid_f64(
                     format!("geomarker-{}", u64::from(g.handle)),
                     pts,
                     [0.55, 0.75, 0.85, 1.0],
                     false,
                 );
+                w.plot_visible = false;
                 wires.push(w);
             }
         }
@@ -227,12 +228,13 @@ impl Scene {
                 fwd
             };
             let pts = camera_glyph(cam_pos, fwd, MARKER_R);
-            let w = WireModel::solid_f64(
+            let mut w = WireModel::solid_f64(
                 format!("camera-{}", u64::from(view.handle)),
                 pts,
                 [0.60, 0.70, 0.90, 1.0],
                 false,
             );
+            w.plot_visible = false;
             wires.push(w);
         }
     }

@@ -10,7 +10,7 @@ related: XATTACH, IMAGEATTACH, PDFATTACH, DWFATTACH, DGNATTACH, POINTCLOUDATTACH
    - A drawing (DWG or DXF) opens the Attach External Reference dialog.
    - A raster image is placed as an image.
    - A PDF, DWF or DGN file opens the underlay attach dialog, where you choose the page, sheet or model.
-   - A point cloud (RCP or RCS) opens the Attach Point Cloud dialog.
+   - A point cloud (RCP, RCS or LAS) opens the Attach Point Cloud dialog.
 
 You can also type the file name after the command, for example `ATTACH "C:\Plans\site.dwg"`. The file picker is then skipped.
 

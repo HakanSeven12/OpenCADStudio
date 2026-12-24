@@ -88,7 +88,7 @@ fn ensure_definition(
             class_version: 1,
             source_filename: path.to_string(),
             is_loaded: true,
-            point_count: points.positions.len() as i64,
+            point_count: points.total as i64,
             extents_min: min,
             extents_max: max,
         },
@@ -133,7 +133,51 @@ fn unique_cloud_name(document: &document::Document, stem: &str) -> String {
         .unwrap_or_default()
 }
 
+/// The clouds of a drawing whose file is found, each with the file.
+fn cloud_files(document: &document::Document) -> impl Iterator<Item = (Handle, std::path::PathBuf)> + '_ {
+    document.entities().filter_map(|entity| {
+        let document::EntityType::Extended(extended) = entity else {
+            return None;
+        };
+        let document::entities::ExtendedEntityData::PointCloudEx(data) = &extended.data else {
+            return None;
+        };
+        Some((entity.common().handle, point_cloud::resolve_source(document, data)?))
+    })
+}
+
 impl OpenCADStudio {
+    /// What a cloud's file says of itself that the drawing does not show: its
+    /// coordinate system with its unit, what of them is not the drawing's or
+    /// not the same for the heights, and that not all its points are here.
+    fn say_survey(&mut self, i: usize, points: &point_cloud::CloudPoints) {
+        use crate::entities::units::{insunits_name, insunits_to_mm};
+        let unit_name = |unit| crate::t!(insunits_name(unit)).into_owned();
+        if let Some(crs) = &points.crs {
+            if !crs.name.is_empty() {
+                let unit = crs.unit.map(|unit| format!(", {}", unit_name(unit)));
+                let said = format!("{}{}", crs.name, unit.unwrap_or_default());
+                self.command_line.push_info(&crate::tf!("Coordinate system of the file: {}.", said));
+            }
+            if let Some(unit) = crs.heights {
+                self.command_line.push_warning(&crate::tf!("The heights of the file are in another unit: {}.", unit_name(unit)));
+            }
+            let ours = crate::io::crs::document_crs(&self.tabs[i].scene.session.document).ok().flatten();
+            if let Some((ours, theirs)) = ours.zip(crs.definition.as_ref()) {
+                // Compared where the points are, in metres (or degrees).
+                let metres = crs.unit.and_then(insunits_to_mm).map_or(theirs.to_meter(), |mm| mm / 1000.0);
+                let [low, high] = points.bounds.unwrap_or_default();
+                let at = [0, 1].map(|k| (low[k] + high[k]) / 2.0 * metres);
+                if !theirs.agrees_at(&ours, at) {
+                    self.command_line.push_warning(&crate::tf!("The drawing is in another coordinate system: {}.", ours.label()));
+                }
+            }
+        }
+        if points.step > 1 {
+            self.command_line.push_info(&crate::tf!("The file holds {} points; one of every {} is read.", points.total, points.step));
+        }
+    }
+
     /// The end of POINTCLOUDATTACH: the file is read off the UI thread,
     /// and [`Self::finish_point_cloud_attach`] places the cloud when the
     /// read ends. A panic in the reader becomes an error on the command
@@ -243,18 +287,9 @@ impl OpenCADStudio {
     /// Draws again the clouds of tab `i` whose scan files are read now.
     pub(in crate::app) fn redraw_read_clouds(&mut self, i: usize) {
         let Some(tab) = self.tabs.get_mut(i) else { return };
-        let document = &tab.scene.session.document;
-        let changed: Vec<_> = document
-            .entities()
-            .filter_map(|entity| match entity {
-                document::EntityType::Extended(x) => match &x.data {
-                    document::entities::ExtendedEntityData::PointCloudEx(data) => point_cloud::resolve_source(document, data)
-                        .and_then(|path| point_cloud::cached(&path))
-                        .map(|_| (entity.common().handle, crate::scene::ChangeKind::Modified)),
-                    _ => None,
-                },
-                _ => None,
-            })
+        let changed: Vec<_> = cloud_files(&tab.scene.session.document)
+            .filter(|(_, path)| point_cloud::cached(path).is_some())
+            .map(|(handle, _)| (handle, crate::scene::ChangeKind::Modified))
             .collect();
         if !changed.is_empty() {
             tab.scene.bump_entities(&changed);
@@ -274,21 +309,10 @@ impl OpenCADStudio {
         }
         let mut referenced = std::collections::HashSet::new();
         for tab in &mut self.tabs {
-            let document = &tab.scene.session.document;
             let mut changed = Vec::new();
-            for entity in document.entities() {
-                let document::EntityType::Extended(extended) = entity else {
-                    continue;
-                };
-                let document::entities::ExtendedEntityData::PointCloudEx(data) = &extended.data
-                else {
-                    continue;
-                };
-                let Some(path) = point_cloud::resolve_source(document, data) else {
-                    continue;
-                };
+            for (handle, path) in cloud_files(&tab.scene.session.document) {
                 if path == done.path {
-                    changed.push((entity.common().handle, crate::scene::ChangeKind::Modified));
+                    changed.push((handle, crate::scene::ChangeKind::Modified));
                 }
                 referenced.insert(path);
             }
@@ -297,6 +321,20 @@ impl OpenCADStudio {
             }
         }
         point_cloud::release_unreferenced(|path| referenced.contains(path));
+        self.point_ui.held_clouds.insert(done.path.clone());
+    }
+
+    /// Lets go of the clouds that the drawings of this application had, and
+    /// none that is open has now.
+    pub(in crate::app) fn release_point_clouds(&mut self) {
+        if self.point_ui.held_clouds.is_empty() {
+            return;
+        }
+        let documents = self.tabs.iter().map(|tab| &tab.scene.session.document);
+        let files = documents.flat_map(cloud_files).map(|(_, path)| path);
+        let files: std::collections::HashSet<_> = files.collect();
+        let gone = self.point_ui.held_clouds.extract_if(|path| !files.contains(path));
+        gone.for_each(|path| point_cloud::release(&path));
     }
 
     /// Places a cloud read off the UI thread, one undo step. A result for
@@ -405,6 +443,8 @@ impl OpenCADStudio {
             common: document::entities::EntityCommon::new(),
             data: document::entities::ExtendedEntityData::PointCloudEx(data),
         }));
+        point_cloud::hold(&placement.path, &points);
+        self.point_ui.held_clouds.insert(placement.path.clone());
         if let Some(cloud) = self.commit_entity_handle(entity) {
             // The reactor, owned by the cloud, tells the definition who uses it.
             let document = &mut self.tabs[i].scene.session.document;
@@ -428,6 +468,9 @@ impl OpenCADStudio {
                     data.reactor_handle = reactor;
                 }
             }
+            // Those of an attach that was undone go now.
+            self.release_point_clouds();
+            self.say_survey(i, &points);
             self.command_line.push_output("1 point cloud attached");
             if relative_later {
                 self.tabs[i].xref_relative_on_save.insert(format!(
@@ -955,3 +998,7 @@ mod display_read_tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "las_attach_tests.rs"]
+mod las_attach_tests;

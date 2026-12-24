@@ -529,6 +529,8 @@ fn catmull_rom_polyline(pts: &[document::types::Vector3], closed: bool) -> Vec<[
         [pts[j].x, pts[j].y, pts[j].z]
     };
     let seg_count = if closed { n } else { n - 1 };
+    let extent: Vec<[f64; 3]> = pts.iter().map(|p| [p.x, p.y, p.z]).collect();
+    let deviation = ocs_geom::tessellation::spline_deviation(&extent);
     let mut out = Vec::new();
     for seg in 0..seg_count {
         let p1 = get(seg as isize);
@@ -578,6 +580,7 @@ fn catmull_rom_polyline(pts: &[document::types::Vector3], closed: bool) -> Vec<[
             point_at,
             tangent_at,
             ocs_geom::tessellation::DEFAULT_ANGLE,
+            deviation,
         );
         out.extend(sampled.into_iter().skip(usize::from(seg > 0)));
     }
@@ -588,7 +591,7 @@ fn catmull_rom_polyline(pts: &[document::types::Vector3], closed: bool) -> Vec<[
 /// passes through every fit point, clamped to the stored start/end tangents when
 /// present (natural end otherwise), so its ends follow the specified tangents
 /// instead of the local slopes Catmull-Rom would use.
-fn fit_spline_polyline(spl: &Spline) -> Vec<[f64; 3]> {
+pub(crate) fn fit_spline_polyline(spl: &Spline) -> Vec<[f64; 3]> {
     let p: Vec<[f64; 3]> = spl.fit_points.iter().map(|q| [q.x, q.y, q.z]).collect();
     let n = p.len();
     if n < 2 {
@@ -600,6 +603,7 @@ fn fit_spline_polyline(spl: &Spline) -> Vec<[f64; 3]> {
     };
 
     // Evaluate each segment as a cubic Hermite (dP/du = slope · h_i).
+    let deviation = ocs_geom::tessellation::spline_deviation(&p);
     let mut out = Vec::new();
     for i in 0..n - 1 {
         let point_at = |u: f64| {
@@ -636,6 +640,7 @@ fn fit_spline_polyline(spl: &Spline) -> Vec<[f64; 3]> {
             point_at,
             tangent_at,
             ocs_geom::tessellation::DEFAULT_ANGLE,
+            deviation,
         );
         out.extend(sampled.into_iter().skip(usize::from(i > 0)));
     }
@@ -1565,6 +1570,84 @@ fn spline_to_nurbs_with(
 
 #[cfg(test)]
 mod tests {
+    /// The farthest the true curve lies from the sampled polyline.
+    fn farthest(points: &[[f64; 3]], curve: impl Fn(f64) -> [f64; 3]) -> f64 {
+        let gap = |p: [f64; 3]| {
+            points
+                .windows(2)
+                .map(|pair| {
+                    let (a, b) = (glam::DVec3::from(pair[0]), glam::DVec3::from(pair[1]));
+                    let (p, chord) = (glam::DVec3::from(p), b - a);
+                    let along = ((p - a).dot(chord) / chord.length_squared().max(1e-300))
+                        .clamp(0.0, 1.0);
+                    p.distance(a + chord * along)
+                })
+                .fold(f64::INFINITY, f64::min)
+        };
+        (0..=2000).map(|i| gap(curve(i as f64 / 2000.0))).fold(0.0, f64::max)
+    }
+
+    /// A long, gently bending span turns little and was cut into chords the
+    /// eye can see on paper: 7.5 degrees of turn over 100 mm is 1.6 mm.
+    #[test]
+    fn a_gently_bending_spline_keeps_to_its_curve() {
+        let flat = vec![[0.0, 0.0, 0.0], [60.0, 14.0, 0.0], [120.0, -14.0, 0.0], [200.0, 0.0, 0.0]];
+        let raised: Vec<[f64; 3]> = flat
+            .iter()
+            .enumerate()
+            .map(|(i, p)| [p[0], p[1], (i % 2) as f64 * 9.0])
+            .collect();
+        for points in [flat, raised] {
+            let knots = vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
+            let curve = super::NurbsCurve3::new(3, points.clone(), knots.clone(), None).unwrap();
+            let mut spline = document::entities::Spline::new();
+            spline.degree = 3;
+            spline.control_points = points
+                .iter()
+                .map(|p| document::types::Vector3::new(p[0], p[1], p[2]))
+                .collect();
+            spline.knots = knots;
+            let mut sampled = vec![super::measurement_polyline(&spline)];
+            if let Some(planar) = crate::entities::curve::spline_curve(&spline) {
+                sampled.push(crate::entities::curve::curve_points(&planar));
+            }
+            for polyline in sampled {
+                let gap = farthest(&polyline, |t| curve.point_at(t));
+                assert!(gap < 0.025, "{gap} off the curve");
+                assert!(polyline.len() < 200, "{} points", polyline.len());
+            }
+        }
+    }
+
+    /// The same for splines kept by their fit points, open and closed.
+    #[test]
+    fn a_fit_spline_has_no_long_chords() {
+        let fit = [[0.0, 0.0, 0.0], [90.0, 12.0, 5.0], [200.0, -10.0, 0.0]];
+        let pts: Vec<_> = fit
+            .iter()
+            .map(|p| document::types::Vector3::new(p[0], p[1], p[2]))
+            .collect();
+        let mut spline = document::entities::Spline::new();
+        spline.degree = 3;
+        spline.fit_points = pts.clone();
+        for polyline in [
+            super::fit_spline_polyline(&spline),
+            super::catmull_rom_polyline(&pts, true),
+        ] {
+            let turn = polyline
+                .windows(3)
+                .map(|p| {
+                    let [a, b, c] = [p[0], p[1], p[2]].map(glam::DVec3::from);
+                    let bend = (b - a).angle_between(c - b);
+                    // The step off a chord of a gentle arc is an eighth of
+                    // its length times its turn.
+                    if bend < 0.2 { (b - a).length().min((c - b).length()) * bend / 8.0 } else { 0.0 }
+                })
+                .fold(0.0, f64::max);
+            assert!(turn < 0.03, "{turn}");
+        }
+    }
+
     /// The clamped periodic form draws the same loop and has clamped ends,
     /// so DXF readers need no wrap of their own (document#149).
     #[test]

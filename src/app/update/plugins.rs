@@ -690,6 +690,30 @@ impl OpenCADStudio {
                 }
                 Task::none()
             }
+            PluginDialogMsg::ListToggle(id, idx) => {
+                let Some(state) = &self.plugins.plugin_dialog_state else {
+                    return Task::none();
+                };
+                let text = state.choice_option_text(&id, idx);
+                let value = ocs_plugin_api::dialog::DialogValue::Choice { index: idx, text };
+                self.dispatch_plugin_dialog_action(id, "toggle".to_string(), Some(value))
+            }
+            // The row alone, whatever a multi-select list has checked.
+            PluginDialogMsg::ListRightClick(id, idx) => {
+                let row = ocs_plugin_api::dialog::list_row_id(&id, idx);
+                let Some(state) = &mut self.plugins.plugin_dialog_state else {
+                    return Task::none();
+                };
+                if state.disabled_controls.contains(&row) {
+                    return Task::none();
+                }
+                if !state.is_listbox_multi(&id) {
+                    state.choice_values.insert(id.clone(), idx);
+                }
+                let text = state.choice_option_text(&id, idx);
+                let value = ocs_plugin_api::dialog::DialogValue::Choice { index: idx, text };
+                self.dispatch_plugin_dialog_action(id, "right_click".to_string(), Some(value))
+            }
             PluginDialogMsg::FilePick(id) => {
                 use crate::ui::window::plugin_dialog::{pick_path, pick_target, PickTarget};
                 let (target, start) = match &self.plugins.plugin_dialog_state {
@@ -1093,6 +1117,40 @@ impl OpenCADStudio {
                     control_id,
                     action.to_string(),
                     value,
+                );
+                Task::none()
+            }
+            // The plugin keeps what is open; the list's value stays.
+            PluginPanelMsg::ListToggle(panel_id, control_id, idx) => {
+                if let Some(panel) = self.plugin_panels.get(&panel_id) {
+                    let text = panel.choice_option_text(&control_id, idx);
+                    crate::plugin::v4_support::publish_panel_action(
+                        panel_id,
+                        control_id,
+                        "toggle".to_string(),
+                        Some(ocs_plugin_api::dialog::DialogValue::Choice { index: idx, text }),
+                    );
+                }
+                Task::none()
+            }
+            PluginPanelMsg::ListRightClick(panel_id, control_id, idx) => {
+                let row = ocs_plugin_api::dialog::list_row_id(&control_id, idx);
+                let Some(panel) = self.plugin_panels.get_mut(&panel_id) else {
+                    return Task::none();
+                };
+                if panel.disabled_controls.contains(&row) {
+                    return Task::none();
+                }
+                if !panel.is_listbox_multi(&control_id) {
+                    panel.choice_values.insert(control_id.clone(), idx);
+                }
+                let text = panel.choice_option_text(&control_id, idx);
+                let value = ocs_plugin_api::dialog::DialogValue::Choice { index: idx, text };
+                crate::plugin::v4_support::publish_panel_action(
+                    panel_id,
+                    control_id,
+                    "right_click".to_string(),
+                    Some(value),
                 );
                 Task::none()
             }

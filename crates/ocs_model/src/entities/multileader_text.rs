@@ -259,13 +259,17 @@ impl<'a> LeaderText<'a> {
         };
         let (first, first_cap) = line(0);
         let (last, last_cap) = line(layout.line_count.saturating_sub(1));
+        // A line is as high as its letters and what hangs from the last line,
+        // whichever it is: the first from the top of the text down, the last
+        // from its bottom up (measured).
+        let hanging = last - bottom;
         f64::from(match active_vertical_attachment(self.ml) {
             TextAttachmentType::TopOfTopLine => top,
-            TextAttachmentType::MiddleOfTopLine => first + first_cap * 0.5,
+            TextAttachmentType::MiddleOfTopLine => top - (first_cap + hanging) * 0.5,
             TextAttachmentType::MiddleOfText
             | TextAttachmentType::CenterOfText
             | TextAttachmentType::CenterOfTextOverline => (top + bottom) * 0.5,
-            TextAttachmentType::MiddleOfBottomLine => last + last_cap * 0.5,
+            TextAttachmentType::MiddleOfBottomLine => bottom + (last_cap + hanging) * 0.5,
             TextAttachmentType::BottomOfBottomLine => bottom,
             TextAttachmentType::BottomLine => last - last_cap * MLEADER_UNDERLINE_GAP,
             TextAttachmentType::BottomOfTopLineUnderlineTopLine => first,
@@ -629,7 +633,7 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
-    use crate::text::test_font::bear_shx_drawing;
+    use crate::text::test_font::{bar_font, bear_shx_drawing};
 
     /// A label whose leader comes to the origin from the side it is told and
     /// lands ten units further, with a gap of two to its text: `B`s eight high
@@ -898,6 +902,35 @@ mod tests {
             (text.insertion[1] + f64::from(middle)).abs() < 1e-3,
             "{middle}"
         );
+    }
+
+    /// What hangs from the last line counts for the middle of either, and what
+    /// hangs from another one does not (measured).
+    #[rstest]
+    #[case("J", true)]
+    #[case("A\\PJ", true)]
+    #[case("J\\PA", false)]
+    fn a_landing_counts_what_hangs_from_the_last_line(#[case] value: &str, #[case] hangs: bool) {
+        let document = bear_shx_drawing();
+        let font = bar_font(&format!("Hanging {}", value.replace('\\', "")));
+        for (attachment, first) in [
+            (TextAttachmentType::MiddleOfTopLine, true),
+            (TextAttachmentType::MiddleOfBottomLine, false),
+        ] {
+            let mut ml = label(&document, &format!("\\f{font};{value}"), true);
+            ml.context.base_point = Vector3::ZERO;
+            attached(&mut ml, attachment);
+            let text = LeaderText::stored(&ml, &document).unwrap().placed();
+            let layout = &text.layout;
+            let last = layout.line_count - 1;
+            let line = if first { 0 } else { last };
+            let hanging = layout.line_baselines[last] - layout.block[1];
+            assert_eq!(hanging > 0.1 * layout.line_caps[0], hangs, "{hanging}");
+            let cap = layout.line_caps[line];
+            assert!((layout.block[3] - layout.line_baselines[0] - layout.line_caps[0]).abs() < 1e-3);
+            let middle = layout.line_baselines[line] + (cap - hanging) * 0.5;
+            assert!((text.insertion[1] + f64::from(middle)).abs() < 1e-3, "{value}: {middle}");
+        }
     }
 
     fn mirror(angle: f64) -> EntityTransform {

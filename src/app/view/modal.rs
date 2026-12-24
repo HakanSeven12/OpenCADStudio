@@ -59,6 +59,8 @@ impl OpenCADStudio {
             Some(K::SurfaceOffset) => crate::t!("Offset Surface").into_owned(),
             Some(K::CutFillMap) => crate::t!("Cut/Fill Map").into_owned(),
             Some(K::ChangeElevation) => crate::t!("Change Elevation").into_owned(),
+            Some(K::CorridorProperties) => crate::t!("Corridor Properties").into_owned(),
+            Some(K::CorridorSection) => crate::t!("Corridor Section").into_owned(),
             Some(K::SectionVolumes) => crate::t!("Section Volumes").into_owned(),
             Some(K::ConformString) => crate::t!("String Conformance").into_owned(),
             Some(K::ExtendGrade) => crate::t!("Extend Grade").into_owned(),
@@ -653,6 +655,14 @@ impl OpenCADStudio {
             super::super::ModalKind::ChangeElevation => {
                 let state = self.dialogs.change_elevation_dialog.as_ref()?;
                 automatic_flow(ex, |flow| crate::ui::window::change_elevation::view_window(state, flow))
+            }
+            super::super::ModalKind::CorridorProperties => {
+                let state = self.dialogs.corridor_properties_dialog.as_ref()?;
+                automatic_flow(ex, |flow| crate::ui::window::corridor_properties::view_window(state, flow))
+            }
+            super::super::ModalKind::CorridorSection => {
+                let state = self.dialogs.corridor_section_dialog.as_ref()?;
+                automatic_flow(ex, |flow| crate::ui::window::corridor_section::view_window(state, flow))
             }
             super::super::ModalKind::SectionVolumes => {
                 let state = self.dialogs.section_volumes_dialog.as_ref()?;

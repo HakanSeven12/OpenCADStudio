@@ -22,6 +22,7 @@
 
 #[cfg(feature = "host")]
 pub mod client;
+pub(crate) mod codec_free;
 #[cfg(feature = "host")]
 pub mod protocol;
 #[cfg(feature = "host")]
@@ -34,6 +35,19 @@ mod snapshot_patch;
 pub mod transport;
 #[cfg(feature = "host")]
 pub mod v4;
+
+// These HostApi methods return (), so surface a host refusal as well as a lost connection.
+#[cfg(feature = "host")]
+fn report_group_reply(
+    operation: &str,
+    reply: Result<protocol::PluginResponse, transport::TransportError>,
+) {
+    match reply {
+        Ok(protocol::PluginResponse::Error(reason)) => eprintln!("[plugin] {operation} rejected: {reason}"),
+        Err(error) => eprintln!("[plugin] {operation} failed: {error}"),
+        _ => {}
+    }
+}
 
 #[cfg(all(test, feature = "host"))]
 mod tests {

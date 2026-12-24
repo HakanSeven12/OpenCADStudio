@@ -1,4 +1,5 @@
-//! The class of every point of a cloud, found by POINTCLOUDCLASSIFY.
+//! The class of every point of a cloud: found by POINTCLOUDCLASSIFY, else as
+//! its file has it ([`of`]).
 //!
 //! The attached file is never changed. The classes a run finds are kept here,
 //! in memory, by the cloud's file and the file's modification time, for as
@@ -23,6 +24,22 @@ pub struct Classes {
     pub generation: u64,
 }
 
+impl Classes {
+    pub fn new(values: Vec<u8>) -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        Self {
+            values: Arc::new(values),
+            generation: NEXT.fetch_add(1, Ordering::Relaxed),
+        }
+    }
+}
+
+/// The classes the cloud read from `path` shows: those found for it, else
+/// those its file has.
+pub fn of(path: &Path, cloud: &super::CloudPoints) -> Option<Classes> {
+    get(path, cloud.positions.len()).or_else(|| cloud.classes.clone())
+}
+
 type Store = HashMap<PathBuf, (SystemTime, Classes)>;
 
 fn store() -> std::sync::MutexGuard<'static, Store> {
@@ -40,19 +57,14 @@ fn modified(path: &Path) -> Option<SystemTime> {
 /// Keep `values` as the classes of the cloud read from `path`. Refused (false)
 /// when the file cannot be found.
 pub fn set(path: &Path, values: Vec<u8>) -> bool {
-    static NEXT: AtomicU64 = AtomicU64::new(1);
     let Some(stamp) = modified(path) else {
         return false;
     };
-    let classes = Classes {
-        values: Arc::new(values),
-        generation: NEXT.fetch_add(1, Ordering::Relaxed),
-    };
-    store().insert(path.to_path_buf(), (stamp, classes));
+    store().insert(path.to_path_buf(), (stamp, Classes::new(values)));
     true
 }
 
-/// The classes kept for the cloud read from `path`, when there are some for
+/// The classes found for the cloud read from `path`, when there are some for
 /// the file as it is now and they hold one class per point (`points`).
 pub fn get(path: &Path, points: usize) -> Option<Classes> {
     let stamp = modified(path)?;

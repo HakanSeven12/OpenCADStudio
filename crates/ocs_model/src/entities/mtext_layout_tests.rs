@@ -7,7 +7,8 @@ use rstest::rstest;
 
 use crate::entities::mtext_columns::MTextColumns;
 use crate::entities::text_support::{
-    layout_mtext, MTextLayout, MTextRenderOpts, MTextVAnchor, ResolvedTextStyle,
+    layout_mtext, layout_mtext_as_stored, MTextLayout, MTextRenderOpts, MTextVAnchor,
+    ResolvedTextStyle,
 };
 use crate::text::test_font::{bar_font, bear_shx_style, bear_standard_style};
 
@@ -331,4 +332,80 @@ fn a_background_covers_each_column(
         ..text("B\\PB\\PB", 20.0, &style)
     });
     assert_near(&layout.background.concat(), &want.concat());
+}
+
+/// A line that shows nothing is placed like one that does, with the height of
+/// its spaces. Only the last break of a text, with nothing behind it, opens no
+/// line (measured).
+#[test]
+fn a_blank_line_at_an_edge_takes_its_place() {
+    let style = bear_shx_style();
+    for v_anchor in [MTextVAnchor::Top, MTextVAnchor::Middle, MTextVAnchor::Bottom] {
+        let baselines = |value| {
+            let text = text(value, 0.0, &style);
+            layout_mtext(&MTextRenderOpts { v_anchor, ..text }).line_baselines
+        };
+        for (blank, shown) in [
+            ("AA\\P ", "AA\\PAA"),
+            ("AA\\P\\H0.5x; ", "AA\\P\\H0.5x;AA"),
+            ("\\PAA", "AA\\PAA"),
+            (" \\PAA", "AA\\PAA"),
+            ("AA\\P", "AA"),
+            ("AA\\P\\P", "AA\\PAA"),
+            ("AA\\P\\P\\P", "AA\\PAA\\PAA"),
+            ("{\\H2x;{\\H0.5x;AA}\\P}", "AA"),
+        ] {
+            assert_near(&baselines(blank), &baselines(shown));
+        }
+    }
+}
+
+/// A tab whose stop lies past the edge goes to the next line and moves the words
+/// after it to that line's first stop. It opens that line also where the
+/// paragraph ends with it (measured).
+#[test]
+fn a_tab_past_the_edge_leads_the_next_line() {
+    let style = bear_shx_style();
+    // A stop every 32, the last one before the edge at 96. The words end at 48.
+    let of = |value| layout_mtext(&text(value, 100.0, &style));
+    let led = of("\tBB\t\t\tBB");
+    assert_near(&words(&led), &[32.0, 32.0]);
+    assert_eq!(led.line_count, 2);
+    for (value, lines) in [
+        ("\tBB\\PBB", 2),
+        ("\tBB\t\t\\PBB", 2),
+        ("\tBB\t\t\t\\PBB", 3),
+        ("\tBB\t\t\t\t\t\t\\PBB", 4),
+        ("\tBB\t\t\t", 2),
+    ] {
+        assert_eq!(of(value).line_count, lines, "{value:?}");
+    }
+}
+
+/// A line that ends at the very edge of the box breaks where the stored width
+/// says, whichever side of the edge the font at hand puts it.
+#[test]
+fn a_line_at_the_edge_breaks_as_the_stored_width_says() {
+    let style = bear_shx_style();
+    // 58 wide in one line, and 36 at most in two.
+    let boxed = |width: f32, stored: &[f64], columns: MTextColumns| {
+        let text = text("BB AA BB", width, &style);
+        layout_mtext_as_stored(&MTextRenderOpts { columns, ..text }, stored).line_count
+    };
+    let lines = |width, stored: &[f64]| boxed(width, stored, MTextColumns::default());
+    let (under, over) = (57.8, 58.2);
+    assert_eq!((lines(under, &[]), lines(over, &[])), (2, 1));
+    // It fitted, by the stored width; so it does here.
+    assert_eq!(lines(under, &[57.7]), 1);
+    // The height first, as an attribute from a DWG has them.
+    assert_eq!(lines(under, &[8.0, 57.7]), 1);
+    // It broke, and the first line was the widest.
+    assert_eq!(lines(over, &[36.0]), 2);
+    // The width of another text says nothing.
+    assert_eq!((lines(under, &[23.0]), lines(over, &[23.0])), (2, 1));
+    // Nor does a width when no line comes near the edge.
+    assert_eq!((lines(70.0, &[36.0]), lines(52.0, &[52.0])), (1, 2));
+    // The one column of an ordinary text is its box.
+    let column = MTextColumns { dynamic: true, count: 1, width: under, ..Default::default() };
+    assert_eq!(boxed(under, &[57.7], column), 1);
 }

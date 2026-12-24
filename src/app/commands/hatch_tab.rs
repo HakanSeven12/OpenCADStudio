@@ -9,7 +9,7 @@ use crate::modules::draw::draw::hatch::{HatchFill, HatchSettings};
 use crate::modules::hatch_editor::VERB;
 use crate::ui::messages::PanelsMsg;
 use crate::ui::ribbon::hatch_tab;
-use crate::ui::window::hatch_panel::HatchPanelMsg;
+use crate::ui::window::hatch_panel::{Defaults, HatchPanelMsg};
 
 impl OpenCADStudio {
     /// The settings of the hatch being made or edited.
@@ -36,11 +36,40 @@ impl OpenCADStudio {
         layers
     }
 
+    /// What the hatch gets where `settings` name nothing: the drawing's
+    /// current colour and transparency, on its layer.
+    pub(in crate::app) fn hatch_defaults(&self, settings: &HatchSettings) -> Defaults {
+        use document::types::{Color, Transparency};
+        let tab = &self.tabs[self.active_tab];
+        let doc = &tab.scene.session.document;
+        let layer = doc
+            .layers
+            .get(settings.layer.as_deref().unwrap_or(&tab.active_layer));
+        let current = doc.header.current_entity_color;
+        let shown = match settings.color.unwrap_or(current) {
+            Color::ByLayer => layer.map(|layer| layer.color).unwrap_or(Color::WHITE),
+            Color::ByBlock => Color::WHITE,
+            color => color,
+        };
+        let transparency = match doc.current_entity_transparency() {
+            Transparency::ByLayer => layer.map(|layer| layer.transparency),
+            Transparency::ByBlock => None,
+            own => Some(own),
+        };
+        Defaults {
+            color: current,
+            shown: shown.rgb(),
+            transparency: transparency
+                .map_or(0, |value| (value.as_percent() * 100.0).round() as u8),
+        }
+    }
+
     /// The Hatch tab follows the running command.
     pub(in crate::app) fn sync_hatch_ribbon(&mut self) {
         let state = self
             .running_hatch_settings()
             .map(|settings| hatch_tab::HatchTab {
+                defaults: self.hatch_defaults(&settings),
                 settings,
                 drafts: self.hatch_ui.hatch_drafts.clone(),
                 layers: self.hatch_layer_names(),

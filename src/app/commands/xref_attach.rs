@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::io::xref_model::Pathtype;
-use crate::modules::insert::xattach::IMAGE_EXTENSIONS;
+use crate::modules::insert::xattach::{IMAGE_EXTENSIONS, POINT_CLOUD_EXTENSIONS};
 use crate::modules::insert::xattach::{
     existing_reference, path_to_block_name, stored_path, XAttachCommand, XrefAttachRequest,
     XrefPlacement,
@@ -21,7 +21,7 @@ const ATTACH_FILTERS: &[(&str, &[&str])] = &[
     ("MicroStation DGN (*.dgn)", &["dgn"]),
     ("All DGN Files (*.*)", &["*"]),
     ("PDF files (*.pdf)", &["pdf"]),
-    ("Point Cloud (*.rcp; *.rcs)", &["rcp", "rcs"]),
+    ("Point Cloud (*.rcp; *.rcs; *.las)", POINT_CLOUD_EXTENSIONS),
     ("Drawing", &["dwg", "dxf", "ifccad", "ifcx", "cbor"]),
     ("All files (*.*)", &["*"]),
     ("IFC (*.ifc)", &["ifc"]),
@@ -157,7 +157,13 @@ impl OpenCADStudio {
                 if self.refuse_missing_file(path) {
                     return Some(self.finish_dispatch(cmd));
                 }
-                Some(self.open_xref_attach_dialog(std::path::PathBuf::from(rest.trim_matches('"'))))
+                let path = std::path::PathBuf::from(path);
+                // A point cloud is no drawing: it has a window of its own.
+                let extension = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase());
+                if extension.is_some_and(|e| POINT_CLOUD_EXTENSIONS.contains(&e.as_str())) {
+                    return Some(self.read_point_cloud_for_attach(path));
+                }
+                Some(self.open_xref_attach_dialog(path))
             }
             // XREF opens the External References palette; -XREF asks on the
             // command line. Both keep their argument forms for scripts.
@@ -842,8 +848,10 @@ impl OpenCADStudio {
                 async {
                     let handle = crate::sys::file_dialog()
                         .set_title(crate::t!("Select Point Cloud File").as_ref())
+                        .add_filter(crate::t!("Point Cloud (*.rcp; *.rcs; *.las)").as_ref(), POINT_CLOUD_EXTENSIONS)
                         .add_filter(crate::t!("Point Cloud Project").as_ref(), &["rcp"])
                         .add_filter(crate::t!("Point Cloud Scan").as_ref(), &["rcs"])
+                        .add_filter(crate::t!("LAS Point Cloud").as_ref(), &["las"])
                         .pick_file()
                         .await;
                     match handle {
@@ -902,12 +910,12 @@ impl OpenCADStudio {
                     .unwrap_or_default();
                 // Any file picked under "All DGN Files" is a DGN.
                 let known = [
-                    "dwg", "dxf", "ifccad", "ifcx", "cbor", "pdf", "dwf", "dwfx", "dgn", "rcp",
-                    "rcs", "ifc",
+                    "dwg", "dxf", "ifccad", "ifcx", "cbor", "pdf", "dwf", "dwfx", "dgn", "ifc",
                 ];
                 if self.prefs.attach_filter == ALL_DGN_FILTER
                     && !known.contains(&ext.as_str())
                     && !IMAGE_EXTENSIONS.contains(&ext.as_str())
+                    && !POINT_CLOUD_EXTENSIONS.contains(&ext.as_str())
                 {
                     ext = "dgn".to_string();
                 }
@@ -924,7 +932,9 @@ impl OpenCADStudio {
                     }
                     // A point cloud is read off the UI thread, then goes on
                     // to the Attach Point Cloud dialog.
-                    "rcp" | "rcs" => self.read_point_cloud_for_attach(path),
+                    e if POINT_CLOUD_EXTENSIONS.contains(&e) => {
+                        self.read_point_cloud_for_attach(path)
+                    }
                     e if IMAGE_EXTENSIONS.contains(&e) => self.read_image_for_attach(path),
                     _ => self.open_xref_attach_dialog(path),
                 }

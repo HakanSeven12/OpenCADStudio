@@ -889,6 +889,17 @@ mod tests {
 
     use super::*;
 
+    /// `%%k` toggles a line through the text, as `%%u` does one under it.
+    #[test]
+    fn the_strikethrough_code_draws_a_line_through_the_text() {
+        let draw = |text: &str| {
+            tessellate_text_ex([0.0, 0.0], 10.0, 0.0, 1.0, 0.0, "txt", text).0
+        };
+        assert_eq!(draw("%%kAB%%k C"), draw("\\KAB\\k C"));
+        assert_eq!(draw("%%KAB C"), draw("\\KAB C"), "left open, it runs to the end");
+        assert_eq!(draw("%%kAB%%k C").len(), draw("AB C").len() + 1);
+    }
+
     #[test]
     fn fonts_parse_and_resolve() {
         // Straight-stroke glyph.
@@ -982,12 +993,32 @@ mod tests {
     #[case("simplex", 'õ')]
     #[case("romand", 'Ö')]
     #[case("scripts", 'é')]
+    #[case("romans", 'ă')]
+    #[case("simplex", 'ș')]
+    #[case("txt", 'ț')]
+    #[case("isocp.shx", 'Ș')]
+    #[case("romans", 'Ț')]
+    #[case("romans", '€')]
     fn missing_accented_letters_stay_strokes(#[case] font: &str, #[case] ch: char) {
         let face = crate::text::font_face::Face::resolve(font);
         let g = face.glyph(ch).expect("a glyph");
         assert!(g.fill_tris.is_empty(), "{font} {ch} is filled");
         let top = g.strokes.iter().flatten().map(|p| p[1]).fold(f32::MIN, f32::max);
         assert!(top > 5.0, "{font} {ch} is a dot (top {top})");
+    }
+
+    /// The bundled `unicode` strokes hold every letter of Latin-1 and Latin
+    /// Extended-A, so one word never mixes thin strokes with filled letters.
+    #[test]
+    fn unicode_strokes_cover_the_european_latin_letters() {
+        let font = get_font("unicode");
+        let missing: String = ('\u{a1}'..='\u{17f}')
+            .chain('\u{218}'..='\u{21b}')
+            .chain(['€'])
+            .filter(|c| c.is_alphabetic() || *c == '€')
+            .filter(|&c| font.glyph(c).is_none_or(|g| g.strokes.is_empty()))
+            .collect();
+        assert!(missing.is_empty(), "no strokes for {missing}");
     }
 
     #[rstest]

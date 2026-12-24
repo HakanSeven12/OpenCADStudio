@@ -19,10 +19,10 @@ use std::path::Path;
 
 use sha2::{Digest, Sha256};
 
-use crate::output::pdf_export::{adapt_to_paper, index_to_paper};
+use crate::output::pdf_export::{index_to_paper, linetype_dot_mm, object_to_paper};
 use crate::output::plot::{PlotImage, PlotOptions, PlotPage, PlotQuality, PlotWire};
-use crate::io::plot_style::PlotStyleTable;
-use crate::output::svg_export::{plot_stamp_label, plotted_color, stamp_wire_from_atlas};
+use crate::io::plot_style::{ObjectPlotStyles, PlotStyleTable, PlotStyleTableExt};
+use crate::output::svg_export::{plot_stamp_label, screened_color, stamp_wire_from_atlas};
 use crate::scene::model::hatch_model::{HatchModel, HatchPattern};
 use crate::scene::model::underlay_vector::CAP_PER_EM;
 use crate::scene::model::wire_model::SearchableTextRun;
@@ -406,6 +406,7 @@ fn page_stream(
             options: page.options,
             map: &paper,
             bounds: sheet,
+            window: None,
         };
         emit_stamp(&mut stream, stamp, &context);
     }
@@ -434,6 +435,8 @@ fn emit_page_content(
     let content = &page.content;
     let offset = (page.offset_x, page.offset_y);
     let options = page.options;
+    let mut plot_styles = ObjectPlotStyles::new(plot_style);
+    let window = page.drawn_window();
     let (first_wires, second_wires) = content
         .wires
         .split_at(content.group_splits.wires.min(content.wires.len()));
@@ -453,7 +456,8 @@ fn emit_page_content(
         let mut items =
             Vec::with_capacity(wires.len() * 2 + hatches.len() + wipeouts.len() + images.len());
         let mut sequence = 0usize;
-        for wire in wires {
+        let joined = crate::output::plot::join_bands(wires);
+        for wire in joined.iter().map(|wire| &**wire) {
             if !wire.wire.fill_tris.is_empty() {
                 items.push((wire.draw_depth, 0u8, sequence, DrawItem::WireFill(wire)));
                 sequence += 1;
@@ -480,6 +484,13 @@ fn emit_page_content(
                 .then_with(|| a.2.cmp(&b.2))
         });
         for (_, _, _, item) in items {
+            let plot_style = match &item {
+                DrawItem::WireFill(w) | DrawItem::Wire(w) | DrawItem::Text(w) => {
+                    plot_styles.table(content.wire_plot_style(&w.wire))
+                }
+                DrawItem::Hatch(h) => plot_styles.table(content.hatch_plot_style(h)),
+                DrawItem::Image(_) => None,
+            };
             let context = Context {
                 offset,
                 plot_style,
@@ -487,6 +498,7 @@ fn emit_page_content(
                 options,
                 map,
                 bounds,
+                window,
             };
             match item {
                 DrawItem::WireFill(wire) => emit_wire_fills(stream, &wire.wire, &context),
@@ -508,6 +520,8 @@ struct Context<'a> {
     options: PlotOptions,
     map: &'a PageMap,
     bounds: [f64; 4],
+    /// What the page shows of the drawing.
+    window: Option<[f64; 4]>,
 }
 
 impl Context<'_> {
@@ -540,6 +554,13 @@ impl Context<'_> {
     }
 }
 
+/// The colour screened towards white. A DWF colour holds no transparency, so
+/// a plot that keeps it blends the colour with the paper.
+fn plotted_color(rgb: [f32; 3], alpha: f32, screening: f32, options: PlotOptions) -> [f32; 3] {
+    let shown = if options.transparency { alpha.clamp(0.0, 1.0) } else { 1.0 };
+    screened_color(rgb, screening.clamp(0.0, 1.0) * shown)
+}
+
 fn rgb_bytes([r, g, b]: [f32; 3]) -> [u8; 3] {
     let channel = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
     [channel(r), channel(g), channel(b)]
@@ -562,17 +583,17 @@ fn emit_wire(stream: &mut Stream, wire: &WireModel, context: &Context) {
     let mut screening = 1.0;
     let mut color_overridden = false;
     if let Some(table) = context.plot_style {
-        if wire.aci > 0 {
-            if let Some(color) = table.resolve_color(wire.aci) {
+        if wire.aci > 0 || table.is_stb {
+            if let Some(color) = table.resolve_style_color(wire.aci) {
                 [r, g, b] = color;
                 color_overridden = true;
             }
-            style_mm = table.resolve_lineweight(wire.aci).map(|mm| mm as f64);
-            screening = table.resolve_screening(wire.aci);
+            style_mm = table.resolve_style_lineweight(wire.aci).map(|mm| mm as f64);
+            screening = table.resolve_style_screening(wire.aci);
         }
     }
-    if !color_overridden && (wire.aci != 0 || [r, g, b] == [1.0; 3]) {
-        [r, g, b] = index_to_paper(wire.aci, [r, g, b]);
+    if !color_overridden {
+        [r, g, b] = object_to_paper(wire.aci, [r, g, b]);
     }
     let color = rgb_bytes(plotted_color([r, g, b], a, screening, context.options));
     let scale = context.map.scale;
@@ -610,7 +631,8 @@ fn emit_wire(stream: &mut Stream, wire: &WireModel, context: &Context) {
 
     // A dashed wire is cut into its dashes as the screen lays them out.
     let mut runs: Vec<Vec<[f64; 2]>> = Vec::new();
-    if let Some(dashes) = crate::output::plot::dash_runs(wire, view_h, scale as f32) {
+    let dot = linetype_dot_mm(wire.world_width > 0.0, wire.line_weight_px * PX_TO_MM as f32);
+    if let Some(dashes) = crate::output::plot::dash_runs(wire, view_h, scale as f32, dot, context.window) {
         runs.extend(
             dashes
                 .iter()
@@ -723,16 +745,16 @@ fn emit_wire_fills(stream: &mut Stream, wire: &WireModel, context: &Context) {
         let mut screening = 1.0;
         let mut color_overridden = false;
         if let Some(table) = context.plot_style {
-            if wire.aci > 0 {
-                if let Some(color) = table.resolve_color(wire.aci) {
+            if wire.aci > 0 || table.is_stb {
+                if let Some(color) = table.resolve_style_color(wire.aci) {
                     [r, g, b] = color;
                     color_overridden = true;
                 }
-                screening = table.resolve_screening(wire.aci);
+                screening = table.resolve_style_screening(wire.aci);
             }
         }
-        if !color_overridden && (wire.aci != 0 || [r, g, b] == [1.0; 3]) {
-            [r, g, b] = index_to_paper(wire.aci, [r, g, b]);
+        if !color_overridden {
+            [r, g, b] = object_to_paper(wire.aci, [r, g, b]);
         }
         [r, g, b] = plotted_color([r, g, b], a, screening, context.options);
     }
@@ -772,13 +794,13 @@ fn emit_hatch(stream: &mut Stream, hatch: &HatchModel, context: &Context) {
     let mut color_overridden = false;
     if !is_wipeout {
         if let Some(table) = context.plot_style {
-            if hatch.aci > 0 {
-                if let Some(color) = table.resolve_color(hatch.aci) {
+            if hatch.aci > 0 || table.is_stb {
+                if let Some(color) = table.resolve_style_color(hatch.aci) {
                     [r, g, b] = color;
                     color_overridden = true;
                 }
-                screening = table.resolve_screening(hatch.aci);
-                style_mm = table.resolve_lineweight(hatch.aci).map(|mm| mm as f64);
+                screening = table.resolve_style_screening(hatch.aci);
+                style_mm = table.resolve_style_lineweight(hatch.aci).map(|mm| mm as f64);
             }
         }
     }
@@ -822,7 +844,7 @@ fn emit_hatch(stream: &mut Stream, hatch: &HatchModel, context: &Context) {
     if let HatchPattern::Gradient { color2, .. } = &hatch.pattern {
         // One colour between the gradient's two.
         let second = plotted_color(
-            adapt_to_paper([color2[0], color2[1], color2[2]]),
+            index_to_paper(0, [color2[0], color2[1], color2[2]]),
             color2[3],
             screening,
             context.options,
@@ -1220,6 +1242,15 @@ fn placed_quads<'a>(
         if corners.iter().flatten().any(|v| !v.is_finite()) {
             return None;
         }
+        // The stream has no clip: a glyph shows whole, or, when its middle is
+        // outside the viewport, not at all.
+        if let Some(ring) = wire.plot_clip.as_deref() {
+            let middle = [0, 1].map(|axis| corners.iter().map(|c| c[axis]).sum::<f64>() / 4.0);
+            let ring: Vec<[f64; 2]> = ring.iter().map(|&[x, y]| [x.into(), y.into()]).collect();
+            if !crate::entities::transform::point_in_polygon_2d(middle[0], middle[1], &ring, 0.0) {
+                continue;
+            }
+        }
         let key = glyph_to_world::quad_uv_key(quad);
         if let Some(glyph) = glyphs.glyph(key) {
             let basis = QuadBasis::of(quad, glyph)?;
@@ -1281,22 +1312,16 @@ fn emit_text(stream: &mut Stream, wire: &WireModel, context: &Context) {
     let mut style_mm: Option<f64> = None;
     let mut screening = 1.0;
     if let Some(table) = context.plot_style {
-        if wire.aci > 0 {
-            style_color = table.resolve_color(wire.aci);
-            screening = table.resolve_screening(wire.aci);
+        if wire.aci > 0 || table.is_stb {
+            style_color = table.resolve_style_color(wire.aci);
+            screening = table.resolve_style_screening(wire.aci);
             if context.options.object_lineweights {
-                style_mm = table.resolve_lineweight(wire.aci).map(|mm| mm as f64);
+                style_mm = table.resolve_style_lineweight(wire.aci).map(|mm| mm as f64);
             }
         }
     }
     let plotted = |[r, g, b, a]: [f32; 4]| {
-        let rgb = style_color.unwrap_or_else(|| {
-            if wire.aci != 0 || [r, g, b] == [1.0; 3] {
-                index_to_paper(wire.aci, [r, g, b])
-            } else {
-                [r, g, b]
-            }
-        });
+        let rgb = style_color.unwrap_or_else(|| object_to_paper(wire.aci, [r, g, b]));
         rgb_bytes(plotted_color(rgb, a, screening, context.options))
     };
 
@@ -1314,7 +1339,6 @@ fn emit_text(stream: &mut Stream, wire: &WireModel, context: &Context) {
         }
         PlacedQuad::Bar(_) => false,
     });
-    let scale = context.map.scale;
     for (quad, color) in &quads {
         let color = plotted(*color);
         match quad {
@@ -1336,25 +1360,10 @@ fn emit_text(stream: &mut Stream, wire: &WireModel, context: &Context) {
                 }
             }
             PlacedQuad::Glyph(glyph, basis) => {
-                // The plot style's lineweight when it sets one, else the pen
-                // the glyph was drawn with; a bold glyph's is 1.7 times as wide.
-                let width_mm = match style_mm {
-                    Some(mm) => {
-                        let mm = if glyph.bold { mm * 1.7 } else { mm };
-                        if context.options.scale_lineweights {
-                            mm * scale
-                        } else {
-                            mm
-                        }
-                    }
-                    None => {
-                        glyph_to_world::nominal_pen_world_mm(
-                            glyph.bold,
-                            basis.glyph_unit_mm() as f32,
-                        ) * scale
-                    }
-                }
-                .max(0.1 * PT_TO_MM);
+                // The pen of the object's lines; a bold glyph's is 1.7 times
+                // as wide.
+                let width_mm = context.lineweight_mm(style_mm, wire.line_weight_px)
+                    * if glyph.bold { 1.7 } else { 1.0 };
                 let pen = context.pen(width_mm);
                 for stroke in &glyph.strokes {
                     let points: Vec<[f64; 2]> = stroke
@@ -2060,6 +2069,7 @@ mod tests {
             clips: Vec::new(),
             raster_fade: 0,
             region_adjustments: None,
+            underlay_page: None,
         }
     }
 
@@ -2661,7 +2671,9 @@ mod tests {
     fn text_in_a_font_of_pen_strokes_goes_out_as_its_strokes() {
         use crate::scene::text::glyph_to_world::{self, QuadBasis};
 
-        let (text, glyphs) = pen_text("A");
+        let (mut text, glyphs) = pen_text("A");
+        text.line_weight_px = 2.0;
+        let text_px = text.line_weight_px;
         // Every piece of the glyph's strokes, where its quad places it.
         let quad = glyph_to_world::wire_quads(&text).next().expect("a glyph");
         let glyph = glyphs
@@ -2676,7 +2688,7 @@ mod tests {
             .map(|piece| [basis.world(&piece[0]), basis.world(&piece[1])])
             .collect();
         assert!(expected.len() >= 3, "{expected:?}");
-        let pen_mm = glyph_to_world::nominal_pen_world_mm(false, basis.glyph_unit_mm() as f32);
+        let pen_mm = f64::from(text_px) * PX_TO_MM;
 
         let sheet = read_with(&page(wires(vec![text]), 297.0, 210.0), &glyphs);
 
@@ -2815,17 +2827,19 @@ mod tests {
     }
 
     #[test]
-    fn a_pen_font_text_turns_with_the_page_and_follows_the_plot_scale() {
+    fn a_pen_font_text_turns_with_the_page_and_keeps_its_pen() {
         use crate::scene::text::glyph_to_world::{self, QuadBasis};
 
-        let (text, glyphs) = pen_text("A");
+        let (mut text, glyphs) = pen_text("A");
+        text.line_weight_px = 2.0;
+        let text_px = text.line_weight_px;
         let quad = glyph_to_world::wire_quads(&text).next().expect("a glyph");
         let glyph = glyphs
             .glyph(glyph_to_world::quad_uv_key(quad))
             .expect("the glyph of the quad");
         let basis = QuadBasis::of(quad, glyph).expect("a quad with a size");
         let first = basis.world(&glyph.strokes[0][0]);
-        let pen_mm = glyph_to_world::nominal_pen_world_mm(false, basis.glyph_unit_mm() as f32);
+        let pen_mm = f64::from(text_px) * PX_TO_MM;
         let mut written = page(wires(vec![text]), 297.0, 210.0);
         written.scale = 0.5;
         written.rotation_deg = 90;
@@ -2841,8 +2855,9 @@ mod tests {
             "{:?} for {turned:?}",
             drawn[0][0]
         );
-        // The pen is the glyph's: half as wide on paper at half the scale.
-        let width = sheet.paths[0].stroke.expect("a stroke").1;
+        // The pen is the text's own on paper: at half the scale it is twice as
+        // wide in the drawing units the sheet reads back in.
+        let width = 0.5 * sheet.paths[0].stroke.expect("a stroke").1;
         assert!(
             (width - pen_mm).abs() <= 2.0 * UNIT_MM,
             "{width} for a pen of {pen_mm}"

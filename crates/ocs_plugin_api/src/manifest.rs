@@ -516,7 +516,41 @@
 /// some of the selected objects and gets each committed edit back (#5646).
 /// A v87 host cannot decode the request and a v87 runner the notification,
 /// so a plugin that uses them declares v88.
-pub const API_VERSION: u32 = 88;
+///
+/// v89 adds the operations `entity.graphics_set@1` and
+/// `entity.graphics_clear@1`: a plugin shows graphics with existing objects
+/// for as long as the drawing is open (#5750). They travel in the op frames of
+/// v47, so nothing is appended to the wire; an older host refuses them as
+/// unknown, and a plugin that needs them declares v89.
+///
+/// v90 adds plugins that are free of the codec types (#5337):
+/// `BuiltinPlugin::codec_free` in the library and `wire_schema = "none"` in
+/// `plugin.toml` say that a plugin exchanges none of them, and the host then
+/// loads it whatever its own wire schema is. The operations
+/// `drawing.read@1`, `drawing.layers@1` and `drawing.write@1`
+/// (`crate::drawing`) give such a plugin the drawing's objects and layers in
+/// types of the contract itself. Nothing is appended to the wire for them.
+/// A right-click on a `ListBox` row reports the action `"right_click"`, and a
+/// `ListBox` can show its rows as a tree (#5762): `list_trees` at the end of
+/// dialog and panel definitions and `DialogValue::ListTree` (tag 15). Plugins
+/// sending tree rows declare v90.
+///
+/// v91 adds to the drawing operations of v90 (#5769): `drawing.records@1`
+/// and the changes `record`, `append_record` and `erase_record` for XRecords,
+/// the shapes `hatch`, `mesh`, `face3d`, `solid`, `image` and `viewport`, the
+/// mask of an `mtext` and the transparency of an object. A panel can pin
+/// controls to its bottom edge and let a `ListBox` take the height it has left
+/// (#5767): `footer` and `fill_heights` at the end of `PanelDef`. Nothing else
+/// is appended to the wire; a plugin that uses any of it declares v91.
+///
+/// v92 appends `DialogControl::ListRow` (wire tag 32) with `RowMark` and
+/// `RowIcon`: one row of a list as a control of its own, with an optional
+/// second line, mark, note and button beside the [`ListTreeRow`] of v90. It
+/// reports `"click"`, `"toggle"`, `"change"` and `"button"`. A v91 host cannot
+/// decode it, so a plugin that sends it declares v92.
+///
+/// [`ListTreeRow`]: crate::dialog::ListTreeRow
+pub const API_VERSION: u32 = 92;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

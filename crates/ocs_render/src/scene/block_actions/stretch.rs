@@ -375,6 +375,42 @@ pub fn bind_frame(
     Ok((points, bindings))
 }
 
+/// Whether `p` lies in the frame's outline or on its edge, seen along Z.
+fn outline_holds(polygon: &[Vector3], p: DVec3) -> bool {
+    let mut crossing = false;
+    for (a, b) in polygon
+        .iter()
+        .zip(polygon.iter().cycle().skip(1))
+        .take(polygon.len())
+    {
+        let (dx, dy) = (b.x - a.x, b.y - a.y);
+        let cross = (p.x - a.x) * dy - (p.y - a.y) * dx;
+        if cross.abs() < 1e-8
+            && p.x >= a.x.min(b.x) - 1e-8
+            && p.x <= a.x.max(b.x) + 1e-8
+            && p.y >= a.y.min(b.y) - 1e-8
+            && p.y <= a.y.max(b.y) + 1e-8
+        {
+            return true;
+        }
+        if (a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x {
+            crossing = !crossing;
+        }
+    }
+    crossing
+}
+
+/// The points of `candidates` a frame of picked corners holds.
+pub fn held_by(frame: &[DVec3], plane: f64, candidates: &[DVec3]) -> Vec<bool> {
+    let polygon = native_frame(frame, plane)
+        .map(|points| outline(&points, plane))
+        .unwrap_or_default();
+    candidates
+        .iter()
+        .map(|p| outline_holds(&polygon, *p))
+        .collect()
+}
+
 pub fn bind_existing(
     doc: &Document,
     targets: &[Handle],
@@ -385,29 +421,6 @@ pub fn bind_existing(
     if polygon.len() < 3 || polygon.iter().any(|p| !p.x.is_finite() || !p.y.is_finite()) {
         return Err("The Stretch frame is invalid.");
     }
-    let inside = |p: DVec3| {
-        let mut crossing = false;
-        for (a, b) in polygon
-            .iter()
-            .zip(polygon.iter().cycle().skip(1))
-            .take(polygon.len())
-        {
-            let (dx, dy) = (b.x - a.x, b.y - a.y);
-            let cross = (p.x - a.x) * dy - (p.y - a.y) * dx;
-            if cross.abs() < 1e-8
-                && p.x >= a.x.min(b.x) - 1e-8
-                && p.x <= a.x.max(b.x) + 1e-8
-                && p.y >= a.y.min(b.y) - 1e-8
-                && p.y <= a.y.max(b.y) + 1e-8
-            {
-                return true;
-            }
-            if (a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x {
-                crossing = !crossing;
-            }
-        }
-        crossing
-    };
     let mut bindings = vec![];
     let mut unique = targets.to_vec();
     unique.sort();
@@ -419,7 +432,7 @@ pub fn bind_existing(
         let indexes = points
             .into_iter()
             .enumerate()
-            .filter(|(_, p)| inside(*p))
+            .filter(|(_, p)| outline_holds(&polygon, *p))
             .map(|(i, _)| i as i32)
             .collect::<Vec<_>>();
         if !indexes.is_empty() {

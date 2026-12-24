@@ -63,6 +63,7 @@ impl IpcClient {
         &self,
         req: PluginRequest,
     ) -> Result<PluginResponse, crate::ipc::transport::TransportError> {
+        crate::ipc::codec_free::check_request(&req)?;
         send(
             &mut self.stream.borrow_mut(),
             &PluginToHost::Request(Box::new(req)),
@@ -497,27 +498,24 @@ impl HostApi for PluginHostApi {
     }
 
     fn begin_undo_group(&mut self, label: &str) {
-        if let Err(e) = self.client.request(PluginRequest::BeginUndoGroup {
+        let reply = self.client.request(PluginRequest::BeginUndoGroup {
             label: label.to_string(),
-        }) {
-            eprintln!("[plugin] begin_undo_group failed: {e}");
-        }
+        });
+        crate::ipc::report_group_reply("begin_undo_group", reply);
     }
 
     fn end_undo_group(&mut self) {
-        if let Err(e) = self.client.request(PluginRequest::EndUndoGroup) {
-            eprintln!("[plugin] end_undo_group failed: {e}");
-        }
+        let reply = self.client.request(PluginRequest::EndUndoGroup);
+        crate::ipc::report_group_reply("end_undo_group", reply);
     }
 
     fn begin_undo_group_joining(&mut self, label: &str, tab_id: u64, version: u64) {
-        if let Err(e) = self.client.request(PluginRequest::BeginUndoGroupJoining {
+        let reply = self.client.request(PluginRequest::BeginUndoGroupJoining {
             label: label.to_string(),
             tab_id,
             version,
-        }) {
-            eprintln!("[plugin] begin_undo_group_joining failed: {e}");
-        }
+        });
+        crate::ipc::report_group_reply("begin_undo_group_joining", reply);
     }
 
     fn query_entities(&mut self, query: &str) -> Result<crate::host::EntityPage, String> {

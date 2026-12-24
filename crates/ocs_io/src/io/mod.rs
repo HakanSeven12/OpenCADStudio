@@ -573,6 +573,14 @@ fn open_source(path: &Path) -> std::io::Result<std::fs::File> {
     }
 }
 
+/// Whether the reader opens files of `path`'s type as drawings. A file of
+/// another type is not a damaged drawing (#5758).
+pub fn opens_as_drawing(path: &Path) -> bool {
+    let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    matches!(ext.as_str(), "dwg" | "dwt" | "dws" | "dxf" | "bak" | "sv$")
+        || ocs_save::external_format(&ext).is_some()
+}
+
 /// Peek at a file's leading bytes to tell a DWG (version tag "AC10xx") or an
 /// IFCCAD drawing (JSON or Zstd) from a DXF. Used for `.bak` copies, whose
 /// extension hides the real format.
@@ -1604,7 +1612,7 @@ pub fn recovery_copy(
     }
     let dwg_loss = dwg_loss();
     if path.is_some() && source_is_dxf(path, document) {
-        let whole = ocs_save::records_lost_in_dxf(document).is_empty();
+        let whole = ocs_save::records_lost_in_dxf(document, version).is_empty();
         if whole || dwg_loss.is_some() {
             let loss = (!whole).then(|| "objects that a DXF cannot store".to_string());
             return Ok(copy("dxf", loss));
@@ -1750,7 +1758,7 @@ pub fn dropped_on_save_count(
     is_dxf: bool,
 ) -> usize {
     if is_dxf {
-        return dropped_in_dxf(doc).count();
+        return dropped_in_dxf(doc, target_version).count();
     }
     let rebuilt_ole = doc.entities().filter(|entity| is_rebuilt_ole(entity)).count();
     if doc.dwg_source_version == Some(target_version) {
@@ -1765,16 +1773,22 @@ fn is_rebuilt_ole(entity: &document::EntityType) -> bool {
     matches!(entity, document::EntityType::Ole2Frame(ole) if ole.rewrites_source_storage())
 }
 
-fn dropped_in_dxf(doc: &document::Document) -> impl Iterator<Item = &str> {
+fn dropped_in_dxf(
+    doc: &document::Document,
+    version: document::DxfVersion,
+) -> impl Iterator<Item = &str> {
     let ole = doc.entities().filter(|entity| is_rebuilt_ole(entity)).map(|_| "OLE2FRAME");
-    ocs_save::records_lost_in_dxf(doc).into_iter().chain(ole)
+    ocs_save::records_lost_in_dxf(doc, version).into_iter().chain(ole)
 }
 
 /// What [`dropped_on_save_count`] counts for a save as DXF, one line per type
-/// of object: civil objects, for one, have no DXF form.
-pub fn dropped_on_dxf_save(doc: &document::Document) -> Vec<String> {
+/// of object: an older DXF, for one, has no place for civil objects.
+pub fn dropped_on_dxf_save(
+    doc: &document::Document,
+    version: document::DxfVersion,
+) -> Vec<String> {
     let mut types = std::collections::BTreeMap::<&str, usize>::new();
-    for name in dropped_in_dxf(doc) {
+    for name in dropped_in_dxf(doc, version) {
         *types.entry(name).or_default() += 1;
     }
     types
@@ -2008,17 +2022,26 @@ impl std::error::Error for SaveFailure {}
 
 const SUPPORTED_SAVE_FORMATS: &str = ".dwg, .dxf, .dwt";
 
-fn validate_save_extension(path: &Path) -> Result<(), SaveFailure> {
-    let extension = path
-        .extension()
+fn save_extension(path: &Path) -> String {
+    path.extension()
         .map(|value| value.to_string_lossy().to_lowercase())
-        .unwrap_or_default();
-    if matches!(extension.as_str(), "dwg" | "dxf" | "dwt" | "sv$")
+        .unwrap_or_default()
+}
+
+/// Whether a drawing can be written under the name of `path`: it ends in the
+/// extension of a format the program saves.
+pub fn names_save_format(path: &Path) -> bool {
+    let extension = save_extension(path);
+    matches!(extension.as_str(), "dwg" | "dxf" | "dwt" | "sv$")
         || ocs_save::external_format(&extension).is_some()
-    {
+}
+
+fn validate_save_extension(path: &Path) -> Result<(), SaveFailure> {
+    if names_save_format(path) {
         return Ok(());
     }
 
+    let extension = save_extension(path);
     let requested = if extension.is_empty() {
         "<none>".to_string()
     } else {
@@ -2745,6 +2768,17 @@ pub fn save_as_version(
     path: &Path,
     version: document::DxfVersion,
 ) -> Result<(), String> {
+    save_copy(doc, path, version, false)
+}
+
+/// [`save_as_version`]; with `allow_loss` also to a converter's format that has
+/// no place for some of the drawing, which is then left out.
+pub fn save_copy(
+    doc: &Document,
+    path: &Path,
+    version: document::DxfVersion,
+    allow_loss: bool,
+) -> Result<(), String> {
     let clone_started = iced_core::time::Instant::now();
     let snapshot = doc.clone();
     let clone_ms = clone_started.elapsed().as_secs_f64() * 1000.0;
@@ -2753,7 +2787,7 @@ pub fn save_as_version(
         path,
         version,
         false,
-        false,
+        allow_loss,
         clone_ms,
         false,
         None,
@@ -3455,6 +3489,7 @@ pub fn prepare_document_for_save(mut doc: Document, version: document::DxfVersio
         crate::entities::layout_sheet::ensure_layout_sheet_viewport(&mut doc, &layout);
     }
     list_layout_viewports(&mut doc);
+    crate::entities::corridor_write::write_drawn(&mut doc);
     let styles_started = perf.then(iced_core::time::Instant::now);
     sync_current_styles_on_save(&mut doc);
     let styles_ms = crate::perf::elapsed_ms(styles_started);

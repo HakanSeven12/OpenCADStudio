@@ -576,7 +576,7 @@ Generated from the command registry of OpenCADStudio `main` (commit f664c42, 202
 |---|---|---|
 | `-PCEXTRACTSECTION` | — | Command-line (no dialog) form of PCEXTRACTSECTION. |
 | `-POINTCLOUDATTACH` | — | Command-line (no dialog) form of POINTCLOUDATTACH. |
-| `LAS` | — | Attaches a LAS point cloud. † |
+| `LAS` | — | Opens the Layer States Manager, as `LAYERSTATE`. |
 | `PCEXTRACTCENTERLINE` | — | Point cloud: extracts a centreline. † |
 | `PCEXTRACTCORNER` | — | Point cloud: extracts a corner. † |
 | `PCEXTRACTEDGE` | — | Point cloud: extracts an edge. † |

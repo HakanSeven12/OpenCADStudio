@@ -136,6 +136,7 @@ mod surface_list;
 pub(in crate::app) mod composite_surface;
 mod conform_surface;
 pub(crate) mod change_elevation;
+mod corridor_panels;
 pub(crate) mod section_volumes;
 pub(crate) mod pointcloud_classify;
 pub(crate) mod stockpile_volume;
@@ -1618,6 +1619,7 @@ inventory::submit!(crate::command::CommandRegistration {
         "ZOOMWHEEL",
         "PLANLOCK",
         "LINETYPE3DPLINE",
+        "LWDEFAULT",
         "REBUILD2DCV",
         "REBUILD2DDEGREE",
         "REBUILD2DOPTION",

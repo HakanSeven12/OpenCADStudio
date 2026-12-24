@@ -2823,6 +2823,28 @@ pub(in crate::app) mod tests {
         assert!(captured.is_none(), "a focused text field keeps Left");
     }
 
+    /// Escape in a dialog's window of its own first closes an open drop-down
+    /// list, and only then the dialog.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn escape_in_a_dialog_window_closes_an_open_list_before_the_dialog() {
+        use iced::event::Status;
+        use iced::keyboard::{key::Named, Modifiers};
+        let id = iced::window::Id::unique();
+        let escape = || {
+            crate::app::view::window_event_with_context(
+                arrow_event(Named::Escape, Modifiers::empty()),
+                Status::Captured,
+                id,
+                false,
+            )
+        };
+        crate::ui::dropdown_list::mark_dropdown_escape_captured();
+        assert!(escape().is_none(), "the list took it");
+        assert!(matches!(escape(), Some(Message::OsWindow(OsWindowMsg::Key(window, key)))
+            if window == id && key == "ESCAPE"));
+    }
+
     /// Left and Right reach the Point Style grid in its window of its own.
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
@@ -3551,8 +3573,9 @@ pub(in crate::app) mod tests {
         assert!(app.dock_ui.dock_drag.is_none(), "a release ends the drag");
     }
 
-    /// LAYERS, and the ribbon's toggle, bring up a manager that is behind
-    /// the main window: the same window, still open.
+    /// LAYERS brings up a manager that is behind the main window: the same
+    /// window, still open. The toggle of the buttons closes it, as Properties'
+    /// does (#5770).
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn layers_raises_the_managers_window() {
@@ -3561,10 +3584,6 @@ pub(in crate::app) mod tests {
         focus(&mut app, main);
         let windows = app.windows.os_windows.len();
         assert_eq!(focus_targets(app.dispatch_command("LAYERS")), vec![manager]);
-        assert_eq!(
-            focus_targets(app.update_root(Message::Panels(PanelsMsg::ToggleLayers))),
-            vec![manager]
-        );
         assert!(app.panels_shown.show_layers);
         assert_eq!(app.windows.os_windows.len(), windows);
         // Automation has no use for the raise and must not fail on it.
@@ -3572,6 +3591,9 @@ pub(in crate::app) mod tests {
             app.automation_op(r#"{"op":"run","cmd":"LAYERS"}"#)["ok"],
             true
         );
+        let _ = app.update_root(Message::Panels(PanelsMsg::ToggleLayers));
+        assert!(!app.panels_shown.show_layers);
+        assert_eq!(app.windows.os_windows.len(), windows - 1);
     }
 
     /// No focus goes to an opener that has gone, nor away from where the

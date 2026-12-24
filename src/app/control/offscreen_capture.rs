@@ -1391,6 +1391,7 @@ pub(in crate::app) fn shaded_viewport_rasters(
                     clips: vec![clip],
                     raster_fade: 0,
                     region_adjustments: None,
+                    underlay_page: None,
                 },
                 edges,
             });

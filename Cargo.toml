@@ -40,6 +40,7 @@ members = [
     "crates/ocs_expr",
     "crates/ocs_survey",
     "crates/ocs_tin",
+    "crates/ocs_corridor",
 ]
 
 # Clippy warns at an `unsafe` block that has no `// SAFETY:` comment, the
@@ -78,7 +79,7 @@ clap = { version = "4", features = ["derive", "string"] }
 env_logger = "0.11"
 log = "0.4"
 svgtypes = "0.16"
-document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "c45d000c4d4b8d753ecd2c72aa9cb36f38568b4b", features = ["serde", "mline-pilot", "toolsets"] }
+document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "3af1ca48788a72503520d9bf8214b5cbfcf1cba8", features = ["serde", "mline-pilot", "toolsets"] }
 # 2D curve algebra, the B-rep model and the constraint solver (from
 # opencadkernel); the operations on solids are Solidcore's.
 ocs_geom = { path = "crates/ocs_geom" }
@@ -816,6 +817,10 @@ name = "block_text_draw_depth"
 path = "tests/block_text_draw_depth.rs"
 
 [[test]]
+name = "default_lineweight"
+path = "tests/default_lineweight.rs"
+
+[[test]]
 name = "dim_copy_check"
 path = "tests/dim_copy_check.rs"
 
@@ -894,6 +899,10 @@ path = "tests/text_shader_minification.rs"
 [[test]]
 name = "ucs_face_plane"
 path = "tests/ucs_face_plane.rs"
+
+[[test]]
+name = "viewport_dash_phase_plot"
+path = "tests/viewport_dash_phase_plot.rs"
 
 [[test]]
 name = "viewport_wide_polyline_plot_width"

@@ -564,13 +564,16 @@ fn run_row(row: &Row) -> Option<String> {
             row.name, row.args, row.want
         ));
     }
-    match row.then {
-        Some(then) if !then(&mut app) => Some(format!(
+    let changed = row.then.is_none_or(|then| then(&mut app));
+    // Whether key tips show is one switch for the process: left on, they take
+    // the keys a later test types.
+    app.ribbon.hide_keytips();
+    (!changed).then(|| {
+        format!(
             "{} {}: the action did not change what it should",
             row.name, row.args
-        )),
-        _ => None,
-    }
+        )
+    })
 }
 
 #[test]

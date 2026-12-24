@@ -1103,6 +1103,27 @@ pub fn retarget(
     )
 }
 
+/// The stretchable members of a definition with the points a Stretch frame can
+/// catch. A member without such points (a table, a solid) has an empty list.
+pub fn stretch_members(doc: &Document, definition: Handle) -> Vec<(Handle, Vec<DVec3>)> {
+    doc.block_records
+        .iter()
+        .find(|record| record.handle == definition)
+        .into_iter()
+        .flat_map(|record| record.entity_handles.iter().copied())
+        .filter_map(|handle| {
+            let entity = doc.get_entity(handle)?;
+            (entity.common().owner_handle == definition && supported_for(Kind::Stretch, entity))
+                .then(|| (handle, stretch::control_points(entity).unwrap_or_default()))
+        })
+        .collect()
+}
+
+/// Which of `points` a Stretch frame holds.
+pub fn frame_holds_points(frame: &[DVec3], plane: f64, points: &[DVec3]) -> Vec<bool> {
+    stretch::held_by(frame, plane, points)
+}
+
 pub fn validate_frame_points(points: &[DVec3]) -> Result<(), &'static str> {
     let plane = points.first().ok_or("Specify a stretch frame.")?.z;
     stretch::native_frame(points, plane).map(|_| ())

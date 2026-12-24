@@ -5,6 +5,7 @@
 
 pub mod named_parameters;
 pub mod parametric_constraints;
+pub mod attached_graphics;
 pub mod reference_only;
 pub mod annotative;
 pub mod table_fields;
@@ -75,6 +76,8 @@ pub struct Session {
     /// What this session hides or shows apart from the drawing's own
     /// visibility (`Visibility`).
     pub visibility: Visibility,
+    /// What the drawing's corridors draw since they were rebuilt.
+    pub rebuilds: ocs_model::entities::corridor::Rebuilds,
     /// Layout objects found by name lately (`find_layout`). Only a hint,
     /// re-checked on every read.
     layout_hints: std::cell::Cell<[Handle; 4]>,
@@ -121,6 +124,7 @@ impl Session {
             parametric_constraints: Vec::new(),
             named_parameters: named_parameters::ParameterTable::new(),
             visibility: Visibility::new(),
+            rebuilds: Default::default(),
             layout_hints: std::cell::Cell::new([Handle::NULL; 4]),
         }
     }
@@ -355,6 +359,9 @@ pub struct Visibility {
     /// keyed by handle, lives and dies with this scene — never written to
     /// DWG/DXF (see `scene::reference_only`).
     pub reference_only: reference_only::ReferenceOnlyDesignation,
+    /// Graphics plugins show with existing objects (API v89): in-memory only,
+    /// never written to DWG/DXF (see [`attached_graphics`]).
+    pub attached_graphics: attached_graphics::AttachedStore,
     /// Existing MTEXT replaced by an in-place editor draft.
     pub mtext_editor_hidden: Option<Handle>,
     /// During in-place block edit (REFEDIT), the handles of the entities being
@@ -370,7 +377,23 @@ pub struct Visibility {
     pub refedit_hidden: Option<Handle>,
 }
 
+/// What a drawing pass knows of single objects beside the document.
+#[derive(Clone, Copy)]
+pub struct EntityMarks<'a> {
+    /// The reference-only objects, whose wires let a click through.
+    pub reference_only: &'a rustc_hash::FxHashSet<Handle>,
+    /// The graphics plugins show with objects.
+    pub attached: Option<&'a attached_graphics::AttachedStore>,
+}
+
 impl Visibility {
+    pub fn marks(&self) -> EntityMarks<'_> {
+        EntityMarks {
+            reference_only: self.reference_only.handles(),
+            attached: (!self.attached_graphics.is_empty()).then_some(&self.attached_graphics),
+        }
+    }
+
     pub fn new() -> Self {
         Self {
             visibility_states: HashMap::default(),
@@ -378,6 +401,7 @@ impl Visibility {
             revealed: Default::default(),
             layer_walk: LayerWalkState::default(),
             reference_only: Default::default(),
+            attached_graphics: Default::default(),
             mtext_editor_hidden: None,
             refedit_keep: None,
             refedit_lock: false,

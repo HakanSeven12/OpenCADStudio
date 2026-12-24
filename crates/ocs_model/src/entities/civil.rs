@@ -82,7 +82,7 @@ pub fn render(data: &ToolsetEntity, handle: u64, document: &document::Document) 
         .get_entity(Handle::new(handle))
         .and_then(|e| e.common().graphic_data.as_deref())
         .is_some_and(crate::entities::bounds::civil_drawn_cache);
-    if cached {
+    if cached && super::corridor::shown(document, data).is_none() {
         return None;
     }
     let drawn = decoded(data, handle, document)?;
@@ -365,10 +365,11 @@ pub fn surface_component_common(document: &document::Document, handle: Handle, i
 
 /// The contour runs a TIN surface draws: those of its style's major and
 /// minor contour components that are shown.
-pub fn surface_contours(data: &ToolsetEntity, document: &document::Document) -> Vec<Vec<[f64; 3]>> {
+pub fn surface_contours(data: &ToolsetEntity, handle: Handle, document: &document::Document) -> Vec<Vec<[f64; 3]>> {
     let handles = data.decode().handles;
     let Some((minor, major)) = contour_intervals(document, &handles) else { return Vec::new() };
-    let Some(surface) = surface_tin(data) else { return Vec::new() };
+    let built = super::corridor::surface(document, handle).map(|b| b.1);
+    let Some(surface) = built.or_else(|| surface_tin(data).map(Arc::new)) else { return Vec::new() };
     let components = style_components(document, &handles, "AECC_SURFACE_STYLE");
     let shown = |index| component(document, components.as_deref(), index).is_some();
     let (major_shown, minor_shown) = (shown(SURFACE_MAJOR_CONTOUR), shown(SURFACE_MINOR_CONTOUR));
@@ -395,7 +396,7 @@ fn is_large(data: &ToolsetEntity) -> bool {
     const TIN_VERTEX_BYTES: f64 = 10.4 * 1024.0;
     let (count, bytes, fallback) = match grid_surface(data) {
         Some(g) => (g.columns.iter().map(|c| c.nodes.len()).sum::<usize>(), GRID_NODE_BYTES, 272_000),
-        None => match data.tin_surface() {
+        None => match surface_tin(data) {
             Some(t) => (t.vertices.len(), TIN_VERTEX_BYTES, 256_000),
             None => return false,
         },
@@ -483,7 +484,7 @@ pub fn less_detail_step(data: &ToolsetEntity, world_per_pixel: f64) -> f64 {
         let (spacing, zs): (f64, Vec<f64>) = match grid_surface(d) {
             Some(g) => ((g.spacing.x * g.spacing.y).abs().sqrt(), g.columns.iter().flat_map(|c| c.nodes.iter().flatten().copied()).collect()),
             None => {
-                let t = d.tin_surface()?;
+                let t = surface_tin(d)?;
                 let points: Vec<_> = t.vertices.iter().filter(|v| v.flags & 0x80 != 0 && v.flags & 1 == 0).map(|v| v.position).collect();
                 let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
                 for p in &points {
@@ -548,6 +549,18 @@ pub fn surface_tin(data: &ToolsetEntity) -> Option<TinSurface> {
     data.tin_surface().or_else(|| grid_surface(data).map(|g| g.to_tin()))
 }
 
+/// The triangles the surface `handle` has now: those its corridor's rebuild
+/// makes, else the ones its record keeps.
+pub fn current_tin(document: &document::Document, handle: Handle) -> Option<Arc<TinSurface>> {
+    if let Some((_, tin)) = super::corridor::surface(document, handle) {
+        return Some(tin);
+    }
+    let Some(EntityType::Extended(x)) = document.get_entity(handle) else { return None };
+    let ExtendedEntityData::Civil(data) = &x.data else { return None };
+    // The built triangulation, or the snapshot of the last build.
+    data.tin_surface().or_else(|| data.tin_snapshot()).or_else(|| surface_tin(data)).map(Arc::new)
+}
+
 /// A drawing point as the surface engine takes it.
 pub fn engine_point(p: document::types::Vector3) -> ocs_tin::Vector3 {
     ocs_tin::Vector3::new(p.x, p.y, p.z)
@@ -567,6 +580,9 @@ pub fn metres_per_unit(document: &document::Document) -> f64 {
 /// The surface `handle` (a TIN surface, or a grid surface as triangles) as
 /// the surface engine takes it. `None` when it is no surface.
 pub fn engine_tin(document: &document::Document, handle: document::Handle) -> Option<ocs_tin::Tin> {
+    if let Some((_, tin)) = super::corridor::surface(document, handle) {
+        return Some(engine_tin_of(&tin));
+    }
     let Some(document::EntityType::Extended(x)) = document.get_entity(handle) else { return None };
     let ExtendedEntityData::Civil(data) = &x.data else { return None };
     Some(engine_tin_of(&surface_tin(data)?))
@@ -579,6 +595,37 @@ pub fn engine_tin_of(tin: &TinSurface) -> ocs_tin::Tin {
         triangles: tin.triangles.iter().map(|t| t.vertices.map(|v| v as usize)).collect(),
         drawn: tin.triangles.iter().map(|t| t.is_visible()).collect(),
     }
+}
+
+/// The surface `handle` made ready to be cut, kept while its record is the
+/// same: every corridor that stops at it cuts it at each section.
+pub(super) fn surface_cutter(document: &document::Document, handle: document::Handle) -> Option<std::sync::Arc<ocs_tin::cut::TriangleCut>> {
+    let data = arch_of(document, handle.value(), CivilKind::TinSurface).or_else(|| arch_of(document, handle.value(), CivilKind::GridSurface))?;
+    let built = super::corridor::surface(document, handle);
+    let state = built.as_ref().map_or(0, |b| b.0);
+    cached(data, (0xC07u64 << 48) ^ state, |d| {
+        let tin = built.map(|b| b.1).or_else(|| surface_tin(d).map(Arc::new))?;
+        Some(Some(Arc::new(engine_tin_of(&tin).cutter().ok()?)))
+    })
+}
+
+/// A corridor's definition and whether its record holds built sections,
+/// kept while the record is the same: a built one takes over a second to
+/// read.
+pub(super) fn corridor_read(data: &ToolsetEntity) -> (Option<std::sync::Arc<document::classes::civil::CorridorDefinition>>, bool) {
+    cached(data, 0xC0Du64 << 48, |d| {
+        let (definition, sections) = (|| d.corridor_definition(), || d.corridor_sections().is_empty());
+        // Each reads the whole record.
+        #[cfg(not(target_arch = "wasm32"))]
+        let (definition, empty) = rayon::join(definition, sections);
+        #[cfg(target_arch = "wasm32")]
+        let (definition, empty) = (definition(), sections());
+        let definition = definition.map(|mut found| {
+            super::corridor_surface::name_surfaces(d, &mut found);
+            std::sync::Arc::new(found)
+        });
+        Some((definition, !empty))
+    })
 }
 
 /// The drawn triangles of surface `handle` with a plan area, as the
@@ -700,13 +747,17 @@ pub fn load_file_grids(doc: &document::Document, path: &std::path::Path) {
     }
 }
 
-fn tin_surface(data: &ToolsetEntity, document: &document::Document, out: &mut Decoded) {
+fn tin_surface(data: &ToolsetEntity, handle: u64, document: &document::Document, out: &mut Decoded) {
+    // A corridor rebuilt in this session gives the surface other triangles.
+    let built = super::corridor::surface(document, Handle::new(handle));
+    let state = built.as_ref().map_or(0, |b| b.0);
+    let surface_tin = |d: &ToolsetEntity| built.as_ref().map(|b| b.1.clone()).or_else(|| surface_tin(d).map(Arc::new));
     let handles = data.decode().handles;
     let components = style_components(document, &handles, "AECC_SURFACE_STYLE");
     let components = components.as_deref();
     let draw = |out: &mut Decoded, index: usize, tag: u64, build: &dyn Fn(&TinSurface) -> Arc<Vec<[f64; 3]>>| {
         if let Some(style) = component(document, components, index) {
-            styled_shared(out, Some(style), cached(data, tag, |d| Some(build(&surface_tin(d)?))));
+            styled_shared(out, Some(style), cached(data, tag ^ state, |d| Some(build(&*surface_tin(d)?))));
         }
     };
     draw(out, SURFACE_TRIANGLES, 1, &|surface| Arc::new(tin_edges(surface)));
@@ -738,9 +789,9 @@ fn tin_surface(data: &ToolsetEntity, document: &document::Document, out: &mut De
     // Elevations: each analysis range filled in its colour. A surface whose
     // analysis never ran keeps no ranges and draws none, as in Civil 3D.
     if let Some(style) = component(document, components, SURFACE_ELEVATIONS) {
-        let bands: Arc<Vec<(document::types::Color, Vec<[f64; 3]>)>> = cached(data, 5, |d| {
+        let bands: Arc<Vec<(document::types::Color, Vec<[f64; 3]>)>> = cached(data, 5 ^ state, |d| {
             let ranges = d.tin_elevation_ranges()?;
-            Some(Arc::new(elevation_bands(&surface_tin(d)?, &ranges)))
+            Some(Arc::new(elevation_bands(&*surface_tin(d)?, &ranges)))
         });
         for (color, tris) in bands.iter().filter(|(_, tris)| !tris.is_empty()) {
             out.fills.push(ProxyFill {
@@ -757,6 +808,9 @@ fn tin_surface(data: &ToolsetEntity, document: &document::Document, out: &mut De
 /// Feature lines of a corridor, each code's group drawn with the feature
 /// line style the corridor gives that code.
 fn corridor(data: &ToolsetEntity, document: &document::Document, out: &mut Decoded) {
+    if let Some(drawn) = super::corridor::shown(document, data) {
+        return rebuilt_corridor(data, &drawn, document, out);
+    }
     let baselines: Vec<Vec<Vec<[f64; 3]>>> = cached(data, 0, |data| {
         Some(
             data.corridor_baselines()
@@ -804,6 +858,30 @@ fn corridor(data: &ToolsetEntity, document: &document::Document, out: &mut Decod
     }
 }
 
+/// A corridor rebuilt in this session: its links, then its feature lines
+/// in the style the corridor gives their code, else the code set does.
+fn rebuilt_corridor(data: &ToolsetEntity, drawn: &super::corridor::Drawn, document: &document::Document, out: &mut Decoded) {
+    let handles = data.decode().handles;
+    draw_links(&drawn.links, &handles, document, out);
+    let own: Vec<u64> = handles
+        .iter()
+        .skip(3)
+        .copied()
+        .take_while(|h| object_arch(document, *h).is_some_and(|o| o.dxf_name == "AECC_FEATURELINE_STYLE"))
+        .collect();
+    let codes = data.corridor_point_codes();
+    let entries = handles.get(2).and_then(|h| object_arch(document, *h)).map(|c| c.code_set()).unwrap_or_default();
+    for (code, points) in &drawn.lines {
+        let of_corridor = codes.iter().position(|c| c == code).filter(|_| own.len() == codes.len()).map(|i| own[i]);
+        let of_set = || code_set_styles(document, &entries, &[], std::slice::from_ref(code), "AECC_FEATURELINE_STYLE", 0, 0).pop();
+        let style = match of_corridor.or_else(of_set) {
+            Some(style) => style_component(document, style, 0),
+            None => Some(ProxyStyle::default()),
+        };
+        styled(out, style, points.clone());
+    }
+}
+
 /// The links of the corridor's applied subassemblies at each built station,
 /// placed by station and offset on their baseline's alignment, at their
 /// elevation above its profile, and styled by their codes through the
@@ -846,6 +924,12 @@ fn corridor_links(data: &ToolsetEntity, handles: &[u64], document: &document::Do
         }
         Some(out)
     });
+    draw_links(&links, handles, document, out);
+}
+
+/// Links in their order, each styled by its codes through the corridor's
+/// code set style.
+fn draw_links(links: &[(Vec<String>, Vec<[f64; 3]>)], handles: &[u64], document: &document::Document, out: &mut Decoded) {
     let code_set = handles.get(2).and_then(|h| object_arch(document, *h)).filter(|o| o.dxf_name == "AECC_ROADWAY_STYLE_SET");
     let entries = code_set.map(|c| c.code_set()).unwrap_or_default();
     let defaults = code_set.map(|c| c.code_set_defaults()).unwrap_or_default();
@@ -854,8 +938,8 @@ fn corridor_links(data: &ToolsetEntity, handles: &[u64], document: &document::Do
     // median's style, a "SubBase, Datum" one in the datum's), and the links
     // in their record order, so a later one covers an earlier one in plan.
     for (codes, points) in links {
-        if let Some(style) = code_set_styles(document, &entries, &defaults, &codes, "AECC_ROADWAYLINK_STYLE", 1, 4).last() {
-            styled(out, style_component(document, *style, 0), points);
+        if let Some(style) = code_set_styles(document, &entries, &defaults, codes, "AECC_ROADWAYLINK_STYLE", 1, 4).last() {
+            styled(out, style_component(document, *style, 0), points.clone());
         }
     }
 }
@@ -1286,7 +1370,7 @@ const DEFAULT_PLOTTED_HEIGHT: f64 = 0.0025;
 pub fn decoded(data: &ToolsetEntity, handle: u64, document: &document::Document) -> Option<Decoded> {
     let mut out = Decoded::default();
     match data.civil_kind()? {
-        CivilKind::TinSurface | CivilKind::GridSurface => tin_surface(data, document, &mut out),
+        CivilKind::TinSurface | CivilKind::GridSurface => tin_surface(data, handle, document, &mut out),
         CivilKind::Alignment => alignment(data, document, &mut out),
         CivilKind::ProfileView => {
             profile_view(data, document, &mut out);
@@ -2576,6 +2660,7 @@ fn place(
                 oblique: 0.0,
                 text: line_text,
                 font: style.font.clone().unwrap_or_else(|| label_font(document)),
+                typeface: None,
                 style: ProxyStyle {
                     layer: style.layer,
                     color: match style.colors.get(k).copied().unwrap_or(ProxyColor::ByBlock) {
@@ -2961,7 +3046,8 @@ const GRADING_PROJECTION: usize = 2;
 /// projection lines the site keeps no edge for: from each of its vertices
 /// that is not inside a run of arcs to the nearest point of the footprint,
 /// where the two are apart (measured: at a pad's corners, from the corner
-/// to both ends of the daylight's corner arc).
+/// to both ends of the daylight's corner arc); from the offsets' meeting
+/// point on the inside of a corner, to the corner.
 fn grading_edge(document: &document::Document, topology: &c3d::Topology, g: &c3d::SiteGrading, daylight: Option<&[c3d::TopologyVertex]>, points: &[[f64; 3]], out: &mut Decoded) {
     let footprint: Vec<[f64; 3]> = topology
         .edge_ids
@@ -2969,8 +3055,8 @@ fn grading_edge(document: &document::Document, topology: &c3d::Topology, g: &c3d
         .position(|id| *id == g.footprint_edge)
         .map(|i| topology.edge_points(i).into_iter().map(|p| [p.x, p.y, p.z]).collect())
         .unwrap_or_default();
-    // The footprint's point nearest `p` in plan, and its distance.
-    let nearest = |p: &[f64; 3]| -> Option<([f64; 3], f64)> {
+    // Each footprint segment's point nearest `p` in plan, and its distance.
+    let near_each = |p: &[f64; 3]| -> Vec<([f64; 3], f64)> {
         footprint
             .windows(2)
             .map(|w| {
@@ -2981,7 +3067,29 @@ fn grading_edge(document: &document::Document, topology: &c3d::Topology, g: &c3d
                 let q = [a[0] + t * dx, a[1] + t * dy, a[2] + t * (b[2] - a[2])];
                 (q, (p[0] - q[0]).hypot(p[1] - q[1]))
             })
-            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .collect()
+    };
+    // The footprint's point nearest `p` in plan, and its distance.
+    let nearest = |p: &[f64; 3]| near_each(p).into_iter().min_by(|a, b| a.1.total_cmp(&b.1));
+    // Where a projection line from daylight vertex `p` meets the
+    // footprint: its nearest point, but the corner itself for a point as
+    // near the two segments that meet there (the offsets' meeting point on
+    // the inside of a corner: its line halves the corner's angle).
+    let foot = |p: &[f64; 3]| -> Option<([f64; 3], f64)> {
+        let each = near_each(p);
+        let (k, &(q, d)) = each.iter().enumerate().min_by(|a, b| a.1 .1.total_cmp(&b.1 .1))?;
+        let same = |j: usize| each.get(j).is_some_and(|e| (e.1 - d).abs() <= 1e-6 * d.max(1.0));
+        let corner = if k + 1 < each.len() && same(k + 1) {
+            Some(footprint[k + 1])
+        } else if k > 0 && same(k - 1) {
+            Some(footprint[k])
+        } else if footprint.len() > 2 && footprint[0] == footprint[footprint.len() - 1] && ((k == 0 && same(each.len() - 1)) || (k + 1 == each.len() && same(0))) {
+            // A closed footprint's corner where it begins and ends.
+            Some(footprint[0])
+        } else {
+            None
+        };
+        Some(corner.map_or((q, d), |c| (c, (p[0] - c[0]).hypot(p[1] - c[1]))))
     };
     let rise = |p: &[f64; 3]| nearest(p).map_or(0.0, |(q, _)| p[2] - q[2]);
     let look = |cut: bool, index: usize| {
@@ -3000,7 +3108,7 @@ fn grading_edge(document: &document::Document, topology: &c3d::Topology, g: &c3d
                 continue;
             }
             let p = [v.point.x, v.point.y, v.z];
-            match nearest(&p) {
+            match foot(&p) {
                 Some((q, d)) if !inside && d > 1e-6 => styled(out, look(p[2] > q[2], GRADING_PROJECTION), vec![q, p]),
                 _ => {}
             }
@@ -3953,6 +4061,7 @@ fn profile_view(data: &ToolsetEntity, document: &document::Document, out: &mut D
                             oblique: 0.0,
                             text: LabelPart::format_value(options, if along_stations { shown(value) } else { value }),
                             font: label_font(document),
+                            typeface: None,
                             style: text_style,
                             align,
                         });
@@ -4156,7 +4265,7 @@ fn engine_kind(kind: c3d::TinBoundaryType) -> ocs_tin::BoundaryKind {
     }
 }
 
-fn engine_definition(definition: &c3d::TinDefinition) -> ocs_tin::definition::TinDefinition {
+pub(super) fn engine_definition(definition: &c3d::TinDefinition) -> ocs_tin::definition::TinDefinition {
     use ocs_tin::definition::{TinBreaklineType as B, TinLines, TinOperation as O};
     let v2 = |p: document::types::Vector2| ocs_tin::Vector2::new(p.x, p.y);
     let points = |p: &[document::types::Vector3]| p.iter().map(|p| engine_point(*p)).collect::<Vec<_>>();

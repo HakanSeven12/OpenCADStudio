@@ -647,7 +647,8 @@ impl OpenCADStudio {
         // too, as they do for the PLOT command.
         self.tabs[i].scene.finish_pending_meshes();
         let names = self.tabs[i].scene.layout_names();
-        let targets: Vec<String> = if let Some(raw_list) = req.get("layouts").filter(|v| !v.is_null())
+        let mut every_layout = false;
+        let mut targets: Vec<String> = if let Some(raw_list) = req.get("layouts").filter(|v| !v.is_null())
         {
             if req.get("layout").is_some_and(|v| !v.is_null()) {
                 return Err(failure(
@@ -681,7 +682,8 @@ impl OpenCADStudio {
             ordered
         } else {
             let requested = req["layout"].as_str().unwrap_or("Model").to_owned();
-            if requested.eq_ignore_ascii_case("all") {
+            every_layout = requested.eq_ignore_ascii_case("all");
+            if every_layout {
                 names
             } else {
                 vec![names
@@ -872,7 +874,8 @@ impl OpenCADStudio {
         // Otherwise `page.plot_style = None` would be undone at export time.
         let export_style = loaded_style.as_ref().filter(|_| request.apply_plot_styles);
 
-        let build = |app: &mut Self| -> Result<Vec<PdfPageInput>, String> {
+        let mut skipped: Vec<String> = Vec::new();
+        let mut build = |app: &mut Self| -> Result<Vec<PdfPageInput>, String> {
             let mut pages = Vec::with_capacity(targets.len());
             for name in &targets {
                 let is_model = name.eq_ignore_ascii_case("Model");
@@ -1030,7 +1033,15 @@ impl OpenCADStudio {
                     }
                     _ => None,
                 };
-                let page = page.ok_or_else(|| format!("Layout '{name}' plot area is empty."))?;
+                let Some(page) = page else {
+                    // Asked for every layout, one with nothing to plot (often
+                    // an unused Model) is left out instead of stopping the rest.
+                    if every_layout {
+                        skipped.push(name.clone());
+                        continue;
+                    }
+                    return Err(format!("Layout '{name}' plot area is empty."));
+                };
                 if !is_svg {
                     app.validate_geopdf_page(&page)?;
                 }
@@ -1055,6 +1066,10 @@ impl OpenCADStudio {
         *self.tabs[i].scene.view_state.camera.borrow_mut() = original_camera;
         self.tabs[i].scene.epochs.camera_generation = original_camera_generation;
         let pages = built.map_err(|e| failure("plot_failed", e))?;
+        if pages.is_empty() {
+            return Err(failure("plot_failed", "Every layout's plot area is empty."));
+        }
+        targets.retain(|name| !skipped.contains(name));
         if req["per_page"].as_bool().unwrap_or(false) {
             // One file per layout: <stem>-<Layout>.pdf/.svg beside the requested
             // path (sheet-by-sheet delivery).
@@ -1095,7 +1110,11 @@ impl OpenCADStudio {
                 result.map_err(|e| failure("plot_failed", e))?;
                 files.push(json!({"layout": name, "path": file}));
             }
-            self.set_control_result(json!({ "files": files, "pages": pages.len() }));
+            self.set_control_result(json!({
+                "files": files,
+                "pages": pages.len(),
+                "skipped": skipped,
+            }));
             return Ok(Task::none());
         }
         // Pages may drop the style when a stored page setup overwrites the
@@ -1119,6 +1138,7 @@ impl OpenCADStudio {
             "path": path,
             "pages": pages.len(),
             "layouts": targets,
+            "skipped": skipped,
             "page_sizes": pages
                 .iter()
                 .map(|page| json!([page.paper_w, page.paper_h]))
@@ -1465,6 +1485,7 @@ impl OpenCADStudio {
                         | ocs_plugin_api::dialog::DialogControl::Text { id, .. }
                         | ocs_plugin_api::dialog::DialogControl::Number { id, .. }
                         | ocs_plugin_api::dialog::DialogControl::Checkbox { id, .. }
+                        | ocs_plugin_api::dialog::DialogControl::ListRow { id, .. }
                         | ocs_plugin_api::dialog::DialogControl::Choice { id, .. }
                         | ocs_plugin_api::dialog::DialogControl::Color { id, .. }
                         | ocs_plugin_api::dialog::DialogControl::FilePicker { id, .. }
@@ -1554,7 +1575,29 @@ impl OpenCADStudio {
             ) => {
                 Err(bad_kind("click"))
             }
-            (DialogControl::Checkbox { .. } | DialogControl::Popup { .. }, "change") => {
+            (DialogControl::ListRow { .. }, "click") => Ok(self.update(Message::PluginPanel(
+                PluginPanelMsg::ButtonClick(panel_id.to_string(), control_id.to_string(), None),
+            ))),
+            (DialogControl::ListRow { button: Some(_), .. }, "button") => {
+                Ok(self.update(Message::PluginPanel(PluginPanelMsg::RowPart(
+                    panel_id.to_string(),
+                    control_id.to_string(),
+                    "button",
+                ))))
+            }
+            (DialogControl::ListRow { tree, .. }, "toggle") if tree.expanded.is_some() => {
+                Ok(self.update(Message::PluginPanel(PluginPanelMsg::RowPart(
+                    panel_id.to_string(),
+                    control_id.to_string(),
+                    "toggle",
+                ))))
+            }
+            (
+                DialogControl::Checkbox { .. }
+                | DialogControl::Popup { .. }
+                | DialogControl::ListRow { mark: Some(_), .. },
+                "change",
+            ) => {
                 // The schema contract is the RAW shape (a plain boolean);
                 // the tagged `{"Bool": …}` DialogValue JSON is tolerated.
                 let pick = req["value"].get("Bool").unwrap_or(&req["value"]);
@@ -1646,7 +1689,7 @@ impl OpenCADStudio {
                     val,
                 ))))
             }
-            (DialogControl::ListBox { .. }, "change") => {
+            (DialogControl::ListBox { .. }, "change" | "right_click" | "toggle") => {
                 let pick = req["value"].get("Choice").unwrap_or(&req["value"]);
                 let Some(index) = pick["index"].as_u64().or_else(|| pick.as_u64()) else {
                     return Err(failure(
@@ -1657,7 +1700,12 @@ impl OpenCADStudio {
                 let Ok(index) = usize::try_from(index) else {
                     return Err(failure("invalid_request", "index out of range"));
                 };
-                Ok(self.update(Message::PluginPanel(PluginPanelMsg::ListSelect(
+                let row = match action {
+                    "right_click" => PluginPanelMsg::ListRightClick,
+                    "toggle" => PluginPanelMsg::ListToggle,
+                    _ => PluginPanelMsg::ListSelect,
+                };
+                Ok(self.update(Message::PluginPanel(row(
                     panel_id.to_string(),
                     control_id.to_string(),
                     index,
@@ -3270,8 +3318,9 @@ impl OpenCADStudio {
             // (the text of a text, number, password, date, file or folder
             // field; `1`/`0` for a checkbox; an option's text or index for a
             // choice, radio group or list box; a number for a slider; `r,g,b`
-            // for a colour), `button=<id>`, `submit` or `cancel`. The `state`
-            // read lists its rows and values under `plugin_dialog`.
+            // for a colour), `button=<id>`, `submit` or `cancel`. A list row
+            // takes `click=<id>`, `button=<id>` and `1`/`0` for its mark. The
+            // `state` read lists its rows and values under `plugin_dialog`.
             "plugin_dialog" => {
                 use crate::ui::window::plugin_dialog::PluginDialogMsg as D;
                 use ocs_plugin_api::dialog::DialogControl as C;
@@ -3305,13 +3354,12 @@ impl OpenCADStudio {
                     "cancel" => D::Cancel,
                     _ => {
                         let (key, value) = spec.split_once('=').ok_or_else(invalid)?;
+                        let named =
+                            |id: &str| state.def.rows.iter().find_map(|row| find(&row.controls, id));
                         let button = key == "button";
-                        let id = if button { value } else { key };
-                        let control = state
-                            .def
-                            .rows
-                            .iter()
-                            .find_map(|row| find(&row.controls, id))
+                        let click = key == "click" && named(key).is_none();
+                        let id = if button || click { value } else { key };
+                        let control = named(id)
                             .ok_or_else(|| failure("no_control", format!("The dialog has no control {id}")))?;
                         let index = |options: &[String]| {
                             options
@@ -3329,15 +3377,23 @@ impl OpenCADStudio {
                             {
                                 D::ButtonClick(id, action.clone())
                             }
-                            _ if button => return Err(invalid()),
-                            C::Checkbox { .. } | C::Popup { .. } => D::BoolToggle(
-                                id,
-                                match value {
+                            C::ListRow { .. } if click => D::ButtonClick(id, None),
+                            C::ListRow { button: Some(_), .. } if button => {
+                                D::ControlEvent(id, "button".to_string(), None)
+                            }
+                            _ if button || click => return Err(invalid()),
+                            C::Checkbox { .. } | C::Popup { .. } | C::ListRow { mark: Some(_), .. } => {
+                                let on = match value {
                                     "1" | "true" => true,
                                     "0" | "false" => false,
                                     _ => return Err(invalid()),
-                                },
-                            ),
+                                };
+                                if matches!(control, C::ListRow { .. }) {
+                                    D::RowMark(id, on)
+                                } else {
+                                    D::BoolToggle(id, on)
+                                }
+                            }
                             C::Choice { options, .. }
                             | C::RadioGroup { options, .. }
                             | C::Tabs {

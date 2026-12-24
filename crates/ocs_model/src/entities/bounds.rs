@@ -151,6 +151,38 @@ pub fn insert_world_bounds(
     insert_bounds(doc, insert, &mut BlockBounds::default(), 0)
 }
 
+/// World box of the lines and points alone of a single block reference: never
+/// outside [`insert_world_bounds`], and quick, as no text is laid out.
+pub fn insert_line_bounds(
+    doc: &document::Document,
+    insert: &document::entities::Insert,
+) -> Option<document::types::BoundingBox3D> {
+    let base = crate::entities::block_ref::block_base_point(doc, &insert.block_name);
+    let mut local = None;
+    for &handle in &doc.block_records.get(&insert.block_name)?.entity_handles {
+        let Some(e @ (document::EntityType::Line(_) | document::EntityType::Point(_))) =
+            doc.get_entity(handle)
+        else {
+            continue;
+        };
+        let (lo, hi) = entity_bounds(e);
+        let bb = document::types::BoundingBox3D::new(
+            document::types::Vector3::new(lo[0], lo[1], lo[2]),
+            document::types::Vector3::new(hi[0], hi[1], hi[2]),
+        );
+        if !is_default_box(&bb) {
+            include(&mut local, bb.min - base);
+            include(&mut local, bb.max - base);
+        }
+    }
+    let transform = insert.get_transform();
+    let mut out = None;
+    for corner in box_corners(&local?) {
+        include(&mut out, transform.apply(corner));
+    }
+    out
+}
+
 /// Box of the named block definition's contents, relative to its base point.
 pub fn block_definition_bounds(
     doc: &document::Document,
@@ -686,6 +718,9 @@ pub fn entity_bounds_in(
             return bounds;
         }
     }
+    if let Some(bounds) = arch_bounds(document, e) {
+        return bounds;
+    }
     if let document::EntityType::Insert(insert) = e {
         if let Some(bounds) = crate::entities::bounds::insert_world_bounds(document, insert) {
             return (
@@ -731,7 +766,63 @@ pub fn entity_bounds_in(
         }
         return (min, max);
     }
+    if let Some(bounds) = drawn_object_bounds(document, e) {
+        return bounds;
+    }
     entity_bounds(e)
+}
+
+/// The box of an application object whose record states none: a surface by
+/// its triangles, whatever its style shows of them, any other object by what
+/// it draws.
+fn drawn_object_bounds(
+    document: &document::Document,
+    e: &document::EntityType,
+) -> Option<([f64; 3], [f64; 3])> {
+    let (own_min, own_max) = match e {
+        document::EntityType::Extended(_) | document::EntityType::Unknown(_) => entity_bounds(e),
+        _ => return None,
+    };
+    if own_min != [0.0; 3] || own_max != [0.0; 3] {
+        return None;
+    }
+    let mut min = [f64::INFINITY; 3];
+    let mut max = [f64::NEG_INFINITY; 3];
+    let mut add = |p: [f64; 3]| {
+        // A break between two runs of a line.
+        if p.iter().all(|v| v.is_finite()) {
+            for k in 0..3 {
+                min[k] = min[k].min(p[k]);
+                max[k] = max[k].max(p[k]);
+            }
+        }
+    };
+    let civil = match e {
+        document::EntityType::Extended(entity) => match &entity.data {
+            document::entities::ExtendedEntityData::Civil(data) => Some(data),
+            _ => None,
+        },
+        _ => None,
+    };
+    if let Some(tin) = civil.and_then(|data| crate::entities::civil::surface_tin(data)) {
+        tin.visible_triangles().flatten().for_each(|p| add([p.x, p.y, p.z]));
+    } else {
+        let cache = e.common().graphic_data.as_deref();
+        let drawn = match (civil, cache) {
+            (_, Some(cache)) if civil.is_none() || civil_drawn_cache(cache) => {
+                crate::entities::proxy_graphics::decode(cache)
+            }
+            (Some(data), _) => {
+                crate::entities::civil::decoded(data, e.common().handle.value(), document)?
+            }
+            _ => return None,
+        };
+        drawn.polylines.iter().for_each(|line| line.points.iter().copied().for_each(&mut add));
+        drawn.fills.iter().for_each(|fill| fill.tris.iter().copied().for_each(&mut add));
+        drawn.texts.iter().for_each(|text| add(text.position));
+        drawn.markers.iter().for_each(|marker| add(marker.at));
+    }
+    (min[0] <= max[0]).then_some((min, max))
 }
 
 /// [`entity_aabb`] with the document (see [`entity_bounds_in`]).
@@ -741,7 +832,31 @@ pub fn entity_aabb_in(document: &document::Document, e: &document::EntityType) -
             return [min[0] as f32, min[1] as f32, max[0] as f32, max[1] as f32];
         }
     }
+    if let Some((min, max)) = arch_bounds(document, e) {
+        return [min[0] as f32, min[1] as f32, max[0] as f32, max[1] as f32];
+    }
     entity_aabb(e)
+}
+
+/// The box of an architectural object drawn from its record: a door's open
+/// leaf reaches past the box its preview shows.
+fn arch_bounds(document: &document::Document, e: &document::EntityType) -> Option<([f64; 3], [f64; 3])> {
+    if !matches!(e, document::EntityType::Extended(_)) {
+        return None;
+    }
+    if let Some(insert) = crate::entities::arch::plan_block(e, document) {
+        let bounds = insert_world_bounds(document, &insert)?;
+        return Some((
+            [bounds.min.x, bounds.min.y, bounds.min.z],
+            [bounds.max.x, bounds.max.y, bounds.max.z],
+        ));
+    }
+    let drawn = crate::entities::arch::decoded(e, document)?;
+    let mut points = drawn.polylines.iter().flat_map(|line| line.points.iter());
+    let first = *points.next()?;
+    Some(points.fold((first, first), |(min, max), p| {
+        (std::array::from_fn(|k| min[k].min(p[k])), std::array::from_fn(|k| max[k].max(p[k])))
+    }))
 }
 
 pub fn entity_aabb(e: &document::EntityType) -> [f32; 4] {
@@ -991,5 +1106,40 @@ mod tests {
         let world = insert_world_bounds(&doc, &insert).expect("insert bounds");
         assert!(close([world.min.x, world.min.y, world.min.z], [1000.0, 0.0, 0.0]));
         assert!(close([world.max.x, world.max.y, world.max.z], [1100.0, 50.0, 25.0]));
+    }
+
+    /// The quick box of a dimension picture never reaches outside the full one,
+    /// turned, scaled and with its own base point, and leaves out the text.
+    #[test]
+    fn the_box_of_a_blocks_lines_lies_in_the_box_of_the_block() {
+        use document::types::Vector3;
+        let mut doc = document::Document::new();
+        let mut text = document::entities::Text::new();
+        text.value = "1234567".into();
+        text.height = 5.0;
+        text.insertion_point = Vector3::new(20.0, 30.0, 0.0);
+        let content = [
+            document::EntityType::Line(document::entities::Line::from_points(
+                Vector3::new(10.0, 10.0, 0.0),
+                Vector3::new(40.0, 20.0, 0.0),
+            )),
+            document::EntityType::Text(text),
+        ];
+        crate::entities::doc_edit::define_block_raw_doc(
+            &mut doc,
+            "*D1",
+            Vector3::new(5.0, 5.0, 0.0),
+            &content,
+        );
+        let insert = document::entities::Insert::new("*D1", Vector3::new(100.0, 0.0, 0.0));
+        let lines = insert_line_bounds(&doc, &insert).expect("line bounds");
+        assert!(close([lines.min.x, lines.min.y, lines.min.z], [105.0, 5.0, 0.0]), "{lines:?}");
+        assert!(close([lines.max.x, lines.max.y, lines.max.z], [135.0, 15.0, 0.0]), "{lines:?}");
+
+        let turned = insert.with_rotation(0.7).with_scale(2.0, 2.0, 2.0);
+        let lines = insert_line_bounds(&doc, &turned).expect("line bounds");
+        let all = insert_world_bounds(&doc, &turned).expect("bounds");
+        assert!(all.min.x <= lines.min.x && all.min.y <= lines.min.y, "{all:?} {lines:?}");
+        assert!(all.max.x >= lines.max.x && all.max.y > lines.max.y + 1.0, "{all:?} {lines:?}");
     }
 }

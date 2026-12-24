@@ -133,6 +133,15 @@ impl OpenCADStudio {
                 }
             }
             FileOpenMsg::OpenPathPicked(Some((path, size_bytes))) => {
+                // A file of another type is no damaged drawing: say so, and
+                // leave the current one open. An automation client gets the
+                // reader's own refusal below.
+                if !crate::io::opens_as_drawing(&path)
+                    && !crate::app::control::controlled_open_pending(self)
+                {
+                    self.refuse_open_type(&path);
+                    return self.drain_pending_open();
+                }
                 // SDI 1: one drawing at a time, so the current one closes first.
                 let i = self.active_tab;
                 let sdi_close = if self.sdi && !self.tabs[i].is_start {
@@ -515,9 +524,7 @@ impl OpenCADStudio {
                 if !matches!(ext.as_str(), "dwg" | "dxf" | "bak" | "sv$")
                     && ocs_save::external_format(&ext).is_none()
                 {
-                    self.command_line.push_error(
-                        crate::tf!("Unsupported file type: {}", path.display()).as_ref(),
-                    );
+                    self.refuse_open_type(&path);
                     return Task::none();
                 }
                 // A load or recovery report owns the open slot; queue another
@@ -607,7 +614,13 @@ impl OpenCADStudio {
                 // If the user cancelled, the overlay was already cleared and
                 // we suppress the noise.
                 let opening = self.file_jobs.opening.take();
-                if let Some(opening) = opening.filter(|_| e.message != "Cancelled") {
+                let other_type = opening
+                    .as_ref()
+                    .and_then(|opening| opening.source_path.clone())
+                    .filter(|path| !crate::io::opens_as_drawing(path));
+                if let Some(path) = other_type {
+                    self.refuse_open_type(&path);
+                } else if let Some(opening) = opening.filter(|_| e.message != "Cancelled") {
                     self.command_line
                         .push_error(crate::tf!("Open failed: {e}").as_ref());
                     let total_ms = opening.started.elapsed().as_millis() as u32;

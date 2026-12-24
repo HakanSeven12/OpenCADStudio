@@ -135,6 +135,9 @@ impl Scene {
                 None
             };
 
+            let border: std::sync::Arc<[[f32; 2]]> =
+                [[vp_x0, vp_y0], [vp_x1, vp_y0], [vp_x1, vp_y1], [vp_x0, vp_y1]].into();
+
             // camera_dist: how far the camera is from the target plane.
             let use_perspective = vp.status.perspective && vp.lens_length > 1.0;
             let camera_dist = if use_perspective {
@@ -266,9 +269,11 @@ impl Scene {
                 // the same projection the points get — a bare clone leaves the
                 // text at model (UTM) coordinates while its own dimension lines
                 // move to the sheet, putting the glyphs kilometres off the page
-                // (issue #385 for layout plots). Cull per glyph on the quad's
-                // centroid: the text analogue of `clip_polyline_to_rect`, since a
-                // glyph can't be split at the viewport border.
+                // (issue #385 for layout plots). A glyph can't be split at the
+                // viewport border: the screen culls it on the quad's centroid,
+                // a plot keeps every glyph that reaches into the viewport and
+                // has the wire clipped to the border.
+                let mut overhangs = false;
                 let mut projected_text = if wire.text_verts.is_empty() {
                     Vec::new()
                 } else {
@@ -278,6 +283,28 @@ impl Scene {
                     })
                     .chunks_exact(4)
                     .filter(|quad| {
+                        if plot {
+                            let corner = |v: &crate::scene::pipeline::text_gpu::TextVertex| {
+                                [v.pos[0] + v.pos_low[0], v.pos[1] + v.pos_low[1]]
+                            };
+                            let (min, max) = quad.iter().map(corner).fold(
+                                ([f32::INFINITY; 2], [f32::NEG_INFINITY; 2]),
+                                |(min, max), [x, y]| {
+                                    ([min[0].min(x), min[1].min(y)], [max[0].max(x), max[1].max(y)])
+                                },
+                            );
+                            let shown = quad.iter().flat_map(corner).all(f32::is_finite)
+                                && min[0] < vp_x1
+                                && max[0] > vp_x0
+                                && min[1] < vp_y1
+                                && max[1] > vp_y0;
+                            overhangs |= shown
+                                && (min[0] < vp_x0
+                                    || max[0] > vp_x1
+                                    || min[1] < vp_y0
+                                    || max[1] > vp_y1);
+                            return shown;
+                        }
                         let (sx, sy) = quad.iter().fold((0.0f32, 0.0f32), |(ax, ay), v| {
                             (ax + v.pos[0] + v.pos_low[0], ay + v.pos[1] + v.pos_low[1])
                         });
@@ -335,14 +362,25 @@ impl Scene {
                     }
                 }
 
+                // A band is as wide as its drawing says, so on a plot it is cut
+                // half its width past the border, where the end of the cut no
+                // longer shows.
+                let half_width = if plot && wire.world_width > 0.0 {
+                    let widest = wire.taper_widths.iter().copied().fold(wire.world_width, f32::max);
+                    widest * scale * 0.5
+                } else {
+                    0.0
+                };
+                let reach = half_width.max(1.0);
+
                 // Fast AABB pre-reject.
                 let any_near = projected_pts.iter().any(|&[x, y, _]| {
                     x.is_finite()
                         && y.is_finite()
-                        && x >= vp_x0 - 1.0
-                        && x <= vp_x1 + 1.0
-                        && y >= vp_y0 - 1.0
-                        && y <= vp_y1 + 1.0
+                        && x >= vp_x0 - reach
+                        && x <= vp_x1 + reach
+                        && y >= vp_y0 - reach
+                        && y <= vp_y1 + reach
                 });
                 let (min_x, max_x, min_y, max_y) =
                     projected_pts.iter().filter(|p| p[0].is_finite()).fold(
@@ -356,8 +394,15 @@ impl Scene {
                             (mnx.min(x), mxx.max(x), mny.min(y), mxy.max(y))
                         },
                     );
-                let aabb_hits =
-                    max_x >= vp_x0 && min_x <= vp_x1 && max_y >= vp_y0 && min_y <= vp_y1;
+                let aabb_hits = max_x >= vp_x0 - half_width
+                    && min_x <= vp_x1 + half_width
+                    && max_y >= vp_y0 - half_width
+                    && min_y <= vp_y1 + half_width;
+                overhangs |= half_width > 0.0
+                    && (min_x - half_width < vp_x0
+                        || max_x + half_width > vp_x1
+                        || min_y - half_width < vp_y0
+                        || max_y + half_width > vp_y1);
                 // A text-only wire (TEXT / MTEXT carry no stroke `points` since
                 // text went SDF-only) has nothing to pre-reject on, so gate both
                 // rejections on the glyphs too or it never reaches the sheet.
@@ -371,10 +416,10 @@ impl Scene {
                 let (clipped, mut clipped_stations) = clip_polyline_to_rect(
                     &projected_pts,
                     stationed.then(|| &wire.pattern_stations[..wire.points.len()]),
-                    vp_x0,
-                    vp_y0,
-                    vp_x1,
-                    vp_y1,
+                    vp_x0 - half_width,
+                    vp_y0 - half_width,
+                    vp_x1 + half_width,
+                    vp_y1 + half_width,
                     pcz,
                 );
                 if clipped.is_empty() && projected_text.is_empty() && projected_fill.is_empty() {
@@ -448,11 +493,22 @@ impl Scene {
                 // and zero means "use the lineweight" — both stay as they are.
                 let taper_widths = if out.world_width > 0.0 {
                     out.world_width = wire.world_width * scale;
-                    if wire.taper_widths.len() == out.points.len() {
-                        wire.taper_widths.iter().map(|w| w * scale).collect()
+                    if wire.taper_widths.len() == projected_pts.len() {
+                        // Cut like the stations, so a cut end has the width the
+                        // band has there.
+                        let (_, mut widths) = clip_polyline_to_rect(
+                            &projected_pts,
+                            Some(&wire.taper_widths),
+                            vp_x0 - half_width,
+                            vp_y0 - half_width,
+                            vp_x1 + half_width,
+                            vp_y1 + half_width,
+                            pcz,
+                        );
+                        widths.iter_mut().for_each(|w| *w *= scale);
+                        widths
                     } else {
-                        // Clipping changed the vertex count, so the per-point
-                        // widths no longer line up; fall back to a constant band.
+                        // Without a width per point the band is constant.
                         Vec::new()
                     }
                 } else {
@@ -517,7 +573,7 @@ impl Scene {
                 out.geom_mut().extras = crate::scene::model::wire_model::WireExtras {
                     snap_pts,
                     tangent_geoms: Vec::new(),
-                    plot_clip: plot_clip.clone(),
+                    plot_clip: plot_clip.clone().or_else(|| overhangs.then(|| border.clone())),
                     fill_tris: projected_fill,
                     fill_tris_low: Vec::new(),
                     pick_tris: Vec::new(),
@@ -553,6 +609,58 @@ impl Scene {
                     wire.pattern_length() * dash_scale,
                     wire.pattern().map(|v| v * dash_scale),
                 );
+                let changed = out.points.len() != projected_pts.len()
+                    || out.points.iter().zip(&projected_pts).any(|(a, b)| {
+                        // Pen-ups are equal; a NaN is not.
+                        a[0].to_bits() != b[0].to_bits() || a[1].to_bits() != b[1].to_bits()
+                    });
+                if plot && changed && out.pattern_length() > 1e-6 && !out.points.is_empty() {
+                    // The pattern was laid out on the whole line: what the
+                    // viewport shows of it keeps its dashes where they were.
+                    let mut whole = WireModel::solid(String::new(), projected_pts, wire.color, false);
+                    whole.set_dash_pattern(out.pattern_length(), out.pattern());
+                    whole.plinegen = wire.plinegen;
+                    whole.world_width = out.world_width;
+                    whole.dash_from_start = wire.dash_from_start;
+                    if !depth_clipped {
+                        whole.dash_closure = wire.dash_closure;
+                    }
+                    if let Some(source_length) = source_length {
+                        whole.pattern_stations = wire.pattern_stations[..wire.points.len()]
+                            .iter()
+                            .chain([&source_length])
+                            .map(|station| station * scale)
+                            .collect();
+                    }
+                    let rect = [vp_x0, vp_y0, vp_x1, vp_y1];
+                    let mut pieces = clipped_dash_pieces(&whole, rect, pcz).into_iter();
+                    if let Some((points, stations)) = pieces.next() {
+                        out.points = points.into();
+                        out.pattern_stations = stations;
+                        out.plinegen = true;
+                        out.dash_closure = Default::default();
+                        out.taper_widths = Vec::new();
+                    }
+                    let mut piece = out.clone();
+                    piece.geom_mut().extras = crate::scene::model::wire_model::WireExtras {
+                        plot_clip: plot_clip.clone(),
+                        strokes_by_layer: out.strokes_by_layer,
+                        element_linetype: out.element_linetype.clone(),
+                        element_color: out.element_color,
+                        solid_normal: out.solid_normal,
+                        ..Default::default()
+                    }
+                    .into_optional();
+                    piece.key_vertices = Vec::new();
+                    projected.push(out);
+                    for (points, stations) in pieces {
+                        let mut piece = piece.clone();
+                        piece.points = points.into();
+                        piece.pattern_stations = stations;
+                        projected.push(piece);
+                    }
+                    continue;
+                }
                 projected.push(out);
             }
 
@@ -678,18 +786,30 @@ impl Scene {
                 [xmax as f64, ymax as f64],
                 [xmin as f64, ymax as f64],
             ]];
-            if !self.models.images.is_empty() && crate::entities::viewport::is_clipped(viewport) {
-                let boundary = self
-                    .clip_boundary_polygon(viewport.clip_boundary_handle, viewport.center.z as f32);
-                if boundary.len() >= 3 {
-                    viewport_clips.push(
-                        boundary
-                            .iter()
-                            .map(|p| [p[0] as f64, p[1] as f64])
-                            .collect(),
-                    );
-                }
+            // The outline of a viewport that is not a rectangle, which cuts its
+            // fills, masks and pictures as it cuts its lines.
+            let outline = crate::entities::viewport::is_clipped(viewport)
+                .then(|| {
+                    self.clip_boundary_polygon(viewport.clip_boundary_handle, viewport.center.z as f32)
+                })
+                .filter(|ring| ring.len() >= 3)
+                .map(|ring| {
+                    ring.into_iter()
+                        .map(|[x, y, _]| [x, y])
+                        .collect::<std::sync::Arc<[[f32; 2]]>>()
+                });
+            if let Some(outline) = &outline {
+                viewport_clips.push(
+                    outline
+                        .iter()
+                        .map(|p| [p[0] as f64, p[1] as f64])
+                        .collect(),
+                );
             }
+            let sheet_clip = SheetClip {
+                rect: [xmin, ymin, xmax, ymax],
+                outline: outline.as_deref(),
+            };
             for mut plot in self.placed_images(
                 model_block,
                 Some(&frozen),
@@ -748,7 +868,7 @@ impl Scene {
                 Some(&frozen),
                 self.viewport_scale_handle(viewport.common.handle),
                 self.annotation_all_visible(),
-                true,
+                Some(viewport.common.handle),
             );
             for hatch in hatches {
                 if matches!(&hatch.pattern, HatchPattern::Pattern(_)) {
@@ -792,11 +912,12 @@ impl Scene {
                         wire.aci = hatch.aci;
                         wire.line_weight_px = hatch.line_weight_px;
                         wire.aabb = aabb;
+                        wire.plot_clip = outline.clone();
                         pattern_wires.push((wire, hatch.draw_depth));
                     }
                     continue;
                 }
-                if let Some(hatch) = project_plot_fill(hatch, &project_3d, xmin, ymin, xmax, ymax) {
+                if let Some(hatch) = project_plot_fill(hatch, &project_3d, &sheet_clip) {
                     projected_hatches.push(hatch);
                 }
             }
@@ -807,9 +928,7 @@ impl Scene {
                 self.viewport_scale_handle(viewport.common.handle),
                 self.annotation_all_visible(),
             ) {
-                if let Some(wipeout) =
-                    project_plot_fill(wipeout, &project_3d, xmin, ymin, xmax, ymax)
-                {
+                if let Some(wipeout) = project_plot_fill(wipeout, &project_3d, &sheet_clip) {
                     projected_wipeouts.push(wipeout);
                 }
             }
@@ -929,13 +1048,11 @@ impl Scene {
             let Some(handle) = set.entity_handle() else {
                 continue;
             };
-            let mut points = mesh_set_edge_points(set, view, EdgelessMesh::Triangles);
-            if let Some(occluders) = &occluders {
-                points = points
-                    .chunks_exact(3)
-                    .flat_map(|seg| occluders.visible_parts(seg[0], seg[1]))
-                    .collect();
-            }
+            let mut points: Vec<[f64; 3]> = Vec::new();
+            mesh_set_edges(set, view, EdgelessMesh::Triangles, |a, b, through| match &occluders {
+                Some(occluders) => points.extend(occluders.visible_parts(a, b, through)),
+                None => points.extend([a, b, [f64::NAN; 3]]),
+            });
             if points.is_empty() {
                 continue;
             }
@@ -1056,12 +1173,37 @@ impl Scene {
     }
 }
 
+/// One face of a plotted mesh.
+struct Occluder {
+    corners: [[f64; 3]; 3],
+    /// Its extent across the view: `[min_u, min_v, max_u, max_v]`.
+    extent: [f64; 4],
+    /// Its nearest depth toward the viewer.
+    near: f64,
+    /// How far the flat face may lie from the curved surface it stands for;
+    /// 0 for a face of a flat surface.
+    sagitta: f64,
+}
+
+/// How far a flat triangle strays from the smooth surface its vertex
+/// `normals` describe: the sagitta over its longest-reaching side.
+fn facet_sagitta(corners: [[f64; 3]; 3], normals: [[f32; 3]; 3]) -> f64 {
+    [[0, 1], [1, 2], [2, 0]]
+        .into_iter()
+        .map(|[a, b]| {
+            let side = glam::DVec3::from(corners[a]).distance(glam::DVec3::from(corners[b]));
+            let unit = |i: usize| glam::Vec3::from(normals[i]).as_dvec3().normalize_or_zero();
+            let turn = unit(a).distance(unit(b));
+            // Normals that agree to single precision are those of a flat face.
+            if turn > 1e-5 { side * turn / 8.0 } else { 0.0 }
+        })
+        .fold(0.0, f64::max)
+}
+
 /// The faces of every plotted mesh, for hiding the edges they cover when a
 /// viewport plots hidden or shaded.
 struct Occluders {
-    /// Triangle corners, then the triangle's extent across the view
-    /// (`[min_u, min_v, max_u, max_v]`) and its nearest depth toward the viewer.
-    tris: Vec<([[f64; 3]; 3], [f64; 4], f64)>,
+    tris: Vec<Occluder>,
     axes: [glam::DVec3; 3],
     eps: f64,
     /// The triangles whose extent touches each cell of a `cells` × `cells`
@@ -1111,7 +1253,12 @@ impl Occluders {
                     ];
                     near = near.max(c.dot(w));
                 }
-                tris.push((corners, extent, near));
+                let sagitta = if mesh.normals.len() == mesh.verts.len() {
+                    facet_sagitta(corners, [0, 1, 2].map(|k| mesh.normals[tri[k] as usize]))
+                } else {
+                    0.0
+                };
+                tris.push(Occluder { corners, extent, near, sagitta });
             }
         }
         let eps = if tris.is_empty() {
@@ -1120,7 +1267,7 @@ impl Occluders {
             (hi - lo).length() * 1e-7
         };
         let mut bounds = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
-        for (_, e, _) in &tris {
+        for Occluder { extent: e, .. } in &tris {
             bounds = [
                 bounds[0].min(e[0]),
                 bounds[1].min(e[1]),
@@ -1137,7 +1284,7 @@ impl Occluders {
             cells,
             bounds,
         };
-        for (index, (_, e, _)) in tris.iter().enumerate() {
+        for (index, Occluder { extent: e, .. }) in tris.iter().enumerate() {
             let (c0, r0) = occluders.cell(e[0], e[1]);
             let (c1, r1) = occluders.cell(e[2], e[3]);
             for row in r0..=r1 {
@@ -1148,7 +1295,7 @@ impl Occluders {
         }
         // Nearest first: a sample stops at the first face behind it.
         for cell in &mut occluders.grid {
-            cell.sort_unstable_by(|a, b| tris[*b as usize].2.total_cmp(&tris[*a as usize].2));
+            cell.sort_unstable_by(|a, b| tris[*b as usize].near.total_cmp(&tris[*a as usize].near));
         }
         occluders.tris = tris;
         occluders
@@ -1165,8 +1312,12 @@ impl Occluders {
         (at(pu, u0, u1), at(pv, v0, v1))
     }
 
-    /// Whether a face lies between `p` and the viewer.
-    fn hidden(&self, p: glam::DVec3) -> bool {
+    /// Whether a face lies between `p` and the viewer. A point drawn on a
+    /// curved surface may lie behind the flat faces that stand for it, by
+    /// as much as those stray from the surface; that does not hide it. Nor
+    /// does the face an outline runs `through` or one beside it: the surface
+    /// turns away from the viewer there, the next flat face not yet.
+    fn hidden(&self, p: glam::DVec3, through: Option<[[f64; 3]; 3]>) -> bool {
         let [u, v, w] = self.axes;
         let (pu, pv, pw) = (p.dot(u), p.dot(v), p.dot(w));
         let [u0, v0, u1, v1] = self.bounds;
@@ -1177,13 +1328,14 @@ impl Occluders {
         self.grid[row * self.cells + col]
             .iter()
             .map(|&index| &self.tris[index as usize])
-            .take_while(|(_, _, near)| *near > pw + self.eps)
-            .any(|(c, e, _)| {
+            .take_while(|tri| tri.near > pw + self.eps)
+            .any(|tri| {
+                let e = tri.extent;
                 if pu < e[0] || pu > e[2] || pv < e[1] || pv > e[3] {
                     return false;
                 }
                 // Ray from `p` toward the viewer against the triangle.
-                let [a, b, c] = c.map(glam::DVec3::from);
+                let [a, b, c] = tri.corners.map(glam::DVec3::from);
                 let (e1, e2) = (b - a, c - a);
                 let h = w.cross(e2);
                 let det = e1.dot(h);
@@ -1197,12 +1349,34 @@ impl Occluders {
                 }
                 let q = s.cross(e1);
                 let bv = w.dot(q) / det;
-                bv >= 0.0 && bu + bv <= 1.0 && e2.dot(q) / det > self.eps
+                let ahead = e2.dot(q) / det;
+                if bv < 0.0 || bu + bv > 1.0 || ahead <= self.eps {
+                    return false;
+                }
+                // `det` is the ray along the face's normal, by its length.
+                let off = ahead * det.abs() / e1.cross(e2).length();
+                off > 2.0 * tri.sagitta && !through.is_some_and(|face| self.touch(tri, face))
             })
     }
 
+    /// Whether `tri` shares a corner with `face`.
+    fn touch(&self, tri: &Occluder, face: [[f64; 3]; 3]) -> bool {
+        // Corners in single precision pairs against the same in double.
+        let near = self.eps * 10.0;
+        tri.corners.iter().any(|a| {
+            let a = glam::DVec3::from(*a);
+            face.iter().any(|b| a.distance(glam::DVec3::from(*b)) <= near)
+        })
+    }
+
     /// The pieces of `a`–`b` no face hides, as `[start, end, NaN]` triples.
-    fn visible_parts(&self, a: [f64; 3], b: [f64; 3]) -> Vec<[f64; 3]> {
+    /// `through` is the smooth face an outline runs through.
+    fn visible_parts(
+        &self,
+        a: [f64; 3],
+        b: [f64; 3],
+        through: Option<[[f64; 3]; 3]>,
+    ) -> Vec<[f64; 3]> {
         let (a, b) = (glam::DVec3::from(a), glam::DVec3::from(b));
         if !a.is_finite() || !b.is_finite() {
             return Vec::new();
@@ -1212,7 +1386,7 @@ impl Occluders {
         let mut out = Vec::new();
         let mut start = None;
         for i in 0..n {
-            let shown = !self.hidden(a.lerp(b, (i as f64 + 0.5) / n as f64));
+            let shown = !self.hidden(a.lerp(b, (i as f64 + 0.5) / n as f64), through);
             match (shown, start) {
                 (true, None) => start = Some(i),
                 (false, Some(s)) => {
@@ -1250,6 +1424,19 @@ pub(super) fn mesh_set_edge_points(
     view: [f64; 3],
     edgeless: EdgelessMesh,
 ) -> Vec<[f64; 3]> {
+    let mut points = Vec::new();
+    mesh_set_edges(set, view, edgeless, |a, b, _| points.extend([a, b, [f64::NAN; 3]]));
+    points
+}
+
+/// Gives `emit` each edge of [`mesh_set_edge_points`], a silhouette with the
+/// smooth face it runs through.
+fn mesh_set_edges(
+    set: &MeshLodSet,
+    view: [f64; 3],
+    edgeless: EdgelessMesh,
+    mut emit: impl FnMut([f64; 3], [f64; 3], Option<[[f64; 3]; 3]>),
+) {
     use document::types::Vector3;
     let place = |p: [f64; 3]| -> [f64; 3] {
         set.instance_transform.map_or(p, |xform| {
@@ -1261,10 +1448,7 @@ pub(super) fn mesh_set_edge_points(
         let low = low.copied().unwrap_or([0.0; 3]);
         std::array::from_fn(|i| high[i] as f64 + low[i] as f64)
     };
-    let mut points: Vec<[f64; 3]> = Vec::new();
-    let mut segment = |a: [f64; 3], b: [f64; 3]| {
-        points.extend([place(a), place(b), [f64::NAN; 3]]);
-    };
+    let mut segment = |a: [f64; 3], b: [f64; 3]| emit(place(a), place(b), None);
     let (edges, edges_low) = set.geometry_edges();
     if edges.len() >= 2 {
         for (i, pair) in edges.chunks_exact(2).enumerate() {
@@ -1299,7 +1483,7 @@ pub(super) fn mesh_set_edge_points(
                     Vec::new()
                 };
                 for [a, b] in mesh_feature_edges(&placed, &normals, &mesh.indices, view, eye) {
-                    points.extend([placed[a], placed[b], [f64::NAN; 3]]);
+                    emit(placed[a], placed[b], None);
                 }
             }
         }
@@ -1332,11 +1516,10 @@ pub(super) fn mesh_set_edge_points(
             continue;
         }
         let source = placed.as_ref().unwrap_or(&generator.source);
-        for pair in source.outline(view).chunks_exact(2) {
-            points.extend([pair[0], pair[1], [f64::NAN; 3]]);
+        for ([a, b], through) in source.outline_pieces(view) {
+            emit(a, b, through);
         }
     }
-    points
 }
 
 /// Share of a mesh's size within which two of its vertices are one.
@@ -1733,20 +1916,40 @@ fn sample_polyline_clip_boundary(
     output
 }
 
-fn project_plot_fill<F>(
-    mut fill: HatchModel,
-    project: &F,
-    xmin: f32,
-    ymin: f32,
-    xmax: f32,
-    ymax: f32,
-) -> Option<HatchModel>
+/// What a viewport shows of the sheet: its rectangle, and its outline when that
+/// is another shape.
+struct SheetClip<'a> {
+    /// xmin, ymin, xmax, ymax.
+    rect: [f32; 4],
+    outline: Option<&'a [[f32; 2]]>,
+}
+
+impl SheetClip<'_> {
+    /// The parts of a ring that show.
+    fn rings(&self, ring: &[[f32; 2]]) -> Vec<Vec<[f32; 2]>> {
+        let [xmin, ymin, xmax, ymax] = self.rect;
+        let ring = clip_polygon_to_rect(ring, xmin, ymin, xmax, ymax);
+        if ring.len() < 3 {
+            return Vec::new();
+        }
+        match self.outline {
+            Some(outline) => ocs_geom::geom2d::intersect_rings_even_odd_f32(&[&ring], outline),
+            None => vec![ring],
+        }
+    }
+}
+
+fn project_plot_fill<F>(mut fill: HatchModel, project: &F, clip: &SheetClip) -> Option<HatchModel>
 where
     F: Fn([f64; 3]) -> Option<[f32; 2]>,
 {
+    // A gradient runs across the whole fill and turns with the view, whatever
+    // part of the fill the viewport shows.
+    let gradient = matches!(fill.pattern, model::hatch_model::HatchPattern::Gradient { .. });
+    let mut whole: Vec<[f32; 2]> = Vec::new();
     let mut output = Vec::new();
     let mut ring = Vec::new();
-    let flush_ring = |ring: &mut Vec<[f32; 2]>, output: &mut Vec<[f32; 2]>| {
+    let mut flush_ring = |ring: &mut Vec<[f32; 2]>, output: &mut Vec<[f32; 2]>| {
         if ring.len() < 3 {
             ring.clear();
             return;
@@ -1754,19 +1957,21 @@ where
         if ring.first() == ring.last() {
             ring.pop();
         }
-        let mut clipped = clip_polygon_to_rect(ring, xmin, ymin, xmax, ymax);
+        if gradient {
+            whole.extend(ring.iter());
+        }
+        for mut clipped in clip.rings(ring) {
+            if clipped.first() != clipped.last() {
+                clipped.push(clipped[0]);
+            }
+            if !output.is_empty() {
+                output.push([f32::NAN, f32::NAN]);
+            }
+            output.extend(clipped);
+        }
         ring.clear();
-        if clipped.len() < 3 {
-            return;
-        }
-        if clipped.first() != clipped.last() {
-            clipped.push(clipped[0]);
-        }
-        if !output.is_empty() {
-            output.push([f32::NAN, f32::NAN]);
-        }
-        output.extend(clipped);
     };
+    let gradient_angle = projected_gradient_angle(&fill, project);
     if let (Some(plane), Some(boundary)) = (fill.fill_plane, fill.fill_plane_boundary.as_deref()) {
         let plane = ocs_geom::space::Plane::from_axes(plane.origin, plane.x_axis, plane.y_axis);
         for &[x, y] in boundary {
@@ -1799,11 +2004,42 @@ where
         return None;
     }
     fill.world_origin = [0.0, 0.0];
+    if gradient {
+        fill.boundary = std::sync::Arc::new(whole);
+        fill.keep_gradient_box(gradient_angle);
+    }
     fill.boundary = std::sync::Arc::new(output);
     fill.boundary_wcs = None;
     fill.fill_plane = None;
     fill.fill_plane_boundary = None;
     Some(fill)
+}
+
+/// The angle, in degrees, a gradient fill runs at on the sheet: the direction
+/// of its own angle as `project` shows it. `None` for other fills.
+fn projected_gradient_angle<F>(fill: &HatchModel, project: &F) -> Option<f32>
+where
+    F: Fn([f64; 3]) -> Option<[f32; 2]>,
+{
+    let model::hatch_model::HatchPattern::Gradient { angle_deg, .. } = fill.pattern else {
+        return None;
+    };
+    let frame = fill.gradient_box(angle_deg)?;
+    let reach = frame.half_u.max(frame.half_w);
+    let ends = [-reach, reach].map(|u| {
+        let [x, y] = frame.local(u, 0.0);
+        let point = match fill.fill_plane {
+            Some(plane) => ocs_geom::space::Plane::from_axes(plane.origin, plane.x_axis, plane.y_axis)
+                .point_at([x, y]),
+            None => [fill.world_origin[0] + x, fill.world_origin[1] + y, 0.0],
+        };
+        project(point)
+    });
+    let [Some(start), Some(end)] = ends else {
+        return None;
+    };
+    let (dx, dy) = (end[0] - start[0], end[1] - start[1]);
+    (dx != 0.0 || dy != 0.0).then(|| dy.atan2(dx).to_degrees())
 }
 
 fn clip_polygon_to_rect(
@@ -2010,6 +2246,46 @@ fn clip_polyline_to_depth(pts: &[([f32; 3], f64)], back: f64, front: f64) -> Vec
     out
 }
 
+/// The parts of a dashed line inside `rect`, each with the stations of its
+/// points in the pattern of the whole line and, last, the layout of that
+/// pattern: the length of the run, or of a closed path as a negative number.
+fn clipped_dash_pieces(
+    whole: &WireModel,
+    rect: [f32; 4],
+    z: f32,
+) -> Vec<(Vec<[f32; 3]>, Vec<f32>)> {
+    let dashes = crate::scene::pipeline::wire_gpu::wire_distances(whole);
+    let points: Vec<[f32; 3]> = whole.points.iter().copied().collect();
+    let up = |p: &[f32; 3]| !p[0].is_finite() || !p[1].is_finite();
+    let mut pieces = Vec::new();
+    let mut start = 0;
+    while start < points.len() {
+        let end = points[start..].iter().position(up).map_or(points.len(), |n| start + n);
+        if end > start + 1 {
+            let (clipped, stations) = clip_polyline_to_rect(
+                &points[start..end],
+                Some(&dashes.dists[start..end]),
+                rect[0],
+                rect[1],
+                rect[2],
+                rect[3],
+                z,
+            );
+            let mut at = 0;
+            for piece in clipped.split(up) {
+                if piece.len() > 1 {
+                    let mut stations = stations[at..at + piece.len()].to_vec();
+                    stations.push(dashes.run_totals[start]);
+                    pieces.push((piece.to_vec(), stations));
+                }
+                at += piece.len() + 1;
+            }
+        }
+        start = end + 1;
+    }
+    pieces
+}
+
 fn clip_polyline_to_rect(
     pts: &[[f32; 3]],
     stations: Option<&[f32]>,
@@ -2125,4 +2401,18 @@ pub struct PlotImage {
     /// Brightness and contrast of an image with a region decoder, which the
     /// plot applies to the source pixels it reads again.
     pub region_adjustments: Option<[u8; 2]>,
+    /// The page of a PDF underlay the picture is a raster of, when it is
+    /// shown in its own colours: a PDF takes the page itself.
+    pub underlay_page: Option<UnderlayPage>,
+}
+
+/// A page of a PDF file that an underlay shows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UnderlayPage {
+    /// The file, or the registered copy of it with the underlay's layers.
+    pub source: String,
+    /// Counted from 0.
+    pub page: usize,
+    /// White lets what lies under the page show (the background adjustment).
+    pub white_clear: bool,
 }

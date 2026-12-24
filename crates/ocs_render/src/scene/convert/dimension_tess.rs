@@ -504,10 +504,17 @@ pub fn tessellate_dimension_inner(
         .map(|[x, y, z]| [x as f64, y as f64, z as f64])
         .collect();
 
-    // DIMLWD (dim line + arrows) and DIMLWE (extension lines). Negative
-    // codes fall through to the entity's own resolved weight.
-    let lw_dim = resolve_dim_lineweight_px(style.map(|s| s.dimlwd).unwrap_or(-2), line_weight_px);
-    let lw_ext = resolve_dim_lineweight_px(style.map(|s| s.dimlwe).unwrap_or(-2), line_weight_px);
+    // DIMLWD (dim line + arrows) and DIMLWE (extension lines). ByLayer and
+    // ByBlock take the entity's own resolved weight, Default is a width of its
+    // own.
+    let lineweight = |code: Option<i16>| match code {
+        Some(-3) => {
+            crate::scene::view::render::lineweight_to_px(&document::types::LineWeight::Default)
+        }
+        code => resolve_dim_lineweight_px(code.unwrap_or(-2), line_weight_px),
+    };
+    let lw_dim = lineweight(style.map(|s| s.dimlwd));
+    let lw_ext = lineweight(style.map(|s| s.dimlwe));
 
     // DIMLTEX (dim line) / DIMLTEX1 (ext1) / DIMLTEX2 (ext2) — linetype
     // handles → pattern. Looked up in document.line_types by handle.
@@ -599,6 +606,7 @@ pub fn tessellate_dimension_inner(
         }
     }
 
+    let fill = geom.arrow_fill.clone();
     wires.push(WireModel {
         name: name.clone().into(),
         color: dim_color,
@@ -633,7 +641,10 @@ pub fn tessellate_dimension_inner(
     if !geom.arrow_lines.is_empty() {
         if let Some(line) = wires.last() {
             let mut arrows = line.clone();
-            arrows.points = std::mem::take(&mut geom.arrow_lines).into();
+            let (edges, strokes) = crate::display::dim_geom::split_fill_edges(
+                &std::mem::take(&mut geom.arrow_lines),
+                &fill,
+            );
             arrows.set_dash_pattern(0.0, [0.0; 8]);
             if let Some(extras) = arrows.geom_mut().extras.as_deref_mut() {
                 extras.fill_tris.clear();
@@ -646,7 +657,15 @@ pub fn tessellate_dimension_inner(
             arrows.node_snap_from_dot = false;
             arrows.tangent_from_points = false;
             arrows.key_vertices = Vec::new();
-            wires.push(arrows);
+            // What frames a fill has no weight of its own.
+            for (points, weight) in [(edges, 0.0), (strokes, lw_dim)] {
+                if !points.is_empty() {
+                    let mut part = arrows.clone();
+                    part.points = points.into();
+                    part.line_weight_px = weight;
+                    wires.push(part);
+                }
+            }
         }
     }
 

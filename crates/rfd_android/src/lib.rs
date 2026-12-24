@@ -26,6 +26,35 @@ pub fn view_url(url: &str) {
     let _ = url;
 }
 
+/// Next drawing handed to `OcsActivity` via `ACTION_VIEW` / `ACTION_SEND`,
+/// already copied into the app's cache directory.
+pub fn take_pending_open() -> Option<PathBuf> {
+    #[cfg(target_os = "android")]
+    {
+        let path = java::with_activity(|env, activity| {
+            let class = env.get_object_class(activity)?;
+            let value = env
+                .call_static_method(
+                    &class,
+                    jni::jni_str!("takePendingOpen"),
+                    jni::jni_sig!(() -> JString),
+                    &[],
+                )?
+                .l()?;
+            if value.is_null() {
+                return Ok(None);
+            }
+            let value = env.cast_local::<jni::objects::JString>(value)?;
+            Ok(Some(value.try_to_string(env)?))
+        })??;
+        return (!path.is_empty()).then(|| PathBuf::from(path));
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        None
+    }
+}
+
 /// The file the user picked, copied where the app can read it by path; with
 /// `create`, the file the user named (`create` filled in) to save, as a path
 /// the app writes.

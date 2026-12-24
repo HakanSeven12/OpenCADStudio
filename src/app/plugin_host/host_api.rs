@@ -63,6 +63,9 @@ impl HostApi for HostSession<'_> {
     fn push_undo(&mut self, label: &str) {
         self.push_undo(label)
     }
+    fn check_undo_group_owner(&self, plugin_id: &str) -> Result<(), String> {
+        self.check_undo_group_owner(plugin_id)
+    }
     fn begin_undo_group(&mut self, label: &str) {
         self.begin_undo_group(label)
     }
@@ -999,6 +1002,38 @@ impl<'a> HostSession<'a> {
     /// and every create summary names.
     pub fn revision(&self) -> u64 {
         self.app.tabs[self.tab].edit_revision
+    }
+
+    /// What the plugins show with the drawing's objects.
+    pub(crate) fn attached_graphics(&self) -> &ocs_session::attached_graphics::AttachedStore {
+        &self.app.tabs[self.tab].scene.session.visibility.attached_graphics
+    }
+
+    pub(crate) fn attached_graphics_mut(
+        &mut self,
+    ) -> &mut ocs_session::attached_graphics::AttachedStore {
+        &mut self.app.tabs[self.tab].scene.session.visibility.attached_graphics
+    }
+
+    /// The blocks of model space and the sheets.
+    pub(crate) fn layout_blocks(&self) -> rustc_hash::FxHashSet<document::Handle> {
+        self.app.tabs[self.tab].scene.session.layout_block_handles()
+    }
+
+    /// Model space and the sheets by the handle of their block.
+    pub(crate) fn space_names(&self) -> rustc_hash::FxHashMap<document::Handle, String> {
+        let scene = &self.app.tabs[self.tab].scene;
+        scene
+            .layout_names()
+            .into_iter()
+            .map(|name| (scene.layout_block_handle(&name), name))
+            .filter(|(block, _)| !block.is_null())
+            .collect()
+    }
+
+    /// Draws the objects whose attached graphics changed again.
+    pub(crate) fn redraw_attached(&mut self, owners: &[document::Handle]) {
+        self.app.redraw_attached_graphics(self.tab, owners);
     }
 
     /// The tab's staged overlay store and its scene, in one split borrow —

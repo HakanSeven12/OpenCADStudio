@@ -15,7 +15,8 @@ rustc_version = "__RUSTC_VERSION__"
 acadrust_source = "__ACADRUST_SOURCE__"
 # The shape of the codec types the plugin reads (API 14 and later): a host
 # that writes another schema shows the plugin as Incompatible without
-# starting it.
+# starting it. A plugin that exchanges none of them (API 90 and later,
+# `BuiltinPlugin::codec_free`) says "none" and fits every later host.
 wire_schema = "__WIRE_SCHEMA__"
 ribbon_order = 60
 command_prefixes = ["MP_"]

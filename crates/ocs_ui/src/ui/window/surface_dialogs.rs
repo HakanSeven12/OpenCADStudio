@@ -232,7 +232,7 @@ impl CloudRow {
     /// distance when one is typed.
     fn refilter(&mut self) {
         let distance = crate::entities::common::parse_typed_length(&self.distance).filter(|d| *d > 0.0);
-        let keep: Option<Vec<usize>> = distance.map(|d| self.nodes.iter().map(|n| n.kept(d)).collect());
+        let keep: Option<Vec<_>> = distance.map(|d| self.nodes.iter().map(|n| n.thinned(d)).collect());
         let classes = self.classes.as_ref().filter(|_| self.ground_only);
         if keep.is_none() && classes.is_none() {
             self.kept = self.points.clone();
@@ -244,7 +244,7 @@ impl CloudRow {
                 .zip(self.ranks.iter())
                 .enumerate()
                 .filter(|(i, _)| classes.is_none_or(|c| c[*i] == 2))
-                .filter(|(_, (_, (node, rank)))| keep.as_ref().is_none_or(|keep| keep.get(*node as usize).is_some_and(|k| (*rank as usize) < *k)))
+                .filter(|(_, (_, (node, rank)))| keep.as_ref().is_none_or(|keep| keep.get(*node as usize).is_some_and(|keeps| keeps(*rank as usize))))
                 .map(|(_, (p, _))| *p)
                 .collect(),
         );

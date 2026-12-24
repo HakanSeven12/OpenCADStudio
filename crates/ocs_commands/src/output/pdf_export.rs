@@ -8,7 +8,8 @@
 // is needed — we shift the coordinates by (offset_x, offset_y) to place the
 // drawing origin at the paper origin.
 
-use crate::io::plot_style::{PlotStyleTable, PlotStyleTableExt};
+use super::pdf_underlay::UnderlayForms;
+use crate::io::plot_style::{ObjectPlotStyles, PlotStyleTable, PlotStyleTableExt};
 use crate::scene::model::hatch_model::HatchModel;
 use crate::scene::model::hatch_model::HatchPattern;
 use crate::scene::model::wire_model::SearchableTextRun;
@@ -57,6 +58,18 @@ const MM_TO_PT: f32 = 2.834645;
 /// boost, so "As displayed" output has the same visual hierarchy as the
 /// canvas instead of making 0.35 mm ByLayer outlines look half as thick.
 const LW_PX_TO_PT: f32 = MM_TO_PT / (96.0 / 25.4);
+
+/// The width a pen of `width` points is written with. One too thin to print
+/// apart from the thinnest is written as zero, PDF's name for the thinnest
+/// line a device can draw: it stays a sharp, full-strength line at any zoom,
+/// where a tenth of a point fades to a pale one on screen.
+fn pen_pt(width: f32) -> f32 {
+    if width < 0.1 {
+        0.0
+    } else {
+        width
+    }
+}
 
 const SCREEN_DOT_MM: f32 = 25.4 / 96.0;
 
@@ -243,6 +256,37 @@ fn photos_as_jpeg(lo: &mut lopdf::Document, quality: u8) {
         stream.dict.remove(b"DecodeParms");
         stream.set_content(jpeg);
     }
+}
+
+/// The image of a JPEG file as a PDF image that holds the file's own data.
+fn jpeg_xobject(
+    file: crate::output::jpeg_source::JpegSource,
+    width: u32,
+    height: u32,
+) -> printpdf::XObject {
+    use printpdf::DictItem;
+    let name = |name: &str| DictItem::Name(name.as_bytes().to_vec());
+    let color_space = if file.gray { "DeviceGray" } else { "DeviceRGB" };
+    printpdf::XObject::External(printpdf::ExternalXObject {
+        stream: printpdf::ExternalStream {
+            dict: [
+                ("Type", name("XObject")),
+                ("Subtype", name("Image")),
+                ("Width", DictItem::Int(i64::from(width))),
+                ("Height", DictItem::Int(i64::from(height))),
+                ("ColorSpace", name(color_space)),
+                ("BitsPerComponent", DictItem::Int(8)),
+                ("Filter", name("DCTDecode")),
+            ]
+            .map(|(key, value)| (key.to_owned(), value))
+            .into(),
+            content: file.bytes,
+            compress: false,
+        },
+        width: Some(printpdf::Px(width as usize)),
+        height: Some(printpdf::Px(height as usize)),
+        dpi: None,
+    })
 }
 
 /// RGBA pixels as opaque RGB, through the brightness/contrast table `lut`
@@ -528,6 +572,7 @@ fn region_print_tiles(
 fn emit_image(
     doc: &mut PdfDocument,
     resources: &mut ImageResources,
+    underlays: &mut UnderlayForms,
     ops: &mut Vec<Op>,
     plot: &PlotImage,
     ox: f64,
@@ -572,6 +617,33 @@ fn emit_image(
     {
         return Err("Cannot plot bitmap: invalid coordinates, clip boundary, or opacity.".into());
     }
+    // The boundaries of the blocks and the viewport the picture is in, and
+    // the part of the picture its own clip shows.
+    let clip_rings = |ops: &mut Vec<Op>| {
+        for clip in &plot.clips {
+            let ring = clip
+                .iter()
+                .map(|p| {
+                    [
+                        ((p[0] + ox) * MM_TO_PT as f64) as f32,
+                        ((p[1] + oy) * MM_TO_PT as f64) as f32,
+                    ]
+                })
+                .collect();
+            clip_path(ops, vec![ring]);
+        }
+    };
+    let visible_triangles = || -> Vec<Vec<[f32; 2]>> {
+        image
+            .verts
+            .chunks_exact(3)
+            .map(|tri| {
+                tri.iter()
+                    .map(|vertex| to_page(vertex.pos, vertex.pos_low))
+                    .collect()
+            })
+            .collect()
+    };
     // Quality caps the raster resolution (None = native pixels). Effective DPI
     // is pixels per inch on paper: the page-space corner edges are points,
     // / MM_TO_PT and × the page CTM `scale` give on-paper mm.
@@ -656,33 +728,9 @@ fn emit_image(
             );
             ops.push(Op::LoadGraphicsState { gs });
         }
-        for clip in &plot.clips {
-            clip_path(
-                ops,
-                vec![clip
-                    .iter()
-                    .map(|p| {
-                        [
-                            ((p[0] + ox) * MM_TO_PT as f64) as f32,
-                            ((p[1] + oy) * MM_TO_PT as f64) as f32,
-                        ]
-                    })
-                    .collect()],
-            );
-        }
+        clip_rings(ops);
         // The image's own clip, then every tile mapped onto its quad.
-        clip_path(
-            ops,
-            image
-                .verts
-                .chunks_exact(3)
-                .map(|tri| {
-                    tri.iter()
-                        .map(|vertex| to_page(vertex.pos, vertex.pos_low))
-                        .collect()
-                })
-                .collect(),
-        );
+        clip_path(ops, visible_triangles());
         for (id, c) in region_tiles {
             let (u, v) = (
                 [c[1][0] - c[0][0], c[1][1] - c[0][1]],
@@ -707,6 +755,69 @@ fn emit_image(
             });
             ops.push(Op::RestoreGraphicsState);
         }
+        ops.push(Op::RestoreGraphicsState);
+        return Ok(());
+    }
+    let u = [corners[1][0] - corners[0][0], corners[1][1] - corners[0][1]];
+    let v = [corners[3][0] - corners[0][0], corners[3][1] - corners[0][1]];
+    let tolerance = 1e-5
+        * u[0]
+            .abs()
+            .max(u[1].abs())
+            .max(v[0].abs())
+            .max(v[1].abs())
+            .max(1.0);
+    let affine = (0..2)
+        .all(|axis| (corners[2][axis] - corners[0][axis] - u[axis] - v[axis]).abs() <= tolerance)
+        && image.verts.iter().all(|vertex| {
+            let point = to_page(vertex.pos, vertex.pos_low);
+            (0..2).all(|axis| {
+                let mapped =
+                    corners[0][axis] + u[axis] * vertex.uv[0] + v[axis] * (1.0 - vertex.uv[1]);
+                (point[axis] - mapped).abs() <= tolerance
+            })
+        });
+    // A PDF underlay's page goes in as it is in its file.
+    let page_form = plot.underlay_page.as_ref().filter(|_| affine).and_then(|page| {
+        let blended = page.white_clear || (options.transparency && image.opacity < 1.0);
+        underlays.add(&page.source, page.page, blended, options.pdf_layers)
+    });
+    if let (Some((name, [page_w, page_h])), Some(page)) = (page_form, &plot.underlay_page) {
+        ops.push(Op::SaveGraphicsState);
+        let mut state = ExtendedGraphicsState::default();
+        let mut blended = false;
+        if options.transparency && image.opacity < 1.0 {
+            let alpha = image.opacity.clamp(0.0, 1.0);
+            state = state
+                .with_current_fill_alpha(alpha)
+                .with_current_stroke_alpha(alpha);
+            blended = true;
+        }
+        if page.white_clear {
+            // White times what lies under it leaves that as it was.
+            state = state.with_blend_mode(BlendMode::multiply());
+            blended = true;
+        }
+        if blended {
+            let gs = doc.add_graphics_state(state);
+            ops.push(Op::LoadGraphicsState { gs });
+        }
+        clip_rings(ops);
+        clip_path(ops, visible_triangles());
+        ops.push(Op::SetTransformationMatrix {
+            matrix: printpdf::CurTransMat::Raw([
+                u[0] / page_w,
+                u[1] / page_w,
+                v[0] / page_h,
+                v[1] / page_h,
+                corners[0][0],
+                corners[0][1],
+            ]),
+        });
+        ops.push(Op::Unknown {
+            key: "Do".into(),
+            value: vec![printpdf::DictItem::Name(name.into_bytes())],
+        });
         ops.push(Op::RestoreGraphicsState);
         return Ok(());
     }
@@ -757,6 +868,21 @@ fn emit_image(
         .entry(key)
         .or_insert_with(|| {
             let id = printpdf::XObjectId::new();
+            // A JPEG file shown as it is goes in as it is.
+            let file = (options.quality != PlotQuality::Low
+                && paper_fade == 0
+                && (width, height) == (image.width, image.height))
+            .then(|| {
+                crate::output::jpeg_source::jpeg_source(&image.file_path, &pixels, width, height)
+            })
+            .flatten();
+            if let Some(file) = file {
+                doc.resources
+                    .xobjects
+                    .map
+                    .insert(id.clone(), jpeg_xobject(file, width, height));
+                return id;
+            }
             let mut rgba = pixels.into_owned();
             if paper_fade != 0 {
                 let fade = u16::from(paper_fade);
@@ -796,20 +922,7 @@ fn emit_image(
         );
         ops.push(Op::LoadGraphicsState { gs });
     }
-    for clip in &plot.clips {
-        clip_path(
-            ops,
-            vec![clip
-                .iter()
-                .map(|p| {
-                    [
-                        ((p[0] + ox) * MM_TO_PT as f64) as f32,
-                        ((p[1] + oy) * MM_TO_PT as f64) as f32,
-                    ]
-                })
-                .collect()],
-        );
-    }
+    clip_rings(ops);
     let draw = |ops: &mut Vec<Op>, matrix: [f32; 6]| {
         ops.push(Op::SetTransformationMatrix {
             matrix: printpdf::CurTransMat::Raw(matrix),
@@ -827,39 +940,9 @@ fn emit_image(
             },
         });
     };
-    let u = [corners[1][0] - corners[0][0], corners[1][1] - corners[0][1]];
-    let v = [corners[3][0] - corners[0][0], corners[3][1] - corners[0][1]];
-    let tolerance = 1e-5
-        * u[0]
-            .abs()
-            .max(u[1].abs())
-            .max(v[0].abs())
-            .max(v[1].abs())
-            .max(1.0);
-    let affine = (0..2)
-        .all(|axis| (corners[2][axis] - corners[0][axis] - u[axis] - v[axis]).abs() <= tolerance)
-        && image.verts.iter().all(|vertex| {
-            let point = to_page(vertex.pos, vertex.pos_low);
-            (0..2).all(|axis| {
-                let mapped =
-                    corners[0][axis] + u[axis] * vertex.uv[0] + v[axis] * (1.0 - vertex.uv[1]);
-                (point[axis] - mapped).abs() <= tolerance
-            })
-        });
     if affine {
         // A single draw preserves intrinsic IMAGE clipping without overlapping image draws.
-        clip_path(
-            ops,
-            image
-                .verts
-                .chunks_exact(3)
-                .map(|tri| {
-                    tri.iter()
-                        .map(|vertex| to_page(vertex.pos, vertex.pos_low))
-                        .collect()
-                })
-                .collect(),
-        );
+        clip_path(ops, visible_triangles());
         draw(ops, [u[0], u[1], v[0], v[1], corners[0][0], corners[0][1]]);
     } else {
         // PDF transforms are affine; perspective sampling is approximate.
@@ -1020,6 +1103,8 @@ fn render_pdf_bytes_impl(
     title: Option<&str>,
 ) -> Result<Vec<u8>, String> {
     let mut lo = render_pdf_document(pages, plot_style, FontEmbedding::Subset)?;
+    install_bookmarks(&mut lo, pages);
+    install_page_labels(&mut lo, pages);
     set_document_info(&mut lo, title, ocs_base::sys::now());
     let precise = if include_geopdf {
         crate::output::geopdf_export::apply_metadata(&mut lo, pages)?
@@ -1027,6 +1112,28 @@ fn render_pdf_bytes_impl(
         Vec::new()
     };
     crate::output::geopdf_export::save_document(&mut lo, &precise)
+}
+
+/// Say what the file is. printpdf heads it PDF 1.3, under which transparency
+/// (1.4), layers (1.5) and an OpenType font program (1.6) do not exist, claims
+/// the PDF/X print standard the plot does not follow, and leaves the program
+/// that wrote it empty.
+fn describe_document(doc: &mut lopdf::Document) {
+    doc.version = "1.7".to_string();
+    let Ok(id) = doc.trailer.get(b"Info").and_then(lopdf::Object::as_reference) else {
+        return;
+    };
+    let Ok(info) = doc.get_dictionary_mut(id) else {
+        return;
+    };
+    info.remove(b"GTS_PDFXVersion");
+    // Of the PDF/X claim too: a random word no reader knows.
+    info.remove(b"Identifier");
+    for key in ["Author", "Subject", "Keywords"] {
+        info.remove(key.as_bytes());
+    }
+    info.set("Creator", pdf_text_string("Open CAD Studio"));
+    info.set("Producer", pdf_text_string("Open CAD Studio"));
 }
 
 /// Write the document information dictionary: `/Title` (when given) and
@@ -1127,15 +1234,18 @@ pub fn render_pdf_document(
     // One optional-content group per drawing layer, shared by every page.
     let mut layer_ids = std::collections::HashMap::new();
     let mut shadings = GradientShadings::default();
+    let mut underlays = UnderlayForms::default();
     let mut tagged = Vec::with_capacity(pages.len());
     for (index, page) in pages.iter().enumerate() {
         shadings.page = index;
+        underlays.page = index;
         let page_tags = append_pdf_page(
             &mut doc,
             &mut image_resources,
             &mut text_fonts,
             &mut layer_ids,
             &mut shadings,
+            &mut underlays,
             page,
             plot_style,
             &fonts,
@@ -1166,6 +1276,7 @@ pub fn render_pdf_document(
         ..PdfSaveOptions::default()
     };
     let mut lo = printpdf::to_lopdf_doc(&doc, &save_options, &mut warnings);
+    describe_document(&mut lo);
     // Photographs (orthophotos, site photos) are re-encoded as JPEG at the
     // quality the plot asks for, keeping their pixels: unlike #3635 nothing
     // is downsampled, and line art stays lossless.
@@ -1216,6 +1327,7 @@ pub fn render_pdf_document(
     // Every page as compact as it draws the same.
     crate::io::pdf_compact::compact_document(&mut lo);
     shadings.install(&mut lo);
+    underlays.install(&mut lo);
     compress_font_programs(&mut lo);
     let annotations = pages
         .iter()
@@ -1232,6 +1344,7 @@ pub fn render_pdf_document(
         .filter_map(|(index, page)| Some((index, page.content.destination.clone()?)))
         .collect();
     install_links(&mut lo, annotations, destinations);
+    install_scales(&mut lo, pages);
     install_object_data(&mut lo, pages, &tagged);
     Ok(lo)
 }
@@ -1380,6 +1493,62 @@ pub enum LinkAction {
     Uri(String),
 }
 
+/// Where `area` of the content (page offset added) lies on the page, in
+/// points: turned, scaled and rotated as the page is and cut to its clip
+/// and paper. `None` for less than a point across.
+fn page_rect_points(page: &PdfPageInput, area: [f64; 4]) -> Option<[f32; 4]> {
+    let s = page.scale as f64;
+    let k = MM_TO_PT as f64;
+    let (paper_w, paper_h) = (page.paper_w, page.paper_h);
+    // The page's own mapping: content turn, then page rotation and scale.
+    let (cos, sin, tx, ty) = match page.rotation_deg {
+        90 => (0.0, 1.0, paper_w, 0.0),
+        180 => (-1.0, 0.0, paper_w, paper_h),
+        270 => (0.0, -1.0, 0.0, paper_h),
+        _ => (1.0, 0.0, 0.0, 0.0),
+    };
+    let mut turned = crate::output::plot::turned_bounds(page.content_rotation, area);
+    if let Some((cx, cy, cw, ch)) = page.clip {
+        turned = [
+            turned[0].max(cx as f64),
+            turned[1].max(cy as f64),
+            turned[2].min((cx + cw) as f64),
+            turned[3].min((cy + ch) as f64),
+        ];
+        if turned[2] <= turned[0] || turned[3] <= turned[1] {
+            return None;
+        }
+    }
+    let mut rect = [
+        f64::INFINITY,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::NEG_INFINITY,
+    ];
+    for (x, y) in [
+        (turned[0], turned[1]),
+        (turned[2], turned[1]),
+        (turned[2], turned[3]),
+        (turned[0], turned[3]),
+    ] {
+        let px = (cos * s * x - sin * s * y + tx) * k;
+        let py = (sin * s * x + cos * s * y + ty) * k;
+        rect = [
+            rect[0].min(px),
+            rect[1].min(py),
+            rect[2].max(px),
+            rect[3].max(py),
+        ];
+    }
+    let rect = [
+        rect[0].max(0.0),
+        rect[1].max(0.0),
+        rect[2].min(paper_w * k),
+        rect[3].min(paper_h * k),
+    ];
+    (rect[2] - rect[0] >= 1.0 && rect[3] - rect[1] >= 1.0).then(|| rect.map(|v| v as f32))
+}
+
 /// The link annotations of a page: the area each linked object covers on
 /// the page, in points (`[x0, y0, x1, y1]`), and what it opens. The area is
 /// the object's plotted ink, or its own bounds where it plots none, mapped
@@ -1428,18 +1597,6 @@ pub fn page_link_annotations(page: &PdfPageInput) -> Vec<([f32; 4], LinkAction)>
             }
         }
     }
-    // The page's own mapping: content turn, then page rotation and scale.
-    let (paper_w, paper_h) = (page.paper_w, page.paper_h);
-    let (cos, sin, tx, ty) = match page.rotation_deg {
-        90 => (0.0, 1.0, paper_w, 0.0),
-        180 => (-1.0, 0.0, paper_w, paper_h),
-        270 => (0.0, -1.0, 0.0, paper_h),
-        _ => (1.0, 0.0, 0.0, 0.0),
-    };
-    let k = MM_TO_PT as f64;
-    let clip = page
-        .clip
-        .map(|(cx, cy, cw, ch)| [cx as f64, cy as f64, (cx + cw) as f64, (cy + ch) as f64]);
     let mut annotations = Vec::new();
     for link in &content.links {
         let area = link
@@ -1457,50 +1614,11 @@ pub fn page_link_annotations(page: &PdfPageInput) -> Vec<([f32; 4], LinkAction)>
             (None, "") => continue,
             (None, url) => LinkAction::Uri(link_uri(url, link.is_web())),
         };
-        let mut turned = crate::output::plot::turned_bounds(page.content_rotation, area);
-        if let Some(window) = clip {
-            turned = [
-                turned[0].max(window[0]),
-                turned[1].max(window[1]),
-                turned[2].min(window[2]),
-                turned[3].min(window[3]),
-            ];
-            if turned[2] <= turned[0] || turned[3] <= turned[1] {
-                continue;
-            }
-        }
-        let mut rect = [
-            f64::INFINITY,
-            f64::INFINITY,
-            f64::NEG_INFINITY,
-            f64::NEG_INFINITY,
-        ];
-        for (x, y) in [
-            (turned[0], turned[1]),
-            (turned[2], turned[1]),
-            (turned[2], turned[3]),
-            (turned[0], turned[3]),
-        ] {
-            let px = (cos * s * x - sin * s * y + tx) * k;
-            let py = (sin * s * x + cos * s * y + ty) * k;
-            rect = [
-                rect[0].min(px),
-                rect[1].min(py),
-                rect[2].max(px),
-                rect[3].max(py),
-            ];
-        }
-        let rect = [
-            rect[0].max(0.0),
-            rect[1].max(0.0),
-            rect[2].min(paper_w * k),
-            rect[3].min(paper_h * k),
-        ];
         // Less than a point across is nothing to click.
-        if !(rect[2] - rect[0] >= 1.0 && rect[3] - rect[1] >= 1.0) {
+        let Some(rect) = page_rect_points(page, area) else {
             continue;
-        }
-        annotations.push((rect.map(|v| v as f32), action));
+        };
+        annotations.push((rect, action));
     }
     annotations
 }
@@ -1582,6 +1700,149 @@ pub fn install_links(
     }
 }
 
+/// List the pages of a file of several by their layouts, as the viewer's
+/// bookmarks, and open the file with that list showing. A published set
+/// writes its own from its sheet titles.
+fn install_bookmarks(doc: &mut lopdf::Document, pages: &[PdfPageInput]) {
+    use lopdf::{Dictionary, Object};
+    if pages.len() < 2 {
+        return;
+    }
+    let titled: Vec<(&str, lopdf::ObjectId)> = pages
+        .iter()
+        .zip(doc.get_pages().into_values())
+        .filter_map(|(page, id)| Some((page.content.sheet_name.as_deref()?, id)))
+        .collect();
+    if titled.is_empty() {
+        return;
+    }
+    let root = doc.new_object_id();
+    let items: Vec<lopdf::ObjectId> = titled.iter().map(|_| doc.new_object_id()).collect();
+    for (index, (title, page)) in titled.iter().enumerate() {
+        let mut item = Dictionary::from_iter([
+            ("Title", lopdf::text_string(title)),
+            ("Parent", Object::Reference(root)),
+            (
+                "Dest",
+                Object::Array(vec![Object::Reference(*page), Object::Name(b"Fit".to_vec())]),
+            ),
+        ]);
+        if index > 0 {
+            item.set("Prev", Object::Reference(items[index - 1]));
+        }
+        if let Some(next) = items.get(index + 1) {
+            item.set("Next", Object::Reference(*next));
+        }
+        doc.set_object(items[index], item);
+    }
+    let outlines = Dictionary::from_iter([
+        ("Type", Object::Name(b"Outlines".to_vec())),
+        ("First", Object::Reference(items[0])),
+        ("Last", Object::Reference(items[items.len() - 1])),
+        ("Count", Object::Integer(items.len() as i64)),
+    ]);
+    doc.set_object(root, outlines);
+    if let Ok(catalog) = doc.catalog_mut() {
+        catalog.set("Outlines", Object::Reference(root));
+        catalog.set("PageMode", Object::Name(b"UseOutlines".to_vec()));
+    }
+}
+
+/// Name the pages by their layouts, which a viewer shows in place of the
+/// page numbers.
+fn install_page_labels(doc: &mut lopdf::Document, pages: &[PdfPageInput]) {
+    use lopdf::{Dictionary, Object};
+    if pages.iter().all(|page| page.content.sheet_name.is_none()) {
+        return;
+    }
+    let mut numbers = Vec::with_capacity(pages.len() * 2);
+    for (index, page) in pages.iter().enumerate() {
+        let label = match page.content.sheet_name.as_deref() {
+            Some(name) => Dictionary::from_iter([("P", pdf_text_string(name))]),
+            None => Dictionary::from_iter([
+                ("S", Object::Name(b"D".to_vec())),
+                ("St", Object::Integer(index as i64 + 1)),
+            ]),
+        };
+        numbers.push(Object::Integer(index as i64));
+        numbers.push(Object::Dictionary(label));
+    }
+    if let Ok(catalog) = doc.catalog_mut() {
+        catalog.set("PageLabels", Dictionary::from_iter([("Nums", Object::Array(numbers))]));
+    }
+}
+
+/// Give each page its scales (PDF 32000-1 §12.9): a viewer measures in
+/// drawing units, and the page attached to a drawing comes in at its size.
+fn install_scales(doc: &mut lopdf::Document, pages: &[PdfPageInput]) {
+    use lopdf::{Dictionary, Object, StringFormat};
+    let name = |name: &str| Object::Name(name.as_bytes().to_vec());
+    let text = |text: &str| Object::String(text.as_bytes().to_vec(), StringFormat::Literal);
+    let ids: Vec<lopdf::ObjectId> = doc.get_pages().into_values().collect();
+    for (page, id) in pages.iter().zip(ids) {
+        let mm_per_unit = page.scale as f64;
+        if !(mm_per_unit.is_finite() && mm_per_unit > 0.0) {
+            continue;
+        }
+        let k = MM_TO_PT as f64;
+        let mut viewports = Vec::new();
+        for scale in &page.content.scales {
+            let rect = match scale.area {
+                None => Some([0.0, 0.0, (page.paper_w * k) as f32, (page.paper_h * k) as f32]),
+                Some([x0, y0, x1, y1]) => {
+                    let (ox, oy) = (page.offset_x, page.offset_y);
+                    page_rect_points(page, [x0 + ox, y0 + oy, x1 + ox, y1 + oy])
+                }
+            };
+            let per_mm = scale.ratio / mm_per_unit;
+            let per_point = (per_mm * 25.4 / 72.0) as f32;
+            let Some(rect) = rect.filter(|_| per_point.is_finite() && per_point > 0.0) else {
+                continue;
+            };
+            let format = |unit: &str, factor: f32| {
+                Object::Array(vec![Object::Dictionary(Dictionary::from_iter([
+                    ("U", text(unit)),
+                    ("C", Object::Real(factor)),
+                    ("D", Object::Integer(1000)),
+                ]))])
+            };
+            let area_unit = match scale.unit {
+                "" => String::new(),
+                unit => format!("sq {unit}"),
+            };
+            let measure = Dictionary::from_iter([
+                ("Type", name("Measure")),
+                ("Subtype", name("RL")),
+                ("R", text(format!("1 mm = {} {}", trimmed(per_mm), scale.unit).trim_end())),
+                ("X", format(scale.unit, per_point)),
+                ("D", format(scale.unit, 1.0)),
+                ("A", format(&area_unit, 1.0)),
+            ]);
+            viewports.push(Object::Dictionary(Dictionary::from_iter([
+                ("Type", name("Viewport")),
+                ("BBox", Object::Array(rect.map(Object::Real).to_vec())),
+                ("Measure", Object::Dictionary(measure)),
+            ])));
+        }
+        if viewports.is_empty() {
+            continue;
+        }
+        if let Ok(dict) = doc.get_dictionary_mut(id) {
+            dict.set("VP", Object::Array(viewports));
+        }
+    }
+}
+
+/// `value` to four significant digits, without trailing zeros.
+fn trimmed(value: f64) -> String {
+    let digits = (3 - value.abs().log10().floor() as i32).clamp(0, 12) as usize;
+    let text = format!("{value:.digits$}");
+    match text.contains('.') {
+        true => text.trim_end_matches('0').trim_end_matches('.').to_string(),
+        false => text,
+    }
+}
+
 /// A link annotation over `rect` (points) without a border, opening `action`.
 pub fn link_annotation(rect: [f32; 4], action: &LinkAction) -> lopdf::Dictionary {
     use lopdf::{Dictionary, Object, StringFormat};
@@ -1620,6 +1881,7 @@ fn append_pdf_page(
     text_fonts: &mut TextFonts,
     layer_ids: &mut std::collections::HashMap<String, printpdf::LayerInternalId>,
     shadings: &mut GradientShadings,
+    underlays: &mut UnderlayForms,
     page: &PdfPageInput,
     fallback_plot_style: Option<&PlotStyleTable>,
     fonts: &SearchableFontSet,
@@ -1642,7 +1904,6 @@ fn append_pdf_page(
         images,
         group_splits,
         entity_layers,
-        entity_plot_styles,
         object_of,
         ..
     } = &page.content;
@@ -1666,10 +1927,10 @@ fn append_pdf_page(
     });
     let plot_style = page.plot_style.as_ref().or(fallback_plot_style);
     let options = page.options;
-    let line_step = vector_step(options, scale);
+    let line_step = LineStep::new(options, scale);
+    let dash_window = page.drawn_window();
     let mut ops: Vec<Op> = Vec::new();
-    let mut named_styles: std::collections::HashMap<String, Option<PlotStyleTable>> =
-        std::collections::HashMap::new();
+    let mut plot_styles = ObjectPlotStyles::new(plot_style);
 
     // White page background.
     ops.push(Op::SetFillColor {
@@ -1816,7 +2077,8 @@ fn append_pdf_page(
         let mut draw_items =
             Vec::with_capacity(wires.len() * 2 + hatches.len() + wipeouts.len() + images.len());
         let mut sequence = 0usize;
-        for wire in wires {
+        let joined = crate::output::plot::join_bands(wires);
+        for wire in joined.iter().map(|wire| &**wire) {
             if !wire.fill_tris.is_empty() {
                 draw_items.push((wire.draw_depth, 0u8, sequence, DrawItem::WireFill(wire)));
                 sequence += 1;
@@ -1936,24 +2198,12 @@ fn append_pdf_page(
                 DrawItem::Image(_) => None,
             };
             // A named (STB) table plots each entity with its own object style.
-            let style_key = match &item {
+            let plot_style = match &item {
                 DrawItem::WireFill(wire) | DrawItem::Wire(wire) | DrawItem::Text(wire) => {
-                    crate::scene::Scene::handle_from_wire_name(&wire.name)
-                        .map(|handle| (handle, wire.block_member_handle()))
+                    plot_styles.table(page.content.wire_plot_style(&wire.wire))
                 }
-                DrawItem::Hatch(hatch) => hatch.entity.map(|handle| (handle, None)),
+                DrawItem::Hatch(hatch) => plot_styles.table(page.content.hatch_plot_style(hatch)),
                 DrawItem::Image(_) => None,
-            };
-            let object_style = style_key.and_then(|key| entity_plot_styles.get(&key));
-            let plot_style = match (plot_style, object_style) {
-                (Some(table), Some(style)) if table.is_stb => {
-                    if !named_styles.contains_key(style) {
-                        let narrowed = crate::io::plot_style::with_object_style(table, style);
-                        named_styles.insert(style.clone(), narrowed);
-                    }
-                    named_styles[style].as_ref().or(Some(table))
-                }
-                (table, _) => table,
             };
             let viewport_clip = match &item {
                 DrawItem::WireFill(w) | DrawItem::Wire(w) | DrawItem::Text(w) => {
@@ -2013,7 +2263,14 @@ fn append_pdf_page(
                 clip_path(&mut ops, vec![points]);
                 open_clip = Some(ring);
             }
-            if let Some(&object) = style_key.and_then(|(handle, _)| object_of.get(&handle)) {
+            let handle = match &item {
+                DrawItem::WireFill(wire) | DrawItem::Wire(wire) | DrawItem::Text(wire) => {
+                    crate::scene::Scene::handle_from_wire_name(&wire.name)
+                }
+                DrawItem::Hatch(hatch) => hatch.entity,
+                DrawItem::Image(_) => None,
+            };
+            if let Some(&object) = handle.and_then(|handle| object_of.get(&handle)) {
                 let mcid = printpdf::DictItem::Int(tagged.len() as i64);
                 ops.push(Op::BeginMarkedContentWithProperties {
                     tag: "Figure".into(),
@@ -2117,6 +2374,7 @@ fn append_pdf_page(
                     emit_image(
                         doc,
                         image_resources,
+                        underlays,
                         &mut ops,
                         image,
                         ox,
@@ -2157,7 +2415,7 @@ fn append_pdf_page(
                     }
                     lw_override = ctb
                         .resolve_style_lineweight(wire.aci)
-                        .map(|mm| (mm * MM_TO_PT).max(0.1));
+                        .map(|mm| pen_pt(mm * MM_TO_PT));
                     screening = ctb.resolve_style_screening(wire.aci);
                     if let Some(entry) = ctb.aci_entries.get(wire.aci as usize) {
                         cap = match entry.end_style {
@@ -2178,9 +2436,9 @@ fn append_pdf_page(
             // Colour 7 plots black on the white sheet (only when no CTB
             // override was applied).
             // `aci == 0` is an explicit true colour and plots as drawn, like the
-            // hatch pass (#1621); only a pure white there is an unresolved colour 7.
-            if !color_overridden && (wire.aci != 0 || [r, g, b] == [1.0; 3]) {
-                [r, g, b] = index_to_paper(wire.aci, [r, g, b]);
+            // hatch pass (#1621).
+            if !color_overridden {
+                [r, g, b] = object_to_paper(wire.aci, [r, g, b]);
             }
             [r, g, b] = plotted_color([r, g, b], a, screening, options);
 
@@ -2240,9 +2498,9 @@ fn append_pdf_page(
                 wire.world_width * MM_TO_PT
             } else {
                 let physical = if options.object_lineweights {
-                    lw_override.unwrap_or_else(|| (wire.line_weight_px * LW_PX_TO_PT).max(0.1))
+                    lw_override.unwrap_or_else(|| pen_pt(wire.line_weight_px * LW_PX_TO_PT))
                 } else {
-                    0.1
+                    0.0
                 };
                 physical / pen_divisor
             };
@@ -2275,6 +2533,11 @@ fn append_pdf_page(
                     });
                     last_dash = Some(Vec::new());
                 }
+                let pen = lw_override
+                    .filter(|_| options.object_lineweights)
+                    .unwrap_or(wire.line_weight_px * LW_PX_TO_PT);
+                let dot = linetype_dot_mm(cap == LineCapStyle::Butt, pen / MM_TO_PT)
+                    / scale.max(1e-6);
                 let dashes = crate::scene::pipeline::wire_gpu::wire_distances(wire);
                 let mut stroke: Vec<LinePoint> = Vec::new();
                 for index in 0..wire.points.len().saturating_sub(1) {
@@ -2286,19 +2549,20 @@ fn append_pdf_page(
                     }
                     let start = wire.point_world(index, page_h);
                     let end = wire.point_world(index + 1, page_h);
-                    let point = |t: f32| LinePoint {
+                    let point = |t: f64| LinePoint {
                         p: Point::new(
-                            Mm((start.x + (end.x - start.x) * t as f64 + ox) as f32),
-                            Mm((start.y + (end.y - start.y) * t as f64 + oy) as f32),
+                            Mm((start.x + (end.x - start.x) * t + ox) as f32),
+                            Mm((start.y + (end.y - start.y) * t + oy) as f32),
                         ),
                         bezier: false,
                     };
-                    let ranges = dash_ranges(
-                        dashes.dists[index],
-                        dashes.dists[index + 1],
-                        dashes.run_totals[index],
-                        pattern_len,
-                        &pattern,
+                    let ranges = crate::output::plot::segment_dashes(
+                        wire,
+                        &dashes,
+                        index,
+                        [start.truncate(), end.truncate()],
+                        dot,
+                        dash_window,
                     );
                     if ranges.is_empty() {
                         flush_line(&mut ops, &stroke, None, line_step);
@@ -2306,13 +2570,13 @@ fn append_pdf_page(
                     }
                     for [from, to] in ranges {
                         // A dash running on across a vertex stays one stroke.
-                        if from > 1e-5 || stroke.is_empty() {
+                        if from > 0.0 || stroke.is_empty() {
                             flush_line(&mut ops, &stroke, None, line_step);
                             stroke.clear();
                             stroke.push(point(from));
                         }
                         stroke.push(point(to));
-                        if to < 1.0 - 1e-5 {
+                        if to < 1.0 {
                             flush_line(&mut ops, &stroke, None, line_step);
                             stroke.clear();
                         }
@@ -2372,10 +2636,12 @@ fn append_pdf_page(
                     bezier: false,
                 };
                 let thin = if options.object_lineweights {
-                    lw_override.unwrap_or_else(|| (wire.line_weight_px * LW_PX_TO_PT).max(0.1))
+                    lw_override.unwrap_or_else(|| pen_pt(wire.line_weight_px * LW_PX_TO_PT))
                 } else {
-                    0.1
+                    0.0
                 } / pen_divisor;
+                // The band's quads meet at its vertices: one path for all.
+                let mut quads: Vec<[[f32; 2]; 4]> = Vec::new();
                 for piece in crate::output::plot::taper_pieces(wire, page_h) {
                     match piece {
                         crate::output::plot::TaperPiece::Line(a, b) => {
@@ -2386,16 +2652,11 @@ fn append_pdf_page(
                             flush_line(&mut ops, &[mm(a), mm(b)], None, line_step);
                         }
                         crate::output::plot::TaperPiece::Quad(quad) => {
-                            ops.push(Op::DrawPolygon {
-                                polygon: Polygon {
-                                    rings: vec![PolygonRing { points: quad.map(mm).to_vec() }],
-                                    mode: PaintMode::Fill,
-                                    winding_order: WindingOrder::NonZero,
-                                },
-                            });
+                            quads.push(quad.map(|p| [(p.x + ox) as f32, (p.y + oy) as f32]));
                         }
                     }
                 }
+                emit_merged_fill(&mut ops, quads.iter().map(|quad| &quad[..]));
                 continue;
             }
 
@@ -2570,15 +2831,28 @@ fn dash_array_from_pattern(pattern_length: f32, pattern: &[f32; 8], mm_to_pt: f3
         .collect()
 }
 
+/// How long the dot of a linetype is on paper, in millimetres: the pen draws a
+/// point there. Only a pen that ends square at the end of its line needs a
+/// length to show one, its own width.
+pub(super) fn linetype_dot_mm(butt: bool, pen_mm: f32) -> f32 {
+    const POINT_MM: f32 = 0.05;
+    if butt {
+        pen_mm.max(POINT_MM)
+    } else {
+        POINT_MM
+    }
+}
+
 /// The lit parts of a segment running from distance `start` to `end`, as
 /// fractions of it, under the run layout of `wire_distances`. What the shader's
-/// `in_dash` draws.
+/// `in_dash` draws, with dots `dot` long in the units of the distances.
 pub fn dash_ranges(
     start: f32,
     end: f32,
     run_total: f32,
     pattern_length: f32,
     pattern: &[f32; 8],
+    dot: f32,
 ) -> Vec<[f32; 2]> {
     use crate::scene::pipeline::wire_gpu::{
         aligned_end_dash, closed_dash_solid, closed_dash_stretch,
@@ -2589,10 +2863,10 @@ pub fn dash_ranges(
             return vec![[0.0, 1.0]];
         }
         let stretch = closed_dash_stretch(length, pattern_length);
-        return visible_station_ranges(start * stretch, end * stretch, pattern_length, pattern);
+        return visible_station_ranges(start * stretch, end * stretch, pattern_length, pattern, dot);
     }
     if run_total == 0.0 {
-        return visible_station_ranges(start, end, pattern_length, pattern);
+        return visible_station_ranges(start, end, pattern_length, pattern, dot);
     }
     let first = pattern[0].max(0.0);
     let end_dash = aligned_end_dash(run_total, pattern_length, first);
@@ -2624,6 +2898,7 @@ pub fn dash_ranges(
             inner_to + resume,
             pattern_length,
             pattern,
+            dot,
         ) {
             push(t0 + (t1 - t0) * from, t0 + (t1 - t0) * to);
         }
@@ -2632,78 +2907,68 @@ pub fn dash_ranges(
     ranges
 }
 
+/// [`dash_ranges`] of a pattern tiled from station zero. A dot sits on its
+/// station, `dot` long, and takes its length from the gaps beside it.
 fn visible_station_ranges(
     start: f32,
     end: f32,
     pattern_length: f32,
     pattern: &[f32; 8],
+    dot: f32,
 ) -> Vec<[f32; 2]> {
     let count = pattern
         .iter()
         .rposition(|value| *value != 0.0)
         .map_or(0, |i| i + 1);
-    if count == 0 || pattern_length <= 1e-6 {
-        return vec![[0.0, 1.0]];
-    }
-    let dot = 1.0 / MM_TO_PT;
-    let mut elements: Vec<(f32, bool)> = pattern[..count]
-        .iter()
-        .map(|value| (if *value == 0.0 { dot } else { value.abs() }, *value >= 0.0))
-        .collect();
-    let total: f32 = elements.iter().map(|(length, _)| *length).sum();
-    if total <= 1e-6 {
+    let total: f32 = pattern[..count].iter().map(|value| value.abs()).sum();
+    if pattern_length <= 1e-6 || total <= 1e-6 {
         return vec![[0.0, 1.0]];
     }
     let factor = pattern_length / total;
-    for (length, _) in &mut elements {
-        *length *= factor;
+    let half = 0.5 * dot.min(pattern_length);
+    let mut lit: Vec<[f32; 2]> = Vec::new();
+    let mut offset = 0.0;
+    for value in &pattern[..count] {
+        let next = offset + value.abs() * factor;
+        if *value == 0.0 {
+            lit.push([offset - half, offset + half]);
+        } else if *value > 0.0 {
+            lit.push([offset, next]);
+        }
+        offset = next;
     }
     let delta = end - start;
-    let state = |station: f32, forward: bool| {
-        let mut phase = station.rem_euclid(pattern_length);
-        if !forward && phase <= 1e-6 {
-            phase = pattern_length;
-        }
-        let mut offset = 0.0;
-        if forward {
-            for &(length, drawn) in &elements {
-                let end = offset + length;
-                if phase < end - 1e-6 {
-                    return (drawn, end - phase);
-                }
-                offset = end;
-            }
-            (elements[0].1, elements[0].0)
-        } else {
-            offset = pattern_length;
-            for &(length, drawn) in elements.iter().rev() {
-                offset -= length;
-                if phase > offset + 1e-6 {
-                    return (drawn, phase - offset);
-                }
-            }
-            let last = elements[elements.len() - 1];
-            (last.1, last.0)
-        }
-    };
     if delta.abs() <= 1e-6 {
-        return state(start, true)
-            .0
-            .then_some([0.0, 1.0])
-            .into_iter()
-            .collect();
+        let phase = start.rem_euclid(pattern_length);
+        let on = lit.iter().any(|[from, to]| {
+            [phase, phase - pattern_length].iter().any(|at| from <= at && at < to)
+        });
+        return on.then_some([0.0, 1.0]).into_iter().collect();
     }
 
-    let mut ranges = Vec::new();
-    let mut t = 0.0;
-    while t < 1.0 - 1e-6 {
-        let station = start + delta * t;
-        let (drawn, remaining) = state(station, delta > 0.0);
-        let next = (t + remaining / delta.abs()).clamp(t + 1e-6, 1.0);
-        if drawn {
-            ranges.push([t, next]);
+    let (low, high) = (start.min(end), start.max(end));
+    let mut ranges: Vec<[f32; 2]> = Vec::new();
+    let first = ((low - half) / pattern_length).floor() as i64;
+    let last = ((high + half) / pattern_length).floor() as i64;
+    for period in first..=last {
+        let base = period as f32 * pattern_length;
+        for [from, to] in &lit {
+            let (from, to) = ((base + from).max(low), (base + to).min(high));
+            if to <= from {
+                continue;
+            }
+            match ranges.last_mut() {
+                Some(last) if from - last[1] <= 1e-6 * delta.abs() => last[1] = last[1].max(to),
+                _ => ranges.push([from, to]),
+            }
         }
-        t = next;
+    }
+    for range in &mut ranges {
+        *range = range.map(|station| ((station - start) / delta).clamp(0.0, 1.0));
+        range.sort_by(f32::total_cmp);
+    }
+    if delta < 0.0 {
+        ranges.reverse();
     }
     ranges
 }
@@ -2719,7 +2984,106 @@ fn vector_step(options: PdfPlotOptions, scale: f32) -> Option<f32> {
         .map(|dpi| 72.0 / dpi as f32 / scale.max(1e-6))
 }
 
-fn flush_line(ops: &mut Vec<Op>, pts: &[LinePoint], dot_radius: Option<Pt>, step: Option<f32>) {
+/// How finely a line is written, in the pre-CTM coordinate space.
+#[derive(Clone, Copy)]
+struct LineStep {
+    /// The grid of `PlotOptions::vector_dpi`, when one is asked for.
+    grid: Option<f32>,
+    /// How far a line may move when points are left out: half the last
+    /// digit a coordinate is written with.
+    slack: f32,
+}
+
+impl LineStep {
+    fn new(options: PdfPlotOptions, scale: f32) -> Self {
+        Self {
+            grid: vector_step(options, scale),
+            slack: 0.005 / scale.max(1e-6),
+        }
+    }
+}
+
+/// `pts` without the points a line within `slack` does not need. A plan
+/// plotted small carries curves and hatches in steps far finer than the
+/// page can show: thousands of points written with the same digits.
+fn thinned(pts: &[LinePoint], slack: f32) -> std::borrow::Cow<'_, [LinePoint]> {
+    /// Longest stretch of chords looked at in one go.
+    const STRETCH: usize = 512;
+    let xy = |i: usize| glam::Vec2::new(pts[i].p.x.0, pts[i].p.y.0);
+    let n = pts.len();
+    if n < 3 || pts[0].bezier || pts[n - 1].bezier {
+        return pts.into();
+    }
+    let mut keep = vec![false; n];
+    keep[0] = true;
+    keep[n - 1] = true;
+    let (mut last, mut i) = (0, 0);
+    while i + 1 < n {
+        if pts[i + 1].bezier {
+            // A curve goes whole, or not at all when it stays at the last
+            // point kept.
+            let Some(end) = (i + 2..n).find(|&k| !pts[k].bezier) else {
+                return pts.into();
+            };
+            if (i + 1..=end).any(|k| xy(k).distance(xy(last)) > slack) {
+                keep[i + 1..=end].fill(true);
+                last = end;
+            }
+            i = end;
+            continue;
+        }
+        // Chords: the point farthest off the line between two kept ones
+        // stays while it is off by more than the slack.
+        let mut end = i + 1;
+        while end + 1 < n && end - i < STRETCH && !pts[end + 1].bezier {
+            end += 1;
+        }
+        let mut open = vec![(i, end)];
+        let mut found = false;
+        while let Some((a, b)) = open.pop() {
+            let (from, along) = (xy(a), xy(b) - xy(a));
+            let length = along.length_squared();
+            let off = |k: usize| {
+                let v = xy(k) - from;
+                let t = if length > 0.0 { (v.dot(along) / length).clamp(0.0, 1.0) } else { 0.0 };
+                (v - along * t).length()
+            };
+            let far = (a + 1..b)
+                .map(|k| (k, off(k)))
+                .fold((a, slack), |best, next| if next.1 > best.1 { next } else { best });
+            if far.0 != a {
+                keep[far.0] = true;
+                found = true;
+                open.extend([(a, far.0), (far.0, b)]);
+            }
+        }
+        if found || xy(end).distance(xy(last)) > slack {
+            keep[end] = true;
+            last = end;
+        }
+        i = end;
+    }
+    // A path that closes on itself keeps its extent, however small.
+    if keep.iter().filter(|&&keep| keep).count() == 2 && xy(0).distance(xy(n - 1)) <= slack {
+        let far = (1..n - 1)
+            .filter(|&k| !pts[k].bezier)
+            .max_by(|&a, &b| xy(0).distance(xy(a)).total_cmp(&xy(0).distance(xy(b))));
+        if let Some(far) = far {
+            keep[far] = true;
+        }
+    }
+    if keep.iter().all(|&keep| keep) {
+        return pts.into();
+    }
+    pts.iter()
+        .zip(keep)
+        .filter(|(_, keep)| *keep)
+        .map(|(point, _)| point.clone())
+        .collect::<Vec<_>>()
+        .into()
+}
+
+fn flush_line(ops: &mut Vec<Op>, pts: &[LinePoint], dot_radius: Option<Pt>, step: LineStep) {
     flush_stroke(ops, pts, dot_radius, step, false, false);
 }
 
@@ -2731,13 +3095,13 @@ fn flush_stroke(
     ops: &mut Vec<Op>,
     pts: &[LinePoint],
     dot_radius: Option<Pt>,
-    step: Option<f32>,
+    step: LineStep,
     as_rectangle: bool,
     closed: bool,
 ) {
     // Snapped to the vector resolution, points that land together merge.
     let snapped: Vec<LinePoint>;
-    let pts = match step {
+    let pts = match step.grid {
         Some(step) => {
             let snap = |v: f32| (v / step).round() * step;
             let mut out: Vec<LinePoint> = Vec::with_capacity(pts.len());
@@ -2773,6 +3137,8 @@ fn flush_stroke(
             return;
         }
     }
+    let thin = thinned(pts, step.slack);
+    let pts = thin.as_ref();
     if as_rectangle {
         if let Some(rectangle) = axis_rectangle(pts) {
             ops.push(Op::DrawRectangle { rectangle });
@@ -2899,7 +3265,7 @@ fn emit_wire_fills(
             continue;
         }
         let styled_pattern = plot_style.and_then(|table| {
-            (wire.aci > 0)
+            (wire.aci > 0 || table.is_stb)
                 .then(|| table.aci_entries.get(wire.aci as usize))
                 .flatten()
                 .and_then(|entry| {
@@ -2986,8 +3352,8 @@ fn emit_wire_fills(
                     screening = table.resolve_style_screening(wire.aci);
                 }
             }
-            if !color_overridden && (wire.aci != 0 || [r, g, b] == [1.0; 3]) {
-                [r, g, b] = index_to_paper(wire.aci, [r, g, b]);
+            if !color_overridden {
+                [r, g, b] = object_to_paper(wire.aci, [r, g, b]);
             }
             [r, g, b] = plotted_color([r, g, b], a, screening, options);
         }
@@ -2999,39 +3365,55 @@ fn emit_wire_fills(
                 icc_profile: None,
             }),
         });
-        for (triangle_index, triangle) in wire.fill_tris.chunks_exact(3).enumerate() {
-            let mut points = Vec::with_capacity(3);
-            for (point_index, &[x, y, _]) in triangle.iter().enumerate() {
-                let index = triangle_index * 3 + point_index;
-                let low = wire.fill_tris_low.get(index).copied().unwrap_or([0.0; 3]);
-                points.push(LinePoint {
-                    p: Point::new(
-                        Mm((x as f64 + low[0] as f64 + ox) as f32),
-                        Mm((y as f64 + low[1] as f64 + oy) as f32),
-                    ),
-                    bezier: false,
-                });
-            }
-            ops.push(Op::DrawPolygon {
-                polygon: Polygon {
-                    rings: vec![PolygonRing { points }],
-                    mode: PaintMode::Fill,
-                    winding_order: WindingOrder::NonZero,
-                },
-            });
-        }
+        let corners = wire_fill_sheet(wire, ox, oy);
+        emit_merged_fill(ops, corners.as_chunks::<3>().0.iter().map(|t| &t[..]));
     }
 }
 
+/// The fill triangles of a wire in sheet millimetres, three points each.
+fn wire_fill_sheet(wire: &WireModel, ox: f64, oy: f64) -> Vec<[f32; 2]> {
+    let whole = wire.fill_tris.len() / 3 * 3;
+    wire.fill_tris[..whole]
+        .iter()
+        .enumerate()
+        .map(|(index, &[x, y, _])| {
+            let low = wire.fill_tris_low.get(index).copied().unwrap_or([0.0; 3]);
+            [
+                (f64::from(x) + f64::from(low[0]) + ox) as f32,
+                (f64::from(y) + f64::from(low[1]) + oy) as f32,
+            ]
+        })
+        .collect()
+}
+
+/// Fill the pieces of one area (sheet millimetres) as a single path.
+fn emit_merged_fill<'a>(ops: &mut Vec<Op>, pieces: impl Iterator<Item = &'a [[f32; 2]]>) {
+    let rings: Vec<PolygonRing> = crate::output::plot::merged_outline(pieces)
+        .into_iter()
+        .map(|ring| PolygonRing {
+            points: ring
+                .into_iter()
+                .map(|[x, y]| LinePoint {
+                    p: Point::new(Mm(x), Mm(y)),
+                    bezier: false,
+                })
+                .collect(),
+        })
+        .collect();
+    if rings.is_empty() {
+        return;
+    }
+    ops.push(Op::DrawPolygon {
+        polygon: Polygon {
+            rings,
+            mode: PaintMode::Fill,
+            winding_order: WindingOrder::NonZero,
+        },
+    });
+}
+
 fn emit_plot_stamp(ops: &mut Vec<Op>) {
-    let timestamp = ocs_base::sys::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|duration| duration.as_secs())
-        .unwrap_or(0);
-    let user = std::env::var("USER")
-        .or_else(|_| std::env::var("USERNAME"))
-        .unwrap_or_else(|_| "user".into());
-    let label = format!("Open CAD Studio | {user} | {timestamp}");
+    let label = crate::output::svg_export::plot_stamp_label();
     ops.extend([
         Op::SaveGraphicsState,
         Op::StartTextSection,
@@ -3078,7 +3460,7 @@ impl GradientShadings {
     /// Name each shading in its page's resources. The names are unique in
     /// the document, so pages sharing one resource dictionary are fine.
     fn install(self, doc: &mut lopdf::Document) {
-        use lopdf::{Dictionary, Object};
+        use lopdf::Object;
         let pages: Vec<lopdf::ObjectId> = doc.get_pages().into_values().collect();
         for (number, (page, shading)) in self.entries.into_iter().enumerate() {
             let Some(&page_id) = pages.get(page) else {
@@ -3089,42 +3471,54 @@ impl GradientShadings {
                 Object::Stream(stream) => Object::Reference(doc.add_object(stream)),
                 other => other,
             };
-            let shared = match doc
-                .get_dictionary(page_id)
-                .and_then(|page| page.get(b"Resources"))
-            {
-                Ok(Object::Reference(id)) => Some(*id),
-                _ => None,
-            };
-            let resources = match shared {
-                Some(id) => doc.get_dictionary_mut(id).ok(),
-                None => doc.get_dictionary_mut(page_id).ok().and_then(|page| {
-                    if !page.has(b"Resources") {
-                        page.set("Resources", Dictionary::new());
-                    }
-                    page.get_mut(b"Resources").ok()?.as_dict_mut().ok()
-                }),
-            };
-            let Some(resources) = resources else {
-                continue;
-            };
-            if !resources.has(b"Shading") {
-                resources.set("Shading", Dictionary::new());
+            name_page_resource(doc, page_id, "Shading", format!("OcsSh{number}"), shading);
+        }
+    }
+}
+
+/// Add `object` under `name` to a kind (`Shading`, `XObject`) of a page's
+/// resources.
+pub(super) fn name_page_resource(
+    doc: &mut lopdf::Document,
+    page_id: lopdf::ObjectId,
+    kind: &str,
+    name: String,
+    object: lopdf::Object,
+) {
+    use lopdf::{Dictionary, Object};
+    let shared = match doc
+        .get_dictionary(page_id)
+        .and_then(|page| page.get(b"Resources"))
+    {
+        Ok(Object::Reference(id)) => Some(*id),
+        _ => None,
+    };
+    let resources = match shared {
+        Some(id) => doc.get_dictionary_mut(id).ok(),
+        None => doc.get_dictionary_mut(page_id).ok().and_then(|page| {
+            if !page.has(b"Resources") {
+                page.set("Resources", Dictionary::new());
             }
-            let name = format!("OcsSh{number}");
-            // printpdf writes the page's shading names as an object of
-            // their own, referenced from the resources.
-            match resources.get_mut(b"Shading") {
-                Ok(Object::Dictionary(names)) => names.set(name, shading),
-                Ok(Object::Reference(id)) => {
-                    let id = *id;
-                    if let Ok(names) = doc.get_dictionary_mut(id) {
-                        names.set(name, shading);
-                    }
-                }
-                _ => {}
+            page.get_mut(b"Resources").ok()?.as_dict_mut().ok()
+        }),
+    };
+    let Some(resources) = resources else {
+        return;
+    };
+    if !resources.has(kind.as_bytes()) {
+        resources.set(kind, Dictionary::new());
+    }
+    // printpdf writes the page's names of a kind as an object of their own,
+    // referenced from the resources.
+    match resources.get_mut(kind.as_bytes()) {
+        Ok(Object::Dictionary(names)) => names.set(name, object),
+        Ok(Object::Reference(id)) => {
+            let id = *id;
+            if let Ok(names) = doc.get_dictionary_mut(id) {
+                names.set(name, object);
             }
         }
+        _ => {}
     }
 }
 
@@ -3258,7 +3652,10 @@ fn emit_hatch(
     }
     let mut styled_hatch = None;
     if let Some(table) = plot_style {
-        if hatch.aci > 0 && matches!(hatch.pattern, HatchPattern::Solid) {
+        if (hatch.aci > 0 || table.is_stb)
+            && matches!(hatch.pattern, HatchPattern::Solid)
+            && hatch.name != "WIPEOUT_FILL"
+        {
             if let Some(pattern) = table.aci_entries.get(hatch.aci as usize).and_then(|entry| {
                 crate::scene::model::hatch_model::plot_style_fill_pattern(entry.fill_style)
             }) {
@@ -3298,7 +3695,7 @@ fn emit_hatch(
                 screening = table.resolve_style_screening(hatch.aci);
                 lw_override = table
                     .resolve_style_lineweight(hatch.aci)
-                    .map(|mm| (mm * MM_TO_PT).max(0.1));
+                    .map(|mm| pen_pt(mm * MM_TO_PT));
             }
         }
     }
@@ -3364,6 +3761,7 @@ fn emit_hatch(
             kind,
             invert,
             shift,
+            ..
         } => {
             // A plot style colour paints the whole fill.
             if color_overridden {
@@ -3423,9 +3821,9 @@ fn emit_hatch(
     // and emit each as a stroked line. Skips the polygon outline entirely.
     if matches!(hatch.pattern, HatchPattern::Pattern(_)) {
         let physical = if options.object_lineweights {
-            lw_override.unwrap_or_else(|| (hatch.line_weight_px * LW_PX_TO_PT).max(0.1))
+            lw_override.unwrap_or_else(|| pen_pt(hatch.line_weight_px * LW_PX_TO_PT))
         } else {
-            0.1
+            0.0
         };
         let divisor = if options.scale_lineweights {
             1.0
@@ -3469,7 +3867,7 @@ fn emit_hatch(
                 },
             ];
             let dot_radius = Pt(SCREEN_DOT_MM * MM_TO_PT / (2.0 * scale.max(1e-6)));
-            flush_line(ops, &points, Some(dot_radius), vector_step(options, scale));
+            flush_line(ops, &points, Some(dot_radius), LineStep::new(options, scale));
         }
         return;
     }
@@ -3534,9 +3932,29 @@ pub fn adapt_to_paper([r, g, b]: [f32; 3]) -> [f32; 3] {
 }
 
 /// [`adapt_to_paper`] for a colour drawn by index `aci`: the sheet takes the
-/// index's own RGB, not the colour the screen draws it in.
+/// shade the index plots in, not the colour the screen draws it in. Only colour
+/// 7 turns black; the light grey of index 254 stays a light grey.
 pub fn index_to_paper(aci: u8, rgb: [f32; 3]) -> [f32; 3] {
-    adapt_to_paper(crate::display::screen_palette::plot_rgb(aci, rgb))
+    use crate::display::screen_palette::{plot_index, plot_rgb};
+    match plot_index(aci, rgb) {
+        Some(_) => plot_rgb(aci, rgb),
+        None => adapt_to_paper(rgb),
+    }
+}
+
+/// The sheet colour of a line or a glyph of an object drawn by index `aci`.
+/// `aci == 0` is a true colour and plots as drawn, but for a part with an index
+/// colour of its own (a word of a text) and for pure white, an unresolved
+/// colour 7.
+pub fn object_to_paper(aci: u8, rgb: [f32; 3]) -> [f32; 3] {
+    let by_index = aci != 0
+        || rgb == [1.0; 3]
+        || crate::display::screen_palette::plot_index(aci, rgb).is_some();
+    if by_index {
+        index_to_paper(aci, rgb)
+    } else {
+        rgb
+    }
 }
 
 /// Invisible searchable text layer for laid-out runs (`Tr 3`).
@@ -3556,18 +3974,19 @@ pub fn index_to_paper(aci: u8, rgb: [f32; 3]) -> [f32; 3] {
 /// Decorations (underline/overline/strike), stroke fonts, shaped and mixed
 /// scripts keep working because their outlines are untouched.
 ///
-/// Font choice per run (review V3 — "why Helvetica, not the DWG font?"):
+/// Font choice per run (review V3 — the DWG font where it can be embedded):
 /// - A run whose style resolves to an installed TrueType family is set in a
 ///   **subset CIDFontType2 of that exact family** (+ `/ToUnicode`), cut down
 ///   by `allsorts` to the glyphs the plot uses. Bold runs resolve the bold
 ///   face via fontdb weight matching.
-/// - SHX/LFF stroke fonts have no embeddable font program (there is no TrueType
-///   behind `txt`/`romans` — only pen strokes), unresolvable names and CFF/
-///   collection edge cases fall back to Base-14 Helvetica/Helvetica-Bold.
-///   A Type3 font synthesized from the SDF atlas would cover those exactly and
-///   is the natural follow-up; it needs no new layout data.
+/// - Every other run (an SHX/LFF stroke font, which has no font program behind
+///   its pen strokes, a face that cannot be embedded, or a family that lacks
+///   some of the run's characters) is set in a small embedded font of empty
+///   glyphs (see [`blank_font`]) that carries the drawn font's advances and
+///   the characters. It reads in any script, and a selection covers what is
+///   drawn.
 /// - `Tf` takes an *em* size but `run.height` is a *cap* height: the em size
-///   is `height / cap_ratio` (the face's capital A height, 0.72 for Helvetica) so
+///   is `height / cap_ratio` (the face's capital A height) so
 ///   the invisible run aligns with the drawn cap height.
 /// - Width-matching (`Tz`, baked into the `Tm` x-basis — equivalent, and the
 ///   only horizontal scaling printpdf exposes): `k = laid_advance /
@@ -3592,8 +4011,6 @@ fn emit_searchable_text(
     fonts: &SearchableFontSet,
 ) -> usize {
     use crate::scene::model::wire_model::run_rect_overlap;
-    /// Helvetica cap height ≈ 0.72 em.
-    const HELVETICA_CAP_RATIO: f32 = 0.72;
     // Sizes are in page user space (under the plot CTM): floor at 0.1 pt on paper.
     let min_size = 0.1 / scale.max(1e-6);
     let mut emitted = 0;
@@ -3628,29 +4045,12 @@ fn emit_searchable_text(
                     continue;
                 }
             }
-            // Per-run font choice: the DWG style's own family when a subset
-            // is embedded, else the WinAnsi-gated Helvetica fallback.
-            enum RunFont<'a> {
-                Subset(&'a EmbeddedSubset),
-                Helvetica,
-            }
-            let choice = match crate::scene::text::font_face::Face::resolve(&run.font) {
-                crate::scene::text::font_face::Face::Ttf { family, .. } => fonts
-                    .find(&family, run.bold)
-                    .map(RunFont::Subset)
-                    .unwrap_or(RunFont::Helvetica),
-                _ => RunFont::Helvetica,
-            };
-            if matches!(choice, RunFont::Helvetica) && !is_winansi_encodable(&run.text) {
+            let Some(font) = fonts.pick(run) else {
                 continue;
-            }
+            };
             let rgb = ctb_color.unwrap_or_else(|| {
                 let raw = [run.color[0], run.color[1], run.color[2]];
-                if wire.aci != 0 || raw == [1.0; 3] {
-                    index_to_paper(wire.aci, raw)
-                } else {
-                    raw
-                }
+                object_to_paper(wire.aci, raw)
             });
             let [r, g, b] = plotted_color(rgb, run.color[3], screening, options);
             // World mm → page points; the page CTM (plot scale/rotation/clip)
@@ -3662,25 +4062,8 @@ fn emit_searchable_text(
             }
             // Em size from cap height, and width-match factor baked into the
             // Tm x-basis (= Tz, the only horizontal scaling printpdf exposes).
-            let (font_handle, size_pt, width_k) = match choice {
-                RunFont::Subset(sub) => {
-                    let size = (run.height * MM_TO_PT / sub.cap_ratio).max(min_size);
-                    (
-                        PdfFontHandle::External(sub.font_id.clone()),
-                        size,
-                        sub.width_factor(run),
-                    )
-                }
-                RunFont::Helvetica => {
-                    let size = (run.height * MM_TO_PT / HELVETICA_CAP_RATIO).max(min_size);
-                    let handle = PdfFontHandle::Builtin(if run.bold {
-                        BuiltinFont::HelveticaBold
-                    } else {
-                        BuiltinFont::Helvetica
-                    });
-                    (handle, size, 1.0)
-                }
-            };
+            let size_pt = (run.height * MM_TO_PT / font.cap_ratio).max(min_size);
+            let width_k = font.width_factor(run);
             if !size_pt.is_finite() {
                 continue;
             }
@@ -3691,7 +4074,7 @@ fn emit_searchable_text(
             ops.push(Op::SaveGraphicsState);
             ops.push(Op::StartTextSection);
             ops.push(Op::SetFont {
-                font: font_handle,
+                font: PdfFontHandle::External(font.font_id.clone()),
                 size: Pt(size_pt),
             });
             ops.push(Op::SetTextRenderingMode {
@@ -3726,26 +4109,13 @@ fn emit_searchable_text(
     emitted
 }
 
-/// Whether every char in `text` survives Base-14 WinAnsi encoding.
-///
-/// ASCII + Latin-1 incl. French accents and the `°±Ø` DXF specials — but NOT
-/// the C1 control range U+0080–U+009F (unassigned in WinAnsi; emitting them
-/// would mojibake). Anything else is rejected per-run so the exporter never
-/// emits a wrong `Tj` — those runs keep their outlines and stay unsearchable.
-/// (Runs set in an embedded subset bypass this gate: Identity-H covers any
-/// glyph the subset carries.)
-fn is_winansi_encodable(text: &str) -> bool {
-    text.chars().all(|c| {
-        let cp = c as u32;
-        cp <= 0xFF && !(0x80..=0x9F).contains(&cp)
-    })
-}
-
 // ── Embedded subset fonts (one system family × weight, cut to used glyphs) ──
 
-/// One embedded subset TrueType font for the search layer: a single system
-/// family at one weight, cut by `allsorts` to the glyphs the plot uses.
+/// One embedded TrueType font for the search layer: a single system family at
+/// one weight, cut by `allsorts` to the glyphs the plot uses, or the empty
+/// glyphs of [`blank_font`].
 struct EmbeddedSubset {
+    /// The system family, or for a blank font the run's font name.
     family: String,
     bold: bool,
     font_id: printpdf::FontId,
@@ -3785,17 +4155,19 @@ impl EmbeddedSubset {
     }
 }
 
-/// Embedded subsets for one export (Helvetica fallback needs no entry).
+/// Embedded fonts of the search layer for one export.
 #[derive(Default)]
 struct SearchableFontSet {
     subsets: Vec<EmbeddedSubset>,
+    /// Empty-glyph fonts for the runs no subset covers, by run font name.
+    blanks: Vec<EmbeddedSubset>,
 }
 
 impl SearchableFontSet {
     /// Collect every TTF-resolvable run's chars per (family, bold), subset
     /// each bucket with `allsorts`, and register the subsets on the document.
-    /// Anything unresolvable (SHX/LFF names, big-font pairs, CFF outlines,
-    /// missing files) simply gets no entry — those runs take Helvetica.
+    /// The runs no subset covers (SHX/LFF names, big-font pairs, CFF outlines,
+    /// missing files or characters) share one blank font per font name.
     fn build(doc: &mut PdfDocument, pages: &[PdfPageInput]) -> Self {
         use std::collections::{BTreeMap, BTreeSet};
         let mut buckets: BTreeMap<(String, bool), BTreeSet<char>> = BTreeMap::new();
@@ -3822,7 +4194,40 @@ impl SearchableFontSet {
                 out.subsets.push(subset);
             }
         }
+        let mut uncovered: BTreeMap<&str, BTreeSet<char>> = BTreeMap::new();
+        for page in pages {
+            for wire in page.content.wires.iter() {
+                for run in &wire.searchable_text {
+                    if !run.text.is_empty() && out.subset_for(run).is_none() {
+                        uncovered
+                            .entry(&run.font)
+                            .or_default()
+                            .extend(run.text.chars());
+                    }
+                }
+            }
+        }
+        for (font, chars) in &uncovered {
+            out.blanks.push(blank_font(doc, font, chars));
+        }
         out
+    }
+
+    /// The subset of the run's own family, when it holds every character.
+    fn subset_for(&self, run: &SearchableTextRun) -> Option<&EmbeddedSubset> {
+        let crate::scene::text::font_face::Face::Ttf { family, .. } =
+            crate::scene::text::font_face::Face::resolve(&run.font)
+        else {
+            return None;
+        };
+        self.find(&family, run.bold)
+            .filter(|subset| run.text.chars().all(|c| subset.gid_of.contains_key(&c)))
+    }
+
+    /// The font the run's text is set in.
+    fn pick(&self, run: &SearchableTextRun) -> Option<&EmbeddedSubset> {
+        self.subset_for(run)
+            .or_else(|| self.blanks.iter().find(|blank| blank.family == run.font))
     }
 
     fn find(&self, family: &str, bold: bool) -> Option<&EmbeddedSubset> {
@@ -3835,7 +4240,7 @@ impl SearchableFontSet {
 /// Subset one system family to `chars`, embed the subset, and register it.
 /// Returns `None` whenever embedding is impossible or pointless (no file, CFF
 /// outlines the stub can't describe, subset failure, nothing mappable) — the
-/// caller falls back to Helvetica, never to an invalid font dict.
+/// caller falls back to a [`blank_font`], never to an invalid font dict.
 fn subset_family(
     doc: &mut PdfDocument,
     family: &str,
@@ -3910,13 +4315,15 @@ fn subset_family(
     let (ascent, descent) = (sub.ascender(), sub.descender());
     let cp_map: std::collections::BTreeMap<u32, u16> =
         gid_chars.iter().map(|(c, g)| (*c as u32, *g)).collect();
-    // A styled family (its bold / italic face) reads as a plain font name.
-    let (base, styled_bold, italic) = crate::scene::text::sysfont::split_style(family);
-    let name = format!(
-        "{base}{}{}",
-        if styled_bold { " Bold" } else { "" },
-        if italic { " Italic" } else { "" }
-    );
+    let name = embedded_font_name(&bytes, index, Some(&ids)).unwrap_or_else(|| {
+        // A styled family (its bold / italic face) reads as a plain font name.
+        let (base, styled_bold, italic) = crate::scene::text::sysfont::split_style(family);
+        format!(
+            "{base}{}{}",
+            if styled_bold { " Bold" } else { "" },
+            if italic { " Italic" } else { "" }
+        )
+    });
     let parsed = printpdf::ParsedFont::with_glyph_data(
         subset_bytes,
         0,
@@ -3936,6 +4343,135 @@ fn subset_family(
         upem,
         cap_ratio,
     })
+}
+
+/// Embed a font of empty glyphs for `chars`, each as wide as the run font
+/// `font` draws it. The text layer it sets is invisible, so the glyphs need no
+/// outlines: only the characters, and the widths a selection follows.
+fn blank_font(
+    doc: &mut PdfDocument,
+    font: &str,
+    chars: &std::collections::BTreeSet<char>,
+) -> EmbeddedSubset {
+    use crate::scene::text::font_face::{Face, BIG_FONT_SEP, CODE_PAGE_SEP};
+    const UPEM: u16 = 1000;
+    const CAP: f32 = 700.0;
+    let face = Face::resolve(font);
+    let mut gid_of = std::collections::BTreeMap::new();
+    let mut width_of = std::collections::BTreeMap::new();
+    let mut widths = vec![0u16];
+    // Glyph 0 is `.notdef`; a font numbers its glyphs in 16 bits.
+    for (&c, gid) in chars.iter().zip(1..u16::MAX) {
+        let advance = if c.is_whitespace() {
+            face.word_spacing()
+        } else {
+            face.glyph(c)
+                .map_or(0.0, |g| g.advance + face.spacing_after(c))
+        };
+        // Glyph space has its capitals 9 units high.
+        let width = (advance.abs() * CAP / 9.0).round().min(f32::from(i16::MAX)) as u16;
+        gid_of.insert(c, gid);
+        width_of.insert(gid, width);
+        widths.push(width);
+    }
+    let name: String = font
+        .split([BIG_FONT_SEP, CODE_PAGE_SEP])
+        .next()
+        .and_then(|name| name.rsplit(['/', '\\']).next())
+        .map(|name| name.split('.').next().unwrap_or(name))
+        .into_iter()
+        .flat_map(str::chars)
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+        .collect();
+    let parsed = printpdf::ParsedFont::with_glyph_data(
+        blank_font_program(UPEM, &widths),
+        0,
+        Some(if name.is_empty() { "Text".into() } else { name }),
+        gid_of.iter().map(|(c, g)| (*c as u32, *g)).collect(),
+        width_of.clone(),
+        UPEM,
+        printpdf::FontMetrics {
+            ascent: BLANK_ASCENT,
+            descent: BLANK_DESCENT,
+        },
+    );
+    EmbeddedSubset {
+        family: font.to_string(),
+        bold: false,
+        font_id: doc.add_font(&parsed),
+        gid_of,
+        width_of,
+        upem: UPEM,
+        cap_ratio: CAP / f32::from(UPEM),
+    }
+}
+
+const BLANK_ASCENT: i16 = 750;
+const BLANK_DESCENT: i16 = -250;
+
+/// The bytes of a TrueType font whose glyphs are all empty, one per entry of
+/// `widths`: the tables a CIDFontType2 program must hold and no more.
+fn blank_font_program(upem: u16, widths: &[u16]) -> Vec<u8> {
+    fn words(values: &[i32]) -> Vec<u8> {
+        values
+            .iter()
+            .flat_map(|v| (*v as u16).to_be_bytes())
+            .collect()
+    }
+    let count = widths.len() as i32;
+    let widest = widths.iter().copied().max().unwrap_or(0) as i32;
+    let (ascent, descent) = (BLANK_ASCENT as i32, BLANK_DESCENT as i32);
+    // version 1.0, revision 1.0, checksum (set below), magic number, flags,
+    // units per em, two dates, bounds, style, smallest size, direction, short
+    // glyph offsets, glyph format.
+    let mut head = words(&[1, 0, 1, 0, 0, 0, 0x5F0F, 0x3CF5, 0, upem as i32]);
+    head.extend([0; 16]);
+    head.extend(words(&[0, descent, widest, ascent, 0, 8, 2, 0, 0]));
+    let mut hhea = words(&[1, 0, ascent, descent, 0, widest, 0, 0, widest, 1, 0, 0]);
+    hhea.extend(words(&[0, 0, 0, 0, 0, count]));
+    let mut maxp = words(&[1, 0, count, 0, 0, 0, 0, 2]);
+    maxp.extend([0; 16]);
+    let hmtx: Vec<u8> = widths
+        .iter()
+        .flat_map(|w| words(&[*w as i32, 0]))
+        .collect();
+    // Tables in tag order.
+    let tables: [(&[u8; 4], Vec<u8>); 6] = [
+        (b"glyf", vec![0; 4]),
+        (b"head", head),
+        (b"hhea", hhea),
+        (b"hmtx", hmtx),
+        (b"loca", vec![0; (widths.len() + 1) * 2]),
+        (b"maxp", maxp),
+    ];
+    let sum = |bytes: &[u8]| {
+        bytes.chunks(4).fold(0u32, |sum, chunk| {
+            let mut word = [0; 4];
+            word[..chunk.len()].copy_from_slice(chunk);
+            sum.wrapping_add(u32::from_be_bytes(word))
+        })
+    };
+    // Six tables: search range 64, selector 2, shift 32.
+    let mut out = words(&[1, 0, tables.len() as i32, 64, 2, 32]);
+    let mut offset = out.len() + tables.len() * 16;
+    let mut head_at = 0;
+    for (tag, data) in &tables {
+        if *tag == b"head" {
+            head_at = offset;
+        }
+        out.extend(*tag);
+        out.extend(sum(data).to_be_bytes());
+        out.extend((offset as u32).to_be_bytes());
+        out.extend((data.len() as u32).to_be_bytes());
+        offset += data.len().next_multiple_of(4);
+    }
+    for (_, data) in &tables {
+        out.extend(data);
+        out.resize(out.len().next_multiple_of(4), 0);
+    }
+    let adjust = 0xB1B0_AFBAu32.wrapping_sub(sum(&out));
+    out[head_at + 8..head_at + 12].copy_from_slice(&adjust.to_be_bytes());
+    out
 }
 
 /// Re-emit every wire's SDF text as vector geometry.
@@ -3998,22 +4534,25 @@ fn emit_text(
         if let Some(ctb) = plot_style {
             if wire.aci > 0 || ctb.is_stb {
                 ctb_color = ctb.resolve_style_color(wire.aci);
-                lw_override = options
-                    .object_lineweights
-                    .then(|| {
-                        ctb.resolve_style_lineweight(wire.aci).map(|mm| {
-                            let divisor = if options.scale_lineweights {
-                                1.0
-                            } else {
-                                scale.max(1e-6)
-                            };
-                            (mm * MM_TO_PT).max(0.1) / divisor
-                        })
-                    })
-                    .flatten();
+                lw_override = ctb
+                    .resolve_style_lineweight(wire.aci)
+                    .map(|mm| pen_pt(mm * MM_TO_PT));
                 screening = ctb.resolve_style_screening(wire.aci);
             }
         }
+        // Under the plot CTM, as the wire pass writes its pens.
+        let stroke_pen = {
+            let physical = if options.object_lineweights {
+                lw_override.unwrap_or_else(|| pen_pt(wire.line_weight_px * LW_PX_TO_PT))
+            } else {
+                0.0
+            };
+            if options.scale_lineweights {
+                physical
+            } else {
+                physical / scale.max(1e-6)
+            }
+        };
         for quad in verts.as_chunks::<4>().0 {
             let a = quad[0].color[3];
             if a < 0.01 {
@@ -4024,11 +4563,7 @@ fn emit_text(
             // black and leaves the text on its screen colour.
             let rgb = ctb_color.unwrap_or_else(|| {
                 let raw = [quad[0].color[0], quad[0].color[1], quad[0].color[2]];
-                if wire.aci != 0 || raw == [1.0; 3] {
-                    index_to_paper(wire.aci, raw)
-                } else {
-                    raw
-                }
+                object_to_paper(wire.aci, raw)
             });
             let [r, g, b] = plotted_color(rgb, a, screening, options);
 
@@ -4074,31 +4609,20 @@ fn emit_text(
                             continue;
                         }
                     }
-                    // Otherwise one filled triangle per triple.
-                    for tri in ge.fill_tris.chunks_exact(3) {
-                        ops.push(Op::DrawPolygon {
-                            polygon: Polygon {
-                                rings: vec![PolygonRing {
-                                    points: tri
-                                        .iter()
-                                        .map(|&p| LinePoint {
-                                            p: map(p),
-                                            bezier: false,
-                                        })
-                                        .collect(),
-                                }],
-                                mode: PaintMode::Fill,
-                                winding_order: WindingOrder::NonZero,
-                            },
-                        });
-                    }
+                    // Otherwise the outline of its triangles, in one path.
+                    let corners: Vec<[f32; 2]> = ge
+                        .fill_tris
+                        .iter()
+                        .map(|p| {
+                            let [wx, wy] = basis.world(p);
+                            [(wx + ox) as f32, (wy + oy) as f32]
+                        })
+                        .collect();
+                    emit_merged_fill(ops, corners.as_chunks::<3>().0.iter().map(|t| &t[..]));
                 } else {
                     // Stroke (LFF/SHX pen) font or hollow glyph: polylines.
-                    // Match the SDF atlas' nominal glyph-space pen instead of
-                    // borrowing the entity lineweight: Roman Duplex and similar
-                    // multi-stroke faces rely on that band to close the narrow
-                    // gaps between parallel centrelines. An explicit CTB
-                    // lineweight still wins and stays absolute under the plot CTM.
+                    // Its strokes are lines of the object and take the pen its
+                    // lines take: the plot style's, else the object's own.
                     ops.push(Op::SetOutlineColor {
                         col: Color::Rgb(Rgb {
                             r,
@@ -4107,20 +4631,7 @@ fn emit_text(
                             icc_profile: None,
                         }),
                     });
-                    let pen = if let Some(ctb_pen) = lw_override {
-                        if ge.bold {
-                            ctb_pen * 1.7
-                        } else {
-                            ctb_pen
-                        }
-                    } else {
-                        // The pen is in page user space (under the plot CTM),
-                        // so the 0.1 pt physical floor is divided by the scale.
-                        (glyph_to_world::nominal_pen_world_mm(ge.bold, basis.glyph_unit_mm() as f32)
-                            as f32
-                            * MM_TO_PT)
-                            .max(0.1 / scale.max(1e-6))
-                    };
+                    let pen = if ge.bold { stroke_pen * 1.7 } else { stroke_pen };
                     ops.push(Op::SetOutlineThickness { pt: Pt(pen) });
                     for stroke in &ge.strokes {
                         if stroke.len() < 2 {
@@ -4176,7 +4687,7 @@ fn emit_text(
 // ── Embedded TrueType text ─────────────────────────────────────────────────
 
 /// The atlas export snapshot, shared with the SVG outline path — the quad
-/// maths (uv key, plane mapping, glyph units, nominal pen) lives in
+/// maths (uv key, plane mapping, glyph units) lives in
 /// [`crate::scene::text::glyph_to_world`].
 type GlyphTable = std::sync::Arc<crate::scene::text::glyph_to_world::GlyphSnapshot>;
 
@@ -4298,7 +4809,8 @@ impl TextFonts {
                 && (font.blob.data.starts_with(&[0, 1, 0, 0])
                     || font.blob.data.starts_with(b"true"));
             if fonts_as == FontEmbedding::Whole && plain_truetype {
-                if let Some(parsed) = parsed_with_widths(font.blob.data.clone(), 0) {
+                if let Some(mut parsed) = parsed_with_widths(font.blob.data.clone(), 0) {
+                    parsed.font_name = embedded_font_name(&font.blob.data, 0, None);
                     doc.resources
                         .fonts
                         .map
@@ -4313,7 +4825,9 @@ impl TextFonts {
             let subset =
                 subset_font(&font.blob, &gids).and_then(|bytes| parsed_with_widths(bytes, 0));
             let parsed = match subset {
-                Some(parsed) => {
+                Some(mut parsed) => {
+                    parsed.font_name =
+                        embedded_font_name(&font.blob.data, font.blob.index, Some(&gids));
                     let remap: std::collections::HashMap<u16, u16> = gids
                         .iter()
                         .enumerate()
@@ -4326,7 +4840,11 @@ impl TextFonts {
                     log::warn!("PDF export: font subsetting failed; embedding the whole face");
                     let whole = parsed_with_widths(font.blob.data.clone(), font.blob.index);
                     match whole {
-                        Some(parsed) => parsed,
+                        Some(mut parsed) => {
+                            parsed.font_name =
+                                embedded_font_name(&font.blob.data, font.blob.index, None);
+                            parsed
+                        }
                         None => continue, // `font_for` already checked it parses
                     }
                 }
@@ -4337,6 +4855,43 @@ impl TextFonts {
                 .insert(font.id, PdfFont::new(parsed));
         }
     }
+}
+
+/// The name a PDF gives an embedded font: the face's PostScript name, which
+/// readers list and preflight tools match, after the six-letter tag that marks
+/// a subset (ISO 32000-1, 9.6.4). The tag follows the glyphs, so two different
+/// subsets of one face are told apart. `None` for a face without a name.
+fn embedded_font_name(data: &[u8], index: u32, subset: Option<&[u16]>) -> Option<String> {
+    use std::hash::{Hash, Hasher};
+    let face = ttf_parser::Face::parse(data, index).ok()?;
+    let named = |id| {
+        face.names()
+            .into_iter()
+            .filter(|name| name.name_id == id)
+            .find_map(|name| name.to_string())
+    };
+    let name: String = named(ttf_parser::name_id::POST_SCRIPT_NAME)
+        .or_else(|| named(ttf_parser::name_id::FULL_NAME))?
+        .chars()
+        .filter(|c| c.is_ascii_graphic() && !"()<>[]{}/%#+".contains(*c))
+        .collect();
+    if name.is_empty() {
+        return None;
+    }
+    let Some(gids) = subset else {
+        return Some(name);
+    };
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    (&name, gids).hash(&mut hasher);
+    let mut hash = hasher.finish();
+    let tag: String = std::iter::repeat_with(|| {
+        let letter = char::from(b'A' + (hash % 26) as u8);
+        hash /= 26;
+        letter
+    })
+    .take(6)
+    .collect();
+    Some(format!("{tag}+{name}"))
 }
 
 /// A [`ParsedFont`] for `bytes` that carries the face's real glyph advances
@@ -4601,13 +5156,79 @@ mod tests {
         }
     }
 
+    fn path(points: &[(f32, f32, bool)]) -> Vec<LinePoint> {
+        points
+            .iter()
+            .map(|&(x, y, bezier)| LinePoint { p: Point { x: Pt(x), y: Pt(y) }, bezier })
+            .collect()
+    }
+
+    fn off_line(p: (f32, f32), line: &[LinePoint]) -> f32 {
+        let p = glam::Vec2::new(p.0, p.1);
+        line.windows(2)
+            .map(|pair| {
+                let a = glam::Vec2::new(pair[0].p.x.0, pair[0].p.y.0);
+                let d = glam::Vec2::new(pair[1].p.x.0, pair[1].p.y.0) - a;
+                let t = ((p - a).dot(d) / d.length_squared().max(1e-20)).clamp(0.0, 1.0);
+                (p - a - d * t).length()
+            })
+            .fold(f32::INFINITY, f32::min)
+    }
+
+    /// Steps finer than the written digits go, and the line stays in place.
+    #[test]
+    fn a_line_in_tiny_steps_is_written_with_the_points_it_needs() {
+        let wave: Vec<(f32, f32, bool)> = (0..5000)
+            .map(|i| i as f32 * 0.004)
+            .map(|x| (x, x.sin(), false))
+            .collect();
+        let thin = super::thinned(&path(&wave), 0.005).into_owned();
+        assert!(thin.len() < 300, "{} points", thin.len());
+        for &(x, y, _) in &wave {
+            assert!(off_line((x, y), &thin) <= 0.0051, "{x}, {y}");
+        }
+        // Corners stay, and so does a line drawn there and back.
+        for corners in [
+            &[(0.0, 0.0, false), (10.0, 0.0, false), (10.0, 5.0, false)][..],
+            &[(0.0, 0.0, false), (10.0, 0.0, false), (4.0, 0.0, false)][..],
+        ] {
+            assert_eq!(super::thinned(&path(corners), 0.005).len(), 3);
+        }
+    }
+
+    /// A curve is written whole or left out; a tiny closed one stays a mark.
+    #[test]
+    fn curves_too_small_to_write_are_left_out() {
+        let mut curves = vec![(0.0, 0.0, false)];
+        for i in 0..100 {
+            let x = i as f32 * 0.0001;
+            curves.extend([(x, 0.0, true), (x, 0.0, true), (x, 0.0, false)]);
+        }
+        curves.extend([(1.0, 1.0, true), (2.0, 1.0, true), (3.0, 0.0, false)]);
+        let thin = super::thinned(&path(&curves), 0.005).into_owned();
+        let kinds: Vec<bool> = thin.iter().map(|point| point.bezier).collect();
+        assert!(thin.len() <= 7, "{} points", thin.len());
+        assert_eq!(kinds[kinds.len() - 4..], [false, true, true, false]);
+
+        let speck = [
+            (5.0, 5.0, false),
+            (5.001, 5.0, false),
+            (5.003, 5.0, false),
+            (5.001, 5.001, false),
+            (5.0, 5.0, false),
+        ];
+        let thin = super::thinned(&path(&speck), 0.005).into_owned();
+        assert_eq!(thin.len(), 3);
+        assert_eq!(thin[1].p.x.0, 5.003);
+    }
+
     #[test]
     fn dash_ranges_align_a_run_on_its_end_dashes() {
         let mut pattern = [0.0; 8];
         pattern[0] = 20.0;
         pattern[1] = -20.0;
         // L = 110, k = 2, D = 25: 0-25, 45-65, 85-110.
-        let ranges = super::dash_ranges(0.0, 110.0, 110.0, 40.0, &pattern);
+        let ranges = super::dash_ranges(0.0, 110.0, 110.0, 40.0, &pattern, 0.0);
         let expected = [[0.0, 25.0], [45.0, 65.0], [85.0, 110.0]];
         assert_eq!(ranges.len(), expected.len(), "{ranges:?}");
         for (range, want) in ranges.iter().zip(expected) {
@@ -4615,16 +5236,75 @@ mod tests {
             assert!((range[1] * 110.0 - want[1]).abs() < 1e-2, "{ranges:?}");
         }
         // The same run in two segments, split inside its middle dash.
-        let first = super::dash_ranges(0.0, 55.0, 110.0, 40.0, &pattern);
+        let first = super::dash_ranges(0.0, 55.0, 110.0, 40.0, &pattern, 0.0);
         assert_eq!(first.len(), 2);
         assert!((first[1][1] - 1.0).abs() < 1e-4, "{first:?}");
-        let second = super::dash_ranges(55.0, 110.0, 110.0, 40.0, &pattern);
+        let second = super::dash_ranges(55.0, 110.0, 110.0, 40.0, &pattern, 0.0);
         assert!(second[0][0].abs() < 1e-4, "{second:?}");
         // A run no longer than a period is one dash.
         assert_eq!(
-            super::dash_ranges(0.0, 30.0, 30.0, 40.0, &pattern),
+            super::dash_ranges(0.0, 30.0, 30.0, 40.0, &pattern, 0.0),
             vec![[0.0, 1.0]]
         );
+    }
+
+    #[test]
+    fn a_dot_sits_on_its_station_and_moves_no_dash() {
+        let near = |ranges: &[[f32; 2]], length: f32, want: &[[f32; 2]]| {
+            assert_eq!(ranges.len(), want.len(), "{ranges:?}");
+            for (range, want) in ranges.iter().zip(want) {
+                assert!((range[0] * length - want[0]).abs() < 1e-3, "{ranges:?}");
+                assert!((range[1] * length - want[1]).abs() < 1e-3, "{ranges:?}");
+            }
+        };
+        let dash_dot = [10.0, -5.0, 0.0, -5.0, 0.0, 0.0, 0.0, 0.0];
+        let want = [[0.0, 10.0], [14.5, 15.5], [20.0, 30.0]];
+        near(&super::dash_ranges(0.0, 30.0, 0.0, 20.0, &dash_dot, 1.0), 30.0, &want);
+        // The same stretch from its other end.
+        let want = [[0.0, 10.0], [14.5, 15.5], [20.0, 30.0]];
+        near(&super::dash_ranges(30.0, 0.0, 0.0, 20.0, &dash_dot, 1.0), 30.0, &want);
+        // Dots alone, and a stretch that begins in the middle of one.
+        let dots = [0.0, -5.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        let want = [[0.0, 0.5], [4.5, 5.5], [9.5, 10.5]];
+        near(&super::dash_ranges(0.0, 12.0, 0.0, 5.0, &dots, 1.0), 12.0, &want);
+        assert!(super::dash_ranges(1.0, 4.0, 0.0, 5.0, &dots, 1.0).is_empty());
+        // Only a pen with a butt end needs a length to show one.
+        assert_eq!(super::linetype_dot_mm(true, 0.5), 0.5);
+        assert!(super::linetype_dot_mm(false, 0.5) < 0.1);
+    }
+
+    /// Two dashed segments that meet, the sheet showing only the corner. The
+    /// dash across it stays one stroke, and the others stay where they were.
+    #[test]
+    fn a_dashed_corner_far_along_its_line_plots_like_a_near_one() {
+        let ends = |reach: f32| {
+            let mut wire = WireModel::solid(
+                "synthetic".into(),
+                vec![[100.0 - reach, 50.0, 0.0], [100.0, 50.0, 0.0], [100.0, 50.0 + reach, 0.0]],
+                WireModel::WHITE,
+                false,
+            );
+            wire.set_dash_pattern(20.0, [12.0, -8.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+            // Tiled from the corner, whatever the length.
+            wire.pattern_stations = vec![-reach, 0.0, reach, 0.0];
+            let page = test_page(vec![PlotWire { wire, draw_depth: 0.0 }]);
+            let text = pdf_stream_text(&render_pdf_bytes(&[page], None).unwrap());
+            let on_sheet = text
+                .lines()
+                .filter(|line| line.ends_with(" l") || line.ends_with(" m"))
+                .filter(|line| {
+                    let at = |i: usize| line.split(' ').nth(i).unwrap().parse::<f32>().unwrap();
+                    (0.0..500.0).contains(&at(0)) && (0.0..500.0).contains(&at(1))
+                })
+                .map(String::from)
+                .collect::<Vec<_>>();
+            (on_sheet, text.len())
+        };
+        let (near, near_bytes) = ends(2_000.0);
+        let (far, far_bytes) = ends(200_000.0);
+        assert!(near.len() > 10, "{near:?}");
+        assert_eq!(near, far);
+        assert!(far_bytes < 2 * near_bytes, "{near_bytes} and {far_bytes} bytes");
     }
 
     #[test]
@@ -4633,7 +5313,7 @@ mod tests {
         pattern[0] = 20.0;
         pattern[1] = -20.0;
         // L = 100 holds 2 periods of 50: 0-25, 50-75.
-        let ranges = super::dash_ranges(0.0, 100.0, -100.0, 40.0, &pattern);
+        let ranges = super::dash_ranges(0.0, 100.0, -100.0, 40.0, &pattern, 0.0);
         let expected = [[0.0, 25.0], [50.0, 75.0]];
         assert_eq!(ranges.len(), expected.len(), "{ranges:?}");
         for (range, want) in ranges.iter().zip(expected) {
@@ -4642,14 +5322,14 @@ mod tests {
         }
         // Before the start of the pattern, as on a polyline's first segment:
         // the gap that closes the last period, and the dash ahead of it.
-        assert!(super::dash_ranges(-25.0, 0.0, -100.0, 40.0, &pattern).is_empty());
+        assert!(super::dash_ranges(-25.0, 0.0, -100.0, 40.0, &pattern, 0.0).is_empty());
         assert_eq!(
-            super::dash_ranges(-50.0, -25.0, -100.0, 40.0, &pattern),
+            super::dash_ranges(-50.0, -25.0, -100.0, 40.0, &pattern, 0.0),
             vec![[0.0, 1.0]]
         );
         // Shorter than a period: solid.
         assert_eq!(
-            super::dash_ranges(0.0, 39.0, -39.0, 40.0, &pattern),
+            super::dash_ranges(0.0, 39.0, -39.0, 40.0, &pattern, 0.0),
             vec![[0.0, 1.0]]
         );
     }
@@ -4663,6 +5343,22 @@ mod tests {
         for rgb in [[1.0, 1.0, 0.0], [0.0, 1.0, 1.0], [1.0, 1.0, 0.5]] {
             assert_eq!(adapt_to_paper(rgb), rgb, "{rgb:?} must plot as drawn");
         }
+    }
+
+    #[test]
+    fn an_index_colour_plots_in_its_plot_shade() {
+        use crate::display::screen_palette::screen_rgb;
+        let steps = |rgb: [f32; 3]| rgb.map(|c| (c * 255.0).round() as u8);
+        assert_eq!(steps(object_to_paper(12, screen_rgb(12))), [221, 0, 0]);
+        // The lightest grey is not colour 7 and does not turn black.
+        assert_eq!(steps(object_to_paper(254, screen_rgb(254))), [219; 3]);
+        // One word in index 14 inside a text in colour 7, or in a true colour.
+        assert_eq!(steps(object_to_paper(7, screen_rgb(14))), [184, 0, 0]);
+        assert_eq!(steps(object_to_paper(0, screen_rgb(14))), [184, 0, 0]);
+        assert_eq!(object_to_paper(7, [1.0; 3]), [0.0; 3]);
+        // A true colour plots as chosen.
+        let chosen = [0.9, 0.9, 0.9];
+        assert_eq!(object_to_paper(0, chosen), chosen);
     }
 
     fn test_page(wires: Vec<PlotWire>) -> PdfPageInput {
@@ -4710,7 +5406,7 @@ mod tests {
     fn geopdf_plot_export_is_opt_in_precise_and_excluded_from_plain_rendering() {
         let page = geopdf_test_page(0);
         let plain = render_pdf_bytes(std::slice::from_ref(&page), None).unwrap();
-        assert!(plain.starts_with(b"%PDF-1.3"));
+        assert!(plain.starts_with(b"%PDF-1.7"));
         assert!(!plain.windows(b"/VP".len()).any(|window| window == b"/VP"));
 
         let bytes = render_plot_pdf_bytes(std::slice::from_ref(&page), None).unwrap();
@@ -5406,6 +6102,33 @@ mod tests {
     }
 
     #[test]
+    fn a_line_of_no_weight_is_written_as_the_thinnest_the_device_draws() {
+        let wire = |px: f32, y: f32| {
+            let mut wire = PlotWire {
+                wire: WireModel::solid(
+                    "test".into(),
+                    vec![[0.0, y, 0.0], [2.0, y, 0.0]],
+                    [1.0, 0.0, 0.0, 1.0],
+                    false,
+                ),
+                draw_depth: 0.0,
+            };
+            wire.wire.line_weight_px = px;
+            wire
+        };
+        let widths = |wires, object_lineweights| {
+            let mut page = test_page(wires);
+            page.options.object_lineweights = object_lineweights;
+            stroke_widths(&pdf_stream_text(&render_pdf_bytes(&[page], None).unwrap()))
+        };
+        let drawn = widths(vec![wire(0.0, 1.0), wire(2.0, 2.0)], true);
+        assert!(drawn.contains(&0.0), "{drawn:?}");
+        assert!(drawn.iter().any(|w| (w - 2.0 * LW_PX_TO_PT).abs() < 1e-3), "{drawn:?}");
+        let thin = widths(vec![wire(2.0, 2.0)], false);
+        assert!(!thin.is_empty() && thin.iter().all(|w| *w == 0.0), "{thin:?}");
+    }
+
+    #[test]
     fn a_drawing_in_metres_keeps_the_pens_of_its_objects_apart() {
         // 1:20 in metres enlarges the drawing 50 times, so pens of 0.9 pt and
         // 1.2 pt are written as 0.018 and 0.024.
@@ -5457,6 +6180,41 @@ mod tests {
             },
             draw_depth: 0.0,
         }
+    }
+
+    #[test]
+    fn a_pen_font_text_is_drawn_with_the_pen_of_its_object() {
+        let widths = |px: f32, scale: f32, options: PdfPlotOptions| {
+            let mut wire = text_wire("HELLO", [20.0, 20.0, 0.0]).wire;
+            wire.line_weight_px = px;
+            let mut ops = Vec::new();
+            let mut fonts = TextFonts::default();
+            emit_text(&mut ops, &mut fonts, &[wire], 0.0, 0.0, scale, None, options);
+            let mut widths: Vec<f32> = ops
+                .iter()
+                .filter_map(|op| match op {
+                    Op::SetOutlineThickness { pt } => Some(pt.0 * scale),
+                    _ => None,
+                })
+                .collect();
+            widths.dedup();
+            widths
+        };
+        let plain = PdfPlotOptions::default();
+        for (px, scale) in [(1.0, 1.0), (2.0, 1.0), (2.0, 0.02), (4.0, 50.0)] {
+            let drawn = widths(px, scale, plain);
+            assert_eq!(drawn.len(), 1, "{drawn:?}");
+            assert!(
+                (drawn[0] - px * LW_PX_TO_PT).abs() < 1e-3,
+                "{px} px at {scale}: {drawn:?}"
+            );
+        }
+        let thin = PdfPlotOptions {
+            object_lineweights: false,
+            ..plain
+        };
+        let drawn = widths(4.0, 1.0, thin);
+        assert_eq!(drawn, [0.0], "no lineweights");
     }
 
     // Draw ops `emit_text` produces for one run of glyph vertices.
@@ -5557,6 +6315,16 @@ mod tests {
         }
     }
 
+    /// The first page's text, as a reader extracts it.
+    fn extracted_text(bytes: &[u8]) -> String {
+        lopdf::Document::load_mem(bytes)
+            .unwrap()
+            .extract_text(&[1])
+            .unwrap()
+            .trim()
+            .to_string()
+    }
+
     // Outline-only export exposes zero BT operators and no extractable text;
     // a preserved run must emit a real invisible (`Tr 3`) `BT … Tj ET` with
     // the string, on top of the unchanged outlines.
@@ -5570,14 +6338,7 @@ mod tests {
             stream.contains("BT"),
             "no text object (BT) in searchable export"
         );
-        assert!(
-            stream.contains("CMa-03"),
-            "searchable string missing from content stream"
-        );
-        assert!(
-            stream.contains("/Helvetica"),
-            "searchable export should reference the text font resource"
-        );
+        assert_eq!(extracted_text(&bytes), "CMa-03");
         assert!(
             stream.contains("Tj") || stream.contains("TJ"),
             "no text-showing operator (Tj/TJ)"
@@ -5627,13 +6388,14 @@ mod tests {
         let searchable_stream = pdf_stream_text(&searchable_bytes);
 
         assert!(
-            !outline_stream.contains("HELLO"),
+            !outline_stream.contains("BT") && extracted_text(&outline_bytes).is_empty(),
             "outline path must not leak extractable text"
         );
         assert!(
-            searchable_stream.contains("HELLO") && searchable_stream.contains("BT"),
-            "searchable path must carry extractable BT/Tj text"
+            searchable_stream.contains("BT"),
+            "searchable path must carry BT/Tj text"
         );
+        assert_eq!(extracted_text(&searchable_bytes), "HELLO");
         assert!(
             searchable_stream.contains("Tr"),
             "searchable text must render invisibly (Tr)"
@@ -5646,16 +6408,35 @@ mod tests {
         );
     }
 
-    // Per-run fallback: a non-WinAnsi run (Greek/Cyrillic/CJK/symbols) emits
-    // no `Tj` — its outlines still draw, so nothing renders as missing glyphs.
+    // A stroke font has no font program, whatever the script: its text still
+    // reads back whole.
     #[test]
-    fn searchable_text_skips_non_winansi_runs() {
-        let wire = searchable_wire("ΩΩ", [20.0, 20.0, 0.0]);
-        let stream = pdf_stream_text(&render_pdf_bytes(&[test_page(vec![wire])], None).unwrap());
-        assert!(
-            !stream.contains("BT"),
-            "non-encodable run must not emit a text object"
-        );
+    fn stroke_font_text_is_searchable_in_any_script() {
+        for text in ["Secțiune ăâîșț", "Кабель", "中文", "ΩΩ ≤ 4"] {
+            let wire = searchable_wire(text, [20.0, 20.0, 0.0]);
+            let bytes = render_pdf_bytes(&[test_page(vec![wire])], None).unwrap();
+            assert_eq!(extracted_text(&bytes), text);
+        }
+    }
+
+    // The invisible text is as wide as the drawn one, letter by letter, so a
+    // selection covers it: a wide W is not given the room of an i.
+    #[test]
+    fn blank_font_has_the_drawn_advances() {
+        use crate::scene::text::font_face::Face;
+        let mut doc = printpdf::PdfDocument::new("blank");
+        let font = blank_font(&mut doc, "romans.shx", &"Wi ".chars().collect());
+        let face = Face::resolve("romans.shx");
+        let drawn = |c| (face.glyph(c).unwrap().advance + face.spacing_after(c)) * 700.0 / 9.0;
+        for c in ['W', 'i'] {
+            let width = font.width_of[&font.gid_of[&c]] as f32;
+            assert!((width - drawn(c)).abs() <= 1.0, "{c}: {width}");
+        }
+        let program = blank_font_program(1000, &[0, 640, 210]);
+        let parsed = ttf_parser::Face::parse(&program, 0).unwrap();
+        assert_eq!(parsed.number_of_glyphs(), 3);
+        assert_eq!(parsed.units_per_em(), 1000);
+        assert_eq!(parsed.glyph_hor_advance(ttf_parser::GlyphId(1)), Some(640));
     }
 
     // Rotation must ride a text matrix (Tm), not just an angle — a 90° run
@@ -5664,26 +6445,13 @@ mod tests {
     fn searchable_text_rotation_uses_text_matrix() {
         let mut wire = searchable_wire("AB", [20.0, 20.0, 0.0]);
         wire.wire.searchable_text[0].rotation = std::f32::consts::FRAC_PI_2;
-        let stream = pdf_stream_text(&render_pdf_bytes(&[test_page(vec![wire])], None).unwrap());
-        assert!(stream.contains("AB"), "rotated run lost its string");
+        let bytes = render_pdf_bytes(&[test_page(vec![wire])], None).unwrap();
+        let stream = pdf_stream_text(&bytes);
+        assert_eq!(extracted_text(&bytes), "AB", "rotated run lost its string");
         assert!(
             stream.contains("Tm"),
             "rotated run needs an explicit text matrix (Tm)"
         );
-    }
-
-    #[test]
-    fn winansi_filter_covers_accents_and_rejects_cjk() {
-        assert!(is_winansi_encodable("CMa-03"));
-        assert!(is_winansi_encodable("crème °±Ø"));
-        assert!(!is_winansi_encodable("Ω"));
-        assert!(!is_winansi_encodable("中"));
-        // C1 controls are unassigned in WinAnsi: emitting them would mojibake
-        // (explicit \u escapes — a literal control char would not survive
-        // editors, and NBSP U+00A0 next door *is* encodable).
-        assert!(is_winansi_encodable("a\u{a0}b")); // NBSP is WinAnsi 0xA0
-        assert!(!is_winansi_encodable("a\u{80}b"));
-        assert!(!is_winansi_encodable("a\u{9f}b"));
     }
 
     #[test]
@@ -5835,6 +6603,7 @@ mod tests {
                 kind,
                 invert: false,
                 shift: 0.0,
+                frame: None,
             },
             name: "GRADIENT".into(),
             color,
@@ -5987,6 +6756,94 @@ mod tests {
             .all(|(got, mm)| (*got as f64 - mm * MM_TO_PT as f64).abs() < 0.01)
     }
 
+    /// A file of several layouts lists them as bookmarks, each opening its
+    /// page; a file of one page has nothing to list.
+    #[test]
+    fn several_layouts_are_listed_as_bookmarks() {
+        let sheet = |name: &str| {
+            let mut page = linked_page();
+            page.content.sheet_name = Some(name.into());
+            page
+        };
+        let pages = [sheet("A1"), sheet("Fațadă"), sheet("Detail")];
+        let doc = lopdf::Document::load_mem(&render_pdf_bytes(&pages, None).unwrap()).unwrap();
+        let catalog = doc.catalog().unwrap();
+        assert_eq!(catalog.get(b"PageMode").unwrap().as_name().unwrap(), b"UseOutlines");
+        let root = catalog.get(b"Outlines").unwrap().as_reference().unwrap();
+        let root = doc.get_dictionary(root).unwrap();
+        assert_eq!(root.get(b"Count").unwrap().as_i64().unwrap(), 3);
+        let page_ids: Vec<_> = doc.get_pages().into_values().collect();
+        let mut next = root.get(b"First").ok().cloned();
+        let mut listed = Vec::new();
+        while let Some(id) = next.and_then(|item| item.as_reference().ok()) {
+            let item = doc.get_dictionary(id).unwrap();
+            let title = lopdf::decode_text_string(item.get(b"Title").unwrap()).unwrap();
+            let page = item.get(b"Dest").unwrap().as_array().unwrap()[0].as_reference().unwrap();
+            listed.push((title, page_ids.iter().position(|id| *id == page)));
+            next = item.get(b"Next").ok().cloned();
+        }
+        assert_eq!(
+            listed,
+            [("A1".into(), Some(0)), ("Fațadă".into(), Some(1)), ("Detail".into(), Some(2))]
+        );
+        let one = lopdf::Document::load_mem(&render_pdf_bytes(&pages[..1], None).unwrap()).unwrap();
+        assert!(one.catalog().unwrap().get(b"Outlines").is_err());
+    }
+
+    /// A viewer measures the sheet in paper units and a viewport in model
+    /// units, and names each page after its layout.
+    #[test]
+    fn a_page_carries_its_scales_and_its_layouts_name() {
+        let mut page = linked_page();
+        page.content.sheet_name = Some("Fațadă".into());
+        page.content.scales = vec![
+            crate::output::plot::PlotScaleArea { area: None, ratio: 1.0, unit: "mm" },
+            // 1:100 of a drawing in metres.
+            crate::output::plot::PlotScaleArea {
+                area: Some([20.0, 30.0, 120.0, 90.0]),
+                ratio: 0.1,
+                unit: "m",
+            },
+            // Off the page: nothing to measure in.
+            crate::output::plot::PlotScaleArea {
+                area: Some([-90.0, -90.0, -20.0, -20.0]),
+                ratio: 0.1,
+                unit: "m",
+            },
+        ];
+        let bytes = render_pdf_bytes(&[page], None).unwrap();
+        let doc = lopdf::Document::load_mem(&bytes).unwrap();
+        let id = doc.get_pages().into_values().next().unwrap();
+        let viewports = doc.get_dictionary(id).unwrap().get(b"VP").unwrap().as_array().unwrap();
+        let read = |index: usize| {
+            let viewport = viewports[index].as_dict().unwrap();
+            let numbers: Vec<f32> = viewport.get(b"BBox").unwrap().as_array().unwrap().iter()
+                .map(|v| v.as_float().unwrap()).collect();
+            let measure = viewport.get(b"Measure").unwrap().as_dict().unwrap();
+            let x = measure.get(b"X").unwrap().as_array().unwrap()[0].as_dict().unwrap();
+            let ratio = String::from_utf8(measure.get(b"R").unwrap().as_str().unwrap().to_vec());
+            let unit = String::from_utf8(x.get(b"U").unwrap().as_str().unwrap().to_vec());
+            (
+                <[f32; 4]>::try_from(numbers).unwrap(),
+                x.get(b"C").unwrap().as_float().unwrap(),
+                unit.unwrap(),
+                ratio.unwrap(),
+            )
+        };
+        assert_eq!(viewports.len(), 2);
+        let (_, per_point, unit, ratio) = read(0);
+        assert!((per_point - 25.4 / 72.0).abs() < 1e-5, "{per_point}");
+        assert_eq!((unit.as_str(), ratio.as_str()), ("mm", "1 mm = 1 mm"));
+        let (rect, per_point, unit, ratio) = read(1);
+        assert!(near(rect, [20.0, 30.0, 120.0, 90.0]), "{rect:?}");
+        assert!((per_point - 2.54 / 72.0).abs() < 1e-6, "{per_point}");
+        assert_eq!((unit.as_str(), ratio.as_str()), ("m", "1 mm = 0.1 m"));
+        let labels = doc.catalog().unwrap().get(b"PageLabels").unwrap().as_dict().unwrap();
+        let labels = labels.get(b"Nums").unwrap().as_array().unwrap();
+        let label = labels[1].as_dict().unwrap().get(b"P").unwrap();
+        assert_eq!(lopdf::decode_text_string(label).unwrap(), "Fațadă");
+    }
+
     /// A link covers its object's plotted ink, or its own area where it
     /// plots none, and opens its address or a page of the file.
     #[test]
@@ -6090,12 +6947,8 @@ mod tests {
         // Same page, windowed clip around the origin run only.
         let mut page = test_page(vec![inside, outside]);
         page.clip = Some((0.0, 0.0, 100.0, 100.0));
-        let stream = pdf_stream_text(&render_pdf_bytes(&[page], None).unwrap());
-        assert!(stream.contains("IN"), "inside run must survive the clip");
-        assert!(
-            !stream.contains("OUT"),
-            "outside run must be culled by the clip"
-        );
+        let text = extracted_text(&render_pdf_bytes(&[page], None).unwrap());
+        assert_eq!(text, "IN", "only the inside run survives the clip");
     }
     /// A letter that takes the room of another font's is scaled and moved along
     /// the line, and so is the one embedded in its place.
@@ -6253,6 +7106,54 @@ mod tests {
         }
     }
 
+    /// Every filled path of `ops`, as its rings in sheet millimetres.
+    fn filled_paths(ops: &[Op]) -> Vec<Vec<Vec<[f32; 2]>>> {
+        ops.iter()
+            .filter_map(|op| match op {
+                Op::DrawPolygon { polygon } if polygon.mode == PaintMode::Fill => Some(
+                    polygon
+                        .rings
+                        .iter()
+                        .map(|ring| {
+                            let mm = |v: Pt| (v.0 / MM_TO_PT * 1e3).round() / 1e3;
+                            ring.points.iter().map(|p| [mm(p.p.x), mm(p.p.y)]).collect()
+                        })
+                        .collect(),
+                ),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Two triangles filled one by one leave a hairline of paper along the
+    /// edge between them; one path round both has no edge there.
+    #[test]
+    fn a_fill_of_triangles_is_one_path_round_them() {
+        let mut wire = WireModel::default();
+        wire.color = [1.0, 0.0, 0.0, 1.0];
+        wire.fill_tris = vec![
+            [0.0, 0.0, 0.0],
+            [20.0, 0.0, 0.0],
+            [20.0, 20.0, 0.0],
+            // The other half, given the other way round.
+            [0.0, 0.0, 0.0],
+            [0.0, 20.0, 0.0],
+            [20.0, 20.0, 0.0],
+        ];
+        let mut ops = Vec::new();
+        let options = PdfPlotOptions::default();
+        let mut shadings = GradientShadings::default();
+        emit_wire_fills(
+            &mut ops, &mut shadings, &[wire], 0.0, 5.0, 0.0, None, 1.0, options, None,
+        );
+        let paths = filled_paths(&ops);
+        assert_eq!(paths.len(), 1, "{paths:?}");
+        assert_eq!(paths[0].len(), 1, "{paths:?}");
+        let mut corners = paths[0][0].clone();
+        corners.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        assert_eq!(corners, [[5.0, 0.0], [5.0, 20.0], [25.0, 0.0], [25.0, 20.0]]);
+    }
+
     #[test]
     fn light_truecolor_wire_fill_and_text_preserve_rgb() {
         let pale_teal = [0.90_f32, 0.95, 0.94, 1.0];
@@ -6296,7 +7197,42 @@ mod tests {
 
 #[cfg(test)]
 mod document_info_tests {
-    use super::{pdf_date, set_document_info};
+    use super::{embedded_font_name, pdf_date, set_document_info};
+
+    #[test]
+    fn a_plot_says_what_it_is() {
+        let bytes = super::render_pdf_bytes(&[], None).unwrap();
+        assert!(bytes.starts_with(b"%PDF-1.7"), "transparency and layers need 1.5");
+        let doc = lopdf::Document::load_mem(&bytes).unwrap();
+        let id = doc.trailer.get(b"Info").unwrap().as_reference().unwrap();
+        let info = doc.get_dictionary(id).unwrap();
+        assert!(info.get(b"GTS_PDFXVersion").is_err(), "a plot is not PDF/X");
+        for key in [&b"Creator"[..], b"Producer"] {
+            assert_eq!(info.get(key).unwrap().as_str().unwrap(), b"Open CAD Studio");
+        }
+    }
+
+    #[test]
+    fn an_embedded_font_keeps_its_name() {
+        let Some((data, index)) = ["DejaVu Sans", "Liberation Sans", "Arial"]
+            .iter()
+            .find_map(|family| {
+                crate::scene::text::sysfont::with_face_data(family, |data, index| {
+                    (data.to_vec(), index)
+                })
+            })
+        else {
+            eprintln!("no TrueType system font: skipped");
+            return;
+        };
+        let whole = embedded_font_name(&data, index, None).unwrap();
+        assert!(["DejaVuSans", "LiberationSans", "ArialMT"].contains(&whole.as_str()), "{whole}");
+        let subset = embedded_font_name(&data, index, Some(&[0, 5])).unwrap();
+        let (tag, name) = subset.split_once('+').unwrap();
+        assert_eq!(name, whole);
+        assert!(tag.len() == 6 && tag.bytes().all(|b| b.is_ascii_uppercase()), "{tag}");
+        assert_ne!(subset, embedded_font_name(&data, index, Some(&[0, 6])).unwrap());
+    }
 
     fn at(secs: u64) -> std::time::SystemTime {
         std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs)

@@ -74,6 +74,7 @@ impl Controls {
             current: 0,
             total: 0,
             focused: None,
+            reached: None,
         }));
     }
 

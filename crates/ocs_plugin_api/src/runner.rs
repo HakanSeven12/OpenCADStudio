@@ -71,7 +71,9 @@ pub fn run_with_plugin(
     mut plugin: Box<dyn BuiltinPlugin>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     use crate::version_info::{SELF_HOSTED_API_VERSION, WIRE_SCHEMA_ENV, wire_schema};
-    if version >= SELF_HOSTED_API_VERSION {
+    if plugin.codec_free() {
+        crate::ipc::codec_free::declare();
+    } else if version >= SELF_HOSTED_API_VERSION {
         if let Ok(host) = std::env::var(WIRE_SCHEMA_ENV) {
             if host != wire_schema() {
                 return Err(format!(
@@ -130,7 +132,12 @@ fn run_v3(
         eprintln!("[runner] host -> runner: {msg:?}");
         match msg {
             HostToPlugin::Request(req) => {
-                let resp = handle_host_request(plugin, interactive, &client, req);
+                let resp = crate::ipc::codec_free::check_response(handle_host_request(
+                    plugin,
+                    interactive,
+                    &client,
+                    req,
+                ));
                 eprintln!("[runner] runner -> host: {resp:?}");
                 send(&mut client.stream_ref(), &PluginToHost::Response(resp))?;
             }
@@ -319,7 +326,7 @@ fn run_v4(
                     api_version,
                     payload,
                 ) {
-                    client.send_response(id, resp)?;
+                    client.send_response(id, crate::ipc::codec_free::check_response(resp))?;
                     // API v13: the notification subscription is verifiably
                     // live — a request has been fully served, so the loop is
                     // draining and the host knows this process's id. The host

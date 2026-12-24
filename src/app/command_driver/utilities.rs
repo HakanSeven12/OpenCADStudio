@@ -1711,6 +1711,7 @@ impl OpenCADStudio {
 
     /// `INSERT B1 40,20 …` as `-INSERT B1 40,20 …`; `BLOCK` and `TABLE 3 4 …`
     /// the same. `TABLE INSERTROW 2` stays: it edits the selected table.
+    /// `BCLOSE S` / `BCLOSE D` answer the save question on the line.
     fn command_line_form(&self, line: &str) -> Option<String> {
         let (verb, rest) = line.trim_start().split_once(char::is_whitespace)?;
         let first = rest.split_whitespace().next()?;
@@ -1722,6 +1723,17 @@ impl OpenCADStudio {
             "INSERT" => "-INSERT",
             "BLOCK" | "BMAKE" => "-BLOCK",
             "TABLE" if first.parse::<u32>().is_ok() => "-TABLE",
+            "BCLOSE" if self.tabs[self.active_tab].active_block_edit.is_some() => {
+                let word = first.trim_start_matches('_').to_ascii_uppercase();
+                let close = match word.as_str() {
+                    "" => return None,
+                    word if "SAVE".starts_with(word) => "BEDIT_SAVE",
+                    word if "DISCARD".starts_with(word) => "BEDIT_DISCARD",
+                    _ => return None,
+                };
+                let rest = rest.trim_start()[first.len()..].trim_start();
+                return Some(format!("{close} {rest}").trim_end().to_string());
+            }
             _ => return None,
         };
         Some(format!("{dashed} {rest}"))
@@ -1912,9 +1924,12 @@ impl OpenCADStudio {
             || tokens[0].eq_ignore_ascii_case("LT")
             // -LINETYPE takes its option and quoted names on one line.
             || tokens[0].eq_ignore_ascii_case("-LINETYPE")
-            // -DIMSTYLE takes its option list on one line (the write
-            // form of VARIABLES), e.g. `-DIMSTYLE VARIABLES ISO-25 DIMTXT 3.0`.
-            || tokens[0].eq_ignore_ascii_case("-DIMSTYLE")
+            // -DIMSTYLE takes its finished answers as a list, and the write
+            // form of VARIABLES, `-DIMSTYLE VARIABLES ISO-25 DIMTXT 3.0`, on
+            // one line. Anything else typed after it answers its prompts.
+            || (tokens[0].eq_ignore_ascii_case("-DIMSTYLE")
+                && (tokens.get(1).is_some_and(|word| word.starts_with('['))
+                    || dimstyle_write_form(&tokens[1..])))
             || tokens[0].eq_ignore_ascii_case("LAYERFILTER")
             || tokens[0].eq_ignore_ascii_case("-LAYERFILTER")
             || tokens[0].eq_ignore_ascii_case("LAYERGROUP")
@@ -2768,6 +2783,17 @@ impl OpenCADStudio {
         )
     }
 
+    /// Window or Crossing was asked for by name at the running "Select
+    /// objects" prompt and its first corner is still to come.
+    pub(in crate::app) fn awaits_box_corner(&self, i: usize) -> bool {
+        let gesture = &self.tabs[i].scene.selection.borrow().gesture;
+        gesture.box_crossing_locked
+            && gesture.box_anchor.is_none()
+            && self.tabs[i].active_cmd.as_ref().is_some_and(|command| {
+                command.selection_gathering().is_some_and(|cap| cap.is_selection_gathering())
+            })
+    }
+
     /// A typed first corner draws its box out to the cursor, as a clicked
     /// one does; a click then finishes it through the same machinery.
     fn open_typed_window_box(&mut self, i: usize, corner: glam::DVec3) {
@@ -3005,8 +3031,9 @@ impl OpenCADStudio {
             f64::from(crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box)) * per_px
         });
         let upright = self.tabs[i].ucs_xform().axes().3.z.abs() < 1.0 - 1.0e-9;
-        let found = self
-            .typed_point_in_view(i, wcs)
+        // After Window or Crossing the point is the first corner of the box,
+        // whatever lies under it.
+        let found = (!self.awaits_box_corner(i) && self.typed_point_in_view(i, wcs))
             .then(|| {
                 entity_at_typed_point(&self.tabs[i].scene.session.document, owner, wcs, keep, tolerance, upright)
                     .or_else(|| drawn_object_at_typed_point(&self.tabs[i].scene, owner, wcs, keep, tolerance))
@@ -3487,6 +3514,15 @@ fn slice_line_form(args: &[&str]) -> bool {
         }
         first => number(first),
     }
+}
+
+/// Whether the words after -DIMSTYLE write a variable of a style:
+/// `VARIABLES ISO-25 DIMTXT 3.0`.
+fn dimstyle_write_form(args: &[&str]) -> bool {
+    args.len() >= 4
+        && ["V", "VARIABLES"]
+            .iter()
+            .any(|option| args[0].eq_ignore_ascii_case(option))
 }
 
 /// `line` with its first word in uppercase, as the command line sends it, or

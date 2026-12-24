@@ -161,20 +161,49 @@ impl Player {
     }
 }
 
+/// The device-space box the picture fills (left, top, right, bottom): the
+/// header's frame, which is what a player fits into the place of the
+/// picture. The header's bounds only enclose the ink, and their right and
+/// bottom are the last pixels of it, so a border there fell off the edge.
+/// They stand in where the header states no usable frame.
+fn picture_box(data: &[u8]) -> [f32; 4] {
+    let int = |at: usize| f64::from(i32_at(data, at));
+    let bounds = [8, 12, 16, 20].map(|at| int(at) as f32);
+    let frame = [24, 28, 32, 36].map(int); // in 0.01 mm
+    // The device's size in 0.01 mm, exact where the header has it in µm.
+    let micro = u32_at(data, 4) >= 108 && data.len() >= 108 && int(100) > 0.0 && int(104) > 0.0;
+    let (across, down) = if micro {
+        (int(100) / 10.0, int(104) / 10.0)
+    } else {
+        (int(80) * 100.0, int(84) * 100.0)
+    };
+    let (kx, ky) = (int(72) / across, int(76) / down);
+    let usable = across > 0.0
+        && down > 0.0
+        && kx > 0.0
+        && ky > 0.0
+        && frame[2] > frame[0]
+        && frame[3] > frame[1];
+    if !usable {
+        return bounds;
+    }
+    [frame[0] * kx, frame[1] * ky, frame[2] * kx, frame[3] * ky].map(|v| v as f32)
+}
+
 pub fn render(data: &[u8], target: Target) -> Option<Rendered> {
+    render_lined(data, target, 1.0)
+}
+
+/// [`render`] with the thinnest lines `hair` output pixels wide.
+pub fn render_lined(data: &[u8], target: Target, hair: f32) -> Option<Rendered> {
     if data.len() < 88 || u32_at(data, 0) != 1 || &data[40..44] != b" EMF" {
         return None;
     }
-    // Header bounds: the device-space box the picture occupies, plus device metrics
-    // used by fixed physical mapping modes (MM_LOMETRIC..MM_TWIPS).
-    let (bl, bt, br, bb) = (
-        i32_at(data, 8) as f32,
-        i32_at(data, 12) as f32,
-        i32_at(data, 16) as f32,
-        i32_at(data, 20) as f32,
-    );
+    // The device metrics, used by the fixed physical mapping modes
+    // (MM_LOMETRIC..MM_TWIPS).
     let (dev_x, dev_y) = (i32_at(data, 72) as f32, i32_at(data, 76) as f32);
     let (mm_x, mm_y) = (i32_at(data, 80) as f32, i32_at(data, 84) as f32);
+    let [bl, bt, br, bb] = picture_box(data);
     let super::Frame {
         mut canvas,
         dev_scale,
@@ -190,6 +219,7 @@ pub fn render(data: &[u8], target: Target) -> Option<Rendered> {
     p.dc.dev_scale = dev_scale;
     p.dc.canvas_off = offset;
     p.dc.ss = canvas.ss as f32;
+    p.dc.hair = hair;
 
     let mut off = 0usize;
     let mut guard = 0usize;
@@ -538,6 +568,10 @@ pub fn render(data: &[u8], target: Target) -> Option<Rendered> {
                         escapement: i32_at(rec, 20) as f32,
                         facename: name,
                         charset: rec[35], // lfCharSet: LOGFONT offset 23 → record 35
+                        weight: i32_at(rec, 28),
+                        italic: rec[32] != 0,
+                        underline: rec[33] != 0,
+                        strikeout: rec[34] != 0,
                     }),
                 );
             }
@@ -1039,5 +1073,187 @@ pub(super) mod size_tests {
         .expect("renders");
         assert_eq!(rgb(&r, 20, 20), [0, 255, 0], "transparent mask preserves green");
         assert_eq!(rgb(&r, 60, 60), [255, 0, 0], "foreground mask draws pure red");
+    }
+}
+
+#[cfg(test)]
+mod font_style_tests {
+    use super::polypoly_size_tests::{emf_with, record};
+    use super::render;
+    use crate::scene::model::gdi::{Rendered, Target};
+    use crate::text::sysfont;
+
+    /// A family that has its own bold and italic faces, if any is installed.
+    fn styled_family() -> Option<String> {
+        ["Liberation Sans", "Arial", "DejaVu Sans"]
+            .into_iter()
+            .map(String::from)
+            .chain(sysfont::families())
+            .find(|f| {
+                sysfont::styled_family(f, true, false).is_some()
+                    && sysfont::styled_family(f, false, true).is_some()
+            })
+    }
+
+    /// "HHH" 40 units high on the baseline y = 60 of a 100×100 picture.
+    /// `style`: the LOGFONT's italic, underline and strikeout bytes.
+    fn text(family: &str, weight: i32, style: [u8; 3]) -> Rendered {
+        let mut font = 1u32.to_le_bytes().to_vec(); // ihFont
+        for v in [-40i32, 0, 0, 0, weight] {
+            font.extend_from_slice(&v.to_le_bytes());
+        }
+        font.extend_from_slice(&style);
+        font.extend_from_slice(&[0; 5]); // charset, precisions, quality, pitch
+        let mut name: Vec<u8> = family.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        name.resize(64, 0);
+        font.extend_from_slice(&name);
+
+        let mut out = vec![0u8; 16]; // rclBounds
+        out.extend_from_slice(&1u32.to_le_bytes()); // GM_COMPATIBLE
+        out.extend_from_slice(&[0; 8]); // exScale, eyScale
+        for v in [5i32, 60] {
+            out.extend_from_slice(&v.to_le_bytes()); // the reference point
+        }
+        for v in [3u32, 76, 0] {
+            out.extend_from_slice(&v.to_le_bytes()); // count, text offset, options
+        }
+        out.extend_from_slice(&[0; 16]); // rcl
+        out.extend_from_slice(&84u32.to_le_bytes()); // advance offset
+        out.extend("HHH".encode_utf16().flat_map(u16::to_le_bytes));
+        out.extend_from_slice(&[0; 2]);
+        for _ in 0..3 {
+            out.extend_from_slice(&30u32.to_le_bytes());
+        }
+
+        let records = [
+            record(82, &font),
+            record(37, &1u32.to_le_bytes()),  // EMR_SELECTOBJECT
+            record(22, &24u32.to_le_bytes()), // EMR_SETTEXTALIGN: baseline
+            record(84, &out),
+        ];
+        let target = Target {
+            long_side: 400,
+            region: None,
+        };
+        render(&emf_with(&records), target).expect("renders")
+    }
+
+    /// How dark the picture's rows are in all, between two heights (0..100).
+    fn ink(r: &Rendered, rows: std::ops::Range<u32>) -> u64 {
+        let row = |y: u32| (y * r.height / 100 * r.width * 4) as usize;
+        r.pixels[row(rows.start)..row(rows.end)]
+            .chunks_exact(4)
+            .map(|p| 255 - u64::from(p[0]))
+            .sum()
+    }
+
+    #[test]
+    fn text_is_drawn_in_the_bold_and_the_italic_face_it_asks_for() {
+        let Some(family) = styled_family() else {
+            return;
+        };
+        let regular = text(&family, 400, [0; 3]);
+        assert!(ink(&regular, 0..100) > 0, "the text shows");
+        let bold = text(&family, 700, [0; 3]);
+        assert!(
+            ink(&bold, 0..100) * 10 > ink(&regular, 0..100) * 12,
+            "bold stems are thicker"
+        );
+        let italic = text(&family, 400, [1, 0, 0]);
+        assert!(italic.pixels != regular.pixels, "italic stems slant");
+    }
+
+    #[test]
+    fn text_has_the_lines_under_and_through_it() {
+        let Some(family) = styled_family() else {
+            return;
+        };
+        let plain = text(&family, 400, [0; 3]);
+        let under = text(&family, 400, [0, 1, 0]);
+        let through = text(&family, 400, [0, 0, 1]);
+        // An H has nothing below its baseline.
+        assert_eq!(ink(&plain, 62..75), 0);
+        assert!(ink(&under, 62..75) > 0, "a line under the text");
+        assert_eq!(ink(&through, 62..75), 0);
+        assert!(
+            ink(&through, 30..60) > ink(&plain, 30..60),
+            "a line through the text"
+        );
+    }
+}
+
+#[cfg(test)]
+mod picture_box_tests {
+    use super::polypoly_size_tests::{emf_with, record};
+    use super::render;
+    use crate::scene::model::gdi::{Rendered, Target};
+
+    /// A frame drawn along the first and last pixels of a 100×50 device,
+    /// 200 µm a pixel, in a header with the given frame (0.01 mm).
+    fn bordered(frame: [i32; 4], micrometres: bool) -> Rendered {
+        let point = |ty: u32, x: i32, y: i32| {
+            let mut body = x.to_le_bytes().to_vec();
+            body.extend_from_slice(&y.to_le_bytes());
+            record(ty, &body)
+        };
+        let mut emf = emf_with(&[
+            point(27, 0, 0),
+            point(54, 99, 0),
+            point(54, 99, 49),
+            point(54, 0, 49),
+            point(54, 0, 0),
+        ]);
+        let mut put = |at: usize, v: i32| emf[at..at + 4].copy_from_slice(&v.to_le_bytes());
+        for (i, v) in [0, 0, 99, 49].into_iter().chain(frame).enumerate() {
+            put(8 + i * 4, v); // rclBounds, rclFrame
+        }
+        for (i, v) in [100, 50, 20, 10].into_iter().enumerate() {
+            put(72 + i * 4, v); // szlDevice, szlMillimeters
+        }
+        if micrometres {
+            // The whole millimetres are rounded: the micrometres count.
+            put(4, 108);
+            put(80, 19);
+            put(84, 9);
+            let rest = [0i32, 0, 0, 20_000, 10_000].map(i32::to_le_bytes).concat();
+            emf.splice(88..88, rest);
+        }
+        let target = Target {
+            long_side: 400,
+            region: None,
+        };
+        render(&emf, target).expect("renders")
+    }
+
+    fn dark(r: &Rendered, x: u32, y: u32) -> bool {
+        r.pixels[((y * r.width + x) * 4) as usize] < 128
+    }
+
+    /// Whether any pixel of a short span across a border is dark.
+    fn border(r: &Rendered, x: std::ops::Range<u32>, y: std::ops::Range<u32>) -> bool {
+        x.into_iter().any(|x| y.clone().any(|y| dark(r, x, y)))
+    }
+
+    #[test]
+    fn the_borders_on_the_last_pixels_show() {
+        for micrometres in [false, true] {
+            let r = bordered([0, 0, 2000, 1000], micrometres);
+            assert_eq!((r.width, r.height), (400, 200));
+            assert!(border(&r, 0..4, 100..101), "left");
+            assert!(border(&r, 200..201, 0..4), "top");
+            assert!(border(&r, 394..400, 100..101), "right");
+            assert!(border(&r, 200..201, 194..200), "bottom");
+        }
+    }
+
+    #[test]
+    fn the_margin_of_a_frame_wider_than_the_ink_stays() {
+        // 50 pixels of margin left and right.
+        let r = bordered([-1000, 0, 3000, 1000], false);
+        assert_eq!((r.width, r.height), (400, 100));
+        assert!(!border(&r, 0..98, 50..51), "the left margin is empty");
+        assert!(border(&r, 98..104, 50..51), "the left border");
+        assert!(border(&r, 294..300, 50..51), "the right border");
+        assert!(!border(&r, 302..400, 50..51), "the right margin is empty");
     }
 }

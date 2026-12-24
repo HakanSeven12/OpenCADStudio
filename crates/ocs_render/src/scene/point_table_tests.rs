@@ -701,7 +701,9 @@ fn a_relative_size_is_a_share_of_each_views_own_height() {
         glyphs(&plotted[1]),
         "the plot draws the points as before"
     );
-    // Whole glyphs are 10% of the 40 units each viewport is high.
+    // The arms of the diagonal cross are 10% of the 40 units each viewport is
+    // high, so the cross is that times the sine of 45 degrees high.
+    let high = 4.0 * std::f32::consts::FRAC_1_SQRT_2;
     let spans = |centre: f32| {
         let mut spans: Vec<f32> = plotted[0]
             .iter()
@@ -718,7 +720,7 @@ fn a_relative_size_is_a_share_of_each_views_own_height() {
         let spans = spans(centre);
         let middle = spans[spans.len() / 2];
         assert!(
-            (middle - 4.0).abs() < 1e-3,
+            (middle - high).abs() < 1e-3,
             "{middle} high in the viewport at {centre}"
         );
     }
@@ -749,4 +751,61 @@ fn the_extents_hold_the_points_as_before() {
         let extents = scene.model_space_extents();
         format!("{:?}", extents.map(|(lo, hi)| (lo.as_vec3(), hi.as_vec3())))
     });
+}
+
+/// A marker is a thin line whatever lineweight its point, its layer or the
+/// block reference holding it has.
+#[test]
+fn a_point_marker_has_no_lineweight() {
+    use document::entities::Insert;
+    use document::tables::BlockRecord;
+    use document::types::LineWeight;
+
+    for kind in [Kind::Row, Kind::Wire] {
+        let mut scene = Scene::new();
+        add_layer(&mut scene, "BOLD");
+        let document = &mut scene.session.document;
+        document.header.point_display_mode = 35;
+        document.header.point_display_size = 2.0;
+        document.layers.get_mut("BOLD").unwrap().line_weight = LineWeight::Value(100);
+        let mut block = BlockRecord::new("MARK");
+        block.handle = document.allocate_handle();
+        let owner = block.handle;
+        document.block_records.add(block).unwrap();
+
+        let weights = [LineWeight::Value(100), LineWeight::ByLayer, LineWeight::ByBlock];
+        for (at, weight) in weights.into_iter().enumerate() {
+            let mut own = point(kind, at as f64 * 10.0, 0.0, 0.0);
+            own.common.layer = "BOLD".into();
+            own.common.line_weight = weight;
+            let mut member = own.clone();
+            scene.add_entity(EntityType::Point(own));
+            // On layer 0 a member takes the layer of the reference.
+            member.common.layer = "0".into();
+            member.common.owner_handle = owner;
+            scene.session.document.add_entity(EntityType::Point(member)).unwrap();
+        }
+        let mut line = Line::from_points(Vector3::ZERO, Vector3::new(5.0, 0.0, 0.0));
+        line.common.layer = "0".into();
+        line.common.owner_handle = owner;
+        scene.session.document.add_entity(EntityType::Line(line)).unwrap();
+        let mut insert = Insert::new("MARK", Vector3::new(0.0, 20.0, 0.0));
+        insert.common.layer = "BOLD".into();
+        insert.common.line_weight = LineWeight::Value(100);
+        scene.add_entity(EntityType::Insert(insert));
+
+        let (wires, _) = scene.plot_wire_groups(None);
+        let (thin, bold): (Vec<_>, Vec<_>) = wires
+            .iter()
+            .filter(|wire| !wire.points.is_empty())
+            .partition(|wire| wire.line_weight_px == 0.0);
+        let what: Vec<_> = wires
+            .iter()
+            .map(|wire| (wire.line_weight_px, wire.points.len()))
+            .collect();
+        assert!(thin.len() >= 4, "{what:?}");
+        // Only the block's line is bold.
+        assert_eq!(bold.len(), 1, "{what:?}");
+        assert!(bold[0].line_weight_px > 3.0 && bold[0].points.len() == 2, "{what:?}");
+    }
 }

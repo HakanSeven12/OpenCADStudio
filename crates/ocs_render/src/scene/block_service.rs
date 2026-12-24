@@ -37,6 +37,8 @@ pub enum BlockReferenceKind {
     TableCell,
     /// A multi-leader's block content.
     MultiLeaderContent,
+    /// The view from above of a multi-view block reference.
+    PlanView,
     /// A dimension-style / leader / multi-leader arrow block.
     ArrowHead,
     /// A DGN line-style symbol block.
@@ -106,6 +108,7 @@ fn kind_of(role: BlockRole) -> BlockReferenceKind {
         BlockRole::TablePicture => BlockReferenceKind::TablePicture,
         BlockRole::TableCell => BlockReferenceKind::TableCell,
         BlockRole::MultiLeaderContent => BlockReferenceKind::MultiLeaderContent,
+        BlockRole::PlanView => BlockReferenceKind::PlanView,
         BlockRole::ArrowHead => BlockReferenceKind::ArrowHead,
         BlockRole::LineStyleSymbol => BlockReferenceKind::LineStyleSymbol,
     }

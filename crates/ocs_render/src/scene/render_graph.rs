@@ -108,10 +108,7 @@ impl InsertStyleSpec {
             linetype_byblock: linetype.eq_ignore_ascii_case("byblock"),
             linetype_bylayer: linetype.is_empty() || linetype.eq_ignore_ascii_case("bylayer"),
             lineweight_byblock: matches!(common.line_weight, document::types::LineWeight::ByBlock),
-            lineweight_bylayer: matches!(
-                common.line_weight,
-                document::types::LineWeight::ByLayer | document::types::LineWeight::Default
-            ),
+            lineweight_bylayer: matches!(common.line_weight, document::types::LineWeight::ByLayer),
             layer0: is_effective_layer_zero(&common.layer),
         }
     }

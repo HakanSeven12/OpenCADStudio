@@ -405,7 +405,13 @@ pub enum DialogControl {
     /// double-click activation (API v37). When `multi_select` is false its
     /// value is [`DialogValue::Choice`]; when true its value is
     /// [`DialogValue::MultiChoice`]. Clicking reports `"change"` and
-    /// double-clicking a row reports `"double_click"`. Wire tail (tag 20).
+    /// double-clicking a row reports `"double_click"`. A right-click reports
+    /// `"right_click"` (API v90), always with the one row it hit as
+    /// [`DialogValue::Choice`]: a list without `multi_select` also marks that
+    /// row as its value, one with it keeps its checks. In a list shown as a
+    /// tree ([`ListTreeRow`], API v90) a click on a row's triangle reports
+    /// `"toggle"` with that row and changes no value; it does so on a
+    /// disabled row too. Wire tail (tag 20).
     ///
     /// A single row is disabled by its [`list_row_id`] (API v78), in the
     /// def's `disabled` list or by an [`DialogValue::Enabled`] update: it
@@ -612,6 +618,83 @@ pub enum DialogControl {
         controls: Vec<DialogControl>,
         width: ControlWidth,
     },
+    /// One row of a list as a control of its own (API v92), for a list whose
+    /// rows hold more than a text, or that has other controls between them.
+    /// It is drawn as the host's own palettes draw theirs: no frame, lit
+    /// under the pointer, and rows that follow one another touch. From left
+    /// to right: the triangle of `tree`, the `mark`, the `title`, the muted
+    /// `note` and the `button`; under the title the `detail`, in
+    /// `detail_style`. In a panel a title beside no note wraps; otherwise a
+    /// title or note without room is cut with "…" and whole in a tooltip. The
+    /// detail wraps.
+    ///
+    /// `button` is the caption of the button. With an `icon` the button shows
+    /// that instead, flat until the pointer is on it, and the caption in a
+    /// tooltip. `tree` means what it does in a [`DialogControl::ListBox`]: the
+    /// depth moves all but the note and the button to the right, six levels
+    /// at most. A row that `heads_group` has a larger, bold title.
+    ///
+    /// The plugin hears `"click"` for the row, `"toggle"` for its triangle,
+    /// `"change"` for the mark and `"button"` for the button; one press is
+    /// one of these. The plugin keeps what is open and puts the controls that
+    /// belong under the row after it.
+    ///
+    /// The value of a row with a mark is a [`DialogValue::Bool`], which a
+    /// `Bool` update sets; a row without one has no value. A row in
+    /// `disabled` is greyed and only its triangle still works. Appended at
+    /// the wire tail (tag 32): a plugin that sends it declares v92.
+    ListRow {
+        id: String,
+        title: String,
+        #[serde(default)]
+        detail: Option<String>,
+        #[serde(default)]
+        detail_style: TextStyle,
+        #[serde(default)]
+        mark: Option<RowMark>,
+        #[serde(default)]
+        note: Option<String>,
+        #[serde(default)]
+        button: Option<String>,
+        #[serde(default)]
+        icon: Option<RowIcon>,
+        #[serde(default)]
+        tree: ListTreeRow,
+        #[serde(default)]
+        heads_group: bool,
+    },
+}
+
+/// The switch in front of a [`DialogControl::ListRow`], and whether it
+/// starts on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RowMark {
+    /// A check box.
+    Check(bool),
+    /// Whether something shows in the drawing, as an open or closed eye.
+    Eye(bool),
+}
+
+impl RowMark {
+    pub fn is_on(self) -> bool {
+        match self {
+            Self::Check(on) | Self::Eye(on) => on,
+        }
+    }
+}
+
+/// What the button of a [`DialogControl::ListRow`] does, drawn as the host's
+/// own icon for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RowIcon {
+    /// Add it to the drawing.
+    Add,
+    /// Zoom the drawing to it.
+    ZoomTo,
+    /// Stop what is running.
+    Stop,
+    /// Do it once more.
+    Again,
 }
 
 /// The width of a [`DialogControl::Sized`].
@@ -968,6 +1051,18 @@ pub fn list_row_id(list: &str, row: usize) -> String {
     format!("{list}#{row}")
 }
 
+/// How a tree shows one row of a `ListBox` (API v90): indented by its depth,
+/// with a triangle when it has rows under it. The plugin keeps what is open:
+/// a click on the triangle reports `"toggle"` with the row, and the plugin
+/// answers with the new options and tree rows.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ListTreeRow {
+    /// 0 for the outermost rows.
+    pub depth: u16,
+    /// Whether the rows under it are shown; `None` for a row without any.
+    pub expanded: Option<bool>,
+}
+
 fn default_true() -> bool {
     true
 }
@@ -1024,6 +1119,7 @@ impl DialogControl {
             | Self::TextArea { id, .. }
             | Self::Sketch { id, .. }
             | Self::Popup { id, .. }
+            | Self::ListRow { id, .. }
             | Self::Button { id, .. }
             | Self::StyledButton { id, .. } => Some(id.as_str()),
         }
@@ -1159,6 +1255,11 @@ pub struct DialogDef {
     /// A row keeps its selection and enabled state independently of the accent.
     #[serde(default, deserialize_with = "deserialize_tail_default")]
     pub row_colors: HashMap<String, [u8; 3]>,
+    /// The `ListBox` controls that show their rows as a tree, by list id
+    /// (API v90): a [`ListTreeRow`] for each option, in the same order. A
+    /// row past the list, like a list not named, shows plain.
+    #[serde(default, deserialize_with = "deserialize_tail_default")]
+    pub list_trees: HashMap<String, Vec<ListTreeRow>>,
 }
 
 impl DialogDef {
@@ -1177,6 +1278,7 @@ impl DialogDef {
             column_widths: HashMap::new(),
             sortable_tables: Vec::new(),
             row_colors: HashMap::new(),
+            list_trees: HashMap::new(),
         }
     }
 
@@ -1250,6 +1352,12 @@ impl DialogDef {
     /// Adds an RGB accent to the row identified by [`list_row_id`] (API v85).
     pub fn row_color(mut self, id: impl Into<String>, rgb: [u8; 3]) -> Self {
         self.row_colors.insert(id.into(), rgb);
+        self
+    }
+
+    /// Shows the rows of the `ListBox` `id` as a tree (API v90).
+    pub fn list_tree(mut self, id: impl Into<String>, rows: Vec<ListTreeRow>) -> Self {
+        self.list_trees.insert(id.into(), rows);
         self
     }
 }
@@ -1332,6 +1440,22 @@ pub struct PanelDef {
     /// A row keeps its selection and enabled state independently of the accent.
     #[serde(default, deserialize_with = "deserialize_tail_default")]
     pub row_colors: HashMap<String, [u8; 3]>,
+    /// The `ListBox` controls that show their rows as a tree, by list id
+    /// (API v90): a [`ListTreeRow`] for each option, in the same order. A
+    /// row past the list, like a list not named, shows plain.
+    #[serde(default, deserialize_with = "deserialize_tail_default")]
+    pub list_trees: HashMap<String, Vec<ListTreeRow>>,
+    /// How many of the last `controls` stand at the bottom edge of the panel,
+    /// under the part that scrolls (API v91).
+    #[serde(default, deserialize_with = "deserialize_tail_default")]
+    pub footer: u16,
+    /// The `ListBox` controls that take the height the panel has left, by id,
+    /// each with its least height in logical pixels (API v91). Several share
+    /// it equally. A panel too low for them scrolls. It holds for a list that
+    /// is a control of the panel itself, above the footer; one inside another
+    /// control keeps its own height.
+    #[serde(default, deserialize_with = "deserialize_tail_default")]
+    pub fill_heights: HashMap<String, f32>,
 }
 
 impl PanelDef {
@@ -1350,12 +1474,43 @@ impl PanelDef {
             column_widths: HashMap::new(),
             sortable_tables: Vec::new(),
             row_colors: HashMap::new(),
+            list_trees: HashMap::new(),
+            footer: 0,
+            fill_heights: HashMap::new(),
         }
     }
 
     pub fn with_control(mut self, control: DialogControl) -> Self {
-        self.controls.push(control);
+        let footer = self.body().len();
+        self.controls.insert(footer, control);
         self
+    }
+
+    /// Adds a control at the bottom edge of the panel, in view whatever the
+    /// rest is scrolled to (API v91).
+    pub fn with_footer(mut self, control: DialogControl) -> Self {
+        self.controls.push(control);
+        self.footer += 1;
+        self
+    }
+
+    /// Gives the `ListBox` `id` the height the panel has left, `least` or
+    /// more (API v91).
+    pub fn with_fill_height(mut self, id: impl Into<String>, least: f32) -> Self {
+        self.fill_heights.insert(id.into(), least);
+        self
+    }
+
+    /// The controls that scroll, without the footer.
+    pub fn body(&self) -> &[DialogControl] {
+        &self.controls[..self.controls.len().saturating_sub(self.footer.into())]
+    }
+
+    /// The least height of the list `id` when it takes the height left.
+    pub fn fill_height(&self, id: &str) -> Option<f32> {
+        let least = self.fill_heights.get(id)?;
+        let is_list = |c: &DialogControl| matches!(c, DialogControl::ListBox { id: own, .. } if own == id);
+        self.body().iter().any(is_list).then(|| if least.is_finite() { least.clamp(48.0, 2000.0) } else { 48.0 })
     }
 
     pub fn with_width(mut self, width: f32) -> Self {
@@ -1413,6 +1568,12 @@ impl PanelDef {
     /// Adds an RGB accent to the row identified by [`list_row_id`] (API v85).
     pub fn with_row_color(mut self, id: impl Into<String>, rgb: [u8; 3]) -> Self {
         self.row_colors.insert(id.into(), rgb);
+        self
+    }
+
+    /// Shows the rows of the `ListBox` `id` as a tree (API v90).
+    pub fn with_list_tree(mut self, id: impl Into<String>, rows: Vec<ListTreeRow>) -> Self {
+        self.list_trees.insert(id.into(), rows);
         self
     }
 }
@@ -1546,6 +1707,11 @@ pub enum DialogValue {
     /// Sets the RGB accent of a [`list_row_id`] or clears it with `None`
     /// (API v85, wire tag 14). This is a display update only.
     RowAccent(Option<[u8; 3]>),
+    /// The tree rows of a `ListBox` (API v90, wire tag 15), in place of the
+    /// ones it has; an empty list shows the rows plain. Its key is the list's
+    /// id with `:tree` after it, so one update carries it together with the
+    /// [`DialogValue::ChoiceOptions`] it belongs to. A display update only.
+    ListTree(Vec<ListTreeRow>),
 }
 
 // ── Panel values with the direct-edit fields (API v51, stage S08) ───────────
@@ -1723,7 +1889,8 @@ pub enum DialogActionResponse {
 ///   when their current text is a valid finite number. Partial or otherwise malformed numeric
 ///   text is retained in [`raw_text`](Self::raw_text) and reported in [`errors`](Self::errors),
 ///   rather than being replaced by a default or a normalized value.
-/// - [`DialogControl::Checkbox`] produces [`DialogValue::Bool`].
+/// - [`DialogControl::Checkbox`] and a [`DialogControl::ListRow`] with a mark produce
+///   [`DialogValue::Bool`].
 /// - [`DialogControl::Choice`] and [`DialogControl::RadioGroup`] produce [`DialogValue::Choice`],
 ///   carrying both the selected `index` and its current `text`.
 /// - [`DialogControl::ListBox`] produces [`DialogValue::Choice`] when `multi_select` is false
@@ -2489,8 +2656,13 @@ mod tests {
         let dialog = DialogDef::new("Objects").sortable_table("details");
         let panel = PanelDef::new("browse", "Objects").with_sortable_table("details");
 
-        // A v84 payload ends after sortable_tables, before the new map.
-        let empty = bincode::serialize(&HashMap::<String, [u8; 3]>::new()).unwrap();
+        // A v84 payload ends after sortable_tables, before the map of the
+        // accents and the one of the trees (v90).
+        let empty = bincode::serialize(&(
+            HashMap::<String, [u8; 3]>::new(),
+            HashMap::<String, Vec<ListTreeRow>>::new(),
+        ))
+        .unwrap();
         let dialog_bytes = bincode::serialize(&dialog).unwrap();
         let panel_bytes = bincode::serialize(&panel).unwrap();
         let old_dialog = dialog_bytes.strip_suffix(empty.as_slice()).unwrap();
@@ -2514,6 +2686,60 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "host")]
+    #[test]
+    fn list_trees_trail_v89_definitions_and_updates() {
+        let rows = vec![
+            ListTreeRow { depth: 0, expanded: Some(true) },
+            ListTreeRow { depth: 1, expanded: None },
+        ];
+        let panel = PanelDef::new("browse", "Objects").with_row_color("objects#0", [1, 2, 3]);
+        let empty = bincode::serialize(&HashMap::<String, Vec<ListTreeRow>>::new()).unwrap();
+        let bytes = bincode::serialize(&panel).unwrap();
+        // The tree map, the footer count and the fill heights (API v91).
+        let old = bytes.strip_suffix([empty.as_slice(), &[0; 2], &[0; 8]].concat().as_slice()).unwrap();
+        assert_eq!(bincode::deserialize::<PanelDef>(old).unwrap(), panel);
+        let panel = panel.with_list_tree("objects", rows.clone());
+        let bytes = bincode::serialize(&panel).unwrap();
+        assert_eq!(bincode::deserialize::<PanelDef>(&bytes).unwrap(), panel);
+        let dialog = DialogDef::new("Objects").list_tree("objects", rows.clone());
+        let bytes = bincode::serialize(&dialog).unwrap();
+        assert_eq!(bincode::deserialize::<DialogDef>(&bytes).unwrap(), dialog);
+        let update = DialogValue::ListTree(rows);
+        let bytes = bincode::serialize(&update).unwrap();
+        assert_eq!(bytes[..4], 15u32.to_le_bytes());
+        assert_eq!(bincode::deserialize::<DialogValue>(&bytes).unwrap(), update);
+    }
+
+    #[cfg(feature = "host")]
+    #[test]
+    fn footer_and_fill_heights_trail_v90_panels() {
+        let list = |id: &str| DialogControl::ListBox {
+            id: id.to_owned(),
+            label: String::new(),
+            options: vec![],
+            default_selected: vec![],
+            multi_select: false,
+            height: None,
+        };
+        let panel = PanelDef::new("browse", "Objects").with_control(list("tree"));
+        let bytes = bincode::serialize(&panel).unwrap();
+        // A v90 payload ends before the count and the empty map.
+        let old = &bytes[..bytes.len() - 2 - 8];
+        assert_eq!(bincode::deserialize::<PanelDef>(old).unwrap(), panel);
+        let panel = panel
+            .with_footer(list("fields"))
+            .with_control(list("after"))
+            .with_fill_height("tree", 5.0)
+            .with_fill_height("fields", 100.0);
+        let ids = |controls: &[DialogControl]| controls.iter().filter_map(|c| c.id().map(str::to_owned)).collect::<Vec<_>>();
+        assert_eq!(ids(panel.body()), ["tree", "after"]);
+        assert_eq!(ids(&panel.controls), ["tree", "after", "fields"]);
+        assert_eq!((panel.fill_height("tree"), panel.fill_height("fields")), (Some(48.0), None));
+        let bytes = bincode::serialize(&panel).unwrap();
+        assert_eq!(bincode::deserialize::<PanelDef>(&bytes).unwrap(), panel);
+    }
+
     /// API v84: a sized column appends at the control wire tail (tag 31)
     /// and round-trips over bincode.
     #[cfg(feature = "host")]
@@ -2527,6 +2753,39 @@ mod tests {
             let back: DialogControl = bincode::deserialize(&bytes).expect("deserialize control");
             assert_eq!(back, sized);
             assert_eq!(back.id(), None);
+        }
+    }
+
+    /// API v92: a list row appends at the control wire tail (tag 32) and
+    /// round-trips over bincode; its marks and icons keep their tags.
+    #[cfg(feature = "host")]
+    #[test]
+    fn list_row_v92_wire_tail_is_pinned() {
+        let tag = |bytes: &[u8]| u32::from_le_bytes(bytes[..4].try_into().expect("variant tag"));
+        for (mark, mark_tag) in [(RowMark::Check(true), 0), (RowMark::Eye(false), 1)] {
+            assert_eq!(tag(&bincode::serialize(&mark).expect("serialize mark")), mark_tag);
+            let row = DialogControl::ListRow {
+                id: "roads".to_owned(),
+                title: "Roads".to_owned(),
+                detail: Some("No answer".to_owned()),
+                detail_style: TextStyle::Danger,
+                mark: Some(mark),
+                note: Some("3".to_owned()),
+                button: Some("Add".to_owned()),
+                icon: Some(RowIcon::Add),
+                tree: ListTreeRow { depth: 2, expanded: Some(true) },
+                heads_group: true,
+            };
+            let bytes = bincode::serialize(&row).expect("serialize control");
+            assert_eq!(tag(&bytes), 32);
+            assert_eq!(bytes[bytes.len() - 5..], [2, 0, 1, 1, 1]);
+            let back: DialogControl = bincode::deserialize(&bytes).expect("deserialize control");
+            assert_eq!(back, row);
+            assert_eq!(back.id(), Some("roads"));
+        }
+        let icons = [RowIcon::Add, RowIcon::ZoomTo, RowIcon::Stop, RowIcon::Again];
+        for (icon, icon_tag) in icons.into_iter().zip(0..) {
+            assert_eq!(tag(&bincode::serialize(&icon).expect("serialize icon")), icon_tag);
         }
     }
 

@@ -268,7 +268,13 @@ impl CadCommand for FitTransformCommand {
                 self.step = Step::Kind;
                 CmdResult::NeedPoint
             }
-            Step::Source | Step::Destination => CmdResult::NeedPoint,
+            Step::Source => CmdResult::ReportError(
+                "TRANSFORM  Helmert needs two pairs or more with distinct source points.".into(),
+            ),
+            Step::Destination => CmdResult::ReportError(format!(
+                "TRANSFORM  Pair {} still needs its destination point.",
+                self.sources.len()
+            )),
             Step::Kind => {
                 self.affine = false;
                 self.fit()
@@ -362,3 +368,27 @@ impl crate::command::SelectionGathering for FitTransformCommand {
 }
 
 inventory::submit!(crate::command::CommandRegistration { names: &["TRANSFORM"] }); // FitTransformCommand
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn enter_with_too_few_pairs_says_what_is_missing() {
+        let mut command = FitTransformCommand::with_selection(vec![Handle::new(1)]);
+        let said = |result| match result {
+            CmdResult::ReportError(text) => text,
+            _ => String::new(),
+        };
+        assert!(said(command.on_enter()).contains("two pairs"));
+        command.on_point(DVec3::ZERO);
+        assert!(said(command.on_enter()).contains("Pair 1"));
+        command.on_point(DVec3::X);
+        assert!(said(command.on_enter()).contains("two pairs"));
+        // The command goes on with the second pair.
+        command.on_point(DVec3::Y);
+        command.on_point(DVec3::new(1.0, 1.0, 0.0));
+        assert!(matches!(command.on_enter(), CmdResult::NeedPoint));
+        assert!(command.prompt().contains("Helmert"));
+    }
+}

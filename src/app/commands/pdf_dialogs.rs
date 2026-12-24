@@ -396,8 +396,9 @@ impl OpenCADStudio {
         self.open_point_cloud_attach_dialog(path, cloud);
     }
 
-    /// The Attach Point Cloud dialog for a cloud already read, placed on
-    /// screen by default. It does not read the file.
+    /// The Attach Point Cloud dialog for a cloud already read. A scan is
+    /// placed on screen by default; a LAS file is at the coordinates of a
+    /// survey, so it goes where they are. It does not read the file.
     fn open_point_cloud_attach_dialog(
         &mut self,
         path: &std::path::Path,
@@ -422,7 +423,7 @@ impl OpenCADStudio {
         let data_more = format!(
             "{}: {} · {}: {}",
             crate::t!("Classification"),
-            yes_no(false),
+            yes_no(cloud.classes.is_some()),
             crate::t!("Segmentation"),
             yes_no(false),
         );
@@ -432,9 +433,10 @@ impl OpenCADStudio {
                 .session.document
                 .header
                 .insertion_units,
-            6,
+            cloud.unit,
         )
         .unwrap_or(1.0);
+        let surveyed = crate::scene::model::point_cloud::is_las(path);
         let full = path.to_string_lossy().into_owned();
         let memory = crate::ui::window::pdf_dialogs::ATTACH_MEMORY
             .lock()
@@ -444,14 +446,20 @@ impl OpenCADStudio {
         let mut state = PointCloudAttachState {
             path: full.clone(),
             name: file_stem(&full),
+            // A project has its picture; any other cloud shows itself from
+            // above, twice as large as its place in the window.
             preview: cloud
                 .preview
                 .clone()
-                .map(iced::widget::image::Handle::from_bytes),
+                .map(iced::widget::image::Handle::from_bytes)
+                .or_else(|| {
+                    let (w, h, rgba) = cloud.from_above([944, 428])?;
+                    Some(iced::widget::image::Handle::from_rgba(w, h, rgba))
+                }),
             summary: format!(
                 "{} · {}",
                 crate::tf!("{count} scans", count = cloud.scans),
-                crate::tf!("{count} points", count = cloud.positions.len())
+                crate::tf!("{count} points", count = cloud.total)
             ),
             data,
             data_more,
@@ -468,18 +476,23 @@ impl OpenCADStudio {
                 .unwrap_or_default(),
             unit: format!(
                 "{} · {} {}",
-                crate::t!("Meters"),
+                crate::t!(crate::entities::units::insunits_name(cloud.unit)),
                 crate::t!("Unit factor"),
                 crate::app::properties::format_unit_factor(factor)
             ),
             found_in: crate::entities::underlay::display_path(&full),
             saved_path: String::new(),
             path_type: memory.path_type,
-            insert_on_screen: true,
+            insert_on_screen: !surveyed,
             insert: ["0.0000".into(), "0.0000".into(), "0.0000".into()],
-            scale_on_screen: true,
-            scale: "1.0000".into(),
-            rotation_on_screen: true,
+            scale_on_screen: !surveyed,
+            // In full: it multiplies the coordinates of a survey.
+            scale: if surveyed && factor != 1.0 {
+                factor.to_string()
+            } else {
+                "1.0000".into()
+            },
+            rotation_on_screen: !surveyed,
             rotation: "0".into(),
             lock: false,
             zoom: true,
@@ -2015,6 +2028,7 @@ mod point_cloud_attach_read_tests {
     use super::*;
     use super::test_support::{last_line, new_app};
     use crate::app::ModalKind;
+    use crate::scene::model::point_cloud::las::{TestFile, TestPoint};
     use crate::scene::model::point_cloud::test_scan_file;
 
     /// The window opens only when the read ends, after a `Reading` line,
@@ -2082,7 +2096,8 @@ mod point_cloud_attach_read_tests {
         std::io::Write::write_all(&mut zip, xml.as_bytes()).expect("write the project");
         std::fs::write(&project, zip.finish().expect("the project").into_inner())
             .expect("write the project file");
-        for path in [&scan, &project] {
+        let survey = TestFile::new(2, 0, vec![TestPoint::default(); 12]).write("picker.las");
+        for path in [&scan, &project, &survey] {
             let mut app = new_app();
             let task = app.update(Message::AttachFile(AttachFileMsg::AttachPickResult(Ok(path.clone()))));
             assert_eq!(app.active_modal, None, "nothing opens during the read");
@@ -2095,7 +2110,11 @@ mod point_cloud_attach_read_tests {
             assert_eq!(app.active_modal, Some(ModalKind::PointCloudAttach));
             let state = app.point_ui.point_cloud_attach.as_ref().expect("the window's state");
             assert!(state.summary.contains("12 points"), "{}", state.summary);
+            // A survey has its place already; a scan is given one on screen.
+            let on_screen = [state.insert_on_screen, state.scale_on_screen, state.rotation_on_screen];
+            assert_eq!(on_screen, [*path != survey; 3]);
         }
+        let _ = std::fs::remove_file(survey);
         let _ = std::fs::remove_file(scan);
         let _ = std::fs::remove_file(project);
     }

@@ -297,11 +297,19 @@ impl Face {
 
     /// The face of text in a font `name` that is not here: a typeface like it, or
     /// the built-in strokes of its name, or else `simplex` (measured). Where the
-    /// room of its letters is known they take it.
+    /// room of its letters is known they take it. The name of a font file means the
+    /// face it is of: `arialbd` a bold one.
     fn stand_in(name: &str) -> Face {
         let faces = || fitted_faces().lock().unwrap_or_else(|e| e.into_inner());
         if let Some(face) = faces().get(name) {
             return Face::Fitted(face.clone());
+        }
+        if let Some(typeface) = known_fonts::typeface_of(name) {
+            let face = Face::stand_in(&typeface);
+            if let Face::Fitted(face) = &face {
+                faces().insert(name.to_string(), face.clone());
+            }
+            return face;
         }
         let font = known_fonts::find(name);
         let (base, bold, italic) = sysfont::split_style(name);
@@ -392,6 +400,7 @@ impl Face {
     /// chosen by cosmic-text (filled outline, so covers scripts no stroke font
     /// provides). An ideograph comes from the system first, for `unicode` holds
     /// too few of them. The TTF path mirrors this for its single-glyph lookups.
+    /// A no-break space is blank, and as wide as this face's space.
     pub fn glyph(&self, ch: char) -> Option<GlyphRef<'_>> {
         if self.has_as_its_blank(ch) {
             return Some(GlyphRef::Owned(Arc::new(Glyph {
@@ -863,6 +872,54 @@ mod tests {
         }
     }
 
+    /// Text in a font that is not installed keeps the widths it has where the
+    /// font is: the line breaks and alignments of a drawing depend on them.
+    #[test]
+    fn a_stand_in_font_sets_text_as_wide_as_its_original() {
+        // The advance of an H, in 2048ths of the em, and the height of the
+        // capitals, in ems.
+        for (font, advance, capital) in [
+            ("Arial", 1479.0, 0.7163),
+            ("Times New Roman", 1479.0, 0.674),
+            ("Courier New", 1229.0, 0.5713),
+        ] {
+            let wide = advance / 2048.0 / capital * ttf_glyph::CAP_UNITS;
+            let one = room(&Face::stand_in(font), 'H')[2];
+            assert!((one - wide).abs() < 0.02, "{font}: {one}, not {wide}");
+        }
+    }
+
+    /// The file of a bold or italic face asks a stand-in for that face too, and
+    /// takes its room.
+    #[test]
+    fn a_missing_font_file_keeps_its_face() {
+        for (file, typeface, bold, italic) in [
+            ("arial", "Arial\u{2}", false, false),
+            ("arialbd", "Arial\u{2}b", true, false),
+            ("ARIALI", "Arial\u{2}i", false, true),
+            ("timesbi", "Times New Roman\u{2}bi", true, true),
+            ("couri", "Courier New\u{2}i", false, true),
+            ("romab___", "Romantic\u{2}b", true, false),
+            ("techb___", "TechnicBold", true, false),
+            ("arialbd\u{2}i", "Arial\u{2}bi", true, true),
+        ] {
+            let face = Face::stand_in(file);
+            let Face::Fitted(fitted) = &face else {
+                panic!("{file} is not known");
+            };
+            match fitted.drawn.ttf_family().map(sysfont::split_style) {
+                Some((_, b, i)) => assert_eq!((b, i), (bold, italic), "{file}"),
+                None => assert_eq!(fitted.leans, italic, "{file}"),
+            }
+            let wanted = Face::stand_in(typeface);
+            for ch in "PLANta1".chars() {
+                let [a, b] = [&face, &wanted].map(|face| room(face, ch));
+                let near = a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-3);
+                assert!(near, "{file} {ch}: {a:?}, not {b:?}");
+            }
+        }
+    }
+
     /// One whose widths nobody may hand on is known as a typeface all the same, and
     /// drawn in the outlines of another one, at the widths of that one.
     #[test]
@@ -1008,18 +1065,32 @@ mod tests {
         }
     }
 
-    /// A symbol font may keep a sign at the code of the no-break space: none
-    /// comes between two words, only the blank of their own font.
-    #[test]
-    fn a_no_break_space_is_the_blank_of_a_stroke_font() {
+    /// A font of one bar, which it holds at each of `codes`.
+    fn signs(family: &str, codes: &[char]) {
         let bar = |ch: Option<char>| Letter::bar(ch, (0, 0), (500, 700));
-        let font = TestFont::new("Sign In A Blank", vec![bar(None), bar(Some('\u{A0}'))]);
-        font.register("Sign In A Blank.ttf");
-        for name in ["txt", "simplex", &bear_shx_style().font_name] {
+        let letters = std::iter::once(None).chain(codes.iter().copied().map(Some));
+        TestFont::new(family, letters.map(bar).collect()).register(&format!("{family}.ttf"));
+    }
+
+    /// A symbol font may keep a sign at the code of the no-break space. No
+    /// stroke font has that code, and the sign must not stand between words.
+    #[test]
+    fn a_no_break_space_borrows_no_sign_and_is_as_wide_as_a_space() {
+        // U+E9A7 shows that the lookup does reach the font.
+        signs("Sign In A Blank", &['\u{A0}', '\u{E9A7}']);
+        for name in ["txt", "simplex", "standard", &bear_shx_style().font_name] {
+            let face = Face::resolve(name);
+            assert!(!face.glyph('\u{E9A7}').expect("lent").strokes.is_empty());
+            let blank = face.glyph('\u{A0}').expect("a blank");
+            assert!(
+                blank.strokes.is_empty() && blank.fill_tris.is_empty(),
+                "{name}"
+            );
+            #[cfg(not(target_arch = "wasm32"))]
+            assert!(face.glyph_source('\u{A0}').is_none(), "{name}");
+
             let lines = |text| lff::tessellate_text_ex([0.0; 2], 9.0, 0.0, 1.0, 0.0, name, text);
             assert_eq!(lines("A\u{A0}B"), lines("A B"), "{name}");
-            #[cfg(not(target_arch = "wasm32"))]
-            assert!(Face::resolve(name).glyph_source('\u{A0}').is_none(), "{name}");
         }
     }
 
@@ -1033,6 +1104,15 @@ mod tests {
             let wide = blank.advance + face.spacing_after('\u{A0}');
             assert!((wide - face.word_spacing()).abs() < 1e-3, "{name}: {wide}");
         }
+    }
+
+    /// A euro sign the font lacks still comes from another one.
+    #[test]
+    fn a_euro_sign_is_still_borrowed() {
+        signs("Sign For A Euro", &['€']);
+        let euro = Face::resolve("txt");
+        let euro = euro.glyph('€').expect("lent");
+        assert!(!euro.strokes.is_empty() && euro.advance > 0.0);
     }
 
     #[test]

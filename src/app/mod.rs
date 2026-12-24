@@ -67,6 +67,8 @@ mod visibilitystates_tests;
 pub(crate) use crate::calc;
 mod command_driver;
 #[cfg(test)]
+mod command_line_claim_tests;
+#[cfg(test)]
 mod hatch_imperial_tests;
 #[cfg(test)]
 mod hatch_tab_tests;
@@ -171,6 +173,10 @@ pub(crate) use mtext_editor::prefs as mtext_prefs;
 #[cfg(test)]
 mod import_command_tests;
 #[cfg(test)]
+mod helix_typed_values_tests;
+#[cfg(test)]
+mod list_history_tests;
+#[cfg(test)]
 mod mtext_follows_style_tests;
 #[cfg(test)]
 mod mtext_import_tests;
@@ -182,6 +188,8 @@ mod navigation;
 pub(crate) mod node_graph;
 #[cfg(test)]
 mod object_isolation_tests;
+#[cfg(test)]
+mod slice_tests;
 mod options_session;
 /// Pure panel-surface event routing (api v29): pointer semantics, drag
 /// state machine, per-surface event identity. Host-owned input; no
@@ -1005,6 +1013,8 @@ pub(crate) struct MenuEditing {
     pub(super) menu_bar_popup: Option<usize>,
 }
 
+type LayerPickChange = (u64, crate::scene::LayerPickReceiver);
+type PendingLayerPick = iced::futures::channel::oneshot::Receiver<LayerPickChange>;
 
 /// The pick index being built off the UI thread, and the ones queued.
 pub(crate) struct InteractionIndexState {
@@ -1012,6 +1022,12 @@ pub(crate) struct InteractionIndexState {
     /// hold millions of entries, so file-open bursts must not multiply peak
     /// CPU and memory by the number of tabs.
     active_interaction_index: Option<(u64, u64, usize)>,
+    /// Pointer rest for which a rollover has already asked the active
+    /// worker for an index. A new move or camera rest has its own timestamp.
+    waiting_hover_since: Option<iced::time::Instant>,
+    /// A Model layer change can redirect the current worker to the next
+    /// visible region without waking the editor with obsolete geometry.
+    layer_pick: Option<std::sync::mpsc::Sender<PendingLayerPick>>,
     /// Latest resident source requested by each waiting tab. Jobs run
     /// serially behind `active_interaction_index`.
     queued_interaction_indices: std::collections::VecDeque<(
@@ -1308,6 +1324,9 @@ pub(crate) struct DialogStates {
     /// The CHANGEELEVATION window.
     pub(crate) change_elevation_dialog: Option<crate::ui::window::change_elevation::State>,
     pub(crate) change_elevation_job: Option<crate::app::commands::change_elevation::Job>,
+    /// The corridor panels.
+    pub(crate) corridor_properties_dialog: Option<crate::ui::window::corridor_properties::State>,
+    pub(crate) corridor_section_dialog: Option<crate::ui::window::corridor_section::State>,
     /// The SECTIONVOLUMES panel and its work.
     pub(crate) section_volumes_dialog: Option<crate::ui::window::section_volumes::State>,
     pub(crate) section_volumes_job: Option<crate::app::commands::section_volumes::Job>,
@@ -1902,6 +1921,8 @@ pub(crate) struct PointUi {
     /// The read that the -POINTCLOUDATTACH file name prompt started: the
     /// tab and the file. A failed read ends that command when it ends.
     point_cloud_prompt_read: Option<(u64, std::path::PathBuf)>,
+    /// The files of the clouds kept in memory for the open drawings.
+    held_clouds: std::collections::HashSet<std::path::PathBuf>,
     point_cloud_color_map: Option<crate::ui::window::pdf_dialogs::PointCloudColorMapState>,
     /// The windows of the Create Points tools.
     point_tools: commands::point_tools::PointTools,
@@ -1940,6 +1961,8 @@ pub(crate) struct CommandLineUi {
     /// the log can be drag-selected across lines and copied (issue #232).
     /// Rebuilt from the history each time the dropdown is opened.
     history_content: iced::widget::text_editor::Content,
+    /// The object of a LIST result lit in the drawing from the history.
+    lit_history_object: Option<document::Handle>,
 }
 
 
@@ -3197,6 +3220,8 @@ impl OpenCADStudio {
             },
             interaction_index: InteractionIndexState {
                 active_interaction_index: None,
+                waiting_hover_since: None,
+                layer_pick: None,
                 queued_interaction_indices: std::collections::VecDeque::new(),
             },
             gpu: GpuState {
@@ -3335,6 +3360,8 @@ impl OpenCADStudio {
                 cutfill_map_dialog: None,
                 change_elevation_dialog: None,
                 change_elevation_job: None,
+                corridor_properties_dialog: None,
+                corridor_section_dialog: None,
                 section_volumes_dialog: None,
                 section_volumes_job: None,
                 pointcloud_classify: Default::default(),
@@ -3587,6 +3614,7 @@ impl OpenCADStudio {
             point_ui: PointUi {
                 point_cloud_attach: None,
                 point_cloud_prompt_read: None,
+                held_clouds: Default::default(),
                 point_cloud_color_map: None,
                 point_tools: Default::default(),
                 point_name: Default::default(),
@@ -3604,6 +3632,7 @@ impl OpenCADStudio {
                 command_text_color_input: String::new(),
                 command_mtext_input: false,
                 history_content: iced::widget::text_editor::Content::new(),
+                lit_history_object: None,
             },
             mtext_ui: MtextUi {
                 mtext_dialog: None,

@@ -17,6 +17,8 @@ enum PlaneKind {
 enum Step {
     Targets,
     FirstPoint,
+    /// The second of two points that draw the cut as a line; the plane stands on it.
+    LineSecond(DVec3),
     ThreeFirst,
     ThreeSecond(DVec3),
     ThirdPoint(DVec3, DVec3),
@@ -71,6 +73,18 @@ impl SliceCommand {
 
     fn plane(origin: DVec3, x: DVec3, normal: DVec3) -> Option<Plane> {
         Plane::orthonormal(origin.to_array(), x.to_array(), normal.to_array())
+    }
+
+    /// The plane that stands upright on the current UCS along the line from `first` to `second`.
+    /// `None` when one point is straight above the other, which gives no direction.
+    fn upright_plane(&self, first: DVec3, second: DVec3) -> Option<Plane> {
+        let up = self.working.z;
+        let line = second - first;
+        let along = line - up * line.dot(up);
+        if along.length() <= line.length() * 1e-9 {
+            return None;
+        }
+        Self::plane(first, along, along.cross(up))
     }
 
     fn enter_side(&mut self, plane: Plane) -> CmdResult {
@@ -156,7 +170,7 @@ impl CadCommand for SliceCommand {
             Step::ThreeFirst => {
                 crate::t!("SLICE  Specify first point on slicing plane:").into_owned()
             }
-            Step::ThreeSecond(_) => {
+            Step::LineSecond(_) | Step::ThreeSecond(_) => {
                 crate::t!("SLICE  Specify second point on slicing plane:").into_owned()
             }
             Step::ThirdPoint(_, _) => {
@@ -214,9 +228,12 @@ impl CadCommand for SliceCommand {
         self.notice = None;
         match self.step {
             Step::FirstPoint => {
-                self.step = Step::ThreeSecond(point);
+                self.step = Step::LineSecond(point);
                 CmdResult::NeedPoint
             }
+            Step::LineSecond(first) => self
+                .upright_plane(first, point)
+                .map_or(CmdResult::NeedPoint, |plane| self.enter_side(plane)),
             Step::ThreeFirst => {
                 self.step = Step::ThreeSecond(point);
                 CmdResult::NeedPoint
@@ -375,6 +392,15 @@ impl CadCommand for SliceCommand {
     fn on_preview_wires(&mut self, point: DVec3) -> Vec<WireModel> {
         let mut wires = Vec::new();
         let plane = match self.step {
+            Step::LineSecond(first) => {
+                wires.push(WireModel::solid_f64(
+                    "slice_line".into(),
+                    vec![first.to_array(), point.to_array()],
+                    WireModel::CYAN,
+                    false,
+                ));
+                self.upright_plane(first, point)
+            }
             Step::ThirdPoint(first, second) => {
                 wires.push(WireModel::solid_f64(
                     "slice_triangle".into(),
@@ -566,3 +592,96 @@ fn plane_grid(plane: Plane, centre: DVec3, radius: f64) -> Vec<WireModel> {
 inventory::submit!(crate::command::CommandRegistration {
     names: &["SLICE", "SL"]
 });
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn command() -> SliceCommand {
+        SliceCommand::new(vec![Handle::new(1)], DVec3::Z, DVec3::ZERO, 10.0)
+    }
+
+    /// The plane the command waits with for the side to keep.
+    fn plane_of(command: &SliceCommand) -> Plane {
+        let Step::Side(plane) = &command.step else {
+            panic!("the plane is not set yet")
+        };
+        *plane
+    }
+
+    fn on_plane(plane: &Plane, p: [f64; 3]) -> bool {
+        plane.distance_to(p).unwrap().abs() < 1e-9
+    }
+
+    #[test]
+    fn two_points_draw_an_upright_cut() {
+        let mut command = command();
+        command.on_point(DVec3::new(1.0, 2.0, 0.0));
+        // The height of the second point does not lean the plane.
+        command.on_point(DVec3::new(4.0, 6.0, 7.0));
+        let plane = plane_of(&command);
+        for p in [[1.0, 2.0, 0.0], [4.0, 6.0, 7.0], [4.0, 6.0, -50.0], [-2.0, -2.0, 9.0]] {
+            assert!(on_plane(&plane, p), "{p:?}");
+        }
+        assert!(plane.normal().unwrap()[2].abs() < 1e-12);
+    }
+
+    #[test]
+    fn the_cut_stands_on_the_current_ucs() {
+        let mut command = command();
+        command.set_working_plane(WorkingPlane {
+            x: DVec3::X,
+            y: DVec3::Z,
+            z: DVec3::NEG_Y,
+            ..WorkingPlane::default()
+        });
+        command.on_point(DVec3::ZERO);
+        command.on_point(DVec3::new(3.0, 0.0, 3.0));
+        let plane = plane_of(&command);
+        assert!(on_plane(&plane, [1.0, 8.0, 1.0]) && !on_plane(&plane, [1.0, 0.0, 0.0]));
+    }
+
+    #[test]
+    fn a_second_point_above_the_first_is_asked_again() {
+        let mut command = command();
+        command.on_point(DVec3::new(1.0, 2.0, 0.0));
+        for z in [0.0, 5.0] {
+            assert!(matches!(command.on_point(DVec3::new(1.0, 2.0, z)), CmdResult::NeedPoint));
+            assert!(matches!(command.step, Step::LineSecond(_)));
+        }
+        command.on_point(DVec3::new(2.0, 2.0, 5.0));
+        plane_of(&command);
+    }
+
+    #[test]
+    fn enter_and_the_option_still_ask_for_three_points() {
+        for by_enter in [true, false] {
+            let mut command = command();
+            if by_enter {
+                command.on_enter();
+            } else {
+                command.on_text_input("3");
+            }
+            command.on_point(DVec3::ZERO);
+            command.on_point(DVec3::X);
+            assert!(matches!(command.step, Step::ThirdPoint(..)));
+            command.on_point(DVec3::new(0.0, 1.0, 1.0));
+            assert!(on_plane(&plane_of(&command), [5.0, 2.0, 2.0]));
+        }
+    }
+
+    #[test]
+    fn the_point_after_the_line_is_the_side_to_keep() {
+        let mut command = command();
+        command.on_point(DVec3::ZERO);
+        command.on_point(DVec3::X);
+        let side = DVec3::new(0.0, 3.0, 0.0);
+        let CmdResult::Edit(DocumentEdit::SliceEntities { plane, keep_point, .. }) =
+            command.on_point(side)
+        else {
+            panic!("the cut is made")
+        };
+        assert_eq!(keep_point, Some(side));
+        assert!(on_plane(&plane, [7.0, 0.0, 7.0]));
+    }
+}

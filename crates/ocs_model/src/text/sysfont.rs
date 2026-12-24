@@ -951,17 +951,17 @@ fn desktop_metric_twins(key: &str) -> Option<&'static [&'static str]> {
         "verdana" | "verdanab" | "verdanai" | "verdanaz" => {
             Some(&["Verdana", "DejaVu Sans", "Liberation Sans", "Noto Sans"])
         }
-        "segoe ui" | "segoeui" | "segoeuib" => {
+        "segoe ui" | "segoeui" | "segoeuib" | "segoeuii" | "segoeuiz" => {
             Some(&["Segoe UI", "Liberation Sans", "DejaVu Sans", "Noto Sans"])
         }
-        "georgia" | "georgiab" => Some(&[
+        "georgia" | "georgiab" | "georgiai" | "georgiaz" => Some(&[
             "Georgia",
             "Gelasio",
             "Liberation Serif",
             "DejaVu Serif",
             "Noto Serif",
         ]),
-        "century gothic" | "gothic" | "gothicb" => Some(&[
+        "century gothic" | "gothic" | "gothicb" | "gothici" | "gothicbi" => Some(&[
             "Century Gothic",
             "URW Gothic",
             "TeX Gyre Adventor",
@@ -1028,8 +1028,8 @@ fn desktop_twin_resolution(family_lower: &str, known: impl Fn(&str) -> bool) -> 
         .find(|t| known(t))
 }
 
-/// The installed family that `family` means.
-fn own_family_name(family: &str) -> Option<String> {
+/// The installed family that `family` means, and no stand-in for it.
+pub fn own_family_name(family: &str) -> Option<String> {
     // Snapshot so the families lock is never held across the db lock below
     // (`register_web_font` takes them in the opposite order, scoped).
     let families = families_snapshot();

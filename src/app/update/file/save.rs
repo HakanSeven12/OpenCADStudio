@@ -2593,6 +2593,21 @@ impl OpenCADStudio {
             self.save_dialog.preview.confirmed = false;
             return self.open_save_dialog_window(i);
         }
+        let mut path = path;
+        if !crate::io::names_save_format(&path) {
+            // Not every system dialog adds the extension to a typed name.
+            let mut name = path.into_os_string();
+            name.push(".");
+            name.push(selected_ext);
+            path = name.into();
+            // The system's dialog asked about the name without its extension.
+            if path.exists() {
+                self.command_line
+                    .push_error(crate::tf!("{} already exists.", path.display()).as_ref());
+                self.save_dialog.preview.confirmed = false;
+                return self.open_save_dialog_window(i);
+            }
+        }
         self.prepare_native_save(i);
         let continuation = if self.save_dialog.save_dialog_for_unsaved {
             match self.pending.pending_close {
@@ -2645,7 +2660,8 @@ impl OpenCADStudio {
                 losses.extend(crate::io::review_note_losses_on_save(doc, ext, version));
             }
             if ext == "dxf" {
-                losses.extend(crate::io::dropped_on_dxf_save(&self.tabs[i].scene.session.document));
+                let document = &self.tabs[i].scene.session.document;
+                losses.extend(crate::io::dropped_on_dxf_save(document, version));
             }
             return (!losses.is_empty()).then_some(losses);
         };

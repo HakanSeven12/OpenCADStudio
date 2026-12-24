@@ -385,6 +385,67 @@ impl Task {
     }
 }
 
+/// How many items from `start` on are point changes that only move or
+/// rename a point, each point once (0 or 1 when there is no such run).
+/// Renumbering and description changes keep the per-point path.
+fn move_run(judged: &[(u32, Result<Task, OpItemOutcome>)], start: usize) -> usize {
+    let mut seen = std::collections::HashSet::new();
+    (start..judged.len())
+        .take_while(|&at| match &judged[at].1 {
+            Ok(Task::UpdatePoint(task)) => {
+                task.set.number.is_none()
+                    && task.set.description.is_none()
+                    && seen.insert(task.handle)
+            }
+            _ => false,
+        })
+        .count()
+}
+
+/// Moves and renames a run of points as [`Task::apply`] does each, through
+/// the host's one-pass functions: every move first, then every name. A
+/// refusal of the names leaves the moves made.
+fn apply_moves(
+    context: &mut OpContext<'_, '_>,
+    tasks: Vec<UpdatePoint>,
+    changes: &mut Vec<(Handle, crate::scene::ChangeKind)>,
+) -> Result<Vec<Applied>, String> {
+    use document::classes::civil as c3d;
+    use document::types::Vector3;
+    let positions: Vec<(Handle, Vector3)> = tasks
+        .iter()
+        .filter_map(|task| {
+            task.set
+                .position
+                .map(|p| (task.handle, Vector3::new(p[0], p[1], p[2])))
+        })
+        .collect();
+    let names: Vec<(Handle, Option<&str>)> = tasks
+        .iter()
+        .filter_map(|task| task.set.name.as_ref().map(|name| (task.handle, name.as_deref())))
+        .collect();
+    let document = context.session.document_mut();
+    c3d::set_cogo_point_positions(document, &positions).map_err(|e| e.to_string())?;
+    // The moves are in the drawing now, so the tab hears of them even when
+    // the names are refused.
+    changes.extend(
+        tasks
+            .iter()
+            .filter(|task| task.set.position.is_some() || task.set.name.is_some())
+            .map(|task| (task.handle, crate::scene::ChangeKind::Modified)),
+    );
+    c3d::set_cogo_point_names(document, &names).map_err(|e| e.to_string())?;
+    Ok(tasks
+        .iter()
+        .map(|task| Applied {
+            handle: task.handle,
+            kind_id: "cogo_point",
+            number: None,
+            groups: Vec::new(),
+        })
+        .collect())
+}
+
 // ------------------------------------------------- the items' overlay
 
 /// What the earlier items of one request do to the drawing, as the later
@@ -435,7 +496,7 @@ impl Overlay {
     /// and the removed points' numbers gone and the new numbers in.
     fn alive_numbers(&self, document: &document::Document) -> std::collections::BTreeSet<u32> {
         let mut alive: std::collections::BTreeSet<u32> =
-            document::classes::civil::cogo_points(document)
+            crate::plugin::writes::stored_points(document)
                 .iter()
                 .map(|point| point.number)
                 .collect();
@@ -1121,7 +1182,7 @@ fn cogo_point_update(
         errors.push(unknown());
         return (empty_point(), PointSet::default());
     };
-    let points = document::classes::civil::cogo_points(document);
+    let points = crate::plugin::writes::stored_points(document);
     let Some(current) = points.iter().find(|point| point.number == record_number) else {
         errors.push(unknown());
         return (empty_point(), PointSet::default());
@@ -1506,7 +1567,7 @@ fn point_group_update(
 /// for the message that tells a number the item's earlier items took away
 /// from one a number the drawing does not have at all.
 fn point_number_is_stored(document: &document::Document, number: u32) -> bool {
-    document::classes::civil::cogo_points(document)
+    crate::plugin::writes::stored_points(document)
         .iter()
         .any(|point| point.number == number)
 }
@@ -1658,6 +1719,7 @@ fn mutate(
     let mut judged: Vec<(u32, Result<Task, OpItemOutcome>)> =
         Vec::with_capacity(request.items.len());
     let mut overlay = Overlay::default();
+    let held = crate::plugin::writes::JudgedPoints::hold(document);
     for item in &request.items {
         let verdict = judge_item(
             op,
@@ -1673,6 +1735,7 @@ fn mutate(
         judged.push((item.item_id, verdict));
     }
     cross_item_rules(&mut judged);
+    drop(held);
     if !best_effort && judged.iter().any(|(_, outcome)| outcome.is_err()) {
         let results = judged
             .into_iter()
@@ -1744,15 +1807,40 @@ fn mutate(
     let mut applied: Vec<(usize, Applied)> = Vec::new();
     let mut changes: Vec<(Handle, crate::scene::ChangeKind)> = Vec::new();
     let mut failure: Option<(usize, String)> = None;
-    for (index, (_, outcome)) in judged.iter_mut().enumerate() {
-        let taken = std::mem::replace(outcome, Err(unrun()));
+    let mut index = 0;
+    while index < judged.len() {
+        // A run of point moves and renames is written in one pass: the
+        // point database is read and written once for the run, not once
+        // per point.
+        let run = move_run(&judged, index);
+        if run > 1 {
+            let tasks: Vec<UpdatePoint> = judged[index..index + run]
+                .iter_mut()
+                .map(|(_, outcome)| match std::mem::replace(outcome, Err(unrun())) {
+                    Ok(Task::UpdatePoint(task)) => task,
+                    _ => unreachable!("a run holds point changes only"),
+                })
+                .collect();
+            match apply_moves(context, tasks, &mut changes) {
+                Ok(done) => applied.extend(done.into_iter().enumerate().map(|(at, d)| (index + at, d))),
+                Err(message) => {
+                    failure = Some((index, message));
+                    break;
+                }
+            }
+            index += run;
+            continue;
+        }
+        let at = index;
+        index += 1;
+        let taken = std::mem::replace(&mut judged[at].1, Err(unrun()));
         let Ok(task) = taken else {
             continue;
         };
         match task.apply(context, &mut changes) {
-            Ok(done) => applied.push((index, done)),
+            Ok(done) => applied.push((at, done)),
             Err(message) => {
-                failure = Some((index, message));
+                failure = Some((at, message));
                 break;
             }
         }
@@ -3385,6 +3473,80 @@ mod tests {
     }
 
     // ------------------------------------------------ the request shapes
+
+    /// Moving and naming many points writes the point database once per
+    /// request, not once per point: 2,000 points in requests of 128 (two
+    /// writes each, under the write cap) stay quick, and every point gets
+    /// its own position and name.
+    #[test]
+    fn two_thousand_points_are_moved_and_named_in_one_pass_per_request() {
+        with_capable_caller(|host| {
+            let mut handles = Vec::new();
+            for batch in 0..8u32 {
+                let items: Vec<String> = (0..250u32)
+                    .map(|i| {
+                        let n = batch * 250 + i;
+                        format!(r#"{{"kind":"cogo_point","params":{{"/civil/position":[{},6900000,10]}}}}"#, 500000 + n)
+                    })
+                    .collect();
+                let mut context = context(host);
+                let response = crate::plugin::writes::entity_create(
+                    &mut context,
+                    &OpRequest {
+                        request_id: 93,
+                        op_id: ops::OP_CREATE.to_owned(),
+                        undo: Some(OpUndo { label: "test points".to_owned(), mode: OpUndoMode::Auto }),
+                        apply: OpApply::AllOrNothing,
+                        items: items
+                            .iter()
+                            .enumerate()
+                            .map(|(at, args)| OpItem { item_id: at as u32, args_json: args.clone() })
+                            .collect(),
+                    },
+                )
+                .expect("the create serves the request");
+                for at in 0..items.len() {
+                    let summary = summary_of(&response, at);
+                    handles.push(document::Handle::new(
+                        u64::from_str_radix(summary["ref"].as_str().unwrap(), 16).unwrap(),
+                    ));
+                }
+            }
+            for chunk in handles.chunks(128) {
+                let items: Vec<String> = chunk
+                    .iter()
+                    .map(|handle| {
+                        let n = handle.value();
+                        update_item(
+                            host,
+                            *handle,
+                            &[
+                                set("/civil/position", &format!("[{},6900100,{}]", 500000 + n, 20 + n % 7)),
+                                set("/civil/name", &format!(r#""M{n}""#)),
+                            ],
+                        )
+                    })
+                    .collect();
+                let refs: Vec<&str> = items.iter().map(String::as_str).collect();
+                let response = run_update(host, &update_request(&refs));
+                assert!(response.undo_step.is_some(), "one undo step per request");
+                for at in 0..refs.len() {
+                    summary_of(&response, at);
+                }
+            }
+            let points = document::classes::civil::cogo_points(host.document());
+            assert_eq!(points.len(), 2000);
+            for (at, handle) in handles.iter().enumerate() {
+                let n = handle.value();
+                let point = &points[at];
+                assert_eq!(point.number, at as u32 + 1);
+                assert_eq!(point.position.x, (500000 + n) as f64);
+                assert_eq!(point.position.y, 6900100.0);
+                assert_eq!(point.position.z, (20 + n % 7) as f64);
+                assert_eq!(point.name.as_deref(), Some(format!("M{n}").as_str()));
+            }
+        });
+    }
 
     #[test]
     fn the_total_write_cap_is_refused_per_request() {

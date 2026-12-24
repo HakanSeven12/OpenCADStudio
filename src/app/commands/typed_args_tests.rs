@@ -88,6 +88,8 @@ fn chprop_refuses_impossible_values() {
         "TRANSPARENCY 200",
         "TRANSPARENCY -5",
         "COLOR 300",
+        "THICKNESS thick",
+        "MATERIAL NOPE",
     ] {
         let errors = app.command_line.error_revision;
         let _ = app.dispatch_command(&format!("CHPROP {bad}"));
@@ -104,6 +106,50 @@ fn chprop_refuses_impossible_values() {
         after.transparency,
         document::types::Transparency::from_percent_points(20.0)
     );
+}
+
+/// Thickness goes to the objects that carry one and is counted for them alone;
+/// a material is a source or the name of one in the drawing.
+#[test]
+fn chprop_sets_thickness_and_material() {
+    let mut app = millimetre_drawing();
+    let i = app.active_tab;
+    let _ = app.automation_op(r#"{"op":"run","cmd":"LINE 0,0 10,0"}"#);
+    let _ = app.automation_op(r#"{"op":"run","cmd":"ELLIPSE 0,0 10,0 5"}"#);
+    let oak = {
+        let document = &mut app.tabs[i].scene.session.document;
+        let mut material = document::objects::Material::new();
+        let handle = document.allocate_handle();
+        material.handle = handle;
+        material.name = "Oak".into();
+        document.objects.insert(handle, document::objects::ObjectType::Material(Box::new(material)));
+        handle
+    };
+    let set = |app: &mut OpenCADStudio, typed: &str| {
+        app.tabs[i].scene.session.deselect_all();
+        let _ = app.run_command_line(&format!("CHPROP ALL \"\" {typed}"));
+    };
+    let both = |app: &OpenCADStudio| {
+        let mut materials: Vec<_> = Vec::new();
+        let mut thickness = None;
+        for entity in app.tabs[i].scene.session.document.entities() {
+            if matches!(entity, document::EntityType::Line(_) | document::EntityType::Ellipse(_)) {
+                materials.push((entity.common().material_flags, entity.common().material_handle));
+            }
+            if let document::EntityType::Line(line) = entity {
+                thickness = Some(line.thickness);
+            }
+        }
+        (thickness, materials)
+    };
+    set(&mut app, "TH 2.5");
+    assert_eq!(both(&app).0, Some(2.5));
+    let said = app.command_line.history_plain_text();
+    assert!(said.contains("CHPROP: 1 "), "the ellipse has no thickness: {said}");
+    set(&mut app, "MATERIAL oak");
+    assert_eq!(both(&app).1, vec![(3, Some(oak)); 2]);
+    set(&mut app, "MAT byblock");
+    assert_eq!(both(&app), (Some(2.5), vec![(1, None); 2]));
 }
 
 /// A shortened property name means the same on one line as at the prompt, and

@@ -94,6 +94,12 @@ impl SilhouetteSource {
 
     /// The outline seen along `view`, as segment end pairs.
     pub fn outline(&self, view: [f64; 3]) -> Vec<[f64; 3]> {
+        self.outline_pieces(view).into_iter().flat_map(|(ends, _)| ends).collect()
+    }
+
+    /// The outline seen along `view`, each segment with the smooth triangle
+    /// it runs through (`None` for a side between two flat triangles).
+    pub fn outline_pieces(&self, view: [f64; 3]) -> Vec<([[f64; 3]; 2], Option<[[f64; 3]; 3]>)> {
         let Some(view) = unit(view) else {
             return Vec::new();
         };
@@ -106,7 +112,7 @@ impl SilhouetteSource {
         for side in &self.sides {
             let signs = side.normals.map(|n| dot(n, contour).signum());
             if signs[0] != signs[1] {
-                out.extend(side.positions);
+                out.push((side.positions, None));
             }
         }
         for triangle in &self.triangles {
@@ -121,7 +127,7 @@ impl SilhouetteSource {
                 crossings.push([0, 1, 2].map(|k| a[k] + (b[k] - a[k]) * t));
             }
             if let [a, b] = crossings.as_slice() {
-                out.extend([*a, *b]);
+                out.push(([*a, *b], Some(triangle.positions)));
             }
         }
         out

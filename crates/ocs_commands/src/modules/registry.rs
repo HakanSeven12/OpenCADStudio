@@ -847,6 +847,29 @@ mod tests {
         }
     }
 
+    /// Authoring Palettes is a large, labelled button at the start of the
+    /// Block Editor's Action Parameters panel, and nowhere else on the ribbon.
+    #[test]
+    fn authoring_palettes_lead_the_action_parameters_panel() {
+        let mut found = Vec::new();
+        for module in all_modules() {
+            for group in module.ribbon_groups() {
+                for (n, item) in group.tools.iter().enumerate() {
+                    match item {
+                        RibbonItem::LargeTool(tool) if tool.id == "BAUTHORPALETTE" => {
+                            found.push((group.title, n, "large", tool.label))
+                        }
+                        RibbonItem::Tool(tool) if tool.id == "BAUTHORPALETTE" => {
+                            found.push((group.title, n, "small", tool.label))
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+        assert_eq!(found, [("Action Parameters", 0, "large", "Authoring Palettes")]);
+    }
+
     /// The three revision cloud types each show their own icon, in the
     /// Revision Cloud dropdown and wherever else the command appears; the
     /// dropdown face shows the Rectangular cloud until another type is chosen.

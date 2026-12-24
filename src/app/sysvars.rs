@@ -45,6 +45,10 @@ pub(crate) const APP_VARS: &[AppVar] = &[
         run: setvar_linetype_3d_pline,
     },
     AppVar {
+        names: &["LWDEFAULT"],
+        run: setvar_lwdefault,
+    },
+    AppVar {
         names: &["REBUILD2DCV", "REBUILD2DDEGREE", "REBUILD2DOPTION"],
         run: setvar_rebuild_2d,
     },
@@ -516,7 +520,53 @@ fn setvar_linetype_3d_pline(
     }
 }
 
+/// The widths a lineweight can have, in hundredths of a millimetre.
+const LINEWEIGHTS: [i16; 24] = [
+    0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200,
+    211,
+];
+
+/// LWDEFAULT, in hundredths of a millimetre. Like CELWEIGHT it takes the
+/// standard lineweights only.
+fn setvar_lwdefault(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    _name: &String,
+    value: &Option<String>,
+) -> Outcome {
+    let Some(value) = value else {
+        return Ok((format!("LWDEFAULT = {}", app.prefs.default_lineweight), false));
+    };
+    let weight = value
+        .trim()
+        .parse::<i16>()
+        .ok()
+        .filter(|weight| LINEWEIGHTS.contains(weight))
+        .ok_or_else(|| {
+            String::from(
+                "SETVAR: LWDEFAULT must be a standard lineweight in hundredths of a millimetre \
+                 (0, 5, 9, 13, ... 200, 211).",
+            )
+        })?;
+    app.set_default_lineweight(weight);
+    Ok((format!("LWDEFAULT = {weight}"), true))
+}
+
 impl OpenCADStudio {
+    /// LWDEFAULT, a profile setting: the width of everything drawn with the
+    /// Default lineweight. Every drawing is drawn again.
+    pub(crate) fn set_default_lineweight(&mut self, weight: i16) {
+        if self.prefs.default_lineweight == weight {
+            return;
+        }
+        self.prefs.default_lineweight = weight;
+        self.sync_display_options();
+        for tab in &mut self.tabs {
+            tab.scene.bump_geometry();
+        }
+        self.save_config();
+    }
+
     /// LINETYPE3DPLINE, a profile setting: 3D polylines draw their linetype,
     /// or stay continuous. Every drawing is drawn again.
     pub(crate) fn set_linetype_3d_pline(&mut self, on: bool) {

@@ -101,6 +101,50 @@ fn solids_and_thick_band_fills_reach_model_and_layout_plots() {
     check(&app, "layout");
 }
 
+/// The mark of the geographic location and the camera glyph of a saved
+/// perspective view help on screen; neither is part of the plotted drawing.
+#[test]
+fn the_location_mark_and_camera_glyphs_stay_off_the_plot() {
+    use document::entities::Line;
+    use document::objects::{GeoData, ObjectType};
+    use document::types::Vector3;
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let i = app.active_tab;
+    let scene = &mut app.tabs[i].scene;
+    let line = scene.add_entity(document::EntityType::Line(Line::from_points(
+        Vector3::new(-20.0, 0.0, 0.0),
+        Vector3::new(20.0, 10.0, 0.0),
+    )));
+    let document = &mut scene.session.document;
+    let mut geo = GeoData::default();
+    geo.handle = document.allocate_handle();
+    document.objects.insert(geo.handle, ObjectType::GeoData(Box::new(geo)));
+    document.header.camera_display = true;
+    let mut view = document::tables::View::new("Camera1");
+    view.perspective = true;
+    view.direction = Vector3::new(0.0, -10.0, 5.0);
+    document.views.add(view).unwrap();
+    scene.bump_geometry();
+
+    let helper = |name: &str| name.starts_with("geomarker-") || name.starts_with("camera-");
+    let on_screen = app.tabs[i].scene.entity_wires();
+    assert_eq!(on_screen.iter().filter(|wire| helper(wire.name.as_str())).count(), 2);
+
+    let check = |app: &OpenCADStudio, space: &str| {
+        let page = app.layout_plot_page();
+        let names: Vec<&str> = page.content.wires.iter().map(|wire| wire.name.as_str()).collect();
+        assert!(names.contains(&line.value().to_string().as_str()), "{space}: {names:?}");
+        assert!(!names.iter().any(|name| helper(name)), "{space}: {names:?}");
+    };
+    check(&app, "model");
+    let _ = app.update(Message::Layout(LayoutMsg::Switch("Layout1".into())));
+    let _ = app.run_command_line("MSPACE");
+    let _ = app.run_command_line("ZOOM EXTENTS");
+    let _ = app.run_command_line("PSPACE");
+    check(&app, "layout");
+}
+
 /// A hidden-line plot drops the edges of a solid that a nearer solid covers
 /// and keeps the nearer solid's own edges (#3970 binned the faces).
 #[test]
@@ -236,6 +280,8 @@ fn a_new_drawing_starts_with_a_compatible_default_layout() {
     assert_eq!(ps.plot_type, PlotType::Layout);
     assert_eq!(ps.scale_type, ScaledType::OneToOne);
     assert!(ps.flags.use_standard_scale && ps.flags.print_lineweights);
+    // Shaded viewports plot at the normal resolution, not as a draft.
+    assert_eq!(ps.shade_plot_resolution, document::objects::ShadePlotResolutionLevel::Normal);
     // The sheet on screen is the landscape A4 the rotation describes.
     let ((x0, y0), (x1, y1)) = app.tabs[app.active_tab].scene.paper_limits().unwrap();
     assert_eq!((x1 - x0, y1 - y0), (297.0, 210.0));
@@ -244,6 +290,7 @@ fn a_new_drawing_starts_with_a_compatible_default_layout() {
     let _ = app.on_plot_dialog_open();
     assert_eq!(app.plot_ui.plot_dialog.orientation, "Landscape");
     assert!(!app.plot_ui.plot_dialog.upside_down);
+    assert_eq!(app.plot_ui.plot_dialog.quality, "Normal");
 }
 
 #[test]
@@ -466,6 +513,56 @@ fn landscape_letter_at_one_to_one_in_an_inch_drawing() {
     check_sheet(&reopened);
 }
 
+/// One inch of paper space (or of the model) at 1:1 is 25.4 mm on the page,
+/// whichever area is plotted.
+#[test]
+fn an_inch_drawing_plots_its_extents_and_window_in_inches() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let i = app.active_tab;
+    app.tabs[i].scene.session.document.header.insertion_units = 1;
+    for layout in ["Model", "Layout1"] {
+        let _ = app.update(Message::Layout(LayoutMsg::Switch(layout.into())));
+        let drawn = app.automation_op(r#"{"op":"run","cmd":"LINE 1,1 5,4 "}"#);
+        assert_eq!(drawn["ok"], true, "{drawn}");
+        let _ = app.on_plot_dialog_open();
+        let _ = app.on_plot_dlg(PlotDlgMsg::Paper("Letter_(8.50_x_11.00_Inches)".into()));
+        let _ = app.on_plot_dlg(PlotDlgMsg::PaperUnits("Inches".into()));
+        let _ = app.on_plot_dlg(PlotDlgMsg::Area("Extents".into()));
+        if app.plot_ui.plot_dialog.fit_to_paper {
+            let _ = app.on_plot_dlg(PlotDlgMsg::Flag(
+                crate::ui::window::plot::PlotFlag::FitToPaper,
+            ));
+        }
+        let _ = app.on_plot_dlg(PlotDlgMsg::Scale("1:1".into()));
+        let window = app.area_plot_job((1.0, 1.0, 5.0, 4.0)).unwrap();
+        assert!((window.scale - 25.4).abs() < 1e-4, "{layout} window {}", window.scale);
+        if layout != "Model" {
+            let extents = app.layout_plot_page_for("Extents");
+            assert!((extents.scale - 25.4).abs() < 1e-4, "{layout} extents {}", extents.scale);
+        }
+        // Half size halves it.
+        let _ = app.on_plot_dlg(PlotDlgMsg::Scale("1:2".into()));
+        let window = app.area_plot_job((1.0, 1.0, 5.0, 4.0)).unwrap();
+        assert!((window.scale - 12.7).abs() < 1e-4, "{layout} window {}", window.scale);
+    }
+}
+
+/// The sheet of a metre drawing is in millimetres: on another paper it plots
+/// at 1:1, not a thousand times larger.
+#[test]
+fn a_metre_drawings_sheet_keeps_its_size_on_another_paper() {
+    let mut app = app_with_printer_named_sheet();
+    let i = app.active_tab;
+    app.tabs[i].scene.session.document.header.insertion_units = 6;
+    let _ = app.on_plot_dialog_open();
+    let _ = app.on_plot_dlg(PlotDlgMsg::Area("Layout".into()));
+    let _ = app.on_plot_dlg(PlotDlgMsg::Paper("ISO_A3_(297.00_x_420.00_MM)".into()));
+    assert!(!app.plot_ui.plot_dialog.fit_to_paper);
+    let page = app.layout_plot_page_for("Layout");
+    assert!((page.scale - 1.0).abs() < 1e-6, "{}", page.scale);
+}
+
 #[test]
 fn reapplying_an_inch_page_repairs_the_old_one_to_one_scale() {
     use document::objects::{PlotPaperUnits, ScaledType};
@@ -632,6 +729,31 @@ fn flags_the_dialog_does_not_edit_survive_a_round_trip() {
     assert!(ps.flags.update_paper && ps.flags.zoom_to_paper_on_update);
     assert_eq!(ps.flags.unknown_bits, 0x8000);
     assert_eq!(ps.paper_image_origin_x, 3.5);
+}
+
+/// The dialog's quality picker stands for several stored levels: applying
+/// another paper used to turn a custom 1200 dpi into 600.
+#[test]
+fn a_custom_shade_plot_resolution_survives_the_dialog() {
+    use document::objects::ShadePlotResolutionLevel as Level;
+    let mut app = app_with_printer_named_sheet();
+    for (level, dpi) in [(Level::Custom, 1200), (Level::Maximum, 300), (Level::Preview, 300)] {
+        edit_layout_settings(&mut app, |ps| {
+            ps.shade_plot_resolution = level;
+            ps.shade_plot_dpi = dpi;
+        });
+        // Reopened for the same layout it would show the last choices again.
+        app.plot_ui.plot_prev_context = None;
+        let _ = app.on_plot_dialog_open();
+        let _ = app.on_plot_dlg(PlotDlgMsg::Paper("ISO_A3_(297.00_x_420.00_MM)".into()));
+        let _ = app.on_plot_dlg(PlotDlgMsg::SetCurrent);
+        let ps = layout_settings(&app);
+        assert_eq!((ps.shade_plot_resolution, ps.shade_plot_dpi), (level, dpi));
+    }
+    // Another quality is a new choice.
+    app.plot_ui.plot_dialog.quality = "Low".into();
+    let _ = app.on_plot_dlg(PlotDlgMsg::SetCurrent);
+    assert_eq!(layout_settings(&app).shade_plot_resolution, Level::Draft);
 }
 
 /// `Layout1` with a content viewport on layer `VPB`, plotted with the page
@@ -1837,6 +1959,7 @@ fn a_shaded_viewport_plots_as_its_raster_instead_of_vector_triangles() {
                 clips: Vec::new(),
                 raster_fade: 0,
                 region_adjustments: None,
+                underlay_page: None,
             },
             edges: Vec::new(),
         }],
@@ -1893,6 +2016,14 @@ fn the_raster_edge_band_is_painted_and_the_inside_kept() {
 /// A layout with a 20 × 20 × 10 box seen at an angle through one
 /// shaded-with-edges viewport, and that viewport.
 fn shaded_box_sheet(mode: document::entities::ViewportRenderMode) -> (OpenCADStudio, document::Handle) {
+    shaded_box_sheet_of(mode, None)
+}
+
+/// As `shaded_box_sheet`, the box made of `material`.
+fn shaded_box_sheet_of(
+    mode: document::entities::ViewportRenderMode,
+    material: Option<document::objects::Material>,
+) -> (OpenCADStudio, document::Handle) {
     use document::entities::Solid3D;
     use document::EntityType;
     let mut app = OpenCADStudio::new_for_test();
@@ -1903,6 +2034,16 @@ fn shaded_box_sheet(mode: document::entities::ViewportRenderMode) -> (OpenCADStu
     let sat = crate::scene::convert::acis_export::solid_to_sat(&body).expect("sat");
     let mut solid = Solid3D::new();
     solid.set_sat_document(&sat);
+    if let Some(mut material) = material {
+        let document = &mut app.tabs[i].scene.session.document;
+        material.handle = document.allocate_handle();
+        solid.common.material_flags = 3;
+        solid.common.material_handle = Some(material.handle);
+        document.objects.insert(
+            material.handle,
+            document::objects::ObjectType::Material(Box::new(material)),
+        );
+    }
     app.tabs[i].scene.add_entity(EntityType::Solid3D(solid));
     let _ = app.update(Message::Layout(LayoutMsg::Switch("Layout1".into())));
     let scene = &mut app.tabs[i].scene;
@@ -2078,6 +2219,49 @@ fn a_see_through_shaded_viewport_keeps_the_edges_of_its_image() {
         asked[0].image.image.pixels == off[0].image.image.pixels,
         "the image lost its own edges"
     );
+}
+
+/// A box has flat faces, so flat and smooth shading light it the same: the
+/// faces turned to the viewer are not left dark by a normal pointing away.
+#[test]
+fn a_flat_shaded_box_is_lit_like_a_smooth_shaded_one() {
+    use document::entities::ViewportRenderMode;
+    let brightness = |mode| {
+        // A material lights one side of a face only, so it tells which way the
+        // face is taken to look. It has a colour of its own: the default one
+        // is black on paper, lit or not.
+        let mut material = document::objects::Material::new();
+        material.diffuse_color.flag = 1;
+        material.diffuse_color.rgb = Some(0x00c0_c0c0);
+        assert!(!material.two_sided_material);
+        let (app, _) = shaded_box_sheet_of(mode, Some(material));
+        let scene = &app.tabs[app.active_tab].scene;
+        let rasters = crate::app::control::shaded_viewport_rasters(scene, None, false, 150.0, false);
+        rasters.first().map(|raster| raster.image.image.pixels.clone())
+    };
+    let (Some(flat), Some(smooth)) = (
+        brightness(ViewportRenderMode::FlatShaded),
+        brightness(ViewportRenderMode::GouraudShaded),
+    ) else {
+        eprintln!("no GPU: the shaded viewport is not rasterized, nothing to check");
+        return;
+    };
+    assert_eq!(flat.len(), smooth.len());
+    // Three faces show, each in its shade.
+    let mut shades = std::collections::BTreeMap::new();
+    for pixel in smooth.chunks_exact(4) {
+        *shades.entry([pixel[0], pixel[1], pixel[2]]).or_insert(0usize) += 1;
+    }
+    shades.retain(|rgb, count| *rgb != [255; 3] && *count > 1000);
+    assert!(shades.len() >= 3, "{shades:?}");
+    let different = flat
+        .chunks_exact(4)
+        .zip(smooth.chunks_exact(4))
+        .filter(|(a, b)| a.iter().zip(*b).any(|(a, b)| a.abs_diff(*b) > 12))
+        .count();
+    // The pixels along the edges between two faces may differ.
+    let share = different as f64 / (flat.len() / 4) as f64;
+    assert!(share < 0.01, "{:.1} % of the picture differs", share * 100.0);
 }
 
 /// A shaded style without edges plots none: the edges follow the screen.

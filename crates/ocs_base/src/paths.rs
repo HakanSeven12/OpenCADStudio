@@ -4,8 +4,9 @@ use std::path::Path;
 
 /// Resolve a (possibly foreign / absolute) image path to an existing file:
 /// as stored, then relative to the drawing folder, then just the file name
-/// next to the drawing. A path on a server that the user has not allowed is
-/// not opened: only its file name is looked for.
+/// next to the drawing, then where the file lies if it moved together with
+/// the drawing ([`moved_with_drawing`]). A path on a server that the user has
+/// not allowed is not opened: only its file name is looked for.
 pub fn resolve_image_file(raw: &str, base_dir: Option<&Path>) -> Option<String> {
     let allowed = crate::servers::allowed(raw);
     if allowed && Path::new(raw).is_file() {
@@ -29,7 +30,55 @@ pub fn resolve_image_file(raw: &str, base_dir: Option<&Path>) -> Option<String> 
     if cand.is_file() {
         return Some(cand.to_string_lossy().into_owned());
     }
-    None
+    if !allowed {
+        return None;
+    }
+    moved_with_drawing(raw, base_dir)
+        .into_iter()
+        .find(|path| path.is_file())
+        .map(|path| path.to_string_lossy().into_owned())
+}
+
+/// Where a file stored with a full path lies when its folders were moved or
+/// copied together with the drawing's: a project under `D:\Work` on one
+/// computer and `/home/me/Work` on another. A folder above the drawing that
+/// the stored path also names is taken for the same folder, the nearest one
+/// first; last comes the drawing's own folder with the subfolder the file was
+/// in. Empty for a relative path.
+pub fn moved_with_drawing(raw: &str, base_dir: &Path) -> Vec<std::path::PathBuf> {
+    let unified = raw.trim().replace('\\', "/");
+    let drive = unified.as_bytes().get(1) == Some(&b':');
+    if !drive && !unified.starts_with('/') {
+        return Vec::new();
+    }
+    let parts: Vec<&str> = unified
+        .split('/')
+        .skip(usize::from(drive))
+        .filter(|part| !part.is_empty() && *part != ".")
+        .collect();
+    if parts.len() < 2 || parts.contains(&"..") {
+        return Vec::new();
+    }
+    let below = |folder: &Path, tail: &[&str]| {
+        let mut path = folder.to_path_buf();
+        path.extend(tail);
+        path
+    };
+    let folders = &parts[..parts.len() - 1];
+    let mut out = Vec::new();
+    for folder in base_dir.ancestors() {
+        let Some(name) = folder.file_name().map(|name| name.to_string_lossy().to_lowercase())
+        else {
+            continue;
+        };
+        if let Some(at) = folders.iter().rposition(|part| part.to_lowercase() == name) {
+            out.push(below(folder, &parts[at + 1..]));
+        }
+    }
+    if parts.len() > 2 {
+        out.push(below(base_dir, &parts[parts.len() - 2..]));
+    }
+    out
 }
 
 /// Create a uniquely named sibling temporary file with `create_new(true)` so
@@ -91,4 +140,40 @@ pub fn write_file_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         let _ = std::fs::remove_file(&temp_path);
     }
     rename_res
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+
+    /// A project folder copied from another computer: the pictures it holds
+    /// are found although the drawing names them by their old full path.
+    #[test]
+    fn a_file_moved_with_its_drawing_is_found() {
+        let root = std::env::temp_dir().join(format!("ocs-moved-{}", std::process::id()));
+        let drawings = root.join("Site/dwg");
+        for folder in ["Site/dwg/Maps", "Site/photos", "Other"] {
+            std::fs::create_dir_all(root.join(folder)).unwrap();
+        }
+        let file = |path: &str| {
+            std::fs::write(root.join(path), b"x").unwrap();
+            root.join(path).to_string_lossy().replace('\\', "/")
+        };
+        let map = file("Site/dwg/Maps/map.png");
+        let roof = file("Site/photos/roof.jpg");
+        file("Other/far.png");
+        let find = |raw: &str| {
+            resolve_image_file(raw, Some(&drawings)).map(|path| path.replace('\\', "/"))
+        };
+        // Below the drawing's folder, and beside it.
+        assert_eq!(find(r"Q:\Work\Site\dwg\Maps\map.png"), Some(map.clone()));
+        assert_eq!(find(r"Q:\Work\SITE\photos\roof.jpg"), Some(roof));
+        assert_eq!(find("/no/such/Site/dwg/Maps/map.png"), Some(map.clone()));
+        // The drawing's folder got another name.
+        assert_eq!(find(r"Q:\Work\Old name\Maps\map.png"), Some(map));
+        // Nothing in common: not found, and not guessed from the name alone.
+        assert_eq!(find(r"Q:\Work\Elsewhere\far.png"), None);
+        assert_eq!(find(r"..\Q\Site\photos\roof.jpg"), None);
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }

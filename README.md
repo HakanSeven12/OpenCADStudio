@@ -106,6 +106,7 @@ Choose one of these signed packages, `x86_64` for Intel and AMD processors or `a
 
 - `OpenCADStudio-*-windows-x86_64-installer.msi` / `…-windows-arm64-installer.msi` — recommended installer with Start Menu shortcuts, DWG/DXF file associations, and drawing thumbnails.
 - `OpenCADStudio-*-windows-x86_64-portable.exe` / `…-windows-arm64-portable.exe` — standalone application; no installation required.
+- `OpenCADStudio-*-windows-x86_64-portable-lisp.zip` / `…-windows-arm64-portable-lisp.zip` — the portable application with OpenCAD LISP; extract the whole ZIP and keep its `plugins` folder beside the program.
 
 Or install via Windows Package Manager:
 

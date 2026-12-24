@@ -693,6 +693,11 @@ pub fn wire_distances(wire: &WireModel) -> WireDashes {
         }
         return WireDashes { dists, run_totals };
     }
+    if explicit && total < 0.0 {
+        // Part of a closed path of that length.
+        run_totals.fill(total);
+        return WireDashes { dists, run_totals };
+    }
     if total <= 1e-6 {
         return WireDashes { dists, run_totals };
     }
@@ -1147,7 +1152,7 @@ pub(crate) fn append_wire_segments(
     append_wire_native(instances, wire, wire_id, wire.color, 0.0)
 }
 
-fn append_wire_native(
+pub(super) fn append_wire_native(
     instances: &mut Vec<WireInstance>,
     wire: &WireModel,
     wire_id: u32,

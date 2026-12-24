@@ -269,7 +269,7 @@ fn point_glyph(pt: &Point, pdmode: i16, s_half: f64) -> Vec<[f64; 3]> {
     let square = (pdmode & 64) != 0;
     let s = s_half;
     // The '+' and '×' arms reach the full PDSIZE (twice the radius), so the
-    // cross pokes out past any enclosing circle/square, which sit at the radius.
+    // cross pokes out past an enclosing circle, which sits at the radius.
     let arm = 2.0 * s_half;
     let mut curves = Vec::new();
     let line = |start, end| Curve::Line(Line { start, end });
@@ -286,6 +286,8 @@ fn point_glyph(pt: &Point, pdmode: i16, s_half: f64) -> Vec<[f64; 3]> {
             curves.push(line([0.0, -arm], [0.0, arm]));
         }
         3 => {
+            // As long as the arms of the '+', turned by 45 degrees.
+            let arm = arm * std::f64::consts::FRAC_1_SQRT_2;
             curves.push(line([-arm, -arm], [arm, arm]));
             curves.push(line([-arm, arm], [arm, -arm]));
         }
@@ -472,5 +474,25 @@ mod tests {
             defpoint.is_none(),
             "a definition point falls through to the dot instead of a sized glyph"
         );
+    }
+
+    /// The two crosses are the same figure, one turned by 45 degrees.
+    #[test]
+    fn the_diagonal_cross_is_as_long_as_the_upright_one() {
+        let mut doc = document::Document::new();
+        doc.header.point_display_size = 2.0;
+        for mode in [2, 3, 34, 35] {
+            doc.header.point_display_mode = mode;
+            let pt = point_on("0");
+            let RenderObject::Lines(points) = to_render(&pt, &doc).object else {
+                panic!("a cross is drawn as lines");
+            };
+            let reach = points
+                .iter()
+                .filter(|p| p[0].is_finite())
+                .map(|p| (p[0] - pt.location.x).hypot(p[1] - pt.location.y))
+                .fold(0.0, f64::max);
+            assert!((reach - 2.0).abs() < 1.0e-9, "PDMODE {mode} reaches {reach}");
+        }
     }
 }

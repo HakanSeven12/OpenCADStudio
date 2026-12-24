@@ -226,6 +226,8 @@ pub struct ViewportData {
     /// drops off-canvas viewports, so this lets the slot detect when it has been
     /// reused by a different viewport and reset its (index-addressed) caches.
     pub(in crate::scene) instance_id: u64,
+    /// A Model visibility change may leave whole regular wire buffers intact.
+    reuse_visibility_buffers: bool,
     /// Weak resident source. Scene owns the strong Arc; retaining another one
     /// in the previous shader Primitive prevented the next UI event from
     /// splicing a changed entity in place and forced a full rebuild.
@@ -434,6 +436,8 @@ pub struct Primitive {
     pub(in crate::scene) selection_halo: f32,
     /// One input-to-render sample, carried only when PERF tracing is enabled.
     pub(in crate::scene) nav_perf: Option<NavPerfSample>,
+    // Only the live layer frame hands its pick source to the worker.
+    pub(in crate::scene) layer_pick: Option<crate::scene::LayerPickDelivery>,
     /// The scene's `geometry_epoch` when the frame was built.
     pub(in crate::scene) geometry_epoch: u64,
     /// Shared display scale factor slot updated by `prepare_inner`.
@@ -1887,13 +1891,24 @@ impl Primitive {
                                 .arena_pool
                                 .take(arena_content, vp.draw_depth_generation)
                                 .or_else(|| {
-                                    WireArena::build(
+                                    // A rejected patch may already have changed the CPU
+                                    // mirror. Only compare with an untouched full build.
+                                    let previous = (vp.reuse_visibility_buffers
+                                        && arena_patch.is_none()
+                                        && const_bgl.is_some()
+                                        && inner.wire_arena_id != u64::MAX
+                                        && inner.wire_arena_depth_generation
+                                            == vp.draw_depth_generation)
+                                        .then(|| inner.wire_arena.take())
+                                        .flatten();
+                                    WireArena::build_reusing(
                                         device,
                                         queue,
                                         &regular,
                                         &draw_depths,
                                         const_bgl,
                                         false,
+                                        previous,
                                     )
                                 });
                             if inner.wire_arena.is_none() && !regular.is_empty() {
@@ -2869,6 +2884,11 @@ retained_contributors={}",
                     });
                 }
             }
+            if let Some(delivery) = &self.layer_pick {
+                if let Some((send, wires)) = delivery.lock().unwrap().take() {
+                    let _ = send.send(wires);
+                }
+            }
             let render_ms = nav_render_started.elapsed().as_secs_f64() * 1000.0;
             crate::perf::note_frame_render(render_ms);
             if let Some(sample) = self.nav_perf {
@@ -3336,6 +3356,7 @@ fn render_signature(
                 kind,
                 invert,
                 shift,
+                ..
             } => {
                 2_u8.hash(&mut h);
                 angle_deg.to_bits().hash(&mut h);
@@ -5896,8 +5917,7 @@ pub fn render_style_for_common_viewport(
 
     let line_weight_px = {
         let ew = &common.line_weight;
-        let viewport_lineweight = (viewport.is_some()
-            && matches!(ew, LineWeight::ByLayer | LineWeight::Default))
+        let viewport_lineweight = (viewport.is_some() && matches!(ew, LineWeight::ByLayer))
         .then(|| {
             viewport_override_for_layer(
                 document,
@@ -5910,7 +5930,8 @@ pub fn render_style_for_common_viewport(
         })
         .flatten();
         let resolved = match ew {
-            LineWeight::ByLayer | LineWeight::ByBlock | LineWeight::Default => viewport_lineweight
+            // Default is a width of its own, not the layer's.
+            LineWeight::ByLayer | LineWeight::ByBlock => viewport_lineweight
                 .as_ref()
                 .or_else(|| layer.map(|l| &l.line_weight))
                 .unwrap_or(&LineWeight::Default),
@@ -5927,7 +5948,21 @@ pub fn render_style_for_viewport(
     e: &EntityType,
     viewport: Option<Handle>,
 ) -> ([f32; 4], f32, [f32; 8], f32, u8) {
-    render_style_for_common_viewport(document, e.common(), viewport)
+    let mut style = render_style_for_common_viewport(document, e.common(), viewport);
+    if has_no_lineweight(e) {
+        style.3 = NO_LINEWEIGHT_PX;
+    }
+    style
+}
+
+/// The width of what has no lineweight: the thinnest line there is, one pixel
+/// on the screen and a hairline on paper.
+const NO_LINEWEIGHT_PX: f32 = 0.0;
+
+/// A point marks a place. Its lineweight property is kept, but the marker is
+/// thin whatever it says, as in other CAD programs.
+pub(in crate::scene) fn has_no_lineweight(e: &EntityType) -> bool {
+    matches!(e, EntityType::Point(_))
 }
 
 pub fn has_resolved_book_color_common(
@@ -5980,16 +6015,19 @@ pub fn insert_pattern_for_children(
 /// the GPU paths draw at least 1 px (#1749).
 pub fn lineweight_to_px(lw: &LineWeight) -> f32 {
     lw.millimeters()
-        .map(|mm| mm as f32 * MM_TO_PX)
-        .unwrap_or(1.0)
+        .map_or_else(
+            crate::scene::cache::block_cache::default_lineweight_mm,
+            |mm| mm as f32,
+        )
+        * MM_TO_PX
 }
 
 /// Resolve a layer's own color / linetype / lineweight to concrete render
 /// values — what a fully-ByLayer entity on that layer would draw as. Used for
 /// the layer-0 block rule: a block child on layer "0" inherits the block
 /// reference's layer through this. Color is returned RAW (background adaptation
-/// happens at emit time). Falls back to white / Continuous / 1 px when the
-/// layer is missing.
+/// happens at emit time). Falls back to white / Continuous / the default
+/// lineweight when the layer is missing.
 pub fn layer_render_style(document: &Document, layer_name: &str) -> InheritStyle {
     layer_render_style_viewport(document, layer_name, None)
 }
@@ -6153,14 +6191,11 @@ pub fn render_style_for_block_sub_viewport(
         (pat_len, pat)
     };
 
-    let final_lw = if matches!(common.line_weight, LineWeight::ByBlock) {
+    let final_lw = if has_no_lineweight(e) {
+        NO_LINEWEIGHT_PX
+    } else if matches!(common.line_weight, LineWeight::ByBlock) {
         insert_lw_px
-    } else if on_l0
-        && matches!(
-            common.line_weight,
-            LineWeight::ByLayer | LineWeight::Default
-        )
-    {
+    } else if on_l0 && matches!(common.line_weight, LineWeight::ByLayer) {
         l0.lw_px
     } else {
         lw_px
@@ -6855,6 +6890,7 @@ impl Scene {
             selection_halo: self.display_settings.selection_halo,
             nav_perf: perf_nav,
             off_canvas,
+            layer_pick: self.take_layer_pick_source(),
         }
     }
 
@@ -7079,6 +7115,7 @@ impl Scene {
             selection_halo: self.display_settings.selection_halo,
             nav_perf: None,
             off_canvas: Vec::new(),
+            layer_pick: None,
         }
     }
 
@@ -7118,6 +7155,7 @@ impl Scene {
                 selection_halo: self.display_settings.selection_halo,
                 nav_perf: None,
                 off_canvas: Vec::new(),
+                layer_pick: None,
             };
         };
         let active = self.view_state.active_model_tile.get();
@@ -7190,6 +7228,7 @@ impl Scene {
             nav_perf: perf_nav,
             // A Model pane fills its own widget: no viewport of it is off.
             off_canvas: Vec::new(),
+            layer_pick: self.take_layer_pick_source(),
         }
     }
 
@@ -7999,6 +8038,17 @@ impl Scene {
             self.cached_viewport_interaction_sets(show_interaction);
         Some(ViewportData {
             instance_id,
+            reuse_visibility_buffers: self.session.current_layout == "Model"
+                && self
+                    .tessellation
+                    .geometry_deltas
+                    .borrow()
+                    .back()
+                    .is_some_and(|delta| {
+                        delta.epoch == self.epochs.geometry_epoch
+                            && delta.visibility_only
+                            && !delta.full
+                    }),
             force_rasterize,
             full_mesh_detail: false,
             wires: Arc::downgrade(&all_wires),

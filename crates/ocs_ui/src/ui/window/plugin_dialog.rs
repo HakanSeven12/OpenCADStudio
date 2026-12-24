@@ -19,6 +19,7 @@ use crate::ui::window::plugin_panel::PluginPanelMsg;
 mod controls;
 mod form_view;
 mod host_pickers;
+mod list_row;
 mod popup;
 mod search_choice;
 mod sketch;
@@ -27,6 +28,7 @@ mod tabs;
 mod text_area;
 mod tooltips;
 
+pub(crate) use list_row::{grouped, list_row, stacked};
 pub(crate) use popup::popup;
 pub use popup::popup_ids;
 pub(crate) use tabs::tab_style;
@@ -64,6 +66,8 @@ pub struct PluginDialogState {
     pub disabled_controls: HashSet<String>,
     /// Current list row accents, independent of selection and enabled state.
     pub row_colors: HashMap<String, [u8; 3]>,
+    /// The lists shown as trees, by list id (API v90).
+    pub list_trees: HashMap<String, Vec<ocs_plugin_api::dialog::ListTreeRow>>,
     pub hidden_controls: HashSet<String>,
     pub dynamic_choice_options: HashMap<String, Vec<String>>,
     /// The typed filter and list of each searchable dropdown (api v60).
@@ -146,6 +150,11 @@ impl PluginDialogState {
                 }
                 DialogControl::Checkbox { id, default, .. } => {
                     bool_values.insert(id.clone(), *default);
+                }
+                DialogControl::ListRow { id, mark, .. } => {
+                    if let Some(mark) = mark {
+                        bool_values.insert(id.clone(), mark.is_on());
+                    }
                 }
                 DialogControl::Choice {
                     id, default_index, ..
@@ -260,6 +269,7 @@ impl PluginDialogState {
         }
         let disabled_controls = def.disabled.iter().cloned().collect();
         let row_colors = def.row_colors.clone();
+        let list_trees = def.list_trees.clone();
         let search_choices = SearchChoices::build(
             def.rows.iter().map(|r| r.controls.as_slice()),
             &def.searchable,
@@ -283,6 +293,7 @@ impl PluginDialogState {
             collapsed_sections,
             disabled_controls,
             row_colors,
+            list_trees,
             hidden_controls: HashSet::new(),
             dynamic_choice_options: HashMap::new(),
             search_choices,
@@ -346,6 +357,7 @@ impl PluginDialogState {
             &mut self.table_values,
             &mut self.disabled_controls,
             &mut self.row_colors,
+            &mut self.list_trees,
             &mut self.hidden_controls,
             &mut self.dynamic_choice_options,
         );
@@ -435,6 +447,10 @@ impl PluginDialogState {
             }
             DialogControl::Checkbox { id, default, .. } => {
                 let val = self.bool_values.get(id).copied().unwrap_or(*default);
+                Some((id.clone(), DialogValue::Bool(val)))
+            }
+            DialogControl::ListRow { id, mark, .. } => {
+                let val = self.bool_values.get(id).copied().unwrap_or(mark.as_ref()?.is_on());
                 Some((id.clone(), DialogValue::Bool(val)))
             }
             DialogControl::Choice {
@@ -744,6 +760,8 @@ impl PluginDialogState {
             collapsed_sections: &self.collapsed_sections,
             disabled_controls: &self.disabled_controls,
             row_colors: &self.row_colors,
+            list_trees: &self.list_trees,
+            panel_def: None,
             placeholders: &self.def.placeholders,
             tooltips: &self.def.tooltips,
             hidden_controls: &self.hidden_controls,
@@ -770,12 +788,18 @@ pub enum PluginDialogMsg {
     TextChange(String, String),
     /// Checkbox toggle in a plugin modal dialog control.
     BoolToggle(String, bool),
+    /// The mark of a list row (API v92): row, on.
+    RowMark(String, bool),
     /// Dropdown choice selection in a plugin modal dialog control.
     ChoiceSelect(String, usize),
     /// Numeric slider drag in a plugin modal dialog control (API v37).
     SliderChange(String, f64),
     /// ListBox row click in a plugin modal dialog control (API v37).
     ListSelect(String, usize),
+    /// A right-click on a ListBox row (API v90).
+    ListRightClick(String, usize),
+    /// A click on the triangle of a tree row of a ListBox (API v90).
+    ListToggle(String, usize),
     /// Color selection change in a plugin modal dialog control.
     ColorChange(String, [u8; 3]),
     /// User clicked Browse on a file picker control in a plugin modal dialog.
@@ -839,6 +863,8 @@ pub(crate) fn plugin_number(text: &str) -> Option<f64> {
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod host_pickers_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
+mod list_row_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod open_state_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod row_click_tests;
@@ -886,6 +912,10 @@ impl PluginDialogState {
                 }
                 self.bool_values.insert(id.clone(), val);
                 (id, "toggle", Some(DialogValue::Bool(val)))
+            }
+            PluginDialogMsg::RowMark(id, on) => {
+                self.bool_values.insert(id.clone(), on);
+                (id, "change", Some(DialogValue::Bool(on)))
             }
             PluginDialogMsg::ChoiceSelect(id, index) => {
                 self.choice_values.insert(id.clone(), index);

@@ -449,6 +449,24 @@ fn terminate_requests() -> Subscription<Message> {
     Subscription::none()
 }
 
+#[cfg(target_os = "android")]
+fn android_open_worker() -> impl iced::futures::Stream<Item = std::path::PathBuf> {
+    iced::stream::channel(
+        32,
+        |mut sender: iced::futures::channel::mpsc::Sender<std::path::PathBuf>| async move {
+            std::thread::spawn(move || loop {
+                while let Some(path) = rfd_android::take_pending_open() {
+                    if sender.try_send(path).is_err_and(|e| e.is_disconnected()) {
+                        return;
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            });
+            iced::futures::future::pending::<()>().await;
+        },
+    )
+}
+
 /// Background used by drafting overlays in model or paper space.
 /// The background the viewport actually draws behind the cursor and grid. The
 /// block editor draws on the model background too (#2216).
@@ -633,6 +651,13 @@ pub(crate) fn window_event_with_context(
                     "CTRL+A"
                 }
                 keyboard::Key::Named(keyboard::key::Named::F2) if status == Status::Ignored => "F2",
+                // An open drop-down list took it to close itself.
+                keyboard::Key::Named(keyboard::key::Named::Escape)
+                    if status == Status::Captured
+                        && crate::ui::dropdown_list::take_dropdown_escape_captured() =>
+                {
+                    return None;
+                }
                 keyboard::Key::Named(keyboard::key::Named::Escape) => "ESCAPE",
                 keyboard::Key::Named(keyboard::key::Named::Enter) if status == Status::Ignored => {
                     "ENTER"
@@ -912,6 +937,13 @@ pub(crate) fn window_event_with_context(
             if shortcut == "ESCAPE"
                 && status == Status::Captured
                 && crate::ui::dropdown_list::take_dropdown_escape_captured()
+            {
+                return None;
+            }
+            // A text field used Ctrl+Z or Ctrl+Y for its own text.
+            if status == Status::Captured
+                && crate::ui::kit::undo_or_redo(&key, physical_key, modifiers).is_some()
+                && crate::ui::kit::take_undo_captured()
             {
                 return None;
             }
@@ -3326,6 +3358,7 @@ bg={bg_ms:.1}ms n={view_count}"
             if self.hatch_panel_visible() {
                 if let Some(settings) = self.running_hatch_settings() {
                     let layers = self.hatch_layer_names();
+                    let defaults = self.hatch_defaults(&settings);
                     // It fits between its top and the command line.
                     let top = 40.0;
                     let max_height = tab.scene.selection.borrow().view.vp_size.1
@@ -3341,6 +3374,7 @@ bg={bg_ms:.1}ms n={view_count}"
                         crate::ui::window::hatch_panel::view(
                             settings,
                             &self.hatch_ui.hatch_drafts,
+                            defaults,
                             layers,
                             max_height,
                             inherit,
@@ -5263,7 +5297,7 @@ impl OpenCADStudio {
         // While a rollover pick is queued, drive ticks so it fires the
         // moment the cursor has been still for the dwell window — without
         // this `ViewportMove` alone never re-fires once the user stops.
-        let hover_dwell = if self.pointer_pulses.hover_dwell.is_some() {
+        let hover_dwell = if self.hover_dwell_needs_frame() {
             crate::app::tool_windows::main_window_frames().map(|_| Message::FramePulse(FramePulseMsg::HoverDwellTick))
         } else {
             Subscription::none()
@@ -5464,10 +5498,12 @@ impl OpenCADStudio {
         } else {
             Subscription::none()
         };
-        // Drawings handed over by a second launch (single instance). Inert in a
-        // process that lost the port election, so it costs nothing there.
-        #[cfg(not(target_arch = "wasm32"))]
+        // Drawings handed over by a second launch (single instance) on desktop,
+        // or by Android ACTION_VIEW / ACTION_SEND intents on Android.
+        #[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
         let single_instance = crate::io::single_instance::subscribe().map(|v0| Message::FileOpen(FileOpenMsg::OpenExternal(v0)));
+        #[cfg(target_os = "android")]
+        let single_instance = Subscription::run(android_open_worker).map(|v0| Message::FileOpen(FileOpenMsg::OpenExternal(v0)));
         #[cfg(target_arch = "wasm32")]
         let single_instance = Subscription::none();
         // Bound the rate of plugin work on the main thread. An iced message

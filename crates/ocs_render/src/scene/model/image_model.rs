@@ -1184,6 +1184,20 @@ impl ImageModel {
         Self::from_ole2frame_in_view(ole, None, None).map(|(model, _)| model)
     }
 
+    /// [`Self::from_ole2frame`] for a plot: a metafile picture drawn as fine
+    /// as paper shows it, not as the screen does. `None` for stored pixels,
+    /// which plot as they are.
+    pub fn from_ole2frame_for_print(ole: &document::entities::Ole2Frame) -> Option<Self> {
+        let picture = super::ole_pres::picture_cached(&ole.encoded_payload())?;
+        let print = picture.render_print()?;
+        Some(Self {
+            pixels: print.pixels,
+            width: print.width,
+            height: print.height,
+            ..Self::from_ole2frame(ole)?
+        })
+    }
+
     /// [`Self::from_ole2frame`] for a plan view at `world_per_pixel` showing
     /// the world rectangle `view` (min x, min y, max x, max y). A metafile
     /// picture is drawn near the size it shows on screen, so its one-pixel

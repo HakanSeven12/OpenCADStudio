@@ -1,9 +1,9 @@
 //! How a leader draws: its path, arrowhead and hook line, styled by its
 //! dimension style.
 
-use document::entities::Leader;
+use document::entities::{Leader, LeaderPathType};
 use crate::display::wire_model::TangentGeom;
-use crate::entities::leader::draws_hookline;
+use crate::entities::leader::{draws_hookline, path_points};
 use glam::Vec3;
 
 /// Per-entity tessellation entry for `Leader`. Lives here so all leader
@@ -39,6 +39,38 @@ fn zero_scale_override_sizes_the_arrow_at_the_annotation_scale() {
     };
     assert!(arrow(1.) > 0.);
     assert!((arrow(100.) - 100. * arrow(1.)).abs() < 1e-4);
+}
+
+#[test]
+fn a_spline_leader_is_drawn_as_a_curve_behind_its_arrowhead() {
+    use document::{types::Vector3, Document, Handle};
+
+    let at = |x, y| Vector3::new(x, y, 0.);
+    let mut leader = Leader::from_vertices(vec![at(0., 0.), at(10., 12.), at(30., 14.)]);
+    leader.path_type = LeaderPathType::Spline;
+    leader.arrow_enabled = true;
+    let wire = leader.tessellate(&Document::new(), Handle::NULL, false, [1.; 4], 1., 10.).remove(0);
+    let line: Vec<[f32; 3]> = wire.points.iter().copied().take_while(|p| !p[0].is_nan()).collect();
+    assert!(line.len() > 8, "{} points", line.len());
+    // It bends evenly, through the vertex between, with no hook at the end.
+    for v in &leader.vertices[1..] {
+        assert!(line.iter().any(|p| (p[0] - v.x as f32).hypot(p[1] - v.y as f32) < 1e-3));
+    }
+    let end = wire.points.iter().map(|p| p[0]).fold(0f32, f32::max);
+    assert!((end - 30.).abs() < 1e-3, "{end}");
+    let steps: Vec<Vec3> = line.windows(2).map(|p| Vec3::from(p[1]) - Vec3::from(p[0])).collect();
+    for pair in steps.windows(2) {
+        assert!(pair[0].angle_between(pair[1]) < 0.3, "{pair:?}");
+    }
+    // The annotation's side: the curve arrives level.
+    let last = steps.last().unwrap();
+    assert!((last.y / last.x).abs() < 0.1, "{last}");
+    // It starts at the base of the arrowhead, and the arrowhead lies along it.
+    let tip = wire.fill_tris.iter().any(|p| p[0].hypot(p[1]) < 1e-6);
+    assert!(tip, "the arrowhead is at the first vertex");
+    let start = Vec3::from(line[0]);
+    assert!(start.length() > 0.15, "{start}");
+    assert!(start.angle_between(steps[0]) < 0.2, "{start} {}", steps[0]);
 }
 
 impl LeaderTess for Leader {
@@ -104,15 +136,18 @@ impl LeaderTess for Leader {
         // coordinates a raw `v.x as f32` quantises to ~0.5 units, which flattens
         // the oblique arrow tick into a horizontal line and jitters the path.
         let origin = [verts[0].x, verts[0].y, verts[0].z];
-        let mut points: Vec<[f64; 3]> = verts.iter().map(|v| [v.x, v.y, v.z]).collect();
+        let mut points: Vec<[f64; 3]> = path_points(self);
+        let curved = self.path_type == LeaderPathType::Spline;
         let mut tangents: Vec<TangentGeom> = Vec::new();
         let key_vertices: Vec<[f64; 3]> = verts.iter().map(|v| [v.x, v.y, v.z]).collect();
         let mut fill_tris: Vec<[f64; 3]> = Vec::new();
         // The members of a custom arrow block with a colour of their own,
         // each drawn in that colour beside the leader.
         let mut coloured: Vec<WireModel> = Vec::new();
+        // The frame of a filled arrowhead: a wire of its own, without weight.
+        let mut fill_edges: Vec<[f64; 3]> = Vec::new();
 
-        for i in 0..verts.len().saturating_sub(1) {
+        for i in 0..if curved { 0 } else { verts.len() - 1 } {
             tangents.push(TangentGeom::Line {
                 p1: p3(&verts[i]),
                 p2: p3(&verts[i + 1]),
@@ -154,7 +189,18 @@ impl LeaderTess for Leader {
             let dx = (next.x - tip.x) as f32;
             let dy = (next.y - tip.y) as f32;
             let len = (dx * dx + dy * dy).sqrt().max(1e-9);
-            let dir = Vec3::new(dx / len, dy / len, 0.0);
+            // On a curve the arrowhead points from where the curve leaves it.
+            let under_arrow = |p: &[f64; 3]| {
+                (p[0] - tip.x).hypot(p[1] - tip.y) < f64::from(arrow_size)
+            };
+            let dir = if curved {
+                let base = points.iter().copied().find(|p| !under_arrow(p));
+                let base = base.unwrap_or([next.x, next.y, next.z]);
+                Vec3::new((base[0] - tip.x) as f32, (base[1] - tip.y) as f32, 0.0)
+                    .normalize_or(Vec3::X)
+            } else {
+                Vec3::new(dx / len, dy / len, 0.0)
+            };
             // Omit the arrowhead when it is larger than the first leader segment
             // it would sit on: an oversized arrow on a short pointer is
             // suppressed, not drawn overshooting the segment. Without this an
@@ -175,10 +221,15 @@ impl LeaderTess for Leader {
                         p[2] as f64 + origin[2],
                     ]
                 };
-                if !arrow_geom.dim_lines.is_empty() {
+                let (edges, strokes) = crate::display::dim_geom::split_fill_edges(
+                    &arrow_geom.dim_lines,
+                    &arrow_geom.arrow_fill,
+                );
+                if !strokes.is_empty() {
                     points.push([f64::NAN; 3]);
-                    points.extend(arrow_geom.dim_lines.iter().map(&lift));
+                    points.extend(strokes.iter().map(&lift));
                 }
+                fill_edges.extend(edges.iter().map(&lift));
                 fill_tris.extend(arrow_geom.arrow_fill.iter().map(&lift));
                 for (part_colour, part) in &parts {
                     let mut part_geom = DimGeom::new();
@@ -216,7 +267,14 @@ impl LeaderTess for Leader {
                 // The leader ends at a closed arrowhead's base, not under it.
                 let trim = !crate::display::dim_geom::keeps_lines_to_tip();
                 if let Some((_, base)) = arrow_geom.arrow_bases.first().filter(|_| trim) {
-                    points[0] = lift(&base.to_array());
+                    let base = lift(&base.to_array());
+                    let hidden = if curved {
+                        let line = points.iter().take_while(|p| !p[0].is_nan());
+                        line.take_while(|p| under_arrow(p)).count().max(1)
+                    } else {
+                        1
+                    };
+                    points.splice(..hidden, [base]);
                 }
             }
         }
@@ -273,6 +331,21 @@ impl LeaderTess for Leader {
         let (points, points_low) = crate::scene::convert::tessellate::points_to_ds(points);
         let (fill_tris, fill_tris_low) = crate::scene::convert::tessellate::points_to_ds(fill_tris);
 
+        let edges = (!fill_edges.is_empty()).then(|| {
+            let (points, points_low) = crate::scene::convert::tessellate::points_to_ds(fill_edges);
+            WireModel {
+                name: name.clone().into(),
+                color,
+                selected,
+                line_weight_px: 0.0,
+                geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
+                    points: points.into(),
+                    points_low: points_low.into(),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }
+        });
         let mut wires = vec![WireModel {
             name: name.into(),
             color,
@@ -293,6 +366,7 @@ impl LeaderTess for Leader {
             }),
             ..Default::default()
         }];
+        wires.extend(edges);
         wires.extend(coloured);
         wires
     }

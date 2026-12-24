@@ -131,20 +131,26 @@ pub fn picture_away_from_definition(
     {
         return false;
     }
-    let Some(bounds) = crate::entities::bounds::insert_world_bounds(document, picture) else {
-        return false;
-    };
-    let margin = (bounds.max - bounds.min).length() * 0.25 + 1e-6;
-    let near = |p: Vector3| {
-        p.x >= bounds.min.x - margin
-            && p.x <= bounds.max.x + margin
-            && p.y >= bounds.min.y - margin
-            && p.y <= bounds.max.y + margin
-            && p.z >= bounds.min.z - margin
-            && p.z <= bounds.max.z + margin
-    };
     let text = Matrix3::arbitrary_axis(base.normal) * base.text_middle_point;
-    !near(base.definition_point) && !near(text)
+    let near = |bounds: document::types::BoundingBox3D| {
+        let margin = (bounds.max - bounds.min).length() * 0.25 + 1e-6;
+        [base.definition_point, text].into_iter().any(|p| {
+            p.x >= bounds.min.x - margin
+                && p.x <= bounds.max.x + margin
+                && p.y >= bounds.min.y - margin
+                && p.y <= bounds.max.y + margin
+                && p.z >= bounds.min.z - margin
+                && p.z <= bounds.max.z + margin
+        })
+    };
+    // A point near the picture's lines is near the whole picture. Laying out
+    // its text to measure it is slow, and this runs for every dimension each
+    // time the drawing's block references are collected.
+    if crate::entities::bounds::insert_line_bounds(document, picture).is_some_and(near) {
+        return false;
+    }
+    crate::entities::bounds::insert_world_bounds(document, picture)
+        .is_some_and(|bounds| !near(bounds))
 }
 
 /// The block reference that places a dimension's picture block: at the
@@ -213,6 +219,8 @@ pub enum BlockRole {
     TablePicture,
     TableCell,
     MultiLeaderContent,
+    /// The view from above of a multi-view block reference.
+    PlanView,
     LineStyleSymbol,
     ArrowHead,
 }
@@ -368,6 +376,19 @@ pub fn entity_owned_block_uses(
                 })
                 .unwrap_or_default()
         }
+        EntityType::Extended(_) => crate::entities::arch::plan_block(entity, document)
+            .map(|insert| {
+                vec![block_use(
+                    document,
+                    insert,
+                    BlockRole::PlanView,
+                    BlockScalePolicy::Applied,
+                    true,
+                    true,
+                    false,
+                )]
+            })
+            .unwrap_or_default(),
         _ => Vec::new(),
     }
 }

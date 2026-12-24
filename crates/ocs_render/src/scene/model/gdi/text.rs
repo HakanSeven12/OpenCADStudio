@@ -22,6 +22,34 @@ fn face_ratios(family: &str) -> (f32, f32) {
     .unwrap_or((0.7, 0.9))
 }
 
+/// Where a face draws the lines under and through its text: the middle of
+/// each above the baseline and its thickness, as fractions of the em.
+struct LineRatios {
+    underline: (f32, f32),
+    strikeout: (f32, f32),
+}
+
+fn line_ratios(family: &str) -> LineRatios {
+    let ratios = sysfont::with_face_data(family, |data, index| {
+        let face = ttf_parser::Face::parse(data, index).ok()?;
+        let upem = face.units_per_em() as f32;
+        // The fonts state the top of each line.
+        let of = |m: Option<ttf_parser::LineMetrics>| {
+            m.filter(|m| m.thickness > 0).map(|m| {
+                let thick = m.thickness as f32 / upem;
+                (m.position as f32 / upem - thick * 0.5, thick)
+            })
+        };
+        Some((of(face.underline_metrics()), of(face.strikeout_metrics())))
+    })
+    .flatten()
+    .unwrap_or((None, None));
+    LineRatios {
+        underline: ratios.0.unwrap_or((-0.14, 0.07)),
+        strikeout: ratios.1.unwrap_or((0.26, 0.05)),
+    }
+}
+
 /// Resolve a LOGFONT facename to an installed family, with sane fallbacks.
 fn resolve_family(facename: &str) -> Option<String> {
     if !facename.is_empty() {
@@ -89,6 +117,12 @@ pub fn draw_text(
     let font = dc.font.clone();
     let Some(family) = resolve_family(&font.facename) else {
         return;
+    };
+    // The bold and the italic faces of the family, where it has them.
+    let family = if font.bold() || font.italic {
+        sysfont::styled_family(&family, font.bold(), font.italic).unwrap_or(family)
+    } else {
+        family
     };
     let (cap_ratio, ascent_ratio) = face_ratios(&family);
 
@@ -173,6 +207,22 @@ pub fn draw_text(
             }
         }
         run_advance_px = pen_x;
+    }
+
+    // The lines under and through the text, as wide as the run.
+    if run_advance_px > 0.0 && (font.underline || font.strikeout) {
+        let lines = line_ratios(&family);
+        for (on, (middle, thick)) in [
+            (font.underline, lines.underline),
+            (font.strikeout, lines.strikeout),
+        ] {
+            if on {
+                let half = (thick * em_px).max(dc.ss) * 0.5;
+                let (y0, y1) = (-middle * em_px - half, -middle * em_px + half);
+                let w = run_advance_px;
+                tris.extend([[0.0, y0], [w, y0], [w, y1], [0.0, y0], [w, y1], [0.0, y1]]);
+            }
+        }
     }
 
     // Alignment offsets in run-local space.

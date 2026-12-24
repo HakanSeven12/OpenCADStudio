@@ -57,6 +57,11 @@ pub const SELF_HOSTED_API_VERSION: u32 = 14;
 /// Set by the host on a runner: the host's [`wire_schema`].
 pub const WIRE_SCHEMA_ENV: &str = "OCS_WIRE_SCHEMA";
 
+/// What a plugin names as its wire schema (`[opencad] wire_schema` in
+/// `plugin.toml`) when it exchanges no codec type and so fits every one
+/// (API v90, `BuiltinPlugin::codec_free`).
+pub const WIRE_SCHEMA_NONE: &str = "none";
+
 /// Returns whether this API version is matched on codec commit and compiler.
 pub fn uses_acadrust_gate(api_version: u32) -> bool {
     (ACADRUST_GATE_API_VERSION..SELF_HOSTED_API_VERSION).contains(&api_version)

@@ -362,6 +362,10 @@ pub enum ModalKind {
     CutFillMap,
     /// CHANGEELEVATION: levels from a surface, to a level, or up and down.
     ChangeElevation,
+    /// EDITCORRIDORPROPERTIES: a corridor's regions, frequencies and targets.
+    CorridorProperties,
+    /// VIEWEDITCORRIDORSECTION: a corridor's section at a station.
+    CorridorSection,
     /// SECTIONVOLUMES: cross sections, end-area volumes and the mass table.
     SectionVolumes,
     /// CONFORMSTRING: the string conformance report's settings.
@@ -2517,13 +2521,15 @@ pub enum BackgroundMsg {
     ),
     /// Large projected interaction index finished preparing off the UI thread.
     InteractionIndexReady {
+        /// Original request, even if a layer switch replaced the source.
+        request: (u64, usize),
         document_generation: u64,
         model_space: Option<u64>,
         tab_id: u64,
         epoch: u64,
         source: usize,
         wires: std::sync::Weak<Vec<crate::scene::WireModel>>,
-        index: std::sync::Arc<crate::scene::pick::interaction_index::InteractionIndex>,
+        index: Option<std::sync::Arc<crate::scene::pick::interaction_index::InteractionIndex>>,
         build_ms: f64,
     },
     /// Completion of a PDF/preview/print job performed outside the UI thread.

@@ -230,6 +230,7 @@ impl OpenCADStudio {
                                         | "DYNDIGRIP"
                                         | "DYNDIVIS"
                                         | "LINETYPE3DPLINE"
+                                        | "LWDEFAULT"
                                         | "REBUILD2DCV"
                                         | "REBUILD2DDEGREE"
                                         | "REBUILD2DOPTION"
@@ -341,37 +342,22 @@ impl OpenCADStudio {
         match name {
             "CANNOSCALE" => match value {
                 None => {
-                    let current = self.tabs[i]
-                        .scene
-                        .session.document
-                        .header
-                        .current_annotation_scale
-                        .clone();
+                    let current = self.tabs[i].scene.working_annotation_scale().0;
                     self.command_line
                         .push_output(crate::tf!("CANNOSCALE = {current}").as_ref());
                 }
                 Some(value) => {
                     let value = value.trim();
                     if value.is_empty() {
-                        let current = self.tabs[i]
-                            .scene
-                            .session.document
-                            .header
-                            .current_annotation_scale
-                            .clone();
+                        let current = self.tabs[i].scene.working_annotation_scale().0;
                         self.command_line
                             .push_output(crate::tf!("CANNOSCALE = {current}").as_ref());
                         return Task::none();
                     }
-                    match self.tabs[i].scene.set_annotation_scale_named(value) {
+                    match self.set_working_annotation_scale(i, value) {
                         Some(_) => {
                             self.tabs[i].dirty = true;
-                            let current = self.tabs[i]
-                                .scene
-                                .session.document
-                                .header
-                                .current_annotation_scale
-                                .clone();
+                            let current = self.tabs[i].scene.working_annotation_scale().0;
                             self.command_line
                                 .push_output(crate::tf!("CANNOSCALE = {current}").as_ref());
                         }
@@ -847,7 +833,7 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
 });
 
 /// The properties CHPROP changes: label, keyword, prompt for the value.
-const CHPROP_OPTIONS: [(&str, &str, Option<&str>); 6] = [
+const CHPROP_OPTIONS: [(&str, &str, Option<&str>); 8] = [
     ("Layer", "LAYER", Some("CHPROP  new layer name:")),
     (
         "Color",
@@ -866,16 +852,23 @@ const CHPROP_OPTIONS: [(&str, &str, Option<&str>); 6] = [
         "TRANSPARENCY",
         Some("CHPROP  transparency 0-90:"),
     ),
+    ("Thickness", "THICKNESS", Some("CHPROP  new thickness:")),
+    (
+        "Material",
+        "MATERIAL",
+        Some("CHPROP  new material name (ByLayer / ByBlock / Global):"),
+    ),
 ];
 
 /// `LT` is the linetype; by its letters alone it would start only LTSCALE.
-const CHPROP_ALIASES: [(&str, &str); 1] = [("LT", "LINETYPE")];
+/// `T` stays the transparency, and `TH` is the thickness.
+const CHPROP_ALIASES: [(&str, &str); 2] = [("LT", "LINETYPE"), ("T", "TRANSPARENCY")];
 
 fn start_chprop_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
     // Usage: CHPROP <property> <value>
     // Applies to currently selected entities.
-    // Properties: LAYER, COLOR, LINETYPE, LTSCALE, LWEIGHT, TRANSPARENCY
+    // Properties: LAYER, COLOR, LINETYPE, LTSCALE, LWEIGHT, TRANSPARENCY, THICKNESS, MATERIAL
     let words = cmd.trim_start();
     let words = words.split_once(char::is_whitespace).map_or("", |(_, rest)| rest.trim());
     let (prop, value) = words.split_once(char::is_whitespace).unwrap_or((words, ""));
@@ -896,7 +889,7 @@ fn start_chprop_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
     if prop.is_empty() {
         app.command_line.push_error(
             crate::t!(
-                "Usage: CHPROP <prop> <val>  (props: LAYER COLOR LINETYPE LTSCALE LWEIGHT TRANSPARENCY)"
+                "Usage: CHPROP <prop> <val>  (props: LAYER COLOR LINETYPE LTSCALE LWEIGHT TRANSPARENCY THICKNESS MATERIAL)"
             )
             .as_ref(),
         );
@@ -952,10 +945,37 @@ fn start_chprop_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
                 None
             };
 
+            let thickness_val = if prop == "THICKNESS" {
+                crate::entities::entry::parse_entry(&value, crate::entities::entry::LENGTH).ok()
+            } else {
+                None
+            };
+
+            // The stored source of the material, and its handle for a named one.
+            let material_val: Option<(u8, Option<document::Handle>)> = if prop == "MATERIAL" {
+                match value.to_ascii_uppercase().as_str() {
+                    "BYLAYER" => Some((0, None)),
+                    "BYBLOCK" => Some((1, None)),
+                    "GLOBAL" => Some((2, None)),
+                    _ => document.objects.iter().find_map(|(handle, object)| match object {
+                        document::objects::ObjectType::Material(material)
+                            if material.name.eq_ignore_ascii_case(&value) =>
+                        {
+                            Some((3, Some(*handle)))
+                        }
+                        _ => None,
+                    }),
+                }
+            } else {
+                None
+            };
+
             if (prop == "COLOR" && color_val.is_none())
                 || (prop == "LWEIGHT" && weight_val.is_none())
                 || (prop == "LTSCALE" && ltscale_val.is_none())
                 || (prop == "TRANSPARENCY" && transparency_val.is_none())
+                || (prop == "THICKNESS" && thickness_val.is_none())
+                || (prop == "MATERIAL" && material_val.is_none())
                 || (matches!(prop.as_str(), "LAYER" | "LINETYPE") && name_val.is_none())
             {
                 app.command_line.push_error(
@@ -965,11 +985,18 @@ fn start_chprop_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
             } else {
                 let known = matches!(
                     prop.as_str(),
-                    "LAYER" | "LINETYPE" | "LTSCALE" | "LWEIGHT" | "COLOR" | "TRANSPARENCY"
+                    "LAYER"
+                        | "LINETYPE"
+                        | "LTSCALE"
+                        | "LWEIGHT"
+                        | "COLOR"
+                        | "TRANSPARENCY"
+                        | "THICKNESS"
+                        | "MATERIAL"
                 );
                 if !known {
                     app.command_line.push_error(crate::tf!(
-                    "CHPROP: unknown property '{}'. Use: LAYER COLOR LINETYPE LTSCALE LWEIGHT TRANSPARENCY", prop
+                    "CHPROP: unknown property '{}'. Use: LAYER COLOR LINETYPE LTSCALE LWEIGHT TRANSPARENCY THICKNESS MATERIAL", prop
                 ).as_ref());
                 } else {
                     let mut changed = 0usize;
@@ -977,6 +1004,14 @@ fn start_chprop_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
                         if let Some(entity) =
                             app_name.tabs[i].scene.session.document.get_entity_mut(handle)
                         {
+                            if let Some(thickness) = thickness_val {
+                                // Only some objects carry one.
+                                if crate::entities::dispatch::entity_thickness(entity).is_some() {
+                                    crate::entities::dispatch::set_entity_thickness(entity, thickness);
+                                    changed += 1;
+                                }
+                                return;
+                            }
                             let common = entity.common_mut();
                             match prop.as_str() {
                                 "LAYER" => {
@@ -1003,6 +1038,12 @@ fn start_chprop_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
                                 }
                                 "TRANSPARENCY" => {
                                     common.transparency = transparency_val.unwrap();
+                                    changed += 1;
+                                }
+                                "MATERIAL" => {
+                                    let (source, handle) = material_val.unwrap();
+                                    common.material_flags = source;
+                                    common.material_handle = handle;
                                     changed += 1;
                                 }
                                 _ => unreachable!(),
@@ -2156,7 +2197,7 @@ fn start_chprop(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
     let has_sel = !app.tabs[i].scene.selected_entities().is_empty();
     let c = SelectThenKeywordCommand::new(
         "CHPROP",
-        "CHPROP  property  [Layer / Color / Linetype / LtScale / LWeight / Transparency]:",
+        "CHPROP  property  [Layer / Color / Linetype / LtScale / LWeight / Transparency / Thickness / Material]:",
         CHPROP_OPTIONS.to_vec(),
         has_sel,
     )

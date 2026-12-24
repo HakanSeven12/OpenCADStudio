@@ -406,6 +406,7 @@ impl OpenCADStudio {
         self.display_options.ole_hide = self.prefs.ole_hide;
         self.display_options.image_frame = self.prefs.image_frame;
         self.display_options.linetype_3d_pline = self.prefs.linetype_3d_pline;
+        self.display_options.default_lineweight = self.prefs.default_lineweight.clamp(0, 211);
         crate::scene::cache::block_cache::set_profile_display_options(self.display_options);
         for tab in &mut self.tabs {
             tab.scene.display_settings.display_options = self.display_options;
@@ -1229,23 +1230,36 @@ impl OpenCADStudio {
             || scene.scale_viewport_count(name) > 0
     }
 
+    /// Set the annotation scale of the space worked in. In a viewport that
+    /// changes an object of the drawing, so it can be undone.
+    pub(in crate::app) fn set_working_annotation_scale(
+        &mut self,
+        i: usize,
+        name: &str,
+    ) -> Option<Handle> {
+        if self.tabs[i].scene.annotation_scale_viewport().is_none() {
+            return self.tabs[i].scene.set_working_annotation_scale(name);
+        }
+        self.push_undo_snapshot(i, "CANNOSCALE");
+        let scale = self.tabs[i].scene.set_working_annotation_scale(name);
+        if scale.is_none() {
+            self.discard_last_undo_entry(i);
+        }
+        scale
+    }
+
     /// CANNOSCALE, CANNOSCALEVALUE and the ranged variables.
     fn anno_variable(&mut self, i: usize, name: &str, value: Option<&str>) -> Task<Message> {
         let value = value.map(str::trim).filter(|value| !value.is_empty());
         match name {
             "CANNOSCALEVALUE" => {
-                let current = self.tabs[i].scene.session.document.header.annotation_scale_value;
+                let current = self.tabs[i].scene.working_annotation_scale().1;
                 self.command_line
                     .push_output(&crate::tf!("CANNOSCALEVALUE = {current:.9} (read only)"));
             }
             "CANNOSCALE" => match value {
                 None => {
-                    let current = self.tabs[i]
-                        .scene
-                        .session.document
-                        .header
-                        .current_annotation_scale
-                        .clone();
+                    let current = self.tabs[i].scene.working_annotation_scale().0;
                     self.command_line
                         .push_output(&crate::ui::command_line::value_prompt(
                             "CANNOSCALE",
@@ -1255,7 +1269,7 @@ impl OpenCADStudio {
                 }
                 Some(value) => {
                     let previous = self.tabs[i].scene.displayed_annotation_scale_handle();
-                    match self.tabs[i].scene.set_annotation_scale_named(value) {
+                    match self.set_working_annotation_scale(i, value) {
                         Some(handle) => {
                             if self.anno_scale.annotation_auto_scale > 0 {
                                 self.tabs[i].scene.add_annotation_scale_to_objects(
@@ -1354,4 +1368,65 @@ fn parse_ratio(text: &str) -> Option<(f64, f64)> {
             .map(|value| if value == 0.0 { 1.0 } else { value })
     };
     Some((side(paper)?, side(drawing)?))
+}
+
+#[cfg(test)]
+mod viewport_scale_tests {
+    use crate::app::OpenCADStudio;
+
+    fn sheet_with_active_viewport() -> OpenCADStudio {
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        for line in ["CANNOSCALE 1:1", "LAYOUT S Layout1", "MVIEW 10,10 110,60", "MSPACE"] {
+            let _ = app.run_command_line(line);
+        }
+        assert!(app.tabs[app.active_tab].scene.annotation_scale_viewport().is_some());
+        app
+    }
+
+    fn view(app: &OpenCADStudio) -> (String, f64, String) {
+        let scene = &app.tabs[app.active_tab].scene;
+        let viewport = scene.annotation_scale_viewport().unwrap();
+        (
+            scene.viewport_annotation_scale_name(viewport).unwrap_or_default(),
+            scene.viewport_effective_scale(viewport).unwrap(),
+            scene.session.document.header.current_annotation_scale.clone(),
+        )
+    }
+
+    /// In a viewport CANNOSCALE is the scale of that viewport; the scale of
+    /// model space stays.
+    #[test]
+    fn cannoscale_in_a_viewport_sets_the_scale_of_the_viewport() {
+        let mut app = sheet_with_active_viewport();
+        let _ = app.run_command_line("CANNOSCALE 1:50");
+        let (name, factor, model) = view(&app);
+        assert_eq!((name.as_str(), model.as_str()), ("1:50", "1:1"));
+        let _ = app.run_command_line("CANNOSCALE");
+        assert!(app.command_line.history_plain_text().contains("CANNOSCALE <\"1:50\">"));
+        app.command_line.input = "1:100".into();
+        let _ = app.on_command_submit();
+        let (name, half, model) = view(&app);
+        assert_eq!((name.as_str(), model.as_str()), ("1:100", "1:1"));
+        assert!((factor - 2.0 * half).abs() < 1.0e-9, "{factor} {half}");
+    }
+
+    /// A locked viewport keeps its view and shows the objects of the scale.
+    #[test]
+    fn cannoscale_in_a_locked_viewport_keeps_its_view() {
+        let mut app = sheet_with_active_viewport();
+        let _ = app.run_command_line("CANNOSCALE 1:50");
+        let before = view(&app).1;
+        let i = app.active_tab;
+        let viewport = app.tabs[i].scene.annotation_scale_viewport().unwrap();
+        if let Some(document::EntityType::Viewport(vp)) =
+            app.tabs[i].scene.session.document.get_entity_mut(viewport)
+        {
+            vp.status.locked = true;
+        }
+        let _ = app.run_command_line("CANNOSCALE 1:100");
+        let (name, factor, _) = view(&app);
+        assert_eq!(name, "1:100");
+        assert!((factor - before).abs() < 1.0e-9, "{factor} {before}");
+    }
 }

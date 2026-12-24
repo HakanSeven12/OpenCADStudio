@@ -132,6 +132,9 @@ pub(super) struct State {
     /// can detect highlight changes without polling the full selection.
     selection_revision: u64,
     pub(super) routing: bool,
+    /// An idle rollover belongs to the view, not to the operation that
+    /// changed a layer. The operation must not wait for background picking.
+    pub(super) idle_rollover: Option<Task<Message>>,
     /// Live `user_select` request — the client asked the person at the screen
     /// to pick entities; Some until that person answers with Enter/Escape.
     pub(super) user_select: Option<UserSelectSession>,
@@ -714,6 +717,7 @@ impl OpenCADStudio {
                     // automation reads typed state without parsing Rust
                     // debug output.
                     ocs_plugin_api::dialog::DialogControl::Checkbox { id, .. } => json!({"id":id,"kind":"Checkbox","value":panel.bool_values.get(id)}),
+                    ocs_plugin_api::dialog::DialogControl::ListRow { id, title, detail, note, button, tree, heads_group, .. } => json!({"id":id,"kind":"ListRow","title":title,"detail":detail,"note":note,"button":button,"depth":tree.depth,"expanded":tree.expanded,"heads_group":heads_group,"value":panel.bool_values.get(id)}),
                     ocs_plugin_api::dialog::DialogControl::Choice { id, options, .. } => {
                         let index = panel.choice_values.get(id).copied();
                         let text = index.map(|index| options.get(index).cloned().unwrap_or_default());
@@ -1204,23 +1208,26 @@ impl OpenCADStudio {
                         if vw <= 1.0 || vh <= 1.0 {
                             false
                         } else {
-                            let tile = self.tabs[i].scene.active_model_tile_bounds(vw, vh);
+                            let (edit_cam, tile) = self.snap_query_frame(i, (vw, vh));
                             let bounds = iced::Rectangle {
                                 x: 0.0,
                                 y: 0.0,
                                 width: tile.width,
                                 height: tile.height,
                             };
-                            self.tabs[i]
-                                .scene
-                                .view_state.camera
-                                .borrow()
+                            let scene = &self.tabs[i].scene;
+                            let sheet_cam = scene.view_state.camera.borrow();
+                            edit_cam.as_ref().unwrap_or(&sheet_cam)
                                 .project(world, bounds)
                                 .is_none_or(|p| {
                                     p.x < 0.0
                                         || p.y < 0.0
                                         || p.x > bounds.width
                                         || p.y > bounds.height
+                                        || p.x + tile.x < 0.0
+                                        || p.y + tile.y < 0.0
+                                        || p.x + tile.x > vw
+                                        || p.y + tile.y > vh
                                 })
                         }
                     };
@@ -2339,6 +2346,14 @@ impl OpenCADStudio {
     }
 
     pub(super) fn control_track(&mut self, task: Task<Message>) -> Task<Message> {
+        let operation = self.control_track_operation(task);
+        match self.control.idle_rollover.take() {
+            Some(pick) => Task::batch([operation, pick]),
+            None => operation,
+        }
+    }
+
+    fn control_track_operation(&mut self, task: Task<Message>) -> Task<Message> {
         let track_zero_unit = self.control.pending.as_ref().is_some_and(|p| {
             p.request["op"] == "run"
                 && p.request["cmd"].as_str().is_some_and(|cmd| {
@@ -5020,6 +5035,38 @@ mod tests {
         assert_eq!(r.get("reason"), None, "{r}");
     }
 
+    #[test]
+    fn snap_inside_entered_viewport_projects_the_model_point_in_its_own_frame() {
+        let mut app = OpenCADStudio::new_for_test();
+        request(&mut app, json!({"op":"new"}));
+        request(&mut app, json!({"op":"run","cmd":"LINE 7600000,5500000 7600010,5500000"}));
+        let i = app.active_tab;
+        let res = request(&mut app, json!({
+            "op":"viewport_create","layout":"Layout1","rect":[20,20,220,140],
+            "model_center":[7600000,5500000],"scale":1.0
+        }));
+        assert_eq!(res["ok"], true, "{res}");
+        let handle = document::Handle::new(
+            u64::from_str_radix(res["result"]["handle"].as_str().unwrap(), 16).unwrap(),
+        );
+        let scene = &mut app.tabs[i].scene;
+        scene.set_current_layout("Layout1".to_owned());
+        scene.selection.borrow_mut().view.vp_size = (1200.0, 900.0);
+        scene.view_state.camera.borrow_mut().fit_to_bounds_f64(
+            glam::DVec3::ZERO,
+            glam::DVec3::new(240.0, 160.0, 0.0),
+            1200.0 / 900.0,
+        );
+        scene.session.active_viewport = Some(handle);
+        app.snapper.snap_enabled = true;
+        app.snapper.enabled.insert(crate::snap::SnapType::Endpoint);
+        let hit = request(&mut app, json!({"op":"snap","point":[7600000,5500000,0]}));
+        assert_eq!(hit["snap"], "Endpoint", "{hit}");
+        assert_eq!(hit["world"], json!([7600000.0,5500000.0,0.0]));
+        let off = request(&mut app, json!({"op":"snap","point":[7600500,5500000,0]}));
+        assert_eq!(off["reason"], "point_outside_viewport", "{off}");
+    }
+
     /// EDCONSTRAINT takes four point picks and only resolves them on the
     /// fourth, so a point that "is accepted" at picks one to three has not
     /// been judged yet. Exact endpoints go through; a point that is not an
@@ -7032,6 +7079,51 @@ mod tests {
         assert!(app.tabs[tab].plugin_status.is_empty());
     }
 
+    /// API v92: a list row of a panel is clicked, opened, ticked and its button
+    /// pressed over the bridge, each reaching the plugin as its own action.
+    #[test]
+    fn a_plugin_list_row_is_driven() {
+        use ocs_plugin_api::dialog::{DialogControl, ListTreeRow, PanelDef, RowMark, TextStyle};
+        use ocs_plugin_api::host::HostApi;
+        let mut app = OpenCADStudio::new_for_test();
+        let row = |id: &str, mark, button: Option<String>| DialogControl::ListRow {
+            id: id.into(),
+            title: id.into(),
+            detail: None,
+            detail_style: TextStyle::Normal,
+            mark,
+            note: None,
+            tree: ListTreeRow { depth: 0, expanded: button.is_some().then_some(false) },
+            button,
+            icon: None,
+            heads_group: false,
+        };
+        let panel = PanelDef::new("map", "Map")
+            .with_control(row("roads", Some(RowMark::Eye(false)), Some("Add".into())))
+            .with_control(row("plain", None, None));
+        assert!(crate::plugin::host::HostSession::new(&mut app, 0).register_panel(panel));
+        let mut act = |id: &str, action: &str, value: Value| {
+            crate::plugin::v4_support::take_test_dispatch_log();
+            let reply = request(
+                &mut app,
+                json!({"op":"panel_action","panel_id":"map","control_id":id,"action":action,"value":value}),
+            );
+            let mark = app.plugin_panels["map"].bool_values.get("roads").copied();
+            // The first request also tells the plugins about the drawing.
+            let mut heard = crate::plugin::v4_support::take_test_dispatch_log();
+            heard.retain(|notification| notification.starts_with("PanelAction"));
+            (reply["ok"] == true, heard, mark)
+        };
+        let heard = |action: &str| vec![format!("PanelAction(map.roads, {action})")];
+        assert_eq!(act("roads", "click", Value::Null), (true, heard("click"), Some(false)));
+        assert_eq!(act("roads", "toggle", Value::Null), (true, heard("toggle"), Some(false)));
+        assert_eq!(act("roads", "button", Value::Null), (true, heard("button"), Some(false)));
+        assert_eq!(act("roads", "change", json!(true)), (true, heard("change"), Some(true)));
+        assert!(!act("plain", "change", json!(true)).0);
+        assert!(!act("plain", "toggle", Value::Null).0);
+        assert!(!act("plain", "button", Value::Null).0);
+    }
+
     #[test]
     fn direct_user_input_takes_command_ownership() {
         let mut app = OpenCADStudio::new_for_test();
@@ -7091,6 +7183,45 @@ mod tests {
         let xrefs = opened["state"]["xrefs"].as_array().unwrap();
         assert_eq!(xrefs.len(), 2, "{opened}");
         assert!(xrefs.iter().all(|x| x["status"] == "not_found"), "{opened}");
+    }
+
+    /// A picture whose file is gone is named like a missing reference; one
+    /// that lies in its folder beside the drawing is not.
+    #[test]
+    fn open_with_a_missing_picture_names_it() {
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::create_dir(folder.path().join("Maps")).unwrap();
+        std::fs::write(folder.path().join("Maps/here.png"), b"x").unwrap();
+        let mut doc = document::Document::new();
+        for name in ["here.png", "gone.png"] {
+            let handle = doc.allocate_handle();
+            let stored = format!("/no/such/place/Maps/{name}");
+            let mut definition = document::objects::ImageDefinition::with_dimensions(&stored, 10, 10);
+            definition.handle = handle;
+            doc.objects.insert(handle, document::objects::ObjectType::ImageDefinition(definition));
+            let mut image = document::entities::RasterImage::new(
+                &stored,
+                document::types::Vector3::new(0.0, 0.0, 0.0),
+                10.0,
+                10.0,
+            );
+            image.definition_handle = Some(handle);
+            doc.add_entity(document::EntityType::RasterImage(image)).unwrap();
+        }
+        let path = folder.path().join("site.dwg");
+        crate::io::save(&doc, &path).unwrap();
+        let mut app = OpenCADStudio::new_for_test();
+        let opened = request(&mut app, json!({"op":"open","path":path}));
+        assert_eq!(opened["ok"], true, "{opened}");
+        let missing: Vec<_> = opened["state"]["xrefs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| (entry["name"].as_str().unwrap(), entry["status"].as_str().unwrap()))
+            .collect();
+        assert_eq!(missing, [("gone.png", "not_found")], "{opened}");
+        let said = app.command_line.history_plain_text();
+        assert!(said.contains("/no/such/place/Maps/gone.png"), "{said}");
     }
 
     #[test]
@@ -7794,7 +7925,7 @@ mod tests {
             .unwrap();
             pdf.pages()
                 .iter()
-                .map(|page| page.raw().contains_key(b"VP"))
+                .map(|page| crate::io::geopdf::is_geospatial(page))
                 .collect::<Vec<_>>()
         };
 
@@ -7854,7 +7985,7 @@ mod tests {
         let pdf = hayro::hayro_syntax::Pdf::new(std::sync::Arc::new(bytes)).unwrap();
         pdf.pages()
             .iter()
-            .map(|page| page.raw().contains_key(b"VP"))
+            .map(|page| crate::io::geopdf::is_geospatial(page))
             .collect()
     }
 

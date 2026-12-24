@@ -244,8 +244,8 @@ pub fn resolve_dim_color(idx: i16, fallback: [f32; 4]) -> [f32; 4] {
 }
 
 /// Resolve a DIMLWD / DIMLWE table value (the i16 lineweight code) into a
-/// pixel width. -1 (ByLayer) / -2 (ByBlock) / -3 (Default) fall through to
-/// the entity's already-resolved width.
+/// pixel width. Negative codes (-1 ByLayer, -2 ByBlock) fall through to the
+/// entity's already-resolved width.
 pub fn resolve_dim_lineweight_px(code: i16, fallback_px: f32) -> f32 {
     const MM_TO_PX: f32 = 96.0 / 25.4;
     if code < 0 {

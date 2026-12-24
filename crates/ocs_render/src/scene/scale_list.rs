@@ -641,6 +641,52 @@ impl Scene {
         Some(handle)
     }
 
+    /// The viewport worked in on a layout, whose scale CANNOSCALE stands for
+    /// there. `None` in Model and on the sheet.
+    pub fn annotation_scale_viewport(&self) -> Option<Handle> {
+        if self.session.current_layout == "Model" {
+            return None;
+        }
+        self.session
+            .active_viewport
+            .filter(|viewport| !self.is_sheet_viewport_handle(*viewport))
+    }
+
+    /// The name and factor of the annotation scale of the space worked in:
+    /// that of the active viewport, else the drawing's.
+    pub fn working_annotation_scale(&self) -> (String, f64) {
+        let of_viewport = self
+            .annotation_scale_viewport()
+            .and_then(|viewport| self.viewport_scale_handle(viewport))
+            .and_then(|handle| match self.session.document.objects.get(&handle) {
+                Some(ObjectType::Scale(scale)) => Some((scale.name.clone(), scale.factor())),
+                _ => None,
+            });
+        of_viewport.unwrap_or_else(|| {
+            let header = &self.session.document.header;
+            (header.current_annotation_scale.clone(), header.annotation_scale_value)
+        })
+    }
+
+    /// Set the annotation scale of the space worked in. The view of the active
+    /// viewport takes the scale too, as from the list of viewport scales; a
+    /// locked one keeps its view and shows the objects of the other scale.
+    pub fn set_working_annotation_scale(&mut self, name: &str) -> Option<Handle> {
+        let Some(viewport) = self.annotation_scale_viewport() else {
+            return self.set_annotation_scale_named(name);
+        };
+        if !self.session.viewport_display_locked(viewport) {
+            return self.set_viewport_scale_named_for(viewport, name);
+        }
+        let scale = self.scale_handle_ensuring(name)?;
+        self.session
+            .document
+            .set_viewport_annotation_scale(viewport, scale);
+        self.notify_viewport_changed(viewport);
+        self.bump_entities(&[(viewport, crate::scene::ChangeKind::Modified)]);
+        Some(scale)
+    }
+
     pub fn annotation_all_visible(&self) -> bool {
         use document::objects::XRecordValue;
         use document::xdata::XDataValue;

@@ -173,7 +173,10 @@ pub fn wire_schema_compatible_with(api_version: u32, schema: Option<&str>, host:
         return true;
     }
     match schema.filter(|schema| !schema.is_empty()) {
-        Some(schema) => schema.eq_ignore_ascii_case(host),
+        Some(schema) => {
+            schema.eq_ignore_ascii_case(host)
+                || schema.eq_ignore_ascii_case(ocs_plugin_api::version_info::WIRE_SCHEMA_NONE)
+        }
         None => host.eq_ignore_ascii_case(ocs_plugin_api::version_info::wire_schema()),
     }
 }

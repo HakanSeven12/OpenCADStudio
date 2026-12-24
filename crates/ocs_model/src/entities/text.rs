@@ -518,6 +518,37 @@ impl Grippable for Text {
 mod tests {
     use super::*;
 
+    /// Group 71 = 4 mirrors a text over its baseline: it still runs to the
+    /// right of its insertion point, with its letters hanging down. Only
+    /// together with 2 (backward) is it half a turn.
+    #[test]
+    fn upside_down_text_is_mirrored_over_its_baseline() {
+        use document::types::Vector3;
+        let document = document::Document::new();
+        // Where the text's own right and up point, as signs along x and y.
+        let axes = |t: &Text| {
+            let placed = text_run_placement_at_scale(t, &document, 1.0);
+            let (sin, cos) = placed.rotation.sin_cos();
+            ((cos * placed.width_factor).signum(), cos.signum(), sin.abs() < 1.0e-5)
+        };
+        let mut t = Text::default();
+        t.value = "ABC".to_string();
+        t.height = 2.5;
+        t.insertion_point = Vector3::new(10.0, 20.0, 0.0);
+        for (flags, right, up) in [(0, 1.0, 1.0), (2, -1.0, 1.0), (4, 1.0, -1.0), (6, -1.0, -1.0)] {
+            t.generation_flags = flags;
+            assert_eq!(axes(&t), (right, up, true), "flags {flags}");
+        }
+
+        // Aligned upside-down text stays between its two points.
+        t.generation_flags = 4;
+        t.horizontal_alignment = HA::Aligned;
+        t.alignment_point = Some(Vector3::new(40.0, 20.0, 0.0));
+        assert_eq!(axes(&t), (1.0, -1.0, true));
+        let placed = text_run_placement_at_scale(&t, &document, 1.0);
+        assert!((placed.origin[0] - 10.0).abs() < 1.0e-4, "{:?}", placed.origin);
+    }
+
     /// A justified TEXT whose insertion point is the start of its baseline
     /// (as a file or JUSTIFYTEXT / MATCHPROP leaves it) shows one grip, at
     /// its justification point; Left shows the insertion point, Align and

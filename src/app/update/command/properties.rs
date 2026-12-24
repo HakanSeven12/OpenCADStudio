@@ -1886,6 +1886,30 @@ impl OpenCADStudio {
         iced::widget::operation::focus(crate::ui::properties::prop_geom_field_id(field))
     }
 
+    /// A size of the selected walls, doors, windows or multi-view blocks.
+    fn commit_arch_size(&mut self, field: &'static str) -> Task<Message> {
+        let i = self.active_tab;
+        self.tabs[i].properties.active_field = None;
+        let Some(typed) = self.tabs[i].properties.edit_buf.remove(&crate::ui::properties::FieldKey::Geom(field)) else {
+            return Task::none();
+        };
+        self.push_undo_snapshot(i, "PROPERTIES");
+        let handles = self.property_target_handles(i);
+        let changes: Vec<_> =
+            crate::entities::arch::set_size(&mut self.tabs[i].scene.session.document, &handles, field, &typed)
+                .into_iter()
+                .map(|handle| (handle, crate::scene::ChangeKind::Modified))
+                .collect();
+        if changes.is_empty() {
+            self.command_line.push_error(&crate::t!("Invalid input"));
+        } else {
+            self.tabs[i].dirty = true;
+            self.tabs[i].scene.bump_entities(&changes);
+        }
+        self.refresh_properties();
+        Task::none()
+    }
+
     pub(in crate::app) fn on_prop_geom_commit(&mut self, field: &'static str) -> Task<Message> {
         if field == "transparency" {
             let panel = &mut self.tabs[self.active_tab].properties;
@@ -1902,6 +1926,9 @@ impl OpenCADStudio {
         }
         if field == crate::entities::civil::SURFACE_MINOR_INTERVAL || field == crate::entities::civil::SURFACE_MAJOR_INTERVAL {
             return self.commit_surface_interval(field);
+        }
+        if crate::entities::arch::is_size(field) {
+            return self.commit_arch_size(field);
         }
         if field == crate::entities::civil::COGO_POINT_NAME {
             return self.commit_cogo_point_name();

@@ -292,6 +292,16 @@ pub(crate) fn plot_dialog_device(
     }
 }
 
+/// The dialog's quality for a stored shade-plot resolution level.
+fn shade_quality_name(level: document::objects::ShadePlotResolutionLevel) -> &'static str {
+    use document::objects::ShadePlotResolutionLevel as Level;
+    match level {
+        Level::Draft => "Low",
+        Level::Presentation | Level::Maximum | Level::Custom => "High",
+        Level::Preview | Level::Normal => "Normal",
+    }
+}
+
 /// The plotter name to store. Same rule as the sheet: a device name the source application
 /// wrote (its PDF driver, a plotter `.pc3` we plot to PDF for it) stays as it
 /// is while the dialog still points at the same kind of device; a changed
@@ -568,6 +578,8 @@ pub(crate) fn plot_scene_content_with_rasters(
             entity_plot_styles,
             links: plot_links(scene),
             destination: None,
+            sheet_name: Some(scene.session.current_layout.clone()),
+            scales: plot_scale_areas(scene),
             object_data,
             object_of,
         };
@@ -648,9 +660,54 @@ pub(crate) fn plot_scene_content_with_rasters(
         entity_plot_styles,
         links: plot_links(scene),
         destination: None,
+        sheet_name: Some(scene.session.current_layout.clone()),
+        scales: plot_scale_areas(scene),
         object_data,
         object_of,
     }
+}
+
+/// What a length on the page measures: paper units on a sheet, model units
+/// on a Model plot and inside each viewport of a sheet. A perspective view
+/// has no one scale and is left out.
+fn plot_scale_areas(scene: &crate::scene::Scene) -> Vec<crate::output::plot::PlotScaleArea> {
+    use crate::output::plot::PlotScaleArea;
+    let document = &scene.session.document;
+    let model_unit = crate::entities::units::insunits_sign(document.header.insertion_units);
+    if scene.session.current_layout == "Model" {
+        return vec![PlotScaleArea { area: None, ratio: 1.0, unit: model_unit }];
+    }
+    let units_per_mm = scene.paper_space_unit_factor();
+    let unit = if (units_per_mm - 1.0).abs() < 1e-6 {
+        "mm"
+    } else if (units_per_mm * 25.4 - 1.0).abs() < 1e-4 {
+        "in"
+    } else {
+        ""
+    };
+    let mut areas = vec![PlotScaleArea { area: None, ratio: 1.0, unit }];
+    let (block, _, viewports) = scene.paper_viewport_handles();
+    for handle in viewports.iter() {
+        let Some(document::EntityType::Viewport(viewport)) = document.get_entity(*handle) else {
+            continue;
+        };
+        let ratio = viewport.view_height / viewport.height;
+        if viewport.common.owner_handle != block
+            || !viewport.is_on()
+            || viewport.status.perspective
+            || !(ratio.is_finite() && ratio > 0.0)
+        {
+            continue;
+        }
+        let (x, y) = (viewport.center.x, viewport.center.y);
+        let (w, h) = (viewport.width * 0.5, viewport.height * 0.5);
+        areas.push(PlotScaleArea {
+            area: Some([x - w, y - h, x + w, y + h]),
+            ratio,
+            unit: model_unit,
+        });
+    }
+    areas
 }
 
 /// The block references among the plotted objects that carry attributes,
@@ -746,7 +803,7 @@ pub(crate) fn plot_links(scene: &crate::scene::Scene) -> Vec<crate::output::plot
             links.push(plot_link(
                 link,
                 Some(entity.common().handle),
-                link_bounds(entity),
+                link_bounds(doc, entity),
             ));
         }
     }
@@ -774,7 +831,16 @@ pub(crate) fn plot_links(scene: &crate::scene::Scene) -> Vec<crate::output::plot
             let Some(link) = linked(entity) else {
                 continue;
             };
-            let Some([x0, y0, x1, y1]) = link_bounds(entity) else {
+            // What the viewport does not show has no link either.
+            if !viewport.frozen_layers.is_empty()
+                && doc
+                    .layers
+                    .get(&entity.common().layer)
+                    .is_some_and(|layer| viewport.frozen_layers.contains(&layer.handle))
+            {
+                continue;
+            }
+            let Some([x0, y0, x1, y1]) = link_bounds(doc, entity) else {
                 continue;
             };
             let mut area = [
@@ -850,8 +916,9 @@ pub(crate) fn link_layouts_within(
 /// stretched over a table row as the link of that row. A text between two
 /// points (fit, aligned) spans them, from below its baseline to above its
 /// height as the reference application sizes it (0.226 and 0.834 of the
-/// height); other objects their extents, a flat text given its height.
-fn link_bounds(entity: &document::EntityType) -> Option<[f64; 4]> {
+/// height); other objects their extents (a block those of its contents, a
+/// paragraph text those of its lines), a flat text given its height.
+fn link_bounds(doc: &document::Document, entity: &document::EntityType) -> Option<[f64; 4]> {
     use document::entities::TextHorizontalAlignment as Horizontal;
     let (below, above) = (0.226, 0.834);
     let corners: Vec<[f64; 2]> = match entity {
@@ -881,7 +948,7 @@ fn link_bounds(entity: &document::EntityType) -> Option<[f64; 4]> {
                 .collect()
         }
         _ => {
-            let (min, max) = crate::scene::convert::tess::entity_bounds(entity);
+            let (min, max) = crate::scene::convert::tess::entity_bounds_in(doc, entity);
             let (mut y0, mut y1) = (min[1], max[1]);
             if let document::EntityType::Text(text) = entity {
                 if y1 - y0 <= 0.0 {
@@ -1167,6 +1234,14 @@ impl OpenCADStudio {
             .unwrap_or_else(|| custom_scale_entry(&mut d.scales, factor));
     }
 
+    /// Millimetres on the page per drawing unit at the dialog's scale. Its
+    /// factor counts paper in the drawing's scale-family unit, which is an
+    /// inch for an imperial drawing.
+    fn dialog_plot_mm_per_unit(&self) -> f64 {
+        plot_dialog_scale_factor(&self.plot_ui.plot_dialog)
+            * self.tabs[self.active_tab].scene.scale_family_unit_mm()
+    }
+
     pub(in crate::app) fn dialog_plot_offsets_mm(&self) -> (f64, f64) {
         let d = &self.plot_ui.plot_dialog;
         let millimetres = |offset: &str| {
@@ -1317,12 +1392,16 @@ impl OpenCADStudio {
             "As displayed" => ShadePlotMode::AsDisplayed,
             _ => ShadePlotMode::Rendered,
         };
-        ps.shade_plot_resolution = match d.quality.as_str() {
-            "Low" => ShadePlotResolutionLevel::Draft,
-            "High" => ShadePlotResolutionLevel::Presentation,
-            _ => ShadePlotResolutionLevel::Normal,
-        };
-        ps.shade_plot_dpi = 300;
+        // The picker names three of the six stored levels, so a level it
+        // still describes stays, a custom resolution with it.
+        if shade_quality_name(ps.shade_plot_resolution) != d.quality {
+            ps.shade_plot_resolution = match d.quality.as_str() {
+                "Low" => ShadePlotResolutionLevel::Draft,
+                "High" => ShadePlotResolutionLevel::Presentation,
+                _ => ShadePlotResolutionLevel::Normal,
+            };
+            ps.shade_plot_dpi = 300;
+        }
         ps
     }
 
@@ -2452,9 +2531,8 @@ impl OpenCADStudio {
                 let scale_sel = if self.plot_ui.plot_dialog.fit_to_paper {
                     PlotScale::Fit
                 } else {
-                    // Millimetres per paper unit already, as in
-                    // `area_plot_job` (#3437, #3769).
-                    PlotScale::Ratio(plot_dialog_scale_factor(&self.plot_ui.plot_dialog))
+                    // As in `area_plot_job` (#3437, #3769).
+                    PlotScale::Ratio(self.dialog_plot_mm_per_unit())
                 };
                 // Fitted and centred on the printable area, as in
                 // `area_plot_job`.
@@ -2484,7 +2562,15 @@ impl OpenCADStudio {
                 let other_paper = (selected_sheet.0 - paper_w).abs() > 0.5
                     || (selected_sheet.1 - paper_h).abs() > 0.5;
                 let scale = if other_paper && !self.plot_ui.plot_dialog.fit_to_paper {
-                    plot_dialog_scale_factor(&self.plot_ui.plot_dialog) * mm_per_unit
+                    // The sheet is in paper units, so the ratio counts as
+                    // it is written: the scale's factor also converts the
+                    // model's units, a thousandfold for a metre drawing.
+                    let name = &self.plot_ui.plot_dialog.scale;
+                    let ratio = scene.scale_ratio(name).map_or_else(
+                        || plot_dialog_scale_factor(&self.plot_ui.plot_dialog),
+                        |(paper, drawing)| paper / drawing,
+                    );
+                    ratio * mm_per_unit
                 } else {
                     fitted
                 };
@@ -3878,7 +3964,7 @@ impl OpenCADStudio {
         ps: &document::objects::PlotSettings,
     ) {
         use crate::io::paper_catalog::PaperUnits;
-        use document::objects::{PlotType, ShadePlotMode, ShadePlotResolutionLevel};
+        use document::objects::{PlotType, ShadePlotMode};
         self.plot_ui.plot_setup_template = Some(ps.clone());
         if matches!(ps.plot_type, PlotType::Window) && !ps.plot_window.is_empty() {
             self.plot_ui.plot_window = Some((
@@ -4042,14 +4128,7 @@ impl OpenCADStudio {
             }
         }
         .into();
-        d.quality = match ps.shade_plot_resolution {
-            ShadePlotResolutionLevel::Draft => "Low",
-            ShadePlotResolutionLevel::Presentation
-            | ShadePlotResolutionLevel::Maximum
-            | ShadePlotResolutionLevel::Custom => "High",
-            _ => "Normal",
-        }
-        .into();
+        d.quality = shade_quality_name(ps.shade_plot_resolution).into();
         match crate::output::plot_device::PlotDevice::from_stored_name(&ps.printer_name).0 {
             crate::output::plot_device::PlotDevice::Pdf => {
                 d.to_file = true;
@@ -4698,13 +4777,12 @@ impl OpenCADStudio {
         let scale_sel = if self.plot_ui.plot_dialog.fit_to_paper {
             PlotScale::Fit
         } else {
-            let factor = plot_dialog_scale_factor(&self.plot_ui.plot_dialog);
-            if factor > 0.0 {
-                // The factor is already millimetres per drawing unit in paper
-                // space too: a layout's paper unit comes from its own plot
-                // scale, so applying that again plotted a 1:200 window at
-                // 1:40000 (#3437).
-                PlotScale::Ratio(factor)
+            let mm_per_unit = self.dialog_plot_mm_per_unit();
+            if mm_per_unit > 0.0 {
+                // Millimetres per drawing unit in paper space too: a layout's
+                // paper unit comes from its own plot scale, so applying that
+                // again plotted a 1:200 window at 1:40000 (#3437).
+                PlotScale::Ratio(mm_per_unit)
             } else {
                 PlotScale::Fit
             }

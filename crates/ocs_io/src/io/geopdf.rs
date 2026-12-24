@@ -60,6 +60,17 @@ pub fn placement_for_pdf_page(
     decompose(map * page_to_render.inverse() * Affine::scale(72.0))
 }
 
+/// Whether a viewport of `page` is placed on the earth, not only scaled.
+pub fn is_geospatial(page: &hayro::hayro_syntax::page::Page<'_>) -> bool {
+    dictionaries(page.raw(), b"VP").is_ok_and(|viewports| {
+        viewports.iter().any(|viewport| {
+            viewport
+                .get::<Dict<'_>>(b"Measure")
+                .is_some_and(|measure| name(&measure, b"Subtype").as_deref() == Some(b"GEO".as_slice()))
+        })
+    })
+}
+
 /// Password-aware source adapter shared with the existing underlay stack.
 pub fn placement_for_source(
     path: &str,

@@ -368,7 +368,9 @@ pub struct BlockMetrics {
 
 #[derive(Clone, Debug)]
 pub struct BlockDefn {
-    pub subs: Vec<LocalSub>,
+    /// Local members are immutable once built. Recomputing a parent's
+    /// metrics after a layer toggle must not copy all its wires and inserts.
+    pub subs: Arc<Vec<LocalSub>>,
     pub metrics: BlockMetrics,
     /// Point cost when this whole subtree is safe and cheap to fold into its
     /// parent's batches. `None` keeps the regular instanced expansion path.
@@ -396,7 +398,7 @@ pub struct BlockDefn {
 impl Default for BlockDefn {
     fn default() -> Self {
         Self {
-            subs: Vec::new(),
+            subs: Arc::default(),
             metrics: BlockMetrics::default(),
             inline_point_cost: None,
             child_count: 0,
@@ -433,8 +435,97 @@ impl Default for BlockCache {
     }
 }
 
-#[cfg(any(test, feature = "test-hooks"))]
 impl BlockCache {
+    /// Estimate the extra storage of keeping this version alongside its
+    /// replacement. Unchanged definitions (including their prototypes) are
+    /// shared. Stop as soon as the optional cache exceeds its budget.
+    pub(in crate::scene) fn retained_bytes_over(&self, next: &Self, budget: usize) -> usize {
+        fn heap<T>(items: &Vec<T>) -> usize {
+            items.capacity() * std::mem::size_of::<T>()
+        }
+        fn wire_heap(w: &LocalWire) -> usize {
+            let path = match &w.complex_walk {
+                ComplexWalk::Path(points, _, widths) => {
+                    heap(points) + widths.as_ref().map_or(0, |v| heap(v))
+                }
+                _ => 0,
+            };
+            let details = w.details.as_ref().map_or(0, |d| {
+                std::mem::size_of::<LocalWireDetails>()
+                    + heap(&d.text_verts)
+                    + heap(&d.text_by_layer)
+                    + heap(&d.searchable_text)
+                    + d.searchable_text
+                        .iter()
+                        .map(|r| r.text.capacity() + r.font.capacity())
+                        .sum::<usize>()
+                    + heap(&d.fill_tris)
+                    + heap(&d.fill_tris_low)
+                    + heap(&d.pick_tris)
+                    + heap(&d.pick_tris_low)
+            });
+            path + details
+                + w.point_marker.as_deref().map_or(0, std::mem::size_of_val)
+                + heap(&w.points)
+                + heap(&w.points_low)
+                + heap(&w.key_vertices)
+                + heap(&w.snap_pts)
+                + heap(&w.tangent_geoms)
+                + heap(&w.pattern_stations)
+                + heap(&w.taper_widths)
+                + w.source_layer.len()
+        }
+        let mut bytes = (self.defns.capacity() + self.defns_upper.capacity())
+            * std::mem::size_of::<(String, Arc<BlockDefn>)>();
+        for (name, defn) in &self.defns {
+            bytes += 2 * name.capacity();
+            if bytes > budget {
+                break;
+            }
+            let replacement = next.defns.get(name);
+            if replacement.is_some_and(|new| Arc::ptr_eq(new, defn)) {
+                continue;
+            }
+            bytes += std::mem::size_of::<BlockDefn>() + 2 * std::mem::size_of::<usize>();
+            // A parent whose child changed has its own bounds and prototypes,
+            // but both caches can still use the same local geometry.
+            if !replacement.is_some_and(|new| Arc::ptr_eq(&new.subs, &defn.subs)) {
+                bytes += std::mem::size_of::<Vec<LocalSub>>()
+                    + 2 * std::mem::size_of::<usize>()
+                    + heap(&defn.subs);
+                for sub in defn.subs.iter() {
+                    if bytes > budget {
+                        return bytes;
+                    }
+                    bytes += match sub {
+                        LocalSub::Wire(w) => wire_heap(w),
+                        LocalSub::Nested(r) => {
+                            r.block_name.capacity()
+                                + r.source_layer.len()
+                                + heap(&r.instance_offsets)
+                                + r.clip_poly.as_ref().map_or(0, heap)
+                                + heap(&r.attachments)
+                                + r.attachments.iter().map(wire_heap).sum::<usize>()
+                        }
+                    };
+                }
+            }
+            if defn.is_prototype {
+                let Ok(entries) = defn.prototypes.entries.try_read() else {
+                    return usize::MAX;
+                };
+                for entry in entries.values().flatten() {
+                    match &entry.state {
+                        PrototypeState::Ready(expansion) => bytes += expansion.estimated_bytes(),
+                        PrototypeState::InFlight(_) => return usize::MAX,
+                    }
+                }
+            }
+        }
+        bytes
+    }
+
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn defn_ptr(&self, name: &str) -> Option<usize> {
         self.defns.get(name).map(|arc| Arc::as_ptr(arc) as usize)
     }
@@ -995,10 +1086,21 @@ impl BlockCache {
                 removed.push(name);
             }
         }
+        // A shared layer can touch thousands of definitions. Checking every
+        // changed name against the whole rebuild list made this quadratic.
+        // Keep the spelling used by the cache, including on mixed-case edits.
+        let mut seen = (changed.len() > 8).then(|| {
+            rebuilt
+                .iter()
+                .map(|name| name.to_ascii_uppercase())
+                .collect::<HashSet<_>>()
+        });
         for name in changed {
-            if !rebuilt.iter().any(|r| r.eq_ignore_ascii_case(name))
-                && doc.block_records.get(name).is_some()
-            {
+            let missing = match &mut seen {
+                Some(seen) => seen.insert(name.to_ascii_uppercase()),
+                None => !rebuilt.iter().any(|r| r.eq_ignore_ascii_case(name)),
+            };
+            if missing && doc.block_records.get(name).is_some() {
                 rebuilt.push(name.clone());
             }
         }
@@ -1038,7 +1140,7 @@ impl BlockCache {
             let mut parents: HashMap<&str, Vec<&str>> = HashMap::default();
             for (name, defn) in &cache.defns {
                 if defn.has_nested {
-                    for sub in &defn.subs {
+                    for sub in defn.subs.iter() {
                         if let LocalSub::Nested(reference) = sub {
                             parents
                                 .entry(reference.block_name.as_str())
@@ -1155,7 +1257,8 @@ impl BlockCache {
             .collect();
         for (name, metrics, inline_point_cost) in resolved {
             if let Some(defn_arc) = self.defns.get_mut(name) {
-                // Unshared while the cache is being built: no deep copy.
+                // An unchanged parent can still be in the old cache. Its
+                // clone shares members but starts with fresh prototypes.
                 let defn = Arc::make_mut(defn_arc);
                 defn.metrics = metrics;
                 defn.inline_point_cost = inline_point_cost;
@@ -1177,11 +1280,16 @@ impl BlockCache {
             return None;
         }
         let defn = self.defns.get(block_name)?;
+        // A leaf already counted its wires when it was built. Many dimension
+        // pictures can refer to the same leaf after a layer toggle.
+        if !defn.has_nested && !defn.subs.is_empty() {
+            return defn.inline_point_cost;
+        }
         visited.push(block_name.to_string());
         let result = (|| {
             let mut cost = 0usize;
             let mut nested_costs = HashMap::<&str, usize>::default();
-            for sub in &defn.subs {
+            for sub in defn.subs.iter() {
                 let sub_cost = match sub {
                     LocalSub::Wire(wire) => inline_wire_point_cost(wire)?,
                     LocalSub::Nested(nested)
@@ -1220,10 +1328,13 @@ impl BlockCache {
         let Some(defn) = self.defns.get(block_name) else {
             return BlockMetrics::default();
         };
+        if !defn.has_nested {
+            return defn.metrics;
+        }
         visited.push(block_name.to_string());
         let mut metrics = BlockMetrics::default();
         let mut nested_metrics = HashMap::<&str, BlockMetrics>::default();
-        for sub in &defn.subs {
+        for sub in defn.subs.iter() {
             match sub {
                 LocalSub::Wire(wire) => {
                     metrics.aabb_local = aabb_union(metrics.aabb_local, wire.aabb_local);
@@ -1594,7 +1705,7 @@ fn build_defn_from_record(
     }
 
     BlockDefn {
-        subs,
+        subs: Arc::new(subs),
         metrics: if has_nested {
             BlockMetrics::default()
         } else {
@@ -1777,6 +1888,7 @@ fn append_defn_entity(
             | EntityType::Dimension(_)
             | EntityType::Table(_)
             | EntityType::MultiLeader(_)
+            | EntityType::Extended(_)
     ) {
         let mut replaces_host = false;
         for block_use in
@@ -2000,14 +2112,15 @@ fn tessellate_sub_local(
     // live bg at render time.
     let (sub_color, pat_len, pat, lw_px, aci) =
         crate::scene::view::render::render_style_for_viewport(doc, sub, viewport);
-    let _ = bg_color;
 
     let has_book_color = crate::scene::view::render::has_resolved_book_color(doc, sub);
     let sub_layer = doc.layers.get(&sub.common().layer);
     let layer_locked = sub_layer.is_some_and(|layer| layer.is_locked());
     let color_is_byblock = !has_book_color && sub.common().color == AcadColor::ByBlock;
     let lt_is_byblock = sub.common().linetype.eq_ignore_ascii_case("byblock");
-    let lw_is_byblock = matches!(sub.common().line_weight, LineWeight::ByBlock);
+    let has_lineweight = !crate::scene::view::render::has_no_lineweight(sub);
+    let lw_is_byblock =
+        has_lineweight && matches!(sub.common().line_weight, LineWeight::ByBlock);
 
     // Layer-0 rule: a child on layer "0" with ByLayer properties inherits the
     // INSERT's layer at expand time. Flag each ByLayer property so emit_wire
@@ -2021,11 +2134,8 @@ fn tessellate_sub_local(
         let lt = &sub.common().linetype;
         lt.is_empty() || lt.eq_ignore_ascii_case("bylayer")
     };
-    let lw_l0 = on_l0
-        && matches!(
-            sub.common().line_weight,
-            LineWeight::ByLayer | LineWeight::Default
-        );
+    let lw_l0 =
+        has_lineweight && on_l0 && matches!(sub.common().line_weight, LineWeight::ByLayer);
 
     // Pass `local_offset` as the f64 world-offset so tessellate subtracts it
     // before casting to f32 — same precision-preservation trick used for
@@ -2305,6 +2415,17 @@ fn tessellate_sub_local(
         if extras.tangent_geoms.is_empty() {
             if let Some(tangent) = implicit_tangent {
                 extras.tangent_geoms.push(tangent);
+            }
+        }
+        // The tessellator turned colour 7's white and black for the sheet; the
+        // set is resolved for its background later (`finalize`). A glyph in
+        // the member's own colour goes back to it here, or it reads as an
+        // inline colour below and no longer follows the INSERT.
+        let turned =
+            crate::scene::view::render::adapt_to_bg(wire.color, contrast_bg.unwrap_or(bg_color));
+        for vertex in &mut extras.text_verts {
+            if vertex.color[..3] == turned[..3] {
+                vertex.color[..3].copy_from_slice(&wire.color[..3]);
             }
         }
         let details = LocalWireDetails {
@@ -3044,12 +3165,29 @@ pub struct DisplayOptions {
     /// LINETYPE3DPLINE: 3D polylines draw their linetype; off, they stay
     /// continuous.
     pub linetype_3d_pline: bool,
+    /// LWDEFAULT: the width of the Default lineweight, in hundredths of a
+    /// millimetre.
+    pub default_lineweight: i16,
 }
 
 impl Default for DisplayOptions {
     fn default() -> Self {
-        Self { layer_lock: 50, xref: 70, refedit: 70, field_display: true, ole_hide: 0, image_frame: crate::scene::frame::DEFAULT_PROFILE_IMAGE_FRAME, linetype_3d_pline: false }
+        Self { layer_lock: 50, xref: 70, refedit: 70, field_display: true, ole_hide: 0, image_frame: crate::scene::frame::DEFAULT_PROFILE_IMAGE_FRAME, linetype_3d_pline: false, default_lineweight: DEFAULT_LINEWEIGHT }
     }
+}
+
+/// The Default lineweight, in hundredths of a millimetre, until LWDEFAULT sets
+/// another one.
+pub const DEFAULT_LINEWEIGHT: i16 = 25;
+
+/// LWDEFAULT as [`set_profile_display_options`] last set it. Lineweights are
+/// resolved far below the places that know the options, so it is read here.
+static PROFILE_DEFAULT_LINEWEIGHT: std::sync::atomic::AtomicI16 =
+    std::sync::atomic::AtomicI16::new(DEFAULT_LINEWEIGHT);
+
+/// The width the Default lineweight stands for, in millimetres.
+pub fn default_lineweight_mm() -> f32 {
+    f32::from(PROFILE_DEFAULT_LINEWEIGHT.load(std::sync::atomic::Ordering::Relaxed)) / 100.0
 }
 
 /// The profile's options, for a scene made where the application cannot
@@ -3059,6 +3197,10 @@ static PROFILE_DISPLAY_OPTIONS: std::sync::Mutex<Option<DisplayOptions>> = std::
 
 /// The application sets the profile's options here whenever they change.
 pub fn set_profile_display_options(options: DisplayOptions) {
+    PROFILE_DEFAULT_LINEWEIGHT.store(
+        options.default_lineweight,
+        std::sync::atomic::Ordering::Relaxed,
+    );
     if let Ok(mut profile) = PROFILE_DISPLAY_OPTIONS.lock() {
         *profile = Some(options);
     }
@@ -6540,6 +6682,16 @@ mod proxy_member_tests {
     /// What a block holding one application object with `records` draws, seen
     /// through an insert at (100, 0) with the colour green.
     fn drawn(records: &[(u32, Vec<u8>)], invisible: bool) -> Vec<WireModel> {
+        placed(records, invisible, 1.0, 0.0)
+    }
+
+    /// As [`drawn`], with the insert scaled by `scale` and turned by `angle`.
+    fn placed(
+        records: &[(u32, Vec<u8>)],
+        invisible: bool,
+        scale: f64,
+        angle: f64,
+    ) -> Vec<WireModel> {
         let mut document = Document::new();
         let mut block = BlockRecord::new("PART");
         block.handle = document.allocate_handle();
@@ -6553,6 +6705,10 @@ mod proxy_member_tests {
         let member = document.add_entity(entity).unwrap();
         let mut insert = Insert::new("PART", Vector3::new(100.0, 0.0, 0.0));
         insert.common.color = AcadColor::Index(3);
+        insert.set_x_scale(scale);
+        insert.set_y_scale(scale);
+        insert.set_z_scale(scale);
+        insert.rotation = angle;
         let handle = document.add_entity(EntityType::Insert(insert)).unwrap();
         let mut ranks = crate::scene::slot_table::DrawDepthMap::default();
         ranks.insert(member.value(), [0.0, 0.5]);
@@ -6627,6 +6783,145 @@ mod proxy_member_tests {
         let width = crate::scene::view::render::lineweight_to_px(&LineWeight::Value(200));
         assert_eq!(outline.line_weight_px, width);
         assert!(fill.depth_override() < outline.depth_override());
+    }
+
+    /// A TrueType label keeps its filled letters in a block: they follow the
+    /// insert's place, scale and turn, take its colour when ByBlock and keep
+    /// their own otherwise, lie over the mask, and hide with the object.
+    #[test]
+    fn a_label_in_a_block_is_drawn_in_its_typeface() {
+        use crate::scene::convert::tess::proxy_text_tests::{family, label};
+        let family = family();
+        let mask = points(&[[0.0, 0.0], [50.0, 0.0], [50.0, 9.0], [0.0, 9.0]]);
+        let records = [
+            (20, word(1)),
+            (7, mask),
+            label("Wall 12", 5.0, 0.0, &family, ""),
+            (14, word(1)),
+            label("Door", 60.0, 0.0, &family, ""),
+        ];
+        let wires = placed(&records, false, 2.0, std::f64::consts::FRAC_PI_2);
+        let corners = |rgb: [f32; 3]| -> Vec<[f64; 2]> {
+            let vertices = wires.iter().flat_map(|wire| wire.text_verts.iter());
+            vertices
+                .filter(|vertex| vertex.color[..3] == rgb)
+                .map(|vertex| [0, 1].map(|i| vertex.pos[i] as f64 + vertex.pos_low[i] as f64))
+                .collect()
+        };
+        for (text, x, rgb) in [
+            ("Wall 12", 5.0, [0.0, 1.0, 0.0]),
+            ("Door", 60.0, [1.0, 0.0, 0.0]),
+        ] {
+            let (quads, _) = crate::text::glyph_quads::layout_glyph_quads_shared(
+                9.0, 0.0, 1.0, 0.0, 1.0, &family, false, text,
+            );
+            let expected: Vec<_> = quads.iter().flat_map(|quad| quad.corners).collect();
+            let drawn = corners(rgb);
+            assert!(!expected.is_empty());
+            assert_eq!(drawn.len(), expected.len(), "{text}");
+            for ([drawn_x, drawn_y], [quad_x, quad_y]) in drawn.into_iter().zip(expected) {
+                assert!((drawn_x - (100.0 - 2.0 * quad_y as f64)).abs() < 1e-3);
+                assert!((drawn_y - 2.0 * (x + quad_x as f64)).abs() < 1e-3);
+            }
+        }
+
+        let mask = wires.iter().find(|wire| !wire.fill_tris.is_empty());
+        let mask = mask.expect("the mask is drawn").depth_override();
+        let mut letters = wires.iter().filter(|wire| !wire.text_verts.is_empty());
+        assert!(letters.all(|wire| mask < wire.depth_override()));
+
+        assert!(placed(&records, true, 2.0, 0.0)
+            .iter()
+            .all(|wire| wire.text_verts.is_empty()));
+    }
+}
+
+#[cfg(test)]
+mod inherited_text_color_tests {
+    use super::*;
+    use document::entities::{Insert, MText, Text};
+    use document::tables::BlockRecord;
+
+    /// The glyph colours of `text` in a block placed in green, on `background`.
+    fn glyph_colors(mut text: EntityType, background: [f32; 4]) -> Vec<[f32; 3]> {
+        let mut document = Document::new();
+        let mut block = BlockRecord::new("NOTE");
+        block.handle = document.allocate_handle();
+        text.common_mut().owner_handle = block.handle;
+        document.block_records.add(block).unwrap();
+        document.add_entity(text).unwrap();
+        let mut insert = Insert::new("NOTE", Vector3::new(100.0, 0.0, 0.0));
+        insert.common.color = AcadColor::Index(3);
+        let handle = document.add_entity(EntityType::Insert(insert)).unwrap();
+        let cache = BlockCache::build(
+            &document,
+            1.0,
+            None,
+            true,
+            background,
+            None,
+            &Default::default(),
+            Default::default(),
+        );
+        let wires = crate::scene::convert::tess::tessellate_entity(
+            &document,
+            &Default::default(),
+            None,
+            background,
+            1.0,
+            None,
+            document.get_entity(handle).unwrap(),
+            Some(&cache),
+            None,
+            None,
+            None,
+            &Default::default(),
+            Default::default(),
+        );
+        let mut colors: Vec<[f32; 3]> = wires
+            .iter()
+            .flat_map(|wire| wire.text_verts.iter())
+            .map(|vertex| [vertex.color[0], vertex.color[1], vertex.color[2]])
+            .collect();
+        colors.dedup();
+        assert!(!colors.is_empty(), "the text draws glyphs");
+        colors
+    }
+
+    fn mtext(value: &str, color: AcadColor) -> EntityType {
+        let mut text = MText::with_value(value, Vector3::new(0.0, 0.0, 0.0));
+        text.common.color = color;
+        EntityType::MText(Box::new(text))
+    }
+
+    const PAPER: [f32; 4] = [1.0; 4];
+    const SCREEN: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
+    const GREEN: [f32; 3] = [0.0, 1.0, 0.0];
+
+    /// Text ByBlock takes the insert's colour on white paper as on a dark
+    /// screen; it was drawn black there.
+    #[test]
+    fn byblock_text_follows_the_insert_on_white_paper() {
+        for background in [SCREEN, PAPER] {
+            assert_eq!(
+                glyph_colors(mtext("12.05", AcadColor::ByBlock), background),
+                [GREEN],
+                "on {background:?}",
+            );
+            let mut text = Text::with_value("60", Vector3::new(0.0, 0.0, 0.0));
+            text.common.color = AcadColor::ByBlock;
+            assert_eq!(glyph_colors(EntityType::Text(text), background), [GREEN]);
+        }
+    }
+
+    /// Colours of its own stay, and colour 7 still turns with the background.
+    #[test]
+    fn text_with_its_own_color_keeps_it_on_white_paper() {
+        let red = [1.0, 0.0, 0.0];
+        assert_eq!(glyph_colors(mtext("a", AcadColor::Index(1)), PAPER), [red]);
+        assert_eq!(glyph_colors(mtext("a{\\C1;b}", AcadColor::ByBlock), PAPER), [GREEN, red]);
+        assert_eq!(glyph_colors(mtext("a", AcadColor::Index(7)), PAPER), [[0.0; 3]]);
+        assert_eq!(glyph_colors(mtext("a", AcadColor::Index(7)), SCREEN), [[1.0; 3]]);
     }
 }
 

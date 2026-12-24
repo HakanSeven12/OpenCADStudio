@@ -5109,6 +5109,48 @@ mod impossible_value_tests {
 mod dialog_verb_line_tests {
     use super::super::*;
 
+    #[test]
+    fn bclose_takes_save_or_discard_on_its_line() {
+        use document::{types::Vector3, EntityType};
+
+        for (line, left, circles) in [
+            ("BCLOSE S", 2, 0),
+            ("BC _Save", 2, 0),
+            ("BCLOSE D", 1, 0),
+            ("BCLOSE S CIRCLE 50,50 3", 2, 1),
+        ] {
+            let mut app = OpenCADStudio::new_for_test();
+            let _ = app.automation_op(r#"{"op":"new"}"#);
+            let i = app.active_tab;
+            app.tabs[i].scene.define_block_raw(
+                "VALVE",
+                Vector3::ZERO,
+                vec![EntityType::Line(document::Line::from_points(
+                    Vector3::ZERO,
+                    Vector3::new(10.0, 0.0, 0.0),
+                ))],
+            );
+            let _ = app.run_command_line("-BEDIT VALVE");
+            assert!(app.tabs[i].active_block_edit_session().is_some());
+            let _ = app.run_command_line("CIRCLE 3,0 2");
+
+            let _ = app.run_command_line(line);
+
+            assert!(app.tabs[i].active_block_edit_session().is_none(), "{line}: still open");
+            assert_eq!(app.active_modal, None, "{line}");
+            assert!(app.tabs[i].active_cmd.is_none(), "{line}: the word started a command");
+            let document = &app.tabs[i].scene.session.document;
+            let members = document.block_records.get("VALVE").unwrap().entity_handles.len();
+            assert_eq!(members, left, "{line}");
+            let model = document.block_records.get("*Model_Space").unwrap().handle;
+            let drawn = document
+                .entities()
+                .filter(|e| matches!(e, EntityType::Circle(_)) && e.common().owner_handle == model)
+                .count();
+            assert_eq!(drawn, circles, "{line}");
+        }
+    }
+
     /// BLOCK, INSERT and TABLE open a window or palette by themselves; with
     /// values on the line they are the command line forms.
     #[test]

@@ -371,7 +371,7 @@ pub(super) struct DocumentTab {
     pub(super) dyn_active: usize,
     pub(super) history: HistoryState,
     /// Drawing history is suspended while `history` belongs to BEDIT.
-    pub(super) block_edit_history: Option<super::block_editor::BlockEditHistory>,
+    pub(super) block_edit_history: Option<Box<super::block_editor::BlockEditHistory>>,
     pub(super) block_test: Option<Box<super::block_test::BlockTestSession>>,
     pub(super) active_layer: String,
     /// Block references whose properties panel shows per-axis Scale X/Y/Z even

@@ -66,6 +66,15 @@ pub mod updates;
 /// so the web build — which has no plugin pick path — has no use for it.
 #[cfg(not(target_arch = "wasm32"))]
 pub mod picks;
+/// Graphics a plugin shows with existing objects (API v89): display state
+/// of the open drawing, served to plugins only, so not in the web build.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod graphics;
+/// The drawing's objects and layers in the contract's own types (API v90):
+/// `drawing.read@1`, `drawing.layers@1`, `drawing.write@1` and
+/// `drawing.records@1`.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod drawing;
 /// The provisional preview overlays (API v52, stage S09 part 3):
 /// `entity.stage@1` and `entity.stage_discard@1` and the per-tab overlay
 /// store they serve — display-session state, never persisted, never in

@@ -66,6 +66,9 @@ pub struct Fit {
 struct Table {
     characters: HashMap<char, usize>,
     fonts: HashMap<String, KnownFont>,
+    /// The files of the typefaces, each with the name of the one it is of, in
+    /// its style.
+    files: HashMap<String, String>,
     /// By row, the glyph units an advance counts in.
     units: Vec<f32>,
     /// By row, then by character; 0 for one it does not tell of.
@@ -86,9 +89,10 @@ fn table() -> &'static Table {
 }
 
 /// The number of characters and their codes; that of names, each with its
-/// length, its row, how wide it is and whether it is of East Asia; that of rows
-/// and their units; then the advances and the blanks before and after, row by
-/// row. Numbers take two bytes, units four, the low one first.
+/// length, its row, how wide it is and whether it is of East Asia; that of font
+/// files, each with the typeface it is of; that of rows and their units; then the
+/// advances and the blanks before and after, row by row. Numbers take two bytes,
+/// units four, the low one first.
 fn read(data: &[u8]) -> Option<Table> {
     fn take<'a>(rest: &mut &'a [u8], len: usize) -> Option<&'a [u8]> {
         let (head, tail) = rest.split_at_checked(len)?;
@@ -99,6 +103,10 @@ fn read(data: &[u8]) -> Option<Table> {
         let bytes = take(rest, 2 * count)?.chunks_exact(2);
         Some(bytes.map(|b| u16::from_le_bytes([b[0], b[1]])).collect())
     }
+    fn text(rest: &mut &[u8]) -> Option<String> {
+        let len = usize::from(take(rest, 1)?[0]);
+        Some(std::str::from_utf8(take(rest, len)?).ok()?.to_string())
+    }
     let mut rest = data;
     let one = |rest: &mut &[u8]| numbers(rest, 1).map(|n| n[0]);
     let count = usize::from(one(&mut rest)?);
@@ -108,8 +116,7 @@ fn read(data: &[u8]) -> Option<Table> {
         characters.filter_map(|(code, at)| Some((char::from_u32((*code).into())?, at)));
     let mut names = HashMap::new();
     for _ in 0..one(&mut rest)? {
-        let len = usize::from(take(&mut rest, 1)?[0]);
-        let name = std::str::from_utf8(take(&mut rest, len)?).ok()?.to_string();
+        let name = text(&mut rest)?;
         let font = KnownFont {
             row: Some(one(&mut rest)?).filter(|row| *row != NO_ROW),
             wide: one(&mut rest)?,
@@ -118,6 +125,10 @@ fn read(data: &[u8]) -> Option<Table> {
             is_east_asian: take(&mut rest, 1)?[0] != 0,
         };
         names.insert(name, font);
+    }
+    let mut files = HashMap::new();
+    for _ in 0..one(&mut rest)? {
+        files.insert(text(&mut rest)?, text(&mut rest)?);
     }
     let rows = usize::from(one(&mut rest)?);
     let units = take(&mut rest, 4 * rows)?.chunks_exact(4);
@@ -130,6 +141,7 @@ fn read(data: &[u8]) -> Option<Table> {
     Some(Table {
         characters: characters.collect(),
         fonts: names,
+        files,
         units,
         advances,
         before: blanks()?,
@@ -166,9 +178,28 @@ pub fn find(name: &str) -> Option<KnownFont> {
             .or_else(one_of_both)
             .or_else(|| fonts.get(base))
     };
-    file.or_else(typeface)
-        .or_else(|| fonts.get(&format!("{base}.ttf")))
-        .copied()
+    let of_the_file = || find(&typeface_of(&name)?);
+    file.or_else(typeface).copied().or_else(of_the_file)
+}
+
+/// The typeface, in its style, that the name of a font file means, with or
+/// without its extension: `arialbd` is Arial in bold, and leans too where an
+/// italic is asked of it. `None` for the name of a font itself.
+pub fn typeface_of(file: &str) -> Option<String> {
+    if let Some(file) = file.strip_prefix('@') {
+        return Some(format!("@{}", typeface_of(file)?));
+    }
+    let Table { fonts, files, .. } = table();
+    let (file, bold, italic) = sysfont::split_style(file);
+    let file = file.to_lowercase();
+    let is_a_font = |end| fonts.contains_key(&format!("{file}{end}"));
+    if is_a_font("") || is_a_font(".shx") {
+        return None;
+    }
+    let of = |end| files.get(&format!("{file}{end}"));
+    let ends = ["", ".ttf", ".ttc", ".otf"];
+    let typeface = ends.into_iter().find_map(of)?;
+    Some(sysfont::with_style(typeface, bold, italic))
 }
 
 /// The SHX font `name`, without its extension.
@@ -464,6 +495,7 @@ mod tests {
         let typeface = font("RomanS\u{2}");
         assert!(typeface.is_typeface);
         assert_eq!(font("Arial Narrow"), font("ARIALN.TTF"));
+        assert_eq!(font("Arial Narrow\u{2}bi"), font("arialnbi"));
         for (name, same) in [
             ("Arial Unicode MS", "@Arial Unicode MS"),
             ("SimSun", "宋体"),
@@ -483,6 +515,36 @@ mod tests {
         // The symbols of `gdt` are drawn at the size of OCS's own.
         for name in ["gdt", "gdt.shx", "nowhere", "nowhere.shx", "@Arial"] {
             assert!(find(name).is_none(), "{name}");
+        }
+    }
+
+    /// A style may name the file of a face alone, and that says which face it is.
+    #[test]
+    fn a_font_file_means_a_typeface_in_a_style() {
+        for (file, typeface) in [
+            ("ArialBD.ttf", "arial\u{2}b"),
+            ("couri", "courier new\u{2}i"),
+            ("cambriaz", "cambria\u{2}bi"),
+            ("romab___", "romantic\u{2}b"),
+            ("techb___", "technicbold\u{2}"),
+            ("msgothic", "ms gothic\u{2}"),
+            ("@msgothic", "@ms gothic\u{2}"),
+            ("arial.ttf\u{2}b", "arial\u{2}b"),
+            ("arialbd\u{2}b", "arial\u{2}b"),
+            ("arialbd\u{2}i", "arial\u{2}bi"),
+        ] {
+            assert_eq!(typeface_of(file).as_deref(), Some(typeface), "{file}");
+        }
+        // Names of fonts themselves, an SHX one too, and one that nobody knows.
+        for name in [
+            "arial",
+            "Arial\u{2}b",
+            "romans",
+            "txt.shx",
+            "nowhere",
+            "nowhere.ttf",
+        ] {
+            assert_eq!(typeface_of(name), None, "{name}");
         }
     }
 
@@ -551,34 +613,46 @@ mod tests {
         }
     }
 
-    /// The names the table has for `entry`, each with the style its letters are of. A
-    /// style that `entry` has and its source has not goes by the regular one.
+    /// The file of `entry` in each style, those of its source by default.
+    fn own_files(entry: &Entry) -> [Option<String>; 4] {
+        let of_the_source = outline_files(entry.source);
+        [0, 1, 2, 3].map(|style| {
+            let file = match entry.files.is_empty() {
+                true => of_the_source[style],
+                false => entry.files.get(style).copied(),
+            };
+            let file = file.filter(|file| *file != "-")?.split('@').next()?;
+            Some(file.to_lowercase())
+        })
+    }
+
+    /// The names the table has for `entry`, each with the style its letters are of.
     fn names(entry: &Entry) -> Vec<(String, usize)> {
-        let there = styles(entry.source);
-        let own = outline_files(entry.source).map(|file| file.unwrap_or("-").to_lowercase());
-        let files: Vec<&str> = match entry.files.is_empty() {
-            true => own.iter().map(String::as_str).collect(),
-            false => entry.files.clone(),
-        };
+        let (there, files) = (styles(entry.source), own_files(entry));
         let mut names = Vec::new();
-        for (style, end) in STYLES.iter().enumerate() {
-            let file = files.get(style).filter(|file| **file != "-");
-            let at = if there[style] { style } else { 0 };
-            names.extend(file.map(|file| (file.split('@').next().unwrap().to_string(), at)));
-            for name in &entry.names {
-                match style {
-                    0 => names.push((name.to_string(), at)),
-                    _ if there[style] && file.is_some() => {
-                        names.push((format!("{name}{}{end}", sysfont::STYLE_SEP), at));
-                    }
-                    _ => {}
-                }
+        for name in &entry.names {
+            names.push((name.to_string(), 0));
+            for style in (1..4).filter(|style| there[*style] && files[*style].is_some()) {
+                names.push((
+                    format!("{name}{}{}", sysfont::STYLE_SEP, STYLES[style]),
+                    style,
+                ));
             }
         }
-        // The file of a variable font is there once for all its weights.
-        names.sort();
-        names.dedup_by(|a, b| a.0 == b.0);
         names
+    }
+
+    /// The font files of `entries`, each with the typeface it is of, in its style.
+    /// That of a variable font is there once for all its weights.
+    fn files(entries: &[Entry]) -> BTreeMap<String, String> {
+        let mut files = BTreeMap::new();
+        for entry in entries {
+            for (file, end) in own_files(entry).into_iter().zip(STYLES) {
+                let typeface = format!("{}{}{end}", entry.names[0], sysfont::STYLE_SEP);
+                file.map(|file| files.entry(file).or_insert(typeface));
+            }
+        }
+        files
     }
 
     /// Nothing is in the table that the list does not name with its source.
@@ -599,6 +673,12 @@ mod tests {
             listed,
             "a name is there twice, or in the table alone"
         );
+        let files: HashMap<_, _> = files(&entries).into_iter().collect();
+        assert_eq!(table.files, files);
+        for (file, typeface) in &table.files {
+            let font = find(typeface).unwrap_or_else(|| panic!("{typeface}"));
+            assert_eq!(find(file), Some(font), "{file}");
+        }
         let mut sources: Vec<&str> = entries.iter().map(|entry| entry.source).collect();
         sources.dedup();
         let rows = sources
@@ -893,7 +973,8 @@ mod tests {
         let mut rows: Vec<Letters> = Vec::new();
         let mut table = BTreeMap::new();
         let mut last = ("", [None; 4]);
-        for entry in list() {
+        let entries = list();
+        for entry in &entries {
             if entry.source != last.0 {
                 let there = letters(entry.source, entry.names[0], folder.as_ref());
                 last = (
@@ -904,7 +985,7 @@ mod tests {
                     }),
                 );
             }
-            for (name, style) in names(&entry) {
+            for (name, style) in names(entry) {
                 let wide = last.1[style].map_or(0.0, |row| {
                     let own = rows[row].capital;
                     let height = entry.heights.get(style).or(entry.heights.first());
@@ -915,7 +996,7 @@ mod tests {
                 table.insert(name, (row, wide, entry.is_east_asian));
             }
         }
-        let packed = pack(&characters, &table, &rows);
+        let packed = pack(&characters, &table, &files(&entries), &rows);
         println!(
             "{} rows, {} names, {} bytes",
             rows.len(),
@@ -932,6 +1013,7 @@ mod tests {
     fn pack(
         characters: &[char],
         names: &BTreeMap<String, (u16, u16, bool)>,
+        files: &BTreeMap<String, String>,
         rows: &[Letters],
     ) -> Vec<u8> {
         let mut data = Vec::new();
@@ -942,13 +1024,21 @@ mod tests {
         characters
             .iter()
             .for_each(|ch| number(*ch as usize, &mut data));
+        let text = |text: &str, data: &mut Vec<u8>| {
+            data.push(u8::try_from(text.len()).unwrap());
+            data.extend(text.as_bytes());
+        };
         number(names.len(), &mut data);
         for (name, (row, wide, is_east_asian)) in names {
-            data.push(name.len() as u8);
-            data.extend(name.as_bytes());
+            text(name, &mut data);
             data.extend(row.to_le_bytes());
             data.extend(wide.to_le_bytes());
             data.push(u8::from(*is_east_asian));
+        }
+        number(files.len(), &mut data);
+        for (file, typeface) in files {
+            text(file, &mut data);
+            text(typeface, &mut data);
         }
         number(rows.len(), &mut data);
         rows.iter()

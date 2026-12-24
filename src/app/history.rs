@@ -1218,6 +1218,14 @@ impl OpenCADStudio {
                 }
             }
         }
+        // A visibility change can only remove items from this selection.
+        // Refresh before returning even when we joined an outer undo step.
+        if i == self.active_tab
+            && self.tabs[i].scene.session.selection_set.selected.len()
+                < pending.selected_before.len()
+        {
+            self.refresh_grips_after_layer_hide();
+        }
         if pending.joined {
             return;
         }
@@ -2210,6 +2218,9 @@ impl OpenCADStudio {
             if native_graph_changed {
                 scene.sync_native_parametric_graph();
             }
+            // A corridor whose stored sections were kept is back with what
+            // they were built from, or was told of when the edit was made.
+            scene.civil_follow.notices.clear();
             scene.clear_preview_wire();
         }
         if reference_session_changed {

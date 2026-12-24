@@ -58,6 +58,7 @@ fn plotted_spans(wire: &WireModel, scale: f32) -> Vec<[f32; 2]> {
             dashes.run_totals[index],
             scaled.pattern_length(),
             &scaled.pattern(),
+            0.0,
         ) {
             let span = [to_px(a + (b - a) * from), to_px(a + (b - a) * to)];
             match spans.last_mut() {

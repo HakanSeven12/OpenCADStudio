@@ -2571,18 +2571,13 @@ fn start_annoscale_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -
         .trim()
         .to_string();
     if arg.is_empty() {
-        let name = app.tabs[i]
-            .scene
-            .session.document
-            .header
-            .current_annotation_scale
-            .clone();
+        let name = app.tabs[i].scene.working_annotation_scale().0;
         app.command_line
             .push_output(crate::tf!("Current annotation scale: {name}").as_ref());
         return Some(Task::none());
     }
     let previous = app.tabs[i].scene.displayed_annotation_scale_handle();
-    match app.tabs[i].scene.set_annotation_scale_named(&arg) {
+    match app.set_working_annotation_scale(i, &arg) {
         Some(handle) => {
             if app.anno_scale.annotation_auto_scale > 0 {
                 app.tabs[i].scene.add_annotation_scale_to_objects(

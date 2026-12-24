@@ -5,4 +5,6 @@ pub mod block_cache;
 mod block_layer_tests;
 #[cfg(test)]
 mod block_linetype_tests;
+#[cfg(test)]
+mod default_lineweight_tests;
 pub use crate::entities::properties;

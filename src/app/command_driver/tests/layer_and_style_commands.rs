@@ -267,6 +267,51 @@ mod layer_and_style_commands {
     }
 
     #[test]
+    fn dimstyle_options_typed_on_one_line_are_carried_out() {
+        let mut app = new_app();
+        let i = app.active_tab;
+        let styles = |app: &OpenCADStudio| {
+            let document = &app.tabs[i].scene.session.document;
+            (
+                document.header.current_dimstyle_name.clone(),
+                document.dim_styles.contains("Site plan"),
+            )
+        };
+        let _ = app.run_command_line(r#"-DIMSTYLE Save "Site plan""#);
+        assert_eq!(styles(&app), ("Site plan".to_string(), true));
+        let _ = app.run_command_line("-DIMSTYLE R ISO-25");
+        assert_eq!(styles(&app), ("ISO-25".to_string(), true));
+        let _ = app.run_command_line(r#"-DIMSTYLE V "Site plan" DIMTXT 4"#);
+        let document = &app.tabs[i].scene.session.document;
+        assert_eq!(document.dim_styles.get("Site plan").unwrap().dimtxt, 4.0);
+        // Writing a variable made the style current, which is never deleted.
+        let _ = app.run_command_line("-DIMSTYLE R ISO-25");
+        let _ = app.run_command_line(r#"-DIMSTYLE D "Site plan" Y"#);
+        assert!(!styles(&app).1, "{}", out_text(&app));
+    }
+
+    #[test]
+    fn saving_a_dimension_style_takes_the_changed_variables() {
+        let mut app = new_app();
+        let i = app.active_tab;
+        let _ = app.run_command_line("DIMLINEAR 0,0 10,0 5,2");
+        let _ = app.run_command_line("DIMSCALE 5");
+        let _ = app.run_command_line(r#"-DIMSTYLE ["SAVE", "Large"]"#);
+        let scale = |app: &OpenCADStudio, name: &str| {
+            app.tabs[i].scene.session.document.dim_styles.get(name).unwrap().dimscale
+        };
+        assert_eq!((scale(&app, "Large"), scale(&app, "ISO-25")), (5.0, 1.0));
+        assert!(app.tabs[i].scene.annotation_edits.dim_overrides.is_none());
+
+        // Saved over the style itself, the change reaches its dimensions.
+        let _ = app.run_command_line(r#"-DIMSTYLE ["RESTORE", "ISO-25"]"#);
+        let _ = app.run_command_line("DIMSCALE 3");
+        let _ = app.run_command_line(r#"-DIMSTYLE ["SAVE", "ISO-25"]"#);
+        assert_eq!((scale(&app, "Large"), scale(&app, "ISO-25")), (5.0, 3.0));
+        assert_eq!(app.tabs[i].scene.session.document.header.dim_scale, 3.0);
+    }
+
+    #[test]
     fn dimstyle_create_with_variables_set_current_marks_new_dimensions() {
         let mut app = new_app();
         let i = app.active_tab;

@@ -583,11 +583,18 @@ jobs:
           $arch = $env:ARCH
           $exe = "OpenCADStudio-$tag-windows-$arch-portable.exe"
           $msi = "OpenCADStudio-$tag-windows-$arch-installer.msi"
+          $files = @($exe, $msi)
+          # The portable exe with its plugins folder beside it, for OpenCAD
+          # LISP without an installation. Same signed files as in the MSI.
+          if (Test-Path target\release\plugins\opencad.lisp_and_ide\plugin.toml) {
+            $zip = "OpenCADStudio-$tag-windows-$arch-portable-lisp.zip"
+            Compress-Archive -LiteralPath target\release\OpenCADStudio.exe, target\release\plugins -DestinationPath $zip
+            $files += $zip
+          }
           Move-Item target\release\OpenCADStudio.exe $exe
           Move-Item OpenCADStudio.msi $msi
-          gh release upload $tag `
-            $exe $msi `
-            --clobber --repo $env:GITHUB_REPOSITORY
+          gh release upload $tag @files --clobber --repo $env:GITHUB_REPOSITORY
+          if ($LASTEXITCODE -ne 0) { throw "upload failed" }
 
   build-macos:
     if: (github.event_name == 'release' || inputs.tag != '' || inputs.target == 'all' || inputs.target == 'macos') && inputs.target != 'windows' && inputs.target != 'android' && inputs.target != 'snap'

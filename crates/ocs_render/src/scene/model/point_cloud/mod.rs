@@ -1,11 +1,12 @@
 pub use crate::entities::point_cloud::{definition, resolve_source};
 pub use crate::entities::point_cloud::register_source;
-// Point cloud scans drawn as points: the scan files a PointCloudEx entity
+// Point cloud scans drawn as points: the scan or LAS files a PointCloudEx entity
 // names are decoded once per file version, and the points it shows (placed
 // in the drawing, crops applied, coloured) are kept per placement so a
 // re-tessellate or a new render set reuses them.
 
 pub mod classes;
+pub mod las;
 mod rcp;
 mod rcs;
 
@@ -47,6 +48,19 @@ pub struct CloudPoints {
     /// Runs of neighbouring points with their bounds, in the file's frame:
     /// what a view tests to give its points more of the budget (#4705).
     pub chunks: Vec<Chunk>,
+    /// The class of every point as its file has them; [`classes::of`] gives
+    /// those the cloud shows.
+    pub classes: Option<classes::Classes>,
+    /// The points its file holds, and one of every how many is here.
+    pub total: u64,
+    pub step: u64,
+    /// The coordinate system its file says it is in.
+    pub crs: Option<las::Crs>,
+    /// Its unit as INSUNITS numbers it: scans are in metres, and a LAS file is
+    /// in the one it says, 0 when it says none.
+    pub unit: i16,
+    /// When its file was written, as it was before the read.
+    pub modified: Option<SystemTime>,
 }
 
 /// A run of points (an octree node's, cut to at most [`CHUNK_POINTS`]) and
@@ -74,18 +88,22 @@ fn chunks_of(positions: &[[f64; 3]], nodes: &[OctreeNode]) -> Vec<Chunk> {
                 .map(move |at| at..(at + CHUNK_POINTS).min(run.end))
         })
         .filter_map(|range| {
-            let points = positions.get(range.clone())?;
-            let first = *points.first()?;
-            let bounds = points.iter().fold([first, first], |[mut lo, mut hi], p| {
-                for k in 0..3 {
-                    lo[k] = lo[k].min(p[k]);
-                    hi[k] = hi[k].max(p[k]);
-                }
-                [lo, hi]
-            });
+            let bounds = bounds_of(positions.get(range.clone())?)?;
             Some(Chunk { range, bounds })
         })
         .collect()
+}
+
+/// The corners of the box of some points.
+fn bounds_of(points: &[[f64; 3]]) -> Option<[[f64; 3]; 2]> {
+    let first = *points.first()?;
+    Some(points.iter().fold([first, first], |[mut lo, mut hi], p| {
+        for k in 0..3 {
+            lo[k] = lo[k].min(p[k]);
+            hi[k] = hi[k].max(p[k]);
+        }
+        [lo, hi]
+    }))
 }
 
 /// Every n-th kept point in view and out of it, for a budget of `limit`
@@ -157,6 +175,61 @@ impl OctreeNode {
         let v = (at(lo as i64).ln() * (1.0 - f) + at(lo as i64 + 1).ln() * f).exp();
         (v.round() as usize).clamp(1, n)
     }
+
+    /// Whether [`Self::kept`] keeps the point at a place of the node: whole
+    /// levels, and the rest all along the next one. Its first points would be
+    /// all on one side of the node, where a level comes by place.
+    pub fn thinned(&self, d: f64) -> impl Fn(usize) -> bool {
+        let kept = self.kept(d);
+        let levels = self.levels.saturating_sub(1).min(32) as usize;
+        let ends = self.cells[..levels].iter().map(|cells| *cells as usize);
+        let whole = ends.clone().filter(|end| *end <= kept).max().unwrap_or(0);
+        let next = ends.filter(|end| *end > kept).min();
+        let next = next.unwrap_or(self.range.len());
+        let (some, all) = (kept - whole, next - whole);
+        move |place| {
+            let share = |along: usize| along * some / all;
+            place < whole || place < next && share(place - whole + 1) > share(place - whole)
+        }
+    }
+}
+
+impl CloudPoints {
+    /// The cloud from above, no larger than `most`: the width of the picture,
+    /// its height and its RGBA. A place has its highest point, in the colour
+    /// of the file, else in the grey of its intensity or its height, and a
+    /// place without points is clear. A cloud with few points for that size
+    /// gets a smaller picture, not one full of holes.
+    pub fn from_above(&self, most: [u32; 2]) -> Option<(u32, u32, Vec<u8>)> {
+        let [lo, hi] = self.bounds?;
+        let sides = [0, 1].map(|k| (hi[k] - lo[k]).max(1e-6));
+        let every = self.positions.len().div_ceil(2_000_000).max(1);
+        // Four points a pixel leave it empty once in fifty times.
+        let pixels = (self.positions.len() / every) as f64 / 4.0;
+        let scale = (f64::from(most[0]) / sides[0])
+            .min(f64::from(most[1]) / sides[1])
+            .min((pixels / (sides[0] * sides[1])).sqrt());
+        let [width, height] = sides.map(|side| (side * scale).round().max(1.0) as usize);
+        let mut top = vec![f64::NEG_INFINITY; width * height];
+        let mut rgba = vec![0; width * height * 4];
+        for k in (0..self.positions.len()).step_by(every) {
+            let [x, y, z] = self.positions[k];
+            let column = (((x - lo[0]) * scale) as usize).min(width - 1);
+            let row = (((hi[1] - y) * scale) as usize).min(height - 1);
+            let at = row * width + column;
+            if z <= top[at] {
+                continue;
+            }
+            top[at] = z;
+            let [r, g, b] = self.colors.get(k).copied().unwrap_or_else(|| {
+                let up = (z - lo[2]) / (hi[2] - lo[2]).max(1e-6);
+                let grey = (up * 191.0 + 64.0) as u8;
+                [self.intensity.get(k).copied().unwrap_or(grey); 3]
+            });
+            rgba[at * 4..][..4].copy_from_slice(&[r, g, b, 255]);
+        }
+        Some((width as u32, height as u32, rgba))
+    }
 }
 
 /// Short: a message that carries a cloud prints its size, not its points.
@@ -194,6 +267,7 @@ fn cloud_cost(path: &Path, cloud: &Option<Arc<CloudPoints>>) -> usize {
             + cloud.intensity.capacity()
             + cloud.normals.capacity() * std::mem::size_of::<[f32; 3]>()
             + cloud.scan_ranges.capacity() * std::mem::size_of::<ScanRange>()
+            + cloud.classes.as_ref().map_or(0, |classes| classes.values.capacity())
             + cloud
                 .preview
                 .as_ref()
@@ -268,7 +342,9 @@ pub fn load(path: &Path) -> Option<Arc<CloudPoints>> {
 
 fn decode_and_cache(path: &Path, modified: SystemTime) -> Option<Arc<CloudPoints>> {
     let started = crate::perf::enabled().then(iced::time::Instant::now);
-    let cloud = decode(path).map(Arc::new);
+    let modified_then = Some(modified);
+    let cloud = decode(path).map(|cloud| CloudPoints { modified: modified_then, ..cloud });
+    let cloud = cloud.map(Arc::new);
     crate::perf::record(format_args!(
         "[perf] point-cloud-load {:>7.1}ms points={} {}",
         crate::perf::elapsed_ms(started),
@@ -416,14 +492,92 @@ fn panic_text(payload: &(dyn std::any::Any + Send)) -> String {
         .unwrap_or_else(|| "the reader stopped".to_string())
 }
 
+/// Keeps a cloud read from `path` for the drawing that now shows it, so that it
+/// does not read the file again.
+pub fn hold(path: &Path, cloud: &Arc<CloudPoints>) {
+    if let Some(modified) = cloud.modified {
+        held_clouds().insert(path.to_path_buf(), (modified, Arc::clone(cloud)));
+    }
+}
+
+/// Lets go of the held cloud of `path`.
+pub fn release(path: &Path) {
+    held_clouds().remove(path);
+}
+
+/// The unit of the cloud in `path` ([`CloudPoints::unit`]), 0 while a LAS file
+/// is not read yet.
+pub fn unit(path: &Path) -> i16 {
+    if is_las(path) {
+        cached(path).map_or(0, |cloud| cloud.unit)
+    } else {
+        6
+    }
+}
+
 /// Drops the held clouds of the files for which `keep` is false: the app
 /// gives the files that its open drawings refer to.
 pub fn release_unreferenced(keep: impl Fn(&Path) -> bool) {
     held_clouds().retain(|path, _| keep(path));
 }
 
+/// Whether `path` is a LAS file, which holds its points at the coordinates of
+/// a survey.
+pub fn is_las(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("las"))
+}
+
+/// The identity of a cloud read now.
+fn next_id() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The cloud of a LAS file, one scan, with `most` of its points at most.
+fn surveyed(path: &Path, most: usize) -> Option<CloudPoints> {
+    let read = las::read(&mut std::fs::File::open(path).ok()?, most)?;
+    let name = path
+        .file_stem()
+        .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
+    Some(CloudPoints {
+        id: next_id(),
+        has_rgb: !read.colors.is_empty(),
+        has_intensity: !read.intensity.is_empty(),
+        has_normals: false,
+        scans: 1,
+        scan_ranges: vec![ScanRange {
+            id: name.clone(),
+            name,
+            range: 0..read.positions.len(),
+        }],
+        preview: None,
+        bounds: Some(read.bounds),
+        chunks: chunks_of(&read.positions, &read.nodes),
+        nodes: read.nodes,
+        classes: (!read.classes.is_empty()).then(|| classes::Classes::new(read.classes)),
+        total: read.total,
+        step: read.step,
+        unit: read.crs.as_ref().and_then(|crs| crs.unit).unwrap_or(0),
+        modified: None,
+        crs: read.crs,
+        positions: read.positions,
+        colors: read.colors,
+        intensity: read.intensity,
+        normals: Vec::new(),
+    })
+}
+
+/// [`load`] of a LAS file with `most` of its points at most, for the tests of
+/// other modules.
+#[cfg(any(test, feature = "test-hooks"))]
+pub fn test_surveyed(path: &Path, most: usize) -> Option<Arc<CloudPoints>> {
+    surveyed(path, most).map(Arc::new)
+}
+
 fn decode(path: &Path) -> Option<CloudPoints> {
-    static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    if is_las(path) {
+        return surveyed(path, las::MOST_POINTS);
+    }
     let bytes = std::fs::read(path).ok()?;
     let is_project = path
         .extension()
@@ -460,7 +614,7 @@ fn decode(path: &Path) -> Option<CloudPoints> {
         vec![(scan, transform, stem(path), id)]
     };
     let mut cloud = CloudPoints {
-        id: NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+        id: next_id(),
         positions: Vec::new(),
         colors: Vec::new(),
         intensity: Vec::new(),
@@ -474,6 +628,12 @@ fn decode(path: &Path) -> Option<CloudPoints> {
         bounds: None,
         nodes: Vec::new(),
         chunks: Vec::new(),
+        classes: None,
+        total: 0,
+        step: 1,
+        crs: None,
+        unit: 6,
+        modified: None,
     };
     for (scan, [translation, rotation, scale], name, id) in scans {
         let rotate = euler(rotation.map(f64::to_radians));
@@ -527,6 +687,7 @@ fn decode(path: &Path) -> Option<CloudPoints> {
         }));
     }
     cloud.chunks = chunks_of(&cloud.positions, &cloud.nodes);
+    cloud.total = cloud.positions.len() as u64;
     Some(cloud)
 }
 
@@ -645,7 +806,7 @@ pub fn placed(
 ) -> Option<Arc<PlacedCloud>> {
     let source = resolve_source(document, data)?;
     let cloud = cached(&source)?;
-    let found = classes::get(&source, cloud.positions.len());
+    let found = classes::of(&source, &cloud);
     let skipped: Vec<std::ops::Range<usize>> = if hidden.iter().any(|h| h == UNASSIGNED_OFF) {
         vec![0..cloud.positions.len()]
     } else {
@@ -997,7 +1158,7 @@ impl Stylization {
             6 => {
                 return match found {
                     Some(found) => Self::Classes(found.generation),
-                    // No classes found for this cloud yet: scan colours.
+                    // No classes in its file, none found yet: scan colours.
                     None => Self::Scan,
                 }
             }
@@ -1510,6 +1671,117 @@ fn budget_scan(tag: &str, points: u32) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A distance keeps as many points as it says, whole levels first and the
+    /// rest all along the next one.
+    #[test]
+    fn a_distance_keeps_points_all_along_a_level() {
+        let mut cells = [64; 32];
+        cells[..3].copy_from_slice(&[1, 4, 16]);
+        let node = OctreeNode { range: 100..164, edge: 8.0, levels: 4, cells };
+        for d in [0.5, 1.0, 1.2, 1.6, 2.0, 3.0, 5.0, 40.0] {
+            let keeps = node.thinned(d);
+            let places: Vec<_> = (0..64).filter(|place| keeps(*place)).collect();
+            assert_eq!(places.len(), node.kept(d), "{d}");
+            let whole = [64, 16, 4, 1].into_iter().find(|end| *end <= places.len()).unwrap();
+            assert!((0..whole).eq(places[..whole].iter().copied()), "{d}: {places:?}");
+            // No gap is much longer than another.
+            let gaps: Vec<_> = places[whole..].windows(2).map(|p| p[1] - p[0]).collect();
+            let (least, most) = (gaps.iter().min(), gaps.iter().max());
+            assert!(most.is_none() || *most.unwrap() <= least.unwrap() + 1, "{d}: {places:?}");
+        }
+    }
+
+    /// The picture of a cloud from above has the highest point of each place,
+    /// is clear where there is none, and no larger than its points fill.
+    #[test]
+    fn a_cloud_from_above_shows_its_highest_points() {
+        let point = |x, y, z, rgb| las::TestPoint {
+            at: [x, y, z],
+            rgb,
+            intensity: 100,
+            ..Default::default()
+        };
+        let mut points = vec![point(1, 1, 9, [250, 0, 0]), point(10, 5, 1, [0, 0, 250])];
+        points.extend((0..30).map(|k| point(k % 3, k % 2, 0, [0, 250, 0])));
+        for (format, low, high) in [(2, [250, 0, 0, 255], [0, 0, 250, 255]), (0, [255; 4], [255; 4])] {
+            let mut file = las::TestFile::new(2, format, points.clone());
+            file.scale = [1.0; 3];
+            let path = file.write(&format!("above-{format}.las"));
+            let cloud = load(&path).expect("the cloud");
+            let _ = std::fs::remove_file(&path);
+            // 32 points fill 8 pixels, however many there is room for.
+            for most in [[4, 2], [400, 200]] {
+                let (width, height, rgba) = cloud.from_above(most).expect("a picture");
+                assert_eq!((width, height), (4, 2), "{format}");
+                let pixels: Vec<_> = rgba.chunks(4).collect();
+                assert_eq!((pixels[4], pixels[3]), (&low[..], &high[..]), "{format}");
+                assert!(pixels.iter().filter(|p| p[3] == 0).count() == 6, "{format}");
+            }
+        }
+    }
+
+    /// A LAS file is one scan with what the file has, at its own coordinates,
+    /// in capitals or not.
+    #[test]
+    fn a_las_file_fills_the_cloud() {
+        let point = |x, class| las::TestPoint {
+            at: [x, 2, 3],
+            rgb: [10, 20, 30],
+            intensity: 5,
+            class,
+            ..Default::default()
+        };
+        let mut file = las::TestFile::new(2, 3, vec![point(1, 2), point(4, 6)]);
+        file.scale = [1.0; 3];
+        let corners = [[1.0, 2.0, 3.0], [4.0, 2.0, 3.0]];
+        for name in ["fills.las", "FILLS.LAS"] {
+            let path = file.write(name);
+            let cloud = load(&path).expect(name);
+            let _ = std::fs::remove_file(&path);
+            assert_eq!(cloud.positions, corners);
+            assert_eq!(cloud.bounds, Some(corners));
+            assert!(cloud.has_rgb && cloud.has_intensity && !cloud.has_normals);
+            assert_eq!(cloud.colors, [[10, 20, 30]; 2]);
+            assert_eq!((cloud.scans, cloud.total, cloud.step), (1, 2, 1));
+            assert_eq!(cloud.scan_ranges[0].range, 0..2);
+            assert_eq!(cloud.chunks.len(), 1);
+            assert_eq!(*cloud.classes.as_ref().unwrap().values, [2, 6]);
+        }
+    }
+
+    /// The classes of the file show until a run finds others, and when the
+    /// file changes its new ones do.
+    #[test]
+    fn the_classes_of_a_file_give_way_to_those_found() {
+        let point = |class| las::TestPoint { class, ..Default::default() };
+        let mut file = las::TestFile::new(2, 0, vec![point(2), point(5)]);
+        let path = file.write("own-classes.las");
+        let shown = || classes::of(&path, &load(&path).unwrap()).map(|c| c.values.to_vec());
+        assert_eq!(shown(), Some(vec![2, 5]));
+        assert!(classes::set(&path, vec![6, 6]));
+        assert_eq!(shown(), Some(vec![6, 6]));
+        classes::clear(&path);
+        assert_eq!(shown(), Some(vec![2, 5]));
+        classes::set(&path, vec![6, 6]);
+        file.points[0].class = 9;
+        file.write("own-classes.las");
+        set_modified(&path, SystemTime::now() + std::time::Duration::from_secs(10));
+        assert_eq!(shown(), Some(vec![9, 5]));
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn the_classes_of_a_file_count_in_its_cost() {
+        let cost = |class| {
+            let point = las::TestPoint { class, ..Default::default() };
+            let path = las::TestFile::new(2, 0, vec![point; 1000]).write("cost.las");
+            let cost = cloud_cost(&path, &surveyed(&path, las::MOST_POINTS).map(Arc::new));
+            let _ = std::fs::remove_file(&path);
+            cost
+        };
+        assert_eq!(cost(2), cost(1) + 1000);
+    }
 
     #[test]
     fn a_view_on_part_of_the_cloud_gets_most_of_the_budget() {

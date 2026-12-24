@@ -1,5 +1,7 @@
 //! OpenCADStudio-style command line — bottom panel with input and history
 
+mod idle_caret;
+
 use iced::time::Instant;
 
 use crate::ui::message::Message;
@@ -402,9 +404,12 @@ pub struct CommandLine {
     /// Enter, node graph and MCP buttons folded away behind the arrow at the
     /// right end of the input row (#4486). Persisted.
     pub tools_hidden: bool,
-    /// The field was clicked while dynamic input held the keystrokes: it
-    /// takes them until the command ends (#4539).
+    /// The field was clicked: it takes the keystrokes from dynamic input
+    /// until the command ends (#4539). Clicked between commands, it takes
+    /// them for the next one, unless the drawing is clicked first (#5757).
     pub claimed: bool,
+    /// A command ran since the click: its end ends the claim.
+    pub claim_used: bool,
     /// Offset of the floating command line from its docked spot (bottom
     /// centre of the drawing area), in logical pixels. Zero is docked.
     pub float_offset: iced::Vector,
@@ -461,6 +466,7 @@ pub struct CommandLine {
     /// The active command step's prompt, mirrored here so a step change
     /// can be detected and the pinned (non-fading) history line updated.
     step_prompt: Option<String>,
+    idle_caret_until: std::cell::Cell<Option<Instant>>,
     /// The active command step's clickable options, mirrored here so they
     /// render as buttons above the input row. Empty when no command is
     /// active or the current step offers no options. (#304)
@@ -511,6 +517,7 @@ impl Default for CommandLine {
             width: WIDTH_DEFAULT,
             tools_hidden: false,
             claimed: false,
+            claim_used: false,
             float_offset: iced::Vector::ZERO,
             autocomplete_cursor: None,
             cursor_list_closed_for: None,
@@ -527,6 +534,7 @@ impl Default for CommandLine {
             registered_commands: Vec::new(),
             command_aliases: rustc_hash::FxHashMap::default(),
             step_prompt: None,
+            idle_caret_until: Default::default(),
             step_options: Vec::new(),
             cliprompt_lines: 3,
             fade_ms: DEFAULT_COMMANDLINE_FADE_MS,
@@ -538,6 +546,17 @@ impl Default for CommandLine {
             collapsed_at: None,
         }
     }
+}
+
+/// The drawing object a history entry tells about (a `LIST` result), bound to
+/// the document it was read from: a closed tab, or a tab whose document was
+/// replaced, no longer matches.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HistoryObject {
+    pub tab: u64,
+    pub generation: u64,
+    pub layout: String,
+    pub handle: document::Handle,
 }
 
 #[derive(Clone, Debug)]
@@ -552,6 +571,8 @@ pub struct HistoryEntry {
     /// while the user is still working on that step. When the step
     /// completes the pin is cleared and the normal cooldown resumes.
     pub pinned: bool,
+    /// The object the entry leads to, for a `LIST` result.
+    pub object: Option<HistoryObject>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -834,6 +855,28 @@ impl CommandLine {
     pub fn push_output(&mut self, msg: &str) {
         self.push(EntryKind::Output, msg.to_string());
     }
+    /// A result that tells about `object`: the history can show it in the drawing.
+    pub fn push_object(&mut self, msg: &str, object: HistoryObject) {
+        if self.quiet_replay > 0 {
+            return;
+        }
+        self.push(EntryKind::Output, msg.to_string());
+        if let Some(entry) = self.history.last_mut() {
+            entry.object = Some(object);
+        }
+    }
+    /// The object told about on `line` of the whole log.
+    pub fn object_at_line(&self, line: usize) -> Option<&HistoryObject> {
+        let mut end = 0;
+        self.history
+            .iter()
+            .find(|entry| {
+                end += entry.text.split('\n').count();
+                line < end
+            })?
+            .object
+            .as_ref()
+    }
     /// One row of a space-aligned listing (`?` tables); see [`EntryKind::Table`].
     pub fn push_table(&mut self, row: &str) {
         self.push(EntryKind::Table, row.to_string());
@@ -904,6 +947,7 @@ impl CommandLine {
             text,
             created_at: Instant::now(),
             pinned: false,
+            object: None,
         });
         if self.history.len() > MAX_HISTORY {
             self.history.remove(0);
@@ -1322,13 +1366,22 @@ impl CommandLine {
         rows
     }
 
-    fn default_cursor(rows: &[PopupRow]) -> Option<usize> {
-        if rows.is_empty() {
-            return None;
-        }
-        rows.iter()
+    /// The row Enter takes before the arrow keys chose one. A layer only when
+    /// its name starts with the text: layer names are made of common words, and
+    /// Enter on a word that is no command would otherwise move the work to
+    /// another layer.
+    fn default_cursor(&self, rows: &[PopupRow]) -> Option<usize> {
+        let first = rows
+            .iter()
             .position(|row| !matches!(row, PopupRow::GroupHeader { .. }))
-            .or(Some(0))
+            .unwrap_or(0);
+        match rows.get(first)? {
+            PopupRow::Content(item) if item.kind == ContentKind::Layer => {
+                let text = self.list_input().to_uppercase();
+                item.name.to_uppercase().starts_with(&text).then_some(first)
+            }
+            _ => Some(first),
+        }
     }
 
     fn active_cursor(&self, rows: &[PopupRow]) -> Option<usize> {
@@ -1337,7 +1390,7 @@ impl CommandLine {
         }
         self.autocomplete_cursor
             .map(|c| c.min(rows.len() - 1))
-            .or_else(|| Self::default_cursor(rows))
+            .or_else(|| self.default_cursor(rows))
     }
 
     fn sync_input_to_row(&mut self, row: &PopupRow) {
@@ -1680,7 +1733,14 @@ impl CommandLine {
         ))
         .style(kit::scroll_style)
         .anchor_bottom();
+        let object = self.object_at_line(history_content.cursor().position.line);
         let tools = kit::toolbar(vec![
+            kit::tool_button(
+                kit::tool_icon(crate::ui::icons::zoom_icon()),
+                t!("Zoom Object").into_owned(),
+                object.map(|o| Message::CommandHistory(CommandHistoryMsg::ShowObject(o.clone()))),
+                false,
+            ),
             kit::tool_button(
                 kit::tool_icon(crate::ui::icons::COPY),
                 t!("Copy").into_owned(),
@@ -2043,6 +2103,18 @@ impl CommandLine {
                     // line rather than being squeezed until its text spills
                     // out of its border.
                     col.push(container(r.wrap().vertical_spacing(BUTTON_GAP)).padding(LINE_PAD))
+                } else if let Some(object) = &entry.object {
+                    // A LIST result: the button beside it lights the object
+                    // under the pointer and zooms to it on a click.
+                    let go = button(crate::ui::icons::themed(crate::ui::icons::zoom_icon(), 11.0))
+                        .on_press(Message::CommandHistory(CommandHistoryMsg::ShowObject(object.clone())))
+                        .style(header_btn_style)
+                        .padding(0);
+                    let go = iced::widget::mouse_area(go)
+                        .on_enter(Message::CommandHistory(CommandHistoryMsg::LightObject(Some(object.clone()))))
+                        .on_exit(Message::CommandHistory(CommandHistoryMsg::LightObject(None)));
+                    let line = row![go, entry_text(entry.text.clone())].spacing(ITEM_GAP);
+                    col.push(container(line).padding(LINE_PAD))
                 } else {
                     col.push(container(entry_text(entry.text.clone())).padding(LINE_PAD))
                 }
@@ -2129,14 +2201,15 @@ impl CommandLine {
                 value: text_color(theme),
                 ..text_input::default(theme, status)
             });
-        // A click on the read-only field hands the keys to it (#4539).
-        let input: Element<'a, Message> = if dyn_capturing {
-            iced::widget::mouse_area(input)
-                .on_press(Message::CommandLine(CommandLineMsg::Claim))
-                .into()
-        } else {
-            input.into()
-        };
+        let input = self.idle_caret_input(input, dyn_capturing);
+        // A click on the field hands the keys to it: during a command that
+        // dynamic input answers (#4539), and before one, for the command
+        // typed next (#5757).
+        let input = crate::ui::kit::press_first(
+            input,
+            iced::mouse::Button::Left,
+            Message::CommandLine(CommandLineMsg::Claim),
+        );
         let autocomplete = self.suggestions(show_autocomplete);
 
         // Dropdown trigger next to the input. Clicking it pops up the
@@ -2383,6 +2456,21 @@ impl CommandLine {
             .on_press(Message::CommandHistory(CommandHistoryMsg::Clear))
             .style(header_btn_style)
             .padding(BUTTON_PAD);
+            // The object of the LIST result the caret stands in.
+            let object = self.object_at_line(history_content.cursor().position.line);
+            let object_btn = button(
+                row![
+                    crate::ui::icons::themed(crate::ui::icons::zoom_icon(), 11.0),
+                    text(t!("Zoom Object")).size(ui_text::UI),
+                ]
+                .spacing(km::TOOL_GAP)
+                .align_y(iced::Center),
+            )
+            .on_press_maybe(
+                object.map(|o| Message::CommandHistory(CommandHistoryMsg::ShowObject(o.clone()))),
+            )
+            .style(header_btn_style)
+            .padding(BUTTON_PAD);
             // Collapses the console back to the single input line (#1094).
             let collapse_btn = button(crate::ui::icons::themed_arrow_down(11.0))
                 .on_press(Message::CommandHistory(CommandHistoryMsg::Toggle))
@@ -2391,6 +2479,7 @@ impl CommandLine {
             let header = container(
                 row![
                     Space::new().width(Length::Fill),
+                    object_btn,
                     copy_btn,
                     clear_btn,
                     collapse_btn
@@ -2997,6 +3086,10 @@ pub enum CommandHistoryMsg {
     Edit(iced::widget::text_editor::Action),
     /// The pointer entered (true) or left the command line's overlay history.
     Hover(bool),
+    /// Light the object of a LIST result in the drawing, or none.
+    LightObject(Option<HistoryObject>),
+    /// Zoom to the object of a LIST result.
+    ShowObject(HistoryObject),
 }
 
 #[cfg(test)]

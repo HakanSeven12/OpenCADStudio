@@ -741,3 +741,92 @@ fn a_table_menu_fills_only_the_requested_panel_column() {
         ));
     }
 }
+
+/// A list that fills is as long as the panel allows, and the footer stands at
+/// the bottom edge; in a low panel the list keeps its least height.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_filling_list_takes_the_height_left_above_the_footer() {
+    use iced_test::simulator::Simulator;
+
+    let _guard = crate::ui::headless_ui_lock();
+    for style in [PanelStyle::Palette, PanelStyle::Form] {
+        let list = DialogControl::ListBox {
+            id: "tree".into(),
+            label: String::new(),
+            options: (0..60).map(|n| format!("Row {n}")).collect(),
+            default_selected: vec![],
+            multi_select: false,
+            height: None,
+        };
+        let info = |text: &str| DialogControl::InfoText { text: text.to_string(), align_h: None };
+        let def = PanelDef::new("tree", "Tree")
+            .with_style(style)
+            .with_control(info("Above"))
+            .with_control(list)
+            .with_control(info("Below"))
+            .with_footer(info("Pinned"))
+            .with_fill_height("tree", 100.0);
+        let state = PluginPanelState::from_def(def);
+        let places = |height: f32| {
+            let mut ui = Simulator::with_size(iced::Settings::default(), (300.0, height),
+                state.view(1, 300.0, Chrome::default()));
+            ["Above", "Below", "Pinned"].map(|name| ui.find(name).unwrap().bounds())
+        };
+        let [_, below, pinned] = places(700.0);
+        assert!(pinned.y + pinned.height > 680.0 && pinned.y + pinned.height <= 700.0, "{style:?}: {pinned:?}");
+        assert!(below.y > pinned.y - 50.0 && below.y + below.height <= pinned.y, "{style:?}: {below:?}");
+        let [above, below, pinned] = places(120.0);
+        assert!(pinned.y + pinned.height <= 120.0, "{style:?}: {pinned:?}");
+        assert!(below.y - (above.y + above.height) >= 100.0, "{style:?}: {below:?}");
+    }
+}
+
+/// Ctrl+Z in a field takes back what was typed in it and says so, so that the
+/// drawing does not undo a step as well.
+#[test]
+fn a_field_with_the_focus_keeps_the_undo_key() {
+    use iced::keyboard::{self, Modifiers};
+    use iced_test::simulator::{press_key, Simulator};
+
+    fn ctrl(letter: &str) -> [iced::Event; 2] {
+        let mut event = press_key(keyboard::Key::Character(letter.into()), None);
+        if let iced::Event::Keyboard(keyboard::Event::KeyPressed { modifiers, .. }) = &mut event {
+            *modifiers = Modifiers::COMMAND;
+        }
+        [iced::Event::Keyboard(keyboard::Event::ModifiersChanged(Modifiers::COMMAND)), event]
+    }
+
+    for style in [PanelStyle::Palette, PanelStyle::Form] {
+        let mut state = panel_state(vec![text_control("name", "")]);
+        state.def.style = style;
+        let chrome = Chrome { auto_collapse: false, floating: false, title_hovered: false };
+        let mut ui = Simulator::with_size(
+            iced::Settings::default(),
+            (320.0, 400.0),
+            state.view(0, 320.0, chrome),
+        );
+        assert_eq!(
+            ui.simulate(ctrl("z")).last(),
+            Some(&iced::event::Status::Ignored),
+            "{style:?}: the drawing's key without a focus"
+        );
+
+        let field = ui
+            .find(|candidate: iced_test::selector::Candidate<'_>| match candidate {
+                iced_test::selector::Candidate::TextInput { visible_bounds, .. } => visible_bounds,
+                _ => None,
+            })
+            .expect("a text field");
+        ui.point_at(field.center());
+        let _ = ui.simulate(iced_test::simulator::click());
+        for letter in ["z", "y", "a", "c", "x"] {
+            assert_eq!(
+                ui.simulate(ctrl(letter)).last(),
+                Some(&iced::event::Status::Captured),
+                "{style:?} {letter}"
+            );
+        }
+        assert_eq!(ui.tap_key(keyboard::key::Named::Delete), iced::event::Status::Captured, "{style:?}");
+    }
+}

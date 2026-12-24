@@ -141,6 +141,7 @@ impl GradientKind {
 }
 
 pub fn plot_style_fill_pattern(style: u8) -> Option<HatchPattern> {
+    // The step is in the family's own frame: `dx` along the line, `dy` across.
     let family = |angle_deg, dx, dy, dashes: &[f32]| PatFamily {
         angle_deg,
         x0: 0.0,
@@ -153,11 +154,11 @@ pub fn plot_style_fill_pattern(style: u8) -> Option<HatchPattern> {
         64 => HatchPattern::Solid,
         65 => HatchPattern::Pattern(vec![
             family(0.0, 0.0, 2.0, &[2.0, -2.0]),
-            family(90.0, 2.0, 0.0, &[2.0, -2.0]),
+            family(90.0, 0.0, 2.0, &[2.0, -2.0]),
         ]),
         66 => HatchPattern::Pattern(vec![
             family(0.0, 0.0, 2.0, &[]),
-            family(90.0, 2.0, 0.0, &[]),
+            family(90.0, 0.0, 2.0, &[]),
         ]),
         67 => HatchPattern::Pattern(vec![
             family(45.0, 0.0, 2.0, &[]),
@@ -167,7 +168,7 @@ pub fn plot_style_fill_pattern(style: u8) -> Option<HatchPattern> {
         69 => HatchPattern::Pattern(vec![family(135.0, 0.0, 2.0, &[])]),
         70 => HatchPattern::Pattern(vec![family(45.0, 0.0, 2.0, &[])]),
         71 => HatchPattern::Pattern(vec![family(0.0, 0.0, 2.0, &[0.0, -2.0])]),
-        72 => HatchPattern::Pattern(vec![family(90.0, 2.0, 0.0, &[])]),
+        72 => HatchPattern::Pattern(vec![family(90.0, 0.0, 2.0, &[])]),
         _ => return None,
     };
     Some(pattern)
@@ -189,6 +190,9 @@ pub enum HatchPattern {
         invert: bool,
         /// 0 = centred, 1 = shifted towards the upper-left light source.
         shift: f32,
+        /// The frame to shade in when the boundary is only the part of the
+        /// fill a viewport shows; `None` takes it from the boundary.
+        frame: Option<GradientBox>,
     },
 }
 
@@ -502,6 +506,9 @@ impl HatchModel {
     /// The frame a gradient at `angle_deg` is shaded in; `None` for a
     /// boundary without area along or across the angle.
     pub fn gradient_box(&self, angle_deg: f32) -> Option<GradientBox> {
+        if let HatchPattern::Gradient { frame: Some(frame), .. } = self.pattern {
+            return Some(frame);
+        }
         let (sin, cos) = (angle_deg as f64).to_radians().sin_cos();
         let mut u = [f64::INFINITY, f64::NEG_INFINITY];
         let mut w = u;
@@ -531,6 +538,21 @@ impl HatchModel {
             half_w,
             half_diagonal: ((x[1] - x[0]) / 2.0).hypot((y[1] - y[0]) / 2.0),
         })
+    }
+
+    /// Turns a gradient to `angle_deg` (`None` keeps its angle) and keeps the
+    /// frame it then has over the present boundary, so the boundary can be
+    /// cut without moving the colours.
+    pub fn keep_gradient_box(&mut self, angle_deg: Option<f32>) {
+        let HatchPattern::Gradient { angle_deg: own, .. } = self.pattern else {
+            return;
+        };
+        let turned = angle_deg.unwrap_or(own);
+        let kept = self.gradient_box(turned);
+        if let HatchPattern::Gradient { angle_deg, frame, .. } = &mut self.pattern {
+            *angle_deg = turned;
+            *frame = kept;
+        }
     }
 
     /// Indexed local-space fill mesh with even-odd loop containment.
@@ -780,11 +802,12 @@ impl HatchModel {
                 p_min = p_min.min(p);
                 p_max = p_max.max(p);
             }
-            let mut k_lo = (p_min / step_perp).floor() as i64 - 1;
-            let mut k_hi = (p_max / step_perp).ceil() as i64 + 1;
-            if k_lo > k_hi {
-                std::mem::swap(&mut k_lo, &mut k_hi);
-            }
+            // A step against the perpendicular turns the two ends round; they
+            // are ordered before the range is widened, or it loses the
+            // outermost lines instead.
+            let (first, last) = (p_min / step_perp, p_max / step_perp);
+            let k_lo = first.min(last).floor() as i64 - 1;
+            let mut k_hi = first.max(last).ceil() as i64 + 1;
             // Cap the line COUNT (span), not the absolute index. A hatch far
             // from the pattern origin (0,0) — e.g. a fine-spaced fill at large
             // drawing coordinates — has large-magnitude k at both ends but a
@@ -1203,8 +1226,8 @@ struct EdgeQuery<'a> {
     generation: u32,
     candidates: Vec<u32>,
     cuts: Vec<f64>,
-    hits: Vec<[f64; 2]>,
-    unique: Vec<[f64; 2]>,
+    hits: Vec<(u32, [f64; 2])>,
+    unique: Vec<(u32, [f64; 2])>,
 }
 
 impl<'a> EdgeQuery<'a> {
@@ -1320,9 +1343,15 @@ impl<'a> EdgeQuery<'a> {
             }
         }
 
-        for direction in CAST_DIRECTIONS {
-            if let Some(inside) = self.cast_ray(point, direction, boundary, tolerance) {
-                return inside;
+        // Edges two touching areas share count once every direction has met
+        // one, as in the kernel.
+        for shared_edges in [false, true] {
+            for direction in CAST_DIRECTIONS {
+                if let Some(inside) =
+                    self.cast_ray(point, direction, boundary, tolerance, shared_edges)
+                {
+                    return inside;
+                }
             }
         }
         // Every direction was degenerate: the kernel declines to the safer
@@ -1344,6 +1373,7 @@ impl<'a> EdgeQuery<'a> {
         direction: [f64; 2],
         boundary: &[KernelCurve],
         tolerance: Tolerance,
+        shared_edges: bool,
     ) -> Option<bool> {
         let ray = KernelCurve::Ray(KernelRay {
             origin: point,
@@ -1392,7 +1422,7 @@ impl<'a> EdgeQuery<'a> {
                         degenerate = true;
                         return false;
                     }
-                    self.hits.push(crossing.point);
+                    self.hits.push((edge, crossing.point));
                 }
             }
             true
@@ -1406,15 +1436,14 @@ impl<'a> EdgeQuery<'a> {
         // it once is right, but it also means the ray grazed rather than
         // passed through, so the parity is not to be trusted either.
         self.unique.clear();
-        for hit in &self.hits {
-            if self
-                .unique
-                .iter()
-                .any(|kept| KernelVec2::from(*kept).distance(KernelVec2::from(*hit)) <= linear)
-            {
+        for (edge, hit) in &self.hits {
+            if self.unique.iter().any(|(kept_edge, kept)| {
+                (!shared_edges || kept_edge == edge)
+                    && KernelVec2::from(*kept).distance(KernelVec2::from(*hit)) <= linear
+            }) {
                 return None;
             }
-            self.unique.push(*hit);
+            self.unique.push((*edge, *hit));
         }
         Some(self.unique.len() % 2 == 1)
     }
@@ -1526,6 +1555,57 @@ mod tests {
         }
     }
 
+    /// The grid path keeps the lines of an area whose neighbours share its
+    /// edges on every side a ray leaves it, as the kernel does.
+    #[test]
+    fn grid_spans_cover_an_area_between_two_others() {
+        let rings: [&[[f64; 2]]; 3] = [
+            &[[0.0, 0.0], [60.0, 0.0], [60.0, 20.0], [0.0, 20.0]],
+            &[
+                [60.0, 20.0], [60.0, 33.0], [40.0, 33.0], [40.0, 28.0],
+                [30.0, 28.0], [30.0, 33.0], [0.0, 33.0], [0.0, 20.0],
+            ],
+            &[
+                [0.0, 33.0], [30.0, 33.0], [30.0, 38.0], [40.0, 38.0],
+                [40.0, 33.0], [60.0, 33.0], [60.0, 60.0], [0.0, 60.0],
+            ],
+        ];
+        let (sin, cos) = 32.0f64.to_radians().sin_cos();
+        // Each side in five, for enough edges to build the grid.
+        let mut points: Vec<[f64; 2]> = Vec::new();
+        for ring in rings {
+            points.push([f64::NAN, f64::NAN]);
+            for i in 0..ring.len() {
+                let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
+                for k in 0..5 {
+                    let t = k as f64 / 5.0;
+                    let (x, y) = (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t);
+                    points.push([x * cos - y * sin, x * sin + y * cos]);
+                }
+            }
+        }
+        let edges = edges_of(&points);
+        let boundary: Vec<KernelCurve> = edges
+            .iter()
+            .map(|(a, b)| KernelCurve::Line(KernelLine { start: *a, end: *b }))
+            .collect();
+        let index = EdgeIndex::build(&edges).expect("grid built");
+        let mut query = EdgeQuery::new(&index, edges.len());
+        let tolerance = Tolerance::new(CLIP_TOLERANCE_LINEAR);
+        // Lines along the areas' long sides, each 60 long inside them.
+        let direction = [cos, sin];
+        for step in 0..12 {
+            let y = 20.37 + step as f64 * 0.6;
+            let base = [-y * sin, y * cos];
+            let covered: f64 = query
+                .spans(&boundary, base, direction, tolerance)
+                .iter()
+                .map(|[start, end]| (end - start).abs())
+                .sum();
+            assert!((covered - 60.0).abs() < 1.0e-6, "line at {y}: {covered} of 60 covered");
+        }
+    }
+
     /// Colour mixes BricsCAD V26 plots for a 50×30 box at 0°, centred, read
     /// from its PDF (0 = first colour, 1 = second), at fractions of the box
     /// from its left and its bottom.
@@ -1613,5 +1693,59 @@ mod tests {
             hatch.gradient_box(0.0).is_none(),
             "no area across the angle"
         );
+    }
+
+    #[test]
+    fn the_line_fills_of_a_plot_style_run_every_way_they_name() {
+        // Style code → the directions of its lines, in degrees.
+        for (style, expected) in [
+            (65, &[0, 90][..]),
+            (66, &[0, 90]),
+            (67, &[45, 135]),
+            (68, &[0]),
+            (69, &[135]),
+            (70, &[45]),
+            (72, &[90]),
+        ] {
+            let model = HatchModel {
+                entity: None,
+                effective_layer: None,
+                pattern_origin: None,
+                render_instance: None,
+                world_origin: [0.0, 0.0],
+                boundary: std::sync::Arc::new(vec![
+                    [0.5, 0.5],
+                    [20.5, 0.5],
+                    [20.5, 20.5],
+                    [0.5, 20.5],
+                ]),
+                boundary_wcs: None,
+                fill_plane: None,
+                fill_plane_boundary: None,
+                boundary_exterior: None,
+                boundary_sources: None,
+                boundary_paths: None,
+                style: document::entities::HatchStyleType::Normal,
+                pattern: plot_style_fill_pattern(style).unwrap(),
+                name: "SOLID".into(),
+                color: [0.0, 0.0, 0.0, 1.0],
+                aci: 0,
+                line_weight_px: 1.0,
+                angle_offset: 0.0,
+                scale: 1.0,
+                draw_depth: 0.0,
+            };
+            let mut directions: Vec<i64> = model
+                .pattern_segments_for_plot()
+                .iter()
+                .map(|[a, b]| {
+                    let angle = (b[1] - a[1]).atan2(b[0] - a[0]).to_degrees();
+                    (angle.rem_euclid(180.0).round() as i64) % 180
+                })
+                .collect();
+            directions.sort_unstable();
+            directions.dedup();
+            assert_eq!(directions, expected, "fill style {style}");
+        }
     }
 }

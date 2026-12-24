@@ -16,7 +16,9 @@ pub use crate::entities::layout_sheet::rotated_margins;
 /// name with the orientation in the rotation code. `plot_style` names the
 /// plot style table to attach, or is empty.
 pub fn apply_default_page_setup(layout: &mut Layout, plot_style: &str) {
-    use document::objects::{PlotPaperUnits, PlotRotation, PlotType, ScaledType};
+    use document::objects::{
+        PlotPaperUnits, PlotRotation, PlotType, ScaledType, ShadePlotResolutionLevel,
+    };
     let a4 = crate::catalog::paper_catalog::default_paper();
     let (paper_width, paper_height) = a4.portrait_mm();
     layout.min_limits = (0.0, 0.0);
@@ -40,6 +42,8 @@ pub fn apply_default_page_setup(layout: &mut Layout, plot_style: &str) {
     layout.plot_style_sheet = plot_style.to_string();
     layout.paper_size = a4.canonical.to_string();
     layout.plot_printer_name = NO_DEVICE_STORED_NAME.to_string();
+    // A blank layout object says Draft, which plots shaded views at 150 dpi.
+    layout.shade_plot_resolution = ShadePlotResolutionLevel::Normal.to_code();
 }
 
 /// Handle of a document's `ACAD_PLOTSETTINGS` dictionary, located robustly.

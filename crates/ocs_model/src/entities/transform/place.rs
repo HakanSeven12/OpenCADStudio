@@ -11,12 +11,15 @@
 //! - The library sizes the letters and the box of a text, not its columns.
 //! - A multileader without a plane, which hangs its text from its landing, got
 //!   one.
+//! - Text out of a mirrored reference is mirrored too, or readable in the same
+//!   place, as MIRRTEXT says.
 
 use document::entities::hatch::{BoundaryEdge, CircularArcEdge, LineEdge, PolylineEdge};
 use document::entities::{Dimension, Hatch, Insert};
 use document::types::{Matrix3, Transform, Vector2, Vector3};
 use document::{Document, EntityType};
 
+use super::{capture_text_orient, faces_up, make_readable};
 use crate::entities::mtext::carry_columns;
 use crate::entities::multileader::Stood;
 
@@ -97,7 +100,20 @@ pub fn explode_insert(
         _ => None,
     });
     let (mut texts, mut leaders) = (texts.cycle(), leaders.cycle());
+    let mirrored = is_mirror(&transform);
+    let was: Vec<_> = entities
+        .iter()
+        .filter(|entity| mirrored && !document.header.mirror_text && text_normal(entity).is_some())
+        .map(|entity| capture_text_orient(entity, document))
+        .collect();
+    let mut was = was.iter().cycle();
     for piece in &mut pieces {
+        if let Some(normal) = text_normal(piece).filter(|_| mirrored) {
+            match was.next() {
+                Some(Some(was)) if faces_up(&normal) => make_readable(piece, was, true),
+                _ => mirror_glyphs(piece),
+            }
+        }
         match piece {
             EntityType::Dimension(dim) if dim.base().text_middle_point.x.is_nan() => {
                 dim.base_mut().text_middle_point = Vector3::ZERO;
@@ -116,6 +132,45 @@ pub fn explode_insert(
         }
     }
     pieces
+}
+
+/// The normal of a text, whose letters a mirrored block shows the other way.
+fn text_normal(entity: &EntityType) -> Option<Vector3> {
+    match entity {
+        EntityType::Text(text) => Some(text.normal),
+        EntityType::MText(text) => Some(text.normal),
+        EntityType::AttributeDefinition(tag) => Some(tag.normal),
+        _ => None,
+    }
+}
+
+/// Whether `transform` turns a right hand into a left one.
+fn is_mirror(transform: &Transform) -> bool {
+    let [x, y, z] = [Vector3::UNIT_X, Vector3::UNIT_Y, Vector3::UNIT_Z]
+        .map(|axis| transform.apply_rotation(axis));
+    x.cross(&y).dot(&z) < 0.0
+}
+
+/// The library's transform gives a mirrored text its new place and direction,
+/// and leaves its letters as they were. They stay as the block shows them.
+fn mirror_glyphs(piece: &mut EntityType) {
+    let half_turn = |angle: f64| (angle + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU);
+    match piece {
+        EntityType::Text(text) => {
+            text.rotation = half_turn(text.rotation);
+            text.generation_flags ^= 2;
+        }
+        EntityType::AttributeDefinition(tag) => {
+            tag.rotation = half_turn(tag.rotation);
+            tag.text_generation_flags ^= 2;
+            if let Some(text) = tag.embedded_mtext.as_deref_mut() {
+                text.normal = -text.normal;
+            }
+        }
+        // No flag for it: the normal says which side of the text is seen.
+        EntityType::MText(text) => text.normal = -text.normal,
+        _ => {}
+    }
 }
 
 /// Ready the boundary of `hatch` for the library's transform.
@@ -441,5 +496,157 @@ mod tests {
         let mut member = block[0].clone();
         place_entity(&mut member, &Transform::from_scale(0.5));
         assert_eq!(of(&member), (0.5, 5.0, 1.0, 2.0));
+    }
+
+    /// Where the points of the letters of a text land in the drawing.
+    fn letters(entity: &EntityType, document: &Document) -> Vec<Vector3> {
+        use crate::display::render_entity::RenderObject;
+        use crate::entities::traits::RenderConvertible;
+        let drawn = match entity {
+            EntityType::Text(text) => text.to_render(document),
+            EntityType::MText(text) => text.to_render(document),
+            other => panic!("{other:?}"),
+        };
+        let RenderObject::Text(runs) = drawn.unwrap().object else {
+            panic!("a text renders as text")
+        };
+        runs.iter()
+            .flat_map(|run| {
+                run.strokes.iter().flatten().chain(&run.fill_tris).map(|&[x, y]| {
+                    let (x, y) = (f64::from(x), f64::from(y));
+                    match &run.plane {
+                        Some(plane) => {
+                            let [x, y, z] = [0, 1, 2].map(|k| {
+                                plane.origin[k] + plane.x_axis[k] * x + plane.y_axis[k] * y
+                            });
+                            Vector3::new(x, y, z)
+                        }
+                        None => Vector3::new(run.origin[0] + x, run.origin[1] + y, 0.0),
+                    }
+                })
+            })
+            .collect()
+    }
+
+    fn assert_close(got: &[Vector3], want: &[Vector3], what: &str) {
+        assert_eq!(got.len(), want.len(), "{what}");
+        assert!(got.len() > 10, "{what}: nothing drawn");
+        for (got, want) in got.iter().zip(want) {
+            assert!((*got - *want).length() < 1e-3, "{what}: {got:?}, want {want:?}");
+        }
+    }
+
+    /// With MIRRTEXT on the letters of an exploded text lie where the block
+    /// showed them, in a mirrored reference too. A paragraph text explodes once
+    /// more.
+    #[test]
+    fn text_of_a_mirrored_block_stays_mirrored() {
+        use document::entities::{MText, Text};
+        let mut document = Document::new();
+        document.header.mirror_text = true;
+        let mut line = Text::with_value("Lamp F", Vector3::new(3.0, 2.0, 0.0));
+        (line.height, line.rotation) = (2.5, 0.3);
+        let mut lines = MText::with_value("Lamp F\\PRow 7", Vector3::new(4.0, 9.0, 0.0));
+        (lines.height, lines.rotation) = (2.5, 0.3);
+        let texts = [EntityType::Text(line), EntityType::MText(Box::new(lines))];
+        for (sx, sy, turn) in [(1.0, 1.0, 0.5), (-1.0, 1.0, 0.0), (1.0, -1.0, 0.0), (-2.0, 2.0, 0.5)] {
+            let mut insert = Insert::new("LAMP", Vector3::new(20.0, 5.0, 0.0));
+            insert.set_x_scale(sx);
+            insert.set_y_scale(sy);
+            insert.set_z_scale(sx.abs());
+            insert.rotation = turn;
+            let transform = insert.get_transform();
+            let pieces = explode_insert(&document, &insert, texts.to_vec());
+            assert_eq!(pieces.len(), 2);
+            for (piece, text) in pieces.iter().zip(&texts) {
+                let want: Vec<_> =
+                    letters(text, &document).into_iter().map(|p| transform.apply(p)).collect();
+                let what = format!("{sx} {sy} {turn} {}", piece.as_entity().entity_type());
+                assert_close(&letters(piece, &document), &want, &what);
+                if let EntityType::MText(text) = piece {
+                    let again: Vec<_> = crate::entities::mtext::explode_mtext(text, &document)
+                        .iter()
+                        .flat_map(|line| letters(line, &document))
+                        .collect();
+                    assert_close(&again, &want, &format!("{what}, exploded again"));
+                }
+            }
+        }
+    }
+
+    /// The left, bottom, right and top of the letters of a text, along it.
+    fn box_along(entity: &EntityType, document: &Document, angle: f64) -> [f64; 4] {
+        let (sin, cos) = angle.sin_cos();
+        let empty = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+        letters(entity, document).iter().fold(empty, |b, p| {
+            let (x, y) = (p.x * cos + p.y * sin, p.y * cos - p.x * sin);
+            [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)]
+        })
+    }
+
+    /// With MIRRTEXT off, as in a new drawing, the text of a mirrored block is
+    /// one to read, in the box where the block showed it (measured).
+    #[test]
+    fn text_of_a_mirrored_block_can_be_read() {
+        use document::entities::mtext::AttachmentPoint as AP;
+        use document::entities::{MText, Text};
+        let document = Document::new();
+        let mut line = Text::with_value("Lamp F", Vector3::new(3.0, 2.0, 0.0));
+        (line.height, line.rotation) = (2.5, 0.3);
+        let mut centred = line.clone();
+        centred.horizontal_alignment = document::entities::TextHorizontalAlignment::Center;
+        centred.alignment_point = Some(Vector3::new(8.0, 2.0, 0.0));
+        let mut lines = MText::with_value("Lamp F\\PRow 7", Vector3::new(4.0, 9.0, 0.0));
+        (lines.height, lines.rotation) = (2.5, 0.3);
+        let texts = [
+            EntityType::Text(line),
+            EntityType::Text(centred),
+            EntityType::MText(Box::new(lines)),
+        ];
+        for (sx, sy, turn, angle, at, corner) in [
+            (-1.0, 1.0, 0.0, -0.3, (16.0, 14.0), AP::TopRight),
+            (1.0, -1.0, 0.0, -0.3, (24.0, -4.0), AP::BottomLeft),
+            (-2.0, 2.0, 0.5, 0.2, (4.34968, 16.96108), AP::TopRight),
+        ] {
+            let mut insert = Insert::new("LAMP", Vector3::new(20.0, 5.0, 0.0));
+            insert.set_x_scale(sx);
+            insert.set_y_scale(sy);
+            insert.set_z_scale(f64::abs(sx));
+            insert.rotation = turn;
+            let transform = insert.get_transform();
+            let pieces = explode_insert(&document, &insert, texts.to_vec());
+            for (piece, text) in pieces.iter().zip(&texts) {
+                let what = format!("{sx} {sy} {turn} {}", piece.as_entity().entity_type());
+                let (rotation, normal) = match piece {
+                    EntityType::Text(text) => {
+                        assert_eq!(text.generation_flags, 0, "{what}");
+                        (text.rotation, text.normal)
+                    }
+                    EntityType::MText(text) => {
+                        let off = (text.insertion_point.x - at.0).hypot(text.insertion_point.y - at.1);
+                        assert!(off < 1e-4, "{what}: {:?}", text.insertion_point);
+                        assert_eq!(text.attachment_point, corner, "{what}");
+                        (text.rotation, text.normal)
+                    }
+                    other => panic!("{other:?}"),
+                };
+                assert_eq!(normal, Vector3::UNIT_Z, "{what}");
+                assert!((rotation - angle).sin().abs() < 1e-9 && (rotation - angle).cos() > 0.0, "{what}: {rotation}");
+                // The box of the letters, not the letters, is the one of the block.
+                let got = box_along(piece, &document, angle);
+                let (sin, cos) = angle.sin_cos();
+                let shown = letters(text, &document).into_iter().map(|p| transform.apply(p));
+                let want = shown.fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, p| {
+                    let (x, y) = (p.x * cos + p.y * sin, p.y * cos - p.x * sin);
+                    [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)]
+                });
+                let height = 2.5 * f64::abs(sx);
+                if matches!(piece, EntityType::Text(_)) {
+                    for (got, want) in got.iter().zip(want) {
+                        assert!((got - want).abs() < 0.02 * height, "{what}: {got}, want {want}");
+                    }
+                }
+            }
+        }
     }
 }

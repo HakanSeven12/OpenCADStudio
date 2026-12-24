@@ -10851,6 +10851,64 @@ fn op_invoke_entity_update_no_op_writes_open_no_undo_step() {
     assert_eq!(app.tabs[0].history.undo_stack.len(), undo_before + 3);
 }
 
+#[test]
+fn undo_group_control_stays_with_the_opening_plugin() {
+    use ocs_plugin_api::host::HostApi as _;
+    use ocs_plugin_api::ipc::protocol::{PluginRequest as Request, PluginResponse as Reply};
+    use ocs_plugin_api::ipc::server::handle_plugin_request;
+
+    for joining in [false, true] {
+        let mut app = OpenCADStudio::new_for_test();
+        app.tabs[0].is_start = false;
+        let line = |x| EntityType::Line(Line::from_coords(x, 0., 0., x + 1., 0., 0.));
+        let original = {
+            let mut host = HostSession::new(&mut app, 0);
+            host.push_undo("Draw");
+            host.add_entity(line(0.))
+        };
+        app.finish_pending_history(0);
+        let _ = app.tabs[0].take_document_boundary(None, false);
+        let version = app.tabs[0].scene.epochs.geometry_epoch;
+        let mut host = HostSession::new(&mut app, 0);
+        let tab_id = host.tab_id();
+        let begin = || Request::BeginUndoGroup { label: "edit".into() };
+        let join = || Request::BeginUndoGroupJoining { label: "repair".into(), tab_id, version };
+        let send = |host: &mut HostSession<'_>, caller, request| {
+            handle_plugin_request(host, caller, request, &mut |_| {}, true)
+        };
+
+        let opening = if joining { join() } else { begin() };
+        assert!(matches!(send(&mut host, "A", opening), Reply::Ok));
+        let identity = host.op_open_group_identity().unwrap();
+        let added = host.add_entity(line(2.));
+        for request in [begin(), join(), Request::EndUndoGroup] {
+            assert!(matches!(send(&mut host, "B", request), Reply::Error(_)));
+            assert_eq!(host.op_open_group_identity(), Some(identity));
+            assert!(crate::plugin::writes::op_group_owned_by("A", &host));
+        }
+        host.close_plugin_undo_groups("B");
+        assert!(host.undo_group_open());
+        assert!(matches!(send(&mut host, "A", Request::EndUndoGroup), Reply::Ok));
+        assert!(!host.undo_group_open());
+        drop(host);
+
+        // A rejected begin must not clear the original follow-up's join target.
+        app.undo_steps(1);
+        let doc = &app.tabs[0].scene.session.document;
+        assert!(doc.get_entity(added).is_none());
+        assert_eq!(doc.get_entity(original).is_none(), joining);
+
+        // A dead plugin's group still lands as one step through the host cleanup hook.
+        let mut host = HostSession::new(&mut app, 0);
+        assert!(matches!(send(&mut host, "B", begin()), Reply::Ok));
+        let before = host.undo_stack_len();
+        host.add_entity(line(4.));
+        host.close_plugin_undo_groups("B");
+        assert!(!host.undo_group_open());
+        assert_eq!(host.undo_stack_len(), before + 1);
+    }
+}
+
 /// S05c: teardown of an open undo group, through the host's own hooks.
 /// (a) a group left open is closed when the plugin's command is cancelled:
 /// the step lands and a later write of another plugin is not refused for an

@@ -243,6 +243,12 @@ impl OpenCADStudio {
             }
             CommandLineMsg::Claim => {
                 self.command_line.claimed = true;
+                self.command_line.claim_used = false;
+                // Between commands the field takes the click itself, and the
+                // caret goes where it was clicked.
+                if self.tabs[self.active_tab].active_cmd.is_none() {
+                    return Task::none();
+                }
                 self.focus_cmd_input()
             }
             CommandLineMsg::ToolsToggle => {

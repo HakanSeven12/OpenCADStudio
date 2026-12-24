@@ -34,6 +34,7 @@ fn gradient() -> HatchModel {
             kind: GradientKind::Linear,
             invert: false,
             shift: 0.0,
+            frame: None,
         },
         name: "LINEAR".into(),
         ..solid()

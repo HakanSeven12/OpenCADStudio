@@ -654,20 +654,21 @@ impl Scene {
             frozen.as_ref(),
             self.session.paper_annotation_scale_handle(),
             self.annotation_all_visible(),
-            false,
+            None,
         ))
     }
 
     /// Plot-only hatch set for a specific block. Paper PDF generation uses this
     /// for the model block behind each floating viewport; unlike
     /// `paper_canvas_hatches`, it must not include the active paper block.
+    /// The fills take the layer overrides of `viewport`, as its lines do.
     pub(super) fn plot_hatches_for_block(
         &self,
         block: Handle,
         frozen: Option<&rustc_hash::FxHashSet<Handle>>,
         annotation_scale_handle: Option<Handle>,
         all_visible: bool,
-        include_solids: bool,
+        viewport: Option<Handle>,
     ) -> Vec<HatchModel> {
         // The walked space hides its outside-set layers in sheet fills too;
         // foreign blocks / plot passes resolve to `None` and stay complete.
@@ -700,7 +701,8 @@ impl Scene {
                 annotation_scale_handle,
             );
             let entity = contextual.as_ref();
-            if !include_solids && matches!(entity, EntityType::Solid(_)) {
+            // A SOLID is filled by its wire.
+            if matches!(entity, EntityType::Solid(_)) {
                 continue;
             }
             let common = entity.common();
@@ -738,7 +740,7 @@ impl Scene {
             // Resolve against the sheet, like the block-child fills below, not
             // the screen: in Model the screen is dark, so colour 7 / ByBlock
             // fills stayed white and vanished on the white page.
-            let mut style = view::render::render_style_for(&self.session.document, entity);
+            let mut style = view::render::render_style_for_viewport(&self.session.document, entity, viewport);
             style.0 = view::render::adapt_to_bg(style.0, self.view_state.paper_bg_color);
             if matches!(
                 hatch.pattern,
@@ -754,7 +756,7 @@ impl Scene {
             if let EntityType::Hatch(dxf) = entity {
                 // The background fill plots under the pattern, as on screen.
                 let fill_style = (style.0, style.4);
-                if let Some(mut backdrop) = self.hatch_backdrop(dxf, &hatch, fill_style, None) {
+                if let Some(mut backdrop) = self.hatch_backdrop(dxf, &hatch, fill_style, viewport) {
                     backdrop.color = view::render::adapt_to_bg(backdrop.color, self.view_state.paper_bg_color);
                     backdrop.name = hatch.name.clone();
                     backdrop.entity = Some(handle);
@@ -775,7 +777,7 @@ impl Scene {
             frozen,
             annotation_scale_handle,
             all_visible,
-            None,
+            viewport,
         ));
         models
     }

@@ -286,7 +286,9 @@ impl CadCommand for AttachCommand {
             "pdf" => CmdResult::Dispatch(format!("-PDFATTACH {value}")),
             "dwf" | "dwfx" => CmdResult::Dispatch(format!("-DWFATTACH {value}")),
             "dgn" => CmdResult::Dispatch(format!("-DGNATTACH {value}")),
-            "rcp" | "rcs" => CmdResult::Dispatch(format!("-POINTCLOUDATTACH {value}")),
+            e if crate::modules::insert::xattach::POINT_CLOUD_EXTENSIONS.contains(&e) => {
+                CmdResult::Dispatch(format!("-POINTCLOUDATTACH {value}"))
+            }
             // Images have no dialog after the file: ATTACH places them.
             e if crate::modules::insert::xattach::IMAGE_EXTENSIONS.contains(&e) => {
                 CmdResult::Dispatch(format!("ATTACH {value}"))

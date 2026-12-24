@@ -153,6 +153,326 @@ fn app_with_zulu_alpha() -> OpenCADStudio {
     app
 }
 
+fn select_line_on(app: &mut OpenCADStudio, layer: &str, y: f64) -> document::Handle {
+    use document::types::Vector3;
+    let mut line = document::entities::Line::from_points(
+        Vector3::new(0.0, y, 0.0),
+        Vector3::new(10.0, y, 0.0),
+    );
+    line.common.layer = layer.into();
+    let scene = &mut app.tabs[app.active_tab].scene;
+    let handle = scene.add_entity(document::EntityType::Line(line));
+    scene.select_entity(handle, false);
+    handle
+}
+
+// Cross the async pick-index threshold. Only the line on ZULU runs
+// through the centre of the fitted view.
+fn layer_rollover_fixture() -> (OpenCADStudio, document::Handle) {
+    use document::{entities::Line, types::Vector3, EntityType};
+
+    let mut app = app_with_zulu_alpha();
+    let i = app.active_tab;
+    app.theme.model_space.selection_preview = 1;
+    app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
+    for n in 0..2_500 {
+        let offset = 10.0 + n as f64 * 0.01;
+        for y in [-offset, offset] {
+            app.tabs[i]
+                .scene
+                .add_entity(EntityType::Line(Line::from_points(
+                    Vector3::new(0.0, y, 0.0),
+                    Vector3::new(10.0, y, 0.0),
+                )));
+        }
+    }
+    let handle = select_line_on(&mut app, "ZULU", 0.0);
+    app.tabs[i].scene.session.deselect_all();
+    let _ = app.run_command_line("ZOOM EXTENTS");
+    app.pointer_pulses.hover_dwell = Some(crate::app::HoverDwell {
+        last_move_at: iced::time::Instant::now() - std::time::Duration::from_secs(2),
+        point: iced::Point::new(400.0, 300.0),
+        tile_size: (800.0, 600.0),
+        tab: i,
+        camera_generation: app.tabs[i].scene.epochs.camera_generation,
+    });
+    (app, handle)
+}
+
+#[test]
+fn layer_rollover_waits_for_the_index_without_polling_and_resumes_without_a_move() {
+    let (mut app, handle) = layer_rollover_fixture();
+    let i = app.active_tab;
+    assert!(app.hover_dwell_needs_frame());
+    let task = app.on_hover_dwell_tick();
+    assert!(app.interaction_index.active_interaction_index.is_some());
+    assert!(!app.hover_dwell_needs_frame());
+    let _ = app.update(OpenCADStudio::first_task_message(task));
+    assert!(app.hover_dwell_needs_frame());
+    let _ = app.on_hover_dwell_tick();
+    assert_eq!(app.tabs[i].scene.highlights.hover_highlight, Some(handle));
+    assert!(!app.hover_dwell_needs_frame());
+}
+
+#[test]
+fn layer_hide_during_index_build_retries_the_pick_on_visible_geometry() {
+    let (mut app, _) = layer_rollover_fixture();
+    let i = app.active_tab;
+    let ready = OpenCADStudio::first_task_message(app.on_hover_dwell_tick());
+    let _ = app.update(Message::Layer(LayerMsg::ToggleVisible("ZULU".into())));
+    assert!(!app.hover_dwell_needs_frame());
+    let _ = app.update(ready);
+    assert!(app.hover_dwell_needs_frame());
+    let retry = app.on_hover_dwell_tick();
+    if app.interaction_index.active_interaction_index.is_some() {
+        let _ = app.update(OpenCADStudio::first_task_message(retry));
+        let _ = app.on_hover_dwell_tick();
+    }
+    assert!(app.tabs[i].scene.highlights.hover_highlight.is_none());
+    assert!(app.pointer_pulses.hover_dwell.is_none());
+}
+
+#[test]
+fn layer_rollover_retries_when_the_worker_returns_no_index() {
+    use crate::ui::messages::BackgroundMsg;
+
+    let (mut app, handle) = layer_rollover_fixture();
+    let mut ready = OpenCADStudio::first_task_message(app.on_hover_dwell_tick());
+    let Message::Background(BackgroundMsg::InteractionIndexReady { index, .. }) = &mut ready else {
+        panic!("expected an interaction index result");
+    };
+    *index = None;
+    let _ = app.update(ready);
+    assert!(app.hover_dwell_needs_frame());
+    let retry = app.on_hover_dwell_tick();
+    assert!(!app.hover_dwell_needs_frame());
+    let _ = app.update(OpenCADStudio::first_task_message(retry));
+    let _ = app.on_hover_dwell_tick();
+    assert_eq!(
+        app.tabs[app.active_tab].scene.highlights.hover_highlight,
+        Some(handle)
+    );
+}
+
+#[test]
+fn layer_rollover_wait_does_not_suppress_commands_layouts_or_new_input() {
+    use crate::modules::draw::select::SelectObjectsCommand;
+
+    let (mut app, _) = layer_rollover_fixture();
+    let i = app.active_tab;
+    let ready = OpenCADStudio::first_task_message(app.on_hover_dwell_tick());
+    assert!(!app.hover_dwell_needs_frame());
+    app.tabs[i].active_cmd = Some(Box::new(SelectObjectsCommand::new("LAYOFF")));
+    assert!(app.hover_dwell_needs_frame());
+    app.tabs[i].active_cmd = None;
+    app.tabs[i].scene.session.current_layout = "Layout1".into();
+    assert!(app.hover_dwell_needs_frame());
+    app.tabs[i].scene.session.current_layout = "Model".into();
+    assert!(!app.hover_dwell_needs_frame());
+    app.pointer_pulses
+        .hover_dwell
+        .as_mut()
+        .unwrap()
+        .camera_generation ^= 1;
+    assert!(app.hover_dwell_needs_frame());
+    app.pointer_pulses
+        .hover_dwell
+        .as_mut()
+        .unwrap()
+        .camera_generation ^= 1;
+    app.pointer_pulses
+        .hover_dwell
+        .as_mut()
+        .unwrap()
+        .last_move_at = iced::time::Instant::now();
+    assert!(app.hover_dwell_needs_frame());
+    app.pointer_pulses.hover_dwell = None;
+    let _ = app.update(ready);
+    assert!(!app.hover_dwell_needs_frame());
+    assert!(app.tabs[i].scene.highlights.hover_highlight.is_none());
+}
+
+// Run in a separate process because the low-memory option is set once at startup.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+#[ignore = "requires an isolated low-memory GUI configuration"]
+fn regional_layer_pick_retargets_one_worker_and_releases_a_skipped_frame() {
+    use crate::ui::messages::BackgroundMsg;
+    crate::config::GUI_CONFIG
+        .set(crate::config::GuiConfig {
+            read_only: true,
+            low_memory: true,
+            ..Default::default()
+        })
+        .unwrap();
+
+    let (mut app, handle) = layer_rollover_fixture();
+    let i = app.active_tab;
+    let toggle = |app: &mut OpenCADStudio| {
+        app.update(Message::Layer(LayerMsg::ToggleVisible("ZULU".into())))
+    };
+    let task = app.on_hover_dwell_tick();
+    let initial = app.interaction_index.active_interaction_index.unwrap();
+    assert!(app.tabs[i].scene.has_regional_pick_source());
+    let _ = toggle(&mut app);
+    let _ = toggle(&mut app);
+    assert_eq!(
+        app.interaction_index.active_interaction_index,
+        Some(initial)
+    );
+    assert!(!app.hover_dwell_needs_frame());
+
+    // Send the frame's weak reference just as the live renderer does.
+    let tab = &app.tabs[i];
+    let epoch = tab.scene.epochs.geometry_epoch;
+    let latest = tab.scene.hit_test_wires().wires;
+    let (send, receive) = iced::futures::channel::oneshot::channel();
+    app.reserve_layer_pick()
+        .unwrap()
+        .send((epoch, receive))
+        .unwrap();
+    send.send(std::sync::Arc::downgrade(&latest)).unwrap();
+    let ready = OpenCADStudio::first_task_message(task);
+    assert!(matches!(&ready,
+        Message::Background(BackgroundMsg::InteractionIndexReady {
+            epoch: built, source, index: Some(_), ..
+        }) if *built == epoch && *source == std::sync::Arc::as_ptr(&latest) as usize
+    ));
+    let _ = app.update(ready);
+    assert!(app.hover_dwell_needs_frame());
+
+    // Change the layer again after completion but before the next pick.
+    // Dropping the frame (window hidden) must let the pick retry.
+    // A client must be able to observe the edit immediately, even when
+    // the window has not provided the new region to the worker yet.
+    let (response, skipped) = app.control_request(serde_json::json!({
+        "protocol": 1, "op": "action", "name": "layer_visible", "layer": "ZULU",
+        "request_id": "hide-after-pick", "document_id": app.tabs[i].id,
+        "revision": app.tabs[i].edit_revision
+    }));
+    assert_eq!(response["status"], "completed", "{response}");
+    assert!(
+        app.tabs[i]
+            .scene
+            .session
+            .document
+            .layers
+            .get("ZULU")
+            .unwrap()
+            .flags
+            .off
+    );
+    assert!(!app.hover_dwell_needs_frame());
+    drop(app.tabs[i].scene.request_layer_pick_source());
+    let _ = app.update(OpenCADStudio::first_task_message(skipped));
+    assert!(app.hover_dwell_needs_frame());
+    assert!(app.interaction_index.active_interaction_index.is_none());
+    let retry = app.on_hover_dwell_tick();
+    let _ = app.update(OpenCADStudio::first_task_message(retry));
+    let _ = app.on_hover_dwell_tick();
+    assert_ne!(app.tabs[i].scene.highlights.hover_highlight, Some(handle));
+    assert!(!app.hover_dwell_needs_frame());
+}
+
+#[test]
+fn layer_hide_removes_grips_and_their_menu_without_reselecting_on_show() {
+    let mut app = app_with_zulu_alpha();
+    let i = app.active_tab;
+    let handle = select_line_on(&mut app, "ZULU", 1.0);
+    app.refresh_selected_grips();
+    let grip_id = app.tabs[i].selected_grips[0].id;
+    app.tabs[i].hot_grips.insert((handle, grip_id));
+    app.grip_edit.grip_hover = Some(crate::app::GripHover {
+        document: app.tabs[i].id,
+        handle,
+        grip_id,
+        screen: iced::Point::ORIGIN,
+        started: iced::time::Instant::now(),
+    });
+    app.grip_edit.grip_popup = Some(crate::app::GripPopup {
+        handle,
+        grip_id,
+        anchor: iced::Point::ORIGIN,
+        items: Vec::new(),
+        selected: 0,
+        pinned: true,
+    });
+    for off in [true, false] {
+        let _ = app.update(Message::Layer(LayerMsg::ToggleVisible("ZULU".into())));
+        let tab = &app.tabs[i];
+        assert_eq!(
+            tab.scene
+                .session
+                .document
+                .layers
+                .get("ZULU")
+                .unwrap()
+                .flags
+                .off,
+            off
+        );
+        assert!(tab.scene.session.selection_set.selected.is_empty());
+        assert!(tab.selected_handle.is_none());
+        assert!(tab.selected_grips.is_empty());
+        assert!(tab.selected_grip_handles.is_empty());
+        assert!(tab.hot_grips.is_empty());
+        assert!(app.grip_edit.grip_hover.is_none());
+        assert!(app.grip_edit.grip_popup.is_none());
+    }
+}
+
+#[test]
+fn layer_freeze_keeps_visible_grips_and_undo_redo_restore_the_correct_owners() {
+    let mut app = app_with_zulu_alpha();
+    let i = app.active_tab;
+    let hidden = select_line_on(&mut app, "ZULU", 1.0);
+    let kept = select_line_on(&mut app, "ALPHA", 2.0);
+    app.refresh_selected_grips();
+    assert!(app.tabs[i].selected_grip_handles.contains(&hidden));
+    assert!(app.tabs[i].selected_grip_handles.contains(&kept));
+    let _ = app.update(Message::Layer(LayerMsg::ToggleFreeze("ZULU".into())));
+    let check = |app: &OpenCADStudio| {
+        let tab = &app.tabs[i];
+        assert_eq!(tab.selected_handle, Some(kept));
+        assert!(!tab.selected_grips.is_empty());
+        assert_eq!(tab.selected_grips.len(), tab.selected_grip_handles.len());
+        assert!(tab.selected_grip_handles.iter().all(|&h| h == kept));
+    };
+    check(&app);
+    app.undo_active_tab();
+    assert!(app.tabs[i].selected_grip_handles.contains(&hidden));
+    assert!(app.tabs[i].selected_grip_handles.contains(&kept));
+    app.redo_active_tab();
+    check(&app);
+}
+
+#[test]
+fn layer_hide_recomputes_grips_when_selection_drops_below_the_limit() {
+    let mut app = app_with_zulu_alpha();
+    let i = app.active_tab;
+    app.prefs.grip_object_limit = 1;
+    select_line_on(&mut app, "ZULU", 1.0);
+    let kept = select_line_on(&mut app, "ALPHA", 2.0);
+    app.refresh_selected_grips();
+    assert!(app.tabs[i].selected_grips.is_empty());
+    let _ = app.update(Message::Layer(LayerMsg::ToggleVisible("ZULU".into())));
+    assert_eq!(app.tabs[i].selected_handle, Some(kept));
+    assert!(app.tabs[i].selected_grip_handles.contains(&kept));
+}
+
+#[test]
+fn unrelated_layer_toggle_keeps_the_existing_grip_buffer() {
+    let mut app = app_with_zulu_alpha();
+    let i = app.active_tab;
+    let kept = select_line_on(&mut app, "ALPHA", 2.0);
+    app.refresh_selected_grips();
+    assert!(app.tabs[i].selected_grip_handles.contains(&kept));
+    let grips = app.tabs[i].selected_grips.as_ptr();
+    let _ = app.update(Message::Layer(LayerMsg::ToggleVisible("ZULU".into())));
+    assert_eq!(app.tabs[i].selected_grips.as_ptr(), grips);
+    assert_eq!(app.tabs[i].selected_handle, Some(kept));
+}
+
 #[test]
 fn layer_toggle_visible_targets_layer_by_name_after_resort() {
     let mut app = app_with_zulu_alpha();

@@ -15,7 +15,7 @@ A reference shows another file inside your drawing without copying its content. 
 | PDF | `PDFATTACH` | One page of a PDF file. |
 | DWF | `DWFATTACH` | DWF and DWFx. |
 | DGN | `DGNATTACH` | DGN. |
-| Point cloud | `POINTCLOUDATTACH` | Point cloud projects and scans (`.rcp`, `.rcs`). |
+| Point cloud | `POINTCLOUDATTACH` | Point cloud projects and scans (`.rcp`, `.rcs`) and LAS files (`.las`). |
 
 When attaching you set the insertion point, scale and rotation (or choose to give them on screen) and the **path type**: full, relative to the drawing, or no path.
 

@@ -51,6 +51,7 @@ fn fill_pattern(value: GraphicAttribute) -> Option<(String, HatchPattern)> {
                 kind: GradientKind::Linear,
                 invert: false,
                 shift: 0.0,
+                frame: None,
             },
         )),
         GraphicAttribute::None | GraphicAttribute::Varies => None,

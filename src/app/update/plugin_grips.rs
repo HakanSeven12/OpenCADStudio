@@ -738,6 +738,7 @@ impl OpenCADStudio {
     /// nothing else"). Liveness is the same visibility the render/hit paths
     /// apply (loaded, alive, not disabled).
     pub(in crate::app) fn reap_plugin_grips(&mut self) {
+        let mut bared = Vec::new();
         let (dying_drag, dead_hover) = {
             let visible = grip_points::visibility(&self.plugin_ui.disabled_plugins);
             // API v15: the quad panel store reaps with the same liveness — a
@@ -776,6 +777,14 @@ impl OpenCADStudio {
                     changed |= store.sweep_deadline(std::time::Instant::now());
                     changed
                 };
+                // API v89: what a dead plugin showed with objects goes too.
+                let bare = self.tabs[i]
+                    .scene
+                    .session
+                    .visibility
+                    .attached_graphics
+                    .retain_alive(|plugin| visible(plugin));
+                bared.push((i, bare));
                 if overlays_changed {
                     let wires = self.tabs[i].plugin_overlays.wires();
                     self.tabs[i].scene.set_plugin_overlay_wires(wires);
@@ -810,6 +819,9 @@ impl OpenCADStudio {
                 .is_some_and(|hover| !visible(&hover.plugin));
             (dying_drag, dead_hover)
         };
+        for (tab, owners) in bared {
+            self.redraw_attached_graphics(tab, &owners);
+        }
         if dying_drag {
             let _ = self.cancel_plugin_grip_drag();
         }
@@ -821,6 +833,32 @@ impl OpenCADStudio {
         let disabled = self.plugin_ui.disabled_plugins.clone();
         let visible = grip_points::visibility(&disabled);
         self.rearm_struck_plugin_grips(&visible);
+    }
+
+    /// Draws objects again whose attached graphics changed. Nothing of the
+    /// drawing did, so the plugins, already told of its present state, are not
+    /// told of a change: that would have them publish their graphics again.
+    pub(in crate::app) fn redraw_attached_graphics(
+        &mut self,
+        tab: usize,
+        owners: &[document::Handle],
+    ) {
+        let changes: Vec<_> = owners
+            .iter()
+            .filter(|owner| {
+                self.tabs[tab].scene.session.document.get_entity(**owner).is_some()
+            })
+            .map(|owner| (*owner, crate::scene::ChangeKind::Modified))
+            .collect();
+        if changes.is_empty() {
+            return;
+        }
+        let state = |app: &Self| (app.tabs[tab].id, app.tabs[tab].scene.epochs.geometry_epoch);
+        let told = self.plugin_ui.last_plugin_document == Some(state(self));
+        self.tabs[tab].scene.bump_entities_after_parametric_solve(&changes);
+        if told {
+            self.plugin_ui.last_plugin_document = Some(state(self));
+        }
     }
 
     /// The strike-teardown re-arm: a plugin whose connection the watchdog

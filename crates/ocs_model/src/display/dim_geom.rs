@@ -401,6 +401,48 @@ pub fn append_arrow(g: &mut DimGeom, tip: Vec3, dir: Vec3, arrow: &ArrowKind) {
     }
 }
 
+/// Splits an arrowhead's strokes into the ones that only frame its fill (or,
+/// for a wide tick, run down the middle of it) and the others. The first draw
+/// at no lineweight: a filled arrowhead keeps its size and its sharp tip
+/// however heavy the line it ends. EXPLODE takes them together: it leaves out
+/// the ones the fill covers itself.
+pub fn split_fill_edges(
+    lines: &[[f32; 3]],
+    fill: &[[f32; 3]],
+) -> (Vec<[f32; 3]>, Vec<[f32; 3]>) {
+    if keeps_lines_to_tip() {
+        return (Vec::new(), lines.to_vec());
+    }
+    let same = |a: Vec3, b: Vec3| (a - b).abs().max_element() <= 1e-5 * (1.0 + a.abs().max_element());
+    let on_fill = |a: Vec3, b: Vec3| {
+        fill.chunks_exact(3).any(|t| {
+            let t = [t[0], t[1], t[2]].map(Vec3::from_array);
+            let corner = |p: Vec3| t.iter().any(|q| same(*q, p));
+            corner(a) && corner(b)
+        })
+    };
+    let edge_middle = |p: Vec3| {
+        fill.chunks_exact(3).any(|t| {
+            let t = [t[0], t[1], t[2]].map(Vec3::from_array);
+            (0..3).any(|i| same((t[i] + t[(i + 1) % 3]) * 0.5, p))
+        })
+    };
+    let (mut edges, mut others) = (Vec::new(), Vec::new());
+    for run in lines.split(|p| p[0].is_nan()).filter(|run| !run.is_empty()) {
+        let framed = run.len() > 1
+            && run.windows(2).all(|pair| {
+                let (a, b) = (Vec3::from_array(pair[0]), Vec3::from_array(pair[1]));
+                on_fill(a, b) || (edge_middle(a) && edge_middle(b))
+            });
+        let out = if framed { &mut edges } else { &mut others };
+        if !out.is_empty() {
+            out.push([f32::NAN; 3]);
+        }
+        out.extend_from_slice(run);
+    }
+    (edges, others)
+}
+
 pub fn push_tri(out: &mut Vec<[f32; 3]>, a: Vec3, b: Vec3, c: Vec3) {
     out.push([a.x, a.y, a.z]);
     out.push([b.x, b.y, b.z]);
@@ -535,6 +577,30 @@ impl DimGeom {
             arrow_bases: Vec::new(),
             origin: document::types::Vector3::ZERO,
         }
+    }
+}
+
+#[cfg(test)]
+mod fill_edge_tests {
+    use super::*;
+
+    fn split(arrow: &ArrowKind) -> (usize, usize) {
+        let mut g = DimGeom::new();
+        append_arrow(&mut g, Vec3::new(700.0, 300.0, 0.0), Vec3::new(0.8, 0.6, 0.0), arrow);
+        let (edges, others) = split_fill_edges(&g.dim_lines, &g.arrow_fill);
+        (edges.len(), others.len())
+    }
+
+    #[test]
+    fn only_the_frame_of_a_fill_is_split_off() {
+        let triangle = |filled| ArrowKind::Triangle { size: 2.5, filled, size_mul: 1.0 };
+        assert_eq!(split(&triangle(true)), (8, 0));
+        assert_eq!(split(&triangle(false)), (0, 8));
+        assert_eq!(split(&ArrowKind::Dot { size: 2.5, filled: true }).1, 0);
+        assert_eq!(split(&ArrowKind::Box_ { size: 2.5, filled: true }).1, 0);
+        assert_eq!(split(&ArrowKind::Tick { size: 2.5, width: 0.4 }), (2, 0));
+        assert_eq!(split(&ArrowKind::Tick { size: 2.5, width: 0.0 }), (0, 2));
+        assert_eq!(with_lines_to_tip(|| split(&triangle(true))), (0, 8));
     }
 }
 

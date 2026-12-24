@@ -42,6 +42,8 @@ impl Scene {
         changes: Vec<(Handle, ChangeKind)>,
         full: bool,
     ) {
+        // Only a direct reversal of a layer hide can use its visible blocks.
+        self.caches.model_layer_restore.borrow_mut().take();
         let pending_categories = std::mem::take(&mut *self.tessellation.pending_removed_categories.borrow_mut());
         let removed_categories = if full {
             HashMap::default()
@@ -1392,6 +1394,13 @@ impl Scene {
                 let refreshed = self.refresh_associative_center_marks(&changes);
                 Self::absorb_refreshed(&mut changes, &mut refreshed_handles, refreshed);
             }
+            // A wall joins its neighbours and is cut at its openings.
+            let handles: Vec<Handle> = changes.iter().map(|(handle, _)| *handle).collect();
+            let refreshed = crate::entities::arch::walls_redrawn(&self.session.document, &handles)
+                .into_iter()
+                .map(|handle| (handle, ChangeKind::Modified))
+                .collect();
+            Self::absorb_refreshed(&mut changes, &mut refreshed_handles, refreshed);
             bump_mark("before-dimensions");
             let refreshed = self.refresh_associative_dimensions(&changes);
             Self::absorb_refreshed(&mut changes, &mut refreshed_handles, refreshed);
@@ -1420,6 +1429,10 @@ impl Scene {
             let refreshed = self.refresh_associative_path_arrays(&changes);
             Self::absorb_refreshed(&mut changes, &mut refreshed_handles, refreshed);
             bump_mark("path-arrays");
+            // After every surface: a corridor's slopes stop at them.
+            let refreshed = self.refresh_civil_followers(&changes);
+            Self::absorb_refreshed(&mut changes, &mut refreshed_handles, refreshed);
+            bump_mark("civil-followers");
             if solve_parametric && !self.session.parametric_constraints.is_empty() {
                 let refreshed = self.refresh_parametric_constraints_with_initial_policy(
                     &changes,
@@ -1472,6 +1485,8 @@ impl Scene {
                     let followed = self.refresh_gradings(&solved);
                     Self::absorb_refreshed(&mut solved, &mut members, followed);
                     let followed = self.refresh_associative_path_arrays(&solved);
+                    Self::absorb_refreshed(&mut solved, &mut members, followed);
+                    let followed = self.refresh_civil_followers(&solved);
                     Self::absorb_refreshed(&mut solved, &mut members, followed);
                     Self::absorb_refreshed(&mut changes, &mut refreshed_handles, solved);
                 }
@@ -1902,6 +1917,7 @@ impl Scene {
     }
 
     pub fn bump_geometry(&mut self) {
+        crate::entities::arch::forget_plans();
         let epoch = GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed);
         self.epochs.geometry_epoch = epoch;
         self.invalidate_projection_bounds();
@@ -1915,6 +1931,8 @@ impl Scene {
         self.content_hints.has_face3d.set(None);
         self.content_hints.has_section_objects.set(None);
         self.content_hints.has_tables.set(None);
+        self.civil_follow.forget();
+        self.session.rebuilds.follow(&self.session.document);
         // Default: also invalidate block definitions. Safe for every caller;
         // operations that know blocks are untouched use `bump_geometry_no_blocks`.
         self.epochs.block_epoch = GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed);
@@ -2067,6 +2085,9 @@ impl Scene {
     }
 
     pub fn bump_geometry_no_blocks_with(&mut self, full: bool) {
+        if full {
+            crate::entities::arch::forget_plans();
+        }
         let epoch = GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed);
         self.epochs.geometry_epoch = epoch;
         self.invalidate_projection_bounds();
@@ -2078,6 +2099,8 @@ impl Scene {
         self.content_hints.has_face3d.set(None);
         self.content_hints.has_section_objects.set(None);
         self.content_hints.has_tables.set(None);
+        self.civil_follow.forget();
+        self.session.rebuilds.follow(&self.session.document);
         self.invalidate_dependency_index();
         self.push_geometry_delta(epoch, Vec::new(), full);
     }

@@ -977,6 +977,13 @@ impl OpenCADStudio {
             self.xref_ui.xref_manager.keys_active = false;
             self.palettes.files_palette.keys_active = false;
             self.panel_lists_release_keys();
+            // A click in the drawing between commands takes the next
+            // command's keys back from a clicked command line (#5757).
+            if !matches!(inner_msg, Message::CommandInput(_) | Message::CommandLine(_))
+                && self.tabs[self.active_tab].active_cmd.is_none()
+            {
+                self.command_line.claimed = false;
+            }
         }
         // The attribute editor checks a field as the cursor leaves it.
         if let Some(task) = self.attr_editor_leave_check(&msg) {
@@ -1023,6 +1030,13 @@ impl OpenCADStudio {
             let notices = std::mem::take(&mut tab.scene.annotation_edits.center_notices);
             for notice in notices {
                 self.command_line.push_output(&notice);
+            }
+            tab.scene.watch_civil_followers();
+            for left in std::mem::take(&mut tab.scene.civil_follow.notices) {
+                self.command_line.push_error(&match left.reason {
+                    None => crate::tf!("Corridor {} is out of date: it keeps the sections the drawing holds, because rebuilding it here would lose some of them.", left.name),
+                    Some(reason) => crate::tf!("Corridor {} was not rebuilt: {}.", left.name, reason),
+                });
             }
             for failed in std::mem::take(&mut tab.scene.composite_rebuilds.notices) {
                 self.command_line.push_error(&crate::tf!(
@@ -1718,7 +1732,9 @@ impl OpenCADStudio {
         if std::mem::take(&mut self.selection_ui.selection_reprompt) && gathering {
             self.command_line.set_step_prompt(None);
         }
-        if self.tabs[self.active_tab].active_cmd.is_none() {
+        if self.tabs[self.active_tab].active_cmd.is_some() {
+            self.command_line.claim_used = self.command_line.claimed;
+        } else if std::mem::take(&mut self.command_line.claim_used) {
             self.command_line.claimed = false;
         }
         self.command_line.set_step_prompt(prompt);

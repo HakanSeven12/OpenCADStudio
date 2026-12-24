@@ -500,6 +500,9 @@ pub struct UserSettings {
     /// LINETYPE3DPLINE: 3D polylines draw their linetype (on) or stay
     /// continuous (off, the default).
     pub linetype_3d_pline: bool,
+    /// LWDEFAULT: the width of the Default lineweight, in hundredths of a
+    /// millimetre.
+    pub default_lineweight: i16,
     /// REBUILD2DCV: the number of control vertices CVREBUILD offers for a
     /// spline.
     pub rebuild_2d_cv: i16,
@@ -1193,6 +1196,7 @@ impl Default for UserSettings {
             file_dia: true,
             ole_hide: 0,
             linetype_3d_pline: false,
+            default_lineweight: 25,
             rebuild_2d_cv: 6,
             rebuild_2d_degree: 3,
             rebuild_2d_option: 1,

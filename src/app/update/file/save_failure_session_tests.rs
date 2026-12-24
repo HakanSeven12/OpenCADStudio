@@ -181,22 +181,29 @@ fn the_recovery_copy_has_the_format_of_the_drawing() {
 }
 
 fn alignments(app: &OpenCADStudio) -> usize {
-    app.tabs[app.active_tab]
-        .scene
-        .session
-        .document
+    alignments_of(&app.tabs[app.active_tab].scene.session.document)
+}
+
+fn alignments_of(document: &document::Document) -> usize {
+    document
         .entities()
         .filter(|entity| crate::entities::civil::civil_class(entity) == Some("AECC_ALIGNMENT"))
         .count()
 }
 
+/// A DXF in the version of the drawing holds an alignment, and one of 2000
+/// has no place for it.
 #[test]
-fn a_save_as_dxf_asks_before_it_drops_a_civil_object() {
+fn a_save_as_an_older_dxf_asks_before_it_drops_a_civil_object() {
     let scratch = Scratch::new("dxf-alignment");
     let (mut app, drawing) = app_with_saved_drawing(&scratch);
     add_alignment(&mut app);
     let i = app.active_tab;
-    let version = app.tabs[i].scene.session.document.version;
+    let own = app.tabs[i].scene.session.document.version;
+    assert_eq!(app.conversion_losses_to_confirm(i, "dxf", own), None);
+    let source = scratch.0.join("source.dwg");
+    crate::io::save(&app.tabs[i].scene.session.document, &source).unwrap();
+    let version = document::DxfVersion::AC1015;
     let before = std::fs::read(&drawing).unwrap();
     let copy = scratch.0.join("copy.dxf");
 
@@ -215,7 +222,7 @@ fn a_save_as_dxf_asks_before_it_drops_a_civil_object() {
     assert_eq!(std::fs::read(&drawing).unwrap(), before);
     assert!(!copy.exists());
 
-    let request = serde_json::json!({ "path": copy.to_string_lossy() });
+    let request = serde_json::json!({ "path": copy.to_string_lossy(), "target_version": "2000" });
     let refused = app.save_verified_request(&request).unwrap_err();
     assert_eq!(refused["code"], "lossy_conversion_not_acknowledged", "{refused}");
     assert!(!copy.exists());
@@ -225,23 +232,24 @@ fn a_save_as_dxf_asks_before_it_drops_a_civil_object() {
     assert!(copy.exists());
 
     let scripted = scratch.0.join("scripted.dxf");
-    let line = format!("SAVEAS DXF {}", scripted.display());
+    let line = format!("SAVEAS 2000 {}", scripted.display());
     app.automation_op(&serde_json::json!({ "op": "run", "cmd": line }).to_string());
     assert!(scripted.exists());
     let said = app.command_line.history_plain_text();
     assert!(said.contains("scripted.dxf would lose 1 AECC_ALIGNMENT object(s)"), "{said}");
 
-    let source = scratch.0.join("source.dwg");
-    crate::io::save(&app.tabs[i].scene.session.document, &source).unwrap();
     let exported = scratch.0.join("exported.dxf");
-    let export = |allow| crate::app::automation::export_headless(&source, &exported, None, allow);
+    let export = |allow| {
+        crate::app::automation::export_headless(&source, &exported, Some("2000"), allow)
+    };
     assert_eq!(export(false), 3);
     assert!(!exported.exists());
     assert_eq!(export(true), 0);
     assert!(exported.exists());
 }
 
-/// An alignment is a DWG object: neither IFCCAD nor DXF can store it.
+/// An alignment is a DWG object: IFCCAD cannot store it, and a DXF carries it
+/// as a proxy that a DWG turns back into it.
 #[test]
 fn a_recovery_copy_keeps_what_the_format_of_the_drawing_cannot() {
     for ext in ["ifccad", "dxf"] {
@@ -259,6 +267,13 @@ fn a_recovery_copy_keeps_what_the_format_of_the_drawing_cannot() {
         let copy = app.autosave_target(i);
         let autosaved = autosave(&mut app);
         assert!(autosaved.result.is_ok(), "{ext}: {:?}", autosaved.result);
+        if ext == "dxf" {
+            assert_eq!(crate::io::sniff_dwg_or_dxf(&copy), "dxf");
+            let back = scratch.0.join("back.dwg");
+            crate::io::save(&crate::io::load_file(&copy).unwrap(), &back).unwrap();
+            assert_eq!(alignments_of(&crate::io::load_file(&back).unwrap()), 1);
+            continue;
+        }
         assert_eq!(crate::io::sniff_dwg_or_dxf(&copy), "dwg", "{ext}");
 
         // The program ends without a save; the user opens the copy.
@@ -377,6 +392,32 @@ fn app_with_untitled_drawing(scratch: &Scratch) -> OpenCADStudio {
 fn save_dialog_answer(app: &mut OpenCADStudio, folder: &Path) -> SaveOutcome {
     let path = folder.join(&app.save_dialog.save_dialog_filename);
     finished(app.on_save_dialog_path_picked(Some(path)))
+}
+
+/// The system dialog of some Linux desktops gives a typed name back as it is.
+#[test]
+fn a_name_typed_without_an_extension_gets_the_one_of_the_format() {
+    let scratch = Scratch::new("typed-name");
+    let mut app = app_with_untitled_drawing(&scratch);
+    let i = app.active_tab;
+    for (typed, written) in [("square", "square.dwg"), ("square 1.5", "square 1.5.dwg")] {
+        let _ = app.open_save_dialog_window(i);
+        app.save_dialog.save_dialog_format = "DWG 2018".to_string();
+        let saved = finished(app.on_save_dialog_path_picked(Some(scratch.0.join(typed))));
+        assert!(saved.result.is_ok(), "{typed}: {:?}", saved.result);
+        let _ = app.on_save_finished(saved);
+        assert!(scratch.0.join(written).is_file(), "{typed}");
+        assert_eq!(app.tabs[i].current_path, Some(scratch.0.join(written)));
+    }
+
+    // A drawing of that name is not replaced: the dialog did not ask about it.
+    let other = scratch.0.join("other.dwg");
+    std::fs::write(&other, b"other drawing").unwrap();
+    let _ = app.open_save_dialog_window(i);
+    app.save_dialog.save_dialog_format = "DWG 2018".to_string();
+    let _ = app.on_save_dialog_path_picked(Some(scratch.0.join("other")));
+    assert_eq!(std::fs::read(&other).unwrap(), b"other drawing");
+    assert_eq!(app.active_modal, Some(ModalKind::SaveDialog), "Save As asks again");
 }
 
 fn has_tab(app: &OpenCADStudio, id: u64) -> bool {

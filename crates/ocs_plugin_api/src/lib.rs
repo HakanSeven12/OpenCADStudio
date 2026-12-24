@@ -71,6 +71,12 @@ pub mod shm;
 #[cfg(feature = "host")]
 pub mod ops;
 
+/// The drawing's objects and layers in types of the contract itself, free of
+/// the codec's (API v90) — only built with the `host` feature (they travel on
+/// the op frames).
+#[cfg(feature = "host")]
+pub mod drawing;
+
 /// The recipe dialect one declared command of kind `Recipe` carries — only
 /// built with the `host` feature (the declarations' parse that reads it and
 /// the op frames its run produces live there).

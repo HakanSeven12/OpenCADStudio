@@ -1464,6 +1464,58 @@ const NO_WRAP_WIDTH_RATIO: f32 = 0.1;
 /// (text frame, background fill, low-detail LOD substitutes) around the
 /// text block.
 pub fn layout_mtext(opts: &MTextRenderOpts) -> MTextLayout {
+    layout_mtext_breaking(opts, 1.0)
+}
+
+/// How far the widths of two fonts of one family may lie apart when a line
+/// just fits in one of them, as a share of the box.
+const BREAK_TOLERANCE: f32 = 0.01;
+
+/// [`layout_mtext`] for a text that carries the width of its widest line from
+/// the program that wrote it. Where a line ends within a hair of the box edge,
+/// a stand-in font can break it at another word than the original font did.
+/// Then the breaks whose widest line has the stored width are taken. A width
+/// that fits none of them (the text was changed since) counts for nothing.
+///
+/// `stored` holds the candidates: the DWG reader gives the width and height of
+/// a multi-line attribute the wrong way round, so that caller passes both.
+pub fn layout_mtext_as_stored(opts: &MTextRenderOpts, stored: &[f64]) -> MTextLayout {
+    let layout = layout_mtext(opts);
+    let edge = match opts.columns.active() {
+        true => opts.columns.width,
+        false => opts.rect_w,
+    };
+    if edge <= 0.0 || opts.vertical_text || opts.columns.count > 1 {
+        return layout;
+    }
+    let widest = |l: &MTextLayout| l.line_widths.iter().copied().fold(0.0_f32, f32::max);
+    let error = |l: &MTextLayout| {
+        stored
+            .iter()
+            .map(|w| (widest(l) - *w as f32).abs())
+            .fold(f32::INFINITY, f32::min)
+    };
+    let near = |w: f32, share: f32| w > edge * (1.0 - share * BREAK_TOLERANCE);
+    // A line that only just fits may have been too long, and one that is only
+    // just too long may have fitted.
+    let shorter = near(widest(&layout), 1.0).then_some(1.0 - BREAK_TOLERANCE);
+    let longer = stored
+        .iter()
+        .any(|w| near(*w as f32, 2.0) && *w as f32 <= edge * (1.0 + BREAK_TOLERANCE))
+        .then_some(1.0 + BREAK_TOLERANCE);
+    let mut best = layout;
+    for scale in [shorter, longer].into_iter().flatten() {
+        let other = layout_mtext_breaking(opts, scale);
+        if error(&other) < error(&best) && error(&other) <= edge * BREAK_TOLERANCE {
+            best = other;
+        }
+    }
+    best
+}
+
+/// `break_scale` widens or narrows the width the lines break at; the box they
+/// are aligned in stays.
+fn layout_mtext_breaking(opts: &MTextRenderOpts, break_scale: f32) -> MTextLayout {
     // Vertical text stacks characters one per cell and has no runs to turn.
     // A run whose font draws it itself (a Persian SHX font) keeps its words
     // as stored.
@@ -1640,9 +1692,9 @@ pub fn layout_mtext(opts: &MTextRenderOpts) -> MTextLayout {
         let wrap_w = if opts.vertical_text {
             0.0
         } else if cols.active() {
-            cols.width
+            cols.width * break_scale
         } else {
-            rect_w
+            rect_w * break_scale
         };
         let wrapped = if wrap_w > 0.0 {
             let tabs = Tabs {
@@ -2469,6 +2521,11 @@ fn line_stroke(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn line_codes_take_no_room_in_the_measured_text() {
+        assert_eq!(resolve_dxf_special_chars("%%uA%%u%%OB%%o%%kC%%K"), "ABC");
+    }
 
     fn style(font_name: &str) -> ResolvedTextStyle {
         ResolvedTextStyle {
@@ -3942,6 +3999,72 @@ mod v_anchor_tests {
 mod font_style_tests {
     use super::{resolve_font, resolve_text_style, RunState, TTF_FLAG_BOLD};
     use crate::text::sysfont;
+    use crate::text::font_face::Face;
+
+    /// The font of a style that names `family` and `file`, with these flags.
+    fn font_of(family: &str, file: &str, flags: i32) -> String {
+        let mut doc = document::Document::new();
+        let mut style = document::tables::TextStyle::new("S");
+        style.true_type_font = family.into();
+        style.font_file = file.into();
+        style.true_type_font_flags = flags;
+        doc.text_styles.add(style).unwrap();
+        resolve_text_style("S", &doc).font_name
+    }
+
+    /// How long `font` draws a text, and whether in the letters of a typeface.
+    fn drawn(font: &str) -> (f32, bool) {
+        let line = crate::entities::single_line::SingleLine::new("Plan of the site 1234", font, 9.0, 1.0);
+        (line.advance, Face::resolve(font).is_typeface())
+    }
+
+    /// A TrueType font that is not installed draws in the strokes of `simplex`,
+    /// whatever class the style states for it: serif, fixed pitch or none
+    /// (measured).
+    #[test]
+    fn a_missing_truetype_font_draws_in_strokes() {
+        let strokes = drawn(&font_of("", "simplex.shx", 0));
+        assert!(!strokes.1);
+        let gone = "Zz Not Installed";
+        for flags in [0x22, 0x12, 0x31, 0x22 | TTF_FLAG_BOLD, 0x0202] {
+            assert_eq!(drawn(&font_of(gone, "zzgone.ttf", flags)), strokes, "{flags:#x}");
+        }
+        assert_eq!(drawn(&font_of("", "zzgone.ttf", 0)), strokes);
+    }
+
+    /// Older drawings name the PostScript fonts of their time by file. Such a
+    /// text draws as the TrueType edition of the font does: in its letters, or
+    /// where that is not installed in an outline face, at its widths.
+    #[test]
+    fn a_postscript_font_file_draws_in_an_outline_face() {
+        for (file, edition) in [
+            ("ROMB____.PFB", "romab___.ttf"),
+            ("sas_____.pfb", "sanss___.ttf"),
+            (r"C:\fonts\sasbo___.pfb", "sanssbo_.ttf"),
+        ] {
+            let text = drawn(&font_of("", file, 0));
+            assert_eq!(text, drawn(&font_of("", edition, 0)), "{file}");
+            assert!(text.1, "{file} draws in strokes");
+        }
+        // Where the font is not here, the common face nearest to it, in the same cut.
+        let nearest = sysfont::canonical_family_name("Times New Roman");
+        for (file, bold, italic) in [
+            ("rom_____.pfb", false, false),
+            ("ROMB____.PFB", true, false),
+            ("euro____.pfb", false, true),
+        ] {
+            let face = Face::resolve(&font_of("", file, 0));
+            let (Face::Fitted(face), Some(nearest)) = (&face, &nearest) else {
+                continue;
+            };
+            let family = face.drawn().ttf_family().expect("letters of a typeface");
+            let nearest = sysfont::split_style(nearest).0;
+            assert_eq!(sysfont::split_style(family), (nearest, bold, italic), "{file}");
+        }
+        // One of another name is a font that is nowhere.
+        let strokes = drawn(&font_of("", "simplex.shx", 0));
+        assert_eq!(drawn(&font_of("", "unknown_.pfb", 0)), strokes);
+    }
 
     /// Bold — inline or the style's — draws the family's own bold face, a
     /// separate file, not the regular one (#1974). Skips where no family

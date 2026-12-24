@@ -10,7 +10,7 @@ use crate::entities::common::{
 };
 use crate::entities::single_line::LineSpec;
 use crate::entities::text_support::{
-    layout_mtext, resolve_text_style, MTextRenderOpts, MTextVAnchor, ResolvedTextStyle,
+    layout_mtext_as_stored, resolve_text_style, MTextRenderOpts, MTextVAnchor, ResolvedTextStyle,
 };
 use crate::entities::traits::{Grippable, PropertyEditable, RenderConvertible, Transformable};
 use crate::entities::transform::EntityTransform;
@@ -32,6 +32,8 @@ struct AttrTextInputs<'a> {
     normal: Vector3,
     mtext_flag: MTextFlag,
     rectangle_width: f64,
+    /// The width and height the embedded MTEXT was laid out at.
+    extents: [f64; 2],
     /// A multi-line attribute's embedded MTEXT: its insertion point and
     /// attachment point, which place the text.
     embedded: Option<(Vector3, document::entities::mtext::AttachmentPoint)>,
@@ -227,7 +229,7 @@ fn multiline_strokes(
         oblique_angle: line.oblique as f32,
         ..style
     };
-    let mut layout = layout_mtext(&MTextRenderOpts {
+    let opts = MTextRenderOpts {
         layer_color: crate::entities::text_support::layer_inline_color(input.layer, document),
         // Not an MTEXT: text in a fixed box, never columnar.
         columns: Default::default(),
@@ -245,7 +247,8 @@ fn multiline_strokes(
         vertical_text: false,
         want_glyph_boxes: cells.is_some(),
         break_long_words: false,
-    });
+    };
+    let mut layout = layout_mtext_as_stored(&opts, &input.extents);
     let anchor = [anchor_pt.x, anchor_pt.y];
     // Its own backward flag (group 71) mirrors it whole, end for end.
     if line.flags & 2 != 0 {
@@ -294,6 +297,7 @@ impl RenderConvertible for AttributeDefinition {
                 // The tag is one line even on a multi-line definition.
                 mtext_flag: MTextFlag::SingleLine,
                 rectangle_width: 0.0,
+                extents: [0.0; 2],
                 embedded: None,
             },
             document,
@@ -892,6 +896,7 @@ fn attr_inputs(a: &AttributeEntity) -> AttrTextInputs<'_> {
         normal: a.normal,
         mtext_flag: a.mtext_flag,
         rectangle_width: a.embedded_mtext.as_ref().map_or(0.0, |m| m.rectangle_width),
+        extents: a.embedded_mtext.as_ref().map_or([0.0; 2], |m| [m.extents_width, m.extents_height]),
         embedded: embedded_anchor(a),
     }
 }
@@ -1266,6 +1271,67 @@ impl crate::entities::traits::TextContent for document::entities::AttributeEntit
         if cur.to_lowercase().contains(&search_lc) {
             self.set_value(cur.replace(search, rep));
         }
+    }
+}
+
+#[cfg(test)]
+mod generation_flag_tests {
+    use super::*;
+    use crate::entities::single_line::SingleLine;
+
+    /// The run of a one-line attribute: where it starts and ends along x, and
+    /// whether its letters stand up.
+    fn run(attribute: &AttributeEntity) -> (f64, f64, bool) {
+        let document = document::Document::new();
+        let rendered = attribute.to_render(&document).expect("attribute render");
+        let RenderObject::Text(strokes) = rendered.object else {
+            panic!("attribute must render as text");
+        };
+        let run = strokes[0].run.as_ref().expect("glyph run");
+        let advance = SingleLine::new("ABC", &run.font, run.height, 1.0).advance;
+        let (start, cos) = (strokes[0].origin[0], run.rotation.cos() as f64);
+        assert!(run.rotation.sin().abs() < 1.0e-5);
+        (start, start + (advance * run.width_factor) as f64 * cos, cos > 0.0)
+    }
+
+    /// Group 71 = 4 mirrors an attribute over its baseline, 2 along it, and
+    /// neither moves it off its alignment point.
+    #[test]
+    fn upside_down_and_backward_attributes_stay_on_their_point() {
+        let near = |a: f64, b: f64| (a - b).abs() < 0.2;
+        let mut a = AttributeEntity::new("NOTA".into(), "ABC".into());
+        a.height = 2.5;
+        a.insertion_point = Vector3::new(10.0, 20.0, 0.0);
+        a.alignment_point = Vector3::new(10.0, 20.0, 0.0);
+        let width = {
+            let (start, end, up) = run(&a);
+            assert!(near(start, 10.0) && end > start && up);
+            end - start
+        };
+        for (flags, along, up) in [(2, -1.0, true), (4, 1.0, false), (6, -1.0, false)] {
+            a.text_generation_flags = flags;
+            a.horizontal_alignment = AHA::Left;
+            let (start, end, stands) = run(&a);
+            assert!(near(start, 10.0) && near(end, 10.0 + along * width), "{flags}: {start}..{end}");
+            assert_eq!(stands, up, "{flags}");
+
+            // These two go by the ink, a little inside the pen's way.
+            a.horizontal_alignment = AHA::Center;
+            let (start, end, _) = run(&a);
+            assert!((start + end - 20.0).abs() < 0.2 * width, "{flags}: {start}..{end}");
+
+            a.horizontal_alignment = AHA::Right;
+            let (_, end, _) = run(&a);
+            assert!((end - 10.0).abs() < 0.2 * width, "{flags}: ..{end}");
+        }
+
+        // Aligned upside-down text runs from the first point to the second.
+        a.text_generation_flags = 4;
+        a.horizontal_alignment = AHA::Aligned;
+        a.alignment_point = Vector3::new(40.0, 20.0, 0.0);
+        let (start, end, up) = run(&a);
+        assert!(near(start, 10.0) && !up, "{start}..{end}");
+        assert!(end > 30.0, "{start}..{end}");
     }
 }
 

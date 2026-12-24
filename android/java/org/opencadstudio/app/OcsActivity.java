@@ -1,18 +1,27 @@
 package org.opencadstudio.app;
 
 import android.app.NativeActivity;
+import android.content.ClipData;
 import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.Bundle;
 import android.provider.OpenableColumns;
 import android.util.Log;
+import android.widget.Toast;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * NativeActivity plus what native code cannot do alone: the result of the
@@ -29,6 +38,111 @@ public class OcsActivity extends NativeActivity {
 
     /** The picked file's copy, "" when cancelled, null while undecided. */
     private static volatile String picked;
+    /** Cache paths for drawings opened via ACTION_VIEW / ACTION_SEND intents. */
+    private static final ConcurrentLinkedQueue<String> pendingOpens = new ConcurrentLinkedQueue<String>();
+    /** Goes on from the clock, so a later run does not write over the copies of an earlier one. */
+    private static final AtomicLong externalSeq = new AtomicLong(System.currentTimeMillis());
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        if (savedInstanceState == null) {
+            handleIntent(getIntent());
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleIntent(intent);
+    }
+
+    /** Next externally opened drawing's cache path, or null if none is waiting. */
+    public static String takePendingOpen() {
+        return pendingOpens.poll();
+    }
+
+    private void showToast(final String message) {
+        runOnUiThread(new Runnable() {
+            public void run() {
+                Toast.makeText(OcsActivity.this, message, Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
+    private void handleIntent(final Intent intent) {
+        if (intent == null) {
+            return;
+        }
+        if ((intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) {
+            return;
+        }
+        String action = intent.getAction();
+        final List<Uri> uris = new ArrayList<Uri>();
+        final boolean writable;
+        if (Intent.ACTION_VIEW.equals(action)) {
+            Uri data = intent.getData();
+            if (data != null) {
+                uris.add(data);
+            }
+            // A file:// address has no permission behind it that the sender could grant.
+            writable = data != null && "content".equals(data.getScheme())
+                    && (intent.getFlags() & Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != 0;
+        } else if (Intent.ACTION_SEND.equals(action)) {
+            @SuppressWarnings("deprecation")
+            Uri stream = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+            if (stream != null) {
+                uris.add(stream);
+            } else {
+                ClipData clip = intent.getClipData();
+                if (clip != null && clip.getItemCount() > 0 && clip.getItemAt(0).getUri() != null) {
+                    uris.add(clip.getItemAt(0).getUri());
+                }
+            }
+            writable = false;
+        } else if (Intent.ACTION_SEND_MULTIPLE.equals(action)) {
+            @SuppressWarnings("deprecation")
+            ArrayList<Uri> streams = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+            if (streams != null && !streams.isEmpty()) {
+                for (Uri u : streams) {
+                    if (u != null) {
+                        uris.add(u);
+                    }
+                }
+            } else {
+                ClipData clip = intent.getClipData();
+                if (clip != null) {
+                    for (int i = 0; i < clip.getItemCount(); i++) {
+                        Uri u = clip.getItemAt(i).getUri();
+                        if (u != null) {
+                            uris.add(u);
+                        }
+                    }
+                }
+            }
+            writable = false;
+        } else {
+            return;
+        }
+        if (uris.isEmpty()) {
+            if (Intent.ACTION_SEND.equals(action) || Intent.ACTION_SEND_MULTIPLE.equals(action)) {
+                showToast("Not a DWG/DXF drawing");
+            }
+            return;
+        }
+        final String mimeType = intent.getType();
+        new Thread(new Runnable() {
+            public void run() {
+                for (Uri uri : uris) {
+                    String path = copyExternal(uri, mimeType, writable);
+                    if (!path.isEmpty()) {
+                        pendingOpens.offer(path);
+                    }
+                }
+            }
+        }).start();
+    }
 
     /** Show the system picker; the answer comes from takePicked(). */
     public void pickFile() {
@@ -105,16 +219,146 @@ public class OcsActivity extends NativeActivity {
 
     /** The document's name, without any folder. */
     private String displayName(Uri uri) {
-        String name = "drawing";
+        return displayName(uri, null);
+    }
+
+    /** The document's name, falling back to the URI segment and MIME extension. */
+    private String displayName(Uri uri, String mimeType) {
+        String name = null;
         try (Cursor cursor = getContentResolver()
                 .query(uri, new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null)) {
             if (cursor != null && cursor.moveToFirst() && cursor.getString(0) != null) {
                 name = new File(cursor.getString(0)).getName();
             }
         } catch (Exception e) {
-            // Keep the fallback name.
+            // Fall through to URI path segment.
+        }
+        if (name == null || name.isEmpty() || ".".equals(name) || "..".equals(name)) {
+            String segment = uri.getLastPathSegment();
+            if (segment != null) {
+                int colon = segment.lastIndexOf(':');
+                if (colon >= 0) {
+                    segment = segment.substring(colon + 1);
+                }
+                name = new File(segment).getName();
+            }
+        }
+        if (name == null || name.isEmpty() || ".".equals(name) || "..".equals(name)) {
+            name = "drawing";
+        }
+        if (mimeType != null && name.indexOf('.') < 0) {
+            String lower = mimeType.toLowerCase(Locale.US);
+            if (lower.contains("dxf")) {
+                name = name + ".dxf";
+            } else if (lower.contains("dwg") || lower.contains("acad") || lower.contains("autocad")) {
+                name = name + ".dwg";
+            }
         }
         return name;
+    }
+
+    /**
+     * Return ".dwg", ".dxf", or ".dwt" if the file name or leading bytes look
+     * like a drawing, or null otherwise (so non-drawings from ACTION_SEND
+     * wildcard shares are rejected cleanly).
+     */
+    private static String detectDrawingExtension(File file) {
+        String lowerName = file.getName().toLowerCase(Locale.US);
+        if (lowerName.endsWith(".dwg")) {
+            return ".dwg";
+        }
+        if (lowerName.endsWith(".dxf")) {
+            return ".dxf";
+        }
+        if (lowerName.endsWith(".dwt")) {
+            return ".dwt";
+        }
+        byte[] head = new byte[4096];
+        int total = 0;
+        try (InputStream in = new FileInputStream(file)) {
+            while (total < head.length) {
+                int read = in.read(head, total, head.length - total);
+                if (read <= 0) {
+                    break;
+                }
+                total += read;
+            }
+        } catch (Exception e) {
+            return null;
+        }
+        if (total >= 4) {
+            String magic4 = new String(head, 0, 4, StandardCharsets.US_ASCII);
+            if ("AC10".equals(magic4) || "AC1.".equals(magic4)) {
+                return ".dwg";
+            }
+        }
+        if (total >= 18) {
+            String magic18 = new String(head, 0, 18, StandardCharsets.US_ASCII);
+            if ("AutoCAD Binary DXF".equals(magic18)) {
+                return ".dxf";
+            }
+        }
+        for (int i = 0; i < total; i++) {
+            if (head[i] == 0) {
+                return null;
+            }
+        }
+        if (total == 0) {
+            return null;
+        }
+        String text = new String(head, 0, total, StandardCharsets.ISO_8859_1);
+        if (text.startsWith("\u00EF\u00BB\u00BF")) {
+            text = text.substring(3);
+        }
+        String[] lines = text.split("\\r|\\n");
+        String prev = "";
+        for (String line : lines) {
+            String trimmed = line.trim();
+            if ("SECTION".equals(trimmed) && "0".equals(prev)) {
+                return ".dxf";
+            }
+            if (!trimmed.isEmpty()) {
+                prev = trimmed;
+            }
+        }
+        return null;
+    }
+
+    /** Copy an externally opened or shared URI into its own cache folder so same-named files never collide. */
+    private String copyExternal(Uri uri, String mimeType, boolean writable) {
+        File root = new File(getCacheDir(), "opened");
+        File dir = new File(root, "ext-" + externalSeq.incrementAndGet());
+        dir.mkdirs();
+        File out = new File(dir, displayName(uri, mimeType));
+        try (InputStream in = getContentResolver().openInputStream(uri);
+                OutputStream copy = new FileOutputStream(out)) {
+            if (in == null) {
+                Log.w("OCS", "could not open stream for " + uri);
+                return "";
+            }
+            pipe(in, copy);
+        } catch (Exception e) {
+            Log.w("OCS", "could not copy " + uri + ": " + e);
+            return "";
+        }
+        String detectedExt = detectDrawingExtension(out);
+        if (detectedExt == null) {
+            out.delete();
+            dir.delete();
+            showToast("Not a DWG/DXF drawing: " + out.getName());
+            return "";
+        }
+        String lowerName = out.getName().toLowerCase(Locale.US);
+        if (!lowerName.endsWith(".dwg") && !lowerName.endsWith(".dxf") && !lowerName.endsWith(".dwt")) {
+            File renamed = new File(dir, out.getName() + detectedExt);
+            if (out.renameTo(renamed)) {
+                out = renamed;
+            }
+        }
+        if (writable) {
+            watch(out, uri);
+        }
+        return out.getPath();
     }
 
     /** Copy the document into the cache under its own name: the app opens files by path. */

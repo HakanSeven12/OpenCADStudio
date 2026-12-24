@@ -131,13 +131,18 @@ fn capability_verdict(
 /// real load, which needs a cdylib these tests do not build); production
 /// never reads the stand-in.
 pub(crate) fn write_allowed(plugin_id: &str, kind_id: &str) -> Result<(), String> {
-    let capability = capability_of_kind(kind_id);
+    capability_granted(plugin_id, &capability_of_kind(kind_id))
+}
+
+/// Whether the declarations of `plugin_id` list `capability`; see
+/// [`write_allowed`].
+pub(crate) fn capability_granted(plugin_id: &str, capability: &str) -> Result<(), String> {
     let verdict = crate::plugin::external::with_manager(|manager| {
         manager.process(plugin_id).map(|process| {
             capability_verdict(
                 process.declarations(),
                 process.declarations_json(),
-                &capability,
+                capability,
             )
         })
     });
@@ -152,7 +157,7 @@ pub(crate) fn write_allowed(plugin_id: &str, kind_id: &str) -> Result<(), String
                 .with(|map| map.borrow().get(plugin_id).copied())
                 .map(|text| {
                     let parsed = serde_json::from_str(text).ok();
-                    capability_verdict(Some(text), parsed.as_ref(), &capability)
+                    capability_verdict(Some(text), parsed.as_ref(), capability)
                 }),
         }
     };
@@ -260,6 +265,7 @@ pub(crate) fn entity_create(
     // all-or-nothing per request.
     let unrun = || refused("InternalError", "the item did not run", Vec::new());
     let document = context.session.document();
+    let held = JudgedPoints::hold(document);
     let mut judged: Vec<(u32, Result<CreateArgs, OpItemOutcome>)> = request
         .items
         .iter()
@@ -272,6 +278,7 @@ pub(crate) fn entity_create(
         .collect();
     cross_item_rules(&mut judged);
     number_unnumbered_points(document, &mut judged);
+    drop(held);
     if judged.iter().any(|(_, outcome)| outcome.is_err()) {
         let results = judged
             .into_iter()
@@ -320,8 +327,36 @@ pub(crate) fn entity_create(
             .unwrap_or_default();
         context.session.begin_undo_group(&label);
     }
-    for (index, (_, outcome)) in judged.iter_mut().enumerate() {
-        let Ok(args) = outcome.as_mut() else {
+    let mut index = 0;
+    while index < judged.len() {
+        // A run of points on one layer is made in one pass: the point
+        // database is read and written once for the run, not once per
+        // point, which made a plugin's points slower the more the drawing
+        // already had.
+        let run = point_run(&judged, index);
+        if run > 1 {
+            let points: Vec<CreateArgs> = judged[index..index + run]
+                .iter_mut()
+                .map(|(_, outcome)| {
+                    std::mem::replace(
+                        outcome.as_mut().expect("a run holds valid points"),
+                        CreateArgs::TinSurface {
+                            name: String::new(),
+                        },
+                    )
+                })
+                .collect();
+            let made = apply_points(context, points, &mut changes, &mut applied, index);
+            index += run;
+            if let Err(message) = made {
+                failure = Some(message);
+                break;
+            }
+            continue;
+        }
+        let at = index;
+        index += 1;
+        let Ok(args) = judged[at].1.as_mut() else {
             continue;
         };
         let taken = std::mem::replace(
@@ -332,7 +367,7 @@ pub(crate) fn entity_create(
         );
         let kind_id = taken.kind_id();
         match taken.apply(context, &mut changes) {
-            Ok(handle) => applied.push((index, kind_id, handle)),
+            Ok(handle) => applied.push((at, kind_id, handle)),
             Err(message) => {
                 failure = Some(message);
                 break;
@@ -575,13 +610,23 @@ pub(crate) fn op_group_closed(session: &HostSession<'_>) {
 /// Whether the open group of this tab is bound to `plugin_id` — the
 /// teardown's check before it closes a group it did not open.
 pub(crate) fn op_group_owned_by(plugin_id: &str, session: &HostSession<'_>) -> bool {
+    op_group_owner_matches(session, |owner| owner == plugin_id)
+}
+
+/// Read the owner without binding a host group or reviving a stale tab entry.
+pub(crate) fn op_group_owner_matches(
+    session: &HostSession<'_>,
+    matches: impl FnOnce(&str) -> bool,
+) -> bool {
     let Some(identity) = session.op_open_group_identity() else {
         return false;
     };
     let groups = OPEN_GROUPS.lock().unwrap_or_else(|e| e.into_inner());
     groups
         .get(&identity.0)
-        .is_some_and(|entry| entry.owner.as_deref() == Some(plugin_id))
+        .filter(|entry| entry.identity == identity)
+        .and_then(|entry| entry.owner.as_deref())
+        .is_some_and(matches)
 }
 
 /// Resolves whether `plugin_id` may join the open group on this tab: the
@@ -848,6 +893,112 @@ impl CreateArgs {
             }
         }
     }
+}
+
+thread_local! {
+    /// The drawing's points as one request's checks read them, decoded once
+    /// for the request (see [`JudgedPoints`]).
+    static JUDGED_POINTS: std::cell::RefCell<Option<(usize, std::rc::Rc<Vec<document::classes::civil::CogoPoint>>)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Holds the drawing's decoded points while one request's items are
+/// checked: the checks read nothing else changing, and without it every
+/// item decoded the whole point database again (2,000 points in requests
+/// of 250 spent seconds on it). Dropped before anything is applied.
+pub(crate) struct JudgedPoints;
+
+impl JudgedPoints {
+    pub(crate) fn hold(document: &document::Document) -> Self {
+        let points = std::rc::Rc::new(document::classes::civil::cogo_points(document));
+        JUDGED_POINTS.with(|held| *held.borrow_mut() = Some((document as *const _ as usize, points)));
+        JudgedPoints
+    }
+}
+
+impl Drop for JudgedPoints {
+    fn drop(&mut self) {
+        JUDGED_POINTS.with(|held| *held.borrow_mut() = None);
+    }
+}
+
+/// The drawing's points: the ones [`JudgedPoints`] holds for this drawing,
+/// or decoded now.
+pub(crate) fn stored_points(document: &document::Document) -> std::rc::Rc<Vec<document::classes::civil::CogoPoint>> {
+    JUDGED_POINTS
+        .with(|held| {
+            held.borrow()
+                .as_ref()
+                .filter(|(at, _)| *at == document as *const _ as usize)
+                .map(|(_, points)| points.clone())
+        })
+        .unwrap_or_else(|| std::rc::Rc::new(document::classes::civil::cogo_points(document)))
+}
+
+/// How many items from `start` on are valid points on one layer (0 when
+/// the item at `start` is not a valid point).
+fn point_run(judged: &[(u32, Result<CreateArgs, OpItemOutcome>)], start: usize) -> usize {
+    let layer_of = |at: usize| match &judged[at].1 {
+        Ok(CreateArgs::CogoPoint { layer, .. }) => Some(layer.clone()),
+        _ => None,
+    };
+    let Some(first) = layer_of(start) else {
+        return 0;
+    };
+    (start..judged.len())
+        .take_while(|&at| layer_of(at).as_ref() == Some(&first))
+        .count()
+}
+
+/// Makes a run of points on one layer, as [`CreateArgs::apply`] makes each
+/// (the same numbers, positions, descriptions, names, layer, default style
+/// and order), through the host's one-pass functions: the points first,
+/// then the names of the named ones. The points made are recorded in
+/// `applied` (item indexes from `first`) before the names are given, so a
+/// failure in naming leaves them answered as the per-point path did.
+fn apply_points(
+    context: &mut OpContext<'_, '_>,
+    points: Vec<CreateArgs>,
+    changes: &mut Vec<(Handle, crate::scene::ChangeKind)>,
+    applied: &mut Vec<(usize, &'static str, Handle)>,
+    first: usize,
+) -> Result<(), String> {
+    let mut layer_of_run = None;
+    let mut new = Vec::with_capacity(points.len());
+    let mut names = Vec::with_capacity(points.len());
+    for args in points {
+        let CreateArgs::CogoPoint {
+            number,
+            position,
+            description,
+            name,
+            layer,
+        } = args
+        else {
+            return Err("a point run holds an item that is not a point".to_owned());
+        };
+        layer_of_run = layer;
+        new.push((number, Vector3::new(position[0], position[1], position[2]), description));
+        names.push(name);
+    }
+    let document = context.session.document_mut();
+    let rows: Vec<(Option<u32>, Vector3, Option<&str>)> = new
+        .iter()
+        .map(|(number, position, description)| (*number, *position, description.as_deref()))
+        .collect();
+    let handles =
+        document::classes::civil::create::add_cogo_points(document, &rows, layer_of_run.as_deref())
+            .map_err(|e| e.to_string())?;
+    for (offset, handle) in handles.iter().enumerate() {
+        changes.push((*handle, crate::scene::ChangeKind::Added));
+        applied.push((first + offset, "cogo_point", *handle));
+    }
+    let named: Vec<(Handle, Option<&str>)> = handles
+        .iter()
+        .zip(&names)
+        .filter_map(|(handle, name)| name.as_deref().map(|name| (*handle, Some(name))))
+        .collect();
+    document::classes::civil::set_cogo_point_names(document, &named).map_err(|e| e.to_string())
 }
 
 /// The verdict on one item: validated arguments, or a per-item refusal.
@@ -1249,7 +1400,7 @@ fn cogo_point_args(
                     "a point name needs text that is not blank",
                 )),
                 Some(text) => {
-                    let taken = document::classes::civil::cogo_points(document).iter().any(|point| {
+                    let taken = stored_points(document).iter().any(|point| {
                         point
                             .name
                             .as_deref()
@@ -1279,7 +1430,7 @@ fn cogo_point_args(
         }
     }
     if let Some(number) = number {
-        let taken = document::classes::civil::cogo_points(document)
+        let taken = stored_points(document)
             .iter()
             .any(|point| point.number == number);
         if taken {
@@ -1426,7 +1577,7 @@ fn point_group_args(
         ));
     } else {
         let existing: std::collections::BTreeSet<u32> =
-            document::classes::civil::cogo_points(document)
+            stored_points(document)
                 .iter()
                 .map(|point| point.number)
                 .collect();
@@ -1614,7 +1765,7 @@ fn number_unnumbered_points(
     judged: &mut [(u32, Result<CreateArgs, OpItemOutcome>)],
 ) {
     const MOST_NUMBERS: u32 = i32::MAX as u32;
-    let mut next = document::classes::civil::cogo_points(document)
+    let mut next = stored_points(document)
         .iter()
         .map(|point| point.number)
         .chain(judged.iter().filter_map(|(_, outcome)| match outcome {
@@ -2322,6 +2473,62 @@ mod tests {
             );
             let (_, _, errors) = rejection_of(&again, 0);
             assert_eq!(errors[0].code, "NameInUse");
+        });
+    }
+
+    /// A plugin sends its points 256 to a request. Each request writes the
+    /// point database once, not once per point, so 2,000 points stay quick
+    /// however many the drawing already has; every point keeps its number,
+    /// name, layer and order, and each request is one undo step.
+    #[test]
+    fn two_thousand_points_in_requests_of_256_are_made_in_one_pass_each() {
+        with_capable_caller(|host| {
+            for name in ["PTS_A", "PTS_B"] {
+                host.add_layer(ocs_plugin_api::host::LayerConfig {
+                    name: name.to_owned(),
+                    ..Default::default()
+                })
+                .expect("the layer");
+            }
+            let mut made = Vec::new();
+            for batch in 0..8u32 {
+                let items: Vec<String> = (0..250u32)
+                    .map(|i| {
+                        let n = batch * 250 + i;
+                        // Two layers taking turns in runs, and every third point named.
+                        let layer = if (n / 7) % 2 == 0 { "PTS_A" } else { "PTS_B" };
+                        let name = if n % 3 == 0 { format!(r#","/civil/name":"P{n}""#) } else { String::new() };
+                        format!(
+                            r#"{{"kind":"cogo_point","params":{{"/civil/position":[{},{},{}],"/common/layer":"{layer}"{name}}}}}"#,
+                            500000.0 + f64::from(n),
+                            6900000.0 + f64::from(n % 50),
+                            10.0 + f64::from(n % 11),
+                        )
+                    })
+                    .collect();
+                let refs: Vec<&str> = items.iter().map(String::as_str).collect();
+                let response = run(host, &create_request(&refs));
+                assert!(response.undo_step.is_some(), "one undo step per request");
+                for i in 0..refs.len() {
+                    let summary = summary_of(&response, i);
+                    made.push(document::Handle::new(
+                        u64::from_str_radix(summary["ref"].as_str().unwrap(), 16).unwrap(),
+                    ));
+                }
+            }
+            let points = document::classes::civil::cogo_points(host.document());
+            assert_eq!(points.len(), 2000);
+            for (n, handle) in made.iter().enumerate() {
+                let n = n as u32;
+                let entity = host.document().get_entity(*handle).expect("the point");
+                let layer = if (n / 7) % 2 == 0 { "PTS_A" } else { "PTS_B" };
+                assert_eq!(entity.common().layer, layer, "point {n}");
+                let point = &points[n as usize];
+                assert_eq!(point.number, n + 1, "numbers in request order");
+                assert_eq!(point.position.x, 500000.0 + f64::from(n));
+                let name = (n % 3 == 0).then(|| format!("P{n}"));
+                assert_eq!(point.name, name, "point {n}");
+            }
         });
     }
 

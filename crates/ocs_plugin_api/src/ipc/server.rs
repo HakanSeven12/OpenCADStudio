@@ -173,6 +173,11 @@ pub fn handle_plugin_request(
     serve_commands: bool,
 ) -> PluginResponse {
     use PluginRequest::*;
+    if matches!(&req, BeginUndoGroup { .. } | BeginUndoGroupJoining { .. } | EndUndoGroup) {
+        if let Err(reason) = host.check_undo_group_owner(plugin_id) {
+            return PluginResponse::Error(reason);
+        }
+    }
     match req {
         PushInfo(msg) => {
             host.push_info(&msg);

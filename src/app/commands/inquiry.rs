@@ -2465,7 +2465,13 @@ fn start_list(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<T
                     };
                 // Entity-specific details
                 let details = entity_list_details(entity, plane);
-                app.command_line.push_output(
+                let object = crate::ui::command_line::HistoryObject {
+                    tab: app.tabs[i].id,
+                    generation: app.tabs[i].document_generation,
+                    layout: app.tabs[i].scene.session.current_layout.clone(),
+                    handle: *handle,
+                };
+                app.command_line.push_object(
                     crate::tf!(
                         "{type_name}  Handle:{:X}  Layer:{}  Color:{}  LT:{}{}",
                         handle.value(),
@@ -2479,6 +2485,7 @@ fn start_list(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<T
                         }
                     )
                     .as_ref(),
+                    object,
                 );
             }
         }

@@ -1489,7 +1489,8 @@ mod tests {
 
 /// A point cloud of the drawing: its handle, name, all the points its scan
 /// file holds (placed through the cloud's origin and axes), its octree nodes,
-/// and the class of every point when POINTCLOUDCLASSIFY found them.
+/// and the class of every point when its file has them or POINTCLOUDCLASSIFY
+/// found them.
 pub(in crate::app) type CloudOfDrawing = (Handle, String, Vec<[f64; 3]>, Vec<crate::scene::model::point_cloud::OctreeNode>, Option<std::sync::Arc<Vec<u8>>>);
 
 /// Every point cloud of the drawing (see [`CloudOfDrawing`]).
@@ -1506,7 +1507,7 @@ pub(in crate::app) fn cloud_points(doc: &document::Document) -> Vec<CloudOfDrawi
         .map(|(h, d)| {
             let source = point_cloud::resolve_source(doc, d);
             let cloud = source.as_ref().and_then(|path| point_cloud::cached(path).or_else(|| point_cloud::load(path)));
-            let classes = source.as_ref().zip(cloud.as_ref()).and_then(|(path, c)| point_cloud::classes::get(path, c.positions.len())).map(|c| c.values);
+            let classes = source.as_ref().zip(cloud.as_ref()).and_then(|(path, c)| point_cloud::classes::of(path, c)).map(|c| c.values);
             let (o, a) = (d.ucs_origin, [d.ucs_x_direction, d.ucs_y_direction, d.ucs_z_direction]);
             // The octree nodes, their edges placed with the cloud's scale.
             let nodes = cloud

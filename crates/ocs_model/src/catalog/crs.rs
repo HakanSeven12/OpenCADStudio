@@ -201,6 +201,14 @@ impl CrsDefinition {
         &self.name
     }
 
+    /// Its name, with its EPSG code when it has one.
+    pub fn label(&self) -> String {
+        match self.code {
+            Some(code) if !self.name.starts_with("EPSG:") => format!("{} (EPSG:{code})", self.name),
+            _ => self.name.clone(),
+        }
+    }
+
     pub fn proj4(&self) -> &str {
         &self.proj4
     }
@@ -222,6 +230,28 @@ impl CrsDefinition {
             }
         }
         canonical_proj4(&self.proj4, &self.proj) == canonical_proj4(&other.proj4, &other.proj)
+    }
+
+    /// Whether both have the point `at` at the same place, to a decimetre: the
+    /// same projection can be said in other words, and with another code. `at`
+    /// is in metres, or in degrees for a geographic CRS. Two datums on the same
+    /// ellipsoid are not told apart.
+    pub fn agrees_at(&self, other: &Self, at: [f64; 2]) -> bool {
+        let place = |crs: &Self| {
+            let unit = if crs.is_geographic() {
+                1.0
+            } else {
+                crs.to_meter()
+            };
+            crs.to_base_geographic(at[0] / unit, at[1] / unit)
+        };
+        let near = |a: f64, b: f64| (a - b).abs() < 1e-6;
+        self.equivalent_to(other)
+            || self.is_geographic() == other.is_geographic()
+                && matches!(
+                    (place(self), place(other)),
+                    (Ok(a), Ok(b)) if near(a.0, b.0) && near(a.1, b.1)
+                )
     }
 
     /// The geographic CRS on which this definition is based. WKT1 preserves
@@ -361,13 +391,28 @@ fn canonical_proj4(definition: &str, proj: &Proj) -> Vec<String> {
     terms
 }
 
+/// What a definition says of the plan, without the heights that a compound one
+/// has inside and others have after it.
+pub fn horizontal_part(wkt: &str) -> &str {
+    let plans = ["PROJCS[", "PROJCRS[", "GEOGCS[", "GEOGCRS["];
+    plans
+        .iter()
+        .find_map(|node| nested(wkt, node))
+        .unwrap_or(wkt)
+}
+
 fn nested_geogcs(wkt: &str) -> Option<&str> {
+    nested(wkt, "GEOGCS[")
+}
+
+/// The first `node` of a definition ("GEOGCS["), whole.
+fn nested<'a>(wkt: &'a str, node: &str) -> Option<&'a str> {
     let uppercase = wkt.to_ascii_uppercase();
-    let start = uppercase.find("GEOGCS[")?;
+    let start = uppercase.find(node)?;
     let bytes = wkt.as_bytes();
     let mut quoted = false;
     let mut depth = 0usize;
-    let mut index = start + "GEOGCS".len();
+    let mut index = start + node.len() - 1;
     while index < bytes.len() {
         match bytes[index] {
             b'"' if quoted && bytes.get(index + 1) == Some(&b'"') => index += 1,
@@ -571,8 +616,26 @@ fn crs_name(wkt: &str) -> Option<String> {
     Some(rest[..end].trim().to_string()).filter(|name| !name.is_empty())
 }
 
+/// The most brackets one inside another in a WKT. The registry has 6; the
+/// parser calls itself for each, and would run out of stack.
+#[cfg(not(target_arch = "wasm32"))]
+const DEEPEST_WKT: usize = 32;
+
 #[cfg(not(target_arch = "wasm32"))]
 fn wkt_to_proj4(wkt: &str) -> Result<String, String> {
+    let (mut depth, mut quoted) = (0usize, false);
+    let too_deep = wkt.bytes().any(|byte| {
+        match byte {
+            b'"' => quoted = !quoted,
+            b'[' if !quoted => depth += 1,
+            b']' if !quoted => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        depth > DEEPEST_WKT
+    });
+    if too_deep {
+        return Err("The CRS WKT has too many brackets one inside another".to_string());
+    }
     proj4wkt::wkt_to_projstring(wkt).map_err(|error| format!("Cannot parse the CRS WKT: {error}"))
 }
 
@@ -612,10 +675,10 @@ fn root_epsg_code(wkt: &str) -> Option<u16> {
             _ if quoted || depth != 1 => {}
             _ => {
                 for prefix in [r#"AUTHORITY["EPSG",""#, r#"ID["EPSG","#] {
-                    let rest = &compact[index..];
-                    if rest.starts_with(prefix) {
-                        let digits = rest[prefix.len()..]
-                            .chars()
+                    if let Some(rest) = bytes[index..].strip_prefix(prefix.as_bytes()) {
+                        let digits = rest
+                            .iter()
+                            .map(|byte| char::from(*byte))
                             .take_while(char::is_ascii_digit)
                             .collect::<String>();
                         result = digits.parse::<u16>().ok().or(result);
@@ -741,6 +804,57 @@ mod tests {
         assert_eq!(parsed.code(), Some(5514));
         assert_eq!(parsed.proj4(), expected.proj4());
         assert_eq!(parsed.wkt(), Some(custom.as_str()));
+    }
+
+    /// A file or a drawing can hold any text here.
+    #[test]
+    fn a_wkt_made_to_break_the_reader_is_refused() {
+        // The parser would need more stack than any thread has.
+        let deep = "A[".repeat(32_000);
+        let quoted = r#"A["]","#.repeat(32_000);
+        for text in [&deep, &quoted, "A[\u{fffd}]", "A[\u{fffd}", "["] {
+            assert!(CrsDefinition::from_wkt(text).is_err());
+        }
+        let named = r#"PROJCS["Señal",AUTHORITY["EPSG","32719"]]"#;
+        assert_eq!(CrsDefinition::from_wkt(named).unwrap().code(), Some(32719));
+    }
+
+    /// The same projection in other words, or with the code of a datum that
+    /// is in the same place, is no other one.
+    #[test]
+    fn definitions_agree_where_they_put_a_point_at_the_same_place() {
+        let at = [350_000.0, 6_300_000.0];
+        let utm = CrsDefinition::from_epsg(32719).unwrap();
+        let in_words = r#"PROJCS["WGS_1984_UTM_Zone_19S",GEOGCS["GCS_WGS_1984",DATUM["D_WGS_1984",SPHEROID["WGS_1984",6378137.0,298.257223563]],PRIMEM["Greenwich",0.0],UNIT["Degree",0.0174532925199433]],PROJECTION["Transverse_Mercator"],PARAMETER["False_Easting",500000.0],PARAMETER["False_Northing",10000000.0],PARAMETER["Central_Meridian",-69.0],PARAMETER["Scale_Factor",0.9996],PARAMETER["Latitude_Of_Origin",0.0],UNIT["Meter",1.0]]"#;
+        let in_words = CrsDefinition::from_wkt(in_words).unwrap();
+        assert!(!in_words.equivalent_to(&utm));
+        assert!(in_words.agrees_at(&utm, at));
+        for (code, agrees) in [
+            (32719, true),
+            (5361, true),
+            (32718, false),
+            (24879, false),
+            (4326, false),
+        ] {
+            let other = CrsDefinition::from_epsg(code).unwrap();
+            assert_eq!(utm.agrees_at(&other, at), agrees, "EPSG:{code}");
+        }
+        // The same grid in metres and in feet.
+        let [metres, feet] = [26986, 2249].map(|code| CrsDefinition::from_epsg(code).unwrap());
+        assert!(metres.agrees_at(&feet, [230_000.0, 900_000.0]));
+    }
+
+    #[test]
+    fn a_compound_definition_has_its_plan_as_a_part() {
+        let plan = CrsDefinition::from_epsg(5514).unwrap();
+        let plan = plan.wkt().unwrap();
+        let height = r#"VERT_CS["height",VERT_DATUM["d",2005],UNIT["metre",1]]"#;
+        let both = format!(r#"COMPD_CS["both",{plan},{height},AUTHORITY["EPSG","8352"]]"#);
+        for text in [&both, &format!("{plan},{height}"), plan] {
+            assert_eq!(horizontal_part(text), plan);
+        }
+        let site = r#"LOCAL_CS["Site",UNIT["metre",1]]"#;
+        assert_eq!(horizontal_part(site), site);
     }
 
     #[test]

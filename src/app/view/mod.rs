@@ -449,6 +449,24 @@ fn terminate_requests() -> Subscription<Message> {
     Subscription::none()
 }
 
+#[cfg(target_os = "android")]
+fn android_open_worker() -> impl iced::futures::Stream<Item = std::path::PathBuf> {
+    iced::stream::channel(
+        32,
+        |mut sender: iced::futures::channel::mpsc::Sender<std::path::PathBuf>| async move {
+            std::thread::spawn(move || loop {
+                while let Some(path) = rfd_android::take_pending_open() {
+                    if sender.try_send(path).is_err_and(|e| e.is_disconnected()) {
+                        return;
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            });
+            iced::futures::future::pending::<()>().await;
+        },
+    )
+}
+
 /// Background used by drafting overlays in model or paper space.
 /// The background the viewport actually draws behind the cursor and grid. The
 /// block editor draws on the model background too (#2216).
@@ -5465,10 +5483,12 @@ impl OpenCADStudio {
         } else {
             Subscription::none()
         };
-        // Drawings handed over by a second launch (single instance). Inert in a
-        // process that lost the port election, so it costs nothing there.
-        #[cfg(not(target_arch = "wasm32"))]
+        // Drawings handed over by a second launch (single instance) on desktop,
+        // or by Android ACTION_VIEW / ACTION_SEND intents on Android.
+        #[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
         let single_instance = crate::io::single_instance::subscribe().map(|v0| Message::FileOpen(FileOpenMsg::OpenExternal(v0)));
+        #[cfg(target_os = "android")]
+        let single_instance = Subscription::run(android_open_worker).map(|v0| Message::FileOpen(FileOpenMsg::OpenExternal(v0)));
         #[cfg(target_arch = "wasm32")]
         let single_instance = Subscription::none();
         // Bound the rate of plugin work on the main thread. An iced message

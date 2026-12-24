@@ -76,6 +76,8 @@ pub struct Session {
     /// What this session hides or shows apart from the drawing's own
     /// visibility (`Visibility`).
     pub visibility: Visibility,
+    /// What the drawing's corridors draw since they were rebuilt.
+    pub rebuilds: ocs_model::entities::corridor::Rebuilds,
     /// Layout objects found by name lately (`find_layout`). Only a hint,
     /// re-checked on every read.
     layout_hints: std::cell::Cell<[Handle; 4]>,
@@ -122,6 +124,7 @@ impl Session {
             parametric_constraints: Vec::new(),
             named_parameters: named_parameters::ParameterTable::new(),
             visibility: Visibility::new(),
+            rebuilds: Default::default(),
             layout_hints: std::cell::Cell::new([Handle::NULL; 4]),
         }
     }

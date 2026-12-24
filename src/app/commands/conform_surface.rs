@@ -135,12 +135,8 @@ impl OpenCADStudio {
         let Some((surface_name, handle)) = surfaces.iter().find(|(n, _)| n.eq_ignore_ascii_case(&surface_name)).cloned() else {
             return fail(self, crate::tf!("no surface named \"{}\".", surface_name).into_owned());
         };
-        let triangles: Option<Vec<[[f64; 3]; 3]>> = doc.get_entity(Handle::new(handle)).and_then(|e| {
-            let EntityType::Extended(x) = e else { return None };
-            let ExtendedEntityData::Civil(a) = &x.data else { return None };
-            let tin = a.tin_surface().or_else(|| a.tin_snapshot())?;
-            Some(tin.visible_triangles().map(|t| t.map(|v| [v.x, v.y, v.z])).collect())
-        });
+        let tin = crate::entities::civil::current_tin(doc, Handle::new(handle));
+        let triangles: Option<Vec<[[f64; 3]; 3]>> = tin.map(|tin| tin.visible_triangles().map(|t| t.map(|v| [v.x, v.y, v.z])).collect());
         let Some(triangles) = triangles.filter(|t| !t.is_empty()) else {
             return fail(self, crate::tf!("\"{}\" is not a TIN surface with triangles.", surface_name).into_owned());
         };

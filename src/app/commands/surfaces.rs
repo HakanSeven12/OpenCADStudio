@@ -462,16 +462,20 @@ impl OpenCADStudio {
             .filter_map(|e| arch_entity(e).filter(|a| a.dxf_name == "AECC_CORRIDOR").and_then(|a| a.corridor_definition()))
             .flat_map(|d| d.surfaces)
             .collect();
-        let rows: Vec<(String, bool, String, String, u64)> = doc
+        let mut rows: Vec<(String, bool, String, String, u64)> = doc
             .entities()
             .filter_map(|e| {
                 let a = arch_entity(e).filter(|a| a.dxf_name == "AECC_TIN_SURFACE")?;
-                let (defs, _) = a.tin_definitions()?;
-                let corridor = defs.iter().find(|d| matches!(d.operation, c3d::TinOperation::CorridorSurface(_)))?.sources.first().copied()?;
-                corridors.iter().any(|c| c.value() == corridor).then_some(())?;
                 // Measured: the corridor surface's style and render material
                 // (its corridor's definition), not the TIN surface's own.
                 let def = defined.iter().find(|d| d.surface == e.common().handle.value());
+                let made = |defs: Vec<c3d::TinDefinition>| {
+                    let source = defs.iter().find(|d| matches!(d.operation, c3d::TinOperation::CorridorSurface(_)))?.sources.first().copied()?;
+                    corridors.iter().any(|c| c.value() == source).then_some(())
+                };
+                if def.is_none() {
+                    made(a.tin_definitions()?.0)?;
+                }
                 let style = def.map(|d| d.style).filter(|h| *h != 0).or_else(|| a.typed_handles().last().map(|r| r.0));
                 let style = style.and_then(|s| styles.iter().find(|x| x.1 == s)).map_or_else(String::new, |s| s.0.clone());
                 let material = match def.map(|d| d.render_material).filter(|h| *h != 0).and_then(|h| doc.objects.get(&Handle::new(h))) {
@@ -481,6 +485,11 @@ impl OpenCADStudio {
                 Some((surface_name(a), true, style, material, e.common().handle.value()))
             })
             .collect();
+        // Those only a corridor made here defines: no object to copy the
+        // style from.
+        let plain = c3d::default_surface_style(doc).and_then(|h| styles.iter().find(|s| s.1 == h.value())).map_or_else(String::new, |s| s.0.clone());
+        let loose = crate::entities::corridor::unplaced_surfaces(doc).into_iter();
+        rows.extend(loose.map(|(name, _)| (name, true, plain.clone(), "ByLayer".to_string(), 0)));
         if rows.is_empty() {
             self.command_line.push_output(&crate::t!("No Corridor Surface exists to create."));
             return;
@@ -1213,7 +1222,7 @@ impl OpenCADStudio {
             }
         };
         let (Some(source), Some((polygon, _))) = (w.source.and_then(|k| w.surfaces.get(k)), w.area.as_ref()) else { return Task::none() };
-        let Some(tin) = self.tabs[i].scene.session.document.get_entity(Handle::new(source.1)).and_then(arch_entity).and_then(|a| a.tin_surface()) else {
+        let Some(tin) = crate::entities::civil::current_tin(&self.tabs[i].scene.session.document, Handle::new(source.1)) else {
             fail(self, crate::t!("Error creating surface").into_owned());
             return Task::none();
         };
@@ -1352,7 +1361,11 @@ impl OpenCADStudio {
             let doc = &self.tabs[i].scene.session.document;
             let taken: Vec<String> = surfaces(doc).into_iter().map(|s| s.0).collect();
             let new_name = numbered(&name, &taken);
-            let tin = doc.get_entity(Handle::new(source)).and_then(arch_entity).and_then(|a| a.tin_surface()).filter(|t| !t.triangles.is_empty());
+            let tin = match source {
+                0 => crate::entities::corridor::unplaced_surfaces(doc).into_iter().find(|s| s.0 == name).map(|s| s.1),
+                h => crate::entities::civil::current_tin(doc, Handle::new(h)),
+            };
+            let tin = tin.filter(|t| !t.triangles.is_empty());
             // The render material shown on the card (the corridor surface's
             // own unless changed there); ByLayer leaves the surface's.
             let material = doc.objects.iter().find_map(|(h, o)| match o {

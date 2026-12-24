@@ -362,6 +362,10 @@ pub enum ModalKind {
     CutFillMap,
     /// CHANGEELEVATION: levels from a surface, to a level, or up and down.
     ChangeElevation,
+    /// EDITCORRIDORPROPERTIES: a corridor's regions, frequencies and targets.
+    CorridorProperties,
+    /// VIEWEDITCORRIDORSECTION: a corridor's section at a station.
+    CorridorSection,
     /// SECTIONVOLUMES: cross sections, end-area volumes and the mass table.
     SectionVolumes,
     /// CONFORMSTRING: the string conformance report's settings.

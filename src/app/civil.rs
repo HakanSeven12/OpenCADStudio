@@ -132,7 +132,7 @@ pub(crate) mod civil_reads {
             "tin_surface" => {
                 let data = arch(document, handle);
                 let stats = data
-                    .and_then(|data| data.tin_surface().or_else(|| data.tin_snapshot()))
+                    .and_then(|_| crate::entities::civil::current_tin(document, handle))
                     .and_then(|surface| crate::app::civil_query::surface_stats(&surface));
                 // The surface's name (S05a): a field the catalog lists and
                 // `entity.create@1` writes, decoded from the record the way
@@ -614,6 +614,11 @@ fn alignment_label_group(
     (!group.labels.is_empty()).then_some(group)
 }
 
+/// The corridor's name, or its handle.
+fn corridor_name(doc: &document::Document, h: Handle) -> String {
+    arch(doc, h).and_then(crate::entities::corridor::name).unwrap_or_else(|| format!("{:X}", h.value()))
+}
+
 impl OpenCADStudio {
     pub(super) fn civil(&mut self, i: usize, req: &SurfaceRequest) -> Result<String, String> {
         let name = req.command;
@@ -623,6 +628,10 @@ impl OpenCADStudio {
             document::error::DxfError::Parse(message) => message,
             e => e.to_string(),
         };
+        if name == "REBUILDCORRIDOR" {
+            // Nothing is written: no undo step, and the drawing stays unmodified.
+            return self.rebuild_corridors(i, &req.objects[0]);
+        }
         let mut changes: Vec<(Handle, ChangeKind)> = Vec::new();
         let message = match name {
             "CREATEPOINTS" => {
@@ -1111,6 +1120,75 @@ impl OpenCADStudio {
                     changes.push((h, ChangeKind::Added));
                 }
                 crate::tf!("{} feature line(s) created.", changes.len()).into_owned()
+            }
+            "EDITPROFILEGEOMETRY" => {
+                let view = *req.objects[0].first().ok_or("no profile view")?;
+                let [near, to] = req.points[..] else { return Err(crate::t!("No points given.").into_owned()) };
+                let doc = &self.tabs[i].scene.session.document;
+                let unread = || crate::t!("The profile view cannot be read.").into_owned();
+                let data = arch(doc, view).ok_or_else(unread)?;
+                let frame = data.profile_view_frame().ok_or_else(unread)?;
+                let mut seen: Vec<u64> = data.decode().handles;
+                seen.sort_unstable();
+                seen.dedup();
+                let away = |p: &Vector2| {
+                    let at = frame.to_drawing(p.x, p.y);
+                    (at.x - near.x).hypot(at.y - near.y)
+                };
+                let (profile, index, from, _) = seen
+                    .into_iter()
+                    .map(Handle::new)
+                    .filter_map(|h| Some((h, arch(doc, h).filter(|a| a.dxf_name == "AECC_PROFILE")?)))
+                    .flat_map(|(h, a)| crate::entities::civil_edit::movable_pvis(a).into_iter().enumerate().map(move |(k, p)| (h, k, p)))
+                    .map(|(h, k, p)| (h, k, p, away(&p)))
+                    .min_by(|a, b| a.3.total_cmp(&b.3))
+                    .ok_or_else(|| crate::t!("The view shows no profile whose PVIs can be moved.").into_owned())?;
+                let a = arch(doc, profile).ok_or_else(unread)?;
+                let last = crate::entities::civil_edit::movable_pvis(a).len() - 1;
+                // An end keeps its station however far aside the point is.
+                let station = if index == 0 || index == last { from.x } else { frame.station_min + to.x - frame.origin.x };
+                let to = Vector2::new(
+                    req.value("station", station),
+                    req.value("elevation", frame.elevation_min + (to.y - frame.origin.y) / frame.vertical_scale),
+                );
+                let (points, curves) = crate::entities::civil_edit::with_pvi_at(a, index, to).map_err(|e| e.to_string())?;
+                // The pictures other programs saved of the views that show the profile follow it.
+                let views: Vec<Handle> = doc
+                    .entities()
+                    .filter(|e| e.common().graphic_data.is_some())
+                    .map(|e| e.common().handle)
+                    .filter(|h| arch(doc, *h).is_some_and(|a| a.dxf_name == "AECC_PROFILE_VIEW" && a.decode().handles.contains(&profile.value())))
+                    .collect();
+                // Tried on a copy: a refusal leaves no undo step behind.
+                c3d::set_profile_pvis(&mut doc.clone(), profile, &points, &curves).map_err(refused)?;
+                self.push_undo_snapshot(i, name);
+                let doc = &mut self.tabs[i].scene.session.document;
+                c3d::set_profile_pvis(doc, profile, &points, &curves).map_err(refused)?;
+                for h in [profile].into_iter().chain(views) {
+                    crate::scene::convert::tess::redraw_saved_picture(doc, h);
+                    changes.push((h, ChangeKind::Modified));
+                }
+                crate::tf!("PVI moved from station {} to {}, elevation {}.", format!("{:.3}", from.x), format!("{:.3}", to.x), format!("{:.3}", to.y)).into_owned()
+            }
+            "EDITALIGNMENTGEOMETRY" => {
+                let alignment = *req.objects[0].first().ok_or("no alignment")?;
+                let [near, to] = req.points[..] else { return Err(crate::t!("No points given.").into_owned()) };
+                let doc = &self.tabs[i].scene.session.document;
+                let (mut points, curves) = arch(doc, alignment)
+                    .and_then(crate::entities::civil_edit::alignment_points)
+                    .ok_or_else(|| crate::t!("The alignment is not laid out by points: its geometry is not edited here.").into_owned())?;
+                let away = |p: &Vector2| (p.x - near.x).hypot(p.y - near.y);
+                let point = points.iter_mut().min_by(|a, b| away(a).total_cmp(&away(b))).ok_or("no points")?;
+                *point = Vector2::new(to.x, to.y);
+                // Tried on a copy: a refusal leaves no undo step behind.
+                let mut tried = doc.clone();
+                c3d::create::set_alignment_elements(&mut tried, alignment, &points, &curves).map_err(refused)?;
+                self.push_undo_snapshot(i, name);
+                let doc = &mut self.tabs[i].scene.session.document;
+                c3d::create::set_alignment_elements(doc, alignment, &points, &curves).map_err(refused)?;
+                crate::scene::convert::tess::redraw_saved_picture(doc, alignment);
+                changes.push((alignment, ChangeKind::Modified));
+                crate::t!("PI moved.").into_owned()
             }
             "EDITFEATURELINE" => {
                 let line = *req.objects[0].first().ok_or("no feature line")?;
@@ -1865,6 +1943,74 @@ impl OpenCADStudio {
             self.tabs[i].scene.bump_entities(&changes);
         }
         Ok(message)
+    }
+
+    /// What a rebuild did to the corridor `h` of drawing `i`, to tell the user.
+    pub(super) fn rebuild_report(&self, i: usize, h: Handle, outcome: &crate::entities::corridor::Outcome) -> String {
+        use crate::entities::corridor::{Note, Outcome};
+        let name = corridor_name(&self.tabs[i].scene.session.document, h);
+        let mut lines = Vec::new();
+        let notes = match outcome {
+            Outcome::Rebuilt { sections, notes, left } => {
+                lines.push(crate::tf!("Corridor {} rebuilt with {} section(s).", name, sections).into_owned());
+                lines.extend(left.iter().map(|s| format!("  {}", crate::tf!("Its surface {} keeps the triangles the drawing holds: its boundary or an edit of it is not followed.", s))));
+                notes
+            }
+            Outcome::KeptBuilt { notes } => {
+                lines.push(crate::tf!("Corridor {} keeps the sections the drawing holds: rebuilding it here would lose some of them.", name).into_owned());
+                notes
+            }
+        };
+        let mut said: Vec<std::borrow::Cow<'static, str>> = Vec::new();
+        for note in notes {
+            let text = match note {
+                Note::Targets(..) => crate::t!("Some of its targets are not followed: those subassemblies keep the assembly's widths and slopes."),
+                Note::Superelevation(..) => crate::t!("Its superelevation is not applied to some subassemblies."),
+                Note::CriticalStations(_) => crate::t!("The stations of its superelevation cannot be read."),
+                Note::ProfileCurve(_) => crate::t!("A vertical curve of its profile is followed by points."),
+            };
+            if !said.contains(&text) {
+                said.push(text);
+            }
+        }
+        lines.extend(said.into_iter().map(|t| format!("  {t}")));
+        lines.join("\n")
+    }
+
+    /// Rebuilds `picked` corridors, or all of them when none is picked (one not built yet draws
+    /// nothing to pick), and draws the result; the drawing's records do not change.
+    pub(super) fn rebuild_corridors(&mut self, i: usize, picked: &[Handle]) -> Result<String, String> {
+        use crate::entities::corridor::{rebuild_drawn, Outcome};
+        let doc = &self.tabs[i].scene.session.document;
+        let corridors: Vec<Handle> = if picked.is_empty() {
+            let is_corridor = |h: &Handle| arch(doc, *h).is_some_and(|a| a.dxf_name == "AECC_CORRIDOR");
+            doc.entities().map(|e| e.common().handle).filter(is_corridor).collect()
+        } else {
+            picked.to_vec()
+        };
+        if corridors.is_empty() {
+            return Err(crate::t!("There are no corridors in the current drawing.").into_owned());
+        }
+        let mut lines = Vec::new();
+        let mut redraw = Vec::new();
+        for h in corridors {
+            match rebuild_drawn(&self.tabs[i].scene.session.rebuilds, doc, h) {
+                Ok(outcome) => {
+                    lines.push(self.rebuild_report(i, h, &outcome));
+                    if matches!(outcome, Outcome::Rebuilt { .. }) {
+                        redraw.push((h, ChangeKind::Modified));
+                    }
+                }
+                Err(e) => lines.push(crate::tf!("Corridor {} was not rebuilt: {}.", corridor_name(doc, h), e.to_string()).into_owned()),
+            }
+        }
+        // The surfaces they make are drawn again with them.
+        let surfaces: Vec<Handle> = redraw.iter().filter_map(|(h, _)| arch(doc, *h)).flat_map(crate::entities::corridor::surfaces).collect();
+        redraw.extend(surfaces.into_iter().map(|h| (h, ChangeKind::Modified)));
+        if !redraw.is_empty() {
+            self.tabs[i].scene.bump_entities(&redraw);
+        }
+        Ok(lines.join("\n"))
     }
 
     /// A COGO point command at a field of the point it makes, with the

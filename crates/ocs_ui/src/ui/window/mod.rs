@@ -80,6 +80,8 @@ pub mod shrink_wrap;
 pub mod surface_offset;
 pub mod cutfill_map;
 pub mod change_elevation;
+pub mod corridor_properties;
+pub mod corridor_section;
 pub mod section_volumes;
 pub mod conform_surface;
 pub mod conform_string;

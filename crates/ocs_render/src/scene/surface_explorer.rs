@@ -127,8 +127,8 @@ pub fn kind_of(document: &Document, handle: Handle) -> Option<Kind> {
 
 /// The numbers of the surface `handle`, from its drawn triangles.
 pub fn facts_of(document: &Document, handle: Handle) -> Option<Facts> {
-    let record = surface_record(document, handle)?;
-    let tin = ocs_model::entities::civil::surface_tin(record)?;
+    surface_record(document, handle)?;
+    let tin = ocs_model::entities::civil::current_tin(document, handle)?;
     let (mut triangles, mut area) = (0, 0.0);
     let (mut lowest, mut highest) = (f64::INFINITY, f64::NEG_INFINITY);
     for [a, b, c] in tin.visible_triangles() {

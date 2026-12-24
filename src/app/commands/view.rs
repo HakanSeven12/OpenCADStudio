@@ -2120,6 +2120,8 @@ fn dialog_help_topic(kind: ModalKind) -> Option<&'static str> {
         ModalKind::SurfaceOffset => "SURFACEOFFSET",
         ModalKind::CutFillMap => "CUTFILLMAP",
         ModalKind::ChangeElevation => "CHANGEELEVATION",
+        ModalKind::CorridorProperties => "EDITCORRIDORPROPERTIES",
+        ModalKind::CorridorSection => "VIEWEDITCORRIDORSECTION",
         ModalKind::SectionVolumes => "SECTIONVOLUMES",
         ModalKind::ConformString => "CONFORMSTRING",
         ModalKind::ExtendGrade => "EXTENDGRADE",

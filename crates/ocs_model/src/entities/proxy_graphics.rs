@@ -492,6 +492,86 @@ pub fn decode(blob: &[u8]) -> Decoded {
     st.out
 }
 
+/// The blob [`decode`] reads `dec` back from, for viewers that draw an object
+/// from its preview. Texts start at their position (their `align` is not
+/// written) and a marker of screen size, which no record can say, is left
+/// out. `None` when it is more than a preview may hold.
+pub fn encode(dec: &Decoded) -> Option<Vec<u8>> {
+    use document::entities::{CheckedProxyGraphicRecord, CheckedProxyGraphics, ProxyGraphicCommand as C, ProxyStyledUnicodeText};
+    use document::types::Vector3;
+    let point = |p: &[f64; 3]| Vector3::new(p[0], p[1], p[2]);
+    // Nothing takes a layer trait back: what is on the object's own layer
+    // comes before what names another.
+    let mut own: Vec<(ProxyStyle, C)> = Vec::new();
+    let mut other: Vec<(ProxyStyle, C)> = Vec::new();
+    let mut put = |style: ProxyStyle, c: C| if style.layer.is_none() { own.push((style, c)) } else { other.push((style, c)) };
+    for fill in &dec.fills {
+        let n = u32::try_from(fill.tris.len() / 3 * 3).ok()?;
+        let faces = (0..n as i32).step_by(3).flat_map(|k| [3, k, k + 1, k + 2]).collect();
+        // Every edge hidden; no trait of a face or a vertex.
+        let mut traits = EDGE_VISIBILITIES.to_le_bytes().to_vec();
+        traits.resize(4 + n as usize * 4 + 8, 0);
+        put(fill.style, C::Shell { vertices: fill.tris[..n as usize].iter().map(point).collect(), face_list: faces, traits });
+    }
+    for line in dec.polylines.iter().filter(|l| l.points.len() > 1) {
+        put(line.style, C::Polyline(line.points.iter().map(point).collect()));
+    }
+    for m in &dec.markers {
+        if let MarkerSize::World(size) = m.size {
+            put(m.style, C::Polyline(MARKER.iter().map(|[x, y]| Vector3::new(m.at[0] + x * size, m.at[1] + y * size, m.at[2])).collect()));
+        }
+    }
+    for t in &dec.texts {
+        put(
+            t.style,
+            C::StyledUnicodeText(Box::new(ProxyStyledUnicodeText {
+                position: point(&t.position),
+                normal: Vector3::new(0.0, 0.0, 1.0),
+                direction: Vector3::new(t.rotation.cos(), t.rotation.sin(), 0.0),
+                text: t.text.clone(),
+                declared_length: -1,
+                processing_mode: 0,
+                height: t.height,
+                width_factor: if t.width_factor > 0.0 { t.width_factor } else { 1.0 },
+                oblique_angle: t.oblique,
+                tracking: 1.0,
+                text_flags: [false; 5],
+                bold: t.typeface.as_ref().is_some_and(|f| f.bold),
+                italic: t.typeface.as_ref().is_some_and(|f| f.italic),
+                charset: 0,
+                pitch_family: 0,
+                family: t.typeface.as_ref().map(|f| f.family.clone()).unwrap_or_default(),
+                font_file: t.font.clone(),
+                big_font_file: String::new(),
+            })),
+        );
+    }
+    let mut records = vec![C::Fill(true)];
+    let mut now = ProxyStyle::default();
+    for (style, c) in own.into_iter().chain(other) {
+        if style.color != now.color {
+            records.push(match style.color {
+                ProxyColor::ByBlock => C::ColorIndex(0),
+                ProxyColor::ByLayer => C::ColorIndex(256),
+                ProxyColor::Aci(v) => C::ColorIndex(v.into()),
+                ProxyColor::Rgb(r, g, b) => C::EncodedColor(u32::from_be_bytes([0xC2, r, g, b])),
+            });
+        }
+        if let Some(layer) = style.layer.filter(|_| style.layer != now.layer) {
+            records.push(C::LayerIndex(layer));
+        }
+        if style.linetype != now.linetype {
+            records.push(C::LineTypeIndex(style.linetype));
+        }
+        if style.lineweight != now.lineweight {
+            records.push(C::LineWeight(style.lineweight.into()));
+        }
+        now = style;
+        records.push(c);
+    }
+    CheckedProxyGraphics { records: records.into_iter().map(CheckedProxyGraphicRecord::Command).collect() }.encode_checked().ok()
+}
+
 /// Read `[u32 n, [f64;3]×n]`.
 fn decode_points(d: &[u8]) -> Option<Vec<DVec3>> {
     let n = u32_at(d, 0)? as usize;
@@ -1066,6 +1146,35 @@ mod tests {
         let dec = decode(&blob(&[(REC_SHELL, d)]));
         assert_eq!(dec.polylines.len(), 4);
         assert!(dec.polylines.iter().all(|p| p.points.len() == 2));
+    }
+
+    /// What a preview draws is read back from the blob written of it.
+    #[test]
+    fn an_encoded_preview_decodes_to_the_same() {
+        let other = ProxyStyle { color: ProxyColor::Rgb(10, 20, 30), layer: Some(2), linetype: 4, lineweight: 35 };
+        let red = ProxyStyle { color: ProxyColor::Aci(1), ..ProxyStyle::default() };
+        let line = |x: f64, style| ProxyPolyline { points: Arc::new(vec![[x, 0.0, 0.0], [x, 5.0, 1.5]]), style };
+        let text = ProxyText {
+            position: [1.0, 2.0, 3.0], height: 2.5, rotation: 0.5, width_factor: 0.8, oblique: 0.1,
+            text: "0+100,00 Ação".into(), font: "arial.ttf".into(),
+            typeface: Some(ProxyTypeface { family: "Arial".into(), bold: true, italic: false }), style: other, align: [0.0, 0.0],
+        };
+        let was = Decoded {
+            polylines: vec![line(1.0, other), line(2.0, ProxyStyle::default()), line(3.0, red)],
+            fills: vec![ProxyFill { tris: vec![[0.0; 3], [4.0, 0.0, 0.0], [0.0, 4.0, 0.0], [9.0, 9.0, 0.0], [8.0, 9.0, 0.0], [8.0, 7.0, 0.0]], style: red }],
+            texts: vec![text],
+            markers: vec![ProxyMarker { at: [1.0, 1.0, 0.0], size: MarkerSize::Screen(2.0), style: red }],
+        };
+        let back = decode(&encode(&was).unwrap());
+        // Those on the object's own layer first.
+        let lines: Vec<_> = back.polylines.iter().map(|l| (l.points[0][0], l.points.len(), l.style)).collect();
+        assert_eq!(lines, [(2.0, 2, ProxyStyle::default()), (3.0, 2, red), (1.0, 2, other)]);
+        let area = |f: &[ProxyFill]| f.iter().flat_map(|f| f.tris.chunks(3)).map(|t| ((t[1][0] - t[0][0]) * (t[2][1] - t[0][1]) - (t[2][0] - t[0][0]) * (t[1][1] - t[0][1])).abs() / 2.0).sum::<f64>();
+        assert!((area(&back.fills) - area(&was.fills)).abs() < 1e-9 && back.fills.iter().all(|f| f.style == red));
+        let (t, w) = (&back.texts[0], &was.texts[0]);
+        assert_eq!((t.position, t.height, &t.text, &t.font, &t.typeface, t.style), (w.position, w.height, &w.text, &w.font, &w.typeface, w.style));
+        assert!((t.rotation - w.rotation).abs() < 1e-12 && t.width_factor == w.width_factor && t.oblique == w.oblique);
+        assert!(crate::entities::bounds::civil_drawn_cache(&encode(&was).unwrap()));
     }
 
     #[test]

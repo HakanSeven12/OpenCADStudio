@@ -27,6 +27,7 @@ inventory = "0.3"
 document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "e6f2825ca8eaaa95ee6abcc27d467e09226fa254", features = ["serde", "mline-pilot", "toolsets"] }
 ocs_geom = { path = "../ocs_geom" }
 ocs_tin = { path = "../ocs_tin" }
+ocs_corridor = { path = "../ocs_corridor" }
 ocs_solid = { path = "../ocs_solid" }
 flate2 = "1"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "tiff", "webp", "gif"] }

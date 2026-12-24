@@ -2218,6 +2218,9 @@ impl OpenCADStudio {
             if native_graph_changed {
                 scene.sync_native_parametric_graph();
             }
+            // A corridor whose stored sections were kept is back with what
+            // they were built from, or was told of when the edit was made.
+            scene.civil_follow.notices.clear();
             scene.clear_preview_wire();
         }
         if reference_session_changed {

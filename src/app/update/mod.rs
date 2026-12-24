@@ -1031,6 +1031,13 @@ impl OpenCADStudio {
             for notice in notices {
                 self.command_line.push_output(&notice);
             }
+            tab.scene.watch_civil_followers();
+            for left in std::mem::take(&mut tab.scene.civil_follow.notices) {
+                self.command_line.push_error(&match left.reason {
+                    None => crate::tf!("Corridor {} is out of date: it keeps the sections the drawing holds, because rebuilding it here would lose some of them.", left.name),
+                    Some(reason) => crate::tf!("Corridor {} was not rebuilt: {}.", left.name, reason),
+                });
+            }
             for failed in std::mem::take(&mut tab.scene.composite_rebuilds.notices) {
                 self.command_line.push_error(&crate::tf!(
                     "Composite surface \"{}\" was not updated and keeps its old shape: {}.",

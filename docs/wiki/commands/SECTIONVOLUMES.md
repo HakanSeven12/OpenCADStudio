@@ -36,6 +36,7 @@ A row per section: the chainage (as read on the alignment, after station equatio
 - **Curve correction**: on a curve the material lies off the centre line, so it travels further on the outside of the bend and less on the inside. Each volume is multiplied by (length + c × turn) / length, where c is the offset of the area's centroid (the two sections' centroids weighted by their areas) and turn is how far the alignment turns between the sections, in radians. For a section that does not change this is exact on an arc, a spiral or both (Pappus' rule); on a straight it is nought.
 
 ## Notes
+- A corridor's surfaces (Top, Datum) can be picked like any other; those of a corridor rebuilt here are read as they are now. After the drawing is opened again, run REBUILDCORRIDOR first.
 - Areas are in square drawing units and volumes in cubic drawing units (m2 and m3 in a metre drawing).
 - Nothing has a built-in interval, width, gap or number of decimals: the panel says what is still needed.
 - Large jobs are worked out in the background with a progress bar; **Cancel**, or closing the panel, stops them and nothing is written.

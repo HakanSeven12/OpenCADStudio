@@ -730,7 +730,7 @@ fn contours_of(app: &OpenCADStudio, surface: Handle) -> usize {
     let doc = &app.tabs[app.active_tab].scene.session.document;
     let EntityType::Extended(x) = doc.get_entity(surface).unwrap() else { panic!() };
     let document::entities::ExtendedEntityData::Civil(data) = &x.data else { panic!() };
-    crate::entities::civil::surface_contours(data, doc).len()
+    crate::entities::civil::surface_contours(data, surface, doc).len()
 }
 
 fn type_interval(app: &mut OpenCADStudio, field: &'static str, text: &str) {
@@ -864,4 +864,439 @@ fn a_query_gives_the_box_of_a_civil_object() {
         let got = bounds("AECC_ALIGNMENT", axis);
         assert!((got[0] - wanted[0]).abs() < 1e-6 && (got[1] - wanted[1]).abs() < 1e-6, "{axis}: {got:?}");
     }
+}
+
+/// A road of 100 along x from 50 up to 52, a one-lane assembly and the
+/// corridor of the two, which nothing has built.
+fn road(app: &mut OpenCADStudio) -> [Handle; 3] {
+    use c3d::pkt::{chain, new_part_name, parameter_side, point_delta, PktPackage, PktSide};
+    let i = app.active_tab;
+    let mut strip = PktPackage::new_package("Strip", &new_part_name("Strip"));
+    strip.parameters = vec![parameter_side(PktSide::Right)];
+    (strip.flowchart, strip.start) = chain(vec![
+        point_delta(1, "P1", None, None, "0", "0", &[]),
+        point_delta(2, "P2", Some("P1"), Some(("L1", &["Top"])), "3.5", "-0.07", &["ETW"]),
+    ]);
+    let source = c3d::PktSource { library: "[ \"C:\\\\Strip.pkt\" ]".into(), path: "C:\\Strip.pkt".into() };
+    let doc = &mut app.tabs[i].scene.session.document;
+    let alignment = c3d::add_alignment(doc, "Road", &[Vector2::new(0.0, 0.0), Vector2::new(100.0, 0.0)], None).unwrap();
+    let profile = c3d::add_profile(doc, alignment, "Grade", &[Vector2::new(0.0, 50.0), Vector2::new(100.0, 52.0)], &[], None).unwrap();
+    let assembly = c3d::add_assembly(doc, "Section", document::types::Vector3::new(0.0, 50.0, 0.0), None).unwrap();
+    c3d::add_pkt_subassembly(doc, assembly, "Lane", &source, &strip, PktSide::Right, &[], None).unwrap();
+    let corridor = c3d::add_corridor(doc, "Corridor", "Baseline", "Region", alignment, profile, assembly, None).unwrap();
+    [alignment, profile, corridor]
+}
+
+/// REBUILDCORRIDOR draws a corridor nothing has built, picks every corridor when none is given,
+/// and leaves the drawing unmodified, with no undo step.
+#[test]
+fn rebuilding_a_corridor_draws_it_and_leaves_the_drawing_alone() {
+    let (mut app, i) = app();
+    let rebuild = |app: &mut OpenCADStudio| run_at(i, app, "REBUILDCORRIDOR", Default::default(), &[], &[], &[]);
+    assert!(rebuild(&mut app).is_err(), "no corridor yet");
+
+    let [_, _, corridor] = road(&mut app);
+    app.tabs[i].dirty = false;
+    let undo = app.tabs[i].history.undo_stack.len();
+
+    let draws = |app: &OpenCADStudio| cv::decoded(arch_data(app, corridor), corridor.value(), &app.tabs[i].scene.session.document).unwrap().polylines.len();
+    assert_eq!(draws(&app), 0);
+    let message = rebuild(&mut app).unwrap();
+    // Every 25 from 0 to 100.
+    assert_eq!(message, "Corridor Corridor rebuilt with 5 section(s).");
+    assert_eq!(draws(&app), 5 + 1, "a link per section and the edge line");
+    assert!(!app.tabs[i].dirty, "nothing to save");
+    assert_eq!(app.tabs[i].history.undo_stack.len(), undo, "no undo step");
+}
+
+/// The points the corridor draws, in order.
+fn corridor_points(app: &OpenCADStudio, corridor: Handle) -> Vec<[f64; 3]> {
+    let doc = &app.tabs[app.active_tab].scene.session.document;
+    let drawn = cv::decoded(arch_data(app, corridor), corridor.value(), doc).unwrap();
+    drawn.polylines.iter().flat_map(|p| p.points.iter().copied()).collect()
+}
+
+fn redo(app: &mut OpenCADStudio) {
+    let _ = app.update(crate::app::Message::History(crate::ui::messages::HistoryMsg::Redo));
+}
+
+/// Moving a PVI in the profile view and a PI in plan moves the corridor
+/// with it; each is one undo step, and undo and redo take the corridor along.
+#[test]
+fn a_corridor_follows_its_profile_and_alignment_and_one_undo_takes_both_back() {
+    let (mut app, i) = app();
+    let [alignment, profile, corridor] = road(&mut app);
+    let doc = &mut app.tabs[i].scene.session.document;
+    let view = c3d::add_profile_view(doc, alignment, "View", Vector2::new(1000.0, 500.0), None).unwrap();
+    app.tabs[i].scene.bump_geometry();
+    run_at(i, &mut app, "REBUILDCORRIDOR", Default::default(), &[], &[], &[]).unwrap();
+    let first = corridor_points(&app, corridor);
+    let high = |points: &[[f64; 3]]| points.iter().map(|p| p[2]).fold(f64::MIN, f64::max);
+    assert!((high(&first) - 52.0).abs() < 1e-6);
+    let steps = app.tabs[i].history.undo_stack.len();
+
+    // The end PVI is picked and placed in the view; its station stays.
+    let frame = arch_data(&app, view).profile_view_frame().unwrap();
+    let place = |s, z| { let p = frame.to_drawing(s, z); [p.x, p.y, 0.0] };
+    let message = run_at(i, &mut app, "EDITPROFILEGEOMETRY", [vec![view], vec![], vec![]], &[place(98.0, 52.2), place(140.0, 56.0)], &[], &[]).unwrap();
+    assert_eq!(message, "PVI moved from station 100.000 to 100.000, elevation 56.000.");
+    let raised = corridor_points(&app, corridor);
+    assert!((high(&raised) - 56.0).abs() < 1e-6, "the corridor went up with its profile");
+    undo(&mut app);
+    assert_eq!(corridor_points(&app, corridor), first);
+    assert_eq!(arch_data(&app, profile).profile_pvis()[1].point.y, 52.0);
+    assert_eq!(app.tabs[i].history.undo_stack.len(), steps, "one step");
+    redo(&mut app);
+    assert_eq!(corridor_points(&app, corridor), raised);
+    undo(&mut app);
+
+    // Exact values win over the point.
+    run_at(i, &mut app, "EDITPROFILEGEOMETRY", [vec![view], vec![], vec![]], &[place(0.0, 50.0), place(0.0, 51.0)], &[("elevation", 45.5)], &[]).unwrap();
+    assert_eq!(arch_data(&app, profile).profile_pvis()[0].point.y, 45.5);
+    undo(&mut app);
+
+    // The start of the alignment goes 30 aside.
+    run_at(i, &mut app, "EDITALIGNMENTGEOMETRY", [vec![alignment], vec![], vec![]], &[[1.0, 1.0, 0.0], [0.0, 30.0, 0.0]], &[], &[]).unwrap();
+    let turned = corridor_points(&app, corridor);
+    assert!(turned.iter().any(|p| p[0].hypot(p[1] - 30.0) < 1e-6), "the corridor starts at the new point");
+    undo(&mut app);
+    assert_eq!(corridor_points(&app, corridor), first);
+    assert_eq!(app.tabs[i].history.undo_stack.len(), steps, "one step");
+}
+
+/// A refused edit says why, and leaves neither a change nor an undo step.
+#[test]
+fn a_refused_geometry_edit_leaves_no_undo_step() {
+    let (mut app, i) = app();
+    let [alignment, _, _] = road(&mut app);
+    let steps = app.tabs[i].history.undo_stack.len();
+    let on_itself = [[0.0, 0.0, 0.0], [100.0, 0.0, 0.0]];
+    assert!(run_at(i, &mut app, "EDITALIGNMENTGEOMETRY", [vec![alignment], vec![], vec![]], &on_itself, &[], &[]).is_err());
+    app.finish_pending_history(i);
+    assert_eq!(app.tabs[i].history.undo_stack.len(), steps);
+}
+
+/// A corridor nothing has built or drawn stays as it is when its profile
+/// changes; one made by command draws at once.
+#[test]
+fn only_a_drawn_corridor_follows_and_a_new_one_is_drawn() {
+    let (mut app, i) = app();
+    let [alignment, profile, corridor] = road(&mut app);
+    app.tabs[i].scene.watch_civil_followers();
+    app.tabs[i].scene.bump_entities(&[(profile, crate::scene::ChangeKind::Modified), (alignment, crate::scene::ChangeKind::Modified)]);
+    assert_eq!(corridor_points(&app, corridor), [[0.0; 3]; 0]);
+    let assembly = civil_of(&app, "AECC_ASSEMBLY")[0];
+    run_at(i, &mut app, "CREATECORRIDOR", [vec![alignment], vec![assembly], vec![]], &[], &[], &[]).unwrap();
+    let made = civil_of(&app, "AECC_CORRIDOR").into_iter().find(|h| *h != corridor).unwrap();
+    assert!(!corridor_points(&app, made).is_empty(), "drawn as it is made");
+}
+
+/// A corridor's surfaces are worked out with it: the commands that read
+/// surfaces find them, they follow the profile, and undo takes them back.
+#[test]
+fn a_corridors_surfaces_give_volumes_and_follow_its_profile() {
+    use c3d::pkt::{chain, new_part_name, parameter_side, point_delta, PktPackage, PktSide};
+    let (mut app, i) = app();
+    let [alignment, profile, _] = road(&mut app);
+    // A lane 3.5 wide with a base under it, 0.5 deep at the centre line.
+    let mut strip = PktPackage::new_package("Paved", &new_part_name("Paved"));
+    strip.parameters = vec![parameter_side(PktSide::Right)];
+    (strip.flowchart, strip.start) = chain(vec![
+        point_delta(1, "P1", None, None, "0", "0", &[]),
+        point_delta(2, "P2", Some("P1"), Some(("L1", &["Top"])), "3.5", "-0.07", &["ETW"]),
+        point_delta(3, "P3", Some("P2"), Some(("L2", &["Datum"])), "-3.5", "-0.43", &[]),
+    ]);
+    let source = c3d::PktSource { library: "[ \"C:\\\\Paved.pkt\" ]".into(), path: "C:\\Paved.pkt".into() };
+    let doc = &mut app.tabs[i].scene.session.document;
+    let assembly = c3d::add_assembly(doc, "Paved", document::types::Vector3::new(0.0, 80.0, 0.0), None).unwrap();
+    c3d::add_pkt_subassembly(doc, assembly, "Paved", &source, &strip, PktSide::Right, &[], None).unwrap();
+    app.tabs[i].scene.watch_civil_followers();
+    run_at(i, &mut app, "CREATECORRIDOR", [vec![alignment], vec![assembly], vec![]], &[], &[], &[("surfaces", "Top and Datum")]).unwrap();
+
+    // Only the corridor defines them so far: the drawing has no object.
+    let doc = &app.tabs[i].scene.session.document;
+    assert!(crate::app::commands::surfaces::surfaces(doc).is_empty());
+    let made = crate::entities::corridor::unplaced_surfaces(doc);
+    let named = |end: &str| made.iter().map(|s| s.0.clone()).find(|n| n.ends_with(end)).unwrap();
+    let (top, datum) = (named("Top"), named("Datum"));
+    let level = |app: &OpenCADStudio, y: f64| {
+        let made = crate::entities::corridor::unplaced_surfaces(&app.tabs[i].scene.session.document);
+        cv::engine_tin_of(&made.iter().find(|s| s.0 == top).unwrap().1).elevations().at(50.0, y)
+    };
+    let near = |a: Option<f64>, b: f64| a.is_some_and(|a| (a - b).abs() < 1e-6);
+    assert!(near(level(&app, -1.75), 51.0 - 0.035), "{:?}", level(&app, -1.75));
+    assert_eq!(level(&app, 1.0), None, "nothing left of the lane");
+
+    // The triangle between them, 3.5 x 0.5 / 2, over the 100 of the road.
+    let _ = app.run_command_line(&format!("SECTIONVOLUMES ALIGNMENT \"Road\" FROM \"{datum}\" TO \"{top}\" INTERVAL 20 LEFT 5 RIGHT 5 DECIMALS 3 REPORT ONLY"));
+    let said: Vec<String> = app.command_line.history.iter().map(|h| h.text.clone()).collect();
+    assert!(said.iter().any(|l| l.contains("cut 0.000 m3, fill 87.500 m3")), "{said:#?}");
+
+    app.finish_pending_history(i);
+    let steps = app.tabs[i].history.undo_stack.len();
+    let doc = &mut app.tabs[i].scene.session.document;
+    let view = c3d::add_profile_view(doc, alignment, "View", Vector2::new(1000.0, 500.0), None).unwrap();
+    app.tabs[i].scene.bump_geometry();
+    app.tabs[i].scene.watch_civil_followers();
+    let frame = arch_data(&app, view).profile_view_frame().unwrap();
+    let place = |s, z| { let p = frame.to_drawing(s, z); [p.x, p.y, 0.0] };
+    run_at(i, &mut app, "EDITPROFILEGEOMETRY", [vec![view], vec![], vec![]], &[place(98.0, 52.2), place(100.0, 56.0)], &[], &[]).unwrap();
+    assert!(near(level(&app, -1.75), 53.0 - 0.035), "the surface went up with the road");
+
+    // As surfaces of the drawing every other command reads them.
+    app.start_corridor_extract();
+    let rows = app.dialogs.surface_dialogs.corridor.as_ref().unwrap().rows.clone();
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    let _ = app.on_surface_dialog(crate::ui::window::surface_dialogs::SurfaceDialogMsg::CorridorOk);
+    let doc = &app.tabs[i].scene.session.document;
+    let copies = crate::app::commands::surfaces::surfaces(doc);
+    assert_eq!(copies.len(), 2, "{copies:?}");
+    let copy = copies.iter().find(|s| s.0 == format!("{top} (1)")).unwrap().1;
+    assert!(near(cv::engine_tin(doc, Handle::new(copy)).unwrap().elevations().at(50.0, -1.75), 53.0 - 0.035));
+    undo(&mut app);
+    undo(&mut app);
+    assert!(near(level(&app, -1.75), 51.0 - 0.035));
+    assert_eq!(arch_data(&app, profile).profile_pvis()[1].point.y, 52.0);
+    assert_eq!(app.tabs[i].history.undo_stack.len(), steps, "one step");
+}
+
+/// The corridor panels: a region is split and changed, sections are added
+/// and removed, the corridor follows, each Apply is one undo step, and a
+/// saved drawing gives the definition back.
+#[test]
+fn the_corridor_panels_change_the_definition_and_build_it_again() {
+    use crate::entities::corridor_edit as edit;
+    use crate::ui::window::corridor_properties::{CorridorPropertiesMsg as P, Tick};
+    use crate::ui::window::corridor_section::CorridorSectionMsg as S;
+    let (mut app, i) = app();
+    let [_, _, corridor] = road(&mut app);
+    let line = document::entities::Line::from_points(document::types::Vector3::new(-10.0, -6.0, 0.0), document::types::Vector3::new(110.0, -6.0, 0.0));
+    let edge = app.tabs[i].scene.session.document.add_entity(EntityType::Line(line)).unwrap();
+    app.tabs[i].scene.bump_geometry();
+    run_at(i, &mut app, "REBUILDCORRIDOR", Default::default(), &[], &[], &[]).unwrap();
+    app.finish_pending_history(i);
+    let first = corridor_points(&app, corridor);
+    let steps = app.tabs[i].history.undo_stack.len();
+    let regions = |app: &OpenCADStudio| {
+        let d = edit::definition(&app.tabs[i].scene.session.document, corridor).unwrap();
+        d.baselines[0].regions.iter().map(|r| (r.start, r.end, r.frequency.along_tangents, r.targets.len())).collect::<Vec<_>>()
+    };
+
+    // Split at the middle; the second half is denser and runs to the line.
+    app.tabs[i].scene.select_entity(edge, true);
+    let _ = app.run_command_line("EDITCORRIDORPROPERTIES");
+    assert_eq!(app.active_modal, Some(crate::app::ModalKind::CorridorProperties));
+    let slot = app.dialogs.corridor_properties_dialog.as_ref().unwrap().shown_slots().iter().position(|s| s.kind == c3d::TargetKind::Offset).unwrap();
+    for m in [P::Split, P::Tangents("10".into()), P::Tick(Tick::Profile, true), P::Lines(slot), P::Apply] {
+        let _ = app.update_corridor_properties(m);
+    }
+    assert_eq!(app.dialogs.corridor_properties_dialog.as_ref().unwrap().error, None);
+    assert_eq!(regions(&app), [(0.0, 50.0, 25.0, 0), (50.0, 100.0, 10.0, 1)]);
+    let split = corridor_points(&app, corridor);
+    let widest = |points: &[[f64; 3]], from: f64, to: f64| points.iter().filter(|p| p[0] > from && p[0] < to).map(|p| -p[1]).fold(0.0, f64::max);
+    assert!((widest(&split, 0.0, 49.0) - 3.5).abs() < 1e-6 && (widest(&split, 51.0, 100.0) - 6.0).abs() < 1e-6, "the lane runs to the line in the second half");
+    app.close_active_modal();
+    undo(&mut app);
+    assert_eq!(corridor_points(&app, corridor), first);
+    assert_eq!(app.tabs[i].history.undo_stack.len(), steps, "one step");
+    redo(&mut app);
+    assert_eq!(corridor_points(&app, corridor), split);
+
+    // The section panel: the level of the shown points, a section added and
+    // taken away.
+    let _ = app.run_command_line("VIEWEDITCORRIDORSECTION");
+    let sections = |app: &OpenCADStudio| app.dialogs.corridor_section_dialog.as_ref().unwrap().cuts.as_ref().unwrap().cuts.len();
+    let before = sections(&app);
+    for m in [S::Station("33".into()), S::Add] {
+        let _ = app.update_corridor_section(m);
+    }
+    let state = app.dialogs.corridor_section_dialog.as_ref().unwrap();
+    assert_eq!(state.error, None);
+    assert_eq!((sections(&app), state.shown().unwrap().station, state.is_added()), (before + 1, 33.0, true));
+    // 2 % up from 50, and the lane falls 0.07 over 3.5.
+    let levels: Vec<[f64; 2]> = state.shown().unwrap().points.iter().map(|p| p.0).collect();
+    assert!((levels[0][1] - 50.66).abs() < 1e-9 && (levels[1][0] - 3.5).abs() < 1e-9 && (levels[1][1] - 50.59).abs() < 1e-9, "{levels:?}");
+    let _ = app.update_corridor_section(S::Add);
+    assert!(app.dialogs.corridor_section_dialog.as_ref().unwrap().error.is_some(), "it is there already");
+
+    // Written, read and defined the same.
+    let doc = &app.tabs[i].scene.session.document;
+    let bytes = document::io::dwg::DwgWriter::write_to_vec(doc).unwrap();
+    let back = document::Document::from(document::io::dwg::DwgReader::from_stream(std::io::Cursor::new(bytes)).read().unwrap());
+    let (ours, theirs) = (edit::definition(doc, corridor).unwrap(), edit::definition(&back, corridor).unwrap());
+    assert_eq!(ours, theirs);
+    assert_eq!((theirs.baselines[0].regions.len(), theirs.baselines[0].stations.len()), (2, 1));
+
+    let _ = app.update_corridor_section(S::Remove);
+    assert_eq!(sections(&app), before);
+    // Saved, it opens built, and the panel changes it all the same.
+    let built = |app: &OpenCADStudio| {
+        let Some(EntityType::Extended(x)) = app.tabs[i].scene.session.document.get_entity(corridor) else { panic!("the corridor is in the drawing") };
+        let document::entities::ExtendedEntityData::Civil(data) = &x.data else { panic!("the corridor reads as one") };
+        data.corridor_sections().len()
+    };
+    assert_eq!(built(&app), 0);
+    let doc = &app.tabs[i].scene.session.document;
+    let saved = crate::io::prepare_document_for_save(doc.clone(), doc.version);
+    let bytes = document::io::dwg::DwgWriter::write_to_vec(&saved).unwrap();
+    app.close_active_modal();
+    app.tabs[i].scene.session.document = document::Document::from(document::io::dwg::DwgReader::from_stream(std::io::Cursor::new(bytes)).read().unwrap());
+    app.tabs[i].scene.bump_geometry();
+    assert_eq!(built(&app), before);
+    let _ = app.run_command_line("EDITCORRIDORPROPERTIES");
+    assert_eq!(app.dialogs.corridor_properties_dialog.as_ref().unwrap().locked, None);
+    for m in [P::Tangents("5".into()), P::Apply] {
+        let _ = app.update_corridor_properties(m);
+    }
+    assert_eq!(app.dialogs.corridor_properties_dialog.as_ref().unwrap().error, None);
+    assert_eq!(regions(&app)[0], (0.0, 50.0, 5.0, 0));
+    assert!(built(&app) > before, "its record holds the new sections");
+    app.close_active_modal();
+    // An object that is no corridor has no definition to write.
+    assert_eq!(edit::editable(&app.tabs[i].scene.session.document, edge), Err(edit::Refusal::Unread));
+}
+
+/// A file opened twice: a rebuild in one is not the other's,
+/// and a panel goes on changing the drawing it was opened on.
+#[test]
+fn a_corridor_panel_and_a_rebuild_keep_to_their_drawing() {
+    use crate::entities::corridor_edit as edit;
+    use crate::ui::window::corridor_properties::CorridorPropertiesMsg as P;
+    let (mut app, first) = app();
+    let [_, _, corridor] = road(&mut app);
+    app.tabs.push(crate::app::tab_document::DocumentTab::new_drawing(99));
+    let second = app.tabs.len() - 1;
+    let bytes = document::io::dwg::DwgWriter::write_to_vec(&app.tabs[first].scene.session.document).unwrap();
+    for i in [first, second] {
+        let read = document::io::dwg::DwgReader::from_stream(std::io::Cursor::new(bytes.clone())).read().unwrap();
+        app.tabs[i].scene.session.document = document::Document::from(read);
+    }
+    let record = |app: &OpenCADStudio, i: usize| {
+        let Some(EntityType::Extended(x)) = app.tabs[i].scene.session.document.get_entity(corridor) else { panic!("the corridor is in the drawing") };
+        let document::entities::ExtendedEntityData::Civil(data) = &x.data else { panic!("the corridor reads as one") };
+        data.clone()
+    };
+    let drawn = |app: &OpenCADStudio, i: usize| crate::entities::corridor::shown(&app.tabs[i].scene.session.document, &record(app, i)).is_some();
+    assert_eq!(record(&app, first).raw_dwg_data, record(&app, second).raw_dwg_data);
+    for i in [first, second] {
+        app.tabs[i].scene.bump_geometry();
+    }
+    run_at(first, &mut app, "REBUILDCORRIDOR", Default::default(), &[], &[], &[]).unwrap();
+    assert_eq!((drawn(&app, first), drawn(&app, second)), (true, false));
+    let copy = app.tabs[first].scene.session.document.clone();
+    assert!(crate::entities::corridor::shown(&copy, &record(&app, first)).is_some(), "a copy to save is the drawing");
+
+    // Every object replaced by an equal one, with no word of which.
+    let handles: Vec<Handle> = app.tabs[first].scene.session.document.entities().map(|e| e.common().handle).collect();
+    let kept = app.tabs[first].scene.session.document.clone();
+    for h in handles {
+        let _same = app.tabs[first].scene.session.document.get_entity_mut(h);
+    }
+    drop(kept);
+    app.tabs[first].scene.bump_geometry();
+    assert!(drawn(&app, first), "still rebuilt");
+
+    app.active_tab = first;
+    let _ = app.run_command_line("EDITCORRIDORPROPERTIES");
+    app.active_tab = second;
+    for m in [P::Tangents("10".into()), P::Apply] {
+        let _ = app.update_corridor_properties(m);
+    }
+    assert_eq!(app.dialogs.corridor_properties_dialog.as_ref().unwrap().error, None);
+    let spacing = |app: &OpenCADStudio, i: usize| edit::definition(&app.tabs[i].scene.session.document, corridor).unwrap().baselines[0].regions[0].frequency.along_tangents;
+    assert_eq!((spacing(&app, first), spacing(&app, second)), (10.0, 25.0));
+
+    // Its drawing closed, it says so and changes nothing.
+    app.dialogs.corridor_properties_dialog.as_mut().unwrap().tab = u64::MAX;
+    let _ = app.update_corridor_properties(P::Apply);
+    assert!(app.dialogs.corridor_properties_dialog.as_ref().unwrap().error.is_some());
+    assert_eq!((spacing(&app, first), spacing(&app, second)), (10.0, 25.0));
+}
+
+/// A definition the record's writer refuses changes nothing and leaves no
+/// undo step.
+#[test]
+fn a_refused_corridor_definition_leaves_no_undo_step() {
+    use crate::entities::corridor_edit as edit;
+    use crate::ui::window::corridor_properties::CorridorPropertiesMsg as P;
+    let (mut app, i) = app();
+    let [_, _, corridor] = road(&mut app);
+    app.tabs[i].scene.bump_geometry();
+    app.finish_pending_history(i);
+    let steps = app.tabs[i].history.undo_stack.len();
+    let was = app.tabs[i].scene.session.document.clone();
+    let _ = app.run_command_line("EDITCORRIDORPROPERTIES");
+    // An assembly the drawing does not have.
+    app.dialogs.corridor_properties_dialog.as_mut().unwrap().now.baselines[0].regions[0].assembly = 0xFFFF_FFF0;
+    let _ = app.update_corridor_properties(P::Apply);
+    assert!(app.dialogs.corridor_properties_dialog.as_ref().unwrap().error.is_some());
+    app.finish_pending_history(i);
+    assert_eq!(app.tabs[i].history.undo_stack.len(), steps);
+    assert!(app.tabs[i].scene.session.document == was);
+    assert!(edit::change(&was, corridor, &edit::definition(&was, corridor).unwrap()).is_ok());
+}
+
+/// The picture other programs draw a profile view and an alignment from
+/// follows an edit; an object without one gets none.
+#[test]
+fn a_geometry_edit_draws_the_saved_pictures_again() {
+    use crate::entities::proxy_graphics::{decode, encode};
+    let (mut app, i) = app();
+    let [alignment, profile, _] = road(&mut app);
+    let doc = &mut app.tabs[i].scene.session.document;
+    let view = c3d::add_profile_view(doc, alignment, "View", Vector2::new(1000.0, 500.0), None).unwrap();
+    let live = |app: &OpenCADStudio, h: Handle| cv::decoded(arch_data(app, h), h.value(), &app.tabs[i].scene.session.document).unwrap();
+    for h in [view, alignment] {
+        let blob = encode(&live(&app, h)).unwrap();
+        app.tabs[i].scene.session.document.get_entity_mut(h).unwrap().common_mut().graphic_data = Some(blob);
+    }
+    app.tabs[i].scene.bump_geometry();
+    let picture = |app: &OpenCADStudio, h: Handle| app.tabs[i].scene.session.document.get_entity(h).unwrap().common().graphic_data.clone();
+    let runs = |d: &crate::entities::proxy_graphics::Decoded| {
+        let mut runs: Vec<_> = d.polylines.iter().map(|p| p.points.to_vec()).collect();
+        runs.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        runs
+    };
+    let (of_view, of_road) = (picture(&app, view), picture(&app, alignment));
+
+    let frame = arch_data(&app, view).profile_view_frame().unwrap();
+    let place = |s, z| { let p = frame.to_drawing(s, z); [p.x, p.y, 0.0] };
+    run_at(i, &mut app, "EDITPROFILEGEOMETRY", [vec![view], vec![], vec![]], &[place(98.0, 52.2), place(100.0, 51.0)], &[], &[]).unwrap();
+    let now = picture(&app, view);
+    assert_ne!(now, of_view);
+    let (saved, drawn) = (decode(&now.unwrap()), live(&app, view));
+    assert_eq!(runs(&saved), runs(&drawn));
+    assert_eq!(saved.texts.len(), drawn.texts.len());
+    assert_eq!(picture(&app, alignment), of_road, "the alignment did not move");
+    assert_eq!(picture(&app, profile), None);
+
+    run_at(i, &mut app, "EDITALIGNMENTGEOMETRY", [vec![alignment], vec![], vec![]], &[[1.0, 1.0, 0.0], [0.0, 30.0, 0.0]], &[], &[]).unwrap();
+    assert_ne!(picture(&app, alignment), of_road);
+    assert_eq!(runs(&decode(&picture(&app, alignment).unwrap())), runs(&live(&app, alignment)));
+    undo(&mut app);
+    undo(&mut app);
+    assert_eq!((picture(&app, view), picture(&app, alignment)), (of_view, of_road));
+}
+
+/// A picture of a corridor panel, to look at. OCS_PICTURE is the file and
+/// OCS_PICTURE_OF the command; OCS_PICTURE_DRAWING opens a drawing in place
+/// of a new one. One picture a run: the renderer starts once a program.
+#[test]
+#[ignore = "writes a picture to look at"]
+fn a_picture_of_a_corridor_panel() {
+    let var = |name: &str| std::env::var(name).ok();
+    let (mut app, i) = app();
+    match var("OCS_PICTURE_DRAWING") {
+        Some(path) => app.tabs[i].scene.session.document = document::Document::from(document::io::dwg::DwgReader::from_file(path).unwrap().read().unwrap()),
+        None => drop(road(&mut app)),
+    }
+    app.tabs[i].scene.bump_geometry();
+    let _ = app.run_command_line(&var("OCS_PICTURE_OF").expect("OCS_PICTURE_OF"));
+    if let Some(section) = &app.dialogs.corridor_section_dialog {
+        let middle = section.cuts.as_ref().map_or(0, |c| c.cuts.len() / 2);
+        let _ = app.update_corridor_section(crate::ui::window::corridor_section::CorridorSectionMsg::Show(middle));
+    }
+    let _one = crate::headless_ui_lock();
+    let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), iced::Size::new(1400.0, 1100.0), app.view_main());
+    assert!(ui.snapshot(&iced::Theme::Dark).unwrap().matches_image(var("OCS_PICTURE").expect("OCS_PICTURE")).unwrap());
 }

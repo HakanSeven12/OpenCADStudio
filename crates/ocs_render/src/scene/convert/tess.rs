@@ -782,6 +782,22 @@ pub(crate) struct ProxyInherit {
     pub line_weight_px: f32,
 }
 
+/// The width a preview's text is drawn with, which its alignment is taken of:
+/// the advance of a TrueType one's glyphs, the reach of any other's strokes.
+fn text_width(document: &document::Document, t: &convert::proxy_graphics::ProxyText) -> f64 {
+    let font = t.font_name(document);
+    let factor = if t.width_factor > 0.0 { t.width_factor as f32 } else { 1.0 };
+    let (height, oblique) = (t.height as f32, t.oblique as f32);
+    let face = crate::text::font_face::Face::resolve(&font);
+    if face.ttf_family().is_some() && !crate::text::web_font::requires_shaping(&t.text) {
+        let bold = t.typeface.as_ref().is_some_and(|f| f.bold);
+        return crate::text::glyph_quads::layout_glyph_quads_shared(height, 0.0, factor, oblique, 1.0, &font, bold, &t.text).1.into();
+    }
+    let (strokes, _) = crate::scene::text::lff::tessellate_text_ex([0.0, 0.0], height, 0.0, factor, oblique, &font, &t.text);
+    let (lo, hi) = strokes.iter().flatten().fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), p| (lo.min(p[0]), hi.max(p[0])));
+    if lo <= hi { f64::from(hi - lo) } else { 0.0 }
+}
+
 /// Wires for a decoded proxy-graphics preview. Each primitive's traits
 /// resolve against its sub-entity layer (ByLayer) or the proxy entity itself
 /// (ByBlock); primitives sharing a style share one wire. `show` turns a colour
@@ -2504,7 +2520,7 @@ pub(crate) fn proxy_wires(
     if let EntityType::Extended(entity) = e {
         if let document::entities::ExtendedEntityData::Civil(data) = &entity.data {
             if data.civil_kind().is_some()
-                && (!blob.as_deref().is_some_and(civil_drawn_cache) || crate::entities::civil::is_reduced(data))
+                && (!blob.as_deref().is_some_and(civil_drawn_cache) || crate::entities::civil::is_reduced(data) || crate::entities::corridor::shown(document, data).is_some())
             {
                 return Some(
                     crate::entities::civil::decoded(data, e.common().handle.value(), document)
@@ -2532,7 +2548,7 @@ pub fn proxy_preview(
     if let EntityType::Extended(entity) = e {
         if let document::entities::ExtendedEntityData::Civil(data) = &entity.data {
             if data.civil_kind().is_some()
-                && (!blob.as_deref().is_some_and(civil_drawn_cache) || crate::entities::civil::is_reduced(data))
+                && (!blob.as_deref().is_some_and(civil_drawn_cache) || crate::entities::civil::is_reduced(data) || crate::entities::corridor::shown(document, data).is_some())
             {
                 return crate::entities::civil::decoded(data, e.common().handle.value(), document)
                     .filter(|dec| !dec.is_empty());
@@ -2541,6 +2557,33 @@ pub fn proxy_preview(
     }
     blob.map(|blob| convert::proxy_graphics::decode(&blob))
         .filter(|dec| !dec.is_empty())
+}
+
+/// Draws the picture other programs show of the civil object `handle` again,
+/// after an edit of what it is drawn from. An object without such a picture
+/// is left without one, and one this program draws nothing of keeps its own.
+pub fn redraw_saved_picture(document: &mut document::Document, handle: Handle) {
+    let blob = |document: &document::Document| {
+        let e = document.get_entity(handle)?;
+        let EntityType::Extended(entity) = e else { return None };
+        let document::entities::ExtendedEntityData::Civil(data) = &entity.data else { return None };
+        proxy_blob(e).filter(|b| civil_drawn_cache(b.as_ref()))?;
+        let mut drawn = crate::entities::civil::decoded(data, handle.value(), document).filter(|d| !d.is_empty())?;
+        for t in drawn.texts.iter_mut().filter(|t| t.align != [0.0; 2]) {
+            let width = text_width(document, t);
+            let (x, y) = (-t.align[0] * width, -t.align[1] * t.height);
+            let (sin, cos) = t.rotation.sin_cos();
+            t.position[0] += x * cos - y * sin;
+            t.position[1] += x * sin + y * cos;
+            t.align = [0.0; 2];
+        }
+        convert::proxy_graphics::encode(&drawn)
+    };
+    if let Some(blob) = blob(document) {
+        if let Some(e) = document.get_entity_mut(handle) {
+            e.common_mut().graphic_data = Some(blob);
+        }
+    }
 }
 
 #[cfg(test)]

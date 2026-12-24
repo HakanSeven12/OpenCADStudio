@@ -745,6 +745,7 @@ pub fn paste_entities_kernel(
                 new_entity,
                 annotation_delta,
             );
+            crate::entities::property_sets::paste(doc, new_entity, &cap.property_sets);
         }
     }
 

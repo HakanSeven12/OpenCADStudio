@@ -15280,3 +15280,18 @@ xlayer =
 
 xref-palette =
     .filter = Filtruj odnośniki według nazwy…
+
+property-set-command =
+    .option = PROPERTYSET  Podaj opcję [Attach/DETach/Set/DEFine/Remove/List] <Attach>:
+    .set-name = PROPERTYSET  Podaj nazwę zestawu właściwości:
+    .property-name = PROPERTYSET  Podaj nazwę właściwości:
+    .new-value = PROPERTYSET  Podaj nową wartość:
+    .add-property = PROPERTYSET  Podaj nazwę dodawanej właściwości lub . aby zakończyć <.>:
+    .type = PROPERTYSET  Podaj typ właściwości [Text/Real/Integer/Yes-no/Auto-number] <Text>:
+    .default = PROPERTYSET  Podaj wartość domyślną <__ocs_fmt_0__>:
+    .unknown-set = Nie ma zestawu właściwości o tej nazwie.
+    .unknown-property = Zestaw nie zawiera takiej właściwości.
+    .taken = Zestaw zawiera już tę właściwość.
+    .changed = PROPERTYSET: zmieniono obiekty: __ocs_fmt_0__.
+    .none = PROPERTYSET: brak zestawów właściwości w tym rysunku.
+    .saved = PROPERTYSET: zapisano zestaw właściwości '__ocs_fmt_0__'.

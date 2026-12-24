@@ -15253,3 +15253,18 @@ xlayer =
 
 xref-palette =
     .filter = 参照を名前で絞り込み…
+
+property-set-command =
+    .option = PROPERTYSET  オプションを入力 [Attach/DETach/Set/DEFine/Remove/List] <Attach>:
+    .set-name = PROPERTYSET  プロパティ セット名を入力:
+    .property-name = PROPERTYSET  プロパティ名を入力:
+    .new-value = PROPERTYSET  新しい値を入力:
+    .add-property = PROPERTYSET  追加するプロパティ名を入力、. で終了 <.>:
+    .type = PROPERTYSET  プロパティの種類を入力 [Text/Real/Integer/Yes-no/Auto-number] <Text>:
+    .default = PROPERTYSET  既定値を入力 <__ocs_fmt_0__>:
+    .unknown-set = その名前のプロパティ セットはありません。
+    .unknown-property = プロパティ セットにそのプロパティはありません。
+    .taken = プロパティ セットには既にこのプロパティがあります。
+    .changed = PROPERTYSET: __ocs_fmt_0__ 個のオブジェクトを変更しました。
+    .none = PROPERTYSET: この図面にプロパティ セットはありません。
+    .saved = PROPERTYSET: プロパティ セット '__ocs_fmt_0__' を保存しました。

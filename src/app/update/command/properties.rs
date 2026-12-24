@@ -2943,6 +2943,9 @@ impl OpenCADStudio {
     /// gives the rows again; a refused value is reported here and nothing is
     /// sent.
     pub(in crate::app) fn commit_plugin_selection_edit(&mut self, key: &str, typed: String) {
+        if self.commit_property_set_edit(key, &typed) {
+            return;
+        }
         #[cfg(not(target_arch = "wasm32"))]
         {
             use ocs_plugin_api::host::{PropertyEditor, PropertyValue};

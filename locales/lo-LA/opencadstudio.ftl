@@ -15269,3 +15269,18 @@ xlayer =
 
 xref-palette =
     .filter = ກັ່ນຕອງການອ້າງອີງຕາມຊື່…
+
+property-set-command =
+    .option = PROPERTYSET  ປ້ອນຕົວເລືອກ [Attach/DETach/Set/DEFine/Remove/List] <Attach>:
+    .set-name = PROPERTYSET  ປ້ອນຊື່ຊຸດຄຸນສົມບັດ:
+    .property-name = PROPERTYSET  ປ້ອນຊື່ຄຸນສົມບັດ:
+    .new-value = PROPERTYSET  ປ້ອນຄ່າໃໝ່:
+    .add-property = PROPERTYSET  ປ້ອນຊື່ຄຸນສົມບັດທີ່ຈະເພີ່ມ, ຫຼື . ເພື່ອສິ້ນສຸດ <.>:
+    .type = PROPERTYSET  ປ້ອນປະເພດຄຸນສົມບັດ [Text/Real/Integer/Yes-no/Auto-number] <Text>:
+    .default = PROPERTYSET  ປ້ອນຄ່າເລີ່ມຕົ້ນ <__ocs_fmt_0__>:
+    .unknown-set = ບໍ່ມີຊຸດຄຸນສົມບັດຊື່ນີ້.
+    .unknown-property = ຊຸດຄຸນສົມບັດບໍ່ມີຄຸນສົມບັດນີ້.
+    .taken = ຊຸດຄຸນສົມບັດມີຄຸນສົມບັດນີ້ແລ້ວ.
+    .changed = PROPERTYSET: ປ່ຽນແລ້ວ __ocs_fmt_0__ ວັດຖຸ.
+    .none = PROPERTYSET: ບໍ່ມີຊຸດຄຸນສົມບັດໃນແບບນີ້.
+    .saved = PROPERTYSET: ບັນທຶກຊຸດຄຸນສົມບັດ '__ocs_fmt_0__' ແລ້ວ.

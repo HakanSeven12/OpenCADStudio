@@ -15275,3 +15275,18 @@ xlayer =
 
 xref-palette =
     .filter = Lọc tham chiếu theo tên…
+
+property-set-command =
+    .option = PROPERTYSET  Nhập tùy chọn [Attach/DETach/Set/DEFine/Remove/List] <Attach>:
+    .set-name = PROPERTYSET  Nhập tên bộ thuộc tính:
+    .property-name = PROPERTYSET  Nhập tên thuộc tính:
+    .new-value = PROPERTYSET  Nhập giá trị mới:
+    .add-property = PROPERTYSET  Nhập tên thuộc tính cần thêm, hoặc . để kết thúc <.>:
+    .type = PROPERTYSET  Nhập kiểu thuộc tính [Text/Real/Integer/Yes-no/Auto-number] <Text>:
+    .default = PROPERTYSET  Nhập giá trị mặc định <__ocs_fmt_0__>:
+    .unknown-set = Không có bộ thuộc tính nào tên này.
+    .unknown-property = Bộ thuộc tính không có thuộc tính này.
+    .taken = Bộ thuộc tính đã có thuộc tính này.
+    .changed = PROPERTYSET: đã thay đổi __ocs_fmt_0__ đối tượng.
+    .none = PROPERTYSET: bản vẽ này không có bộ thuộc tính.
+    .saved = PROPERTYSET: đã lưu bộ thuộc tính '__ocs_fmt_0__'.

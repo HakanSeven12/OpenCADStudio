@@ -698,7 +698,10 @@ impl OpenCADStudio {
                         continue;
                     };
                     match (cap.attribute_index, document.get_entity_mut(member)) {
-                        (None, Some(entity)) => entity.common_mut().xdictionary_handle = Some(root),
+                        (None, Some(entity)) => {
+                            entity.common_mut().xdictionary_handle = Some(root);
+                            crate::entities::property_sets::paste(document, member, &cap.property_sets);
+                        }
                         (Some(index), Some(document::EntityType::Insert(ins))) => {
                             if let Some(att) = ins.attributes.get_mut(index) {
                                 att.common.xdictionary_handle = Some(root);

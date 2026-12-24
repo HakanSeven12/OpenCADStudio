@@ -15283,3 +15283,18 @@ xlayer =
 
 xref-palette =
     .filter = Фильтр ссылок по имени…
+
+property-set-command =
+    .option = PROPERTYSET  Укажите параметр [Attach/DETach/Set/DEFine/Remove/List] <Attach>:
+    .set-name = PROPERTYSET  Введите имя набора свойств:
+    .property-name = PROPERTYSET  Введите имя свойства:
+    .new-value = PROPERTYSET  Введите новое значение:
+    .add-property = PROPERTYSET  Введите имя добавляемого свойства или . для завершения <.>:
+    .type = PROPERTYSET  Введите тип свойства [Text/Real/Integer/Yes-no/Auto-number] <Text>:
+    .default = PROPERTYSET  Введите значение по умолчанию <__ocs_fmt_0__>:
+    .unknown-set = Набора свойств с таким именем нет.
+    .unknown-property = В наборе нет такого свойства.
+    .taken = В наборе уже есть это свойство.
+    .changed = PROPERTYSET: изменено объектов: __ocs_fmt_0__.
+    .none = PROPERTYSET: в этом чертеже нет наборов свойств.
+    .saved = PROPERTYSET: набор свойств '__ocs_fmt_0__' сохранён.

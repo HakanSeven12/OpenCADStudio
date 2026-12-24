@@ -15285,3 +15285,18 @@ xlayer =
 
 xref-palette =
     .filter = Filtrovat reference podle názvu…
+
+property-set-command =
+    .option = PROPERTYSET  Zadejte možnost [Attach/DETach/Set/DEFine/Remove/List] <Attach>:
+    .set-name = PROPERTYSET  Zadejte název sady vlastností:
+    .property-name = PROPERTYSET  Zadejte název vlastnosti:
+    .new-value = PROPERTYSET  Zadejte novou hodnotu:
+    .add-property = PROPERTYSET  Zadejte název přidávané vlastnosti, nebo . pro ukončení <.>:
+    .type = PROPERTYSET  Zadejte typ vlastnosti [Text/Real/Integer/Yes-no/Auto-number] <Text>:
+    .default = PROPERTYSET  Zadejte výchozí hodnotu <__ocs_fmt_0__>:
+    .unknown-set = Sada vlastností s tímto názvem neexistuje.
+    .unknown-property = Sada vlastností takovou vlastnost nemá.
+    .taken = Sada vlastností tuto vlastnost už má.
+    .changed = PROPERTYSET: změněno objektů: __ocs_fmt_0__.
+    .none = PROPERTYSET: v tomto výkresu nejsou žádné sady vlastností.
+    .saved = PROPERTYSET: sada vlastností '__ocs_fmt_0__' uložena.

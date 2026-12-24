@@ -3,6 +3,7 @@
 //! names and categories) and formatted values it offers for it.
 
 use document::types::Color;
+use crate::entities::property_sets;
 use document::{Document, EntityType};
 
 use std::collections::HashMap;
@@ -35,6 +36,8 @@ fn leaked(tag: &str) -> &'static str {
 /// The `Attribute.` prefix is ours; the rest is the upper-cased tag so the
 /// key never shadows a built-in one.
 pub const ATTRIBUTE_PREFIX: &str = "Attribute.";
+/// The value of a property set: `PropertySet.<set>.<property>`.
+pub const PROPERTY_SET_PREFIX: &str = "PropertySet.";
 
 /// The properties for an object's block attributes: one per tag the block
 /// declares, whether the value is placed on this instance or falls back to
@@ -370,6 +373,13 @@ pub fn properties(entity: &EntityType, doc: &Document) -> Vec<Property> {
     if !matches!(entity, EntityType::Text(_) | EntityType::MText(_)) {
         list.push(MATERIAL);
     }
+    for (definition, _) in property_sets::attached(doc, entity.common().handle) {
+        list.extend(definition.properties.iter().filter(|property| !property.automatic).map(|property| Property {
+            key: leaked(&format!("{PROPERTY_SET_PREFIX}{}.{}", definition.name, property.name)),
+            name: leaked(&property.name),
+            category: leaked(&definition.name),
+        }));
+    }
     list
 }
 
@@ -498,6 +508,15 @@ pub fn value(entity: &EntityType, key: &str, facts: &DrawingFacts, doc: &Documen
         )
     };
     let common = entity.common();
+    if let Some(wanted) = key.strip_prefix(PROPERTY_SET_PREFIX) {
+        let sets = property_sets::attached(doc, common.handle);
+        let found = sets.iter().find_map(|(definition, set)| {
+            let name = wanted.strip_prefix(definition.name.as_str())?.strip_prefix('.')?;
+            let index = definition.properties.iter().find(|property| property.name == name)?.index;
+            set.values.iter().find(|(known, _)| *known == index).map(|(_, value)| property_sets::shown(value))
+        });
+        return found.unwrap_or_default();
+    }
     match key {
         "Color" => return color_text(&common.color),
         "Layer" => return common.layer.clone(),

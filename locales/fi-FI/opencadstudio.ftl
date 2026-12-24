@@ -15275,3 +15275,18 @@ xlayer =
 
 xref-palette =
     .filter = Suodata viitteitä nimen mukaan…
+
+property-set-command =
+    .option = PROPERTYSET  Anna valinta [Attach/DETach/Set/DEFine/Remove/List] <Attach>:
+    .set-name = PROPERTYSET  Anna ominaisuusjoukon nimi:
+    .property-name = PROPERTYSET  Anna ominaisuuden nimi:
+    .new-value = PROPERTYSET  Anna uusi arvo:
+    .add-property = PROPERTYSET  Anna lisättävän ominaisuuden nimi, tai . lopettaaksesi <.>:
+    .type = PROPERTYSET  Anna ominaisuuden tyyppi [Text/Real/Integer/Yes-no/Auto-number] <Text>:
+    .default = PROPERTYSET  Anna oletusarvo <__ocs_fmt_0__>:
+    .unknown-set = Tämännimistä ominaisuusjoukkoa ei ole.
+    .unknown-property = Ominaisuusjoukossa ei ole tällaista ominaisuutta.
+    .taken = Ominaisuusjoukossa on jo tämä ominaisuus.
+    .changed = PROPERTYSET: __ocs_fmt_0__ objektia muutettu.
+    .none = PROPERTYSET: tässä piirustuksessa ei ole ominaisuusjoukkoja.
+    .saved = PROPERTYSET: ominaisuusjoukko '__ocs_fmt_0__' tallennettu.

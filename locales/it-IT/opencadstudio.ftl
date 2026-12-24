@@ -15277,3 +15277,18 @@ xlayer =
 
 xref-palette =
     .filter = Filtra riferimenti per nome…
+
+property-set-command =
+    .option = PROPERTYSET  Specificare un'opzione [Attach/DETach/Set/DEFine/Remove/List] <Attach>:
+    .set-name = PROPERTYSET  Specificare il nome del gruppo di proprietà:
+    .property-name = PROPERTYSET  Specificare il nome della proprietà:
+    .new-value = PROPERTYSET  Specificare il nuovo valore:
+    .add-property = PROPERTYSET  Specificare il nome di una proprietà da aggiungere, o . per terminare <.>:
+    .type = PROPERTYSET  Specificare il tipo di proprietà [Text/Real/Integer/Yes-no/Auto-number] <Text>:
+    .default = PROPERTYSET  Specificare il valore predefinito <__ocs_fmt_0__>:
+    .unknown-set = Nessun gruppo di proprietà con questo nome.
+    .unknown-property = Il gruppo di proprietà non ha questa proprietà.
+    .taken = Il gruppo di proprietà ha già questa proprietà.
+    .changed = PROPERTYSET: __ocs_fmt_0__ oggetto/i modificato/i.
+    .none = PROPERTYSET: nessun gruppo di proprietà in questo disegno.
+    .saved = PROPERTYSET: gruppo di proprietà '__ocs_fmt_0__' salvato.

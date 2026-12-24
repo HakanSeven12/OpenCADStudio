@@ -15262,3 +15262,18 @@ xlayer =
 
 xref-palette =
     .filter = नाम से संदर्भ फ़िल्टर करें…
+
+property-set-command =
+    .option = PROPERTYSET  विकल्प दर्ज करें [Attach/DETach/Set/DEFine/Remove/List] <Attach>:
+    .set-name = PROPERTYSET  गुण सेट का नाम दर्ज करें:
+    .property-name = PROPERTYSET  गुण का नाम दर्ज करें:
+    .new-value = PROPERTYSET  नया मान दर्ज करें:
+    .add-property = PROPERTYSET  जोड़ने के लिए गुण का नाम दर्ज करें, या समाप्त करने के लिए . <.>:
+    .type = PROPERTYSET  गुण का प्रकार दर्ज करें [Text/Real/Integer/Yes-no/Auto-number] <Text>:
+    .default = PROPERTYSET  डिफ़ॉल्ट मान दर्ज करें <__ocs_fmt_0__>:
+    .unknown-set = इस नाम का कोई गुण सेट नहीं है।
+    .unknown-property = गुण सेट में ऐसा कोई गुण नहीं है।
+    .taken = गुण सेट में यह गुण पहले से है।
+    .changed = PROPERTYSET: __ocs_fmt_0__ ऑब्जेक्ट बदले गए।
+    .none = PROPERTYSET: इस ड्रॉइंग में कोई गुण सेट नहीं है।
+    .saved = PROPERTYSET: गुण सेट '__ocs_fmt_0__' सहेजा गया।

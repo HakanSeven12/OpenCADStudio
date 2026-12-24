@@ -15256,3 +15256,18 @@ xlayer =
 
 xref-palette =
     .filter = Hivatkozások szűrése név szerint…
+
+property-set-command =
+    .option = PROPERTYSET  Adjon meg egy opciót [Attach/DETach/Set/DEFine/Remove/List] <Attach>:
+    .set-name = PROPERTYSET  Adja meg a tulajdonságkészlet nevét:
+    .property-name = PROPERTYSET  Adja meg a tulajdonság nevét:
+    .new-value = PROPERTYSET  Adja meg az új értéket:
+    .add-property = PROPERTYSET  Adja meg a hozzáadandó tulajdonság nevét, vagy . a befejezéshez <.>:
+    .type = PROPERTYSET  Adja meg a tulajdonság típusát [Text/Real/Integer/Yes-no/Auto-number] <Text>:
+    .default = PROPERTYSET  Adja meg az alapértelmezett értéket <__ocs_fmt_0__>:
+    .unknown-set = Nincs ilyen nevű tulajdonságkészlet.
+    .unknown-property = A tulajdonságkészletben nincs ilyen tulajdonság.
+    .taken = A tulajdonságkészletben már van ilyen tulajdonság.
+    .changed = PROPERTYSET: __ocs_fmt_0__ objektum módosítva.
+    .none = PROPERTYSET: nincs tulajdonságkészlet ebben a rajzban.
+    .saved = PROPERTYSET: a(z) '__ocs_fmt_0__' tulajdonságkészlet mentve.

@@ -15267,3 +15267,18 @@ xlayer =
 
 xref-palette =
     .filter = 이름으로 참조 필터링…
+
+property-set-command =
+    .option = PROPERTYSET  옵션 입력 [Attach/DETach/Set/DEFine/Remove/List] <Attach>:
+    .set-name = PROPERTYSET  특성 세트 이름 입력:
+    .property-name = PROPERTYSET  특성 이름 입력:
+    .new-value = PROPERTYSET  새 값 입력:
+    .add-property = PROPERTYSET  추가할 특성 이름 입력, 마치려면 . <.>:
+    .type = PROPERTYSET  특성 유형 입력 [Text/Real/Integer/Yes-no/Auto-number] <Text>:
+    .default = PROPERTYSET  기본값 입력 <__ocs_fmt_0__>:
+    .unknown-set = 해당 이름의 특성 세트가 없습니다.
+    .unknown-property = 특성 세트에 해당 특성이 없습니다.
+    .taken = 특성 세트에 이미 이 특성이 있습니다.
+    .changed = PROPERTYSET: 객체 __ocs_fmt_0__개를 변경했습니다.
+    .none = PROPERTYSET: 이 도면에 특성 세트가 없습니다.
+    .saved = PROPERTYSET: 특성 세트 '__ocs_fmt_0__'을(를) 저장했습니다.

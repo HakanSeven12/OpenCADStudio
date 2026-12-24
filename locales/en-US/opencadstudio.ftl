@@ -15277,3 +15277,18 @@ xlayer =
 
 xref-palette =
     .filter = Filter references by name…
+
+property-set-command =
+    .option = PROPERTYSET  Enter an option [Attach/DETach/Set/DEFine/Remove/List] <Attach>:
+    .set-name = PROPERTYSET  Enter property set name:
+    .property-name = PROPERTYSET  Enter property name:
+    .new-value = PROPERTYSET  Enter new value:
+    .add-property = PROPERTYSET  Enter name of a property to add, or . to finish <.>:
+    .type = PROPERTYSET  Enter property type [Text/Real/Integer/Yes-no/Auto-number] <Text>:
+    .default = PROPERTYSET  Enter default value <__ocs_fmt_0__>:
+    .unknown-set = No property set of that name.
+    .unknown-property = The property set has no such property.
+    .taken = The property set already has this property.
+    .changed = PROPERTYSET: __ocs_fmt_0__ object(s) changed.
+    .none = PROPERTYSET: no property sets in this drawing.
+    .saved = PROPERTYSET: property set '__ocs_fmt_0__' saved.

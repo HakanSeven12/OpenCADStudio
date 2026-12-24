@@ -161,6 +161,9 @@ pub(in crate::app) fn units_mm(insertion_units: i16) -> f64 {
 pub(crate) mod alignment_import;
 mod import_points;
 pub(in crate::app) mod string_name;
+mod property_sets;
+#[cfg(test)]
+mod property_sets_tests;
 mod process_linework;
 pub(super) mod point_tools;
 mod point_table;

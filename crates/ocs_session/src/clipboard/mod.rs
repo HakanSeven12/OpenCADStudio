@@ -124,6 +124,12 @@ pub struct ClipExtObjects {
     pub root: document::Handle,
     pub objects: Vec<(document::Handle, document::objects::ObjectType)>,
     pub annotation_scales: Vec<(document::Handle, document::objects::Scale)>,
+    /// The object's property sets, which a paste attaches by name.
+    #[serde(default)]
+    pub property_sets: Vec<(
+        crate::entities::property_sets::PropertySetDefinition,
+        crate::entities::property_sets::PropertySet,
+    )>,
 }
 
 impl ClipboardDeps {
@@ -503,6 +509,7 @@ impl ClipboardDeps {
                 root,
                 objects,
                 annotation_scales,
+                property_sets: crate::entities::property_sets::attached(doc, src_entity_handle),
             });
         };
         for (entity_index, e) in entities.iter().enumerate() {
@@ -536,7 +543,8 @@ impl ClipboardDeps {
         let mut out = Vec::new();
         // A dimension's DIMASSOC ties it to the source geometry; the copy
         // carries none of it (nor the dictionary entry naming it).
-        let mut dimension_associations: FxHashSet<document::Handle> = FxHashSet::default();
+        // Its property sets travel as values (`ClipExtObjects::property_sets`).
+        let mut left_behind: FxHashSet<document::Handle> = FxHashSet::default();
         while let Some(h) = queue.pop() {
             if h.is_null() || !seen.insert(h) {
                 continue;
@@ -549,9 +557,13 @@ impl ClipboardDeps {
                     object.data,
                     document::objects::AssociativeData::DimensionAssociation(_)
                 ) {
-                    dimension_associations.insert(h);
+                    left_behind.insert(h);
                     continue;
                 }
+            }
+            if crate::entities::property_sets::is_set(obj) {
+                left_behind.insert(h);
+                continue;
             }
             // Enqueue children referenced by this object.
             match obj {
@@ -589,11 +601,11 @@ impl ClipboardDeps {
             }
             out.push((h, obj.clone()));
         }
-        if !dimension_associations.is_empty() {
+        if !left_behind.is_empty() {
             for (_, object) in &mut out {
                 if let ObjectType::Dictionary(d) = object {
                     d.entries
-                        .retain(|(_, child)| !dimension_associations.contains(child));
+                        .retain(|(_, child)| !left_behind.contains(child));
                 }
             }
         }

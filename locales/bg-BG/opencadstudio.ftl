@@ -15278,3 +15278,18 @@ xlayer =
 
 xref-palette =
     .filter = Филтриране на референциите по име…
+
+property-set-command =
+    .option = PROPERTYSET  Въведете опция [Attach/DETach/Set/DEFine/Remove/List] <Attach>:
+    .set-name = PROPERTYSET  Въведете име на набора свойства:
+    .property-name = PROPERTYSET  Въведете име на свойството:
+    .new-value = PROPERTYSET  Въведете нова стойност:
+    .add-property = PROPERTYSET  Въведете име на свойство за добавяне или . за край <.>:
+    .type = PROPERTYSET  Въведете тип на свойството [Text/Real/Integer/Yes-no/Auto-number] <Text>:
+    .default = PROPERTYSET  Въведете стойност по подразбиране <__ocs_fmt_0__>:
+    .unknown-set = Няма набор свойства с това име.
+    .unknown-property = Наборът няма такова свойство.
+    .taken = Наборът вече има това свойство.
+    .changed = PROPERTYSET: променени обекти: __ocs_fmt_0__.
+    .none = PROPERTYSET: няма набори свойства в този чертеж.
+    .saved = PROPERTYSET: наборът свойства '__ocs_fmt_0__' е записан.

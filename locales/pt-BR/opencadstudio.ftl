@@ -15278,3 +15278,18 @@ xlayer =
 
 xref-palette =
     .filter = Filtrar referências por nome…
+
+property-set-command =
+    .option = PROPERTYSET  Digite uma opção [Attach/DETach/Set/DEFine/Remove/List] <Attach>:
+    .set-name = PROPERTYSET  Digite o nome do conjunto de propriedades:
+    .property-name = PROPERTYSET  Digite o nome da propriedade:
+    .new-value = PROPERTYSET  Digite o novo valor:
+    .add-property = PROPERTYSET  Digite o nome de uma propriedade a adicionar, ou . para terminar <.>:
+    .type = PROPERTYSET  Digite o tipo da propriedade [Text/Real/Integer/Yes-no/Auto-number] <Text>:
+    .default = PROPERTYSET  Digite o valor padrão <__ocs_fmt_0__>:
+    .unknown-set = Nenhum conjunto de propriedades com esse nome.
+    .unknown-property = O conjunto de propriedades não tem essa propriedade.
+    .taken = O conjunto de propriedades já tem essa propriedade.
+    .changed = PROPERTYSET: __ocs_fmt_0__ objeto(s) alterado(s).
+    .none = PROPERTYSET: nenhum conjunto de propriedades neste desenho.
+    .saved = PROPERTYSET: conjunto de propriedades '__ocs_fmt_0__' salvo.

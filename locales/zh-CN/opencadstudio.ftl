@@ -15243,3 +15243,18 @@ xlayer =
 
 xref-palette =
     .filter = 按名称筛选参照…
+
+property-set-command =
+    .option = PROPERTYSET  输入选项 [Attach/DETach/Set/DEFine/Remove/List] <Attach>:
+    .set-name = PROPERTYSET  输入特性集名称:
+    .property-name = PROPERTYSET  输入特性名称:
+    .new-value = PROPERTYSET  输入新值:
+    .add-property = PROPERTYSET  输入要添加的特性名称，或输入 . 结束 <.>:
+    .type = PROPERTYSET  输入特性类型 [Text/Real/Integer/Yes-no/Auto-number] <Text>:
+    .default = PROPERTYSET  输入默认值 <__ocs_fmt_0__>:
+    .unknown-set = 没有该名称的特性集。
+    .unknown-property = 该特性集没有此特性。
+    .taken = 该特性集已有此特性。
+    .changed = PROPERTYSET: 已更改 __ocs_fmt_0__ 个对象。
+    .none = PROPERTYSET: 此图形中没有特性集。
+    .saved = PROPERTYSET: 特性集“__ocs_fmt_0__”已保存。

@@ -15263,3 +15263,18 @@ xlayer =
 
 xref-palette =
     .filter = 依名稱篩選參考…
+
+property-set-command =
+    .option = PROPERTYSET  輸入選項 [Attach/DETach/Set/DEFine/Remove/List] <Attach>:
+    .set-name = PROPERTYSET  輸入性質集名稱:
+    .property-name = PROPERTYSET  輸入性質名稱:
+    .new-value = PROPERTYSET  輸入新值:
+    .add-property = PROPERTYSET  輸入要加入的性質名稱，或輸入 . 結束 <.>:
+    .type = PROPERTYSET  輸入性質類型 [Text/Real/Integer/Yes-no/Auto-number] <Text>:
+    .default = PROPERTYSET  輸入預設值 <__ocs_fmt_0__>:
+    .unknown-set = 沒有該名稱的性質集。
+    .unknown-property = 該性質集沒有此性質。
+    .taken = 該性質集已有此性質。
+    .changed = PROPERTYSET: 已變更 __ocs_fmt_0__ 個物件。
+    .none = PROPERTYSET: 此圖面中沒有性質集。
+    .saved = PROPERTYSET: 性質集「__ocs_fmt_0__」已儲存。

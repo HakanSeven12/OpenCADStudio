@@ -4085,6 +4085,10 @@ filter={:.1} local={:.1} aggregate={:.1} entities={}",
             new_panel.open_choice = old_panel.open_choice;
         }
 
+        // Right under General: the user's own values come before what the
+        // program reads from the object.
+        let after_general = new_panel.sections.len().min(1);
+        new_panel.sections.splice(after_general..after_general, self.property_set_sections(i, &cur_handles));
         *self.tabs[i].properties = new_panel;
         #[cfg(not(target_arch = "wasm32"))]
         self.show_plugin_selection_properties(i);

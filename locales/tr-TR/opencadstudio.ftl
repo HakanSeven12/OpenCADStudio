@@ -15190,3 +15190,18 @@ xlayer =
 
 xref-palette =
     .filter = Referansları ada göre filtrele…
+
+property-set-command =
+    .option = PROPERTYSET  Bir seçenek girin [Attach/DETach/Set/DEFine/Remove/List] <Attach>:
+    .set-name = PROPERTYSET  Özellik seti adını girin:
+    .property-name = PROPERTYSET  Özellik adını girin:
+    .new-value = PROPERTYSET  Yeni değeri girin:
+    .add-property = PROPERTYSET  Eklenecek özelliğin adını girin, bitirmek için . <.>:
+    .type = PROPERTYSET  Özellik türünü girin [Text/Real/Integer/Yes-no/Auto-number] <Text>:
+    .default = PROPERTYSET  Varsayılan değeri girin <__ocs_fmt_0__>:
+    .unknown-set = Bu adda bir özellik seti yok.
+    .unknown-property = Özellik setinde böyle bir özellik yok.
+    .taken = Özellik setinde bu özellik zaten var.
+    .changed = PROPERTYSET: __ocs_fmt_0__ nesne değiştirildi.
+    .none = PROPERTYSET: bu çizimde özellik seti yok.
+    .saved = PROPERTYSET: '__ocs_fmt_0__' özellik seti kaydedildi.

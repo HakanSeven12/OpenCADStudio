@@ -15278,3 +15278,18 @@ xlayer =
 
 xref-palette =
     .filter = Φιλτράρισμα αναφορών κατά όνομα…
+
+property-set-command =
+    .option = PROPERTYSET  Δώστε επιλογή [Attach/DETach/Set/DEFine/Remove/List] <Attach>:
+    .set-name = PROPERTYSET  Δώστε όνομα συνόλου ιδιοτήτων:
+    .property-name = PROPERTYSET  Δώστε όνομα ιδιότητας:
+    .new-value = PROPERTYSET  Δώστε νέα τιμή:
+    .add-property = PROPERTYSET  Δώστε όνομα ιδιότητας για προσθήκη, ή . για τέλος <.>:
+    .type = PROPERTYSET  Δώστε τύπο ιδιότητας [Text/Real/Integer/Yes-no/Auto-number] <Text>:
+    .default = PROPERTYSET  Δώστε προεπιλεγμένη τιμή <__ocs_fmt_0__>:
+    .unknown-set = Δεν υπάρχει σύνολο ιδιοτήτων με αυτό το όνομα.
+    .unknown-property = Το σύνολο δεν έχει τέτοια ιδιότητα.
+    .taken = Το σύνολο έχει ήδη αυτή την ιδιότητα.
+    .changed = PROPERTYSET: άλλαξαν __ocs_fmt_0__ αντικείμενα.
+    .none = PROPERTYSET: δεν υπάρχουν σύνολα ιδιοτήτων σε αυτό το σχέδιο.
+    .saved = PROPERTYSET: το σύνολο ιδιοτήτων '__ocs_fmt_0__' αποθηκεύτηκε.

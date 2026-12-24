@@ -15285,3 +15285,18 @@ xlayer =
 
 xref-palette =
     .filter = تصفية المراجع حسب الاسم…
+
+property-set-command =
+    .option = PROPERTYSET  أدخل خيارًا [Attach/DETach/Set/DEFine/Remove/List] <Attach>:
+    .set-name = PROPERTYSET  أدخل اسم مجموعة الخصائص:
+    .property-name = PROPERTYSET  أدخل اسم الخاصية:
+    .new-value = PROPERTYSET  أدخل القيمة الجديدة:
+    .add-property = PROPERTYSET  أدخل اسم خاصية لإضافتها، أو . للإنهاء <.>:
+    .type = PROPERTYSET  أدخل نوع الخاصية [Text/Real/Integer/Yes-no/Auto-number] <Text>:
+    .default = PROPERTYSET  أدخل القيمة الافتراضية <__ocs_fmt_0__>:
+    .unknown-set = لا توجد مجموعة خصائص بهذا الاسم.
+    .unknown-property = لا تحتوي مجموعة الخصائص على هذه الخاصية.
+    .taken = تحتوي مجموعة الخصائص على هذه الخاصية بالفعل.
+    .changed = PROPERTYSET: تم تغيير __ocs_fmt_0__ من الكائنات.
+    .none = PROPERTYSET: لا توجد مجموعات خصائص في هذا الرسم.
+    .saved = PROPERTYSET: تم حفظ مجموعة الخصائص '__ocs_fmt_0__'.

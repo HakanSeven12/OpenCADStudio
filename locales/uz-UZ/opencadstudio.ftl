@@ -15277,3 +15277,18 @@ xlayer =
 
 xref-palette =
     .filter = Havolalarni nomi bo‘yicha filtrlash…
+
+property-set-command =
+    .option = PROPERTYSET  Variantni kiriting [Attach/DETach/Set/DEFine/Remove/List] <Attach>:
+    .set-name = PROPERTYSET  Xususiyatlar to‘plami nomini kiriting:
+    .property-name = PROPERTYSET  Xususiyat nomini kiriting:
+    .new-value = PROPERTYSET  Yangi qiymatni kiriting:
+    .add-property = PROPERTYSET  Qo‘shiladigan xususiyat nomini kiriting, tugatish uchun . <.>:
+    .type = PROPERTYSET  Xususiyat turini kiriting [Text/Real/Integer/Yes-no/Auto-number] <Text>:
+    .default = PROPERTYSET  Standart qiymatni kiriting <__ocs_fmt_0__>:
+    .unknown-set = Bunday nomli xususiyatlar to‘plami yo‘q.
+    .unknown-property = To‘plamda bunday xususiyat yo‘q.
+    .taken = To‘plamda bu xususiyat allaqachon bor.
+    .changed = PROPERTYSET: __ocs_fmt_0__ ta obyekt o‘zgartirildi.
+    .none = PROPERTYSET: bu chizmada xususiyatlar to‘plami yo‘q.
+    .saved = PROPERTYSET: '__ocs_fmt_0__' xususiyatlar to‘plami saqlandi.

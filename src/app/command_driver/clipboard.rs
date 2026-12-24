@@ -603,6 +603,7 @@ mod clipboard_xdict_clone_tests {
                 (src_leaf, ObjectType::XRecord(xrec)),
             ],
             annotation_scales: Vec::new(),
+            property_sets: Vec::new(),
         }
     }
 

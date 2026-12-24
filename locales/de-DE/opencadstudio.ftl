@@ -15276,3 +15276,18 @@ xlayer =
 
 xref-palette =
     .filter = Referenzen nach Namen filtern…
+
+property-set-command =
+    .option = PROPERTYSET  Option eingeben [Attach/DETach/Set/DEFine/Remove/List] <Attach>:
+    .set-name = PROPERTYSET  Name des Eigenschaftssatzes eingeben:
+    .property-name = PROPERTYSET  Name der Eigenschaft eingeben:
+    .new-value = PROPERTYSET  Neuen Wert eingeben:
+    .add-property = PROPERTYSET  Name einer neuen Eigenschaft eingeben, oder . zum Beenden <.>:
+    .type = PROPERTYSET  Typ der Eigenschaft eingeben [Text/Real/Integer/Yes-no/Auto-number] <Text>:
+    .default = PROPERTYSET  Vorgabewert eingeben <__ocs_fmt_0__>:
+    .unknown-set = Kein Eigenschaftssatz mit diesem Namen.
+    .unknown-property = Der Eigenschaftssatz hat keine solche Eigenschaft.
+    .taken = Der Eigenschaftssatz hat diese Eigenschaft bereits.
+    .changed = PROPERTYSET: __ocs_fmt_0__ Objekt(e) geändert.
+    .none = PROPERTYSET: keine Eigenschaftssätze in dieser Zeichnung.
+    .saved = PROPERTYSET: Eigenschaftssatz '__ocs_fmt_0__' gespeichert.

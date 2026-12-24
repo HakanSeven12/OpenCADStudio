@@ -135,6 +135,9 @@ impl Scene {
                 None
             };
 
+            let border: std::sync::Arc<[[f32; 2]]> =
+                [[vp_x0, vp_y0], [vp_x1, vp_y0], [vp_x1, vp_y1], [vp_x0, vp_y1]].into();
+
             // camera_dist: how far the camera is from the target plane.
             let use_perspective = vp.status.perspective && vp.lens_length > 1.0;
             let camera_dist = if use_perspective {
@@ -266,9 +269,11 @@ impl Scene {
                 // the same projection the points get — a bare clone leaves the
                 // text at model (UTM) coordinates while its own dimension lines
                 // move to the sheet, putting the glyphs kilometres off the page
-                // (issue #385 for layout plots). Cull per glyph on the quad's
-                // centroid: the text analogue of `clip_polyline_to_rect`, since a
-                // glyph can't be split at the viewport border.
+                // (issue #385 for layout plots). A glyph can't be split at the
+                // viewport border: the screen culls it on the quad's centroid,
+                // a plot keeps every glyph that reaches into the viewport and
+                // has the wire clipped to the border.
+                let mut overhangs = false;
                 let mut projected_text = if wire.text_verts.is_empty() {
                     Vec::new()
                 } else {
@@ -278,6 +283,28 @@ impl Scene {
                     })
                     .chunks_exact(4)
                     .filter(|quad| {
+                        if plot {
+                            let corner = |v: &crate::scene::pipeline::text_gpu::TextVertex| {
+                                [v.pos[0] + v.pos_low[0], v.pos[1] + v.pos_low[1]]
+                            };
+                            let (min, max) = quad.iter().map(corner).fold(
+                                ([f32::INFINITY; 2], [f32::NEG_INFINITY; 2]),
+                                |(min, max), [x, y]| {
+                                    ([min[0].min(x), min[1].min(y)], [max[0].max(x), max[1].max(y)])
+                                },
+                            );
+                            let shown = quad.iter().flat_map(corner).all(f32::is_finite)
+                                && min[0] < vp_x1
+                                && max[0] > vp_x0
+                                && min[1] < vp_y1
+                                && max[1] > vp_y0;
+                            overhangs |= shown
+                                && (min[0] < vp_x0
+                                    || max[0] > vp_x1
+                                    || min[1] < vp_y0
+                                    || max[1] > vp_y1);
+                            return shown;
+                        }
                         let (sx, sy) = quad.iter().fold((0.0f32, 0.0f32), |(ax, ay), v| {
                             (ax + v.pos[0] + v.pos_low[0], ay + v.pos[1] + v.pos_low[1])
                         });
@@ -335,14 +362,25 @@ impl Scene {
                     }
                 }
 
+                // A band is as wide as its drawing says, so on a plot it is cut
+                // half its width past the border, where the end of the cut no
+                // longer shows.
+                let half_width = if plot && wire.world_width > 0.0 {
+                    let widest = wire.taper_widths.iter().copied().fold(wire.world_width, f32::max);
+                    widest * scale * 0.5
+                } else {
+                    0.0
+                };
+                let reach = half_width.max(1.0);
+
                 // Fast AABB pre-reject.
                 let any_near = projected_pts.iter().any(|&[x, y, _]| {
                     x.is_finite()
                         && y.is_finite()
-                        && x >= vp_x0 - 1.0
-                        && x <= vp_x1 + 1.0
-                        && y >= vp_y0 - 1.0
-                        && y <= vp_y1 + 1.0
+                        && x >= vp_x0 - reach
+                        && x <= vp_x1 + reach
+                        && y >= vp_y0 - reach
+                        && y <= vp_y1 + reach
                 });
                 let (min_x, max_x, min_y, max_y) =
                     projected_pts.iter().filter(|p| p[0].is_finite()).fold(
@@ -356,8 +394,15 @@ impl Scene {
                             (mnx.min(x), mxx.max(x), mny.min(y), mxy.max(y))
                         },
                     );
-                let aabb_hits =
-                    max_x >= vp_x0 && min_x <= vp_x1 && max_y >= vp_y0 && min_y <= vp_y1;
+                let aabb_hits = max_x >= vp_x0 - half_width
+                    && min_x <= vp_x1 + half_width
+                    && max_y >= vp_y0 - half_width
+                    && min_y <= vp_y1 + half_width;
+                overhangs |= half_width > 0.0
+                    && (min_x - half_width < vp_x0
+                        || max_x + half_width > vp_x1
+                        || min_y - half_width < vp_y0
+                        || max_y + half_width > vp_y1);
                 // A text-only wire (TEXT / MTEXT carry no stroke `points` since
                 // text went SDF-only) has nothing to pre-reject on, so gate both
                 // rejections on the glyphs too or it never reaches the sheet.
@@ -371,10 +416,10 @@ impl Scene {
                 let (clipped, mut clipped_stations) = clip_polyline_to_rect(
                     &projected_pts,
                     stationed.then(|| &wire.pattern_stations[..wire.points.len()]),
-                    vp_x0,
-                    vp_y0,
-                    vp_x1,
-                    vp_y1,
+                    vp_x0 - half_width,
+                    vp_y0 - half_width,
+                    vp_x1 + half_width,
+                    vp_y1 + half_width,
                     pcz,
                 );
                 if clipped.is_empty() && projected_text.is_empty() && projected_fill.is_empty() {
@@ -448,11 +493,22 @@ impl Scene {
                 // and zero means "use the lineweight" — both stay as they are.
                 let taper_widths = if out.world_width > 0.0 {
                     out.world_width = wire.world_width * scale;
-                    if wire.taper_widths.len() == out.points.len() {
-                        wire.taper_widths.iter().map(|w| w * scale).collect()
+                    if wire.taper_widths.len() == projected_pts.len() {
+                        // Cut like the stations, so a cut end has the width the
+                        // band has there.
+                        let (_, mut widths) = clip_polyline_to_rect(
+                            &projected_pts,
+                            Some(&wire.taper_widths),
+                            vp_x0 - half_width,
+                            vp_y0 - half_width,
+                            vp_x1 + half_width,
+                            vp_y1 + half_width,
+                            pcz,
+                        );
+                        widths.iter_mut().for_each(|w| *w *= scale);
+                        widths
                     } else {
-                        // Clipping changed the vertex count, so the per-point
-                        // widths no longer line up; fall back to a constant band.
+                        // Without a width per point the band is constant.
                         Vec::new()
                     }
                 } else {
@@ -517,7 +573,7 @@ impl Scene {
                 out.geom_mut().extras = crate::scene::model::wire_model::WireExtras {
                     snap_pts,
                     tangent_geoms: Vec::new(),
-                    plot_clip: plot_clip.clone(),
+                    plot_clip: plot_clip.clone().or_else(|| overhangs.then(|| border.clone())),
                     fill_tris: projected_fill,
                     fill_tris_low: Vec::new(),
                     pick_tris: Vec::new(),

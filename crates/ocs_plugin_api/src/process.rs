@@ -1902,6 +1902,13 @@ impl PluginProcess {
         Ok(())
     }
 
+    /// Answer the waiting requests for drawings that are no longer open.
+    pub fn refuse_closed_tabs(&self, is_open: &dyn Fn(u64) -> bool) -> Result<(), PluginError> {
+        self.v4
+            .as_ref()
+            .map_or(Ok(()), |v4| v4.refuse_closed_tabs(is_open))
+    }
+
     /// Tear down the plugin process without blocking the caller. The child is
     /// killed first so the socket closes, which unblocks the V4 reader thread
     /// join. The stream is dropped and the blocking `wait()` is done in a

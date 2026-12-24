@@ -9605,6 +9605,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Recover Drawing" => Some(("common", "recover-drawing")),
         "Restore it as a recovered tab, or discard the copy." => Some(("common", "restore-it-as-a-recovered-tab-or-discard-the-copy")),
         "\"{name}\" has an autosave copy newer than the last save." => Some(("common", "name-has-an-autosave-copy-newer-than-the-last-save")),
+        "A DWG or DXF drawing cannot keep this reference. Save the drawing as .ifccad or .ifcx first." => Some(("common", "dwg-cannot-keep-this-reference")),
         "Autosave copy could not be stored: {error}" => Some(("common", "autosave-copy-could-not-be-stored")),
         "Restored \"{}\" from the autosave copy" => Some(("common", "restored-from-the-autosave-copy")),
         "Autosave copy could not be read: {error}" => Some(("common", "autosave-copy-could-not-be-read")),

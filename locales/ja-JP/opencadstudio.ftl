@@ -741,6 +741,7 @@ common =
     .requires-a-number = 数値を指定してください。
     .restore-it-as-a-recovered-tab-or-discard-the-copy = 復元タブとして開くか、コピーを破棄してください。
     .name-has-an-autosave-copy-newer-than-the-last-save = "__ocs_fmt_0__" には最終保存より新しい自動保存コピーがあります。
+    .dwg-cannot-keep-this-reference = DWG または DXF の図面ではこの参照を保持できません。先に図面を .ifccad または .ifcx として保存してください。
     .autosave-copy-could-not-be-stored = 自動保存コピーを保存できませんでした: __ocs_fmt_0__
     .restored-from-the-autosave-copy = "__ocs_fmt_0__" を自動保存コピーから復元しました
     .autosave-copy-could-not-be-read = 自動保存コピーを読み込めませんでした: __ocs_fmt_0__

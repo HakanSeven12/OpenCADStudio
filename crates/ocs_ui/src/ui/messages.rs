@@ -476,6 +476,7 @@ pub struct SaveOutcome {
     pub purpose: SavePurpose,
     pub continuation: SaveContinuation,
     pub refreshed_preview: Option<Option<document::Preview>>,
+    pub ifccad_session: Option<crate::io::IfccadSession>,
     pub result: Result<(), crate::io::SaveFailure>,
 }
 

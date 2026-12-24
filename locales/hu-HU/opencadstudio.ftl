@@ -764,6 +764,7 @@ common =
     .recover-drawing = Rajz helyreállítása
     .restore-it-as-a-recovered-tab-or-discard-the-copy = Állítsa vissza helyreállított lapként, vagy vesse el a másolatot.
     .name-has-an-autosave-copy-newer-than-the-last-save = A(z) „__ocs_fmt_0__” fájlhoz az utolsó mentésnél újabb automatikus mentés tartozik.
+    .dwg-cannot-keep-this-reference = Egy DWG- vagy DXF-rajz nem tudja megőrizni ezt a hivatkozást. Először mentse a rajzot .ifccad vagy .ifcx fájlként.
     .autosave-copy-could-not-be-stored = Az automatikus mentési másolatot nem sikerült tárolni: __ocs_fmt_0__
     .restored-from-the-autosave-copy = A(z) „__ocs_fmt_0__” visszaállítva az automatikus mentésből
     .autosave-copy-could-not-be-read = Az automatikus mentési másolat nem olvasható be: __ocs_fmt_0__

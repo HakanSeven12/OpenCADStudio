@@ -753,6 +753,7 @@ common =
     .requires-a-number = 需要輸入數字。
     .restore-it-as-a-recovered-tab-or-discard-the-copy = 將其還原為已修復的頁籤，或捨棄該副本。
     .name-has-an-autosave-copy-newer-than-the-last-save = 「__ocs_fmt_0__」 有一份比上次儲存更新的自動儲存副本。
+    .dwg-cannot-keep-this-reference = DWG 或 DXF 圖面無法保留此參考。請先將圖面儲存為 .ifccad 或 .ifcx。
     .autosave-copy-could-not-be-stored = 無法儲存自動儲存副本：__ocs_fmt_0__
     .restored-from-the-autosave-copy = 已從自動儲存副本還原 「__ocs_fmt_0__」
     .autosave-copy-could-not-be-read = 無法讀取自動儲存副本：__ocs_fmt_0__

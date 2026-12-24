@@ -735,6 +735,7 @@ common =
     .requires-a-number = Bir sayı gerekli.
     .restore-it-as-a-recovered-tab-or-discard-the-copy = Onu kurtarılan bir sekme olarak geri yükleyin veya kopyayı atın.
     .name-has-an-autosave-copy-newer-than-the-last-save = "__ocs_fmt_0__" son kayıttan daha yeni bir otomatik kayıt kopyasına sahip.
+    .dwg-cannot-keep-this-reference = Bir DWG veya DXF çizimi bu referansı saklayamaz. Önce çizimi .ifccad veya .ifcx olarak kaydedin.
     .autosave-copy-could-not-be-stored = Otomatik kayıt kopyası depolanamadı: __ocs_fmt_0__
     .restored-from-the-autosave-copy = "__ocs_fmt_0__" otomatik kayıt kopyasından geri yüklendi
     .autosave-copy-could-not-be-read = Otomatik kayıt kopyası okunamadı: __ocs_fmt_0__

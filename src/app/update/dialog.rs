@@ -1984,6 +1984,7 @@ mod tests {
             purpose: crate::app::SavePurpose::SaveAs,
             continuation: crate::app::SaveContinuation::None,
             refreshed_preview: None,
+            ifccad_session: None,
             result: Ok(()),
         };
         let _ = app.on_save_finished(outcome);

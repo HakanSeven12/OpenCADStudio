@@ -754,6 +754,7 @@ common =
     .requires-a-number = Nécessite un nombre.
     .restore-it-as-a-recovered-tab-or-discard-the-copy = Restaurez-le dans un onglet récupéré ou supprimez la copie.
     .name-has-an-autosave-copy-newer-than-the-last-save = «__ocs_fmt_0__» dispose d’une copie de sauvegarde automatique plus récente que le dernier enregistrement.
+    .dwg-cannot-keep-this-reference = Un dessin DWG ou DXF ne peut pas conserver cette référence. Enregistrez d’abord le dessin en .ifccad ou .ifcx.
     .autosave-copy-could-not-be-stored = Impossible de stocker la copie de sauvegarde automatique : __ocs_fmt_0__
     .restored-from-the-autosave-copy = «__ocs_fmt_0__» restauré depuis la copie de sauvegarde automatique
     .autosave-copy-could-not-be-read = Impossible de lire la copie de sauvegarde automatique : __ocs_fmt_0__

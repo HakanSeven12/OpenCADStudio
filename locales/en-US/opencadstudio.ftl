@@ -750,6 +750,7 @@ common =
     .requires-a-number = Requires a number.
     .restore-it-as-a-recovered-tab-or-discard-the-copy = Restore it as a recovered tab, or discard the copy.
     .name-has-an-autosave-copy-newer-than-the-last-save = "__ocs_fmt_0__" has an autosave copy newer than the last save.
+    .dwg-cannot-keep-this-reference = A DWG or DXF drawing cannot keep this reference. Save the drawing as .ifccad or .ifcx first.
     .autosave-copy-could-not-be-stored = Autosave copy could not be stored: __ocs_fmt_0__
     .restored-from-the-autosave-copy = Restored "__ocs_fmt_0__" from the autosave copy
     .autosave-copy-could-not-be-read = Autosave copy could not be read: __ocs_fmt_0__

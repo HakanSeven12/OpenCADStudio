@@ -758,6 +758,7 @@ common =
     .requires-a-number = Требуется число.
     .restore-it-as-a-recovered-tab-or-discard-the-copy = Восстановите его на отдельной вкладке или удалите копию.
     .name-has-an-autosave-copy-newer-than-the-last-save = У «__ocs_fmt_0__» есть копия автосохранения новее последнего сохранения.
+    .dwg-cannot-keep-this-reference = Чертёж DWG или DXF не может сохранить эту ссылку. Сначала сохраните чертёж как .ifccad или .ifcx.
     .autosave-copy-could-not-be-stored = Не удалось сохранить копию автосохранения: __ocs_fmt_0__
     .restored-from-the-autosave-copy = «__ocs_fmt_0__» восстановлен из копии автосохранения
     .autosave-copy-could-not-be-read = Не удалось прочитать копию автосохранения: __ocs_fmt_0__

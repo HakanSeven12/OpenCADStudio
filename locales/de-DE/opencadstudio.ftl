@@ -754,6 +754,7 @@ common =
     .requires-a-number = Zahl erforderlich.
     .restore-it-as-a-recovered-tab-or-discard-the-copy = Als wiederhergestellte Registerkarte öffnen oder die Kopie verwerfen.
     .name-has-an-autosave-copy-newer-than-the-last-save = Für „__ocs_fmt_0__“ existiert eine automatische Sicherungskopie, die neuer ist als die letzte gespeicherte Version.
+    .dwg-cannot-keep-this-reference = Eine DWG- oder DXF-Zeichnung kann diese Referenz nicht behalten. Speichern Sie die Zeichnung zuerst als .ifccad oder .ifcx.
     .autosave-copy-could-not-be-stored = Automatische Sicherungskopie konnte nicht gespeichert werden: __ocs_fmt_0__
     .restored-from-the-autosave-copy = „__ocs_fmt_0__“ wurde aus der automatischen Sicherungskopie wiederhergestellt
     .autosave-copy-could-not-be-read = Automatische Sicherungskopie konnte nicht gelesen werden: __ocs_fmt_0__

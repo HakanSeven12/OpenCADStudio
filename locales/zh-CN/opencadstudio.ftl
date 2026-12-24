@@ -731,6 +731,7 @@ common =
     .requires-a-number = 需要输入数字。
     .restore-it-as-a-recovered-tab-or-discard-the-copy = 将其恢复为已恢复的标签页，或放弃该副本。
     .name-has-an-autosave-copy-newer-than-the-last-save = "__ocs_fmt_0__" 有一份比上次保存更新的自动保存副本。
+    .dwg-cannot-keep-this-reference = DWG 或 DXF 图形无法保留此参照。请先将图形另存为 .ifccad 或 .ifcx。
     .autosave-copy-could-not-be-stored = 无法存储自动保存副本: __ocs_fmt_0__
     .restored-from-the-autosave-copy = 已从自动保存副本恢复 "__ocs_fmt_0__"
     .autosave-copy-could-not-be-read = 无法读取自动保存副本: __ocs_fmt_0__

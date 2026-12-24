@@ -754,6 +754,7 @@ common =
     .requires-0-or-1-or-keyword = ຕ້ອງການສະເພາະ 0 ຫຼື 1, ຫຼື ຄຳສັບຕົວເລືອກ.
     .requires-a-number = ຕ້ອງການຕົວເລກ.
     .restored-from-the-autosave-copy = ກູ້ຄືນ "__ocs_fmt_0__" ຈາກສຳເນົາບັນທຶກອັດຕະໂນມັດແລ້ວ
+    .dwg-cannot-keep-this-reference = ແບບແຕ້ມ DWG ຫຼື DXF ບໍ່ສາມາດຮັກສາການອ້າງອີງນີ້ໄດ້. ໃຫ້ບັນທຶກແບບແຕ້ມເປັນ .ifccad ຫຼື .ifcx ກ່ອນ.
     .autosave-copy-could-not-be-stored = ບໍ່ສາມາດເກັບສຳເນົາບັນທຶກອັດຕະໂນມັດໄດ້: __ocs_fmt_0__
     .name-has-an-autosave-copy-newer-than-the-last-save = "__ocs_fmt_0__" ມີສຳເນົາບັນທຶກອັດຕະໂນມັດທີ່ໃໝ່ກວ່າການບັນທຶກຄັ້ງສຸດທ້າຍ.
     .restore-it-as-a-recovered-tab-or-discard-the-copy = ກູ້ຄືນເປັນແທັບທີ່ກູ້ແລ້ວ ຫຼື ຍົກເລີກສຳເນົານີ້.

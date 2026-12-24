@@ -660,7 +660,7 @@ impl OpenCADStudio {
                 if self.tabs[i]
                     .ifccad_session
                     .as_ref()
-                    .is_some_and(ocs_save::IfccadSession::has_native_context)
+                    .is_some_and(|session| session.check_destination(&self.tabs[i].scene.session.document, "dwg").is_err())
                 {
                     self.command_line.push_info(
                         crate::t!("This drawing has retained IFCCAD content. Create a new drawing instead.").as_ref(),

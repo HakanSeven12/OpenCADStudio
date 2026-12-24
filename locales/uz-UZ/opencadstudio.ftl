@@ -750,6 +750,7 @@ common =
     .requires-a-number = Raqam talab qilinadi.
     .restore-it-as-a-recovered-tab-or-discard-the-copy = Uni tiklangan varaqa sifatida qayta tiklang yoki nusxani bekor qiling.
     .name-has-an-autosave-copy-newer-than-the-last-save = "__ocs_fmt_0__" faylida sönggi saqlaşdan yangiroq avtomatik saqlangan nusxa mavjud.
+    .dwg-cannot-keep-this-reference = DWG yoki DXF chizma bu havolani saqlay olmaydi. Avval chizmani .ifccad yoki .ifcx sifatida saqlang.
     .autosave-copy-could-not-be-stored = Avtomatik saqlangan nusxani saqlab bölmadi: __ocs_fmt_0__
     .restored-from-the-autosave-copy = "__ocs_fmt_0__" avtomatik saqlangan nusxadan tiklandi
     .autosave-copy-could-not-be-read = Avtomatik saqlangan nusxani öqib bölmadi: __ocs_fmt_0__

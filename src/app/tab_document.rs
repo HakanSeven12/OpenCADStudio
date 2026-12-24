@@ -1257,6 +1257,11 @@ impl DocumentTab {
         self.vpmax_state = None;
         self.saved_review = None;
         self.pending_review = None;
+        // Another drawing in the same file: only how that is written stays.
+        let storage = self.ifccad_session.take().and_then(|session| session.storage());
+        if let Some(storage) = storage {
+            self.ifccad_session.get_or_insert_with(Default::default).set_storage(storage);
+        }
         self.document_generation = self.document_generation.wrapping_add(1);
     }
 

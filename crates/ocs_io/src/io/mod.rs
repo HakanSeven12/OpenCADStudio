@@ -38,7 +38,7 @@ pub mod pdf_compact;
 pub mod pdf_publish;
 pub mod picture_import;
 pub use crate::catalog::plot_style;
-pub use ocs_save::is_drawing_path;
+pub use ocs_save::{is_drawing_path, IfccadSession};
 pub mod recovery;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod single_instance;

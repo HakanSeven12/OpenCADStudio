@@ -518,6 +518,7 @@ impl OpenCADStudio {
         } else {
             std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone())
         };
+        let session = ocs_save::IfccadSession::for_save(self.tabs[i].ifccad_session.as_ref(), &path);
         let saved = crate::io::save_owned_as_version_atomic(
             snapshot,
             &write_path,
@@ -528,7 +529,7 @@ impl OpenCADStudio {
             false,
             require_new_destination,
             (!path_changed).then_some(path.as_path()),
-            self.tabs[i].ifccad_session.as_ref(),
+            session.as_ref(),
         );
         if saved.is_err() && !path_changed {
             // The save took the drawing handle for its replace; lock again.
@@ -541,6 +542,7 @@ impl OpenCADStudio {
         saved?;
 
         if set_current_path {
+            ocs_save::IfccadSession::adopt(&mut self.tabs[i].ifccad_session, session);
             self.tabs[i].current_path = Some(path.clone());
             self.tabs[i].scene.session.document.version = version;
             if path_changed {

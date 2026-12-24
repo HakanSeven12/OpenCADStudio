@@ -3080,7 +3080,7 @@ impl OpenCADStudio {
         if self.tabs[i]
             .ifccad_session
             .as_ref()
-            .is_some_and(ocs_save::IfccadSession::has_native_context)
+            .is_some_and(|session| session.check_destination(&self.tabs[i].scene.session.document, "dwg").is_err())
         {
             return Err(json!({
                 "ok": false, "status": "failed", "code": "unsupported_format",

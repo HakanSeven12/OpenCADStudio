@@ -750,6 +750,7 @@ common =
     .requires-a-number = Yêu cầu một số.
     .restore-it-as-a-recovered-tab-or-discard-the-copy = Khôi phục nó dưới dạng tab đã phục hồi, hoặc loại bỏ bản sao.
     .name-has-an-autosave-copy-newer-than-the-last-save = "__ocs_fmt_0__" có bản sao tự động lưu mới hơn lần lưu cuối cùng.
+    .dwg-cannot-keep-this-reference = Bản vẽ DWG hoặc DXF không thể giữ tham chiếu này. Trước tiên hãy lưu bản vẽ thành .ifccad hoặc .ifcx.
     .autosave-copy-could-not-be-stored = Không thể lưu bản sao tự động: __ocs_fmt_0__
     .restored-from-the-autosave-copy = Đã khôi phục "__ocs_fmt_0__" từ bản sao tự động lưu
     .autosave-copy-could-not-be-read = Không thể đọc bản sao tự động lưu: __ocs_fmt_0__

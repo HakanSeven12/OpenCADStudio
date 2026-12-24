@@ -539,14 +539,21 @@ impl OpenCADStudio {
             Some(crate::io::xref::read_xref_file(&path, &base?, None))
         });
         let source_content = read.as_ref().and_then(|r| r.source_content());
-        if source_content.as_ref().is_some_and(|content| {
+        let foreign = source_content.as_ref().is_some_and(|content| {
             content.format() != document::ifccad::IfccadExternalSourceFormat::Dwg
-        }) && !self.tabs[i]
-            .ifccad_session
-            .as_ref()
-            .is_some_and(ocs_save::IfccadSession::has_native_context)
-        {
-            self.command_line.push_rejection("Open an IFCCAD host drawing before attaching a DXF or IFCCAD source; this CAD tab cannot retain its source format");
+        });
+        let extension = host.as_deref().and_then(|path| path.extension()?.to_str());
+        let ifccad = ocs_save::is_ifccad_extension(extension.unwrap_or(self.new_drawing_extension()));
+        let tab = &mut self.tabs[i];
+        let kept = if !foreign || tab.ifccad_session.as_ref().is_some_and(ocs_save::IfccadSession::has_native_context) {
+            Ok(())
+        } else if ifccad {
+            ocs_save::IfccadSession::start(&mut tab.ifccad_session, &tab.scene.session.document)
+        } else {
+            Err(crate::t!("A DWG or DXF drawing cannot keep this reference. Save the drawing as .ifccad or .ifcx first.").into_owned())
+        };
+        if let Err(error) = kept {
+            self.command_line.push_rejection(&error);
             self.tabs[i].active_cmd = None;
             self.tabs[i].scene.clear_preview_wire();
             self.restore_pre_cmd_tangent();
@@ -1295,6 +1302,34 @@ mod xref_attach_read_tests {
             assert_eq!(checked.document().external_sources.len(), 1);
             assert_eq!(checked.document().external_sources[0].source, expected);
         }
+    }
+
+    /// A drawing that starts as IFCX takes a reference of any format, before
+    /// its first save and right after it, without being opened again.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn an_ifcx_drawing_takes_an_ifccad_reference_before_and_after_its_first_save() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("plan.ifcx");
+        let source = document::Ifccad.export_ifccad(&document::Document::new()).unwrap().drawing;
+        let bytes = document::ifccad::encode_ifccad_document(&source).unwrap();
+        let mut app = OpenCADStudio::new_for_test();
+        app.automation_op(r#"{"op":"new"}"#);
+        app.prefs.default_save_format = "IFCX".into();
+        app.prefs.default_save_format_chosen = true;
+        let i = app.active_tab;
+        for name in ["before.ifccad", "after.ifcx"] {
+            std::fs::write(folder.path().join(name), bytes.bytes()).unwrap();
+            let (request, entity) = attach(name);
+            app.place_xref_attach(i, request, entity, Some(crate::io::xref::read_source_bytes(name, bytes.bytes())));
+            app.save_tab_synchronously_protected(i, path.clone(), true).unwrap();
+        }
+        assert_eq!((references(&app, i), inserts(&app, i)), (2, 2));
+        let saved = std::fs::read(&path).unwrap();
+        let saved = document::ifccad::load_ifccad_drawing(&saved).unwrap();
+        let ifccad = document::ifccad::IfccadExternalSourceFormat::Ifccad;
+        let sources = saved.document().external_sources.iter();
+        assert_eq!(sources.filter(|source| source.source.format() == ifccad).count(), 2);
     }
 
     #[test]

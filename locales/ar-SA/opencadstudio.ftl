@@ -770,6 +770,7 @@ common =
     .requires-a-number = يتطلب رقمًا.
     .restore-it-as-a-recovered-tab-or-discard-the-copy = استعده كعلامة تبويب مستردة أو تجاهل النسخة.
     .name-has-an-autosave-copy-newer-than-the-last-save = لدى "__ocs_fmt_0__" نسخة حفظ تلقائي أحدث من آخر حفظ.
+    .dwg-cannot-keep-this-reference = لا يمكن لرسم DWG أو DXF الاحتفاظ بهذا المرجع. احفظ الرسم أولاً بصيغة ‎.ifccad أو ‎.ifcx.
     .autosave-copy-could-not-be-stored = تعذر تخزين نسخة الحفظ التلقائي: __ocs_fmt_0__
     .restored-from-the-autosave-copy = تم استرداد "__ocs_fmt_0__" من نسخة الحفظ التلقائي
     .autosave-copy-could-not-be-read = تعذر قراءة نسخة الحفظ التلقائي: __ocs_fmt_0__

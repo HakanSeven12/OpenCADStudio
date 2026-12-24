@@ -759,6 +759,7 @@ common =
     .requires-a-number = Vyžaduje číslo.
     .restore-it-as-a-recovered-tab-or-discard-the-copy = Obnovte ji jako obnovenou kartu nebo kopii zahoďte.
     .name-has-an-autosave-copy-newer-than-the-last-save = Pro „__ocs_fmt_0__“ existuje kopie automatického uložení novější než poslední uložení.
+    .dwg-cannot-keep-this-reference = Výkres DWG nebo DXF nemůže tuto referenci uchovat. Nejprve uložte výkres jako .ifccad nebo .ifcx.
     .autosave-copy-could-not-be-stored = Kopii automatického uložení nelze uložit: __ocs_fmt_0__
     .restored-from-the-autosave-copy = Výkres „__ocs_fmt_0__“ byl obnoven z kopie automatického uložení
     .autosave-copy-could-not-be-read = Kopii automatického uložení nelze přečíst: __ocs_fmt_0__

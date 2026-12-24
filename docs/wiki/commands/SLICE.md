@@ -6,7 +6,7 @@ related: SECTIONPLANE, SECTION, INTERFERE, SUBTRACT
 ## Usage
 1. Select solids, surfaces or meshes to slice, then press Enter. If you selected them before you start the command, this step is skipped.
 2. Specify the first point on the slicing plane, or type an option. Press Enter to use **3points**.
-3. Finish defining the plane with the prompts of the option you chose.
+3. Specify the second point. The two points draw the cut as a line, and the plane stands on it, perpendicular to the XY plane of the current UCS. If you chose an option, follow its prompts instead.
 4. Specify a point on the side you want to keep, or press Enter (or type `B`) to keep both sides.
 
 ## Options

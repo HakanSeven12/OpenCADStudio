@@ -363,12 +363,15 @@ impl OpenCADStudio {
         }
         let tab = &self.tabs[self.active_tab];
         let definition = tab.active_block_edit_session().unwrap().br_handle;
-        let command = crate::modules::block_editor::action::ActionCommand::new(
+        let mut command = crate::modules::block_editor::action::ActionCommand::new(
             tab.id,
             definition,
             kind,
             &tab.scene.session.document,
         );
+        if self.prefs.block_editor.action_bars {
+            command = command.without_marker();
+        }
         self.command_line.push_info(&command.prompt());
         self.command_line.set_step_options(command.options());
         self.tabs[self.active_tab].active_cmd = Some(Box::new(command));
@@ -399,7 +402,7 @@ impl OpenCADStudio {
         }
         let tab = &self.tabs[self.active_tab];
         let definition = tab.active_block_edit_session().unwrap().br_handle;
-        let Some(command) = crate::modules::block_editor::action::ActionCommand::for_parameter(
+        let Some(mut command) = crate::modules::block_editor::action::ActionCommand::for_parameter(
             tab.id,
             definition,
             kind,
@@ -412,6 +415,9 @@ impl OpenCADStudio {
             );
             return Task::none();
         };
+        if self.prefs.block_editor.action_bars {
+            command = command.without_marker();
+        }
         self.command_line.push_info(&command.prompt());
         self.command_line.set_step_options(command.options());
         self.tabs[self.active_tab].active_cmd = Some(Box::new(command));

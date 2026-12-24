@@ -26,7 +26,15 @@ pub struct ActionCommand {
     parameter: Option<Handle>,
     xy_key_point: Option<XyKeyPoint>,
     targets: Vec<Handle>,
-    stretch_members: std::collections::HashSet<Handle>,
+    /// The objects a Stretch can take, with the points its frame can catch.
+    stretch_members: Vec<(Handle, Vec<DVec3>)>,
+    /// The objects the finished Stretch frame caught.
+    framed: Vec<Handle>,
+    /// The frame decides which end of the parameter a Stretch follows.
+    pick_end: bool,
+    /// Ask where a Stretch action's marker goes. Pointless while action bars
+    /// show the actions: a marker is not drawn then.
+    ask_marker: bool,
     selecting: bool,
     choosing_rotation: bool,
     rotate_only: Vec<Handle>,
@@ -73,15 +81,14 @@ impl ActionCommand {
             parameter: None,
             xy_key_point: None,
             targets: vec![],
-            stretch_members: doc.block_records.iter()
-                .find(|record| record.handle == definition)
-                .filter(|_| matches!(kind, None | Some(Kind::Stretch)))
-                .into_iter()
-                .flat_map(|record| record.entity_handles.iter().copied())
-                .filter(|&h| doc.get_entity(h).is_some_and(|e| {
-                    e.common().owner_handle == definition && actions::supported_for(Kind::Stretch, e)
-                }))
-                .collect(),
+            stretch_members: if matches!(kind, None | Some(Kind::Stretch)) {
+                actions::stretch_members(doc, definition)
+            } else {
+                Vec::new()
+            },
+            framed: vec![],
+            pick_end: true,
+            ask_marker: true,
             selecting: false,
             choosing_rotation: false,
             rotate_only: vec![],
@@ -114,8 +121,14 @@ impl ActionCommand {
         }
         command.parameter = Some(parameter);
         command.xy_key_point = xy_key_point;
+        command.pick_end = xy_key_point.is_none();
         command.selecting = !actions::needs_frame(kind);
         Some(command)
+    }
+    /// Leave out a Stretch's marker step, for a host that shows actions as bars.
+    pub fn without_marker(mut self) -> Self {
+        self.ask_marker = false;
+        self
     }
     fn target_source(&self) -> Option<(Kind, i32)> {
         let kind = self.kind?;
@@ -155,9 +168,81 @@ impl ActionCommand {
         if let Err(error) = actions::validate_frame_points(&self.frame) {
             return CmdResult::ReportError(crate::t!(error).into_owned());
         }
+        self.close_frame()
+    }
+    /// The frame is drawn. A Stretch takes the objects and the parameter end
+    /// inside it; the other kinds go on to pick their objects.
+    fn close_frame(&mut self) -> CmdResult {
         self.frame_done = true;
         self.selecting = true;
-        CmdResult::DeselectAndContinue
+        if self.kind != Some(Kind::Stretch) {
+            return CmdResult::DeselectAndContinue;
+        }
+        let Some(p) = self
+            .candidates
+            .iter()
+            .find(|p| Some(p.handle) == self.parameter)
+            .cloned()
+        else {
+            return CmdResult::DeselectAndContinue;
+        };
+        let holds = |points: &[DVec3]| actions::frame_holds_points(&self.frame, p.end.z, points);
+        self.framed = self
+            .stretch_members
+            .iter()
+            .filter(|(_, points)| holds(points).contains(&true))
+            .map(|(handle, _)| *handle)
+            .collect();
+        if self.pick_end && p.linear && !p.polar && !p.xy {
+            let ends = holds(&[p.base, p.end]);
+            let base = if !ends[0] && !ends[1] {
+                // Neither end is inside: the frame belongs to the nearer one.
+                let (low, high) = self
+                    .frame
+                    .iter()
+                    .fold((self.frame[0], self.frame[0]), |(a, b), q| (a.min(*q), b.max(*q)));
+                let centre = (low + high) * 0.5;
+                p.base.distance(centre) < p.end.distance(centre)
+            } else {
+                !ends[1]
+            };
+            self.xy_key_point = base.then_some(XyKeyPoint::Base);
+        }
+        // Another parameter's point in the frame can be carried along, and an
+        // object without points of its own cannot be caught by the frame:
+        // both are picked by hand, on top of what the frame holds.
+        let carries = self.point_choices().is_some_and(|(_, _, choices)| {
+            self.candidates.iter().any(|q| {
+                choices.iter().any(|(handle, _, _)| *handle == q.handle)
+                    && holds(&[q.base, q.end]).contains(&true)
+            })
+        });
+        if carries {
+            return CmdResult::DeselectAndContinue;
+        }
+        if self.framed.is_empty() {
+            if self.stretch_members.iter().any(|(_, points)| points.is_empty()) {
+                return CmdResult::DeselectAndContinue;
+            }
+            // Nothing to stretch: ask for the frame again.
+            self.frame.clear();
+            self.frame_done = false;
+            self.selecting = false;
+            return CmdResult::ReportError(
+                crate::t!("Select at least one object for the action.").into_owned(),
+            );
+        }
+        self.objects_done()
+    }
+    /// The objects are known: ask for the marker, or attach the Stretch.
+    fn objects_done(&mut self) -> CmdResult {
+        if !self.ask_marker && self.kind == Some(Kind::Stretch) {
+            if let Some(p) = self.candidates.iter().find(|p| Some(p.handle) == self.parameter) {
+                return self.finish_action(p.end);
+            }
+        }
+        self.selecting = false;
+        CmdResult::NeedPoint
     }
     fn choose(&mut self, p: Parameter) -> CmdResult {
         if self.kind.is_some_and(|kind| !actions::compatible(&p, kind)) {
@@ -254,6 +339,7 @@ impl ActionCommand {
             targets: {
                 let mut targets = self.targets.clone();
                 targets.extend(&self.rotate_only);
+                targets.extend(&self.framed);
                 targets.sort();
                 targets.dedup();
                 targets
@@ -755,9 +841,7 @@ impl CadCommand for ActionCommand {
             }
             self.frame.push(point);
             if self.frame.len() == 2 {
-                self.frame_done = true;
-                self.selecting = true;
-                return CmdResult::DeselectAndContinue;
+                return self.close_frame();
             }
             return CmdResult::NeedPoint;
         }
@@ -818,13 +902,12 @@ impl CadCommand for ActionCommand {
                 self.choosing_rotation = true;
                 return CmdResult::DeselectAndContinue;
             }
-            if self.targets.is_empty() && self.rotate_only.is_empty() {
+            if self.targets.is_empty() && self.rotate_only.is_empty() && self.framed.is_empty() {
                 return CmdResult::ReportError(
                     crate::t!("Select at least one object for the action.").into_owned(),
                 );
             }
-            self.selecting = false;
-            return CmdResult::NeedPoint;
+            return self.objects_done();
         }
         CmdResult::Cancel
     }
@@ -862,7 +945,7 @@ impl crate::command::SelectionGathering for ActionCommand {
         // A crossing window can include unsupported objects or geometry outside
         // the definition. Don't let those invalidate the entire set at placement.
         if self.kind == Some(Kind::Stretch) {
-            handles.retain(|h| self.stretch_members.contains(h));
+            handles.retain(|h| self.stretch_members.iter().any(|(member, _)| member == h));
         }
         // The host calls this after every pick/window/removal, not just Enter.
         // Retain the current set while the user gathers additional objects.

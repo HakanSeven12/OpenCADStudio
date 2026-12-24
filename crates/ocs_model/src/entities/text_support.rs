@@ -2057,6 +2057,54 @@ const NO_WRAP_WIDTH_RATIO: f32 = 0.1;
 /// (text frame, background fill, low-detail LOD substitutes) around the
 /// text block.
 pub fn layout_mtext(opts: &MTextRenderOpts) -> MTextLayout {
+    layout_mtext_breaking(opts, 1.0)
+}
+
+/// How far the widths of two fonts of one family may lie apart when a line
+/// just fits in one of them, as a share of the box.
+const BREAK_TOLERANCE: f32 = 0.01;
+
+/// [`layout_mtext`] for a text that carries the width of its widest line from
+/// the program that wrote it. Where a line ends within a hair of the box edge,
+/// a stand-in font can break it at another word than the original font did.
+/// Then the breaks whose widest line has the stored width are taken. A width
+/// that fits none of them (the text was changed since) counts for nothing.
+///
+/// `stored` holds the candidates: the DWG reader gives the width and height of
+/// a multi-line attribute the wrong way round, so that caller passes both.
+pub fn layout_mtext_as_stored(opts: &MTextRenderOpts, stored: &[f64]) -> MTextLayout {
+    let layout = layout_mtext(opts);
+    if opts.rect_w <= 0.0 || opts.vertical_text || opts.columns.active() {
+        return layout;
+    }
+    let widest = |l: &MTextLayout| l.line_widths.iter().copied().fold(0.0_f32, f32::max);
+    let error = |l: &MTextLayout| {
+        stored
+            .iter()
+            .map(|w| (widest(l) - *w as f32).abs())
+            .fold(f32::INFINITY, f32::min)
+    };
+    let near = |w: f32, share: f32| w > opts.rect_w * (1.0 - share * BREAK_TOLERANCE);
+    // A line that only just fits may have been too long, and one that is only
+    // just too long may have fitted.
+    let shorter = near(widest(&layout), 1.0).then_some(1.0 - BREAK_TOLERANCE);
+    let longer = stored
+        .iter()
+        .any(|w| near(*w as f32, 2.0) && *w as f32 <= opts.rect_w * (1.0 + BREAK_TOLERANCE))
+        .then_some(1.0 + BREAK_TOLERANCE);
+    let mut best = layout;
+    for scale in [shorter, longer].into_iter().flatten() {
+        let other = layout_mtext_breaking(opts, scale);
+        if error(&other) < error(&best) && error(&other) <= opts.rect_w * BREAK_TOLERANCE {
+            best = other;
+        }
+    }
+    best
+}
+
+/// `break_scale` widens or narrows the width the lines break at; the box they
+/// are aligned in stays.
+fn layout_mtext_breaking(opts: &MTextRenderOpts, break_scale: f32) -> MTextLayout {
     // Vertical text stacks characters one per cell and has no runs to turn.
     // A run whose font draws it itself (a Persian SHX font) keeps its words
     // as stored.
@@ -2264,7 +2312,7 @@ pub fn layout_mtext(opts: &MTextRenderOpts) -> MTextLayout {
         } else if cols.active() {
             cols.width
         } else {
-            rect_w
+            rect_w * break_scale
         };
         let wrapped = wrap_paragraph(
             atoms,
@@ -4342,6 +4390,60 @@ mod v_anchor_tests {
         assert_eq!(lines("BBBB AAAA", 67.0), 1, "the first word keeps its bearing");
         assert_eq!(lines("AAAA BBBB", 67.0), 2, "the second word inks from its pen");
         assert_eq!(lines("AAAA BBBB", 68.5), 1);
+    }
+
+    /// A line that ends at the very edge of the box breaks where the stored
+    /// width says, whichever side of the edge the font at hand puts it.
+    #[test]
+    fn a_line_at_the_edge_breaks_as_the_stored_width_says() {
+        let style = ResolvedTextStyle {
+            font_name: "standard".into(),
+            width_factor: 1.0,
+            oblique_angle: 0.0,
+            is_backward: false,
+            is_upside_down: false,
+            is_vertical: false,
+        };
+        let layout = |rect_w: f32, stored: &[f64]| {
+            layout_mtext_as_stored(
+                &MTextRenderOpts {
+                    layer_color: None,
+                    columns: Default::default(),
+                    value: "Plan of the site",
+                    insertion: [0.0; 3],
+                    height: 2.0,
+                    rect_w,
+                    rotation: 0.0,
+                    style: &style,
+                    attach_h_anchor: 0.0,
+                    v_anchor: MTextVAnchor::Top,
+                    line_spacing_factor: 1.0,
+                    exact_line_spacing: false,
+                    rectangle_height: 0.0,
+                    vertical_text: false,
+                    want_glyph_boxes: false,
+                    break_long_words: false,
+                },
+                stored,
+            )
+        };
+        let whole = layout(0.0, &[]).line_widths[0];
+        let (under, over) = (whole * 0.997, whole * 1.003);
+        assert_eq!(layout(under, &[]).line_count, 2);
+        assert_eq!(layout(over, &[]).line_count, 1);
+        let first = layout(under, &[]).line_widths[0] as f64;
+        // It fitted, by the stored width; so it does here.
+        assert_eq!(layout(under, &[under as f64 * 0.999]).line_count, 1);
+        // The height first, as an attribute from a DWG has them.
+        assert_eq!(layout(under, &[2.1, under as f64 * 0.999]).line_count, 1);
+        // It broke, and the first line was the widest.
+        assert_eq!(layout(over, &[first]).line_count, 2);
+        // The width of another text says nothing.
+        assert_eq!(layout(under, &[whole as f64 * 0.4]).line_count, 2);
+        assert_eq!(layout(over, &[whole as f64 * 0.4]).line_count, 1);
+        // Nor does a width when no line comes near the edge.
+        assert_eq!(layout(whole * 1.2, &[first]).line_count, 1);
+        assert_eq!(layout(whole * 0.9, &[whole as f64 * 0.9]).line_count, 2);
     }
 
     /// A width up to a tenth of the text height does not wrap: the title

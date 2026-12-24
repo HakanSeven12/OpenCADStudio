@@ -394,6 +394,32 @@ fn save_dialog_answer(app: &mut OpenCADStudio, folder: &Path) -> SaveOutcome {
     finished(app.on_save_dialog_path_picked(Some(path)))
 }
 
+/// The system dialog of some Linux desktops gives a typed name back as it is.
+#[test]
+fn a_name_typed_without_an_extension_gets_the_one_of_the_format() {
+    let scratch = Scratch::new("typed-name");
+    let mut app = app_with_untitled_drawing(&scratch);
+    let i = app.active_tab;
+    for (typed, written) in [("square", "square.dwg"), ("square 1.5", "square 1.5.dwg")] {
+        let _ = app.open_save_dialog_window(i);
+        app.save_dialog.save_dialog_format = "DWG 2018".to_string();
+        let saved = finished(app.on_save_dialog_path_picked(Some(scratch.0.join(typed))));
+        assert!(saved.result.is_ok(), "{typed}: {:?}", saved.result);
+        let _ = app.on_save_finished(saved);
+        assert!(scratch.0.join(written).is_file(), "{typed}");
+        assert_eq!(app.tabs[i].current_path, Some(scratch.0.join(written)));
+    }
+
+    // A drawing of that name is not replaced: the dialog did not ask about it.
+    let other = scratch.0.join("other.dwg");
+    std::fs::write(&other, b"other drawing").unwrap();
+    let _ = app.open_save_dialog_window(i);
+    app.save_dialog.save_dialog_format = "DWG 2018".to_string();
+    let _ = app.on_save_dialog_path_picked(Some(scratch.0.join("other")));
+    assert_eq!(std::fs::read(&other).unwrap(), b"other drawing");
+    assert_eq!(app.active_modal, Some(ModalKind::SaveDialog), "Save As asks again");
+}
+
 fn has_tab(app: &OpenCADStudio, id: u64) -> bool {
     app.tabs.iter().any(|tab| tab.id == id)
 }

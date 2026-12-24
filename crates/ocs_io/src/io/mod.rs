@@ -2018,17 +2018,26 @@ impl std::error::Error for SaveFailure {}
 
 const SUPPORTED_SAVE_FORMATS: &str = ".dwg, .dxf, .dwt";
 
-fn validate_save_extension(path: &Path) -> Result<(), SaveFailure> {
-    let extension = path
-        .extension()
+fn save_extension(path: &Path) -> String {
+    path.extension()
         .map(|value| value.to_string_lossy().to_lowercase())
-        .unwrap_or_default();
-    if matches!(extension.as_str(), "dwg" | "dxf" | "dwt" | "sv$")
+        .unwrap_or_default()
+}
+
+/// Whether a drawing can be written under the name of `path`: it ends in the
+/// extension of a format the program saves.
+pub fn names_save_format(path: &Path) -> bool {
+    let extension = save_extension(path);
+    matches!(extension.as_str(), "dwg" | "dxf" | "dwt" | "sv$")
         || ocs_save::external_format(&extension).is_some()
-    {
+}
+
+fn validate_save_extension(path: &Path) -> Result<(), SaveFailure> {
+    if names_save_format(path) {
         return Ok(());
     }
 
+    let extension = save_extension(path);
     let requested = if extension.is_empty() {
         "<none>".to_string()
     } else {

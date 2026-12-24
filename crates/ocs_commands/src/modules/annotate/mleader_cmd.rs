@@ -57,6 +57,8 @@ pub struct MLeaderCommand {
     /// The laYer option changed MLEADERLAYER.
     layer_set: bool,
     text: String,
+    /// XDATA the new leader gets.
+    mark: Option<document::xdata::ExtendedDataRecord>,
     picked_entity: Option<EntityType>,
     selected_mtext: Option<document::entities::MText>,
     block_sources: Vec<(String, document::Handle)>,
@@ -166,6 +168,7 @@ impl MLeaderCommand {
             layer: String::new(),
             layer_set: false,
             text: String::new(),
+            mark: None,
             picked_entity: None,
             selected_mtext: None,
             block_sources: Vec::new(),
@@ -216,6 +219,7 @@ impl MLeaderCommand {
             layer: String::new(),
             layer_set: false,
             text: style.default_text.clone(),
+            mark: None,
             picked_entity: None,
             selected_mtext: None,
             block_sources: Vec::new(),
@@ -246,6 +250,14 @@ impl MLeaderCommand {
     /// Start from the drawing's MLEADERLAYER (`None`: the current layer).
     pub fn with_layer(mut self, layer: Option<String>) -> Self {
         self.layer = layer.unwrap_or_default();
+        self
+    }
+
+    /// A leader with `text`, not asked for, and `mark` in its XDATA.
+    pub fn with_marked_text(mut self, text: String, mark: document::xdata::ExtendedDataRecord) -> Self {
+        self.text = text;
+        self.mark = Some(mark);
+        self.content_type = LeaderContentType::MText;
         self
     }
 
@@ -401,6 +413,9 @@ impl MLeaderCommand {
                 .map(|(_, handle)| *handle);
             ml.text_style_handle = style_handle;
             ml.context.text_style_handle = style_handle;
+        }
+        if let Some(mark) = &self.mark {
+            ml.common.extended_data.add_record(mark.clone());
         }
         // A block is placed and its attributes asked once the host has the
         // drawing at hand.

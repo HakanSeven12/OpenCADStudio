@@ -53,13 +53,31 @@ An attachment could appear in the reference list without its geometry when more 
 
 Editing a drawing with the palette open could trigger a reread of every referenced drawing after the scan cache reached 64 entries. OCS now evicts individual old scans and rechecks file stamps before reuse. With 65 synthetic DWG references, median list refresh time fell from 95.69 ms to 2.79 ms and repeat reads fell from 65 to zero. Changing one file caused one reread. Tests also cover missing and reappearing nested drawings.
 
+## Keynotes
+
+`KEYNOTE` opens a palette with a numbered list of notes, kept in the drawing. **Place** puts a note's key on a multileader, **Convert Leaders** turns multileaders already written into numbered tags, and **Legend** places a table on a layout that lists only the notes its viewports show. A tag can show the text too, and words of its own in brackets. A note taken out of use keeps its number as *Not used*. The list is imported and exported as tab-separated text.
+
+## Objects of other applications in DXF
+
+A drawing with objects only another application can read (BricsCAD's mechanical and BIM data, for instance) keeps them in a DXF, as proxy objects; they were left out before, and a recovery copy in DXF was called incomplete because of them. Saved from DXF to DWG, such a proxy is stored under its own class again, so its application finds it.
+
+## Dimension text
+
+`DIMTEDIT` with Left or Right puts the text at that end of the dimension line, whichever extension line was picked first; a dimension drawn from right to left had them the wrong way round. The text now stands inside the extension line, clear of the arrowhead, and Center keeps it above the line when the style says so (#5791).
+
+`DIMSPACE`, the Distribute option of `DIM` and `DIMTEDIT` move annotative dimensions on screen too. They changed the dimension, but not the place its annotation scale keeps, which is the one that is drawn (#5796).
+
+## Find and Replace
+
+A search also finds the texts and block attributes of objects that name no owner, which the drawing shows but the search left out (#5789).
+
 ## Keyboard shortcuts
 
 With NumLock off, the keypad 9 and 3 keys are PageUp and PageDown again, so Ctrl with them switches to the previous or next layout (#5327). With NumLock on, Ctrl with a keypad digit is still the digit's shortcut (#5046).
 
 ## Automation (MCP)
 
-A `command` call with handles is one undo step again: when nothing was selected beforehand, undo used to take back nothing and then the operation before (#5328). `script_run` keeps all of its lines in its one step. `new` with a template opens a drawing of its own instead of replacing the open file and keeping its edit lock (#5329). A newline or `\P` in a `text_replace` replacement is a paragraph break (#5331). `blocks` takes `layout` and lists paper-space inserts (#5332). Managed mode reads `entities_file` and `records_file` from the work folder and checks them like inline definitions (#5333). `records` warns about an unknown path, batch steps report what `entities_create` added, the bridge no longer logs a `plugin_commands` error after `new`, and a document's title follows its opened file (#5334). `sysvar` reads and sets `LAYOUTCREATEVIEWPORT`, `layout_create` takes `viewport`, `response_detail: summary` works for single operations, `block_import` runs on a background document, `save_verified` can be a batch step and `entities_create` takes `linetype_scale` (#5335).
+A `command` call with handles is one undo step again: when nothing was selected beforehand, undo used to take back nothing and then the operation before (#5328). `script_run` keeps all of its lines in its one step. `new` with a template opens a drawing of its own instead of replacing the open file and keeping its edit lock (#5329). A newline or `\P` in a `text_replace` replacement is a paragraph break (#5331). `blocks` takes `layout` and lists paper-space inserts (#5332). Managed mode reads `entities_file` and `records_file` from the work folder and checks them like inline definitions (#5333). `records` warns about an unknown path, batch steps report what `entities_create` added, the bridge no longer logs a `plugin_commands` error after `new`, and a document's title follows its opened file (#5334). `sysvar` reads and sets `LAYOUTCREATEVIEWPORT`, `layout_create` takes `viewport`, `response_detail: summary` works for single operations, `block_import` runs on a background document, `save_verified` can be a batch step and `entities_create` takes `linetype_scale` (#5335). A query builds the answer for the asked page only: `limit: 1` in a large drawing no longer costs as much as reading all of it.
 
 ## Drawing data
 
@@ -67,7 +85,7 @@ A multileader's bounds include its text, so block `local_bounds` cover leader te
 
 ## Plugins
 
-A panel plugin that republishes its scene no longer gets disconnected after about 10,000 scene elements in all: the decode budget is per message again (#5336). Plugin API v83 adds `CivilAlignmentCreateWithEquations`, an alignment with station equations in one undo step (#5341). A plugin thread that waits for each answer now gets its requests served in the same turn instead of one per 100 ms, so a background export or import in a plugin finishes many times sooner. A plugin can ask for the format new drawings are first saved in, with `default_save_format` in its `plugin.toml`; Options names the plugin that asked, and a format picked there always comes first (#5431). A start removes the plugin copies that a crashed or killed run left in the temp folder (`ocs-plugin-shadow`); they stayed there for good. A text field in a plugin panel no longer loses letters when the plugin registers its panel again while you type. Many record writes by a plugin no longer slow down with the size of the drawing: each one read every object to look for associated centre lines and centre marks (#5460). The drawing a plugin asks for is put together faster: the objects are divided over the processors and copied fewer times, with the same bytes for the plugin.
+A panel plugin that republishes its scene no longer gets disconnected after about 10,000 scene elements in all: the decode budget is per message again (#5336). Plugin API v83 adds `CivilAlignmentCreateWithEquations`, an alignment with station equations in one undo step (#5341). A plugin thread that waits for each answer now gets its requests served in the same turn instead of one per 100 ms, so a background export or import in a plugin finishes many times sooner. A plugin can ask for the format new drawings are first saved in, with `default_save_format` in its `plugin.toml`; Options names the plugin that asked, and a format picked there always comes first (#5431). A start removes the plugin copies that a crashed or killed run left in the temp folder (`ocs-plugin-shadow`); they stayed there for good. A text field in a plugin panel no longer loses letters when the plugin registers its panel again while you type. Many record writes by a plugin no longer slow down with the size of the drawing: each one read every object to look for associated centre lines and centre marks (#5460). The drawing a plugin asks for is put together faster: the objects are divided over the processors and copied fewer times, with the same bytes for the plugin. What a plugin asks outside a command is answered when it arrives, no longer at the next 100 ms tick, and the window gets time to draw between two turns. A plugin command in a minimized window no longer waits 300 ms for a frame that does not come.
 
 ## Dynamic blocks
 
@@ -82,6 +100,8 @@ XDWGFADECTL now fades the hatches of an attached drawing and a reference attache
 Text copied in the MTEXT editor and pasted back at the end of the text, a line with its break, no longer goes one formatting group deeper with every paste; the ninth paste was refused at the nesting limit (#5354). A submenu opened near the bottom of a long right-click menu no longer moves the whole menu up to stay on screen (#5355). The MTEXT editor's Style list and the table and dimension style dialogs no longer list the unnamed shape-file style loaded for complex linetypes (#5356). A recent document without a preview shows a larger icon with a badge naming its file type (#5353). In a drawing with very many texts, changing, moving, adding or erasing a text, and undoing it, no longer rebuilds and uploads the glyphs of all of them: only the chunk of text it lies in is made again. Text under a hatch shows whole right after HATCHTOBACK; parts of it stayed hidden until the next text edit.
 
 ## Surfaces
+
+`ADDSURFACEBREAKLINES` adds lines, polylines, 3D polylines and feature lines to a TIN surface, also to the empty one the Create Surface window makes, and `ADDSURFACEBOUNDARIES` adds an outer, show, hide or data clip boundary (#5801).
 
 SURFACEADDPOINT, SURFACEDELETEPOINT, SURFACESWAPEDGE and SURFACERAISE work on a surface imported from LandXML, made from stored triangles or copied: the rebuild starts from its stored triangles and applies the edits on top (#5340).
 

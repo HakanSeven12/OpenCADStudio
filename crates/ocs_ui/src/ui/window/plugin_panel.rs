@@ -13,6 +13,7 @@ use ocs_plugin_api::dialog::{
     ButtonStyle, DialogControl, DialogValue, HorizontalAlign, PanelDef, PanelSnapshot, PanelStyle,
     TextStyle, VerticalAlign,
 };
+use ocs_plugin_api::ribbon::{IconKind, owned::OwnedIconKind};
 use std::collections::{HashMap, HashSet};
 
 use crate::ui::message::Message;
@@ -25,7 +26,7 @@ use crate::ui::window::plugin_dialog::{
     TableSorts, TextAreas, apply_control_value_updates, collect_svg_handles, column_width,
     current_cad_color, display_order, fill_table_column, find_choice_option_in_controls,
     format_slider_value, grouped, header_title, host_color_field, host_name_field, is_listbox_multi_select,
-    list_row, list_row_content, list_tree_row, search_field, sized_width, sketch_view, sort_message, sortable,
+    list_row, only_in_a_dialog, list_row_content, list_tree_row, search_field, sized_width, sketch_view, sort_message, sortable,
     stacked, styled_text, svg_image, text_area_field, typed_table_cell,
 };
 
@@ -96,6 +97,8 @@ pub struct PluginPanelState {
     /// control id; rebuilt with the state whenever the plugin re-registers or
     /// updates the panel definition.
     pub svg_handles: HashMap<String, iced::widget::svg::Handle>,
+    /// The art of the panel's own icon, when the plugin gave one to draw.
+    pub icon: Option<&'static [u8]>,
     /// The date field whose calendar is open, and the month it shows.
     pub open_calendar: crate::ui::window::date_field::OpenCalendar,
 }
@@ -336,7 +339,9 @@ impl PluginPanelState {
                 DialogControl::Svg { .. } | DialogControl::ImageButton { .. } => {}
                 // A host-paged table is display state the host serves; it
                 // holds no form value of the plugin's.
-                DialogControl::HostPagedTable { .. } | DialogControl::Sketch { .. } => {}
+                DialogControl::HostPagedTable { .. }
+                | DialogControl::Sketch { .. }
+                | DialogControl::Map { .. } => {}
                 DialogControl::Label { id, text, .. } => {
                     tv.insert(id.clone(), text.clone());
                 }
@@ -363,6 +368,11 @@ impl PluginPanelState {
         let disabled_controls = def.disabled.iter().cloned().collect();
         let row_colors = def.row_colors.clone();
         let list_trees = def.list_trees.clone();
+        let icon = def.icon.clone().filter(OwnedIconKind::is_drawable_svg);
+        let icon = icon.and_then(|icon| match icon.to_static() {
+            IconKind::Svg(art) => Some(art),
+            IconKind::Glyph(_) => None,
+        });
         let search_choices =
             SearchChoices::build([def.controls.as_slice()], &def.searchable, &HashMap::new());
         let text_areas = TextAreas::build([def.controls.as_slice()], &text_values);
@@ -394,6 +404,7 @@ impl PluginPanelState {
             table_sorts: TableSorts::default(),
             sketches: Sketches::default(),
             svg_handles,
+            icon,
             open_calendar: None,
         }
     }
@@ -529,7 +540,9 @@ impl PluginPanelState {
                     }
                     // A host-paged table is display state the host serves;
                     // it is no form value of the plugin's.
-                    DialogControl::HostPagedTable { id, .. } | DialogControl::Sketch { id, .. } => {
+                    DialogControl::HostPagedTable { id, .. }
+                    | DialogControl::Sketch { id, .. }
+                    | DialogControl::Map { id, .. } => {
                         declare_control(id, None, ids, expected, errors);
                     }
                     DialogControl::Text { id, .. }
@@ -967,6 +980,8 @@ impl PluginPanelState {
                 column_widths: &self.def.column_widths,
                 sortable_tables: &self.def.sortable_tables,
                 sketches: &self.sketches,
+                maps: None,
+                submits: &[],
                 svg_handles: &self.svg_handles,
                 open_calendar: &self.open_calendar,
                 host_tables: Some(&self.host_tables),
@@ -1052,7 +1067,7 @@ impl PluginPanelState {
                 let current = self.text_values.get(id).map(|s| s.as_str()).unwrap_or("");
                 let pid = panel_id.clone();
                 let cid = id.clone();
-                let input = grid_field(current, self.hint(id), is_disabled, move |val| {
+                let input = grid_field(current, self.hint(id), is_disabled, submit(&panel_id, id), move |val| {
                     Message::PluginPanel(PluginPanelMsg::TextChange(pid.clone(), cid.clone(), val))
                 });
                 let shown = self
@@ -1072,7 +1087,7 @@ impl PluginPanelState {
                 let current = self.text_values.get(id).map(|s| s.as_str()).unwrap_or("");
                 let pid = panel_id.clone();
                 let cid = id.clone();
-                field_row(label, current, self.hint(id), is_disabled, false, move |val| {
+                field_row(label, current, self.hint(id), is_disabled, false, submit(&panel_id, id), move |val| {
                     Message::PluginPanel(PluginPanelMsg::TextChange(pid.clone(), cid.clone(), val))
                 })
             }
@@ -1080,7 +1095,7 @@ impl PluginPanelState {
                 let current = self.text_values.get(id).map(|s| s.as_str()).unwrap_or("");
                 let pid = panel_id.clone();
                 let cid = id.clone();
-                field_row(label, current, self.hint(id), is_disabled, true, move |val| {
+                field_row(label, current, self.hint(id), is_disabled, true, submit(&panel_id, id), move |val| {
                     Message::PluginPanel(PluginPanelMsg::TextChange(pid.clone(), cid.clone(), val))
                 })
             }
@@ -1212,7 +1227,7 @@ impl PluginPanelState {
                 let pid = panel_id.clone();
                 let cid = id.clone();
                 let cid_for_pick = id.clone();
-                let input = grid_field(current, self.hint(id), is_disabled, move |val| {
+                let input = grid_field(current, self.hint(id), is_disabled, submit(&panel_id, id), move |val| {
                     Message::PluginPanel(PluginPanelMsg::FileTextChange(pid.clone(), cid.clone(), val))
                 });
                 let browse_btn = button(
@@ -1285,6 +1300,7 @@ impl PluginPanelState {
             DialogControl::TextArea {
                 id, label, lines, ..
             } => self.palette_text_area(id, label, *lines, is_disabled),
+            DialogControl::Map { .. } => only_in_a_dialog(),
             DialogControl::Sketch {
                 id,
                 width,
@@ -1945,10 +1961,11 @@ fn field_row<'a>(
     hint: &str,
     disabled: bool,
     secure: bool,
+    on_submit: Message,
     on_input: impl Fn(String) -> Message + Clone + 'a,
 ) -> Element<'a, Message> {
     let on_input = (!disabled).then_some(on_input);
-    let field = panel_field(current, hint, on_input.clone()).secure(secure);
+    let field = panel_field(current, hint, on_submit, on_input.clone()).secure(secure);
     if !label.is_empty() {
         return grid_row(label, kit::undoing(field, current, on_input));
     }
@@ -1961,30 +1978,37 @@ fn field_row<'a>(
         .into()
 }
 
-/// What Enter in a text field of a panel sends: nothing happens, and the key
+/// What Enter in a table cell of a panel sends: nothing happens, and the key
 /// does not go on to the command line, where it would repeat the last command.
 fn enter_stays() -> Message {
     Message::Noop
 }
 
+/// The message Enter in the text field `id` of the panel `panel_id` sends.
+pub(crate) fn submit(panel_id: &str, id: &str) -> Message {
+    Message::PluginPanel(PluginPanelMsg::Submit(panel_id.to_string(), id.to_string()))
+}
+
 /// A text field filling a grid value cell, showing `hint` while empty;
-/// read-only, and muted, while `disabled`.
+/// Enter sends `on_submit`. Read-only, and muted, while `disabled`.
 fn grid_field<'a>(
     current: &str,
     hint: &str,
     disabled: bool,
+    on_submit: Message,
     on_input: impl Fn(String) -> Message + Clone + 'a,
 ) -> Element<'a, Message> {
     let on_input = (!disabled).then_some(on_input);
-    kit::undoing(panel_field(current, hint, on_input.clone()), current, on_input)
+    kit::undoing(panel_field(current, hint, on_submit, on_input.clone()), current, on_input)
 }
 
 fn panel_field<'a>(
     current: &str,
     hint: &str,
+    on_submit: Message,
     on_input: Option<impl Fn(String) -> Message + 'a>,
 ) -> text_input::TextInput<'a, Message> {
-    let on_submit = on_input.as_ref().map(|_| enter_stays());
+    let on_submit = on_input.as_ref().map(|_| on_submit);
     text_input(hint, current)
         .size(ui_text::UI)
         .line_height(ui_text::line())
@@ -2366,6 +2390,8 @@ pub enum PluginPanelMsg {
     // ── Plugin dock panels ─────────────────────────────────────────────────
     ButtonClick(String, String, Option<String>),
     TextChange(String, String, String),
+    /// Enter in a text field of a panel (API v94): panel, control.
+    Submit(String, String),
     BoolToggle(String, String, bool),
     /// The triangle (`toggle`) or the button (`button`) of a list row (API
     /// v92): panel, row, action.
@@ -2487,6 +2513,10 @@ pub use typing::Typing;
 #[cfg(test)]
 mod tests;
 
+/// The action Enter in a panel's text field sends (API v94), named like a
+/// dialog's Enter.
+pub const SUBMIT: &str = "submit";
+
 /// What a panel edit tells the plugin that owns the panel.
 pub struct PanelEvent {
     pub panel: String,
@@ -2519,6 +2549,15 @@ pub fn edit_panels(
                 panel.enter_text(&control_id, val.clone());
             }
             event(panel_id, control_id, "change", Some(DialogValue::Text(val)))
+        }
+        PluginPanelMsg::Submit(panel_id, control_id) => {
+            // The keys before it went out as `change` one by one.
+            let value = panels.get(&panel_id).and_then(|panel| {
+                let text = panel.text_values.get(&control_id).cloned().map(DialogValue::Text);
+                let path = || panel.file_values.get(&control_id).cloned().map(DialogValue::FilePath);
+                text.or_else(path)
+            });
+            event(panel_id, control_id, SUBMIT, value)
         }
         PluginPanelMsg::BoolToggle(panel_id, control_id, checked) => {
             if let Some(panel) = panels.get_mut(&panel_id) {

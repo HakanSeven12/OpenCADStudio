@@ -69,6 +69,7 @@ pub mod mtext_tool_dialogs;
 pub mod multiplot;
 pub mod named_parameters;
 pub mod named_selections;
+pub mod keynotes;
 pub mod quick_select;
 pub mod open_progress;
 pub mod options;

@@ -776,12 +776,7 @@ fn spacing_axis(
     handle: Handle,
 ) -> Option<([f64; 3], [f64; 3], [f64; 3])> {
     use document::entities::Dimension;
-    match scene
-        .session
-        .document
-        .get_entity(handle)
-        .and_then(crate::entities::dimension::as_dimension)?
-    {
+    match &displayed_dimension(scene, handle)? {
         Dimension::Linear(d) => Some((
             [d.rotation.cos(), d.rotation.sin(), 0.0],
             [d.base.normal.x, d.base.normal.y, d.base.normal.z],
@@ -878,13 +873,7 @@ fn apply_dim_distribute(
     let mut changes = Vec::new();
     for (handle, target) in targets {
         let target = target + shift;
-        if let Some(document::EntityType::Dimension(dim)) =
-            scene.session.document.get_entity_mut(handle)
-        {
-            if !slide_dimension_line(dim, frame, target) {
-                continue;
-            }
-            scene.invalidate_dim_block_recorded(handle);
+        if slide_displayed_dimension(scene, handle, frame, target) {
             changes.push((handle, crate::scene::ChangeKind::Modified));
         }
     }
@@ -892,6 +881,50 @@ fn apply_dim_distribute(
         scene.bump_entities(&changes);
     }
     !changes.is_empty()
+}
+
+/// The dimension as it is drawn: an annotative one keeps a dimension line and
+/// a text place of its own for each of its scales.
+pub(crate) fn displayed_dimension(scene: &crate::scene::Scene, handle: Handle) -> Option<document::entities::Dimension> {
+    let doc = &scene.session.document;
+    let entity = doc.get_entity(handle)?;
+    let scale = scene.drawn_annotation_scale_handle(handle);
+    let shown = crate::scene::annotative::entity_for_annotation_context(doc, entity, scale);
+    crate::entities::dimension::as_dimension(shown.as_ref()).cloned()
+}
+
+/// [`slide_dimension_line`] on the dimension as it is drawn, written to the
+/// object and to the scale it is drawn at (#5796).
+fn slide_displayed_dimension(
+    scene: &mut crate::scene::Scene,
+    handle: Handle,
+    frame: ocs_geom::space::DimensionSpacingFrame,
+    target: f64,
+) -> bool {
+    use document::entities::Dimension;
+    let Some(mut shown) = displayed_dimension(scene, handle) else {
+        return false;
+    };
+    if !slide_dimension_line(&mut shown, frame, target) {
+        return false;
+    }
+    let Some(document::EntityType::Dimension(dim)) = scene.session.document.get_entity_mut(handle) else {
+        return false;
+    };
+    match (&mut **dim, &shown) {
+        (Dimension::Linear(d), Dimension::Linear(moved)) => d.definition_point = moved.definition_point,
+        (Dimension::Aligned(d), Dimension::Aligned(moved)) => d.definition_point = moved.definition_point,
+        _ => return false,
+    }
+    let (base, moved) = (dim.base_mut(), shown.base());
+    base.definition_point = moved.definition_point;
+    base.text_middle_point = moved.text_middle_point;
+    base.text_user_positioned = moved.text_user_positioned;
+    // The dimension line moved, so its baked *D block is stale — drop it
+    // so the next save re-bakes it. (#181)
+    scene.invalidate_dim_block_recorded(handle);
+    scene.sync_displayed_annotation_context(handle);
+    true
 }
 
 /// Move a linear/aligned dimension line to `target` across `frame`. The text
@@ -935,11 +968,8 @@ fn apply_dimspace(
     requested_spacing: Option<f64>,
 ) -> bool {
     use document::entities::Dimension;
-    let base = scene
-        .session
-        .document
-        .get_entity(base_h)
-        .and_then(crate::entities::dimension::as_dimension);
+    let base = displayed_dimension(scene, base_h);
+    let base = base.as_ref();
     let measured = match base {
         Some(Dimension::Linear(d)) => d.first_point,
         Some(Dimension::Aligned(d)) => d.first_point,
@@ -1005,10 +1035,9 @@ fn apply_dimspace(
     let mut others: Vec<(Handle, f64)> = others
         .iter()
         .map(|&h| {
-            let place = match scene.session.document.get_entity(h) {
-                Some(document::EntityType::Dimension(dim)) => {
-                    side * (coordinate(dim.base().definition_point) - frame.coordinate)
-                }
+            let place = match displayed_dimension(scene, h) {
+                Some(Dimension::Linear(d)) => side * (coordinate(d.definition_point) - frame.coordinate),
+                Some(Dimension::Aligned(d)) => side * (coordinate(d.definition_point) - frame.coordinate),
                 _ => 0.0,
             };
             (h, place)
@@ -1018,14 +1047,7 @@ fn apply_dimspace(
     let mut changes = Vec::new();
     for (idx, &(h, _)) in others.iter().enumerate() {
         let target = frame.coordinate + side * effective_spacing * (idx + 1) as f64;
-        let changed = match scene.session.document.get_entity_mut(h) {
-            Some(document::EntityType::Dimension(dim)) => slide_dimension_line(dim, frame, target),
-            _ => false,
-        };
-        if changed {
-            // The dimension line moved, so its baked *D block is stale — drop it
-            // so the next save re-bakes it. (#181)
-            scene.invalidate_dim_block_recorded(h);
+        if slide_displayed_dimension(scene, h, frame, target) {
             changes.push((h, crate::scene::ChangeKind::Modified));
         }
     }
@@ -1101,5 +1123,35 @@ mod dimspace_tests {
             moved.base().text_middle_point,
             document::types::Vector3::ZERO
         );
+    }
+
+    /// An annotative dimension is drawn from the place its scale keeps, which
+    /// DIMSPACE did not move (#5796).
+    #[test]
+    fn dimspace_moves_an_annotative_dimension_as_it_is_drawn() {
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let _ = app.run_command_line("DIMLINEAR 0,0 10,0 5,-5");
+        let _ = app.run_command_line("DIMLINEAR 0,0 20,0 10,-8");
+        let i = app.active_tab;
+        let scene = &mut app.tabs[i].scene;
+        let doc = &mut scene.session.document;
+        let handles: Vec<_> = doc
+            .entities()
+            .filter(|e| matches!(e, document::EntityType::Dimension(_)))
+            .map(|e| e.common().handle)
+            .collect();
+        let name = doc.header.current_annotation_scale.clone();
+        let scale = crate::entities::annotative::ensure_scale_object(doc, &document::objects::Scale::new(&name, 1.0, 1.0));
+        for handle in &handles {
+            crate::entities::annotative::create_annotation_context(doc, *handle, scale);
+        }
+        let line = |scene: &crate::scene::Scene| match super::displayed_dimension(scene, handles[1]) {
+            Some(document::entities::Dimension::Linear(d)) => d.definition_point.y,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(line(scene), -8.0);
+        assert!(super::apply_dimspace(scene, handles[0], &handles[1..], Some(12.0)));
+        assert!((line(scene) + 17.0).abs() < 1e-9, "{}", line(scene));
     }
 }

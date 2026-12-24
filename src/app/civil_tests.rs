@@ -680,6 +680,73 @@ fn createsurface_from_breaklines_alone_takes_their_vertices() {
     assert!((low - 100.0).abs() < 1e-9 && (high - 100.56).abs() < 1e-9, "{low} {high}");
 }
 
+/// The empty surface of the Create Surface window takes a line, a polyline
+/// with an elevation and a 3D polyline, then a boundary (#5801).
+#[test]
+fn an_empty_surface_is_built_from_lines_and_polylines() {
+    let (mut app, i) = app();
+    let props = c3d::SurfaceProperties { name: "Ground".into(), description: "Existing".into(), ..Default::default() };
+    let shell = c3d::add_tin_surface_with_properties(&mut app.tabs[i].scene.session.document, &props, &[], false).unwrap();
+    let line = app.tabs[i].scene.add_entity(EntityType::Line(document::entities::Line::from_points(
+        document::types::Vector3::new(0.0, 0.0, 100.0),
+        document::types::Vector3::new(0.0, 40.0, 100.0),
+    )));
+    let flat = polyline(&mut app, &[([20.0, 0.0], 0.0), ([20.0, 40.0], 0.0)], false);
+    if let Some(EntityType::LwPolyline(pl)) = app.tabs[i].scene.session.document.get_entity_mut(flat) {
+        pl.elevation = 104.0;
+    }
+    let [_, string] = strings(&mut app);
+    let none = Vec::new;
+    assert!(run(&mut app, "ADDSURFACEBREAKLINES", [none(), none(), none()], &[], &[], &[]).is_err());
+    app.finish_pending_history(i);
+
+    let message = run(&mut app, "ADDSURFACEBREAKLINES", [none(), vec![line, flat, string], none()], &[], &[], &[]).expect("the breaklines are added");
+    app.finish_pending_history(i);
+    assert!(message.contains("3 breakline(s)") && message.contains("Ground"), "{message}");
+    assert_eq!(civil_of(&app, "AECC_TIN_SURFACE"), [shell]);
+    let stats = |app: &OpenCADStudio, h: Handle| crate::app::civil_query::surface_stats(&crate::entities::civil::current_tin(&app.tabs[i].scene.session.document, h).unwrap()).unwrap();
+    let (low, high, _, _, drawn) = stats(&app, shell);
+    assert_eq!((low, high), (100.0, 104.0));
+    assert!(drawn >= 4, "{drawn}");
+    let strings = arch_data(&app, shell).decode().strings;
+    assert!(strings.iter().any(|s| s == "Ground") && strings.iter().any(|s| s == "Existing"), "{strings:?}");
+
+    let ring = polyline(&mut app, &[([-1.0, -1.0], 0.0), ([21.0, -1.0], 0.0), ([21.0, 20.0], 0.0), ([-1.0, 20.0], 0.0)], true);
+    run(&mut app, "ADDSURFACEBOUNDARIES", [vec![shell], vec![ring], none()], &[], &[], &[]).expect("the boundary is added");
+    app.finish_pending_history(i);
+    assert_eq!(arch_data(&app, shell).tin_definitions().unwrap().0.len(), 2);
+
+    // A refused boundary (a drawing point is no line) leaves no undo step.
+    let point = app.tabs[i].scene.add_entity(EntityType::Point(document::entities::Point::new()));
+    run(&mut app, "ADDSURFACEBOUNDARIES", [vec![shell], vec![point], none()], &[], &[], &[]).expect_err("a point is refused");
+    assert!(app.tabs[i].history.pending.is_none());
+
+    app.undo_steps(1);
+    assert_eq!(arch_data(&app, shell).tin_definitions().unwrap().0.len(), 1);
+    app.undo_steps(1);
+    assert!(arch_data(&app, shell).tin_definitions().is_none_or(|(d, _)| d.is_empty()));
+    app.redo_steps(1);
+    assert_eq!(stats(&app, shell).0, 100.0);
+}
+
+/// The points of a point file are outside the drawing: adding a breakline
+/// would rebuild the surface without them.
+#[test]
+fn a_surface_of_a_point_file_takes_no_breaklines() {
+    let (mut app, i) = app();
+    let doc = &mut app.tabs[i].scene.session.document;
+    let at = document::types::Vector3::new;
+    let surface = c3d::add_tin_surface(doc, "Ground", &[at(0.0, 0.0, 0.0), at(50.0, 0.0, 1.0), at(0.0, 50.0, 2.0)], None).unwrap();
+    // The format is any object of the drawing here.
+    let format = doc.objects.iter().find(|(_, o)| matches!(o, document::objects::ObjectType::Civil(_))).map(|(h, _)| *h).unwrap();
+    c3d::add_tin_surface_point_file(doc, surface, "survey.csv", format, &[at(200.0, 0.0, 5.0)], 0, 0).unwrap();
+    let before = arch_data(&app, surface).clone();
+    let [line, _] = strings(&mut app);
+    let error = run(&mut app, "ADDSURFACEBREAKLINES", [vec![surface], vec![line], Vec::new()], &[], &[], &[]).expect_err("the file's points would be lost");
+    assert!(error.contains("outside the drawing"), "{error}");
+    assert_eq!(*arch_data(&app, surface), before);
+}
+
 #[test]
 fn createsurface_with_no_points_and_no_breaklines_is_refused() {
     let (mut app, i) = app();

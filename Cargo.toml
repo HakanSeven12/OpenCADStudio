@@ -79,7 +79,7 @@ clap = { version = "4", features = ["derive", "string"] }
 env_logger = "0.11"
 log = "0.4"
 svgtypes = "0.16"
-document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "3af1ca48788a72503520d9bf8214b5cbfcf1cba8", features = ["serde", "mline-pilot", "toolsets"] }
+document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "c61598a3a9dfcbd831f58a2dd4c199cc29ff2158", features = ["serde", "mline-pilot", "toolsets"] }
 # 2D curve algebra, the B-rep model and the constraint solver (from
 # opencadkernel); the operations on solids are Solidcore's.
 ocs_geom = { path = "crates/ocs_geom" }
@@ -932,9 +932,3 @@ rfd = "0.18"
 [target.'cfg(target_os = "android")'.dependencies]
 rfd_android = { path = "crates/rfd_android" }
 
-
-# Gradings to an elevation, a relative elevation and a surface, and the
-# marks a session's gradings leave (hakanaktt/acadrust
-# codex/civil-grading-targets); drop once the document pin includes it.
-[patch."https://github.com/hakanaktt/acadrust.git"]
-acadrust = { git = "https://github.com/ramox81/cadcodec.git", rev = "840d9624b5f325e3985ce459f517c2c13d8b842c" }

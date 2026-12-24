@@ -72,6 +72,10 @@ its automatic sizing. Declare API v84 or later when sending `Sized`.
   to every loaded plugin:
   - `change` for text/number/checkbox/choice/color/file edits (live, per
     keystroke for text);
+  - `submit` for Enter in a one-line text, number, date or path field (API
+    v94), with the field's text; every key before it has already arrived as a
+    `change`. Only plugins that declare v94 or later receive it. A text area
+    keeps Enter for a new line;
   - `click` for buttons **without** an `action` string and for list rows;
   - `toggle` for the triangle of a list row and `button` for its button;
   - built-in keywords (`close`/`hide`, `clear`, `reset`) are consumed by the
@@ -144,6 +148,14 @@ It holds for a list added to the panel itself; one inside a row, column, tab,
 popup, group or the footer keeps its `height`. Both work in both panel styles.
 Declare API v91 or later when using them; an older host shows the footer after
 the other controls, or refuses the plugin.
+
+## Enter in a text field of a dialog (API v94)
+
+Enter in a text field of a dialog does nothing. `DialogDef::submits(id)` lets
+the plugin hear it: `on_dialog_action` gets the action `submit` with the
+field's text, after the last `change`, as for a field of a panel. Escape first
+empties such a field, and the next one closes the dialog. Use it for a search
+field. An older host ignores it.
 
 ## List row accents (API v85)
 
@@ -227,10 +239,59 @@ the row's id:
 
 Declare API v92 or later when sending a `ListRow`.
 
+## A web map in a dialog (API v95)
+
+A `Map` is a web map in a modal dialog. The host drags it, zooms it with the
+wheel about the cursor and draws an area on it. The plugin brings the tiles,
+so the host does no networking and knows no map service.
+
+```rust
+use ocs_plugin_api::dialog::{DialogControl, MapView};
+
+let map = DialogControl::Map {
+    id: "map".into(),
+    height: 480.0,
+    view: MapView { center: [4.66, 51.81], zoom: 15.0 },
+    area: vec![[4.65, 51.80], [4.67, 51.80], [4.67, 51.82], [4.65, 51.82]],
+    credit: "© OpenStreetMap contributors".into(),
+};
+```
+
+`on_dialog_action` hears:
+
+| What happens | `action` | `value` |
+|---|---|---|
+| The view lacks tiles | `tiles` | `MapTiles`, the middle first |
+| A click on the map | `click` | `MapPoints`, one point |
+| A side or corner of the area moves | `resize` | `MapPoints`, the four corners |
+| It is let go | `resized` | `MapPoints`, the four corners |
+
+- Answer with `UpdateValues` and a `DialogValue::Map`: pictures to add
+  (`tiles`), a place to move to (`view`), an area to draw instead (`area`).
+  Each part is optional.
+- `tiles` waits for the plugin, as every dialog action does: return what is at
+  hand and fetch the rest on another thread. Send it from there with
+  `PluginRequest::UpdatePanel`, the dialog's title as its `panel_id`.
+- A later `tiles` list replaces the earlier one: drop what is no longer in it.
+- A tile with an empty `picture` says that there is nothing at its place; the
+  map does not ask for it again.
+- Points are degrees east and north. The four corners need not lie along the
+  map; a side keeps its angle.
+- The terms of a map service ask for its credit: `credit` stands in the
+  corner for as long as the map shows.
+- The map is no form value and shows in a dialog only.
+
+Declare API v95 or later when sending a `Map`.
+
 ## Icons
 
-- `PanelId::Plugin(_)` uses a generic built-in asset (`PLUGIN_PANEL`, a
-  docked-panel outline).
+- A panel brings its own icon with `PanelDef::with_icon(IconKind::Svg(...))`
+  (API v94). It shows in the strip at the edge of the window, in the **+**
+  menu and on the title bar of a floating panel, in the one colour of the
+  icons around it. The art follows the rules below, at most 8 KiB.
+- Without an icon, with a glyph or with art the host cannot draw, a panel has
+  the built-in asset all plugin panels share (`PLUGIN_PANEL`, a docked-panel
+  outline). An older host ignores the icon.
 - Plugin-provided ribbon/QAT art (`IconKind::Svg`) must follow the OCS
   pixel grid: `width="16" height="16" viewBox="0 0 16 16"`, 1 px strokes on
   half-pixel coordinates, fills on whole pixels, OCS palette colours

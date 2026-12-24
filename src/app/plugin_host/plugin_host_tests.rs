@@ -4470,6 +4470,10 @@ fn plugin_execute_command() {
         host.app.tabs[0].render_mode,
         ocs_plugin_api::host::document::entities::ViewportRenderMode::FlatShaded
     );
+    assert_eq!(
+        host.system_variable("vscurrent"),
+        Some(HostSettingValue::Text("FLATSHADED".into()))
+    );
 
     // 12. Drafting aids toggle via drive_headless_task
     let initial_grid = host.app.panels_shown.show_grid;

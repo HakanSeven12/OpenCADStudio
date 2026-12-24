@@ -749,9 +749,10 @@ fn a_dialog_shown_after_a_prompt_opens() {
 
 /// Enter in a text field of a plugin's panel stays in the field. The program
 /// gives a key no widget takes to the command line, where Enter repeats the
-/// last command.
+/// last command. The plugin hears `submit` after the `change` of the last key;
+/// a table cell reports its edits only.
 #[test]
-fn enter_in_a_text_field_of_a_panel_stays_in_the_field() {
+fn enter_in_a_text_field_of_a_panel_goes_to_the_plugin_only() {
     use iced::event::Status;
     use iced::keyboard::key::Named;
     use ocs_plugin_api::dialog::{DialogControl, PanelDef, PanelStyle};
@@ -790,6 +791,18 @@ fn enter_in_a_text_field_of_a_panel_stays_in_the_field() {
             });
             assert!(typed, "no field to type in: {style:?} {field:?}");
             assert_eq!(ui.tap_key(Named::Enter), Status::Captured, "{style:?} {field:?}");
+            let messages: Vec<_> = ui.into_messages().collect();
+            crate::plugin::v4_support::take_test_dispatch_log();
+            for message in messages {
+                let _ = app.update(message);
+            }
+            let mut heard = crate::plugin::v4_support::take_test_dispatch_log();
+            heard.retain(|notification| notification.starts_with("PanelAction"));
+            let expected: &[&str] = match field {
+                DialogControl::Table { .. } => &["PanelAction(panel.field, cell_change)"],
+                _ => &["PanelAction(panel.field, change)", "PanelAction(panel.field, submit)"],
+            };
+            assert_eq!(heard, expected, "{style:?} {field:?}");
         }
     }
 }

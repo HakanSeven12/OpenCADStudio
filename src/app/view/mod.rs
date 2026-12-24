@@ -5316,13 +5316,16 @@ impl OpenCADStudio {
             Subscription::none()
         };
         // A plugin command waits for one frame that names it (#3650); a
-        // window that draws none must not hold it.
+        // window that draws none must not hold it. After such a window the
+        // first frame it draws again makes the next command wait again.
+        let plugin_frame_drawn = if self.plugins.plugin_frame.is_some() || self.plugins.plugin_frame_stalled {
+            crate::app::tool_windows::main_window_frames().map(|_| Message::Plugin(PluginMsg::FrameDrawn))
+        } else {
+            Subscription::none()
+        };
         let plugin_frame = if self.plugins.plugin_frame.is_some() {
-            Subscription::batch([
-                crate::app::tool_windows::main_window_frames().map(|_| Message::Plugin(PluginMsg::FrameDrawn)),
-                every(crate::app::plugin_frame::FRAME_TIMEOUT)
-                    .map(|_| Message::Plugin(PluginMsg::FrameDrawn)),
-            ])
+            every(crate::app::plugin_frame::FRAME_TIMEOUT)
+                .map(|_| Message::Plugin(PluginMsg::FrameTimeout))
         } else if self.plugin_running() {
             // A command beside the window wakes it whenever its plugin sends
             // something; the interval checks its deadline when it is silent.
@@ -5507,28 +5510,25 @@ impl OpenCADStudio {
         let single_instance = Subscription::run(android_open_worker).map(|v0| Message::FileOpen(FileOpenMsg::OpenExternal(v0)));
         #[cfg(target_arch = "wasm32")]
         let single_instance = Subscription::none();
-        // Bound the rate of plugin work on the main thread. An iced message
-        // redraws the window even if the queue was empty, so idle V4 runners
-        // only send a drain message when their reader or output pump signals.
+        // An iced message redraws the window even if the queue was empty, so
+        // idle V4 runners only send a drain message when their reader or
+        // output pump signals.
         #[cfg(not(target_arch = "wasm32"))]
         let plugin_drain = if crate::plugin::external::with_manager(|mgr| !mgr.ids().is_empty()) {
-            let interval = if self.plugins.plugin_dialog_state.is_some() {
-                std::time::Duration::from_millis(25)
-            } else {
-                std::time::Duration::from_millis(100)
-            };
-            let ticks = every(interval);
             if self.plugins.plugin_restart_pending
                 || crate::plugin::external::with_manager(|mgr| mgr.has_legacy_runners())
             {
                 // Wait for dialogs/commands to finish before a language
                 // restart, and keep checking liveness for legacy runners.
-                ticks.map(|_| Message::Platform(PlatformMsg::DrainPluginRequests))
+                let interval = if self.plugins.plugin_dialog_state.is_some() {
+                    std::time::Duration::from_millis(25)
+                } else {
+                    std::time::Duration::from_millis(100)
+                };
+                every(interval).map(|_| Message::Platform(PlatformMsg::DrainPluginRequests))
             } else {
-                ticks.filter_map(|_| {
-                    ocs_plugin_api::process::take_background_work()
-                        .then_some(Message::Platform(PlatformMsg::DrainPluginRequests))
-                })
+                Subscription::run(crate::app::plugin_work::turns)
+                    .map(|()| Message::Platform(PlatformMsg::DrainPluginRequests))
             }
         } else {
             Subscription::none()
@@ -5633,6 +5633,7 @@ impl OpenCADStudio {
             snap_dwell,
             move_coalesce,
             box_preview,
+            plugin_frame_drawn,
             plugin_frame,
             jobs_pulse,
             properties_refresh,

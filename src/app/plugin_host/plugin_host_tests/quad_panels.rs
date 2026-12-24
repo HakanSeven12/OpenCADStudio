@@ -96,7 +96,7 @@ fn quad_panels_register_replace_per_owner_and_reject_foreign() {
 fn quad_panels_icon_budget_degrades_to_glyph() {
     use crate::ui::popup::quad_menu::QuadIcon;
     use ocs_plugin_api::dialog::QuadItemDef;
-    use ocs_plugin_api::ribbon::owned::OwnedIconKind;
+    use ocs_plugin_api::ribbon::owned::{MAX_ICON_SVG_BYTES, OwnedIconKind};
 
     // The §4 conversion: a good svg keeps its bytes in the UI model; an
     // oversized one degrades to the glyph tile without refusing the
@@ -104,7 +104,7 @@ fn quad_panels_icon_budget_degrades_to_glyph() {
     let good = "<svg xmlns=\"http://www.w3.org/2000/svg\"/>"
         .as_bytes()
         .to_vec();
-    let oversized = vec![b'x'; crate::plugin::quad::MAX_QUAD_ICON_BYTES + 1];
+    let oversized = vec![b'x'; MAX_ICON_SVG_BYTES + 1];
     let def = ocs_plugin_api::dialog::QuadPanelDef::new("qtest.icons", "Icons")
         .with_item(QuadItemDef {
             control_id: "good".to_string(),

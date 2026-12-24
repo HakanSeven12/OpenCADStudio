@@ -7865,7 +7865,12 @@ impl Scene {
         let meshes = if inst.paper_sheet {
             Arc::new(Vec::new())
         } else {
-            self.meshes_for_viewport(inst.handle, &vp_frozen)
+            self.with_arch_bodies(
+                self.meshes_for_viewport(inst.handle, &vp_frozen),
+                &inst.camera,
+                inst.handle,
+                &vp_frozen,
+            )
         };
         let point_clouds = if inst.sheet_over {
             Arc::default()
@@ -8026,8 +8031,16 @@ impl Scene {
             } else {
                 1.0
             };
+            // One place in the draw order for all of the view's clouds, that of
+            // the last one: among themselves their true depth decides.
+            let order = point_clouds
+                .entities
+                .iter()
+                .filter_map(|cloud| draw_depths.get(&cloud.value()))
+                .map(|[order, _]| *order)
+                .fold(0.0, f32::max);
             [
-                lighting, source, fraction, 0.0, first.x, first.y, first.z, 0.0, second.x,
+                lighting, source, fraction, 0.0, first.x, first.y, first.z, order, second.x,
                 second.y, second.z, 0.0,
             ]
         };

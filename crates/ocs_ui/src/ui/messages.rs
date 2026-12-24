@@ -1475,9 +1475,12 @@ pub enum PluginMsg {
         command: String,
         path: Option<std::path::PathBuf>,
     },
-    /// The window drew while a plugin command waited for it (or the wait
-    /// timed out): the command may run (#3650).
+    /// The window drew while a plugin command waited for it, or for the
+    /// first time since it drew none in time: a command may run (#3650).
     FrameDrawn,
+    /// The window drew nothing while a plugin command waited for it: the
+    /// command runs, and the next ones do not wait.
+    FrameTimeout,
     /// Run the plugin command that waited for a frame.
     FrameResume,
     /// The plugin of the command running beside the window sent something,

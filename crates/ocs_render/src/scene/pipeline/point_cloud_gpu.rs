@@ -2,8 +2,9 @@
 // screen-space square sprites (6 vertices per instance, no vertex buffer).
 //
 // Group 1 binding 0 — PointParams (sprite size in pixels, lighting mode and
-// light source, the clip-plane count, the two light directions, then up to
-// six live-section clip planes; 144 bytes).
+// light source, the clip-plane count, the two light directions with the
+// clouds' place in the draw order, then up to six live-section clip planes;
+// 144 bytes).
 //
 // Buffers are keyed by `PlacedCloud::key`: a new render set re-uploads only
 // the clouds whose points changed; the rest keep their buffers.
@@ -185,7 +186,7 @@ impl PointCloudGpu {
         self.point_size = set.point_size;
     }
 
-    /// The view's lighting (`[mode, source, fraction, _, light x, y, z, _]`)
+    /// The view's lighting (`[mode, source, fraction, _, light x, y, z, draw order]`)
     /// with the sprite size and the eye-relative clip planes (points with
     /// `n·rel + d < 0` are left out), written when they change.
     pub fn set_view(&mut self, queue: &wgpu::Queue, light: [f32; 12], clip: &[[f32; 4]]) {

@@ -29,7 +29,9 @@ struct PointParams {
     // How many of `clip` a live section uses.
     clip_count: f32,
     light_dir: vec3<f32>,
-    _pad1: f32,
+    // The clouds' place in the draw order (draw_order.wgsl): without it a
+    // picture under the points would be moved in front of them.
+    draw_order: f32,
     fill_dir: vec3<f32>,
     _pad2: f32,
     // Eye-relative planes: a point with dot(xyz, rel) + w < 0 is cut away.
@@ -47,6 +49,8 @@ struct PointIn {
 struct VertOut {
     @invariant @builtin(position) clip_pos: vec4<f32>,
     @location(0)       color:    vec4<f32>,
+    // Clip z and w before the draw order moved them (draw_order.wgsl).
+    @location(1) raw_depth: vec2<f32>,
 };
 
 @vertex
@@ -57,6 +61,7 @@ fn vs_main(@builtin(vertex_index) corner: u32, in: PointIn) -> VertOut {
         if dot(params.clip[i].xyz, rel) + params.clip[i].w < 0.0 {
             // Outside the clip volume: the sprite is culled.
             out.clip_pos = vec4<f32>(0.0, 0.0, 2.0, 1.0);
+            out.raw_depth = out.clip_pos.zw;
             return out;
         }
     }
@@ -70,6 +75,8 @@ fn vs_main(@builtin(vertex_index) corner: u32, in: PointIn) -> VertOut {
     // clip space.
     let half_ndc = params.size_px / max(u.viewport_size, vec2<f32>(1.0, 1.0));
     out.clip_pos = vec4<f32>(clip.xy + corners[corner] * half_ndc * clip.w, clip.z, clip.w);
+    out.raw_depth = clip.zw;
+    out.clip_pos = apply_draw_order(out.clip_pos, params.draw_order);
     out.color = in.color;
     let n = in.normal.xyz;
     if params.lighting > 0.5 && dot(n, n) > 0.01 {
@@ -98,5 +105,8 @@ fn vs_main(@builtin(vertex_index) corner: u32, in: PointIn) -> VertOut {
 
 @fragment
 fn fs_main(in: VertOut) -> @location(0) vec4<f32> {
+    if behind_meshes(in.clip_pos, in.raw_depth) {
+        discard;
+    }
     return in.color;
 }

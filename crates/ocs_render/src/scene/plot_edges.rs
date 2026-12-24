@@ -83,6 +83,7 @@ impl crate::scene::Scene {
         let camera = self.camera_for_viewport(viewport)?;
         let hidden = self.viewport_hidden_handles(viewport);
         let meshes = self.meshes_for_viewport(viewport, &hidden);
+        let meshes = self.with_arch_bodies(meshes, &camera, viewport, &hidden);
         let view = (camera.rotation * glam::Vec3::Z).as_dvec3().to_array();
         // A mesh without edges of its own shows on screen every triangle
         // edge; drawn at a lineweight those run together, so it plots the

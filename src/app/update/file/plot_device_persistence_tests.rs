@@ -134,6 +134,50 @@ fn reopening_same_plot_context_keeps_recent_settings() {
     assert!(app.plot_ui.plot_dialog.apply_plot_styles);
 }
 
+/// A new sheet under the name of one that was undone is another sheet: Plot
+/// reads its page setup instead of keeping the paper of the first, and a
+/// sheet that is printable to its edges stays so.
+#[test]
+fn a_new_layout_under_an_undone_name_shows_its_own_paper() {
+    const A1: &str = "ISO_A1_(594.00_x_841.00_MM)";
+    const A3: &str = "ISO_A3_(297.00_x_420.00_MM)";
+    let sheet = |app: &mut OpenCADStudio, width: f64, height: f64| {
+        let _ = app.create_layout_named(Some("Situatie".into()));
+        let _ = app.on_layout_switch("Situatie".into());
+        let i = app.active_tab;
+        let mut page = app.tabs[i].scene.session.plot_settings_for("Situatie").unwrap();
+        page.paper_size.clear();
+        page.printer_name.clear();
+        page.margins = document::objects::PaperMargin::new(0.0, 0.0, 0.0, 0.0);
+        (page.paper_width, page.paper_height) = (width, height);
+        assert!(app.tabs[i].scene.set_layout_plot_settings("Situatie", &page));
+        app.tabs[i].history.end_command_run();
+    };
+    let mut app = OpenCADStudio::new_for_test();
+    let i = app.active_tab;
+    app.tabs[i].is_start = false;
+
+    sheet(&mut app, 841.0, 594.0);
+    let _ = app.on_plot_dialog_open();
+    assert_eq!(app.plot_ui.plot_dialog.paper, A1);
+    app.plot_ui.plot_dialog.to_file = true;
+    app.apply_dialog_to_layout();
+    app.plot_ui.plot_dialog.scale = "1:100".into();
+    let _ = app.on_plot_dialog_open();
+    assert_eq!(app.plot_ui.plot_dialog.scale, "1:100", "the user's own choice stays");
+
+    app.undo_steps(1);
+    assert!(app.tabs[i].scene.session.plot_settings_for("Situatie").is_none());
+    sheet(&mut app, 420.0, 297.0);
+    let _ = app.on_plot_dialog_open();
+    assert_eq!(app.plot_ui.plot_dialog.paper, A3);
+
+    app.plot_ui.plot_dialog.to_file = true;
+    app.apply_dialog_to_layout();
+    let page = app.tabs[i].scene.session.plot_settings_for("Situatie").unwrap();
+    assert_eq!((page.margins.left, page.margins.bottom), (0.0, 0.0));
+}
+
 /// Opening a different drawing in a reused tab must invalidate the Plot
 /// session cache. The first Plot dialog must read paper and CTB from the
 /// newly opened document instead of showing the startup drawing's values.

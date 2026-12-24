@@ -1,7 +1,6 @@
 use super::{ArrowKey, Message, OpenCADStudio, TextEntryMode};
 use crate::command::CadCommand;
 use crate::io::plot_style::PlotStyleTableExt as _;
-use crate::scene::VIEWCUBE_DRAW_PX;
 use crate::ui::command_line::CommandHistoryMsg;
 use crate::ui::command_line::CommandLineMsg;
 use crate::ui::font_picker::FontChoice;
@@ -24,6 +23,7 @@ use crate::ui::messages::ViewCubeMsg;
 use crate::ui::messages::ViewportMsg;
 use crate::ui::messages::WindowMsg;
 use crate::ui::window::alias_editor::AliasMsg;
+use crate::ui::window::plugin_dialog::PluginDialogMsg;
 use crate::ui::window::block_definition::BlockDefMsg;
 use crate::ui::window::find_replace::FindMsg;
 use crate::ui::window::shortcuts::ShortcutMsg;
@@ -160,8 +160,6 @@ fn perf_variant_name(msg: &Message) -> String {
     let _ = std::fmt::write(&mut prefix, format_args!("{msg:?}"));
     prefix.0
 }
-
-const VIEWCUBE_HIT_SIZE: f32 = VIEWCUBE_DRAW_PX;
 
 fn format_size(bytes: u64) -> String {
     const KB: f64 = 1024.0;
@@ -1457,6 +1455,14 @@ impl OpenCADStudio {
                 {
                     return Task::none();
                 }
+                // Likewise a field that reports Enter, such as a search field:
+                // Esc empties it first, and the plugin hears of it.
+                if self.active_modal == Some(super::ModalKind::PluginDialog) {
+                    let state = self.plugins.plugin_dialog_state.as_ref();
+                    if let Some(id) = state.and_then(|state| state.field_to_empty()) {
+                        return self.update(Message::PluginDialog(PluginDialogMsg::TextChange(id, String::new())));
+                    }
+                }
                 return self.update(Message::CloseModal);
             }
             if self.active_modal == Some(super::ModalKind::BlockDefinition)
@@ -1804,6 +1810,7 @@ impl OpenCADStudio {
         // The Selection Sets palette builds its rows again when a set, a
         // layer or an object changed.
         self.refresh_named_selections_palette();
+        self.refresh_keynotes_palette();
         let task = Task::batch([task, self.geometry_cleanup_start_job()]);
         #[cfg(not(target_arch = "wasm32"))]
         let task = Task::batch([task, self.take_plugin_embed_picture_tasks()]);

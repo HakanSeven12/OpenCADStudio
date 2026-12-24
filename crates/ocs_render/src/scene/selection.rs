@@ -1372,10 +1372,15 @@ impl Scene {
         expand_linked: bool,
     ) {
         let erase_handles = if expand_linked {
-            self.handles_expanded_for_leader_annotations(handles)
+            let mut linked = self.handles_expanded_for_leader_annotations(handles);
+            // A wall takes the doors, windows and openings in it along.
+            let held = crate::entities::arch::openings_held_by(&self.session.document, &linked);
+            linked.extend(held);
+            linked
         } else {
             handles.to_vec()
         };
+        crate::entities::arch::keep_plans(&self.session.document, &erase_handles);
 
         // One pass over document.objects instead of a scan per erased handle.
         let mut managers_by_section: HashMap<Handle, Vec<Handle>> = HashMap::default();
@@ -1517,6 +1522,10 @@ impl Scene {
         }
         // Erased dimensions take their DIMASSOC along.
         self.detach_erased_dimension_associations(&handle_set);
+        // The walls an erased wall or opening joined or cut close again.
+        let gone: Vec<Handle> = erased.iter().map(|(handle, _)| *handle).collect();
+        let written = crate::entities::arch::redraw_neighbours(&mut self.session.document, &gone);
+        erased.extend(self.keep_written(written).into_iter().map(|handle| (handle, ChangeKind::Modified)));
         // Once for the whole batch: per handle this is quadratic in the selection.
         if selection_changed {
             self.session.selection_set.selected_order

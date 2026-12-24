@@ -556,8 +556,24 @@
 /// older host refuses the fields as unknown, and a plugin that needs them
 /// declares v93.
 ///
+/// v94 reports Enter in a one-line text field of a panel as the action
+/// `"submit"` of `HostNotification::PanelAction`, with the field's text. The
+/// frame is unchanged; only a plugin that declares v94 receives the action.
+/// It also adds `icon` at the end of `PanelDef`: the panel's own icon, given
+/// like a ribbon tool's. An older host ignores it.
+///
+/// It also adds `submits` at the end of `DialogDef`: the text fields of a
+/// dialog that report Enter as the `DialogEvent` action `"submit"`. An older
+/// host ignores it.
+///
+/// v95 appends `DialogControl::Map` (wire tag 33) and the values
+/// `DialogValue::Map`, `MapTiles` and `MapPoints` (tags 16 to 18): a web map
+/// in a dialog that the host drags and zooms, with an area on it; the plugin
+/// brings the tiles. A v94 host cannot decode it, so a plugin that sends it
+/// declares v95.
+///
 /// [`ListTreeRow`]: crate::dialog::ListTreeRow
-pub const API_VERSION: u32 = 93;
+pub const API_VERSION: u32 = 95;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

@@ -7,8 +7,13 @@ use ocs_plugin_api::dialog::ListTreeRow;
 /// What the Browse button of a dialog or panel path field picks.
 #[derive(Debug, Clone, PartialEq)]
 pub enum PickTarget {
-    /// A file (`FilePicker`): saved or opened, with its extension filter.
-    File { save: bool, extensions: Vec<String> },
+    /// A file (`FilePicker`): saved or opened, with its extension filter and
+    /// the name that filter shows.
+    File {
+        save: bool,
+        filter_name: String,
+        extensions: Vec<String>,
+    },
     /// A folder (`FolderPicker`, API v32).
     Folder,
 }
@@ -19,11 +24,13 @@ pub fn pick_target(controls: &[DialogControl], id: &str) -> Option<PickTarget> {
     controls.iter().find_map(|c| match c {
         DialogControl::FilePicker {
             id: cid,
+            filter_name,
             extensions,
             save,
             ..
         } if cid == id => Some(PickTarget::File {
             save: *save,
+            filter_name: filter_name.clone(),
             extensions: extensions.clone(),
         }),
         DialogControl::FolderPicker { id: cid, .. } if cid == id => Some(PickTarget::Folder),
@@ -39,18 +46,44 @@ pub fn pick_target(controls: &[DialogControl], id: &str) -> Option<PickTarget> {
     })
 }
 
-/// Open the system's dialog for `target`, starting in `start` where that is a
-/// folder. A browser picks files only, so a folder pick there gives nothing.
+/// The folder and the file name of the path in a file field, each where the
+/// path has it: the folder exists, and what follows it is a name.
+pub fn folder_and_name(path: &std::path::Path) -> (Option<&std::path::Path>, Option<String>) {
+    if path.is_dir() {
+        return (Some(path), None);
+    }
+    let name = path.file_name().map(|name| name.to_string_lossy().into_owned());
+    (path.parent().filter(|folder| folder.is_dir()), name)
+}
+
+/// Open the system's dialog for `target`, starting in the folder of `start`,
+/// and to save a file with its name. A browser picks files only, so a folder
+/// pick there gives nothing.
 pub async fn pick_path(
     target: PickTarget,
     start: Option<std::path::PathBuf>,
 ) -> Option<std::path::PathBuf> {
     match target {
-        PickTarget::File { save, extensions } => {
+        PickTarget::File {
+            save,
+            filter_name,
+            extensions,
+        } => {
             let mut dialog = crate::sys::FileDialog::new();
             if !extensions.is_empty() {
                 let ext_strs: Vec<&str> = extensions.iter().map(|s| s.as_str()).collect();
-                dialog = dialog.add_filter("Files", &ext_strs);
+                let name = match filter_name.trim() {
+                    "" => "Files",
+                    name => name,
+                };
+                dialog = dialog.add_filter(name, &ext_strs);
+            }
+            let (folder, name) = start.as_deref().map(folder_and_name).unwrap_or_default();
+            if let Some(folder) = folder {
+                dialog = dialog.set_directory(folder);
+            }
+            if let Some(name) = name.filter(|_| save) {
+                dialog = dialog.set_file_name(name);
             }
             let handle = if save {
                 dialog.save_file().await
@@ -144,6 +177,9 @@ pub fn apply_control_value_updates(
             }
             // A sketch's drawing (api v64) is taken by its window first.
             DialogValue::Sketch(_) => {}
+            // A map's update (api v95) is taken by its dialog first; the
+            // other two only ever come from a map.
+            DialogValue::Map(_) | DialogValue::MapTiles(_) | DialogValue::MapPoints(_) => {}
             DialogValue::FilePath(f) => {
                 file_values.insert(k, f);
             }

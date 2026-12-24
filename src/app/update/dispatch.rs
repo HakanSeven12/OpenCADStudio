@@ -145,6 +145,7 @@ impl OpenCADStudio {
             Message::QuickProfile(message) => self.on_quick_profile(message),
             Message::SurfaceExplorer(message) => self.on_surface_explorer(message),
             Message::NamedSelections(message) => self.on_named_selections(message),
+            Message::Keynotes(message) => self.on_keynotes(message),
             Message::BricscadVisibility(message) => self.on_bricscad_visibility(message),
             Message::FilesPalette(message) => self.on_files_palette(message),
             Message::Laywalk(message) => self.on_layer_walk(message),

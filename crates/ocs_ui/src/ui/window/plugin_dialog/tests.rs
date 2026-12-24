@@ -266,10 +266,27 @@ fn a_folder_picker_holds_its_path_and_picks_a_folder() {
         pick_target(&controls, "src"),
         Some(PickTarget::File {
             save: true,
+            filter_name: "Drawings".to_string(),
             extensions: vec!["dwg".to_string()],
         })
     );
     assert_eq!(pick_target(&controls, "paths"), None);
+}
+
+/// Browse opens where the path in the field points: in its folder, with its
+/// file name. A name alone keeps the folder the system chooses.
+#[test]
+fn browse_starts_from_the_path_in_the_field() {
+    let folder = std::env::temp_dir();
+    let name = Some("site plan.ifc".to_string());
+    let path = folder.join("site plan.ifc");
+    assert_eq!(folder_and_name(&path), (Some(folder.as_path()), name.clone()));
+    assert_eq!(folder_and_name(&folder), (Some(folder.as_path()), None));
+    let bare = std::path::Path::new("site plan.ifc");
+    assert_eq!(folder_and_name(bare), (None, name.clone()));
+    let gone = folder.join("no such folder here").join("site plan.ifc");
+    assert_eq!(folder_and_name(&gone), (None, name));
+    assert_eq!(folder_and_name(std::path::Path::new("")), (None, None));
 }
 
 /// A dialog draws a folder field like a file field – its label, the

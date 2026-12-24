@@ -105,6 +105,17 @@ impl Scene {
         )
     }
 
+    /// [`Self::sync_displayed_annotation_context`] for a dimension edited
+    /// from `before`: only what the edit changed goes to the displayed scale.
+    pub fn sync_displayed_dimension_edit(
+        &mut self,
+        handle: Handle,
+        before: &document::entities::Dimension,
+    ) -> bool {
+        let scale = self.drawn_annotation_scale_handle(handle);
+        crate::scene::annotative::sync_dimension_edit(&mut self.session.document, handle, scale, before)
+    }
+
     /// Invalidate a dimension's baked block inside an edit.
     ///
     /// Only the reference goes: the old picture stays a block of its own,
@@ -130,34 +141,21 @@ impl Scene {
     /// Moves `handles` by the records of their classes. Returns the entities
     /// that changed.
     fn move_records(&mut self, handles: &[Handle], t: &EntityTransform) -> Vec<Handle> {
-        let records = crate::entities::arch::moved(&self.session.document, handles, t);
-        if records.is_empty() {
-            return Vec::new();
-        }
-        let before: Vec<_> = records
-            .iter()
-            .map(|(handle, _)| (*handle, self.session.document.get_entity_arc(*handle)))
-            .collect();
-        let objects: Vec<_> = before
-            .iter()
-            .filter(|(_, entity)| entity.is_none())
-            .map(|(handle, _)| (*handle, self.session.document.objects.get(handle).cloned()))
-            .collect();
-        let written = document::classes::arch::set_native_records(&mut self.session.document, &records);
-        if written.is_err() {
-            return Vec::new();
-        }
+        crate::entities::arch::transform(&mut self.session.document, handles, t)
+            .map_or_else(Vec::new, |written| self.keep_written(written))
+    }
+
+    /// Keeps what an edit of architectural records changed for an undo, and
+    /// returns the entities that changed.
+    pub(super) fn keep_written(&mut self, written: crate::entities::arch::Written) -> Vec<Handle> {
+        let changed = written.changed().collect();
         if self.session.is_recording_undo() {
-            for (handle, object) in objects {
+            for (handle, object) in written.objects {
                 self.session.record_undo_object_before(handle, object);
             }
-        }
-        let mut changed = Vec::new();
-        for (handle, entity) in before.into_iter().filter(|(_, entity)| entity.is_some()) {
-            if self.session.is_recording_undo() {
+            for (handle, entity) in written.entities {
                 self.record_undo_before(handle, entity);
             }
-            changed.push(handle);
         }
         changed
     }
@@ -809,7 +807,7 @@ impl Scene {
         // Objects on a locked layer can be selected but not copied.
         let sources: Vec<Handle> = copy_handles
             .into_iter()
-            .filter(|&h| !self.is_layer_locked(h) && !self.session.is_fixed_in_place(h))
+            .filter(|&h| !self.is_layer_locked(h) && transforms.iter().all(|t| !self.session.stays_put(h, t)))
             .collect();
         let has_constraints = self.session.parametric_constraints.iter()
             .any(|set| !set.constraints.is_empty());
@@ -841,6 +839,7 @@ impl Scene {
     ) -> (Vec<Handle>, rustc_hash::FxHashMap<Handle, Handle>, Vec<Handle>) {
         let ocs_session::copy_entities::CopiedRecords { copies, handle_map } =
             self.session.copy_entity_records(sources, t);
+        self.place_record_copies(&handle_map, t);
         let mut refresh_solid_handles = Vec::new();
         for &(src_handle, h) in &copies {
             if h.is_null() {
@@ -931,6 +930,38 @@ impl Scene {
             super::assoc_array::clone_array_for_copy(self, source, copy, &handle_map);
         }
         (new_handles, handle_map, refresh_solid_handles)
+    }
+
+    /// Puts the copies that follow `t` by their records, which still stand on
+    /// their sources, in place.
+    fn place_record_copies(&mut self, copies: &rustc_hash::FxHashMap<Handle, Handle>, t: &EntityTransform) {
+        let copies: rustc_hash::FxHashMap<Handle, Handle> =
+            copies.iter().filter(|(_, copy)| self.session.is_fixed_in_place(**copy)).map(|(s, c)| (*s, *c)).collect();
+        if copies.is_empty() {
+            return;
+        }
+        let document = &mut self.session.document;
+        let new_id = ocs_session::block_authoring::new_guid;
+        let Some(added) = crate::entities::arch::adopt_copies(document, &copies, new_id) else {
+            return;
+        };
+        if self.session.is_recording_undo() {
+            for object in added {
+                self.session.record_undo_object_before(object, None);
+            }
+        }
+        let handles: Vec<Handle> = copies.values().copied().collect();
+        let changed = self.move_records(&handles, t);
+        // The copies are published with the others; a wall that one of them
+        // cuts or joins is not.
+        let others: Vec<_> = changed
+            .into_iter()
+            .filter(|handle| !handles.contains(handle))
+            .map(|handle| (handle, ChangeKind::Modified))
+            .collect();
+        if !others.is_empty() {
+            self.bump_entities(&others);
+        }
     }
 
     fn publish_copied_entities(&mut self, handles: &[Handle]) {

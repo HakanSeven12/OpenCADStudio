@@ -93,6 +93,10 @@ mod massprop_units_tests;
 mod named_selection_reveal_tests;
 #[cfg(test)]
 mod named_selection_unhide_tests;
+mod dim_text_side;
+mod keynotes;
+#[cfg(test)]
+mod keynotes_tests;
 mod named_selections;
 mod named_selections_palette;
 #[cfg(test)]

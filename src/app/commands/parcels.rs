@@ -84,7 +84,7 @@ pub(in crate::app) fn sites(doc: &document::Document) -> Vec<(Handle, String)> {
     doc.entities()
         .filter_map(|e| match e {
             EntityType::Extended(x) => match &x.data {
-                document::entities::ExtendedEntityData::Arch(a) if a.dxf_name == "AECC_PARCEL" && a.face_name().is_some() && a.parcel_site().is_none() => {
+                document::entities::ExtendedEntityData::Civil(a) if a.dxf_name == "AECC_PARCEL" && a.face_name().is_some() && a.parcel_site().is_none() => {
                     // The record's strings start with its implementation class name.
                     let name = a.decode().strings.into_iter().find(|t| !t.is_empty() && !t.starts_with("AeccImp")).unwrap_or_else(|| "Site".into());
                     Some((x.common.handle, name))
@@ -101,7 +101,7 @@ pub(in crate::app) fn sites(doc: &document::Document) -> Vec<(Handle, String)> {
 /// layer and the one after it.
 fn class_layers(doc: &document::Document, class: &str) -> Option<(String, Option<String>)> {
     doc.objects.values().find_map(|o| match o {
-        document::objects::ObjectType::Arch(a) if a.dxf_name == "AECC_CLASS_NODE" => {
+        document::objects::ObjectType::Civil(a) if a.dxf_name == "AECC_CLASS_NODE" => {
             let texts = a.decode().strings;
             if texts.last().map(String::as_str) != Some(class) {
                 return None;
@@ -285,7 +285,7 @@ impl OpenCADStudio {
         // The sites themselves are records of the same class: only parcels.
         let parcels: Vec<u64> = objects
             .iter()
-            .filter(|h| matches!(doc.get_entity(**h), Some(EntityType::Extended(x)) if matches!(&x.data, document::entities::ExtendedEntityData::Arch(a) if a.parcel_site().is_some())))
+            .filter(|h| matches!(doc.get_entity(**h), Some(EntityType::Extended(x)) if matches!(&x.data, document::entities::ExtendedEntityData::Civil(a) if a.parcel_site().is_some())))
             .map(|h| h.value())
             .collect();
         if parcels.is_empty() {
@@ -1285,7 +1285,7 @@ fn xref_object_at(doc: &document::Document, insert: Handle, p: DVec2) -> Option<
 fn arch_name(doc: &document::Document, h: Handle) -> Option<String> {
     match doc.get_entity(h) {
         Some(EntityType::Extended(x)) => match &x.data {
-            document::entities::ExtendedEntityData::Arch(a) => Some(a.dxf_name.clone()),
+            document::entities::ExtendedEntityData::Civil(a) => Some(a.dxf_name.clone()),
             _ => None,
         },
         _ => None,
@@ -1300,7 +1300,7 @@ impl OpenCADStudio {
         let doc = &self.tabs[self.active_tab].scene.session.document;
         let lines: Vec<Handle> = match arch_name(doc, picked).as_deref() {
             Some("AECC_PARCEL_SEGMENT") => vec![picked],
-            Some("AECC_PARCEL") => doc.entities().filter(|e| matches!(e, EntityType::Extended(x) if matches!(&x.data, document::entities::ExtendedEntityData::Arch(a) if a.dxf_name == "AECC_PARCEL_SEGMENT"))).map(|e| e.common().handle).collect(),
+            Some("AECC_PARCEL") => doc.entities().filter(|e| matches!(e, EntityType::Extended(x) if matches!(&x.data, document::entities::ExtendedEntityData::Civil(a) if a.dxf_name == "AECC_PARCEL_SEGMENT"))).map(|e| e.common().handle).collect(),
             _ => return None,
         };
         lines
@@ -1315,7 +1315,7 @@ impl OpenCADStudio {
     fn parcel_at_pick(&self, picked: Handle, p: Vector2) -> Option<Handle> {
         let doc = &self.tabs[self.active_tab].scene.session.document;
         let is_parcel = match doc.get_entity(picked) {
-            Some(EntityType::Extended(x)) => matches!(&x.data, document::entities::ExtendedEntityData::Arch(a) if a.parcel_site().is_some()),
+            Some(EntityType::Extended(x)) => matches!(&x.data, document::entities::ExtendedEntityData::Civil(a) if a.parcel_site().is_some()),
             _ => false,
         };
         if is_parcel { Some(picked) } else { c3d::parcel_at(doc, p) }
@@ -1392,7 +1392,7 @@ impl OpenCADStudio {
                     let layer = self.tabs[i].active_layer.clone();
                     let doc = &self.tabs[i].scene.session.document;
                     let union = match doc.get_entity(parcel) {
-                        Some(EntityType::Extended(x)) => matches!(&x.data, document::entities::ExtendedEntityData::Arch(a) if a.parcel_entries().is_some_and(|e| e.1.len() > 1)),
+                        Some(EntityType::Extended(x)) => matches!(&x.data, document::entities::ExtendedEntityData::Civil(a) if a.parcel_entries().is_some_and(|e| e.1.len() > 1)),
                         _ => false,
                     };
                     if union {
@@ -1463,15 +1463,15 @@ impl OpenCADStudio {
 pub(super) fn parcel_ring_in(doc: &document::Document, parcel: Handle) -> Option<Vec<DVec2>> {
     {
         let Some(EntityType::Extended(x)) = doc.get_entity(parcel) else { return None };
-        let document::entities::ExtendedEntityData::Arch(a) = &x.data else { return None };
+        let document::entities::ExtendedEntityData::Civil(a) = &x.data else { return None };
         let faces: Vec<i32> = match a.parcel_entries() {
             Some((_, parts)) => parts.into_iter().flat_map(|e| e.faces).collect(),
             None => vec![a.parcel_face()?.1],
         };
         let Some(EntityType::Extended(site)) = doc.get_entity(Handle::new(a.parcel_site()?)) else { return None };
-        let document::entities::ExtendedEntityData::Arch(sa) = &site.data else { return None };
+        let document::entities::ExtendedEntityData::Civil(sa) = &site.data else { return None };
         let container = Handle::new(sa.typed_handles().get(5)?.0);
-        let Some(document::objects::ObjectType::Arch(o)) = doc.objects.get(&container) else { return None };
+        let Some(document::objects::ObjectType::Civil(o)) = doc.objects.get(&container) else { return None };
         let t = o.topology()?;
         let mut ring: Vec<DVec2> = faces.iter().flat_map(|f| t.face_polylines(*f)).max_by(|a, b| ring_area(a).total_cmp(&ring_area(b)))?.into_iter().map(|p| DVec2::new(p.x, p.y)).collect();
         if ring.len() > 1 && ring.first() == ring.last() {
@@ -1610,7 +1610,7 @@ impl OpenCADStudio {
         let doc = &mut self.tabs[i].scene.session.document;
         let site = match doc.get_entity(parcel) {
             Some(EntityType::Extended(x)) => match &x.data {
-                document::entities::ExtendedEntityData::Arch(a) => a.parcel_site().map(Handle::new),
+                document::entities::ExtendedEntityData::Civil(a) => a.parcel_site().map(Handle::new),
                 _ => None,
             },
             _ => None,
@@ -1651,7 +1651,7 @@ impl OpenCADStudio {
             .entities()
             .filter_map(|e| match e {
                 EntityType::Extended(x) => match &x.data {
-                    document::entities::ExtendedEntityData::Arch(a) if a.parcel_site().is_some() => Some(x.common.handle),
+                    document::entities::ExtendedEntityData::Civil(a) if a.parcel_site().is_some() => Some(x.common.handle),
                     _ => None,
                 },
                 _ => None,
@@ -1827,7 +1827,7 @@ impl OpenCADStudio {
         let doc = &self.tabs[i].scene.session.document;
         let arch = |h: Handle| match doc.get_entity(h) {
             Some(EntityType::Extended(x)) => match &x.data {
-                document::entities::ExtendedEntityData::Arch(a) => Some(a.clone()),
+                document::entities::ExtendedEntityData::Civil(a) => Some(a.clone()),
                 _ => None,
             },
             _ => None,
@@ -1839,7 +1839,7 @@ impl OpenCADStudio {
                 _ if a.dxf_name == "AECC_PARCEL" => a.parcel_site().or_else(|| (a.face_name().is_some()).then_some(h.value())),
                 // A member of a site: the container listing it belongs to the site.
                 _ => doc.objects.values().find_map(|o| match o {
-                    document::objects::ObjectType::Arch(c) if c.site_members().contains(&h.value()) => Some(c.owner.value()),
+                    document::objects::ObjectType::Civil(c) if c.site_members().contains(&h.value()) => Some(c.owner.value()),
                     _ => None,
                 }),
             }
@@ -2043,7 +2043,7 @@ fn name_fields(doc: &document::Document, parcel: Handle, site: Handle, name: &st
     }
     let arch = match doc.get_entity(parcel) {
         Some(EntityType::Extended(x)) => match &x.data {
-            document::entities::ExtendedEntityData::Arch(a) => Some(a),
+            document::entities::ExtendedEntityData::Civil(a) => Some(a),
             _ => None,
         },
         _ => None,
@@ -2052,7 +2052,7 @@ fn name_fields(doc: &document::Document, parcel: Handle, site: Handle, name: &st
     let style = arch.and_then(|a| a.typed_handles().get(3).map(|r| r.0)).and_then(|s| c3d::parcel_style_info(doc, Handle::new(s))).map(|i| i.name).unwrap_or_else(|| "???".into());
     let site_name = match doc.get_entity(site) {
         Some(EntityType::Extended(x)) => match &x.data {
-            document::entities::ExtendedEntityData::Arch(a) => a.decode().strings.get(2).cloned(),
+            document::entities::ExtendedEntityData::Civil(a) => a.decode().strings.get(2).cloned(),
             _ => None,
         },
         _ => None,
@@ -2374,7 +2374,7 @@ fn marker_styles(doc: &document::CadDocument) -> Vec<(String, u64)> {
         .objects
         .iter()
         .filter_map(|(h, o)| match o {
-            document::objects::ObjectType::Arch(a) if a.dxf_name == "AECC_ROADWAYMARKER_STYLE" => a.decode().strings.first().filter(|n| !n.is_empty()).map(|n| (n.clone(), *h, a.owner)),
+            document::objects::ObjectType::Civil(a) if a.dxf_name == "AECC_ROADWAYMARKER_STYLE" => a.decode().strings.first().filter(|n| !n.is_empty()).map(|n| (n.clone(), *h, a.owner)),
             _ => None,
         })
         .collect();
@@ -2941,7 +2941,7 @@ impl OpenCADStudio {
         let name = sites(doc).into_iter().find(|s| s.0 == site).map(|s| s.1).unwrap_or_default();
         let description = match doc.get_entity(site) {
             Some(EntityType::Extended(x)) => match &x.data {
-                document::entities::ExtendedEntityData::Arch(a) => a.decode().strings.get(3).cloned().unwrap_or_default(),
+                document::entities::ExtendedEntityData::Civil(a) => a.decode().strings.get(3).cloned().unwrap_or_default(),
                 _ => String::new(),
             },
             _ => String::new(),
@@ -3032,7 +3032,7 @@ impl OpenCADStudio {
             .entities()
             .filter_map(|e| match e {
                 EntityType::Extended(x) => match &x.data {
-                    document::entities::ExtendedEntityData::Arch(a) if a.parcel_site() == Some(found[site].0.value()) => a.parcel_face().map(|f| f.0),
+                    document::entities::ExtendedEntityData::Civil(a) if a.parcel_site() == Some(found[site].0.value()) => a.parcel_face().map(|f| f.0),
                     _ => None,
                 },
                 _ => None,
@@ -3139,7 +3139,7 @@ impl OpenCADStudio {
         }
         let in_site = |h: Handle| match doc.get_entity(h) {
             Some(EntityType::Extended(x)) => match &x.data {
-                document::entities::ExtendedEntityData::Arch(a) => a.parcel_site() == Some(site.value()),
+                document::entities::ExtendedEntityData::Civil(a) => a.parcel_site() == Some(site.value()),
                 _ => false,
             },
             _ => false,
@@ -3168,7 +3168,7 @@ impl OpenCADStudio {
             self.push_undo_snapshot(i, "EDITPARCELNUMBERS");
             let name_of = |doc: &document::CadDocument, h: Handle| match doc.get_entity(h) {
                 Some(EntityType::Extended(x)) => match &x.data {
-                    document::entities::ExtendedEntityData::Arch(a) => a.face_name().map(|n| n.0).filter(|n| !n.is_empty()),
+                    document::entities::ExtendedEntityData::Civil(a) => a.face_name().map(|n| n.0).filter(|n| !n.is_empty()),
                     _ => None,
                 },
                 _ => None,
@@ -3371,7 +3371,7 @@ fn add_right_of_way(doc: &mut document::CadDocument, parcels: &[Handle], row: &R
     }
     let parcel = |doc: &document::CadDocument, h: Handle| match doc.get_entity(h) {
         Some(EntityType::Extended(x)) => match &x.data {
-            document::entities::ExtendedEntityData::Arch(a) if a.dxf_name == "AECC_PARCEL" => Some(a.clone()),
+            document::entities::ExtendedEntityData::Civil(a) if a.dxf_name == "AECC_PARCEL" => Some(a.clone()),
             _ => None,
         },
         _ => None,

@@ -72,6 +72,20 @@ pub fn resolve_text_style(style_name: &str, document: &Document) -> ResolvedText
     resolve_style(style, style_name, document)
 }
 
+/// [`resolve_text_style`] for multiline text (MTEXT, multileader and table
+/// cell text): a style's Backward and Upside down settings turn single-line
+/// text only and leave multiline text as it is (#5661).
+pub fn resolve_mtext_style(
+    style_name: &str,
+    document: &Document,
+) -> ResolvedTextStyle {
+    ResolvedTextStyle {
+        is_backward: false,
+        is_upside_down: false,
+        ..resolve_text_style(style_name, document)
+    }
+}
+
 /// [`resolve_text_style`] for a style record that need not be stored yet,
 /// such as the style manager's unapplied draft. Its fonts are looked up next
 /// to `document`.

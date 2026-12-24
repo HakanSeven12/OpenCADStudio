@@ -21,6 +21,12 @@ use document::{
 mod dwg_read_limits;
 mod dxf_reference_integrity;
 mod ifccad;
+
+/// Initial choice in Save As. Existing drawings use their actual file settings.
+pub const NEW_IFCCAD_STORAGE: document::ifccad::IfccadStorage = document::ifccad::IfccadStorage {
+    encoding: document::ifccad::IfccadEncoding::Cbor,
+    compressed: true,
+};
 mod save_warning_groups;
 #[cfg(test)]
 mod save_warning_tests;
@@ -33,8 +39,8 @@ pub use dwg_read_limits::{
     DWG_DECOMPRESSED_RATIO,
 };
 pub use dxf_reference_integrity::{
-    dwg_skips_entity, dwg_skips_object, has_omitted_dxf_records, prune_omitted_dxf_records,
-    prune_unwritable_dwg_records,
+    dwg_holds_all, dwg_skips_entity, dwg_skips_object, has_omitted_dxf_records, prune_omitted_dxf_records,
+    prune_unwritable_dwg_records, records_lost_in_dxf,
 };
 
 /// Worker protocol version. Bumped whenever a request/response payload shape
@@ -159,6 +165,8 @@ pub fn write_external_for_edit(
             document::ifccad::encode_ifccad_cbor_document(&result.drawing)
                 .map_err(|error| error.to_string())?
                 .into_bytes()
+        } else if let Some(storage) = session.storage() {
+            storage.encode(&result.drawing).map_err(|error| error.to_string())?
         } else {
             document::ifccad::encode_ifccad_document(&result.drawing)
                 .map_err(|error| error.to_string())?

@@ -825,6 +825,7 @@ fn enter_applies_typed_dynamic_distance_and_angle_to_custom_grip() {
         left_click_at(&mut app, start);
         assert!(app.tabs[i].active_plugin_grip.is_some());
         assert_eq!(app.tabs[i].dyn_fields.len(), 2);
+        assert!(app.dyn_capturing(), "typed digits must stay in the grip's fields (#5640)");
         app.tabs[i].last_cursor_world = glam::DVec3::new(7.0, 7.0, 0.0);
         app.tabs[i].dyn_fields[0].buffer = Some("10".to_string());
         app.tabs[i].dyn_fields[1].buffer = Some("+30".to_string());
@@ -2950,7 +2951,7 @@ fn plugin_grip_reference_anchor_takes_its_point_from_the_record() {
         let Some(EntityType::Extended(entity)) = doc.get_entity(alignment) else {
             panic!("the alignment is an entity");
         };
-        let document::entities::ExtendedEntityData::Arch(data) = &entity.data else {
+        let document::entities::ExtendedEntityData::Civil(data) = &entity.data else {
             panic!("the alignment keeps an arch record");
         };
         let point = data.alignment_geometry_points()[1].point;

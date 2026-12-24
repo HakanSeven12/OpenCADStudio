@@ -69,6 +69,34 @@ impl BridgeTransport for TcpBridge {
     }
 }
 pub(crate) const MAX_REQUEST: usize = 1_048_576;
+/// The editor did not answer within the read timeout: it is still running
+/// this request or one queued before it (#5643). Not a dead connection.
+pub(crate) const REPLY_TIMEOUT: &str = "The editor is still busy with a request";
+
+/// Whether `error` is the [`REPLY_TIMEOUT`] of a busy editor.
+pub(crate) fn is_reply_timeout(error: &CallError) -> bool {
+    matches!(error, CallError::Infra(message) if message == REPLY_TIMEOUT)
+}
+
+/// What a request the editor has not answered yet reports: a request with an
+/// id is running and can be polled; anything else is told to retry.
+fn busy_reply(request_id: Option<&Value>) -> Value {
+    match request_id.and_then(Value::as_str) {
+        Some(id) => json!({
+            "ok": true,
+            "status": "running",
+            "request_id": id,
+            "note": "The editor is still running a request; poll ocs_read operation with this request_id",
+        }),
+        None => json!({
+            "ok": false,
+            "status": "failed",
+            "code": "editor_busy",
+            "error": "The editor is still running another request; retry when it finishes",
+        }),
+    }
+}
+
 pub(crate) const MAX_RESPONSE: u64 = 16 * 1024 * 1024;
 
 
@@ -195,7 +223,16 @@ fn read_reply_line(reader: &mut BufReader<TcpStream>) -> Result<String, CallErro
     use std::io::BufRead as _;
     let mut bytes: Vec<u8> = Vec::new();
     loop {
-        let available = reader.fill_buf().map_err(CallError::infra)?;
+        let available = reader.fill_buf().map_err(|error| {
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+            ) {
+                CallError::infra(REPLY_TIMEOUT)
+            } else {
+                CallError::infra(error)
+            }
+        })?;
         if available.is_empty() {
             break;
         }
@@ -327,9 +364,24 @@ pub(crate) fn descriptors() -> Result<Vec<(Descriptor, Value)>, String> {
         let state = match cached {
             Some(state) => state,
             None => {
-                let Ok(state) = exchange(&descriptor, json!({"op":"hello"}), Duration::from_secs(1))
-                else {
-                    continue;
+                let state = match exchange(&descriptor, json!({"op":"hello"}), Duration::from_secs(1))
+                {
+                    Ok(state) => state,
+                    // A busy editor still holds the session: list it with
+                    // what it last answered (#5643).
+                    Err(error) if is_reply_timeout(&error) => {
+                        let last = probe_cache()
+                            .lock()
+                            .unwrap()
+                            .get(path)
+                            .map(|probe| probe.state.clone());
+                        let mut state = last.unwrap_or_else(
+                            || json!({"ok": true, "session_id": descriptor.session_id}),
+                        );
+                        state["busy"] = json!(true);
+                        state
+                    }
+                    Err(_) => continue,
                 };
                 probe_cache().lock().unwrap().insert(
                     path.clone(),
@@ -578,6 +630,40 @@ impl GuiClient {
         }
     }
 
+    /// Poll the running step of this client's batch `id` once, so a read of
+    /// the batch (`batch_result`, `operation` with the batch id) shows where
+    /// it stands instead of what it last saw (#5643). The batch is not
+    /// advanced: sending the batch request again resumes it.
+    pub(crate) fn refresh_batch_step(
+        &mut self,
+        client: &str,
+        id: &str,
+        pump: &mut CancelPump,
+        mcp_id: Option<&Value>,
+    ) {
+        let Some(index) = self
+            .batches
+            .iter()
+            .position(|batch| batch.id == id && batch.client == client && batch.terminal.is_none())
+        else {
+            return;
+        };
+        let Some(step_id) = self.batches[index].active.clone() else {
+            return;
+        };
+        let poll = json!({"op":"operation","request_id":step_id});
+        let Ok(mut response) = self.request(poll, 0.0, pump, mcp_id) else {
+            return;
+        };
+        let batch = &mut self.batches[index];
+        if let Some(object) = response.as_object_mut() {
+            object.remove("state");
+            object.insert("step".into(), Value::from(batch.next));
+            object.insert("op".into(), batch.steps[batch.next]["op"].clone());
+        }
+        batch.pending = Some(response);
+    }
+
     /// Managed mode (`crate::mcp_managed`): check a request an agent sent and
     /// rewrite its file fields before the editor sees it. Outside managed
     /// mode nothing changes.
@@ -651,6 +737,12 @@ impl GuiClient {
             })();
             match outcome {
                 Ok(value) => return Ok(value),
+                // The request reached a busy editor: sending it again would
+                // only queue it a second time behind itself.
+                Err(error) if is_reply_timeout(&error) => {
+                    self.conn = None;
+                    return Err(error);
+                }
                 Err(error @ CallError::Infra(_)) => {
                     self.conn = None;
                     last_error = Some(error);
@@ -736,8 +828,19 @@ impl GuiClient {
                 }
             }
         }
-        let mut response =
-            self.exchange_persistent(Value::Object(object), Duration::from_secs(15))?;
+        let deadline = Instant::now() + wait_deadline(&op, wait_seconds);
+        // The editor answers once it has run the request, so a long one holds
+        // the reply: wait for it as long as the caller asked (at least 15 s,
+        // at most the 60 s cap), then report it running (#5643).
+        let first_wait = wait_deadline(&op, wait_seconds)
+            .clamp(Duration::from_secs(15), Duration::from_secs(60));
+        let mut response = match self.exchange_persistent(Value::Object(object), first_wait) {
+            Err(error) if is_reply_timeout(&error) => busy_reply(request_id.as_ref()),
+            other => other?,
+        };
+        if response["code"].as_str() == Some("response_timeout") {
+            response = busy_reply(request_id.as_ref());
+        }
         let gui_id = request_id
             .as_ref()
             .and_then(Value::as_str)
@@ -750,7 +853,6 @@ impl GuiClient {
             self.inflight.insert(key.clone(), gui.clone());
         }
         let interactive = matches!(op.as_str(), "user_select" | "getpoint");
-        let deadline = Instant::now() + wait_deadline(&op, wait_seconds);
         while matches!(response["status"].as_str(), Some("accepted" | "running"))
             && Instant::now() < deadline
         {
@@ -767,10 +869,16 @@ impl GuiClient {
                 }
                 PumpEvent::Quiet => {}
             }
-            response = self.exchange_persistent(
+            let remaining = deadline
+                .saturating_duration_since(Instant::now())
+                .max(Duration::from_secs(1));
+            response = match self.exchange_persistent(
                 json!({"op":"operation","request_id":request_id}),
-                Duration::from_secs(15),
-            )?;
+                remaining,
+            ) {
+                Err(error) if is_reply_timeout(&error) => busy_reply(Some(&request_id)),
+                other => other?,
+            };
         }
         let terminal = !matches!(response["status"].as_str(), Some("accepted" | "running"));
         if terminal {
@@ -1665,8 +1773,7 @@ pub(crate) fn stale_before_first_step(batch: &BatchExecution, response: &Value) 
 /// client whose editor no longer answers is dropped: its descriptor may
 /// point at a dead port (or a restarted editor on a new one), and the
 /// next use reconnects through discovery, which re-probes live sessions.
-/// A merely busy editor can lose this race too — reconnecting is cheap
-/// and re-fetches state at connect, so correctness is preserved.
+/// A busy editor (no answer within the timeout) keeps its client.
 pub(crate) fn refresh_client_states(clients: &mut HashMap<String, GuiClient>) {
     let mut dead = Vec::new();
     for (session_id, client) in clients.iter_mut() {
@@ -1680,6 +1787,8 @@ pub(crate) fn refresh_client_states(clients: &mut HashMap<String, GuiClient>) {
                     client.state = state;
                 }
             }
+            // Busy, not gone: keep it with its batches (#5643).
+            Err(error) if is_reply_timeout(&error) => {}
             Err(_) => dead.push(session_id.clone()),
         }
     }
@@ -1876,7 +1985,8 @@ pub(crate) fn cached_batch_result(
     session_id: &str,
     request_id: &str,
 ) -> Result<Value, CallError> {
-    // Do not connect, poll, resume or recreate a batch on this read-only path.
+    // Never resume or recreate a batch here: this only reads the stored one
+    // (the caller may have polled its running step first).
     let batch = clients.get(session_id)
         .and_then(|gui| gui.batches.iter().find(|batch| batch.id == request_id && batch.client == client))
         .ok_or_else(|| CallError::Tool(

@@ -1078,7 +1078,7 @@ impl Scene {
                                     QSelectValueEditor::Choice(vec!["false".into(), "true".into()])
                                 }
                                 PropValue::AttrText { .. } => QSelectValueEditor::Text,
-                                PropValue::PluginParam { .. } => {
+                                PropValue::PluginParam { .. } | PropValue::PluginEdit { .. } => {
                                     // A class parameter's record value is text to the
                                     // quick-select reader; the committed edit stays on
                                     // the class's own record path (API v14).
@@ -1287,7 +1287,7 @@ impl Scene {
                     PropValue::HatchPatternChoice(s) => s,
                     PropValue::BoolToggle { value, .. } => value.to_string(),
                     PropValue::AttrText { value, .. } => value,
-                    PropValue::PluginParam { value, .. } => value,
+                    PropValue::PluginParam { value, .. } | PropValue::PluginEdit { value, .. } => value,
                     PropValue::Stepper { display, .. } => display,
                     PropValue::BlockNumber { .. }
                     | PropValue::BlockChoice { .. }
@@ -1478,7 +1478,7 @@ impl Scene {
                         .objects
                         .iter()
                         .filter(|(_, o)| {
-                            matches!(o, ObjectType::Arch(a) if a.dxf_name.starts_with("AECC_POINT")
+                            matches!(o, ObjectType::Civil(a) if a.dxf_name.starts_with("AECC_POINT")
                                 || a.dxf_name == "AECC_QUERY_STATEMENT")
                         })
                         .map(|(h, o)| (*h, o.clone()))

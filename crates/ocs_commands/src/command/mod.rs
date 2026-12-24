@@ -1962,6 +1962,9 @@ pub enum DimensionEditOperation {
     NewText(String),
     Rotate(f64),
     Oblique(f64),
+    /// POWERDIM: an ISO 286 tolerance zone on the text, worked out from each
+    /// dimension's own measured size.
+    Fit(crate::modules::annotate::iso_fit::Zone, crate::modules::annotate::iso_fit::Display),
 }
 
 #[derive(Clone)]
@@ -3496,6 +3499,12 @@ pub trait EntityPickOptions {
     /// Render the entity under the cursor through the normal rollover
     /// highlight while this command is waiting for an entity pick.
     fn entity_pick_highlights_hover(&self) -> bool {
+        false
+    }
+    /// Skip hover hit-testing, rollover highlighting, and object snaps while
+    /// moving the pointer, resolving only on click (keeps dense XREF drawings
+    /// responsive while aiming the pickbox, e.g. in `XLA`).
+    fn entity_pick_skips_hover(&self) -> bool {
         false
     }
     /// Extra acquisition previews during entity pick (besides `on_hover_entity`).

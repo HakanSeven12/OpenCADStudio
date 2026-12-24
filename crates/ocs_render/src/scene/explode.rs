@@ -35,6 +35,7 @@ use document::tables::BlockRecord;
 use document::types::Vector3;
 use document::{Document, EntityType, Handle};
 
+use crate::entities::attribute::insertion_is_derived;
 use crate::entities::transform::WorkingPlane;
 use crate::entities::curve::lwpolyline_world_xy;
 use glam::DVec3;
@@ -492,12 +493,18 @@ fn attribute_definition_as_text(
     text.common = definition.common.clone();
     finish_attribute_common(insert, &mut text.common);
     text.value = definition.default_value.clone();
-    text.insertion_point = definition.insertion_point;
-    text.alignment_point = justified_alignment(
+    // A justified definition starts where its tag does; saving works out the
+    // start of the value.
+    let (h, v) = (
         definition.horizontal_alignment,
         definition.vertical_alignment,
-        definition.alignment_point,
     );
+    text.insertion_point = if insertion_is_derived(h, v, false) {
+        definition.alignment_point
+    } else {
+        definition.insertion_point
+    };
+    text.alignment_point = justified_alignment(h, v, definition.alignment_point);
     text.height = definition.height;
     text.rotation = definition.rotation;
     text.width_factor = definition.width_factor;
@@ -2350,6 +2357,33 @@ mod tests {
         insert.row_count = u16::MAX;
         insert.column_count = u16::MAX;
         assert!(explode_entity(&EntityType::Insert(insert), &doc).is_empty());
+    }
+
+    /// BURST makes a text of a constant attribute. The definition starts where
+    /// its tag does; the value, where saving works out.
+    #[test]
+    fn a_burst_constant_attribute_does_not_start_where_its_tag_did() {
+        use document::entities::attribute_definition::HorizontalAlignment;
+        let mut doc = Document::new();
+        let at = Vector3::new(5.0, 5.0, 0.0);
+        let mut number = AttributeDefinition::new("NUMBER".into(), String::new(), "7".into());
+        number.flags.constant = true;
+        number.horizontal_alignment = HorizontalAlignment::Center;
+        number.alignment_point = at;
+        number.insertion_point = Vector3::new(1.0, 5.0, 0.0);
+        crate::entities::doc_edit::define_block_raw_doc(
+            &mut doc,
+            "BUBBLE",
+            Vector3::ZERO,
+            &[EntityType::AttributeDefinition(number)],
+        );
+        let insert = EntityType::Insert(document::entities::Insert::new("BUBBLE", Vector3::ZERO));
+        let burst = plan_burst(&[(Handle::new(1), &insert)], &doc);
+        let [EntityType::Text(text)] = burst[0].1.as_slice() else {
+            panic!("one text: {burst:?}");
+        };
+        assert_eq!(text.value, "7");
+        assert_eq!((text.alignment_point, text.insertion_point), (Some(at), at));
     }
 
     /// A pattern hatch explodes into its pattern lines on the hatch plane,

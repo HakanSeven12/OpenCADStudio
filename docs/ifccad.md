@@ -11,12 +11,28 @@ information and geometry. They do not contain an IFCCAD drawing that the current
 OCS reader can open. This is an unsupported content type, not evidence that the
 example is broken or has no geometry.
 
+## Encoding and compression
+
+**Save As → IFCCAD (.ifccad)** offers **CBOR** (binary) and **JSON** (text).
+**Compress (Zstd)** uses level 3. New saves from other formats start with
+CBOR and compression enabled. Choose JSON and clear compression to inspect
+the text. All four combinations keep the same extension. Open them directly.
+Older builds may be unable to read compressed or binary drawings.
+
+Opening checks the contents, including when restoring a backup. Regular Save
+retains the drawing's encoding and compression. Save As starts with those
+settings for an existing IFCCAD drawing. The experimental-format warning and
+conversion loss checks still apply.
+
 ## Try the current drawing workflow
 
 1. Open a DWG/DXF drawing or create a small drawing in OCS.
 2. Keep the original and a separate DWG/DXF copy.
-3. Choose **Save As → IFCCAD** and acknowledge the experimental-format warning.
-4. Review any conversion losses listed below the alpha warning before proceeding.
+3. Choose **Save As → IFCCAD**. Check the encoding, compression and alpha notice.
+4. Expand any conversion warnings to review the details. Choose **Save** to accept
+   the listed losses and open the system file picker. Cancelling leaves the
+   drawing unchanged. Subsequent saves of the same drawing to the same file and
+   version only ask about new warnings.
 5. Reopen the `.ifccad` file with the same OCS version and inspect the result.
 
 The [IFCCAD Explorer](https://ifccad-explorer.open-aec.com/) provides drawing

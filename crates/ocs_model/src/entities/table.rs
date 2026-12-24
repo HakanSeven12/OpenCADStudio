@@ -5428,7 +5428,7 @@ pub fn table_indicator(
     let style_name = style_handle
         .and_then(|handle| document.text_styles.iter().find(|s| s.handle == handle))
         .map_or_else(|| "Standard".to_string(), |s| s.name.clone());
-    let style = crate::entities::text_support::resolve_text_style(&style_name, document);
+    let style = crate::entities::text_support::resolve_mtext_style(&style_name, document);
     // The grid's typical row / column (the median), not its smallest: one
     // row or column dragged down to almost nothing must not shrink every
     // band and label with it.

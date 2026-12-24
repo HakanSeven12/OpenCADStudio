@@ -50,7 +50,7 @@ fn alignments(app: &OpenCADStudio) -> Vec<Alignment> {
     doc.entities()
         .filter_map(|e| match e {
             EntityType::Extended(x) => match &x.data {
-                document::entities::ExtendedEntityData::Arch(a) if a.dxf_name == "AECC_ALIGNMENT" => {
+                document::entities::ExtendedEntityData::Civil(a) if a.dxf_name == "AECC_ALIGNMENT" => {
                     Some((a.alignment_elements()?, a.alignment_pieces_with_curvature()))
                 }
                 _ => None,
@@ -296,7 +296,7 @@ fn civil_of(app: &OpenCADStudio, dxf: &str) -> Vec<Handle> {
     doc.entities()
         .filter_map(|e| match e {
             EntityType::Extended(x) => match &x.data {
-                document::entities::ExtendedEntityData::Arch(a) if a.dxf_name == dxf => Some(x.common.handle),
+                document::entities::ExtendedEntityData::Civil(a) if a.dxf_name == dxf => Some(x.common.handle),
                 _ => None,
             },
             _ => None,
@@ -305,10 +305,10 @@ fn civil_of(app: &OpenCADStudio, dxf: &str) -> Vec<Handle> {
 }
 
 /// The arch entity data of `handle`.
-fn arch_data<'a>(app: &'a OpenCADStudio, handle: Handle) -> &'a document::classes::arch::ArchEntityData {
+fn arch_data<'a>(app: &'a OpenCADStudio, handle: Handle) -> &'a document::classes::ToolsetEntity {
     match app.tabs[app.active_tab].scene.session.document.get_entity(handle) {
         Some(EntityType::Extended(x)) => match &x.data {
-            document::entities::ExtendedEntityData::Arch(a) => a,
+            document::entities::ExtendedEntityData::Civil(a) => a,
             _ => panic!("not arch"),
         },
         _ => panic!("missing"),
@@ -363,7 +363,7 @@ fn a_mass_haul_line_is_written_against_its_style() {
     let style = doc.allocate_handle();
     doc.objects.insert(
         style,
-        document::objects::ObjectType::Arch(document::classes::arch::ArchObject::new("AECC_MASS_HAUL_LINE_STYLE", style, Handle::NULL)),
+        document::objects::ObjectType::Civil(document::classes::ToolsetObject::new("AECC_MASS_HAUL_LINE_STYLE", style, Handle::NULL)),
     );
     let (group, _) = {
         let doc = &mut app.tabs[i].scene.session.document;
@@ -504,7 +504,7 @@ fn a_network_part_s_name_is_set_in_its_record() {
         doc.get_entity(structures[0])
             .and_then(|e| match e {
                 EntityType::Extended(x) => match &x.data {
-                    document::entities::ExtendedEntityData::Arch(a) => a.network_part_name(),
+                    document::entities::ExtendedEntityData::Civil(a) => a.network_part_name(),
                     _ => None,
                 },
                 _ => None,
@@ -669,7 +669,7 @@ fn createsurface_from_breaklines_alone_takes_their_vertices() {
     let doc = &app.tabs[i].scene.session.document;
     let data = match doc.get_entity(surfaces[0]) {
         Some(EntityType::Extended(x)) => match &x.data {
-            document::entities::ExtendedEntityData::Arch(a) => a.clone(),
+            document::entities::ExtendedEntityData::Civil(a) => a.clone(),
             _ => unreachable!(),
         },
         _ => unreachable!(),
@@ -729,7 +729,7 @@ fn intervals_of(app: &OpenCADStudio, surface: Handle) -> (f64, f64) {
 fn contours_of(app: &OpenCADStudio, surface: Handle) -> usize {
     let doc = &app.tabs[app.active_tab].scene.session.document;
     let EntityType::Extended(x) = doc.get_entity(surface).unwrap() else { panic!() };
-    let document::entities::ExtendedEntityData::Arch(data) = &x.data else { panic!() };
+    let document::entities::ExtendedEntityData::Civil(data) = &x.data else { panic!() };
     crate::entities::civil::surface_contours(data, doc).len()
 }
 

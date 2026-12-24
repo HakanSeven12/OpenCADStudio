@@ -7,7 +7,7 @@
 
 use std::hash::{Hash, Hasher};
 
-use document::classes::arch::ArchEntityData;
+use document::classes::ToolsetEntity;
 use document::classes::civil::TinOperation;
 use document::entities::ExtendedEntityData;
 use document::{Document, EntityType, Handle};
@@ -77,17 +77,17 @@ pub struct Row {
     pub standing: Option<Standing>,
 }
 
-fn arch(entity: &EntityType) -> Option<&ArchEntityData> {
+fn arch(entity: &EntityType) -> Option<&ToolsetEntity> {
     let EntityType::Extended(x) = entity else {
         return None;
     };
-    let ExtendedEntityData::Arch(a) = &x.data else {
+    let ExtendedEntityData::Civil(a) = &x.data else {
         return None;
     };
     Some(a)
 }
 
-fn surface_record(document: &Document, handle: Handle) -> Option<&ArchEntityData> {
+fn surface_record(document: &Document, handle: Handle) -> Option<&ToolsetEntity> {
     document
         .get_entity(handle)
         .and_then(arch)
@@ -95,7 +95,7 @@ fn surface_record(document: &Document, handle: Handle) -> Option<&ArchEntityData
 }
 
 /// The base and comparison of a difference surface.
-fn difference_of(record: &ArchEntityData) -> Option<(Handle, Handle)> {
+fn difference_of(record: &ToolsetEntity) -> Option<(Handle, Handle)> {
     let (definitions, _) = record.tin_definitions()?;
     let d = definitions.into_iter().find(|d| {
         matches!(

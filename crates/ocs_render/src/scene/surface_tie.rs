@@ -878,10 +878,10 @@ pub fn surface_definitions(tie: &Tie) -> Vec<c3d::TinDefinition> {
     out
 }
 
-pub(crate) fn arch(entity: &EntityType) -> Option<&document::classes::arch::ArchEntityData> {
+pub(crate) fn arch(entity: &EntityType) -> Option<&document::classes::ToolsetEntity> {
     match entity {
         EntityType::Extended(x) => match &x.data {
-            ExtendedEntityData::Arch(a) => Some(a),
+            ExtendedEntityData::Civil(a) => Some(a),
             _ => None,
         },
         _ => None,
@@ -904,7 +904,7 @@ pub fn base_points(document: &Document, entity: &EntityType) -> Option<Vec<Vecto
             match a.dxf_name.as_str() {
                 "AECC_FEATURE_LINE" => {
                     let container = a.feature_line_container()?;
-                    let document::objects::ObjectType::Arch(o) =
+                    let document::objects::ObjectType::Civil(o) =
                         document.objects.get(&Handle::new(container))?
                     else {
                         return None;

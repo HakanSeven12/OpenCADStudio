@@ -155,70 +155,75 @@ pub fn trim_spline(spl: &SplineEnt, ts: &[f64], t_click: f64) -> Vec<EntityType>
         .collect()
 }
 
-/// Extend a Spline toward the nearest boundary (nearest endpoint to pick).
-
+/// Continue an open spline along its endpoint tangent to the nearest boundary.
 pub fn extend_spline(spl: &SplineEnt, t_click: f64, geos: &[Geo]) -> Option<EntityType> {
-    // Sample spline and treat it like a polyline; look for intersections beyond
-    // the current start (t<0 virtual) or end (t>1 virtual).
-    // For splines we simply find whether the start (t=0) or end (t=1) is closer
-    // to the click, then walk along that tangent direction to the nearest boundary.
-    let curve = spline_to_nurbs(spl)?;
-    let (t0, t1) = curve.domain();
-    let extend_end = t_click >= 0.5;
+    use crate::entities::spline::{nurbs3, replace_with_nurbs};
 
-    // Tangent at the endpoint (numerical, Δ = 1e-4 of range)
-    let delta = (t1 - t0) * 1e-4;
-    let (ep_t, tang_dir) = if extend_end {
-        let p0 = curve.point_at_knot(t1 - delta);
-        let p1 = curve.point_at_knot(t1);
-        (t1, [p1[0] - p0[0], p1[1] - p0[1]])
-    } else {
-        let p0 = curve.point_at_knot(t0);
-        let p1 = curve.point_at_knot(t0 + delta);
-        (t0, [p0[0] - p1[0], p0[1] - p1[1]]) // reverse for "before start"
-    };
-    let ep = curve.point_at_knot(ep_t);
-    let (dx, dy) = (tang_dir[0], tang_dir[1]);
-    let len = (dx * dx + dy * dy).sqrt();
-    if len < 1e-12 {
+    if spl.flags.closed || spl.flags.periodic {
         return None;
     }
-    let (dx, dy) = (dx / len, dy / len);
-
-    // Shoot a real ray from the endpoint along the tangent. The direction is a
-    // unit vector, so the parameter that comes back is the distance to the
-    // boundary — no stand-in length to pick, and nothing beyond it to miss.
+    let curve = nurbs3(spl).or_else(|| {
+        // The planar editor also accepts splines with an implicit knot vector.
+        let planar = super::super::spline_ops::nurbs_to_spline(&spline_to_nurbs(spl)?, spl);
+        nurbs3(&planar)
+    })?;
+    let (t0, t1) = curve.domain();
+    let at_end = t_click >= 0.5;
+    let (t, sign) = if at_end { (t1, 1.0) } else { (t0, -1.0) };
+    let ep = DVec3::from_array(curve.point_at_knot(t));
+    let mut tangent = DVec3::from_array(curve.derivative_at_knot(t)) * sign;
+    if tangent.x.hypot(tangent.y) < 1e-12 {
+        // The last control points coincide: take the direction just before.
+        let step = (t1 - t0) * 1e-4;
+        tangent = (ep - DVec3::from_array(curve.point_at_knot(t - sign * step))) / step;
+    }
+    let speed = tangent.x.hypot(tangent.y);
+    if !speed.is_finite() || speed < 1e-12 {
+        return None;
+    }
     let shot = Curve::Ray(KernelRay {
-        origin: ep,
-        direction: [dx, dy],
+        origin: [ep.x, ep.y],
+        direction: [tangent.x / speed, tangent.y / speed],
     });
-    let best_t = cut_params(&shot, spl.common.handle, geos)
+    let distance = cut_params(&shot, spl.common.handle, geos)
         .into_iter()
-        .filter(|&t| t > 1e-6)
+        .filter(|&d| d > 1e-6)
         .reduce(f64::min)?;
 
-    let hit_x = ep[0] + best_t * dx;
-    let hit_y = ep[1] + best_t * dy;
-
-    // Add a new control point at the hit location by appending/prepending.
-    let z = spl.control_points.first().map(|v| v.z).unwrap_or(0.0);
-    let mut new_spl = spl.clone();
-    new_spl.common.handle = Handle::NULL;
-    new_spl.fit_points.clear();
-    if extend_end {
-        new_spl
-            .control_points
-            .push(document::types::Vector3::new(hit_x, hit_y, z));
+    // Join one straight Bezier span at the clamped end. Retain the old
+    // knots and weights: refitting a uniform spline moves the entire body.
+    let curve = if curve.knots()[0] != t0 || *curve.knots().last()? != t1 {
+        curve.segment(t0, t1)?
     } else {
-        new_spl
-            .control_points
-            .insert(0, document::types::Vector3::new(hit_x, hit_y, z));
+        curve
+    };
+    let degree = curve.degree();
+    let span = distance / speed;
+    let tip = t + sign * span;
+    if !tip.is_finite() || tip == t {
+        return None;
     }
-    // Rebuild knots (uniform) for the extended control polygon.
-    let degree = new_spl.degree as usize;
-    let n = new_spl.control_points.len();
-    new_spl.knots = clamped_uniform_knots(degree, n);
-    Some(EntityType::Spline(new_spl))
+    let mut result = spl.clone();
+    result.common.handle = Handle::NULL;
+    result.fit_points.clear();
+    replace_with_nurbs(&mut result, &curve);
+    let insert = if at_end { result.control_points.len() } else { 0 };
+    let weight = if at_end { *result.weights.last()? } else { result.weights[0] };
+    let points = (0..degree).map(|i| {
+        let step = if at_end { i + 1 } else { degree - i };
+        let p = ep + tangent * (span * step as f64 / degree as f64);
+        Vector3::new(p.x, p.y, p.z)
+    });
+    result.control_points.splice(insert..insert, points);
+    if result.flags.rational {
+        result.weights.splice(insert..insert, vec![weight; degree]);
+    } else {
+        result.weights.clear();
+    }
+    // Leave degree copies at the join and clamp the new end.
+    let knot = if at_end { result.knots.len() - 1 } else { 0 };
+    result.knots.splice(knot..=knot, vec![tip; degree + 1]);
+    Some(EntityType::Spline(result))
 }
 
 // ── Trim helpers ──────────────────────────────────────────────────────────

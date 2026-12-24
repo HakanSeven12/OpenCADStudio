@@ -131,6 +131,17 @@ pub enum PropValue {
         value: String,
         editable: bool,
     },
+    /// One editable row a plugin gives for some of the selected objects
+    /// (API v88). `key` routes a committed edit back to that plugin's
+    /// section and row; `options`, when not empty, makes the row a list to
+    /// pick from; `mixed` shows *VARIES* and changes nothing until a value
+    /// is typed or picked.
+    PluginEdit {
+        key: String,
+        value: String,
+        mixed: bool,
+        options: Vec<String>,
+    },
     /// A clickable link to one or more entities — the Constraints section's
     /// row for one parametric constraint. Clicking it selects every
     /// entity in `handles` in the viewport. `conflicting` mirrors

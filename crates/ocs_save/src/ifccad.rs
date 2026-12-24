@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, LazyLock, Mutex};
 
 use document::{Document, Error, Format, Loss};
+use document::ifccad::{load_ifccad_drawing, IfccadEncoding, IfccadStorage};
 use serde_json::Value;
 
 /// State owned by one open tab, shared with that tab's save snapshots.
@@ -14,6 +15,11 @@ pub struct IfccadSession(
     Arc<BTreeMap<document::Handle, document::ifccad::IfccadExternalSource>>,
     pub(crate) Arc<Mutex<super::xref_sources::XrefSourceRegistry>>,
     pub(crate) Arc<Mutex<BTreeMap<document::ifccad::IfccadExternalSourceId, String>>>,
+    // Copied into each save snapshot. A cancelled save must not mutate the tab.
+    Option<IfccadStorage>,
+    // Set on a writer snapshot only. A preview is not permission to drop
+    // additional data discovered after preparing the destination.
+    Option<Vec<String>>,
 );
 
 /// Explicit browser choice, scoped to one open drawing and stored locator.
@@ -25,6 +31,29 @@ pub struct ExternalSourceBytes {
 }
 
 impl IfccadSession {
+    pub fn set_reviewed_losses(&mut self, messages: Vec<String>) {
+        self.5 = Some(messages);
+    }
+
+    fn check_review(&self, losses: &[Loss]) -> Result<(), String> {
+        if let Some(approved) = &self.5 {
+            for message in super::save_warning_messages(losses) {
+                if !approved.contains(&message) {
+                    return Err(format!("IFCCAD: {message}"));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn storage(&self) -> Option<IfccadStorage> {
+        self.4
+    }
+
+    pub fn set_storage(&mut self, storage: IfccadStorage) {
+        self.4 = Some(storage);
+    }
+
     /// Last successfully loaded identity belongs to this tab, even when two
     /// native files share a name/header and allocate the same local source IDs.
     pub fn observe_external_source_guid(
@@ -352,6 +381,7 @@ impl IfccadSession {
                 .export_ifccad_preserving(doc, &mut candidate)
                 .map_err(|e| e.to_string())?;
             if !preview {
+                self.check_review(&result.losses)?;
                 *context = candidate;
             }
             return Ok(result);
@@ -406,6 +436,9 @@ impl IfccadSession {
             }
         }
 
+        if !preview {
+            self.check_review(&result.losses)?;
+        }
         Ok(result)
     }
 }
@@ -433,9 +466,9 @@ pub struct IfccadSourceRead {
 
 pub fn read_ifccad_source(bytes: &[u8]) -> Result<IfccadSourceRead, String> {
     let read = || -> Result<_, Error> {
-        let drawing = read_native_drawing(bytes)?;
-        let content = document::ifccad_external_source_content(&drawing)?;
-        let (outcome, context) = document::Ifccad.import_ifccad_preserving(&drawing)?;
+        let loaded = load_ifccad_drawing(bytes)?;
+        let content = document::loaded_ifccad_external_source_content(&loaded);
+        let (outcome, context) = document::Ifccad.import_loaded_ifccad_preserving(&loaded)?;
         Ok(IfccadSourceRead {
             outcome: super::external_read_outcome(outcome.document, outcome.losses),
             content,
@@ -445,24 +478,14 @@ pub fn read_ifccad_source(bytes: &[u8]) -> Result<IfccadSourceRead, String> {
     read().map_err(|error| error.to_string())
 }
 
-fn read_native_drawing(bytes: &[u8]) -> Result<document::ifccad::IfccadDocument, Error> {
-    if bytes.starts_with(&[0x28, 0xb5, 0x2f, 0xfd]) {
-        return Err("Zstd-compressed IFCCAD is unavailable in this host build".into());
-    }
-    if bytes.iter().find(|byte| !byte.is_ascii_whitespace()) == Some(&b'{') {
-        Ok(document::ifccad::load_ifccad_bytes(bytes, Default::default())?.into_document())
-    } else {
-        Ok(document::ifccad::load_ifccad_cbor_bytes(bytes, Default::default())?.into_document())
-    }
-}
-
 /// Read IFCCAD for a drawing tab. A context is needed while it retains roots.
 pub fn read_ifccad_for_edit(
     bytes: &[u8],
 ) -> Result<(document::ReadOutcome, Option<IfccadSession>), String> {
     let read = || -> Result<_, Error> {
-        let drawing = read_native_drawing(bytes)?;
-        let (outcome, context) = document::Ifccad.import_ifccad_preserving(&drawing)?;
+        let loaded = load_ifccad_drawing(bytes)?;
+        let (outcome, context) = document::Ifccad.import_loaded_ifccad_preserving(&loaded)?;
+        let drawing = loaded.document();
         let layouts = std::iter::once((drawing.model.id, "Model")).chain(
             drawing
                 .paper_layouts
@@ -482,15 +505,17 @@ pub fn read_ifccad_for_edit(
                 ))
             })
             .collect();
-        Ok((outcome, context, sources))
+        Ok((outcome, context, sources, loaded.storage()))
     };
-    let (outcome, context, sources) =
+    let (outcome, context, sources, storage) =
         read().map_err(|error| read_error(bytes, &error.to_string()))?;
     let session = Some(IfccadSession(
         Some(Arc::new(Mutex::new(context))),
         Arc::new(sources),
         Default::default(),
         Default::default(),
+        Some(storage),
+        None,
     ));
     Ok((
         super::external_read_outcome(outcome.document, outcome.losses),
@@ -513,8 +538,11 @@ impl Format for IfccadCborFormat {
     }
 
     fn read(&self, bytes: &[u8]) -> Result<(Document, Vec<Loss>), Error> {
-        let drawing = document::ifccad::load_ifccad_cbor_bytes(bytes, Default::default())?;
-        let result = document::Ifccad.import_ifccad(drawing.document())?;
+        let drawing = load_ifccad_drawing(bytes)?;
+        if drawing.storage().encoding != IfccadEncoding::Cbor || drawing.storage().compressed {
+            return Err("Expected uncompressed IFCCAD CBOR".into());
+        }
+        let result = document::Ifccad.import_loaded_ifccad(&drawing)?;
         Ok((result.document, result.losses))
     }
 
@@ -535,7 +563,9 @@ impl Format for IfccadFormat {
     }
 
     fn read(&self, bytes: &[u8]) -> Result<(Document, Vec<Loss>), Error> {
-        document::Ifccad.read(bytes)
+        let drawing = load_ifccad_drawing(bytes)?;
+        let result = document::Ifccad.import_loaded_ifccad(&drawing)?;
+        Ok((result.document, result.losses))
     }
 
     fn write(&self, document: &Document) -> Result<(Vec<u8>, Vec<Loss>), Error> {

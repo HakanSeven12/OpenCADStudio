@@ -16,7 +16,7 @@ use crate::entities::multileader::{
     MLEADER_UNDERLINE_GAP,
 };
 use crate::entities::text_support::{
-    layer_inline_color, layout_mtext, resolve_text_style, InlineColor, MTextLayout,
+    layer_inline_color, layout_mtext, resolve_mtext_style, InlineColor, MTextLayout,
     MTextRenderOpts, MTextVAnchor, ResolvedTextStyle,
 };
 use crate::entities::transform::EntityTransform;
@@ -127,7 +127,7 @@ impl<'a> LeaderText<'a> {
             .map_or("STANDARD", |style| style.name.as_str());
         let [x, y] = about_the_leader(ml, context.text_location, scale);
         Some(Self {
-            style: resolve_text_style(style, document),
+            style: resolve_mtext_style(style, document),
             layer_color: layer_inline_color(&ml.common.layer, document),
             scale,
             height: if context.text_height > 0.0 {

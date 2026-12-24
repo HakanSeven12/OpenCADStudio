@@ -63,7 +63,7 @@ impl CadCommand for CorridorPickCommand {
 
 impl crate::command::PickInjection for CorridorPickCommand {
     fn inject_picked_entity(&mut self, entity: EntityType) {
-        self.picked = Some(matches!(&entity, EntityType::Extended(x) if matches!(&x.data, document::entities::ExtendedEntityData::Arch(a) if a.dxf_name == "AECC_CORRIDOR")));
+        self.picked = Some(matches!(&entity, EntityType::Extended(x) if matches!(&x.data, document::entities::ExtendedEntityData::Civil(a) if a.dxf_name == "AECC_CORRIDOR")));
     }
 }
 
@@ -236,7 +236,7 @@ impl crate::command::PickInjection for CorridorRangePickCommand {
         self.station.is_none()
     }
     fn inject_picked_entity(&mut self, entity: EntityType) {
-        self.picked = Some(matches!(&entity, EntityType::Extended(x) if matches!(&x.data, document::entities::ExtendedEntityData::Arch(a) if a.dxf_name == "AECC_ALIGNMENT")));
+        self.picked = Some(matches!(&entity, EntityType::Extended(x) if matches!(&x.data, document::entities::ExtendedEntityData::Civil(a) if a.dxf_name == "AECC_ALIGNMENT")));
     }
 }
 

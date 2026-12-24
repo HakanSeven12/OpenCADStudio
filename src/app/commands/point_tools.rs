@@ -37,16 +37,16 @@ pub struct PointTools {
 pub const PICK_INCLUDE: &str = "_POINTGROUP_PICKED_INCLUDE";
 pub const PICK_EXCLUDE: &str = "_POINTGROUP_PICKED_EXCLUDE";
 
-fn arch(o: &ObjectType) -> Option<&document::classes::arch::ArchObject> {
+fn arch(o: &ObjectType) -> Option<&document::classes::ToolsetObject> {
     match o {
-        ObjectType::Arch(a) => Some(a),
+        ObjectType::Civil(a) => Some(a),
         _ => None,
     }
 }
 
 /// A style's name: its first text, "Standard" for the unnamed default the
 /// codec writes (the reference shows it so).
-fn style_name(a: &document::classes::arch::ArchObject) -> String {
+fn style_name(a: &document::classes::ToolsetObject) -> String {
     a.decode().strings.into_iter().next().filter(|s| !s.is_empty()).unwrap_or_else(|| "Standard".into())
 }
 
@@ -57,7 +57,7 @@ fn style_name(a: &document::classes::arch::ArchObject) -> String {
 /// description as texts and its keys as references; a key keeps an empty
 /// text, its code and its format.
 pub fn description_key_codes(doc: &document::Document) -> Vec<(String, String)> {
-    let mut sets: Vec<(&Handle, &document::classes::arch::ArchObject)> =
+    let mut sets: Vec<(&Handle, &document::classes::ToolsetObject)> =
         doc.objects.iter().filter_map(|(h, o)| arch(o).filter(|a| a.dxf_name == "AECC_POINT_DESCRIPTION_KEY_SET").map(|a| (h, a))).collect();
     sets.sort_by_key(|(h, _)| h.value());
     let mut out: Vec<(String, String)> = Vec::new();
@@ -243,7 +243,7 @@ impl OpenCADStudio {
         };
         let codes = description_key_codes(doc).into_iter().map(|(c, f)| (c, f, false)).collect();
         let groups = point_groups(doc);
-        let styles = |class: &str, want: &dyn Fn(&document::classes::arch::ArchObject) -> bool| -> Vec<(String, u64)> {
+        let styles = |class: &str, want: &dyn Fn(&document::classes::ToolsetObject) -> bool| -> Vec<(String, u64)> {
             let mut v: Vec<(String, u64)> = doc
                 .objects
                 .iter()
@@ -646,7 +646,7 @@ impl OpenCADStudio {
             .into_iter()
             .filter_map(|(_, e)| match e {
                 document::EntityType::Extended(x) => match &x.data {
-                    document::entities::ExtendedEntityData::Arch(a) => a.cogo_point_number(),
+                    document::entities::ExtendedEntityData::Civil(a) => a.cogo_point_number(),
                     _ => None,
                 },
                 _ => None,
@@ -814,10 +814,10 @@ pub(super) fn point_layer(doc: &document::Document, current: String) -> String {
     c3d::point_creation_layer(doc).filter(|l| doc.layers.get(l).is_some()).unwrap_or(current)
 }
 
-fn arch_entity(e: &document::EntityType) -> Option<&document::classes::arch::ArchEntityData> {
+fn arch_entity(e: &document::EntityType) -> Option<&document::classes::ToolsetEntity> {
     match e {
         document::EntityType::Extended(x) => match &x.data {
-            document::entities::ExtendedEntityData::Arch(a) => Some(a),
+            document::entities::ExtendedEntityData::Civil(a) => Some(a),
             _ => None,
         },
         _ => None,

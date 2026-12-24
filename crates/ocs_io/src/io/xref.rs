@@ -1101,6 +1101,44 @@ pub fn resolve_xrefs(doc: &mut Document, base_dir: &Path) -> Vec<XrefInfo> {
     resolve_xrefs_with_filter(doc, base_dir, None, None, false, None)
 }
 
+/// Refresh a single DWG tree for an editing session. The source documents
+/// stay read-only. Only the derived display geometry in the host is replaced.
+pub fn refresh_nested_dwg(
+    doc: &mut Document,
+    base_dir: &Path,
+    root: u64,
+    hidden: &crate::io::xref_model::UnloadSet,
+) -> Result<(), String> {
+    use crate::io::xref_model::UnloadKey;
+    let handle = Handle::new(root);
+    let br = doc.block_records.iter().find(|r| r.handle == handle)
+        .filter(|r| (r.flags.is_xref || r.flags.is_xref_overlay) && !r.flags.is_xref_unloaded)
+        .ok_or("The parent reference is unavailable.")?;
+    if !Path::new(&br.xref_path).extension().is_some_and(|ext| ext.eq_ignore_ascii_case("dwg")) {
+        return Err("The parent must be a DWG reference.".into());
+    }
+    let raw = br.xref_path.clone();
+    let name = br.name.clone();
+    let mut read = read_xref_file(&raw, base_dir, None);
+    let Some(Ok(outcome)) = read.outcome.as_ref() else {
+        return Err("Could not read the parent DWG.".into());
+    };
+    if outcome.stats.recovered() || !outcome.stats.stream_completed || outcome.stats.skipped_source_records > 0 {
+        return Err("A complete parent DWG is required.".into());
+    }
+    read.session_hidden = hidden.as_set().iter().filter_map(|k| match k {
+        UnloadKey::Nested(key) => Some(*key),
+        UnloadKey::Direct(_) => None,
+    }).collect();
+    let mut results = Vec::new();
+    merge_xref_reads(doc, vec![(name, raw, handle, read)], &mut results, None);
+    if results.first().is_some_and(|r| r.status == XrefStatus::Loaded) {
+        Ok(())
+    } else {
+        Err("Could not rebuild the nested reference.".into())
+    }
+}
+
 /// Reload only the direct xref block records identified by `keys`.
 ///
 /// Unlike [`resolve_xrefs`], this never touches unmatched references.  This is
@@ -1193,6 +1231,126 @@ pub fn resolve_xrefs_from_registered_ifc(doc: &mut Document) -> Vec<XrefInfo> {
     )
 }
 
+/// Direct and embedded block placements, including paper-space and table pictures.
+#[cfg(not(target_arch = "wasm32"))]
+fn visit_placed_blocks(doc: &Document, entity: &EntityType, mut visit: impl FnMut(Handle)) {
+    use crate::entities::dim_override;
+
+    match entity {
+        EntityType::Insert(insert) => {
+            if let Some(record) = doc.block_records.get(&insert.block_name) {
+                visit(record.handle);
+            }
+        }
+        EntityType::Dimension(dim) => {
+            if let Some(record) = doc.block_records.get(&dim.base().block_name) {
+                visit(record.handle);
+            }
+            for code in [
+                dim_override::DIMBLK,
+                dim_override::DIMBLK1,
+                dim_override::DIMBLK2,
+                dim_override::DIMLDRBLK,
+            ] {
+                if let Some(handle) = dim_override::handle(&entity.common().extended_data, code) {
+                    visit(handle);
+                }
+            }
+        }
+        EntityType::Leader(leader) => {
+            if let Some(handle) =
+                dim_override::handle(&leader.common.extended_data, dim_override::DIMLDRBLK)
+            {
+                visit(handle);
+            }
+        }
+        EntityType::Table(table) => {
+            if let Some(handle) = table.block_record_handle {
+                visit(handle);
+            }
+            for usage in crate::entities::block_ref::entity_owned_block_uses(doc, entity, 1.0) {
+                visit(usage.block);
+            }
+        }
+        EntityType::MultiLeader(leader) => {
+            if let Some(handle) = leader.arrowhead_handle {
+                visit(handle);
+            }
+            for line in leader
+                .context
+                .leader_roots
+                .iter()
+                .flat_map(|root| &root.lines)
+            {
+                if let Some(handle) = line.arrowhead_handle {
+                    visit(handle);
+                }
+            }
+            for usage in crate::entities::block_ref::entity_owned_block_uses(doc, entity, 1.0) {
+                visit(usage.block);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Only an empty definition without an owner or any placement can be
+/// redundant. Inspect references in every space before reading any DWGs.
+#[cfg(not(target_arch = "wasm32"))]
+fn unplaced_definition_candidates(doc: &Document) -> HashSet<Handle> {
+    let roots: HashSet<_> = doc
+        .block_records
+        .iter()
+        .filter(|r| (r.flags.is_xref || r.flags.is_xref_overlay) && !r.xref_path.is_empty())
+        .map(|r| r.handle)
+        .collect();
+    if roots.len() < 2 {
+        return HashSet::default();
+    }
+    let mut candidates: HashSet<_> = doc
+        .block_records
+        .iter()
+        .filter(|r| {
+            roots.contains(&r.handle)
+                && !r.flags.is_xref_unloaded
+                && r.insert_handles.is_empty()
+                && r.entity_handles.is_empty()
+                && Path::new(&r.xref_path)
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("dwg"))
+        })
+        .map(|r| r.handle)
+        .collect();
+    if candidates.is_empty() {
+        return HashSet::default();
+    }
+    for style in doc.dim_styles.iter() {
+        for handle in [style.dimblk, style.dimblk1, style.dimblk2, style.dimldrblk] {
+            candidates.remove(&handle);
+        }
+        for name in [&style.dimblk_name, &style.dimblk1_name, &style.dimblk2_name] {
+            if let Some(record) = doc.block_records.get(name) {
+                candidates.remove(&record.handle);
+            }
+        }
+    }
+    // Count placements in every block, including paperspace and unused local
+    // definitions. Preserve any pre-existing body even with a stale member list.
+    for entity in doc.entities() {
+        visit_placed_blocks(doc, entity, |handle| {
+            candidates.remove(&handle);
+        });
+        if !matches!(entity, EntityType::Block(_) | EntityType::BlockEnd(_)) {
+            candidates.remove(&entity.common().owner_handle);
+        }
+    }
+    let placed: HashSet<_> = roots.difference(&candidates).copied().collect();
+    if placed.is_empty() || candidates.is_empty() {
+        return HashSet::default();
+    }
+    candidates
+}
+
 fn resolve_xrefs_with_ifc_batch(
     doc: &mut Document,
     base_dir: &Path,
@@ -1204,6 +1362,16 @@ fn resolve_xrefs_with_ifc_batch(
     upgrades: Option<&mut Vec<ifc_slice::continuity::runtime::PendingUpgrade>>,
 ) -> Vec<XrefInfo> {
     let mut result = Vec::new();
+    // Resolve real placements first on open. Explicit reloads (including
+    // inserting a deferred definition) must always read the requested files.
+    #[cfg(not(target_arch = "wasm32"))]
+    let pending = if only.is_none() && honor_unloaded && session.is_none() {
+        unplaced_definition_candidates(doc)
+    } else {
+        HashSet::default()
+    };
+    #[cfg(target_arch = "wasm32")]
+    let pending: HashSet<Handle> = HashSet::default();
     let ifc_views = ifc_slice::view_requests(doc);
     // Auto-resolve every xref — frustum + LOD culling keep GPU cost bounded.
     let mut xref_entries: Vec<(String, String, Handle)> = Vec::new();
@@ -1212,6 +1380,9 @@ fn resolve_xrefs_with_ifc_batch(
             || br.xref_path.is_empty()
             || !only.is_none_or(|keys| keys.contains(&br.handle))
         {
+            continue;
+        }
+        if pending.contains(&br.handle) {
             continue;
         }
         if honor_unloaded && br.flags.is_xref_unloaded {
@@ -1332,6 +1503,7 @@ fn resolve_xrefs_with_ifc_batch(
                     resource_id: None,
                     nested_rows: Vec::new(),
                     graph_diagnostics: Vec::new(),
+                    session_hidden: Default::default(),
                     guard: None,
                     circular_root: false,
                     ifc_reload: None,
@@ -1367,6 +1539,7 @@ fn resolve_xrefs_with_ifc_batch(
             store_references_by_source(doc, *handle);
         }
     }
+    let mut children = HashSet::default();
     merge_xref_reads_with_ifc_upgrades(
         doc,
         parsed,
@@ -1374,7 +1547,35 @@ fn resolve_xrefs_with_ifc_batch(
         progress.as_ref(),
         session,
         upgrades,
+        (!pending.is_empty()).then_some(&mut children),
     );
+    #[cfg(not(target_arch = "wasm32"))]
+    if !pending.is_empty() {
+        let mut remaining = HashSet::default();
+        for record in doc.block_records.iter().filter(|r| pending.contains(&r.handle)) {
+            let matched = resolve_path(&record.xref_path, base_dir)
+                .filter(|path| children.contains(&graph::desktop_identity(path)));
+            if let Some(path) = matched {
+                result.push(XrefInfo {
+                    name: record.name.clone(),
+                    path: path.to_string_lossy().into_owned(),
+                    status: XrefStatus::Deferred,
+                    diagnostics: Vec::new(),
+                    read_stats: None,
+                    source_sha256: None,
+                    ifc_receipt: None,
+                    other_drawing: false,
+                });
+            } else {
+                remaining.insert(record.handle);
+            }
+        }
+        if !remaining.is_empty() {
+            result.extend(resolve_xrefs_with_filter(
+                doc, base_dir, None, Some(&remaining), true, session,
+            ));
+        }
+    }
     ifc_slice::warn_unresolved(doc, &updated_ifc, &mut result);
     result
 }
@@ -1394,6 +1595,7 @@ pub struct XrefRead {
     resource_id: Option<u64>,
     nested_rows: Vec<ocs_save::ExternalReferenceRow>,
     graph_diagnostics: Vec<String>,
+    session_hidden: HashSet<u64>,
     guard: Option<(String, bool, u64)>,
     circular_root: bool,
     ifc_reload: Option<Box<ifc_slice::continuity::runtime::PendingReload>>,
@@ -1478,6 +1680,7 @@ fn read_xref_file_for_format(
             resource_id: None,
             nested_rows: Vec::new(),
             graph_diagnostics: Vec::new(),
+            session_hidden: Default::default(),
             guard: None,
             circular_root: false,
             ifc_reload: None,
@@ -1582,6 +1785,7 @@ fn read_xref_file_for_format(
         resource_id: None,
         nested_rows: Vec::new(),
         graph_diagnostics: Vec::new(),
+        session_hidden: Default::default(),
         guard: None,
         circular_root: false,
         ifc_reload: None,
@@ -1607,7 +1811,7 @@ pub fn merge_xref_reads_in_session(
     progress: Option<&Arc<dyn Fn(usize, usize) + Send + Sync>>,
     session: Option<&ocs_save::IfccadSession>,
 ) {
-    merge_xref_reads_with_ifc_upgrades(doc, parsed, result, progress, session, None)
+    merge_xref_reads_with_ifc_upgrades(doc, parsed, result, progress, session, None, None)
 }
 fn merge_xref_reads_with_ifc_upgrades(
     doc: &mut Document,
@@ -1616,6 +1820,7 @@ fn merge_xref_reads_with_ifc_upgrades(
     progress: Option<&Arc<dyn Fn(usize, usize) + Send + Sync>>,
     session: Option<&ocs_save::IfccadSession>,
     mut upgrades: Option<&mut Vec<ifc_slice::continuity::runtime::PendingUpgrade>>,
+    mut loaded_children: Option<&mut HashSet<graph::XrefResourceId>>,
 ) {
     let xref_count = parsed.len();
     let total_units = xref_count.saturating_mul(2000);
@@ -1863,6 +2068,21 @@ fn merge_xref_reads_with_ifc_upgrades(
                     crate::entities::block_ref::normalize_block_terminators(doc);
                     if visretain {
                         restore_dependent_layers(doc, &block_name, kept_layers);
+                    }
+                    // Only a successful merge counts. Missing, circular and
+                    // deliberately unloaded edges must not suppress a host DWG.
+                    #[cfg(not(target_arch = "wasm32"))]
+                    if let Some(children) = loaded_children.as_deref_mut() {
+                        for row in &nested_rows {
+                            if row.status != "Loaded" {
+                                continue;
+                            }
+                            if let Some(path) = row.found_at.as_deref().map(Path::new) {
+                                if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("dwg")) {
+                                    children.insert(graph::desktop_identity(path));
+                                }
+                            }
+                        }
                     }
                     if let Some(session) = session {
                         session.set_nested_source_rows(br_handle, nested_rows);
@@ -2299,9 +2519,13 @@ struct XrefSymbolMaps {
     /// name: their members are not merged in.
     kept_blocks: HashSet<Handle>,
     image_defs: HashMap<Handle, Handle>,
+    /// A display copy keeps the path resolved relative to its source DWG.
+    keep_image_paths: bool,
     underlay_defs: HashMap<Handle, Handle>,
     /// New layer name → the plot style it has in the source drawing.
     layer_plot_styles: HashMap<String, String>,
+    /// Layers cloned under a new name: (source name upper-case, new name).
+    cloned_layers: Vec<(String, String)>,
 }
 
 /// Entries (name, placeholder handle) of a drawing's ACAD_PLOTSTYLENAME
@@ -2339,7 +2563,10 @@ fn import_xref_symbols(
     xref_doc: &Document,
     naming: &mut SymbolNaming,
 ) -> XrefSymbolMaps {
-    let mut maps = XrefSymbolMaps::default();
+    let mut maps = XrefSymbolMaps {
+        keep_image_paths: matches!(naming, SymbolNaming::MergePipe { .. }),
+        ..Default::default()
+    };
 
     // A layer's plot style and material point at objects of the file it came
     // from; carried over verbatim they point at whatever the host keeps under
@@ -2403,6 +2630,7 @@ fn import_xref_symbols(
         }
         cloned.set_handle(doc.allocate_handle());
         doc.layers.add_or_replace(cloned);
+        maps.cloned_layers.push((old.to_uppercase(), new.clone()));
         maps.layers.insert(old.to_uppercase(), new);
     }
 
@@ -2466,6 +2694,21 @@ fn import_xref_symbols(
         cloned.set_handle(doc.allocate_handle());
         doc.line_types.add_or_replace(cloned);
         maps.linetypes.insert(old.to_uppercase(), new);
+    }
+
+    // A cloned layer keeps naming its linetype: point it at the imported copy
+    // (`X|DASHED`, `X$0$DASHED`), not at the file's own name, which in the
+    // host is another linetype or none at all (#5644).
+    for (source_name, new) in &maps.cloned_layers {
+        let Some(source_layer) = xref_doc.layers.get(source_name) else {
+            continue;
+        };
+        let Some(linetype) = maps.linetypes.get(&source_layer.line_type.to_uppercase()) else {
+            continue;
+        };
+        if let Some(layer) = doc.layers.get_mut(new) {
+            layer.line_type = linetype.clone();
+        }
     }
 
     for ds in xref_doc.dim_styles.iter() {
@@ -2692,11 +2935,14 @@ fn remap_xref_entity(host: &Document, entity: &mut EntityType, maps: &XrefSymbol
             if let Some(old) = img.definition_handle {
                 if let Some(&new) = maps.image_defs.get(&old) {
                     img.definition_handle = Some(new);
-                    // Keep the entity path in sync with its definition (bind
-                    // COLLECT retargets the definition before merging).
-                    use document::objects::ObjectType;
-                    if let Some(ObjectType::ImageDefinition(def)) = host.objects.get(&new) {
-                        img.file_path = def.file_name.clone();
+                    // The saved definition can be relative to a nested DWG.
+                    // Only binding (including COLLECT) retargets its images.
+                    if !maps.keep_image_paths || img.file_path.is_empty() {
+                        if let Some(document::objects::ObjectType::ImageDefinition(def)) =
+                            host.objects.get(&new)
+                        {
+                            img.file_path = def.file_name.clone();
+                        }
                     }
                 }
             }
@@ -3216,6 +3462,27 @@ impl NestedScanCache {
             self.weight -= old.weight();
         }
     }
+}
+
+/// Reuse the reference palette's already-read tree for a read-only pick.
+/// A handle alone is not unique across open documents.
+pub fn cached_nested_entries_for_root(
+    doc: &Document,
+    root_key: u64,
+    saved_path: &str,
+) -> Vec<crate::io::xref_model::ReferenceEntry> {
+    let Some(host) = doc.source_path.as_deref() else {
+        return Vec::new();
+    };
+    let snapshot = {
+        let cache = nested_scans().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let found = cache.scans.iter().find(|(k, _)| {
+            k.root_key == root_key && k.locator == saved_path && k.host.as_deref() == Some(host)
+        }).map(|(_, v)| Arc::clone(v));
+        found
+    };
+    snapshot.map(|scan| scan.rows.iter().cloned().map(reference_entry_from_row).collect())
+        .unwrap_or_default()
 }
 
 fn nested_scans() -> &'static Mutex<NestedScanCache> {
@@ -4148,21 +4415,6 @@ pub fn xbind_symbols(
     };
     let maps = import_xref_symbols(doc, &filtered, &mut naming);
 
-    // An imported layer keeps naming its linetype: point it at the imported
-    // copy instead of the reference's own name (the layer clone precedes the
-    // linetype clones in `import_xref_symbols`).
-    for (source_name, host_name) in &maps.layers {
-        let Some(source_layer) = source.layers.get(source_name) else {
-            continue;
-        };
-        let Some(new_linetype) = maps.linetypes.get(&source_layer.line_type.to_uppercase()) else {
-            continue;
-        };
-        if let Some(host_layer) = doc.layers.get_mut(host_name) {
-            host_layer.line_type = new_linetype.clone();
-        }
-    }
-
     if !selection.blocks.is_empty() {
         copy_xbind_block_entities(doc, &filtered, &maps);
         for host_block in maps.blocks.values() {
@@ -4524,13 +4776,17 @@ fn bind_dwg(
     let mut unremapped =
         bind_nested_closure(&mut source, &source_dir, host_dir, &mut stack, insert)?;
     collect_bind_images(&mut source, name, &source_dir, host_dir, None)?;
+    // What the host changed on `name|*` layers (off, frozen, linetype...)
+    // carries over to the bound layers (#5644).
+    let kept = snapshot_dependent_layers(doc, name);
     // Drop the previous merge + `name|*` symbols. INSERTs of the xref stay —
     // they now reference the bound block.
     unload_reference(doc, br_handle.value())?;
     remove_pipe_symbols(doc, name);
     let taken = BindTaken::capture(doc);
-    let (u, _) = merge_bound_doc(doc, name, br_handle, &source, taken, insert);
+    let (u, _, maps) = merge_bound_doc(doc, name, br_handle, &source, taken, insert);
     unremapped += u;
+    carry_host_overrides(doc, name, &kept, &source, &maps);
     // Convert the xref BlockRecord into a plain local block (same name, so
     // existing INSERTs keep resolving).
     if let Some(br) = doc.block_records.iter_mut().find(|b| b.handle == br_handle) {
@@ -4608,7 +4864,7 @@ fn bind_nested_closure(
         stack.pop();
         check_no_pdf_underlays(&child_doc)?;
         collect_bind_images(&mut child_doc, &child_name, &child_dir, host_dir, None)?;
-        let (u, taken_back) =
+        let (u, taken_back, _) =
             merge_bound_doc(source, &child_name, child_br, &child_doc, taken, insert);
         unremapped += u;
         taken = taken_back;
@@ -4627,7 +4883,8 @@ fn bind_nested_closure(
 
 /// Merge one fully child-bound source doc into `target` under BIND names
 /// (`{parent}$N${sym}`), threading `taken` through for collision dedup.
-/// Returns the merge's unremapped count plus the updated taken sets.
+/// Returns the merge's unremapped count, the updated taken sets and the
+/// symbol maps.
 fn merge_bound_doc(
     target: &mut Document,
     parent: &str,
@@ -4635,7 +4892,7 @@ fn merge_bound_doc(
     source: &Document,
     taken: BindTaken,
     insert: bool,
-) -> (usize, BindTaken) {
+) -> (usize, BindTaken, XrefSymbolMaps) {
     ensure_block_entities(target, parent);
     let mut naming = if insert {
         SymbolNaming::BindInsert { taken }
@@ -4654,7 +4911,56 @@ fn merge_bound_doc(
         &maps.br_handles,
         &entity_handle_map,
     );
-    (unremapped, naming.into_taken())
+    (unremapped, naming.into_taken(), maps)
+}
+
+/// Re-apply the host's overrides of `name|L` layers (a
+/// [`snapshot_dependent_layers`] taken before the bind) onto the bound copies.
+/// A linetype override names `name|LT` (→ the bound copy of LT) or a host
+/// linetype; a dependent layer still naming the file's own linetype has no
+/// override and keeps the bound copy `import_xref_symbols` chose.
+fn carry_host_overrides(
+    doc: &mut Document,
+    name: &str,
+    kept: &HashMap<String, document::tables::Layer>,
+    source: &Document,
+    maps: &XrefSymbolMaps,
+) {
+    let prefix = format!("{}|", name.to_uppercase());
+    for (source_name, new) in &maps.cloned_layers {
+        let Some(old) = kept.get(&format!("{prefix}{source_name}")) else {
+            continue;
+        };
+        let own = source
+            .layers
+            .get(source_name)
+            .map(|l| l.line_type.clone())
+            .unwrap_or_default();
+        let upper = old.line_type.to_uppercase();
+        let line_type = if let Some(dependent) = upper.strip_prefix(&prefix) {
+            maps.linetypes.get(dependent).cloned()
+        } else if old.line_type.eq_ignore_ascii_case(&own) {
+            None
+        } else {
+            doc.line_types.get(&old.line_type).map(|lt| lt.name.clone())
+        };
+        let Some(layer) = doc.layers.get_mut(new) else {
+            continue;
+        };
+        layer.flags.off = old.flags.off;
+        layer.flags.frozen = old.flags.frozen;
+        layer.flags.locked = old.flags.locked;
+        layer.flags.frozen_in_new_viewport = old.flags.frozen_in_new_viewport;
+        layer.color = old.color;
+        layer.color_name = old.color_name.clone();
+        layer.book_name = old.book_name.clone();
+        layer.line_weight = old.line_weight;
+        layer.is_plottable = old.is_plottable;
+        layer.transparency = old.transparency;
+        if let Some(line_type) = line_type {
+            layer.line_type = line_type;
+        }
+    }
 }
 
 /// COLLECT every raster image in `source`: copy the file next to the host
@@ -5040,14 +5346,29 @@ fn restore_dependent_layers(
         .map(|s| s.to_string())
         .collect();
     for n in targets {
-        let (Some(cur), Some(old)) = (doc.layers.get_mut(&n), kept.get(&n.to_uppercase())) else {
+        let Some(old) = kept.get(&n.to_uppercase()) else {
+            continue;
+        };
+        // Older saves name the file's own linetype on `X|L`, which the host
+        // may not have: take its dependent copy `X|LT` then.
+        let dependent = format!("{prefix}{}", old.line_type);
+        let line_type = if is_sentinel_linetype(&old.line_type)
+            || doc.line_types.get(&old.line_type).is_some()
+        {
+            old.line_type.clone()
+        } else if let Some(copy) = doc.line_types.get(&dependent) {
+            copy.name.clone()
+        } else {
+            old.line_type.clone()
+        };
+        let Some(cur) = doc.layers.get_mut(&n) else {
             continue;
         };
         cur.flags = old.flags;
         cur.color = old.color;
         cur.color_name = old.color_name.clone();
         cur.book_name = old.book_name.clone();
-        cur.line_type = old.line_type.clone();
+        cur.line_type = line_type;
         cur.line_weight = old.line_weight;
         cur.plot_style = old.plot_style.clone();
         cur.is_plottable = old.is_plottable;
@@ -5447,6 +5768,53 @@ mod tests {
         dir
     }
 
+    #[test]
+    fn display_keeps_the_source_image_path_but_binding_uses_the_new_definition() {
+        use super::{import_xref_symbols, remap_xref_entity, BindTaken, SymbolNaming};
+        use document::entities::RasterImage;
+        use document::objects::{ImageDefinition, ObjectType};
+        use document::types::Vector3;
+        use document::{Document, EntityType};
+
+        let mut source = Document::new();
+        let handle = source.allocate_handle();
+        let mut def = ImageDefinition::with_dimensions("tile.tif", 8, 8);
+        def.handle = handle;
+        source
+            .objects
+            .insert(handle, ObjectType::ImageDefinition(def));
+        let path = "references/child/tile.tif";
+        let mut image = RasterImage::new(path, Vector3::ZERO, 8.0, 8.0);
+        image.definition_handle = Some(handle);
+        let mut entity = EntityType::RasterImage(image);
+        for prefix in ["CHILD", "PARENT"] {
+            let mut host = Document::new();
+            let mut naming = SymbolNaming::MergePipe {
+                prefix: prefix.into(),
+            };
+            let maps = import_xref_symbols(&mut host, &source, &mut naming);
+            remap_xref_entity(&host, &mut entity, &maps);
+            let EntityType::RasterImage(img) = &entity else {
+                unreachable!()
+            };
+            assert_eq!(img.file_path, path);
+            let def = host.objects.get(&img.definition_handle.unwrap()).unwrap();
+            assert!(matches!(def, ObjectType::ImageDefinition(d) if d.file_name == "tile.tif"));
+            source = host;
+        }
+
+        let mut host = Document::new();
+        let mut naming = SymbolNaming::BindInsert {
+            taken: BindTaken::default(),
+        };
+        let maps = import_xref_symbols(&mut host, &source, &mut naming);
+        remap_xref_entity(&host, &mut entity, &maps);
+        let EntityType::RasterImage(img) = entity else {
+            unreachable!()
+        };
+        assert_eq!(img.file_path, "tile.tif");
+    }
+
     fn write_nested_fixture(dir: &std::path::Path) -> (std::path::PathBuf, std::path::PathBuf) {
         // mid.dwgxrefs inner.dwg; both must parse (enumeration reads the
         // mid file's block-record table). Returns (mid, inner) abs paths.
@@ -5474,6 +5842,96 @@ mod tests {
         let bytes = crate::io::save_to_bytes(&mid, "dwg", mid.version).unwrap();
         std::fs::write(dir.join("mid.dwg"), &bytes).unwrap();
         (dir.join("mid.dwg"), dir.join("inner.dwg"))
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn opening_defers_only_an_unplaced_copy_of_a_loaded_nested_dwg() {
+        use super::resolve_xrefs_with_progress;
+        let dir = xref_tmpdir("deferred-nested");
+        let (mid, inner) = write_nested_fixture(&dir);
+        let (mut doc, _) = xref_doc_with("MID", &mid.to_string_lossy());
+        doc.add_entity(EntityType::Insert(document::entities::Insert::new(
+            "MID",
+            Vector3::ZERO,
+        )))
+        .unwrap();
+        let mut alias = document::tables::BlockRecord::new("HOST_COPY");
+        alias.handle = doc.allocate_handle();
+        alias.flags.is_xref = true;
+        alias.xref_path = inner.to_string_lossy().into_owned();
+        let key = alias.handle;
+        doc.block_records.add(alias).unwrap();
+        let mut independent = document::tables::BlockRecord::new("STANDALONE");
+        independent.handle = doc.allocate_handle();
+        independent.flags.is_xref = true;
+        independent.xref_path = dir.join("other.dwg").to_string_lossy().into_owned();
+        std::fs::copy(&inner, &independent.xref_path).unwrap();
+        doc.block_records.add(independent).unwrap();
+        let infos = resolve_xrefs_with_progress(&mut doc, &dir, None);
+        assert!(infos
+            .iter()
+            .any(|r| r.name == "HOST_COPY" && r.status == XrefStatus::Deferred));
+        assert!(infos
+            .iter()
+            .any(|r| r.name == "STANDALONE" && r.status == XrefStatus::Loaded));
+        let copy = doc.block_records.get("HOST_COPY").unwrap();
+        assert!(!copy.flags.is_xref_unloaded && copy.entity_handles.is_empty());
+
+        doc.add_entity(EntityType::Insert(document::entities::Insert::new(
+            "HOST_COPY",
+            Vector3::ZERO,
+        )))
+        .unwrap();
+        let infos = super::resolve_xrefs_for_keys(&mut doc, &dir, &[key].into_iter().collect());
+        assert_eq!(infos[0].status, XrefStatus::Loaded);
+        assert!(doc
+            .entities()
+            .any(|e| matches!(e, EntityType::Line(line) if line.common.owner_handle == key)));
+        strip_resolved_xref_content(&mut doc);
+        let bytes = crate::io::save_to_bytes(&doc, "dwg", doc.version).unwrap();
+        let mut reopened = crate::io::load_bytes("host.dwg", bytes).unwrap();
+        let infos = resolve_xrefs_with_progress(&mut reopened, &dir, None);
+        assert!(infos
+            .iter()
+            .any(|r| r.name == "HOST_COPY" && r.status == XrefStatus::Loaded));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn nested_dwg_session_toggle_keeps_the_parent_and_other_branch_intact() {
+        use crate::io::xref_model::{child_key, UnloadKey, UnloadSet};
+        let dir = xref_tmpdir("nested-session");
+        let (mid, inner) = write_nested_fixture(&dir);
+        let before = std::fs::read(&mid).unwrap();
+        let (mut doc, first) = xref_doc_with("FIRST", &mid.to_string_lossy());
+        let mut other = document::tables::BlockRecord::new("SECOND");
+        other.handle = doc.allocate_handle();
+        other.flags.is_xref = true;
+        other.xref_path = mid.to_string_lossy().into_owned();
+        let second = other.handle.value();
+        doc.block_records.add(other).unwrap();
+        for name in ["FIRST", "SECOND"] {
+            doc.add_entity(EntityType::Insert(document::entities::Insert::new(name, Vector3::ZERO))).unwrap();
+        }
+        let count = |doc: &document::Document| doc.entities()
+            .filter(|e| matches!(e, EntityType::Line(_))).count();
+        let mut hidden = UnloadSet::default();
+        for root in [first, second] {
+            super::refresh_nested_dwg(&mut doc, &dir, root, &hidden).unwrap();
+        }
+        assert_eq!(count(&doc), 2);
+        let child = UnloadKey::Nested(child_key(first, "INNER", &inner.to_string_lossy()));
+        hidden.add_key(child);
+        super::refresh_nested_dwg(&mut doc, &dir, first, &hidden).unwrap();
+        assert_eq!(count(&doc), 1);
+        assert!(!doc.block_records.get("FIRST").unwrap().flags.is_xref_unloaded);
+        assert_eq!(std::fs::read(&mid).unwrap(), before);
+        hidden.remove_key(&child);
+        super::refresh_nested_dwg(&mut doc, &dir, first, &hidden).unwrap();
+        assert_eq!(count(&doc), 2);
+        assert_eq!(std::fs::read(&mid).unwrap(), before);
     }
 
     #[test]
@@ -6546,6 +7004,39 @@ mod tests {
             assert_eq!(owned.len(), 1);
             assert_eq!(owned[0].common().layer, "PLAN$0$WALLS");
             assert!(!host.layers.names().any(|n| n.contains('|')));
+            std::fs::remove_dir_all(&dir).ok();
+        }
+
+        #[test]
+        fn bind_keeps_host_overrides_and_names_bound_linetypes() {
+            use document::tables::{Layer, LineType};
+            let dir = bind_dir("overrides");
+            let xref_path = write_xref_file(&dir, "plan.dwg", |doc| {
+                doc.line_types.add(LineType::new("DASHED")).unwrap();
+                let mut walls = Layer::new("WALLS");
+                walls.line_type = "DASHED".to_string();
+                doc.layers.add(walls).unwrap();
+                add_layer(doc, "DOORS");
+                add_layer(doc, "ROOF");
+                doc.add_entity(line_on("WALLS")).unwrap();
+            });
+            let (mut host, key) = xref_doc_with("PLAN", &xref_path);
+            host.line_types.add(LineType::new("HIDDEN")).unwrap();
+            let mut doors = Layer::new("PLAN|DOORS");
+            doors.flags.off = true;
+            doors.flags.frozen = true;
+            host.layers.add(doors).unwrap();
+            let mut walls = Layer::new("PLAN|WALLS");
+            walls.line_type = "DASHED".to_string();
+            host.layers.add(walls).unwrap();
+            let mut roof = Layer::new("PLAN|ROOF");
+            roof.line_type = "HIDDEN".to_string();
+            host.layers.add(roof).unwrap();
+            bind_reference(&mut host, key, &dir, &dir).expect("bind");
+            let doors = host.layers.get("PLAN$0$DOORS").unwrap();
+            assert!(doors.flags.off && doors.flags.frozen);
+            assert_eq!(host.layers.get("PLAN$0$WALLS").unwrap().line_type, "PLAN$0$DASHED");
+            assert_eq!(host.layers.get("PLAN$0$ROOF").unwrap().line_type, "HIDDEN");
             std::fs::remove_dir_all(&dir).ok();
         }
 

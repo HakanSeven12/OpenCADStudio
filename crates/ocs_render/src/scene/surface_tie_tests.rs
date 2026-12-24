@@ -429,7 +429,7 @@ fn a_tie_keeps_its_inputs_and_follows_a_raised_surface() {
     // The tie's own surface runs from the base string out to the daylight.
     let tin = |doc: &Document| match doc.get_entity(surface) {
         Some(EntityType::Extended(x)) => match &x.data {
-            ExtendedEntityData::Arch(a) => a.tin_surface().unwrap(),
+            ExtendedEntityData::Civil(a) => a.tin_surface().unwrap(),
             _ => panic!("not a surface"),
         },
         _ => panic!("no surface"),
@@ -473,7 +473,7 @@ fn a_tie_keeps_its_inputs_and_follows_a_raised_surface() {
 fn t_vertices(doc: &Document, surface: Handle) -> Vec<Vector3> {
     match doc.get_entity(surface) {
         Some(EntityType::Extended(x)) => match &x.data {
-            ExtendedEntityData::Arch(a) => a
+            ExtendedEntityData::Civil(a) => a
                 .tin_surface()
                 .unwrap()
                 .vertices

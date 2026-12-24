@@ -185,6 +185,8 @@ pub(super) struct DocumentTab {
     pub(super) recovery_save_as_required: bool,
     /// Experimental IFCCAD consent belongs only to this open document session.
     pub(super) ifccad_alpha_acknowledged: bool,
+    pub(super) saved_review: Option<super::SaveReview>,
+    pub(super) pending_review: Option<super::SaveReview>,
     pub(super) ifccad_session: Option<ocs_save::IfccadSession>,
     /// Monotonic committed-edit/undo/redo revision. Background save completion
     /// uses it with scene epochs so an older snapshot never clears newer work.
@@ -1056,6 +1058,8 @@ impl DocumentTab {
             plugin_status: Default::default(),
             recovery_save_as_required: false,
             ifccad_alpha_acknowledged: false,
+            saved_review: None,
+            pending_review: None,
             ifccad_session: None,
             edit_revision: 0,
             document_generation: 0,
@@ -1204,6 +1208,9 @@ impl DocumentTab {
             tile.plan_lock = Default::default();
         }
         self.servers_asked.clear();
+        self.saved_review = None;
+        self.pending_review = None;
+        self.ifccad_alpha_acknowledged = false;
         self.document_generation = self.document_generation.wrapping_add(1);
         self.ifccad_session = ifccad_session;
         self.document_opened_pending = true;
@@ -1230,6 +1237,9 @@ impl DocumentTab {
     /// cleared drawing sees the new generation and drops its result.
     pub(super) fn note_drawing_cleared(&mut self) {
         self.vpmax_state = None;
+        self.saved_review = None;
+        self.pending_review = None;
+        self.ifccad_alpha_acknowledged = false;
         self.document_generation = self.document_generation.wrapping_add(1);
     }
 

@@ -48,6 +48,8 @@ pub mod pick;
 pub mod pipeline;
 pub mod plot_edges;
 pub mod raster_reseed;
+#[cfg(not(target_arch = "wasm32"))]
+mod viewport_rasters;
 pub mod raster_scale;
 pub mod reaper;
 pub mod render_graph;
@@ -1264,7 +1266,7 @@ impl RenderHandles<'_> {
 /// sized by the current annotation scale, so a new scale redraws it.
 fn civil_follows_annotation_scale(entity: &EntityType) -> bool {
     matches!(entity, EntityType::Extended(x)
-        if matches!(&x.data, document::entities::ExtendedEntityData::Arch(data) if data.civil_kind().is_some()))
+        if matches!(&x.data, document::entities::ExtendedEntityData::Civil(data) if data.civil_kind().is_some()))
 }
 
 #[derive(Default)]
@@ -1581,6 +1583,7 @@ pub struct ResidentWireLayout {
     /// First synthesized marker wire. Markers have no entity handle and remain
     /// at the tail while entity runs are inserted/removed before them.
     marker_start: usize,
+    grip_bounds: Vec<[f32; 4]>,
 }
 
 /// One memoized entity tessellation.
@@ -3993,6 +3996,8 @@ pub struct RasterRefresh {
     ole_scale: raster_scale::RasterScale,
     /// The rasters a zoom step asks a worker to draw (`raster_reseed`).
     pending_reseed: Option<raster_reseed::ReseedJob>,
+    #[cfg(not(target_arch = "wasm32"))]
+    viewport_rasters: HashMap<Handle, viewport_rasters::ViewportRasters>,
     /// Rasters `apply_reseed` just took: the bump it makes does not draw them
     /// again.
     fresh_images: HashSet<Handle>,
@@ -4029,6 +4034,8 @@ impl RasterRefresh {
             underlay_scale: raster_scale::RasterScale::default(),
             ole_scale: raster_scale::RasterScale::default(),
             pending_reseed: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            viewport_rasters: HashMap::default(),
             fresh_images: HashSet::default(),
             recut_images: HashSet::default(),
             raster_sources: std::cell::RefCell::new(None),
@@ -5538,7 +5545,9 @@ impl Scene {
         let generation = self.epochs.camera_generation;
         // The model view of a sheet takes the model's bounds: asked only
         // when some underlay will be drawn again for it.
-        let model_rasters = self.has_underlays() || self.has_region_images();
+        #[cfg(not(target_arch = "wasm32"))]
+        self.refresh_viewport_rasters(now);
+        let model_rasters = self.has_underlays() || self.shared_model_images();
         if let Some((wpp, view)) = model_rasters.then(|| self.model_view_scale()).flatten() {
             let layout = self.session.current_layout.clone();
             if self
@@ -5559,7 +5568,8 @@ impl Scene {
                         matches!(e, EntityType::Underlay(u)
                             if !sheets.contains(&u.common.owner_handle))
                             || matches!(e, EntityType::RasterImage(img)
-                                if img.common.owner_handle.is_null() || img.common.owner_handle == model)
+                                if layout == "Model" && (img.common.owner_handle.is_null()
+                                    || img.common.owner_handle == model))
                     });
                 }
                 #[cfg(target_arch = "wasm32")]
@@ -5602,7 +5612,11 @@ impl Scene {
     /// rasters were made for, or out of their sharp region (frames are
     /// requested until they are made again).
     pub fn underlay_resolution_stale(&self) -> bool {
-        let underlays = (self.has_underlays() || self.has_region_images())
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.viewport_rasters_stale() {
+            return true;
+        }
+        let underlays = (self.has_underlays() || self.shared_model_images())
             && self.model_view_scale().is_some_and(|(wpp, view)| {
                 self.raster_refresh.underlay_scale.stale(wpp, view, &self.session.current_layout)
             });
@@ -5612,6 +5626,13 @@ impl Scene {
                     self.raster_refresh.ole_scale
                         .stale(wpp, self.layout_plan_view_rect(), &self.session.current_layout)
                 }))
+    }
+
+    // On desktop, floating viewports sample images independently. The
+    // synchronous web renderer still uses the shared model view.
+    fn shared_model_images(&self) -> bool {
+        (self.session.current_layout == "Model" || cfg!(target_arch = "wasm32"))
+            && self.has_region_images()
     }
 
     /// The scale the model is seen at now (model units per physical pixel) and
@@ -8214,6 +8235,8 @@ impl Scene {
     }
 }
 
+mod grip_snap;
+pub use grip_snap::GripSnapCache;
 mod resident_wires;
 pub use resident_wires::IDLE_CPU_VIEW_BUDGET;
 
@@ -9265,6 +9288,15 @@ impl Scene {
     }
 
     pub fn images_arc(&self) -> Arc<Vec<ImageModel>> {
+        let images = self.base_images_arc();
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.session.current_layout == "Model" {
+            return self.viewport_display(Handle::NULL, images);
+        }
+        images
+    }
+
+    fn base_images_arc(&self) -> Arc<Vec<ImageModel>> {
         let target_block = self.content_render_block_handle();
         {
             let reuse = {
@@ -9323,13 +9355,26 @@ impl Scene {
     /// reasons are evicted so the next gather rebuilds them. The sheet of a
     /// layout keeps a list of its own pictures, patched the same way.
     pub fn patch_image_caches(&self, prev_epoch: u64, handles: &[Handle]) {
+        self.patch_image_lists(prev_epoch, handles, |_, _| {});
+    }
+
+    fn patch_image_lists(
+        &self,
+        prev_epoch: u64,
+        handles: &[Handle],
+        mut on_patch: impl FnMut(*const Vec<ImageModel>, &Arc<Vec<ImageModel>>),
+    ) {
         if handles.is_empty() {
             return;
         }
         let perf = crate::perf::enabled();
         let started = perf.then(iced::time::Instant::now);
-        let a = self.patch_image_cache_entries(&self.caches.image_cache, prev_epoch, handles);
-        let b = self.patch_image_cache_entries(&self.caches.frozen_image_cache, prev_epoch, handles);
+        let a = self.patch_image_cache_entries(
+            &self.caches.image_cache, prev_epoch, handles, &mut on_patch,
+        );
+        let b = self.patch_image_cache_entries(
+            &self.caches.frozen_image_cache, prev_epoch, handles, &mut on_patch,
+        );
         let c = self.patch_paper_sheet_images(prev_epoch, handles);
         let counts = (a.0 + b.0 + c.0, a.1 + b.1 + c.1, a.2 + b.2 + c.2);
         if perf {
@@ -9349,6 +9394,7 @@ impl Scene {
         cache: &RefCell<HashMap<K, (u64, Arc<Vec<ImageModel>>)>>,
         prev_epoch: u64,
         handles: &[Handle],
+        on_patch: &mut impl FnMut(*const Vec<ImageModel>, &Arc<Vec<ImageModel>>),
     ) -> (usize, usize, usize) {
         let epoch = self.epochs.geometry_epoch;
         let mut seen = 0usize;
@@ -9364,7 +9410,9 @@ impl Scene {
                 stale += 1;
                 return false;
             }
+            let previous = Arc::as_ptr(arc);
             if self.splice_fresh_images(arc, handles) {
+                on_patch(previous, arc);
                 *entry_epoch = epoch;
                 patched += 1;
             }
@@ -9427,7 +9475,10 @@ impl Scene {
     /// has for them now, and drops those whose raster did not come back.
     /// Returns whether the list held any.
     fn splice_fresh_images(&self, list: &mut Arc<Vec<ImageModel>>, handles: &[Handle]) -> bool {
-        let mut touched = false;
+        // Even a no-op make_mut would break a viewport's weak source link.
+        if !list.iter().any(|m| m.entity.is_some_and(|h| handles.contains(&h))) {
+            return false;
+        }
         Arc::make_mut(list).retain_mut(|model| {
             let Some(entity) = model.entity else {
                 return true;
@@ -9457,18 +9508,16 @@ impl Scene {
                             (vertex.pos, vertex.pos_low) = split_f64(point);
                         }
                     }
-                    touched = true;
                     true
                 }
                 None => {
                     // The raster did not come back; the cached list drops
                     // the entry the rebuild would not gather either.
-                    touched = true;
                     false
                 }
             }
         });
-        touched
+        true
     }
 
     /// Image / OLE-frame models owned by `target_block`, optionally dropping
@@ -11192,6 +11241,17 @@ impl Scene {
         if viewport.is_null() && frozen.is_empty() {
             return self.images_arc();
         }
+        let images = self.base_images_for_viewport(viewport, frozen);
+        #[cfg(not(target_arch = "wasm32"))]
+        let images = self.viewport_display(viewport, images);
+        images
+    }
+
+    fn base_images_for_viewport(
+        &self,
+        viewport: Handle,
+        frozen: &HashSet<Handle>,
+    ) -> Arc<Vec<ImageModel>> {
         let target_block = self.content_render_block_handle();
         let scale = self.viewport_scale_handle(viewport).filter(|_| self.solids_follow_scale());
         let all_visible = self.annotation_all_visible();
@@ -12997,7 +13057,14 @@ impl Scene {
             InteractionCandidates::pending(wires)
         } else {
             match near {
-                Some(aabb) => InteractionCandidates::all_near(wires, aabb),
+                Some(aabb) => {
+                    let sets = self.tessellation.resident_wire_sets.borrow();
+                    let bounds = sets.values()
+                        .find(|set| Arc::ptr_eq(&set.wires, &wires))
+                        .and_then(|set| set.layout.as_ref())
+                        .map_or(&[][..], |layout| layout.grip_bounds.as_slice());
+                    InteractionCandidates::near_with_slot_bounds(wires, aabb, bounds)
+                }
                 None => InteractionCandidates::all(wires),
             }
         }
@@ -15478,10 +15545,15 @@ impl Scene {
         let paper = self.viewport_lt_for(anno_scale_override);
         let paper = paper.as_ref();
         let t_blk = perf.then(iced::time::Instant::now);
-        let blk_cache =
-            self.block_cache_arc_for(annotation_scale_handle, all_visible, style_viewport);
+        // A first paper-space grip can be the first query at this sheet's
+        // scale. Match the patch path: a sheet with only linework and
+        // viewport borders does not need the model's block definitions.
+        let needs_blocks = is_model_block || visible.iter().any(|e| entity_uses_block_cache(e));
+        let blk_cache = needs_blocks.then(|| {
+            self.block_cache_arc_for(annotation_scale_handle, all_visible, style_viewport)
+        });
         let blk_ms = crate::perf::elapsed_ms(t_blk);
-        let blk_ref: &cache::block_cache::BlockCache = &blk_cache;
+        let blk_ref = blk_cache.as_deref();
         if let Some(points) = points {
             let tessellate = |e: &EntityType| {
                 tessellate_entity_in(
@@ -15492,7 +15564,7 @@ impl Scene {
                     anno,
                     annotation_scale_handle,
                     e,
-                    Some(blk_ref),
+                    blk_ref,
                     None,
                     None,
                     paper,
@@ -15691,7 +15763,7 @@ impl Scene {
                                 anno,
                                 annotation_scale_handle,
                                 e,
-                                Some(blk_ref),
+                                blk_ref,
                                 view_aabb,
                                 wpp,
                                 paper,
@@ -15755,7 +15827,7 @@ impl Scene {
                             anno,
                             annotation_scale_handle,
                             e,
-                            Some(blk_ref),
+                            blk_ref,
                             view_aabb,
                             wpp,
                             paper,
@@ -15799,7 +15871,7 @@ impl Scene {
                         anno,
                         annotation_scale_handle,
                         e,
-                        Some(blk_ref),
+                        blk_ref,
                         view_aabb,
                         wpp,
                         paper,
@@ -15840,7 +15912,7 @@ impl Scene {
                         anno,
                         annotation_scale_handle,
                         &entity,
-                        Some(blk_ref),
+                        blk_ref,
                         view_aabb,
                         wpp,
                         paper,

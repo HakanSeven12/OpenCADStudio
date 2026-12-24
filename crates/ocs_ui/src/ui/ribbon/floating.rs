@@ -72,7 +72,13 @@ impl Ribbon {
                 let module_id = self.modules[index].id();
                 Floater {
                     at: Point::new(panel.x, panel.y),
-                    panel: self.floating_panel(module_id, group, panel, ts),
+                    // A right click on the panel (off its tools) offers
+                    // the toolbars.
+                    panel: super::ribbon_menu::RightPress::for_target(
+                        super::ribbon_menu::MenuTarget::Toolbars(None),
+                        self.floating_panel(module_id, group, panel, ts),
+                    )
+                    .into(),
                     tab: self.float_tab(panel),
                 }
             })
@@ -618,6 +624,7 @@ impl Ribbon {
             FloatMsg::Return(_) if self.closed => false,
             FloatMsg::Return(key) => self.dock_floating(&key),
             FloatMsg::Undock(key) => self.float_docked(&key),
+            FloatMsg::DockDrop { key, at } => self.drop_docked(&key, at),
             FloatMsg::ToggleOrientation(key) => {
                 self.float_ui.strip_hover = None;
                 self.float_ui.tab_hover = None;
@@ -987,6 +994,8 @@ pub enum FloatMsg {
     Return(String),
     /// A click on a docked toolbar's grip: it floats again.
     Undock(String),
+    /// A docked toolbar's grip dragged and let go at this window point.
+    DockDrop { key: String, at: Point },
     /// The pointer entered or left the panel's title strip (or footer).
     StripHover { key: String, over: bool },
     /// The pointer entered or left the tab above the panel's corner.

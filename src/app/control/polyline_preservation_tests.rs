@@ -201,14 +201,15 @@ fn ifccad_polyline_supplement_host_grip_history_and_preserving_save() {
         .unwrap()
         .check_destination(&app.tabs[i].scene.session.document, "dwg")
         .is_err());
-    let history_before = app.command_line.history.len();
+    app.prefs.save_file_path = dir.join("recovery").to_string_lossy().into_owned();
+    let copy = app.autosave_target(i);
     let autosave = app.on_autosave();
     app.drive_headless_task(autosave).unwrap();
     assert!(app.file_jobs.active_save_jobs.is_empty());
-    assert_eq!(
-        app.command_line.history.len(),
-        history_before,
-        "blocked autosave must be skipped without a failed-save notice"
+    let recovered = load_ifccad_cbor_bytes(&std::fs::read(&copy).unwrap(), Default::default()).unwrap();
+    assert!(
+        recovered.document().preservation.as_ref().unwrap().records.contains(&original_b),
+        "the recovery copy keeps what a DWG could not"
     );
     app.prepare_native_save(i);
     let task = app.queue_native_save(
@@ -264,5 +265,6 @@ fn ifccad_polyline_supplement_host_grip_history_and_preserving_save() {
     }
     let _ = std::fs::remove_file(output.with_extension("bak"));
     std::fs::remove_file(blocker).unwrap();
+    std::fs::remove_dir(dir.join("recovery")).unwrap();
     std::fs::remove_dir(&dir).unwrap();
 }

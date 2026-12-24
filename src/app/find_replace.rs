@@ -22,7 +22,7 @@ impl OpenCADStudio {
         state.scope = FindScope::Drawing;
         state.selection.clear();
         self.reset_find_search();
-        self.dialogs.find_replace.undo_pushed = false;
+        self.dialogs.find_replace.last_step = None;
         self.active_modal = Some(super::ModalKind::FindReplace);
         self.modal_frame.modal_offset = iced::Vector::ZERO;
         self.modal_frame.modal_resize = iced::Vector::ZERO;
@@ -98,8 +98,16 @@ impl OpenCADStudio {
                 self.reset_find_search();
             }
             FindMsg::Find => return self.find_replace_find(),
-            FindMsg::Replace => return self.find_replace_one(),
-            FindMsg::ReplaceAll => return self.find_replace_all(),
+            FindMsg::Replace => {
+                let task = self.find_replace_one();
+                self.close_find_step();
+                return task;
+            }
+            FindMsg::ReplaceAll => {
+                let task = self.find_replace_all();
+                self.close_find_step();
+                return task;
+            }
             FindMsg::Done => {
                 self.clear_find_highlight();
                 self.active_modal = None;
@@ -169,7 +177,11 @@ impl OpenCADStudio {
                 return self.find_select_results(all);
             }
             FindMsg::Dismiss => self.dialogs.find_replace.notice = None,
-            FindMsg::Answer(answer) => return self.find_answer(answer),
+            FindMsg::Answer(answer) => {
+                let task = self.find_answer(answer);
+                self.close_find_step();
+                return task;
+            }
             FindMsg::Open => return self.open_find_replace(),
         }
         Task::none()
@@ -612,12 +624,28 @@ impl OpenCADStudio {
         Task::none()
     }
 
-    /// The window is one undo step.
+    /// Opens the undo step of a click on Replace, Replace All or an answer.
     fn ensure_find_undo(&mut self, i: usize) {
-        if !self.dialogs.find_replace.undo_pushed {
+        if self.tabs[i].history.pending.is_none() {
             self.push_undo_snapshot(i, "FIND");
-            self.dialogs.find_replace.undo_pushed = true;
         }
+    }
+
+    /// Closes it. The window is one undo step, so it joins that of the click
+    /// before, unless something else was done in between.
+    fn close_find_step(&mut self) {
+        let i = self.active_tab;
+        let step = |tab: &super::DocumentTab| (tab.id, tab.edit_revision);
+        let before = step(&self.tabs[i]);
+        self.finish_pending_history(i);
+        let after = step(&self.tabs[i]);
+        if after == before {
+            return;
+        }
+        if self.dialogs.find_replace.last_step == Some(before) {
+            self.tabs[i].history.join_entry_below();
+        }
+        self.dialogs.find_replace.last_step = Some(after);
     }
 
     fn after_find_changes(&mut self) {
@@ -705,13 +733,17 @@ impl OpenCADStudio {
         if edits.is_empty() {
             return;
         }
+        let mut before = Vec::new();
         for (handle, replaced) in edits {
+            before.push((handle, source.get_entity_arc(handle)));
             match source.get_entity_mut(handle) {
                 Some(EntityType::Text(t)) => t.value = replaced,
                 Some(EntityType::MText(t)) => t.value = replaced,
                 _ => {}
             }
         }
+        let edited = before.iter().map(|(handle, before)| (*handle, before.as_deref()));
+        crate::entities::text_start::follow_edits(&mut source, edited);
         if crate::io::save(&source, &path).is_ok() {
             let insert_keys: rustc_hash::FxHashSet<Handle> = self.tabs[i]
                 .scene

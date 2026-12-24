@@ -378,12 +378,9 @@ impl CadCommand for RotateCommand {
                 (*center, angle, angle)
             }
             Step::RefSecond { first, .. } => {
-                return vec![WireModel::solid(
+                return vec![WireModel::solid_f64(
                     "rubber_band".into(),
-                    vec![
-                        [first.x as f32, first.y as f32, first.z as f32],
-                        [pt.x as f32, pt.y as f32, pt.z as f32],
-                    ],
+                    vec![first.to_array(), pt.to_array()],
                     WireModel::CYAN,
                     false,
                 )];
@@ -399,9 +396,7 @@ impl CadCommand for RotateCommand {
         let mut previews: Vec<_> = self
             .wire_models
             .iter()
-            .map(|w| {
-                w.rotated_about_axis(center, self.plane.z, angle_rad)
-            })
+            .map(|w| w.rotated_about_axis(center, self.plane.z, angle_rad))
             .collect();
         let radius = self.plane.vector_to_local(pt - center).truncate().length();
         previews.extend(self.angle_guide(center, radius, guide_angle));
@@ -528,6 +523,45 @@ impl crate::command::DynamicInput for RotateCommand {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preview_keeps_the_rotation_center_at_survey_coordinates() {
+        let center = DVec3::new(6_517_636.9466, 6_568_363.2197, 0.0);
+        let wire = WireModel::solid_f64(
+            "line".into(),
+            vec![center.to_array(), (center + DVec3::X * 0.8).to_array()],
+            WireModel::WHITE,
+            false,
+        );
+        let mut cmd = RotateCommand::new(vec![Handle::new(1)], vec![wire]);
+        cmd.on_point(center);
+        for side in [-1.0, 1.0] {
+            let cursor = center + DVec3::new(0.16, side * 0.12, 0.0);
+            let preview = cmd.on_preview_wires(cursor);
+            let expected = center + DVec3::new(0.64, side * 0.48, 0.0);
+            assert!(preview[0].point_world(0, 1.0).distance(center) < 1e-7);
+            assert!(preview[0].point_world(1, 1.0).distance(expected) < 1e-7);
+            let arc = preview.iter().find(|w| w.name == "rotate_angle").unwrap();
+            let end = arc.point_world(arc.points.len() - 1, 1.0);
+            assert!(end.distance(cursor) < 1e-7);
+        }
+    }
+
+    #[test]
+    fn short_rotation_reference_keeps_both_picks_at_survey_coordinates() {
+        let first = DVec3::new(6_517_636.1566, 6_568_363.8997, 0.0);
+        let mut cmd = RotateCommand::new(vec![], vec![]);
+        cmd.on_point(first + DVec3::X);
+        cmd.on_text_input("R");
+        cmd.on_point(first);
+        for side in [-1.0, 1.0] {
+            let cursor = first + DVec3::new(0.16, 0.12, 0.0) * side;
+            let preview = cmd.on_preview_wires(cursor);
+            assert_eq!(preview.len(), 1);
+            assert!(preview[0].point_world(0, 1.0).distance(first) < 1e-7);
+            assert!(preview[0].point_world(1, 1.0).distance(cursor) < 1e-7);
+        }
+    }
 
     #[test]
     fn angle_label_uses_the_working_plane_arc_midpoint() {

@@ -100,7 +100,7 @@ fn levels(app: &OpenCADStudio, h: Handle) -> Vec<f64> {
             let doc = &app.tabs[app.active_tab].scene.session.document;
             let number = match doc.get_entity(h) {
                 Some(EntityType::Extended(x)) => match &x.data {
-                    document::entities::ExtendedEntityData::Arch(a) => a.cogo_point_number(),
+                    document::entities::ExtendedEntityData::Civil(a) => a.cogo_point_number(),
                     _ => None,
                 },
                 _ => None,

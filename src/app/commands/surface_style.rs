@@ -20,10 +20,10 @@ fn refusal(e: document::error::DxfError) -> String {
     }
 }
 
-fn surface_record(doc: &document::Document, h: Handle) -> Option<&document::classes::arch::ArchEntityData> {
+fn surface_record(doc: &document::Document, h: Handle) -> Option<&document::classes::ToolsetEntity> {
     match doc.get_entity(h)? {
         EntityType::Extended(x) => match &x.data {
-            document::entities::ExtendedEntityData::Arch(a) => Some(a),
+            document::entities::ExtendedEntityData::Civil(a) => Some(a),
             _ => None,
         },
         _ => None,

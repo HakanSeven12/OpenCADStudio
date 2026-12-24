@@ -1,13 +1,13 @@
 //! Read-only civil query ops: station-offset points on alignments and TIN
 //! surface statistics.
 //!
-//! Both ops answer from the already-decoded civil records (`ArchEntityData`)
+//! Both ops answer from the already-decoded civil records (`ToolsetEntity`)
 //! without touching the document: a station-offset read solves the alignment's
 //! stored design elements into a point the way Civil 3D's `GetPointAtStation`
 //! does, and a surface read tallies the triangulation the record keeps. No op
 //! here writes, selects, or rebuilds anything.
 
-use document::classes::arch::ArchEntityData;
+use document::classes::ToolsetEntity;
 use document::classes::civil::{AlignmentPiece, StationEquation, TinSurface};
 use document::entities::{EntityType, ExtendedEntityData};
 use document::types::Vector2;
@@ -44,11 +44,11 @@ fn arch_named<'a>(
     document: &'a document::Document,
     handle: Handle,
     dxf_name: &str,
-) -> Option<&'a ArchEntityData> {
+) -> Option<&'a ToolsetEntity> {
     let EntityType::Extended(entity) = document.get_entity(handle)? else {
         return None;
     };
-    let ExtendedEntityData::Arch(data) = &entity.data else {
+    let ExtendedEntityData::Civil(data) = &entity.data else {
         return None;
     };
     (data.dxf_name == dxf_name).then_some(data)

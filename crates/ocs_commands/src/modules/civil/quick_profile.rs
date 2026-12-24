@@ -134,10 +134,10 @@ pub fn parse_picked(rest: &str) -> Option<Picked> {
     }
 }
 
-fn arch(e: &EntityType) -> Option<&document::classes::arch::ArchEntityData> {
+fn arch(e: &EntityType) -> Option<&document::classes::ToolsetEntity> {
     match e {
         EntityType::Extended(x) => match &x.data {
-            ExtendedEntityData::Arch(a) => Some(a),
+            ExtendedEntityData::Civil(a) => Some(a),
             _ => None,
         },
         _ => None,
@@ -149,7 +149,7 @@ fn arch(e: &EntityType) -> Option<&document::classes::arch::ArchEntityData> {
 fn feature_line_points(doc: &document::Document, e: &EntityType) -> Option<Vec<[f64; 3]>> {
     let a = arch(e)?;
     let container = a.feature_line_container()?;
-    let document::objects::ObjectType::Arch(o) = doc.objects.get(&Handle::new(container))? else { return None };
+    let document::objects::ObjectType::Civil(o) = doc.objects.get(&Handle::new(container))? else { return None };
     // A siteless line's own container lists no members.
     let members = o.site_members();
     let index = members.iter().position(|h| *h == e.common().handle.value()).or_else(|| members.is_empty().then_some(0))?;

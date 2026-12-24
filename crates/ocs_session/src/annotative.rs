@@ -433,8 +433,8 @@ pub fn reset_annotation_context_positions(
         .unwrap_or_default();
 
     let mut changed = false;
-    for handle in targets {
-        let Some(ObjectType::ObjectContextData(context)) = doc.objects.get_mut(&handle) else {
+    for handle in &targets {
+        let Some(ObjectType::ObjectContextData(context)) = doc.objects.get_mut(handle) else {
             continue;
         };
         if context.kind != source_kind {
@@ -442,6 +442,7 @@ pub fn reset_annotation_context_positions(
             changed = true;
         }
     }
+    crate::entities::text_start::start_copies(doc, entity, Some(source_handle), &targets);
     changed
 }
 

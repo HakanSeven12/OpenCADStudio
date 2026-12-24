@@ -47,10 +47,10 @@ pub const SAME_PLACE: f64 = 0.001;
 /// storing a start chainage with equations) is read as the start chainage.
 const START_EQUATION_WITHIN: f64 = 0.001 + 1e-9;
 
-fn arch(e: &EntityType) -> Option<&document::classes::arch::ArchEntityData> {
+fn arch(e: &EntityType) -> Option<&document::classes::ToolsetEntity> {
     match e {
         EntityType::Extended(x) => match &x.data {
-            ExtendedEntityData::Arch(a) => Some(a),
+            ExtendedEntityData::Civil(a) => Some(a),
             _ => None,
         },
         _ => None,
@@ -120,7 +120,7 @@ struct Listed {
     offset: bool,
 }
 
-fn listed(data: &document::classes::arch::ArchEntityData) -> Listed {
+fn listed(data: &document::classes::ToolsetEntity) -> Listed {
     let elements = data.alignment_elements().unwrap_or_default();
     // In the order of the alignment, by their links; as stored when the
     // links do not make one chain.
@@ -699,7 +699,7 @@ fn spiral_length(parts: &AlignmentParts, i: usize) -> f64 {
 }
 
 /// The layout (design) profile records of the alignment `handle`.
-fn layout_records(document: &document::Document, handle: u64) -> impl Iterator<Item = &document::classes::arch::ArchEntityData> {
+fn layout_records(document: &document::Document, handle: u64) -> impl Iterator<Item = &document::classes::ToolsetEntity> {
     document.entities().filter_map(arch).filter(move |a| {
         a.dxf_name == "AECC_PROFILE" && a.decode().handles.contains(&handle) && a.profile_header().map(|h| h.form()) == Some(ProfileForm::Design) && a.profile_pvis().len() >= 2
     })

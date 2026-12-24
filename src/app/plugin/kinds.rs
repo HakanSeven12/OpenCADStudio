@@ -71,11 +71,11 @@ pub(crate) struct CivilParam {
 /// object of the kind and a pick's point, answered with the element's
 /// zero-based slot — the position in the element collection the bounded
 /// reads serve — or none where the kind names no element under the point.
-pub type ElementAtPoint = fn(&document::classes::arch::ArchEntityData, [f64; 3]) -> Option<u32>;
+pub type ElementAtPoint = fn(&document::classes::ToolsetEntity, [f64; 3]) -> Option<u32>;
 
 /// The resolver a kind carries when it names no element: the kind's record
 /// keeps no element collection a pick can point into.
-fn no_element_at_point(_: &document::classes::arch::ArchEntityData, _: [f64; 3]) -> Option<u32> {
+fn no_element_at_point(_: &document::classes::ToolsetEntity, _: [f64; 3]) -> Option<u32> {
     None
 }
 
@@ -112,15 +112,15 @@ pub(crate) struct CivilKind {
 }
 
 /// The record of every entity-backed civil kind: the entity's common part
-/// and its arch record, at the paths an entity record serializes them.
+/// and its toolset record, at the paths an entity record serializes them.
 const ENTITY_RECORD_ROOTS: &[(&str, &str)] = &[
     ("/common", "EntityCommon"),
-    ("/data/Arch", "ArchEntityData"),
+    ("/data/Civil", "ToolsetEntity"),
 ];
 
-/// The record of the point group: an arch object under the drawing's
+/// The record of the point group: a toolset object under the drawing's
 /// objects.
-const OBJECT_RECORD_ROOTS: &[(&str, &str)] = &[("", "ArchObject")];
+const OBJECT_RECORD_ROOTS: &[(&str, &str)] = &[("", "ToolsetObject")];
 
 /// The five civil kinds of the first version, in catalog order.
 pub(crate) static KINDS: &[CivilKind] = &[
@@ -468,7 +468,7 @@ const MAX_TRIANGLES_EXAMINED: usize = 100_000;
 /// is its position in the `/civil/elements` list the reads serve, so a
 /// plugin can index the collection it already read.
 fn alignment_element_at_point(
-    data: &document::classes::arch::ArchEntityData,
+    data: &document::classes::ToolsetEntity,
     pt: [f64; 3],
 ) -> Option<u32> {
     use document::classes::civil as c3d;
@@ -515,7 +515,7 @@ fn alignment_element_at_point(
 /// itself, so the first hit is the one the cursor is on). The scan is capped:
 /// a pick over a larger triangulation answers without an element.
 fn surface_triangle_at_point(
-    data: &document::classes::arch::ArchEntityData,
+    data: &document::classes::ToolsetEntity,
     pt: [f64; 3],
 ) -> Option<u32> {
     let surface = data.tin_surface().or_else(|| data.tin_snapshot())?;
@@ -1229,7 +1229,7 @@ mod tests {
         };
         assert_eq!(field("/common/handle")["writable"], false);
         assert_eq!(field("/common/owner_handle")["writable"], false);
-        assert_eq!(field("/data/Arch/dxf_name")["writable"], true);
+        assert_eq!(field("/data/Civil/dxf_name")["writable"], true);
         assert_eq!(catalog["record"]["collection"], "entities");
         assert_eq!(catalog["record"]["root_type"], "EntityType");
         let group = catalog_core(find_kind("point_group").unwrap());

@@ -52,7 +52,7 @@ fn traverse_point_label_style(doc: &mut document::Document) -> Option<Handle> {
     const NAME: &str = "Point#-Elevation-Description";
     let metric = metric(doc);
     let named = doc.objects.values().find_map(|o| match o {
-        document::objects::ObjectType::Arch(a) if a.dxf_name == "AECC_LABEL_COLLECTOR_STYLE" && a.decode().strings.first().is_some_and(|s| s == NAME) => Some(a.handle),
+        document::objects::ObjectType::Civil(a) if a.dxf_name == "AECC_LABEL_COLLECTOR_STYLE" && a.decode().strings.first().is_some_and(|s| s == NAME) => Some(a.handle),
         _ => None,
     });
     if named.is_some() {

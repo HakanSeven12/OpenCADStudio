@@ -113,6 +113,11 @@ pub fn compact_button(t: &ToolDef, tip: tooltip::Position) -> Element<'static, M
     sized_button(t, false, 28.0, 18.0, tip)
 }
 
+/// A docked toolbar's button when it shows small buttons.
+pub fn small_button(t: &ToolDef, tip: tooltip::Position) -> Element<'static, Message> {
+    sized_button(t, false, 22.0, 16.0, tip)
+}
+
 fn sized_button(
     t: &ToolDef,
     on: bool,

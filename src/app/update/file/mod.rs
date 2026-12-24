@@ -205,6 +205,7 @@ use crate::output::pdf_export::{PdfPageInput, PlotContent};
 mod settings;
 mod open;
 mod save;
+mod save_preview;
 mod autosave;
 pub(in crate::app) mod plot;
 

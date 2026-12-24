@@ -22,7 +22,7 @@ fn run(app: &mut OpenCADStudio, line: &str) {
 fn ranges_of(app: &OpenCADStudio, h: Handle) -> Vec<c3d::TinElevationRange> {
     match app.tabs[app.active_tab].scene.session.document.get_entity(h) {
         Some(EntityType::Extended(x)) => match &x.data {
-            document::entities::ExtendedEntityData::Arch(a) => a.tin_elevation_ranges().unwrap_or_default(),
+            document::entities::ExtendedEntityData::Civil(a) => a.tin_elevation_ranges().unwrap_or_default(),
             _ => panic!("not civil"),
         },
         _ => panic!("no surface"),
@@ -147,7 +147,7 @@ fn an_edge_of_given_triangles_is_swapped() {
     let (mut app, top) = app();
     let diagonal = |app: &OpenCADStudio, a: (f64, f64), b: (f64, f64)| {
         let Some(EntityType::Extended(x)) = app.tabs[app.active_tab].scene.session.document.get_entity(top) else { panic!("no surface") };
-        let document::entities::ExtendedEntityData::Arch(arch) = &x.data else { panic!("not civil") };
+        let document::entities::ExtendedEntityData::Civil(arch) = &x.data else { panic!("not civil") };
         let at = |p: (f64, f64)| Vector3::new(500_000.0 + p.0, 6_900_000.0 + p.1, 10.0 + 0.1 * p.0);
         arch.tin_surface().unwrap().visible_triangles().any(|t| t.contains(&at(a)) && t.contains(&at(b)))
     };

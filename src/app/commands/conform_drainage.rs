@@ -72,7 +72,7 @@ fn pipe_layers(doc: &document::Document) -> Vec<(String, usize)> {
 /// The COGO point number `e` draws, if it is a COGO point.
 fn cogo_number(e: &EntityType) -> Option<u32> {
     let EntityType::Extended(x) = e else { return None };
-    let document::entities::ExtendedEntityData::Arch(a) = &x.data else { return None };
+    let document::entities::ExtendedEntityData::Civil(a) = &x.data else { return None };
     a.cogo_point_number()
 }
 

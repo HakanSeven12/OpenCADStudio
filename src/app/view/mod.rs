@@ -5316,7 +5316,9 @@ impl OpenCADStudio {
         } else {
             Subscription::none()
         };
-        let snap_dwell = if self
+        let snap_dwell = if self.grip_otrack_deadline().is_some() {
+            every(std::time::Duration::from_millis(50)).map(|_| Message::Snap(SnapMsg::DwellTick))
+        } else if self
             .snap_ui.snap_dwell
             .as_ref()
             .is_some_and(|dwell| !dwell.snap_resolved || dwell.preview_dirty)
@@ -8017,8 +8019,14 @@ impl OpenCADStudio {
                     | crate::scene::pick::grip::GripEditMode::MoveParallel
             )
         });
+        // A plugin's custom grip shows the same distance/angle fields
+        // (`dyn_boxes_shown`), so its digits must stay in them too.
+        #[cfg(not(target_arch = "wasm32"))]
+        let plugin_grip_active = tab.active_plugin_grip.is_some();
+        #[cfg(target_arch = "wasm32")]
+        let plugin_grip_active = false;
         (self.prefs.dyn_input
-            && (tab.active_cmd.is_some() || tab.active_grip.is_some())
+            && (tab.active_cmd.is_some() || tab.active_grip.is_some() || plugin_grip_active)
             && !tab.dyn_fields.is_empty()
             && !interactive_value_grip
             && !self.command_line.claimed)

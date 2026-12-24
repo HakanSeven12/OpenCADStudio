@@ -37,6 +37,8 @@ const MARK_GAP: f32 = km::MENU_PAD_X;
 pub enum Submenu {
     Tabs,
     Panels,
+    /// The panels of this tab, to show or hide as toolbars.
+    ToolbarTab(&'static str),
 }
 
 /// What was right-clicked, which decides what the menu offers.
@@ -51,6 +53,8 @@ pub enum MenuTarget {
     Tool(QatItem),
     /// The Quick Access item at this index.
     Qat(usize),
+    /// A docked toolbar band (its edge) or a floating toolbar (`None`).
+    Toolbars(Option<super::layout::ToolbarEdge>),
 }
 
 #[derive(Clone, Debug)]
@@ -90,6 +94,15 @@ pub enum RibbonMenuMsg {
     QatHide(bool),
     /// Put this command on the My Tools tab, or take it off.
     MyToolsToggle(String),
+    /// Show panel `title` of tab `module` as a toolbar (docked at `edge`, or
+    /// floating), or put it back in the ribbon.
+    ToggleToolbar {
+        module: &'static str,
+        title: &'static str,
+        edge: Option<super::layout::ToolbarEdge>,
+    },
+    /// Docked toolbars with small buttons (`true`) or large ones.
+    SetSmallToolbarButtons(bool),
 }
 
 #[derive(Clone, Debug)]
@@ -185,6 +198,25 @@ impl Ribbon {
             RibbonMenuMsg::MyToolsToggle(command) => {
                 self.menu = None;
                 self.my_tools_toggle(&command);
+                true
+            }
+            RibbonMenuMsg::ToggleToolbar { module, title, edge } => {
+                self.menu = None;
+                let shown = self
+                    .toolbars()
+                    .into_iter()
+                    .any(|(m, t, shown)| m == module && t == title && shown);
+                // New floating toolbars line up from the drawing's corner.
+                let origin = crate::ui::wrap_bar::recent_bounds(super::docked::VIEWPORT_BOUNDS_ID)
+                    .map_or(Point::new(60.0, 120.0), |b| Point::new(b.x + 8.0, b.y + 8.0));
+                match edge {
+                    Some(edge) if !shown => self.dock_toolbar(module, title, edge),
+                    _ => self.show_toolbar(module, title, !shown, origin),
+                }
+            }
+            RibbonMenuMsg::SetSmallToolbarButtons(small) => {
+                self.menu = None;
+                self.layout.small_toolbar_buttons = small;
                 true
             }
             RibbonMenuMsg::Close => {
@@ -298,6 +330,22 @@ impl Ribbon {
                     reason: None,
                     action: RibbonMenuMsg::TogglePanel(extras::panel_key(id, group.title)),
                 }
+            })
+            .collect()
+    }
+
+    /// The panels of tab `module`, each with whether it shows as a toolbar;
+    /// ticking one docks it at `edge` (or floats it).
+    fn toolbar_rows(&self, module: &'static str, edge: Option<super::layout::ToolbarEdge>) -> Vec<Row> {
+        self.toolbars()
+            .into_iter()
+            .filter(|(m, _, _)| *m == module)
+            .map(|(module, title, shown)| Row {
+                label: crate::t!(title).into_owned(),
+                checked: shown,
+                enabled: true,
+                reason: None,
+                action: RibbonMenuMsg::ToggleToolbar { module, title, edge },
             })
             .collect()
     }
@@ -440,6 +488,42 @@ impl Ribbon {
 
         let rows: Vec<Option<(Row, Option<Submenu>)>> = match &menu.target {
             MenuTarget::Ribbon => ribbon_rows,
+            // Every tab opens its panels; then the button size, the menu
+            // bar and the ribbon.
+            MenuTarget::Toolbars(_) => {
+                let mut rows: Vec<Option<(Row, Option<Submenu>)>> = self
+                    .toolbar_tabs()
+                    .into_iter()
+                    .map(|(id, title)| {
+                        Some((
+                            Row {
+                                label: title,
+                                checked: false,
+                                enabled: true,
+                                reason: None,
+                                action: RibbonMenuMsg::Hover(Some(Submenu::ToolbarTab(id))),
+                            },
+                            Some(Submenu::ToolbarTab(id)),
+                        ))
+                    })
+                    .collect();
+                let small = self.layout.small_toolbar_buttons;
+                rows.push(None);
+                rows.push(Some((
+                    Row {
+                        label: crate::tr!("ribbon-menu", "large-toolbar-buttons"),
+                        checked: !small,
+                        enabled: true,
+                        reason: None,
+                        action: RibbonMenuMsg::SetSmallToolbarButtons(!small),
+                    },
+                    None,
+                )));
+                rows.push(None);
+                let len = ribbon_rows.len();
+                rows.extend(ribbon_rows.into_iter().skip(len.saturating_sub(2)));
+                rows
+            }
             MenuTarget::TabRow => {
                 let mut rows = ribbon_rows;
                 rows.push(None);
@@ -612,6 +696,13 @@ impl Ribbon {
             let rows = match list {
                 Submenu::Tabs => self.tab_rows(),
                 Submenu::Panels => self.panel_rows(),
+                Submenu::ToolbarTab(module) => {
+                    let edge = match menu.target {
+                        MenuTarget::Toolbars(edge) => edge,
+                        _ => None,
+                    };
+                    self.toolbar_rows(module, edge)
+                }
             };
             let width = fit_width(rows.iter().map(|row| row.label.as_str()));
             let height = list_height(rows.iter().map(|_| true));

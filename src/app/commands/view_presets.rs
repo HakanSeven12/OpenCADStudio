@@ -219,26 +219,7 @@ impl OpenCADStudio {
                 let before = self.tabs[i].scene.active_gaze_dir();
                 self.tabs[i].scene.restore_named_view(&view);
                 self.apply_view_render_mode(i, &view);
-                if view.ucs_associated && self.tabs[i].active_block_edit.is_none() {
-                    let world = view.ucs_x_axis == Vector3::new(1.0, 0.0, 0.0)
-                        && view.ucs_y_axis == Vector3::new(0.0, 1.0, 0.0)
-                        && view.ucs_origin == Vector3::ZERO;
-                    self.tabs[i].active_ucs = (!world).then(|| {
-                        let name = view_cmd::PRESETS
-                            .iter()
-                            .filter_map(|preset| view_cmd::orthographic_ucs(preset))
-                            .find(|(_, _, _, ortho)| *ortho == view.ucs_ortho_type)
-                            .map_or("*ACTIVE*", |(name, ..)| name);
-                        let mut ucs = document::tables::Ucs::new(name);
-                        ucs.origin = view.ucs_origin;
-                        ucs.x_axis = view.ucs_x_axis;
-                        ucs.y_axis = view.ucs_y_axis;
-                        ucs.elevation = view.ucs_elevation;
-                        ucs.ortho_type = view.ucs_ortho_type;
-                        ucs
-                    });
-                    self.commit_active_ucs_change(i, "-VIEW");
-                }
+                self.restore_view_ucs(i, &view);
                 if self.tabs[i].scene.active_gaze_dir().dot(before) < 0.9999 {
                     self.command_line
                         .push_output(crate::t!("Regenerating model.").as_ref());
@@ -319,8 +300,33 @@ impl OpenCADStudio {
         self.finish_dispatch("-VIEW")
     }
 
+    /// Make the UCS saved with a view current again (UCSVIEW), the world
+    /// UCS when the view kept the world one.
+    pub(in crate::app) fn restore_view_ucs(&mut self, i: usize, view: &document::tables::View) {
+        if view.ucs_associated && self.tabs[i].active_block_edit.is_none() {
+            let world = view.ucs_x_axis == Vector3::new(1.0, 0.0, 0.0)
+                && view.ucs_y_axis == Vector3::new(0.0, 1.0, 0.0)
+                && view.ucs_origin == Vector3::ZERO;
+            self.tabs[i].active_ucs = (!world).then(|| {
+                let name = view_cmd::PRESETS
+                    .iter()
+                    .filter_map(|preset| view_cmd::orthographic_ucs(preset))
+                    .find(|(_, _, _, ortho)| *ortho == view.ucs_ortho_type)
+                    .map_or("*ACTIVE*", |(name, ..)| name);
+                let mut ucs = document::tables::Ucs::new(name);
+                ucs.origin = view.ucs_origin;
+                ucs.x_axis = view.ucs_x_axis;
+                ucs.y_axis = view.ucs_y_axis;
+                ucs.elevation = view.ucs_elevation;
+                ucs.ortho_type = view.ucs_ortho_type;
+                ucs
+            });
+            self.commit_active_ucs_change(i, "-VIEW");
+        }
+    }
+
     /// Keep the current UCS with a view being saved (UCSVIEW).
-    fn store_ucs_in_view(&self, i: usize, view: &mut document::tables::View) {
+    pub(in crate::app) fn store_ucs_in_view(&self, i: usize, view: &mut document::tables::View) {
         view.ucs_associated = true;
         match &self.tabs[i].active_ucs {
             Some(ucs) => {

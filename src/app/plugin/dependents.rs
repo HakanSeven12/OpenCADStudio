@@ -46,11 +46,11 @@ fn arch_named<'a>(
     document: &'a document::Document,
     handle: Handle,
     dxf_name: &str,
-) -> Option<&'a document::classes::arch::ArchEntityData> {
+) -> Option<&'a document::classes::ToolsetEntity> {
     let EntityType::Extended(extended) = document.get_entity(handle)? else {
         return None;
     };
-    let ExtendedEntityData::Arch(data) = &extended.data else {
+    let ExtendedEntityData::Civil(data) = &extended.data else {
         return None;
     };
     (data.dxf_name == dxf_name).then_some(data)
@@ -79,7 +79,7 @@ pub(crate) fn dependents_of(
         let EntityType::Extended(extended) = entity else {
             continue;
         };
-        let ExtendedEntityData::Arch(data) = &extended.data else {
+        let ExtendedEntityData::Civil(data) = &extended.data else {
             continue;
         };
         if data.dxf_name != ALIGNMENT_DXF {
@@ -152,7 +152,7 @@ pub(crate) fn groups_listing_point(
         if u64::try_from(examined).unwrap_or(u64::MAX) > cap {
             return Err(examined);
         }
-        let document::objects::ObjectType::Arch(record) = object else {
+        let document::objects::ObjectType::Civil(record) = object else {
             continue;
         };
         if record.dxf_name != POINT_GROUP_DXF {

@@ -2371,9 +2371,10 @@ fn proxy_blob(e: &EntityType) -> Option<std::borrow::Cow<'_, [u8]>> {
             document::entities::ExtendedEntityData::Proxy(proxy) => {
                 Some(std::borrow::Cow::Owned(proxy.graphics.data()))
             }
-            // Arch objects the codec names but does not draw (walls, doors,
-            // windows…) still carry the preview their application cached.
-            document::entities::ExtendedEntityData::Arch(_) => e
+            // Toolset objects the codec names but does not draw (walls,
+            // doors, windows…) still carry the preview their application
+            // cached.
+            data if data.toolset_record().is_some() => e
                 .common()
                 .graphic_data
                 .as_deref()
@@ -2408,7 +2409,7 @@ pub(crate) fn proxy_wires(
 ) -> Option<Vec<WireModel>> {
     let blob = proxy_blob(e);
     if let EntityType::Extended(entity) = e {
-        if let document::entities::ExtendedEntityData::Arch(data) = &entity.data {
+        if let document::entities::ExtendedEntityData::Civil(data) = &entity.data {
             if data.civil_kind().is_some()
                 && (!blob.as_deref().is_some_and(civil_drawn_cache) || crate::entities::civil::is_reduced(data))
             {
@@ -2436,7 +2437,7 @@ pub fn proxy_preview(
 ) -> Option<convert::proxy_graphics::Decoded> {
     let blob = proxy_blob(e);
     if let EntityType::Extended(entity) = e {
-        if let document::entities::ExtendedEntityData::Arch(data) = &entity.data {
+        if let document::entities::ExtendedEntityData::Civil(data) = &entity.data {
             if data.civil_kind().is_some()
                 && (!blob.as_deref().is_some_and(civil_drawn_cache) || crate::entities::civil::is_reduced(data))
             {
@@ -2452,7 +2453,7 @@ pub fn proxy_preview(
 #[cfg(test)]
 mod civil_proxy_tests {
     use super::*;
-    use document::classes::arch::{ArchEntityData, ArchKind};
+    use document::classes::ToolsetEntity;
     use document::entities::{EntityCommon, ExtendedEntity, ExtendedEntityData, ProxyGraphicRecord, ProxyGraphics};
 
     fn boxed(dxf_name: &str, placeholder: bool, document: &mut document::Document) -> EntityType {
@@ -2497,10 +2498,9 @@ mod civil_proxy_tests {
         assert!(common.set_proxy_graphics(&ProxyGraphics { records }));
         EntityType::Extended(Box::new(ExtendedEntity {
             common,
-            data: ExtendedEntityData::Arch(ArchEntityData {
+            data: ExtendedEntityData::Civil(ToolsetEntity {
                 dxf_name: dxf_name.into(),
                 cpp_class_name: String::new(),
-                kind: ArchKind::Other,
                 profiles: Vec::new(),
                 dwg_type_code: 0,
                 dwg_handle_bits: 0,
@@ -2667,10 +2667,9 @@ mod proxy_wire_grouping_tests {
         common.handle = document::types::Handle::new(1);
         EntityType::Extended(Box::new(document::entities::ExtendedEntity {
             common,
-            data: document::entities::ExtendedEntityData::Arch(document::classes::arch::ArchEntityData {
+            data: document::entities::ExtendedEntityData::Civil(document::classes::ToolsetEntity {
                 dxf_name: "TEST".into(),
                 cpp_class_name: String::new(),
-                kind: document::classes::arch::ArchKind::Other,
                 profiles: Vec::new(),
                 dwg_type_code: 0,
                 dwg_handle_bits: 0,

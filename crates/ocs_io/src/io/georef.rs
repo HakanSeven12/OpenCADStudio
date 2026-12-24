@@ -33,6 +33,16 @@ impl Georef {
 /// The georeference stored in the image itself, else in its world file.
 pub fn find(image: &str) -> Option<Georef> {
     let path = Path::new(image);
+    #[cfg(not(target_arch = "wasm32"))]
+    if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("ecw")) {
+        let placement = crate::media::region_decoder::region_decoder(image)
+            .and_then(|(_, info)| info.georef)
+            .and_then(|g| {
+                let [x, a, b, y, d, e] = g.transform;
+                Georef([a, d, b, e, x + (a + b) * 0.5, y + (d + e) * 0.5]).valid()
+            });
+        return placement.or_else(|| world_file(path));
+    }
     embedded(path)
         .ok()
         .flatten()
@@ -421,3 +431,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "ecw_tests.rs"]
+mod ecw_tests;

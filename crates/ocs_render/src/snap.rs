@@ -1019,6 +1019,17 @@ impl Snapper {
         self.enabled.clear();
     }
 
+    const TRACKING_DWELL: std::time::Duration = std::time::Duration::from_millis(250);
+
+    /// The frame loop can finish a stationary acquisition without polling
+    /// the geometry on every frame. A return visit can also release a point.
+    pub fn tracking_dwell_deadline(&self) -> Option<Instant> {
+        if self.dwell_acquired || self.last_snap_world.is_none() || !self.tracking_active() {
+            return None;
+        }
+        Some(self.dwell_since? + Self::TRACKING_DWELL)
+    }
+
     /// Update dwell tracking from the current snap result.
     pub fn update_otrack_dwell<W: WireSource + ?Sized>(
         &mut self,
@@ -1062,7 +1073,7 @@ impl Snapper {
         // The cursor must rest near a snap point for this long before it is
         // acquired, so that brushing past snap points while moving the mouse
         // does not create accidental tracking points.
-        const DWELL_MS: u128 = 250;
+        const DWELL_MS: u128 = Snapper::TRACKING_DWELL.as_millis();
         const DWELL_PX: f32 = 8.0;
         const MIN_OBSERVATIONS: u8 = 1;
 
@@ -1662,6 +1673,7 @@ impl Snapper {
         self.dwell_since = None;
         self.dwell_acquired = false;
         self.dwell_observations = 0;
+        self.centre_cue = None;
     }
 
     /// Parallel snap acquisition. When the Parallel object snap is on, hovering
@@ -1981,6 +1993,7 @@ impl Snapper {
             &[],
             previous,
             true,
+            &mut Vec::new(),
         )
     }
 
@@ -2497,16 +2510,58 @@ impl Snapper {
             additional_construction_rays,
             previous,
             false,
+            &mut Vec::new(),
         )
         .map(|hit| self.on_osnap_z_plane(hit))
     }
 
+    /// The two grip passes have the same camera and cursor. Reuse only
+    /// the projected curves of the same wire in the same plane. Recompute
+    /// every snap and association, including crossings with the old shape.
     #[allow(clippy::too_many_arguments)]
-    fn evaluate_snap<W: WireSource + ?Sized>(
+    pub fn snap_grip_pair<'w>(
         &self,
         cursor_world: DVec3,
         cursor_screen: Point,
-        wires: &W,
+        drawing: &'w dyn WireSource,
+        reference: Option<&'w dyn WireSource>,
+        view_rot: Mat4,
+        eye: DVec3,
+        bounds: Rectangle,
+        grid_origin: Vec3,
+        grid_axes: (Vec3, Vec3, Vec3),
+        construction_ray: Option<(DVec3, DVec3)>,
+        previous: Option<SnapResult>,
+    ) -> (Option<SnapResult>, Option<SnapResult>) {
+        let mut prepared = Vec::new();
+        let mut pass = |wires: &'w dyn WireSource, ray, keep| {
+            self.evaluate_snap(
+                cursor_world,
+                cursor_screen,
+                wires,
+                view_rot,
+                eye,
+                bounds,
+                grid_origin,
+                grid_axes,
+                ray,
+                &[],
+                keep,
+                false,
+                &mut prepared,
+            )
+            .map(|hit| self.on_osnap_z_plane(hit))
+        };
+        let hit = pass(drawing, construction_ray, previous);
+        (hit, reference.and_then(|wires| pass(wires, None, None)))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn evaluate_snap<'w, W: WireSource + ?Sized>(
+        &self,
+        cursor_world: DVec3,
+        cursor_screen: Point,
+        wires: &'w W,
         view_rot: Mat4,
         eye: DVec3,
         bounds: Rectangle,
@@ -2516,6 +2571,7 @@ impl Snapper {
         additional_construction_rays: &[(DVec3, DVec3)],
         previous: Option<SnapResult>,
         intersection_only: bool,
+        prepared: &mut Vec<Option<PreparedPlanCurves<'w>>>,
     ) -> Option<SnapResult> {
         // A Perpendicular asked for by name (`PER` typed or picked from the
         // snap menu) answers for the object under the cursor; see
@@ -3118,12 +3174,30 @@ impl Snapper {
         drop(try_ray_intersections);
 
         // ── Intersection — segment-segment intersections (pairwise, gated) ──
-        if self.is_on(SnapType::Intersection)
-            && (local_segments.is_some() || allow_unindexed_pairwise)
-        {
+        if self.is_on(SnapType::Intersection) {
+            // A whole-wire query (e.g. the grip reference plus the drawing)
+            // can include entire survey contours for a tiny cursor aperture.
+            // Above the pairwise limit, feed just the local segments to the
+            // bounded sweep. Keep the original sources for both associations.
+            let aperture = if unindexed && allow_unindexed_pairwise {
+                None
+            } else {
+                plan_intersection_radius(
+                    view_rot, eye, bounds, cursor_world, cursor_screen, self.osnap_radius_px,
+                )
+            };
+            let fallback = if allow_unindexed_pairwise {
+                None
+            } else {
+                aperture.and_then(|radius| {
+                    plan_intersection_segments(
+                        &pairwise_wires, cursor_world, radius, MAX_PAIRWISE_POINTS,
+                    )
+                })
+            };
             // Unindexed fallback: also test non-adjacent segments belonging to the
             // same wire. A polyline is one entity but its own segments may cross.
-            if local_segments.is_none() {
+            if unindexed && allow_unindexed_pairwise {
                 for &wire in &pairwise_wires {
                     let src = wire_source(wire);
                     let segment_count = wire.points.len().saturating_sub(1);
@@ -3163,23 +3237,28 @@ impl Snapper {
                     }
                 }
             }
-            if let Some(segments) = &local_segments {
-                let local_wires: Vec<_> = wires
-                    .iter()
-                    .filter(|wire| {
-                        can_cross(wire) && wire_in_range(wire) && !curve_far_from_cursor(wire)
-                    })
-                    .collect();
+            let segments = local_segments
+                .as_ref()
+                .or_else(|| fallback.as_ref().map(|(_, segs)| segs));
+            if let Some(segments) = segments {
+                let local_wires = match &fallback {
+                    Some((near, _)) => near.as_slice(),
+                    None => &wires
+                        .iter()
+                        .filter(|wire| {
+                            can_cross(wire) && wire_in_range(wire) && !curve_far_from_cursor(wire)
+                        })
+                        .collect::<Vec<_>>(),
+                };
+                let source = |slot: u32| match &fallback {
+                    Some((near, _)) => near.get(slot as usize).copied(),
+                    None => wires.source_wire(slot),
+                };
                 // The indexed segment sweep below already handles line-line
                 // intersections. Exact curve solving is needed only when at
                 // least one wire carries analytic curved geometry; testing
                 // every pair here made a large, mostly-linear drawing pay
                 // O(n²) curve-conversion work on every snap evaluation.
-                let has_exact_curve = |wire: &WireModel| {
-                    wire.tangent_geoms
-                        .iter()
-                        .any(|geom| !matches!(geom, TangentGeom::Line { .. }))
-                };
                 let aabbs_overlap = |a: &WireModel, b: &WireModel| {
                     // Bounds are stored as f32 while exact curve evaluation
                     // uses f64. Expand by their quantization error so a pair
@@ -3203,16 +3282,33 @@ impl Snapper {
                     (a.min(b), a.max(b))
                 };
                 let mut curve_work = 0usize;
+                // A long survey polyline can carry a line descriptor for
+                // every edge. Inspect those once, not once per curved neighbour.
+                let curved: Vec<_> = local_wires.iter().map(|w| has_exact_curve(w)).collect();
                 'exact_curves: for (idx, &wire_i) in local_wires.iter().enumerate() {
-                    if !has_exact_curve(wire_i) {
+                    if !curved[idx] {
                         continue;
                     }
+                    let plan = aperture.and_then(|radius| {
+                        let plane = wire_plane(wire_i)?;
+                        if plane.normal.abs() != DVec3::Z {
+                            return None;
+                        }
+                        prepared.resize_with(local_wires.len(), || None);
+                        let frame = WirePlane {
+                            origin: cursor_world.with_z(plane.origin.z),
+                            axis_x: DVec3::X,
+                            axis_y: DVec3::Y,
+                            normal: DVec3::Z,
+                        };
+                        Some((frame, radius))
+                    });
                     for (other_idx, &wire_j) in local_wires.iter().enumerate() {
                         // A curved wire is compared against every later wire,
                         // plus earlier straight wires. Curved/curved pairs are
                         // handled by their earlier member and are not repeated.
                         if other_idx == idx
-                            || (other_idx < idx && has_exact_curve(wire_j))
+                            || (other_idx < idx && curved[other_idx])
                             || !aabbs_overlap(wire_i, wire_j)
                         {
                             continue;
@@ -3221,7 +3317,18 @@ impl Snapper {
                         if curve_work > MAX_INDEXED_PAIRWISE_WORK {
                             break 'exact_curves;
                         }
-                        if let Some(points) = exact_curve_intersections(wire_i, wire_j) {
+                        let crossings = if let Some((frame, radius)) = &plan {
+                            for (slot, wire) in [(idx, wire_i), (other_idx, wire_j)] {
+                                prepare_plan_curves(&mut prepared[slot], wire, frame, *radius);
+                            }
+                            let curves = |index: usize| prepared[index].as_ref()?.curves.as_deref();
+                            curves(idx).zip(curves(other_idx)).map(|(a, b)| {
+                                intersect_curves_in_frame(frame, a, b)
+                            })
+                        } else {
+                            exact_curve_intersections(wire_i, wire_j)
+                        };
+                        if let Some(points) = crossings {
                             // Two wires meet here; attribute the feature to the
                             // first. Association resolution requires both source paths.
                             let src = wire_source(wire_i);
@@ -3269,9 +3376,8 @@ impl Snapper {
                             {
                                 continue;
                             }
-                            if wires
-                                .source_wire(a.wire)
-                                .zip(wires.source_wire(b.wire))
+                            if source(a.wire)
+                                .zip(source(b.wire))
                                 .is_some_and(|(wa, wb)| resolved_pairs.contains(&pair_key(wa, wb)))
                             {
                                 continue;
@@ -3296,12 +3402,12 @@ impl Snapper {
                     }
                     if within_budget {
                         for (pt, screen, wire_a, wire_b) in pending.drain(..) {
-                            let primary = wires.source_wire(wire_a).and_then(wire_source);
+                            let primary = source(wire_a).and_then(wire_source);
 
                             let secondary = if wire_a == wire_b {
                                 None
                             } else {
-                                wires.source_wire(wire_b).and_then(wire_source)
+                                source(wire_b).and_then(wire_source)
                             };
 
                             pre_screen.set(Some(screen));
@@ -3309,7 +3415,7 @@ impl Snapper {
                         }
                     }
                 });
-            } else if pairwise_wires.len() >= 2 {
+            } else if allow_unindexed_pairwise && pairwise_wires.len() >= 2 {
                 for (i, &wire_i) in pairwise_wires.iter().enumerate() {
                     for &wire_j in &pairwise_wires[i + 1..] {
                         // Curved pairs are solved exactly (bug #1052); see
@@ -3441,7 +3547,7 @@ impl Snapper {
                 let key = (a as *const WireModel as usize, b as *const WireModel as usize);
                 *exactly_solved
                     .entry((key.0.min(key.1), key.0.max(key.1)))
-                    .or_insert_with(|| exact_curve_intersections(a, b).is_some())
+                    .or_insert_with(|| exact_curve_pair(a, b).is_some())
             };
             if let Some(segments) = &local_segments {
                 // Project once, then run an exact screen-AABB sweep. Unlike the
@@ -4737,7 +4843,10 @@ pub fn snap_better(tier: u8, d2: f32, sub: u8, best: (u8, f32, u8)) -> bool {
     if tier != bt {
         return tier < bt;
     }
-    if (d2 - bd2).abs() > 4.0 {
+    // Two endpoints have the same priority. In the coincidence band an
+    // exact endpoint must not lose to a neighbour just because the spatial
+    // index happened to visit that neighbour first.
+    if (d2 - bd2).abs() > 4.0 || (sub == bsub && sub == snap_priority(SnapType::Endpoint)) {
         return d2 < bd2;
     }
     sub < bsub
@@ -4949,6 +5058,55 @@ thread_local! {
     static SWEEP_PENDING: std::cell::RefCell<Vec<(DVec3, Point, u32, u32)>> = const {
         std::cell::RefCell::new(Vec::new())
     };
+}
+
+fn has_exact_curve(wire: &WireModel) -> bool {
+    wire.tangent_geoms
+        .iter()
+        .any(|geom| !matches!(geom, TangentGeom::Line { .. }))
+}
+
+/// Temporary plan-view candidates for an unindexed source. A wire can
+/// contribute to an exact curve pair even if none of its chords are close.
+fn plan_intersection_segments<'a>(
+    wires: &[&'a WireModel],
+    cursor: DVec3,
+    radius: f64,
+    limit: usize,
+) -> Option<(Vec<&'a WireModel>, Vec<IndexedSegment>)> {
+    let mut near = Vec::new();
+    let mut segments = Vec::new();
+    for &wire in wires {
+        let start = segments.len();
+        for i in 1..wire.points.len() {
+            let a = wp_f64(wire, i - 1);
+            let b = wp_f64(wire, i);
+            if !a.is_finite()
+                || !b.is_finite()
+                || a.x.min(b.x) > cursor.x + radius
+                || a.x.max(b.x) < cursor.x - radius
+                || a.y.min(b.y) > cursor.y + radius
+                || a.y.max(b.y) < cursor.y - radius
+            {
+                continue;
+            }
+            if segments.len() == limit {
+                return None;
+            }
+            segments.push(IndexedSegment {
+                wire: near.len() as u32,
+                a,
+                b,
+            });
+        }
+        if segments.len() != start || has_exact_curve(wire) {
+            if near.len() == limit {
+                return None;
+            }
+            near.push(wire);
+        }
+    }
+    Some((near, segments))
 }
 
 fn indexed_segments<W: WireSource + ?Sized>(wires: &W) -> Option<Vec<IndexedSegment>> {
@@ -5518,15 +5676,89 @@ fn exact_perpendicular_feet(wire: &WireModel, from: DVec3) -> Option<Vec<DVec3>>
     )
 }
 
-pub fn exact_curve_intersections(
+// Bound the inverse of the orthographic XY map, including a rotated or
+// non-square view. The extra pixels cover rounding at the aperture boundary.
+fn plan_intersection_radius(
+    view: Mat4, eye: DVec3, bounds: Rectangle, cursor: DVec3, screen: Point, radius: f32,
+) -> Option<f64> {
+    if view.row(3) != glam::Vec4::W || view.z_axis.x != 0.0 || view.z_axis.y != 0.0 {
+        return None;
+    }
+    let a = (view.x_axis.x * bounds.width) as f64 * 0.5;
+    let b = (view.y_axis.x * bounds.width) as f64 * 0.5;
+    let c = (view.x_axis.y * bounds.height) as f64 * 0.5;
+    let d = (view.y_axis.y * bounds.height) as f64 * 0.5;
+    let det = (a * d - b * c).abs();
+    let norm2 = a*a + b*b + c*c + d*d;
+    if det <= 1e-6 * norm2 {
+        return None;
+    }
+    let offset = dist2(world_to_screen(cursor, view, eye, bounds), screen).sqrt();
+    let r = (radius + offset + 2.0) as f64 * norm2.sqrt() / det;
+    let pad = (cursor - eye).truncate().length() * f32::EPSILON as f64 * 8.0;
+    let r = r + pad + 1e-5;
+    r.is_finite().then_some(r)
+}
+
+// A slot lives only for one cursor sample. The reference pass can reorder
+// wires or add new ones, so an ordinal alone cannot identify its geometry.
+struct PreparedPlanCurves<'w> {
+    wire: &'w WireModel,
+    origin: DVec3,
+    radius: f64,
+    // None means the wire is not representable in this plane. A valid
+    // empty list must still suppress spurious chord crossings.
+    curves: Option<Vec<Curve>>,
+}
+
+fn prepare_plan_curves<'w>(
+    slot: &mut Option<PreparedPlanCurves<'w>>,
+    wire: &'w WireModel,
+    frame: &WirePlane,
+    radius: f64,
+) {
+    if slot.as_ref().is_some_and(|cached| {
+        std::ptr::eq(cached.wire, wire)
+            && cached.origin == frame.origin
+            && cached.radius == radius
+    }) {
+        return;
+    }
+    let mut curves = curves_in_frame(wire, frame, INTERSECTION_PLANE_TOL);
+    if let Some(curves) = &mut curves {
+        // Validate the entire wire and recover its f64 vertices before filtering.
+        // Keep full rings for arcs so a crossing outside the display chords survives.
+        let near_ring = |centre: [f64; 2], r: f64| {
+            let distance = centre[0].hypot(centre[1]);
+            (distance - r.abs()).abs() <= radius + r.abs() * 1e-9
+        };
+        curves.retain(|curve| match curve {
+            Curve::Line(line) => (0..2).all(|k| {
+                line.start[k].min(line.end[k]) <= radius && line.start[k].max(line.end[k]) >= -radius
+            }),
+            Curve::Arc(arc) => near_ring(arc.centre, arc.radius),
+            Curve::Circle(circle) => near_ring(circle.centre, circle.radius),
+            _ => true,
+        });
+    }
+    *slot = Some(PreparedPlanCurves {
+        wire,
+        origin: frame.origin,
+        radius,
+        curves,
+    });
+}
+
+const INTERSECTION_PLANE_TOL: f64 = 1e-7;
+
+fn exact_curve_pair(
     wire_a: &WireModel,
     wire_b: &WireModel,
-) -> Option<Vec<DVec3>> {
+) -> Option<(WirePlane, Vec<Curve>, Vec<Curve>)> {
     let frame = wire_plane(wire_a).or_else(|| wire_plane(wire_b))?;
 
-    const PLANE_TOL: f64 = 1e-7;
-    let curves_a = curves_in_frame(wire_a, &frame, PLANE_TOL)?;
-    let curves_b = curves_in_frame(wire_b, &frame, PLANE_TOL)?;
+    let curves_a = curves_in_frame(wire_a, &frame, INTERSECTION_PLANE_TOL)?;
+    let curves_b = curves_in_frame(wire_b, &frame, INTERSECTION_PLANE_TOL)?;
 
     // Two lines have nothing this path can improve on (the segment sweep is
     // already exact for a straight pair); avoid the extra work.
@@ -5536,10 +5768,22 @@ pub fn exact_curve_intersections(
         return None;
     }
 
-    let tolerance = ocs_geom::geom2d::Tolerance::new(1e-9_f64.max(PLANE_TOL));
+    Some((frame, curves_a, curves_b))
+}
+
+pub fn exact_curve_intersections(
+    wire_a: &WireModel,
+    wire_b: &WireModel,
+) -> Option<Vec<DVec3>> {
+    let (frame, a, b) = exact_curve_pair(wire_a, wire_b)?;
+    Some(intersect_curves_in_frame(&frame, &a, &b))
+}
+
+fn intersect_curves_in_frame(frame: &WirePlane, curves_a: &[Curve], curves_b: &[Curve]) -> Vec<DVec3> {
+    let tolerance = ocs_geom::geom2d::Tolerance::new(INTERSECTION_PLANE_TOL);
     let mut points: Vec<DVec3> = Vec::new();
-    for ca in &curves_a {
-        for cb in &curves_b {
+    for ca in curves_a {
+        for cb in curves_b {
             let crossings = ocs_geom::geom2d::intersect(ca, cb, tolerance);
             for c in crossings {
                 let pt = frame.to_3d(c.point);
@@ -5552,7 +5796,7 @@ pub fn exact_curve_intersections(
             }
         }
     }
-    Some(points)
+    points
 }
 
 /// How far outside `[0, 1]` a segment parameter may fall from rounding alone.
@@ -7486,6 +7730,57 @@ mod ext_tests {
         assert!((pts[0] - DVec3::new(3.75, -(63.0_f64).sqrt() / 4.0, 0.0)).length() < 1e-6);
     }
     #[test]
+    fn coincident_endpoint_choice_is_independent_of_candidate_order() {
+        let endpoint = snap_priority(SnapType::Endpoint);
+        let intersection = snap_priority(SnapType::Intersection);
+        assert!(snap_better(0, 0.0, endpoint, (0, 1.25 * 1.25, endpoint)));
+        assert!(!snap_better(0, 1.25 * 1.25, endpoint, (0, 0.0, endpoint)));
+        assert!(!snap_better(0, 0.0, intersection, (0, 1.25 * 1.25, endpoint)));
+    }
+
+    #[test]
+    fn plan_intersections_keep_precise_local_crossings_and_revalidate_height() {
+        let p = DVec3::new(6_451_424.125, 6_548_576.0625, 0.0);
+        let mut frame = WirePlane {
+            origin: p,
+            axis_x: DVec3::X,
+            axis_y: DVec3::Y,
+            normal: DVec3::Z,
+        };
+        let circle = xy_circle(p.x + 1.0, p.y, 1.0);
+        let mut contour = WireModel::default();
+        let vertices: Vec<_> = (-100..=100)
+            .map(|k| [p.x + k as f64 + 0.5, p.y, 0.0])
+            .collect();
+        contour.tangent_geoms = vertices.windows(2).map(|w| line_geom(w[0], w[1])).collect();
+        contour.key_vertices = vertices;
+        let (mut a, mut b) = (None, None);
+        prepare_plan_curves(&mut a, &circle, &frame, 0.02);
+        prepare_plan_curves(&mut b, &contour, &frame, 0.02);
+        let ca = a.as_ref().unwrap().curves.as_ref().unwrap();
+        let cb = b.as_ref().unwrap().curves.as_ref().unwrap();
+        assert_eq!(cb.len(), 1);
+        let hits = intersect_curves_in_frame(&frame, ca, cb);
+        assert_eq!(hits.len(), 1);
+        assert!(hits[0].distance(p) < 1e-9);
+        assert_eq!(exact_curve_intersections(&circle, &contour).unwrap().len(), 2);
+        // A second pass may have a different wire in the same slot.
+        let original = cb.as_ptr();
+        prepare_plan_curves(&mut b, &contour, &frame, 0.02);
+        assert_eq!(b.as_ref().unwrap().curves.as_ref().unwrap().as_ptr(), original);
+        prepare_plan_curves(&mut b, &circle, &frame, 0.02);
+        assert!(matches!(
+            b.as_ref().unwrap().curves.as_deref(),
+            Some([Curve::Circle(_)])
+        ));
+        prepare_plan_curves(&mut b, &contour, &frame, 1.5);
+        assert!(b.as_ref().unwrap().curves.as_ref().unwrap().len() > 1);
+        frame.origin.z = 10.0;
+        prepare_plan_curves(&mut b, &contour, &frame, 1.5);
+        assert!(b.unwrap().curves.is_none());
+    }
+
+    #[test]
     fn indexed_intersection_uses_true_curves_even_when_chords_miss_the_aperture() {
         use crate::scene::pick::interaction_index::InteractionIndex;
         use std::sync::Arc;
@@ -7872,6 +8167,60 @@ mod ext_tests {
             .expect("should snap to intersection");
         assert_eq!(res.snap_type, SnapType::Intersection);
         assert!((res.world - DVec3::new(50.0, 50.0, 0.0)).length() < 1e-6);
+    }
+
+    #[test]
+    fn long_unindexed_survey_contours_keep_local_intersections() {
+        let centre = DVec3::new(6_517_637.1566, 6_568_363.3497, 0.);
+        let make_wire = |offsets: &[[f64; 2]]| {
+            let world = offsets.iter().map(|&[x, y]| centre + DVec3::new(x, y, 0.));
+            WireModel {
+                geom: std::sync::Arc::new(crate::scene::WireGeom {
+                    points: world
+                        .clone()
+                        .map(|p| p.as_vec3().to_array())
+                        .collect::<Vec<_>>()
+                        .into(),
+                    points_low: world
+                        .map(|p| (p - p.as_vec3().as_dvec3()).as_vec3().to_array())
+                        .collect::<Vec<_>>()
+                        .into(),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }
+        };
+        let mut contour: Vec<_> = (0..4096).map(|i| [i as f64 - 2048., 10.]).collect();
+        contour.extend([[0., 0.30], [0., -0.15]]);
+        let horizontal = make_wire(&[[-0.17, 0.], [0.39, 0.]]);
+        let vertical = make_wire(&contour);
+        let snapper = Snapper {
+            enabled: [SnapType::Intersection].into_iter().collect(),
+            ..Snapper::default()
+        };
+        let bounds = Rectangle::with_size(iced::Size::new(600., 600.));
+        let cursor = centre + DVec3::new(0.010, 0.0075, 0.);
+        let eye = centre + DVec3::Z;
+        let screen = world_to_screen(cursor, Mat4::IDENTITY, eye, bounds);
+        let snap = |wires: &[WireModel]| {
+            snapper.snap(
+                cursor,
+                screen,
+                wires,
+                Mat4::IDENTITY,
+                eye,
+                bounds,
+                Vec3::ZERO,
+                (Vec3::X, Vec3::Y, Vec3::Z),
+                None,
+            )
+        };
+        let hit = snap(&[vertical, horizontal.clone()]).expect("crossing on long contour");
+        assert_eq!(hit.snap_type, SnapType::Intersection);
+        assert!(hit.world.distance(centre) < 1e-7);
+        // A genuinely crowded aperture still has a bounded fallback.
+        let dense = vec![horizontal; 3100];
+        assert!(snap(&dense).is_none());
     }
 
     #[test]

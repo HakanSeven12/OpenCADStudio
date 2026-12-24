@@ -4969,11 +4969,7 @@ fn ifccad_blocked_mline_survives_studio_edit_save_and_reopen() {
         let result = request(app, request_json);
         assert_eq!(result["ok"], true, "{result}");
     };
-    let history_before_open = app.command_line.history.len();
     req(&mut app, json!({"op":"open","path":input}));
-    assert!(app.command_line.history[history_before_open..]
-        .iter()
-        .any(|entry| { entry.text.contains("Autosave is disabled") }));
     check_live_style(&app);
     let original = live_mline(&app).vertices[0].position;
     let handle = live_mline(&app).common.handle;
@@ -5812,6 +5808,23 @@ fn plot_ordered_layouts_writes_merged_multipage_pdf() {
     assert_eq!(both["code"], "invalid_request", "{both}");
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn viewport_create_on_an_existing_layer_keeps_the_model_block_cache() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let i = app.active_tab;
+    let before = app.tabs[i].scene.active_block_cache_arc();
+    let res = mutate(
+        &mut app,
+        r#"{"protocol":1,"op":"viewport_create","request_id":"vp-cache","document_id":{doc},"layout":"Layout1","rect":[10,20,210,120],"scale":"1:100","layer":"0"}"#,
+    );
+    assert_eq!(res["ok"], true, "{res}");
+    assert!(app.tabs[i].dirty);
+    assert_eq!(app.tabs[i].scene.session.current_layout, "Model");
+    let after = app.tabs[i].scene.active_block_cache_arc();
+    assert!(std::sync::Arc::ptr_eq(&before, &after));
 }
 
 #[test]

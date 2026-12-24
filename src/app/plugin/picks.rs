@@ -94,10 +94,10 @@ pub(crate) fn upgrade_pick_event(
 fn arch_of(
     document: &Document,
     handle: Handle,
-) -> Option<&document::classes::arch::ArchEntityData> {
+) -> Option<&document::classes::ToolsetEntity> {
     match document.get_entity(handle) {
         Some(document::EntityType::Extended(entity)) => match &entity.data {
-            document::entities::ExtendedEntityData::Arch(data) => Some(data),
+            document::entities::ExtendedEntityData::Civil(data) => Some(data),
             _ => None,
         },
         _ => None,

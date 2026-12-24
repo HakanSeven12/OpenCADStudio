@@ -337,7 +337,16 @@ impl PropertyEditable for RasterImage {
             field,
             value: PropValue::EditText(value.to_string()),
         };
-        vec![
+        // An image a toolset stores under its own class (an embedded raster
+        // image) names that class.
+        let class = self.stored_class.as_deref().map(|class| PropSection {
+            title: t!("Class").into_owned(),
+            props: vec![
+                ro(t!("Toolset").as_ref(), "ri_toolset", t!("Raster").into_owned()),
+                ro(t!("Class").as_ref(), "ri_class", class.dxf_name.clone()),
+            ],
+        });
+        let mut sections = vec![
             PropSection {
                 title: t!("Image Adjust").into_owned(),
                 props: vec![
@@ -410,7 +419,9 @@ impl PropertyEditable for RasterImage {
                     },
                 ],
             },
-        ]
+        ];
+        sections.extend(class);
+        sections
     }
 
     fn apply_geom_prop(&mut self, field: &str, value: &str) {

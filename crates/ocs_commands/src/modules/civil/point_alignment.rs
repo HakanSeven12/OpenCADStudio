@@ -374,7 +374,7 @@ pub fn alignment_profiles(document: &document::Document, alignment: u64) -> Vec<
         .entities()
         .filter_map(|e| match e {
             EntityType::Extended(x) => match &x.data {
-                ExtendedEntityData::Arch(a) if a.dxf_name == "AECC_PROFILE" && a.decode().handles.contains(&alignment) => Some(a),
+                ExtendedEntityData::Civil(a) if a.dxf_name == "AECC_PROFILE" && a.decode().handles.contains(&alignment) => Some(a),
                 _ => None,
             },
             _ => None,
@@ -420,10 +420,10 @@ pub fn profile_elevation(pvis: &[(f64, f64, f64)], station: f64) -> Option<f64> 
 /// The profiles of the alignment `handle`, and whether a profile view
 /// shows it.
 fn profiles_of(document: &document::Document, handle: u64) -> (Vec<Profile>, bool) {
-    fn arch(e: &EntityType) -> Option<&document::classes::arch::ArchEntityData> {
+    fn arch(e: &EntityType) -> Option<&document::classes::ToolsetEntity> {
         match e {
             EntityType::Extended(x) => match &x.data {
-                ExtendedEntityData::Arch(a) => Some(a),
+                ExtendedEntityData::Civil(a) => Some(a),
                 _ => None,
             },
             _ => None,
@@ -1177,7 +1177,7 @@ impl Alignment {
     fn of(e: &EntityType) -> Option<Alignment> {
         let curve = crate::modules::civil::point_intersect::alignment_curve(e)?;
         let EntityType::Extended(x) = e else { return None };
-        let ExtendedEntityData::Arch(data) = &x.data else { return None };
+        let ExtendedEntityData::Civil(data) = &x.data else { return None };
         let Curve::Polyline(pl) = &curve else { return None };
         let mut lw = LwPolyline::new();
         lw.vertices = pl.vertices.iter().map(|v| LwVertex::with_bulge(Vector2::new(v.position[0], v.position[1]), v.bulge)).collect();
@@ -1327,7 +1327,7 @@ mod tests {
 fn plan_of(e: &EntityType) -> Option<(Curve, f64, f64)> {
     let curve = crate::modules::civil::point_intersect::alignment_curve(e)?;
     let EntityType::Extended(x) = e else { return None };
-    let ExtendedEntityData::Arch(data) = &x.data else { return None };
+    let ExtendedEntityData::Civil(data) = &x.data else { return None };
     let Curve::Polyline(pl) = &curve else { return None };
     let mut lw = LwPolyline::new();
     lw.vertices = pl.vertices.iter().map(|v| LwVertex::with_bulge(Vector2::new(v.position[0], v.position[1]), v.bulge)).collect();

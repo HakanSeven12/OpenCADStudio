@@ -28,7 +28,7 @@ fn point_layers(doc: &document::Document) -> std::collections::HashMap<u32, Stri
     doc.entities()
         .filter_map(|e| {
             let document::EntityType::Extended(x) = e else { return None };
-            let document::entities::ExtendedEntityData::Arch(a) = &x.data else { return None };
+            let document::entities::ExtendedEntityData::Civil(a) = &x.data else { return None };
             Some((a.cogo_point_number()?, e.common().layer.clone()))
         })
         .collect()

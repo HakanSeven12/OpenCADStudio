@@ -4,7 +4,7 @@ pub fn trimmed_line_removed_preview(
     orig: &LineEnt,
     survivors: &[EntityType],
     t_click: f64,
-) -> Option<Vec<[f32; 3]>> {
+) -> Option<Vec<[f64; 3]>> {
     let dx = orig.end.x - orig.start.x;
     let dy = orig.end.y - orig.start.y;
     let len2 = dx * dx + dy * dy;
@@ -44,17 +44,13 @@ pub fn trimmed_line_removed_preview(
         .find(|(from, to)| t_click >= from - 1e-8 && t_click <= to + 1e-8)?;
     let point = |t: f64| {
         [
-            (orig.start.x + dx * t) as f32,
-            (orig.start.y + dy * t) as f32,
-            (orig.start.z + (orig.end.z - orig.start.z) * t) as f32,
+            orig.start.x + dx * t,
+            orig.start.y + dy * t,
+            orig.start.z + (orig.end.z - orig.start.z) * t,
         ]
     };
     Some(vec![point(from), point(to)])
 }
-
-/// Extend a clicked Arc end along its circle to the nearest boundary
-/// crossing (#409). `t_click` ∈ [0,1] within the current span picks the end:
-/// ≥ 0.5 extends the end angle CCW, < 0.5 extends the start angle CW.
 
 pub const TRIM_REMOVE_GRAY: [f32; 4] = [0.40, 0.40, 0.40, 0.88];
 
@@ -75,192 +71,197 @@ pub fn trim_removed_only(wires: Vec<WireModel>) -> Vec<WireModel> {
     let Some(removed) = wires.iter().find(|w| w.name == "trim_rm") else {
         return wires.into_iter().map(removal_halo).collect();
     };
-    let keeps: Vec<&[[f32; 3]]> = wires
-        .iter()
-        .filter(|w| is_keep(w))
-        .map(|w| w.geom.points.as_slice())
-        .collect();
-    let runs = uncovered_runs(&removed.geom.points, &keeps);
+    let points = |w: &WireModel| {
+        (0..w.points.len())
+            .map(|i| w.point_world(i, 1.0).to_array())
+            .collect::<Vec<_>>()
+    };
+    let keeps: Vec<_> = wires.iter().filter(|w| is_keep(w)).map(points).collect();
     let mut out: Vec<WireModel> = wires
         .iter()
         .filter(|w| w.name != "trim_rm" && !is_keep(w))
         .cloned()
         .map(removal_halo)
         .collect();
-    out.extend(runs.into_iter().enumerate().map(|(i, run)| {
-        let color = WireModel::remove();
-        WireModel::solid(format!("trim_rm_{i}"), run, color, false).into_halo(color)
-    }));
+    out.extend(removal_halos(&points(removed), &keeps));
     out
 }
 
-/// The runs of `points` that lie off every polyline of `covers` (each run
-/// reaching to the covered neighbours on both sides, so it meets the cuts).
-/// A point counts as covered within a quarter of the covers' longest
-/// segment: both are samplings of the same curve.
-pub fn uncovered_runs(points: &[[f32; 3]], covers: &[&[[f32; 3]]]) -> Vec<Vec<[f32; 3]>> {
-    if covers.is_empty() {
-        return if points.len() >= 2 { vec![points.to_vec()] } else { Vec::new() };
+/// Positions along a sampled curve, in segment indices: several where the
+/// curve crosses itself at `point`. Only the ordering comes from the samples.
+/// The actual endpoints come from the edit result.
+fn path_positions(path: &[[f64; 3]], point: [f64; 3]) -> Vec<f64> {
+    let q = DVec3::from_array(point);
+    let mut near: Vec<(f64, f64)> = Vec::new();
+    for (i, pair) in path.windows(2).enumerate() {
+        let a = DVec3::from_array(pair[0]);
+        let d = DVec3::from_array(pair[1]) - a;
+        let len2 = d.length_squared();
+        if len2 > 0.0 {
+            let t = ((q - a).dot(d) / len2).clamp(0.0, 1.0);
+            near.push((q.distance(a + t * d), i as f64 + t));
+        }
     }
-    let sub = |a: [f32; 3], b: [f32; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-    let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-    let segments = || covers.iter().flat_map(|c| c.windows(2).map(|w| (w[0], w[1])));
-    let longest = segments()
-        .map(|(a, b)| dot(sub(b, a), sub(b, a)).sqrt())
-        .fold(0.0f32, f32::max);
-    // Two points are a straight cut-out of a line: its kept pieces lie on it
-    // exactly, so a tight tolerance lets the mark reach the cuts.
-    let tolerance = match points {
-        [a, b] => 0.01 * dot(sub(*b, *a), sub(*b, *a)).sqrt(),
-        _ => 0.25 * longest,
-    }
-    .max(1.0e-6);
-    // Only the stretch a cover spans covers: a point past a kept piece's
-    // end is removed however near that end it lies, so the mark reaches the
-    // cut rather than stopping a tolerance short of it (#5217).
-    let distance = |p: [f32; 3]| {
-        segments()
-            .map(|(a, b)| {
-                let d = sub(b, a);
-                let len2 = dot(d, d);
-                let t = if len2 > 0.0 { dot(sub(p, a), d) / len2 } else { 0.0 };
-                let slack = if len2 > 0.0 { 0.01 * tolerance / len2.sqrt() } else { 0.0 };
-                if t < -slack || t > 1.0 + slack {
-                    return f32::INFINITY;
-                }
-                let t = t.clamp(0.0, 1.0);
-                let q = [a[0] + d[0] * t, a[1] + d[1] * t, a[2] + d[2] * t];
-                dot(sub(p, q), sub(p, q)).sqrt()
-            })
-            .fold(f32::INFINITY, f32::min)
-    };
-    // A line is two points, both on kept pieces when the middle goes: split
-    // long steps so the removed part has samples of its own.
-    let mut dense = Vec::with_capacity(points.len());
-    for (i, &p) in points.iter().enumerate() {
-        if let Some(&next) = points.get(i + 1) {
-            let step = dot(sub(next, p), sub(next, p)).sqrt();
-            let n = ((step / tolerance).ceil() as usize).clamp(1, 128);
-            dense.extend((0..n).map(|k| {
-                let t = k as f32 / n as f32;
-                [p[0] + (next[0] - p[0]) * t, p[1] + (next[1] - p[1]) * t, p[2] + (next[2] - p[2]) * t]
-            }));
+    let best = near.iter().map(|(dist, _)| *dist).fold(f64::INFINITY, f64::min);
+    let mut found: Vec<f64> = near
+        .into_iter()
+        .filter(|(dist, _)| *dist <= best + 1e-6)
+        .map(|(_, at)| at)
+        .collect();
+    // Two segments meet at the vertex they share.
+    found.dedup_by(|b, a| *b - *a < 1e-9);
+    found
+}
+
+fn path_length(path: &[[f64; 3]]) -> f64 {
+    path.windows(2)
+        .map(|pair| DVec3::from_array(pair[0]).distance(DVec3::from_array(pair[1])))
+        .sum()
+}
+
+/// Length of the curve from its start to the position `at`.
+fn length_to(path: &[[f64; 3]], at: f64) -> f64 {
+    let whole = (at.floor() as usize).min(path.len() - 1);
+    let rest = path.get(whole..whole + 2).map_or(0.0, path_length);
+    path_length(&path[..=whole]) + rest * at.fract()
+}
+
+/// Where `cover` starts and ends on `path`. At a self-crossing several
+/// positions share one point: the pair as far apart as `cover` is long counts.
+fn cover_ends(path: &[[f64; 3]], cover: &[[f64; 3]], closed: bool) -> Option<(f64, f64)> {
+    let on_path = |point, vertex: usize| {
+        if coincident(point, path[vertex]) {
+            vec![vertex as f64]
         } else {
-            dense.push(p);
+            path_positions(path, point)
+        }
+    };
+    let starts = on_path(cover[0], 0);
+    let ends = on_path(cover[cover.len() - 1], path.len() - 1);
+    if starts.len() < 2 && ends.len() < 2 {
+        return Some((*starts.first()?, *ends.first()?));
+    }
+    let length = path_length(cover);
+    let misses = |&(a, b): &(f64, f64)| {
+        let along = length_to(path, b) - length_to(path, a);
+        let along = if along < 0.0 && closed { along + path_length(path) } else { along.abs() };
+        (along - length).abs()
+    };
+    starts
+        .iter()
+        .flat_map(|&a| ends.iter().map(move |&b| (a, b)))
+        .min_by(|x, y| misses(x).total_cmp(&misses(y)))
+}
+
+fn coincident(a: [f64; 3], b: [f64; 3]) -> bool {
+    DVec3::from_array(a).distance_squared(DVec3::from_array(b)) < 1e-14
+}
+
+/// The removed portions are the gaps between kept intervals. Testing the
+/// original vertices for proximity to a survivor misses a cut entirely when
+/// both cuts lie on one segment (especially a RAY or XLINE).
+pub fn uncovered_runs(points: &[[f64; 3]], covers: &[&[[f64; 3]]]) -> Vec<Vec<[f64; 3]>> {
+    if points.len() < 2 {
+        return Vec::new();
+    }
+    let start = (0.0, points[0]);
+    let end = ((points.len() - 1) as f64, points[points.len() - 1]);
+    let closed = coincident(start.1, end.1);
+    let mut spans = Vec::new();
+    for cover in covers.iter().filter(|c| c.len() >= 2) {
+        let Some((from, to)) = cover_ends(points, cover, closed) else {
+            continue;
+        };
+        let a = (from, cover[0]);
+        let b = (to, cover[cover.len() - 1]);
+        if a.0 <= b.0 {
+            spans.push((a, b));
+        } else if closed {
+            // A survivor can run through the seam of a circle or ellipse.
+            spans.push((a, end));
+            spans.push((start, b));
+        } else {
+            // The negative half of an XLINE survives as a reversed RAY.
+            spans.push((b, a));
         }
     }
-    let points = dense.as_slice();
-    let covered: Vec<bool> = points.iter().map(|p| distance(*p) <= tolerance).collect();
-    // A covered neighbour lies up to a step short of the cut: move it along
-    // that step to where the cover stops, so the mark ends at the cut (#5359).
-    let cut = |mut kept: [f32; 3], mut gone: [f32; 3]| {
-        for _ in 0..32 {
-            let mid = [
-                (kept[0] + gone[0]) * 0.5,
-                (kept[1] + gone[1]) * 0.5,
-                (kept[2] + gone[2]) * 0.5,
-            ];
-            if distance(mid) <= tolerance {
-                kept = mid;
-            } else {
-                gone = mid;
-            }
-        }
-        kept
-    };
+    if spans.is_empty() {
+        return vec![points.to_vec()];
+    }
+    spans.sort_by(|((a, _), _), ((b, _), _)| a.total_cmp(b));
     let mut runs = Vec::new();
-    let mut i = 0;
-    while i < points.len() {
-        if covered[i] {
-            i += 1;
-            continue;
-        }
-        let first_gone = i;
-        let start = i.saturating_sub(1);
-        while i < points.len() && !covered[i] {
-            i += 1;
-        }
-        let end = i.min(points.len() - 1);
-        if end > start {
-            let mut run = points[start..=end].to_vec();
-            if start < first_gone {
-                run[0] = cut(points[start], points[start + 1]);
+    let mut cursor = start;
+    for (lo, hi) in spans.into_iter().chain(std::iter::once((end, end))) {
+        if lo.0 > cursor.0 && !coincident(cursor.1, lo.1) {
+            let mut run = vec![cursor.1];
+            let first = cursor.0.floor() as usize + 1;
+            let last = lo.0.ceil() as usize;
+            if first < last {
+                run.extend_from_slice(&points[first..last]);
             }
-            if i < points.len() {
-                let last = run.len() - 1;
-                run[last] = cut(points[end], points[end - 1]);
-            }
+            run.push(lo.1);
             runs.push(run);
+        }
+        if hi.0 > cursor.0 {
+            cursor = hi;
         }
     }
     runs
 }
 
-pub fn line_pts(l: &LineEnt) -> Vec<[f32; 3]> {
-    geom::line_points(
-        [l.start.x, l.start.y, l.start.z],
-        [l.end.x, l.end.y, l.end.z],
-    )
-}
-
-pub fn entity_pts(e: &EntityType) -> Vec<[f32; 3]> {
-    match e {
-        EntityType::Line(l) => line_pts(l),
-        EntityType::Arc(a) => arc_pts(
-            a.center.x,
-            a.center.y,
-            a.radius,
-            a.start_angle,
-            a.end_angle,
-            a.center.z,
-        ),
-        EntityType::Ellipse(e) => {
-            let a = (e.major_axis.x.powi(2) + e.major_axis.y.powi(2)).sqrt();
-            if a < 1e-9 {
-                return vec![];
+pub fn entity_pts(e: &EntityType) -> Vec<[f64; 3]> {
+    // Use the model's world-space traversal. In particular a clockwise
+    // polyline bulge must follow the preceding segment in vertex order.
+    if let Some(curve) = crate::entities::curve::entity_curve(e) {
+        return match curve.curve.extent() {
+            KernelExtent::Forward => vec![curve.point_at(0.0), curve.point_at(TRIM_EXTENT)],
+            KernelExtent::Infinite => {
+                vec![curve.point_at(-TRIM_EXTENT), curve.point_at(TRIM_EXTENT)]
             }
-            let b = a * e.minor_axis_ratio;
-            let (nx, ny) = (e.major_axis.x / a, e.major_axis.y / a);
-            let t0 = e.start_parameter;
-            let mut t1 = e.end_parameter;
-            if t1 <= t0 {
-                t1 += TAU;
-            }
-            ellipse_pts(e.center.x, e.center.y, a, b, nx, ny, t0, t1, e.center.z)
-        }
-        EntityType::Spline(s) => spline_pts_wire(s),
-        EntityType::LwPolyline(p) => {
-            let elev = p.elevation as f32;
-            let xy_pts = preview_sample_xy(e);
-            xy_pts
-                .into_iter()
-                .map(|pt| [pt[0] as f32, pt[1] as f32, elev])
-                .collect()
-        }
-        EntityType::Polyline(_) | EntityType::Polyline2D(_) | EntityType::Polyline3D(_) => {
-            preview_sample_xy(e)
-                .into_iter()
-                .map(|pt| [pt[0] as f32, pt[1] as f32, 0.0])
-                .collect()
-        }
-        // For preview, show a 20-unit section of semi-infinite results
-        EntityType::Ray(r) => {
-            let bx = r.base_point.x;
-            let by = r.base_point.y;
-            let bz = r.base_point.z;
-            let far_x = bx + r.direction.x * 20.0;
-            let far_y = by + r.direction.y * 20.0;
-            let far_z = bz + r.direction.z * 20.0;
-            vec![
-                [bx as f32, by as f32, bz as f32],
-                [far_x as f32, far_y as f32, far_z as f32],
-            ]
-        }
-        _ => vec![],
+            KernelExtent::Bounded => curve.tessellate(SAMPLE_SEGMENTS_PER_RADIAN),
+        };
     }
+    preview_sample_xy(e)
+        .into_iter()
+        .map(|[x, y]| [x, y, 0.0])
+        .collect()
 }
 
-// ══════════════════════════════════════════════════════════════════════════
+/// Only split the coordinates for GPU upload after locating the cuts in f64.
+pub(super) fn trim_result_preview(orig: &EntityType, pieces: &[EntityType]) -> Vec<WireModel> {
+    let endless = matches!(orig, EntityType::Ray(_) | EntityType::XLine(_));
+    // One segment of the whole display extent can vanish at close zoom.
+    let original = if endless {
+        super::super::geom::entity_wire_pts(orig)
+    } else {
+        entity_pts(orig)
+    };
+    let mut kept: Vec<_> = pieces.iter().map(entity_pts).collect();
+    if let (true, [near, .., far]) = (endless, original.as_slice()) {
+        // A surviving ray has a new base, but its infinite end is still
+        // the same. Don't leave a phantom gap at the display extent.
+        let direction = DVec3::from_array(*far) - DVec3::from_array(*near);
+        for (piece, path) in pieces.iter().zip(&mut kept) {
+            if matches!(piece, EntityType::Ray(_)) && path.len() == 2 {
+                let d = DVec3::from_array(path[1]) - DVec3::from_array(path[0]);
+                path[1] = if d.dot(direction) > 0.0 { *far } else { *near };
+            }
+        }
+    }
+    removal_halos(&original, &kept)
+}
+
+fn removal_halos(original: &[[f64; 3]], kept: &[Vec<[f64; 3]>]) -> Vec<WireModel> {
+    let covers: Vec<_> = kept.iter().map(Vec::as_slice).collect();
+    uncovered_runs(original, &covers)
+        .into_iter()
+        .enumerate()
+        .map(|(i, run)| {
+            let color = WireModel::remove();
+            WireModel::solid_f64(format!("trim_rm_{i}"), run, color, false).into_halo(color)
+        })
+        .collect()
+}
 
 /// The halo of a cutting / boundary edge: the selection halo on a picked
 /// one, the hover halo on the candidate under the cursor.
@@ -269,8 +270,12 @@ pub fn trim_edge_glow(entity: &EntityType, candidate: bool) -> Vec<WireModel> {
     if points.len() < 2 {
         return Vec::new();
     }
-    let color = if candidate { WireModel::hover() } else { WireModel::SELECTED };
-    vec![WireModel::solid("trim_edge".into(), points, color, false).into_halo(color)]
+    let color = if candidate {
+        WireModel::hover()
+    } else {
+        WireModel::SELECTED
+    };
+    vec![WireModel::solid_f64("trim_edge".into(), points, color, false).into_halo(color)]
 }
 
 /// Trim/extend one entity at EVERY fence crossing: the pick is re-applied to
@@ -311,27 +316,13 @@ pub fn fence_result_preview(
         }
         let cutters = cutters_near(e, geos, !extend && !implied_edges);
         if let Some(pieces) = fence_pieces(e, &cutters, &fence_geos, window, extend) {
-            let mut wires = vec![WireModel::solid(
-                "trim_rm".into(),
-                entity_pts(e),
-                TRIM_REMOVE_GRAY,
-                false,
-            )];
-            for (i, pe) in pieces.iter().enumerate() {
-                wires.push(WireModel::solid(
-                    format!("trim_keep_{i}"),
-                    entity_pts(pe),
-                    WireModel::CYAN,
-                    false,
-                ));
-                if extend {
-                    if let Some(t) = extend_tail_preview(e, pe, "extend_tail") {
-                        wires.push(t);
-                    }
+            if extend {
+                for piece in &pieces {
+                    out.extend(extend_hover_wires(e, piece, all, handle, false));
                 }
+            } else {
+                out.extend(trim_result_preview(e, &pieces));
             }
-            // A trim marks what it removes; an extend shows its result.
-            out.extend(if extend { wires } else { trim_removed_only(wires) });
             if implied_edges {
                 let cuts = piece_cut_points(e, &pieces);
                 out.extend(implied_cut_guides(all, e.common().handle, &cuts));
@@ -345,50 +336,31 @@ pub fn fence_result_preview(
 /// curve beyond the original endpoint, so the preview shows the extension
 /// itself rather than only a recolored whole (#336). Generic over entity
 /// type via the sampled points.
-pub fn extend_tail_preview(
-    orig: &EntityType,
-    ext: &EntityType,
-    name: &str,
-) -> Option<WireModel> {
-    let op = entity_pts(orig);
+pub fn extend_tail_preview(orig: &EntityType, ext: &EntityType, name: &str) -> Option<WireModel> {
     let ep = entity_pts(ext);
+    tail_from_points(&entity_pts(orig), &ep, name)
+}
+
+fn tail_from_points(op: &[[f64; 3]], ep: &[[f64; 3]], name: &str) -> Option<WireModel> {
     if op.len() < 2 || ep.len() < 2 {
         return None;
     }
-    let d2 = |a: &[f32; 3], b: &[f32; 3]| {
-        let dx = a[0] - b[0];
-        let dy = a[1] - b[1];
-        dx * dx + dy * dy
-    };
-    let nearest_idx = |pts: &[[f32; 3]], q: &[f32; 3]| {
-        let mut best = 0usize;
-        let mut bd = f32::MAX;
-        for (i, p) in pts.iter().enumerate() {
-            let d = d2(p, q);
-            if d < bd {
-                bd = d;
-                best = i;
-            }
-        }
-        best
-    };
-    let of = op.first().unwrap();
-    let ol = op.last().unwrap();
-    let ef = ep.first().unwrap();
-    let el = ep.last().unwrap();
-    let tail: Vec<[f32; 3]> = if d2(ol, el) > 1e-10 {
-        let i = nearest_idx(&ep, ol);
-        ep[i..].to_vec()
-    } else if d2(of, ef) > 1e-10 {
-        let i = nearest_idx(&ep, of);
-        ep[..=i].to_vec()
-    } else {
-        return None;
-    };
+    let from = op[0];
+    let to = op[op.len() - 1];
+    let mut tail = Vec::new();
+    if !coincident(to, ep[ep.len() - 1]) {
+        let i = path_positions(&ep, to).last().map_or(0.0, |at| at.floor()) as usize;
+        tail.push(to);
+        tail.extend_from_slice(&ep[i + 1..]);
+    } else if !coincident(from, ep[0]) {
+        let i = path_positions(&ep, from).first().map_or(0.0, |at| at.ceil()) as usize;
+        tail.extend_from_slice(&ep[..i]);
+        tail.push(from);
+    }
     if tail.len() < 2 {
         return None;
     }
-    let mut w = WireModel::solid(name.into(), tail, [0.3, 1.0, 1.0, 1.0], false);
+    let mut w = WireModel::solid_f64(name.into(), tail, [0.3, 1.0, 1.0, 1.0], false);
     w.set_dash_pattern(0.8, [0.5, -0.3, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
     w.line_weight_px = 1.6;
     Some(w)
@@ -426,7 +398,7 @@ pub fn piece_cut_points(orig: &EntityType, pieces: &[EntityType]) -> Vec<[f64; 2
     let f = op.first().unwrap();
     let l = op.last().unwrap();
     let closed = (f[0] - l[0]).abs() < 1e-6 && (f[1] - l[1]).abs() < 1e-6;
-    let ends: Vec<[f32; 3]> = if closed { vec![] } else { vec![*f, *l] };
+    let ends: Vec<[f64; 3]> = if closed { vec![] } else { vec![*f, *l] };
     let mut out = Vec::new();
     for pe in pieces {
         let pp = entity_pts(pe);
@@ -440,7 +412,7 @@ pub fn piece_cut_points(orig: &EntityType, pieces: &[EntityType]) -> Vec<[f64; 2
                 dx * dx + dy * dy < 1e-6
             });
             if !is_orig_end {
-                out.push([q[0] as f64, q[1] as f64]);
+                out.push([q[0], q[1]]);
             }
         }
     }
@@ -452,14 +424,10 @@ pub fn piece_cut_points(orig: &EntityType, pieces: &[EntityType]) -> Vec<[f64; 2
 /// extension — from its drawn end to the cut — so the user sees WHICH edge
 /// causes the cut there. Lines get a straight guide, arcs follow the circle.
 
-pub fn implied_cut_guides(
-    all: &[EntityType],
-    target: Handle,
-    cuts: &[[f64; 2]],
-) -> Vec<WireModel> {
+pub fn implied_cut_guides(all: &[EntityType], target: Handle, cuts: &[[f64; 2]]) -> Vec<WireModel> {
     let mut out = Vec::new();
     'cuts: for (ci, cp) in cuts.iter().enumerate() {
-        let tol = 1e-6 * (1.0 + cp[0].abs() + cp[1].abs());
+        let tol = 1e-6 + 8.0 * f64::EPSILON * (cp[0].abs() + cp[1].abs());
         // Attributed to a drawn body → nothing implied to explain.
         for e in all {
             let h = e.common().handle;
@@ -490,13 +458,13 @@ pub fn implied_cut_guides(
                         let d_start = (cp[0] - ax).hypot(cp[1] - ay);
                         let d_end = (cp[0] - l.end.x).hypot(cp[1] - l.end.y);
                         let from = if d_start < d_end {
-                            [ax as f32, ay as f32, 0.0]
+                            [ax, ay, 0.0]
                         } else {
-                            [l.end.x as f32, l.end.y as f32, 0.0]
+                            [l.end.x, l.end.y, 0.0]
                         };
-                        let mut w = WireModel::solid(
+                        let mut w = WireModel::solid_f64(
                             format!("edge_guide_{ci}"),
-                            vec![from, [cp[0] as f32, cp[1] as f32, 0.0]],
+                            vec![from, [cp[0], cp[1], 0.0]],
                             OPT_YELLOW,
                             false,
                         );
@@ -521,18 +489,22 @@ pub fn implied_cut_guides(
                             (a0, -cw_from_start)
                         };
                         let steps = ((sweep.abs() * 16.0).ceil() as usize).max(2);
-                        let pts: Vec<[f32; 3]> = (0..=steps)
+                        let pts: Vec<[f64; 3]> = (0..=steps)
                             .map(|i| {
                                 let ang = base + sweep * (i as f64 / steps as f64);
                                 [
-                                    (a.center.x + a.radius * ang.cos()) as f32,
-                                    (a.center.y + a.radius * ang.sin()) as f32,
+                                    a.center.x + a.radius * ang.cos(),
+                                    a.center.y + a.radius * ang.sin(),
                                     0.0,
                                 ]
                             })
                             .collect();
-                        let mut w =
-                            WireModel::solid(format!("edge_guide_{ci}"), pts, OPT_YELLOW, false);
+                        let mut w = WireModel::solid_f64(
+                            format!("edge_guide_{ci}"),
+                            pts,
+                            OPT_YELLOW,
+                            false,
+                        );
                         w.set_dash_pattern(0.8, [0.5, -0.3, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
                         out.push(w);
                         continue 'cuts;
@@ -556,15 +528,15 @@ pub fn extend_hover_wires(
     target: Handle,
     implied_edges: bool,
 ) -> Vec<WireModel> {
-    let mut out = vec![WireModel::solid(
+    let extended = entity_pts(ext);
+    let tail = tail_from_points(&entity_pts(orig), &extended, "extend_tail");
+    let mut out = vec![WireModel::solid_f64(
         "extend_prev".into(),
-        entity_pts(ext),
+        extended,
         WireModel::CYAN,
         false,
     )];
-    if let Some(t) = extend_tail_preview(orig, ext, "extend_tail") {
-        out.push(t);
-    }
+    out.extend(tail);
     if implied_edges {
         // The moved endpoint is the cut against the (implied) boundary.
         let cuts = piece_cut_points(orig, std::slice::from_ref(ext));

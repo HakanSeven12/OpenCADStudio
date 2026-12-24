@@ -432,7 +432,7 @@ impl OpenCADStudio {
         let applied = Arc::clone(&session.applied);
         let rows = self.attribute_editor.attr_editor_rows.clone();
         let doc = &mut self.tabs[i].scene.session.document;
-        doc.replace_entity_arc(handle, applied);
+        doc.replace_entity_arc(handle, Arc::clone(&applied));
         let mut annotative = Vec::new();
         if let Some(EntityType::Insert(ins)) = doc.get_entity_mut(handle) {
             for row in &rows {
@@ -446,6 +446,12 @@ impl OpenCADStudio {
         }
         for (index, on) in annotative {
             crate::scene::annotative::set_attribute_annotative(doc, handle, index, on);
+        }
+        // The start of a justified text goes along now: a drawing can be saved
+        // before the window closes its undo step.
+        if let Some(mut shown) = doc.get_entity(handle).cloned() {
+            crate::entities::text_start::follow_edit(doc, Some(&applied), &mut shown);
+            doc.replace_entity_arc(handle, Arc::new(shown));
         }
         self.tabs[i]
             .scene

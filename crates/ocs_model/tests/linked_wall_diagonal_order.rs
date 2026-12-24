@@ -78,7 +78,7 @@ fn build(rails: &[Vec<Vector3>], order: &[usize], weeding_distance: f64) -> Vec<
             let EntityType::Extended(entity) = entity else {
                 return None;
             };
-            let ExtendedEntityData::Arch(data) = &entity.data else {
+            let ExtendedEntityData::Civil(data) = &entity.data else {
                 return None;
             };
             (entity.common.handle == handle)

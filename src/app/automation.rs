@@ -67,8 +67,8 @@ pub fn serve(read_only: bool) {
 
 /// Headless one-shot format conversion (`--export IN OUT`). Loads `input`,
 /// writes `output` (format chosen from `output`'s extension), and returns a
-/// process exit code (0 on success, 3 when MTEXT data would be lost without
-/// `allow_lossy`). No window is created.
+/// process exit code (0 on success, 3 when MTEXT data, or an object that a DXF
+/// cannot hold, would be lost without `allow_lossy`). No window is created.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn export_headless(
     input: &std::path::Path,
@@ -104,13 +104,15 @@ pub fn export_headless(
     let is_dxf = output
         .extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("dxf"));
-    let losses = crate::io::mtext_losses_on_save(&doc, version, is_dxf);
-    for (loss, count) in &losses {
-        eprintln!(
-            "export: {} would lose {}",
-            output.display(),
-            loss.message(*count)
-        );
+    let mut losses: Vec<String> = crate::io::mtext_losses_on_save(&doc, version, is_dxf)
+        .into_iter()
+        .map(|(loss, count)| loss.message(count))
+        .collect();
+    if is_dxf {
+        losses.extend(crate::io::dropped_on_dxf_save(&doc));
+    }
+    for loss in &losses {
+        eprintln!("export: {} would lose {loss}", output.display());
     }
     if !losses.is_empty() && !allow_lossy {
         eprintln!("export: refused; pass --allow-lossy to write it anyway");
@@ -453,7 +455,7 @@ pub(crate) fn entity_type_matches(entity: &document::EntityType, requested: &str
     // A civil / AEC Extended entity's identity is its class record's dxf_name
     // ("AECC_ALIGNMENT", "AECC_COGO_POINT"), which `dxf_name()` hides behind
     // the "ENTITY" blacklisted above. Compare the class name too, so scripts
-    // can query these by class instead of only via `where /data/Arch/...`.
+    // can query these by class instead of only via `where /data/<Toolset>/...`.
     if let document::EntityType::Extended(extended) = entity {
         if extended.class_name().eq_ignore_ascii_case(requested) {
             return true;
@@ -648,7 +650,7 @@ pub(crate) fn entity_json(
         // name, description and location (it has no geometry record of its
         // own to read them from).
         E::Extended(x) => {
-            if let document::entities::ExtendedEntityData::Arch(a) = &x.data {
+            if let Some((_, a)) = x.data.toolset_record() {
                 map.insert("class".into(), json!(a.dxf_name));
                 let number = (a.dxf_name == "AECC_COGO_POINT")
                     .then(|| a.cogo_point_number())
@@ -9059,14 +9061,14 @@ mod type_name_tests {
     fn civil_entity(dxf_name: &str) -> document::EntityType {
         document::EntityType::Extended(Box::new(document::entities::ExtendedEntity {
             common: document::entities::EntityCommon::new(),
-            data: document::entities::ExtendedEntityData::Arch(
-                document::classes::arch::ArchEntityData::from_parts(dxf_name, "", None),
+            data: document::entities::ExtendedEntityData::Civil(
+                document::classes::ToolsetEntity::from_parts(dxf_name, "", None),
             ),
         }))
     }
 
     /// R3.2: a civil entity is findable by its class name, not only as
-    /// "Extended Entity" or through `where /data/Arch/dxf_name`.
+    /// "Extended Entity" or through `where /data/Civil/dxf_name`.
     #[test]
     fn civil_class_names_find_extended_entities() {
         let alignment = civil_entity("AECC_ALIGNMENT");

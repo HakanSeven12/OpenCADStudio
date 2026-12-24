@@ -827,6 +827,7 @@ fn entity_transaction_validates_before_mutation_and_undoes_as_one_step() {
     );
 }
 
+mod center_objects;
 mod xrecord;
 mod host_tables;
 
@@ -1071,10 +1072,11 @@ fn run_mesh_lifecycle(case: &MeshCase) {
             .replace("LAYER0", &layer0.unwrap_or_default().to_string()),
     );
     let expected = host.document().get_entity(handle).unwrap().clone();
-    assert_eq!(
-        (case.digest)(&expected),
+    let digest = (case.digest)(&expected);
+    assert!(
+        digest_matches(&digest, case.expect_edited),
+        "edit failed: {digest} != {}: {}",
         case.expect_edited,
-        "edit failed: {}",
         last_output(&host)
     );
     assert_eq!(expected.common(), created.common());
@@ -5728,6 +5730,8 @@ fn bundled_lisp_plugin_discovers_spawns_and_evaluates() {
     );
 }
 
+mod panel_typing;
+
 mod plugin_panels;
 
 mod plugin_bindings;
@@ -6239,12 +6243,12 @@ fn op_invoke_entity_reads_serve_real_civil_data_under_their_caps() {
         &mut app,
         OP_GET,
         &get_args(
-            r#""/common/handle","/data/Arch/dxf_name","/civil/start_station","/civil/elements""#,
+            r#""/common/handle","/data/Civil/dxf_name","/civil/start_station","/civil/elements""#,
         ),
     );
     assert_eq!(values["rev"], revision);
     assert_eq!(values["values"]["/common/handle"], alignment.value());
-    assert_eq!(values["values"]["/data/Arch/dxf_name"], "AECC_ALIGNMENT");
+    assert_eq!(values["values"]["/data/Civil/dxf_name"], "AECC_ALIGNMENT");
     assert_eq!(values["values"]["/civil/start_station"], 0.0);
     let elements = values["values"]["/civil/elements"]
         .as_array()
@@ -7590,7 +7594,7 @@ fn op_invoke_entity_create_makes_a_point_and_a_group_in_one_undo_step() {
     );
     match host.document().get_entity(point_handle) {
         Some(document::EntityType::Extended(extended)) => match &extended.data {
-            document::entities::ExtendedEntityData::Arch(data) => {
+            document::entities::ExtendedEntityData::Civil(data) => {
                 assert_eq!(data.dxf_name, "AECC_COGO_POINT");
                 assert_eq!(data.cogo_point_number(), Some(points[0].number));
             }
@@ -7600,7 +7604,7 @@ fn op_invoke_entity_create_makes_a_point_and_a_group_in_one_undo_step() {
     }
     let group_handle = handle_of(&summaries[0]);
     match host.document().objects.get(&group_handle) {
-        Some(document::objects::ObjectType::Arch(object)) => {
+        Some(document::objects::ObjectType::Civil(object)) => {
             assert_eq!(object.dxf_name, "AECC_POINT_PG");
         }
         other => panic!("the created group's object, got {other:?}"),
@@ -8571,7 +8575,7 @@ fn op_invoke_entity_update_changes_a_point_and_a_group_in_one_undo_step() {
     );
     match host.document().get_entity(point) {
         Some(document::EntityType::Extended(extended)) => match &extended.data {
-            document::entities::ExtendedEntityData::Arch(data) => {
+            document::entities::ExtendedEntityData::Civil(data) => {
                 assert_eq!(data.cogo_point_number(), Some(9), "the record follows");
             }
             other => panic!("the point's arch record, got {other:?}"),
@@ -8603,7 +8607,7 @@ fn op_invoke_entity_update_changes_a_point_and_a_group_in_one_undo_step() {
     );
     let host = HostSession::new(&mut app, 0);
     let group_record = match host.document().objects.get(&group) {
-        Some(document::objects::ObjectType::Arch(record)) => record,
+        Some(document::objects::ObjectType::Civil(record)) => record,
         other => panic!("the changed group's object, got {other:?}"),
     };
     assert_eq!(group_record.dxf_name, "AECC_POINT_PG");
@@ -9238,7 +9242,7 @@ fn op_invoke_entity_update_and_delete_cross_item_claims_are_refused_per_item() {
     let host = HostSession::new(&mut app, 0);
     let names = |handle: document::Handle| {
         match host.document().objects.get(&handle) {
-            Some(document::objects::ObjectType::Arch(record)) => record.decode().strings,
+            Some(document::objects::ObjectType::Civil(record)) => record.decode().strings,
             other => panic!("the group's object, got {other:?}"),
         }
     };
@@ -9439,7 +9443,7 @@ fn op_invoke_entity_delete_serves_a_point_with_its_group_check_and_cascade() {
     assert!(host.document().get_entity(eight).is_none(), "the point is gone");
     let numbers = |handle: document::Handle| -> Vec<u32> {
         match host.document().objects.get(&handle) {
-            Some(document::objects::ObjectType::Arch(record)) => record.point_group_numbers(),
+            Some(document::objects::ObjectType::Civil(record)) => record.point_group_numbers(),
             other => panic!("the group's object, got {other:?}"),
         }
     };
@@ -9923,7 +9927,7 @@ fn op_invoke_entity_update_step_undo_and_redo_restore_every_field() {
     let point_state = |host: &HostSession<'_>, handle: document::Handle| {
         let number = match host.document().get_entity(handle) {
             Some(document::EntityType::Extended(extended)) => match &extended.data {
-                document::entities::ExtendedEntityData::Arch(data) => data.cogo_point_number(),
+                document::entities::ExtendedEntityData::Civil(data) => data.cogo_point_number(),
                 other => panic!("the point's arch record, got {other:?}"),
             },
             other => panic!("the point's entity, got {other:?}"),
@@ -9943,7 +9947,7 @@ fn op_invoke_entity_update_step_undo_and_redo_restore_every_field() {
     };
     let group_state = |host: &HostSession<'_>, handle: document::Handle| {
         match host.document().objects.get(&handle) {
-            Some(document::objects::ObjectType::Arch(record)) => {
+            Some(document::objects::ObjectType::Civil(record)) => {
                 let decoded = record.decode();
                 (
                     decoded.strings.first().cloned().unwrap_or_default(),
@@ -10142,7 +10146,7 @@ fn op_invoke_entity_delete_cascade_step_undo_and_redo_restore_the_group() {
     let group = handle_of(&created.results[0].outcome);
     let numbers = |host: &HostSession<'_>, handle: document::Handle| -> Vec<u32> {
         match host.document().objects.get(&handle) {
-            Some(document::objects::ObjectType::Arch(record)) => record.point_group_numbers(),
+            Some(document::objects::ObjectType::Civil(record)) => record.point_group_numbers(),
             other => panic!("the group's object, got {other:?}"),
         }
     };
@@ -10549,7 +10553,7 @@ fn op_invoke_entity_update_renumber_and_group_list_refused_or_applied_by_the_rul
 /// tests.
 fn group_numbers_of(host: &HostSession<'_>, handle: document::Handle) -> Vec<u32> {
     match host.document().objects.get(&handle) {
-        Some(document::objects::ObjectType::Arch(record)) => record.point_group_numbers(),
+        Some(document::objects::ObjectType::Civil(record)) => record.point_group_numbers(),
         other => panic!("the group's object, got {other:?}"),
     }
 }
@@ -12441,7 +12445,7 @@ fn a_pick_on_a_registered_surface_answers_the_triangle_slot() {
     let Some(EntityType::Extended(entity)) = doc.get_entity(surface) else {
         panic!("the surface is an entity");
     };
-    let document::entities::ExtendedEntityData::Arch(data) = &entity.data else {
+    let document::entities::ExtendedEntityData::Civil(data) = &entity.data else {
         panic!("the surface keeps an arch record");
     };
     let triangulation = data.tin_surface().or_else(|| data.tin_snapshot()).expect("decoded");

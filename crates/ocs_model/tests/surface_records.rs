@@ -31,7 +31,7 @@ mod paste {
     }
     fn name(doc: &CadDocument, h: Handle) -> String {
         let Some(EntityType::Extended(x)) = doc.get_entity(h) else { panic!("no surface") };
-        let ExtendedEntityData::Arch(a) = &x.data else { panic!("not a surface") };
+        let ExtendedEntityData::Civil(a) = &x.data else { panic!("not a surface") };
         a.surface_name().unwrap_or_default()
     }
     /// A surface of the base's points with `pasted` pasted onto it, then
@@ -50,7 +50,7 @@ mod paste {
     }
     fn drawn(doc: &CadDocument, h: Handle) -> Vec<[Vector3; 3]> {
         let Some(EntityType::Extended(x)) = doc.get_entity(h) else { panic!("no surface") };
-        let ExtendedEntityData::Arch(a) = &x.data else { panic!("not a surface") };
+        let ExtendedEntityData::Civil(a) = &x.data else { panic!("not a surface") };
         a.tin_surface().unwrap().visible_triangles().collect()
     }
     /// Elevation of drawn triangles at a plan point; `None` off them.
@@ -206,7 +206,7 @@ mod paste {
         std::fs::remove_file(&path).unwrap();
         assert_eq!(drawn(&back, h), drawn(&doc, h));
         let Some(EntityType::Extended(x)) = back.get_entity(h) else { panic!() };
-        let ExtendedEntityData::Arch(a) = &x.data else { panic!() };
+        let ExtendedEntityData::Civil(a) = &x.data else { panic!() };
         let (defs, _) = a.tin_definitions().unwrap();
         assert_eq!(defs[1].operation, TinOperation::PasteSurface);
         assert_eq!(defs[1].sources, vec![sq.value()]);
@@ -253,7 +253,7 @@ mod paste {
         assert_matches(&tris, (0.0, 0.0), (10.0, 10.0), (-0.3, 1.0), expected_stack(1.0, -0.3));
         assert!((plan_area(&tris) - 100.0).abs() < 1e-6);
         let Some(EntityType::Extended(x)) = doc.get_entity(h) else { panic!() };
-        let ExtendedEntityData::Arch(a) = &x.data else { panic!() };
+        let ExtendedEntityData::Civil(a) = &x.data else { panic!() };
         let (defs, auto) = a.tin_definitions().unwrap();
         assert!(auto, "a composite rebuilds itself when a member changes");
         assert_eq!(defs.iter().map(|d| (d.operation.clone(), d.sources.clone(), d.texts.clone())).collect::<Vec<_>>(), [(og, "OG"), (strip, "STRIP"), (pick, "PICKUP")].map(|(h, n)| (TinOperation::PasteSurface, vec![h.value()], vec![n.to_string()])).to_vec());
@@ -382,9 +382,9 @@ mod volume {
         std::fs::remove_file(&path).unwrap();
         back
     }
-    fn arch(doc: &CadDocument, h: Handle) -> document::acadrust::classes::arch::ArchEntityData {
+    fn arch(doc: &CadDocument, h: Handle) -> document::acadrust::classes::arch::ToolsetEntity {
         let Some(EntityType::Extended(x)) = doc.get_entity(h) else { panic!() };
-        let ExtendedEntityData::Arch(a) = &x.data else { panic!() };
+        let ExtendedEntityData::Civil(a) = &x.data else { panic!() };
         a.clone()
     }
     fn props(name: &str) -> SurfaceProperties {
@@ -733,7 +733,7 @@ mod tin {
         let back = DwgReader::from_file(&path).unwrap().read().unwrap();
         std::fs::remove_file(&path).unwrap();
         let Some(document::acadrust::entities::EntityType::Extended(x)) = back.get_entity(h) else { panic!() };
-        let document::acadrust::entities::ExtendedEntityData::Arch(r) = &x.data else { panic!() };
+        let document::acadrust::entities::ExtendedEntityData::Civil(r) = &x.data else { panic!() };
         let (read, auto) = r.tin_definitions().unwrap();
         assert!(auto);
         assert_eq!(read.iter().map(|d| (&d.operation, &d.texts)).collect::<Vec<_>>(), defs.iter().map(|d| (&d.operation, &d.texts)).collect::<Vec<_>>());
@@ -753,7 +753,7 @@ mod tin {
 
 mod tin_definitions {
     use super::*;
-    use document::acadrust::classes::arch::ArchEntityData;
+    use document::acadrust::classes::arch::ToolsetEntity;
     use document::acadrust::entities::{LwPolyline, LwVertex};
 
     mod rt_data {
@@ -773,11 +773,11 @@ mod tin_definitions {
             back
         }
 
-        pub fn rt_data_entities<'a>(doc: &'a CadDocument, dxf_name: &str) -> Vec<(Handle, &'a ArchEntityData)> {
+        pub fn rt_data_entities<'a>(doc: &'a CadDocument, dxf_name: &str) -> Vec<(Handle, &'a ToolsetEntity)> {
             doc.entities()
                 .filter_map(|e| match e {
                     EntityType::Extended(x) => match &x.data {
-                        ExtendedEntityData::Arch(d) if d.dxf_name == dxf_name => Some((x.common.handle, d)),
+                        ExtendedEntityData::Civil(d) if d.dxf_name == dxf_name => Some((x.common.handle, d)),
                         _ => None,
                     },
                     _ => None,

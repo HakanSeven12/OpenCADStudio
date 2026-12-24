@@ -1666,7 +1666,7 @@ fn append_pdf_page(
     });
     let plot_style = page.plot_style.as_ref().or(fallback_plot_style);
     let options = page.options;
-    let line_step = vector_step(options, scale);
+    let line_step = LineStep::new(options, scale);
     let mut ops: Vec<Op> = Vec::new();
     let mut named_styles: std::collections::HashMap<String, Option<PlotStyleTable>> =
         std::collections::HashMap::new();
@@ -2719,7 +2719,106 @@ fn vector_step(options: PdfPlotOptions, scale: f32) -> Option<f32> {
         .map(|dpi| 72.0 / dpi as f32 / scale.max(1e-6))
 }
 
-fn flush_line(ops: &mut Vec<Op>, pts: &[LinePoint], dot_radius: Option<Pt>, step: Option<f32>) {
+/// How finely a line is written, in the pre-CTM coordinate space.
+#[derive(Clone, Copy)]
+struct LineStep {
+    /// The grid of `PlotOptions::vector_dpi`, when one is asked for.
+    grid: Option<f32>,
+    /// How far a line may move when points are left out: half the last
+    /// digit a coordinate is written with.
+    slack: f32,
+}
+
+impl LineStep {
+    fn new(options: PdfPlotOptions, scale: f32) -> Self {
+        Self {
+            grid: vector_step(options, scale),
+            slack: 0.005 / scale.max(1e-6),
+        }
+    }
+}
+
+/// `pts` without the points a line within `slack` does not need. A plan
+/// plotted small carries curves and hatches in steps far finer than the
+/// page can show: thousands of points written with the same digits.
+fn thinned(pts: &[LinePoint], slack: f32) -> std::borrow::Cow<'_, [LinePoint]> {
+    /// Longest stretch of chords looked at in one go.
+    const STRETCH: usize = 512;
+    let xy = |i: usize| glam::Vec2::new(pts[i].p.x.0, pts[i].p.y.0);
+    let n = pts.len();
+    if n < 3 || pts[0].bezier || pts[n - 1].bezier {
+        return pts.into();
+    }
+    let mut keep = vec![false; n];
+    keep[0] = true;
+    keep[n - 1] = true;
+    let (mut last, mut i) = (0, 0);
+    while i + 1 < n {
+        if pts[i + 1].bezier {
+            // A curve goes whole, or not at all when it stays at the last
+            // point kept.
+            let Some(end) = (i + 2..n).find(|&k| !pts[k].bezier) else {
+                return pts.into();
+            };
+            if (i + 1..=end).any(|k| xy(k).distance(xy(last)) > slack) {
+                keep[i + 1..=end].fill(true);
+                last = end;
+            }
+            i = end;
+            continue;
+        }
+        // Chords: the point farthest off the line between two kept ones
+        // stays while it is off by more than the slack.
+        let mut end = i + 1;
+        while end + 1 < n && end - i < STRETCH && !pts[end + 1].bezier {
+            end += 1;
+        }
+        let mut open = vec![(i, end)];
+        let mut found = false;
+        while let Some((a, b)) = open.pop() {
+            let (from, along) = (xy(a), xy(b) - xy(a));
+            let length = along.length_squared();
+            let off = |k: usize| {
+                let v = xy(k) - from;
+                let t = if length > 0.0 { (v.dot(along) / length).clamp(0.0, 1.0) } else { 0.0 };
+                (v - along * t).length()
+            };
+            let far = (a + 1..b)
+                .map(|k| (k, off(k)))
+                .fold((a, slack), |best, next| if next.1 > best.1 { next } else { best });
+            if far.0 != a {
+                keep[far.0] = true;
+                found = true;
+                open.extend([(a, far.0), (far.0, b)]);
+            }
+        }
+        if found || xy(end).distance(xy(last)) > slack {
+            keep[end] = true;
+            last = end;
+        }
+        i = end;
+    }
+    // A path that closes on itself keeps its extent, however small.
+    if keep.iter().filter(|&&keep| keep).count() == 2 && xy(0).distance(xy(n - 1)) <= slack {
+        let far = (1..n - 1)
+            .filter(|&k| !pts[k].bezier)
+            .max_by(|&a, &b| xy(0).distance(xy(a)).total_cmp(&xy(0).distance(xy(b))));
+        if let Some(far) = far {
+            keep[far] = true;
+        }
+    }
+    if keep.iter().all(|&keep| keep) {
+        return pts.into();
+    }
+    pts.iter()
+        .zip(keep)
+        .filter(|(_, keep)| *keep)
+        .map(|(point, _)| point.clone())
+        .collect::<Vec<_>>()
+        .into()
+}
+
+fn flush_line(ops: &mut Vec<Op>, pts: &[LinePoint], dot_radius: Option<Pt>, step: LineStep) {
     flush_stroke(ops, pts, dot_radius, step, false, false);
 }
 
@@ -2731,13 +2830,13 @@ fn flush_stroke(
     ops: &mut Vec<Op>,
     pts: &[LinePoint],
     dot_radius: Option<Pt>,
-    step: Option<f32>,
+    step: LineStep,
     as_rectangle: bool,
     closed: bool,
 ) {
     // Snapped to the vector resolution, points that land together merge.
     let snapped: Vec<LinePoint>;
-    let pts = match step {
+    let pts = match step.grid {
         Some(step) => {
             let snap = |v: f32| (v / step).round() * step;
             let mut out: Vec<LinePoint> = Vec::with_capacity(pts.len());
@@ -2773,6 +2872,8 @@ fn flush_stroke(
             return;
         }
     }
+    let thin = thinned(pts, step.slack);
+    let pts = thin.as_ref();
     if as_rectangle {
         if let Some(rectangle) = axis_rectangle(pts) {
             ops.push(Op::DrawRectangle { rectangle });
@@ -3469,7 +3570,7 @@ fn emit_hatch(
                 },
             ];
             let dot_radius = Pt(SCREEN_DOT_MM * MM_TO_PT / (2.0 * scale.max(1e-6)));
-            flush_line(ops, &points, Some(dot_radius), vector_step(options, scale));
+            flush_line(ops, &points, Some(dot_radius), LineStep::new(options, scale));
         }
         return;
     }
@@ -4596,6 +4697,72 @@ mod tests {
             // Under the CTM the step grows by `scale`: it must stay 1/600 in.
             assert!((step * scale - 72.0 / 600.0).abs() < 1e-5, "scale {scale}");
         }
+    }
+
+    fn path(points: &[(f32, f32, bool)]) -> Vec<LinePoint> {
+        points
+            .iter()
+            .map(|&(x, y, bezier)| LinePoint { p: Point { x: Pt(x), y: Pt(y) }, bezier })
+            .collect()
+    }
+
+    fn off_line(p: (f32, f32), line: &[LinePoint]) -> f32 {
+        let p = glam::Vec2::new(p.0, p.1);
+        line.windows(2)
+            .map(|pair| {
+                let a = glam::Vec2::new(pair[0].p.x.0, pair[0].p.y.0);
+                let d = glam::Vec2::new(pair[1].p.x.0, pair[1].p.y.0) - a;
+                let t = ((p - a).dot(d) / d.length_squared().max(1e-20)).clamp(0.0, 1.0);
+                (p - a - d * t).length()
+            })
+            .fold(f32::INFINITY, f32::min)
+    }
+
+    /// Steps finer than the written digits go, and the line stays in place.
+    #[test]
+    fn a_line_in_tiny_steps_is_written_with_the_points_it_needs() {
+        let wave: Vec<(f32, f32, bool)> = (0..5000)
+            .map(|i| i as f32 * 0.004)
+            .map(|x| (x, x.sin(), false))
+            .collect();
+        let thin = super::thinned(&path(&wave), 0.005).into_owned();
+        assert!(thin.len() < 300, "{} points", thin.len());
+        for &(x, y, _) in &wave {
+            assert!(off_line((x, y), &thin) <= 0.0051, "{x}, {y}");
+        }
+        // Corners stay, and so does a line drawn there and back.
+        for corners in [
+            &[(0.0, 0.0, false), (10.0, 0.0, false), (10.0, 5.0, false)][..],
+            &[(0.0, 0.0, false), (10.0, 0.0, false), (4.0, 0.0, false)][..],
+        ] {
+            assert_eq!(super::thinned(&path(corners), 0.005).len(), 3);
+        }
+    }
+
+    /// A curve is written whole or left out; a tiny closed one stays a mark.
+    #[test]
+    fn curves_too_small_to_write_are_left_out() {
+        let mut curves = vec![(0.0, 0.0, false)];
+        for i in 0..100 {
+            let x = i as f32 * 0.0001;
+            curves.extend([(x, 0.0, true), (x, 0.0, true), (x, 0.0, false)]);
+        }
+        curves.extend([(1.0, 1.0, true), (2.0, 1.0, true), (3.0, 0.0, false)]);
+        let thin = super::thinned(&path(&curves), 0.005).into_owned();
+        let kinds: Vec<bool> = thin.iter().map(|point| point.bezier).collect();
+        assert!(thin.len() <= 7, "{} points", thin.len());
+        assert_eq!(kinds[kinds.len() - 4..], [false, true, true, false]);
+
+        let speck = [
+            (5.0, 5.0, false),
+            (5.001, 5.0, false),
+            (5.003, 5.0, false),
+            (5.001, 5.001, false),
+            (5.0, 5.0, false),
+        ];
+        let thin = super::thinned(&path(&speck), 0.005).into_owned();
+        assert_eq!(thin.len(), 3);
+        assert_eq!(thin[1].p.x.0, 5.003);
     }
 
     #[test]

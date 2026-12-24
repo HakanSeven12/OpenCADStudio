@@ -13,5 +13,5 @@ related: EDITCORRIDORPROPERTIES, REBUILDCORRIDOR, SECTIONVOLUMES
 - Links coded Top are green, those coded Datum have the accent colour, and the ground is brown. Widths and heights are in one scale.
 - The list gives each point's offset from the baseline (negative to the left), its elevation and its codes.
 - Adding or removing a section is one undo step, and the corridor is built again.
-- A corridor built by another application can be looked at but not changed. When it cannot be rebuilt whole, the sections shown are those the drawing holds.
+- A corridor whose rebuild here would lose some of its sections can be looked at but not changed. When it cannot be rebuilt whole, the sections shown are those the drawing holds.
 - The widths and slopes of a single section cannot be changed: change the assembly, or give the region a target.

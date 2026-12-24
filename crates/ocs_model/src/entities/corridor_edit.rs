@@ -3,9 +3,7 @@
 
 use std::sync::Arc;
 
-use document::classes::arch::ArchEntityData;
 use document::classes::civil::{self as c3d, CivilKind, CorridorDefinition, TargetKind};
-use document::entities::ExtendedEntityData;
 use document::{Document, EntityType, Handle};
 use ocs_corridor::Baseline;
 use ocs_tin::Vector2;
@@ -22,11 +20,9 @@ pub fn definition(document: &Document, handle: Handle) -> Option<Arc<CorridorDef
 pub enum Refusal {
     /// The object is no corridor, or its record is not read.
     Unread,
-    /// The record holds the sections another application built, which are
-    /// not written again here.
-    Built,
-    /// The regions follow the alignment's geometry.
-    Locked,
+    /// The corridor is built, and a rebuild here would leave out some of
+    /// what its sections follow.
+    Lossy,
     /// What the record's writer says of the new definition.
     Writer(String),
 }
@@ -35,11 +31,8 @@ pub enum Refusal {
 pub fn editable(document: &Document, handle: Handle) -> Result<(), Refusal> {
     let data = civil(document, handle.value(), CivilKind::Corridor).ok_or(Refusal::Unread)?;
     let definition = definition(document, handle).ok_or(Refusal::Unread)?;
-    if is_built(data) || definition.baselines.iter().any(|b| b.built) {
-        return Err(Refusal::Built);
-    }
-    if definition.geometry_lock {
-        return Err(Refusal::Locked);
+    if is_built(data) && rebuild(document, data).is_ok_and(|b| !b.notes.is_empty()) {
+        return Err(Refusal::Lossy);
     }
     if definition.baselines.iter().all(|b| b.regions.is_empty()) {
         return Err(Refusal::Unread);
@@ -47,41 +40,16 @@ pub fn editable(document: &Document, handle: Handle) -> Result<(), Refusal> {
     Ok(())
 }
 
-fn arch_mut(document: &mut Document, handle: Handle) -> Option<&mut ArchEntityData> {
-    match document.get_entity_mut(handle)? {
-        EntityType::Extended(x) => match &mut x.data {
-            ExtendedEntityData::Arch(data) => Some(data),
-            _ => None,
-        },
-        _ => None,
-    }
-}
-
 /// Writes `new` as the definition of the corridor `handle`, which keeps its
-/// handle and style. Refused, with the corridor as it was, when its record
-/// holds something that would be lost.
+/// handle, its styles and whatever else its record holds. A corridor that is
+/// built is written with the sections `new` gives. Refused, with the drawing
+/// as it was, when some of them would be lost or the record is not written.
 pub fn set_definition(document: &mut Document, handle: Handle, new: &CorridorDefinition) -> Result<(), Refusal> {
     editable(document, handle)?;
-    let was = document.get_entity(handle).cloned().ok_or(Refusal::Unread)?;
-    let old = definition(document, handle).ok_or(Refusal::Unread)?;
-    let refused = |e: document::error::DxfError| Refusal::Writer(e.to_string());
-    let targets = |d: &CorridorDefinition| d.baselines.iter().flat_map(|b| &b.regions).next().map(|r| r.targets.clone()).unwrap_or_default();
-    // Writing what it holds already must give the record back bit for bit.
-    c3d::create::set_corridor_region_targets(document, handle, 0, &targets(&old)).map_err(refused)?;
-    let style = civil(document, handle.value(), CivilKind::Corridor).and_then(|d| d.typed_handles().get(1).map(|r| r.0));
-    let layer = was.common().layer.clone();
-    let made = c3d::add_corridor_with_style(document, new, Handle::new(style.unwrap_or(0)), Some(&layer)).map_err(refused)?;
-    let data = arch_mut(document, made).map(|d| d.clone());
-    document.remove_entity(made);
-    let written = data.zip(arch_mut(document, handle)).map(|(data, own)| *own = data);
-    // Once more under its own handle.
-    let kept = written.ok_or(Refusal::Unread).and_then(|()| c3d::create::set_corridor_region_targets(document, handle, 0, &targets(new)).map_err(refused));
-    if kept.is_err() {
-        if let Some(own) = document.get_entity_mut(handle) {
-            *own = was;
-        }
+    if civil(document, handle.value(), CivilKind::Corridor).is_some_and(is_built) {
+        return super::corridor_write::set_built(document, handle, new);
     }
-    kept
+    c3d::set_corridor_definition(document, handle, new).map_err(|e| Refusal::Writer(e.to_string()))
 }
 
 /// The alignment's stations a baseline runs over: its start and end.

@@ -21,6 +21,6 @@ related: CREATECORRIDOR, REBUILDCORRIDOR, VIEWEDITCORRIDORSECTION
 - Each **Apply** is one undo step.
 - The regions of a baseline cannot overlap, and must stay on the alignment. A gap between two is allowed.
 - A new assembly clears the region's targets: they belonged to the parts of the old one.
-- A corridor built by another application, or with its regions locked to the alignment's geometry, can be looked at but not changed.
+- A corridor that is built is written with its new sections. When rebuilding it here would lose some of them (a target or a superelevation that is not followed), it can be looked at but not changed.
 - Only targets OpenCAD Studio follows are offered. Any other target of a region is counted and kept as it is.
 - The parameter names written for new targets are those of the stock subassemblies (TargetHA for a width, TargetDTM for a surface). Civil 3D ignores a target its subassembly does not define.

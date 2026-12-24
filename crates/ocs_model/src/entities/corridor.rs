@@ -1,7 +1,8 @@
 //! Rebuilds a Civil 3D corridor from what its record defines: reads the
 //! baselines, profiles and assemblies out of the drawing and hands them to
 //! `ocs_corridor`. Nothing is written to the drawing: what a rebuild draws
-//! is kept in memory (see [`rebuild_drawn`]) until the drawing is closed.
+//! is kept in memory (see [`rebuild_drawn`]) until the drawing is closed,
+//! and goes into the copy a save writes (see [`super::corridor_write`]).
 //!
 //! Each subassembly takes the shape its own record stores, so stock and
 //! third-party subassemblies are built without the program that made them.
@@ -496,6 +497,11 @@ pub fn rebuild(document: &Document, data: &ArchEntityData) -> Result<Rebuilt, Er
     let definition = super::civil::corridor_read(data)
         .0
         .ok_or_else(|| refuse("the corridor's definition cannot be read"))?;
+    rebuild_defined(document, &definition)
+}
+
+/// Works a corridor of the drawing out as `definition` has it.
+pub(super) fn rebuild_defined(document: &Document, definition: &c3d::CorridorDefinition) -> Result<Rebuilt, Error> {
     let mut out = Rebuilt::default();
     let mut ground = Ground::new(document);
     for (b, line) in definition.baselines.iter().enumerate() {

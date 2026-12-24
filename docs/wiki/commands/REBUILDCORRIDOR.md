@@ -8,7 +8,7 @@ related: CREATECORRIDOR, EDITPROFILEGEOMETRY, EDITALIGNMENTGEOMETRY
 
 ## Notes
 - The corridor draws its sections' links in its code set style and a feature line along each point code.
-- The drawing does not change: the result is kept while OpenCAD Studio is open, is not saved, and is not an undo step. Run the command again after the drawing is opened again.
+- The result is drawn at once and is not an undo step. Saving the drawing writes it into the file, with the surfaces the corridor makes, so the corridor opens built. A corridor whose rebuild leaves something out (see below) is saved as it was.
 - A corridor that is drawn follows edits of its alignments, profiles, assemblies and targets by itself; the edit and the corridor are one undo step. If it cannot follow one, the command line says so and it keeps the sections the drawing holds.
 - The corridor's surfaces are worked out with it and follow it: commands that read surfaces, such as SECTIONVOLUMES, CORRIDOREXTRACTSURFACES and QUICKPROFILE, read them as they are now, and a surface the drawing has an object for is drawn again.
 - A corridor surface covers only the strips between one section and the next. Where two regions or links leave a gap, it stays open; Civil 3D can fill it when the surface has no boundary.
@@ -19,4 +19,4 @@ related: CREATECORRIDOR, EDITPROFILEGEOMETRY, EDITALIGNMENTGEOMETRY
 - Surface targets: daylight slopes with one cut and one fill slope, slopes with benches between them, and links to a surface at an offset stop at the surface.
 - Not followed: elevation targets, targets that are alignments or feature lines, and subassemblies of other kinds with targets. These keep the assembly's shape, and the command line says so.
 - A corridor another application already built keeps its own sections when something in it cannot be followed.
-- Commands that read a built corridor (CREATEPOINTSFROMCORRIDOR, FEATURELINESFROMCORRIDOR) still read the drawing's records, not this result.
+- Commands that read a built corridor (CREATEPOINTSFROMCORRIDOR, FEATURELINESFROMCORRIDOR) read the result once the drawing has been saved and opened again.

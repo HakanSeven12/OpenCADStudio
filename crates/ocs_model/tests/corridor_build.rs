@@ -246,6 +246,41 @@ fn corridors_match_what_the_application_built() {
                 ));
             }
         }
+        // Saved, the rebuilt corridors open with the sections and surfaces
+        // drawn here.
+        let mut saved = doc.clone();
+        let written = ocs_model::entities::corridor_write::write_drawn(&mut saved);
+        let bytes = document::io::dwg::DwgWriter::write_to_vec(&saved).unwrap();
+        let back = Document::from(document::io::dwg::DwgReader::from_stream(std::io::Cursor::new(bytes)).read().unwrap());
+        for e in doc.entities() {
+            let (h, EntityType::Extended(x)) = (e.common().handle, e) else { continue };
+            let ExtendedEntityData::Arch(data) = &x.data else { continue };
+            if ocs_model::entities::corridor::shown(&doc, data).is_none() {
+                continue;
+            }
+            let name = format!("{} {:X}", path.file_name().unwrap().to_string_lossy(), h.value());
+            if !written.contains(&h) {
+                failures.push(format!("{name}: not written"));
+                continue;
+            }
+            let Some(EntityType::Extended(y)) = back.get_entity(h) else { panic!("{name} is not in the file") };
+            let ExtendedEntityData::Arch(now) = &y.data else { panic!("{name} is not read") };
+            let built = rebuild(&doc, data).unwrap();
+            let made: Vec<_> = built.baselines.iter().flat_map(|b| &b.regions).flat_map(|r| &r.sections).collect();
+            let stored = now.corridor_sections();
+            let right = made.iter().zip(&stored).filter(|(s, t)| s.station == t.station && s.subassemblies.iter().all(|m| same(m, t, 1e-9))).count();
+            println!("{name}: saved with {right} of {} sections", made.len());
+            if right != made.len() || right != stored.len() || now.corridor_definition() != data.corridor_definition() {
+                failures.push(format!("{name}: saved with other sections or another definition"));
+            }
+            for s in surface_handles(data) {
+                let (Some((_, ours)), Some(theirs)) = (surface(&doc, s), engine_tin(&back, s)) else { continue };
+                let (_, off, bare) = levels(&engine_tin_of(&ours), &theirs);
+                if off > 1e-9 || bare > 1e-9 {
+                    failures.push(format!("{name}: surface {:X} saved with other triangles", s.value()));
+                }
+            }
+        }
     }
     assert!(corridors > 0, "no built corridor in the folder");
     assert!(failures.is_empty(), "{}", failures.join("\n"));
@@ -430,6 +465,25 @@ mod invented {
         assert_eq!(drawn, (4 * want.len(), 4));
         assert_eq!(draws(&doc), drawn.0 + drawn.1);
         assert_eq!(DwgWriter::write_to_vec(&doc).unwrap(), before, "the drawing did not change");
+
+        // The copy a save writes holds what is drawn, and opens built.
+        let mut saved = doc.clone();
+        assert_eq!(ocs_model::entities::corridor_write::write_drawn(&mut saved), [corridor]);
+        let bytes = DwgWriter::write_to_vec(&saved).unwrap();
+        let back = Document::from(DwgReader::from_stream(std::io::Cursor::new(bytes)).read().unwrap());
+        let Some(EntityType::Extended(x)) = back.get_entity(corridor) else { panic!("the corridor is in the file") };
+        let ExtendedEntityData::Arch(data) = &x.data else { panic!("the corridor reads as one") };
+        assert!(ocs_model::entities::corridor::is_built(data));
+        let made = built.baselines[0].regions.iter().flat_map(|r| &r.sections);
+        let stored = data.corridor_sections();
+        assert_eq!(stored.len(), want.len());
+        for (s, t) in made.zip(&stored) {
+            assert_eq!(s.station, t.station);
+            assert!(s.subassemblies.iter().all(|m| same(m, t, 1e-9)));
+        }
+        // Drawn without a rebuild, and built again to the same.
+        assert!(draws(&back) > 0);
+        assert_eq!(rebuild(&back, data).unwrap(), built);
 
         // Another profile: the result no longer holds; the old one back, it does.
         let mut edited = doc;

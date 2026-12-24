@@ -32,8 +32,7 @@ fn named(doc: &Document, dxf: &str) -> Vec<Named> {
 fn why(refusal: &Refusal) -> String {
     match refusal {
         Refusal::Unread => crate::t!("This corridor's definition cannot be read."),
-        Refusal::Built => crate::t!("This corridor holds the sections another application built: it can be looked at, not changed here."),
-        Refusal::Locked => crate::t!("This corridor's regions are locked to the alignment's geometry: it can be looked at, not changed here."),
+        Refusal::Lossy => crate::t!("Rebuilding this corridor here would lose some of its sections: it is not changed."),
         Refusal::Writer(e) => return e.clone(),
     }
     .into_owned()

@@ -3376,6 +3376,7 @@ pub fn prepare_document_for_save(mut doc: Document, version: document::DxfVersio
         crate::entities::layout_sheet::ensure_layout_sheet_viewport(&mut doc, &layout);
     }
     list_layout_viewports(&mut doc);
+    crate::entities::corridor_write::write_drawn(&mut doc);
     let styles_started = perf.then(iced_core::time::Instant::now);
     sync_current_styles_on_save(&mut doc);
     let styles_ms = crate::perf::elapsed_ms(styles_started);

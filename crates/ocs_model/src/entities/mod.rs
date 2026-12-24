@@ -17,6 +17,7 @@ pub mod corridor;
 pub mod corridor_edit;
 pub mod corridor_surface;
 mod corridor_site;
+pub mod corridor_write;
 mod tin_scan;
 pub mod common;
 pub mod construction;

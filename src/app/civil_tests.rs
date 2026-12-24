@@ -1106,6 +1106,29 @@ fn the_corridor_panels_change_the_definition_and_build_it_again() {
 
     let _ = app.update_corridor_section(S::Remove);
     assert_eq!(sections(&app), before);
+    // Saved, it opens built, and the panel changes it all the same.
+    let built = |app: &OpenCADStudio| {
+        let Some(EntityType::Extended(x)) = app.tabs[i].scene.session.document.get_entity(corridor) else { panic!("the corridor is in the drawing") };
+        let document::entities::ExtendedEntityData::Arch(data) = &x.data else { panic!("the corridor reads as one") };
+        data.corridor_sections().len()
+    };
+    assert_eq!(built(&app), 0);
+    let doc = &app.tabs[i].scene.session.document;
+    let saved = crate::io::prepare_document_for_save(doc.clone(), doc.version);
+    let bytes = document::io::dwg::DwgWriter::write_to_vec(&saved).unwrap();
+    app.close_active_modal();
+    app.tabs[i].scene.session.document = document::Document::from(document::io::dwg::DwgReader::from_stream(std::io::Cursor::new(bytes)).read().unwrap());
+    app.tabs[i].scene.bump_geometry();
+    assert_eq!(built(&app), before);
+    let _ = app.run_command_line("EDITCORRIDORPROPERTIES");
+    assert_eq!(app.dialogs.corridor_properties_dialog.as_ref().unwrap().locked, None);
+    for m in [P::Tangents("5".into()), P::Apply] {
+        let _ = app.update_corridor_properties(m);
+    }
+    assert_eq!(app.dialogs.corridor_properties_dialog.as_ref().unwrap().error, None);
+    assert_eq!(regions(&app)[0], (0.0, 50.0, 5.0, 0));
+    assert!(built(&app) > before, "its record holds the new sections");
+    app.close_active_modal();
     // An object that is no corridor has no definition to write.
     assert_eq!(edit::editable(&app.tabs[i].scene.session.document, edge), Err(edit::Refusal::Unread));
 }

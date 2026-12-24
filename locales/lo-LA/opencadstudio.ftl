@@ -13972,6 +13972,16 @@ quick-profile =
     .keep = Keep on chart
     .copy = Copy
     .clear = Clear
+    .point-clouds = Point clouds
+    .thickness = Slice thickness
+    .thickness-needed = Type the slice thickness: a length above 0, the whole width across the line.
+    .clouds-reading = Reading the point clouds…
+    .no-clouds = The drawing has no point cloud.
+    .no-cloud-crossed = No point cloud crosses this line.
+    .cloud-points = { $found } points in the slice.
+    .cloud-points-thinned = { $shown } of the { $found } points in the slice are drawn, evenly spread.
+    .clouds-unread = Not read: { $names }
+    .cloud-point = point cloud
 
 featureline-cmd =
     .fl-difference = Difference

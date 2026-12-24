@@ -26,6 +26,7 @@ pub mod grading_tools;
 pub mod parcel_solve;
 pub mod linework;
 pub mod quick_profile;
+pub mod quick_profile_clouds;
 pub mod section_volumes;
 pub mod sections;
 pub mod water_drop;

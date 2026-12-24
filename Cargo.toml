@@ -923,3 +923,8 @@ rfd = "0.18"
 [target.'cfg(target_os = "android")'.dependencies]
 rfd_android = { path = "crates/rfd_android" }
 
+# Corner gradings read back and taken back, a site's members past its
+# gradings (hakanaktt/acadrust codex/civil-grading-corner-roundtrip);
+# drop once the document pin includes it.
+[patch."https://github.com/hakanaktt/acadrust.git"]
+acadrust = { git = "https://github.com/ramox81/cadcodec.git", rev = "20d8bbcd2862a7e8933e4b455d63a653ec9faf5f" }

@@ -2961,7 +2961,8 @@ const GRADING_PROJECTION: usize = 2;
 /// projection lines the site keeps no edge for: from each of its vertices
 /// that is not inside a run of arcs to the nearest point of the footprint,
 /// where the two are apart (measured: at a pad's corners, from the corner
-/// to both ends of the daylight's corner arc).
+/// to both ends of the daylight's corner arc); from the offsets' meeting
+/// point on the inside of a corner, to the corner.
 fn grading_edge(document: &document::Document, topology: &c3d::Topology, g: &c3d::SiteGrading, daylight: Option<&[c3d::TopologyVertex]>, points: &[[f64; 3]], out: &mut Decoded) {
     let footprint: Vec<[f64; 3]> = topology
         .edge_ids
@@ -2969,8 +2970,8 @@ fn grading_edge(document: &document::Document, topology: &c3d::Topology, g: &c3d
         .position(|id| *id == g.footprint_edge)
         .map(|i| topology.edge_points(i).into_iter().map(|p| [p.x, p.y, p.z]).collect())
         .unwrap_or_default();
-    // The footprint's point nearest `p` in plan, and its distance.
-    let nearest = |p: &[f64; 3]| -> Option<([f64; 3], f64)> {
+    // Each footprint segment's point nearest `p` in plan, and its distance.
+    let near_each = |p: &[f64; 3]| -> Vec<([f64; 3], f64)> {
         footprint
             .windows(2)
             .map(|w| {
@@ -2981,7 +2982,29 @@ fn grading_edge(document: &document::Document, topology: &c3d::Topology, g: &c3d
                 let q = [a[0] + t * dx, a[1] + t * dy, a[2] + t * (b[2] - a[2])];
                 (q, (p[0] - q[0]).hypot(p[1] - q[1]))
             })
-            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .collect()
+    };
+    // The footprint's point nearest `p` in plan, and its distance.
+    let nearest = |p: &[f64; 3]| near_each(p).into_iter().min_by(|a, b| a.1.total_cmp(&b.1));
+    // Where a projection line from daylight vertex `p` meets the
+    // footprint: its nearest point, but the corner itself for a point as
+    // near the two segments that meet there (the offsets' meeting point on
+    // the inside of a corner: its line halves the corner's angle).
+    let foot = |p: &[f64; 3]| -> Option<([f64; 3], f64)> {
+        let each = near_each(p);
+        let (k, &(q, d)) = each.iter().enumerate().min_by(|a, b| a.1 .1.total_cmp(&b.1 .1))?;
+        let same = |j: usize| each.get(j).is_some_and(|e| (e.1 - d).abs() <= 1e-6 * d.max(1.0));
+        let corner = if k + 1 < each.len() && same(k + 1) {
+            Some(footprint[k + 1])
+        } else if k > 0 && same(k - 1) {
+            Some(footprint[k])
+        } else if footprint.len() > 2 && footprint[0] == footprint[footprint.len() - 1] && ((k == 0 && same(each.len() - 1)) || (k + 1 == each.len() && same(0))) {
+            // A closed footprint's corner where it begins and ends.
+            Some(footprint[0])
+        } else {
+            None
+        };
+        Some(corner.map_or((q, d), |c| (c, (p[0] - c[0]).hypot(p[1] - c[1]))))
     };
     let rise = |p: &[f64; 3]| nearest(p).map_or(0.0, |(q, _)| p[2] - q[2]);
     let look = |cut: bool, index: usize| {
@@ -3000,7 +3023,7 @@ fn grading_edge(document: &document::Document, topology: &c3d::Topology, g: &c3d
                 continue;
             }
             let p = [v.point.x, v.point.y, v.z];
-            match nearest(&p) {
+            match foot(&p) {
                 Some((q, d)) if !inside && d > 1e-6 => styled(out, look(p[2] > q[2], GRADING_PROJECTION), vec![q, p]),
                 _ => {}
             }

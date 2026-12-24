@@ -5916,8 +5916,7 @@ pub fn render_style_for_common_viewport(
 
     let line_weight_px = {
         let ew = &common.line_weight;
-        let viewport_lineweight = (viewport.is_some()
-            && matches!(ew, LineWeight::ByLayer | LineWeight::Default))
+        let viewport_lineweight = (viewport.is_some() && matches!(ew, LineWeight::ByLayer))
         .then(|| {
             viewport_override_for_layer(
                 document,
@@ -5930,7 +5929,8 @@ pub fn render_style_for_common_viewport(
         })
         .flatten();
         let resolved = match ew {
-            LineWeight::ByLayer | LineWeight::ByBlock | LineWeight::Default => viewport_lineweight
+            // Default is a width of its own, not the layer's.
+            LineWeight::ByLayer | LineWeight::ByBlock => viewport_lineweight
                 .as_ref()
                 .or_else(|| layer.map(|l| &l.line_weight))
                 .unwrap_or(&LineWeight::Default),
@@ -5995,21 +5995,24 @@ pub fn insert_pattern_for_children(
     (pat_len / own_scale, pat.map(|value| value / own_scale))
 }
 
+/// The width the Default lineweight stands for, in millimetres.
+const DEFAULT_LINEWEIGHT_MM: f32 = 0.25;
+
 /// Convert a concrete (already layer-resolved) lineweight to display pixels.
 /// Kept below 1 px for thin weights so plots and SVG get the true width;
 /// the GPU paths draw at least 1 px (#1749).
 pub fn lineweight_to_px(lw: &LineWeight) -> f32 {
     lw.millimeters()
-        .map(|mm| mm as f32 * MM_TO_PX)
-        .unwrap_or(1.0)
+        .map_or(DEFAULT_LINEWEIGHT_MM, |mm| mm as f32)
+        * MM_TO_PX
 }
 
 /// Resolve a layer's own color / linetype / lineweight to concrete render
 /// values — what a fully-ByLayer entity on that layer would draw as. Used for
 /// the layer-0 block rule: a block child on layer "0" inherits the block
 /// reference's layer through this. Color is returned RAW (background adaptation
-/// happens at emit time). Falls back to white / Continuous / 1 px when the
-/// layer is missing.
+/// happens at emit time). Falls back to white / Continuous / the default
+/// lineweight when the layer is missing.
 pub fn layer_render_style(document: &Document, layer_name: &str) -> InheritStyle {
     layer_render_style_viewport(document, layer_name, None)
 }
@@ -6175,12 +6178,7 @@ pub fn render_style_for_block_sub_viewport(
 
     let final_lw = if matches!(common.line_weight, LineWeight::ByBlock) {
         insert_lw_px
-    } else if on_l0
-        && matches!(
-            common.line_weight,
-            LineWeight::ByLayer | LineWeight::Default
-        )
-    {
+    } else if on_l0 && matches!(common.line_weight, LineWeight::ByLayer) {
         l0.lw_px
     } else {
         lw_px

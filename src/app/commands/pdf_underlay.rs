@@ -119,11 +119,11 @@ impl OpenCADStudio {
                 .as_ref()
                 .and_then(|path| crate::scene::model::point_cloud::cached(path));
             let supported = match (stylization, &cloud) {
-                // Classification needs classes: found by POINTCLOUDCLASSIFY.
+                // Classification needs classes: found by POINTCLOUDCLASSIFY or
+                // in the file.
                 (6, None) => false,
                 (6, Some(c)) => source.as_ref().is_some_and(|path| {
-                    crate::scene::model::point_cloud::classes::get(path, c.positions.len())
-                        .is_some()
+                    crate::scene::model::point_cloud::classes::of(path, c).is_some()
                 }),
                 (_, None) => true,
                 (1, Some(c)) => c.has_rgb,

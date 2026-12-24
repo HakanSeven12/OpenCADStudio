@@ -1415,13 +1415,14 @@ pub fn point_cloud_ramp_id(name: &str) -> &'static str {
 
 /// Stylization choices in the order the reference lists them, with the
 /// stored values: scan colours 1, object colour 2, normals 3, intensity 5,
-/// elevation 4.
-const POINT_CLOUD_STYLIZATIONS: [(&str, i16); 5] = [
+/// elevation 4, classification 6.
+const POINT_CLOUD_STYLIZATIONS: [(&str, i16); 6] = [
     ("Scan Colors", 1),
     ("Object Color", 2),
     ("Normals", 3),
     ("Intensity", 5),
     ("Elevation", 4),
+    ("Classification", 6),
 ];
 
 /// The scheme slot a stylization colours by: intensity and elevation each

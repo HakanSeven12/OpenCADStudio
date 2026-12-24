@@ -179,7 +179,14 @@ fn rendered_wire_bounds_memo(
             ));
             has_precise_position = true;
         }
-        for &[x, y, z] in &wire.key_vertices {
+        // An insertion point is no vertex of what is drawn from it. The cloud
+        // of a survey is thousands of kilometres from its own (#4627).
+        let anchored = has_precise_position
+            && wire.key_vertices.len() == 1
+            && wire
+                .iter_snap_points()
+                .any(|(_, hint)| matches!(hint, crate::display::wire_model::SnapHint::Insertion));
+        for &[x, y, z] in wire.key_vertices.iter().filter(|_| !anchored) {
             let p = glam::DVec3::new(x, y, z);
             if hw > 0.0 {
                 include_bound!(p - glam::DVec3::splat(hw));

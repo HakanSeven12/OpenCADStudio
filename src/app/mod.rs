@@ -1912,6 +1912,8 @@ pub(crate) struct PointUi {
     /// The read that the -POINTCLOUDATTACH file name prompt started: the
     /// tab and the file. A failed read ends that command when it ends.
     point_cloud_prompt_read: Option<(u64, std::path::PathBuf)>,
+    /// The files of the clouds kept in memory for the open drawings.
+    held_clouds: std::collections::HashSet<std::path::PathBuf>,
     point_cloud_color_map: Option<crate::ui::window::pdf_dialogs::PointCloudColorMapState>,
     /// The windows of the Create Points tools.
     point_tools: commands::point_tools::PointTools,
@@ -3599,6 +3601,7 @@ impl OpenCADStudio {
             point_ui: PointUi {
                 point_cloud_attach: None,
                 point_cloud_prompt_read: None,
+                held_clouds: Default::default(),
                 point_cloud_color_map: None,
                 point_tools: Default::default(),
                 point_name: Default::default(),

@@ -171,6 +171,7 @@ impl OpenCADStudio {
         self.sync_ribbon_layers();
         self.sync_ribbon_styles();
         self.sync_ribbon_from_selection();
+        self.release_point_clouds();
         #[cfg(not(target_arch = "wasm32"))]
         v4_support::on_tab_closed(closing_id);
         #[cfg(not(target_arch = "wasm32"))]

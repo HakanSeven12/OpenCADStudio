@@ -36,7 +36,7 @@ pub struct Setting {
 
 /// Every setting of STOCKPILEVOLUME.
 pub const SETTINGS: [Setting; 15] = [
-    Setting { name: "POINTS", kind: Kind::Choice(&["GROUND", "ALL"]), meaning: "Which points: GROUND (classes from POINTCLOUDCLASSIFY) or ALL." },
+    Setting { name: "POINTS", kind: Kind::Choice(&["GROUND", "ALL"]), meaning: "Which points: GROUND (classes of a LAS file or from POINTCLOUDCLASSIFY) or ALL." },
     Setting { name: "TOE", kind: Kind::Choice(&["FIND", "DRAWN"]), meaning: "FIND the piles, or DRAWN: the closed outlines selected with the cloud." },
     Setting { name: "BASE", kind: Kind::Choice(&["LEVEL", "PLANE", "SURFACE"]), meaning: "The base: a flat LEVEL, a PLANE fitted through the ground at a drawn toe, or a SURFACE of the drawing." },
     Setting { name: "LEVEL", kind: Kind::Level, meaning: "The level of a flat base." },

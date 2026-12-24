@@ -76,7 +76,6 @@ fn refused_text(refused: &Refused) -> String {
 struct Picked {
     cloud: Handle,
     name: String,
-    source: std::path::PathBuf,
     toes: Vec<Vec<[f64; 2]>>,
     lines: Vec<[[f64; 2]; 2]>,
     other: usize,
@@ -106,9 +105,10 @@ impl OpenCADStudio {
         let [(cloud, data)] = clouds[..] else {
             return Err(crate::t!("select one point cloud, with the drawn toes and the cutting lines when wanted.").into_owned());
         };
-        let source = point_cloud::resolve_source(doc, data)
-            .ok_or_else(|| crate::tf!("the file of point cloud \"{}\" is not found.", data.name).into_owned())?;
-        Ok(Picked { cloud, name: data.name.clone(), source, toes, lines, other })
+        if point_cloud::resolve_source(doc, data).is_none() {
+            return Err(crate::tf!("the file of point cloud \"{}\" is not found.", data.name).into_owned());
+        }
+        Ok(Picked { cloud, name: data.name.clone(), toes, lines, other })
     }
 
     /// The command line: settings, LIST, CANCEL, or a run.
@@ -176,7 +176,7 @@ impl OpenCADStudio {
         let doc = &self.tabs[i].scene.session.document;
         let cloud = super::surfaces::cloud_points(doc).into_iter().find(|c| c.0 == picked.cloud)?;
         let points: Vec<Point> = if choices.ground_only {
-            let Some(classes) = point_cloud::classes::get(&picked.source, cloud.2.len()).map(|c| c.values) else {
+            let Some(classes) = &cloud.4 else {
                 return fail(self, crate::tf!("POINTS=GROUND needs the classes of point cloud \"{}\": run POINTCLOUDCLASSIFY first, or type POINTS=ALL.", picked.name).into_owned());
             };
             cloud.2.iter().zip(classes.iter()).filter(|(_, c)| **c == 2).map(|(p, _)| Point::new(p[0], p[1], p[2])).collect()

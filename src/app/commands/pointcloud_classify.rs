@@ -312,7 +312,7 @@ impl OpenCADStudio {
         let source = point_cloud::resolve_source(doc, data).ok_or_else(|| crate::tf!("the file of point cloud \"{}\" is not found.", name).into_owned())?;
         let cloud = super::surfaces::cloud_points(doc).into_iter().find(|c| c.0 == handle).ok_or_else(|| crate::tf!("point cloud \"{}\" has no points that can be read.", name).into_owned())?;
         let positions = cloud.2;
-        let mut values = point_cloud::classes::get(&source, positions.len()).map(|c| (*c.values).clone()).unwrap_or_else(|| vec![1; positions.len()]);
+        let mut values = cloud.4.map_or_else(|| vec![1; positions.len()], |classes| classes.to_vec());
         let changes = edit_values(&positions, &mut values, &rings, &ValueEdit { target, only, heights });
         if !point_cloud::classes::set(&source, values) {
             return Err(crate::tf!("the file of point cloud \"{}\" is not found.", name).into_owned());

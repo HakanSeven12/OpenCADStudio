@@ -47,7 +47,7 @@ fn open_refuses_a_file_that_is_no_reference() {
 #[test]
 fn open_still_opens_images_and_documents() {
     let folder = tempfile::tempdir().unwrap();
-    for name in ["photo.PNG", "plan.pdf", "site.dgn", "scan.rcp"] {
+    for name in ["photo.PNG", "plan.pdf", "site.dgn", "scan.rcp", "flight.LAS"] {
         std::fs::write(folder.path().join(name), b"").unwrap();
         let said = open_image(folder.path(), name);
         assert!(said.contains("opening"), "{name}: {said}");

@@ -490,7 +490,7 @@ pub struct SearchableTextRun {
     pub bold: bool,
     /// Style font name as laid out (`GlyphRun.font`: TTF family, LFF/SHX
     /// name, …). Lets the PDF exporter resolve the run's *actual* font and
-    /// embed a subset instead of always falling back to Helvetica.
+    /// embed a subset of it, or its advances when it is a stroke font.
     pub font: String,
     /// Laid-out advance width in drawing units (pen advance incl. spacing,
     /// annotation scale applied). Drives `Tz` width-matching and run-level

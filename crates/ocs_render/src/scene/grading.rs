@@ -1146,14 +1146,16 @@ fn marker_point(run: &Run, segments: &[tie::Segment]) -> Option<Vector3> {
 /// Where the center marker of the grading `link` describes stands, the way
 /// its record holds it: the point an opened record kept while the daylight
 /// is still the one it stood for, else for a grading the drawing's records
-/// can hold (see [`distance_record`]) by the records' own rule. `None`
-/// leaves it to [`marker_point`].
+/// can hold (see [`distance_record`]) by the records' own rule where it is
+/// known, else [`marker_point`].
 fn anchor_of(link: &Link, graded: &Graded) -> Option<[f64; 3]> {
-    let day = daylight_of(graded)?;
-    kept_anchor(link, &day).or_else(|| {
-        let (Target::Distance(_), None) = (link.spec.target, link.spec.range) else { return None };
-        distance_anchor(&footprint_of(graded), &day)
-    })
+    let ruled = daylight_of(graded).and_then(|day| {
+        kept_anchor(link, &day).or_else(|| {
+            let (Target::Distance(_), None) = (link.spec.target, link.spec.range) else { return None };
+            distance_anchor(&footprint_of(graded), &day)
+        })
+    });
+    ruled.or_else(|| graded.runs.first().and_then(|r| marker_point(r, &graded.segments)).map(|p| [p.x, p.y, p.z]))
 }
 
 /// The footprint's points of a worked-out grading.
@@ -1337,7 +1339,7 @@ fn draw(document: &mut Document, record: Handle, layer: &str, link: &Link, grade
         document.add_entity(EntityType::Polyline3D(polyline)).map_err(|e| e.to_string())?;
     }
     // The center marker: the cut style's, at its size.
-    let at = anchor_of(link, graded).map(|p| Vector3::new(p[0], p[1], p[2])).or_else(|| graded.runs.first().and_then(|r| marker_point(r, &graded.segments)));
+    let at = anchor_of(link, graded).map(|p| Vector3::new(p[0], p[1], p[2]));
     if let (Some(at), Some((look, size))) = (at, style_marker(document, &link.styles[0])) {
         if look.visible {
             use ocs_model::entities::proxy_graphics::{MarkerSize, MARKER};
@@ -1788,7 +1790,7 @@ fn distance_record(document: &Document, link: &Link, layer: &str) -> Option<c3d:
     let graded = work_out(document, link).ok()?;
     let day = daylight_of(&graded)?;
     Some(c3d::create::GradeToDistance {
-        anchor: kept_anchor(link, &day).or_else(|| distance_anchor(&footprint_of(&graded), &day))?,
+        anchor: anchor_of(link, &graded)?,
         feature_line: link.footprint,
         group: link.group,
         criteria: named("AECC_GRADING_CRITERIA", &link.criteria)?,
@@ -1807,32 +1809,94 @@ fn distance_record(document: &Document, link: &Link, layer: &str) -> Option<c3d:
 
 /// The daylight's points of a worked-out grading, from across its
 /// footprint's start to across its end: its first and last projections,
-/// and on a footprint of three points the corner's between (the faces'
-/// meeting point on the inside of the turn, the ends of the arc round its
-/// outside). A corner it cannot tell gives only the ends, which the record
-/// writer refuses, so the grading stays a block reference.
+/// and between them each corner's in order (the faces' meeting point on
+/// the inside of the turn, the ends of the arc round its outside). A
+/// corner it cannot tell gives fewer points, which the record writer
+/// refuses, so the grading stays a block reference.
 fn daylight_of(graded: &Graded) -> Option<Vec<[f64; 3]>> {
+    if let [run] = &graded.runs[..] {
+        if run.ring {
+            return ring_daylight(&graded.segments, run);
+        }
+    }
     let ends = || graded.runs.iter().flat_map(|r| r.points.iter()).filter_map(|(f, p)| f.map(|f| (f.chainage, *p)));
     let first = ends().min_by(|a, b| a.0.total_cmp(&b.0))?.1;
     let last = ends().max_by(|a, b| a.0.total_cmp(&b.0))?.1;
     let mut points = vec![first];
-    if let ([_, second], [run]) = (&graded.segments[..], &graded.runs[..]) {
-        // The projections from the corner, and a crossing where a loop was
-        // cut off.
-        let mut corner: Vec<Vector3> = run
-            .points
-            .iter()
-            .filter(|(f, _)| f.is_none_or(|f| (f.chainage - second.from).abs() <= SAME))
-            .map(|(_, p)| *p)
-            .collect();
-        corner.dedup_by(|p, q| (p.x - q.x).hypot(p.y - q.y) <= SAME);
+    if let ([_, corners @ ..], [run]) = (&graded.segments[..], &graded.runs[..]) {
+        // A corner's points: the projections from it, and a crossing where
+        // a loop was cut off (the nearest corner's).
+        let nearest = |p: &Vector3| (0..corners.len()).min_by(|i, j| {
+            let d = |k: usize| (corners[k].a.x - p.x).hypot(corners[k].a.y - p.y);
+            d(*i).total_cmp(&d(*j))
+        });
+        let mut at: Vec<Vec<Vector3>> = vec![Vec::new(); corners.len()];
+        for (f, p) in &run.points {
+            let k = match f {
+                Some(f) => corners.iter().position(|s| (f.chainage - s.from).abs() <= SAME),
+                None => nearest(p),
+            };
+            if let Some(k) = k {
+                at[k].push(*p);
+            }
+        }
+        for mut corner in at {
+            corner.dedup_by(|p, q| (p.x - q.x).hypot(p.y - q.y) <= SAME);
+            match corner[..] {
+                [m] => points.push(m),
+                [q1, .., q2] => points.extend([q1, q2]),
+                [] => {}
+            }
+        }
+    }
+    points.push(last);
+    Some(points.iter().map(|p| [p.x, p.y, p.z]).collect())
+}
+
+/// The daylight's points of a grading round a closed footprint, from across
+/// its start round to it: the start corner's first (the end of its arc on
+/// the first segment's side, or the faces' meeting point), each other
+/// corner's in order, and the start arc's other end last.
+fn ring_daylight(segments: &[tie::Segment], run: &Run) -> Option<Vec<[f64; 3]>> {
+    let total = segments.last().map(|s| s.from + s.length)?;
+    let nearest = |p: &Vector3| (0..segments.len()).min_by(|i, j| {
+        let d = |k: usize| (segments[k].a.x - p.x).hypot(segments[k].a.y - p.y);
+        d(*i).total_cmp(&d(*j))
+    });
+    let mut at: Vec<Vec<Vector3>> = vec![Vec::new(); segments.len()];
+    for (f, p) in &run.points {
+        let k = match f {
+            Some(f) if (f.chainage - total).abs() <= SAME => Some(0),
+            Some(f) => segments.iter().position(|s| (f.chainage - s.from).abs() <= SAME),
+            None => nearest(p),
+        };
+        if let Some(k) = k {
+            if !at[k].iter().any(|q| (q.x - p.x).hypot(q.y - p.y) <= SAME) {
+                at[k].push(*p);
+            }
+        }
+    }
+    // The start's arc ends: across from the first segment and the last.
+    let a = segments[0].a;
+    let across = |t: Vector2| move |q: &&Vector3| ((q.x - a.x) * t.x + (q.y - a.y) * t.y).abs();
+    let start = &at[0];
+    let (first, last) = match start[..] {
+        [] => return None,
+        [m] => (m, None),
+        _ => {
+            let by = |t: Vector2| *start.iter().min_by(|p, q| across(t)(p).total_cmp(&across(t)(q))).unwrap();
+            (by(segments[0].tangent), Some(by(segments.last()?.tangent)))
+        }
+    };
+    let mut points = vec![first];
+    for corner in &at[1..] {
         match corner[..] {
             [m] => points.push(m),
             [q1, .., q2] => points.extend([q1, q2]),
             [] => {}
         }
     }
-    points.push(last);
+    points.extend(last);
     Some(points.iter().map(|p| [p.x, p.y, p.z]).collect())
 }
 
@@ -1844,11 +1908,15 @@ fn daylight_of(graded: &Graded) -> Option<Vec<[f64; 3]>> {
 /// the record writer refuses) stays a block reference, and so do the
 /// other gradings of its group.
 pub fn write_real_gradings(document: &mut Document) {
-    let gradings: Vec<(Handle, Link, String)> = document
+    let mut gradings: Vec<(Handle, Link, String)> = document
         .entities()
         .filter(|e| matches!(e, EntityType::Insert(_)))
         .filter_map(|e| link_of(e).map(|l| (e.common().handle, l, e.common().layer.clone())))
         .collect();
+    // In the order they were made (a removal reorders the drawing's
+    // entities): a site's container lists its gradings in the order they
+    // were added.
+    gradings.sort_by_key(|g| g.0.value());
     whole_groups(document, &gradings, |g| g.1.group, |document, (insert, link, layer)| {
         let record = distance_record(document, link, layer).ok_or(())?;
         let real = c3d::create::add_grading_to_distance(document, &record).map_err(|_| ())?;
@@ -1896,14 +1964,26 @@ pub fn adopt_real_gradings(document: &mut Document) {
     // Last written first: a record is taken back only while it is the
     // last its site's container gave.
     records.sort_by_key(|r| std::cmp::Reverse(r.0.value()));
+    let before = document.clone();
+    let mut taken: Vec<(Handle, Link, String)> = Vec::new();
     whole_groups(document, &records, |r| if own.contains(&r.0) { r.0 } else { r.1.group }, |document, (real, link, layer)| {
         let record = distance_record(document, link, layer).ok_or(())?;
         // The marker stays where the record kept it.
         let anchor = c3d::create::grade_to_distance_of(document, *real).map(|g| (g.anchor, g.daylight));
         c3d::create::remove_grading_to_distance(document, *real, &record).map_err(|_| ())?;
-        // The same grading: the group's surface stays as it is.
-        make(document, Link { anchor, ..link.clone() }, layer).map(|_| ()).map_err(|_| ())
+        taken.push((*real, Link { anchor, ..link.clone() }, layer.clone()));
+        Ok(())
     });
+    // Made again in the order the records were written, so a save writes
+    // them back in it. A pass that went back leaves its records in place.
+    taken.retain(|t| document.get_entity(t.0).is_none());
+    taken.sort_by_key(|t| t.0.value());
+    taken.dedup_by_key(|t| t.0);
+    // The same grading: the group's surface stays as it is.
+    // ponytail: one grading that does not make again keeps every record.
+    if !taken.into_iter().all(|(_, link, layer)| make(document, link, &layer).is_ok()) {
+        *document = before;
+    }
 }
 
 /// The link of a grading record made elsewhere by Grade to Distance from a

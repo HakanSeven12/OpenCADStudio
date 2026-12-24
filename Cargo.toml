@@ -923,3 +923,10 @@ rfd = "0.18"
 [target.'cfg(target_os = "android")'.dependencies]
 rfd_android = { path = "crates/rfd_android" }
 
+
+# Gradings of footprints with any number of corners and round closed
+# feature lines written as records, and taken back
+# (hakanaktt/acadrust codex/civil-grading-closed-footprints);
+# drop once the document pin includes it.
+[patch."https://github.com/hakanaktt/acadrust.git"]
+acadrust = { git = "https://github.com/ramox81/cadcodec.git", rev = "fa260fd126bd8e1a26723692639c4e0923b9649a" }

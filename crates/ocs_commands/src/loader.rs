@@ -227,7 +227,13 @@ async fn open_path_with_phase_attempt(
                     if let Some(preview) = batch.preview(&doc) {
                         let _ = progress2.saved_ifc_preview.set(preview);
                     }
-                    let xref_infos = if let Some(base_dir) = path2.parent() {
+                    // Before the references bring in pictures of their own,
+                    // whose paths start from another folder.
+                    let missing_pictures = path2
+                        .parent()
+                        .map(|base_dir| crate::io::xref::missing_pictures(&doc, base_dir))
+                        .unwrap_or_default();
+                    let mut xref_infos = if let Some(base_dir) = path2.parent() {
                         let xref_progress = {
                             let progress = Arc::clone(&progress2);
                             let callback: Arc<dyn Fn(usize, usize) + Send + Sync> =
@@ -265,6 +271,7 @@ async fn open_path_with_phase_attempt(
                         Vec::new()
                     };
                     refresh_opened_ifc_dimensions(&mut doc, &xref_infos);
+                    xref_infos.extend(missing_pictures);
                     let xref_ms = t_xref.elapsed().as_millis() as u32;
                     progress2.set(OPEN_PHASE_CACHING, 7400, 0, 10000);
                     let t_caches = Instant::now();

@@ -1159,6 +1159,44 @@ pub fn refresh_nested_dwg(
     }
 }
 
+/// The pictures and underlays that show in `doc` and whose file is nowhere to
+/// be found, each once, under the path the drawing stores. Opening names them
+/// like a missing reference.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn missing_pictures(doc: &Document, base_dir: &Path) -> Vec<XrefInfo> {
+    use document::objects::ObjectType;
+
+    let shown = doc.entities().filter_map(|entity| match entity {
+        EntityType::RasterImage(image) => image.definition_handle,
+        EntityType::Underlay(underlay) => Some(underlay.definition_handle),
+        _ => None,
+    });
+    let paths: std::collections::BTreeSet<&str> = shown
+        .filter_map(|handle| match doc.objects.get(&handle)? {
+            ObjectType::ImageDefinition(definition) => Some(definition.file_name.as_str()),
+            ObjectType::UnderlayDefinition(definition) if !definition.unloaded => {
+                Some(definition.file_path.as_str())
+            }
+            _ => None,
+        })
+        .filter(|path| !path.trim().is_empty())
+        .collect();
+    paths
+        .into_iter()
+        .filter(|path| crate::paths::resolve_image_file(path, Some(base_dir)).is_none())
+        .map(|path| XrefInfo {
+            name: path.rsplit(['/', '\\']).next().unwrap_or(path).to_string(),
+            path: path.to_string(),
+            status: XrefStatus::NotFound,
+            diagnostics: Vec::new(),
+            read_stats: None,
+            source_sha256: None,
+            ifc_receipt: None,
+            other_drawing: false,
+        })
+        .collect()
+}
+
 /// Reload only the direct xref block records identified by `keys`.
 ///
 /// Unlike [`resolve_xrefs`], this never touches unmatched references.  This is

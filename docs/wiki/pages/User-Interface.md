@@ -106,6 +106,8 @@ Dialogs never block the drawing: while one is open you can still zoom, select ob
 
 In a dialog, **Tab** moves to the next control (a text field, check box, option button, switch, button or drop-down list) and **Shift+Tab** to the previous one. **Space** then works the control, as a click does. Tab stays in the dialog that you work in; it does not go to other open dialogs or to the command line.
 
+**Enter** presses the highlighted button, such as OK, Apply or Plot, unless the control that has the focus uses Enter itself. While a dialog shows a question, Enter gives the highlighted answer to that question. Enter does nothing when the highlighted button is greyed out, and in dialogs where you must choose yourself, for example whether to allow a server or to overwrite a file that another program changed. **Esc** closes the dialog.
+
 ## Right-click menus and the Quad
 
 Right-clicking in the drawing opens a menu that fits what is under the cursor: with nothing selected it offers repeat, recent commands and clipboard tools; with objects selected it offers the edits that apply to them.

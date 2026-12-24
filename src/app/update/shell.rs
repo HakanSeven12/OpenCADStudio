@@ -984,6 +984,9 @@ impl OpenCADStudio {
                         self.start_requested_command(tab, &process, id);
                     }
                 }
+                crate::plugin::external::with_manager(|mgr| {
+                    mgr.refuse_closed_tabs(&|id| self.tabs.iter().any(|tab| tab.id == id));
+                });
                 // API v13: process queued ChannelReady attach acks on the
                 // main thread — the manager lock is free here (the reader
                 // thread only enqueues), boot-window broadcasts flush.

@@ -1030,6 +1030,16 @@ impl PluginManager {
         }
     }
 
+    /// Answer the waiting requests for drawings that are no longer open: a
+    /// plugin thread waiting for one would wait forever.
+    pub fn refuse_closed_tabs(&self, is_open: &dyn Fn(u64) -> bool) {
+        for p in self.plugins.iter().filter(|p| p.process.is_alive()) {
+            if let Err(e) = p.process.refuse_closed_tabs(is_open) {
+                eprintln!("[plugin] refuse_closed_tabs failed for {}: {e}", p.process.id());
+            }
+        }
+    }
+
     /// Show the command-line messages plugins sent during calls that had no
     /// host surface (an interactive step, a prompt query).
     pub fn replay_held_messages(&self, host: &mut dyn HostApi) {

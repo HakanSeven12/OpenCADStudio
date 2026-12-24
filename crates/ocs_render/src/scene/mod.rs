@@ -1426,7 +1426,7 @@ use pick::interaction_index::{InteractionCandidates, InteractionIndex, SnapQuery
 use pick::point_query::PointArea;
 pub use parametric_solve::status::{display_color, normalize_color};
 pub use pick::selection_state::SelectionState;
-pub use project::PlotImage;
+pub use project::{PlotImage, UnderlayPage};
 pub use scale_list::ViewportLayers;
 pub use page_setup::NO_DEVICE_STORED_NAME;
 pub use pipeline::uniforms::Uniforms;
@@ -9603,8 +9603,34 @@ impl Scene {
                     }
                     _ => None,
                 },
+                underlay_page: plotting.then(|| self.underlay_page(entity)).flatten(),
             },
         )
+    }
+
+    /// The page a PDF underlay shows in its own colours; `None` for one drawn
+    /// with its contrast lowered or in monochrome, and for anything else.
+    fn underlay_page(&self, entity: &EntityType) -> Option<crate::scene::project::UnderlayPage> {
+        use document::entities::{UnderlayDisplayFlags, UnderlayType};
+        let EntityType::Underlay(underlay) = entity else {
+            return None;
+        };
+        let def = crate::entities::underlay::definition(underlay, &self.session.document)?;
+        if def.underlay_type != UnderlayType::Pdf
+            || underlay.contrast < 100
+            || underlay.flags.contains(UnderlayDisplayFlags::MONOCHROME)
+        {
+            return None;
+        }
+        // The same reading of the page as the raster's.
+        let page = crate::entities::underlay::page_of(def).trim().parse::<usize>();
+        Some(crate::scene::project::UnderlayPage {
+            source: model::pdf_layers::underlay_source(underlay, &def.file_path),
+            page: page.unwrap_or(1).max(1) - 1,
+            white_clear: underlay
+                .flags
+                .contains(UnderlayDisplayFlags::ADJUST_FOR_BACKGROUND),
+        })
     }
 
     /// Whether OLEHIDE leaves `entity` out of the views.

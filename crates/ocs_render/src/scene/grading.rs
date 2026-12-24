@@ -1806,7 +1806,9 @@ fn distance_record(document: &Document, link: &Link, layer: &str) -> Option<c3d:
     let (cut, fill, grade) = (link.spec.cut_grade.abs(), link.spec.fill_grade.abs(), link.spec.grade);
     let target = match link.spec.target {
         Target::Distance(distance) => c3d::create::GradeTarget::Distance { distance, slope: grade },
-        Target::RelativeElevation(relative) => c3d::create::GradeTarget::Relative { relative, slope: grade.abs() },
+        // A rise at a down slope falls (see `Aim::Relative`), and the record's
+        // slope has no sign: such a grading is written as the fall it is.
+        Target::RelativeElevation(relative) => c3d::create::GradeTarget::Relative { relative: if grade < 0.0 { -relative.abs() } else { relative }, slope: grade.abs() },
         Target::Elevation(elevation) => c3d::create::GradeTarget::Elevation { elevation, cut, fill },
         Target::Surface(surface) => c3d::create::GradeTarget::Surface { surface, cut, fill },
         _ => return None,

@@ -305,7 +305,7 @@ impl OpenCADStudio {
             (tab.dirty
                 && !tab.is_start
                 && tab.block_test.is_none()
-                && self.needs_ifccad_alpha_consent(i, ext))
+                && self.needs_ifccad_alpha_consent(ext))
             .then_some(tab.id)
         }) {
             self.pending.pending_ifccad_alpha_save =
@@ -1154,7 +1154,6 @@ impl OpenCADStudio {
         }
         if purpose != crate::app::SavePurpose::Autosave
             && self.needs_ifccad_alpha_consent(
-                i,
                 path.extension().and_then(|e| e.to_str()).unwrap_or(""),
             )
         {
@@ -2535,8 +2534,8 @@ impl OpenCADStudio {
                 return self.ask_conversion_loss(losses, save);
             }
         }
-        if let Some(i) = self.tabs.iter().position(|tab| tab.id == tab_id) {
-            if self.needs_ifccad_alpha_consent(i, &ext) {
+        if self.tabs.iter().any(|tab| tab.id == tab_id) {
+            if self.needs_ifccad_alpha_consent(&ext) {
                 self.pending.pending_ifccad_alpha_save = Some(crate::app::PendingConversionSave::Web {
                     tab_id,
                     filename,
@@ -2772,8 +2771,7 @@ impl OpenCADStudio {
         pending: crate::app::PendingConversionSave,
     ) -> Task<Message> {
         self.save_warnings.conversion_losses = losses;
-        let ifccad = pending.format_name() == "IFCCAD"
-            && (cfg!(target_arch = "wasm32") || self.windows.main_window.is_some());
+        let ifccad = pending.format_name() == "IFCCAD" && self.needs_ifccad_alpha_consent("ifccad");
         self.pending.pending_conversion_save = Some(pending);
         self.active_modal = Some(if ifccad {
             crate::app::ModalKind::IfccadAlphaWarning
@@ -2795,10 +2793,11 @@ impl OpenCADStudio {
         self.resume_format_save(pending)
     }
 
-    pub(in crate::app) fn needs_ifccad_alpha_consent(&self, i: usize, ext: &str) -> bool {
+    /// Asked once per user, not for every drawing.
+    pub(in crate::app) fn needs_ifccad_alpha_consent(&self, ext: &str) -> bool {
         (cfg!(target_arch = "wasm32") || self.windows.main_window.is_some())
             && ocs_save::is_ifccad_extension(ext)
-            && !self.tabs[i].ifccad_alpha_acknowledged
+            && !self.prefs.ifccad_notice_accepted
     }
 
     pub(in crate::app) fn on_ifccad_alpha_proceed(&mut self) -> Task<Message> {
@@ -2819,11 +2818,11 @@ impl OpenCADStudio {
             crate::app::PendingConversionSave::Web { tab_id, .. }
             | crate::app::PendingConversionSave::WebSaveAll { tab_id } => *tab_id,
         };
-        let Some(i) = self.tabs.iter().position(|tab| tab.id == tab_id) else {
+        if !self.tabs.iter().any(|tab| tab.id == tab_id) {
             self.save_warnings.conversion_loss_allowed = false;
             return Task::none();
-        };
-        self.tabs[i].ifccad_alpha_acknowledged = true;
+        }
+        self.prefs.ifccad_notice_accepted = true;
         #[cfg(not(target_arch = "wasm32"))]
         {
             let crate::app::PendingConversionSave::Native(save) = &pending;

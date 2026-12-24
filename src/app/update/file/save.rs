@@ -1328,6 +1328,13 @@ impl OpenCADStudio {
             crate::ui::wrap_bar::dropdown_bounds(crate::app::view::VIEWPORT_CAPTURE_BOUNDS_ID)
         });
         let clone_started = iced::time::Instant::now();
+        if purpose == crate::app::SavePurpose::Autosave {
+            self.tabs[i].recovery_copy = Some(crate::app::tab_document::RecoveryCopy {
+                path: path.clone(),
+                document: self.tabs[i].scene.session.document.clone(),
+                written: false,
+            });
+        }
         let mut snapshot = self.tabs[i].document_for_save();
         // First save: references attached with a relative path type while
         // the drawing had no file become relative to it.
@@ -1815,6 +1822,9 @@ impl OpenCADStudio {
         let mut tasks = Vec::new();
         match outcome.purpose {
             crate::app::SavePurpose::Autosave => {
+                if let Some(copy) = self.tabs[i].recovery_copy.as_mut() {
+                    copy.written = true;
+                }
                 self.command_line
                     .push_output(crate::t!("Autosaved 1 drawing").as_ref());
             }

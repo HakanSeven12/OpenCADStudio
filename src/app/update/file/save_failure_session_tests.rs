@@ -248,6 +248,54 @@ fn a_save_as_an_older_dxf_asks_before_it_drops_a_civil_object() {
     assert!(exported.exists());
 }
 
+#[test]
+fn autosave_writes_only_when_the_drawing_differs_from_its_recovery_copy() {
+    let scratch = Scratch::new("unchanged");
+    let (mut app, _) = app_with_drawing_saved_as(&scratch, "ifccad");
+    let i = app.active_tab;
+    let copy = app.autosave_target(i);
+    let writes = |app: &mut OpenCADStudio, why: &str, expected: bool| {
+        let old = std::time::SystemTime::UNIX_EPOCH;
+        if let Ok(file) = std::fs::File::options().write(true).open(&copy) {
+            file.set_modified(old).unwrap();
+        }
+        let task = app.on_autosave();
+        assert_eq!(app.file_jobs.active_save_jobs.len(), usize::from(expected), "{why}");
+        app.drive_headless_task(task).unwrap();
+        let written = std::fs::metadata(&copy).unwrap().modified().unwrap() != old;
+        assert_eq!(written, expected, "{why}");
+    };
+    writes(&mut app, "the first copy", true);
+    writes(&mut app, "nothing changed", false);
+
+    let line = document::entities::Line::from_points(
+        document::types::Vector3::ZERO,
+        document::types::Vector3::UNIT_X,
+    );
+    app.tabs[i].scene.add_entity(document::EntityType::Line(line));
+    writes(&mut app, "a line drawn", true);
+    writes(&mut app, "nothing changed after the line", false);
+
+    // A change that bumps no revision.
+    let layer = document::tables::Layer::new("Quiet");
+    app.tabs[i].scene.session.document.layers.add(layer).unwrap();
+    writes(&mut app, "a layer added", true);
+    writes(&mut app, "nothing changed after the layer", false);
+
+    std::fs::remove_file(&copy).unwrap();
+    writes(&mut app, "the copy was removed", true);
+
+    app.tabs[i].scene.session.document.header.linetype_scale = 3.0;
+    std::fs::remove_file(&copy).unwrap();
+    std::fs::create_dir(&copy).unwrap();
+    let failed = app.on_autosave();
+    app.drive_headless_task(failed).unwrap();
+    std::fs::remove_dir(&copy).unwrap();
+    std::fs::write(&copy, b"an older copy").unwrap();
+    writes(&mut app, "the write failed", true);
+    writes(&mut app, "nothing changed after the failure", false);
+}
+
 /// An alignment is a DWG object: IFCCAD cannot store it, and a DXF carries it
 /// as a proxy that a DWG turns back into it.
 #[test]

@@ -246,8 +246,11 @@ impl OpenCADStudio {
         }
         let mut tasks = Vec::new();
         for i in 0..self.tabs.len() {
+            if !self.tabs[i].dirty {
+                self.tabs[i].recovery_copy = None;
+                continue;
+            }
             if self.tabs[i].block_test.is_some()
-                || !self.tabs[i].dirty
                 || self.file_jobs.active_save_jobs.contains_key(&self.tabs[i].id)
             {
                 continue;
@@ -255,6 +258,11 @@ impl OpenCADStudio {
             self.prepare_snapshot_save(i);
             let version = self.tabs[i].scene.session.document.version;
             let target = self.autosave_target(i);
+            let tab = &self.tabs[i];
+            let document = &tab.scene.session.document;
+            if tab.recovery_copy.as_ref().is_some_and(|copy| copy.holds(document, &target)) {
+                continue;
+            }
             tasks.push(self.queue_native_save(
                 i,
                 target,

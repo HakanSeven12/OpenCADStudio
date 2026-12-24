@@ -151,6 +151,23 @@ pub(super) struct SketchSession {
 
 // ── Per-document tab state ─────────────────────────────────────────────────
 
+/// The drawing as an autosave wrote it. Comparing it with the drawing itself
+/// finds every change, also one no revision counter knows about.
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) struct RecoveryCopy {
+    pub(super) path: std::path::PathBuf,
+    pub(super) document: document::Document,
+    /// False until the file is complete on the disk.
+    pub(super) written: bool,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl RecoveryCopy {
+    pub(super) fn holds(&self, document: &document::Document, path: &std::path::Path) -> bool {
+        self.written && self.path == path && path.is_file() && self.document == *document
+    }
+}
+
 pub(super) struct DocumentTab {
     /// Stable identity across tab insert/remove operations. Background work
     /// must never target a tab by its transient vector index.
@@ -171,6 +188,9 @@ pub(super) struct DocumentTab {
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) disk_fingerprint: Option<crate::io::edit_lock::FileFingerprint>,
     pub(super) dirty: bool,
+    /// The last autosave of this drawing.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) recovery_copy: Option<RecoveryCopy>,
     /// USERS1..USERS5: the drawing's string registers. Like the reference
     /// application they live with the open drawing and are not saved.
     pub(super) user_strings: [String; 5],
@@ -1053,6 +1073,8 @@ impl DocumentTab {
             #[cfg(not(target_arch = "wasm32"))]
             disk_fingerprint: None,
             dirty: false,
+            #[cfg(not(target_arch = "wasm32"))]
+            recovery_copy: None,
             user_strings: Default::default(),
             plugin_disabled_tools: Default::default(),
             plugin_status: Default::default(),

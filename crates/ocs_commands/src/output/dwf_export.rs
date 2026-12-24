@@ -21,7 +21,7 @@ use sha2::{Digest, Sha256};
 
 use crate::output::pdf_export::{adapt_to_paper, index_to_paper};
 use crate::output::plot::{PlotImage, PlotOptions, PlotPage, PlotQuality, PlotWire};
-use crate::io::plot_style::PlotStyleTable;
+use crate::io::plot_style::{ObjectPlotStyles, PlotStyleTable, PlotStyleTableExt};
 use crate::output::svg_export::{plot_stamp_label, plotted_color, stamp_wire_from_atlas};
 use crate::scene::model::hatch_model::{HatchModel, HatchPattern};
 use crate::scene::model::underlay_vector::CAP_PER_EM;
@@ -434,6 +434,7 @@ fn emit_page_content(
     let content = &page.content;
     let offset = (page.offset_x, page.offset_y);
     let options = page.options;
+    let mut plot_styles = ObjectPlotStyles::new(plot_style);
     let (first_wires, second_wires) = content
         .wires
         .split_at(content.group_splits.wires.min(content.wires.len()));
@@ -480,6 +481,13 @@ fn emit_page_content(
                 .then_with(|| a.2.cmp(&b.2))
         });
         for (_, _, _, item) in items {
+            let plot_style = match &item {
+                DrawItem::WireFill(w) | DrawItem::Wire(w) | DrawItem::Text(w) => {
+                    plot_styles.table(content.wire_plot_style(&w.wire))
+                }
+                DrawItem::Hatch(h) => plot_styles.table(content.hatch_plot_style(h)),
+                DrawItem::Image(_) => None,
+            };
             let context = Context {
                 offset,
                 plot_style,
@@ -562,13 +570,13 @@ fn emit_wire(stream: &mut Stream, wire: &WireModel, context: &Context) {
     let mut screening = 1.0;
     let mut color_overridden = false;
     if let Some(table) = context.plot_style {
-        if wire.aci > 0 {
-            if let Some(color) = table.resolve_color(wire.aci) {
+        if wire.aci > 0 || table.is_stb {
+            if let Some(color) = table.resolve_style_color(wire.aci) {
                 [r, g, b] = color;
                 color_overridden = true;
             }
-            style_mm = table.resolve_lineweight(wire.aci).map(|mm| mm as f64);
-            screening = table.resolve_screening(wire.aci);
+            style_mm = table.resolve_style_lineweight(wire.aci).map(|mm| mm as f64);
+            screening = table.resolve_style_screening(wire.aci);
         }
     }
     if !color_overridden && (wire.aci != 0 || [r, g, b] == [1.0; 3]) {
@@ -723,12 +731,12 @@ fn emit_wire_fills(stream: &mut Stream, wire: &WireModel, context: &Context) {
         let mut screening = 1.0;
         let mut color_overridden = false;
         if let Some(table) = context.plot_style {
-            if wire.aci > 0 {
-                if let Some(color) = table.resolve_color(wire.aci) {
+            if wire.aci > 0 || table.is_stb {
+                if let Some(color) = table.resolve_style_color(wire.aci) {
                     [r, g, b] = color;
                     color_overridden = true;
                 }
-                screening = table.resolve_screening(wire.aci);
+                screening = table.resolve_style_screening(wire.aci);
             }
         }
         if !color_overridden && (wire.aci != 0 || [r, g, b] == [1.0; 3]) {
@@ -772,13 +780,13 @@ fn emit_hatch(stream: &mut Stream, hatch: &HatchModel, context: &Context) {
     let mut color_overridden = false;
     if !is_wipeout {
         if let Some(table) = context.plot_style {
-            if hatch.aci > 0 {
-                if let Some(color) = table.resolve_color(hatch.aci) {
+            if hatch.aci > 0 || table.is_stb {
+                if let Some(color) = table.resolve_style_color(hatch.aci) {
                     [r, g, b] = color;
                     color_overridden = true;
                 }
-                screening = table.resolve_screening(hatch.aci);
-                style_mm = table.resolve_lineweight(hatch.aci).map(|mm| mm as f64);
+                screening = table.resolve_style_screening(hatch.aci);
+                style_mm = table.resolve_style_lineweight(hatch.aci).map(|mm| mm as f64);
             }
         }
     }
@@ -1281,11 +1289,11 @@ fn emit_text(stream: &mut Stream, wire: &WireModel, context: &Context) {
     let mut style_mm: Option<f64> = None;
     let mut screening = 1.0;
     if let Some(table) = context.plot_style {
-        if wire.aci > 0 {
-            style_color = table.resolve_color(wire.aci);
-            screening = table.resolve_screening(wire.aci);
+        if wire.aci > 0 || table.is_stb {
+            style_color = table.resolve_style_color(wire.aci);
+            screening = table.resolve_style_screening(wire.aci);
             if context.options.object_lineweights {
-                style_mm = table.resolve_lineweight(wire.aci).map(|mm| mm as f64);
+                style_mm = table.resolve_style_lineweight(wire.aci).map(|mm| mm as f64);
             }
         }
     }

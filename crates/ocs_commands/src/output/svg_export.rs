@@ -19,7 +19,7 @@ use std::path::Path;
 
 use crate::output::pdf_export::{adapt_to_paper, index_to_paper};
 use crate::output::plot::{PlotImage, PlotOptions, PlotPage, PlotWire};
-use crate::io::plot_style::PlotStyleTable;
+use crate::io::plot_style::{ObjectPlotStyles, PlotStyleTable, PlotStyleTableExt};
 use crate::scene::WireModel;
 use crate::scene::model::hatch_model::{HatchModel, HatchPattern};
 
@@ -336,6 +336,7 @@ fn emit_page_content(
         .images
         .split_at(content.group_splits.images.min(content.images.len()));
 
+    let mut plot_styles = ObjectPlotStyles::new(plot_style);
     let mut vp_clips: rustc_hash::FxHashMap<(usize, usize), String> =
         rustc_hash::FxHashMap::default();
     for (wires, hatches, wipeouts, images) in [
@@ -389,6 +390,13 @@ fn emit_page_content(
                 }
             } else {
                 None
+            };
+            let plot_style = match &item {
+                DrawItem::WireFill(w) | DrawItem::Wire(w) | DrawItem::Text(w) => {
+                    plot_styles.table(content.wire_plot_style(&w.wire))
+                }
+                DrawItem::Hatch(h) => plot_styles.table(content.hatch_plot_style(h)),
+                DrawItem::Image(_) => None,
             };
             let vp_clip_ring = match &item {
                 DrawItem::WireFill(w) | DrawItem::Wire(w) | DrawItem::Text(w) => {
@@ -536,13 +544,13 @@ fn emit_wire(
     let mut cap = "round";
     let mut join = "round";
     if let Some(table) = plot_style {
-        if wire.aci > 0 {
-            if let Some([cr, cg, cb]) = table.resolve_color(wire.aci) {
+        if wire.aci > 0 || table.is_stb {
+            if let Some([cr, cg, cb]) = table.resolve_style_color(wire.aci) {
                 [r, g, b] = [cr, cg, cb];
                 color_overridden = true;
             }
-            lw_override_mm = table.resolve_lineweight(wire.aci).map(|mm| mm as f64);
-            screening = table.resolve_screening(wire.aci);
+            lw_override_mm = table.resolve_style_lineweight(wire.aci).map(|mm| mm as f64);
+            screening = table.resolve_style_screening(wire.aci);
             if let Some(entry) = table.aci_entries.get(wire.aci as usize) {
                 cap = match entry.end_style {
                     0 => "butt",
@@ -759,12 +767,12 @@ fn emit_wire_fills(
         let mut screening = 1.0;
         let mut color_overridden = false;
         if let Some(table) = plot_style {
-            if wire.aci > 0 {
-                if let Some(color) = table.resolve_color(wire.aci) {
+            if wire.aci > 0 || table.is_stb {
+                if let Some(color) = table.resolve_style_color(wire.aci) {
                     [r, g, b] = color;
                     color_overridden = true;
                 }
-                screening = table.resolve_screening(wire.aci);
+                screening = table.resolve_style_screening(wire.aci);
             }
         }
         if !color_overridden && (wire.aci != 0 || [r, g, b] == [1.0; 3]) {
@@ -838,13 +846,13 @@ fn emit_hatch(
     let mut color_overridden = false;
     if !is_wipeout {
         if let Some(table) = plot_style {
-            if hatch.aci > 0 {
-                if let Some([cr, cg, cb]) = table.resolve_color(hatch.aci) {
+            if hatch.aci > 0 || table.is_stb {
+                if let Some([cr, cg, cb]) = table.resolve_style_color(hatch.aci) {
                     [r, g, b] = [cr, cg, cb];
                     color_overridden = true;
                 }
-                screening = table.resolve_screening(hatch.aci);
-                lw_override_mm = table.resolve_lineweight(hatch.aci).map(|mm| mm as f64);
+                screening = table.resolve_style_screening(hatch.aci);
+                lw_override_mm = table.resolve_style_lineweight(hatch.aci).map(|mm| mm as f64);
             }
         }
     }
@@ -1103,11 +1111,11 @@ fn emit_text_outlines(out: &mut String, wire: &WireModel, context: OutlineContex
     let mut lw_override_mm = None;
     let mut screening = 1.0;
     if let Some(table) = context.plot_style {
-        if wire.aci > 0 {
-            ctb_color = table.resolve_color(wire.aci);
-            screening = table.resolve_screening(wire.aci);
+        if wire.aci > 0 || table.is_stb {
+            ctb_color = table.resolve_style_color(wire.aci);
+            screening = table.resolve_style_screening(wire.aci);
             if context.options.object_lineweights {
-                lw_override_mm = table.resolve_lineweight(wire.aci).map(|mm| mm as f64);
+                lw_override_mm = table.resolve_style_lineweight(wire.aci).map(|mm| mm as f64);
             }
         }
     }
@@ -1259,9 +1267,9 @@ fn emit_searchable_text(
     let mut ctb_color: Option<[f32; 3]> = None;
     let mut screening = 1.0;
     if let Some(table) = plot_style {
-        if wire.aci > 0 {
-            ctb_color = table.resolve_color(wire.aci);
-            screening = table.resolve_screening(wire.aci);
+        if wire.aci > 0 || table.is_stb {
+            ctb_color = table.resolve_style_color(wire.aci);
+            screening = table.resolve_style_screening(wire.aci);
         }
     }
     for run in &wire.searchable_text {

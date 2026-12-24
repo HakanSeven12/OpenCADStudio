@@ -197,6 +197,7 @@ ribbon-menu =
     .center-ribbon = Keskitä valintanauha
     .large-toolbar-buttons = Suuret painikkeet
     .wheel-switches-tabs = Vaihda välilehteä hiiren rullalla
+    .animated-tips = Animoidut esikatselut komentojen vihjeissä
     .show-menu-bar = Näytä valikkorivi
     .hide-menu-bar = Piilota valikkorivi
     .close-ribbon = Sulje valintanauha

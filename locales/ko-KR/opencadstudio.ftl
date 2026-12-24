@@ -197,6 +197,7 @@ ribbon-menu =
     .center-ribbon = 리본 가운데 맞춤
     .large-toolbar-buttons = 큰 버튼
     .wheel-switches-tabs = 마우스 휠로 탭 전환
+    .animated-tips = 명령 툴팁에 애니메이션 미리보기 표시
     .show-menu-bar = 메뉴 막대 표시
     .hide-menu-bar = 메뉴 막대 숨기기
     .close-ribbon = 리본 닫기

@@ -197,6 +197,7 @@ ribbon-menu =
     .center-ribbon = Lint centreren
     .large-toolbar-buttons = Grote knoppen
     .wheel-switches-tabs = Tabbladen wisselen met het muiswiel
+    .animated-tips = Bewegende voorbeelden in opdrachttips
     .show-menu-bar = Menubalk tonen
     .hide-menu-bar = Menubalk verbergen
     .close-ribbon = Lint sluiten

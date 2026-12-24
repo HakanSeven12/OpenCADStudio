@@ -3445,6 +3445,29 @@ impl<'a, Message> Widget<Message, Theme, iced::Renderer> for DropdownListInner<'
             }
         }
     }
+
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut Tree,
+        layout: Layout<'b>,
+        renderer: &iced::Renderer,
+        viewport: &Rectangle,
+        translation: Vector,
+    ) -> Option<overlay::Element<'b, Message, Theme, iced::Renderer>> {
+        // The tooltip of the row under the pointer; a row the keys chose, or
+        // the current one of a list just opened, has none.
+        if self.shared.keyboard_active.get() {
+            return None;
+        }
+        iced::advanced::graphics::core::overlay::from_children(
+            &mut self.children,
+            tree,
+            layout,
+            renderer,
+            viewport,
+            translation,
+        )
+    }
 }
 
 #[cfg(test)]

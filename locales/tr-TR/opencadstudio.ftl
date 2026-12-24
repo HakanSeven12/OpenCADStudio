@@ -197,6 +197,7 @@ ribbon-menu =
     .center-ribbon = Şeridi ortala
     .large-toolbar-buttons = Büyük düğmeler
     .wheel-switches-tabs = Sekmeleri fare tekerleğiyle değiştir
+    .animated-tips = Komut ipuçlarında animasyonlu önizleme
     .show-menu-bar = Menü çubuğunu göster
     .hide-menu-bar = Menü çubuğunu gizle
     .close-ribbon = Şeridi kapat

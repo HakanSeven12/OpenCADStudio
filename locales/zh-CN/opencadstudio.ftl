@@ -191,6 +191,7 @@ ribbon-menu =
     .center-ribbon = 功能区居中
     .large-toolbar-buttons = 大按钮
     .wheel-switches-tabs = 使用鼠标滚轮切换选项卡
+    .animated-tips = 在命令工具提示中显示动画预览
     .show-menu-bar = 显示菜单栏
     .hide-menu-bar = 隐藏菜单栏
     .close-ribbon = 关闭功能区

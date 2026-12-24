@@ -197,6 +197,7 @@ ribbon-menu =
     .center-ribbon = ຈັດໂບໄວ້ກາງ
     .large-toolbar-buttons = ປຸ່ມໃຫຍ່
     .wheel-switches-tabs = ສະຫຼັບແຖບດ້ວຍລໍ້ເມົາສ໌
+    .animated-tips = ຕົວຢ່າງເຄື່ອນໄຫວໃນຄຳແນະນຳຄຳສັ່ງ
     .show-menu-bar = ສະແດງແຖບເມນູ
     .hide-menu-bar = ເຊື່ອງແຖບເມນູ
     .close-ribbon = ປິດແຖບໂບ

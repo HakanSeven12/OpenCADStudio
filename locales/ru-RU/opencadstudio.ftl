@@ -197,6 +197,7 @@ ribbon-menu =
     .center-ribbon = Центрировать ленту
     .large-toolbar-buttons = Крупные кнопки
     .wheel-switches-tabs = Переключать вкладки колесом мыши
+    .animated-tips = Анимированный просмотр в подсказках команд
     .show-menu-bar = Показать строку меню
     .hide-menu-bar = Скрыть строку меню
     .close-ribbon = Закрыть ленту

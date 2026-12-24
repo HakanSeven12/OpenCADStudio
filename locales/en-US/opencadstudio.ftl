@@ -197,6 +197,7 @@ ribbon-menu =
     .center-ribbon = Center the Ribbon
     .large-toolbar-buttons = Large Buttons
     .wheel-switches-tabs = Switch Tabs with the Mouse Wheel
+    .animated-tips = Animated Previews in Command Tooltips
     .show-menu-bar = Show Menu Bar
     .hide-menu-bar = Hide Menu Bar
     .close-ribbon = Close Ribbon

@@ -197,6 +197,7 @@ ribbon-menu =
     .center-ribbon = Căn giữa dải băng
     .large-toolbar-buttons = Nút lớn
     .wheel-switches-tabs = Chuyển thẻ bằng con lăn chuột
+    .animated-tips = Xem trước hoạt hình trong chú giải lệnh
     .show-menu-bar = Hiện thanh menu
     .hide-menu-bar = Ẩn thanh menu
     .close-ribbon = Đóng dải băng

@@ -197,6 +197,7 @@ ribbon-menu =
     .center-ribbon = Centrer le ruban
     .large-toolbar-buttons = Grands boutons
     .wheel-switches-tabs = Changer d'onglet avec la molette de la souris
+    .animated-tips = Aperçus animés dans les info-bulles des commandes
     .show-menu-bar = Afficher la barre de menus
     .hide-menu-bar = Masquer la barre de menus
     .close-ribbon = Fermer le ruban

@@ -197,6 +197,7 @@ ribbon-menu =
     .center-ribbon = توسيط الشريط
     .large-toolbar-buttons = أزرار كبيرة
     .wheel-switches-tabs = التنقل بين علامات التبويب بعجلة الماوس
+    .animated-tips = معاينات متحركة في تلميحات الأوامر
     .show-menu-bar = إظهار شريط القوائم
     .hide-menu-bar = إخفاء شريط القوائم
     .close-ribbon = إغلاق الشريط

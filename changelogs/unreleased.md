@@ -9,6 +9,10 @@
 - A solid hatch in colour 7 inside a block plots black, as one outside a block does (#5813).
 - A negative first-line indent no longer moves an MTEXT line out of its box (#5812).
 
+## Animated previews in ribbon tooltips
+
+- The tooltips of 24 solid and modify tools play a short preview of the command: Extrude, Revolve, Loft, Sweep, Presspull, Union, Subtract, Intersect, Slice, Thicken, Shell, Fillet Edge, Chamfer Edge, Offset, Mirror, Rotate, Scale, Stretch, Trim, Extend, Fillet, Chamfer and the rectangular and polar arrays. They are drawn in the colours of the theme and stop with the tooltip. **Options › Display** turns them off (#3099).
+
 ## Quick Profile: point clouds, and keeping a section
 
 - The Quick Profile pallet shows the points of the attached point clouds in a slice along the line, in their colours. Measuring snaps to them and the printed page has them (#5819).

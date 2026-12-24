@@ -197,6 +197,7 @@ ribbon-menu =
     .center-ribbon = Wyśrodkuj wstążkę
     .large-toolbar-buttons = Duże przyciski
     .wheel-switches-tabs = Przełączaj karty kółkiem myszy
+    .animated-tips = Animowane podglądy w podpowiedziach poleceń
     .show-menu-bar = Pokaż pasek menu
     .hide-menu-bar = Ukryj pasek menu
     .close-ribbon = Zamknij wstążkę

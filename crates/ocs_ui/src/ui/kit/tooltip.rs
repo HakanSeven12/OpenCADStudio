@@ -10,7 +10,7 @@ use iced::Element;
 pub use iced::widget::tooltip::Position as TipPosition;
 
 /// How long the pointer rests before a tooltip shows, as on the ribbon.
-const TIP_DELAY_MS: u64 = 400;
+pub const TIP_DELAY: std::time::Duration = std::time::Duration::from_millis(400);
 
 /// `content` with `tip` shown beside it at `position`.
 pub fn tooltip<'a>(
@@ -29,13 +29,29 @@ pub fn tooltip_gap<'a>(
     position: TipPosition,
     gap: f32,
 ) -> Element<'a, Message> {
+    tooltip_with(content, tip, None, position, gap)
+}
+
+/// [`tooltip_gap`] with a `picture` under the text.
+pub fn tooltip_with<'a>(
+    content: impl Into<Element<'a, Message>>,
+    tip: impl Into<String>,
+    picture: Option<Element<'a, Message>>,
+    position: TipPosition,
+    gap: f32,
+) -> Element<'a, Message> {
+    let words = label(tip.into()).size(text::UI).line_height(text::line());
+    let inside: Element<'a, Message> = match picture {
+        Some(picture) => iced::widget::column![words, picture].spacing(km::TIP_PAD[1]).into(),
+        None => words.into(),
+    };
     iced_tooltip(
         content,
-        container(label(tip.into()).size(text::UI).line_height(text::line())).padding(km::TIP_PAD),
+        container(inside).padding(km::TIP_PAD),
         position,
     )
     .gap(gap)
-    .delay(std::time::Duration::from_millis(TIP_DELAY_MS))
+    .delay(TIP_DELAY)
     .style(tooltip_style)
     .into()
 }

@@ -197,6 +197,7 @@ ribbon-menu =
     .center-ribbon = Centrar la cinta de opciones
     .large-toolbar-buttons = Botones grandes
     .wheel-switches-tabs = Cambiar de ficha con la rueda del ratón
+    .animated-tips = Vistas previas animadas en la información de los comandos
     .show-menu-bar = Mostrar barra de menús
     .hide-menu-bar = Ocultar barra de menús
     .close-ribbon = Cerrar cinta de opciones

@@ -197,6 +197,7 @@ ribbon-menu =
     .center-ribbon = リボンを中央に配置
     .large-toolbar-buttons = 大きいボタン
     .wheel-switches-tabs = マウス ホイールでタブを切り替え
+    .animated-tips = コマンドのツールチップにアニメーション プレビューを表示
     .show-menu-bar = メニュー バーを表示
     .hide-menu-bar = メニュー バーを非表示
     .close-ribbon = リボンを閉じる

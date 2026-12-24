@@ -197,6 +197,7 @@ ribbon-menu =
     .center-ribbon = Lentani markazlaştiriş
     .large-toolbar-buttons = Katta tugmalar
     .wheel-switches-tabs = Siçqonça ğildiragi bilan varaqalarni almaştiriş
+    .animated-tips = Buyruq maslahatlarida jonli koʻrinish
     .show-menu-bar = Menyu satrini körsatiş
     .hide-menu-bar = Menyu satrini yaşiriş
     .close-ribbon = Lentani yopiş

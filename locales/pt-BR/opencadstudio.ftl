@@ -197,6 +197,7 @@ ribbon-menu =
     .center-ribbon = Centralizar a faixa de opções
     .large-toolbar-buttons = Botões grandes
     .wheel-switches-tabs = Alternar guias com a roda do mouse
+    .animated-tips = Prévias animadas nas dicas dos comandos
     .show-menu-bar = Mostrar barra de menus
     .hide-menu-bar = Ocultar barra de menus
     .close-ribbon = Fechar faixa de opções

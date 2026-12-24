@@ -453,6 +453,7 @@ impl OpenCADStudio {
                             show_status_bar: !self.prefs.status_bar_hidden,
                             ribbon_centered: self.ribbon.layout().centered,
                             ribbon_wheel_tabs: self.ribbon.layout().wheel_switches_tabs,
+                            animated_tips: self.ribbon.layout().animated_tips,
                             hatch_associative: self.prefs.hatch_associative,
                             insunits_def_source: self.prefs.insunits_def_source,
                             insunits_def_target: self.prefs.insunits_def_target,

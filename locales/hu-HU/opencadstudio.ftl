@@ -191,6 +191,7 @@ ribbon-menu =
     .center-ribbon = Menüszalag középre igazítása
     .large-toolbar-buttons = Nagy gombok
     .wheel-switches-tabs = Lapváltás az egér görgőjével
+    .animated-tips = Animált előnézet a parancsok súgóbuborékjában
     .show-menu-bar = Menüsor megjelenítése
     .hide-menu-bar = Menüsor elrejtése
     .close-ribbon = Szalag bezárása

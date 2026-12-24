@@ -197,6 +197,7 @@ ribbon-menu =
     .center-ribbon = Центриране на лентата
     .large-toolbar-buttons = Големи бутони
     .wheel-switches-tabs = Превключване на разделите с колелцето на мишката
+    .animated-tips = Анимирани визуализации в подсказките на командите
     .show-menu-bar = Показване на лентата с менюта
     .hide-menu-bar = Скриване на лентата с менюта
     .close-ribbon = Затваряне на лентата

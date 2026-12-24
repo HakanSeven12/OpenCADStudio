@@ -197,6 +197,7 @@ ribbon-menu =
     .center-ribbon = Centra la barra multifunzione
     .large-toolbar-buttons = Pulsanti grandi
     .wheel-switches-tabs = Cambia scheda con la rotellina del mouse
+    .animated-tips = Anteprime animate nelle descrizioni dei comandi
     .show-menu-bar = Mostra barra dei menu
     .hide-menu-bar = Nascondi barra dei menu
     .close-ribbon = Chiudi barra multifunzione

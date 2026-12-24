@@ -33,7 +33,7 @@ The ribbon groups the tools in tabs; [Ribbon Reference](Ribbon-Reference) lists 
 
 Some tabs appear only when they apply: **Block Editor** while you edit a block, **Table Cell** while table cells are selected.
 
-**Tooltips.** Hold the pointer over a ribbon or Quick Access button to see its name, a one-line description of what it does and the command it runs.
+**Tooltips.** Hold the pointer over a ribbon or Quick Access button to see its name, a one-line description of what it does and the command it runs. The tooltips of the common solid and modify tools (Sweep, Loft, Slice, Trim, Fillet and others) also play a short preview of the command. **Options › Display › Animated Previews in Command Tooltips** turns the previews off.
 
 **Keyboard access.** Press and release **Alt**: every tab and Quick Access button shows a key tip. Type a tab's letters to open it, then a button's letters to run it. **Esc** goes back one level.
 

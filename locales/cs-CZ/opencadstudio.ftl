@@ -199,6 +199,7 @@ ribbon-menu =
     .center-ribbon = Vycentrovat pás karet
     .large-toolbar-buttons = Velká tlačítka
     .wheel-switches-tabs = Přepínat karty kolečkem myši
+    .animated-tips = Animované náhledy v popisech příkazů
     .show-menu-bar = Zobrazit řádek nabídek
     .hide-menu-bar = Skrýt řádek nabídek
     .close-ribbon = Zavřít pás karet

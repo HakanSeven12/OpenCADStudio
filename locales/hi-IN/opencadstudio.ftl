@@ -197,6 +197,7 @@ ribbon-menu =
     .center-ribbon = रिबन को बीच में रखें
     .large-toolbar-buttons = बड़े बटन
     .wheel-switches-tabs = माउस व्हील से टैब बदलें
+    .animated-tips = कमांड टूलटिप में एनिमेटेड पूर्वावलोकन
     .show-menu-bar = मेनू बार दिखाएँ
     .hide-menu-bar = मेनू बार छिपाएँ
     .close-ribbon = रिबन बंद करें

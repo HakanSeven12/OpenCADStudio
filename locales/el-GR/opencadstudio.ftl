@@ -197,6 +197,7 @@ ribbon-menu =
     .center-ribbon = Κεντράρισμα κορδέλας
     .large-toolbar-buttons = Μεγάλα κουμπιά
     .wheel-switches-tabs = Εναλλαγή καρτελών με τον τροχό του ποντικιού
+    .animated-tips = Κινούμενες προεπισκοπήσεις στις συμβουλές εντολών
     .show-menu-bar = Εμφάνιση γραμμής μενού
     .hide-menu-bar = Απόκρυψη γραμμής μενού
     .close-ribbon = Κλείσιμο κορδέλας

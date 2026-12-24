@@ -118,13 +118,30 @@ impl ExtrudeCommand {
         anchor: DVec3,
         direction: Option<DVec3>,
     ) {
-        self.handles = profiles.iter().map(|(handle, _)| *handle).collect();
-        self.preview_profiles = profiles;
+        self.take_profiles(profiles);
         self.anchor = anchor;
         self.profile_direction = direction.and_then(DVec3::try_normalize);
         if !self.handles.is_empty() {
             self.step = ExtrudeStep::Height;
         }
+    }
+
+    /// Take a selection as the profiles; one without any curve to extrude
+    /// is not taken.
+    fn take_profiles(&mut self, mut profiles: Vec<(Handle, EntityType)>) {
+        if !profiles.iter().any(|(_, entity)| {
+            crate::scene::model::sweep_model::extrusion_profile_of(entity).is_some()
+        }) {
+            profiles.clear();
+        }
+        self.handles = profiles.iter().map(|(handle, _)| *handle).collect();
+        self.preview_profiles = profiles;
+    }
+
+    fn not_a_profile() -> CmdResult {
+        CmdResult::ReportError(
+            t!("Select a supported planar curve or region cross-section.").into_owned(),
+        )
     }
 
     fn finish(&self, extent: ExtrudeExtent) -> CmdResult {
@@ -274,14 +291,19 @@ impl CadCommand for ExtrudeCommand {
         }
         match self.step {
             ExtrudeStep::Pick => {
-                if !self.handles.contains(&handle) {
-                    self.handles.push(handle);
-                    self.anchor = point;
-                    if let Some(entity) = self.injected_profile.take() {
-                        self.preview_profiles.push((handle, entity));
-                    }
-                } else {
-                    self.injected_profile = None;
+                let entity = self.injected_profile.take();
+                if self.handles.contains(&handle) {
+                    return CmdResult::NeedPoint;
+                }
+                if entity.as_ref().is_some_and(|entity| {
+                    crate::scene::model::sweep_model::extrusion_profile_of(entity).is_none()
+                }) {
+                    return Self::not_a_profile();
+                }
+                self.handles.push(handle);
+                self.anchor = point;
+                if let Some(entity) = entity {
+                    self.preview_profiles.push((handle, entity));
                 }
                 CmdResult::NeedPoint
             }
@@ -515,7 +537,10 @@ impl crate::command::SelectionGathering for ExtrudeCommand {
     fn is_selection_gathering(&self) -> bool {
         self.step == ExtrudeStep::Pick
     }
-    fn on_selection_complete(&mut self, _handles: Vec<Handle>) -> CmdResult {
+    fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
+        if !handles.is_empty() && self.handles.is_empty() {
+            return Self::not_a_profile();
+        }
         CmdResult::NeedPoint
     }
 }
@@ -539,11 +564,12 @@ impl crate::command::SelectionEntities for ExtrudeCommand {
         if self.step != ExtrudeStep::Pick {
             return;
         }
-        self.handles = entities.iter().map(|entry| entry.handle).collect();
-        self.preview_profiles = entities
-            .iter()
-            .map(|entry| (entry.handle, entry.entity.clone()))
-            .collect();
+        self.take_profiles(
+            entities
+                .iter()
+                .map(|entry| (entry.handle, entry.entity.clone()))
+                .collect(),
+        );
         if let Some(curve) = entities
             .iter()
             .find_map(|entry| crate::entities::curve::entity_curve(&entry.entity))
@@ -3588,6 +3614,9 @@ mod thicken_command_tests {
     }
 }
 
+#[cfg(test)]
+#[path = "extrude_pick_tests.rs"]
+mod extrude_pick_tests;
 #[cfg(test)]
 #[path = "solid3d_prompt_units_tests.rs"]
 mod solid3d_prompt_units_tests;

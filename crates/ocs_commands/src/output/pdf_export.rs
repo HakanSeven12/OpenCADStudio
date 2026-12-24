@@ -9,7 +9,7 @@
 // drawing origin at the paper origin.
 
 use super::pdf_underlay::UnderlayForms;
-use crate::io::plot_style::{PlotStyleTable, PlotStyleTableExt};
+use crate::io::plot_style::{ObjectPlotStyles, PlotStyleTable, PlotStyleTableExt};
 use crate::scene::model::hatch_model::HatchModel;
 use crate::scene::model::hatch_model::HatchPattern;
 use crate::scene::model::wire_model::SearchableTextRun;
@@ -1904,7 +1904,6 @@ fn append_pdf_page(
         images,
         group_splits,
         entity_layers,
-        entity_plot_styles,
         object_of,
         ..
     } = &page.content;
@@ -1930,8 +1929,7 @@ fn append_pdf_page(
     let options = page.options;
     let line_step = LineStep::new(options, scale);
     let mut ops: Vec<Op> = Vec::new();
-    let mut named_styles: std::collections::HashMap<String, Option<PlotStyleTable>> =
-        std::collections::HashMap::new();
+    let mut plot_styles = ObjectPlotStyles::new(plot_style);
 
     // White page background.
     ops.push(Op::SetFillColor {
@@ -2199,24 +2197,12 @@ fn append_pdf_page(
                 DrawItem::Image(_) => None,
             };
             // A named (STB) table plots each entity with its own object style.
-            let style_key = match &item {
+            let plot_style = match &item {
                 DrawItem::WireFill(wire) | DrawItem::Wire(wire) | DrawItem::Text(wire) => {
-                    crate::scene::Scene::handle_from_wire_name(&wire.name)
-                        .map(|handle| (handle, wire.block_member_handle()))
+                    plot_styles.table(page.content.wire_plot_style(&wire.wire))
                 }
-                DrawItem::Hatch(hatch) => hatch.entity.map(|handle| (handle, None)),
+                DrawItem::Hatch(hatch) => plot_styles.table(page.content.hatch_plot_style(hatch)),
                 DrawItem::Image(_) => None,
-            };
-            let object_style = style_key.and_then(|key| entity_plot_styles.get(&key));
-            let plot_style = match (plot_style, object_style) {
-                (Some(table), Some(style)) if table.is_stb => {
-                    if !named_styles.contains_key(style) {
-                        let narrowed = crate::io::plot_style::with_object_style(table, style);
-                        named_styles.insert(style.clone(), narrowed);
-                    }
-                    named_styles[style].as_ref().or(Some(table))
-                }
-                (table, _) => table,
             };
             let viewport_clip = match &item {
                 DrawItem::WireFill(w) | DrawItem::Wire(w) | DrawItem::Text(w) => {
@@ -2276,7 +2262,14 @@ fn append_pdf_page(
                 clip_path(&mut ops, vec![points]);
                 open_clip = Some(ring);
             }
-            if let Some(&object) = style_key.and_then(|(handle, _)| object_of.get(&handle)) {
+            let handle = match &item {
+                DrawItem::WireFill(wire) | DrawItem::Wire(wire) | DrawItem::Text(wire) => {
+                    crate::scene::Scene::handle_from_wire_name(&wire.name)
+                }
+                DrawItem::Hatch(hatch) => hatch.entity,
+                DrawItem::Image(_) => None,
+            };
+            if let Some(&object) = handle.and_then(|handle| object_of.get(&handle)) {
                 let mcid = printpdf::DictItem::Int(tagged.len() as i64);
                 ops.push(Op::BeginMarkedContentWithProperties {
                     tag: "Figure".into(),
@@ -3271,7 +3264,7 @@ fn emit_wire_fills(
             continue;
         }
         let styled_pattern = plot_style.and_then(|table| {
-            (wire.aci > 0)
+            (wire.aci > 0 || table.is_stb)
                 .then(|| table.aci_entries.get(wire.aci as usize))
                 .flatten()
                 .and_then(|entry| {
@@ -3658,7 +3651,10 @@ fn emit_hatch(
     }
     let mut styled_hatch = None;
     if let Some(table) = plot_style {
-        if hatch.aci > 0 && matches!(hatch.pattern, HatchPattern::Solid) {
+        if (hatch.aci > 0 || table.is_stb)
+            && matches!(hatch.pattern, HatchPattern::Solid)
+            && hatch.name != "WIPEOUT_FILL"
+        {
             if let Some(pattern) = table.aci_entries.get(hatch.aci as usize).and_then(|entry| {
                 crate::scene::model::hatch_model::plot_style_fill_pattern(entry.fill_style)
             }) {

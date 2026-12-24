@@ -6,6 +6,8 @@ pub mod dwf_export;
 pub mod geopdf_export;
 pub mod multiplot;
 mod jpeg_source;
+#[cfg(test)]
+mod named_plot_style_tests;
 pub mod pdf_export;
 mod pdf_underlay;
 pub mod plot;

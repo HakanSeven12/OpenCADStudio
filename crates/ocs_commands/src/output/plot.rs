@@ -195,6 +195,23 @@ pub struct PlotScaleArea {
     pub unit: &'static str,
 }
 
+impl PlotContent {
+    /// The named plot style of the object `wire` belongs to.
+    pub fn wire_plot_style(&self, wire: &WireModel) -> Option<&str> {
+        let handle = crate::scene::Scene::handle_from_wire_name(&wire.name)?;
+        self.entity_plot_styles
+            .get(&(handle, wire.block_member_handle()))
+            .map(String::as_str)
+    }
+
+    /// The named plot style of the object `hatch` belongs to.
+    pub fn hatch_plot_style(&self, hatch: &HatchModel) -> Option<&str> {
+        self.entity_plot_styles
+            .get(&(hatch.entity?, None))
+            .map(String::as_str)
+    }
+}
+
 /// The data of one plotted object: its name and its properties as
 /// `(name, value)` pairs, in the order they are listed.
 #[derive(Clone, Debug, Default, PartialEq)]

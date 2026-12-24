@@ -402,11 +402,10 @@ fn full_real_stb(value: f32) -> String {
 }
 
 /// A named table (STB) narrowed to one object style: the copy plots every
-/// object with `style` the way the full table plots `Normal`, so the colour,
-/// lineweight and screening resolvers apply it unchanged. `None` for a colour
-/// table, or for a style the table does not define (the object then plots
-/// with `Normal`, as the reference application does).
-pub fn with_object_style(table: &PlotStyleTable, style: &str) -> Option<PlotStyleTable> {
+/// object with `style`, whatever its colour index, so the resolvers of a
+/// colour table apply it unchanged. A style the table does not define plots
+/// as `Normal`, as the reference application does. `None` for a colour table.
+fn with_object_style(table: &PlotStyleTable, style: &str) -> Option<PlotStyleTable> {
     if !table.is_stb {
         return None;
     }
@@ -414,11 +413,45 @@ pub fn with_object_style(table: &PlotStyleTable, style: &str) -> Option<PlotStyl
         .named_entries
         .iter()
         .find(|(name, _)| name.eq_ignore_ascii_case(style))
-        .map(|(_, entry)| entry.clone())?;
+        .map(|(_, entry)| entry)
+        .or_else(|| normal_entry(table))?
+        .clone();
     let mut narrowed = table.clone();
+    narrowed.aci_entries = vec![entry.clone(); 256];
     narrowed.named_entries.clear();
     narrowed.named_entries.insert("Normal".to_string(), entry);
     Some(narrowed)
+}
+
+/// The plot style table as each object of a plot takes it: a colour table as
+/// it is, a named one narrowed to the style of the object.
+pub struct ObjectPlotStyles<'a> {
+    table: Option<&'a PlotStyleTable>,
+    named: HashMap<String, Option<PlotStyleTable>>,
+}
+
+impl<'a> ObjectPlotStyles<'a> {
+    pub fn new(table: Option<&'a PlotStyleTable>) -> Self {
+        Self {
+            table,
+            named: HashMap::default(),
+        }
+    }
+
+    /// The table for an object whose plot style is `style`; an object
+    /// without one plots as `Normal`.
+    pub fn table(&mut self, style: Option<&str>) -> Option<&PlotStyleTable> {
+        let table = self.table?;
+        if !table.is_stb {
+            return Some(table);
+        }
+        let style = style.unwrap_or("Normal");
+        if !self.named.contains_key(style) {
+            self.named
+                .insert(style.to_string(), with_object_style(table, style));
+        }
+        self.named[style].as_ref().or(Some(table))
+    }
 }
 
 /// Resolve a qualified file reference against files explicitly supplied for this
@@ -894,7 +927,8 @@ mod lenient_loading_tests {
         let mono = PlotStyleTable::load_named("monochrome.stb").expect("monochrome.stb");
         assert_eq!(mono.resolve_style_color(1), Some([0.0; 3]));
         assert!(super::with_object_style(&mono, "Normal").is_some());
-        assert!(super::with_object_style(&mono, "Nope").is_none());
+        let other = super::with_object_style(&mono, "Nope").expect("plots as Normal");
+        assert_eq!(other.resolve_style_color(3), Some([0.0; 3]));
     }
 
     #[test]

@@ -1885,11 +1885,10 @@ impl OpenCADStudio {
         };
         self.push_undo_snapshot(i, "PROPERTIES");
         let handles = self.property_target_handles(i);
+        let (_, written) =
+            crate::entities::arch::set_size(&mut self.tabs[i].scene.session.document, &handles, field, &typed);
         let changes: Vec<_> =
-            crate::entities::arch::set_size(&mut self.tabs[i].scene.session.document, &handles, field, &typed)
-                .into_iter()
-                .map(|handle| (handle, crate::scene::ChangeKind::Modified))
-                .collect();
+            written.changed().map(|handle| (handle, crate::scene::ChangeKind::Modified)).collect();
         if changes.is_empty() {
             self.command_line.push_error(&crate::t!("Invalid input"));
         } else {

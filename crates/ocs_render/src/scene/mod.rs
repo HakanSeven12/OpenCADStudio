@@ -14,6 +14,7 @@ pub use point_table::WireSet;
 pub use view_spec::ViewSpec;
 pub use ocs_session::annotative;
 pub use ocs_session::SUB_PART_EDGE;
+mod arch_bodies;
 pub mod assoc_array;
 pub mod assoc_array_grips;
 pub mod auto_constrain;
@@ -5076,6 +5077,8 @@ pub struct RenderCaches {
     /// Picking mesh source for a non-model active space, keyed by geometry epoch
     /// and interaction block. Model/MSPACE reuse `mesh_cache` directly.
     interaction_mesh_cache: RefCell<Option<(u64, u64, Arc<Vec<MeshLodSet>>)>>,
+    /// The bodies of architectural objects, and the mesh lists with them.
+    arch_bodies: RefCell<arch_bodies::ArchBodies>,
     /// Direct handle → expanded mesh-set indices for the current renderer mesh
     /// source. Block instances may contribute several sets under one Insert
     /// handle. The weak source guard prevents stale pointer reuse.
@@ -5370,6 +5373,7 @@ impl RenderCaches {
             content_walk_targets: RefCell::new(HashMap::default()),
             mesh_cache: RefCell::new(HashMap::default()),
             interaction_mesh_cache: RefCell::new(None),
+            arch_bodies: RefCell::default(),
             mesh_pick_lookup_cache: RefCell::new(None),
             mesh_pick_boxes_cache: RefCell::new(None),
             frozen_hatch_cache: RefCell::new(HashMap::default()),
@@ -10370,7 +10374,18 @@ impl Scene {
             .is_some_and(|record| frozen.contains(&record.handle))
     }
 
+    /// The meshes the pointer meets in the view it is in.
     fn interaction_meshes_arc(&self) -> Arc<Vec<MeshLodSet>> {
+        let solids = self.interaction_solids_arc();
+        if self.interaction_block_handle() != self.content_render_block_handle() {
+            return solids;
+        }
+        let frozen = self.interaction_viewport_frozen_layers().unwrap_or_default().iter().copied().collect();
+        let viewport = self.session.active_viewport.unwrap_or(Handle::NULL);
+        self.with_arch_bodies(solids, &self.navigation_camera(), viewport, &frozen)
+    }
+
+    fn interaction_solids_arc(&self) -> Arc<Vec<MeshLodSet>> {
         let block = self.interaction_block_handle();
         if self.block_edit.block_edit_block.is_none() && block == self.model_space_block_handle() {
             let Some(frozen) = self.interaction_viewport_frozen_layers() else {

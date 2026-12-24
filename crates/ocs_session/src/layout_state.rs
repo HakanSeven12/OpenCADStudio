@@ -149,9 +149,8 @@ impl Session {
     }
 
     /// True when `handle`'s entity is a toolset record
-    /// (`ExtendedEntityData::toolset_record`). A copy needs records of its
-    /// own for what the object refers to, so copying skips it; whether it can
-    /// be moved is for [`Self::stays_put`].
+    /// (`ExtendedEntityData::toolset_record`), which says where it stands;
+    /// whether it can be moved is for [`Self::stays_put`].
     pub fn is_fixed_in_place(&self, handle: Handle) -> bool {
         matches!(
             self.document.get_entity(handle),

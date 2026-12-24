@@ -7865,7 +7865,12 @@ impl Scene {
         let meshes = if inst.paper_sheet {
             Arc::new(Vec::new())
         } else {
-            self.meshes_for_viewport(inst.handle, &vp_frozen)
+            self.with_arch_bodies(
+                self.meshes_for_viewport(inst.handle, &vp_frozen),
+                &inst.camera,
+                inst.handle,
+                &vp_frozen,
+            )
         };
         let point_clouds = if inst.sheet_over {
             Arc::default()

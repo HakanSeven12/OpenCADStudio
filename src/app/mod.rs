@@ -2338,6 +2338,10 @@ pub(crate) struct PlotUi {
     /// context keeps the user's last paper, scale, CTB and output choices
     /// instead of reapplying the layout page setup over them.
     plot_prev_context: Option<(usize, String)>,
+    /// The page setup that layout had when the dialog last read or wrote it.
+    /// A layout whose setup changed since, or a new one under the name of one
+    /// that was undone or deleted, is read again.
+    plot_context_setup: Option<document::objects::PlotSettings>,
     /// Printer whose capability reply is allowed to reconcile the current
     /// sheet. Set only after an explicit printer/page-setup choice; merely
     /// opening Plot must never replace the drawing's stored paper size.
@@ -3828,6 +3832,7 @@ impl OpenCADStudio {
                 plot_dialog: crate::ui::window::plot::PlotDialogState::default(),
                 plot_prev: None,
                 plot_prev_context: None,
+                plot_context_setup: None,
                 plot_reconcile_printer_media: None,
                 plot_setup_template: None,
             }),

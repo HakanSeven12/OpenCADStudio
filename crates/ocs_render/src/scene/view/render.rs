@@ -5948,7 +5948,21 @@ pub fn render_style_for_viewport(
     e: &EntityType,
     viewport: Option<Handle>,
 ) -> ([f32; 4], f32, [f32; 8], f32, u8) {
-    render_style_for_common_viewport(document, e.common(), viewport)
+    let mut style = render_style_for_common_viewport(document, e.common(), viewport);
+    if has_no_lineweight(e) {
+        style.3 = NO_LINEWEIGHT_PX;
+    }
+    style
+}
+
+/// The width of what has no lineweight: the thinnest line there is, one pixel
+/// on the screen and a hairline on paper.
+const NO_LINEWEIGHT_PX: f32 = 0.0;
+
+/// A point marks a place. Its lineweight property is kept, but the marker is
+/// thin whatever it says, as in other CAD programs.
+pub(in crate::scene) fn has_no_lineweight(e: &EntityType) -> bool {
+    matches!(e, EntityType::Point(_))
 }
 
 pub fn has_resolved_book_color_common(
@@ -6177,7 +6191,9 @@ pub fn render_style_for_block_sub_viewport(
         (pat_len, pat)
     };
 
-    let final_lw = if matches!(common.line_weight, LineWeight::ByBlock) {
+    let final_lw = if has_no_lineweight(e) {
+        NO_LINEWEIGHT_PX
+    } else if matches!(common.line_weight, LineWeight::ByBlock) {
         insert_lw_px
     } else if on_l0 && matches!(common.line_weight, LineWeight::ByLayer) {
         l0.lw_px

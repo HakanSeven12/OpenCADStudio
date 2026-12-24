@@ -2116,7 +2116,9 @@ fn tessellate_sub_local(
     let layer_locked = sub_layer.is_some_and(|layer| layer.is_locked());
     let color_is_byblock = !has_book_color && sub.common().color == AcadColor::ByBlock;
     let lt_is_byblock = sub.common().linetype.eq_ignore_ascii_case("byblock");
-    let lw_is_byblock = matches!(sub.common().line_weight, LineWeight::ByBlock);
+    let has_lineweight = !crate::scene::view::render::has_no_lineweight(sub);
+    let lw_is_byblock =
+        has_lineweight && matches!(sub.common().line_weight, LineWeight::ByBlock);
 
     // Layer-0 rule: a child on layer "0" with ByLayer properties inherits the
     // INSERT's layer at expand time. Flag each ByLayer property so emit_wire
@@ -2130,7 +2132,8 @@ fn tessellate_sub_local(
         let lt = &sub.common().linetype;
         lt.is_empty() || lt.eq_ignore_ascii_case("bylayer")
     };
-    let lw_l0 = on_l0 && matches!(sub.common().line_weight, LineWeight::ByLayer);
+    let lw_l0 =
+        has_lineweight && on_l0 && matches!(sub.common().line_weight, LineWeight::ByLayer);
 
     // Pass `local_offset` as the f64 world-offset so tessellate subtracts it
     // before casting to f32 — same precision-preservation trick used for

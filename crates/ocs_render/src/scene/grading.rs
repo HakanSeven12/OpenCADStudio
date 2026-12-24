@@ -1152,10 +1152,44 @@ fn anchor_of(link: &Link, graded: &Graded) -> Option<[f64; 3]> {
     let day = daylight_of(graded)?;
     kept_anchor(link, &day).or_else(|| {
         let (Target::Distance(_), None) = (link.spec.target, link.spec.range) else { return None };
-        let segments = &graded.segments;
-        let footprint: Vec<[f64; 3]> = segments.first().map(|s| s.a).into_iter().chain(segments.iter().map(|s| s.b)).map(|p| [p.x, p.y, p.z]).collect();
-        c3d::create::grade_to_distance_anchor(&footprint, &day)
+        distance_anchor(&footprint_of(graded), &day)
     })
+}
+
+/// The footprint's points of a worked-out grading.
+fn footprint_of(graded: &Graded) -> Vec<[f64; 3]> {
+    let segments = &graded.segments;
+    segments.first().map(|s| s.a).into_iter().chain(segments.iter().map(|s| s.b)).map(|p| [p.x, p.y, p.z]).collect()
+}
+
+/// The records' rule for where the center marker of a grading by Grade to
+/// Distance stands, from its footprint's and daylight's points (as
+/// [`daylight_of`] gives them): a straight grading's at its face's middle,
+/// a corner's on the last segment's face, at the measured elevations.
+/// `None` for other forms.
+// ponytail: four of the six corner stages; a 90° outside corner and a
+// sharp inside one put it elsewhere (their rule not found).
+fn distance_anchor(footprint: &[[f64; 3]], daylight: &[[f64; 3]]) -> Option<[f64; 3]> {
+    let foot = footprint.first()?[2];
+    let mean = |q: [[f64; 3]; 4], i: usize| (q[0][i] + q[1][i] + q[2][i] + q[3][i]) / 4.0;
+    match (footprint, daylight) {
+        ([a, b], [d, c]) => {
+            let q = [*a, *b, *c, *d];
+            Some([mean(q, 0), mean(q, 1), (foot + mean(q, 2)) / 2.0])
+        }
+        ([_, p, b], [_, rest @ .., c]) => {
+            let (q2, w) = match rest {
+                // The inside: the last face runs back from the daylight's
+                // end by the segment's length.
+                [_] => ([c[0] - (b[0] - p[0]), c[1] - (b[1] - p[1]), c[2]], 1.0 / 3.0),
+                [_, q2] => (*q2, 3.0 / 7.0),
+                _ => return None,
+            };
+            let q = [*p, *b, *c, q2];
+            Some([mean(q, 0), mean(q, 1), foot + (c[2] - foot) * w])
+        }
+        _ => None,
+    }
 }
 
 /// The marker point `link` kept, while `daylight` is the one it stood for.
@@ -1751,9 +1785,10 @@ fn distance_record(document: &Document, link: &Link, layer: &str) -> Option<c3d:
         })
     };
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
-    let day = daylight_of(&work_out(document, link).ok()?)?;
+    let graded = work_out(document, link).ok()?;
+    let day = daylight_of(&graded)?;
     Some(c3d::create::GradeToDistance {
-        anchor: kept_anchor(link, &day),
+        anchor: kept_anchor(link, &day).or_else(|| distance_anchor(&footprint_of(&graded), &day))?,
         feature_line: link.footprint,
         group: link.group,
         criteria: named("AECC_GRADING_CRITERIA", &link.criteria)?,
@@ -1864,7 +1899,7 @@ pub fn adopt_real_gradings(document: &mut Document) {
     whole_groups(document, &records, |r| if own.contains(&r.0) { r.0 } else { r.1.group }, |document, (real, link, layer)| {
         let record = distance_record(document, link, layer).ok_or(())?;
         // The marker stays where the record kept it.
-        let anchor = c3d::create::grade_to_distance_of(document, *real).and_then(|g| Some((g.anchor?, g.daylight)));
+        let anchor = c3d::create::grade_to_distance_of(document, *real).map(|g| (g.anchor, g.daylight));
         c3d::create::remove_grading_to_distance(document, *real, &record).map_err(|_| ())?;
         // The same grading: the group's surface stays as it is.
         make(document, Link { anchor, ..link.clone() }, layer).map(|_| ()).map_err(|_| ())

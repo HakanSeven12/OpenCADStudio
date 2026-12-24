@@ -230,6 +230,7 @@ impl OpenCADStudio {
                                         | "DYNDIGRIP"
                                         | "DYNDIVIS"
                                         | "LINETYPE3DPLINE"
+                                        | "LWDEFAULT"
                                         | "REBUILD2DCV"
                                         | "REBUILD2DDEGREE"
                                         | "REBUILD2DOPTION"

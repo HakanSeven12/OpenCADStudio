@@ -5975,15 +5975,15 @@ pub fn insert_pattern_for_children(
     (pat_len / own_scale, pat.map(|value| value / own_scale))
 }
 
-/// The width the Default lineweight stands for, in millimetres.
-const DEFAULT_LINEWEIGHT_MM: f32 = 0.25;
-
 /// Convert a concrete (already layer-resolved) lineweight to display pixels.
 /// Kept below 1 px for thin weights so plots and SVG get the true width;
 /// the GPU paths draw at least 1 px (#1749).
 pub fn lineweight_to_px(lw: &LineWeight) -> f32 {
     lw.millimeters()
-        .map_or(DEFAULT_LINEWEIGHT_MM, |mm| mm as f32)
+        .map_or_else(
+            crate::scene::cache::block_cache::default_lineweight_mm,
+            |mm| mm as f32,
+        )
         * MM_TO_PX
 }
 

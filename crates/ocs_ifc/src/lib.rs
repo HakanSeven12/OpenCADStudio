@@ -81,6 +81,12 @@ impl PlanModel {
         shared_projection::upright_cut(self, origin, right)
     }
 
+    /// The web build has no upright cut: the file is named as not read.
+    #[cfg(target_arch = "wasm32")]
+    pub fn upright_cut(&self, _origin: [f64; 2], _right: [f64; 2]) -> Result<Vec<([[f64; 2]; 2], Vec<u32>)>, String> {
+        Err("not on the web".into())
+    }
+
     pub fn source_revision(&self) -> &str {
         self.prepared.source_revision()
     }

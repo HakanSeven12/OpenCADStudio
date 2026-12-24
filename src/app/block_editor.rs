@@ -138,14 +138,14 @@ impl OpenCADStudio {
         let checkpoint = self.block_edit_checkpoint(i);
         let main = std::mem::take(&mut self.tabs[i].history);
         let return_isolation = self.tabs[i].scene.session.visibility.object_isolation.clone();
-        let outer = self.tabs[i].block_edit_history.take().map(Box::new);
-        self.tabs[i].block_edit_history = Some(BlockEditHistory {
+        let outer = self.tabs[i].block_edit_history.take();
+        self.tabs[i].block_edit_history = Some(Box::new(BlockEditHistory {
             main,
             id: NEXT_SESSION.fetch_add(1, Ordering::Relaxed),
             checkpoint,
             return_isolation,
             outer,
-        });
+        }));
     }
 
     fn block_edit_delta(&mut self, i: usize, for_save: bool) -> Option<DeltaSnapshot> {
@@ -895,7 +895,7 @@ impl OpenCADStudio {
             }
             self.tabs[i].history = history.main;
             self.tabs[i].scene.session.visibility.object_isolation = history.return_isolation;
-            self.tabs[i].block_edit_history = history.outer.map(|outer| *outer);
+            self.tabs[i].block_edit_history = history.outer;
         }
         self.tabs[i].active_block_edit = None;
         // An open Parameters Manager cell belongs to the session that ended.

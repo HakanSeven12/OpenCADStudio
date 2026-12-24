@@ -1608,7 +1608,7 @@ pub fn recovery_copy(
     }
     let dwg_loss = dwg_loss();
     if path.is_some() && source_is_dxf(path, document) {
-        let whole = ocs_save::records_lost_in_dxf(document).is_empty();
+        let whole = ocs_save::records_lost_in_dxf(document, version).is_empty();
         if whole || dwg_loss.is_some() {
             let loss = (!whole).then(|| "objects that a DXF cannot store".to_string());
             return Ok(copy("dxf", loss));
@@ -1754,7 +1754,7 @@ pub fn dropped_on_save_count(
     is_dxf: bool,
 ) -> usize {
     if is_dxf {
-        return dropped_in_dxf(doc).count();
+        return dropped_in_dxf(doc, target_version).count();
     }
     let rebuilt_ole = doc.entities().filter(|entity| is_rebuilt_ole(entity)).count();
     if doc.dwg_source_version == Some(target_version) {
@@ -1769,16 +1769,22 @@ fn is_rebuilt_ole(entity: &document::EntityType) -> bool {
     matches!(entity, document::EntityType::Ole2Frame(ole) if ole.rewrites_source_storage())
 }
 
-fn dropped_in_dxf(doc: &document::Document) -> impl Iterator<Item = &str> {
+fn dropped_in_dxf(
+    doc: &document::Document,
+    version: document::DxfVersion,
+) -> impl Iterator<Item = &str> {
     let ole = doc.entities().filter(|entity| is_rebuilt_ole(entity)).map(|_| "OLE2FRAME");
-    ocs_save::records_lost_in_dxf(doc).into_iter().chain(ole)
+    ocs_save::records_lost_in_dxf(doc, version).into_iter().chain(ole)
 }
 
 /// What [`dropped_on_save_count`] counts for a save as DXF, one line per type
-/// of object: civil objects, for one, have no DXF form.
-pub fn dropped_on_dxf_save(doc: &document::Document) -> Vec<String> {
+/// of object: an older DXF, for one, has no place for civil objects.
+pub fn dropped_on_dxf_save(
+    doc: &document::Document,
+    version: document::DxfVersion,
+) -> Vec<String> {
     let mut types = std::collections::BTreeMap::<&str, usize>::new();
-    for name in dropped_in_dxf(doc) {
+    for name in dropped_in_dxf(doc, version) {
         *types.entry(name).or_default() += 1;
     }
     types

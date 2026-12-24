@@ -1711,6 +1711,7 @@ impl OpenCADStudio {
 
     /// `INSERT B1 40,20 …` as `-INSERT B1 40,20 …`; `BLOCK` and `TABLE 3 4 …`
     /// the same. `TABLE INSERTROW 2` stays: it edits the selected table.
+    /// `BCLOSE S` / `BCLOSE D` answer the save question on the line.
     fn command_line_form(&self, line: &str) -> Option<String> {
         let (verb, rest) = line.trim_start().split_once(char::is_whitespace)?;
         let first = rest.split_whitespace().next()?;
@@ -1722,6 +1723,17 @@ impl OpenCADStudio {
             "INSERT" => "-INSERT",
             "BLOCK" | "BMAKE" => "-BLOCK",
             "TABLE" if first.parse::<u32>().is_ok() => "-TABLE",
+            "BCLOSE" if self.tabs[self.active_tab].active_block_edit.is_some() => {
+                let word = first.trim_start_matches('_').to_ascii_uppercase();
+                let close = match word.as_str() {
+                    "" => return None,
+                    word if "SAVE".starts_with(word) => "BEDIT_SAVE",
+                    word if "DISCARD".starts_with(word) => "BEDIT_DISCARD",
+                    _ => return None,
+                };
+                let rest = rest.trim_start()[first.len()..].trim_start();
+                return Some(format!("{close} {rest}").trim_end().to_string());
+            }
             _ => return None,
         };
         Some(format!("{dashed} {rest}"))

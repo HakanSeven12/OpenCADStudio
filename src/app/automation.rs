@@ -1302,7 +1302,26 @@ impl OpenCADStudio {
                             None,
                         );
                         self.report_refused_servers(i);
-                        self.entity_summary()
+                        // What the reader could not read: a drawing that opened
+                        // damaged must not pass for a whole one (#5814).
+                        let damage: Vec<String> = self.tabs[i]
+                            .scene
+                            .session
+                            .document
+                            .notifications
+                            .iter()
+                            .filter(|n| n.notification_type == document::notification::NotificationType::Error)
+                            .map(|n| n.message.clone())
+                            .collect();
+                        for message in &damage {
+                            self.command_line.push_error(message);
+                        }
+                        let mut summary = self.entity_summary();
+                        if !damage.is_empty() {
+                            summary["recovered"] = json!(true);
+                            summary["read_errors"] = json!(damage);
+                        }
+                        summary
                     }
                     Err(e) => err(format!("open: {e}")),
                 }

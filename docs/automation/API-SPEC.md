@@ -319,7 +319,7 @@ mutation at `POST /api/v1/{op}`.
 | Op | Request (beyond envelope) | Result highlights |
 |---|---|---|
 | `new` | optional `"template":"<.dwt/.dwg/.dxf>"` — start an untitled drawing whose tables/styles/entities come from the template; the document keeps no source path | `total` (entities imported) |
-| `open` | `"path"` — opens a drawing as the active document | entity summary |
+| `open` | `"path"` — opens a drawing as the active document | entity summary; with `"recovered":true` and `"read_errors":[…]` when parts of the file could not be read |
 | `activate` | `"document_id"` | — |
 | `close` | optional `"discard":true` — refused with `document_dirty` while unsaved changes exist; closing the last tab leaves a fresh empty drawing | `closed` |
 | `save` | optional `"path"` (required while untitled). `*.dwg`/`*.dxf` follow the extension; a `*.dwt` path writes a template (DWG bytes) | `saved` |

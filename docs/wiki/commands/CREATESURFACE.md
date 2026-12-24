@@ -9,7 +9,7 @@ related: CREATEPOINTS, CREATEPOINTGROUP, CORRIDOREXTRACTSURFACES, CREATEDETACHED
 3. Press **OK**.
 
 ## Notes
-- A TIN surface is made empty, on C-TOPO by default; a grid type takes C-TOPO-GRID.
+- A TIN surface is made empty, on C-TOPO by default; a grid type takes C-TOPO-GRID. [`ADDSURFACEBREAKLINES`](ADDSURFACEBREAKLINES-Command) then fills it from lines, polylines and 3D polylines.
 - The name template's Next Counter field takes the lowest number from its starting number, in steps of its increment, that names no surface yet: Surface1, Surface2…
 - An asterisk in the layer modifier stands for the surface's name; a layer that does not exist is made.
 - The grid spacings are lengths in the drawing unit (`50cm`), the orientation is in degrees whatever the angle unit of the drawing, the cut and fill factors take arithmetic but not a unit name, and the name template's starting number and increment are whole numbers. A box whose text does not read shows a red edge.

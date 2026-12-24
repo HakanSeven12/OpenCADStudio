@@ -9,6 +9,7 @@
 // drawing origin at the paper origin.
 
 use super::pdf_underlay::UnderlayForms;
+use super::photo;
 use crate::io::plot_style::{ObjectPlotStyles, PlotStyleTable, PlotStyleTableExt};
 use crate::scene::model::hatch_model::HatchModel;
 use crate::scene::model::hatch_model::HatchPattern;
@@ -194,26 +195,9 @@ fn photo_jpeg_quality(quality: PlotQuality) -> u8 {
     }
 }
 
-/// Whether 8-bit RGB pixels look like a photograph: many distinct colours
-/// in an even sample. Line art, scans of drawings and flat logos have few
-/// and stay lossless; so do small images, where JPEG gains little.
-fn looks_photographic(rgb: &[u8]) -> bool {
-    let count = rgb.len() / 3;
-    if count < 128 * 128 {
-        return false;
-    }
-    let samples = 16_384.min(count);
-    let step = count / samples;
-    let mut seen = std::collections::HashSet::with_capacity(samples);
-    for i in 0..samples {
-        let p = &rgb[i * step * 3..i * step * 3 + 3];
-        seen.insert(u32::from(p[0]) << 16 | u32::from(p[1]) << 8 | u32::from(p[2]));
-    }
-    seen.len() * 8 >= samples
-}
-
 /// Re-encode the photographic RGB images of `lo` as JPEG at `quality`, when
-/// that is smaller than their Flate stream. An image with a soft mask keeps
+/// that is smaller than their Flate stream: those that [`photo::photo_jpeg`]
+/// left to the whole stream, and those with a soft mask. Such an image keeps
 /// it: the mask is its own stream and stays lossless.
 fn photos_as_jpeg(lo: &mut lopdf::Document, quality: u8) {
     for object in lo.objects.values_mut() {
@@ -241,13 +225,13 @@ fn photos_as_jpeg(lo: &mut lopdf::Document, quality: u8) {
         let Ok(rgb) = stream.decompressed_content() else {
             continue;
         };
-        if rgb.len() != width as usize * height as usize * 3 || !looks_photographic(&rgb) {
+        if rgb.len() != width as usize * height as usize * 3 || !photo::looks_photographic(&rgb) {
             continue;
         }
-        let mut jpeg = Vec::new();
-        let encoded = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, quality)
-            .encode(&rgb, width, height, image::ExtendedColorType::Rgb8);
-        if encoded.is_err() || jpeg.len() >= stream.content.len() {
+        let Some(jpeg) = photo::encode(&rgb, width, height, quality) else {
+            continue;
+        };
+        if jpeg.len() >= stream.content.len() {
             continue;
         }
         stream
@@ -260,7 +244,7 @@ fn photos_as_jpeg(lo: &mut lopdf::Document, quality: u8) {
 
 /// The image of a JPEG file as a PDF image that holds the file's own data.
 fn jpeg_xobject(
-    file: crate::output::jpeg_source::JpegSource,
+    file: &crate::output::jpeg_source::JpegSource,
     width: u32,
     height: u32,
 ) -> printpdf::XObject {
@@ -280,7 +264,7 @@ fn jpeg_xobject(
             ]
             .map(|(key, value)| (key.to_owned(), value))
             .into(),
-            content: file.bytes,
+            content: file.bytes.clone(),
             compress: false,
         },
         width: Some(printpdf::Px(width as usize)),
@@ -327,7 +311,11 @@ struct ImageResourceKey {
     region: Option<[u32; 4]>,
 }
 
-type ImageResources = std::collections::HashMap<ImageResourceKey, printpdf::XObjectId>;
+/// The pictures already in the document, and the quality its photographs take.
+struct ImageResources {
+    ids: std::collections::HashMap<ImageResourceKey, printpdf::XObjectId>,
+    jpeg_quality: u8,
+}
 
 /// One tile of a region-decoded image read again for a plot: the file pixels
 /// (`[x, y, w, h]`, top-left origin), the output size and the tile's quad in
@@ -657,7 +645,6 @@ fn emit_image(
         plot.raster_fade.min(100)
     };
     let source = std::sync::Arc::as_ptr(&image.pixels) as usize | usize::from(!image.use_alpha);
-    let mut pixels: std::borrow::Cow<[u8]> = std::borrow::Cow::Borrowed(image.pixels.as_slice());
     let target_dpi = options.raster_dpi.or(options.quality.target_dpi());
     let resource_key = |size, region| ImageResourceKey {
         source,
@@ -680,7 +667,7 @@ fn emit_image(
             });
             for tile in &tiles {
                 let key = resource_key(tile.size, Some(tile.source_rect));
-                let id = match resources.get(&key) {
+                let id = match resources.ids.get(&key) {
                     Some(id) => id.clone(),
                     None => {
                         let Some(decoded) = ocs_model::media::region_decoder::decode_region(
@@ -693,17 +680,22 @@ fn emit_image(
                         };
                         let rgb = opaque_rgb(&decoded.pixels, lut.as_ref(), paper_fade);
                         let id = printpdf::XObjectId::new();
+                        let (width, height) = (decoded.width, decoded.height);
+                        let jpeg = photo::photo_jpeg(&rgb, width, height, resources.jpeg_quality);
                         doc.resources.xobjects.map.insert(
                             id.clone(),
-                            printpdf::XObject::Image(printpdf::RawImage {
-                                pixels: printpdf::RawImageData::U8(rgb),
-                                width: decoded.width as usize,
-                                height: decoded.height as usize,
-                                data_format: printpdf::RawImageFormat::RGB8,
-                                tag: Vec::new(),
-                            }),
+                            match jpeg {
+                                Some(jpeg) => jpeg_xobject(&jpeg, width, height),
+                                None => printpdf::XObject::Image(printpdf::RawImage {
+                                    pixels: printpdf::RawImageData::U8(rgb),
+                                    width: width as usize,
+                                    height: height as usize,
+                                    data_format: printpdf::RawImageFormat::RGB8,
+                                    tag: Vec::new(),
+                                }),
+                            },
                         );
-                        resources.insert(key, id.clone());
+                        resources.ids.insert(key, id.clone());
                         id
                     }
                 };
@@ -742,6 +734,11 @@ fn emit_image(
             });
             let (w, h) = match doc.resources.xobjects.map.get(&id) {
                 Some(printpdf::XObject::Image(raw)) => (raw.width as f32, raw.height as f32),
+                Some(printpdf::XObject::External(printpdf::ExternalXObject {
+                    width: Some(width),
+                    height: Some(height),
+                    ..
+                })) => (width.0 as f32, height.0 as f32),
                 _ => (1.0, 1.0),
             };
             ops.push(Op::UseXobject {
@@ -833,27 +830,7 @@ fn emit_image(
             // One shared factor from the denser axis preserves the pixel aspect ratio.
             let (w, h) = downsample_target(width, height, dpi_x.max(dpi_y), target);
             // Skip token reductions (< 5%): a resampling pass costs more than it saves.
-            let needs_resample = (w != width || h != height) && (w as f64) / (width as f64) < 0.95;
-            // The same image placed repeatedly (a title block on every layout)
-            // resamples once: an existing XObject at the target dims means
-            // only the draw transform below is new work.
-            let already_embedded =
-                needs_resample && resources.contains_key(&resource_key([w, h], None));
-            if needs_resample && !already_embedded {
-                if let Some(buffer) =
-                    image::RgbaImage::from_raw(width, height, image.pixels.as_ref().clone())
-                {
-                    let resized = image::imageops::resize(
-                        &buffer,
-                        w,
-                        h,
-                        image::imageops::FilterType::Triangle,
-                    );
-                    width = w;
-                    height = h;
-                    pixels = std::borrow::Cow::Owned(resized.into_raw());
-                }
-            } else if already_embedded {
+            if (w != width || h != height) && (w as f64) / (width as f64) < 0.95 {
                 width = w;
                 height = h;
             }
@@ -864,49 +841,67 @@ fn emit_image(
     // (post-resample) dims: the same pixels placed at different effective
     // DPIs or paper fades embed separate images.
     let key = resource_key([width, height], None);
+    let jpeg_quality = resources.jpeg_quality;
     let id = resources
+        .ids
         .entry(key)
         .or_insert_with(|| {
             let id = printpdf::XObjectId::new();
+            let native = (width, height) == (image.width, image.height);
             // A JPEG file shown as it is goes in as it is.
-            let file = (options.quality != PlotQuality::Low
-                && paper_fade == 0
-                && (width, height) == (image.width, image.height))
-            .then(|| {
-                crate::output::jpeg_source::jpeg_source(&image.file_path, &pixels, width, height)
-            })
-            .flatten();
-            if let Some(file) = file {
-                doc.resources
-                    .xobjects
-                    .map
-                    .insert(id.clone(), jpeg_xobject(file, width, height));
-                return id;
-            }
-            let mut rgba = pixels.into_owned();
-            if paper_fade != 0 {
-                let fade = u16::from(paper_fade);
-                for pixel in rgba.chunks_exact_mut(4) {
-                    for channel in &mut pixel[..3] {
-                        *channel =
-                            ((u16::from(*channel) * (100 - fade) + 255 * fade + 50) / 100) as u8;
+            let as_filed = options.quality != PlotQuality::Low && paper_fade == 0 && native;
+            let look = photo::Look {
+                size: [width, height],
+                use_alpha: image.use_alpha,
+                paper_fade,
+                as_filed,
+                jpeg_quality,
+            };
+            let mut lossless = Vec::new();
+            let file = photo::kept(&image.pixels, look, || {
+                if as_filed {
+                    let path = &image.file_path;
+                    let file = crate::output::jpeg_source::jpeg_source(path, &image.pixels, width, height);
+                    if file.is_some() {
+                        return file;
                     }
                 }
-            }
-            if !image.use_alpha {
-                rgba.chunks_exact_mut(4).for_each(|pixel| pixel[3] = 255);
-            }
-            // add_image clones its argument; the public map accepts owned pixels.
-            doc.resources.xobjects.map.insert(
-                id.clone(),
-                printpdf::XObject::Image(printpdf::RawImage {
-                    pixels: printpdf::RawImageData::U8(rgba),
+                let mut rgba = if native {
+                    image.pixels.as_ref().clone()
+                } else {
+                    photo::reduced(&image.pixels, [image.width, image.height], [width, height])
+                };
+                if paper_fade != 0 {
+                    let fade = u16::from(paper_fade);
+                    for pixel in rgba.chunks_exact_mut(4) {
+                        for channel in &mut pixel[..3] {
+                            *channel = ((u16::from(*channel) * (100 - fade) + 255 * fade + 50)
+                                / 100) as u8;
+                        }
+                    }
+                }
+                if !image.use_alpha {
+                    rgba.chunks_exact_mut(4).for_each(|pixel| pixel[3] = 255);
+                }
+                let opaque = rgba.chunks_exact(4).all(|pixel| pixel[3] == 255);
+                let photo = opaque.then(|| opaque_rgb(&rgba, None, 0)).and_then(|rgb| {
+                    photo::photo_jpeg(&rgb, width, height, jpeg_quality)
+                });
+                lossless = rgba;
+                photo
+            });
+            let xobject = match file {
+                Some(file) => jpeg_xobject(&file, width, height),
+                None => printpdf::XObject::Image(printpdf::RawImage {
+                    pixels: printpdf::RawImageData::U8(lossless),
                     width: width as usize,
                     height: height as usize,
                     data_format: printpdf::RawImageFormat::RGBA8,
                     tag: Vec::new(),
                 }),
-            );
+            };
+            // add_image clones its argument; the public map accepts owned pixels.
+            doc.resources.xobjects.map.insert(id.clone(), xobject);
             id
         })
         .clone();
@@ -1229,7 +1224,16 @@ pub fn render_pdf_document(
     let fonts = SearchableFontSet::build(&mut doc, pages);
     // Borrowing all pages keeps their pixel Arcs alive until this cache is dropped.
     // Allocation addresses cannot be reused by another source during this export.
-    let mut image_resources = std::collections::HashMap::new();
+    // Photographs (orthophotos, site photos) go in as JPEG at the quality the
+    // plot asks for, keeping their pixels: unlike #3635 nothing is
+    // downsampled, and line art stays lossless.
+    let jpeg_quality = pages
+        .iter()
+        .map(|page| photo_jpeg_quality(page.options.quality))
+        .max()
+        .unwrap_or_else(|| photo_jpeg_quality(PlotQuality::default()));
+    let mut image_resources =
+        ImageResources { ids: std::collections::HashMap::new(), jpeg_quality };
     let mut text_fonts = TextFonts::default();
     // One optional-content group per drawing layer, shared by every page.
     let mut layer_ids = std::collections::HashMap::new();
@@ -1277,14 +1281,6 @@ pub fn render_pdf_document(
     };
     let mut lo = printpdf::to_lopdf_doc(&doc, &save_options, &mut warnings);
     describe_document(&mut lo);
-    // Photographs (orthophotos, site photos) are re-encoded as JPEG at the
-    // quality the plot asks for, keeping their pixels: unlike #3635 nothing
-    // is downsampled, and line art stays lossless.
-    let jpeg_quality = pages
-        .iter()
-        .map(|page| photo_jpeg_quality(page.options.quality))
-        .max()
-        .unwrap_or_else(|| photo_jpeg_quality(PlotQuality::default()));
     photos_as_jpeg(&mut lo, jpeg_quality);
     // Let PDF viewers interpolate photo pixels at zoom or print scales that
     // differ from their native grid. Keep bilevel line art crisp.

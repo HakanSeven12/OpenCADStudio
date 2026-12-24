@@ -292,6 +292,16 @@ pub(crate) fn plot_dialog_device(
     }
 }
 
+/// The dialog's quality for a stored shade-plot resolution level.
+fn shade_quality_name(level: document::objects::ShadePlotResolutionLevel) -> &'static str {
+    use document::objects::ShadePlotResolutionLevel as Level;
+    match level {
+        Level::Draft => "Low",
+        Level::Presentation | Level::Maximum | Level::Custom => "High",
+        Level::Preview | Level::Normal => "Normal",
+    }
+}
+
 /// The plotter name to store. Same rule as the sheet: a device name the source application
 /// wrote (its PDF driver, a plotter `.pc3` we plot to PDF for it) stays as it
 /// is while the dialog still points at the same kind of device; a changed
@@ -1317,12 +1327,16 @@ impl OpenCADStudio {
             "As displayed" => ShadePlotMode::AsDisplayed,
             _ => ShadePlotMode::Rendered,
         };
-        ps.shade_plot_resolution = match d.quality.as_str() {
-            "Low" => ShadePlotResolutionLevel::Draft,
-            "High" => ShadePlotResolutionLevel::Presentation,
-            _ => ShadePlotResolutionLevel::Normal,
-        };
-        ps.shade_plot_dpi = 300;
+        // The picker names three of the six stored levels, so a level it
+        // still describes stays, a custom resolution with it.
+        if shade_quality_name(ps.shade_plot_resolution) != d.quality {
+            ps.shade_plot_resolution = match d.quality.as_str() {
+                "Low" => ShadePlotResolutionLevel::Draft,
+                "High" => ShadePlotResolutionLevel::Presentation,
+                _ => ShadePlotResolutionLevel::Normal,
+            };
+            ps.shade_plot_dpi = 300;
+        }
         ps
     }
 
@@ -3878,7 +3892,7 @@ impl OpenCADStudio {
         ps: &document::objects::PlotSettings,
     ) {
         use crate::io::paper_catalog::PaperUnits;
-        use document::objects::{PlotType, ShadePlotMode, ShadePlotResolutionLevel};
+        use document::objects::{PlotType, ShadePlotMode};
         self.plot_ui.plot_setup_template = Some(ps.clone());
         if matches!(ps.plot_type, PlotType::Window) && !ps.plot_window.is_empty() {
             self.plot_ui.plot_window = Some((
@@ -4042,14 +4056,7 @@ impl OpenCADStudio {
             }
         }
         .into();
-        d.quality = match ps.shade_plot_resolution {
-            ShadePlotResolutionLevel::Draft => "Low",
-            ShadePlotResolutionLevel::Presentation
-            | ShadePlotResolutionLevel::Maximum
-            | ShadePlotResolutionLevel::Custom => "High",
-            _ => "Normal",
-        }
-        .into();
+        d.quality = shade_quality_name(ps.shade_plot_resolution).into();
         match crate::output::plot_device::PlotDevice::from_stored_name(&ps.printer_name).0 {
             crate::output::plot_device::PlotDevice::Pdf => {
                 d.to_file = true;

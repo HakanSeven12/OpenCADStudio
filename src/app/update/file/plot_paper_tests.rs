@@ -634,6 +634,31 @@ fn flags_the_dialog_does_not_edit_survive_a_round_trip() {
     assert_eq!(ps.paper_image_origin_x, 3.5);
 }
 
+/// The dialog's quality picker stands for several stored levels: applying
+/// another paper used to turn a custom 1200 dpi into 600.
+#[test]
+fn a_custom_shade_plot_resolution_survives_the_dialog() {
+    use document::objects::ShadePlotResolutionLevel as Level;
+    let mut app = app_with_printer_named_sheet();
+    for (level, dpi) in [(Level::Custom, 1200), (Level::Maximum, 300), (Level::Preview, 300)] {
+        edit_layout_settings(&mut app, |ps| {
+            ps.shade_plot_resolution = level;
+            ps.shade_plot_dpi = dpi;
+        });
+        // Reopened for the same layout it would show the last choices again.
+        app.plot_ui.plot_prev_context = None;
+        let _ = app.on_plot_dialog_open();
+        let _ = app.on_plot_dlg(PlotDlgMsg::Paper("ISO_A3_(297.00_x_420.00_MM)".into()));
+        let _ = app.on_plot_dlg(PlotDlgMsg::SetCurrent);
+        let ps = layout_settings(&app);
+        assert_eq!((ps.shade_plot_resolution, ps.shade_plot_dpi), (level, dpi));
+    }
+    // Another quality is a new choice.
+    app.plot_ui.plot_dialog.quality = "Low".into();
+    let _ = app.on_plot_dlg(PlotDlgMsg::SetCurrent);
+    assert_eq!(layout_settings(&app).shade_plot_resolution, Level::Draft);
+}
+
 /// `Layout1` with a content viewport on layer `VPB`, plotted with the page
 /// setup's plot-viewport-borders flag off (the reference default).
 fn border_plotted(vpb_plots: bool) -> bool {

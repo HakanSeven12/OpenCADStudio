@@ -678,18 +678,30 @@ impl Scene {
                 [xmax as f64, ymax as f64],
                 [xmin as f64, ymax as f64],
             ]];
-            if !self.models.images.is_empty() && crate::entities::viewport::is_clipped(viewport) {
-                let boundary = self
-                    .clip_boundary_polygon(viewport.clip_boundary_handle, viewport.center.z as f32);
-                if boundary.len() >= 3 {
-                    viewport_clips.push(
-                        boundary
-                            .iter()
-                            .map(|p| [p[0] as f64, p[1] as f64])
-                            .collect(),
-                    );
-                }
+            // The outline of a viewport that is not a rectangle, which cuts its
+            // fills, masks and pictures as it cuts its lines.
+            let outline = crate::entities::viewport::is_clipped(viewport)
+                .then(|| {
+                    self.clip_boundary_polygon(viewport.clip_boundary_handle, viewport.center.z as f32)
+                })
+                .filter(|ring| ring.len() >= 3)
+                .map(|ring| {
+                    ring.into_iter()
+                        .map(|[x, y, _]| [x, y])
+                        .collect::<std::sync::Arc<[[f32; 2]]>>()
+                });
+            if let Some(outline) = &outline {
+                viewport_clips.push(
+                    outline
+                        .iter()
+                        .map(|p| [p[0] as f64, p[1] as f64])
+                        .collect(),
+                );
             }
+            let sheet_clip = SheetClip {
+                rect: [xmin, ymin, xmax, ymax],
+                outline: outline.as_deref(),
+            };
             for mut plot in self.placed_images(
                 model_block,
                 Some(&frozen),
@@ -792,11 +804,12 @@ impl Scene {
                         wire.aci = hatch.aci;
                         wire.line_weight_px = hatch.line_weight_px;
                         wire.aabb = aabb;
+                        wire.plot_clip = outline.clone();
                         pattern_wires.push((wire, hatch.draw_depth));
                     }
                     continue;
                 }
-                if let Some(hatch) = project_plot_fill(hatch, &project_3d, xmin, ymin, xmax, ymax) {
+                if let Some(hatch) = project_plot_fill(hatch, &project_3d, &sheet_clip) {
                     projected_hatches.push(hatch);
                 }
             }
@@ -807,9 +820,7 @@ impl Scene {
                 self.viewport_scale_handle(viewport.common.handle),
                 self.annotation_all_visible(),
             ) {
-                if let Some(wipeout) =
-                    project_plot_fill(wipeout, &project_3d, xmin, ymin, xmax, ymax)
-                {
+                if let Some(wipeout) = project_plot_fill(wipeout, &project_3d, &sheet_clip) {
                     projected_wipeouts.push(wipeout);
                 }
             }
@@ -1733,20 +1744,40 @@ fn sample_polyline_clip_boundary(
     output
 }
 
-fn project_plot_fill<F>(
-    mut fill: HatchModel,
-    project: &F,
-    xmin: f32,
-    ymin: f32,
-    xmax: f32,
-    ymax: f32,
-) -> Option<HatchModel>
+/// What a viewport shows of the sheet: its rectangle, and its outline when that
+/// is another shape.
+struct SheetClip<'a> {
+    /// xmin, ymin, xmax, ymax.
+    rect: [f32; 4],
+    outline: Option<&'a [[f32; 2]]>,
+}
+
+impl SheetClip<'_> {
+    /// The parts of a ring that show.
+    fn rings(&self, ring: &[[f32; 2]]) -> Vec<Vec<[f32; 2]>> {
+        let [xmin, ymin, xmax, ymax] = self.rect;
+        let ring = clip_polygon_to_rect(ring, xmin, ymin, xmax, ymax);
+        if ring.len() < 3 {
+            return Vec::new();
+        }
+        match self.outline {
+            Some(outline) => ocs_geom::geom2d::intersect_rings_even_odd_f32(&[&ring], outline),
+            None => vec![ring],
+        }
+    }
+}
+
+fn project_plot_fill<F>(mut fill: HatchModel, project: &F, clip: &SheetClip) -> Option<HatchModel>
 where
     F: Fn([f64; 3]) -> Option<[f32; 2]>,
 {
+    // A gradient runs across the whole fill and turns with the view, whatever
+    // part of the fill the viewport shows.
+    let gradient = matches!(fill.pattern, model::hatch_model::HatchPattern::Gradient { .. });
+    let mut whole: Vec<[f32; 2]> = Vec::new();
     let mut output = Vec::new();
     let mut ring = Vec::new();
-    let flush_ring = |ring: &mut Vec<[f32; 2]>, output: &mut Vec<[f32; 2]>| {
+    let mut flush_ring = |ring: &mut Vec<[f32; 2]>, output: &mut Vec<[f32; 2]>| {
         if ring.len() < 3 {
             ring.clear();
             return;
@@ -1754,19 +1785,21 @@ where
         if ring.first() == ring.last() {
             ring.pop();
         }
-        let mut clipped = clip_polygon_to_rect(ring, xmin, ymin, xmax, ymax);
+        if gradient {
+            whole.extend(ring.iter());
+        }
+        for mut clipped in clip.rings(ring) {
+            if clipped.first() != clipped.last() {
+                clipped.push(clipped[0]);
+            }
+            if !output.is_empty() {
+                output.push([f32::NAN, f32::NAN]);
+            }
+            output.extend(clipped);
+        }
         ring.clear();
-        if clipped.len() < 3 {
-            return;
-        }
-        if clipped.first() != clipped.last() {
-            clipped.push(clipped[0]);
-        }
-        if !output.is_empty() {
-            output.push([f32::NAN, f32::NAN]);
-        }
-        output.extend(clipped);
     };
+    let gradient_angle = projected_gradient_angle(&fill, project);
     if let (Some(plane), Some(boundary)) = (fill.fill_plane, fill.fill_plane_boundary.as_deref()) {
         let plane = ocs_geom::space::Plane::from_axes(plane.origin, plane.x_axis, plane.y_axis);
         for &[x, y] in boundary {
@@ -1799,11 +1832,42 @@ where
         return None;
     }
     fill.world_origin = [0.0, 0.0];
+    if gradient {
+        fill.boundary = std::sync::Arc::new(whole);
+        fill.keep_gradient_box(gradient_angle);
+    }
     fill.boundary = std::sync::Arc::new(output);
     fill.boundary_wcs = None;
     fill.fill_plane = None;
     fill.fill_plane_boundary = None;
     Some(fill)
+}
+
+/// The angle, in degrees, a gradient fill runs at on the sheet: the direction
+/// of its own angle as `project` shows it. `None` for other fills.
+fn projected_gradient_angle<F>(fill: &HatchModel, project: &F) -> Option<f32>
+where
+    F: Fn([f64; 3]) -> Option<[f32; 2]>,
+{
+    let model::hatch_model::HatchPattern::Gradient { angle_deg, .. } = fill.pattern else {
+        return None;
+    };
+    let frame = fill.gradient_box(angle_deg)?;
+    let reach = frame.half_u.max(frame.half_w);
+    let ends = [-reach, reach].map(|u| {
+        let [x, y] = frame.local(u, 0.0);
+        let point = match fill.fill_plane {
+            Some(plane) => ocs_geom::space::Plane::from_axes(plane.origin, plane.x_axis, plane.y_axis)
+                .point_at([x, y]),
+            None => [fill.world_origin[0] + x, fill.world_origin[1] + y, 0.0],
+        };
+        project(point)
+    });
+    let [Some(start), Some(end)] = ends else {
+        return None;
+    };
+    let (dx, dy) = (end[0] - start[0], end[1] - start[1]);
+    (dx != 0.0 || dy != 0.0).then(|| dy.atan2(dx).to_degrees())
 }
 
 fn clip_polygon_to_rect(

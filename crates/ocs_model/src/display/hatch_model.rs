@@ -189,6 +189,9 @@ pub enum HatchPattern {
         invert: bool,
         /// 0 = centred, 1 = shifted towards the upper-left light source.
         shift: f32,
+        /// The frame to shade in when the boundary is only the part of the
+        /// fill a viewport shows; `None` takes it from the boundary.
+        frame: Option<GradientBox>,
     },
 }
 
@@ -502,6 +505,9 @@ impl HatchModel {
     /// The frame a gradient at `angle_deg` is shaded in; `None` for a
     /// boundary without area along or across the angle.
     pub fn gradient_box(&self, angle_deg: f32) -> Option<GradientBox> {
+        if let HatchPattern::Gradient { frame: Some(frame), .. } = self.pattern {
+            return Some(frame);
+        }
         let (sin, cos) = (angle_deg as f64).to_radians().sin_cos();
         let mut u = [f64::INFINITY, f64::NEG_INFINITY];
         let mut w = u;
@@ -531,6 +537,21 @@ impl HatchModel {
             half_w,
             half_diagonal: ((x[1] - x[0]) / 2.0).hypot((y[1] - y[0]) / 2.0),
         })
+    }
+
+    /// Turns a gradient to `angle_deg` (`None` keeps its angle) and keeps the
+    /// frame it then has over the present boundary, so the boundary can be
+    /// cut without moving the colours.
+    pub fn keep_gradient_box(&mut self, angle_deg: Option<f32>) {
+        let HatchPattern::Gradient { angle_deg: own, .. } = self.pattern else {
+            return;
+        };
+        let turned = angle_deg.unwrap_or(own);
+        let kept = self.gradient_box(turned);
+        if let HatchPattern::Gradient { angle_deg, frame, .. } = &mut self.pattern {
+            *angle_deg = turned;
+            *frame = kept;
+        }
     }
 
     /// Indexed local-space fill mesh with even-odd loop containment.

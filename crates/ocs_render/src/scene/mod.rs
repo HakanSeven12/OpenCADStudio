@@ -195,6 +195,8 @@ mod frozen_view_text_tests;
 #[cfg(test)]
 mod frozen_fill_tests;
 #[cfg(test)]
+mod viewport_fill_shape_tests;
+#[cfg(test)]
 mod locked_fill_fade_tests;
 #[cfg(test)]
 mod locked_text_fade_tests;
@@ -18367,13 +18369,14 @@ fn same_fills(a: &[HatchModel], b: &[HatchModel]) -> bool {
                     })
             }
             (
-                HatchPattern::Gradient { angle_deg, color2, kind, invert, shift },
+                HatchPattern::Gradient { angle_deg, color2, kind, invert, shift, .. },
                 HatchPattern::Gradient {
                     angle_deg: other_angle,
                     color2: other_color2,
                     kind: other_kind,
                     invert: other_invert,
                     shift: other_shift,
+                    ..
                 },
             ) => {
                 angle_deg == other_angle

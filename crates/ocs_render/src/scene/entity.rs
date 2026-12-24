@@ -3484,6 +3484,7 @@ impl Scene {
                 kind,
                 invert,
                 shift: dxf.gradient_color.shift as f32,
+                frame: None,
             }
         } else if dxf.is_solid {
             model::hatch_model::HatchPattern::Solid
@@ -4369,6 +4370,7 @@ impl Scene {
             kind,
             invert,
             shift,
+            ..
         } = &model.pattern
         {
             let to_color = |c: [f32; 4]| document::types::Color::Rgb {

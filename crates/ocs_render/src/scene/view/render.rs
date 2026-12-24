@@ -3356,6 +3356,7 @@ fn render_signature(
                 kind,
                 invert,
                 shift,
+                ..
             } => {
                 2_u8.hash(&mut h);
                 angle_deg.to_bits().hash(&mut h);

@@ -1,5 +1,7 @@
 //! OpenCADStudio-style command line — bottom panel with input and history
 
+mod idle_caret;
+
 use iced::time::Instant;
 
 use crate::ui::message::Message;
@@ -461,6 +463,7 @@ pub struct CommandLine {
     /// The active command step's prompt, mirrored here so a step change
     /// can be detected and the pinned (non-fading) history line updated.
     step_prompt: Option<String>,
+    idle_caret_until: std::cell::Cell<Option<Instant>>,
     /// The active command step's clickable options, mirrored here so they
     /// render as buttons above the input row. Empty when no command is
     /// active or the current step offers no options. (#304)
@@ -527,6 +530,7 @@ impl Default for CommandLine {
             registered_commands: Vec::new(),
             command_aliases: rustc_hash::FxHashMap::default(),
             step_prompt: None,
+            idle_caret_until: Default::default(),
             step_options: Vec::new(),
             cliprompt_lines: 3,
             fade_ms: DEFAULT_COMMANDLINE_FADE_MS,
@@ -2129,13 +2133,14 @@ impl CommandLine {
                 value: text_color(theme),
                 ..text_input::default(theme, status)
             });
+        let input = self.idle_caret_input(input, dyn_capturing);
         // A click on the read-only field hands the keys to it (#4539).
         let input: Element<'a, Message> = if dyn_capturing {
             iced::widget::mouse_area(input)
                 .on_press(Message::CommandLine(CommandLineMsg::Claim))
                 .into()
         } else {
-            input.into()
+            input
         };
         let autocomplete = self.suggestions(show_autocomplete);
 

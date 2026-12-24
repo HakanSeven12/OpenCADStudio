@@ -49,6 +49,20 @@ impl OpenCADStudio {
         )
     }
 
+    /// Project through the same camera and pane used by pointer moves. In
+    /// MSPACE the sheet camera projects paper coordinates, not model WCS.
+    pub(in crate::app) fn snap_query_frame(
+        &self,
+        i: usize,
+        size: (f32, f32),
+    ) -> (Option<crate::scene::view::camera::Camera>, iced::Rectangle) {
+        let scene = &self.tabs[i].scene;
+        match scene.viewport_edit_frame(size) {
+            Some((cam, rect)) => (Some(cam), rect),
+            None => (None, scene.active_model_tile_bounds(size.0, size.1)),
+        }
+    }
+
     /// The object snap the cursor would get over `world` in the model view,
     /// through the same candidate gathering and snapper as a cursor move
     /// (automation's `snap` query). `wires` limits it to those wires (the
@@ -64,7 +78,7 @@ impl OpenCADStudio {
         if vw <= 1.0 || vh <= 1.0 {
             return None;
         }
-        let tile_b = self.tabs[i].scene.active_model_tile_bounds(vw, vh);
+        let (edit_cam, tile_b) = self.snap_query_frame(i, (vw, vh));
         let bounds = iced::Rectangle {
             x: 0.0,
             y: 0.0,
@@ -72,7 +86,8 @@ impl OpenCADStudio {
             height: tile_b.height,
         };
         let (view_rot, eye, px) = {
-            let cam = self.tabs[i].scene.view_state.camera.borrow();
+            let sheet_cam = self.tabs[i].scene.view_state.camera.borrow();
+            let cam = edit_cam.as_ref().unwrap_or(&sheet_cam);
             (
                 cam.view_proj_rte(bounds),
                 cam.eye(),
@@ -80,7 +95,11 @@ impl OpenCADStudio {
             )
         };
         let p = Point::new(px.x, px.y);
-        let raw = self.cursor_model_point(i, &None, p, bounds);
+        let raw = self.cursor_model_point(i, &edit_cam, p, bounds);
+        let saved_clip = edit_cam.as_ref().map(|_| {
+            self.snapper
+                .replace_viewport_clip(self.tabs[i].scene.active_viewport_snap_clip())
+        });
         // Perpendicular and tangent measure from `from`, else the running
         // command's last point; the live cursor's base point is restored.
         let live_from = self.snapper.from_point;
@@ -110,6 +129,9 @@ impl OpenCADStudio {
             }
         };
         self.snapper.from_point = live_from;
+        if let Some(clip) = saved_clip {
+            self.snapper.replace_viewport_clip(clip);
+        }
         hit
     }
 

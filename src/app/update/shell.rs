@@ -1499,6 +1499,7 @@ impl OpenCADStudio {
             | BackgroundMsg::OleEditRendered(..)
             | BackgroundMsg::XrefNotifyPoll => Task::none(),
             BackgroundMsg::InteractionIndexReady {
+                request,
                 document_generation,
                 model_space,
                 tab_id,
@@ -1508,8 +1509,14 @@ impl OpenCADStudio {
                 index,
                 build_ms,
             } => {
-                if self.interaction_index.active_interaction_index == Some((tab_id, epoch, source)) {
+                if self.interaction_index.active_interaction_index
+                    == Some((tab_id, request.0, request.1))
+                {
                     self.interaction_index.active_interaction_index = None;
+                    self.interaction_index.layer_pick = None;
+                    // A layer switch can invalidate the result. Resume the
+                    // pending pick even then so it asks for the new geometry.
+                    self.interaction_index.waiting_hover_since = None;
                 }
                 let installed = self
                     .tabs

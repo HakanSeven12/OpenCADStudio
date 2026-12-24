@@ -132,6 +132,9 @@ pub(super) struct State {
     /// can detect highlight changes without polling the full selection.
     selection_revision: u64,
     pub(super) routing: bool,
+    /// An idle rollover belongs to the view, not to the operation that
+    /// changed a layer. The operation must not wait for background picking.
+    pub(super) idle_rollover: Option<Task<Message>>,
     /// Live `user_select` request — the client asked the person at the screen
     /// to pick entities; Some until that person answers with Enter/Escape.
     pub(super) user_select: Option<UserSelectSession>,
@@ -1204,23 +1207,26 @@ impl OpenCADStudio {
                         if vw <= 1.0 || vh <= 1.0 {
                             false
                         } else {
-                            let tile = self.tabs[i].scene.active_model_tile_bounds(vw, vh);
+                            let (edit_cam, tile) = self.snap_query_frame(i, (vw, vh));
                             let bounds = iced::Rectangle {
                                 x: 0.0,
                                 y: 0.0,
                                 width: tile.width,
                                 height: tile.height,
                             };
-                            self.tabs[i]
-                                .scene
-                                .view_state.camera
-                                .borrow()
+                            let scene = &self.tabs[i].scene;
+                            let sheet_cam = scene.view_state.camera.borrow();
+                            edit_cam.as_ref().unwrap_or(&sheet_cam)
                                 .project(world, bounds)
                                 .is_none_or(|p| {
                                     p.x < 0.0
                                         || p.y < 0.0
                                         || p.x > bounds.width
                                         || p.y > bounds.height
+                                        || p.x + tile.x < 0.0
+                                        || p.y + tile.y < 0.0
+                                        || p.x + tile.x > vw
+                                        || p.y + tile.y > vh
                                 })
                         }
                     };
@@ -2339,6 +2345,14 @@ impl OpenCADStudio {
     }
 
     pub(super) fn control_track(&mut self, task: Task<Message>) -> Task<Message> {
+        let operation = self.control_track_operation(task);
+        match self.control.idle_rollover.take() {
+            Some(pick) => Task::batch([operation, pick]),
+            None => operation,
+        }
+    }
+
+    fn control_track_operation(&mut self, task: Task<Message>) -> Task<Message> {
         let track_zero_unit = self.control.pending.as_ref().is_some_and(|p| {
             p.request["op"] == "run"
                 && p.request["cmd"].as_str().is_some_and(|cmd| {
@@ -5018,6 +5032,38 @@ mod tests {
         let r = request(&mut app, json!({"op":"snap","point":[0.0,0.0,0.0]}));
         assert_ne!(r["snap"], json!(null), "in-view snaps still answer: {r}");
         assert_eq!(r.get("reason"), None, "{r}");
+    }
+
+    #[test]
+    fn snap_inside_entered_viewport_projects_the_model_point_in_its_own_frame() {
+        let mut app = OpenCADStudio::new_for_test();
+        request(&mut app, json!({"op":"new"}));
+        request(&mut app, json!({"op":"run","cmd":"LINE 7600000,5500000 7600010,5500000"}));
+        let i = app.active_tab;
+        let res = request(&mut app, json!({
+            "op":"viewport_create","layout":"Layout1","rect":[20,20,220,140],
+            "model_center":[7600000,5500000],"scale":1.0
+        }));
+        assert_eq!(res["ok"], true, "{res}");
+        let handle = document::Handle::new(
+            u64::from_str_radix(res["result"]["handle"].as_str().unwrap(), 16).unwrap(),
+        );
+        let scene = &mut app.tabs[i].scene;
+        scene.set_current_layout("Layout1".to_owned());
+        scene.selection.borrow_mut().view.vp_size = (1200.0, 900.0);
+        scene.view_state.camera.borrow_mut().fit_to_bounds_f64(
+            glam::DVec3::ZERO,
+            glam::DVec3::new(240.0, 160.0, 0.0),
+            1200.0 / 900.0,
+        );
+        scene.session.active_viewport = Some(handle);
+        app.snapper.snap_enabled = true;
+        app.snapper.enabled.insert(crate::snap::SnapType::Endpoint);
+        let hit = request(&mut app, json!({"op":"snap","point":[7600000,5500000,0]}));
+        assert_eq!(hit["snap"], "Endpoint", "{hit}");
+        assert_eq!(hit["world"], json!([7600000.0,5500000.0,0.0]));
+        let off = request(&mut app, json!({"op":"snap","point":[7600500,5500000,0]}));
+        assert_eq!(off["reason"], "point_outside_viewport", "{off}");
     }
 
     /// EDCONSTRAINT takes four point picks and only resolves them on the

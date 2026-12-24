@@ -201,6 +201,209 @@ fn block_edits_preserve_cache_coordinates_and_arena_partition() {
     );
 }
 
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn large_layer_run_keeps_gpu_bytes_and_neighbours_on_hide_restore_and_edit() {
+    let (device, queue) = test_device();
+    let pipeline = Pipeline::new(&device, &queue, wgpu::TextureFormat::Bgra8UnormSrgb);
+    let Some(layout) = pipeline.wire_const_bgl.as_ref() else {
+        return;
+    };
+    let depth = crate::scene::slot_table::DrawDepthMap::from_iter([(2, [0.25, 0.125])]);
+    // A long reference between two other handles. Each wire has distinct
+    // positions, a depth override and some transparency, so order matters.
+    let count = 5001;
+    let line = |index: usize, z: f32| {
+        let name = if index == 0 {
+            "1"
+        } else if index == count + 1 {
+            "3"
+        } else {
+            "2"
+        };
+        let mut wire = WireModel::solid(
+            name.to_string(),
+            vec![[0.0, index as f32, z], [1.0, index as f32, z]],
+            [0.2, 0.5, 0.8, 0.5],
+            false,
+        );
+        wire.set_depth_override(Some(index as f32 / 10000.0));
+        wire
+    };
+    let mut wires: Vec<_> = (0..count + 2).map(|i| line(i, 0.0)).collect();
+    let mut arena = wire_arena::WireArena::build(
+        &device,
+        &queue,
+        &wires.iter().collect::<Vec<_>>(),
+        &depth,
+        layout,
+        false,
+    )
+    .unwrap();
+    let compare = |buffer: &wgpu::Buffer, offset: u64, bytes: &[u8]| {
+        let size = bytes.len() as u64;
+        let out = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("wire arena readback"),
+            size,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = device.create_command_encoder(&Default::default());
+        encoder.copy_buffer_to_buffer(buffer, offset, &out, 0, size);
+        queue.submit([encoder.finish()]);
+        let (tx, rx) = std::sync::mpsc::channel();
+        out.slice(..)
+            .map_async(wgpu::MapMode::Read, move |r| tx.send(r).unwrap());
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        rx.recv().unwrap().unwrap();
+        let mapped = out.slice(..).get_mapped_range();
+        assert_eq!(mapped.iter().zip(bytes).position(|(a, b)| a != b), None);
+    };
+    let check = |arena: &wire_arena::WireArena, wires: &[WireModel], hidden: bool| {
+        let mut instances = Vec::new();
+        let mut consts = Vec::new();
+        for (i, w) in wires.iter().enumerate() {
+            let (items, mut c) = wire_gpu::emit_wire_native(
+                w,
+                1 + i as u32,
+                w.color,
+                wire_gpu::wire_draw_depth(w, &depth),
+            );
+            if hidden && (1..=count).contains(&i) {
+                c.hidden = 1.0;
+            }
+            instances.extend(items);
+            consts.push(c);
+        }
+        let gpu = &arena.wire_gpus()[0];
+        assert_eq!(gpu.instance_count as usize, instances.len());
+        compare(&gpu.instance_buffer, 0, bytemuck::cast_slice(&instances));
+        // Constant slot zero is reserved for deleted segments.
+        compare(
+            gpu.const_buffer.as_ref().unwrap(),
+            std::mem::size_of::<wire_gpu::WireConst>() as u64,
+            bytemuck::cast_slice(&consts),
+        );
+    };
+    check(&arena, &wires, false);
+    // A visibility-only rebuild on a regional view has no edit patch.
+    // Reuse both buffers and verify their actual contents before patching.
+    let before = arena.wire_gpus();
+    arena = wire_arena::WireArena::build_reusing(
+        &device,
+        &queue,
+        &wires.iter().collect::<Vec<_>>(),
+        &depth,
+        layout,
+        false,
+        Some(arena),
+    )
+    .unwrap();
+    let after = arena.wire_gpus();
+    assert_eq!(before[0].instance_buffer, after[0].instance_buffer);
+    assert_eq!(before[0].const_buffer, after[0].const_buffer);
+    check(&arena, &wires, false);
+    let handle = Handle::new(2);
+    for (hidden, edited) in [(true, false), (false, false), (false, true)] {
+        if edited {
+            wires[count] = line(count, 7.0);
+        }
+        let mut runs = rustc_hash::FxHashMap::default();
+        if !hidden {
+            runs.insert(handle, wires[1..=count].iter().collect());
+        }
+        assert!(arena.patch(
+            &queue,
+            &[(handle, crate::scene::ChangeKind::Modified)],
+            &runs,
+            false,
+            true,
+            &depth,
+            &mut None,
+        ));
+        check(&arena, &wires, hidden);
+    }
+
+    // Same number of segments, handles and constants, different last chunk.
+    wires[count] = line(count, 9.0);
+    arena = wire_arena::WireArena::build_reusing(
+        &device,
+        &queue,
+        &wires.iter().collect::<Vec<_>>(),
+        &depth,
+        layout,
+        false,
+        Some(arena),
+    )
+    .unwrap();
+    assert_ne!(
+        before[0].instance_buffer,
+        arena.wire_gpus()[0].instance_buffer
+    );
+    check(&arena, &wires, false);
+}
+
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn visibility_rebuild_reuses_only_matching_order_geometry_and_style() {
+    let (device, queue) = test_device();
+    let pipeline = Pipeline::new(&device, &queue, wgpu::TextureFormat::Bgra8UnormSrgb);
+    let Some(layout) = pipeline.wire_const_bgl.as_ref() else {
+        return;
+    };
+    let depth = crate::scene::slot_table::DrawDepthMap::from_iter([(1, [0.25, 0.125])]);
+    let line = |handle: u64, x: f32| {
+        WireModel::solid(
+            handle.to_string(),
+            vec![[x, 0.0, 0.0], [x, 1.0, 0.0]],
+            [1.0; 4],
+            false,
+        )
+    };
+    let mut wires = [line(1, 0.0), line(2, 2.0)];
+    let build = |wires: &[WireModel], previous| {
+        wire_arena::PersistentWireArena::build_reusing(
+            &device,
+            &queue,
+            &wires.iter().collect::<Vec<_>>(),
+            &depth,
+            Some(layout),
+            false,
+            previous,
+        )
+        .unwrap()
+    };
+    let mut arena = build(&wires, None);
+    let rebuild = |old: wire_arena::PersistentWireArena, wires: &[WireModel], reuse: bool| {
+        let before = old.wire_gpus();
+        let new = build(wires, Some(old));
+        let after = new.wire_gpus();
+        assert_eq!(before[0].instance_buffer == after[0].instance_buffer, reuse);
+        assert_eq!(before[0].const_buffer == after[0].const_buffer, reuse);
+        new
+    };
+    arena = rebuild(arena, &wires, true);
+    wires.swap(0, 1);
+    arena = rebuild(arena, &wires, false);
+    wires[0].color = [0.0, 0.5, 1.0, 0.4];
+    arena = rebuild(arena, &wires, false);
+    wires[1] = line(1, 3.0);
+    arena = rebuild(arena, &wires, false);
+    arena = rebuild(arena, &wires, true);
+    assert!(arena.patch(
+        &queue,
+        &[(Handle::new(1), crate::scene::ChangeKind::Modified)],
+        &rustc_hash::FxHashMap::default(),
+        false,
+        true,
+        &depth,
+        &mut None,
+    ));
+    // The hidden slot must not be reused as if it were still visible.
+    arena = rebuild(arena, &wires, false);
+    let _ = rebuild(arena, &wires, true);
+}
+
 /// Slabs rewritten side by side reach the arena as one write. A patch left
 /// with a write per object costs more than building the arena again, and says
 /// so instead of making them.

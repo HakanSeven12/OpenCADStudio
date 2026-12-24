@@ -5264,7 +5264,7 @@ impl OpenCADStudio {
         // While a rollover pick is queued, drive ticks so it fires the
         // moment the cursor has been still for the dwell window — without
         // this `ViewportMove` alone never re-fires once the user stops.
-        let hover_dwell = if self.pointer_pulses.hover_dwell.is_some() {
+        let hover_dwell = if self.hover_dwell_needs_frame() {
             crate::app::tool_windows::main_window_frames().map(|_| Message::FramePulse(FramePulseMsg::HoverDwellTick))
         } else {
             Subscription::none()

@@ -42,6 +42,8 @@ impl Scene {
         changes: Vec<(Handle, ChangeKind)>,
         full: bool,
     ) {
+        // Only a direct reversal of a layer hide can use its visible blocks.
+        self.caches.model_layer_restore.borrow_mut().take();
         let pending_categories = std::mem::take(&mut *self.tessellation.pending_removed_categories.borrow_mut());
         let removed_categories = if full {
             HashMap::default()

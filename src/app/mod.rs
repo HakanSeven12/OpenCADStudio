@@ -1003,6 +1003,8 @@ pub(crate) struct MenuEditing {
     pub(super) menu_bar_popup: Option<usize>,
 }
 
+type LayerPickChange = (u64, crate::scene::LayerPickReceiver);
+type PendingLayerPick = iced::futures::channel::oneshot::Receiver<LayerPickChange>;
 
 /// The pick index being built off the UI thread, and the ones queued.
 pub(crate) struct InteractionIndexState {
@@ -1010,6 +1012,12 @@ pub(crate) struct InteractionIndexState {
     /// hold millions of entries, so file-open bursts must not multiply peak
     /// CPU and memory by the number of tabs.
     active_interaction_index: Option<(u64, u64, usize)>,
+    /// Pointer rest for which a rollover has already asked the active
+    /// worker for an index. A new move or camera rest has its own timestamp.
+    waiting_hover_since: Option<iced::time::Instant>,
+    /// A Model layer change can redirect the current worker to the next
+    /// visible region without waking the editor with obsolete geometry.
+    layer_pick: Option<std::sync::mpsc::Sender<PendingLayerPick>>,
     /// Latest resident source requested by each waiting tab. Jobs run
     /// serially behind `active_interaction_index`.
     queued_interaction_indices: std::collections::VecDeque<(
@@ -3195,6 +3203,8 @@ impl OpenCADStudio {
             },
             interaction_index: InteractionIndexState {
                 active_interaction_index: None,
+                waiting_hover_since: None,
+                layer_pick: None,
                 queued_interaction_indices: std::collections::VecDeque::new(),
             },
             gpu: GpuState {

@@ -146,7 +146,7 @@ pub fn catmull_rom_pts(ctrl: &[[f64; 3]], segs_per_span: u32) -> Vec<[f64; 3]> {
 /// `landing` (unit, toward the text) instead of meeting it at an angle: a
 /// two-point leader then bows the way it is drawn, rather than lying straight.
 pub fn spline_into_landing(ctrl: &[[f64; 3]], landing: [f64; 2]) -> Vec<[f64; 3]> {
-    const SEGS: u32 = 8;
+    const SEGS: u32 = 32;
     let [prev, end] = [ctrl[ctrl.len() - 2], ctrl[ctrl.len() - 1]];
     // A Catmull-Rom tangent at `end` is half the step from `prev` to the
     // point after it: put that point where the step is along the landing.

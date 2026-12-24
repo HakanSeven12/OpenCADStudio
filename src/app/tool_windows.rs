@@ -2823,6 +2823,28 @@ pub(in crate::app) mod tests {
         assert!(captured.is_none(), "a focused text field keeps Left");
     }
 
+    /// Escape in a dialog's window of its own first closes an open drop-down
+    /// list, and only then the dialog.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn escape_in_a_dialog_window_closes_an_open_list_before_the_dialog() {
+        use iced::event::Status;
+        use iced::keyboard::{key::Named, Modifiers};
+        let id = iced::window::Id::unique();
+        let escape = || {
+            crate::app::view::window_event_with_context(
+                arrow_event(Named::Escape, Modifiers::empty()),
+                Status::Captured,
+                id,
+                false,
+            )
+        };
+        crate::ui::dropdown_list::mark_dropdown_escape_captured();
+        assert!(escape().is_none(), "the list took it");
+        assert!(matches!(escape(), Some(Message::OsWindow(OsWindowMsg::Key(window, key)))
+            if window == id && key == "ESCAPE"));
+    }
+
     /// Left and Right reach the Point Style grid in its window of its own.
     #[cfg(not(target_arch = "wasm32"))]
     #[test]

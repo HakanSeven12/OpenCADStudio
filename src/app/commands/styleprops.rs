@@ -341,37 +341,22 @@ impl OpenCADStudio {
         match name {
             "CANNOSCALE" => match value {
                 None => {
-                    let current = self.tabs[i]
-                        .scene
-                        .session.document
-                        .header
-                        .current_annotation_scale
-                        .clone();
+                    let current = self.tabs[i].scene.working_annotation_scale().0;
                     self.command_line
                         .push_output(crate::tf!("CANNOSCALE = {current}").as_ref());
                 }
                 Some(value) => {
                     let value = value.trim();
                     if value.is_empty() {
-                        let current = self.tabs[i]
-                            .scene
-                            .session.document
-                            .header
-                            .current_annotation_scale
-                            .clone();
+                        let current = self.tabs[i].scene.working_annotation_scale().0;
                         self.command_line
                             .push_output(crate::tf!("CANNOSCALE = {current}").as_ref());
                         return Task::none();
                     }
-                    match self.tabs[i].scene.set_annotation_scale_named(value) {
+                    match self.set_working_annotation_scale(i, value) {
                         Some(_) => {
                             self.tabs[i].dirty = true;
-                            let current = self.tabs[i]
-                                .scene
-                                .session.document
-                                .header
-                                .current_annotation_scale
-                                .clone();
+                            let current = self.tabs[i].scene.working_annotation_scale().0;
                             self.command_line
                                 .push_output(crate::tf!("CANNOSCALE = {current}").as_ref());
                         }

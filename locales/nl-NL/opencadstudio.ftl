@@ -8644,6 +8644,7 @@ dgn-import =
     .nothing-to-import = The DGN model has nothing that can be imported.
 
 ifc2plan =
+    .attach-hint = Koppel een IFC-bestand met XATTACH om het in een tekening te gebruiken.
     .section = Doorsnede
     .elevation = Gevel
     .offset-label = Snijlijn vanaf midden

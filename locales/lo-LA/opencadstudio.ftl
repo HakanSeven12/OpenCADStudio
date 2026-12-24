@@ -8647,6 +8647,7 @@ dgn-import =
     .nothing-to-import = The DGN model has nothing that can be imported.
 
 ifc2plan =
+    .attach-hint = ເພື່ອໃຊ້ໄຟລ໌ IFC ໃນແບບແຕ້ມ, ໃຫ້ແນບມັນດ້ວຍ XATTACH.
     .section = ຮູບຕັດ
     .elevation = ຮູບດ້ານ
     .offset-label = ໄລຍະຈາກຈຸດກາງ

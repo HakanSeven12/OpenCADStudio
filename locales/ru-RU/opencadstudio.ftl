@@ -8648,6 +8648,7 @@ dgn-import =
     .nothing-to-import = The DGN model has nothing that can be imported.
 
 ifc2plan =
+    .attach-hint = Чтобы использовать файл IFC в чертеже, вставьте его командой XATTACH.
     .section = Разрез
     .elevation = Фасад
     .offset-label = Смещение от центра

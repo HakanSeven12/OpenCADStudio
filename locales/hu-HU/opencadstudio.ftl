@@ -8624,6 +8624,7 @@ dgn-import =
     .nothing-to-import = A DGN-modell nem tartalmaz importálható elemet.
 
 ifc2plan =
+    .attach-hint = Ha IFC-fájlt szeretne használni egy rajzban, csatolja az XATTACH paranccsal.
     .section = Metszet
     .elevation = Homlokzat
     .offset-label = Eltolás a középponttól

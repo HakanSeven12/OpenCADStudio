@@ -8646,6 +8646,7 @@ dgn-import =
     .nothing-to-import = The DGN model has nothing that can be imported.
 
 ifc2plan =
+    .attach-hint = Για να χρησιμοποιήσετε ένα αρχείο IFC σε σχέδιο, επισυνάψτε το με την XATTACH.
     .section = Τομή
     .elevation = Όψη
     .offset-label = Απόσταση από το κέντρο

@@ -8645,6 +8645,7 @@ dgn-import =
     .nothing-to-import = The DGN model has nothing that can be imported.
 
 ifc2plan =
+    .attach-hint = 도면에서 IFC 파일을 사용하려면 XATTACH로 부착하십시오.
     .section = 단면도
     .elevation = 입면도
     .offset-label = 중심에서의 거리

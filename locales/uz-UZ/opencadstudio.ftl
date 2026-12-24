@@ -8647,6 +8647,7 @@ dgn-import =
     .nothing-to-import = DGN modelida import qilinadigan heç narsa yöq.
 
 ifc2plan =
+    .attach-hint = Chizmada IFC fayldan foydalanish uchun uni XATTACH bilan biriktiring.
     .section = Kesim
     .elevation = Fasad
     .offset-label = Markazdan siljish

@@ -8649,6 +8649,7 @@ dgn-import =
     .nothing-to-import = Model DGN neobsahuje nic, co by bylo možné importovat.
 
 ifc2plan =
+    .attach-hint = Chcete-li ve výkresu použít soubor IFC, připojte jej příkazem XATTACH.
     .section = Řez
     .elevation = Pohled
     .offset-label = Odsazení od středu

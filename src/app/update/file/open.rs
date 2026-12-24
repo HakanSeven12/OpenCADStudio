@@ -141,6 +141,16 @@ impl OpenCADStudio {
         Ok(bytes)
     }
 
+    /// Says that a file of `path`'s type does not open as a drawing, and how
+    /// an IFC model gets into one.
+    pub(in crate::app) fn refuse_open_type(&mut self, path: &std::path::Path) {
+        self.command_line
+            .push_error(crate::tf!("Unsupported file type: {}", path.display()).as_ref());
+        if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("ifc")) {
+            self.command_line.push_info(crate::tr!("ifc2plan", "attach-hint").as_str());
+        }
+    }
+
     /// Start the next drawing a second launch handed us, if any.
     ///
     /// Must be called from EVERY path that clears `opening` — completion, error

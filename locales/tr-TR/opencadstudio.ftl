@@ -8565,6 +8565,7 @@ dgn-import =
     .nothing-to-import = DGN modelinde içe aktarılabilecek bir şey yok.
 
 ifc2plan =
+    .attach-hint = Bir IFC dosyasını çizimde kullanmak için XATTACH ile ekleyin.
     .section = Kesit
     .elevation = Cephe
     .offset-label = Merkezden uzaklık

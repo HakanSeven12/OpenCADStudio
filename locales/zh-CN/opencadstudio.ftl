@@ -8618,6 +8618,7 @@ dgn-import =
     .nothing-to-import = 该 DGN 模型没有可导入的内容。
 
 ifc2plan =
+    .attach-hint = 要在图形中使用 IFC 文件，请用 XATTACH 附着它。
     .section = 剖面图
     .elevation = 立面图
     .offset-label = 距中心的偏移量

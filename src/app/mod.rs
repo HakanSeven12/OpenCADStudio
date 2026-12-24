@@ -67,6 +67,8 @@ mod visibilitystates_tests;
 pub(crate) use crate::calc;
 mod command_driver;
 #[cfg(test)]
+mod command_line_claim_tests;
+#[cfg(test)]
 mod hatch_imperial_tests;
 #[cfg(test)]
 mod hatch_tab_tests;

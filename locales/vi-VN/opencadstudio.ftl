@@ -8653,6 +8653,7 @@ dgn-import =
     .nothing-to-import = Mô hình DGN không có nội dung nào có thể nhập.
 
 ifc2plan =
+    .attach-hint = Để dùng tệp IFC trong bản vẽ, hãy đính kèm bằng XATTACH.
     .section = Mặt cắt
     .elevation = Mặt đứng
     .offset-label = Độ lệch so với tâm

@@ -8631,6 +8631,7 @@ dgn-import =
     .nothing-to-import = The DGN model has nothing that can be imported.
 
 ifc2plan =
+    .attach-hint = IFC ファイルを図面で使うには、XATTACH でアタッチしてください。
     .section = 断面図
     .elevation = 立面図
     .offset-label = 中心からのオフセット

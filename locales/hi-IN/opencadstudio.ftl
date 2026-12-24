@@ -8630,6 +8630,7 @@ dgn-import =
     .nothing-to-import = The DGN model has nothing that can be imported.
 
 ifc2plan =
+    .attach-hint = किसी ड्रॉइंग में IFC फ़ाइल का उपयोग करने के लिए उसे XATTACH से संलग्न करें।
     .section = अनुभाग
     .elevation = मुख दृश्य
     .offset-label = केंद्र से दूरी

@@ -570,6 +570,14 @@ fn open_source(path: &Path) -> std::io::Result<std::fs::File> {
     }
 }
 
+/// Whether the reader opens files of `path`'s type as drawings. A file of
+/// another type is not a damaged drawing (#5758).
+pub fn opens_as_drawing(path: &Path) -> bool {
+    let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    matches!(ext.as_str(), "dwg" | "dwt" | "dws" | "dxf" | "bak" | "sv$")
+        || ocs_save::external_format(&ext).is_some()
+}
+
 /// Peek at a file's leading bytes to tell a DWG (version tag "AC10xx") or an
 /// IFCCAD drawing (JSON or Zstd) from a DXF. Used for `.bak` copies, whose
 /// extension hides the real format.

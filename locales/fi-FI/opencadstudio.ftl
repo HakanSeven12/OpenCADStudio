@@ -8643,6 +8643,7 @@ dgn-import =
     .nothing-to-import = The DGN model has nothing that can be imported.
 
 ifc2plan =
+    .attach-hint = Jos haluat käyttää IFC-tiedostoa piirustuksessa, liitä se komennolla XATTACH.
     .section = Leikkaus
     .elevation = Julkisivu
     .offset-label = Etäisyys keskeltä

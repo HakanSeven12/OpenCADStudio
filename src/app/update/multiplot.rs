@@ -1005,6 +1005,7 @@ fn slice_plot_content(base: &PlotContent, wcs_aabb: [f64; 4]) -> PlotContent {
         links,
         destination: None,
         sheet_name: None,
+        scales: base.scales.clone(),
         object_data: base.object_data.clone(),
         object_of: base
             .object_of

@@ -55,7 +55,7 @@ fn vp_by_page(bytes: Vec<u8>) -> Vec<bool> {
     let pdf = hayro::hayro_syntax::Pdf::new(std::sync::Arc::new(bytes)).unwrap();
     pdf.pages()
         .iter()
-        .map(|page| page.raw().contains_key(b"VP"))
+        .map(|page| crate::io::geopdf::is_geospatial(page))
         .collect()
 }
 

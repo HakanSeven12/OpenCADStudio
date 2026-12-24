@@ -33,6 +33,23 @@ pub fn insunits_name(code: i16) -> &'static str {
     }
 }
 
+/// The sign written after a length in INSUNITS `code`; empty for a unit
+/// that has no common one.
+pub fn insunits_sign(code: i16) -> &'static str {
+    match code {
+        1 | 22 => "in",
+        2 | 21 => "ft",
+        3 | 24 => "mi",
+        4 => "mm",
+        5 => "cm",
+        6 => "m",
+        7 => "km",
+        10 | 23 => "yd",
+        14 => "dm",
+        _ => "",
+    }
+}
+
 /// Convert INSUNITS (DXF group 70) to millimetres.
 pub fn insunits_to_mm(code: i16) -> Option<f64> {
     Some(match code {

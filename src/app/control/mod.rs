@@ -7840,7 +7840,7 @@ mod tests {
             .unwrap();
             pdf.pages()
                 .iter()
-                .map(|page| page.raw().contains_key(b"VP"))
+                .map(|page| crate::io::geopdf::is_geospatial(page))
                 .collect::<Vec<_>>()
         };
 
@@ -7900,7 +7900,7 @@ mod tests {
         let pdf = hayro::hayro_syntax::Pdf::new(std::sync::Arc::new(bytes)).unwrap();
         pdf.pages()
             .iter()
-            .map(|page| page.raw().contains_key(b"VP"))
+            .map(|page| crate::io::geopdf::is_geospatial(page))
             .collect()
     }
 

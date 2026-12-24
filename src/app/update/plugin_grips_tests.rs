@@ -2951,7 +2951,7 @@ fn plugin_grip_reference_anchor_takes_its_point_from_the_record() {
         let Some(EntityType::Extended(entity)) = doc.get_entity(alignment) else {
             panic!("the alignment is an entity");
         };
-        let document::entities::ExtendedEntityData::Arch(data) = &entity.data else {
+        let document::entities::ExtendedEntityData::Civil(data) = &entity.data else {
             panic!("the alignment keeps an arch record");
         };
         let point = data.alignment_geometry_points()[1].point;

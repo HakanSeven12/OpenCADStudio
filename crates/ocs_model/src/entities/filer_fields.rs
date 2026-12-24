@@ -23,10 +23,10 @@ const LIMIT: usize = 256 * 1024;
 fn raw_record(entity: &EntityType) -> Option<&[u8]> {
     match entity {
         EntityType::Unknown(unknown) => unknown.raw_dwg_data.as_deref(),
-        EntityType::Extended(extended) => match &extended.data {
-            document::entities::ExtendedEntityData::Arch(data) => data.raw_dwg_data.as_deref(),
-            _ => None,
-        },
+        EntityType::Extended(extended) => extended
+            .data
+            .toolset_record()
+            .and_then(|(_, data)| data.raw_dwg_data.as_deref()),
         _ => None,
     }
 }
@@ -37,10 +37,9 @@ fn record(entity: &EntityType) -> Option<FilerRecord> {
     }
     match entity {
         EntityType::Unknown(unknown) => unknown.filer_record(),
-        EntityType::Extended(extended) => match &extended.data {
-            document::entities::ExtendedEntityData::Arch(data) => data.filer_record(),
-            _ => None,
-        },
+        EntityType::Extended(extended) => {
+            extended.data.toolset_record().and_then(|(_, data)| data.filer_record())
+        }
         _ => None,
     }
 }
@@ -48,10 +47,10 @@ fn record(entity: &EntityType) -> Option<FilerRecord> {
 fn set_record(entity: &mut EntityType, record: &FilerRecord) -> bool {
     match entity {
         EntityType::Unknown(unknown) => unknown.set_filer_record(record),
-        EntityType::Extended(extended) => match &mut extended.data {
-            document::entities::ExtendedEntityData::Arch(data) => data.set_filer_record(record),
-            _ => false,
-        },
+        EntityType::Extended(extended) => extended
+            .data
+            .toolset_record_mut()
+            .is_some_and(|(_, data)| data.set_filer_record(record)),
         _ => false,
     }
 }
@@ -75,7 +74,7 @@ pub fn section(entity: &EntityType) -> Option<PropSection> {
     // its number, position and styles show as the point's own rows, and a
     // raw field changed here loses the point.
     if let EntityType::Extended(extended) = entity {
-        if let document::entities::ExtendedEntityData::Arch(data) = &extended.data {
+        if let Some((_, data)) = extended.data.toolset_record() {
             if data.dxf_name == "AECC_COGO_POINT" {
                 return None;
             }
@@ -179,11 +178,11 @@ mod tests {
 
     /// A TIN surface keeping `raw` as its record.
     fn surface(raw: Option<Vec<u8>>) -> EntityType {
-        let mut data = document::classes::arch::ArchEntityData::from_parts("AECC_TIN_SURFACE", "", None);
+        let mut data = document::classes::ToolsetEntity::from_parts("AECC_TIN_SURFACE", "", None);
         data.raw_dwg_data = raw;
         EntityType::Extended(Box::new(document::entities::ExtendedEntity {
             common: document::entities::EntityCommon::default(),
-            data: document::entities::ExtendedEntityData::Arch(data),
+            data: document::entities::ExtendedEntityData::Civil(data),
         }))
     }
 

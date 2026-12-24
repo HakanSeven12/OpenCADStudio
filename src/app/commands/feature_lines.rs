@@ -78,10 +78,10 @@ struct Settings {
     layer: Option<String>,
 }
 
-fn arch(e: &EntityType) -> Option<&document::classes::arch::ArchEntityData> {
+fn arch(e: &EntityType) -> Option<&document::classes::ToolsetEntity> {
     match e {
         EntityType::Extended(x) => match &x.data {
-            document::entities::ExtendedEntityData::Arch(a) => Some(a),
+            document::entities::ExtendedEntityData::Civil(a) => Some(a),
             _ => None,
         },
         _ => None,
@@ -94,7 +94,7 @@ fn feature_line_styles(doc: &document::Document) -> Vec<(String, Handle)> {
         .objects
         .values()
         .filter_map(|o| match o {
-            document::objects::ObjectType::Arch(a) if a.dxf_name == "AECC_FEATURELINE_STYLE" => {
+            document::objects::ObjectType::Civil(a) if a.dxf_name == "AECC_FEATURELINE_STYLE" => {
                 let name = a.decode().strings.into_iter().find(|s| !s.is_empty())?;
                 Some((name, a.handle))
             }
@@ -108,15 +108,15 @@ fn feature_line_styles(doc: &document::Document) -> Vec<(String, Handle)> {
 /// The feature line style `command`'s settings give (the command's node,
 /// then its owners).
 fn settings_style(doc: &document::Document, command: &str) -> Option<Handle> {
-    fn node(o: &document::objects::ObjectType) -> Option<&document::classes::arch::ArchObject> {
+    fn node(o: &document::objects::ObjectType) -> Option<&document::classes::ToolsetObject> {
         match o {
-            document::objects::ObjectType::Arch(a) if a.dxf_name == "AECC_SETTINGS_NODE" => Some(a),
+            document::objects::ObjectType::Civil(a) if a.dxf_name == "AECC_SETTINGS_NODE" => Some(a),
             _ => None,
         }
     }
     let mut at = doc.objects.values().filter_map(node).find(|a| a.decode().strings.first().is_some_and(|s| s == command))?;
     loop {
-        let style = at.decode().handles.into_iter().find(|h| matches!(doc.objects.get(&Handle::new(*h)), Some(document::objects::ObjectType::Arch(a)) if a.dxf_name == "AECC_FEATURELINE_STYLE"));
+        let style = at.decode().handles.into_iter().find(|h| matches!(doc.objects.get(&Handle::new(*h)), Some(document::objects::ObjectType::Civil(a)) if a.dxf_name == "AECC_FEATURELINE_STYLE"));
         if let Some(h) = style {
             return Some(Handle::new(h));
         }
@@ -1112,7 +1112,7 @@ impl OpenCADStudio {
                 .handles
                 .iter()
                 .skip(3)
-                .map_while(|h| matches!(doc.objects.get(&Handle::new(*h)), Some(document::objects::ObjectType::Arch(o)) if o.dxf_name == "AECC_FEATURELINE_STYLE").then_some(Handle::new(*h)))
+                .map_while(|h| matches!(doc.objects.get(&Handle::new(*h)), Some(document::objects::ObjectType::Civil(o)) if o.dxf_name == "AECC_FEATURELINE_STYLE").then_some(Handle::new(*h)))
                 .collect();
             for groups in a.corridor_baselines() {
                 for (c, group) in groups.into_iter().enumerate() {
@@ -1344,7 +1344,7 @@ impl OpenCADStudio {
                 let refs = a.decode().handles;
                 let container = refs.get(1).copied().unwrap_or(0);
                 let owner = match doc.objects.get(&Handle::new(container)) {
-                    Some(document::objects::ObjectType::Arch(o)) => Some(o.owner),
+                    Some(document::objects::ObjectType::Civil(o)) => Some(o.owner),
                     _ => None,
                 };
                 let site = owner.filter(|o| sites(doc).iter().any(|s| s.0 == *o));

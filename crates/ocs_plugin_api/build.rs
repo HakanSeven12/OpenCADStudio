@@ -503,16 +503,12 @@ fn generate_type_registry(out_dir: &Path) {
         ),
         ("WireType", trace_simple::<document::entities::WireType>),
         (
-            "ArchKind",
-            trace_simple::<document::classes::arch::ArchKind>,
-        ),
-        (
             "NumberRole",
-            trace_simple::<document::classes::arch::NumberRole>,
+            trace_simple::<document::classes::toolset::NumberRole>,
         ),
         (
             "PreviewRecord",
-            trace_simple::<document::classes::arch::PreviewRecord>,
+            trace_simple::<document::classes::toolset::PreviewRecord>,
         ),
     ];
     for (name, trace) in enums {

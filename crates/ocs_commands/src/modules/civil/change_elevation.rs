@@ -697,9 +697,9 @@ fn entity_change(entity: &EntityType, target: &Target) -> Result<(Status, Change
     }
 }
 
-fn arch(entity: &EntityType) -> Option<&document::classes::arch::ArchEntityData> {
+fn arch(entity: &EntityType) -> Option<&document::classes::ToolsetEntity> {
     let EntityType::Extended(x) = entity else { return None };
-    let ExtendedEntityData::Arch(a) = &x.data else { return None };
+    let ExtendedEntityData::Civil(a) = &x.data else { return None };
     Some(a)
 }
 
@@ -858,7 +858,7 @@ pub fn building(doc: &document::Document, surface: &str, handles: &[Handle]) -> 
     let numbers: HashSet<u32> = sources
         .iter()
         .filter_map(|h| match doc.objects.get(&Handle::new(*h)) {
-            Some(document::objects::ObjectType::Arch(o)) if o.dxf_name == "AECC_POINT_PG" => Some(o.point_group_numbers()),
+            Some(document::objects::ObjectType::Civil(o)) if o.dxf_name == "AECC_POINT_PG" => Some(o.point_group_numbers()),
             _ => None,
         })
         .flatten()

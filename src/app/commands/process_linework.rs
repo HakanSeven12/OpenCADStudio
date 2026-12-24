@@ -59,7 +59,7 @@ fn code_table(path: Option<&str>) -> Result<(CodeTable, String), String> {
 fn cogo_number(e: &EntityType) -> Option<u32> {
     match e {
         EntityType::Extended(x) => match &x.data {
-            document::entities::ExtendedEntityData::Arch(a) => a.cogo_point_number(),
+            document::entities::ExtendedEntityData::Civil(a) => a.cogo_point_number(),
             _ => None,
         },
         _ => None,
@@ -99,7 +99,7 @@ fn taken_names(doc: &document::Document, dxf: &str) -> std::collections::HashSet
     doc.entities()
         .filter_map(|e| match e {
             EntityType::Extended(x) => match &x.data {
-                document::entities::ExtendedEntityData::Arch(a) if a.dxf_name == dxf => match dxf {
+                document::entities::ExtendedEntityData::Civil(a) if a.dxf_name == dxf => match dxf {
                     "AECC_FEATURE_LINE" => a.feature_line_name().map(|n| n.0),
                     _ => a.decode().strings.get(3).cloned(),
                 },
@@ -978,7 +978,7 @@ mod tests {
             .entities()
             .filter_map(|e| match e {
                 EntityType::Extended(x) => match &x.data {
-                    document::entities::ExtendedEntityData::Arch(a) if a.dxf_name == dxf => {
+                    document::entities::ExtendedEntityData::Civil(a) if a.dxf_name == dxf => {
                         Some(x.common.handle)
                     }
                     _ => None,
@@ -1031,7 +1031,7 @@ mod tests {
                 let Some(EntityType::Extended(x)) = doc.get_entity(h) else {
                     unreachable!()
                 };
-                let document::entities::ExtendedEntityData::Arch(a) = &x.data else {
+                let document::entities::ExtendedEntityData::Civil(a) = &x.data else {
                     unreachable!()
                 };
                 (

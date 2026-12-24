@@ -70,7 +70,7 @@ fn line_of(doc: &document::Document, e: &EntityType, mid_ordinate: f64) -> Optio
 fn surface_of(doc: &document::Document, name: &str, handle: Handle, mid_ordinate: f64) -> Option<mc::Surface> {
     let e = doc.get_entity(handle)?;
     let EntityType::Extended(x) = e else { return None };
-    let document::entities::ExtendedEntityData::Arch(a) = &x.data else { return None };
+    let document::entities::ExtendedEntityData::Civil(a) = &x.data else { return None };
     let tin = a.tin_surface().or_else(|| a.tin_snapshot())?;
     let mut index = vec![usize::MAX; tin.vertices.len()];
     let mut points = Vec::new();

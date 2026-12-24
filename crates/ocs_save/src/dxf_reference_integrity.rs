@@ -53,20 +53,17 @@ fn dxf_skips_entity(entity: &EntityType) -> bool {
                     .unwrap_or_default()
                     .is_empty()
         }
-        EntityType::Extended(ext) => matches!(
-            &ext.data,
-            ExtendedEntityData::Arch(arch)
-                if arch
-                    .raw_dxf_codes
-                    .as_ref()
-                    .is_none_or(|codes| codes.is_empty() || arch.dxf_name.is_empty())
-                    && ext
-                        .common
-                        .graphic_data
-                        .as_deref()
-                        .unwrap_or_default()
-                        .is_empty()
-        ),
+        EntityType::Extended(ext) => ext.data.toolset_record().is_some_and(|(_, arch)| {
+            arch.raw_dxf_codes
+                .as_ref()
+                .is_none_or(|codes| codes.is_empty() || arch.dxf_name.is_empty())
+                && ext
+                    .common
+                    .graphic_data
+                    .as_deref()
+                    .unwrap_or_default()
+                    .is_empty()
+        }),
         _ => false,
     }
 }
@@ -80,10 +77,6 @@ fn dxf_skips_object(object: &ObjectType, doc: &Document) -> bool {
         } => raw_dxf_codes
             .as_ref()
             .is_none_or(|codes| codes.is_empty() || type_name.is_empty()),
-        ObjectType::Arch(arch) => arch
-            .raw_dxf_codes
-            .as_ref()
-            .is_none_or(|codes| codes.is_empty() || arch.dxf_name.is_empty()),
         ObjectType::DataObject(obj) => matches!(
             &obj.data,
             DataObjectData::BreakData(b) if b.dimension_reference.is_null()
@@ -92,7 +85,11 @@ fn dxf_skips_object(object: &ObjectType, doc: &Document) -> bool {
             doc.get_entity(reactor.image_handle).is_none()
                 && !doc.objects.contains_key(&reactor.image_handle)
         }
-        _ => false,
+        other => other.toolset_record().is_some_and(|(_, arch)| {
+            arch.raw_dxf_codes
+                .as_ref()
+                .is_none_or(|codes| codes.is_empty() || arch.dxf_name.is_empty())
+        }),
     }
 }
 
@@ -104,16 +101,17 @@ pub fn records_lost_in_dxf(doc: &Document) -> Vec<&str> {
     }
     let entities = doc.entities().filter_map(|entity| match entity {
         EntityType::Unknown(entity) => lost(&entity.dxf_name, &entity.raw_dxf_codes),
-        EntityType::Extended(entity) => match &entity.data {
-            ExtendedEntityData::Arch(arch) => lost(&arch.dxf_name, &arch.raw_dxf_codes),
-            _ => None,
-        },
+        EntityType::Extended(entity) => entity
+            .data
+            .toolset_record()
+            .and_then(|(_, arch)| lost(&arch.dxf_name, &arch.raw_dxf_codes)),
         _ => None,
     });
     let objects = doc.objects.values().filter_map(|object| match object {
         ObjectType::Unknown { type_name, raw_dxf_codes, .. } => lost(type_name, raw_dxf_codes),
-        ObjectType::Arch(arch) => lost(&arch.dxf_name, &arch.raw_dxf_codes),
-        _ => None,
+        other => other
+            .toolset_record()
+            .and_then(|(_, arch)| lost(&arch.dxf_name, &arch.raw_dxf_codes)),
     });
     entities.chain(objects).collect()
 }
@@ -137,17 +135,14 @@ pub fn dwg_skips_entity(entity: &EntityType, version: DxfVersion) -> bool {
             raw_dwg_incompatible(u.raw_dwg_data.is_some(), u.dwg_source_version, version)
         }
         EntityType::Extended(ext) => match &ext.data {
-            ExtendedEntityData::Arch(arch) => raw_dwg_incompatible(
-                arch.raw_dwg_data.is_some(),
-                arch.dwg_source_version,
-                version,
-            ),
             ExtendedEntityData::Format(format) => raw_dwg_incompatible(
                 format.raw_dwg_data.is_some(),
                 format.raw_dwg_version,
                 version,
             ),
-            _ => false,
+            other => other.toolset_record().is_some_and(|(_, arch)| {
+                raw_dwg_incompatible(arch.raw_dwg_data.is_some(), arch.dwg_source_version, version)
+            }),
         },
         _ => false,
     }
@@ -161,10 +156,9 @@ pub fn dwg_skips_object(object: &ObjectType, version: DxfVersion) -> bool {
             raw_dwg_version,
             ..
         } => raw_dwg_incompatible(raw_dwg_data.is_some(), *raw_dwg_version, version),
-        ObjectType::Arch(arch) => {
+        other => other.toolset_record().is_some_and(|(_, arch)| {
             raw_dwg_incompatible(arch.raw_dwg_data.is_some(), arch.raw_dwg_version, version)
-        }
-        _ => false,
+        }),
     }
 }
 
@@ -205,8 +199,8 @@ fn object_owner(object: &ObjectType) -> Handle {
         ObjectType::RegisteredClass(v) => v.owner,
         ObjectType::DgnLineStyle(v) => v.owner,
         ObjectType::ProxyObject(v) => v.owner,
-        ObjectType::Arch(v) => v.owner,
         ObjectType::Unknown { owner, .. } => *owner,
+        other => other.toolset_record().map_or(Handle::NULL, |(_, v)| v.owner),
     }
 }
 
@@ -925,11 +919,6 @@ fn prune_omitted_records(doc: &mut Document, dwg: Option<DxfVersion>) -> bool {
             ObjectType::TableContent(table) | ObjectType::TableTemplate(table) => {
                 clean_entity_common(&mut table.common, &omitted_handles);
             }
-            ObjectType::Arch(arch) => {
-                if let Some(codes) = &mut arch.raw_dxf_codes {
-                    clean_raw_dxf_handle_codes(codes, &omitted_handles);
-                }
-            }
             ObjectType::Unknown { raw_dxf_codes, .. } => {
                 if let Some(codes) = raw_dxf_codes {
                     clean_raw_dxf_handle_codes(codes, &omitted_handles);
@@ -947,6 +936,14 @@ fn prune_omitted_records(doc: &mut Document, dwg: Option<DxfVersion>) -> bool {
             | ObjectType::BookColor(_)
             | ObjectType::PlaceHolder(_)
             | ObjectType::WipeoutVariables(_) => {}
+            other => {
+                if let Some(codes) = other
+                    .toolset_record_mut()
+                    .and_then(|(_, arch)| arch.raw_dxf_codes.as_mut())
+                {
+                    clean_raw_dxf_handle_codes(codes, &omitted_handles);
+                }
+            }
         }
     }
 

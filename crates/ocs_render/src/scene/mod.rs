@@ -1266,7 +1266,7 @@ impl RenderHandles<'_> {
 /// sized by the current annotation scale, so a new scale redraws it.
 fn civil_follows_annotation_scale(entity: &EntityType) -> bool {
     matches!(entity, EntityType::Extended(x)
-        if matches!(&x.data, document::entities::ExtendedEntityData::Arch(data) if data.civil_kind().is_some()))
+        if matches!(&x.data, document::entities::ExtendedEntityData::Civil(data) if data.civil_kind().is_some()))
 }
 
 #[derive(Default)]

@@ -71,7 +71,7 @@ pub(super) fn description_of(doc: &document::Document, h: Handle) -> String {
     let Some(document::EntityType::Extended(x)) = doc.get_entity(h) else {
         return String::new();
     };
-    let document::entities::ExtendedEntityData::Arch(a) = &x.data else {
+    let document::entities::ExtendedEntityData::Civil(a) = &x.data else {
         return String::new();
     };
     let strings = a.decode().strings;

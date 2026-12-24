@@ -391,7 +391,7 @@ fn footprint_points(document: &Document, entity: &EntityType) -> Option<Vec<Vect
     };
     let handle = entity.common().handle.value();
     let points = document.objects.values().find_map(|o| match o {
-        document::objects::ObjectType::Arch(a) if a.site_members().contains(&handle) => {
+        document::objects::ObjectType::Civil(a) if a.site_members().contains(&handle) => {
             let topology = a.topology()?;
             let index = topology.edge_ids.iter().position(|e| *e == edge)?;
             Some(topology.edge_points(index))
@@ -1080,7 +1080,7 @@ fn style_looks(document: &Document, name: &str) -> Option<[c3d::ParcelStyleCompo
 
 fn style_named(document: &Document, name: &str) -> Option<Handle> {
     document.objects.iter().find_map(|(h, o)| match o {
-        document::objects::ObjectType::Arch(a) if a.dxf_name == "AECC_GRADING_STYLE" && a.decode().strings.first().is_some_and(|s| s == name) => Some(*h),
+        document::objects::ObjectType::Civil(a) if a.dxf_name == "AECC_GRADING_STYLE" && a.decode().strings.first().is_some_and(|s| s == name) => Some(*h),
         _ => None,
     })
 }
@@ -1706,7 +1706,7 @@ fn distance_record(document: &Document, link: &Link, layer: &str) -> Option<c3d:
     // the criteria of a set.
     let named = |class: &str, name: &str| {
         document.objects.iter().find_map(|(h, o)| match o {
-            document::objects::ObjectType::Arch(a) if a.dxf_name == class && a.decode().strings.first().is_some_and(|s| s == name) => Some(*h),
+            document::objects::ObjectType::Civil(a) if a.dxf_name == class && a.decode().strings.first().is_some_and(|s| s == name) => Some(*h),
             _ => None,
         })
     };
@@ -1834,7 +1834,7 @@ pub fn adopt_real_gradings(document: &mut Document) {
 fn made_link(document: &Document, grading: Handle) -> Option<(Handle, Link, String)> {
     let g = c3d::create::grade_to_distance_of(document, grading)?;
     let name = |h: Handle| match document.objects.get(&h) {
-        Some(document::objects::ObjectType::Arch(a)) => a.decode().strings.into_iter().next(),
+        Some(document::objects::ObjectType::Civil(a)) => a.decode().strings.into_iter().next(),
         _ => None,
     };
     let link = Link {
@@ -1877,7 +1877,7 @@ pub fn tessellation_of(document: &Document, group: Handle) -> (f64, f64) {
 /// The settings the group's record keeps (description aside).
 pub fn group_settings(document: &Document, group: Handle) -> Option<c3d::GradingGroupSettings> {
     match document.objects.get(&group) {
-        Some(document::objects::ObjectType::Arch(a)) => match a.grading_group()? {
+        Some(document::objects::ObjectType::Civil(a)) => match a.grading_group()? {
             c3d::GradingGroupRecord::Group(g) => g.settings,
             _ => None,
         },
@@ -2065,7 +2065,7 @@ pub fn take_notice() -> Option<String> {
 /// The surface the group's own record keeps as made from its gradings
 /// (its one definition is the grading group, with the group as source).
 fn record_surface(document: &Document, group: Handle) -> Option<Handle> {
-    let Some(document::objects::ObjectType::Arch(a)) = document.objects.get(&group) else { return None };
+    let Some(document::objects::ObjectType::Civil(a)) = document.objects.get(&group) else { return None };
     let c3d::GradingGroupRecord::Group(g) = a.grading_group()? else { return None };
     g.references.iter().map(|h| Handle::new(*h)).find(|h| {
         document.get_entity(*h).and_then(tie::arch).and_then(|a| a.tin_definitions()).is_some_and(|(d, _)| {
@@ -2080,7 +2080,7 @@ fn record_surface(document: &Document, group: Handle) -> Option<Handle> {
 /// of the records is not a grading these tools can work out.
 fn rebuild_record_surface(document: &mut Document, group: Handle) -> Result<Option<Handle>, String> {
     let Some(surface) = record_surface(document, group) else { return Ok(None) };
-    let Some(document::objects::ObjectType::Arch(a)) = document.objects.get(&group) else { return Ok(None) };
+    let Some(document::objects::ObjectType::Civil(a)) = document.objects.get(&group) else { return Ok(None) };
     let Some(c3d::GradingGroupRecord::Group(g)) = a.grading_group() else { return Ok(None) };
     let records: Option<Vec<Link>> = g
         .references

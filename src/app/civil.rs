@@ -32,7 +32,7 @@ pub(in crate::app) fn next_name(document: &document::Document, dxf: &str, base: 
         + document
             .objects
             .values()
-            .filter(|o| matches!(o, document::objects::ObjectType::Arch(a) if a.dxf_name == dxf))
+            .filter(|o| matches!(o, document::objects::ObjectType::Civil(a) if a.dxf_name == dxf))
             .count();
     format!("{base} {}", n + 1)
 }
@@ -42,10 +42,10 @@ pub(in crate::app) fn next_name(document: &document::Document, dxf: &str, base: 
 const CORRIDOR_EXTENTS: u32 = 0x8000_0002;
 
 /// The Civil 3D record of `handle`.
-fn arch(document: &document::Document, handle: Handle) -> Option<&document::classes::arch::ArchEntityData> {
+fn arch(document: &document::Document, handle: Handle) -> Option<&document::classes::ToolsetEntity> {
     match document.get_entity(handle)? {
         EntityType::Extended(x) => match &x.data {
-            document::entities::ExtendedEntityData::Arch(a) => Some(a),
+            document::entities::ExtendedEntityData::Civil(a) => Some(a),
             _ => None,
         },
         _ => None,
@@ -59,7 +59,7 @@ fn arch(document: &document::Document, handle: Handle) -> Option<&document::clas
 fn network_label_form(document: &document::Document, dxf: &str) -> Option<(c3d::NetworkPartLabel, Handle)> {
     document.entities().find_map(|e| match e {
         EntityType::Extended(x) => match &x.data {
-            document::entities::ExtendedEntityData::Arch(a) if a.dxf_name == dxf => {
+            document::entities::ExtendedEntityData::Civil(a) if a.dxf_name == dxf => {
                 let label = a.network_part_label()?;
                 let style = a.typed_handles().get(3).map(|r| r.0).filter(|h| *h != 0)?;
                 Some((label, Handle::new(style)))
@@ -99,7 +99,7 @@ pub(crate) mod civil_reads {
     /// leading empty ones (the shell of a surface keeps no definitions) —
     /// the same decode the surface list (`app::commands::surfaces`) serves
     /// its list from.
-    fn surface_name(data: &document::classes::arch::ArchEntityData) -> String {
+    fn surface_name(data: &document::classes::ToolsetEntity) -> String {
         data.surface_name()
             .or_else(|| data.decode().strings.get(2).filter(|s| !s.is_empty()).cloned())
             .unwrap_or_default()
@@ -183,7 +183,7 @@ pub(crate) mod civil_reads {
                     .objects
                     .get(&handle)
                     .map_or(Value::Null, |object| match object {
-                        document::objects::ObjectType::Arch(record) => {
+                        document::objects::ObjectType::Civil(record) => {
                             crate::app::objects_query::point_group_civil_value(record, path)
                         }
                         _ => Value::Null,
@@ -285,7 +285,7 @@ pub(in crate::app) fn last_site(document: &document::Document) -> Option<Handle>
         .entities()
         .filter_map(|e| match e {
             EntityType::Extended(x) => match &x.data {
-                document::entities::ExtendedEntityData::Arch(a)
+                document::entities::ExtendedEntityData::Civil(a)
                     if a.dxf_name == "AECC_PARCEL" && a.face_name().is_some() && a.parcel_site().is_none() =>
                 {
                     Some(x.common.handle)
@@ -362,7 +362,7 @@ pub(in crate::app) fn vertices(entity: &EntityType) -> Result<Vec<(Vector3, f64)
 /// the codec takes them back.
 fn feature_line_vertices(document: &document::Document, line: Handle) -> Option<Vec<c3d::FeatureLineVertex>> {
     let container = arch(document, line)?.feature_line_container()?;
-    let document::objects::ObjectType::Arch(o) = document.objects.get(&Handle::new(container))? else { return None };
+    let document::objects::ObjectType::Civil(o) = document.objects.get(&Handle::new(container))? else { return None };
     // A siteless line's own container lists no members.
     let members = o.site_members();
     let index = members.iter().position(|h| *h == line.value()).or_else(|| members.is_empty().then_some(0))?;
@@ -422,7 +422,7 @@ fn segment_distance(p: Vector2, (a, b): (Vector2, Vector2)) -> f64 {
 
 /// The curve elements of `alignment` in station order: id, start and end station, and
 /// whether the curve turns left.
-fn alignment_curves(a: &document::classes::arch::ArchEntityData) -> Option<Vec<(i16, f64, f64, bool)>> {
+fn alignment_curves(a: &document::classes::ToolsetEntity) -> Option<Vec<(i16, f64, f64, bool)>> {
     let elements = a.alignment_elements()?;
     let pieces = a.alignment_pieces();
     let start = a.alignment_start_station().unwrap_or(0.0);
@@ -450,7 +450,7 @@ fn alignment_curves(a: &document::classes::arch::ArchEntityData) -> Option<Vec<(
 /// The drawing's first object of class `dxf` (a class the styles and other records live in).
 fn first_object_of(document: &document::Document, dxf: &str) -> Option<Handle> {
     document.objects.values().find_map(|o| match o {
-        document::objects::ObjectType::Arch(a) if a.dxf_name == dxf => Some(a.handle),
+        document::objects::ObjectType::Civil(a) if a.dxf_name == dxf => Some(a.handle),
         _ => None,
     })
 }
@@ -465,7 +465,7 @@ fn survey_figure_context(document: &document::Document, donor: Handle) -> Option
         }
         let h = Handle::new(r.0);
         let dxf = match document.objects.get(&h) {
-            Some(document::objects::ObjectType::Arch(o)) => Some(o.dxf_name.as_str()),
+            Some(document::objects::ObjectType::Civil(o)) => Some(o.dxf_name.as_str()),
             _ => None,
         };
         match dxf {
@@ -473,7 +473,7 @@ fn survey_figure_context(document: &document::Document, donor: Handle) -> Option
             Some("AECC_SVFIGURE_STYLE") if style.is_none() => style = Some(h),
             _ => {
                 if face.is_none()
-                    && matches!(document.get_entity(h), Some(EntityType::Extended(x)) if matches!(&x.data, document::entities::ExtendedEntityData::Arch(a) if a.dxf_name == "AECC_PARCEL"))
+                    && matches!(document.get_entity(h), Some(EntityType::Extended(x)) if matches!(&x.data, document::entities::ExtendedEntityData::Civil(a) if a.dxf_name == "AECC_PARCEL"))
                 {
                     face = Some(h);
                 }
@@ -499,7 +499,7 @@ pub(in crate::app) fn survey_database(doc: &document::Document) -> Result<Survey
     let donor = doc
         .entities()
         .find_map(|e| match e {
-            EntityType::Extended(x) if matches!(&x.data, document::entities::ExtendedEntityData::Arch(a) if a.dxf_name == "AECC_SVFIGURE") => Some(x.common.handle),
+            EntityType::Extended(x) if matches!(&x.data, document::entities::ExtendedEntityData::Civil(a) if a.dxf_name == "AECC_SVFIGURE") => Some(x.common.handle),
             _ => None,
         })
         .ok_or_else(|| crate::t!("The drawing has no survey figure to carry its survey database; open or import a drawing with one first.").into_owned())?;
@@ -519,7 +519,7 @@ fn collector_styles(doc: &mut document::Document) -> Result<(Handle, Handle), do
         .objects
         .values()
         .filter_map(|o| match o {
-            document::objects::ObjectType::Arch(a) if a.dxf_name == "AECC_LABEL_COLLECTOR_STYLE" => Some(a.handle),
+            document::objects::ObjectType::Civil(a) if a.dxf_name == "AECC_LABEL_COLLECTOR_STYLE" => Some(a.handle),
             _ => None,
         })
         .take(2)
@@ -539,7 +539,7 @@ fn alignment_label_group(
     start: f64,
     length: f64,
     increment: f64,
-    a: &document::classes::arch::ArchEntityData,
+    a: &document::classes::ToolsetEntity,
 ) -> Option<c3d::AlignmentLabelGroup> {
     use c3d::AlignmentLabelGroupKind as Kind;
     let mut group = c3d::AlignmentLabelGroup {
@@ -835,7 +835,7 @@ impl OpenCADStudio {
                     let p = match doc.get_entity(*h) {
                         Some(EntityType::Point(p)) => Some(p.location),
                         Some(EntityType::Extended(x)) => match &x.data {
-                            document::entities::ExtendedEntityData::Arch(a) => a
+                            document::entities::ExtendedEntityData::Civil(a) => a
                                 .cogo_point_number()
                                 .and_then(|n| by_number.get(&n).copied()),
                             _ => None,
@@ -1055,7 +1055,7 @@ impl OpenCADStudio {
                     None => None,
                     Some(v) => {
                         let found = doc.objects.values().find_map(|o| match o {
-                            document::objects::ObjectType::Arch(a) if a.profile_view_style_settings().is_some_and(|s| s.vertical_exaggeration == v) => Some(a.handle),
+                            document::objects::ObjectType::Civil(a) if a.profile_view_style_settings().is_some_and(|s| s.vertical_exaggeration == v) => Some(a.handle),
                             _ => None,
                         });
                         match found {
@@ -1704,7 +1704,7 @@ impl OpenCADStudio {
                 let n = doc
                     .entities()
                     .filter(|e| {
-                        matches!(e, EntityType::Extended(x) if matches!(&x.data, document::entities::ExtendedEntityData::Arch(a) if a.dxf_name == "AECC_MASSHAULLINE"))
+                        matches!(e, EntityType::Extended(x) if matches!(&x.data, document::entities::ExtendedEntityData::Civil(a) if a.dxf_name == "AECC_MASSHAULLINE"))
                     })
                     .count() as u128
                     + 1;
@@ -1817,7 +1817,7 @@ impl OpenCADStudio {
                     .entities()
                     .find_map(|e| match e {
                         EntityType::Extended(x) => match &x.data {
-                            document::entities::ExtendedEntityData::Arch(a) if a.dxf_name == "AECC_GENERAL_SEGMENT_LABEL" => {
+                            document::entities::ExtendedEntityData::Civil(a) if a.dxf_name == "AECC_GENERAL_SEGMENT_LABEL" => {
                                 match a.general_segment_body()? {
                                     c3d::GeneralSegmentBody::Attached(body) => Some((body.scaffold, body.anchors)),
                                     _ => None,
@@ -2066,7 +2066,7 @@ impl OpenCADStudio {
             let doc = &mut self.tabs[i].scene.session.document;
             let at = match doc.get_entity(h) {
                 Some(EntityType::Extended(x)) => match &x.data {
-                    document::entities::ExtendedEntityData::Arch(a) => a.structure_position(),
+                    document::entities::ExtendedEntityData::Civil(a) => a.structure_position(),
                     _ => None,
                 },
                 _ => None,
@@ -2128,7 +2128,7 @@ impl OpenCADStudio {
             let doc = &mut self.tabs[i].scene.session.document;
             let size = match doc.get_entity(h) {
                 Some(EntityType::Extended(x)) => match &x.data {
-                    document::entities::ExtendedEntityData::Arch(a) => cv::structure_part_size(a, doc),
+                    document::entities::ExtendedEntityData::Civil(a) => cv::structure_part_size(a, doc),
                     _ => None,
                 },
                 _ => None,
@@ -2297,7 +2297,7 @@ impl OpenCADStudio {
             let doc = &mut self.tabs[i].scene.session.document;
             let parcel_of = |e: &document::EntityType| match e {
                 document::EntityType::Extended(x) => match &x.data {
-                    document::entities::ExtendedEntityData::Arch(a) if a.dxf_name == "AECC_PARCEL" => a.parcel_site().zip(a.parcel_face().map(|f| f.0)),
+                    document::entities::ExtendedEntityData::Civil(a) if a.dxf_name == "AECC_PARCEL" => a.parcel_site().zip(a.parcel_face().map(|f| f.0)),
                     _ => None,
                 },
                 _ => None,

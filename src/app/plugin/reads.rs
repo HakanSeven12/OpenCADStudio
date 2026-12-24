@@ -292,11 +292,11 @@ pub(crate) fn kind_of_handle(
 ) -> Option<&'static crate::plugin::kinds::CivilKind> {
     let dxf_name = match document.get_entity(handle) {
         Some(document::EntityType::Extended(entity)) => match &entity.data {
-            document::entities::ExtendedEntityData::Arch(data) => data.dxf_name.as_str(),
+            document::entities::ExtendedEntityData::Civil(data) => data.dxf_name.as_str(),
             _ => return None,
         },
         _ => match document.objects.get(&handle) {
-            Some(document::objects::ObjectType::Arch(object)) => object.dxf_name.as_str(),
+            Some(document::objects::ObjectType::Civil(object)) => object.dxf_name.as_str(),
             _ => return None,
         },
     };
@@ -1799,7 +1799,7 @@ fn scan_kind(
                 let document::EntityType::Extended(extended) = entity else {
                     continue;
                 };
-                let document::entities::ExtendedEntityData::Arch(data) = &extended.data else {
+                let document::entities::ExtendedEntityData::Civil(data) = &extended.data else {
                     continue;
                 };
                 if data.dxf_name == kind.dxf_name {
@@ -1813,7 +1813,7 @@ fn scan_kind(
                 if u64::try_from(examined).unwrap_or(u64::MAX) > cap {
                     return Err(examined);
                 }
-                let document::objects::ObjectType::Arch(record) = object else {
+                let document::objects::ObjectType::Civil(record) = object else {
                     continue;
                 };
                 if record.dxf_name == kind.dxf_name {
@@ -2192,7 +2192,7 @@ mod tests {
         // member numbers.
         let (_, alignment) = catalog_paths(crate::plugin::kinds::find_kind("alignment").unwrap());
         assert!(alignment.contains("/civil/elements"));
-        assert!(alignment.contains("/data/Arch/profiles"));
+        assert!(alignment.contains("/data/Civil/profiles"));
         let (_, group) = catalog_paths(crate::plugin::kinds::find_kind("point_group").unwrap());
         assert!(group.contains("/civil/point_numbers"));
     }

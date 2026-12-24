@@ -260,7 +260,7 @@ pub fn piece_sweeps(kind: document::classes::civil::AlignmentPiece, curvature: f
 /// arcs and its spirals as short arcs along their solved points.
 pub fn alignment_curve(e: &EntityType) -> Option<Curve> {
     let EntityType::Extended(x) = e else { return None };
-    let document::entities::ExtendedEntityData::Arch(a) = &x.data else { return None };
+    let document::entities::ExtendedEntityData::Civil(a) = &x.data else { return None };
     if a.dxf_name != "AECC_ALIGNMENT" {
         return None;
     }
@@ -288,7 +288,7 @@ pub fn alignment_curve(e: &EntityType) -> Option<Curve> {
 
 /// Whether `e` is a lot line or a feature line.
 fn is_site_line(e: &EntityType) -> bool {
-    matches!(e, EntityType::Extended(x) if matches!(&x.data, document::entities::ExtendedEntityData::Arch(a) if matches!(a.dxf_name.as_str(), "AECC_PARCEL_SEGMENT" | "AECC_FEATURE_LINE")))
+    matches!(e, EntityType::Extended(x) if matches!(&x.data, document::entities::ExtendedEntityData::Civil(a) if matches!(a.dxf_name.as_str(), "AECC_PARCEL_SEGMENT" | "AECC_FEATURE_LINE")))
 }
 
 /// A lot line's or a feature line's plan geometry: its edge in the
@@ -301,13 +301,13 @@ pub fn site_line_curve(document: &document::Document, e: &EntityType) -> Option<
     // A siteless feature line's own container lists no members.
     let own = match e {
         EntityType::Extended(x) => match &x.data {
-            document::entities::ExtendedEntityData::Arch(a) => a.feature_line_container(),
+            document::entities::ExtendedEntityData::Civil(a) => a.feature_line_container(),
             _ => None,
         },
         _ => None,
     };
     document.objects.values().find_map(|o| {
-        let document::objects::ObjectType::Arch(a) = o else { return None };
+        let document::objects::ObjectType::Civil(a) = o else { return None };
         let members = a.site_members();
         let index = members.iter().position(|h| *h == handle).or_else(|| (members.is_empty() && own == Some(a.handle.value())).then_some(0))?;
         let topology = a.topology().filter(|t| t.edges.len() == members.len().max(1))?;

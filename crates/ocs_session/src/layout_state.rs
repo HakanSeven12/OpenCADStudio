@@ -148,15 +148,15 @@ impl Session {
         !self.visibility.layer_walk.visible.is_empty()
     }
 
-    /// True when `handle`'s entity is a Civil / AEC object
-    /// (`ExtendedEntityData::Arch`). The codec cannot rewrite its class data
+    /// True when `handle`'s entity is a toolset record
+    /// (`ExtendedEntityData::toolset_record`). The codec cannot rewrite its class data
     /// yet, so a move would shift only its cached picture and leave the
     /// object where it was (#3394); transform paths skip it.
     pub fn is_fixed_in_place(&self, handle: Handle) -> bool {
         matches!(
             self.document.get_entity(handle),
             Some(EntityType::Extended(x))
-                if matches!(x.data, document::entities::ExtendedEntityData::Arch(_))
+                if x.data.toolset_record().is_some()
         )
     }
 

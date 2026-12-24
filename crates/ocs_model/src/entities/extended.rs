@@ -730,7 +730,7 @@ fn to_render(entity: &ExtendedEntity, document: &document::Document) -> Option<R
     if let ExtendedEntityData::ArcAlignedText(data) = &entity.data {
         return Some(arc_aligned_text_render(data));
     }
-    if let ExtendedEntityData::Arch(data) = &entity.data {
+    if let Some((_, data)) = entity.data.toolset_record() {
         return crate::entities::civil::render(data, entity.common.handle.value(), document);
     }
     let (points, snaps, keys): (Vec<[f64; 3]>, Vec<(glam::DVec3, SnapHint)>, Vec<[f64; 3]>) =
@@ -1672,7 +1672,7 @@ fn reference_properties(references: &[document::objects::ProxyObjectReference]) 
 /// A Civil 3D alignment's start station, design speeds and station
 /// equations (raw station back, then the station ahead; a down arrow for
 /// stations that decrease after it).
-fn alignment_properties(data: &document::classes::arch::ArchEntityData) -> Vec<crate::entities::object::Property> {
+fn alignment_properties(data: &document::classes::ToolsetEntity) -> Vec<crate::entities::object::Property> {
     let mut props = Vec::new();
     if let Some(name) = data.alignment_name() {
         props.push(ro_prop(t!("Name").as_ref(), "ext_civil_name", name));
@@ -1713,7 +1713,7 @@ fn yes_no(flag: bool) -> String {
 
 /// What a Civil 3D object of `kind` keeps beyond its geometry: names,
 /// design settings, sample line stations.
-fn civil_properties(data: &document::classes::arch::ArchEntityData, kind: document::classes::civil::CivilKind) -> Vec<crate::entities::object::Property> {
+fn civil_properties(data: &document::classes::ToolsetEntity, kind: document::classes::civil::CivilKind) -> Vec<crate::entities::object::Property> {
     use document::classes::civil::CivilKind;
     let named = |(name, description): (String, String)| {
         let mut props = vec![ro_prop(t!("Name").as_ref(), "ext_civil_name", name)];
@@ -1792,7 +1792,53 @@ fn civil_properties(data: &document::classes::arch::ArchEntityData, kind: docume
     }
 }
 
+/// The toolset name the Properties panel shows for a toolset record.
+fn toolset_label(toolset: document::classes::Toolset) -> String {
+    use document::classes::Toolset;
+    match toolset {
+        Toolset::Arch => t!("Architecture"),
+        Toolset::Mep => t!("MEP"),
+        Toolset::Civil => t!("Civil"),
+        Toolset::Mechanical => t!("Mechanical"),
+        Toolset::Plant => t!("Plant"),
+        Toolset::Map => t!("Map"),
+        Toolset::Raster => t!("Raster"),
+    }
+    .into_owned()
+}
+
+/// The Class section of a toolset record: its toolset, class and kind, then
+/// a civil object's own rows.
+fn toolset_properties(
+    toolset: document::classes::Toolset,
+    data: &document::classes::ToolsetEntity,
+) -> Vec<PropSection> {
+    let mut props = vec![
+        ro_prop(t!("Toolset").as_ref(), "ext_toolset", toolset_label(toolset)),
+        ro_prop(t!("Class").as_ref(), "ext_arch_class", data.dxf_name.clone()),
+    ];
+    let civil = data.civil_kind();
+    let kind = match (civil, toolset) {
+        (Some(kind), _) => Some(format!("{kind:?}")),
+        (None, document::classes::Toolset::Arch) => Some(format!("{:?}", data.arch_kind())),
+        _ => None,
+    };
+    if let Some(kind) = kind {
+        props.push(ro_prop(t!("Kind").as_ref(), "ext_arch_kind", kind));
+    }
+    if let Some(kind) = civil {
+        props.extend(civil_properties(data, kind));
+    }
+    vec![PropSection {
+        title: t!("Class").into_owned(),
+        props,
+    }]
+}
+
 fn properties(entity: &ExtendedEntity) -> Vec<PropSection> {
+    if let Some((toolset, data)) = entity.data.toolset_record() {
+        return toolset_properties(toolset, data);
+    }
     match &entity.data {
         ExtendedEntityData::Camera { view_handle } => vec![PropSection {
             title: t!("Camera").into_owned(),
@@ -1803,28 +1849,6 @@ fn properties(entity: &ExtendedEntity) -> Vec<PropSection> {
             )],
         }],
         ExtendedEntityData::SectionObject(data) => section_properties(entity, data),
-        ExtendedEntityData::Arch(data) => {
-            let mut props = vec![
-                ro_prop(
-                    t!("Class").as_ref(),
-                    "ext_arch_class",
-                    data.dxf_name.clone(),
-                ),
-                ro_prop(
-                    t!("Kind").as_ref(),
-                    "ext_arch_kind",
-                    data.civil_kind()
-                        .map_or_else(|| format!("{:?}", data.kind), |kind| format!("{kind:?}")),
-                ),
-            ];
-            if let Some(kind) = data.civil_kind() {
-                props.extend(civil_properties(data, kind));
-            }
-            vec![PropSection {
-                title: t!("Class").into_owned(),
-                props,
-            }]
-        }
         ExtendedEntityData::ArcAlignedText(data) => arc_text_properties(data),
         ExtendedEntityData::RemoteText(data) => remote_text_properties(data),
         ExtendedEntityData::GeoPositionMarker(data) => geo_marker_properties(data),
@@ -2016,6 +2040,8 @@ fn properties(entity: &ExtendedEntity) -> Vec<PropSection> {
                 ),
             ],
         }],
+        // Toolset records return their section above.
+        _ => Vec::new(),
     }
 }
 

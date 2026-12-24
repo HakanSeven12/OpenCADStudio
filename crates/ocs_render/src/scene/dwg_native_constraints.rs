@@ -2859,7 +2859,11 @@ fn edge_action_param(
 /// id from `first_id`, in the order the region's dependencies read them,
 /// each naming the edge (and, between edges, its two vertices) by the
 /// region's face and edge numbers. `loops` holds each loop's edge count.
-fn region_subent_entries(loops: &[usize], step: i32, first_id: i32) -> Vec<i32> {
+fn region_subent_entries(
+    loops: &[usize],
+    step: i32,
+    first_id: i32,
+) -> Vec<document::objects::AssocPersSubentStep> {
     const BODY: i32 = 1_000_000_000;
     const FACE: i32 = 1001;
     let mut values = Vec::new();
@@ -2930,7 +2934,27 @@ fn region_subent_entries(loops: &[usize], step: i32, first_id: i32) -> Vec<i32> 
         }
         offset += count;
     }
-    values
+    subent_steps(&values)
+}
+
+/// The steps written one after the other in `values`: kind, status, the
+/// counted ids, the counted integers and a count of reals, which an edge
+/// has none of.
+fn subent_steps(mut values: &[i32]) -> Vec<document::objects::AssocPersSubentStep> {
+    let counted = |values: &mut &[i32]| -> Option<Vec<i32>> {
+        let (count, rest) = values.split_first()?;
+        let (list, rest) = rest.split_at_checked(usize::try_from(*count).ok()?)?;
+        *values = rest;
+        Some(list.to_vec())
+    };
+    let mut steps = Vec::new();
+    while let [kind, status, rest @ ..] = values {
+        values = rest;
+        let (Some(ids), Some(integers)) = (counted(&mut values), counted(&mut values)) else { break };
+        values = values.get(1..).unwrap_or_default();
+        steps.push(document::objects::AssocPersSubentStep { kind: *kind, status: *status, ids, integers, reals: Vec::new() });
+    }
+    steps
 }
 
 /// Records a region read by an action in the drawing's persistent
@@ -2950,40 +2974,30 @@ fn register_region_subents(document: &mut Document, loops: &[usize]) -> Option<V
         Some(ObjectType::Associative(AssociativeObject {
             data: AssociativeData::PersSubentManager(manager),
             ..
-        })) => Some((handle, manager.values.clone())),
+        })) => Some((handle, manager.last_id, manager.steps.clone(), manager.values.clone())),
         _ => None,
     });
-    let (handle, last, count, mut entries) = match current {
-        Some((handle, values)) => {
-            let last = *values.first()?;
-            if values.len() == 4 && values[1..].iter().all(|value| *value == 0) {
-                (handle, last, 0, Vec::new())
-            } else {
-                let tail = usize::try_from(last).ok()? + 3;
-                if values.len() < tail + 2 || values[values.len() - tail] != last {
-                    return None;
-                }
-                (
-                    handle,
-                    last,
-                    values[1],
-                    values[2..values.len() - tail].to_vec(),
-                )
+    let (handle, last, mut steps) = match current {
+        Some((handle, last, steps, values)) => {
+            let unused = steps.is_empty() && values.iter().all(|value| *value == 0);
+            // After the steps: every id given, counted, and two zeros.
+            let listed = values.first() == Some(&last) && values.len() == usize::try_from(last).ok()? + 3;
+            if !unused && !listed {
+                return None;
             }
+            (handle, last, steps)
         }
         None => {
             let handle = document.allocate_handle();
             set_dictionary_entry(document, root, SUBENT_MANAGER_KEY, handle);
-            (handle, 0, 0, Vec::new())
+            (handle, 0, Vec::new())
         }
     };
     let edges = loops.iter().sum::<usize>() as i32;
     let first = last + 3;
-    entries.extend(region_subent_entries(loops, last + 2, first));
+    steps.extend(region_subent_entries(loops, last + 2, first));
     let last = last + 2 + edges;
-    let mut values = vec![last, count + edges];
-    values.extend(entries);
-    values.push(last);
+    let mut values = vec![last];
     values.extend(1..=last);
     values.extend([0, 0]);
     document.objects.insert(
@@ -2997,6 +3011,8 @@ fn register_region_subents(document: &mut Document, loops: &[usize]) -> Option<V
             data: AssociativeData::PersSubentManager(AssocPersSubentManager {
                 class_version: 2,
                 markers: [3, 0, 2],
+                last_id: last,
+                steps,
                 values,
                 final_flag: false,
             }),

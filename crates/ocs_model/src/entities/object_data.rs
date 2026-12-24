@@ -224,6 +224,7 @@ pub fn history_operation_name(operation: &SolidHistoryOperation) -> &'static str
         SolidHistoryOperation::Extrusion(_) => "Extrusion",
         SolidHistoryOperation::Loft(_) => "Loft",
         SolidHistoryOperation::Revolve(_) => "Revolve",
+        SolidHistoryOperation::SubentColor(_) => "Face Color",
     }
 }
 
@@ -245,6 +246,7 @@ fn history_step_id(operation: &SolidHistoryOperation) -> Option<i32> {
         }
         SolidHistoryOperation::Loft(value) => &value.base,
         SolidHistoryOperation::Revolve(value) => &value.base,
+        SolidHistoryOperation::SubentColor(value) => &value.base,
     };
     Some(base.step_id)
 }
@@ -333,6 +335,12 @@ fn history_operation_text(operation: &SolidHistoryOperation) -> String {
             value.sides,
             value.radius,
             value.top_radius
+        ),
+        SolidHistoryOperation::SubentColor(value) => format!(
+            "{}; color {:?}; face of step {}",
+            history_base_text(&value.base),
+            value.color,
+            value.operand
         ),
         SolidHistoryOperation::Torus(value) => format!(
             "{}; radii {:.6}/{:.6}",
@@ -885,6 +893,9 @@ fn associative_data_name(data: &AssociativeData) -> &'static str {
         AssociativeData::FaceActionParam(_) => "Face Parameter",
         AssociativeData::VertexActionParam(_) => "Vertex Parameter",
         AssociativeData::AsmBodyActionParam(_) => "ASM Body Parameter",
+        AssociativeData::TrimmingPathActionParam(_) => "Trimming Path Parameter",
+        AssociativeData::TrimmingBodyActionParam(_) => "Trimming Body Parameter",
+        AssociativeData::ImpliedSurfaceActionBody(_) => "Implied Surface Action",
         AssociativeData::ArrayParameters(_) => "Array Parameters",
         AssociativeData::ArrayActionBody(_) => "Array Action",
         AssociativeData::ArrayModifyActionBody(_) => "Array Modify Action",

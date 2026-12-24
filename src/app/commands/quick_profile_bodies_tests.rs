@@ -154,7 +154,7 @@ fn solids_are_cut_with_the_ifc_and_a_missing_file_is_named() {
     assert_eq!(corners(&box_.rings[0]), rect(5.5, 6.5, 18., 20.));
     let profile = app.palettes.quick_profile.profile(app.tabs[i].id).unwrap();
     let said = body_status(profile).unwrap();
-    assert!(said.contains(&format!("{} objects cut.", cut.bodies.len())), "{said}");
+    assert!(said.contains(&format!("Objects cut: {}.", cut.bodies.len())), "{said}");
     // A click by the solid's top corner takes it.
     let size = iced::Size::new(600.0, 300.0);
     let f = profile.frame(size).unwrap();
@@ -189,5 +189,34 @@ fn a_line_that_crosses_nothing_says_so() {
     assert!(cut.bodies.is_empty());
     let said = body_status(app.palettes.quick_profile.profile(app.tabs[i].id).unwrap()).unwrap();
     assert_eq!(said, crate::tr!("quick-profile", "no-ifc-crossed"));
+    bodies::release();
+}
+
+/// A 3D solid read from a saved drawing (no body made this session) is cut
+/// as one made now.
+#[test]
+fn a_solid_read_from_a_saved_drawing_is_cut() {
+    let _lock = crate::headless_ui_lock();
+    let put = Put { at: [0., 0., 0.], degrees: 0., times: 1. };
+    let (mut app, i, dir) = app_with_ifc(put);
+    let body = crate::scene::model::solid_model::box_solid([SITE[0] + 5., SITE[1], 19.], 1., 4., 2.).unwrap();
+    let entity = crate::app::model_ops::entity_with_boolean_body(EntityType::Solid3D(document::entities::Solid3D::new()), &body).unwrap();
+    let scene = &mut app.tabs[i].scene;
+    let solid = scene.add_entity(entity);
+    scene.models.solid_models.insert(solid, body);
+    let dwg = dir.path().join("host.dwg");
+    let path = dwg.display().to_string().replace('\\', "/");
+    app.automation_op(&format!(r#"{{"op":"save","path":"{path}"}}"#));
+    let mut app = OpenCADStudio::new_for_test();
+    let said = app.automation_op(&format!(r#"{{"op":"open","path":"{path}"}}"#));
+    let i = app.active_tab;
+    assert!(app.tabs[i].scene.models.solid_models.is_empty(), "no body in memory: {said}");
+    open(&mut app, i, put.site(-1., 0.), put.site(15., 0.));
+    send(&mut app, QuickProfileMsg::Bodies);
+    let cut = found(&app, i);
+    let label = crate::tr!("quick-profile", "body-solid");
+    let box_ = cut.bodies.iter().find(|b| b.label == label).expect("the solid");
+    assert_eq!(corners(&box_.rings[0]), rect(5.5, 6.5, 18., 20.));
+    assert!(cut.bodies.iter().any(|b| b.label == "Pit 1"), "the reference read back too");
     bodies::release();
 }

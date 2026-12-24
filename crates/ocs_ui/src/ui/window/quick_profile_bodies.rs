@@ -277,7 +277,7 @@ mod tests {
         assert!(shows(&p, &said));
         let p = ticked(found(vec![square("Pipe 1", 10., 11., 19., 20.), BodyOutline { label: "Slab".into(), rings: vec![Ring { points: vec![[1., 1.], [2., 1.], [2., 2.]], closed: false }] }]));
         let said = body_status(p.profile(1).unwrap()).unwrap();
-        assert!(said.contains("2 objects cut.") && said.contains(&crate::tr!("quick-profile", "ifc-open")), "{said}");
+        assert!(said.contains("Objects cut: 2.") && said.contains(&crate::tr!("quick-profile", "ifc-open")), "{said}");
         assert!(shows(&p, &said));
     }
 

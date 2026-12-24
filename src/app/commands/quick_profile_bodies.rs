@@ -90,12 +90,15 @@ impl OpenCADStudio {
                         solids.push(BodySource { label, shape: Shape::Faces(faces), low, high });
                     }
                 }
-                _ => {
-                    if let Some(brep) = scene.models.solid_models.get(&handle) {
-                        let Some((low, high)) = crate::scene::model::solid_model::extent(brep) else { continue };
-                        solids.push(BodySource { label: crate::tr!("quick-profile", "body-solid"), shape: Shape::Solid(brep.clone()), low: DVec3::from(low), high: DVec3::from(high) });
-                    }
+                EntityType::Solid3D(solid) => {
+                    // A solid read from the file has no body in memory until
+                    // it is edited: its file record gives it, as drawing
+                    // views take it.
+                    let Some(brep) = scene.models.solid_models.get(&handle).cloned().or_else(|| crate::scene::convert::solid3d_tess::solid_record(solid)) else { continue };
+                    let Some((low, high)) = crate::scene::model::solid_model::extent(&brep) else { continue };
+                    solids.push(BodySource { label: crate::tr!("quick-profile", "body-solid"), shape: Shape::Solid(brep), low: DVec3::from(low), high: DVec3::from(high) });
                 }
+                _ => {}
             }
         }
         (ifcs, solids)

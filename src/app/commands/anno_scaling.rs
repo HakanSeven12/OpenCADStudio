@@ -406,6 +406,7 @@ impl OpenCADStudio {
         self.display_options.ole_hide = self.prefs.ole_hide;
         self.display_options.image_frame = self.prefs.image_frame;
         self.display_options.linetype_3d_pline = self.prefs.linetype_3d_pline;
+        self.display_options.default_lineweight = self.prefs.default_lineweight.clamp(0, 211);
         crate::scene::cache::block_cache::set_profile_display_options(self.display_options);
         for tab in &mut self.tabs {
             tab.scene.display_settings.display_options = self.display_options;

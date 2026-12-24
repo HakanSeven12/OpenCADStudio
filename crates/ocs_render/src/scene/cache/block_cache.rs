@@ -3163,12 +3163,29 @@ pub struct DisplayOptions {
     /// LINETYPE3DPLINE: 3D polylines draw their linetype; off, they stay
     /// continuous.
     pub linetype_3d_pline: bool,
+    /// LWDEFAULT: the width of the Default lineweight, in hundredths of a
+    /// millimetre.
+    pub default_lineweight: i16,
 }
 
 impl Default for DisplayOptions {
     fn default() -> Self {
-        Self { layer_lock: 50, xref: 70, refedit: 70, field_display: true, ole_hide: 0, image_frame: crate::scene::frame::DEFAULT_PROFILE_IMAGE_FRAME, linetype_3d_pline: false }
+        Self { layer_lock: 50, xref: 70, refedit: 70, field_display: true, ole_hide: 0, image_frame: crate::scene::frame::DEFAULT_PROFILE_IMAGE_FRAME, linetype_3d_pline: false, default_lineweight: DEFAULT_LINEWEIGHT }
     }
+}
+
+/// The Default lineweight, in hundredths of a millimetre, until LWDEFAULT sets
+/// another one.
+pub const DEFAULT_LINEWEIGHT: i16 = 25;
+
+/// LWDEFAULT as [`set_profile_display_options`] last set it. Lineweights are
+/// resolved far below the places that know the options, so it is read here.
+static PROFILE_DEFAULT_LINEWEIGHT: std::sync::atomic::AtomicI16 =
+    std::sync::atomic::AtomicI16::new(DEFAULT_LINEWEIGHT);
+
+/// The width the Default lineweight stands for, in millimetres.
+pub fn default_lineweight_mm() -> f32 {
+    f32::from(PROFILE_DEFAULT_LINEWEIGHT.load(std::sync::atomic::Ordering::Relaxed)) / 100.0
 }
 
 /// The profile's options, for a scene made where the application cannot
@@ -3178,6 +3195,10 @@ static PROFILE_DISPLAY_OPTIONS: std::sync::Mutex<Option<DisplayOptions>> = std::
 
 /// The application sets the profile's options here whenever they change.
 pub fn set_profile_display_options(options: DisplayOptions) {
+    PROFILE_DEFAULT_LINEWEIGHT.store(
+        options.default_lineweight,
+        std::sync::atomic::Ordering::Relaxed,
+    );
     if let Ok(mut profile) = PROFILE_DISPLAY_OPTIONS.lock() {
         *profile = Some(options);
     }

@@ -62,6 +62,20 @@ fn text_and_points_pass_through_unchanged() {
     assert_eq!(crate::app::sysvars::typed_value("PICKBOX", "3*3"), "9");
 }
 
+/// LWDEFAULT is a program setting and takes the standard lineweights only.
+#[test]
+fn lwdefault_takes_a_standard_lineweight() {
+    let mut app = millimetre_drawing();
+    // The setting is shared by the tests of this process, so it only goes
+    // back to its usual value here.
+    app.prefs.default_lineweight = 0;
+    let _ = app.dispatch_command("LWDEFAULT 24");
+    assert_eq!(app.prefs.default_lineweight, 0, "24 is no lineweight");
+    let _ = app.dispatch_command("LWDEFAULT 25");
+    assert_eq!(app.prefs.default_lineweight, 25);
+    assert_eq!(app.display_options.default_lineweight, 25);
+}
+
 #[test]
 fn a_variable_command_reads_with_its_kind() {
     let mut app = millimetre_drawing();

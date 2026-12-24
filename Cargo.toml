@@ -816,6 +816,10 @@ name = "block_text_draw_depth"
 path = "tests/block_text_draw_depth.rs"
 
 [[test]]
+name = "default_lineweight"
+path = "tests/default_lineweight.rs"
+
+[[test]]
 name = "dim_copy_check"
 path = "tests/dim_copy_check.rs"
 

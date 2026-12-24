@@ -76,6 +76,26 @@
                 <Verb Id='open' Command='!(loc.Open)' TargetFile='OpenCADStudioEXE' Argument='"%1"' />
               </Extension>
             </ProgId>
+
+            <ProgId
+              Id='OpenCADStudio.IFCCAD'
+              Description='!(loc.IfccadDrawing)'
+              Icon='OpenCADStudioEXE'
+              IconIndex='0'>
+              <Extension Id='ifccad' ContentType='application/vnd.ifccad'>
+                <Verb Id='open' Command='!(loc.Open)' TargetFile='OpenCADStudioEXE' Argument='"%1"' />
+              </Extension>
+            </ProgId>
+
+            <ProgId
+              Id='OpenCADStudio.IFCX'
+              Description='!(loc.IfcxDrawing)'
+              Icon='OpenCADStudioEXE'
+              IconIndex='0'>
+              <Extension Id='ifcx' ContentType='application/vnd.ifcx'>
+                <Verb Id='open' Command='!(loc.Open)' TargetFile='OpenCADStudioEXE' Argument='"%1"' />
+              </Extension>
+            </ProgId>
           </Component>
           <Component Id='DefaultPrograms' Guid='6f3e9b2a-1c4d-4f8a-9b7e-2d5a8c1f0e63' Win64='yes'>
             <RegistryValue
@@ -107,6 +127,18 @@
               Name='.dxf'
               Type='string'
               Value='' />
+            <RegistryValue
+              Root='HKLM'
+              Key='SOFTWARE\Classes\Applications\OpenCADStudio.exe\SupportedTypes'
+              Name='.ifccad'
+              Type='string'
+              Value='' />
+            <RegistryValue
+              Root='HKLM'
+              Key='SOFTWARE\Classes\Applications\OpenCADStudio.exe\SupportedTypes'
+              Name='.ifcx'
+              Type='string'
+              Value='' />
             <!-- Offer the ProgId (with its icon) in "Open with" instead of the bare exe. -->
             <RegistryValue
               Root='HKLM'
@@ -119,6 +151,18 @@
               Root='HKLM'
               Key='SOFTWARE\Classes\.dxf\OpenWithProgids'
               Name='OpenCADStudio.DXF'
+              Type='string'
+              Value='' />
+            <RegistryValue
+              Root='HKLM'
+              Key='SOFTWARE\Classes\.ifccad\OpenWithProgids'
+              Name='OpenCADStudio.IFCCAD'
+              Type='string'
+              Value='' />
+            <RegistryValue
+              Root='HKLM'
+              Key='SOFTWARE\Classes\.ifcx\OpenWithProgids'
+              Name='OpenCADStudio.IFCX'
               Type='string'
               Value='' />
             <RegistryValue
@@ -145,6 +189,18 @@
               Name='.dxf'
               Type='string'
               Value='OpenCADStudio.DXF' />
+            <RegistryValue
+              Root='HKLM'
+              Key='Software\Open CAD Studio\Capabilities\FileAssociations'
+              Name='.ifccad'
+              Type='string'
+              Value='OpenCADStudio.IFCCAD' />
+            <RegistryValue
+              Root='HKLM'
+              Key='Software\Open CAD Studio\Capabilities\FileAssociations'
+              Name='.ifcx'
+              Type='string'
+              Value='OpenCADStudio.IFCX' />
             <RegistryValue
               Root='HKLM'
               Key='Software\RegisteredApplications'

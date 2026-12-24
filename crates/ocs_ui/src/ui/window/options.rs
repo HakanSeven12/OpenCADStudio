@@ -587,7 +587,7 @@ pub fn view_window<'a>(
                         None => crate::tr!("options", "default-save-format-help"),
                     }),
                     Setting::new(
-                        crate::t!("Open .dwg and .dxf files with Open CAD Studio"),
+                        crate::t!("Open .ifccad, .ifcx, .dwg and .dxf files with Open CAD Studio"),
                         switch(file_assoc_enabled).on_toggle(|v0| Message::Options(OptionsMsg::FileAssocChanged(v0))),
                     )
                     .desc(crate::t!(

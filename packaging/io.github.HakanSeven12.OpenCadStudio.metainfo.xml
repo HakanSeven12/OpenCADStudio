@@ -145,5 +145,7 @@
   <provides>
     <mediatype>image/vnd.dwg</mediatype>
     <mediatype>image/vnd.dxf</mediatype>
+    <mediatype>application/vnd.ifccad</mediatype>
+    <mediatype>application/vnd.ifcx</mediatype>
   </provides>
 </component>

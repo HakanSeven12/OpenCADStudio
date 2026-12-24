@@ -123,7 +123,7 @@ The guide line of `MOVE` and `COPY` no longer jumps at survey coordinates, and t
 
 ## Save As and IFCCAD files
 
-Save As has separate lists for the format and its version. For IFCCAD it offers CBOR or JSON, with or without Zstd compression; a new file is compressed CBOR and an existing one keeps its own settings. All four open directly as `.ifccad`. What a conversion would lose is listed in the dialog before you choose the file, and saving the same file again only asks about new losses (#5149). `.ifcx` is a file type of its own in Save As and in the default save format: always plain JSON, the form other IFCX programs read. The extension you type decides, also in a file dialog that puts the extension of its list behind it. Every dialog that picks a drawing, `-INSERT`, `-WBLOCK`, `XOPEN` and the Files palette know `.ifccad` and `.ifcx` beside `.dwg` and `.dxf`.
+Save As has separate lists for the format and its version. For IFCCAD it offers CBOR or JSON, with or without Zstd compression; a new file is compressed CBOR and an existing one keeps its own settings. All four open directly as `.ifccad`. What a conversion would lose is listed in the dialog before you choose the file, and saving the same file again only asks about new losses (#5149). `.ifcx` is a file type of its own in Save As and in the default save format: always plain JSON, the form other IFCX programs read. The extension you type decides, also in a file dialog that puts the extension of its list behind it. Every dialog that picks a drawing, `-INSERT`, `-WBLOCK`, `XOPEN` and the Files palette know `.ifccad` and `.ifcx` beside `.dwg` and `.dxf`. The installers and "Set as default" cover `.ifccad` and `.ifcx` too.
 
 ## External References tree
 

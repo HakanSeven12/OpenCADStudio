@@ -5,10 +5,12 @@
   <String Id="Installer">Installer</String>
   <String Id="DwgDrawing">DWG Drawing</String>
   <String Id="DxfDrawing">DXF Drawing</String>
+  <String Id="IfccadDrawing">IFCCAD Drawing</String>
+  <String Id="IfcxDrawing">IFCX Drawing</String>
   <String Id="DesktopShortcut">Desktop shortcut</String>
   <String Id="DesktopShortcutDescription">Add a shortcut to Open CAD Studio on the desktop.</String>
   <String Id="DowngradeError">A newer version of [ProductName] is already installed. Setup will now exit.</String>
   <String Id="Open">Open</String>
   <String Id="Desktop">Desktop</String>
-  <String Id="ApplicationDescription">2D/3D CAD application for DWG and DXF drawings</String>
+  <String Id="ApplicationDescription">2D/3D CAD application for DWG, DXF and IFCX drawings</String>
 </WixLocalization>

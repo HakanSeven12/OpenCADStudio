@@ -35,10 +35,10 @@ use clap::Parser;
     long_about = None,
 )]
 pub struct Cli {
-    /// CAD files to open at startup (.dwg / .dxf). Also how the OS file
+    /// CAD files to open at startup (.dwg / .dxf / .ifccad / .ifcx). Also how the OS file
     /// association launches us when drawings are double-clicked — selecting
     /// several hands them all to one launch, so this takes a list.
-    #[arg(help = crate::t!("CAD files to open at startup (.dwg / .dxf).").into_owned(), long_help = None)]
+    #[arg(help = crate::t!("CAD files to open at startup (.dwg / .dxf / .ifccad / .ifcx).").into_owned(), long_help = None)]
     pub files: Vec<PathBuf>,
 
     /// Start with a new empty drawing, ignoring any file argument.

@@ -467,6 +467,27 @@ mod native_attachment_tests {
         std::fs::remove_dir_all(other_root).unwrap();
     }
 
+    /// A project folder copied from another computer keeps its references: the
+    /// stored full path is followed from the folder both paths name.
+    #[test]
+    fn a_reference_moved_with_its_host_is_found() {
+        let (_, root, _) = fixture("{0B5C2F7D-6B1E-4B52-9C61-1D3A8E7F2A10}");
+        let host = root.join("Site").join("Electrical");
+        let plans = root.join("Site").join("Architect");
+        std::fs::create_dir_all(&host).unwrap();
+        std::fs::create_dir_all(&plans).unwrap();
+        std::fs::write(plans.join("ground.dwg"), b"plan").unwrap();
+        assert_eq!(
+            resolve_path_in(r"Q:\Work\Site\Architect\Ground.dwg", &host, &[]),
+            Some(plans.join("ground.dwg"))
+        );
+        assert_eq!(
+            resolve_path_in(r"Q:\Work\Elsewhere\ground.dwg", &host, &[]),
+            None
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn native_xref_search_order_is_direct_host_structured_then_configured() {
         let (_, root, _) = fixture("{E5B4A9AF-CF20-4FC9-A30F-FFB20FD987E1}");
@@ -2280,6 +2301,15 @@ fn resolve_path_in(raw: &str, base_dir: &Path, search_dirs: &[PathBuf]) -> Optio
         .chain(search_dirs.iter().cloned())
         .map(|dir| dir.join(name))
         .find(|candidate| candidate.is_file())
+        .or_else(|| {
+            // Last, where the file lies if it moved together with the drawing.
+            if !crate::servers::allowed(raw) {
+                return None;
+            }
+            crate::paths::moved_with_drawing(raw, base_dir)
+                .into_iter()
+                .find_map(|candidate| find_ignoring_case(&candidate))
+        })
 }
 
 /// `path` with its `..` steps taken (never above the root), and the same

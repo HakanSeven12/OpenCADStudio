@@ -1926,6 +1926,52 @@ fn plot_per_page_writes_one_pdf_per_layout() {
 }
 
 #[test]
+fn plotting_every_layout_leaves_out_an_empty_model() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let state = app.automation_op(r#"{"protocol":1,"op":"state"}"#);
+    let doc = state["document_id"].as_u64().unwrap();
+    let layouts = app.tabs[app.active_tab].scene.layout_names();
+    let sheet = layouts.iter().find(|name| *name != "Model").unwrap().clone();
+    let shown = app.automation_op(&format!(
+        r#"{{"protocol":1,"op":"layout_activate","request_id":"sheet","document_id":{doc},"name":"{sheet}"}}"#
+    ));
+    assert_eq!(shown["ok"], true, "{shown}");
+    app.automation_op(r#"{"op":"run","cmd":"LINE 10,10 100,80"}"#);
+    let out = std::env::temp_dir().join(format!("ocs_all_{}.pdf", std::process::id()));
+    let op = out.to_string_lossy().replace('\\', "\\\\");
+    let mut plot = |id: &str, layout: &str, per_page: bool| {
+        app.automation_op(&format!(
+            r#"{{"protocol":1,"op":"plot","request_id":"{id}","document_id":{doc},"path":"{op}","layout":"{layout}","per_page":{per_page}}}"#
+        ))
+    };
+
+    let all = plot("all", "all", false);
+    assert_eq!(all["ok"], true, "{all}");
+    let plotted = all["result"]["layouts"].as_array().unwrap();
+    assert!(plotted.iter().any(|name| *name == sheet), "{all}");
+    assert!(plotted.iter().all(|name| *name != "Model"), "{all}");
+    assert_eq!(all["result"]["pages"], plotted.len(), "{all}");
+    let skipped = all["result"]["skipped"].as_array().unwrap();
+    assert!(skipped.iter().any(|name| *name == "Model"), "{all}");
+
+    // Files keep the name of the layout they hold.
+    let files = plot("files", "all", true);
+    assert_eq!(files["ok"], true, "{files}");
+    let files = files["result"]["files"].as_array().unwrap().clone();
+    assert_eq!(files.len(), plotted.len());
+    assert!(files.iter().any(|file| file["layout"] == sheet.as_str()));
+    for file in &files {
+        assert_ne!(file["layout"], "Model");
+        let _ = std::fs::remove_file(file["path"].as_str().unwrap());
+    }
+
+    // Asked for by name, the empty layout is still an error.
+    assert_eq!(plot("model", "Model", false)["ok"], false);
+    let _ = std::fs::remove_file(&out);
+}
+
+#[test]
 fn entities_create_supports_control_and_fit_point_splines() {
     let mut app = OpenCADStudio::new_for_test();
     app.automation_op(r#"{"op":"new"}"#);

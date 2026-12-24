@@ -647,7 +647,8 @@ impl OpenCADStudio {
         // too, as they do for the PLOT command.
         self.tabs[i].scene.finish_pending_meshes();
         let names = self.tabs[i].scene.layout_names();
-        let targets: Vec<String> = if let Some(raw_list) = req.get("layouts").filter(|v| !v.is_null())
+        let mut every_layout = false;
+        let mut targets: Vec<String> = if let Some(raw_list) = req.get("layouts").filter(|v| !v.is_null())
         {
             if req.get("layout").is_some_and(|v| !v.is_null()) {
                 return Err(failure(
@@ -681,7 +682,8 @@ impl OpenCADStudio {
             ordered
         } else {
             let requested = req["layout"].as_str().unwrap_or("Model").to_owned();
-            if requested.eq_ignore_ascii_case("all") {
+            every_layout = requested.eq_ignore_ascii_case("all");
+            if every_layout {
                 names
             } else {
                 vec![names
@@ -872,7 +874,8 @@ impl OpenCADStudio {
         // Otherwise `page.plot_style = None` would be undone at export time.
         let export_style = loaded_style.as_ref().filter(|_| request.apply_plot_styles);
 
-        let build = |app: &mut Self| -> Result<Vec<PdfPageInput>, String> {
+        let mut skipped: Vec<String> = Vec::new();
+        let mut build = |app: &mut Self| -> Result<Vec<PdfPageInput>, String> {
             let mut pages = Vec::with_capacity(targets.len());
             for name in &targets {
                 let is_model = name.eq_ignore_ascii_case("Model");
@@ -1030,7 +1033,15 @@ impl OpenCADStudio {
                     }
                     _ => None,
                 };
-                let page = page.ok_or_else(|| format!("Layout '{name}' plot area is empty."))?;
+                let Some(page) = page else {
+                    // Asked for every layout, one with nothing to plot (often
+                    // an unused Model) is left out instead of stopping the rest.
+                    if every_layout {
+                        skipped.push(name.clone());
+                        continue;
+                    }
+                    return Err(format!("Layout '{name}' plot area is empty."));
+                };
                 if !is_svg {
                     app.validate_geopdf_page(&page)?;
                 }
@@ -1055,6 +1066,10 @@ impl OpenCADStudio {
         *self.tabs[i].scene.view_state.camera.borrow_mut() = original_camera;
         self.tabs[i].scene.epochs.camera_generation = original_camera_generation;
         let pages = built.map_err(|e| failure("plot_failed", e))?;
+        if pages.is_empty() {
+            return Err(failure("plot_failed", "Every layout's plot area is empty."));
+        }
+        targets.retain(|name| !skipped.contains(name));
         if req["per_page"].as_bool().unwrap_or(false) {
             // One file per layout: <stem>-<Layout>.pdf/.svg beside the requested
             // path (sheet-by-sheet delivery).
@@ -1095,7 +1110,11 @@ impl OpenCADStudio {
                 result.map_err(|e| failure("plot_failed", e))?;
                 files.push(json!({"layout": name, "path": file}));
             }
-            self.set_control_result(json!({ "files": files, "pages": pages.len() }));
+            self.set_control_result(json!({
+                "files": files,
+                "pages": pages.len(),
+                "skipped": skipped,
+            }));
             return Ok(Task::none());
         }
         // Pages may drop the style when a stored page setup overwrites the
@@ -1119,6 +1138,7 @@ impl OpenCADStudio {
             "path": path,
             "pages": pages.len(),
             "layouts": targets,
+            "skipped": skipped,
             "page_sizes": pages
                 .iter()
                 .map(|page| json!([page.paper_w, page.paper_h]))

@@ -1,7 +1,6 @@
 use super::{ArrowKey, Message, OpenCADStudio, TextEntryMode};
 use crate::command::CadCommand;
 use crate::io::plot_style::PlotStyleTableExt as _;
-use crate::scene::VIEWCUBE_DRAW_PX;
 use crate::ui::command_line::CommandHistoryMsg;
 use crate::ui::command_line::CommandLineMsg;
 use crate::ui::font_picker::FontChoice;
@@ -161,8 +160,6 @@ fn perf_variant_name(msg: &Message) -> String {
     let _ = std::fmt::write(&mut prefix, format_args!("{msg:?}"));
     prefix.0
 }
-
-const VIEWCUBE_HIT_SIZE: f32 = VIEWCUBE_DRAW_PX;
 
 fn format_size(bytes: u64) -> String {
     const KB: f64 = 1024.0;

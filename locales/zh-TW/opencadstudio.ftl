@@ -4078,7 +4078,7 @@ modify =
     .no-open-end-to-blend-there-select-a-line-an-ar = 該處沒有開放端點可混成。請選取直線、弧或開放曲線。
     .select-a-line-an-arc-a-circle-a-curve-or-a-2d = 請選取直線、弧、圓、曲線或 2D 聚合線。
     .select-a-line-an-arc-a-circle-a-curve-or-a-polyline = 請選取直線、弧、圓、曲線或聚合線。
-    .a-full-circle-cannot-be-broken-at-one-point = A full circle or ellipse cannot be broken at one point.
+    .a-full-circle-cannot-be-broken-at-one-point = 無法在單一點切斷完整的圓或橢圓。
     .select-a-2d-polyline = 請選取 2D 聚合線。
     .chamfer-select-first-line-length-length-angle = CHAMFER  選取第一條線  [長度(Length)=__ocs_arg_length__ 角度(Angle)=__ocs_arg_angle__]:
     .chamfer-enter-chamfer-length-on-the-first-line = CHAMFER  輸入第一條線的倒角長度 <__ocs_arg_length__>:
@@ -12498,7 +12498,7 @@ civil-cmd =
     .pcclass-low-and-high-go-together-low-below-high = LOW= 與 HIGH= 須成對使用，且 LOW 低於 HIGH。
     .pcclass-select-one-point-cloud-and-the-closed-ou = 選取一個點雲以及要變更類別的點所屬封閉輪廓。
     .pcclass-hand-cloud-has-no-readable-points = 點雲 "__ocs_fmt_0__" 沒有可讀取的點。
-    .pcextract-no-point-cloud-with-points = There is no point cloud with points in this drawing.
+    .pcextract-no-point-cloud-with-points = 此圖面中沒有包含點的點雲。
     .pcclass-points-of-point-cloud-are-now-pointcloud = __ocs_fmt_0__: 點雲 "__ocs_fmt_2__" 的 __ocs_fmt_1__ 個點現已設為 __ocs_fmt_3__。POINTCLOUDCLASSIFY UNDO 可還原。
     .pcclass-no-change-by-hand-to-take-back = __ocs_fmt_0__: 沒有可還原的手動變更。
     .pcclass-the-classes-changed-since-nothing-taken = __ocs_fmt_0__: 此後類別已變更；未還原任何內容。
@@ -15060,7 +15060,7 @@ ui-text =
     .the-result-is-not-a-valid-solid = 結果不是有效的實體。
     .there-is-no-room-for-the-result-use-a-smaller-va = 沒有足夠空間容納結果: 請使用較小的值。
     .the-walls-of-the-result-would-touch-use-a-smalle = 結果的壁面會互相接觸: 請使用較小的值。
-    .the-faces-beside-this-edge-already-meet-smoothly = The faces beside this edge already meet smoothly: there is nothing to round or bevel.
+    .the-faces-beside-this-edge-already-meet-smoothly = 此邊緣旁的面已平順銜接，沒有可圓角或倒角的內容。
     .not-supported = 不支援: __ocs_fmt_0__
     .mtext-a-field-can-be-inserted-only-into-existing = MTEXT: 欄位只能插入至現有文字中。
     .mtext-this-field-s-value-cannot-be-placed-in-the = MTEXT: 此欄位的值無法放入文字中。

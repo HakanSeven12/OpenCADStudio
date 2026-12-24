@@ -322,6 +322,7 @@ fn emit_page_content(
     let content = &page.content;
     let (ox, oy) = (page.offset_x, page.offset_y);
     let options = page.options;
+    let window = page.drawn_window();
 
     let (first_wires, second_wires) = content
         .wires
@@ -445,7 +446,7 @@ fn emit_page_content(
                     }
                 }
                 DrawItem::Wire(wire) => {
-                    emit_wire(&mut rendered, &wire.wire, ox, oy, plot_style, options, map)
+                    emit_wire(&mut rendered, &wire.wire, ox, oy, plot_style, options, map, window)
                 }
                 DrawItem::Image(image) => emit_image(&mut rendered, image, ox, oy, options, map)?,
             };
@@ -528,6 +529,7 @@ fn emit_wire(
     plot_style: Option<&PlotStyleTable>,
     options: PlotOptions,
     map: &PageMap,
+    window: Option<[f64; 4]>,
 ) {
     let [mut r, mut g, mut b, a] = wire.color;
     if a < 0.01 {
@@ -632,7 +634,7 @@ fn emit_wire(
     // Each dash is a path of its own: `stroke-dasharray` would lay the pattern
     // out from the start of the path, not as the screen does.
     let dot = linetype_dot_mm(band || cap == "butt", pen_mm as f32);
-    if let Some(dashes) = crate::output::plot::dash_runs(wire, view_h, s as f32, dot) {
+    if let Some(dashes) = crate::output::plot::dash_runs(wire, view_h, s as f32, dot, window) {
         let mut d = String::new();
         for run in dashes {
             for (index, p) in run.into_iter().enumerate() {
@@ -1691,7 +1693,7 @@ mod tests {
                 rotation_deg: 0,
             };
             let mut out = String::new();
-            emit_wire(&mut out, &wire, 0.0, 0.0, None, PlotOptions::default(), &map);
+            emit_wire(&mut out, &wire, 0.0, 0.0, None, PlotOptions::default(), &map, None);
             out
         };
         // One closed path with mitred corners and square ends.
@@ -2124,6 +2126,34 @@ mod tests {
             ),
             "{svg}"
         );
+    }
+
+    /// A line of a million units through the sheet, dashed 20 with gaps of 5.
+    #[test]
+    fn only_the_part_of_a_long_line_on_the_sheet_is_cut_into_dashes() {
+        let mut wire = WireModel::solid(
+            "L1".to_string(),
+            vec![[-1_000_000.0, 100.0, 0.0], [1_000_000.0, 100.0, 0.0]],
+            [1.0, 0.0, 0.0, 1.0],
+            false,
+        );
+        wire.set_dash_pattern(25.0, [20.0, -5.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+        let content = crate::output::plot::PlotContent {
+            wires: std::sync::Arc::new(vec![PlotWire {
+                wire,
+                draw_depth: 0.5,
+            }]),
+            ..Default::default()
+        };
+        let svg = build_svg(&page_with(content, 210.0, 297.0), None).expect("builds");
+        let path = svg
+            .lines()
+            .find(|line| line.contains("stroke=\"#ff0000\""))
+            .expect("the line");
+        // The sheet is 210 wide, with a margin on each side.
+        let dashes = path.matches("M ").count();
+        assert!((9..=13).contains(&dashes), "{dashes} dashes: {path}");
+        assert_eq!(path.matches(" L ").count(), dashes, "{path}");
     }
 
     #[test]

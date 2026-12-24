@@ -1530,6 +1530,15 @@ fn copied_drawing(path: &Path) -> Option<&Path> {
     Some(Path::new(drawing)).filter(|drawing| drawing.extension().is_some())
 }
 
+/// Whether `path` is the recovery copy of a drawing that was never saved, such
+/// as `OpenCADStudio_Drawing1_1a2b_3.ocs-recovered.sv$`.
+pub fn is_unsaved_drawings_copy(path: &Path) -> bool {
+    copied_drawing(path).is_none()
+        && path.file_name().and_then(|name| name.to_str()).is_some_and(|name| {
+            name.starts_with("OpenCADStudio_") && name.ends_with(".sv$")
+        })
+}
+
 pub fn source_is_dxf(path: Option<&Path>, document: &Document) -> bool {
     if let Some(drawing) = path.and_then(copied_drawing) {
         return source_is_dxf(Some(drawing), document);

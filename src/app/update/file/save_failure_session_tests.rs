@@ -493,6 +493,29 @@ fn app_with_untitled_drawing(scratch: &Scratch) -> OpenCADStudio {
     app
 }
 
+#[test]
+fn a_recovered_drawing_without_a_file_is_offered_the_default_format() {
+    let scratch = Scratch::new("recovered-unsaved");
+    let mut app = app_with_untitled_drawing(&scratch);
+    let copy = app.autosave_target(app.active_tab);
+    let autosaved = autosave(&mut app);
+    assert!(autosaved.result.is_ok(), "{:?}", autosaved.result);
+    let name = copy.file_name().unwrap().to_string_lossy().replace(".sv$", ".ocs-recovered.sv$");
+    let kept = copy.with_file_name(name);
+    std::fs::rename(&copy, &kept).unwrap();
+
+    let mut app = OpenCADStudio::new_for_test();
+    app.prefs.default_save_format = "IFCCAD".to_string();
+    app.prefs.default_save_format_chosen = true;
+    let task = app.update(Message::FileOpen(FileOpenMsg::OpenRecent(kept)));
+    app.drive_headless_task(task).unwrap();
+    let i = app.active_tab;
+    assert!(app.tabs[i].recovery_save_as_required);
+    let _ = app.open_save_dialog_window(i);
+    assert_eq!(app.save_dialog.save_dialog_format, app.new_drawing_format().0);
+    assert_eq!(crate::io::parse_save_format(&app.save_dialog.save_dialog_format).0, "ifccad");
+}
+
 /// The answer of the system save dialog: the save goes to `folder`, with
 /// the name and format that the app suggested.
 fn save_dialog_answer(app: &mut OpenCADStudio, folder: &Path) -> SaveOutcome {

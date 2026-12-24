@@ -2203,7 +2203,7 @@ impl OpenCADStudio {
             .and_then(ocs_save::IfccadSession::storage)
             .unwrap_or(ocs_save::NEW_IFCCAD_STORAGE);
         self.save_dialog.save_dialog_format = if self.tabs[tab_idx].recovery_save_as_required {
-            self.source_save_format(tab_idx)
+            self.recovered_save_format(tab_idx)
         } else if let Some(format) = self.current_file_format(tab_idx) {
             // A drawing that already has a file keeps that file's format;
             // the configured default is for new drawings (#2215).
@@ -2229,6 +2229,17 @@ impl OpenCADStudio {
         self.save_warnings.aec_drop_acknowledged = false;
         self.save_dialog.preview.confirmed = false;
         self.on_save_dialog_confirm()
+    }
+
+    /// The save format to offer for a recovered drawing: its own, or that of
+    /// new drawings when it never had a file.
+    pub(in crate::app) fn recovered_save_format(&self, tab_idx: usize) -> String {
+        match self.tabs[tab_idx].current_path.as_deref() {
+            Some(copy) if crate::io::is_unsaved_drawings_copy(copy) => {
+                self.new_drawing_format().0.to_string()
+            }
+            _ => self.source_save_format(tab_idx),
+        }
     }
 
     /// The save format the tab's drawing was read in, with its version. A

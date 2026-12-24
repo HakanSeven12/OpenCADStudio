@@ -48,7 +48,7 @@ impl OpenCADStudio {
         // re-targeting it. A new/unsaved drawing has no source format, so it
         // uses the application-wide default chosen in Options (#529).
         self.save_dialog.save_dialog_format = if self.tabs[tab_idx].current_path.is_some() {
-            self.source_save_format(tab_idx)
+            self.recovered_save_format(tab_idx)
         } else {
             self.new_drawing_format().0.to_string()
         };

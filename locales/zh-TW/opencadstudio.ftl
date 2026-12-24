@@ -12529,7 +12529,6 @@ civil-cmd =
     .pcclass-greatest-distance-of-a-roof-point-from-i = 屋頂點距其所屬平面的最大距離
     .pcclass-smallest-size-of-a-roof-plane = 屋頂平面最小尺寸
     .pcclass-fewest-points-of-a-roof-plane = 屋頂平面最少點數
-    .chgelev-why-smoothed = 屬於平滑化聚合線
     .chgelev-why-tilted = 位於傾斜平面上
     .chgelev-why-no-level = 無高程
     .secvol-the-interval-must-be-more-than-zero = 間距必須大於零。

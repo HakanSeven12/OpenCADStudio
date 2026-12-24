@@ -72,7 +72,7 @@ fn wires_at(document: &Document, handle: Handle, anno: f32, paper_space: bool) -
 fn strokes(wires: &[WireModel]) -> Vec<Vec<[f64; 2]>> {
     // Hairline strokes share a wire, a NaN point between each two.
     let mut out = Vec::new();
-    for wire in wires {
+    for wire in wires.iter().filter(|wire| wire.display_visible) {
         let mut stroke: Vec<[f64; 2]> = Vec::new();
         for (i, p) in wire.points.iter().enumerate() {
             if p[0].is_nan() {
@@ -1647,4 +1647,49 @@ fn complex_linetype_polyline_of_short_dense_runs_is_drawn_solid() {
     let got = wires_at(&document, handle, 0.001, false);
     assert!(got.len() <= 2, "{} wires", got.len());
     assert!(got.iter().all(|wire| wire.text_verts.is_empty()));
+}
+
+/// The path of the entity stays beside its dashes, hidden, so that snaps find
+/// the corners that fall in a gap, and a circle's centre (#5806). The dashes'
+/// own ends are no endpoints.
+#[test]
+fn snaps_find_the_path_under_a_complex_linetype() {
+    use crate::snap::{SnapType, Snapper};
+    let mut document = fence_document();
+    let corners = [(0.0, 0.0), (2.3, 0.0), (2.3, 3.1), (0.0, 3.1)];
+    let mut parcel = LwPolyline::new();
+    for (x, y) in corners {
+        parcel.add_vertex(LwVertex::new(Vector2::new(x, y)));
+    }
+    parcel.is_closed = true;
+    parcel.plinegen = true;
+    let parcel = add(&mut document, EntityType::LwPolyline(parcel));
+    let drawn = wires(&document, parcel);
+    let ends: Vec<[f64; 2]> = dash_ends(&drawn);
+    let in_a_gap = |x: f64, y: f64| !ends.iter().any(|p| dist(*p, [x, y]) < 1e-3);
+    assert!(corners.iter().any(|&(x, y)| in_a_gap(x, y)), "{ends:?}");
+
+    let mut found = Vec::new();
+    let mut snapper = Snapper::default();
+    snapper.snap_enabled = true;
+    snapper.enabled = [SnapType::Endpoint, SnapType::Midpoint, SnapType::Center].into_iter().collect();
+    snapper.for_each_discrete_feature(drawn.as_slice(), || drawn.iter(), &mut |at: glam::DVec3, kind, _| {
+        if kind == SnapType::Endpoint {
+            found.push([at.x, at.y]);
+        }
+    });
+    for (x, y) in corners {
+        assert!(found.iter().any(|p| dist(*p, [x, y]) < 1e-9), "no endpoint at {x},{y}: {found:?}");
+    }
+    let is_corner = |p: &[f64; 2]| corners.iter().any(|&(x, y)| dist(*p, [x, y]) < 1e-9);
+    assert!(found.iter().all(is_corner), "a dash's end is no endpoint: {found:?}");
+
+    let circle = add(&mut document, EntityType::Circle(Circle::from_center_radius(Vector3::new(7.0, 8.0, 0.0), 4.0)));
+    let drawn = wires(&document, circle);
+    let mut centres = 0;
+    snapper.for_each_discrete_feature(drawn.as_slice(), || drawn.iter(), &mut |at: glam::DVec3, kind, _| {
+        centres += usize::from(kind == SnapType::Center && dist([at.x, at.y], [7.0, 8.0]) < 1e-9);
+    });
+    assert_eq!(centres, 1);
+    assert!(drawn.iter().all(|wire| wire.display_visible || (wire.snap_only && !wire.plot_visible)));
 }

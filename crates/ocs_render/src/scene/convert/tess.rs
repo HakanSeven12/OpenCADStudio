@@ -2099,6 +2099,17 @@ fn tessellate_entity_inner(
                     let box_hint = first.aabb;
                     set_wire_aabb(first, box_hint);
                 }
+                // The dashes are drawn and picked. The entity's own path stays
+                // beside them as hidden reference geometry, as for a block's
+                // members, so that snaps find its corners, centres and what
+                // lies in a gap (#5806).
+                for mut path in bases {
+                    path.display_visible = false;
+                    path.plot_visible = false;
+                    path.snap_only = true;
+                    set_wire_aabb(&mut path, aabb);
+                    wires.push(path);
+                }
                 return wires;
             }
         }

@@ -446,6 +446,17 @@ pub fn font_char_glyph(
     })
 }
 
+/// The glyph position a character the drawing's code page has no place for
+/// stands for by its own number. AutoLISP programs for Persian SHX fonts put
+/// letter forms into a text by position, with `(chr 148)`: U+0080 to U+009F
+/// mean nothing else, and in an Arabic drawing neither do the accented Latin
+/// letters its code page leaves out (#5661).
+fn stored_byte(ch: char, code_page: &str) -> Option<u16> {
+    let n = u16::try_from(u32::from(ch)).ok()?;
+    let page = code_page.to_ascii_uppercase();
+    ((0x80..0xA0).contains(&n) || (0xA0..=0xFF).contains(&n) && page.ends_with("1256")).then_some(n)
+}
+
 fn char_glyph(
     path: &str,
     ch: char,
@@ -472,7 +483,7 @@ fn char_glyph(
     let mut buf = [0u8; 4];
     let (bytes, _, unmappable) = enc.encode(ch.encode_utf8(&mut buf));
     if unmappable || bytes.len() != 1 {
-        return None;
+        return font_glyph(path, stored_byte(ch, code_page)?);
     }
     font_glyph(path, u16::from(bytes[0]))
 }
@@ -1237,6 +1248,20 @@ pub mod tests {
             let actual = font_char_glyph(&path, ch, "ANSI_1252").expect("CP1252 glyph");
             assert!(Arc::ptr_eq(&expected, &actual), "{ch} shares this byte");
         }
+    }
+
+    /// Letter forms an AutoLISP program puts into a text by position draw at
+    /// that position, but no letter of another page does (#5661).
+    #[test]
+    fn a_character_without_a_place_in_the_code_page_is_its_own_position() {
+        let path = tmp("positions.shx", &synthetic_shapes(&[0x94, 0xC1, 0xD3]));
+        let drawn = |ch: char, page: &str| font_char_glyph(&path, ch, page).map(|g| Arc::as_ptr(&g));
+        let at = |code: u16| font_glyph(&path, code).map(|g| Arc::as_ptr(&g));
+        assert_eq!(drawn('\u{94}', "ANSI_1252"), at(0x94));
+        assert_eq!(drawn('\u{94}', "ANSI_1256"), at(0x94));
+        assert_eq!(drawn('Á', "ANSI_1256"), at(0xC1));
+        assert_eq!(drawn('س', "ANSI_1256"), at(0xD3));
+        assert_eq!(drawn('Á', "ANSI_1251"), None);
     }
 
     #[test]

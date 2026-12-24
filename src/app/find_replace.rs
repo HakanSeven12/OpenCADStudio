@@ -1270,16 +1270,9 @@ fn match_quads(
                 .into_iter()
                 .map(|b| (b.vis, b.local.map(f64::from)))
                 .collect();
-            let flip = if crate::entities::text_support::resolve_text_style(&m.style, doc)
-                .is_upside_down
-            {
-                std::f64::consts::PI
-            } else {
-                0.0
-            };
             to_quads(
                 [m.insertion_point.x, m.insertion_point.y],
-                m.rotation + flip,
+                m.rotation,
                 runs(&cells, &mtext_visible_text(&m.value)),
             )
         }

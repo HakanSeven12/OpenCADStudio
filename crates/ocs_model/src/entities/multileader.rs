@@ -6,7 +6,7 @@ use document::entities::{
 use ocs_geom::geom2d::Transform;
 
 use crate::entities::text_support::{
-    layout_mtext, resolve_text_style, MTextRenderOpts, MTextVAnchor, ResolvedTextStyle,
+    layout_mtext, resolve_mtext_style, MTextRenderOpts, MTextVAnchor, ResolvedTextStyle,
 };
 use crate::t;
 
@@ -242,7 +242,7 @@ pub fn to_render(ml: &MultiLeader, document: &document::Document) -> Option<Rend
                 ml.text_height as f32 * ml.scale_factor as f32
             };
             let td = ctx.text_direction;
-            let mut rot = if td.x.abs() > 1e-9 || td.y.abs() > 1e-9 {
+            let rot = if td.x.abs() > 1e-9 || td.y.abs() > 1e-9 {
                 (td.y as f32).atan2(td.x as f32)
             } else {
                 ctx.text_rotation as f32
@@ -258,10 +258,7 @@ pub fn to_render(ml: &MultiLeader, document: &document::Document) -> Option<Rend
                         .map(|s| s.name.clone())
                 })
                 .unwrap_or_else(|| "STANDARD".to_string());
-            let resolved = resolve_text_style(&style_name, document);
-            if resolved.is_upside_down {
-                rot += std::f32::consts::PI;
-            }
+            let resolved = resolve_mtext_style(&style_name, document);
             let h_anchor = attachment_column(ctx.text_attachment_point) as f32 * 0.5;
             let opts = MTextRenderOpts {
                 layer_color: None,

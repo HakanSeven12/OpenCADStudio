@@ -40,7 +40,37 @@ fn find_root_dict_handle(doc: &Document) -> Handle {
         .unwrap_or(Handle::NULL)
 }
 
-fn dxf_skips_entity(entity: &EntityType) -> bool {
+/// Toolset records a DXF of `doc` leaves out. The writer keeps the others:
+/// one with stored DXF groups as its class, one read from DWG as a proxy that
+/// carries its graphics and class body. It leaves out a record with neither,
+/// and one whose body refers to a record it leaves out. R12 has no proxy, so
+/// there every toolset record without DXF groups is left out.
+fn toolset_records_omitted(doc: &Document) -> HashSet<Handle> {
+    if doc.version == DxfVersion::AC1009 {
+        let entities = doc.entities().filter_map(|entity| match entity {
+            EntityType::Extended(ext) => ext
+                .data
+                .toolset_record()
+                .filter(|(_, data)| data.raw_dxf_codes.as_ref().is_none_or(|codes| codes.is_empty()))
+                .map(|_| ext.common.handle),
+            _ => None,
+        });
+        let objects = doc.objects.iter().filter_map(|(handle, object)| {
+            object
+                .toolset_record()
+                .filter(|(_, data)| data.raw_dxf_codes.as_ref().is_none_or(|codes| codes.is_empty()))
+                .map(|_| *handle)
+        });
+        return entities.chain(objects).collect();
+    }
+    document::DxfWriter::new(doc)
+        .omitted_architecture_records()
+        .into_iter()
+        .map(|omission| omission.handle)
+        .collect()
+}
+
+fn dxf_skips_entity(entity: &EntityType, toolset_omitted: &HashSet<Handle>) -> bool {
     match entity {
         EntityType::Unknown(u) => {
             u.raw_dxf_codes
@@ -53,22 +83,14 @@ fn dxf_skips_entity(entity: &EntityType) -> bool {
                     .unwrap_or_default()
                     .is_empty()
         }
-        EntityType::Extended(ext) => ext.data.toolset_record().is_some_and(|(_, arch)| {
-            arch.raw_dxf_codes
-                .as_ref()
-                .is_none_or(|codes| codes.is_empty() || arch.dxf_name.is_empty())
-                && ext
-                    .common
-                    .graphic_data
-                    .as_deref()
-                    .unwrap_or_default()
-                    .is_empty()
-        }),
+        EntityType::Extended(ext) => {
+            ext.data.toolset_record().is_some() && toolset_omitted.contains(&ext.common.handle)
+        }
         _ => false,
     }
 }
 
-fn dxf_skips_object(object: &ObjectType, doc: &Document) -> bool {
+fn dxf_skips_object(object: &ObjectType, doc: &Document, toolset_omitted: &HashSet<Handle>) -> bool {
     match object {
         ObjectType::Unknown {
             type_name,
@@ -85,11 +107,9 @@ fn dxf_skips_object(object: &ObjectType, doc: &Document) -> bool {
             doc.get_entity(reactor.image_handle).is_none()
                 && !doc.objects.contains_key(&reactor.image_handle)
         }
-        other => other.toolset_record().is_some_and(|(_, arch)| {
-            arch.raw_dxf_codes
-                .as_ref()
-                .is_none_or(|codes| codes.is_empty() || arch.dxf_name.is_empty())
-        }),
+        other => other
+            .toolset_record()
+            .is_some_and(|(_, arch)| toolset_omitted.contains(&arch.handle)),
     }
 }
 
@@ -99,19 +119,22 @@ pub fn records_lost_in_dxf(doc: &Document) -> Vec<&str> {
     fn lost<'a, T>(name: &'a str, codes: &Option<Vec<T>>) -> Option<&'a str> {
         codes.as_ref().is_none_or(|codes| codes.is_empty()).then_some(name)
     }
+    let toolset_omitted = toolset_records_omitted(doc);
     let entities = doc.entities().filter_map(|entity| match entity {
         EntityType::Unknown(entity) => lost(&entity.dxf_name, &entity.raw_dxf_codes),
         EntityType::Extended(entity) => entity
             .data
             .toolset_record()
-            .and_then(|(_, arch)| lost(&arch.dxf_name, &arch.raw_dxf_codes)),
+            .filter(|_| toolset_omitted.contains(&entity.common.handle))
+            .map(|(_, arch)| arch.dxf_name.as_str()),
         _ => None,
     });
-    let objects = doc.objects.values().filter_map(|object| match object {
+    let objects = doc.objects.iter().filter_map(|(handle, object)| match object {
         ObjectType::Unknown { type_name, raw_dxf_codes, .. } => lost(type_name, raw_dxf_codes),
         other => other
             .toolset_record()
-            .and_then(|(_, arch)| lost(&arch.dxf_name, &arch.raw_dxf_codes)),
+            .filter(|_| toolset_omitted.contains(handle))
+            .map(|(_, arch)| arch.dxf_name.as_str()),
     });
     entities.chain(objects).collect()
 }
@@ -210,6 +233,11 @@ fn collect_omitted_handles(
     dwg: Option<DxfVersion>,
 ) -> (HashSet<Handle>, HashSet<Handle>) {
     let root_dict_handle = find_root_dict_handle(doc);
+    let toolset_omitted = if dwg.is_none() {
+        toolset_records_omitted(doc)
+    } else {
+        HashSet::new()
+    };
     let mut non_xref_block_handles = HashSet::new();
     let mut emitted_entity_handles = HashSet::new();
     let mut loft_handles = HashSet::new();
@@ -231,7 +259,7 @@ fn collect_omitted_handles(
             };
             let skipped = match dwg {
                 Some(version) => dwg_skips_entity(entity, version),
-                None => dxf_skips_entity(entity),
+                None => dxf_skips_entity(entity, &toolset_omitted),
             };
             if skipped {
                 continue;
@@ -278,7 +306,7 @@ fn collect_omitted_handles(
     for (handle, obj) in &doc.objects {
         let skipped = match dwg {
             Some(version) => dwg_skips_object(obj, version),
-            None => dxf_skips_object(obj, doc),
+            None => dxf_skips_object(obj, doc, &toolset_omitted),
         };
         if *handle != root_dict_handle && skipped {
             omitted_handles.insert(*handle);
@@ -1027,7 +1055,7 @@ mod tests {
                 block: Handle::NULL,
             });
             assert!(
-                !dxf_skips_object(&ObjectType::DynamicBlock(object), &doc),
+                !dxf_skips_object(&ObjectType::DynamicBlock(object), &doc, &HashSet::new()),
                 "{dxf_name}"
             );
         }

@@ -78,7 +78,7 @@ clap = { version = "4", features = ["derive", "string"] }
 env_logger = "0.11"
 log = "0.4"
 svgtypes = "0.16"
-document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "1904c3a626bed024849a25185859a9848d5cbc4e", features = ["serde", "mline-pilot", "toolsets"] }
+document = { package = "opencaddocument", git = "https://github.com/HakanSeven12/opencaddocument.git", rev = "c45d000c4d4b8d753ecd2c72aa9cb36f38568b4b", features = ["serde", "mline-pilot", "toolsets"] }
 # 2D curve algebra, the B-rep model and the constraint solver (from
 # opencadkernel); the operations on solids are Solidcore's.
 ocs_geom = { path = "crates/ocs_geom" }
@@ -928,4 +928,4 @@ rfd_android = { path = "crates/rfd_android" }
 # (hakanaktt/acadrust codex/civil-grading-corner-roundtrip);
 # drop once the document pin includes it.
 [patch."https://github.com/hakanaktt/acadrust.git"]
-acadrust = { git = "https://github.com/ramox81/cadcodec.git", rev = "f3ff09463c5ede07d8625e65c4392e9eba08e28e" }
+acadrust = { git = "https://github.com/ramox81/cadcodec.git", rev = "b10e546f12a01a86eab7375b4716c0b13dffe285" }

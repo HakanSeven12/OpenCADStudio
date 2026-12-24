@@ -2302,7 +2302,12 @@ fn rebuild_record_surface(document: &mut Document, group: Handle) -> Result<Opti
     let Some(c3d::GradingGroupRecord::Group(g)) = a.grading_group() else { return Ok(None) };
     let (mut records, mut faces) = (Vec::new(), Vec::new());
     for h in g.references.iter().map(|h| Handle::new(*h)).filter(|h| document.get_entity(*h).and_then(tie::arch).is_some_and(|a| a.dxf_name == "AECC_GRADING")) {
-        match made_link(document, h).map(|r| r.1).filter(|l| work_out(document, l).is_ok()) {
+        // Worked out again only where that gives the daylight the record
+        // keeps (the application rebuilds the surface from the stored
+        // faces: a record's own daylight stands, however it came to be).
+        let stored = c3d::create::grade_to_distance_of(document, h).map(|g| g.daylight);
+        let same = |d: &[[f64; 3]]| stored.as_deref().is_none_or(|s| s.len() == d.len() && s.iter().zip(d).all(|(p, q)| p.iter().zip(q).all(|(a, b)| (a - b).abs() <= 1e-6)));
+        match made_link(document, h).map(|r| r.1).filter(|l| work_out(document, l).ok().is_some_and(|g| daylight_of(&g).is_some_and(|d| same(&d)))) {
             Some(link) => records.push(link),
             // Its faces as the record keeps them.
             None => match c3d::create::grading_face_rings(document, h) {

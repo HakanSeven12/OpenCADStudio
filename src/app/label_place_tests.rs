@@ -224,6 +224,19 @@ fn a_label_of_an_elevation_takes_a_block_in_its_plane() {
     assert!((context.block_content_normal - front).length() < 1e-9);
 }
 
+/// The editor opens along the text of a label, in its plane.
+#[test]
+fn the_editor_opens_in_the_plane_of_a_label() {
+    let turns = ["UCS Z -90", "UCS X 90"];
+    let (mut app, handle) = an_elevation(&turns, DVec3::new(0.0, -10.0, 10.0));
+    app.open_mtext_editor(DVec3::ZERO, Some(handle), "NOTE", 2.5, None);
+    let editor = app.mtext_editor.as_ref().expect("an editor");
+    let (sin, cos) = editor.rotation_input_value().expect("an angle").sin_cos();
+    let [x, y] = editor.axes;
+    assert!((x * cos + y * sin).distance(DVec3::NEG_Y) < 1e-6, "{x} {y}");
+    assert!((y * cos - x * sin).distance(DVec3::Z) < 1e-6, "{x} {y}");
+}
+
 /// One made in an elevation stands there, and every edit leaves it there.
 #[test]
 fn a_label_of_an_elevation_is_edited_in_its_plane() {

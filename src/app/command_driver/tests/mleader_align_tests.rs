@@ -49,7 +49,8 @@ fn stand(app: &mut OpenCADStudio, handle: Handle) {
 fn direction(ml: &MultiLeader) -> DVec2 {
     let root = &ml.context.leader_roots[0];
     let start = *root.lines[0].points.last().expect("a vertex");
-    (DVec2::from(leader_end(ml, root, 1.0)) - DVec2::new(start.x, start.y)).normalize()
+    let step = leader_end(ml, root, 1.0) - start;
+    DVec2::new(step.x, step.y).normalize()
 }
 
 fn new_app() -> OpenCADStudio {

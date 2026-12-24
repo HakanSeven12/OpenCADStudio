@@ -258,6 +258,32 @@ fn label_with_a_block() -> (Document, MultiLeader) {
     (document, ml)
 }
 
+/// A block whose normal is not that of its leaders, as this program left it in a
+/// turned UCS, explodes as it is drawn.
+#[test]
+fn a_label_whose_block_lies_otherwise_explodes_as_it_is_drawn() {
+    let (document, ml) = label_with_a_block();
+    let elevation = WorkingPlane::new(DVec3::ZERO, DVec3::X, DVec3::Z);
+    let mut ml = placed(&ml, elevation);
+    ml.context.block_content_normal = Vector3::new(0.0, 0.0, 1.0);
+    let arrowhead: Vec<DVec3> = drawn_in(&document, &ml)
+        .iter()
+        .flat_map(|wire| {
+            wire.fill_tris
+                .iter()
+                .map(|p| DVec3::from_array(p.map(f64::from)))
+        })
+        .collect();
+    let pieces = explode_entity(&EntityType::MultiLeader(Box::new(ml)), &document);
+    let solids = pieces.iter().filter(|p| matches!(p, EntityType::Solid(_)));
+    let corners: Vec<DVec3> = solids.flat_map(places).collect();
+    assert!(!corners.is_empty());
+    for at in corners {
+        let near = arrowhead.iter().any(|drawn| drawn.distance(at) < 1e-3);
+        assert!(near, "{at} is not in {arrowhead:?}");
+    }
+}
+
 /// So is one that holds a block.
 #[test]
 fn the_block_of_a_label_is_drawn_in_its_plane() {

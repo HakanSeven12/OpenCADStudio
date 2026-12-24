@@ -8,6 +8,7 @@ use document::EntityType;
 use glam::{DVec3, Mat4, Vec3};
 
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind, WorkingPlane};
+use crate::entities::multileader_plane::dvec;
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
 use crate::t;
@@ -366,10 +367,14 @@ impl MLeaderCommand {
             ml.text_height = source.height / scale;
             ml.context.text_height = source.height;
             ml.context.text_width = crate::entities::mtext::defined_width(source);
-            ml.context.text_rotation = source.rotation;
-            ml.context.text_direction = source
+            // It reads on as the paragraph does in the drawing.
+            let stored = source
                 .dwg_x_direction
                 .unwrap_or_else(|| Vector3::new(source.rotation.cos(), source.rotation.sin(), 0.0));
+            let reading = self.plane.vector_to_local(dvec(stored)).with_z(0.0);
+            let reading = reading.normalize_or(DVec3::X);
+            ml.context.text_rotation = reading.y.atan2(reading.x);
+            ml.context.text_direction = v3(reading);
             ml.context.line_spacing_factor = source.line_spacing_factor;
             ml.context.line_spacing_style = source.line_spacing_style;
             ml.text_color = source.common.color;

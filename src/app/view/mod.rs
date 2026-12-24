@@ -4101,8 +4101,10 @@ bg={bg_ms:.1}ms n={view_count}"
                     };
                     let frame = (|| {
                         let origin = project(ed.pos)?;
-                        let mut x = project(ed.pos + glam::DVec3::X)? - origin;
-                        let mut y = project(ed.pos + glam::DVec3::Y)? - origin;
+                        let [mut x, mut y] = [
+                            project(ed.pos + ed.axes[0])? - origin,
+                            project(ed.pos + ed.axes[1])? - origin,
+                        ];
                         if (x.x * y.y - x.y * y.x).abs() < 1e-8 {
                             return None;
                         }

@@ -4,7 +4,10 @@ use document::EntityType;
 use glam::DVec3;
 use ocs_geom::space::{HelixCurve, HelixDirection, Vec3};
 
-use crate::command::{CadCommand, CmdOption, CmdResult, DynField, WorkingPlane};
+use crate::command::{
+    CadCommand, CmdOption, CmdResult, DynAnchor, DynField, DynFieldSpec, DynGuide, DynRole,
+    DynSpec, WorkingPlane,
+};
 use crate::modules::draw::defaults;
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
@@ -544,6 +547,27 @@ impl crate::command::DynamicInput for HelixCommand {
             | Step::TurnHeight => DynField::Distance,
             Step::Turns | Step::Twist => DynField::Scalar,
         }
+    }
+
+    /// The radii and the height are measured from the centre, not from the point that gave the
+    /// value before.
+    fn dyn_spec(&self) -> Option<DynSpec> {
+        let role = match self.step {
+            Step::BaseRadius | Step::TopRadius => DynRole::Radius,
+            Step::BaseDiameter | Step::TopDiameter | Step::Final => DynRole::Distance,
+            _ => return None,
+        };
+        Some(DynSpec {
+            anchor: DynAnchor::Point(self.center),
+            fields: vec![DynFieldSpec::new(role)],
+            guide: DynGuide::Radius,
+            ref_point: None,
+        })
+    }
+
+    /// A typed radius or height is the value itself, wherever the cursor is.
+    fn dyn_commit_as_text(&self) -> bool {
+        matches!(self.step, Step::BaseRadius | Step::TopRadius | Step::Final)
     }
 }
 

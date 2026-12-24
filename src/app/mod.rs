@@ -171,6 +171,8 @@ pub(crate) use mtext_editor::prefs as mtext_prefs;
 #[cfg(test)]
 mod import_command_tests;
 #[cfg(test)]
+mod helix_typed_values_tests;
+#[cfg(test)]
 mod mtext_follows_style_tests;
 #[cfg(test)]
 mod mtext_import_tests;

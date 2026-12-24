@@ -3551,8 +3551,9 @@ pub(in crate::app) mod tests {
         assert!(app.dock_ui.dock_drag.is_none(), "a release ends the drag");
     }
 
-    /// LAYERS, and the ribbon's toggle, bring up a manager that is behind
-    /// the main window: the same window, still open.
+    /// LAYERS brings up a manager that is behind the main window: the same
+    /// window, still open. The toggle of the buttons closes it, as Properties'
+    /// does (#5770).
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn layers_raises_the_managers_window() {
@@ -3561,10 +3562,6 @@ pub(in crate::app) mod tests {
         focus(&mut app, main);
         let windows = app.windows.os_windows.len();
         assert_eq!(focus_targets(app.dispatch_command("LAYERS")), vec![manager]);
-        assert_eq!(
-            focus_targets(app.update_root(Message::Panels(PanelsMsg::ToggleLayers))),
-            vec![manager]
-        );
         assert!(app.panels_shown.show_layers);
         assert_eq!(app.windows.os_windows.len(), windows);
         // Automation has no use for the raise and must not fail on it.
@@ -3572,6 +3569,9 @@ pub(in crate::app) mod tests {
             app.automation_op(r#"{"op":"run","cmd":"LAYERS"}"#)["ok"],
             true
         );
+        let _ = app.update_root(Message::Panels(PanelsMsg::ToggleLayers));
+        assert!(!app.panels_shown.show_layers);
+        assert_eq!(app.windows.os_windows.len(), windows - 1);
     }
 
     /// No focus goes to an opener that has gone, nor away from where the

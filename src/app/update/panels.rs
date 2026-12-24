@@ -29,12 +29,6 @@ impl OpenCADStudio {
             }
             PanelsMsg::ToggleLayers => {
                 if self.panels_shown.show_layers {
-                    // In a window of its own it may be behind the main one,
-                    // the only place this can be pressed from: bring it up.
-                    if let Some(raise) = self.raise_pallet_window(crate::ui::dock::PanelId::Layers)
-                    {
-                        return raise;
-                    }
                     return self.on_dock(crate::ui::dock::DockMsg::Close(
                         crate::ui::dock::PanelId::Layers,
                     ));

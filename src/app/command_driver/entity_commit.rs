@@ -920,6 +920,24 @@ impl OpenCADStudio {
         (layer, settings)
     }
 
+    /// Add a hatch in the drawing's current colour, linetype and lineweight,
+    /// as any new object; `inherited` is the colour and transparency of the
+    /// hatch it was copied from.
+    fn add_new_hatch(
+        &mut self,
+        i: usize,
+        hatch: crate::scene::HatchModel,
+        layer: &str,
+        inherited: Option<(document::types::Color, document::types::Transparency)>,
+    ) -> document::Handle {
+        let mut entity = self.tabs[i].scene.hatch_entity(hatch, Some(layer), inherited);
+        self.apply_current_appearance(i, &mut entity);
+        if let Some((color, _)) = inherited {
+            crate::scene::view::dispatch::apply_named_color(&mut entity, color, None);
+        }
+        self.tabs[i].scene.add_entity(entity)
+    }
+
     /// What the Hatch panel sets on a new hatch entity once it exists:
     /// annotative, draw order, colour, transparency, background and a
     /// user-defined pattern. The GRADIENT command prints that its boundary
@@ -994,6 +1012,8 @@ impl OpenCADStudio {
         }
         if let Some(color) = &settings.color {
             hatch.common.color = *color;
+            hatch.common.color_name = None;
+            hatch.common.color_book_handle = None;
         }
         if let Some(percent) = settings.transparency {
             hatch.common.transparency =
@@ -1018,7 +1038,7 @@ impl OpenCADStudio {
         let label = self.history_label_from_active_cmd(i, "HATCH");
         let pending = self.begin_undo(i, label, 1, self.hatch_undo_delta_safe(i));
         let (layer, hatch_options) = self.hatch_commit_layer(i);
-        let new_handle = self.tabs[i].scene.add_hatch(hatch, Some(&layer), None);
+        let new_handle = self.add_new_hatch(i, hatch, &layer, None);
         self.apply_hatch_commit_options(i, new_handle, hatch_options.as_ref());
         if !new_handle.is_null() {
             self.tabs[i].scene.select_entity(new_handle, true);
@@ -1052,10 +1072,7 @@ impl OpenCADStudio {
         let label = self.history_label_from_active_cmd(i, "HATCH");
         let pending = self.begin_undo(i, label, 1, self.hatch_undo_delta_safe(i));
         let (layer, hatch_options) = self.hatch_commit_layer(i);
-        let new_handle =
-            self.tabs[i]
-                .scene
-                .add_hatch(hatch, Some(&layer), Some((color, transparency)));
+        let new_handle = self.add_new_hatch(i, hatch, &layer, Some((color, transparency)));
         self.apply_hatch_commit_options(i, new_handle, hatch_options.as_ref());
         if !new_handle.is_null() {
             self.tabs[i].scene.select_entity(new_handle, true);
@@ -1106,9 +1123,7 @@ impl OpenCADStudio {
         }
         hatch.boundary_sources = Some(std::sync::Arc::new(sources));
         let (layer, hatch_options) = self.hatch_commit_layer(i);
-        let new_handle = self.tabs[i]
-            .scene
-            .add_hatch(hatch, Some(&layer), entity_style);
+        let new_handle = self.add_new_hatch(i, hatch, &layer, entity_style);
         self.apply_hatch_commit_options(i, new_handle, hatch_options.as_ref());
         if !new_handle.is_null() {
             self.tabs[i].scene.select_entity(new_handle, true);
@@ -1141,9 +1156,7 @@ impl OpenCADStudio {
         let label = self.history_label_from_active_cmd(i, "HATCH");
         let pending = self.begin_undo(i, label, 1, self.hatch_undo_delta_safe(i));
         let (layer, hatch_options) = self.hatch_commit_layer(i);
-        let new_handle = self.tabs[i]
-            .scene
-            .add_hatch(hatch, Some(&layer), entity_style);
+        let new_handle = self.add_new_hatch(i, hatch, &layer, entity_style);
         self.apply_hatch_commit_options(i, new_handle, hatch_options.as_ref());
         self.tabs[i].dirty = true;
         if let Some(pd) = pending {
@@ -1172,9 +1185,7 @@ impl OpenCADStudio {
         let pending = self.begin_undo(i, label, hatches.len(), self.hatch_undo_delta_safe(i));
         let (layer, hatch_options) = self.hatch_commit_layer(i);
         for hatch in hatches {
-            let new_handle = self.tabs[i]
-                .scene
-                .add_hatch(hatch, Some(&layer), entity_style);
+            let new_handle = self.add_new_hatch(i, hatch, &layer, entity_style);
             self.apply_hatch_commit_options(i, new_handle, hatch_options.as_ref());
             if !new_handle.is_null() {
                 self.tabs[i].scene.select_entity(new_handle, true);
@@ -1591,6 +1602,63 @@ impl OpenCADStudio {
         if let Some(p) = prompt {
             self.command_line.push_info(&p);
         }
+    }
+}
+
+#[cfg(test)]
+mod hatch_current_appearance_tests {
+    use crate::app::OpenCADStudio;
+    use crate::command::StepInput;
+    use document::types::Color;
+
+    fn app() -> OpenCADStudio {
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        for line in ["CIRCLE 0,0 5", "CIRCLE 20,0 5", "COLOR 1", "CELWEIGHT 50"] {
+            let _ = app.run_command_line(line);
+        }
+        app
+    }
+
+    fn last_hatch(app: &OpenCADStudio) -> document::entities::EntityCommon {
+        let document = &app.tabs[app.active_tab].scene.session.document;
+        document
+            .entities()
+            .filter(|entity| matches!(entity, document::EntityType::Hatch(_)))
+            .max_by_key(|entity| entity.common().handle.value())
+            .expect("a hatch")
+            .common()
+            .clone()
+    }
+
+    /// A hatch came out in the colour and lineweight of its layer, whatever
+    /// the current ones were.
+    #[test]
+    fn a_new_hatch_takes_the_current_colour_and_lineweight() {
+        let mut app = app();
+        let _ = app.run_command_line("-HATCH P S 1,1");
+        let _ = app.feed_command(StepInput::Enter);
+        let hatch = last_hatch(&app);
+        assert_eq!(hatch.color, Color::Index(1));
+        assert_eq!(hatch.line_weight.value(), 50);
+    }
+
+    /// A colour set on the Hatch panel goes before the current one.
+    #[test]
+    fn the_panel_colour_goes_before_the_current_one() {
+        let mut app = app();
+        let i = app.active_tab;
+        let _ = app.dispatch_command("HATCH");
+        let command = app.tabs[i].active_cmd.as_mut().expect("HATCH runs");
+        let mut settings =
+            command.hatch_panel().and_then(|c| c.hatch_settings()).expect("panel settings");
+        settings.color = Some(Color::Index(3));
+        command.hatch_panel_mut().map(|c| c.set_hatch_settings(settings));
+        let _ = app.feed_command(StepInput::Point(glam::DVec3::new(21.0, 1.0, 0.0)));
+        if app.tabs[i].active_cmd.is_some() {
+            let _ = app.feed_command(StepInput::Enter);
+        }
+        assert_eq!(last_hatch(&app).color, Color::Index(3));
     }
 }
 

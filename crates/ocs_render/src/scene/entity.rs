@@ -4214,6 +4214,17 @@ impl Scene {
         layer: Option<&str>,
         entity_style: Option<(document::types::Color, document::types::Transparency)>,
     ) -> Handle {
+        let entity = self.hatch_entity(model, layer, entity_style);
+        self.add_entity(entity)
+    }
+
+    /// The hatch entity that draws `model`, not yet in the drawing.
+    pub fn hatch_entity(
+        &self,
+        model: HatchModel,
+        layer: Option<&str>,
+        entity_style: Option<(document::types::Color, document::types::Transparency)>,
+    ) -> EntityType {
         let mut dxf = DxfHatch::new();
         dxf.style = model.style;
         if let Some(plane) = model.fill_plane {
@@ -4430,7 +4441,7 @@ impl Scene {
             entity.common_mut().transparency = self.session.document.current_entity_transparency();
         }
 
-        self.add_entity(entity)
+        entity
     }
 
     pub fn clear(&mut self) {

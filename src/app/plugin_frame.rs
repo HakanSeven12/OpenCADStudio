@@ -11,8 +11,10 @@
 //! of a plugin's own `CommandStep::Dispatch` script. A script waits for a frame
 //! only before a line that starts a plugin command; other lines keep running
 //! back to back. Without a window (batch runs, tests) nothing waits, and a
-//! window that draws no frame (minimized, occluded) holds a command for at
-//! most `FRAME_TIMEOUT`.
+//! window that draws no frame (minimized, occluded) holds one command for at
+//! most `FRAME_TIMEOUT` and the next ones not at all, until it draws again.
+//! The one has to wait: no event says that a window is hidden (Wayland tells
+//! a window nothing when it is minimized), only the frame that stays away.
 
 use std::collections::VecDeque;
 
@@ -118,10 +120,22 @@ impl OpenCADStudio {
             resumes: vec![resume()],
             drawn: Some(sender),
         });
+        if self.plugins.plugin_frame_stalled {
+            self.on_plugin_frame_drawn();
+        }
         Some(Task::perform(receiver, |_| Message::Plugin(PluginMsg::FrameResume)))
     }
 
-    /// A frame was drawn (or the timeout passed): let the waiting command run.
+    /// No frame came in time: let the waiting command run, and the next ones
+    /// not wait until the window draws again.
+    pub(super) fn on_plugin_frame_timeout(&mut self) {
+        if self.plugins.plugin_frame.as_ref().is_some_and(|f| f.drawn.is_some()) {
+            self.plugins.plugin_frame_stalled = true;
+            self.on_plugin_frame_drawn();
+        }
+    }
+
+    /// A frame was drawn, or none will come: let the waiting command run.
     pub(super) fn on_plugin_frame_drawn(&mut self) {
         if let Some(sender) = self.plugins.plugin_frame.as_mut().and_then(|f| f.drawn.take()) {
             let _ = sender.send(());
@@ -321,6 +335,37 @@ mod tests {
         let _ = app.resume_plugin_frame();
         assert!(app.plugins.plugin_frame.is_none(), "it ran and did not wait again");
         assert!(!app.plugins.plugin_frame_drawn);
+        clear();
+    }
+
+    #[test]
+    fn a_window_that_draws_nothing_holds_only_the_first_command() {
+        let mut app = with_window(&["EX_RUN"]);
+        let waits = |app: &OpenCADStudio| {
+            app.plugins.plugin_frame.as_ref().expect("the command is held").drawn.is_some()
+        };
+        let _ = app.dispatch_command("EX_RUN");
+        assert!(waits(&app));
+        let _ = app.update(Message::Plugin(PluginMsg::FrameTimeout));
+        assert!(!waits(&app), "the timeout lets it run");
+        let _ = app.update(Message::Plugin(PluginMsg::FrameResume));
+
+        let _ = app.dispatch_command("EX_RUN");
+        assert!(!waits(&app), "nothing is drawn: it runs at once, the same way");
+        let _ = app.update(Message::Plugin(PluginMsg::FrameResume));
+        assert!(app.plugins.plugin_frame.is_none());
+
+        let _ = app.update(Message::Plugin(PluginMsg::FrameDrawn));
+        let _ = app.dispatch_command("EX_RUN");
+        assert!(waits(&app), "the window draws again: a command waits for its frame");
+
+        // Restored while the command waits; the timeout then comes too late.
+        let _ = app.update(Message::Plugin(PluginMsg::FrameDrawn));
+        let _ = app.update(Message::Plugin(PluginMsg::FrameTimeout));
+        let _ = app.update(Message::Plugin(PluginMsg::FrameResume));
+        let _ = app.update(Message::Plugin(PluginMsg::FrameTimeout));
+        let _ = app.dispatch_command("EX_RUN");
+        assert!(waits(&app), "a late timeout says nothing about the window");
         clear();
     }
 

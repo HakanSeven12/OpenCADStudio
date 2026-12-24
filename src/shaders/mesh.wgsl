@@ -146,6 +146,8 @@ struct EdgeVertexIn {
 struct EdgeVertexOut {
     @invariant @builtin(position) clip_pos: vec4<f32>,
     @location(0) color: vec4<f32>,
+    // Pixels between one edge of the mesh and the next, at this distance.
+    @location(1) spacing_px: f32,
 };
 
 fn relative_position(
@@ -266,6 +268,9 @@ fn vs_edge(
     let rel = relative_position(v.position, v.position_low, instance);
     out.clip_pos = beneath_if_backdrop(u.view_rot * vec4<f32>(rel, 1.0), instance);
     out.color = v.color;
+    let across = vec3<f32>(u.view_rot[0][0], u.view_rot[1][0], u.view_rot[2][0]);
+    let pixels_per_unit = length(across) * u.viewport_size.x * 0.5 / max(out.clip_pos.w, 1e-6);
+    out.spacing_px = min(v.color.a, 1e12) * length(instance.model_row_0.xyz) * pixels_per_unit;
     return out;
 }
 
@@ -667,10 +672,15 @@ fn fs_edge(in: EdgeVertexOut) -> @location(0) vec4<f32> {
 }
 
 // Edge fragment for filled render modes: force black so edges frame the shaded
-// fill regardless of the solid's colour.
+// fill regardless of the solid's colour. Edges closer together than a few
+// pixels would leave nothing of that fill, so there they step back.
 @fragment
-fn fs_edge_black(_in: EdgeVertexOut) -> @location(0) vec4<f32> {
-    return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+fn fs_edge_black(in: EdgeVertexOut) -> @location(0) vec4<f32> {
+    let alpha = smoothstep(2.0, 12.0, in.spacing_px);
+    if (alpha <= 0.0) {
+        discard;
+    }
+    return vec4<f32>(0.0, 0.0, 0.0, alpha);
 }
 
 // HiddenLine's occluded edges: dashes of 6 px with 4 px gaps along the line.

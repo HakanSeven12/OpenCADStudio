@@ -132,8 +132,36 @@ impl MeshPlainVertex {
 #[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct MeshEdgeVertex {
     pub position: [f32; 3],
+    /// Edges are opaque, so the fourth value is free: it carries the mean
+    /// distance to the next edge of the mesh, see [`edge_spacing`].
     pub color: [f32; 4],
     pub position_low: [f32; 3],
+}
+
+/// How far apart the edges of a mesh lie on average, in its own units. The
+/// black edges over a shaded fill use it to step back where they would cover
+/// the fill: a ground model of a million small triangles seen from afar.
+fn edge_spacing(set: &MeshLodSet) -> f32 {
+    let (high, low) = set.geometry_edges();
+    let at = |index: usize| {
+        let residual = low.get(index).copied().unwrap_or([0.0; 3]);
+        glam::DVec3::from_array(std::array::from_fn(|axis| {
+            f64::from(high[index][axis]) + f64::from(residual[axis])
+        }))
+    };
+    let length: f64 = (0..high.len() / 2)
+        .map(|edge| at(2 * edge).distance(at(2 * edge + 1)))
+        .sum();
+    let spacing = 2.0 * set.metrics.surface_area / length;
+    if spacing.is_finite() && spacing > 0.0 {
+        spacing as f32
+    } else {
+        f32::MAX
+    }
+}
+
+fn spaced(color: [f32; 4], spacing: f32) -> [f32; 4] {
+    [color[0], color[1], color[2], spacing]
 }
 
 #[repr(C)]
@@ -527,7 +555,7 @@ fn make_chunk(
         for vertex in [start, end] {
             wire_vertices.push(MeshEdgeVertex {
                 position: vertex.position,
-                color: face_color,
+                color: spaced(face_color, f32::MAX),
                 position_low: vertex.position_low,
             });
         }
@@ -1781,10 +1809,11 @@ fn build_instanced_chunks(
         .then(|| buffers.edges.get(&edge_key).cloned())
         .flatten();
     let edge_verts: Vec<_> = if first.include_edges && shared_edge_buffer.is_none() {
+        let color = spaced(edge_color, edge_spacing(first.set));
         (0..source.edge_verts.len())
             .map(|index| MeshEdgeVertex {
                 position: source.edge_verts[index],
-                color: edge_color,
+                color,
                 position_low: source
                     .edge_verts_low
                     .get(index)
@@ -2724,6 +2753,7 @@ pub fn build_mesh_batch_filtered(
             // allowed `edge_vbuf` to exceed wgpu's max_buffer_size.
             let mut edge_start = 0;
             let edge_end = set.edge_verts.len() & !1usize;
+            let spacing = edge_spacing(set);
             while edge_start < edge_end {
                 let available = max_verts.saturating_sub(edge_verts.len());
                 // LineList consumes pairs. Never split a segment between
@@ -2771,7 +2801,7 @@ pub fn build_mesh_batch_filtered(
                         .filter(|_| edge_color == edge_base);
                     edge_verts.push(MeshEdgeVertex {
                         position: set.edge_verts[i],
-                        color: own.unwrap_or(edge_color),
+                        color: spaced(own.unwrap_or(edge_color), spacing),
                         position_low: set.edge_verts_low.get(i).copied().unwrap_or([0.0; 3]),
                     });
                 }

@@ -35,6 +35,8 @@ mod analytic_slots;
 mod arena_prewarm_tests;
 #[cfg(test)]
 mod backdrop_tests;
+#[cfg(test)]
+mod mesh_edge_tests;
 pub mod circle_gpu;
 #[cfg(test)]
 mod depth_tests;

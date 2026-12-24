@@ -543,7 +543,10 @@ fn start_view_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opt
             } else if name_refused(app, "VIEW", &name) {
             } else {
                 app.push_undo_snapshot(i, "VIEW");
-                let new_view = app.tabs[i].scene.current_as_named_view(&name);
+                let mut new_view = app.tabs[i].scene.current_as_named_view(&name);
+                if crate::modules::view::view_cmd::ucs_view() {
+                    app.store_ucs_in_view(i, &mut new_view);
+                }
                 app.tabs[i].scene.session.document.views.add_or_replace(new_view);
                 app.tabs[i].dirty = true;
                 app.command_line
@@ -630,6 +633,7 @@ fn start_view_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opt
                 if let Some(v) = found {
                     app.tabs[i].scene.restore_named_view(&v);
                     app.apply_view_render_mode(i, &v);
+                    app.restore_view_ucs(i, &v);
                     app.command_line.push_output(
                         crate::tf!("View '{}' restored.", v.name).as_ref(),
                     );
@@ -655,6 +659,7 @@ fn start_view_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opt
             if let Some(v) = found {
                 app.tabs[i].scene.restore_named_view(&v);
                 app.apply_view_render_mode(i, &v);
+                app.restore_view_ucs(i, &v);
                 app.command_line
                     .push_output(crate::tf!("View '{}' restored.", v.name).as_ref());
             } else {

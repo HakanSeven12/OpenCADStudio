@@ -335,6 +335,10 @@ pub fn named_view_center(view: &document::tables::View) -> glam::DVec3 {
     if legacy {
         return target;
     }
+    if view.twist_angle.abs() > 1e-12 {
+        return target
+            + Scene::view_rotation64(view.direction, view.twist_angle) * DVec3::new(cx, cy, 0.0);
+    }
     let eye = DVec3::new(view.direction.x, view.direction.y, view.direction.z)
         .try_normalize()
         .unwrap_or(DVec3::Z);
@@ -464,6 +468,18 @@ fn named_view_camera(view: &document::tables::View, cam: &mut view::camera::Came
         let yaw = eye_dir.x.atan2(eye_dir.y);
         cam.yaw = yaw;
         cam.pitch = pitch;
+        // A twisted view turns about its axis as the shared view decoder
+        // turns it (`camera_from_view_mode`).
+        if view.twist_angle.abs() > 1e-12 {
+            let yaw = if eye_dir.x.abs() < 1e-6 && eye_dir.y.abs() < 1e-6 {
+                0.0
+            } else {
+                eye_dir.x.atan2(-eye_dir.y)
+            };
+            cam.rotation =
+                view::camera::yaw_pitch_to_quat(yaw, pitch, -view.twist_angle as f32);
+            cam.yaw = yaw;
+        }
         // Derive distance from view height and fov.
         let h = view.height as f32;
         cam.distance = if h > 0.0 {
@@ -605,7 +621,17 @@ impl Scene {
         view.lens_length = 50.0;
         view.front_clip = 0.0;
         view.back_clip = 0.0;
-        view.twist_angle = 0.0;
+        // A plan view keeps how far it is turned (a plan view of a rotated
+        // UCS): its rotation is then one about Z alone. The camera holds the
+        // turn in single precision, so a turn below that reads as none.
+        let tau = std::f64::consts::TAU;
+        let twist = (-2.0 * f64::from(cam.rotation.z).atan2(f64::from(cam.rotation.w)))
+            .rem_euclid(tau);
+        view.twist_angle = if eye_dir.z > 1.0 - 1e-6 && twist.min(tau - twist) > 1e-6 {
+            twist
+        } else {
+            0.0
+        };
         // OCS saves an orthographic model view, not a perspective camera.
         view.perspective = false;
         view

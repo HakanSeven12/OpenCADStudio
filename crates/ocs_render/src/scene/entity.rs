@@ -3974,13 +3974,10 @@ impl Scene {
         if def.underlay_type == document::entities::UnderlayType::Dgn {
             return None;
         }
-        let owner = u.common.owner_handle;
-        let background = if owner.is_null() || owner == self.model_space_block_handle() {
-            self.view_state.bg_color
-        } else {
-            self.view_state.paper_bg_color
-        };
-        ImageModel::from_underlay_for_print(u, def, background)
+        // A plot is on white paper, whatever the background on screen is: the
+        // background adjustment would turn the page's black ink nearly white
+        // for a dark one.
+        ImageModel::from_underlay_for_print(u, def, [1.0; 4])
     }
 
     /// VSEDGESMOOTH: draw mesh edges at `degrees`; the meshes are built

@@ -86,6 +86,61 @@ fn an_ole_picture_on_a_sheet_follows_the_sheet_zoom() {
     assert_eq!((printed.width, printed.height), (1600, 1600));
 }
 
+/// The background adjustment (on for a new underlay) turns black ink light on
+/// a dark screen. The paper is white, so a plot keeps it black.
+#[test]
+fn an_underlay_adjusted_for_a_dark_screen_plots_its_own_colours() {
+    use document::entities::UnderlayDisplayFlags;
+    // An inch of page, all black.
+    let content = "0 g 0 0 72 72 re f";
+    let mut bytes = b"%PDF-1.4\n".to_vec();
+    let mut offsets = Vec::new();
+    for body in [
+        "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_string(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 72 72] /Contents 4 0 R >>".to_string(),
+        format!("<< /Length {} >>\nstream\n{content}\nendstream", content.len()),
+    ] {
+        offsets.push(bytes.len());
+        bytes.extend(format!("{} 0 obj\n{body}\nendobj\n", offsets.len()).bytes());
+    }
+    let xref = bytes.len();
+    bytes.extend(format!("xref\n0 {}\n0000000000 65535 f \n", offsets.len() + 1).bytes());
+    for offset in &offsets {
+        bytes.extend(format!("{offset:010} 00000 n \n").bytes());
+    }
+    bytes.extend(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+            offsets.len() + 1
+        )
+        .bytes(),
+    );
+    let path = "memory://dark-screen-underlay.pdf";
+    crate::scene::model::pdf_raster::register_source(path, std::sync::Arc::new(bytes));
+
+    let mut scene = Scene::new();
+    scene.view_state.bg_color = [0.1, 0.1, 0.1, 1.0];
+    let mut def = document::objects::UnderlayDefinition::pdf(path, "1");
+    def.handle = scene.session.document.allocate_handle();
+    let mut underlay = document::entities::Underlay::pdf();
+    underlay.definition_handle = def.handle;
+    underlay.flags |= UnderlayDisplayFlags::ADJUST_FOR_BACKGROUND;
+    scene.session.document.objects.insert(
+        def.handle,
+        document::objects::ObjectType::UnderlayDefinition(def),
+    );
+    let handle = scene.add_entity(EntityType::Underlay(underlay));
+
+    let middle = |image: &crate::scene::model::image_model::ImageModel| {
+        let at = (image.height / 2 * image.width + image.width / 2) as usize * 4;
+        image.pixels[at..at + 4].to_vec()
+    };
+    let entity = scene.session.document.get_entity(handle).expect("the underlay");
+    let plotted = scene.print_underlay_image(entity).expect("the page plots");
+    assert_eq!(middle(&plotted), [0, 0, 0, 255], "black on paper");
+}
+
 // ── The sheet shows the raster a zoom step draws again ──
 
 /// The frame of the sheet as the scene is now, on a 1000-pixel square

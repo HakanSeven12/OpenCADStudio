@@ -151,6 +151,38 @@ pub fn insert_world_bounds(
     insert_bounds(doc, insert, &mut BlockBounds::default(), 0)
 }
 
+/// World box of the lines and points alone of a single block reference: never
+/// outside [`insert_world_bounds`], and quick, as no text is laid out.
+pub fn insert_line_bounds(
+    doc: &document::Document,
+    insert: &document::entities::Insert,
+) -> Option<document::types::BoundingBox3D> {
+    let base = crate::entities::block_ref::block_base_point(doc, &insert.block_name);
+    let mut local = None;
+    for &handle in &doc.block_records.get(&insert.block_name)?.entity_handles {
+        let Some(e @ (document::EntityType::Line(_) | document::EntityType::Point(_))) =
+            doc.get_entity(handle)
+        else {
+            continue;
+        };
+        let (lo, hi) = entity_bounds(e);
+        let bb = document::types::BoundingBox3D::new(
+            document::types::Vector3::new(lo[0], lo[1], lo[2]),
+            document::types::Vector3::new(hi[0], hi[1], hi[2]),
+        );
+        if !is_default_box(&bb) {
+            include(&mut local, bb.min - base);
+            include(&mut local, bb.max - base);
+        }
+    }
+    let transform = insert.get_transform();
+    let mut out = None;
+    for corner in box_corners(&local?) {
+        include(&mut out, transform.apply(corner));
+    }
+    out
+}
+
 /// Box of the named block definition's contents, relative to its base point.
 pub fn block_definition_bounds(
     doc: &document::Document,
@@ -1047,5 +1079,40 @@ mod tests {
         let world = insert_world_bounds(&doc, &insert).expect("insert bounds");
         assert!(close([world.min.x, world.min.y, world.min.z], [1000.0, 0.0, 0.0]));
         assert!(close([world.max.x, world.max.y, world.max.z], [1100.0, 50.0, 25.0]));
+    }
+
+    /// The quick box of a dimension picture never reaches outside the full one,
+    /// turned, scaled and with its own base point, and leaves out the text.
+    #[test]
+    fn the_box_of_a_blocks_lines_lies_in_the_box_of_the_block() {
+        use document::types::Vector3;
+        let mut doc = document::Document::new();
+        let mut text = document::entities::Text::new();
+        text.value = "1234567".into();
+        text.height = 5.0;
+        text.insertion_point = Vector3::new(20.0, 30.0, 0.0);
+        let content = [
+            document::EntityType::Line(document::entities::Line::from_points(
+                Vector3::new(10.0, 10.0, 0.0),
+                Vector3::new(40.0, 20.0, 0.0),
+            )),
+            document::EntityType::Text(text),
+        ];
+        crate::entities::doc_edit::define_block_raw_doc(
+            &mut doc,
+            "*D1",
+            Vector3::new(5.0, 5.0, 0.0),
+            &content,
+        );
+        let insert = document::entities::Insert::new("*D1", Vector3::new(100.0, 0.0, 0.0));
+        let lines = insert_line_bounds(&doc, &insert).expect("line bounds");
+        assert!(close([lines.min.x, lines.min.y, lines.min.z], [105.0, 5.0, 0.0]), "{lines:?}");
+        assert!(close([lines.max.x, lines.max.y, lines.max.z], [135.0, 15.0, 0.0]), "{lines:?}");
+
+        let turned = insert.with_rotation(0.7).with_scale(2.0, 2.0, 2.0);
+        let lines = insert_line_bounds(&doc, &turned).expect("line bounds");
+        let all = insert_world_bounds(&doc, &turned).expect("bounds");
+        assert!(all.min.x <= lines.min.x && all.min.y <= lines.min.y, "{all:?} {lines:?}");
+        assert!(all.max.x >= lines.max.x && all.max.y > lines.max.y + 1.0, "{all:?} {lines:?}");
     }
 }

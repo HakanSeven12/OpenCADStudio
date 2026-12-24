@@ -2323,6 +2323,17 @@ fn tessellate_wires(
                 let mut out = Vec::new();
                 let mut is_first = true;
 
+                // The perimeter of a flat filled SOLID only frames the fill:
+                // it takes no lineweight, which would blunt an arrowhead's tip.
+                let edge_weight_px = if matches!(entity, EntityType::Solid(_))
+                    && !fill_is_3d
+                    && !fill_tris.is_empty()
+                {
+                    0.0
+                } else {
+                    line_weight_px
+                };
+
                 // A thickened wide polyline's extrusion — its corner / cap
                 // edges frame the solid tube and read black (like
                 // solid-with-edges outlines), while the tube fill keeps the
@@ -2396,7 +2407,7 @@ fn tessellate_wires(
                             selected,
                             edge_pattern_length,
                             edge_pattern,
-                            line_weight_px,
+                            edge_weight_px,
                             snap,
                             point_marker,
                             true,
@@ -2433,7 +2444,7 @@ fn tessellate_wires(
                             name: name.clone(),
                             color: edge_color,
                             selected,
-                            line_weight_px,
+                            line_weight_px: edge_weight_px,
                             style: crate::display::wire_model::WireStyle {
                                 pattern_length: edge_pattern_length,
                                 pattern: edge_pattern,

@@ -144,6 +144,8 @@ impl LeaderTess for Leader {
         // The members of a custom arrow block with a colour of their own,
         // each drawn in that colour beside the leader.
         let mut coloured: Vec<WireModel> = Vec::new();
+        // The frame of a filled arrowhead: a wire of its own, without weight.
+        let mut fill_edges: Vec<[f64; 3]> = Vec::new();
 
         for i in 0..if curved { 0 } else { verts.len() - 1 } {
             tangents.push(TangentGeom::Line {
@@ -219,10 +221,15 @@ impl LeaderTess for Leader {
                         p[2] as f64 + origin[2],
                     ]
                 };
-                if !arrow_geom.dim_lines.is_empty() {
+                let (edges, strokes) = crate::display::dim_geom::split_fill_edges(
+                    &arrow_geom.dim_lines,
+                    &arrow_geom.arrow_fill,
+                );
+                if !strokes.is_empty() {
                     points.push([f64::NAN; 3]);
-                    points.extend(arrow_geom.dim_lines.iter().map(&lift));
+                    points.extend(strokes.iter().map(&lift));
                 }
+                fill_edges.extend(edges.iter().map(&lift));
                 fill_tris.extend(arrow_geom.arrow_fill.iter().map(&lift));
                 for (part_colour, part) in &parts {
                     let mut part_geom = DimGeom::new();
@@ -324,6 +331,21 @@ impl LeaderTess for Leader {
         let (points, points_low) = crate::scene::convert::tessellate::points_to_ds(points);
         let (fill_tris, fill_tris_low) = crate::scene::convert::tessellate::points_to_ds(fill_tris);
 
+        let edges = (!fill_edges.is_empty()).then(|| {
+            let (points, points_low) = crate::scene::convert::tessellate::points_to_ds(fill_edges);
+            WireModel {
+                name: name.clone().into(),
+                color,
+                selected,
+                line_weight_px: 0.0,
+                geom: std::sync::Arc::new(crate::display::wire_model::WireGeom {
+                    points: points.into(),
+                    points_low: points_low.into(),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }
+        });
         let mut wires = vec![WireModel {
             name: name.into(),
             color,
@@ -344,6 +366,7 @@ impl LeaderTess for Leader {
             }),
             ..Default::default()
         }];
+        wires.extend(edges);
         wires.extend(coloured);
         wires
     }

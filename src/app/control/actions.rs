@@ -1675,6 +1675,18 @@ impl OpenCADStudio {
                     text,
                 ))))
             }
+            (
+                DialogControl::Text { .. }
+                | DialogControl::Password { .. }
+                | DialogControl::Number { .. }
+                | DialogControl::Date { .. }
+                | DialogControl::FilePicker { .. }
+                | DialogControl::FolderPicker { .. },
+                "submit",
+            ) => Ok(self.update(Message::PluginPanel(PluginPanelMsg::Submit(
+                panel_id.to_string(),
+                control_id.to_string(),
+            )))),
             (DialogControl::Slider { .. }, "change") => {
                 let pick = req["value"].get("Number").unwrap_or(&req["value"]);
                 let Some(val) = pick.as_f64().filter(|n| n.is_finite()) else {

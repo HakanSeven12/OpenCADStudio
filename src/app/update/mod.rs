@@ -24,6 +24,7 @@ use crate::ui::messages::ViewCubeMsg;
 use crate::ui::messages::ViewportMsg;
 use crate::ui::messages::WindowMsg;
 use crate::ui::window::alias_editor::AliasMsg;
+use crate::ui::window::plugin_dialog::PluginDialogMsg;
 use crate::ui::window::block_definition::BlockDefMsg;
 use crate::ui::window::find_replace::FindMsg;
 use crate::ui::window::shortcuts::ShortcutMsg;
@@ -1456,6 +1457,14 @@ impl OpenCADStudio {
                         || self.escape_closed_a_calendar())
                 {
                     return Task::none();
+                }
+                // Likewise a field that reports Enter, such as a search field:
+                // Esc empties it first, and the plugin hears of it.
+                if self.active_modal == Some(super::ModalKind::PluginDialog) {
+                    let state = self.plugins.plugin_dialog_state.as_ref();
+                    if let Some(id) = state.and_then(|state| state.field_to_empty()) {
+                        return self.update(Message::PluginDialog(PluginDialogMsg::TextChange(id, String::new())));
+                    }
                 }
                 return self.update(Message::CloseModal);
             }

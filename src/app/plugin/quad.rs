@@ -46,10 +46,6 @@ pub(crate) const MAX_QUAD_PANELS_PER_PLUGIN: usize = 16;
 /// Items one quad panel may contain.
 pub(crate) const MAX_QUAD_ITEMS_PER_PANEL: usize = 64;
 
-/// Icon bytes a quad item may carry before the UI conversion falls back to
-/// the glyph tile (§4 "Custom plugin icons": ≤ 8 KiB per icon).
-pub(crate) const MAX_QUAD_ICON_BYTES: usize = 8 * 1024;
-
 /// The UI-side unique id for a plugin panel: the lookup key the quad model
 /// uses ([`crate::ui::popup::quad_menu`]) and the `plugin` segment of every
 /// `quadplugin:` command the model's items dispatch.

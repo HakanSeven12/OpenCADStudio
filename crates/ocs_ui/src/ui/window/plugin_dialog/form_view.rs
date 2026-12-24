@@ -85,9 +85,9 @@ fn file_text_change(panel_id: &Option<String>, id: &str) -> impl Fn(String) -> M
     }
 }
 
-/// Enter in a text field of a form panel stays in the field, so that it does
-/// not answer the command line. `None` in a dialog (`panel_id` `None`), where
-/// Enter answers the dialog.
+/// Enter in a table cell of a form panel stays in the cell, so that it does
+/// not answer the command line. `None` in a dialog (`panel_id` `None`), which
+/// lets no key through to the command line.
 fn panel_keeps_enter(panel_id: &Option<String>, is_disabled: bool) -> Option<Message> {
     (panel_id.is_some() && !is_disabled).then_some(Message::Noop)
 }
@@ -246,6 +246,8 @@ pub struct FormControlView<'a> {
     pub sortable_tables: &'a [String],
     /// The drawings the plugin sent its sketches (api v64).
     pub sketches: &'a Sketches,
+    /// The dialog's text fields that report Enter (api v94).
+    pub submits: &'a [String],
     pub svg_handles: &'a HashMap<String, iced::widget::svg::Handle>,
     pub open_calendar: &'a crate::ui::window::date_field::OpenCalendar,
     /// The host-served projections of the panel's host-paged tables
@@ -261,6 +263,21 @@ impl<'a> FormControlView<'a> {
     /// The hint the empty text-entry control `id` shows; empty when none.
     pub(super) fn hint(&self, id: &str) -> &'a str {
         self.placeholders.get(id).map_or("", String::as_str)
+    }
+
+    /// The message Enter in the text field `id` sends: always one in a form
+    /// panel, and in a dialog only when the plugin asked for it.
+    fn submit(&self, id: &str, is_disabled: bool) -> Option<Message> {
+        if is_disabled {
+            return None;
+        }
+        if let Some(panel) = self.panel_id {
+            return Some(crate::ui::window::plugin_panel::submit(panel, id));
+        }
+        self.submits
+            .iter()
+            .any(|field| field == id)
+            .then(|| Message::PluginDialog(PluginDialogMsg::FieldSubmit(id.to_string())))
     }
 
     /// A date field: its text input and calendar button, the calendar under
@@ -320,7 +337,7 @@ impl<'a> FormControlView<'a> {
                     .style(dimmable_field_style)
                     .width(Fill)
                     .on_input_maybe((!is_disabled).then(|| text_change(&panel_id, id)))
-                    .on_submit_maybe(panel_keeps_enter(&panel_id, is_disabled));
+                    .on_submit_maybe(self.submit(id, is_disabled));
                 row![
                     container(text(label).size(11)).width(Length::Fixed(LABEL_WIDTH)),
                     self.date_field(id, format, input, is_disabled)
@@ -336,7 +353,7 @@ impl<'a> FormControlView<'a> {
                     .padding([3, 6])
                     .size(12)
                     .style(dimmable_field_style)
-                    .on_submit_maybe(panel_keeps_enter(&panel_id, is_disabled));
+                    .on_submit_maybe(self.submit(id, is_disabled));
                 let on_input = (!is_disabled).then(|| text_change(&panel_id, id));
                 input = input.on_input_maybe(on_input.clone());
                 let input = kit::undoing(input, current, on_input);
@@ -358,7 +375,7 @@ impl<'a> FormControlView<'a> {
                     .size(12)
                     .style(dimmable_field_style)
                     .width(Fill)
-                    .on_submit_maybe(panel_keeps_enter(&panel_id, is_disabled));
+                    .on_submit_maybe(self.submit(id, is_disabled));
                 let on_input = (!is_disabled).then(|| text_change(&panel_id, id));
                 input = input.on_input_maybe(on_input.clone());
                 let input = kit::undoing(input, current, on_input);
@@ -527,7 +544,7 @@ impl<'a> FormControlView<'a> {
                     .padding([3, 6])
                     .size(12)
                     .style(dimmable_field_style)
-                    .on_submit_maybe(panel_keeps_enter(&panel_id, is_disabled));
+                    .on_submit_maybe(self.submit(id, is_disabled));
                 let on_input = (!is_disabled).then(|| file_text_change(&panel_id, id));
                 input = input.on_input_maybe(on_input.clone());
                 let input = kit::undoing(input, current, on_input);
@@ -807,7 +824,7 @@ impl<'a> FormControlView<'a> {
                     .style(dimmable_field_style)
                     .width(Fill)
                     .on_input_maybe((!is_disabled).then(|| text_change(&panel_id, id)))
-                    .on_submit_maybe(panel_keeps_enter(&panel_id, is_disabled));
+                    .on_submit_maybe(self.submit(id, is_disabled));
                 column![
                     text(label).size(11),
                     self.date_field(id, format, input, is_disabled)
@@ -822,7 +839,7 @@ impl<'a> FormControlView<'a> {
                     .padding(5)
                     .size(12)
                     .style(dimmable_field_style)
-                    .on_submit_maybe(panel_keeps_enter(&panel_id, is_disabled));
+                    .on_submit_maybe(self.submit(id, is_disabled));
                 let on_input = (!is_disabled).then(|| text_change(&panel_id, id));
                 input = input.on_input_maybe(on_input.clone());
                 let input = kit::undoing(input, current, on_input);
@@ -839,7 +856,7 @@ impl<'a> FormControlView<'a> {
                     .padding(5)
                     .size(12)
                     .style(dimmable_field_style)
-                    .on_submit_maybe(panel_keeps_enter(&panel_id, is_disabled));
+                    .on_submit_maybe(self.submit(id, is_disabled));
                 let on_input = (!is_disabled).then(|| text_change(&panel_id, id));
                 input = input.on_input_maybe(on_input.clone());
                 let input = kit::undoing(input, current, on_input);
@@ -1210,7 +1227,7 @@ impl<'a> FormControlView<'a> {
                     .padding(5)
                     .size(12)
                     .style(dimmable_field_style)
-                    .on_submit_maybe(panel_keeps_enter(&panel_id, is_disabled));
+                    .on_submit_maybe(self.submit(id, is_disabled));
                 let on_input = (!is_disabled).then(|| file_text_change(&panel_id, id));
                 input = input.on_input_maybe(on_input.clone());
                 let input = kit::undoing(input, current, on_input);

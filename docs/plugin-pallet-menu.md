@@ -23,8 +23,9 @@ so the only missing piece was the listing itself.
   numeric dock id;
 - a row's checked state is the same rule built-ins show: docked on this
   edge **and** currently visible;
-- plugin rows use the generic `PanelId::Plugin(_)` icon (`MORE`) and the
-  plugin-authored title; built-ins keep their localized titles;
+- plugin rows use the icon of their `PanelDef` (API v94), or the generic
+  `PanelId::Plugin(_)` icon without one, and the plugin-authored title;
+  built-ins keep their localized titles;
 - toggling reuses `EdgeMenuToggle` unchanged — a checked plugin row *and*
   an unchecked one both behave exactly like built-ins.
 
@@ -49,18 +50,12 @@ fn set_panel_pallet_entry(&mut self, panel_id: &str, listed: bool) -> bool {
 }
 ```
 
-Optional companion (mirrors the v15 quad-panel shape exactly — owner
-credits, replace-if-same-owner, per-call outcome vector):
-
-```rust
-fn set_panel_pallet_icons(&mut self, entries: &[PalletIcon { panel_id: String, icon: crate::ribbon::IconRef }]) -> Vec<bool>;
-```
+The icon of a row comes from the panel itself since API v94
+(`PanelDef::with_icon`).
 
 ### Wire safety
 
-- No `PanelDef` struct-field additions: bincode is positional; a trailing
-  new field would make old hosts refuse or misread new plugins. New
-  *methods* plus fresh serde-defaulted structs keep every older version
+- New *methods* plus fresh serde-defaulted structs keep every older version
   loading (the discipline `register_panel` → v7 quad panels → v15 followed).
 - The runner gives plugins a host that ignores unknown requests silently;
   a plugin calling `set_panel_pallet_entry` on an older host observes
@@ -90,8 +85,8 @@ fn set_panel_pallet_icons(&mut self, entries: &[PalletIcon { panel_id: String, i
   and keeps one buggy plugin from widening the palette indefinitely.
 - **No trust expansion.** The menu trusts plugin-authored *titles* only as
   plain text through the existing text pipeline (no markup, no icon URLs);
-  icons in the stage-2 op re-use `OwnedIconKind` and its existing size
-  budget — same embedding rules as ribbon SVGs, no network fetches.
+  icons are `OwnedIconKind` art within its size budget, by the embedding
+  rules of ribbon SVGs, no network fetches.
 - **Ownership stays one-way.** Only the owning plugin can withdraw or
   icon its own rows (id owner check identical to quad panels); one plugin
   can never rename, move, or hide another's entry.

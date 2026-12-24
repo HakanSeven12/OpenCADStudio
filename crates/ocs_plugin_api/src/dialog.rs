@@ -1260,6 +1260,12 @@ pub struct DialogDef {
     /// row past the list, like a list not named, shows plain.
     #[serde(default, deserialize_with = "deserialize_tail_default")]
     pub list_trees: HashMap<String, Vec<ListTreeRow>>,
+    /// Ids of the one-line text fields that report the Enter key (API v94): a
+    /// [`DialogEvent`] with the action `"submit"` and the text of the field.
+    /// In every other field Enter does nothing. Escape first empties such a
+    /// field, reported as its `"change"`, and then closes the dialog.
+    #[serde(default, deserialize_with = "deserialize_tail_default")]
+    pub submits: Vec<String>,
 }
 
 impl DialogDef {
@@ -1279,6 +1285,7 @@ impl DialogDef {
             sortable_tables: Vec::new(),
             row_colors: HashMap::new(),
             list_trees: HashMap::new(),
+            submits: Vec::new(),
         }
     }
 
@@ -1358,6 +1365,12 @@ impl DialogDef {
     /// Shows the rows of the `ListBox` `id` as a tree (API v90).
     pub fn list_tree(mut self, id: impl Into<String>, rows: Vec<ListTreeRow>) -> Self {
         self.list_trees.insert(id.into(), rows);
+        self
+    }
+
+    /// Lets the text field `id` report Enter as `"submit"` (API v94).
+    pub fn submits(mut self, id: impl Into<String>) -> Self {
+        self.submits.push(id.into());
         self
     }
 }
@@ -1456,6 +1469,12 @@ pub struct PanelDef {
     /// control keeps its own height.
     #[serde(default, deserialize_with = "deserialize_tail_default")]
     pub fill_heights: HashMap<String, f32>,
+    /// The panel's icon at the edge of the window, in the + menu and on the
+    /// title bar of a floating panel (API v94): SVG art by the rules of the
+    /// ribbon's, drawn in the one colour of the icons beside it. Without one,
+    /// or with a glyph, the panel has the host's plugin panel icon.
+    #[serde(default, deserialize_with = "deserialize_tail_default")]
+    pub icon: Option<OwnedIconKind>,
 }
 
 impl PanelDef {
@@ -1477,6 +1496,7 @@ impl PanelDef {
             list_trees: HashMap::new(),
             footer: 0,
             fill_heights: HashMap::new(),
+            icon: None,
         }
     }
 
@@ -1520,6 +1540,13 @@ impl PanelDef {
 
     pub fn with_command(mut self, command: impl Into<String>) -> Self {
         self.command = Some(command.into());
+        self
+    }
+
+    /// Gives the panel an icon of its own (API v94), as a ribbon tool has
+    /// one: `IconKind::Svg(include_bytes!("panel.svg"))`.
+    pub fn with_icon(mut self, icon: impl Into<OwnedIconKind>) -> Self {
+        self.icon = Some(icon.into());
         self
     }
 
@@ -2665,13 +2692,23 @@ mod tests {
         .unwrap();
         let dialog_bytes = bincode::serialize(&dialog).unwrap();
         let panel_bytes = bincode::serialize(&panel).unwrap();
-        let old_dialog = dialog_bytes.strip_suffix(empty.as_slice()).unwrap();
-        let old_panel = panel_bytes.strip_suffix(empty.as_slice()).unwrap();
+        // The list of fields that report Enter (API v94).
+        let v92_dialog = dialog_bytes.strip_suffix(&[0; 8]).unwrap();
+        assert_eq!(bincode::deserialize::<DialogDef>(v92_dialog).unwrap(), dialog);
+        let old_dialog = v92_dialog.strip_suffix(empty.as_slice()).unwrap();
+        let no_icon = bincode::serialize(&None::<OwnedIconKind>).unwrap();
+        let v92_panel = panel_bytes.strip_suffix(no_icon.as_slice()).unwrap();
+        assert_eq!(bincode::deserialize::<PanelDef>(v92_panel).unwrap(), panel);
+        // The footer count and the fill heights (API v91).
+        let v90_panel = v92_panel.strip_suffix(&[0; 2 + 8]).unwrap();
+        let old_panel = v90_panel.strip_suffix(empty.as_slice()).unwrap();
         assert_eq!(bincode::deserialize::<DialogDef>(old_dialog).unwrap(), dialog);
         assert_eq!(bincode::deserialize::<PanelDef>(old_panel).unwrap(), panel);
 
-        let dialog = dialog.row_color(&id, rgb);
-        let panel = panel.with_row_color(&id, rgb);
+        let dialog = dialog.row_color(&id, rgb).submits("name");
+        let panel = panel
+            .with_row_color(&id, rgb)
+            .with_icon(crate::ribbon::IconKind::Svg(b"<svg/>"));
         assert_eq!(dialog.row_colors[&id], rgb);
         assert_eq!(panel.row_colors[&id], rgb);
         let bytes = bincode::serialize(&dialog).unwrap();
@@ -2696,8 +2733,9 @@ mod tests {
         let panel = PanelDef::new("browse", "Objects").with_row_color("objects#0", [1, 2, 3]);
         let empty = bincode::serialize(&HashMap::<String, Vec<ListTreeRow>>::new()).unwrap();
         let bytes = bincode::serialize(&panel).unwrap();
-        // The tree map, the footer count and the fill heights (API v91).
-        let old = bytes.strip_suffix([empty.as_slice(), &[0; 2], &[0; 8]].concat().as_slice()).unwrap();
+        // The tree map, the footer count and the fill heights (API v91), and
+        // the icon (API v94).
+        let old = bytes.strip_suffix([empty.as_slice(), &[0; 2], &[0; 8], &[0]].concat().as_slice()).unwrap();
         assert_eq!(bincode::deserialize::<PanelDef>(old).unwrap(), panel);
         let panel = panel.with_list_tree("objects", rows.clone());
         let bytes = bincode::serialize(&panel).unwrap();
@@ -2724,8 +2762,8 @@ mod tests {
         };
         let panel = PanelDef::new("browse", "Objects").with_control(list("tree"));
         let bytes = bincode::serialize(&panel).unwrap();
-        // A v90 payload ends before the count and the empty map.
-        let old = &bytes[..bytes.len() - 2 - 8];
+        // A v90 payload ends before the count, the empty map and the icon.
+        let old = &bytes[..bytes.len() - 2 - 8 - 1];
         assert_eq!(bincode::deserialize::<PanelDef>(old).unwrap(), panel);
         let panel = panel
             .with_footer(list("fields"))

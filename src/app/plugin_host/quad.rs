@@ -142,11 +142,9 @@ pub(super) fn quad_item_icon(
 ) -> crate::ui::popup::quad_menu::QuadIcon {
     use ocs_plugin_api::ribbon::owned::OwnedIconKind;
 
+    let drawable = icon.is_drawable_svg();
     match icon {
-        OwnedIconKind::Svg(bytes)
-            if bytes.len() <= crate::plugin::quad::MAX_QUAD_ICON_BYTES
-                && looks_like_svg(&bytes) =>
-        {
+        OwnedIconKind::Svg(bytes) if drawable => {
             crate::ui::popup::quad_menu::QuadIcon::SvgOwned(bytes.into())
         }
         OwnedIconKind::Glyph(glyph) => crate::ui::popup::quad_menu::QuadIcon::Glyph(glyph),
@@ -158,16 +156,4 @@ pub(super) fn quad_item_icon(
                 .unwrap_or_else(|| "?".to_string()),
         ),
     }
-}
-
-/// Cheap "this is meant to be an SVG document" check — a parse happens in
-/// the renderer; this only routes obvious non-SVG payloads to the glyph
-/// fallback (§4 "malformed-intent").
-fn looks_like_svg(bytes: &[u8]) -> bool {
-    std::str::from_utf8(bytes)
-        .map(|text| {
-            let head = text.trim_start();
-            head.starts_with("<svg") || head.starts_with("<?xml") || head.starts_with("<!--")
-        })
-        .unwrap_or(false)
 }

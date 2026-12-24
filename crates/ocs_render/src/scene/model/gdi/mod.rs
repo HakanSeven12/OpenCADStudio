@@ -104,6 +104,18 @@ pub struct Font {
     pub facename: String,
     /// LOGFONT charset (WMF ANSI strings decode through it).
     pub charset: u8,
+    /// LOGFONT weight: 400 is regular, 700 bold, 0 the default.
+    pub weight: i32,
+    pub italic: bool,
+    pub underline: bool,
+    pub strikeout: bool,
+}
+
+impl Font {
+    /// The weight asks for the bold face rather than the regular one.
+    pub fn bold(&self) -> bool {
+        self.weight > 550
+    }
 }
 
 impl Default for Font {
@@ -113,6 +125,10 @@ impl Default for Font {
             escapement: 0.0,
             facename: String::new(),
             charset: 0,
+            weight: 0,
+            italic: false,
+            underline: false,
+            strikeout: false,
         }
     }
 }

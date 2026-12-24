@@ -701,7 +701,9 @@ fn a_relative_size_is_a_share_of_each_views_own_height() {
         glyphs(&plotted[1]),
         "the plot draws the points as before"
     );
-    // Whole glyphs are 10% of the 40 units each viewport is high.
+    // The arms of the diagonal cross are 10% of the 40 units each viewport is
+    // high, so the cross is that times the sine of 45 degrees high.
+    let high = 4.0 * std::f32::consts::FRAC_1_SQRT_2;
     let spans = |centre: f32| {
         let mut spans: Vec<f32> = plotted[0]
             .iter()
@@ -718,7 +720,7 @@ fn a_relative_size_is_a_share_of_each_views_own_height() {
         let spans = spans(centre);
         let middle = spans[spans.len() / 2];
         assert!(
-            (middle - 4.0).abs() < 1e-3,
+            (middle - high).abs() < 1e-3,
             "{middle} high in the viewport at {centre}"
         );
     }

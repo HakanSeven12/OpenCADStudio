@@ -150,6 +150,80 @@ fn a_pan_drops_the_hidden_viewport_and_keeps_the_other_texture() {
 }
 
 #[test]
+fn wire_layer_keeps_the_raster_crop_but_not_after_its_placement_changes() {
+    let mut scene = Scene::new();
+    for layer in ["LINES", "PHOTO", "HOST", "OTHER"] {
+        scene.ensure_layer(layer);
+    }
+    let mut raster = image("layer-crop");
+    raster.common.layer = "PHOTO".into();
+    scene.define_block_raw("TILE", Vector3::ZERO, vec![EntityType::RasterImage(raster)]);
+    let mut tile = Insert::new("TILE", Vector3::ZERO);
+    tile.common.layer = "HOST".into();
+    let mut line = document::entities::Line::from_points(Vector3::ZERO, Vector3::new(1., 1., 0.));
+    line.common.layer = "LINES".into();
+    scene.define_block_raw(
+        "PLAN",
+        Vector3::ZERO,
+        vec![EntityType::Line(line), EntityType::Insert(tile)],
+    );
+    scene.add_entity(EntityType::Insert(Insert::new("PLAN", Vector3::ZERO)));
+    reduce(&mut scene);
+    look(&mut scene, 180., 256., 64.);
+    settle(&mut scene);
+    let model = scene.images_arc();
+    assert!(model[0].atlas.is_some());
+    let frozen = [scene.session.document.layers.get("OTHER").unwrap().handle]
+        .into_iter()
+        .collect();
+    let viewport = scene.images_for_viewport(Handle::NULL, &frozen);
+    assert_eq!(viewport.len(), 1);
+    for visible in [false, true] {
+        scene.set_layers_visible(&["LINES".into()], visible);
+        assert!(Arc::ptr_eq(&model, &scene.images_arc()));
+        assert!(Arc::ptr_eq(
+            &viewport,
+            &scene.images_for_viewport(Handle::NULL, &frozen)
+        ));
+    }
+
+    let counts = |scene: &Scene| {
+        (
+            scene.images_arc().len(),
+            scene.images_for_viewport(Handle::NULL, &frozen).len(),
+        )
+    };
+    // No frame between the two changes. The line must not make an older
+    // list current again after the raster itself was hidden.
+    scene.set_layers_visible(&["PHOTO".into()], false);
+    scene.set_layers_visible(&["LINES".into()], false);
+    assert_eq!(counts(&scene), (0, 0));
+    scene.set_layers_visible(&["LINES".into(), "PHOTO".into()], true);
+    assert_eq!(counts(&scene), (1, 1));
+
+    // OFF on the INSERT keeps members on independent visible layers.
+    // Freezing the same layer hides its entire subtree.
+    scene.set_layers_visible(&["HOST".into()], false);
+    assert_eq!(counts(&scene), (1, 1));
+    let host = scene.session.document.layers.get_mut("HOST").unwrap();
+    host.flags.off = false;
+    host.flags.frozen = true;
+    scene.invalidate_layer_visibility(&["HOST".into()]);
+    scene.set_layers_visible(&["LINES".into()], false);
+    assert_eq!(counts(&scene), (0, 0));
+    scene
+        .session
+        .document
+        .layers
+        .get_mut("HOST")
+        .unwrap()
+        .flags
+        .frozen = false;
+    scene.invalidate_layer_visibility(&["HOST".into()]);
+    assert_eq!(counts(&scene), (1, 1));
+}
+
+#[test]
 fn nested_xrefs_use_the_placed_image_and_respect_frozen_layers() {
     let mut scene = Scene::new();
     let mut layer = document::tables::Layer::new("ORTHO");

@@ -573,18 +573,8 @@ fn block_actions_stretch_frame_selection_history_test_and_saved_grip() {
         .as_ref()
         .unwrap()
         .selection_gathering().map_or(false, |cap| cap.is_selection_gathering()));
-    feed(&mut app, "2,1");
-    assert!(app.tabs[i]
-        .active_cmd
-        .as_ref()
-        .unwrap()
-        .selection_gathering().map_or(false, |cap| cap.is_selection_gathering()));
+    feed(&mut app, "11,1"); // holds the end of the line and of the parameter
     let targets = members(&app);
-    let _ = app.feed_command(crate::command::StepInput::SelectionComplete(
-        targets.clone(),
-    ));
-    let _ = app.feed_command(crate::command::StepInput::Enter);
-    feed(&mut app, "3,4");
     assert!(app.tabs[i].active_cmd.is_none());
     assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 1);
     let action = actions::actions(&app.tabs[i].scene.session.document, def)[0].0;

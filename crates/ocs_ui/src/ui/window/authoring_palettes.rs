@@ -285,7 +285,7 @@ fn catalog(
         } else if single {
             crate::t!(point_error.unwrap_or(if *label=="Basepoint" {"Place or relocate the dynamic block insertion anchor."}else{"Place a Lookup parameter, then use the Lookup action to edit its property table."})).into_owned()
         } else if geometry_action {
-            crate::t!(action_error.unwrap_or(if *label=="Stretch" {"Select a parameter endpoint, define the stretch frame, select its objects, then place the action marker."}else if *label=="Array" {"Select a parameter endpoint, select the objects to array, specify the column offset, then place the action marker."}else{"Select a parameter endpoint, select the objects it controls, then place the action marker. Use the reference parameter grip in the drawing or Test Block."})).into_owned()
+            crate::t!(action_error.unwrap_or(if *label=="Stretch" {"Select a parameter endpoint, then draw a frame around the end that stretches. The objects with a corner in the frame follow it."}else if *label=="Array" {"Select a parameter endpoint, select the objects to array, specify the column offset, then place the action marker."}else{"Select a parameter endpoint, select the objects it controls, then place the action marker. Use the reference parameter grip in the drawing or Test Block."})).into_owned()
         } else if lookup_action {
             crate::t!(lookup_error.unwrap_or("Choose a Lookup parameter, then create or edit its property table.")).into_owned()
         } else if properties_table_action {

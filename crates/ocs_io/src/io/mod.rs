@@ -553,6 +553,32 @@ pub fn load_bytes_finalized(path: &Path, bytes: Vec<u8>) -> Result<Document, Str
     Ok(doc)
 }
 
+/// [`load_bytes_finalized`] for a drawing that is saved again: with the state
+/// that keeps the ids and references of an IFCCAD file.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn load_bytes_for_edit(
+    path: &Path,
+    bytes: Vec<u8>,
+) -> Result<(Document, Option<ocs_save::IfccadSession>), String> {
+    if !is_ifccad_path(path, Some(&bytes)) {
+        return load_bytes_finalized(path, bytes).map(|doc| (doc, None));
+    }
+    let (outcome, session) = ocs_save::read_ifccad_for_edit(&bytes)?;
+    finalize_loaded_outcome(path, outcome).map(|outcome| (outcome.document, session))
+}
+
+/// [`load_file`] for a drawing that is saved again; see [`load_bytes_for_edit`].
+#[cfg(not(target_arch = "wasm32"))]
+pub fn load_file_for_edit(path: &Path) -> Result<(Document, Option<ocs_save::IfccadSession>), String> {
+    use std::io::Read;
+    if !is_ifccad_path(path, None) {
+        return load_file(path).map(|doc| (doc, None));
+    }
+    let mut bytes = Vec::new();
+    open_source(path).and_then(|mut file| file.read_to_end(&mut bytes)).map_err(|error| error.to_string())?;
+    load_bytes_for_edit(path, bytes)
+}
+
 /// Load a DWG or DXF file directly from a path (auto-detect by extension).
 /// Open a source file for reading: inside the work folder in managed mode,
 /// plainly when it is off.
@@ -605,6 +631,24 @@ pub fn sniff_dwg_or_dxf_bytes(bytes: &[u8]) -> &'static str {
         "ifccad"
     } else {
         "dxf"
+    }
+}
+
+/// Whether `path` holds IFCCAD content. A `.bak`/`.sv$` copy is judged by its
+/// leading bytes (`bytes`, or the file itself when they are not at hand).
+pub fn is_ifccad_path(path: &Path, bytes: Option<&[u8]>) -> bool {
+    let Some(ext) = path.extension().and_then(|ext| ext.to_str()) else {
+        return false;
+    };
+    if !(ext.eq_ignore_ascii_case("bak") || ext.eq_ignore_ascii_case("sv$")) {
+        return ocs_save::is_ifccad_extension(ext);
+    }
+    match bytes {
+        Some(bytes) => sniff_dwg_or_dxf_bytes(bytes) == "ifccad",
+        #[cfg(not(target_arch = "wasm32"))]
+        None => sniff_dwg_or_dxf(path) == "ifccad",
+        #[cfg(target_arch = "wasm32")]
+        None => false,
     }
 }
 
@@ -2824,7 +2868,7 @@ pub fn save_as_version(
     path: &Path,
     version: document::DxfVersion,
 ) -> Result<(), String> {
-    save_copy(doc, path, version, false)
+    save_copy(doc, path, version, false, None)
 }
 
 /// [`save_as_version`]; with `allow_loss` also to a converter's format that has
@@ -2834,6 +2878,7 @@ pub fn save_copy(
     path: &Path,
     version: document::DxfVersion,
     allow_loss: bool,
+    ifccad_session: Option<&ocs_save::IfccadSession>,
 ) -> Result<(), String> {
     let clone_started = iced_core::time::Instant::now();
     let snapshot = doc.clone();
@@ -2846,7 +2891,7 @@ pub fn save_copy(
         allow_loss,
         clone_ms,
         false,
-        None,
+        ifccad_session,
         |_| Ok(()),
     )
     .map_err(|error| error.to_string())
@@ -2979,11 +3024,11 @@ where
             .map_err(SaveFailure::other)?;
     }
     if !ocs_save::is_ifccad_extension(&ext) {
-        if let Some(session) = ifccad_session {
-            session
-                .prepare_cad_external_sources(&mut doc)
-                .map_err(SaveFailure::other)?;
+        match ifccad_session {
+            Some(session) => session.prepare_cad_external_sources(&mut doc),
+            None => ocs_save::check_cad_references(&doc),
         }
+        .map_err(SaveFailure::other)?;
     }
     let write_started = iced_core::time::Instant::now();
     if ext == "dxf" {
@@ -3427,9 +3472,10 @@ pub fn save(doc: &Document, path: &Path) -> Result<(), String> {
     save_as_version(doc, path, doc.version)
 }
 
-/// Write a WBLOCK snapshot, including retained IFCCAD entities for a whole drawing.
+/// Write a snapshot in its own version, including retained IFCCAD entities for a
+/// whole drawing.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn save_wblock_snapshot(
+pub fn save_snapshot(
     doc: Document,
     path: &Path,
     ifccad_session: Option<&ocs_save::IfccadSession>,

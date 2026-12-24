@@ -77,8 +77,8 @@ pub fn export_headless(
     allow_lossy: bool,
 ) -> i32 {
     crate::servers::allow_chosen(input);
-    let doc = match crate::io::load_file(input) {
-        Ok(doc) => doc,
+    let (doc, ifccad_session) = match crate::io::load_file_for_edit(input) {
+        Ok(read) => read,
         Err(e) => {
             eprintln!("export: cannot read {}: {e}", input.display());
             return 1;
@@ -115,7 +115,10 @@ pub fn export_headless(
     if let Some(format) = ocs_save::external_format(&extension) {
         let prepared = crate::io::prepare_document_for_save(doc.clone(), version);
         // A write that fails outright is reported by the save itself.
-        losses.extend(ocs_save::external_losses(&prepared, format).unwrap_or_default());
+        let session = ifccad_session.as_ref();
+        losses.extend(
+            ocs_save::external_losses_for_edit(&prepared, format, session).unwrap_or_default(),
+        );
     }
     for loss in &losses {
         eprintln!("export: {} would lose {loss}", output.display());
@@ -124,7 +127,7 @@ pub fn export_headless(
         eprintln!("export: refused; pass --allow-lossy to write it anyway");
         return 3;
     }
-    match crate::io::save_copy(&doc, output, version, allow_lossy) {
+    match crate::io::save_copy(&doc, output, version, allow_lossy, ifccad_session.as_ref()) {
         Ok(()) => {
             println!("Exported {} → {}", input.display(), output.display());
             0
@@ -1258,8 +1261,8 @@ impl OpenCADStudio {
                     Ok(b) => b,
                     Err(e) => return err(format!("open: {e}")),
                 };
-                match crate::io::load_bytes_finalized(&path_buf, bytes) {
-                    Ok(doc) => {
+                match crate::io::load_bytes_for_edit(&path_buf, bytes) {
+                    Ok((doc, ifccad_session)) => {
                         let i = self.active_tab;
                         self.tabs[i].scene.clear();
                         self.tabs[i].scene.session.document = doc;
@@ -1285,7 +1288,7 @@ impl OpenCADStudio {
                         self.tabs[i].scene.rebuild_derived_caches();
                         // The opened document settled (API v9): the post-op
                         // boundary announces `DocumentOpened` once for this load.
-                        self.tabs[i].note_document_loaded(None);
+                        self.tabs[i].note_document_loaded(ifccad_session);
                         // DXEVAL: an open through automation compares the
                         // extraction tables as an open from the GUI does.
                         let _ = self.evaluate_extraction_tables(

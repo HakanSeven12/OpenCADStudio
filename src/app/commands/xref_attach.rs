@@ -1325,11 +1325,27 @@ mod xref_attach_read_tests {
             app.save_tab_synchronously_protected(i, path.clone(), true).unwrap();
         }
         assert_eq!((references(&app, i), inserts(&app, i)), (2, 2));
-        let saved = std::fs::read(&path).unwrap();
-        let saved = document::ifccad::load_ifccad_drawing(&saved).unwrap();
-        let ifccad = document::ifccad::IfccadExternalSourceFormat::Ifccad;
-        let sources = saved.document().external_sources.iter();
-        assert_eq!(sources.filter(|source| source.source.format() == ifccad).count(), 2);
+        let ifccad_sources = || {
+            let saved = document::ifccad::load_ifccad_drawing(&std::fs::read(&path).unwrap()).unwrap();
+            let ifccad = document::ifccad::IfccadExternalSourceFormat::Ifccad;
+            saved.document().external_sources.iter().filter(|source| source.source.format() == ifccad).count()
+        };
+        assert_eq!(ifccad_sources(), 2);
+
+        // Without a window: opened and saved again, read for a block or a sheet
+        // out of it, and not exported to a DWG that would lose the references.
+        let mut app = OpenCADStudio::new_for_test();
+        let opened = app.automation_op(&serde_json::json!({"op": "open", "path": path}).to_string());
+        assert_eq!(opened["ok"], true, "{opened}");
+        let saved = app.automation_op(&serde_json::json!({"op": "save", "path": path}).to_string());
+        assert_eq!(saved["ok"], true, "{saved}");
+        assert_eq!(ifccad_sources(), 2);
+        let read = crate::io::load_file(&path).unwrap();
+        assert_eq!(read.block_records.iter().filter(|record| record.flags.is_xref).count(), 2);
+        let dwg = folder.path().join("plan.dwg");
+        assert!(crate::io::save(&read, &dwg).unwrap_err().contains("convert the external source to DWG"));
+        assert_eq!(crate::app::export_headless(&path, &dwg, None, false), 1);
+        assert!(!dwg.exists());
     }
 
     #[test]

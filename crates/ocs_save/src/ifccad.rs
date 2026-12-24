@@ -5,7 +5,9 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, LazyLock, Mutex};
 
 use document::{Document, Error, Format, Loss};
-use document::ifccad::{load_ifccad_drawing, IfccadEncoding, IfccadStorage};
+use document::ifccad::{
+    load_ifccad_drawing, IfccadEncoding, IfccadExternalSourceFormat, IfccadStorage, LoadedIfccadDrawing,
+};
 use serde_json::Value;
 
 use super::WriteRefusal;
@@ -239,10 +241,7 @@ impl IfccadSession {
                 continue;
             }
             if source.source.format() != document::ifccad::IfccadExternalSourceFormat::Dwg {
-                return Err(format!(
-                    "XREF {}: convert the external source to DWG before CAD export",
-                    source.name
-                ));
+                return Err(needs_a_dwg(&source.name));
             }
             let base_point = source
                 .source
@@ -353,10 +352,7 @@ impl IfccadSession {
             for record in doc.block_records.iter().filter(|r| r.flags.is_xref) {
                 if let Some(source) = self.external_source(record.handle) {
                     if source.source.format() != document::ifccad::IfccadExternalSourceFormat::Dwg {
-                        return Err(format!(
-                            "XREF {}: convert the external source to DWG before CAD export",
-                            source.name
-                        ));
+                        return Err(needs_a_dwg(&source.name));
                     }
                 }
             }
@@ -491,6 +487,43 @@ pub fn read_ifccad_for_edit(
     ))
 }
 
+/// The drawing alone, for a block, a layer or a sheet out of it. A reference to
+/// another IFCCAD drawing is no obstacle: only a DWG or DXF cannot hold it.
+fn read_content(drawing: &LoadedIfccadDrawing) -> Result<(Document, Vec<Loss>), Error> {
+    let refers_to_other_formats = drawing.document().external_sources.iter().any(|source| {
+        source.source.base_point().is_some() && source.source.format() != IfccadExternalSourceFormat::Dwg
+    });
+    if !refers_to_other_formats {
+        let result = document::Ifccad.import_loaded_ifccad(drawing)?;
+        return Ok((result.document, result.losses));
+    }
+    let (result, context) = document::Ifccad.import_loaded_ifccad_preserving(drawing)?;
+    if context.requires_ifccad_preservation(&result.document) {
+        return Err("this drawing has content that only a drawing tab can keep".into());
+    }
+    Ok((result.document, result.losses))
+}
+
+/// Refuse a DWG or DXF of a drawing read without its session when it refers to
+/// an IFCCAD drawing.
+pub fn check_cad_references(doc: &Document) -> Result<(), String> {
+    let is_ifccad = |path: &str| {
+        std::path::Path::new(path).extension().and_then(|ext| ext.to_str()).is_some_and(super::is_ifccad_extension)
+    };
+    if !doc.source_path.as_deref().is_some_and(is_ifccad) {
+        return Ok(());
+    }
+    let mut references = doc.block_records.iter().filter(|r| r.flags.is_xref || r.flags.is_xref_overlay);
+    match references.find(|record| is_ifccad(&record.xref_path)) {
+        Some(record) => Err(needs_a_dwg(&record.name)),
+        None => Ok(()),
+    }
+}
+
+fn needs_a_dwg(reference: &str) -> String {
+    format!("XREF {reference}: convert the external source to DWG before CAD export")
+}
+
 /// Application filenames; the underlying IFCX codec and file contents stay unchanged.
 pub(super) struct IfccadFormat;
 
@@ -510,8 +543,7 @@ impl Format for IfccadCborFormat {
         if drawing.storage().encoding != IfccadEncoding::Cbor || drawing.storage().compressed {
             return Err("Expected uncompressed IFCCAD CBOR".into());
         }
-        let result = document::Ifccad.import_loaded_ifccad(&drawing)?;
-        Ok((result.document, result.losses))
+        read_content(&drawing)
     }
 
     fn write(&self, doc: &Document) -> Result<(Vec<u8>, Vec<Loss>), Error> {
@@ -531,9 +563,7 @@ impl Format for IfccadFormat {
     }
 
     fn read(&self, bytes: &[u8]) -> Result<(Document, Vec<Loss>), Error> {
-        let drawing = load_ifccad_drawing(bytes)?;
-        let result = document::Ifccad.import_loaded_ifccad(&drawing)?;
-        Ok((result.document, result.losses))
+        read_content(&load_ifccad_drawing(bytes)?)
     }
 
     fn write(&self, document: &Document) -> Result<(Vec<u8>, Vec<Loss>), Error> {

@@ -5,7 +5,9 @@
 use crate::io::*;
 use crate::scene::DerivedCaches;
 use document::Document;
-use std::path::{Path, PathBuf};
+#[cfg(target_arch = "wasm32")]
+use std::path::Path;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 /// Re-measure dimensions after the open-time IFC merge, before caches and
@@ -72,24 +74,6 @@ pub type OpenedDrawing = (
 /// Keep the loaded document and scene caches off the async executor's stack.
 /// The native loader allocates this on its worker before sending the result.
 pub type OpenDrawingResult = Result<Box<OpenedDrawing>, OpenLoadError>;
-
-/// Whether `path` holds IFCCAD content. A `.bak`/`.sv$` copy is judged by its
-/// leading bytes (`bytes`, or the file itself when they are not at hand).
-fn is_ifccad_path(path: &Path, bytes: Option<&[u8]>) -> bool {
-    let Some(ext) = path.extension().and_then(|ext| ext.to_str()) else {
-        return false;
-    };
-    if !(ext.eq_ignore_ascii_case("bak") || ext.eq_ignore_ascii_case("sv$")) {
-        return ocs_save::is_ifccad_extension(ext);
-    }
-    match bytes {
-        Some(bytes) => sniff_dwg_or_dxf_bytes(bytes) == "ifccad",
-        #[cfg(not(target_arch = "wasm32"))]
-        None => sniff_dwg_or_dxf(path) == "ifccad",
-        #[cfg(target_arch = "wasm32")]
-        None => false,
-    }
-}
 
 /// Load a CAD file from a known path. Parsing and cache building run on a
 /// dedicated OS thread so the async executor stays free for rendering during

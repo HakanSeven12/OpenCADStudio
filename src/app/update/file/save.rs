@@ -127,7 +127,7 @@ impl OpenCADStudio {
             background_task(
                 crate::t!("WBLOCK save"),
                 move || {
-                    crate::io::save_wblock_snapshot(
+                    crate::io::save_snapshot(
                         extract()?,
                         &worker_path,
                         ifccad_session.as_ref(),

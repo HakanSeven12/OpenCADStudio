@@ -226,10 +226,11 @@ pub fn layout_sheet(l: &document::objects::Layout) -> Option<((f64, f64), (f64, 
         } else {
             (wx0 - l.plot_origin_x * f, wy0 - l.plot_origin_y * f)
         }
-    } else if l.plot_type != 5 && limits_span_sheet(l, pw, ph) {
+    } else if (l.plot_type != 5 || has_paper_image_origin(l)) && limits_span_sheet(l, pw, ph) {
         // A display, extents, limits or view plot stores the plotted
         // area's corner as its paper image origin, not the sheet's, so the
-        // sheet is the limits the page setup left around it (#5235).
+        // sheet is the limits the page setup left around it (#5235). A
+        // layout plot keeps such an origin from the plot type it had before.
         l.min_limits
     } else if let Some(((ax0, ay0), (ax1, ay1))) = centred_plot_area(l) {
         // A centred extents or limits plot prints that area in the middle
@@ -286,6 +287,11 @@ fn fitted_plot_ratio(l: &document::objects::Layout) -> f64 {
     } else {
         1.0
     }
+}
+
+/// The layout stores a paper image origin other than zero.
+fn has_paper_image_origin(l: &document::objects::Layout) -> bool {
+    l.paper_image_origin_x.abs() > 1e-9 || l.paper_image_origin_y.abs() > 1e-9
 }
 
 /// LIMMIN..LIMMAX span a sheet of `pw` x `ph` paper-space units.
@@ -544,6 +550,35 @@ mod tests {
         let ((x0, y0), (x1, y1)) = layout_sheet(&l).expect("a sheet");
         assert!((x0 + 0.125).abs() < 0.01 && (y0 + 0.341).abs() < 0.01, "({x0}, {y0})");
         assert!((x1 - 15.621).abs() < 0.01 && (y1 - 21.920).abs() < 0.01, "({x1}, {y1})");
+    }
+
+    /// A layout plot with a paper image origin left from an earlier extents
+    /// plot: the title block fills the limits, so the sheet is there and not
+    /// three units to the left of it.
+    #[test]
+    fn a_layout_plot_ignores_an_image_origin_the_limits_contradict() {
+        let mut l = document::objects::Layout::new("SHEET");
+        l.paper_width = 914.4;
+        l.paper_height = 609.6;
+        l.plot_margin_left = 5.8;
+        l.plot_margin_bottom = 17.8;
+        l.plot_paper_units = 0;
+        l.plot_type = 5;
+        l.plot_scale_type = 16;
+        l.plot_flags.use_standard_scale = true;
+        l.plot_scale_numerator = 1.0;
+        l.plot_scale_denominator = 1.0;
+        l.paper_image_origin_x = 2.9;
+        l.paper_image_origin_y = 0.3;
+        l.min_limits = (-0.35, -0.7);
+        l.max_limits = (35.65, 23.3);
+        let ((x0, y0), (x1, y1)) = layout_sheet(&l).expect("a sheet");
+        assert!((x0 + 0.35).abs() < 1e-6 && (y0 + 0.7).abs() < 1e-6, "({x0}, {y0})");
+        assert!((x1 - 35.65).abs() < 1e-6 && (y1 - 23.3).abs() < 1e-6, "({x1}, {y1})");
+        // Limits of another paper say nothing about this one.
+        l.max_limits = (12.0, 9.0);
+        let ((x0, _), _) = layout_sheet(&l).expect("a sheet");
+        assert!((x0 + 2.9 + 5.8 / 25.4).abs() < 1e-6, "{x0}");
     }
 
     /// A layout plotted as a window fitted to the sheet lays paper space out

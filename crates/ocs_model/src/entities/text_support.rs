@@ -399,6 +399,7 @@ pub fn text_char_cells(
 /// - `%%c` / `%%C` → `∅` (U+2205, the native diameter sign)
 /// - `%%u` / `%%U` → underline toggle (stripped — not renderable with stroke fonts)
 /// - `%%o` / `%%O` → overline toggle (stripped)
+/// - `%%k` / `%%K` → strikethrough toggle (stripped)
 /// - `%%%%` → `%`
 /// - `%%nnn` (3 decimal digits) → Unicode scalar `nnn`
 /// Any unrecognised `%%x` is passed through unchanged.
@@ -425,7 +426,7 @@ pub fn resolve_dxf_special_chars(s: &str) -> String {
                 chars.next();
                 out.push('∅');
             }
-            Some('u') | Some('o') => {
+            Some('u') | Some('o') | Some('k') => {
                 chars.next();
             } // toggle codes — strip silently
             Some('%') => {
@@ -3680,6 +3681,11 @@ pub fn layout_mtext(opts: &MTextRenderOpts) -> MTextLayout {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn line_codes_take_no_room_in_the_measured_text() {
+        assert_eq!(resolve_dxf_special_chars("%%uA%%u%%OB%%o%%kC%%K"), "ABC");
+    }
 
     fn style(font_name: &str) -> ResolvedTextStyle {
         ResolvedTextStyle {

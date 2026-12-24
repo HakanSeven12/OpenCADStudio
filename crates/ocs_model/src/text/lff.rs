@@ -590,7 +590,7 @@ pub enum Deco {
 }
 
 /// How a decoration token changes state. `\L`/`\O`/`\K` turn on (idempotent),
-/// `\l`/`\o`/`\k` turn off; `%%u`/`%%o` flip.
+/// `\l`/`\o`/`\k` turn off; `%%u`/`%%o`/`%%k` flip.
 #[derive(Clone, Copy)]
 pub enum Op {
     On,
@@ -685,6 +685,10 @@ pub fn tokenize_run(text: &str) -> Vec<Tok> {
                 Some('o') => {
                     chars.next();
                     toks.push(Tok::Deco(Deco::Over, Op::Toggle));
+                }
+                Some('k') => {
+                    chars.next();
+                    toks.push(Tok::Deco(Deco::Strike, Op::Toggle));
                 }
                 Some(d) if d.is_ascii_digit() => {
                     let mut digits = String::with_capacity(3);
@@ -1226,6 +1230,17 @@ mod tests {
     }
 
     use super::*;
+
+    /// `%%k` toggles a line through the text, as `%%u` does one under it.
+    #[test]
+    fn the_strikethrough_code_draws_a_line_through_the_text() {
+        let draw = |text: &str| {
+            tessellate_text_ex([0.0, 0.0], 10.0, 0.0, 1.0, 0.0, "txt", text).0
+        };
+        assert_eq!(draw("%%kAB%%k C"), draw("\\KAB\\k C"));
+        assert_eq!(draw("%%KAB C"), draw("\\KAB C"), "left open, it runs to the end");
+        assert_eq!(draw("%%kAB%%k C").len(), draw("AB C").len() + 1);
+    }
 
     #[test]
     fn fonts_parse_and_resolve() {

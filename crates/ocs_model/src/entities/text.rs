@@ -105,7 +105,8 @@ pub struct TextPlacement {
 /// (the same parser MTEXT uses), then re-encode into the stroke tessellator's
 /// inline grammar: specials arrive resolved to Unicode, and `%%u`/`%%o`
 /// underline/overline become `\L…\l` / `\O…\o` decoration markers. This keeps
-/// TEXT parsing in document rather than OCS's own tokenizer.
+/// TEXT parsing in document rather than OCS's own tokenizer; the parser leaves
+/// `%%k` in the text, and the tokenizer toggles the strikethrough there.
 pub fn acad_text_encode(value: &str) -> String {
     use document::entities::mtext_format::parse_plain_text;
     let doc = parse_plain_text(value);

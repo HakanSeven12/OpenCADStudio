@@ -12372,6 +12372,7 @@ civil-cmd =
     .pcclass-low-and-high-go-together-low-below-high = LOW= and HIGH= go together, LOW below HIGH.
     .pcclass-select-one-point-cloud-and-the-closed-ou = select one point cloud and the closed outlines whose points change class.
     .pcclass-hand-cloud-has-no-readable-points = point cloud "__ocs_fmt_0__" has no points that can be read.
+    .pcextract-no-point-cloud-with-points = Ce dessin ne contient aucun nuage de points avec des points.
     .pcclass-points-of-point-cloud-are-now-pointcloud = __ocs_fmt_0__: __ocs_fmt_1__ points of point cloud "__ocs_fmt_2__" are now __ocs_fmt_3__. POINTCLOUDCLASSIFY UNDO takes it back.
     .pcclass-no-change-by-hand-to-take-back = __ocs_fmt_0__: no change by hand to take back.
     .pcclass-the-classes-changed-since-nothing-taken = __ocs_fmt_0__: the classes changed since; nothing taken back.

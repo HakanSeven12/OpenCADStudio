@@ -12416,6 +12416,7 @@ civil-cmd =
     .pcclass-low-and-high-go-together-low-below-high = LOW= 與 HIGH= 須成對使用，且 LOW 低於 HIGH。
     .pcclass-select-one-point-cloud-and-the-closed-ou = 選取一個點雲以及要變更類別的點所屬封閉輪廓。
     .pcclass-hand-cloud-has-no-readable-points = 點雲 "__ocs_fmt_0__" 沒有可讀取的點。
+    .pcextract-no-point-cloud-with-points = There is no point cloud with points in this drawing.
     .pcclass-points-of-point-cloud-are-now-pointcloud = __ocs_fmt_0__: 點雲 "__ocs_fmt_2__" 的 __ocs_fmt_1__ 個點現已設為 __ocs_fmt_3__。POINTCLOUDCLASSIFY UNDO 可還原。
     .pcclass-no-change-by-hand-to-take-back = __ocs_fmt_0__: 沒有可還原的手動變更。
     .pcclass-the-classes-changed-since-nothing-taken = __ocs_fmt_0__: 此後類別已變更；未還原任何內容。

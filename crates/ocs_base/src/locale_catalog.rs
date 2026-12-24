@@ -466,6 +466,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "LOW= and HIGH= go together, LOW below HIGH." => Some(("civil-cmd", "pcclass-low-and-high-go-together-low-below-high")),
         "select one point cloud and the closed outlines whose points change class." => Some(("civil-cmd", "pcclass-select-one-point-cloud-and-the-closed-ou")),
         "point cloud \"{}\" has no points that can be read." => Some(("civil-cmd", "pcclass-hand-cloud-has-no-readable-points")),
+        "There is no point cloud with points in this drawing." => Some(("civil-cmd", "pcextract-no-point-cloud-with-points")),
         "{}: {} points of point cloud \"{}\" are now {}. POINTCLOUDCLASSIFY UNDO takes it back." => Some(("civil-cmd", "pcclass-points-of-point-cloud-are-now-pointcloud")),
         "{}: no change by hand to take back." => Some(("civil-cmd", "pcclass-no-change-by-hand-to-take-back")),
         "{}: the classes changed since; nothing taken back." => Some(("civil-cmd", "pcclass-the-classes-changed-since-nothing-taken")),

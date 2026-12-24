@@ -82,20 +82,36 @@ impl OpenCADStudio {
 
     pub(super) fn dispatch_pc_extract(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {
         use crate::command::CadCommand;
+        if cmd == "_PCSECTIONDLG" {
+            self.open_pc_section_dialog(i);
+            return Some(self.finish_dispatch(cmd));
+        }
+        if !matches!(
+            cmd,
+            "PCEXTRACTEDGE"
+                | "PCEXTRACTCORNER"
+                | "PCEXTRACTCENTERLINE"
+                | "PCEXTRACTSECTION"
+                | "-PCEXTRACTSECTION"
+        ) {
+            return None;
+        }
+        let clouds = self.extraction_clouds(i);
+        if clouds.0.is_empty() {
+            self.command_line.push_error(
+                crate::t!("There is no point cloud with points in this drawing.").as_ref(),
+            );
+            return Some(self.finish_dispatch(cmd));
+        }
         let command: Box<dyn CadCommand> = match cmd {
-            "PCEXTRACTEDGE" => Box::new(PlanesCommand::new(false, self.extraction_clouds(i))),
-            "PCEXTRACTCORNER" => Box::new(PlanesCommand::new(true, self.extraction_clouds(i))),
-            "PCEXTRACTCENTERLINE" => Box::new(CenterlineCommand::new(self.extraction_clouds(i))),
-            "PCEXTRACTSECTION" | "-PCEXTRACTSECTION" => Box::new(SectionCommand::new(
+            "PCEXTRACTEDGE" => Box::new(PlanesCommand::new(false, clouds)),
+            "PCEXTRACTCORNER" => Box::new(PlanesCommand::new(true, clouds)),
+            "PCEXTRACTCENTERLINE" => Box::new(CenterlineCommand::new(clouds)),
+            _ => Box::new(SectionCommand::new(
                 cmd == "PCEXTRACTSECTION",
-                self.extraction_clouds(i),
+                clouds,
                 self.extraction_sections(i),
             )),
-            "_PCSECTIONDLG" => {
-                self.open_pc_section_dialog(i);
-                return Some(self.finish_dispatch(cmd));
-            }
-            _ => return None,
         };
         self.command_line.push_info(&command.prompt());
         self.tabs[i].active_cmd = Some(command);
@@ -242,3 +258,27 @@ inventory::submit!(crate::app::commands::AppCommandFamily {
     order: 240,
     dispatch: |app, cmd, i| app.dispatch_pc_extract(cmd, i),
 });
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extracting_without_a_point_cloud_says_so() {
+        for cmd in [
+            "PCEXTRACTEDGE",
+            "PCEXTRACTCORNER",
+            "PCEXTRACTCENTERLINE",
+            "PCEXTRACTSECTION",
+            "-PCEXTRACTSECTION",
+        ] {
+            let mut app = OpenCADStudio::new_for_test();
+            let _ = app.automation_op(r#"{"op":"new"}"#);
+            let _ = app.update(Message::Command(cmd.to_string()));
+            let i = app.active_tab;
+            assert!(app.tabs[i].active_cmd.is_none(), "{cmd} waits for a pick");
+            let said = app.command_line.history_plain_text().contains("no point cloud");
+            assert!(said, "{cmd} says nothing");
+        }
+    }
+}

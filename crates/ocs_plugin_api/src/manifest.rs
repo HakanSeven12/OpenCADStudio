@@ -529,8 +529,11 @@
 /// loads it whatever its own wire schema is. The operations
 /// `drawing.read@1`, `drawing.layers@1` and `drawing.write@1`
 /// (`crate::drawing`) give such a plugin the drawing's objects and layers in
-/// types of the contract itself. A right-click on a `ListBox` row reports the
-/// action `"right_click"` (#5762). Nothing is appended to the wire.
+/// types of the contract itself. Nothing is appended to the wire for them.
+/// A right-click on a `ListBox` row reports the action `"right_click"`, and a
+/// `ListBox` can show its rows as a tree (#5762): `list_trees` at the end of
+/// dialog and panel definitions and `DialogValue::ListTree` (tag 15). Plugins
+/// sending tree rows declare v90.
 pub const API_VERSION: u32 = 90;
 
 /// Oldest plugin API major the current host still loads. This keeps previously

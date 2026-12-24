@@ -2,6 +2,7 @@
 //! value updates, choice labels and parsed images.
 
 use super::*;
+use ocs_plugin_api::dialog::ListTreeRow;
 
 /// What the Browse button of a dialog or panel path field picks.
 #[derive(Debug, Clone, PartialEq)]
@@ -90,6 +91,7 @@ pub fn apply_control_value_updates(
     table_values: &mut HashMap<String, Vec<Vec<String>>>,
     disabled_controls: &mut HashSet<String>,
     row_colors: &mut HashMap<String, [u8; 3]>,
+    list_trees: &mut HashMap<String, Vec<ListTreeRow>>,
     hidden_controls: &mut HashSet<String>,
     dynamic_choice_options: &mut HashMap<String, Vec<String>>,
 ) {
@@ -154,6 +156,15 @@ pub fn apply_control_value_updates(
             DialogValue::RowAccent(None) => {
                 row_colors.remove(&k);
             }
+            DialogValue::ListTree(rows) => {
+                // Beside the list's new options, which have its plain id.
+                let id = k.strip_suffix(":tree").unwrap_or(&k);
+                if rows.is_empty() {
+                    list_trees.remove(id);
+                } else {
+                    list_trees.insert(id.to_string(), rows);
+                }
+            }
             DialogValue::Enabled(en) => {
                 let id = k.strip_suffix(":enabled").unwrap_or(&k);
                 if en {
@@ -182,6 +193,7 @@ pub fn apply_control_value_updates(
                     table_values,
                     disabled_controls,
                     row_colors,
+                    list_trees,
                     hidden_controls,
                     dynamic_choice_options,
                 );

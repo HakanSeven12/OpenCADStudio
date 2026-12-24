@@ -92,6 +92,35 @@ without `multi_select` also marks that row as its value, so the user sees what
 was hit; a list with it keeps its checks. A disabled row or list reports
 nothing. The same holds in dialogs.
 
+## Lists shown as a tree (API v90)
+
+Give a `ListBox` a `ListTreeRow` for each option and it shows a tree: rows are
+indented by `depth`, and a row with `expanded: Some(..)` has a triangle.
+
+```rust
+use ocs_plugin_api::dialog::{DialogValue, ListTreeRow};
+
+let rows = vec![
+    ListTreeRow { depth: 0, expanded: Some(true) },
+    ListTreeRow { depth: 1, expanded: None },
+];
+let panel = panel.with_list_tree("objects", rows.clone());
+let dialog = dialog.list_tree("objects", rows.clone());
+
+// Later, in one update map with the new options of the list:
+let options = ("objects".to_string(), DialogValue::ChoiceOptions { options, selected_index: 0 });
+let tree = ("objects:tree".to_string(), DialogValue::ListTree(rows));
+```
+
+A click on the triangle reports `toggle` with the row as
+`DialogValue::Choice { index, text }` and changes neither the selection nor the
+value. The rest of the row reports `change`, `double_click` and `right_click`
+as before. The plugin keeps what is open: it answers a `toggle` with new
+options under the list's id and new tree rows under the id with `:tree` after
+it. The triangle of a row disabled through `list_row_id` still works; that
+of a disabled list does not. An empty `ListTree` shows the rows plain again.
+Declare API v90 or later when sending tree rows.
+
 ## List row accents (API v85)
 
 Use `list_row_id` with a zero-based option index to give a `ListBox` row

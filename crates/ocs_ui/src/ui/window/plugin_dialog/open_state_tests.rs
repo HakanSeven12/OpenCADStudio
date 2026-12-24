@@ -171,6 +171,48 @@ fn a_right_click_names_the_row_it_hit() {
     assert_eq!(right_clicked(&state, "Kerbs"), [("objects".to_string(), 2)]);
 }
 
+/// A row of a tree is indented and has a triangle of its own, which also
+/// works on a disabled row (#5762).
+#[test]
+fn the_triangle_of_a_tree_row_is_clicked_apart_from_the_row() {
+    use ocs_plugin_api::dialog::{list_row_id, ListTreeRow};
+
+    // What a click left of the label by `back` sends, and where the label is.
+    let clicked = |state: &PluginDialogState, label: &str, back: f32| {
+        let mut ui = Simulator::with_size(iced::Settings::default(), (700.0, 400.0), state.view());
+        let at = ui.find(label).expect("list row").visible_bounds().expect("visible row");
+        ui.point_at(iced::Point::new(at.x - back, at.center_y()));
+        ui.simulate(iced_test::simulator::click());
+        let message = ui.into_messages().find_map(|message| match message {
+            Message::PluginDialog(PluginDialogMsg::ListToggle(_, index)) => Some(("toggle", index)),
+            Message::PluginDialog(PluginDialogMsg::ListSelect(_, index)) => Some(("change", index)),
+            _ => None,
+        });
+        (message, at.x)
+    };
+    let tree = vec![
+        ListTreeRow { depth: 0, expanded: Some(true) },
+        ListTreeRow { depth: 1, expanded: Some(false) },
+        ListTreeRow { depth: 1, expanded: None },
+    ];
+    let def = DialogDef::new("Objects").with_control(object_list()).list_tree("objects", tree);
+    let mut state = PluginDialogState::new(def);
+    let (triangle, inner) = clicked(&state, "Paving", 5.0);
+    assert_eq!(triangle, Some(("toggle", 1)));
+    let (row, _) = clicked(&state, "Paving", -5.0);
+    assert_eq!(row, Some(("change", 1)));
+    let (leaf, leaf_x) = clicked(&state, "Kerbs", 5.0);
+    assert_eq!((leaf, leaf_x), (Some(("change", 2)), inner));
+    assert!(clicked(&state, "Roads", -5.0).1 < inner);
+
+    state.update_values(HashMap::from([(list_row_id("objects", 1), DialogValue::Enabled(false))]));
+    assert_eq!(clicked(&state, "Paving", 5.0).0, Some(("toggle", 1)));
+    assert_eq!(clicked(&state, "Paving", -5.0).0, None);
+
+    state.update_values(HashMap::from([("objects:tree".to_string(), DialogValue::ListTree(vec![]))]));
+    assert_eq!(clicked(&state, "Kerbs", -5.0).0, Some(("change", 2)));
+}
+
 #[test]
 fn dialog_row_accents_change_and_reset_without_changing_clicks() {
     use ocs_plugin_api::dialog::list_row_id;

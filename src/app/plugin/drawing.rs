@@ -958,7 +958,22 @@ fn apply(
                         updated(document, entity, object).map_err(|(_, message)| message)
                     })
                     .collect::<Result<Vec<_>, String>>()?;
+                // The host changes a block reference and its attributes each on
+                // their own: the reference first, with those it has.
+                let mut entities = entities;
+                let mut attributes = Vec::new();
+                for entity in &mut entities {
+                    let handle = entity.common().handle;
+                    let EntityType::Insert(new) = entity else { continue };
+                    let Some(EntityType::Insert(old)) = document.get_entity(handle) else { continue };
+                    let changed = new.attributes.iter().filter(|a| !old.attributes.contains(a));
+                    attributes.extend(changed.cloned().map(EntityType::AttributeEntity));
+                    new.attributes = old.attributes.clone();
+                }
                 let done = context.session.update_entities(entities);
+                if !context.session.update_entities(attributes).into_iter().all(|done| done) {
+                    return Err("the host did not change an attribute".to_owned());
+                }
                 for ((handle, _, records), done) in run.into_iter().zip(done) {
                     if !done {
                         return Err(format!("the host did not change object {}", hex(handle)));

@@ -25,7 +25,7 @@ use crate::ui::window::plugin_dialog::{
     TableSorts, TextAreas, apply_control_value_updates, collect_svg_handles, column_width,
     current_cad_color, display_order, fill_table_column, find_choice_option_in_controls,
     format_slider_value, header_title, host_color_field, host_name_field, is_listbox_multi_select,
-    list_row_content, search_field, sized_width, sketch_view, sort_message, sortable, styled_text,
+    list_row_content, list_tree_row, search_field, sized_width, sketch_view, sort_message, sortable, styled_text,
     svg_image, text_area_field, typed_table_cell,
 };
 
@@ -74,6 +74,8 @@ pub struct PluginPanelState {
     pub disabled_controls: HashSet<String>,
     /// Current list row accents, independent of selection and enabled state.
     pub row_colors: HashMap<String, [u8; 3]>,
+    /// The lists shown as trees, by list id (API v90).
+    pub list_trees: HashMap<String, Vec<ocs_plugin_api::dialog::ListTreeRow>>,
     pub hidden_controls: HashSet<String>,
     pub dynamic_choice_options: HashMap<String, Vec<String>>,
     /// The typed filter and list of each searchable dropdown (api v60).
@@ -288,6 +290,7 @@ impl PluginPanelState {
         collect_svg_handles(&def.controls, &mut svg_handles);
         let disabled_controls = def.disabled.iter().cloned().collect();
         let row_colors = def.row_colors.clone();
+        let list_trees = def.list_trees.clone();
         let search_choices =
             SearchChoices::build([def.controls.as_slice()], &def.searchable, &HashMap::new());
         let text_areas = TextAreas::build([def.controls.as_slice()], &text_values);
@@ -309,6 +312,7 @@ impl PluginPanelState {
             collapsed_sections,
             disabled_controls,
             row_colors,
+            list_trees,
             hidden_controls: HashSet::new(),
             dynamic_choice_options: HashMap::new(),
             search_choices,
@@ -353,6 +357,7 @@ impl PluginPanelState {
             &mut self.table_values,
             &mut self.disabled_controls,
             &mut self.row_colors,
+            &mut self.list_trees,
             &mut self.hidden_controls,
             &mut self.dynamic_choice_options,
         );
@@ -866,6 +871,7 @@ impl PluginPanelState {
                 collapsed_sections: &self.collapsed_sections,
                 disabled_controls: &self.disabled_controls,
                 row_colors: &self.row_colors,
+                list_trees: &self.list_trees,
                 placeholders: &self.def.placeholders,
                 tooltips: &self.def.tooltips,
                 hidden_controls: &self.hidden_controls,
@@ -1338,6 +1344,23 @@ impl PluginPanelState {
                     let pid = panel_id.clone();
                     let cid = id.clone();
                     let row_id = ocs_plugin_api::dialog::list_row_id(id, idx);
+                    if let Some(node) = self.list_trees.get(id).and_then(|rows| rows.get(idx)) {
+                        let message = |kind: fn(String, String, usize) -> PluginPanelMsg| {
+                            Message::PluginPanel(kind(pid.clone(), cid.clone(), idx))
+                        };
+                        let enabled = !is_disabled && !self.disabled_controls.contains(&row_id);
+                        list_col = list_col.push(list_tree_row(
+                            opt,
+                            *node,
+                            self.row_colors.get(&row_id),
+                            is_selected,
+                            enabled.then(|| {
+                                (message(PluginPanelMsg::ListSelect), message(PluginPanelMsg::ListRightClick))
+                            }),
+                            (!is_disabled).then(|| message(PluginPanelMsg::ListToggle)),
+                        ));
+                        continue;
+                    }
                     let content = list_row_content(
                         text(opt.as_str()).size(ui_text::UI).line_height(ui_text::line()),
                         self.row_colors.get(&row_id),
@@ -2184,6 +2207,8 @@ pub enum PluginPanelMsg {
     ListSelect(String, String, usize),
     /// A right-click on a ListBox row (API v90): panel, control, row.
     ListRightClick(String, String, usize),
+    /// A click on the triangle of a tree row of a ListBox (API v90).
+    ListToggle(String, String, usize),
     FilePick(String, String),
     FilePicked(String, String, Option<std::path::PathBuf>),
     FileTextChange(String, String, String),

@@ -64,6 +64,8 @@ pub struct PluginDialogState {
     pub disabled_controls: HashSet<String>,
     /// Current list row accents, independent of selection and enabled state.
     pub row_colors: HashMap<String, [u8; 3]>,
+    /// The lists shown as trees, by list id (API v90).
+    pub list_trees: HashMap<String, Vec<ocs_plugin_api::dialog::ListTreeRow>>,
     pub hidden_controls: HashSet<String>,
     pub dynamic_choice_options: HashMap<String, Vec<String>>,
     /// The typed filter and list of each searchable dropdown (api v60).
@@ -260,6 +262,7 @@ impl PluginDialogState {
         }
         let disabled_controls = def.disabled.iter().cloned().collect();
         let row_colors = def.row_colors.clone();
+        let list_trees = def.list_trees.clone();
         let search_choices = SearchChoices::build(
             def.rows.iter().map(|r| r.controls.as_slice()),
             &def.searchable,
@@ -283,6 +286,7 @@ impl PluginDialogState {
             collapsed_sections,
             disabled_controls,
             row_colors,
+            list_trees,
             hidden_controls: HashSet::new(),
             dynamic_choice_options: HashMap::new(),
             search_choices,
@@ -346,6 +350,7 @@ impl PluginDialogState {
             &mut self.table_values,
             &mut self.disabled_controls,
             &mut self.row_colors,
+            &mut self.list_trees,
             &mut self.hidden_controls,
             &mut self.dynamic_choice_options,
         );
@@ -744,6 +749,7 @@ impl PluginDialogState {
             collapsed_sections: &self.collapsed_sections,
             disabled_controls: &self.disabled_controls,
             row_colors: &self.row_colors,
+            list_trees: &self.list_trees,
             placeholders: &self.def.placeholders,
             tooltips: &self.def.tooltips,
             hidden_controls: &self.hidden_controls,
@@ -778,6 +784,8 @@ pub enum PluginDialogMsg {
     ListSelect(String, usize),
     /// A right-click on a ListBox row (API v90).
     ListRightClick(String, usize),
+    /// A click on the triangle of a tree row of a ListBox (API v90).
+    ListToggle(String, usize),
     /// Color selection change in a plugin modal dialog control.
     ColorChange(String, [u8; 3]),
     /// User clicked Browse on a file picker control in a plugin modal dialog.

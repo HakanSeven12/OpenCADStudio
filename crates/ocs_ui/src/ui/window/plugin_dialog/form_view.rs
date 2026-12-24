@@ -29,6 +29,35 @@ pub(crate) fn list_row_content<'a>(
         .into()
 }
 
+/// A list row shown as a row of a tree (API v90). `press` and `right` are
+/// `None` on a disabled row, whose triangle still works.
+pub(crate) fn list_tree_row<'a>(
+    label: &str,
+    node: ocs_plugin_api::dialog::ListTreeRow,
+    accent: Option<&[u8; 3]>,
+    selected: bool,
+    press: Option<(Message, Message)>,
+    toggle: Option<Message>,
+) -> Element<'a, Message> {
+    // Deeper rows stay in view in a narrow panel.
+    const DEEPEST: u16 = 32;
+    let mut row = crate::ui::kit::tree_row(label)
+        .depth(node.depth.min(DEEPEST))
+        .selected(selected)
+        .muted(press.is_none());
+    row = match (node.expanded, toggle) {
+        (Some(open), Some(toggle)) => row.fold(open, toggle),
+        _ => row.caret_room(),
+    };
+    if accent.is_some() {
+        row = row.icon(list_row_content(Space::new(), accent));
+    }
+    if let Some((left, right)) = press {
+        row = row.on_press(left).on_right_press(right);
+    }
+    row.view()
+}
+
 /// Height cap of a long table's scroll box in a plugin dialog.
 const TABLE_MAX_HEIGHT_PX: f32 = 420.0;
 /// Tables up to this many rows take their natural height.
@@ -183,6 +212,7 @@ pub struct FormControlView<'a> {
     pub collapsed_sections: &'a HashSet<String>,
     pub disabled_controls: &'a HashSet<String>,
     pub row_colors: &'a HashMap<String, [u8; 3]>,
+    pub list_trees: &'a HashMap<String, Vec<ocs_plugin_api::dialog::ListTreeRow>>,
     /// The hint each empty text-entry control shows, by id (api v56).
     pub placeholders: &'a HashMap<String, String>,
     /// The tooltip of each control, by id (api v59).
@@ -950,6 +980,31 @@ impl<'a> FormControlView<'a> {
                     let cid = id.clone();
                     let pid = panel_id.clone();
                     let row_id = ocs_plugin_api::dialog::list_row_id(id, idx);
+                    if let Some(node) = self.list_trees.get(id).and_then(|rows| rows.get(idx)) {
+                        let message = |kind: fn(String, String, usize) -> PluginPanelMsg,
+                                       own: fn(String, usize) -> PluginDialogMsg| {
+                            match &pid {
+                                Some(p) => Message::PluginPanel(kind(p.clone(), cid.clone(), idx)),
+                                None => Message::PluginDialog(own(cid.clone(), idx)),
+                            }
+                        };
+                        let enabled = !is_disabled && !self.disabled_controls.contains(&row_id);
+                        list_col = list_col.push(list_tree_row(
+                            opt,
+                            *node,
+                            self.row_colors.get(&row_id),
+                            is_selected,
+                            enabled.then(|| {
+                                (
+                                    message(PluginPanelMsg::ListSelect, PluginDialogMsg::ListSelect),
+                                    message(PluginPanelMsg::ListRightClick, PluginDialogMsg::ListRightClick),
+                                )
+                            }),
+                            (!is_disabled)
+                                .then(|| message(PluginPanelMsg::ListToggle, PluginDialogMsg::ListToggle)),
+                        ));
+                        continue;
+                    }
                     let content = list_row_content(
                         text(opt.as_str()).size(12),
                         self.row_colors.get(&row_id),

@@ -1666,7 +1666,7 @@ impl OpenCADStudio {
                     val,
                 ))))
             }
-            (DialogControl::ListBox { .. }, "change" | "right_click") => {
+            (DialogControl::ListBox { .. }, "change" | "right_click" | "toggle") => {
                 let pick = req["value"].get("Choice").unwrap_or(&req["value"]);
                 let Some(index) = pick["index"].as_u64().or_else(|| pick.as_u64()) else {
                     return Err(failure(
@@ -1677,10 +1677,10 @@ impl OpenCADStudio {
                 let Ok(index) = usize::try_from(index) else {
                     return Err(failure("invalid_request", "index out of range"));
                 };
-                let row = if action == "right_click" {
-                    PluginPanelMsg::ListRightClick
-                } else {
-                    PluginPanelMsg::ListSelect
+                let row = match action {
+                    "right_click" => PluginPanelMsg::ListRightClick,
+                    "toggle" => PluginPanelMsg::ListToggle,
+                    _ => PluginPanelMsg::ListSelect,
                 };
                 Ok(self.update(Message::PluginPanel(row(
                     panel_id.to_string(),

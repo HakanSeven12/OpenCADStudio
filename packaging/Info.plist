@@ -63,6 +63,79 @@
             <key>LSHandlerRank</key>
             <string>Alternate</string>
         </dict>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>IFCCAD Drawing</string>
+            <key>CFBundleTypeRole</key>
+            <string>Editor</string>
+            <key>CFBundleTypeIconFile</key>
+            <string>AppIcon</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>io.github.HakanSeven12.OpenCadStudio.ifccad</string>
+            </array>
+            <key>LSHandlerRank</key>
+            <string>Owner</string>
+        </dict>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>IFCX Drawing</string>
+            <key>CFBundleTypeRole</key>
+            <string>Editor</string>
+            <key>CFBundleTypeIconFile</key>
+            <string>AppIcon</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>io.github.HakanSeven12.OpenCadStudio.ifcx</string>
+            </array>
+            <key>LSHandlerRank</key>
+            <string>Alternate</string>
+        </dict>
+    </array>
+    <key>UTExportedTypeDeclarations</key>
+    <array>
+        <dict>
+            <key>UTTypeIdentifier</key>
+            <string>io.github.HakanSeven12.OpenCadStudio.ifccad</string>
+            <key>UTTypeDescription</key>
+            <string>IFCCAD Drawing</string>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>public.data</string>
+            </array>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array>
+                    <string>ifccad</string>
+                </array>
+                <key>public.mime-type</key>
+                <array>
+                    <string>application/vnd.ifccad</string>
+                </array>
+            </dict>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key>
+            <string>io.github.HakanSeven12.OpenCadStudio.ifcx</string>
+            <key>UTTypeDescription</key>
+            <string>IFCX Drawing</string>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>public.json</string>
+            </array>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array>
+                    <string>ifcx</string>
+                </array>
+                <key>public.mime-type</key>
+                <array>
+                    <string>application/vnd.ifcx</string>
+                </array>
+            </dict>
+        </dict>
     </array>
     <!-- Declare (import) the DWG/DXF UTIs we claim above. Without a
          declaration Launch Services cannot map the .dwg/.dxf filename

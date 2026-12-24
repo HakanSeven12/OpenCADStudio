@@ -1,4 +1,4 @@
-//! "Make Open CAD Studio the default for .dwg / .dxf" — the platform-specific
+//! "Make Open CAD Studio the default for .dwg / .dxf / .ifccad / .ifcx" — the platform-specific
 //! plumbing behind the one-time first-launch prompt (see `app::update`'s
 //! `AssocPrompt*` handlers).
 //!
@@ -15,7 +15,7 @@
 //!     `mimeapps.list`; no separate consent step. The .desktop file already
 //!     declares the matching `MimeType=` entries.
 //!   * macOS — LaunchServices' `LSSetDefaultRoleHandlerForContentType` binds
-//!     the DWG/DXF UTIs (declared in the bundle's Info.plist) to this app's
+//!     the drawing UTIs (declared in the bundle's Info.plist) to this app's
 //!     bundle id.
 //!
 //! The work runs on a dedicated thread because the Windows dialog is modal and
@@ -29,8 +29,11 @@
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub const APP_ID: &str = "io.github.HakanSeven12.OpenCadStudio";
 
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+const DEFAULT_SET: &str = "Open CAD Studio is now the default for .dwg, .dxf, .ifccad and .ifcx files.";
+
 /// Silently register this app as *a* handler (not necessarily the default) for
-/// .dwg / .dxf, so it appears in the OS "Open with" list. Unlike
+/// drawings, so it appears in the OS "Open with" list. Unlike
 /// [`set_default_app`], this changes no defaults and shows no UI — it just makes
 /// the running binary discoverable as a handler, which the installers already
 /// do for installed builds but the portable .exe / AppImage otherwise lack.
@@ -61,7 +64,7 @@ pub fn register_as_handler() -> Result<(), String> {
 }
 
 /// Remove this app's file-handler registration (the inverse of
-/// [`register_as_handler`]) so it no longer claims .dwg/.dxf/.bak. Best-effort.
+/// [`register_as_handler`]) so it no longer claims drawings or .bak. Best-effort.
 pub fn unregister_handler() -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
@@ -103,7 +106,7 @@ pub fn install_thumbnailer() {
     // registered by LaunchServices automatically — nothing to do at runtime.
 }
 
-/// Try to make this app the default handler for .dwg and .dxf. Returns a short
+/// Try to make this app the default handler for drawings. Returns a short
 /// human-readable status string on success, or an error message on failure.
 pub async fn set_default_app() -> Result<String, String> {
     let (tx, rx) = iced_runtime::futures::futures::channel::oneshot::channel();
@@ -259,17 +262,23 @@ mod windows_impl {
         KEY_WRITE, REG_OPTION_NON_VOLATILE, REG_SZ,
     };
 
+    /// The file types: extension, ProgID and the name Explorer shows.
+    const FILE_TYPES: [(&str, &str, &str); 5] = [
+        (".dwg", "OpenCADStudio.DWG", "DWG Drawing"),
+        (".dxf", "OpenCADStudio.DXF", "DXF Drawing"),
+        (".ifccad", "OpenCADStudio.IFCCAD", "IFCCAD Drawing"),
+        (".ifcx", "OpenCADStudio.IFCX", "IFCX Drawing"),
+        // `.bak` copies hold the drawing as it was and open the same way.
+        (".bak", "OpenCADStudio.BAK", "CAD Backup"),
+    ];
+
     /// Remove the per-user keys this app created — undoes [`register_handler`].
-    /// Best-effort: leaves the shared `.dwg/.dxf/.bak` OpenWithProgids values
+    /// Best-effort: leaves the shared OpenWithProgids values
     /// (they point at now-deleted ProgIDs, which Windows simply ignores).
     pub(super) fn unregister_handler() -> Result<(), String> {
-        for key in [
-            r"Software\Classes\Applications\OpenCADStudio.exe",
-            r"Software\Classes\OpenCADStudio.DWG",
-            r"Software\Classes\OpenCADStudio.DXF",
-            r"Software\Classes\OpenCADStudio.BAK",
-            r"Software\Open CAD Studio",
-        ] {
+        let progids = FILE_TYPES.map(|(_, progid, _)| format!(r"Software\Classes\{progid}"));
+        let own = [r"Software\Classes\Applications\OpenCADStudio.exe", r"Software\Open CAD Studio"];
+        for key in own.into_iter().chain(progids.iter().map(String::as_str)) {
             let w = wide(key);
             unsafe {
                 RegDeleteTreeW(HKEY_CURRENT_USER, w.as_ptr());
@@ -408,68 +417,36 @@ mod windows_impl {
             None,
             &format!("\"{exe}\",0"),
         )?;
-        // Listing the extensions under SupportedTypes is what makes the app
-        // appear in the "Open with → Choose another app" picker for them.
-        set_string(&format!(r"{APP_BASE}\SupportedTypes"), Some(".dwg"), "")?;
-        set_string(&format!(r"{APP_BASE}\SupportedTypes"), Some(".dxf"), "")?;
-        // `.bak` copies hold verbatim DWG/DXF content and open the same way.
-        set_string(&format!(r"{APP_BASE}\SupportedTypes"), Some(".bak"), "")?;
 
-        // ── ProgIDs (per-user mirror of the MSI's) ──────────────────────────
-        // The Capabilities entries below point at these, and they must resolve
-        // to a real open command for "set as default" to apply them.
-        register_progid(&exe, "OpenCADStudio.DWG", "DWG Drawing")?;
-        register_progid(&exe, "OpenCADStudio.DXF", "DXF Drawing")?;
-        register_progid(&exe, "OpenCADStudio.BAK", "CAD Backup")?;
+        // ── File types ──────────────────────────────────────────────────────
+        // SupportedTypes is what makes the app appear in the "Open with →
+        // Choose another app" picker. The ProgIDs are the per-user mirror of
+        // the MSI's: the Capabilities entries point at them, and they must
+        // resolve to a real open command for "set as default" to apply them.
+        const CAP: &str = r"Software\Open CAD Studio\Capabilities";
+        for (extension, progid, name) in FILE_TYPES {
+            set_string(&format!(r"{APP_BASE}\SupportedTypes"), Some(extension), "")?;
+            register_progid(&exe, progid, name)?;
+            set_string(&format!(r"Software\Classes\{extension}\OpenWithProgids"), Some(progid), "")?;
+            set_string(&format!(r"{CAP}\FileAssociations"), Some(extension), progid)?;
+        }
         // Backups keep the system's generic icon so they stand apart from the
         // drawings next to them (#2875).
         let bak_icon = wide(r"Software\Classes\OpenCADStudio.BAK\DefaultIcon");
         unsafe {
             RegDeleteTreeW(HKEY_CURRENT_USER, bak_icon.as_ptr());
         }
-        // Also offer the ProgIDs in each extension's Open-with list.
-        set_string(
-            r"Software\Classes\.dwg\OpenWithProgids",
-            Some("OpenCADStudio.DWG"),
-            "",
-        )?;
-        set_string(
-            r"Software\Classes\.dxf\OpenWithProgids",
-            Some("OpenCADStudio.DXF"),
-            "",
-        )?;
-        set_string(
-            r"Software\Classes\.bak\OpenWithProgids",
-            Some("OpenCADStudio.BAK"),
-            "",
-        )?;
 
         // ── Capabilities + RegisteredApplications ───────────────────────────
         // Mirrors the MSI's DefaultPrograms component, but per-user, so the
         // portable build is a Default-Apps candidate too. The value name in
         // RegisteredApplications must equal the name passed to
         // LaunchAdvancedAssociationUI ("Open CAD Studio").
-        const CAP: &str = r"Software\Open CAD Studio\Capabilities";
         set_string(CAP, Some("ApplicationName"), "Open CAD Studio")?;
         set_string(
             CAP,
             Some("ApplicationDescription"),
-            "2D/3D CAD application for DWG and DXF drawings.",
-        )?;
-        set_string(
-            &format!(r"{CAP}\FileAssociations"),
-            Some(".dwg"),
-            "OpenCADStudio.DWG",
-        )?;
-        set_string(
-            &format!(r"{CAP}\FileAssociations"),
-            Some(".dxf"),
-            "OpenCADStudio.DXF",
-        )?;
-        set_string(
-            &format!(r"{CAP}\FileAssociations"),
-            Some(".bak"),
-            "OpenCADStudio.BAK",
+            "2D/3D CAD application for DWG, DXF and IFCX drawings.",
         )?;
         set_string(
             r"Software\RegisteredApplications",
@@ -729,8 +706,9 @@ mod linux_impl {
         Ok(())
     }
 
-    /// Install a high-priority shared-mime-info magic rule so DWG/DXF *content*
-    /// is recognised regardless of extension. Without it a `.bak` copy matches
+    /// Name the IFCCAD and IFCX file types, and install a high-priority
+    /// shared-mime-info magic rule so DWG/DXF *content* is recognised
+    /// regardless of extension. Without it a `.bak` copy matches
     /// the freedesktop `*.bak` glob (application/x-trash) and never reaches us;
     /// the magic (priority 90) beats that glob so DWG/DXF backups open with the
     /// app. Best-effort + idempotent (skips the slow DB refresh when unchanged).
@@ -756,6 +734,17 @@ mod linux_impl {
   </mime-type>
   <mime-type type="image/vnd.dxf">
 {bak_glob}    <magic priority="100"><match value="AutoCAD Binary DXF" type="string" offset="0"/></magic>
+  </mime-type>
+  <mime-type type="application/vnd.ifccad">
+    <comment>IFCCAD drawing</comment>
+    <icon name="{APP_ID}"/>
+    <glob pattern="*.ifccad"/>
+  </mime-type>
+  <mime-type type="application/vnd.ifcx">
+    <comment>IFCX drawing</comment>
+    <icon name="{APP_ID}"/>
+    <sub-class-of type="application/json"/>
+    <glob pattern="*.ifcx"/>
   </mime-type>
 </mime-info>
 "#
@@ -897,10 +886,11 @@ mod linux_impl {
         let desktop = format!("{APP_ID}.desktop");
         let status = std::process::Command::new("xdg-mime")
             .args(["default", &desktop, "image/vnd.dwg", "image/vnd.dxf"])
+            .args(["application/vnd.ifccad", "application/vnd.ifcx"])
             .status()
             .map_err(|e| format!("could not run xdg-mime: {e}"))?;
         if status.success() {
-            Ok("Open CAD Studio is now the default for .dwg and .dxf files.".to_string())
+            Ok(super::DEFAULT_SET.to_string())
         } else {
             Err(format!("xdg-mime exited with {status}"))
         }
@@ -923,7 +913,7 @@ mod linux_impl {
             // StartupWMClass, which must equal the WM_CLASS iced sets: APP_ID.
             assert!(lines.contains(&format!("Icon={APP_ID}").as_str()));
             assert!(lines.contains(&format!("StartupWMClass={APP_ID}").as_str()));
-            assert!(lines.contains(&"MimeType=image/vnd.dwg;image/vnd.dxf;"));
+            assert!(lines.contains(&"MimeType=image/vnd.dwg;image/vnd.dxf;application/vnd.ifccad;application/vnd.ifcx;"));
 
             // Everything else, translations included, is the packaged file.
             let packaged: Vec<&str> = PACKAGED_DESKTOP_ENTRY.lines().collect();
@@ -1029,7 +1019,12 @@ mod macos_impl {
         }
         // UTIs declared in packaging/Info.plist's CFBundleDocumentTypes.
         let mut last_err: Option<String> = None;
-        for uti in ["com.autodesk.dwg", "com.autodesk.dxf"] {
+        for uti in [
+            "com.autodesk.dwg",
+            "com.autodesk.dxf",
+            "io.github.HakanSeven12.OpenCadStudio.ifccad",
+            "io.github.HakanSeven12.OpenCadStudio.ifcx",
+        ] {
             let ct = cfstr(uti);
             if ct.is_null() {
                 last_err = Some("could not build the content-type string".to_string());
@@ -1043,7 +1038,7 @@ mod macos_impl {
         }
         unsafe { CFRelease(bundle as *const c_void) };
         match last_err {
-            None => Ok("Open CAD Studio is now the default for .dwg and .dxf files.".to_string()),
+            None => Ok(super::DEFAULT_SET.to_string()),
             Some(e) => Err(e),
         }
     }

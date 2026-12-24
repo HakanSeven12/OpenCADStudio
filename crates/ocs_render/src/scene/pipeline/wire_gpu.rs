@@ -693,6 +693,11 @@ pub fn wire_distances(wire: &WireModel) -> WireDashes {
         }
         return WireDashes { dists, run_totals };
     }
+    if explicit && total < 0.0 {
+        // Part of a closed path of that length.
+        run_totals.fill(total);
+        return WireDashes { dists, run_totals };
+    }
     if total <= 1e-6 {
         return WireDashes { dists, run_totals };
     }

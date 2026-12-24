@@ -72,7 +72,8 @@ its automatic sizing. Declare API v84 or later when sending `Sized`.
   to every loaded plugin:
   - `change` for text/number/checkbox/choice/color/file edits (live, per
     keystroke for text);
-  - `click` for buttons **without** an `action` string;
+  - `click` for buttons **without** an `action` string and for list rows;
+  - `toggle` for the triangle of a list row and `button` for its button;
   - built-in keywords (`close`/`hide`, `clear`, `reset`) are consumed by the
     host before reaching plugins.
 - `on_notification` carries **no host reference**: plugins TRACK control
@@ -167,6 +168,64 @@ entry for the normal appearance. Selection and disabled state work as
 before. Accents follow row indices, so when filtering or reordering the
 options, clear obsolete accents and set the ones for the new positions.
 Declare API v85 or later when sending accents.
+
+## List rows (API v92)
+
+A `ListRow` is one row of a list as a control of its own: with a mark, a
+second line, a note and a button, and with room for other controls between
+two rows. It is drawn as the host's own palettes draw their rows. Put rows
+under one another and they touch, so they read as one list. A list of plain
+names is shorter to write as a `ListBox`.
+
+```rust
+use ocs_plugin_api::dialog::{DialogControl, ListTreeRow, RowIcon, RowMark, TextStyle};
+
+let row = DialogControl::ListRow {
+    id: "buildings".into(),
+    title: "Buildings".into(),
+    detail: Some("City register, today".into()),
+    detail_style: TextStyle::Muted,
+    mark: Some(RowMark::Eye(true)),
+    note: Some("1,071".into()),
+    button: Some("Update".into()),
+    icon: Some(RowIcon::Again),
+    tree: ListTreeRow { depth: 0, expanded: Some(false) },
+    heads_group: false,
+};
+```
+
+Every part but the title is optional. The plugin hears a `PanelAction` with
+the row's id:
+
+| Pressed | `action` | `value` |
+|---|---|---|
+| The row | `click` | none |
+| The triangle | `toggle` | none |
+| The mark | `change` | `Bool` |
+| The button | `button` | none |
+
+- The mark is the row's value: `panel_snapshot` reports it as a `Bool`, and
+  a `Bool` update sets it.
+- `tree` is the `ListTreeRow` of a list shown as a tree. The row does not
+  fold anything itself. On a `toggle`, register the panel again with
+  `expanded: Some(true)` and the controls that belong under the row after it.
+  Rows under it get a `depth` one higher: each level moves the triangle, mark,
+  title and detail to the right, six levels at most; the note and the button
+  stay at the end. A row without a triangle keeps no room for one.
+- With an `icon` (`Add`, `ZoomTo`, `Stop`, `Again`) the button shows the
+  host's own icon for it, flat until the pointer is on it, and its caption
+  in a tooltip. Without one the button shows the caption.
+- A row that `heads_group` has a larger, bold title, for the rows a long list
+  is divided by.
+- In a panel a title without a note wraps. Otherwise a title or note without
+  room is cut with "…" and shown whole in a tooltip. The detail wraps, so it
+  can carry a message; give it `TextStyle::Success` or `TextStyle::Danger`
+  for a state.
+- A row in `disabled` is greyed and only its triangle still works.
+- Automation: `panel_action` with `click`, `toggle`, `button`, or `change` and a
+  boolean.
+
+Declare API v92 or later when sending a `ListRow`.
 
 ## Icons
 

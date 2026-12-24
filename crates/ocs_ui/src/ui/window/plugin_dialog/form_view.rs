@@ -581,6 +581,13 @@ impl<'a> FormControlView<'a> {
                 pages,
                 default_index,
             } => self.tabs(id, labels, pages, *default_index, is_disabled),
+            DialogControl::ListRow { id, .. } => list_row(
+                self.panel_id,
+                control,
+                self.bool_values.get(id).copied().unwrap_or(false),
+                self.tooltips.contains_key(id),
+                is_disabled,
+            ),
             DialogControl::Popup {
                 id,
                 controls,
@@ -683,21 +690,18 @@ impl<'a> FormControlView<'a> {
                 }
             }
             DialogControl::Sized { controls, width } => {
-                let mut col_el = column![].spacing(8);
-                for c in controls {
-                    if c.id().is_some_and(|id| self.hidden_controls.contains(id)) {
-                        continue;
-                    }
-                    col_el = col_el.push(self.view_control_inner(c, is_disabled));
-                }
-                col_el.width(sized_width(*width)).into()
+                stacked(controls, self.hidden_controls, 8.0, |c| self.view_control_inner(c, is_disabled))
+                    .width(sized_width(*width))
+                    .into()
             }
             DialogControl::Column {
                 controls,
                 align_h,
                 align_v,
             } => {
-                let mut col_el = column![].spacing(8);
+                let mut col_el = stacked(controls, self.hidden_controls, 8.0, |c| {
+                    self.view_control_inner(c, is_disabled)
+                });
                 match align_h {
                     Some(HorizontalAlign::Left) => {
                         col_el = col_el.align_x(iced::alignment::Horizontal::Left);
@@ -709,12 +713,6 @@ impl<'a> FormControlView<'a> {
                         col_el = col_el.align_x(iced::alignment::Horizontal::Right);
                     }
                     None => {}
-                }
-                for c in controls {
-                    if c.id().is_some_and(|id| self.hidden_controls.contains(id)) {
-                        continue;
-                    }
-                    col_el = col_el.push(self.view_control_inner(c, is_disabled));
                 }
                 match align_v {
                     Some(VerticalAlign::Top) => container(col_el)
@@ -1277,14 +1275,10 @@ impl<'a> FormControlView<'a> {
                 }
 
                 if !is_collapsed {
-                    let mut inner_items = column![].spacing(6).width(Fill);
-                    for c in controls {
-                        if c.id().is_some_and(|cid| self.hidden_controls.contains(cid)) {
-                            continue;
-                        }
-                        inner_items = inner_items.push(self.view_field_item(c, is_disabled));
-                    }
-                    group_col = group_col.push(inner_items);
+                    let inner_items = stacked(controls, self.hidden_controls, 6.0, |c| {
+                        self.view_field_item(c, is_disabled)
+                    });
+                    group_col = group_col.push(inner_items.width(Fill));
                 }
 
                 container(group_col)
@@ -1628,23 +1622,39 @@ impl<'a> FormControlView<'a> {
 }
 
 /// A [`DialogControl::StyledText`] (API v19), shared by dialogs and dock
-/// panels. Status styles take the theme's own success/warning/danger colour,
-/// adjusted in hue only as far as it needs to read on the panel surface.
+/// panels.
 pub fn styled_text<'a>(
     msg: &'a str,
     style: TextStyle,
     align_h: Option<HorizontalAlign>,
 ) -> Element<'a, Message> {
+    let size = if style == TextStyle::Heading { 15 } else { 12 };
+    let shown = in_text_style(text(msg).size(size), style);
+    match align_h {
+        Some(h) => container(shown.align_x(match h {
+            HorizontalAlign::Left => iced::alignment::Horizontal::Left,
+            HorizontalAlign::Center => iced::alignment::Horizontal::Center,
+            HorizontalAlign::Right => iced::alignment::Horizontal::Right,
+        }))
+        .width(Fill)
+        .into(),
+        None => shown.into(),
+    }
+}
+
+/// `shown` in the weight and colour of `style`, at the size it has. Status
+/// styles take the theme's own success/warning/danger colour, adjusted in hue
+/// only as far as it needs to read on the panel surface.
+pub(crate) fn in_text_style<'a>(shown: iced::widget::Text<'a>, style: TextStyle) -> iced::widget::Text<'a> {
     let bold = iced::Font::DEFAULT.weight(iced::font::Weight::Bold);
-    let mut t = match style {
-        TextStyle::Normal => text(msg).size(12),
-        TextStyle::Muted => text(msg).size(12).style(|theme: &Theme| text::Style {
+    match style {
+        TextStyle::Normal => shown,
+        TextStyle::Muted => shown.style(|theme: &Theme| text::Style {
             color: Some(crate::ui::style::readable::muted_text(theme)),
         }),
-        TextStyle::Strong => text(msg).size(12).font(bold),
-        TextStyle::Heading => text(msg).size(15).font(bold),
+        TextStyle::Strong | TextStyle::Heading => shown.font(bold),
         TextStyle::Success | TextStyle::Warning | TextStyle::Danger => {
-            text(msg).size(12).font(bold).style(move |theme: &Theme| {
+            shown.font(bold).style(move |theme: &Theme| {
                 let palette = theme.palette();
                 let accent = match style {
                     TextStyle::Success => palette.success.base.color,
@@ -1656,17 +1666,6 @@ pub fn styled_text<'a>(
                 }
             })
         }
-    };
-    match align_h {
-        Some(h) => {
-            t = t.align_x(match h {
-                HorizontalAlign::Left => iced::alignment::Horizontal::Left,
-                HorizontalAlign::Center => iced::alignment::Horizontal::Center,
-                HorizontalAlign::Right => iced::alignment::Horizontal::Right,
-            });
-            container(t).width(Fill).into()
-        }
-        None => t.into(),
     }
 }
 

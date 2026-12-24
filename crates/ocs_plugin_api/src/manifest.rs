@@ -542,7 +542,15 @@
 /// controls to its bottom edge and let a `ListBox` take the height it has left
 /// (#5767): `footer` and `fill_heights` at the end of `PanelDef`. Nothing else
 /// is appended to the wire; a plugin that uses any of it declares v91.
-pub const API_VERSION: u32 = 91;
+///
+/// v92 appends `DialogControl::ListRow` (wire tag 32) with `RowMark` and
+/// `RowIcon`: one row of a list as a control of its own, with an optional
+/// second line, mark, note and button beside the [`ListTreeRow`] of v90. It
+/// reports `"click"`, `"toggle"`, `"change"` and `"button"`. A v91 host cannot
+/// decode it, so a plugin that sends it declares v92.
+///
+/// [`ListTreeRow`]: crate::dialog::ListTreeRow
+pub const API_VERSION: u32 = 92;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

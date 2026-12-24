@@ -1961,6 +1961,9 @@ pub fn adopt_real_gradings(document: &mut Document) {
         .collect();
     let own: Vec<Handle> = made.iter().map(|r| r.0).collect();
     records.extend(made);
+    if records.is_empty() {
+        return;
+    }
     // Last written first: a record is taken back only while it is the
     // last its site's container gave.
     records.sort_by_key(|r| std::cmp::Reverse(r.0.value()));

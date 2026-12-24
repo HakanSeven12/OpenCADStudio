@@ -743,7 +743,8 @@ pub enum DashClosure {
     /// A CIRCLE or a full ELLIPSE: the pattern starts at the first point.
     Curve,
     /// A closed polyline with PLINEGEN: the pattern starts at the point holding
-    /// the polyline's second vertex.
+    /// the polyline's second vertex. Or a RAY or an XLINE, which has no ends to
+    /// align: the pattern starts at the point holding its base.
     Polyline { start: u32 },
 }
 

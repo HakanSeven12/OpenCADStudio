@@ -1908,7 +1908,12 @@ fn tessellate_entity_inner(
                         ]
                     })
                     .collect();
-                (path, base.dash_closure, None)
+                // A walk has no way round an endless line: it goes along it.
+                let closure = match e {
+                    EntityType::Ray(_) | EntityType::XLine(_) => DashClosure::Open,
+                    _ => base.dash_closure,
+                };
+                (path, closure, None)
             });
             let scale = (lt_scale * pslt_factor * complex_lt_anno).max(1e-4);
             // A pattern under the view's pixel is not walked: the base wires

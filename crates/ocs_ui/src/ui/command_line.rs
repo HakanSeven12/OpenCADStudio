@@ -1366,13 +1366,22 @@ impl CommandLine {
         rows
     }
 
-    fn default_cursor(rows: &[PopupRow]) -> Option<usize> {
-        if rows.is_empty() {
-            return None;
-        }
-        rows.iter()
+    /// The row Enter takes before the arrow keys chose one. A layer only when
+    /// its name starts with the text: layer names are made of common words, and
+    /// Enter on a word that is no command would otherwise move the work to
+    /// another layer.
+    fn default_cursor(&self, rows: &[PopupRow]) -> Option<usize> {
+        let first = rows
+            .iter()
             .position(|row| !matches!(row, PopupRow::GroupHeader { .. }))
-            .or(Some(0))
+            .unwrap_or(0);
+        match rows.get(first)? {
+            PopupRow::Content(item) if item.kind == ContentKind::Layer => {
+                let text = self.list_input().to_uppercase();
+                item.name.to_uppercase().starts_with(&text).then_some(first)
+            }
+            _ => Some(first),
+        }
     }
 
     fn active_cursor(&self, rows: &[PopupRow]) -> Option<usize> {
@@ -1381,7 +1390,7 @@ impl CommandLine {
         }
         self.autocomplete_cursor
             .map(|c| c.min(rows.len() - 1))
-            .or_else(|| Self::default_cursor(rows))
+            .or_else(|| self.default_cursor(rows))
     }
 
     fn sync_input_to_row(&mut self, row: &PopupRow) {

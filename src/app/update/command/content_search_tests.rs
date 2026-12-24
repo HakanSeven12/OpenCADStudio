@@ -64,6 +64,31 @@ fn a_typed_layer_name_shows_under_the_commands_and_enter_makes_it_current() {
     assert!(active_command(&app).is_none());
 }
 
+/// A word that is no command is told as such; a layer that only has it
+/// somewhere in its name is in the list, one arrow key away.
+#[test]
+fn enter_on_a_word_inside_a_layer_name_leaves_the_current_layer() {
+    let mut app = fresh_app();
+    add_layer(&mut app, "Contour lijn");
+    let i = app.active_tab;
+    let current = |app: &OpenCADStudio| {
+        app.tabs[i].scene.session.document.header.current_layer_name.clone()
+    };
+    let before = current(&app);
+
+    let _ = app.update(Message::CommandInput("LIJN".to_string()));
+    assert_eq!(app.command_line.content_rows().len(), 1);
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
+    assert_eq!(current(&app), before);
+    let error = app.command_line.last_error.as_deref().unwrap_or_default();
+    assert!(error.contains("LIJN"), "{error}");
+
+    let _ = app.update(Message::CommandInput("LIJN".to_string()));
+    assert!(app.command_line.autocomplete_next());
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
+    assert_eq!(current(&app), "Contour lijn");
+}
+
 #[test]
 fn a_typed_block_name_inserts_that_block() {
     let mut app = fresh_app();

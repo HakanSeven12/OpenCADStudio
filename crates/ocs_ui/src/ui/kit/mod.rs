@@ -60,6 +60,7 @@ mod tabs;
 mod toolbar;
 mod tooltip;
 mod tree;
+mod undoing;
 
 pub use dropdown::*;
 pub use field::*;
@@ -72,3 +73,4 @@ pub use tabs::*;
 pub use toolbar::*;
 pub use tooltip::*;
 pub use tree::*;
+pub use undoing::*;

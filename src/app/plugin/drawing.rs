@@ -32,6 +32,8 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 
+use crate::app::plugin_host::record_root;
+
 use super::grants::ReadBudget;
 use super::ops::OpContext;
 use super::reads::{applied_charged, named_grant, parse_handle, parsed_args, refused, serve_budgeted};
@@ -251,6 +253,7 @@ fn object_of(
                 (record.application_name.clone(), record.values.iter().map(data_out).collect())
             })
             .collect(),
+        records: Vec::new(),
         points_total: None,
     };
     if let Some(shape) = &mut object.shape {
@@ -832,20 +835,29 @@ pub(crate) fn records(
     })
 }
 
-/// The dictionary at `path` from the drawing's root; `None` when it, or one on
-/// the way, is not there.
-fn dictionary_at<'d>(document: &'d Document, path: &[String]) -> Option<&'d document::objects::Dictionary> {
+/// The dictionary at `path` from `root`; `None` when it, or one on the way, is
+/// not there.
+fn dictionary_at<'d>(
+    document: &'d Document,
+    root: Option<Handle>,
+    path: &[String],
+) -> Option<&'d document::objects::Dictionary> {
     let dictionary = |handle: Handle| match document.objects.get(&handle) {
         Some(ObjectType::Dictionary(dictionary)) => Some(dictionary),
         _ => None,
     };
-    let root = dictionary(document.header.named_objects_dict_handle)?;
+    let root = dictionary(root?)?;
     path.iter().try_fold(root, |at, name| dictionary(at.get(name.trim())?))
 }
 
 fn record_page(document: &Document, revision: u64, query: &RecordQuery) -> Result<RecordPage, Refusal> {
     let mut page = RecordPage { rev: revision, ..RecordPage::default() };
-    let Some(dictionary) = dictionary_at(document, &query.path) else {
+    let owner = query.owner.as_deref().map(handle_of).transpose()?;
+    if owner.is_some_and(|owner| document.get_entity(owner).is_none()) {
+        return Err(unknown_object(owner.unwrap_or(Handle::NULL)));
+    }
+    let root = record_root(document, owner.unwrap_or(Handle::NULL));
+    let Some(dictionary) = dictionary_at(document, root, &query.path) else {
         return Ok(page);
     };
     let key = |name: &str| (name.to_uppercase(), name.to_owned());
@@ -874,6 +886,7 @@ fn record_page(document: &Document, revision: u64, query: &RecordQuery) -> Resul
     }
     for (index, (name, handle, record)) in found.iter().enumerate() {
         let mut row = DataRecord {
+            owner: owner.map(hex),
             path: query.path.clone(),
             name: (*name).clone(),
             handle: Some(hex(*handle)),
@@ -965,8 +978,8 @@ fn entry_in(entry: &RecordEntry) -> Result<XRecordEntry, Refusal> {
 
 /// A change that was checked against the drawing as it is.
 enum Change {
-    Create(Box<EntityType>, Records),
-    Update(Handle, Box<DrawingObject>, Records),
+    Create(Box<EntityType>, Data),
+    Update(Handle, Box<DrawingObject>, Data),
     /// More of the object: points, loops, or vertices and faces.
     Append(Handle, More),
     Record(RecordWrite),
@@ -974,7 +987,12 @@ enum Change {
     Layer(Box<LayerDef>),
 }
 
-type Records = Vec<ExtendedDataRecord>;
+/// What is written with an object: its extended data, and records of its own
+/// dictionary.
+struct Data {
+    xdata: Vec<ExtendedDataRecord>,
+    records: Vec<RecordWrite>,
+}
 
 enum More {
     Points(Vec<Vec<f64>>),
@@ -983,6 +1001,8 @@ enum More {
 }
 
 struct RecordWrite {
+    /// The object whose dictionary holds the record; null for the drawing.
+    owner: Handle,
     path: Vec<String>,
     name: String,
     change: RecordChange,
@@ -1102,8 +1122,8 @@ struct Checker {
     erased: FxHashSet<Handle>,
     /// The vertices of the meshes the items before went on with.
     meshes: FxHashMap<Handle, usize>,
-    /// The records the items before wrote (true) or took away, by path and
-    /// name in upper case.
+    /// The records the items before wrote (true) or took away, by owner, path
+    /// and name in upper case.
     records: FxHashMap<Vec<String>, bool>,
 }
 
@@ -1149,7 +1169,7 @@ impl Checker {
                 }
                 ocs_plugin_api::entity_coverage::validate_new_canvas_entity(&entity)
                     .map_err(|message| ("InvalidGeometry", message))?;
-                Change::Create(Box::new(entity), self.records(context, &object)?)
+                Change::Create(Box::new(entity), self.data(context, &object, Handle::NULL)?)
             }
             DrawingChange::Update(mut object) => {
                 let handle = object.handle.as_deref().ok_or_else(|| invalid("which object? give its \"handle\""))?;
@@ -1170,8 +1190,8 @@ impl Checker {
                     object.shape = None;
                 }
                 updated(document, entity, &object)?;
-                let records = self.records(context, &object)?;
-                Change::Update(handle, Box::new(object), records)
+                let data = self.data(context, &object, handle)?;
+                Change::Update(handle, Box::new(object), data)
             }
             DrawingChange::AppendPoints { handle, points } => {
                 let handle = handle_of(&handle)?;
@@ -1202,8 +1222,8 @@ impl Checker {
             DrawingChange::AppendRecord(record) => {
                 Change::Record(self.record(document, &record, RecordChange::Append)?)
             }
-            DrawingChange::EraseRecord { path, name } => {
-                let record = DataRecord { path, name, ..DataRecord::default() };
+            DrawingChange::EraseRecord { owner, path, name } => {
+                let record = DataRecord { owner, path, name, ..DataRecord::default() };
                 Change::Record(self.record(document, &record, |_| RecordChange::Erase)?)
             }
             DrawingChange::Erase(handle) => {
@@ -1231,13 +1251,34 @@ impl Checker {
         record: &DataRecord,
         change: impl FnOnce(Vec<XRecordEntry>) -> RecordChange,
     ) -> Result<RecordWrite, Refusal> {
+        let owner = match &record.owner {
+            Some(owner) => {
+                let owner = handle_of(owner)?;
+                self.writable(document, owner)?;
+                owner
+            }
+            None => Handle::NULL,
+        };
+        self.record_of(document, owner, record_root(document, owner), record, change)
+    }
+
+    /// [`Self::record`] for `owner`, whose dictionary is `root`; `None` when it
+    /// has none yet.
+    fn record_of(
+        &mut self,
+        document: &Document,
+        owner: Handle,
+        root: Option<Handle>,
+        record: &DataRecord,
+        change: impl FnOnce(Vec<XRecordEntry>) -> RecordChange,
+    ) -> Result<RecordWrite, Refusal> {
         use crate::app::symbol_names::validated_symbol_name;
         let path = record.path.iter().map(|name| validated_symbol_name(name, "a dictionary name"));
         let path = path.collect::<Result<Vec<_>, _>>().map_err(invalid)?;
         let name = validated_symbol_name(&record.name, "a record name").map_err(invalid)?;
         let entries = record.entries.iter().map(entry_in).collect::<Result<Vec<_>, _>>()?;
         let stored = |path: &[String], name: &str| {
-            dictionary_at(document, path)?.get(name).and_then(|handle| document.objects.get(&handle))
+            dictionary_at(document, root, path)?.get(name).and_then(|handle| document.objects.get(&handle))
         };
         for depth in 0..path.len() {
             if !matches!(stored(&path[..depth], &path[depth]), None | Some(ObjectType::Dictionary(_))) {
@@ -1249,14 +1290,14 @@ impl Checker {
             Some(ObjectType::XRecord(_)) => true,
             Some(_) => return Err(("NameTaken", format!("{name:?} is another object of the drawing"))),
         };
-        let key: Vec<String> = path.iter().chain([&name]).map(|name| name.to_uppercase()).collect();
+        let key: Vec<String> = [&hex(owner)].into_iter().chain(&path).chain([&name]).map(|name| name.to_uppercase()).collect();
         let there = self.records.get(&key).copied().unwrap_or(there);
         let change = change(entries);
         if !there && !matches!(change, RecordChange::Set(_)) {
             return Err(("UnknownRecord", format!("the drawing has no record {name:?} there")));
         }
         self.records.insert(key, !matches!(change, RecordChange::Erase));
-        Ok(RecordWrite { path, name, change })
+        Ok(RecordWrite { owner, path, name, change })
     }
 
     /// The object `handle`, when a write may change it.
@@ -1264,7 +1305,7 @@ impl Checker {
         let entity = document
             .get_entity(handle)
             .filter(|_| !self.erased.contains(&handle))
-            .ok_or_else(|| ("UnknownHandle", format!("the drawing has no object {}", hex(handle))))?;
+            .ok_or_else(|| unknown_object(handle))?;
         if locked(document, &entity.common().layer) {
             return Err(locked_layer(&entity.common().layer));
         }
@@ -1284,14 +1325,30 @@ impl Checker {
         Ok(())
     }
 
-    /// The object's extended data as records, passed by the schemas the
-    /// plugins declare for theirs.
-    fn records(
-        &self,
+    /// The object's extended data, passed by the schemas the plugins declare
+    /// for theirs, and its records. `handle` is null for a new object.
+    fn data(
+        &mut self,
         context: &mut OpContext<'_, '_>,
         object: &DrawingObject,
-    ) -> Result<Records, Refusal> {
-        object
+        handle: Handle,
+    ) -> Result<Data, Refusal> {
+        // A new object has no records yet: what the items before wrote in the
+        // drawing's dictionary, or with another new object, is not its own.
+        let before = handle.is_null().then(|| std::mem::take(&mut self.records));
+        let mut records = Vec::with_capacity(object.records.len());
+        for record in &object.records {
+            if record.owner.is_some() {
+                return Err(invalid("a record in \"records\" is the object's; leave its \"owner\" out"));
+            }
+            let document = context.session.document();
+            let root = (!handle.is_null()).then(|| record_root(document, handle)).flatten();
+            records.push(self.record_of(document, handle, root, record, RecordChange::Set)?);
+        }
+        if let Some(before) = before {
+            self.records = before;
+        }
+        let xdata = object
             .xdata
             .iter()
             .map(|(app, values)| {
@@ -1311,8 +1368,13 @@ impl Checker {
                 }
                 Ok(record)
             })
-            .collect()
+            .collect::<Result<Vec<_>, Refusal>>()?;
+        Ok(Data { xdata, records })
     }
+}
+
+fn unknown_object(handle: Handle) -> Refusal {
+    ("UnknownHandle", format!("the drawing has no object {}", hex(handle)))
 }
 
 fn locked(document: &Document, layer: &str) -> bool {
@@ -1333,13 +1395,13 @@ fn apply(
     let mut changes = changes.into_iter().peekable();
     while let Some(change) = changes.next() {
         match change {
-            Change::Create(entity, records) => {
+            Change::Create(entity, first) => {
                 let mut entities = vec![*entity];
-                let mut data = vec![records];
+                let mut data = vec![first];
                 while let Some(Change::Create(..)) = changes.peek() {
-                    let Some(Change::Create(entity, records)) = changes.next() else { break };
+                    let Some(Change::Create(entity, next)) = changes.next() else { break };
                     entities.push(*entity);
-                    data.push(records);
+                    data.push(next);
                 }
                 // A layer an item before it made is known by its own spelling
                 // only now.
@@ -1350,22 +1412,22 @@ fn apply(
                     }
                 }
                 let made = context.session.add_entities(entities);
-                for (handle, records) in made.into_iter().zip(data) {
+                for (handle, data) in made.into_iter().zip(data) {
                     if handle.is_null() {
                         return Err("the host did not take a new object".to_owned());
                     }
-                    write_records(context, handle, records)?;
+                    write_data(context, handle, data)?;
                     handles.push(handle);
                 }
             }
-            Change::Update(handle, object, records) => {
-                let mut run = vec![(handle, *object, records)];
+            Change::Update(handle, object, data) => {
+                let mut run = vec![(handle, *object, data)];
                 while let Some(Change::Update(next, ..)) = changes.peek() {
                     if run.iter().any(|(handle, ..)| handle == next) {
                         break;
                     }
-                    let Some(Change::Update(handle, object, records)) = changes.next() else { break };
-                    run.push((handle, *object, records));
+                    let Some(Change::Update(handle, object, data)) = changes.next() else { break };
+                    run.push((handle, *object, data));
                 }
                 let document = context.session.document();
                 let entities = run
@@ -1391,11 +1453,11 @@ fn apply(
                 if !context.session.update_entities(attributes).into_iter().all(|done| done) {
                     return Err("the host did not change an attribute".to_owned());
                 }
-                for ((handle, _, records), done) in run.into_iter().zip(done) {
+                for ((handle, _, data), done) in run.into_iter().zip(done) {
                     if !done {
                         return Err(format!("the host did not change object {}", hex(handle)));
                     }
-                    write_records(context, handle, records)?;
+                    write_data(context, handle, data)?;
                     handles.push(handle);
                 }
             }
@@ -1449,35 +1511,34 @@ fn apply(
 
 /// Writes one XRecord inside the open undo group and gives its handle.
 fn write_data_record(context: &mut OpContext<'_, '_>, record: RecordWrite) -> Result<Handle, String> {
-    let RecordWrite { path, name, change } = record;
-    let fragments: Vec<&str> = path.iter().map(String::as_str).collect();
+    let RecordWrite { owner, path, name, change } = record;
+    let path: Vec<&str> = path.iter().map(String::as_str).collect();
     let session = &mut *context.session;
     match change {
-        RecordChange::Erase => session.delete_xrecord(&fragments, &name).map(|record| record.handle),
+        RecordChange::Erase => session.delete_xrecord_of(owner, &path, &name).map(|record| record.handle),
         RecordChange::Append(mut more) => {
-            let mut entries = session.read_xrecord(&fragments, &name)?;
+            let mut entries = session.read_xrecord_of(owner, &path, &name)?;
             entries.append(&mut more);
-            session.update_xrecord(&fragments, &name, entries)
+            session.update_xrecord_of(owner, &path, &name, entries)
         }
-        RecordChange::Set(entries) => match session.read_xrecord(&fragments, &name) {
-            Ok(_) => session.update_xrecord(&fragments, &name, entries),
-            Err(_) => session.create_xrecord(&fragments, &name, entries),
+        RecordChange::Set(entries) => match session.read_xrecord_of(owner, &path, &name) {
+            Ok(_) => session.update_xrecord_of(owner, &path, &name, entries),
+            Err(_) => session.create_xrecord_of(owner, &path, &name, entries),
         },
     }
 }
 
-fn write_records(
-    context: &mut OpContext<'_, '_>,
-    handle: Handle,
-    records: Records,
-) -> Result<(), String> {
-    for record in records {
+fn write_data(context: &mut OpContext<'_, '_>, handle: Handle, data: Data) -> Result<(), String> {
+    for record in data.xdata {
         let app = record.application_name.clone();
         if record.values.is_empty() {
             context.session.remove_record(handle, &app);
         } else if !context.session.write_record(handle, record) {
             return Err(format!("the data of {app:?} is more than a drawing file holds for one object"));
         }
+    }
+    for record in data.records {
+        write_data_record(context, RecordWrite { owner: handle, ..record })?;
     }
     Ok(())
 }

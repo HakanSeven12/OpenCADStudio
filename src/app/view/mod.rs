@@ -651,6 +651,13 @@ pub(crate) fn window_event_with_context(
                     "CTRL+A"
                 }
                 keyboard::Key::Named(keyboard::key::Named::F2) if status == Status::Ignored => "F2",
+                // An open drop-down list took it to close itself.
+                keyboard::Key::Named(keyboard::key::Named::Escape)
+                    if status == Status::Captured
+                        && crate::ui::dropdown_list::take_dropdown_escape_captured() =>
+                {
+                    return None;
+                }
                 keyboard::Key::Named(keyboard::key::Named::Escape) => "ESCAPE",
                 keyboard::Key::Named(keyboard::key::Named::Enter) if status == Status::Ignored => {
                     "ENTER"
@@ -930,6 +937,13 @@ pub(crate) fn window_event_with_context(
             if shortcut == "ESCAPE"
                 && status == Status::Captured
                 && crate::ui::dropdown_list::take_dropdown_escape_captured()
+            {
+                return None;
+            }
+            // A text field used Ctrl+Z or Ctrl+Y for its own text.
+            if status == Status::Captured
+                && crate::ui::kit::undo_or_redo(&key, physical_key, modifiers).is_some()
+                && crate::ui::kit::take_undo_captured()
             {
                 return None;
             }

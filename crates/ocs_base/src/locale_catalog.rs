@@ -7502,6 +7502,8 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Zoom Previous" => Some(("common", "zoom-previous")),
         "ZOOM: no previous view." => Some(("common", "zoom-no-previous-view")),
         "Zoom Object" => Some(("common", "zoom-object")),
+        "Transaction rolled back after its time limit elapsed." => Some(("common", "transaction-rolled-back-time")),
+        "Transaction rolled back after user interaction." => Some(("common", "transaction-rolled-back-user")),
         "ZOOM: selected objects have no visible bounds." => Some(("common", "zoom-selected-objects-have-no-visible-bounds")),
         "ZOOM Dynamic: drag horizontally to pan and vertically to zoom. Press Esc to exit." => Some(("common", "zoom-dynamic-drag-horizontally-to-pan-and-vertically-to-zoom-press-esc-to-exit")),
         "REDRAW: viewport refreshed." => Some(("common", "redraw-viewport-refreshed")),

@@ -260,6 +260,7 @@ pub fn focus_step<T: Send + 'static>(within: iced::widget::Id, forward: bool) ->
         current: 0,
         total: 0,
         focused: None,
+        reached: None,
     };
     iced_runtime::task::effect(iced_runtime::Action::widget(scope(within, step)))
 }
@@ -339,8 +340,9 @@ impl iced::advanced::widget::Operation<serde_json::Value> for Inspect {
 }
 
 /// A focus step in two passes: the first counts the fields and finds the
-/// focused one, the second moves the focus. iced's own `focus_next` does not
-/// wrap (after the last field no field has the focus).
+/// focused one, the second moves the focus; [`SelectReached`] then selects
+/// what a text field holds, so that typing replaces it. iced's own
+/// `focus_next` does not wrap (after the last field no field has the focus).
 #[derive(Clone, Copy)]
 struct TabStep {
     forward: bool,
@@ -349,6 +351,8 @@ struct TabStep {
     current: usize,
     total: usize,
     focused: Option<usize>,
+    /// Where the control stands that got the focus.
+    reached: Option<iced::Rectangle>,
 }
 
 impl<T: Send + 'static> iced::advanced::widget::Operation<T> for TabStep {
@@ -359,7 +363,7 @@ impl<T: Send + 'static> iced::advanced::widget::Operation<T> for TabStep {
     fn focusable(
         &mut self,
         _id: Option<&iced::widget::Id>,
-        _bounds: iced::Rectangle,
+        bounds: iced::Rectangle,
         state: &mut dyn iced::advanced::widget::operation::Focusable,
     ) {
         if self.counting {
@@ -378,6 +382,7 @@ impl<T: Send + 'static> iced::advanced::widget::Operation<T> for TabStep {
         };
         if self.current == target {
             state.focus();
+            self.reached = Some(bounds);
         } else if state.is_focused() {
             state.unfocus();
         }
@@ -394,7 +399,33 @@ impl<T: Send + 'static> iced::advanced::widget::Operation<T> for TabStep {
                 ..*self
             }))
         } else {
-            Outcome::None
+            match self.reached {
+                Some(bounds) => Outcome::Chain(Box::new(SelectReached { bounds })),
+                None => Outcome::None,
+            }
+        }
+    }
+}
+
+/// The last pass of a [`TabStep`]: selects all of the text field that stands
+/// at `bounds`. Any other control there is left alone.
+struct SelectReached {
+    bounds: iced::Rectangle,
+}
+
+impl<T: Send + 'static> iced::advanced::widget::Operation<T> for SelectReached {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation<T>)) {
+        operate(self);
+    }
+
+    fn text_input(
+        &mut self,
+        _id: Option<&iced::widget::Id>,
+        bounds: iced::Rectangle,
+        state: &mut dyn iced::advanced::widget::operation::TextInput,
+    ) {
+        if bounds == self.bounds {
+            state.select_all();
         }
     }
 }

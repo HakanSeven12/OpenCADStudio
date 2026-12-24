@@ -1485,6 +1485,7 @@ impl OpenCADStudio {
                         | ocs_plugin_api::dialog::DialogControl::Text { id, .. }
                         | ocs_plugin_api::dialog::DialogControl::Number { id, .. }
                         | ocs_plugin_api::dialog::DialogControl::Checkbox { id, .. }
+                        | ocs_plugin_api::dialog::DialogControl::ListRow { id, .. }
                         | ocs_plugin_api::dialog::DialogControl::Choice { id, .. }
                         | ocs_plugin_api::dialog::DialogControl::Color { id, .. }
                         | ocs_plugin_api::dialog::DialogControl::FilePicker { id, .. }
@@ -1574,7 +1575,29 @@ impl OpenCADStudio {
             ) => {
                 Err(bad_kind("click"))
             }
-            (DialogControl::Checkbox { .. } | DialogControl::Popup { .. }, "change") => {
+            (DialogControl::ListRow { .. }, "click") => Ok(self.update(Message::PluginPanel(
+                PluginPanelMsg::ButtonClick(panel_id.to_string(), control_id.to_string(), None),
+            ))),
+            (DialogControl::ListRow { button: Some(_), .. }, "button") => {
+                Ok(self.update(Message::PluginPanel(PluginPanelMsg::RowPart(
+                    panel_id.to_string(),
+                    control_id.to_string(),
+                    "button",
+                ))))
+            }
+            (DialogControl::ListRow { tree, .. }, "toggle") if tree.expanded.is_some() => {
+                Ok(self.update(Message::PluginPanel(PluginPanelMsg::RowPart(
+                    panel_id.to_string(),
+                    control_id.to_string(),
+                    "toggle",
+                ))))
+            }
+            (
+                DialogControl::Checkbox { .. }
+                | DialogControl::Popup { .. }
+                | DialogControl::ListRow { mark: Some(_), .. },
+                "change",
+            ) => {
                 // The schema contract is the RAW shape (a plain boolean);
                 // the tagged `{"Bool": …}` DialogValue JSON is tolerated.
                 let pick = req["value"].get("Bool").unwrap_or(&req["value"]);
@@ -3295,8 +3318,9 @@ impl OpenCADStudio {
             // (the text of a text, number, password, date, file or folder
             // field; `1`/`0` for a checkbox; an option's text or index for a
             // choice, radio group or list box; a number for a slider; `r,g,b`
-            // for a colour), `button=<id>`, `submit` or `cancel`. The `state`
-            // read lists its rows and values under `plugin_dialog`.
+            // for a colour), `button=<id>`, `submit` or `cancel`. A list row
+            // takes `click=<id>`, `button=<id>` and `1`/`0` for its mark. The
+            // `state` read lists its rows and values under `plugin_dialog`.
             "plugin_dialog" => {
                 use crate::ui::window::plugin_dialog::PluginDialogMsg as D;
                 use ocs_plugin_api::dialog::DialogControl as C;
@@ -3330,13 +3354,12 @@ impl OpenCADStudio {
                     "cancel" => D::Cancel,
                     _ => {
                         let (key, value) = spec.split_once('=').ok_or_else(invalid)?;
+                        let named =
+                            |id: &str| state.def.rows.iter().find_map(|row| find(&row.controls, id));
                         let button = key == "button";
-                        let id = if button { value } else { key };
-                        let control = state
-                            .def
-                            .rows
-                            .iter()
-                            .find_map(|row| find(&row.controls, id))
+                        let click = key == "click" && named(key).is_none();
+                        let id = if button || click { value } else { key };
+                        let control = named(id)
                             .ok_or_else(|| failure("no_control", format!("The dialog has no control {id}")))?;
                         let index = |options: &[String]| {
                             options
@@ -3354,15 +3377,23 @@ impl OpenCADStudio {
                             {
                                 D::ButtonClick(id, action.clone())
                             }
-                            _ if button => return Err(invalid()),
-                            C::Checkbox { .. } | C::Popup { .. } => D::BoolToggle(
-                                id,
-                                match value {
+                            C::ListRow { .. } if click => D::ButtonClick(id, None),
+                            C::ListRow { button: Some(_), .. } if button => {
+                                D::ControlEvent(id, "button".to_string(), None)
+                            }
+                            _ if button || click => return Err(invalid()),
+                            C::Checkbox { .. } | C::Popup { .. } | C::ListRow { mark: Some(_), .. } => {
+                                let on = match value {
                                     "1" | "true" => true,
                                     "0" | "false" => false,
                                     _ => return Err(invalid()),
-                                },
-                            ),
+                                };
+                                if matches!(control, C::ListRow { .. }) {
+                                    D::RowMark(id, on)
+                                } else {
+                                    D::BoolToggle(id, on)
+                                }
+                            }
                             C::Choice { options, .. }
                             | C::RadioGroup { options, .. }
                             | C::Tabs {

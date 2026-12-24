@@ -332,8 +332,8 @@ options =
     .language-label = Interfacetaal:
     .open-save-section = Openen en opslaan
     .default-save-format-label = Standaard opslagformaat:
-    .transmittal-layout-label = Transmittal package layout:
-    .transmittal-layout-preserve = Preserve source folders
+    .transmittal-layout-label = Indeling van het verzendpakket:
+    .transmittal-layout-preserve = Bronmappen behouden
     .transmittal-layout-structured = Structured by file type
     .transmittal-layout-flat = Flat (all files at root)
     .transmittal-layout-help = Preserve retains source-relative folders. Structured groups dependencies by type. Flat places every file at the package root.
@@ -368,10 +368,10 @@ options =
     .right-click-mode-enter-first = Eerst Enter, tweede klik = menu
     .context-submenus-beside = Submenu's opzij openen
     .context-submenus-beside-help = Aan: een submenu van het contextmenu opent ernaast, zoals in andere menu's. Uit: het opent in het menu, onder zijn regel.
-    .caption = OPTIONS
-    .unapplied = Unapplied changes
-    .restore-ask = Every setting goes back to its default. Your recent files stay. Nothing is saved until you press Apply or OK.
-    .restore-go = Restore
+    .caption = OPTIES
+    .unapplied = Niet-toegepaste wijzigingen
+    .restore-ask = Elke instelling krijgt weer de standaardwaarde. Uw recente bestanden blijven staan. Er wordt niets opgeslagen tot u op Toepassen of OK klikt.
+    .restore-go = Herstellen
 
 command-line =
     .ready = Open CAD Studio is gereed.
@@ -975,7 +975,7 @@ common =
     .extension-dimexe = Uitbreiding (DIMEXE)
     .extents = Maten
     .find-replace-replaced-1-occurrence-of-search = FIND/REPLACE: vervangen door 1 voorval van "__ocs_fmt_0__."
-    .find-replace-replaced-replaced-occurrence-s-of = FIND/REPLACE: vervangen __ocs_fmt_0__ prevent(s) van "__ocs_fmt_1__"
+    .find-replace-replaced-replaced-occurrence-s-of = FIND/REPLACE: __ocs_fmt_0__ keer "__ocs_fmt_1__" vervangen
     .flatshot-created-n-projected-edge-s-at-z-0 = FLATSHOT: aangemaakt __ocs_fmt_0__ geprojecteerde rand(s) bij Z=0.
     .flatshot-nothing-to-project = FLATSHOT: geen volumemodel, oppervlak of regio om te projecteren.
     .fade = Transparantie
@@ -1584,6 +1584,8 @@ common =
     .zoom-previous = Vorige weergave
     .zoom-no-previous-view = ZOOM: geen vorige weergave.
     .zoom-object = Inzoomen op object
+    .transaction-rolled-back-time = Transactie teruggedraaid nadat de tijdslimiet was verstreken.
+    .transaction-rolled-back-user = Transactie teruggedraaid na een handeling van de gebruiker.
     .zoom-selected-objects-have-no-visible-bounds = ZOOM: geselecteerde objecten hebben geen zichtbare grenzen.
     .zoom-dynamic-drag-horizontally-to-pan-and-vertically-to-zoom-press-esc-to-exit = Dynamische ZOOM: sleep horizontaal om te verschuiven en verticaal om te zoomen. Esc om af te sluiten.
     .redraw-viewport-refreshed = REDRAW: kijkvenster vernieuwd.
@@ -3294,14 +3296,14 @@ inquiry =
     .dist-specify-second-point = DIST Tweede punt specificeren:
     .divide-enter-number-of-segments = DIVIDE Aantal segmenten invoeren:
     .divide-select-object-to-divide = DIVIDE Selecteer object om te delen:
-    .deselected = Afgewezen.
+    .deselected = Selectie opgeheven.
     .distance-dist-angle-in-xy-plane-angle-xy-delta =
-        Afstand = __ocs_arg_dist__, hoek in XY Vliegtuig = __ocs_arg_angle_xy__
+        Afstand = __ocs_arg_dist__, hoek in het XY-vlak = __ocs_arg_angle_xy__
         Delta X = __ocs_arg_dx__, Delta Y = __ocs_arg_dy__, Delta Z = __ocs_arg_dz__
     .distance-dist-angle-in-xy-plane-angle-xy-angle =
-        Afstand = __ocs_arg_dist__, hoek in XY Vliegtuig = __ocs_arg_angle_xy__, hoek van XY Vliegtuig = __ocs_arg_angle_z__
+        Afstand = __ocs_arg_dist__, hoek in het XY-vlak = __ocs_arg_angle_xy__, hoek vanaf het XY-vlak = __ocs_arg_angle_z__
         Delta X = __ocs_arg_dx__, Delta Y = __ocs_arg_dy__, Delta Z = __ocs_arg_dz__
-    .find-replace-replaced-occurrence-s-of = FIND/REPLACE: vervangen __ocs_fmt_0__ prevent(s) van "__ocs_fmt_1__" → "__ocs_fmt_2__."
+    .find-replace-replaced-occurrence-s-of = FIND/REPLACE: __ocs_fmt_0__ keer "__ocs_fmt_1__" vervangen door "__ocs_fmt_2__".
     .find-not-found = FIND: "__ocs_fmt_0__" niet gevonden.
     .find-specify-search-text = FIND: zoektekst specificeren.
     .find-match-es-for = FIND: __ocs_fmt_0__ match(es) voor "__ocs_fmt_1__"
@@ -3539,7 +3541,7 @@ draw =
     .invert-off = Omkeren: uit
     .invert-on = Omkeren: aan
     .line-specify-first-point = LINE Geef het eerste punt op:
-    .line-specify-next-point-close-undo = LINE Geef volgend punt [Sluiten/Ontdekken] aan:
+    .line-specify-next-point-close-undo = LINE Geef volgend punt op [Sluiten/Ongedaan maken]:
     .line-specify-next-point-undo = LINE Volgende punt [Ongedaan maken] opgeven:
     .line-color-aci = Regelkleur (ACI):
     .line-type = Lijntype:
@@ -9567,7 +9569,7 @@ menu-labels =
     .copy-objects-to-new-layer = Copy Objects to New Layer
     .create-layout-wizard = Create Layout Wizard
     .customize = Customize
-    .customize-2 = Customize...
+    .customize-2 = Aanpassen...
     .dgn-underlay = DGN Underlay...
     .dwf-underlay = DWF Underlay...
     .dwg-reference = DWG Reference...
@@ -9692,7 +9694,7 @@ menu-labels =
     .viewpoint-presets = Viewpoint Presets...
     .visual-styles = Visual Styles
     .visual-styles-manager = Visual Styles Manager...
-    .workspaces = Workspaces
+    .workspaces = Werkruimten
     .write-block = Write Block...
     .xref = Xref
     .etransmit = eTransmit...

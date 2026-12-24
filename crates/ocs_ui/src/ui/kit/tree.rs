@@ -1,9 +1,11 @@
-//! Rows of a tree or a plain list: indent, fold caret, icon, label and a
-//! trailing control (a switch, a count), 18 px high like the grid's rows.
+//! Rows of a tree or a plain list: indent, fold caret, icon, label, note
+//! and a trailing control (a switch, a count), 18 px high like the grid's
+//! rows, and higher only for a second line, a button or a line height of its
+//! own.
 
 use crate::ui::message::Message;
 use crate::ui::style::{chrome, kit_metrics as km, text};
-use iced::widget::{button, container, mouse_area, row, text as label, Space};
+use iced::widget::{button, column, container, mouse_area, row, text as label, Space};
 use iced::{Background, Element, Length, Padding, Theme};
 
 /// One row of a tree (or, at depth 0 without a caret, of a plain list).
@@ -14,7 +16,15 @@ pub struct TreeRow<'a> {
     fold: Option<(bool, Message)>,
     caret_room: bool,
     icon: Option<Element<'a, Message>>,
+    note: Option<String>,
+    tip_when_cut: bool,
+    detail: Option<Element<'a, Message>>,
     trailing: Option<Element<'a, Message>>,
+    action: Option<Element<'a, Message>>,
+    line_h: f32,
+    air: f32,
+    wraps: bool,
+    heads_group: bool,
     selected: bool,
     muted: bool,
     on_press: Option<Message>,
@@ -30,7 +40,15 @@ pub fn tree_row<'a>(label: impl Into<String>) -> TreeRow<'a> {
         fold: None,
         caret_room: false,
         icon: None,
+        note: None,
+        tip_when_cut: false,
+        detail: None,
         trailing: None,
+        action: None,
+        line_h: km::ROW_H,
+        air: 0.0,
+        wraps: false,
+        heads_group: false,
         selected: false,
         muted: false,
         on_press: None,
@@ -65,10 +83,65 @@ impl<'a> TreeRow<'a> {
         self
     }
 
-    /// A control at the row's end (a switch, a count, a button).
+    /// Muted text at the row's end, before its trailing control.
+    pub fn note(mut self, note: impl Into<String>) -> Self {
+        self.note = Some(note.into());
+        self
+    }
+
+    /// Show the label and the note whole in a tooltip where the row has to
+    /// cut them.
+    pub fn tip_when_cut(mut self, tip: bool) -> Self {
+        self.tip_when_cut = tip;
+        self
+    }
+
+    /// A second line that starts under the label and may wrap.
+    pub fn detail(mut self, detail: impl Into<Element<'a, Message>>) -> Self {
+        self.detail = Some(detail.into());
+        self
+    }
+
+    /// A [`super::row_button`] at the row's end; the first line is then as
+    /// high as a toolbar's.
+    pub fn button(self, button: iced::widget::Button<'a, Message>) -> Self {
+        self.line_h(km::TOOL_H).trailing(button)
+    }
+
+    /// The height of the row's first line.
+    pub fn line_h(mut self, height: f32) -> Self {
+        self.line_h = height;
+        self
+    }
+
+    /// A control at the row's end (a switch, a count).
     pub fn trailing(mut self, control: impl Into<Element<'a, Message>>) -> Self {
         self.trailing = Some(control.into());
         self
+    }
+
+    /// A [`super::row_action`] at the row's end, beside all its lines.
+    pub fn action(mut self, action: impl Into<Element<'a, Message>>) -> Self {
+        self.action = Some(action.into());
+        self
+    }
+
+    /// Room above and under the row's text.
+    pub fn air(mut self, air: f32) -> Self {
+        self.air = air;
+        self
+    }
+
+    /// Wrap a label that has no note beside it, instead of cutting it.
+    pub fn wraps(mut self) -> Self {
+        self.wraps = true;
+        self
+    }
+
+    /// The row heads a group of rows: a larger, bold label on a higher line.
+    pub fn heads_group(mut self) -> Self {
+        self.heads_group = true;
+        self.line_h(km::GROUP_ROW_H)
     }
 
     /// Paint the row as the selected one.
@@ -103,17 +176,17 @@ impl<'a> TreeRow<'a> {
 
     /// The row.
     pub fn view(self) -> Element<'a, Message> {
-        let mut cells = row![Space::new().width(f32::from(self.depth) * km::INDENT)]
-            .spacing(0)
+        let line_h = Length::Fixed(self.line_h);
+        let mut lead = row![Space::new().width(f32::from(self.depth) * km::INDENT)]
             .align_y(iced::Center)
-            .height(Length::Fill);
+            .height(line_h);
         if let Some((open, toggle)) = self.fold {
             let caret = if open {
                 crate::ui::icons::themed_arrow_down(km::CARET)
             } else {
                 crate::ui::icons::themed_arrow_right(km::CARET)
             };
-            cells = cells.push(
+            lead = lead.push(
                 button(container(caret).center(Length::Fill))
                     .on_press(toggle)
                     // Tab passes over the parts of a row.
@@ -124,49 +197,51 @@ impl<'a> TreeRow<'a> {
                     .style(|_: &Theme, _| button::Style::default()),
             );
         } else if self.caret_room {
-            cells = cells.push(Space::new().width(km::INDENT));
+            lead = lead.push(Space::new().width(km::INDENT));
         }
         if let Some(icon) = self.icon {
-            cells = cells.push(container(icon).padding(Padding::ZERO.right(km::TOOL_GAP)));
+            lead = lead.push(container(icon).padding(Padding::ZERO.right(km::TOOL_GAP)));
         }
-        let muted = self.muted;
-        cells = cells.push(
-            super::one_line(label(self.label))
-                .size(text::UI)
-                .line_height(text::line())
-                .width(Length::Fill)
-                .style(move |theme: &Theme| iced::widget::text::Style {
-                    color: Some(if muted {
-                        chrome::muted(theme)
-                    } else {
-                        chrome::text(theme)
-                    }),
-                }),
-        );
+        let face = Face { muted: self.muted, heads_group: self.heads_group };
+        let wraps = self.wraps && self.note.is_none();
+        let texts = if wraps {
+            let room = ((self.line_h - face.line()) / 2.0).max(0.0).floor();
+            container(face.text(self.label).wrapping(label::Wrapping::WordOrGlyph).width(Length::Fill))
+                .padding(Padding::ZERO.top(room).bottom(room))
+                .into()
+        } else {
+            texts(self.label, self.note, face, self.tip_when_cut)
+        };
+        let mut line = row![texts]
+            .spacing(if self.line_h > km::ROW_H { km::TOOL_GAP } else { 0.0 })
+            .align_y(iced::Center);
+        if !wraps {
+            line = line.height(line_h);
+        }
         if let Some(trailing) = self.trailing {
-            cells = cells.push(trailing);
+            line = line.push(trailing);
         }
+        let mut lines = column![line].width(Length::Fill);
+        if let Some(detail) = self.detail {
+            lines = lines.push(container(detail).padding(Padding::ZERO.bottom(km::TOOL_GAP)));
+        }
+        let texts = container(row![lead, lines]).padding(Padding::ZERO.top(self.air).bottom(self.air));
+        let content = container(row![texts].extend(self.action).align_y(iced::Center))
+            .width(Length::Fill)
+            .padding(Padding::ZERO.left(km::CELL_PAD_X).right(km::CELL_PAD_X));
         let selected = self.selected;
         let interactive = self.on_press.is_some();
-        let body = |hovered: bool| row_style(selected, hovered && interactive);
-        let row_box = container(cells)
-            .width(Length::Fill)
-            .height(Length::Fixed(km::ROW_H))
-            .padding(Padding::ZERO.left(km::CELL_PAD_X).right(km::CELL_PAD_X))
-            .style(body(false));
+        let lit = |hovered: bool| {
+            container(Space::new())
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(row_style(selected, hovered && interactive))
+        };
         // Hover lights the whole row: the same row drawn lit under the
         // pointer would need the cells twice, so the hover is a layer of
-        // its own under the content.
-        let hover_layer = iced::widget::hover(
-            container(Space::new())
-                .width(Length::Fill)
-                .height(Length::Fixed(km::ROW_H)),
-            container(Space::new())
-                .width(Length::Fill)
-                .height(Length::Fixed(km::ROW_H))
-                .style(body(true)),
-        );
-        let stacked = iced::widget::stack![hover_layer, row_box];
+        // its own under the content, which sets the height.
+        let stacked = iced::widget::Stack::with_children([content.into()])
+            .push_under(iced::widget::hover(lit(false), lit(true)));
         let mut area = mouse_area(stacked);
         if let Some(m) = self.on_press {
             area = area
@@ -181,6 +256,82 @@ impl<'a> TreeRow<'a> {
         }
         area.into()
     }
+}
+
+/// How a text of a row looks.
+#[derive(Clone, Copy)]
+struct Face {
+    muted: bool,
+    heads_group: bool,
+}
+
+impl Face {
+    const NOTE: Self = Self { muted: true, heads_group: false };
+
+    fn size(self) -> f32 {
+        if self.heads_group { text::UI_TITLE } else { text::UI }
+    }
+
+    fn line(self) -> f32 {
+        if self.heads_group { text::UI_LARGE_LINE } else { text::UI_LINE }
+    }
+
+    fn text<'a>(self, value: String) -> iced::widget::Text<'a> {
+        let shown = label(value)
+            .size(self.size())
+            .line_height(label::LineHeight::Absolute(self.line().into()))
+            .style(move |theme: &Theme| label::Style {
+                color: Some(if self.muted {
+                    chrome::muted(theme)
+                } else {
+                    chrome::text(theme)
+                }),
+            });
+        if self.heads_group {
+            shown.font(iced::Font::DEFAULT.weight(iced::font::Weight::Bold))
+        } else {
+            shown
+        }
+    }
+
+    /// The width `value` takes on one line of a row.
+    fn width(self, value: &str) -> f32 {
+        crate::ui::style::text_metrics::width(value, self.size(), self.heads_group)
+    }
+}
+
+/// The label over the width the row has left and the note at its end. When
+/// both do not fit, the note gives way first, down to a third of the width.
+fn texts<'a>(
+    name: String,
+    note: Option<String>,
+    face: Face,
+    tip_when_cut: bool,
+) -> Element<'a, Message> {
+    if note.is_none() && !tip_when_cut {
+        return super::one_line(face.text(name)).width(Length::Fill).into();
+    }
+    let part = move |value: &str, face: Face, room: f32| -> Element<'a, Message> {
+        let shown = super::one_line(face.text(value.to_owned())).width(Length::Fixed(room));
+        if tip_when_cut && face.width(value) > room {
+            super::tooltip(shown, value, super::TipPosition::Bottom)
+        } else {
+            shown.into()
+        }
+    };
+    iced::widget::responsive(move |size| {
+        let Some(note) = &note else {
+            return part(&name, face, size.width);
+        };
+        let room = (size.width - 2.0 * km::CELL_PAD_X).max(0.0);
+        let note_w = Face::NOTE.width(note).min((room - face.width(&name)).max((room / 3.0).floor()));
+        row![part(&name, face, room - note_w), part(note, Face::NOTE, note_w)]
+            .spacing(2.0 * km::CELL_PAD_X)
+            .align_y(iced::Center)
+            .into()
+    })
+    .height(Length::Fixed(face.line()))
+    .into()
 }
 
 /// The background of a list or tree row: `row_selected` when selected,

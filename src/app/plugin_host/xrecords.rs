@@ -3,21 +3,41 @@
 use super::validation::{validated_symbol_name, validated_xrecord_entries};
 use super::*;
 
+/// The dictionary the records of `owner` lie in: the object's own, or the
+/// drawing's root for a null handle.
+pub(crate) fn record_root(drawing: &Document, owner: Handle) -> Option<Handle> {
+    let root = if owner.is_null() {
+        drawing.header.named_objects_dict_handle
+    } else {
+        drawing.get_entity(owner)?.common().xdictionary_handle?
+    };
+    matches!(drawing.objects.get(&root), Some(document::objects::ObjectType::Dictionary(_))).then_some(root)
+}
+
 impl<'a> HostSession<'a> {
-    /// The dictionary addressed by `dictionary_path` under the named-object
-    /// dictionary root (an empty path is the root itself). Nothing is created:
+    /// The dictionary record paths start from: the drawing's named-object
+    /// dictionary for a null `owner`, else that object's extension dictionary.
+    fn xrecord_root(&self, owner: Handle) -> Result<Handle, String> {
+        record_root(self.document(), owner).ok_or_else(|| {
+            if owner.is_null() {
+                "the drawing has no named-object dictionary".to_owned()
+            } else {
+                format!("object {owner:?} has no dictionary of its own")
+            }
+        })
+    }
+
+    /// The dictionary addressed by `dictionary_path` under the root of `owner`
+    /// (an empty path is the root itself). Nothing is created:
     /// a missing fragment is an error, and so is a fragment that exists but
     /// names a non-dictionary object.
-    pub(super) fn xrecord_dictionary_at(&self, dictionary_path: &[&str]) -> Result<Handle, String> {
+    pub(super) fn xrecord_dictionary_at(
+        &self,
+        owner: Handle,
+        dictionary_path: &[&str],
+    ) -> Result<Handle, String> {
         use document::objects::ObjectType;
-        let root = self.document().header.named_objects_dict_handle;
-        if !matches!(
-            self.document().objects.get(&root),
-            Some(ObjectType::Dictionary(_))
-        ) {
-            return Err("the drawing has no named-object dictionary".to_owned());
-        }
-        let mut current = root;
+        let mut current = self.xrecord_root(owner)?;
         for fragment in dictionary_path {
             let name = validated_symbol_name(fragment, "a dictionary name")?;
             match self.document().objects.get(&current) {
@@ -45,16 +65,10 @@ impl<'a> HostSession<'a> {
     /// before the undo step is recorded.
     fn deepest_existing_xrecord_dictionary(
         &self,
+        root: Handle,
         dictionary_path: &[&str],
     ) -> Result<(Handle, usize), String> {
         use document::objects::ObjectType;
-        let root = self.document().header.named_objects_dict_handle;
-        if !matches!(
-            self.document().objects.get(&root),
-            Some(ObjectType::Dictionary(_))
-        ) {
-            return Err("the drawing has no named-object dictionary".to_owned());
-        }
         let mut current = root;
         let mut depth = 0usize;
         for fragment in dictionary_path {
@@ -79,7 +93,7 @@ impl<'a> HostSession<'a> {
         Ok((current, depth))
     }
 
-    /// Walk `dictionary_path` from the named-object dictionary root, creating
+    /// Walk `dictionary_path` from the dictionary `root`, creating
     /// missing dictionaries on the way — the same bootstrap
     /// `ensure_image_dictionary` uses for ACAD_IMAGE_DICT: each new dictionary
     /// owns its handle, is owned by its parent and is registered in the parent
@@ -87,16 +101,10 @@ impl<'a> HostSession<'a> {
     /// and recorded its undo step.
     fn xrecord_dictionary_at_or_create(
         &mut self,
+        root: Handle,
         dictionary_path: &[&str],
     ) -> Result<Handle, String> {
         use document::objects::{Dictionary, ObjectType};
-        let root = self.document().header.named_objects_dict_handle;
-        if !matches!(
-            self.document().objects.get(&root),
-            Some(ObjectType::Dictionary(_))
-        ) {
-            return Err("the drawing has no named-object dictionary".to_owned());
-        }
         let mut current = root;
         for fragment in dictionary_path {
             let name = validated_symbol_name(fragment, "a dictionary name")?;
@@ -172,13 +180,64 @@ impl<'a> HostSession<'a> {
         name: &str,
         entries: Vec<document::objects::XRecordEntry>,
     ) -> Result<Handle, String> {
+        self.create_xrecord_of(Handle::NULL, dictionary_path, name, entries)
+    }
+
+    /// A new extension dictionary for the object `owner`, which has none. Only
+    /// valid inside an undo scope.
+    fn make_xrecord_root(&mut self, owner: Handle) -> Handle {
+        let before = self.document().get_entity_arc(owner);
+        self.app.tabs[self.tab].scene.record_undo_before(owner, before);
+        let handle = self.document_mut().allocate_handle();
+        let mut dictionary = document::objects::Dictionary::new();
+        dictionary.handle = handle;
+        dictionary.owner = owner;
+        dictionary.hard_owner = true;
+        self.document_mut()
+            .objects
+            .insert(handle, document::objects::ObjectType::Dictionary(dictionary));
+        if let Some(entity) = self.document_mut().get_entity_mut(owner) {
+            entity.common_mut().xdictionary_handle = Some(handle);
+        }
+        handle
+    }
+
+    /// Tells the plugins that records of `owner` changed with this publish.
+    fn mark_xrecord_owner_dirty(&mut self, owner: Handle) {
+        if !owner.is_null() {
+            let epoch = self.geometry_epoch();
+            self.app.tabs[self.tab].mark_plugin_entity_dirty(owner, epoch);
+        }
+    }
+
+    /// [`Self::create_xrecord`] in the dictionary of `owner`, which is made
+    /// when the object has none; a null `owner` is the drawing.
+    pub(crate) fn create_xrecord_of(
+        &mut self,
+        owner: Handle,
+        dictionary_path: &[&str],
+        name: &str,
+        entries: Vec<document::objects::XRecordEntry>,
+    ) -> Result<Handle, String> {
         use document::objects::{ObjectType, XRecord};
         let name = validated_symbol_name(name, "an XRecord name")?;
         validated_xrecord_entries(&entries)?;
         // Pre-check the path: fragments that already exist must be
         // dictionaries, and when the full path exists the name must be free —
         // create must never silently overwrite a key.
-        let (deepest, depth) = self.deepest_existing_xrecord_dictionary(dictionary_path)?;
+        let root = match self.xrecord_root(owner) {
+            Err(_) if self.document().get_entity(owner).is_some() => None,
+            root => Some(root?),
+        };
+        let (deepest, depth) = match root {
+            Some(root) => self.deepest_existing_xrecord_dictionary(root, dictionary_path)?,
+            None => {
+                for fragment in dictionary_path {
+                    validated_symbol_name(fragment, "a dictionary name")?;
+                }
+                (Handle::NULL, 0)
+            }
+        };
         if depth == dictionary_path.len() {
             if let Some(ObjectType::Dictionary(dictionary)) = self.document().objects.get(&deepest)
             {
@@ -190,8 +249,9 @@ impl<'a> HostSession<'a> {
         let own_scope = self.ensure_xrecord_undo_scope("Create XRecord");
         // The pre-check ruled out every failure mode; the walk now only creates
         // the dictionary fragments that were missing.
+        let root = root.unwrap_or_else(|| self.make_xrecord_root(owner));
         let dictionary = self
-            .xrecord_dictionary_at_or_create(dictionary_path)
+            .xrecord_dictionary_at_or_create(root, dictionary_path)
             .expect("validated dictionary path");
         let handle = self.document_mut().allocate_handle();
         let mut record = XRecord::named(name.clone());
@@ -207,6 +267,7 @@ impl<'a> HostSession<'a> {
         {
             entries.add_entry(name, handle);
         }
+        self.mark_xrecord_owner_dirty(owner);
         self.set_dirty();
         self.publish_document_view();
         if own_scope {
@@ -223,8 +284,18 @@ impl<'a> HostSession<'a> {
         dictionary_path: &[&str],
         name: &str,
     ) -> Result<Vec<document::objects::XRecordEntry>, String> {
+        self.read_xrecord_of(Handle::NULL, dictionary_path, name)
+    }
+
+    /// [`Self::read_xrecord`] in the dictionary of `owner`.
+    pub(crate) fn read_xrecord_of(
+        &self,
+        owner: Handle,
+        dictionary_path: &[&str],
+        name: &str,
+    ) -> Result<Vec<document::objects::XRecordEntry>, String> {
         use document::objects::ObjectType;
-        let (_, _, handle) = self.xrecord_lookup(dictionary_path, name)?;
+        let (_, _, handle) = self.xrecord_lookup(owner, dictionary_path, name)?;
         match self.document().objects.get(&handle) {
             Some(ObjectType::XRecord(record)) => Ok(record.entries.clone()),
             _ => unreachable!("validated XRecord"),
@@ -247,7 +318,18 @@ impl<'a> HostSession<'a> {
         name: &str,
         entries: Vec<document::objects::XRecordEntry>,
     ) -> Result<Handle, String> {
-        let handle = self.update_xrecord_quiet(dictionary_path, name, entries)?;
+        self.update_xrecord_of(Handle::NULL, dictionary_path, name, entries)
+    }
+
+    /// [`Self::update_xrecord`] in the dictionary of `owner`.
+    pub(crate) fn update_xrecord_of(
+        &mut self,
+        owner: Handle,
+        dictionary_path: &[&str],
+        name: &str,
+        entries: Vec<document::objects::XRecordEntry>,
+    ) -> Result<Handle, String> {
+        let handle = self.update_xrecord_quiet(owner, dictionary_path, name, entries)?;
         self.set_dirty();
         self.publish_document_view();
         Ok(handle)
@@ -260,13 +342,14 @@ impl<'a> HostSession<'a> {
     /// visible wrapper finishes it.
     fn update_xrecord_quiet(
         &mut self,
+        owner: Handle,
         dictionary_path: &[&str],
         name: &str,
         entries: Vec<document::objects::XRecordEntry>,
     ) -> Result<Handle, String> {
         use document::objects::ObjectType;
         validated_xrecord_entries(&entries)?;
-        let (_, _, handle) = self.xrecord_lookup(dictionary_path, name)?;
+        let (_, _, handle) = self.xrecord_lookup(owner, dictionary_path, name)?;
         let own_scope = self.ensure_xrecord_undo_scope("Update XRecord");
         let record = match self.document_mut().objects.get_mut(&handle) {
             Some(ObjectType::XRecord(record)) => record,
@@ -285,7 +368,11 @@ impl<'a> HostSession<'a> {
         record.raw_dwg_version = None;
         // API v13 dirty regions — before the publish that carries them.
         let epoch = self.geometry_epoch();
-        self.app.tabs[self.tab].mark_plugin_record_dirty(handle, "NOD".to_string(), epoch);
+        if owner.is_null() {
+            self.app.tabs[self.tab].mark_plugin_record_dirty(handle, "NOD".to_string(), epoch);
+        } else {
+            self.mark_xrecord_owner_dirty(owner);
+        }
         if own_scope {
             // The dirty flag must flip BEFORE the scope closes:
             // finish_pending_history snapshots `dirty_after` into the undo
@@ -310,8 +397,18 @@ impl<'a> HostSession<'a> {
         dictionary_path: &[&str],
         name: &str,
     ) -> Result<document::objects::XRecord, String> {
+        self.delete_xrecord_of(Handle::NULL, dictionary_path, name)
+    }
+
+    /// [`Self::delete_xrecord`] in the dictionary of `owner`.
+    pub(crate) fn delete_xrecord_of(
+        &mut self,
+        owner: Handle,
+        dictionary_path: &[&str],
+        name: &str,
+    ) -> Result<document::objects::XRecord, String> {
         use document::objects::ObjectType;
-        let (dictionary, name, handle) = self.xrecord_lookup(dictionary_path, name)?;
+        let (dictionary, name, handle) = self.xrecord_lookup(owner, dictionary_path, name)?;
         let own_scope = self.ensure_xrecord_undo_scope("Delete XRecord");
         let removed = match self.document_mut().objects.remove(&handle) {
             Some(ObjectType::XRecord(record)) => record,
@@ -324,6 +421,7 @@ impl<'a> HostSession<'a> {
                 .entries
                 .retain(|(key, value)| !key.eq_ignore_ascii_case(&name) || *value != handle);
         }
+        self.mark_xrecord_owner_dirty(owner);
         self.set_dirty();
         self.publish_document_view();
         if own_scope {
@@ -411,7 +509,7 @@ impl<'a> HostSession<'a> {
     /// not listed.
     pub fn list_xrecords(&self, dictionary_path: &[&str]) -> Result<Vec<String>, String> {
         use document::objects::ObjectType;
-        let dictionary = self.xrecord_dictionary_at(dictionary_path)?;
+        let dictionary = self.xrecord_dictionary_at(Handle::NULL, dictionary_path)?;
         let Some(ObjectType::Dictionary(entries)) = self.document().objects.get(&dictionary) else {
             return Err(format!("dictionary {dictionary:?} does not exist"));
         };
@@ -524,7 +622,7 @@ impl<'a> HostSession<'a> {
             .iter()
             .map(|update| {
                 let path: Vec<&str> = update.dictionary_path.iter().map(|s| s.as_str()).collect();
-                self.update_xrecord_quiet(&path, &update.name, update.entries.clone())
+                self.update_xrecord_quiet(Handle::NULL, &path, &update.name, update.entries.clone())
             })
             .collect();
         if results.iter().any(|result| result.is_ok()) {
@@ -558,11 +656,12 @@ impl<'a> HostSession<'a> {
     /// kind.
     pub(super) fn xrecord_lookup(
         &self,
+        owner: Handle,
         dictionary_path: &[&str],
         name: &str,
     ) -> Result<(Handle, String, Handle), String> {
         use document::objects::ObjectType;
-        let dictionary = self.xrecord_dictionary_at(dictionary_path)?;
+        let dictionary = self.xrecord_dictionary_at(owner, dictionary_path)?;
         let name = validated_symbol_name(name, "an XRecord name")?;
         let Some(ObjectType::Dictionary(entries)) = self.document().objects.get(&dictionary) else {
             return Err(format!("dictionary {dictionary:?} does not exist"));

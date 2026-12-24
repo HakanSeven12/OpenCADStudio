@@ -127,6 +127,11 @@ impl CadModule for BlockEditorModule {
                 title: "Action Parameters",
                 tools: vec![
                     command(
+                        "BAUTHORPALETTE",
+                        "Authoring Palettes",
+                        crate::icon_assets::AUTHORING_PALETTES,
+                    ),
+                    command(
                         "PARAMETERS",
                         "Parameters Manager",
                         include_bytes!("../../../../../assets/icons/constrain/parameters.svg"),
@@ -201,14 +206,6 @@ impl CadModule for BlockEditorModule {
                     "Associate Action",
                     include_bytes!("../../../../../assets/icons/blocks/select_objects.svg"),
                 ));
-                manage.tools.insert(
-                    0,
-                    command(
-                        "BAUTHORPALETTE",
-                        "Authoring Palettes",
-                        crate::icon_assets::AUTHORING_PALETTES,
-                    ),
-                );
             }
             groups.push(RibbonGroup {
                 title: "Visibility",

@@ -1151,8 +1151,14 @@ fn marker_point(run: &Run, segments: &[tie::Segment]) -> Option<Vector3> {
 fn anchor_of(link: &Link, graded: &Graded) -> Option<[f64; 3]> {
     let ruled = daylight_of(graded).and_then(|day| {
         kept_anchor(link, &day).or_else(|| {
-            let (Target::Distance(_), None) = (link.spec.target, link.spec.range) else { return None };
-            distance_anchor(&footprint_of(graded), &day)
+            let footprint = footprint_of(graded);
+            // Straight gradings to an elevation or a relative elevation
+            // keep the rule too (measured); their corners are not known.
+            match (link.spec.target, link.spec.range) {
+                (Target::Distance(_), None) => distance_anchor(&footprint, &day),
+                (Target::Elevation(_) | Target::RelativeElevation(_), None) if footprint.len() == 2 => distance_anchor(&footprint, &day),
+                _ => None,
+            }
         })
     });
     ruled.or_else(|| {
@@ -1286,6 +1292,7 @@ fn label_point(rings: &[Vec<[f64; 2]>]) -> Option<[f64; 2]> {
 fn draw(document: &mut Document, record: Handle, layer: &str, link: &Link, graded: &Graded) -> Result<(), String> {
     let looks = [style_looks(document, &link.styles[0]), style_looks(document, &link.styles[1])];
     let mut lines: Vec<(Vec<Vector3>, bool, bool, usize)> = Vec::new();
+    let mut first_cut = None;
     for run in &graded.runs {
         // Each point's rise above its foot (a point without one: the last).
         let mut rise = 0.0;
@@ -1316,6 +1323,7 @@ fn draw(document: &mut Document, record: Handle, layer: &str, link: &Link, grade
             }
         }
         let whole = run.ring && pieces.len() == 1;
+        first_cut = first_cut.or(pieces.first().map(|p| p.0));
         for (cut, mut line) in pieces {
             if whole {
                 line.pop();
@@ -1353,9 +1361,11 @@ fn draw(document: &mut Document, record: Handle, layer: &str, link: &Link, grade
         }
         document.add_entity(EntityType::Polyline3D(polyline)).map_err(|e| e.to_string())?;
     }
-    // The center marker: the cut style's, at its size.
+    // The center marker: its first part's style's (cut or fill, measured:
+    // a grading down to an elevation shows the fill style's), at its size.
     let at = anchor_of(link, graded).map(|p| Vector3::new(p[0], p[1], p[2]));
-    if let (Some(at), Some((look, size))) = (at, style_marker(document, &link.styles[0])) {
+    let style = if first_cut == Some(false) && !link.styles[1].is_empty() { &link.styles[1] } else { &link.styles[0] };
+    if let (Some(at), Some((look, size))) = (at, style_marker(document, style)) {
         if look.visible {
             use ocs_model::entities::proxy_graphics::{MarkerSize, MARKER};
             let scale = match size {
@@ -1786,11 +1796,23 @@ pub fn delete(document: &mut Document, member: Handle) -> Result<(), String> {
 const WRITER: &str = "OpenCAD Studio";
 
 /// The drawing's own record of the grading `link` describes, when it is one
-/// the drawing's records can hold: Grade to Distance along a whole
-/// footprint, with one style. The criteria and style are found by name.
+/// the drawing's records can hold: along a whole footprint, to a distance or
+/// a relative elevation with one style, or to an elevation or a surface with
+/// its cut and fill styles. The criteria and styles are found by name.
 fn distance_record(document: &Document, link: &Link, layer: &str) -> Option<c3d::create::GradeToDistance> {
-    let (Target::Distance(distance), None) = (link.spec.target, link.spec.range) else { return None };
-    if !link.styles[1].is_empty() && link.styles[1] != link.styles[0] {
+    if link.spec.range.is_some() {
+        return None;
+    }
+    let (cut, fill, grade) = (link.spec.cut_grade.abs(), link.spec.fill_grade.abs(), link.spec.grade);
+    let target = match link.spec.target {
+        Target::Distance(distance) => c3d::create::GradeTarget::Distance { distance, slope: grade },
+        Target::RelativeElevation(relative) => c3d::create::GradeTarget::Relative { relative, slope: grade.abs() },
+        Target::Elevation(elevation) => c3d::create::GradeTarget::Elevation { elevation, cut, fill },
+        Target::Surface(surface) => c3d::create::GradeTarget::Surface { surface, cut, fill },
+        _ => return None,
+    };
+    let cut_fill = matches!(target, c3d::create::GradeTarget::Elevation { .. } | c3d::create::GradeTarget::Surface { .. });
+    if !cut_fill && !link.styles[1].is_empty() && link.styles[1] != link.styles[0] {
         return None;
     }
     // A grading's own criteria copy is named by a number, so the name finds
@@ -1810,9 +1832,12 @@ fn distance_record(document: &Document, link: &Link, layer: &str) -> Option<c3d:
         group: link.group,
         criteria: named("AECC_GRADING_CRITERIA", &link.criteria)?,
         style: named("AECC_GRADING_STYLE", &link.styles[0])?,
+        fill_style: match cut_fill {
+            true => named("AECC_GRADING_STYLE", if link.styles[1].is_empty() { &link.styles[0] } else { &link.styles[1] })?,
+            false => Handle::NULL,
+        },
         left: link.spec.side == Side::Left,
-        fill_style: Handle::NULL,
-        target: c3d::create::GradeTarget::Distance { distance, slope: link.spec.grade },
+        target,
         daylight: day,
         layer: layer.to_string(),
         user: std::env::var("USERNAME").or_else(|_| std::env::var("USER")).unwrap_or_default(),
@@ -2004,12 +2029,11 @@ pub fn adopt_real_gradings(document: &mut Document) {
     }
 }
 
-/// The link of a grading record made elsewhere by Grade to Distance from a
-/// feature line, as the drawing keeps it (its criteria, cut style, side,
-/// distance and slope), with its layer; `None` for any other record.
+/// The link of a grading record made elsewhere from a feature line, as the
+/// drawing keeps it (its criteria, cut and fill styles, side, target and
+/// slopes), with its layer; `None` for any other record.
 fn made_link(document: &Document, grading: Handle) -> Option<(Handle, Link, String)> {
     let g = c3d::create::grade_to_distance_of(document, grading)?;
-    let c3d::create::GradeTarget::Distance { distance, slope } = g.target else { return None };
     let name = |h: Handle| match document.objects.get(&h) {
         Some(document::objects::ObjectType::Civil(a)) => a.decode().strings.into_iter().next(),
         _ => None,
@@ -2018,18 +2042,19 @@ fn made_link(document: &Document, grading: Handle) -> Option<(Handle, Link, Stri
         footprint: g.feature_line,
         group: g.group,
         criteria: name(g.criteria)?,
-        spec: Spec {
-            target: Target::Distance(distance),
-            cut_grade: slope,
-            fill_grade: slope,
-            grade: slope,
-            side: if g.left { Side::Left } else { Side::Right },
-            range: None,
+        spec: {
+            let (target, cut, fill, grade) = match g.target {
+                c3d::create::GradeTarget::Distance { distance, slope } => (Target::Distance(distance), slope, slope, slope),
+                c3d::create::GradeTarget::Relative { relative, slope } => (Target::RelativeElevation(relative), slope, slope, slope),
+                c3d::create::GradeTarget::Elevation { elevation, cut, fill } => (Target::Elevation(elevation), cut, fill, cut),
+                c3d::create::GradeTarget::Surface { surface, cut, fill } => (Target::Surface(surface), cut, fill, cut),
+            };
+            Spec { target, cut_grade: cut, fill_grade: fill, grade, side: if g.left { Side::Left } else { Side::Right }, range: None }
         },
         // ponytail: shown as slopes; the criteria's slope format keys are
         // not read yet.
         grades: [false; 3],
-        styles: [name(g.style)?, String::new()],
+        styles: [name(g.style)?, if g.fill_style == Handle::NULL { String::new() } else { name(g.fill_style)? }],
         anchor: None,
     };
     Some((grading, link, g.layer))

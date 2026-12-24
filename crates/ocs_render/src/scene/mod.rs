@@ -18101,6 +18101,9 @@ pub fn is_locked_point_cloud(entity: &EntityType) -> bool {
 }
 
 #[cfg(test)]
+mod viewport_edge_text_tests;
+
+#[cfg(test)]
 mod world_box_handle_tests;
 
 /// The per-viewport wipeout cache must outlive an edit that cannot have moved

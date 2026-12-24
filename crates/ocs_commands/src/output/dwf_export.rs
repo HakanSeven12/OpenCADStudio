@@ -1220,6 +1220,15 @@ fn placed_quads<'a>(
         if corners.iter().flatten().any(|v| !v.is_finite()) {
             return None;
         }
+        // The stream has no clip: a glyph shows whole, or, when its middle is
+        // outside the viewport, not at all.
+        if let Some(ring) = wire.plot_clip.as_deref() {
+            let middle = [0, 1].map(|axis| corners.iter().map(|c| c[axis]).sum::<f64>() / 4.0);
+            let ring: Vec<[f64; 2]> = ring.iter().map(|&[x, y]| [x.into(), y.into()]).collect();
+            if !crate::entities::transform::point_in_polygon_2d(middle[0], middle[1], &ring, 0.0) {
+                continue;
+            }
+        }
         let key = glyph_to_world::quad_uv_key(quad);
         if let Some(glyph) = glyphs.glyph(key) {
             let basis = QuadBasis::of(quad, glyph)?;

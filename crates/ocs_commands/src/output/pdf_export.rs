@@ -1091,6 +1091,7 @@ fn render_pdf_bytes_impl(
     title: Option<&str>,
 ) -> Result<Vec<u8>, String> {
     let mut lo = render_pdf_document(pages, plot_style, FontEmbedding::Subset)?;
+    install_bookmarks(&mut lo, pages);
     set_document_info(&mut lo, title, ocs_base::sys::now());
     let precise = if include_geopdf {
         crate::output::geopdf_export::apply_metadata(&mut lo, pages)?
@@ -1677,6 +1678,54 @@ pub fn install_links(
             "Names",
             Dictionary::from_iter([("Dests", Object::Dictionary(tree))]),
         );
+    }
+}
+
+/// List the pages of a file of several by their layouts, as the viewer's
+/// bookmarks, and open the file with that list showing. A published set
+/// writes its own from its sheet titles.
+fn install_bookmarks(doc: &mut lopdf::Document, pages: &[PdfPageInput]) {
+    use lopdf::{Dictionary, Object};
+    if pages.len() < 2 {
+        return;
+    }
+    let titled: Vec<(&str, lopdf::ObjectId)> = pages
+        .iter()
+        .zip(doc.get_pages().into_values())
+        .filter_map(|(page, id)| Some((page.content.sheet_name.as_deref()?, id)))
+        .collect();
+    if titled.is_empty() {
+        return;
+    }
+    let root = doc.new_object_id();
+    let items: Vec<lopdf::ObjectId> = titled.iter().map(|_| doc.new_object_id()).collect();
+    for (index, (title, page)) in titled.iter().enumerate() {
+        let mut item = Dictionary::from_iter([
+            ("Title", lopdf::text_string(title)),
+            ("Parent", Object::Reference(root)),
+            (
+                "Dest",
+                Object::Array(vec![Object::Reference(*page), Object::Name(b"Fit".to_vec())]),
+            ),
+        ]);
+        if index > 0 {
+            item.set("Prev", Object::Reference(items[index - 1]));
+        }
+        if let Some(next) = items.get(index + 1) {
+            item.set("Next", Object::Reference(*next));
+        }
+        doc.set_object(items[index], item);
+    }
+    let outlines = Dictionary::from_iter([
+        ("Type", Object::Name(b"Outlines".to_vec())),
+        ("First", Object::Reference(items[0])),
+        ("Last", Object::Reference(items[items.len() - 1])),
+        ("Count", Object::Integer(items.len() as i64)),
+    ]);
+    doc.set_object(root, outlines);
+    if let Ok(catalog) = doc.catalog_mut() {
+        catalog.set("Outlines", Object::Reference(root));
+        catalog.set("PageMode", Object::Name(b"UseOutlines".to_vec()));
     }
 }
 
@@ -6277,6 +6326,40 @@ mod tests {
         rect.iter()
             .zip(mm)
             .all(|(got, mm)| (*got as f64 - mm * MM_TO_PT as f64).abs() < 0.01)
+    }
+
+    /// A file of several layouts lists them as bookmarks, each opening its
+    /// page; a file of one page has nothing to list.
+    #[test]
+    fn several_layouts_are_listed_as_bookmarks() {
+        let sheet = |name: &str| {
+            let mut page = linked_page();
+            page.content.sheet_name = Some(name.into());
+            page
+        };
+        let pages = [sheet("A1"), sheet("Fațadă"), sheet("Detail")];
+        let doc = lopdf::Document::load_mem(&render_pdf_bytes(&pages, None).unwrap()).unwrap();
+        let catalog = doc.catalog().unwrap();
+        assert_eq!(catalog.get(b"PageMode").unwrap().as_name().unwrap(), b"UseOutlines");
+        let root = catalog.get(b"Outlines").unwrap().as_reference().unwrap();
+        let root = doc.get_dictionary(root).unwrap();
+        assert_eq!(root.get(b"Count").unwrap().as_i64().unwrap(), 3);
+        let page_ids: Vec<_> = doc.get_pages().into_values().collect();
+        let mut next = root.get(b"First").ok().cloned();
+        let mut listed = Vec::new();
+        while let Some(id) = next.and_then(|item| item.as_reference().ok()) {
+            let item = doc.get_dictionary(id).unwrap();
+            let title = lopdf::decode_text_string(item.get(b"Title").unwrap()).unwrap();
+            let page = item.get(b"Dest").unwrap().as_array().unwrap()[0].as_reference().unwrap();
+            listed.push((title, page_ids.iter().position(|id| *id == page)));
+            next = item.get(b"Next").ok().cloned();
+        }
+        assert_eq!(
+            listed,
+            [("A1".into(), Some(0)), ("Fațadă".into(), Some(1)), ("Detail".into(), Some(2))]
+        );
+        let one = lopdf::Document::load_mem(&render_pdf_bytes(&pages[..1], None).unwrap()).unwrap();
+        assert!(one.catalog().unwrap().get(b"Outlines").is_err());
     }
 
     /// A link covers its object's plotted ink, or its own area where it

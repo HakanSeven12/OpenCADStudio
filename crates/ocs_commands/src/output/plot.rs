@@ -169,6 +169,8 @@ pub struct PlotContent {
     /// The name links reach this page by, when a page of the same file is
     /// their target (a named destination of the PDF).
     pub destination: Option<String>,
+    /// The layout this page plots: its bookmark in a PDF of several pages.
+    pub sheet_name: Option<String>,
     /// The data of the plotted block references with attributes, for formats
     /// that carry object data (the PDF's `/UserProperties`).
     pub object_data: Vec<ObjectData>,

@@ -3024,14 +3024,7 @@ fn emit_wire_fills(
 }
 
 fn emit_plot_stamp(ops: &mut Vec<Op>) {
-    let timestamp = ocs_base::sys::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|duration| duration.as_secs())
-        .unwrap_or(0);
-    let user = std::env::var("USER")
-        .or_else(|_| std::env::var("USERNAME"))
-        .unwrap_or_else(|_| "user".into());
-    let label = format!("Open CAD Studio | {user} | {timestamp}");
+    let label = crate::output::svg_export::plot_stamp_label();
     ops.extend([
         Op::SaveGraphicsState,
         Op::StartTextSection,

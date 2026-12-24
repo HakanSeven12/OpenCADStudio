@@ -2406,7 +2406,7 @@ common =
     .laymrg-cannot-merge-the-current-layer-make-another-layer-current-first = LAYMRG: geçerli katman birleştirilemez. Önce başka bir katmanı geçerli yapın.
     .layerstate-no-saved-states-use-layerstate-save-name = LAYERSTATE: kayıtlı durum yok. LAYERSTATE SAVE <ad> kullanın.
     .usage-color-bylayer-byblock-1-255-red-yellow-green-cyan-blue-magenta-white = Kullanım: COLOR <ByLayer|ByBlock|1-255|red|yellow|green|cyan|blue|magenta|white>
-    .usage-chprop-prop-val-props-layer-color-linetype-ltscale = Kullanım: CHPROP <{ common.property }> <{ common.value }> ({ common.property }: LAYER COLOR LINETYPE LTSCALE LWEIGHT TRANSPARENCY)
+    .usage-chprop-prop-val-props-layer-color-linetype-ltscale = Kullanım: CHPROP <{ common.property }> <{ common.value }> ({ common.property }: LAYER COLOR LINETYPE LTSCALE LWEIGHT TRANSPARENCY THICKNESS MATERIAL)
     .setvar-ltscale-celtscale-pdmode-pdsize-textsize-orthomode-fillmode-mirrtext-fram = SETVAR: LTSCALE CELTSCALE PDMODE PDSIZE TEXTSIZE ORTHOMODE FILLMODE MIRRTEXT FRAME IMAGEFRAME PDFFRAME WIPEOUTFRAME XCLIPFRAME POINTCLOUDCLIPFRAME ZOOMWHEEL ZOOMFACTOR CURSORSIZE PICKBOX CURSORTYPE SNAPANG TEXTFILL CLIPROMPTLINES COMMANDLINEFADETIME ATTREQ ATTDIA DIMASSOC DIMCONTINUEMODE ANGBASE ANGDIR SKETCHINC SKPOLY SKTOLERANCE DONUTID DONUTOD CENTEREXE CENTERLAYER CENTERLTYPE CENTERLTSCALE CENTERLTYPEFILE CENTERCROSSSIZE CENTERCROSSGAP CENTERMARKEXE COLORTHEME SELECTIONAREA SELECTIONAREAOPACITY SELECTIONEFFECT SELECTIONEFFECTCOLOR WINDOWSAREACOLOR CROSSINGAREACOLOR SELECTIONPREVIEW GRIPSIZE GRIPCOLOR GRIPHOT GRIPHOVER GRIPOBJLIMIT | CLAYER CELTYPE TEXTSTYLE ({ common.read-only })
     .setvar-dimcontinuemode-requires-0-or-1 = SETVAR: DIMCONTINUEMODE = 0 / 1.
     .setvar-donutid-requires-a-finite-value-greater-than-or-equal-to-zero = SETVAR: DONUTID sonlu ve sıfırdan büyük veya eşit olmalıdır.
@@ -6808,12 +6808,14 @@ styles =
     .chprop-new-layer-name = CHPROP  Yeni katman adı:
     .chprop-new-linetype-name = CHPROP  Yeni çizgi tipi adı:
     .chprop-new-linetype-scale = CHPROP  Yeni çizgi tipi ölçeği:
+    .chprop-new-material-name = CHPROP  Yeni malzeme adı (ByLayer / ByBlock / Global):
+    .chprop-new-thickness = CHPROP  Yeni kalınlık:
     .chprop-new-lineweight = CHPROP  { common.lineweight-title-case } (mm / ByLayer / ByBlock / Default):
-    .chprop-property-layer-color-linetype-ltscale-t = CHPROP  Özellik [Katman / Renk / Çizgi Tipi / Çizgi Tipi Ölçeği / { common.lineweight-title-case } / Saydamlık]:
+    .chprop-property-layer-color-linetype-ltscale-t = CHPROP  Özellik [Katman / Renk / Çizgi Tipi / Çizgi Tipi Ölçeği / { common.lineweight-title-case } / Saydamlık / Kalınlık / Malzeme]:
     .chprop-transparency-0-90 = CHPROP  Saydamlık 0-90:
     .chprop-invalid-value-for = CHPROP: '__ocs_fmt_0__', __ocs_fmt_1__ için geçersiz bir değerdir.
     .chprop-no-entities-selected = CHPROP: hiçbir nesne seçilmedi.
-    .chprop-unknown-property-use-layer-color-linety = CHPROP: bilinmeyen özellik '__ocs_fmt_0__'. Kullanılabilenler: LAYER COLOR LINETYPE LTSCALE LWEIGHT TRANSPARENCY
+    .chprop-unknown-property-use-layer-color-linety = CHPROP: bilinmeyen özellik '__ocs_fmt_0__'. Kullanılabilenler: LAYER COLOR LINETYPE LTSCALE LWEIGHT TRANSPARENCY THICKNESS MATERIAL
     .chprop-entity-entities-updated = CHPROP: __ocs_fmt_0__ nesne güncellendi.
     .clayer-new-current-layer-name = CLAYER  Yeni geçerli katman adı:
     .clayer-cur = CLAYER = "__ocs_fmt_0__"

@@ -2423,7 +2423,7 @@ common =
     .laymrg-cannot-merge-the-current-layer-make-another-layer-current-first = LAYMRG：無法合併目前圖層。請先將其他圖層設為目前圖層。
     .layerstate-no-saved-states-use-layerstate-save-name = LAYERSTATE：沒有已儲存的狀態。請使用 LAYERSTATE SAVE <name>。
     .usage-color-bylayer-byblock-1-255-red-yellow-green-cyan-blue-magenta-white = 用法：COLOR <ByLayer|ByBlock|1-255|red|yellow|green|cyan|blue|magenta|white>
-    .usage-chprop-prop-val-props-layer-color-linetype-ltscale = 用法：CHPROP <{ common.property }> <{ common.value }> ({ common.property }: LAYER COLOR LINETYPE LTSCALE LWEIGHT TRANSPARENCY)
+    .usage-chprop-prop-val-props-layer-color-linetype-ltscale = 用法：CHPROP <{ common.property }> <{ common.value }> ({ common.property }: LAYER COLOR LINETYPE LTSCALE LWEIGHT TRANSPARENCY THICKNESS MATERIAL)
     .setvar-ltscale-celtscale-pdmode-pdsize-textsize-orthomode-fillmode-mirrtext-fram = SETVAR: LTSCALE CELTSCALE PDMODE PDSIZE TEXTSIZE ORTHOMODE FILLMODE MIRRTEXT FRAME IMAGEFRAME PDFFRAME WIPEOUTFRAME XCLIPFRAME POINTCLOUDCLIPFRAME ZOOMWHEEL ZOOMFACTOR CURSORSIZE PICKBOX CURSORTYPE SNAPANG TEXTFILL CLIPROMPTLINES COMMANDLINEFADETIME ATTREQ ATTDIA DIMASSOC DIMCONTINUEMODE ANGBASE ANGDIR SKETCHINC SKPOLY SKTOLERANCE DONUTID DONUTOD CENTEREXE CENTERLAYER CENTERLTYPE CENTERLTSCALE CENTERLTYPEFILE CENTERCROSSSIZE CENTERCROSSGAP CENTERMARKEXE COLORTHEME SELECTIONAREA SELECTIONAREAOPACITY SELECTIONEFFECT SELECTIONEFFECTCOLOR WINDOWSAREACOLOR CROSSINGAREACOLOR SELECTIONPREVIEW GRIPSIZE GRIPCOLOR GRIPHOT GRIPHOVER GRIPOBJLIMIT | CLAYER CELTYPE TEXTSTYLE ({ common.read-only })
     .setvar-dimcontinuemode-requires-0-or-1 = SETVAR: DIMCONTINUEMODE = 0 / 1.
     .setvar-donutid-requires-a-finite-value-greater-than-or-equal-to-zero = SETVAR：DONUTID 必須為大於或等於零的有限值。
@@ -6867,12 +6867,14 @@ styles =
     .chprop-new-layer-name = CHPROP  新圖層名稱：
     .chprop-new-linetype-name = CHPROP  新線型名稱：
     .chprop-new-linetype-scale = CHPROP  新線型比例：
+    .chprop-new-material-name = CHPROP  新材質名稱 (ByLayer / ByBlock / Global)：
+    .chprop-new-thickness = CHPROP  新厚度：
     .chprop-new-lineweight = CHPROP  { common.lineweight-title-case } (mm / ByLayer / ByBlock / Default):
-    .chprop-property-layer-color-linetype-ltscale-t = CHPROP 性質 [圖層(LA)/顏色(C)/線型(LT)/線型比例(S)/{ common.lineweight-title-case }(LW)/透明度(TR)]：
+    .chprop-property-layer-color-linetype-ltscale-t = CHPROP 性質 [圖層(LA)/顏色(C)/線型(LT)/線型比例(S)/{ common.lineweight-title-case }(LW)/透明度(TR)/厚度(TH)/材質(M)]：
     .chprop-transparency-0-90 = CHPROP  透明度（0-90）：
     .chprop-invalid-value-for = CHPROP: __ocs_fmt_0__ 的無效值 __ocs_fmt_1__。
     .chprop-no-entities-selected = CHPROP：未選取物件。
-    .chprop-unknown-property-use-layer-color-linety = CHPROP：未知的性質 ‘__ocs_fmt_0__’。使用：LAYER、COLOR、LINETYPE、LTSCALE、LWEIGHT、TRANSPARENCY
+    .chprop-unknown-property-use-layer-color-linety = CHPROP：未知的性質 ‘__ocs_fmt_0__’。使用：LAYER、COLOR、LINETYPE、LTSCALE、LWEIGHT、TRANSPARENCY、THICKNESS、MATERIAL
     .chprop-entity-entities-updated = CHPROP：已更新 __ocs_fmt_0__ 個物件。
     .clayer-new-current-layer-name = CLAYER  新目前圖層名稱：
     .clayer-cur = CLAYER = 「__ocs_fmt_0__」

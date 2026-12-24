@@ -273,6 +273,7 @@ impl PluginDialogState {
             collect_svg_handles(&row.controls, &mut svg_handles);
         }
         let disabled_controls = def.disabled.iter().cloned().collect();
+        let hidden_controls = def.hidden.iter().cloned().collect();
         let row_colors = def.row_colors.clone();
         let list_trees = def.list_trees.clone();
         let search_choices = SearchChoices::build(
@@ -299,7 +300,7 @@ impl PluginDialogState {
             disabled_controls,
             row_colors,
             list_trees,
-            hidden_controls: HashSet::new(),
+            hidden_controls,
             dynamic_choice_options: HashMap::new(),
             search_choices,
             host_pickers: HostPickers::default(),

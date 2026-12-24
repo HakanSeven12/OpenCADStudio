@@ -157,6 +157,13 @@ field's text, after the last `change`, as for a field of a panel. Escape first
 empties such a field, and the next one closes the dialog. Use it for a search
 field. An older host ignores it.
 
+## Controls that open hidden (API v96)
+
+`DialogDef::hidden(id)` opens a control of a dialog hidden, as `disabled(id)`
+opens it disabled: a message or a list that shows only when there is something
+in it. A `DialogValue::Visible(true)` update shows it. An older host ignores
+`hidden` and shows the control.
+
 ## List row accents (API v85)
 
 Use `list_row_id` with a zero-based option index to give a `ListBox` row

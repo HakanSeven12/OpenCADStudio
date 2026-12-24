@@ -1376,6 +1376,11 @@ pub struct DialogDef {
     /// field, reported as its `"change"`, and then closes the dialog.
     #[serde(default, deserialize_with = "deserialize_tail_default")]
     pub submits: Vec<String>,
+    /// Ids of the controls that open hidden (API v96), until a
+    /// [`DialogValue::Visible`]`(true)` update shows them. The dialog's window
+    /// takes its size from what shows.
+    #[serde(default, deserialize_with = "deserialize_tail_default")]
+    pub hidden: Vec<String>,
 }
 
 impl DialogDef {
@@ -1396,6 +1401,7 @@ impl DialogDef {
             row_colors: HashMap::new(),
             list_trees: HashMap::new(),
             submits: Vec::new(),
+            hidden: Vec::new(),
         }
     }
 
@@ -1481,6 +1487,12 @@ impl DialogDef {
     /// Lets the text field `id` report Enter as `"submit"` (API v94).
     pub fn submits(mut self, id: impl Into<String>) -> Self {
         self.submits.push(id.into());
+        self
+    }
+
+    /// Opens the control `id` hidden (API v96).
+    pub fn hidden(mut self, id: impl Into<String>) -> Self {
+        self.hidden.push(id.into());
         self
     }
 }
@@ -2809,8 +2821,9 @@ mod tests {
         .unwrap();
         let dialog_bytes = bincode::serialize(&dialog).unwrap();
         let panel_bytes = bincode::serialize(&panel).unwrap();
-        // The list of fields that report Enter (API v94).
-        let v92_dialog = dialog_bytes.strip_suffix(&[0; 8]).unwrap();
+        // The fields that report Enter (API v94) and the controls that open
+        // hidden (API v96).
+        let v92_dialog = dialog_bytes.strip_suffix(&[0; 8 + 8]).unwrap();
         assert_eq!(bincode::deserialize::<DialogDef>(v92_dialog).unwrap(), dialog);
         let old_dialog = v92_dialog.strip_suffix(empty.as_slice()).unwrap();
         let no_icon = bincode::serialize(&None::<OwnedIconKind>).unwrap();
@@ -2822,7 +2835,7 @@ mod tests {
         assert_eq!(bincode::deserialize::<DialogDef>(old_dialog).unwrap(), dialog);
         assert_eq!(bincode::deserialize::<PanelDef>(old_panel).unwrap(), panel);
 
-        let dialog = dialog.row_color(&id, rgb).submits("name");
+        let dialog = dialog.row_color(&id, rgb).submits("name").hidden("note");
         let panel = panel
             .with_row_color(&id, rgb)
             .with_icon(crate::ribbon::IconKind::Svg(b"<svg/>"));

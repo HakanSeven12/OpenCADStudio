@@ -530,9 +530,9 @@ mod tests {
     }
 
     /// A bent sixteen-sided bar of 290 flat faces at survey coordinates took over 3 s to
-    /// measure, 70 times what it takes near the origin.
+    /// measure, 70 times what it takes near the origin, where it is moved.
     #[test]
-    fn a_body_of_many_flat_faces_at_survey_coordinates_is_measured_quickly() {
+    fn a_body_of_many_flat_faces_at_survey_coordinates_is_measured_near_the_origin() {
         let (sides, stations) = (16_usize, 10_usize);
         let corners: Vec<[f64; 3]> = (0..stations * sides)
             .map(|i| {
@@ -551,11 +551,9 @@ mod tests {
         let sat = document::primitives::build_planar_body(&corners, &faces).unwrap();
         let (bodies, loss) = crate::lift(&sat);
         assert!(loss.is_empty(), "{loss:?}");
-        let started = std::time::Instant::now();
         let mass = mass_properties(&bodies[0].brep).unwrap();
-        let took = started.elapsed();
         assert!((mass.volume - 0.275_532_071_3).abs() < 1e-8, "{}", mass.volume);
-        assert!(took < std::time::Duration::from_secs(1), "{took:?}");
+        assert!(near_origin(&bodies[0].brep).is_some());
     }
 
     #[test]

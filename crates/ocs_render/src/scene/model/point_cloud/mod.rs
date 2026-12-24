@@ -1217,7 +1217,7 @@ impl CloudView {
         pick: impl Fn([f64; 3]) -> Option<T> + Sync,
         stop: &std::sync::atomic::AtomicBool,
     ) -> Option<Vec<(T, [u8; 3])>> {
-        use rayon::prelude::*;
+        use crate::par::prelude::*;
         use std::sync::atomic::Ordering;
         let found = classes::of(&self.source, cloud);
         let skipped = skipped_of(cloud, &self.hidden);
@@ -1227,12 +1227,11 @@ impl CloudView {
             Some(range) => range,
             None if ramp_by_elevation => cloud
                 .positions
-                .par_iter()
-                .fold(|| (f64::MAX, f64::MIN), |(lo, hi), p| {
+                .iter()
+                .fold((f64::MAX, f64::MIN), |(lo, hi), p| {
                     let z = world(p).z;
                     (lo.min(z), hi.max(z))
-                })
-                .reduce(|| (f64::MAX, f64::MIN), |a, b| (a.0.min(b.0), a.1.max(b.1))),
+                }),
             None => (0.0, 0.0),
         };
         let painter = Painter {

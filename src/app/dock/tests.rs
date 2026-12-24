@@ -831,6 +831,23 @@ fn edge_menu_lists_and_toggles_registered_plugin_panels() {
     assert_eq!(last.title(), "Panel Example");
     assert!(!checked, "not docked yet, so the row is unchecked");
 
+    // It has the icon all plugin panels share until its plugin gives it one;
+    // art the host cannot draw leaves it at that.
+    let shared = PanelId::Plugin(num).icon();
+    assert_eq!(last.icon(), shared);
+    let mut with_icon = |art: &'static [u8]| {
+        let panel = PanelDef::new("epl_panel", "Panel Example")
+            .with_icon(ocs_plugin_api::ribbon::IconKind::Svg(art));
+        app.plugin_panels.insert("epl_panel".into(), PluginPanelState::from_def(panel));
+        let entries = app.pallet_menu_entries(DockSide::Right, &app.tabs[app.active_tab]);
+        let row = entries.last().unwrap().0.icon();
+        assert_eq!(app.panel_icon(PanelId::Plugin(num)), row, "strip and menu agree");
+        row
+    };
+    let art: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"/>"#;
+    assert_eq!(with_icon(art), art);
+    assert_eq!(with_icon(b"not a picture"), shared);
+
     // Checking the row docks the plugin panel on this edge and shows it —
     // the generic PaletteId::Plugin plumbing, no pallet-menu special case.
     let _ = app.on_dock(DockMsg::EdgeMenuToggle(DockSide::Right, PanelId::Plugin(num)));

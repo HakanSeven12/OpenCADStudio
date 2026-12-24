@@ -244,3 +244,30 @@ fn an_attribute_is_drawn_over_a_wipeout_that_is_the_first_block_member() {
 fn an_attribute_is_drawn_over_a_wipeout_that_is_the_last_block_member() {
     assert_attributes_over_wipeouts(false);
 }
+
+/// The frame of a wipeout keeps its two pixels on the screen and prints in
+/// the lineweight of the wipeout or its layer.
+#[test]
+fn a_wipeout_frame_prints_in_its_own_lineweight() {
+    use document::entities::Wipeout;
+    use document::types::{LineWeight, Vector3};
+    use document::EntityType;
+
+    for weight in [LineWeight::Value(18), LineWeight::Value(100)] {
+        let mut scene = Scene::new();
+        let mut mask = Wipeout::rectangular(Vector3::ZERO, 8.0, 5.0);
+        mask.common.line_weight = weight;
+        scene.add_entity(EntityType::Wipeout(mask));
+        let (wires, _) = scene.plot_wire_groups(None);
+        let frame: Vec<_> = wires.iter().filter(|wire| wire.points.len() >= 4).collect();
+        assert_eq!(frame.len(), 1);
+        let LineWeight::Value(hundredths) = weight else { unreachable!() };
+        let pen = f32::from(hundredths) / 100.0 * 96.0 / 25.4;
+        assert!(
+            (frame[0].line_weight_px - pen).abs() < 0.02 * pen,
+            "{} instead of {pen}",
+            frame[0].line_weight_px
+        );
+        assert_eq!(frame[0].world_width, -2.0, "two pixels on the screen");
+    }
+}

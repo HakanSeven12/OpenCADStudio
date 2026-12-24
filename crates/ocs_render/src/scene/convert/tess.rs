@@ -1766,7 +1766,11 @@ fn tessellate_entity_inner(
         }
         if matches!(e, EntityType::Wipeout(_)) {
             b.set_depth_override(Some(0.5));
+            // Two pixels on the screen; a plot draws the frame in the pen of
+            // the wipeout, like the frame of one inside a block.
+            let pen = b.line_weight_px;
             b.set_fixed_screen_width(2.0);
+            b.line_weight_px = pen;
         }
     }
     // An MLINE element draws in this viewport as the line it explodes to, on

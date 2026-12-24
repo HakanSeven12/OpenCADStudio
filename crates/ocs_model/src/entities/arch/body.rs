@@ -2,6 +2,7 @@
 //! not look straight down, where a plan has no height.
 
 use super::openings::Opening;
+use super::stairs::Steps;
 use super::walls::wall_parts;
 use super::{arch_data, view_block, Frame};
 use crate::entities::mesh::{display_mesh, polygon_mesh_display};
@@ -60,12 +61,41 @@ impl Body {
         }
     }
 
+    /// The space `rings` sweep on their way along `by`: the first is the
+    /// outline, the others are holes in it.
+    fn extrude(&mut self, rings: &[Vec<DVec3>], by: DVec3) {
+        let Some(up) = by.try_normalize() else { return };
+        let flat: Vec<Vec<[f64; 3]>> = rings.iter().map(|ring| ring.iter().map(|p| p.to_array()).collect()).collect();
+        let cap = ocs_geom::space::polygon::triangulate_rings(&flat, ocs_geom::geom2d::Tolerance::default());
+        for face in cap.chunks_exact(3) {
+            let [a, b, c] = [face[0], face[1], face[2]].map(DVec3::from);
+            let [b, c] = if (b - a).cross(c - a).dot(up) < 0.0 { [c, b] } else { [b, c] };
+            self.triangles.push([a + by, b + by, c + by]);
+            self.triangles.push([a, c, b]);
+        }
+        for (k, ring) in rings.iter().enumerate() {
+            let n = ring.len();
+            let area: DVec3 = (0..n).map(|i| (ring[i] - ring[0]).cross(ring[(i + 1) % n] - ring[0])).sum();
+            let turned = (area.dot(up) < 0.0) != (k > 0);
+            for i in 0..n {
+                let (before, at, next) = (ring[(i + n - 1) % n], ring[i], ring[(i + 1) % n]);
+                self.edges.extend([[at, next], [at + by, next + by]]);
+                // The sides of an arc run smoothly into each other.
+                if (at - before).angle_between(next - at) > 0.2 {
+                    self.edges.push([at, at + by]);
+                }
+                let [at, next] = if turned { [next, at] } else { [at, next] };
+                self.face(&[at, next, next + by, at + by], |_| false);
+            }
+        }
+    }
+
     fn is_empty(&self) -> bool {
         self.triangles.is_empty()
     }
 }
 
-/// The body of a wall, door or window, in the drawing's coordinates.
+/// The body of a wall, door, window or stair, in the drawing's coordinates.
 pub fn body(entity: &EntityType, document: &Document) -> Option<Body> {
     let data = arch_data(entity)?;
     let mut body = Body::default();
@@ -80,6 +110,21 @@ pub fn body(entity: &EntityType, document: &Document) -> Option<Body> {
             let opening = Opening::read(data, document)?;
             for ([a, b, c, d], z) in opening.boxes()?.into_iter().filter(|(_, z)| z[1] > z[0]) {
                 body.prism(&opening.frame, &[a, b], &[d, c], z);
+            }
+            for plate in opening.plates() {
+                body.extrude(&plate.rings, plate.by);
+            }
+        }
+        "AEC_STAIR" => {
+            let stair = Steps::read(data)?;
+            let up = stair.frame.z * stair.riser;
+            let at = |p: &DVec2, step: usize| DVec3::from(stair.frame.at(*p)) + up * step as f64;
+            for (i, step) in stair.steps.iter().enumerate() {
+                body.extrude(&[step.iter().map(|p| at(p, i)).collect()], up);
+            }
+            if let Some([a, b]) = stair.last {
+                let step = stair.steps.len();
+                body.face(&[at(&a, step), at(&b, step), at(&b, step + 1), at(&a, step + 1)], |_| true);
             }
         }
         _ => return None,

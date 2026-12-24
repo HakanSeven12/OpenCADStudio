@@ -182,7 +182,13 @@ impl Widget<Message, Theme, Renderer> for Undoing<'_> {
             &mut own,
             viewport,
         );
-        let edits = matches!(event, Event::Keyboard(_) | Event::Clipboard(_) | Event::InputMethod(_));
+        let edits = matches!(
+            event,
+            Event::Keyboard(_)
+                | Event::Clipboard(_)
+                | Event::InputMethod(_)
+                | Event::Mouse(mouse::Event::WheelScrolled { .. })
+        );
         if edits && !own.is_empty() {
             tree.state.downcast_mut::<Steps>().typed = true;
         }

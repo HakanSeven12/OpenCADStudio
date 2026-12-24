@@ -584,7 +584,8 @@ fn visible_fragment(in: VertexOut, cov: f32) -> bool {
 
 @fragment
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
-    if behind_meshes(in.clip_pos, in.raw_depth) {
+    if behind_meshes(in.clip_pos, in.raw_depth)
+        || left_to_other_pass(in.color.a, u.transparency_enable) {
         discard;
     }
     let cov = edge_coverage(in.cap, in.cap_ends, cap_pixel(in.cap));

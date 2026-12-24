@@ -1,14 +1,15 @@
 //! QUICKPROFILE in the application: the picked line becomes a section of
 //! the drawing, shown in the Quick Profile pallet, with the line and a
 //! marker at the chainage under the chart's cursor drawn over the plan as
-//! a preview. Nothing is written to the drawing and nothing is undone.
+//! a preview. Nothing is written to the drawing and nothing is undone,
+//! until Keep makes surface profiles and a profile view of it.
 
 use crate::app::{Message, OpenCADStudio};
-use crate::modules::civil::quick_profile::{object_path, parse_picked, plan_at, section, Picked, PICKED};
+use crate::modules::civil::quick_profile::{object_path, parse_picked, plan_at, section, Picked, KEEP, PICKED};
 use crate::scene::WireModel;
 use crate::ui::dock::PanelId;
 use crate::output::profile_print;
-use crate::ui::window::quick_profile::{measure_text, print_page, PrintKind, QuickProfileMsg};
+use crate::ui::window::quick_profile::{measure_text, print_page, CloudJob, CloudState, CutDone, PrintKind, QuickProfileMsg};
 use iced::Task;
 
 /// The section line and the marker: yellow, as a temporary graphic.
@@ -32,6 +33,11 @@ impl OpenCADStudio {
             self.command_line.push_info(&crate::tr!("quick-profile", "no-surfaces"));
         }
         let tab = self.tabs[i].id;
+        // The slice thickness starts at 0.2 m, in the drawing's units.
+        if self.palettes.quick_profile.thickness.trim().is_empty() {
+            let unit = crate::entities::civil::metres_per_unit(doc);
+            self.palettes.quick_profile.thickness = format!("{:.4}", 0.2 / unit).trim_end_matches('0').trim_end_matches('.').to_string();
+        }
         self.palettes.quick_profile.open(tab, section);
         self.float_on_first_open(PanelId::QuickProfile);
         self.dock_open_at_default(PanelId::QuickProfile);
@@ -84,6 +90,9 @@ impl OpenCADStudio {
         if m == QuickProfileMsg::Again {
             return self.dispatch_command("QUICKPROFILE");
         }
+        if m == QuickProfileMsg::Keep {
+            return self.dispatch_command(KEEP);
+        }
         let i = self.active_tab;
         let tab = self.tabs[i].id;
         match m {
@@ -96,7 +105,11 @@ impl OpenCADStudio {
             _ => {}
         }
         let plan = matches!(m, QuickProfileMsg::Cursor(_) | QuickProfileMsg::Select(_) | QuickProfileMsg::Close(_));
+        let cut = matches!(m, QuickProfileMsg::Clouds | QuickProfileMsg::Thickness(_));
         self.palettes.quick_profile.update(tab, m);
+        if cut {
+            return self.quick_profile_cut(i);
+        }
         if plan {
             self.quick_profile_preview(i);
         }
@@ -109,6 +122,29 @@ impl OpenCADStudio {
 }
 
 impl OpenCADStudio {
+    /// Starts the points of the clouds over for the profile in front in tab
+    /// `i`, in the background: the cut under way stops. Nothing when the box
+    /// is not ticked.
+    pub(in crate::app) fn quick_profile_cut(&mut self, i: usize) -> Task<Message> {
+        let Some(job) = self.palettes.quick_profile.start_cut(self.tabs[i].id) else { return Task::none() };
+        let CloudJob { profile, job, path, thickness, stop } = job;
+        // What the drawing shows of each cloud is taken here; the points
+        // are read and cut on a worker.
+        let clouds = self.tabs[i].scene.point_cloud_views();
+        let work = move || crate::modules::civil::quick_profile_clouds::cut(&clouds, &path, thickness, &stop).unwrap_or_default();
+        let label = crate::tr!("quick-profile", "clouds-reading");
+        crate::app::update::background_task_with_progress(label, None, work, move |cut| {
+            Message::QuickProfile(QuickProfileMsg::CloudsCut { profile, job, cut: CutDone(std::sync::Arc::new(cut)) })
+        })
+    }
+
+    /// The cut of the profile in front in tab `i` when its clouds are ticked
+    /// and none has started: a section just opened.
+    pub(in crate::app) fn quick_profile_cut_pending(&mut self, i: usize) -> Task<Message> {
+        let waiting = self.palettes.quick_profile.profile(self.tabs[i].id).is_some_and(|p| p.clouds.on && matches!(p.clouds.state, CloudState::Idle));
+        if waiting { self.quick_profile_cut(i) } else { Task::none() }
+    }
+
     /// The page of the profile in front, as a PDF or a JPG.
     pub(in crate::app) fn quick_profile_print_bytes(&self, kind: PrintKind) -> Option<Result<Vec<u8>, String>> {
         let palette = &self.palettes.quick_profile;
@@ -210,10 +246,47 @@ fn dates_count_from_1970() {
 
 fn start_quick_profile_picked(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     app.quick_profile_picked(i, &command_text[PICKED.len()..]);
-    Some(app.finish_dispatch(command_text))
+    let cut = app.quick_profile_cut_pending(i);
+    Some(Task::batch([cut, app.finish_dispatch(command_text)]))
 }
 
 inventory::submit!(crate::app::commands::AppCommandPrefix {
     prefix: PICKED,
     start: start_quick_profile_picked,
+});
+
+/// Keep: CREATEPROFILEVIEW for the section's alignment, with the ticked TIN
+/// surfaces it crosses to make profiles of and the chart's exaggeration. It
+/// asks for the view's corner, and one undo takes everything back.
+fn start_quick_profile_keep(app: &mut OpenCADStudio, _: &str, i: usize) -> Option<Task<Message>> {
+    use crate::command::CadCommand;
+    let profile = app.palettes.quick_profile.profile(app.tabs[i].id)?;
+    let doc = &app.tabs[i].scene.session.document;
+    let kept = profile.section.alignment.and_then(|h| Some((h, doc.get_entity(h)?.clone())));
+    let surfaces: Vec<document::Handle> = profile
+        .section
+        .surfaces
+        .iter()
+        .map(|s| s.handle)
+        .filter(|h| !profile.hidden.contains(&h.value()))
+        .filter(|h| kept.as_ref().is_some_and(|(alignment, _)| !crate::modules::civil::quick_profile::surface_along(doc, *alignment, *h).is_empty()))
+        .collect();
+    let (Some(alignment), false) = (kept, surfaces.is_empty()) else {
+        app.command_line.push_error(&crate::tr!("quick-profile", "keep-nothing"));
+        return Some(Task::none());
+    };
+    let name = "CREATEPROFILEVIEW";
+    let mut command = crate::modules::surface::command::SurfaceCommand::new(name, crate::modules::civil::steps(name)?, vec![alignment]).with_objects(1, surfaces);
+    // A new view's own exaggeration is 10.
+    if let Some(v) = profile.view.exaggeration.trim().parse::<f64>().ok().filter(|v| v.is_finite() && *v > 0.0 && *v != 10.0) {
+        command = command.with_value("exaggeration", v);
+    }
+    app.command_line.push_info(&command.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(command));
+    Some(app.finish_dispatch("QUICKPROFILE"))
+}
+
+inventory::submit!(crate::app::commands::AppCommandPrefix {
+    prefix: KEEP,
+    start: start_quick_profile_keep,
 });

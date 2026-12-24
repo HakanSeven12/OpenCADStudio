@@ -145,3 +145,67 @@ fn the_profile_in_front_prints_to_pdf_and_jpg() {
     let picture = image::load_from_memory(&app.quick_profile_print_bytes(PrintKind::Jpg).unwrap().unwrap()).unwrap();
     assert_eq!(picture.width(), 2481);
 }
+
+/// Keep: a section along an alignment becomes a surface profile and a view
+/// that draws it, in one undo step; a second Keep makes no second profile,
+/// and a section along anything else is refused.
+#[test]
+fn a_section_along_an_alignment_is_kept_as_a_profile_and_its_view() {
+    use document::entities::ExtendedEntityData;
+    use document::types::Vector2;
+    fn of_class<'a>(app: &'a OpenCADStudio, i: usize, class: &str) -> Vec<&'a document::classes::ToolsetEntity> {
+        app.tabs[i]
+            .scene
+            .session
+            .document
+            .entities()
+            .filter_map(|e| match e {
+                EntityType::Extended(x) => match &x.data {
+                    ExtendedEntityData::Civil(a) if a.dxf_name == class => Some(a),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect()
+    }
+    let (mut app, i, kerb) = app();
+    quick_profile(&mut app, i, |c| c.on_entity_pick(kerb, glam::DVec3::ZERO));
+    let _ = app.update(Message::QuickProfile(QuickProfileMsg::Keep));
+    assert!(app.tabs[i].active_cmd.is_none(), "a polyline's section cannot be kept");
+
+    let alignment = document::classes::civil::add_alignment(&mut app.tabs[i].scene.session.document, "Road", &[Vector2::new(500_010.0, 6_000_030.0), Vector2::new(500_090.0, 6_000_030.0)], None).unwrap();
+    quick_profile(&mut app, i, |c| c.on_entity_pick(alignment, glam::DVec3::ZERO));
+    let keep = |app: &mut OpenCADStudio, y: f64| {
+        let _ = app.update(Message::QuickProfile(QuickProfileMsg::Keep));
+        for step in 0..2 {
+            let command = app.tabs[i].active_cmd.as_mut().expect("Keep asks for the view's corner");
+            let result = if step == 0 { command.on_point(glam::DVec3::new(500_000.0, y, 0.0)) } else { command.on_enter() };
+            let _ = app.apply_cmd_result(result);
+        }
+        assert!(app.tabs[i].active_cmd.is_none());
+    };
+    keep(&mut app, 6_000_200.0);
+    let profiles = of_class(&app, i, "AECC_PROFILE");
+    assert_eq!(profiles.len(), 1);
+    // The ridge at E 500,040, 30 m along, at 12.0; 7.0 at the end.
+    let chain: Vec<[f64; 2]> = profiles[0].profile_surface_chain().iter().map(|p| [p.point.x, p.point.y]).collect();
+    let near = |p: &[f64; 2], q: [f64; 2]| (p[0] - q[0]).abs() < 1e-6 && (p[1] - q[1]).abs() < 1e-6;
+    assert!(near(&chain[0], [0.0, 10.5]) && near(chain.last().unwrap(), [80.0, 7.0]), "{chain:?}");
+    assert!(chain.iter().any(|p| near(p, [30.0, 12.0])), "{chain:?}");
+    let views = of_class(&app, i, "AECC_PROFILE_VIEW");
+    let frame = views[0].profile_view_frame().unwrap();
+    assert_eq!((frame.station_min, frame.station_max), (0.0, 80.0));
+    // The chart's exaggeration, 5 unless changed.
+    assert_eq!(frame.vertical_scale, 5.0);
+    assert!(frame.elevation_min <= 7.0 && frame.elevation_max >= 12.0);
+
+    keep(&mut app, 6_000_600.0);
+    assert_eq!(of_class(&app, i, "AECC_PROFILE").len(), 1, "the same profile is not made twice");
+    assert_eq!(of_class(&app, i, "AECC_PROFILE_VIEW").len(), 2);
+
+    // One undo for each Keep.
+    app.undo_active_tab();
+    assert_eq!((of_class(&app, i, "AECC_PROFILE").len(), of_class(&app, i, "AECC_PROFILE_VIEW").len()), (1, 1));
+    app.undo_active_tab();
+    assert_eq!((of_class(&app, i, "AECC_PROFILE").len(), of_class(&app, i, "AECC_PROFILE_VIEW").len()), (0, 0));
+}

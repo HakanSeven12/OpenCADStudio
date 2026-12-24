@@ -21,8 +21,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::host::HostApi;
 use crate::ops::{
-    MAX_OP_ITEMS, MAX_OP_REQUEST_BYTES, OpItem, OpItemOutcome, OpRequest, OpUndo, OpUndoMode,
-    ReadGrant,
+    MAX_OP_ITEMS, MAX_OP_REQUEST_BYTES, MAX_WRITE_ITEMS, MAX_WRITE_REQUEST_BYTES, OP_CATALOG,
+    OpItem, OpItemOutcome, OpRequest, OpUndo, OpUndoMode, ReadGrant,
 };
 
 /// Reads objects as [`DrawingObject`]s. Each item is a [`DrawingQuery`] with
@@ -1016,16 +1016,18 @@ pub fn read_records(
 /// Applies `changes` in order as one undo step named `label` and answers the
 /// handle of each: of the object, the layer or the record.
 ///
-/// What one request does not hold (256 changes, 256 KiB, 500 vertices of one
-/// object, 64 KiB of one record) goes in several, inside one undo group. Each request is applied
-/// whole or not at all; when a later one is refused, the ones before it stay
-/// and the error says so. One UNDO takes them back.
+/// What one item does not hold (500 vertices of one object, 64 KiB of one
+/// record) goes in several, and what one request does not hold (as many items
+/// and bytes as the host's catalog lists) in several requests, inside one undo
+/// group. Each request is applied whole or not at all; when a later one is
+/// refused, the ones before it stay and the error says so. One UNDO takes them
+/// back.
 pub fn write_drawing(
     host: &mut dyn HostApi,
     label: &str,
     changes: Vec<DrawingChange>,
 ) -> Result<Vec<Option<String>>, String> {
-    let batches = batches(changes)?;
+    let batches = batches(changes, &mut || write_caps(host))?;
     let grouped = batches.len() > 1;
     if grouped {
         host.begin_undo_group(label);
@@ -1092,15 +1094,50 @@ pub fn write_drawing(
 /// the rest of a long object, which names no handle yet when it is new).
 type Batch = Vec<(DrawingChange, bool)>;
 
-fn batches(changes: Vec<DrawingChange>) -> Result<Vec<Batch>, String> {
+/// Most items and bytes of one request.
+type Caps = (usize, usize);
+
+/// What `host` takes in one request of `drawing.write@1`, by its catalog.
+fn write_caps(host: &mut dyn HostApi) -> Caps {
+    let mut listed = || -> Option<Caps> {
+        let request = OpRequest::new(1, OP_CATALOG, 0, "{}".to_owned());
+        let answer = host.op_invoke(&request).ok()?;
+        let OpItemOutcome::Applied { summary_json } = &answer.results.first()?.outcome else {
+            return None;
+        };
+        let catalog: serde_json::Value = serde_json::from_str(summary_json).ok()?;
+        let write = catalog["ops"].as_array()?.iter().find(|op| op["op_id"] == OP_DRAWING_WRITE)?;
+        let cap = |name: &str| usize::try_from(write[name].as_u64()?).ok();
+        Some((cap("max_items")?, cap("max_request_bytes")?))
+    };
+    // What every host takes, and what this crate itself sends.
+    let (items, bytes) = listed().unwrap_or_default();
+    (
+        items.clamp(MAX_OP_ITEMS, MAX_WRITE_ITEMS),
+        bytes.clamp(MAX_OP_REQUEST_BYTES, MAX_WRITE_REQUEST_BYTES),
+    )
+}
+
+/// `caps` is asked only for changes that do not fit in what every host takes.
+fn batches(
+    changes: Vec<DrawingChange>,
+    caps: &mut dyn FnMut() -> Caps,
+) -> Result<Vec<Batch>, String> {
     // Room for the frame round the items.
-    const ROOM: usize = MAX_OP_REQUEST_BYTES - 16 * 1024;
+    const FRAME: usize = 16 * 1024;
+    let mut asked = None;
+    let mut fits = |items: usize, bytes: usize| {
+        let within = |(most_items, most_bytes): Caps| {
+            items <= most_items && bytes <= most_bytes - FRAME
+        };
+        within((MAX_OP_ITEMS, MAX_OP_REQUEST_BYTES)) || within(*asked.get_or_insert_with(&mut *caps))
+    };
     let mut batches: Vec<Batch> = vec![Vec::new()];
     let mut size = 0;
     let mut put = |change: DrawingChange, counts: bool, alone: bool| -> Result<(), String> {
         let bytes = serde_json::to_vec(&change).map_err(|e| e.to_string())?.len() + 64;
         let batch = batches.last().expect("one batch at least");
-        if !batch.is_empty() && (alone || batch.len() == MAX_OP_ITEMS || size + bytes > ROOM) {
+        if !batch.is_empty() && (alone || !fits(batch.len() + 1, size + bytes)) {
             batches.push(Vec::new());
             size = 0;
         }
@@ -1181,6 +1218,9 @@ fn refusal_text(answer: &crate::ops::OpResponse) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What a host took before it listed more for `drawing.write@1`.
+    const OLD: Caps = (MAX_OP_ITEMS, MAX_OP_REQUEST_BYTES);
 
     #[test]
     fn the_types_keep_their_json_form() {
@@ -1286,7 +1326,7 @@ mod tests {
         let mut record = DataRecord { path: vec!["APP".into()], name: "A".into(), ..DataRecord::default() };
         record.entries = (0..300).map(entry).collect();
         let all = record.entries.clone();
-        let batches = batches(vec![DrawingChange::Record(record)]).unwrap();
+        let batches = batches(vec![DrawingChange::Record(record)], &mut || OLD).unwrap();
         let mut found = Vec::new();
         for (change, _) in batches.iter().flatten() {
             assert!(serde_json::to_vec(change).unwrap().len() <= crate::ops::MAX_OP_JSON_BYTES);
@@ -1308,14 +1348,21 @@ mod tests {
                 ..DrawingObject::default()
             })
         };
-        let sizes = |changes| {
-            batches(changes)
+        let sizes_for = |changes, caps: Caps| {
+            batches(changes, &mut || caps)
                 .unwrap()
                 .iter()
                 .map(|batch| (batch.len(), batch.iter().filter(|(_, counts)| *counts).count()))
                 .collect::<Vec<_>>()
         };
+        let sizes = |changes| sizes_for(changes, OLD);
         assert_eq!(sizes(vec![line(2); 300]), [(256, 256), (44, 44)]);
+        // A host that takes more gets it in one request.
+        let more = (MAX_WRITE_ITEMS, MAX_WRITE_REQUEST_BYTES);
+        assert_eq!(sizes_for(vec![line(2); 300], more), [(300, 300)]);
+        assert_eq!(sizes_for(vec![line(200_000)], more), [(1, 1), (399, 0)]);
+        // Its 2.8 MB do not fit in ten requests of 256 KiB.
+        assert!(sizes(vec![line(200_000)]).len() > 10);
         // 1,200 vertices: the object with 500, then 500 and 200 more, before
         // the next change is made.
         assert_eq!(sizes(vec![line(1200), line(2)]), [(1, 1), (2, 0), (1, 1)]);

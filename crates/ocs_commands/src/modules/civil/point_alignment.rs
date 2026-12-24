@@ -1202,6 +1202,30 @@ pub fn station_offset_reader(e: &EntityType) -> Option<impl Fn(f64, f64) -> Opti
     Some(move |x: f64, y: f64| alignment.station_offset(DVec2::new(x, y)).map(|(raw, offset)| (alignment.station(raw), offset)))
 }
 
+/// An alignment as a reader of raw stations (before its station equations),
+/// as its profiles keep them.
+pub struct StationReader(Alignment);
+
+impl StationReader {
+    pub fn of(e: &EntityType) -> Option<Self> {
+        Alignment::of(e).map(Self)
+    }
+
+    /// The station the alignment starts at.
+    pub fn start(&self) -> f64 {
+        self.0.start
+    }
+
+    pub fn length(&self) -> f64 {
+        self.0.length()
+    }
+
+    /// The station of the point of the alignment nearest to a point.
+    pub fn at(&self, x: f64, y: f64) -> f64 {
+        self.0.station_of(DVec2::new(x, y))
+    }
+}
+
 /// What an alignment's report reads of it: its start station, its station
 /// equations (raw station, station ahead, +1 or -1 after it) and its solved
 /// pieces, each with the curvature a curve was solved with.

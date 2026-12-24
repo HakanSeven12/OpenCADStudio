@@ -59,6 +59,18 @@ const MM_TO_PT: f32 = 2.834645;
 /// canvas instead of making 0.35 mm ByLayer outlines look half as thick.
 const LW_PX_TO_PT: f32 = MM_TO_PT / (96.0 / 25.4);
 
+/// The width a pen of `width` points is written with. One too thin to print
+/// apart from the thinnest is written as zero, PDF's name for the thinnest
+/// line a device can draw: it stays a sharp, full-strength line at any zoom,
+/// where a tenth of a point fades to a pale one on screen.
+fn pen_pt(width: f32) -> f32 {
+    if width < 0.1 {
+        0.0
+    } else {
+        width
+    }
+}
+
 const SCREEN_DOT_MM: f32 = 25.4 / 96.0;
 
 // ── Public entry point ────────────────────────────────────────────────────
@@ -2307,7 +2319,7 @@ fn append_pdf_page(
                     }
                     lw_override = ctb
                         .resolve_style_lineweight(wire.aci)
-                        .map(|mm| (mm * MM_TO_PT).max(0.1));
+                        .map(|mm| pen_pt(mm * MM_TO_PT));
                     screening = ctb.resolve_style_screening(wire.aci);
                     if let Some(entry) = ctb.aci_entries.get(wire.aci as usize) {
                         cap = match entry.end_style {
@@ -2390,9 +2402,9 @@ fn append_pdf_page(
                 wire.world_width * MM_TO_PT
             } else {
                 let physical = if options.object_lineweights {
-                    lw_override.unwrap_or_else(|| (wire.line_weight_px * LW_PX_TO_PT).max(0.1))
+                    lw_override.unwrap_or_else(|| pen_pt(wire.line_weight_px * LW_PX_TO_PT))
                 } else {
-                    0.1
+                    0.0
                 };
                 physical / pen_divisor
             };
@@ -2528,9 +2540,9 @@ fn append_pdf_page(
                     bezier: false,
                 };
                 let thin = if options.object_lineweights {
-                    lw_override.unwrap_or_else(|| (wire.line_weight_px * LW_PX_TO_PT).max(0.1))
+                    lw_override.unwrap_or_else(|| pen_pt(wire.line_weight_px * LW_PX_TO_PT))
                 } else {
-                    0.1
+                    0.0
                 } / pen_divisor;
                 // The band's quads meet at its vertices: one path for all.
                 let mut quads: Vec<[[f32; 2]; 4]> = Vec::new();
@@ -3584,7 +3596,7 @@ fn emit_hatch(
                 screening = table.resolve_style_screening(hatch.aci);
                 lw_override = table
                     .resolve_style_lineweight(hatch.aci)
-                    .map(|mm| (mm * MM_TO_PT).max(0.1));
+                    .map(|mm| pen_pt(mm * MM_TO_PT));
             }
         }
     }
@@ -3710,9 +3722,9 @@ fn emit_hatch(
     // and emit each as a stroked line. Skips the polygon outline entirely.
     if matches!(hatch.pattern, HatchPattern::Pattern(_)) {
         let physical = if options.object_lineweights {
-            lw_override.unwrap_or_else(|| (hatch.line_weight_px * LW_PX_TO_PT).max(0.1))
+            lw_override.unwrap_or_else(|| pen_pt(hatch.line_weight_px * LW_PX_TO_PT))
         } else {
-            0.1
+            0.0
         };
         let divisor = if options.scale_lineweights {
             1.0
@@ -4409,16 +4421,16 @@ fn emit_text(
                 ctb_color = ctb.resolve_style_color(wire.aci);
                 lw_override = ctb
                     .resolve_style_lineweight(wire.aci)
-                    .map(|mm| (mm * MM_TO_PT).max(0.1));
+                    .map(|mm| pen_pt(mm * MM_TO_PT));
                 screening = ctb.resolve_style_screening(wire.aci);
             }
         }
         // Under the plot CTM, as the wire pass writes its pens.
         let stroke_pen = {
             let physical = if options.object_lineweights {
-                lw_override.unwrap_or_else(|| (wire.line_weight_px * LW_PX_TO_PT).max(0.1))
+                lw_override.unwrap_or_else(|| pen_pt(wire.line_weight_px * LW_PX_TO_PT))
             } else {
-                0.1
+                0.0
             };
             if options.scale_lineweights {
                 physical
@@ -5927,6 +5939,33 @@ mod tests {
     }
 
     #[test]
+    fn a_line_of_no_weight_is_written_as_the_thinnest_the_device_draws() {
+        let wire = |px: f32, y: f32| {
+            let mut wire = PlotWire {
+                wire: WireModel::solid(
+                    "test".into(),
+                    vec![[0.0, y, 0.0], [2.0, y, 0.0]],
+                    [1.0, 0.0, 0.0, 1.0],
+                    false,
+                ),
+                draw_depth: 0.0,
+            };
+            wire.wire.line_weight_px = px;
+            wire
+        };
+        let widths = |wires, object_lineweights| {
+            let mut page = test_page(wires);
+            page.options.object_lineweights = object_lineweights;
+            stroke_widths(&pdf_stream_text(&render_pdf_bytes(&[page], None).unwrap()))
+        };
+        let drawn = widths(vec![wire(0.0, 1.0), wire(2.0, 2.0)], true);
+        assert!(drawn.contains(&0.0), "{drawn:?}");
+        assert!(drawn.iter().any(|w| (w - 2.0 * LW_PX_TO_PT).abs() < 1e-3), "{drawn:?}");
+        let thin = widths(vec![wire(2.0, 2.0)], false);
+        assert!(!thin.is_empty() && thin.iter().all(|w| *w == 0.0), "{thin:?}");
+    }
+
+    #[test]
     fn a_drawing_in_metres_keeps_the_pens_of_its_objects_apart() {
         // 1:20 in metres enlarges the drawing 50 times, so pens of 0.9 pt and
         // 1.2 pt are written as 0.018 and 0.024.
@@ -6012,7 +6051,7 @@ mod tests {
             ..plain
         };
         let drawn = widths(4.0, 1.0, thin);
-        assert!((drawn[0] - 0.1).abs() < 1e-4, "no lineweights: {drawn:?}");
+        assert_eq!(drawn, [0.0], "no lineweights");
     }
 
     // Draw ops `emit_text` produces for one run of glyph vertices.

@@ -2347,6 +2347,7 @@ impl OpenCADStudio {
         let mut changes = Vec::new();
         let mut touched_visibility_blocks = Vec::new();
         let mut step_view = None;
+        let shown_layout = self.tabs[i].scene.session.current_layout.clone();
         for _ in 0..steps {
             let Some(mut replay) = self.tabs[i].history.take_replay(true) else {
                 break;
@@ -2400,6 +2401,7 @@ impl OpenCADStudio {
             &changes,
             &touched_visibility_blocks,
         );
+        self.show_history_layout(i, &shown_layout);
         self.restore_history_view(i, step_view);
         // Undo can restore group objects wholesale; the rollover snapshot and
         // every other group-derived cache must drop their stale epoch.
@@ -2411,6 +2413,22 @@ impl OpenCADStudio {
             self.command_line
                 .push_output(crate::tf!("Undo: {last_label}").as_ref());
         }
+    }
+
+    /// A step that made or left a layout puts another space on screen: show it
+    /// from its own view, as a layout switch does. The camera still looks at
+    /// the space that was on screen, a sheet's few hundred millimetres at the
+    /// origin, far from a drawing in map coordinates.
+    fn show_history_layout(&mut self, i: usize, shown: &str) {
+        if self.tabs[i].scene.session.current_layout == shown {
+            return;
+        }
+        let tab = &mut self.tabs[i];
+        tab.scene.session.active_viewport = None;
+        tab.scene.restore_saved_camera_view_only();
+        tab.last_synced_camera_gen = tab.scene.epochs.camera_generation;
+        tab.refresh_active_ucs();
+        self.adopt_view_display(i);
     }
 
     /// The view a history step was made in, back on screen when that step
@@ -2481,6 +2499,7 @@ impl OpenCADStudio {
         let mut changes = Vec::new();
         let mut touched_visibility_blocks = Vec::new();
         let mut step_view = None;
+        let shown_layout = self.tabs[i].scene.session.current_layout.clone();
         for _ in 0..steps {
             let Some(mut replay) = self.tabs[i].history.take_replay(false) else {
                 break;
@@ -2531,6 +2550,7 @@ impl OpenCADStudio {
             &changes,
             &touched_visibility_blocks,
         );
+        self.show_history_layout(i, &shown_layout);
         self.restore_history_view(i, step_view);
         self.tabs[i].scene.bump_groups_epoch();
         self.refresh_review_notes(i);
@@ -2587,6 +2607,9 @@ mod command_run_tests;
 
 #[cfg(test)]
 mod solid_copy_tests;
+
+#[cfg(test)]
+mod layout_view_tests;
 
 #[cfg(test)]
 mod block_history_tests {

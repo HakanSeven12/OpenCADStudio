@@ -3752,7 +3752,11 @@ fn expand_defn(
                 // holder already faded.
                 if !ctx.selected && (ctx.insert_layer_locked || nref.layer_locked) {
                     let fade = |color: [f32; 4]| {
-                        fade_toward_bg(crate::scene::view::render::adapt_to_bg(color, ctx.bg_color), ctx.bg_color)
+                        layer_lock_fade(
+                            crate::scene::view::render::adapt_to_bg(color, ctx.bg_color),
+                            ctx.bg_color,
+                            ctx.display_options,
+                        )
                     };
                     if !(ctx.insert_layer_locked && nref.style.inherits_color()) {
                         nested_style.insert.0 = fade(nested_style.insert.0);
@@ -4084,7 +4088,7 @@ fn resolve_color(lw: &LocalWire, ctx: &ExpandCtx, byblock: bool, l0: bool) -> [f
     // needs the current INSERT-layer fade applied here.
     let inherited_color = byblock || l0;
     if !ctx.selected && (lw.layer_locked || (ctx.insert_layer_locked && !inherited_color)) {
-        color = fade_toward_bg(color, ctx.bg_color);
+        color = layer_lock_fade(color, ctx.bg_color, ctx.display_options);
     }
     color
 }
@@ -4101,7 +4105,7 @@ fn fade_own_glyph_color(color: [f32; 4], lw: &LocalWire, ctx: &ExpandCtx) -> [f3
         color = xref_fade(color, ctx.bg_color, ctx.display_options);
     }
     if lw.layer_locked || ctx.insert_layer_locked {
-        color = fade_toward_bg(color, ctx.bg_color);
+        color = layer_lock_fade(color, ctx.bg_color, ctx.display_options);
     }
     color
 }

@@ -608,6 +608,31 @@ impl Scene {
         any
     }
 
+    /// The profile's display settings, as what is being gathered takes them.
+    /// The fades of locked layers (LAYLOCKFADECTL) and references
+    /// (XDWGFADECTL) are for the screen: a plot leaves them out.
+    pub(in crate::scene) fn display_options(&self) -> cache::block_cache::DisplayOptions {
+        let options = self.display_settings.display_options;
+        if self.tessellation.plotting.get() {
+            cache::block_cache::DisplayOptions { layer_lock: 0, xref: 0, ..options }
+        } else {
+            options
+        }
+    }
+
+    /// Until the returned guard goes, lines and texts are gathered for a plot
+    /// ([`Self::display_options`]).
+    pub(in crate::scene) fn plotting(&self) -> impl Drop + '_ {
+        struct Back<'a>(&'a std::cell::Cell<bool>, bool);
+        impl Drop for Back<'_> {
+            fn drop(&mut self) {
+                self.0.set(self.1);
+            }
+        }
+        let plotting = &self.tessellation.plotting;
+        Back(plotting, plotting.replace(true))
+    }
+
     /// Whether wire sets must be kept per background: some colour in them
     /// depends on it past what the shaders resolve (`resolve_bg`) — a fade
     /// toward it (locked layers, references, REFEDIT, COUNT). Otherwise one
@@ -617,10 +642,10 @@ impl Scene {
     /// definition.
     pub fn sets_follow_background(&self) -> bool {
         let document = &self.session.document;
-        let options = self.display_settings.display_options;
+        let options = self.display_options();
         self.highlights.count_display.is_some()
             || self.session.visibility.refedit_keep.is_some()
-            || document.layers.iter().any(|layer| layer.is_locked())
+            || (options.layer_lock > 0 && document.layers.iter().any(|layer| layer.is_locked()))
             || (options.xref > 0
                 && document
                     .block_records

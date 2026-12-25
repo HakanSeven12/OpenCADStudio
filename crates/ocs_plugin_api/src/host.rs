@@ -2781,10 +2781,11 @@ pub trait HostApi {
     /// Set a named host setting without re-entering command dispatch.
     /// Returns the effective value after validation and normalization.
     ///
-    /// The desktop host sets `CLAYER`, `SNAPANG` (degrees) and what the next
-    /// `HATCH` starts with: `HPNAME` (a pattern name, refused when the pattern
-    /// file lacks it), `HPSCALE` (positive) and `HPANG` (degrees). All three
-    /// are read back by `system_variable` too.
+    /// The desktop host sets `CLAYER`, `SNAPANG` (degrees), `OSMODE` (the
+    /// running object snaps), `OSNAPZ` (0 or 1) and what the next `HATCH`
+    /// starts with: `HPNAME` (a pattern name, refused when the pattern file
+    /// lacks it), `HPSCALE` (positive) and `HPANG` (degrees). `system_variable`
+    /// reads them back too.
     fn set_system_variable(
         &mut self,
         _name: &str,

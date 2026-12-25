@@ -280,6 +280,20 @@ impl<'a> HostSession<'a> {
             ("SNAPANG", HostSettingValue::Number(_)) => {
                 Err("SNAPANG: finite number required".to_owned())
             }
+            ("OSMODE", HostSettingValue::Number(mode))
+                if mode.fract() == 0.0 && (0.0..=32767.0).contains(&mode) =>
+            {
+                self.app.adopt_osmode(mode as i32);
+                self.system_variable("OSMODE").ok_or_else(|| "OSMODE: not set".to_owned())
+            }
+            ("OSMODE", HostSettingValue::Number(_)) => {
+                Err("OSMODE: integer from 0 to 32767 required".to_owned())
+            }
+            ("OSNAPZ", HostSettingValue::Number(mode)) if mode == 0.0 || mode == 1.0 => {
+                self.app.set_osnapz(mode == 1.0);
+                Ok(HostSettingValue::Number(mode))
+            }
+            ("OSNAPZ", HostSettingValue::Number(_)) => Err("OSNAPZ: 0 or 1 required".to_owned()),
             ("HPNAME", HostSettingValue::Text(pattern)) => {
                 let pattern = hatch::hpname_value(&pattern)
                     .ok_or_else(|| format!("HPNAME: no hatch pattern named {pattern:?}"))?;
@@ -292,7 +306,7 @@ impl<'a> HostSession<'a> {
             ("HPANG", HostSettingValue::Number(angle)) => hatch::set_hpang(angle)
                 .then(|| HostSettingValue::Number(hatch::hpang()))
                 .ok_or_else(|| "HPANG: finite number required".to_owned()),
-            ("CLAYER", _) | ("SNAPANG", _) | ("HPNAME", _) | ("HPSCALE", _) | ("HPANG", _) => {
+            ("CLAYER" | "SNAPANG" | "OSMODE" | "OSNAPZ" | "HPNAME" | "HPSCALE" | "HPANG", _) => {
                 Err(format!("{}: wrong value type", name.to_ascii_uppercase()))
             }
             _ => Err(format!("unsupported system variable {name:?}")),

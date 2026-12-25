@@ -550,6 +550,13 @@ pub(in crate::app) struct BoxSelectTiming {
 mod navigation_style_tests;
 
 impl OpenCADStudio {
+    pub(in crate::app) fn set_osnapz(&mut self, on: bool) {
+        if self.prefs.osnap_z != on {
+            self.prefs.osnap_z = on;
+            self.persist_settings_if_changed();
+        }
+    }
+
     /// OSNAPZ: object snaps land on the current UCS at the current
     /// elevation while it is on.
     pub(in crate::app) fn sync_osnap_z_plane(&mut self, i: usize) {

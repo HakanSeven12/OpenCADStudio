@@ -38,16 +38,22 @@ fn line() -> EntityType {
     line
 }
 
-struct Studio {
+pub(super) struct Studio {
     device: wgpu::Device,
     queue: wgpu::Queue,
     pipeline: MultiPipeline,
 }
 
 impl Studio {
+    pub(super) fn new() -> Self {
+        let (device, queue) = test_device();
+        let pipeline = MultiPipeline::new_headless(&device, &queue, wgpu::TextureFormat::Rgba8Unorm);
+        Self { device, queue, pipeline }
+    }
+
     /// The drawing with a block of `member`, seen from above (`tilt` 0) or
     /// from as many radians beside that.
-    fn picture(
+    pub(super) fn picture(
         &mut self,
         entities: Vec<EntityType>,
         member: Option<EntityType>,
@@ -104,10 +110,8 @@ fn ground_hides_nothing_of_the_drawing_seen_from_above() {
     use ViewportRenderMode::{FlatShaded, GouraudShadedWithEdges};
     const BLUE: [u8; 3] = [0, 0, 255];
     const GREEN: [u8; 3] = [0, 255, 0];
-    let (device, queue) = test_device();
-    let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
-    let pipeline = MultiPipeline::new_headless(&device, &queue, wgpu::TextureFormat::Rgba8Unorm);
-    let mut studio = Studio { device, queue, pipeline };
+    let mut studio = Studio::new();
+    let validation = studio.device.push_error_scope(wgpu::ErrorFilter::Validation);
     let insert = || EntityType::Insert(Insert::new("GROUND", Vector3::ZERO));
 
     for mode in [FlatShaded, GouraudShadedWithEdges] {

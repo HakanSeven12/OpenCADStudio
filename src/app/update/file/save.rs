@@ -1813,6 +1813,8 @@ impl OpenCADStudio {
                         );
                     }
                     self.tabs[i].current_path = Some(outcome.path.clone());
+                    self.tabs[i].scene.models.material_base_dir =
+                        outcome.path.parent().map(std::path::Path::to_path_buf);
                     self.persist_session_drawings();
                     self.tabs[i].scene.session.document.version = outcome.version;
                     if path_changed {

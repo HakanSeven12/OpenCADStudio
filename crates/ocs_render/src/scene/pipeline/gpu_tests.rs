@@ -2637,6 +2637,7 @@ fn headless_captures_in_a_row_keep_nothing_between_them() {
         corners,
         corners_low: [[0.0; 3]; 4],
         draw_depth: 0.5,
+        backdrop: false,
         verts: [0, 1, 2, 0, 2, 3]
             .map(|i| ImageQuadVertex {
                 pos: corners[i],

@@ -380,7 +380,8 @@ fn all_draw_order_shaders_validate() {
         draw_order_shader!("image.wgsl"),
         draw_order_shader!("point_cloud.wgsl"),
         draw_order_shader!("wipeout.wgsl"),
-        include_str!("../../../../../src/shaders/mesh.wgsl"),
+        draw_order_shader!("mesh.wgsl"),
+        draw_order_shader!("silhouette.wgsl"),
         include_str!("../../../../../src/shaders/blit.wgsl"),
     ] {
         let module = naga::front::wgsl::parse_str(source).expect("composed shader parses");

@@ -927,8 +927,8 @@ impl Pipeline {
         // ── Mesh pipeline ──────────────────────────────────────────────────
         let mesh_shader = crate::scene::pipeline::shared_shader_module(device, wgpu::ShaderModuleDescriptor {
             label: Some("mesh.shader"),
-            source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Borrowed(include_str!(
-                "../../../../../src/shaders/mesh.wgsl"
+            source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Borrowed(draw_order_shader!(
+                "mesh.wgsl"
             ))),
         });
         let mesh_material_bgl = crate::scene::pipeline::shared_bind_group_layout(device, &wgpu::BindGroupLayoutDescriptor {
@@ -1500,8 +1500,8 @@ impl Pipeline {
         );
         let silhouette_shader = crate::scene::pipeline::shared_shader_module(device, wgpu::ShaderModuleDescriptor {
             label: Some("mesh.silhouette.shader"),
-            source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Borrowed(include_str!(
-                "../../../../../src/shaders/silhouette.wgsl"
+            source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Borrowed(draw_order_shader!(
+                "silhouette.wgsl"
             ))),
         });
         let silhouette_layout = crate::scene::pipeline::shared_pipeline_layout(device, &wgpu::PipelineLayoutDescriptor {

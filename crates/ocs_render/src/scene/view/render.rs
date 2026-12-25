@@ -333,8 +333,8 @@ pub struct ViewportData {
     /// How much of the entity draw order the viewport keeps: all of it, or
     /// in the 3-D wireframe only enough to settle objects in one plane
     /// ([`crate::scene::pipeline::WIREFRAME_3D_DRAW_ORDER_SHARE`]); then 1
-    /// in the 2-D wireframe, where the order alone decides what is on top,
-    /// 0 elsewhere (see [`crate::scene::pipeline::Pipeline::set_draw_order_share`]).
+    /// in the 2-D wireframe, where the order alone decides what is on top, 2
+    /// in another style seen straight from above, 0 elsewhere (see [`crate::scene::pipeline::Pipeline::set_draw_order_share`]).
     pub(in crate::scene) draw_order_share: [f32; 2],
     /// Whether the active render mode wants 3D mesh fills uploaded. Off
     /// in `Wireframe2D` / `Wireframe3D`; on for every shaded variant. Set
@@ -8021,6 +8021,10 @@ impl Scene {
             Arc::new(vec![])
         };
         let navigating = !inst.paper_sheet && self.navigating_lod();
+        let from_above = 2.0 * f32::from(u8::from(
+            inst.camera.projection == crate::scene::view::camera::Projection::Orthographic
+                && (inst.camera.rotation * glam::Vec3::NEG_Z).z < -0.999_999,
+        ));
         let point_cloud_light = {
             use crate::scene::model::point_cloud::{setting, setting_value};
             let value = |name| setting(name).map_or(0, |s| setting_value(&self.session.document, s)) as f32;
@@ -8059,7 +8063,13 @@ impl Scene {
                 .iter()
                 .filter_map(|cloud| draw_depths.get(&cloud.value()))
                 .map(|[order, _]| *order)
-                .fold(0.0, f32::max);
+                .fold(0.0, f32::max)
+                + crate::scene::pipeline::mesh_gpu::backdrop_order(
+                    point_clouds
+                        .entities
+                        .iter()
+                        .all(|cloud| self.session.document.get_entity(*cloud).is_some_and(crate::scene::backdrop::is_backdrop)),
+                );
             [
                 lighting, source, fraction, 0.0, first.x, first.y, first.z, order, second.x,
                 second.y, second.z, 0.0,
@@ -8133,10 +8143,10 @@ impl Scene {
             show_2d_solid_fills: flags.show_2d_solid_fills,
             draw_order_share: match inst.render_mode {
                 document::entities::ViewportRenderMode::Wireframe3D => {
-                    [crate::scene::pipeline::WIREFRAME_3D_DRAW_ORDER_SHARE, 0.0]
+                    [crate::scene::pipeline::WIREFRAME_3D_DRAW_ORDER_SHARE, from_above]
                 }
                 document::entities::ViewportRenderMode::Wireframe2D => [1.0, 1.0],
-                _ => [1.0, 0.0],
+                _ => [1.0, from_above],
             },
             mesh_fill: flags.mesh_fill,
             show_3d_edges: flags.show_3d_edges,

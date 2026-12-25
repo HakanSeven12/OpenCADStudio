@@ -19,7 +19,7 @@ struct VertexIn {
     @location(2) color: vec4<f32>,
     @location(3) position_low: vec3<f32>,
     @location(4) translation: vec3<f32>,
-    @location(5) translation_low: vec3<f32>,
+    @location(5) translation_low: vec4<f32>,
 }
 
 struct VertexOut {
@@ -31,8 +31,11 @@ struct VertexOut {
 fn vs_main(v: VertexIn) -> VertexOut {
     var out: VertexOut;
     let rel = (v.position - u.eye_high + v.translation)
-        + (v.position_low + v.translation_low - u.eye_low);
+        + (v.position_low + v.translation_low.xyz - u.eye_low);
     out.clip_pos = u.view_rot * vec4<f32>(rel, 1.0);
+    if (backdrop(v.translation_low.w)) {
+        out.clip_pos = beneath_the_drawing(out.clip_pos);
+    }
     out.color = v.color;
     return out;
 }

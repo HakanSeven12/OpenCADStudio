@@ -33,6 +33,8 @@ macro_rules! draw_order_shader {
 mod analytic_slots;
 #[cfg(test)]
 mod arena_prewarm_tests;
+#[cfg(test)]
+mod backdrop_tests;
 pub mod circle_gpu;
 #[cfg(test)]
 mod depth_tests;
@@ -2265,6 +2267,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                                 (delta[0] - high[0] as f64) as f32,
                                 (delta[1] - high[1] as f64) as f32,
                                 (delta[2] - high[2] as f64) as f32,
+                                mesh_gpu::backdrop_order(set.backdrop),
                             ],
                         }
                     })
@@ -3437,12 +3440,14 @@ analytic={:.1} regular={:.1} blocks={:.1}",
     /// The share of the draw order this viewport keeps: 1 everywhere but in
     /// the 3-D wireframe ([`WIREFRAME_3D_DRAW_ORDER_SHARE`]); then 1 where
     /// the order alone sets the depth of the 2D (the 2-D wireframe: what is
-    /// drawn later lies over what is drawn before it, whatever their heights).
-    pub fn set_draw_order_share(&self, queue: &wgpu::Queue, [share, order_only]: [f32; 2]) {
+    /// drawn later lies over what is drawn before it, whatever their heights),
+    /// 2 where the view looks straight down in another style, so that the
+    /// ground the drawing is made on hides none of it.
+    pub fn set_draw_order_share(&self, queue: &wgpu::Queue, [share, seen]: [f32; 2]) {
         queue.write_buffer(
             &self.draw_order_buffer,
             0,
-            bytemuck::cast_slice(&[share, order_only]),
+            bytemuck::cast_slice(&[share, seen]),
         );
     }
 

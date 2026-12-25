@@ -211,7 +211,8 @@ impl ImageGpu {
                         (delta[1] - high[1] as f64) as f32,
                         (delta[2] - high[2] as f64) as f32,
                     ],
-                    draw_depth: model.draw_depth,
+                    draw_depth: model.draw_depth
+                        + super::mesh_gpu::backdrop_order(model.backdrop),
                     _pad: [0.0; 3],
                 }
             })

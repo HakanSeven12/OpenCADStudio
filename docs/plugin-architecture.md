@@ -405,6 +405,19 @@ Store domain data on entities as XDATA (under your `xdata_apps` ids), not in a
 side database, so it round-trips through DWG/DXF. `write_record` also registers
 the APPID. Document your schemas in the plugin's own `PLUGIN.md`.
 
+### Ground: what the drawing lies on
+
+A terrain, an aerial photo or a point cloud lies above most of a flat drawing,
+and in a shaded style it hides the lines and text under it. Mark such an object
+as ground, and seen straight from above (parallel projection) it hides nothing
+that is not ground, whatever its height. The mark is XDATA on the object: the
+application `OCS_BACKDROP` with a first value of 1 (group 1070).
+
+It works on meshes, solids, images and point clouds, and on an insert for all of
+those in its block. Among themselves, and in every other view, marked objects
+keep their true height; the 2D wireframe keeps the draw order. The point clouds
+of a view go beneath the drawing together, once every one of them is marked.
+
 ### A follow-up in the undo step of the change it answers (API v87)
 
 A plugin that repairs the drawing after the user's change (closing the gap an

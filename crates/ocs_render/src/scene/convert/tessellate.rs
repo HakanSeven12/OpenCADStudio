@@ -1740,6 +1740,13 @@ fn tessellate_wires(
                 // materialisation and (for block content) the block-expand
                 // transform — no separate document-wide collector.
                 let mut sdf_verts: Vec<crate::display::text_vertex::TextVertex> = Vec::new();
+                // The ink of the glyphs, for the mask and the frame of an MTEXT:
+                // the quads above carry the margin of their atlas tiles (#5847).
+                let has_text_box = matches!(
+                    entity,
+                    EntityType::MText(m) if m.background_fill_flags & 0x11 != 0
+                );
+                let mut box_verts: Vec<crate::display::text_vertex::TextVertex> = Vec::new();
                 let mut sdf_by_layer: Vec<std::ops::Range<usize>> = Vec::new();
                 let mut searchable: Vec<crate::display::wire_model::SearchableTextRun> =
                     Vec::new();
@@ -1787,34 +1794,48 @@ fn tessellate_wires(
                                     &run.text,
                                 );
                             let first_vertex = sdf_verts.len();
-                            if let Some(plane) = group.plane {
-                                let scaled_origin = [
-                                    plane.scale_origin[0]
-                                        + (plane.origin[0] - plane.scale_origin[0]) * anno,
-                                    plane.scale_origin[1]
-                                        + (plane.origin[1] - plane.scale_origin[1]) * anno,
-                                    plane.scale_origin[2]
-                                        + (plane.origin[2] - plane.scale_origin[2]) * anno,
-                                ];
-                                crate::scene::pipeline::text_gpu::push_glyph_vertices_on_plane(
-                                    &mut sdf_verts,
+                            let place = |out: &mut Vec<crate::display::text_vertex::TextVertex>,
+                                         quads: &[crate::text::glyph_quads::GlyphQuad]| {
+                                if let Some(plane) = group.plane {
+                                    let scaled_origin = [
+                                        plane.scale_origin[0]
+                                            + (plane.origin[0] - plane.scale_origin[0]) * anno,
+                                        plane.scale_origin[1]
+                                            + (plane.origin[1] - plane.scale_origin[1]) * anno,
+                                        plane.scale_origin[2]
+                                            + (plane.origin[2] - plane.scale_origin[2]) * anno,
+                                    ];
+                                    crate::scene::pipeline::text_gpu::push_glyph_vertices_on_plane(
+                                        out,
+                                        quads,
+                                        scaled_origin,
+                                        plane.x_axis,
+                                        plane.y_axis,
+                                        anno,
+                                        gcolor,
+                                        0.0,
+                                    );
+                                } else {
+                                    crate::display::text_vertex::push_glyph_vertices(
+                                        out,
+                                        quads,
+                                        [slx_v, sly_v, elev_v],
+                                        anno,
+                                        gcolor,
+                                        0.0,
+                                    );
+                                }
+                            };
+                            place(&mut sdf_verts, &quads);
+                            if has_text_box {
+                                let ink = crate::text::glyph_quads::ink_quads(
                                     &quads,
-                                    scaled_origin,
-                                    plane.x_axis,
-                                    plane.y_axis,
-                                    anno,
-                                    gcolor,
-                                    0.0,
+                                    run.height,
+                                    run.rotation,
+                                    run.width_factor,
+                                    run.oblique,
                                 );
-                            } else {
-                                crate::display::text_vertex::push_glyph_vertices(
-                                    &mut sdf_verts,
-                                    &quads,
-                                    [slx_v, sly_v, elev_v],
-                                    anno,
-                                    gcolor,
-                                    0.0,
-                                );
+                                place(&mut box_verts, &ink);
                             }
                             if group.by_layer && sdf_verts.len() > first_vertex {
                                 sdf_by_layer.push(first_vertex..sdf_verts.len());
@@ -1939,7 +1960,7 @@ fn tessellate_wires(
                 // mask and frame must not be lost there.
                 let mtext_chrome = || {
                     let mut wires: Vec<WireModel> = Vec::new();
-                    // MTEXT background mask and frame follow the glyph bounds.
+                    // MTEXT background mask and frame follow the ink of the glyphs.
                     if text_aabb != WireModel::UNBOUNDED_AABB {
                         if let EntityType::MText(m) = entity {
                             // Bit 0 turns the fill on; bit 1 only says that
@@ -1957,7 +1978,7 @@ fn tessellate_wires(
                                 let text_height = m.height * anno;
                                 let pad = (m.background_scale - 1.0).max(0.0) * text_height;
                                 let corner_groups = oriented_mtext_corner_groups(
-                                    &sdf_verts,
+                                    &box_verts,
                                     m,
                                     text_rotation,
                                     pad,
@@ -3985,6 +4006,55 @@ mod tests {
             assert_eq!(wires(value, 0x03).len(), bare.len() + 1, "{value}: mask");
             assert_eq!(wires(value, 0x10).len(), bare.len() + 1, "{value}: frame");
         }
+    }
+
+    /// The mask stands the border offset off the text: with a factor of 1.05
+    /// it is a tenth taller than the capitals, not as tall as the atlas tiles
+    /// the glyphs are drawn from (#5847). Capitals or not, turned or not, the
+    /// box reaches from the baseline to the cap height at least.
+    #[test]
+    fn mtext_mask_is_as_tall_as_its_text_and_the_border_offset() {
+        let size = |value: &str, scale: f64, rotation: f64| {
+            let mut text = document::entities::MText::with_value(
+                value,
+                document::types::Vector3::new(0., 0., 0.),
+            );
+            text.height = 100.;
+            text.rotation = rotation;
+            text.background_fill_flags = 0x03;
+            text.background_scale = scale;
+            let wires = tessellate(
+                &document::Document::new(),
+                Handle::new(123),
+                &EntityType::MText(Box::new(text)),
+                false,
+                [1.0; 4],
+                0.0,
+                [0.0; 8],
+                1.0,
+                1.0,
+                None,
+                None,
+                [0.0; 4],
+                false,
+                Default::default(),
+            );
+            let fill = wires
+                .iter()
+                .find(|wire| !wire.fill_tris.is_empty() && wire.points.is_empty())
+                .expect("a mask");
+            let side = |a: [f32; 3], b: [f32; 3]| (a[0] - b[0]).hypot(a[1] - b[1]);
+            // Corners 0, 1, 2 of the first triangle: along the text, then up.
+            (side(fill.fill_tris[0], fill.fill_tris[1]), side(fill.fill_tris[1], fill.fill_tris[2]))
+        };
+        let (width, height) = size("MASK", 1.0, 0.0);
+        assert!((height - 100.0).abs() < 1.0, "{height}");
+        let (wide, tall) = size("MASK", 1.05, 0.0);
+        assert!((tall - height - 10.0).abs() < 0.01 && (wide - width - 10.0).abs() < 0.01);
+        let turned = size("MASK", 1.05, 0.7);
+        assert!((turned.0 - wide).abs() < 0.1 && (turned.1 - tall).abs() < 0.1, "{turned:?}");
+        assert!((size("ace", 1.05, 0.0).1 - tall).abs() < 0.1);
+        assert!(size("gyp", 1.05, 0.0).1 > tall + 10.0);
     }
 
     /// Group 441 carries the mask's own transparency, packed with 0x02 in

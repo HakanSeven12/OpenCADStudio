@@ -293,6 +293,11 @@ mod tests {
             println!("cut {thickness} m: {} points in the slice, {} drawn: {:.3} s", cut.found, cut.points.len(), started.elapsed().as_secs_f64());
             assert!(cut.found > 0);
         }
+        // One step of a cross section: 20 m across, 0.2 m thick.
+        let across = [[E + 120.0, N + 130.0], [E + 120.0, N + 150.0]];
+        let started = Instant::now();
+        let cut = cut(std::slice::from_ref(&view), &across, 0.2, &AtomicBool::new(false)).expect("not stopped");
+        println!("a step 20 m across: {} points in the slice: {:.3} s", cut.found, started.elapsed().as_secs_f64());
         drop(cloud);
         let _ = std::fs::remove_file(path);
     }

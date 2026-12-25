@@ -383,6 +383,13 @@ fn timing_a_large_model() {
     let rings: usize = first.bodies.iter().map(|b| b.rings.len()).sum();
     eprintln!("read and cut: {first_took:?}; cut again (file kept): {again_took:?}; {} bodies, {rings} outlines", first.bodies.len());
     assert!(first.bodies.len() > 50, "{}", first.bodies.len());
+    // One step of a cross section: 20 m of the first part, the file kept.
+    let u = [line[1][0] - line[0][0], line[1][1] - line[0][1]];
+    let k = 20.0 / u[0].hypot(u[1]);
+    let across = [line[0], [line[0][0] + u[0] * k, line[0][1] + u[1] * k]];
+    let t = std::time::Instant::now();
+    let step = cut(std::slice::from_ref(&source), &[], &across, 1e-4, &stop).unwrap();
+    eprintln!("a step 20 m long (file kept): {:?}; {} bodies", t.elapsed(), step.bodies.len());
 }
 
 /// The made-up objects as a file, for the application's tests.

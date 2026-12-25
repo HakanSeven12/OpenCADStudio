@@ -15,6 +15,7 @@
 - A 2D polyline of a DWG with a width on some vertices keeps the others thin in a DXF too (hakanaktt/acadrust#1877).
 - `DRAPEIMAGE` lays an image over a mesh as seen from above, such as an aerial photo over a terrain, and `Off` takes it off. A drawing opened from a DXF can take materials (#5885).
 - A plugin can say that a folder beside a drawing belongs to it, and a save in another folder takes it along. A save through automation adjusts relative reference paths, and a save on another drive keeps references working (#5887).
+- A grading infill is found inside a pad the drawing keeps as a grading of its own, and takes the site's lines inside it as breaklines (#5890).
 - In a wireframe and in a plot, the edges of meshes and solids follow the draw order (#5889).
 - A change to an object on a locked layer names that layer on the command line (#5886).
 - `LEADER` follows an annotative dimension style: the arrowhead has the size of the annotation scale, the text takes the style's text colour and stands the style's gap off the line, which meets the middle of its first line. EXPLODE keeps the arrowhead's size. A second line of its text is stored as a paragraph break (#4367).

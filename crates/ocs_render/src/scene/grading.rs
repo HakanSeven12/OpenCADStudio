@@ -2303,7 +2303,8 @@ fn definitions_with(document: &Document, group: Handle, records: &[Link], faces:
         texts: vec![name.into()],
         sources: Vec::new(),
     };
-    let site = site_lines(document, group);
+    // Looked for only when an infill takes them: every site is searched.
+    let site = if infills.is_empty() { Vec::new() } else { site_lines(document, group) };
     for ring in infills {
         // The site's lines inside the area go in with its outline (measured:
         // a feature line lying inside a pad's top is a breakline of the

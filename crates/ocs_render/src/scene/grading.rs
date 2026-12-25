@@ -329,47 +329,51 @@ pub fn side_of(document: &Document, footprint: Handle, pick: [f64; 2]) -> Option
 /// where the footprint crosses their surface, within their range
 /// (measured: the elevation editor lists them as read-only points, gone
 /// with the grading).
-// ponytail: the crossing is found between samples 0.5 units apart, exact
-// on a plane; a TIN fold between two samples can hide a double crossing.
 pub fn cut_fill_points(document: &Document, footprint: Handle) -> Vec<(f64, f64)> {
     let Some((segments, _)) = footprint_segments(document, footprint) else { return Vec::new() };
-    let mut out: Vec<(f64, f64)> = document.entities().filter_map(link_of).filter(|l| l.footprint == footprint).flat_map(|l| crossings(document, &segments, &l)).collect();
+    let mut out: Vec<(f64, f64)> = document.entities().filter_map(link_of).filter(|l| l.footprint == footprint).flat_map(|l| {
+        let Target::Surface(surface) = l.spec.target else { return Vec::new() };
+        let cut = engine_tin(document, surface).and_then(|t| t.cutter().ok());
+        cut.map_or(Vec::new(), |cut| crossings(&cut, &segments, l.spec.range))
+    }).collect();
     out.sort_by(|a, b| a.0.total_cmp(&b.0));
     out.dedup_by(|a, b| (a.0 - b.0).abs() < SAME);
     out
 }
 
-/// Where a grading to a surface crosses it along its footprint `segments`
-/// (chainage and elevation), in its range; none for another target.
-fn crossings(document: &Document, segments: &[tie::Segment], link: &Link) -> Vec<(f64, f64)> {
-    let Target::Surface(surface) = link.spec.target else { return Vec::new() };
-    let total = segments.last().map_or(0.0, |s| s.from + s.length);
-    let (lo, hi) = link.spec.range.unwrap_or((0.0, total));
-    let mut samples: Vec<(f64, Vector3)> = Vec::new();
-    for s in segments {
-        let n = (s.length / 0.5).ceil().max(1.0) as usize;
-        samples.extend((0..n).map(|k| s.from + s.length * k as f64 / n as f64).filter(|c| (lo..=hi).contains(c)).map(|c| (c, s.at(c))));
-    }
-    if let Some(last) = segments.last().filter(|_| hi >= total - SAME) {
-        samples.push((total, last.b));
-    }
-    let ground = surface_elevations(document, surface, &samples.iter().map(|(_, p)| [p.x, p.y]).collect::<Vec<_>>());
+/// Where the footprint `segments` passes through the surface `cut`
+/// (chainage and the footprint's elevation), within `range`: from above it
+/// to below or back. Off the surface nothing is crossed.
+fn crossings(cut: &ocs_tin::TriangleCut, segments: &[tie::Segment], range: Option<(f64, f64)>) -> Vec<(f64, f64)> {
+    let (lo, hi) = range.unwrap_or((f64::NEG_INFINITY, f64::INFINITY));
+    let line: Vec<ocs_tin::Vector2> = segments.iter().map(|s| s.a).chain(segments.last().map(|s| s.b)).map(|p| ocs_tin::Vector2::new(p.x, p.y)).collect();
     let mut out = Vec::new();
-    let mut before: Option<(f64, f64, f64)> = None;
-    for ((c, p), g) in samples.iter().zip(ground) {
-        let Some(g) = g else {
-            before = None;
-            continue;
-        };
-        let d = p.z - g;
-        if d.abs() < 1e-9 {
-            continue;
+    // The ground is even between two points of a run, which has one at
+    // every vertex of the footprint: so is the height above it.
+    for run in cut.cut(&line).unwrap_or_default() {
+        let mut k = 0;
+        let mut before: Option<(f64, f64)> = None;
+        // Where the footprint came onto the ground, not yet through it.
+        let mut on: Option<f64> = None;
+        for p in run {
+            while k + 1 < segments.len() && p.chainage > segments[k + 1].from {
+                k += 1;
+            }
+            let d = segments[k].at(p.chainage).z - p.position.z;
+            if d.abs() < 1e-9 {
+                on.get_or_insert(p.chainage);
+                continue;
+            }
+            if let Some((c0, d0)) = before.filter(|b| b.1.signum() != d.signum()) {
+                let c = on.unwrap_or(c0 + d0 / (d0 - d) * (p.chainage - c0));
+                if (lo..=hi).contains(&c) {
+                    let k = segments.iter().rposition(|s| s.from <= c).unwrap_or(0);
+                    out.push((c, segments[k].at(c).z));
+                }
+            }
+            before = Some((p.chainage, d));
+            on = None;
         }
-        if let Some((c0, z0, d0)) = before.filter(|b| b.2.signum() != d.signum()) {
-            let t = d0 / (d0 - d);
-            out.push((c0 + t * (c - c0), z0 + t * (p.z - z0)));
-        }
-        before = Some((*c, p.z, d));
     }
     out
 }
@@ -864,16 +868,7 @@ fn work_out(document: &Document, link: &Link) -> Result<Graded, String> {
     // fill) a projection of no length stands (measured: the face rings
     // meet the footprint there).
     if let Aim::Tin(cut, _) = &aim {
-        for g in &segments {
-            let Ok(along) = cut.crossings(ocs_tin::Vector2::new(g.a.x, g.a.y), ocs_tin::Vector2::new(g.b.x, g.b.y)) else { continue };
-            let above = |(f, z): (f64, f64)| g.a.z + (g.b.z - g.a.z) * f - z;
-            for w in along.windows(2) {
-                let (d0, d1) = (above(w[0]), above(w[1]));
-                if d0 * d1 < 0.0 {
-                    ends.push(g.from + (w[0].0 + (w[1].0 - w[0].0) * d0 / (d0 - d1)) * g.length);
-                }
-            }
-        }
+        ends.extend(crossings(cut, &segments, s.range).into_iter().map(|c| c.0));
     }
     let keep = |c: f64, _: Vector3| (lo - SAME..=hi + SAME).contains(&c);
     let stations = tie::stations(&segments, closed, settings.side, &settings, &ends, &keep);
@@ -2624,5 +2619,41 @@ mod ring_tests {
             assert!(points[..=29].windows(2).all(|w| (w[1].z - w[0].z - 2.0 / 29.0).abs() < 1e-9));
             assert_eq!([points[29].x, points[29].y, points[29].z], to);
         }
+    }
+
+    /// Straight sides in even pieces, as many whole spacings as they hold;
+    /// the elevation runs evenly.
+    #[test]
+    fn the_straight_sides_of_a_face_ring_are_cut_by_the_spacing() {
+        for (length, pieces) in [(25.0, 2), (20.0, 2), (50.0, 5), (9.0, 1)] {
+            let points = ring_points(&[([0.0, 0.0, 0.0], 0.0), ([length, 0.0, 10.0], 0.0)], 10.0);
+            assert_eq!(points.len(), pieces + 1);
+            assert!(points.iter().all(|p| (p.z - p.x * 10.0 / length).abs() < 1e-9));
+        }
+    }
+
+    /// A footprint through a roof (its ridge at x 10, 5 high): crossed on a
+    /// slope, right at the ridge's edge, and not where it only touches or
+    /// where the surface has a hole.
+    #[test]
+    fn a_footprint_crosses_its_surface_where_it_passes_through() {
+        let v = |x: f64, y: f64, z: f64| ocs_tin::Vector3::new(x, y, z);
+        let vertices = vec![v(0.0, -5.0, 0.0), v(10.0, -5.0, 5.0), v(20.0, -5.0, 0.0), v(0.0, 5.0, 0.0), v(10.0, 5.0, 5.0), v(20.0, 5.0, 0.0)];
+        let triangles = vec![[0, 1, 4], [0, 4, 3], [1, 2, 5], [1, 5, 4]];
+        let found = |points: &[[f64; 2]], drawn: &[bool], range| {
+            let line: Vec<Vector3> = points.iter().map(|p| Vector3::new(p[0], 0.0, p[1])).collect();
+            let cut = ocs_tin::TriangleCut::new(vertices.clone(), triangles.clone(), drawn).unwrap();
+            crossings(&cut, &tie::segments(&line).0, range).into_iter().map(|(c, z)| ((c * 1e6).round() / 1e6, (z * 1e6).round() / 1e6)).collect::<Vec<_>>()
+        };
+        let whole = [true; 4];
+        // Level at 2: through both slopes, x 4 and x 16.
+        assert_eq!(found(&[[1.0, 2.0], [19.0, 2.0]], &whole, None), [(3.0, 2.0), (15.0, 2.0)]);
+        assert_eq!(found(&[[1.0, 2.0], [19.0, 2.0]], &whole, Some((0.0, 10.0))), [(3.0, 2.0)]);
+        // Through the ridge itself, and through a slope at a vertex of its own.
+        assert_eq!(found(&[[0.0, 12.0], [20.0, -2.0]], &whole, None), [(10.0, 5.0)]);
+        assert_eq!(found(&[[5.0, 0.0], [10.0, 5.0], [15.0, 10.0]], &whole, None), [(5.0, 5.0)]);
+        // Only touching the ridge, or on the other side beyond a hole.
+        assert!(found(&[[0.0, 5.0], [20.0, 5.0]], &whole, None).is_empty());
+        assert!(found(&[[1.0, 2.0], [10.0, 2.0]], &[false, false, true, true], None).is_empty());
     }
 }

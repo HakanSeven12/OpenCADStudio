@@ -48,7 +48,9 @@ Walls, doors, windows, openings, stairs and multi-view blocks of architectural d
 - A copied wall takes its doors, windows and openings along.
 - Copy and paste, paste as block, and inserting a file bring the styles and blocks these objects use into the other drawing.
 - Save As in another DWG version keeps them, from 2000 to 2018. Before, they were left out.
-- 3D views show their bodies, also inside blocks. Stairs of straight flights and turns show their steps. Doors and windows of a style with its own profile show that shape. Stairs with round flights or landings still show their plan only.
+- 3D views show their bodies, also inside blocks. The layers of a wall, frames, panels, glass, treads and risers have the colours their styles and materials give them, and parts a style hides stay hidden.
+- Doors, windows and openings that are arched, round, oval, gothic, triangular, pentagonal, hexagonal or octagonal, or have a profile of their own, show that shape, and so do their frame and the hole in the wall. Quarter round, trapezoid and right triangle shapes still show as rectangles.
+- Stairs of straight flights and turns show treads, risers and the slab under them. Stairs with round flights or landings still show their plan only.
 
 ## Properties of your own on any object
 

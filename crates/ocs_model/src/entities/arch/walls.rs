@@ -1,7 +1,8 @@
 //! Walls: joined to their neighbours, cut at their openings, straight or
 //! along an arc.
 
-use super::openings::{style_body, total_width, SWING_STEP};
+use super::openings::{shape_of, style_body, total_height, total_width, SWING_STEP};
+use super::shape::{self, Ring};
 use super::{arch_entity, object_record, on_wall, Frame, Line};
 use document::classes::arch::AecRecord;
 use document::classes::ToolsetEntity;
@@ -75,11 +76,15 @@ impl Path {
 
 /// One layer of a wall, between two offsets from its base line.
 #[derive(Clone, Debug, PartialEq)]
-struct Layer {
+pub(super) struct Layer {
     name: String,
     priority: i32,
     low: f64,
     high: f64,
+    /// Its place among the parts of the wall that are shown, and what it is
+    /// made of.
+    pub(super) index: usize,
+    pub(super) material: Option<Handle>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -89,7 +94,7 @@ pub(super) struct Wall {
     pub(super) width: f64,
     height: f64,
     group: Option<Handle>,
-    layers: Vec<Layer>,
+    pub(super) layers: Vec<Layer>,
 }
 
 /// A width or offset of a wall style, given or worked out from the wall's
@@ -140,11 +145,11 @@ impl Wall {
         let path = Path::read(body)?;
         let width = body.real("width")?;
         let shift = wall_shift(body)?;
-        let style = object_record(document, body.reference("style")?)?;
-        let layers = style
+        let layers = object_record(document, body.reference("style")?)?
             .body()?
             .items("components")
-            .map(|item| {
+            .enumerate()
+            .map(|(k, item)| {
                 let position = item.object("position")?;
                 let low = shift + wall_size(position.object("offset")?, width)?;
                 let thickness = wall_size(position.object("width")?, width)?;
@@ -153,6 +158,13 @@ impl Wall {
                     priority: item.integer("priority")?,
                     low: low.min(low + thickness),
                     high: low.max(low + thickness),
+                    // Counted from 100; the first part shown is not a layer.
+                    // Old drawings have the layers in their order.
+                    index: item
+                        .integer("component_id")
+                        .and_then(|id| usize::try_from(id - 99).ok())
+                        .unwrap_or(k + 1),
+                    material: item.reference("material"),
                 })
             })
             .collect::<Option<Vec<_>>>()?;
@@ -265,11 +277,11 @@ impl Wall {
     fn pieces(&self, cuts: &[Cut], others: &[Beside<'_>]) -> (Vec<Piece>, Vec<(Piece, [f64; 2])>) {
         let mut whole = Vec::new();
         let mut around = Vec::new();
-        for layer in &self.layers {
+        for (k, layer) in self.layers.iter().enumerate() {
             // Openings that touch or overlap leave no wall between them.
             let piece = |start: [f64; 2], end: [f64; 2]| {
                 ((end[0] - start[0]).max(end[1] - start[1]) > self.tolerance())
-                    .then(|| Piece::new(&self.path, layer, start, end))
+                    .then(|| Piece::new(&self.path, k, layer, start, end))
             };
             let mut start = self.end_of(0, layer, others);
             let last = self.end_of(1, layer, others);
@@ -290,13 +302,61 @@ impl Wall {
     }
 }
 
+impl Wall {
+    /// The corners an opening leaves of a layer, and the edges the parts
+    /// around it do not have where they go on into each other.
+    fn join(&self, cut: &Cut, index: usize, layer: &Layer, solid: &mut Solid) {
+        let point = |p: DVec2, face: f64| {
+            DVec3::from(self.frame.at(self.path.point(DVec2::new(p.x, face)))) + self.frame.z * p.y
+        };
+        let faces = [layer.low, layer.high];
+        let mut seam = |a: DVec2, b: DVec2| {
+            solid.seams.extend(faces.map(|face| (index, [point(a, face), point(b, face)])));
+        };
+        let mut across = Vec::new();
+        for s in [cut.from, cut.to] {
+            for (z, end) in [([0.0, cut.foot], 0.0), ([cut.head, self.height], self.height)] {
+                if z[1] - z[0] > self.tolerance() {
+                    seam(DVec2::new(s, z[0]), DVec2::new(s, z[1]));
+                    across.push((index, faces.map(|face| point(DVec2::new(s, end), face))));
+                }
+            }
+        }
+        let corners = cut.outline.as_ref().map(|outline| {
+            shape::corners(outline, DVec2::new(cut.from, cut.foot), DVec2::new(cut.to, cut.head))
+        });
+        for (ring, on_opening) in corners.into_iter().flatten() {
+            // The other points are on the opening.
+            for k in on_opening - 1..ring.len() {
+                let (a, b) = (ring[k], ring[(k + 1) % ring.len()]);
+                // The top of a wall no higher than the opening is an edge.
+                if a.y.min(b.y) < self.height - self.tolerance() {
+                    seam(a, b);
+                }
+            }
+            let faces = faces.map(|face| ring.iter().map(|p| point(*p, face)).collect());
+            solid.corners.push(Corner { layer: index, faces });
+        }
+        solid.seams.extend(across);
+    }
+}
+
 /// What an opening takes of its wall: along it, and above its foot.
-#[derive(Clone, Copy)]
 struct Cut {
     from: f64,
     to: f64,
     foot: f64,
     head: f64,
+    /// Along the wall and up, the outline of what is not a rectangle.
+    outline: Option<Ring>,
+}
+
+/// What an opening that is not a rectangle leaves of a layer in a corner of
+/// the rectangle around it, on the two faces.
+#[derive(Clone, PartialEq)]
+pub(super) struct Corner {
+    pub(super) layer: usize,
+    pub(super) faces: [Vec<DVec3>; 2],
 }
 
 /// A part of a wall in the wall's plane: its two faces, each as many points,
@@ -304,12 +364,13 @@ struct Cut {
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Piece {
     priority: i32,
+    pub(super) layer: usize,
     pub(super) low: Vec<DVec2>,
     pub(super) high: Vec<DVec2>,
 }
 
 impl Piece {
-    fn new(path: &Path, layer: &Layer, start: [f64; 2], end: [f64; 2]) -> Self {
+    fn new(path: &Path, index: usize, layer: &Layer, start: [f64; 2], end: [f64; 2]) -> Self {
         let mut corners = [
             DVec2::new(start[0], layer.low),
             DVec2::new(end[0], layer.low),
@@ -329,6 +390,7 @@ impl Piece {
         let chords = path.chords(low.abs().max(high.abs()));
         Self {
             priority: layer.priority,
+            layer: index,
             low: path.run(corners[0], corners[1], chords),
             high: path.run(corners[3], corners[2], chords),
         }
@@ -337,7 +399,7 @@ impl Piece {
     /// The same piece seen from another wall's plane.
     fn seen_from(&self, own: &Frame, other: &Frame) -> Self {
         let seen = |face: &[DVec2]| face.iter().map(|p| other.local(DVec3::from(own.at(*p))).truncate()).collect();
-        Self { priority: self.priority, low: seen(&self.low), high: seen(&self.high) }
+        Self { priority: self.priority, layer: self.layer, low: seen(&self.low), high: seen(&self.high) }
     }
 
     /// The outline, once around.
@@ -431,21 +493,41 @@ fn outline(frame: &Frame, pieces: &[Piece], hiding: &[Piece], tolerance: f64) ->
 struct Drawn {
     wall: Wall,
     lines: Vec<Line>,
+    solid: Solid,
+}
+
+/// What a wall is made of.
+#[derive(Clone, PartialEq)]
+pub(super) struct Solid {
     /// Its parts, each between two heights above its foot.
-    parts: Vec<(Piece, [f64; 2])>,
+    pub(super) parts: Vec<(Piece, [f64; 2])>,
+    pub(super) corners: Vec<Corner>,
+    /// By layer, where two parts go on into each other.
+    pub(super) seams: Vec<(usize, [DVec3; 2])>,
 }
 
 impl Drawn {
-    fn new(wall: Wall, lines: Vec<Line>, (whole, mut parts): (Vec<Piece>, Vec<(Piece, [f64; 2])>)) -> Self {
+    fn new(
+        wall: Wall,
+        lines: Vec<Line>,
+        (whole, mut parts): (Vec<Piece>, Vec<(Piece, [f64; 2])>),
+        cuts: &[Cut],
+    ) -> Self {
         parts.extend(whole.into_iter().map(|piece| (piece, [0.0, wall.height])));
-        Self { wall, lines, parts }
+        let mut solid = Solid { parts, corners: Vec::new(), seams: Vec::new() };
+        for (k, layer) in wall.layers.iter().enumerate() {
+            for cut in cuts {
+                wall.join(cut, k, layer, &mut solid);
+            }
+        }
+        Self { wall, lines, solid }
     }
 
     /// A wall on its own.
     fn alone(wall: Wall) -> Self {
         let pieces = wall.pieces(&[], &[]);
         let lines = outline(&wall.frame, &pieces.0, &[], wall.tolerance());
-        Self::new(wall, lines, pieces)
+        Self::new(wall, lines, pieces, &[])
     }
 }
 
@@ -494,7 +576,7 @@ impl Plan {
                     .collect()
             })
             .collect();
-        let pieces: Vec<_> = walls
+        let (pieces, cuts): (Vec<_>, Vec<_>) = walls
             .iter()
             .zip(&near)
             .map(|((handle, wall), near)| {
@@ -502,9 +584,9 @@ impl Plan {
                     near.iter().filter_map(|&j| Some((&walls[j].1, wall.beside(&walls[j].1)?))).collect();
                 let mut cuts: Vec<Cut> = cuts.get(handle).into_iter().flatten().map(|span| span.on(wall)).collect();
                 cuts.sort_by(|a, b| a.from.total_cmp(&b.from));
-                wall.pieces(&cuts, &others)
+                (wall.pieces(&cuts, &others), cuts)
             })
-            .collect();
+            .unzip();
         let drawn: Vec<Vec<Line>> = walls
             .iter()
             .enumerate()
@@ -521,8 +603,8 @@ impl Plan {
         let walls = walls
             .into_iter()
             .zip(drawn)
-            .zip(pieces)
-            .map(|(((handle, wall), lines), pieces)| (handle, Drawn::new(wall, lines, pieces)))
+            .zip(pieces.into_iter().zip(cuts))
+            .map(|(((handle, wall), lines), (pieces, cuts))| (handle, Drawn::new(wall, lines, pieces, &cuts)))
             .collect();
         Self { walls, members }
     }
@@ -533,14 +615,22 @@ pub(super) fn is_member(data: &ToolsetEntity) -> bool {
 }
 
 /// Where an opening stands in the drawing: the two ends of its foot, and the
-/// top above the first.
-struct Span([DVec3; 3]);
+/// top above the first. Then how wide it is, and its outline when that is not
+/// a rectangle.
+struct Span([DVec3; 3], f64, Option<Ring>);
 
 impl Span {
     fn on(&self, wall: &Wall) -> Cut {
         let [a, b] = [self.0[0], self.0[1]].map(|p| wall.place(p).x);
         let [foot, head] = [self.0[0], self.0[2]].map(|p| wall.frame.local(p).z);
-        Cut { from: a.min(b), to: a.max(b), foot, head }
+        let outline = self.2.as_ref().map(|ring| {
+            let mut ring: Ring = ring.iter().map(|p| DVec2::new(a + (b - a) * p.x / self.1, foot + p.y)).collect();
+            if b < a {
+                ring.reverse();
+            }
+            ring
+        });
+        Cut { from: a.min(b), to: a.max(b), foot, head, outline }
     }
 }
 
@@ -552,10 +642,10 @@ fn wall_cut(data: &ToolsetEntity, document: &Document) -> Option<(Handle, Span)>
     let frame = Frame::read(body)?;
     let style = if data.dxf_name == "AEC_OPENING" { None } else { Some(style_body(body, document)?) };
     let total = total_width(body, style.as_ref())?;
-    // The frame is part of what it takes; a door has none at its foot.
-    let frame_width = (total - body.real("width")?) / 2.0;
-    let height = body.real("height")? + frame_width * if data.dxf_name == "AEC_DOOR" { 1.0 } else { 2.0 };
-    Some((wall, Span([frame.origin, frame.origin + frame.x * total, frame.origin + frame.z * height])))
+    let height = total_height(&data.dxf_name, body, style.as_ref())?;
+    let shape = shape_of(body, style.as_ref(), document, DVec2::new(total, height));
+    let ends = [frame.origin, frame.origin + frame.x * total, frame.origin + frame.z * height];
+    Some((wall, Span(ends, total, shape.map(|shape| shape.outline))))
 }
 
 /// The plans drawn last, by document and by block or space. A wall is drawn
@@ -622,13 +712,9 @@ pub(super) fn wall_lines(data: &ToolsetEntity, handle: Handle, document: &Docume
     from_drawn(data, handle, document, |drawn| drawn.lines.clone())
 }
 
-/// The parts of a wall, each with the heights it runs between.
-pub(super) fn wall_parts(
-    data: &ToolsetEntity,
-    handle: Handle,
-    document: &Document,
-) -> Option<(Frame, Vec<(Piece, [f64; 2])>)> {
-    from_drawn(data, handle, document, |drawn| (drawn.wall.frame, drawn.parts.clone()))
+/// A wall and what it is made of.
+pub(super) fn wall_solid(data: &ToolsetEntity, handle: Handle, document: &Document) -> Option<(Wall, Solid)> {
+    from_drawn(data, handle, document, |drawn| (drawn.wall.clone(), drawn.solid.clone()))
 }
 
 /// Forgets the plans: any drawing may have changed anywhere.

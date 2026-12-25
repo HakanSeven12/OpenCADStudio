@@ -9,13 +9,16 @@
 mod body;
 mod carry;
 mod edit;
+mod look;
 mod openings;
+mod shape;
 mod stairs;
 mod walls;
 
-pub use body::{block_body, body, model_block, Body};
+pub use body::{bodies, block_body, body, model_block, Body};
 pub use carry::{settle_copies, Carried, Copy, Table};
 pub use edit::{adopt_copies, follows, openings_held_by, redraw_neighbours, transform, Written};
+pub use look::{Look, Paint};
 pub use walls::{forget_plans, keep_plans, walls_redrawn};
 
 use crate::entities::proxy_graphics::{Decoded, ProxyPolyline, ProxyStyle};

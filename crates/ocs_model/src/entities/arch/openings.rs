@@ -1,6 +1,7 @@
 //! Doors, windows and plain openings: what each type draws in plan, and the
 //! boxes it is made of.
 
+use super::shape::{self, Ring};
 use super::{arch_entity, object_record, on_wall, ring_points, Frame, Line};
 use document::classes::arch::AecRecord;
 use document::classes::ToolsetEntity;
@@ -32,16 +33,77 @@ pub(super) struct Opening {
     glass: f64,
     /// Across the wall, where the frame begins and ends.
     span: [f64; 2],
-    /// The rings of a shape its drawing defines, seen from the front, in
-    /// shares of the width and the height: the outline, then its holes.
-    shape: Vec<Vec<DVec2>>,
+    /// Seen from the front, what is not a rectangle.
+    shape: Option<Shape>,
+}
+
+/// A shape that is not a rectangle, seen from the front.
+pub(super) struct Shape {
+    /// Around the frame, or around the opening of what has none.
+    pub(super) outline: Ring,
+    /// The holes of a shape its drawing defines, in shares of the width and
+    /// the height.
+    holes: Vec<Ring>,
+}
+
+/// What a door or window is made of, by its place among the parts its
+/// representation shows and by the field of its style that holds the
+/// material.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) struct Part {
+    pub(super) index: usize,
+    pub(super) material: &'static str,
+}
+
+/// The parts of a door or window: its frame, what moves in it, and the glass.
+pub(super) fn parts(is_door: bool) -> [Part; 3] {
+    let part = |index, material| Part { index, material };
+    if is_door {
+        [part(1, "frame_material"), part(0, "panel_material"), part(4, "glass_material")]
+    } else {
+        [part(0, "frame_material"), part(1, "sash_material"), part(2, "glass_material")]
+    }
+}
+const FRAME: usize = 0;
+const LEAF: usize = 1;
+const GLASS: usize = 2;
+
+/// A four-sided area of the plan between two heights above the foot.
+pub(super) struct Block {
+    pub(super) part: usize,
+    pub(super) plan: Quad,
+    pub(super) z: [f64; 2],
 }
 
 /// An upright board with holes: its outline and holes on one face, and the
 /// way to the other face.
 pub(super) struct Plate {
+    pub(super) part: usize,
     pub(super) rings: Vec<Vec<DVec3>>,
     pub(super) by: DVec3,
+}
+
+/// The shape of an opening `size` wide and high, `None` for a rectangle.
+pub(super) fn shape_of(
+    body: &AecRecord,
+    style: Option<&AecRecord>,
+    document: &Document,
+    size: DVec2,
+) -> Option<Shape> {
+    const FROM_PROFILE: i32 = 13;
+    let from = style.unwrap_or(body);
+    let number = ["shape", "door_shape", "window_shape"].iter().find_map(|name| from.integer(name))?;
+    if number != FROM_PROFILE {
+        let outline = shape::outline(number, size, body.real("rise").unwrap_or(0.0))?;
+        return Some(Shape { outline, holes: Vec::new() });
+    }
+    let mut rings = shape_rings(from, document)?;
+    let holes = rings.split_off(1);
+    let mut outline: Ring = rings.pop()?.into_iter().map(|p| p * size).collect();
+    if shape::area(&outline) < 0.0 {
+        outline.reverse();
+    }
+    Some(Shape { outline, holes })
 }
 
 /// The rings of the profile a style takes its shape from, the largest first.
@@ -78,6 +140,12 @@ enum Kind {
 /// The width an opening takes of its wall, frame included.
 pub(super) fn total_width(body: &AecRecord, style: Option<&AecRecord>) -> Option<f64> {
     with_frame(body, style, body.real("width")?, 2.0)
+}
+
+/// The height an opening takes of its wall, frame included.
+pub(super) fn total_height(class: &str, body: &AecRecord, style: Option<&AecRecord>) -> Option<f64> {
+    // A door has no frame at its foot.
+    with_frame(body, style, body.real("height")?, if class == "AEC_DOOR" { 1.0 } else { 2.0 })
 }
 
 /// `size`, the stored width or height, with the frame on `sides` of it: the
@@ -123,7 +191,7 @@ impl Opening {
                 sash_width: 0.0,
                 glass: 0.0,
                 span: [-wall / 2.0, wall / 2.0],
-                shape: Vec::new(),
+                shape: shape_of(body, None, document, DVec2::new(body.real("width")?, body.real("height")?)),
             });
         }
         let style = style_body(body, document)?;
@@ -138,6 +206,8 @@ impl Opening {
         } else {
             [0.0, size("frame_depth")?]
         };
+        let total = total_width(body, Some(&style))?;
+        let height = total_height(class, body, Some(&style))?;
         Some(Self {
             frame,
             kind: if is_door {
@@ -145,9 +215,8 @@ impl Opening {
             } else {
                 Kind::Window(style.integer("window_type")?)
             },
-            total: total_width(body, Some(&style))?,
-            // A door has no frame at its foot.
-            height: with_frame(body, Some(&style), body.real("height")?, if is_door { 1.0 } else { 2.0 })?,
+            total,
+            height,
             // A whole number in old drawings.
             open: body.real("open_percent").or_else(|| body.integer("open_percent").map(f64::from))?.clamp(0.0, 100.0) / 100.0,
             leaf: body.real("leaf").unwrap_or(0.0),
@@ -157,7 +226,7 @@ impl Opening {
             sash_width: size("sash_width").unwrap_or(0.0),
             glass: size("glass_thickness").unwrap_or(0.0),
             span,
-            shape: shape_rings(&style, document).unwrap_or_default(),
+            shape: shape_of(body, Some(&style), document, DVec2::new(total, height)),
         })
     }
 
@@ -193,7 +262,7 @@ impl Opening {
             Kind::Opening => self.wall_faces(),
             Kind::Door(kind) => {
                 let door = self.door(kind)?;
-                outlines.extend(door.leaves);
+                outlines.extend(door.leaves.iter().map(Leaf::quad));
                 door.lines
             }
             Kind::Window(kind) => {
@@ -217,89 +286,139 @@ impl Opening {
         Some(closed.chain(lines).map(|line| self.frame.line(line)).collect())
     }
 
-    /// The boxes it is made of: each a four-sided area of its plan between
-    /// two heights above its foot.
-    pub(super) fn boxes(&self) -> Option<Vec<(Quad, [f64; 2])>> {
-        let (foot, head) = (0.0, self.height - self.frame_width);
-        let mut boxes: Vec<_> = self.jambs().into_iter().map(|jamb| (jamb, [foot, self.height])).collect();
+    /// The boxes it is made of, where it is a rectangle.
+    pub(super) fn blocks(&self) -> Option<Vec<Block>> {
+        if self.shape.is_some() || self.kind == Kind::Opening {
+            return Some(Vec::new());
+        }
+        let block = |part, plan, z| Block { part, plan, z };
+        let head = self.height - self.frame_width;
+        let mut blocks: Vec<_> =
+            self.jambs().into_iter().map(|jamb| block(FRAME, jamb, [0.0, self.height])).collect();
         let across = quad([self.frame_width, self.total - self.frame_width], self.span);
         if self.frame_width > 0.0 {
-            boxes.push((across, [head, self.height]));
+            blocks.push(block(FRAME, across, [head, self.height]));
         }
         match self.kind {
-            Kind::Opening => return None,
+            Kind::Opening => {}
             Kind::Door(kind) => {
-                // An overhead door opens upwards.
-                let lift = if kind == 15 { self.open * head } else { 0.0 };
-                if self.shape.is_empty() {
-                    boxes.extend(self.door(kind)?.leaves.into_iter().map(|leaf| (leaf, [foot + lift, head + lift])));
-                }
+                let lift = self.lift(kind);
+                let leaves = self.door(kind)?.leaves;
+                blocks.extend(leaves.iter().map(|leaf| block(LEAF, leaf.quad(), [lift, head + lift])));
             }
-            // The shape is that of the window as a whole.
-            Kind::Window(_) if !self.shape.is_empty() => boxes.clear(),
             Kind::Window(kind) => {
                 if self.frame_width > 0.0 {
-                    boxes.push((across, [foot, self.frame_width]));
+                    blocks.push(block(FRAME, across, [0.0, self.frame_width]));
                 }
-                let (low, high) = (foot + self.frame_width, head);
+                let (low, high) = (self.frame_width, head);
                 let rail = self.sash_width;
                 for sash in self.sashes(kind) {
                     let [left, right] = sash.x;
-                    let middle = (sash.y[0] + sash.y[1]) / 2.0;
-                    let glass = [middle - self.glass / 2.0, middle + self.glass / 2.0];
                     let inside = [left + rail, right - rail];
-                    boxes.extend([
-                        (quad([left, left + rail], sash.y), [low, high]),
-                        (quad([right - rail, right], sash.y), [low, high]),
-                        (quad(inside, sash.y), [low, low + rail]),
-                        (quad(inside, sash.y), [high - rail, high]),
-                        (quad(inside, glass), [low + rail, high - rail]),
+                    blocks.extend([
+                        block(LEAF, quad([left, left + rail], sash.y), [low, high]),
+                        block(LEAF, quad([right - rail, right], sash.y), [low, high]),
+                        block(LEAF, quad(inside, sash.y), [low, low + rail]),
+                        block(LEAF, quad(inside, sash.y), [high - rail, high]),
+                        block(GLASS, quad(inside, self.pane(&sash)), [low + rail, high - rail]),
                     ]);
                 }
             }
         }
-        Some(boxes)
+        Some(blocks)
     }
 
-    /// The leaves of a door, or the frame of a window, in the shape the
-    /// drawing gives them, with glass in the holes.
-    // ponytail: the frame of a door and the hole in its wall stay square;
-    // offset the outline when a drawing asks for more.
+    /// How far above its foot a door hangs: an overhead door opens upwards.
+    fn lift(&self, kind: i32) -> f64 {
+        if kind == 15 { self.open * (self.height - self.frame_width) } else { 0.0 }
+    }
+
+    /// Across the wall, the glass in the middle of a sash.
+    fn pane(&self, sash: &Sash) -> [f64; 2] {
+        let middle = (sash.y[0] + sash.y[1]) / 2.0;
+        [middle - self.glass / 2.0, middle + self.glass / 2.0]
+    }
+
+    /// The boards it is made of, where it is not a rectangle.
     pub(super) fn plates(&self) -> Vec<Plate> {
-        let Some((outline, holes)) = self.shape.split_first() else {
+        let Some(Shape { outline, holes }) = &self.shape else {
             return Vec::new();
         };
-        let boards: Vec<(Quad, [f64; 2])> = match self.kind {
-            Kind::Door(kind) => {
-                let head = self.height - self.frame_width;
-                let lift = if kind == 15 { self.open * head } else { 0.0 };
-                let leaves = self.door(kind).map(|door| door.leaves).unwrap_or_default();
-                leaves.into_iter().map(|leaf| (leaf, [lift, head + lift])).collect()
-            }
-            _ => vec![(quad([0.0, self.total], self.span), [0.0, self.height])],
+        let is_door = match self.kind {
+            Kind::Opening => return Vec::new(),
+            Kind::Door(_) => true,
+            Kind::Window(_) => false,
         };
+        // Where the frame is too wide to follow the shape, what is in it is
+        // the shape made smaller.
+        let low = DVec2::new(self.frame_width, if is_door { 0.0 } else { self.frame_width });
+        let clear = DVec2::new(self.total - 2.0 * self.frame_width, self.height - self.frame_width - low.y);
+        let size = DVec2::new(self.total, self.height);
+        let inner = (self.frame_width > 0.0)
+            .then(|| shape::inset(outline, self.frame_width, is_door))
+            .flatten()
+            .unwrap_or_else(|| outline.iter().map(|p| low + *p / size * clear).collect());
+        let holes: Vec<Ring> = holes.iter().map(|hole| hole.iter().map(|p| low + *p * clear).collect()).collect();
         let mut plates = Vec::new();
-        for ([a, b, c, d], z) in boards {
-            // Along the leaf is the longer way; a leaf turned on a hinge
-            // begins with the shorter.
-            let (along, across) = if a.distance(b) >= a.distance(d) { (b - a, d - a) } else { (d - a, b - a) };
-            debug_assert!((a + along + across).distance(c) < 1e-6 * (1.0 + a.distance(c)));
-            let world = |p: DVec2| DVec3::from(self.frame.at(p));
-            let place = |ring: &Vec<DVec2>, in_from: f64| -> Vec<DVec3> {
-                ring.iter()
-                    .map(|p| world(a + along * p.x + across * in_from) + self.frame.z * (z[0] + (z[1] - z[0]) * p.y))
-                    .collect()
-            };
-            let by = world(a + across) - world(a);
-            let rings = std::iter::once(outline).chain(holes).map(|ring| place(ring, 0.0)).collect();
-            plates.push(Plate { rings, by });
-            let glass = (self.glass / across.length()).clamp(0.0, 1.0);
-            if glass > 0.0 {
-                let panes = holes.iter().map(|hole| Plate { rings: vec![place(hole, (1.0 - glass) / 2.0)], by: by * glass });
-                plates.extend(panes);
+        // A board of `rings` over `y` of the wall.
+        let flat = |part, rings: &[Ring], y: [f64; 2]| {
+            let whole = Leaf { at: DVec2::new(0.0, y[0]), along: DVec2::X, across: DVec2::Y * (y[1] - y[0]), x: [0.0, 1.0] };
+            self.board(part, &whole, rings, 0.0)
+        };
+        if self.frame_width > 0.0 {
+            plates.push(flat(FRAME, &shape::frame(outline, &inner, is_door), self.span));
+        }
+        // What a part of the width shows, and the holes in it.
+        let share = |mut x: [f64; 2]| {
+            x.sort_by(f64::total_cmp);
+            let board = shape::between(&inner, x)?;
+            Some((board, holes.iter().filter_map(|hole| shape::between(hole, x)).collect::<Vec<_>>()))
+        };
+        match self.kind {
+            Kind::Opening => {}
+            Kind::Door(kind) => {
+                let lift = self.lift(kind);
+                for leaf in self.door(kind).map(|door| door.leaves).unwrap_or_default() {
+                    let Some((board, holes)) = share(leaf.x) else { continue };
+                    let rings: Vec<Ring> = std::iter::once(board).chain(holes.iter().cloned()).collect();
+                    plates.push(self.board(LEAF, &leaf, &rings, lift));
+                    if self.glass > 0.0 {
+                        let thin = (self.glass / leaf.across.length()).min(1.0);
+                        let at = leaf.at + leaf.across * (1.0 - thin) / 2.0;
+                        let pane = Leaf { at, across: leaf.across * thin, ..leaf };
+                        plates.extend(holes.into_iter().map(|hole| self.board(GLASS, &pane, &[hole], lift)));
+                    }
+                }
+            }
+            Kind::Window(kind) => {
+                for sash in self.sashes(kind) {
+                    let Some((board, mut holes)) = share(sash.x) else { continue };
+                    if holes.is_empty() {
+                        holes.extend(shape::inset(&board, self.sash_width, false));
+                    }
+                    let rings: Vec<Ring> = std::iter::once(board).chain(holes.iter().cloned()).collect();
+                    plates.push(flat(LEAF, &rings, sash.y));
+                    if self.glass > 0.0 {
+                        plates.extend(holes.into_iter().map(|hole| flat(GLASS, &[hole], self.pane(&sash))));
+                    }
+                }
             }
         }
         plates
+    }
+
+    /// `rings`, seen from the front, on a leaf hung `lift` above the foot.
+    fn board(&self, part: usize, leaf: &Leaf, rings: &[Ring], lift: f64) -> Plate {
+        let world = |p: DVec2| DVec3::from(self.frame.at(p));
+        let place = |p: &DVec2| {
+            let along = leaf.along * ((p.x - leaf.x[0]) / (leaf.x[1] - leaf.x[0]));
+            world(leaf.at + along) + self.frame.z * (p.y + lift)
+        };
+        Plate {
+            part,
+            rings: rings.iter().map(|ring| ring.iter().map(place).collect()).collect(),
+            by: world(leaf.at + leaf.across) - world(leaf.at),
+        }
     }
 
     /// The leaves of a door and the other lines it draws. Only the frame of a
@@ -311,10 +430,13 @@ impl Opening {
         let [near, far] = self.span;
         let (middle, thick, open) = (self.middle(), self.thickness, self.open);
         let mut door = Door::default();
-        // A leaf that slides along the wall, `track` thicknesses beside the
-        // middle.
-        let sliding = |x: [f64; 2], track: f64| {
-            quad(x, [middle + (track - 0.5) * thick, middle + (track + 0.5) * thick])
+        // A leaf that slides along the wall by `slid`, `track` thicknesses
+        // beside the middle.
+        let sliding = |x: [f64; 2], slid: f64, track: f64| Leaf {
+            at: DVec2::new(x[0] + slid, middle + (track - 0.5) * thick),
+            along: DVec2::X * (x[1] - x[0]),
+            across: DVec2::Y * thick,
+            x,
         };
         // The hinges at the two jambs, for leaves that open either way.
         let hinge = |of_right: bool, to_near: bool| Hinge {
@@ -346,29 +468,30 @@ impl Opening {
                 door.fold(&hinge(true, false), half, thick, open);
             }
             // The leaf slides into the wall.
-            11 => door.leaves.push(sliding([left - open * clear, right - open * clear], 0.0)),
+            11 => door.leaves.push(sliding([left, right], -open * clear, 0.0)),
             12 => {
-                door.leaves.push(sliding([left - open * half, left + half - open * half], 0.0));
-                door.leaves.push(sliding([right - half + open * half, right + open * half], 0.0));
+                door.leaves.push(sliding([left, left + half], -open * half, 0.0));
+                door.leaves.push(sliding([right - half, right], open * half, 0.0));
             }
             // The leaves slide in front of the first.
             13 | 14 => {
                 let count = kind - 11;
                 let width = clear / f64::from(count);
                 for i in 0..count {
-                    let x = left + width * f64::from(i) * (1.0 - open);
-                    door.leaves.push(sliding([x, x + width], f64::from(i) - f64::from(count - 1) / 2.0));
+                    let x = left + width * f64::from(i);
+                    let slid = -width * f64::from(i) * open;
+                    door.leaves.push(sliding([x, x + width], slid, f64::from(i) - f64::from(count - 1) / 2.0));
                 }
             }
-            15 | 19 => door.leaves.push(sliding([left, right], 0.0)),
+            15 | 19 => door.leaves.push(sliding([left, right], 0.0, 0.0)),
             16 => {
                 let centre = DVec2::new(left + half, middle);
                 door.lines.push((0..=180).map(|i| centre + DVec2::from_angle(f64::from(i) * SWING_STEP) * half).collect());
                 for i in 0..4 {
                     let along = DVec2::from_angle(PI / 4.0 + f64::from(i) * PI / 2.0);
-                    let side = along.perp() * thick / 2.0;
-                    let end = centre + along * half;
-                    door.leaves.push([centre - side, end - side, end + side, centre + side]);
+                    let across = along.perp() * thick;
+                    let at = centre - across / 2.0;
+                    door.leaves.push(Leaf { at, along: along * half, across, x: [centre.x, right] });
                 }
             }
             17 => {}
@@ -430,14 +553,41 @@ impl Hinge {
     fn place(&self, p: DVec2) -> DVec2 {
         self.at + DVec2::new(p.x * self.x, p.y * self.y)
     }
+
+    fn leaf(&self, from: DVec2, along: DVec2, across: DVec2, x: [f64; 2]) -> Leaf {
+        let turned = |way: DVec2| self.place(way) - self.at;
+        Leaf {
+            at: self.place(from),
+            along: turned(along),
+            across: turned(across),
+            x: x.map(|x| self.at.x + x * self.x),
+        }
+    }
 }
 
 /// Chords of at most this angle draw a swing.
 pub(super) const SWING_STEP: f64 = PI / 90.0;
 
+/// A leaf of a door in plan: where it begins, the ways along and across it,
+/// and what it covers of the width of the door when shut.
+#[derive(Clone, Copy)]
+struct Leaf {
+    at: DVec2,
+    along: DVec2,
+    across: DVec2,
+    x: [f64; 2],
+}
+
+impl Leaf {
+    fn quad(&self) -> Quad {
+        let Self { at, along, across, .. } = *self;
+        [at, at + across, at + across + along, at + along]
+    }
+}
+
 #[derive(Default)]
 struct Door {
-    leaves: Vec<Quad>,
+    leaves: Vec<Leaf>,
     lines: Vec<Vec<DVec2>>,
 }
 
@@ -448,7 +598,7 @@ impl Door {
         let angle = PI * open;
         let along = DVec2::from_angle(angle) * width;
         let across = DVec2::new(angle.sin(), -angle.cos()) * thick;
-        self.leaves.push([DVec2::ZERO, across, across + along, along].map(|p| hinge.place(p)));
+        self.leaves.push(hinge.leaf(DVec2::ZERO, along, across, [0.0, width]));
         let steps = (angle / SWING_STEP).ceil() as usize;
         if steps == 0 {
             return;
@@ -463,9 +613,9 @@ impl Door {
     fn fold(&mut self, hinge: &Hinge, width: f64, thick: f64, open: f64) {
         let along = DVec2::from_angle(PI / 2.0 * open) * width / 2.0;
         let tip = DVec2::new(2.0 * along.x, 0.0);
-        for (from, to) in [(DVec2::ZERO, along), (along, tip)] {
+        for (from, to, x) in [(DVec2::ZERO, along, [0.0, width / 2.0]), (along, tip, [width / 2.0, width])] {
             let across = -(to - from).normalize_or_zero().perp() * thick;
-            self.leaves.push([from, from + across, to + across, to].map(|p| hinge.place(p)));
+            self.leaves.push(hinge.leaf(from, to - from, across, x));
         }
     }
 }

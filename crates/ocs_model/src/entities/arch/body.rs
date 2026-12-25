@@ -1,10 +1,12 @@
 //! The bodies of architectural objects: what they show in a view that does
 //! not look straight down, where a plan has no height.
 
-use super::openings::Opening;
+use super::look::{Look, Paint};
+use super::openings::{parts, Opening};
+use super::shape::area;
 use super::stairs::Steps;
-use super::walls::wall_parts;
-use super::{arch_data, view_block, Frame};
+use super::walls::wall_solid;
+use super::{arch_data, object_record, view_block, Frame};
 use crate::entities::mesh::{display_mesh, polygon_mesh_display};
 use document::entities::Insert;
 use document::types::Transform;
@@ -64,30 +66,79 @@ impl Body {
     /// The space `rings` sweep on their way along `by`: the first is the
     /// outline, the others are holes in it.
     fn extrude(&mut self, rings: &[Vec<DVec3>], by: DVec3) {
-        let Some(up) = by.try_normalize() else { return };
-        let flat: Vec<Vec<[f64; 3]>> = rings.iter().map(|ring| ring.iter().map(|p| p.to_array()).collect()).collect();
-        let cap = ocs_geom::space::polygon::triangulate_rings(&flat, ocs_geom::geom2d::Tolerance::default());
-        for face in cap.chunks_exact(3) {
-            let [a, b, c] = [face[0], face[1], face[2]].map(DVec3::from);
-            let [b, c] = if (b - a).cross(c - a).dot(up) < 0.0 { [c, b] } else { [b, c] };
-            self.triangles.push([a + by, b + by, c + by]);
-            self.triangles.push([a, c, b]);
+        let far: Vec<Vec<DVec3>> = rings.iter().map(|ring| ring.iter().map(|p| *p + by).collect()).collect();
+        self.loft(rings, &far);
+    }
+
+    /// The space between `near` and `far`, rings of as many points on two
+    /// sides: the first of each is the outline, the others are holes in it.
+    fn loft(&mut self, near: &[Vec<DVec3>], far: &[Vec<DVec3>]) {
+        let Some(up) = near.first().zip(far.first()).and_then(|(a, b)| (*b.first()? - *a.first()?).try_normalize()) else {
+            return;
+        };
+        for (rings, up) in [(near, -up), (far, up)] {
+            let flat: Vec<Vec<[f64; 3]>> =
+                rings.iter().map(|ring| ring.iter().map(|p| p.to_array()).collect()).collect();
+            let cap = ocs_geom::space::polygon::triangulate_rings(&flat, ocs_geom::geom2d::Tolerance::default());
+            for face in cap.chunks_exact(3) {
+                let [a, b, c] = [face[0], face[1], face[2]].map(DVec3::from);
+                self.triangles.push(if (b - a).cross(c - a).dot(up) < 0.0 { [a, c, b] } else { [a, b, c] });
+            }
         }
-        for (k, ring) in rings.iter().enumerate() {
+        for (k, (ring, far)) in near.iter().zip(far).enumerate() {
             let n = ring.len();
             let area: DVec3 = (0..n).map(|i| (ring[i] - ring[0]).cross(ring[(i + 1) % n] - ring[0])).sum();
             let turned = (area.dot(up) < 0.0) != (k > 0);
             for i in 0..n {
-                let (before, at, next) = (ring[(i + n - 1) % n], ring[i], ring[(i + 1) % n]);
-                self.edges.extend([[at, next], [at + by, next + by]]);
+                let next = (i + 1) % n;
+                self.edges.extend([[ring[i], ring[next]], [far[i], far[next]]]);
                 // The sides of an arc run smoothly into each other.
-                if (at - before).angle_between(next - at) > 0.2 {
-                    self.edges.push([at, at + by]);
+                if (ring[i] - ring[(i + n - 1) % n]).angle_between(ring[next] - ring[i]) > 0.2 {
+                    self.edges.push([ring[i], far[i]]);
                 }
-                let [at, next] = if turned { [next, at] } else { [at, next] };
-                self.face(&[at, next, next + by, at + by], |_| false);
+                let [i, next] = if turned { [next, i] } else { [i, next] };
+                self.face(&[ring[i], ring[next], far[next], far[i]], |_| false);
             }
         }
+    }
+
+    /// Takes the edges away that run along `seam`.
+    fn erase(&mut self, seam: [DVec3; 2]) {
+        let along = seam[1] - seam[0];
+        let length = along.length();
+        if length <= 0.0 {
+            return;
+        }
+        let near = 1e-6 * length;
+        let place = |p: DVec3| {
+            let share = (p - seam[0]).dot(along) / (length * length);
+            (p.distance(seam[0] + along * share) <= near).then_some(share)
+        };
+        let mut left = Vec::with_capacity(self.edges.len());
+        for edge in self.edges.drain(..) {
+            let (Some(from), Some(to)) = (place(edge[0]), place(edge[1])) else {
+                left.push(edge);
+                continue;
+            };
+            let edge = if from <= to { edge } else { [edge[1], edge[0]] };
+            let (from, to) = (from.min(to), from.max(to));
+            if from >= 1.0 - 1e-6 || to <= 1e-6 {
+                left.push(edge);
+                continue;
+            }
+            if from < -1e-6 {
+                left.push([edge[0], seam[0]]);
+            }
+            if to > 1.0 + 1e-6 {
+                left.push([seam[1], edge[1]]);
+            }
+        }
+        self.edges = left;
+    }
+
+    fn add(&mut self, other: Self) {
+        self.triangles.extend(other.triangles);
+        self.edges.extend(other.edges);
     }
 
     fn is_empty(&self) -> bool {
@@ -96,40 +147,196 @@ impl Body {
 }
 
 /// The body of a wall, door, window or stair, in the drawing's coordinates.
-pub fn body(entity: &EntityType, document: &Document) -> Option<Body> {
+pub fn body(entity: &EntityType, document: &Document, look: &Look) -> Option<Body> {
+    bodies(entity, document, look).into_iter().map(|(_, body)| body).reduce(|mut all, body| {
+        all.add(body);
+        all
+    })
+}
+
+/// The body of a wall, door, window or stair by the colours of its parts,
+/// without those that `look` does not show.
+pub fn bodies(entity: &EntityType, document: &Document, look: &Look) -> Vec<(Paint, Body)> {
+    let mut all: Vec<(Paint, Body)> = Vec::new();
+    let add = |paint: Paint, part: Body| match all.iter_mut().find(|(known, _)| *known == paint) {
+        Some((_, body)) => body.add(part),
+        None => all.push((paint, part)),
+    };
+    build(entity, document, look, add);
+    all.retain(|(_, body)| !body.is_empty());
+    all
+}
+
+fn build(entity: &EntityType, document: &Document, look: &Look, mut add: impl FnMut(Paint, Body)) -> Option<()> {
     let data = arch_data(entity)?;
-    let mut body = Body::default();
-    match data.dxf_name.as_str() {
+    let class = data.dxf_name.as_str();
+    if !matches!(class, "AEC_WALL" | "AEC_DOOR" | "AEC_WINDOW" | "AEC_STAIR") {
+        return None;
+    }
+    let record = data.native_record().ok()?;
+    let style = object_record(document, record.body()?.reference("style")?)?;
+    let representation = format!("AEC_DISP_REP_{}_MODEL", &class["AEC_".len()..]);
+    let paint = |index, material| look.part(document, &[&record, &style], &representation, index, material);
+    match class {
         "AEC_WALL" => {
-            let (frame, parts) = wall_parts(data, entity.common().handle, document)?;
-            for (piece, z) in parts.iter().filter(|(_, z)| z[1] > z[0]) {
-                body.prism(&frame, &piece.low, &piece.high, *z);
+            let (wall, solid) = wall_solid(data, entity.common().handle, document)?;
+            for (k, layer) in wall.layers.iter().enumerate() {
+                let Some(paint) = paint(layer.index, layer.material) else { continue };
+                let mut body = Body::default();
+                for (piece, z) in solid.parts.iter().filter(|(piece, z)| piece.layer == k && z[1] > z[0]) {
+                    body.prism(&wall.frame, &piece.low, &piece.high, *z);
+                }
+                for corner in solid.corners.iter().filter(|corner| corner.layer == k) {
+                    let [near, far] = &corner.faces;
+                    body.loft(std::slice::from_ref(near), std::slice::from_ref(far));
+                }
+                for (_, seam) in solid.seams.iter().filter(|(layer, _)| *layer == k) {
+                    body.erase(*seam);
+                }
+                add(paint, body);
             }
         }
         "AEC_DOOR" | "AEC_WINDOW" => {
             let opening = Opening::read(data, document)?;
-            for ([a, b, c, d], z) in opening.boxes()?.into_iter().filter(|(_, z)| z[1] > z[0]) {
-                body.prism(&opening.frame, &[a, b], &[d, c], z);
+            let looks = parts(class == "AEC_DOOR")
+                .map(|part| paint(part.index, style.body().and_then(|style| style.reference(part.material))));
+            for block in opening.blocks()?.into_iter().filter(|block| block.z[1] > block.z[0]) {
+                let Some(paint) = &looks[block.part] else { continue };
+                let ([a, b, c, d], mut body) = (block.plan, Body::default());
+                body.prism(&opening.frame, &[a, b], &[d, c], block.z);
+                add(paint.clone(), body);
             }
             for plate in opening.plates() {
+                let Some(paint) = &looks[plate.part] else { continue };
+                let mut body = Body::default();
                 body.extrude(&plate.rings, plate.by);
+                add(paint.clone(), body);
             }
         }
-        "AEC_STAIR" => {
+        _ => {
+            // Among the parts a stair shows.
+            const STRINGER: usize = 0;
+            const TREAD: usize = 1;
+            const RISER: usize = 2;
             let stair = Steps::read(data)?;
-            let up = stair.frame.z * stair.riser;
-            let at = |p: &DVec2, step: usize| DVec3::from(stair.frame.at(*p)) + up * step as f64;
-            for (i, step) in stair.steps.iter().enumerate() {
-                body.extrude(&[step.iter().map(|p| at(p, i)).collect()], up);
+            let style = style.body()?;
+            let material = |name| style.reference(name);
+            if let Some(paint) = paint(TREAD, material("tread_material")) {
+                add(paint, stair_treads(&stair));
             }
-            if let Some([a, b]) = stair.last {
-                let step = stair.steps.len();
-                body.face(&[at(&a, step), at(&b, step), at(&b, step + 1), at(&a, step + 1)], |_| true);
+            if let Some(paint) = paint(RISER, material("riser_material")) {
+                add(paint, stair_risers(&stair));
+            }
+            // A slab as wide as the stair. The other kinds, beams along the
+            // sides, are not drawn.
+            const SLAB: i32 = 3;
+            for slab in style.items("components").filter(|part| part.integer("stringer_type") == Some(SLAB)) {
+                if let (Some(paint), Some(waist)) =
+                    (paint(STRINGER, slab.reference("material")), slab.real("flight_waist").filter(|waist| *waist > 0.0))
+                {
+                    add(paint, stair_slab(&stair, waist));
+                }
             }
         }
-        _ => return None,
     }
-    (!body.is_empty()).then_some(body)
+    Some(())
+}
+
+/// The way from a riser into the step behind it.
+fn into_step(riser: [DVec2; 2]) -> DVec2 {
+    // From the left end of the riser to the right one, turned to the left.
+    (riser[1] - riser[0]).normalize_or_zero().perp()
+}
+
+/// `step` with its front moved `by` into it.
+fn front_moved(step: &[DVec2], by: f64) -> Vec<DVec2> {
+    let mut step = step.to_vec();
+    let n = step.len();
+    let front = [step[0], step[n - 1]];
+    let into = into_step(front);
+    // Each end moves along its own side.
+    let along = |from: DVec2, to: DVec2| {
+        let way = to - from;
+        let deep = way.dot(into);
+        if deep > 1e-12 { from + way * (by / deep) } else { from + into * by }
+    };
+    (step[0], step[n - 1]) = (along(front[0], step[1]), along(front[1], step[n - 2]));
+    uncrossed(step)
+}
+
+/// In a tight turn the front and the back of a step cross before they reach
+/// the inner side: the step ends there.
+fn uncrossed(mut step: Vec<DVec2>) -> Vec<DVec2> {
+    let n = step.len();
+    let (from, front) = (step[0], step[n - 1] - step[0]);
+    let crossing = (1..n - 2).find_map(|i| {
+        let (to, side) = (step[i] - from, step[i + 1] - step[i]);
+        let cross = front.perp_dot(side);
+        let (t, u) = (to.perp_dot(side) / cross, to.perp_dot(front) / cross);
+        // Never so for sides that run beside each other.
+        (t > 0.0 && t < 1.0 && u > 0.0 && u < 1.0).then(|| (i, from + front * t))
+    });
+    if let Some((i, at)) = crossing {
+        let mut other = step.split_off(i + 1);
+        step.push(at);
+        other.push(at);
+        if area(&other).abs() > area(&step).abs() {
+            step = other;
+        }
+    }
+    step
+}
+
+fn stair_treads(stair: &Steps) -> Body {
+    let mut body = Body::default();
+    let thickness = stair.thickness[0].min(stair.riser);
+    if thickness > 0.0 {
+        for (i, step) in stair.steps.iter().enumerate() {
+            let foot = stair.riser * (i + 1) as f64 - thickness;
+            let ring = front_moved(step, -stair.nosing);
+            let ring = ring.iter().map(|p| DVec3::from(stair.frame.at(*p)) + stair.frame.z * foot).collect();
+            body.extrude(&[ring], stair.frame.z * thickness);
+        }
+    }
+    body
+}
+
+fn stair_risers(stair: &Steps) -> Body {
+    let mut body = Body::default();
+    if stair.thickness[1] <= 0.0 {
+        return body;
+    }
+    for (i, riser) in stair.risers().enumerate() {
+        // The last one has no tread on it.
+        let tread = if i < stair.steps.len() { stair.thickness[0].min(stair.riser) } else { 0.0 };
+        let back = into_step(riser) * stair.thickness[1];
+        let at = |p: DVec2| DVec3::from(stair.frame.at(p)) + stair.frame.z * (stair.riser * i as f64);
+        let ring = [riser[0], riser[1], riser[1] + back, riser[0] + back].map(at).to_vec();
+        body.extrude(&[ring], stair.frame.z * (stair.riser - tread));
+    }
+    body
+}
+
+/// The slab under the steps, `waist` thick below the corners between them.
+fn stair_slab(stair: &Steps, waist: f64) -> Body {
+    let mut body = Body::default();
+    let below = waist * (stair.riser / stair.tread).hypot(1.0);
+    for (i, step) in stair.steps.iter().enumerate() {
+        let moved = stair.thickness[1];
+        let step = front_moved(step, moved);
+        let (front, into) = (step[0], into_step([step[0], step[step.len() - 1]]));
+        let deepest = step.iter().map(|p| (*p - front).dot(into)).fold(0.0, f64::max);
+        let foot = |p: &DVec2| {
+            let share = ((*p - front).dot(into) + moved) / (deepest + moved).max(f64::MIN_POSITIVE);
+            (stair.riser * (i as f64 + share) - below).max(0.0)
+        };
+        let top = stair.riser * (i + 1) as f64 - stair.thickness[0].min(stair.riser);
+        let at = |p: &DVec2, z: f64| DVec3::from(stair.frame.at(*p)) + stair.frame.z * z;
+        let low = step.iter().map(|p| at(p, foot(p))).collect();
+        let high = step.iter().map(|p| at(p, top)).collect();
+        body.loft(&[low], &[high]);
+    }
+    body
 }
 
 /// The block a multi-view block reference shows as its model, as a reference

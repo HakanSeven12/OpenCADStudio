@@ -2550,6 +2550,49 @@ mod boundary_xline_tests {
     }
 
     #[test]
+    fn a_half_disc_keeps_its_flat_side_from_either_start() {
+        use document::entities::{BoundaryEdge, LwPolyline, LwVertex};
+        use document::types::Vector2;
+        // The flat side ends on the arc, so its ends are on both.
+        let arc_first = [([4.0, 0.0], 1.0), ([0.0, 0.0], 0.0)];
+        let flat_first = [([0.0, 0.0], 0.0), ([4.0, 0.0], 1.0)];
+        for vertices in [arc_first, flat_first] {
+            let mut polyline = LwPolyline::new();
+            polyline.is_closed = true;
+            polyline.vertices = vertices
+                .iter()
+                .map(|&([x, y], bulge)| {
+                    let mut vertex = LwVertex::new(Vector2::new(x, y));
+                    vertex.bulge = bulge;
+                    vertex
+                })
+                .collect();
+            let mut scene = Scene::new();
+            let handle = scene.add_entity(EntityType::LwPolyline(polyline));
+            let sources = scene.boundary_sources_on_plane(WorkingPlane::default(), 1e-6);
+            assert!(sources.contains_key(&handle));
+            let faces = boundary_faces_around(&sources, [2.0, 1.0], 0.0);
+            let paths = exact_hatch_paths(&faces, &[true], &sources, 1e-6);
+            let [path] = paths.as_slice() else {
+                panic!("{vertices:?}: {paths:?}");
+            };
+            let [lines, arcs] = path.edges.iter().fold([0, 0], |[l, a], edge| match edge {
+                BoundaryEdge::Line(_) => [l + 1, a],
+                BoundaryEdge::CircularArc(arc) => {
+                    let sweep = (arc.end_angle - arc.start_angle).abs();
+                    assert!(
+                        (sweep - std::f64::consts::PI).abs() < 1e-9,
+                        "{vertices:?}: {arc:?}"
+                    );
+                    [l, a + 1]
+                }
+                other => panic!("{vertices:?}: {other:?}"),
+            });
+            assert_eq!([lines, arcs], [1, 1], "{vertices:?}: {:?}", path.edges);
+        }
+    }
+
+    #[test]
     fn gap_tolerance_closes_a_corner_gap_that_fits() {
         // A square whose right side stops 0.5 short of the bottom one.
         let corners = [

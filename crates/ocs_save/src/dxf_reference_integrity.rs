@@ -69,7 +69,7 @@ fn records_omitted(doc: &Document, version: DxfVersion) -> HashSet<Handle> {
     }
     let writer = document::DxfWriter::new(doc).with_version(version);
     writer
-        .omitted_architecture_records()
+        .omitted_aec_records()
         .into_iter()
         .chain(writer.omitted_opaque_objects())
         .map(|omission| omission.handle)

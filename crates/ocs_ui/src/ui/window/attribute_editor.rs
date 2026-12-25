@@ -933,6 +933,9 @@ fn question_card<'a>() -> Element<'a, Message> {
         // The dialog's own OK stays below the question.
         let answer = if primary {
             crate::ui::style::form::on_enter_first(answer)
+        } else if matches!(a, AttrAnswer::Stay) {
+            // Escape stays on this block: the question closes, the dialog stays.
+            crate::ui::style::form::on_escape_first(answer)
         } else {
             answer
         };

@@ -164,6 +164,7 @@ mod civil_query;
 mod objects_query;
 mod meshing;
 mod surfacing;
+mod setting_value;
 mod sysvars;
 pub(crate) mod xref_pick;
 
@@ -174,6 +175,8 @@ pub(crate) use mtext_editor::prefs as mtext_prefs;
 mod import_command_tests;
 #[cfg(test)]
 mod helix_typed_values_tests;
+#[cfg(test)]
+mod template_annotation_scale_tests;
 #[cfg(test)]
 mod template_current_layer_tests;
 #[cfg(test)]

@@ -13050,3 +13050,95 @@ fn a_plugin_follow_up_naming_an_unknown_version_stays_its_own_step() {
     let (_, _, _, steps) = erase_then_follow_up(true, false, 1);
     assert_eq!(steps, 3, "draw, erase, follow-up");
 }
+
+/// `getvar` of the variables SETVAR keeps in the settings or shows its own way
+/// (#5849): a routine saves the value, changes it and puts it back.
+#[test]
+fn a_plugin_reads_the_settings_setvar_keeps() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    let read = |app: &mut OpenCADStudio, name: &str| {
+        HostSession::new(app, 0).read_system_variable(name)
+    };
+    for name in [
+        "MSLTSCALE", "WIPEOUTFRAME", "IMAGEFRAME", "PDFFRAME", "DWFFRAME", "DGNFRAME",
+        "XCLIPFRAME", "FRAME", "LWDISPLAY", "LWDEFAULT", "POLARANG", "SNAPMODE", "SNAPTYPE",
+        "SNAPISOPAIR", "DIMCLRD", "DIMCLRE", "DIMCLRT", "UCSICON", "COMMANDLINEFADETIME",
+        "CROSSINGAREACOLOR", "WINDOWAREACOLOR", "DYNDIGRIP", "DYNDIVIS", "FACETRES",
+        "GRIPCOLOR", "GRIPHOT", "GRIPHOVER", "INSUNITSDEFSOURCE", "INSUNITSDEFTARGET",
+        "LOGFILEMODE", "MBUTTONPAN", "NAVVCUBEOPACITY", "PICKAUTO", "PICKDRAG", "PROJMODE",
+        "SAVETIME", "SELECTIONAREA", "SELECTIONAREAOPACITY", "SELECTIONEFFECT",
+        "SELECTIONEFFECTCOLOR", "SELECTIONPREVIEW", "STATUSBAR", "TEXTFILL", "ZOOMFACTOR",
+        "ZOOMWHEEL", "GRIDMODE", "FILEDIA", "MEASUREMENT",
+    ] {
+        let value = read(&mut app, name);
+        assert!(matches!(value, Some(HostSettingValue::Number(_))), "{name}: {value:?}");
+    }
+    for name in ["GRIDUNIT", "SNAPUNIT", "LOGFILEPATH"] {
+        let value = read(&mut app, name);
+        assert!(matches!(value, Some(HostSettingValue::Text(_))), "{name}: {value:?}");
+    }
+    assert_eq!(read(&mut app, "NOSUCHVARIABLE"), None);
+    assert!(app.pending.pending_setvar.is_none(), "reading asks nothing");
+
+    for (name, set, back) in [
+        ("MSLTSCALE", 0.0, "0"),
+        ("LWDISPLAY", 1.0, "1"),
+        ("LWDEFAULT", 50.0, "50"),
+        ("UCSICON", 1.0, "1"),
+        ("UCSICON", 2.0, "2"),
+        ("SNAPMODE", 1.0, "1"),
+        ("SNAPTYPE", 1.0, "1"),
+        ("SNAPISOPAIR", 2.0, "2"),
+        ("POLARANG", 30.0, "30"),
+        ("FACETRES", 2.5, "2.5"),
+        ("SAVETIME", 7.0, "7"),
+        ("DIMCLRD", 3.0, "3"),
+        ("IMAGEFRAME", 0.0, "0"),
+    ] {
+        let _ = app.dispatch_command(&format!("SETVAR {name} {back}"));
+        assert_eq!(read(&mut app, name), Some(HostSettingValue::Number(set)), "{name}");
+    }
+    let _ = app.dispatch_command("SETVAR SNAPUNIT 5,2.5");
+    assert_eq!(read(&mut app, "SNAPUNIT"), Some(HostSettingValue::Text("5,2.5".into())));
+    // FRAME reads 3 while the kinds differ, and takes it back.
+    assert_eq!(read(&mut app, "FRAME"), Some(HostSettingValue::Number(3.0)));
+    let _ = app.dispatch_command("SETVAR FRAME 3");
+    assert!(app.pending.pending_setvar.is_none());
+}
+
+/// The records `entmake` makes through the host (#5848), and an entity for
+/// model space while a layout is current (#5851).
+#[test]
+fn a_plugin_makes_ucs_and_appid_records_and_draws_in_model_space_from_a_layout() {
+    use ocs_plugin_api::host::TableOperation as Op;
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    let mut host = HostSession::new(&mut app, 0);
+    let ucs = |name: &str, y_axis: [f64; 3]| Op::UcsCreate {
+        name: name.into(),
+        origin: [1.0, 2.0, 3.0],
+        x_axis: [0.0, 2.0, 0.0],
+        y_axis,
+    };
+    let handle = host.table_operation(ucs("Site", [-3.0, 1.0, 0.0])).unwrap();
+    let stored = host.document().ucss.get("Site").unwrap();
+    assert_eq!(stored.handle, handle);
+    assert_eq!((stored.x_axis.y, stored.y_axis.x), (1.0, -1.0));
+    assert!(host.table_operation(ucs("SITE", [-1.0, 0.0, 0.0])).is_err(), "taken");
+    assert!(host.table_operation(ucs("Flat", [0.0, 1.0, 0.0])).is_err(), "one line");
+    let register = Op::AppIdCreate { name: "SPM_TEST".into() };
+    let handle = host.table_operation(register.clone()).unwrap();
+    assert_eq!(host.document().app_ids.get("SPM_TEST").unwrap().handle, handle);
+    assert!(host.table_operation(register).is_err());
+
+    host.table_operation(Op::LayoutSetCurrent { name: "Layout1".into() }).unwrap();
+    let on_sheet = host.add_entity(EntityType::Line(Line::new()));
+    let entity = EntityType::Line(Line::new());
+    let in_model =
+        host.table_operation(Op::BlockEntityAdd { block: "*Model_Space".into(), entity }).unwrap();
+    let owner = |handle| host.document().get_entity(handle).unwrap().common().owner_handle;
+    let model = host.document().header.model_space_block_handle;
+    assert_eq!(owner(in_model), model);
+    assert_ne!(owner(on_sheet), model);
+}

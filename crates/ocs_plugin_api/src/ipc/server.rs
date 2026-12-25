@@ -325,7 +325,7 @@ pub fn handle_plugin_request(
                 PluginResponse::Bool(host.execute_command(&cmd))
             }
         }
-        GetSystemVariable { name } => PluginResponse::SystemVariable(host.system_variable(&name)),
+        GetSystemVariable { name } => PluginResponse::SystemVariable(host.read_system_variable(&name)),
         SetSystemVariable { name, value } => {
             PluginResponse::SystemVariableResult(host.set_system_variable(&name, value))
         }

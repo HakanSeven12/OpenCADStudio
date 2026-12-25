@@ -275,7 +275,13 @@ pub fn view_window<'a, 'b>(
                 Message::ScaleManager(ScaleManagerMsg::ResetChoice(2)),
                 false
             ),
-            tb_button(t!("Cancel"), Message::ScaleManager(ScaleManagerMsg::ResetChoice(3)), false),
+            tb_button(
+                t!("Cancel"),
+                crate::ui::style::form::on_escape_first(Message::ScaleManager(
+                    ScaleManagerMsg::ResetChoice(3)
+                )),
+                false
+            ),
         ]
         .spacing(4)
         .align_y(iced::Center)
@@ -285,8 +291,18 @@ pub fn view_window<'a, 'b>(
             text(t!("Scales in use cannot be deleted. Delete the selected scales not in use?"))
                 .size(11),
             Space::new().width(sizing.width),
-            tb_button(t!("Yes"), Message::ScaleManager(ScaleManagerMsg::DeleteChoice(true)), true),
-            tb_button(t!("No"), Message::ScaleManager(ScaleManagerMsg::DeleteChoice(false)), false),
+            tb_button(
+                t!("Yes"),
+                Message::ScaleManager(ScaleManagerMsg::DeleteChoice(true)),
+                true
+            ),
+            tb_button(
+                t!("No"),
+                crate::ui::style::form::on_escape_first(Message::ScaleManager(
+                    ScaleManagerMsg::DeleteChoice(false)
+                )),
+                false
+            ),
         ]
         .spacing(4)
         .align_y(iced::Center)
@@ -411,7 +427,13 @@ fn edit_card<'a>(card: EditCard<'a>, sizing: crate::ui::modal::ModalSizing) -> E
             error,
             row![
                 Space::new().width(sizing.width),
-                tb_button(t!("Cancel"), Message::ScaleManager(ScaleManagerMsg::EditCancel), false),
+                tb_button(
+                    t!("Cancel"),
+                    crate::ui::style::form::on_escape_first(Message::ScaleManager(
+                        ScaleManagerMsg::EditCancel
+                    )),
+                    false
+                ),
                 tb_button(
                     ok_label,
                     crate::ui::style::form::on_enter_first(Message::ScaleRename(

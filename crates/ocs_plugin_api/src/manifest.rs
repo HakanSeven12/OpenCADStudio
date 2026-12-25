@@ -583,8 +583,12 @@
 /// action `"shown"` or `"hidden"`. The frame is unchanged; only a plugin that
 /// declares v98 receives them.
 ///
+/// v99 appends `TableOperation::UcsCreate` and `TableOperation::AppIdCreate`
+/// (`entmake` of a UCS or an APPID record), and `TableOperation::BlockEntityAdd`
+/// takes the block `*Model_Space`.
+///
 /// [`ListTreeRow`]: crate::dialog::ListTreeRow
-pub const API_VERSION: u32 = 98;
+pub const API_VERSION: u32 = 99;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

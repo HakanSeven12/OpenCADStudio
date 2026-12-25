@@ -134,7 +134,15 @@ impl OpenCADStudio {
     ) -> Vec<String> {
         let reviewed = inline.is_some();
         let losses = inline.unwrap_or_else(|| {
-            self.conversion_losses_to_confirm(i, ext, version).unwrap_or_default()
+            let mut losses = self.conversion_losses_to_confirm(i, ext, version).unwrap_or_default();
+            // The Save dialog asks about these itself; SAVEAS typed with a
+            // path has only this question (#5852).
+            if matches!(ext, "dwg" | "dwt") && !self.save_warnings.aec_drop_acknowledged {
+                let document = &self.tabs[i].scene.session.document;
+                let dropped = crate::io::dropped_on_save(document, version, false);
+                losses.extend(crate::io::dropped_by_type(&dropped));
+            }
+            losses
         });
         let tab = &mut self.tabs[i];
         let previous = tab.saved_review.as_ref().filter(|r| {

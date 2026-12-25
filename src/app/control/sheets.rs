@@ -1114,6 +1114,7 @@ impl OpenCADStudio {
             let scene = &mut self.tabs[i].scene;
             scene.clear();
             scene.session.document = document;
+            scene.sync_annotation_scale_from_header();
             scene.load_named_parameters_from_document();
             scene.load_parametric_constraints_from_document();
             scene.models.material_base_dir = None;

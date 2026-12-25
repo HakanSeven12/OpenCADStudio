@@ -77,7 +77,7 @@ fn the_selection_shares_only_the_values_all_its_characters_have() {
         values.font,
         Some((FontChoice::TrueType("Arial".into()), true, false))
     );
-    assert!(values.width.is_some_and(|w| close(w, 1.2)));
+    assert!(values.width.is_some_and(|w| close(w, 1.5)));
     assert_eq!((values.height, values.oblique), (None, None));
 
     app.mtext_editor.as_mut().unwrap().sel = Some((0, 2));
@@ -99,7 +99,7 @@ fn a_new_style_takes_the_selection_and_the_text_then_follows_it() {
     let heading = style(&app, "Heading").expect("the new style");
     assert_eq!(heading.true_type_font, "Arial");
     assert_ne!(heading.true_type_font_flags & TTF_FLAG_BOLD, 0);
-    assert!(close(heading.width_factor, 1.2));
+    assert!(close(heading.width_factor, 1.5));
     assert!(close(heading.oblique_angle.to_degrees(), 20.0));
     assert_eq!(heading.height, 5.0);
     // The source style and its texts are untouched.
@@ -145,10 +145,10 @@ fn a_whole_text_code_the_updated_style_repeats_goes() {
     let mut app = editing("\\W1.5;\\Q20;Text", 2.5);
     let _ = app.update(Message::MText(MTextMsg::UpdateStyleFromSelection));
     let notes = style(&app, "Notes").unwrap();
-    assert!(close(notes.width_factor, 1.2));
+    assert!(close(notes.width_factor, 1.5));
     assert!(close(notes.oblique_angle.to_degrees(), 20.0));
     assert_eq!(ed(&app).content.text(), "Text");
-    assert_eq!(ed(&app).width, "1.2");
+    assert_eq!(ed(&app).width, "1.5");
 }
 
 #[test]

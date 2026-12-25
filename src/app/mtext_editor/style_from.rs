@@ -142,7 +142,7 @@ impl MTextEditorState {
                 Some(MTextScalar::Absolute(a)) => a,
                 None => base,
             }),
-            width: numbers(&|p| style.width * p.width_factor.unwrap_or(1.)),
+            width: numbers(&|p| p.width_factor.unwrap_or(style.width)),
             oblique: numbers(&|p| p.oblique_angle.unwrap_or(style.oblique)),
         }
     }

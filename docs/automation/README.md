@@ -97,7 +97,8 @@ Call `ocs_read` with `op: "capabilities"` before unfamiliar work. It reports the
 Before delivery, call `ocs_read` with `op: "audit"` and the intended
 `target_format` / `target_version`. The report includes entity manifests,
 layers, blocks, finite bounds, duplicate entity handles, DXF dangling handle
-references, source hash, and `dropped_on_save`. A clean in-memory document can
+references, source hash, and `dropped_on_save`, with the type and handle of each such
+record in `dropped_records`. A clean in-memory document can
 still be lossy for a different format, so target selection is part of the
 audit:
 

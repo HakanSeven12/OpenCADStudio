@@ -249,6 +249,7 @@ fn lossy_refusal(losses: &super::automation::SaveLosses) -> Value {
     error[..1].make_ascii_uppercase();
     let mut reply = failure("lossy_conversion_not_acknowledged", error);
     reply["dropped_on_save"] = json!(losses.dropped);
+    reply["dropped_records"] = losses.records_json();
     reply["mtext_losses"] = losses.mtext_json();
     reply
 }
@@ -1847,6 +1848,7 @@ impl OpenCADStudio {
                     "saved":path,
                     "target_format":super::automation::source_format(Some(&path), is_dxf),
                     "target_version":format!("{version:?}"),"dropped_on_save":dropped,
+                    "dropped_records":losses.records_json(),
                     "mtext_losses":losses.mtext_json(),
                 }));
                 if self.windows.main_window.is_none() {

@@ -555,7 +555,8 @@ pub struct TabStop {
 pub struct RunState {
     /// Multiplier on entity text height (`\H<v>x;` → ×v; `\H<v>;` → v / entity_h)
     pub height_mul: f32,
-    /// Multiplier on the (signed) style width-factor (`\W<v>;` → set, `\Wx;` → ×)
+    /// Multiplier on the (signed) style width factor. [`mtext_paragraphs_in_style`]
+    /// divides the style's own out of a `\W<v>;`, which replaces it.
     pub width_mul: f32,
     /// Absolute oblique angle override in radians (`\Q<deg>;`)
     pub oblique_rad: f32,
@@ -737,6 +738,27 @@ pub fn mtext_visible_count(s: &str) -> usize {
                     .sum::<usize>()
         })
         .sum()
+}
+
+/// [`adapt_mtext_paragraphs`] for a text in a style of width factor `style_width`:
+/// `\W<v>;` replaces the style's width factor, and only `\W<v>x;` multiplies the
+/// one in force (#5846). The text is read with the style's width set at its
+/// start, so each run knows its own; the runs keep it relative to the style's.
+fn mtext_paragraphs_in_style(
+    s: &str,
+    entity_height: f32,
+    drop_empty_end: bool,
+    style_width: f32,
+) -> Vec<MTextLine> {
+    if style_width == 1.0 || !(s.contains("\\W") || s.contains("\\w")) {
+        return adapt_mtext_paragraphs(s, entity_height, drop_empty_end);
+    }
+    let in_style = format!("\\W{style_width};{s}");
+    let mut lines = adapt_mtext_paragraphs(&in_style, entity_height, drop_empty_end);
+    for run in lines.iter_mut().flat_map(|line| &mut line.runs) {
+        run.state.width_mul /= style_width;
+    }
+    lines
 }
 
 /// Parse an MTEXT string into the layout's `Vec<MTextLine>`, using document's
@@ -2191,7 +2213,8 @@ fn layout_mtext_breaking(opts: &MTextRenderOpts, break_scale: f32) -> MTextLayou
     // ── 1. Parse ─────────────────────────────────────────────────────────
     // The editor (want_glyph_boxes) keeps an empty end so a freshly typed
     // trailing newline yields an empty paragraph the caret can sit on.
-    let paragraphs = adapt_mtext_paragraphs(opts.value, entity_h, !opts.want_glyph_boxes);
+    let paragraphs =
+        mtext_paragraphs_in_style(opts.value, entity_h, !opts.want_glyph_boxes, base_wf_abs);
 
     // ── 2. Atomise + wrap each paragraph into sub-lines ──────────────────
     struct SubLine {
@@ -4083,6 +4106,35 @@ mod adapter_tests {
         // `\H5;` is an absolute height → divided by the entity height (2.5) → 2.0.
         let (_, st) = first_run(&adapt_mtext_paragraphs("\\H5;abs", 2.5, true));
         assert!((st.height_mul - 2.0).abs() < 1e-4, "got {}", st.height_mul);
+    }
+
+    /// `\W0.7;` replaces the width factor of the style; `\W0.7x;` multiplies
+    /// the one in force (#5846). A run keeps it relative to the style's.
+    #[test]
+    fn an_absolute_width_code_replaces_the_width_of_the_style() {
+        let drawn = |value: &str, style: f32| {
+            let (_, state) = first_run(&mtext_paragraphs_in_style(value, 2.5, true, style));
+            state.width_mul * style
+        };
+        for (value, style, width) in [
+            ("x", 0.7, 0.7),
+            ("\\W0.7;x", 1.0, 0.7),
+            ("\\W0.7;x", 0.7, 0.7),
+            ("{\\W1;x}", 0.75, 1.0),
+            ("\\W0.5x;x", 0.8, 0.4),
+            ("\\W2;\\W0.5x;x", 0.8, 1.0),
+        ] {
+            assert!((drawn(value, style) - width).abs() < 1e-5, "{value} in {style}");
+        }
+        // Outside the braces the text is in the style's width again.
+        let lines = mtext_paragraphs_in_style("{\\W1;a}b\\Pc", 2.5, true, 0.75);
+        let widths: Vec<f32> = lines
+            .iter()
+            .flat_map(|line| &line.runs)
+            .map(|run| run.state.width_mul * 0.75)
+            .collect();
+        assert_eq!(widths.len(), 3);
+        assert!((widths[0] - 1.0).abs() < 1e-5 && widths[1] == 0.75 && widths[2] == 0.75);
     }
 
     #[test]

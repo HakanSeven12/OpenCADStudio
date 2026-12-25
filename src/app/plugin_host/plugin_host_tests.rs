@@ -13067,6 +13067,31 @@ fn a_plugin_follow_up_naming_an_unknown_version_stays_its_own_step() {
     assert_eq!(steps, 3, "draw, erase, follow-up");
 }
 
+/// A plugin that lets the user point at bare ground turns the object snaps off
+/// for that and puts them back, and lays what is snapped to on the plane.
+#[test]
+fn a_plugin_sets_the_running_object_snaps() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let tab = app.active_tab;
+    let mut host = HostSession::new(&mut app, tab);
+    for (name, value) in [("OSMODE", 0.0), ("osmode", 35.0), ("OSNAPZ", 1.0), ("OSNAPZ", 0.0)] {
+        let value = HostSettingValue::Number(value);
+        assert_eq!(host.set_system_variable(name, value.clone()), Ok(value.clone()), "{name}");
+        assert_eq!(host.read_system_variable(name), Some(value), "{name}");
+    }
+    for (name, value) in [
+        ("OSMODE", HostSettingValue::Number(1.5)),
+        ("OSMODE", HostSettingValue::Number(-1.0)),
+        ("OSNAPZ", HostSettingValue::Number(2.0)),
+        ("OSNAPZ", HostSettingValue::Text("1".into())),
+    ] {
+        assert!(host.set_system_variable(name, value).is_err(), "{name}");
+    }
+    assert_eq!(host.read_system_variable("OSMODE"), Some(HostSettingValue::Number(35.0)));
+    assert!(app.snapper.snap_enabled && app.snapper.enabled.len() == 3);
+}
+
 /// `getvar` of the variables SETVAR keeps in the settings or shows its own way
 /// (#5849): a routine saves the value, changes it and puts it back.
 #[test]

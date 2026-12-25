@@ -1538,7 +1538,7 @@ fn site_topology(document: &document::Document, site: u64) -> Option<document::c
             let mut index: Index = std::collections::HashMap::new();
             for o in document.objects.values() {
                 let ObjectType::Civil(a) = o else { continue };
-                let Some(topology) = a.topology() else { continue };
+                let Some(topology) = a.drawn_topology() else { continue };
                 for h in a.decode().handles {
                     index.insert(h, topology.clone());
                 }
@@ -1564,7 +1564,7 @@ fn lot_line_vertices(handle: u64, document: &document::Document) -> Option<Vec<d
         ObjectType::Civil(a) => {
             let members = a.site_members();
             let index = members.iter().position(|h| *h == handle)?;
-            let topology = a.topology()?;
+            let topology = a.drawn_topology()?;
             let index = match edge.and_then(|id| topology.edge_ids.iter().position(|e| *e == id)) {
                 Some(i) => i,
                 None if topology.edges.len() == members.len() => index,
@@ -2974,7 +2974,7 @@ fn feature_line(data: &ToolsetEntity, handle: u64, document: &document::Document
         _ => false,
     };
     let members: Vec<u64> = container.site_members().into_iter().filter(|h| !grading(h)).collect();
-    let topology = container.topology()?;
+    let topology = container.drawn_topology()?;
     // A siteless line has a container of its own that lists no members.
     let index = if members.is_empty() && topology.edges.len() == 1 {
         0
@@ -3011,15 +3011,17 @@ fn grading(handle: u64, document: &document::Document, out: &mut Decoded) -> Opt
     let at = c3d::create::grading_anchor(document, Handle::new(handle))?;
     // ponytail: the site's container is found by a scan of the containers;
     // keep a grading → container index if drawings with many sites slow down.
-    let g = document.objects.iter().find_map(|(h, o)| match o {
+    // From the container's references, so a site whose elements do not
+    // read yet still draws its gradings' markers.
+    let cut = document.objects.iter().find_map(|(h, o)| match o {
         ObjectType::Civil(a) if a.dxf_name.eq_ignore_ascii_case("AECC_FEATURE_STYLE") && a.decode().handles.contains(&handle) => {
-            c3d::site_gradings(document, *h).into_iter().find(|g| g.grading.value() == handle)
+            c3d::site_grading_styles(document, *h).into_iter().find(|g| g[0] == handle).map(|g| g[1])
         }
         _ => None,
     })?;
-    let components = style_components(document, &[g.cut_style.value()], "AECC_GRADING_STYLE");
+    let components = style_components(document, &[cut], "AECC_GRADING_STYLE");
     let style = component(document, components.as_deref(), GRADING_MARKER)?;
-    let size = grading_marker_size(document, g.cut_style)?;
+    let size = grading_marker_size(document, Handle::new(cut))?;
     out.markers.push(ProxyMarker { at, size, style });
     Some(())
 }

@@ -932,3 +932,9 @@ rfd = "0.18"
 [target.'cfg(target_os = "android")'.dependencies]
 rfd_android = { path = "crates/rfd_android" }
 
+
+# Site containers: the graph for drawing past an element not read
+# (hakanaktt/acadrust codex/civil-site-unread-element); drop once the
+# document pin includes it.
+[patch."https://github.com/hakanaktt/acadrust.git"]
+acadrust = { git = "https://github.com/ramox81/cadcodec.git", rev = "ed64c47dc5ee03ea1a5e2ab70a317fff49fd8b44" }

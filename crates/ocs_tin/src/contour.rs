@@ -22,7 +22,11 @@ impl Tin {
     }
 
     /// Contour polylines at every multiple of `interval`, with their
-    /// elevation. A vertex exactly at a contour elevation counts as above it.
+    /// elevation. A vertex exactly at a contour elevation counts as above
+    /// it; an edge with both ends at a contour elevation, between a
+    /// triangle rising from it and a flat one (or none), is that contour
+    /// too (measured: a grading's face rising from a flat pad draws the
+    /// contour along the edge they share, as one falling to it does).
     pub fn contours(&self, interval: f64) -> Vec<(f64, Vec<Vector3>)> {
         use std::collections::HashMap;
         if !(interval > 0.0) {
@@ -30,6 +34,13 @@ impl Tin {
         }
         type Edge = (usize, usize);
         let key = |a: usize, b: usize| (a.min(b), a.max(b));
+        // Each drawn edge's opposite corners.
+        let mut opposite: HashMap<Edge, Vec<usize>> = HashMap::new();
+        for (t, _) in self.triangles.iter().zip(&self.drawn).filter(|(_, d)| **d) {
+            for k in 0..3 {
+                opposite.entry(key(t[k], t[(k + 1) % 3])).or_default().push(t[(k + 2) % 3]);
+            }
+        }
         let mut levels: HashMap<i64, Vec<(Edge, Edge)>> = HashMap::new();
         for (triangle, _) in self.triangles.iter().zip(&self.drawn).filter(|(_, d)| **d) {
             let v = *triangle;
@@ -44,6 +55,15 @@ impl Tin {
                     .collect();
                 if let [a, b] = crossed[..] {
                     levels.entry(level).or_default().push((a, b));
+                }
+                // Two corners at the level, the third above it, the
+                // triangle across their edge flat or missing.
+                for k in 0..3 {
+                    let (a, b, c) = (v[k], v[(k + 1) % 3], v[(k + 2) % 3]);
+                    let flat_across = opposite[&key(a, b)].iter().all(|&o| o == c || self.vertices[o].z == h);
+                    if z[k] == h && z[(k + 1) % 3] == h && z[(k + 2) % 3] > h && flat_across {
+                        levels.entry(level).or_default().push((key(a, c), key(b, c)));
+                    }
                 }
             }
         }

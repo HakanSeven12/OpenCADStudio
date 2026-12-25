@@ -2099,6 +2099,7 @@ fn merge_xref_reads_with_ifc_upgrades(
                     } else {
                         HashMap::default()
                     };
+                    let kept_handles = DependentHandles::of(doc, &block_name);
                     let is_ifc = ifc_slice::is_ifc(Path::new(&raw_path));
                     let previous = if is_ifc { None } else {
                         merged_copies().lock().ok()
@@ -2116,6 +2117,7 @@ fn merge_xref_reads_with_ifc_upgrades(
                     } else {
                         merge_xref_into_block(doc, &block_name, br_handle, outcome.document);
                     }
+                    kept_handles.put_back(doc);
                     // Frozen IFC relinking is host-local; never read/write another
                     // drawing's numeric-keyed DWG copy map.
                     if let Some(previous) = previous.filter(|_| !is_ifc) {
@@ -5015,6 +5017,11 @@ fn carry_host_overrides(
         let Some(layer) = doc.layers.get_mut(new) else {
             continue;
         };
+        // Viewports name the layer by its handle, in their frozen layers and
+        // their overrides.
+        if !old.handle.is_null() {
+            layer.handle = old.handle;
+        }
         layer.flags.off = old.flags.off;
         layer.flags.frozen = old.flags.frozen;
         layer.flags.locked = old.flags.locked;
@@ -5368,6 +5375,52 @@ fn remove_dependent_symbols(doc: &mut Document, name: &str, layers_too: bool) {
         .collect();
     for n in brs {
         doc.block_records.remove(&n);
+    }
+}
+
+/// The handles of one xref's `name|*` layers and linetypes, by name. A reload
+/// (every open is one) removes these records and merges new ones, but the host
+/// names them by handle: a viewport's frozen layers, a layer's extension
+/// dictionary with its viewport overrides, a viewport linetype override.
+/// Whatever VISRETAIN says, those are the host's own data.
+struct DependentHandles {
+    layers: Vec<(String, Handle)>,
+    linetypes: Vec<(String, Handle)>,
+}
+
+impl DependentHandles {
+    fn of(doc: &Document, name: &str) -> Self {
+        let prefix = format!("{}|", name.to_uppercase());
+        let kept = |name: &str, handle: Handle| {
+            (!handle.is_null() && name.to_uppercase().starts_with(&prefix))
+                .then(|| (name.to_string(), handle))
+        };
+        Self {
+            layers: doc
+                .layers
+                .iter()
+                .filter_map(|l| kept(&l.name, l.handle))
+                .collect(),
+            linetypes: doc
+                .line_types
+                .iter()
+                .filter_map(|l| kept(&l.name, l.handle))
+                .collect(),
+        }
+    }
+
+    /// Give the merged records of the same names their handles back.
+    fn put_back(self, doc: &mut Document) {
+        for (name, handle) in self.layers {
+            if let Some(layer) = doc.layers.get_mut(&name) {
+                layer.handle = handle;
+            }
+        }
+        for (name, handle) in self.linetypes {
+            if let Some(linetype) = doc.line_types.get_mut(&name) {
+                linetype.handle = handle;
+            }
+        }
     }
 }
 

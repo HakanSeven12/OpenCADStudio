@@ -634,6 +634,444 @@ mod measuregeom_quick_tests {
             "{area}"
         );
     }
+
+    use crate::command::MeasurementLabel;
+    use crate::entities::common::{unit_context, with_unit_context, UnitContext};
+    use crate::modules::draw::inquiry::measuregeom::MeasureGeomCommand;
+    use crate::scene::model::wire_model::WireModel;
+    use document::entities::{Arc, Circle, Ellipse, Line, LwPolyline, LwVertex, Spline};
+    use document::types::{Vector2, Vector3};
+    use document::EntityType;
+
+    fn decimal() -> UnitContext {
+        UnitContext {
+            lunits: 2,
+            luprec: 4,
+            dimzin: 0,
+            ..unit_context()
+        }
+    }
+
+    fn line(a: (f64, f64), b: (f64, f64)) -> EntityType {
+        EntityType::Line(Line::from_points(
+            Vector3::new(a.0, a.1, 0.0),
+            Vector3::new(b.0, b.1, 0.0),
+        ))
+    }
+
+    fn polyline(points: &[(f64, f64, f64)]) -> EntityType {
+        let mut polyline = LwPolyline::new();
+        polyline.is_closed = true;
+        polyline.vertices = points
+            .iter()
+            .map(|&(x, y, bulge)| {
+                let mut vertex = LwVertex::new(Vector2::new(x, y));
+                vertex.bulge = bulge;
+                vertex
+            })
+            .collect();
+        EntityType::LwPolyline(polyline)
+    }
+
+    fn rectangle(x: f64, y: f64, w: f64, h: f64) -> EntityType {
+        polyline(&[
+            (x, y, 0.0),
+            (x + w, y, 0.0),
+            (x + w, y + h, 0.0),
+            (x, y + h, 0.0),
+        ])
+    }
+
+    /// Quick after the cursor moved to `cursor` over `entities`.
+    fn hover(
+        entities: Vec<EntityType>,
+        units: UnitContext,
+        cursor: DVec3,
+    ) -> (MeasureGeomCommand, Vec<WireModel>) {
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        for entity in entities {
+            app.tabs[i].scene.add_entity(entity);
+        }
+        let mut command = MeasureGeomCommand::new();
+        let _ = command.on_text_input("Q");
+        let wires = with_unit_context(units, || {
+            command
+                .object_point_pick()
+                .unwrap()
+                .object_pick_hover_previews(&app.tabs[i].scene, cursor)
+        });
+        (command, wires)
+    }
+
+    fn labels(command: &MeasureGeomCommand) -> Vec<MeasurementLabel> {
+        command.live_readout().unwrap().measurement_labels()
+    }
+
+    fn texts(command: &MeasureGeomCommand) -> Vec<String> {
+        labels(command)
+            .into_iter()
+            .map(|label| label.text)
+            .collect()
+    }
+
+    fn assert_line(label: &MeasurementLabel, a: (f64, f64), b: (f64, f64)) {
+        let (a, b) = (DVec3::new(a.0, a.1, 0.0), DVec3::new(b.0, b.1, 0.0));
+        let near = |p: DVec3, q: DVec3| p.distance(q) < 1e-6;
+        let [p, q] = label.line;
+        assert!(
+            near(p, a) && near(q, b) || near(p, b) && near(q, a),
+            "{label:?} is not on {a}-{b}"
+        );
+    }
+
+    fn assert_rectangle_labels(x: f64, y: f64) {
+        let cursor = DVec3::new(x + 3.0, y + 1.0, 0.0);
+        let (command, _) = hover(vec![rectangle(x, y, 10.0, 4.0)], decimal(), cursor);
+        let labels = labels(&command);
+        assert_eq!(texts(&command), ["10.0000", "4.0000", "10.0000", "4.0000"]);
+        assert_line(&labels[0], (x + 3.0, y + 1.0), (x + 10.0, y + 1.0));
+        assert_line(&labels[1], (x + 3.0, y + 1.0), (x + 3.0, y + 4.0));
+        assert_line(&labels[2], (x, y), (x + 10.0, y));
+        assert_line(&labels[3], (x, y), (x, y + 4.0));
+        assert_eq!([labels[0].away_from, labels[1].away_from], [None; 2]);
+        assert_eq!(
+            [labels[2].away_from, labels[3].away_from],
+            [Some(cursor); 2]
+        );
+    }
+
+    #[test]
+    fn quick_labels_each_value_on_its_line() {
+        assert_rectangle_labels(0.0, 0.0);
+    }
+
+    #[test]
+    fn quick_labels_are_exact_at_survey_coordinates() {
+        assert_rectangle_labels(500_000.0, 4_500_000.0);
+    }
+
+    #[test]
+    fn quick_labels_a_parallel_distance_once() {
+        let slanted = vec![
+            line((0.0, 0.0), (10.0, 10.0)),
+            line((4.0, 0.0), (14.0, 10.0)),
+        ];
+        let (command, _) = hover(slanted, decimal(), DVec3::new(5.0, 3.0, 0.0));
+        assert_eq!(texts(&command), ["4.0000", "4.0000", "2.8284", "14.1421"]);
+        assert_line(&labels(&command)[2], (4.0, 4.0), (6.0, 2.0));
+    }
+
+    #[test]
+    fn quick_labels_a_radius_with_r() {
+        let circle = EntityType::Circle(Circle::from_coords(0.0, 0.0, 0.0, 5.0));
+        let (command, _) = hover(vec![circle], decimal(), DVec3::new(1.0, 2.0, 0.0));
+        let radii: Vec<_> = labels(&command)
+            .into_iter()
+            .filter(|label| label.text.starts_with('R'))
+            .collect();
+        assert_eq!(radii.len(), 1, "{radii:?}");
+        assert_eq!(radii[0].text, "R5.0000");
+        assert_eq!(radii[0].line[0], DVec3::ZERO);
+        assert!((radii[0].line[1].length() - 5.0).abs() < 1e-9, "{radii:?}");
+    }
+
+    #[test]
+    fn quick_labels_a_polyline_arc_with_a_radius_line() {
+        // The flat side (0,0)-(4,0), then a half circle over it.
+        let half_disc = polyline(&[(0.0, 0.0, 0.0), (4.0, 0.0, 1.0)]);
+        let (command, wires) = hover(vec![half_disc], decimal(), DVec3::new(2.0, 1.0, 0.0));
+        let labels = labels(&command);
+        let radius = labels
+            .iter()
+            .find(|label| label.text == "R2.0000")
+            .unwrap_or_else(|| panic!("{labels:?}"));
+        assert!(radius.line[0].distance(DVec3::new(2.0, 0.0, 0.0)) < 1e-9);
+        assert!((radius.line[0].distance(radius.line[1]) - 2.0).abs() < 1e-9);
+        assert!(labels
+            .iter()
+            .any(|label| label.text == "4.0000" && label.away_from.is_some()));
+        assert!(wires.iter().any(|wire| wire.points.len() == 2
+            && wire.point_world(0, 0.0).distance(radius.line[0]) < 1e-6
+            && wire.point_world(1, 0.0).distance(radius.line[1]) < 1e-6));
+    }
+
+    #[test]
+    fn quick_labels_a_polyline_arc_from_its_own_centre() {
+        // From (0,0) to (4,0), radius 2.5: below, above, and more than a half
+        // circle below.
+        for (bulge, y) in [(0.5, 1.5), (-0.5, -1.5), (2.0, -1.5)] {
+            let shape = polyline(&[
+                (0.0, 0.0, bulge),
+                (4.0, 0.0, 0.0),
+                (4.0, 10.0, 0.0),
+                (0.0, 10.0, 0.0),
+            ]);
+            let (command, _) = hover(vec![shape], decimal(), DVec3::new(2.0, 5.0, 0.0));
+            let labels = labels(&command);
+            let radius = labels
+                .iter()
+                .find(|label| label.text == "R2.5000")
+                .unwrap_or_else(|| panic!("bulge {bulge}: {labels:?}"));
+            assert!(
+                radius.line[0].distance(DVec3::new(2.0, y, 0.0)) < 1e-9,
+                "bulge {bulge}: {radius:?}"
+            );
+        }
+    }
+
+    /// Checks the horizontal and vertical distances Quick shows at `cursor`.
+    fn assert_distances(name: &str, entity: EntityType, cursor: (f64, f64), expected: [&str; 2]) {
+        let (command, _) = hover(vec![entity], decimal(), DVec3::new(cursor.0, cursor.1, 0.0));
+        let texts = texts(&command);
+        assert!(
+            texts.starts_with(&expected.map(String::from)),
+            "{name}: {texts:?}"
+        );
+    }
+
+    #[test]
+    fn quick_measures_to_the_true_curve_not_its_drawn_segments() {
+        let circle = |x, y, z| EntityType::Circle(Circle::from_coords(x, y, z, 25.0));
+        let chords = ["45.8258", "48.9898"];
+        assert_distances("circle", circle(0.0, 0.0, 0.0), (-5.0, 10.0), chords);
+        assert_distances(
+            "raised circle",
+            circle(0.0, 0.0, 100.0),
+            (-5.0, 10.0),
+            chords,
+        );
+        let (x, y) = (500_000.0, 4_500_000.0);
+        assert_distances("far circle", circle(x, y, 0.0), (x - 5.0, y + 10.0), chords);
+
+        // Three quarters of the circle, without its lower right.
+        let arc = Arc::from_coords(0.0, 0.0, 0.0, 25.0, 0.0, 1.5 * std::f64::consts::PI);
+        assert_distances("arc", EntityType::Arc(arc), (-5.0, 10.0), chords);
+
+        // The same arc mirrored: its plane faces down.
+        let mut arc = Arc::from_coords(0.0, 0.0, 0.0, 25.0, 0.0, 1.5 * std::f64::consts::PI);
+        arc.normal = Vector3::new(0.0, 0.0, -1.0);
+        assert_distances("mirrored arc", EntityType::Arc(arc), (5.0, 10.0), chords);
+
+        let half_disc = polyline(&[(0.0, 0.0, 0.0), (40.0, 0.0, 1.0)]);
+        assert_distances(
+            "polyline arc",
+            half_disc,
+            (15.0, 10.0),
+            ["34.6410", "19.3649"],
+        );
+
+        let ellipse = Ellipse::from_center_axes(Vector3::ZERO, Vector3::new(10.0, 0.0, 0.0), 0.5);
+        assert_distances(
+            "ellipse",
+            EntityType::Ellipse(ellipse),
+            (6.0, 3.0),
+            ["16.0000", "8.0000"],
+        );
+
+        // y = x(10 - x) / 5
+        let parabola = Spline::from_control_points(
+            2,
+            [(0.0, 0.0), (5.0, 10.0), (10.0, 0.0)]
+                .map(|(x, y)| Vector3::new(x, y, 0.0))
+                .to_vec(),
+        );
+        assert_distances(
+            "spline",
+            EntityType::Spline(parabola),
+            (3.0, 3.2),
+            ["6.0000", "1.0000"],
+        );
+    }
+
+    #[test]
+    fn quick_measures_from_between_a_curve_and_its_drawn_segment() {
+        let circle = EntityType::Circle(Circle::from_coords(0.0, 0.0, 0.0, 25.0));
+        // Inside the circle, outside the 48 segments that draw it.
+        let angle = (360.0_f64 / 96.0).to_radians();
+        let cursor = (24.97 * angle.cos(), 24.97 * angle.sin());
+        assert_distances("sliver", circle, cursor, ["49.8932", "4.0822"]);
+    }
+
+    #[test]
+    fn quick_measures_to_the_nearest_of_several_splines() {
+        // y = x(10 - x) / 5, raised by each of these.
+        let raised = |by: f64| {
+            let points = [(0.0, by), (5.0, 10.0 + by), (10.0, by)];
+            EntityType::Spline(Spline::from_control_points(
+                2,
+                points.map(|(x, y)| Vector3::new(x, y, 0.0)).to_vec(),
+            ))
+        };
+        let splines = [3.0, 0.0, -1.0, 1.0, -4.0].map(raised).to_vec();
+        // At x = 3 they pass y = 7.2, 4.2, 3.2, 5.2 and 0.2.
+        let (command, _) = hover(splines, decimal(), DVec3::new(3.0, 4.0, 0.0));
+        assert_eq!(texts(&command)[1], "1.0000", "from y = 3.2 to y = 4.2");
+    }
+
+    #[test]
+    fn quick_measures_to_the_nearest_object_on_each_side() {
+        // y = x(10 - x) / 5, which passes y = 4.2 at x = 3.
+        let spline = || {
+            let points = [(0.0, 0.0), (5.0, 10.0), (10.0, 0.0)];
+            EntityType::Spline(Spline::from_control_points(
+                2,
+                points.map(|(x, y)| Vector3::new(x, y, 0.0)).to_vec(),
+            ))
+        };
+        let level = |y: f64| line((-20.0, y), (30.0, y));
+        let near_and_far = [
+            vec![level(8.0), level(9.0), level(-1.0), level(-2.0)],
+            vec![level(9.0), level(8.0), level(-2.0), level(-1.0)],
+        ];
+        for entities in near_and_far {
+            let (command, _) = hover(entities, decimal(), DVec3::new(3.0, 1.0, 0.0));
+            assert_eq!(texts(&command)[0], "9.0000", "from y = -1 to y = 8");
+        }
+        for entities in [vec![level(8.0), spline()], vec![spline(), level(8.0)]] {
+            let (command, _) = hover(entities, decimal(), DVec3::new(3.0, 1.0, 0.0));
+            let texts = texts(&command);
+            assert!(texts.contains(&"3.2000".into()), "up to y = 4.2: {texts:?}");
+        }
+    }
+
+    #[test]
+    fn quick_measures_to_polylines_of_arcs_only() {
+        let points = [(0.0, 0.0), (40.0, 0.0)];
+        let expected = ["34.6410", "38.7298"];
+        let circle = polyline(&points.map(|(x, y)| (x, y, 1.0)));
+        assert_distances("polyline", circle, (15.0, 10.0), expected);
+
+        let mut old = document::entities::Polyline2D::new();
+        for (x, y) in points {
+            let mut vertex = document::entities::Vertex2D::new(Vector3::new(x, y, 0.0));
+            vertex.bulge = 1.0;
+            old.add_vertex(vertex);
+        }
+        old.close();
+        let old = EntityType::Polyline2D(old);
+        assert_distances("2D polyline", old, (15.0, 10.0), expected);
+    }
+
+    #[test]
+    fn quick_reaches_the_top_of_an_arc_above_its_drawn_segments() {
+        let (from, to) = (88.0_f64.to_radians(), 178.0_f64.to_radians());
+        let arc = Arc::from_coords(0.0, 0.0, 0.0, 25.0, from, to);
+        let cursor = DVec3::new(-100.0, 24.9999, 0.0);
+        let (command, _) = hover(vec![EntityType::Arc(arc)], decimal(), cursor);
+        assert_eq!(texts(&command)[0], "99.9293");
+    }
+
+    #[test]
+    fn quick_measures_to_a_circle_seen_from_the_side() {
+        let mut circle = Circle::from_coords(0.0, 0.0, 0.0, 5.0);
+        circle.normal = Vector3::new(0.0, 1.0, 0.0);
+        let (command, _) = hover(
+            vec![EntityType::Circle(circle)],
+            decimal(),
+            DVec3::new(1.0, -3.0, 0.0),
+        );
+        assert_eq!(texts(&command), ["3.0000"]);
+    }
+
+    #[test]
+    fn quick_does_not_measure_to_the_missing_part_of_an_arc() {
+        let arc = Arc::from_coords(0.0, 0.0, 0.0, 25.0, 0.0, 1.5 * std::f64::consts::PI);
+        let (command, _) = hover(
+            vec![EntityType::Arc(arc)],
+            decimal(),
+            DVec3::new(5.0, -10.0, 0.0),
+        );
+        // Left and up only: the arc has nothing right of or below the cursor.
+        assert_eq!(texts(&command), ["27.9129", "34.4949", "R25.0000"]);
+    }
+
+    #[test]
+    fn quick_knows_a_shallow_polyline_arc_from_the_edges_around_it() {
+        let shape = || {
+            polyline(&[
+                (0.0, 0.0, 0.02),
+                (30.0, 3.0, 0.0),
+                (29.6, 7.0, 0.0),
+                (-0.4, 4.0, 0.0),
+            ])
+        };
+        // Only the line down from the cursor reaches the arc.
+        for step in 0..60 {
+            let x = 2.03 + 0.43 * f64::from(step);
+            let (command, _) = hover(vec![shape()], decimal(), DVec3::new(x, 3.5, 0.0));
+            let texts = texts(&command);
+            assert!(
+                texts.iter().any(|t| t.starts_with("R377.0")),
+                "x {x}: {texts:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn quick_draws_the_full_radius_of_an_object_at_another_elevation() {
+        let circle = EntityType::Circle(Circle::from_coords(0.0, 0.0, 100.0, 5.0));
+        let (command, _) = hover(vec![circle], decimal(), DVec3::new(1.0, 2.0, 0.0));
+        let radius = labels(&command)
+            .into_iter()
+            .find(|label| label.text == "R5.0000")
+            .expect("the radius");
+        let run = radius.line[1] - radius.line[0];
+        assert!(
+            (run.x.hypot(run.y) - 5.0).abs() < 1e-9 && run.z == 0.0,
+            "{radius:?}"
+        );
+    }
+
+    #[test]
+    fn quick_labels_follow_the_drawing_units() {
+        let units = UnitContext {
+            lunits: 4,
+            ..decimal()
+        };
+        let (command, _) = hover(
+            vec![rectangle(0.0, 0.0, 12.0, 6.0)],
+            units,
+            DVec3::new(3.0, 1.0, 0.0),
+        );
+        assert_eq!(texts(&command), ["1'-0\"", "6\"", "1'-0\"", "6\""]);
+        let circle = EntityType::Circle(Circle::from_coords(0.0, 0.0, 0.0, 6.0));
+        let (command, _) = hover(vec![circle], units, DVec3::new(1.0, 2.0, 0.0));
+        assert!(texts(&command).contains(&"R6\"".to_string()));
+    }
+
+    #[test]
+    fn a_quick_click_on_no_area_prints_every_place_and_shows_no_box() {
+        let open = vec![line((0.0, 0.0), (10.0, 0.0)), line((0.0, 5.0), (8.0, 5.0))];
+        let units = UnitContext {
+            dimzin: 8,
+            ..decimal()
+        };
+        let (mut command, _) = hover(open, units, DVec3::new(3.0, 1.0, 0.0));
+        assert_eq!(texts(&command), ["5.0000", "10.0000", "8.0000"]);
+        let CmdResult::ReportMessage(text) = command.on_point(DVec3::new(3.0, 1.0, 0.0)) else {
+            panic!("a click on no area prints without a box");
+        };
+        let text = text.replace(['\u{2068}', '\u{2069}'], "");
+        assert!(text.contains("Length = 10.0000"), "{text}");
+    }
+
+    #[test]
+    fn quick_labels_go_after_an_area_click_and_when_the_option_changes() {
+        let cursor = DVec3::new(3.0, 1.0, 0.0);
+        let square = || vec![rectangle(0.0, 0.0, 10.0, 4.0)];
+        let (mut command, _) = hover(square(), decimal(), cursor);
+        assert_eq!(labels(&command).len(), 4);
+        let _ = command.on_text_input("D");
+        assert_eq!(labels(&command), []);
+        let (mut command, _) = hover(square(), decimal(), cursor);
+        assert!(matches!(
+            command.on_point(cursor),
+            CmdResult::ReportMeasurement(_)
+        ));
+        assert_eq!(labels(&command), [], "the click clears their lines");
+    }
 }
 
 /// #1912: with Dynamic Input on, Down lists the step's options at the

@@ -2308,6 +2308,30 @@ mod measurement_tests {
     }
 
     #[test]
+    fn curve_reach_is_never_past_the_curve() {
+        const FAR: f64 = f64::INFINITY;
+        let c = DVec3::new(100.0, 200.0, 0.0);
+        let reach = |a: (f64, f64), b: (f64, f64), axis: usize| {
+            let at = |(x, y): (f64, f64)| c + DVec3::new(x, y, 0.0);
+            MeasureGeomCommand::curve_reach([[at(a), at(b)]].into_iter(), c, axis)
+        };
+        // Each piece is 6 or 10 long, so the curve stays within 3 or 5 of it.
+        for (a, b, across, along) in [
+            ((10.0, -3.0), (10.0, 3.0), [FAR, 7.0], [FAR; 2]),
+            ((-10.0, 3.0), (-10.0, -3.0), [7.0, FAR], [FAR; 2]),
+            ((10.0, 2.0), (18.0, 8.0), [FAR, 5.0], [FAR; 2]),
+            ((10.0, -2.0), (18.0, -8.0), [FAR, 5.0], [FAR; 2]),
+            ((10.0, 6.0), (18.0, 12.0), [FAR; 2], [FAR; 2]),
+            ((10.0, -6.0), (18.0, -12.0), [FAR; 2], [FAR; 2]),
+            ((-3.0, 10.0), (3.0, 10.0), [FAR; 2], [FAR, 7.0]),
+            ((1.0, 1.0), (7.0, 1.0), [0.0, 0.0], [0.0, 0.0]),
+        ] {
+            assert_eq!(reach(a, b, 0), across, "{a:?} {b:?}");
+            assert_eq!(reach(a, b, 1), along, "{a:?} {b:?}");
+        }
+    }
+
+    #[test]
     fn region_radius_uses_the_hovered_and_picked_boundary() {
         units();
         use ocs_geom::geom2d::{Circle as KernelCircle, Curve};

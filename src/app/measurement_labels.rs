@@ -189,3 +189,208 @@ fn beside(label: &ScreenLabel, size: Size, t: f32, side: f32) -> Rectangle {
         size,
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const AREA: Rectangle = Rectangle {
+        x: 0.0,
+        y: 0.0,
+        width: 800.0,
+        height: 600.0,
+    };
+    const SIZE: Size = Size::new(50.0, 18.0);
+
+    fn on(a: (f32, f32), b: (f32, f32), away_from: Option<(f32, f32)>) -> ScreenLabel {
+        ScreenLabel {
+            text: "1".into(),
+            line: [a.into(), b.into()],
+            away_from: away_from.map(Into::into),
+        }
+    }
+
+    fn place(labels: &[ScreenLabel]) -> Vec<Option<Rectangle>> {
+        place_labels(labels, &vec![SIZE; labels.len()], AREA)
+    }
+
+    fn assert_center(label: ScreenLabel, x: f32, y: f32) {
+        let at = place(&[label])[0].expect("shown").center();
+        assert!((at.x - x).abs() < 0.01 && (at.y - y).abs() < 0.01, "{at:?}");
+    }
+
+    fn apart(shown: &[Rectangle]) -> bool {
+        shown
+            .iter()
+            .enumerate()
+            .all(|(i, a)| shown[i + 1..].iter().all(|b| a.intersection(b).is_none()))
+    }
+
+    #[test]
+    fn text_sits_beside_the_middle_away_from_the_point() {
+        let level = |away| on((100.0, 300.0), (300.0, 300.0), away);
+        assert_center(level(Some((200.0, 350.0))), 200.0, 287.0);
+        assert_center(level(Some((200.0, 250.0))), 200.0, 313.0);
+        assert_center(level(None), 200.0, 287.0);
+        let upright = |away| on((200.0, 100.0), (200.0, 300.0), away);
+        assert_center(upright(Some((250.0, 200.0))), 171.0, 200.0);
+        assert_center(upright(None), 229.0, 200.0);
+    }
+
+    #[test]
+    fn text_beside_a_slanted_line_does_not_touch_it() {
+        // 30 degrees, rising to the right on the screen.
+        let (a, b) = ((200.0, 400.0), (373.205, 300.0));
+        for away in [(300.0, 500.0), (250.0, 200.0)] {
+            let r = place(&[on(a, b, Some(away))])[0].expect("shown");
+            let side = |x: f32, y: f32| (b.0 - a.0) * (y - a.1) - (b.1 - a.1) * (x - a.0);
+            let far = side(away.0, away.1).signum();
+            for (x, y) in [
+                (r.x, r.y),
+                (r.x + r.width, r.y),
+                (r.x, r.y + r.height),
+                (r.x + r.width, r.y + r.height),
+            ] {
+                assert!(side(x, y) * far < 0.0, "corner {x},{y} with {away:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_point_on_the_line_gives_the_default_side() {
+        assert_center(
+            on((100.0, 300.0), (300.0, 300.0), Some((200.0, 300.0))),
+            200.0,
+            287.0,
+        );
+    }
+
+    #[test]
+    fn the_default_side_is_the_same_for_both_directions_of_a_line() {
+        let (left, right) = ((100.0, 300.0), (300.0, 300.0));
+        assert_center(on(left, right, None), 200.0, 287.0);
+        assert_center(on(right, left, None), 200.0, 287.0);
+        let (top, bottom) = ((200.0, 100.0), (200.0, 300.0));
+        assert_center(on(top, bottom, None), 229.0, 200.0);
+        assert_center(on(bottom, top, None), 229.0, 200.0);
+    }
+
+    #[test]
+    fn a_line_of_no_length_still_gets_its_text_above() {
+        assert_center(on((200.0, 300.0), (200.0, 300.0), None), 200.0, 287.0);
+    }
+
+    #[test]
+    fn labels_at_the_center_of_a_rectangle_do_not_meet() {
+        for (w, h) in [(400.0, 300.0), (120.0, 90.0), (60.0, 60.0)] {
+            let (l, t) = (300.0, 200.0);
+            let (r, b, c) = (l + w, t + h, (l + w / 2.0, t + h / 2.0));
+            let shown: Vec<_> = place(&[
+                on(c, (r, c.1), None),
+                on(c, (c.0, t), None),
+                on((l, b), (r, b), Some(c)),
+                on((l, t), (l, b), Some(c)),
+            ])
+            .into_iter()
+            .flatten()
+            .collect();
+            // The smallest has no room for all four.
+            assert!(shown.len() >= if w > 100.0 { 4 } else { 3 }, "{w} x {h}");
+            assert!(apart(&shown), "{w} x {h}: {shown:?}");
+        }
+    }
+
+    #[test]
+    fn a_label_takes_the_other_side_at_the_border() {
+        assert_center(
+            on((100.0, 5.0), (300.0, 5.0), Some((200.0, 50.0))),
+            200.0,
+            18.0,
+        );
+    }
+
+    #[test]
+    fn a_later_label_moves_then_hides() {
+        let same = vec![on((100.0, 300.0), (300.0, 300.0), None); 11];
+        let two: Vec<_> = place(&same[..2]).into_iter().flatten().collect();
+        assert_eq!(two.len(), 2);
+        assert!(apart(&two), "{two:?}");
+        let all = place(&same);
+        assert_eq!(all[0].expect("the first keeps its place").center().x, 200.0);
+        assert!(all.iter().any(Option::is_none));
+        assert!(apart(&all.into_iter().flatten().collect::<Vec<_>>()));
+    }
+
+    /// A flat view of `scale` pixels per unit with `center` at the middle.
+    fn view(center: DVec3, scale: f64) -> impl Fn(DVec3) -> Option<Point> {
+        move |p| {
+            let d = (p - center) * scale;
+            Some(Point::new(400.0 + d.x as f32, 300.0 - d.y as f32))
+        }
+    }
+
+    fn world(a: DVec3, b: DVec3) -> MeasurementLabel {
+        MeasurementLabel {
+            text: "1".into(),
+            line: [a, b],
+            away_from: None,
+        }
+    }
+
+    #[test]
+    fn a_partly_visible_line_keeps_its_visible_part() {
+        let label = world(DVec3::new(-800.0, 0.0, 0.0), DVec3::ZERO);
+        let seen = screen_label(&label, view(DVec3::ZERO, 1.0), AREA).expect("visible");
+        assert_eq!(
+            seen.line,
+            [Point::new(0.0, 300.0), Point::new(400.0, 300.0)]
+        );
+    }
+
+    #[test]
+    fn a_line_off_the_screen_or_behind_the_eye_has_no_label() {
+        let above = world(DVec3::new(-10.0, 900.0, 0.0), DVec3::new(10.0, 900.0, 0.0));
+        assert_eq!(screen_label(&above, view(DVec3::ZERO, 1.0), AREA), None);
+        let across = world(DVec3::new(-10.0, 0.0, 0.0), DVec3::new(10.0, 0.0, 0.0));
+        let half = |p: DVec3| (p.x > 0.0).then_some(Point::new(400.0, 300.0));
+        assert_eq!(screen_label(&across, half, AREA), None);
+    }
+
+    #[test]
+    fn a_level_or_upright_line_outside_each_border_has_no_visible_part() {
+        let hidden = |p: (f32, f32), q: (f32, f32)| visible_range(p.into(), q.into(), AREA);
+        assert_eq!(hidden((-1.0, 100.0), (-1.0, 500.0)), None);
+        assert_eq!(hidden((801.0, 100.0), (801.0, 500.0)), None);
+        assert_eq!(hidden((100.0, -1.0), (700.0, -1.0)), None);
+        assert_eq!(hidden((100.0, 601.0), (700.0, 601.0)), None);
+        assert_eq!(hidden((799.0, 100.0), (799.0, 500.0)), Some((0.0, 1.0)));
+    }
+
+    #[test]
+    fn a_long_line_at_deep_zoom_keeps_an_exact_place() {
+        let (a, b) = (DVec3::new(-1e6, 0.0, 0.0), DVec3::new(1e6, 1.4e6, 0.0));
+        let along = (b - a).normalize();
+        let on_line = a.lerp(b, 0.371);
+        for shift in [0.0, 0.001] {
+            let project = view(on_line + along * shift, 1000.0);
+            let [p, q] = screen_label(&world(a, b), project, AREA)
+                .expect("visible")
+                .line;
+            let middle = Point::new((p.x + q.x) / 2.0, (p.y + q.y) / 2.0);
+            assert!(
+                middle.distance(Point::new(400.0, 300.0)) < 1.0,
+                "{middle:?}"
+            );
+            // It rises 7 in 10, so it leaves at the left and right borders, and
+            // an error along the line shows in y.
+            assert!(
+                (p.x - 0.0).abs() < 1.0 && (p.y - 580.0).abs() < 1.0,
+                "{p:?}"
+            );
+            assert!(
+                (q.x - 800.0).abs() < 1.0 && (q.y - 20.0).abs() < 1.0,
+                "{q:?}"
+            );
+        }
+    }
+}

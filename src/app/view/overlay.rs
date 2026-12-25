@@ -3868,6 +3868,74 @@ mod measurement_tests {
         }
     }
 
+    fn label(text: &str, a: (f32, f32), b: (f32, f32)) -> ScreenLabel {
+        ScreenLabel {
+            text: text.into(),
+            line: [a.into(), b.into()],
+            away_from: None,
+        }
+    }
+
+    #[test]
+    fn measurement_labels_pass_all_clicks_on_text() {
+        let area = Rectangle::new(iced::Point::ORIGIN, Size::new(800.0, 600.0));
+        let underlay = mouse_area(Space::new().width(Fill).height(Fill))
+            .on_press(Message::Viewport(ViewportMsg::LeftPress))
+            .on_right_press(Message::Viewport(ViewportMsg::RightPress));
+        let labels = vec![label("12.5000", (100.0, 300.0), (500.0, 300.0))];
+        let mut ui =
+            iced_test::simulator(stack![underlay, measurement_labels_overlay(labels, area)]);
+        let center = ui
+            .find("12.5000")
+            .expect("the label is drawn")
+            .visible_bounds()
+            .unwrap()
+            .center();
+        ui.point_at(center);
+        for button in [iced::mouse::Button::Left, iced::mouse::Button::Right] {
+            ui.simulate([Event::Mouse(iced::mouse::Event::ButtonPressed(button))]);
+            ui.simulate([Event::Mouse(iced::mouse::Event::ButtonReleased(button))]);
+        }
+        let messages: Vec<_> = ui.into_messages().collect();
+        assert!(messages
+            .iter()
+            .any(|m| matches!(m, Message::Viewport(ViewportMsg::LeftPress))));
+        assert!(messages
+            .iter()
+            .any(|m| matches!(m, Message::Viewport(ViewportMsg::RightPress))));
+    }
+
+    #[test]
+    fn measurement_labels_sit_beside_their_lines_inside_the_area() {
+        // The right half of a split view, above the command line.
+        let area = Rectangle::new(iced::Point::new(400.0, 0.0), Size::new(400.0, 510.0));
+        let labels = vec![
+            label("middle", (450.0, 300.0), (750.0, 300.0)),
+            label("top", (450.0, 1.0), (750.0, 1.0)),
+            label("bottom", (450.0, 509.0), (750.0, 509.0)),
+            label("left", (401.0, 100.0), (401.0, 200.0)),
+            label("right", (799.0, 100.0), (799.0, 200.0)),
+            // No free place: its line is outside the area.
+            label("hidden", (100.0, 300.0), (200.0, 300.0)),
+        ];
+        let mut ui = iced_test::simulator::Simulator::with_size(
+            Default::default(),
+            Size::new(800.0, 600.0),
+            measurement_labels_overlay(labels, area),
+        );
+        for text in ["middle", "top", "bottom", "left", "right"] {
+            let bounds = ui.find(text).expect(text).visible_bounds().expect(text);
+            assert!(bounds.is_within(&area), "{text}: {bounds:?}");
+        }
+        let middle = ui.find("middle").unwrap().visible_bounds().unwrap();
+        assert!((middle.center().x - 600.0).abs() < 1.0, "{middle:?}");
+        assert!(
+            middle.y + middle.height < 300.0 && middle.y > 260.0,
+            "{middle:?}"
+        );
+        assert!(ui.find("hidden").is_err());
+    }
+
     /// The value list is a panel with its own width, not a readout that
     /// stretches to fit: it lands wholly inside the canvas, on the side of the
     /// grip that has room for it.

@@ -53,4 +53,24 @@ mod tests {
         let tab = &app.tabs[app.active_tab];
         assert_eq!(app.prompt_at_cursor(tab, long.clone()), long);
     }
+
+    #[test]
+    fn quick_measure_keeps_its_prompt_off_the_crosshairs() {
+        use crate::command::StepInput;
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let at_cursor = |app: &OpenCADStudio| {
+            let tab = &app.tabs[app.active_tab];
+            app.prompt_at_cursor(tab, tab.active_cmd.as_ref().unwrap().prompt())
+        };
+        let _ = app.dispatch_command("MEASUREGEOM");
+        let _ = app.feed_command(StepInput::Text("D".into()));
+        assert_ne!(at_cursor(&app), "", "Distance asks at the crosshairs");
+        let _ = app.dispatch_command("MEASUREGEOM");
+        let _ = app.feed_command(StepInput::Text("Q".into()));
+        assert_eq!(at_cursor(&app), "");
+        // Nothing else shows the prompt then.
+        app.prefs.command_line_hidden = true;
+        assert_ne!(at_cursor(&app), "");
+    }
 }

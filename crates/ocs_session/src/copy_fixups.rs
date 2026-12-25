@@ -107,3 +107,76 @@ pub fn dim_picture_placement(
     }
     dimension_picture_placement(d.base()).map(crate::entities::transform::EntityTransform::Affine)
 }
+
+impl crate::Session {
+    /// Give each copied viewport the layer overrides of its source: a layer
+    /// keeps them under the viewport's handle, so a copy of the viewport alone
+    /// shows the layers' own colours. `copies` pairs a source with its copy,
+    /// both in this drawing.
+    pub fn copy_viewport_layer_overrides(
+        &mut self,
+        copies: impl IntoIterator<Item = (Handle, Handle)>,
+    ) {
+        use document::objects::{KnownXRecordKind as Kind, ObjectType};
+        let copies: Vec<(Handle, Handle)> = copies
+            .into_iter()
+            .filter(|(_, copy)| {
+                matches!(
+                    self.document.get_entity(*copy),
+                    Some(EntityType::Viewport(_))
+                )
+            })
+            .collect();
+        if copies.is_empty() {
+            return;
+        }
+        let layers: Vec<Handle> = self
+            .document
+            .layers
+            .iter()
+            .map(|layer| layer.handle)
+            .collect();
+        for layer in layers {
+            for (kind, key) in [
+                (
+                    Kind::LayerViewportColorOverride,
+                    "ADSK_XREC_LAYER_COLOR_OVR",
+                ),
+                (
+                    Kind::LayerViewportLinetypeOverride,
+                    "ADSK_XREC_LAYER_LINETYPE_OVR",
+                ),
+                (
+                    Kind::LayerViewportLineweightOverride,
+                    "ADSK_XREC_LAYER_LINEWT_OVR",
+                ),
+                (
+                    Kind::LayerViewportAlphaOverride,
+                    "ADSK_XREC_LAYER_ALPHA_OVR",
+                ),
+            ] {
+                for (viewport, value) in self.document.layer_viewport_overrides(layer, kind) {
+                    for (_, copy) in copies.iter().filter(|(source, _)| *source == viewport) {
+                        // The record is the layer's, not the copy's: undo
+                        // needs its image from before.
+                        if self.is_recording_undo() {
+                            if let Some(record) = self.document.xrecord(layer, key).cloned() {
+                                let handle = record.handle;
+                                self.record_undo_object_before(
+                                    handle,
+                                    Some(ObjectType::XRecord(record)),
+                                );
+                            }
+                        }
+                        self.document.set_layer_viewport_override(
+                            layer,
+                            kind,
+                            *copy,
+                            value.clone(),
+                        );
+                    }
+                }
+            }
+        }
+    }
+}

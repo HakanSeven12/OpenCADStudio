@@ -362,13 +362,14 @@ impl OpenCADStudio {
         scene.copy_layout_page(&source, &name);
         let handles = scene.layout_paper_entities(&source);
         let (entities, deps) = crate::app::copy_to_clipboard_kernel(&scene.session.document, &handles);
-        crate::app::paste_entities_kernel(
+        let (_, copies) = crate::app::paste_entities_kernel(
             &mut scene.session.document,
             &entities,
             &deps,
             None,
             crate::app::PasteSpace::Layout(&name),
         );
+        scene.session.copy_viewport_layer_overrides(copies);
         scene.populate_meshes_from_document();
         scene.bump_geometry();
         self.tabs[i].dirty = true;

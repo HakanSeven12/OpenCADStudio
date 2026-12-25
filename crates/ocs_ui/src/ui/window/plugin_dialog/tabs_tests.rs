@@ -184,3 +184,50 @@ fn a_long_page_scrolls_under_its_tabs() {
     assert_eq!(kept.map(&mut place), before);
     assert_eq!(place("Row 5"), Some(row - 80.0));
 }
+
+/// A tab opens at its top, however far the tab before it was scrolled.
+#[test]
+fn a_tab_opens_at_its_top() {
+    use iced_test::core::{renderer::Headless, shell, widget::operation::Outcome, widget::Operation, window};
+    use iced_test::runtime::user_interface::{Cache, UserInterface};
+    use iced_test::selector::Selector;
+
+    let _guard = crate::ui::headless_ui_lock();
+    let rows = |name: &str| {
+        let row = |at| DialogControl::Label { id: format!("{name}{at}"), text: format!("{name} {at}"), align_h: None };
+        DialogControl::column((0..60).map(row).collect())
+    };
+    let def = PanelDef::new("map", "Map").with_style(PanelStyle::Palette).with_control(DialogControl::Tabs {
+        id: "pages".into(),
+        labels: vec!["One".into(), "Two".into()],
+        pages: vec![rows("Road"), rows("Tree")],
+        default_index: 0,
+    });
+    let mut state = PluginPanelState::from_def(def);
+    let settings = iced_test::core::renderer::Settings::default();
+    let mut renderer = iced::futures::executor::block_on(iced::Renderer::new(settings, Some("tiny-skia"))).unwrap();
+    let mut cache = Cache::default();
+    let mut places = Vec::new();
+    for (tab, first, scrolled) in [(0, "Road 0", 0.0), (0, "Road 0", 200.0), (1, "Tree 0", 0.0)] {
+        state.choice_values.insert("pages".into(), tab);
+        let size = iced::Size::new(320.0, 400.0);
+        let mut ui = UserInterface::build(state.view(1, size.width, Chrome::default()), size, cache, &mut renderer);
+        let delta = iced::mouse::ScrollDelta::Pixels { x: 0.0, y: -scrolled };
+        let _ = ui.update(
+            &window::Headless,
+            &shell::Waker::noop(),
+            &[iced::Event::Mouse(iced::mouse::Event::WheelScrolled { delta })],
+            iced::mouse::Cursor::Available(iced::Point::new(size.width / 2.0, 300.0)),
+            &mut renderer,
+            &mut Vec::new(),
+        );
+        let mut found = Selector::find(first);
+        ui.operate(&renderer, &mut iced_test::core::widget::operation::black_box(&mut found));
+        let Outcome::Some(Some(text)) = found.finish() else { panic!("{first} is laid out") };
+        places.push(text.visible_bounds().map(|at| at.y));
+        cache = ui.into_cache();
+    }
+    assert!(places[0].is_some());
+    assert_eq!(places[1], None, "scrolled out of sight");
+    assert_eq!(places[2], places[0], "the other tab starts at its top");
+}

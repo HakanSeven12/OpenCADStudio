@@ -739,7 +739,7 @@ fn the_settings_dialog_opens_with_the_proposed_tolerances() {
     );
     let dialog = app.palettes.geometry_cleanup.dialog.as_ref().expect("the dialog");
     assert_eq!(dialog.rows.len(), 3);
-    assert!((dialog.proposed - 0.5198).abs() < 1e-9);
+    assert!((dialog.proposed.expect("proposed at once") - 0.5198).abs() < 1e-9);
     assert_eq!(
         dialog.parsed(),
         Some(CleanupSettings::proposed(0.5198)),
@@ -3047,7 +3047,7 @@ fn a_background_scan_with_no_saved_settings_proposes_the_tolerances_itself() {
             assert_eq!(
                 drawing.len(),
                 objects.len(),
-                "the curves of the whole drawing"
+                "the objects of the whole drawing"
             );
         }
         other => panic!("expected tolerances to propose, found {other:?}"),
@@ -3065,8 +3065,230 @@ fn a_scan_that_proposes_its_tolerances_reads_only_the_selected_objects() {
     in_background(&mut app);
     open_and_scan(&mut app, &objects[..2]);
     let job = app.palettes.geometry_cleanup.job.as_ref().expect("a scan job");
-    let read: Vec<Handle> = job.input.curves.iter().map(|(h, _)| *h).collect();
+    let read: Vec<Handle> = job.input.objects.curves().iter().map(|(h, _)| *h).collect();
     assert_eq!(read, objects[..2]);
+}
+
+#[test]
+fn a_background_scan_reads_the_objects_as_they_were_when_it_started() {
+    let (mut app, i) = app();
+    let objects = errors_drawing(&mut app);
+    in_background(&mut app);
+    open_and_scan(&mut app, &objects);
+    let input = std::sync::Arc::clone(&app.palettes.geometry_cleanup.job.as_ref().unwrap().input);
+    let document = &mut app.tabs[i].scene.session.document;
+    let shared = document.get_entity_arc(objects[0]).unwrap();
+    assert!(
+        std::sync::Arc::strong_count(&shared) > 2,
+        "the scan shares the object and does not copy it"
+    );
+    drop(shared);
+    let before = input.objects.curves();
+    match document.get_entity_mut(objects[0]) {
+        Some(EntityType::Line(wall)) => wall.start.x = 500.0,
+        other => panic!("expected a line, found {other:?}"),
+    }
+    document.remove_entity(objects[1]);
+    assert_eq!(
+        format!("{:?}", input.objects.curves()),
+        format!("{before:?}")
+    );
+    assert_eq!(before.len(), objects.len());
+}
+
+#[test]
+fn a_background_scan_leaves_out_locked_and_frozen_layers_and_paper_space() {
+    let (mut app, i) = app();
+    let objects = errors_drawing(&mut app);
+    let document = &mut app.tabs[i].scene.session.document;
+    for (name, handle) in [("Locked", objects[0]), ("Frozen", objects[1])] {
+        let mut layer = document::tables::Layer::new(name);
+        if name == "Locked" {
+            layer.lock();
+        } else {
+            layer.freeze();
+        }
+        document.layers.add(layer).unwrap();
+        // The case of a layer name does not matter.
+        document.get_entity_mut(handle).unwrap().common_mut().layer = name.to_uppercase();
+    }
+    let mut on_paper = Line::from_points(Vector3::new(0.0, 0.0, 0.0), Vector3::new(9.0, 0.0, 0.0));
+    on_paper.common.handle = Handle::NULL;
+    let paper = document
+        .add_paper_space_entity(EntityType::Line(on_paper))
+        .unwrap();
+    in_background(&mut app);
+    let asked: Vec<Handle> = objects.iter().copied().chain([paper]).collect();
+    open_and_scan(&mut app, &asked);
+    let job = app
+        .palettes
+        .geometry_cleanup
+        .job
+        .as_ref()
+        .expect("a scan job");
+    let read: Vec<Handle> = job.input.objects.curves().iter().map(|(h, _)| *h).collect();
+    assert_eq!(read, objects[2..]);
+}
+
+#[test]
+fn the_model_space_list_has_each_type_that_is_read_and_no_other_object() {
+    use document::entities::{Ellipse, Point, Polyline2D};
+    let (mut app, i) = app();
+    let read = [
+        EntityType::Line(Line::new()),
+        EntityType::Arc(Arc::new()),
+        EntityType::LwPolyline(LwPolyline::new()),
+        EntityType::Ellipse(Ellipse::new()),
+        EntityType::Polyline2D(Polyline2D::new()),
+    ]
+    .map(|entity| add(&mut app, entity));
+    add(&mut app, EntityType::Point(Point::new()));
+    let document = &mut app.tabs[i].scene.session.document;
+    document
+        .add_paper_space_entity(EntityType::Line(Line::new()))
+        .unwrap();
+    let listed = crate::modules::manage::geometry_cleanup::model_space_objects(document);
+    assert_eq!(listed, read);
+}
+
+/// `n` lines, each 10 long, far from each other.
+fn many_lines(app: &mut OpenCADStudio, n: usize) -> Vec<Handle> {
+    (0..n)
+        .map(|k| {
+            let y = k as f64 * 50.0;
+            line(app, [0.0, y], [10.0, y])
+        })
+        .collect()
+}
+
+#[test]
+fn a_scan_of_one_object_that_proposes_from_a_large_drawing_runs_in_the_background() {
+    let (mut app, _) = app();
+    let objects = many_lines(&mut app, 10_000);
+    scan(&mut app, &objects[..1]);
+    assert!(app.palettes.geometry_cleanup.job.is_some());
+    // With saved settings it reads the one object only.
+    app.palettes.geometry_cleanup.settings = Some(CleanupSettings::proposed(0.1));
+    scan(&mut app, &objects[..1]);
+    assert!(app.palettes.geometry_cleanup.job.is_none());
+}
+
+fn settings_dialog(
+    app: &OpenCADStudio,
+) -> &crate::ui::window::geometry_cleanup_settings::SettingsDialog {
+    app.palettes
+        .geometry_cleanup
+        .dialog
+        .as_ref()
+        .expect("the dialog")
+}
+
+/// The tolerance `value` arrives for the dialog opened last.
+fn propose(app: &mut OpenCADStudio, value: f64) {
+    let id = app.palettes.geometry_cleanup.proposals;
+    settings_msg(app, GeometryCleanupMsg::SettingsProposed(id, value));
+}
+
+#[test]
+fn the_settings_open_before_the_tolerance_of_a_large_drawing_is_proposed() {
+    let (mut app, _) = app();
+    many_lines(&mut app, 10_000);
+    settings_msg(&mut app, GeometryCleanupMsg::OpenSettings);
+    assert_eq!(settings_dialog(&app).proposed, None);
+    assert_eq!(shown_kinds(&app).len(), 3);
+    assert!(
+        settings_dialog(&app).parsed().is_none(),
+        "Scan waits for the tolerance"
+    );
+    propose(&mut app, 0.1);
+    assert_eq!(settings_dialog(&app).proposed, Some(0.1));
+    assert_eq!(
+        settings_dialog(&app).parsed(),
+        Some(CleanupSettings::proposed(0.1))
+    );
+}
+
+#[test]
+fn the_dialog_shows_an_ellipsis_until_the_tolerance_is_proposed() {
+    let (mut app, _) = app();
+    errors_drawing(&mut app);
+    in_background(&mut app);
+    // Saved settings fill the boxes: only the proposed column waits.
+    app.palettes.geometry_cleanup.settings = Some(CleanupSettings::proposed(0.4));
+    settings_msg(&mut app, GeometryCleanupMsg::OpenSettings);
+    let shows = |app: &OpenCADStudio, text: &str| {
+        let sizing = crate::ui::modal::ModalSizing::FILL;
+        let dialog = settings_dialog(app);
+        let view = crate::ui::window::geometry_cleanup_settings::view_window(dialog, false, sizing);
+        iced_test::simulator(view).find(text).is_ok()
+    };
+    assert!(shows(&app, "…"));
+    propose(&mut app, 0.5);
+    assert!(shows(&app, "0.5"));
+    assert!(!shows(&app, "…"));
+}
+
+#[test]
+fn the_proposed_tolerance_fills_only_the_boxes_that_wait_for_it() {
+    let (mut app, _) = app();
+    errors_drawing(&mut app);
+    in_background(&mut app);
+    settings_msg(&mut app, GeometryCleanupMsg::OpenSettings);
+    for m in [
+        // Typed in, then cleared: the user's box, also when it is empty.
+        GeometryCleanupMsg::SettingsTolerance(EndErrorKind::Gap, "2".into()),
+        GeometryCleanupMsg::SettingsTolerance(EndErrorKind::Gap, String::new()),
+        // Nothing to use yet.
+        GeometryCleanupMsg::SettingsUseProposed(EndErrorKind::Gap),
+        // Removed; the third type is removed and added back.
+        GeometryCleanupMsg::SettingsRemove(EndErrorKind::Overshoot),
+        GeometryCleanupMsg::SettingsRemove(EndErrorKind::Undershoot),
+        GeometryCleanupMsg::SettingsAdd(EndErrorKind::Undershoot),
+    ] {
+        settings_msg(&mut app, m);
+    }
+    propose(&mut app, 0.5);
+    assert_eq!(
+        settings_dialog(&app).rows,
+        [
+            (EndErrorKind::Gap, String::new()),
+            (EndErrorKind::Undershoot, "0.5".to_string())
+        ]
+    );
+}
+
+#[test]
+fn saved_settings_show_at_once_and_keep_their_tolerances() {
+    let (mut app, _) = app();
+    errors_drawing(&mut app);
+    in_background(&mut app);
+    app.palettes.geometry_cleanup.settings = Some(CleanupSettings::proposed(0.4));
+    settings_msg(&mut app, GeometryCleanupMsg::OpenSettings);
+    assert_eq!(
+        settings_dialog(&app).parsed(),
+        Some(CleanupSettings::proposed(0.4))
+    );
+    propose(&mut app, 0.5);
+    assert_eq!(settings_dialog(&app).proposed, Some(0.5));
+    assert_eq!(
+        settings_dialog(&app).parsed(),
+        Some(CleanupSettings::proposed(0.4))
+    );
+}
+
+#[test]
+fn a_tolerance_proposed_for_a_closed_dialog_is_dropped() {
+    let (mut app, _) = app();
+    errors_drawing(&mut app);
+    in_background(&mut app);
+    settings_msg(&mut app, GeometryCleanupMsg::OpenSettings);
+    let old = app.palettes.geometry_cleanup.proposals;
+    settings_msg(&mut app, GeometryCleanupMsg::SettingsCancel);
+    settings_msg(&mut app, GeometryCleanupMsg::SettingsProposed(old, 7.0));
+    assert!(app.palettes.geometry_cleanup.dialog.is_none());
+    settings_msg(&mut app, GeometryCleanupMsg::OpenSettings);
+    settings_msg(&mut app, GeometryCleanupMsg::SettingsProposed(old, 7.0));
+    assert_eq!(settings_dialog(&app).proposed, None);
 }
 
 #[test]

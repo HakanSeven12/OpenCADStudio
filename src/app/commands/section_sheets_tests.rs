@@ -299,3 +299,52 @@ fn texts_on_set(app: &OpenCADStudio, names: &[String]) -> Vec<String> {
     out.sort();
     out
 }
+
+/// Everything set `set` drew, in words: each object's layout, kind, layer,
+/// colour, points (to 0.001 mm) and text, sorted.
+fn drawn(app: &OpenCADStudio, set: &str) -> Vec<String> {
+    let doc = &app.tabs[app.active_tab].scene.session.document;
+    let layout_of = |owner: Handle| layouts_of(doc, set).into_iter().find(|l| l.1 == owner).map(|l| l.0).unwrap_or_default();
+    let r = |v: f64| format!("{:.3}", v);
+    let mut out: Vec<String> = objects_of(doc, set)
+        .into_iter()
+        .filter_map(|h| doc.get_entity(h))
+        .map(|e| {
+            let c = e.common();
+            let head = format!("{} {} {:?}", layout_of(c.owner_handle), c.layer, c.color);
+            match e {
+                EntityType::LwPolyline(p) => format!("{head} PL {}", p.vertices.iter().map(|v| format!("{},{}", r(v.location.x), r(v.location.y))).collect::<Vec<_>>().join(" ")),
+                // The date is the day's: left out.
+                EntityType::Text(t) => format!("{head} TX {} {} {} {} {:?}", if t.value == today() { "DATE" } else { t.value.as_str() }, r(t.insertion_point.x), r(t.insertion_point.y), r(t.height), r(t.rotation)),
+                other => format!("{head} {:?}", std::mem::discriminant(other)),
+            }
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+/// A 64-bit FNV-1a digest of `lines`.
+fn digest(lines: &[String]) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in lines.iter().flat_map(|l| l.bytes().chain(std::iter::once(b'\n'))) {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    h
+}
+
+/// What the line of the first part drew, recorded before descriptions,
+/// strings and crossings were added: a set made with it, and its REBUILD,
+/// draw exactly that still.
+const FIRST_PART: (usize, u64) = (352, 0x446a_dec1_f590_4d33);
+
+#[test]
+fn a_set_of_the_first_part_is_drawn_and_rebuilt_exactly_as_before() {
+    let mut app = app();
+    let _ = app.run_command_line(LINE);
+    let made = drawn(&app, "XS");
+    let _ = app.run_command_line(r#"SECTIONSHEETS REBUILD "XS""#);
+    assert_eq!(drawn(&app, "XS"), made, "the rebuild draws the same");
+    assert_eq!((made.len(), digest(&made)), FIRST_PART);
+}

@@ -65,25 +65,36 @@ fn line<'a>(section: &'a Section, name: &str) -> Option<&'a Line> {
 }
 
 /// The table's columns for `section`: at every multiple of the interval
-/// across it, and at the corners of each surface with a row.
+/// across it, and at the corners of each surface that asks for them.
+/// Columns closer than `spec.merge` are one, the interval's kept.
 pub fn columns(section: &Section, spec: &Spec) -> Vec<Column> {
     let rows: Vec<&str> = spec.styles.iter().filter(|s| s.row).map(|s| s.name.as_str()).collect();
-    let mut offsets: Vec<f64> = Vec::new();
+    // Offset, and whether the interval put it there.
+    let mut offsets: Vec<(f64, bool)> = Vec::new();
     if let Some(step) = spec.interval {
         let (a, b) = ((-section.left / step - 1e-9).ceil() as i64, (section.right / step + 1e-9).floor() as i64);
-        offsets.extend((a..=b).map(|k| k as f64 * step));
+        offsets.extend((a..=b).map(|k| (k as f64 * step, true)));
     }
-    if spec.corners {
-        for name in &rows {
-            if let Some(l) = line(section, name) {
-                offsets.extend(l.pieces.iter().flat_map(|piece| corners(piece)).map(|p| p.offset));
-            }
+    for style in spec.styles.iter().filter(|s| s.corners) {
+        if let Some(l) = line(section, &style.name) {
+            offsets.extend(l.pieces.iter().flat_map(|piece| corners(piece)).map(|p| (p.offset, false)));
         }
     }
-    offsets.sort_by(f64::total_cmp);
-    offsets.dedup_by(|b, a| *b - *a < SAME);
-    offsets
-        .into_iter()
+    offsets.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let near = spec.merge.max(SAME);
+    let mut kept: Vec<(f64, bool)> = Vec::with_capacity(offsets.len());
+    for (offset, regular) in offsets {
+        match kept.last_mut() {
+            Some(last) if offset - last.0 < near => {
+                if regular && !last.1 {
+                    *last = (offset, true);
+                }
+            }
+            _ => kept.push((offset, regular)),
+        }
+    }
+    kept.into_iter()
+        .map(|(offset, _)| offset)
         .map(|offset| {
             let levels = rows.iter().map(|name| line(section, name).and_then(|l| level_at(l, offset))).collect();
             let difference = spec.pair.as_ref().and_then(|(base, design)| {

@@ -12,7 +12,7 @@ use crate::modules::civil::sections::section::{cut, Point, Section};
 use crate::modules::civil::sections::test_support::{grid, holed, surface, Straight, E0, N0};
 
 fn style(name: &str, colour: i16) -> Style {
-    Style { name: name.into(), colour, drawn: true, row: true }
+    Style { name: name.into(), colour, drawn: true, row: true, corners: false }
 }
 
 fn spec() -> Spec {
@@ -25,13 +25,13 @@ fn spec() -> Spec {
         columns: 2,
         centre: 100.0,
         interval: Some(5.0),
-        corners: true,
+        merge: 0.0,
         decimals: 3,
         slope_decimals: 1,
         text: 2.0,
         datum_step: 1.0,
         steep: 20.0,
-        styles: vec![style("Ground", 3), style("Design", 1)],
+        styles: vec![style("Ground", 3), Style { corners: true, ..style("Design", 1) }],
         pair: Some(("Ground".into(), "Design".into())),
         crossfall: Some("Design".into()),
         first: 1,
@@ -259,8 +259,27 @@ fn what_does_not_fit_is_said() {
     assert!(e.contains("high") || e.contains("no room"), "{e}");
     assert!(layout(&[], &spec(), "T", "D", true).is_err());
     assert!(Spec { scale: 0.0, ..spec() }.check().unwrap_err().contains("SCALE"));
-    assert!(Spec { interval: None, corners: false, ..spec() }.check().is_err());
+    assert!(Spec { interval: None, styles: vec![style("Ground", 3), style("Design", 1)], ..spec() }.check().is_err());
+    assert!(Spec { merge: -1.0, ..spec() }.check().unwrap_err().contains("MERGE"));
     assert!(Spec { pair: Some(("Ground".into(), "Kerb".into())), ..spec() }.check().unwrap_err().contains("Kerb"));
     assert!(Spec { columns: 0, ..spec() }.check().is_err());
     assert!(Spec { first: 0, ..spec() }.check().is_err());
+}
+
+#[test]
+fn columns_closer_than_the_merge_distance_are_one_and_the_interval_stays() {
+    let (ground, design) = surfaces();
+    let section = section_at(40.0, &ground, &design);
+    let offsets = |spec: &Spec| columns(&section, spec).into_iter().map(|c| c.offset).collect::<Vec<f64>>();
+    // The design's corners at -7, 0 and 7 and its ends at -20 and 20; the
+    // interval every 5 m.
+    let all = offsets(&spec());
+    assert!(all.iter().any(|o| (o + 7.0).abs() < 1e-9) && all.iter().any(|o| (o + 5.0).abs() < 1e-9));
+    // Merged within 2.5 m: -7 goes into -5 (the interval's), -20 and 20
+    // stay as the interval's.
+    let merged = offsets(&Spec { merge: 2.5, ..spec() });
+    assert_eq!(merged, vec![-20.0, -15.0, -10.0, -5.0, 0.0, 5.0, 10.0, 15.0, 20.0]);
+    // Corners only: the design's own.
+    let corners = offsets(&Spec { interval: None, ..spec() });
+    assert_eq!(corners.len(), 5, "{corners:?}");
 }

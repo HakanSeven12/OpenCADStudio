@@ -54,6 +54,18 @@ pub fn build(section: &Section, shown: f64, spec: &Spec) -> Cell {
     labels.push(Label { at: [0.0, 0.0], height: 2.0 * t, rotation: 0.0, text: crate::tf!("CH {}", ch).into_owned(), colour: None, align: Align::Centre });
     let mut y = 3.0 * t;
 
+    // The datum: the lowest level of the surfaces shown, rounded down.
+    let shown_lines: Vec<_> = section.lines.iter().filter(|l| spec.styles.iter().any(|s| (s.drawn || s.row) && s.name.eq_ignore_ascii_case(&l.name))).collect();
+    let levels = shown_lines.iter().flat_map(|l| l.pieces.iter().flatten().map(|p| p.level));
+    let (low, high) = levels.fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), v| (a.min(v), b.max(v)));
+    let (datum, top) = if low.is_finite() {
+        ((low / spec.datum_step).floor() * spec.datum_step, high)
+    } else {
+        notes.push(crate::tf!("At chainage {} no surface is under the section.", ch).into_owned());
+        (0.0, 0.0)
+    };
+    let datum_text = crate::tf!("DATUM {}", fixed(datum, spec.decimals)).into_owned();
+
     // The table's rows, top to bottom: the surfaces, the cut or fill, the offsets.
     let cols = columns(section, spec);
     let colour_of = |name: &str| spec.styles.iter().find(|s| s.name.eq_ignore_ascii_case(name)).map(|s| s.colour);
@@ -66,7 +78,8 @@ pub fn build(section: &Section, shown: f64, spec: &Spec) -> Cell {
     }
     rows.push((crate::t!("Offset").into_owned(), None, cols.iter().map(|c| Some(fixed(c.offset, spec.decimals))).collect()));
 
-    let names = rows.iter().map(|r| length(&r.0, t)).fold(0.0, f64::max) + t;
+    // Wide enough for the row names and the datum level written above them.
+    let names = rows.iter().map(|r| length(&r.0, t)).fold(length(&datum_text, t), f64::max) + t;
     let (section_left, section_right) = (-section.left * across, section.right * across);
     let wanted: Vec<f64> = cols.iter().map(|c| c.offset * across).collect();
     let fanned = fan(&wanted, 1.4 * t, section_left, section_right);
@@ -92,19 +105,9 @@ pub fn build(section: &Section, shown: f64, spec: &Spec) -> Cell {
     let strip_top = table_top + 2.0 * t;
     let datum_y = strip_top + t;
 
-    // The datum: the lowest level of the surfaces shown, rounded down.
-    let shown_lines: Vec<_> = section.lines.iter().filter(|l| spec.styles.iter().any(|s| (s.drawn || s.row) && s.name.eq_ignore_ascii_case(&l.name))).collect();
-    let levels = shown_lines.iter().flat_map(|l| l.pieces.iter().flatten().map(|p| p.level));
-    let (low, high) = levels.fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), v| (a.min(v), b.max(v)));
-    let (datum, top) = if low.is_finite() {
-        ((low / spec.datum_step).floor() * spec.datum_step, high)
-    } else {
-        notes.push(crate::tf!("At chainage {} no surface is under the section.", ch).into_owned());
-        (0.0, 0.0)
-    };
     let to_paper = |offset: f64, level: f64| [offset * across, datum_y + (level - datum) * up];
     paths.push(hline(section_left, section_right, datum_y, Kind::Datum));
-    labels.push(Label { at: [table_left + t / 2.0, datum_y + 0.3 * t], height: t, rotation: 0.0, text: crate::tf!("DATUM {}", fixed(datum, spec.decimals)).into_owned(), colour: None, align: Align::Left });
+    labels.push(Label { at: [table_left + t / 2.0, datum_y + 0.3 * t], height: t, rotation: 0.0, text: datum_text, colour: None, align: Align::Left });
 
     // The surfaces, a gap staying a gap.
     for style in spec.styles.iter().filter(|s| s.drawn) {

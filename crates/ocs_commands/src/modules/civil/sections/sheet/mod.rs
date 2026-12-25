@@ -31,6 +31,8 @@ pub struct Style {
     pub drawn: bool,
     /// It has a row of levels in the table.
     pub row: bool,
+    /// The table has a column at each of its own corners.
+    pub corners: bool,
 }
 
 /// What the sheets look like. Lengths on paper are in millimetres.
@@ -52,8 +54,9 @@ pub struct Spec {
     pub centre: f64,
     /// Table columns at every multiple of this offset.
     pub interval: Option<f64>,
-    /// Table columns at each surface's own corners.
-    pub corners: bool,
+    /// Table columns closer than this, across in metres, are one: a column
+    /// of the interval stays, a corner goes.
+    pub merge: f64,
     /// Decimals of levels, offsets and differences.
     pub decimals: usize,
     /// Decimals of crossfalls.
@@ -108,7 +111,10 @@ impl Spec {
         if let Some(i) = self.interval {
             positive("TABLE", i)?;
         }
-        if self.interval.is_none() && !self.corners {
+        if !(self.merge.is_finite() && self.merge >= 0.0) {
+            return Err(crate::tf!("{} is zero or more.", "MERGE").into_owned());
+        }
+        if self.interval.is_none() && !self.styles.iter().any(|s| s.corners) {
             return Err(crate::t!("Give the table an interval, its columns at the corners, or both.").into_owned());
         }
         if self.styles.is_empty() {

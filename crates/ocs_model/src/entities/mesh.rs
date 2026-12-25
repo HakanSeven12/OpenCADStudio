@@ -1301,45 +1301,75 @@ pub fn face_triangle_indices(vertices: &[[f64; 3]], faces: &[Vec<usize>]) -> (Ve
     (indices, triangle_faces)
 }
 
-pub fn vertex_normals(vertices: &[[f64; 3]], indices: &[u32]) -> Vec<[f32; 3]> {
-    let mut normals = vec![[0.0f64; 3]; vertices.len()];
-    for triangle in indices.chunks_exact(3) {
-        let (Some(&a), Some(&b), Some(&c)) = (
-            vertices.get(triangle[0] as usize),
-            vertices.get(triangle[1] as usize),
-            vertices.get(triangle[2] as usize),
-        ) else {
+/// Faces meeting at more than this many degrees keep their own shading: a
+/// wall stays flat up to its corner, rolling ground stays smooth.
+const SHARP_FOLD: f64 = 40.0;
+
+/// The mesh as it is shaded: a vertex is repeated for every group of faces
+/// around it that lie flatter than [`SHARP_FOLD`] to each other, and each copy
+/// has the area-weighted normal of its own group. Returns the vertices, their
+/// normals and the triangles over them.
+pub fn shaded_vertices(
+    vertices: &[[f64; 3]],
+    indices: &[u32],
+) -> (Vec<[f64; 3]>, Vec<[f32; 3]>, Vec<u32>) {
+    struct Copy {
+        facing: glam::DVec3,
+        sum: glam::DVec3,
+        next: u32,
+    }
+    const NONE: u32 = u32::MAX;
+    let flat_enough = SHARP_FOLD.to_radians().cos();
+    let mut shown = vertices.to_vec();
+    let mut copies: Vec<Copy> = vertices
+        .iter()
+        .map(|_| Copy {
+            facing: glam::DVec3::ZERO,
+            sum: glam::DVec3::ZERO,
+            next: NONE,
+        })
+        .collect();
+    let mut shaded = indices.to_vec();
+    for triangle in shaded.chunks_exact_mut(3) {
+        let [Some(a), Some(b), Some(c)] =
+            [0, 1, 2].map(|k| vertices.get(triangle[k] as usize).map(|&p| glam::DVec3::from(p)))
+        else {
             continue;
         };
-        let ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-        let ac = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
-        let normal = [
-            ab[1] * ac[2] - ab[2] * ac[1],
-            ab[2] * ac[0] - ab[0] * ac[2],
-            ab[0] * ac[1] - ab[1] * ac[0],
-        ];
-        for &index in triangle {
-            if let Some(sum) = normals.get_mut(index as usize) {
-                *sum = add3(*sum, normal);
+        let weighted = (b - a).cross(c - a);
+        let facing = weighted.normalize_or_zero();
+        for corner in triangle {
+            let mut at = *corner;
+            loop {
+                let copy = &mut copies[at as usize];
+                if copy.facing == glam::DVec3::ZERO {
+                    copy.facing = facing;
+                }
+                if facing == glam::DVec3::ZERO || copy.facing.dot(facing) >= flat_enough {
+                    copy.sum += weighted;
+                    break;
+                }
+                if copy.next == NONE {
+                    copy.next = shown.len() as u32;
+                    at = copy.next;
+                    shown.push(vertices[*corner as usize]);
+                    copies.push(Copy {
+                        facing,
+                        sum: weighted,
+                        next: NONE,
+                    });
+                    break;
+                }
+                at = copy.next;
             }
+            *corner = at;
         }
     }
-    normals
-        .into_iter()
-        .map(|normal| {
-            let length =
-                (normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]).sqrt();
-            if length > 1e-15 {
-                [
-                    (normal[0] / length) as f32,
-                    (normal[1] / length) as f32,
-                    (normal[2] / length) as f32,
-                ]
-            } else {
-                [0.0, 0.0, 1.0]
-            }
-        })
-        .collect()
+    let normals = copies
+        .iter()
+        .map(|copy| copy.sum.try_normalize().unwrap_or(glam::DVec3::Z).as_vec3().to_array())
+        .collect();
+    (shown, normals, shaded)
 }
 
 pub fn append_feature_edge(
@@ -1589,6 +1619,36 @@ impl Transformable for Mesh {
 #[cfg(test)]
 mod crease_edge_tests {
     use super::*;
+
+    /// A wall stays flat up to its corner; two slopes of a gentle roll share
+    /// one normal at the ridge.
+    #[test]
+    fn a_sharp_fold_is_shaded_as_two_flat_faces() {
+        let fold = |degrees: f64| {
+            let (up, along) = degrees.to_radians().sin_cos();
+            let vertices = [
+                [0.0, 0.0, 0.0], [0.0, 1.0, 0.0], [-1.0, 1.0, 0.0], [-1.0, 0.0, 0.0],
+                [along, 0.0, up], [along, 1.0, up],
+            ];
+            let faces = [vec![0, 1, 2, 3], vec![0, 4, 5, 1]];
+            let (indices, _) = face_triangle_indices(&vertices, &faces);
+            shaded_vertices(&vertices, &indices)
+        };
+        let (shown, normals, triangles) = fold(90.0);
+        assert_eq!((shown.len(), normals.len()), (8, 8));
+        for triangle in triangles.chunks_exact(3) {
+            let [a, b, c] = [0, 1, 2].map(|k| glam::DVec3::from(shown[triangle[k] as usize]));
+            let flat = (b - a).cross(c - a).normalize().as_vec3();
+            for corner in triangle {
+                let normal = glam::Vec3::from(normals[*corner as usize]);
+                assert!(normal.distance(flat) < 1e-6, "{normal} on a face that looks to {flat}");
+            }
+        }
+        let (shown, normals, _) = fold(20.0);
+        assert_eq!(shown.len(), 6);
+        let lean = -normals[0][0];
+        assert!(lean > 0.05 && lean < 20f32.to_radians().sin() - 0.05, "between the two slopes: {lean}");
+    }
 
     /// #1860: an edge between coplanar faces is not drawn; one at a fold is.
     #[test]

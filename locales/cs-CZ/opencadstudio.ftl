@@ -8679,6 +8679,7 @@ ifc2plan =
     .lines-info = Jednotlivě upravitelné čáry bez vazby na IFC.
     .block-info = Jeden místní blok bez vazby na IFC.
     .xref-info = Zachovat vazbu na IFC. Aktualizujte půdorys příkazem XRELOAD.
+    .hatch-cut = Vyplnit uzavřené řezy (poché)
     .plan-label = Půdorys
     .cut-label = Výška řezu od referenční úrovně
     .cut-at = Řez ve výšce

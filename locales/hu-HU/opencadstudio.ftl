@@ -8654,6 +8654,7 @@ ifc2plan =
     .lines-info = A vonalak külön szerkeszthetők IFC-kapcsolat nélkül.
     .block-info = Egy helyi blokk IFC-kapcsolat nélkül.
     .xref-info = Az IFC-kapcsolat megmarad. Az alaprajz az XRELOAD paranccsal frissíthető.
+    .hatch-cut = Zárt metszetfelületek kitöltése (poché)
     .plan-label = Alaprajz
     .cut-label = Metszési magasság a referenciaszinthez képest
     .cut-at = Metszési szint

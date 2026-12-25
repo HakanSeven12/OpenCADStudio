@@ -8648,6 +8648,7 @@ ifc2plan =
     .lines-info = 可单独编辑每条线，不关联 IFC 文件。
     .block-info = 插入一个不关联 IFC 文件的本地块。
     .xref-info = 保持 IFC 文件关联。使用 XRELOAD 更新平面图。
+    .hatch-cut = 填充闭合的剖切面 (涂黑)
     .plan-label = 平面图
     .cut-label = 相对于参照标高的剖切高度
     .cut-at = 剖切标高

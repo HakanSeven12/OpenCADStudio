@@ -539,18 +539,24 @@ impl Camera {
         // just UTM), so every orbit step nudged the whole view by a visible
         // fraction of a unit — the "jump" when starting a rotate on big files.
         if let Some(p) = pivot {
-            let delta = self.rotation * old_rot.conjugate();
-            let delta = glam::DQuat::from_xyzw(
-                delta.x as f64,
-                delta.y as f64,
-                delta.z as f64,
-                delta.w as f64,
-            );
-            self.target = p + delta * (self.target - p);
+            self.carry_target_round(p, old_rot);
         }
 
         // Sync legacy yaw/pitch for hit-test functions.
         self.sync_yaw_pitch();
+    }
+
+    /// Move the target along with the turn made since `old_rot`, as if the
+    /// whole view had revolved about `pivot`.
+    pub fn carry_target_round(&mut self, pivot: DVec3, old_rot: Quat) {
+        let delta = self.rotation * old_rot.conjugate();
+        let delta = glam::DQuat::from_xyzw(
+            delta.x as f64,
+            delta.y as f64,
+            delta.z as f64,
+            delta.w as f64,
+        );
+        self.target = pivot + delta * (self.target - pivot);
     }
 
     /// The ratio one zoom step applies to `distance`. A wheel notch is one

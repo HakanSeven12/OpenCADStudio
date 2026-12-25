@@ -899,6 +899,17 @@ fn a_plugin_hears_when_its_panel_comes_on_screen_and_leaves_it() {
 
     let _ = app.on_dock(toggle);
     assert_eq!(told(&mut app), ["PanelAction(map., shown)"]);
+
+    // A change of language starts the plugins again: the new runner is told
+    // what the one before it was.
+    app.plugins.plugin_restart_pending = true;
+    app.restart_plugins_when_idle();
+    app.notify_plugins_document_changed();
+    let log = take_test_dispatch_log();
+    for wanted in ["PanelAction(map., shown)".to_string(), format!("TabActivated({})", app.tabs[tab].id)] {
+        assert_eq!(log.iter().filter(|entry| **entry == wanted).count(), 1, "{wanted}: {log:?}");
+    }
+
     app.tabs[tab].is_start = true;
     assert_eq!(told(&mut app), ["PanelAction(map., hidden)"]);
 }

@@ -8,6 +8,11 @@
 
 ## Fixes for scripts, plots and damaged files
 
+- A preset view and a click on the ViewCube turn about what is in view, so a drawing at its real height stays in sight (#5876). Walls of a shaded mesh stay flat up to their corners (#5879).
+- `IMAGEATTACH`: a typed number is the width of the image (#5878). `OSMODE` and `ORTHOMODE` answer what the status bar shows (#5874).
+- **Plugins:** `drawing.records@1` reads another open drawing (`tab_id`, API v101, #5882); `VIEWDIR` and `PERSPECTIVE` can be read (#5875); tabs stay in sight while their page scrolls (#5880); Escape empties a search field (#5881); a panel never takes over a command of the same name (#5873); after a change of language a plugin hears again what is on screen (#5877).
+- The surface of a grading group places the daylight points across from those of the footprint (#5883).
+- A 2D polyline of a DWG with a width on some vertices keeps the others thin in a DXF too (hakanaktt/acadrust#1877).
 - Surface contours follow an edge between a rising face and a flat one, and a flat area gets one closed contour (#5867).
 - A grading whose daylight line runs into another grading's draws each piece with the styles of its own grading (#5866).
 - **DXF and older DWG:** solids, NURBS surfaces, tables, underlays, associative actions and attributes above the XY plane are written in the form of the file's version, so AutoCAD opens drawings it refused or read wrongly. A vertex of width 0 in a wide polyline keeps it (hakanaktt/acadrust#1879).
@@ -55,6 +60,10 @@
 - **IFC objects** in the pallet's Settings draws the outlines of the attached IFC files' objects where the line cuts them, with the drawing's 3D solids and the bodies of walls, doors, windows, stairs and multi-view blocks. Measuring snaps to them and the printed page has them (#5825).
 - The Quick Profile pallet shows the points of the attached point clouds in a slice along the line, in their colours. Measuring snaps to them and the printed page has them (#5819).
 - **Keep in drawing** turns a section along an alignment into surface profiles and a profile view at the chart's exaggeration, in one undo step (#4611). `CREATESURFACEPROFILE` along the alignment itself now stores the elevations too, so the profile shows at once.
+
+## Drawings with large corridors open faster
+
+A built corridor keeps millions of short texts in its record, the codes of every point and link at every station. Drawing one read the whole record several times over. It is now read once for its links, and its references are read without the texts.
 
 ## Architectural objects
 

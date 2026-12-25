@@ -1409,6 +1409,14 @@ kind is refused. `drawing.records@1` answers the records of a dictionary by name
 dictionaries inside it are named on the first page. A record longer than one
 answer comes in parts, with `entries_total` and `entries_from`.
 
+`tab_id` asks for the records of another open drawing (API v101), such as the one
+an object was copied from: what a plugin keeps in that drawing's dictionaries
+does not come along with a pasted object. The `tab_id` of a notification names a
+drawing, and `host.tab_id()` the one the plugin is called on. The other drawing is only read,
+the drawing on screen stays, and `rev` is that of the drawing asked for. The
+read grant is the one of the drawing the plugin is called on. A tab that is
+closed is refused with `UnknownDrawing`.
+
 #### Records of an object (API v93)
 
 Many programs keep their data in an object's own (extension) dictionary, beside

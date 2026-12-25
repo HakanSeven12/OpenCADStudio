@@ -830,3 +830,30 @@ fn a_field_with_the_focus_keeps_the_undo_key() {
         assert_eq!(ui.tap_key(keyboard::key::Named::Delete), iced::event::Status::Captured, "{style:?}");
     }
 }
+
+/// Escape empties a search field, a field without a label, and is passed on
+/// once there is nothing in it. A field with a label keeps its text.
+#[test]
+fn escape_empties_a_search_field() {
+    use iced_test::simulator::Simulator;
+
+    for (label, text, empties) in [("", "road", true), ("", "", false), ("Name", "road", false)] {
+        let field = DialogControl::Text { id: "search".into(), label: label.into(), default: text.into() };
+        let state = panel_state(vec![field]);
+        let chrome = Chrome { auto_collapse: false, floating: false, title_hovered: false };
+        let mut ui = Simulator::with_size(iced::Settings::default(), (320.0, 400.0), state.view(0, 320.0, chrome));
+        let field = ui
+            .find(|candidate: iced_test::selector::Candidate<'_>| match candidate {
+                iced_test::selector::Candidate::TextInput { visible_bounds, .. } => visible_bounds,
+                _ => None,
+            })
+            .expect("a text field");
+        ui.point_at(field.center());
+        let _ = ui.simulate(iced_test::simulator::click());
+        let _ = ui.tap_key(iced::keyboard::key::Named::Escape);
+        let emptied = ui.into_messages().any(|message| {
+            matches!(message, Message::PluginPanel(PluginPanelMsg::TextChange(_, id, now)) if id == "search" && now.is_empty())
+        });
+        assert_eq!(emptied, empties, "{label:?} {text:?}");
+    }
+}

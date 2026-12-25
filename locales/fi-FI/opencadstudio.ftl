@@ -8673,6 +8673,7 @@ ifc2plan =
     .lines-info = Muokkaa viivoja erikseen ilman IFC-linkkiä.
     .block-info = Yksi paikallinen lohko ilman IFC-linkkiä.
     .xref-info = Säilytä IFC-linkki. Päivitä pohjapiirros komennolla XRELOAD.
+    .hatch-cut = Täytä suljetut leikkauspinnat (poché)
     .plan-label = Pohjapiirros
     .cut-label = Leikkauskorkeus viitetasosta
     .cut-at = Leikkaustaso

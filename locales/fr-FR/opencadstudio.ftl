@@ -8676,6 +8676,7 @@ ifc2plan =
     .lines-info = Lignes modifiables séparément, sans lien IFC.
     .block-info = Un seul bloc local sans lien IFC.
     .xref-info = Garder le lien IFC. Actualiser le plan avec XRELOAD.
+    .hatch-cut = Remplir les sections coupées fermées (poché)
     .plan-label = Plan
     .cut-label = Hauteur de coupe depuis le niveau de référence
     .cut-at = Coupe à la cote

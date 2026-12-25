@@ -8595,6 +8595,7 @@ ifc2plan =
     .lines-info = Çizgileri IFC bağlantısı olmadan ayrı ayrı düzenleyin.
     .block-info = IFC bağlantısı olmayan tek bir yerel blok.
     .xref-info = IFC bağlantısını koruyun. Planı XRELOAD ile güncelleyin.
+    .hatch-cut = Kapalı kesit alanlarını doldur (poşe)
     .plan-label = Kat planı
     .cut-label = Referans seviyesine göre kesit yüksekliği
     .cut-at = Kesit kotu

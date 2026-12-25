@@ -8674,6 +8674,7 @@ ifc2plan =
     .lines-info = Linien einzeln bearbeiten. Keine IFC-Verknüpfung.
     .block-info = Als lokalen Block ohne IFC-Verknüpfung einfügen.
     .xref-info = IFC-Datei verknüpfen. Mit XRELOAD den Grundriss aktualisieren.
+    .hatch-cut = Geschlossene Schnittflächen füllen (Poché)
     .plan-label = Grundriss
     .cut-label = Schnitthöhe ab Bezugsebene
     .cut-at = Schnitt auf

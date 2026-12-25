@@ -8677,6 +8677,7 @@ ifc2plan =
     .lines-info = Edit lines individually. No link to the IFC file.
     .block-info = Insert one local block without a link to the IFC file.
     .xref-info = Keep the IFC file linked. Use XRELOAD to update the plan.
+    .hatch-cut = Fill closed cut sections (poché)
     .plan-label = Floor plan
     .cut-label = Cut height from level
     .cut-at = Cut at

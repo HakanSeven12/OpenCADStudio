@@ -8674,6 +8674,7 @@ ifc2plan =
     .lines-info = Elke lijn is afzonderlijk bewerkbaar. Geen koppeling met het IFC-bestand.
     .block-info = De plattegrond wordt één lokaal blok zonder bronkoppeling.
     .xref-info = De IFC blijft gekoppeld. Werk de plattegrond bij met XRELOAD.
+    .hatch-cut = Gesloten doorsneden vullen (poché)
     .plan-label = Plattegrond
     .cut-label = Snijhoogte t.o.v. peil
     .cut-at = Snede op

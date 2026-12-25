@@ -258,6 +258,11 @@ pub fn scroll_area<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, 
     grid_scrollable(content).into()
 }
 
+/// A [`scroll_area`] as high as its content, and at most `most`.
+pub fn scroll_area_up_to<'a>(content: impl Into<Element<'a, Message>>, most: f32) -> Element<'a, Message> {
+    grid_scrollable(content).height(Length::Fit.max(most)).into()
+}
+
 /// A [`scroll_area`] that sends `on_scroll` with its viewport when it
 /// scrolls, for a list that builds only the rows in view.
 pub fn scroll_area_reporting<'a>(

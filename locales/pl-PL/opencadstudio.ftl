@@ -8675,6 +8675,7 @@ ifc2plan =
     .lines-info = Linie edytowane osobno bez połączenia z IFC.
     .block-info = Jeden blok lokalny bez połączenia z IFC.
     .xref-info = Zachowaj połączenie z IFC. Zaktualizuj rzut za pomocą XRELOAD.
+    .hatch-cut = Wypełnij zamknięte przekroje (poché)
     .plan-label = Rzut
     .cut-label = Wysokość cięcia od poziomu odniesienia
     .cut-at = Poziom cięcia

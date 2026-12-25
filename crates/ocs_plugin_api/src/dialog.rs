@@ -533,6 +533,11 @@ pub enum DialogControl {
     /// [`DialogControl::RadioGroup`], and a `Choice` update selects one.
     /// Appended at the wire tail (tag 25): a v56 host cannot decode it, so a
     /// plugin that sends it declares v57.
+    ///
+    /// At the end of a panel in the [`PanelStyle::Palette`] style the strip
+    /// stays in sight while its page scrolls, and so do the controls above it
+    /// and a [`DialogControl::Text`] without a label, a search field, at the
+    /// top of a page that is a `Column`.
     Tabs {
         id: String,
         labels: Vec<String>,

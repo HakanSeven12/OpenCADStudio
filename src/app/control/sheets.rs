@@ -276,6 +276,9 @@ impl OpenCADStudio {
                     if name.eq_ignore_ascii_case("insunits") {
                         self.tabs[i].scene.insertion_units_changed(units_before);
                     }
+                    if name.eq_ignore_ascii_case("osmode") {
+                        self.adopt_osmode(self.tabs[i].scene.session.document.header.object_snap_mode);
+                    }
                 }
                 // System variables are persisted drawing state, not merely a
                 // UI preference. CLAYER is already marked dirty by the unified
@@ -292,9 +295,10 @@ impl OpenCADStudio {
             let mut values = serde_json::Map::new();
             for name in get {
                 let name = name.as_str().unwrap_or("");
+                let live = self.live_drafting_aid(name).map(Value::from);
                 values.insert(
                     name.to_ascii_lowercase(),
-                    read_sysvar(scene, name, selection_cycling).ok_or_else(|| {
+                    live.or_else(|| read_sysvar(scene, name, selection_cycling)).ok_or_else(|| {
                         failure(
                             "unknown_sysvar",
                             format!(

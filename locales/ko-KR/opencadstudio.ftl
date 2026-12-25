@@ -8659,6 +8659,15 @@ dgn-import =
     .invalid-dgn = Invalid or unsupported DGN file.
     .nothing-to-import = The DGN model has nothing that can be imported.
 
+drape-image =
+    .no-mesh = DRAPEIMAGE: 잠긴 도면층에 있지 않은 메쉬를 선택하십시오.
+    .no-place = DRAPEIMAGE: 왼쪽 아래, 오른쪽 아래, 왼쪽 위 구석과 이미지 파일을 지정하십시오.
+    .select-both = 메쉬와 그 위에 덮을 이미지 선택 또는 [Off]:
+    .select-meshes = 메쉬 선택:
+
+own-folders =
+    .stayed-behind = 도면은 저장되었지만 도면의 파일이 있는 폴더를 복사할 수 없습니다. 계속 __ocs_fmt_0__을(를) 사용합니다. __ocs_fmt_1__
+
 ifc2plan =
     .attach-hint = 도면에서 IFC 파일을 사용하려면 XATTACH로 부착하십시오.
     .section = 단면도
@@ -8675,6 +8684,7 @@ ifc2plan =
     .lines-info = IFC 연결 없이 각 선을 개별 편집합니다.
     .block-info = IFC 연결 없이 로컬 블록 하나로 삽입합니다.
     .xref-info = IFC 연결을 유지합니다. XRELOAD로 평면도를 업데이트합니다.
+    .hatch-cut = 닫힌 절단면 채우기 (포셰)
     .plan-label = 평면도
     .cut-label = 기준 레벨에서의 절단 높이
     .cut-at = 절단 위치

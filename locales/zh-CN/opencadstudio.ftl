@@ -8632,6 +8632,15 @@ dgn-import =
     .invalid-dgn = DGN 文件无效或不受支持。
     .nothing-to-import = 该 DGN 模型没有可导入的内容。
 
+drape-image =
+    .no-mesh = DRAPEIMAGE：请选择不在锁定图层上的网格。
+    .no-place = DRAPEIMAGE：请给出左下角、右下角、左上角和图像文件。
+    .select-both = 选择网格和要覆盖在其上的图像或 [Off]：
+    .select-meshes = 选择网格：
+
+own-folders =
+    .stayed-behind = 图形已保存，但无法复制其文件所在的文件夹。它仍使用 __ocs_fmt_0__。__ocs_fmt_1__
+
 ifc2plan =
     .attach-hint = 要在图形中使用 IFC 文件，请用 XATTACH 附着它。
     .section = 剖面图
@@ -8648,6 +8657,7 @@ ifc2plan =
     .lines-info = 可单独编辑每条线，不关联 IFC 文件。
     .block-info = 插入一个不关联 IFC 文件的本地块。
     .xref-info = 保持 IFC 文件关联。使用 XRELOAD 更新平面图。
+    .hatch-cut = 填充闭合的剖切面 (涂黑)
     .plan-label = 平面图
     .cut-label = 相对于参照标高的剖切高度
     .cut-at = 剖切标高

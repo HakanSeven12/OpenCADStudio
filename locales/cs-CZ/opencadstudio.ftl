@@ -8663,6 +8663,15 @@ dgn-import =
     .invalid-dgn = Neplatný nebo nepodporovaný soubor DGN.
     .nothing-to-import = Model DGN neobsahuje nic, co by bylo možné importovat.
 
+drape-image =
+    .no-mesh = DRAPEIMAGE: vyberte síť, která není v uzamčené hladině.
+    .no-place = DRAPEIMAGE: zadejte levý dolní, pravý dolní a levý horní roh a soubor obrázku.
+    .select-both = Vyberte sítě a obrázek, který je má pokrýt, nebo [Off]:
+    .select-meshes = Vyberte sítě:
+
+own-folders =
+    .stayed-behind = Výkres je uložen, ale složku s jeho soubory se nepodařilo zkopírovat. Stále používá __ocs_fmt_0__. __ocs_fmt_1__
+
 ifc2plan =
     .attach-hint = Chcete-li ve výkresu použít soubor IFC, připojte jej příkazem XATTACH.
     .section = Řez
@@ -8679,6 +8688,7 @@ ifc2plan =
     .lines-info = Jednotlivě upravitelné čáry bez vazby na IFC.
     .block-info = Jeden místní blok bez vazby na IFC.
     .xref-info = Zachovat vazbu na IFC. Aktualizujte půdorys příkazem XRELOAD.
+    .hatch-cut = Vyplnit uzavřené řezy (poché)
     .plan-label = Půdorys
     .cut-label = Výška řezu od referenční úrovně
     .cut-at = Řez ve výšce

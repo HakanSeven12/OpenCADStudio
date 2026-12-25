@@ -2499,6 +2499,8 @@ impl Pipeline {
             mesh_disabled_chunks: rustc_hash::FxHashSet::default(),
             mesh_dynamic_handles: rustc_hash::FxHashSet::default(),
             cached_mesh_content_id: u64::MAX,
+            mesh_orders: Default::default(),
+            mesh_order_source: None,
             mesh_ranges_by_handle: rustc_hash::FxHashMap::default(),
             mesh_lod_view: None,
             mesh_lod_levels: rustc_hash::FxHashMap::default(),

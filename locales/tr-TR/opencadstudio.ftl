@@ -8579,6 +8579,15 @@ dgn-import =
     .invalid-dgn = Geçersiz veya desteklenmeyen DGN dosyası.
     .nothing-to-import = DGN modelinde içe aktarılabilecek bir şey yok.
 
+drape-image =
+    .no-mesh = DRAPEIMAGE: kilitli katmanda olmayan bir ağ seçin.
+    .no-place = DRAPEIMAGE: sol alt, sağ alt ve sol üst köşeyi ve görüntü dosyasını verin.
+    .select-both = Ağları ve üzerlerine serilecek görüntüyü seçin veya [Off]:
+    .select-meshes = Ağları seçin:
+
+own-folders =
+    .stayed-behind = Çizim kaydedildi, ancak dosyalarının bulunduğu klasör kopyalanamadı. Hâlâ __ocs_fmt_0__ klasörünü kullanıyor. __ocs_fmt_1__
+
 ifc2plan =
     .attach-hint = Bir IFC dosyasını çizimde kullanmak için XATTACH ile ekleyin.
     .section = Kesit
@@ -8595,6 +8604,7 @@ ifc2plan =
     .lines-info = Çizgileri IFC bağlantısı olmadan ayrı ayrı düzenleyin.
     .block-info = IFC bağlantısı olmayan tek bir yerel blok.
     .xref-info = IFC bağlantısını koruyun. Planı XRELOAD ile güncelleyin.
+    .hatch-cut = Kapalı kesit alanlarını doldur (poşe)
     .plan-label = Kat planı
     .cut-label = Referans seviyesine göre kesit yüksekliği
     .cut-at = Kesit kotu

@@ -8644,6 +8644,15 @@ dgn-import =
     .invalid-dgn = Invalid or unsupported DGN file.
     .nothing-to-import = The DGN model has nothing that can be imported.
 
+drape-image =
+    .no-mesh = DRAPEIMAGE: ऐसा मेश चुनें जो लॉक की गई परत पर न हो।
+    .no-place = DRAPEIMAGE: निचला बायाँ, निचला दायाँ और ऊपरी बायाँ कोना तथा छवि फ़ाइल दें।
+    .select-both = मेश और उन पर बिछाई जाने वाली छवि चुनें या [Off]:
+    .select-meshes = मेश चुनें:
+
+own-folders =
+    .stayed-behind = ड्रॉइंग सहेज ली गई है, लेकिन उसकी फ़ाइलों वाला फ़ोल्डर कॉपी नहीं हो सका। वह अब भी __ocs_fmt_0__ का उपयोग करती है। __ocs_fmt_1__
+
 ifc2plan =
     .attach-hint = किसी ड्रॉइंग में IFC फ़ाइल का उपयोग करने के लिए उसे XATTACH से संलग्न करें।
     .section = अनुभाग
@@ -8660,6 +8669,7 @@ ifc2plan =
     .lines-info = IFC लिंक के बिना हर रेखा अलग संपादित करें।
     .block-info = IFC लिंक के बिना एक स्थानीय ब्लॉक।
     .xref-info = IFC लिंक बनाए रखें। प्लान को XRELOAD से अपडेट करें।
+    .hatch-cut = बंद कटे हुए भाग भरें (पोशे)
     .plan-label = तल योजना
     .cut-label = संदर्भ स्तर से कट की ऊँचाई
     .cut-at = इस स्तर पर कट

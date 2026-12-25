@@ -33,7 +33,10 @@ fn vs_main(v: VertexIn) -> VertexOut {
     let rel = (v.position - u.eye_high + v.translation)
         + (v.position_low + v.translation_low.xyz - u.eye_low);
     out.clip_pos = u.view_rot * vec4<f32>(rel, 1.0);
-    if (backdrop(v.translation_low.w)) {
+    // As in `vs_edge` of mesh.wgsl.
+    if is_wireframe() {
+        out.clip_pos = apply_draw_order(out.clip_pos, v.translation_low.w);
+    } else if (backdrop(v.translation_low.w)) {
         out.clip_pos = beneath_the_drawing(out.clip_pos);
     }
     out.color = v.color;

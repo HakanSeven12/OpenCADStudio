@@ -157,9 +157,13 @@ impl LeaderTess for Leader {
         let style = crate::entities::dimension::leader_source_style(document, &self.dimension_style);
         // A zero DIMSCALE override explicitly requests annotation scaling.
         // Only an absent override inherits the style's fixed scale.
+        // An annotative leader is sized by the annotation scale, as an
+        // annotative dimension is; the DIMSCALE it still stores is inert.
+        let annotative =
+            crate::entities::annotative::object_is_annotative(document, &self.common);
         let dim_scale = dov::real(xd, dov::DIMSCALE)
             .or_else(|| style.map(|s| s.dimscale))
-            .filter(|v| *v > 1e-6)
+            .filter(|v| *v > 1e-6 && !annotative)
             .unwrap_or(anno_scale as f64);
         if self.arrow_enabled {
             // Resolve the active dim style → DIMLDRBLK to pick the arrow shape.

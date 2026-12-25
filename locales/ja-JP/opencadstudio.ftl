@@ -8645,6 +8645,15 @@ dgn-import =
     .invalid-dgn = Invalid or unsupported DGN file.
     .nothing-to-import = The DGN model has nothing that can be imported.
 
+drape-image =
+    .no-mesh = DRAPEIMAGE: ロックされていない画層上のメッシュを選択してください。
+    .no-place = DRAPEIMAGE: 左下、右下、左上の角と画像ファイルを指定してください。
+    .select-both = メッシュと、その上に重ねる画像を選択 または [Off]:
+    .select-meshes = メッシュを選択:
+
+own-folders =
+    .stayed-behind = 図面は保存されましたが、そのファイルのフォルダーをコピーできませんでした。引き続き __ocs_fmt_0__ を使用します。__ocs_fmt_1__
+
 ifc2plan =
     .attach-hint = IFC ファイルを図面で使うには、XATTACH でアタッチしてください。
     .section = 断面図
@@ -8661,6 +8670,7 @@ ifc2plan =
     .lines-info = 各線分を個別に編集できます。IFC とのリンクはありません。
     .block-info = IFC とリンクしない単一のローカルブロックとして挿入します。
     .xref-info = IFC とのリンクを保持します。XRELOAD で平面図を更新できます。
+    .hatch-cut = 閉じた切断面を塗りつぶす (ポシェ)
     .plan-label = 平面図
     .cut-label = 基準レベルからの切断高さ
     .cut-at = 切断位置

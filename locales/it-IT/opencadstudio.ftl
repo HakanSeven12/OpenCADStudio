@@ -8659,6 +8659,15 @@ dgn-import =
     .invalid-dgn = Invalid or unsupported DGN file.
     .nothing-to-import = The DGN model has nothing that can be imported.
 
+drape-image =
+    .no-mesh = DRAPEIMAGE: selezionare una mesh che non sia su un layer bloccato.
+    .no-place = DRAPEIMAGE: indicare gli angoli inferiore sinistro, inferiore destro e superiore sinistro e il file immagine.
+    .select-both = Selezionare le mesh e l'immagine da stendervi sopra o [Off]:
+    .select-meshes = Selezionare le mesh:
+
+own-folders =
+    .stayed-behind = Il disegno è stato salvato, ma non è stato possibile copiare la cartella con i suoi file. Usa ancora __ocs_fmt_0__. __ocs_fmt_1__
+
 ifc2plan =
     .attach-hint = Per usare un file IFC in un disegno, collegarlo con XATTACH.
     .section = Sezione
@@ -8675,6 +8684,7 @@ ifc2plan =
     .lines-info = Linee modificabili singolarmente senza collegamento IFC.
     .block-info = Un blocco locale senza collegamento IFC.
     .xref-info = Mantieni il collegamento IFC. Aggiorna la pianta con XRELOAD.
+    .hatch-cut = Riempi le sezioni tagliate chiuse (poché)
     .plan-label = Pianta
     .cut-label = Altezza di taglio dal livello di riferimento
     .cut-at = Quota di taglio

@@ -123,11 +123,21 @@ impl LeaderCommand {
             self.gap,
             self.arrow_size,
         );
+        if self.annotative {
+            // An annotative leader is sized by the annotation scale alone. Its
+            // own DIMSCALE of 0 says so, whatever its style still stores.
+            use crate::entities::dim_override as dov;
+            let zero = document::xdata::XDataValue::Real(0.0);
+            dov::set_on_common(&mut leader.common, dov::DIMSCALE, Some(zero));
+        }
         leader.path_type = self.path_type;
         leader.arrow_enabled = self.arrow_enabled;
 
-        // The MTEXT starts at the real end of the landing.
-        let (anchor, attach) = annotation_anchor(&leader_points, 0.0, Mat4::IDENTITY);
+        // The MTEXT starts DIMGAP past the real end of the landing, which
+        // meets the middle of its first line.
+        let gap = self.gap.abs() * self.display_scale;
+        let (mut anchor, attach) = annotation_anchor(&leader_points, gap, Mat4::IDENTITY);
+        anchor.y += displayed_height * 0.5;
 
         // Store the MTEXT at its native model-space size for the current
         // annotation scale. Its annotation contexts then scale it relatively
@@ -295,7 +305,8 @@ impl CadCommand for LeaderCommand {
                 self.step = Step::AnnotationOptions;
                 CmdResult::NeedPoint
             } else {
-                let text = self.annotation_lines.join("\n");
+                // A line break in MTEXT contents is `\P`.
+                let text = self.annotation_lines.join("\\P");
                 self.finish(Some(&text), false)
             }
         } else if self.step == Step::AnnotationOptions {
@@ -388,9 +399,9 @@ fn annotation_anchor(verts: &[DVec3], landing_length: f64, ucs: Mat4) -> (DVec3,
     let anchor = last + ux * (sign * landing_length);
 
     let attach = if to_right {
-        AttachmentPoint::MiddleLeft
+        AttachmentPoint::TopLeft
     } else {
-        AttachmentPoint::MiddleRight
+        AttachmentPoint::TopRight
     };
 
     (anchor, attach)

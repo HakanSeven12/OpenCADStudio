@@ -8662,6 +8662,15 @@ dgn-import =
     .invalid-dgn = Invalid or unsupported DGN file.
     .nothing-to-import = The DGN model has nothing that can be imported.
 
+drape-image =
+    .no-mesh = DRAPEIMAGE: выберите сеть, которая не лежит на заблокированном слое.
+    .no-place = DRAPEIMAGE: укажите левый нижний, правый нижний и левый верхний углы и файл изображения.
+    .select-both = Выберите сети и изображение, которое нужно на них наложить, или [Off]:
+    .select-meshes = Выберите сети:
+
+own-folders =
+    .stayed-behind = Чертёж сохранён, но папку с его файлами не удалось скопировать. Он по-прежнему использует __ocs_fmt_0__. __ocs_fmt_1__
+
 ifc2plan =
     .attach-hint = Чтобы использовать файл IFC в чертеже, вставьте его командой XATTACH.
     .section = Разрез
@@ -8678,6 +8687,7 @@ ifc2plan =
     .lines-info = Редактируйте линии отдельно без связи с IFC.
     .block-info = Один локальный блок без связи с IFC.
     .xref-info = Сохраните связь с IFC. Обновите план командой XRELOAD.
+    .hatch-cut = Заливать замкнутые сечения (поше)
     .plan-label = План этажа
     .cut-label = Высота сечения относительно уровня
     .cut-at = Сечение на отметке

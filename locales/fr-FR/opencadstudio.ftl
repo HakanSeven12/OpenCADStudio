@@ -8660,6 +8660,15 @@ dgn-import =
     .invalid-dgn = Fichier DGN non valide ou non pris en charge.
     .nothing-to-import = Le modèle DGN ne contient aucun élément pouvant être importé.
 
+drape-image =
+    .no-mesh = DRAPEIMAGE : sélectionnez un maillage qui n'est pas sur un calque verrouillé.
+    .no-place = DRAPEIMAGE : indiquez les coins inférieur gauche, inférieur droit et supérieur gauche, puis le fichier image.
+    .select-both = Sélectionnez les maillages et l'image à y draper ou [Off] :
+    .select-meshes = Sélectionnez les maillages :
+
+own-folders =
+    .stayed-behind = Le dessin est enregistré, mais le dossier contenant ses fichiers n'a pas pu être copié. Il utilise toujours __ocs_fmt_0__. __ocs_fmt_1__
+
 ifc2plan =
     .attach-hint = Pour utiliser un fichier IFC dans un dessin, attachez-le avec XATTACH.
     .section = Coupe
@@ -8676,6 +8685,7 @@ ifc2plan =
     .lines-info = Lignes modifiables séparément, sans lien IFC.
     .block-info = Un seul bloc local sans lien IFC.
     .xref-info = Garder le lien IFC. Actualiser le plan avec XRELOAD.
+    .hatch-cut = Remplir les sections coupées fermées (poché)
     .plan-label = Plan
     .cut-label = Hauteur de coupe depuis le niveau de référence
     .cut-at = Coupe à la cote

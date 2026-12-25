@@ -8660,6 +8660,15 @@ dgn-import =
     .invalid-dgn = Invalid or unsupported DGN file.
     .nothing-to-import = The DGN model has nothing that can be imported.
 
+drape-image =
+    .no-mesh = DRAPEIMAGE: изберете мрежа, която не е на заключен слой.
+    .no-place = DRAPEIMAGE: задайте долния ляв, долния десен и горния ляв ъгъл и файла с изображението.
+    .select-both = Изберете мрежите и изображението, което да ги покрие, или [Off]:
+    .select-meshes = Изберете мрежите:
+
+own-folders =
+    .stayed-behind = Чертежът е записан, но папката с неговите файлове не можа да бъде копирана. Той все още използва __ocs_fmt_0__. __ocs_fmt_1__
+
 ifc2plan =
     .attach-hint = За да използвате IFC файл в чертеж, прикачете го с XATTACH.
     .section = Разрез
@@ -8676,6 +8685,7 @@ ifc2plan =
     .lines-info = Редактирайте линиите поотделно без връзка с IFC.
     .block-info = Един локален блок без връзка с IFC.
     .xref-info = Запазете връзката с IFC. Обновете плана с XRELOAD.
+    .hatch-cut = Запълване на затворените разрези (поше)
     .plan-label = План на етажа
     .cut-label = Височина на среза спрямо нивото
     .cut-at = Срез на

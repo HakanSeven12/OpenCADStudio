@@ -4732,6 +4732,12 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
         handles
     }
 
+    pub(super) fn say_why_the_selection_kept_its_properties(&mut self, i: usize) {
+        if let Some(handle) = self.resolve_property_targets(i, true, |_, _| true).first() {
+            self.reject_locked_edit(i, *handle);
+        }
+    }
+
     pub(super) fn has_property_selection(&self, i: usize) -> bool {
         !self.tabs[i].properties.selected_handles().is_empty()
             || !self.tabs[i].properties.source_handles.is_empty()
@@ -7210,6 +7216,36 @@ mod chprop_integration_tests {
             Color::Index(9),
             "a locked-layer entity must not be mutated by PropColorChanged"
         );
+    }
+
+    /// Every way to change an object on a locked layer names that layer on the
+    /// command line; an object that takes the change says nothing.
+    #[test]
+    fn a_change_a_locked_layer_refuses_says_so() {
+        let changes = || {
+            [
+                Message::Prop(PropMsg::LayerChanged("0".into())),
+                Message::Prop(PropMsg::ColorChanged(Color::Index(9))),
+                Message::Prop(PropMsg::LwChanged(LineWeight::from_value(50))),
+                Message::Prop(PropMsg::LinetypeChanged("Continuous".into())),
+                Message::Ribbon(RibbonMsg::LineweightChanged(LineWeight::from_value(50))),
+            ]
+        };
+        for locked in [true, false] {
+            let mut app = OpenCADStudio::new_for_test();
+            let _ = app.automation_op(r#"{"op":"new"}"#);
+            let i = app.active_tab;
+            let _ = line_handle(&mut app);
+            let _ = app.automation_op(r#"{"op":"select","type":"Line"}"#);
+            app.tabs[i].scene.session.document.layers.get_mut("0").unwrap().flags.locked = locked;
+            app.refresh_properties();
+            for (at, change) in changes().into_iter().enumerate() {
+                let before = app.command_line.history_plain_text().len();
+                let _ = app.update(change);
+                let said = app.command_line.history_plain_text()[before..].contains("locked layer \"0\"");
+                assert_eq!(said, locked, "change {at}");
+            }
+        }
     }
 
     /// The Home-ribbon Lineweight chip is updated by the converted

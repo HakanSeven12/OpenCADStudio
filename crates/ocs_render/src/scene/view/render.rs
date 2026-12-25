@@ -279,6 +279,8 @@ pub struct ViewportData {
     /// only reusable while this is unchanged.
     pub(in crate::scene) draw_depth_generation: u64,
     pub(in crate::scene) draw_depths: std::sync::Weak<crate::scene::slot_table::DrawDepthMap>,
+    /// Where the meshes lie in the draw order (`Scene::solid_draw_order`).
+    pub(in crate::scene) mesh_orders: Arc<crate::scene::slot_table::DrawDepthMap>,
     /// Keeps `draw_depths` alive for off-screen async captures even if the
     /// live scene mutates or closes before the worker thread prepares.
     pub(in crate::scene) _draw_depths_copy: Option<Arc<crate::scene::slot_table::DrawDepthMap>>,
@@ -2338,20 +2340,28 @@ retained_contributors={}",
             memory_stage("after-wire-upload");
             // Batched solid meshes stay resident while unrelated entity
             // categories change.
-            if inner
-                .cached_mesh_source
-                .as_ref()
-                .is_none_or(|source| !Arc::ptr_eq(source, &vp.meshes))
+            // Only a wireframe draws them by their place in the order.
+            let moved_in_order = vp.view_wireframe
+                && inner.meshes_moved_in_order(&vp.meshes, &vp.mesh_orders);
+            if moved_in_order {
+                pipeline.mesh_batch_cache.remove(&(Arc::as_ptr(&vp.meshes) as usize));
+            }
+            if moved_in_order
+                || inner
+                    .cached_mesh_source
+                    .as_ref()
+                    .is_none_or(|source| !Arc::ptr_eq(source, &vp.meshes))
             {
-                let patched = vp.wire_patch.as_ref().is_some_and(|(previous, patch)| {
+                let patched = !moved_in_order && vp.wire_patch.as_ref().is_some_and(|(previous, patch)| {
                     *previous == inner.cached_mesh_content_id
-                        && inner.patch_mesh_batch(device, queue, &vp.meshes[..], &patch.changes)
+                        && inner.patch_mesh_batch(device, queue, &vp.meshes[..], &vp.mesh_orders, &patch.changes)
                 });
                 if !patched {
                     inner.upload_mesh_batch(
                         device,
                         queue,
                         &vp.meshes,
+                        &vp.mesh_orders,
                         &mut pipeline.mesh_batch_cache,
                     );
                 }
@@ -8119,6 +8129,7 @@ impl Scene {
             // or model content.
             draw_depth_generation: self.draw_depth_side_generation(inst.paper_sheet),
             draw_depths: Arc::downgrade(&draw_depths),
+            mesh_orders: self.solid_draw_order(),
             _draw_depths_copy: None,
             hatches,
             wipeout_hatches,

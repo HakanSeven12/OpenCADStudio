@@ -8661,6 +8661,15 @@ dgn-import =
     .invalid-dgn = Yaroqsiz yoki qöllab-quvvatlanmaydigan DGN fayli.
     .nothing-to-import = DGN modelida import qilinadigan heç narsa yöq.
 
+drape-image =
+    .no-mesh = DRAPEIMAGE: qulflangan qatlamda bo‘lmagan to‘rni tanlang.
+    .no-place = DRAPEIMAGE: pastki chap, pastki o‘ng va yuqori chap burchakni hamda rasm faylini kiriting.
+    .select-both = To‘rlarni va ular ustiga yoyiladigan rasmni tanlang yoki [Off]:
+    .select-meshes = To‘rlarni tanlang:
+
+own-folders =
+    .stayed-behind = Chizma saqlandi, lekin uning fayllari joylashgan papkadan nusxa olib bo‘lmadi. U hali ham __ocs_fmt_0__ dan foydalanadi. __ocs_fmt_1__
+
 ifc2plan =
     .attach-hint = Chizmada IFC fayldan foydalanish uchun uni XATTACH bilan biriktiring.
     .section = Kesim
@@ -8677,6 +8686,7 @@ ifc2plan =
     .lines-info = Chiziqlarni IFC bilan bog‘lamasdan alohida tahrirlang.
     .block-info = IFC bilan bog‘lanmagan bitta mahalliy blok.
     .xref-info = IFC bilan bog‘lanishni saqlang. Rejani XRELOAD orqali yangilang.
+    .hatch-cut = Yopiq kesimlarni toʻldirish (poché)
     .plan-label = Qavat rejasi
     .cut-label = Tayanch sathiga nisbatan kesim balandligi
     .cut-at = Kesim sathi

@@ -1449,7 +1449,9 @@ fn update(document: &mut Document, insert: Handle) -> Result<(), String> {
 /// The lines that close areas of `group`: whole footprints, target lines
 /// and projection lines of its gradings, and its infills' boundaries.
 fn group_lines(document: &Document, group: Handle) -> Vec<Vec<Vector3>> {
-    let mut out = Vec::new();
+    // The faces of the group's records bound an infill too (measured: an
+    // infill picked inside a pad the drawing keeps as a record, i1).
+    let mut out: Vec<Vec<Vector3>> = record_rings(document, group).into_iter().map(|r| r.into_iter().map(|(p, _)| Vector3::new(p[0], p[1], p[2])).collect()).collect();
     for member in members_of(document, group) {
         let Some(entity) = document.get_entity(member) else { continue };
         if let Some(link) = link_of(entity) {
@@ -1614,6 +1616,35 @@ pub fn add_infill(document: &mut Document, group: Handle, pick: [f64; 2], layer:
     let handle = place(document, name, record, layer, values)?;
     rebuild(document, group)?;
     Ok(Some(handle))
+}
+
+/// The face rings of the gradings `group`'s record keeps as records (each
+/// point with the bulge of the segment that leaves it).
+fn record_rings(document: &Document, group: Handle) -> Vec<Vec<([f64; 3], f64)>> {
+    let Some(document::objects::ObjectType::Civil(a)) = document.objects.get(&group) else { return Vec::new() };
+    let Some(c3d::GradingGroupRecord::Group(g)) = a.grading_group() else { return Vec::new() };
+    g.references
+        .iter()
+        .map(|h| Handle::new(*h))
+        .filter(|h| document.get_entity(*h).and_then(tie::arch).is_some_and(|a| a.dxf_name == "AECC_GRADING"))
+        .flat_map(|h| c3d::create::grading_face_rings(document, h).unwrap_or_default())
+        .filter(|r| r.len() > 3)
+        .collect()
+}
+
+/// The straight segments of the site that holds `group`'s record gradings
+/// (none when it holds none).
+/// ponytail: arcs are taken as their chords.
+fn site_lines(document: &Document, group: Handle) -> Vec<Vec<Vector3>> {
+    let Some(document::objects::ObjectType::Civil(a)) = document.objects.get(&group) else { return Vec::new() };
+    let Some(c3d::GradingGroupRecord::Group(g)) = a.grading_group() else { return Vec::new() };
+    let site = document.objects.iter().filter(|(_, o)| matches!(o, document::objects::ObjectType::Civil(a) if a.dxf_name == "AECC_FEATURE_STYLE")).find(|(h, _)| {
+        c3d::site_gradings(document, **h).iter().any(|s| g.references.contains(&s.grading.value()))
+    });
+    let Some((_, document::objects::ObjectType::Civil(o))) = site else { return Vec::new() };
+    let Some(topology) = o.topology() else { return Vec::new() };
+    let point = |v: &c3d::TopologyVertex| Vector3::new(v.point.x, v.point.y, v.z);
+    topology.edges.iter().flat_map(|e| e.windows(2).map(|w| vec![point(&w[0]), point(&w[1])]).collect::<Vec<_>>()).collect()
 }
 
 /// The gradings and infills of `group`.
@@ -2272,11 +2303,15 @@ fn definitions_with(document: &Document, group: Handle, records: &[Link], faces:
         texts: vec![name.into()],
         sources: Vec::new(),
     };
+    // Looked for only when an infill takes them: every site is searched.
+    let site = if infills.is_empty() { Vec::new() } else { site_lines(document, group) };
     for ring in infills {
-        out.push(definition(
-            c3d::TinOperation::Breaklines(c3d::TinBreaklineType::Standard, lines(vec![ring.clone()])),
-            "Infill",
-        ));
+        // The site's lines inside the area go in with its outline (measured:
+        // a feature line lying inside a pad's top is a breakline of the
+        // infill there and its inner end a point of it, i1).
+        let mut breaklines = vec![ring.clone()];
+        breaklines.extend(site.iter().filter(|s| tie::inside_ring(&ring, (s[0] + s[1]) * 0.5)).cloned());
+        out.push(definition(c3d::TinOperation::Breaklines(c3d::TinBreaklineType::Standard, lines(breaklines)), "Infill"));
         let boundary_type = if out.iter().any(|d| matches!(d.operation, c3d::TinOperation::Boundary { .. })) {
             c3d::TinBoundaryType::Show
         } else {
@@ -2332,15 +2367,22 @@ fn record_surface(document: &Document, group: Handle) -> Option<Handle> {
 /// each straight side in even pieces, as many as `spacing` goes into it
 /// whole (measured: 25 in two, 20 in two, 50 in five), each arc in pieces
 /// of 3.2 degrees at most (measured: 14 to a corner's arc of 47 to 49
-/// degrees, 29 to one of 90), the elevation running evenly along both.
+/// degrees, 29 to one of 90), the elevation running evenly along both;
+/// with its grading's `frame`, a daylight side takes the points across from
+/// the footprint's instead (see [`Frame::daylight_points`]).
 // ponytail: a side of 1.5 spacings gives one piece; the application's
 // rounding past halves and its arc step's dependence on the radius are
 // not measured.
-fn ring_points(ring: &[([f64; 3], f64)], spacing: f64) -> Vec<Vector3> {
+fn ring_points(ring: &[([f64; 3], f64)], spacing: f64, frame: Option<&Frame>) -> Vec<Vector3> {
+    let projected = frame.map(|f| f.daylight_points(ring, spacing)).unwrap_or_default();
     let mut points = Vec::with_capacity(ring.len());
     for (i, &(a, bulge)) in ring.iter().enumerate() {
         points.push(Vector3::new(a[0], a[1], a[2]));
         let Some(&(b, _)) = ring.get(i + 1) else { break };
+        if let Some(Some(inside)) = projected.get(i) {
+            points.extend(inside.iter().map(|&t| Vector3::new(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t)));
+            continue;
+        }
         let arc = ocs_geom::geom2d::BulgeArc::from_bulge([a[0], a[1]], [b[0], b[1]], bulge);
         let steps = match &arc {
             Some(arc) => arc.sweep.abs().to_degrees() / 3.2,
@@ -2366,6 +2408,126 @@ fn ring_points(ring: &[([f64; 3], f64)], spacing: f64) -> Vec<Vector3> {
 /// The most pieces a straight side of a face is cut in, whatever spacing
 /// the drawing's record gives.
 const MAX_PIECES: f64 = 10_000.0;
+
+/// What a face's ring needs from its grading's site to place its daylight
+/// points: the footprint line and the other gradings' projection
+/// segments lying on it.
+struct Frame {
+    footprint: Vec<[f64; 2]>,
+    doubled: Vec<([f64; 2], [f64; 2])>,
+}
+
+impl Frame {
+    /// The frame of `grading` as its site's container keeps it.
+    fn of(document: &Document, grading: Handle) -> Option<Frame> {
+        let (container, gradings) = document.objects.iter().filter(|(_, o)| matches!(o, document::objects::ObjectType::Civil(a) if a.dxf_name == "AECC_FEATURE_STYLE")).find_map(|(h, _)| {
+            let gradings = c3d::site_gradings(document, *h);
+            gradings.iter().any(|g| g.grading == grading).then_some((*h, gradings))
+        })?;
+        let Some(document::objects::ObjectType::Civil(o)) = document.objects.get(&container) else { return None };
+        let topology = o.topology()?;
+        let points = |id: i32| -> Vec<[f64; 2]> {
+            topology.edge_ids.iter().position(|e| *e == id && id != 0).map(|i| topology.edges[i].iter().map(|v| [v.point.x, v.point.y]).collect()).unwrap_or_default()
+        };
+        let own = gradings.iter().find(|g| g.grading == grading)?;
+        let doubled = gradings
+            .iter()
+            .filter(|g| g.grading != grading)
+            .flat_map(|g| [points(g.start_edge), points(g.end_edge)])
+            .flat_map(|line| line.windows(2).map(|w| (w[0], w[1])).collect::<Vec<_>>())
+            .collect();
+        Some(Frame { footprint: points(own.footprint_edge), doubled })
+    }
+
+    fn on_footprint(&self, p: [f64; 2]) -> bool {
+        let tolerance = 1e-6 * (1.0 + p[0].abs().max(p[1].abs()));
+        self.footprint.windows(2).any(|w| {
+            let (a, b) = (w[0], w[1]);
+            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+            let length = dx * dx + dy * dy;
+            let t = if length > 0.0 { (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / length).clamp(0.0, 1.0) } else { 0.0 };
+            (a[0] + dx * t - p[0]).hypot(a[1] + dy * t - p[1]) <= tolerance
+        })
+    }
+
+    /// For each straight daylight side of `ring` (neither end on the
+    /// footprint), the parameters along it of the points the surface puts
+    /// there: where the lines square to the footprint from the footprint's
+    /// points meet it (measured: a pad's daylight side takes a point across
+    /// from every point its footprint side keeps, the side's own pieces and
+    /// its straight-through nodes, t1; of another grading's projection lying
+    /// on the footprint only its later node in the ring, s1 and u1). `None`
+    /// for every other side.
+    fn daylight_points(&self, ring: &[([f64; 3], f64)], spacing: f64) -> Vec<Option<Vec<f64>>> {
+        let xy = |i: usize| [ring[i].0[0], ring[i].0[1]];
+        let on: Vec<bool> = (0..ring.len()).map(|i| self.on_footprint(xy(i))).collect();
+        let sides = ring.len().saturating_sub(1);
+        let footprint_side = |i: usize| on[i] && on[i + 1] && ring[i].1 == 0.0 && self.on_footprint([(xy(i)[0] + xy(i + 1)[0]) / 2.0, (xy(i)[1] + xy(i + 1)[1]) / 2.0]);
+        let same = |p: [f64; 2], q: [f64; 2]| (p[0] - q[0]).hypot(p[1] - q[1]) <= 1e-9 * (1.0 + p[0].abs().max(p[1].abs()));
+        let doubled = |i: usize| self.doubled.iter().any(|(p, q)| (same(*p, xy(i)) && same(*q, xy(i + 1))) || (same(*q, xy(i)) && same(*p, xy(i + 1))));
+        let unit = |i: usize| {
+            let (a, b) = (xy(i), xy(i + 1));
+            let l = (b[0] - a[0]).hypot(b[1] - a[1]);
+            [(b[0] - a[0]) / l, (b[1] - a[1]) / l]
+        };
+        // The footprint's points, each with its side's direction.
+        let mut stations: Vec<([f64; 2], [f64; 2])> = Vec::new();
+        for i in (0..sides).filter(|i| footprint_side(*i)) {
+            let (a, b, d) = (xy(i), xy(i + 1), unit(i));
+            let pieces = if spacing > 0.0 { ((b[0] - a[0]).hypot(b[1] - a[1]) / spacing).floor().min(MAX_PIECES) as usize } else { 1 };
+            stations.extend((1..pieces).map(|k| {
+                let t = k as f64 / pieces as f64;
+                ([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], d)
+            }));
+            // The node it runs on to, when the footprint goes straight
+            // through it.
+            let next = if i + 1 == sides { 0 } else { i + 1 };
+            if footprint_side(next) && (d[0] * unit(next)[1] - d[1] * unit(next)[0]).abs() < 1e-9 && !doubled(next) {
+                stations.push((b, d));
+            }
+        }
+        // A ring the footprint does not bound (a closed grading's daylight
+        // ring, its footprint ring apart) keeps its sides cut evenly
+        // (measured: the same points, s1).
+        // ponytail: the points across from the other ring's footprint are
+        // not measured apart from the even cut.
+        if !(0..sides).any(footprint_side) {
+            return Vec::new();
+        }
+        let daylight: Vec<usize> = (0..sides).filter(|i| !on[*i] && !on[i + 1] && ring[*i].1 == 0.0).collect();
+        let mut out: Vec<Option<Vec<f64>>> = (0..sides).map(|i| daylight.contains(&i).then(Vec::new)).collect();
+        for (p, d) in stations {
+            let n = [-d[1], d[0]];
+            // The nearest daylight side the square line meets.
+            let hit = daylight
+                .iter()
+                .filter_map(|&i| {
+                    let (a, b) = (xy(i), xy(i + 1));
+                    let e = [b[0] - a[0], b[1] - a[1]];
+                    let det = e[0] * n[1] - e[1] * n[0];
+                    if det.abs() < 1e-12 {
+                        return None;
+                    }
+                    let w = [p[0] - a[0], p[1] - a[1]];
+                    let t = (w[0] * n[1] - w[1] * n[0]) / det;
+                    let u = (w[0] * e[1] - w[1] * e[0]) / det;
+                    (t > 1e-9 && t < 1.0 - 1e-9).then_some((i, t, u.abs()))
+                })
+                .min_by(|x, y| x.2.total_cmp(&y.2));
+            if let Some((i, t, _)) = hit {
+                if let Some(Some(list)) = out.get_mut(i) {
+                    list.push(t);
+                }
+            }
+        }
+        for list in out.iter_mut().flatten() {
+            list.sort_by(f64::total_cmp);
+            list.dedup_by(|x, y| (*x - *y).abs() < 1e-9);
+        }
+        out
+    }
+}
+
 
 /// Builds the surface the group's record keeps (see [`record_surface`])
 /// again from all its gradings: each record by the faces it keeps, these
@@ -2414,7 +2576,8 @@ fn record_definitions(document: &Document, group: Handle) -> Option<Vec<c3d::Tin
         if let Some(rings) = rings.as_ref().filter(|r| !r.is_empty()) {
             // Two nodes and the first again bound a face only by an arc.
             let bounds = |r: &&Vec<([f64; 3], f64)>| r.len() > 3 || r.iter().any(|(_, bulge)| *bulge != 0.0);
-            faces.push(rings.iter().filter(bounds).map(|r| ring_points(r, spacing)).collect::<Vec<_>>());
+            let frame = Frame::of(document, h);
+            faces.push(rings.iter().filter(bounds).map(|r| ring_points(r, spacing, frame.as_ref())).collect::<Vec<_>>());
             continue;
         }
         match made_link(document, h).map(|r| r.1).filter(|l| work_out(document, l).is_ok()) {
@@ -2549,7 +2712,7 @@ fn lift_infill(document: &mut Document, infill: Handle, dz: f64) {
 
 /// The graded faces of `group` (for volumes and its surface).
 pub fn faces_of(document: &Document, group: Handle) -> Vec<[Vector3; 3]> {
-    let mut out = Vec::new();
+    let mut out: Vec<[Vector3; 3]> = record_rings(document, group).iter().flat_map(|r| triangulate(&r.iter().map(|(p, _)| Vector3::new(p[0], p[1], p[2])).collect::<Vec<_>>())).collect();
     for member in members_of(document, group) {
         let Some(entity) = document.get_entity(member) else { continue };
         if let Some(link) = link_of(entity) {
@@ -2634,7 +2797,7 @@ mod ring_tests {
     fn the_arcs_of_a_face_ring_are_points_along_them() {
         let quarter = (std::f64::consts::FRAC_PI_2 / 4.0).tan();
         for (from, to, bulge) in [([2.0, 0.0, 1.0], [0.0, 2.0, 3.0], quarter), ([0.0, 2.0, 1.0], [2.0, 0.0, 3.0], -quarter)] {
-            let points = ring_points(&[(from, bulge), (to, 0.0), ([0.0, 0.0, 0.0], 0.0), (from, 0.0)], 0.0);
+            let points = ring_points(&[(from, bulge), (to, 0.0), ([0.0, 0.0, 0.0], 0.0), (from, 0.0)], 0.0, None);
             assert_eq!(points.len(), 29 + 3);
             assert!(points[..=29].iter().all(|p| (p.x.hypot(p.y) - 2.0).abs() < 1e-9 && p.x > -1e-9 && p.y > -1e-9));
             assert!(points[..=29].windows(2).all(|w| (w[1].z - w[0].z - 2.0 / 29.0).abs() < 1e-9));
@@ -2647,7 +2810,7 @@ mod ring_tests {
     #[test]
     fn the_straight_sides_of_a_face_ring_are_cut_by_the_spacing() {
         for (length, pieces) in [(25.0, 2), (20.0, 2), (50.0, 5), (9.0, 1)] {
-            let points = ring_points(&[([0.0, 0.0, 0.0], 0.0), ([length, 0.0, 10.0], 0.0)], 10.0);
+            let points = ring_points(&[([0.0, 0.0, 0.0], 0.0), ([length, 0.0, 10.0], 0.0)], 10.0, None);
             assert_eq!(points.len(), pieces + 1);
             assert!(points.iter().all(|p| (p.z - p.x * 10.0 / length).abs() < 1e-9));
         }

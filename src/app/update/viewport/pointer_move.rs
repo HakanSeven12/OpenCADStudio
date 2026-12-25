@@ -347,7 +347,7 @@ impl OpenCADStudio {
                                 scene
                                     .surface_pivot_at(bounds, grabbed)
                                     .or_else(|| scene.orbit_pivot())
-                                    .or_else(|| scene.view_center_surface_pivot(bounds))
+                                    .or_else(|| scene.view_center_pivot(bounds))
                                     .unwrap_or_else(|| scene.view_state.camera.borrow().target),
                             );
                         }

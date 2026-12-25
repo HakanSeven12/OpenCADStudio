@@ -806,3 +806,20 @@ fn enter_in_a_text_field_of_a_panel_goes_to_the_plugin_only() {
         }
     }
 }
+
+#[test]
+fn a_panel_opens_by_its_name_but_never_takes_a_command_over() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    for (id, title) in [("acme.save", "Save as"), ("acme.data", "Map data")] {
+        let mut panel = api16_text_panel();
+        (panel.id, panel.title) = (id.into(), title.into());
+        assert!(HostSession::new(&mut app, 0).register_panel_for_plugin("OWNER", panel));
+    }
+
+    let _ = app.dispatch_command("SAVEAS");
+    let _ = app.dispatch_command("MAPDATA");
+
+    assert!(!app.plugin_panels["acme.save"].visible, "SAVEAS saves the drawing");
+    assert!(app.plugin_panels["acme.data"].visible);
+}

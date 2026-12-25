@@ -8660,6 +8660,15 @@ dgn-import =
     .invalid-dgn = Invalid or unsupported DGN file.
     .nothing-to-import = El modelo DGN no contiene nada que se pueda importar.
 
+drape-image =
+    .no-mesh = DRAPEIMAGE: seleccione una malla que no esté en una capa bloqueada.
+    .no-place = DRAPEIMAGE: indique las esquinas inferior izquierda, inferior derecha y superior izquierda y el archivo de imagen.
+    .select-both = Seleccione las mallas y la imagen que se colocará sobre ellas o [Off]:
+    .select-meshes = Seleccione las mallas:
+
+own-folders =
+    .stayed-behind = El dibujo se ha guardado, pero no se pudo copiar la carpeta con sus archivos. Sigue usando __ocs_fmt_0__. __ocs_fmt_1__
+
 ifc2plan =
     .attach-hint = Para usar un archivo IFC en un dibujo, adjúntelo con XATTACH.
     .section = Sección
@@ -8676,6 +8685,7 @@ ifc2plan =
     .lines-info = Líneas editables por separado sin vínculo IFC.
     .block-info = Un bloque local sin vínculo IFC.
     .xref-info = Mantenga el vínculo IFC. Actualice el plano con XRELOAD.
+    .hatch-cut = Rellenar las secciones de corte cerradas (poché)
     .plan-label = Planta
     .cut-label = Altura de corte desde el nivel de referencia
     .cut-at = Corte a la cota

@@ -8658,6 +8658,15 @@ dgn-import =
     .invalid-dgn = Invalid or unsupported DGN file.
     .nothing-to-import = The DGN model has nothing that can be imported.
 
+drape-image =
+    .no-mesh = DRAPEIMAGE: selecteer een mesh die niet op een vergrendelde laag ligt.
+    .no-place = DRAPEIMAGE: geef de hoeken linksonder, rechtsonder en linksboven en het afbeeldingsbestand op.
+    .select-both = Selecteer de meshes en de afbeelding die eroverheen komt of [Off]:
+    .select-meshes = Selecteer de meshes:
+
+own-folders =
+    .stayed-behind = De tekening is opgeslagen, maar de map met de bijbehorende bestanden kon niet worden gekopieerd. De tekening gebruikt nog steeds __ocs_fmt_0__. __ocs_fmt_1__
+
 ifc2plan =
     .attach-hint = Koppel een IFC-bestand met XATTACH om het in een tekening te gebruiken.
     .section = Doorsnede
@@ -8674,6 +8683,7 @@ ifc2plan =
     .lines-info = Elke lijn is afzonderlijk bewerkbaar. Geen koppeling met het IFC-bestand.
     .block-info = De plattegrond wordt één lokaal blok zonder bronkoppeling.
     .xref-info = De IFC blijft gekoppeld. Werk de plattegrond bij met XRELOAD.
+    .hatch-cut = Gesloten doorsneden vullen (poché)
     .plan-label = Plattegrond
     .cut-label = Snijhoogte t.o.v. peil
     .cut-at = Snede op

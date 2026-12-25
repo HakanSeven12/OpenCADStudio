@@ -476,6 +476,7 @@ pub struct SaveOutcome {
     pub purpose: SavePurpose,
     pub continuation: SaveContinuation,
     pub refreshed_preview: Option<Option<document::Preview>>,
+    pub own_folders: crate::io::own_folders::Carried,
     pub result: Result<(), crate::io::SaveFailure>,
 }
 

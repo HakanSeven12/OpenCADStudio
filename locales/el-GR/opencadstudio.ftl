@@ -8660,6 +8660,15 @@ dgn-import =
     .invalid-dgn = Invalid or unsupported DGN file.
     .nothing-to-import = The DGN model has nothing that can be imported.
 
+drape-image =
+    .no-mesh = DRAPEIMAGE: επιλέξτε ένα πλέγμα που δεν βρίσκεται σε κλειδωμένο επίπεδο.
+    .no-place = DRAPEIMAGE: δώστε την κάτω αριστερή, την κάτω δεξιά και την πάνω αριστερή γωνία και το αρχείο εικόνας.
+    .select-both = Επιλέξτε τα πλέγματα και την εικόνα που θα τα καλύψει ή [Off]:
+    .select-meshes = Επιλέξτε τα πλέγματα:
+
+own-folders =
+    .stayed-behind = Το σχέδιο αποθηκεύτηκε, αλλά δεν ήταν δυνατή η αντιγραφή του φακέλου με τα αρχεία του. Εξακολουθεί να χρησιμοποιεί το __ocs_fmt_0__. __ocs_fmt_1__
+
 ifc2plan =
     .attach-hint = Για να χρησιμοποιήσετε ένα αρχείο IFC σε σχέδιο, επισυνάψτε το με την XATTACH.
     .section = Τομή
@@ -8676,6 +8685,7 @@ ifc2plan =
     .lines-info = Επεξεργασία μεμονωμένων γραμμών χωρίς σύνδεση IFC.
     .block-info = Ένα τοπικό μπλοκ χωρίς σύνδεση IFC.
     .xref-info = Διατήρηση σύνδεσης IFC. Ενημέρωση κάτοψης με XRELOAD.
+    .hatch-cut = Γέμισμα κλειστών τομών (poché)
     .plan-label = Κάτοψη
     .cut-label = Ύψος τομής από τη στάθμη αναφοράς
     .cut-at = Τομή στη στάθμη

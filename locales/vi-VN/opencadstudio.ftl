@@ -8667,6 +8667,15 @@ dgn-import =
     .invalid-dgn = Tệp DGN không hợp lệ hoặc không được hỗ trợ.
     .nothing-to-import = Mô hình DGN không có nội dung nào có thể nhập.
 
+drape-image =
+    .no-mesh = DRAPEIMAGE: chọn một lưới không nằm trên lớp bị khóa.
+    .no-place = DRAPEIMAGE: cho góc dưới trái, dưới phải, trên trái và tệp hình ảnh.
+    .select-both = Chọn các lưới và hình ảnh phủ lên chúng hoặc [Off]:
+    .select-meshes = Chọn các lưới:
+
+own-folders =
+    .stayed-behind = Bản vẽ đã được lưu, nhưng không thể sao chép thư mục chứa các tệp của nó. Bản vẽ vẫn dùng __ocs_fmt_0__. __ocs_fmt_1__
+
 ifc2plan =
     .attach-hint = Để dùng tệp IFC trong bản vẽ, hãy đính kèm bằng XATTACH.
     .section = Mặt cắt
@@ -8683,6 +8692,7 @@ ifc2plan =
     .lines-info = Chỉnh sửa từng đường riêng lẻ, không liên kết IFC.
     .block-info = Một khối cục bộ không liên kết IFC.
     .xref-info = Giữ liên kết IFC. Dùng XRELOAD để cập nhật mặt bằng.
+    .hatch-cut = Tô kín các mặt cắt khép kín (poché)
     .plan-label = Mặt bằng
     .cut-label = Chiều cao cắt tính từ cao độ tham chiếu
     .cut-at = Cắt tại cao độ

@@ -846,11 +846,16 @@ fn body<'a>(p: &'a AssistantPalette, mcp: McpStatus<'_>, theme: &'a Theme) -> El
             chrome::danger
         },
     );
+    // Why the service is unreachable names a file or a setting: shown whole.
+    let line = if matches!(p.link, Link::Down(_)) && !mcp_mode {
+        text(line).wrapping(text::Wrapping::WordOrGlyph)
+    } else {
+        kit::one_line(text(line))
+    };
     let mut head = row![
         dot,
         container(
-            kit::one_line(text(line))
-                .size(ui_text::UI)
+            line.size(ui_text::UI)
                 .line_height(ui_text::line())
                 .font(kit::SEMIBOLD),
         )

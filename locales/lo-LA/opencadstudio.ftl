@@ -8661,6 +8661,15 @@ dgn-import =
     .invalid-dgn = Invalid or unsupported DGN file.
     .nothing-to-import = The DGN model has nothing that can be imported.
 
+drape-image =
+    .no-mesh = DRAPEIMAGE: ເລືອກເມັດຊ໌ທີ່ບໍ່ຢູ່ໃນຊັ້ນທີ່ຖືກລັອກ.
+    .no-place = DRAPEIMAGE: ໃຫ້ມຸມລຸ່ມຊ້າຍ, ລຸ່ມຂວາ ແລະ ເທິງຊ້າຍ ພ້ອມໄຟລ໌ຮູບພາບ.
+    .select-both = ເລືອກເມັດຊ໌ ແລະ ຮູບພາບທີ່ຈະວາງທັບ ຫຼື [Off]:
+    .select-meshes = ເລືອກເມັດຊ໌:
+
+own-folders =
+    .stayed-behind = ບັນທຶກແບບແລ້ວ, ແຕ່ບໍ່ສາມາດສຳເນົາໂຟນເດີທີ່ມີໄຟລ໌ຂອງມັນໄດ້. ມັນຍັງໃຊ້ __ocs_fmt_0__. __ocs_fmt_1__
+
 ifc2plan =
     .attach-hint = ເພື່ອໃຊ້ໄຟລ໌ IFC ໃນແບບແຕ້ມ, ໃຫ້ແນບມັນດ້ວຍ XATTACH.
     .section = ຮູບຕັດ
@@ -8677,6 +8686,7 @@ ifc2plan =
     .lines-info = ແກ້ໄຂແຕ່ລະເສັ້ນໄດ້ໂດຍບໍ່ເຊື່ອມກັບ IFC.
     .block-info = ບລັອກດຽວທີ່ບໍ່ເຊື່ອມກັບ IFC.
     .xref-info = ຮັກສາການເຊື່ອມກັບ IFC. ໃຊ້ XRELOAD ເພື່ອປັບປຸງແຜນຜັງ.
+    .hatch-cut = ຕື່ມໜ້າຕັດທີ່ປິດ (poché)
     .plan-label = ແຜນຜັງຊັ້ນ
     .cut-label = ຄວາມສູງຂອງແນວຕັດຈາກລະດັບອ້າງອີງ
     .cut-at = ລະດັບຕັດ

@@ -8657,6 +8657,15 @@ dgn-import =
     .invalid-dgn = Invalid or unsupported DGN file.
     .nothing-to-import = The DGN model has nothing that can be imported.
 
+drape-image =
+    .no-mesh = DRAPEIMAGE: valitse verkko, joka ei ole lukitulla tasolla.
+    .no-place = DRAPEIMAGE: anna vasen alakulma, oikea alakulma, vasen yläkulma ja kuvatiedosto.
+    .select-both = Valitse verkot ja niiden päälle asetettava kuva tai [Off]:
+    .select-meshes = Valitse verkot:
+
+own-folders =
+    .stayed-behind = Piirustus on tallennettu, mutta sen tiedostojen kansiota ei voitu kopioida. Se käyttää edelleen kansiota __ocs_fmt_0__. __ocs_fmt_1__
+
 ifc2plan =
     .attach-hint = Jos haluat käyttää IFC-tiedostoa piirustuksessa, liitä se komennolla XATTACH.
     .section = Leikkaus
@@ -8673,6 +8682,7 @@ ifc2plan =
     .lines-info = Muokkaa viivoja erikseen ilman IFC-linkkiä.
     .block-info = Yksi paikallinen lohko ilman IFC-linkkiä.
     .xref-info = Säilytä IFC-linkki. Päivitä pohjapiirros komennolla XRELOAD.
+    .hatch-cut = Täytä suljetut leikkauspinnat (poché)
     .plan-label = Pohjapiirros
     .cut-label = Leikkauskorkeus viitetasosta
     .cut-at = Leikkaustaso

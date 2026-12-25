@@ -458,6 +458,10 @@ pub enum RecordValue {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct RecordQuery {
+    /// Another open drawing, by the id of its tab; without one, the drawing
+    /// the plugin is called on (API v101).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tab_id: Option<u64>,
     /// As [`DataRecord::owner`] (API v93).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub owner: Option<String>,
@@ -989,6 +993,7 @@ pub fn read_records(
         for record in &mut page.records {
             while record.entries_total.is_some_and(|total| record.entries.len() < total as usize) {
                 let rest = RecordQuery {
+                    tab_id: query.tab_id,
                     owner: query.owner.clone(),
                     path: query.path.clone(),
                     names: Some(vec![record.name.clone()]),

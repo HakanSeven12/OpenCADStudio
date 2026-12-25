@@ -144,7 +144,9 @@ fn mark_cell<'a>(mark: RowMark, on: bool, toggle: Option<Message>) -> Element<'a
     let eye = if on { icons::EYE } else { icons::EYE_OFF };
     match (mark, &toggle) {
         (RowMark::Eye(_), Some(_)) => {
-            kit::toggle_cell(icons::semantic(eye, km::ROW_ICON), toggle)
+            let tip = if on { crate::t!("Hide") } else { crate::t!("Show") };
+            let cell = kit::toggle_cell(icons::semantic(eye, km::ROW_ICON), toggle);
+            kit::tooltip(cell, tip, kit::TipPosition::Bottom)
         }
         (RowMark::Eye(_), None) => {
             kit::toggle_cell(icons::semantic_disabled(eye, km::ROW_ICON), None)

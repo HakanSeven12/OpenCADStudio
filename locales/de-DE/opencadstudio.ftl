@@ -8658,6 +8658,15 @@ dgn-import =
     .invalid-dgn = Invalid or unsupported DGN file.
     .nothing-to-import = The DGN model has nothing that can be imported.
 
+drape-image =
+    .no-mesh = DRAPEIMAGE: Wählen Sie ein Netz, das nicht auf einem gesperrten Layer liegt.
+    .no-place = DRAPEIMAGE: Geben Sie die Ecken unten links, unten rechts und oben links sowie die Bilddatei an.
+    .select-both = Netze und das darüberzulegende Bild wählen oder [Off]:
+    .select-meshes = Netze wählen:
+
+own-folders =
+    .stayed-behind = Die Zeichnung ist gespeichert, aber der Ordner mit ihren Dateien konnte nicht kopiert werden. Sie verwendet weiterhin __ocs_fmt_0__. __ocs_fmt_1__
+
 ifc2plan =
     .attach-hint = Um eine IFC-Datei in einer Zeichnung zu verwenden, hängen Sie sie mit XATTACH an.
     .section = Schnitt
@@ -8674,6 +8683,7 @@ ifc2plan =
     .lines-info = Linien einzeln bearbeiten. Keine IFC-Verknüpfung.
     .block-info = Als lokalen Block ohne IFC-Verknüpfung einfügen.
     .xref-info = IFC-Datei verknüpfen. Mit XRELOAD den Grundriss aktualisieren.
+    .hatch-cut = Geschlossene Schnittflächen füllen (Poché)
     .plan-label = Grundriss
     .cut-label = Schnitthöhe ab Bezugsebene
     .cut-at = Schnitt auf

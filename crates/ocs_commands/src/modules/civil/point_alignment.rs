@@ -1260,6 +1260,27 @@ impl RoadLine {
         self.0.raw_of(shown)
     }
 
+    /// The chainages where the station shown is a whole number of
+    /// `interval`s, rising: within each run between station equations, so a
+    /// station ahead of an equation starts its own count.
+    pub fn round_chainages(&self, interval: f64) -> Vec<f64> {
+        let mut out = Vec::new();
+        if !(interval.is_finite() && interval > 0.0) {
+            return out;
+        }
+        for (r0, r1, s0, dir) in self.0.regions() {
+            let s1 = s0 + dir * (r1 - r0);
+            let (lo, hi) = (s0.min(s1), s0.max(s1));
+            let mut k = (lo / interval - 1e-9).ceil();
+            while k * interval <= hi + 1e-9 {
+                out.push(r0 + (k * interval - s0) * dir);
+                k += 1.0;
+            }
+        }
+        out.sort_by(f64::total_cmp);
+        out
+    }
+
     /// The chainages where the alignment's pieces meet (the ends of its
     /// lines, arcs and spirals), its start and end among them.
     pub fn key_chainages(&self) -> Vec<f64> {

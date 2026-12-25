@@ -73,6 +73,7 @@ mod dgn_import;
 mod geometry_cleanup;
 mod quick_profile;
 mod quick_profile_bodies;
+mod quick_profile_steps;
 mod surface_explorer;
 #[cfg(test)]
 mod surface_explorer_tests;
@@ -82,6 +83,8 @@ mod quick_profile_tests;
 mod quick_profile_clouds_tests;
 #[cfg(test)]
 mod quick_profile_bodies_tests;
+#[cfg(test)]
+mod quick_profile_steps_tests;
 #[cfg(test)]
 mod geometry_cleanup_tests;
 mod ifc_plan;

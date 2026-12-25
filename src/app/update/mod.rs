@@ -1540,6 +1540,13 @@ impl OpenCADStudio {
                 return task;
             }
         }
+        // After a click in the Quick Profile pallet across an alignment, the
+        // arrows step along it.
+        if let Message::ArrowKeyPressed { direction, .. } = &msg {
+            if let Some(task) = self.quick_profile_arrow(*direction) {
+                return task;
+            }
+        }
         // With Dynamic Input on, Down opens the running command's options at
         // the cursor, the first one highlighted; arrows and Enter then drive
         // that menu.

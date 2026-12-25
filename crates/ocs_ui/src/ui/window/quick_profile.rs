@@ -25,6 +25,9 @@ use std::sync::Arc;
 #[path = "quick_profile_bodies.rs"]
 mod bodies;
 pub use bodies::{body_marks, body_status, BodiesDone, Bodies, BodyJob, BodyState, BODY_POINT};
+#[path = "quick_profile_steps.rs"]
+mod steps;
+pub use steps::{axis_word, read_station, shift, station_text, Steps};
 
 /// The pallet's icon (the surface profile tool's).
 pub const ICON: &[u8] = include_bytes!("../../../../../assets/icons/civil/surfaceprofile.svg");
@@ -60,6 +63,9 @@ pub struct Profile {
     pub clouds: Clouds,
     /// The IFC objects and 3D bodies the line cuts.
     pub bodies: Bodies,
+    /// The chainage being typed across an alignment; none shows where the
+    /// section stands.
+    pub typed: Option<String>,
 }
 
 /// The point clouds of one profile: shown or not, the slice's thickness, and
@@ -181,8 +187,8 @@ pub fn measure_text(profile: &Profile, m: &Measure) -> String {
         Some(BODY_POINT) => format!(" {}", crate::tr!("quick-profile", "body-point")),
         h => h.and_then(|h| profile.section.surfaces.iter().find(|x| x.handle.value() == h)).map(|x| format!(" {}", x.name)).unwrap_or_default(),
     };
-    let (ch, rl) = (crate::tr!("quick-profile", "chainage"), crate::tr!("quick-profile", "rl"));
-    let spot = |s: &Spot| format!("{ch} {:.3} {rl} {:.3}{}", s.chainage, s.elevation, name(s));
+    let (ch, rl, at) = (axis_word(&profile.section), crate::tr!("quick-profile", "rl"), shift(&profile.section));
+    let spot = |s: &Spot| format!("{ch} {:.3} {rl} {:.3}{}", s.chainage - at, s.elevation, name(s));
     let mut text = format!(
         "{} → {}  {} {:.3}  {} {:+.3}  {} {:.3}",
         spot(&m.from),
@@ -327,6 +333,8 @@ pub struct QuickProfilePalette {
     pub thickness: String,
     /// The IFC objects' tick last used: a new profile starts with it.
     pub bodies_on: bool,
+    /// The interval and widths across an alignment, last used.
+    pub steps: Steps,
 }
 
 /// Paper for printing, landscape.
@@ -357,7 +365,7 @@ pub enum PrintKind {
 
 impl Default for QuickProfilePalette {
     fn default() -> Self {
-        Self { show: false, profiles: Vec::new(), front: BTreeMap::new(), next_id: 1, list_open: false, settings_open: false, grade_style: GradeStyle::Percent, min_length: "1".into(), paper: Paper::A4, clouds_on: false, thickness: String::new(), bodies_on: false }
+        Self { show: false, profiles: Vec::new(), front: BTreeMap::new(), next_id: 1, list_open: false, settings_open: false, grade_style: GradeStyle::Percent, min_length: "1".into(), paper: Paper::A4, clouds_on: false, thickness: String::new(), bodies_on: false, steps: Steps::default() }
     }
 }
 
@@ -409,6 +417,7 @@ impl QuickProfilePalette {
             chart_size: None,
             clouds: Clouds { on: self.clouds_on, thickness: self.thickness.clone(), ..Clouds::default() },
             bodies: Bodies { on: self.bodies_on, ..Bodies::default() },
+            typed: None,
         });
         self.front.insert(tab, id);
         self.show = true;
@@ -492,7 +501,15 @@ impl QuickProfilePalette {
                 }
             }
             QuickProfileMsg::Close(id) => self.close(id),
-            QuickProfileMsg::Again | QuickProfileMsg::Keep => {}
+            QuickProfileMsg::Again | QuickProfileMsg::Keep | QuickProfileMsg::Step(_) | QuickProfileMsg::StationGo => {}
+            QuickProfileMsg::Interval(v) => self.steps.interval = v,
+            QuickProfileMsg::LeftWidth(v) => self.steps.left = v,
+            QuickProfileMsg::RightWidth(v) => self.steps.right = v,
+            QuickProfileMsg::StationTyped(v) => {
+                if let Some(p) = self.profile_mut(tab) {
+                    p.typed = Some(v);
+                }
+            }
             QuickProfileMsg::Clouds => {
                 if let Some(p) = self.profile_mut(tab) {
                     p.clouds.on = !p.clouds.on;
@@ -589,6 +606,18 @@ pub enum QuickProfileMsg {
     Bodies,
     /// Cut `job` of the bodies of profile `profile` has ended.
     BodiesCut { profile: u32, job: u64, cut: BodiesDone },
+    /// Across an alignment: the next step (`true`) or the one before.
+    Step(bool),
+    /// The chainage, as typed.
+    StationTyped(String),
+    /// Go to the chainage typed.
+    StationGo,
+    /// The interval between steps, as typed.
+    Interval(String),
+    /// The width to the left, as typed.
+    LeftWidth(String),
+    /// The width to the right, as typed.
+    RightWidth(String),
 }
 
 fn msg(m: QuickProfileMsg) -> Message {
@@ -618,7 +647,7 @@ pub fn view<'a>(palette: &'a QuickProfilePalette, tab: u64, width: f32, chrome: 
     let keep = kit::text_button(crate::tr!("quick-profile", "keep-section"), section.alignment.map(|_| msg(QuickProfileMsg::Keep)), false);
     let tools = row![
         again,
-        kit::tooltip(keep, crate::tr!("quick-profile", "keep-section-tip"), kit::TipPosition::Bottom),
+        kit::tooltip(keep, if section.across.is_some() { crate::tr!("quick-profile", "keep-across-tip") } else { crate::tr!("quick-profile", "keep-section-tip") }, kit::TipPosition::Bottom),
         Space::new().width(Fill),
         kit::text_button("A4", Some(msg(QuickProfileMsg::Paper(Paper::A4))), palette.paper == Paper::A4),
         kit::text_button("A3", Some(msg(QuickProfileMsg::Paper(Paper::A3))), palette.paper == Paper::A3),
@@ -670,6 +699,9 @@ pub fn view<'a>(palette: &'a QuickProfilePalette, tab: u64, width: f32, chrome: 
             ]
             .spacing(4),
         );
+        if section.across.is_some() {
+            settings = settings.push(column(steps::steps_settings(palette, field)).spacing(4));
+        }
     }
     for status in [cloud_status(profile), body_status(profile)].into_iter().flatten() {
         settings = settings.push(text(status).size(11));
@@ -736,7 +768,12 @@ pub fn view<'a>(palette: &'a QuickProfilePalette, tab: u64, width: f32, chrome: 
     if let Some(tabs) = tabs {
         body = body.push(tabs);
     }
-    let body = body.push(column![kit::band(tools), container(column![settings, surfaces].spacing(6)).padding([4, 8]), container(chart).height(Fill), container(readout).padding([2, 8]), container(measuring).padding([2, 8])]);
+    // Across an alignment the steps stay in sight, the settings closed or open.
+    let mut top = column![settings, surfaces].spacing(6);
+    if let Some(steps) = steps::steps_row(profile) {
+        top = column![steps, top].spacing(6);
+    }
+    let body = body.push(column![kit::band(tools), container(top).padding([4, 8]), container(chart).height(Fill), container(readout).padding([2, 8]), container(measuring).padding([2, 8])]);
     kit::palette(title_bar, body, width)
 }
 
@@ -754,7 +791,7 @@ pub fn readout(profile: &Profile) -> String {
     let Some(c) = profile.cursor else {
         return format!("{} {:.3}", crate::tr!("quick-profile", "length"), section.length);
     };
-    let mut parts = vec![format!("{} {c:.3}", crate::tr!("quick-profile", "chainage"))];
+    let mut parts = vec![format!("{} {:.3}", axis_word(section), c - shift(section))];
     for s in section.surfaces.iter().filter(|s| !profile.hidden.contains(&s.handle.value())) {
         if let Some(z) = elevation_at(&s.runs, c) {
             parts.push(format!("{} {z:.3}", s.name));
@@ -1138,8 +1175,10 @@ pub fn chart_marks(palette: &QuickProfilePalette, profile: &Profile, f: &Frame, 
     // Grid: chainages across, elevations up.
     let (c_lo, c_hi) = (f.chainage(f.left), f.chainage(right));
     let step = tick_step(c_hi - c_lo, ((right - f.left) / 80.0) as f64);
-    for (c, at) in ticks(c_lo.max(0.0), c_hi.min(section.length), step, 0) {
-        let x = f.point(c, f.z0).x;
+    // Across an alignment the ticks fall on round offsets.
+    let s0 = shift(section);
+    for (o, at) in ticks(c_lo.max(0.0) - s0, c_hi.min(section.length) - s0, step, 0) {
+        let x = f.point(o + s0, f.z0).x;
         marks.push(line(Point::new(x, top), Point::new(x, f.bottom), faint, 1.0));
         marks.push(label(at, Point::new(x, f.bottom + 10.0), ink, Align::Center));
     }
@@ -1307,7 +1346,7 @@ pub fn print_page(palette: &QuickProfilePalette, profile: &Profile, paper: Paper
     let black = [0.0, 0.0, 0.0, 1.0];
     let mut marks = vec![Mark::Text {
         at: [m, m + 6.0],
-        text: format!("{} {}    {date}    {} {}", crate::t!("Quick Profile"), profile.name, crate::tr!("quick-profile", "exaggeration"), profile.view.exaggeration()),
+        text: format!("{} {}{}    {date}    {} {}", crate::t!("Quick Profile"), profile.name, steps::page_where(&profile.section), crate::tr!("quick-profile", "exaggeration"), profile.view.exaggeration()),
         size: 12.0,
         color: black,
         align: Align::Left,
@@ -1507,6 +1546,7 @@ mod tests {
             ],
             crossings: Vec::new(),
             alignment: None,
+            across: None,
         }
     }
 

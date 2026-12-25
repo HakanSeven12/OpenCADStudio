@@ -28,6 +28,9 @@ pub mod linework;
 pub mod quick_profile;
 pub mod quick_profile_bodies;
 pub mod quick_profile_clouds;
+pub mod quick_profile_steps;
+#[cfg(test)]
+mod quick_profile_steps_tests;
 pub mod section_volumes;
 pub mod sections;
 pub mod water_drop;

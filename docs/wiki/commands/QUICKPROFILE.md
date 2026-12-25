@@ -1,11 +1,12 @@
 ---
-summary: Shows a temporary section through every surface, and the point clouds and IFC objects when asked, along two picked points or a picked line, in a pallet, without changing the drawing.
-related: CREATESURFACEPROFILE, CREATESURFACE, PROCESSLINEWORK, POINTCLOUDATTACH, XATTACH, SECTION
+summary: Shows a temporary section through every surface, and the point clouds and IFC objects when asked, along two picked points or a picked line, or across an alignment stepped along it, in a pallet, without changing the drawing.
+related: CREATESURFACEPROFILE, CREATESURFACE, PROCESSLINEWORK, POINTCLOUDATTACH, XATTACH, SECTION, CREATESAMPLELINES
 ---
 
 ## Usage
-1. `Select a line, polyline, feature line, survey figure or alignment or [Points]`: pick the object to cut along, or click on empty space (or type `P`) to give two points.
+1. `Select a line, polyline, feature line, survey figure or alignment or [Points/Across]`: pick the object to cut along, or click on empty space (or type `P`) to give two points, or type `A` for a cross section across an alignment.
 2. With two points, `Specify second point`.
+3. Across, `Select an alignment`: the section is square to it at the step nearest where it was picked (see **Across an alignment** below).
 
 The Quick Profile pallet opens (it can float or dock) with the section, chainage 0 at the start of the line. The line is drawn over the plan in yellow until the pallet is closed.
 
@@ -72,6 +73,21 @@ Click two points on the chart. The list under the chart gets a line with both ch
 - **Copy** puts the list on the clipboard; **Clear** empties it.
 - **Keep on chart** (ticked at first) keeps every measurement drawn on the chart as an arrow with its values.
 
+## Across an alignment
+**Across** (`A`) takes a cross section square to an alignment, and steps it along the alignment.
+
+- Under the top row, in sight with **Settings** open or closed: ◀ and ▶ for the step before and after, the chainage between them (type one and press Enter to go there) and the alignment's name.
+- With the pallet clicked last and no command running, the arrow keys step too: → and ↑ ahead, ← and ↓ back. While a box is being typed in, the arrows stay the box's.
+- The steps fall on round chainages of the **Interval**, as the alignment numbers them (station equations included), and on its start and end. Nothing happens past either end.
+- **Settings** has the **Interval** (10 m at first) and the **Left width** and **Right width** (10 m each). They are kept for the next cross section. A new width cuts the same chainage again.
+- The section is square to the alignment's own direction there, on straights, arcs and spirals alike. At a kink it is square to the line ahead, and the printed page says so.
+- The chart's axis is the offset: negative to the left, positive to the right, 0 on the alignment, seen looking up the chainages. The readout and the measurements give the offset.
+- Each step keeps the exaggeration, the ticked surfaces, the point clouds, the IFC objects and the thickness, and the chart's scale: only the middle follows the new section's levels, so the picture does not jump. What was measured belongs to the old section and goes.
+- The clouds and IFC objects are cut again for each step; a cut still under way stops, and a file already read is not read again.
+- The yellow line on the plan moves with each step. The page printed names the alignment and the chainage.
+- **Keep in drawing** is off for a cross section: it makes profiles along an alignment.
+- If the alignment is changed, the next step follows it; if it is erased, a step says so and the section stays.
+
 ## Printing
 **A4** / **A3** pick the paper (landscape); **PDF** writes a page of vectors, **JPG** a picture of it at 150 dpi. The page has the tab's name, the date and the exaggeration, the surfaces' colours and names, the point clouds with the slice thickness when they are ticked, the IFC objects with what was cut when they are ticked, the part of the chart shown on screen (in black on white, the points in their colours), and the measurements.
 
@@ -80,8 +96,8 @@ A section taken along an alignment can become part of the drawing. **Keep in dra
 
 - A surface with a hole gets a profile for each part. A profile that is already there is not made twice.
 - The view also shows the alignment's other profiles, as every profile view does. Its options can be set before Enter, as with [`CREATEPROFILEVIEW`](CREATEPROFILEVIEW-Command).
-- For two points or any other line the button is off: only an alignment can hold a profile.
+- For two points, any other line or a cross section across an alignment the button is off: only a section along an alignment can hold a profile.
 
 ## Notes
-- The surfaces are cut exactly: a point at every triangle edge crossed, and a break where a surface has a hole or ends.
+- The surfaces are cut exactly: a point at every triangle edge crossed, and a break where a surface has a hole or ends. A surface is made ready to cut once while it is unchanged, so stepping does not prepare it again.
 - Nothing is added to the drawing and there is nothing to undo.

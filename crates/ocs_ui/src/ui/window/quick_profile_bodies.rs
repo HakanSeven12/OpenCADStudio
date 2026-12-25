@@ -213,6 +213,7 @@ mod tests {
             surfaces: vec![SurfaceCut { handle: Handle::new(0x10), name: "Design".into(), runs: vec![vec![[0.0, 20.0], [80.0, 20.5]]] }],
             crossings: Vec::new(),
             alignment: None,
+            across: None,
         }
     }
 

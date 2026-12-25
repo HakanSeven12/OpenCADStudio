@@ -7604,6 +7604,11 @@ impl Scene {
             } else {
                 Arc::new(Vec::new())
             };
+        let scene_markers = if show_live_overlay && !inst.paper_sheet {
+            self.scene_markers()
+        } else {
+            Arc::default()
+        };
         let (interim_wire, command_preview) = self.shown_rubber_band();
         let mut preview_wires = if !show_live_overlay
             || (interim_wire.is_none()
@@ -7619,6 +7624,7 @@ impl Scene {
                 && self.previews.plugin_overlays.is_empty()
                 && indicator_wires.is_empty()
                 && viewport_area_wires.is_empty()
+                && scene_markers.is_empty()
                 && other_scale_wires.is_empty())
         {
             Arc::new(Vec::new())
@@ -7639,6 +7645,7 @@ impl Scene {
                     + self.previews.plugin_overlays.len()
                     + indicator_wires.len()
                     + viewport_area_wires.len()
+                    + scene_markers.len()
                     + other_scale_wires.len(),
             );
             if let Some(iw) = interim_wire {
@@ -7659,6 +7666,7 @@ impl Scene {
             v.extend(self.previews.plugin_overlays.iter().cloned());
             v.extend(indicator_wires);
             v.extend(viewport_area_wires.iter().cloned());
+            v.extend(scene_markers.iter().cloned());
             // A selected annotative object's other scale representations,
             // dimmed and drawn as they are (no halo).
             v.extend(other_scale_wires.iter().cloned());

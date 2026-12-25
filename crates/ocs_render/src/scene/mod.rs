@@ -3943,6 +3943,8 @@ pub struct DrawingMemos {
     /// PSLTSCALE is handled by a per-viewport GPU uniform, so only real
     /// annotative entities require a scale-specific resident set.
     annotation_affects_wires: std::cell::Cell<Option<(u64, bool)>>,
+    /// The nonprint markers of the model view, by geometry epoch.
+    scene_markers: RefCell<Option<(u64, Arc<Vec<WireModel>>)>>,
     /// Whether a block definition holds an annotative member, by block epoch.
     blocks_hold_annotative: RefCell<Option<(u64, Arc<HashSet<String>>)>>,
     /// Whether the annotation scale reaches any fill, by geometry epoch.
@@ -3974,6 +3976,7 @@ impl DrawingMemos {
             hatch_hosts: RefCell::new(HashMap::default()),
             display_plot_style_cache: RefCell::new(HashMap::default()),
             annotation_affects_wires: std::cell::Cell::new(None),
+            scene_markers: RefCell::new(None),
             blocks_hold_annotative: RefCell::new(None),
             fills_follow_scale: std::cell::Cell::new(None),
             solids_follow_scale: std::cell::Cell::new(None),

@@ -12,12 +12,37 @@
 // enough to settle objects in one plane, such as a line drawn on a hatch.
 @group(0) @binding(8) var<uniform> draw_order_share: vec4<f32>;
 
+// Seen straight from above in any style but the 2-D wireframe
+// (`draw_order_share.y` is 2), an object marked as the ground the drawing is
+// made on (`scene::backdrop`) goes to the far end of the depth range, in its
+// true depth among its like. So it hides no line, text or solid of the drawing,
+// whatever its height. Its order comes with `BACKDROP` added.
+const BACKDROP: f32 = 4.0;
+
+fn backdrop(order: f32) -> bool {
+    return order > 3.0;
+}
+
+fn beneath_the_drawing(clip: vec4<f32>) -> vec4<f32> {
+    if draw_order_share.y < 1.5 || clip.z < 0.0 || clip.z > clip.w {
+        return clip;
+    }
+    return vec4<f32>(clip.xy, clip.w - (clip.w - clip.z) / 16.0, clip.w);
+}
+
 fn apply_draw_order(clip: vec4<f32>, order: f32) -> vec4<f32> {
     // An instance hidden in place carries a depth no entity ever has: send it
     // outside the clip volume so it draws nothing until it is written back.
     if order > 1.0e30 {
         return vec4<f32>(2.0, 2.0, 2.0, 1.0);
     }
+    if backdrop(order) {
+        return beneath_the_drawing(in_draw_order(clip, order - BACKDROP));
+    }
+    return in_draw_order(clip, order);
+}
+
+fn in_draw_order(clip: vec4<f32>, order: f32) -> vec4<f32> {
     // The page of a layout (order below -1, see `Scene::paper_sheet_fill`) is
     // the canvas: inside the depth range it goes to the far end, behind
     // whatever the sheet holds at any Z. Paper space is seen straight down,
@@ -28,13 +53,13 @@ fn apply_draw_order(clip: vec4<f32>, order: f32) -> vec4<f32> {
         return vec4<f32>(clip.xy, clip.w * (1.0 - 1.0e-6), clip.w);
     }
     let kept = order * draw_order_share.x;
-    // The 2-D wireframe (`draw_order_share.y`) sets the depth by the order
+    // The 2-D wireframe (`draw_order_share.y` is 1) sets the depth by the order
     // alone: what is drawn later lies over what is drawn before it, whatever
     // their heights. Only inside the clip volume, so what the view clips
     // stays clipped. Orders run from 0 to 2 (`Scene::draw_depth_map`), and a
     // drawing read from a file spreads a block's members over all of it: the
     // whole range maps into the depth, or everything past 1 would tie.
-    if draw_order_share.y > 0.5 && clip.z >= 0.0 && clip.z <= clip.w {
+    if abs(draw_order_share.y - 1.0) < 0.5 && clip.z >= 0.0 && clip.z <= clip.w {
         return vec4<f32>(clip.xy, clip.w * (0.5 - 0.225 * clamp(kept, -2.0, 2.0)), clip.w);
     }
     let room = 0.5 * max(0.0, min(clip.z, clip.w - clip.z));

@@ -2316,7 +2316,7 @@ fn record_surface(document: &Document, group: Handle) -> Option<Handle> {
 /// Ring `ring` (each point with the bulge of the side it starts) with each
 /// straight side cut in even pieces, as many as `spacing` goes into it
 /// whole (measured: 25 in two, 20 in two, 50 in five), and each arc in
-/// pieces turning [`ARC_STEP`] at most (measured: 14 to a corner's arc of
+/// points one every 3.2 degrees at most (measured: 14 to a corner's arc of
 /// 47 to 49 degrees, 29 to one of 90), the elevation running evenly.
 // ponytail: a side of 1.5 spacings gives one piece; the application's
 // rounding past halves and its arc step's dependence on the radius are
@@ -2325,33 +2325,23 @@ fn pieces(ring: &[([f64; 3], f64)], spacing: f64) -> Vec<Vector3> {
     let mut out = Vec::new();
     for w in ring.windows(2) {
         let ((a, bulge), (b, _)) = (w[0], w[1]);
-        let (a, b) = (Vector3::new(a[0], a[1], a[2]), Vector3::new(b[0], b[1], b[2]));
-        let chord = (b.x - a.x).hypot(b.y - a.y);
-        if bulge.abs() > 1e-12 && chord > 1e-12 {
-            // The centre: on the chord's normal, to the left for a left turn.
-            let sweep = 4.0 * bulge.atan();
-            let (nx, ny) = (-(b.y - a.y) / chord, (b.x - a.x) / chord);
-            let off = chord / 2.0 / (sweep / 2.0).tan();
-            let (cx, cy) = ((a.x + b.x) / 2.0 + nx * off, (a.y + b.y) / 2.0 + ny * off);
-            let (r, a0) = ((a.x - cx).hypot(a.y - cy), (a.y - cy).atan2(a.x - cx));
-            let n = (sweep.abs() / ARC_STEP).ceil().max(1.0) as usize;
-            out.extend((0..n).map(|i| {
-                let t = i as f64 / n as f64;
-                let angle = a0 + sweep * t;
-                Vector3::new(cx + r * angle.cos(), cy + r * angle.sin(), a.z + (b.z - a.z) * t)
+        let (pa, pb) = (Vector3::new(a[0], a[1], a[2]), Vector3::new(b[0], b[1], b[2]));
+        if let Some(arc) = ocs_geom::geom2d::BulgeArc::from_bulge([a[0], a[1]], [b[0], b[1]], bulge) {
+            let steps = (arc.sweep.abs().to_degrees() / 3.2).ceil().max(1.0) as usize;
+            out.extend((0..steps).map(|k| {
+                let t = k as f64 / steps as f64;
+                let (sin, cos) = (arc.start_angle + arc.sweep * t).sin_cos();
+                Vector3::new(arc.center[0] + arc.radius * cos, arc.center[1] + arc.radius * sin, a[2] + (b[2] - a[2]) * t)
             }));
             continue;
         }
+        let chord = (pb.x - pa.x).hypot(pb.y - pa.y);
         let n = if spacing > 0.0 { (chord / spacing).floor().max(1.0) as usize } else { 1 };
-        out.extend((0..n).map(|i| a + (b - a) * (i as f64 / n as f64)));
+        out.extend((0..n).map(|i| pa + (pb - pa) * (i as f64 / n as f64)));
     }
     out.extend(ring.last().map(|(p, _)| Vector3::new(p[0], p[1], p[2])));
     out
 }
-
-/// The most an arc of a grading's face turns between two of the points it
-/// gives the group's surface (radians).
-const ARC_STEP: f64 = 3.2 * std::f64::consts::PI / 180.0;
 
 /// Builds the surface the group's record keeps (see [`record_surface`])
 /// again from all its gradings: each record by the faces it keeps, these
@@ -2585,5 +2575,24 @@ impl crate::scene::Scene {
             self.bump_geometry();
         }
         updated
+    }
+}
+
+#[cfg(test)]
+mod ring_tests {
+    use super::*;
+
+    /// A quarter turn to the left round the origin and one back to the
+    /// right: on the circle, rising evenly, both ends kept once.
+    #[test]
+    fn the_arcs_of_a_face_ring_are_points_along_them() {
+        let quarter = (std::f64::consts::FRAC_PI_2 / 4.0).tan();
+        for (from, to, bulge) in [([2.0, 0.0, 1.0], [0.0, 2.0, 3.0], quarter), ([0.0, 2.0, 1.0], [2.0, 0.0, 3.0], -quarter)] {
+            let points = pieces(&[(from, bulge), (to, 0.0), ([0.0, 0.0, 0.0], 0.0), (from, 0.0)], 0.0);
+            assert_eq!(points.len(), 29 + 3);
+            assert!(points[..=29].iter().all(|p| (p.x.hypot(p.y) - 2.0).abs() < 1e-9 && p.x > -1e-9 && p.y > -1e-9));
+            assert!(points[..=29].windows(2).all(|w| (w[1].z - w[0].z - 2.0 / 29.0).abs() < 1e-9));
+            assert_eq!([points[29].x, points[29].y, points[29].z], to);
+        }
     }
 }

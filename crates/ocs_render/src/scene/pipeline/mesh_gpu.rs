@@ -171,11 +171,18 @@ impl SilhouetteVertex {
     }
 }
 
+/// What the draw order of ground is raised by, for the shaders to know it
+/// (`BACKDROP` in draw_order.wgsl).
+pub(in crate::scene) fn backdrop_order(backdrop: bool) -> f32 {
+    if backdrop { 4.0 } else { 0.0 }
+}
+
 #[repr(C)]
 #[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct SilhouetteInstance {
     pub translation: [f32; 3],
-    pub translation_low: [f32; 3],
+    /// `w` as in [`MeshInstanceGpu::translation_low`].
+    pub translation_low: [f32; 4],
 }
 
 impl SilhouetteInstance {
@@ -189,7 +196,7 @@ impl SilhouetteInstance {
             wgpu::VertexAttribute {
                 offset: std::mem::offset_of!(SilhouetteInstance, translation_low) as u64,
                 shader_location: 5,
-                format: wgpu::VertexFormat::Float32x3,
+                format: wgpu::VertexFormat::Float32x4,
             },
         ];
         wgpu::VertexBufferLayout {
@@ -213,6 +220,13 @@ pub struct MeshInstanceGpu {
 }
 
 impl MeshInstanceGpu {
+    /// The instance of meshes drawn where they are.
+    fn in_place(backdrop: bool) -> Self {
+        let mut instance = Self::identity();
+        instance.translation_low[3] = backdrop_order(backdrop);
+        instance
+    }
+
     fn identity() -> Self {
         Self {
             model_row_0: [1.0, 0.0, 0.0, 0.0],
@@ -1825,7 +1839,9 @@ fn build_instanced_chunks(
     for part in parts {
         let transform = part.set.instance_transform?;
         let instance_start = instances.len() as u32;
-        instances.push(MeshInstanceGpu::from_transform(transform));
+        let mut instance = MeshInstanceGpu::from_transform(transform);
+        instance.translation_low[3] = backdrop_order(part.set.backdrop);
+        instances.push(instance);
         let own = [
             part.set.world_aabb[0],
             part.set.world_aabb[1],
@@ -2573,6 +2589,7 @@ pub fn build_mesh_batch_filtered(
     }
     direct_parts.sort_by_key(|part| {
         (
+            part.set.backdrop,
             material_key(part.material, part.color),
             mesh_spatial_key(part.set, spatial_bounds),
         )
@@ -2583,7 +2600,8 @@ pub fn build_mesh_batch_filtered(
     // chunk they land in is the one pushed next (every other push flushes
     // the accumulator first), so `chunks.len()` names it.
     let mut lod_pending: Vec<PendingLod> = Vec::new();
-    let mut active_key: Option<MaterialBatchKey> = None;
+    let mut active_key: Option<(bool, MaterialBatchKey)> = None;
+    let mut active_instance = [MeshInstanceGpu::identity()];
     let mut active_material: Option<&crate::scene::model::material_model::MeshMaterial> = None;
     let mut active_color = [1.0; 4];
     for part in ordered {
@@ -2592,7 +2610,7 @@ pub fn build_mesh_batch_filtered(
         let material = part.material;
         let part_color = part.color;
         let entity_handle = part.entity_handle;
-        let key = material_key(material, part_color);
+        let key = (set.backdrop, material_key(material, part_color));
         if active_key.is_some_and(|active| active != key)
             && (!verts.is_empty() || !edge_verts.is_empty())
         {
@@ -2606,7 +2624,7 @@ pub fn build_mesh_batch_filtered(
                 &wire_indices,
                 &edge_verts,
                 &highlight_ranges,
-                &[],
+                &active_instance,
                 &chunk_handles,
                 None,
                 active_material,
@@ -2623,6 +2641,7 @@ pub fn build_mesh_batch_filtered(
             chunk_handles.clear();
         }
         active_key = Some(key);
+        active_instance = [MeshInstanceGpu::in_place(set.backdrop)];
         active_material = material;
         active_color = part_color;
         if let Some(handle) = entity_handle {
@@ -2721,7 +2740,7 @@ pub fn build_mesh_batch_filtered(
                         &wire_indices,
                         &edge_verts,
                         &highlight_ranges,
-                        &[],
+                        &active_instance,
                         &chunk_handles,
                         None,
                         active_material,
@@ -2768,7 +2787,7 @@ pub fn build_mesh_batch_filtered(
                         &wire_indices,
                         &edge_verts,
                         &highlight_ranges,
-                        &[],
+                        &active_instance,
                         &chunk_handles,
                         None,
                         active_material,
@@ -2805,7 +2824,7 @@ pub fn build_mesh_batch_filtered(
                     &wire_indices,
                     &edge_verts,
                     &highlight_ranges,
-                    &[],
+                    &active_instance,
                     &chunk_handles,
                     None,
                     active_material,
@@ -2888,7 +2907,7 @@ pub fn build_mesh_batch_filtered(
                         &swi,
                         &[],
                         &sub_ranges,
-                        &[],
+                        &active_instance,
                         &sub_handles,
                         None,
                         active_material,
@@ -2908,7 +2927,7 @@ pub fn build_mesh_batch_filtered(
                         &swi,
                         &[],
                         &sub_ranges,
-                        &[],
+                        &active_instance,
                         &sub_handles,
                         None,
                         active_material,
@@ -2939,7 +2958,7 @@ pub fn build_mesh_batch_filtered(
                 &wire_indices,
                 &edge_verts,
                 &highlight_ranges,
-                &[],
+                &active_instance,
                 &chunk_handles,
                 None,
                 active_material,
@@ -3023,7 +3042,7 @@ pub fn build_mesh_batch_filtered(
             &wire_indices,
             &edge_verts,
             &highlight_ranges,
-            &[],
+            &active_instance,
             &chunk_handles,
             None,
             active_material,

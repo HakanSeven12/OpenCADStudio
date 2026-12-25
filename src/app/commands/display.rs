@@ -5047,6 +5047,7 @@ mod tests {
             lods: Default::default(),
             triangle_bvhs: Default::default(),
             effective_layer: None,
+            backdrop: false,
             material: None,
             face_materials: Default::default(),
             visual_style: None,

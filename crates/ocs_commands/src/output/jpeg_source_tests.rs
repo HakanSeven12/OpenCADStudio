@@ -64,6 +64,7 @@ fn placed(name: &str, file: &[u8]) -> PlotImage {
             corners,
             corners_low: [[0.0; 3]; 4],
             draw_depth: 0.4,
+            backdrop: false,
             verts: vec![
                 vertex(0, [0.0, 1.0]),
                 vertex(1, [1.0, 1.0]),

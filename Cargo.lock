@@ -5311,6 +5311,7 @@ dependencies = [
  "libloading 0.9.1",
  "log",
  "objc2-app-kit 0.2.2",
+ "objc2-foundation 0.2.2",
  "ocs_base",
  "ocs_commands",
  "ocs_geom",
@@ -5387,7 +5388,7 @@ dependencies = [
 [[package]]
 name = "opencaddocument"
 version = "0.1.0"
-source = "git+https://github.com/HakanSeven12/opencaddocument.git?rev=8387e22c8281db38b6aa3300d3bcc0a98d0223b7#8387e22c8281db38b6aa3300d3bcc0a98d0223b7"
+source = "git+https://github.com/HakanSeven12/opencaddocument.git?rev=b1e04cb3c4b591a1e11dde53eb2419356344af2e#b1e04cb3c4b591a1e11dde53eb2419356344af2e"
 dependencies = [
  "acadrust",
  "ifccad",

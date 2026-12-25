@@ -889,9 +889,8 @@ impl OpenCADStudio {
                     .into(),
             );
         }
-        if layers.len() == 1 {
-            return layers.pop().expect("the base layer");
-        }
+        // Also a stack without any dialog, so one that opens or closes leaves
+        // the scroll positions of the window under it alone.
         iced::widget::Stack::with_children(layers)
             .width(Fill)
             .height(Fill)
@@ -3804,6 +3803,34 @@ pub(in crate::app) mod tests {
             app.command_line.history_plain_text().contains("missing.ctb"),
             "the command line says which table was missing"
         );
+    }
+
+    /// A dialog that opens or closes keeps the widgets under it in their
+    /// place in the tree, so no list jumps back to its top.
+    #[test]
+    fn a_dialog_leaves_the_window_under_it_as_it_was() {
+        fn under(app: &OpenCADStudio) -> Vec<iced::advanced::widget::tree::Tag> {
+            let mut root = iced::advanced::widget::Tree::empty();
+            root.diff(&mut app.view_main());
+            let mut tree = &root;
+            let mut tags = Vec::new();
+            loop {
+                tags.push(tree.tag);
+                match tree.children.first() {
+                    Some(first) => tree = first,
+                    None => return tags,
+                }
+            }
+        }
+        let mut app = OpenCADStudio::new_for_test();
+        app.active_modal = None;
+        let alone = under(&app);
+        assert!(alone.len() > 5, "{} widgets under each other", alone.len());
+        app.active_modal = Some(ModalKind::About);
+        assert_eq!(under(&app), alone, "a dialog over the whole window");
+        app.active_modal = None;
+        let _ = app.update_root(Message::Plot(PlotMsg::DialogOpen));
+        assert_eq!(under(&app), alone, "a dialog beside the drawing");
     }
 
     #[test]

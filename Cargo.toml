@@ -937,4 +937,4 @@ rfd_android = { path = "crates/rfd_android" }
 # (hakanaktt/acadrust codex/civil-site-unread-element); drop once the
 # document pin includes it.
 [patch."https://github.com/hakanaktt/acadrust.git"]
-acadrust = { git = "https://github.com/ramox81/cadcodec.git", rev = "ed64c47dc5ee03ea1a5e2ab70a317fff49fd8b44" }
+acadrust = { git = "https://github.com/ramox81/cadcodec.git", rev = "3735bb80173fea897c12d1a6ae9a36bc9dbb7ff3" }

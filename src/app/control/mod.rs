@@ -9297,6 +9297,20 @@ mod tests {
         use super::*;
         use super::request;
 
+        /// OSMODE is the running object snaps, in both directions.
+        #[test]
+        fn osmode_is_what_the_status_bar_shows() {
+            let mut app = OpenCADStudio::new_for_test();
+            assert_eq!(request(&mut app, json!({"op":"new"}))["status"], "completed");
+            app.snapper.enabled = [crate::snap::SnapType::Midpoint].into_iter().collect();
+            app.snapper.snap_enabled = true;
+            let r = request(&mut app, json!({"op":"sysvar","get":["osmode"]}));
+            assert_eq!(r["result"]["values"]["osmode"], 2, "{r}");
+            let r = request(&mut app, json!({"op":"sysvar","set":{"osmode":3}}));
+            assert_eq!(r["ok"], true, "{r}");
+            assert_eq!(app.snapper.enabled.len(), 2, "end and middle points");
+        }
+
         #[test]
         fn tutorial_sysvars_are_readable_through_the_bridge() {
             let mut app = OpenCADStudio::new_for_test();

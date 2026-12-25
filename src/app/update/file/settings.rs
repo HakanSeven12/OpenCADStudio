@@ -555,10 +555,40 @@ impl OpenCADStudio {
         // user's app-level set instead of wiping it. Only a legacy R13/R14 or
         // DXF file that really carries a nonzero mask overrides.
         if osmode != 0 {
-            let (modes, snap_enabled) = crate::app::settings::snaps_from_osmode(osmode);
-            self.snapper.enabled = modes.into_iter().collect();
-            self.snapper.snap_enabled = snap_enabled;
+            self.adopt_osmode(osmode);
         }
+    }
+
+    /// Make `osmode` the running object snaps.
+    pub(in crate::app) fn adopt_osmode(&mut self, osmode: i32) {
+        let (modes, snap_enabled) = crate::app::settings::snaps_from_osmode(osmode);
+        self.snapper.enabled = modes.into_iter().collect();
+        self.snapper.snap_enabled = snap_enabled;
+    }
+
+    /// The running object snaps as OSMODE writes them. The drawing's header
+    /// only follows them when [`Self::stamp_drafting_aids`] runs.
+    fn running_osmode(&self) -> i32 {
+        crate::app::settings::osmode_from_snaps(self.snapper.enabled.iter(), self.snapper.snap_enabled)
+    }
+
+    /// OSMODE or ORTHOMODE as the status bar shows it.
+    pub(in crate::app) fn live_drafting_aid(&self, name: &str) -> Option<i32> {
+        match name.to_ascii_uppercase().as_str() {
+            "OSMODE" => Some(self.running_osmode()),
+            "ORTHOMODE" => Some(self.drafting_settings.ortho_mode.into()),
+            _ => None,
+        }
+    }
+
+    /// Write Ortho and the running object snaps, which the keys and the status
+    /// bar change, into tab `i`'s header: before a save, and before anything
+    /// reads them there.
+    pub(in crate::app) fn stamp_drafting_aids(&mut self, i: usize) {
+        let osmode = self.running_osmode();
+        let header = &mut self.tabs[i].scene.session.document.header;
+        header.ortho_mode = self.drafting_settings.ortho_mode;
+        header.object_snap_mode = osmode;
     }
 
     /// Stamp the live per-drawing sysvars (Ortho, running OSNAP) onto tab `i`'s
@@ -568,13 +598,7 @@ impl OpenCADStudio {
         if self.tabs[i].is_start {
             return;
         }
-        let osmode = crate::app::settings::osmode_from_snaps(
-            self.snapper.enabled.iter(),
-            self.snapper.snap_enabled,
-        );
-        let h = &mut self.tabs[i].scene.session.document.header;
-        h.ortho_mode = self.drafting_settings.ortho_mode;
-        h.object_snap_mode = osmode;
+        self.stamp_drafting_aids(i);
         // The header's dimension variables are the current style with its
         // overrides, so the overrides stay with the drawing.
         let scene = &mut self.tabs[i].scene;

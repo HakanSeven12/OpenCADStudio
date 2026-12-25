@@ -172,6 +172,14 @@ fn geo_daisy(center: [f64; 3], north: [f64; 2], r: f64) -> Vec<[f64; 3]> {
     out
 }
 
+/// GEOMARKERVISIBILITY, kept with the drawing: 0 hides the marker of the
+/// geographic location. A drawing without it shows the marker.
+pub fn shows_geographic_marker(document: &document::Document) -> bool {
+    document
+        .drawing_variable("GEOMARKERVISIBILITY")
+        .is_none_or(|value| value.trim() != "0")
+}
+
 impl Scene {
     /// The nonprint markers the model view draws, by geometry epoch. None on
     /// a layout or in the block editor.
@@ -190,7 +198,8 @@ impl Scene {
     fn build_scene_markers(&self) -> Vec<WireModel> {
         let mut wires = Vec::new();
         // Geographic-location daisy (one per GEODATA object; normally one).
-        for obj in self.session.document.objects.values() {
+        let shows_marker = shows_geographic_marker(&self.session.document);
+        for obj in self.session.document.objects.values().filter(|_| shows_marker) {
             if let ObjectType::GeoData(g) = obj {
                 let c = [g.design_point.x, g.design_point.y, g.design_point.z];
                 let north = [g.north_direction.x, g.north_direction.y];

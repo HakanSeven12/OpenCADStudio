@@ -184,7 +184,7 @@ mod paper;
 pub mod preview;
 mod project;
 pub mod reference_only;
-mod scene_markers;
+pub mod scene_markers;
 mod selection;
 mod viewport_areas;
 mod viewport_color;

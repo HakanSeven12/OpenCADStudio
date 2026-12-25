@@ -1755,6 +1755,34 @@ mod tests {
     }
 
     #[test]
+    fn a_hairpin_joined_to_a_long_spline_keeps_its_depth() {
+        let long = NurbsCurve3::interpolate_fit(
+            &[[0.0, 0.0, 0.0], [2_500.0, 900.0, 0.0], [5_000.0, 0.0, 0.0]],
+            None,
+            None,
+            Parameterization::Chord,
+        )
+        .unwrap();
+        // Ends ten apart, 300 deep.
+        let hairpin = NurbsCurve3::new_strict(
+            3,
+            vec![
+                [5_000.0, 0.0, 0.0],
+                [5_000.0, -400.0, 0.0],
+                [5_010.0, -400.0, 0.0],
+                [5_010.0, 0.0, 0.0],
+            ],
+            vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0],
+            vec![1.0; 4],
+        )
+        .unwrap();
+        let joined = crate::space::source_join::join_nurbs_curves(&long, &hairpin, 1e-4).unwrap();
+        let points = joined.tessellate_angle(crate::tessellation::DEFAULT_ANGLE);
+        let lowest = points.iter().map(|point| point[1]).fold(0.0, f64::min);
+        assert!((lowest + 300.0).abs() < 1.0, "{lowest}");
+    }
+
+    #[test]
     fn rational_degree_elevation_preserves_every_sample() {
         let curve = NurbsCurve3::new_strict(
             2,

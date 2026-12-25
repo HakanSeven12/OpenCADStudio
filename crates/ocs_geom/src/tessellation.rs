@@ -15,12 +15,12 @@ pub const FINE_ANGLE: f64 = PI / 36.0;
 ///
 /// Only a span under a thousandth of the widest one can be, and only when the
 /// chord stands for it: the curve stays within `deviation` of it, or runs
-/// farther off it than it is long. The second is the closing span some
-/// exporters append, with far-off control points, which would otherwise draw
-/// a long spike that the curve's sampling by parameter never shows (#3221).
-/// Any other narrow span is a piece of the drawing. A joined spline keeps the
-/// parameters of its parts, so a corner one wide can follow a long part
-/// thousands wide.
+/// farther off it than it is long and comes back along the same line. The
+/// second is the closing span some exporters append, with far-off control
+/// points, which would otherwise draw a long spike that the curve's sampling
+/// by parameter never shows (#3221). Any other narrow span is a piece of the
+/// drawing. A joined spline keeps the parameters of its parts, so a corner or
+/// a hairpin one wide can follow a long part thousands wide.
 pub fn crossed_by_chord<const N: usize>(
     point_at: impl Fn(f64) -> [f64; N],
     from: f64,
@@ -36,7 +36,37 @@ pub fn crossed_by_chord<const N: usize>(
         .map(|axis| (end[axis] - start[axis]).powi(2))
         .sum::<f64>()
         .sqrt();
-    !leaves_chord(&point_at, from, to, deviation) || leaves_chord(&point_at, from, to, length)
+    !leaves_chord(&point_at, from, to, deviation)
+        || (leaves_chord(&point_at, from, to, length) && keeps_to_a_line(&point_at, from, to))
+}
+
+/// How far a curve may leave a straight line and still keep to it, as a share
+/// of how far it runs along it. The closing spans of #3221 leave theirs by a
+/// 45000th; the legs of a hairpin lie apart.
+const LINE_WIDTH: f64 = 1e-3;
+
+/// Whether the curve between `from` and `to` runs along a single line, however
+/// often it turns back on it.
+fn keeps_to_a_line<const N: usize>(point_at: impl Fn(f64) -> [f64; N], from: f64, to: f64) -> bool {
+    let start = point_at(from);
+    // A cubic meets a line three times at most, unless it follows it.
+    let offsets: [[f64; N]; 8] = std::array::from_fn(|step| {
+        let point = point_at(from + (to - from) * (step + 1) as f64 / 8.0);
+        std::array::from_fn(|axis| point[axis] - start[axis])
+    });
+    let dot = |a: &[f64; N], b: &[f64; N]| (0..N).map(|axis| a[axis] * b[axis]).sum::<f64>();
+    let farthest = offsets.into_iter().fold([0.0; N], |far, next| {
+        if dot(&next, &next) > dot(&far, &far) {
+            next
+        } else {
+            far
+        }
+    });
+    let reach = dot(&farthest, &farthest);
+    offsets.iter().all(|offset| {
+        let along = dot(offset, &farthest);
+        dot(offset, offset) * reach - along * along <= (LINE_WIDTH * reach).powi(2)
+    })
 }
 
 /// The parameter width of the widest span between `boundaries`.

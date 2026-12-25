@@ -493,6 +493,7 @@ mod tests {
     use super::*;
     use crate::geom2d::polyline::{Polyline, PolylineVertex};
     use crate::geom2d::{Arc, Circle, Ellipse, EllipseArc, Line, NurbsCurve};
+    use crate::space::spline::Parameterization;
     use std::f64::consts::{FRAC_PI_2, PI};
 
     fn circle(centre: [f64; 2], radius: f64) -> Curve {
@@ -511,6 +512,94 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// The pieces of `curve` between `points`, and their polygon, added up.
+    fn measured_in_pieces(curve: &Curve, points: &[[f64; 2]]) -> (f64, f64) {
+        let mut total = (0.0, signed_area(points));
+        for (index, &start) in points.iter().enumerate() {
+            let (length, area) = curve.piece_measure(start, points[(index + 1) % points.len()]);
+            total = (total.0 + length, total.1 + area);
+        }
+        total
+    }
+
+    fn assert_pieces(curve: &Curve, at: &[f64], expected: (f64, f64)) {
+        let mut points: Vec<_> = at.iter().map(|t| curve.point_at(*t)).collect();
+        for turn in [1.0, -1.0] {
+            let (length, area) = measured_in_pieces(curve, &points);
+            assert!(
+                (length - expected.0).abs() < 1e-7 * expected.0,
+                "{curve:?}: {length}"
+            );
+            assert!(
+                (area - turn * expected.1).abs() < 1e-7 * expected.1,
+                "{curve:?}: {area}"
+            );
+            points.reverse();
+        }
+    }
+
+    #[test]
+    fn the_pieces_of_a_closed_curve_add_up_to_all_of_it_from_any_start() {
+        let round = Curve::Circle(Circle {
+            centre: [500_000.0, 4_500_000.0],
+            radius: 25.0,
+        });
+        let expected = (50.0 * PI, 625.0 * PI);
+        assert_pieces(&round, &[0.0, 0.3, 0.6, 0.8], expected);
+        // One piece runs over the point where the parameter starts again.
+        assert_pieces(&round, &[0.1, 0.45, 0.8], expected);
+
+        let ellipse = Curve::Ellipse(EllipseArc {
+            ellipse: Ellipse {
+                centre: [3.0, -2.0],
+                major_radius: 10.0,
+                minor_radius: 5.0,
+                major_axis: [0.6, 0.8],
+            },
+            start_parameter: 1.0,
+            end_parameter: 1.0 + TAU,
+        });
+        assert_pieces(&ellipse, &[0.1, 0.4, 0.75], (48.442_241_1, 50.0 * PI));
+
+        let corners = [[0.0, 0.0], [10.0, 0.0], [10.0, 6.0], [0.0, 6.0]];
+        let closed = NurbsCurve::interpolate_periodic(&corners, Parameterization::Chord)
+            .expect("a closed spline");
+        let closed = Curve::Nurbs(closed);
+        let whole = (closed.length(), closed.enclosed_area());
+        assert!(closed.is_closed() && whole.1 > 60.0, "{whole:?}");
+        assert_pieces(&closed, &[0.1, 0.3, 0.55, 0.85], whole);
+    }
+
+    #[test]
+    fn a_piece_that_ends_where_the_curve_crosses_itself_takes_the_near_branch() {
+        let controls = vec![[0.0, 0.0], [30.0, 20.0], [-20.0, 20.0], [10.0, 0.0]];
+        let knots = vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
+        let curve = Curve::Nurbs(NurbsCurve::new(3, controls, knots, None).unwrap());
+        // It passes (5, 3.75) at both ends of its loop.
+        let from = (2.0 - 3f64.sqrt()) / 4.0;
+        let at = |part: f64| curve.point_at(from + (1.0 - 2.0 * from) * part);
+        let loop_points: Vec<_> = (0..12).map(|k| at(f64::from(k) / 12.0)).collect();
+        for turn in [loop_points.clone(), loop_points.into_iter().rev().collect()] {
+            let (length, area) = measured_in_pieces(&curve, &turn);
+            assert!((length - 32.4543).abs() < 1e-4, "{length}");
+            assert!((area.abs() - 77.9423).abs() < 1e-4, "{area}");
+        }
+    }
+
+    #[test]
+    fn a_piece_of_an_arc_stays_on_the_arc() {
+        let arc = Curve::Arc(Arc {
+            centre: [0.0, 0.0],
+            radius: 2.0,
+            start_angle: 0.0,
+            end_angle: PI,
+        });
+        let (length, area) = arc.piece_measure(arc.point_at(0.25), arc.point_at(0.75));
+        assert!((length - PI).abs() < 1e-12, "{length}");
+        assert!((area - (PI - 2.0)).abs() < 1e-10, "{area}");
+        assert_eq!(arc.piece_measure([2.0, 0.0], [2.0, 0.0]), (0.0, 0.0));
     }
 
     #[test]

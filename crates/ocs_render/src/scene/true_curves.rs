@@ -338,3 +338,49 @@ fn drawn_segment_along(
     }
     best
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use document::entities::{Circle, Insert};
+
+    fn reference(block: &str, x: f64) -> EntityType {
+        EntityType::Insert(Insert::new(block, Vector3::new(x, 0.0, 0.0)))
+    }
+
+    fn circle() -> EntityType {
+        EntityType::Circle(Circle::from_coords(0.0, 0.0, 0.0, 1.0))
+    }
+
+    fn curves_of(scene: &mut crate::scene::Scene, entity: EntityType) -> usize {
+        let handle = scene.add_entity(entity);
+        let document = &scene.session.document;
+        let mut blocks = BlockCurves::default();
+        blocks.read(document, document.get_entity(handle).unwrap());
+        blocks.on_plane(handle, WorkingPlane::default()).len()
+    }
+
+    #[test]
+    fn a_block_that_contains_itself_is_read_once() {
+        let mut scene = crate::scene::Scene::new();
+        scene.define_block_raw("INNER", Vector3::ZERO, vec![circle()]);
+        let members = vec![circle(), reference("LOOP", 1.0), reference("INNER", 5.0)];
+        scene.define_block_raw("LOOP", Vector3::ZERO, members);
+        assert_eq!(curves_of(&mut scene, reference("LOOP", 0.0)), 2);
+    }
+
+    #[test]
+    fn an_array_with_too_many_curves_is_left_to_its_drawn_segments() {
+        let mut scene = crate::scene::Scene::new();
+        scene.define_block_raw("MANY", Vector3::ZERO, vec![circle(); 11]);
+        for (columns, expected) in [(100, 1_100), (10_000, 0)] {
+            let EntityType::Insert(mut insert) = reference("MANY", 0.0) else {
+                unreachable!()
+            };
+            insert.column_count = columns;
+            insert.column_spacing = 5.0;
+            let found = curves_of(&mut scene, EntityType::Insert(insert));
+            assert_eq!(found, expected, "{columns} columns");
+        }
+    }
+}

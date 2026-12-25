@@ -805,6 +805,14 @@ pub(crate) fn area(ring: &[Vector3]) -> f64 {
 /// strings and the batter lines as breaklines, the area of each string
 /// shown and the rest hidden.
 pub fn surface_definitions(tie: &Tie) -> Vec<c3d::TinDefinition> {
+    surface_definitions_with(tie, Vec::new())
+}
+
+/// [`surface_definitions`] with more graded faces, each given as the rings
+/// of one grading: each ring a breakline, the rings' area shown with the
+/// tie's (a ring inside another one of the same grading its inside, as a
+/// closed grading's footprint inside its daylight).
+pub fn surface_definitions_with(tie: &Tie, faces: Vec<Vec<Vec<Vector3>>>) -> Vec<c3d::TinDefinition> {
     let lines = |polylines: Vec<Vec<Vector3>>| c3d::TinLines {
         objects: 0,
         polylines,
@@ -842,6 +850,15 @@ pub fn surface_definitions(tie: &Tie) -> Vec<c3d::TinDefinition> {
             areas.push((ring, None));
         }
     }
+    for mut rings in faces {
+        breaklines.extend(rings.iter().cloned());
+        rings.sort_by(|a, b| area(b).abs().total_cmp(&area(a).abs()));
+        while !rings.is_empty() {
+            let outer = rings.remove(0);
+            let hole = rings.iter().position(|r| r.iter().all(|p| inside_ring(&outer, *p))).map(|k| rings.remove(k));
+            areas.push((outer, hole));
+        }
+    }
     breaklines.retain(|l| l.len() >= 2);
     if breaklines.is_empty() {
         return Vec::new();
@@ -867,6 +884,21 @@ pub fn surface_definitions(tie: &Tie) -> Vec<c3d::TinDefinition> {
         out.push(boundary(c3d::TinBoundaryType::Show, shown, "Tie area"));
     }
     out
+}
+
+/// Whether `p` is inside `ring` (crossings counted; on its outline counts).
+fn inside_ring(ring: &[Vector3], p: Vector3) -> bool {
+    let mut inside = false;
+    for (i, a) in ring.iter().enumerate() {
+        let b = ring[(i + 1) % ring.len()];
+        if (a.x - p.x).hypot(a.y - p.y) < 1e-9 {
+            return true;
+        }
+        if (a.y > p.y) != (b.y > p.y) && p.x < a.x + (p.y - a.y) * (b.x - a.x) / (b.y - a.y) {
+            inside = !inside;
+        }
+    }
+    inside
 }
 
 /// A ring's area as one outline: `outer` round, on to the point of

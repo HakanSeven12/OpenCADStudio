@@ -2220,7 +2220,7 @@ fn group_definitions(document: &Document, group: Handle) -> Vec<c3d::TinDefiniti
 
 /// [`group_definitions`] with the gradings `records` describe (the
 /// group's gradings the drawing keeps as its own records).
-fn definitions_with(document: &Document, group: Handle, records: &[Link], faces: Vec<Vec<Vector3>>, taken: &[Handle]) -> Vec<c3d::TinDefinition> {
+fn definitions_with(document: &Document, group: Handle, records: &[Link], faces: Vec<Vec<Vec<Vector3>>>, taken: &[Handle]) -> Vec<c3d::TinDefinition> {
     let mut graded = tie::Tie::default();
     let mut infills = Vec::new();
     for link in records {
@@ -2242,7 +2242,10 @@ fn definitions_with(document: &Document, group: Handle, records: &[Link], faces:
             infills.push(ring);
         }
     }
-    let mut out = tie::surface_definitions(&graded);
+    // The faces the records keep go in with the tie's areas: the first
+    // bounds the surface, the rest show in one boundary (a surface holds
+    // 31 definitions at most).
+    let mut out = tie::surface_definitions_with(&graded, faces);
     let lines = |polylines: Vec<Vec<Vector3>>| c3d::TinLines {
         objects: 0,
         polylines,
@@ -2257,18 +2260,6 @@ fn definitions_with(document: &Document, group: Handle, records: &[Link], faces:
         texts: vec![name.into()],
         sources: Vec::new(),
     };
-    // The faces of records these tools cannot work out go in as infills
-    // do, all of them in one breakline and one area (a surface holds 31
-    // definitions at most).
-    if !faces.is_empty() {
-        out.push(definition(c3d::TinOperation::Breaklines(c3d::TinBreaklineType::Standard, lines(faces.clone())), "Graded faces"));
-        let boundary_type = if out.iter().any(|d| matches!(d.operation, c3d::TinOperation::Boundary { .. })) {
-            c3d::TinBoundaryType::Show
-        } else {
-            c3d::TinBoundaryType::Outer
-        };
-        out.push(definition(c3d::TinOperation::Boundary { boundary_type, non_destructive: false, lines: lines(faces) }, "Graded faces area"));
-    }
     for ring in infills {
         out.push(definition(
             c3d::TinOperation::Breaklines(c3d::TinBreaklineType::Standard, lines(vec![ring.clone()])),
@@ -2358,7 +2349,7 @@ fn rebuild_record_surface(document: &mut Document, group: Handle) -> Result<Opti
         // where the record gives none.
         taken.push(h);
         if let Some(rings) = c3d::create::grading_face_rings(document, h) {
-            faces.extend(rings.into_iter().filter(|r| r.len() > 3).map(|r| pieces(&r, spacing)));
+            faces.push(rings.into_iter().filter(|r| r.len() > 3).map(|r| pieces(&r, spacing)).collect::<Vec<_>>());
             continue;
         }
         match made_link(document, h).map(|r| r.1).filter(|l| work_out(document, l).is_ok()) {

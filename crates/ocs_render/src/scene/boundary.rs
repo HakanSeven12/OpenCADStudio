@@ -1184,11 +1184,21 @@ fn edge_curve(
             })
             .collect(),
     };
+    let middle = [
+        (edge.start[0] + edge.end[0]) * 0.5,
+        (edge.start[1] + edge.end[1]) * 0.5,
+    ];
     candidates
         .into_iter()
         .min_by(|left, right| {
-            let error =
-                |curve: &Curve| distance_to(curve, edge.start) + distance_to(curve, edge.end);
+            // The flat side of a half disc has both ends on the arc too: only
+            // its middle tells the two apart.
+            let error = |curve: &Curve| {
+                [edge.start, middle, edge.end]
+                    .into_iter()
+                    .map(|point| distance_to(curve, point))
+                    .sum::<f64>()
+            };
             error(left).total_cmp(&error(right))
         })
         .cloned()

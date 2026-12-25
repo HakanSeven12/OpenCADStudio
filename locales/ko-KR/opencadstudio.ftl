@@ -8675,6 +8675,7 @@ ifc2plan =
     .lines-info = IFC 연결 없이 각 선을 개별 편집합니다.
     .block-info = IFC 연결 없이 로컬 블록 하나로 삽입합니다.
     .xref-info = IFC 연결을 유지합니다. XRELOAD로 평면도를 업데이트합니다.
+    .hatch-cut = 닫힌 절단면 채우기 (포셰)
     .plan-label = 평면도
     .cut-label = 기준 레벨에서의 절단 높이
     .cut-at = 절단 위치

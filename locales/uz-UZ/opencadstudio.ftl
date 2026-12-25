@@ -8677,6 +8677,7 @@ ifc2plan =
     .lines-info = Chiziqlarni IFC bilan bog‘lamasdan alohida tahrirlang.
     .block-info = IFC bilan bog‘lanmagan bitta mahalliy blok.
     .xref-info = IFC bilan bog‘lanishni saqlang. Rejani XRELOAD orqali yangilang.
+    .hatch-cut = Yopiq kesimlarni toʻldirish (poché)
     .plan-label = Qavat rejasi
     .cut-label = Tayanch sathiga nisbatan kesim balandligi
     .cut-at = Kesim sathi

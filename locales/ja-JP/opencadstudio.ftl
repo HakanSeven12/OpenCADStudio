@@ -8661,6 +8661,7 @@ ifc2plan =
     .lines-info = 各線分を個別に編集できます。IFC とのリンクはありません。
     .block-info = IFC とリンクしない単一のローカルブロックとして挿入します。
     .xref-info = IFC とのリンクを保持します。XRELOAD で平面図を更新できます。
+    .hatch-cut = 閉じた切断面を塗りつぶす (ポシェ)
     .plan-label = 平面図
     .cut-label = 基準レベルからの切断高さ
     .cut-at = 切断位置

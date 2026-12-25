@@ -8683,6 +8683,7 @@ ifc2plan =
     .lines-info = Chỉnh sửa từng đường riêng lẻ, không liên kết IFC.
     .block-info = Một khối cục bộ không liên kết IFC.
     .xref-info = Giữ liên kết IFC. Dùng XRELOAD để cập nhật mặt bằng.
+    .hatch-cut = Tô kín các mặt cắt khép kín (poché)
     .plan-label = Mặt bằng
     .cut-label = Chiều cao cắt tính từ cao độ tham chiếu
     .cut-at = Cắt tại cao độ

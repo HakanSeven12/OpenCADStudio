@@ -8676,6 +8676,7 @@ ifc2plan =
     .lines-info = Linhas editáveis individualmente sem vínculo IFC.
     .block-info = Um bloco local sem vínculo IFC.
     .xref-info = Mantenha o vínculo IFC. Atualize a planta com XRELOAD.
+    .hatch-cut = Preencher seções de corte fechadas (poché)
     .plan-label = Planta
     .cut-label = Altura do corte em relação ao nível
     .cut-at = Corte em

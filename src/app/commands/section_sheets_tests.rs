@@ -365,22 +365,27 @@ fn poly3d(points: &[[f64; 3]]) -> EntityType {
     EntityType::Polyline3D(document::entities::Polyline3D::from_points(points.iter().map(|p| Vector3::new(E + p[0], N + p[1], p[2])).collect()))
 }
 
-/// A pipe size of the catalog whose inside and outside both read, with them.
+/// The pipe size of the catalog nearest 0.6 m outside whose inside and
+/// outside both read.
 fn a_sized_pipe(app: &mut OpenCADStudio) -> (Handle, String) {
     let i = app.active_tab;
     let doc = &mut app.tabs[i].scene.session.document;
     let network = c3d::add_pipe_network(doc, "Storm", None).unwrap();
+    let mut best: Option<(f64, String)> = None;
     for family in c3d::network_part_families() {
         for size in c3d::network_pipe_sizes(family) {
             let Ok(h) = c3d::add_pipe_of_size(doc, network, size, Vector3::new(E - 50.0, N + 50.0, 0.0), Vector3::new(E - 40.0, N + 50.0, 0.0)) else { continue };
             let read = doc.get_entity(h).and_then(|e| super::super::conform_surface::civil(e, "AECC_PIPE")).and_then(|a| ocs_model::entities::civil::pipe_cut_data(a, doc));
             doc.remove_entity(h);
-            if read.is_some_and(|r| r.2.is_some() && r.3.is_some()) {
-                return (network, size.to_string());
+            if let Some((_, _, Some(_), Some(outer))) = read {
+                let far = (outer - 0.6).abs();
+                if best.as_ref().is_none_or(|b| far < b.0) {
+                    best = Some((far, size.to_string()));
+                }
             }
         }
     }
-    panic!("no pipe size reads its inside and outside");
+    (network, best.expect("a pipe size that reads its inside and outside").1)
 }
 
 /// The made-up road with strings, pipes and a service: "Edges" is a surface
@@ -538,4 +543,237 @@ fn a_run_cancelled_writes_nothing() {
     assert!(said(&app).iter().any(|l| l.contains("cancelled")));
     // Free again.
     assert!(matches!(app.section_sheets_begin(i, &bodies_request()), Ok(Begun::Background(..))));
+}
+
+/// The level of surface `name` at `p`, read as Quick Profile reads it.
+fn level_of(doc: &document::Document, name: &str, p: [f64; 2]) -> Option<f64> {
+    use crate::modules::civil::quick_profile::{elevation_at, section};
+    let cut = section(doc, &[[p[0] - 0.01, p[1]], [p[0] + 0.01, p[1]]], None);
+    cut.surfaces.iter().find(|s| s.name == name).and_then(|s| elevation_at(&s.runs, 0.01))
+}
+
+/// Where the plan lines a→b and c→d cross: the fraction along each.
+fn crossing(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> (f64, f64) {
+    let (r, s) = ([b[0] - a[0], b[1] - a[1]], [d[0] - c[0], d[1] - c[1]]);
+    let den = r[0] * s[1] - r[1] * s[0];
+    let q = [c[0] - a[0], c[1] - a[1]];
+    ((q[0] * s[1] - q[1] * s[0]) / den, (q[0] * r[1] - q[1] * r[0]) / den)
+}
+
+/// The made-up road with everything the second part draws: named kerb
+/// feature lines that a surface is built from, a fence on a layer for the
+/// surface of triangles only, a pipe network with a square and a skew
+/// crossing, a gas service known by its top, the made-up IFC file (a pipe
+/// into a pit, and a slab) and a 3D solid, with descriptions and notes.
+/// The crossings are checked against a second calculation done here; the
+/// sheets are saved as DWG and published as one PDF.
+#[test]
+#[ignore = "writes the try-out files"]
+fn make_the_try_out_sheets_with_strings_and_crossings() {
+    use crate::modules::civil::alignreport::{from_drawing, horizontal};
+    let _lock = crate::headless_ui_lock();
+    let road = std::env::var("OCS_ROAD").expect("OCS_ROAD names the made-up road's DWG");
+    let dir = try_out_dir();
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut app = OpenCADStudio::new_for_test();
+    let opened = app.automation_op(&serde_json::json!({"op":"open", "path": road}).to_string());
+    assert_eq!(opened["ok"], serde_json::json!(true), "{opened}");
+    let i = app.active_tab;
+    let mut log: Vec<String> = Vec::new();
+    let h = {
+        let doc = &app.tabs[i].scene.session.document;
+        let (_, a) = crate::app::commands::conform_surface::alignments(doc).into_iter().find(|(n, _)| n == "MC01").expect("MC01");
+        horizontal::build(&from_drawing::read(doc, doc.get_entity(a).unwrap()).expect("MC01 reads").alignment).unwrap()
+    };
+    let start = h.point_at_along(0.0, 0.0).unwrap().chainage;
+    let at = |ch: f64, off: f64| {
+        let p = h.point_at(ch, off).unwrap();
+        [p.easting, p.northing]
+    };
+    // What each surface is made of.
+    {
+        let doc = &app.tabs[i].scene.session.document;
+        for (_, name, _) in crate::modules::civil::quick_profile::surfaces(doc) {
+            let e = doc.model_space_entities().find(|e| crate::app::commands::conform_surface::civil(e, "AECC_TIN_SURFACE").and_then(|a| a.surface_name()).as_deref() == Some(name.as_str()));
+            let kinds: Vec<String> = e.and_then(|e| crate::app::commands::conform_surface::civil(e, "AECC_TIN_SURFACE")).and_then(|a| a.tin_definitions()).map(|(d, _)| d.iter().map(|d| format!("{:?}", std::mem::discriminant(&d.operation))).collect()).unwrap_or_default();
+            log.push(format!("surface {name}: {} definition(s)", kinds.len()));
+        }
+    }
+    // A straight stretch 40 m long, past the first 20 m.
+    let straight = |from: f64, length: f64| (0..=length as i32).all(|k| h.point_at(from + f64::from(k), 0.0).is_ok_and(|p| p.radius.is_none()));
+    let first = (2..).map(|k| start + 10.0 * f64::from(k)).find(|c| straight(c - 12.0, 72.0)).expect("a straight stretch");
+    log.push(format!("bearing at {} and {}: {:.6} {:.6}", first - 12.0, first + 60.0, h.point_at(first - 12.0, 0.0).unwrap().bearing, h.point_at(first + 60.0, 0.0).unwrap().bearing));
+    let (pipe_ch, skew_ch, gas_ch, ifc_ch, solid_ch) = (first, first + 10.0, first + 20.0, first + 30.0, first - 10.0);
+    log.push(format!("straight from {first}: square pipe at {pipe_ch}, skew pipe at {skew_ch}, gas at {gas_ch}, IFC from {ifc_ch}, solid at {solid_ch}"));
+    let doc = &mut app.tabs[i].scene.session.document;
+    let ground = |doc: &document::Document, p: [f64; 2]| level_of(doc, "Ground", p).expect("on Ground");
+    let design = |doc: &document::Document, p: [f64; 2]| level_of(doc, "Design", p).or_else(|| level_of(doc, "Ground", p)).unwrap();
+    for (name, layer, desc) in [("KERB", "KERB", "Kerb and channel"), ("FENCE", "FENCE", ""), ("GAS", "GAS", "Gas main")] {
+        let mut l = document::tables::Layer::new(layer);
+        l.description = desc.into();
+        let _ = doc.layers.add(l);
+        let _ = name;
+    }
+    // The kerbs: named feature lines 5.5 m each side, on Design, every 2 m.
+    let site = c3d::add_site(doc, "Try-out", "").unwrap();
+    let along: Vec<f64> = (0..).map(|k| start + 2.0 * f64::from(k)).take_while(|c| h.point_at(*c, 0.0).is_ok()).collect();
+    let mut kerbs = Vec::new();
+    for (name, off) in [("KERB LEFT", -5.5), ("KERB RIGHT", 5.5)] {
+        let points: Vec<Vector3> = along.iter().map(|c| at(*c, off)).map(|p| Vector3::new(p[0], p[1], design(doc, p))).collect();
+        kerbs.push(c3d::add_feature_line(doc, site, name, &points, Some("KERB")).unwrap());
+    }
+    let outline: Vec<Vector3> = [(along[0], -5.5), (*along.last().unwrap(), -5.5), (*along.last().unwrap(), 5.5), (along[0], 5.5)].iter().map(|(c, o)| at(*c, *o)).map(|p| Vector3::new(p[0], p[1], design(doc, p))).collect();
+    let kerb_surface = c3d::add_tin_surface(doc, "Kerbs", &outline, None).unwrap();
+    c3d::add_tin_surface_breakline(doc, kerb_surface, c3d::TinBreaklineType::Standard, &kerbs, 0.1, 0.0, 0.0, 0.0, "Kerb lines").unwrap();
+    // The fence: a 3D polyline 16 m right, on Ground.
+    let fence: Vec<Vector3> = along.iter().map(|c| at(*c, 16.0)).map(|p| Vector3::new(p[0], p[1], ground(doc, p))).collect();
+    let mut fence = EntityType::Polyline3D(document::entities::Polyline3D::from_points(fence));
+    fence.common_mut().layer = "FENCE".into();
+    app.tabs[i].scene.add_entity(fence);
+    // The pipes: one along the road 8 m left (cut square), one across at 50°.
+    let (network, size) = a_sized_pipe(&mut app);
+    let doc = &mut app.tabs[i].scene.session.document;
+    let deep = |doc: &document::Document, p: [f64; 2]| ground(doc, p) - 1.8;
+    let (s0, s1) = (at(pipe_ch - 6.0, -8.0), at(pipe_ch + 6.0, -8.0));
+    let (z0, z1) = (deep(doc, s0), deep(doc, s1));
+    let square = c3d::add_pipe_of_size(doc, network, &size, Vector3::new(s0[0], s0[1], z0), Vector3::new(s1[0], s1[1], z1)).unwrap();
+    let (k0, k1) = (at(skew_ch - 7.0, -10.0), at(skew_ch + 7.0, 6.0));
+    let (z0, z1) = (deep(doc, k0), deep(doc, k1) - 0.2);
+    let skew = c3d::add_pipe_of_size(doc, network, &size, Vector3::new(k0[0], k0[1], z0), Vector3::new(k1[0], k1[1], z1)).unwrap();
+    let read = |h: Handle| {
+        let a = crate::app::commands::conform_surface::civil(doc.get_entity(h).unwrap(), "AECC_PIPE").unwrap();
+        (a.network_part_name().unwrap_or_default(), ocs_model::entities::civil::pipe_cut_data(a, doc).unwrap())
+    };
+    let ((square_name, (sa, sb, inner, outer)), (skew_name, (ka, kb, ..))) = (read(square), read(skew));
+    let (inner, outer) = (inner.unwrap(), outer.unwrap());
+    log.push(format!("pipe size {size}: inside {inner:.3}, outside {outer:.3}"));
+    // The gas line across at 60°, 0.9 m under Ground at its top.
+    let (g0, g1) = (at(gas_ch - 9.0, -15.0), at(gas_ch + 9.0, 15.0));
+    let gas = EntityType::Polyline3D(document::entities::Polyline3D::from_points(vec![Vector3::new(g0[0], g0[1], ground(doc, g0) - 0.9), Vector3::new(g1[0], g1[1], ground(doc, g1) - 0.9)]));
+    let gas_z = (ground(doc, g0) - 0.9, ground(doc, g1) - 0.9);
+    let mut gas = gas;
+    gas.common_mut().layer = "GAS".into();
+    app.tabs[i].scene.add_entity(gas);
+    // A 3D solid: a headwall 1.2 by 1.2 by 1 m, 10 m left at solid_ch, standing on Ground.
+    let w = at(solid_ch, -10.0);
+    let wall_z = ground(&app.tabs[i].scene.session.document, w);
+    let body = crate::scene::model::solid_model::box_solid([w[0], w[1], wall_z + 0.5], 1.2, 1.2, 1.0).unwrap();
+    let entity = crate::app::model_ops::entity_with_boolean_body(EntityType::Solid3D(document::entities::Solid3D::new()), &body).unwrap();
+    let solid = app.tabs[i].scene.add_entity(entity);
+    app.tabs[i].scene.models.solid_models.insert(solid, body);
+    // The made-up IFC, not turned (its x is east): its site origin 3 m
+    // left of ifc_ch − 5, its pipe's centre 1.5 m under Ground. (Turned
+    // about the drawing's origin, a reference this far out lands about a
+    // metre off: the insert's turn is not exact enough. Kept apart.)
+    const THREE: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/quick-profile/three-bodies.ifc"));
+    let path = dir.join("made-up IFC.ifc");
+    std::fs::write(&path, THREE).unwrap();
+    let origin = at(ifc_ch - 5.0, -3.0);
+    let site_xy = [500_000.0, 6_900_000.0];
+    let put = [origin[0] - site_xy[0], origin[1] - site_xy[1]];
+    let turn = 0.0;
+    // Where the pit's middle (x 12) is along the road: its own section.
+    let pit_ch = h.point_at(ifc_ch - 5.0, 0.0).unwrap().chainage + 12.0 * (std::f64::consts::FRAC_PI_2 - h.point_at(ifc_ch, 0.0).unwrap().bearing).cos();
+    app.tabs[i].current_path = Some(dir.join("made-up road - strings and crossings.dwg"));
+    // The made-up road is in metres; its file does not say so.
+    let model = crate::ifc_plan::load_model(THREE).unwrap();
+    let view = crate::io::xref::ifc_slice::View::new(&model, 0, 1.0, 3.0).unwrap();
+    let ifc_read = crate::io::xref::ifc_slice::from_model(&model, &path, &view).unwrap();
+    app.place_ifc_at(i, &path, &view, ifc_read, put, turn);
+    app.finish_pending_history(i);
+    let pipe_centre = ground(&app.tabs[i].scene.session.document, at(ifc_ch, -3.0)) - 1.5;
+    let raise = pipe_centre - 19.0;
+    {
+        let doc = &mut app.tabs[i].scene.session.document;
+        let h = doc.entities().find(|e| matches!(e, EntityType::Insert(x) if x.block_name.to_lowercase().contains("made-up ifc"))).map(|e| e.common().handle).expect("the IFC insert");
+        let Some(EntityType::Insert(insert)) = doc.get_entity_mut(h) else { unreachable!() };
+        insert.insert_point.z = raise;
+    }
+    let line = format!(
+        r#"SECTIONSHEETS ALIGNMENT "MC01" SURFACE "Ground" COLOUR 3 LABEL "Existing" STRINGLAYERS "FENCE" SURFACE "Design" COLOUR 1 CORNERS YES SURFACE "Kerbs" COLOUR 5 DRAWN NO ROW NO STRINGS YES STRINGTEXT NAME STRINGPLACE SECTION STRINGCOLUMNS YES STRINGCHECK 0.02 PIPES YES BODIES YES SERVICE "GAS" DIAMETER 0.15 LEVEL TOP FROM "Ground" TO "Design" CROSSFALL "Design" STEEP 20 SLOPEDECIMALS 1 INTERVAL 10 KEYPOINTS YES EXTRA {pit} LEFT 20 RIGHT 20 SCALE 250 EXAGGERATION 2 COLUMNS 2 CENTRE 100 TABLE 5 MERGE 0.5 DECIMALS 3 TEXT 1.8 DATUM 1 PAPER 420,297 MARGIN 10 TITLEHEIGHT 18 TITLE "Made-up road MC01 cross sections" NOTE "Made-up data. Services from lines on layers; levels are their tops." NOTEAT {ifc_ch} "IFC pipe into a pit" NOTEAT {gap} "No section here" NAME "MC01 XS2""#,
+        pit = (pit_ch * 1000.0).round() / 1000.0,
+        gap = first + 3.0,
+    );
+    std::fs::write(dir.join("command - strings and crossings.txt"), &line).unwrap();
+    let Command::Make(request) = parse(&line).unwrap() else { unreachable!() };
+    match app.section_sheets_begin(i, &request).unwrap() {
+        Begun::Background(id, work) => {
+            work();
+            assert!(app.section_sheets_done(id).unwrap());
+        }
+        Begun::Written => panic!("with bodies it runs in the background"),
+    }
+    let names: Vec<String> = {
+        let mut n: Vec<String> = layouts_of(&app.tabs[i].scene.session.document, "MC01 XS2").into_iter().map(|l| l.0).collect();
+        n.sort();
+        n
+    };
+    let texts = texts_on_set(&app, &names);
+    let messages: Vec<String> = app.command_line.history.iter().map(|l| l.text.clone()).collect();
+    // The second calculation: where each line crosses the section line, by
+    // the plan intersection worked out here, and its level along the line.
+    let section_line = |ch: f64| (at(ch, -20.0), at(ch, 20.0));
+    let cross = |ch: f64, a: [f64; 3], b: [f64; 3]| {
+        let (l, r) = section_line(ch);
+        let (t, u) = crossing(l, r, [a[0], a[1]], [b[0], b[1]]);
+        // Written to 3 decimals, a tiny negative is 0.
+        let tidy = |v: f64| if v.abs() < 0.0005 { 0.0 } else { v };
+        (tidy(-20.0 + 40.0 * t), a[2] + (b[2] - a[2]) * u)
+    };
+    let (o, z) = cross(pipe_ch, sa, sb);
+    let want = format!("{square_name} OS {o:.3} IL {:.3}", z - inner / 2.0);
+    log.push(format!("square crossing, worked out: {want}"));
+    assert!(texts.contains(&want), "{want}");
+    let (o, z) = cross(skew_ch, ka, kb);
+    let want = format!("{skew_name} OS {o:.3} IL {:.3}", z - inner / 2.0);
+    log.push(format!("skew crossing, worked out: {want}"));
+    assert!(texts.contains(&want), "{want}");
+    let (o, z) = cross(gas_ch, [g0[0], g0[1], gas_z.0], [g1[0], g1[1], gas_z.1]);
+    let want = format!("GAS OS {o:.3} TOP {z:.3}");
+    log.push(format!("gas, worked out: {want}"));
+    assert!(texts.contains(&want), "{want} {:?}", texts.iter().filter(|t| t.starts_with("GAS")).collect::<Vec<_>>());
+    let want = format!("{} OS -10.000 TOP {:.3}", crate::tr!("quick-profile", "body-solid"), wall_z + 1.0);
+    log.push(format!("solid, worked out: {want}"));
+    assert!(texts.contains(&want), "{want}");
+    let (o, _) = cross(ifc_ch, [origin[0], origin[1], 0.0], [origin[0] + 10.0, origin[1], 0.0]);
+    let want = format!("Pipe 1 OS {o:.3} TOP {:.3}", pipe_centre + 0.3);
+    log.push(format!("IFC pipe, worked out: {want}"));
+    assert!(texts.contains(&want), "{want} {:?} {}", texts.iter().filter(|t| t.contains("Pipe 1") || t.contains("Pit 1") || t.contains("Slab")).collect::<Vec<_>>(), log.join(" | "));
+    assert!(texts.iter().any(|t| t.starts_with("Pit 1 OS ")), "the pit");
+    for name in ["KERB LEFT", "KERB RIGHT", "FENCE", "IFC pipe into a pit"] {
+        assert!(texts.iter().any(|t| t == name), "{name}");
+    }
+    assert!(messages.iter().any(|m| m.contains("No section here")), "{messages:?}");
+    // The sizes: the rings of the square and skew crossings on the paper,
+    // against the outside diameter (square: as wide as it is, twice as high
+    // with the exaggeration; skew: wider by 1 / sin of the angle).
+    let doc = &app.tabs[i].scene.session.document;
+    let rings: Vec<[f64; 2]> = doc
+        .entities()
+        .filter(|e| e.common().layer == "SECTION-SHEET-CROSSINGS")
+        .filter_map(|e| if let EntityType::LwPolyline(p) = e { Some(p) } else { None })
+        .filter(|p| p.vertices.len() >= 40)
+        .map(|p| {
+            let (xs, ys): (Vec<f64>, Vec<f64>) = p.vertices.iter().map(|v| (v.location.x, v.location.y)).unzip();
+            let span = |v: &[f64]| v.iter().cloned().fold(f64::MIN, f64::max) - v.iter().cloned().fold(f64::MAX, f64::min);
+            [span(&xs), span(&ys)]
+        })
+        .collect();
+    let mm = 1000.0 / 250.0;
+    let (l, r) = section_line(skew_ch);
+    let (d, e) = ([r[0] - l[0], r[1] - l[1]], [kb[0] - ka[0], kb[1] - ka[1]]);
+    let sin = ((d[0] * e[1] - d[1] * e[0]) / (d[0].hypot(d[1]) * e[0].hypot(e[1]))).abs();
+    for (what, size) in [("square", [outer * mm, outer * mm * 2.0]), ("skew", [outer / sin * mm, outer * mm * 2.0])] {
+        let near = rings.iter().any(|g| (g[0] - size[0]).abs() < 0.02 && (g[1] - size[1]).abs() < 0.05);
+        log.push(format!("{what} ring, worked out {:.3} by {:.3} mm: {}", size[0], size[1], if near { "drawn so" } else { "NOT FOUND" }));
+        assert!(near, "{what} {size:?} in {rings:?}");
+    }
+    std::fs::write(dir.join("strings and crossings - checks.txt"), log.join("\n")).unwrap();
+    std::fs::write(dir.join("command line - strings and crossings.txt"), messages.join("\n")).unwrap();
+    let saved = app.automation_op(&serde_json::json!({"op":"save", "path": dir.join("made-up road - strings and crossings.dwg").to_string_lossy()}).to_string());
+    assert_eq!(saved["ok"], serde_json::json!(true), "{saved}");
+    let pdf = dir.join("made-up road - strings and crossings.pdf");
+    let _ = std::fs::remove_file(&pdf);
+    let _ = app.run_command_line(&format!("PUBLISH \"{}\" {}", pdf.display(), names.join(",")));
+    assert!(pdf.exists());
 }

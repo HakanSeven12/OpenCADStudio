@@ -95,6 +95,11 @@ fn a_string_crosses_at_its_own_level_and_its_distance_from_the_surface_is_given(
     assert!(near(found[1].offset, 6.0) && found[1].level.is_none());
     assert!(near(off_surface(&section(), &found[0]).unwrap(), 0.0));
     assert!(off_surface(&section(), &found[1]).is_none());
+    // A line with a vertex on the section crosses there once.
+    let through = StringLine { surface: "Ground".into(), name: "EDGE".into(), description: None, points: vec![[-10.0, 2.0, 50.0], [0.0, 2.0, 51.0], [10.0, 2.0, 52.0]], flat: false };
+    let found = strings_across(&section(), &[through]);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(near(found[0].offset, -2.0) && near(found[0].level.unwrap(), 51.0));
 }
 
 #[test]

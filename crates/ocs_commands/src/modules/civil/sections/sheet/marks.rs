@@ -54,9 +54,15 @@ pub fn strings_across(section: &Section, strings: &[StringLine]) -> Vec<StringCr
     let mut out = Vec::new();
     for s in strings {
         let l = Linework { handle: document::Handle::new(0), label: String::new(), points: s.points.clone(), flat: s.flat };
-        for c in crossings_of(&path, &l) {
-            out.push(StringCrossing { offset: c.chainage - section.left, level: c.elevation, name: s.name.clone(), description: s.description.clone(), surface: s.surface.clone() });
-        }
+        let mut here: Vec<StringCrossing> = crossings_of(&path, &l)
+            .into_iter()
+            .map(|c| StringCrossing { offset: c.chainage - section.left, level: c.elevation, name: s.name.clone(), description: s.description.clone(), surface: s.surface.clone() })
+            .collect();
+        // Through a vertex the line crosses once, though both segments
+        // meeting there find it.
+        here.sort_by(|a, b| a.offset.total_cmp(&b.offset));
+        here.dedup_by(|a, b| (a.offset - b.offset).abs() < 1e-6);
+        out.extend(here);
     }
     out.sort_by(|a, b| a.offset.total_cmp(&b.offset).then_with(|| a.name.cmp(&b.name)));
     out

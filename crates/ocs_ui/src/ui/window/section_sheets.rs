@@ -869,4 +869,39 @@ mod tests {
         s.update(M::Title("A \"quoted\" title".into()));
         assert!(s.request().unwrap_err().contains("double quote"));
     }
+
+    /// Pictures of the window, drawn offscreen, filled from the try-out's
+    /// command line (`OCS_TRY_OUT`, written by the app's try-out test):
+    /// with its groups open, and while a set is worked out.
+    #[test]
+    #[ignore = "writes pictures of the window"]
+    fn pictures_of_the_window() {
+        let dir = std::path::PathBuf::from(std::env::var_os("OCS_TRY_OUT").expect("OCS_TRY_OUT"));
+        let line = std::fs::read_to_string(dir.join("command - strings and crossings.txt")).unwrap();
+        let Command::Make(r) = parse(&line).unwrap() else { unreachable!() };
+        let mut s = State {
+            alignments: vec!["MC01".into()],
+            surfaces: vec!["Design".into(), "Ground".into(), "Kerbs".into()],
+            sets: vec!["MC01 XS2".into()],
+            set: Some("MC01 XS2".into()),
+            ..State::default()
+        };
+        s.load(&r);
+        assert_eq!(s.request().unwrap(), r);
+        let theme = iced::Theme::Dark;
+        for (name, running, height) in [("window - Section Sheets, groups open.png", false, 2350.0), ("window - Section Sheets, working.png", true, 700.0)] {
+            if running {
+                s.open.clear();
+                s.running = Some(Running { done: Arc::new(AtomicUsize::new(12)), total: 31 });
+            }
+            let mut ui = iced_test::simulator::Simulator::with_size(
+                iced::Settings { fonts: vec![std::borrow::Cow::Borrowed(iced_aw::ICED_AW_FONT_BYTES)], ..iced::Settings::default() },
+                (640.0, height),
+                view_window(&s, crate::ui::modal::ModalSizing::FILL),
+            );
+            let path = dir.join(name);
+            let _ = std::fs::remove_file(&path);
+            ui.snapshot(&theme).expect("snapshot").matches_image(&path).expect("write the picture");
+        }
+    }
 }

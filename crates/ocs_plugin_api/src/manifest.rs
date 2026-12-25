@@ -592,8 +592,12 @@
 /// the wire; an older host answers `InvalidRequest`, so a plugin can also
 /// declare an older version and go back to `"append"` on that answer.
 ///
+/// v101 adds `tab_id` to the query of `drawing.records@1`: the records of
+/// another open drawing, which is only read. An older host refuses a query
+/// that names one.
+///
 /// [`ListTreeRow`]: crate::dialog::ListTreeRow
-pub const API_VERSION: u32 = 100;
+pub const API_VERSION: u32 = 101;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

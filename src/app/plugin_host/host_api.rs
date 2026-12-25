@@ -1074,6 +1074,25 @@ impl<'a> HostSession<'a> {
         )
     }
 
+    /// Every open drawing by the id of its tab, with its revision, beside the
+    /// ledger and the document generation of this one, which a read of any of
+    /// them is charged to.
+    pub(crate) fn open_drawings(&mut self) -> (Vec<(u64, &Document, u64)>, &mut crate::plugin::grants::ReadGrants, u64) {
+        let own = self.tab;
+        let generation = self.app.tabs[own].document_generation;
+        let mut grants = None;
+        let mut drawings = Vec::new();
+        for (at, tab) in self.app.tabs.iter_mut().enumerate() {
+            if at == own {
+                grants = Some(&mut tab.read_grants);
+            } else if tab.is_start {
+                continue;
+            }
+            drawings.push((tab.id, &tab.scene.session.document, tab.edit_revision));
+        }
+        (drawings, grants.expect("the session's own tab is open"), generation)
+    }
+
     /// The body of a solid or surface, as the scene holds it or read from
     /// the entity; `None` for another entity and for one without a body.
     pub(crate) fn solid_body(&self, handle: Handle) -> Option<ocs_solid::model::Brep> {

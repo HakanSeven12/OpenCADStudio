@@ -1830,6 +1830,7 @@ impl Scene {
         decorated.sort_unstable_by_key(|entry| (entry.0, entry.1));
         let tess_order: Vec<(Handle, ChangeKind)> =
             decorated.into_iter().map(|(_, _, handle, kind)| (handle, kind)).collect();
+        let mut made_ahead: Vec<(Handle, Vec<WireModel>)> = Vec::new();
         for (h, kind) in &tess_order {
             if matches!(kind, ChangeKind::Removed) {
                 continue;
@@ -1878,6 +1879,12 @@ impl Scene {
                 from_memo += 1;
                 continue;
             }
+            if deriving && matches!(e, EntityType::Insert(_)) {
+                if let Some(run) = self.run_made_ahead(*h, spec) {
+                    made_ahead.push((*h, run));
+                    continue;
+                }
+            }
             let group = match e {
                 EntityType::Insert(insert) => *group_of_block
                     .entry(insert.block_name.as_str())
@@ -1907,13 +1914,17 @@ impl Scene {
                 .flat_map_iter(move |group| group.iter().map(move |&(h, e)| (h, tessellate(e, cache))))
                 .collect()
         };
-        for (h, mut raw) in tessellated {
+        let tessellated = tessellated.into_iter().map(|(h, raw)| (h, raw, false));
+        for (h, mut raw, ahead) in tessellated.chain(made_ahead.into_iter().map(|(h, raw)| (h, raw, true))) {
             // Solid B-rep corners snap via the mesh edge list (their wire
             // path is an empty shell). Enrich before the memo/assembly split
             // so both share the same snap-bearing wires.
-            self.attach_solid_snaps(h, &mut raw);
-            raw.iter_mut().for_each(WireModel::compact_resident_geometry);
-            self.share_plain_geometry(h, &mut raw);
+            // A run made ahead has all three in what it keeps.
+            if !ahead {
+                self.attach_solid_snaps(h, &mut raw);
+                raw.iter_mut().for_each(WireModel::compact_resident_geometry);
+                self.share_plain_geometry(h, &mut raw);
+            }
             // A set the memo shares its runs with holds these wires as they
             // are: the memo is bound to it below and needs no copy of its
             // own. Should the patch decline first, a pending entry counts as

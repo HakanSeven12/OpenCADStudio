@@ -3430,18 +3430,24 @@ pub fn scale_from_guide_dashes(wires: &mut [WireModel], world_per_pixel: f32, li
 /// What a shared overlay part draws (`Scene::share_overlay_parts`): what
 /// [`hash_preview_wires`] tells apart, and what the overlay pass reads besides.
 fn hash_overlay_part(wires: &[WireModel], h: &mut impl std::hash::Hasher) {
-    use std::hash::Hash;
-    hash_preview_wires(wires, h);
-    for wire in wires {
-        wire.aci.hash(h);
-        wire.aabb.map(f32::to_bits).hash(h);
-        wire.selected.hash(h);
-        wire.snap_only.hash(h);
-        wire.plot_visible.hash(h);
-        wire.effective_layer().hash(h);
-        wire.block_member().hash(h);
-        wire.follows_scale().hash(h);
-    }
+    use crate::par::prelude::*;
+    use std::hash::{Hash, Hasher};
+    // Each wire on its own, on all cores: the walks along a large site hold
+    // hundreds of megabytes.
+    let of_wire = |wire: &WireModel| {
+        let mut h = rustc_hash::FxHasher::default();
+        hash_preview_wires(std::slice::from_ref(wire), &mut h);
+        wire.aci.hash(&mut h);
+        wire.aabb.map(f32::to_bits).hash(&mut h);
+        wire.selected.hash(&mut h);
+        wire.snap_only.hash(&mut h);
+        wire.plot_visible.hash(&mut h);
+        wire.effective_layer().hash(&mut h);
+        wire.block_member().hash(&mut h);
+        wire.follows_scale().hash(&mut h);
+        h.finish()
+    };
+    wires.par_iter().map(of_wire).collect::<Vec<u64>>().hash(h);
 }
 
 /// The overlay Vec is rebuilt by build_primitive even on unrelated UI events.

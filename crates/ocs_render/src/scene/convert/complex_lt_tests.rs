@@ -3,6 +3,7 @@
 //! symmetrically, and a run shorter than one pattern is drawn solid.
 
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use document::entities::{Circle, Insert, Line, LwPolyline, LwVertex, MLine};
 use document::tables::linetype::{LineTypeComplexContent, LineTypeComplexData, LineTypeElement};
@@ -1243,6 +1244,91 @@ fn a_viewport_relays_its_complex_linetype_only_once_the_zoom_settles() {
         &viewport_stations(&scene, viewport, 8.0),
         &line_stations(100.0, factor as f64, 1.0, 8.0),
     );
+}
+
+/// What tells two runs of wires apart, but for the ids their instances take.
+fn drawn(wires: &[WireModel]) -> Vec<String> {
+    let mut drawn: Vec<String> = wires
+        .iter()
+        .map(|wire| {
+            let glyphs: Vec<_> = wire.text_verts.iter().map(|vertex| (vertex.pos, vertex.color)).collect();
+            format!(
+                "{} {:?} {:?} {:?} {} {} {} {:?} {glyphs:?}",
+                wire.name,
+                wire.points.as_slice(),
+                wire.color,
+                wire.aabb,
+                wire.follows_scale(),
+                wire.snap_only,
+                wire.line_weight_px,
+                wire.effective_layer(),
+            )
+        })
+        .collect();
+    drawn.sort();
+    drawn
+}
+
+/// #5862: the walks inside a reference are made on a worker after a zoom. The
+/// view keeps the old ones meanwhile, and then draws what it would have made
+/// itself, sharing what the scale does not reach.
+#[test]
+fn a_references_walks_are_made_ahead_and_come_out_the_same() {
+    let mut document = fence_document();
+    line_block(&mut document, "INNER", "0", "FENCE", 1.0);
+    let site = new_block(&mut document, "SITE");
+    for y in 0..3 {
+        let y = 40.0 * f64::from(y);
+        let mut line = Line::from_points(Vector3::new(0.0, y, 0.0), Vector3::new(100.0, y, 0.0));
+        line.common.owner_handle = site;
+        line.common.linetype = if y == 40.0 { "Continuous" } else { "FENCE" }.to_string();
+        document.add_entity(EntityType::Line(line)).unwrap();
+    }
+    let mut nested = Insert::new("INNER", Vector3::new(0.0, 20.0, 0.0));
+    nested.common.owner_handle = site;
+    document.add_entity(EntityType::Insert(nested)).unwrap();
+    let mut insert = Insert::new("SITE", Vector3::ZERO);
+    insert.rotation = 0.1;
+    document.add_entity(EntityType::Insert(insert)).unwrap();
+
+    let (mut scene, viewport) = scene_with_viewport(document, 15.0);
+    scene.session.active_viewport = Some(viewport);
+    let set = |scene: &crate::scene::Scene| scene.model_wires_for_viewport_arc(viewport, 0.0).wires;
+    let before = set(&scene);
+    scene.tessellation.walks_ahead_points.set(1);
+    scene.zoom_active_viewport(-1.0, None);
+    scene.epochs.camera_generation += 1;
+    settle_view(&scene);
+    assert_eq!(drawn(&set(&scene)), drawn(&before), "the old walks stay for now");
+    assert!(scene.walks_pending());
+
+    let made = {
+        let all = scene.tessellation.walks_ahead.borrow();
+        Arc::clone(&all.get(&viewport).expect("asked for").made)
+    };
+    for _ in 0..2000 {
+        if made.get().is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(made.get().expect("made").0.len(), 1, "one reference");
+    let after = set(&scene);
+    assert_ne!(drawn(&after), drawn(&before));
+    assert!(scene.tessellation.walks_ahead.borrow().is_empty(), "drawn, so let go");
+    assert!(!scene.walks_pending());
+    // What the scale does not reach is the same geometry, not a copy.
+    let plain = after.iter().find(|wire| !wire.follows_scale() && !wire.points.is_empty()).unwrap();
+    assert!(before.iter().any(|wire| Arc::ptr_eq(&wire.geom, &plain.geom)));
+
+    // Nor does the set of the scale the view left stay.
+    let held = |set: &Arc<Vec<WireModel>>| scene.is_resident_wire_set(set);
+    assert!(held(&after) && !held(&before));
+
+    // The view's own walks at the same scale.
+    scene.tessellation.walks_ahead_points.set(usize::MAX);
+    scene.bump_geometry();
+    assert_eq!(drawn(&set(&scene)), drawn(&after));
 }
 
 #[test]

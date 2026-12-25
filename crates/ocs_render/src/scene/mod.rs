@@ -4336,6 +4336,14 @@ pub struct Tessellation {
     /// What each viewport's complex linetypes are baked at. It stays put
     /// while the view moves, so a wheel tick doesn't rebuild the resident set.
     viewport_complex_lt_baked: RefCell<HashMap<Handle, viewport_walk::ViewportLtBake>>,
+    /// The walks a worker makes for viewports at rest at a new scale, by
+    /// viewport ([`Scene::make_walks_ahead`]), and the one that asked last.
+    walks_ahead: RefCell<HashMap<Handle, viewport_walk::WalksAhead>>,
+    walks_wanted: std::cell::Cell<Option<(Handle, viewport_walk::ViewportLtBake)>>,
+    /// The resident set each viewport was last drawn from.
+    viewport_sets: RefCell<HashMap<Handle, viewport_walk::ViewportSet>>,
+    /// [`viewport_walk::WALKS_AHEAD_POINTS`], which a test lowers.
+    walks_ahead_points: std::cell::Cell<usize>,
     /// Set while a plot reads a viewport's set: its complex linetypes are
     /// walked at the current scale, with no pixel to leave a pattern under.
     complex_lt_plot: std::cell::Cell<bool>,
@@ -4441,6 +4449,10 @@ impl Tessellation {
             base_family_sig: std::cell::Cell::new(0),
             base_fade_handles: RefCell::new(Default::default()),
             viewport_complex_lt_baked: RefCell::new(HashMap::default()),
+            walks_ahead: RefCell::default(),
+            walks_wanted: std::cell::Cell::new(None),
+            viewport_sets: RefCell::default(),
+            walks_ahead_points: std::cell::Cell::new(viewport_walk::WALKS_AHEAD_POINTS),
             complex_lt_plot: std::cell::Cell::new(false),
             plotting: std::cell::Cell::new(false),
             resident_tess_guard: std::cell::Cell::new(0),

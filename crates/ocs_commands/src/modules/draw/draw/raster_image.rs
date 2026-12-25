@@ -210,6 +210,10 @@ impl CadCommand for ImageCommand {
         }
     }
 
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         // A typed size is the width itself, not a distance towards the cursor.
         // `300,50` is the other corner, never a width with a decimal comma.
@@ -299,6 +303,20 @@ impl CadCommand for ImageCommand {
                 ..Default::default()
             }),
             ..Default::default()
+        })
+    }
+}
+
+impl crate::command::DynamicInput for ImageCommand {
+    /// The size step asks for the width, so its box shows and takes the width,
+    /// not the distance towards the cursor. A paste is sized by that distance.
+    fn dyn_spec(&self) -> Option<crate::command::DynSpec> {
+        use crate::command::{DynAnchor, DynFieldSpec, DynGuide, DynRole, DynSpec};
+        self.origin.filter(|_| self.paste_width.is_none()).map(|origin| DynSpec {
+            anchor: DynAnchor::Point(origin),
+            fields: vec![DynFieldSpec::new(DynRole::Width)],
+            guide: DynGuide::None,
+            ref_point: None,
         })
     }
 }

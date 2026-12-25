@@ -156,7 +156,7 @@ fn the_location_mark_and_camera_glyphs_stay_off_the_plot() {
     scene.bump_geometry();
 
     let helper = |name: &str| name.starts_with("geomarker-") || name.starts_with("camera-");
-    let on_screen = app.tabs[i].scene.entity_wires();
+    let on_screen = app.tabs[i].scene.scene_markers();
     assert_eq!(on_screen.iter().filter(|wire| helper(wire.name.as_str())).count(), 2);
 
     let check = |app: &OpenCADStudio, space: &str| {

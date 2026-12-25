@@ -50,7 +50,7 @@ fn assert_edge_contract(source: &str) {
         .any(|entry| entry.stage == ShaderStage::Fragment && entry.name == "fs_edge"));
 
     let components = location_components(&module, "EdgeVertexOut");
-    assert_eq!(components, 4, "edge output should carry only RGBA color");
+    assert_eq!(components, 5, "edge output should carry only RGBA color and the spacing");
     assert!(
         components <= WEBGL_INTER_STAGE_COMPONENT_LIMIT,
         "edge output exceeds WebGL2's inter-stage component budget"

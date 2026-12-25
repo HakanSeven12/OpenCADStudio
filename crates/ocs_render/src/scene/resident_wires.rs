@@ -472,7 +472,6 @@ impl Scene {
             drop(wires);
             wires = build();
         }
-        self.append_scene_markers(&mut wires, self.view_state.bg_color);
         self.apply_refedit_fade(&mut wires, self.view_state.bg_color);
         wires.iter_mut().for_each(WireModel::compact_resident_geometry);
         WireModel::pack_resident_points(&mut wires);
@@ -678,14 +677,6 @@ impl Scene {
             cache.trim_completed_prototypes();
         }
         let perf = crate::perf::enabled();
-        let t_post = perf.then(iced::time::Instant::now);
-        // Synthesized nonprint markers (geo-location daisy) live in model space
-        // only and are derived from document objects, not entities — append them
-        // to the freshly built resident set (incremental patches preserve them).
-        if block == self.model_space_block_handle() {
-            self.append_scene_markers(&mut wires, bg);
-        }
-        let markers_ms = crate::perf::elapsed_ms(t_post);
         let t_fade = perf.then(iced::time::Instant::now);
         self.apply_refedit_fade(&mut wires, bg);
         wires.iter_mut().for_each(WireModel::compact_resident_geometry);
@@ -705,8 +696,7 @@ impl Scene {
         WireModel::pack_resident_points(&mut wires);
         if perf {
             crate::perf_record!(
-                "[perf] resident-post markers={:.1}ms fade={:.1}ms layout={:.1}ms wires={}",
-                markers_ms,
+                "[perf] resident-post fade={:.1}ms layout={:.1}ms wires={}",
                 fade_ms,
                 crate::perf::elapsed_ms(t_layout),
                 wires.len(),

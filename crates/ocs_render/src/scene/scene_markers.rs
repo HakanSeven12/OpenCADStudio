@@ -212,7 +212,10 @@ impl Scene {
         // bit), shown only while CAMERADISPLAY is 1. A view that already has
         // a CAMERA entity is drawn by that entity. The camera sits at target
         // + direction and looks back toward the target.
-        if !self.session.document.header.camera_display {
+        // This runs again after every edit, so the entities are only looked
+        // through when there is such a view.
+        let document = &self.session.document;
+        if !document.header.camera_display || !document.views.iter().any(|view| view.perspective) {
             return wires;
         }
         let entity_views: std::collections::HashSet<_> = self

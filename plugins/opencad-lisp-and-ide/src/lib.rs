@@ -685,7 +685,10 @@ mod tests {
                     );
                     Ok(Handle::NULL)
                 }
-                _ => Ok(self.doc.allocate_handle()),
+                other => {
+                    self.batch_calls.push(format!("{other:?}"));
+                    Ok(self.doc.allocate_handle())
+                }
             }
         }
         fn register_panel(&mut self, panel: ocs_plugin_api::dialog::PanelDef) -> bool {
@@ -1217,6 +1220,64 @@ mod tests {
         assert!(layer.flags.locked, "70 bit 4 = locked");
         assert!(layer.flags.off, "negative 62 = off");
         assert_eq!(layer.color, ocs_plugin_api::host::codec::types::Color::Index(3));
+    }
+
+    /// `entmake` of the other table records (#5848). A kind the program has no
+    /// table operation for gives nil and says so.
+    #[test]
+    fn entmake_makes_text_style_linetype_application_and_ucs_records() {
+        let _serial = HOST_ERRORS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let plugin = OpenCadLispPlugin;
+        for (record, wanted) in [
+            (
+                r#"((0 . "STYLE") (100 . "AcDbSymbolTableRecord") (100 . "AcDbTextStyleTableRecord") (2 . "S2") (70 . 0) (40 . 0.0) (41 . 0.8) (50 . 0.0) (71 . 2) (42 . 2.5) (3 . "txt") (4 . ""))"#,
+                &["TextStyleCreate", "S2", "width_factor: Some(0.8)", "Some(\"txt\")", "big_font_file: None", "backward: Some(true)"][..],
+            ),
+            (
+                r#"((0 . "LTYPE") (2 . "DD") (70 . 0) (3 . "dash") (72 . 65) (73 . 2) (40 . 15.0) (49 . 10.0) (74 . 0) (49 . -5.0) (74 . 0))"#,
+                &["LinetypeCreate", "DD", "dash", "[10.0, -5.0]"][..],
+            ),
+            (
+                r#"((0 . "LTYPE") (2 . "GAS") (70 . 0) (3 . "gas") (72 . 65) (73 . 3) (40 . 12.0) (49 . 10.0) (74 . 0) (49 . -2.0) (74 . 2) (75 . 0) (46 . 0.5) (50 . 0.0) (44 . -1.0) (45 . -0.5) (9 . "G"))"#,
+                &["LinetypeLoad", "A,10,-2,[", "S=0.5,R=0,X=-1,Y=-0.5]"][..],
+            ),
+            (r#"((0 . "APPID") (2 . "SPM") (70 . 0))"#, &["AppIdCreate", "SPM"][..]),
+            (
+                r#"((0 . "UCS") (2 . "Site") (70 . 0) (10 1.0 2.0 0.0) (11 0.0 1.0 0.0) (12 -1.0 0.0 0.0))"#,
+                &["UcsCreate", "[1.0, 2.0, 0.0]", "[-1.0, 0.0, 0.0]"][..],
+            ),
+        ] {
+            let mut host = MockHost::new();
+            assert!(plugin.dispatch(&mut host, &format!("(princ (if (entmakex '{record}) \"made\" \"nil\"))")));
+            assert_eq!(host.outputs.first().map(String::as_str), Some("made"), "{record}");
+            let sent = host.batch_calls.last().cloned().unwrap_or_default();
+            assert!(wanted.iter().all(|part| sent.contains(part)), "{sent}");
+        }
+        let mut host = MockHost::new();
+        assert!(plugin.dispatch(&mut host, r#"(princ (entmake '((0 . "VPORT") (2 . "V"))))"#));
+        assert_eq!(host.outputs.first().map(String::as_str), Some("nil"));
+        assert!(host.infos.iter().any(|line| line.contains("VPORT")), "{:?}", host.infos);
+    }
+
+    /// Group 410 names the space of the new entity, whatever tab is current
+    /// (#5851); a layout the drawing does not have makes nothing.
+    #[test]
+    fn entmake_draws_in_the_space_group_410_names() {
+        let _serial = HOST_ERRORS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let plugin = OpenCadLispPlugin;
+        let mut host = MockHost::new();
+        host.sysvars.insert("CTAB".into(), ocs_plugin_api::host::HostSettingValue::Text("Layout1".into()));
+        let line = |space: &str| {
+            format!(r#"(princ (if (entmake '((0 . "LINE") (8 . "0") (10 0. 0. 0.) (11 1. 0. 0.){space})) "made" "nil"))"#)
+        };
+        assert!(plugin.dispatch(&mut host, &line(r#" (410 . "Model")"#)));
+        let sent = host.batch_calls.last().cloned().unwrap_or_default();
+        assert!(sent.contains("BlockEntityAdd") && sent.contains("*Model_Space"), "{sent}");
+        assert!(plugin.dispatch(&mut host, &line("")));
+        assert_eq!(host.batch_calls.last().map(String::as_str), Some("add_entity"));
+        host.outputs.clear();
+        assert!(plugin.dispatch(&mut host, &line(r#" (410 . "Nowhere")"#)));
+        assert_eq!(host.outputs.first().map(String::as_str), Some("nil"));
     }
 
     #[test]

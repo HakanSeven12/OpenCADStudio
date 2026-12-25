@@ -8,7 +8,7 @@
 //! Bare, the command opens its panel; with options
 //! (`crate::modules::civil::surface_offset`) it runs as typed.
 
-use document::classes::civil as c3d;
+use document::classes::aec::civil as c3d;
 use document::{EntityType, Handle};
 use iced::Task;
 

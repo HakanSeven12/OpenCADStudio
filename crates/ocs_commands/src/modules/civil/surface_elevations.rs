@@ -17,7 +17,7 @@ use document::types::Color;
 pub const NAME: &str = "SURFACEELEVATIONS";
 
 /// The most ranges a surface holds.
-pub const MOST: usize = document::classes::civil::MAX_ELEVATION_RANGES;
+pub const MOST: usize = document::classes::aec::civil::MAX_ELEVATION_RANGES;
 
 /// How the surface's elevations are divided.
 #[derive(Clone, Copy, Debug, PartialEq)]

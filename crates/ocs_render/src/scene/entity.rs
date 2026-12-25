@@ -362,7 +362,13 @@ impl Scene {
     }
 
     pub fn add_entity(&mut self, entity: EntityType) -> Handle {
-        self.add_entity_internal(entity, true)
+        self.add_entity_internal(entity, true, false)
+    }
+
+    /// [`Self::add_entity`] into model space, also while a layout is current.
+    pub fn add_entity_to_model_space(&mut self, mut entity: EntityType) -> Handle {
+        entity.common_mut().owner_handle = self.model_space_block_handle();
+        self.add_entity_internal(entity, true, true)
     }
 
     /// Batch-add several entities, publishing geometry changes once at the end.
@@ -381,7 +387,7 @@ impl Scene {
             } else {
                 None
             };
-            let handle = self.add_entity_internal(entity, false);
+            let handle = self.add_entity_internal(entity, false, false);
             handles.push(handle);
             if handle.is_null() {
                 continue;
@@ -443,7 +449,12 @@ impl Scene {
         crate::entities::doc_edit::sync_attribute_flag(document, name);
     }
 
-    fn add_entity_internal(&mut self, mut entity: EntityType, bump: bool) -> Handle {
+    fn add_entity_internal(
+        &mut self,
+        mut entity: EntityType,
+        bump: bool,
+        model_space: bool,
+    ) -> Handle {
         // Only block sentinels mutate a block definition and require rebuilding
         // the block cache. A top-level INSERT merely references an existing
         // definition, so adding it can patch just that new render handle.
@@ -567,7 +578,10 @@ impl Scene {
                 super::block_visibility::admit_member(&mut self.session.document, br, handle, current);
             }
             handle
-        } else if let Some(layout_name) = self.paper_layout_for(entity.common().owner_handle) {
+        } else if let Some(layout_name) = (!model_space)
+            .then(|| self.paper_layout_for(entity.common().owner_handle))
+            .flatten()
+        {
             self.session.document
                 .add_entity_to_layout(entity, &layout_name)
                 .unwrap_or(Handle::NULL)

@@ -295,7 +295,8 @@ pub enum TableOperation {
     /// Add a new entity to a block definition, validated exactly as a new
     /// model-space entity is. The entity's owner is set by the host. Returns the
     /// new entity's handle. Edit and delete members with the ordinary entity
-    /// operations.
+    /// operations. The block `*Model_Space` is model space, also while a layout
+    /// is current (API v99).
     BlockEntityAdd { block: String, entity: EntityType },
     /// Create a simple linetype. `pattern` is signed lengths in drawing units:
     /// positive is a dash, negative a gap, zero a dot (2-12 elements with at
@@ -560,6 +561,21 @@ pub enum TableOperation {
         curves: Vec<CivilAlignmentCurve>,
         equations: Vec<CivilStationEquation>,
     },
+    /// Save a named UCS of `origin` and the directions of its X and Y axes,
+    /// in world coordinates; the current UCS stays. The axes are made unit
+    /// length and Y perpendicular to X. Refused for a name a UCS already has,
+    /// a coordinate that is not finite and axes on one line. One undo step;
+    /// returns the UCS's handle (API v99).
+    UcsCreate {
+        name: String,
+        origin: [f64; 3],
+        x_axis: [f64; 3],
+        y_axis: [f64; 3],
+    },
+    /// Register an application name, as xdata written under it does. Refused
+    /// for a name the drawing already has. One undo step; returns the
+    /// record's handle (API v99).
+    AppIdCreate { name: String },
 }
 
 /// A station equation of
@@ -2749,9 +2765,17 @@ pub trait HostApi {
     /// drawing unit of the current annotation scale); and the drawing's numeric and point variables (`INSUNITS`,
     /// `MEASUREMENT`, `LUNITS`, `LUPREC`, `LTSCALE`, `PDMODE`, `PDSIZE`,
     /// `EXTMIN`, `EXTMAX`, `LIMMIN`, `LIMMAX`, `INSBASE`, ...). A point comes
-    /// back as text, `"x,y,z"`.
+    /// back as text, `"x,y,z"`. A plugin's request also reads the variables of
+    /// the program's settings that SETVAR knows (`LWDEFAULT`, `FRAME`, ...).
     fn system_variable(&self, _name: &str) -> Option<HostSettingValue> {
         None
+    }
+
+    /// [`Self::system_variable`] as the host answers a plugin's request: also
+    /// the variables SETVAR keeps in the program's settings, which it can only
+    /// read with the host at hand. A host need not implement it.
+    fn read_system_variable(&mut self, name: &str) -> Option<HostSettingValue> {
+        self.system_variable(name)
     }
 
     /// Set a named host setting without re-entering command dispatch.

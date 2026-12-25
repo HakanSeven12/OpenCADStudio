@@ -25,6 +25,8 @@ const KNOWN_DIFFERENCES: &[(&str, &str, &str)] = &[
     ("dwg", "leader", "text_height"),
     ("dxf", "tolerance", "text_height"),
     ("dwg", "tolerance", "text_height"),
+    // An unjustified definition is written without its second point.
+    ("dxf", "attribute_definition", "alignment_point"),
     ("dwg", "attribute_definition", "alignment_point"),
     // The fixture has no OLE data. DWG gives the corners back as (1, 1, 0)
     // and (0, 0, 0); DXF keeps them. Not examined with a real OLE object.

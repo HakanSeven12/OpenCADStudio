@@ -22,7 +22,7 @@
 //! batter finds no daylight is left out, the daylight string breaks there,
 //! and the report lists it.
 
-use document::classes::civil as c3d;
+use document::classes::aec::civil as c3d;
 use document::entities::{Block, BlockEnd, ExtendedEntityData, Insert, Polyline3D};
 use document::tables::BlockRecord;
 use document::types::{Vector2, Vector3};
@@ -805,6 +805,14 @@ pub(crate) fn area(ring: &[Vector3]) -> f64 {
 /// strings and the batter lines as breaklines, the area of each string
 /// shown and the rest hidden.
 pub fn surface_definitions(tie: &Tie) -> Vec<c3d::TinDefinition> {
+    surface_definitions_with(tie, Vec::new())
+}
+
+/// [`surface_definitions`] with more graded faces, each given as the rings
+/// of one grading: each ring a breakline, the rings' area shown with the
+/// tie's (a ring inside another one of the same grading its inside, as a
+/// closed grading's footprint inside its daylight).
+pub fn surface_definitions_with(tie: &Tie, faces: Vec<Vec<Vec<Vector3>>>) -> Vec<c3d::TinDefinition> {
     let lines = |polylines: Vec<Vec<Vector3>>| c3d::TinLines {
         objects: 0,
         polylines,
@@ -842,6 +850,26 @@ pub fn surface_definitions(tie: &Tie) -> Vec<c3d::TinDefinition> {
             areas.push((ring, None));
         }
     }
+    for mut rings in faces {
+        breaklines.extend(rings.iter().cloned());
+        rings.sort_by(|a, b| area(b).abs().total_cmp(&area(a).abs()));
+        // A ring the grading gives twice (graded inside, the inside face
+        // runs round the daylight ring the other way) is one.
+        let same = |a: &[Vector3], b: &[Vector3]| a.len() == b.len() && a.iter().all(|p| b.iter().any(|q| (p.x - q.x).hypot(p.y - q.y) < 1e-9));
+        let mut k = 1;
+        while k < rings.len() {
+            if rings[..k].iter().any(|r| same(r, &rings[k])) {
+                rings.remove(k);
+            } else {
+                k += 1;
+            }
+        }
+        while !rings.is_empty() {
+            let outer = rings.remove(0);
+            let hole = rings.iter().position(|r| r.iter().all(|p| inside_ring(&outer, *p))).map(|k| rings.remove(k));
+            areas.push((outer, hole));
+        }
+    }
     breaklines.retain(|l| l.len() >= 2);
     if breaklines.is_empty() {
         return Vec::new();
@@ -850,32 +878,61 @@ pub fn surface_definitions(tie: &Tie) -> Vec<c3d::TinDefinition> {
         c3d::TinOperation::Breaklines(c3d::TinBreaklineType::Standard, lines(breaklines)),
         "Tie strings",
     )];
-    for (k, (outer, hole)) in areas.into_iter().enumerate() {
-        let boundary_type = if k == 0 {
-            c3d::TinBoundaryType::Outer
-        } else {
-            c3d::TinBoundaryType::Show
-        };
-        out.push(definition(
-            c3d::TinOperation::Boundary {
-                boundary_type,
-                non_destructive: false,
-                lines: lines(vec![outer]),
-            },
-            "Tie area",
-        ));
-        if let Some(hole) = hole {
-            out.push(definition(
-                c3d::TinOperation::Boundary {
-                    boundary_type: c3d::TinBoundaryType::Hide,
-                    non_destructive: false,
-                    lines: lines(vec![hole]),
-                },
-                "Tie hole",
-            ));
-        }
+    // The first area bounds the surface, its inside (a closed grading's)
+    // hidden; every other one shows in one boundary: a surface holds 31
+    // definitions, a group many gradings. A closed one shows as its ring
+    // alone, its outline run on round its inside and back (the inside test
+    // counts crossings), so its inside stays as it was and the faces show
+    // in any order, also one inside another's inside.
+    let boundary = |boundary_type, polylines: Vec<Vec<Vector3>>, name| definition(c3d::TinOperation::Boundary { boundary_type, non_destructive: false, lines: lines(polylines) }, name);
+    let mut areas = areas.into_iter();
+    if let Some((outer, hole)) = areas.next() {
+        out.push(boundary(c3d::TinBoundaryType::Outer, vec![outer], "Tie area"));
+        out.extend(hole.map(|hole| boundary(c3d::TinBoundaryType::Hide, vec![hole], "Tie hole")));
+    }
+    let shown: Vec<Vec<Vector3>> = areas.map(|(outer, hole)| hole.map_or_else(|| outer.clone(), |hole| ring_round(&outer, &hole))).collect();
+    if !shown.is_empty() {
+        out.push(boundary(c3d::TinBoundaryType::Show, shown, "Tie area"));
     }
     out
+}
+
+/// Whether `p` is inside `ring` (crossings counted; on its outline counts).
+fn inside_ring(ring: &[Vector3], p: Vector3) -> bool {
+    let mut inside = false;
+    for (i, a) in ring.iter().enumerate() {
+        let b = ring[(i + 1) % ring.len()];
+        if (a.x - p.x).hypot(a.y - p.y) < 1e-9 {
+            return true;
+        }
+        if (a.y > p.y) != (b.y > p.y) && p.x < a.x + (p.y - a.y) * (b.x - a.x) / (b.y - a.y) {
+            inside = !inside;
+        }
+    }
+    inside
+}
+
+/// A ring's area as one outline: `outer` round, on to the point of
+/// `inner` nearest its start, `inner` round and back.
+/// ponytail: the step across is to the nearest point, not checked against
+/// either outline; a deeply hollowed ring may need another.
+fn ring_round(outer: &[Vector3], inner: &[Vector3]) -> Vec<Vector3> {
+    let open = |r: &[Vector3]| -> Vec<Vector3> {
+        match r {
+            [first, .., last] if first.x == last.x && first.y == last.y => r[..r.len() - 1].to_vec(),
+            _ => r.to_vec(),
+        }
+    };
+    let (outer, inner) = (open(outer), open(inner));
+    let Some(&start) = outer.first() else { return inner };
+    let far = |p: &Vector3| (p.x - start.x).hypot(p.y - start.y);
+    let k = (0..inner.len()).min_by(|i, j| far(&inner[*i]).total_cmp(&far(&inner[*j]))).unwrap_or(0);
+    let mut ring = outer.clone();
+    ring.push(start);
+    ring.extend(inner[k..].iter().chain(&inner[..k]).copied());
+    ring.push(inner[k]);
+    ring.push(start);
+    ring
 }
 
 pub(crate) fn arch(entity: &EntityType) -> Option<&document::classes::ToolsetEntity> {

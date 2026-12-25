@@ -17,7 +17,7 @@
 //! stores a single rule as the reference does and the rest as a custom
 //! query.
 
-use document::classes::civil::{CogoPoint, Comparison, PointOverrides, PointAttribute, PointQuery, QueryConstant, QueryExpression, NO_ELEVATION};
+use document::classes::aec::civil::{CogoPoint, Comparison, PointOverrides, PointAttribute, PointQuery, QueryConstant, QueryExpression, NO_ELEVATION};
 
 /// A point attribute a rule or a Query Builder row compares.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

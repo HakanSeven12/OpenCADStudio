@@ -12,7 +12,7 @@ The **Measure** list on the Draw tab has the four everyday measurements; `MEASUR
 | <img src="images/icons/measure-radius.svg" width="24" alt=""> | Radius | `MEASURERADIUS` | The radius and diameter of a circle or arc. |
 | <img src="images/icons/measure-angle.svg" width="24" alt=""> | Angle | `MEASUREANGLE` | An angle from three points, or between two lines. |
 | <img src="images/icons/area.svg" width="24" alt=""> | Area | `AREA` | The area and perimeter of points you pick or of closed objects. **Add** and **Subtract** keep a running total, so you can take the holes out of a floor area. |
-| <img src="images/icons/measure.svg" width="24" alt=""> | Quick | `MEASUREGEOM` › `Q` | Live: as the cursor moves, the distances to the nearest geometry horizontally and vertically. Click to write the values to the command line. |
+| <img src="images/icons/measure.svg" width="24" alt=""> | Quick | `MEASUREGEOM` › `Q` | Live: as the cursor moves, the distances to the nearest geometry horizontally and vertically, with the lengths and radii it finds, each beside its own line. Click to write the values to the command line, or in a closed area for its area and perimeter. |
 
 The last area and perimeter are kept in the `AREA` and `PERIMETER` system variables, so fields and scripts can use them.
 

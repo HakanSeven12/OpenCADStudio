@@ -6,8 +6,31 @@ use serde_json::{json, Value};
 use std::{
     io::{BufReader, Write},
     net::TcpListener,
+    sync::atomic::{AtomicUsize, Ordering},
     time::{Duration, Instant},
 };
+
+static ACTIVE_CONNECTIONS: AtomicUsize = AtomicUsize::new(0);
+
+/// Number of authenticated bridge connections currently open to this session.
+pub(in crate::app) fn active_connections() -> usize {
+    ACTIVE_CONNECTIONS.load(Ordering::Relaxed)
+}
+
+struct ActiveConnectionGuard;
+
+impl ActiveConnectionGuard {
+    fn enter() -> Self {
+        ACTIVE_CONNECTIONS.fetch_add(1, Ordering::Relaxed);
+        Self
+    }
+}
+
+impl Drop for ActiveConnectionGuard {
+    fn drop(&mut self) {
+        ACTIVE_CONNECTIONS.fetch_sub(1, Ordering::Relaxed);
+    }
+}
 
 /// How long a connection waits for the app's answer. A request runs
 /// before it is answered, so this covers the bridge's longest wait (60 s);
@@ -251,6 +274,7 @@ fn serve_stream(stream: std::net::TcpStream, sender: &mut mpsc::Sender<Envelope>
     let Ok(mut writer) = stream.try_clone() else {
         return;
     };
+    let mut _active_guard: Option<ActiveConnectionGuard> = None;
     loop {
         let Ok(reader_stream) = stream.try_clone() else {
             break;
@@ -273,6 +297,9 @@ fn serve_stream(stream: std::net::TcpStream, sender: &mut mpsc::Sender<Envelope>
             .is_some_and(|presented| crate::rest::constant_time_eq(presented.as_bytes(), token.as_bytes()))
         {
             break;
+        }
+        if _active_guard.is_none() {
+            _active_guard = Some(ActiveConnectionGuard::enter());
         }
         let persistent = request["persistent"].as_bool() == Some(true);
         if let Some(object) = request.as_object_mut() {

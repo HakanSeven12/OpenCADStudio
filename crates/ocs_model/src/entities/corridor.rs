@@ -16,7 +16,7 @@ use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex, Weak};
 
 use document::classes::ToolsetEntity;
-use document::classes::civil::{
+use document::classes::aec::civil::{
     self as c3d, AlignmentPiece, CivilKind, CurveStations, ProfilePiece, SubassemblyShape, TinSurface,
 };
 use document::entities::ExtendedEntityData;

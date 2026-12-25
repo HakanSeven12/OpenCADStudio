@@ -5,7 +5,7 @@
 use std::sync::atomic::{AtomicBool, AtomicU16, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use document::classes::civil as c3d;
+use document::classes::aec::civil as c3d;
 use document::entities::EntityCommon;
 use document::{EntityType, Handle};
 use iced::Task;

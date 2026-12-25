@@ -2137,7 +2137,9 @@ fn start_layoff(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
             "LAYOFF",
             "Select objects or [Mode]:",
             "Mode",
-            "MODE",
+            // The bare M: a selection prompt reads an M that is no option
+            // keyword of the step as Multiple.
+            "M",
             || crate::command::CmdResult::Dispatch("LAYOFF MODE".to_string()),
         );
         app.command_line.push_info(&cmd.prompt());
@@ -2190,10 +2192,22 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 ));
 
 fn start_layoff_mode(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
-    let current = if app.prefs.layoff_instant { "INSTANT" } else { "BATCH" };
+    // The option listing is drawn as buttons, so the text left beside them
+    // has to ask the question and name the current mode by itself.
+    let (current, prompt) = if app.prefs.layoff_instant {
+        (
+            "INSTANT",
+            "LAYOFF  Choose when layers turn off [Instant/Batch] <Instant>:",
+        )
+    } else {
+        (
+            "BATCH",
+            "LAYOFF  Choose when layers turn off [Instant/Batch] <Batch>:",
+        )
+    };
     let command = crate::command::KeywordCommand::new(
         "LAYOFF MODE",
-        "LAYOFF  Mode [Instant/Batch]:",
+        prompt,
         vec![("Instant", "INSTANT", None), ("Batch", "BATCH", None)],
     ).with_default(current);
     app.command_line.push_info(&command.prompt());

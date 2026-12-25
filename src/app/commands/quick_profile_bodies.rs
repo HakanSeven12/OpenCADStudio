@@ -58,6 +58,7 @@ impl OpenCADStudio {
             !common.invisible && doc.layers.get(&common.layer).is_none_or(|l| !l.flags.off && !l.flags.frozen)
         };
         let (mut ifcs, mut solids) = (Vec::new(), Vec::new());
+        let look = crate::entities::arch::Look::new(doc, None);
         for &handle in &record.entity_handles {
             let Some(entity) = doc.get_entity(handle).filter(|e| shown(e)) else { continue };
             match entity {
@@ -70,7 +71,7 @@ impl OpenCADStudio {
                     ifcs.push(IfcSource { name: block.name.clone(), path: crate::io::xref::resolve_path(&block.xref_path, &base), to_drawing: matrix(|p| t.apply(p)) });
                 }
                 EntityType::Extended(extended) => {
-                    let document::entities::ExtendedEntityData::Arch(data) = &extended.data else { continue };
+                    let (document::entities::ExtendedEntityData::Arch(data) | document::entities::ExtendedEntityData::Aec(data)) = &extended.data else { continue };
                     let label = match data.dxf_name.as_str() {
                         "AEC_WALL" => crate::tr!("quick-profile", "body-wall"),
                         "AEC_DOOR" => crate::tr!("quick-profile", "body-door"),
@@ -84,7 +85,7 @@ impl OpenCADStudio {
                             let m = matrix(|p| t.apply(p));
                             b.triangles.iter().map(|tri| tri.map(|p| m.transform_point3(p))).collect::<Vec<_>>()
                         }),
-                        None => crate::entities::arch::body(entity, doc).map(|b| b.triangles),
+                        None => crate::entities::arch::body(entity, doc, &look).map(|b| b.triangles),
                     };
                     if let Some(faces) = body.filter(|f| !f.is_empty()) {
                         let (low, high) = faces.iter().flatten().fold((DVec3::MAX, DVec3::MIN), |(lo, hi), p| (lo.min(*p), hi.max(*p)));

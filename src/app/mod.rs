@@ -155,6 +155,7 @@ mod layers;
 #[cfg(test)]
 mod linetype_manager_tests;
 mod measurement;
+mod measurement_labels;
 mod model_ops;
 mod civil;
 #[cfg(test)]
@@ -166,6 +167,7 @@ mod civil_query;
 mod objects_query;
 mod meshing;
 mod surfacing;
+mod setting_value;
 mod sysvars;
 pub(crate) mod xref_pick;
 
@@ -176,6 +178,8 @@ pub(crate) use mtext_editor::prefs as mtext_prefs;
 mod import_command_tests;
 #[cfg(test)]
 mod helix_typed_values_tests;
+#[cfg(test)]
+mod template_annotation_scale_tests;
 #[cfg(test)]
 mod template_current_layer_tests;
 #[cfg(test)]
@@ -1336,6 +1340,8 @@ pub(crate) struct DialogStates {
     /// The SECTIONVOLUMES panel and its work.
     pub(crate) section_volumes_dialog: Option<crate::ui::window::section_volumes::State>,
     pub(crate) section_volumes_job: Option<crate::app::commands::section_volumes::Job>,
+    pub(crate) section_sheets_dialog: Option<crate::ui::window::section_sheets::State>,
+    pub(crate) section_sheets_job: Option<crate::app::commands::section_sheets::Job>,
     /// POINTCLOUDCLASSIFY: its settings and its run.
     pub(crate) pointcloud_classify: crate::app::commands::pointcloud_classify::Classify,
     /// STOCKPILEVOLUME: its settings and its run.
@@ -3381,6 +3387,8 @@ impl OpenCADStudio {
                 corridor_section_dialog: None,
                 section_volumes_dialog: None,
                 section_volumes_job: None,
+                section_sheets_dialog: None,
+                section_sheets_job: None,
                 pointcloud_classify: Default::default(),
                 stockpile_volume: Default::default(),
                 conform_string_dialog: None,

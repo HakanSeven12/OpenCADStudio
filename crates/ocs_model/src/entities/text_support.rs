@@ -927,7 +927,10 @@ pub fn reorder_rtl_runs(atoms: Vec<LayoutAtom>, formats: &Formats) -> Vec<Layout
                 RtlRunClass::Other => break,
             }
         }
-        while end < text_end && space(&atoms[end]) {
+        // The spaces after it turn round with it, up to a change of format:
+        // from there they belong to what follows (#5860), also when the code
+        // changes nothing, as `\H1x;` (measured).
+        while end < text_end && space(&atoms[end]) && atoms[end].run == atoms[end - 1].run {
             end += 1;
         }
         atoms[i..end].reverse();
@@ -1579,13 +1582,15 @@ fn layout_mtext_breaking(opts: &MTextRenderOpts, break_scale: f32) -> MTextLayou
         }
         let line_start_offset = doc_char_offset;
         let mut atoms: Vec<LayoutAtom> = Vec::new();
-        let pieces: Vec<(usize, Cow<MTextRunKind>)> = para
-            .runs
-            .iter()
-            .flat_map(|run| formats.pieces(run))
+        let runs = para.runs.iter().enumerate();
+        let pieces: Vec<(usize, usize, Cow<MTextRunKind>)> = runs
+            .flat_map(|(run, written)| {
+                let pieces = formats.pieces(written).into_iter();
+                pieces.map(move |(format, kind)| (run, format, kind))
+            })
             .collect();
         let mut line_breaks = Breaks::default();
-        for (format, kind) in &pieces {
+        for (run, format, kind) in &pieces {
             let format_of = &formats[*format];
             let atom = |kind: AtomKind, char_offset: usize, breaks: bool| LayoutAtom {
                 room: match &kind {
@@ -1595,6 +1600,7 @@ fn layout_mtext_breaking(opts: &MTextRenderOpts, break_scale: f32) -> MTextLayou
                 },
                 kind,
                 format: *format,
+                run: *run,
                 char_offset,
                 breaks,
             };
@@ -2050,6 +2056,7 @@ fn layout_mtext_breaking(opts: &MTextRenderOpts, break_scale: f32) -> MTextLayou
                             room: measure(&formats[atom.format], &letter),
                             kind: AtomKind::Word(letter),
                             format: atom.format,
+                            run: atom.run,
                             char_offset: atom.char_offset + index,
                             breaks: false,
                         }
@@ -2769,6 +2776,35 @@ mod adapter_tests {
         assert!((st.height_mul - 2.0).abs() < 1e-4, "got {}", st.height_mul);
     }
 
+    /// `\W0.7;` replaces the width factor of the style; `\W0.7x;` multiplies
+    /// the one in force (#5846). A run keeps it relative to the style's.
+    #[test]
+    fn an_absolute_width_code_replaces_the_width_of_the_style() {
+        let drawn = |value: &str, style: f32| {
+            let (_, state) = first_run(&adapt_mtext_paragraphs(value, 2.5, style));
+            state.width_mul * style
+        };
+        for (value, style, width) in [
+            ("x", 0.7, 0.7),
+            ("\\W0.7;x", 1.0, 0.7),
+            ("\\W0.7;x", 0.7, 0.7),
+            ("{\\W1;x}", 0.75, 1.0),
+            ("\\W0.5x;x", 0.8, 0.4),
+            ("\\W2;\\W0.5x;x", 0.8, 1.0),
+        ] {
+            assert!((drawn(value, style) - width).abs() < 1e-5, "{value} in {style}");
+        }
+        // Outside the braces the text is in the style's width again.
+        let lines = adapt_mtext_paragraphs("{\\W1;a}b\\Pc", 2.5, 0.75);
+        let widths: Vec<f32> = lines
+            .iter()
+            .flat_map(|line| &line.runs)
+            .map(|run| run.state.width_mul * 0.75)
+            .collect();
+        assert_eq!(widths.len(), 3);
+        assert!((widths[0] - 1.0).abs() < 1e-5 && widths[1] == 0.75 && widths[2] == 0.75);
+    }
+
     #[test]
     fn color_font_oblique_valign_decoration() {
         let (_, c) = first_run(&adapt_mtext_paragraphs("\\C1;red", 2.5, 1.0));
@@ -3024,6 +3060,7 @@ mod v_anchor_tests {
                         super::AtomKind::Word(w.to_string())
                     },
                     format: 0,
+                    run: 0,
                     char_offset: 0,
                     room: Default::default(),
                     breaks: true,
@@ -3056,6 +3093,48 @@ mod v_anchor_tests {
         assert_eq!(reorder(&["שלום", " ", "«x"]), vec![" ", "שלום", "«x"]);
     }
 
+    /// A space formatted apart from the right-to-left words before it is not
+    /// theirs: `{\\fArial|b0|i0|c178|p34;رقم اللوحة } AR-3007`, as another
+    /// program writes it, keeps the gap before `AR-3007`.
+    #[test]
+    fn a_space_of_another_format_does_not_turn_round_with_the_run() {
+        let style = super::ResolvedTextStyle::default();
+        let mut formats = super::Formats::new(&style, 1.0);
+        let plain = formats.of(&super::RunState::default());
+        let arabic = formats.of(&super::RunState {
+            font: Some("Arial".to_string()),
+            ..Default::default()
+        });
+        let line = |spaces: &[usize]| -> String {
+            // Each format is a run of its own.
+            let atom = |kind, format| super::LayoutAtom {
+                kind,
+                format,
+                run: format,
+                char_offset: 0,
+                room: Default::default(),
+                breaks: true,
+            };
+            let word = |w: &str, format| atom(super::AtomKind::Word(w.to_string()), format);
+            let space = |format| atom(super::AtomKind::Space, format);
+            let mut atoms = vec![word("رقم", arabic), space(arabic), word("اللوحة", arabic)];
+            atoms.extend(spaces.iter().map(|format| space(*format)));
+            atoms.push(word("AR-3007", plain));
+            super::reorder_rtl_runs(atoms, &formats)
+                .into_iter()
+                .map(|a| match a.kind {
+                    super::AtomKind::Word(w) => w,
+                    _ => " ".to_string(),
+                })
+                .collect()
+        };
+        assert_eq!(line(&[arabic, plain]), " اللوحة رقم AR-3007");
+        assert_eq!(line(&[plain]), "اللوحة رقم AR-3007");
+        // Its own spaces still turn round with it.
+        assert_eq!(line(&[arabic]), " اللوحة رقمAR-3007");
+        assert_eq!(line(&[arabic, arabic]), "  اللوحة رقمAR-3007");
+    }
+
     /// #4975: a number inside an Arabic sentence split it into runs that
     /// each turned round alone, so the words came out in the wrong order
     /// with the number glued to one of them.
@@ -3068,6 +3147,7 @@ mod v_anchor_tests {
                     atoms.push(super::LayoutAtom {
                         kind: super::AtomKind::Space,
                         format: 0,
+                        run: 0,
                         char_offset: 0,
                         room: Default::default(),
                         breaks: true,
@@ -3076,6 +3156,7 @@ mod v_anchor_tests {
                 atoms.push(super::LayoutAtom {
                     kind: super::AtomKind::Word(w.to_string()),
                     format: 0,
+                    run: 0,
                     char_offset: 0,
                     room: Default::default(),
                     breaks: true,

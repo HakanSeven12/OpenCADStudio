@@ -827,6 +827,9 @@ pub struct LayoutAtom {
     pub kind: AtomKind,
     /// Index of its format in the text's [`Formats`].
     pub format: usize,
+    /// Index of the run of its paragraph it was written in. A code that changes
+    /// nothing starts another run of the same format.
+    pub run: usize,
     pub char_offset: usize,
     /// The room of a word or a blank.
     pub room: Room,
@@ -1462,6 +1465,7 @@ mod tests {
                 _ => AtomKind::Word(text.to_string()),
             },
             format,
+            run: 0,
             char_offset: 0,
             breaks: true,
         };

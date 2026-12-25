@@ -640,6 +640,7 @@ impl OpenCADStudio {
             Message::CorridorProperties(msg) => self.update_corridor_properties(msg),
             Message::CorridorSection(msg) => self.update_corridor_section(msg),
             Message::SectionVolumes(msg) => self.update_section_volumes(msg),
+            Message::SectionSheets(msg) => self.update_section_sheets(msg),
             Message::ConformString(msg) => self.update_conform_string(msg),
             Message::ExtendGrade(msg) => self.update_extend_grade(msg),
             Message::AlignmentReport(msg) => self.update_alignment_report(msg),

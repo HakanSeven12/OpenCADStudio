@@ -1,12 +1,12 @@
 //! Property sets: named values of the user's own on any object, as
-//! `document::classes::arch::property_set` reads and writes them.
+//! `document::classes::aec::property_set` reads and writes them.
 
-pub use document::classes::arch::property_set::{
+pub use document::classes::aec::property_set::{
     add_properties, add_property_set_definition, detach_property_set, property_set_definitions, property_sets,
     remove_property, set_property_values, Attachment, NewProperty, PropertyDefinition, PropertyKind, PropertySet,
     PropertySetDefinition, PropertyValue,
 };
-use document::classes::arch::property_set::{
+use document::classes::aec::property_set::{
     apply_definition_to, attach_property_sets, property_set_definition, set_property_set_objects,
 };
 use document::entities::{Dimension, EntityType, SurfaceKind};
@@ -200,7 +200,7 @@ pub fn adopt_copies(document: &mut Document, copies: impl IntoIterator<Item = Ha
 /// Whether `object` is the record of a set. A paste leaves it behind and
 /// carries its values instead ([`paste`]).
 pub fn is_set(object: &document::objects::ObjectType) -> bool {
-    matches!(object, document::objects::ObjectType::Arch(record) if record.cpp_class_name == "AecDbPropertySet")
+    object.toolset_record().is_some_and(|(_, record)| record.cpp_class_name == "AecDbPropertySet")
 }
 
 /// Attaches the `carried` sets of a pasted object: by the drawing's own

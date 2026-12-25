@@ -203,7 +203,13 @@ impl<'a> HostSession<'a> {
             .is_some_and(|layer| layer.is_locked())
     }
 
-    pub fn add_entity(&mut self, mut entity: EntityType) -> Handle {
+    pub fn add_entity(&mut self, entity: EntityType) -> Handle {
+        self.add_entity_in(entity, false)
+    }
+
+    /// [`Self::add_entity`], with `model_space` into model space whatever
+    /// layout is current.
+    pub(super) fn add_entity_in(&mut self, mut entity: EntityType, model_space: bool) -> Handle {
         if self.prepare_scripted_raster_image(&mut entity).is_err() {
             return Handle::NULL;
         }
@@ -250,7 +256,12 @@ impl<'a> HostSession<'a> {
             eprintln!("[plugin] add_entity refused: the target layer is locked");
             return Handle::NULL;
         }
-        let handle = self.app.tabs[self.tab].scene.add_entity(entity);
+        let scene = &mut self.app.tabs[self.tab].scene;
+        let handle = if model_space {
+            scene.add_entity_to_model_space(entity)
+        } else {
+            scene.add_entity(entity)
+        };
         self.app.sync_registered_layers(self.tab);
         self.app.tabs[self.tab].mark_plugin_entity_dirty(handle, epoch);
         self.publish_document_view();

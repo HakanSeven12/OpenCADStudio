@@ -1492,7 +1492,7 @@ impl Scene {
                         self.session.record_undo_object_before(handle, Some(before));
                     }
                 }
-                let _ = document::classes::civil::remove_cogo_point(&mut self.session.document, h);
+                let _ = document::classes::aec::civil::remove_cogo_point(&mut self.session.document, h);
             }
             self.session.document.remove_entity_arc(h);
             // The set entry dies with its entity (an absent entity is never

@@ -626,7 +626,9 @@ pub fn view_blocks<'a>(state: &'a PointBlocksWindow, sizing: crate::ui::modal::M
                 row![
                     Space::new().width(Fill),
                     button(small(t!("Cancel")))
-                        .on_press(msg(PointToolMsg::PickerCancel))
+                        .on_press(crate::ui::style::form::on_escape_first(msg(
+                            PointToolMsg::PickerCancel
+                        )))
                         .style(button_style(false))
                         .padding([4, 10]),
                     button(small(t!("Apply")))

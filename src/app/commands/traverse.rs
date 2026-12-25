@@ -4,7 +4,7 @@
 //! the adjustment window, its reports and the adjustment applied to the
 //! drawing.
 
-use document::classes::civil as c3d;
+use document::classes::aec::civil as c3d;
 use document::types::{Vector2, Vector3};
 use document::{EntityType, Handle};
 use iced::Task;

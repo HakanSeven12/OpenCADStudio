@@ -17,7 +17,7 @@ fn app() -> (OpenCADStudio, usize, Handle) {
     let (e, n) = (500_000.0, 6_000_000.0);
     let z = |x: f64| if x <= 40.0 { 10.0 + 0.05 * x } else { 12.0 - 0.1 * (x - 40.0) };
     let v: Vec<Vector3> = [(0.0, 0.0), (40.0, 0.0), (100.0, 0.0), (0.0, 100.0), (40.0, 100.0), (100.0, 100.0)].iter().map(|&(x, y)| Vector3::new(e + x, n + y, z(x))).collect();
-    document::classes::civil::add_tin_surface_from_triangles(&mut app.tabs[i].scene.session.document, "Design", &v, &[[0, 1, 4], [0, 4, 3], [1, 2, 5], [1, 5, 4]], &[false; 4], None).unwrap();
+    document::classes::aec::civil::add_tin_surface_from_triangles(&mut app.tabs[i].scene.session.document, "Design", &v, &[[0, 1, 4], [0, 4, 3], [1, 2, 5], [1, 5, 4]], &[false; 4], None).unwrap();
     let mut kerb = Polyline3D::new();
     kerb.add_vertex(Vector3::new(e + 20.0, n, 10.0));
     kerb.add_vertex(Vector3::new(e + 20.0, n + 100.0, 11.0));
@@ -173,7 +173,7 @@ fn a_section_along_an_alignment_is_kept_as_a_profile_and_its_view() {
     let _ = app.update(Message::QuickProfile(QuickProfileMsg::Keep));
     assert!(app.tabs[i].active_cmd.is_none(), "a polyline's section cannot be kept");
 
-    let alignment = document::classes::civil::add_alignment(&mut app.tabs[i].scene.session.document, "Road", &[Vector2::new(500_010.0, 6_000_030.0), Vector2::new(500_090.0, 6_000_030.0)], None).unwrap();
+    let alignment = document::classes::aec::civil::add_alignment(&mut app.tabs[i].scene.session.document, "Road", &[Vector2::new(500_010.0, 6_000_030.0), Vector2::new(500_090.0, 6_000_030.0)], None).unwrap();
     quick_profile(&mut app, i, |c| c.on_entity_pick(alignment, glam::DVec3::ZERO));
     let keep = |app: &mut OpenCADStudio, y: f64| {
         let _ = app.update(Message::QuickProfile(QuickProfileMsg::Keep));

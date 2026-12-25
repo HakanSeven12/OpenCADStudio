@@ -2425,6 +2425,14 @@ impl OpenCADStudio {
         }
         let tab = &mut self.tabs[i];
         tab.scene.session.active_viewport = None;
+        // The drawing says which space is open, and its header has the limits
+        // of that sheet. A step that kept the structure took both back.
+        let session = &tab.scene.session;
+        let told = crate::io::saved_active_layout(&session.document);
+        if told.as_deref().unwrap_or("Model") != session.current_layout {
+            tab.scene.load_current_layout_state();
+            tab.scene.sync_active_space_to_document();
+        }
         tab.scene.restore_saved_camera_view_only();
         tab.last_synced_camera_gen = tab.scene.epochs.camera_generation;
         tab.refresh_active_ucs();

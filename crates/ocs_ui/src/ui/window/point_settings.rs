@@ -4,7 +4,7 @@
 //! Creation, Default Styles, Default Name Format, Point Identity), each
 //! group folding open and shut. OK writes them to the drawing.
 
-use document::classes::civil::PointCreationSettings;
+use document::classes::aec::civil::PointCreationSettings;
 use iced::widget::{button, column, container, pick_list, row, scrollable, text, text_input, Space};
 use iced::{Element, Fill, Length};
 
@@ -435,7 +435,7 @@ pub fn view<'a>(w: &'a PointSettingsWindow, sizing: crate::ui::modal::ModalSizin
 mod typed_unit_tests {
     use super::{Entry, PointSettingsWindow};
     use crate::entities::common::{set_unit_context, unit_context, UnitContext};
-    use document::classes::civil::PointCreationSettings;
+    use document::classes::aec::civil::PointCreationSettings;
 
     #[test]
     fn the_elevation_is_a_length_and_a_point_number_a_whole_number() {

@@ -167,7 +167,7 @@ struct UpdatePoint {
 }
 
 /// A point's current values, as the point database carries them (a
-/// position elevation of [`document::classes::civil::NO_ELEVATION`] is the
+/// position elevation of [`document::classes::aec::civil::NO_ELEVATION`] is the
 /// stored form of "no elevation"). The name is not kept: a name write goes
 /// through the naming function beside the change function, which takes the
 /// new name alone.
@@ -269,7 +269,7 @@ impl Task {
         context: &mut OpContext<'_, '_>,
         changes: &mut Vec<(Handle, crate::scene::ChangeKind)>,
     ) -> Result<Applied, String> {
-        use document::classes::civil as c3d;
+        use document::classes::aec::civil as c3d;
         use document::types::Vector3;
         match self {
             Task::UpdatePoint(UpdatePoint {
@@ -410,7 +410,7 @@ fn apply_moves(
     tasks: Vec<UpdatePoint>,
     changes: &mut Vec<(Handle, crate::scene::ChangeKind)>,
 ) -> Result<Vec<Applied>, String> {
-    use document::classes::civil as c3d;
+    use document::classes::aec::civil as c3d;
     use document::types::Vector3;
     let positions: Vec<(Handle, Vector3)> = tasks
         .iter()
@@ -1414,7 +1414,7 @@ fn point_group_update(
                 || overrides.locked
                 || !matches!(
                     overrides.classification,
-                    document::classes::civil::PointGroupClassification::None
+                    document::classes::aec::civil::PointGroupClassification::None
                 );
             if has_overrides {
                 errors.push(field_error(
@@ -2366,7 +2366,7 @@ mod tests {
             assert_eq!(step.label, "Plugin change");
             // The point is in the database under its new number with the
             // new values; its record carries the number.
-            let points = document::classes::civil::cogo_points(host.document());
+            let points = document::classes::aec::civil::cogo_points(host.document());
             let point = points.iter().find(|p| p.number == 8).expect("point 8");
             assert_eq!(
                 (point.position.x, point.position.y, point.position.z),
@@ -2721,7 +2721,7 @@ mod tests {
             assert_eq!(errors[0].code, "UnknownPoint");
             assert_eq!(response.undo_step, None);
             // Nothing changed: the point still carries its values.
-            let points = document::classes::civil::cogo_points(host.document());
+            let points = document::classes::aec::civil::cogo_points(host.document());
             let point = points.iter().find(|p| p.number == 1).expect("point 1");
             assert_eq!((point.position.x, point.position.y), (10.0, 20.0));
         });
@@ -2926,7 +2926,7 @@ mod tests {
             let step = response.undo_step.as_ref().expect("one undo step");
             assert_eq!(step.label, "Plugin change");
             assert!(host.revision() > revision, "the applied items moved");
-            let points = document::classes::civil::cogo_points(host.document());
+            let points = document::classes::aec::civil::cogo_points(host.document());
             assert_eq!(
                 points.iter().find(|p| p.number == 1).unwrap().description.as_deref(),
                 Some("kept")
@@ -2974,7 +2974,7 @@ mod tests {
             assert_eq!(rejection_of(&response, 1).0, "UnknownHandle");
             assert_eq!(response.undo_step, None);
             assert_eq!(host.revision(), revision, "nothing changed");
-            let points = document::classes::civil::cogo_points(host.document());
+            let points = document::classes::aec::civil::cogo_points(host.document());
             let point = points.iter().find(|p| p.number == 1).expect("point 1");
             assert_eq!(point.description, None, "the valid item was not applied");
         });
@@ -3002,7 +3002,7 @@ mod tests {
             ));
             let step = response.undo_step.as_ref().expect("one undo step");
             assert_eq!(step.label, "Plugin change");
-            let points = document::classes::civil::cogo_points(host.document());
+            let points = document::classes::aec::civil::cogo_points(host.document());
             assert_eq!(
                 points
                     .iter()
@@ -3121,7 +3121,7 @@ mod tests {
             names.sort();
             assert_eq!(names, vec!["Alpha", "Beta"]);
             assert_eq!(group_numbers(host, group_a), vec![1, 3]);
-            let points = document::classes::civil::cogo_points(host.document());
+            let points = document::classes::aec::civil::cogo_points(host.document());
             assert!(
                 points.iter().any(|p| p.number == 3),
                 "the third point stays"
@@ -3162,7 +3162,7 @@ mod tests {
             // Nothing was applied: the group keeps its members and the
             // point keeps its number.
             assert_eq!(group_numbers(host, group), vec![1, 2]);
-            let points = document::classes::civil::cogo_points(host.document());
+            let points = document::classes::aec::civil::cogo_points(host.document());
             assert!(points.iter().any(|p| p.number == 1), "the point stays");
         });
     }
@@ -3253,7 +3253,7 @@ mod tests {
             assert_eq!(rejection_of(&response, 1).0, "RequestNotApplied");
             assert_eq!(response.undo_step, None);
             assert_eq!(group_numbers(host, alone), vec![1], "nothing applied");
-            let points = document::classes::civil::cogo_points(host.document());
+            let points = document::classes::aec::civil::cogo_points(host.document());
             assert!(points.iter().any(|p| p.number == 1), "the point stays");
         });
     }
@@ -3285,7 +3285,7 @@ mod tests {
                 vec![2],
                 "the dead number is gone"
             );
-            let points = document::classes::civil::cogo_points(host.document());
+            let points = document::classes::aec::civil::cogo_points(host.document());
             assert!(points.iter().any(|p| p.number == 9), "the renumber holds");
         });
     }
@@ -3336,7 +3336,7 @@ mod tests {
                 "the point is gone"
             );
             assert!(
-                document::classes::civil::cogo_points(host.document())
+                document::classes::aec::civil::cogo_points(host.document())
                     .iter()
                     .all(|p| p.number != 7),
                 "the database row is gone"
@@ -3440,16 +3440,16 @@ mod tests {
             let keeper_point = create_point(host, Some(2));
             let keeper = point_number_of(host.document(), keeper_point).unwrap();
             let group = create_group(host, "Locked", &[number, keeper]);
-            document::classes::civil::set_point_group_overrides(
+            document::classes::aec::civil::set_point_group_overrides(
                 host.document_mut(),
                 group,
-                &document::classes::civil::PointGroupOverrides {
+                &document::classes::aec::civil::PointGroupOverrides {
                     point_style: None,
                     label_style: None,
                     elevation: None,
                     raw_description: None,
                     locked: true,
-                    classification: document::classes::civil::PointGroupClassification::None,
+                    classification: document::classes::aec::civil::PointGroupClassification::None,
                 },
             )
             .expect("the lock is written");
@@ -3534,7 +3534,7 @@ mod tests {
                     summary_of(&response, at);
                 }
             }
-            let points = document::classes::civil::cogo_points(host.document());
+            let points = document::classes::aec::civil::cogo_points(host.document());
             assert_eq!(points.len(), 2000);
             for (at, handle) in handles.iter().enumerate() {
                 let n = handle.value();
@@ -3636,7 +3636,7 @@ mod tests {
                 response.undo_step.as_ref().map(|step| step.label.as_str()),
                 Some("Ändern é € 🚀")
             );
-            let points = document::classes::civil::cogo_points(host.document());
+            let points = document::classes::aec::civil::cogo_points(host.document());
             assert_eq!(
                 points
                     .iter()
@@ -3718,7 +3718,7 @@ mod tests {
                 steps_open + 1,
                 "the gesture lands exactly one step"
             );
-            let points = document::classes::civil::cogo_points(host.document());
+            let points = document::classes::aec::civil::cogo_points(host.document());
             assert_eq!(
                 points.iter().find(|p| p.number == 1).unwrap().description.as_deref(),
                 Some("één")
@@ -4005,15 +4005,15 @@ mod tests {
             assert_eq!(code, "InvalidParams", "{message}");
             assert_eq!(errors[0].code, "GroupUnregistered", "{message}");
             // The group that carries overrides.
-            let overrides = document::classes::civil::PointGroupOverrides {
+            let overrides = document::classes::aec::civil::PointGroupOverrides {
                 locked: true,
                 point_style: None,
                 label_style: None,
                 elevation: None,
                 raw_description: None,
-                classification: document::classes::civil::PointGroupClassification::None,
+                classification: document::classes::aec::civil::PointGroupClassification::None,
             };
-            document::classes::civil::set_point_group_overrides(
+            document::classes::aec::civil::set_point_group_overrides(
                 host.document_mut(),
                 group,
                 &overrides,
@@ -4083,7 +4083,7 @@ mod tests {
                 steps_open + 1,
                 "exactly one step for the joined best-effort request"
             );
-            let points = document::classes::civil::cogo_points(host.document());
+            let points = document::classes::aec::civil::cogo_points(host.document());
             let moved = points.iter().find(|p| p.number == 2).unwrap();
             assert_eq!(
                 (moved.position.x, moved.position.y, moved.position.z),

@@ -120,7 +120,7 @@ fn a_copy_and_a_paste_have_a_set_of_their_own() {
     let (pasted, _) = ocs_session::clipboard::kernel::paste_entities_kernel(&mut other, &entities, &deps, None, space);
     let bytes = document::acadrust::DwgWriter::write_to_vec(&other).unwrap();
     let back = document::acadrust::DwgReader::from_stream(std::io::Cursor::new(bytes)).read().unwrap();
-    let set = &document::classes::arch::property_set::property_sets(&back, pasted[0])[0];
+    let set = &document::classes::aec::property_set::property_sets(&back, pasted[0])[0];
     assert_eq!(set.object, pasted[0]);
     assert_eq!(set.values[0].1, PropertyValue::Text("Copper".into()));
 }

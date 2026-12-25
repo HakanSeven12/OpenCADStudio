@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
-use document::classes::civil::{CorridorRegion, TargetKind};
+use document::classes::aec::civil::{CorridorRegion, TargetKind};
 use document::{Document, EntityType, Handle};
 use ocs_corridor::{Path, Placed, Site};
 use ocs_geom::geom2d::polyline::BulgeArc;

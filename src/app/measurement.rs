@@ -64,11 +64,11 @@ impl OpenCADStudio {
 
 #[cfg(test)]
 mod measurement_tests {
-    use crate::ui::messages::ViewportMsg;
     use super::*;
     use crate::app::Message;
     use crate::command::{all_registered_command_names, StepInput};
     use crate::modules::{CadModule, ModuleEvent, RibbonItem};
+    use crate::ui::messages::{TabMsg, ViewportMsg};
     use glam::DVec3;
 
     fn app() -> OpenCADStudio {
@@ -293,5 +293,170 @@ mod measurement_tests {
         let _ = app.feed_command(StepInput::EntityPick(second, DVec3::Y));
         assert!(app.tabs[i].active_cmd.is_none());
         assert!(app.measurement_readout(i).unwrap().text.contains("90"));
+    }
+
+    /// Quick with the cursor in a 200 x 150 px rectangle whose top left corner
+    /// is at `corner` on the screen.
+    fn quick_in_rectangle(app: &mut OpenCADStudio, corner: Point) {
+        use document::entities::{LwPolyline, LwVertex};
+        use document::types::Vector2;
+        let i = app.active_tab;
+        app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
+        let mut rectangle = LwPolyline::new();
+        rectangle.is_closed = true;
+        {
+            let scene = &app.tabs[i].scene;
+            let bounds = scene.active_model_tile_bounds(800.0, 600.0);
+            let camera = scene.view_state.camera.borrow();
+            for (x, y) in [(0.0, 0.0), (200.0, 0.0), (200.0, 150.0), (0.0, 150.0)] {
+                let at = Point::new(corner.x + x - bounds.x, corner.y + y - bounds.y);
+                let world = camera.pick_on_target_plane(at, bounds);
+                rectangle
+                    .vertices
+                    .push(LwVertex::new(Vector2::new(world.x, world.y)));
+            }
+        }
+        app.tabs[i]
+            .scene
+            .add_entity(document::EntityType::LwPolyline(rectangle));
+        let _ = app.dispatch_command("MEASUREGEOM");
+        let _ = app.feed_command(StepInput::Text("Q".into()));
+        let _ = app.update(Message::Viewport(ViewportMsg::Move(Point::new(
+            corner.x + 70.0,
+            corner.y + 100.0,
+        ))));
+    }
+
+    fn label_count(app: &OpenCADStudio) -> usize {
+        app.measurement_screen_labels(app.active_tab, 0.0).0.len()
+    }
+
+    #[test]
+    fn quick_shows_labels_on_their_lines_and_no_box() {
+        let mut app = app();
+        quick_in_rectangle(&mut app, Point::new(300.0, 200.0));
+        let i = app.active_tab;
+        assert!(app.measurement_readout(i).is_none());
+        let (labels, area) = app.measurement_screen_labels(i, 90.0);
+        assert_eq!(
+            area,
+            iced::Rectangle::new(Point::ORIGIN, iced::Size::new(800.0, 510.0))
+        );
+        assert_eq!(labels.len(), 4, "{labels:?}");
+        let near = |p: Point, x: f32, y: f32| p.distance(Point::new(x, y)) < 1.0;
+        // From the cursor to the right side, and to the top.
+        let [from, to] = labels[0].line;
+        assert!(
+            near(from, 370.0, 300.0) && near(to, 500.0, 300.0),
+            "{labels:?}"
+        );
+        let [from, to] = labels[1].line;
+        assert!(
+            near(from, 370.0, 300.0) && near(to, 370.0, 200.0),
+            "{labels:?}"
+        );
+    }
+
+    #[test]
+    fn quick_area_click_shows_its_box_and_a_move_brings_the_labels_back() {
+        let mut app = app();
+        quick_in_rectangle(&mut app, Point::new(300.0, 200.0));
+        let i = app.active_tab;
+        let _ = app.update(Message::Viewport(ViewportMsg::LeftPress));
+        let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
+        let area = app.measurement_readout(i).expect("the area box");
+        assert!(area.text.contains("Area"), "{}", area.text);
+        assert_eq!(label_count(&app), 0);
+        let _ = app.update(Message::Viewport(ViewportMsg::Move(Point::new(
+            420.0, 260.0,
+        ))));
+        assert_eq!(label_count(&app), 4);
+    }
+
+    #[test]
+    fn labels_go_when_the_cursor_leaves_and_when_the_command_ends() {
+        let mut app = app();
+        quick_in_rectangle(&mut app, Point::new(300.0, 200.0));
+        assert_eq!(label_count(&app), 4);
+        let _ = app.update(Message::Viewport(ViewportMsg::Exit));
+        assert_eq!(label_count(&app), 0);
+        let _ = app.update(Message::Viewport(ViewportMsg::Move(Point::new(
+            420.0, 260.0,
+        ))));
+        assert_eq!(label_count(&app), 4);
+        let _ = app.update(Message::CommandLine(
+            crate::ui::command_line::CommandLineMsg::Escape,
+        ));
+        assert_eq!(label_count(&app), 0);
+    }
+
+    #[test]
+    fn labels_do_not_stay_when_their_lines_are_cleared() {
+        let mut app = app();
+        quick_in_rectangle(&mut app, Point::new(300.0, 200.0));
+        assert_eq!(label_count(&app), 4);
+        let i = app.active_tab;
+        app.tabs[i].scene.clear_preview_wire();
+        assert_eq!(label_count(&app), 0);
+    }
+
+    #[test]
+    fn labels_stay_in_the_active_view() {
+        for right in [false, true] {
+            let mut app = app();
+            let i = app.active_tab;
+            app.tabs[i].scene.split_active_pane(false);
+            app.tabs[i].scene.sync_tiles_from_panes(800.0, 600.0);
+            app.focus_model_pane(usize::from(right));
+            let x = if right { 450.0 } else { 50.0 };
+            quick_in_rectangle(&mut app, Point::new(x, 200.0));
+            let (labels, area) = app.measurement_screen_labels(i, 0.0);
+            // Less the divider between the two views.
+            let left = if right { 400.0 } else { 0.0 };
+            assert!(
+                (area.x - left).abs() < 2.0 && (area.width - 400.0).abs() < 2.0,
+                "{area:?}"
+            );
+            assert_eq!(labels.len(), 4, "{labels:?}");
+            let [from, _] = labels[0].line;
+            assert!(
+                from.distance(Point::new(x + 70.0, 300.0)) < 1.0,
+                "{labels:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn labels_use_the_units_of_the_active_drawing() {
+        let mut app = app();
+        let first = app.active_tab;
+        let _ = app.run_command_line("LUNITS 2");
+        let _ = app.update(Message::Tab(TabMsg::New));
+        let second = app.active_tab;
+        assert_ne!(first, second);
+        let _ = app.run_command_line("LUNITS 4");
+        for (tab, with_marks) in [(first, 0), (second, 4), (first, 0)] {
+            let _ = app.update(Message::Tab(TabMsg::Switch(tab)));
+            quick_in_rectangle(&mut app, Point::new(300.0, 200.0));
+            let (labels, _) = app.measurement_screen_labels(tab, 0.0);
+            assert_eq!(labels.len(), 4);
+            let marks = labels.iter().filter(|label| label.text.ends_with('"'));
+            assert_eq!(marks.count(), with_marks, "{labels:?}");
+            let _ = app.update(Message::CommandLine(
+                crate::ui::command_line::CommandLineMsg::Escape,
+            ));
+        }
+    }
+
+    #[test]
+    fn dist_keeps_its_box() {
+        let mut app = app();
+        let _ = app.dispatch_command("DIST");
+        let _ = app.feed_command(StepInput::Point(DVec3::ZERO));
+        let _ = app.update(Message::Viewport(ViewportMsg::Move(Point::new(
+            410.0, 310.0,
+        ))));
+        assert!(app.measurement_readout(app.active_tab).is_some());
+        assert_eq!(label_count(&app), 0);
     }
 }

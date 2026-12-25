@@ -4,9 +4,9 @@
 //! so each kind is rebuilt from the decoded record.
 
 use document::classes::ToolsetEntity;
-use document::classes::civil as c3d;
+use document::classes::aec::civil as c3d;
 use document::classes::ToolsetObject;
-use document::classes::civil::{
+use document::classes::aec::civil::{
     display_station, parse_format, property, AlignmentPiece, CogoPoint, AssemblyLayout, CivilKind, DisplayComponent, LabelPart, LabelText,
     ProfilePiece, ProfileViewFrame, TinSurface,
 };
@@ -28,7 +28,7 @@ type Key = (usize, usize);
 /// byte length) fingerprint -> (records' full-bytes content key, points).
 type CogoPointCache = std::collections::HashMap<u64, (u64, std::sync::Arc<Vec<CogoPoint>>)>;
 /// One point group: its numbers, its style references and its overrides.
-type PointGroup = (std::sync::Arc<Vec<u32>>, Vec<u64>, Option<document::classes::civil::PointGroupOverrides>);
+type PointGroup = (std::sync::Arc<Vec<u32>>, Vec<u64>, Option<document::classes::aec::civil::PointGroupOverrides>);
 
 /// Decoded geometry of the slow kinds (TIN, corridor), keyed by the record
 /// bytes it came from; an edited record has new bytes and decodes again.
@@ -625,7 +625,7 @@ pub fn current_cutter(document: &document::Document, handle: document::Handle) -
 /// A corridor's definition and whether its record holds built sections,
 /// kept while the record is the same: a built one takes over a second to
 /// read.
-pub(super) fn corridor_read(data: &ToolsetEntity) -> (Option<std::sync::Arc<document::classes::civil::CorridorDefinition>>, bool) {
+pub(super) fn corridor_read(data: &ToolsetEntity) -> (Option<std::sync::Arc<document::classes::aec::civil::CorridorDefinition>>, bool) {
     cached(data, 0xC0Du64 << 48, |d| {
         let (definition, sections) = (|| d.corridor_definition(), || d.corridor_sections().is_empty());
         // Each reads the whole record.
@@ -650,8 +650,8 @@ pub fn engine_source(document: &document::Document, handle: document::Handle) ->
 }
 
 /// The grids read from the files beside their drawings, by record.
-fn file_grids() -> &'static std::sync::Mutex<std::collections::HashMap<Vec<String>, std::sync::Arc<document::classes::civil::GridSurface>>> {
-    static GRIDS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<Vec<String>, std::sync::Arc<document::classes::civil::GridSurface>>>> = std::sync::OnceLock::new();
+fn file_grids() -> &'static std::sync::Mutex<std::collections::HashMap<Vec<String>, std::sync::Arc<document::classes::aec::civil::GridSurface>>> {
+    static GRIDS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<Vec<String>, std::sync::Arc<document::classes::aec::civil::GridSurface>>>> = std::sync::OnceLock::new();
     GRIDS.get_or_init(Default::default)
 }
 
@@ -683,7 +683,7 @@ fn zip_now() -> zip::DateTime {
 
 /// A grid surface's grid, from its record or (a million nodes or more) from
 /// the file beside its drawing that [`load_file_grids`] read.
-pub fn grid_surface(data: &ToolsetEntity) -> Option<document::classes::civil::GridSurface> {
+pub fn grid_surface(data: &ToolsetEntity) -> Option<document::classes::aec::civil::GridSurface> {
     data.grid_surface().or_else(|| {
         data.grid_surface_file()?;
         file_grids().lock().ok()?.get(&data.decode().strings).map(|g| (**g).clone())
@@ -692,7 +692,7 @@ pub fn grid_surface(data: &ToolsetEntity) -> Option<document::classes::civil::Gr
 
 /// Keeps the grid of a surface just made whose nodes go to a file beside
 /// the drawing (written with it, see [`write_file_grids`]).
-pub fn register_file_grid(data: &ToolsetEntity, grid: document::classes::civil::GridSurface) {
+pub fn register_file_grid(data: &ToolsetEntity, grid: document::classes::aec::civil::GridSurface) {
     if data.grid_surface_file().is_some() {
         let key = data.decode().strings;
         if let Ok(mut members) = file_members().lock() {
@@ -715,7 +715,7 @@ pub fn write_file_grids(doc: &document::Document, path: &std::path::Path) {
         let ExtendedEntityData::Civil(data) = &x.data else { continue };
         let Some(suffix) = data.grid_surface_file() else { continue };
         let Some(grid) = grid_surface(data) else { continue };
-        let member = document::classes::civil::grid_file_member(&grid);
+        let member = document::classes::aec::civil::grid_file_member(&grid);
         let write = || -> zip::result::ZipResult<()> {
             let mut zip = zip::ZipWriter::new(std::fs::File::create(dir.join(format!("{}{suffix}", stem.to_string_lossy())))?);
             let (name, date) = file_members().lock().ok().and_then(|m| m.get(&data.decode().strings).cloned()).unwrap_or_else(|| (format!("tmp{:X}.tmp", e.common().handle.value() & 0xFFFF), zip_now()));
@@ -1029,7 +1029,7 @@ fn unmasked(points: &[Vector2], start: f64, masks: &[(f64, f64)]) -> Vec<Vec<Vec
 
 /// A marker style's point symbol at `at` (`Marker::kind` bits: low 2 plus,
 /// 3 cross, 4 tick; +32 circle, +64 square).
-fn marker(out: &mut Decoded, style: Option<ProxyStyle>, at: Vector2, symbol: &document::classes::civil::Marker, scale: f64) {
+fn marker(out: &mut Decoded, style: Option<ProxyStyle>, at: Vector2, symbol: &document::classes::aec::civil::Marker, scale: f64) {
     let size = symbol.size * if symbol.absolute { 1.0 } else { scale };
     let p = |x: f64, y: f64| [at.x + x, at.y + y, 0.0];
     if symbol.kind & 32 != 0 {
@@ -1060,7 +1060,7 @@ fn marker(out: &mut Decoded, style: Option<ProxyStyle>, at: Vector2, symbol: &do
 }
 
 /// The marker style object's symbol and its first component's style.
-fn marker_style(document: &document::Document, handle: u64) -> Option<(document::classes::civil::Marker, Option<ProxyStyle>)> {
+fn marker_style(document: &document::Document, handle: u64) -> Option<(document::classes::aec::civil::Marker, Option<ProxyStyle>)> {
     let object = object_arch(document, handle)?;
     let symbol = object.marker()?;
     let components = object.display_components(|h| document.layers.iter().any(|l| l.handle.value() == h));
@@ -1179,7 +1179,7 @@ fn style_component(document: &document::Document, style: u64, index: usize) -> O
 }
 
 /// Point indices around an area, chaining its links end to end.
-fn area_border(shape: &document::classes::civil::SubassemblyShape, area: &[u32]) -> Option<Vec<u32>> {
+fn area_border(shape: &document::classes::aec::civil::SubassemblyShape, area: &[u32]) -> Option<Vec<u32>> {
     let ends = |link: u32| {
         let l = shape.links.get(link as usize)?;
         Some((*l.first()?, *l.last()?))
@@ -1444,7 +1444,7 @@ fn parcel(data: &ToolsetEntity, handle: u64, document: &document::Document, out:
     // The area label: the parcel's name at its label point, in its area
     // label style.
     if let (Some(label), Some(at)) = (label_style(document, &data.decode().handles), data.parcel_label()) {
-        let name = document::classes::civil::parcel_name(document, Handle::new(handle)).unwrap_or_default();
+        let name = document::classes::aec::civil::parcel_name(document, Handle::new(handle)).unwrap_or_default();
         let number = data.parcel_face().map(|f| f.0).or_else(|| data.parcel_entries().map(|(n, _)| n));
         let value = |property: u32, _: &[u32]| match property {
             PARCEL_NAME => Some(name.clone()),
@@ -1512,11 +1512,11 @@ fn dms(degrees: f64, options: &[u32]) -> String {
 /// added or removed object) rebuilds the index in one decoding pass.
 /// (Was: a decode-per-object scan per parcel; measured 20 ms per parcel on
 /// a 4,569-object document, ~1 s across 55 parcels.)
-fn site_topology(document: &document::Document, site: u64) -> Option<document::classes::civil::Topology> {
+fn site_topology(document: &document::Document, site: u64) -> Option<document::classes::aec::civil::Topology> {
     use std::collections::hash_map::DefaultHasher;
     use std::hash::{Hash, Hasher};
     use std::sync::{Arc, Mutex, OnceLock};
-    type Index = std::collections::HashMap<u64, document::classes::civil::Topology>;
+    type Index = std::collections::HashMap<u64, document::classes::aec::civil::Topology>;
     static CACHE: OnceLock<Mutex<(u64, Arc<Index>)>> = OnceLock::new();
     let cache = CACHE.get_or_init(|| Mutex::new((0, Arc::default())));
     // Fingerprint pass: no record decoding.
@@ -1556,7 +1556,7 @@ fn site_topology(document: &document::Document, site: u64) -> Option<document::c
 /// A lot line without a drawn cache: its edge in its site's topology.
 /// A lot line's run in its site's topology: its nodes, the crossings
 /// with other lot lines among them.
-fn lot_line_vertices(handle: u64, document: &document::Document) -> Option<Vec<document::classes::civil::TopologyVertex>> {
+fn lot_line_vertices(handle: u64, document: &document::Document) -> Option<Vec<document::classes::aec::civil::TopologyVertex>> {
     // The lot line's edge: the one carrying its edge id (members also list
     // the site's alignments and parcels, so their order is not the edges').
     let edge = arch_of(document, handle, CivilKind::Other).and_then(|a| a.parcel_segment_edge());
@@ -1578,7 +1578,7 @@ fn lot_line_vertices(handle: u64, document: &document::Document) -> Option<Vec<d
 
 fn lot_line(handle: u64, document: &document::Document, out: &mut Decoded) -> Option<()> {
     let run = lot_line_vertices(handle, document)?;
-    let topology = document::classes::civil::Topology { edges: vec![run], ..Default::default() };
+    let topology = document::classes::aec::civil::Topology { edges: vec![run], ..Default::default() };
     let points = topology.edge_points(0).into_iter().map(|p| [p.x, p.y, p.z]).collect();
     styled(out, Some(ProxyStyle::default()), points);
     Some(())
@@ -1756,7 +1756,7 @@ fn point_group_index(document: &document::Document) -> std::sync::Arc<Vec<PointG
 
 /// Whether a COGO point's stored z means it has no elevation.
 pub fn has_elevation(z: f64) -> bool {
-    z > document::classes::civil::NO_ELEVATION * 0.5
+    z > document::classes::aec::civil::NO_ELEVATION * 0.5
 }
 
 /// Everything in `out`, drawn in plan, moved up to the height `z`.
@@ -1903,6 +1903,20 @@ pub fn pipe_part_size(data: &ToolsetEntity, document: &document::Document) -> Op
     Some((family, size))
 }
 
+/// A pipe network pipe (`AECC_PIPE`) as a section cuts it: its centre
+/// line's ends, and its inside and outside diameters in drawing units where
+/// its part definition has them (the outside only with a wall thickness).
+pub fn pipe_cut_data(data: &ToolsetEntity, document: &document::Document) -> Option<([f64; 3], [f64; 3], Option<f64>, Option<f64>)> {
+    let (a, b) = data.pipe_ends()?;
+    let size = part_size(document, &data.decode().handles);
+    let inner = size.get("PipeInnerDiameter").or_else(|| size.get("BodyGeometry_Diameter")).copied().filter(|v| v.is_finite() && *v > 0.0);
+    let outer = match (inner, size.get("WallThickness").copied()) {
+        (Some(inner), Some(wall)) if wall.is_finite() && wall >= 0.0 => Some(inner + 2.0 * wall),
+        _ => None,
+    };
+    Some(([a.x, a.y, a.z], [b.x, b.y, b.z], inner, outer))
+}
+
 /// The Properties fields of a structure's insertion point, which edit (its
 /// elevation is the rim's); moving it takes the connected pipes' ends along.
 pub const STRUCTURE_EASTING: &str = "ext_civil_structure_easting";
@@ -1962,9 +1976,9 @@ fn parcel_sections(data: &ToolsetEntity, handle: u64, document: &document::Docum
     use crate::entities::common::ro_prop;
     use crate::entities::object::{PropSection, PropValue, Property};
     let h = Handle::new(handle);
-    let Some(p) = document::classes::civil::parcel_properties(document, h) else { return Vec::new() };
-    let info = document::classes::civil::parcel_info(document, h).unwrap_or_default();
-    let choices = document::classes::civil::parcel_style_choices(document, "AeccCreateParcelFromObjects");
+    let Some(p) = document::classes::aec::civil::parcel_properties(document, h) else { return Vec::new() };
+    let info = document::classes::aec::civil::parcel_info(document, h).unwrap_or_default();
+    let choices = document::classes::aec::civil::parcel_style_choices(document, "AeccCreateParcelFromObjects");
     let choice = |list: &[(String, Handle)], current: Handle| {
         let mut options: Vec<String> = list.iter().map(|s| s.0.clone()).collect();
         options.sort_by_key(|o| o.to_lowercase());
@@ -1972,7 +1986,7 @@ fn parcel_sections(data: &ToolsetEntity, handle: u64, document: &document::Docum
         PropValue::Choice { selected, options }
     };
     let row = |label: &str, field: &'static str, value: PropValue| Property { label: crate::t!(label).into_owned(), field, value };
-    let name = document::classes::civil::parcel_name(document, h).unwrap_or_default();
+    let name = document::classes::aec::civil::parcel_name(document, h).unwrap_or_default();
     let information = vec![
         row("Style", PARCEL_STYLE, choice(&choices.parcel_styles, p.style)),
         row("Parcel Area Label Style", PARCEL_AREA_LABEL_STYLE, choice(&choices.area_label_styles, p.area_label_style)),
@@ -1996,7 +2010,7 @@ fn parcel_sections(data: &ToolsetEntity, handle: u64, document: &document::Docum
     let (area, perimeter) = parcel_measures(data, document).unwrap_or_default();
     // The drawing's area and distance precisions (measured: 4 and 1 show
     // 40000.0000sq.m and 800.0m).
-    let precision = document::classes::civil::ambient_precision(document);
+    let precision = document::classes::aec::civil::ambient_precision(document);
     let (area_places, length_places) = (precision.area.map_or(2, |p| p as usize), precision.distance.map_or(3, |p| p as usize));
     let number = data.parcel_face().map(|f| f.0).or_else(|| data.parcel_entries().map(|e| e.0)).unwrap_or_default();
     let text = |label: &str, field: &'static str, value: String| row(label, field, PropValue::PlainText(value));
@@ -2095,7 +2109,7 @@ pub fn new_surface_style_entry() -> String {
 /// plan and contour intervals (every surface with the style follows a change).
 fn surface_style_rows(document: &document::Document, surface: u64) -> Vec<crate::entities::object::Property> {
     use crate::entities::object::{PropValue, Property};
-    let Some(style) = document::classes::civil::surface_style(document, Handle::new(surface)) else { return Vec::new() };
+    let Some(style) = document::classes::aec::civil::surface_style(document, Handle::new(surface)) else { return Vec::new() };
     let row = |label: &str, field: &'static str, value: PropValue| Property { label: crate::t!(label).into_owned(), field, value };
     let mut rows = Vec::new();
     let parts = object_arch(document, style.value()).map(|o| o.display_components(|h| document.layers.iter().any(|l| l.handle.value() == h))).unwrap_or_default();
@@ -2219,12 +2233,12 @@ fn other_properties(data: &ToolsetEntity, handle: u64, document: &document::Docu
                     rows.push(row("Maximum elevation", "ext_civil_max_elevation", format!("{hi:.3}")));
                 }
             }
-            let volume = data.tin_definitions().and_then(|(d, _)| d.into_iter().find(|d| matches!(d.operation, document::classes::civil::TinOperation::TinVolume { .. } | document::classes::civil::TinOperation::GridVolume { .. })));
+            let volume = data.tin_definitions().and_then(|(d, _)| d.into_iter().find(|d| matches!(d.operation, document::classes::aec::civil::TinOperation::TinVolume { .. } | document::classes::aec::civil::TinOperation::GridVolume { .. })));
             if let Some(d) = volume {
                 rows.push(row("Base Surface", "ext_civil_base_surface", d.sources.get(1).map(|h| surface_name_of(document, *h)).unwrap_or_default()));
                 rows.push(row("Comparison Surface", "ext_civil_comparison_surface", d.sources.first().map(|h| surface_name_of(document, *h)).unwrap_or_default()));
                 let (cut_factor, fill_factor) = match d.operation {
-                    document::classes::civil::TinOperation::TinVolume { cut_factor, fill_factor } | document::classes::civil::TinOperation::GridVolume { cut_factor, fill_factor, .. } => (cut_factor, fill_factor),
+                    document::classes::aec::civil::TinOperation::TinVolume { cut_factor, fill_factor } | document::classes::aec::civil::TinOperation::GridVolume { cut_factor, fill_factor, .. } => (cut_factor, fill_factor),
                     _ => (1.0, 1.0),
                 };
                 rows.push(row("Cut Factor", "ext_civil_cut_factor", format!("{cut_factor:.3}")));
@@ -2990,13 +3004,15 @@ fn feature_line(data: &ToolsetEntity, handle: u64, document: &document::Document
     // no id must not match them.
     let edge = topology.edge_ids.get(index).copied().filter(|id| *id != 0);
     let site = Handle::new(data.feature_line_container()?);
-    if let Some((g, edge)) = edge.and_then(|edge| {
-        c3d::site_gradings(document, site)
-            .into_iter()
-            .find(|g| [g.daylight_edge, g.start_edge, g.end_edge].contains(&edge))
-            .map(|g| (g, edge))
-    }) {
-        grading_edge(document, &topology, &g, (edge == g.daylight_edge).then(|| topology.edges[index].as_slice()), &points, out);
+    let faces: Vec<c3d::SiteGrading> = edge
+        .map(|edge| c3d::site_grading_faces(document, site).into_iter().filter(|g| [g.daylight_edge, g.start_edge, g.end_edge].contains(&edge)).collect())
+        .unwrap_or_default();
+    if let (Some(edge), Some(first)) = (edge, faces.first()) {
+        if first.daylight_edge != edge {
+            grading_edge(document, &topology, first, None, &[&points], out);
+        } else {
+            daylight_edge(document, &topology, index, &faces, &points, out);
+        }
         return Some(());
     }
     let components = style_components(document, &data.decode().handles, "AECC_FEATURELINE_STYLE");
@@ -3011,15 +3027,17 @@ fn grading(handle: u64, document: &document::Document, out: &mut Decoded) -> Opt
     let at = c3d::create::grading_anchor(document, Handle::new(handle))?;
     // ponytail: the site's container is found by a scan of the containers;
     // keep a grading → container index if drawings with many sites slow down.
-    let g = document.objects.iter().find_map(|(h, o)| match o {
+    // From the container's references, so a site whose elements do not
+    // read yet still draws its gradings' markers.
+    let cut = document.objects.iter().find_map(|(h, o)| match o {
         ObjectType::Civil(a) if a.dxf_name.eq_ignore_ascii_case("AECC_FEATURE_STYLE") && a.decode().handles.contains(&handle) => {
-            c3d::site_gradings(document, *h).into_iter().find(|g| g.grading.value() == handle)
+            c3d::site_grading_styles(document, *h).into_iter().find(|g| g[0] == handle).map(|g| g[1])
         }
         _ => None,
     })?;
-    let components = style_components(document, &[g.cut_style.value()], "AECC_GRADING_STYLE");
+    let components = style_components(document, &[cut], "AECC_GRADING_STYLE");
     let style = component(document, components.as_deref(), GRADING_MARKER)?;
-    let size = grading_marker_size(document, g.cut_style)?;
+    let size = grading_marker_size(document, Handle::new(cut))?;
     out.markers.push(ProxyMarker { at, size, style });
     Some(())
 }
@@ -3048,6 +3066,111 @@ const GRADING_MARKER: usize = 0;
 const GRADING_DAYLIGHT: usize = 1;
 const GRADING_PROJECTION: usize = 2;
 
+/// A site edge that is a grading's daylight line, drawn piece by piece by
+/// the grading each piece belongs to.
+///
+/// A grading whose daylight line runs into another grading's (measured: one
+/// graded across a pad's daylight line, v2) keeps a last face on the other
+/// grading's daylight line, with its end (or start) projection: the pieces
+/// beside a face that projection bounds are that grading's. The other
+/// pieces are the grading whose face names no projection (a closed
+/// footprint's); where its daylight line no longer closes, the pieces
+/// before the first vertex after its start that lies on its footprint draw
+/// no line (measured: the pad's south side between its corner and the point
+/// its daylight meets the footprint, v2).
+///
+/// Each vertex's projection line is drawn by the grading of the piece
+/// ending there, else of the piece starting there, else the closed
+/// footprint's; a vertex another edge of the site passes through draws
+/// none (the site keeps a projection edge there, or another grading's
+/// daylight line crosses there).
+fn daylight_edge(document: &document::Document, topology: &c3d::Topology, index: usize, faces: &[c3d::SiteGrading], points: &[[f64; 3]], out: &mut Decoded) {
+    let vertices = topology.edges[index].as_slice();
+    let edge = topology.edge_ids[index];
+    let n = vertices.len();
+    if n < 2 {
+        return;
+    }
+    let daylight: Vec<&c3d::SiteGrading> = faces.iter().filter(|g| g.daylight_edge == edge).collect();
+    let closed = daylight.iter().copied().find(|g| g.start_edge == 0 && g.end_edge == 0);
+    // The faces each projection edge's segments lie beside.
+    let beside = |id: i32| -> Vec<i32> {
+        topology
+            .edge_ids
+            .iter()
+            .position(|e| *e == id)
+            .map(|i| topology.edges[i].iter().flat_map(|v| [v.faces.0, v.faces.1]).filter(|f| *f > 1).collect())
+            .unwrap_or_default()
+    };
+    let bounded: Vec<(&c3d::SiteGrading, Vec<i32>)> = daylight
+        .iter()
+        .copied()
+        .filter(|g| daylight.iter().any(|o| o.grading != g.grading))
+        .filter(|g| g.start_edge != 0 || g.end_edge != 0)
+        .map(|g| (g, [g.start_edge, g.end_edge].into_iter().filter(|e| *e != 0).flat_map(beside).collect()))
+        .collect();
+    // Where a closed footprint's daylight line no longer closes, its line
+    // begins at its first vertex on the footprint after the start.
+    let begin = match closed {
+        Some(g) if vertices[0].node != vertices[n - 1].node => {
+            let footprint: Vec<i32> = topology.edge_ids.iter().position(|e| *e == g.footprint_edge).map(|i| topology.edges[i].iter().map(|v| v.node).collect()).unwrap_or_default();
+            (1..n).find(|k| footprint.contains(&vertices[*k].node)).unwrap_or(0)
+        }
+        _ => 0,
+    };
+    let owner = |k: usize| -> Option<&c3d::SiteGrading> {
+        let (a, b) = vertices[k].faces;
+        if let Some((g, _)) = bounded.iter().find(|(_, f)| f.contains(&a) || f.contains(&b)) {
+            return Some(*g);
+        }
+        if k < begin {
+            return None;
+        }
+        closed.or(daylight.first().copied())
+    };
+    let owners: Vec<Option<&c3d::SiteGrading>> = (0..n - 1).map(owner).collect();
+    // Each vertex's index among the points (an arc's points come between;
+    // an arc's first point is worked out, a hair off its vertex).
+    let mut at = Vec::with_capacity(n);
+    let mut j = 0;
+    for v in vertices {
+        let tolerance = 1e-9 * (1.0 + v.point.x.abs().max(v.point.y.abs()));
+        while j + 1 < points.len() && (points[j][0] - v.point.x).hypot(points[j][1] - v.point.y) > tolerance {
+            j += 1;
+        }
+        at.push(j);
+    }
+    // Nodes other edges pass through.
+    let shared: std::collections::HashSet<i32> = topology.edges.iter().enumerate().filter(|(i, _)| *i != index).flat_map(|(_, e)| e.iter().map(|v| v.node)).collect();
+    let mut drawn: Vec<*const c3d::SiteGrading> = Vec::new();
+    for g in owners.iter().flatten().copied().chain(closed) {
+        if drawn.contains(&(g as *const _)) {
+            continue;
+        }
+        drawn.push(g as *const _);
+        let emit: Vec<bool> = (0..n)
+            .map(|k| {
+                let by = (k > 0).then(|| owners[k - 1]).flatten().or_else(|| owners.get(k).copied().flatten()).or(closed);
+                by.is_some_and(|b| std::ptr::eq(b, g)) && !shared.contains(&vertices[k].node)
+            })
+            .collect();
+        let mut runs: Vec<&[[f64; 3]]> = Vec::new();
+        let mut k = 0;
+        while k + 1 < n {
+            if !owners[k].is_some_and(|o| std::ptr::eq(o, g)) {
+                k += 1;
+                continue;
+            }
+            let start = k;
+            while k + 1 < n && owners[k].is_some_and(|o| std::ptr::eq(o, g)) {
+                k += 1;
+            }
+            runs.push(&points[at[start]..=at[k]]);
+        }
+        grading_edge(document, topology, g, Some((vertices, &emit)), &runs, out);
+    }
+}
+
 /// A grading's daylight line or projection line in its site, drawn by the
 /// grading's styles: each piece standing above the grading's footprint
 /// (cut) with the cut style's Daylight Line or Projection Lines component,
@@ -3055,13 +3178,14 @@ const GRADING_PROJECTION: usize = 2;
 /// style draws both with it. A piece is a segment, classed by its two ends'
 /// heights over the footprint's nearest point in plan.
 ///
-/// A daylight line (`daylight` holds its vertices) also draws the
-/// projection lines the site keeps no edge for: from each of its vertices
-/// that is not inside a run of arcs to the nearest point of the footprint,
-/// where the two are apart (measured: at a pad's corners, from the corner
-/// to both ends of the daylight's corner arc); from the offsets' meeting
-/// point on the inside of a corner, to the corner.
-fn grading_edge(document: &document::Document, topology: &c3d::Topology, g: &c3d::SiteGrading, daylight: Option<&[c3d::TopologyVertex]>, points: &[[f64; 3]], out: &mut Decoded) {
+/// A daylight line (`daylight` holds its vertices, and which of them are
+/// this grading's) also draws the projection lines the site keeps no edge
+/// for: from each of its vertices that is not inside a run of arcs to the
+/// nearest point of the footprint, where the two are apart (measured: at a
+/// pad's corners, from the corner to both ends of the daylight's corner
+/// arc); from the offsets' meeting point on the inside of a corner, to the
+/// corner. `runs` are the pieces of the line this grading draws.
+fn grading_edge(document: &document::Document, topology: &c3d::Topology, g: &c3d::SiteGrading, daylight: Option<(&[c3d::TopologyVertex], &[bool])>, runs: &[&[[f64; 3]]], out: &mut Decoded) {
     let footprint: Vec<[f64; 3]> = topology
         .edge_ids
         .iter()
@@ -3111,9 +3235,9 @@ fn grading_edge(document: &document::Document, topology: &c3d::Topology, g: &c3d
         component(document, components.as_deref(), index)
     };
     let line = if daylight.is_some() { GRADING_DAYLIGHT } else { GRADING_PROJECTION };
-    if let Some(vertices) = daylight {
+    if let Some((vertices, emit)) = daylight {
         let n = vertices.len();
-        for (k, v) in vertices.iter().enumerate() {
+        for (k, v) in vertices.iter().enumerate().filter(|(k, _)| emit[*k]) {
             // The segment ending here is an arc, and so is the one starting here.
             let inside = k > 0 && k + 1 < n && vertices[k - 1].bulge != 0.0 && v.bulge != 0.0;
             // A closed line's last vertex is its first.
@@ -3127,21 +3251,23 @@ fn grading_edge(document: &document::Document, topology: &c3d::Topology, g: &c3d
             }
         }
     }
-    let mut run: Vec<[f64; 3]> = Vec::new();
-    let mut side = None;
-    for w in points.windows(2) {
-        let cut = rise(&w[0]) + rise(&w[1]) > 0.0;
-        if side != Some(cut) {
-            if let Some(s) = side {
-                styled(out, look(s, line), std::mem::take(&mut run));
+    for points in runs {
+        let mut run: Vec<[f64; 3]> = Vec::new();
+        let mut side = None;
+        for w in points.windows(2) {
+            let cut = rise(&w[0]) + rise(&w[1]) > 0.0;
+            if side != Some(cut) {
+                if let Some(s) = side {
+                    styled(out, look(s, line), std::mem::take(&mut run));
+                }
+                run = vec![w[0]];
+                side = Some(cut);
             }
-            run = vec![w[0]];
-            side = Some(cut);
+            run.push(w[1]);
         }
-        run.push(w[1]);
-    }
-    if let Some(s) = side {
-        styled(out, look(s, line), run);
+        if let Some(s) = side {
+            styled(out, look(s, line), run);
+        }
     }
 }
 
@@ -3611,7 +3737,7 @@ fn label_group(data: &ToolsetEntity, handle: u64, document: &document::Document,
                 if !labelled(index) {
                     continue;
                 }
-                let grade = |a: &document::classes::civil::Pvi, b: &document::classes::civil::Pvi| {
+                let grade = |a: &document::classes::aec::civil::Pvi, b: &document::classes::aec::civil::Pvi| {
                     (b.point.y - a.point.y) / (b.point.x - a.point.x)
                 };
                 let grade_in = index.checked_sub(1).map(|i| grade(&pvis[i], pvi));
@@ -3650,7 +3776,7 @@ fn label_group(data: &ToolsetEntity, handle: u64, document: &document::Document,
                     "AECC_VALIGNMENT_PVI_LABEL_GROUP" => {
                         // A start or end past the view is labelled where the
                         // profile crosses the view's edge.
-                        let edge = |point: Vector2, other: Option<&document::classes::civil::Pvi>| {
+                        let edge = |point: Vector2, other: Option<&document::classes::aec::civil::Pvi>| {
                             let station = point.x.clamp(frame.station_min, frame.station_max);
                             match other {
                                 Some(o) if station != point.x && o.point.x != point.x => {
@@ -3669,7 +3795,7 @@ fn label_group(data: &ToolsetEntity, handle: u64, document: &document::Document,
                         if !inside(point) {
                             continue;
                         }
-                        let pvi = &document::classes::civil::Pvi { point, curve_length: pvi.curve_length };
+                        let pvi = &document::classes::aec::civil::Pvi { point, curve_length: pvi.curve_length };
                         let q = at(pvi.point);
                         let Some(&(length, angle)) = style.lines.first() else {
                             continue;
@@ -4172,7 +4298,7 @@ mod tests {
 
 #[cfg(test)]
 mod tin_edges_tests {
-    use document::classes::civil::{TinSurface, TinTriangle, TinVertex};
+    use document::classes::aec::civil::{TinSurface, TinTriangle, TinVertex};
     use document::types::Vector3;
 
     /// A triangulated `quads × quads` grid (2 triangles per quad, shared
@@ -4367,7 +4493,7 @@ impl c3d::SurfaceEngine for SurfaceEngine {
 
 #[cfg(test)]
 mod cogo_point_elevation_tests {
-    use document::classes::civil as c3d;
+    use document::classes::aec::civil as c3d;
     use document::entities::ExtendedEntityData;
     use document::types::Vector3;
     use document::EntityType;

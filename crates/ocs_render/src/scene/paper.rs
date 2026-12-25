@@ -1199,17 +1199,19 @@ impl Scene {
         let frozen: HSet<Handle> = self.viewport_hidden_handles(vp_handle);
 
         let scale_handle = self.viewport_scale_handle(vp_handle);
-        self.tessellation.viewport_complex_lt
-            .set(self.viewport_complex_lt(vp_handle, false));
-        let WireSet { wires, points } = self.resident_wires_for(&self.view_spec(
+        let complex_lt = self.viewport_complex_lt(vp_handle, false);
+        self.tessellation.viewport_complex_lt.set(complex_lt);
+        let spec = self.view_spec(
             self.model_space_block_handle(),
             Some(self.viewport_annotation_multiplier(vp_handle)),
             scale_handle,
             None,
             Some(vp_handle),
-        ));
+        );
+        let WireSet { wires, points } = self.resident_wires_for(&spec);
         self.tessellation.viewport_complex_lt.set(None);
         let gen = self.tessellation.last_model_wire_gen.get();
+        self.make_walks_ahead(vp_handle, &spec, complex_lt, &wires);
         let sig = Self::frozen_layers_sig(&frozen);
         let patch = (!frozen.is_empty())
             .then(|| self.derive_frozen_wire_patch(gen, sig, &frozen))

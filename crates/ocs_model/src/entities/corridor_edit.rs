@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use document::classes::civil::{self as c3d, CivilKind, CorridorBuild, CorridorDefinition, TargetKind};
+use document::classes::aec::civil::{self as c3d, CivilKind, CorridorBuild, CorridorDefinition, TargetKind};
 use document::{Document, EntityType, Handle};
 use ocs_corridor::Baseline;
 use ocs_tin::Vector2;

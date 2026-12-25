@@ -133,17 +133,16 @@ impl ObjectStyle {
     }
 }
 
-/// The width the text draws with: the style's width times the object `\W`.
+/// The width the text draws with: the object `\W`, else the style's.
 pub(super) fn base_width(raw: &str, style: f64) -> Result<f64, EditError> {
-    let factor = leading_controls(raw, 'W')
+    leading_controls(raw, 'W')
         .last()
-        .map_or(Ok(1.), |r| width_code(raw, r))?;
-    Ok(style * factor)
+        .map_or(Ok(style), |r| width_code(raw, r))
 }
 
 /// Set the object width to `target` (the style's own with `None`). Every
 /// other `\W` keeps its ratio to the object width, so the text scales as
-/// one; the object `\W` is written relative to the style's width.
+/// one.
 pub(super) fn patch_width(raw: &str, style: f64, target: Option<f64>) -> Result<String, EditError> {
     let index = SourceIndex::new(raw);
     let count = index.validate(false)?;
@@ -151,8 +150,7 @@ pub(super) fn patch_width(raw: &str, style: f64, target: Option<f64>) -> Result<
     let old_base = base_width(raw, style)?;
     let wanted = target.unwrap_or(style);
     let ratio = wanted / old_base;
-    let relative = wanted / style;
-    if ![wanted, ratio, relative]
+    if ![wanted, ratio]
         .iter()
         .all(|v| v.is_finite() && *v > 0.)
     {
@@ -173,7 +171,7 @@ pub(super) fn patch_width(raw: &str, style: f64, target: Option<f64>) -> Result<
         }
     }
     if target.is_some() {
-        patches.push((0..0, format!("\\W{relative};")));
+        patches.push((0..0, format!("\\W{wanted};")));
     }
     let out = apply_patches(raw, patches)?;
     index.certify(&out, count)?;
@@ -789,8 +787,8 @@ mod tests {
     fn a_new_style_keeps_the_width_the_text_draws_with() {
         let mut app = app(r"\W1.5;ab");
         app.mtext_object_style("Wide".into());
-        // 1.5 wide on a style twice as wide is a 0.75 object factor.
-        assert_eq!(raw(&app), r"\W0.75;ab");
+        // The code replaces the style's width, so it stays as it is.
+        assert_eq!(raw(&app), r"\W1.5;ab");
         assert_eq!(ed(&app).style, "Wide");
         assert_eq!(ed(&app).width, "1.5");
         // Without an object width the text takes the new style's own.

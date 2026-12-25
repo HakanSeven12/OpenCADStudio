@@ -1063,9 +1063,9 @@ impl crate::command::PickInjection for OffsetFeatureCommand {
 
 /// A feature line's points as OFFSETFEATURE offsets them.
 pub fn feature_line_path(document: &document::Document, handle: Handle) -> Option<OffsetPath> {
-    let v = document::classes::civil::feature_line_vertices(document, handle)?;
+    let v = document::classes::aec::civil::feature_line_vertices(document, handle)?;
     let repeated = v.len() > 2 && v.first().map(|p| (p.point.x, p.point.y)) == v.last().map(|p| (p.point.x, p.point.y));
-    let closed = document::classes::civil::feature_line_closed(document, handle).unwrap_or(repeated);
+    let closed = document::classes::aec::civil::feature_line_closed(document, handle).unwrap_or(repeated);
     let n = if closed && repeated { v.len() - 1 } else { v.len() };
     Some((v[..n].iter().map(|p| (DVec2::new(p.point.x, p.point.y), p.point.z, p.bulge)).collect(), closed))
 }

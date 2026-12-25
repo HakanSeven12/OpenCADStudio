@@ -19,7 +19,7 @@
 //! named `ok:false` error; a field the record does not store is `null`
 //! or absent, never a guessed value.
 
-use document::classes::civil::{CriteriaValue, GradingCriteria, GradingGroupRecord, PointQuery};
+use document::classes::aec::civil::{CriteriaValue, GradingCriteria, GradingGroupRecord, PointQuery};
 use document::objects::ObjectType;
 use document::{Document, Handle};
 use serde_json::{json, Value};
@@ -402,7 +402,7 @@ fn typed_fields(document: &Document, object: &document::classes::ToolsetObject) 
                 "draw_order": object.point_group_draw_order(),
                 "numbers": object.point_group_numbers(),
                 "overrides": overrides,
-                "query": document::classes::civil::point_group_query(document, Handle::new(handle))
+                "query": document::classes::aec::civil::point_group_query(document, Handle::new(handle))
                     .map(|q| query_json(&q)),
             }))
         }
@@ -520,8 +520,8 @@ fn criteria_json(criteria: &GradingCriteria) -> Value {
 }
 
 /// How a point group query compares: the query's own words.
-fn comparison_name(comparison: document::classes::civil::Comparison) -> &'static str {
-    use document::classes::civil::Comparison as C;
+fn comparison_name(comparison: document::classes::aec::civil::Comparison) -> &'static str {
+    use document::classes::aec::civil::Comparison as C;
     match comparison {
         C::Equal => "eq",
         C::Greater => "gt",

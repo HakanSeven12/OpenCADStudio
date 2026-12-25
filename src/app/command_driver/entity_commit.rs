@@ -896,8 +896,13 @@ impl OpenCADStudio {
     }
 
     /// A hatch whose settings reorder it is undone with its sort table: the
-    /// draw order lives in an object, outside the entity delta.
+    /// draw order lives in an object, outside the entity delta. So does a
+    /// layer that is made for the hatch.
     fn hatch_undo_delta_safe(&self, i: usize) -> bool {
+        let layers = &self.tabs[i].scene.session.document.layers;
+        if !layers.contains(&self.hatch_layer(i)) {
+            return false;
+        }
         self.tabs[i]
             .active_cmd
             .as_ref()
@@ -906,9 +911,10 @@ impl OpenCADStudio {
     }
 
     /// The layer a hatch of the running command goes on (the Hatch panel's,
-    /// else the current one), and the panel's settings.
+    /// else that of `hatch_layer`, made when it does not exist yet), and the
+    /// panel's settings.
     fn hatch_commit_layer(
-        &self,
+        &mut self,
         i: usize,
     ) -> (
         String,
@@ -922,7 +928,8 @@ impl OpenCADStudio {
             .as_ref()
             .and_then(|settings| settings.layer.clone())
             .filter(|layer| self.tabs[i].scene.session.document.layers.get(layer).is_some())
-            .unwrap_or_else(|| self.tabs[i].active_layer.clone());
+            .unwrap_or_else(|| self.hatch_layer(i));
+        self.tabs[i].scene.ensure_layer(&layer);
         (layer, settings)
     }
 

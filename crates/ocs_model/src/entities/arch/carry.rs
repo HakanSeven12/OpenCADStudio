@@ -4,7 +4,7 @@
 
 use super::edit::{each_value, transform};
 use crate::entities::transform::EntityTransform;
-use document::classes::arch::{set_native_records, AecRecord, AecValue};
+use document::classes::aec::{set_native_records, AecRecord, AecValue};
 use document::classes::DxfClass;
 use document::objects::{Dictionary, ObjectType};
 use document::types::Handle;
@@ -220,7 +220,7 @@ pub fn settle_copies(
         let reactors = carried.objects.iter().find(|(handle, _)| *handle == source).and_then(|(_, object)| {
             Some(object.toolset_record()?.1.reactors.iter().filter_map(|h| made.get(h).copied()).collect::<Vec<_>>())
         });
-        if let (Some(reactors), Some(ObjectType::Arch(object))) = (reactors, document.objects.get_mut(&new)) {
+        if let (Some(reactors), Some(ObjectType::Arch(object) | ObjectType::Aec(object))) = (reactors, document.objects.get_mut(&new)) {
             object.reactors = reactors.into_iter().filter(|h| !h.is_null()).collect();
         }
     }

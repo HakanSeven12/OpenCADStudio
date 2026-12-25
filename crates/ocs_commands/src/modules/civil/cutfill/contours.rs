@@ -789,7 +789,8 @@ mod tests {
         let final_surface = grid_tin(EAST, NORTH, 4, 4, 5.0, 5.0, |e, _| 100.0 + 0.0137 * (e - EAST));
         let difference = Difference::new(&initial, &final_surface, 1.0).unwrap();
         let mine = contours(&difference, &[0.1, 0.2, 0.3]);
-        let theirs = difference.tin.contours(0.1);
+        // The engine also draws the border the surface rises from, at 0.
+        let theirs: Vec<_> = difference.tin.contours(0.1).into_iter().filter(|(value, _)| *value > 0.0).collect();
         assert_eq!(mine.lines.len(), theirs.len(), "{:?} {:?}", mine.lines.len(), theirs.len());
         for (line, (value, points)) in mine.lines.iter().zip(&theirs) {
             assert!((line.value - value).abs() < 1e-9);

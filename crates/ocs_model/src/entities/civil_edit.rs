@@ -1,7 +1,7 @@
 //! What an edit of an alignment's or a profile's points gives the codec's
 //! writers.
 
-use document::classes::civil::{AlignmentElementKind, ProfileForm, VertexCurve, VerticalCurve};
+use document::classes::aec::civil::{AlignmentElementKind, ProfileForm, VertexCurve, VerticalCurve};
 use document::classes::ToolsetEntity;
 use document::types::Vector2;
 use ocs_corridor::Error;
@@ -105,7 +105,7 @@ pub fn alignment_points(alignment: &ToolsetEntity) -> Option<(Vec<Vector2>, Vec<
 #[cfg(test)]
 mod tests {
     use super::*;
-    use document::classes::civil::{add_alignment, add_alignment_with_curves, add_profile, set_profile_pvis};
+    use document::classes::aec::civil::{add_alignment, add_alignment_with_curves, add_profile, set_profile_pvis};
     use document::entities::ExtendedEntityData;
     use document::{CadDocument, EntityType, Handle};
 

@@ -498,6 +498,72 @@ pub fn expand_block_object(
     }
 }
 
+/// The walked complex linetypes of the block reference `entity`, as
+/// [`tessellate_entity`] draws them unselected, made on any thread
+/// (`block_cache::insert_walks`).
+#[allow(clippy::too_many_arguments)]
+pub fn reference_walks(
+    document: &document::Document,
+    entity: &EntityType,
+    active_viewport: Option<Handle>,
+    bg_color: [f32; 4],
+    anno_scale: f32,
+    annotation_scale_handle: Option<Handle>,
+    block_cache: &std::sync::Arc<cache::block_cache::BlockCache>,
+    viewport_lt: &crate::scene::viewport_walk::ViewportLt,
+    display_options: crate::scene::cache::block_cache::DisplayOptions,
+) -> Option<cache::block_cache::InsertWalks> {
+    let contextual = crate::scene::annotative::entity_for_annotation_context(
+        document,
+        entity,
+        annotation_scale_handle,
+    );
+    let EntityType::Insert(insert) = contextual.as_ref() else {
+        return None;
+    };
+    let style = block_object_style(document, insert, active_viewport, bg_color, display_options);
+    let walks = cache::block_cache::insert_walks(
+        document,
+        block_cache,
+        insert,
+        insert.common.handle,
+        style.color,
+        style.aci,
+        style.pattern_length,
+        style.pattern,
+        style.line_weight_px,
+        style.layer,
+        style.layer_aci,
+        style.layer_plottable,
+        bg_color,
+        anno_scale,
+        complex_linetype_anno(document, anno_scale, Some(viewport_lt.factor)),
+        display_options,
+    )?;
+    let Some(filter) = pick::xclip::insert_spatial_filter(document, insert) else {
+        return Some(walks);
+    };
+    let transform = crate::scene::render_graph::insert_transform_with_policy(
+        document,
+        insert,
+        anno_scale,
+        crate::scene::BlockScalePolicy::default(),
+    );
+    let polygon = pick::xclip::world_clip_polygon_for_transform(filter, &transform);
+    let cache = std::sync::Arc::clone(block_cache);
+    Some(Box::new(move || {
+        let mut wires = walks();
+        pick::xclip::clip_wires(&mut wires, &polygon);
+        for wire in &mut wires {
+            if let Some(instance) = wire.render_instance.as_deref_mut() {
+                instance.source_id =
+                    cache.clip_source_id(instance.source_id, &polygon, instance.translation);
+            }
+        }
+        wires
+    }))
+}
+
 /// The section mark's viewing direction (paper-space, unit), derived entirely
 /// from the decoded model-documentation view graph:
 ///

@@ -1,7 +1,7 @@
 //! Writes what a rebuild makes of a corridor into the drawing's records, so
 //! that the corridor opens built, here and in the host application.
 
-use document::classes::civil::{
+use document::classes::aec::civil::{
     self as c3d, AppliedSubassembly, CivilKind, CorridorBuild, CorridorDefinition, CorridorLine, CorridorLink, CorridorPoint, CorridorSection, CorridorShape,
 };
 use document::types::Vector3;

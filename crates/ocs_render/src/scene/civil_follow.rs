@@ -9,7 +9,7 @@
 use super::{ChangeKind, Scene};
 use crate::entities::corridor::{self, Outcome, Rebuilds};
 use document::classes::ToolsetEntity;
-use document::classes::civil::CivilKind;
+use document::classes::aec::civil::CivilKind;
 use document::entities::{EntityType, ExtendedEntityData};
 use document::{Document, Handle};
 use rustc_hash::FxHashMap;

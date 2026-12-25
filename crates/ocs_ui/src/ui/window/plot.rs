@@ -1077,7 +1077,7 @@ fn page_setup_import_chooser<'a>(
         row![
             import,
             button(text(t!("Cancel")).size(11))
-                .on_press(msg(PageSetupImportMsg::Cancel))
+                .on_press(form::on_escape_first(msg(PageSetupImportMsg::Cancel)))
                 .style(btn(false))
                 .padding([4, 8]),
         ]
@@ -1236,7 +1236,9 @@ fn printer_options_editor<'a>(
             .padding([4, 10]),
         Space::new().width(Length::Fill),
         button(text(t!("Cancel")).size(11))
-            .on_press(Message::Plot(PlotMsg::Dlg(PlotDlgMsg::PrinterOptionsCancel)))
+            .on_press(form::on_escape_first(Message::Plot(PlotMsg::Dlg(
+                PlotDlgMsg::PrinterOptionsCancel
+            ))))
             .style(btn(false))
             .padding([4, 10]),
     ]
@@ -1356,7 +1358,7 @@ fn custom_paper_editor<'a>(draft: &'a CustomPaperDraft, width: Length) -> Elemen
             row![
                 Space::new().width(Length::Fill),
                 button(text(t!("Cancel")).size(11))
-                    .on_press(msg(CustomPaperMsg::Cancel))
+                    .on_press(form::on_escape_first(msg(CustomPaperMsg::Cancel)))
                     .style(btn(false))
                     .padding([4, 10]),
                 button(text(t!("Add")).size(11))
@@ -1481,7 +1483,9 @@ pub fn view_window(
                     .style(btn(true))
                     .padding([4, 8]),
                 button(crate::ui::icons::semantic(crate::ui::icons::CLOSE, 11.0))
-                    .on_press(Message::Plot(PlotMsg::Dlg(PlotDlgMsg::NameCancel)))
+                    .on_press(form::on_escape_first(Message::Plot(PlotMsg::Dlg(
+                        PlotDlgMsg::NameCancel
+                    ))))
                     .style(btn(false))
                     .padding([4, 8]),
             ]

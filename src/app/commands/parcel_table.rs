@@ -144,7 +144,7 @@ impl OpenCADStudio {
     /// area label styles, none ticked.
     pub(super) fn open_parcel_table(&mut self) {
         let doc = &self.tabs[self.active_tab].scene.session.document;
-        let choices = document::classes::civil::parcel_style_choices(doc, "AeccCreateParcelFromObjects");
+        let choices = document::classes::aec::civil::parcel_style_choices(doc, "AeccCreateParcelFromObjects");
         let mut label_styles: Vec<(String, u64, bool)> = choices.area_label_styles.iter().map(|(n, h)| (n.clone(), h.value(), false)).collect();
         label_styles.sort_by_key(|s| s.0.to_lowercase());
         let d = &mut self.dialogs.parcel_dialogs;

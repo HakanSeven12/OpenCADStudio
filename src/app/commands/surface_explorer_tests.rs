@@ -8,7 +8,7 @@ use crate::scene::surface_explorer::{Kind, Role};
 use crate::ui::dock::PanelId;
 use crate::ui::messages::{HistoryMsg, TabMsg};
 use crate::ui::window::surface_explorer::{Action, Change, SurfaceExplorerMsg};
-use document::classes::civil as c3d;
+use document::classes::aec::civil as c3d;
 use document::types::Vector3;
 use document::Handle;
 

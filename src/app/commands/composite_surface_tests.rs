@@ -2,7 +2,7 @@
 //! (E 500 000 / N 6 000 000).
 
 use super::*;
-use document::classes::civil as c3d;
+use document::classes::aec::civil as c3d;
 use document::types::Vector3;
 
 const E: f64 = 500_000.0;

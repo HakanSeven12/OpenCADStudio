@@ -218,6 +218,8 @@ mod locked_nested_fade_tests;
 #[cfg(test)]
 mod frozen_view_placements_tests;
 #[cfg(test)]
+mod last_used_sheet_tests;
+#[cfg(test)]
 mod layout_switch_reuse_tests;
 #[cfg(test)]
 mod block_walk_tests;
@@ -335,21 +337,30 @@ pub fn tessellate_entity_in(
     marks: ocs_session::EntityMarks<'_>,
     display_options: cache::block_cache::DisplayOptions,
 ) -> Vec<WireModel> {
-    let mut wires = convert::tess::tessellate_entity(
-        document,
-        selected,
-        active_viewport,
-        bg_color,
-        anno_scale,
-        annotation_scale_handle,
-        entity,
-        block_cache,
-        view_aabb,
-        world_per_pixel,
-        viewport_lt,
-        marks.reference_only,
-        display_options,
-    );
+    // A plugin's parts can stand in for the object's own lines: only those are
+    // drawn, plotted, highlighted and picked then.
+    let replaced = marks
+        .attached
+        .is_some_and(|store| store.replaced_by(entity.common().handle).is_some());
+    let mut wires = if replaced {
+        Vec::new()
+    } else {
+        convert::tess::tessellate_entity(
+            document,
+            selected,
+            active_viewport,
+            bg_color,
+            anno_scale,
+            annotation_scale_handle,
+            entity,
+            block_cache,
+            view_aabb,
+            world_per_pixel,
+            viewport_lt,
+            marks.reference_only,
+            display_options,
+        )
+    };
     if matches!(entity, EntityType::Solid3D(_) | EntityType::Surface(_)) {
         let handle = entity.common().handle;
         for source in model::solid_history::loft_visible_history_entities(document, handle) {
@@ -452,7 +463,7 @@ pub fn tessellate_entity_in(
 }
 
 /// The box the spatial index holds an object by: its own, grown over what
-/// plugins show with it.
+/// plugins show with it, or theirs alone when it stands in for the object.
 fn indexed_aabb(
     document: &Document,
     attached: &ocs_session::attached_graphics::AttachedStore,
@@ -460,9 +471,16 @@ fn indexed_aabb(
     entity: &EntityType,
 ) -> Option<[f64; 4]> {
     let own = entity_world_aabb_f64(entity)?;
-    if !attached.has(entity.common().handle) {
+    let handle = entity.common().handle;
+    if !attached.has(handle) {
         return Some(own);
     }
+    // Lines that are not drawn are not found either.
+    let own = if attached.replaced_by(handle).is_some() {
+        [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY]
+    } else {
+        own
+    };
     attached.entities(entity.common(), scale).iter().try_fold(own, |all, part| {
         let (min, max) = crate::entities::bounds::entity_bounds_in(document, part);
         let grown =
@@ -4334,6 +4352,14 @@ pub struct Tessellation {
     /// What each viewport's complex linetypes are baked at. It stays put
     /// while the view moves, so a wheel tick doesn't rebuild the resident set.
     viewport_complex_lt_baked: RefCell<HashMap<Handle, viewport_walk::ViewportLtBake>>,
+    /// The walks a worker makes for viewports at rest at a new scale, by
+    /// viewport ([`Scene::make_walks_ahead`]), and the one that asked last.
+    walks_ahead: RefCell<HashMap<Handle, viewport_walk::WalksAhead>>,
+    walks_wanted: std::cell::Cell<Option<(Handle, viewport_walk::ViewportLtBake)>>,
+    /// The resident set each viewport was last drawn from.
+    viewport_sets: RefCell<HashMap<Handle, viewport_walk::ViewportSet>>,
+    /// [`viewport_walk::WALKS_AHEAD_POINTS`], which a test lowers.
+    walks_ahead_points: std::cell::Cell<usize>,
     /// Set while a plot reads a viewport's set: its complex linetypes are
     /// walked at the current scale, with no pixel to leave a pattern under.
     complex_lt_plot: std::cell::Cell<bool>,
@@ -4439,6 +4465,10 @@ impl Tessellation {
             base_family_sig: std::cell::Cell::new(0),
             base_fade_handles: RefCell::new(Default::default()),
             viewport_complex_lt_baked: RefCell::new(HashMap::default()),
+            walks_ahead: RefCell::default(),
+            walks_wanted: std::cell::Cell::new(None),
+            viewport_sets: RefCell::default(),
+            walks_ahead_points: std::cell::Cell::new(viewport_walk::WALKS_AHEAD_POINTS),
             complex_lt_plot: std::cell::Cell::new(false),
             plotting: std::cell::Cell::new(false),
             resident_tess_guard: std::cell::Cell::new(0),
@@ -7054,10 +7084,18 @@ impl Scene {
     /// Mirror the active space (Model tile-mode vs a paper layout) into the
     /// document's persisted settings so it round-trips on save: the `$TILEMODE`
     /// header (`show_model_space`) and the `CTAB` current-tab variable. The
+    /// header also names the block of the sheet used last, which it keeps in
+    /// the Model tab: a save gives that block the name `*Paper_Space`. The
     /// reader restores it via [`current_layout`] on open. Called whenever the
     /// active layout changes; the file otherwise always reopened in Model.
     pub fn sync_active_space_to_document(&mut self) {
-        self.session.document.header.show_model_space = self.session.current_layout == "Model";
+        let model = self.session.current_layout == "Model";
+        let sheet = self.layout_block_handle(&self.session.current_layout);
+        let header = &mut self.session.document.header;
+        header.show_model_space = model;
+        if !model && !sheet.is_null() {
+            header.paper_space_block_handle = sheet;
+        }
         crate::entities::drawing_vars::set_saved_active_layout(&mut self.session.document, &self.session.current_layout);
     }
 

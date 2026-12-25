@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use document::classes::civil::{CorridorDefinition, TargetKind};
+use document::classes::aec::civil::{CorridorDefinition, TargetKind};
 use document::{Document, Handle};
 use iced::Task;
 

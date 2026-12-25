@@ -8,7 +8,11 @@ pub use crate::ui::messages::{Envelope, Reply};
 #[cfg(not(target_arch = "wasm32"))]
 mod transport;
 #[cfg(not(target_arch = "wasm32"))]
-pub(super) use transport::{serve_headless, subscribe};
+pub(super) use transport::{active_connections, serve_headless, subscribe};
+#[cfg(target_arch = "wasm32")]
+pub(super) fn active_connections() -> usize {
+    0
+}
 
 fn ifc_preview_info(dialog: &crate::ui::window::ifc_plan::IfcPlanDialog) -> Value {
     let p = &dialog.preview;
@@ -249,6 +253,7 @@ fn lossy_refusal(losses: &super::automation::SaveLosses) -> Value {
     error[..1].make_ascii_uppercase();
     let mut reply = failure("lossy_conversion_not_acknowledged", error);
     reply["dropped_on_save"] = json!(losses.dropped);
+    reply["dropped_records"] = losses.records_json();
     reply["mtext_losses"] = losses.mtext_json();
     reply
 }
@@ -1847,6 +1852,7 @@ impl OpenCADStudio {
                     "saved":path,
                     "target_format":super::automation::source_format(Some(&path), is_dxf),
                     "target_version":format!("{version:?}"),"dropped_on_save":dropped,
+                    "dropped_records":losses.records_json(),
                     "mtext_losses":losses.mtext_json(),
                 }));
                 if self.windows.main_window.is_none() {

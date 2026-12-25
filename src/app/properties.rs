@@ -5121,7 +5121,9 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
             } else if matches!(entity, document::EntityType::MultiLeader(_)) {
                 self.new_mleader_layer(i)
             } else if matches!(entity, document::EntityType::Hatch(_)) {
-                self.new_variable_layer(i, "HATCHLAYER")
+                let layer = self.hatch_layer(i);
+                self.tabs[i].scene.ensure_layer(&layer);
+                layer
             } else if xref {
                 self.new_variable_layer(i, "XREFLAYER")
             } else if let Some(name) = self.tabs[i]

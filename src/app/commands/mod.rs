@@ -150,6 +150,7 @@ mod conform_surface;
 pub(crate) mod change_elevation;
 mod corridor_panels;
 pub(crate) mod section_volumes;
+pub(crate) mod section_sheets;
 pub(crate) mod pointcloud_classify;
 pub(crate) mod stockpile_volume;
 mod surface_offset;
@@ -1632,6 +1633,12 @@ inventory::submit!(crate::command::CommandRegistration {
         "PERSPECTIVE",
         "GRIDMODE",
         "GRIDUNIT",
+        "SNAPMODE",
+        "SNAPUNIT",
+        "SNAPTYPE",
+        "SNAPISOPAIR",
+        "POLARANG",
+        "FACETRES",
         "QPMODE",
         "QPLOCATION",
         "ZOOMWHEEL",

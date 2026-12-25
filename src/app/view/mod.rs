@@ -3012,7 +3012,9 @@ bg={bg_ms:.1}ms n={view_count}"
             }
             // What is typed shows here.
             if prompt_here && !self.command_line.input.is_empty() {
-                prompt = format!("{prompt} {}", self.command_line.input);
+                prompt = format!("{prompt} {}", self.command_line.input)
+                    .trim_start()
+                    .to_owned();
             }
 
             let tracking_hint = match self.otrack.otrack_kind {
@@ -3749,6 +3751,11 @@ bg={bg_ms:.1}ms n={view_count}"
                         viewport_stack.push(overlay::grip_tip_overlay(cursor, command_line_inset, tip));
                 }
                 if !tab.is_start {
+                    let (labels, area) = self.measurement_screen_labels(i, command_line_inset);
+                    if !labels.is_empty() {
+                        viewport_stack =
+                            viewport_stack.push(overlay::measurement_labels_overlay(labels, area));
+                    }
                     if let Some(readout) = self.measurement_readout(i) {
                         viewport_stack = viewport_stack.push(overlay::measurement_overlay(
                             readout.anchor,
@@ -5417,6 +5424,7 @@ impl OpenCADStudio {
         } else if self.tabs[self.active_tab].scene.is_settling() {
             crate::app::tool_windows::main_window_frames().map(Message::Tick)
         } else if crate::scene::pipeline::wire_lod::levels_pending()
+            || self.tabs[self.active_tab].scene.walks_pending()
             || self.tabs[self.active_tab].scene.geometry_settling()
         {
             // A level of detail built off the render path lands while the

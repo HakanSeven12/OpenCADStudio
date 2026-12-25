@@ -2,7 +2,7 @@
 //! the parts (triangles, border, contours) it shows in plan, and a copy of
 //! it for one surface. A style's change shows on every surface with the style.
 
-use document::classes::civil as c3d;
+use document::classes::aec::civil as c3d;
 use document::{EntityType, Handle};
 use iced::Task;
 

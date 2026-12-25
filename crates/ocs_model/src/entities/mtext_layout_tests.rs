@@ -7,8 +7,8 @@ use rstest::rstest;
 
 use crate::entities::mtext_columns::MTextColumns;
 use crate::entities::text_support::{
-    layout_mtext, layout_mtext_as_stored, MTextLayout, MTextRenderOpts, MTextVAnchor,
-    ResolvedTextStyle,
+    layout_mtext, layout_mtext_as_stored, mtext_visible_text, MTextLayout, MTextRenderOpts,
+    MTextVAnchor, ResolvedTextStyle,
 };
 use crate::text::test_font::{bar_font, bear_shx_style, bear_standard_style};
 
@@ -246,6 +246,31 @@ fn a_justified_paragraph_fills_its_column_to_the_end() {
         ..text("\\pqj;AA AA AA AA AA AA", 40.0, &style)
     });
     assert_near(&words(&layout), &[0.0, 28.0, 44.0, 72.0, 44.0, 66.0]);
+}
+
+/// The blanks behind a right-to-left run turn round with it when they were
+/// written with it. Past a code they stay before what follows, also past one
+/// that changes nothing (measured).
+#[rstest]
+#[case::written_with_it("אב גד AB", [1, 0])]
+#[case::past_a_colour("{\\C1;אב גד} AB", [0, 1])]
+#[case::one_of_each("{\\C1;אב גד } AB", [1, 1])]
+#[case::two_written_with_it("{\\C1;אב גד  }AB", [2, 0])]
+#[case::past_a_code_that_changes_nothing("{\\H1x;אב גד} AB", [0, 1])]
+#[case::past_a_code_inside_the_run("{\\C1;אב} גד AB", [1, 0])]
+fn blanks_behind_a_right_to_left_run(#[case] value: &str, #[case] want: [usize; 2]) {
+    let style = bear_shx_style();
+    let layout = layout_mtext(&MTextRenderOpts {
+        want_glyph_boxes: true,
+        ..text(value, 0.0, &style)
+    });
+    let written: Vec<char> = mtext_visible_text(value).chars().collect();
+    let mut boxes = layout.glyph_boxes;
+    boxes.sort_by(|a, b| a.local[0].total_cmp(&b.local[0]));
+    let shown: String = boxes.iter().map(|cell| written[cell.vis]).collect();
+    let (run, _) = shown.split_once("AB").expect("what follows the run");
+    let blanks = [run.trim_start(), run.trim_end()].map(|rest| run.len() - rest.len());
+    assert_eq!(blanks, want, "{shown:?}");
 }
 
 /// The background of a text covers the box it was defined with and what its

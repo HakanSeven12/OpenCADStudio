@@ -230,8 +230,8 @@ pub(super) fn bearing_text(azimuth: f64) -> String {
 /// lie on its arc (`curvature` signed, positive to the left); a spiral's
 /// heading changes quadratically, so each step turns by the mean of the
 /// turns at its two ends (extrapolated at the piece's ends).
-pub fn piece_sweeps(kind: document::classes::civil::AlignmentPiece, curvature: f64, points: &[[f64; 2]]) -> Vec<f64> {
-    use document::classes::civil::AlignmentPiece;
+pub fn piece_sweeps(kind: document::classes::aec::civil::AlignmentPiece, curvature: f64, points: &[[f64; 2]]) -> Vec<f64> {
+    use document::classes::aec::civil::AlignmentPiece;
     let m = points.len().saturating_sub(1);
     let chord = |i: usize| glam::DVec2::from(points[i + 1]) - glam::DVec2::from(points[i]);
     let turn: Vec<f64> = (1..m).map(|i| chord(i - 1).angle_to(chord(i))).collect();
@@ -445,7 +445,7 @@ impl IntersectionPointCommand {
 
     /// The prompt defaults with the drawing's precision.
     pub fn with_precisions(mut self, document: &document::Document) -> Self {
-        self.unitless = document::classes::civil::ambient_precision(document).unitless.map_or(3, |p| p as usize);
+        self.unitless = document::classes::aec::civil::ambient_precision(document).unitless.map_or(3, |p| p as usize);
         self
     }
 

@@ -1,7 +1,7 @@
 //! DEM files read into grids for Create Surface from DEM: ESRI ASCII
 //! grids, GeoTIFF rasters and USGS DEM profiles.
 
-use document::classes::civil as c3d;
+use document::classes::aec::civil as c3d;
 use document::types::Vector2;
 
 /// The grid of the DEM file at `path`, by its extension, in the drawing's

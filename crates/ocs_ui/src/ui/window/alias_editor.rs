@@ -195,7 +195,9 @@ pub fn view_window<'a>(
                     .padding([4, 10])
                     .style(button::danger),
                 button(text(t!("No")).size(12))
-                    .on_press(Message::Alias(AliasMsg::EditorResetDeny))
+                    .on_press(crate::ui::style::form::on_escape_first(Message::Alias(
+                        AliasMsg::EditorResetDeny
+                    )))
                     .padding([4, 10])
                     .style(button::secondary),
             ]

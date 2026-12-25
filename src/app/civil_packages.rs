@@ -1,11 +1,11 @@
 //! OpenCAD Studio's own subassembly packages, built in code and written to the user's
 //! documents so that the host application finds them by the path the drawing names.
 
-use document::classes::civil::pkt::{
+use document::classes::aec::civil::pkt::{
     self, chain, link, new_part_name, parameter_double, parameter_grade, parameter_side, point_delta,
     point_slope, shape, PktPackage, PktSide, PointTargets,
 };
-use document::classes::civil::PktSource;
+use document::classes::aec::civil::PktSource;
 
 /// The folder under the user's documents that holds the packages.
 const FOLDER: [&str; 2] = ["OpenCAD Studio", "Subassemblies"];

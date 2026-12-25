@@ -243,7 +243,7 @@ pub fn linework(doc: &document::Document) -> Vec<Linework> {
             if matches!(a.dxf_name.as_str(), "AECC_TIN_SURFACE" | "AECC_GRID_SURFACE") {
                 let name = a.surface_name().unwrap_or_default();
                 for d in a.tin_definitions().map(|(d, _)| d).unwrap_or_default() {
-                    use document::classes::civil::TinOperation as Op;
+                    use document::classes::aec::civil::TinOperation as Op;
                     let lines = match &d.operation {
                         Op::Breaklines(_, lines) | Op::WallBreaklines { lines, .. } => lines,
                         _ => continue,
@@ -343,7 +343,7 @@ pub fn surface_along(doc: &document::Document, alignment: Handle, surface: Handl
 }
 
 /// The surfaces of the drawing (TIN and grid), by handle and name.
-pub fn surfaces(doc: &document::Document) -> Vec<(Handle, String, std::sync::Arc<document::classes::civil::TinSurface>)> {
+pub fn surfaces(doc: &document::Document) -> Vec<(Handle, String, std::sync::Arc<document::classes::aec::civil::TinSurface>)> {
     doc.model_space_entities()
         .filter_map(|e| {
             let a = arch(e)?;
@@ -386,7 +386,7 @@ pub fn section(doc: &document::Document, path: &[[f64; 2]], skip: Option<Handle>
 }
 
 /// Where `l` crosses the plan path: chainage and its elevation there.
-fn crossings_of(path: &[[f64; 2]], l: &Linework) -> Vec<Crossing> {
+pub fn crossings_of(path: &[[f64; 2]], l: &Linework) -> Vec<Crossing> {
     let mut out = Vec::new();
     let mut start = 0.0;
     for (k, w) in path.windows(2).enumerate() {
@@ -521,7 +521,7 @@ mod tests {
         let z = |x: f64| if x <= 40.0 { 10.0 + 0.05 * x } else { 12.0 - 0.1 * (x - 40.0) };
         let v: Vec<Vector3> = [(0.0, 0.0), (40.0, 0.0), (100.0, 0.0), (0.0, 100.0), (40.0, 100.0), (100.0, 100.0)].iter().map(|&(x, y)| Vector3::new(o.0 + x, o.1 + y, z(x))).collect();
         let t = [[0, 1, 4], [0, 4, 3], [1, 2, 5], [1, 5, 4]];
-        document::classes::civil::add_tin_surface_from_triangles(&mut doc, "Design", &v, &t, &[false; 4], None).unwrap();
+        document::classes::aec::civil::add_tin_surface_from_triangles(&mut doc, "Design", &v, &t, &[false; 4], None).unwrap();
         doc
     }
 
@@ -629,7 +629,7 @@ mod tests {
             let mut doc = two_planes(o);
             // An as-built 0.25 m below the design everywhere on x 0..40.
             let v: Vec<Vector3> = [(0.0, 0.0), (40.0, 0.0), (40.0, 100.0), (0.0, 100.0)].iter().map(|&(x, y)| Vector3::new(o.0 + x, o.1 + y, 9.75 + 0.05 * x)).collect();
-            document::classes::civil::add_tin_surface_from_triangles(&mut doc, "Asbuilt", &v, &[[0, 1, 2], [0, 2, 3]], &[false; 2], None).unwrap();
+            document::classes::aec::civil::add_tin_surface_from_triangles(&mut doc, "Asbuilt", &v, &[[0, 1, 2], [0, 2, 3]], &[false; 2], None).unwrap();
             let s = section(&doc, &[[o.0 + 10.0, o.1 + 30.0], [o.0 + 90.0, o.1 + 30.0]], None);
             assert_eq!(s.surfaces.len(), 2);
             let (design, asbuilt) = (&s.surfaces[0], &s.surfaces[1]);

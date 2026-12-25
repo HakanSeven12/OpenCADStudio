@@ -62,6 +62,7 @@ impl OpenCADStudio {
             Some(K::CorridorProperties) => crate::t!("Corridor Properties").into_owned(),
             Some(K::CorridorSection) => crate::t!("Corridor Section").into_owned(),
             Some(K::SectionVolumes) => crate::t!("Section Volumes").into_owned(),
+            Some(K::SectionSheets) => crate::t!("Section Sheets").into_owned(),
             Some(K::ConformString) => crate::t!("String Conformance").into_owned(),
             Some(K::ExtendGrade) => crate::t!("Extend Grade").into_owned(),
             Some(K::AlignmentReport) => crate::t!("Alignment Report").into_owned(),
@@ -322,6 +323,16 @@ impl OpenCADStudio {
         kind: super::super::ModalKind,
     ) -> Option<Message> {
         crate::ui::style::form::enter_answer(|| self.modal_content_for(kind, iced::Vector::ZERO))
+    }
+
+    /// What Escape sends in dialog `kind`: the cancel of the question or
+    /// short form open in it (`form::on_escape_first`), as the dialog shows
+    /// it now. `None`: Escape closes the dialog.
+    pub(in crate::app) fn dialog_escape_answer(
+        &self,
+        kind: super::super::ModalKind,
+    ) -> Option<Message> {
+        crate::ui::style::form::escape_answer(|| self.modal_content_for(kind, iced::Vector::ZERO))
     }
 
     /// Dialog `kind`'s content, `ex` past its natural size: the active modal,
@@ -673,6 +684,10 @@ impl OpenCADStudio {
             super::super::ModalKind::CorridorSection => {
                 let state = self.dialogs.corridor_section_dialog.as_ref()?;
                 automatic_flow(ex, |flow| crate::ui::window::corridor_section::view_window(state, flow))
+            }
+            super::super::ModalKind::SectionSheets => {
+                let state = self.dialogs.section_sheets_dialog.as_ref()?;
+                automatic_flow(ex, |flow| crate::ui::window::section_sheets::view_window(state, flow))
             }
             super::super::ModalKind::SectionVolumes => {
                 let state = self.dialogs.section_volumes_dialog.as_ref()?;

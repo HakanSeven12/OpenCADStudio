@@ -1758,45 +1758,67 @@ pub fn dropped_on_save_count(
     target_version: document::DxfVersion,
     is_dxf: bool,
 ) -> usize {
-    if is_dxf {
-        return dropped_in_dxf(doc, target_version).count();
+    dropped_on_save(doc, target_version, is_dxf).len()
+}
+
+/// A record a save leaves out: its type, as its class names it, and its handle.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DroppedRecord {
+    pub kind: String,
+    pub handle: document::Handle,
+}
+
+impl std::fmt::Display for DroppedRecord {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} {:X}", self.kind, self.handle.value())
     }
-    let rebuilt_ole = doc.entities().filter(|entity| is_rebuilt_ole(entity)).count();
-    if doc.dwg_source_version == Some(target_version) {
-        return rebuilt_ole;
-    }
-    let skipped = |doc: &document::Document| {
-        let objects = doc.objects.values().filter(|object| ocs_save::dwg_skips_object(object, target_version));
-        let entities = doc.entities().filter(|entity| ocs_save::dwg_skips_entity(entity, target_version));
-        objects.count() + entities.count()
+}
+
+/// The records [`dropped_on_save_count`] counts.
+pub fn dropped_on_save(
+    doc: &document::Document,
+    target_version: document::DxfVersion,
+    is_dxf: bool,
+) -> Vec<DroppedRecord> {
+    let named = |records: Vec<(&str, document::Handle)>| -> Vec<DroppedRecord> {
+        records
+            .into_iter()
+            .map(|(kind, handle)| DroppedRecord { kind: kind.to_owned(), handle })
+            .collect()
     };
-    let mut count = skipped(doc);
-    if count > 0 {
-        // Toolset records take the form of the version when their class is known.
-        let mut converted = doc.clone();
-        converted.version = writable_version(target_version);
-        convert_toolset_records(&mut converted);
-        count = skipped(&converted);
-    }
-    count + rebuilt_ole
+    let rebuilt_ole = doc
+        .entities()
+        .filter(|entity| is_rebuilt_ole(entity))
+        .map(|entity| ("OLE2FRAME", entity.common().handle))
+        .collect();
+    let mut dropped = if is_dxf {
+        named(ocs_save::records_lost_in_dxf(doc, target_version))
+    } else if doc.dwg_source_version == Some(target_version) {
+        Vec::new()
+    } else {
+        let mut dropped = named(ocs_save::records_lost_in_dwg(doc, target_version));
+        if !dropped.is_empty() {
+            // Toolset records take the form of the version when their class is known.
+            let mut converted = doc.clone();
+            converted.version = writable_version(target_version);
+            convert_toolset_records(&mut converted);
+            dropped = named(ocs_save::records_lost_in_dwg(&converted, target_version));
+        }
+        dropped
+    };
+    dropped.extend(named(rebuilt_ole));
+    dropped.sort_by_key(|record| record.handle.value());
+    dropped
 }
 
 /// Stores the toolset records of `doc` as its version has them. The ones that
 /// cannot be stay as they are, and are dropped by the save.
 fn convert_toolset_records(doc: &mut document::Document) {
-    let _ = document::classes::arch::convert_native_records(doc);
+    let _ = document::classes::aec::convert_native_records(doc);
 }
 
 fn is_rebuilt_ole(entity: &document::EntityType) -> bool {
     matches!(entity, document::EntityType::Ole2Frame(ole) if ole.rewrites_source_storage())
-}
-
-fn dropped_in_dxf(
-    doc: &document::Document,
-    version: document::DxfVersion,
-) -> impl Iterator<Item = &str> {
-    let ole = doc.entities().filter(|entity| is_rebuilt_ole(entity)).map(|_| "OLE2FRAME");
-    ocs_save::records_lost_in_dxf(doc, version).into_iter().chain(ole)
 }
 
 /// What [`dropped_on_save_count`] counts for a save as DXF, one line per type
@@ -1805,9 +1827,14 @@ pub fn dropped_on_dxf_save(
     doc: &document::Document,
     version: document::DxfVersion,
 ) -> Vec<String> {
+    dropped_by_type(&dropped_on_save(doc, version, true))
+}
+
+/// One line per type of the records a save leaves out.
+pub fn dropped_by_type(records: &[DroppedRecord]) -> Vec<String> {
     let mut types = std::collections::BTreeMap::<&str, usize>::new();
-    for name in dropped_in_dxf(doc, version) {
-        *types.entry(name).or_default() += 1;
+    for record in records {
+        *types.entry(&record.kind).or_default() += 1;
     }
     types
         .into_iter()
@@ -1976,6 +2003,8 @@ impl From<String> for OpenAttemptFailure {
 }
 
 #[cfg(test)]
+mod last_used_sheet_tests;
+#[cfg(test)]
 mod mtext_save_loss_tests;
 #[cfg(test)]
 mod review_note_save_loss_tests;
@@ -1983,6 +2012,7 @@ mod review_note_save_loss_tests;
 mod backup;
 pub use backup::{backup_folder, set_backup_folder, write_backup};
 pub use crate::entities::drawing_vars::{drawing_variable, set_drawing_variable};
+use crate::entities::drawing_vars::give_paper_space_to_last_layout;
 pub use crate::entities::drawing_vars::{saved_active_layout, set_saved_active_layout};
 
 /// Structured native-save failure. The UI needs the OS error category after
@@ -2913,6 +2943,7 @@ where
     let perf = crate::perf::enabled();
     let total_started = iced_core::time::Instant::now();
     doc.version = writable_version(version);
+    give_paper_space_to_last_layout(&mut doc);
     list_layout_viewports(&mut doc);
     let styles_started = iced_core::time::Instant::now();
     sync_current_styles_on_save(&mut doc);
@@ -3507,6 +3538,7 @@ pub fn prepare_document_for_save(mut doc: Document, version: document::DxfVersio
     for layout in without_sheet {
         crate::entities::layout_sheet::ensure_layout_sheet_viewport(&mut doc, &layout);
     }
+    give_paper_space_to_last_layout(&mut doc);
     list_layout_viewports(&mut doc);
     crate::entities::corridor_write::write_drawn(&mut doc);
     let styles_started = perf.then(iced_core::time::Instant::now);

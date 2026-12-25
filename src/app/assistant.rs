@@ -14,7 +14,28 @@ impl OpenCADStudio {
         width: f32,
         chrome: crate::ui::dock::Chrome,
     ) -> Element<'a, Message> {
-        crate::ui::window::assistant::view(&self.palettes.assistant, &self.theme.active_theme, width, chrome)
+        let tab = &self.tabs[self.active_tab];
+        let drawing = tab.tab_display_name();
+        let path = tab
+            .current_path
+            .as_ref()
+            .map(|p| p.display().to_string())
+            .unwrap_or_default();
+        let mcp = crate::ui::window::assistant::McpStatus {
+            enabled: self.control.enabled,
+            connected: self.control.enabled
+                && (self.control.automation_seen || super::control::active_connections() > 0),
+            busy: self.control_busy(),
+            drawing: &drawing,
+            path: &path,
+        };
+        crate::ui::window::assistant::view(
+            &self.palettes.assistant,
+            mcp,
+            &self.theme.active_theme,
+            width,
+            chrome,
+        )
     }
 
     pub(in crate::app) fn on_assistant(&mut self, msg: AssistantMsg) -> Task<Message> {

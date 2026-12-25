@@ -22,7 +22,12 @@ impl Tin {
     }
 
     /// Contour polylines at every multiple of `interval`, with their
-    /// elevation. A vertex exactly at a contour elevation counts as above it.
+    /// elevation. A vertex exactly at a contour elevation counts as above
+    /// it; an edge with both ends at a contour elevation, between a
+    /// triangle rising from it and a flat one (or none), is that contour
+    /// too (measured: a grading's face rising from a flat pad draws the
+    /// contour along the edge they share, as one falling to it does; a
+    /// plane rising from the surface's border draws it along the border).
     pub fn contours(&self, interval: f64) -> Vec<(f64, Vec<Vector3>)> {
         use std::collections::HashMap;
         if !(interval > 0.0) {
@@ -30,6 +35,13 @@ impl Tin {
         }
         type Edge = (usize, usize);
         let key = |a: usize, b: usize| (a.min(b), a.max(b));
+        // Each drawn edge's opposite corners.
+        let mut opposite: HashMap<Edge, Vec<usize>> = HashMap::new();
+        for (t, _) in self.triangles.iter().zip(&self.drawn).filter(|(_, d)| **d) {
+            for k in 0..3 {
+                opposite.entry(key(t[k], t[(k + 1) % 3])).or_default().push(t[(k + 2) % 3]);
+            }
+        }
         let mut levels: HashMap<i64, Vec<(Edge, Edge)>> = HashMap::new();
         for (triangle, _) in self.triangles.iter().zip(&self.drawn).filter(|(_, d)| **d) {
             let v = *triangle;
@@ -45,6 +57,17 @@ impl Tin {
                 if let [a, b] = crossed[..] {
                     levels.entry(level).or_default().push((a, b));
                 }
+                // Two corners at the level, the third above it, the
+                // triangle across their edge flat or missing.
+                for k in 0..3 {
+                    let (a, b, c) = (v[k], v[(k + 1) % 3], v[(k + 2) % 3]);
+                    let flat_across = opposite[&key(a, b)].iter().all(|&o| o == c || self.vertices[o].z == h);
+                    if z[k] == h && z[(k + 1) % 3] == h && z[(k + 2) % 3] > h && flat_across {
+                        // Keyed by the corners themselves, so that the edges
+                        // round a flat area join into one line.
+                        levels.entry(level).or_default().push(((a, a), (b, b)));
+                    }
+                }
             }
         }
         let mut out = Vec::new();
@@ -54,6 +77,9 @@ impl Tin {
             let h = level as f64 * interval;
             let at = |(a, b): Edge| {
                 let (p, q) = (self.vertices[a], self.vertices[b]);
+                if a == b {
+                    return Vector3::new(p.x, p.y, h);
+                }
                 let t = (h - p.z) / (q.z - p.z);
                 Vector3::new(p.x + (q.x - p.x) * t, p.y + (q.y - p.y) * t, h)
             };
@@ -99,4 +125,26 @@ fn chain<K: Copy + Eq + std::hash::Hash>(segments: &[(K, K)]) -> Vec<Vec<K>> {
         out.push(keys);
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_contour_round_a_flat_pad_with_rising_sides_is_one_closed_line() {
+        let square = |r: f64, z: f64| [(-r, -r), (r, -r), (r, r), (-r, r)].map(|(x, y)| Vector3::new(x, y, z));
+        let vertices: Vec<Vector3> = square(1.0, 0.0).into_iter().chain(square(2.0, 1.0)).collect();
+        let mut triangles = vec![[0, 1, 2], [0, 2, 3]];
+        for k in 0..4 {
+            let n = (k + 1) % 4;
+            triangles.extend([[k, k + 4, n + 4], [k, n + 4, n]]);
+        }
+        let drawn = vec![true; triangles.len()];
+        let contours = Tin { vertices, triangles, drawn }.contours(5.0);
+        assert_eq!(contours.len(), 1, "{contours:?}");
+        let line = &contours[0].1;
+        assert_eq!(line.len(), 5);
+        assert_eq!(line.first(), line.last());
+    }
 }

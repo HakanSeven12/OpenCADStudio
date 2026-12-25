@@ -449,6 +449,15 @@ fn dxf_export_warns_when_unacknowledged_and_prunes_dangling_references_when_ackn
         "{refused}"
     );
     assert_eq!(refused["dropped_on_save"], 3, "{refused}");
+    // Each record by type and handle, in the text of the refusal too (#5852).
+    let records = refused["dropped_records"].as_array().unwrap();
+    assert_eq!(records.len(), 3, "{refused}");
+    for (record, handle) in records.iter().zip(fx.dim_handles) {
+        assert_eq!(record["type"], "DIMCONTAINER2");
+        assert_eq!(record["handle"], format!("{:X}", handle.value()));
+        let named = format!("DIMCONTAINER2 {:X}", handle.value());
+        assert!(refused["error"].as_str().unwrap().contains(&named), "{refused}");
+    }
     assert!(
         !dxf_path.exists(),
         "refused save must not write output file"
@@ -600,4 +609,31 @@ fn dxf_verification_still_rejects_broken_essential_dynamic_block_references() {
         dangling.iter().any(|v| v.as_str() == Some("DEAD")),
         "broken essential expression handle 0xDEAD must still be caught: {res}"
     );
+}
+
+/// SAVEAS typed with a path writes the DWG and says what it left out; one
+/// with a window asks first (#5852).
+#[test]
+fn saveas_names_the_records_a_dwg_cannot_hold() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    let document = &mut app.tabs[0].scene.session.document;
+    let handle = document.allocate_handle();
+    let object = ObjectType::Unknown {
+        type_name: "SAMPLE_CONFIG".into(),
+        handle,
+        owner: Handle::NULL,
+        raw_dxf_codes: Some(vec![(70, "1".into())]),
+        raw_dwg_data: None,
+        raw_dwg_handle_bits: 0,
+        raw_dwg_version: None,
+    };
+    document.objects.insert(handle, object);
+    let path = temp_test_path("saveas_losses", "dwg");
+    let _ = app.dispatch_command(&format!("SAVEAS 2018 {}", path.display()));
+    let written = std::fs::remove_file(&path).is_ok();
+    assert!(written, "{:?}", app.command_line.last_error);
+    let named = format!("SAMPLE_CONFIG {:X}", handle.value());
+    let told = app.command_line.last_error.clone().unwrap_or_default();
+    assert!(told.contains(&named), "{told}");
 }

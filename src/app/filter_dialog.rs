@@ -2998,7 +2998,11 @@ mod view {
                     }),
                     row![dialog_button(
                         t!("Done"),
-                        crate::ui::style::form::on_enter_first(msg(FilterMsg::SampleDone)),
+                        // Done is the only way out of the sample list:
+                        // Escape presses it too.
+                        crate::ui::style::form::on_escape_first(
+                            crate::ui::style::form::on_enter_first(msg(FilterMsg::SampleDone)),
+                        ),
                         true
                     )]
                     .spacing(6),

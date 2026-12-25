@@ -101,7 +101,7 @@ fn the_quad_selection_target_carries_the_selections_kinds() {
     app.automation_op(r#"{"op":"new"}"#);
     let handle = {
         let doc = &mut app.tabs[0].scene.session.document;
-        document::classes::civil::add_cogo_point(
+        document::classes::aec::civil::add_cogo_point(
             doc,
             None,
             document::types::Vector3::new(1.0, 2.0, 3.0),
@@ -162,7 +162,7 @@ fn the_plugincommand_route_runs_only_where_the_command_applies() {
     assert!(output.contains("cogo_point"), "{output}");
     {
         let host = HostSession::new(&mut app, 0);
-        assert_eq!(document::classes::civil::cogo_points(host.document()).len(), 0);
+        assert_eq!(document::classes::aec::civil::cogo_points(host.document()).len(), 0);
     }
 
     // A selection of the declared kind: the run reaches the op — the
@@ -170,7 +170,7 @@ fn the_plugincommand_route_runs_only_where_the_command_applies() {
     // and no point is created.
     let handle = {
         let doc = &mut app.tabs[0].scene.session.document;
-        document::classes::civil::add_cogo_point(
+        document::classes::aec::civil::add_cogo_point(
             doc,
             None,
             document::types::Vector3::new(1.0, 2.0, 3.0),
@@ -186,7 +186,7 @@ fn the_plugincommand_route_runs_only_where_the_command_applies() {
     assert!(output.contains("/kind"), "{output}");
     {
         let host = HostSession::new(&mut app, 0);
-        assert_eq!(document::classes::civil::cogo_points(host.document()).len(), 1);
+        assert_eq!(document::classes::aec::civil::cogo_points(host.document()).len(), 1);
     }
 
     // A command whose schema takes no arguments applies: the read runs and
@@ -297,7 +297,7 @@ fn declared_ribbon_buttons_follow_the_selections_kinds() {
     // A selected point of the kind: enabled.
     let handle = {
         let doc = &mut app.tabs[0].scene.session.document;
-        document::classes::civil::add_cogo_point(
+        document::classes::aec::civil::add_cogo_point(
             doc,
             None,
             document::types::Vector3::new(1.0, 2.0, 3.0),
@@ -338,7 +338,7 @@ fn the_bridge_run_checks_the_applies_to_kinds() {
 
     let handle = {
         let doc = &mut app.tabs[0].scene.session.document;
-        document::classes::civil::add_cogo_point(
+        document::classes::aec::civil::add_cogo_point(
             doc,
             None,
             document::types::Vector3::new(1.0, 2.0, 3.0),

@@ -17,7 +17,7 @@ use super::chainage::Chainages;
 use super::horizontal::{self, ElementKind, Horizontal, PieceIn, Unread};
 use super::transition::{Shape, Transition};
 use crate::modules::civil::point_alignment::{self, AlignmentParts};
-use document::classes::civil::{AlignmentElementKind as Kind, AlignmentPiece as Piece, ProfileForm, VerticalCurve};
+use document::classes::aec::civil::{AlignmentElementKind as Kind, AlignmentPiece as Piece, ProfileForm, VerticalCurve};
 use document::entities::ExtendedEntityData;
 use document::EntityType;
 use glam::DVec2;
@@ -151,7 +151,7 @@ fn listed(data: &document::classes::ToolsetEntity) -> Listed {
             Kind::FloatingSpiralCurve { spiral, arc_length, shape, .. } | Kind::FloatingCurveSpiral { spiral, arc_length, shape, .. } => (*shape, Some(spiral + arc_length)),
             Kind::FreeSpiralSpiralLines { spiral_in, spiral_out, shape } => (*shape, Some(spiral_in + spiral_out)),
             Kind::FloatingSpiralLine { spiral, line, shape } => (*shape, Some(spiral + line)),
-            Kind::SpiralCurveGroup { .. } => (document::classes::civil::SpiralShape::Clothoid, None),
+            Kind::SpiralCurveGroup { .. } => (document::classes::aec::civil::SpiralShape::Clothoid, None),
             _ => continue,
         };
         match Shape::from_code(shape.code()) {

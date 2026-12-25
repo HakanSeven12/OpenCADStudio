@@ -43,10 +43,16 @@ const NODES: [(f64, f64); 5] = [
     (0.906_179_845_938_664, 0.236_926_885_056_189),
 ];
 
-/// Panels the integrated cases are split into. The integrand here is a
-/// polynomial in the trigonometric terms rather than a square root, so it
-/// converges faster than the length integral and needs fewer.
+/// Even panels a segment's or an arc's moments are integrated over. The
+/// integrand there is a polynomial in the trigonometric terms rather than a
+/// square root, so it converges faster than the length integral and needs
+/// fewer. A whole curve uses the panels its length is integrated over, none
+/// of which reaches over a knot.
 const PANELS: usize = 16;
+
+fn even_panels() -> [f64; PANELS + 1] {
+    std::array::from_fn(|panel| panel as f64 / PANELS as f64)
+}
 
 impl Curve {
     /// The signed area the curve encloses, or contributes to a chain.
@@ -166,18 +172,17 @@ impl Curve {
     }
 
     fn integrated_first_moments(&self) -> (f64, f64) {
-        integrated_first_moments(|t| self.point_at(t), |t| self.tangent_at(t))
+        integrated_first_moments(&self.panels(), |t| self.point_at(t), |t| self.tangent_at(t))
     }
 
     /// The area contribution by numeric integration, for the kinds with no
     /// closed form.
     fn integrated_area(&self) -> f64 {
-        let width = 1.0 / PANELS as f64;
-        (0..PANELS)
+        self.panels()
+            .windows(2)
             .map(|panel| {
-                let from = width * panel as f64;
-                let half = 0.5 * width;
-                let middle = from + half;
+                let half = 0.5 * (panel[1] - panel[0]);
+                let middle = panel[0] + half;
                 half * NODES
                     .iter()
                     .map(|(node, weight)| {
@@ -261,6 +266,7 @@ fn polyline_moments(polyline: &Polyline) -> (f64, f64, f64) {
 
 fn bulge_moments(arc: &BulgeArc) -> (f64, f64, f64) {
     let first = integrated_first_moments(
+        &even_panels(),
         |t| arc.sample(t),
         |t| {
             let angle = arc.start_angle + arc.sweep * t;
@@ -332,6 +338,7 @@ fn covered_ring_area(curve: &Curve, segments_per_radian: f64) -> Option<f64> {
 fn line_moments(start: [f64; 2], end: [f64; 2]) -> (f64, f64, f64) {
     let step = [end[0] - start[0], end[1] - start[1]];
     let first = integrated_first_moments(
+        &even_panels(),
         |t| [start[0] + step[0] * t, start[1] + step[1] * t],
         |_| step,
     );
@@ -343,14 +350,15 @@ fn line_moments(start: [f64; 2], end: [f64; 2]) -> (f64, f64, f64) {
 }
 
 fn integrated_first_moments(
+    panels: &[f64],
     point_at: impl Fn(f64) -> [f64; 2],
     tangent_at: impl Fn(f64) -> [f64; 2],
 ) -> (f64, f64) {
-    let width = 1.0 / PANELS as f64;
-    (0..PANELS)
+    panels
+        .windows(2)
         .flat_map(|panel| {
-            let half = 0.5 * width;
-            let middle = width * panel as f64 + half;
+            let half = 0.5 * (panel[1] - panel[0]);
+            let middle = panel[0] + half;
             let point_at = &point_at;
             let tangent_at = &tangent_at;
             NODES.iter().map(move |(node, weight)| {
@@ -635,6 +643,34 @@ mod tests {
         assert!(
             (total - expected).abs() < 1e-4 * expected,
             "{total} vs {expected}"
+        );
+    }
+
+    #[test]
+    fn a_closed_spline_encloses_all_its_spans_whatever_their_width() {
+        // Forty by thirty, the parameter running a thousand times faster
+        // along two of the sides.
+        let outline = Curve::Nurbs(
+            NurbsCurve::new(
+                1,
+                vec![
+                    [10.0, 20.0],
+                    [50.0, 20.0],
+                    [50.0, 50.0],
+                    [10.0, 50.0],
+                    [10.0, 20.0],
+                ],
+                vec![0.0, 0.0, 1_000.0, 1_001.0, 2_001.0, 2_002.0, 2_002.0],
+                None,
+            )
+            .unwrap(),
+        );
+        let area = outline.chord_closed_area().unwrap();
+        assert!((area - 1_200.0).abs() < 1e-6, "{area}");
+        let centre = outline.enclosed_centroid().unwrap();
+        assert!(
+            (centre[0] - 30.0).abs() < 1e-6 && (centre[1] - 35.0).abs() < 1e-6,
+            "{centre:?}"
         );
     }
 

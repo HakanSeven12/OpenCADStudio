@@ -2,10 +2,12 @@
 //! edits that repair an end. The scan itself is
 //! `ocs_geom::geom2d::cleanup`; the palette is `ui::window::geometry_cleanup`.
 
+use document::tables::{Layer, Table};
 use document::types::Vector3;
 use document::{Document, EntityType, Handle};
 use glam::DVec3;
 use ocs_geom::geom2d::Curve;
+use std::sync::Arc;
 
 use crate::command::{CadCommand, CmdResult};
 use crate::entities::traits::EntityTypeOps;
@@ -137,15 +139,93 @@ fn moved_end(points: &mut [([f64; 2], f64)], at_start: bool, to: [f64; 2]) -> Op
 /// Whether Geometry Cleanup may read and change `handle`: a supported curve
 /// in model space, on a layer that is not locked or frozen.
 pub fn is_candidate(document: &Document, handle: Handle) -> bool {
-    let Some(entity) = document.get_entity(handle) else {
-        return false;
-    };
-    let model = document.block_records.get("*Model_Space").map(|r| r.handle);
-    let layer_ok = document
-        .layers
-        .get(&entity.common().layer)
+    document.get_entity(handle).is_some_and(|entity| {
+        readable_curve(entity, model_space(document), &document.layers).is_some()
+    })
+}
+
+fn model_space(document: &Document) -> Option<Handle> {
+    document.block_records.get("*Model_Space").map(|r| r.handle)
+}
+
+/// The curve of `entity` if Geometry Cleanup may read and change it.
+fn readable_curve(
+    entity: &EntityType,
+    model: Option<Handle>,
+    layers: &Table<Layer>,
+) -> Option<Curve> {
+    let common = entity.common();
+    let layer_ok = layers
+        .get(&common.layer)
         .is_none_or(|layer| !layer.is_locked() && !layer.is_frozen());
-    model == Some(entity.common().owner_handle) && layer_ok && cleanup_curve(entity).is_some()
+    if model != Some(common.owner_handle) || !layer_ok {
+        return None;
+    }
+    cleanup_curve(entity)
+}
+
+/// Objects of a drawing as they were when they were taken, to read their
+/// curves off the UI thread. The objects are shared with the drawing, not
+/// copied: an edit of the drawing changes a copy of its own.
+#[derive(Debug, Clone)]
+pub struct SharedObjects {
+    entities: Vec<Arc<EntityType>>,
+    model: Option<Handle>,
+    layers: Table<Layer>,
+}
+
+impl SharedObjects {
+    /// `handles` of `document`, in their order.
+    pub fn of(document: &Document, handles: &[Handle]) -> Self {
+        Self {
+            entities: handles
+                .iter()
+                .filter_map(|handle| document.get_entity_arc(*handle))
+                .collect(),
+            model: model_space(document),
+            layers: document.layers.clone(),
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.entities.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entities.is_empty()
+    }
+
+    /// The curves of the objects that Geometry Cleanup may read, with
+    /// their handles.
+    pub fn curves(&self) -> Vec<(Handle, Curve)> {
+        self.entities
+            .iter()
+            .filter_map(|entity| {
+                let curve = readable_curve(entity, self.model, &self.layers)?;
+                Some((entity.common().handle, curve))
+            })
+            .collect()
+    }
+}
+
+/// The objects in model space of the types that Geometry Cleanup reads.
+/// It does not read their curves, so it is quick on a large drawing.
+pub fn model_space_objects(document: &Document) -> Vec<Handle> {
+    let model = model_space(document);
+    document
+        .entities()
+        .filter(|entity| {
+            matches!(
+                entity,
+                EntityType::Line(_)
+                    | EntityType::Arc(_)
+                    | EntityType::LwPolyline(_)
+                    | EntityType::Ellipse(_)
+                    | EntityType::Polyline2D(_)
+            ) && model == Some(entity.common().owner_handle)
+        })
+        .map(|entity| entity.common().handle)
+        .collect()
 }
 
 /// `entity` with the end at its start (`at_start`) or its end moved to

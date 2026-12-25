@@ -79,6 +79,10 @@ pub struct Session {
     pub visibility: Visibility,
     /// What the drawing's corridors draw since they were rebuilt.
     pub rebuilds: ocs_model::entities::corridor::Rebuilds,
+    /// Extension dictionaries of objects erased in this session. They stay in
+    /// the document, so undo and OOPS find them; a save leaves out those that
+    /// no object has (`Scene::document_for_save_with`).
+    pub erased_dictionaries: rustc_hash::FxHashSet<Handle>,
     /// Layout objects found by name lately (`find_layout`). Only a hint,
     /// re-checked on every read.
     layout_hints: std::cell::Cell<[Handle; 4]>,
@@ -126,6 +130,7 @@ impl Session {
             named_parameters: named_parameters::ParameterTable::new(),
             visibility: Visibility::new(),
             rebuilds: Default::default(),
+            erased_dictionaries: Default::default(),
             layout_hints: std::cell::Cell::new([Handle::NULL; 4]),
         }
     }

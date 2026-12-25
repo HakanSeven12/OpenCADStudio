@@ -82,3 +82,56 @@ fn prepare_bakes_missing_dimension_blocks() {
     assert!(live.base.block_name.is_empty());
     assert_eq!(live.base.definition_point, Vector3::ZERO);
 }
+
+/// #5902: the extension dictionary of an object erased after its drawing was
+/// opened is not in the file saved next, whatever the reader had kept of it.
+#[test]
+fn a_file_holds_nothing_of_what_an_erased_object_owned() {
+    use document::objects::{Dictionary, ObjectType, XRecord};
+    let through = |scene: &crate::scene::Scene, ext: &str| {
+        let saved = scene.document_for_save_with(crate::io::xref::strip_resolved_xref_content);
+        let bytes = save_to_bytes(&saved, ext, saved.version).unwrap();
+        let mut opened = crate::scene::Scene::new();
+        opened.session.document = load_bytes(&format!("drawing.{ext}"), bytes).unwrap();
+        opened
+    };
+    let owned = |scene: &crate::scene::Scene| {
+        let document = &scene.session.document;
+        document
+            .objects
+            .values()
+            .filter(|object| {
+                matches!(object, ObjectType::Dictionary(d) if d.get("QA_OWNED").is_some())
+                    || matches!(object, ObjectType::XRecord(r) if r.entries.len() == 1)
+            })
+            .count()
+    };
+    for ext in ["dwg", "dxf"] {
+        let mut scene = crate::scene::Scene::new();
+        let line = scene.add_entity(EntityType::Line(document::entities::Line::from_coords(
+            0.0, 0.0, 0.0, 1.0, 0.0, 0.0,
+        )));
+        let document = &mut scene.session.document;
+        let (root, record) = (document.allocate_handle(), document.allocate_handle());
+        let mut dictionary = Dictionary::new();
+        dictionary.handle = root;
+        dictionary.owner = line;
+        dictionary.hard_owner = true;
+        dictionary.entries.push(("QA_OWNED".into(), record));
+        let mut data = XRecord::new();
+        data.handle = record;
+        data.owner = root;
+        data.add_string(1, "ERASE_SENTINEL_42");
+        document.objects.insert(root, ObjectType::Dictionary(dictionary));
+        document.objects.insert(record, ObjectType::XRecord(data));
+        document.get_entity_mut(line).unwrap().common_mut().xdictionary_handle = Some(root);
+
+        let mut opened = through(&scene, ext);
+        assert_eq!(owned(&opened), 2, "{ext}: both are in the first file");
+        let line = opened.session.document.entities().find_map(|e| {
+            matches!(e, EntityType::Line(_)).then(|| e.common().handle)
+        });
+        opened.erase_entities(&[line.expect("the line")]);
+        assert_eq!(owned(&through(&opened, ext)), 0, "{ext}: neither is in the second");
+    }
+}

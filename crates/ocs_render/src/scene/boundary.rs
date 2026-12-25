@@ -17,7 +17,7 @@ pub struct BoundarySource {
 }
 
 /// Boundary welding tolerance for tessellated wires.
-const WELD_TOLERANCE: f64 = 1.0e-6;
+pub(super) const WELD_TOLERANCE: f64 = 1.0e-6;
 
 #[cfg(any(test, feature = "test-hooks"))]
 thread_local! {
@@ -1184,11 +1184,21 @@ fn edge_curve(
             })
             .collect(),
     };
+    let middle = [
+        (edge.start[0] + edge.end[0]) * 0.5,
+        (edge.start[1] + edge.end[1]) * 0.5,
+    ];
     candidates
         .into_iter()
         .min_by(|left, right| {
-            let error =
-                |curve: &Curve| distance_to(curve, edge.start) + distance_to(curve, edge.end);
+            // The flat side of a half disc has both ends on the arc too: only
+            // its middle tells the two apart.
+            let error = |curve: &Curve| {
+                [edge.start, middle, edge.end]
+                    .into_iter()
+                    .map(|point| distance_to(curve, point))
+                    .sum::<f64>()
+            };
             error(left).total_cmp(&error(right))
         })
         .cloned()
@@ -2537,6 +2547,49 @@ mod boundary_xline_tests {
             room.len() < all.len() / 4,
             "only the neighbourhood is built"
         );
+    }
+
+    #[test]
+    fn a_half_disc_keeps_its_flat_side_from_either_start() {
+        use document::entities::{BoundaryEdge, LwPolyline, LwVertex};
+        use document::types::Vector2;
+        // The flat side ends on the arc, so its ends are on both.
+        let arc_first = [([4.0, 0.0], 1.0), ([0.0, 0.0], 0.0)];
+        let flat_first = [([0.0, 0.0], 0.0), ([4.0, 0.0], 1.0)];
+        for vertices in [arc_first, flat_first] {
+            let mut polyline = LwPolyline::new();
+            polyline.is_closed = true;
+            polyline.vertices = vertices
+                .iter()
+                .map(|&([x, y], bulge)| {
+                    let mut vertex = LwVertex::new(Vector2::new(x, y));
+                    vertex.bulge = bulge;
+                    vertex
+                })
+                .collect();
+            let mut scene = Scene::new();
+            let handle = scene.add_entity(EntityType::LwPolyline(polyline));
+            let sources = scene.boundary_sources_on_plane(WorkingPlane::default(), 1e-6);
+            assert!(sources.contains_key(&handle));
+            let faces = boundary_faces_around(&sources, [2.0, 1.0], 0.0);
+            let paths = exact_hatch_paths(&faces, &[true], &sources, 1e-6);
+            let [path] = paths.as_slice() else {
+                panic!("{vertices:?}: {paths:?}");
+            };
+            let [lines, arcs] = path.edges.iter().fold([0, 0], |[l, a], edge| match edge {
+                BoundaryEdge::Line(_) => [l + 1, a],
+                BoundaryEdge::CircularArc(arc) => {
+                    let sweep = (arc.end_angle - arc.start_angle).abs();
+                    assert!(
+                        (sweep - std::f64::consts::PI).abs() < 1e-9,
+                        "{vertices:?}: {arc:?}"
+                    );
+                    [l, a + 1]
+                }
+                other => panic!("{vertices:?}: {other:?}"),
+            });
+            assert_eq!([lines, arcs], [1, 1], "{vertices:?}: {:?}", path.edges);
+        }
     }
 
     #[test]

@@ -22,6 +22,7 @@ With a radius of 0 the two objects are trimmed or extended to a sharp corner.
 
 ## Notes
 - You can fillet lines, arcs, polyline segments, rays, construction lines, circles, ellipses and splines.
+- Two neighbouring segments of one polyline can be lines or arcs. The corner between them is rounded, and an arc that already rounds it takes the new radius. A radius that does not fit between their far ends is refused. The **Polyline** option rounds the corners between straight segments only.
 - If a 3D solid edge is selected when you start `FILLET`, it runs [`FILLETEDGE`](FILLETEDGE-Command) instead.
 - The radius and trim mode are remembered for the next time.
 - The radius in the prompts uses the drawing's length format ([`LUNITS`](LUNITS-System-Variable), [`LUPREC`](LUPREC-System-Variable)).

@@ -1017,10 +1017,23 @@ impl Grippable for Hatch {
             out.push(center_grip(id, glam::DVec3::new(x, y, elev)));
             id += 1;
         }
+        // The middle of every straight or bulged segment, as on a polyline.
+        for (index, segment) in boundary_segments(self) {
+            out.extend(super::lwpolyline::mid_grips(
+                &segment.points,
+                false,
+                elev,
+                SEGMENT_GRIPS + index,
+            ));
+        }
         out
     }
 
     fn apply_grip(&mut self, grip_id: usize, apply: GripApply) {
+        if let Some(segment) = segment_at(self, grip_id) {
+            stretch_segment(self, segment, apply);
+            return;
+        }
         let elev = self.elevation as f32;
 
         fn resolve(apply: &GripApply, cur: Vec3) -> (f64, f64) {
@@ -1065,6 +1078,24 @@ impl Grippable for Hatch {
 
     fn grip_menu(&self, grip_id: usize) -> Vec<crate::entities::object::GripMenuItem> {
         use crate::entities::object::{GripMenuAction, GripMenuItem};
+        if let Some(segment) = segment_at(self, grip_id) {
+            let mut items = vec![GripMenuItem {
+                label: "Stretch",
+                action: GripMenuAction::Stretch,
+            }];
+            if segment.points[0].1.abs() >= 1e-9 {
+                items.push(GripMenuItem {
+                    label: "Convert to Line",
+                    action: GripMenuAction::ConvertToLine,
+                });
+            } else if segment.vertex.is_some() || path_as_polyline(self, segment.path).is_some() {
+                items.push(GripMenuItem {
+                    label: "Convert to Arc",
+                    action: GripMenuAction::ConvertToArc,
+                });
+            }
+            return items;
+        }
         if let Some(point) = vertex_point_at(self, grip_id) {
             let removable = match point {
                 BoundaryPoint::LineVertex {
@@ -1122,6 +1153,14 @@ impl Grippable for Hatch {
         action: crate::entities::object::GripMenuAction,
     ) {
         use crate::entities::object::GripMenuAction as A;
+        if let Some(segment) = segment_at(self, grip_id) {
+            match action {
+                A::ConvertToArc => set_segment_bulge(self, segment, 0.5),
+                A::ConvertToLine => set_segment_bulge(self, segment, 0.0),
+                _ => {}
+            }
+            return;
+        }
         if let Some(point) = vertex_point_at(self, grip_id) {
             edit_boundary_vertex(self, point, action);
             return;
@@ -1474,6 +1513,163 @@ fn set_boundary_point(hatch: &mut Hatch, point: BoundaryPoint, x: f64, y: f64) {
     }
 }
 
+/// The grip ids of segment middles start here and count every segment of the
+/// boundary, so that a segment keeps its id when its loop changes from
+/// separate edges to a polyline.
+const SEGMENT_GRIPS: usize = 1 << 24;
+
+/// A segment of a boundary loop that a grip in its middle edits.
+struct BoundarySegment {
+    path: usize,
+    edge: usize,
+    /// The vertex it starts at, in a polyline loop; `None` for a line edge.
+    vertex: Option<usize>,
+    /// Its start with its bulge, and its end.
+    points: [([f64; 2], f64); 2],
+}
+
+/// The straight and bulged segments of a non-associative boundary, each with
+/// its number among all the segments.
+fn boundary_segments(hatch: &Hatch) -> Vec<(usize, BoundarySegment)> {
+    let mut out = Vec::new();
+    let mut index = 0;
+    for (path, boundary) in hatch.paths.iter().enumerate() {
+        for (edge, shape) in boundary.edges.iter().enumerate() {
+            let mut push = |index: usize, vertex, points: [([f64; 2], f64); 2]| {
+                if points[0].0 != points[1].0 {
+                    out.push((index, BoundarySegment { path, edge, vertex, points }));
+                }
+            };
+            match shape {
+                BoundaryEdge::Line(line) => {
+                    let end = |p: &document::types::Vector2| ([p.x, p.y], 0.0);
+                    push(index, None, [end(&line.start), end(&line.end)]);
+                    index += 1;
+                }
+                BoundaryEdge::Polyline(polyline) => {
+                    let n = polyline.vertices.len();
+                    let count = if polyline.is_closed { n } else { n.saturating_sub(1) };
+                    for vertex in 0..count {
+                        let (a, b) = (polyline.vertices[vertex], polyline.vertices[(vertex + 1) % n]);
+                        push(index + vertex, Some(vertex), [([a.x, a.y], a.z), ([b.x, b.y], 0.0)]);
+                    }
+                    index += count;
+                }
+                _ => index += 1,
+            }
+        }
+    }
+    out
+}
+
+fn segment_at(hatch: &Hatch, grip_id: usize) -> Option<BoundarySegment> {
+    let index = grip_id.checked_sub(SEGMENT_GRIPS)?;
+    if hatch.is_associative {
+        return None;
+    }
+    boundary_segments(hatch)
+        .into_iter()
+        .find_map(|(number, segment)| (number == index).then_some(segment))
+}
+
+/// Drag the middle of a segment: a straight one moves, with the corners it
+/// shares, and an arc runs through the new place.
+fn stretch_segment(hatch: &mut Hatch, segment: BoundarySegment, apply: GripApply) {
+    let mut points = segment.points;
+    super::lwpolyline::apply_mid_grip(&mut points, false, 0, apply);
+    let [(start, bulge), (end, _)] = points;
+    if let Some(vertex) = segment.vertex {
+        if let BoundaryEdge::Polyline(polyline) =
+            &mut hatch.paths[segment.path].edges[segment.edge]
+        {
+            let n = polyline.vertices.len();
+            polyline.vertices[vertex] = document::types::Vector3::new(start[0], start[1], bulge);
+            let after = &mut polyline.vertices[(vertex + 1) % n];
+            (after.x, after.y) = (end[0], end[1]);
+        }
+        return;
+    }
+    for (point, _) in boundary_points(hatch) {
+        let BoundaryPoint::LineVertex { path, ending, starting } = point else {
+            continue;
+        };
+        if path != segment.path {
+            continue;
+        }
+        if starting == Some(segment.edge) {
+            set_boundary_point(hatch, point, start[0], start[1]);
+        }
+        if ending == Some(segment.edge) {
+            set_boundary_point(hatch, point, end[0], end[1]);
+        }
+    }
+}
+
+/// Bow a segment into an arc, or straighten it. A loop of separate line and
+/// arc edges becomes a polyline first, so its corners stay joined.
+fn set_segment_bulge(hatch: &mut Hatch, segment: BoundarySegment, bulge: f64) {
+    let BoundarySegment { path, edge, vertex, .. } = segment;
+    if let Some(vertex) = vertex {
+        if let BoundaryEdge::Polyline(polyline) = &mut hatch.paths[path].edges[edge] {
+            polyline.vertices[vertex].z = bulge;
+        }
+        return;
+    }
+    // An edge of the loop is one segment of the polyline, in the same order.
+    let Some(mut polyline) = path_as_polyline(hatch, path) else {
+        return;
+    };
+    polyline.vertices[edge].z = bulge;
+    let boundary = &mut hatch.paths[path];
+    boundary.edges.clear();
+    boundary.add_edge(BoundaryEdge::Polyline(polyline));
+}
+
+/// A closed loop of line and circular arc edges as one polyline, a vertex per
+/// edge; `None` for a loop with another kind of edge or one that does not run
+/// from edge to edge.
+fn path_as_polyline(hatch: &Hatch, path: usize) -> Option<document::entities::PolylineEdge> {
+    use document::types::{Vector2, Vector3};
+    let edges = &hatch.paths[path].edges;
+    // Each edge's start, end and bulge.
+    let runs: Vec<(Vector2, Vector2, f64)> = edges
+        .iter()
+        .map(|edge| match edge {
+            BoundaryEdge::Line(line) => Some((line.start, line.end, 0.0)),
+            BoundaryEdge::CircularArc(arc) => {
+                // A clockwise edge is stored mirrored.
+                let turn = if arc.counter_clockwise { 1.0 } else { -1.0 };
+                let at = |angle: f64| {
+                    let (sin, cos) = (angle * turn).sin_cos();
+                    Vector2::new(arc.center.x + arc.radius * cos, arc.center.y + arc.radius * sin)
+                };
+                let sweep = (arc.end_angle - arc.start_angle).rem_euclid(std::f64::consts::TAU);
+                Some((at(arc.start_angle), at(arc.end_angle), (sweep / 4.0).tan() * turn))
+            }
+            _ => None,
+        })
+        .collect::<Option<_>>()?;
+    // An arc's end is worked out from its angles: allow for their rounding.
+    let meet = |a: &Vector2, b: &Vector2| {
+        let size = a.x.abs().max(a.y.abs()).max(1.0);
+        (a.x - b.x).hypot(a.y - b.y) <= 1e-6_f64.max(1e-9 * size)
+    };
+    let joined = runs.len() > 1
+        && (0..runs.len()).all(|i| meet(&runs[i].1, &runs[(i + 1) % runs.len()].0));
+    joined.then(|| document::entities::PolylineEdge {
+        vertices: runs
+            .iter()
+            .map(|(start, _, bulge)| Vector3::new(start.x, start.y, *bulge))
+            .collect(),
+        is_closed: true,
+    })
+}
+
+/// How many grips stand for points of a non-associative boundary.
+pub fn boundary_point_count(hatch: &Hatch) -> usize {
+    stretch_boundary_vertices(hatch).len()
+}
+
 /// Non-associative hatch boundary grip `(grip_id, world_pos)` entries in the
 /// exact order used by [`Hatch::grips`]. Empty when associative.
 pub fn stretch_boundary_vertices(hatch: &Hatch) -> Vec<(usize, glam::DVec3)> {
@@ -1688,3 +1884,111 @@ pub const GRADIENT_COLORS: [document::types::Color; 2] = [
     document::types::Color::Index(5),
     document::types::Color::Index(2),
 ];
+
+#[cfg(test)]
+mod segment_grip_tests {
+    use super::*;
+    use crate::entities::object::GripMenuAction as Action;
+    use document::entities::{BoundaryPath, CircularArcEdge, LineEdge};
+    use document::types::Vector2;
+
+    fn hatch(edges: Vec<BoundaryEdge>) -> Hatch {
+        let mut path = BoundaryPath::external();
+        for edge in edges {
+            path.add_edge(edge);
+        }
+        let mut hatch = Hatch::solid();
+        hatch.is_associative = false;
+        hatch.add_path(path);
+        hatch
+    }
+
+    fn line(a: (f64, f64), b: (f64, f64)) -> BoundaryEdge {
+        BoundaryEdge::Line(LineEdge {
+            start: Vector2::new(a.0, a.1),
+            end: Vector2::new(b.0, b.1),
+        })
+    }
+
+    fn middle(hatch: &Hatch, segment: usize) -> (f64, f64) {
+        let id = SEGMENT_GRIPS + segment;
+        let grip = hatch.grips().into_iter().find(|g| g.id == id).expect("a grip");
+        (grip.world.x, grip.world.y)
+    }
+
+    /// #5906: a straight side of a hatch becomes an arc, in place, whether the
+    /// loop is lines, lines and arcs, or a polyline.
+    #[test]
+    fn a_side_of_a_hatch_converts_to_an_arc_and_back() {
+        let lines = || {
+            vec![
+                line((0.0, 0.0), (10.0, 0.0)),
+                line((10.0, 0.0), (10.0, 10.0)),
+                line((10.0, 10.0), (0.0, 10.0)),
+                line((0.0, 10.0), (0.0, 0.0)),
+            ]
+        };
+        // The right side bows out by a half circle, stored either way round.
+        let half = std::f64::consts::FRAC_PI_2;
+        let mut mixed = lines();
+        mixed[1] = BoundaryEdge::CircularArc(CircularArcEdge {
+            center: Vector2::new(10.0, 5.0),
+            radius: 5.0,
+            start_angle: -half,
+            end_angle: half,
+            counter_clockwise: true,
+        });
+        let mut inward = lines();
+        inward[1] = BoundaryEdge::CircularArc(CircularArcEdge {
+            center: Vector2::new(10.0, 5.0),
+            radius: 5.0,
+            start_angle: half,
+            end_angle: 3.0 * half,
+            counter_clockwise: false,
+        });
+        for (edges, right) in [(lines(), 0.0), (mixed, 1.0), (inward, -1.0)] {
+            let mut hatch = hatch(edges);
+            let id = SEGMENT_GRIPS;
+            assert_eq!(middle(&hatch, 0), (5.0, 0.0));
+            assert!(hatch.grip_menu(id).iter().any(|i| i.action == Action::ConvertToArc));
+            hatch.apply_grip_menu(id, Action::ConvertToArc);
+            hatch.apply_grip(id, GripApply::Absolute(glam::DVec3::new(5.0, -2.0, 0.0)));
+            let (x, y) = middle(&hatch, 0);
+            assert!((x - 5.0).abs() < 1e-9 && (y + 2.0).abs() < 1e-9, "{x} {y}");
+            let [BoundaryEdge::Polyline(p)] = &hatch.paths[0].edges[..] else {
+                panic!("expected a polyline loop");
+            };
+            assert!(hatch.paths[0].flags.is_polyline() && p.is_closed);
+            assert_eq!(p.vertices.len(), 4);
+            assert!((p.vertices[1].z - right).abs() < 1e-9, "{}", p.vertices[1].z);
+            hatch.apply_grip_menu(id, Action::ConvertToLine);
+            assert_eq!(middle(&hatch, 0), (5.0, 0.0));
+        }
+    }
+
+    #[test]
+    fn the_middle_of_a_hatch_side_moves_the_side_with_its_corners() {
+        let mut hatch = hatch(vec![
+            line((0.0, 0.0), (10.0, 0.0)),
+            line((10.0, 0.0), (5.0, 8.0)),
+            line((5.0, 8.0), (0.0, 0.0)),
+        ]);
+        hatch.apply_grip(SEGMENT_GRIPS, GripApply::Translate(glam::DVec3::new(0.0, -3.0, 0.0)));
+        let ends: Vec<_> = hatch.paths[0]
+            .edges
+            .iter()
+            .map(|edge| match edge {
+                BoundaryEdge::Line(l) => ((l.start.x, l.start.y), (l.end.x, l.end.y)),
+                _ => panic!("the loop keeps its lines"),
+            })
+            .collect();
+        assert_eq!(
+            ends,
+            [
+                ((0.0, -3.0), (10.0, -3.0)),
+                ((10.0, -3.0), (5.0, 8.0)),
+                ((5.0, 8.0), (0.0, -3.0))
+            ]
+        );
+    }
+}

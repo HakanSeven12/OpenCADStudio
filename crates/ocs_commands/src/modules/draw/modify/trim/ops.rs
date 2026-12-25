@@ -740,7 +740,8 @@ pub fn lwpoly_cut_params(poly: &LwPolyline, geos: &[Geo]) -> Vec<f64> {
     // A polyline can also cut itself. These are intersections between
     // non-adjacent segments belonging to this same LwPolyline. Other vertices
     // are not cuts: the trimmed piece runs on past corners to the next
-    // cutting edge, and a polyline no edge crosses is left alone.
+    // cutting edge. Quick mode takes the clicked segment of a polyline no
+    // edge crosses (`quick_trim_lwpolyline`).
     let self_cuts = lwpoly_self_cut_params(poly, geos);
     cuts.extend(lwpoly_self_cut_vertices(poly, &self_cuts));
     cuts.extend(self_cuts);
@@ -903,6 +904,30 @@ pub fn trim_lwpolyline(
     geos: &[Geo],
 ) -> Option<Vec<EntityType>> {
     let cuts = lwpoly_cut_params(poly, geos);
+    trim_lwpolyline_with_cuts(poly, cx, cy, &cuts)
+}
+
+/// Quick-mode trim of a polyline with its cutting points already solved. One
+/// that no edge cuts apart loses the segment clicked, as an uncrossed line
+/// goes as a whole (#5906).
+pub fn quick_trim_lwpolyline(
+    poly: &LwPolyline,
+    cx: f64,
+    cy: f64,
+    cuts: &[f64],
+) -> Option<Vec<EntityType>> {
+    let n = poly.vertices.len();
+    let segments = if poly.is_closed { n } else { n.saturating_sub(1) };
+    if segments == 0 || cuts.len() >= if poly.is_closed { 2 } else { 1 } {
+        return trim_lwpolyline_with_cuts(poly, cx, cy, cuts);
+    }
+    if segments == 1 {
+        return Some(Vec::new());
+    }
+    let mut cuts = cuts.to_vec();
+    cuts.extend((0..segments).map(|vertex| vertex as f64));
+    cuts.sort_by(f64::total_cmp);
+    cuts.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
     trim_lwpolyline_with_cuts(poly, cx, cy, &cuts)
 }
 
@@ -1507,8 +1532,8 @@ pub fn pick_trim_at(
     result
 }
 
-/// Quick-mode trim also removes a valid line when it has no boundary
-/// intersections. Standard mode continues to treat that pick as a no-op.
+/// Quick-mode trim also removes a valid line, or the clicked segment of a
+/// polyline, when it has no boundary intersections. Standard mode continues to treat that pick as a no-op.
 
 /// Quick-mode trim at a click/crossing point: the surviving pieces, or `None`
 /// when the pick doesn't intersect any boundary (or the type is unsupported).
@@ -1535,6 +1560,9 @@ pub fn quick_trim_at(
         {
             return Some(Vec::new());
         }
+    }
+    if let Some(EntityType::LwPolyline(poly)) = all.iter().find(|e| e.common().handle == handle) {
+        return quick_trim_lwpolyline(poly, px, py, &lwpoly_cut_params(poly, geos));
     }
     pick_trim_at(all, geos, handle, px, py)
 }

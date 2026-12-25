@@ -2451,6 +2451,14 @@ impl Frame {
                 stations.push((b, d));
             }
         }
+        // A ring the footprint does not bound (a closed grading's daylight
+        // ring, its footprint ring apart) keeps its sides cut evenly
+        // (measured: the same points, s1).
+        // ponytail: the points across from the other ring's footprint are
+        // not measured apart from the even cut.
+        if !(0..sides).any(footprint_side) {
+            return Vec::new();
+        }
         let daylight: Vec<usize> = (0..sides).filter(|i| !on[*i] && !on[i + 1] && ring[*i].1 == 0.0).collect();
         let mut out: Vec<Option<Vec<f64>>> = (0..sides).map(|i| daylight.contains(&i).then(Vec::new)).collect();
         for (p, d) in stations {

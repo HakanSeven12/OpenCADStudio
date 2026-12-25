@@ -1117,6 +1117,11 @@ impl OpenCADStudio {
         // Direct plugin panel toggle command matching
         let cmd_upper = cmd.trim().to_uppercase();
         let stripped_cmd = cmd_upper.replace([' ', '_', '-'], "");
+        // A panel answers to its name, but a name never takes a command over: a
+        // panel called "Save as" would leave SAVEAS without a way to save.
+        let is_a_command = command_names()
+            .iter()
+            .any(|name| name.replace(['_', '-'], "") == stripped_cmd);
         let panel_match = self.plugin_panels.iter().find_map(|(id, state)| {
             let matches_cmd = state
                 .def
@@ -1135,7 +1140,7 @@ impl OpenCADStudio {
                 let tu = state.def.title.to_uppercase();
                 tu == cmd_upper || tu.replace([' ', '_', '-'], "") == stripped_cmd
             };
-            if matches_cmd || matches_id || matches_title {
+            if matches_cmd || !is_a_command && (matches_id || matches_title) {
                 Some((id.clone(), state.def.title.clone()))
             } else {
                 None

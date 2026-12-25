@@ -37,6 +37,7 @@ Other viewport tools:
 | `CHSPACE` | Moves objects between paper space and the model space of a viewport, keeping their printed size. |
 | `ALIGNSPACE` | Pans, zooms and rotates a viewport so model points line up with points on the sheet. |
 | `VPSYNC` / `SYNCPVIEWPORTS` | Lines up the views of several viewports with a master viewport. |
+| `VPAREAS` | In the Model tab, outlines the area of each layout viewport with its layout name and scale. Double-click an outline to open its layout. |
 | **Ctrl+R** | Moves to the next viewport. |
 
 Viewports are objects on the layout: copy, move, stretch and erase them, and put them on a layer that does not plot to hide their borders.

@@ -152,6 +152,7 @@ const MENUS: &[(&str, &[Entry])] = &[
             Cmd("Redraw", "REDRAWALL", ""),
             Cmd("Regen", "REGEN", ""),
             Cmd("Regen All", "REGENALL", ""),
+            Cmd("Viewport Areas", "VPAREAS", ""),
             Sep,
             Sub(
                 "Zoom",
@@ -740,6 +741,45 @@ const ARROW: f32 = km::CARET;
 /// The menus the Start tab keeps: it has no drawing for the others.
 const START_MENUS: [&str; 3] = ["File", "Window", "Help"];
 
+/// What the menus gray out and check now, by command line: the state of
+/// the drawing, not of OCS's command set.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MenuState {
+    /// Lines that do nothing now (VPAREAS with no viewport area to show).
+    pub disabled: Vec<&'static str>,
+    /// Lines whose setting is on: their row shows a check.
+    pub checked: Vec<&'static str>,
+}
+
+impl MenuState {
+    fn disabled(&self, line: &str) -> bool {
+        self.disabled.contains(&line)
+    }
+
+    fn checked(&self, line: &str) -> bool {
+        self.checked.contains(&line)
+    }
+}
+
+/// What a command row sends now (`None`: grayed out), and whether it shows
+/// a check, after `state`.
+fn row_state(on_press: &Option<Box<Message>>, state: &MenuState) -> (Option<Message>, bool) {
+    let line = row_line(on_press);
+    let press = on_press
+        .as_deref()
+        .filter(|_| !line.is_some_and(|line| state.disabled(line)))
+        .cloned();
+    (press, line.is_some_and(|line| state.checked(line)))
+}
+
+/// The line a row runs, while OCS has its command.
+fn row_line(on_press: &Option<Box<Message>>) -> Option<&str> {
+    match on_press.as_deref() {
+        Some(Message::MenuCommand(line)) => Some(line.as_str()),
+        _ => None,
+    }
+}
+
 /// What the menu bar shows besides its fixed menus.
 pub struct MenuContext<'a> {
     /// The open drawings the Window menu lists: tab index and name.
@@ -748,6 +788,8 @@ pub struct MenuContext<'a> {
     pub aliases: &'a rustc_hash::FxHashMap<String, String>,
     /// The Start tab is on show: only File, Window and Help.
     pub is_start: bool,
+    /// The rows grayed out or checked now.
+    pub state: MenuState,
 }
 
 /// The menu bar, one pull-down per menu, as a row across the window.
@@ -787,7 +829,7 @@ fn menus<'a>(context: MenuContext<'_>, width: iced::Length) -> Element<'a, Messa
                         .center_y(TITLE_H)
                         .padding([0, 9]),
                 ),
-                menu(&rows, 0.0),
+                menu(&rows, 0.0, &context.state),
             )
         })
         .collect();
@@ -867,12 +909,13 @@ pub fn menu_for_letter(letter: char, is_start: bool) -> Option<(usize, f32)> {
 pub fn keyboard_menu(
     index: usize,
     aliases: &rustc_hash::FxHashMap<String, String>,
+    state: &MenuState,
     open: Option<crate::ui::popup::context_menu::SubmenuId>,
 ) -> Option<crate::ui::popup::context_menu::ContextMenu> {
     use crate::ui::popup::context_menu::{menu_line_item, ContextMenu, MenuRow, SubmenuId};
     let menus = menu_rows(aliases);
     let rows = menus.get(index)?;
-    fn item(row: &Row) -> Option<crate::ui::popup::context_menu::MenuItem> {
+    fn item(row: &Row, state: &MenuState) -> Option<crate::ui::popup::context_menu::MenuItem> {
         let Row::Cmd {
             icon,
             label,
@@ -882,17 +925,26 @@ pub fn keyboard_menu(
         else {
             return None;
         };
-        let line = match on_press.as_deref() {
-            Some(Message::MenuCommand(line)) => Some(line.clone()),
-            _ => None,
-        };
-        Some(menu_line_item(label.clone(), line, tail.clone(), *icon))
+        let line = row_line(on_press);
+        let mut item = menu_line_item(
+            label.clone(),
+            line.filter(|line| !state.disabled(line))
+                .map(str::to_string),
+            tail.clone(),
+            *icon,
+        );
+        item.checked = line.is_some_and(|line| state.checked(line));
+        Some(item)
     }
-    fn flatten(rows: &[Row], out: &mut Vec<crate::ui::popup::context_menu::MenuItem>) {
+    fn flatten(
+        rows: &[Row],
+        state: &MenuState,
+        out: &mut Vec<crate::ui::popup::context_menu::MenuItem>,
+    ) {
         for row in rows {
             match row {
-                Row::Sub(_, inner) => flatten(inner, out),
-                _ => out.extend(item(row)),
+                Row::Sub(_, inner) => flatten(inner, state, out),
+                _ => out.extend(item(row, state)),
             }
         }
     }
@@ -903,7 +955,7 @@ pub fn keyboard_menu(
             Row::Sub(label, inner) => {
                 let id = SubmenuId::MenuBar(n as u16);
                 let mut items = Vec::new();
-                flatten(inner, &mut items);
+                flatten(inner, state, &mut items);
                 out.push(MenuRow::Submenu {
                     id,
                     label: label.clone(),
@@ -912,7 +964,7 @@ pub fn keyboard_menu(
                     open: open == Some(id),
                 });
             }
-            _ => out.extend(item(row).map(MenuRow::Item)),
+            _ => out.extend(item(row, state).map(MenuRow::Item)),
         }
     }
     crate::ui::popup::context_menu::give_mnemonics(&mut out);
@@ -1081,7 +1133,7 @@ impl Row {
 
 /// A menu as wide as its widest row, `offset` from its title or item: a
 /// submenu overlaps its parent by their border, so the two share one line.
-fn menu<'a>(rows: &[&Row], offset: f32) -> Menu<'a, Message, Theme, Renderer> {
+fn menu<'a>(rows: &[&Row], offset: f32, state: &MenuState) -> Menu<'a, Message, Theme, Renderer> {
     let width = rows.iter().map(|row| row.width()).fold(0.0, f32::max) + 2.0;
     let items = rows
         .iter()
@@ -1091,19 +1143,24 @@ fn menu<'a>(rows: &[&Row], offset: f32) -> Menu<'a, Message, Theme, Renderer> {
                 label,
                 tail,
                 on_press,
-            } => Item::new(entry(
-                *icon,
-                label.clone(),
-                tail.clone(),
-                on_press.as_deref().cloned(),
-                false,
-            )),
+            } => {
+                let (press, checked) = row_state(on_press, state);
+                Item::new(entry(
+                    *icon,
+                    label.clone(),
+                    tail.clone(),
+                    press,
+                    false,
+                    checked,
+                ))
+            }
             Row::Sep => Item::new(idle(separator())),
             Row::Sub(label, rows) => Item::with_menu(
-                entry(None, label.clone(), String::new(), None, true),
+                entry(None, label.clone(), String::new(), None, true, false),
                 menu(
                     &rows.iter().collect::<Vec<_>>(),
                     -crate::ui::icons::hairline(),
+                    state,
                 ),
             ),
         })
@@ -1166,16 +1223,22 @@ fn idle<'a>(content: Element<'a, Message>) -> Element<'a, Message> {
 /// A 22 px menu row: a 16 px icon column, the label, and the shortcut and
 /// aliases right-aligned in muted text; a `submenu`'s row has an arrow
 /// instead. Without `on_press` a command row is greyed out: OCS does not
-/// have that command yet.
+/// have that command yet, or it has nothing to do now. A `checked` row
+/// shows a check in the icon column.
 fn entry<'a>(
     icon: Option<&'static [u8]>,
     label: String,
     tail: String,
     on_press: Option<Message>,
     submenu: bool,
+    checked: bool,
 ) -> Element<'a, Message> {
     let enabled = on_press.is_some() || submenu;
     let icon: Element<'a, Message> = match icon {
+        _ if checked => container(crate::ui::icons::themed_check_cell(true))
+            .width(ICON)
+            .center_x(ICON)
+            .into(),
         Some(bytes) if enabled => crate::ui::icons::tool(bytes, ICON),
         Some(bytes) => crate::ui::icons::tool_disabled(bytes, ICON),
         None => Space::new().width(ICON).height(ICON).into(),
@@ -1399,6 +1462,7 @@ mod tests {
             drawings: Vec::new(),
             aliases: &aliases,
             is_start: false,
+            state: super::MenuState::default(),
         };
         // In the title bar the menus take their own width, so the rest of
         // the row still moves the window; the row of its own spans it.
@@ -1412,4 +1476,36 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_row_is_grayed_out_or_checked_by_the_menu_state() {
+        use super::{row_state, MenuState};
+        use crate::ui::message::Message;
+        let press = Some(Box::new(Message::MenuCommand("VPAREAS".into())));
+        let other = Some(Box::new(Message::MenuCommand("REGEN".into())));
+        let state = MenuState {
+            disabled: vec!["VPAREAS"],
+            checked: Vec::new(),
+        };
+        assert!(
+            row_state(&press, &state).0.is_none(),
+            "a disabled line sends nothing"
+        );
+        assert!(
+            row_state(&other, &state).0.is_some(),
+            "other lines still run"
+        );
+        let state = MenuState {
+            disabled: Vec::new(),
+            checked: vec!["VPAREAS"],
+        };
+        assert!(
+            row_state(&press, &state).1,
+            "a checked line shows the check"
+        );
+        assert!(!row_state(&other, &state).1);
+        assert!(
+            row_state(&None, &state).0.is_none(),
+            "a missing command stays grayed out"
+        );
+    }
 }

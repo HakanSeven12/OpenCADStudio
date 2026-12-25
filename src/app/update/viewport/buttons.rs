@@ -942,6 +942,20 @@ impl OpenCADStudio {
         self.with_entered_viewport_snap_clip(Self::release_viewport_pointer)
     }
 
+    /// Whether a click at `p` now is the second click of a double-click
+    /// in the Model tab: within 400 ms and 8 pixels of the last click.
+    pub(in crate::app) fn is_second_model_click(&self, p: Point, now: Instant) -> bool {
+        self.point_input
+            .last_vp_click_time
+            .map(|t| {
+                let dt = now.duration_since(t).as_millis();
+                let last = self.point_input.last_vp_click_pos.unwrap_or(p);
+                let d = (p.x - last.x).hypot(p.y - last.y);
+                dt < 400 && d < 8.0
+            })
+            .unwrap_or(false)
+    }
+
     fn release_viewport_pointer(&mut self) -> Task<Message> {
         let i = self.active_tab;
         if crate::perf::enabled() {
@@ -2201,6 +2215,22 @@ impl OpenCADStudio {
             )
         };
 
+        // VPAREAS: the second click of a double-click on a viewport area
+        // opens its layout. Read before the selection window: the first
+        // click on empty space armed one, and this release would complete it
+        // and never reach the double-click edit below.
+        if is_click && is_down {
+            let bounds = iced::Rectangle {
+                x: 0.0,
+                y: 0.0,
+                width: tile_vw,
+                height: tile_vh,
+            };
+            if let Some(task) = self.double_click_viewport_area_on_empty(i, p, &edit_cam, bounds) {
+                return task;
+            }
+        }
+
         let selection = &self.tabs[i].scene.session.selection_set;
         let selection_before = (selection.membership_generation, selection.selected.len());
         let mut selection_just_completed = false;
@@ -2677,6 +2707,13 @@ properties={:.1}ms picked={}",
                                         .borrow_mut()
                                         .input
                                         .clear_left_buttons();
+                                    // This return skips the double-click
+                                    // timing below; a double-click on a
+                                    // viewport area (VPAREAS) needs this click.
+                                    if self.tabs[i].scene.session.current_layout == "Model" {
+                                        self.point_input.last_vp_click_time = Some(Instant::now());
+                                        self.point_input.last_vp_click_pos = Some(p);
+                                    }
                                     return Task::none();
                                 }
                                 // Pin the anchor to the world point under it
@@ -2874,15 +2911,7 @@ properties={:.1}ms picked={}",
             && self.tabs[i].scene.session.current_layout == "Model"
         {
             let now = Instant::now();
-            let is_double_model = self
-                .point_input.last_vp_click_time
-                .map(|t| {
-                    let dt = now.duration_since(t).as_millis();
-                    let last = self.point_input.last_vp_click_pos.unwrap_or(p);
-                    let d = (p.x - last.x).hypot(p.y - last.y);
-                    dt < 400 && d < 8.0
-                })
-                .unwrap_or(false);
+            let is_double_model = self.is_second_model_click(p, now);
 
             self.point_input.last_vp_click_time = Some(now);
             self.point_input.last_vp_click_pos = Some(p);
@@ -2896,6 +2925,9 @@ properties={:.1}ms picked={}",
                     height: vh,
                 };
                 if let Some(task) = self.double_click_edit(i, p, &edit_cam, bounds) {
+                    return task;
+                }
+                if let Some(task) = self.double_click_viewport_area(i, p, &edit_cam, bounds) {
                     return task;
                 }
             }

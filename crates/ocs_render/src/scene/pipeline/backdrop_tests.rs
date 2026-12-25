@@ -138,3 +138,25 @@ fn ground_hides_nothing_of_the_drawing_seen_from_above() {
     }
     assert!(block_on(validation.pop()).is_none(), "GPU validation failed");
 }
+
+/// Bare nets have no faces that tell their heights apart: of two edges on one
+/// spot, seen from above, the one later in the draw order shows.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn ground_in_a_wireframe_lies_in_its_draw_order_seen_from_above() {
+    let (device, queue) = test_device();
+    let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let pipeline = MultiPipeline::new_headless(&device, &queue, wgpu::TextureFormat::Rgba8Unorm);
+    let mut studio = Studio { device, queue, pipeline };
+    for mode in [ViewportRenderMode::Wireframe2D, ViewportRenderMode::Wireframe3D] {
+        for red_height in [2.0, 6.0] {
+            let red_net = || marked(slab(5.0, red_height, [255, 0, 0]));
+            let green_net = || marked(slab(5.0, 8.0 - red_height, [0, 255, 0]));
+            let last = red(&studio.picture(vec![green_net(), red_net()], None, mode, 0.0));
+            let first = red(&studio.picture(vec![red_net(), green_net()], None, mode, 0.0));
+            assert!(last > 40, "{mode:?}: the later net shows at height {red_height}, {last} red");
+            assert!(first < last / 4, "{mode:?}: the later net covers one at {red_height}, {first} red");
+        }
+    }
+    assert!(block_on(validation.pop()).is_none(), "GPU validation failed");
+}

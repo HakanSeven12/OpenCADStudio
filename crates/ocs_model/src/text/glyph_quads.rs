@@ -254,6 +254,49 @@ fn layout_with(
     (quads, pen_advance)
 }
 
+/// The boxes of a run's glyphs without the margin the atlas tiles have round
+/// their ink, for the box of a text (its mask and frame). A box reaches at
+/// least from the baseline to the cap height, as the extents of a line do;
+/// what hangs below or stands above adds to it. The arguments are those the
+/// run was laid out with.
+pub fn ink_quads(
+    quads: &[GlyphQuad],
+    height: f32,
+    rotation: f32,
+    width_factor: f32,
+    oblique_angle: f32,
+) -> Vec<GlyphQuad> {
+    let margin = crate::text::sdf_atlas::SPREAD_UNITS * height / 9.0;
+    let across = margin * width_factor;
+    let lean = margin * oblique_angle.tan();
+    let (sin_r, cos_r) = rotation.sin_cos();
+    quads
+        .iter()
+        .map(|quad| {
+            // A decoration line is drawn to its edge: it has no margin.
+            let tile = quad.uv_min != quad.uv_max;
+            let mut bounds = [f32::MAX, 0.0, f32::MIN, height];
+            for (corner, (sx, sy)) in
+                quad.corners.iter().zip([(1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)])
+            {
+                let mut x = corner[0] * cos_r + corner[1] * sin_r;
+                let mut y = corner[1] * cos_r - corner[0] * sin_r;
+                if tile {
+                    x += sx * across + sy * lean;
+                    y += sy * margin;
+                }
+                bounds = [bounds[0].min(x), bounds[1].min(y), bounds[2].max(x), bounds[3].max(y)];
+            }
+            let [x0, y0, x1, y1] = bounds;
+            GlyphQuad {
+                corners: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+                    .map(|[x, y]| [x * cos_r - y * sin_r, x * sin_r + y * cos_r]),
+                ..*quad
+            }
+        })
+        .collect()
+}
+
 // ── Tests ─────────────────────────────────────────────────────────────────
 
 #[cfg(test)]

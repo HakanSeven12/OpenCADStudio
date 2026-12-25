@@ -4,6 +4,11 @@
 
 ## Fixes for scripts, plots and damaged files
 
+- The picture of a dimension in the saved file carries its tolerance (DIMTOL). It showed only the nominal value once the drawing was opened again (#5854).
+- **LISP:** `getvar` gives the variables SETVAR keeps in the program's settings, such as `MSLTSCALE`, `WIPEOUTFRAME`, `LWDEFAULT`, `UCSICON` and `POLARANG`, and `setvar` changes them in the program (#5849). `entmake` makes STYLE, LTYPE, APPID and UCS records (#5848), and an entity goes to the space its group 410 names, whatever tab is current (#5851).
+- `SETVAR` also takes `SNAPMODE`, `SNAPUNIT`, `SNAPTYPE`, `SNAPISOPAIR`, `POLARANG`, `FACETRES`, `UCSICON`, `LWDISPLAY` and `SAVETIME` (#5849).
+- **MTEXT:** `\W0.7;` replaces the width factor of the text style; it was multiplied by it (#5846). The background mask and the text frame stand the border offset off the text, no longer half a height more (#5847).
+- A save that leaves out records of other applications names each by type and handle: `SAVEAS` on the command line, the reply of a save through automation (`dropped_records`) and the audit. `SAVEAS` with a path asks first when the program has a window (#5852).
 - A script or plugin that makes an image keeps its connection to the program (hakanaktt/acadrust#1859).
 - A copied 2D or 3D polyline or polygon mesh gets handles of its own. A DXF of the drawing held those of the source twice.
 - A thin tube at national grid coordinates keeps its walls when it is edited and saved more than once (#4779).
@@ -43,7 +48,9 @@ Walls, doors, windows, openings, stairs and multi-view blocks of architectural d
 - A copied wall takes its doors, windows and openings along.
 - Copy and paste, paste as block, and inserting a file bring the styles and blocks these objects use into the other drawing.
 - Save As in another DWG version keeps them, from 2000 to 2018. Before, they were left out.
-- 3D views show their bodies, also inside blocks. Stairs of straight flights and turns show their steps. Doors and windows of a style with its own profile show that shape. Stairs with round flights or landings still show their plan only.
+- 3D views show their bodies, also inside blocks. The layers of a wall, frames, panels, glass, treads and risers have the colours their styles and materials give them, and parts a style hides stay hidden.
+- Doors, windows and openings that are arched, round, oval, gothic, triangular, pentagonal, hexagonal or octagonal, or have a profile of their own, show that shape, and so do their frame and the hole in the wall. Quarter round, trapezoid and right triangle shapes still show as rectangles.
+- Stairs of straight flights and turns show treads, risers and the slab under them. Stairs with round flights or landings still show their plan only.
 
 ## Properties of your own on any object
 

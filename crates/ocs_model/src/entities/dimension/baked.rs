@@ -163,7 +163,7 @@ pub fn baked_dimension_text_entity(
     document: &Document,
     anno_scale: f64,
 ) -> Option<EntityType> {
-    let (ent, _) = baked_dimension_text(dim, document, anno_scale)?;
+    let (ent, ..) = baked_dimension_text(dim, document, anno_scale)?;
     let mut ent = ent;
     if let EntityType::Text(t) = &mut ent {
         t.alignment_point = Some(t.insertion_point);
@@ -178,13 +178,14 @@ pub fn baked_dimension_text_entities(
     document: &Document,
     anno_scale: f64,
 ) -> Vec<EntityType> {
-    let Some((ent, gap)) = baked_dimension_text(dim, document, anno_scale) else {
+    let Some((ent, gap, tolerance)) = baked_dimension_text(dim, document, anno_scale) else {
         return Vec::new();
     };
     let mut entities = match crate::entities::dim_inspect::read(&dim.base().common.extended_data) {
         Some(inspection) => crate::entities::dim_inspect::layout(&inspection, ent, document, gap),
         None => vec![ent],
     };
+    entities.extend(tolerance);
     for ent in &mut entities {
         if let EntityType::Text(t) = ent {
             t.alignment_point = Some(t.insertion_point);
@@ -193,12 +194,13 @@ pub fn baked_dimension_text_entities(
     entities
 }
 
-/// The measurement text entity and the scaled DIMGAP of a saved dimension.
-pub fn baked_dimension_text(
+/// The measurement text entity and the scaled DIMGAP of a saved dimension, and
+/// the deviations beside it: an entity of their own, as they are on screen.
+fn baked_dimension_text(
     dim: &Dimension,
     document: &Document,
     anno_scale: f64,
-) -> Option<(EntityType, f64)> {
+) -> Option<(EntityType, f64, Option<EntityType>)> {
     let effective_style = dimension_source_style(document, dim)
         .map(|style| resolved_dimension_style(style, dim, document));
     let style = effective_style.as_ref();
@@ -222,13 +224,13 @@ pub fn baked_dimension_text(
                     origin.x, origin.y, origin.z,
                 )),
             );
-            return Some((text, gap));
+            let tolerance = dimension_tolerance_entity(dim, style, &text, dim_txt);
+            return Some((text, gap, tolerance));
         }
     }
-    Some((
-        dimension_text_entity(dim, dim_txt, style, document, dim_scale)?,
-        gap,
-    ))
+    let text = dimension_text_entity(dim, dim_txt, style, document, dim_scale)?;
+    let tolerance = dimension_tolerance_entity(dim, style, &text, dim_txt);
+    Some((text, gap, tolerance))
 }
 
 pub fn baked_arc_length_symbol_points(

@@ -42,9 +42,10 @@ impl OpenCADStudio {
         use document::types::{Color, Transparency};
         let tab = &self.tabs[self.active_tab];
         let doc = &tab.scene.session.document;
+        let hatch_layer = self.hatch_layer(self.active_tab);
         let layer = doc
             .layers
-            .get(settings.layer.as_deref().unwrap_or(&tab.active_layer));
+            .get(settings.layer.as_deref().unwrap_or(&hatch_layer));
         let current = doc.header.current_entity_color;
         let shown = match settings.color.unwrap_or(current) {
             Color::ByLayer => layer.map(|layer| layer.color).unwrap_or(Color::WHITE),

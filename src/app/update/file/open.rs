@@ -419,12 +419,15 @@ impl OpenCADStudio {
         let is_dxf = path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("dxf"));
         let name = path.display().to_string();
         self.save_tab_synchronously_protected_as(i, path, version, set_current_path, false)?;
-        if is_dxf {
-            let document = &self.tabs[i].scene.session.document;
-            let dropped = crate::io::dropped_on_dxf_save(document, version);
-            if !dropped.is_empty() {
-                self.command_line.push_error(&format!("{name} would lose {}", dropped.join(", ")));
-            }
+        let document = &self.tabs[i].scene.session.document;
+        let dropped = crate::io::dropped_on_save(document, version, is_dxf);
+        if !dropped.is_empty() {
+            let handles: Vec<String> = dropped.iter().map(ToString::to_string).collect();
+            self.command_line.push_error(&format!(
+                "{name} would lose {}: {}",
+                crate::io::dropped_by_type(&dropped).join(", "),
+                handles.join(", ")
+            ));
         }
         Ok(())
     }

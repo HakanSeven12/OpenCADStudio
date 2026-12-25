@@ -254,6 +254,24 @@ impl<'a> HostSession<'a> {
             TableOperation::GroupDelete { name } => self.group_delete(&name),
             TableOperation::GroupRename { name, new_name } => self.group_rename(&name, &new_name),
             TableOperation::DrawingSaveAs { path } => self.drawing_save_as(&path),
+            TableOperation::UcsCreate { name, origin, x_axis, y_axis } => {
+                self.ucs_create(&name, origin, x_axis, y_axis)
+            }
+            TableOperation::AppIdCreate { name } => {
+                let name = validated_symbol_name(&name, "an application name")?;
+                if self.document().app_ids.contains(&name) {
+                    return Err(format!("application {name:?} is already registered"));
+                }
+                self.push_undo("Register application");
+                self.app.tabs[self.tab].scene.session.ensure_app_id(&name);
+                self.app.tabs[self.tab].dirty = true;
+                self.publish_document_view();
+                self.document()
+                    .app_ids
+                    .get(&name)
+                    .map(|app| app.handle)
+                    .ok_or_else(|| "the application could not be registered".to_owned())
+            }
             other @ TableOperation::DrawingPropertiesSet { .. } => {
                 self.drawing_properties_set(other)
             }
@@ -365,6 +383,45 @@ impl<'a> HostSession<'a> {
     /// (`Q` for `QUIT`, added with ALIASEDIT) walk straight past it.
     pub(super) fn script_command_allowed(&self, line: &str) -> Result<(), String> {
         self.app.check_script_command_allowed(line)
+    }
+
+    /// `TableOperation::UcsCreate`.
+    fn ucs_create(
+        &mut self,
+        name: &str,
+        origin: [f64; 3],
+        x_axis: [f64; 3],
+        y_axis: [f64; 3],
+    ) -> Result<Handle, String> {
+        let name = validated_symbol_name(name, "a UCS name")?;
+        if self.document().ucss.contains(&name) {
+            return Err(format!("UCS {name:?} already exists"));
+        }
+        let [origin, x, y] = [origin, x_axis, y_axis].map(glam::DVec3::from_array);
+        let x = x.try_normalize().ok_or("the X axis has no direction")?;
+        let y = y
+            .try_normalize()
+            .map(|y| y - x * x.dot(y))
+            .filter(|y| y.length() > 1e-9)
+            .ok_or("the Y axis has no direction of its own")?
+            .normalize();
+        if !origin.is_finite() {
+            return Err("the origin is not finite".to_owned());
+        }
+        self.push_undo("Create UCS");
+        let vector = |v: glam::DVec3| document::types::Vector3::new(v.x, v.y, v.z);
+        let mut ucs =
+            document::tables::Ucs::from_origin_axes(name, vector(origin), vector(x), vector(y));
+        let handle = self.document_mut().allocate_handle();
+        ucs.handle = handle;
+        self.document_mut()
+            .ucss
+            .add(ucs)
+            .map_err(|e| format!("the UCS could not be created: {e}"))?;
+        self.app.tabs[self.tab].scene.bump_ucs_epoch();
+        self.app.tabs[self.tab].dirty = true;
+        self.publish_document_view();
+        Ok(handle)
     }
 
     /// Simple linetype create/modify/rename/delete.
@@ -1682,6 +1739,15 @@ impl<'a> HostSession<'a> {
                     self.erase_entities_recording_designations(&entities);
                 }
                 self.finish_block_change();
+                Ok(handle)
+            }
+            TableOperation::BlockEntityAdd { block, entity }
+                if block.trim().eq_ignore_ascii_case("*Model_Space") =>
+            {
+                let handle = self.add_entity_in(entity, true);
+                if handle.is_null() {
+                    return Err("the drawing did not take the entity".to_owned());
+                }
                 Ok(handle)
             }
             TableOperation::BlockEntityAdd { block, mut entity } => {

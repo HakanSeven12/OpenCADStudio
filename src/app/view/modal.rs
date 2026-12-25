@@ -325,6 +325,16 @@ impl OpenCADStudio {
         crate::ui::style::form::enter_answer(|| self.modal_content_for(kind, iced::Vector::ZERO))
     }
 
+    /// What Escape sends in dialog `kind`: the cancel of the question or
+    /// short form open in it (`form::on_escape_first`), as the dialog shows
+    /// it now. `None`: Escape closes the dialog.
+    pub(in crate::app) fn dialog_escape_answer(
+        &self,
+        kind: super::super::ModalKind,
+    ) -> Option<Message> {
+        crate::ui::style::form::escape_answer(|| self.modal_content_for(kind, iced::Vector::ZERO))
+    }
+
     /// Dialog `kind`'s content, `ex` past its natural size: the active modal,
     /// an open tool's frame, or a window of its own.
     pub(crate) fn modal_content_for<'s>(

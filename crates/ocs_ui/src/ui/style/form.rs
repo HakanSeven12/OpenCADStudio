@@ -13,12 +13,16 @@ use iced::{Background, Border, Element, Length, Theme};
 use std::borrow::Cow;
 use std::cell::RefCell;
 
-/// What Enter does in a dialog, as its buttons say while it is built.
+/// What Enter and Escape do in a dialog, as its buttons say while it is
+/// built.
 #[derive(Default)]
 struct EnterAnswer {
     message: Option<Message>,
     /// A question open in the dialog has the key: no other button takes it.
     asked: bool,
+    /// The cancel of a question or short form open in the dialog: Escape
+    /// sends it and the dialog stays. `None` closes the dialog.
+    escape: Option<Message>,
 }
 
 thread_local! {
@@ -33,6 +37,27 @@ pub fn enter_answer<T>(build: impl FnOnce() -> T) -> Option<Message> {
     ENTER_ANSWER.set(Some(EnterAnswer::default()));
     let _ = build();
     ENTER_ANSWER.take().and_then(|answer| answer.message)
+}
+
+/// The message Escape sends in the dialog that `build` builds: the cancel
+/// of the question or short form open in it. `None` when there is none, and
+/// Escape closes the dialog.
+pub fn escape_answer<T>(build: impl FnOnce() -> T) -> Option<Message> {
+    ENTER_ANSWER.set(Some(EnterAnswer::default()));
+    let _ = build();
+    ENTER_ANSWER.take().and_then(|answer| answer.escape)
+}
+
+/// Marks the cancel of a question or a short form open inside a dialog:
+/// Escape sends it, and closes only the question. The one built last wins,
+/// because a card is built after the dialog it covers.
+pub fn on_escape_first(cancel: Message) -> Message {
+    ENTER_ANSWER.with_borrow_mut(|answer| {
+        if let Some(answer) = answer {
+            answer.escape = Some(cancel.clone());
+        }
+    });
+    cancel
 }
 
 /// Marks the action of a dialog's default button: Enter does the same. A

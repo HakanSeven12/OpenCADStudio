@@ -2004,6 +2004,18 @@ fn with_card<'a>(window: Element<'a, Message>, v: &TableStyleView<'a>) -> Elemen
     let Some((panel, dismiss)) = card_view(v) else {
         return window;
     };
+    // Escape closes the card, as a click beside it does; while the manage
+    // card asks about a delete, Escape answers that question only.
+    let asking = v
+        .cards
+        .manage
+        .as_ref()
+        .is_some_and(|manage| manage.notice.is_none() && (manage.delete_ask || manage.in_use));
+    crate::ui::style::form::on_escape_first(if asking {
+        cells(TsCellMsg::DeleteAnswer(false))
+    } else {
+        dismiss.clone()
+    });
     stack([
         window,
         mouse_area(

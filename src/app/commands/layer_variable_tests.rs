@@ -1,4 +1,4 @@
-//! REVCLOUDLAYER, TABLELAYER and VIEWPORTLAYER: the commands they govern
+//! HATCHLAYER, HPLAYER, REVCLOUDLAYER, TABLELAYER and VIEWPORTLAYER: the commands they govern
 //! put new objects on their layers; other objects keep their own.
 
 use crate::app::OpenCADStudio;
@@ -349,4 +349,73 @@ fn vports_restore_with_dot_uses_the_current_layer() {
     let _ = app.run_command_line("VPORTS RESTORE TWO");
 
     assert_eq!(viewport_layers(&app), ["Current", "Current"]);
+}
+
+/// The layers of the new hatches after `before`.
+fn new_hatch_layers(app: &OpenCADStudio, before: &HashSet<Handle>) -> Vec<String> {
+    new_handles(app, before)
+        .into_iter()
+        .filter(|handle| matches!(entity(app, *handle), EntityType::Hatch(_)))
+        .map(|handle| layer_of(app, handle))
+        .collect()
+}
+
+#[test]
+fn a_new_hatch_goes_on_hatchlayer_and_undo_takes_a_made_layer_away() {
+    let mut app = new_app();
+    square_on(&mut app, "Current");
+    let _ = app.run_command_line("HATCHLAYER Hatches");
+    let before = handles(&app);
+
+    let _ = app.run_command_line("HATCH 5,5");
+
+    assert_eq!(new_hatch_layers(&app, &before), ["Hatches"]);
+    assert!(has_layer(&app, "Hatches"), "the missing layer is made");
+    app.finish_all_pending_history();
+    app.undo_active_tab();
+    assert_eq!(handles(&app), before);
+    assert!(!has_layer(&app, "Hatches"), "the layer went with its hatch");
+    app.redo_active_tab();
+    assert_eq!(new_hatch_layers(&app, &before), ["Hatches"]);
+    assert!(has_layer(&app, "Hatches"));
+}
+
+#[test]
+fn a_new_hatch_goes_on_hplayer_unless_hatchlayer_names_a_layer() {
+    let mut app = new_app();
+    square_on(&mut app, "Current");
+    let i = app.active_tab;
+    app.tabs[i].scene.ensure_layer("Fills");
+    let _ = app.run_command_line("SETVAR HPLAYER Fills");
+    let before = handles(&app);
+    let _ = app.run_command_line("HATCH 5,5");
+    assert_eq!(new_hatch_layers(&app, &before), ["Fills"]);
+
+    let _ = app.run_command_line("HATCHLAYER Hatches");
+    let before = handles(&app);
+    let _ = app.run_command_line("HATCH 5,5");
+    assert_eq!(new_hatch_layers(&app, &before), ["Hatches"]);
+
+    let _ = app.run_command_line("HATCHLAYER .");
+    let _ = app.run_command_line("SETVAR HPLAYER .");
+    let before = handles(&app);
+    let _ = app.run_command_line("HATCH 5,5");
+    assert_eq!(new_hatch_layers(&app, &before), ["Current"]);
+}
+
+#[test]
+fn the_layer_picked_in_the_hatch_panel_comes_before_hatchlayer() {
+    use crate::ui::window::hatch_panel::HatchPanelMsg;
+    let mut app = new_app();
+    square_on(&mut app, "Walls");
+    let _ = app.run_command_line("HATCHLAYER Hatches");
+    let before = handles(&app);
+
+    let _ = app.run_command_line("HATCH");
+    let picked = HatchPanelMsg::Layer("Walls".into());
+    let _ = app.update(crate::app::Message::HatchPanel(picked));
+    let _ = app.feed_command(StepInput::Point(DVec3::new(5.0, 5.0, 0.0)));
+    let _ = app.feed_active_cmd("");
+
+    assert_eq!(new_hatch_layers(&app, &before), ["Walls"]);
 }

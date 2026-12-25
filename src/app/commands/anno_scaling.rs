@@ -1321,7 +1321,7 @@ impl OpenCADStudio {
         Task::none()
     }
 
-    fn anno_ranged_value(&self, i: usize, name: &str) -> i16 {
+    pub(in crate::app) fn anno_ranged_value(&self, i: usize, name: &str) -> i16 {
         match name {
             "ANNOAUTOSCALE" => self.anno_scale.annotation_auto_scale as i16,
             "ANNOALLVISIBLE" => i16::from(self.tabs[i].scene.annotation_all_visible()),

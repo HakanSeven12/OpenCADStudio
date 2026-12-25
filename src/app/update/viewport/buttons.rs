@@ -1317,7 +1317,7 @@ impl OpenCADStudio {
                     None
                 };
                 // OSNAPZ follows the tab's UCS and elevation (#5366).
-                self.sync_osnap_z_plane(i);
+                self.sync_osnap_z_plane(i, view_rot);
                 let mut snap_hit = if skips_snap {
                     None
                 } else if needs_tan {

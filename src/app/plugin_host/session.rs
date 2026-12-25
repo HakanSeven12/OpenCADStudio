@@ -289,11 +289,11 @@ impl<'a> HostSession<'a> {
             ("OSMODE", HostSettingValue::Number(_)) => {
                 Err("OSMODE: integer from 0 to 32767 required".to_owned())
             }
-            ("OSNAPZ", HostSettingValue::Number(mode)) if mode == 0.0 || mode == 1.0 => {
-                self.app.set_osnapz(mode == 1.0);
+            ("OSNAPZ", HostSettingValue::Number(mode)) if [0.0, 1.0, 2.0].contains(&mode) => {
+                self.app.set_osnapz(mode as i16);
                 Ok(HostSettingValue::Number(mode))
             }
-            ("OSNAPZ", HostSettingValue::Number(_)) => Err("OSNAPZ: 0 or 1 required".to_owned()),
+            ("OSNAPZ", HostSettingValue::Number(_)) => Err("OSNAPZ: 0, 1 or 2 required".to_owned()),
             ("HPNAME", HostSettingValue::Text(pattern)) => {
                 let pattern = hatch::hpname_value(&pattern)
                     .ok_or_else(|| format!("HPNAME: no hatch pattern named {pattern:?}"))?;

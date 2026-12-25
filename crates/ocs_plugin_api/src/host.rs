@@ -2782,7 +2782,7 @@ pub trait HostApi {
     /// Returns the effective value after validation and normalization.
     ///
     /// The desktop host sets `CLAYER`, `SNAPANG` (degrees), `OSMODE` (the
-    /// running object snaps), `OSNAPZ` (0 or 1) and what the next `HATCH`
+    /// running object snaps), `OSNAPZ` (0 to 2) and what the next `HATCH`
     /// starts with: `HPNAME` (a pattern name, refused when the pattern file
     /// lacks it), `HPSCALE` (positive) and `HPANG` (degrees).
     /// `GEOMARKERVISIBILITY` (0 or 1) is kept with the drawing and is one

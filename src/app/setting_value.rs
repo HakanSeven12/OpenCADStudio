@@ -45,7 +45,7 @@ impl OpenCADStudio {
                 u8::from(self.prefs.show_ucs_icon) + 2 * u8::from(self.prefs.ucs_icon_at_origin),
             ))),
             "SAVETIME" => Some(Number(self.prefs.savetime_min.into())),
-            "OSNAPZ" => flag(self.prefs.osnap_z),
+            "OSNAPZ" => Some(Number(self.osnapz().into())),
             "GEOMARKERVISIBILITY" => flag(crate::scene::scene_markers::shows_geographic_marker(
                 &self.tabs[i].scene.session.document,
             )),

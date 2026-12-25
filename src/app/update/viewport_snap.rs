@@ -612,7 +612,7 @@ impl OpenCADStudio {
             let saved_from = self.snapper.from_point;
             self.snapper.grid_snap_on = false;
             self.snapper.from_point = saved_from.map(|p| frame.paper_to_model(p));
-            self.sync_osnap_z_plane(i);
+            self.sync_osnap_z_plane(i, view_rot);
             let hit = self.snapper.snap(
                 model_cursor,
                 local,

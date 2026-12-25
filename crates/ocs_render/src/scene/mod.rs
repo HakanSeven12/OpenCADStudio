@@ -337,21 +337,30 @@ pub fn tessellate_entity_in(
     marks: ocs_session::EntityMarks<'_>,
     display_options: cache::block_cache::DisplayOptions,
 ) -> Vec<WireModel> {
-    let mut wires = convert::tess::tessellate_entity(
-        document,
-        selected,
-        active_viewport,
-        bg_color,
-        anno_scale,
-        annotation_scale_handle,
-        entity,
-        block_cache,
-        view_aabb,
-        world_per_pixel,
-        viewport_lt,
-        marks.reference_only,
-        display_options,
-    );
+    // A plugin's parts can stand in for the object's own lines: only those are
+    // drawn, plotted, highlighted and picked then.
+    let replaced = marks
+        .attached
+        .is_some_and(|store| store.replaced_by(entity.common().handle).is_some());
+    let mut wires = if replaced {
+        Vec::new()
+    } else {
+        convert::tess::tessellate_entity(
+            document,
+            selected,
+            active_viewport,
+            bg_color,
+            anno_scale,
+            annotation_scale_handle,
+            entity,
+            block_cache,
+            view_aabb,
+            world_per_pixel,
+            viewport_lt,
+            marks.reference_only,
+            display_options,
+        )
+    };
     if matches!(entity, EntityType::Solid3D(_) | EntityType::Surface(_)) {
         let handle = entity.common().handle;
         for source in model::solid_history::loft_visible_history_entities(document, handle) {
@@ -454,7 +463,7 @@ pub fn tessellate_entity_in(
 }
 
 /// The box the spatial index holds an object by: its own, grown over what
-/// plugins show with it.
+/// plugins show with it, or theirs alone when it stands in for the object.
 fn indexed_aabb(
     document: &Document,
     attached: &ocs_session::attached_graphics::AttachedStore,
@@ -462,9 +471,16 @@ fn indexed_aabb(
     entity: &EntityType,
 ) -> Option<[f64; 4]> {
     let own = entity_world_aabb_f64(entity)?;
-    if !attached.has(entity.common().handle) {
+    let handle = entity.common().handle;
+    if !attached.has(handle) {
         return Some(own);
     }
+    // Lines that are not drawn are not found either.
+    let own = if attached.replaced_by(handle).is_some() {
+        [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY]
+    } else {
+        own
+    };
     attached.entities(entity.common(), scale).iter().try_fold(own, |all, part| {
         let (min, max) = crate::entities::bounds::entity_bounds_in(document, part);
         let grown =

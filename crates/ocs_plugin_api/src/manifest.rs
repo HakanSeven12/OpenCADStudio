@@ -587,8 +587,13 @@
 /// (`entmake` of a UCS or an APPID record), and `TableOperation::BlockEntityAdd`
 /// takes the block `*Model_Space`.
 ///
+/// v100 lets `entity.graphics_set@1` take `"mode": "replace"` (#5868): the
+/// parts are shown in place of the object's own lines. Nothing is appended to
+/// the wire; an older host answers `InvalidRequest`, so a plugin can also
+/// declare an older version and go back to `"append"` on that answer.
+///
 /// [`ListTreeRow`]: crate::dialog::ListTreeRow
-pub const API_VERSION: u32 = 99;
+pub const API_VERSION: u32 = 100;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

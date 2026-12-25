@@ -20,6 +20,8 @@ pub struct AttachedGraphics {
     /// Where the parts hang when they are given in paper units: they are
     /// drawn about this point, times the annotation scale of the view.
     pub paper_anchor: Option<Vector3>,
+    /// The parts stand in for the object's own drawing (API v100, #5868).
+    pub replaces: bool,
     /// The request the parts came from: the same one again changes nothing.
     pub source: String,
 }
@@ -40,6 +42,14 @@ impl AttachedStore {
 
     pub fn has(&self, owner: Handle) -> bool {
         self.plugins.values().any(|owners| owners.contains_key(&owner))
+    }
+
+    /// The plugin whose parts stand in for `owner`'s own drawing.
+    pub fn replaced_by(&self, owner: Handle) -> Option<&str> {
+        self.plugins
+            .iter()
+            .find(|(_, owners)| owners.get(&owner).is_some_and(|graphics| graphics.replaces))
+            .map(|(plugin, _)| plugin.as_str())
     }
 
     /// How many objects carry graphics of `plugin`, and the parts of all of

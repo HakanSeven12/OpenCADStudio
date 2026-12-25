@@ -170,9 +170,11 @@ fn set_item(
     args_json: &str,
 ) -> Result<(Handle, Option<AttachedGraphics>), Refusal> {
     let map = arguments(args_json, &["owner", "mode", "parts", "paper_anchor", "expected_rev"])?;
-    if map.get("mode").is_some_and(|mode| mode != "append") {
-        return Err(invalid("\"mode\" is \"append\": the object itself is always drawn"));
-    }
+    let replaces = match map.get("mode").map(Value::as_str) {
+        None | Some(Some("append")) => false,
+        Some(Some("replace")) => true,
+        _ => return Err(invalid("\"mode\" is \"append\" or \"replace\"")),
+    };
     if let Some(expected) = map.get("expected_rev") {
         let revision = context.session.revision();
         if expected.as_u64() != Some(revision) {
@@ -208,6 +210,23 @@ fn set_item(
     if parts.is_empty() {
         return Ok((owner, None));
     }
+    if replaces {
+        if !drawn_by_lines(entity) {
+            return Err((
+                "UnsupportedOwner",
+                "\"replace\" stands in for a line, polyline, circle, arc, ellipse, spline, point \
+                 or text; other objects take \"append\""
+                    .to_owned(),
+            ));
+        }
+        let holder = context.session.attached_graphics().replaced_by(owner);
+        if let Some(other) = holder.filter(|other| *other != context.plugin_id) {
+            return Err((
+                "OwnerReplaced",
+                format!("the plugin {other:?} already replaces what this object shows"),
+            ));
+        }
+    }
     let paper_anchor = map.get("paper_anchor").map(|at| point(at, "paper_anchor")).transpose()?;
     let parts = parts
         .iter()
@@ -216,8 +235,27 @@ fn set_item(
             part(value).map_err(|message| ("InvalidPart", format!("part {index}: {message}")))
         })
         .collect::<Result<Vec<_>, Refusal>>()?;
-    let source = serde_json::json!([map.get("parts"), map.get("paper_anchor")]).to_string();
-    Ok((owner, Some(AttachedGraphics { parts, paper_anchor, source })))
+    let source = serde_json::json!([map.get("parts"), map.get("paper_anchor"), replaces]).to_string();
+    Ok((owner, Some(AttachedGraphics { parts, paper_anchor, replaces, source })))
+}
+
+/// Whether all an object shows comes from its lines and letters, which
+/// `"mode": "replace"` leaves out. Fills, images, solids and block contents
+/// are drawn on other ways.
+fn drawn_by_lines(entity: &EntityType) -> bool {
+    matches!(
+        entity,
+        EntityType::Line(_)
+            | EntityType::LwPolyline(_)
+            | EntityType::Polyline2D(_)
+            | EntityType::Polyline3D(_)
+            | EntityType::Circle(_)
+            | EntityType::Arc(_)
+            | EntityType::Ellipse(_)
+            | EntityType::Spline(_)
+            | EntityType::Point(_)
+            | EntityType::Text(_)
+    )
 }
 
 fn point(value: &Value, name: &str) -> Result<Vector3, Refusal> {

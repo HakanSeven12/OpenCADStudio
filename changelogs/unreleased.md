@@ -42,6 +42,10 @@
 
 - `VPAREAS` (**View › Viewport Areas**) outlines in the Model tab what each layout viewport shows, with the layout name and the scale. A double-click on an outline opens its layout. The outlines do not plot and are not saved in the drawing (#5824).
 
+## Plugin API v100
+
+- `entity.graphics_set@1` takes `"mode": "replace"`: a plugin's symbol is shown in place of the line, polyline or text it hangs on. The hidden lines are not plotted, highlighted or picked; grips, properties and the file stay as they are (#5868).
+
 ## Plugin API v98
 
 - The plugin that owns a panel hears when the panel comes on screen and when it leaves it (#5823).

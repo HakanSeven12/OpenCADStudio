@@ -692,13 +692,15 @@ pub const OP_STAGE: &str = "entity.stage@1";
 pub const OP_STAGE_DISCARD: &str = "entity.stage_discard@1";
 
 /// Shows graphics with an existing object (`entity.graphics_set@1`, API v89).
-/// Each item carries `{"owner": handle, "parts": [...], "mode"?: "append",
+/// Each item carries `{"owner": handle, "parts": [...], "mode"?: "append" |
+/// "replace",
 /// "paper_anchor"?: [x, y, z], "expected_rev"?: u64}` and replaces what the
 /// plugin showed with that object; an empty list takes it away. The parts are
 /// `line`, `polyline`, `circle`, `arc`, `fill` and `text`, in world units, or
 /// in paper units about `paper_anchor`, drawn at the annotation scale of each
 /// view. The host draws, plots, highlights and picks them as part of the
-/// object. Nothing is saved, no undo step opens and the drawing stays clean.
+/// object; with `"mode": "replace"` (API v100) in place of its own lines.
+/// Nothing is saved, no undo step opens and the drawing stays clean.
 pub const OP_GRAPHICS_SET: &str = "entity.graphics_set@1";
 
 /// Takes away what the plugin shows (`entity.graphics_clear@1`, API v89):

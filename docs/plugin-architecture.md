@@ -1296,9 +1296,18 @@ The plugin works them out from the drawing and publishes them with
 - **Paper units:** with `"paper_anchor": [x, y, z]` the parts are offsets from
   that point in paper units, drawn times the annotation scale of each view, so
   a 3.5 high label is 3.5 on paper in a 1:75 and in a 1:100 viewport.
-- The object itself is always drawn (`append` is the only mode). Its parts are
+- With `append`, the default mode, the object is drawn too. Its parts are
   drawn, plotted, highlighted, picked, window-selected and snapped to with it,
   and count in ZOOM Extents.
+- `"mode": "replace"` (API v100) shows the parts in place of the object's own
+  lines, for an object that is only the anchor of a symbol. The hidden lines are
+  not plotted, highlighted, picked or snapped to; grips, properties, editing and
+  the saved file stay the object's. The owner is a line, polyline, circle, arc,
+  ellipse, spline, point or text (`UnsupportedOwner` otherwise). One plugin at a
+  time replaces an object: a second one gets `OwnerReplaced`, while its `append`
+  still works. Switching back to `append`, an empty `parts`, a clear or the end
+  of the plugin shows the object again. A host before v100 answers
+  `InvalidRequest`, on which a plugin can send the item again with `append`.
 - An item replaces what the plugin showed with that object; an empty `parts`
   takes it away, as `entity.graphics_clear@1` does with `{"owner": handle}` or
   `{"all": true}`. The same parts again change nothing.

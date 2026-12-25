@@ -2374,8 +2374,33 @@ const MAX_PIECES: f64 = 10_000.0;
 /// faces cannot be read either.
 fn rebuild_record_surface(document: &mut Document, group: Handle) -> Result<Option<Handle>, String> {
     let Some(surface) = record_surface(document, group) else { return Ok(None) };
-    let Some(document::objects::ObjectType::Civil(a)) = document.objects.get(&group) else { return Ok(None) };
-    let Some(c3d::GradingGroupRecord::Group(g)) = a.grading_group() else { return Ok(None) };
+    // Read from the drawing as a save writes it: these tools' gradings as
+    // records, so the faces of the records they meet are the ones they
+    // leave (measured: a grading graded inside a closed footprint puts its
+    // start on the footprint's face, s1, and the face's sides are cut from
+    // there).
+    let mut written = document.clone();
+    write_real_gradings(&mut written);
+    let definitions = match record_definitions(&written, group) {
+        Some(d) => d,
+        None => return Ok(None),
+    };
+    // A surface the record cannot hold leaves the grading made and the
+    // surface as it was, with the reason.
+    if c3d::create::set_tin_surface_triangles(document, surface, &definitions).is_err() {
+        NOTICE.with(|n| *n.borrow_mut() = Some("The grading group's surface is not built again: its surface cannot hold all its faces.".into()));
+        return Ok(None);
+    }
+    ocs_model::entities::civil::refresh_elevation_ranges(document, surface);
+    Ok(Some(surface))
+}
+
+/// The definitions [`rebuild_record_surface`] builds the group's surface
+/// from; `None` (with a notice) when a record's faces cannot be read and
+/// it cannot be worked out either.
+fn record_definitions(document: &Document, group: Handle) -> Option<Vec<c3d::TinDefinition>> {
+    let Some(document::objects::ObjectType::Civil(a)) = document.objects.get(&group) else { return None };
+    let Some(c3d::GradingGroupRecord::Group(g)) = a.grading_group() else { return None };
     let (mut records, mut faces, mut taken) = (Vec::new(), Vec::new(), Vec::new());
     let spacing = tessellation_of(document, group).0;
     for h in g.references.iter().map(|h| Handle::new(*h)).filter(|h| document.get_entity(*h).and_then(tie::arch).is_some_and(|a| a.dxf_name == "AECC_GRADING")) {
@@ -2398,19 +2423,11 @@ fn rebuild_record_surface(document: &mut Document, group: Handle) -> Result<Opti
             None if rings.is_some() => {}
             None => {
                 NOTICE.with(|n| *n.borrow_mut() = Some("The grading group's surface is not built again: it holds gradings these tools cannot work out.".into()));
-                return Ok(None);
+                return None;
             }
         }
     }
-    let definitions = definitions_with(document, group, &records, faces, &taken);
-    // A surface the record cannot hold leaves the grading made and the
-    // surface as it was, with the reason.
-    if c3d::create::set_tin_surface_triangles(document, surface, &definitions).is_err() {
-        NOTICE.with(|n| *n.borrow_mut() = Some("The grading group's surface is not built again: its surface cannot hold all its faces.".into()));
-        return Ok(None);
-    }
-    ocs_model::entities::civil::refresh_elevation_ranges(document, surface);
-    Ok(Some(surface))
+    Some(definitions_with(document, group, &records, faces, &taken))
 }
 
 /// Cut and fill (positive volumes, drawing units cubed) of the group's

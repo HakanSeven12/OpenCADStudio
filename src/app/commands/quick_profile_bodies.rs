@@ -75,6 +75,7 @@ impl OpenCADStudio {
                         "AEC_WALL" => crate::tr!("quick-profile", "body-wall"),
                         "AEC_DOOR" => crate::tr!("quick-profile", "body-door"),
                         "AEC_WINDOW" => crate::tr!("quick-profile", "body-window"),
+                        "AEC_STAIR" => crate::tr!("quick-profile", "body-stair"),
                         _ => crate::tr!("quick-profile", "body-block"),
                     };
                     let body = match crate::entities::arch::model_block(entity, doc) {

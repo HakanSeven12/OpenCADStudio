@@ -13,8 +13,17 @@
 
 - The tooltips of 24 solid and modify tools play a short preview of the command: Extrude, Revolve, Loft, Sweep, Presspull, Union, Subtract, Intersect, Slice, Thicken, Shell, Fillet Edge, Chamfer Edge, Offset, Mirror, Rotate, Scale, Stretch, Trim, Extend, Fillet, Chamfer and the rectangular and polar arrays. They are drawn in the colours of the theme and stop with the tooltip. **Options › Display** turns them off (#3099).
 
-## Quick Profile: point clouds, and keeping a section
+## Viewport areas in model space
 
+- `VPAREAS` (**View › Viewport Areas**) outlines in the Model tab what each layout viewport shows, with the layout name and the scale. A double-click on an outline opens its layout. The outlines do not plot and are not saved in the drawing (#5824).
+
+## Plugin API v98
+
+- The plugin that owns a panel hears when the panel comes on screen and when it leaves it (#5823).
+
+## Quick Profile: point clouds, IFC objects, and keeping a section
+
+- **IFC objects** in the pallet's Settings draws the outlines of the attached IFC files' objects where the line cuts them, with the drawing's 3D solids and the bodies of walls, doors, windows, stairs and multi-view blocks. Measuring snaps to them and the printed page has them (#5825).
 - The Quick Profile pallet shows the points of the attached point clouds in a slice along the line, in their colours. Measuring snaps to them and the printed page has them (#5819).
 - **Keep in drawing** turns a section along an alignment into surface profiles and a profile view at the chart's exaggeration, in one undo step (#4611). `CREATESURFACEPROFILE` along the alignment itself now stores the elevations too, so the profile shows at once.
 

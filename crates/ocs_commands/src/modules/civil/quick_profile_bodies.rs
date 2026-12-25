@@ -17,7 +17,7 @@
 //! a body across it still closes.
 
 use glam::{DMat4, DVec2, DVec3};
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -183,9 +183,10 @@ pub fn chain(pieces: &[Piece], tol: f64) -> Vec<Ring> {
         points.len() - 1
     };
     let mut edges: Vec<(usize, usize)> = Vec::new();
+    let mut seen: FxHashSet<(usize, usize)> = FxHashSet::default();
     for [p, q] in pieces {
         let (a, b) = (id(*p, &mut points), id(*q, &mut points));
-        if a != b && !edges.iter().any(|&(x, y)| (x, y) == (a, b) || (x, y) == (b, a)) {
+        if a != b && seen.insert((a.min(b), a.max(b))) {
             edges.push((a, b));
         }
     }

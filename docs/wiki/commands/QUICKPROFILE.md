@@ -43,7 +43,7 @@ Tick **Point clouds** to show the points of every attached point cloud within a 
 - Measuring snaps to the points too, and the page printed shows them.
 
 ## IFC objects
-Tick **IFC objects** to draw where the upright plane along the line cuts the objects of every attached IFC file, at their chainage and level. The drawing's 3D solids, and the bodies of walls, doors, windows and multi-view blocks, are cut too.
+Tick **IFC objects** to draw where the upright plane along the line cuts the objects of every attached IFC file, at their chainage and level. The drawing's 3D solids, and the bodies of walls, doors, windows, stairs and multi-view blocks, are cut too.
 
 - Each object is drawn as its true outline, labelled with its name, else its type. A hole is an outline of its own: a pipe cut across shows its wall as two rings, and an opening in a pit's wall leaves a gap. A label goes above its object, else below or in the middle, and is left out where it would cover another.
 - The IFC file is read from its file again, in the background, once while it is unchanged; it is let go when no tab has the box ticked or the pallet closes. The line under the Settings bar says *Reading the IFC file ...* meanwhile, then how many objects were cut, or that none crosses the line. A file that is missing or cannot be read is named, and the rest is still cut. A new line, unticking or a closed tab stops a cut under way.

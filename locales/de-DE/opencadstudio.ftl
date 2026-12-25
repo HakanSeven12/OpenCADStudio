@@ -14012,6 +14012,7 @@ quick-profile =
     .body-wall = Wall
     .body-door = Door
     .body-window = Window
+    .body-stair = Treppe
     .body-block = Multi-view block
 
 featureline-cmd =

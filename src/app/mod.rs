@@ -153,6 +153,7 @@ mod layers;
 #[cfg(test)]
 mod linetype_manager_tests;
 mod measurement;
+mod measurement_labels;
 mod model_ops;
 mod civil;
 #[cfg(test)]

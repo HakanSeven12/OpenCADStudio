@@ -6,12 +6,21 @@ impl OpenCADStudio {
     /// The running command's prompt without its "[A/B/…]" listing: the command
     /// line has the options as buttons, and a long listing covers the drawing.
     /// With the command line hidden the listing stays, as nothing else shows
-    /// the options.
+    /// the options. Empty for a command that shows only labels in the drawing
+    /// (MEASUREGEOM Quick), as the command line has its prompt too.
     pub(super) fn prompt_at_cursor(
         &self,
         tab: &crate::app::tab_document::DocumentTab,
         prompt: String,
     ) -> String {
+        let hidden = tab
+            .active_cmd
+            .as_ref()
+            .and_then(|command| command.live_readout())
+            .is_some_and(|readout| readout.hides_cursor_prompt());
+        if hidden && !self.prefs.command_line_hidden {
+            return String::new();
+        }
         let options = tab
             .active_cmd
             .as_ref()

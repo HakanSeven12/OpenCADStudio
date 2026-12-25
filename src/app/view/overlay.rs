@@ -4,6 +4,7 @@ mod mtext_menu;
 #[cfg(test)]
 mod mtext_tests;
 mod mtext_toolbar;
+use crate::app::measurement_labels::{place_labels, ScreenLabel};
 use crate::t;
 use crate::ui::popup::context_menu::{
     ContextMenu, MenuIcon, MenuItem, MenuRow, MENU_PAD_TOP, MENU_ROW_H,
@@ -1907,19 +1908,7 @@ pub(super) fn measurement_overlay<'a>(
     let panel = container(text(display_value).size(12))
         .padding([6, 8])
         .width(Length::Fit.max(300.0))
-        .style(|theme: &Theme| {
-            let palette = theme.palette();
-            container::Style {
-                background: Some(Background::Color(palette.background.weak.color)),
-                text_color: Some(palette.background.weak.text),
-                border: Border {
-                    color: palette.background.neutral.color,
-                    width: 1.0,
-                    radius: 3.0.into(),
-                },
-                ..Default::default()
-            }
-        });
+        .style(measurement_panel);
     Element::new(ClampedPin {
         content: panel.into(),
         anchor,
@@ -1930,6 +1919,134 @@ pub(super) fn measurement_overlay<'a>(
         placed: None,
         flyout_back: None,
     })
+}
+
+/// The values of a live measurement, each beside its line. Input goes straight
+/// through, as for [`measurement_overlay`].
+pub(super) fn measurement_labels_overlay<'a>(
+    labels: Vec<ScreenLabel>,
+    area: Rectangle,
+) -> Element<'a, Message> {
+    let panels = labels
+        .iter()
+        .map(|label| {
+            container(text(label.text.clone()).size(12))
+                .padding([2, 5])
+                .style(measurement_panel)
+                .into()
+        })
+        .collect();
+    Element::new(MeasurementLabels {
+        labels,
+        panels,
+        area,
+    })
+}
+
+/// The look of a measured value over the drawing.
+fn measurement_panel(theme: &Theme) -> container::Style {
+    let palette = theme.palette();
+    container::Style {
+        background: Some(Background::Color(palette.background.weak.color)),
+        text_color: Some(palette.background.weak.text),
+        border: Border {
+            color: palette.background.neutral.color,
+            width: 1.0,
+            radius: 3.0.into(),
+        },
+        ..Default::default()
+    }
+}
+
+struct MeasurementLabels<'a> {
+    labels: Vec<ScreenLabel>,
+    /// One for each label; a panel with no free place is laid out with no size.
+    panels: Vec<Element<'a, Message>>,
+    area: Rectangle,
+}
+
+// `update` and `mouse_interaction` keep their defaults, which ignore input.
+impl Widget<Message, Theme, iced::Renderer> for MeasurementLabels<'_> {
+    fn diff(&mut self, tree: &mut widget::Tree) {
+        tree.diff_children(&mut self.panels);
+    }
+
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Fill, Length::Fill)
+    }
+
+    fn layout(
+        &mut self,
+        tree: &mut widget::Tree,
+        renderer: &iced::Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        let fit = layout::Limits::new(Size::ZERO, self.area.size());
+        let nodes: Vec<layout::Node> = self
+            .panels
+            .iter_mut()
+            .zip(&mut tree.children)
+            .map(|(panel, tree)| panel.as_widget_mut().layout(tree, renderer, &fit))
+            .collect();
+        let sizes: Vec<Size> = nodes.iter().map(layout::Node::size).collect();
+        let nodes = nodes
+            .into_iter()
+            .zip(place_labels(&self.labels, &sizes, self.area))
+            .map(|(node, spot)| match spot {
+                Some(spot) => node.move_to(spot.position()),
+                None => layout::Node::new(Size::ZERO),
+            })
+            .collect();
+        layout::Node::with_children(
+            limits.resolve(Length::Fill, Length::Fill, Size::ZERO),
+            nodes,
+        )
+    }
+
+    fn operate(
+        &mut self,
+        tree: &mut widget::Tree,
+        layout: Layout<'_>,
+        renderer: &iced::Renderer,
+        operation: &mut dyn widget::Operation,
+    ) {
+        for ((panel, tree), layout) in self
+            .panels
+            .iter_mut()
+            .zip(&mut tree.children)
+            .zip(layout.children())
+        {
+            if layout.bounds().width > 0.0 {
+                panel
+                    .as_widget_mut()
+                    .operate(tree, layout, renderer, operation);
+            }
+        }
+    }
+
+    fn draw(
+        &self,
+        tree: &widget::Tree,
+        renderer: &mut iced::Renderer,
+        theme: &Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        for ((panel, tree), layout) in self
+            .panels
+            .iter()
+            .zip(&tree.children)
+            .zip(layout.children())
+        {
+            if layout.bounds().width > 0.0 {
+                panel
+                    .as_widget()
+                    .draw(tree, renderer, theme, style, layout, cursor, viewport);
+            }
+        }
+    }
 }
 
 struct ClampedPin<'a> {

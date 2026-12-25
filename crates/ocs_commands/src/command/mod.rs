@@ -3852,6 +3852,17 @@ pub trait ObjectPointPick {
     }
 }
 
+/// One live measurement and the line it measures (MEASUREGEOM Quick).
+#[derive(Clone, Debug, PartialEq)]
+pub struct MeasurementLabel {
+    /// The value in the drawing's units.
+    pub text: String,
+    /// World line the text sits beside.
+    pub line: [DVec3; 2],
+    /// The text goes on the side away from this point; `None`: above or right.
+    pub away_from: Option<DVec3>,
+}
+
 /// A live inquiry readout beside the cursor (MEASUREGEOM).
 /// A command without it answers `None` from [`CadCommand::live_readout`].
 pub trait MeasurementReadout {
@@ -3863,6 +3874,16 @@ pub trait MeasurementReadout {
     /// Live inquiry text at the same full-precision point as the preview.
     fn measurement_readout(&self, _cursor: DVec3) -> Option<String> {
         None
+    }
+    /// Live values that each sit beside their own line, in the order in which
+    /// they win a place on the screen.
+    fn measurement_labels(&self) -> Vec<MeasurementLabel> {
+        Vec::new()
+    }
+    /// The step shows only its labels in the drawing: its prompt stays on the
+    /// command line, where it cannot cover them.
+    fn hides_cursor_prompt(&self) -> bool {
+        false
     }
 }
 

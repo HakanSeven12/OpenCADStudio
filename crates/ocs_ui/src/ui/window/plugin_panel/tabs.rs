@@ -51,9 +51,15 @@ impl PluginPanelState {
             let page = column![page()]
                 .push(fields.then(|| host_edit_fields_view(&self.cell_errors, &self.kpis)))
                 .spacing(km::TOOL_GAP);
+            // A place of its own for each page: a tab starts at its top, not
+            // where the tab before it was scrolled to.
+            let mut page = Some(kit::scroll_area(inset(page)));
+            let places = (0..pages.len()).map(|at| {
+                page.take_if(|_| at == selected).unwrap_or_else(|| iced::widget::Space::new().into())
+            });
             column![
                 kit::scroll_area_up_to(inset(kept.spacing(km::TOOL_GAP)), size.height / 2.0),
-                kit::scroll_area(inset(page)),
+                iced::widget::Column::with_children(places).width(Fill).height(Fill),
             ]
         });
         Some(area.into())

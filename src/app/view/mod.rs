@@ -48,6 +48,8 @@ struct ViewportPickSurface(bool);
 struct ViewportPointerState {
     middle_drag: bool,
     left_drag: bool,
+    /// The left button is down from the click that activated the application.
+    activating: bool,
     position: Option<iced::Point>,
 }
 
@@ -73,6 +75,29 @@ impl ViewportPointerState {
         self.position
             .map(iced::mouse::Cursor::Available)
             .unwrap_or(fallback)
+    }
+
+    /// Whether `event` belongs to the click that brought the application to
+    /// the front, which does nothing in the drawing. The release goes with its
+    /// press: on its own it would still place a hot grip.
+    fn takes_activating_click(
+        &mut self,
+        event: &iced::mouse::Event,
+        bounds: iced::Rectangle,
+        cursor: iced::mouse::Cursor,
+    ) -> bool {
+        use iced::mouse::{Button, Event as Mouse};
+        match event {
+            Mouse::ButtonPressed(Button::Left) => {
+                self.activating =
+                    cursor.is_over(bounds) && crate::input::activation::last_press_activated();
+                self.activating
+            }
+            Mouse::ButtonReleased(Button::Left) => {
+                std::mem::take(&mut self.activating) && cursor.is_over(bounds)
+            }
+            _ => false,
+        }
     }
 }
 
@@ -204,6 +229,9 @@ impl iced::widget::canvas::Program<Message> for ViewportPickSurface {
             return None;
         };
         let cursor = state.event_cursor(event, cursor);
+        if state.takes_activating_click(event, bounds, cursor) {
+            return Some(Action::capture());
+        }
         match event {
             Mouse::ButtonPressed(Button::Left) => cursor.position_in(bounds).map(|position| {
                 state.left_drag = true;
@@ -272,6 +300,9 @@ impl iced::widget::canvas::Program<Message> for PaneDragSurface {
             return None;
         };
         let cursor = state.event_cursor(event, cursor);
+        if state.takes_activating_click(event, bounds, cursor) {
+            return Some(Action::capture());
+        }
         match event {
             Mouse::ButtonPressed(Button::Left) => cursor.position_in(bounds).map(|position| {
                 state.left_drag = true;
@@ -5607,6 +5638,7 @@ impl OpenCADStudio {
             .map(|v0| Message::Background(BackgroundMsg::PointCloudRead(v0)));
         #[cfg(target_arch = "wasm32")]
         let point_cloud_reads = Subscription::none();
+        crate::input::activation::watch_presses();
         iced::Subscription::batch([
             if self.space_mouse.spacemouse.moving() && self.space_mouse.spacemouse_focused && !self.space_mouse.spacemouse_paused {
                 crate::app::tool_windows::main_window_frames().map(|v0| Message::SpaceMouse(SpaceMouseMsg::Frame(v0)))

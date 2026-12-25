@@ -3456,11 +3456,16 @@ impl crate::command::DynamicInput for PrimitiveCommand {
         } else {
             return None;
         };
+        // The width runs square to the length, not along X.
+        let ref_point = (role == DynRole::Width).then(|| {
+            let normal = DVec3::new(-self.box_angle.sin(), self.box_angle.cos(), 0.0);
+            self.plane.to_world(self.pts[0] + normal)
+        });
         Some(DynSpec {
             anchor: DynAnchor::Point(self.plane.to_world(self.pts[0])),
             fields: vec![DynFieldSpec::new(role)],
             guide: DynGuide::None,
-            ref_point: None,
+            ref_point,
         })
     }
     fn dyn_live_value(&self, cursor: DVec3) -> Option<f64> {

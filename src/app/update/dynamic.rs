@@ -507,9 +507,12 @@ impl OpenCADStudio {
         // Relative result: base + the typed UCS-frame offset mapped to world.
         let rel = |off_ucs: glam::DVec3| base + xf.vec_to_wcs(off_ucs);
         match comps.as_slice() {
-            // A width on its own runs along X from the anchor.
+            // A width on its own runs along X from the anchor, or towards the
+            // step's reference point (a box's width is square to its length).
             [DynComponent::X] if self.tabs[i].active_grip.is_none() => {
-                Some(rel(glam::DVec3::X * val(0, dx)))
+                let along_x = xf.vec_to_wcs(glam::DVec3::X);
+                let axis = self.tabs[i].dyn_ref.map_or(along_x, |to| (to - base).normalize_or(along_x));
+                Some(base + axis * val(0, (w - base).dot(axis)))
             }
             [DynComponent::X, DynComponent::Y] if relative => {
                 Some(rel(glam::DVec3::new(val(0, dx), val(1, dy), 0.0)))
@@ -606,7 +609,9 @@ impl OpenCADStudio {
                 self.tabs[i].dyn_active = 1;
             }
             // A width on its own: `,` goes on to the corner's Y.
-            ([DynComponent::X], 0) if self.tabs[i].active_grip.is_none() => {
+            ([DynComponent::X], 0)
+                if self.tabs[i].active_grip.is_none() && self.tabs[i].dyn_ref.is_none() =>
+            {
                 self.tabs[i].dyn_fields.push(DynFieldEntry::new(DynComponent::Y));
                 self.tabs[i].dyn_active = 1;
             }

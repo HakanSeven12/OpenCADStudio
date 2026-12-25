@@ -466,3 +466,22 @@ fn the_third_box_of_a_line_end_grip_sets_the_angle() {
     let (_, end) = type_into_line_boxes(1, OFF_LINE, &["7", "", "90"]);
     assert!(close(end, DVec3::new(0.0, 100.0, 0.0)), "{end:?}");
 }
+
+/// A width typed for a BOX shows and clicks square to its length, on the
+/// cursor's side, not along X where the box would have no width.
+#[test]
+fn a_typed_box_width_runs_square_to_its_length() {
+    let mut app = millimetre_drawing();
+    app.prefs.dyn_input = true;
+    for text in ["BOX", "0,0,0", "L", "10"] {
+        type_line(&mut app, text);
+    }
+    let i = app.active_tab;
+    let prompt = app.tabs[i].active_cmd.as_ref().expect("BOX runs").prompt();
+    assert!(prompt.contains("width"), "{prompt}");
+    app.tabs[i].last_cursor_world = DVec3::new(3.0, -4.0, 0.0);
+    app.sync_dyn_fields();
+    type_chars(&mut app, "30");
+    let point = app.dyn_resolve_point().expect("a point");
+    assert!(close(point, DVec3::new(0.0, -30.0, 0.0)), "{point}");
+}

@@ -1971,6 +1971,8 @@ impl From<String> for OpenAttemptFailure {
 }
 
 #[cfg(test)]
+mod last_used_sheet_tests;
+#[cfg(test)]
 mod mtext_save_loss_tests;
 #[cfg(test)]
 mod review_note_save_loss_tests;

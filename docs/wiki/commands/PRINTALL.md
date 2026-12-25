@@ -6,7 +6,7 @@ web: Print opens a PDF of the chosen layouts in a browser tab, for the browser's
 ---
 
 ## Usage
-1. Run the command. The dialog lists every paper layout of the drawing, all ticked, each with the sheet it prints on.
+1. Run the command. The dialog lists every paper layout of the drawing, each with the sheet it prints on. The layouts that hold something are ticked; an empty one, such as the one a new drawing starts with, is not.
 2. Untick the layouts you do not want. **Select all**, **Select none** and **Select by paper** help: the last ticks exactly the layouts on one sheet, such as every ISO A1 layout.
 3. When the drawing has named page setups, pick one for a layout in its row, or pick one in **Page setup for the selected layouts** to give it to every ticked layout at once. `<Layout's own>` goes back to the layout's own page setup.
 4. Optionally click **Options…** to set plot settings for the whole batch.

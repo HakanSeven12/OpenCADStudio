@@ -295,3 +295,22 @@ fn one_undo_takes_the_layouts_back_to_their_page_setups() {
         .unwrap();
     assert_eq!(after.paper_size, before.paper_size);
 }
+
+/// A layout with nothing on it would be a blank page: it is listed, and not
+/// ticked beside a layout that holds something.
+#[test]
+fn an_empty_layout_is_listed_but_not_ticked() {
+    let mut app = app_with_a3_setup();
+    let i = app.active_tab;
+    app.tabs[i].scene.session.current_layout = "Layout2".to_string();
+    app.tabs[i].scene.add_entity(document::EntityType::Line(document::entities::Line::from_points(
+        document::types::Vector3::new(0.0, 0.0, 0.0),
+        document::types::Vector3::new(100.0, 0.0, 0.0),
+    )));
+
+    open_print_all(&mut app);
+
+    let mut listed = app.print_all.print_all_layouts.clone();
+    listed.sort();
+    assert_eq!(listed, vec![("Layout1".to_string(), false), ("Layout2".to_string(), true)]);
+}

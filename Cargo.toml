@@ -932,8 +932,8 @@ rfd = "0.18"
 [target.'cfg(target_os = "android")'.dependencies]
 rfd_android = { path = "crates/rfd_android" }
 
-# Grading face rings with their arcs and the face between both end
-# projections (hakanaktt/acadrust codex/civil-grading-face-arcs); drop
-# once the document pin includes it.
+# Grading face rings: a segment lying on one of the grading's own
+# (hakanaktt/acadrust codex/civil-grading-face-doubled); drop once the
+# document pin includes it.
 [patch."https://github.com/hakanaktt/acadrust.git"]
-acadrust = { git = "https://github.com/ramox81/cadcodec.git", rev = "f575896dd63e15f709ac3feef4aa1a491255df38" }
+acadrust = { git = "https://github.com/ramox81/cadcodec.git", rev = "11dea0fa1361e205eb43c012a34c4554ab34e5f9" }

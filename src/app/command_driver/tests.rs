@@ -1072,6 +1072,432 @@ mod measuregeom_quick_tests {
         ));
         assert_eq!(labels(&command), [], "the click clears their lines");
     }
+
+    const HALF_TURN: f64 = std::f64::consts::PI;
+
+    fn circle(x: f64, y: f64, radius: f64) -> EntityType {
+        EntityType::Circle(Circle::from_coords(x, y, 0.0, radius))
+    }
+
+    /// y = x(10 - x) / 5, from (0,0) to (10,0).
+    fn parabola() -> EntityType {
+        let points = [(0.0, 0.0), (5.0, 10.0), (10.0, 0.0)];
+        EntityType::Spline(Spline::from_control_points(
+            2,
+            points.map(|(x, y)| Vector3::new(x, y, 0.0)).to_vec(),
+        ))
+    }
+
+    /// A drawing with each block of `blocks`, and `entities` in it.
+    fn drawing(blocks: Vec<(&str, Vec<EntityType>)>, entities: Vec<EntityType>) -> OpenCADStudio {
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        for (name, members) in blocks {
+            app.tabs[i]
+                .scene
+                .define_block_raw(name, Vector3::ZERO, members);
+        }
+        for entity in entities {
+            app.tabs[i].scene.add_entity(entity);
+        }
+        app
+    }
+
+    /// `block` placed at (`x`, `y`), scaled and turned.
+    fn insert(block: &str, x: f64, y: f64, scale: (f64, f64), turn: f64) -> EntityType {
+        let mut insert = document::entities::Insert::new(block, Vector3::new(x, y, 0.0));
+        insert.set_x_scale(scale.0);
+        insert.set_y_scale(scale.1);
+        insert.rotation = turn;
+        EntityType::Insert(insert)
+    }
+
+    fn hover_in(app: &OpenCADStudio, cursor: DVec3) -> MeasureGeomCommand {
+        let mut command = MeasureGeomCommand::new();
+        let _ = command.on_text_input("Q");
+        with_unit_context(decimal(), || {
+            command
+                .object_point_pick()
+                .unwrap()
+                .object_pick_hover_previews(&app.tabs[app.active_tab].scene, cursor)
+        });
+        command
+    }
+
+    /// Checks the area and perimeter a Quick click at `at` reports.
+    fn assert_area(name: &str, app: &OpenCADStudio, at: (f64, f64), area: &str, perimeter: &str) {
+        let cursor = DVec3::new(at.0, at.1, 0.0);
+        let mut command = hover_in(app, cursor);
+        let CmdResult::ReportMeasurement(text) =
+            with_unit_context(decimal(), || command.on_point(cursor))
+        else {
+            panic!("{name}: expected the area");
+        };
+        let text = text.replace(['\u{2068}', '\u{2069}'], "");
+        assert!(
+            text.contains(&format!("Area = {area}"))
+                && text.contains(&format!("Perimeter = {perimeter}")),
+            "{name}: {text}"
+        );
+    }
+
+    #[test]
+    fn a_quick_click_measures_the_area_inside_the_true_curves() {
+        let area = |name: &str, entities, at, area: &str, perimeter: &str| {
+            assert_area(name, &drawing(vec![], entities), at, area, perimeter);
+        };
+        let whole = ("1963.4954", "157.0796");
+        area(
+            "circle",
+            vec![circle(0.0, 0.0, 25.0)],
+            (3.0, 4.0),
+            whole.0,
+            whole.1,
+        );
+        let (x, y) = (500_000.0, 4_500_000.0);
+        area(
+            "far circle",
+            vec![circle(x, y, 25.0)],
+            (x + 3.0, y + 4.0),
+            whole.0,
+            whole.1,
+        );
+
+        let ellipse = Ellipse::from_center_axes(Vector3::ZERO, Vector3::new(10.0, 0.0, 0.0), 0.5);
+        area(
+            "ellipse",
+            vec![EntityType::Ellipse(ellipse)],
+            (1.0, 1.0),
+            "157.0796",
+            "48.4422",
+        );
+
+        // A half disc, as one polyline and as an arc closed by a line.
+        let half = ("628.3185", "102.8319");
+        let polyline_half = polyline(&[(0.0, 0.0, 0.0), (40.0, 0.0, 1.0)]);
+        area(
+            "polyline arc",
+            vec![polyline_half],
+            (15.0, 10.0),
+            half.0,
+            half.1,
+        );
+        let arc = Arc::from_coords(20.0, 0.0, 0.0, 20.0, 0.0, HALF_TURN);
+        let closed = vec![EntityType::Arc(arc), line((0.0, 0.0), (40.0, 0.0))];
+        area("arc and line", closed, (15.0, 10.0), half.0, half.1);
+
+        let hill = vec![parabola(), line((0.0, 0.0), (10.0, 0.0))];
+        area("spline and line", hill, (5.0, 1.0), "33.3333", "24.7894");
+    }
+
+    #[test]
+    fn a_quick_click_measures_between_crossing_curves() {
+        let circles = drawing(
+            vec![],
+            vec![circle(0.0, 0.0, 25.0), circle(25.0, 0.0, 25.0)],
+        );
+        // The part both circles cover, and the part only the left one covers,
+        // whose edge runs along the right circle clockwise.
+        assert_area("lens", &circles, (12.5, 0.0), "767.7311", "104.7198");
+        assert_area("crescent", &circles, (-10.0, 0.0), "1195.7643", "157.0796");
+    }
+
+    #[test]
+    fn a_quick_click_takes_the_true_holes_out() {
+        let ring = drawing(vec![], vec![circle(0.0, 0.0, 25.0), circle(5.0, 0.0, 10.0)]);
+        // 625 pi - 100 pi, and both circumferences.
+        assert_area("ring", &ring, (-15.0, 0.0), "1649.3361", "219.9115");
+    }
+
+    #[test]
+    fn quick_measures_to_the_true_curves_in_a_block() {
+        let half_disc = || polyline(&[(0.0, 0.0, 0.0), (40.0, 0.0, 1.0)]);
+        let blocks = || {
+            vec![
+                ("ROUND", vec![circle(0.0, 0.0, 25.0)]),
+                ("SMALL", vec![circle(0.0, 0.0, 10.0)]),
+                ("HALF", vec![half_disc()]),
+                ("HILL", vec![parabola()]),
+                ("OUTER", vec![insert("ROUND", 7.0, 0.0, (1.0, 1.0), 0.0)]),
+            ]
+        };
+        let check = |name: &str, placed, cursor: (f64, f64), expected: [&str; 2]| {
+            let app = drawing(blocks(), vec![placed]);
+            let texts = texts(&hover_in(&app, DVec3::new(cursor.0, cursor.1, 0.0)));
+            assert!(
+                texts.starts_with(&expected.map(String::from)),
+                "{name}: {texts:?}"
+            );
+        };
+        let chords = ["45.8258", "48.9898"];
+        let one = (1.0, 1.0);
+        check(
+            "circle",
+            insert("ROUND", 100.0, 50.0, one, 0.0),
+            (95.0, 60.0),
+            chords,
+        );
+        check(
+            "nested",
+            insert("OUTER", 100.0, 50.0, one, 0.0),
+            (102.0, 60.0),
+            chords,
+        );
+        let (x, y) = (500_000.0, 4_500_000.0);
+        check(
+            "far",
+            insert("ROUND", x, y, one, 0.0),
+            (x - 5.0, y + 10.0),
+            chords,
+        );
+        check(
+            "scaled",
+            insert("SMALL", 0.0, 0.0, (2.5, 2.5), 0.0),
+            (-5.0, 10.0),
+            chords,
+        );
+        // Scaled in X only, a circle is an ellipse of 20 by 10.
+        let stretched = insert("SMALL", 0.0, 0.0, (2.0, 1.0), 0.0);
+        check("stretched", stretched, (12.0, 3.0), ["38.1576", "16.0000"]);
+
+        let disc = ["34.6410", "19.3649"];
+        check(
+            "polyline arc",
+            insert("HALF", 0.0, 0.0, one, 0.0),
+            (15.0, 10.0),
+            disc,
+        );
+        check(
+            "mirrored",
+            insert("HALF", 0.0, 0.0, (-1.0, 1.0), 0.0),
+            (-15.0, 10.0),
+            disc,
+        );
+        check(
+            "turned",
+            insert("HALF", 0.0, 0.0, one, HALF_TURN),
+            (-15.0, -10.0),
+            disc,
+        );
+
+        let hill = ["6.0000", "1.0000"];
+        check(
+            "spline",
+            insert("HILL", 0.0, 0.0, one, 0.0),
+            (3.0, 3.2),
+            hill,
+        );
+    }
+
+    #[test]
+    fn a_quick_click_measures_the_area_inside_the_true_curves_of_a_block() {
+        let blocks = || {
+            vec![
+                ("ROUND", vec![circle(0.0, 0.0, 25.0)]),
+                ("SMALL", vec![circle(0.0, 0.0, 10.0)]),
+                // A chord of the circle, between two points of its drawing.
+                (
+                    "CUT",
+                    vec![circle(0.0, 0.0, 25.0), line((-25.0, 0.0), (25.0, 0.0))],
+                ),
+                ("HILL", vec![parabola(), line((0.0, 0.0), (10.0, 0.0))]),
+            ]
+        };
+        let area = |name: &str, placed, at, area: &str, perimeter: &str| {
+            assert_area(name, &drawing(blocks(), vec![placed]), at, area, perimeter);
+        };
+        let one = (1.0, 1.0);
+        let round = insert("ROUND", 100.0, 50.0, one, 0.3);
+        area("circle", round, (97.0, 54.0), "1963.4954", "157.0796");
+        let stretched = insert("SMALL", 0.0, 0.0, (2.0, 1.0), 0.0);
+        area("stretched", stretched, (1.0, 1.0), "628.3185", "96.8845");
+        area(
+            "cut",
+            insert("CUT", 0.0, 0.0, one, 0.0),
+            (0.0, 5.0),
+            "981.7477",
+            "128.5398",
+        );
+        area(
+            "spline",
+            insert("HILL", 0.0, 0.0, one, 0.0),
+            (5.0, 1.0),
+            "33.3333",
+            "24.7894",
+        );
+    }
+
+    #[test]
+    fn a_quick_click_tells_a_straight_edge_from_the_arc_between_the_same_points() {
+        // The arc comes first, and the line joins its two ends.
+        let half = || polyline(&[(0.0, 0.0, 1.0), (40.0, 0.0, 0.0)]);
+        let at = (20.0, -10.0);
+        let app = drawing(vec![], vec![half()]);
+        assert_area("polyline", &app, at, "628.3185", "102.8319");
+        let placed = insert("HALF", 0.0, 0.0, (1.0, 1.0), 0.0);
+        let app = drawing(vec![("HALF", vec![half()])], vec![placed]);
+        assert_area("block", &app, at, "628.3185", "102.8319");
+    }
+
+    #[test]
+    fn a_quick_click_measures_beside_a_line_through_an_ellipse() {
+        // Cut so that one side runs over the point where the ellipse closes.
+        let ellipse = Ellipse::from_center_axes(Vector3::ZERO, Vector3::new(10.0, 0.0, 0.0), 0.5);
+        let around = |x| line((x, -20.0), (x, 20.0));
+        let app = drawing(vec![], vec![EntityType::Ellipse(ellipse), around(5.0)]);
+        assert_area("small side", &app, (7.0, 0.0), "30.7092", "22.7595");
+        assert_area("large side", &app, (0.0, 0.0), "126.3704", "43.0032");
+    }
+
+    #[test]
+    fn quick_measures_in_every_cell_of_a_block_array() {
+        let EntityType::Insert(mut cells) = insert("ROUND", 0.0, 0.0, (1.0, 1.0), 0.0) else {
+            unreachable!()
+        };
+        cells.column_count = 3;
+        cells.column_spacing = 100.0;
+        let blocks = vec![("ROUND", vec![circle(0.0, 0.0, 25.0)])];
+        let app = drawing(blocks, vec![EntityType::Insert(cells)]);
+        let texts = texts(&hover_in(&app, DVec3::new(195.0, 10.0, 0.0)));
+        assert_eq!(texts, ["45.8258", "48.9898"]);
+        assert_area("last cell", &app, (195.0, 10.0), "1963.4954", "157.0796");
+    }
+
+    #[test]
+    fn a_quick_click_measures_beside_an_elliptical_arc_from_any_start() {
+        // Half an ellipse, whatever the angle it starts at.
+        for degrees in (0..180).step_by(10) {
+            let start = f64::from(degrees).to_radians();
+            let mut arc =
+                Ellipse::from_center_axes(Vector3::ZERO, Vector3::new(10.0, 0.0, 0.0), 0.5);
+            arc.start_parameter = start;
+            arc.end_parameter = start + HALF_TURN;
+            let (x, y) = (10.0 * start.cos(), 5.0 * start.sin());
+            let app = drawing(
+                vec![],
+                vec![EntityType::Ellipse(arc), line((x, y), (-x, -y))],
+            );
+            let inside = (-5.0 * start.sin(), 2.5 * start.cos());
+            let perimeter = format!("{:.4}", 24.221_120_55 + 2.0 * x.hypot(y));
+            assert_area(
+                &format!("{degrees} degrees"),
+                &app,
+                inside,
+                "78.5398",
+                &perimeter,
+            );
+        }
+    }
+
+    #[test]
+    fn a_quick_click_measures_the_loop_of_a_spline_that_crosses_itself() {
+        let points = [(0.0, 0.0), (30.0, 20.0), (-20.0, 20.0), (10.0, 0.0)];
+        let points = points.map(|(x, y)| Vector3::new(x, y, 0.0)).to_vec();
+        let spline = Spline::from_control_points(3, points);
+        let app = drawing(vec![], vec![EntityType::Spline(spline)]);
+        assert_area("loop", &app, (5.0, 10.0), "77.94", "32.45");
+    }
+
+    #[test]
+    fn a_quick_click_near_a_line_that_stops_short_of_the_circle_stays_beside_it() {
+        // The line ends between the circle and the segment that draws it.
+        let entities = vec![
+            circle(0.0, 0.0, 25.0),
+            line((-30.0, 1.6316), (24.92, 1.6316)),
+        ];
+        let app = drawing(vec![], entities);
+        // To one decimal: the gap at the end of the line has no true corner.
+        assert_area("cap", &app, (0.0, 10.0), "900.2", "125.");
+    }
+
+    #[test]
+    fn quick_measures_straight_edges_between_points_of_a_circle_as_straight() {
+        // A square of an object that has no curves to tell, in a circle.
+        let corners = [(25.0, 0.0), (0.0, 25.0), (-25.0, 0.0), (0.0, -25.0)];
+        let mut square = document::entities::Polyline3D::from_points(
+            corners.map(|(x, y)| Vector3::new(x, y, 0.0)).to_vec(),
+        );
+        square.close();
+        let members = vec![circle(0.0, 0.0, 25.0), EntityType::Polyline3D(square)];
+        let placed = insert("SQUARE", 0.0, 0.0, (1.0, 1.0), 0.0);
+        let app = drawing(vec![("SQUARE", members)], vec![placed]);
+        assert_area("block", &app, (1.0, 2.0), "1250.0000", "141.4214");
+        let texts = texts(&hover_in(&app, DVec3::new(1.0, 2.0, 0.0)));
+        // On the slanted sides, 24 left and right of (1, 2) in all 46.
+        assert_eq!(texts[..2], ["46.0000", "48.0000"]);
+    }
+
+    #[test]
+    fn a_quick_click_measures_a_strongly_stretched_circle_of_a_block() {
+        let blocks = vec![("SMALL", vec![circle(0.0, 0.0, 10.0)])];
+        let app = drawing(blocks, vec![insert("SMALL", 0.0, 0.0, (10.0, 1.0), 0.0)]);
+        assert_area("ellipse", &app, (1.0, 1.0), "3141.5927", "406.3974");
+    }
+
+    #[test]
+    fn quick_reaches_the_top_of_an_arc_of_a_block_above_its_drawn_segments() {
+        let (from, to) = (88.0_f64.to_radians(), 178.0_f64.to_radians());
+        let arc = Arc::from_coords(0.0, 0.0, 0.0, 25.0, from, to);
+        let placed = insert("TOP", 0.0, 0.0, (1.0, 1.0), 0.0);
+        let app = drawing(vec![("TOP", vec![EntityType::Arc(arc)])], vec![placed]);
+        let command = hover_in(&app, DVec3::new(-100.0, 24.9999, 0.0));
+        assert_eq!(texts(&command)[0], "99.9293");
+    }
+
+    #[test]
+    fn quick_does_not_measure_to_what_is_clipped_off_a_block() {
+        let placed = insert("ROUND", 0.0, 0.0, (1.0, 1.0), 0.0);
+        let mut app = drawing(vec![("ROUND", vec![circle(0.0, 0.0, 25.0)])], vec![]);
+        let i = app.active_tab;
+        let scene = &mut app.tabs[i].scene;
+        let handle = scene.add_entity(placed);
+        // Only the left half shows.
+        let half = [[-30.0, -30.0], [0.0, 30.0]];
+        assert!(crate::scene::pick::xclip::set_insert_clip(
+            &mut scene.session.document,
+            handle,
+            &half,
+            false,
+            ([-25.0; 2], [25.0; 2]),
+        ));
+        let command = hover_in(&app, DVec3::new(5.0, 10.0, 0.0));
+        // Only to the frame at x = 0: the right half of the circle is gone.
+        assert_eq!(texts(&command), ["5.0000"]);
+    }
+
+    #[test]
+    fn quick_follows_a_change_of_the_working_plane() {
+        let placed = insert("HILL", 0.0, 0.0, (1.0, 1.0), 0.0);
+        let app = drawing(vec![("HILL", vec![parabola()])], vec![placed]);
+        let scene = &app.tabs[app.active_tab].scene;
+        let cursor = DVec3::new(3.0, 3.2, 0.0);
+        let mut command = hover_in(&app, cursor);
+        assert_eq!(texts(&command), ["6.0000", "1.0000"]);
+        // A quarter turn: what was level is upright.
+        command.set_working_plane(crate::command::WorkingPlane {
+            x: DVec3::Y,
+            y: DVec3::NEG_X,
+            ..Default::default()
+        });
+        with_unit_context(decimal(), || {
+            let pick = command.object_point_pick().unwrap();
+            pick.object_pick_hover_previews(scene, cursor)
+        });
+        assert_eq!(texts(&command), ["1.0000", "6.0000"]);
+    }
+
+    #[test]
+    fn quick_does_not_measure_to_what_a_block_hides() {
+        let mut hidden = Circle::from_coords(0.0, 0.0, 0.0, 10.0);
+        hidden.common.invisible = true;
+        let members = vec![EntityType::Circle(hidden), circle(0.0, 0.0, 25.0)];
+        let placed = insert("BOTH", 0.0, 0.0, (1.0, 1.0), 0.0);
+        let app = drawing(vec![("BOTH", members)], vec![placed]);
+        let texts = texts(&hover_in(&app, DVec3::new(-5.0, 0.0, 0.0)));
+        assert_eq!(texts, ["50.0000", "48.9898"]);
+        assert_area("block", &app, (-5.0, 0.0), "1963.4954", "157.0796");
+    }
 }
 
 /// #1912: with Dynamic Input on, Down lists the step's options at the

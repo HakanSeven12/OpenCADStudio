@@ -24,8 +24,8 @@ related: DIST, AREA, MEASURERADIUS, MEASUREANGLE, MASSPROP
 ## Notes
 - While you pick points, a live readout shows the current distance or area.
 - Quick writes every value in the drawing's units ([`UNITS`](UNITS-Command)). When you zoom in on a long line, its value stays on the part you can see. Two edges of the same length show it once, on the nearer edge.
-- Quick measures to the true shape of a circle, arc, ellipse, spline or polyline arc, at any zoom. To a curve inside a block it measures the short segments that draw the curve, so that distance can be slightly off. EXPLODE the block for an exact value.
-- The area and perimeter that a click in Quick shows are also measured on those short segments, so an area with curved edges reads slightly off. **ARea** with **Object** gives the exact value for a circle.
+- Quick measures to the true shape of a circle, arc, ellipse, spline or polyline arc, at any zoom, also in a block. The area and perimeter that a click shows follow the same true shapes.
+- A spline that is not flat, and the round edges of regions, dimensions and proxy objects, and a curve right where a block is clipped, are measured on the short segments that draw them, so those values can be slightly off.
 - In Quick the prompt stays on the command line, so that it does not cover the values. It shows at the cursor only while the command line is hidden.
 - In multiple-point and boundary modes, a first arc or length segment continues in the direction the last drawn line or arc ended.
 - The default chord direction of an arc in an area uses the drawing's angle format ([`AUNITS`](AUNITS-System-Variable), [`AUPREC`](AUPREC-System-Variable)).

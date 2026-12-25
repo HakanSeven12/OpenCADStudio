@@ -177,7 +177,7 @@ impl Curve {
     /// joined spline keeps the knots of its parts, so a part one wide can
     /// follow one thousands wide and would fall between even subintervals. A
     /// span that is drawn as one chord counts as that chord.
-    fn stations(&self, from: f64, to: f64) -> Vec<(f64, f64)> {
+    pub(super) fn stations(&self, from: f64, to: f64) -> Vec<(f64, f64)> {
         let mut stations = vec![(from, 0.0)];
         if to <= from {
             return stations;

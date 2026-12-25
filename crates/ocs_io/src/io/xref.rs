@@ -5701,7 +5701,25 @@ pub fn set_ref_type(
     }
 }
 
-/// Save-As rebase helper, wired in `queue_native_save` (Task 8b).
+/// Fits the paths of the files that `doc` refers to when its file goes from
+/// `old` to `new`. A drawing that had no file yet gets the paths relative that
+/// `relative_on_first_save` names.
+pub fn move_references(
+    doc: &mut Document,
+    relative_on_first_save: &rustc_hash::FxHashSet<String>,
+    old: Option<&Path>,
+    new: &Path,
+) {
+    match (old, old.and_then(Path::parent), new.parent()) {
+        (None, ..) => make_relative(doc, relative_on_first_save, new),
+        (_, Some(old), Some(new)) if old != new => {
+            rebase_relative_paths_for_save_as(doc, old, new);
+        }
+        _ => {}
+    }
+}
+
+/// Save-As rebase helper of [`move_references`].
 ///
 /// Call with the old/new parent dirs before serializing: every relative
 /// saved path is made absolute via `old_base` then re-expressed relative to
@@ -5740,10 +5758,9 @@ pub fn rebase_relative_paths_for_save_as(
         }
         let abs = old_base.join(saved.clone());
         let abs_s = abs.to_string_lossy().into_owned();
-        if let Ok(rel) = to_pathtype_result(&abs_s, &new_host, Pathtype::Relative) {
-            *saved = rel;
-            n += 1;
-        }
+        // On another drive only the full path still finds the file.
+        *saved = to_pathtype_result(&abs_s, &new_host, Pathtype::Relative).unwrap_or(abs_s);
+        n += 1;
     };
     for br in doc.block_records.iter_mut() {
         if !(br.flags.is_xref || br.flags.is_xref_overlay) || br.xref_path.is_empty() {

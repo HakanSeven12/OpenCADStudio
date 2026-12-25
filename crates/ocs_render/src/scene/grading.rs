@@ -1449,7 +1449,9 @@ fn update(document: &mut Document, insert: Handle) -> Result<(), String> {
 /// The lines that close areas of `group`: whole footprints, target lines
 /// and projection lines of its gradings, and its infills' boundaries.
 fn group_lines(document: &Document, group: Handle) -> Vec<Vec<Vector3>> {
-    let mut out = Vec::new();
+    // The faces of the group's records bound an infill too (measured: an
+    // infill picked inside a pad the drawing keeps as a record, i1).
+    let mut out: Vec<Vec<Vector3>> = record_rings(document, group).into_iter().map(|r| r.into_iter().map(|(p, _)| Vector3::new(p[0], p[1], p[2])).collect()).collect();
     for member in members_of(document, group) {
         let Some(entity) = document.get_entity(member) else { continue };
         if let Some(link) = link_of(entity) {
@@ -1614,6 +1616,20 @@ pub fn add_infill(document: &mut Document, group: Handle, pick: [f64; 2], layer:
     let handle = place(document, name, record, layer, values)?;
     rebuild(document, group)?;
     Ok(Some(handle))
+}
+
+/// The face rings of the gradings `group`'s record keeps as records (each
+/// point with the bulge of the segment that leaves it).
+fn record_rings(document: &Document, group: Handle) -> Vec<Vec<([f64; 3], f64)>> {
+    let Some(document::objects::ObjectType::Civil(a)) = document.objects.get(&group) else { return Vec::new() };
+    let Some(c3d::GradingGroupRecord::Group(g)) = a.grading_group() else { return Vec::new() };
+    g.references
+        .iter()
+        .map(|h| Handle::new(*h))
+        .filter(|h| document.get_entity(*h).and_then(tie::arch).is_some_and(|a| a.dxf_name == "AECC_GRADING"))
+        .flat_map(|h| c3d::create::grading_face_rings(document, h).unwrap_or_default())
+        .filter(|r| r.len() > 3)
+        .collect()
 }
 
 /// The gradings and infills of `group`.
@@ -2549,7 +2565,7 @@ fn lift_infill(document: &mut Document, infill: Handle, dz: f64) {
 
 /// The graded faces of `group` (for volumes and its surface).
 pub fn faces_of(document: &Document, group: Handle) -> Vec<[Vector3; 3]> {
-    let mut out = Vec::new();
+    let mut out: Vec<[Vector3; 3]> = record_rings(document, group).iter().flat_map(|r| triangulate(&r.iter().map(|(p, _)| Vector3::new(p[0], p[1], p[2])).collect::<Vec<_>>())).collect();
     for member in members_of(document, group) {
         let Some(entity) = document.get_entity(member) else { continue };
         if let Some(link) = link_of(entity) {

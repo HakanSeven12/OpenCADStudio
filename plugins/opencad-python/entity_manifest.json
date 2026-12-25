@@ -629,6 +629,10 @@
         },
         "definition_reactor_handle": {
           "read_only": true
+        },
+        "stored_class": {
+          "exclude": true,
+          "_comment": "The record of an image class of its own is preserved as stored, without exposing it."
         }
       }
     },

@@ -1183,6 +1183,209 @@ fn corner_in_its_plane(
     )
 }
 
+/// A polyline segment as the path the polyline runs along it.
+struct SegmentPath {
+    start: [f64; 2],
+    end: [f64; 2],
+    arc: Option<crate::entities::common::BulgeArc>,
+}
+
+impl SegmentPath {
+    fn of(poly: &LwPolyline, seg: usize) -> Self {
+        let at = |i: usize| {
+            let v = &poly.vertices[i % poly.vertices.len()];
+            [v.location.x, v.location.y]
+        };
+        let (start, end) = (at(seg), at(seg + 1));
+        let arc =
+            crate::entities::common::BulgeArc::from_bulge(start, end, poly.vertices[seg].bulge);
+        Self { start, end, arc }
+    }
+
+    fn curve(&self) -> KernelCurve {
+        match &self.arc {
+            Some(arc) => {
+                let (from, to) = if arc.sweep < 0.0 {
+                    (arc.end_angle, arc.start_angle)
+                } else {
+                    (arc.start_angle, arc.end_angle)
+                };
+                KernelCurve::Arc(KernelArc {
+                    centre: arc.center,
+                    radius: arc.radius,
+                    start_angle: norm_angle(from),
+                    end_angle: norm_angle(to),
+                })
+            }
+            None => KernelCurve::Line(KernelLine {
+                start: self.start,
+                end: self.end,
+            }),
+        }
+    }
+
+    /// How much of the segment is left when it runs from its start to `point`,
+    /// or from `point` to its end (`to_end`): 1 is all of it, and more is the
+    /// segment extended. `None` when nothing is left.
+    fn left(&self, point: [f64; 2], to_end: bool) -> Option<f64> {
+        const SLACK: f64 = 1e-9;
+        let part = match &self.arc {
+            Some(arc) => {
+                let at = arc_angle_at(arc.center, point);
+                let turned = if to_end { arc.end_angle - at } else { at - arc.start_angle };
+                let whole = TAU / arc.sweep.abs();
+                let part = (turned * arc.sweep.signum()).rem_euclid(TAU) / arc.sweep.abs();
+                // Just short of nothing reads as nearly a full turn.
+                if whole - part < SLACK { 0.0 } else { part }
+            }
+            None => {
+                let along = segment_parameter(point, self.start, self.end)?;
+                if to_end { 1.0 - along } else { along }
+            }
+        };
+        (part >= -SLACK).then(|| part.max(0.0))
+    }
+
+    /// The direction the polyline runs in at `point`.
+    fn direction(&self, point: [f64; 2]) -> [f64; 2] {
+        match &self.arc {
+            Some(arc) => {
+                let turn = arc.sweep.signum();
+                [
+                    -(point[1] - arc.center[1]) * turn,
+                    (point[0] - arc.center[0]) * turn,
+                ]
+            }
+            None => [self.end[0] - self.start[0], self.end[1] - self.start[1]],
+        }
+    }
+
+    /// The bulge of the part of the segment that is `part` of it.
+    fn bulge(&self, part: f64) -> f64 {
+        self.arc
+            .as_ref()
+            .map_or(0.0, |arc| (arc.sweep * part / 4.0).tan())
+    }
+}
+
+/// Round the corner that two segments of one polyline share when one of them,
+/// or both, is an arc, or replace the arc that already rounds it (#5906).
+/// Both segments are cut back to the fillet, or extended to it where an old
+/// one goes; a radius that does not fit between their far ends is refused.
+fn fillet_curved_corner(
+    poly: &LwPolyline,
+    (a, click_a): (usize, [f64; 2]),
+    (b, click_b): (usize, [f64; 2]),
+    radius: f64,
+) -> Option<(EntityType, EntityType, Option<EntityType>)> {
+    let n = poly.vertices.len();
+    let segments = if poly.is_closed { n } else { n.saturating_sub(1) };
+    let next = |seg: usize| (poly.is_closed || seg + 1 < segments).then(|| (seg + 1) % n);
+    if a == b || a >= segments || b >= segments {
+        return None;
+    }
+    // The two segments meet at one corner, or at both in a closed polyline of
+    // two: then the corner nearer to the picks is meant.
+    let from_picks = |after: usize| {
+        let v = poly.vertices[after].location;
+        [click_a, click_b]
+            .iter()
+            .map(|click| (v.x - click[0]).hypot(v.y - click[1]))
+            .sum::<f64>()
+    };
+    let corner = [(a, b), (b, a)]
+        .into_iter()
+        .filter(|(before, after)| next(*before) == Some(*after))
+        .min_by(|(_, one), (_, other)| from_picks(*one).total_cmp(&from_picks(*other)))
+        .map(|(before, after)| (before, None, after));
+    // Not neighbours: an arc between them is a fillet to replace.
+    let (before, between, after) = corner.or_else(|| {
+        [(a, b), (b, a)].into_iter().find_map(|(before, after)| {
+            let arc = next(before)?;
+            (next(arc)? == after && poly.vertices[arc].bulge.abs() > 1e-12)
+                .then_some((before, Some(arc), after))
+        })
+    })?;
+    let mut rounded = poly.clone();
+    rounded.common.handle = Handle::NULL;
+    if radius < 1e-9 {
+        // The corner is sharp already.
+        let same = EntityType::LwPolyline(rounded);
+        return between.is_none().then(|| (same.clone(), same, None));
+    }
+
+    let (incoming, outgoing) = (SegmentPath::of(poly, before), SegmentPath::of(poly, after));
+    // Where the segments end now: at the corner, or at the old fillet.
+    let (reached, left_from) = (incoming.end, outgoing.start);
+    // An arc reaches at most half way round what its circle has left: past
+    // that, the point lies behind its other end.
+    let longest = |segment: &SegmentPath| match (&segment.arc, between) {
+        (_, None) => 1.0 + 1e-9,
+        (None, _) => f64::INFINITY,
+        (Some(arc), _) => (1.0 + TAU / arc.sweep.abs()) / 2.0,
+    };
+    // Of the arcs tangent to both, those the polyline runs through without
+    // turning back; the one that moves the ends least.
+    let (_, fillet, part_in, part_out, sweep) = fillets_between(
+        &incoming.curve(),
+        &outgoing.curve(),
+        radius,
+        Tolerance::new(FILLET_TOLERANCE),
+    )
+    .into_iter()
+    .filter_map(|fillet| {
+        let (t1, t2) = (fillet.tangent1, fillet.tangent2);
+        let (part_in, part_out) = (incoming.left(t1, false)?, outgoing.left(t2, true)?);
+        if part_in > longest(&incoming) || part_out > longest(&outgoing) {
+            return None;
+        }
+        let turn = |point: [f64; 2], direction: [f64; 2]| {
+            (point[0] - fillet.centre[0]) * direction[1]
+                - (point[1] - fillet.centre[1]) * direction[0]
+        };
+        let (first, last) = (
+            turn(t1, incoming.direction(t1)),
+            turn(t2, outgoing.direction(t2)),
+        );
+        if first * last <= 0.0 {
+            return None;
+        }
+        let (from, to) = (
+            arc_angle_at(fillet.centre, t1),
+            arc_angle_at(fillet.centre, t2),
+        );
+        let sweep = ((to - from) * first.signum()).rem_euclid(TAU) * first.signum();
+        let off = (t1[0] - reached[0]).hypot(t1[1] - reached[1])
+            + (t2[0] - left_from[0]).hypot(t2[1] - left_from[1]);
+        (sweep.abs() < TAU - 1e-6).then_some((off, fillet, part_in, part_out, sweep))
+    })
+    .min_by(|one, other| one.0.total_cmp(&other.0))?;
+
+    rounded.vertices[before].bulge = incoming.bulge(part_in);
+    let mut start = rounded.vertices[between.unwrap_or(after)];
+    start.location = document::types::Vector2::new(fillet.tangent1[0], fillet.tangent1[1]);
+    start.bulge = (sweep / 4.0).tan();
+    let end = &mut rounded.vertices[after];
+    end.location = document::types::Vector2::new(fillet.tangent2[0], fillet.tangent2[1]);
+    end.bulge = outgoing.bulge(part_out);
+    match between {
+        Some(arc) => rounded.vertices[arc] = start,
+        None => rounded.vertices.insert(after, start),
+    }
+
+    let mut common = poly.common.clone();
+    common.handle = Handle::NULL;
+    let mut arc = fillet_entity(&fillet, radius, poly.elevation, &common);
+    let (from, to) = (
+        arc_angle_at(fillet.centre, fillet.tangent1),
+        arc_angle_at(fillet.centre, fillet.tangent2),
+    );
+    (arc.start_angle, arc.end_angle) = if sweep > 0.0 { (from, to) } else { (to, from) };
+    arc.normal = poly.normal;
+    let rounded = EntityType::LwPolyline(rounded);
+    Some((rounded.clone(), rounded, Some(EntityType::Arc(arc))))
+}
+
 /// Compute FILLET between two entities (Line, Arc, or LwPolyline segment).
 /// Returns (trimmed_e1, trimmed_e2, optional_fillet_arc).
 /// For same-poly corner fillet the two returned entities are identical (the rebuilt poly).
@@ -1212,12 +1415,13 @@ fn compute_fillet_entities(
     }
     let (s1, s2) = (arc_segment(e1), arc_segment(e2));
     if s1.is_some() || s2.is_some() {
-        // Two segments of one polyline round their shared corner elsewhere.
-        if let (FilletEntity::LwPoly { handle: h1, .. }, FilletEntity::LwPoly { handle: h2, .. }) =
-            (e1, e2)
+        if let (
+            FilletEntity::LwPoly { poly, handle: h1, seg_idx: a },
+            FilletEntity::LwPoly { handle: h2, seg_idx: b, .. },
+        ) = (e1, e2)
         {
             if h1 == h2 {
-                return None;
+                return fillet_curved_corner(poly, (*a, click1), (*b, click2), radius);
             }
         }
         let as_arc = |segment: &Option<(&LwPolyline, usize, ArcEnt, bool)>| {
@@ -4332,6 +4536,71 @@ mod tests {
 
     /// Filleting two open polylines at their end segments joins them into
     /// one polyline through the fillet arc, as the reference does (#1422).
+    /// #5906: the corner between two segments of a polyline rounds when one or
+    /// both are arcs, and the result runs smoothly through the fillet.
+    #[test]
+    fn fillet_rounds_a_polyline_corner_at_an_arc() {
+        let corner = |points: &[(f64, f64, f64)], closed: bool, picks: [(f64, f64); 2], radius| {
+            let mut p = LwPolyline::new();
+            for &(x, y, bulge) in points {
+                p.add_point_with_bulge(document::types::Vector2::new(x, y), bulge);
+            }
+            p.is_closed = closed;
+            p.common.handle = Handle::new(1);
+            let mut command = FilletCommand::new(radius, vec![EntityType::LwPolyline(p)]);
+            let [a, b] = picks.map(|(x, y)| DVec3::new(x, y, 0.0));
+            let _ = command.on_entity_pick(Handle::new(1), a);
+            match command.on_entity_pick(Handle::new(1), b) {
+                CmdResult::Edit(DocumentEdit::ReplaceMany(replaced, _)) => match &replaced[0].1[..] {
+                    [EntityType::LwPolyline(p)] => Some(p.clone()),
+                    other => panic!("expected one polyline, found {other:?}"),
+                },
+                _ => None,
+            }
+        };
+        let smooth = |p: &LwPolyline, fillet: usize, radius: f64| {
+            let n = p.vertices.len();
+            let arc = SegmentPath::of(p, fillet);
+            assert!((arc.arc.expect("a fillet arc").radius - radius).abs() < 1e-9);
+            for (one, other) in [(fillet + n - 1, fillet), (fillet, fillet + 1)] {
+                let (one, other) = (SegmentPath::of(p, one % n), SegmentPath::of(p, other % n));
+                let (a, b) = (one.direction(one.end), other.direction(other.start));
+                let cross = a[0] * b[1] - a[1] * b[0];
+                let along = a[0] * b[0] + a[1] * b[1];
+                assert!(cross.abs() < 1e-7 * along, "a kink: {a:?} {b:?}");
+            }
+        };
+        // A line up to an arc that leaves it at a right angle.
+        let bent = [(0.0, 0.0, 0.0), (0.0, 10.0, 0.4), (12.0, 10.0, 0.0), (12.0, 20.0, 0.0)];
+        for picks in [[(0.0, 4.0), (6.0, 7.6)], [(6.0, 7.6), (0.0, 4.0)]] {
+            let p = corner(&bent, false, picks, 1.0).expect("a line and an arc");
+            assert_eq!(p.vertices.len(), 5);
+            smooth(&p, 1, 1.0);
+            assert_eq!((p.vertices[0].location.x, p.vertices[0].location.y), (0.0, 0.0));
+            assert_eq!((p.vertices[3].location.x, p.vertices[3].location.y), (12.0, 10.0));
+        }
+        // Two arcs of a closed lens; the corner nearer to the picks rounds.
+        let lens = [(0.0, 0.0, 0.5), (10.0, 0.0, 0.5)];
+        let p = corner(&lens, true, [(8.5, -1.3), (8.5, 1.3)], 0.5).expect("two arcs");
+        assert_eq!(p.vertices.len(), 3);
+        smooth(&p, 1, 0.5);
+        let p = corner(&lens, true, [(1.5, -1.3), (1.5, 1.3)], 0.5).expect("the other corner");
+        smooth(&p, 0, 0.5);
+        // An existing fillet between the two segments takes the new radius.
+        let first = corner(&bent, false, [(0.0, 4.0), (6.0, 7.6)], 1.0).unwrap();
+        let points: Vec<_> = first
+            .vertices
+            .iter()
+            .map(|v| (v.location.x, v.location.y, v.bulge))
+            .collect();
+        let p = corner(&points, false, [(0.0, 4.0), (6.0, 7.6)], 0.5).expect("a new radius");
+        assert_eq!(p.vertices.len(), 5);
+        smooth(&p, 1, 0.5);
+        // A radius with no room is refused, also in place of an old fillet.
+        assert!(corner(&points, false, [(0.0, 4.0), (6.0, 7.6)], 500.0).is_none());
+        assert!(corner(&bent, false, [(0.0, 4.0), (6.0, 7.6)], 500.0).is_none());
+    }
+
     #[test]
     fn fillet_joins_two_polylines_into_one() {
         let polyline = |handle: u64, points: &[[f64; 2]]| {

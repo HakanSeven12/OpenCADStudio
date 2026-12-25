@@ -996,6 +996,52 @@ fn quick_trim_without_intersection_previews_and_erases_line() {
     assert!(command.all_entities.is_empty());
 }
 
+/// #5906: a polyline that nothing crosses loses the segment clicked in Quick
+/// mode, and is left alone in Standard mode.
+#[test]
+fn quick_trim_takes_the_clicked_segment_of_an_uncrossed_polyline() {
+    let square = |closed| {
+        let mut p = LwPolyline::new();
+        for (x, y) in [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)] {
+            p.add_point(document::types::Vector2::new(x, y));
+        }
+        p.is_closed = closed;
+        p.common.handle = Handle::new(1);
+        vec![EntityType::LwPolyline(p)]
+    };
+    let left = |all: &[EntityType], quick| {
+        let mut command = TrimCommand::new(all.to_vec());
+        command.quick = quick;
+        command.mode = TrimMode::Pick;
+        let at = glam::DVec3::new(10.0, 4.0, 0.0);
+        let marked = !command.on_hover_entity(Handle::new(1), at).is_empty();
+        let pieces: Vec<Vec<(f64, f64)>> = match command.on_entity_pick(Handle::new(1), at) {
+            CmdResult::Edit(DocumentEdit::ReplaceEntity(_, pieces)) => pieces
+                .iter()
+                .map(|piece| match piece {
+                    EntityType::LwPolyline(p) => {
+                        assert!(!p.is_closed);
+                        p.vertices.iter().map(|v| (v.location.x, v.location.y)).collect()
+                    }
+                    other => panic!("expected a polyline, found {other:?}"),
+                })
+                .collect(),
+            CmdResult::ReportError(_) => vec![],
+            _ => panic!("expected a trim"),
+        };
+        assert_eq!(marked, !pieces.is_empty(), "the preview shows what goes");
+        pieces
+    };
+    let opened: Vec<Vec<(f64, f64)>> =
+        vec![vec![(10.0, 10.0), (0.0, 10.0), (0.0, 0.0), (10.0, 0.0)]];
+    assert_eq!(left(&square(true), true), opened);
+    assert_eq!(
+        left(&square(false), true),
+        [vec![(0.0, 0.0), (10.0, 0.0)], vec![(10.0, 10.0), (0.0, 10.0)]]
+    );
+    assert!(left(&square(true), false).is_empty());
+}
+
 #[test]
 fn lightweight_polyline_hover_reuses_click_independent_cut_points() {
     let mut poly = LwPolyline::new();

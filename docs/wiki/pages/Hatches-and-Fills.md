@@ -50,7 +50,7 @@ Every hatch can also have its own colour, background colour, layer and transpare
 
 ## Editing hatches
 
-Double-click a hatch, or use <img src="images/icons/modify_hatchedit.svg" width="24" alt=""> `HATCHEDIT` (`HE`), to change its pattern, scale, angle, origin and other settings. The grips of a hatch move its boundary points and its origin. `TRIM` works on hatches as well: trimming a hatch with a line cuts away part of its area.
+Double-click a hatch, or use <img src="images/icons/modify_hatchedit.svg" width="24" alt=""> `HATCHEDIT` (`HE`), to change its pattern, scale, angle, origin and other settings. The grips of a hatch move its boundary points and its origin. A hatch that is not associative also has a grip in the middle of each straight or curved side: drag it to move the side, or hover it and pick **Convert to Arc** or **Convert to Line**. `HATCHGENERATEBOUNDARY` (also on the right-click menu) draws the boundary of a hatch as polylines. `TRIM` works on hatches as well: trimming a hatch with a line cuts away part of its area.
 
 `HATCHTOBACK` (`HB`) sends every hatch in the drawing behind the other objects.
 

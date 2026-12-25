@@ -11172,6 +11172,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "This feature line's site is graded: changing it would rebuild its gradings, which is not supported yet. The change was not made." => Some(("grading-cmd", "gr-this-feature-line-s-site-is-graded-changing-it-would-reb")),
         "The grading group's surface is not built again: it holds gradings these tools cannot work out." => Some(("grading-cmd", "gr-the-grading-group-s-surface-is-not-built-again-it-holds")),
         "The grading group's surface is not built again: its surface cannot hold all its faces." => Some(("grading-cmd", "gr-the-grading-group-s-surface-is-not-built-again-its-surface")),
+        "Infills in this drawing take the style picked." => Some(("grading-cmd", "gr-infills-in-this-drawing-take-the-style-picked")),
         "UCS FACE  Select a face to draw on:" => Some(("ui-text", "ucs-face-select-a-face-to-draw-on")),
         "UCS OBJECT  Select object to align UCS:" => Some(("ui-text", "ucs-object-select-object-to-align-ucs")),
         "Specify temporary OTRACK point:" => Some(("ui-text", "specify-temporary-otrack-point")),

@@ -311,12 +311,11 @@ fn lift_placed(
     let Some(shift) = shift else {
         return Some(Lifted { brep: solid.brep, face_records, edge_records, body_record: at });
     };
-    // Back where the document places it; the move keeps the edges and may reorder faces.
+    // Back where the document places it, every surface as it was read: recorded again by the
+    // kernel, a cylinder far out came back as a spline, and the wall of a thin tube written so
+    // lost all but a sliver when it was read once more (#4779).
     let back = crate::model::affine([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], shift);
-    let (mut brep, faces) = crate::geometry::transformed(&solid.brep, &back)?;
-    if brep.edges.len() != solid.brep.edges.len() {
-        return None;
-    }
+    let mut brep = crate::geometry::rigidly_moved(&solid.brep, &back)?;
     // Far out, a circle or ellipse label on its NURBS form is not proved again when the record
     // is opened; the edge stays its exact NURBS, as the kernel reads an unproved label.
     for edge in &mut brep.edges {
@@ -326,7 +325,6 @@ fn lift_placed(
             }
         }
     }
-    let face_records = faces.iter().map(|f| face_records.get(*f as usize).copied()).collect::<Option<_>>()?;
     Some(Lifted { brep, face_records, edge_records, body_record: at })
 }
 

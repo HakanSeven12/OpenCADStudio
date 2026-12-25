@@ -81,7 +81,12 @@ fn a_waiting_solid_is_not_meshed_by_a_rebuild_and_its_job_mesh_goes_in() {
     assert_eq!(jobs.len(), 1);
     let settings = scene.mesh_build_settings();
     let built = jobs.iter().map(|job| build_deferred_mesh(job, settings)).collect();
+    let (drawing, drawn) = (scene.drawing_epoch(), scene.epochs.geometry_epoch);
     assert_eq!(scene.install_deferred_meshes(built), 1);
+    assert_ne!(scene.epochs.geometry_epoch, drawn, "it is drawn again");
+    assert_eq!(scene.drawing_epoch(), drawing, "it is the same drawing");
+    scene.bump_geometry();
+    assert_ne!(scene.drawing_epoch(), drawing, "an edit is another drawing");
     assert!(meshed(&scene, waiting));
     assert!(!scene.has_pending_meshes());
 }

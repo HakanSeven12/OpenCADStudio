@@ -185,9 +185,11 @@ mod project;
 pub mod reference_only;
 mod scene_markers;
 mod selection;
+mod viewport_areas;
 mod viewport_color;
 pub use selection::TableCellSelection;
 pub use selection::SELECT_SIMILAR_DEFAULT;
+pub use viewport_areas::ViewportArea;
 #[cfg(test)]
 mod base_walk_tests;
 #[cfg(test)]
@@ -226,6 +228,8 @@ mod layout_saved_without_sheet_tests;
 mod paper_sheet_depth_tests;
 #[cfg(test)]
 mod hatch_elevation_depth_tests;
+#[cfg(test)]
+mod viewport_areas_tests;
 #[cfg(test)]
 mod viewport_depth_tests;
 pub mod viewport_dimension_pick;
@@ -2816,9 +2820,27 @@ impl Scene {
             // The boxes moved from the vertices to the meshes: extents and
             // picking read them again.
             *self.caches.entity_index_cache.borrow_mut() = None;
-            self.bump_geometry();
+            self.show_arrived(Self::bump_geometry);
         }
         installed
+    }
+
+    /// Redraws with what came in from the background (meshes, the points of a
+    /// cloud): `redraw` raises the geometry epoch, the drawing is the same.
+    pub fn show_arrived(&mut self, redraw: impl FnOnce(&mut Self)) {
+        let drawing = self.drawing_epoch();
+        redraw(self);
+        self.epochs.shown_of = Some((self.epochs.geometry_epoch, drawing));
+    }
+
+    /// The geometry epoch of the last change to the drawing itself, past what
+    /// only came in since ([`Scene::show_arrived`]). A save compares this to
+    /// tell whether it wrote what stands.
+    pub fn drawing_epoch(&self) -> u64 {
+        match self.epochs.shown_of {
+            Some((shown, drawing)) if shown == self.epochs.geometry_epoch => drawing,
+            _ => self.epochs.geometry_epoch,
+        }
     }
 }
 
@@ -4313,6 +4335,8 @@ pub struct Tessellation {
     /// Set while a plot reads a viewport's set: its complex linetypes are
     /// walked at the current scale, with no pixel to leave a pattern under.
     complex_lt_plot: std::cell::Cell<bool>,
+    /// Set while a plot's lines and texts are gathered ([`Scene::plotting`]).
+    plotting: std::cell::Cell<bool>,
     /// Annotation, background and viewport signature.
     resident_tess_guard: std::cell::Cell<u64>,
     /// The draw-depth generation both memos were filled under: see
@@ -4414,6 +4438,7 @@ impl Tessellation {
             base_fade_handles: RefCell::new(Default::default()),
             viewport_complex_lt_baked: RefCell::new(HashMap::default()),
             complex_lt_plot: std::cell::Cell::new(false),
+            plotting: std::cell::Cell::new(false),
             resident_tess_guard: std::cell::Cell::new(0),
             memo_depth_generation: std::cell::Cell::new(0),
             resident_tess_guard_parts: std::cell::Cell::new(None),
@@ -4445,6 +4470,9 @@ pub struct Epochs {
     /// preview wires, layer visibility, layout). The GPU pipeline uses this to
     /// skip re-uploading unchanged geometry buffers every frame.
     pub geometry_epoch: u64,
+    /// The geometry epoch [`Scene::show_arrived`] raised, and the epoch of
+    /// the drawing it shows.
+    shown_of: Option<(u64, u64)>,
     /// Geometry epoch represented by the model bounds cached on the live
     /// camera. Projection and orientation changes refresh those bounds through
     /// the same filtered fit path when this falls behind `geometry_epoch`.
@@ -4496,6 +4524,7 @@ impl Epochs {
         Self {
             camera_generation: 0,
             geometry_epoch: GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed),
+            shown_of: None,
             projection_bounds_epoch: std::cell::Cell::new(0),
             block_epoch: GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed),
             render_id: GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed),
@@ -4597,6 +4626,8 @@ pub struct DisplaySettings {
     pub selection_anno_display: i16,
     /// ANNOMONITOR: 1 marks dimensions whose association no longer resolves.
     pub anno_monitor: i16,
+    /// VPAREAS: the Model view outlines the area of each layout viewport.
+    pub viewport_areas: bool,
     /// PICKLOCKED: objects on a locked layer can be selected (they are never
     /// editable). Off takes them out of every selection; they stay visible
     /// and snappable.
@@ -4634,6 +4665,7 @@ impl DisplaySettings {
             annotation_scale: 1.0,
             selection_anno_display: 1,
             anno_monitor: -2,
+            viewport_areas: false,
             pick_locked: true,
             display_options: cache::block_cache::profile_display_options(),
             edge_smooth: crate::entities::mesh::DEFAULT_EDGE_SMOOTH,
@@ -5205,6 +5237,10 @@ pub struct RenderCaches {
     /// edit (not only an add) updates them from the change journal.
     layout_type_names_cache: RefCell<Option<selection::LayoutTypeNames>>,
     layout_names_cache: RefCell<Option<(u64, std::sync::Arc<Vec<String>>)>>,
+    /// VPAREAS: the area of each layout viewport, by geometry and layout epoch.
+    viewport_areas_cache: RefCell<Option<viewport_areas::AreasCache>>,
+    /// VPAREAS: the areas as overlay wires, with the same key.
+    viewport_area_wires_cache: RefCell<Option<viewport_areas::AreaWiresCache>>,
     scale_picker_cache: RefCell<
         Option<(
             u64,
@@ -5406,6 +5442,8 @@ impl RenderCaches {
             unindexable_cache: RefCell::new(None),
             layout_type_names_cache: RefCell::new(None),
             layout_names_cache: RefCell::new(None),
+            viewport_areas_cache: RefCell::new(None),
+            viewport_area_wires_cache: RefCell::new(None),
             scale_picker_cache: RefCell::new(None),
             ucs_names_cache: RefCell::new(None),
             dependency_index_cache: RefCell::new(None),
@@ -6080,7 +6118,7 @@ impl Scene {
                     viewport,
                     &depths,
                     &solid_snaps,
-                    self.display_settings.display_options,
+                    self.display_options(),
                 );
                 if self.constraint_shading_active() {
                     built.disable_prototypes();
@@ -6134,7 +6172,7 @@ impl Scene {
                 viewport,
                 &self.draw_depth_map(),
                 &self.block_solid_snaps(),
-                self.display_settings.display_options,
+                self.display_options(),
             );
             built.scale_handle = annotation_scale_handle;
             if started.is_some() {
@@ -6164,7 +6202,7 @@ impl Scene {
             viewport,
             &self.draw_depth_map(),
             &solid_snaps,
-            self.display_settings.display_options,
+            self.display_options(),
         );
         if self.constraint_shading_active() {
             built.disable_prototypes();
@@ -8338,7 +8376,9 @@ impl Scene {
     /// printable-area guide) — camera-independent, epoch-keyed, so paper
     /// pan/zoom never re-tessellates the sheet.
     fn paper_sheet_wires_arc(&self) -> WireSet {
-        {
+        // The cache is the screen's: a plot has colours of its own.
+        let plotting = self.tessellation.plotting.get();
+        if !plotting {
             let cache = self.caches.paper_sheet_cache.borrow();
             if let Some((epoch, gen, arc)) = cache.get(&self.session.current_layout) {
                 if *epoch == self.epochs.geometry_epoch {
@@ -8367,6 +8407,9 @@ impl Scene {
         let arc = WireSet::new(Arc::new(wires), base.points);
         let gen = WIRE_CONTENT_GEN.fetch_add(1, Ordering::Relaxed);
         self.tessellation.last_model_wire_gen.set(gen);
+        if plotting {
+            return arc;
+        }
         let mut cache = self.caches.paper_sheet_cache.borrow_mut();
         cache.retain(|_, (epoch, _, _)| *epoch == self.epochs.geometry_epoch);
         cache.insert(
@@ -8510,6 +8553,7 @@ impl Scene {
         skip: &[Handle],
     ) -> (Vec<WireModel>, Vec<WireModel>) {
         let _constraint_display = self.suppress_constraint_shading();
+        let _plotting = self.plotting();
         let apply_mode = |wires: &mut Vec<WireModel>, mode| {
             let flags = view::render::render_mode_flags(mode);
             for wire in wires.iter_mut().filter(|wire| wire.fill_is_3d) {
@@ -15710,7 +15754,7 @@ impl Scene {
         // The reference-only designation set drives the wire stamp; captured
         // as a shared ref like `doc`/`sel` so the rayon workers can read it.
         let marks = self.session.visibility.marks();
-        let fades = self.display_settings.display_options;
+        let fades = self.display_options();
         let bg = self.current_bg();
         let anno = self.effective_anno(anno_scale_override);
         // Content shown inside a paper-space viewport carries a scale override
@@ -17895,7 +17939,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             None,
             viewport_lt.as_ref(),
             self.session.visibility.marks(),
-            self.display_settings.display_options,
+            self.display_options(),
         );
         // Same solid-corner snaps as the resident paths, so one-off consumers
         // (overlay changed-wires, edit previews) agree with hit-test/snap.
@@ -17928,7 +17972,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         let active_viewport = self.session.active_viewport;
         let marks = self.session.visibility.marks();
         let viewport_lt = paper.then_some(1.0).map(viewport_walk::ViewportLt::plain);
-        let display_options = self.display_settings.display_options;
+        let display_options = self.display_options();
         let mut tessellated: Vec<Vec<WireModel>> = entities
             .par_iter()
             .map(|e| {

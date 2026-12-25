@@ -44,6 +44,7 @@ mod layout;
 mod locate;
 mod minimize;
 mod panel_frame;
+mod preview;
 pub mod qat;
 mod ribbon_menu;
 mod search;
@@ -944,6 +945,11 @@ impl Ribbon {
         self.wheel = wheel::WheelState::default();
     }
 
+    /// Play a command's preview in its tooltip, or show the text only.
+    pub fn set_animated_tips(&mut self, on: bool) {
+        self.layout.animated_tips = on;
+    }
+
     /// Whether module `index` (with id `id`) has a tab on the tab row.
     fn tab_shows(&self, index: usize, id: &str) -> bool {
         !self.contextual_off(id) && !self.tab_hidden(index)
@@ -1732,6 +1738,7 @@ impl Ribbon {
         show_block_palette: bool,
         visibility: Option<crate::ui::window::block_visibility::RibbonContext>,
     ) -> Element<'a, Message> {
+        preview::set_enabled(self.layout.animated_tips);
         // ── Quick Access Toolbar, one flow ───────────────────────────────
         // Below the ribbon it has a row of its own, except while the ribbon
         // is closed, when it comes back to the top row. Before the tabs it
@@ -3166,6 +3173,19 @@ fn dropdown_list<'a>(
         })
         .width(Fill)
         .padding(DD_PAD);
+        // An item says its name itself; one with a preview shows it beside
+        // the list, under its full tooltip.
+        let item: Element<Message> = if preview::plays(cmd) {
+            preview::tooltip(
+                item,
+                widgets::tool_tip_text(&translated, cmd),
+                cmd,
+                crate::ui::kit::TipPosition::Right,
+                metrics::TIP_GAP,
+            )
+        } else {
+            item.into()
+        };
         let anchored = keytips::anchor_with(|| keytips::item_anchor(dd_id, cmd), item);
         if let Some(msg) = msg {
             if is_current && initial_selected.is_none() {
@@ -3520,6 +3540,7 @@ pub enum RibbonMsg {
     CenteredChanged(bool),
     /// Options: the mouse wheel over the ribbon steps through its tabs.
     WheelTabsChanged(bool),
+    AnimatedTipsChanged(bool),
     /// Select a ribbon module tab by index.
     SelectTab(usize),
     /// The mouse wheel turned over the ribbon: step through its tabs.

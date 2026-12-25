@@ -23,6 +23,7 @@ pub mod fs_access;
 pub mod geopdf;
 pub mod georef;
 pub mod gltf;
+pub mod held_files;
 pub mod iges_import;
 pub mod iges_surfaces;
 pub mod line_read;

@@ -18,46 +18,11 @@ pub fn refused_servers(doc: &Document) -> Vec<String> {
     let mut push = |dependency: Dependency| look(&dependency.reference);
     named_files(doc, "", &mut push);
     named_plot_styles(doc, "", &mut push);
-    // ETRANSMIT does not package these, but the app opens them.
+    // ETRANSMIT does not package a linked table, but the app opens it.
     for object in doc.objects.values() {
-        match object {
-            ObjectType::Material(material) => {
-                for map in [
-                    &material.diffuse_map,
-                    &material.specular_map,
-                    &material.reflection_map,
-                    &material.opacity_map,
-                    &material.bump_map,
-                    &material.refraction_map,
-                ] {
-                    look(&map.file_name);
-                }
-            }
-            ObjectType::ClassObject(object) => match &object.data {
-                ClassObjectData::DataLink(link) => look(&link.connection_string),
-                ClassObjectData::ImageBackground(background) => look(&background.filename),
-                ClassObjectData::IblBackground(background) => look(&background.name),
-                ClassObjectData::RenderEnvironment(environment) => {
-                    look(&environment.environment_image_filename)
-                }
-                ClassObjectData::RenderSettings(settings) => {
-                    look(&settings.environment_image_filename)
-                }
-                ClassObjectData::MentalRayRenderSettings(settings) => {
-                    look(&settings.base.environment_image_filename)
-                }
-                ClassObjectData::RapidRtRenderSettings(settings) => {
-                    look(&settings.base.environment_image_filename)
-                }
-                _ => {}
-            },
-            _ => {}
-        }
-    }
-    for entity in doc.entities() {
-        if let EntityType::Light(light) = entity {
-            if let Some(photo) = &light.photometric_data {
-                look(&photo.web_file);
+        if let ObjectType::ClassObject(object) = object {
+            if let ClassObjectData::DataLink(link) = &object.data {
+                look(&link.connection_string);
             }
         }
     }

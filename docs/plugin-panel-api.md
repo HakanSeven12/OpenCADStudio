@@ -83,6 +83,11 @@ its automatic sizing. Declare API v84 or later when sending `Sized`.
 - `on_notification` carries **no host reference**: plugins TRACK control
   state there; any host write-back (`update_panel`, entities) happens from
   `on_load` or `dispatch`.
+- The panel itself reports with an empty `control_id` (API v98): `shown` when
+  it comes on screen and `hidden` when it leaves it (closed, behind another
+  pallet, on a folded edge, no drawing in front). Only the plugin that owns
+  the panel hears it, once per change, and only when it declares v98 or
+  later. Use it to fetch or compute nothing for a panel nobody sees.
 - `update_panel(panel_id, values: HashMap<String, DialogValue>)` rewrites
   control drafts in an open panel (or modal dialog state). Engine-side it is
   an idempotent UI draft write — records and geometry never change

@@ -3850,7 +3850,14 @@ mod copy_entities_subhandle_tests {
                 .chain(m.faces.iter().map(|f| f.common.handle))
                 .chain(m.seqend_handle)
                 .collect(),
-            EntityType::PolygonMesh(m) => m.vertices.iter().map(|v| v.common.handle).collect(),
+            EntityType::PolygonMesh(m) => m
+                .vertices
+                .iter()
+                .map(|v| v.common.handle)
+                .chain(m.seqend_handle)
+                .collect(),
+            EntityType::Polyline2D(p) => p.vertices.iter().map(|v| v.handle).chain(p.seqend_handle).collect(),
+            EntityType::Polyline3D(p) => p.vertices.iter().map(|v| v.handle).chain(p.seqend_handle).collect(),
             _ => Vec::new(),
         }
     }
@@ -3872,6 +3879,19 @@ mod copy_entities_subhandle_tests {
             v.common.handle = doc.allocate_handle();
             grid.vertices.push(v);
         }
+        grid.seqend_handle = Some(doc.allocate_handle());
+        let mut flat = document::entities::Polyline2D::new();
+        let mut spatial = document::entities::Polyline3D::new();
+        for x in [60.0, 70.0] {
+            let mut v = document::entities::Vertex2D::new(Vector3::new(x, 0.0, 0.0));
+            v.handle = doc.allocate_handle();
+            flat.vertices.push(v);
+            let mut v = document::entities::Vertex3DPolyline::new(Vector3::new(x, 0.0, x));
+            v.handle = doc.allocate_handle();
+            spatial.vertices.push(v);
+        }
+        flat.seqend_handle = Some(doc.allocate_handle());
+        spatial.seqend_handle = Some(doc.allocate_handle());
         let mut ins = Insert::new("B", Vector3::new(0.0, 0.0, 0.0));
         let mut att = AttributeEntity::new("TAG1".into(), "val".into());
         att.common.handle = doc.allocate_handle();
@@ -3881,6 +3901,8 @@ mod copy_entities_subhandle_tests {
         let sources: Vec<document::Handle> = [
             EntityType::PolyfaceMesh(mesh),
             EntityType::PolygonMesh(grid),
+            EntityType::Polyline2D(flat),
+            EntityType::Polyline3D(spatial),
             EntityType::Insert(ins),
         ]
         .into_iter()

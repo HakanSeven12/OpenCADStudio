@@ -6282,6 +6282,40 @@ mod ocs {
             });
         }
 
+        /// An image whose class adds data of its own keeps it when a script
+        /// moves the image, though the script does not see it.
+        #[test]
+        fn a_moved_image_keeps_the_data_of_its_class() {
+            with_vm(|vm| {
+                let stored = document::entities::ImageStoredClass {
+                    dxf_name: "EMBEDDED".to_owned(),
+                    cpp_class_name: "DbEmbedded".to_owned(),
+                    type_code: 512,
+                    reference_forms: [None, None],
+                    tail: vec![true, false, true],
+                };
+                let mut image = document::entities::RasterImage::new(
+                    "scan.tif",
+                    Vector3::new(0.0, 0.0, 0.0),
+                    8.0,
+                    8.0,
+                );
+                image.stored_class = Some(Box::new(stored.clone()));
+                let existing = document::EntityType::RasterImage(image);
+
+                let update_dict = vm.ctx.new_dict();
+                set_vector3(vm, &update_dict, "insertion_point", 20.0, 5.0, 0.0);
+                let updated = apply_dict_to_entity(&existing, &update_dict, vm)
+                    .expect("apply_dict_to_entity");
+
+                let document::EntityType::RasterImage(moved) = &updated else {
+                    panic!("expected RasterImage, got {updated:?}");
+                };
+                assert_eq!(moved.insertion_point, Vector3::new(20.0, 5.0, 0.0));
+                assert_eq!(moved.stored_class.as_deref(), Some(&stored));
+            });
+        }
+
         #[test]
         fn update_preserves_fields_the_dict_does_not_mention() {
             with_vm(|vm| {

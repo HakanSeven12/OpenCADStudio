@@ -527,6 +527,8 @@ pub struct UserSettings {
     pub selection_anno_display: i16,
     /// ANNOMONITOR: the annotation monitor (-2 to 2).
     pub anno_monitor: i16,
+    /// VPAREAS: the Model tab outlines the area of each layout viewport.
+    pub viewport_areas: bool,
     /// LOGFILEMODE: the command line is also written to a log file.
     pub log_file_mode: bool,
     /// LOGFILEPATH: the folder log files go to; empty for the default.
@@ -1206,6 +1208,7 @@ impl Default for UserSettings {
             group_display_mode: 2,
             selection_anno_display: 1,
             anno_monitor: -2,
+            viewport_areas: false,
             log_file_mode: false,
             log_file_path: String::new(),
             save_file_path: String::new(),

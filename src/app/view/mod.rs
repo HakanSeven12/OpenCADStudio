@@ -5819,6 +5819,7 @@ impl OpenCADStudio {
             drawings: self.open_drawings(),
             aliases: &self.command_line.command_aliases,
             is_start: self.tabs[self.active_tab].is_start,
+            state: self.menu_state(),
         }
     }
 }

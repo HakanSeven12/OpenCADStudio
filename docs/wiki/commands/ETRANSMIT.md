@@ -8,7 +8,7 @@ web: The ZIP file is downloaded by the browser.
 1. Save the drawing. The web app serializes the current drawing automatically.
 2. Choose the package layout in **Options → Open and Save**:
    - **Preserve source folders** retains source-relative paths inside the root drawing's folder where possible.
-   - **Structured by file type** (the default) groups dependencies into `xref/`, `Fonts/`, `Images/`, `Underlays/`, `PointClouds/`, `PlotStyles/`, and `Linetypes/`.
+   - **Structured by file type** (the default) groups dependencies into `xref/`, `Fonts/`, `Images/`, `Underlays/`, `PointClouds/`, `Materials/`, `PlotStyles/`, and `Linetypes/`.
    - **Flat (all files at root)** places every file at the package root.
 3. Run `ETRANSMIT` (or its alias `ZIP`). The option is shared with `ARCHIVE`.
 
@@ -18,6 +18,7 @@ The package contains:
 
 - The drawing and its recursively resolved external references.
 - Raster images, PDF/DWF/DGN underlays, and point-cloud source files.
+- The pictures of materials and backgrounds, and the light distribution files of lamps.
 - Referenced TrueType/OpenType fonts, SHX fonts, big fonts, and SHX shape files, including inline MTEXT font overrides. Structured packages place all of these flat in the shared root `Fonts/` folder.
 - Custom CTB/STB plot style tables named by layouts or active for plotting.
 - A custom external `.lin`/`.dnl` file retained by `CENTERLTYPEFILE`, when present. Embedded linetype definitions are already stored in the drawing and are not exported as invented `.lin` files.

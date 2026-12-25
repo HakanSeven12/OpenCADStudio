@@ -6,7 +6,7 @@ web: The files are collected into a ZIP file that is downloaded instead of a fol
 
 ## Usage
 1. Save the drawing.
-2. Choose **Preserve source folders**, **Structured by file type** (the default), or **Flat (all files at root)** in **Options → Open and Save**. Structured uses `xref/`, `Fonts/`, `Images/`, `Underlays/`, `PointClouds/`, `PlotStyles/`, and `Linetypes/`.
+2. Choose **Preserve source folders**, **Structured by file type** (the default), or **Flat (all files at root)** in **Options → Open and Save**. Structured uses `xref/`, `Fonts/`, `Images/`, `Underlays/`, `PointClouds/`, `Materials/`, `PlotStyles/`, and `Linetypes/`.
 3. Run `ARCHIVE`.
 
 On desktop the command creates `<drawing name>_archive` next to the drawing. The web app downloads `<drawing name>_transmit.zip` instead. [`ETRANSMIT`](ETRANSMIT-Command) uses ZIP output on both platforms and the same layout option.

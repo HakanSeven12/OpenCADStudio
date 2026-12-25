@@ -290,6 +290,26 @@ pub fn publish_panel_submit(
     });
 }
 
+/// Tell `owner`, when it declares API v98, that its panel came on screen or
+/// left it.
+pub fn publish_panel_on_screen(owner: &str, panel_id: String, is_on_screen: bool) {
+    let notification = HostNotification::PanelAction {
+        panel_id,
+        control_id: String::new(),
+        action: if is_on_screen { "shown" } else { "hidden" }.to_string(),
+        value: None,
+    };
+    #[cfg(test)]
+    record_test_dispatch(&notification);
+    crate::plugin::external::with_manager(|mgr| {
+        if let Some((process, api_version, true)) = mgr.grip_endpoint(owner) {
+            if api_version >= 98 {
+                let _ = process.notify_plugin(None, notification);
+            }
+        }
+    });
+}
+
 /// Deliver a panel or dialog control interaction to a specific owning plugin
 /// (when `plugin_id` is `Some`), or broadcast it to all plugins when `None`.
 pub fn publish_panel_action_to_plugin(

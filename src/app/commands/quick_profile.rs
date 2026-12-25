@@ -18,17 +18,29 @@ const COLOR: [f32; 4] = [1.0, 0.85, 0.0, 1.0];
 impl OpenCADStudio {
     /// Takes the section along what the command picked in tab `i`.
     pub(in crate::app) fn quick_profile_picked(&mut self, i: usize, rest: &str) {
+        let picked = parse_picked(rest);
         let doc = &self.tabs[i].scene.session.document;
-        let (path, skip) = match parse_picked(rest) {
+        let (path, skip) = match picked {
             Some(Picked::Points(a, b)) => (Some(vec![a, b]), None),
             Some(Picked::Object(h)) => (doc.get_entity(h).and_then(|e| object_path(doc, e)), Some(h)),
-            None => (None, None),
+            Some(Picked::Across(..)) | None => (None, None),
         };
-        let Some(path) = path else {
-            self.command_line.push_error(&crate::tr!("quick-profile", "no-path"));
-            return;
+        let section = match (picked, path) {
+            // Across an alignment: square to it, at the step nearest the pick.
+            (Some(Picked::Across(h, at)), _) => match self.quick_profile_across(i, h, at) {
+                Ok(section) => section,
+                Err(e) => {
+                    self.command_line.push_error(&e);
+                    return;
+                }
+            },
+            (_, Some(path)) => section(doc, &path, skip),
+            (_, None) => {
+                self.command_line.push_error(&crate::tr!("quick-profile", "no-path"));
+                return;
+            }
         };
-        let section = section(doc, &path, skip);
+        let doc = &self.tabs[i].scene.session.document;
         if section.surfaces.is_empty() {
             self.command_line.push_info(&crate::tr!("quick-profile", "no-surfaces"));
         }
@@ -46,7 +58,7 @@ impl OpenCADStudio {
 
     /// Draws the line of the profile in front in tab `i`, and the cursor's
     /// marker, over the plan; clears them when the tab has no profile.
-    fn quick_profile_preview(&mut self, i: usize) {
+    pub(in crate::app) fn quick_profile_preview(&mut self, i: usize) {
         // A command owns the preview while it runs.
         if self.tabs[i].active_cmd.is_some() {
             return;
@@ -75,6 +87,8 @@ impl OpenCADStudio {
         for p in &mut self.palettes.quick_profile.profiles {
             p.cursor = None;
         }
+        // The IFC files read for it go; a cut done stays with its profile.
+        crate::modules::civil::quick_profile_bodies::release();
         if !shown {
             return;
         }
@@ -104,11 +118,24 @@ impl OpenCADStudio {
             QuickProfileMsg::Print(kind) => return self.quick_profile_print(kind),
             _ => {}
         }
+        // Across an alignment: a step, or the same chainage at a new width.
+        if matches!(m, QuickProfileMsg::Step(_) | QuickProfileMsg::StationGo | QuickProfileMsg::LeftWidth(_) | QuickProfileMsg::RightWidth(_)) {
+            self.palettes.quick_profile.update(tab, m.clone());
+            return self.quick_profile_step(i, &m);
+        }
         let plan = matches!(m, QuickProfileMsg::Cursor(_) | QuickProfileMsg::Select(_) | QuickProfileMsg::Close(_));
         let cut = matches!(m, QuickProfileMsg::Clouds | QuickProfileMsg::Thickness(_));
+        let bodies = m == QuickProfileMsg::Bodies;
+        let release = matches!(m, QuickProfileMsg::Bodies | QuickProfileMsg::Close(_));
         self.palettes.quick_profile.update(tab, m);
+        if release {
+            self.quick_profile_bodies_release();
+        }
         if cut {
             return self.quick_profile_cut(i);
+        }
+        if bodies {
+            return self.quick_profile_bodies(i);
         }
         if plan {
             self.quick_profile_preview(i);
@@ -138,11 +165,12 @@ impl OpenCADStudio {
         })
     }
 
-    /// The cut of the profile in front in tab `i` when its clouds are ticked
-    /// and none has started: a section just opened.
+    /// The cuts of the profile in front in tab `i` when its clouds or its
+    /// IFC objects are ticked and none has started: a section just opened.
     pub(in crate::app) fn quick_profile_cut_pending(&mut self, i: usize) -> Task<Message> {
         let waiting = self.palettes.quick_profile.profile(self.tabs[i].id).is_some_and(|p| p.clouds.on && matches!(p.clouds.state, CloudState::Idle));
-        if waiting { self.quick_profile_cut(i) } else { Task::none() }
+        let clouds = if waiting { self.quick_profile_cut(i) } else { Task::none() };
+        Task::batch([clouds, self.quick_profile_bodies_pending(i)])
     }
 
     /// The page of the profile in front, as a PDF or a JPG.

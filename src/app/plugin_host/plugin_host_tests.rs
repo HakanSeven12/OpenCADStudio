@@ -899,7 +899,10 @@ fn run_mesh_lifecycle(case: &MeshCase) {
     let last_output =
         |host: &HostSession<'_>| host.app.command_line.history.last().unwrap().text.clone();
     let run_script = |host: &mut HostSession<'_>, tag: &str, body: &str| {
-        let path = std::env::temp_dir().join(format!("ocs_mesh_{tag}_{}.py", std::process::id()));
+        // A file of this test's own: several of them run in one process.
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!("ocs_mesh_{tag}_{}_{n}.py", std::process::id()));
         std::fs::write(&path, format!("def P(x, y, z): return {{'x': x, 'y': y, 'z': z}}\ndoc = ocs.active_document\n{body}")).unwrap();
         dispatch(host, &format!("PY_RUN {}", path.display()));
         let _ = std::fs::remove_file(&path);

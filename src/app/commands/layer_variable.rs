@@ -55,6 +55,16 @@ impl OpenCADStudio {
         }
     }
 
+    /// The layer the next hatch goes on: HATCHLAYER, else HPLAYER, else the
+    /// current layer. It may not exist yet.
+    pub(crate) fn hatch_layer(&self, i: usize) -> String {
+        ["HATCHLAYER", "HPLAYER"]
+            .iter()
+            .filter_map(|name| self.layer_variable(i, name))
+            .find(|layer| crate::scene::valid_block_name(layer))
+            .unwrap_or_else(|| self.tabs[i].active_layer.clone())
+    }
+
     /// `HATCHLAYER [value]` and the other names of `NAMES`, and their
     /// `SETVAR` forms.
     pub(super) fn dispatch_layer_variable(&mut self, cmd: &str, i: usize) -> Option<Task<Message>> {

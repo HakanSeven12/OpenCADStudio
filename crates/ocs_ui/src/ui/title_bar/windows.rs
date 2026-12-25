@@ -13,8 +13,11 @@
 //! whole monitor counts as full screen for Windows, which then switches how it
 //! shows the window as it redraws (seen as flicker) and keeps an auto-hidden
 //! taskbar from coming up.
+//!
+//! The main window's procedure also tells the press that brought the
+//! application to the front from the others ([`crate::input::activation`]).
 
-
+use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
@@ -22,6 +25,7 @@ use windows_sys::Win32::Graphics::Gdi::{
     GetMonitorInfoW, InvalidateRect, MonitorFromWindow, ScreenToClient, MONITORINFO,
     MONITOR_DEFAULTTONEAREST,
 };
+use windows_sys::Win32::System::Threading::GetCurrentProcessId;
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     TrackMouseEvent, TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT,
@@ -36,6 +40,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     HTMAXBUTTON, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT, SC_MAXIMIZE, SC_RESTORE, WM_NCDESTROY,
     WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE,
     WM_SYSCOMMAND, MINMAXINFO, WINDOWPOS, WM_GETMINMAXINFO, WM_WINDOWPOSCHANGING,
+    GetForegroundWindow, GetWindowThreadProcessId, WM_LBUTTONDOWN, WM_MOUSEACTIVATE,
 };
 
 use super::geometry::{self, Edge, Rect};
@@ -50,6 +55,11 @@ static INSTALLED: AtomicBool = AtomicBool::new(false);
 /// The app's UI scale (`f32` bits), on top of the monitor's DPI.
 static UI_SCALE: AtomicU32 = AtomicU32::new(0x3f80_0000);
 
+thread_local! {
+    /// The left press on its way to the main window activates the application.
+    static ACTIVATING: Cell<bool> = const { Cell::new(false) };
+}
+
 const SUBCLASS_ID: usize = 0x0C5_717;
 const SIZE_GUARD_ID: usize = 0x0C5_718;
 
@@ -60,8 +70,18 @@ fn max_window_side() -> i32 {
     i32::try_from(side).unwrap_or(i32::MAX)
 }
 
-/// Keep the main window `hwnd` within [`max_window_side`] whoever sizes it;
-/// whether that worked.
+/// Whether a window of this process is in front: a palette of its own counts.
+fn application_in_front() -> bool {
+    let mut process = 0;
+    // SAFETY: plain queries; without a window in front `process` stays 0.
+    unsafe {
+        GetWindowThreadProcessId(GetForegroundWindow(), &mut process);
+        process == GetCurrentProcessId()
+    }
+}
+
+/// Keep the main window `hwnd` within [`max_window_side`] whoever sizes it,
+/// and record which left presses activate the application; whether that worked.
 pub fn guard_size(hwnd: isize) -> bool {
     // SAFETY: `hwnd` is the live main window on the UI thread that owns it.
     unsafe { SetWindowSubclass(hwnd as HWND, Some(size_guard), SIZE_GUARD_ID, 0) != 0 }
@@ -94,6 +114,12 @@ unsafe extern "system" fn size_guard(
             info.ptMaxTrackSize.y = info.ptMaxTrackSize.y.min(side);
             return result;
         }
+        // Sent before the click activates the window, so the window in front
+        // is still the one before it. The press itself follows.
+        WM_MOUSEACTIVATE => ACTIVATING.set(
+            ((lparam >> 16) & 0xFFFF) as u32 == WM_LBUTTONDOWN && !application_in_front(),
+        ),
+        WM_LBUTTONDOWN => crate::input::activation::record_press(ACTIVATING.take()),
         // SAFETY: removes this procedure from the window being destroyed.
         WM_NCDESTROY => unsafe {
             RemoveWindowSubclass(hwnd, Some(size_guard), SIZE_GUARD_ID);

@@ -3,7 +3,7 @@
 //! An object carries the mark in its own extended data, so it survives a copy,
 //! a block, a reference and the file.
 
-use document::entities::Insert;
+use document::entities::{EntityCommon, Insert};
 use document::xdata::XDataValue;
 use document::EntityType;
 
@@ -14,8 +14,11 @@ pub const BACKDROP_APP: &str = "OCS_BACKDROP";
 /// Whether `entity` is ground the drawing lies on: seen straight from above it
 /// hides nothing of the drawing, whatever its height (draw_order.wgsl).
 pub(in crate::scene) fn is_backdrop(entity: &EntityType) -> bool {
-    entity
-        .common()
+    is_marked(entity.common())
+}
+
+fn is_marked(common: &EntityCommon) -> bool {
+    common
         .extended_data
         .get_record(BACKDROP_APP)
         .is_some_and(|record| matches!(record.values.first(), Some(XDataValue::Integer16(1))))
@@ -25,5 +28,5 @@ pub(in crate::scene) fn is_backdrop(entity: &EntityType) -> bool {
 /// that is.
 pub(in crate::scene) fn is_backdrop_in(entity: &EntityType, path: &[Insert]) -> bool {
     is_backdrop(entity)
-        || path.iter().any(|insert| is_backdrop(&EntityType::Insert(insert.clone())))
+        || path.iter().any(|insert| is_marked(&insert.common))
 }

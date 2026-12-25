@@ -4,7 +4,9 @@
 //! application also reaches its widgets as an ordinary press. In the drawing
 //! that press started a selection box or answered a point prompt. winit does
 //! not say which press it was, so a local AppKit monitor classifies each left
-//! press before winit dispatches it.
+//! press before winit dispatches it. Windows passes the activating click on
+//! as well; there the main window's procedure classifies it
+//! (`title_bar::windows`).
 //!
 //! Focus events cannot tell: they reach the application after the press
 //! message, and a click that goes from a palette's own window to the drawing
@@ -27,7 +29,7 @@ pub fn press_activates(active: bool, pressed_at: f64, activated_at: f64) -> bool
 }
 
 /// Whether the latest left press only brought the application to the front.
-/// Always false off macOS.
+/// Always false off macOS and Windows.
 pub fn last_press_activated() -> bool {
     LAST_PRESS_ACTIVATED.get()
 }
@@ -38,7 +40,8 @@ pub fn record_press(activated: bool) {
 }
 
 /// Starts to watch left presses. Call it on the main thread; later calls do
-/// nothing. Does nothing off macOS.
+/// nothing. Does nothing off macOS (on Windows the main window's procedure
+/// watches them).
 pub fn watch_presses() {
     #[cfg(target_os = "macos")]
     appkit::install();

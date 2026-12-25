@@ -1,3 +1,4 @@
+use super::open_space::{OpenSpace, Reach};
 use super::*;
 
 use ocs_geom::geom2d::{
@@ -2246,6 +2247,11 @@ pub fn boundary_faces(
 /// as an island: the result matches `boundary_faces` over every source for
 /// this pick, without building the arrangement of the whole drawing (#1869).
 ///
+/// A pick in open space would double the box up to the whole drawing, which
+/// can take many seconds, to find nothing. [`OpenSpace`] skips the boxes with
+/// a free way out, and the result has no faces when that way leaves the
+/// drawing.
+///
 /// Gaps up to `gap` between loose ends count as closed (`gap_bridges`).
 pub fn boundary_faces_around(
     sources: &rustc_hash::FxHashMap<Handle, BoundarySource>,
@@ -2279,6 +2285,7 @@ pub fn boundary_faces_around(
         .fold(f64::INFINITY, f64::min);
     let extent = (all_max[0] - all_min[0]).max(all_max[1] - all_min[1]);
     let mut half = (nearest * 2.0).max(extent / 1024.0).max(tolerance * 4.0);
+    let mut open = OpenSpace::new(point, (all_min, all_max), tolerance);
     loop {
         let (min, max) = (
             [point[0] - half, point[1] - half],
@@ -2295,6 +2302,14 @@ pub fn boundary_faces_around(
             })
             .flat_map(|(_, _, source)| source.segments.iter().copied())
             .collect();
+        match open.search(min, max, &segments) {
+            Reach::Outside => return Vec::new(),
+            Reach::Box if !covers_all => {
+                half *= 2.0;
+                continue;
+            }
+            _ => {}
+        }
         let faces = faces_with_gaps(segments, gap);
         let innermost = faces
             .iter()

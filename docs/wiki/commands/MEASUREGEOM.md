@@ -17,11 +17,15 @@ related: DIST, AREA, MEASURERADIUS, MEASUREANGLE, MASSPROP
 | **Angle** (`A`) | Pick the vertex, then two ray points. **Lines** (`LINES`) measures the smaller angle between two selected lines instead. |
 | **ARea** (`AR`) | Pick corner points of a boundary (line and arc segments), or use **Object** (`O`) to select objects. Shows area and perimeter (circumference for a circle). **Add area** (`A`) and **Subtract area** (`S`) keep a running total. |
 | **Volume** (`V`) | Same boundary or object as ARea, then specify a height. A 3D solid gives its own volume. **Add volume** and **Subtract volume** keep a running total. |
-| **Quick** (`Q`) | No picks: as you move the cursor, the nearest geometry along the X and Y axes is measured live, with lengths and radii of the objects it touches. Click to print the current reading. Press Enter to exit. |
+| **Quick** (`Q`) | No picks: as you move the cursor, the nearest geometry along the X and Y axes is measured live, with lengths and radii (`R`) of the objects it touches. Each value sits beside the line it measures. Click in a closed area to show its area and perimeter; click anywhere else to print the values. Press Enter to exit. |
 | **Mode** (`M`) | Answers `Always default to quick measure behavior? [Yes/No]`. The answer is saved in your profile. |
 | **eXit** (`X`) | Ends the command. |
 
 ## Notes
 - While you pick points, a live readout shows the current distance or area.
+- Quick writes every value in the drawing's units ([`UNITS`](UNITS-Command)). When you zoom in on a long line, its value stays on the part you can see. Two edges of the same length show it once, on the nearer edge.
+- Quick measures to the true shape of a circle, arc, ellipse, spline or polyline arc, at any zoom. To a curve inside a block it measures the short segments that draw the curve, so that distance can be slightly off. EXPLODE the block for an exact value.
+- The area and perimeter that a click in Quick shows are also measured on those short segments, so an area with curved edges reads slightly off. **ARea** with **Object** gives the exact value for a circle.
+- In Quick the prompt stays on the command line, so that it does not cover the values. It shows at the cursor only while the command line is hidden.
 - In multiple-point and boundary modes, a first arc or length segment continues in the direction the last drawn line or arc ended.
 - The default chord direction of an arc in an area uses the drawing's angle format ([`AUNITS`](AUNITS-System-Variable), [`AUPREC`](AUPREC-System-Variable)).

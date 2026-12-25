@@ -865,7 +865,7 @@ fn work_out(document: &Document, link: &Link) -> Result<Graded, String> {
     // meet the footprint there).
     if let Aim::Tin(cut, _) = &aim {
         for g in &segments {
-            let Ok(along) = cut.crossings(Vector2::new(g.a.x, g.a.y), Vector2::new(g.b.x, g.b.y)) else { continue };
+            let Ok(along) = cut.crossings(ocs_tin::Vector2::new(g.a.x, g.a.y), ocs_tin::Vector2::new(g.b.x, g.b.y)) else { continue };
             let above = |(f, z): (f64, f64)| g.a.z + (g.b.z - g.a.z) * f - z;
             for w in along.windows(2) {
                 let (d0, d1) = (above(w[0]), above(w[1]));

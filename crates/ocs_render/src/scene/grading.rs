@@ -2228,12 +2228,12 @@ pub fn set_group_surfaces(
 /// graded area shown), then each infill's boundary as a breakline and an
 /// area shown.
 fn group_definitions(document: &Document, group: Handle) -> Vec<c3d::TinDefinition> {
-    definitions_with(document, group, &[], Vec::new())
+    definitions_with(document, group, &[], Vec::new(), &[])
 }
 
 /// [`group_definitions`] with the gradings `records` describe (the
 /// group's gradings the drawing keeps as its own records).
-fn definitions_with(document: &Document, group: Handle, records: &[Link], faces: Vec<Vec<Vector3>>) -> Vec<c3d::TinDefinition> {
+fn definitions_with(document: &Document, group: Handle, records: &[Link], faces: Vec<Vec<Vec<Vector3>>>, taken: &[Handle]) -> Vec<c3d::TinDefinition> {
     let mut graded = tie::Tie::default();
     let mut infills = Vec::new();
     for link in records {
@@ -2241,7 +2241,9 @@ fn definitions_with(document: &Document, group: Handle, records: &[Link], faces:
             graded.strings.extend(g.strings().strings);
         }
     }
-    for member in members_of(document, group) {
+    // A record already brought in (by its faces or worked out) is not a
+    // second time as a member.
+    for member in members_of(document, group).into_iter().filter(|m| !taken.contains(m)) {
         let Some(entity) = document.get_entity(member) else { continue };
         if let Some(link) = link_of(entity) {
             if let Ok(g) = work_out(document, &link) {
@@ -2253,7 +2255,10 @@ fn definitions_with(document: &Document, group: Handle, records: &[Link], faces:
             infills.push(ring);
         }
     }
-    let mut out = tie::surface_definitions(&graded);
+    // The faces the records keep go in with the tie's areas: the first
+    // bounds the surface, the rest show in one boundary (a surface holds
+    // 31 definitions at most).
+    let mut out = tie::surface_definitions_with(&graded, faces);
     let lines = |polylines: Vec<Vec<Vector3>>| c3d::TinLines {
         objects: 0,
         polylines,
@@ -2268,18 +2273,6 @@ fn definitions_with(document: &Document, group: Handle, records: &[Link], faces:
         texts: vec![name.into()],
         sources: Vec::new(),
     };
-    // The faces of records these tools cannot work out go in as infills
-    // do, all of them in one breakline and one area (a surface holds 31
-    // definitions at most).
-    if !faces.is_empty() {
-        out.push(definition(c3d::TinOperation::Breaklines(c3d::TinBreaklineType::Standard, lines(faces.clone())), "Graded faces"));
-        let boundary_type = if out.iter().any(|d| matches!(d.operation, c3d::TinOperation::Boundary { .. })) {
-            c3d::TinBoundaryType::Show
-        } else {
-            c3d::TinBoundaryType::Outer
-        };
-        out.push(definition(c3d::TinOperation::Boundary { boundary_type, non_destructive: false, lines: lines(faces) }, "Graded faces area"));
-    }
     for ring in infills {
         out.push(definition(
             c3d::TinOperation::Breaklines(c3d::TinBreaklineType::Standard, lines(vec![ring.clone()])),
@@ -2295,6 +2288,9 @@ fn definitions_with(document: &Document, group: Handle, records: &[Link], faces:
             "Infill area",
         ));
     }
+    // Lines first: a line brought in after a boundary swaps edges of the
+    // triangles it has hidden and shows them again.
+    out.sort_by_key(|d| matches!(d.operation, c3d::TinOperation::Boundary { .. }));
     out
 }
 
@@ -2333,51 +2329,81 @@ fn record_surface(document: &Document, group: Handle) -> Option<Handle> {
 }
 
 /// A face's ring as a grading's record keeps it (each point with the bulge
-/// of the segment that leaves it), its arcs as points: one every 3.2
-/// degrees at most (measured on surfaces built from such faces: 14 to a
-/// corner's arc of 47 to 49 degrees, 29 to one of 90), the elevation
-/// running evenly along each.
-fn ring_points(ring: &[([f64; 3], f64)]) -> Vec<Vector3> {
+/// of the segment that leaves it) as the points the group's surface takes:
+/// each straight side in even pieces, as many as `spacing` goes into it
+/// whole (measured: 25 in two, 20 in two, 50 in five), each arc in pieces
+/// of 3.2 degrees at most (measured: 14 to a corner's arc of 47 to 49
+/// degrees, 29 to one of 90), the elevation running evenly along both.
+// ponytail: a side of 1.5 spacings gives one piece; the application's
+// rounding past halves and its arc step's dependence on the radius are
+// not measured.
+fn ring_points(ring: &[([f64; 3], f64)], spacing: f64) -> Vec<Vector3> {
     let mut points = Vec::with_capacity(ring.len());
     for (i, &(a, bulge)) in ring.iter().enumerate() {
         points.push(Vector3::new(a[0], a[1], a[2]));
         let Some(&(b, _)) = ring.get(i + 1) else { break };
-        if let Some(arc) = ocs_geom::geom2d::BulgeArc::from_bulge([a[0], a[1]], [b[0], b[1]], bulge) {
-            let steps = (arc.sweep.abs().to_degrees() / 3.2).ceil() as usize;
-            points.extend((1..steps).map(|k| {
-                let t = k as f64 / steps as f64;
-                let (sin, cos) = (arc.start_angle + arc.sweep * t).sin_cos();
-                Vector3::new(arc.center[0] + arc.radius * cos, arc.center[1] + arc.radius * sin, a[2] + (b[2] - a[2]) * t)
-            }));
+        let arc = ocs_geom::geom2d::BulgeArc::from_bulge([a[0], a[1]], [b[0], b[1]], bulge);
+        let steps = match &arc {
+            Some(arc) => arc.sweep.abs().to_degrees() / 3.2,
+            None if spacing > 0.0 => ((b[0] - a[0]).hypot(b[1] - a[1]) / spacing).floor().min(MAX_PIECES),
+            None => 1.0,
         }
+        .ceil() as usize;
+        points.extend((1..steps).map(|k| {
+            let t = k as f64 / steps as f64;
+            let z = a[2] + (b[2] - a[2]) * t;
+            match &arc {
+                Some(arc) => {
+                    let (sin, cos) = (arc.start_angle + arc.sweep * t).sin_cos();
+                    Vector3::new(arc.center[0] + arc.radius * cos, arc.center[1] + arc.radius * sin, z)
+                }
+                None => Vector3::new(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, z),
+            }
+        }));
     }
     points
 }
 
+/// The most pieces a straight side of a face is cut in, whatever spacing
+/// the drawing's record gives.
+const MAX_PIECES: f64 = 10_000.0;
+
 /// Builds the surface the group's record keeps (see [`record_surface`])
-/// again from all its gradings: these tools' and the drawing's own
-/// records, a record these tools cannot work out by the faces it keeps.
+/// again from all its gradings: each record by the faces it keeps, these
+/// tools' own gradings worked out.
 /// Left as it is, with a notice (see [`take_notice`]), when a record's
 /// faces cannot be read either.
 fn rebuild_record_surface(document: &mut Document, group: Handle) -> Result<Option<Handle>, String> {
     let Some(surface) = record_surface(document, group) else { return Ok(None) };
     let Some(document::objects::ObjectType::Civil(a)) = document.objects.get(&group) else { return Ok(None) };
     let Some(c3d::GradingGroupRecord::Group(g)) = a.grading_group() else { return Ok(None) };
-    let (mut records, mut faces) = (Vec::new(), Vec::new());
+    let (mut records, mut faces, mut taken) = (Vec::new(), Vec::new(), Vec::new());
+    let spacing = tessellation_of(document, group).0;
     for h in g.references.iter().map(|h| Handle::new(*h)).filter(|h| document.get_entity(*h).and_then(tie::arch).is_some_and(|a| a.dxf_name == "AECC_GRADING")) {
+        // The faces the record keeps (measured: the application builds the
+        // surface from those, each side cut in even pieces near the group's
+        // spacing, its arcs in short chords; a record's own daylight
+        // stands, also one older than its footprint); worked out only
+        // where the record gives none.
+        taken.push(h);
+        let rings = c3d::create::grading_face_rings(document, h);
+        if let Some(rings) = rings.as_ref().filter(|r| !r.is_empty()) {
+            // Two nodes and the first again bound a face only by an arc.
+            let bounds = |r: &&Vec<([f64; 3], f64)>| r.len() > 3 || r.iter().any(|(_, bulge)| *bulge != 0.0);
+            faces.push(rings.iter().filter(bounds).map(|r| ring_points(r, spacing)).collect::<Vec<_>>());
+            continue;
+        }
         match made_link(document, h).map(|r| r.1).filter(|l| work_out(document, l).is_ok()) {
             Some(link) => records.push(link),
-            // Its faces as the record keeps them.
-            None => match c3d::create::grading_face_rings(document, h) {
-                Some(rings) => faces.extend(rings.iter().map(|r| ring_points(r)).filter(|r| r.len() > 3)),
-                None => {
-                    NOTICE.with(|n| *n.borrow_mut() = Some("The grading group's surface is not built again: it holds gradings these tools cannot work out.".into()));
-                    return Ok(None);
-                }
-            },
+            // Read, without a face of its own.
+            None if rings.is_some() => {}
+            None => {
+                NOTICE.with(|n| *n.borrow_mut() = Some("The grading group's surface is not built again: it holds gradings these tools cannot work out.".into()));
+                return Ok(None);
+            }
         }
     }
-    let definitions = definitions_with(document, group, &records, faces);
+    let definitions = definitions_with(document, group, &records, faces, &taken);
     // A surface the record cannot hold leaves the grading made and the
     // surface as it was, with the reason.
     if c3d::create::set_tin_surface_triangles(document, surface, &definitions).is_err() {
@@ -2592,7 +2618,7 @@ mod ring_tests {
     fn the_arcs_of_a_face_ring_are_points_along_them() {
         let quarter = (std::f64::consts::FRAC_PI_2 / 4.0).tan();
         for (from, to, bulge) in [([2.0, 0.0, 1.0], [0.0, 2.0, 3.0], quarter), ([0.0, 2.0, 1.0], [2.0, 0.0, 3.0], -quarter)] {
-            let points = ring_points(&[(from, bulge), (to, 0.0), ([0.0, 0.0, 0.0], 0.0), (from, 0.0)]);
+            let points = ring_points(&[(from, bulge), (to, 0.0), ([0.0, 0.0, 0.0], 0.0), (from, 0.0)], 0.0);
             assert_eq!(points.len(), 29 + 3);
             assert!(points[..=29].iter().all(|p| (p.x.hypot(p.y) - 2.0).abs() < 1e-9 && p.x > -1e-9 && p.y > -1e-9));
             assert!(points[..=29].windows(2).all(|w| (w[1].z - w[0].z - 2.0 / 29.0).abs() < 1e-9));

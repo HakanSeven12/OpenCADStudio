@@ -5,7 +5,12 @@
 //! makes it again under its name); a set already in the drawing can be
 //! loaded into the panel or rebuilt with its own settings.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+
 use crate::modules::civil::section_sheets::{parse, Command, Request};
+use crate::modules::civil::sections::sheet::marks::Said;
+use crate::modules::civil::sections::sheet::{StringColumns, StringPlace, StringText};
 use crate::modules::civil::section_volumes::Stations;
 use crate::t;
 use crate::ui::message::Message;
@@ -22,6 +27,64 @@ pub struct SurfaceRow {
     pub drawn: bool,
     pub row: bool,
     pub corners: bool,
+    /// What its row and the legend call it; empty for its name.
+    pub label: String,
+    /// Its strings are the lines its definition was built from.
+    pub strings: bool,
+    /// Its strings are the lines on these layers, comma between.
+    pub string_layers: String,
+}
+
+/// Lines on layers drawn as services.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ServiceRow {
+    pub layers: String,
+    pub diameter: String,
+    pub level: Option<String>,
+}
+
+/// The folded groups of the panel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Group {
+    Descriptions,
+    Strings,
+    Crossings,
+}
+
+/// A set being worked out in the background.
+#[derive(Clone, Debug)]
+pub struct Running {
+    pub done: Arc<AtomicUsize>,
+    pub total: usize,
+}
+
+/// The words the pick lists show, and what each stands for.
+fn string_texts() -> Vec<(String, StringText)> {
+    vec![(t!("Name").into_owned(), StringText::Name), (t!("Description").into_owned(), StringText::Description)]
+}
+
+fn string_places() -> Vec<(String, StringPlace)> {
+    vec![(t!("Over the section").into_owned(), StringPlace::Section), (t!("In the table").into_owned(), StringPlace::Table)]
+}
+
+fn string_columns() -> Vec<(String, StringColumns)> {
+    vec![(t!("No").into_owned(), StringColumns::No), (t!("Beside the others").into_owned(), StringColumns::Yes), (t!("Only at strings").into_owned(), StringColumns::Only)]
+}
+
+fn levels() -> Vec<(String, Said)> {
+    vec![(t!("Top").into_owned(), Said::Top), (t!("Centre").into_owned(), Said::Centre), (t!("Invert").into_owned(), Said::Invert)]
+}
+
+fn words<T>(list: Vec<(String, T)>) -> Vec<String> {
+    list.into_iter().map(|(w, _)| w).collect()
+}
+
+fn word_of<T: PartialEq + Copy>(list: &[(String, T)], shown: &Option<String>) -> Option<T> {
+    list.iter().find(|(w, _)| Some(w) == shown.as_ref()).map(|(_, v)| *v)
+}
+
+fn shown_of<T: PartialEq + Copy>(list: &[(String, T)], value: T) -> Option<String> {
+    list.iter().find(|(_, v)| *v == value).map(|(w, _)| w.clone())
 }
 
 #[derive(Clone, Debug, Default)]
@@ -73,6 +136,22 @@ pub struct State {
     /// The set chosen to load or rebuild.
     pub set: Option<String>,
     pub error: Option<String>,
+    /// The groups open.
+    pub open: Vec<Group>,
+    /// Written on every sheet by the title.
+    pub note: String,
+    /// A note under the section at a chainage: chainage, text.
+    pub notes: Vec<(String, String)>,
+    pub string_text: Option<String>,
+    pub string_place: Option<String>,
+    pub string_columns: Option<String>,
+    pub string_check: String,
+    pub pipes: bool,
+    pub bodies: bool,
+    pub services_on: bool,
+    pub services: Vec<ServiceRow>,
+    /// Being worked out in the background.
+    pub running: Option<Running>,
 }
 
 #[derive(Debug, Clone)]
@@ -128,6 +207,31 @@ pub enum SectionSheetsMsg {
     Rebuild,
     /// Make the sheets the panel asks for.
     Make,
+    Fold(Group),
+    Label(usize, String),
+    Strings(usize, bool),
+    StringLayers(usize, String),
+    Note(String),
+    AddNote,
+    RemoveNote(usize),
+    NoteChainage(usize, String),
+    NoteText(usize, String),
+    StringText(String),
+    StringPlace(String),
+    StringColumns(String),
+    StringCheck(String),
+    Pipes(bool),
+    Bodies(bool),
+    Services(bool),
+    AddService,
+    RemoveService(usize),
+    ServiceLayers(usize, String),
+    ServiceDiameter(usize, String),
+    ServiceLevel(usize, String),
+    /// Stop the set being worked out.
+    Cancel,
+    /// The set being worked out has finished.
+    Done(u64),
 }
 
 fn quote(s: &str) -> String {
@@ -150,7 +254,46 @@ impl State {
             M::Drawn(k, v) if at(&mut self.rows, k) => self.rows[k].drawn = v,
             M::Row(k, v) if at(&mut self.rows, k) => self.rows[k].row = v,
             M::Corners(k, v) if at(&mut self.rows, k) => self.rows[k].corners = v,
-            M::Surface(..) | M::Colour(..) | M::Drawn(..) | M::Row(..) | M::Corners(..) => {}
+            M::Label(k, v) if at(&mut self.rows, k) => self.rows[k].label = v,
+            M::Strings(k, v) if at(&mut self.rows, k) => self.rows[k].strings = v,
+            M::StringLayers(k, v) if at(&mut self.rows, k) => self.rows[k].string_layers = v,
+            M::Surface(..) | M::Colour(..) | M::Drawn(..) | M::Row(..) | M::Corners(..) | M::Label(..) | M::Strings(..) | M::StringLayers(..) => {}
+            M::Fold(g) => {
+                if let Some(k) = self.open.iter().position(|o| *o == g) {
+                    self.open.remove(k);
+                } else {
+                    self.open.push(g);
+                }
+            }
+            M::Note(v) => self.note = v,
+            M::AddNote => self.notes.push((String::new(), String::new())),
+            M::RemoveNote(k) if k < self.notes.len() => {
+                self.notes.remove(k);
+            }
+            M::NoteChainage(k, v) if k < self.notes.len() => self.notes[k].0 = v,
+            M::NoteText(k, v) if k < self.notes.len() => self.notes[k].1 = v,
+            M::RemoveNote(_) | M::NoteChainage(..) | M::NoteText(..) => {}
+            M::StringText(v) => self.string_text = Some(v),
+            M::StringPlace(v) => self.string_place = Some(v),
+            M::StringColumns(v) => self.string_columns = Some(v),
+            M::StringCheck(v) => self.string_check = v,
+            M::Pipes(v) => self.pipes = v,
+            M::Bodies(v) => self.bodies = v,
+            M::Services(v) => {
+                self.services_on = v;
+                if v && self.services.is_empty() {
+                    self.services.push(ServiceRow::default());
+                }
+            }
+            M::AddService => self.services.push(ServiceRow::default()),
+            M::RemoveService(k) if k < self.services.len() => {
+                self.services.remove(k);
+            }
+            M::ServiceLayers(k, v) if k < self.services.len() => self.services[k].layers = v,
+            M::ServiceDiameter(k, v) if k < self.services.len() => self.services[k].diameter = v,
+            M::ServiceLevel(k, v) if k < self.services.len() => self.services[k].level = Some(v),
+            M::RemoveService(_) | M::ServiceLayers(..) | M::ServiceDiameter(..) | M::ServiceLevel(..) => {}
+            M::Cancel | M::Done(_) => {}
             M::AddSurface => self.rows.push(SurfaceRow { drawn: true, row: true, ..SurfaceRow::default() }),
             M::RemoveSurface(k) if k < self.rows.len() && self.rows.len() > 1 => {
                 self.rows.remove(k);
@@ -210,9 +353,46 @@ impl State {
         for r in &self.rows {
             put("SURFACE", &r.name.as_deref().map(quote).unwrap_or_else(|| quote("")));
             put("COLOUR", &r.colour);
+            if !r.label.trim().is_empty() {
+                put("LABEL", &quote(r.label.trim()));
+            }
             put("DRAWN", if r.drawn { "YES" } else { "NO" });
             put("ROW", if r.row { "YES" } else { "NO" });
             put("CORNERS", if r.corners { "YES" } else { "NO" });
+            if r.strings {
+                put("STRINGS", "YES");
+            }
+            if !r.string_layers.trim().is_empty() {
+                put("STRINGLAYERS", &quote(r.string_layers.trim()));
+            }
+        }
+        if self.rows.iter().any(|r| r.strings || !r.string_layers.trim().is_empty()) {
+            let keyword = |list: &[(String, &'static str)], shown: &Option<String>| list.iter().find(|(w, _)| Some(w) == shown.as_ref()).map(|(_, k)| *k).unwrap_or("");
+            let texts: Vec<(String, &'static str)> = string_texts().into_iter().zip(["NAME", "DESCRIPTION"]).map(|((w, _), k)| (w, k)).collect();
+            let places: Vec<(String, &'static str)> = string_places().into_iter().zip(["SECTION", "TABLE"]).map(|((w, _), k)| (w, k)).collect();
+            let columns: Vec<(String, &'static str)> = string_columns().into_iter().zip(["NO", "YES", "ONLY"]).map(|((w, _), k)| (w, k)).collect();
+            put("STRINGTEXT", keyword(&texts, &self.string_text));
+            put("STRINGPLACE", keyword(&places, &self.string_place));
+            put("STRINGCOLUMNS", keyword(&columns, &self.string_columns));
+            put("STRINGCHECK", &self.string_check);
+        }
+        if self.pipes {
+            put("PIPES", "YES");
+        }
+        if self.bodies {
+            put("BODIES", "YES");
+        }
+        if self.services_on {
+            for sv in &self.services {
+                put("SERVICE", &quote(sv.layers.trim()));
+                put("DIAMETER", &sv.diameter);
+                let level = word_of(&levels(), &sv.level).map(|l| match l {
+                    Said::Top => "TOP",
+                    Said::Centre => "CENTRE",
+                    Said::Invert => "INVERT",
+                });
+                put("LEVEL", level.unwrap_or(""));
+            }
         }
         if self.cut_fill {
             put("FROM", &self.base.as_deref().map(quote).unwrap_or_default());
@@ -252,6 +432,12 @@ impl State {
         if !self.title.trim().is_empty() {
             put("TITLE", &quote(&self.title));
         }
+        if !self.note.trim().is_empty() {
+            put("NOTE", &quote(self.note.trim()));
+        }
+        for (at, note) in &self.notes {
+            put("NOTEAT", &format!("{} {}", at.trim(), quote(note.trim())));
+        }
         if self.use_block {
             put("BLOCK", &self.block.as_deref().map(quote).unwrap_or_else(|| quote("")));
         }
@@ -265,6 +451,16 @@ impl State {
 
     /// What Make sheets runs, or what is still needed.
     pub fn request(&self) -> Result<Request, String> {
+        let typed = [self.title.as_str(), self.note.as_str()].into_iter().chain(self.rows.iter().map(|r| r.label.as_str())).chain(self.notes.iter().map(|n| n.1.as_str()));
+        if typed.into_iter().any(|t| t.contains('"')) {
+            return Err(t!("A text cannot hold a double quote (\").").into_owned());
+        }
+        if self.notes.iter().any(|(at, note)| at.trim().is_empty() || note.trim().is_empty()) {
+            return Err(t!("Give each note its chainage and its text, or remove it.").into_owned());
+        }
+        if self.services_on && self.services.iter().any(|sv| sv.layers.trim().is_empty()) {
+            return Err(t!("Give each service its layers, or remove it.").into_owned());
+        }
         if self.rows.iter().any(|r| r.name.is_none()) {
             return Err(t!("Choose each surface, or remove its row.").into_owned());
         }
@@ -280,7 +476,7 @@ impl State {
         }
         match parse(&self.line())? {
             Command::Make(r) => Ok(r),
-            Command::Rebuild(_) => Err(t!("Choose the alignment.").into_owned()),
+            _ => Err(t!("Choose the alignment.").into_owned()),
         }
     }
 
@@ -290,7 +486,41 @@ impl State {
         let s = &request.spec;
         let r = &request.stations;
         self.alignment = Some(r.alignment.clone());
-        self.rows = s.styles.iter().map(|st| SurfaceRow { name: Some(st.name.clone()), colour: st.colour.to_string(), drawn: st.drawn, row: st.row, corners: st.corners }).collect();
+        self.rows = s
+            .styles
+            .iter()
+            .map(|st| SurfaceRow {
+                name: Some(st.name.clone()),
+                colour: st.colour.to_string(),
+                drawn: st.drawn,
+                row: st.row,
+                corners: st.corners,
+                label: st.label.clone().unwrap_or_default(),
+                strings: st.strings,
+                string_layers: st.string_layers.join(","),
+            })
+            .collect();
+        self.note = s.note.clone();
+        self.notes = request.notes.iter().map(|(at, n)| (number(*at), n.clone())).collect();
+        self.string_text = s.strings.as_ref().and_then(|x| shown_of(&string_texts(), x.text));
+        self.string_place = s.strings.as_ref().and_then(|x| shown_of(&string_places(), x.place));
+        self.string_columns = s.strings.as_ref().and_then(|x| shown_of(&string_columns(), x.columns));
+        self.string_check = s.strings.as_ref().and_then(|x| x.check).map(number).unwrap_or_default();
+        self.pipes = request.pipes;
+        self.bodies = request.bodies;
+        self.services_on = !request.services.is_empty();
+        self.services = request.services.iter().map(|sv| ServiceRow { layers: sv.layers.join(","), diameter: number(sv.diameter), level: shown_of(&levels(), sv.level) }).collect();
+        // What the set uses shows.
+        self.open = Vec::new();
+        if !s.note.is_empty() || !request.notes.is_empty() || s.styles.iter().any(|st| st.label.is_some()) {
+            self.open.push(Group::Descriptions);
+        }
+        if s.strings.is_some() {
+            self.open.push(Group::Strings);
+        }
+        if request.pipes || request.bodies || !request.services.is_empty() {
+            self.open.push(Group::Crossings);
+        }
         self.cut_fill = s.pair.is_some();
         (self.base, self.design) = s.pair.clone().map(|(a, b)| (Some(a), Some(b))).unwrap_or((None, None));
         self.crossfall = s.crossfall.is_some();
@@ -412,6 +642,80 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
             .push(line("Crossfall decimals", field(&state.slope_decimals, M::SlopeDecimals)));
     }
 
+    // The folded groups.
+    let fold = |g: Group, caption: &'static str| crate::ui::kit::category_bar(t!(caption), !state.open.contains(&g), msg(M::Fold(g)));
+    let picks = |caption: &'static str, chosen: Option<String>, list: Vec<String>, on: fn(String) -> SectionSheetsMsg| {
+        row![label(caption), pick_list(chosen, list, |s: &String| s.clone()).on_select(move |v| msg(on(v))).placeholder(t!("Choose").into_owned()).text_size(12).width(wide)].spacing(8).align_y(iced::Center)
+    };
+    page = page.push(fold(Group::Descriptions, "Descriptions"));
+    if state.open.contains(&Group::Descriptions) {
+        for (k, r) in state.rows.iter().enumerate() {
+            let name = r.name.clone().unwrap_or_default();
+            page = page.push(
+                row![text(name).size(12).width(150), text_input(&t!("Row name (empty: the surface's name)"), &r.label).on_input(move |v| msg(M::Label(k, v))).padding([5, 8]).size(13).width(wide)]
+                    .spacing(8)
+                    .align_y(iced::Center),
+            );
+        }
+        page = page.push(line("Note on every sheet", field(&state.note, M::Note)));
+        for (k, (at, note)) in state.notes.iter().enumerate() {
+            page = page.push(
+                row![
+                    text_input(&t!("Chainage"), at).on_input(move |v| msg(M::NoteChainage(k, v))).padding([5, 8]).size(13).width(fixed(90.0)),
+                    text_input(&t!("Note under the section"), note).on_input(move |v| msg(M::NoteText(k, v))).padding([5, 8]).size(13).width(fixed(260.0)),
+                    dialog_button(t!("Remove"), msg(M::RemoveNote(k)), false),
+                ]
+                .spacing(8)
+                .align_y(iced::Center),
+            );
+        }
+        page = page.push(row![dialog_button(t!("Add a note at a chainage"), msg(M::AddNote), false)]);
+    }
+    page = page.push(fold(Group::Strings, "Strings"));
+    if state.open.contains(&Group::Strings) {
+        for (k, r) in state.rows.iter().enumerate() {
+            let name = r.name.clone().unwrap_or_default();
+            page = page.push(
+                row![
+                    text(name).size(12).width(150),
+                    checkbox(r.strings).label(t!("Its breaklines")).size(14).text_size(12).on_toggle(move |v| msg(M::Strings(k, v))),
+                    text_input(&t!("or lines on layers (a,b)"), &r.string_layers).on_input(move |v| msg(M::StringLayers(k, v))).padding([5, 8]).size(13).width(fixed(200.0)),
+                ]
+                .spacing(8)
+                .align_y(iced::Center),
+            );
+        }
+        page = page
+            .push(text(t!("A surface built from lines in the drawing has them as breaklines; for one of triangles only, name the layers of its lines.")).size(11).style(muted_style).width(fixed(460.0)))
+            .push(picks("Written by", state.string_text.clone(), words(string_texts()), M::StringText))
+            .push(picks("Written", state.string_place.clone(), words(string_places()), M::StringPlace))
+            .push(picks("Table column at each", state.string_columns.clone(), words(string_columns()), M::StringColumns))
+            .push(line("Say when off its surface by", field(&state.string_check, M::StringCheck)));
+    }
+    page = page.push(fold(Group::Crossings, "Crossings"));
+    if state.open.contains(&Group::Crossings) {
+        page = page
+            .push(tick(state.pipes, "Pipes of the pipe networks", M::Pipes))
+            .push(tick(state.bodies, "IFC objects and 3D bodies", M::Bodies))
+            .push(tick(state.services_on, "Services from lines on layers", M::Services));
+        if state.services_on {
+            for (k, sv) in state.services.iter().enumerate() {
+                page = page.push(
+                    row![
+                        text_input(&t!("Layers (a,b)"), &sv.layers).on_input(move |v| msg(M::ServiceLayers(k, v))).padding([5, 8]).size(13).width(fixed(150.0)),
+                        text_input(&t!("Diameter"), &sv.diameter).on_input(move |v| msg(M::ServiceDiameter(k, v))).padding([5, 8]).size(13).width(fixed(80.0)),
+                        pick_list(sv.level.clone(), words(levels()), |s: &String| s.clone()).on_select(move |v| msg(M::ServiceLevel(k, v))).placeholder(t!("Line is at").into_owned()).text_size(12).width(fixed(110.0)),
+                        dialog_button(t!("Remove"), msg(M::RemoveService(k)), false),
+                    ]
+                    .spacing(8)
+                    .align_y(iced::Center),
+                );
+            }
+            page = page.push(row![dialog_button(t!("Add a service"), msg(M::AddService), false)]).push(text(t!("Say which level of the service its lines give: top, centre or invert.")).size(11).style(muted_style));
+        }
+        page = page.push(text(t!("Only what crosses within the section's widths. Cutting IFC objects and bodies runs in the background and can be cancelled.")).size(11).style(muted_style).width(fixed(460.0)));
+    }
+
     page = page
         .push(heading("Drawing"))
         .push(line("Horizontal scale 1:", field(&state.scale, M::Scale)))
@@ -434,7 +738,7 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
         .push(line("Plan title", field(&state.title, M::Title)))
         .push(tick(state.use_block, "My own title block", M::UseBlock));
     if state.use_block {
-        page = page.push(choose("Title block", state.block.clone(), state.blocks.clone(), Box::new(|v| msg(M::Block(v))))).push(text(t!("Attributes filled by tag: TITLE, SCALE, SHEET, SHEETS, CHAINAGE, DATE.")).size(11).style(muted_style));
+        page = page.push(choose("Title block", state.block.clone(), state.blocks.clone(), Box::new(|v| msg(M::Block(v))))).push(text(t!("Attributes filled by tag: TITLE, SCALE, SHEET, SHEETS, CHAINAGE, DATE, NOTE.")).size(11).style(muted_style));
     }
     page = page.push(line("First sheet number", field(&state.first, M::First))).push(line("Total sheets (empty: this set)", field(&state.total, M::Total))).push(line("Name of the set", field(&state.name, M::Name)));
 
@@ -445,16 +749,17 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
     if let Some(error) = &state.error {
         page = page.push(text(error.as_str()).size(11).style(text::danger).width(fixed(460.0)));
     }
-    column![
-        scrollable(page.padding(12)).height(Fill),
-        row![
+    let footer = match &state.running {
+        Some(r) => row![
+            text(crate::tf!("Working: {} of {} sections", r.done.load(Ordering::Relaxed).min(r.total), r.total)).size(12),
+            dialog_button(t!("Cancel"), msg(M::Cancel), false),
+        ],
+        None => row![
             dialog_button(t!("Close"), Message::CloseModal, false),
             dialog_button_styled_opt(t!("Make sheets"), crate::ui::style::form::on_enter_maybe(request.is_ok().then_some(msg(M::Make))), button::primary),
-        ]
-        .spacing(8)
-        .padding(12)
-        .align_y(iced::Center),
-    ]
+        ],
+    };
+    column![scrollable(page.padding(12)).height(Fill), footer.spacing(8).padding(12).align_y(iced::Center),]
     .width(sizing.width)
     .height(sizing.height)
     .into()
@@ -465,7 +770,7 @@ mod tests {
     use super::*;
 
     fn panel() -> State {
-        let row = |name: &str, colour: &str| SurfaceRow { name: Some(name.into()), colour: colour.into(), drawn: true, row: true, corners: name == "Design" };
+        let row = |name: &str, colour: &str| SurfaceRow { name: Some(name.into()), colour: colour.into(), drawn: true, row: true, corners: name == "Design", ..SurfaceRow::default() };
         State {
             alignments: vec!["Road".into()],
             alignment: Some("Road".into()),
@@ -526,5 +831,42 @@ mod tests {
         let mut other = State { surfaces: s.surfaces.clone(), ..State::default() };
         other.load(&r);
         assert_eq!(other.request().unwrap(), r);
+        assert!(other.open.is_empty(), "nothing new used: the groups stay folded");
+    }
+
+    #[test]
+    fn descriptions_strings_and_crossings_go_into_the_line_and_come_back() {
+        use SectionSheetsMsg as M;
+        let mut s = panel();
+        s.update(M::Label(0, "Existing".into()));
+        s.update(M::Note("Levels on the made-up datum".into()));
+        s.update(M::AddNote);
+        assert!(s.request().unwrap_err().contains("chainage"), "an empty note row is said");
+        s.update(M::NoteChainage(0, "40".into()));
+        s.update(M::NoteText(0, "Culvert".into()));
+        s.update(M::Strings(1, true));
+        assert!(s.request().unwrap_err().contains("STRINGTEXT"), "said as the typed line says it");
+        s.update(M::StringText(t!("Description").into_owned()));
+        s.update(M::StringPlace(t!("Over the section").into_owned()));
+        s.update(M::StringColumns(t!("Beside the others").into_owned()));
+        s.update(M::StringCheck("0.05".into()));
+        s.update(M::Pipes(true));
+        s.update(M::Bodies(true));
+        s.update(M::Services(true));
+        s.update(M::ServiceLayers(0, "GAS".into()));
+        s.update(M::ServiceDiameter(0, "0.1".into()));
+        assert!(s.request().unwrap_err().contains("LEVEL"), "a service's level is never assumed");
+        s.update(M::ServiceLevel(0, t!("Top").into_owned()));
+        let r = s.request().unwrap();
+        assert_eq!(r.spec.styles[0].shown(), "Existing");
+        assert_eq!(r.notes, vec![(40.0, "Culvert".to_string())]);
+        assert!(r.spec.styles[1].strings && r.pipes && r.bodies);
+        assert_eq!(r.services[0].level, Said::Top);
+        let mut other = State { surfaces: s.surfaces.clone(), ..State::default() };
+        other.load(&r);
+        assert_eq!(other.request().unwrap(), r);
+        assert_eq!(other.open, vec![Group::Descriptions, Group::Strings, Group::Crossings]);
+        s.update(M::Title("A \"quoted\" title".into()));
+        assert!(s.request().unwrap_err().contains("double quote"));
     }
 }

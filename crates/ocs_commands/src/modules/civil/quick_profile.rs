@@ -386,7 +386,7 @@ pub fn section(doc: &document::Document, path: &[[f64; 2]], skip: Option<Handle>
 }
 
 /// Where `l` crosses the plan path: chainage and its elevation there.
-fn crossings_of(path: &[[f64; 2]], l: &Linework) -> Vec<Crossing> {
+pub fn crossings_of(path: &[[f64; 2]], l: &Linework) -> Vec<Crossing> {
     let mut out = Vec::new();
     let mut start = 0.0;
     for (k, w) in path.windows(2).enumerate() {

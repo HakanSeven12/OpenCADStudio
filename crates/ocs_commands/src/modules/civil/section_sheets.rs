@@ -3,16 +3,22 @@
 //! layout per sheet, numbered "SHEET 3 OF 26" (`super::sections::sheet`).
 //!
 //! `SECTIONSHEETS ALIGNMENT "<name>"
-//! SURFACE "<name>" COLOUR <n> [DRAWN YES|NO] [ROW YES|NO] [CORNERS YES|NO] [SURFACE ..]
+//! SURFACE "<name>" COLOUR <n> [LABEL "<row name>"] [DRAWN YES|NO] [ROW YES|NO] [CORNERS YES|NO]
+//! [STRINGS YES|NO] [STRINGLAYERS "<layer,layer>"] [SURFACE ..]
+//! [STRINGTEXT NAME|DESCRIPTION STRINGPLACE TABLE|SECTION STRINGCOLUMNS NO|YES|ONLY [STRINGCHECK <d>]]
+//! [PIPES YES|NO] [BODIES YES|NO] [SERVICE "<layer,layer>" DIAMETER <d> LEVEL TOP|CENTRE|INVERT ..]
 //! [FROM "<surface>" TO "<surface>"] [CROSSFALL "<surface>" STEEP <%> SLOPEDECIMALS <n>]
 //! (INTERVAL <d> [START <ch>] [END <ch>] | GROUP "<sample line group>")
 //! [KEYPOINTS YES|NO] [EXTRA <ch,ch,..>] [GAP <d>] [LEFT <d>] [RIGHT <d>]
 //! SCALE <n> EXAGGERATION <n> COLUMNS <n> CENTRE <mm> [TABLE <d>] [MERGE <d>]
 //! DECIMALS <n> TEXT <mm> DATUM <d> PAPER <w>,<h> MARGIN <mm> TITLEHEIGHT <mm>
-//! [TITLE "<text>"] [BLOCK "<title block>"] [FIRST <n>] [TOTAL <n>] [NAME "<set>"]`
+//! [TITLE "<text>"] [NOTE "<text>"] [NOTEAT <ch> "<text>" ..] [BLOCK "<title block>"]
+//! [FIRST <n>] [TOTAL <n>] [NAME "<set>"]`
 //!
 //! `SECTIONSHEETS REBUILD "<set>"` makes the set again with the settings it
 //! was made with, kept in the drawing on the sheets themselves.
+//! `SECTIONSHEETS CANCEL` stops a set being worked out in the background
+//! (when IFC objects and bodies are cut).
 //!
 //! Every size is typed: what is needed and not typed is said. The sheets are
 //! layouts named `<set> 01`, `<set> 02` .., each holding its sections drawn
@@ -27,7 +33,8 @@ use super::conform::{number, words};
 use super::section_volumes::{list, not_negative, positive, yes, Request as Stations, Stations as From};
 use super::sections::job::Pair;
 use super::sections::sheet::layout::Sheet;
-use super::sections::sheet::{Align, Kind, Spec, Style};
+use super::sections::sheet::marks::Said;
+use super::sections::sheet::{Align, Kind, Spec, StringColumns, StringPlace, StringText, Strings, Style};
 
 pub const NAME: &str = "SECTIONSHEETS";
 
@@ -38,6 +45,7 @@ pub const LAYER_FRAME: &str = "SECTION-SHEET-FRAME";
 pub const LAYER_LINES: &str = "SECTION-SHEET-LINES";
 pub const LAYER_TABLE: &str = "SECTION-SHEET-TABLE";
 pub const LAYER_TEXT: &str = "SECTION-SHEET-TEXT";
+pub const LAYER_CROSSINGS: &str = "SECTION-SHEET-CROSSINGS";
 
 /// The most sheets a run makes.
 pub const MOST_SHEETS: usize = 2_000;
@@ -50,6 +58,38 @@ pub struct Request {
     pub spec: Spec,
     pub title: String,
     pub block: Option<String>,
+    /// A note under the section at each of these chainages (as read on
+    /// the alignment).
+    pub notes: Vec<(f64, String)>,
+    /// The pipes of the drawing's pipe networks are drawn where they cross.
+    pub pipes: bool,
+    /// The IFC objects and the bodies of the drawing are drawn where they
+    /// cross.
+    pub bodies: bool,
+    /// Lines on layers drawn as round services.
+    pub services: Vec<Service>,
+}
+
+/// Lines on `layers` drawn as services `diameter` across, their level the
+/// service's `level`: top, centre or invert.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Service {
+    pub layers: Vec<String>,
+    pub diameter: f64,
+    pub level: Said,
+}
+
+fn said_word(s: Said) -> &'static str {
+    match s {
+        Said::Top => "TOP",
+        Said::Centre => "CENTRE",
+        Said::Invert => "INVERT",
+    }
+}
+
+/// `a,b,c` as names, blanks left out.
+pub fn names(text: &str) -> Vec<String> {
+    text.split(',').map(str::trim).filter(|n| !n.is_empty()).map(str::to_string).collect()
 }
 
 /// What the command line asks for.
@@ -57,6 +97,8 @@ pub struct Request {
 pub enum Command {
     Make(Request),
     Rebuild(String),
+    /// Stop the set being worked out.
+    Cancel,
 }
 
 impl Request {
@@ -79,7 +121,44 @@ impl Request {
         let s = &self.spec;
         let mut out = vec![NAME.to_string(), "ALIGNMENT".into(), quote(&r.alignment)];
         for st in &s.styles {
-            out.push(format!("SURFACE {} COLOUR {} DRAWN {} ROW {} CORNERS {}", quote(&st.name), st.colour, yn(st.drawn), yn(st.row), yn(st.corners)));
+            let mut surface = format!("SURFACE {} COLOUR {}", quote(&st.name), st.colour);
+            if let Some(label) = st.label.as_ref().filter(|l| !l.trim().is_empty()) {
+                surface.push_str(&format!(" LABEL {}", quote(label)));
+            }
+            surface.push_str(&format!(" DRAWN {} ROW {} CORNERS {}", yn(st.drawn), yn(st.row), yn(st.corners)));
+            if st.strings {
+                surface.push_str(" STRINGS YES");
+            }
+            if !st.string_layers.is_empty() {
+                surface.push_str(&format!(" STRINGLAYERS {}", quote(&st.string_layers.join(","))));
+            }
+            out.push(surface);
+        }
+        if let Some(st) = &s.strings {
+            let text = match st.text {
+                StringText::Name => "NAME",
+                StringText::Description => "DESCRIPTION",
+            };
+            let place = match st.place {
+                StringPlace::Table => "TABLE",
+                StringPlace::Section => "SECTION",
+            };
+            let columns = match st.columns {
+                StringColumns::No => "NO",
+                StringColumns::Yes => "YES",
+                StringColumns::Only => "ONLY",
+            };
+            out.push(format!("STRINGTEXT {text} STRINGPLACE {place} STRINGCOLUMNS {columns}"));
+            out.extend(st.check.map(|c| format!("STRINGCHECK {c}")));
+        }
+        if self.pipes {
+            out.push("PIPES YES".into());
+        }
+        if self.bodies {
+            out.push("BODIES YES".into());
+        }
+        for sv in &self.services {
+            out.push(format!("SERVICE {} DIAMETER {} LEVEL {}", quote(&sv.layers.join(",")), sv.diameter, said_word(sv.level)));
         }
         if let Some((base, design)) = &s.pair {
             out.push(format!("FROM {} TO {}", quote(base), quote(design)));
@@ -114,6 +193,12 @@ impl Request {
         if !self.title.is_empty() {
             out.push(format!("TITLE {}", quote(&self.title)));
         }
+        if !s.note.is_empty() {
+            out.push(format!("NOTE {}", quote(&s.note)));
+        }
+        for (at, text) in &self.notes {
+            out.push(format!("NOTEAT {at} {}", quote(text)));
+        }
         out.extend(self.block.as_ref().map(|b| format!("BLOCK {}", quote(b))));
         out.push(format!("FIRST {}", s.first));
         out.extend(s.total.map(|t| format!("TOTAL {t}")));
@@ -129,6 +214,13 @@ fn whole(keyword: &str, text: &str) -> Result<usize, String> {
 /// Reads a SECTIONSHEETS line (its first word the command).
 pub fn parse(command_text: &str) -> Result<Command, String> {
     let mut rest = words(command_text)?.into_iter().skip(1).peekable();
+    if rest.peek().is_some_and(|w| w.eq_ignore_ascii_case("CANCEL")) {
+        rest.next();
+        if rest.next().is_some() {
+            return Err("CANCEL takes nothing more.".into());
+        }
+        return Ok(Command::Cancel);
+    }
     if rest.peek().is_some_and(|w| w.eq_ignore_ascii_case("REBUILD")) {
         rest.next();
         let name = rest.next().ok_or("REBUILD names the set of sheets.")?;
@@ -146,14 +238,17 @@ pub fn parse(command_text: &str) -> Result<Command, String> {
     let (mut scale, mut exaggeration, mut columns, mut centre, mut table, mut merge) = (None, None, None, None, None, 0.0);
     let (mut decimals, mut slope_decimals, mut text, mut datum, mut steep) = (None, None, None, None, None);
     let (mut paper, mut margin, mut title_height, mut title, mut block, mut first, mut total, mut name) = (None, None, None, String::new(), None, 1, None, None);
+    let (mut note, mut notes, mut pipes, mut bodies, mut services) = (String::new(), Vec::new(), false, false, Vec::<(Vec<String>, Option<f64>, Option<Said>)>::new());
+    let (mut string_text, mut string_place, mut string_columns, mut string_check) = (None, None, None, None);
     while let Some(keyword) = rest.next() {
         let key = keyword.to_ascii_uppercase();
         let value = rest.next().ok_or_else(|| format!("{key} needs a value."))?;
+        let service = |services: &mut Vec<(Vec<String>, Option<f64>, Option<Said>)>| services.last_mut().map(|_| ()).ok_or_else(|| format!("{key} follows its SERVICE."));
         let last = |styles: &mut Vec<Style>| styles.last_mut().map(|_| ()).ok_or_else(|| format!("{key} follows its SURFACE."));
         match key.as_str() {
             "ALIGNMENT" => alignment = Some(value),
             "SURFACE" => {
-                styles.push(Style { name: value, colour: 0, drawn: true, row: true, corners: false });
+                styles.push(Style { name: value, colour: 0, drawn: true, row: true, ..Style::default() });
                 colours.push(false);
             }
             "COLOUR" | "COLOR" => {
@@ -173,6 +268,69 @@ pub fn parse(command_text: &str) -> Result<Command, String> {
             "CORNERS" => {
                 last(&mut styles)?;
                 styles.last_mut().expect("a surface").corners = yes(&key, &value)?;
+            }
+            "LABEL" => {
+                last(&mut styles)?;
+                styles.last_mut().expect("a surface").label = Some(value).filter(|l| !l.trim().is_empty());
+            }
+            "STRINGS" => {
+                last(&mut styles)?;
+                styles.last_mut().expect("a surface").strings = yes(&key, &value)?;
+            }
+            "STRINGLAYERS" => {
+                last(&mut styles)?;
+                styles.last_mut().expect("a surface").string_layers = names(&value);
+            }
+            "STRINGTEXT" => {
+                string_text = Some(match value.to_ascii_uppercase().as_str() {
+                    "NAME" => StringText::Name,
+                    "DESCRIPTION" => StringText::Description,
+                    _ => return Err("STRINGTEXT is NAME or DESCRIPTION.".into()),
+                })
+            }
+            "STRINGPLACE" => {
+                string_place = Some(match value.to_ascii_uppercase().as_str() {
+                    "TABLE" => StringPlace::Table,
+                    "SECTION" => StringPlace::Section,
+                    _ => return Err("STRINGPLACE is TABLE or SECTION.".into()),
+                })
+            }
+            "STRINGCOLUMNS" => {
+                string_columns = Some(match value.to_ascii_uppercase().as_str() {
+                    "NO" => StringColumns::No,
+                    "YES" => StringColumns::Yes,
+                    "ONLY" => StringColumns::Only,
+                    _ => return Err("STRINGCOLUMNS is NO, YES or ONLY.".into()),
+                })
+            }
+            "STRINGCHECK" => string_check = Some(positive(&key, &value)?),
+            "PIPES" => pipes = yes(&key, &value)?,
+            "BODIES" => bodies = yes(&key, &value)?,
+            "SERVICE" => {
+                let layers = names(&value);
+                if layers.is_empty() {
+                    return Err("SERVICE names the layers of its lines.".into());
+                }
+                services.push((layers, None, None));
+            }
+            "DIAMETER" => {
+                service(&mut services)?;
+                services.last_mut().expect("a service").1 = Some(positive(&key, &value)?);
+            }
+            "LEVEL" => {
+                service(&mut services)?;
+                services.last_mut().expect("a service").2 = Some(match value.to_ascii_uppercase().as_str() {
+                    "TOP" => Said::Top,
+                    "CENTRE" | "CENTER" => Said::Centre,
+                    "INVERT" => Said::Invert,
+                    _ => return Err("LEVEL is TOP, CENTRE or INVERT: which level of the service its line gives.".into()),
+                });
+            }
+            "NOTE" => note = value,
+            "NOTEAT" => {
+                let at = number(&key, &value)?;
+                let text = rest.next().ok_or("NOTEAT is a chainage and its note.")?;
+                notes.push((at, text));
             }
             "FROM" if from.is_none() && pair.is_none() => from = Some(value),
             "FROM" => return Err("One FROM .. TO pair gives the cut and fill row.".into()),
@@ -239,7 +397,31 @@ pub fn parse(command_text: &str) -> Result<Command, String> {
         Some(_) => (need(steep, "STEEP is the crossfall, in percent, past which it is written 1:x.")?, slope_decimals.ok_or("SLOPEDECIMALS is how many decimals a crossfall shows.")?),
         None => (steep.unwrap_or(f64::INFINITY), slope_decimals.unwrap_or(0)),
     };
-    if table.is_none() && !styles.iter().any(|s| s.corners) {
+    let strings = if styles.iter().any(Style::has_strings) {
+        Some(Strings {
+            text: string_text.ok_or("STRINGTEXT says whether a string is written by its NAME or DESCRIPTION.")?,
+            place: string_place.ok_or("STRINGPLACE says where a string's text goes: TABLE or SECTION.")?,
+            columns: string_columns.ok_or("STRINGCOLUMNS says whether the table has a column at each string: NO, YES or ONLY.")?,
+            check: string_check,
+        })
+    } else if string_text.is_some() || string_place.is_some() || string_columns.is_some() || string_check.is_some() {
+        return Err("The string settings go with a surface that has strings: STRINGS YES or STRINGLAYERS.".into());
+    } else {
+        None
+    };
+    let services = services
+        .into_iter()
+        .map(|(layers, diameter, level)| {
+            let named = layers.join(",");
+            Ok(Service {
+                diameter: diameter.ok_or_else(|| format!("Give SERVICE \"{named}\" its DIAMETER."))?,
+                level: level.ok_or_else(|| format!("Give SERVICE \"{named}\" its LEVEL: TOP, CENTRE or INVERT, as its lines give it."))?,
+                layers,
+            })
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    let at_strings = strings.as_ref().is_some_and(|s| s.columns != StringColumns::No);
+    if table.is_none() && !styles.iter().any(|s| s.corners) && !at_strings {
         return Err("Give the table's columns: TABLE <offset interval>, CORNERS YES on a surface, or both.".into());
     }
     let spec = Spec {
@@ -262,12 +444,14 @@ pub fn parse(command_text: &str) -> Result<Command, String> {
         crossfall,
         first,
         total,
+        note,
+        strings,
     };
     spec.check()?;
     let pairs = pair.map(|(base, design)| vec![Pair { base, design }]).unwrap_or_default();
     let decimals = spec.decimals;
     let stations = Stations { alignment, pairs, stations, key_points, extra, gap, left, right, curve: false, decimals, name, table: None, csv: None, report_only: false };
-    Ok(Command::Make(Request { stations, spec, title, block }))
+    Ok(Command::Make(Request { stations, spec, title, block, notes, pipes, bodies, services }))
 }
 
 /// The name of sheet `number` of `set`, numbered so the names sort.
@@ -281,6 +465,7 @@ fn layer(kind: Kind) -> &'static str {
         Kind::Border | Kind::Title => LAYER_FRAME,
         Kind::Surface | Kind::Datum => LAYER_LINES,
         Kind::Drop | Kind::Table => LAYER_TABLE,
+        Kind::Crossing => LAYER_CROSSINGS,
     }
 }
 
@@ -361,6 +546,55 @@ mod tests {
         }
         assert!(without("COLOUR").unwrap_err().contains("Ground"));
         assert!(parse("SECTIONSHEETS REBUILD").is_err());
+    }
+
+    const MORE: &str = " LABEL \"Natural surface\" STRINGS NO STRINGLAYERS \"KERB, FENCE\" STRINGTEXT DESCRIPTION STRINGPLACE SECTION STRINGCOLUMNS YES STRINGCHECK 0.05 PIPES YES BODIES YES SERVICE \"GAS,WATER\" DIAMETER 0.1 LEVEL TOP SERVICE \"POWER\" DIAMETER 0.05 LEVEL INVERT NOTE \"Levels on the made-up datum\" NOTEAT 55 \"Culvert\" NOTEAT 120.5 \"Driveway left\"";
+
+    /// LINE with MORE put after its first surface.
+    fn more() -> String {
+        LINE.replacen("COLOUR 3", &format!("COLOUR 3{MORE}"), 1)
+    }
+
+    #[test]
+    fn descriptions_strings_and_crossings_read_back_as_kept() {
+        let Command::Make(r) = parse(&more()).unwrap() else { panic!("a request") };
+        let ground = &r.spec.styles[0];
+        assert_eq!((ground.shown(), ground.strings, ground.string_layers.clone()), ("Natural surface", false, vec!["KERB".to_string(), "FENCE".to_string()]));
+        assert_eq!(r.spec.styles[1].shown(), "Design");
+        assert_eq!(r.spec.strings, Some(Strings { text: StringText::Description, place: StringPlace::Section, columns: StringColumns::Yes, check: Some(0.05) }));
+        assert!(r.pipes && r.bodies);
+        assert_eq!(r.services, vec![
+            Service { layers: vec!["GAS".into(), "WATER".into()], diameter: 0.1, level: Said::Top },
+            Service { layers: vec!["POWER".into()], diameter: 0.05, level: Said::Invert },
+        ]);
+        assert_eq!(r.spec.note, "Levels on the made-up datum");
+        assert_eq!(r.notes, vec![(55.0, "Culvert".to_string()), (120.5, "Driveway left".to_string())]);
+        assert_eq!(parse(&r.line()).unwrap(), Command::Make(r.clone()));
+        // A line of the first part is written back word for word as it was.
+        let Command::Make(old) = parse(LINE).unwrap() else { panic!() };
+        assert!(!old.line().contains("STRING") && !old.line().contains("NOTE") && !old.line().contains("PIPES") && !old.line().contains("LABEL"), "{}", old.line());
+        assert!(old.spec.strings.is_none() && !old.pipes && !old.bodies && old.services.is_empty() && old.notes.is_empty());
+    }
+
+    #[test]
+    fn string_and_service_settings_that_are_missing_are_said() {
+        let e = parse(&more().replace(" STRINGPLACE SECTION", "")).unwrap_err();
+        assert!(e.contains("STRINGPLACE"), "{e}");
+        let e = parse(&more().replace(" STRINGTEXT DESCRIPTION", "")).unwrap_err();
+        assert!(e.contains("STRINGTEXT"), "{e}");
+        let e = parse(&more().replace(" STRINGCOLUMNS YES", "")).unwrap_err();
+        assert!(e.contains("STRINGCOLUMNS"), "{e}");
+        let e = parse(&more().replace(" STRINGLAYERS \"KERB, FENCE\"", "")).unwrap_err();
+        assert!(e.contains("STRINGS YES"), "settings without strings: {e}");
+        let e = parse(&more().replace(" LEVEL TOP", "")).unwrap_err();
+        assert!(e.contains("GAS,WATER") && e.contains("LEVEL"), "never assumed: {e}");
+        let e = parse(&more().replace(" DIAMETER 0.05", "")).unwrap_err();
+        assert!(e.contains("POWER") && e.contains("DIAMETER"), "{e}");
+        assert!(parse(&more().replace("LEVEL INVERT", "LEVEL MIDDLE")).is_err());
+        assert!(parse(&format!("{LINE} DIAMETER 0.1")).unwrap_err().contains("SERVICE"));
+        // Columns only at strings, without an interval or corners.
+        let only = more().replace("STRINGCOLUMNS YES", "STRINGCOLUMNS ONLY").replace(" TABLE 5", "").replace("CORNERS YES", "CORNERS NO");
+        assert!(parse(&only).is_ok(), "{:?}", parse(&only));
     }
 
     #[test]

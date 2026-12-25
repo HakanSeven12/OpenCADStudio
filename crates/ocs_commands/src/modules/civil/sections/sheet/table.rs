@@ -68,29 +68,43 @@ fn line<'a>(section: &'a Section, name: &str) -> Option<&'a Line> {
 /// across it, and at the corners of each surface that asks for them.
 /// Columns closer than `spec.merge` are one, the interval's kept.
 pub fn columns(section: &Section, spec: &Spec) -> Vec<Column> {
+    columns_with(section, spec, &[])
+}
+
+/// [`columns`] with one at each of `strings` (offsets where strings cross),
+/// or only those when the strings ask for it. Merged, a string's column
+/// stays before the interval's, and the interval's before a corner's.
+pub fn columns_with(section: &Section, spec: &Spec, strings: &[f64]) -> Vec<Column> {
+    use super::StringColumns;
     let rows: Vec<&str> = spec.styles.iter().filter(|s| s.row).map(|s| s.name.as_str()).collect();
-    // Offset, and whether the interval put it there.
-    let mut offsets: Vec<(f64, bool)> = Vec::new();
-    if let Some(step) = spec.interval {
-        let (a, b) = ((-section.left / step - 1e-9).ceil() as i64, (section.right / step + 1e-9).floor() as i64);
-        offsets.extend((a..=b).map(|k| (k as f64 * step, true)));
-    }
-    for style in spec.styles.iter().filter(|s| s.corners) {
-        if let Some(l) = line(section, &style.name) {
-            offsets.extend(l.pieces.iter().flat_map(|piece| corners(piece)).map(|p| (p.offset, false)));
+    let at_strings = spec.strings.as_ref().map_or(StringColumns::No, |s| s.columns);
+    // Offset, and how much it is wanted: 2 a string's, 1 the interval's, 0 a corner's.
+    let mut offsets: Vec<(f64, u8)> = Vec::new();
+    if at_strings != StringColumns::Only {
+        if let Some(step) = spec.interval {
+            let (a, b) = ((-section.left / step - 1e-9).ceil() as i64, (section.right / step + 1e-9).floor() as i64);
+            offsets.extend((a..=b).map(|k| (k as f64 * step, 1)));
         }
+        for style in spec.styles.iter().filter(|s| s.corners) {
+            if let Some(l) = line(section, &style.name) {
+                offsets.extend(l.pieces.iter().flat_map(|piece| corners(piece)).map(|p| (p.offset, 0)));
+            }
+        }
+    }
+    if at_strings != StringColumns::No {
+        offsets.extend(strings.iter().filter(|o| **o >= -section.left - 1e-9 && **o <= section.right + 1e-9).map(|o| (*o, 2)));
     }
     offsets.sort_by(|a, b| a.0.total_cmp(&b.0));
     let near = spec.merge.max(SAME);
-    let mut kept: Vec<(f64, bool)> = Vec::with_capacity(offsets.len());
-    for (offset, regular) in offsets {
+    let mut kept: Vec<(f64, u8)> = Vec::with_capacity(offsets.len());
+    for (offset, wanted) in offsets {
         match kept.last_mut() {
             Some(last) if offset - last.0 < near => {
-                if regular && !last.1 {
-                    *last = (offset, true);
+                if wanted > last.1 {
+                    *last = (offset, wanted);
                 }
             }
-            _ => kept.push((offset, regular)),
+            _ => kept.push((offset, wanted)),
         }
     }
     kept.into_iter()

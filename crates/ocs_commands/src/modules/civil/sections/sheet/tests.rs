@@ -12,7 +12,7 @@ use crate::modules::civil::sections::section::{cut, Point, Section};
 use crate::modules::civil::sections::test_support::{grid, holed, surface, Straight, E0, N0};
 
 fn style(name: &str, colour: i16) -> Style {
-    Style { name: name.into(), colour, drawn: true, row: true, corners: false }
+    Style { name: name.into(), colour, drawn: true, row: true, ..Style::default() }
 }
 
 fn spec() -> Spec {
@@ -36,6 +36,8 @@ fn spec() -> Spec {
         crossfall: Some("Design".into()),
         first: 1,
         total: None,
+        note: String::new(),
+        strings: None,
     }
 }
 
@@ -282,4 +284,128 @@ fn columns_closer_than_the_merge_distance_are_one_and_the_interval_stays() {
     // Corners only: the design's own.
     let corners = offsets(&Spec { interval: None, ..spec() });
     assert_eq!(corners.len(), 5, "{corners:?}");
+}
+
+fn strings_spec(place: StringPlace, columns: StringColumns) -> Spec {
+    let mut s = spec();
+    s.styles[1].strings = true;
+    s.strings = Some(Strings { text: StringText::Description, place, columns, check: Some(0.05) });
+    s
+}
+
+/// The design's kerb line at 4 m left (north) and a flat fence at 9 m
+/// right, along the road at chainage 30..50.
+fn kerb_and_fence() -> Vec<marks::StringLine> {
+    let kerb = marks::StringLine { surface: "Design".into(), name: "KB".into(), description: Some("Kerb".into()), points: vec![[E0 + 30.0, N0 + 4.0, 9.88], [E0 + 50.0, N0 + 4.0, 9.88]], flat: false };
+    let fence = marks::StringLine { surface: "Design".into(), name: "FE".into(), description: None, points: vec![[E0 + 30.0, N0 - 9.0, 0.0], [E0 + 50.0, N0 - 9.0, 0.0]], flat: true };
+    vec![kerb, fence]
+}
+
+#[test]
+fn row_names_and_the_legend_take_the_typed_name() {
+    let (ground, design) = surfaces();
+    let mut s = spec();
+    s.styles[0].label = Some("Existing".into());
+    let cell = build(&section_at(40.0, &ground, &design), 40.0, &s);
+    assert!(cell.labels.iter().any(|l| l.text == "Existing" && l.rotation == 0.0));
+    assert!(!cell.labels.iter().any(|l| l.text == "Ground"));
+    let sheets = layout(&[cell], &s, "Made-up road", "25/12/2026", true).unwrap();
+    assert!(sheets.sheets[0].labels.iter().any(|l| l.text == "Existing"), "the legend");
+}
+
+#[test]
+fn notes_go_under_their_chainage_and_one_with_no_section_is_said() {
+    let (found, said) = notes_at(&[0.0, 20.0, 40.0], &[(20.0, "Culvert".into()), (25.0, "Driveway".into()), (20.0004, "under".into())], 3);
+    assert_eq!(found, vec![None, Some("Culvert under".into()), None]);
+    assert_eq!(said.len(), 1);
+    assert!(said[0].contains("25.000") && said[0].contains("Driveway"), "{said:?}");
+    let (ground, design) = surfaces();
+    let s = spec();
+    let section = section_at(40.0, &ground, &design);
+    let plain = build(&section, 40.0, &s);
+    let noted = cell::build_with(&section, 40.0, &s, &cell::Extras { note: Some("Culvert".into()), ..Default::default() });
+    let ch = |c: &cell::Cell| c.labels.iter().find(|l| l.text == "CH 40.000").unwrap().at[1];
+    let note = noted.labels.iter().find(|l| l.text == "Culvert").unwrap();
+    assert!(note.at[1] < ch(&noted) && ch(&noted) > ch(&plain), "the note is under the chainage");
+    assert!((noted.height - plain.height - 1.6 * s.text).abs() < 1e-9);
+    // The set's note by the title, and as the NOTE tag.
+    let sheets = layout(&[noted], &Spec { note: "Levels on the made-up datum".into(), ..s }, "Made-up road", "25/12/2026", true).unwrap();
+    let sheet = &sheets.sheets[0];
+    assert!(sheet.labels.iter().any(|l| l.text == "Levels on the made-up datum"));
+    assert!(sheet.fields.contains(&("NOTE", "Levels on the made-up datum".to_string())));
+}
+
+#[test]
+fn strings_are_written_over_the_section_or_in_the_table_and_get_columns() {
+    let (ground, design) = surfaces();
+    let section = section_at(40.0, &ground, &design);
+    let strings = marks::strings_across(&section, &kerb_and_fence());
+    assert_eq!(strings.len(), 2);
+    let extras = cell::Extras { strings: strings.clone(), ..Default::default() };
+    // Over the section: the description, else the name; columns beside the interval's.
+    let s = strings_spec(StringPlace::Section, StringColumns::Yes);
+    let over = cell::build_with(&section, 40.0, &s, &extras);
+    let kerb = over.labels.iter().find(|l| l.text == "Kerb").expect("the kerb's description");
+    assert_eq!(kerb.colour, Some(1));
+    assert!(over.labels.iter().any(|l| l.text == "FE"), "no description: the name");
+    assert!(over.notes.iter().any(|n| n.contains("FE") && n.contains("no level")), "{:?}", over.notes);
+    let offsets: Vec<f64> = table::columns_with(&section, &s, &[-4.0, 9.0]).iter().map(|c| c.offset).collect();
+    assert!(offsets.contains(&-4.0) && offsets.contains(&9.0) && offsets.contains(&-5.0), "{offsets:?}");
+    // The kerb is 9.88, the design there 10 - 0.03 * 4 = 9.88: not said.
+    assert!(!over.notes.iter().any(|n| n.contains("from its surface")), "{:?}", over.notes);
+    // Only at strings: two columns.
+    let only = strings_spec(StringPlace::Table, StringColumns::Only);
+    assert_eq!(table::columns_with(&section, &only, &[-4.0, 9.0]).len(), 2);
+    let table = cell::build_with(&section, 40.0, &only, &extras);
+    assert!(table.labels.iter().any(|l| l.text == "Strings" && l.rotation == 0.0), "the row's name");
+    assert!(table.labels.iter().any(|l| l.text == "Kerb" && l.rotation != 0.0));
+    // A kerb 0.1 high is said.
+    let mut high = kerb_and_fence();
+    high[0].points.iter_mut().for_each(|p| p[2] += 0.1);
+    let said = cell::build_with(&section, 40.0, &s, &cell::Extras { strings: marks::strings_across(&section, &high), ..Default::default() });
+    assert!(said.notes.iter().any(|n| n.contains("KB") && n.contains("0.100")), "{:?}", said.notes);
+    // In the table without columns: refused.
+    assert!(strings_spec(StringPlace::Table, StringColumns::No).check().is_err());
+    // Strings ticked but not said how they show: refused.
+    assert!(Spec { strings: None, ..strings_spec(StringPlace::Section, StringColumns::No) }.check().is_err());
+}
+
+#[test]
+fn pipes_and_bodies_are_drawn_where_they_cross_and_written_over_the_section() {
+    let (ground, design) = surfaces();
+    let section = section_at(40.0, &ground, &design);
+    let s = spec();
+    // A pipe 2 m under the road, square across it, 0.3 inside and 0.4 outside.
+    let pipe = marks::Pipe { name: "SW1".into(), a: [E0 + 40.0, N0 + 30.0, 6.0], b: [E0 + 40.0, N0 - 30.0, 6.0], inner: Some(0.3), outer: Some(0.4), said: marks::Said::Invert };
+    // Running along the road it is not a crossing ... but one across is.
+    let cut = marks::pipe_across(&section, &pipe);
+    assert!(cut.is_none(), "it runs along the section line");
+    let pipe = marks::Pipe { a: [E0 + 30.0, N0 + 2.0, 6.0], b: [E0 + 50.0, N0 + 2.0, 6.0], ..pipe };
+    let cut = marks::pipe_across(&section, &pipe).unwrap();
+    let unknown = marks::pipe_across(&section, &marks::Pipe { name: "OLD".into(), inner: None, outer: None, a: [E0 + 30.0, N0 - 6.0, 7.0], b: [E0 + 50.0, N0 - 6.0, 7.0], ..pipe.clone() }).unwrap();
+    let slab = ("Slab".to_string(), vec![(vec![[-3.0, 7.0], [3.0, 7.0], [3.0, 7.3], [-3.0, 7.3]], true)]);
+    let plain = build(&section, 40.0, &s);
+    let cell = cell::build_with(&section, 40.0, &s, &cell::Extras { pipes: vec![cut, unknown], bodies: vec![slab], ..Default::default() });
+    // The datum comes down to the pipe's bottom.
+    assert_eq!(cell.datum, 5.0);
+    let crossing: Vec<_> = cell.paths.iter().filter(|p| p.kind == Kind::Crossing).collect();
+    // Two rings, the unsized pipe's cross, the slab.
+    assert_eq!(crossing.len(), 5, "{crossing:?}");
+    assert!(cell.labels.iter().any(|l| l.text == "SW1 OS -2.000 IL 5.850"), "{:?}", cell.labels.iter().map(|l| &l.text).collect::<Vec<_>>());
+    assert!(cell.labels.iter().any(|l| l.text == "OLD OS 6.000 IL 7.000"));
+    assert!(cell.labels.iter().any(|l| l.text == "Slab OS 0.000 TOP 7.300"));
+    assert!(cell.notes.iter().any(|n| n.contains("OLD") && n.contains("no size")), "{:?}", cell.notes);
+    assert!(cell.height > plain.height, "the texts over the section");
+    // The outside ring on paper: 0.4 m across is 1.6 mm at 1:250, and 3.2 mm up.
+    let ring = crossing.iter().find(|p| p.points.len() == 49).unwrap();
+    let (lo, hi) = ring.points.iter().fold(([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]), |(lo, hi), q| ([lo[0].min(q[0]), lo[1].min(q[1])], [hi[0].max(q[0]), hi[1].max(q[1])]));
+    assert!((hi[0] - lo[0] - 1.6).abs() < 1e-3 && (hi[1] - lo[1] - 3.2).abs() < 1e-3, "{lo:?} {hi:?}");
+}
+
+#[test]
+fn an_old_spec_draws_the_same_cell_as_before() {
+    let (ground, design) = surfaces();
+    let section = section_at(40.0, &ground, &design);
+    let s = spec();
+    assert_eq!(build(&section, 40.0, &s), cell::build_with(&section, 40.0, &s, &cell::Extras::default()));
 }

@@ -150,7 +150,7 @@ fn rebuild_makes_the_set_again_with_its_own_settings() {
     assert_eq!(layouts(&app), names);
     let texts = texts_on(&app, "XS 07");
     assert!(texts.iter().any(|t| t == "105.000") && !texts.iter().any(|t| t == "104.000"), "{texts:?}");
-    assert!(app.section_sheets_rebuild(i, "Nope").unwrap_err().contains("Nope"));
+    assert!(app.section_sheets_rebuild(i, "Nope").err().unwrap().contains("Nope"));
 }
 
 #[test]
@@ -177,11 +177,12 @@ fn the_users_title_block_gets_its_attributes_by_tag() {
         // Our own box and sheet text are left out.
         assert!(!texts_on(&app, name).iter().any(|t| t.starts_with("SHEET ")));
     }
-    assert!(app.section_sheets_make(i, &match parse(&format!("{LINE} BLOCK \"Missing\"")).unwrap() {
+    assert!(app.section_sheets_start(i, &match parse(&format!("{LINE} BLOCK \"Missing\"")).unwrap() {
         Command::Make(r) => r,
-        Command::Rebuild(_) => unreachable!(),
+        _ => unreachable!(),
     })
-    .unwrap_err()
+    .err()
+    .unwrap()
     .contains("Missing"));
 }
 
@@ -282,7 +283,7 @@ fn make_the_try_out_sheets() {
     reopened.sort();
     assert_eq!(reopened, names);
     let before = texts_on_set(&again, &names);
-    again.section_sheets_rebuild(j, "MC01 XS").unwrap();
+    let _ = again.section_sheets_rebuild(j, "MC01 XS").unwrap();
     assert_eq!(texts_on_set(&again, &names), before, "the same sheets again");
 }
 
@@ -347,4 +348,194 @@ fn a_set_of_the_first_part_is_drawn_and_rebuilt_exactly_as_before() {
     let _ = app.run_command_line(r#"SECTIONSHEETS REBUILD "XS""#);
     assert_eq!(drawn(&app, "XS"), made, "the rebuild draws the same");
     assert_eq!((made.len(), digest(&made)), FIRST_PART);
+}
+
+/// Adds `e` to model space on `layer`.
+fn put(app: &mut OpenCADStudio, layer: &str, mut e: EntityType) -> Handle {
+    let i = app.active_tab;
+    let doc = &mut app.tabs[i].scene.session.document;
+    if doc.layers.get(layer).is_none() {
+        let _ = doc.layers.add(document::tables::Layer::new(layer));
+    }
+    e.common_mut().layer = layer.to_string();
+    app.tabs[i].scene.add_entity(e)
+}
+
+fn poly3d(points: &[[f64; 3]]) -> EntityType {
+    EntityType::Polyline3D(document::entities::Polyline3D::from_points(points.iter().map(|p| Vector3::new(E + p[0], N + p[1], p[2])).collect()))
+}
+
+/// A pipe size of the catalog whose inside and outside both read, with them.
+fn a_sized_pipe(app: &mut OpenCADStudio) -> (Handle, String) {
+    let i = app.active_tab;
+    let doc = &mut app.tabs[i].scene.session.document;
+    let network = c3d::add_pipe_network(doc, "Storm", None).unwrap();
+    for family in c3d::network_part_families() {
+        for size in c3d::network_pipe_sizes(family) {
+            let Ok(h) = c3d::add_pipe_of_size(doc, network, size, Vector3::new(E - 50.0, N + 50.0, 0.0), Vector3::new(E - 40.0, N + 50.0, 0.0)) else { continue };
+            let read = doc.get_entity(h).and_then(|e| super::super::conform_surface::civil(e, "AECC_PIPE")).and_then(|a| ocs_model::entities::civil::pipe_cut_data(a, doc));
+            doc.remove_entity(h);
+            if read.is_some_and(|r| r.2.is_some() && r.3.is_some()) {
+                return (network, size.to_string());
+            }
+        }
+    }
+    panic!("no pipe size reads its inside and outside");
+}
+
+/// The made-up road with strings, pipes and a service: "Edges" is a surface
+/// built from two breaklines (the kerb on layer KERB, described "Kerb
+/// line", and the edge on layer EDGE, not described) 5 m each side at
+/// 104; a flat fence 12 m right; a pipe along the road 3 m left at 97
+/// (crossing chainage 40 square) and one across it at 96 (crossing
+/// chainage 60 skew); a gas line across chainage 80 whose level is its top.
+fn full() -> (OpenCADStudio, String, String) {
+    let mut app = app();
+    let kerb = put(&mut app, "KERB", poly3d(&[[-5.0, 5.0, 104.0], [105.0, 5.0, 104.0]]));
+    let edge = put(&mut app, "EDGE", poly3d(&[[-5.0, -5.0, 104.0], [105.0, -5.0, 104.0]]));
+    let fence = document::entities::LwPolyline::from_points(vec![Vector2::new(E - 5.0, N - 12.0), Vector2::new(E + 105.0, N - 12.0)]);
+    put(&mut app, "FENCE", EntityType::LwPolyline(fence));
+    put(&mut app, "GAS", poly3d(&[[75.0, -20.0, 99.0], [85.0, 20.0, 99.0]]));
+    let i = app.active_tab;
+    {
+        let doc = &mut app.tabs[i].scene.session.document;
+        let mut layer = doc.layers.get("KERB").unwrap().clone();
+        layer.description = "Kerb line".into();
+        doc.layers.remove("KERB");
+        let _ = doc.layers.add(layer);
+        let corners: Vec<Vector3> = [(-5.0, 5.0), (105.0, 5.0), (105.0, -5.0), (-5.0, -5.0)].iter().map(|(x, y)| Vector3::new(E + x, N + y, 104.0)).collect();
+        let edges = c3d::add_tin_surface(doc, "Edges", &corners, None).unwrap();
+        c3d::add_tin_surface_breakline(doc, edges, c3d::TinBreaklineType::Standard, &[kerb, edge], 0.1, 0.0, 0.0, 0.0, "Road edges").unwrap();
+    }
+    let (network, size) = a_sized_pipe(&mut app);
+    let doc = &mut app.tabs[i].scene.session.document;
+    let square = c3d::add_pipe_of_size(doc, network, &size, Vector3::new(E + 30.0, N + 3.0, 97.0), Vector3::new(E + 50.0, N + 3.0, 97.0)).unwrap();
+    c3d::add_pipe_of_size(doc, network, &size, Vector3::new(E + 55.0, N - 10.0, 96.0), Vector3::new(E + 65.0, N + 10.0, 96.0)).unwrap();
+    let a = super::super::conform_surface::civil(doc.get_entity(square).unwrap(), "AECC_PIPE").unwrap();
+    let name = a.network_part_name().unwrap_or_default();
+    let (.., inner, _) = ocs_model::entities::civil::pipe_cut_data(a, doc).unwrap();
+    // The invert under the square crossing, by hand.
+    let invert = format!("{:.3}", 97.0 - inner.unwrap() / 2.0);
+    (app, name, invert)
+}
+
+const FULL: &str = r#"SECTIONSHEETS ALIGNMENT "Road" SURFACE "Ground" COLOUR 3 LABEL "Existing" STRINGLAYERS "FENCE" SURFACE "Design" COLOUR 1 CORNERS YES SURFACE "Edges" COLOUR 5 DRAWN NO ROW NO STRINGS YES STRINGTEXT DESCRIPTION STRINGPLACE SECTION STRINGCOLUMNS YES STRINGCHECK 0.05 PIPES YES SERVICE "GAS" DIAMETER 0.1 LEVEL TOP FROM "Ground" TO "Design" CROSSFALL "Design" STEEP 20 SLOPEDECIMALS 1 INTERVAL 20 LEFT 15 RIGHT 15 SCALE 200 EXAGGERATION 2 COLUMNS 2 CENTRE 100 TABLE 5 DECIMALS 3 TEXT 2 DATUM 1 PAPER 420,297 MARGIN 10 TITLEHEIGHT 20 TITLE "Made-up road" NOTE "Levels on the made-up datum" NOTEAT 20 "Culvert" NOTEAT 25 "Driveway" NAME "XS""#;
+
+fn all_texts(app: &OpenCADStudio) -> Vec<String> {
+    layouts(app).iter().flat_map(|n| texts_on(app, n)).collect()
+}
+
+fn said(app: &OpenCADStudio) -> Vec<String> {
+    app.command_line.history.iter().map(|l| l.text.clone()).collect()
+}
+
+#[test]
+fn strings_pipes_services_and_notes_are_on_the_sheets_and_rebuilt() {
+    let (mut app, pipe, invert) = full();
+    let _ = app.run_command_line(FULL);
+    let texts = all_texts(&app);
+    let said = said(&app);
+    assert!(!layouts(&app).is_empty(), "{said:?}");
+    // Row name and legend; the set's note; the note at 20; the one at 25 said.
+    assert!(texts.iter().any(|t| t == "Existing") && !texts.iter().any(|t| t == "Ground"), "{texts:?}");
+    assert!(texts.iter().filter(|t| *t == "Levels on the made-up datum").count() == layouts(&app).len(), "on every sheet");
+    assert_eq!(texts.iter().filter(|t| *t == "Culvert").count(), 1);
+    assert!(!texts.iter().any(|t| t == "Driveway"));
+    assert!(said.iter().any(|l| l.contains("25.000") && l.contains("Driveway")), "{said:?}");
+    // Strings: the kerb by its layer's description, the edge and the fence by their layers' names (said).
+    let sections = 6;
+    assert_eq!(texts.iter().filter(|t| *t == "Kerb line").count(), sections, "{texts:?}");
+    assert_eq!(texts.iter().filter(|t| *t == "EDGE").count(), sections);
+    assert_eq!(texts.iter().filter(|t| *t == "FENCE").count(), sections);
+    assert!(said.iter().any(|l| l.contains("named by their layer")), "{said:?}");
+    assert!(said.iter().any(|l| l.contains("No description") && l.contains("EDGE") && l.contains("FENCE")), "{said:?}");
+    assert!(said.iter().any(|l| l.contains("FENCE") && l.contains("no level")), "the flat fence is said");
+    assert!(!said.iter().any(|l| l.contains("from its surface")), "the edges sit on their surface: {said:?}");
+    // The pipes: the square crossing at chainage 40, 3 m left, its invert by hand.
+    assert!(texts.iter().any(|t| *t == format!("{pipe} OS -3.000 IL {invert}")), "{pipe} {invert}: {texts:?}");
+    assert!(texts.iter().any(|t| t.contains(" OS 0.000 IL ") && t.starts_with(&pipe[..pipe.len().min(4)])), "the skew one at 60");
+    // The gas line, known by its top.
+    assert!(texts.iter().any(|t| t == "GAS OS 0.000 TOP 99.000"), "{texts:?}");
+    // Rebuilt by name: the same.
+    let made = drawn(&app, "XS");
+    let _ = app.run_command_line(r#"SECTIONSHEETS REBUILD "XS""#);
+    assert_eq!(drawn(&app, "XS"), made);
+    // A kerb line gone: what is left is used and the rest said.
+    let i = app.active_tab;
+    let kerb = app.tabs[i].scene.session.document.entities().find(|e| e.common().layer == "KERB").map(|e| e.common().handle).unwrap();
+    app.tabs[i].scene.erase_entities(&[kerb]);
+    let _ = app.run_command_line(r#"SECTIONSHEETS REBUILD "XS""#);
+    assert!(!all_texts(&app).iter().any(|t| t == "Kerb line"));
+    assert!(self::said(&app).iter().any(|l| l.contains("no longer in the drawing")), "{:?}", self::said(&app));
+}
+
+/// The made-up IFC file (a pipe into a pit, and a slab) attached along the
+/// road, raised 80 m so its pipe's centre is at 99, and a 3D solid.
+fn with_bodies() -> (OpenCADStudio, tempfile::TempDir) {
+    const THREE: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/quick-profile/three-bodies.ifc"));
+    let mut app = app();
+    let i = app.active_tab;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("three.ifc");
+    std::fs::write(&path, THREE).unwrap();
+    app.tabs[i].current_path = Some(dir.path().join("host.dxf"));
+    app.tabs[i].scene.session.document.header.insertion_units = 6;
+    let model = crate::ifc_plan::load_model(THREE).unwrap();
+    let view = crate::io::xref::ifc_slice::View::new(&model, 0, 1.0, 3.0).unwrap();
+    let read = crate::io::xref::ifc_slice::from_model(&model, &path, &view).unwrap();
+    app.place_ifc_at(i, &path, &view, read, [0.0, 0.0], 0.0);
+    app.finish_pending_history(i);
+    let doc = &mut app.tabs[i].scene.session.document;
+    let h = doc.entities().find(|e| matches!(e, EntityType::Insert(x) if x.block_name.to_lowercase().starts_with("three"))).map(|e| e.common().handle).unwrap();
+    let Some(EntityType::Insert(insert)) = doc.get_entity_mut(h) else { unreachable!() };
+    insert.insert_point.z = 80.0;
+    // A box 2 m along, 1 m across and 1 m high, 8 m left of chainage 60, from 100 to 101.
+    let body = crate::scene::model::solid_model::box_solid([E + 60.0, N + 8.0, 100.5], 2.0, 1.0, 1.0).unwrap();
+    let entity = crate::app::model_ops::entity_with_boolean_body(EntityType::Solid3D(document::entities::Solid3D::new()), &body).unwrap();
+    let solid = app.tabs[i].scene.add_entity(entity);
+    app.tabs[i].scene.models.solid_models.insert(solid, body);
+    (app, dir)
+}
+
+fn bodies_request() -> Request {
+    let line = LINE.replace("INTERVAL 20", "INTERVAL 20 EXTRA 5,12.5").replace("SURFACE \"Design\" COLOUR 1", "SURFACE \"Design\" COLOUR 1 PIPES NO BODIES YES");
+    match parse(&line).unwrap() {
+        Command::Make(r) => r,
+        _ => unreachable!(),
+    }
+}
+
+#[test]
+fn ifc_objects_and_solids_are_cut_in_the_background_and_written_when_done() {
+    let _lock = crate::headless_ui_lock();
+    let (mut app, _dir) = with_bodies();
+    let i = app.active_tab;
+    let Ok(Begun::Background(id, work)) = app.section_sheets_begin(i, &bodies_request()) else { panic!("in the background") };
+    assert!(layouts(&app).is_empty(), "nothing written yet");
+    // Another run waits for this one.
+    assert!(app.section_sheets_begin(i, &bodies_request()).err().unwrap().contains("CANCEL"));
+    work();
+    assert!(app.section_sheets_done(id).unwrap());
+    let texts = all_texts(&app);
+    // The IFC pipe (0.3 radius in the file) cut square at chainage 5: its top 0.3 over its centre at 99.
+    assert!(texts.iter().any(|t| t == "Pipe 1 OS 0.000 TOP 99.300"), "{texts:?}");
+    // The pit (2 m square, walls 0.2, from x 11 to 13 by the file) at 12.5: its walls at 1 m each side, its top at 20 + 80.
+    assert!(texts.iter().any(|t| t == "Pit 1 OS 0.000 TOP 100.000"), "{texts:?}");
+    let solid = crate::tr!("quick-profile", "body-solid");
+    assert!(texts.iter().any(|t| *t == format!("{solid} OS -8.000 TOP 101.000")), "{texts:?}");
+}
+
+#[test]
+fn a_run_cancelled_writes_nothing() {
+    let _lock = crate::headless_ui_lock();
+    let (mut app, _dir) = with_bodies();
+    let i = app.active_tab;
+    let Ok(Begun::Background(id, work)) = app.section_sheets_begin(i, &bodies_request()) else { panic!("in the background") };
+    let _ = app.run_command_line("SECTIONSHEETS CANCEL");
+    work();
+    assert!(!app.section_sheets_done(id).unwrap());
+    assert!(layouts(&app).is_empty());
+    assert!(said(&app).iter().any(|l| l.contains("cancelled")));
+    // Free again.
+    assert!(matches!(app.section_sheets_begin(i, &bodies_request()), Ok(Begun::Background(..))));
 }

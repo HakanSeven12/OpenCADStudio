@@ -31,7 +31,7 @@ pub struct Sheets {
 }
 
 /// The tags a title block's attributes are filled by.
-pub const TAGS: [&str; 6] = ["TITLE", "SCALE", "SHEET", "SHEETS", "CHAINAGE", "DATE"];
+pub const TAGS: [&str; 7] = ["TITLE", "SCALE", "SHEET", "SHEETS", "CHAINAGE", "DATE", "NOTE"];
 
 fn rectangle(x0: f64, y0: f64, x1: f64, y1: f64, kind: Kind) -> Path {
     Path { points: vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]], colour: None, kind }
@@ -101,7 +101,7 @@ pub fn layout(cells: &[Cell], spec: &Spec, title: &str, date: &str, own_block: b
         for (k, s) in drawn.iter().enumerate() {
             let y = y1 - t - (k as f64 + 1.0) * 1.6 * t + 0.6 * t;
             paths.push(Path { points: vec![[x0 + t, y + 0.4 * t], [x0 + 4.0 * t, y + 0.4 * t]], colour: Some(s.colour), kind: Kind::Surface });
-            labels.push(Label { at: [x0 + 5.0 * t, y], height: t, rotation: 0.0, text: s.name.clone(), colour: Some(s.colour), align: Align::Left });
+            labels.push(Label { at: [x0 + 5.0 * t, y], height: t, rotation: 0.0, text: s.shown().to_string(), colour: Some(s.colour), align: Align::Left });
         }
         let mut chainages = Vec::with_capacity(on.len());
         for (k, x, y) in &on {
@@ -122,6 +122,7 @@ pub fn layout(cells: &[Cell], spec: &Spec, title: &str, date: &str, own_block: b
             ("SHEETS", total.to_string()),
             ("CHAINAGE", range.clone()),
             ("DATE", date.to_string()),
+            ("NOTE", spec.note.clone()),
         ];
         if own_block && spec.title_height > 0.0 {
             let (b0, b1) = (spec.margin, spec.margin + spec.title_height);
@@ -129,7 +130,16 @@ pub fn layout(cells: &[Cell], spec: &Spec, title: &str, date: &str, own_block: b
             let middle = (b0 + b1) / 2.0;
             let big = (1.5 * t).min(spec.title_height / 3.0);
             let small = t.min(spec.title_height / 4.0);
-            labels.push(Label { at: [x0 + t, middle - big / 2.0], height: big, rotation: 0.0, text: title.to_string(), colour: None, align: Align::Left });
+            if spec.note.trim().is_empty() {
+                labels.push(Label { at: [x0 + t, middle - big / 2.0], height: big, rotation: 0.0, text: title.to_string(), colour: None, align: Align::Left });
+            } else {
+                // The note under the title.
+                labels.push(Label { at: [x0 + t, middle - big / 2.0 + 0.75 * small], height: big, rotation: 0.0, text: title.to_string(), colour: None, align: Align::Left });
+                labels.push(Label { at: [x0 + t, middle - big / 2.0 - 1.25 * small], height: small, rotation: 0.0, text: spec.note.clone(), colour: None, align: Align::Left });
+                if length(&spec.note, small) + length(&range, small) / 2.0 + 2.0 * t > (x1 - x0) / 2.0 {
+                    notes.push(crate::t!("The note is longer than the left half of the title block: it may run into the chainages.").into_owned());
+                }
+            }
             let centre = (x0 + x1) / 2.0;
             labels.push(Label { at: [centre, middle + 0.25 * small], height: small, rotation: 0.0, text: range.clone(), colour: None, align: Align::Centre });
             labels.push(Label { at: [centre, middle - 1.25 * small], height: small, rotation: 0.0, text: scale.clone(), colour: None, align: Align::Centre });
@@ -141,5 +151,8 @@ pub fn layout(cells: &[Cell], spec: &Spec, title: &str, date: &str, own_block: b
         }
         sheets.push(Sheet { number, total, from, to, chainages, paths, labels, fields });
     }
+    // Each said once.
+    let mut seen = std::collections::HashSet::new();
+    notes.retain(|n| seen.insert(n.clone()));
     Ok(Sheets { sheets, notes })
 }

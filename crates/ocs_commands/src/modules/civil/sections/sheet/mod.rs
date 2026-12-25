@@ -16,15 +16,20 @@
 pub mod cell;
 pub mod fan;
 pub mod layout;
+pub mod marks;
 pub mod table;
 
+#[cfg(test)]
+mod marks_tests;
 #[cfg(test)]
 mod tests;
 
 /// How one surface is shown.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Style {
     pub name: String,
+    /// What its table row and the legend call it; its name when none.
+    pub label: Option<String>,
     /// AutoCAD colour index.
     pub colour: i16,
     /// Its line is drawn in the section.
@@ -33,6 +38,59 @@ pub struct Style {
     pub row: bool,
     /// The table has a column at each of its own corners.
     pub corners: bool,
+    /// Its strings are the lines its definition was built from.
+    pub strings: bool,
+    /// Its strings are the lines on these layers (a surface of triangles
+    /// only keeps no lines of its own).
+    pub string_layers: Vec<String>,
+}
+
+impl Style {
+    /// What its row and the legend call it.
+    pub fn shown(&self) -> &str {
+        self.label.as_deref().filter(|l| !l.trim().is_empty()).unwrap_or(&self.name)
+    }
+
+    /// It has strings.
+    pub fn has_strings(&self) -> bool {
+        self.strings || !self.string_layers.is_empty()
+    }
+}
+
+/// What a string is written by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StringText {
+    Name,
+    Description,
+}
+
+/// Where a string's text goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StringPlace {
+    /// A row at the top of the table, over the string's column.
+    Table,
+    /// Over the section, joined to the crossing by a leader.
+    Section,
+}
+
+/// Table columns at the strings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StringColumns {
+    No,
+    /// Beside those of the interval and the corners.
+    Yes,
+    /// The only columns.
+    Only,
+}
+
+/// How the strings are shown.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Strings {
+    pub text: StringText,
+    pub place: StringPlace,
+    pub columns: StringColumns,
+    /// A string further than this from its surface where it crosses is said.
+    pub check: Option<f64>,
 }
 
 /// What the sheets look like. Lengths on paper are in millimetres.
@@ -77,6 +135,10 @@ pub struct Spec {
     pub first: usize,
     /// The total written on each sheet; the set's own last number when none.
     pub total: Option<usize>,
+    /// Written on every sheet by the title.
+    pub note: String,
+    /// How the strings are shown; none for no strings.
+    pub strings: Option<Strings>,
 }
 
 impl Spec {
@@ -114,8 +176,22 @@ impl Spec {
         if !(self.merge.is_finite() && self.merge >= 0.0) {
             return Err(crate::tf!("{} is zero or more.", "MERGE").into_owned());
         }
-        if self.interval.is_none() && !self.styles.iter().any(|s| s.corners) {
+        let at_strings = self.strings.as_ref().is_some_and(|s| s.columns != StringColumns::No);
+        if self.interval.is_none() && !self.styles.iter().any(|s| s.corners) && !at_strings {
             return Err(crate::t!("Give the table an interval, its columns at the corners, or both.").into_owned());
+        }
+        if let Some(s) = &self.strings {
+            if !self.styles.iter().any(Style::has_strings) {
+                return Err(crate::t!("Strings are shown for a surface that has them: tick its strings or pick their layers.").into_owned());
+            }
+            if s.place == StringPlace::Table && s.columns == StringColumns::No {
+                return Err(crate::t!("Strings written in the table need their table columns.").into_owned());
+            }
+            if let Some(c) = s.check {
+                positive("STRINGCHECK", c)?;
+            }
+        } else if self.styles.iter().any(Style::has_strings) {
+            return Err(crate::t!("Say how the strings are shown: their text, where it goes and their table columns.").into_owned());
         }
         if self.styles.is_empty() {
             return Err(crate::t!("Name the surfaces to draw.").into_owned());
@@ -144,6 +220,9 @@ pub enum Kind {
     /// to texts moved aside.
     Drop,
     Table,
+    /// Pipes, services and bodies cut by the section, and the marks of
+    /// strings.
+    Crossing,
 }
 
 /// A line on paper.
@@ -185,4 +264,26 @@ pub fn length(text: &str, height: f64) -> f64 {
 pub fn fixed(value: f64, decimals: usize) -> String {
     let s = format!("{value:.decimals$}");
     if s.starts_with('-') && s[1..].chars().all(|c| c == '0' || c == '.') { s[1..].to_string() } else { s }
+}
+
+/// The typed note of each section, by the chainage it was typed at, and
+/// what was said of notes at a chainage with no section. `shown` are the
+/// sections' chainages as read on the alignment; a note belongs to the one
+/// that reads the same to `decimals`.
+pub fn notes_at(shown: &[f64], notes: &[(f64, String)], decimals: usize) -> (Vec<Option<String>>, Vec<String>) {
+    let close = 0.5 * 10f64.powi(-(decimals as i32));
+    let mut out: Vec<Option<String>> = vec![None; shown.len()];
+    let mut said = Vec::new();
+    for (at, text) in notes {
+        match shown.iter().position(|s| (s - at).abs() < close) {
+            Some(k) => {
+                out[k] = Some(match out[k].take() {
+                    Some(before) => format!("{before} {text}"),
+                    None => text.clone(),
+                })
+            }
+            None => said.push(crate::tf!("No section at chainage {}: its note \"{}\" is not shown.", fixed(*at, decimals), text).into_owned()),
+        }
+    }
+    (out, said)
 }

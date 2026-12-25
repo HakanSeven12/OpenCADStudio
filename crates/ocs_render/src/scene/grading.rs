@@ -2322,9 +2322,24 @@ fn record_surface(document: &Document, group: Handle) -> Option<Handle> {
     })
 }
 
+/// Ring `ring` with each side cut in even pieces: as many as `spacing`
+/// goes into it whole (measured: 25 in two, 20 in two, 50 in five).
+// ponytail: a side of 1.5 spacings gives one piece; the application's
+// rounding past halves is not measured.
+fn pieces(ring: &[[f64; 3]], spacing: f64) -> Vec<Vector3> {
+    let mut out = Vec::new();
+    for w in ring.windows(2) {
+        let (a, b) = (Vector3::new(w[0][0], w[0][1], w[0][2]), Vector3::new(w[1][0], w[1][1], w[1][2]));
+        let n = if spacing > 0.0 { ((b.x - a.x).hypot(b.y - a.y) / spacing).floor().max(1.0) as usize } else { 1 };
+        out.extend((0..n).map(|i| a + (b - a) * (i as f64 / n as f64)));
+    }
+    out.extend(ring.last().map(|p| Vector3::new(p[0], p[1], p[2])));
+    out
+}
+
 /// Builds the surface the group's record keeps (see [`record_surface`])
-/// again from all its gradings: these tools' and the drawing's own
-/// records, a record these tools cannot work out by the faces it keeps.
+/// again from all its gradings: each record by the faces it keeps, these
+/// tools' own gradings worked out.
 /// Left as it is, with a notice (see [`take_notice`]), when a record's
 /// faces cannot be read either.
 fn rebuild_record_surface(document: &mut Document, group: Handle) -> Result<Option<Handle>, String> {
@@ -2332,25 +2347,23 @@ fn rebuild_record_surface(document: &mut Document, group: Handle) -> Result<Opti
     let Some(document::objects::ObjectType::Civil(a)) = document.objects.get(&group) else { return Ok(None) };
     let Some(c3d::GradingGroupRecord::Group(g)) = a.grading_group() else { return Ok(None) };
     let (mut records, mut faces) = (Vec::new(), Vec::new());
+    let spacing = tessellation_of(document, group).0;
     for h in g.references.iter().map(|h| Handle::new(*h)).filter(|h| document.get_entity(*h).and_then(tie::arch).is_some_and(|a| a.dxf_name == "AECC_GRADING")) {
-        // Worked out again only where that gives the daylight the record
-        // keeps (the application rebuilds the surface from the stored
-        // faces: a record's own daylight stands, however it came to be).
-        let stored = c3d::create::grade_to_distance_of(document, h).map(|g| g.daylight);
-        // ponytail: told apart point by point where both give as many; a
-        // daylight of another count (a corner told otherwise) is taken as
-        // the same.
-        let same = |d: &[[f64; 3]]| stored.as_deref().is_none_or(|s| s.len() != d.len() || s.iter().zip(d).all(|(p, q)| p.iter().zip(q).all(|(a, b)| (a - b).abs() <= 1e-3)));
-        match made_link(document, h).map(|r| r.1).filter(|l| work_out(document, l).ok().is_some_and(|g| daylight_of(&g).is_some_and(|d| same(&d)))) {
+        // The faces the record keeps (measured: the application builds the
+        // surface from those, each side cut in even pieces near the group's
+        // spacing, its arcs in short chords; a record's own daylight
+        // stands, also one older than its footprint); worked out only
+        // where the record gives none.
+        if let Some(rings) = c3d::create::grading_face_rings(document, h) {
+            faces.extend(rings.into_iter().filter(|r| r.len() > 3).map(|r| pieces(&r, spacing)));
+            continue;
+        }
+        match made_link(document, h).map(|r| r.1).filter(|l| work_out(document, l).is_ok()) {
             Some(link) => records.push(link),
-            // Its faces as the record keeps them.
-            None => match c3d::create::grading_face_rings(document, h) {
-                Some(rings) => faces.extend(rings.into_iter().filter(|r| r.len() > 3).map(|r| r.into_iter().map(|[x, y, z]| Vector3::new(x, y, z)).collect::<Vec<_>>())),
-                None => {
-                    NOTICE.with(|n| *n.borrow_mut() = Some("The grading group's surface is not built again: it holds gradings these tools cannot work out.".into()));
-                    return Ok(None);
-                }
-            },
+            None => {
+                NOTICE.with(|n| *n.borrow_mut() = Some("The grading group's surface is not built again: it holds gradings these tools cannot work out.".into()));
+                return Ok(None);
+            }
         }
     }
     let definitions = definitions_with(document, group, &records, faces);

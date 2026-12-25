@@ -63,6 +63,7 @@ libloading = "0.9"
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-app-kit = { version = "0.2", features = ["NSApplication", "NSFont", "NSResponder", "NSRunningApplication", "NSEvent", "block2", "NSScreen", "NSView", "NSWindow", "NSButton", "NSControl"] }
 block2 = "0.5"
+objc2-foundation = { version = "0.2", features = ["NSDate", "NSNotification", "NSOperation", "NSProcessInfo", "NSString", "NSThread", "block2"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 ocs_plugin_api = { path = "../ocs_plugin_api", features = ["host"] }

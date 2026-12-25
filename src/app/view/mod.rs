@@ -48,6 +48,8 @@ struct ViewportPickSurface(bool);
 struct ViewportPointerState {
     middle_drag: bool,
     left_drag: bool,
+    /// The left button is down from the click that activated the application.
+    activating: bool,
     position: Option<iced::Point>,
 }
 
@@ -73,6 +75,29 @@ impl ViewportPointerState {
         self.position
             .map(iced::mouse::Cursor::Available)
             .unwrap_or(fallback)
+    }
+
+    /// Whether `event` belongs to the click that brought the application to
+    /// the front, which does nothing in the drawing. The release goes with its
+    /// press: on its own it would still place a hot grip.
+    fn takes_activating_click(
+        &mut self,
+        event: &iced::mouse::Event,
+        bounds: iced::Rectangle,
+        cursor: iced::mouse::Cursor,
+    ) -> bool {
+        use iced::mouse::{Button, Event as Mouse};
+        match event {
+            Mouse::ButtonPressed(Button::Left) => {
+                self.activating =
+                    cursor.is_over(bounds) && crate::input::activation::last_press_activated();
+                self.activating
+            }
+            Mouse::ButtonReleased(Button::Left) => {
+                std::mem::take(&mut self.activating) && cursor.is_over(bounds)
+            }
+            _ => false,
+        }
     }
 }
 
@@ -204,6 +229,9 @@ impl iced::widget::canvas::Program<Message> for ViewportPickSurface {
             return None;
         };
         let cursor = state.event_cursor(event, cursor);
+        if state.takes_activating_click(event, bounds, cursor) {
+            return Some(Action::capture());
+        }
         match event {
             Mouse::ButtonPressed(Button::Left) => cursor.position_in(bounds).map(|position| {
                 state.left_drag = true;
@@ -272,6 +300,9 @@ impl iced::widget::canvas::Program<Message> for PaneDragSurface {
             return None;
         };
         let cursor = state.event_cursor(event, cursor);
+        if state.takes_activating_click(event, bounds, cursor) {
+            return Some(Action::capture());
+        }
         match event {
             Mouse::ButtonPressed(Button::Left) => cursor.position_in(bounds).map(|position| {
                 state.left_drag = true;
@@ -5609,6 +5640,7 @@ impl OpenCADStudio {
             .map(|v0| Message::Background(BackgroundMsg::PointCloudRead(v0)));
         #[cfg(target_arch = "wasm32")]
         let point_cloud_reads = Subscription::none();
+        crate::input::activation::watch_presses();
         iced::Subscription::batch([
             if self.space_mouse.spacemouse.moving() && self.space_mouse.spacemouse_focused && !self.space_mouse.spacemouse_paused {
                 crate::app::tool_windows::main_window_frames().map(|v0| Message::SpaceMouse(SpaceMouseMsg::Frame(v0)))
@@ -7981,6 +8013,63 @@ mod tests {
                 .update(&mut pane, &press, bounds, hidden)
                 .is_none());
         }
+    }
+
+    #[test]
+    fn the_click_that_activates_the_application_does_nothing_in_the_drawing() {
+        use crate::input::activation::record_press;
+        use iced::mouse::{Button, Cursor, Event as Mouse};
+        use iced::widget::canvas::Program;
+        let bounds = iced::Rectangle::new(iced::Point::ORIGIN, iced::Size::new(800.0, 600.0));
+        let over = Cursor::Available(iced::Point::new(150.0, 100.0));
+        let outside = Cursor::Available(iced::Point::new(900.0, 100.0));
+        let press = iced::Event::Mouse(Mouse::ButtonPressed(Button::Left));
+        let release = iced::Event::Mouse(Mouse::ButtonReleased(Button::Left));
+
+        fn check(
+            surface: &impl Program<Message, State = ViewportPointerState>,
+            bounds: iced::Rectangle,
+            steps: &[(&iced::Event, Cursor, bool, bool, bool)],
+        ) {
+            let mut state = ViewportPointerState::default();
+            for (step, (event, cursor, activated, publishes, captures)) in steps.iter().enumerate()
+            {
+                record_press(*activated);
+                let (message, status) = surface
+                    .update(&mut state, event, bounds, *cursor)
+                    .map(|action| {
+                        let (message, _, status) = action.into_inner();
+                        (message, status)
+                    })
+                    .unwrap_or((None, iced::event::Status::Ignored));
+                assert_eq!(message.is_some(), *publishes, "step {step} publishes");
+                assert_eq!(
+                    status == iced::event::Status::Captured,
+                    *captures,
+                    "step {step} captures"
+                );
+            }
+        }
+        let steps = [
+            // The release goes with its press: alone it would still place a
+            // hot grip. Both are captured, so the area around hears neither.
+            (&press, over, true, false, true),
+            (&release, over, true, false, true),
+            // The next click works as usual.
+            (&press, over, false, true, true),
+            (&release, over, false, false, false),
+            // Released past the edge, the click leaves nothing behind.
+            (&press, over, true, false, true),
+            (&release, outside, true, false, false),
+            (&press, over, false, true, true),
+            (&release, outside, false, true, false),
+            // A button beside the drawing still takes the activating click.
+            (&press, outside, true, false, false),
+            (&release, over, true, false, false),
+        ];
+        check(&ViewportPickSurface(false), bounds, &steps);
+        check(&PaneDragSurface(2), bounds, &steps);
+        record_press(false);
     }
 
     #[test]

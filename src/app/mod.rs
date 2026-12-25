@@ -175,6 +175,8 @@ mod import_command_tests;
 #[cfg(test)]
 mod helix_typed_values_tests;
 #[cfg(test)]
+mod template_current_layer_tests;
+#[cfg(test)]
 mod list_history_tests;
 #[cfg(test)]
 mod mtext_follows_style_tests;

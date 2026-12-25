@@ -8666,6 +8666,9 @@ drape-image =
     .select-both = Sélectionnez les maillages et l'image à y draper ou [Off] :
     .select-meshes = Sélectionnez les maillages :
 
+own-folders =
+    .stayed-behind = Le dessin est enregistré, mais le dossier contenant ses fichiers n'a pas pu être copié. Il utilise toujours __ocs_fmt_0__. __ocs_fmt_1__
+
 ifc2plan =
     .attach-hint = Pour utiliser un fichier IFC dans un dessin, attachez-le avec XATTACH.
     .section = Coupe

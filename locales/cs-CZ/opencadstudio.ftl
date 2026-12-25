@@ -8669,6 +8669,9 @@ drape-image =
     .select-both = Vyberte sítě a obrázek, který je má pokrýt, nebo [Off]:
     .select-meshes = Vyberte sítě:
 
+own-folders =
+    .stayed-behind = Výkres je uložen, ale složku s jeho soubory se nepodařilo zkopírovat. Stále používá __ocs_fmt_0__. __ocs_fmt_1__
+
 ifc2plan =
     .attach-hint = Chcete-li ve výkresu použít soubor IFC, připojte jej příkazem XATTACH.
     .section = Řez

@@ -8665,6 +8665,9 @@ drape-image =
     .select-both = Selezionare le mesh e l'immagine da stendervi sopra o [Off]:
     .select-meshes = Selezionare le mesh:
 
+own-folders =
+    .stayed-behind = Il disegno è stato salvato, ma non è stato possibile copiare la cartella con i suoi file. Usa ancora __ocs_fmt_0__. __ocs_fmt_1__
+
 ifc2plan =
     .attach-hint = Per usare un file IFC in un disegno, collegarlo con XATTACH.
     .section = Sezione

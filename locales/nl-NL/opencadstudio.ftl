@@ -8664,6 +8664,9 @@ drape-image =
     .select-both = Selecteer de meshes en de afbeelding die eroverheen komt of [Off]:
     .select-meshes = Selecteer de meshes:
 
+own-folders =
+    .stayed-behind = De tekening is opgeslagen, maar de map met de bijbehorende bestanden kon niet worden gekopieerd. De tekening gebruikt nog steeds __ocs_fmt_0__. __ocs_fmt_1__
+
 ifc2plan =
     .attach-hint = Koppel een IFC-bestand met XATTACH om het in een tekening te gebruiken.
     .section = Doorsnede

@@ -8667,6 +8667,9 @@ drape-image =
     .select-both = To‘rlarni va ular ustiga yoyiladigan rasmni tanlang yoki [Off]:
     .select-meshes = To‘rlarni tanlang:
 
+own-folders =
+    .stayed-behind = Chizma saqlandi, lekin uning fayllari joylashgan papkadan nusxa olib bo‘lmadi. U hali ham __ocs_fmt_0__ dan foydalanadi. __ocs_fmt_1__
+
 ifc2plan =
     .attach-hint = Chizmada IFC fayldan foydalanish uchun uni XATTACH bilan biriktiring.
     .section = Kesim

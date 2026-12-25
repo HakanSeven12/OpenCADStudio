@@ -32,6 +32,8 @@ pub mod model_import;
 pub mod obj;
 pub mod office;
 pub mod ole_embed;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod own_folders;
 pub use crate::catalog::paper_catalog;
 pub use crate::catalog::patterns;
 pub mod pdf_compact;

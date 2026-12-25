@@ -8665,6 +8665,9 @@ drape-image =
     .select-both = 메쉬와 그 위에 덮을 이미지 선택 또는 [Off]:
     .select-meshes = 메쉬 선택:
 
+own-folders =
+    .stayed-behind = 도면은 저장되었지만 도면의 파일이 있는 폴더를 복사할 수 없습니다. 계속 __ocs_fmt_0__을(를) 사용합니다. __ocs_fmt_1__
+
 ifc2plan =
     .attach-hint = 도면에서 IFC 파일을 사용하려면 XATTACH로 부착하십시오.
     .section = 단면도

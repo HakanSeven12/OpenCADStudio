@@ -1417,6 +1417,30 @@ the drawing on screen stays, and `rev` is that of the drawing asked for. The
 read grant is the one of the drawing the plugin is called on. A tab that is
 closed is refused with `UnknownDrawing`.
 
+#### A folder that belongs to the drawing
+
+A plugin that keeps files for one drawing, such as pictures it fetched, puts
+them in a folder beside that drawing and says so in the drawing itself: a record
+in the dictionary `OCS_OWN_FOLDERS`, with the folder as its first text:
+
+```json
+{ "record": { "path": ["OCS_OWN_FOLDERS"], "name": "MY_APP",
+              "entries": [{ "code": 1, "type": "text", "value": "plan_MYAPP" }] } }
+```
+
+When the drawing is saved in another folder, that folder goes along and the
+drawing refers to the copy. A file that is there already is never replaced: when
+it differs, the copy is called `plan_MYAPP-2`. Files outside such a folder stay
+where they are, as other drawings may use them.
+
+A drawing without a file has no place beside it. Write the full path of a
+folder of your own instead, whose last part is a name for the drawing's folder,
+such as `.../drafts/7/MYAPP`. At the first save the files that the drawing refers
+to are copied to `<drawing>_MYAPP`, and the record then has that name. So read
+the folder from the record each time. A full path counts at the first save only:
+in a drawing that has a file, it could have come from someone else and name any
+folder of this computer.
+
 #### Records of an object (API v93)
 
 Many programs keep their data in an object's own (extension) dictionary, beside

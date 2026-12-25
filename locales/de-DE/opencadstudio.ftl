@@ -8664,6 +8664,9 @@ drape-image =
     .select-both = Netze und das darüberzulegende Bild wählen oder [Off]:
     .select-meshes = Netze wählen:
 
+own-folders =
+    .stayed-behind = Die Zeichnung ist gespeichert, aber der Ordner mit ihren Dateien konnte nicht kopiert werden. Sie verwendet weiterhin __ocs_fmt_0__. __ocs_fmt_1__
+
 ifc2plan =
     .attach-hint = Um eine IFC-Datei in einer Zeichnung zu verwenden, hängen Sie sie mit XATTACH an.
     .section = Schnitt

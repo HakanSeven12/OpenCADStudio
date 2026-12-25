@@ -8651,6 +8651,9 @@ drape-image =
     .select-both = メッシュと、その上に重ねる画像を選択 または [Off]:
     .select-meshes = メッシュを選択:
 
+own-folders =
+    .stayed-behind = 図面は保存されましたが、そのファイルのフォルダーをコピーできませんでした。引き続き __ocs_fmt_0__ を使用します。__ocs_fmt_1__
+
 ifc2plan =
     .attach-hint = IFC ファイルを図面で使うには、XATTACH でアタッチしてください。
     .section = 断面図

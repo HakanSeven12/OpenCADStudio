@@ -8667,6 +8667,9 @@ drape-image =
     .select-both = ເລືອກເມັດຊ໌ ແລະ ຮູບພາບທີ່ຈະວາງທັບ ຫຼື [Off]:
     .select-meshes = ເລືອກເມັດຊ໌:
 
+own-folders =
+    .stayed-behind = ບັນທຶກແບບແລ້ວ, ແຕ່ບໍ່ສາມາດສຳເນົາໂຟນເດີທີ່ມີໄຟລ໌ຂອງມັນໄດ້. ມັນຍັງໃຊ້ __ocs_fmt_0__. __ocs_fmt_1__
+
 ifc2plan =
     .attach-hint = ເພື່ອໃຊ້ໄຟລ໌ IFC ໃນແບບແຕ້ມ, ໃຫ້ແນບມັນດ້ວຍ XATTACH.
     .section = ຮູບຕັດ

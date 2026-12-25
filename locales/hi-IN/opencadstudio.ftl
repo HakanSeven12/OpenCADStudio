@@ -8650,6 +8650,9 @@ drape-image =
     .select-both = मेश और उन पर बिछाई जाने वाली छवि चुनें या [Off]:
     .select-meshes = मेश चुनें:
 
+own-folders =
+    .stayed-behind = ड्रॉइंग सहेज ली गई है, लेकिन उसकी फ़ाइलों वाला फ़ोल्डर कॉपी नहीं हो सका। वह अब भी __ocs_fmt_0__ का उपयोग करती है। __ocs_fmt_1__
+
 ifc2plan =
     .attach-hint = किसी ड्रॉइंग में IFC फ़ाइल का उपयोग करने के लिए उसे XATTACH से संलग्न करें।
     .section = अनुभाग

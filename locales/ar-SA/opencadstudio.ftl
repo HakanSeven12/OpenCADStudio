@@ -8682,6 +8682,9 @@ drape-image =
     .select-both = حدد الشبكات والصورة التي ستغطيها أو [Off]:
     .select-meshes = حدد الشبكات:
 
+own-folders =
+    .stayed-behind = تم حفظ الرسم، لكن تعذر نسخ المجلد الذي يحتوي على ملفاته. لا يزال يستخدم __ocs_fmt_0__. __ocs_fmt_1__
+
 ifc2plan =
     .attach-hint = لاستخدام ملف IFC في رسم، أرفقه باستخدام XATTACH.
     .section = قطاع

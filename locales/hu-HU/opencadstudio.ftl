@@ -8644,6 +8644,9 @@ drape-image =
     .select-both = Válassza ki a hálókat és a rájuk terítendő képet vagy [Off]:
     .select-meshes = Válassza ki a hálókat:
 
+own-folders =
+    .stayed-behind = A rajz mentve van, de a fájljait tartalmazó mappát nem sikerült átmásolni. Továbbra is ezt használja: __ocs_fmt_0__. __ocs_fmt_1__
+
 ifc2plan =
     .attach-hint = Ha IFC-fájlt szeretne használni egy rajzban, csatolja az XATTACH paranccsal.
     .section = Metszet

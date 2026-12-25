@@ -8665,6 +8665,9 @@ drape-image =
     .select-both = Wybierz siatki i obraz, który ma je pokryć, lub [Off]:
     .select-meshes = Wybierz siatki:
 
+own-folders =
+    .stayed-behind = Rysunek został zapisany, ale nie udało się skopiować folderu z jego plikami. Nadal używa __ocs_fmt_0__. __ocs_fmt_1__
+
 ifc2plan =
     .attach-hint = Aby użyć pliku IFC w rysunku, dołącz go poleceniem XATTACH.
     .section = Przekrój

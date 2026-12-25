@@ -8673,6 +8673,9 @@ drape-image =
     .select-both = Chọn các lưới và hình ảnh phủ lên chúng hoặc [Off]:
     .select-meshes = Chọn các lưới:
 
+own-folders =
+    .stayed-behind = Bản vẽ đã được lưu, nhưng không thể sao chép thư mục chứa các tệp của nó. Bản vẽ vẫn dùng __ocs_fmt_0__. __ocs_fmt_1__
+
 ifc2plan =
     .attach-hint = Để dùng tệp IFC trong bản vẽ, hãy đính kèm bằng XATTACH.
     .section = Mặt cắt

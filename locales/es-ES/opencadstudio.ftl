@@ -8666,6 +8666,9 @@ drape-image =
     .select-both = Seleccione las mallas y la imagen que se colocará sobre ellas o [Off]:
     .select-meshes = Seleccione las mallas:
 
+own-folders =
+    .stayed-behind = El dibujo se ha guardado, pero no se pudo copiar la carpeta con sus archivos. Sigue usando __ocs_fmt_0__. __ocs_fmt_1__
+
 ifc2plan =
     .attach-hint = Para usar un archivo IFC en un dibujo, adjúntelo con XATTACH.
     .section = Sección

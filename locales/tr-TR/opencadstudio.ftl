@@ -8585,6 +8585,9 @@ drape-image =
     .select-both = Ağları ve üzerlerine serilecek görüntüyü seçin veya [Off]:
     .select-meshes = Ağları seçin:
 
+own-folders =
+    .stayed-behind = Çizim kaydedildi, ancak dosyalarının bulunduğu klasör kopyalanamadı. Hâlâ __ocs_fmt_0__ klasörünü kullanıyor. __ocs_fmt_1__
+
 ifc2plan =
     .attach-hint = Bir IFC dosyasını çizimde kullanmak için XATTACH ile ekleyin.
     .section = Kesit

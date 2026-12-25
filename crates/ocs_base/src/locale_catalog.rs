@@ -6715,6 +6715,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "DRAPEIMAGE: give the lower left, lower right and upper left corner and the image file." => Some(("drape-image", "no-place")),
         "Select the meshes and the image to lay over them or [Off]:" => Some(("drape-image", "select-both")),
         "Select the meshes:" => Some(("drape-image", "select-meshes")),
+        "The drawing is saved, but the folder with its files could not be copied. It still uses {folder}. {error}" => Some(("own-folders", "stayed-behind")),
         "IFC Floor Plan" => Some(("ifc2plan", "title")),
         "Import DGN File" => Some(("dgn-import", "import-dgn-file")),
         "Import WMF" => Some(("dgn-import", "import-wmf")),

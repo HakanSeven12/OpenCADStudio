@@ -642,7 +642,7 @@ impl OpenCADStudio {
         }
     }
 
-    fn traverse_notice(&mut self, title: &'static str, message: &str, icon: u8) {
+    pub(in crate::app) fn traverse_notice(&mut self, title: &'static str, message: &str, icon: u8) {
         self.palettes.traverse_notice = Some((title, message.to_string(), icon));
         self.active_modal = Some(crate::app::ModalKind::TraverseNotice);
     }

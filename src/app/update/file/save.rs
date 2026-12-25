@@ -1329,33 +1329,16 @@ impl OpenCADStudio {
         });
         let clone_started = iced::time::Instant::now();
         let mut snapshot = self.tabs[i].document_for_save();
-        // First save: references attached with a relative path type while
-        // the drawing had no file become relative to it.
-        if self.tabs[i].current_path.is_none() && purpose != crate::app::SavePurpose::Autosave {
-            crate::io::xref::make_relative(
+        let old_path = self.tabs[i].current_path.clone();
+        let moves = purpose != crate::app::SavePurpose::Autosave && !destination_is_current;
+        // Inside the snapshot only: the open drawing follows once it is saved.
+        if moves {
+            crate::io::xref::move_references(
                 &mut snapshot,
                 &self.tabs[i].xref_relative_on_save,
+                old_path.as_deref(),
                 &path,
             );
-        }
-        // Save-As across folders: rebase relative reference paths onto the
-        // new base dir inside the snapshot only (live strings are untouched).
-        if matches!(
-            purpose,
-            crate::app::SavePurpose::SaveAs
-                | crate::app::SavePurpose::SaveAsIfccad(_)
-                | crate::app::SavePurpose::SaveAsNew
-        ) {
-            let old_base = self.tabs[i]
-                .current_path
-                .as_ref()
-                .and_then(|p| p.parent().map(|p| p.to_path_buf()));
-            let new_base = path.parent().map(|p| p.to_path_buf());
-            if let (Some(old), Some(new)) = (old_base, new_base) {
-                if old != new {
-                    crate::io::xref::rebase_relative_paths_for_save_as(&mut snapshot, &old, &new);
-                }
-            }
         }
         let clone_ms = clone_started.elapsed().as_secs_f64() * 1000.0;
         if crate::perf::enabled() {
@@ -1419,6 +1402,7 @@ impl OpenCADStudio {
                             purpose,
                             continuation,
                             refreshed_preview: None,
+                            own_folders: Default::default(),
                             result: Err(error),
                         }
                     },
@@ -1456,7 +1440,7 @@ impl OpenCADStudio {
             previous_autosave,
         ));
         let mut run_save = move |screenshot: Option<iced::window::Screenshot>| {
-            let ifccad_session = ifccad_session.clone();
+            let (ifccad_session, old_path) = (ifccad_session.clone(), old_path.clone());
             let (
                 mut snapshot,
                 thumbnail,
@@ -1473,7 +1457,8 @@ impl OpenCADStudio {
                 async move {
                     let physical_path = destination_is_current.then(|| worker_path.clone());
                     let logical_path = destination_is_current.then(|| path.clone());
-                    let (result, refreshed_preview) = native_save_worker(move || {
+                    let destination = path.clone();
+                    let (result, refreshed_preview, own_folders) = native_save_worker(move || {
                         let mut refreshed_preview = None;
                         if let Some(png) = thumbnail {
                             let started = iced::time::Instant::now();
@@ -1492,6 +1477,11 @@ impl OpenCADStudio {
                                 );
                             }
                         }
+                        let mut own_folders = crate::io::own_folders::Carried::default();
+                        if moves {
+                            let old_folder = old_path.as_deref().and_then(std::path::Path::parent);
+                            own_folders = crate::io::own_folders::carry(&mut snapshot, old_folder, &destination);
+                        }
                         let result = crate::io::save_owned_as_version_atomic(
                             snapshot,
                             &worker_path,
@@ -1504,10 +1494,13 @@ impl OpenCADStudio {
                             logical_path.as_deref(),
                             ifccad_session.as_ref(),
                         );
-                        (result, refreshed_preview)
+                        if result.is_err() {
+                            std::mem::take(&mut own_folders).take_back();
+                        }
+                        (result, refreshed_preview, own_folders)
                     })
                     .await
-                    .unwrap_or_else(|error| (Err(error), None));
+                    .unwrap_or_else(|error| (Err(error), None, Default::default()));
                     crate::app::SaveOutcome {
                         job_id,
                         tab_id,
@@ -1522,6 +1515,7 @@ impl OpenCADStudio {
                         purpose,
                         continuation,
                         refreshed_preview,
+                        own_folders,
                         result,
                     }
                 },
@@ -1653,6 +1647,35 @@ impl OpenCADStudio {
             save.set_current_path,
             save.check_external_change,
         )
+    }
+
+    /// The open drawing `i` is now the one saved at `path`: it refers to its
+    /// files from there. A save is not an edit, so there is no undo step.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(in crate::app) fn follow_saved_references(
+        &mut self,
+        i: usize,
+        path: &std::path::Path,
+        own_folders: &crate::io::own_folders::Carried,
+    ) {
+        let tab = &mut self.tabs[i];
+        let relative = std::mem::take(&mut tab.xref_relative_on_save);
+        let document = &mut tab.scene.session.document;
+        crate::io::xref::move_references(document, &relative, tab.current_path.as_deref(), path);
+        crate::io::own_folders::settle(document, own_folders, path);
+        tab.scene.models.material_base_dir = path.parent().map(std::path::Path::to_path_buf);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(in crate::app) fn say_which_own_folders_stayed(&mut self, own_folders: &crate::io::own_folders::Carried) {
+        for (folder, error) in own_folders.left_behind() {
+            let folder = folder.display();
+            let message = crate::tf!(
+                "The drawing is saved, but the folder with its files could not be copied. It still uses {folder}. {error}"
+            );
+            self.command_line.push_warning(&message);
+            self.traverse_notice("Save As", &message, 1);
+        }
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -1803,18 +1826,10 @@ impl OpenCADStudio {
                     if let crate::app::SavePurpose::SaveAsIfccad(storage) = outcome.purpose {
                         self.tabs[i].ifccad_session.get_or_insert_with(Default::default).set_storage(storage);
                     }
-                    let old_path = self.tabs[i].current_path.clone();
-                    if old_path.is_none() {
-                        let pending = std::mem::take(&mut self.tabs[i].xref_relative_on_save);
-                        crate::io::xref::make_relative(
-                            &mut self.tabs[i].scene.session.document,
-                            &pending,
-                            &outcome.path,
-                        );
+                    if path_changed {
+                        self.follow_saved_references(i, &outcome.path, &outcome.own_folders);
                     }
                     self.tabs[i].current_path = Some(outcome.path.clone());
-                    self.tabs[i].scene.models.material_base_dir =
-                        outcome.path.parent().map(std::path::Path::to_path_buf);
                     self.persist_session_drawings();
                     self.tabs[i].scene.session.document.version = outcome.version;
                     if path_changed {
@@ -1827,26 +1842,9 @@ impl OpenCADStudio {
                             | crate::app::SavePurpose::SaveAsNew
                     ) {
                         self.tabs[i].recovery_save_as_required = false;
-                        // Save-As across folders: the save snapshot was rebased
-                        // in `queue_native_save`; rebase the live document too
-                        // so the running session agrees with the file just
-                        // written. Saves are not undoable, so no undo snapshot
-                        // is pushed.
-                        if let Some(old) = old_path.as_deref() {
-                            let old_base = old.parent().map(|p| p.to_path_buf());
-                            let new_base = outcome.path.parent().map(|p| p.to_path_buf());
-                            if let (Some(old), Some(new)) = (old_base, new_base) {
-                                if old != new {
-                                    crate::io::xref::rebase_relative_paths_for_save_as(
-                                        &mut self.tabs[i].scene.session.document,
-                                        &old,
-                                        &new,
-                                    );
-                                }
-                            }
-                        }
                     }
                 }
+                self.say_which_own_folders_stayed(&outcome.own_folders);
                 tasks.push(self.push_recent(outcome.path.clone()));
                 self.refresh_native_edit_guard_after_save(
                     i,

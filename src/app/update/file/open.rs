@@ -516,6 +516,14 @@ impl OpenCADStudio {
             snapshot.source_path = Some(path.to_string_lossy().into_owned());
             crate::entities::field::update_fields(&mut snapshot, 2, None);
         }
+        let mut own_folders = crate::io::own_folders::Carried::default();
+        if path_changed {
+            let tab = &self.tabs[i];
+            let old_path = tab.current_path.as_deref();
+            crate::io::xref::move_references(&mut snapshot, &tab.xref_relative_on_save, old_path, &path);
+            let old_folder = old_path.and_then(std::path::Path::parent);
+            own_folders = crate::io::own_folders::carry(&mut snapshot, old_folder, &path);
+        }
         let write_path = if path_changed {
             path.clone()
         } else {
@@ -541,9 +549,16 @@ impl OpenCADStudio {
                 }
             }
         }
+        if saved.is_err() {
+            std::mem::take(&mut own_folders).take_back();
+        }
         saved?;
 
+        self.say_which_own_folders_stayed(&own_folders);
         if set_current_path {
+            if path_changed {
+                self.follow_saved_references(i, &path, &own_folders);
+            }
             self.tabs[i].current_path = Some(path.clone());
             self.tabs[i].scene.session.document.version = version;
             if path_changed {

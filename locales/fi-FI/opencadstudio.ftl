@@ -8663,6 +8663,9 @@ drape-image =
     .select-both = Valitse verkot ja niiden päälle asetettava kuva tai [Off]:
     .select-meshes = Valitse verkot:
 
+own-folders =
+    .stayed-behind = Piirustus on tallennettu, mutta sen tiedostojen kansiota ei voitu kopioida. Se käyttää edelleen kansiota __ocs_fmt_0__. __ocs_fmt_1__
+
 ifc2plan =
     .attach-hint = Jos haluat käyttää IFC-tiedostoa piirustuksessa, liitä se komennolla XATTACH.
     .section = Leikkaus

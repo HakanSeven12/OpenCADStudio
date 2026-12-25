@@ -8661,6 +8661,9 @@ drape-image =
     .select-both = 選取網格和要覆蓋在其上的影像或 [Off]：
     .select-meshes = 選取網格：
 
+own-folders =
+    .stayed-behind = 圖面已儲存，但無法複製其檔案所在的資料夾。它仍使用 __ocs_fmt_0__。__ocs_fmt_1__
+
 ifc2plan =
     .attach-hint = 若要在圖面中使用 IFC 檔案，請以 XATTACH 貼附。
     .section = 剖面圖

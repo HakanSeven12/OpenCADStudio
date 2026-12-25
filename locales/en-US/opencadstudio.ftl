@@ -8667,6 +8667,9 @@ drape-image =
     .select-both = Select the meshes and the image to lay over them or [Off]:
     .select-meshes = Select the meshes:
 
+own-folders =
+    .stayed-behind = The drawing is saved, but the folder with its files could not be copied. It still uses __ocs_fmt_0__. __ocs_fmt_1__
+
 ifc2plan =
     .attach-hint = To use an IFC file in a drawing, attach it with XATTACH.
     .section = Section

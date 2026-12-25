@@ -4317,6 +4317,8 @@ pub struct Tessellation {
     /// Set while a plot reads a viewport's set: its complex linetypes are
     /// walked at the current scale, with no pixel to leave a pattern under.
     complex_lt_plot: std::cell::Cell<bool>,
+    /// Set while a plot's lines and texts are gathered ([`Scene::plotting`]).
+    plotting: std::cell::Cell<bool>,
     /// Annotation, background and viewport signature.
     resident_tess_guard: std::cell::Cell<u64>,
     /// The draw-depth generation both memos were filled under: see
@@ -4418,6 +4420,7 @@ impl Tessellation {
             base_fade_handles: RefCell::new(Default::default()),
             viewport_complex_lt_baked: RefCell::new(HashMap::default()),
             complex_lt_plot: std::cell::Cell::new(false),
+            plotting: std::cell::Cell::new(false),
             resident_tess_guard: std::cell::Cell::new(0),
             memo_depth_generation: std::cell::Cell::new(0),
             resident_tess_guard_parts: std::cell::Cell::new(None),
@@ -6093,7 +6096,7 @@ impl Scene {
                     viewport,
                     &depths,
                     &solid_snaps,
-                    self.display_settings.display_options,
+                    self.display_options(),
                 );
                 if self.constraint_shading_active() {
                     built.disable_prototypes();
@@ -6147,7 +6150,7 @@ impl Scene {
                 viewport,
                 &self.draw_depth_map(),
                 &self.block_solid_snaps(),
-                self.display_settings.display_options,
+                self.display_options(),
             );
             built.scale_handle = annotation_scale_handle;
             if started.is_some() {
@@ -6177,7 +6180,7 @@ impl Scene {
             viewport,
             &self.draw_depth_map(),
             &solid_snaps,
-            self.display_settings.display_options,
+            self.display_options(),
         );
         if self.constraint_shading_active() {
             built.disable_prototypes();
@@ -8351,7 +8354,9 @@ impl Scene {
     /// printable-area guide) — camera-independent, epoch-keyed, so paper
     /// pan/zoom never re-tessellates the sheet.
     fn paper_sheet_wires_arc(&self) -> WireSet {
-        {
+        // The cache is the screen's: a plot has colours of its own.
+        let plotting = self.tessellation.plotting.get();
+        if !plotting {
             let cache = self.caches.paper_sheet_cache.borrow();
             if let Some((epoch, gen, arc)) = cache.get(&self.session.current_layout) {
                 if *epoch == self.epochs.geometry_epoch {
@@ -8380,6 +8385,9 @@ impl Scene {
         let arc = WireSet::new(Arc::new(wires), base.points);
         let gen = WIRE_CONTENT_GEN.fetch_add(1, Ordering::Relaxed);
         self.tessellation.last_model_wire_gen.set(gen);
+        if plotting {
+            return arc;
+        }
         let mut cache = self.caches.paper_sheet_cache.borrow_mut();
         cache.retain(|_, (epoch, _, _)| *epoch == self.epochs.geometry_epoch);
         cache.insert(
@@ -8523,6 +8531,7 @@ impl Scene {
         skip: &[Handle],
     ) -> (Vec<WireModel>, Vec<WireModel>) {
         let _constraint_display = self.suppress_constraint_shading();
+        let _plotting = self.plotting();
         let apply_mode = |wires: &mut Vec<WireModel>, mode| {
             let flags = view::render::render_mode_flags(mode);
             for wire in wires.iter_mut().filter(|wire| wire.fill_is_3d) {
@@ -15723,7 +15732,7 @@ impl Scene {
         // The reference-only designation set drives the wire stamp; captured
         // as a shared ref like `doc`/`sel` so the rayon workers can read it.
         let marks = self.session.visibility.marks();
-        let fades = self.display_settings.display_options;
+        let fades = self.display_options();
         let bg = self.current_bg();
         let anno = self.effective_anno(anno_scale_override);
         // Content shown inside a paper-space viewport carries a scale override
@@ -17908,7 +17917,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             None,
             viewport_lt.as_ref(),
             self.session.visibility.marks(),
-            self.display_settings.display_options,
+            self.display_options(),
         );
         // Same solid-corner snaps as the resident paths, so one-off consumers
         // (overlay changed-wires, edit previews) agree with hit-test/snap.
@@ -17941,7 +17950,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         let active_viewport = self.session.active_viewport;
         let marks = self.session.visibility.marks();
         let viewport_lt = paper.then_some(1.0).map(viewport_walk::ViewportLt::plain);
-        let display_options = self.display_settings.display_options;
+        let display_options = self.display_options();
         let mut tessellated: Vec<Vec<WireModel>> = entities
             .par_iter()
             .map(|e| {

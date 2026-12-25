@@ -40,8 +40,10 @@ fn across(app: &mut OpenCADStudio, i: usize, al: Handle, at: [f64; 2]) {
     let _ = app.apply_cmd_result(result);
 }
 
+/// Sends `m` and runs what it starts (the clouds' and IFC objects' cuts).
 fn send(app: &mut OpenCADStudio, m: QuickProfileMsg) {
-    let _ = app.update(Message::QuickProfile(m));
+    let task = app.update(Message::QuickProfile(m));
+    app.drive_headless_task(task).expect("the message");
 }
 
 /// Where the cross section in front stands: raw chainage and station.
@@ -162,8 +164,9 @@ fn a_step_cuts_the_ifc_objects_again() {
     send(&mut app, QuickProfileMsg::Bodies);
     let job = app.palettes.quick_profile.profile(app.tabs[i].id).unwrap().bodies.job;
     send(&mut app, QuickProfileMsg::Step(true));
-    let after = app.palettes.quick_profile.profile(app.tabs[i].id).unwrap().bodies.job;
-    assert!(after > job, "a new cut for the new step");
+    let bodies = &app.palettes.quick_profile.profile(app.tabs[i].id).unwrap().bodies;
+    assert!(bodies.job > job, "a new cut for the new step");
+    assert!(matches!(bodies.state, crate::ui::window::quick_profile::BodyState::Done(_)), "{:?}", bodies.state);
     crate::modules::civil::quick_profile_bodies::release();
 }
 

@@ -1,3 +1,4 @@
+use super::open_space::{OpenSpace, Reach};
 use super::*;
 
 use ocs_geom::geom2d::{
@@ -2246,6 +2247,11 @@ pub fn boundary_faces(
 /// as an island: the result matches `boundary_faces` over every source for
 /// this pick, without building the arrangement of the whole drawing (#1869).
 ///
+/// A pick in open space would double the box up to the whole drawing, which
+/// can take many seconds, to find nothing. [`OpenSpace`] skips the boxes with
+/// a free way out, and the result has no faces when that way leaves the
+/// drawing.
+///
 /// Gaps up to `gap` between loose ends count as closed (`gap_bridges`).
 pub fn boundary_faces_around(
     sources: &rustc_hash::FxHashMap<Handle, BoundarySource>,
@@ -2279,6 +2285,7 @@ pub fn boundary_faces_around(
         .fold(f64::INFINITY, f64::min);
     let extent = (all_max[0] - all_min[0]).max(all_max[1] - all_min[1]);
     let mut half = (nearest * 2.0).max(extent / 1024.0).max(tolerance * 4.0);
+    let mut open = OpenSpace::new(point, (all_min, all_max), tolerance);
     loop {
         let (min, max) = (
             [point[0] - half, point[1] - half],
@@ -2295,6 +2302,14 @@ pub fn boundary_faces_around(
             })
             .flat_map(|(_, _, source)| source.segments.iter().copied())
             .collect();
+        match open.search(min, max, &segments) {
+            Reach::Outside => return Vec::new(),
+            Reach::Box if !covers_all => {
+                half *= 2.0;
+                continue;
+            }
+            _ => {}
+        }
         let faces = faces_with_gaps(segments, gap);
         let innermost = faces
             .iter()
@@ -2622,5 +2637,141 @@ mod boundary_xline_tests {
         let faces = boundary_faces_around(&sources, [5.0, 5.0], 0.6);
         assert_eq!(faces.len(), 1);
         assert!((signed_area(&faces[0]).abs() - 100.0).abs() < 1e-9);
+    }
+
+    /// One source for each outline: its points joined in order, and closed
+    /// when `closed`.
+    fn outlines(
+        shapes: impl IntoIterator<Item = (Vec<[f64; 2]>, bool)>,
+    ) -> rustc_hash::FxHashMap<Handle, BoundarySource> {
+        shapes
+            .into_iter()
+            .enumerate()
+            .map(|(k, (points, closed))| {
+                let count = points.len() - usize::from(!closed);
+                let segments: Vec<Line> = (0..count)
+                    .map(|i| Line {
+                        start: points[i],
+                        end: points[(i + 1) % points.len()],
+                    })
+                    .collect();
+                let curves = segments.iter().copied().map(Curve::Line).collect();
+                (
+                    Handle::new(k as u64 + 1),
+                    BoundarySource { segments, curves },
+                )
+            })
+            .collect()
+    }
+
+    fn square(x: f64, y: f64, size: f64) -> (Vec<[f64; 2]>, bool) {
+        let (r, t) = (x + size, y + size);
+        (vec![[x, y], [r, y], [r, t], [x, t]], true)
+    }
+
+    #[test]
+    fn a_pick_in_open_space_builds_no_faces() {
+        let mut shapes: Vec<_> = (0..400)
+            .map(|k| square((k % 20) as f64 * 10.0, (k / 20) as f64 * 10.0, 7.0))
+            .collect();
+        // A room open on its right side, around the squares' own size.
+        shapes.push((
+            vec![
+                [230.0, 0.0],
+                [300.0, 0.0],
+                [300.0, 10.0],
+                [230.0, 10.0],
+                [230.0, 60.0],
+                [300.0, 60.0],
+            ],
+            false,
+        ));
+        let sources = outlines(shapes);
+        for point in [[98.5, 98.5], [8.5, 103.0], [250.0, 30.0], [-5.0, 400.0]] {
+            assert_eq!(
+                boundary_faces_around(&sources, point, 0.0),
+                Vec::<Vec<[f64; 2]>>::new(),
+                "{point:?}"
+            );
+        }
+        for point in [[103.0, 103.0], [250.0, 5.0]] {
+            let faces = boundary_faces_around(&sources, point, 0.0);
+            let inside = faces
+                .iter()
+                .any(|face| contains(&face_curves(face), point, Tolerance::new(WELD_TOLERANCE)));
+            assert_eq!(inside, point[0] < 200.0, "{point:?}");
+        }
+    }
+
+    #[test]
+    fn a_pick_finds_the_same_area_as_the_whole_drawing() {
+        let turned = |x: f64, y: f64, size: f64, turn: f64| {
+            let points = (0..4)
+                .map(|k| {
+                    let (sin, cos) = (turn + k as f64 * std::f64::consts::FRAC_PI_2).sin_cos();
+                    [x + size * cos, y + size * sin]
+                })
+                .collect::<Vec<_>>();
+            (points, true)
+        };
+        // Each corner a gap of 0.3; a narrow channel into a room; overlapping
+        // and nested squares; loose lines.
+        let shapes = vec![
+            (
+                vec![
+                    [0.0, 0.0],
+                    [20.0, 0.0],
+                    [20.0, 20.0],
+                    [0.0, 20.0],
+                    [0.0, 0.3],
+                ],
+                false,
+            ),
+            (
+                vec![
+                    [30.0, 9.95],
+                    [30.0, 0.0],
+                    [50.0, 0.0],
+                    [50.0, 20.0],
+                    [30.0, 20.0],
+                    [30.0, 10.05],
+                ],
+                false,
+            ),
+            (vec![[30.0, 9.95], [22.0, 9.95]], false),
+            (vec![[30.0, 10.05], [22.0, 10.05]], false),
+            turned(70.0, 10.0, 12.0, 0.4),
+            turned(74.0, 12.0, 9.0, 1.1),
+            turned(70.0, 10.0, 2.0, 0.2),
+            (vec![[-10.0, -10.0], [90.0, 35.0]], false),
+            (vec![[10.0, 40.0], [60.0, -8.0]], false),
+        ];
+        let sources = outlines(shapes);
+        let innermost = |faces: &[Vec<[f64; 2]>], point: [f64; 2]| {
+            faces
+                .iter()
+                .filter(|face| contains(&face_curves(face), point, Tolerance::new(WELD_TOLERANCE)))
+                .map(|face| signed_area(face).abs())
+                .min_by(f64::total_cmp)
+        };
+        for gap in [0.0, 0.05, 0.2, 0.5] {
+            let all = boundary_faces(&sources, gap);
+            let mut found = 0;
+            for k in 0..900 {
+                let point = [
+                    -12.0 + (k % 30) as f64 * 3.571,
+                    -11.0 + (k / 30) as f64 * 1.713,
+                ];
+                let near = innermost(&boundary_faces_around(&sources, point, gap), point);
+                let expected = innermost(&all, point);
+                let same = match (near, expected) {
+                    (Some(a), Some(b)) => (a - b).abs() < 1e-6 * b,
+                    (a, b) => a == b,
+                };
+                assert!(same, "gap {gap}, {point:?}: {near:?}, not {expected:?}");
+                found += usize::from(expected.is_some());
+            }
+            assert!(found > 50 && found < 850, "gap {gap}: {found}");
+        }
     }
 }

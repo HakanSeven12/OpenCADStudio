@@ -295,6 +295,13 @@ mod measurement_tests {
         assert!(app.measurement_readout(i).unwrap().text.contains("90"));
     }
 
+    /// Moves the cursor. The app skips a move that comes right after a slow
+    /// one, which a busy computer makes of any move.
+    fn move_to(app: &mut OpenCADStudio, at: Point) {
+        app.pointer_pulses.move_pass_due = None;
+        let _ = app.update(Message::Viewport(ViewportMsg::Move(at)));
+    }
+
     /// Quick with the cursor in a 200 x 150 px rectangle whose top left corner
     /// is at `corner` on the screen.
     fn quick_in_rectangle(app: &mut OpenCADStudio, corner: Point) {
@@ -321,10 +328,7 @@ mod measurement_tests {
             .add_entity(document::EntityType::LwPolyline(rectangle));
         let _ = app.dispatch_command("MEASUREGEOM");
         let _ = app.feed_command(StepInput::Text("Q".into()));
-        let _ = app.update(Message::Viewport(ViewportMsg::Move(Point::new(
-            corner.x + 70.0,
-            corner.y + 100.0,
-        ))));
+        move_to(app, Point::new(corner.x + 70.0, corner.y + 100.0));
     }
 
     fn label_count(app: &OpenCADStudio) -> usize {
@@ -394,9 +398,7 @@ mod measurement_tests {
         let area = app.measurement_readout(i).expect("the area box");
         assert!(area.text.contains("Area"), "{}", area.text);
         assert_eq!(label_count(&app), 0);
-        let _ = app.update(Message::Viewport(ViewportMsg::Move(Point::new(
-            420.0, 260.0,
-        ))));
+        move_to(&mut app, Point::new(420.0, 260.0));
         assert_eq!(label_count(&app), 4);
     }
 
@@ -407,9 +409,7 @@ mod measurement_tests {
         assert_eq!(label_count(&app), 4);
         let _ = app.update(Message::Viewport(ViewportMsg::Exit));
         assert_eq!(label_count(&app), 0);
-        let _ = app.update(Message::Viewport(ViewportMsg::Move(Point::new(
-            420.0, 260.0,
-        ))));
+        move_to(&mut app, Point::new(420.0, 260.0));
         assert_eq!(label_count(&app), 4);
         let _ = app.update(Message::CommandLine(
             crate::ui::command_line::CommandLineMsg::Escape,

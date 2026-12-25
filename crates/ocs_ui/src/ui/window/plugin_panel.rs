@@ -1035,6 +1035,8 @@ impl PluginPanelState {
                 kit::scroll_area(container(column).padding(padding).width(Fill))
             })
             .into()
+        } else if let Some(area) = self.page_under_its_tabs() {
+            area
         } else {
             let col = items().into_iter().fold(column![].spacing(spacing).width(Fill), |col, (item, _)| col.push(item));
             kit::scroll_area(container(col).padding(padding).width(Fill))

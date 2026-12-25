@@ -150,3 +150,37 @@ fn a_disabled_tab_strip_reports_nothing() {
         );
     }
 }
+
+/// The page of a palette that ends in tabs scrolls under them: the strip, what
+/// stands above it and the page's search field stay where they are.
+#[test]
+fn a_long_page_scrolls_under_its_tabs() {
+    let row = |at: usize| DialogControl::Label { id: format!("row{at}"), text: format!("Row {at}"), align_h: None };
+    let label = |id: &str, text: &str| DialogControl::Label { id: id.into(), text: text.into(), align_h: None };
+    let search = DialogControl::Text { id: "search".into(), label: String::new(), default: "road".into() };
+    let layers = std::iter::once(search).chain((0..60).map(row)).collect();
+    let def = PanelDef::new("map", "Map")
+        .with_style(PanelStyle::Palette)
+        .with_control(label("place", "Utrecht"))
+        .with_control(DialogControl::Tabs {
+            id: "pages".into(),
+            labels: vec!["Add".into(), "Layers".into()],
+            pages: vec![DialogControl::column(layers), page("name", "Name", "a")],
+            default_index: 0,
+        })
+        .with_footer(label("says", "Ready"));
+    let state = PluginPanelState::from_def(def);
+    let size = (320.0, 400.0);
+    let mut ui = Simulator::with_size(iced::Settings::default(), size, state.view(1, size.0, Chrome::default()));
+    let kept = ["Utrecht", "Add", "Layers", "Ready"];
+    let mut place = |text: &str| ui.find(text).ok().and_then(|found| found.visible_bounds()).map(|at| at.y);
+    let before = kept.map(&mut place);
+    assert!(before.iter().all(Option::is_some), "{before:?}");
+    let row = place("Row 5").expect("a row in sight");
+    ui.point_at(iced::Point::new(size.0 / 2.0, 300.0));
+    let delta = iced::mouse::ScrollDelta::Pixels { x: 0.0, y: -80.0 };
+    let _ = ui.simulate([iced::Event::Mouse(iced::mouse::Event::WheelScrolled { delta })]);
+    let mut place = |text: &str| ui.find(text).ok().and_then(|found| found.visible_bounds()).map(|at| at.y);
+    assert_eq!(kept.map(&mut place), before);
+    assert_eq!(place("Row 5"), Some(row - 80.0));
+}

@@ -752,6 +752,7 @@ fn rule<'a>() -> Element<'a, Message> {
 fn band<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
     container(content)
         .width(Fill)
+        .clip(true)
         .padding(Padding {
             top: km::TOOL_GAP,
             bottom: km::TOOL_GAP,
@@ -847,11 +848,14 @@ fn body<'a>(p: &'a AssistantPalette, mcp: McpStatus<'_>, theme: &'a Theme) -> El
     );
     let mut head = row![
         dot,
-        kit::one_line(text(line))
-            .size(ui_text::UI)
-            .line_height(ui_text::line())
-            .font(kit::SEMIBOLD)
-            .width(Fill),
+        container(
+            kit::one_line(text(line))
+                .size(ui_text::UI)
+                .line_height(ui_text::line())
+                .font(kit::SEMIBOLD),
+        )
+        .width(Fill)
+        .clip(true),
     ]
     .spacing(km::TOOL_GAP)
     .align_y(iced::Center);
@@ -1041,6 +1045,7 @@ fn body<'a>(p: &'a AssistantPalette, mcp: McpStatus<'_>, theme: &'a Theme) -> El
                 text("Driven by your external MCP client.")
                     .size(ui_text::UI)
                     .line_height(ui_text::line())
+                    .wrapping(text::Wrapping::WordOrGlyph)
                     .style(muted_text)
                     .width(Fill),
                 kit::text_button("Reconnect", Some(m(AssistantMsg::Reconnect)), false),
@@ -1054,6 +1059,7 @@ fn body<'a>(p: &'a AssistantPalette, mcp: McpStatus<'_>, theme: &'a Theme) -> El
                 text("Waiting for an MCP client or port-8766 service.")
                     .size(ui_text::UI)
                     .line_height(ui_text::line())
+                    .wrapping(text::Wrapping::WordOrGlyph)
                     .style(muted_text)
                     .width(Fill),
                 kit::text_button(
@@ -1080,17 +1086,24 @@ fn item_view<'a>(i: usize, item: &'a Item, theme: &'a Theme) -> Element<'a, Mess
                 text(t.as_str())
                     .size(ui_text::UI)
                     .line_height(ui_text::line())
+                    .wrapping(text::Wrapping::WordOrGlyph)
             )
             .padding([km::TOOL_GAP, km::GRID_INSET_L])
+            .clip(true)
             .style(bubble_style),
         ]
         .width(Fill)
         .into(),
-        Item::Bot { content, .. } => markdown::view(
-            content.items(),
-            markdown::Settings::with_text_size(ui_text::UI, theme),
+        Item::Bot { content, .. } => container(
+            markdown::view(
+                content.items(),
+                markdown::Settings::with_text_size(ui_text::UI, theme),
+            )
+            .map(|uri| Message::FileOpen(FileOpenMsg::OpenUrl(uri.to_string()))),
         )
-        .map(|uri| Message::FileOpen(FileOpenMsg::OpenUrl(uri.to_string()))),
+        .width(Fill)
+        .clip(true)
+        .into(),
         Item::Note(n) => {
             // Thinking summaries: keep the latest line short.
             let last = n.trim().lines().last().unwrap_or("").trim();
@@ -1098,14 +1111,18 @@ fn item_view<'a>(i: usize, item: &'a Item, theme: &'a Theme) -> Element<'a, Mess
             text(format!("› {short}"))
                 .size(ui_text::UI)
                 .line_height(ui_text::line())
+                .wrapping(text::Wrapping::WordOrGlyph)
                 .style(muted_text)
+                .width(Fill)
                 .into()
         }
         Item::Card(card) => card_view(i, card),
         Item::Error(e) => text(e.as_str())
             .size(ui_text::UI)
             .line_height(ui_text::line())
+            .wrapping(text::Wrapping::WordOrGlyph)
             .style(danger_text)
+            .width(Fill)
             .into(),
         Item::Stopped => kit::value_text("Stopped.", true),
     }
@@ -1130,11 +1147,14 @@ fn card_view<'a>(i: usize, card: &'a Card) -> Element<'a, Message> {
     };
     let summary = row![
         mark,
-        kit::one_line(text(card.title.as_str()))
-            .size(ui_text::UI)
-            .line_height(ui_text::line())
-            .font(kit::SEMIBOLD)
-            .width(Fill),
+        container(
+            kit::one_line(text(card.title.as_str()))
+                .size(ui_text::UI)
+                .line_height(ui_text::line())
+                .font(kit::SEMIBOLD),
+        )
+        .width(Fill)
+        .clip(true),
         kit::value_text(time, true),
     ]
     .spacing(km::TOOL_GAP)
@@ -1144,23 +1164,31 @@ fn card_view<'a>(i: usize, card: &'a Card) -> Element<'a, Message> {
             .on_press(m(AssistantMsg::ToggleCard(i)))
             .interaction(iced::mouse::Interaction::Pointer)
     ]
-    .spacing(km::TOOL_GAP);
+    .spacing(km::TOOL_GAP)
+    .width(Fill);
     if card.open {
         let mono = |s: &'a str| {
             container(
                 text(s)
                     .size(ui_text::UI_SMALL)
                     .line_height(ui_text::line())
-                    .font(Font::MONOSPACE),
+                    .font(Font::MONOSPACE)
+                    .wrapping(text::Wrapping::WordOrGlyph)
+                    .width(Fill),
             )
             .padding(km::TOOL_GAP)
             .width(Fill)
+            .clip(true)
             .style(|t: &Theme| container::Style {
                 background: Some(Background::Color(chrome::surface(t))),
                 ..Default::default()
             })
         };
-        col = col.push(kit::value_text(format!("{} · input", card.name), true));
+        col = col.push(
+            container(kit::value_text(format!("{} · input", card.name), true))
+                .width(Fill)
+                .clip(true),
+        );
         col = col.push(mono(card.args.as_str()));
         if !card.result.is_empty() {
             col = col.push(kit::value_text("result", true));
@@ -1173,6 +1201,7 @@ fn card_view<'a>(i: usize, card: &'a Card) -> Element<'a, Message> {
     container(col)
         .padding([km::TOOL_GAP, km::GRID_INSET_L])
         .width(Fill)
+        .clip(true)
         .style(card_style(card.state))
         .into()
 }

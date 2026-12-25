@@ -116,33 +116,71 @@ fn dxf_skips_object(object: &ObjectType, doc: &Document, omitted: &HashSet<Handl
     }
 }
 
-/// The type of every record of `doc` that a DXF file of `version` cannot hold:
+/// The type and handle of every record of `doc` that a DXF file of `version` cannot hold:
 /// an entity kept only as DWG bytes has no DXF groups, so at most its picture
 /// is written; an application's object goes along as a proxy object.
-pub fn records_lost_in_dxf(doc: &Document, version: DxfVersion) -> Vec<&str> {
+pub fn records_lost_in_dxf(doc: &Document, version: DxfVersion) -> Vec<(&str, Handle)> {
     fn lost<'a, T>(name: &'a str, codes: &Option<Vec<T>>) -> Option<&'a str> {
         codes.as_ref().is_none_or(|codes| codes.is_empty()).then_some(name)
     }
     let omitted = records_omitted(doc, version);
-    let entities = doc.entities().filter_map(|entity| match entity {
-        EntityType::Unknown(entity) => lost(&entity.dxf_name, &entity.raw_dxf_codes),
-        EntityType::Extended(entity) => entity
-            .data
-            .toolset_record()
-            .filter(|_| omitted.contains(&entity.common.handle))
-            .map(|(_, arch)| arch.dxf_name.as_str()),
-        _ => None,
+    let entities = doc.entities().filter_map(|entity| {
+        let name = match entity {
+            EntityType::Unknown(entity) => lost(&entity.dxf_name, &entity.raw_dxf_codes),
+            EntityType::Extended(entity) => entity
+                .data
+                .toolset_record()
+                .filter(|_| omitted.contains(&entity.common.handle))
+                .map(|(_, arch)| arch.dxf_name.as_str()),
+            _ => None,
+        };
+        Some((name?, entity.common().handle))
     });
-    let objects = doc.objects.iter().filter_map(|(handle, object)| match object {
-        ObjectType::Unknown { type_name, raw_dxf_codes: None, .. } => {
-            omitted.contains(handle).then_some(type_name.as_str())
+    fn object_name<'a>(
+        omitted: &HashSet<Handle>,
+        handle: &Handle,
+        object: &'a ObjectType,
+    ) -> Option<&'a str> {
+        match object {
+            ObjectType::Unknown { type_name, raw_dxf_codes: None, .. } => {
+                omitted.contains(handle).then_some(type_name.as_str())
+            }
+            ObjectType::Unknown { type_name, raw_dxf_codes, .. } => lost(type_name, raw_dxf_codes),
+            other => other
+                .toolset_record()
+                .filter(|_| omitted.contains(handle))
+                .map(|(_, arch)| arch.dxf_name.as_str()),
         }
-        ObjectType::Unknown { type_name, raw_dxf_codes, .. } => lost(type_name, raw_dxf_codes),
-        other => other
-            .toolset_record()
-            .filter(|_| omitted.contains(handle))
-            .map(|(_, arch)| arch.dxf_name.as_str()),
+    }
+    let objects = doc
+        .objects
+        .iter()
+        .filter_map(|(handle, object)| Some((object_name(&omitted, handle, object)?, *handle)));
+    entities.chain(objects).collect()
+}
+
+/// The type and handle of every record of `doc` that a DWG file of `version`
+/// cannot hold.
+pub fn records_lost_in_dwg(doc: &Document, version: DxfVersion) -> Vec<(&str, Handle)> {
+    let entities = doc.entities().filter(|entity| dwg_skips_entity(entity, version)).map(|entity| {
+        let name = match entity {
+            EntityType::Unknown(entity) => entity.dxf_name.as_str(),
+            EntityType::Extended(entity) => {
+                entity.data.toolset_record().map_or("ENTITY", |(_, arch)| arch.dxf_name.as_str())
+            }
+            _ => "ENTITY",
+        };
+        (name, entity.common().handle)
     });
+    let objects = doc.objects.iter().filter(|(_, object)| dwg_skips_object(object, version)).map(
+        |(handle, object)| {
+            let name = match object {
+                ObjectType::Unknown { type_name, .. } => type_name.as_str(),
+                other => other.toolset_record().map_or("OBJECT", |(_, arch)| arch.dxf_name.as_str()),
+            };
+            (name, *handle)
+        },
+    );
     entities.chain(objects).collect()
 }
 
@@ -1161,6 +1199,6 @@ mod tests {
         prune_omitted_dxf_records(&mut doc);
         assert!(doc.objects.contains_key(&handle));
         let lost = records_lost_in_dxf(&doc, DxfVersion::AC1009);
-        assert!(lost.contains(&"SPDSDATACONTAINER"), "{lost:?}");
+        assert!(lost.contains(&("SPDSDATACONTAINER", handle)), "{lost:?}");
     }
 }

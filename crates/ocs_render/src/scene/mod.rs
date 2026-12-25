@@ -7029,10 +7029,18 @@ impl Scene {
     /// Mirror the active space (Model tile-mode vs a paper layout) into the
     /// document's persisted settings so it round-trips on save: the `$TILEMODE`
     /// header (`show_model_space`) and the `CTAB` current-tab variable. The
+    /// header also names the block of the sheet used last, which it keeps in
+    /// the Model tab: a save gives that block the name `*Paper_Space`. The
     /// reader restores it via [`current_layout`] on open. Called whenever the
     /// active layout changes; the file otherwise always reopened in Model.
     pub fn sync_active_space_to_document(&mut self) {
-        self.session.document.header.show_model_space = self.session.current_layout == "Model";
+        let model = self.session.current_layout == "Model";
+        let sheet = self.layout_block_handle(&self.session.current_layout);
+        let header = &mut self.session.document.header;
+        header.show_model_space = model;
+        if !model && !sheet.is_null() {
+            header.paper_space_block_handle = sheet;
+        }
         crate::entities::drawing_vars::set_saved_active_layout(&mut self.session.document, &self.session.current_layout);
     }
 

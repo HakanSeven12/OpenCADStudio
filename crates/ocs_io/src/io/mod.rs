@@ -1980,6 +1980,7 @@ mod review_note_save_loss_tests;
 mod backup;
 pub use backup::{backup_folder, set_backup_folder, write_backup};
 pub use crate::entities::drawing_vars::{drawing_variable, set_drawing_variable};
+use crate::entities::drawing_vars::give_paper_space_to_last_layout;
 pub use crate::entities::drawing_vars::{saved_active_layout, set_saved_active_layout};
 
 /// Structured native-save failure. The UI needs the OS error category after
@@ -2910,6 +2911,7 @@ where
     let perf = crate::perf::enabled();
     let total_started = iced_core::time::Instant::now();
     doc.version = writable_version(version);
+    give_paper_space_to_last_layout(&mut doc);
     list_layout_viewports(&mut doc);
     let styles_started = iced_core::time::Instant::now();
     sync_current_styles_on_save(&mut doc);
@@ -3503,6 +3505,7 @@ pub fn prepare_document_for_save(mut doc: Document, version: document::DxfVersio
     for layout in without_sheet {
         crate::entities::layout_sheet::ensure_layout_sheet_viewport(&mut doc, &layout);
     }
+    give_paper_space_to_last_layout(&mut doc);
     list_layout_viewports(&mut doc);
     crate::entities::corridor_write::write_drawn(&mut doc);
     let styles_started = perf.then(iced_core::time::Instant::now);

@@ -8014,6 +8014,63 @@ mod tests {
     }
 
     #[test]
+    fn the_click_that_activates_the_application_does_nothing_in_the_drawing() {
+        use crate::input::activation::record_press;
+        use iced::mouse::{Button, Cursor, Event as Mouse};
+        use iced::widget::canvas::Program;
+        let bounds = iced::Rectangle::new(iced::Point::ORIGIN, iced::Size::new(800.0, 600.0));
+        let over = Cursor::Available(iced::Point::new(150.0, 100.0));
+        let outside = Cursor::Available(iced::Point::new(900.0, 100.0));
+        let press = iced::Event::Mouse(Mouse::ButtonPressed(Button::Left));
+        let release = iced::Event::Mouse(Mouse::ButtonReleased(Button::Left));
+
+        fn check(
+            surface: &impl Program<Message, State = ViewportPointerState>,
+            bounds: iced::Rectangle,
+            steps: &[(&iced::Event, Cursor, bool, bool, bool)],
+        ) {
+            let mut state = ViewportPointerState::default();
+            for (step, (event, cursor, activated, publishes, captures)) in steps.iter().enumerate()
+            {
+                record_press(*activated);
+                let (message, status) = surface
+                    .update(&mut state, event, bounds, *cursor)
+                    .map(|action| {
+                        let (message, _, status) = action.into_inner();
+                        (message, status)
+                    })
+                    .unwrap_or((None, iced::event::Status::Ignored));
+                assert_eq!(message.is_some(), *publishes, "step {step} publishes");
+                assert_eq!(
+                    status == iced::event::Status::Captured,
+                    *captures,
+                    "step {step} captures"
+                );
+            }
+        }
+        let steps = [
+            // The release goes with its press: alone it would still place a
+            // hot grip. Both are captured, so the area around hears neither.
+            (&press, over, true, false, true),
+            (&release, over, true, false, true),
+            // The next click works as usual.
+            (&press, over, false, true, true),
+            (&release, over, false, false, false),
+            // Released past the edge, the click leaves nothing behind.
+            (&press, over, true, false, true),
+            (&release, outside, true, false, false),
+            (&press, over, false, true, true),
+            (&release, outside, false, true, false),
+            // A button beside the drawing still takes the activating click.
+            (&press, outside, true, false, false),
+            (&release, over, true, false, false),
+        ];
+        check(&ViewportPickSurface(false), bounds, &steps);
+        check(&PaneDragSurface(2), bounds, &steps);
+        record_press(false);
+    }
+
+    #[test]
     fn crosshair_background_paper_space() {
         let tab = crate::app::tab_document::DocumentTab::new_drawing(1);
         let bg = crosshair_background(&tab, true);

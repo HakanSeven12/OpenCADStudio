@@ -108,3 +108,20 @@ mod appkit {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::press_activates;
+
+    #[test]
+    fn only_the_press_that_activates_the_application_counts() {
+        // Delivered before the activation it causes.
+        assert!(press_activates(false, 10.0, 5.0));
+        // Delivered after it, but made before it.
+        assert!(press_activates(true, 10.0, 10.2));
+        // A later press, however soon: also the first one after Cmd+Tab.
+        assert!(!press_activates(true, 10.3, 10.2));
+        // Never activated since the watch began, and active.
+        assert!(!press_activates(true, 10.0, f64::NEG_INFINITY));
+    }
+}

@@ -3011,15 +3011,17 @@ fn grading(handle: u64, document: &document::Document, out: &mut Decoded) -> Opt
     let at = c3d::create::grading_anchor(document, Handle::new(handle))?;
     // ponytail: the site's container is found by a scan of the containers;
     // keep a grading → container index if drawings with many sites slow down.
-    let g = document.objects.iter().find_map(|(h, o)| match o {
+    // From the container's references, so a site whose elements do not
+    // read yet still draws its gradings' markers.
+    let cut = document.objects.iter().find_map(|(h, o)| match o {
         ObjectType::Civil(a) if a.dxf_name.eq_ignore_ascii_case("AECC_FEATURE_STYLE") && a.decode().handles.contains(&handle) => {
-            c3d::site_gradings(document, *h).into_iter().find(|g| g.grading.value() == handle)
+            c3d::site_grading_styles(document, *h).into_iter().find(|g| g[0] == handle).map(|g| g[1])
         }
         _ => None,
     })?;
-    let components = style_components(document, &[g.cut_style.value()], "AECC_GRADING_STYLE");
+    let components = style_components(document, &[cut], "AECC_GRADING_STYLE");
     let style = component(document, components.as_deref(), GRADING_MARKER)?;
-    let size = grading_marker_size(document, g.cut_style)?;
+    let size = grading_marker_size(document, Handle::new(cut))?;
     out.markers.push(ProxyMarker { at, size, style });
     Some(())
 }

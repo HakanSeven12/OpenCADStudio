@@ -273,3 +273,39 @@ fn closed_or_replaced_drawing_drops_image_read_safely() {
 
     let _ = std::fs::remove_file(png);
 }
+
+/// Typed beside the cursor, a width is the image's width wherever the cursor
+/// stands, and `300,50` is the other corner.
+#[test]
+fn a_width_typed_beside_the_cursor_is_the_width_of_the_image() {
+    use crate::ui::command_line::CommandLineMsg;
+    let png = write_png("typed_width", 400, 200);
+    for (typed, width) in [("100", 100.0), ("300,50", 300.0)] {
+        let mut app = new_drawing_app();
+        app.prefs.dyn_input = true;
+        let task = app.read_image_for_attach(png.clone());
+        app.drive_headless_task(task).unwrap();
+        let origin = glam::DVec3::new(10.0, 20.0, 0.0);
+        let _ = app.feed_command(crate::command::StepInput::Point(origin));
+        app.point_input.last_point = Some(origin);
+        app.tabs[0].last_cursor_world = glam::DVec3::new(40.0, 50.0, 0.0);
+        app.sync_dyn_fields();
+        for c in typed.chars() {
+            let _ = app.update(Message::CommandLine(CommandLineMsg::AppendChar(c.to_string())));
+            app.sync_dyn_fields();
+        }
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
+        let image = app.tabs[0]
+            .scene
+            .session
+            .document
+            .entities()
+            .find_map(|e| match e {
+                document::EntityType::RasterImage(img) => Some(img.clone()),
+                _ => None,
+            })
+            .expect("the image");
+        assert!((image.width() - width).abs() < 1e-6, "{typed}: {}", image.width());
+    }
+    let _ = std::fs::remove_file(png);
+}

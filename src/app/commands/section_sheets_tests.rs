@@ -277,13 +277,15 @@ fn a_drawing_in_feet_is_drawn_at_the_typed_scale() {
         let _ = app.run_command_line(LINE);
         let doc = &app.tabs[i].scene.session.document;
         let owner = block_record_of(doc, "XS 01").expect("the first sheet");
-        doc.entities()
+        let width = doc
+            .entities()
             .filter(|e| e.common().owner_handle == owner && e.common().layer == ss::LAYER_LINES)
             .find_map(|e| match e {
                 EntityType::LwPolyline(p) if p.common.color == document::types::Color::ByLayer => Some((p.vertices[1].location.x - p.vertices[0].location.x).abs()),
                 _ => None,
             })
-            .expect("a datum line")
+            .expect("a datum line");
+        width
     };
     // 1:200: 5 mm a metre, 1.524 mm a foot.
     assert!((datum(6) - 150.0).abs() < 1e-6, "{}", datum(6));

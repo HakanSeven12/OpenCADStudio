@@ -2315,20 +2315,45 @@ fn record_surface(document: &Document, group: Handle) -> Option<Handle> {
     })
 }
 
-/// Ring `ring` with each side cut in even pieces: as many as `spacing`
-/// goes into it whole (measured: 25 in two, 20 in two, 50 in five).
+/// Ring `ring` (each point with the bulge of the side it starts) with each
+/// straight side cut in even pieces, as many as `spacing` goes into it
+/// whole (measured: 25 in two, 20 in two, 50 in five), and each arc in
+/// pieces turning [`ARC_STEP`] at most (measured: 14 to a corner's arc of
+/// 47 to 49 degrees, 29 to one of 90), the elevation running evenly.
 // ponytail: a side of 1.5 spacings gives one piece; the application's
-// rounding past halves is not measured.
-fn pieces(ring: &[[f64; 3]], spacing: f64) -> Vec<Vector3> {
+// rounding past halves and its arc step's dependence on the radius are
+// not measured.
+fn pieces(ring: &[([f64; 3], f64)], spacing: f64) -> Vec<Vector3> {
     let mut out = Vec::new();
     for w in ring.windows(2) {
-        let (a, b) = (Vector3::new(w[0][0], w[0][1], w[0][2]), Vector3::new(w[1][0], w[1][1], w[1][2]));
-        let n = if spacing > 0.0 { ((b.x - a.x).hypot(b.y - a.y) / spacing).floor().max(1.0) as usize } else { 1 };
+        let ((a, bulge), (b, _)) = (w[0], w[1]);
+        let (a, b) = (Vector3::new(a[0], a[1], a[2]), Vector3::new(b[0], b[1], b[2]));
+        let chord = (b.x - a.x).hypot(b.y - a.y);
+        if bulge.abs() > 1e-12 && chord > 1e-12 {
+            // The centre: on the chord's normal, to the left for a left turn.
+            let sweep = 4.0 * bulge.atan();
+            let (nx, ny) = (-(b.y - a.y) / chord, (b.x - a.x) / chord);
+            let off = chord / 2.0 / (sweep / 2.0).tan();
+            let (cx, cy) = ((a.x + b.x) / 2.0 + nx * off, (a.y + b.y) / 2.0 + ny * off);
+            let (r, a0) = ((a.x - cx).hypot(a.y - cy), (a.y - cy).atan2(a.x - cx));
+            let n = (sweep.abs() / ARC_STEP).ceil().max(1.0) as usize;
+            out.extend((0..n).map(|i| {
+                let t = i as f64 / n as f64;
+                let angle = a0 + sweep * t;
+                Vector3::new(cx + r * angle.cos(), cy + r * angle.sin(), a.z + (b.z - a.z) * t)
+            }));
+            continue;
+        }
+        let n = if spacing > 0.0 { (chord / spacing).floor().max(1.0) as usize } else { 1 };
         out.extend((0..n).map(|i| a + (b - a) * (i as f64 / n as f64)));
     }
-    out.extend(ring.last().map(|p| Vector3::new(p[0], p[1], p[2])));
+    out.extend(ring.last().map(|(p, _)| Vector3::new(p[0], p[1], p[2])));
     out
 }
+
+/// The most an arc of a grading's face turns between two of the points it
+/// gives the group's surface (radians).
+const ARC_STEP: f64 = 3.2 * std::f64::consts::PI / 180.0;
 
 /// Builds the surface the group's record keeps (see [`record_surface`])
 /// again from all its gradings: each record by the faces it keeps, these

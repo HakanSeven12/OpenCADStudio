@@ -853,6 +853,17 @@ pub fn surface_definitions_with(tie: &Tie, faces: Vec<Vec<Vec<Vector3>>>) -> Vec
     for mut rings in faces {
         breaklines.extend(rings.iter().cloned());
         rings.sort_by(|a, b| area(b).abs().total_cmp(&area(a).abs()));
+        // A ring the grading gives twice (graded inside, the inside face
+        // runs round the daylight ring the other way) is one.
+        let same = |a: &[Vector3], b: &[Vector3]| a.len() == b.len() && a.iter().all(|p| b.iter().any(|q| (p.x - q.x).hypot(p.y - q.y) < 1e-9));
+        let mut k = 1;
+        while k < rings.len() {
+            if rings[..k].iter().any(|r| same(r, &rings[k])) {
+                rings.remove(k);
+            } else {
+                k += 1;
+            }
+        }
         while !rings.is_empty() {
             let outer = rings.remove(0);
             let hole = rings.iter().position(|r| r.iter().all(|p| inside_ring(&outer, *p))).map(|k| rings.remove(k));

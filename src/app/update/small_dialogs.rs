@@ -1366,17 +1366,28 @@ impl OpenCADStudio {
     pub(super) fn update_control(&mut self, msg: ControlMsg) -> Task<Message> {
         match msg {
             ControlMsg::Request(envelope) => {
-                // Mirror the automation trail into the message list so the
-                // person at the screen can review what clients asked and
-                // where it failed — the JSON reply alone reaches only the
-                // caller. High-frequency polls are traffic, not activity.
+                // Mirror the automation trail into the message list and the
+                // Assistant pallet so the person at the screen can review what
+                // clients asked and where it failed — the JSON reply alone
+                // reaches only the caller. High-frequency polls are traffic,
+                // not activity.
                 let op = envelope.request["op"].as_str().unwrap_or("").to_owned();
-                let (response, task) = self.control_request(envelope.request);
-                if !matches!(
+                let substantive = !matches!(
                     op.as_str(),
                     "" | "state" | "hello" | "operation" | "events" | "capabilities"
-                ) {
-                    if response["ok"] == false {
+                );
+                let args_preview = if substantive {
+                    mcp_args_preview(&envelope.request)
+                } else {
+                    String::new()
+                };
+                #[cfg(not(target_arch = "wasm32"))]
+                let started = std::time::Instant::now();
+                let (response, task) = self.control_request(envelope.request);
+                let mut scroll_task = Task::none();
+                if substantive {
+                    let ok = response["ok"] != false;
+                    if !ok {
                         let code = response["code"].as_str().unwrap_or("failed");
                         let detail = response["error"].as_str().unwrap_or("");
                         self.command_line
@@ -1394,9 +1405,21 @@ impl OpenCADStudio {
                             response["status"].as_str().unwrap_or("")
                         ));
                     }
+                    #[cfg(not(target_arch = "wasm32"))]
+                    let ms = started.elapsed().as_millis() as u64;
+                    #[cfg(target_arch = "wasm32")]
+                    let ms = 0;
+                    let result_preview = mcp_result_preview(&response);
+                    scroll_task = self.palettes.assistant.record_mcp_call(
+                        &op,
+                        args_preview,
+                        ok,
+                        ms,
+                        result_preview,
+                    );
                 }
                 envelope.reply.send(response);
-                task
+                Task::batch([task, scroll_task])
             }
             ControlMsg::Step(id, message) => self.control_step(id, *message),
             ControlMsg::TaskDone(id) => {
@@ -1951,4 +1974,49 @@ impl OpenCADStudio {
             _ => Task::none(),
         }
     }
+}
+
+fn truncate_preview(s: &str, max_chars: usize) -> String {
+    let mut out = String::new();
+    for (i, ch) in s.chars().enumerate() {
+        if i >= max_chars {
+            out.push('…');
+            break;
+        }
+        out.push(ch);
+    }
+    out
+}
+
+fn mcp_args_preview(req: &serde_json::Value) -> String {
+    let Some(obj) = req.as_object() else {
+        return truncate_preview(&req.to_string(), 320);
+    };
+    let mut filtered = serde_json::Map::new();
+    for (k, v) in obj {
+        if !matches!(k.as_str(), "op" | "token" | "persistent" | "request_id") {
+            filtered.insert(k.clone(), v.clone());
+        }
+    }
+    if filtered.is_empty() {
+        "{}".to_string()
+    } else {
+        truncate_preview(&serde_json::Value::Object(filtered).to_string(), 320)
+    }
+}
+
+fn mcp_result_preview(response: &serde_json::Value) -> String {
+    if response["ok"] == false {
+        let code = response["code"].as_str().unwrap_or("failed");
+        let detail = response["error"].as_str().unwrap_or("");
+        return if detail.is_empty() {
+            code.to_string()
+        } else {
+            truncate_preview(&format!("{code} — {detail}"), 320)
+        };
+    }
+    if let Some(status) = response["status"].as_str() {
+        return status.to_string();
+    }
+    truncate_preview(&response.to_string(), 320)
 }

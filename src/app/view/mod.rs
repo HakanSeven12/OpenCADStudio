@@ -5048,10 +5048,12 @@ bg={bg_ms:.1}ms n={view_count}"
                     crate::ui::modal::ModalOptions::STANDARD,
                 )
             } else {
-                composed.into()
+                iced::widget::stack![composed].into()
             }
         } else {
-            composed.into()
+            // A stack here and below, as `modal` makes one: a dialog that
+            // opens or closes then keeps the state of all that lies under it.
+            iced::widget::stack![composed].into()
         };
 
         // Open tool dialogs float over the drawing without blocking it; a
@@ -5094,7 +5096,7 @@ bg={bg_ms:.1}ms n={view_count}"
                     modal_options,
                 )
             }
-            None => modal_underlay,
+            None => iced::widget::stack![modal_underlay].into(),
         };
         // Shared CAD colour picker. Indexed ACI colours use OpenCADStudio's own
         // dialog; True Color keeps the existing iced_aw gradient picker.
@@ -5131,7 +5133,7 @@ bg={bg_ms:.1}ms n={view_count}"
                 return iced::widget::stack![base, eyedropper].into();
             }
             if in_own_window {
-                base
+                iced::widget::stack![base].into()
             } else {
                 covered = true;
                 crate::ui::modal::modal(
@@ -5144,7 +5146,7 @@ bg={bg_ms:.1}ms n={view_count}"
                 )
             }
         } else {
-            base
+            iced::widget::stack![base].into()
         };
         #[cfg(not(target_arch = "wasm32"))]
         let top = if self.windows.file_drop_hover_window.is_some()
@@ -5152,7 +5154,7 @@ bg={bg_ms:.1}ms n={view_count}"
         {
             iced::widget::stack![top, file_drop_overlay()].into()
         } else {
-            top
+            iced::widget::stack![top].into()
         };
         self.with_window_frame(top, covered)
     }

@@ -755,9 +755,10 @@ pub fn view_find<'a>(
                 text(notice.clone()).size(11),
                 Space::new().width(Fill),
                 button(text(crate::t!("OK")).size(11))
-                    .on_press(crate::ui::style::form::on_enter_first(msg(
-                        M::DismissNotice
-                    )))
+                    // OK is the notice's only button: Escape presses it too.
+                    .on_press(crate::ui::style::form::on_escape_first(
+                        crate::ui::style::form::on_enter_first(msg(M::DismissNotice)),
+                    ))
                     .style(button_style(true))
                     .padding([4, 14]),
             ]

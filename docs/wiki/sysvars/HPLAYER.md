@@ -11,3 +11,6 @@ related: HATCHLAYER, HATCH
 |---|---|
 | . | New hatches go on the current layer. An empty value means the same. |
 | layer name | New hatches go on this layer. |
+
+## Notes
+- If [`HATCHLAYER`](HATCHLAYER-System-Variable) names a layer, new hatches go on that one.

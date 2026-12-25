@@ -2123,6 +2123,7 @@ fn dialog_help_topic(kind: ModalKind) -> Option<&'static str> {
         ModalKind::CorridorProperties => "EDITCORRIDORPROPERTIES",
         ModalKind::CorridorSection => "VIEWEDITCORRIDORSECTION",
         ModalKind::SectionVolumes => "SECTIONVOLUMES",
+        ModalKind::SectionSheets => "SECTIONSHEETS",
         ModalKind::ConformString => "CONFORMSTRING",
         ModalKind::ExtendGrade => "EXTENDGRADE",
         ModalKind::AlignmentReport => "ALIGNMENTREPORT",

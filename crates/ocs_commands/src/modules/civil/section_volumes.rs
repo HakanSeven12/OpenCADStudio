@@ -123,19 +123,19 @@ impl Request {
     }
 }
 
-fn list(keyword: &str, text: &str) -> Result<Vec<f64>, String> {
+pub(crate) fn list(keyword: &str, text: &str) -> Result<Vec<f64>, String> {
     text.split(',').map(str::trim).filter(|t| !t.is_empty()).map(|t| number(keyword, t)).collect()
 }
 
-fn positive(keyword: &str, text: &str) -> Result<f64, String> {
+pub(crate) fn positive(keyword: &str, text: &str) -> Result<f64, String> {
     Some(number(keyword, text)?).filter(|v| *v > 0.0).ok_or_else(|| format!("{keyword} is a positive number, not \"{text}\"."))
 }
 
-fn not_negative(keyword: &str, text: &str) -> Result<f64, String> {
+pub(crate) fn not_negative(keyword: &str, text: &str) -> Result<f64, String> {
     Some(number(keyword, text)?).filter(|v| *v >= 0.0).ok_or_else(|| format!("{keyword} is zero or more, not \"{text}\"."))
 }
 
-fn yes(keyword: &str, text: &str) -> Result<bool, String> {
+pub(crate) fn yes(keyword: &str, text: &str) -> Result<bool, String> {
     match text.to_ascii_uppercase().as_str() {
         "YES" => Ok(true),
         "NO" => Ok(false),

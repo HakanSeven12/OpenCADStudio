@@ -31,6 +31,7 @@ pub mod quick_profile_clouds;
 pub mod quick_profile_steps;
 #[cfg(test)]
 mod quick_profile_steps_tests;
+pub mod section_sheets;
 pub mod section_volumes;
 pub mod sections;
 pub mod water_drop;
@@ -764,6 +765,7 @@ impl CadModule for CivilModule {
                         tool("SWEPTPATH", "Swept Path", icon!("sweptpath")),
                         tool("CREATEMASSHAULLINE", "Create Mass Haul Line", icon!("masshaul")),
                         tool("SECTIONVOLUMES", "Section Volumes", icon!("sectionvolumes")),
+                        tool("SECTIONSHEETS", "Section Sheets", icon!("sectionsheets")),
                         tool("ADDALIGNMENTLABELGROUP", "Add Alignment Label Group", icon!("alignmentlabelgroup")),
                         tool("ADDPROFILELABELGROUP", "Add Profile Label Group", icon!("profilelabelgroup")),
                         tool("ADDSECTIONBAND", "Add Section Data Band", icon!("sectionband")),

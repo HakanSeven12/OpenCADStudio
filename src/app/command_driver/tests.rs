@@ -1120,6 +1120,65 @@ mod layer_tool_tests {
         assert!(layer(&app, "DIMS").flags.off);
     }
 
+    /// The M the Mode button marks opens the mode question at both pick
+    /// prompts, typed on the command line or fed as a token.
+    #[test]
+    fn layoff_m_opens_the_mode_question() {
+        use crate::ui::command_line::CommandLineMsg;
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        for instant in [false, true] {
+            app.prefs.layoff_instant = instant;
+            for word in ["M", "m", "_M", "MODE"] {
+                for typed in [true, false] {
+                    let _ = app.run_command_line("LAYOFF");
+                    if typed {
+                        app.command_line.input = word.to_string();
+                        let _ =
+                            app.update(crate::app::Message::CommandLine(CommandLineMsg::Submit));
+                    } else {
+                        let _ = app.feed_active_cmd(word);
+                    }
+                    assert_eq!(
+                        app.tabs[i].active_cmd.as_ref().map(|c| c.name()),
+                        Some("LAYOFF MODE"),
+                        "{word}, instant {instant}, typed {typed}"
+                    );
+                    let _ = app.feed_command(StepInput::Escape);
+                }
+            }
+        }
+    }
+
+    /// With the listing drawn as buttons the prompt still asks a question and
+    /// names the current mode, which Enter keeps.
+    #[test]
+    fn layoff_mode_prompt_asks_and_names_the_current_mode() {
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        for (instant, shown) in [
+            (false, "LAYOFF Choose when layers turn off <Batch>:"),
+            (true, "LAYOFF Choose when layers turn off <Instant>:"),
+        ] {
+            app.prefs.layoff_instant = instant;
+            let _ = app.run_command_line("LAYOFF");
+            let _ = app.feed_command(StepInput::Text("MODE".to_string()));
+            let command = app.tabs[i].active_cmd.as_ref().unwrap();
+            assert_eq!(
+                crate::ui::command_line::strip_option_listing(
+                    &command.prompt(),
+                    &command.options()
+                ),
+                shown
+            );
+            let _ = app.feed_command(StepInput::Enter);
+            assert_eq!(app.prefs.layoff_instant, instant);
+            let _ = app.feed_command(StepInput::Escape);
+        }
+    }
+
     /// LAYOFF and LAYFRZ pick the layers of the selection. The current layer
     /// cannot be frozen, as `-LAYER FREEZE` refuses it; it can be turned off,
     /// as `-LAYER OFF` and the layer manager allow, with a warning.

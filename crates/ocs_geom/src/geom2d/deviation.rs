@@ -393,7 +393,7 @@ fn nurbs_within(curve: &NurbsCurve, tolerance: f64) -> Vec<[f64; 2]> {
 }
 
 /// The curve's own parameter breaks, in `0..=1`, ends included.
-fn span_boundaries(curve: &NurbsCurve) -> Vec<f64> {
+pub(super) fn span_boundaries(curve: &NurbsCurve) -> Vec<f64> {
     let (start, end) = curve.domain();
     let width = end - start;
     let mut values: Vec<f64> = vec![0.0];

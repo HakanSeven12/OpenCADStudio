@@ -153,7 +153,7 @@ impl NurbsCurve3 {
 
 #[cfg(test)]
 mod tests {
-    use super::super::Vec3;
+    use super::super::{ArcLengthCurve3, Vec3};
     use super::*;
 
     fn wave(count: usize) -> Vec<[f64; 3]> {
@@ -193,6 +193,47 @@ mod tests {
             assert!(gap <= 0.01 * (1.0 + 1e-6), "{gap}");
             let at = exact.point_at_knot(exact.parameter_at(*point));
             assert!(Vec3::from(at).distance(Vec3::from(*point)) < 1e-9);
+        }
+    }
+
+    /// A joined spline, one part a chord length wide in the parameter and the
+    /// other one wide, is measured and extended like its parts.
+    #[test]
+    fn a_joined_spline_is_measured_and_extended() {
+        let points = [
+            [0.0, 0.0, 0.0],
+            [800.0, 600.0, 10.0],
+            [1_700.0, 1_350.0, 20.0],
+            [3_300.0, 1_350.0, 5.0],
+            [4_200.0, 600.0, 0.0],
+            [5_000.0, 0.0, 0.0],
+            [5_500.0, -300.0, 50.0],
+            [5_600.0, -900.0, 80.0],
+            [5_000.0, -1_200.0, 0.0],
+        ];
+        let spline = |points: &[[f64; 3]], knots: &[f64]| {
+            NurbsCurve3::new_strict(3, points.to_vec(), knots.to_vec(), vec![1.0; points.len()])
+                .unwrap()
+        };
+        let measured = |curve: &NurbsCurve3| {
+            ArcLengthCurve3::from_nurbs(curve.clone()).map(|curve| curve.length())
+        };
+        let long = [
+            0.0, 0.0, 0.0, 0.0, 1_771.0, 3_543.0, 5_314.0, 5_314.0, 5_314.0, 5_314.0,
+        ];
+        let whole = spline(&points, &[&long[..9], &[5_315.0; 4]].concat());
+        let parts = [
+            spline(&points[..6], &long),
+            spline(&points[5..], &[[0.0; 4], [1.0; 4]].concat()),
+        ];
+        let expected = parts.iter().map(length).sum::<f64>();
+
+        let before = measured(&whole).expect("a length");
+        assert!((before - expected).abs() < 1e-3, "{before} vs {expected}");
+        for at_end in [true, false] {
+            let longer = whole.extended(at_end, 100.0).expect("a longer spline");
+            let grown = measured(&longer).expect("a length") - before;
+            assert!((grown - 100.0).abs() < 1e-6, "{at_end} {grown}");
         }
     }
 

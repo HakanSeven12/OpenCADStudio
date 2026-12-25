@@ -468,7 +468,9 @@ pub fn sync_header_dim_vars(doc: &mut Document) {
     }
 }
 
-fn header_color(index: i16, true_color: Option<document::types::Color>) -> document::types::Color {
+/// A dimension variable's colour: its true colour when it has one, else its
+/// index.
+pub fn header_color(index: i16, true_color: Option<document::types::Color>) -> document::types::Color {
     use document::types::Color;
     if let Some(rgb @ Color::Rgb { .. }) = true_color {
         return rgb;

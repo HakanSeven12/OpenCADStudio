@@ -757,6 +757,7 @@ impl OpenCADStudio {
         // Link the leader to its annotation so the pair edits as a unit
         // (double-click on the leader resolves to the text entity).
         if let (Some(lh), Some(ah)) = (leader_handle, edit_handle) {
+            self.color_leader_text(i, lh, ah);
             self.tabs[i].scene.link_leader_annotation(lh, ah);
         }
         self.tabs[i].dirty = true;
@@ -776,6 +777,36 @@ impl OpenCADStudio {
             }
         }
         None
+    }
+
+    /// Gives a new leader's text the colour of its style's text (DIMCLRT), as
+    /// a dimension's text has. ByBlock leaves the current colour.
+    fn color_leader_text(&mut self, i: usize, leader: Handle, text: Handle) {
+        use crate::entities::dim_override as dov;
+        let document = &mut self.tabs[i].scene.session.document;
+        let Some(document::EntityType::Leader(value)) = document.get_entity(leader) else {
+            return;
+        };
+        let color = dov::color(&value.common.extended_data, dov::DIMCLRT)
+            .or_else(|| {
+                crate::entities::dimension::leader_source_style(document, &value.dimension_style)
+                    .map(|style| {
+                        crate::scene::creation_style::header_color(
+                            style.dimclrt,
+                            style.dimclrt_true_color,
+                        )
+                    })
+            })
+            .unwrap_or(document::types::Color::ByBlock);
+        if color == document::types::Color::ByBlock {
+            return;
+        }
+        if let Some(entity) = document.get_entity_mut(text) {
+            let common = entity.common_mut();
+            common.color = color;
+            common.color_name = None;
+            common.color_book_handle = None;
+        }
     }
 
     pub(super) fn handle_create_block(

@@ -812,9 +812,14 @@ fn explode_leader(leader: &document::entities::Leader, doc: &Document) -> Vec<En
     common.owner_handle = Handle::NULL;
     common.reactors.clear();
     // Reuse the live path (including spline leaders), hook and all arrow kinds.
-    // The document-only explode API bakes at annotation scale 1.
+    // An annotative leader is baked at the scale it is drawn at.
+    let scale = if crate::entities::annotative::object_is_annotative(doc, &leader.common) {
+        crate::entities::annotative::annotative_object_scale(leader.common.handle, doc) as f32
+    } else {
+        1.0
+    };
     let wires = crate::display::dim_geom::with_lines_to_tip(|| {
-        leader.tessellate(doc, Handle::NULL, false, [1.0; 4], 1.0, 1.0)
+        leader.tessellate(doc, Handle::NULL, false, [1.0; 4], 1.0, scale)
     });
     // After the leader come the members of its arrow block that keep a
     // colour of their own.

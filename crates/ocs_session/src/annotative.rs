@@ -1392,6 +1392,14 @@ pub fn clear_annotation_context(doc: &mut Document, handle: Handle) {
             doc.objects.remove(&h);
         }
     }
+    // A leader's DIMSCALE of 0 only means "sized by the annotation scale":
+    // without one, its style's scale applies again.
+    if let Some(EntityType::Leader(leader)) = doc.get_entity_mut(handle) {
+        use crate::entities::dim_override as dov;
+        if dov::real(&leader.common.extended_data, dov::DIMSCALE) == Some(0.0) {
+            dov::set_on_common(&mut leader.common, dov::DIMSCALE, None);
+        }
+    }
     // Strip the legacy annotative XDATA markers the detection also honours.
     crate::entities::dispatch::set_entity_xdata(doc, handle, "AcadAnnotative", None);
     crate::entities::dispatch::set_entity_xdata(doc, handle, "AcAnnoPO", None);

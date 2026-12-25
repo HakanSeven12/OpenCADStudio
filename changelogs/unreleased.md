@@ -13,6 +13,12 @@
 
 - The tooltips of 24 solid and modify tools play a short preview of the command: Extrude, Revolve, Loft, Sweep, Presspull, Union, Subtract, Intersect, Slice, Thicken, Shell, Fillet Edge, Chamfer Edge, Offset, Mirror, Rotate, Scale, Stretch, Trim, Extend, Fillet, Chamfer and the rectangular and polar arrays. They are drawn in the colours of the theme and stop with the tooltip. **Options › Display** turns them off (#3099).
 
+## Drawings other programs refused or changed
+
+- **DXF:** a drawing with a lookup parameter of a dynamic block, or with an image clipped by a polygon, opens in AutoCAD. A spline with square-root or uniform knots keeps its shape there (hakanaktt/acadrust#1856).
+- **DWG:** the current linetype and the current multiline style are saved as set (hakanaktt/acadrust#1858).
+- **Gradings:** one to a surface or an elevation round corners is saved as the drawing's own record (hakanaktt/acadrust#1854).
+
 ## Viewport areas in model space
 
 - `VPAREAS` (**View › Viewport Areas**) outlines in the Model tab what each layout viewport shows, with the layout name and the scale. A double-click on an outline opens its layout. The outlines do not plot and are not saved in the drawing (#5824).

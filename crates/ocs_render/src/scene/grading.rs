@@ -1805,9 +1805,6 @@ const WRITER: &str = "OpenCAD Studio";
 /// a relative elevation with one style, or to an elevation or a surface with
 /// its cut and fill styles. The criteria and styles are found by name.
 fn distance_record(document: &Document, link: &Link, layer: &str) -> Option<c3d::create::GradeToDistance> {
-    if link.spec.range.is_some() {
-        return None;
-    }
     let (cut, fill, grade) = (link.spec.cut_grade.abs(), link.spec.fill_grade.abs(), link.spec.grade);
     let target = match link.spec.target {
         Target::Distance(distance) => c3d::create::GradeTarget::Distance { distance, slope: grade },
@@ -1867,6 +1864,7 @@ fn distance_record(document: &Document, link: &Link, layer: &str) -> Option<c3d:
         now,
         utc_offset: (crate::entities::field::utc_offset_days_at(now.floor() as i64) * 86_400.0).round() as i32,
         product: WRITER.into(),
+        range: link.spec.range.map(|(from, to)| [from, to]),
     })
 }
 
@@ -2079,7 +2077,7 @@ fn made_link(document: &Document, grading: Handle) -> Option<(Handle, Link, Stri
                 c3d::create::GradeTarget::Elevation { elevation, cut, fill } => (Target::Elevation(elevation), cut, fill, cut),
                 c3d::create::GradeTarget::Surface { surface, cut, fill } => (Target::Surface(surface), cut, fill, cut),
             };
-            Spec { target, cut_grade: cut, fill_grade: fill, grade, side: if g.left { Side::Left } else { Side::Right }, range: None }
+            Spec { target, cut_grade: cut, fill_grade: fill, grade, side: if g.left { Side::Left } else { Side::Right }, range: g.range.map(|[from, to]| (from, to)) }
         },
         // ponytail: shown as slopes; the criteria's slope format keys are
         // not read yet.

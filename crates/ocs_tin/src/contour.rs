@@ -26,7 +26,8 @@ impl Tin {
     /// it; an edge with both ends at a contour elevation, between a
     /// triangle rising from it and a flat one (or none), is that contour
     /// too (measured: a grading's face rising from a flat pad draws the
-    /// contour along the edge they share, as one falling to it does).
+    /// contour along the edge they share, as one falling to it does; a
+    /// plane rising from the surface's border draws it along the border).
     pub fn contours(&self, interval: f64) -> Vec<(f64, Vec<Vector3>)> {
         use std::collections::HashMap;
         if !(interval > 0.0) {

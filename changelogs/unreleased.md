@@ -4,6 +4,9 @@
 
 ## Fixes for scripts, plots and damaged files
 
+- A script or plugin that makes an image keeps its connection to the program (hakanaktt/acadrust#1859).
+- A copied 2D or 3D polyline or polygon mesh gets handles of its own. A DXF of the drawing held those of the source twice.
+- A thin tube at national grid coordinates keeps its walls when it is edited and saved more than once (#4779).
 - A LISP routine can save: `(command "_.SAVEAS" "2018" "/tmp/s.dwg")`, `SAVE` and `QSAVE` write the file before the routine goes on. A command a routine may not run says so on the command line (#5815).
 - A drawing whose object map is damaged no longer opens empty without a word. It counts as recovered, and an open through automation returns `recovered` and `read_errors` (#5814).
 - A solid hatch in colour 7 inside a block plots black, as one outside a block does (#5813).

@@ -85,7 +85,7 @@ impl OpenCADStudio {
             let bounds = scene.active_model_tile_bounds(vw, vh);
             let pivot = scene
                 .orbit_pivot()
-                .or_else(|| scene.view_center_surface_pivot(bounds))
+                .or_else(|| scene.view_center_pivot(bounds))
                 .unwrap_or_else(|| scene.view_state.camera.borrow().target);
             self.tabs[i].scene.refresh_projection_bounds();
             self.tabs[i]
@@ -551,12 +551,19 @@ impl OpenCADStudio {
                     .snap_active_viewport_to_direction(eye_dir, r_ucs);
             }
         } else {
+            let scene = &self.tabs[i].scene;
+            let (vw, vh) = scene.selection.borrow().view.vp_size;
+            let pivot = scene.view_center_pivot(scene.active_model_tile_bounds(vw, vh));
             self.tabs[i].scene.refresh_projection_bounds();
             let mut cam = self.tabs[i].scene.view_state.camera.borrow_mut();
+            let old_rot = cam.rotation;
             if is_face {
                 cam.snap_to_face(eye_dir, r_ucs);
             } else {
                 cam.snap_to_direction(eye_dir, r_ucs);
+            }
+            if let Some(pivot) = pivot {
+                cam.carry_target_round(pivot, old_rot);
             }
         }
         #[cfg(not(target_arch = "wasm32"))]

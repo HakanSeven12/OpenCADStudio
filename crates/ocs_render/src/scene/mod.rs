@@ -14914,6 +14914,45 @@ impl Scene {
         )
     }
 
+    /// The point at the view centre a turn revolves about: on the surface
+    /// there, or as deep as the middle one of the objects in view. A drawing
+    /// at a real elevation, seen from above, has its target at zero; turning
+    /// about that would swing the drawing out of the view.
+    pub fn view_center_pivot(&self, bounds: iced::Rectangle) -> Option<glam::DVec3> {
+        self.view_center_surface_pivot(bounds)
+            .or_else(|| self.view_center_at_object_depth(bounds))
+    }
+
+    fn view_center_at_object_depth(&self, bounds: iced::Rectangle) -> Option<glam::DVec3> {
+        let camera = self.view_state.camera.borrow().clone();
+        let view_proj = camera.view_proj_rte(bounds);
+        let eye = camera.eye();
+        let gaze = (camera.rotation * glam::Vec3::NEG_Z).as_dvec3();
+        let drawn = self.hit_test_wires();
+        let on_wires = drawn.wires.iter().filter_map(|wire| {
+            let index = wire.points.iter().position(|p| p[0].is_finite())?;
+            let [x, y, z] = wire.points[index].map(f64::from);
+            let [lx, ly, lz] = wire.points_low.get(index).unwrap_or([0.0; 3]).map(f64::from);
+            Some(glam::DVec3::new(x + lx, y + ly, z + lz))
+        });
+        let points = drawn.points.rows().map(|row| glam::DVec3::from_array(row.location));
+        let mut depths: Vec<f64> = on_wires
+            .chain(points)
+            .filter_map(|place| {
+                let from_eye = place - eye;
+                let clip = view_proj * from_eye.as_vec3().extend(1.0);
+                let in_view = clip.w > 0.0 && clip.x.abs() <= clip.w && clip.y.abs() <= clip.w;
+                in_view.then(|| from_eye.dot(gaze))
+            })
+            .collect();
+        if depths.is_empty() {
+            return None;
+        }
+        let middle = depths.len() / 2;
+        let (_, depth, _) = depths.select_nth_unstable_by(middle, f64::total_cmp);
+        Some(eye + gaze * *depth)
+    }
+
     /// The UCS of the planar solid face under `local` (relative to `bounds`),
     /// Z along the face normal, and the picked point on the face.
     pub fn planar_face_ucs_at(

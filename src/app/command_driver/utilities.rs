@@ -1912,6 +1912,8 @@ impl OpenCADStudio {
             // QSELECT takes its property, operator and value on one line; a
             // bare QSELECT still opens the dialog.
             || tokens[0].eq_ignore_ascii_case("QSELECT")
+            // DRAPEIMAGE takes where the image lies and its file on one line.
+            || tokens[0].eq_ignore_ascii_case("DRAPEIMAGE")
             // XPLODE takes its property overrides on one line.
             || tokens[0].eq_ignore_ascii_case("XPLODE")
             // -SETBYLAYER takes its keyword list on one line.

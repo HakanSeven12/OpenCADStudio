@@ -854,13 +854,7 @@ impl OpenCADStudio {
         };
         self.push_undo_snapshot(i, "IMPORT");
         let document = &mut self.tabs[i].scene.session.document;
-        // Materials live in the material dictionary; a drawing without one
-        // imports the meshes without materials.
-        let dictionary = document.header.acad_material_dict_handle;
-        let has_dictionary = matches!(
-            document.objects.get(&dictionary),
-            Some(ObjectType::Dictionary(_))
-        );
+        let dictionary = crate::scene::creation_style::material_dictionary(document);
         // Materials by name: the drawing's own when it has one, else one
         // made from the file's colours.
         let mut materials: std::collections::HashMap<String, document::Handle> = Default::default();
@@ -871,8 +865,10 @@ impl OpenCADStudio {
             });
             let handle = match existing {
                 Some(h) => h,
-                None if !has_dictionary => continue,
                 None => {
+                    let Some(dictionary) = dictionary else {
+                        continue;
+                    };
                     let source = scene.materials.iter().find(|m| m.name == *name);
                     let mut material = document::objects::Material::new();
                     material.handle = document.allocate_handle();

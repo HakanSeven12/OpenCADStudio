@@ -79,6 +79,27 @@ fn paper_space_goes_to_the_sheet_the_drawing_is_left_on() {
     assert_eq!(sheet_used_last(&doc), "Layout1", "the open drawing is left alone");
 }
 
+/// A drawing from a file writes what it did not change as it was read. What
+/// was on the sheet used last then does not say where it is, and has to when
+/// another sheet takes over.
+#[test]
+fn a_drawing_from_a_file_can_be_left_on_another_sheet() {
+    let mut doc = three_sheets();
+    doc.header.show_model_space = false;
+    for (ext, version) in FORMATS {
+        set_saved_active_layout(&mut doc, "Second");
+        let mut opened = reopened(&doc, ext, version);
+        for (left_on, _) in SHEETS {
+            set_saved_active_layout(&mut opened, left_on);
+            let saved = reopened(&opened, ext, version);
+            assert_eq!(sheet_used_last(&saved), left_on, "{ext} {version:?}");
+            for (sheet, lines) in SHEETS {
+                assert_eq!(lines_on(&saved, sheet), lines, "{sheet} left on {left_on}, {ext} {version:?}");
+            }
+        }
+    }
+}
+
 /// Left in the Model tab, the drawing keeps the sheet used before it.
 #[test]
 fn a_drawing_left_in_model_keeps_its_last_sheet() {

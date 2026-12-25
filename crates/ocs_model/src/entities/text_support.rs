@@ -1228,7 +1228,12 @@ pub fn reorder_rtl_runs(atoms: Vec<LayoutAtom>, base_font: &str) -> Vec<LayoutAt
                 RtlRunClass::Other => break,
             }
         }
-        while end < atoms.len() && space(&atoms[end]) {
+        // The spaces after it turn round with it, up to a change of format:
+        // from there they belong to what follows.
+        while end < atoms.len()
+            && space(&atoms[end])
+            && atoms[end].state == atoms[end - 1].state
+        {
             end += 1;
         }
         atoms[i..end].reverse();
@@ -4427,6 +4432,45 @@ mod v_anchor_tests {
         );
         // A word starting with multi-byte punctuation ends the run whole.
         assert_eq!(reorder(&["שלום", " ", "«x"]), vec![" ", "שלום", "«x"]);
+    }
+
+    /// A space formatted apart from the right-to-left words before it is not
+    /// theirs: `{\\fArial|b0|i0|c178|p34;رقم اللوحة } AR-3007`, as another
+    /// program writes it, keeps the gap before `AR-3007`.
+    #[test]
+    fn a_space_of_another_format_does_not_turn_round_with_the_run() {
+        let arabic = super::RunState {
+            font: Some("Arial".to_string()),
+            ..Default::default()
+        };
+        let line = |spaces: &[&super::RunState]| -> String {
+            let word = |w: &str, state: &super::RunState| super::LayoutAtom {
+                kind: super::AtomKind::Word(w.to_string()),
+                state: state.clone(),
+                char_offset: 0,
+            };
+            let space = |state: &super::RunState| super::LayoutAtom {
+                kind: super::AtomKind::Space,
+                state: state.clone(),
+                char_offset: 0,
+            };
+            let mut atoms = vec![word("رقم", &arabic), space(&arabic), word("اللوحة", &arabic)];
+            atoms.extend(spaces.iter().map(|state| space(state)));
+            atoms.push(word("AR-3007", &Default::default()));
+            super::reorder_rtl_runs(atoms, "txt")
+                .into_iter()
+                .map(|a| match a.kind {
+                    super::AtomKind::Word(w) => w,
+                    _ => " ".to_string(),
+                })
+                .collect()
+        };
+        let plain = super::RunState::default();
+        assert_eq!(line(&[&arabic, &plain]), " اللوحة رقم AR-3007");
+        assert_eq!(line(&[&plain]), "اللوحة رقم AR-3007");
+        // Its own spaces still turn round with it.
+        assert_eq!(line(&[&arabic]), " اللوحة رقمAR-3007");
+        assert_eq!(line(&[&arabic, &arabic]), "  اللوحة رقمAR-3007");
     }
 
     /// #4975: a number inside an Arabic sentence split it into runs that

@@ -212,8 +212,9 @@ impl CadCommand for ImageCommand {
 
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         // A typed size is the width itself, not a distance towards the cursor.
+        // `300,50` is the other corner, never a width with a decimal comma.
         if let Some(origin) = self.origin {
-            let width = crate::entities::common::parse_typed_length(text).filter(|width| *width > 0.0)?;
+            let width = crate::entities::common::parse_length(text).filter(|width| *width > 0.0)?;
             let entity = self.make_entity(origin, origin + self.plane.x * width);
             return Some(CmdResult::Edit(DocumentEdit::CommitAndExit(entity)));
         }
@@ -342,6 +343,7 @@ mod paste_tests {
         let mut cmd = ImageCommand::new("scan.png".into(), 400, 200);
         let _ = cmd.on_point(DVec3::new(10.0, 20.0, 0.0));
         let _ = cmd.on_mouse_move(DVec3::new(16.0, 28.0, 0.0));
+        assert!(cmd.on_text_input("300,50").is_none(), "a corner");
         let img = placed(cmd.on_text_input("100").expect("a width"));
         assert_eq!((img.insertion_point.x, img.insertion_point.y), (10.0, 20.0));
         assert!((img.width() - 100.0).abs() < 1e-9, "width {}", img.width());

@@ -12,6 +12,7 @@ pub mod center_native;
 pub mod centerline;
 pub mod centermark;
 pub mod circle;
+pub mod alignment_gaps;
 pub mod civil;
 pub mod civil_edit;
 pub mod corridor;

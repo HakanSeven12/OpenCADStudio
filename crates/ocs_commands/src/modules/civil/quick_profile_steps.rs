@@ -48,6 +48,13 @@ pub fn road(doc: &document::Document, alignment: Handle) -> Option<(RoadLine, St
 pub fn steps(road: &RoadLine, interval: f64) -> Vec<f64> {
     let (start, end) = (road.start(), road.end());
     let mut all: Vec<f64> = road.round_chainages(interval).into_iter().filter(|c| *c > start - 1e-9 && *c < end + 1e-9).collect();
+    // A part of the alignment that is not drawn has no sections: its ends
+    // are steps instead.
+    let ends = road.undrawn_ends();
+    if !ends.is_empty() {
+        all.retain(|c| !road.undrawn_at(*c));
+        all.extend(ends.into_iter().filter(|c| *c >= start && *c <= end));
+    }
     all.push(start);
     all.push(end);
     all.sort_by(f64::total_cmp);

@@ -3721,6 +3721,19 @@ fn view_system_variables_follow_the_view() {
         host.system_variable("viewctr"),
         Some(HostSettingValue::Text("10,20,0".into()))
     );
+    let direction = |host: &HostSession| -> Vec<f64> {
+        let Some(HostSettingValue::Text(direction)) = host.system_variable("VIEWDIR") else {
+            panic!("no view direction");
+        };
+        direction.split(',').map(|value| value.parse().unwrap()).collect()
+    };
+    let from_above = direction(&host);
+    assert!(from_above[0].hypot(from_above[1]) < 1e-3 * from_above[2], "{from_above:?}");
+    let perspective = matches!(host.app.tabs[0].scene.view_state.camera.borrow().projection, crate::scene::Projection::Perspective);
+    assert_eq!(host.system_variable("PERSPECTIVE"), Some(HostSettingValue::Number(f64::from(u8::from(perspective)))));
+    host.app.tabs[0].scene.view_state.camera.borrow_mut().snap_to_direction(glam::Vec3::X, glam::Mat4::IDENTITY);
+    let from_the_east = direction(&host);
+    assert!(from_the_east[1].hypot(from_the_east[2]) < 1e-3 * from_the_east[0], "{from_the_east:?}");
     // Not drawn yet: no size to give.
     assert_eq!(host.system_variable("SCREENSIZE"), None);
     app.tabs[0].scene.selection.borrow_mut().view.vp_size = (1000.0, 500.0);

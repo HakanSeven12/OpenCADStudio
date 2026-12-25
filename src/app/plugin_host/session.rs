@@ -205,7 +205,8 @@ impl<'a> HostSession<'a> {
                     crate::modules::view::visual_style::keyword_for(mode).to_string(),
                 ))
             }
-            // The current view: its height in drawing units, its centre, and
+            // The current view: its height in drawing units, its centre, the
+            // direction it is seen from, whether it is in perspective, and
             // the size of the drawing area in pixels (once it has been drawn).
             "VIEWSIZE" => {
                 let camera = self.app.tabs[self.tab].scene.view_state.camera.borrow();
@@ -214,6 +215,18 @@ impl<'a> HostSession<'a> {
             "VIEWCTR" => {
                 let t = self.app.tabs[self.tab].scene.view_state.camera.borrow().target;
                 Some(HostSettingValue::Text(format!("{},{},{}", t.x, t.y, t.z)))
+            }
+            // From the target to the eye. In perspective the sight line of a
+            // point runs from the point to the eye: VIEWCTR plus this.
+            "VIEWDIR" => {
+                let camera = self.app.tabs[self.tab].scene.view_state.camera.borrow();
+                let d = camera.eye() - camera.target;
+                Some(HostSettingValue::Text(format!("{},{},{}", d.x, d.y, d.z)))
+            }
+            "PERSPECTIVE" => {
+                let camera = self.app.tabs[self.tab].scene.view_state.camera.borrow();
+                let perspective = camera.projection == crate::scene::Projection::Perspective;
+                Some(HostSettingValue::Number(f64::from(u8::from(perspective))))
             }
             "SCREENSIZE" => {
                 let (w, h) = self.app.tabs[self.tab].scene.selection.borrow().view.vp_size;

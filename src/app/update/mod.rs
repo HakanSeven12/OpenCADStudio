@@ -2427,6 +2427,8 @@ mod typed_row_reads_tests;
 #[cfg(test)]
 mod dialog_enter_tests;
 #[cfg(test)]
+mod dialog_escape_tests;
+#[cfg(test)]
 mod dialog_tab_tests;
 #[cfg(test)]
 mod files_palette_keys_tests;

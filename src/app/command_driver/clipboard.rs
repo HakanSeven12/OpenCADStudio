@@ -530,19 +530,21 @@ impl OpenCADStudio {
 
     /// Recreate the captured xdictionary subtrees in this document (fresh
     /// handles, remapped references) WITHOUT an added host entity, returning
-    /// `entity_index → new xdictionary root`. Used by PASTEBLOCK, which folds
-    /// the clipboard into a new block definition: the caller stamps each new
-    /// root onto the matching entity's `xdictionary_handle` before defining the
-    /// block, so the block's nested insert keeps its XCLIP filter.
-    pub(crate) fn recreate_clipboard_ext_roots(
+    /// `entity_index → new xdictionary root` and each object's copy. Used by
+    /// PASTEBLOCK, which folds the clipboard into a new block definition: the
+    /// caller stamps each new root onto the matching entity's
+    /// `xdictionary_handle` before defining the block, so the block's nested
+    /// insert keeps its XCLIP filter.
+    pub(crate) fn recreate_clipboard_ext_roots<'a>(
         &mut self,
         i: usize,
-    ) -> std::collections::HashMap<usize, Handle> {
+        captures: &'a [crate::app::ClipExtObjects],
+    ) -> (std::collections::HashMap<usize, Handle>, Vec<crate::entities::arch::Copy<'a>>) {
         let mut out = std::collections::HashMap::new();
-        if self.copied.clipboard_deps.ext_objects.is_empty() {
-            return out;
+        let mut copies = Vec::new();
+        if captures.is_empty() {
+            return (out, copies);
         }
-        let captures = self.copied.clipboard_deps.ext_objects.clone();
         // As for PASTECLIP: a drawing that owns no scales gets its standard
         // set before the pasted objects' scales are matched by name.
         if self.copied.clipboard_deps.keeps_annotation_scales() {
@@ -550,15 +552,16 @@ impl OpenCADStudio {
         }
         let doc = &mut self.tabs[i].scene.session.document;
         let records = block_record_map(doc, &self.copied.clipboard_deps.blocks);
-        for cap in &captures {
+        for cap in captures {
             if cap.attribute_index.is_some() {
                 continue;
             }
-            if let Some(new_root) = recreate_ext_subtree(doc, cap, None, &records) {
+            if let Some((new_root, made)) = recreate_ext_objects(doc, cap, None, &records) {
                 out.insert(cap.entity_index, new_root);
+                copies.extend(made);
             }
         }
-        out
+        (out, copies)
     }
 }
 
@@ -603,6 +606,7 @@ mod clipboard_xdict_clone_tests {
                 (src_leaf, ObjectType::XRecord(xrec)),
             ],
             annotation_scales: Vec::new(),
+            property_sets: Vec::new(),
         }
     }
 

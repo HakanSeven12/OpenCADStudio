@@ -338,12 +338,12 @@ Contract for plugins (enforced + documented in `plugin-template-v2`):
   the host and renders black. Ribbon tools are drawn differently; see
   "Plugin icons" in [plugin-architecture.md](plugin-architecture.md).
 - **Budget** (grip-cap style, honest and capped): ≤ 8 KiB of SVG per icon
-  (`MAX_QUAD_ICON_BYTES`, `src/plugin/quad.rs`), at most 16 panels per plugin
+  (`MAX_ICON_SVG_BYTES`, `crates/ocs_plugin_api/src/ribbon/owned.rs`), at most 16 panels per plugin
   and 64 items per panel. The host keeps the declared bytes at registration
   and converts them to the UI's `QuadIcon::SvgOwned` when the quad builds
   (per target change, never per frame).
 - **Defensive registration**: an oversized or malformed-intent icon (see
-  "malformed-intent": `looks_like_svg` in `src/app/plugin_host.rs`) does not
+  "malformed-intent": `OwnedIconKind::is_drawable_svg`) does not
   abort registration — the conversion degrades it to the glyph tile (first
   letter of the item's label) and the panel survives. Refused *panels* (caps,
   duplicate control ids, a foreign panel id) each return one `false` in the

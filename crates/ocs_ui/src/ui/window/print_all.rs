@@ -112,7 +112,9 @@ pub fn view_window<'a>(
         .padding([5, 18]);
     if selected > 0 {
         pdf = pdf.on_press(Message::Print(PrintMsg::AllPdf));
-        print = print.on_press(Message::Print(PrintMsg::AllPrint));
+        print = print.on_press(crate::ui::style::form::on_enter(Message::Print(
+            PrintMsg::AllPrint,
+        )));
     }
 
     let list_panel = container(list)

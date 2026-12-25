@@ -135,6 +135,8 @@ mod geographic_location;
 mod sheet_publish;
 pub(crate) mod plugin_frame;
 pub(crate) mod plugin_run;
+#[cfg(not(target_arch = "wasm32"))]
+mod plugin_work;
 pub(crate) mod helpers;
 mod history;
 #[cfg(test)]
@@ -174,6 +176,8 @@ pub(crate) use mtext_editor::prefs as mtext_prefs;
 mod import_command_tests;
 #[cfg(test)]
 mod helix_typed_values_tests;
+#[cfg(test)]
+mod template_current_layer_tests;
 #[cfg(test)]
 mod list_history_tests;
 #[cfg(test)]
@@ -1141,6 +1145,8 @@ pub(crate) struct Palettes {
     pub(crate) surface_facts: std::collections::HashMap<u64, crate::scene::surface_explorer::FactsCache>,
     /// The Selection Sets palette (NAMEDSELOPEN).
     pub(crate) named_selections: crate::ui::window::named_selections::NamedSelectionsPalette,
+    /// The Keynotes palette (KEYNOTE).
+    pub(crate) keynotes: crate::ui::window::keynotes::KeynotesPalette,
     pub(crate) bricscad_visibility: crate::ui::window::bricscad_visibility::VisibilityPanel,
     /// The Files palette (FILESPALETTE).
     pub(crate) files_palette: crate::ui::window::files_palette::FilesPalette,
@@ -1717,6 +1723,9 @@ pub(crate) struct PluginUi {
     /// API v65); `None` until they are told once.
     #[cfg(not(target_arch = "wasm32"))]
     last_plugin_tab_in_front: Option<u64>,
+    /// The plugin panels last told to their owner as being on screen.
+    #[cfg(not(target_arch = "wasm32"))]
+    plugin_panels_on_screen: std::collections::BTreeSet<String>,
     /// External add-on packages found in the plugins folder, refreshed when the
     /// Plugin Manager opens.
     external_plugins: Vec<crate::plugin::external::ExternalPlugin>,
@@ -2336,6 +2345,10 @@ pub(crate) struct PlotUi {
     /// context keeps the user's last paper, scale, CTB and output choices
     /// instead of reapplying the layout page setup over them.
     plot_prev_context: Option<(usize, String)>,
+    /// The page setup that layout had when the dialog last read or wrote it.
+    /// A layout whose setup changed since, or a new one under the name of one
+    /// that was undone or deleted, is read again.
+    plot_context_setup: Option<document::objects::PlotSettings>,
     /// Printer whose capability reply is allowed to reconcile the current
     /// sheet. Set only after an explicit printer/page-setup choice; merely
     /// opening Plot must never replace the drawing's stored paper size.
@@ -2988,6 +3001,9 @@ pub(crate) struct PluginHost {
     pub(super) plugin_frame: Option<plugin_frame::PluginFrame>,
     /// The waiting command's frame was drawn: it passes the next check.
     pub(super) plugin_frame_drawn: bool,
+    /// The window let a plugin command wait in vain (minimized, covered) and
+    /// has drawn nothing since: there is no frame to wait for.
+    pub(super) plugin_frame_stalled: bool,
     /// Commands run to the end where they are (`drive_headless_task`): a
     /// plugin command among them cannot wait for a frame (#3650).
     pub(super) plugin_frame_pass: bool,
@@ -3276,6 +3292,7 @@ impl OpenCADStudio {
                 surface_explorer: Default::default(),
                 surface_facts: Default::default(),
                 named_selections: Default::default(),
+                keynotes: Default::default(),
                 bricscad_visibility: Default::default(),
                 files_palette: Default::default(),
                 quick_calc: Default::default(),
@@ -3539,6 +3556,8 @@ impl OpenCADStudio {
                 last_plugin_document: None,
                 #[cfg(not(target_arch = "wasm32"))]
                 last_plugin_tab_in_front: None,
+                #[cfg(not(target_arch = "wasm32"))]
+                plugin_panels_on_screen: std::collections::BTreeSet::new(),
                 external_plugins: Vec::new(),
                 loaded_plugin_ids: rustc_hash::FxHashSet::default(),
                 repo_release_tags: rustc_hash::FxHashMap::default(),
@@ -3822,6 +3841,7 @@ impl OpenCADStudio {
                 plot_dialog: crate::ui::window::plot::PlotDialogState::default(),
                 plot_prev: None,
                 plot_prev_context: None,
+                plot_context_setup: None,
                 plot_reconcile_printer_media: None,
                 plot_setup_template: None,
             }),
@@ -4109,6 +4129,7 @@ impl OpenCADStudio {
                 plugin_installed_now: rustc_hash::FxHashMap::default(),
                 plugin_frame: None,
                 plugin_frame_drawn: false,
+                plugin_frame_stalled: false,
                 plugin_frame_pass: false,
                 plugin_run: None,
                 plugin_serving: false,

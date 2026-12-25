@@ -929,7 +929,14 @@ fn error_band<'a>(error: &str) -> Element<'a, Message> {
 /// The question before another block is picked while changes are pending.
 fn question_card<'a>() -> Element<'a, Message> {
     let answer = |name: Cow<'static, str>, a: AttrAnswer, primary: bool| {
-        dialog_button(name, Message::Attr(AttrMsg::EditorAnswer(a)), primary)
+        let answer = Message::Attr(AttrMsg::EditorAnswer(a));
+        // The dialog's own OK stays below the question.
+        let answer = if primary {
+            crate::ui::style::form::on_enter_first(answer)
+        } else {
+            answer
+        };
+        dialog_button(name, answer, primary)
     };
     container(
         column![

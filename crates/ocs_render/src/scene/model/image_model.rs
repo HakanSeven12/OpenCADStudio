@@ -117,6 +117,8 @@ pub struct ImageModel {
     /// image pipeline as a small clip-z bias so the raster orders correctly
     /// against other entity types.
     pub draw_depth: f32,
+    /// The image is ground the drawing lies on (`scene::backdrop`).
+    pub backdrop: bool,
     /// Textured triangles of the image's VISIBLE region — the full quad, or
     /// (when the entity carries a clip boundary) the triangulated clip polygon
     /// — so the raster is drawn only inside its clip boundary.
@@ -232,6 +234,7 @@ impl ImageModel {
             corners,
             corners_low,
             draw_depth: 0.0,
+            backdrop: false,
             verts: quad_verts(&corners, &corners_low),
             pixelated: false,
             use_alpha: false,
@@ -297,6 +300,7 @@ impl ImageModel {
             corners,
             corners_low,
             draw_depth: 0.0,
+            backdrop: false,
             verts: Vec::new(),
             pixelated: true,
             use_alpha: img
@@ -937,6 +941,7 @@ impl ImageModel {
             corners,
             corners_low,
             draw_depth: 0.0,
+            backdrop: false,
             verts,
             pixelated: false,
             use_alpha: true,
@@ -1347,6 +1352,7 @@ impl ImageModel {
                 corners,
                 corners_low,
                 draw_depth: 0.0,
+                backdrop: false,
                 verts,
                 pixelated: false,
                 use_alpha: true,

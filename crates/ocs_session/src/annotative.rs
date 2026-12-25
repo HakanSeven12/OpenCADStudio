@@ -1097,6 +1097,44 @@ fn sync_dimension_context(
     }
 }
 
+/// Copy what an edit changed of an annotative dimension into the representation
+/// at `scale_handle`. `before` is the object as it was: the parts the edit left
+/// alone keep the place that scale has for them (#5796).
+pub fn sync_dimension_edit(
+    doc: &mut Document,
+    handle: Handle,
+    scale_handle: Option<Handle>,
+    before: &document::entities::Dimension,
+) -> bool {
+    let Some((leaf, kept)) =
+        active_object_context_for_scale(doc, handle, scale_handle).and_then(|leaf| match &leaf.kind {
+            ObjectContextKind::Dim(context) => Some((leaf.handle, context.clone())),
+            _ => None,
+        })
+    else {
+        return false;
+    };
+    let mut old = kept.clone();
+    sync_dimension_context(&mut old, before, None);
+    if !sync_annotation_context_from_entity(doc, handle, scale_handle) {
+        return false;
+    }
+    let Some(ObjectType::ObjectContextData(leaf)) = doc.objects.get_mut(&leaf) else {
+        return false;
+    };
+    if let ObjectContextKind::Dim(new) = &mut leaf.kind {
+        macro_rules! keep_unedited {
+            ($($field:ident),*) => {$(
+                if new.$field == old.$field {
+                    new.$field = kept.$field.clone();
+                }
+            )*};
+        }
+        keep_unedited!(def_pt, is_def_textloc, text_rotation, flip_arrow1, flip_arrow2, subtype);
+    }
+    true
+}
+
 /// Copy an edited entity's placement back into one per-scale leaf so geometry
 /// edits remain attached to the representation displayed by the caller.
 pub fn sync_annotation_context_from_entity(

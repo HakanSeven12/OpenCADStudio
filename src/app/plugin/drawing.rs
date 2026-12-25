@@ -32,6 +32,8 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 
+use crate::app::plugin_host::record_root;
+
 use super::grants::ReadBudget;
 use super::ops::OpContext;
 use super::reads::{applied_charged, named_grant, parse_handle, parsed_args, refused, serve_budgeted};
@@ -251,6 +253,7 @@ fn object_of(
                 (record.application_name.clone(), record.values.iter().map(data_out).collect())
             })
             .collect(),
+        records: Vec::new(),
         points_total: None,
     };
     if let Some(shape) = &mut object.shape {
@@ -832,20 +835,29 @@ pub(crate) fn records(
     })
 }
 
-/// The dictionary at `path` from the drawing's root; `None` when it, or one on
-/// the way, is not there.
-fn dictionary_at<'d>(document: &'d Document, path: &[String]) -> Option<&'d document::objects::Dictionary> {
+/// The dictionary at `path` from `root`; `None` when it, or one on the way, is
+/// not there.
+fn dictionary_at<'d>(
+    document: &'d Document,
+    root: Option<Handle>,
+    path: &[String],
+) -> Option<&'d document::objects::Dictionary> {
     let dictionary = |handle: Handle| match document.objects.get(&handle) {
         Some(ObjectType::Dictionary(dictionary)) => Some(dictionary),
         _ => None,
     };
-    let root = dictionary(document.header.named_objects_dict_handle)?;
+    let root = dictionary(root?)?;
     path.iter().try_fold(root, |at, name| dictionary(at.get(name.trim())?))
 }
 
 fn record_page(document: &Document, revision: u64, query: &RecordQuery) -> Result<RecordPage, Refusal> {
     let mut page = RecordPage { rev: revision, ..RecordPage::default() };
-    let Some(dictionary) = dictionary_at(document, &query.path) else {
+    let owner = query.owner.as_deref().map(handle_of).transpose()?;
+    if owner.is_some_and(|owner| document.get_entity(owner).is_none()) {
+        return Err(unknown_object(owner.unwrap_or(Handle::NULL)));
+    }
+    let root = record_root(document, owner.unwrap_or(Handle::NULL));
+    let Some(dictionary) = dictionary_at(document, root, &query.path) else {
         return Ok(page);
     };
     let key = |name: &str| (name.to_uppercase(), name.to_owned());
@@ -874,6 +886,7 @@ fn record_page(document: &Document, revision: u64, query: &RecordQuery) -> Resul
     }
     for (index, (name, handle, record)) in found.iter().enumerate() {
         let mut row = DataRecord {
+            owner: owner.map(hex),
             path: query.path.clone(),
             name: (*name).clone(),
             handle: Some(hex(*handle)),
@@ -965,8 +978,8 @@ fn entry_in(entry: &RecordEntry) -> Result<XRecordEntry, Refusal> {
 
 /// A change that was checked against the drawing as it is.
 enum Change {
-    Create(Box<EntityType>, Records),
-    Update(Handle, Box<DrawingObject>, Records),
+    Create(Box<EntityType>, Data),
+    Update(Handle, Box<DrawingObject>, Data),
     /// More of the object: points, loops, or vertices and faces.
     Append(Handle, More),
     Record(RecordWrite),
@@ -974,7 +987,12 @@ enum Change {
     Layer(Box<LayerDef>),
 }
 
-type Records = Vec<ExtendedDataRecord>;
+/// What is written with an object: its extended data, and records of its own
+/// dictionary.
+struct Data {
+    xdata: Vec<ExtendedDataRecord>,
+    records: Vec<RecordWrite>,
+}
 
 enum More {
     Points(Vec<Vec<f64>>),
@@ -983,6 +1001,8 @@ enum More {
 }
 
 struct RecordWrite {
+    /// The object whose dictionary holds the record; null for the drawing.
+    owner: Handle,
     path: Vec<String>,
     name: String,
     change: RecordChange,
@@ -1102,8 +1122,8 @@ struct Checker {
     erased: FxHashSet<Handle>,
     /// The vertices of the meshes the items before went on with.
     meshes: FxHashMap<Handle, usize>,
-    /// The records the items before wrote (true) or took away, by path and
-    /// name in upper case.
+    /// The records the items before wrote (true) or took away, by owner, path
+    /// and name in upper case.
     records: FxHashMap<Vec<String>, bool>,
 }
 
@@ -1149,7 +1169,7 @@ impl Checker {
                 }
                 ocs_plugin_api::entity_coverage::validate_new_canvas_entity(&entity)
                     .map_err(|message| ("InvalidGeometry", message))?;
-                Change::Create(Box::new(entity), self.records(context, &object)?)
+                Change::Create(Box::new(entity), self.data(context, &object, Handle::NULL)?)
             }
             DrawingChange::Update(mut object) => {
                 let handle = object.handle.as_deref().ok_or_else(|| invalid("which object? give its \"handle\""))?;
@@ -1170,19 +1190,19 @@ impl Checker {
                     object.shape = None;
                 }
                 updated(document, entity, &object)?;
-                let records = self.records(context, &object)?;
-                Change::Update(handle, Box::new(object), records)
+                let data = self.data(context, &object, handle)?;
+                Change::Update(handle, Box::new(object), data)
             }
             DrawingChange::AppendPoints { handle, points } => {
                 let handle = handle_of(&handle)?;
                 let more = More::Points(points);
-                appended(self.writable(document, handle)?, &more)?;
+                tail_of(self.writable(document, handle)?, &more)?;
                 Change::Append(handle, more)
             }
             DrawingChange::AppendLoops { handle, loops } => {
                 let handle = handle_of(&handle)?;
                 let more = More::Loops(loops);
-                appended(self.writable(document, handle)?, &more)?;
+                tail_of(self.writable(document, handle)?, &more)?;
                 Change::Append(handle, more)
             }
             DrawingChange::AppendMesh { handle, vertices, faces } => {
@@ -1202,8 +1222,8 @@ impl Checker {
             DrawingChange::AppendRecord(record) => {
                 Change::Record(self.record(document, &record, RecordChange::Append)?)
             }
-            DrawingChange::EraseRecord { path, name } => {
-                let record = DataRecord { path, name, ..DataRecord::default() };
+            DrawingChange::EraseRecord { owner, path, name } => {
+                let record = DataRecord { owner, path, name, ..DataRecord::default() };
                 Change::Record(self.record(document, &record, |_| RecordChange::Erase)?)
             }
             DrawingChange::Erase(handle) => {
@@ -1231,13 +1251,34 @@ impl Checker {
         record: &DataRecord,
         change: impl FnOnce(Vec<XRecordEntry>) -> RecordChange,
     ) -> Result<RecordWrite, Refusal> {
+        let owner = match &record.owner {
+            Some(owner) => {
+                let owner = handle_of(owner)?;
+                self.writable(document, owner)?;
+                owner
+            }
+            None => Handle::NULL,
+        };
+        self.record_of(document, owner, record_root(document, owner), record, change)
+    }
+
+    /// [`Self::record`] for `owner`, whose dictionary is `root`; `None` when it
+    /// has none yet.
+    fn record_of(
+        &mut self,
+        document: &Document,
+        owner: Handle,
+        root: Option<Handle>,
+        record: &DataRecord,
+        change: impl FnOnce(Vec<XRecordEntry>) -> RecordChange,
+    ) -> Result<RecordWrite, Refusal> {
         use crate::app::symbol_names::validated_symbol_name;
         let path = record.path.iter().map(|name| validated_symbol_name(name, "a dictionary name"));
         let path = path.collect::<Result<Vec<_>, _>>().map_err(invalid)?;
         let name = validated_symbol_name(&record.name, "a record name").map_err(invalid)?;
         let entries = record.entries.iter().map(entry_in).collect::<Result<Vec<_>, _>>()?;
         let stored = |path: &[String], name: &str| {
-            dictionary_at(document, path)?.get(name).and_then(|handle| document.objects.get(&handle))
+            dictionary_at(document, root, path)?.get(name).and_then(|handle| document.objects.get(&handle))
         };
         for depth in 0..path.len() {
             if !matches!(stored(&path[..depth], &path[depth]), None | Some(ObjectType::Dictionary(_))) {
@@ -1249,14 +1290,14 @@ impl Checker {
             Some(ObjectType::XRecord(_)) => true,
             Some(_) => return Err(("NameTaken", format!("{name:?} is another object of the drawing"))),
         };
-        let key: Vec<String> = path.iter().chain([&name]).map(|name| name.to_uppercase()).collect();
+        let key: Vec<String> = [&hex(owner)].into_iter().chain(&path).chain([&name]).map(|name| name.to_uppercase()).collect();
         let there = self.records.get(&key).copied().unwrap_or(there);
         let change = change(entries);
         if !there && !matches!(change, RecordChange::Set(_)) {
             return Err(("UnknownRecord", format!("the drawing has no record {name:?} there")));
         }
         self.records.insert(key, !matches!(change, RecordChange::Erase));
-        Ok(RecordWrite { path, name, change })
+        Ok(RecordWrite { owner, path, name, change })
     }
 
     /// The object `handle`, when a write may change it.
@@ -1264,7 +1305,7 @@ impl Checker {
         let entity = document
             .get_entity(handle)
             .filter(|_| !self.erased.contains(&handle))
-            .ok_or_else(|| ("UnknownHandle", format!("the drawing has no object {}", hex(handle))))?;
+            .ok_or_else(|| unknown_object(handle))?;
         if locked(document, &entity.common().layer) {
             return Err(locked_layer(&entity.common().layer));
         }
@@ -1284,14 +1325,30 @@ impl Checker {
         Ok(())
     }
 
-    /// The object's extended data as records, passed by the schemas the
-    /// plugins declare for theirs.
-    fn records(
-        &self,
+    /// The object's extended data, passed by the schemas the plugins declare
+    /// for theirs, and its records. `handle` is null for a new object.
+    fn data(
+        &mut self,
         context: &mut OpContext<'_, '_>,
         object: &DrawingObject,
-    ) -> Result<Records, Refusal> {
-        object
+        handle: Handle,
+    ) -> Result<Data, Refusal> {
+        // A new object has no records yet: what the items before wrote in the
+        // drawing's dictionary, or with another new object, is not its own.
+        let before = handle.is_null().then(|| std::mem::take(&mut self.records));
+        let mut records = Vec::with_capacity(object.records.len());
+        for record in &object.records {
+            if record.owner.is_some() {
+                return Err(invalid("a record in \"records\" is the object's; leave its \"owner\" out"));
+            }
+            let document = context.session.document();
+            let root = (!handle.is_null()).then(|| record_root(document, handle)).flatten();
+            records.push(self.record_of(document, handle, root, record, RecordChange::Set)?);
+        }
+        if let Some(before) = before {
+            self.records = before;
+        }
+        let xdata = object
             .xdata
             .iter()
             .map(|(app, values)| {
@@ -1311,8 +1368,13 @@ impl Checker {
                 }
                 Ok(record)
             })
-            .collect()
+            .collect::<Result<Vec<_>, Refusal>>()?;
+        Ok(Data { xdata, records })
     }
+}
+
+fn unknown_object(handle: Handle) -> Refusal {
+    ("UnknownHandle", format!("the drawing has no object {}", hex(handle)))
 }
 
 fn locked(document: &Document, layer: &str) -> bool {
@@ -1333,13 +1395,13 @@ fn apply(
     let mut changes = changes.into_iter().peekable();
     while let Some(change) = changes.next() {
         match change {
-            Change::Create(entity, records) => {
+            Change::Create(entity, first) => {
                 let mut entities = vec![*entity];
-                let mut data = vec![records];
+                let mut data = vec![first];
                 while let Some(Change::Create(..)) = changes.peek() {
-                    let Some(Change::Create(entity, records)) = changes.next() else { break };
+                    let Some(Change::Create(entity, next)) = changes.next() else { break };
                     entities.push(*entity);
-                    data.push(records);
+                    data.push(next);
                 }
                 // A layer an item before it made is known by its own spelling
                 // only now.
@@ -1350,22 +1412,22 @@ fn apply(
                     }
                 }
                 let made = context.session.add_entities(entities);
-                for (handle, records) in made.into_iter().zip(data) {
+                for (handle, data) in made.into_iter().zip(data) {
                     if handle.is_null() {
                         return Err("the host did not take a new object".to_owned());
                     }
-                    write_records(context, handle, records)?;
+                    write_data(context, handle, data)?;
                     handles.push(handle);
                 }
             }
-            Change::Update(handle, object, records) => {
-                let mut run = vec![(handle, *object, records)];
+            Change::Update(handle, object, data) => {
+                let mut run = vec![(handle, *object, data)];
                 while let Some(Change::Update(next, ..)) = changes.peek() {
                     if run.iter().any(|(handle, ..)| handle == next) {
                         break;
                     }
-                    let Some(Change::Update(handle, object, records)) = changes.next() else { break };
-                    run.push((handle, *object, records));
+                    let Some(Change::Update(handle, object, data)) = changes.next() else { break };
+                    run.push((handle, *object, data));
                 }
                 let document = context.session.document();
                 let entities = run
@@ -1391,24 +1453,25 @@ fn apply(
                 if !context.session.update_entities(attributes).into_iter().all(|done| done) {
                     return Err("the host did not change an attribute".to_owned());
                 }
-                for ((handle, _, records), done) in run.into_iter().zip(done) {
+                for ((handle, _, data), done) in run.into_iter().zip(done) {
                     if !done {
                         return Err(format!("the host did not change object {}", hex(handle)));
                     }
-                    write_records(context, handle, records)?;
+                    write_data(context, handle, data)?;
                     handles.push(handle);
                 }
             }
             Change::Append(handle, more) => {
                 let entity = context.session.document().get_entity(handle).ok_or("an object is gone")?;
-                let mut entity = appended(entity, &more).map_err(|(_, message)| message)?;
+                let mut entity = entity.clone();
+                append(&mut entity, &more).map_err(|(_, message)| message)?;
                 let mut count = 1;
                 // The parts of one long object are drawn once.
                 while let Some(Change::Append(next, more)) = changes.peek() {
                     if *next != handle {
                         break;
                     }
-                    entity = appended(&entity, more).map_err(|(_, message)| message)?;
+                    append(&mut entity, more).map_err(|(_, message)| message)?;
                     changes.next();
                     count += 1;
                 }
@@ -1449,35 +1512,34 @@ fn apply(
 
 /// Writes one XRecord inside the open undo group and gives its handle.
 fn write_data_record(context: &mut OpContext<'_, '_>, record: RecordWrite) -> Result<Handle, String> {
-    let RecordWrite { path, name, change } = record;
-    let fragments: Vec<&str> = path.iter().map(String::as_str).collect();
+    let RecordWrite { owner, path, name, change } = record;
+    let path: Vec<&str> = path.iter().map(String::as_str).collect();
     let session = &mut *context.session;
     match change {
-        RecordChange::Erase => session.delete_xrecord(&fragments, &name).map(|record| record.handle),
+        RecordChange::Erase => session.delete_xrecord_of(owner, &path, &name).map(|record| record.handle),
         RecordChange::Append(mut more) => {
-            let mut entries = session.read_xrecord(&fragments, &name)?;
+            let mut entries = session.read_xrecord_of(owner, &path, &name)?;
             entries.append(&mut more);
-            session.update_xrecord(&fragments, &name, entries)
+            session.update_xrecord_of(owner, &path, &name, entries)
         }
-        RecordChange::Set(entries) => match session.read_xrecord(&fragments, &name) {
-            Ok(_) => session.update_xrecord(&fragments, &name, entries),
-            Err(_) => session.create_xrecord(&fragments, &name, entries),
+        RecordChange::Set(entries) => match session.read_xrecord_of(owner, &path, &name) {
+            Ok(_) => session.update_xrecord_of(owner, &path, &name, entries),
+            Err(_) => session.create_xrecord_of(owner, &path, &name, entries),
         },
     }
 }
 
-fn write_records(
-    context: &mut OpContext<'_, '_>,
-    handle: Handle,
-    records: Records,
-) -> Result<(), String> {
-    for record in records {
+fn write_data(context: &mut OpContext<'_, '_>, handle: Handle, data: Data) -> Result<(), String> {
+    for record in data.xdata {
         let app = record.application_name.clone();
         if record.values.is_empty() {
             context.session.remove_record(handle, &app);
         } else if !context.session.write_record(handle, record) {
             return Err(format!("the data of {app:?} is more than a drawing file holds for one object"));
         }
+    }
+    for record in data.records {
+        write_data_record(context, RecordWrite { owner: handle, ..record })?;
     }
     Ok(())
 }
@@ -2077,10 +2139,41 @@ fn vertex_3d(position: Vector3, layer: &str) -> Vertex3DPolyline {
     vertex
 }
 
-/// `entity` with `more` at its end.
-fn appended(entity: &EntityType, more: &More) -> Result<EntityType, Refusal> {
+/// What an object of one kind gets at its end.
+enum Tail {
+    Vertices(Vec<LwVertex>),
+    Points(Vec<Vertex3DPolyline>),
+    /// Vertices the last loop goes on with, and loops of their own.
+    Loops(Vec<Vector3>, Vec<BoundaryPath>),
+    Mesh(Vec<Vector3>, Vec<MeshFace>),
+}
+
+/// Puts `more` at the end of `entity`, in place: an object made of many parts
+/// is copied once, not once for every part.
+fn append(entity: &mut EntityType, more: &More) -> Result<(), Refusal> {
+    match (tail_of(entity, more)?, entity) {
+        (Tail::Vertices(vertices), EntityType::LwPolyline(line)) => line.vertices.extend(vertices),
+        (Tail::Points(points), EntityType::Polyline3D(line)) => line.vertices.extend(points),
+        (Tail::Loops(rest, new), EntityType::Hatch(hatch)) => {
+            let last = hatch.paths.last_mut().map(|path| path.edges.as_mut_slice());
+            if let Some([BoundaryEdge::Polyline(line)]) = last {
+                line.vertices.extend(rest);
+            }
+            hatch.paths.extend(new);
+        }
+        (Tail::Mesh(vertices, faces), EntityType::Mesh(mesh)) => {
+            mesh.vertices.extend(vertices);
+            mesh.faces.extend(faces);
+        }
+        _ => unreachable!("a tail is made for the kind of its object"),
+    }
+    Ok(())
+}
+
+/// `more` as `entity` takes it, or why it does not.
+fn tail_of(entity: &EntityType, more: &More) -> Result<Tail, Refusal> {
     match (entity, more) {
-        (_, More::Points(points)) => with_points(entity, points),
+        (_, More::Points(points)) => points_of(entity, points),
         (EntityType::Hatch(hatch), More::Loops(more)) => {
             if more.iter().map(Vec::len).sum::<usize>() > MAX_POINTS_AT_ONCE {
                 return Err(invalid(format!("more than {MAX_POINTS_AT_ONCE} vertices at once")));
@@ -2088,34 +2181,26 @@ fn appended(entity: &EntityType, more: &More) -> Result<EntityType, Refusal> {
             if more.iter().flatten().flatten().any(|number| !number.is_finite()) {
                 return Err(invalid("a coordinate is no number"));
             }
-            let mut hatch = hatch.clone();
             let Some((rest, new)) = more.split_first() else {
                 return Err(invalid("no loops to append"));
             };
-            if !rest.is_empty() {
-                let last = hatch.paths.last_mut().map(|path| path.edges.as_mut_slice());
-                let Some([BoundaryEdge::Polyline(line)]) = last else {
-                    return Err(invalid("the hatch's last loop is no polyline to go on with"));
-                };
-                line.vertices.extend(rest.iter().copied().map(vector));
+            let last = hatch.paths.last().map(|path| path.edges.as_slice());
+            if !rest.is_empty() && !matches!(last, Some([BoundaryEdge::Polyline(_)])) {
+                return Err(invalid("the hatch's last loop is no polyline to go on with"));
             }
-            for one in new {
-                hatch.paths.push(path_of(one)?);
-            }
-            Ok(EntityType::Hatch(hatch))
+            let new = new.iter().map(|one| path_of(one)).collect::<Result<_, _>>()?;
+            Ok(Tail::Loops(rest.iter().copied().map(vector).collect(), new))
         }
-        (EntityType::Mesh(mesh), More::Mesh(vertices, faces)) => {
-            let mut mesh = mesh.clone();
-            mesh.vertices.extend(vertices.iter().copied().map(vector));
-            mesh.faces.extend(faces.iter().map(mesh_face));
-            Ok(EntityType::Mesh(mesh))
-        }
+        (EntityType::Mesh(_), More::Mesh(vertices, faces)) => Ok(Tail::Mesh(
+            vertices.iter().copied().map(vector).collect(),
+            faces.iter().map(mesh_face).collect(),
+        )),
         _ => Err(("UnsupportedKind", "loops are appended to hatches".to_owned())),
     }
 }
 
-/// The polyline `entity` with `points` at its end.
-fn with_points(entity: &EntityType, points: &[Vec<f64>]) -> Result<EntityType, Refusal> {
+/// `points` as vertices of the polyline `entity`.
+fn points_of(entity: &EntityType, points: &[Vec<f64>]) -> Result<Tail, Refusal> {
     if points.is_empty() || points.len() > MAX_POINTS_AT_ONCE {
         return Err(invalid(format!("append 1 to {MAX_POINTS_AT_ONCE} points at once")));
     }
@@ -2123,29 +2208,26 @@ fn with_points(entity: &EntityType, points: &[Vec<f64>]) -> Result<EntityType, R
         return Err(invalid("a coordinate is no number"));
     }
     match entity {
-        EntityType::LwPolyline(line) => {
-            let mut line = line.clone();
-            for numbers in points {
+        EntityType::LwPolyline(line) => points
+            .iter()
+            .map(|numbers| {
                 let mut point =
                     vertex(numbers).ok_or_else(|| invalid("a polyline vertex has two to five numbers"))?;
                 if numbers.len() < 4 {
                     (point[3], point[4]) = (line.constant_width, line.constant_width);
                 }
-                line.vertices.push(lw_vertex(point));
-            }
-            Ok(EntityType::LwPolyline(line))
-        }
-        EntityType::Polyline3D(line) if line.smooth_type == Smooth3D::None => {
-            let mut line = line.clone();
-            let layer = line.common.layer.clone();
-            for numbers in points {
-                let &[x, y, z] = numbers.as_slice() else {
-                    return Err(invalid("a 3D polyline's point has three numbers"));
-                };
-                line.vertices.push(vertex_3d(Vector3::new(x, y, z), &layer));
-            }
-            Ok(EntityType::Polyline3D(line))
-        }
+                Ok(lw_vertex(point))
+            })
+            .collect::<Result<_, _>>()
+            .map(Tail::Vertices),
+        EntityType::Polyline3D(line) if line.smooth_type == Smooth3D::None => points
+            .iter()
+            .map(|numbers| match numbers.as_slice() {
+                &[x, y, z] => Ok(vertex_3d(Vector3::new(x, y, z), &line.common.layer)),
+                _ => Err(invalid("a 3D polyline's point has three numbers")),
+            })
+            .collect::<Result<_, _>>()
+            .map(Tail::Points),
         _ => Err(("UnsupportedKind", "points are appended to polylines and 3D polylines".to_owned())),
     }
 }

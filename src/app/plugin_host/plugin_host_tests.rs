@@ -4470,6 +4470,10 @@ fn plugin_execute_command() {
         host.app.tabs[0].render_mode,
         ocs_plugin_api::host::document::entities::ViewportRenderMode::FlatShaded
     );
+    assert_eq!(
+        host.system_variable("vscurrent"),
+        Some(HostSettingValue::Text("FLATSHADED".into()))
+    );
 
     // 12. Drafting aids toggle via drive_headless_task
     let initial_grid = host.app.panels_shown.show_grid;
@@ -5989,6 +5993,34 @@ fn plugin_saves_the_drawing_under_a_new_name() {
     assert!(saved.is_file(), "a name without extension is saved as DWG");
     assert_eq!(app.tabs[0].current_path.as_deref(), Some(saved.as_path()));
     assert!(!app.tabs[0].dirty);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `(command "_.SAVEAS" "2018" path)` in a routine writes the file, and a
+/// command a routine may not run says so (#5815).
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_routine_saves_with_the_save_commands() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    app.tabs[0].scene.add_entity(EntityType::Line(Line::default()));
+    app.finish_pending_history(0);
+    let dir = std::env::temp_dir().join(format!("ocs lisp saveas {}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let target = dir.join("s.dwg");
+    let mut host = HostSession::new(&mut app, 0);
+    assert!(host.execute_command(&format!("_.SAVEAS 2013 \"{}\"", target.display())));
+    let format = || std::fs::read(&target).unwrap()[..6].to_vec();
+    assert_eq!(format(), b"AC1027");
+    assert!(host.execute_command("_QSAVE"));
+    assert_eq!(format(), b"AC1027", "QSAVE keeps the format of the file");
+    assert!(host.execute_command(&format!("SAVEAS DXF \"{}\" _Y", dir.join("t").display())));
+    assert!(dir.join("t.dxf").is_file());
+    assert!(!host.execute_command("SAVEAS 1066 x"));
+    assert!(!host.execute_command("_.QUIT"));
+    drop(host);
+    let said = app.command_line.last_error.clone().unwrap_or_default();
+    assert!(said.contains("QUIT"), "{said}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

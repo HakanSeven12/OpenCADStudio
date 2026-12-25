@@ -112,6 +112,7 @@ pub struct AppPrefs {
     pub ribbon_centered: bool,
     /// The mouse wheel over the ribbon steps through its tabs.
     pub ribbon_wheel_tabs: bool,
+    pub animated_tips: bool,
     /// HPASSOC: new hatches follow their boundary objects.
     pub hatch_associative: bool,
     /// INSUNITSDEFSOURCE: the units of inserted content with INSUNITS 0.
@@ -452,7 +453,12 @@ pub fn view_window<'a>(
 
     // Changes show at once but are committed by OK / Apply; Cancel and the
     // window's × put them back without asking.
-    let ok = pl::primary_button(crate::t!("OK"), Some(Message::Options(OptionsMsg::Ok)));
+    let ok = pl::primary_button(
+        crate::t!("OK"),
+        Some(crate::ui::style::form::on_enter(Message::Options(
+            OptionsMsg::Ok,
+        ))),
+    );
     let apply = pl::secondary_button(
         crate::t!("Apply"),
         dirty.then_some(Message::Options(OptionsMsg::Apply)),
@@ -1079,6 +1085,11 @@ pub fn view_window<'a>(
                         crate::tr!("ribbon-menu", "wheel-switches-tabs"),
                         switch(prefs.ribbon_wheel_tabs)
                             .on_toggle(|v0| Message::Ribbon(RibbonMsg::WheelTabsChanged(v0))),
+                    ),
+                    Setting::new(
+                        crate::tr!("ribbon-menu", "animated-tips"),
+                        switch(prefs.animated_tips)
+                            .on_toggle(|v0| Message::Ribbon(RibbonMsg::AnimatedTipsChanged(v0))),
                     ),
                 ],
             ),

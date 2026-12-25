@@ -33,6 +33,8 @@ macro_rules! draw_order_shader {
 mod analytic_slots;
 #[cfg(test)]
 mod arena_prewarm_tests;
+#[cfg(test)]
+mod backdrop_tests;
 pub mod circle_gpu;
 #[cfg(test)]
 mod depth_tests;
@@ -58,6 +60,8 @@ pub mod image_gpu;
 pub mod mesh_gpu;
 #[cfg(test)]
 mod paper_lineweight_tests;
+#[cfg(test)]
+mod see_through_tests;
 #[cfg(test)]
 mod selection_halo_tests;
 #[cfg(test)]
@@ -226,12 +230,39 @@ struct HoverTextGpuCache {
     block_text: Vec<text_gpu::BlockTextGpu>,
 }
 
+/// How high in the draw order the see-through lines and fills of a view reach:
+/// [`NOTHING_SEE_THROUGH`] without any.
+struct SeeThrough {
+    /// Of the view's lines and of its overlay's, for the content (its id and
+    /// the draw order's) they were found in.
+    wires: [Option<((u64, u64), f32)>; 2],
+    faces: f32,
+    hatches: f32,
+}
+
+/// Below every place in the draw order.
+const NOTHING_SEE_THROUGH: f32 = -1.0e30;
+
+impl Default for SeeThrough {
+    fn default() -> Self {
+        Self { wires: [None; 2], faces: NOTHING_SEE_THROUGH, hatches: NOTHING_SEE_THROUGH }
+    }
+}
+
+impl SeeThrough {
+    fn top_line(&self) -> f32 {
+        self.wires.iter().flatten().map(|(_, top)| *top).fold(self.faces, f32::max)
+    }
+}
+
 pub struct Pipeline {
     gpu_error_epoch: usize,
     background_pipeline: wgpu::RenderPipeline,
     shadow_pipeline: wgpu::RenderPipeline,
     shadow_plain_pipeline: wgpu::RenderPipeline,
     wire_pipeline: wgpu::RenderPipeline,
+    /// `wire_pipeline` for the see-through lines, drawn after the text.
+    wire_see_through_pipeline: wgpu::RenderPipeline,
     /// `wire_pipeline` for the selection pass: [`SELECTION_PULL`].
     wire_selection_pipeline: wgpu::RenderPipeline,
     /// The drawing's plain points: the layout of their glyph, the pipelines
@@ -242,8 +273,13 @@ pub struct Pipeline {
     point_xray_pipeline: wgpu::RenderPipeline,
     pub(in crate::scene) points: point_gpu::PointPass,
     circle_pipeline: wgpu::RenderPipeline,
+    circle_see_through_pipeline: wgpu::RenderPipeline,
+    circle_selection_pipeline: wgpu::RenderPipeline,
     ellipse_pipeline: wgpu::RenderPipeline,
+    ellipse_see_through_pipeline: wgpu::RenderPipeline,
+    ellipse_selection_pipeline: wgpu::RenderPipeline,
     block_wire_pipeline: wgpu::RenderPipeline,
+    block_wire_see_through_pipeline: wgpu::RenderPipeline,
     /// `block_wire_pipeline` for the selection pass: [`SELECTION_PULL`].
     block_wire_selection_pipeline: wgpu::RenderPipeline,
     /// Stamps clip-boundary polygons into the stencil buffer (viewports + XCLIP).
@@ -289,6 +325,9 @@ pub struct Pipeline {
     /// shared glyph atlas. Fed only when `OCS_TEXT_SDF` is set (else no verts).
     text_pipeline: wgpu::RenderPipeline,
     block_text_pipeline: wgpu::RenderPipeline,
+    /// The texts below the highest see-through line or fill, drawn before it.
+    text_under_pipeline: wgpu::RenderPipeline,
+    block_text_under_pipeline: wgpu::RenderPipeline,
     /// Depth-independent variant used by selection / rollover highlighting.
     text_highlight_pipeline: wgpu::RenderPipeline,
     block_text_highlight_pipeline: wgpu::RenderPipeline,
@@ -612,6 +651,7 @@ pub struct Pipeline {
     /// Batched 3DFACE fill (all faces in one buffer) and edges (merged wire).
     gpu_face3d_fill: Option<Face3DGpu>,
     gpu_face3d_edges: Vec<WireGpu>,
+    see_through: SeeThrough,
     pub viewcube: ViewCubePipeline,
     /// Strong source guards for category-specific GPU uploads. Holding the old
     /// Arc makes pointer identity ABA-safe: an unchanged category reuses the
@@ -2227,6 +2267,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                                 (delta[0] - high[0] as f64) as f32,
                                 (delta[1] - high[1] as f64) as f32,
                                 (delta[2] - high[2] as f64) as f32,
+                                mesh_gpu::backdrop_order(set.backdrop),
                             ],
                         }
                     })
@@ -2520,6 +2561,8 @@ analytic={:.1} regular={:.1} blocks={:.1}",
             depth_map,
             self.wire_const_bgl.as_ref(),
         );
+        self.see_through.faces = top_see_through(face3d_wires, depth_map);
+        self.write_see_through(queue);
         // Fill buffer split: 3D quads + PolyfaceMesh / PolygonMesh face
         // tris go to `chunks_3d` (gated by `keep_3d_mesh_fills`);
         // 2D fills (text-LOD greek, MultiLeader background, dimension arrows) go to
@@ -3037,6 +3080,9 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         self.hatch_gpu.upload(device, queue, &opaque);
         self.hatch_translucent_gpu
             .upload(device, queue, &translucent);
+        self.see_through.hatches =
+            translucent.iter().map(|hatch| hatch.draw_depth).fold(NOTHING_SEE_THROUGH, f32::max);
+        self.write_see_through(queue);
         if let Some(started) = perf_started {
             let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
             if elapsed_ms >= 1.0 {
@@ -3057,6 +3103,8 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         queue: &wgpu::Queue,
         owner: &Pipeline,
     ) -> bool {
+        self.see_through.hatches = owner.see_through.hatches;
+        self.write_see_through(queue);
         self.hatch_gpu.share_resident_from(device, queue, &owner.hatch_gpu)
             && self
                 .hatch_translucent_gpu
@@ -3392,12 +3440,59 @@ analytic={:.1} regular={:.1} blocks={:.1}",
     /// The share of the draw order this viewport keeps: 1 everywhere but in
     /// the 3-D wireframe ([`WIREFRAME_3D_DRAW_ORDER_SHARE`]); then 1 where
     /// the order alone sets the depth of the 2D (the 2-D wireframe: what is
-    /// drawn later lies over what is drawn before it, whatever their heights).
-    pub fn set_draw_order_share(&self, queue: &wgpu::Queue, [share, order_only]: [f32; 2]) {
+    /// drawn later lies over what is drawn before it, whatever their heights),
+    /// 2 where the view looks straight down in another style, so that the
+    /// ground the drawing is made on hides none of it.
+    pub fn set_draw_order_share(&self, queue: &wgpu::Queue, [share, seen]: [f32; 2]) {
         queue.write_buffer(
             &self.draw_order_buffer,
             0,
-            bytemuck::cast_slice(&[share, order_only, 0.0, 0.0]),
+            bytemuck::cast_slice(&[share, seen]),
+        );
+    }
+
+    /// Finds the see-through ones among the view's lines and its overlay's, each
+    /// with the id of its content. `changed` is what an edit replaced since the
+    /// content it names; a line that is no longer see-through is noticed at the
+    /// next full look.
+    pub(in crate::scene) fn note_see_through_wires(
+        &mut self,
+        queue: &wgpu::Queue,
+        [content, overlay]: [(u64, &[WireModel]); 2],
+        changed: Option<(u64, &crate::scene::WireGpuPatch)>,
+        depth_map: &crate::scene::slot_table::DrawDepthMap,
+        depth_generation: u64,
+    ) {
+        let [known_content, known_overlay] = self.see_through.wires;
+        let content_key = (content.0, depth_generation);
+        let content_top = match (known_content, changed) {
+            (Some((key, top)), _) if key == content_key => top,
+            (Some((key, top)), Some((base, patch))) if key == (base, depth_generation) => patch
+                .runs
+                .values()
+                .map(|run| top_see_through(run, depth_map))
+                .fold(top, f32::max),
+            _ => top_see_through(content.1, depth_map),
+        };
+        let overlay_key = (overlay.0, depth_generation);
+        let overlay_top = match known_overlay {
+            Some((key, top)) if key == overlay_key => top,
+            _ => top_see_through(overlay.1, depth_map),
+        };
+        self.see_through.wires =
+            [Some((content_key, content_top)), Some((overlay_key, overlay_top))];
+        self.write_see_through(queue);
+    }
+
+    /// `draw_order_share.zw`: whether the view has see-through lines, and the
+    /// highest place in the draw order of a see-through line or fill.
+    fn write_see_through(&self, queue: &wgpu::Queue) {
+        let line = self.see_through.top_line();
+        let lines = if line > NOTHING_SEE_THROUGH { 1.0 } else { 0.0 };
+        queue.write_buffer(
+            &self.draw_order_buffer,
+            8,
+            bytemuck::cast_slice(&[lines, line.max(self.see_through.hatches)]),
         );
     }
 
@@ -3680,6 +3775,132 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         }
     }
 
+    fn has_text(&self) -> bool {
+        let mut chunks = self.text_gpu.iter().chain(&self.overlay_text_gpu);
+        self.text_atlas_gpu.is_some()
+            && (chunks.any(|chunk| !chunk.buffers.is_empty())
+                || !self.block_text_gpu.is_empty()
+                || !self.overlay_block_text_gpu.is_empty())
+    }
+
+    fn draw_text<'pass>(
+        &'pass self,
+        pass: &mut wgpu::RenderPass<'pass>,
+        plain: &wgpu::RenderPipeline,
+        in_blocks: &wgpu::RenderPipeline,
+    ) {
+        let Some(atlas) = self.text_atlas_gpu.as_ref().filter(|_| self.has_text()) else {
+            return;
+        };
+        pass.set_pipeline(plain);
+        pass.set_bind_group(1, &atlas.bind_group, &[]);
+        for chunk in self.text_gpu.iter().chain(&self.overlay_text_gpu) {
+            for text in &chunk.buffers {
+                pass.set_vertex_buffer(0, text.vertex_buffer.slice(..));
+                pass.draw(0..text.vertex_count, 0..1);
+            }
+        }
+        pass.set_pipeline(in_blocks);
+        for text in self.block_text_gpu.iter().chain(&self.overlay_block_text_gpu) {
+            text.draw(pass);
+        }
+    }
+
+    fn draw_face3d_edges(&self, pass: &mut wgpu::RenderPass<'_>) {
+        for edges in &self.gpu_face3d_edges {
+            if edges.instance_count > 0 {
+                draw_wire(pass, edges);
+            }
+        }
+    }
+
+    /// The lines, points, circles and ellipses of the drawing. `see_through`
+    /// draws only what `line_pass` in draw_order.wgsl left for after the text.
+    fn draw_lines(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        see_through: bool,
+        show_3d_edges: bool,
+        black_mesh_edges: bool,
+    ) {
+        let (wires, block_wires, circles, ellipses) = if see_through {
+            (
+                &self.wire_see_through_pipeline,
+                &self.block_wire_see_through_pipeline,
+                &self.circle_see_through_pipeline,
+                &self.ellipse_see_through_pipeline,
+            )
+        } else {
+            (
+                &self.wire_pipeline,
+                &self.block_wire_pipeline,
+                &self.circle_pipeline,
+                &self.ellipse_pipeline,
+            )
+        };
+        // PolyfaceMesh / PolygonMesh outline edges live in `gpu_wires` (their
+        // `WireModel` has both `points` and `fill_tris`). In FlatShaded /
+        // GouraudShaded the user wants a clean shaded surface, so these
+        // instances are skipped; the *WithEdges and pure wireframe modes draw
+        // them. The black ones are all drawn in the first pass.
+        let skipped = |mesh_edge: bool| {
+            mesh_edge && (!show_3d_edges || (see_through && black_mesh_edges))
+        };
+        // `wire_black_pipeline` shares the wire layout, so the switch needs no
+        // bind-group rebind.
+        pass.set_pipeline(wires);
+        let mut black_active = false;
+        for wire in self.gpu_wires.iter().chain(self.gpu_overlay_wires.iter()) {
+            if wire.instance_count == 0 || skipped(wire.is_3d_mesh_edge) {
+                continue;
+            }
+            let use_black = black_mesh_edges && wire.is_3d_mesh_edge;
+            if use_black != black_active {
+                pass.set_pipeline(if use_black { &self.wire_black_pipeline } else { wires });
+                black_active = use_black;
+            }
+            draw_wire(pass, wire);
+        }
+        if !see_through {
+            self.points.draw(pass, &self.point_pipeline);
+        }
+        pass.set_pipeline(block_wires);
+        let mut block_black_active = false;
+        for wire in self.gpu_block_wires.iter().chain(self.gpu_overlay_block_wires.iter()) {
+            if wire.instance_count == 0 || skipped(wire.is_3d_mesh_edge) {
+                continue;
+            }
+            let use_black = black_mesh_edges && wire.is_3d_mesh_edge;
+            if use_black != block_black_active {
+                pass.set_pipeline(if use_black {
+                    &self.block_wire_black_pipeline
+                } else {
+                    block_wires
+                });
+                block_black_active = use_black;
+            }
+            match self.block_lod.level_of(wire) {
+                Some((level, range)) => draw_block_wire_level(pass, wire, level, range),
+                None => bind_and_draw_block_wire(pass, wire),
+            }
+        }
+        // Analytical GPU circles and ellipses (instanced screen-space quads)
+        pass.set_pipeline(circles);
+        for cg in self.gpu_circles.iter().chain(&self.gpu_overlay_circles) {
+            if cg.instance_count > 0 {
+                pass.set_vertex_buffer(0, cg.instance_buffer.slice(..));
+                pass.draw(0..6, 0..cg.instance_count);
+            }
+        }
+        pass.set_pipeline(ellipses);
+        for eg in self.gpu_ellipses.iter().chain(&self.gpu_overlay_ellipses) {
+            if eg.instance_count > 0 {
+                pass.set_vertex_buffer(0, eg.instance_buffer.slice(..));
+                pass.draw(0..6, 0..eg.instance_count);
+            }
+        }
+    }
+
     fn has_wire_highlights(&self) -> bool {
         !self.gpu_selected_wires.is_empty()
             || !self.gpu_selected_block_wires.is_empty()
@@ -3818,7 +4039,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         }
         if !self.gpu_selected_circles.is_empty() {
             pass.set_pipeline(if occluded {
-                &self.circle_pipeline
+                &self.circle_selection_pipeline
             } else {
                 &self.circle_xray_pipeline
             });
@@ -3832,7 +4053,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         }
         if !self.gpu_selected_ellipses.is_empty() {
             pass.set_pipeline(if occluded {
-                &self.ellipse_pipeline
+                &self.ellipse_selection_pipeline
             } else {
                 &self.ellipse_xray_pipeline
             });
@@ -4522,6 +4743,11 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                 }
             }
 
+            // In a filled-with-edges mode the mesh outline edges frame the shaded
+            // fill and should read black; wireframe / hidden-line keep the entity
+            // colour.
+            let black_mesh_edges = !hidden_line && !mesh_wireframe && show_3d_edges;
+
             // ── Pass 5b: 3DFACE edges (batched, possibly multiple chunks) ────
             // FlatShaded / GouraudShaded hide the 3DFACE outline (the user
             // chose a clean shaded look); every other mode keeps it.
@@ -4556,18 +4782,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                 pass.set_pipeline(&self.wire_pipeline);
                 pass.set_bind_group(0, &self.uniform_bind_group, &[]);
                 pass.set_stencil_reference(stencil_ref);
-                for edges in &self.gpu_face3d_edges {
-                    if edges.instance_count > 0 {
-                        if let Some(bg) = &edges.const_bind_group {
-                            pass.set_bind_group(1, bg.as_ref(), &[]);
-                        }
-                        pass.set_vertex_buffer(0, edges.instance_buffer.slice(..));
-                        pass.draw(
-                            0..6,
-                            edges.first_instance..edges.first_instance + edges.instance_count,
-                        );
-                    }
-                }
+                self.draw_face3d_edges(&mut pass);
             }
 
             // ── Pass 5: wires ─────────────────────────────────────────────────
@@ -4599,154 +4814,76 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                     multiview_mask: None,
                 });
                 pass.set_viewport(raster.x, raster.y, raster.width, raster.height, 0.0, 1.0);
-                pass.set_pipeline(&self.wire_pipeline);
                 pass.set_bind_group(0, &self.uniform_bind_group, &[]);
-                // In a filled-with-edges mode the mesh outline edges frame the shaded
-                // fill and should read black; wireframe / hidden-line keep the entity
-                // colour. `wire_black_pipeline` shares the wire layout, so the switch
-                // needs no bind-group rebind.
-                let want_solid_with_edges = !hidden_line && !mesh_wireframe && show_3d_edges;
-                let mut black_active = false;
                 pass.set_stencil_reference(stencil_ref);
-                for wire in self.gpu_wires.iter().chain(self.gpu_overlay_wires.iter()) {
-                    if wire.instance_count == 0 {
-                        continue;
-                    }
-                    // PolyfaceMesh / PolygonMesh outline edges live in
-                    // `gpu_wires` (their `WireModel` has both `points` and
-                    // `fill_tris`). In FlatShaded / GouraudShaded the user
-                    // wants a clean shaded surface, so the wire pass skips
-                    // these instances; the *WithEdges and pure wireframe
-                    // modes leave the flag at true and draw them.
-                    if !show_3d_edges && wire.is_3d_mesh_edge {
-                        continue;
-                    }
-                    let use_black = want_solid_with_edges && wire.is_3d_mesh_edge;
+                self.draw_lines(&mut pass, false, show_3d_edges, black_mesh_edges);
+            }
 
-                    if use_black != black_active {
-                        pass.set_pipeline(if use_black {
-                            &self.wire_black_pipeline
-                        } else {
-                            &self.wire_pipeline
-                        });
-                        black_active = use_black;
-                    }
-                    if let Some(bg) = &wire.const_bind_group {
-                        pass.set_bind_group(1, bg.as_ref(), &[]);
-                    }
-                    pass.set_vertex_buffer(0, wire.instance_buffer.slice(..));
-                    pass.draw(
-                        0..6,
-                        wire.first_instance..wire.first_instance + wire.instance_count,
+            // ── Pass 5c: text, see-through lines and hatches ──────────────────
+            // What blends is drawn after what lies under it: first the text
+            // below the highest see-through line or fill, then those, then the
+            // text above them. Text comes over the solid lines. What lies in
+            // front of something still wins the depth test.
+            // Selection / rollover text is drawn later with the selected-wire xray
+            // overlay, after wipeouts, so normal text cannot hide its own tint.
+            let see_through_lines = self.see_through.top_line() > NOTHING_SEE_THROUGH;
+            let see_through_hatches =
+                !self.skip_hatch_frame && self.hatch_translucent_gpu.draws_anything();
+            let see_through = see_through_lines || see_through_hatches;
+            if see_through || self.has_text() {
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("text.render_pass"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: msaa,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Load,
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: &self.depth_view,
+                        depth_ops: Some(wgpu::Operations {
+                            load: wgpu::LoadOp::Load,
+                            store: wgpu::StoreOp::Store,
+                        }),
+                        stencil_ops: Some(wgpu::Operations {
+                            load: wgpu::LoadOp::Load,
+                            store: wgpu::StoreOp::Store,
+                        }),
+                    }),
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                pass.set_viewport(raster.x, raster.y, raster.width, raster.height, 0.0, 1.0);
+                pass.set_bind_group(0, &self.uniform_bind_group, &[]);
+                pass.set_stencil_reference(stencil_ref);
+                // The text below a fill comes before it, also while the fills
+                // are left out of a moving view: the other pass leaves it out.
+                if self.see_through.top_line().max(self.see_through.hatches) > NOTHING_SEE_THROUGH {
+                    self.draw_text(
+                        &mut pass,
+                        &self.text_under_pipeline,
+                        &self.block_text_under_pipeline,
                     );
                 }
-                self.points.draw(&mut pass, &self.point_pipeline);
-                let mut block_black_active = false;
-                pass.set_pipeline(&self.block_wire_pipeline);
-                for wire in self.gpu_block_wires.iter().chain(self.gpu_overlay_block_wires.iter()) {
-                    if wire.instance_count == 0 || (!show_3d_edges && wire.is_3d_mesh_edge) {
-                        continue;
+                if see_through_lines {
+                    if show_3d_edges {
+                        pass.set_pipeline(&self.wire_see_through_pipeline);
+                        self.draw_face3d_edges(&mut pass);
                     }
-                    let use_black = want_solid_with_edges && wire.is_3d_mesh_edge;
-                    if use_black != block_black_active {
-                        pass.set_pipeline(if use_black {
-                            &self.block_wire_black_pipeline
-                        } else {
-                            &self.block_wire_pipeline
-                        });
-                        block_black_active = use_black;
-                    }
-                    match self.block_lod.level_of(wire) {
-                        Some((level, range)) => draw_block_wire_level(&mut pass, wire, level, range),
-                        None => bind_and_draw_block_wire(&mut pass, wire),
-                    }
+                    self.draw_lines(&mut pass, true, show_3d_edges, black_mesh_edges);
                 }
-                // Analytical GPU circles (instanced screen-space quads)
-                if self.gpu_circles.iter().chain(&self.gpu_overlay_circles).any(|cg| cg.instance_count > 0) {
-                    pass.set_pipeline(&self.circle_pipeline);
-                    for cg in self.gpu_circles.iter().chain(&self.gpu_overlay_circles) {
-                        if cg.instance_count > 0 {
-                            pass.set_vertex_buffer(0, cg.instance_buffer.slice(..));
-                            pass.draw(0..6, 0..cg.instance_count);
-                        }
-                    }
-                }
-                // Analytical GPU ellipses (instanced screen-space quads)
-                if self.gpu_ellipses.iter().chain(&self.gpu_overlay_ellipses).any(|eg| eg.instance_count > 0) {
-                    pass.set_pipeline(&self.ellipse_pipeline);
-                    for eg in self.gpu_ellipses.iter().chain(&self.gpu_overlay_ellipses) {
-                        if eg.instance_count > 0 {
-                            pass.set_vertex_buffer(0, eg.instance_buffer.slice(..));
-                            pass.draw(0..6, 0..eg.instance_count);
-                        }
-                    }
-                }
-                // Transparent hatches blend over the lines already drawn; the
-                // lines in front of them still win the depth test.
-                if !self.skip_hatch_frame {
+                if see_through_hatches {
                     self.hatch_translucent_gpu.draw(
                         &mut pass,
                         &self.uniform_bind_group,
                         stencil_ref,
                     );
                 }
-            }
-
-            // ── Pass 5c: SDF text quads (drawn over wires) ────────────────────
-            // Selection / rollover text is drawn later with the selected-wire xray
-            // overlay, after wipeouts, so normal text cannot hide its own tint.
-            if let Some(atlas) = &self.text_atlas_gpu {
-                let mut base = self
-                    .text_gpu
-                    .iter()
-                    .chain(&self.overlay_text_gpu)
-                    .flat_map(|chunk| &chunk.buffers)
-                    .peekable();
-                let have_base = base.peek().is_some();
-                let have_blocks = !self.block_text_gpu.is_empty() || !self.overlay_block_text_gpu.is_empty();
-                if have_base || have_blocks {
-                    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                        label: Some("text.render_pass"),
-                        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                            view: msaa,
-                            depth_slice: None,
-                            resolve_target: None,
-                            ops: wgpu::Operations {
-                                load: wgpu::LoadOp::Load,
-                                store: wgpu::StoreOp::Store,
-                            },
-                        })],
-                        depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                            view: &self.depth_view,
-                            depth_ops: Some(wgpu::Operations {
-                                load: wgpu::LoadOp::Load,
-                                store: wgpu::StoreOp::Store,
-                            }),
-                            stencil_ops: Some(wgpu::Operations {
-                                load: wgpu::LoadOp::Load,
-                                store: wgpu::StoreOp::Store,
-                            }),
-                        }),
-                        timestamp_writes: None,
-                        occlusion_query_set: None,
-                        multiview_mask: None,
-                    });
-                    pass.set_viewport(raster.x, raster.y, raster.width, raster.height, 0.0, 1.0);
-                    pass.set_pipeline(&self.text_pipeline);
-                    pass.set_bind_group(0, &self.uniform_bind_group, &[]);
-                    pass.set_stencil_reference(stencil_ref);
-                    pass.set_bind_group(1, &atlas.bind_group, &[]);
-                    for text in base {
-                        pass.set_vertex_buffer(0, text.vertex_buffer.slice(..));
-                        pass.draw(0..text.vertex_count, 0..1);
-                    }
-                    if have_blocks {
-                        pass.set_pipeline(&self.block_text_pipeline);
-                        for text in self.block_text_gpu.iter().chain(&self.overlay_block_text_gpu) {
-                            text.draw(&mut pass);
-                        }
-                    }
-                }
+                self.draw_text(&mut pass, &self.text_pipeline, &self.block_text_pipeline);
             }
 
             // ── Pass 6: wipeout fills (drawn after wires to mask them) ────────
@@ -5169,6 +5306,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         self.cached_epoch = (u64::MAX, u64::MAX, u64::MAX);
         self.cached_wire_id = u64::MAX;
         self.cached_arena_id = u64::MAX;
+        self.see_through.wires = [None; 2];
         self.overlay_id = u64::MAX;
         self.analytic_key = u64::MAX;
         self.analytic_own = false;
@@ -5296,6 +5434,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         // polyface and polygon meshes as well, and their edges.
         self.gpu_face3d_fill = None;
         self.gpu_face3d_edges.clear();
+        self.see_through = Default::default();
         self.silhouette_chunks.clear();
         self.silhouette_source_groups.clear();
         self.clip_boundary = None;
@@ -6605,6 +6744,14 @@ fn draw_block_wire_level(
     );
 }
 
+fn draw_wire(pass: &mut wgpu::RenderPass<'_>, wire: &WireGpu) {
+    if let Some(constants) = &wire.const_bind_group {
+        pass.set_bind_group(1, constants.as_ref(), &[]);
+    }
+    pass.set_vertex_buffer(0, wire.instance_buffer.slice(..));
+    pass.draw(0..6, wire.first_instance..wire.first_instance + wire.instance_count);
+}
+
 /// Bind one block-wire batch and draw it.
 ///
 /// The two pipeline modes lay the vertex slots out differently — packed puts
@@ -6656,6 +6803,62 @@ fn create_shadow_texture(device: &wgpu::Device, side: u32) -> wgpu::Texture {
 fn over_meshes_options() -> wgpu::PipelineCompilationOptions<'static> {
     wgpu::PipelineCompilationOptions {
         constants: &[("hidden_by_meshes", 0.0)],
+        ..Default::default()
+    }
+}
+
+/// The highest place in the draw order of a see-through line among `wires`. A
+/// block with such a line in it counts up to the top of its own place. The
+/// shaders draw a line of the same alpha see-through (`left_to_other_pass` in
+/// draw_order.wgsl).
+fn top_see_through(
+    wires: &[WireModel],
+    depth_map: &crate::scene::slot_table::DrawDepthMap,
+) -> f32 {
+    let mut blocks = rustc_hash::FxHashMap::default();
+    wires
+        .iter()
+        .filter(|wire| shows_through(wire, &mut blocks))
+        .map(|wire| {
+            let depth = wire_gpu::fast_parse_u64(&wire.name).and_then(|h| depth_map.get(&h));
+            match depth {
+                Some([depth, half]) if wire.stub().is_some() => depth + half,
+                _ => wire_gpu::wire_draw_depth(wire, depth_map),
+            }
+        })
+        .fold(NOTHING_SEE_THROUGH, f32::max)
+}
+
+/// `blocks` remembers the answer for the lines the copies of a block share.
+fn shows_through(
+    wire: &WireModel,
+    blocks: &mut rustc_hash::FxHashMap<*const Vec<WireModel>, bool>,
+) -> bool {
+    let Some(stub) = wire.stub() else {
+        return wire.color[3] < 0.999;
+    };
+    let block = std::sync::Arc::as_ptr(&stub.prototype);
+    if let Some(known) = blocks.get(&block) {
+        return *known;
+    }
+    let found = stub.prototype.iter().any(|line| shows_through(line, blocks));
+    blocks.insert(block, found);
+    found
+}
+
+/// Fragment options of the first pass of lines: the see-through ones are left
+/// to the later pass (`line_pass` in draw_order.wgsl).
+fn solid_lines_options() -> wgpu::PipelineCompilationOptions<'static> {
+    wgpu::PipelineCompilationOptions {
+        constants: &[("line_pass", 1.0)],
+        ..Default::default()
+    }
+}
+
+/// Fragment options of the later pass, which draws only the see-through lines.
+fn see_through_lines_options() -> wgpu::PipelineCompilationOptions<'static> {
+    wgpu::PipelineCompilationOptions {
+        constants: &[("line_pass", 2.0)],
         ..Default::default()
     }
 }

@@ -1,0 +1,667 @@
+//! Walls: joined to their neighbours, cut at their openings, straight or
+//! along an arc.
+
+use super::openings::{style_body, total_width, SWING_STEP};
+use super::{arch_entity, object_record, on_wall, Frame, Line};
+use document::classes::arch::AecRecord;
+use document::classes::ToolsetEntity;
+use document::types::Handle;
+use document::Document;
+use glam::{DVec2, DVec3};
+use rustc_hash::{FxHashMap, FxHashSet};
+use std::sync::{Arc, Mutex};
+
+/// The base line of a wall in the wall's own plane: along the x axis, or an
+/// arc that leaves the origin along it. A place on it is `s` along the line
+/// and `y` to its left.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Path {
+    pub(super) length: f64,
+    /// The radius, and 1 for an arc that turns left or -1 for one that turns
+    /// right.
+    bend: Option<(f64, f64)>,
+}
+
+impl Path {
+    pub(super) fn read(body: &AecRecord) -> Option<Self> {
+        if let Some(length) = body.real("length") {
+            return (length > 0.0).then_some(Self { length, bend: None });
+        }
+        let (radius, sweep) = (body.real("radius")?, body.real("sweep")?);
+        let turn = if body.integer("clockwise")? == 1 { -1.0 } else { 1.0 };
+        (radius > 0.0 && sweep > 0.0 && sweep <= std::f64::consts::TAU)
+            .then_some(Self { length: radius * sweep, bend: Some((radius, turn)) })
+    }
+
+    pub(super) fn point(&self, p: DVec2) -> DVec2 {
+        let Some((radius, turn)) = self.bend else {
+            return p;
+        };
+        let out = DVec2::from_angle(p.x / radius) * (radius - turn * p.y);
+        DVec2::new(out.y, turn * (radius - out.x))
+    }
+
+    /// The place on the path of a point of the plane.
+    pub(super) fn place(&self, p: DVec2) -> DVec2 {
+        let Some((radius, turn)) = self.bend else {
+            return p;
+        };
+        let from_centre = DVec2::new(radius - turn * p.y, p.x);
+        let mut angle = from_centre.to_angle();
+        // The side of the start it is on: past half of what the arc leaves
+        // open, a point lies before the start and not beyond the end.
+        let open = std::f64::consts::TAU - self.length / radius;
+        if angle < -open / 2.0 {
+            angle += std::f64::consts::TAU;
+        }
+        DVec2::new(angle * radius, turn * (radius - from_centre.length()))
+    }
+
+    /// The direction the path runs in at `s`.
+    pub(super) fn direction(&self, s: f64) -> DVec2 {
+        self.bend.map_or(DVec2::X, |(radius, turn)| DVec2::from_angle(turn * s / radius))
+    }
+
+    /// Chords that follow the path over `along` of its length.
+    fn chords(&self, along: f64) -> usize {
+        self.bend.map_or(1, |(radius, _)| (along.abs() / radius / SWING_STEP).ceil().max(1.0) as usize)
+    }
+
+    /// From one place on the path to another in `chords` chords.
+    fn run(&self, from: DVec2, to: DVec2, chords: usize) -> Vec<DVec2> {
+        (0..=chords).map(|i| self.point(from.lerp(to, i as f64 / chords as f64))).collect()
+    }
+}
+
+/// One layer of a wall, between two offsets from its base line.
+#[derive(Clone, Debug, PartialEq)]
+struct Layer {
+    name: String,
+    priority: i32,
+    low: f64,
+    high: f64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Wall {
+    pub(super) frame: Frame,
+    pub(super) path: Path,
+    pub(super) width: f64,
+    height: f64,
+    group: Option<Handle>,
+    layers: Vec<Layer>,
+}
+
+/// A width or offset of a wall style, given or worked out from the wall's
+/// own width.
+fn wall_size(value: &AecRecord, wall_width: f64) -> Option<f64> {
+    let base = value.real("base")?;
+    if value.integer("of_wall_width")? == 0 {
+        return Some(base);
+    }
+    let operand = value.real("operand")?;
+    Some(base + match value.integer("operator")? {
+        0 => wall_width + operand,
+        3 => wall_width * operand,
+        // Not met with in a drawing whose walls could be checked.
+        _ => return None,
+    })
+}
+
+/// Across the base line, the middle of the wall. The line runs along the
+/// middle (-1) or one of the faces (0 and 1).
+pub(super) fn wall_shift(body: &AecRecord) -> Option<f64> {
+    let width = body.real("width")?;
+    match body.real("baseline")? {
+        v if v == -1.0 => Some(0.0),
+        v if v == 0.0 => Some(-width / 2.0),
+        v if v == 1.0 => Some(width / 2.0),
+        _ => None,
+    }
+}
+
+/// One end of a wall in the plane of a wall it meets.
+#[derive(Clone, Copy)]
+struct End {
+    at: DVec2,
+    /// From the end into the wall.
+    along: DVec2,
+    /// The way the offsets of its layers count.
+    across: DVec2,
+}
+
+type Beside<'a> = (&'a Wall, [End; 2]);
+
+impl Wall {
+    pub(super) fn read(data: &ToolsetEntity, document: &Document) -> Option<Self> {
+        let record = data.native_record().ok()?;
+        let body = record.body()?;
+        let frame = Frame::read(body)?;
+        let path = Path::read(body)?;
+        let width = body.real("width")?;
+        let shift = wall_shift(body)?;
+        let style = object_record(document, body.reference("style")?)?;
+        let layers = style
+            .body()?
+            .items("components")
+            .map(|item| {
+                let position = item.object("position")?;
+                let low = shift + wall_size(position.object("offset")?, width)?;
+                let thickness = wall_size(position.object("width")?, width)?;
+                Some(Layer {
+                    name: item.text("component")?.to_string(),
+                    priority: item.integer("priority")?,
+                    low: low.min(low + thickness),
+                    high: low.max(low + thickness),
+                })
+            })
+            .collect::<Option<Vec<_>>>()?;
+        // An arc whose inner face has no radius left is not a wall.
+        let bends = path.bend.is_none_or(|(radius, _)| layers.iter().all(|l| l.low.abs().max(l.high.abs()) < radius));
+        (width > 0.0 && !layers.is_empty() && bends).then(|| Self {
+            frame,
+            path,
+            width,
+            height: body.real("height").unwrap_or(0.0),
+            group: body.reference("cleanup_group"),
+            layers,
+        })
+    }
+
+    /// How close two points are the same place.
+    fn tolerance(&self) -> f64 {
+        self.width * 1e-3
+    }
+
+    /// The place on the wall of a point in the drawing.
+    pub(super) fn place(&self, p: DVec3) -> DVec2 {
+        self.path.place(self.frame.local(p).truncate())
+    }
+
+    fn end(&self, end: usize) -> End {
+        let s = [0.0, self.path.length][end];
+        let along = self.path.direction(s);
+        End { at: self.path.point(DVec2::new(s, 0.0)), along: along * [1.0, -1.0][end], across: along.perp() }
+    }
+
+    /// The ends of `other` in this wall's plane, `None` for a wall this one
+    /// does not join: of another cleanup group, or in another plane.
+    fn beside(&self, other: &Wall) -> Option<[End; 2]> {
+        if self.group != other.group
+            || self.frame.z.dot(other.frame.z) < 1.0 - 1e-9
+            || self.frame.local(other.frame.origin).z.abs() > self.tolerance()
+        {
+            return None;
+        }
+        let point = |p: DVec2| self.frame.local(DVec3::from(other.frame.at(p))).truncate();
+        let origin = point(DVec2::ZERO);
+        Some([0, 1].map(|end| {
+            let End { at, along, across } = other.end(end);
+            End { at: point(at), along: point(along) - origin, across: point(across) - origin }
+        }))
+    }
+
+    /// Along the wall, how far the faces `low` and `high` of a layer run at
+    /// the end `end` (0 or 1): square, or mitred with the one other wall
+    /// that ends there at an angle.
+    fn end_of(&self, end: usize, layer: &Layer, others: &[Beside<'_>]) -> [f64; 2] {
+        let at = [0.0, self.path.length][end];
+        let square = [at, at];
+        let here = self.end(end);
+        let mut meeting = others.iter().flat_map(|(wall, ends)| {
+            ends.iter().filter(|e| e.at.distance(here.at) <= self.tolerance()).map(move |e| (*wall, *e))
+        });
+        let (Some((other, corner)), None) = (meeting.next(), meeting.next()) else {
+            return square;
+        };
+        // The corner seen along this wall.
+        let forward = self.path.direction(at);
+        let seen = |v: DVec2| DVec2::new(v.dot(forward), v.dot(forward.perp()));
+        let along = seen(corner.along).normalize_or_zero();
+        // Walls that go on straight have no corner to mitre.
+        if along.y.abs() < 0.02 {
+            return square;
+        }
+        let Some(facing) = other.layers.iter().find(|l| l.name == layer.name && l.priority == layer.priority) else {
+            return square;
+        };
+        let left = along.perp();
+        let side = seen(corner.across).dot(left);
+        let faces = if side < 0.0 { [facing.high, facing.low] } else { [facing.low, facing.high] };
+        // Seen from the corner, one wall's left face meets the other's right.
+        let out = [1.0, -1.0][end];
+        [layer.low, layer.high].map(|face| {
+            let is_left = (face == layer.high) == (out > 0.0);
+            let theirs = faces[usize::from(!is_left)];
+            let mut s = at + (theirs * side - face * left.y) / left.x;
+            if self.path.bend.is_some() || other.path.bend.is_some() {
+                s = self.meets(face, other, theirs, s);
+            }
+            if s.is_nan() || (s - at).abs() > 10.0 * (self.width + other.width) { at } else { s }
+        })
+    }
+
+    /// Along this wall, where its face `face` meets the face `theirs` of
+    /// `other`, near `s`.
+    fn meets(&self, face: f64, other: &Wall, theirs: f64, mut s: f64) -> f64 {
+        let beyond = |s: f64| {
+            let p = self.frame.at(self.path.point(DVec2::new(s, face)));
+            other.place(DVec3::from(p)).y - theirs
+        };
+        let step = self.tolerance();
+        for _ in 0..8 {
+            let now = beyond(s);
+            let slope = (beyond(s + step) - now) / step;
+            s -= now / slope;
+            if now.abs() <= step * 1e-6 {
+                break;
+            }
+        }
+        s
+    }
+
+    /// The pieces the openings leave of each layer over the whole height, and
+    /// those above and below the openings.
+    fn pieces(&self, cuts: &[Cut], others: &[Beside<'_>]) -> (Vec<Piece>, Vec<(Piece, [f64; 2])>) {
+        let mut whole = Vec::new();
+        let mut around = Vec::new();
+        for layer in &self.layers {
+            // Openings that touch or overlap leave no wall between them.
+            let piece = |start: [f64; 2], end: [f64; 2]| {
+                ((end[0] - start[0]).max(end[1] - start[1]) > self.tolerance())
+                    .then(|| Piece::new(&self.path, layer, start, end))
+            };
+            let mut start = self.end_of(0, layer, others);
+            let last = self.end_of(1, layer, others);
+            for cut in cuts.iter().filter(|cut| cut.to > 0.0 && cut.from < self.path.length) {
+                whole.extend(piece(start, [cut.from; 2]));
+                let from = start.map(|at| at.max(cut.from));
+                start = start.map(|at| at.max(cut.to));
+                let to = [0, 1].map(|face| start[face].min(last[face]));
+                for z in [[0.0, cut.foot], [cut.head, self.height]] {
+                    if z[1] - z[0] > self.tolerance() {
+                        around.extend(piece(from, to).map(|piece| (piece, z)));
+                    }
+                }
+            }
+            whole.extend(piece(start, last));
+        }
+        (whole, around)
+    }
+}
+
+/// What an opening takes of its wall: along it, and above its foot.
+#[derive(Clone, Copy)]
+struct Cut {
+    from: f64,
+    to: f64,
+    foot: f64,
+    head: f64,
+}
+
+/// A part of a wall in the wall's plane: its two faces, each as many points,
+/// from the start of the part to its end.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Piece {
+    priority: i32,
+    pub(super) low: Vec<DVec2>,
+    pub(super) high: Vec<DVec2>,
+}
+
+impl Piece {
+    fn new(path: &Path, layer: &Layer, start: [f64; 2], end: [f64; 2]) -> Self {
+        let mut corners = [
+            DVec2::new(start[0], layer.low),
+            DVec2::new(end[0], layer.low),
+            DVec2::new(end[1], layer.high),
+            DVec2::new(start[1], layer.high),
+        ];
+        // An opening that begins within a mitred corner leaves a triangle:
+        // the two ends cross before one of the faces.
+        let (low, high) = (end[0] - start[0], end[1] - start[1]);
+        if low.min(high) < 0.0 && low != high {
+            let crossing = corners[0].lerp(corners[3], low / (low - high));
+            let gone = if low < 0.0 { [0, 1] } else { [2, 3] };
+            for corner in gone {
+                corners[corner] = crossing;
+            }
+        }
+        let chords = path.chords(low.abs().max(high.abs()));
+        Self {
+            priority: layer.priority,
+            low: path.run(corners[0], corners[1], chords),
+            high: path.run(corners[3], corners[2], chords),
+        }
+    }
+
+    /// The same piece seen from another wall's plane.
+    fn seen_from(&self, own: &Frame, other: &Frame) -> Self {
+        let seen = |face: &[DVec2]| face.iter().map(|p| other.local(DVec3::from(own.at(*p))).truncate()).collect();
+        Self { priority: self.priority, low: seen(&self.low), high: seen(&self.high) }
+    }
+
+    /// The outline, once around.
+    pub(super) fn ring(&self) -> Vec<DVec2> {
+        self.low.iter().chain(self.high.iter().rev()).copied().collect()
+    }
+
+    /// The four-sided cells between the points of the two faces.
+    fn cells(&self) -> impl Iterator<Item = [DVec2; 4]> + '_ {
+        self.low.windows(2).zip(self.high.windows(2)).map(|(l, h)| [l[0], l[1], h[1], h[0]])
+    }
+
+    /// The parts of `a`–`b`, whose own piece lies towards `inward`, that this
+    /// piece hides.
+    fn hides(&self, side: (DVec2, DVec2), inward: DVec2, tolerance: f64) -> Vec<[f64; 2]> {
+        self.cells().filter_map(|cell| cell_hides(&cell, side, inward, tolerance)).collect()
+    }
+}
+
+fn sides(ring: &[DVec2]) -> impl Iterator<Item = (DVec2, DVec2)> + '_ {
+    (0..ring.len()).map(|i| (ring[i], ring[(i + 1) % ring.len()]))
+}
+
+/// 1 for a ring that runs with its inside on the left, -1 on the right.
+fn turning(ring: &[DVec2]) -> f64 {
+    let origin = ring[0];
+    sides(ring).map(|(a, b)| (a - origin).perp_dot(b - origin)).sum::<f64>().signum()
+}
+
+/// The part of `a`–`b`, whose own piece lies towards `inward`, that a cell
+/// hides: what runs inside it or along a side the two share.
+fn cell_hides(cell: &[DVec2; 4], (a, b): (DVec2, DVec2), inward: DVec2, tolerance: f64) -> Option<[f64; 2]> {
+    let turning = turning(cell);
+    let (mut from, mut to) = (0.0_f64, 1.0_f64);
+    for side in sides(cell).filter(|(a, b)| a.distance(*b) > tolerance) {
+        let normal = (side.1 - side.0).perp().normalize_or_zero() * turning;
+        let (ha, hb) = (normal.dot(a - side.0), normal.dot(b - side.0));
+        if ha.abs() <= tolerance && hb.abs() <= tolerance {
+            if normal.dot(inward) > 0.0 {
+                return None;
+            }
+        } else if ha <= tolerance && hb <= tolerance {
+            return None;
+        } else if ha < 0.0 {
+            from = from.max(ha / (ha - hb));
+        } else if hb < 0.0 {
+            to = to.min(ha / (ha - hb));
+        }
+    }
+    (from < to).then_some([from, to])
+}
+
+/// The outline of `pieces` where none of `hiding` covers it.
+fn outline(frame: &Frame, pieces: &[Piece], hiding: &[Piece], tolerance: f64) -> Vec<Line> {
+    let mut lines: Vec<Vec<DVec2>> = Vec::new();
+    for piece in pieces {
+        let first = lines.len();
+        let ring = piece.ring();
+        let turning = turning(&ring);
+        for side in sides(&ring) {
+            let length = side.0.distance(side.1);
+            if length <= tolerance {
+                continue;
+            }
+            let inward = (side.1 - side.0).perp().normalize_or_zero() * turning;
+            let mut hidden: Vec<[f64; 2]> = hiding
+                .iter()
+                .filter(|other| other.priority == piece.priority)
+                .flat_map(|other| other.hides(side, inward, tolerance))
+                .collect();
+            hidden.push([1.0, 1.0]);
+            hidden.sort_by(|a, b| a[0].total_cmp(&b[0]));
+            let mut at = 0.0_f64;
+            for [from, to] in hidden {
+                if (from - at) * length > tolerance {
+                    let (a, b) = (side.0.lerp(side.1, at), side.0.lerp(side.1, from));
+                    match lines[first..].last_mut().filter(|line| line.last() == Some(&a)) {
+                        Some(line) => line.push(b),
+                        None => lines.push(vec![a, b]),
+                    }
+                }
+                at = at.max(to);
+            }
+        }
+    }
+    lines.into_iter().map(|line| frame.line(line)).collect()
+}
+
+/// A wall as it is drawn with its neighbours.
+#[derive(Clone, PartialEq)]
+struct Drawn {
+    wall: Wall,
+    lines: Vec<Line>,
+    /// Its parts, each between two heights above its foot.
+    parts: Vec<(Piece, [f64; 2])>,
+}
+
+impl Drawn {
+    fn new(wall: Wall, lines: Vec<Line>, (whole, mut parts): (Vec<Piece>, Vec<(Piece, [f64; 2])>)) -> Self {
+        parts.extend(whole.into_iter().map(|piece| (piece, [0.0, wall.height])));
+        Self { wall, lines, parts }
+    }
+
+    /// A wall on its own.
+    fn alone(wall: Wall) -> Self {
+        let pieces = wall.pieces(&[], &[]);
+        let lines = outline(&wall.frame, &pieces.0, &[], wall.tolerance());
+        Self::new(wall, lines, pieces)
+    }
+}
+
+/// The walls of one block or space as they are drawn together.
+#[derive(Default)]
+struct Plan {
+    walls: FxHashMap<Handle, Drawn>,
+    /// The openings too: a change of one redraws its wall.
+    members: FxHashSet<Handle>,
+}
+
+impl Plan {
+    fn new(document: &Document, handles: impl Iterator<Item = Handle>) -> Self {
+        let mut members = FxHashSet::default();
+        let mut walls: Vec<(Handle, Wall)> = Vec::new();
+        let mut cuts: FxHashMap<Handle, Vec<Span>> = FxHashMap::default();
+        for handle in handles {
+            let Some(data) = arch_entity(document, handle).filter(|data| is_member(data)) else {
+                continue;
+            };
+            members.insert(handle);
+            if data.dxf_name == "AEC_WALL" {
+                walls.extend(Wall::read(data, document).map(|wall| (handle, wall)));
+            } else if let Some((wall, cut)) = wall_cut(data, document) {
+                cuts.entry(wall).or_default().push(cut);
+            }
+        }
+        // Boxes in world space, to compare only walls that can touch.
+        let boxes: Vec<(DVec3, DVec3)> = walls
+            .iter()
+            .map(|(_, wall)| {
+                let reach = DVec3::splat(wall.layers.iter().fold(wall.width, |r, l| r.max(l.low.abs()).max(l.high.abs())));
+                let line = wall.path.run(DVec2::ZERO, DVec2::new(wall.path.length, 0.0), wall.path.chords(wall.path.length));
+                let (low, high) = line.into_iter().map(|p| DVec3::from(wall.frame.at(p))).fold(
+                    (DVec3::INFINITY, DVec3::NEG_INFINITY),
+                    |(low, high), p| (low.min(p), high.max(p)),
+                );
+                (low - reach, high + reach)
+            })
+            .collect();
+        let near: Vec<Vec<usize>> = (0..walls.len())
+            .map(|i| {
+                let (low, high) = boxes[i];
+                (0..walls.len())
+                    .filter(|&j| j != i && boxes[j].0.cmple(high).all() && boxes[j].1.cmpge(low).all())
+                    .collect()
+            })
+            .collect();
+        let pieces: Vec<_> = walls
+            .iter()
+            .zip(&near)
+            .map(|((handle, wall), near)| {
+                let others: Vec<_> =
+                    near.iter().filter_map(|&j| Some((&walls[j].1, wall.beside(&walls[j].1)?))).collect();
+                let mut cuts: Vec<Cut> = cuts.get(handle).into_iter().flatten().map(|span| span.on(wall)).collect();
+                cuts.sort_by(|a, b| a.from.total_cmp(&b.from));
+                wall.pieces(&cuts, &others)
+            })
+            .collect();
+        let drawn: Vec<Vec<Line>> = walls
+            .iter()
+            .enumerate()
+            .map(|(i, (_, wall))| {
+                let hiding: Vec<Piece> = near[i]
+                    .iter()
+                    .filter(|&&j| wall.beside(&walls[j].1).is_some())
+                    .flat_map(|&j| pieces[j].0.iter().map(move |piece| (j, piece)))
+                    .map(|(j, piece)| piece.seen_from(&walls[j].1.frame, &wall.frame))
+                    .collect();
+                outline(&wall.frame, &pieces[i].0, &hiding, wall.tolerance())
+            })
+            .collect();
+        let walls = walls
+            .into_iter()
+            .zip(drawn)
+            .zip(pieces)
+            .map(|(((handle, wall), lines), pieces)| (handle, Drawn::new(wall, lines, pieces)))
+            .collect();
+        Self { walls, members }
+    }
+}
+
+pub(super) fn is_member(data: &ToolsetEntity) -> bool {
+    matches!(data.dxf_name.as_str(), "AEC_WALL" | "AEC_DOOR" | "AEC_WINDOW" | "AEC_OPENING")
+}
+
+/// Where an opening stands in the drawing: the two ends of its foot, and the
+/// top above the first.
+struct Span([DVec3; 3]);
+
+impl Span {
+    fn on(&self, wall: &Wall) -> Cut {
+        let [a, b] = [self.0[0], self.0[1]].map(|p| wall.place(p).x);
+        let [foot, head] = [self.0[0], self.0[2]].map(|p| wall.frame.local(p).z);
+        Cut { from: a.min(b), to: a.max(b), foot, head }
+    }
+}
+
+/// The wall an opening cuts, and where.
+fn wall_cut(data: &ToolsetEntity, document: &Document) -> Option<(Handle, Span)> {
+    let record = data.native_record().ok()?;
+    let body = record.body()?;
+    let (wall, _) = on_wall(body, document)?;
+    let frame = Frame::read(body)?;
+    let style = if data.dxf_name == "AEC_OPENING" { None } else { Some(style_body(body, document)?) };
+    let total = total_width(body, style.as_ref())?;
+    // The frame is part of what it takes; a door has none at its foot.
+    let frame_width = (total - body.real("width")?) / 2.0;
+    let height = body.real("height")? + frame_width * if data.dxf_name == "AEC_DOOR" { 1.0 } else { 2.0 };
+    Some((wall, Span([frame.origin, frame.origin + frame.x * total, frame.origin + frame.z * height])))
+}
+
+/// The plans drawn last, by document and by block or space. A wall is drawn
+/// from its record, its neighbours and the openings in it, and finding those
+/// takes a walk over the whole space.
+static PLANS: Mutex<Vec<((usize, Handle), Arc<Plan>)>> = Mutex::new(Vec::new());
+
+fn plans() -> std::sync::MutexGuard<'static, Vec<((usize, Handle), Arc<Plan>)>> {
+    PLANS.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn document_key(document: &Document) -> usize {
+    std::ptr::from_ref(document) as usize
+}
+
+/// What `read` takes from a wall as it stands among the others of its space.
+fn from_drawn<T>(
+    data: &ToolsetEntity,
+    handle: Handle,
+    document: &Document,
+    read: impl Fn(&Drawn) -> T,
+) -> Option<T> {
+    let wall = Wall::read(data, document)?;
+    // A wall being drawn or dragged is not the one the drawing holds yet.
+    let stored = arch_entity(document, handle).and_then(|stored| Wall::read(stored, document));
+    if stored.as_ref() == Some(&wall) {
+        let owner = document.get_entity(handle)?.common().owner_handle;
+        let known = |plan: &Plan| plan.walls.get(&handle).is_some_and(|drawn| drawn.wall == wall);
+        if let Some(drawn) = plan(document, owner, known).as_ref().and_then(|plan| plan.walls.get(&handle)) {
+            return Some(read(drawn));
+        }
+    }
+    Some(read(&Drawn::alone(wall)))
+}
+
+/// The plan of the space `owner`: the one kept when it is `good`, or a new one.
+fn plan(document: &Document, owner: Handle, good: impl Fn(&Plan) -> bool) -> Option<Arc<Plan>> {
+    let key = (document_key(document), owner);
+    let mut plans = plans();
+    if let Some((_, plan)) = plans.iter().find(|(k, plan)| *k == key && good(plan)) {
+        return Some(Arc::clone(plan));
+    }
+    let block = document.block_records.iter().find(|record| record.handle == owner)?;
+    let plan = Arc::new(Plan::new(document, block.entity_handles.iter().copied()));
+    plans.retain(|(k, _)| *k != key);
+    plans.push((key, Arc::clone(&plan)));
+    Some(plan)
+}
+
+/// Draws the spaces `handles` are in, so that [`walls_redrawn`] can tell what
+/// an edit of them changes.
+pub fn keep_plans(document: &Document, handles: &[Handle]) {
+    let owners: FxHashSet<Handle> = handles
+        .iter()
+        .filter(|handle| arch_entity(document, **handle).is_some_and(is_member))
+        .filter_map(|handle| Some(document.get_entity(*handle)?.common().owner_handle))
+        .collect();
+    for owner in owners {
+        plan(document, owner, |_| true);
+    }
+}
+
+pub(super) fn wall_lines(data: &ToolsetEntity, handle: Handle, document: &Document) -> Option<Vec<Line>> {
+    from_drawn(data, handle, document, |drawn| drawn.lines.clone())
+}
+
+/// The parts of a wall, each with the heights it runs between.
+pub(super) fn wall_parts(
+    data: &ToolsetEntity,
+    handle: Handle,
+    document: &Document,
+) -> Option<(Frame, Vec<(Piece, [f64; 2])>)> {
+    from_drawn(data, handle, document, |drawn| (drawn.wall.frame, drawn.parts.clone()))
+}
+
+/// Forgets the plans: any drawing may have changed anywhere.
+pub fn forget_plans() {
+    plans().clear();
+}
+
+/// The walls that draw differently after `changed`: those a wall or opening
+/// in it joins or cuts, or did before.
+pub fn walls_redrawn(document: &Document, changed: &[Handle]) -> Vec<Handle> {
+    let key = document_key(document);
+    let mut plans = plans();
+    let mut redrawn = Vec::new();
+    for ((_, owner), plan) in plans.iter_mut().filter(|((of, _), _)| *of == key) {
+        let joins = |handle: &Handle| {
+            document.get_entity(*handle).is_some_and(|entity| entity.common().owner_handle == *owner)
+                && arch_entity(document, *handle).is_some_and(is_member)
+        };
+        if !changed.iter().any(|handle| plan.members.contains(handle) || joins(handle)) {
+            continue;
+        }
+        let mut members = plan.members.clone();
+        members.extend(changed);
+        members.retain(joins);
+        let fresh = Plan::new(document, members.into_iter());
+        redrawn.extend(
+            fresh
+                .walls
+                .iter()
+                .filter(|(handle, drawn)| plan.walls.get(handle) != Some(*drawn))
+                .map(|(handle, _)| *handle),
+        );
+        *plan = Arc::new(fresh);
+    }
+    redrawn
+}

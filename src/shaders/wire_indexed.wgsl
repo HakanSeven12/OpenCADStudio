@@ -549,7 +549,8 @@ fn cap_pixel(cap: vec2<f32>) -> vec2<f32> {
 }
 
 @fragment fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
-    if behind_meshes(in.clip_pos, in.raw_depth) {
+    if behind_meshes(in.clip_pos, in.raw_depth)
+        || left_to_other_pass(in.color.a, u.transparency_enable) {
         discard;
     }
     // Negative pattern length is the persistent-arena tombstone sentinel.

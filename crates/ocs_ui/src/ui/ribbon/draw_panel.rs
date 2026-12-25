@@ -761,7 +761,7 @@ fn slide_out_button(
         .padding((cell - CELL_ICON) / 2.0);
     let tip = super::widgets::tool_tip_text(&crate::ui::popup::view_direction_popup::tool_label(tool.tool.id, tool.tool.label), command);
     let face: Element<'static, Message> =
-        crate::ui::kit::tooltip(face, tip, tooltip::Position::Bottom);
+        super::preview::tooltip(face, tip, command, tooltip::Position::Bottom, crate::ui::style::kit_metrics::TOOL_GAP);
     let face = keytips::anchor_with(|| keytips::item_anchor(panel_id, command), face);
     if tool.options.is_empty() {
         return face;

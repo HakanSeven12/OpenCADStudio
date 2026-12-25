@@ -44,8 +44,9 @@ fn find_root_dict_handle(doc: &Document) -> Handle {
 /// one with stored DXF groups as its class, one read from DWG as a proxy that
 /// carries its graphics and class body. It leaves out a record with neither,
 /// and one whose body refers to a record it leaves out. R12 has no proxy, so
-/// there every toolset record without DXF groups is left out.
-fn toolset_records_omitted(doc: &Document, version: DxfVersion) -> HashSet<Handle> {
+/// there every toolset record without DXF groups is left out. The same goes for
+/// the objects only another application can read.
+fn records_omitted(doc: &Document, version: DxfVersion) -> HashSet<Handle> {
     if version == DxfVersion::AC1009 {
         let entities = doc.entities().filter_map(|entity| match entity {
             EntityType::Extended(ext) => ext
@@ -56,6 +57,9 @@ fn toolset_records_omitted(doc: &Document, version: DxfVersion) -> HashSet<Handl
             _ => None,
         });
         let objects = doc.objects.iter().filter_map(|(handle, object)| {
+            if matches!(object, ObjectType::Unknown { raw_dxf_codes: None, .. }) {
+                return Some(*handle);
+            }
             object
                 .toolset_record()
                 .filter(|(_, data)| data.raw_dxf_codes.as_ref().is_none_or(|codes| codes.is_empty()))
@@ -63,15 +67,16 @@ fn toolset_records_omitted(doc: &Document, version: DxfVersion) -> HashSet<Handl
         });
         return entities.chain(objects).collect();
     }
-    document::DxfWriter::new(doc)
-        .with_version(version)
+    let writer = document::DxfWriter::new(doc).with_version(version);
+    writer
         .omitted_architecture_records()
         .into_iter()
+        .chain(writer.omitted_opaque_objects())
         .map(|omission| omission.handle)
         .collect()
 }
 
-fn dxf_skips_entity(entity: &EntityType, toolset_omitted: &HashSet<Handle>) -> bool {
+fn dxf_skips_entity(entity: &EntityType, omitted: &HashSet<Handle>) -> bool {
     match entity {
         EntityType::Unknown(u) => {
             u.raw_dxf_codes
@@ -85,21 +90,18 @@ fn dxf_skips_entity(entity: &EntityType, toolset_omitted: &HashSet<Handle>) -> b
                     .is_empty()
         }
         EntityType::Extended(ext) => {
-            ext.data.toolset_record().is_some() && toolset_omitted.contains(&ext.common.handle)
+            ext.data.toolset_record().is_some() && omitted.contains(&ext.common.handle)
         }
         _ => false,
     }
 }
 
-fn dxf_skips_object(object: &ObjectType, doc: &Document, toolset_omitted: &HashSet<Handle>) -> bool {
+fn dxf_skips_object(object: &ObjectType, doc: &Document, omitted: &HashSet<Handle>) -> bool {
     match object {
-        ObjectType::Unknown {
-            type_name,
-            raw_dxf_codes,
-            ..
-        } => raw_dxf_codes
-            .as_ref()
-            .is_none_or(|codes| codes.is_empty() || type_name.is_empty()),
+        ObjectType::Unknown { handle, raw_dxf_codes: None, .. } => omitted.contains(handle),
+        ObjectType::Unknown { type_name, raw_dxf_codes: Some(codes), .. } => {
+            codes.is_empty() || type_name.is_empty()
+        }
         ObjectType::DataObject(obj) => matches!(
             &obj.data,
             DataObjectData::BreakData(b) if b.dimension_reference.is_null()
@@ -110,32 +112,35 @@ fn dxf_skips_object(object: &ObjectType, doc: &Document, toolset_omitted: &HashS
         }
         other => other
             .toolset_record()
-            .is_some_and(|(_, arch)| toolset_omitted.contains(&arch.handle)),
+            .is_some_and(|(_, arch)| omitted.contains(&arch.handle)),
     }
 }
 
 /// The type of every record of `doc` that a DXF file of `version` cannot hold:
-/// one kept only as DWG bytes has no DXF groups, so at most its picture is
-/// written.
+/// an entity kept only as DWG bytes has no DXF groups, so at most its picture
+/// is written; an application's object goes along as a proxy object.
 pub fn records_lost_in_dxf(doc: &Document, version: DxfVersion) -> Vec<&str> {
     fn lost<'a, T>(name: &'a str, codes: &Option<Vec<T>>) -> Option<&'a str> {
         codes.as_ref().is_none_or(|codes| codes.is_empty()).then_some(name)
     }
-    let toolset_omitted = toolset_records_omitted(doc, version);
+    let omitted = records_omitted(doc, version);
     let entities = doc.entities().filter_map(|entity| match entity {
         EntityType::Unknown(entity) => lost(&entity.dxf_name, &entity.raw_dxf_codes),
         EntityType::Extended(entity) => entity
             .data
             .toolset_record()
-            .filter(|_| toolset_omitted.contains(&entity.common.handle))
+            .filter(|_| omitted.contains(&entity.common.handle))
             .map(|(_, arch)| arch.dxf_name.as_str()),
         _ => None,
     });
     let objects = doc.objects.iter().filter_map(|(handle, object)| match object {
+        ObjectType::Unknown { type_name, raw_dxf_codes: None, .. } => {
+            omitted.contains(handle).then_some(type_name.as_str())
+        }
         ObjectType::Unknown { type_name, raw_dxf_codes, .. } => lost(type_name, raw_dxf_codes),
         other => other
             .toolset_record()
-            .filter(|_| toolset_omitted.contains(handle))
+            .filter(|_| omitted.contains(handle))
             .map(|(_, arch)| arch.dxf_name.as_str()),
     });
     entities.chain(objects).collect()
@@ -235,8 +240,8 @@ fn collect_omitted_handles(
     dwg: Option<DxfVersion>,
 ) -> (HashSet<Handle>, HashSet<Handle>) {
     let root_dict_handle = find_root_dict_handle(doc);
-    let toolset_omitted = if dwg.is_none() {
-        toolset_records_omitted(doc, doc.version)
+    let omitted = if dwg.is_none() {
+        records_omitted(doc, doc.version)
     } else {
         HashSet::new()
     };
@@ -261,7 +266,7 @@ fn collect_omitted_handles(
             };
             let skipped = match dwg {
                 Some(version) => dwg_skips_entity(entity, version),
-                None => dxf_skips_entity(entity, &toolset_omitted),
+                None => dxf_skips_entity(entity, &omitted),
             };
             if skipped {
                 continue;
@@ -308,7 +313,7 @@ fn collect_omitted_handles(
     for (handle, obj) in &doc.objects {
         let skipped = match dwg {
             Some(version) => dwg_skips_object(obj, version),
-            None => dxf_skips_object(obj, doc, &toolset_omitted),
+            None => dxf_skips_object(obj, doc, &omitted),
         };
         if *handle != root_dict_handle && skipped {
             omitted_handles.insert(*handle);
@@ -1125,5 +1130,37 @@ mod tests {
         };
         assert_eq!(value.default_handle, Handle::NULL);
         assert_eq!(value.entries, vec![("retained".into(), retained)]);
+    }
+
+    /// An object only its application can read goes into a DXF as a proxy
+    /// object: neither pruned from the copy that is saved nor reported lost.
+    #[test]
+    fn an_applications_object_goes_along_to_dxf() {
+        use document::objects::{ProxyObject, ProxyPayload};
+        let mut doc = Document::new();
+        let mut class = document::classes::DxfClass::new("SPDSDATACONTAINER", "mcsDbDataContainer");
+        class.application_name = "nanoCAD".to_string();
+        doc.classes.add_or_update(class);
+        let class_id = doc.classes.get_by_name("SPDSDATACONTAINER").unwrap().class_number;
+        let handle = doc.allocate_handle();
+        let proxy = ProxyObject {
+            handle,
+            owner: find_root_dict_handle(&doc),
+            proxy_id: 499,
+            class_id: i32::from(class_id),
+            dwg_version: 33,
+            payload: ProxyPayload::from_bytes(&[0x12, 0x34]),
+            ..Default::default()
+        };
+        doc.objects.insert(handle, ObjectType::ProxyObject(Box::new(proxy)));
+        let bytes = document::DwgWriter::write_to_vec(&doc).unwrap();
+        let mut doc = document::DwgReader::from_stream(std::io::Cursor::new(bytes)).read().unwrap();
+        assert!(matches!(doc.objects[&handle], ObjectType::Unknown { raw_dxf_codes: None, .. }));
+
+        assert!(records_lost_in_dxf(&doc, DxfVersion::AC1032).is_empty());
+        prune_omitted_dxf_records(&mut doc);
+        assert!(doc.objects.contains_key(&handle));
+        let lost = records_lost_in_dxf(&doc, DxfVersion::AC1009);
+        assert!(lost.contains(&"SPDSDATACONTAINER"), "{lost:?}");
     }
 }

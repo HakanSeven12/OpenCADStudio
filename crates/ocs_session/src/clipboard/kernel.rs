@@ -5,6 +5,8 @@
 use document::objects::{Dictionary, ObjectType};
 use document::Handle;
 
+use ocs_model::entities::arch::{settle_copies, Copy};
+
 use crate::entities::doc_edit::{add_entity_clone_doc_inner, define_block_raw_doc};
 
 /// PASTECLIP kernel: paste a clipboard payload (`entities` + `deps`, as
@@ -485,7 +487,7 @@ pub fn merge_blocks_and_mleader_styles(
         .iter()
         .filter(|d| !doc.block_records.contains(&d.name))
         .collect();
-    let created = merge_block_defs(doc, &deps.blocks, apps, images);
+    let created = merge_block_defs(doc, &deps.blocks, apps, images, &deps.toolset);
     let records = merge_mleader_styles(doc, deps);
     for def in new_blocks {
         if let Some(record) = doc.block_records.get(&def.name).map(|r| r.handle) {
@@ -511,6 +513,7 @@ pub fn merge_block_defs(
     blocks: &[super::BlockDef],
     apps: &rustc_hash::FxHashMap<u64, u64>,
     images: &rustc_hash::FxHashMap<Handle, Handle>,
+    toolset: &ocs_model::entities::arch::Carried,
 ) -> usize {
     let mut created = Vec::new();
     for def in blocks {
@@ -538,7 +541,20 @@ pub fn merge_block_defs(
         }
         import_block_def_graph(doc, def, &records);
     }
+    let pairs: Vec<Copy> = created.iter().flat_map(|def| def_copies(doc, def)).collect();
+    settle_copies(doc, toolset, &pairs, None, crate::block_authoring::new_guid);
     created.len()
+}
+
+/// The members of `def` with the ones made from them here.
+pub fn def_copies<'a>(doc: &document::Document, def: &'a super::BlockDef) -> Vec<Copy<'a>> {
+    let members = doc
+        .block_records
+        .get(&def.name)
+        .map(|record| crate::block_authoring::members(doc, record.handle))
+        .filter(|members| members.len() == def.entities.len())
+        .unwrap_or_default();
+    def.entities.iter().zip(members).map(|(entity, new)| Copy::Entity(entity, new)).collect()
 }
 
 /// Source record → this drawing's record of the same name, per definition.
@@ -695,6 +711,12 @@ pub fn paste_entities_kernel(
         Some(crate::entities::transform::EntityTransform::Translate(delta)) => *delta,
         _ => glam::DVec3::ZERO,
     };
+    let mut toolset_copies: Vec<Copy> = entities
+        .iter()
+        .zip(&by_index)
+        .filter(|(_, new)| !new.is_null())
+        .map(|(entity, new)| Copy::Entity(entity, *new))
+        .collect();
     let fields_before: rustc_hash::FxHashSet<Handle> = doc.fields.keys().copied().collect();
     for cap in &deps.ext_objects {
         let Some(&new_entity) = by_index.get(cap.entity_index) else {
@@ -736,7 +758,8 @@ pub fn paste_entities_kernel(
             }
             continue;
         }
-        if let Some(new_root) = recreate_ext_subtree(doc, cap, Some(new_entity), &records) {
+        if let Some((new_root, copies)) = recreate_ext_objects(doc, cap, Some(new_entity), &records) {
+            toolset_copies.extend(copies);
             if let Some(e) = doc.get_entity_mut(new_entity) {
                 e.common_mut().xdictionary_handle = Some(new_root);
             }
@@ -745,6 +768,7 @@ pub fn paste_entities_kernel(
                 new_entity,
                 annotation_delta,
             );
+            crate::entities::property_sets::paste(doc, new_entity, &cap.property_sets);
         }
     }
 
@@ -760,8 +784,11 @@ pub fn paste_entities_kernel(
     // A pasted associative hatch follows the pasted boundary, or drops the
     // association when the boundary was not pasted with it. (#1370)
     crate::copy_fixups::remap_hatch_associations(doc, &handle_map);
+    // Toolset objects name what this drawing has, and move by their records.
+    let mut links = settle_copies(doc, &deps.toolset, &toolset_copies, translate, crate::block_authoring::new_guid);
+    links.extend(handle_map.iter().map(|(source, copy)| (*source, *copy)));
     // Reactors on the source drawing's objects do not travel with the paste.
-    crate::copy_fixups::remap_copied_reactors(doc, &handle_map);
+    crate::copy_fixups::remap_copied_reactors(doc, &links);
     // A pasted clipped viewport is clipped by the pasted boundary.
     crate::copy_fixups::remap_copied_viewport_clips(doc, &handle_map, true);
     // A pasted field naming an object pasted with it reads the pasted one.
@@ -882,8 +909,11 @@ pub fn copy_to_clipboard_kernel(
     doc: &document::Document,
     handles: &[Handle],
 ) -> (Vec<document::EntityType>, super::ClipboardDeps) {
+    // A wall takes the doors, windows and openings in it along.
+    let held = ocs_model::entities::arch::openings_held_by(doc, handles);
     let entities: Vec<_> = handles
         .iter()
+        .chain(&held)
         .filter_map(|&handle| doc.get_entity(handle).cloned())
         .collect();
     let deps = super::ClipboardDeps::capture(doc, &entities);
@@ -896,6 +926,16 @@ pub fn recreate_ext_subtree(
     entity_handle: Option<Handle>,
     records: &std::collections::HashMap<Handle, Handle>,
 ) -> Option<Handle> {
+    recreate_ext_objects(doc, cap, entity_handle, records).map(|(root, _)| root)
+}
+
+/// [`recreate_ext_subtree`], with the copy of each captured object.
+pub fn recreate_ext_objects<'a>(
+    doc: &mut document::Document,
+    cap: &'a super::ClipExtObjects,
+    entity_handle: Option<Handle>,
+    records: &std::collections::HashMap<Handle, Handle>,
+) -> Option<(Handle, Vec<Copy<'a>>)> {
     use std::collections::HashMap;
     let mut remap: HashMap<Handle, Handle> = records.clone();
     if let Some(eh) = entity_handle {
@@ -933,7 +973,8 @@ pub fn recreate_ext_subtree(
     if !fields.is_empty() {
         doc.register_fields(fields);
     }
-    remap.get(&cap.root).copied()
+    let copies = cap.objects.iter().map(|(old, object)| Copy::Object(object, remap[old])).collect();
+    Some((*remap.get(&cap.root)?, copies))
 }
 
 /// Replace references to a clipboard entity inside one recreated extension
@@ -1127,6 +1168,15 @@ pub fn remap_object(
             }
             for r in &mut f.referenced_objects {
                 *r = map(*r);
+            }
+        }
+        // Its record is settled by `settle_copies`.
+        toolset if toolset.toolset_record().is_some() => {
+            if let Some((_, o)) = toolset.toolset_record_mut() {
+                o.handle = new_handle;
+                o.owner = map(o.owner);
+                o.reactors.iter_mut().for_each(|r| *r = map(*r));
+                o.xdictionary_handle = o.xdictionary_handle.map(map);
             }
         }
         // Other leaf object kinds don't appear in an entity xdictionary; if one

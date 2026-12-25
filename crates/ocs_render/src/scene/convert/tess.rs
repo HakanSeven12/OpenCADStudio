@@ -343,7 +343,9 @@ fn block_object_style(
     insert: &document::entities::Insert,
     active_viewport: Option<Handle>,
     bg_color: [f32; 4],
+    display_options: crate::scene::cache::block_cache::DisplayOptions,
 ) -> BlockObjectStyle {
+    use crate::scene::cache::block_cache::layer_lock_fade;
     let common = &insert.common;
     let (color, pattern_length, pattern, line_weight_px, aci) =
         view::render::render_style_for_common_viewport(document, common, active_viewport);
@@ -355,7 +357,7 @@ fn block_object_style(
     let locked = layer_record.is_some_and(|l| l.is_locked());
     layer.color = view::render::adapt_to_bg(layer.color, bg_color);
     if locked {
-        layer.color = crate::scene::cache::block_cache::fade_toward_bg(layer.color, bg_color);
+        layer.color = layer_lock_fade(layer.color, bg_color, display_options);
     }
     let layer_aci = layer_record
         .and_then(|layer| match &layer.color {
@@ -366,7 +368,7 @@ fn block_object_style(
     let layer_plottable = layer_record.map(|layer| layer.is_plottable).unwrap_or(true);
     let mut color = view::render::adapt_to_bg(color, bg_color);
     if locked {
-        color = crate::scene::cache::block_cache::fade_toward_bg(color, bg_color);
+        color = layer_lock_fade(color, bg_color, display_options);
     }
     BlockObjectStyle {
         color,
@@ -397,7 +399,7 @@ pub fn expand_block_object(
     options: BlockObjectOptions,
     display_options: crate::scene::cache::block_cache::DisplayOptions,
 ) -> ExpandedBlockObject {
-    let style = block_object_style(document, insert, active_viewport, bg_color);
+    let style = block_object_style(document, insert, active_viewport, bg_color, display_options);
     let fallback_depths = crate::scene::slot_table::DrawDepthMap::default();
     let mut fallback_cache = None;
     let resolved = block_cache.and_then(|cache| cache.defn(&insert.block_name).map(|d| (cache, d)));
@@ -2090,6 +2092,17 @@ fn tessellate_entity_inner(
                     first.pick_tris_low = picks.pick_tris_low.clone();
                     let box_hint = first.aabb;
                     set_wire_aabb(first, box_hint);
+                }
+                // The dashes are drawn and picked. The entity's own path stays
+                // beside them as hidden reference geometry, as for a block's
+                // members, so that snaps find its corners, centres and what
+                // lies in a gap (#5806).
+                for mut path in bases {
+                    path.display_visible = false;
+                    path.plot_visible = false;
+                    path.snap_only = true;
+                    set_wire_aabb(&mut path, aabb);
+                    wires.push(path);
                 }
                 return wires;
             }

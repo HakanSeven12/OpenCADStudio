@@ -831,6 +831,23 @@ fn edge_menu_lists_and_toggles_registered_plugin_panels() {
     assert_eq!(last.title(), "Panel Example");
     assert!(!checked, "not docked yet, so the row is unchecked");
 
+    // It has the icon all plugin panels share until its plugin gives it one;
+    // art the host cannot draw leaves it at that.
+    let shared = PanelId::Plugin(num).icon();
+    assert_eq!(last.icon(), shared);
+    let mut with_icon = |art: &'static [u8]| {
+        let panel = PanelDef::new("epl_panel", "Panel Example")
+            .with_icon(ocs_plugin_api::ribbon::IconKind::Svg(art));
+        app.plugin_panels.insert("epl_panel".into(), PluginPanelState::from_def(panel));
+        let entries = app.pallet_menu_entries(DockSide::Right, &app.tabs[app.active_tab]);
+        let row = entries.last().unwrap().0.icon();
+        assert_eq!(app.panel_icon(PanelId::Plugin(num)), row, "strip and menu agree");
+        row
+    };
+    let art: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"/>"#;
+    assert_eq!(with_icon(art), art);
+    assert_eq!(with_icon(b"not a picture"), shared);
+
     // Checking the row docks the plugin panel on this edge and shows it —
     // the generic PaletteId::Plugin plumbing, no pallet-menu special case.
     let _ = app.on_dock(DockMsg::EdgeMenuToggle(DockSide::Right, PanelId::Plugin(num)));
@@ -846,6 +863,44 @@ fn edge_menu_lists_and_toggles_registered_plugin_panels() {
     let _ = app.on_dock(DockMsg::EdgeMenuToggle(DockSide::Right, PanelId::Plugin(num)));
     assert!(!app.plugin_panels["epl_panel"].visible);
     assert!(app.dock_ui.dock.location(PanelId::Plugin(num)).is_some());
+}
+
+/// The owner of a plugin panel is told once when its panel comes on screen and
+/// once when it leaves it: closed here, or with no drawing in front.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_plugin_hears_when_its_panel_comes_on_screen_and_leaves_it() {
+    use crate::app::config::DockSide;
+    use crate::plugin::v4_support::take_test_dispatch_log;
+    use crate::ui::dock::{DockMsg, PanelId};
+    use crate::ui::window::plugin_panel::PluginPanelState;
+
+    let mut app = dock_app();
+    let mut panel = PluginPanelState::from_def(ocs_plugin_api::dialog::PanelDef::new("map", "Map"));
+    panel.owner_plugin_id = Some("map_plugin".into());
+    let num = app.plugins.plugin_panel_ids.len() as u32 + 1;
+    app.plugins.plugin_panel_ids.insert("map".into(), num);
+    app.plugins.plugin_panel_by_num.insert(num, "map".into());
+    app.plugin_panels.insert("map".into(), panel);
+    let tab = app.active_tab;
+    app.tabs[tab].is_start = false;
+    let told = |app: &mut OpenCADStudio| -> Vec<String> {
+        app.notify_plugins_document_changed();
+        take_test_dispatch_log().into_iter().filter(|entry| entry.starts_with("PanelAction(map.")).collect()
+    };
+    assert!(told(&mut app).is_empty(), "a panel that was never opened is not hidden either");
+
+    let toggle = DockMsg::EdgeMenuToggle(DockSide::Right, PanelId::Plugin(num));
+    let _ = app.on_dock(toggle.clone());
+    assert_eq!(told(&mut app), ["PanelAction(map., shown)"]);
+    assert!(told(&mut app).is_empty(), "staying on screen is no change");
+    let _ = app.on_dock(toggle.clone());
+    assert_eq!(told(&mut app), ["PanelAction(map., hidden)"]);
+
+    let _ = app.on_dock(toggle);
+    assert_eq!(told(&mut app), ["PanelAction(map., shown)"]);
+    app.tabs[tab].is_start = true;
+    assert_eq!(told(&mut app), ["PanelAction(map., hidden)"]);
 }
 
 #[test]

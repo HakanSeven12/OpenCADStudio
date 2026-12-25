@@ -2740,13 +2740,7 @@ impl Scene {
                     return;
                 }
                 let style = context.style_for(document, entity);
-                let preserve_white_mask = source_hatch.is_solid
-                    && matches!(source_hatch.common.color, document::types::Color::Index(7));
-                let color = if preserve_white_mask {
-                    style.0
-                } else {
-                    crate::scene::view::render::adapt_to_bg(style.0, hatch_bg)
-                };
+                let color = crate::scene::view::render::adapt_to_bg(style.0, hatch_bg);
 
                 let mut placed = EntityType::Hatch(source_hatch.clone());
                 crate::entities::transform::place_entity(&mut placed, &context.transform);

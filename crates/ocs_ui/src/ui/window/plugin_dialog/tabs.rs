@@ -68,7 +68,7 @@ impl<'a> FormControlView<'a> {
 
 /// A tab button: the selected tab in the primary colour, the others on the
 /// weak background, darker while hovered; rounded on top only.
-pub(crate) fn tab_style(selected: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
+fn tab_style(selected: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
     move |theme: &Theme, status| {
         let palette = theme.palette();
         let pair = match (selected, status) {

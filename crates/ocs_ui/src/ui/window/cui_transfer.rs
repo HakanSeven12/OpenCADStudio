@@ -990,7 +990,7 @@ pub fn view<'a>(transfer: &'a Transfer, _height: Length) -> Element<'a, Message>
                     .color(t::MUTED())
                     .width(Length::Fill),
                 t::secondary_button(crate::tr!("cui-transfer", "cancel"), Some(msg(Msg::Cancel))),
-                t::primary_button(go, Some(msg(Msg::Done))),
+                t::primary_button(go, Some(crate::ui::style::form::on_enter(msg(Msg::Done)))),
             ]
             .spacing(10)
             .align_y(Alignment::Center),

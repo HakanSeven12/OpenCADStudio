@@ -2,6 +2,53 @@
 
 > **Summary:** Layer toggles reuse unchanged block geometry and raster details. Hiding or freezing a layer clears its grips. Grip snaps use the same dimension and table pictures as the viewport, and a grip drag stops expanding nearby blocks at the reuse limit; the External References palette has a name filter and detail actions; the External References tree shows a shared drawing under every parent; Save As offers JSON or CBOR and compression for IFCCAD, and lists conversion losses before the file is chosen; ECW images can be attached; previews stay exact at survey coordinates; every sheet viewport sharpens its own part of a large image; grip snaps and object tracking share their curve work; `XLA`/`XLAYER` name the reference and the layer of a picked object; a nested DWG reference can be unloaded for the session; Opening a drawing skips an unplaced copy of a reference that a nested attachment already loaded; Faster chaining of hatch boundary edges while preserving join order; DWG references load when duplicate dependency rows carry the same valid fingerprint; Faster repeat refreshes of the External References palette on large drawing sets; Ctrl+PageUp/PageDown from the numeric keypad with NumLock off switch layouts again; MCP commands and scripts are one undo step each, with fixes for templates, paragraph breaks, paper-space blocks and managed-mode files; multileader bounds include their text; XREF attributes keep their text style; plugin panels no longer drop after many scene updates; Plugin API v83 creates alignments with station equations; dynamic block Stretch actions carry other parameters and fire their chained actions; XREF fading reaches hatches and references inside blocks; a minimized ribbon's tool area stays open under a panel slide-out; the ribbon and menu name the orthographic views with their view names; the pallet strip shows names again when set to show them; the MTEXT editor pastes a copied line any number of times; menus stay put when a submenu opens; text style lists leave out shape files; recent documents without a preview show their file type; surface edits work on imported surfaces; a plugin can ask for the default save format of new drawings; every new drawing has a fingerprint of its own; Elevation Colors adds mountain, depth, mountain-and-depth at a water level, and a blue-to-yellow scheme for color-blind eyes.
 
+## Fixes for scripts, plots and damaged files
+
+- A script or plugin that makes an image keeps its connection to the program (hakanaktt/acadrust#1859).
+- A copied 2D or 3D polyline or polygon mesh gets handles of its own. A DXF of the drawing held those of the source twice.
+- A thin tube at national grid coordinates keeps its walls when it is edited and saved more than once (#4779).
+- A LISP routine can save: `(command "_.SAVEAS" "2018" "/tmp/s.dwg")`, `SAVE` and `QSAVE` write the file before the routine goes on. A command a routine may not run says so on the command line (#5815).
+- A drawing whose object map is damaged no longer opens empty without a word. It counts as recovered, and an open through automation returns `recovered` and `read_errors` (#5814).
+- A solid hatch in colour 7 inside a block plots black, as one outside a block does (#5813).
+- A negative first-line indent no longer moves an MTEXT line out of its box (#5812).
+
+## Animated previews in ribbon tooltips
+
+- The tooltips of 24 solid and modify tools play a short preview of the command: Extrude, Revolve, Loft, Sweep, Presspull, Union, Subtract, Intersect, Slice, Thicken, Shell, Fillet Edge, Chamfer Edge, Offset, Mirror, Rotate, Scale, Stretch, Trim, Extend, Fillet, Chamfer and the rectangular and polar arrays. They are drawn in the colours of the theme and stop with the tooltip. **Options › Display** turns them off (#3099).
+
+## Drawings other programs refused or changed
+
+- **DXF:** a drawing with a lookup parameter of a dynamic block, or with an image clipped by a polygon, opens in AutoCAD. A spline with square-root or uniform knots keeps its shape there (hakanaktt/acadrust#1856).
+- **DWG:** the current linetype and the current multiline style are saved as set (hakanaktt/acadrust#1858).
+- **Gradings:** one to a surface or an elevation round corners is saved as the drawing's own record (hakanaktt/acadrust#1854). A grading group's surface follows the arcs round corners of the gradings the drawing brought along instead of their chords (hakanaktt/acadrust#1863).
+
+## Viewport areas in model space
+
+- `VPAREAS` (**View › Viewport Areas**) outlines in the Model tab what each layout viewport shows, with the layout name and the scale. A double-click on an outline opens its layout. The outlines do not plot and are not saved in the drawing (#5824).
+
+## Plugin API v98
+
+- The plugin that owns a panel hears when the panel comes on screen and when it leaves it (#5823).
+
+## Quick Profile: point clouds, IFC objects, and keeping a section
+
+- **IFC objects** in the pallet's Settings draws the outlines of the attached IFC files' objects where the line cuts them, with the drawing's 3D solids and the bodies of walls, doors, windows, stairs and multi-view blocks. Measuring snaps to them and the printed page has them (#5825).
+- The Quick Profile pallet shows the points of the attached point clouds in a slice along the line, in their colours. Measuring snaps to them and the printed page has them (#5819).
+- **Keep in drawing** turns a section along an alignment into surface profiles and a profile view at the chart's exaggeration, in one undo step (#4611). `CREATESURFACEPROFILE` along the alignment itself now stores the elevations too, so the profile shows at once.
+
+## Architectural objects
+
+Walls, doors, windows, openings, stairs and multi-view blocks of architectural drawings are drawn from their own data, and MOVE, COPY, ROTATE, MIRROR, SCALE, ERASE and arrays work on them.
+
+- A copied wall takes its doors, windows and openings along.
+- Copy and paste, paste as block, and inserting a file bring the styles and blocks these objects use into the other drawing.
+- Save As in another DWG version keeps them, from 2000 to 2018. Before, they were left out.
+- 3D views show their bodies, also inside blocks. Stairs of straight flights and turns show their steps. Doors and windows of a style with its own profile show that shape. Stairs with round flights or landings still show their plan only.
+
+## Properties of your own on any object
+
+`PROPERTYSETDEFINE` defines a named set of properties (text, real, integer, yes or no, a running number), and `PROPERTYSET` attaches it to objects. The Properties palette shows a section for each set of the selection and edits its values, for many objects at once. Data extraction lists the properties, so they reach tables and files. Copies and pasted objects have their own values. The sets are stored as architectural CAD programs store theirs, so sets in such drawings show and can be edited too (#2475).
+
 ## Faster response to layer visibility changes with raster references
 
 After hiding a layer of lines, the editor could pause while checking whether a raster needed more detail. A line and an image can share a parent block. OCS used to search the block hierarchy again even when only the line changed visibility. Model and viewport image lists now keep their existing detail crops when the changed layer affects only wires. Changing an image or its placement still refreshes the list. An earlier unrendered change cannot bring a hidden image back.
@@ -53,13 +100,31 @@ An attachment could appear in the reference list without its geometry when more 
 
 Editing a drawing with the palette open could trigger a reread of every referenced drawing after the scan cache reached 64 entries. OCS now evicts individual old scans and rechecks file stamps before reuse. With 65 synthetic DWG references, median list refresh time fell from 95.69 ms to 2.79 ms and repeat reads fell from 65 to zero. Changing one file caused one reread. Tests also cover missing and reappearing nested drawings.
 
+## Keynotes
+
+`KEYNOTE` opens a palette with a numbered list of notes, kept in the drawing. **Place** puts a note's key on a multileader, **Convert Leaders** turns multileaders already written into numbered tags, and **Legend** places a table on a layout that lists only the notes its viewports show. A tag can show the text too, and words of its own in brackets. A note taken out of use keeps its number as *Not used*. The list is imported and exported as tab-separated text.
+
+## Objects of other applications in DXF
+
+A drawing with objects only another application can read (BricsCAD's mechanical and BIM data, for instance) keeps them in a DXF, as proxy objects; they were left out before, and a recovery copy in DXF was called incomplete because of them. Saved from DXF to DWG, such a proxy is stored under its own class again, so its application finds it.
+
+## Dimension text
+
+`DIMTEDIT` with Left or Right puts the text at that end of the dimension line, whichever extension line was picked first; a dimension drawn from right to left had them the wrong way round. The text now stands inside the extension line, clear of the arrowhead, and Center keeps it above the line when the style says so (#5791).
+
+`DIMSPACE`, the Distribute option of `DIM` and `DIMTEDIT` move annotative dimensions on screen too. They changed the dimension, but not the place its annotation scale keeps, which is the one that is drawn (#5796).
+
+## Find and Replace
+
+A search also finds the texts and block attributes of objects that name no owner, which the drawing shows but the search left out (#5789).
+
 ## Keyboard shortcuts
 
 With NumLock off, the keypad 9 and 3 keys are PageUp and PageDown again, so Ctrl with them switches to the previous or next layout (#5327). With NumLock on, Ctrl with a keypad digit is still the digit's shortcut (#5046).
 
 ## Automation (MCP)
 
-A `command` call with handles is one undo step again: when nothing was selected beforehand, undo used to take back nothing and then the operation before (#5328). `script_run` keeps all of its lines in its one step. `new` with a template opens a drawing of its own instead of replacing the open file and keeping its edit lock (#5329). A newline or `\P` in a `text_replace` replacement is a paragraph break (#5331). `blocks` takes `layout` and lists paper-space inserts (#5332). Managed mode reads `entities_file` and `records_file` from the work folder and checks them like inline definitions (#5333). `records` warns about an unknown path, batch steps report what `entities_create` added, the bridge no longer logs a `plugin_commands` error after `new`, and a document's title follows its opened file (#5334). `sysvar` reads and sets `LAYOUTCREATEVIEWPORT`, `layout_create` takes `viewport`, `response_detail: summary` works for single operations, `block_import` runs on a background document, `save_verified` can be a batch step and `entities_create` takes `linetype_scale` (#5335).
+A `command` call with handles is one undo step again: when nothing was selected beforehand, undo used to take back nothing and then the operation before (#5328). `script_run` keeps all of its lines in its one step. `new` with a template opens a drawing of its own instead of replacing the open file and keeping its edit lock (#5329). A newline or `\P` in a `text_replace` replacement is a paragraph break (#5331). `blocks` takes `layout` and lists paper-space inserts (#5332). Managed mode reads `entities_file` and `records_file` from the work folder and checks them like inline definitions (#5333). `records` warns about an unknown path, batch steps report what `entities_create` added, the bridge no longer logs a `plugin_commands` error after `new`, and a document's title follows its opened file (#5334). `sysvar` reads and sets `LAYOUTCREATEVIEWPORT`, `layout_create` takes `viewport`, `response_detail: summary` works for single operations, `block_import` runs on a background document, `save_verified` can be a batch step and `entities_create` takes `linetype_scale` (#5335). A query builds the answer for the asked page only: `limit: 1` in a large drawing no longer costs as much as reading all of it.
 
 ## Drawing data
 
@@ -67,7 +132,7 @@ A multileader's bounds include its text, so block `local_bounds` cover leader te
 
 ## Plugins
 
-A panel plugin that republishes its scene no longer gets disconnected after about 10,000 scene elements in all: the decode budget is per message again (#5336). Plugin API v83 adds `CivilAlignmentCreateWithEquations`, an alignment with station equations in one undo step (#5341). A plugin thread that waits for each answer now gets its requests served in the same turn instead of one per 100 ms, so a background export or import in a plugin finishes many times sooner. A plugin can ask for the format new drawings are first saved in, with `default_save_format` in its `plugin.toml`; Options names the plugin that asked, and a format picked there always comes first (#5431). A start removes the plugin copies that a crashed or killed run left in the temp folder (`ocs-plugin-shadow`); they stayed there for good. A text field in a plugin panel no longer loses letters when the plugin registers its panel again while you type. Many record writes by a plugin no longer slow down with the size of the drawing: each one read every object to look for associated centre lines and centre marks (#5460). The drawing a plugin asks for is put together faster: the objects are divided over the processors and copied fewer times, with the same bytes for the plugin.
+A panel plugin that republishes its scene no longer gets disconnected after about 10,000 scene elements in all: the decode budget is per message again (#5336). Plugin API v83 adds `CivilAlignmentCreateWithEquations`, an alignment with station equations in one undo step (#5341). A plugin thread that waits for each answer now gets its requests served in the same turn instead of one per 100 ms, so a background export or import in a plugin finishes many times sooner. A plugin can ask for the format new drawings are first saved in, with `default_save_format` in its `plugin.toml`; Options names the plugin that asked, and a format picked there always comes first (#5431). A start removes the plugin copies that a crashed or killed run left in the temp folder (`ocs-plugin-shadow`); they stayed there for good. A text field in a plugin panel no longer loses letters when the plugin registers its panel again while you type. Many record writes by a plugin no longer slow down with the size of the drawing: each one read every object to look for associated centre lines and centre marks (#5460). The drawing a plugin asks for is put together faster: the objects are divided over the processors and copied fewer times, with the same bytes for the plugin. What a plugin asks outside a command is answered when it arrives, no longer at the next 100 ms tick, and the window gets time to draw between two turns. A plugin command in a minimized window no longer waits 300 ms for a frame that does not come.
 
 ## Dynamic blocks
 
@@ -82,6 +147,8 @@ XDWGFADECTL now fades the hatches of an attached drawing and a reference attache
 Text copied in the MTEXT editor and pasted back at the end of the text, a line with its break, no longer goes one formatting group deeper with every paste; the ninth paste was refused at the nesting limit (#5354). A submenu opened near the bottom of a long right-click menu no longer moves the whole menu up to stay on screen (#5355). The MTEXT editor's Style list and the table and dimension style dialogs no longer list the unnamed shape-file style loaded for complex linetypes (#5356). A recent document without a preview shows a larger icon with a badge naming its file type (#5353). In a drawing with very many texts, changing, moving, adding or erasing a text, and undoing it, no longer rebuilds and uploads the glyphs of all of them: only the chunk of text it lies in is made again. Text under a hatch shows whole right after HATCHTOBACK; parts of it stayed hidden until the next text edit.
 
 ## Surfaces
+
+`ADDSURFACEBREAKLINES` adds lines, polylines, 3D polylines and feature lines to a TIN surface, also to the empty one the Create Surface window makes, and `ADDSURFACEBOUNDARIES` adds an outer, show, hide or data clip boundary (#5801).
 
 SURFACEADDPOINT, SURFACEDELETEPOINT, SURFACESWAPEDGE and SURFACERAISE work on a surface imported from LandXML, made from stored triangles or copied: the rebuild starts from its stored triangles and applies the edits on top (#5340).
 

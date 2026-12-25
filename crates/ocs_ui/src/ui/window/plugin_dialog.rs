@@ -20,6 +20,7 @@ mod controls;
 mod form_view;
 mod host_pickers;
 mod list_row;
+mod map;
 mod popup;
 mod search_choice;
 mod sketch;
@@ -31,10 +32,11 @@ mod tooltips;
 pub(crate) use list_row::{grouped, list_row, stacked};
 pub(crate) use popup::popup;
 pub use popup::popup_ids;
-pub(crate) use tabs::tab_style;
 
 pub use controls::*;
 pub use form_view::*;
+pub use map::Maps;
+pub(crate) use map::only_in_a_dialog;
 pub use host_pickers::{HostPickers, acad_color, cad_color};
 pub(crate) use host_pickers::{
     PickerMessages, current_cad_color, host_color_field, host_name_field,
@@ -82,6 +84,8 @@ pub struct PluginDialogState {
     /// The drawings the plugin sent its sketches since they opened (api
     /// v64).
     pub sketches: Sketches,
+    /// What the plugin gave the dialog's maps since they opened (api v95).
+    pub maps: Maps,
     /// Parsed-once handles of the dialog's [`DialogControl::Svg`] images,
     /// by control id (see [`collect_svg_handles`]).
     pub svg_handles: HashMap<String, iced::widget::svg::Handle>,
@@ -134,6 +138,7 @@ impl PluginDialogState {
                 | DialogControl::Svg { .. }
                 | DialogControl::ImageButton { .. }
                 | DialogControl::HostPagedTable { .. }
+                | DialogControl::Map { .. }
                 | DialogControl::Sketch { .. } => {}
                 DialogControl::Label { id, text, .. } => {
                     text_values.insert(id.clone(), text.clone());
@@ -268,6 +273,7 @@ impl PluginDialogState {
             collect_svg_handles(&row.controls, &mut svg_handles);
         }
         let disabled_controls = def.disabled.iter().cloned().collect();
+        let hidden_controls = def.hidden.iter().cloned().collect();
         let row_colors = def.row_colors.clone();
         let list_trees = def.list_trees.clone();
         let search_choices = SearchChoices::build(
@@ -294,13 +300,14 @@ impl PluginDialogState {
             disabled_controls,
             row_colors,
             list_trees,
-            hidden_controls: HashSet::new(),
+            hidden_controls,
             dynamic_choice_options: HashMap::new(),
             search_choices,
             host_pickers: HostPickers::default(),
             text_areas,
             table_sorts: TableSorts::default(),
             sketches: Sketches::default(),
+            maps: Maps::default(),
             svg_handles,
             open_calendar: None,
         }
@@ -346,6 +353,7 @@ impl PluginDialogState {
 
     pub fn update_values(&mut self, mut values: HashMap<String, DialogValue>) {
         self.sketches.take_updates(&mut values);
+        self.maps.take_updates(&mut values);
         apply_control_value_updates(
             values,
             &mut self.text_values,
@@ -388,6 +396,7 @@ impl PluginDialogState {
             | DialogControl::ImageButton { .. }
             | DialogControl::HostPagedTable { .. }
             | DialogControl::Sketch { .. }
+            | DialogControl::Map { .. }
             | DialogControl::Popup { .. }
             | DialogControl::Button { .. }
             | DialogControl::StyledButton { .. }
@@ -708,7 +717,13 @@ impl PluginDialogState {
 
         let mut actions = row![
             Space::new().width(Fill),
-            dialog_button(&self.def.submit_label, Message::PluginDialog(PluginDialogMsg::Submit), true),
+            // Not the default button: the plugin API says that Enter does
+            // nothing in a field that does not report it.
+            crate::ui::style::form::dialog_button_styled(
+                &self.def.submit_label,
+                Message::PluginDialog(PluginDialogMsg::Submit),
+                iced::widget::button::primary,
+            ),
         ];
 
         if !self.def.cancel_label.trim().is_empty() {
@@ -773,6 +788,9 @@ impl PluginDialogState {
             column_widths: &self.def.column_widths,
             sortable_tables: &self.def.sortable_tables,
             sketches: &self.sketches,
+            maps: Some(&self.maps),
+            submits: &self.def.submits,
+            steps: &self.def.steps,
             svg_handles: &self.svg_handles,
             open_calendar: &self.open_calendar,
             host_tables: None,
@@ -786,6 +804,8 @@ impl PluginDialogState {
 pub enum PluginDialogMsg {
     /// Live text change in a plugin modal dialog control.
     TextChange(String, String),
+    /// Enter in a text field that reports it (API v94).
+    FieldSubmit(String),
     /// Checkbox toggle in a plugin modal dialog control.
     BoolToggle(String, bool),
     /// The mark of a list row (API v92): row, on.
@@ -865,6 +885,8 @@ mod host_pickers_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod list_row_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
+mod map_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod open_state_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod row_click_tests;
@@ -877,12 +899,25 @@ mod table_columns_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tabs_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
+mod wheel_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod text_area_tests;
 
 #[cfg(test)]
 mod tests;
 
 impl PluginDialogState {
+    /// The field that reports Enter and still holds text: Escape empties
+    /// it before it closes the dialog.
+    pub fn field_to_empty(&self) -> Option<String> {
+        let holds_text = |id: &&String| {
+            !self.hidden_controls.contains(*id)
+                && !self.disabled_controls.contains(*id)
+                && self.text_values.get(*id).is_some_and(|text| !text.is_empty())
+        };
+        self.def.submits.iter().find(holds_text).cloned()
+    }
+
     /// Applies a message that only edits the dialog's values. Answers the
     /// event its plugin is sent (control, action, value), if any, or hands
     /// the message back when it needs the application.
@@ -891,6 +926,13 @@ impl PluginDialogState {
         msg: PluginDialogMsg,
     ) -> Result<Option<(String, &'static str, Option<DialogValue>)>, PluginDialogMsg> {
         let event = match msg {
+            PluginDialogMsg::FieldSubmit(id) => {
+                // The keys before it went out as `change` one by one.
+                let text = self.text_values.get(&id).cloned().map(DialogValue::Text);
+                let path = || self.file_values.get(&id).cloned().map(DialogValue::FilePath);
+                let value = text.or_else(path);
+                (id, crate::ui::window::plugin_panel::SUBMIT, value)
+            }
             // Each edit reaches the plugin as a "change", as a panel's text
             // field and a dialog's file field already report it, so it can
             // follow the input (filter a list, check a name). A Number field

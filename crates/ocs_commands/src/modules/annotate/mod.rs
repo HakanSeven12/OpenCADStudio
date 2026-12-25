@@ -29,6 +29,7 @@ pub mod leader_cmd;
 pub mod linear_dim;
 pub mod mleader_cmd;
 pub mod mleader_edit;
+pub mod keynote_cmd;
 pub mod mtext;
 pub mod ordinate_dim;
 pub mod point_table_cmd;
@@ -420,6 +421,7 @@ impl CadModule for AnnotateModule {
                             default: "REVCLOUD_RECTANGULAR",
                         },
                         RibbonItem::LargeTool(review_note::tool()),
+                        RibbonItem::LargeTool(keynote_cmd::tool()),
                     ],
                 },
                 // ── Annotation Scaling ───────────────────────────────────────

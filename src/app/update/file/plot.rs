@@ -1806,12 +1806,22 @@ impl OpenCADStudio {
     }
 
     pub(in crate::app) fn on_print_all_open(&mut self) -> Task<Message> {
-        self.print_all.print_all_layouts = self.tabs[self.active_tab]
-            .scene
+        let scene = &self.tabs[self.active_tab].scene;
+        let layouts: Vec<String> = scene
             .layout_names()
             .into_iter()
             .filter(|name| name != "Model")
-            .map(|name| (name, true))
+            .collect();
+        // An empty layout, such as the one every new drawing starts with,
+        // would be a blank page: it is on the list, not picked.
+        let filled = scene.layouts_with_content();
+        let any_filled = layouts.iter().any(|name| filled.contains(name));
+        self.print_all.print_all_layouts = layouts
+            .into_iter()
+            .map(|name| {
+                let picked = !any_filled || filled.contains(&name);
+                (name, picked)
+            })
             .collect();
         self.print_all.print_all_settings_override = false;
         // Each opening starts from the layouts' own page setups.
@@ -2922,7 +2932,8 @@ impl OpenCADStudio {
         let same_context = self
             .plot_ui.plot_prev_context
             .as_ref()
-            .is_some_and(|(tab, layout)| *tab == self.active_tab && layout == &cur);
+            .is_some_and(|(tab, layout)| *tab == self.active_tab && layout == &cur)
+            && self.plot_ui.plot_context_setup == self.stored_page_setup(&cur);
 
         let previous = self.plot_ui.plot_dialog.clone();
 
@@ -3073,6 +3084,7 @@ impl OpenCADStudio {
         }
 
         self.plot_ui.plot_prev_context = Some((self.active_tab, cur.clone()));
+        self.plot_ui.plot_context_setup = self.stored_page_setup(&cur);
         // A persisted plot window (saved with the dialog settings) restores
         // across sessions; a freshly loaded one wins so the two stay in sync.
         if self.plot_ui.plot_window.is_none() {
@@ -4185,6 +4197,24 @@ impl OpenCADStudio {
     pub(in crate::app) fn apply_dialog_to_layout(&mut self) {
         self.sync_dialog_plot_runtime();
         self.apply_plot_page_settings();
+        let layout = self.tabs[self.active_tab].scene.session.current_layout.clone();
+        self.note_page_setup_written(&layout);
+    }
+
+    fn stored_page_setup(&self, layout: &str) -> Option<document::objects::PlotSettings> {
+        self.tabs[self.active_tab].scene.session.plot_settings_for(layout)
+    }
+
+    /// The dialog wrote the page setup of `layout` itself, so what it shows is
+    /// still that layout's.
+    fn note_page_setup_written(&mut self, layout: &str) {
+        let shown = self
+            .plot_ui.plot_prev_context
+            .as_ref()
+            .is_some_and(|(tab, name)| *tab == self.active_tab && name == layout);
+        if shown {
+            self.plot_ui.plot_context_setup = self.stored_page_setup(layout);
+        }
     }
 
     /// Persist the current Plot editor into a specific layout.
@@ -4216,6 +4246,7 @@ impl OpenCADStudio {
                 .scene
                 .set_layout_plot_transparency(layout_name, transparency);
             self.tabs[i].dirty = true;
+            self.note_page_setup_written(layout_name);
             // A page set on a never-opened layout opens it, as PAGESETUP does.
             if self.tabs[i].scene.layout_setup.unopened_layouts.remove(layout_name) {
                 self.tabs[i].scene.initialize_layout_default_viewport(layout_name);

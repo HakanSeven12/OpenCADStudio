@@ -842,9 +842,10 @@ fn labeled_tool<'a>(
         });
     super::keytips::anchor(
         t.id,
-        crate::ui::kit::tooltip_gap(
+        super::preview::tooltip(
             btn,
             tip_text,
+            tip_command(t),
             TipPos::Right,
             crate::ui::style::ribbon_metrics::TIP_GAP,
         ),
@@ -909,9 +910,10 @@ fn small_button<'a>(
                 .padding(SMALL_PAD);
             super::keytips::anchor(
                 t.id,
-                crate::ui::kit::tooltip_gap(
+                super::preview::tooltip(
                     btn,
                     tip_text,
+                    tip_command(t),
                     TipPos::Right,
                     crate::ui::style::ribbon_metrics::TIP_GAP,
                 ),
@@ -989,9 +991,10 @@ fn small_button<'a>(
             .height(ROW_H)
             .padding(0);
 
-            let icon_with_tip = crate::ui::kit::tooltip_gap(
+            let icon_with_tip = super::preview::tooltip(
                 icon_btn,
                 tip_text,
+                last,
                 TipPos::Right,
                 crate::ui::style::ribbon_metrics::TIP_GAP,
             );
@@ -1096,9 +1099,10 @@ fn small_button<'a>(
             let face_tip = if follows { tool_tip_text(&localized_label, last) } else { localized_label.clone() };
             let arrow_tip = format!("{} {}", localized_label, t!("options"));
             let parts = row![
-                crate::ui::kit::tooltip_gap(
+                super::preview::tooltip(
                     face_btn,
                     face_tip,
+                    if follows { last } else { "" },
                     TipPos::Right,
                     crate::ui::style::ribbon_metrics::TIP_GAP
                 ),
@@ -1271,9 +1275,10 @@ pub(super) fn render_large_dropdown<'a>(
         left: 2.0,
     });
 
-    let top_with_tip = crate::ui::kit::tooltip_gap(
+    let top_with_tip = super::preview::tooltip(
         top_btn,
         tip_text,
+        last,
         TipPos::Right,
         crate::ui::style::ribbon_metrics::TIP_GAP,
     );
@@ -1436,9 +1441,10 @@ fn large_item<'a>(
             });
             super::keytips::anchor(
                 t.id,
-                crate::ui::kit::tooltip_gap(
+                super::preview::tooltip(
                     automatic_large_button(label, btn.into()),
                     tip_text,
+                    tip_command(t),
                     TipPos::Right,
                     crate::ui::style::ribbon_metrics::TIP_GAP,
                 ),

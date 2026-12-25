@@ -15,6 +15,8 @@ A multileader is an arrow and a line pointing at something, with text or a block
 
 `MLEADERSTYLE` (`MLS`) manages multileader styles: the arrowhead and its size, the leader line (straight or spline), the landing, and the content (multiline text, a block such as a balloon, or none), with text style and attachment.
 
+[`KEYNOTE`](KEYNOTE-Command) keeps a numbered list of notes in the drawing. Its tags are multileaders that show a note's number, and a legend on a layout lists the notes its viewports show.
+
 ## Tables
 
 <img src="images/icons/table.svg" width="24" alt=""> `TABLE` (`TB`) inserts a table: give the number of columns and rows, then place it. You can start an empty table, or fill it from a data link or from data extracted from the drawing.

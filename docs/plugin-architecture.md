@@ -405,6 +405,19 @@ Store domain data on entities as XDATA (under your `xdata_apps` ids), not in a
 side database, so it round-trips through DWG/DXF. `write_record` also registers
 the APPID. Document your schemas in the plugin's own `PLUGIN.md`.
 
+### Ground: what the drawing lies on
+
+A terrain, an aerial photo or a point cloud lies above most of a flat drawing,
+and in a shaded style it hides the lines and text under it. Mark such an object
+as ground, and seen straight from above (parallel projection) it hides nothing
+that is not ground, whatever its height. The mark is XDATA on the object: the
+application `OCS_BACKDROP` with a first value of 1 (group 1070).
+
+It works on meshes, solids, images and point clouds, and on an insert for all of
+those in its block. Among themselves, and in every other view, marked objects
+keep their true height; the 2D wireframe keeps the draw order. The point clouds
+of a view go beneath the drawing together, once every one of them is marked.
+
 ### A follow-up in the undo step of the change it answers (API v87)
 
 A plugin that repairs the drawing after the user's change (closing the gap an
@@ -1076,6 +1089,9 @@ the host answers each request under the caps the entry declares.
 Frame caps apply to every op (an op may be tighter): 256 items per request,
 64 KiB of JSON per item, 256 KiB per request, 1 MiB per response; reads that
 scan document data declare the shared scan cap of 100,000 rows examined.
+`drawing.write@1` takes 4,096 items and 64 MiB per request, because a long
+object arrives in many items; a host before that takes the common caps, and
+`ops.catalog@1` says which. `write_drawing` asks it and splits accordingly.
 Writes run under the declaring plugin's identity and only for the kinds its
 manifest capability names (`entity.write.cogo_point@1`,
 `entity.write.alignment@1`, `entity.write.point_group@1`,
@@ -1383,6 +1399,34 @@ kind is refused. `drawing.records@1` answers the records of a dictionary by name
 `{"path": ["MY_APP", "Roads"]}`, or with `"list_only": true` their names; the
 dictionaries inside it are named on the first page. A record longer than one
 answer comes in parts, with `entries_total` and `entries_from`.
+
+#### Records of an object (API v93)
+
+Many programs keep their data in an object's own (extension) dictionary, beside
+its extended data. `owner`, the object's handle, addresses a record there; the
+path starts at that dictionary, which a write makes when the object has none:
+
+```json
+{ "record": { "owner": "2F1", "path": [], "name": "my.mark",
+              "entries": [{ "code": 1, "type": "text", "value": "+1.815" }] } }
+```
+
+`append_record`, `erase_record` and the query of `drawing.records@1` take
+`owner` the same way. A `create` or an `update` writes records together with
+the object, which is the way to give a new object its records in one item:
+
+```json
+{ "create": { "shape": { "kind": "polyline", "vertices": [[0, 0], [0, 0]] },
+              "xdata": { "MY.APP": [{ "type": "int16", "value": 1 }] },
+              "records": [{ "name": "my.mark",
+                            "entries": [{ "code": 1, "type": "text", "value": "0.000" }] }] } }
+```
+
+The object's other records, its handle and its extended data stay as they are.
+An object that is gone or on a locked layer is refused, and with it the whole
+request. Reading an object does not answer its records; ask
+`drawing.records@1` for them with its handle. The plugins hear the owner as a
+changed object.
 
 Within `@1` only additions are made: an optional field, or a new shape kind,
 which an older plugin reads as `Shape::Unknown`. Any other change is a new

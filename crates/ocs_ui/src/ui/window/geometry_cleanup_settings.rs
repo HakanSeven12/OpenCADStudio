@@ -351,7 +351,9 @@ pub fn view_window(
             ),
             dialog_button_styled_opt(
                 if rescan { t!("Rescan") } else { t!("Scan") },
-                ready.then_some(msg(GeometryCleanupMsg::SettingsScan)),
+                crate::ui::style::form::on_enter_maybe(
+                    ready.then_some(msg(GeometryCleanupMsg::SettingsScan))
+                ),
                 button::primary,
             ),
         ]

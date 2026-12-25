@@ -609,6 +609,19 @@ pub(super) fn surface_cutter(document: &document::Document, handle: document::Ha
     })
 }
 
+/// The surface `handle` as [`current_tin`] reads it, made ready to be cut
+/// and kept while its record is the same: a section stepped along an
+/// alignment cuts it again at each step.
+pub fn current_cutter(document: &document::Document, handle: document::Handle) -> Option<std::sync::Arc<ocs_tin::cut::TriangleCut>> {
+    let data = arch_of(document, handle.value(), CivilKind::TinSurface).or_else(|| arch_of(document, handle.value(), CivilKind::GridSurface))?;
+    let built = super::corridor::surface(document, handle);
+    let state = built.as_ref().map_or(0, |b| b.0);
+    cached(data, (0xC08u64 << 48) ^ state, |d| {
+        let tin = built.map(|b| b.1).or_else(|| d.tin_surface().or_else(|| d.tin_snapshot()).or_else(|| surface_tin(d)).map(Arc::new))?;
+        Some(Some(Arc::new(engine_tin_of(&tin).cutter().ok()?)))
+    })
+}
+
 /// A corridor's definition and whether its record holds built sections,
 /// kept while the record is the same: a built one takes over a second to
 /// read.

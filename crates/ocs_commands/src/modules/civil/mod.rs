@@ -26,6 +26,11 @@ pub mod grading_tools;
 pub mod parcel_solve;
 pub mod linework;
 pub mod quick_profile;
+pub mod quick_profile_bodies;
+pub mod quick_profile_clouds;
+pub mod quick_profile_steps;
+#[cfg(test)]
+mod quick_profile_steps_tests;
 pub mod section_volumes;
 pub mod sections;
 pub mod water_drop;
@@ -97,6 +102,9 @@ pub const COMMANDS: &[&str] = &[
     // The command-line form of Create Surface: a TIN from points, breaklines
     // and an outer boundary (CREATESURFACE opens the window).
     "-CREATESURFACE",
+    // Lines added to a surface's definition, an empty one included (#5801).
+    "ADDSURFACEBREAKLINES",
+    "ADDSURFACEBOUNDARIES",
     // Batters from a base string to a surface, kept live (#4699).
     "SURFACETIE",
     "ADDDESIGNSPEEDS",
@@ -269,6 +277,29 @@ fn structure_families() -> Vec<&'static str> {
 fn pipe_families() -> Vec<&'static str> {
     document::classes::civil::network_part_families().into_iter().filter(|f| is_pipe_family(f)).collect()
 }
+
+/// The kinds of breakline ADDSURFACEBREAKLINES adds.
+pub const BREAKLINE_TYPES: [&str; 3] = ["Standard", "Proximity", "Non-destructive"];
+
+fn breakline_types() -> Vec<&'static str> {
+    BREAKLINE_TYPES.to_vec()
+}
+
+const BREAKLINE_OPTIONS: &[Opt] = &[
+    Opt { label: "Type", keyword: "T", key: "type", prompt: "Breakline type (? to list)", kind: OptKind::Choice(breakline_types) },
+];
+
+/// The kinds of boundary ADDSURFACEBOUNDARIES adds.
+pub const BOUNDARY_TYPES: [&str; 4] = ["Outer", "Show", "Hide", "Data clip"];
+
+fn boundary_types() -> Vec<&'static str> {
+    BOUNDARY_TYPES.to_vec()
+}
+
+const BOUNDARY_OPTIONS: &[Opt] = &[
+    Opt { label: "Type", keyword: "T", key: "type", prompt: "Boundary type (? to list)", kind: OptKind::Choice(boundary_types) },
+    Opt { label: "Non-destructive", keyword: "N", key: "cut", prompt: "Cut the triangles the boundary crosses instead of leaving them out (? to list)", kind: OptKind::Choice(no_yes) },
+];
 
 /// SURFACEINTERSECT's closing options.
 const INTERSECT_OPTIONS: &[Opt] = &[Opt {
@@ -443,6 +474,16 @@ pub fn steps(name: &str) -> Option<Vec<Step>> {
             Step::Objects { prompt: "Select COGO points or points to make the surface of or press Enter for none:", filter: SurfacePoints, slot: 0 },
             Step::Objects { prompt: "Select lines or polylines to use as breaklines or press Enter for none:", filter: OptionalPaths, slot: 1 },
             Step::Objects { prompt: "Select a closed polyline as the outer boundary or press Enter for none:", filter: OptionalPaths, slot: 2 },
+        ],
+        "ADDSURFACEBREAKLINES" => vec![
+            Step::Objects { prompt: "Select a TIN surface or press Enter for the newest empty one:", filter: TinSurfaces, slot: 0 },
+            Step::Objects { prompt: "Select lines, polylines or feature lines to add as breaklines:", filter: OptionalPaths, slot: 1 },
+            Step::Accept { prompt: "Press Enter to add the breaklines or [Type]:", options: BREAKLINE_OPTIONS },
+        ],
+        "ADDSURFACEBOUNDARIES" => vec![
+            Step::Objects { prompt: "Select a TIN surface or press Enter for the newest empty one:", filter: TinSurfaces, slot: 0 },
+            Step::Objects { prompt: "Select a closed polyline to add as a boundary:", filter: OptionalPaths, slot: 1 },
+            Step::Accept { prompt: "Press Enter to add the boundary or [Type/Non-destructive]:", options: BOUNDARY_OPTIONS },
         ],
         "CREATEPROFILE" => vec![
             Step::Objects { prompt: "Select an alignment for the profile:", filter: Alignments, slot: 0 },
@@ -628,6 +669,8 @@ impl CadModule for CivilModule {
                                 ("SURFACEEXTRACT", "Extract Contours", icon!("surfaces/extract")),
                                 ("SURFACEDRAPE", "Drape Objects", icon!("surfaces/drape")),
                                 ("CHANGEELEVATION", "Change Elevation", icon!("surfaces/changeelevation")),
+                                ("ADDSURFACEBREAKLINES", "Add Breaklines", icon!("surfaces/addbreaklines")),
+                                ("ADDSURFACEBOUNDARIES", "Add Boundary", icon!("surfaces/addboundary")),
                                 ("SURFACEADDPOINT", "Add Point", icon!("surfaces/addpoint")),
                                 ("SURFACEDELETEPOINT", "Delete Point", icon!("surfaces/deletepoint")),
                                 ("SURFACESWAPEDGE", "Swap Edge", icon!("surfaces/swapedge")),

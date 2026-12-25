@@ -412,7 +412,13 @@ fn edit_card<'a>(card: EditCard<'a>, sizing: crate::ui::modal::ModalSizing) -> E
             row![
                 Space::new().width(sizing.width),
                 tb_button(t!("Cancel"), Message::ScaleManager(ScaleManagerMsg::EditCancel), false),
-                tb_button(ok_label, Message::ScaleRename(ScaleRenameMsg::Commit), true),
+                tb_button(
+                    ok_label,
+                    crate::ui::style::form::on_enter_first(Message::ScaleRename(
+                        ScaleRenameMsg::Commit
+                    )),
+                    true
+                ),
             ]
             .spacing(4),
         ]

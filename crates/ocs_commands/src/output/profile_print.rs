@@ -22,6 +22,9 @@ pub enum Align {
 pub enum Mark {
     Line { points: Vec<[f32; 2]>, color: [f32; 4], width: f32 },
     Dot { at: [f32; 2], radius: f32, color: [f32; 4] },
+    /// Squares `side` wide centred on each of `at`, filled: the points of a
+    /// point cloud of one colour.
+    Squares { at: Vec<[f32; 2]>, side: f32, color: [f32; 4] },
     /// `at` is the middle of the text's height.
     Text { at: [f32; 2], text: String, size: f32, color: [f32; 4], align: Align },
 }
@@ -34,7 +37,7 @@ impl Mark {
             p[1] += by[1];
         };
         match &mut self {
-            Mark::Line { points, .. } => points.iter_mut().for_each(shift),
+            Mark::Line { points, .. } | Mark::Squares { at: points, .. } => points.iter_mut().for_each(shift),
             Mark::Dot { at, .. } | Mark::Text { at, .. } => shift(at),
         }
         self
@@ -257,6 +260,16 @@ pub fn pdf(marks: &[Mark], size: [f32; 2]) -> Result<Vec<u8>, String> {
                 }
                 ops.push(Operation::new("f", vec![]));
             }
+            Mark::Squares { at, side, color } => {
+                if at.is_empty() {
+                    continue;
+                }
+                ops.push(Operation::new("rg", rgb(*color)));
+                for p in at {
+                    ops.push(Operation::new("re", vec![n(p[0] - side / 2.0), n(h - p[1] - side / 2.0), n(*side), n(*side)]));
+                }
+                ops.push(Operation::new("f", vec![]));
+            }
             Mark::Text { at, text, size, color, align } => {
                 let own = embedded.as_ref().filter(|_| text.chars().any(|c| win_ansi_char(c).is_none())).map(|(e, _)| e);
                 let wide = own.map_or_else(|| text_width(text, *size), |e| e.width(text, *size));
@@ -311,6 +324,11 @@ pub fn svg(marks: &[Mark], size: [f32; 2]) -> String {
                 let pts: Vec<String> = points.iter().map(|p| format!("{:.2},{:.2}", p[0], p[1])).collect();
                 write!(out, "<polyline points=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{width}\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/>", pts.join(" "), colour(*color))
             }
+            Mark::Squares { at, side, color } if !at.is_empty() => {
+                let d: String = at.iter().map(|p| format!("M{:.2} {:.2}h{side}v{side}h-{side}z", p[0] - side / 2.0, p[1] - side / 2.0)).collect();
+                write!(out, "<path d=\"{d}\" fill=\"{}\"/>", colour(*color))
+            }
+            Mark::Squares { .. } => Ok(()),
             Mark::Dot { at, radius, color } => write!(out, "<circle cx=\"{:.2}\" cy=\"{:.2}\" r=\"{radius}\" fill=\"{}\"/>", at[0], at[1], colour(*color)),
             Mark::Text { at, text, size, color, align } => {
                 let anchor = match align {
@@ -335,6 +353,7 @@ mod tests {
             Mark::Line { points: vec![[10.0, 10.0], [100.0, 50.0]], color: [0.0, 0.0, 1.0, 1.0], width: 1.5 },
             Mark::Dot { at: [50.0, 50.0], radius: 2.0, color: [0.0, 0.0, 0.0, 0.5] },
             Mark::Text { at: [20.0, 80.0], text: "Design A−B <1>".into(), size: 10.0, color: [0.0, 0.0, 0.0, 1.0], align: Align::Center },
+            Mark::Squares { at: vec![[30.0, 30.0], [40.0, 31.0]], side: 1.0, color: [1.0, 0.0, 0.0, 1.0] },
         ]
     }
 
@@ -356,6 +375,9 @@ mod tests {
         assert_eq!(shown[0].as_str().unwrap(), b"Design A-B <1>");
         // Half black on white is grey.
         assert_eq!(find("rg")[0], [0.5, 0.5, 0.5]);
+        // The cloud's points: a square each, filled together.
+        assert_eq!(find("re"), [[29.5, 564.5, 1.0, 1.0], [39.5, 563.5, 1.0, 1.0]]);
+        assert_eq!(find("rg")[2], [1.0, 0.0, 0.0]);
     }
 
     #[test]
@@ -364,6 +386,7 @@ mod tests {
         assert!(s.contains("points=\"10.00,10.00 100.00,50.00\"") && s.contains("stroke=\"#0000ff\""));
         assert!(s.contains("text-anchor=\"middle\">Design A−B &lt;1&gt;</text>"));
         assert!(s.contains("fill=\"#808080\""));
+        assert!(s.contains("<path d=\"M29.50 29.50h1v1h-1zM39.50 30.50h1v1h-1z\" fill=\"#ff0000\"/>"), "{s}");
     }
 
     #[test]

@@ -1698,7 +1698,7 @@ impl Scene {
             let selection = &empty_sel;
             let viewport_lt = self.viewport_lt_for(anno_scale_override);
             let marks = self.session.visibility.marks();
-            let fades = self.display_settings.display_options;
+            let fades = self.display_options();
             move |e: &EntityType, block_cache: Option<&cache::block_cache::BlockCache>| {
                 crate::scene::tessellate_entity_in(
                     document,
@@ -2552,7 +2552,7 @@ impl Scene {
                 None,
                 viewport_lt.as_ref(),
                 self.session.visibility.marks(),
-                self.display_settings.display_options,
+                self.display_options(),
             )
         };
         let mut packer = PointPacker::new(self, &tessellate, spec.bg, avp);

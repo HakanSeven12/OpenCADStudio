@@ -85,7 +85,9 @@ pub fn view_window(state: &State) -> Element<'_, Message> {
                 .on_press(Message::BlockEditorSettings(BlockEditorSettingsMsg::Reset)),
             Space::new().width(Fill),
             button(text(crate::t!("Cancel"))).on_press(Message::CloseModal),
-            button(text(crate::t!("Apply"))).on_press(Message::BlockEditorSettings(BlockEditorSettingsMsg::Apply)),
+            button(text(crate::t!("Apply"))).on_press(crate::ui::style::form::on_enter(
+                Message::BlockEditorSettings(BlockEditorSettingsMsg::Apply)
+            )),
         ]
         .spacing(8),
     );

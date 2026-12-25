@@ -1159,8 +1159,57 @@ pub fn dimension_text_natural_rotation(dim: &Dimension) -> f64 {
 /// extension line (DIMJUST 1/2) is measured by the glyphs of its font, not
 /// by character cells.
 pub fn automatic_text_position(document: &Document, dim: &Dimension) -> Option<Vector3> {
+    styled_text_position(document, dim, None)
+}
+
+/// A side of a dimension line, as the text along it reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextSide {
+    Left,
+    Center,
+    Right,
+}
+
+/// Where the text of a linear or aligned dimension sits beside its left or
+/// right extension line, or between them, whatever its style says. Left and
+/// right do not depend on the order the extension lines were picked in; a
+/// vertical dimension reads upwards.
+pub fn justified_text_position(document: &Document, dim: &Dimension, side: TextSide) -> Option<Vector3> {
+    let (first, second, axis) = match dim {
+        Dimension::Linear(d) => (d.first_point, d.second_point, (d.rotation.cos(), d.rotation.sin())),
+        Dimension::Aligned(d) => {
+            let (x, y) = (d.second_point.x - d.first_point.x, d.second_point.y - d.first_point.y);
+            (d.first_point, d.second_point, (x, y))
+        }
+        _ => return None,
+    };
+    let backwards = axis.0 < -1e-9 || (axis.0 <= 1e-9 && axis.1 < 0.0);
+    let run = (second.x - first.x) * axis.0 + (second.y - first.y) * axis.1;
+    let first_is_left = (run >= 0.0) != backwards;
+    let beside = match side {
+        TextSide::Center => 0,
+        TextSide::Left => if first_is_left { 1 } else { 2 },
+        TextSide::Right => if first_is_left { 2 } else { 1 },
+    };
+    let mut unplaced = dim.clone();
+    let base = unplaced.base_mut();
+    base.text_middle_point = Vector3::ZERO;
+    base.insertion_point = Vector3::ZERO;
+    base.text_user_positioned = false;
+    styled_text_position(document, &unplaced, Some(beside))
+}
+
+/// [`automatic_text_position`], with DIMJUST `beside` in place of the style's.
+fn styled_text_position(document: &Document, dim: &Dimension, beside: Option<i16>) -> Option<Vector3> {
     let source = dimension_source_style(document, dim)?;
-    let style = resolved_dimension_style(source, dim, document);
+    let mut style = resolved_dimension_style(source, dim, document);
+    if let Some(beside) = beside {
+        style.dimjust = beside;
+        // An annotative dimension's text is as large as its scale draws it.
+        if style.dimscale <= 1e-6 {
+            style.dimscale = crate::entities::annotative::annotative_picture_scale(dim, document);
+        }
+    }
     let scale = if style.dimscale > 1e-6 {
         style.dimscale
     } else {

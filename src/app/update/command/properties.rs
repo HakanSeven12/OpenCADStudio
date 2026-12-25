@@ -1895,11 +1895,10 @@ impl OpenCADStudio {
         };
         self.push_undo_snapshot(i, "PROPERTIES");
         let handles = self.property_target_handles(i);
+        let (_, written) =
+            crate::entities::arch::set_size(&mut self.tabs[i].scene.session.document, &handles, field, &typed);
         let changes: Vec<_> =
-            crate::entities::arch::set_size(&mut self.tabs[i].scene.session.document, &handles, field, &typed)
-                .into_iter()
-                .map(|handle| (handle, crate::scene::ChangeKind::Modified))
-                .collect();
+            written.changed().map(|handle| (handle, crate::scene::ChangeKind::Modified)).collect();
         if changes.is_empty() {
             self.command_line.push_error(&crate::t!("Invalid input"));
         } else {
@@ -2957,6 +2956,9 @@ impl OpenCADStudio {
     /// gives the rows again; a refused value is reported here and nothing is
     /// sent.
     pub(in crate::app) fn commit_plugin_selection_edit(&mut self, key: &str, typed: String) {
+        if self.commit_property_set_edit(key, &typed) {
+            return;
+        }
         #[cfg(not(target_arch = "wasm32"))]
         {
             use ocs_plugin_api::host::{PropertyEditor, PropertyValue};

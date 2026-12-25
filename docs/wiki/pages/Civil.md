@@ -67,6 +67,8 @@ Lots, feature lines and pipe networks fit in wherever the project needs them. Af
 | [`SURFACESLOPEARROWS`](SURFACESLOPEARROWS-Command) | Draws a downhill arrow on every triangle. |
 | [`SURFACEEXTRACT`](SURFACEEXTRACT-Command) | Draws a surface's outline and contours as 3D polylines. |
 | [`SURFACEDRAPE`](SURFACEDRAPE-Command) | Drapes lines and polylines on a surface. |
+| [`ADDSURFACEBREAKLINES`](ADDSURFACEBREAKLINES-Command) | Adds lines and polylines to a surface, also to an empty one. |
+| [`ADDSURFACEBOUNDARIES`](ADDSURFACEBOUNDARIES-Command) | Adds a boundary to a surface. |
 | [`SURFACEADDPOINT`](SURFACEADDPOINT-Command) | Adds a point to a surface. |
 | [`SURFACEDELETEPOINT`](SURFACEDELETEPOINT-Command) | Deletes a surface point. |
 | [`SURFACESWAPEDGE`](SURFACESWAPEDGE-Command) | Swaps a surface edge. |

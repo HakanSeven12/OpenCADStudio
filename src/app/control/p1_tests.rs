@@ -11,6 +11,12 @@ use crate::ui::properties::PropMsg;
 use crate::command::result::DocumentEdit;
 use crate::ui::messages::HistoryMsg;
 
+/// An id that no open document of `app` has. Document ids come from one
+/// counter for the whole test process, so a fixed number can be the id of
+/// a document the test itself opened when other tests ran first.
+fn missing_document_id(app: &OpenCADStudio) -> u64 {
+    app.tabs.iter().map(|tab| tab.id).max().unwrap_or(0) + 1
+}
 
 /// EXPLODE breaks a multileader on the sheet as the sheet draws it, as the
 /// representation of the scale the sheet stores, even with a viewport onto
@@ -444,8 +450,10 @@ fn close_op_guards_dirty_documents_and_discards() {
     );
 
     // Unknown document id: document_closed.
-    let r =
-        app.automation_op(r#"{"protocol":1,"op":"close","request_id":"cl2","document_id":9999}"#);
+    let missing = missing_document_id(&app);
+    let r = app.automation_op(&format!(
+        r#"{{"protocol":1,"op":"close","request_id":"cl2","document_id":{missing}}}"#
+    ));
     assert_eq!(r["ok"], false);
     assert_eq!(r["code"], "document_closed");
 }
@@ -1197,9 +1205,10 @@ fn entities_copy_to_another_open_document() {
     app.active_tab = 0;
 
     // A missing target is refused.
-    let r = app.automation_op(
-        r#"{"protocol":1,"op":"entities_copy_to","request_id":"cp2","document_id":4242,"handles":["01"]}"#,
-    );
+    let missing = missing_document_id(&app);
+    let r = app.automation_op(&format!(
+        r#"{{"protocol":1,"op":"entities_copy_to","request_id":"cp2","document_id":{missing},"handles":["01"]}}"#
+    ));
     assert_eq!(r["ok"], false);
     assert_eq!(r["code"], "document_closed");
 }
@@ -6454,7 +6463,8 @@ fn a_viewport_pasted_as_a_block_keeps_its_scale_and_the_standard_scales() {
     app.tabs[target].scene.session.current_layout = "Layout1".to_string();
     let offered = app.tabs[target].scene.scale_list().len();
     app.active_tab = target;
-    let roots = app.recreate_clipboard_ext_roots(target);
+    let captures = app.copied.clipboard_deps.ext_objects.clone();
+    let (roots, _) = app.recreate_clipboard_ext_roots(target, &captures);
 
     let document = &app.tabs[target].scene.session.document;
     let kept = roots.values().find_map(|root| {

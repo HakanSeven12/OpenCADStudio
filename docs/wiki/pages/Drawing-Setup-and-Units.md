@@ -58,6 +58,8 @@ A template (`.dwt`) is a drawing kept as a starting point: units, layers, text a
 
 `DWGPROPS` records a title, subject, author, keywords and your own properties in the drawing, and shows statistics such as when it was created and how long it has been edited. Fields in title blocks can show these values.
 
+For properties of single objects, such as a material or an order number, use [`PROPERTYSET`](PROPERTYSET-Command).
+
 ## Geographic location
 
 `GEOGRAPHICLOCATION` sets the root drawing's coordinate reference system (CRS) in native `GEODATA`, using an EPSG code such as `EPSG:5514`, a WKT definition, or a MapGuide XML definition carrying an EPSG alias. It preserves the other geographic metadata, works as one undo step, and persists in DWG and DXF. A `GEODATA` the dialog creates defaults north to +Y, up to +Z, and sets its unit scales from `INSUNITS` (a unitless drawing keeps a 1.0 scale); the XML the drawing stores follows the MapGuide shape so external CAD libraries can read it back.

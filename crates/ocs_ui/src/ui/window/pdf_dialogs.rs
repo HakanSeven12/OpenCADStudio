@@ -2517,7 +2517,11 @@ pub fn view_point_cloud_color_map<'a>(
                     .width(Fill)
                     .style(field_style),
                 dialog_button(t!("Cancel"), msg(PdfDialogMsg::MapNameCancel), false),
-                dialog_button(t!("OK"), msg(PdfDialogMsg::MapNameOk), true),
+                dialog_button(
+                    t!("OK"),
+                    crate::ui::style::form::on_enter_first(msg(PdfDialogMsg::MapNameOk)),
+                    true
+                ),
             ]
             .spacing(6)
             .align_y(iced::Center),

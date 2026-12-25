@@ -1202,6 +1202,30 @@ pub fn station_offset_reader(e: &EntityType) -> Option<impl Fn(f64, f64) -> Opti
     Some(move |x: f64, y: f64| alignment.station_offset(DVec2::new(x, y)).map(|(raw, offset)| (alignment.station(raw), offset)))
 }
 
+/// An alignment as a reader of raw stations (before its station equations),
+/// as its profiles keep them.
+pub struct StationReader(Alignment);
+
+impl StationReader {
+    pub fn of(e: &EntityType) -> Option<Self> {
+        Alignment::of(e).map(Self)
+    }
+
+    /// The station the alignment starts at.
+    pub fn start(&self) -> f64 {
+        self.0.start
+    }
+
+    pub fn length(&self) -> f64 {
+        self.0.length()
+    }
+
+    /// The station of the point of the alignment nearest to a point.
+    pub fn at(&self, x: f64, y: f64) -> f64 {
+        self.0.station_of(DVec2::new(x, y))
+    }
+}
+
 /// What an alignment's report reads of it: its start station, its station
 /// equations (raw station, station ahead, +1 or -1 after it) and its solved
 /// pieces, each with the curvature a curve was solved with.
@@ -1234,6 +1258,27 @@ impl RoadLine {
     /// [`RoadLine::shown`]); none outside it or in an equation's gap.
     pub fn chainage_of(&self, shown: f64) -> Option<f64> {
         self.0.raw_of(shown)
+    }
+
+    /// The chainages where the station shown is a whole number of
+    /// `interval`s, rising: within each run between station equations, so a
+    /// station ahead of an equation starts its own count.
+    pub fn round_chainages(&self, interval: f64) -> Vec<f64> {
+        let mut out = Vec::new();
+        if !(interval.is_finite() && interval > 0.0) {
+            return out;
+        }
+        for (r0, r1, s0, dir) in self.0.regions() {
+            let s1 = s0 + dir * (r1 - r0);
+            let (lo, hi) = (s0.min(s1), s0.max(s1));
+            let mut k = (lo / interval - 1e-9).ceil();
+            while k * interval <= hi + 1e-9 {
+                out.push(r0 + (k * interval - s0) * dir);
+                k += 1.0;
+            }
+        }
+        out.sort_by(f64::total_cmp);
+        out
     }
 
     /// The chainages where the alignment's pieces meet (the ends of its

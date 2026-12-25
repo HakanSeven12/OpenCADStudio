@@ -1,0 +1,4 @@
+[env]
+# The tests share one LISP host (its active drawing and its sender are of the
+# process), so two at a time read each other's drawing.
+RUST_TEST_THREADS = "1"

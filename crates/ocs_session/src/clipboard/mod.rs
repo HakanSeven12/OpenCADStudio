@@ -3,6 +3,8 @@
 
 pub mod kernel;
 
+use ocs_model::entities::arch::{Carried, Table};
+
 /// Table records the clipboard entities depend on, snapshotted from the source
 /// drawing at copy time. On paste into a drawing that lacks any of them, the
 /// missing records are recreated (with a fresh handle) so the entities keep
@@ -60,6 +62,8 @@ pub struct ClipboardDeps {
     /// included, by source handle. A paste gives each pasted table its own
     /// clones of them, in this drawing or another.
     pub table_fields: Vec<document::objects::Field>,
+    /// The styles, definitions and overrides the copied toolset objects name.
+    pub toolset: ocs_model::entities::arch::Carried,
 }
 
 mod dim_style_refs_serde {
@@ -124,6 +128,12 @@ pub struct ClipExtObjects {
     pub root: document::Handle,
     pub objects: Vec<(document::Handle, document::objects::ObjectType)>,
     pub annotation_scales: Vec<(document::Handle, document::objects::Scale)>,
+    /// The object's property sets, which a paste attaches by name.
+    #[serde(default)]
+    pub property_sets: Vec<(
+        crate::entities::property_sets::PropertySetDefinition,
+        crate::entities::property_sets::PropertySet,
+    )>,
 }
 
 impl ClipboardDeps {
@@ -167,7 +177,26 @@ impl ClipboardDeps {
         // Scan the copied entities AND the entities inside every captured
         // block definition, so a block-internal object's layer / linetype /
         // style is recreated too — not just the top-level selection's.
-        let blocks = Self::capture_blocks(doc, entities);
+        let mut blocks = Self::capture_blocks(doc, entities, &[]);
+        let ext_objects = Self::capture_extension_objects(doc, entities);
+        // The blocks a toolset object shows are named by its definition.
+        let toolset = Carried::capture(
+            doc,
+            entities.iter().chain(blocks.iter().flat_map(|d| d.entities.iter())),
+            ext_objects.iter().flat_map(|e| e.objects.iter().map(|(_, object)| object)),
+        );
+        let shown: Vec<String> = toolset.names(Table::Block).map(str::to_string).collect();
+        if !shown.is_empty() {
+            blocks = Self::capture_blocks(doc, entities, &shown);
+        }
+        for (table, names) in [
+            (Table::Layer, &mut layers),
+            (Table::Linetype, &mut ltypes),
+            (Table::TextStyle, &mut tstyles),
+            (Table::DimStyle, &mut dstyles),
+        ] {
+            names.extend(toolset.names(table).filter(|n| !is_special(n)).map(str::to_string));
+        }
         let block_entities = blocks.iter().flat_map(|d| d.entities.iter());
         for e in entities.iter().chain(block_entities) {
             let c = e.common();
@@ -295,7 +324,6 @@ impl ClipboardDeps {
                 }
             }
         }
-        let ext_objects = Self::capture_extension_objects(doc, entities);
 
         // Baked `*D` blocks for copied dimensions (top-level and inside captured
         // blocks), so a pasted dimension can be given its own transformed block
@@ -444,6 +472,7 @@ impl ClipboardDeps {
                 })
                 .flatten()
                 .collect(),
+            toolset,
         }
     }
 
@@ -503,6 +532,7 @@ impl ClipboardDeps {
                 root,
                 objects,
                 annotation_scales,
+                property_sets: crate::entities::property_sets::attached(doc, src_entity_handle),
             });
         };
         for (entity_index, e) in entities.iter().enumerate() {
@@ -536,7 +566,8 @@ impl ClipboardDeps {
         let mut out = Vec::new();
         // A dimension's DIMASSOC ties it to the source geometry; the copy
         // carries none of it (nor the dictionary entry naming it).
-        let mut dimension_associations: FxHashSet<document::Handle> = FxHashSet::default();
+        // Its property sets travel as values (`ClipExtObjects::property_sets`).
+        let mut left_behind: FxHashSet<document::Handle> = FxHashSet::default();
         while let Some(h) = queue.pop() {
             if h.is_null() || !seen.insert(h) {
                 continue;
@@ -549,9 +580,13 @@ impl ClipboardDeps {
                     object.data,
                     document::objects::AssociativeData::DimensionAssociation(_)
                 ) {
-                    dimension_associations.insert(h);
+                    left_behind.insert(h);
                     continue;
                 }
+            }
+            if crate::entities::property_sets::is_set(obj) {
+                left_behind.insert(h);
+                continue;
             }
             // Enqueue children referenced by this object.
             match obj {
@@ -589,11 +624,11 @@ impl ClipboardDeps {
             }
             out.push((h, obj.clone()));
         }
-        if !dimension_associations.is_empty() {
+        if !left_behind.is_empty() {
             for (_, object) in &mut out {
                 if let ObjectType::Dictionary(d) = object {
                     d.entries
-                        .retain(|(_, child)| !dimension_associations.contains(child));
+                        .retain(|(_, child)| !left_behind.contains(child));
                 }
             }
         }
@@ -601,16 +636,18 @@ impl ClipboardDeps {
     }
 
     /// Snapshot every block definition the `entities` reference through an
-    /// INSERT, walking nested INSERTs transitively. Model/paper space and
-    /// xref blocks are skipped — those aren't portable definitions.
+    /// INSERT, and those of `named`, walking nested INSERTs transitively.
+    /// Model/paper space and xref blocks are skipped — those aren't portable
+    /// definitions.
     fn capture_blocks(
         doc: &document::Document,
         entities: &[document::EntityType],
+        named: &[String],
     ) -> Vec<BlockDef> {
         use document::EntityType;
         use rustc_hash::FxHashSet;
-        let mut seen: FxHashSet<String> = FxHashSet::default();
-        let mut queue: Vec<String> = Vec::new();
+        let mut seen: FxHashSet<String> = named.iter().cloned().collect();
+        let mut queue: Vec<String> = named.to_vec();
         for e in entities {
             if let EntityType::Insert(ins) = e {
                 // A reference showing an evaluated copy needs its dynamic

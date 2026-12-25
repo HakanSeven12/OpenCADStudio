@@ -48,6 +48,8 @@ struct ViewportPickSurface(bool);
 struct ViewportPointerState {
     middle_drag: bool,
     left_drag: bool,
+    /// The left button is down from the click that activated the application.
+    activating: bool,
     position: Option<iced::Point>,
 }
 
@@ -73,6 +75,29 @@ impl ViewportPointerState {
         self.position
             .map(iced::mouse::Cursor::Available)
             .unwrap_or(fallback)
+    }
+
+    /// Whether `event` belongs to the click that brought the application to
+    /// the front, which does nothing in the drawing. The release goes with its
+    /// press: on its own it would still place a hot grip.
+    fn takes_activating_click(
+        &mut self,
+        event: &iced::mouse::Event,
+        bounds: iced::Rectangle,
+        cursor: iced::mouse::Cursor,
+    ) -> bool {
+        use iced::mouse::{Button, Event as Mouse};
+        match event {
+            Mouse::ButtonPressed(Button::Left) => {
+                self.activating =
+                    cursor.is_over(bounds) && crate::input::activation::last_press_activated();
+                self.activating
+            }
+            Mouse::ButtonReleased(Button::Left) => {
+                std::mem::take(&mut self.activating) && cursor.is_over(bounds)
+            }
+            _ => false,
+        }
     }
 }
 
@@ -204,6 +229,9 @@ impl iced::widget::canvas::Program<Message> for ViewportPickSurface {
             return None;
         };
         let cursor = state.event_cursor(event, cursor);
+        if state.takes_activating_click(event, bounds, cursor) {
+            return Some(Action::capture());
+        }
         match event {
             Mouse::ButtonPressed(Button::Left) => cursor.position_in(bounds).map(|position| {
                 state.left_drag = true;
@@ -272,6 +300,9 @@ impl iced::widget::canvas::Program<Message> for PaneDragSurface {
             return None;
         };
         let cursor = state.event_cursor(event, cursor);
+        if state.takes_activating_click(event, bounds, cursor) {
+            return Some(Action::capture());
+        }
         match event {
             Mouse::ButtonPressed(Button::Left) => cursor.position_in(bounds).map(|position| {
                 state.left_drag = true;
@@ -659,7 +690,11 @@ pub(crate) fn window_event_with_context(
                     return None;
                 }
                 keyboard::Key::Named(keyboard::key::Named::Escape) => "ESCAPE",
-                keyboard::Key::Named(keyboard::key::Named::Enter) if status == Status::Ignored => {
+                // Not the repeats of a held key: the Enter that opened a dialog
+                // must not answer it too.
+                keyboard::Key::Named(keyboard::key::Named::Enter)
+                    if status == Status::Ignored && !repeat =>
+                {
                     "ENTER"
                 }
                 // A list's or a grid's arrow keys, with Shift for a list that
@@ -4319,7 +4354,8 @@ bg={bg_ms:.1}ms n={view_count}"
             .map_or(host_height, |b| b.height);
         let suggest_below = band == 0.0 && -off.y > drawing_height / 2.0;
         let command_line = self.command_line.view(
-            (band > 0.0).then_some(1),
+            // Lines the user keeps for good all stay over a docked pallet too.
+            (band > 0.0 && !self.command_line.keeps_lines()).then_some(1),
             allow_autocomplete && !suggest_below,
             inline_allowed,
             dyn_capturing,
@@ -5042,10 +5078,12 @@ bg={bg_ms:.1}ms n={view_count}"
                     crate::ui::modal::ModalOptions::STANDARD,
                 )
             } else {
-                composed.into()
+                iced::widget::stack![composed].into()
             }
         } else {
-            composed.into()
+            // A stack here and below, as `modal` makes one: a dialog that
+            // opens or closes then keeps the state of all that lies under it.
+            iced::widget::stack![composed].into()
         };
 
         // Open tool dialogs float over the drawing without blocking it; a
@@ -5088,7 +5126,7 @@ bg={bg_ms:.1}ms n={view_count}"
                     modal_options,
                 )
             }
-            None => modal_underlay,
+            None => iced::widget::stack![modal_underlay].into(),
         };
         // Shared CAD colour picker. Indexed ACI colours use OpenCADStudio's own
         // dialog; True Color keeps the existing iced_aw gradient picker.
@@ -5125,7 +5163,7 @@ bg={bg_ms:.1}ms n={view_count}"
                 return iced::widget::stack![base, eyedropper].into();
             }
             if in_own_window {
-                base
+                iced::widget::stack![base].into()
             } else {
                 covered = true;
                 crate::ui::modal::modal(
@@ -5138,7 +5176,7 @@ bg={bg_ms:.1}ms n={view_count}"
                 )
             }
         } else {
-            base
+            iced::widget::stack![base].into()
         };
         #[cfg(not(target_arch = "wasm32"))]
         let top = if self.windows.file_drop_hover_window.is_some()
@@ -5146,7 +5184,7 @@ bg={bg_ms:.1}ms n={view_count}"
         {
             iced::widget::stack![top, file_drop_overlay()].into()
         } else {
-            top
+            iced::widget::stack![top].into()
         };
         self.with_window_frame(top, covered)
     }
@@ -5315,13 +5353,16 @@ impl OpenCADStudio {
             Subscription::none()
         };
         // A plugin command waits for one frame that names it (#3650); a
-        // window that draws none must not hold it.
+        // window that draws none must not hold it. After such a window the
+        // first frame it draws again makes the next command wait again.
+        let plugin_frame_drawn = if self.plugins.plugin_frame.is_some() || self.plugins.plugin_frame_stalled {
+            crate::app::tool_windows::main_window_frames().map(|_| Message::Plugin(PluginMsg::FrameDrawn))
+        } else {
+            Subscription::none()
+        };
         let plugin_frame = if self.plugins.plugin_frame.is_some() {
-            Subscription::batch([
-                crate::app::tool_windows::main_window_frames().map(|_| Message::Plugin(PluginMsg::FrameDrawn)),
-                every(crate::app::plugin_frame::FRAME_TIMEOUT)
-                    .map(|_| Message::Plugin(PluginMsg::FrameDrawn)),
-            ])
+            every(crate::app::plugin_frame::FRAME_TIMEOUT)
+                .map(|_| Message::Plugin(PluginMsg::FrameTimeout))
         } else if self.plugin_running() {
             // A command beside the window wakes it whenever its plugin sends
             // something; the interval checks its deadline when it is silent.
@@ -5506,28 +5547,25 @@ impl OpenCADStudio {
         let single_instance = Subscription::run(android_open_worker).map(|v0| Message::FileOpen(FileOpenMsg::OpenExternal(v0)));
         #[cfg(target_arch = "wasm32")]
         let single_instance = Subscription::none();
-        // Bound the rate of plugin work on the main thread. An iced message
-        // redraws the window even if the queue was empty, so idle V4 runners
-        // only send a drain message when their reader or output pump signals.
+        // An iced message redraws the window even if the queue was empty, so
+        // idle V4 runners only send a drain message when their reader or
+        // output pump signals.
         #[cfg(not(target_arch = "wasm32"))]
         let plugin_drain = if crate::plugin::external::with_manager(|mgr| !mgr.ids().is_empty()) {
-            let interval = if self.plugins.plugin_dialog_state.is_some() {
-                std::time::Duration::from_millis(25)
-            } else {
-                std::time::Duration::from_millis(100)
-            };
-            let ticks = every(interval);
             if self.plugins.plugin_restart_pending
                 || crate::plugin::external::with_manager(|mgr| mgr.has_legacy_runners())
             {
                 // Wait for dialogs/commands to finish before a language
                 // restart, and keep checking liveness for legacy runners.
-                ticks.map(|_| Message::Platform(PlatformMsg::DrainPluginRequests))
+                let interval = if self.plugins.plugin_dialog_state.is_some() {
+                    std::time::Duration::from_millis(25)
+                } else {
+                    std::time::Duration::from_millis(100)
+                };
+                every(interval).map(|_| Message::Platform(PlatformMsg::DrainPluginRequests))
             } else {
-                ticks.filter_map(|_| {
-                    ocs_plugin_api::process::take_background_work()
-                        .then_some(Message::Platform(PlatformMsg::DrainPluginRequests))
-                })
+                Subscription::run(crate::app::plugin_work::turns)
+                    .map(|()| Message::Platform(PlatformMsg::DrainPluginRequests))
             }
         } else {
             Subscription::none()
@@ -5601,6 +5639,7 @@ impl OpenCADStudio {
             .map(|v0| Message::Background(BackgroundMsg::PointCloudRead(v0)));
         #[cfg(target_arch = "wasm32")]
         let point_cloud_reads = Subscription::none();
+        crate::input::activation::watch_presses();
         iced::Subscription::batch([
             if self.space_mouse.spacemouse.moving() && self.space_mouse.spacemouse_focused && !self.space_mouse.spacemouse_paused {
                 crate::app::tool_windows::main_window_frames().map(|v0| Message::SpaceMouse(SpaceMouseMsg::Frame(v0)))
@@ -5632,6 +5671,7 @@ impl OpenCADStudio {
             snap_dwell,
             move_coalesce,
             box_preview,
+            plugin_frame_drawn,
             plugin_frame,
             jobs_pulse,
             properties_refresh,
@@ -5812,6 +5852,7 @@ impl OpenCADStudio {
             drawings: self.open_drawings(),
             aliases: &self.command_line.command_aliases,
             is_start: self.tabs[self.active_tab].is_start,
+            state: self.menu_state(),
         }
     }
 }
@@ -7971,6 +8012,63 @@ mod tests {
                 .update(&mut pane, &press, bounds, hidden)
                 .is_none());
         }
+    }
+
+    #[test]
+    fn the_click_that_activates_the_application_does_nothing_in_the_drawing() {
+        use crate::input::activation::record_press;
+        use iced::mouse::{Button, Cursor, Event as Mouse};
+        use iced::widget::canvas::Program;
+        let bounds = iced::Rectangle::new(iced::Point::ORIGIN, iced::Size::new(800.0, 600.0));
+        let over = Cursor::Available(iced::Point::new(150.0, 100.0));
+        let outside = Cursor::Available(iced::Point::new(900.0, 100.0));
+        let press = iced::Event::Mouse(Mouse::ButtonPressed(Button::Left));
+        let release = iced::Event::Mouse(Mouse::ButtonReleased(Button::Left));
+
+        fn check(
+            surface: &impl Program<Message, State = ViewportPointerState>,
+            bounds: iced::Rectangle,
+            steps: &[(&iced::Event, Cursor, bool, bool, bool)],
+        ) {
+            let mut state = ViewportPointerState::default();
+            for (step, (event, cursor, activated, publishes, captures)) in steps.iter().enumerate()
+            {
+                record_press(*activated);
+                let (message, status) = surface
+                    .update(&mut state, event, bounds, *cursor)
+                    .map(|action| {
+                        let (message, _, status) = action.into_inner();
+                        (message, status)
+                    })
+                    .unwrap_or((None, iced::event::Status::Ignored));
+                assert_eq!(message.is_some(), *publishes, "step {step} publishes");
+                assert_eq!(
+                    status == iced::event::Status::Captured,
+                    *captures,
+                    "step {step} captures"
+                );
+            }
+        }
+        let steps = [
+            // The release goes with its press: alone it would still place a
+            // hot grip. Both are captured, so the area around hears neither.
+            (&press, over, true, false, true),
+            (&release, over, true, false, true),
+            // The next click works as usual.
+            (&press, over, false, true, true),
+            (&release, over, false, false, false),
+            // Released past the edge, the click leaves nothing behind.
+            (&press, over, true, false, true),
+            (&release, outside, true, false, false),
+            (&press, over, false, true, true),
+            (&release, outside, false, true, false),
+            // A button beside the drawing still takes the activating click.
+            (&press, outside, true, false, false),
+            (&release, over, true, false, false),
+        ];
+        check(&ViewportPickSurface(false), bounds, &steps);
+        check(&PaneDragSurface(2), bounds, &steps);
+        record_press(false);
     }
 
     #[test]

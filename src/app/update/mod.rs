@@ -1,12 +1,10 @@
 use super::{ArrowKey, Message, OpenCADStudio, TextEntryMode};
 use crate::command::CadCommand;
 use crate::io::plot_style::PlotStyleTableExt as _;
-use crate::scene::VIEWCUBE_DRAW_PX;
 use crate::ui::command_line::CommandHistoryMsg;
 use crate::ui::command_line::CommandLineMsg;
 use crate::ui::font_picker::FontChoice;
 use crate::ui::messages::BackgroundMsg;
-use crate::ui::messages::BlockEditMsg;
 use crate::ui::messages::FileOpenMsg;
 use crate::ui::messages::FramePulseMsg;
 use crate::ui::messages::HistoryMsg;
@@ -24,10 +22,9 @@ use crate::ui::messages::ViewCubeMsg;
 use crate::ui::messages::ViewportMsg;
 use crate::ui::messages::WindowMsg;
 use crate::ui::window::alias_editor::AliasMsg;
-use crate::ui::window::block_definition::BlockDefMsg;
+use crate::ui::window::plugin_dialog::PluginDialogMsg;
 use crate::ui::window::find_replace::FindMsg;
 use crate::ui::window::shortcuts::ShortcutMsg;
-use crate::ui::window::wblock::WblockMsg;
 use crate::ui::PropertiesPanel;
 use iced::time::Instant;
 use iced::Task;
@@ -160,8 +157,6 @@ fn perf_variant_name(msg: &Message) -> String {
     let _ = std::fmt::write(&mut prefix, format_args!("{msg:?}"));
     prefix.0
 }
-
-const VIEWCUBE_HIT_SIZE: f32 = VIEWCUBE_DRAW_PX;
 
 fn format_size(bytes: u64) -> String {
     const KB: f64 = 1024.0;
@@ -778,6 +773,36 @@ impl OpenCADStudio {
         crate::plugin::v4_support::publish_tab_activated(tab_id);
     }
 
+    /// A plugin panel came on screen or left it (closed, behind another pallet,
+    /// on a folded edge, no drawing in front): tell the plugin that owns it, so
+    /// it does no work for a panel nobody sees. Checked at the message
+    /// boundary, so each change is told once, whichever way it was made.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn notify_plugins_panels_on_screen(&mut self) {
+        let on_screen: std::collections::BTreeSet<String> = self
+            .plugins
+            .plugin_panel_ids
+            .iter()
+            .map(|(panel_id, number)| (panel_id, crate::ui::dock::PanelId::Plugin(*number)))
+            .filter(|(_, id)| self.dock_panel_visible(*id) && self.dock_panel_on_screen(*id))
+            .map(|(panel_id, _)| panel_id.clone())
+            .collect();
+        if on_screen == self.plugin_ui.plugin_panels_on_screen {
+            return;
+        }
+        let before = std::mem::replace(&mut self.plugin_ui.plugin_panels_on_screen, on_screen);
+        for panel_id in before.symmetric_difference(&self.plugin_ui.plugin_panels_on_screen) {
+            let owner = self.plugin_panels.get(panel_id).and_then(|panel| panel.owner_plugin_id.as_deref());
+            if let Some(owner) = owner {
+                crate::plugin::v4_support::publish_panel_on_screen(
+                    owner,
+                    panel_id.clone(),
+                    !before.contains(panel_id),
+                );
+            }
+        }
+    }
+
     /// The user picked other objects or another drawing: a plugin panel that
     /// shows them now shows their values, not what was typed for the last ones.
     #[cfg(not(target_arch = "wasm32"))]
@@ -858,6 +883,7 @@ impl OpenCADStudio {
             return;
         }
         self.notify_plugins_tab_activated();
+        self.notify_plugins_panels_on_screen();
         let tab = &self.tabs[self.active_tab];
         let key = (tab.id, tab.scene.epochs.geometry_epoch);
         if self.plugin_ui.last_plugin_document == Some(key) {
@@ -1457,53 +1483,24 @@ impl OpenCADStudio {
                 {
                     return Task::none();
                 }
-                return self.update(Message::CloseModal);
-            }
-            if self.active_modal == Some(super::ModalKind::BlockDefinition)
-                && (matches!(msg, Message::CommandLine(CommandLineMsg::Finalize))
-                    || matches!(&msg, Message::Shortcut(ShortcutMsg::Pressed(key)) if key.rsplit('+').next() == Some("ENTER") || key.rsplit('+').next() == Some("RETURN")))
-            {
-                if let Some(ref state) = self.block_dialogs.block_definition {
-                    if state.confirm_redefine.is_some() {
-                        // Default to "No" so an accidental Enter doesn't nuke a definition.
-                        return self.update(Message::BlockDef(BlockDefMsg::ConfirmRedefine(false)));
-                    } else {
-                        return self.update(Message::BlockDef(BlockDefMsg::Apply));
+                // Likewise a field that reports Enter, such as a search field:
+                // Esc empties it first, and the plugin hears of it.
+                if self.active_modal == Some(super::ModalKind::PluginDialog) {
+                    let state = self.plugins.plugin_dialog_state.as_ref();
+                    if let Some(id) = state.and_then(|state| state.field_to_empty()) {
+                        return self.update(Message::PluginDialog(PluginDialogMsg::TextChange(id, String::new())));
                     }
                 }
+                return self.update(Message::CloseModal);
             }
-            // Enter in the unsaved-block question saves and closes.
-            if self.active_modal == Some(super::ModalKind::BlockEditChanges)
-                && (matches!(msg, Message::CommandLine(CommandLineMsg::Finalize))
-                    || matches!(&msg, Message::Shortcut(ShortcutMsg::Pressed(key)) if key.rsplit('+').next() == Some("ENTER") || key.rsplit('+').next() == Some("RETURN")))
+            // Enter presses the dialog's default button.
+            if matches!(msg, Message::CommandLine(CommandLineMsg::Finalize))
+                || matches!(&msg, Message::Shortcut(ShortcutMsg::Pressed(key)) if matches!(key.rsplit('+').next(), Some("ENTER" | "RETURN")))
             {
-                return self.update(Message::BlockEdit(BlockEditMsg::ChangesSave));
-            }
-            if self.active_modal == Some(super::ModalKind::BlockEditPicker)
-                && (matches!(msg, Message::CommandLine(CommandLineMsg::Finalize))
-                    || matches!(&msg, Message::Shortcut(ShortcutMsg::Pressed(key)) if key.rsplit('+').next() == Some("ENTER") || key.rsplit('+').next() == Some("RETURN")))
-            {
-                return self.apply_bedit_dialog();
-            }
-            if self.active_modal == Some(super::ModalKind::BlockSaveAs)
-                && (matches!(msg, Message::CommandLine(CommandLineMsg::Finalize))
-                    || matches!(&msg, Message::Shortcut(ShortcutMsg::Pressed(key)) if key.rsplit('+').next() == Some("ENTER") || key.rsplit('+').next() == Some("RETURN")))
-            {
-                return self.apply_block_save_as_dialog();
-            }
-            if self.active_modal == Some(super::ModalKind::InsertAttributes)
-                && (matches!(msg, Message::CommandLine(CommandLineMsg::Finalize))
-                    || matches!(&msg, Message::Shortcut(ShortcutMsg::Pressed(key)) if key.rsplit('+').next() == Some("ENTER") || key.rsplit('+').next() == Some("RETURN")))
-            {
-                return self.update(Message::InsertAttrDialog(
-                    crate::ui::window::insert_attr_dialog::InsertAttrMsg::Ok,
-                ));
-            }
-            if self.active_modal == Some(super::ModalKind::WriteBlock)
-                && (matches!(msg, Message::CommandLine(CommandLineMsg::Finalize))
-                    || matches!(&msg, Message::Shortcut(ShortcutMsg::Pressed(key)) if key.rsplit('+').next() == Some("ENTER") || key.rsplit('+').next() == Some("RETURN")))
-            {
-                return self.update(Message::Wblock(WblockMsg::Apply));
+                return match self.dialog_enter_answer(kind) {
+                    Some(answer) => self.update(answer),
+                    None => Task::none(),
+                };
             }
             // The help key opens the page of the dialog that is up.
             if let Message::Shortcut(ShortcutMsg::Pressed(key)) = &msg {
@@ -1571,6 +1568,13 @@ impl OpenCADStudio {
                 return task;
             }
             if let Some(task) = self.panel_lists_arrow(*direction) {
+                return task;
+            }
+        }
+        // After a click in the Quick Profile pallet across an alignment, the
+        // arrows step along it.
+        if let Message::ArrowKeyPressed { direction, .. } = &msg {
+            if let Some(task) = self.quick_profile_arrow(*direction) {
                 return task;
             }
         }
@@ -1804,6 +1808,7 @@ impl OpenCADStudio {
         // The Selection Sets palette builds its rows again when a set, a
         // layer or an object changed.
         self.refresh_named_selections_palette();
+        self.refresh_keynotes_palette();
         let task = Task::batch([task, self.geometry_cleanup_start_job()]);
         #[cfg(not(target_arch = "wasm32"))]
         let task = Task::batch([task, self.take_plugin_embed_picture_tasks()]);
@@ -2414,6 +2419,8 @@ mod typed_numbers_tests;
 #[cfg(test)]
 mod typed_row_reads_tests;
 
+#[cfg(test)]
+mod dialog_enter_tests;
 #[cfg(test)]
 mod dialog_tab_tests;
 #[cfg(test)]

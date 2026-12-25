@@ -337,6 +337,110 @@ fn records_are_kept_in_the_drawing() {
     assert!(read(&mut drawing, all).records.is_empty(), "one step for the whole request");
 }
 
+/// An object's own records (#5783): written with a new object and a changed
+/// one, on their own by its handle, undone with the rest, and kept by a file.
+#[test]
+fn an_object_keeps_records_of_its_own() {
+    let mut drawing = Drawing::new();
+    let app = json!({"name": "my.app", "entries": [{"code": 90, "type": "int32", "value": 10}]});
+    let mark = |text: &str| json!({"name": "my.mark", "entries": [{"code": 1, "type": "text", "value": text}]});
+    let of = |record: Value, owner: &str| {
+        let mut record = record;
+        record["owner"] = json!(owner);
+        record
+    };
+    // Both vertices in one place, as a level mark at zero has them.
+    let line = json!({"kind": "polyline", "vertices": [[5, 5], [5, 5]]});
+    let xdata = json!({"MY.APP": [{"type": "int16", "value": 1}]});
+    let texts = |drawing: &mut Drawing, owner: &str| -> Vec<Value> {
+        let page = drawing.ask(OP_DRAWING_RECORDS, json!({"owner": owner})).expect("a page");
+        let page: RecordPage = serde_json::from_value(page).unwrap();
+        assert!(page.records.iter().all(|record| record.owner.as_deref() == Some(owner)));
+        page.records.iter().map(|record| json!(record.entries[0].value)["value"].clone()).collect()
+    };
+
+    // Two new objects of one request, each with the same two names.
+    let made = drawing.write(&[
+        json!({"create": {"shape": line, "xdata": xdata, "records": [app, mark("a")]}}),
+        json!({"create": {"shape": line, "records": [app, mark("b")]}}),
+        json!({"create": {"shape": line}}),
+    ]);
+    let made: Vec<String> =
+        made.into_iter().map(|made| made.unwrap()["handle"].as_str().unwrap().to_owned()).collect();
+    let [a, b, plain] = [&made[0], &made[1], &made[2]].map(String::as_str);
+    assert_eq!(texts(&mut drawing, a), [json!(10), json!("a")]);
+    assert_eq!(texts(&mut drawing, b), [json!(10), json!("b")]);
+    assert!(texts(&mut drawing, plain).is_empty(), "no dictionary, no records");
+    let root: RecordPage =
+        serde_json::from_value(drawing.ask(OP_DRAWING_RECORDS, json!({})).unwrap()).unwrap();
+    assert!(root.records.iter().all(|record| record.name != "my.mark"), "not the drawing's");
+
+    // Several objects change in one step; what is not named stays.
+    let before = drawing.object(a);
+    let answers = drawing.write(&[
+        json!({"update": {"handle": a, "layer": "0", "records": [mark("a2")]}}),
+        json!({"record": of(mark("b2"), b)}),
+        json!({"append_record": of(mark("more"), b)}),
+        json!({"record": of(mark("c"), plain)}),
+    ]);
+    assert!(answers.iter().all(Result::is_ok), "{answers:?}");
+    assert_eq!(texts(&mut drawing, a), [json!(10), json!("a2")]);
+    assert_eq!(texts(&mut drawing, b), [json!(10), json!("b2")]);
+    assert_eq!(texts(&mut drawing, plain), [json!("c")]);
+    assert_eq!(drawing.object(a), before, "its shape and extended data");
+
+    // A refused item leaves every record as it was.
+    for (bad, code) in [
+        (json!({"record": of(mark("x"), "FFFFF")}), "UnknownHandle"),
+        (json!({"append_record": of(json!({"name": "other", "entries": app["entries"]}), a)}), "UnknownRecord"),
+        (json!({"create": {"shape": line, "records": [of(mark("x"), a)]}}), "InvalidRequest"),
+    ] {
+        let answers = drawing.write(&[json!({"record": of(mark("x"), a)}), bad.clone()]);
+        assert_eq!(answers[1], Err(code.to_owned()), "{bad}");
+    }
+    assert_eq!(drawing.ask(OP_DRAWING_RECORDS, json!({"owner": "FFFFF"})), Err("UnknownHandle".to_owned()));
+    let locked = drawing.write(&[json!({"layer": {"name": "Shut", "locked": true}})]);
+    assert!(locked[0].is_ok(), "{locked:?}");
+    let shut = drawing.write(&[json!({"create": {"shape": line, "layer": "Shut", "records": [app]}})]);
+    assert_eq!(shut, [Err("LockedLayer".to_owned())]);
+    let _ = drawing.app.run_command_line("U");
+    assert_eq!(texts(&mut drawing, a), [json!(10), json!("a2")], "nothing of the refused requests");
+
+    // The file keeps them under the object, in both formats.
+    let i = drawing.app.active_tab;
+    let folder = tempfile::tempdir().unwrap();
+    for name in ["marks.dwg", "marks.dxf"] {
+        let path = folder.path().join(name);
+        crate::io::save(&drawing.app.tabs[i].scene.session.document, &path).unwrap();
+        let read = crate::io::load_file(&path).unwrap();
+        let handle = handle_of(a).unwrap();
+        let entity = read.get_entity(handle).expect("the line keeps its handle");
+        let EntityType::LwPolyline(line) = entity else { panic!("a polyline") };
+        assert_eq!(line.vertices.len(), 2, "{name}");
+        assert!(entity.common().extended_data.get_record("MY.APP").is_some(), "{name}");
+        let root = read.objects.get(&record_root(&read, handle).expect("its dictionary"));
+        let Some(ObjectType::Dictionary(root)) = root else { panic!("a dictionary") };
+        assert_eq!(root.owner, handle, "{name}");
+        let Some(ObjectType::XRecord(mark)) = read.objects.get(&root.get("my.mark").unwrap()) else {
+            panic!("a record")
+        };
+        assert_eq!(mark.entries[0].code, 1, "{name}");
+        assert_eq!(mark.entries[0].value, XRecordValue::String("a2".into()), "{name}");
+    }
+
+    // One undo for the change of three objects, one for making them.
+    let _ = drawing.app.run_command_line("U");
+    assert_eq!(texts(&mut drawing, a), [json!(10), json!("a")]);
+    assert_eq!(texts(&mut drawing, b), [json!(10), json!("b")]);
+    assert!(texts(&mut drawing, plain).is_empty());
+    let again = drawing.write(&[json!({"record": of(mark("d"), plain)})]);
+    assert!(again[0].is_ok(), "{again:?}");
+    assert_eq!(texts(&mut drawing, plain), [json!("d")], "a dictionary taken back is made anew");
+    let gone = drawing.write(&[json!({"erase_record": {"owner": plain, "path": [], "name": "MY.MARK"}})]);
+    assert!(gone[0].is_ok(), "{gone:?}");
+    assert!(texts(&mut drawing, plain).is_empty());
+}
+
 /// Properties and extended data are written with the object; an update leaves
 /// what it does not name, and an empty list takes an application's data away.
 #[test]

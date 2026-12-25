@@ -4,7 +4,9 @@
 use super::{plugin_host::HostSession, Message, OpenCADStudio};
 use crate::ui::window::plugin_dialog::PluginDialogMsg;
 use document::{entities::Point, types::Vector3, EntityType};
-use ocs_plugin_api::dialog::{DialogDef, DialogResponse};
+use ocs_plugin_api::dialog::{
+    DialogActionResponse, DialogControl, DialogDef, DialogEvent, DialogResponse, DialogValue,
+};
 use ocs_plugin_api::host::{CommandStep, HostApi, InteractiveCommand};
 
 enum TestCommand {
@@ -102,5 +104,50 @@ fn closing_the_owner_does_not_redirect_a_late_answer() {
     let _ = app.update(Message::PluginDialog(PluginDialogMsg::Submit));
     assert!(app.tabs[0].active_cmd.is_some());
     assert_eq!(app.tabs[0].scene.session.document.entities().count(), 0);
+    assert!(app.plugins.plugin_dialog_state.is_none());
+}
+
+struct Search(std::sync::mpsc::Sender<(String, Option<DialogValue>)>);
+
+impl InteractiveCommand for Search {
+    fn prompt(&self) -> String {
+        "Search".into()
+    }
+
+    fn on_point(&mut self, _: [f64; 3]) -> CommandStep {
+        CommandStep::NeedPoint
+    }
+
+    fn modal_dialog(&self) -> Option<DialogDef> {
+        let text = |id: &str, default: &str| DialogControl::Text {
+            id: id.into(),
+            label: id.into(),
+            default: default.into(),
+        };
+        let def = DialogDef::new("Place").with_control(text("place", "Delft"));
+        Some(def.with_control(text("scale", "500")).submits("place"))
+    }
+
+    fn on_dialog_action(&mut self, event: DialogEvent) -> DialogActionResponse {
+        let _ = self.0.send((event.action, event.value));
+        DialogActionResponse::None
+    }
+}
+
+/// Escape empties a dialog's search field and tells the plugin; the next one
+/// closes the dialog, whatever its other fields hold.
+#[test]
+fn escape_empties_a_search_field_before_it_closes_the_dialog() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    let (tell, heard) = std::sync::mpsc::channel();
+    HostSession::new(&mut app, 0).start_interactive(Box::new(Search(tell)));
+    let escape = || Message::CommandLine(crate::ui::command_line::CommandLineMsg::Escape);
+    let _ = app.update(escape());
+    let state = app.plugins.plugin_dialog_state.as_ref().expect("the dialog stays");
+    assert_eq!((&*state.text_values["place"], &*state.text_values["scale"]), ("", "500"));
+    let empty = Some(DialogValue::Text(String::new()));
+    assert_eq!(heard.try_iter().collect::<Vec<_>>(), [("change".to_string(), empty)]);
+    let _ = app.update(escape());
     assert!(app.plugins.plugin_dialog_state.is_none());
 }

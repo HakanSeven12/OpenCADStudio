@@ -159,6 +159,12 @@ impl OpenCADStudio {
         // sticks when that tile loses focus and the other tiles keep
         // their own styles.
         self.tabs[i].scene.set_active_model_tile_render_mode(mode);
+        // An edit leaves the view a depth range of a thousand times its
+        // distance. The 2D wireframe never notices; in any other style the
+        // draw order then outweighs heights of many metres.
+        if mode != M::Wireframe2D {
+            self.tabs[i].scene.refresh_projection_bounds();
+        }
         // Keep the legacy `wireframe` bool synced — both wireframe
         // modes set it, everything else clears it.
         let wf = matches!(mode, M::Wireframe2D | M::Wireframe3D);
@@ -197,7 +203,7 @@ impl OpenCADStudio {
             .and_then(|h| self.tabs[i].scene.viewport_screen_rect(h, (vw, vh)))
         {
             Some(rect) => (
-                rect.x + rect.width - VIEWCUBE_PAD - VIEWCUBE_HIT_SIZE,
+                rect.x + rect.width - VIEWCUBE_PAD - VIEWCUBE_REGION_PX,
                 rect.y + VIEWCUBE_PAD,
             ),
             None => {
@@ -205,7 +211,7 @@ impl OpenCADStudio {
                 // top-right corner.
                 let tb = self.tabs[i].scene.active_model_tile_bounds(vw, vh);
                 (
-                    tb.x + tb.width - VIEWCUBE_PAD - VIEWCUBE_HIT_SIZE,
+                    tb.x + tb.width - VIEWCUBE_PAD - VIEWCUBE_REGION_PX,
                     tb.y + VIEWCUBE_PAD,
                 )
             }

@@ -234,6 +234,65 @@ impl<'a> HostSession<'a> {
         }
     }
 
+    /// Whether `result` is one, with its error on the command line: a routine
+    /// only gets a yes or no back.
+    fn told(&mut self, result: Result<(), String>) -> bool {
+        if let Err(error) = &result {
+            self.app.command_line.push_error(error);
+        }
+        result.is_ok()
+    }
+
+    /// `SAVEAS [format] path`, `SAVE [path]` and `QSAVE` on one line, saved at
+    /// once: the routine goes on with the file written (#5815). A last `Y`
+    /// answers whether to replace the file, `N` keeps it. `None` for any
+    /// other command.
+    fn save_from_line(&mut self, line: &str) -> Option<Result<(), String>> {
+        use crate::app::command_driver::{quoted_words, unquote};
+        let mut words: Vec<&str> = quoted_words(line).into_iter().map(unquote).collect();
+        let verb = words.first()?.trim_start_matches(['_', '.']).to_ascii_uppercase();
+        if !matches!(verb.as_str(), "SAVEAS" | "SAVE" | "QSAVE") {
+            return None;
+        }
+        words.remove(0);
+        let mut answer = None;
+        if words.len() > 1 {
+            answer = match words[words.len() - 1].trim_start_matches('_').to_ascii_uppercase().as_str() {
+                "Y" | "YES" => Some(true),
+                "N" | "NO" => Some(false),
+                _ => None,
+            };
+            words.truncate(words.len() - usize::from(answer.is_some()));
+        }
+        let mut version = self.document().version;
+        let mut dxf = None;
+        if verb == "SAVEAS" && words.len() > 1 {
+            let format = words.remove(0);
+            if format.eq_ignore_ascii_case("DXF") {
+                dxf = Some("dxf");
+            } else if !format.eq_ignore_ascii_case("ENTER") {
+                version = match crate::io::parse_target_version(format) {
+                    Ok(version) => version,
+                    Err(error) => return Some(Err(error.to_string())),
+                };
+            }
+        }
+        let named = words.join(" ");
+        let named = named.trim();
+        let mut path = match (named, &self.app.tabs[self.tab].current_path) {
+            ("" | "ENTER", Some(path)) => path.clone(),
+            ("" | "ENTER", None) => return Some(Err(format!("{verb}: no file name"))),
+            (named, _) => std::path::PathBuf::from(named),
+        };
+        if dxf.is_some() || path.extension().is_none() {
+            path.set_extension(dxf.unwrap_or("dwg"));
+        }
+        if answer == Some(false) && path.exists() {
+            return Some(Ok(()));
+        }
+        Some(self.save_drawing_at(path, version))
+    }
+
     /// Run a command string on the active tab's command line (scripted style).
     /// Supports `PAUSE` (and `\`) input queuing, explicit `ENTER` / `RETURN`
     /// tokens, and `\n` trailing newline execution.
@@ -267,11 +326,17 @@ impl<'a> HostSession<'a> {
         let cancelling = trimmed.eq_ignore_ascii_case("ESC")
             || trimmed.eq_ignore_ascii_case("ESCAPE")
             || trimmed.eq_ignore_ascii_case("CANCEL");
-        if !cancelling
-            && (self.script_commands_allowed().is_err()
-                || (!answering && self.script_command_allowed(trimmed).is_err()))
-        {
-            return false;
+        if !cancelling {
+            let mut allowed = self.script_commands_allowed();
+            if allowed.is_ok() && !answering {
+                if let Some(saved) = self.save_from_line(trimmed) {
+                    return self.told(saved);
+                }
+                allowed = self.script_command_allowed(trimmed);
+            }
+            if allowed.is_err() {
+                return self.told(allowed);
+            }
         }
 
         // 1. ESC / CANCEL handling

@@ -663,6 +663,115 @@ pub enum DialogControl {
         #[serde(default)]
         heads_group: bool,
     },
+    /// A web map (API v95), `height` logical pixels tall and as wide as the
+    /// dialog. The host drags it and zooms it with the wheel about the
+    /// cursor by itself; it asks the plugin for the pictures and shows them
+    /// as they arrive, 256 pixels in the usual web map grid (`{z}/{x}/{y}`).
+    /// The host does no networking and knows no map service.
+    /// `credit` stands in the corner of the map for as long as it shows.
+    /// `area` is a quadrangle in ring order drawn on the map, empty for none;
+    /// the user moves its sides and corners.
+    ///
+    /// The plugin hears `"tiles"` with a [`DialogValue::MapTiles`], the
+    /// pictures the view lacks in the order to fetch them, the middle first; a
+    /// later list replaces an earlier one. It hears `"click"` with one point, and `"resize"` while
+    /// a side moves and `"resized"` when it is let go with the four corners,
+    /// each a [`DialogValue::MapPoints`]. A [`DialogValue::Map`] update
+    /// brings pictures, moves the view or replaces the area. It is no form
+    /// value, and shows in a dialog only. Appended at the wire tail (tag
+    /// 33): a plugin that sends it declares v95.
+    Map {
+        id: String,
+        height: f32,
+        view: MapView,
+        #[serde(deserialize_with = "budgeted_map_points")]
+        area: Vec<LonLat>,
+        credit: String,
+    },
+}
+
+/// Degrees east and north (WGS 84).
+pub type LonLat = [f64; 2];
+
+/// What a [`DialogControl::Map`] shows: the point in its middle, and the
+/// zoom of a web map (0 shows the world in one tile, each whole step doubles
+/// it; between steps is allowed).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct MapView {
+    pub center: LonLat,
+    pub zoom: f64,
+}
+
+/// A place in a square grid that halves at every zoom, counted from the north
+/// west: at 0 one tile covers it all. Which grid that is, and how many pixels
+/// a tile has, is said where the id is used.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct MapTileId {
+    pub zoom: u8,
+    pub x: u32,
+    pub y: u32,
+}
+
+/// The picture of one tile, a PNG or JPEG file's bytes. An empty one says that
+/// there is nothing at its place, so that the host does not ask again.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MapTile {
+    pub id: MapTileId,
+    #[cfg_attr(feature = "host", serde(with = "serde_bytes"))]
+    pub picture: Vec<u8>,
+}
+
+/// What changes on a [`DialogControl::Map`].
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct MapUpdate {
+    /// Pictures to add to those it has.
+    #[serde(deserialize_with = "budgeted_map_tiles")]
+    pub tiles: Vec<MapTile>,
+    /// Where to move the view.
+    pub view: Option<MapView>,
+    /// The area to draw instead; empty for none.
+    #[serde(deserialize_with = "budgeted_map_area")]
+    pub area: Option<Vec<LonLat>>,
+}
+
+/// Most tiles one [`DialogValue`] may name or carry.
+pub const MAX_MAP_TILES: usize = 512;
+/// Most points one [`DialogValue::MapPoints`] or map area may carry.
+pub const MAX_MAP_POINTS: usize = 64;
+
+fn at_most<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(
+    deserializer: D,
+    most: usize,
+) -> Result<Vec<T>, D::Error> {
+    let list = Vec::<T>::deserialize(deserializer)?;
+    if list.len() > most {
+        return Err(serde::de::Error::custom(format!("the list carries more than {most} entries")));
+    }
+    Ok(list)
+}
+
+fn budgeted_map_tiles<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<T>, D::Error> {
+    at_most(deserializer, MAX_MAP_TILES)
+}
+
+fn budgeted_map_points<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<LonLat>, D::Error> {
+    at_most(deserializer, MAX_MAP_POINTS)
+}
+
+fn budgeted_map_area<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Vec<LonLat>>, D::Error> {
+    let area = Option::<Vec<LonLat>>::deserialize(deserializer)?;
+    if area.as_ref().is_some_and(|area| area.len() > MAX_MAP_POINTS) {
+        return Err(serde::de::Error::custom(format!(
+            "the area carries more than {MAX_MAP_POINTS} points"
+        )));
+    }
+    Ok(area)
 }
 
 /// The switch in front of a [`DialogControl::ListRow`], and whether it
@@ -1120,6 +1229,7 @@ impl DialogControl {
             | Self::Sketch { id, .. }
             | Self::Popup { id, .. }
             | Self::ListRow { id, .. }
+            | Self::Map { id, .. }
             | Self::Button { id, .. }
             | Self::StyledButton { id, .. } => Some(id.as_str()),
         }
@@ -1260,6 +1370,22 @@ pub struct DialogDef {
     /// row past the list, like a list not named, shows plain.
     #[serde(default, deserialize_with = "deserialize_tail_default")]
     pub list_trees: HashMap<String, Vec<ListTreeRow>>,
+    /// Ids of the one-line text fields that report the Enter key (API v94): a
+    /// [`DialogEvent`] with the action `"submit"` and the text of the field.
+    /// In every other field Enter does nothing. Escape first empties such a
+    /// field, reported as its `"change"`, and then closes the dialog.
+    #[serde(default, deserialize_with = "deserialize_tail_default")]
+    pub submits: Vec<String>,
+    /// Ids of the controls that open hidden (API v96), until a
+    /// [`DialogValue::Visible`]`(true)` update shows them. The dialog's window
+    /// takes its size from what shows.
+    #[serde(default, deserialize_with = "deserialize_tail_default")]
+    pub hidden: Vec<String>,
+    /// The numbers the mouse wheel walks over in a `Text` or `Number`
+    /// control, by control id (API v97): from small to large, written as the
+    /// field is to show them. The wheel turns while the field has the focus.
+    #[serde(default, deserialize_with = "deserialize_tail_default")]
+    pub steps: HashMap<String, Vec<String>>,
 }
 
 impl DialogDef {
@@ -1279,6 +1405,9 @@ impl DialogDef {
             sortable_tables: Vec::new(),
             row_colors: HashMap::new(),
             list_trees: HashMap::new(),
+            submits: Vec::new(),
+            hidden: Vec::new(),
+            steps: HashMap::new(),
         }
     }
 
@@ -1358,6 +1487,30 @@ impl DialogDef {
     /// Shows the rows of the `ListBox` `id` as a tree (API v90).
     pub fn list_tree(mut self, id: impl Into<String>, rows: Vec<ListTreeRow>) -> Self {
         self.list_trees.insert(id.into(), rows);
+        self
+    }
+
+    /// Lets the text field `id` report Enter as `"submit"` (API v94).
+    pub fn submits(mut self, id: impl Into<String>) -> Self {
+        self.submits.push(id.into());
+        self
+    }
+
+    /// Opens the control `id` hidden (API v96).
+    pub fn hidden(mut self, id: impl Into<String>) -> Self {
+        self.hidden.push(id.into());
+        self
+    }
+
+    /// Lets the mouse wheel walk over `steps` in the text field `id` (API
+    /// v97).
+    pub fn wheel_steps<S: Into<String>>(
+        mut self,
+        id: impl Into<String>,
+        steps: impl IntoIterator<Item = S>,
+    ) -> Self {
+        self.steps
+            .insert(id.into(), steps.into_iter().map(Into::into).collect());
         self
     }
 }
@@ -1456,6 +1609,17 @@ pub struct PanelDef {
     /// control keeps its own height.
     #[serde(default, deserialize_with = "deserialize_tail_default")]
     pub fill_heights: HashMap<String, f32>,
+    /// The panel's icon at the edge of the window, in the + menu and on the
+    /// title bar of a floating panel (API v94): SVG art by the rules of the
+    /// ribbon's, drawn in the one colour of the icons beside it. Without one,
+    /// or with a glyph, the panel has the host's plugin panel icon.
+    #[serde(default, deserialize_with = "deserialize_tail_default")]
+    pub icon: Option<OwnedIconKind>,
+    /// The numbers the mouse wheel walks over in a `Text` or `Number`
+    /// control, by control id (API v97): from small to large, written as the
+    /// field is to show them. The wheel turns while the field has the focus.
+    #[serde(default, deserialize_with = "deserialize_tail_default")]
+    pub steps: HashMap<String, Vec<String>>,
 }
 
 impl PanelDef {
@@ -1477,6 +1641,8 @@ impl PanelDef {
             list_trees: HashMap::new(),
             footer: 0,
             fill_heights: HashMap::new(),
+            icon: None,
+            steps: HashMap::new(),
         }
     }
 
@@ -1520,6 +1686,13 @@ impl PanelDef {
 
     pub fn with_command(mut self, command: impl Into<String>) -> Self {
         self.command = Some(command.into());
+        self
+    }
+
+    /// Gives the panel an icon of its own (API v94), as a ribbon tool has
+    /// one: `IconKind::Svg(include_bytes!("panel.svg"))`.
+    pub fn with_icon(mut self, icon: impl Into<OwnedIconKind>) -> Self {
+        self.icon = Some(icon.into());
         self
     }
 
@@ -1574,6 +1747,18 @@ impl PanelDef {
     /// Shows the rows of the `ListBox` `id` as a tree (API v90).
     pub fn with_list_tree(mut self, id: impl Into<String>, rows: Vec<ListTreeRow>) -> Self {
         self.list_trees.insert(id.into(), rows);
+        self
+    }
+
+    /// Lets the mouse wheel walk over `steps` in the text field `id` (API
+    /// v97).
+    pub fn with_wheel_steps<S: Into<String>>(
+        mut self,
+        id: impl Into<String>,
+        steps: impl IntoIterator<Item = S>,
+    ) -> Self {
+        self.steps
+            .insert(id.into(), steps.into_iter().map(Into::into).collect());
         self
     }
 }
@@ -1712,6 +1897,13 @@ pub enum DialogValue {
     /// id with `:tree` after it, so one update carries it together with the
     /// [`DialogValue::ChoiceOptions`] it belongs to. A display update only.
     ListTree(Vec<ListTreeRow>),
+    /// Pictures, a view or an area for a [`DialogControl::Map`] (API v95,
+    /// wire tag 16).
+    Map(MapUpdate),
+    /// The tiles a [`DialogControl::Map`] lacks (API v95, wire tag 17).
+    MapTiles(#[serde(deserialize_with = "budgeted_map_tiles")] Vec<MapTileId>),
+    /// Points of a [`DialogControl::Map`] (API v95, wire tag 18).
+    MapPoints(#[serde(deserialize_with = "budgeted_map_points")] Vec<LonLat>),
 }
 
 // ── Panel values with the direct-edit fields (API v51, stage S08) ───────────
@@ -2665,13 +2857,26 @@ mod tests {
         .unwrap();
         let dialog_bytes = bincode::serialize(&dialog).unwrap();
         let panel_bytes = bincode::serialize(&panel).unwrap();
-        let old_dialog = dialog_bytes.strip_suffix(empty.as_slice()).unwrap();
-        let old_panel = panel_bytes.strip_suffix(empty.as_slice()).unwrap();
+        // The fields that report Enter (API v94), the controls that open hidden
+        // (API v96) and the steps of the wheel (API v97).
+        let v92_dialog = dialog_bytes.strip_suffix(&[0; 8 + 8 + 8]).unwrap();
+        assert_eq!(bincode::deserialize::<DialogDef>(v92_dialog).unwrap(), dialog);
+        let old_dialog = v92_dialog.strip_suffix(empty.as_slice()).unwrap();
+        let no_icon = bincode::serialize(&None::<OwnedIconKind>).unwrap();
+        let v96_panel = panel_bytes.strip_suffix(&[0; 8]).unwrap();
+        assert_eq!(bincode::deserialize::<PanelDef>(v96_panel).unwrap(), panel);
+        let v92_panel = v96_panel.strip_suffix(no_icon.as_slice()).unwrap();
+        assert_eq!(bincode::deserialize::<PanelDef>(v92_panel).unwrap(), panel);
+        // The footer count and the fill heights (API v91).
+        let v90_panel = v92_panel.strip_suffix(&[0; 2 + 8]).unwrap();
+        let old_panel = v90_panel.strip_suffix(empty.as_slice()).unwrap();
         assert_eq!(bincode::deserialize::<DialogDef>(old_dialog).unwrap(), dialog);
         assert_eq!(bincode::deserialize::<PanelDef>(old_panel).unwrap(), panel);
 
-        let dialog = dialog.row_color(&id, rgb);
-        let panel = panel.with_row_color(&id, rgb);
+        let dialog = dialog.row_color(&id, rgb).submits("name").hidden("note").wheel_steps("size", ["1", "2"]);
+        let panel = panel
+            .with_row_color(&id, rgb)
+            .with_icon(crate::ribbon::IconKind::Svg(b"<svg/>"));
         assert_eq!(dialog.row_colors[&id], rgb);
         assert_eq!(panel.row_colors[&id], rgb);
         let bytes = bincode::serialize(&dialog).unwrap();
@@ -2696,8 +2901,9 @@ mod tests {
         let panel = PanelDef::new("browse", "Objects").with_row_color("objects#0", [1, 2, 3]);
         let empty = bincode::serialize(&HashMap::<String, Vec<ListTreeRow>>::new()).unwrap();
         let bytes = bincode::serialize(&panel).unwrap();
-        // The tree map, the footer count and the fill heights (API v91).
-        let old = bytes.strip_suffix([empty.as_slice(), &[0; 2], &[0; 8]].concat().as_slice()).unwrap();
+        // The tree map, the footer count and the fill heights (API v91), the
+        // icon (API v94) and the steps of the wheel (API v97).
+        let old = bytes.strip_suffix([empty.as_slice(), &[0; 2], &[0; 8], &[0], &[0; 8]].concat().as_slice()).unwrap();
         assert_eq!(bincode::deserialize::<PanelDef>(old).unwrap(), panel);
         let panel = panel.with_list_tree("objects", rows.clone());
         let bytes = bincode::serialize(&panel).unwrap();
@@ -2724,8 +2930,9 @@ mod tests {
         };
         let panel = PanelDef::new("browse", "Objects").with_control(list("tree"));
         let bytes = bincode::serialize(&panel).unwrap();
-        // A v90 payload ends before the count and the empty map.
-        let old = &bytes[..bytes.len() - 2 - 8];
+        // A v90 payload ends before the count, the empty map, the icon and the
+        // steps of the wheel.
+        let old = &bytes[..bytes.len() - 2 - 8 - 1 - 8];
         assert_eq!(bincode::deserialize::<PanelDef>(old).unwrap(), panel);
         let panel = panel
             .with_footer(list("fields"))
@@ -2786,6 +2993,51 @@ mod tests {
         let icons = [RowIcon::Add, RowIcon::ZoomTo, RowIcon::Stop, RowIcon::Again];
         for (icon, icon_tag) in icons.into_iter().zip(0..) {
             assert_eq!(tag(&bincode::serialize(&icon).expect("serialize icon")), icon_tag);
+        }
+    }
+
+    /// API v95: a map appends at the control wire tail (tag 33), its values
+    /// at the value tail (16 to 18), and all round-trip over bincode; a list
+    /// of points past the cap is refused.
+    #[cfg(feature = "host")]
+    #[test]
+    fn map_v95_wire_tail_is_pinned() {
+        let tag = |bytes: &[u8]| u32::from_le_bytes(bytes[..4].try_into().expect("variant tag"));
+        let view = MapView { center: [4.69, 51.81], zoom: 15.5 };
+        let corners = vec![[4.68, 51.80], [4.70, 51.80], [4.70, 51.82], [4.68, 51.82]];
+        let map = DialogControl::Map {
+            id: "map".to_owned(),
+            height: 400.0,
+            view,
+            area: corners.clone(),
+            credit: "© someone".to_owned(),
+        };
+        let bytes = bincode::serialize(&map).expect("serialize control");
+        assert_eq!(tag(&bytes), 33);
+        let back: DialogControl = bincode::deserialize(&bytes).expect("deserialize control");
+        assert_eq!(back, map);
+        assert_eq!(back.id(), Some("map"));
+
+        let id = MapTileId { zoom: 15, x: 16810, y: 10855 };
+        let update = MapUpdate {
+            tiles: vec![MapTile { id, picture: vec![137, 80, 78, 71] }],
+            view: Some(view),
+            area: Some(corners.clone()),
+        };
+        for (value, value_tag) in [
+            (DialogValue::Map(update), 16),
+            (DialogValue::MapTiles(vec![id]), 17),
+            (DialogValue::MapPoints(corners), 18),
+        ] {
+            let bytes = bincode::serialize(&value).expect("serialize value");
+            assert_eq!(tag(&bytes), value_tag);
+            assert_eq!(bincode::deserialize::<DialogValue>(&bytes).expect("deserialize value"), value);
+        }
+        let many = vec![[0.0, 0.0]; MAX_MAP_POINTS + 1];
+        let area = MapUpdate { area: Some(many.clone()), ..MapUpdate::default() };
+        for value in [DialogValue::MapPoints(many), DialogValue::Map(area)] {
+            let bytes = bincode::serialize(&value).expect("serialize value");
+            assert!(bincode::deserialize::<DialogValue>(&bytes).is_err());
         }
     }
 

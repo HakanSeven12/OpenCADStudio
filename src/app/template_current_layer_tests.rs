@@ -1,0 +1,65 @@
+//! A drawing started from a template draws on the template's current layer.
+
+use super::*;
+use crate::ui::messages::{DocumentFileMsg, TabMsg};
+use document::entities::EntityCommon;
+use document::EntityType;
+
+/// A template with the layers `0` and `WALLS`, `WALLS` current, in a file of its own.
+fn template(ext: &str, test: &str) -> std::path::PathBuf {
+    let name = format!("ocs_current_layer_{test}_{}.{ext}", std::process::id());
+    let path = std::env::temp_dir().join(name);
+    let mut app = OpenCADStudio::new_for_test();
+    let _ = app.automation_op(r#"{"op":"new"}"#);
+    let _ = app.automation_op(r#"{"op":"run","cmd":"LAYER NEW WALLS"}"#);
+    let i = app.active_tab;
+    app.set_current_layer_name(i, "WALLS").unwrap();
+    let p = path.to_string_lossy().replace('\\', "\\\\");
+    let saved = app.automation_op(&format!(r#"{{"op":"save","path":"{p}"}}"#));
+    assert_eq!(saved["ok"], true, "{}", saved["error"]);
+    path
+}
+
+/// The current layer as the tab, the header and the ribbon have it, then the layer of a new line.
+fn layers(app: &mut OpenCADStudio) -> [String; 4] {
+    let i = app.active_tab;
+    let _ = app.automation_op(r#"{"op":"run","cmd":"LINE 0,0 10,0"}"#);
+    let document = &app.tabs[i].scene.session.document;
+    let line: Option<&EntityCommon> = document.entities().find_map(|e| match e {
+        EntityType::Line(line) => Some(&line.common),
+        _ => None,
+    });
+    [
+        app.tabs[i].active_layer.clone(),
+        document.header.current_layer_name.clone(),
+        app.ribbon.active_layer.clone(),
+        line.expect("a line").layer.clone(),
+    ]
+}
+
+#[test]
+fn new_draws_on_the_current_layer_of_the_template() {
+    for ext in ["dwt", "dwg", "dxf"] {
+        let path = template(ext, "new");
+        let mut app = OpenCADStudio::new_for_test();
+        let chosen = DocumentFileMsg::NewFromTemplate(Some(path.clone()));
+        let _ = app.update(Message::DocumentFile(chosen));
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(layers(&mut app), ["WALLS"; 4], "{ext}");
+        assert_eq!(app.tabs[app.active_tab].layers.current_layer, "WALLS", "{ext}");
+    }
+}
+
+#[test]
+fn qnew_draws_on_the_current_layer_of_the_default_template() {
+    let path = template("dwt", "qnew");
+    let mut app = OpenCADStudio::new_for_test();
+    app.prefs.qnew_template = path.to_string_lossy().into_owned();
+    let _ = app.update(Message::Tab(TabMsg::New));
+    assert_eq!(layers(&mut app), ["WALLS"; 4]);
+    // The next drawing without a template is on layer 0 again.
+    app.prefs.qnew_template.clear();
+    let _ = app.update(Message::Tab(TabMsg::New));
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(layers(&mut app), ["0"; 4]);
+}

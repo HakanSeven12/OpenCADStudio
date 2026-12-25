@@ -886,7 +886,11 @@ fn footer<'a>(help: &'static str, ok: Message) -> Element<'a, Message> {
         button(text("?").size(12)).on_press(msg(ParcelDialogMsg::Help(help))).style(button_style(false)).padding([5, 11]),
         Space::new().width(Fill),
         dialog_button(t!("Cancel"), Message::CloseModal, false),
-        crate::ui::style::form::dialog_button_styled_opt(t!("OK"), Some(ok), button::primary),
+        crate::ui::style::form::dialog_button_styled_opt(
+            t!("OK"),
+            Some(crate::ui::style::form::on_enter(ok)),
+            button::primary
+        ),
     ]
     .spacing(6)
     .align_y(iced::Center)
@@ -1077,7 +1081,13 @@ fn style_footer<'a>(apply: Option<Message>, cancel: Message, ok: Message) -> Ele
     if let Some(apply) = apply {
         r = r.push(dialog_button(t!("Apply"), apply, false));
     }
-    r.push(dialog_button(t!("Cancel"), cancel, false)).push(crate::ui::style::form::dialog_button_styled_opt(t!("OK"), Some(ok), button::primary)).into()
+    r.push(dialog_button(t!("Cancel"), cancel, false))
+        .push(crate::ui::style::form::dialog_button_styled_opt(
+            t!("OK"),
+            Some(crate::ui::style::form::on_enter(ok)),
+            button::primary,
+        ))
+        .into()
 }
 
 /// A plain card with no title.
@@ -1482,7 +1492,13 @@ fn view_style_detail<'a>(state: &'a StyleDetailWindow, sizing: crate::ui::modal:
         button(text("?").size(12)).on_press(msg(ParcelDialogMsg::Help("style"))).style(button_style(false)).padding([5, 11]),
         Space::new().width(Fill),
         dialog_button(t!("Cancel"), msg(ParcelDialogMsg::DetailCancel), false),
-        crate::ui::style::form::dialog_button_styled_opt(t!("OK"), Some(msg(ParcelDialogMsg::DetailClose)), button::primary),
+        crate::ui::style::form::dialog_button_styled_opt(
+            t!("OK"),
+            Some(crate::ui::style::form::on_enter(msg(
+                ParcelDialogMsg::DetailClose
+            ))),
+            button::primary
+        ),
     ]
     .spacing(6)
     .align_y(iced::Center);
@@ -1733,7 +1749,13 @@ fn view_site_props<'a>(state: &'a SitePropsWindow, layers: &'a [String], sizing:
         Space::new().width(Fill),
         dialog_button(t!("Apply"), msg(ParcelDialogMsg::SiteApply), false),
         dialog_button(t!("Cancel"), msg(ParcelDialogMsg::SiteCancel), false),
-        crate::ui::style::form::dialog_button_styled_opt(t!("OK"), Some(msg(ParcelDialogMsg::SiteOk)), button::primary),
+        crate::ui::style::form::dialog_button_styled_opt(
+            t!("OK"),
+            Some(crate::ui::style::form::on_enter(msg(
+                ParcelDialogMsg::SiteOk
+            ))),
+            button::primary
+        ),
     ]
     .spacing(6)
     .align_y(iced::Center);

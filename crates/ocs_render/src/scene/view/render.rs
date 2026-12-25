@@ -333,8 +333,8 @@ pub struct ViewportData {
     /// How much of the entity draw order the viewport keeps: all of it, or
     /// in the 3-D wireframe only enough to settle objects in one plane
     /// ([`crate::scene::pipeline::WIREFRAME_3D_DRAW_ORDER_SHARE`]); then 1
-    /// in the 2-D wireframe, where the order alone decides what is on top,
-    /// 0 elsewhere (see [`crate::scene::pipeline::Pipeline::set_draw_order_share`]).
+    /// in the 2-D wireframe, where the order alone decides what is on top, 2
+    /// in another style seen straight from above, 0 elsewhere (see [`crate::scene::pipeline::Pipeline::set_draw_order_share`]).
     pub(in crate::scene) draw_order_share: [f32; 2],
     /// Whether the active render mode wants 3D mesh fills uploaded. Off
     /// in `Wireframe2D` / `Wireframe3D`; on for every shaded variant. Set
@@ -1434,6 +1434,17 @@ impl Primitive {
                 inner.skip_geometry = true;
                 continue;
             };
+            let overlay = vp
+                .arena_base
+                .as_ref()
+                .map_or((0, &[][..]), |base| (base.overlay_id, base.overlay.as_slice()));
+            inner.note_see_through_wires(
+                queue,
+                [(arena_content, arena_wires.as_slice()), overlay],
+                arena_patch.map(|(base, patch)| (*base, patch.as_ref())),
+                &draw_depths,
+                vp.draw_depth_generation,
+            );
             // Third component is the *selected-set* signature (not
             // selection_generation, which also bumps on hover) so a rollover
             // doesn't re-upload the static hatch / face3d buffers.
@@ -5370,7 +5381,7 @@ impl Scene {
         // read as "not editable" (they stay visible and snappable).
         let adapted = adapt_to_bg(color, bg);
         let final_color = if layer_locked(&self.session.document, e) {
-            crate::scene::cache::block_cache::layer_lock_fade(adapted, bg, self.display_settings.display_options)
+            crate::scene::cache::block_cache::layer_lock_fade(adapted, bg, self.display_options())
         } else {
             adapted
         };
@@ -7570,6 +7581,13 @@ impl Scene {
         } else {
             (Vec::new(), Vec::new())
         };
+        // VPAREAS: the layout viewports' areas, in the Model tab only.
+        let viewport_area_wires =
+            if show_live_overlay && !inst.paper_sheet && self.session.current_layout == "Model" {
+                self.viewport_area_wires()
+            } else {
+                Arc::new(Vec::new())
+            };
         let (interim_wire, command_preview) = self.shown_rubber_band();
         let mut preview_wires = if !show_live_overlay
             || (interim_wire.is_none()
@@ -7584,6 +7602,7 @@ impl Scene {
                 && self.previews.kept_temp_graphics.is_empty()
                 && self.previews.plugin_overlays.is_empty()
                 && indicator_wires.is_empty()
+                && viewport_area_wires.is_empty()
                 && other_scale_wires.is_empty())
         {
             Arc::new(Vec::new())
@@ -7603,6 +7622,7 @@ impl Scene {
                     + self.previews.kept_temp_graphics.len()
                     + self.previews.plugin_overlays.len()
                     + indicator_wires.len()
+                    + viewport_area_wires.len()
                     + other_scale_wires.len(),
             );
             if let Some(iw) = interim_wire {
@@ -7622,6 +7642,7 @@ impl Scene {
             // touch them (the overlay store owns their lifetime).
             v.extend(self.previews.plugin_overlays.iter().cloned());
             v.extend(indicator_wires);
+            v.extend(viewport_area_wires.iter().cloned());
             // A selected annotative object's other scale representations,
             // dimmed and drawn as they are (no halo).
             v.extend(other_scale_wires.iter().cloned());
@@ -7865,7 +7886,12 @@ impl Scene {
         let meshes = if inst.paper_sheet {
             Arc::new(Vec::new())
         } else {
-            self.meshes_for_viewport(inst.handle, &vp_frozen)
+            self.with_arch_bodies(
+                self.meshes_for_viewport(inst.handle, &vp_frozen),
+                &inst.camera,
+                inst.handle,
+                &vp_frozen,
+            )
         };
         let point_clouds = if inst.sheet_over {
             Arc::default()
@@ -7995,6 +8021,10 @@ impl Scene {
             Arc::new(vec![])
         };
         let navigating = !inst.paper_sheet && self.navigating_lod();
+        let from_above = 2.0 * f32::from(u8::from(
+            inst.camera.projection == crate::scene::view::camera::Projection::Orthographic
+                && (inst.camera.rotation * glam::Vec3::NEG_Z).z < -0.999_999,
+        ));
         let point_cloud_light = {
             use crate::scene::model::point_cloud::{setting, setting_value};
             let value = |name| setting(name).map_or(0, |s| setting_value(&self.session.document, s)) as f32;
@@ -8026,8 +8056,22 @@ impl Scene {
             } else {
                 1.0
             };
+            // One place in the draw order for all of the view's clouds, that of
+            // the last one: among themselves their true depth decides.
+            let order = point_clouds
+                .entities
+                .iter()
+                .filter_map(|cloud| draw_depths.get(&cloud.value()))
+                .map(|[order, _]| *order)
+                .fold(0.0, f32::max)
+                + crate::scene::pipeline::mesh_gpu::backdrop_order(
+                    point_clouds
+                        .entities
+                        .iter()
+                        .all(|cloud| self.session.document.get_entity(*cloud).is_some_and(crate::scene::backdrop::is_backdrop)),
+                );
             [
-                lighting, source, fraction, 0.0, first.x, first.y, first.z, 0.0, second.x,
+                lighting, source, fraction, 0.0, first.x, first.y, first.z, order, second.x,
                 second.y, second.z, 0.0,
             ]
         };
@@ -8099,10 +8143,10 @@ impl Scene {
             show_2d_solid_fills: flags.show_2d_solid_fills,
             draw_order_share: match inst.render_mode {
                 document::entities::ViewportRenderMode::Wireframe3D => {
-                    [crate::scene::pipeline::WIREFRAME_3D_DRAW_ORDER_SHARE, 0.0]
+                    [crate::scene::pipeline::WIREFRAME_3D_DRAW_ORDER_SHARE, from_above]
                 }
                 document::entities::ViewportRenderMode::Wireframe2D => [1.0, 1.0],
-                _ => [1.0, 0.0],
+                _ => [1.0, from_above],
             },
             mesh_fill: flags.mesh_fill,
             show_3d_edges: flags.show_3d_edges,

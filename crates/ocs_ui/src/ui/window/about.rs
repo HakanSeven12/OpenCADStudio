@@ -1,7 +1,7 @@
 use crate::ui::message::Message;
 use crate::t;
 use crate::ui::style::common::muted_style;
-use crate::ui::style::form::dialog_button;
+use crate::ui::style::form::dialog_button_styled;
 use iced::widget::{Space, column, container, row, svg, text};
 use iced::{Background, Border, Element, Fill, Length, Shrink, Theme};
 
@@ -242,7 +242,11 @@ pub fn view_window(
     .spacing(6)
     .width(content_width);
 
-    let copy = dialog_button(t!("Copy Info"), Message::About(AboutMsg::CopyInfo), true);
+    let copy = dialog_button_styled(
+        t!("Copy Info"),
+        Message::About(AboutMsg::CopyInfo),
+        iced::widget::button::primary,
+    );
 
     container(
         column![

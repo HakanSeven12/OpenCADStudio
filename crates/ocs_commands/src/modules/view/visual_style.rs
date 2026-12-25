@@ -111,6 +111,14 @@ pub fn keyword_prompt() -> &'static str {
     "Visual style [Wireframe 2D/Wireframe 3D/Hidden Line/Flat Shaded/Gouraud Shaded/Flat Shaded + Edges/Gouraud Shaded + Edges]:"
 }
 
+/// The keyword VSCURRENT takes for a mode.
+pub fn keyword_for(mode: Mode) -> &'static str {
+    VISUAL_STYLES
+        .iter()
+        .find(|style| style.mode == mode)
+        .map_or("WIREFRAME2D", VisualStyle::keyword)
+}
+
 pub fn label_for(mode: Mode) -> &'static str {
     VISUAL_STYLES
         .iter()

@@ -136,7 +136,7 @@ checksum = "366ffbaa4442f4684d91e2cd7c5ea7c4ed8add41959a31447066e279e432b618"
 [[package]]
 name = "acadrust"
 version = "0.6.9"
-source = "git+https://github.com/hakanaktt/acadrust.git?rev=749c86bd1169a4b7f08957584074d3368659fd27#749c86bd1169a4b7f08957584074d3368659fd27"
+source = "git+https://github.com/hakanaktt/acadrust.git?rev=7399aaf4cc02d6343f5a2e654acc4f497fa19625#7399aaf4cc02d6343f5a2e654acc4f497fa19625"
 dependencies = [
  "anyhow",
  "bitflags 2.13.2",
@@ -5313,6 +5313,7 @@ dependencies = [
  "libloading 0.9.1",
  "log",
  "objc2-app-kit 0.2.2",
+ "objc2-foundation 0.2.2",
  "ocs_base",
  "ocs_commands",
  "ocs_geom",
@@ -5389,7 +5390,7 @@ dependencies = [
 [[package]]
 name = "opencaddocument"
 version = "0.1.0"
-source = "git+https://github.com/HakanSeven12/opencaddocument.git?rev=3af1ca48788a72503520d9bf8214b5cbfcf1cba8#3af1ca48788a72503520d9bf8214b5cbfcf1cba8"
+source = "git+https://github.com/HakanSeven12/opencaddocument.git?rev=b1e04cb3c4b591a1e11dde53eb2419356344af2e#b1e04cb3c4b591a1e11dde53eb2419356344af2e"
 dependencies = [
  "acadrust",
  "ifccad",

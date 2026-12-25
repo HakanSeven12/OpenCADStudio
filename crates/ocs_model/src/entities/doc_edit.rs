@@ -80,15 +80,14 @@ pub fn sync_attribute_flag(document: &mut document::Document, name: &str) {
 }
 
 /// Give a freshly-cloned entity brand-new handles for every *inline*
-/// sub-entity that stores one (INSERT attributes and SEQEND, 3D-polyline
-/// vertices, polyface vertices / faces / SEQEND, polygon-mesh vertices).
-/// `document.add_entity` only assigns the top-level handle, and the DWG
-/// writer reuses every non-null stored sub-handle, so without this a copy
+/// sub-entity that stores one (INSERT attributes, polyline and mesh
+/// vertices, polyface faces, and the SEQEND of each).
+/// `document.add_entity` only assigns the top-level handle, and the
+/// writers reuse every non-null stored sub-handle, so without this a copy
 /// writes its source's sub-handles again — duplicate handles that corrupt
-/// the saved DWG (other CAD apps attach the copies to the source's
-/// vertices, or drop them). Vertices that don't store a handle
-/// (LwPolyline / heavy 2D polyline) get one from the writer, so they need
-/// no fix-up here. Shared with the clipboard paste path. (#129)
+/// the saved file (other CAD apps attach the copies to the source's
+/// vertices, or drop them). An LwPolyline's vertices have no handle.
+/// Shared with the clipboard paste path. (#129)
 pub fn reset_clone_subhandles(doc: &mut document::Document, entity: &mut EntityType) {
     match entity {
         EntityType::Table(table) => {
@@ -121,9 +120,21 @@ pub fn reset_clone_subhandles(doc: &mut document::Document, entity: &mut EntityT
                 ins.seqend_handle = Some(doc.allocate_handle());
             }
         }
+        EntityType::Polyline2D(p) => {
+            // One without a handle gets it from the writer.
+            for v in p.vertices.iter_mut().filter(|v| !v.handle.is_null()) {
+                v.handle = doc.allocate_handle();
+            }
+            if p.seqend_handle.is_some() {
+                p.seqend_handle = Some(doc.allocate_handle());
+            }
+        }
         EntityType::Polyline3D(p) => {
             for v in p.vertices.iter_mut() {
                 v.handle = doc.allocate_handle();
+            }
+            if p.seqend_handle.is_some() {
+                p.seqend_handle = Some(doc.allocate_handle());
             }
         }
         EntityType::PolyfaceMesh(m) => {
@@ -140,6 +151,9 @@ pub fn reset_clone_subhandles(doc: &mut document::Document, entity: &mut EntityT
         EntityType::PolygonMesh(m) => {
             for v in m.vertices.iter_mut() {
                 v.common.handle = doc.allocate_handle();
+            }
+            if m.seqend_handle.is_some() {
+                m.seqend_handle = Some(doc.allocate_handle());
             }
         }
         _ => {}

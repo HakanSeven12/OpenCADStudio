@@ -269,6 +269,47 @@ pub fn publish_panel_action(
     });
 }
 
+/// Tell the plugins that declare API v94 that the user pressed Enter in a
+/// panel's text field. An older plugin may take any action on a text field for
+/// an edit, so it hears nothing.
+pub fn publish_panel_submit(
+    panel_id: String,
+    control_id: String,
+    value: Option<ocs_plugin_api::dialog::DialogValue>,
+) {
+    let notification = HostNotification::PanelAction {
+        panel_id,
+        control_id,
+        action: crate::ui::window::plugin_panel::SUBMIT.to_string(),
+        value,
+    };
+    #[cfg(test)]
+    record_test_dispatch(&notification);
+    crate::plugin::external::with_manager(|mgr| {
+        mgr.broadcast_for_api(None, &|api: u32| (api >= 94).then(|| notification.clone()));
+    });
+}
+
+/// Tell `owner`, when it declares API v98, that its panel came on screen or
+/// left it.
+pub fn publish_panel_on_screen(owner: &str, panel_id: String, is_on_screen: bool) {
+    let notification = HostNotification::PanelAction {
+        panel_id,
+        control_id: String::new(),
+        action: if is_on_screen { "shown" } else { "hidden" }.to_string(),
+        value: None,
+    };
+    #[cfg(test)]
+    record_test_dispatch(&notification);
+    crate::plugin::external::with_manager(|mgr| {
+        if let Some((process, api_version, true)) = mgr.grip_endpoint(owner) {
+            if api_version >= 98 {
+                let _ = process.notify_plugin(None, notification);
+            }
+        }
+    });
+}
+
 /// Deliver a panel or dialog control interaction to a specific owning plugin
 /// (when `plugin_id` is `Some`), or broadcast it to all plugins when `None`.
 pub fn publish_panel_action_to_plugin(

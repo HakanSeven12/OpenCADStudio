@@ -50,6 +50,21 @@ impl BuiltinPlugin for OpenCadLispPlugin {
         dispatcher::dispatch_command(host, cmd)
     }
 
+    fn on_notification_with_host(
+        &mut self,
+        host: &mut dyn HostApi,
+        command_id: Option<u64>,
+        notification: HostNotification,
+    ) {
+        // Startup files and reactors read the drawing the notification names, a panel's
+        // button the one in front.
+        let reaches_a_drawing =
+            notification.tab().is_some() || matches!(notification, HostNotification::PanelAction { .. });
+        let sender = reaches_a_drawing.then(|| host.plugin_request_sender()).flatten();
+        let _sender = context::TaskSenderGuard::enter(sender.map(std::sync::Arc::from));
+        self.on_notification(command_id, notification);
+    }
+
     fn on_notification(&mut self, _command_id: Option<u64>, notification: HostNotification) {
         match notification {
             HostNotification::SelectionChanged { handles } => {
@@ -179,7 +194,70 @@ mod tests {
         }
     }
 
+    /// The way to one of several drawings: it notes what it is asked.
+    #[derive(Clone)]
+    struct DrawingSender {
+        name: &'static str,
+        asked: std::sync::Arc<std::sync::Mutex<Vec<(&'static str, &'static str)>>>,
+    }
+
+    impl ocs_plugin_api::host::PluginRequestSender for DrawingSender {
+        fn request(
+            &self,
+            req: ocs_plugin_api::ipc::protocol::PluginRequest,
+        ) -> Result<ocs_plugin_api::ipc::protocol::PluginResponse, ocs_plugin_api::host::PluginRequestError> {
+            use ocs_plugin_api::ipc::protocol::{PluginRequest, PluginResponse};
+            let (what, answer) = match req {
+                PluginRequest::DocumentSnapshot => {
+                    let mut doc = CadDocument::new();
+                    for name in ["WALL", self.name] {
+                        let mut layer = ocs_plugin_api::host::codec::tables::Layer::new(name);
+                        layer.handle = doc.allocate_handle();
+                        let _ = doc.layers.add(layer);
+                    }
+                    ("copy", PluginResponse::Document(Box::new(doc)))
+                }
+                _ => return Err(ocs_plugin_api::host::PluginRequestError("not asked for here".into())),
+            };
+            self.asked.lock().unwrap().push((self.name, what));
+            Ok(answer)
+        }
+    }
+
+    /// A reactor and a startup file read the drawing the notification names, not the one LISP
+    /// last ran in, and a pass over the layers copies that drawing once (#5807).
+    #[test]
+    fn a_notification_runs_lisp_in_the_drawing_it_names() {
+        let _guard = crate::paths::TEST_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let asked = std::sync::Arc::default();
+        let sender = |name| DrawingSender { name, asked: std::sync::Arc::clone(&asked) };
+        let tab_id: u64 = 580_702;
+        context::set_active_tab_id(tab_id);
+        let eval = |code: &str| rust_lisp::eval_lisp_str_headless(code).unwrap().unwrap_or_default();
+        eval("(defun seen-layers (/ d r) (setq d (tblnext \"LAYER\" T)) (while d (setq r (cons (cdr (assoc 2 d)) r) d (tblnext \"LAYER\"))) r)");
+        eval("(defun doc-front (reactor args) (setq *seen* (seen-layers)))");
+        eval("(vlr-docmanager-reactor nil '((:vlr-documentBecameCurrent . doc-front)))");
+
+        // LISP last ran in another drawing.
+        context::set_global_sender(Some(std::sync::Arc::new(sender("OTHER"))));
+        let mut host = MockHost::new();
+        host.drawing = Some(sender("NAMED"));
+        OpenCadLispPlugin.on_notification_with_host(&mut host, None, HostNotification::TabActivated { tab_id });
+        context::set_active_tab_id(tab_id);
+        let seen = eval("*seen*");
+        let copies = asked.lock().unwrap().iter().filter(|(name, _)| *name == "NAMED").count();
+        // Without a notification it still goes where LISP last ran.
+        let now = eval("(seen-layers)");
+        context::set_global_sender(None);
+        rust_lisp::clean_tab_state(tab_id);
+
+        assert!(seen.contains("NAMED") && !seen.contains("OTHER"), "{seen}");
+        assert_eq!(copies, 1, "{:?}", asked.lock().unwrap());
+        assert!(now.contains("OTHER"), "{now}");
+    }
+
     struct MockHost {
+        drawing: Option<DrawingSender>,
         doc: CadDocument,
         pub infos: Vec<String>,
         pub outputs: Vec<String>,
@@ -209,6 +287,7 @@ mod tests {
             let mut sysvars = std::collections::HashMap::new();
             sysvars.insert("CLAYER".to_string(), ocs_plugin_api::host::HostSettingValue::Text("0".to_string()));
             Self {
+                drawing: None,
                 doc: CadDocument::new(),
                 infos: Vec::new(),
                 outputs: Vec::new(),
@@ -362,6 +441,9 @@ mod tests {
             true
         }
         fn plugin_request_sender(&self) -> Option<Box<dyn ocs_plugin_api::host::PluginRequestSender>> {
+            if let Some(drawing) = &self.drawing {
+                return Some(Box::new(drawing.clone()));
+            }
             Some(Box::new(MockSender {
                 commands: std::sync::Arc::clone(&self.shared_commands),
                 errors: std::sync::Arc::clone(&self.shared_errors),

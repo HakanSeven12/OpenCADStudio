@@ -1728,6 +1728,11 @@ impl OpenCADStudio {
                 self.save_config();
                 Task::none()
             }
+            RibbonMsg::AnimatedTipsChanged(on) => {
+                self.ribbon.set_animated_tips(on);
+                self.save_config();
+                Task::none()
+            }
             RibbonMsg::KeyTip(input) => self.on_keytip(input),
             // `Ribbon::edit` applied the rest.
             _ => Task::none(),

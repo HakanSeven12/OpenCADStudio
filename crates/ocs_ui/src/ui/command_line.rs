@@ -1075,9 +1075,18 @@ impl CommandLine {
     /// Hide the notification lines above the command line now instead of
     /// letting them fade: the right-click menu opens against the command
     /// line itself, so it is not left floating over an empty gap when they
-    /// go (#334). Pinned lines stay; new lines show as usual.
+    /// go (#334). Pinned lines stay; new lines show as usual. Lines that
+    /// never fade stay where they are, menu or not.
     pub fn collapse_overlay_lines(&mut self) {
-        self.collapsed_at = Some(Instant::now());
+        if !self.keeps_lines() {
+            self.collapsed_at = Some(Instant::now());
+        }
+    }
+
+    /// Whether the last lines stay above the input for good: CLIPROMPTLINES of
+    /// them with COMMANDLINEFADETIME 0.
+    pub fn keeps_lines(&self) -> bool {
+        self.fade_ms == 0 && self.cliprompt_lines > 0
     }
 
     /// The pointer entered or left the overlay history. Leaving restarts the
@@ -3152,6 +3161,22 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(2));
         cl.push_info("third");
         assert_eq!(cl.overlay_lines_height(), 18.0, "a new line shows");
+    }
+    /// COMMANDLINEFADETIME 0 keeps the last lines for good: the right-click
+    /// menu leaves them, and new ones push the oldest out (#5808).
+    #[test]
+    fn lines_that_never_fade_stay_through_a_menu() {
+        let mut cl = CommandLine::new();
+        cl.set_cliprompt_lines(3);
+        cl.set_commandline_fade_ms(0);
+        assert!(cl.keeps_lines());
+        for line in ["first", "second", "third", "fourth"] {
+            cl.push_info(line);
+        }
+        cl.collapse_overlay_lines();
+        assert_eq!(cl.overlay_lines_height(), 3.0 * 18.0);
+        cl.set_cliprompt_lines(0);
+        assert!(!cl.keeps_lines());
     }
     #[test]
     fn a_warning_is_shown_without_counting_as_a_failed_command() {

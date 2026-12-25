@@ -33,7 +33,7 @@ The ribbon groups the tools in tabs; [Ribbon Reference](Ribbon-Reference) lists 
 
 Some tabs appear only when they apply: **Block Editor** while you edit a block, **Table Cell** while table cells are selected.
 
-**Tooltips.** Hold the pointer over a ribbon or Quick Access button to see its name, a one-line description of what it does and the command it runs.
+**Tooltips.** Hold the pointer over a ribbon or Quick Access button to see its name, a one-line description of what it does and the command it runs. The tooltips of the common solid and modify tools (Sweep, Loft, Slice, Trim, Fillet and others) also play a short preview of the command. **Options › Display › Animated Previews in Command Tooltips** turns the previews off.
 
 **Keyboard access.** Press and release **Alt**: every tab and Quick Access button shows a key tip. Type a tab's letters to open it, then a button's letters to run it. **Esc** goes back one level.
 
@@ -52,6 +52,8 @@ Everything in the program is a command, and every command can be typed. The comm
 - **Remembers** what you typed: Up and Down walk through earlier input. **F2** opens the full command history.
 
 **Ctrl+9** hides or shows the command line.
+
+**Keeping the last lines in view.** The lines above the command line fade after a few seconds. To keep them, set **History fade time** to 0 in Options, with **Prompt lines** at the number you want (or `COMMANDLINEFADETIME` 0 and `CLIPROMPTLINES` 3).
 
 **Spaces in a line.** Space submits like Enter. To keep spaces in the line (for a command with its answers, or a text), start it with `>` or turn on the **>** button beside the command line.
 
@@ -105,6 +107,8 @@ After a click in a palette, **Tab** moves to its next control (a text field, che
 Dialogs never block the drawing: while one is open you can still zoom, select objects and type commands, and several dialogs can be open at once. On the desktop each dialog is a window of its own that you can move anywhere. In the web app dialogs float inside the page.
 
 In a dialog, **Tab** moves to the next control (a text field, check box, option button, switch, button or drop-down list) and **Shift+Tab** to the previous one. **Space** then works the control, as a click does. Tab stays in the dialog that you work in; it does not go to other open dialogs or to the command line.
+
+**Enter** presses the highlighted button, such as OK, Apply or Plot, unless the control that has the focus uses Enter itself. While a dialog shows a question, Enter gives the highlighted answer to that question. Enter does nothing when the highlighted button is greyed out, and in dialogs where you must choose yourself, for example whether to allow a server or to overwrite a file that another program changed. **Esc** closes the dialog.
 
 ## Right-click menus and the Quad
 

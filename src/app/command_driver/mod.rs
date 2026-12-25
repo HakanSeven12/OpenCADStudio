@@ -84,7 +84,7 @@ use iced::Task;
 mod autolisp_tests;
 pub(super) mod clipboard;
 mod constraint;
-mod dim_edit;
+pub(crate) mod dim_edit;
 mod entity_commit;
 #[cfg(test)]
 mod fence_prompt_tests;

@@ -14,9 +14,11 @@ pub use point_table::WireSet;
 pub use view_spec::ViewSpec;
 pub use ocs_session::annotative;
 pub use ocs_session::SUB_PART_EDGE;
+mod arch_bodies;
 pub mod assoc_array;
 pub mod assoc_array_grips;
 pub mod auto_constrain;
+mod backdrop;
 pub mod block_action_bars;
 pub mod block_actions;
 pub mod block_alignment;
@@ -184,9 +186,11 @@ mod project;
 pub mod reference_only;
 mod scene_markers;
 mod selection;
+mod viewport_areas;
 mod viewport_color;
 pub use selection::TableCellSelection;
 pub use selection::SELECT_SIMILAR_DEFAULT;
+pub use viewport_areas::ViewportArea;
 #[cfg(test)]
 mod base_walk_tests;
 #[cfg(test)]
@@ -225,6 +229,8 @@ mod layout_saved_without_sheet_tests;
 mod paper_sheet_depth_tests;
 #[cfg(test)]
 mod hatch_elevation_depth_tests;
+#[cfg(test)]
+mod viewport_areas_tests;
 #[cfg(test)]
 mod viewport_depth_tests;
 pub mod viewport_dimension_pick;
@@ -2815,9 +2821,27 @@ impl Scene {
             // The boxes moved from the vertices to the meshes: extents and
             // picking read them again.
             *self.caches.entity_index_cache.borrow_mut() = None;
-            self.bump_geometry();
+            self.show_arrived(Self::bump_geometry);
         }
         installed
+    }
+
+    /// Redraws with what came in from the background (meshes, the points of a
+    /// cloud): `redraw` raises the geometry epoch, the drawing is the same.
+    pub fn show_arrived(&mut self, redraw: impl FnOnce(&mut Self)) {
+        let drawing = self.drawing_epoch();
+        redraw(self);
+        self.epochs.shown_of = Some((self.epochs.geometry_epoch, drawing));
+    }
+
+    /// The geometry epoch of the last change to the drawing itself, past what
+    /// only came in since ([`Scene::show_arrived`]). A save compares this to
+    /// tell whether it wrote what stands.
+    pub fn drawing_epoch(&self) -> u64 {
+        match self.epochs.shown_of {
+            Some((shown, drawing)) if shown == self.epochs.geometry_epoch => drawing,
+            _ => self.epochs.geometry_epoch,
+        }
     }
 }
 
@@ -3677,6 +3701,7 @@ fn transform_block_mesh_lod_set(
         lods: Default::default(),
         triangle_bvhs: Default::default(),
         effective_layer: set.effective_layer.clone(),
+        backdrop: set.backdrop,
         material: set.material.clone(),
         face_materials: set.face_materials.clone(),
         visual_style: set.visual_style.clone(),
@@ -4312,6 +4337,8 @@ pub struct Tessellation {
     /// Set while a plot reads a viewport's set: its complex linetypes are
     /// walked at the current scale, with no pixel to leave a pattern under.
     complex_lt_plot: std::cell::Cell<bool>,
+    /// Set while a plot's lines and texts are gathered ([`Scene::plotting`]).
+    plotting: std::cell::Cell<bool>,
     /// Annotation, background and viewport signature.
     resident_tess_guard: std::cell::Cell<u64>,
     /// The draw-depth generation both memos were filled under: see
@@ -4413,6 +4440,7 @@ impl Tessellation {
             base_fade_handles: RefCell::new(Default::default()),
             viewport_complex_lt_baked: RefCell::new(HashMap::default()),
             complex_lt_plot: std::cell::Cell::new(false),
+            plotting: std::cell::Cell::new(false),
             resident_tess_guard: std::cell::Cell::new(0),
             memo_depth_generation: std::cell::Cell::new(0),
             resident_tess_guard_parts: std::cell::Cell::new(None),
@@ -4444,6 +4472,9 @@ pub struct Epochs {
     /// preview wires, layer visibility, layout). The GPU pipeline uses this to
     /// skip re-uploading unchanged geometry buffers every frame.
     pub geometry_epoch: u64,
+    /// The geometry epoch [`Scene::show_arrived`] raised, and the epoch of
+    /// the drawing it shows.
+    shown_of: Option<(u64, u64)>,
     /// Geometry epoch represented by the model bounds cached on the live
     /// camera. Projection and orientation changes refresh those bounds through
     /// the same filtered fit path when this falls behind `geometry_epoch`.
@@ -4495,6 +4526,7 @@ impl Epochs {
         Self {
             camera_generation: 0,
             geometry_epoch: GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed),
+            shown_of: None,
             projection_bounds_epoch: std::cell::Cell::new(0),
             block_epoch: GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed),
             render_id: GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed),
@@ -4596,6 +4628,8 @@ pub struct DisplaySettings {
     pub selection_anno_display: i16,
     /// ANNOMONITOR: 1 marks dimensions whose association no longer resolves.
     pub anno_monitor: i16,
+    /// VPAREAS: the Model view outlines the area of each layout viewport.
+    pub viewport_areas: bool,
     /// PICKLOCKED: objects on a locked layer can be selected (they are never
     /// editable). Off takes them out of every selection; they stay visible
     /// and snappable.
@@ -4633,6 +4667,7 @@ impl DisplaySettings {
             annotation_scale: 1.0,
             selection_anno_display: 1,
             anno_monitor: -2,
+            viewport_areas: false,
             pick_locked: true,
             display_options: cache::block_cache::profile_display_options(),
             edge_smooth: crate::entities::mesh::DEFAULT_EDGE_SMOOTH,
@@ -5076,6 +5111,8 @@ pub struct RenderCaches {
     /// Picking mesh source for a non-model active space, keyed by geometry epoch
     /// and interaction block. Model/MSPACE reuse `mesh_cache` directly.
     interaction_mesh_cache: RefCell<Option<(u64, u64, Arc<Vec<MeshLodSet>>)>>,
+    /// The bodies of architectural objects, and the mesh lists with them.
+    arch_bodies: RefCell<arch_bodies::ArchBodies>,
     /// Direct handle → expanded mesh-set indices for the current renderer mesh
     /// source. Block instances may contribute several sets under one Insert
     /// handle. The weak source guard prevents stale pointer reuse.
@@ -5202,6 +5239,10 @@ pub struct RenderCaches {
     /// edit (not only an add) updates them from the change journal.
     layout_type_names_cache: RefCell<Option<selection::LayoutTypeNames>>,
     layout_names_cache: RefCell<Option<(u64, std::sync::Arc<Vec<String>>)>>,
+    /// VPAREAS: the area of each layout viewport, by geometry and layout epoch.
+    viewport_areas_cache: RefCell<Option<viewport_areas::AreasCache>>,
+    /// VPAREAS: the areas as overlay wires, with the same key.
+    viewport_area_wires_cache: RefCell<Option<viewport_areas::AreaWiresCache>>,
     scale_picker_cache: RefCell<
         Option<(
             u64,
@@ -5370,6 +5411,7 @@ impl RenderCaches {
             content_walk_targets: RefCell::new(HashMap::default()),
             mesh_cache: RefCell::new(HashMap::default()),
             interaction_mesh_cache: RefCell::new(None),
+            arch_bodies: RefCell::default(),
             mesh_pick_lookup_cache: RefCell::new(None),
             mesh_pick_boxes_cache: RefCell::new(None),
             frozen_hatch_cache: RefCell::new(HashMap::default()),
@@ -5402,6 +5444,8 @@ impl RenderCaches {
             unindexable_cache: RefCell::new(None),
             layout_type_names_cache: RefCell::new(None),
             layout_names_cache: RefCell::new(None),
+            viewport_areas_cache: RefCell::new(None),
+            viewport_area_wires_cache: RefCell::new(None),
             scale_picker_cache: RefCell::new(None),
             ucs_names_cache: RefCell::new(None),
             dependency_index_cache: RefCell::new(None),
@@ -6076,7 +6120,7 @@ impl Scene {
                     viewport,
                     &depths,
                     &solid_snaps,
-                    self.display_settings.display_options,
+                    self.display_options(),
                 );
                 if self.constraint_shading_active() {
                     built.disable_prototypes();
@@ -6130,7 +6174,7 @@ impl Scene {
                 viewport,
                 &self.draw_depth_map(),
                 &self.block_solid_snaps(),
-                self.display_settings.display_options,
+                self.display_options(),
             );
             built.scale_handle = annotation_scale_handle;
             if started.is_some() {
@@ -6160,7 +6204,7 @@ impl Scene {
             viewport,
             &self.draw_depth_map(),
             &solid_snaps,
-            self.display_settings.display_options,
+            self.display_options(),
         );
         if self.constraint_shading_active() {
             built.disable_prototypes();
@@ -8334,7 +8378,9 @@ impl Scene {
     /// printable-area guide) — camera-independent, epoch-keyed, so paper
     /// pan/zoom never re-tessellates the sheet.
     fn paper_sheet_wires_arc(&self) -> WireSet {
-        {
+        // The cache is the screen's: a plot has colours of its own.
+        let plotting = self.tessellation.plotting.get();
+        if !plotting {
             let cache = self.caches.paper_sheet_cache.borrow();
             if let Some((epoch, gen, arc)) = cache.get(&self.session.current_layout) {
                 if *epoch == self.epochs.geometry_epoch {
@@ -8363,6 +8409,9 @@ impl Scene {
         let arc = WireSet::new(Arc::new(wires), base.points);
         let gen = WIRE_CONTENT_GEN.fetch_add(1, Ordering::Relaxed);
         self.tessellation.last_model_wire_gen.set(gen);
+        if plotting {
+            return arc;
+        }
         let mut cache = self.caches.paper_sheet_cache.borrow_mut();
         cache.retain(|_, (epoch, _, _)| *epoch == self.epochs.geometry_epoch);
         cache.insert(
@@ -8506,6 +8555,7 @@ impl Scene {
         skip: &[Handle],
     ) -> (Vec<WireModel>, Vec<WireModel>) {
         let _constraint_display = self.suppress_constraint_shading();
+        let _plotting = self.plotting();
         let apply_mode = |wires: &mut Vec<WireModel>, mode| {
             let flags = view::render::render_mode_flags(mode);
             for wire in wires.iter_mut().filter(|wire| wire.fill_is_3d) {
@@ -9958,6 +10008,7 @@ impl Scene {
                     placed.opacity *= 0.3;
                 }
                 placed.draw_depth = context.draw_depth(handle, depth_map.as_ref());
+                placed.backdrop = backdrop::is_backdrop_in(entity, &context.insert_path);
                 models.push(collect(placed, context, entity));
             },
         );
@@ -10370,7 +10421,18 @@ impl Scene {
             .is_some_and(|record| frozen.contains(&record.handle))
     }
 
+    /// The meshes the pointer meets in the view it is in.
     fn interaction_meshes_arc(&self) -> Arc<Vec<MeshLodSet>> {
+        let solids = self.interaction_solids_arc();
+        if self.interaction_block_handle() != self.content_render_block_handle() {
+            return solids;
+        }
+        let frozen = self.interaction_viewport_frozen_layers().unwrap_or_default().iter().copied().collect();
+        let viewport = self.session.active_viewport.unwrap_or(Handle::NULL);
+        self.with_arch_bodies(solids, &self.navigation_camera(), viewport, &frozen)
+    }
+
+    fn interaction_solids_arc(&self) -> Arc<Vec<MeshLodSet>> {
         let block = self.interaction_block_handle();
         if self.block_edit.block_edit_block.is_none() && block == self.model_space_block_handle() {
             let Some(frozen) = self.interaction_viewport_frozen_layers() else {
@@ -10528,6 +10590,7 @@ impl Scene {
                     set.clone()
                 };
                 if let Some(entity) = self.session.document.get_entity(handle) {
+                    set.backdrop = backdrop::is_backdrop(entity);
                     let style = crate::scene::view::render::render_style_for_viewport(
                         &self.session.document,
                         entity,
@@ -11163,6 +11226,80 @@ impl Scene {
         arc
     }
 
+    /// Each point cloud the content of `target_block` shows, through blocks,
+    /// with the `frozen` layers and the objects hidden for now left out:
+    /// its handle, its data, the colour Object Color stylization draws it
+    /// in, and the block's transform when it is in one.
+    fn each_point_cloud(
+        &self,
+        target_block: Handle,
+        frozen: &HashSet<Handle>,
+        layer_walk: Option<&HashSet<Handle>>,
+        mut found: impl FnMut(Handle, &document::entities::PointCloudExData, [u8; 3], Option<&document::types::Transform>),
+    ) {
+        let depths = crate::scene::slot_table::DrawDepthMap::default();
+        let visibility_reveal = self.visibility_reveal_handles();
+        let graph = render_graph::RenderSceneGraph::new(
+            &self.session.document,
+            (!frozen.is_empty()).then_some(frozen),
+            None,
+            true,
+            &depths,
+        )
+        .with_visibility_reveal(&visibility_reveal)
+        .with_layer_walk(layer_walk);
+        graph.walk_root(
+            self.render_scene_root(target_block),
+            |entity, context| {
+                context.is_instanced()
+                    || !self.entity_temporarily_hidden(entity.common().handle)
+            },
+            |entity, context| {
+                let EntityType::Extended(extended) = entity else {
+                    return;
+                };
+                let document::entities::ExtendedEntityData::PointCloudEx(data) = &extended.data
+                else {
+                    return;
+                };
+                let transform = context.is_instanced().then_some(&context.transform);
+                // Object Color stylization draws the cloud in its own colour.
+                let common = entity.common();
+                let color = if matches!(common.color, document::types::Color::ByLayer) {
+                    self.session.document
+                        .layers
+                        .get(&common.layer)
+                        .map(|layer| layer.color)
+                        .unwrap_or(common.color)
+                } else {
+                    common.color
+                };
+                let object_color = color.rgb().map_or([255; 3], |_| {
+                    let [r, g, b, _] = crate::display::tess_util::aci_to_rgba(&color);
+                    [r, g, b].map(|c| (c * 255.0).round() as u8)
+                });
+                found(common.handle, data, object_color, transform);
+            },
+        );
+    }
+
+    /// The point clouds model space shows, as they are shown (place, crops,
+    /// hidden scans, colours), for reading every one of their points apart
+    /// from the drawing. A cloud whose file is not found is left out.
+    pub fn point_cloud_views(&self) -> Vec<crate::scene::model::point_cloud::CloudView> {
+        use crate::scene::model::point_cloud;
+        let mut views = Vec::new();
+        if !self.has_point_cloud_definition() {
+            return views;
+        }
+        let model = self.model_space_block_handle();
+        let layer_walk = self.render_space_layer_walk(model, None);
+        self.each_point_cloud(model, &HashSet::default(), layer_walk, |_, data, object_color, transform| {
+            views.extend(point_cloud::CloudView::of(&self.session.document, data, object_color, transform, &point_cloud::hidden(data)));
+        });
+        views
+    }
+
     /// Point clouds of the model content, with a content viewport's frozen
     /// layers removed. The paper sheet shows none. The set is rebuilt per
     /// geometry epoch; unchanged clouds keep their placed points (and GPU
@@ -11204,64 +11341,29 @@ impl Scene {
             }
         }
         let arc = if self.has_point_cloud_definition() {
-            let depths = crate::scene::slot_table::DrawDepthMap::default();
-            let visibility_reveal = self.visibility_reveal_handles();
-            let graph = render_graph::RenderSceneGraph::new(
-                &self.session.document,
-                (!frozen.is_empty()).then_some(frozen),
-                None,
-                true,
-                &depths,
-            )
-            .with_visibility_reveal(&visibility_reveal)
-            .with_layer_walk(layer_walk);
             let mut clouds = Vec::new();
-            graph.walk_root(
-                self.render_scene_root(target_block),
-                |entity, context| {
-                    context.is_instanced()
-                        || !self.entity_temporarily_hidden(entity.common().handle)
-                },
-                |entity, context| {
-                    let EntityType::Extended(extended) = entity else {
-                        return;
-                    };
-                    let document::entities::ExtendedEntityData::PointCloudEx(data) = &extended.data
-                    else {
-                        return;
-                    };
-                    let transform = context.is_instanced().then_some(&context.transform);
-                    // Object Color stylization draws the cloud in its own colour.
-                    let common = entity.common();
-                    let color = if matches!(common.color, document::types::Color::ByLayer) {
-                        self.session.document
-                            .layers
-                            .get(&common.layer)
-                            .map(|layer| layer.color)
-                            .unwrap_or(common.color)
-                    } else {
-                        common.color
-                    };
-                    let object_color = color.rgb().map_or([255; 3], |_| {
-                        let [r, g, b, _] = crate::display::tess_util::aci_to_rgba(&color);
-                        [r, g, b].map(|c| (c * 255.0).round() as u8)
-                    });
-                    clouds.extend(point_cloud::placed(
-                        &self.session.document,
-                        data,
-                        object_color,
-                        transform,
-                        &point_cloud::hidden(data),
-                        focus.as_ref(),
-                    ));
-                },
-            );
+            let mut entities = Vec::new();
+            self.each_point_cloud(target_block, frozen, layer_walk, |handle, data, object_color, transform| {
+                let placed = point_cloud::placed(
+                    &self.session.document,
+                    data,
+                    object_color,
+                    transform,
+                    &point_cloud::hidden(data),
+                    focus.as_ref(),
+                );
+                if let Some(cloud) = placed {
+                    clouds.push(cloud);
+                    entities.push(handle);
+                }
+            });
             if clouds.is_empty() {
                 empty()
             } else {
                 Arc::new(point_cloud::PointCloudSet {
                     point_size: point_cloud::point_size(&self.session.document),
                     clouds,
+                    entities,
                 })
             }
         } else {
@@ -11273,6 +11375,7 @@ impl Scene {
             Some((epoch, _, old))
                 if epoch == self.epochs.geometry_epoch
                     && old.point_size == arc.point_size
+                    && old.entities == arc.entities
                     && old.clouds.iter().map(|c| c.key).eq(arc.clouds.iter().map(|c| c.key)) =>
             {
                 old
@@ -11737,6 +11840,7 @@ impl Scene {
                     }
                 }
                 transformed.instance_handle = Some(context.root_handle);
+                transformed.backdrop = backdrop::is_backdrop_in(entity, &context.insert_path);
                 transformed.effective_layer = Some(std::sync::Arc::from(
                     context.effective_layer(&entity.common().layer),
                 ));
@@ -15655,7 +15759,7 @@ impl Scene {
         // The reference-only designation set drives the wire stamp; captured
         // as a shared ref like `doc`/`sel` so the rayon workers can read it.
         let marks = self.session.visibility.marks();
-        let fades = self.display_settings.display_options;
+        let fades = self.display_options();
         let bg = self.current_bg();
         let anno = self.effective_anno(anno_scale_override);
         // Content shown inside a paper-space viewport carries a scale override
@@ -17840,7 +17944,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             None,
             viewport_lt.as_ref(),
             self.session.visibility.marks(),
-            self.display_settings.display_options,
+            self.display_options(),
         );
         // Same solid-corner snaps as the resident paths, so one-off consumers
         // (overlay changed-wires, edit previews) agree with hit-test/snap.
@@ -17873,7 +17977,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         let active_viewport = self.session.active_viewport;
         let marks = self.session.visibility.marks();
         let viewport_lt = paper.then_some(1.0).map(viewport_walk::ViewportLt::plain);
-        let display_options = self.display_settings.display_options;
+        let display_options = self.display_options();
         let mut tessellated: Vec<Vec<WireModel>> = entities
             .par_iter()
             .map(|e| {

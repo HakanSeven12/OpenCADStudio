@@ -501,13 +501,13 @@ pub fn import_view<'a>(
         }
         content = content.push(scrollable(rows).height(sizing.height)).push(
             row![
-                button(text(t!("Import"))).on_press_maybe(
+                button(text(t!("Import"))).on_press_maybe(crate::ui::style::form::on_enter_maybe(
                     draft
                         .selected
                         .iter()
                         .any(|(_, on)| *on)
                         .then_some(Message::StyleImport(StyleImportMsg::Apply))
-                ),
+                )),
                 button(text(t!("Cancel"))).on_press(Message::StyleImport(StyleImportMsg::Cancel)),
             ]
             .spacing(8),
@@ -634,7 +634,11 @@ pub fn tb_button(
 ) -> Element<'static, Message> {
     let pad = if accent { [4, 14] } else { [4, 10] };
     button(text(label.into()).size(11))
-        .on_press(msg)
+        .on_press(if accent {
+            crate::ui::style::form::on_enter(msg)
+        } else {
+            msg
+        })
         .style(btn_s(accent))
         .padding(pad)
         .into()
@@ -648,7 +652,11 @@ pub fn tb_button_maybe(
 ) -> Element<'static, Message> {
     let pad = if accent { [4, 14] } else { [4, 10] };
     button(text(label.into()).size(11))
-        .on_press_maybe(msg)
+        .on_press_maybe(if accent {
+            crate::ui::style::form::on_enter_maybe(msg)
+        } else {
+            msg
+        })
         .style(btn_s(accent))
         .padding(pad)
         .into()

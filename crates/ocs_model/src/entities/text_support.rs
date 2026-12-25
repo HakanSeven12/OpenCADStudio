@@ -725,7 +725,7 @@ pub fn adapt_mtext_paragraphs(s: &str, entity_height: f32, style_width: f32) -> 
         }
         let (align, indent_first, indent_left, indent_right, tab_stops) = (
             carried_align,
-            // No further out than the edge of the column (measured).
+            // No further out than the edge of the column (measured, #5812).
             (carried_left + carried_first).max(0.0),
             carried_left,
             carried_right,

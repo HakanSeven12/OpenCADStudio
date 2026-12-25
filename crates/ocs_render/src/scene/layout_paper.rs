@@ -47,6 +47,29 @@ impl Scene {
             .collect()
     }
 
+    /// The names of the layouts that hold anything besides the viewport of
+    /// their own sheet.
+    pub fn layouts_with_content(&self) -> std::collections::HashSet<String> {
+        let document = &self.session.document;
+        let sheets = self.sheet_viewport_handles();
+        let filled: std::collections::HashSet<Handle> = document
+            .entities()
+            .filter(|entity| {
+                !matches!(entity, EntityType::Block(_) | EntityType::BlockEnd(_))
+                    && !sheets.contains(&entity.common().handle)
+            })
+            .map(|entity| entity.common().owner_handle)
+            .collect();
+        document
+            .objects
+            .values()
+            .filter_map(|object| match object {
+                ObjectType::Layout(layout) if filled.contains(&layout.block_record) => Some(layout.name.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// The handles an edit command may act on: layout sheet viewports are
     /// not user-editable. Model space has no sheet viewport.
     pub fn without_sheet_viewports(&self, handles: &[Handle]) -> Vec<Handle> {

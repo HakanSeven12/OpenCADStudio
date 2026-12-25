@@ -288,7 +288,9 @@ pub fn view<'a>(
             ),
             t::primary_button(
                 primary_action_label(busy, ticked, open.len()),
-                (!busy).then(|| msg(UnsavedDialogMsg::Apply))
+                crate::ui::style::form::on_enter_maybe(
+                    (!busy).then(|| msg(UnsavedDialogMsg::Apply))
+                )
             ),
         ]
         .spacing(10)

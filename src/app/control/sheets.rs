@@ -1120,6 +1120,9 @@ impl OpenCADStudio {
             scene.rebuild_derived_caches();
         }
         crate::app::style_ops::ensure_standard_styles(&mut self.tabs[i].scene.session.document);
+        // New objects go on the template's current layer, as in an opened drawing.
+        let header = &self.tabs[i].scene.session.document.header;
+        self.tabs[i].active_layer = header.current_layer_name.clone();
         self.tabs[i].adopt_saved_ucs_on_open();
         // The template's saved view and its grid/snap state, as an opened
         // drawing gets them (#2198).

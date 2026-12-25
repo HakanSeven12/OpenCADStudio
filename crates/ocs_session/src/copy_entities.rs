@@ -476,6 +476,16 @@ impl Session {
                         }
                     }
                 }
+                // A property set: its values stay, `property_sets::adopt_copies`
+                // gives it its object once the copy lists it.
+                document::objects::ObjectType::Arch(record) => {
+                    record.handle = new_h;
+                    record.owner = rewrite(record.owner);
+                    record.xdictionary_handle = record.xdictionary_handle.map(rewrite);
+                    for r in &mut record.reactors {
+                        *r = rewrite(*r);
+                    }
+                }
                 _ => {}
             }
             clones.push((new_h, obj));
@@ -919,6 +929,7 @@ impl Session {
         // A tree cloned in one pass can hold refs to sibling copied entities;
         // only once every copy exists can those resolve.
         remap_copied_xdict_cross_refs(&mut self.document, &handle_map, &created_objects);
+        crate::entities::property_sets::adopt_copies(&mut self.document, handle_map.values().copied());
         CopiedRecords { copies, handle_map }
     }
 }

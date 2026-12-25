@@ -433,6 +433,8 @@ pub enum Message {
     SurfaceExplorer(crate::ui::window::surface_explorer::SurfaceExplorerMsg),
     /// The Selection Sets palette (NAMEDSELOPEN).
     NamedSelections(crate::ui::window::named_selections::NamedSelectionsMsg),
+    /// The Keynotes palette (KEYNOTE).
+    Keynotes(crate::ui::window::keynotes::KeynotesMsg),
     /// The Visibility States palette of a BricsCAD parametric block.
     BricscadVisibility(crate::ui::window::bricscad_visibility::VisMsg),
     /// The Files palette.

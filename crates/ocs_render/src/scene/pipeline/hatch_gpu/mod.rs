@@ -405,6 +405,17 @@ impl HatchGpu {
         }
     }
 
+    pub fn draws_anything(&self) -> bool {
+        match &self.backend {
+            HatchBackend::Storage { resident, preview, .. } => {
+                !resident.is_empty() || !preview.is_empty()
+            }
+            HatchBackend::Texture { resident, preview, .. } => {
+                !resident.is_empty() || !preview.is_empty()
+            }
+        }
+    }
+
     pub fn draw<'pass>(
         &'pass self,
         pass: &mut wgpu::RenderPass<'pass>,

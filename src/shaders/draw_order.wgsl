@@ -12,12 +12,37 @@
 // enough to settle objects in one plane, such as a line drawn on a hatch.
 @group(0) @binding(8) var<uniform> draw_order_share: vec4<f32>;
 
+// Seen straight from above in any style but the 2-D wireframe
+// (`draw_order_share.y` is 2), an object marked as the ground the drawing is
+// made on (`scene::backdrop`) goes to the far end of the depth range, in its
+// true depth among its like. So it hides no line, text or solid of the drawing,
+// whatever its height. Its order comes with `BACKDROP` added.
+const BACKDROP: f32 = 4.0;
+
+fn backdrop(order: f32) -> bool {
+    return order > 3.0;
+}
+
+fn beneath_the_drawing(clip: vec4<f32>) -> vec4<f32> {
+    if draw_order_share.y < 1.5 || clip.z < 0.0 || clip.z > clip.w {
+        return clip;
+    }
+    return vec4<f32>(clip.xy, clip.w - (clip.w - clip.z) / 16.0, clip.w);
+}
+
 fn apply_draw_order(clip: vec4<f32>, order: f32) -> vec4<f32> {
     // An instance hidden in place carries a depth no entity ever has: send it
     // outside the clip volume so it draws nothing until it is written back.
     if order > 1.0e30 {
         return vec4<f32>(2.0, 2.0, 2.0, 1.0);
     }
+    if backdrop(order) {
+        return beneath_the_drawing(in_draw_order(clip, order - BACKDROP));
+    }
+    return in_draw_order(clip, order);
+}
+
+fn in_draw_order(clip: vec4<f32>, order: f32) -> vec4<f32> {
     // The page of a layout (order below -1, see `Scene::paper_sheet_fill`) is
     // the canvas: inside the depth range it goes to the far end, behind
     // whatever the sheet holds at any Z. Paper space is seen straight down,
@@ -28,13 +53,13 @@ fn apply_draw_order(clip: vec4<f32>, order: f32) -> vec4<f32> {
         return vec4<f32>(clip.xy, clip.w * (1.0 - 1.0e-6), clip.w);
     }
     let kept = order * draw_order_share.x;
-    // The 2-D wireframe (`draw_order_share.y`) sets the depth by the order
+    // The 2-D wireframe (`draw_order_share.y` is 1) sets the depth by the order
     // alone: what is drawn later lies over what is drawn before it, whatever
     // their heights. Only inside the clip volume, so what the view clips
     // stays clipped. Orders run from 0 to 2 (`Scene::draw_depth_map`), and a
     // drawing read from a file spreads a block's members over all of it: the
     // whole range maps into the depth, or everything past 1 would tie.
-    if draw_order_share.y > 0.5 && clip.z >= 0.0 && clip.z <= clip.w {
+    if abs(draw_order_share.y - 1.0) < 0.5 && clip.z >= 0.0 && clip.z <= clip.w {
         return vec4<f32>(clip.xy, clip.w * (0.5 - 0.225 * clamp(kept, -2.0, 2.0)), clip.w);
     }
     let room = 0.5 * max(0.0, min(clip.z, clip.w - clip.z));
@@ -53,6 +78,32 @@ fn apply_draw_order(clip: vec4<f32>, order: f32) -> vec4<f32> {
 // `textureLoad` from a depth texture.
 @group(0) @binding(7) var mesh_depth: texture_2d<f32>;
 override hidden_by_meshes: bool = true;
+
+// See-through lines blend over what lies under them, so they are drawn after
+// it (`Pipeline::render`). They write depth like any line: drawn earlier, they
+// would keep out whatever is under them and drawn after them, and cut holes in
+// it. 0 draws every line, 1
+// leaves the see-through ones to that later pass while the view has any
+// (`draw_order_share.z`), 2 draws only those.
+override line_pass: i32 = 0;
+
+fn left_to_other_pass(alpha: f32, transparency_enable: f32) -> bool {
+    let see_through = alpha < 0.999 && transparency_enable > 0.5;
+    if line_pass == 2 {
+        return !see_through;
+    }
+    return line_pass == 1 && see_through && draw_order_share.z > 0.5;
+}
+
+// Text is smooth at its edges, so it too is drawn after what lies under it and
+// before what lies over it. 0 draws every text, 1 the texts below the highest
+// see-through line or fill (`draw_order_share.w`), 2 the others.
+override text_pass: i32 = 0;
+
+fn text_in_other_pass(order: f32) -> bool {
+    let below = order < draw_order_share.w;
+    return (text_pass == 1 && !below) || (text_pass == 2 && below);
+}
 
 fn behind_meshes(frag: vec4<f32>, raw: vec2<f32>) -> bool {
     if !hidden_by_meshes || raw.y <= 0.0 {

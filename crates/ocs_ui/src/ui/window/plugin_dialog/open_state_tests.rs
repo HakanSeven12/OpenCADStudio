@@ -56,6 +56,56 @@ fn a_dialog_opens_the_named_controls_disabled() {
     );
 }
 
+/// Enter in a field named in `submits` reaches the plugin; in its neighbour
+/// it is left to the dialog.
+#[test]
+fn enter_in_a_named_field_of_a_dialog_reaches_the_plugin() {
+    let def = DialogDef::new("Place")
+        .with_control(text("place", "Search", "Delft"))
+        .with_control(text("scale", "Scale", "500"))
+        .submits("place");
+    let mut state = PluginDialogState::new(def);
+    let enter = |shown: &str| {
+        let settings = iced::Settings::default();
+        let mut ui = Simulator::with_size(settings, (700.0, 400.0), state.view());
+        ui.click(shown).expect("the field");
+        let _ = ui.tap_key(iced::keyboard::key::Named::Enter);
+        ui.into_messages()
+            .filter_map(|m| match m {
+                Message::PluginDialog(PluginDialogMsg::FieldSubmit(id)) => Some(id),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(enter("Delft"), ["place"]);
+    assert!(enter("500").is_empty());
+    let told = state.edit(PluginDialogMsg::FieldSubmit("place".to_string()));
+    let text = DialogValue::Text("Delft".to_string());
+    assert!(matches!(told, Ok(Some((id, "submit", Some(value)))) if id == "place" && value == text));
+}
+
+/// A control named in `hidden` does not show until a `Visible(true)` update.
+#[test]
+fn a_dialog_opens_the_named_controls_hidden() {
+    let shows = |state: &PluginDialogState| {
+        let settings = iced::Settings::default();
+        let mut ui = Simulator::with_size(settings, (700.0, 400.0), state.view());
+        assert!(ui.find("12.4").is_ok(), "the other field shows");
+        ui.find("DN 25").is_ok()
+    };
+    let def = DialogDef::new("Pipe")
+        .with_control(text("dn", "Sized DN", "DN 25"))
+        .with_control(text("length", "Real length", "12.4"))
+        .hidden("dn");
+    let mut state = PluginDialogState::new(def);
+    assert!(!shows(&state));
+    state.update_values(HashMap::from([(
+        "dn".to_string(),
+        DialogValue::Visible(true),
+    )]));
+    assert!(shows(&state));
+}
+
 /// An empty field shows its hint; the hint is not its value.
 #[test]
 fn an_empty_dialog_field_shows_its_hint() {

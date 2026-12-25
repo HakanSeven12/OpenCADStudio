@@ -785,15 +785,26 @@ impl OpenCADStudio {
         let spaces = space_blocks(scene);
         let active = active_space_block(scene, &spaces);
         let doc = &scene.session.document;
-        let mut tops: Vec<(usize, Handle)> = Vec::new();
+        // An object without an owner shows in the space that lists it, so a
+        // search finds it there too.
+        let listed: rustc_hash::FxHashMap<Handle, usize> = doc
+            .block_records
+            .iter()
+            .filter_map(|record| Some((spaces.iter().position(|(h, _)| *h == record.handle)?, record)))
+            .flat_map(|(n, record)| record.entity_handles.iter().map(move |handle| (*handle, n)))
+            .collect();
+        let mut tops: Vec<(usize, &EntityType)> = Vec::new();
         for entity in doc.entities() {
-            let owner = entity.common().owner_handle;
-            if let Some(n) = spaces.iter().position(|(h, _)| *h == owner) {
-                tops.push((n, entity.common().handle));
-            }
+            let common = entity.common();
+            let space = if common.owner_handle.is_null() {
+                listed.get(&common.handle).copied()
+            } else {
+                spaces.iter().position(|(h, _)| *h == common.owner_handle)
+            };
+            tops.extend(space.map(|n| (n, entity)));
         }
-        tops.sort_by_key(|(n, h)| (*n, h.value()));
-        let tops: Vec<(usize, Handle)> = match state.scope {
+        tops.sort_by_key(|(n, entity)| (*n, entity.common().handle.value()));
+        let tops: Vec<(usize, &EntityType)> = match state.scope {
             FindScope::Drawing => tops,
             FindScope::Space => tops
                 .into_iter()
@@ -802,7 +813,7 @@ impl OpenCADStudio {
             FindScope::Selection => state
                 .selection
                 .iter()
-                .filter_map(|h| tops.iter().find(|(_, t)| t == h).copied())
+                .filter_map(|h| tops.iter().find(|(_, t)| t.common().handle == *h).copied())
                 .collect(),
         };
         let mut walk = Walk {
@@ -812,10 +823,8 @@ impl OpenCADStudio {
             pattern,
             out: Vec::new(),
         };
-        for (n, handle) in tops {
-            if let Some(entity) = doc.get_entity(handle) {
-                walk.entity(handle, entity, &spaces[n].1, None, 0);
-            }
+        for (n, entity) in tops {
+            walk.entity(entity.common().handle, entity, &spaces[n].1, None, 0);
         }
         walk.out
     }
@@ -1410,4 +1419,30 @@ fn one_line(value: &str) -> String {
         text.push('…');
     }
     text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use document::entities::{AttributeEntity, Insert};
+    use document::types::Vector3;
+
+    /// #5789: a block reference that names no owner shows in the drawing, as
+    /// the space lists it, but a search left it out.
+    #[test]
+    fn a_search_finds_the_attributes_of_a_block_without_an_owner() {
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        let mut insert = Insert::new("DOOR", Vector3::ZERO);
+        insert.attributes.push(AttributeEntity::new("TAG".to_string(), "D-101".to_string()));
+        let handle = app.tabs[i].scene.add_entity(EntityType::Insert(insert.into()));
+        app.dialogs.find_replace.search = "d-101".into();
+        assert_eq!(app.collect_find_matches(i).len(), 1);
+        let doc = &mut app.tabs[i].scene.session.document;
+        doc.get_entity_mut(handle).unwrap().common_mut().owner_handle = Handle::NULL;
+        let found = app.collect_find_matches(i);
+        assert_eq!(found.len(), 1);
+        assert_eq!((found[0].key.target, found[0].location.as_str()), (handle, "Model"));
+    }
 }

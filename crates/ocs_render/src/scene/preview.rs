@@ -1253,23 +1253,50 @@ impl Scene {
     fn indicator_text(
         indicator: &crate::entities::table::TableIndicator,
     ) -> Vec<crate::scene::pipeline::text_gpu::TextVertex> {
-        use crate::entities::text_support::{layout_mtext, MTextRenderOpts, MTextVAnchor};
+        let labels = indicator.labels.iter().map(|(text, center)| {
+            (
+                text.as_str(),
+                [center.x as f64, center.y as f64, center.z as f64],
+            )
+        });
+        Self::overlay_text(
+            labels,
+            indicator.text_height,
+            indicator.rotation,
+            &indicator.style,
+            (0.5, crate::entities::text_support::MTextVAnchor::Middle),
+            INDICATOR_TEXT,
+        )
+    }
+
+    /// Screen-only text for an overlay: each label at its point, at
+    /// `height` in drawing units, placed by `anchor` (horizontal fraction,
+    /// vertical anchor), in `color`.
+    pub(super) fn overlay_text<'a>(
+        labels: impl IntoIterator<Item = (&'a str, [f64; 3])>,
+        height: f32,
+        rotation: f32,
+        style: &crate::entities::text_support::ResolvedTextStyle,
+        anchor: (f32, crate::entities::text_support::MTextVAnchor),
+        color: [f32; 4],
+    ) -> Vec<crate::scene::pipeline::text_gpu::TextVertex> {
+        use crate::entities::text_support::{layout_mtext, MTextRenderOpts};
         let mut verts = Vec::new();
         let Ok(mut atlas) = crate::scene::text::sdf_atlas::text_atlas().lock() else {
             return verts;
         };
-        for (text, center) in &indicator.labels {
+        for (text, at) in labels {
             let layout = layout_mtext(&MTextRenderOpts {
                 layer_color: None,
                 columns: Default::default(),
                 value: text,
-                insertion: [center.x as f64, center.y as f64, center.z as f64],
-                height: indicator.text_height,
+                insertion: at,
+                height,
                 rect_w: 0.0,
-                rotation: indicator.rotation,
-                style: &indicator.style,
-                attach_h_anchor: 0.5,
-                v_anchor: MTextVAnchor::Middle,
+                rotation,
+                style,
+                attach_h_anchor: anchor.0,
+                v_anchor: anchor.1,
                 line_spacing_factor: 1.0,
                 exact_line_spacing: false,
                 rectangle_height: 0.0,
@@ -1293,9 +1320,9 @@ impl Scene {
                 crate::scene::pipeline::text_gpu::push_glyph_vertices(
                     &mut verts,
                     &quads,
-                    [stroke.origin[0], stroke.origin[1], center.z as f64],
+                    [stroke.origin[0], stroke.origin[1], at[2]],
                     1.0,
-                    INDICATOR_TEXT,
+                    color,
                     0.0,
                 );
             }

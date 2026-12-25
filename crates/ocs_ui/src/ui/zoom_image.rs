@@ -25,8 +25,6 @@ const MIN_SCALE: f32 = 0.5;
 const MAX_PIXEL_ZOOM: f32 = 4.0;
 /// Zoom factor of one wheel notch.
 const WHEEL_STEP: f32 = 1.2;
-/// Pixels of a smooth (touchpad) scroll that count as one wheel notch.
-const PIXELS_PER_NOTCH: f32 = 40.0;
 
 /// How the picture sits in its box: `scale` times the fitted size, its
 /// centre `offset` from the box's centre.
@@ -116,14 +114,6 @@ pub fn max_scale(pixels: Size, fitted: Size) -> f32 {
     (pixels.width / fitted.width * MAX_PIXEL_ZOOM).max(1.0)
 }
 
-/// Wheel notches in a scroll, up (zoom in) positive.
-fn notches(delta: mouse::ScrollDelta) -> f32 {
-    match delta {
-        mouse::ScrollDelta::Lines { y, .. } => y,
-        mouse::ScrollDelta::Pixels { y, .. } => y / PIXELS_PER_NOTCH,
-    }
-}
-
 /// A [`ZoomImage`] showing `handle`, filling its box.
 pub fn zoom_image(handle: Handle, fit_epoch: u64) -> ZoomImage {
     ZoomImage { handle, fit_epoch }
@@ -207,7 +197,7 @@ impl<Message> Widget<Message, iced::Theme, Renderer> for ZoomImage {
                 let Some(at) = cursor.position_over(bounds) else {
                     return;
                 };
-                let factor = WHEEL_STEP.powf(notches(*delta));
+                let factor = WHEEL_STEP.powf(crate::ui::kit::notches(*delta));
                 state
                     .view
                     .zoom_at(bounds, fitted, at, factor, max_scale(pixels, fitted));
@@ -402,11 +392,5 @@ mod tests {
         // A picture smaller than its box may still be zoomed to the fit.
         assert_eq!(max_scale(Size::new(10.0, 5.0), FITTED), 1.0);
         assert_eq!(max_scale(Size::new(10.0, 5.0), Size::ZERO), 1.0);
-    }
-
-    #[test]
-    fn smooth_scrolling_counts_in_notches() {
-        assert_eq!(notches(mouse::ScrollDelta::Lines { x: 0.0, y: -2.0 }), -2.0);
-        assert_eq!(notches(mouse::ScrollDelta::Pixels { x: 0.0, y: 80.0 }), 2.0);
     }
 }

@@ -287,7 +287,9 @@ pub fn view<'a>(
         ),
         dialog_button_styled_opt(
             crate::tr!("pdf-password", "open"),
-            (!state.input.is_empty()).then(|| msg(PdfPasswordMsg::Ok)),
+            crate::ui::style::form::on_enter_maybe(
+                (!state.input.is_empty()).then(|| msg(PdfPasswordMsg::Ok))
+            ),
             button::primary
         ),
     ]

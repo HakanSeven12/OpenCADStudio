@@ -72,11 +72,19 @@ mod dash_group;
 mod dgn_import;
 mod geometry_cleanup;
 mod quick_profile;
+mod quick_profile_bodies;
+mod quick_profile_steps;
 mod surface_explorer;
 #[cfg(test)]
 mod surface_explorer_tests;
 #[cfg(test)]
 mod quick_profile_tests;
+#[cfg(test)]
+mod quick_profile_clouds_tests;
+#[cfg(test)]
+mod quick_profile_bodies_tests;
+#[cfg(test)]
+mod quick_profile_steps_tests;
 #[cfg(test)]
 mod geometry_cleanup_tests;
 mod ifc_plan;
@@ -93,6 +101,10 @@ mod massprop_units_tests;
 mod named_selection_reveal_tests;
 #[cfg(test)]
 mod named_selection_unhide_tests;
+mod dim_text_side;
+mod keynotes;
+#[cfg(test)]
+mod keynotes_tests;
 mod named_selections;
 mod named_selections_palette;
 #[cfg(test)]
@@ -157,6 +169,9 @@ pub(in crate::app) fn units_mm(insertion_units: i16) -> f64 {
 pub(crate) mod alignment_import;
 mod import_points;
 pub(in crate::app) mod string_name;
+mod property_sets;
+#[cfg(test)]
+mod property_sets_tests;
 mod process_linework;
 pub(super) mod point_tools;
 mod point_table;
@@ -208,6 +223,9 @@ mod user_commands;
 pub(in crate::app) use user_commands::UserRun;
 mod view;
 mod view_presets;
+mod viewport_areas;
+#[cfg(test)]
+mod viewport_areas_tests;
 mod xclip;
 mod xref_attach;
 

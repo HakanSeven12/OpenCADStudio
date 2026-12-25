@@ -549,8 +549,42 @@
 /// reports `"click"`, `"toggle"`, `"change"` and `"button"`. A v91 host cannot
 /// decode it, so a plugin that sends it declares v92.
 ///
+/// v93 lets the drawing operations reach the records of an object (#5783):
+/// `owner` in a record, a record query and `erase_record` names the object
+/// whose own dictionary holds the record, and `records` in a new or changed
+/// object writes some together with it. Nothing is appended to the wire; an
+/// older host refuses the fields as unknown, and a plugin that needs them
+/// declares v93.
+///
+/// v94 reports Enter in a one-line text field of a panel as the action
+/// `"submit"` of `HostNotification::PanelAction`, with the field's text. The
+/// frame is unchanged; only a plugin that declares v94 receives the action.
+/// It also adds `icon` at the end of `PanelDef`: the panel's own icon, given
+/// like a ribbon tool's. An older host ignores it.
+///
+/// It also adds `submits` at the end of `DialogDef`: the text fields of a
+/// dialog that report Enter as the `DialogEvent` action `"submit"`. An older
+/// host ignores it.
+///
+/// v95 appends `DialogControl::Map` (wire tag 33) and the values
+/// `DialogValue::Map`, `MapTiles` and `MapPoints` (tags 16 to 18): a web map
+/// in a dialog that the host drags and zooms, with an area on it; the plugin
+/// brings the tiles. A v94 host cannot decode it, so a plugin that sends it
+/// declares v95.
+///
+/// v96 adds `hidden` at the end of `DialogDef`: the controls that open hidden.
+/// An older host ignores it and shows them.
+///
+/// v97 adds `steps` at the end of `DialogDef` and `PanelDef`: the numbers the
+/// mouse wheel walks over in a text field. An older host ignores it.
+///
+/// v98 tells the owner of a panel when it comes on screen and when it leaves
+/// it: `HostNotification::PanelAction` with an empty `control_id` and the
+/// action `"shown"` or `"hidden"`. The frame is unchanged; only a plugin that
+/// declares v98 receives them.
+///
 /// [`ListTreeRow`]: crate::dialog::ListTreeRow
-pub const API_VERSION: u32 = 92;
+pub const API_VERSION: u32 = 98;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

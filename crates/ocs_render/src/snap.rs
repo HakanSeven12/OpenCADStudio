@@ -2221,7 +2221,7 @@ impl Snapper {
     /// Midpoint. Indexed sources answer through their feature lists; otherwise
     /// the wires from `fallback` are walked. Shared by the full snap and the
     /// live discrete preview.
-    fn for_each_discrete_feature<'a, W, I>(
+    pub(crate) fn for_each_discrete_feature<'a, W, I>(
         &self,
         wires: &'a W,
         fallback: impl Fn() -> I,
@@ -2284,9 +2284,12 @@ impl Snapper {
             }
         }
 
-        // Closed tessellated curves (circles, full ellipses) have no ends.
+        // Closed tessellated curves (circles, full ellipses) have no ends, and
+        // neither has a wire of several strokes, such as the dashes of a
+        // linetype with text: its first and last point belong to two of them.
         let open_ends = |wire: &WireModel| {
             !wire.is_node_marker()
+                && !wire.points.iter().any(|p| p[0].is_nan())
                 && !wire
                     .snap_pts
                     .iter()

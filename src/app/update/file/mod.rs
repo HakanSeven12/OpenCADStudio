@@ -2,7 +2,7 @@
 
 #![allow(unused_imports)]
 use super::util::*;
-use super::{format_size, VIEWCUBE_HIT_SIZE};
+use super::format_size;
 use crate::app::helpers::{parse_coord, ucs_rotate_vec, ucs_to_wcs, ucs_z_axis, CoordKind};
 use crate::app::{Message, OpenCADStudio, POLY_START_DELAY_MS};
 use crate::io::plot_style::PlotStyleTableExt as _;
@@ -317,7 +317,7 @@ impl OpenCADStudio {
                             if let Some(ref label) = saved_label {
                                 tab.current_path = Some(std::path::PathBuf::from(label));
                             }
-                            if tab.scene.epochs.geometry_epoch == p.geometry_epoch
+                            if tab.scene.drawing_epoch() == p.geometry_epoch
                                 && tab.edit_revision == p.edit_revision
                                 && tab.scene.epochs.camera_generation == p.camera_generation
                             {

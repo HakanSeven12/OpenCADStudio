@@ -85,6 +85,7 @@ pub mod profile;
 mod prop_kind_tests;
 pub mod properties;
 pub mod property_link;
+pub mod property_sets;
 pub mod prompt_values;
 pub mod proxy_graphics;
 pub mod raster_image;

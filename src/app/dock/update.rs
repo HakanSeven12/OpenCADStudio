@@ -763,6 +763,7 @@ impl OpenCADStudio {
                         }
                         self.palettes.named_selections.show = true;
                     }
+                    PanelId::Keynotes => self.palettes.keynotes.show = true,
                     PanelId::BricscadVisibility => self.set_bricscad_visibility_panel(true),
                     PanelId::SheetSetManager => self.show_sheet_set_manager(true),
                     PanelId::Files => self.set_files_palette(true),
@@ -882,6 +883,10 @@ impl OpenCADStudio {
                 self.palettes.named_selections.show = false;
                 self.palettes.named_selections.close_boxes();
                 self.apply_named_selection_reveal();
+            }
+            PanelId::Keynotes => {
+                self.palettes.keynotes.show = false;
+                self.palettes.keynotes.edit = None;
             }
             PanelId::BricscadVisibility => self.palettes.bricscad_visibility.show = false,
             PanelId::SheetSetManager => {
@@ -1034,7 +1039,7 @@ impl OpenCADStudio {
     /// open (Block Editor, a walk, a section, the grading editors' picked
     /// grading or feature line, Volume Tools' group with its surfaces), or
     /// start a process.
-    pub(crate) const DOCK_REOPENED: [crate::ui::dock::PanelId; 13] = {
+    pub(crate) const DOCK_REOPENED: [crate::ui::dock::PanelId; 14] = {
         use crate::ui::dock::PanelId;
         [
             PanelId::Browser,
@@ -1044,6 +1049,7 @@ impl OpenCADStudio {
             PanelId::Count,
             PanelId::GeometryCleanup,
             PanelId::NamedSelections,
+            PanelId::Keynotes,
             PanelId::SheetSetManager,
             PanelId::QuickCalc,
             PanelId::CreatePoints,
@@ -1086,6 +1092,7 @@ impl OpenCADStudio {
                 PanelId::Count => self.set_count_palette(true),
                 PanelId::GeometryCleanup => self.palettes.geometry_cleanup.show = true,
                 PanelId::NamedSelections => self.palettes.named_selections.show = true,
+                PanelId::Keynotes => self.palettes.keynotes.show = true,
                 PanelId::SheetSetManager => self.show_sheet_set_manager(true),
                 PanelId::QuickCalc => self.palettes.quick_calc.show = true,
                 PanelId::CreatePoints => self.palettes.points_menu.open = true,
@@ -1127,6 +1134,7 @@ impl OpenCADStudio {
             PanelId::QuickProfile => self.palettes.quick_profile.show,
             PanelId::SurfaceExplorer => self.palettes.surface_explorer.show,
             PanelId::NamedSelections => self.palettes.named_selections.show,
+            PanelId::Keynotes => self.palettes.keynotes.show,
             PanelId::BricscadVisibility => self.palettes.bricscad_visibility.show,
             PanelId::SheetSetManager => self.sheet_sets.sheet_set.show,
             PanelId::Files => self.palettes.files_palette.show,

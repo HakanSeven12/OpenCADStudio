@@ -105,6 +105,7 @@ impl Scene {
             if plot {
                 let frozen: HashSet<Handle> = vp.frozen_layers.iter().copied().collect();
                 let meshes = self.meshes_for_viewport(vp_handle, &frozen);
+                let meshes = self.with_arch_bodies(meshes, &cam_frame, vp_handle, &frozen);
                 let view = (cam_frame.rotation * glam::Vec3::Z).as_dvec3().to_array();
                 let mesh_wires = self.mesh_plot_wires(&meshes, view, Some(vp_handle), shade);
                 model_wires.to_mut().extend(mesh_wires);

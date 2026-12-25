@@ -761,6 +761,14 @@ fn projected_fields(mut entity: Value, fields: Option<&Vec<Value>>) -> Value {
     entity
 }
 
+/// An entity a query matched. Its record is built for the page only.
+struct Matched<'a> {
+    entity: &'a document::EntityType,
+    /// Built already when a `where` filter had to read it.
+    record: Option<Value>,
+    nearest: Option<ocs_geom::geom2d::Closest>,
+}
+
 /// What a save to one target would lose: unsupported passthrough records and
 /// MTEXT data the DWG/DXF writer cannot store there. Either needs `allow_lossy`.
 pub(super) struct SaveLosses {
@@ -1294,7 +1302,26 @@ impl OpenCADStudio {
                             None,
                         );
                         self.report_refused_servers(i);
-                        self.entity_summary()
+                        // What the reader could not read: a drawing that opened
+                        // damaged must not pass for a whole one (#5814).
+                        let damage: Vec<String> = self.tabs[i]
+                            .scene
+                            .session
+                            .document
+                            .notifications
+                            .iter()
+                            .filter(|n| n.notification_type == document::notification::NotificationType::Error)
+                            .map(|n| n.message.clone())
+                            .collect();
+                        for message in &damage {
+                            self.command_line.push_error(message);
+                        }
+                        let mut summary = self.entity_summary();
+                        if !damage.is_empty() {
+                            summary["recovered"] = json!(true);
+                            summary["read_errors"] = json!(damage);
+                        }
+                        summary
                     }
                     Err(e) => err(format!("open: {e}")),
                 }
@@ -2705,6 +2732,26 @@ impl OpenCADStudio {
             .iter()
             .map(|record| (record.handle, record.name.clone()))
             .collect();
+        let to_json = |e: &document::EntityType| {
+            let mut record = entity_json(
+                &tab.scene.session.document,
+                e,
+                detail,
+                crate::plugin::entity_labels::custom_entity_class_label(
+                    &self.plugin_ui.disabled_plugins,
+                    e,
+                ),
+            );
+            if let Some(obj) = record.as_object_mut() {
+                obj.insert(
+                    "space".into(),
+                    space_names
+                        .get(&e.common().owner_handle)
+                        .map_or(Value::Null, |name| json!(name.clone())),
+                );
+            }
+            record
+        };
         let mut matched = Vec::new();
         for e in tab.scene.session.document.entities() {
             if let Some((_, block_handle)) = &layout_target {
@@ -2735,27 +2782,7 @@ impl OpenCADStudio {
             {
                 continue;
             }
-            let to_json = || {
-                let mut record = entity_json(
-                    &tab.scene.session.document,
-                    e,
-                    detail,
-                    crate::plugin::entity_labels::custom_entity_class_label(
-                        &self.plugin_ui.disabled_plugins,
-                        e,
-                    ),
-                );
-                if let Some(obj) = record.as_object_mut() {
-                    obj.insert(
-                        "space".into(),
-                        space_names
-                            .get(&e.common().owner_handle)
-                            .map_or(Value::Null, |name| json!(name.clone())),
-                    );
-                }
-                record
-            };
-            let entity = req["where"].as_array().map(|_| to_json());
+            let entity = req["where"].as_array().map(|_| to_json(e));
             if let Some(filters) = req["where"].as_array() {
                 // Resolve against the record at the requested detail first,
                 // then raw properties for legacy paths such as /common/layer.
@@ -2830,21 +2857,33 @@ impl OpenCADStudio {
             if near.is_some() && nearest.is_none() {
                 continue;
             }
-            let mut entity = entity.unwrap_or_else(to_json);
-            entity.as_object_mut().expect("entity JSON object").insert(
-                "space".into(),
-                space_names
-                    .get(&e.common().owner_handle)
-                    .map_or(Value::Null, |name| json!(name.clone())),
-            );
+            matched.push(Matched {
+                entity: e,
+                record: entity,
+                nearest,
+            });
+        }
+        if near.is_some() {
+            matched.sort_by(|left, right| match (&left.nearest, &right.nearest) {
+                (Some(left), Some(right)) => left.distance.total_cmp(&right.distance),
+                (left, right) => left.is_some().cmp(&right.is_some()),
+            });
+        }
+        let finished = |matched: Matched<'_>| {
+            let Matched {
+                entity: e,
+                record,
+                nearest,
+            } = matched;
+            let mut entity = record.unwrap_or_else(|| to_json(e));
+            let object = entity.as_object_mut().expect("entity JSON object");
             if detail != "summary" {
-                entity.as_object_mut().expect("entity JSON object").insert(
+                object.insert(
                     "constraints".into(),
                     constraint_records_json(&tab.scene, e.common().handle),
                 );
             }
             if let Some(nearest) = nearest {
-                let object = entity.as_object_mut().expect("entity JSON object");
                 object.insert("distance".into(), json!(nearest.distance));
                 object.insert(
                     "closest_point".into(),
@@ -2852,30 +2891,34 @@ impl OpenCADStudio {
                 );
                 object.insert("parameter".into(), json!(nearest.t));
             }
-            matched.push((nearest.map(|nearest| nearest.distance), entity));
-        }
-        if near.is_some() {
-            matched.sort_by(|left, right| match (left.0, right.0) {
-                (Some(left), Some(right)) => left.total_cmp(&right),
-                (left, right) => left.is_some().cmp(&right.is_some()),
-            });
-        }
+            entity
+        };
+        // Every match counts, but only the page is built.
         let count = matched.len();
+        let after_page = matched.split_off(offset.saturating_add(limit).min(count));
+        let page = matched.split_off(offset.min(matched.len()));
+        let page: Vec<Value> = page.into_iter().map(finished).collect();
         let fields = req["fields"].as_array();
         // A field the matched entities do not carry used to be dropped without a
         // word: the record came back as its handle alone, which reads as "this
         // entity has no such value" rather than "the parameter was not applied".
         if let Some(requested) = fields {
-            let carried: std::collections::HashSet<&str> = matched
-                .iter()
-                .filter_map(|(_, entity)| entity.as_object())
-                .flat_map(|object| object.keys().map(String::as_str))
-                .collect();
-            let unknown: Vec<&str> = requested
+            let mut unknown: Vec<&str> = requested
                 .iter()
                 .filter_map(Value::as_str)
-                .filter(|name| *name != "handle" && !carried.contains(name))
+                .filter(|name| *name != "handle")
                 .collect();
+            for entity in &page {
+                unknown.retain(|name| entity.get(name).is_none());
+            }
+            // A match outside the page can still carry a field.
+            for other in matched.into_iter().chain(after_page) {
+                if unknown.is_empty() {
+                    break;
+                }
+                let entity = finished(other);
+                unknown.retain(|name| entity.get(name).is_none());
+            }
             if !unknown.is_empty() {
                 return err(format!(
                     "query: no matched entity has the field(s): {}",
@@ -2883,11 +2926,9 @@ impl OpenCADStudio {
                 ));
             }
         }
-        let entities: Vec<Value> = matched
+        let entities: Vec<Value> = page
             .into_iter()
-            .skip(offset)
-            .take(limit)
-            .map(|(_, entity)| projected_fields(entity, fields))
+            .map(|entity| projected_fields(entity, fields))
             .collect();
         json!({
             "ok": true,
@@ -5191,6 +5232,50 @@ DEAD
         assert_eq!(r["ok"], true, "{r}");
         assert!(r["entities"][0].get("layer").is_some(), "{r}");
         assert!(r["entities"][0].get("bounds").is_none(), "{r}");
+    }
+
+    #[test]
+    fn query_pages_add_up_to_the_whole_answer() {
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        for command in ["LINE 0,0 10,0", "CIRCLE 5,5 2", "LINE 0,9 10,9", "LINE 0,3 10,3"] {
+            let _ = app.automation_op(&json!({"op": "run", "cmd": command}).to_string());
+        }
+        for query in [
+            json!({}),
+            json!({"near": [5, 4]}),
+            json!({"type": "Line"}),
+            json!({"where": [{"path": "/type", "op": "eq", "value": "Line"}]}),
+            json!({"fields": ["type", "space"]}),
+        ] {
+            let mut ask = |offset: usize, limit: usize| {
+                let mut request = query.clone();
+                request["op"] = json!("query");
+                request["offset"] = json!(offset);
+                request["limit"] = json!(limit);
+                app.automation_op(&request.to_string())
+            };
+            let whole = ask(0, 100);
+            let all = whole["entities"].as_array().expect("entities").clone();
+            assert!(all.len() >= 3, "{whole}");
+            for (offset, entity) in all.iter().enumerate() {
+                let page = ask(offset, 1);
+                assert_eq!(page["entities"], json!([entity]), "{query} at {offset}");
+                assert_eq!(page["count"], all.len());
+                let next = (offset + 1 < all.len()).then_some(offset + 1);
+                assert_eq!(page["next_offset"], json!(next));
+            }
+            let past = ask(all.len() + 5, 1);
+            assert_eq!(past["entities"], json!([]));
+            assert_eq!(past["count"], all.len());
+        }
+
+        // Only the circle has a radius; its page is not the one asked for.
+        let elsewhere = app.automation_op(r#"{"op":"query","limit":1,"fields":["radius"]}"#);
+        let full = app.automation_op(r#"{"op":"query","fields":["radius"]}"#);
+        assert_eq!(elsewhere["ok"], full["ok"], "{elsewhere}");
+        assert_eq!(elsewhere["error"], full["error"]);
+        assert_eq!(elsewhere["entities"][0], full["entities"][0]);
     }
 
     #[test]

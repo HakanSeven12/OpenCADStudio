@@ -596,6 +596,26 @@ impl V4Connection {
         Ok(())
     }
 
+    /// Answer the parked requests for a drawing that is no longer open. No
+    /// tab will ever serve them, and the plugin thread behind each one waits.
+    #[allow(clippy::result_large_err)]
+    pub fn refuse_closed_tabs(&self, is_open: &dyn Fn(u64) -> bool) -> Result<(), PluginError> {
+        let orphaned = {
+            let mut deferred = self.deferred.lock().unwrap_or_else(|e| e.into_inner());
+            let (waiting, orphaned): (VecDeque<_>, VecDeque<_>) = std::mem::take(&mut *deferred)
+                .into_iter()
+                .partition(|(_, tab_id, _)| tab_id.is_none_or(is_open));
+            *deferred = waiting;
+            orphaned
+        };
+        for (rid, tab_id, _) in orphaned {
+            let tab_id = tab_id.expect("only a request with a tab id is orphaned");
+            let message = format!("the drawing of tab {tab_id} is closed");
+            self.refuse(rid, PluginResponse::Error(message))?;
+        }
+        Ok(())
+    }
+
     /// Answer a request that is not served now with an error, so the runner
     /// goes on instead of waiting.
     #[allow(clippy::result_large_err)]
@@ -1884,6 +1904,44 @@ mod tests {
         );
         done_tx.send(()).unwrap();
         runner.join().unwrap();
+        restore_test_env();
+    }
+
+    #[test]
+    fn a_request_for_a_closed_drawing_is_answered() {
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        set_test_env();
+        let (host_stream, mut runner_stream) = connect_pair();
+        let handler: Arc<dyn Fn(Option<u64>, PluginNotification) + Send + Sync> =
+            Arc::new(|_, _| {});
+        let conn = V4Connection::new(host_stream, handler, None).unwrap();
+        for (id, tab) in [(1, 7), (2, 3)] {
+            send(
+                &mut runner_stream,
+                &PluginToHostV4::Request {
+                    id,
+                    tab_id: Some(tab),
+                    payload: PluginRequest::PushInfo(format!("for tab {tab}")),
+                },
+            )
+            .unwrap();
+        }
+        let mut in_front = DummyHost::with_tab_id(2);
+        let until = std::time::Instant::now() + Duration::from_secs(5);
+        while conn.deferred.lock().unwrap().len() < 2 && std::time::Instant::now() < until {
+            conn.drain_requests(&mut in_front, &mut |_| {}).unwrap();
+        }
+        conn.refuse_closed_tabs(&|tab| tab == 2 || tab == 3).unwrap();
+        match recv::<HostToPluginV4>(&mut runner_stream).unwrap() {
+            HostToPluginV4::Response {
+                id: 1,
+                payload: PluginResponse::Error(message),
+            } => assert!(message.contains("tab 7 is closed"), "{message}"),
+            other => panic!("unexpected: {other:?}"),
+        }
+        let mut behind = DummyHost::with_tab_id(3);
+        conn.drain_requests(&mut behind, &mut |_| {}).unwrap();
+        assert_eq!(behind.take_push_info(), ["for tab 3"]);
         restore_test_env();
     }
 

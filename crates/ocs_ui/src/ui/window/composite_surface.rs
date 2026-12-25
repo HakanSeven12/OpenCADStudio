@@ -410,7 +410,9 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
             dialog_button(t!("Close"), Message::CloseModal, false),
             dialog_button_styled_opt(
                 t!("Apply"),
-                state.command().is_some().then_some(msg(M::Apply)),
+                crate::ui::style::form::on_enter_maybe(
+                    state.command().is_some().then_some(msg(M::Apply))
+                ),
                 button::primary
             ),
         ]

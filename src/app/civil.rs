@@ -6,6 +6,7 @@ use document::types::{Vector2, Vector3};
 use document::{EntityType, Handle};
 
 use crate::app::OpenCADStudio;
+use crate::modules::civil::quick_profile::surface_along;
 use crate::modules::surface::command::{civil_class, SurfaceRequest};
 use crate::scene::ChangeKind;
 
@@ -35,6 +36,28 @@ pub(in crate::app) fn next_name(document: &document::Document, dxf: &str, base: 
             .filter(|o| matches!(o, document::objects::ObjectType::Civil(a) if a.dxf_name == dxf))
             .count();
     format!("{base} {}", n + 1)
+}
+
+/// A surface profile of `alignment` for each of `surfaces`, with the
+/// elevations read now; one for each part of a surface with holes. A part
+/// that already has its profile gets no second one.
+fn keep_surface_profiles(doc: &mut document::Document, alignment: Handle, surfaces: &[Handle], layer: Option<&str>) -> Result<(), document::error::DxfError> {
+    for surface in surfaces {
+        for run in surface_along(doc, alignment, *surface) {
+            let there = doc.entities().any(|e| {
+                civil_class(e) == Some("AECC_PROFILE")
+                    && arch(doc, e.common().handle).is_some_and(|a| {
+                        let handles = a.decode().handles;
+                        handles.contains(&alignment.value()) && handles.contains(&surface.value()) && a.profile_surface_chain().iter().map(|p| p.point).eq(run.chain.iter().copied())
+                    })
+            });
+            if !there {
+                let name = next_name(doc, "AECC_PROFILE", "Profile");
+                c3d::add_surface_profile_with_chain(doc, alignment, *surface, &name, 0.0, run.range, &run.chain, layer)?;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The boundary kind of a corridor surface drawn along the corridor's extents (the codec's
@@ -277,6 +300,41 @@ pub(crate) mod civil_reads {
             _ => Value::Null,
         }
     }
+}
+
+/// Whether `data` is a TIN surface nothing was added to yet.
+fn is_empty_surface(data: &document::classes::ToolsetEntity) -> bool {
+    data.dxf_name == "AECC_TIN_SURFACE"
+        && data.tin_definitions().is_none_or(|(definitions, _)| definitions.is_empty())
+        && data.tin_snapshot().is_none()
+        && data.tin_surface().is_none_or(|t| t.triangles.is_empty())
+        // No name: the record's definitions are there but do not read.
+        && data.surface_name().is_some()
+}
+
+/// Whether a surface of `definitions` can be built again from the drawing. One
+/// that takes its geometry from outside it (a point file, an import), with no
+/// snapshot after it, would lose those triangles.
+fn rebuilds_whole(definitions: &[c3d::TinDefinition]) -> bool {
+    use c3d::TinOperation as Op;
+    let after = definitions.iter().rposition(|d| matches!(d.operation, Op::Kind40(_))).map_or(0, |k| k + 1);
+    definitions[after..].iter().all(|d| {
+        matches!(
+            d.operation,
+            Op::AddPoints(_) | Op::PointGroup | Op::Breaklines(..) | Op::Contours(_) | Op::Boundary { .. } | Op::AddVertex(_) | Op::DeleteVertex(_)
+                | Op::MoveVertex { .. } | Op::VertexElevation(_) | Op::SwapEdge(_) | Op::AddLine(..) | Op::DeleteLine(_) | Op::Raise(_) | Op::PasteSurface
+                | Op::DrawingObjects { .. }
+        )
+    })
+}
+
+/// The newest TIN surface nothing was added to: it draws nothing to pick.
+fn newest_empty_surface(document: &document::Document) -> Option<Handle> {
+    document
+        .entities()
+        .map(|e| e.common().handle)
+        .filter(|h| arch(document, *h).is_some_and(is_empty_surface))
+        .max_by_key(|h| h.value())
 }
 
 /// The drawing's last site.
@@ -901,6 +959,70 @@ impl OpenCADStudio {
                     lines => crate::tf!("Surface {} created from {} point(s) and {} breakline(s).", surface, count, lines).into_owned(),
                 }
             }
+            "ADDSURFACEBREAKLINES" | "ADDSURFACEBOUNDARIES" => {
+                let doc = &self.tabs[i].scene.session.document;
+                let surface = match req.objects[0].first() {
+                    Some(surface) => *surface,
+                    None => newest_empty_surface(doc).ok_or_else(|| crate::t!("Select a TIN surface.").into_owned())?,
+                };
+                let sources = req.objects[1].as_slice();
+                if sources.is_empty() {
+                    return Err(crate::t!("Select lines or polylines for the surface.").into_owned());
+                }
+                // A feature line's arcs become chords within 1 mm.
+                let mid_ordinate = 0.001 * 1000.0 / super::commands::units_mm(doc.header.insertion_units);
+                let lines = c3d::TinLines { objects: sources.len() as u32, polylines: Vec::new(), mid_ordinate, maximum_distance: 0.0, weeding_distance: 0.0, weeding_angle: 0.0 };
+                let kind = req.text("type");
+                let (operation, text) = if name == "ADDSURFACEBREAKLINES" {
+                    let kind = match kind {
+                        Some("Proximity") => c3d::TinBreaklineType::Proximity,
+                        Some("Non-destructive") => c3d::TinBreaklineType::NonDestructive,
+                        _ => c3d::TinBreaklineType::Standard,
+                    };
+                    (c3d::TinOperation::Breaklines(kind, lines), "Breaklines")
+                } else {
+                    let boundary_type = match kind {
+                        Some("Show") => c3d::TinBoundaryType::Show,
+                        Some("Hide") => c3d::TinBoundaryType::Hide,
+                        Some("Data clip") => c3d::TinBoundaryType::DataClip,
+                        _ => c3d::TinBoundaryType::Outer,
+                    };
+                    (c3d::TinOperation::Boundary { boundary_type, non_destructive: req.text("cut") == Some("Yes"), lines }, "Boundary")
+                };
+                let empty = arch(doc, surface).is_some_and(is_empty_surface);
+                let definitions = arch(doc, surface).and_then(|a| a.tin_definitions()).map(|(d, _)| d).unwrap_or_default();
+                if !rebuilds_whole(&definitions) {
+                    return Err(crate::t!("The surface is built from data outside the drawing (a file or an import), so it cannot be rebuilt here.").into_owned());
+                }
+                // The definition's name in the surface's list.
+                let text = &format!("{text}{}", definitions.len() + 1);
+                self.push_undo_snapshot(i, name);
+                let doc = &mut self.tabs[i].scene.session.document;
+                let written = match operation {
+                    // An empty surface keeps no definitions to add to.
+                    operation if empty => {
+                        let sources = sources.iter().map(|h| h.value()).collect();
+                        let definition = c3d::TinDefinition { operation, id: [0; 16], texts: vec![text.clone()], sources };
+                        c3d::set_tin_surface_definitions(doc, surface, &[definition], false)
+                    }
+                    c3d::TinOperation::Breaklines(kind, _) => c3d::add_tin_surface_breakline(doc, surface, kind, sources, mid_ordinate, 0.0, 0.0, 0.0, text),
+                    c3d::TinOperation::Boundary { boundary_type, non_destructive, .. } => c3d::add_tin_surface_boundary(doc, surface, boundary_type, non_destructive, sources, mid_ordinate, text),
+                    _ => Ok(()),
+                };
+                if let Err(e) = written {
+                    // A refused edit changes nothing.
+                    self.discard_last_undo_entry(i);
+                    return Err(refused(e));
+                }
+                crate::entities::civil::refresh_elevation_ranges(doc, surface);
+                changes.push((surface, ChangeKind::Modified));
+                let shown = arch(doc, surface).and_then(|a| a.surface_name()).unwrap_or_default();
+                if name == "ADDSURFACEBREAKLINES" {
+                    crate::tf!("{} breakline(s) added to surface {}.", sources.len(), shown).into_owned()
+                } else {
+                    crate::tf!("Boundary added to surface {}.", shown).into_owned()
+                }
+            }
             "CREATEPROFILE" => {
                 let alignment = *req.objects[0].first().ok_or("no alignment")?;
                 let pvis: Vec<Vector2> = req.points.iter().map(|p| Vector2::new(p.x, p.y)).collect();
@@ -1022,7 +1144,14 @@ impl OpenCADStudio {
                 let profile = next_name(&self.tabs[i].scene.session.document, "AECC_PROFILE", "Profile");
                 self.push_undo_snapshot(i, name);
                 let doc = &mut self.tabs[i].scene.session.document;
-                let h = c3d::add_surface_profile(doc, alignment, surface, &profile, offset, None, layer).map_err(refused)?;
+                // Along the alignment itself the elevations go into the record,
+                // so that the profile shows before it is rebuilt.
+                let runs = if offset == 0.0 { surface_along(doc, alignment, surface) } else { Vec::new() };
+                let chain = match runs.as_slice() {
+                    [run] if run.range.is_none() => run.chain.as_slice(),
+                    _ => &[],
+                };
+                let h = c3d::add_surface_profile_with_chain(doc, alignment, surface, &profile, offset, None, chain, layer).map_err(refused)?;
                 changes.push((alignment, ChangeKind::Modified));
                 changes.push((h, ChangeKind::Added));
                 crate::tf!("Surface profile {} created.", profile).into_owned()
@@ -1049,6 +1178,8 @@ impl OpenCADStudio {
                 let view = next_name(&self.tabs[i].scene.session.document, "AECC_PROFILE_VIEW", "Profile View");
                 self.push_undo_snapshot(i, name);
                 let doc = &mut self.tabs[i].scene.session.document;
+                // Surfaces (Quick Profile's Keep): a profile of each first.
+                keep_surface_profiles(doc, alignment, &req.objects[1], layer).map_err(refused)?;
                 // A range given at the closing prompt, both of its ends; none: the automatic one.
                 let range = |lo: &str, hi: &str| -> Result<Option<(f64, f64)>, String> {
                     match (req.values.get(lo), req.values.get(hi)) {
@@ -1057,7 +1188,7 @@ impl OpenCADStudio {
                         _ => Err(crate::t!("Give both ends of a station or elevation range.").into_owned()),
                     }
                 };
-                let stations = range("station_start", "station_end")?;
+                let mut stations = range("station_start", "station_end")?;
                 let elevations = range("elevation_min", "elevation_max")?;
                 // Another vertical exaggeration: the drawing's view style with it, or a new one.
                 let style = match req.values.get("exaggeration").copied() {
@@ -1081,6 +1212,13 @@ impl OpenCADStudio {
                     _ => &[],
                 };
                 let origin = Vector2::new(corner.x, corner.y);
+                // A kept section shows the length it was taken along.
+                if !req.objects[1].is_empty() && kinds.is_empty() && stations.is_none() {
+                    stations = doc
+                        .get_entity(alignment)
+                        .and_then(crate::modules::civil::point_alignment::StationReader::of)
+                        .map(|a| (a.start(), a.start() + a.length()));
+                }
                 if kinds.is_empty() {
                     c3d::add_profile_view_with_style(doc, alignment, &view, origin, style, stations, elevations, layer).map_err(refused)?;
                 } else if stations.is_some() || elevations.is_some() {

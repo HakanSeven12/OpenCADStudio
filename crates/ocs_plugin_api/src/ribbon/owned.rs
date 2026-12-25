@@ -190,13 +190,46 @@ impl From<&IconKind> for OwnedIconKind {
     }
 }
 
+/// The most bytes of SVG art the host draws for one icon of a panel or a quad
+/// menu item.
+pub const MAX_ICON_SVG_BYTES: usize = 8 * 1024;
+
+/// The art of `svg`, kept for the life of the program: once, however often it
+/// comes in.
+fn kept_svg(svg: Vec<u8>) -> &'static [u8] {
+    use std::collections::HashSet;
+    use std::sync::{LazyLock, Mutex};
+    static KEPT: LazyLock<Mutex<HashSet<&'static [u8]>>> = LazyLock::new(Mutex::default);
+
+    let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(art) = kept.get(svg.as_slice()) {
+        return art;
+    }
+    let art: &'static [u8] = Box::leak(svg.into_boxed_slice());
+    kept.insert(art);
+    art
+}
+
 impl OwnedIconKind {
     /// Leak the owned data to reconstruct an `IconKind` with `&'static` lifetime.
     pub fn to_static(self) -> IconKind {
         match self {
             OwnedIconKind::Glyph(g) => IconKind::Glyph(&*Box::leak(g.into_boxed_str())),
-            OwnedIconKind::Svg(b) => IconKind::Svg(&*Box::leak(b.into_boxed_slice())),
+            OwnedIconKind::Svg(b) => IconKind::Svg(kept_svg(b)),
         }
+    }
+
+    /// Whether this is SVG art the host can draw: at most
+    /// [`MAX_ICON_SVG_BYTES`], and SVG by its first characters.
+    pub fn is_drawable_svg(&self) -> bool {
+        let Self::Svg(bytes) = self else {
+            return false;
+        };
+        bytes.len() <= MAX_ICON_SVG_BYTES
+            && std::str::from_utf8(bytes).is_ok_and(|text| {
+                let head = text.trim_start();
+                ["<svg", "<?xml", "<!--"].iter().any(|start| head.starts_with(start))
+            })
     }
 }
 

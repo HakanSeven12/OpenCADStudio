@@ -3,7 +3,8 @@
 //!
 //! The line is two clicks or a picked object (a line, polyline, 3D
 //! polyline, feature line, survey figure or alignment), chainage 0 at its
-//! start. Every TIN and grid surface of the drawing is cut along it exactly
+//! start; or, Across, an alignment the section is square to
+//! (`quick_profile_steps`). Every TIN and grid surface of the drawing is cut along it exactly
 //! (`TinSurface::cut`: a point at every triangle edge crossed, broken at
 //! holes and the surface's edge), and every other line it crosses is
 //! labelled with its name or code: feature lines and survey figures by
@@ -22,6 +23,9 @@ use glam::DVec3;
 /// `O <handle>` (a picked object, hexadecimal).
 pub const PICKED: &str = "_QUICKPROFILE_PICKED";
 
+/// Keeps the section in front in the drawing.
+pub const KEEP: &str = "_QUICKPROFILE_KEEP";
+
 /// Arcs are cut into chords at this many segments per radian (a 50 m
 /// radius is off its chords by under 2 mm).
 const SEGMENTS_PER_RADIAN: f64 = 64.0;
@@ -32,6 +36,8 @@ const SEGMENTS_PER_RADIAN: f64 = 64.0;
 #[derive(Default)]
 pub struct QuickProfileCommand {
     points: bool,
+    /// Across: an alignment is picked, and the section is square to it.
+    across: bool,
     first: Option<DVec3>,
 }
 
@@ -54,6 +60,9 @@ impl CadCommand for QuickProfileCommand {
     }
 
     fn prompt(&self) -> String {
+        if self.across {
+            return crate::tr!("quick-profile", "select-alignment");
+        }
         match (self.points, self.first) {
             (_, Some(_)) => crate::tr!("quick-profile", "second-point"),
             (true, None) => crate::tr!("quick-profile", "first-point"),
@@ -62,10 +71,10 @@ impl CadCommand for QuickProfileCommand {
     }
 
     fn options(&self) -> Vec<CmdOption> {
-        if self.points || self.first.is_some() {
+        if self.points || self.across || self.first.is_some() {
             Vec::new()
         } else {
-            vec![CmdOption::new("Points", "P")]
+            vec![CmdOption::new("Points", "P"), CmdOption::new("Across", "A")]
         }
     }
 
@@ -78,6 +87,14 @@ impl CadCommand for QuickProfileCommand {
     }
 
     fn on_entity_pick(&mut self, handle: Handle, pt: DVec3) -> CmdResult {
+        if self.across {
+            // Where the alignment was picked: the section starts at the
+            // step nearest it.
+            if handle == Handle::NULL {
+                return CmdResult::NeedPoint;
+            }
+            return CmdResult::Dispatch(format!("{PICKED} A {:X} {} {}", handle.value(), pt.x, pt.y));
+        }
         if handle == Handle::NULL {
             // A click on nothing is the first of two points.
             self.first = Some(pt);
@@ -87,6 +104,9 @@ impl CadCommand for QuickProfileCommand {
     }
 
     fn on_point(&mut self, pt: DVec3) -> CmdResult {
+        if self.across {
+            return CmdResult::NeedPoint;
+        }
         match self.first {
             None => {
                 self.first = Some(pt);
@@ -97,13 +117,15 @@ impl CadCommand for QuickProfileCommand {
     }
 
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
-        if self.first.is_some() || self.points {
+        if self.first.is_some() || self.points || self.across {
             return None;
         }
-        matches!(text.trim().to_ascii_uppercase().as_str(), "P" | "POINTS").then(|| {
-            self.points = true;
-            CmdResult::NeedPoint
-        })
+        match text.trim().to_ascii_uppercase().as_str() {
+            "P" | "POINTS" => self.points = true,
+            "A" | "ACROSS" => self.across = true,
+            _ => return None,
+        }
+        Some(CmdResult::NeedPoint)
     }
 
     fn on_enter(&mut self) -> CmdResult {
@@ -122,6 +144,8 @@ inventory::submit!(crate::command::CommandStart::new(&["QUICKPROFILE"], || Box::
 pub enum Picked {
     Points([f64; 2], [f64; 2]),
     Object(Handle),
+    /// Across this alignment, picked at this point.
+    Across(Handle, [f64; 2]),
 }
 
 /// Reads the text after [`PICKED`].
@@ -130,6 +154,7 @@ pub fn parse_picked(rest: &str) -> Option<Picked> {
     match words.as_slice() {
         ["L", a, b, c, d] => Some(Picked::Points([a.parse().ok()?, b.parse().ok()?], [c.parse().ok()?, d.parse().ok()?])),
         ["O", h] => u64::from_str_radix(h, 16).ok().map(|h| Picked::Object(Handle::new(h))),
+        ["A", h, x, y] => Some(Picked::Across(Handle::new(u64::from_str_radix(h, 16).ok()?), [x.parse().ok()?, y.parse().ok()?])),
         _ => None,
     }
 }
@@ -270,6 +295,51 @@ pub struct Section {
     pub length: f64,
     pub surfaces: Vec<SurfaceCut>,
     pub crossings: Vec<Crossing>,
+    /// The alignment the section was taken along, if it was one: such a
+    /// section can be kept in the drawing.
+    pub alignment: Option<Handle>,
+    /// Where a cross section square to an alignment stands; none for a
+    /// section along a line.
+    pub across: Option<super::quick_profile_steps::Across>,
+}
+
+/// A part of a surface along an alignment, as a surface profile keeps it.
+pub struct SampledRun {
+    /// Where it runs along the alignment, as distances from its start; none
+    /// for the whole of it.
+    pub range: Option<(f64, f64)>,
+    /// Station and elevation at every triangle edge crossed, stations rising.
+    pub chain: Vec<document::types::Vector2>,
+}
+
+/// TIN surface `surface` along `alignment`: one run, or one for each part
+/// where the surface has holes or ends. Empty when they do not meet, or when
+/// either is not of its kind.
+pub fn surface_along(doc: &document::Document, alignment: Handle, surface: Handle) -> Vec<SampledRun> {
+    let is = |h: Handle, class: &str| doc.get_entity(h).filter(|e| arch(e).is_some_and(|a| a.dxf_name == class));
+    let (Some(entity), Some(_)) = (is(alignment, "AECC_ALIGNMENT"), is(surface, "AECC_TIN_SURFACE")) else { return Vec::new() };
+    let (Some(path), Some(stations), Some(tin)) = (object_path(doc, entity), super::point_alignment::StationReader::of(entity), crate::entities::civil::current_tin(doc, surface)) else {
+        return Vec::new();
+    };
+    let line: Vec<ocs_tin::Vector2> = path.iter().map(|p| ocs_tin::Vector2::new(p[0], p[1])).collect();
+    let cut = ocs_model::entities::civil::engine_tin_of(&tin).cut(&line).unwrap_or_default();
+    let (start, length) = (stations.start(), stations.length());
+    cut.iter()
+        .filter_map(|run| {
+            let mut chain: Vec<document::types::Vector2> = Vec::with_capacity(run.len());
+            for p in run {
+                // The path is the alignment's chords: the station is read
+                // from the curve itself.
+                let station = stations.at(p.position.x, p.position.y);
+                if chain.last().is_none_or(|q| station > q.x + 1e-9) {
+                    chain.push(document::types::Vector2::new(station, p.position.z));
+                }
+            }
+            let (from, to) = (chain.first()?.x - start, chain.last()?.x - start);
+            let whole = from <= 1e-6 && to >= length - 1e-6;
+            (chain.len() >= 2).then(|| SampledRun { range: (!whole).then(|| (from.max(0.0), to.min(length))), chain })
+        })
+        .collect()
 }
 
 /// The surfaces of the drawing (TIN and grid), by handle and name.
@@ -289,18 +359,30 @@ pub fn surfaces(doc: &document::Document) -> Vec<(Handle, String, std::sync::Arc
 pub fn section(doc: &document::Document, path: &[[f64; 2]], skip: Option<Handle>) -> Section {
     let line: Vec<ocs_tin::Vector2> = path.iter().map(|p| ocs_tin::Vector2::new(p[0], p[1])).collect();
     let length = path.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum();
-    let surfaces = surfaces(doc)
-        .into_iter()
-        .map(|(handle, name, tin)| {
-            // A surface too far away for the exact cut has nothing to show.
-            let runs = ocs_model::entities::civil::engine_tin_of(&tin).cut(&line).unwrap_or_default();
-            SurfaceCut { handle, name, runs: runs.iter().map(|r| r.iter().map(|p| [p.chainage, p.position.z]).collect()).collect() }
+    let surfaces = doc
+        .model_space_entities()
+        .filter_map(|e| {
+            let a = arch(e)?;
+            matches!(a.dxf_name.as_str(), "AECC_TIN_SURFACE" | "AECC_GRID_SURFACE").then_some(())?;
+            let handle = e.common().handle;
+            // Made ready to cut once while the surface is the same: a section
+            // stepped along an alignment cuts it again at every step.
+            let runs = match ocs_model::entities::civil::current_cutter(doc, handle) {
+                // A surface too far away for the exact cut has nothing to show.
+                Some(cutter) => cutter.cut(&line).unwrap_or_default(),
+                None => {
+                    crate::entities::civil::current_tin(doc, handle)?;
+                    Vec::new()
+                }
+            };
+            Some(SurfaceCut { handle, name: a.surface_name().unwrap_or_default(), runs: runs.iter().map(|r| r.iter().map(|p| [p.chainage, p.position.z]).collect()).collect() })
         })
         .collect();
     let mut crossings: Vec<Crossing> = linework(doc).into_iter().filter(|l| Some(l.handle) != skip).flat_map(|l| crossings_of(path, &l)).collect();
     crossings.sort_by(|a, b| a.chainage.total_cmp(&b.chainage).then_with(|| a.label.cmp(&b.label)));
     crossings.dedup_by(|a, b| (a.chainage - b.chainage).abs() < 1e-9 && a.label == b.label);
-    Section { path: path.to_vec(), length, surfaces, crossings }
+    let alignment = skip.filter(|h| doc.get_entity(*h).and_then(arch).is_some_and(|a| a.dxf_name == "AECC_ALIGNMENT"));
+    Section { path: path.to_vec(), length, surfaces, crossings, alignment, across: None }
 }
 
 /// Where `l` crosses the plan path: chainage and its elevation there.

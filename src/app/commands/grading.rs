@@ -1892,6 +1892,8 @@ impl OpenCADStudio {
                     _ => ElevationMsg::Unselect,
                 };
                 self.on_elevation_editor(m);
+                // QUICKPROFILE opened a section: its point clouds, if ticked.
+                return self.quick_profile_cut_pending(self.active_tab);
             }
             // `CRITERIA=<name>`: the criteria list's choice.
             _ if id.starts_with("CRITERIA=") => return self.on_grading_dialog(G::PickCriteria(id["CRITERIA=".len()..].into())),
@@ -2212,6 +2214,8 @@ impl OpenCADStudio {
             G::Elevation(m) => {
                 self.on_elevation_editor(m);
                 self.elevation_marks();
+                // QUICKPROFILE opened a section: its point clouds, if ticked.
+                return self.quick_profile_cut_pending(self.active_tab);
             }
             G::EditorTab(grading_editor) => self.show_grading_editor(if grading_editor { PanelId::GradingEditor } else { PanelId::GradingElevationEditor }),
             G::PickSite => self.grading_pick_start("site"),

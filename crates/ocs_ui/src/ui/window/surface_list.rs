@@ -111,8 +111,20 @@ pub fn view<'a>(state: &'a SurfaceList, sizing: crate::ui::modal::ModalSizing) -
                 .style(button_style(false))
                 .padding([5, 11]),
             Space::new().width(Fill),
-            dialog_button(t!("Cancel"), if clouds { msg(SurfaceListMsg::Cancel) } else { Message::CloseModal }, false),
-            dialog_button_styled_opt(t!("OK"), Some(msg(SurfaceListMsg::Ok)), button::primary),
+            dialog_button(
+                t!("Cancel"),
+                if clouds {
+                    msg(SurfaceListMsg::Cancel)
+                } else {
+                    Message::CloseModal
+                },
+                false
+            ),
+            dialog_button_styled_opt(
+                t!("OK"),
+                Some(crate::ui::style::form::on_enter(msg(SurfaceListMsg::Ok))),
+                button::primary
+            ),
         ]
         .spacing(6)
         .align_y(iced::Center),

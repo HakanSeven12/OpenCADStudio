@@ -121,7 +121,12 @@ impl OpenCADStudio {
                 self.pump_plugin_grips()
             }
             PluginMsg::FrameDrawn => {
+                self.plugins.plugin_frame_stalled = false;
                 self.on_plugin_frame_drawn();
+                Task::none()
+            }
+            PluginMsg::FrameTimeout => {
+                self.on_plugin_frame_timeout();
                 Task::none()
             }
             PluginMsg::FrameResume => self.resume_plugin_frame(),
@@ -729,6 +734,7 @@ impl OpenCADStudio {
                 };
                 let target = target.unwrap_or(PickTarget::File {
                     save: false,
+                    filter_name: String::new(),
                     extensions: Vec::new(),
                 });
                 let id_clone = id.clone();
@@ -972,6 +978,14 @@ impl OpenCADStudio {
 impl OpenCADStudio {
     pub(super) fn update_plugin_panel(&mut self, msg: PluginPanelMsg) -> Task<Message> {
         let msg = match crate::ui::window::plugin_panel::edit_panels(&mut self.plugin_panels, msg) {
+            Ok(Some(event)) if event.action == crate::ui::window::plugin_panel::SUBMIT => {
+                crate::plugin::v4_support::publish_panel_submit(
+                    event.panel,
+                    event.control,
+                    event.value,
+                );
+                return Task::none();
+            }
             Ok(Some(event)) => {
                 crate::plugin::v4_support::publish_panel_action(
                     event.panel,
@@ -1161,6 +1175,7 @@ impl OpenCADStudio {
                     .and_then(|p| pick_target(&p.def.controls, &control_id))
                     .unwrap_or(PickTarget::File {
                         save: false,
+                        filter_name: String::new(),
                         extensions: Vec::new(),
                     });
                 let start = panel

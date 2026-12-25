@@ -109,11 +109,14 @@ impl Widget<Message, Theme, Renderer> for Intrinsic<'_> {
             renderer,
             &measure_limits,
         );
+        // Whole pixels: a rounding error between the two passes would give
+        // the fill copy a scroll bar for content that fits.
+        let natural = Size::new(measured.size().width.ceil(), measured.size().height.ceil());
         let size = Size::new(
-            (measured.size().width + self.extra.x)
+            (natural.width + self.extra.x)
                 .max(self.min.width)
                 .min(limits.max().width),
-            (measured.size().height + self.extra.y)
+            (natural.height + self.extra.y)
                 .max(self.min.height)
                 .min(limits.max().height),
         );
@@ -488,7 +491,7 @@ pub fn discard_guard<'a>(
                     .padding([5, 14])
                     .style(crate::ui::style::form::neutral_button),
                 button(iced::widget::text(crate::t!("Keep editing")).size(12))
-                    .on_press(on_keep)
+                    .on_press(crate::ui::style::form::on_enter(on_keep))
                     .padding([5, 14])
                     .style(crate::ui::style::form::accent_button),
             ]
@@ -801,3 +804,20 @@ mod modal_tab_tests;
 #[cfg(test)]
 #[path = "modal_tab_controls_tests.rs"]
 mod modal_tab_controls_tests;
+
+/// Content of a fraction of a pixel more than a whole one still fits.
+#[cfg(test)]
+#[test]
+fn a_dialog_is_measured_in_whole_pixels() {
+    use iced::widget::{container, space};
+    let shown = iced::widget::Id::unique();
+    let dialog = intrinsic(
+        space().width(100.4).height(20.2),
+        container(space()).id(shown.clone()).width(Length::Fill).height(Length::Fill),
+        Size::new(500.0, 500.0),
+        Vector::ZERO,
+    );
+    let mut ui = iced_test::simulator::Simulator::with_size(iced::Settings::default(), (500.0, 500.0), dialog);
+    let bounds = ui.find(shown).expect("the content").bounds();
+    assert_eq!((bounds.width, bounds.height), (101.0, 21.0));
+}

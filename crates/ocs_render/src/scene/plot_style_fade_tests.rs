@@ -157,3 +157,73 @@ fn a_line_on_a_locked_layer_keeps_its_faded_colour_without_plot_styles() {
         assert!(close(colour, faded), "the locked line keeps its faded red: {colour:?}, want {faded:?}");
     }
 }
+
+/// What a plot of the sheet draws for `handle`, glyphs included.
+fn plotted(scene: &Scene, handle: Handle) -> Vec<[f32; 3]> {
+    let name = handle.value().to_string();
+    let (_, model) = scene.plot_wire_groups(None);
+    let mut colours = Vec::new();
+    for wire in model.iter().filter(|wire| wire.name == name) {
+        if wire.text_verts.is_empty() && !wire.points.is_empty() {
+            colours.push(rgb(wire.color));
+        }
+        colours.extend(wire.text_verts.iter().map(|vertex| rgb(vertex.color)));
+    }
+    assert!(!colours.is_empty(), "the plot draws {name}");
+    colours
+}
+
+/// The fade is for the screen: a locked layer plots as any other, as its fills
+/// do, and the screen keeps its fade after the plot.
+#[test]
+fn a_plot_does_not_fade_what_is_on_a_locked_layer() {
+    let sheet = sheet(false);
+    let paper = sheet.scene.view_state.paper_bg_color;
+    let red = [1.0, 0.0, 0.0, 1.0];
+    let faded = rgb(layer_lock_fade(red, paper, sheet.scene.display_settings.display_options));
+    let screen_fades = || colours(&sheet.scene, sheet.locked).iter().all(|colour| close(*colour, faded));
+    assert!(screen_fades());
+    for handle in [sheet.free, sheet.locked, sheet.reference] {
+        for colour in plotted(&sheet.scene, handle) {
+            assert!(close(colour, rgb(red)), "{handle:?} plots in its own red: {colour:?}");
+        }
+    }
+    let text = plotted(&sheet.scene, sheet.text);
+    for own in [rgb(red), [0.0, 1.0, 0.0]] {
+        assert!(text.iter().any(|colour| close(*colour, own)), "the text plots its {own:?}: {text:?}");
+    }
+    assert!(screen_fades());
+}
+
+/// LAYLOCKFADECTL sets the fade of a reference on a locked layer as well.
+#[test]
+fn a_reference_on_a_locked_layer_follows_the_fade_setting() {
+    let mut sheet = sheet(false);
+    sheet.scene.display_settings.display_options.layer_lock = 0;
+    for colour in colours(&sheet.scene, sheet.reference) {
+        assert!(close(colour, [1.0, 0.0, 0.0]), "without a fade the reference keeps its red: {colour:?}");
+    }
+}
+
+/// REFEDIT keeps the sets per background, plot or not: a plot and the screen
+/// still have sets of their own, whichever is asked for first.
+#[test]
+fn a_plot_during_refedit_and_the_screen_keep_their_own_colours() {
+    let mut sheet = sheet(false);
+    let kept = [sheet.free, sheet.locked, sheet.reference, sheet.text];
+    sheet.scene.session.visibility.refedit_keep = Some(kept.into_iter().collect());
+    sheet.scene.bump_geometry();
+    let paper = sheet.scene.view_state.paper_bg_color;
+    let red = [1.0, 0.0, 0.0, 1.0];
+    let faded = rgb(layer_lock_fade(red, paper, sheet.scene.display_settings.display_options));
+    for _ in 0..2 {
+        for handle in [sheet.locked, sheet.reference] {
+            for colour in plotted(&sheet.scene, handle) {
+                assert!(close(colour, rgb(red)), "{handle:?} plots in its own red: {colour:?}");
+            }
+            for colour in colours(&sheet.scene, handle) {
+                assert!(close(colour, faded), "{handle:?} is faded on the screen: {colour:?}");
+            }
+        }
+    }
+}

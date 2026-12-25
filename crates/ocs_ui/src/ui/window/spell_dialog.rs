@@ -386,7 +386,7 @@ pub fn view<'a>(
     let start = if state.running {
         start
     } else {
-        start.on_press(msg(SpellMsg::Start))
+        start.on_press(crate::ui::style::form::on_enter(msg(SpellMsg::Start)))
     };
     let mut where_row = row![scope_switch(state.scope, !state.running)]
         .spacing(6)

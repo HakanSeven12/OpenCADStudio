@@ -134,7 +134,13 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
         row![
             Space::new().width(Fill),
             dialog_button(t!("Cancel"), Message::CloseModal, false),
-            dialog_button_styled_opt(t!("OK"), state.command().is_some().then_some(msg(McExportMsg::Ok)), button::primary),
+            dialog_button_styled_opt(
+                t!("OK"),
+                crate::ui::style::form::on_enter_maybe(
+                    state.command().is_some().then_some(msg(McExportMsg::Ok))
+                ),
+                button::primary
+            ),
         ]
         .spacing(8)
         .align_y(iced::Center),

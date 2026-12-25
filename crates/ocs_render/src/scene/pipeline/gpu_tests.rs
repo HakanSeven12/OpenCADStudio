@@ -1185,6 +1185,7 @@ fn a_released_slot_keeps_no_point_cloud() {
     let set = PointCloudSet {
         point_size: 2.0,
         clouds: vec![std::sync::Arc::new(PlacedCloud { key: 7, instances })],
+        entities: Vec::new(),
     };
     pipeline.upload_point_clouds(&device, &queue, &set);
     assert!(
@@ -2636,6 +2637,7 @@ fn headless_captures_in_a_row_keep_nothing_between_them() {
         corners,
         corners_low: [[0.0; 3]; 4],
         draw_depth: 0.5,
+        backdrop: false,
         verts: [0, 1, 2, 0, 2, 3]
             .map(|i| ImageQuadVertex {
                 pos: corners[i],

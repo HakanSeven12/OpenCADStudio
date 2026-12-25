@@ -132,7 +132,11 @@ fn footer<'a>(ok: Message, cancel: Message) -> Element<'a, Message> {
     row![
         Space::new().width(Fill),
         dialog_button_styled_opt(crate::t!("Cancel"), Some(cancel), button::secondary),
-        dialog_button_styled_opt(crate::t!("OK"), Some(ok), button::primary),
+        dialog_button_styled_opt(
+            crate::t!("OK"),
+            Some(crate::ui::style::form::on_enter(ok)),
+            button::primary
+        ),
     ]
     .spacing(6)
     .align_y(iced::Center)
@@ -242,7 +246,7 @@ pub fn view_style_change<'a>(d: &'a StyleChangeDraft) -> Element<'a, Message> {
         row![
             Space::new().width(Fill),
             dialog_button_styled_opt(crate::t!("No"), Some(msg(M::StyleNo)), button::secondary),
-            dialog_button_styled_opt(crate::t!("Yes"), Some(msg(M::StyleYes)), button::primary),
+            dialog_button_styled_opt(crate::t!("Yes"), Some(crate::ui::style::form::on_enter(msg(M::StyleYes))), button::primary),
         ]
         .spacing(6),
     ]
@@ -274,7 +278,7 @@ pub fn view_lists_toggle<'a>(d: &'a ListsToggleDraft) -> Element<'a, Message> {
         row![
             Space::new().width(Fill),
             dialog_button_styled_opt(crate::t!("Cancel"), Some(Message::CloseModal), button::secondary),
-            dialog_button_styled_opt(t("Continue"), Some(msg(M::ListsContinue)), button::primary),
+            dialog_button_styled_opt(t("Continue"), Some(crate::ui::style::form::on_enter(msg(M::ListsContinue))), button::primary),
         ]
         .spacing(6),
     ]
@@ -424,7 +428,7 @@ pub fn view_dictionaries<'a>(d: &'a DictionariesDraft) -> Element<'a, Message> {
             Space::new().width(Fill),
             dialog_button_styled_opt(
                 crate::t!("Close"),
-                Some(Message::CloseModal),
+                Some(crate::ui::style::form::on_enter(Message::CloseModal)),
                 button::primary
             ),
         ]

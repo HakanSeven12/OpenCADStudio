@@ -4,6 +4,7 @@
 
 ## Fixes for scripts, plots and damaged files
 
+- Splines made by JOIN: a short part keeps its shape, a hairpin too, and LENGTHEN, DIVIDE, MEASURE and the length and area in Properties count every part (#5859, #5863, #5864).
 - A DWG with a text whose background is only marked "use the window colour" (flag 2) opens in AutoCAD again after a save in the 2018 format (#5850).
 - The cone angles of a spotlight and the turn of a point symbol in a DXF are read and written in degrees (hakanaktt/acadrust#1826).
 - Zooming inside a layout viewport no longer stops for seconds on a large drawing whose references hold linetypes with text or shapes (`PSLTSCALE` 1). The view keeps the old pattern until the new one is made in the background (#5862).

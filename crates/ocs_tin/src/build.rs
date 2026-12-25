@@ -831,7 +831,9 @@ impl Mesh {
                 });
                 let any_in = inside(&polygon, centre);
                 match boundary_type {
-                    TinBoundaryType::Outer => self.hidden[t] |= if non_destructive { !any_in } else { !all_in },
+                    // A triangle whose corners all lie on a concave
+                    // outline can still span its notch: its centre tells.
+                    TinBoundaryType::Outer => self.hidden[t] |= if non_destructive { !any_in } else { !(all_in && any_in) },
                     TinBoundaryType::Hide => self.hidden[t] |= if non_destructive { any_in } else { all_in },
                     TinBoundaryType::Show => {
                         if any_in {

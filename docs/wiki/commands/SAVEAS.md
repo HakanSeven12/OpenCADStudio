@@ -25,4 +25,5 @@ You can also type it in one line, for example `SAVEAS 2013 C:\drawings\plan.dwg`
 - The dialog starts with the format and version of the file you opened. A new drawing starts with the default format from Options.
 - The dialog lists DWG and DXF versions from R14 to 2018, DWT 2018, and IFCCAD (`.ifcx`).
 - When the path has no extension, `.dwg` or `.dxf` is added to match the format.
+- Pictures and other files that a plugin fetched for this drawing go along to the new folder, in a folder beside the drawing. Other referenced files stay where they are, and the drawing keeps finding them there.
 - Saving is refused in a read-only session and in a Test Block window.

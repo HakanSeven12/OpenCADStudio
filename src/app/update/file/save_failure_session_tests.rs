@@ -904,3 +904,82 @@ fn cancelling_save_as_during_quit_reopens_list_without_marking_failed() {
     assert!(!app.pending.quit_list.applying);
     assert_eq!(states(&app), [State::Unsaved { save: true }]);
 }
+
+/// Adds a picture from the folder `plan_GIS` beside the drawing, and says as a
+/// plugin that the folder belongs to the drawing.
+fn add_picture_in_own_folder(app: &mut OpenCADStudio, scratch: &Scratch) {
+    use document::objects::{XRecordEntry, XRecordValue};
+    let picture = scratch.0.join("plan_GIS/photo.png");
+    std::fs::create_dir_all(picture.parent().unwrap()).unwrap();
+    std::fs::write(&picture, b"photo").unwrap();
+    let i = app.active_tab;
+    let image = document::entities::RasterImage::new(
+        &picture.to_string_lossy(),
+        document::types::Vector3::ZERO,
+        40.0,
+        20.0,
+    );
+    app.tabs[i].scene.add_entity(document::EntityType::RasterImage(image));
+    let folder = XRecordEntry { code: 1, value: XRecordValue::String("plan_GIS".into()) };
+    crate::app::plugin_host::HostSession::new(app, i)
+        .create_xrecord(&["OCS_OWN_FOLDERS"], "GIS", vec![folder])
+        .unwrap();
+}
+
+/// Where the open drawing reads its picture from.
+fn picture_of(app: &OpenCADStudio) -> PathBuf {
+    let document = &app.tabs[app.active_tab].scene.session.document;
+    let picture = document.entities().find_map(|entity| match entity {
+        document::EntityType::RasterImage(image) => Some(PathBuf::from(&image.file_path)),
+        _ => None,
+    });
+    picture.expect("the drawing has a picture")
+}
+
+fn open(path: &Path) -> OpenCADStudio {
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(&serde_json::json!({"op": "open", "path": path}).to_string());
+    app
+}
+
+#[test]
+fn a_drawing_saved_elsewhere_works_without_the_folder_it_came_from() {
+    for in_the_background in [true, false] {
+        let scratch = Scratch::new("own-folder");
+        let (mut app, _) = app_with_drawing_saved_as(&scratch, "dwg");
+        add_picture_in_own_folder(&mut app, &scratch);
+        let there = scratch.0.join("sent");
+        std::fs::create_dir_all(&there).unwrap();
+        let path = there.join("plan for the client.dwg");
+        if in_the_background {
+            let saved = save(&mut app, &path, SavePurpose::SaveAs);
+            assert!(saved.result.is_ok(), "{:?}", saved.result);
+            let _ = app.on_save_finished(saved);
+        } else {
+            app.automation_op(&serde_json::json!({"op": "save", "path": path}).to_string());
+        }
+        std::fs::remove_dir_all(scratch.0.join("plan_GIS")).unwrap();
+
+        for app in [&app, &open(&path)] {
+            assert_eq!(picture_of(app), there.join("plan_GIS/photo.png"), "{in_the_background}");
+            assert!(picture_of(app).is_file());
+        }
+    }
+}
+
+#[test]
+fn an_own_folder_that_cannot_go_along_is_said_in_the_window_and_stays_in_use() {
+    let scratch = Scratch::new("own-folder-stays");
+    let (mut app, _) = app_with_drawing_saved_as(&scratch, "dwg");
+    add_picture_in_own_folder(&mut app, &scratch);
+    let there = scratch.0.join("sent");
+    std::fs::create_dir_all(there.join("plan_GIS/.photo.png.ocs-part")).unwrap();
+
+    let saved = save(&mut app, &there.join("plan.dwg"), SavePurpose::SaveAs);
+    let _ = app.on_save_finished(saved);
+
+    assert_eq!(app.active_modal, Some(ModalKind::TraverseNotice));
+    for app in [&app, &open(&there.join("plan.dwg"))] {
+        assert!(picture_of(app).is_file(), "{:?}", picture_of(app));
+    }
+}

@@ -287,8 +287,29 @@ impl<'a> HostSession<'a> {
                 self.civil_profile_view_style_set(view, style)
             }
             TableOperation::CivilSurfaceStyleSet { surface, style } => {
-                self.civil_surface_style_edit(surface, "Surface style", |doc| {
+                self.civil_style_edit(surface, "Surface style", |doc| {
                     document::classes::aec::civil::set_surface_style(doc, surface, style)
+                })
+            }
+            TableOperation::CivilAlignmentStyleSet { alignment, style } => {
+                self.civil_style_edit(alignment, "Alignment style", |doc| {
+                    document::classes::aec::civil::set_alignment_style(doc, alignment, style)
+                })
+            }
+            TableOperation::CivilProfileStyleSet { profile, style } => {
+                self.civil_style_edit(profile, "Profile style", |doc| {
+                    document::classes::aec::civil::set_profile_style(doc, profile, style)
+                })
+            }
+            TableOperation::CivilStyleDisplaySet { style, components, marker_kind, marker_size } => {
+                self.civil_style_display_set(style, &components, marker_kind, marker_size)
+            }
+            TableOperation::CivilLabelStyleTextSet { style, component, height, color, orientation } => {
+                self.civil_label_style_text_set(style, component, height, color, orientation)
+            }
+            TableOperation::CivilProfileViewStyleExaggerationSet { style, exaggeration } => {
+                self.civil_style_edit(style, "Vertical exaggeration", |doc| {
+                    document::classes::aec::civil::set_profile_view_style_vertical_exaggeration(doc, style, exaggeration)
                 })
             }
             TableOperation::CivilSurfaceContourIntervalsSet {
@@ -297,7 +318,7 @@ impl<'a> HostSession<'a> {
                 major,
             } => {
                 let (user, now) = style_modifier();
-                self.civil_surface_style_edit(style, "Surface style contours", |doc| {
+                self.civil_style_edit(style, "Surface style contours", |doc| {
                     document::classes::aec::civil::set_surface_contour_intervals(
                         doc, style, minor, major, &user, now,
                     )
@@ -307,14 +328,14 @@ impl<'a> HostSession<'a> {
                 let (user, now) = style_modifier();
                 let shown: Vec<(usize, bool)> =
                     shown.into_iter().map(|(i, on)| (i as usize, on)).collect();
-                self.civil_surface_style_edit(style, "Surface style components", |doc| {
+                self.civil_style_edit(style, "Surface style components", |doc| {
                     document::classes::aec::civil::set_surface_style_shown(doc, style, &shown, &user, now)
                 })
             }
             TableOperation::CivilStyleDuplicate { style, name } => {
                 let (user, now) = style_modifier();
                 let mut copy = Handle::NULL;
-                self.civil_surface_style_edit(style, "Duplicate style", |doc| {
+                self.civil_style_edit(style, "Duplicate style", |doc| {
                     copy = document::classes::aec::civil::duplicate_style(doc, style, name.trim(), &user, now)?;
                     Ok(())
                 })
@@ -1195,10 +1216,92 @@ impl<'a> HostSession<'a> {
         Ok(view)
     }
 
-    /// A civil surface's style or a surface style changed by `edit`, in one
+    /// `TableOperation::CivilStyleDisplaySet`: layers and linetypes are found
+    /// by name; the codec checks the rest before it writes anything.
+    fn civil_style_display_set(
+        &mut self,
+        style: Handle,
+        components: &[ocs_plugin_api::host::CivilStyleComponent],
+        marker_kind: Option<u16>,
+        marker_size: Option<f64>,
+    ) -> Result<Handle, String> {
+        use document::classes::aec::civil::{set_style_display, StyleComponentEdit, StyleDisplayEdit};
+        if components.is_empty() && marker_kind.is_none() && marker_size.is_none() {
+            return Err("nothing to change is given".to_owned());
+        }
+        let doc = self.document();
+        let mut edit = StyleDisplayEdit {
+            components: Vec::with_capacity(components.len()),
+            marker_kind: marker_kind.map(u32::from),
+            marker_size,
+        };
+        for c in components {
+            let layer = match &c.layer {
+                Some(name) => Some(doc.layers.get(name).ok_or_else(|| format!("no layer named {name:?}"))?.handle),
+                None => None,
+            };
+            let linetype = match &c.linetype {
+                Some(name) => Some(doc.line_types.get(name).ok_or_else(|| format!("no linetype named {name:?}"))?.handle),
+                None => None,
+            };
+            edit.components.push(StyleComponentEdit {
+                list: usize::from(c.view),
+                index: usize::from(c.index),
+                visible: c.visible,
+                color: c.color,
+                layer,
+                linetype,
+                lineweight: c.lineweight,
+                linetype_scale: c.linetype_scale,
+            });
+        }
+        let (user, now) = style_modifier();
+        self.civil_style_edit(style, "Civil style display", |doc| set_style_display(doc, style, &edit, &user, now))
+    }
+
+    /// `TableOperation::CivilLabelStyleTextSet`.
+    fn civil_label_style_text_set(
+        &mut self,
+        style: Handle,
+        component: Option<u16>,
+        height: Option<f64>,
+        color: Option<document::types::Color>,
+        orientation: Option<u8>,
+    ) -> Result<Handle, String> {
+        use document::classes::aec::civil::{label_style, set_label_style};
+        if height.is_none() && color.is_none() && orientation.is_none() {
+            return Err("nothing to change is given".to_owned());
+        }
+        if height.is_some_and(|h| !(h.is_finite() && h > 0.0)) {
+            return Err("a text height is a positive number".to_owned());
+        }
+        if orientation.is_some_and(|o| o > 2) {
+            return Err("an orientation is 0 the object, 1 the view or 2 the world".to_owned());
+        }
+        let texts = label_style(self.document(), style).ok_or("not a label style")?.components.len();
+        let chosen = match component.map(usize::from) {
+            Some(k) if k < texts => k..k + 1,
+            Some(_) => return Err("the label style has no such text component".to_owned()),
+            None => 0..texts,
+        };
+        if chosen.is_empty() && (height.is_some() || color.is_some()) {
+            return Err("the label style has no text component".to_owned());
+        }
+        self.civil_style_edit(style, "Label style text", |doc| {
+            set_label_style(doc, style, |s| {
+                for text in &mut s.components[chosen] {
+                    text.height = height.or(text.height);
+                    text.text_color = color.or(text.text_color);
+                }
+                s.settings.orientation = orientation.map(i32::from).or(s.settings.orientation);
+            })
+        })
+    }
+
+    /// A civil object's style or a civil style changed by `edit`, in one
     /// undo step; returns `object`. The codec checks the record before it
     /// writes anything.
-    fn civil_surface_style_edit(
+    fn civil_style_edit(
         &mut self,
         object: Handle,
         label: &str,

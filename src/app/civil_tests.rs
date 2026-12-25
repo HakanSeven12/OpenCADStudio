@@ -910,6 +910,98 @@ fn a_plugin_duplicates_a_civil_style_under_a_new_name() {
     assert_eq!(c3d::surface_style(&app.tabs[i].scene.session.document, a), Some(style), "the surface keeps its style");
 }
 
+/// Properties and a plugin (API v102) give an alignment and a profile
+/// another style, each in one undo step (#4133).
+#[test]
+fn an_alignment_and_a_profile_take_another_style() {
+    use ocs_plugin_api::host::TableOperation;
+    let (mut app, i) = app();
+    let doc = &mut app.tabs[i].scene.session.document;
+    let al = c3d::add_alignment(doc, "AL", &[Vector2::new(0.0, 0.0), Vector2::new(400.0, 0.0)], None).unwrap();
+    let pr = c3d::add_profile(doc, al, "PF", &[Vector2::new(0.0, 100.0), Vector2::new(400.0, 104.0)], &[], None).unwrap();
+    let styles = |app: &OpenCADStudio| {
+        let doc = &app.tabs[i].scene.session.document;
+        (c3d::alignment_style(doc, al).unwrap(), c3d::profile_style(doc, pr).unwrap())
+    };
+    let old = styles(&app);
+    let doc = &mut app.tabs[i].scene.session.document;
+    let red = c3d::duplicate_style(doc, old.0, "Red", "me", 1.8e9).unwrap();
+    let steep = c3d::duplicate_style(doc, old.1, "Steep", "me", 1.8e9).unwrap();
+
+    for (h, field, name, new) in [(al, cv::ALIGNMENT_STYLE, "Red", (red, old.1)), (pr, cv::PROFILE_STYLE, "Steep", (old.0, steep))] {
+        app.tabs[i].scene.session.selection_set.selected = [h].into_iter().collect();
+        app.refresh_properties();
+        let _ = app.on_prop_geom_choice_changed(field, name.into());
+        assert_eq!(styles(&app), new, "{name}");
+        let doc = &app.tabs[i].scene.session.document;
+        let row = cv::properties(doc.get_entity(h).unwrap(), doc).into_iter().flat_map(|s| s.props).find(|r| r.field == field).unwrap();
+        assert!(matches!(row.value, crate::scene::model::object::PropValue::Choice { ref selected, ref options } if selected == name && options.len() == 2));
+        undo(&mut app);
+        assert_eq!(styles(&app), old);
+    }
+
+    let mut host = crate::app::plugin_host::HostSession::new(&mut app, i);
+    assert_eq!(host.table_operation(TableOperation::CivilAlignmentStyleSet { alignment: al, style: red }), Ok(al));
+    assert_eq!(host.table_operation(TableOperation::CivilProfileStyleSet { profile: pr, style: steep }), Ok(pr));
+    assert!(host.table_operation(TableOperation::CivilAlignmentStyleSet { alignment: al, style: steep }).is_err());
+    assert_eq!(styles(&app), (red, steep));
+}
+
+/// A plugin changes what a style draws with: a component's colour, layer and
+/// linetype, a point's marker, a label's text and a profile view's
+/// exaggeration (API v102, #4133).
+#[test]
+fn a_plugin_changes_what_civil_styles_draw_with() {
+    use document::types::Color;
+    use ocs_plugin_api::host::{CivilStyleComponent, TableOperation as Op};
+    let (mut app, i) = app();
+    let (a, _) = styled_surfaces(&mut app);
+    let doc = &mut app.tabs[i].scene.session.document;
+    let surface = c3d::surface_style(doc, a).unwrap();
+    let al = c3d::add_alignment(doc, "AL", &[Vector2::new(0.0, 0.0), Vector2::new(400.0, 0.0)], None).unwrap();
+    c3d::add_profile(doc, al, "PF", &[Vector2::new(0.0, 100.0), Vector2::new(400.0, 104.0)], &[], None).unwrap();
+    c3d::add_profile_view(doc, al, "PV", Vector2::new(0.0, 0.0), None).unwrap();
+    let view_style = c3d::add_profile_view_style(doc, "Tall", 5.0).unwrap();
+    let label = c3d::add_point_label_style(doc, "Label", |_| {}).unwrap();
+    let before = c3d::style_display(doc, surface).unwrap();
+    let depth = app.tabs[i].history.undo_stack.len();
+
+    let change = |component| Op::CivilStyleDisplaySet { style: surface, components: vec![component], marker_kind: None, marker_size: None };
+    let red = CivilStyleComponent { index: 3, color: Some(Color::Index(1)), layer: Some("0".into()), linetype: Some("continuous".into()), lineweight: Some(50), ..Default::default() };
+    let mut host = crate::app::plugin_host::HostSession::new(&mut app, i);
+    assert_eq!(host.table_operation(change(red.clone())), Ok(surface));
+    for wrong in [
+        change(CivilStyleComponent { layer: Some("nowhere".into()), ..red.clone() }),
+        change(CivilStyleComponent { linetype: Some("nowhere".into()), ..red.clone() }),
+        change(CivilStyleComponent { index: 99, ..red.clone() }),
+        Op::CivilStyleDisplaySet { style: surface, components: vec![], marker_kind: Some(2), marker_size: None },
+        Op::CivilStyleDisplaySet { style: surface, components: vec![], marker_kind: None, marker_size: None },
+        Op::CivilLabelStyleTextSet { style: label, component: Some(99), height: Some(1.0), color: None, orientation: None },
+        Op::CivilLabelStyleTextSet { style: surface, component: None, height: Some(1.0), color: None, orientation: None },
+        Op::CivilProfileViewStyleExaggerationSet { style: view_style, exaggeration: 0.0 },
+    ] {
+        assert!(host.table_operation(wrong.clone()).is_err(), "{wrong:?}");
+    }
+    assert_eq!(host.table_operation(Op::CivilLabelStyleTextSet { style: label, component: None, height: Some(0.005), color: Some(Color::Index(3)), orientation: Some(1) }), Ok(label));
+    assert_eq!(host.table_operation(Op::CivilProfileViewStyleExaggerationSet { style: view_style, exaggeration: 20.0 }), Ok(view_style));
+
+    let doc = &app.tabs[i].scene.session.document;
+    let mut want = before;
+    let line = &mut want.lists[0][3];
+    line.color = Color::Index(1);
+    line.layer = doc.layers.get("0").unwrap().handle;
+    line.linetype = doc.line_types.get("continuous").unwrap().handle;
+    line.lineweight = 50;
+    assert_eq!(c3d::style_display(doc, surface), Some(want));
+    let text = c3d::label_style(doc, label).unwrap();
+    assert!(!text.components.is_empty() && text.components.iter().all(|c| c.height == Some(0.005) && c.text_color == Some(Color::Index(3))));
+    assert_eq!(text.settings.orientation, Some(1));
+    let document::objects::ObjectType::Civil(style) = doc.objects.get(&view_style).unwrap() else { panic!() };
+    assert_eq!(style.profile_view_style_settings().unwrap().vertical_exaggeration, 20.0);
+    app.finish_pending_history(i);
+    assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 3, "one undo step for each change, none for a refusal");
+}
+
 /// A surface and an alignment state no box in their records: a query gives
 /// the box of their triangles and their drawn line, not zeros.
 #[test]

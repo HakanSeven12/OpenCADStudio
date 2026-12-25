@@ -2462,6 +2462,39 @@ impl OpenCADStudio {
         iced::Task::none()
     }
 
+    /// The Style row of the selected alignments or profiles: each gets the
+    /// style of that name. An alignment's label groups keep their styles.
+    pub(in crate::app) fn write_civil_style(&mut self, field: &'static str, value: &str) -> iced::Task<crate::app::Message> {
+        use crate::entities::civil as cv;
+        type Read = fn(&document::CadDocument, Handle) -> Option<Handle>;
+        type Write = fn(&mut document::CadDocument, Handle, Handle) -> Result<(), document::error::DxfError>;
+        let (kind, held, set): (_, Read, Write) = if field == cv::ALIGNMENT_STYLE {
+            (c3d::CivilStyleKind::Alignment, c3d::alignment_style, c3d::set_alignment_style)
+        } else {
+            (c3d::CivilStyleKind::Profile, c3d::profile_style, c3d::set_profile_style)
+        };
+        let i = self.active_tab;
+        let doc = &self.tabs[i].scene.session.document;
+        let Some(style) = cv::style_choices(doc, kind).into_iter().find(|s| s.0 == value).map(|s| s.1) else {
+            return iced::Task::none();
+        };
+        let mut handles = self.property_target_handles(i);
+        handles.retain(|h| held(&self.tabs[i].scene.session.document, *h).is_some_and(|s| s != style));
+        if handles.is_empty() {
+            return iced::Task::none();
+        }
+        self.push_undo_snapshot(i, "PROPERTIES");
+        for h in handles {
+            if let Err(e) = set(&mut self.tabs[i].scene.session.document, h, style) {
+                self.command_line.push_error(&e.to_string());
+            }
+        }
+        self.tabs[i].dirty = true;
+        self.tabs[i].scene.bump_geometry();
+        self.refresh_properties();
+        iced::Task::none()
+    }
+
     /// A parcel's Information row written to the selected parcels (Style,
     /// Parcel Area Label Style, Label Is Pinned, Name, Description). A
     /// cleared name gives the parcel back its style's name template.

@@ -425,6 +425,36 @@ mod tests {
                 y_axis: [-1.0, 0.0, 0.0],
             },
             TableOperation::AppIdCreate { name: "SPM".into() },
+            TableOperation::CivilAlignmentStyleSet {
+                alignment: document::Handle::new(0x34),
+                style: document::Handle::new(0x35),
+            },
+            TableOperation::CivilProfileStyleSet {
+                profile: document::Handle::new(0x36),
+                style: document::Handle::new(0x37),
+            },
+            TableOperation::CivilStyleDisplaySet {
+                style: document::Handle::new(0x33),
+                components: vec![crate::host::CivilStyleComponent {
+                    index: 3,
+                    color: Some(document::types::Color::Index(30)),
+                    layer: Some("C-TOPO".into()),
+                    ..Default::default()
+                }],
+                marker_kind: Some(34),
+                marker_size: None,
+            },
+            TableOperation::CivilLabelStyleTextSet {
+                style: document::Handle::new(0x38),
+                component: None,
+                height: Some(0.0025),
+                color: None,
+                orientation: Some(1),
+            },
+            TableOperation::CivilProfileViewStyleExaggerationSet {
+                style: document::Handle::new(0x39),
+                exaggeration: 10.0,
+            },
         ] {
             let bytes = bincode::serialize(&PluginRequest::TableOperation {
                 operation: operation.clone(),

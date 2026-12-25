@@ -10,6 +10,7 @@
 
 - A preset view and a click on the ViewCube turn about what is in view, so a drawing at its real height stays in sight (#5876). Walls of a shaded mesh stay flat up to their corners (#5879).
 - `IMAGEATTACH`: a typed number is the width of the image (#5878). `OSMODE` and `ORTHOMODE` answer what the status bar shows (#5874).
+- Alignments and profiles have a **Style** row in Properties, and a plugin can give them another style (`CivilAlignmentStyleSet`, `CivilProfileStyleSet`, API v102, #4133). A plugin can also change what a civil style draws with: the visibility, colour, layer, linetype and lineweight of its components, a point style's marker, the height, colour and orientation of a label style's text, and a profile view style's vertical exaggeration.
 - **Plugins:** `drawing.records@1` reads another open drawing (`tab_id`, API v101, #5882); `VIEWDIR` and `PERSPECTIVE` can be read (#5875); tabs stay in sight while their page scrolls (#5880); Escape empties a search field (#5881); a panel never takes over a command of the same name (#5873); after a change of language a plugin hears again what is on screen (#5877).
 - The surface of a grading group places the daylight points across from those of the footprint (#5883).
 - A 2D polyline of a DWG with a width on some vertices keeps the others thin in a DXF too (hakanaktt/acadrust#1877).

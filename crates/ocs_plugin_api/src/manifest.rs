@@ -596,8 +596,15 @@
 /// another open drawing, which is only read. An older host refuses a query
 /// that names one.
 ///
+/// v102 appends `TableOperation::CivilAlignmentStyleSet` and
+/// `TableOperation::CivilProfileStyleSet` (an alignment's and a profile's
+/// style), `TableOperation::CivilStyleDisplaySet` (the components and marker
+/// of a civil style), `TableOperation::CivilLabelStyleTextSet` and
+/// `TableOperation::CivilProfileViewStyleExaggerationSet`. A v101 host cannot
+/// decode them, so a plugin that sends them declares v102.
+///
 /// [`ListTreeRow`]: crate::dialog::ListTreeRow
-pub const API_VERSION: u32 = 101;
+pub const API_VERSION: u32 = 102;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

@@ -1949,6 +1949,23 @@ pub const PARCEL_NUMBER_FIELD: &str = "ext_civil_parcel_number";
 /// surface styles).
 pub const SURFACE_STYLE: &str = "ext_civil_surface_style";
 
+/// The Style rows of an alignment and of a profile (editable: the drawing's
+/// alignment and profile styles).
+pub const ALIGNMENT_STYLE: &str = "ext_civil_alignment_style";
+pub const PROFILE_STYLE: &str = "ext_civil_profile_style";
+
+/// The drawing's styles of `kind` by name, sorted.
+pub fn style_choices(document: &document::Document, kind: document::classes::aec::civil::CivilStyleKind) -> Vec<(String, Handle)> {
+    let mut list = document::classes::aec::civil::civil_styles(document, kind);
+    for style in &mut list {
+        if style.0.is_empty() {
+            style.0 = "Standard".into();
+        }
+    }
+    list.sort_by_key(|s| s.0.to_lowercase());
+    list
+}
+
 /// The drawing's surface styles by name, sorted: the `AECC_SURFACE_STYLE`
 /// objects listed in the styles' collection (whose class is the same, but
 /// whose owner is the style tree).
@@ -2183,7 +2200,29 @@ fn other_properties(data: &ToolsetEntity, handle: u64, document: &document::Docu
         _ => String::new(),
     };
     let row = |label: &str, field: &'static str, value: String| ro_prop(crate::t!(label).as_ref(), field, value);
+    // The Style row of an object of `kind`; none when its style is not read.
+    let style_row = |field: &'static str, kind: c3d::CivilStyleKind, current: Option<Handle>| {
+        current.map(|current| {
+            let list = style_choices(document, kind);
+            crate::entities::object::Property {
+                label: crate::t!("Style").into_owned(),
+                field,
+                value: crate::entities::object::PropValue::Choice {
+                    selected: list.iter().find(|s| s.1 == current).map(|s| s.0.clone()).unwrap_or_default(),
+                    options: list.into_iter().map(|s| s.0).collect(),
+                },
+            }
+        })
+    };
     let rows = match data.dxf_name.as_str() {
+        "AECC_ALIGNMENT" => [row("Name", "ext_civil_name", data.alignment_name().unwrap_or_default())]
+            .into_iter()
+            .chain(style_row(ALIGNMENT_STYLE, c3d::CivilStyleKind::Alignment, c3d::alignment_style(document, Handle::new(handle))))
+            .collect(),
+        "AECC_PROFILE" => [row("Name", "ext_civil_name", data.profile_name().unwrap_or_default())]
+            .into_iter()
+            .chain(style_row(PROFILE_STYLE, c3d::CivilStyleKind::Profile, c3d::profile_style(document, Handle::new(handle))))
+            .collect(),
         "AECC_SAMPLE_LINE" => vec![
             row("Name", "ext_civil_name", data.decode().strings.get(2).cloned().unwrap_or_default()),
             row("Station", "ext_civil_station", data.sample_line_station().map(|s| format!("{s:.3}")).unwrap_or_default()),

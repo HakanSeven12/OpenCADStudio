@@ -576,6 +576,64 @@ pub enum TableOperation {
     /// for a name the drawing already has. One undo step; returns the
     /// record's handle (API v99).
     AppIdCreate { name: String },
+    /// Give the civil alignment `alignment` the alignment style `style` (an
+    /// `AECC_ALIGNMENT_STYLE` of the drawing). Its geometry, stations,
+    /// labels, profiles, name and layer stay. One undo step; returns
+    /// `alignment` (API v102).
+    CivilAlignmentStyleSet { alignment: Handle, style: Handle },
+    /// Give the civil profile `profile` the profile style `style` (an
+    /// `AECC_PROFILE_STYLE` of the drawing). Its geometry, labels, name and
+    /// layer stay. One undo step; returns `profile` (API v102).
+    CivilProfileStyleSet { profile: Handle, style: Handle },
+    /// Change how the civil style `style` draws its object: named values of
+    /// its components (surface, alignment, profile, profile view, point and
+    /// other object styles) and, for a point or marker style, its marker.
+    /// Every object in the style follows, and what is not given stays.
+    /// `marker_kind` is 0 dot, 1 blank, 2 plus, 3 x or 4 vertical line, plus
+    /// 32 for a circle and 64 for a square around it. Refused as a whole for
+    /// a component the style does not have, an unknown layer or linetype and
+    /// a value out of range. One undo step; returns `style` (API v102).
+    CivilStyleDisplaySet {
+        style: Handle,
+        components: Vec<CivilStyleComponent>,
+        marker_kind: Option<u16>,
+        marker_size: Option<f64>,
+    },
+    /// Change the text of the civil label style `style`: the height and
+    /// colour of its text components (all of them, or the one at index
+    /// `component`) and what the label is oriented to (0 the object, 1 the
+    /// view, 2 the world). What is not given stays. One undo step; returns
+    /// `style` (API v102).
+    CivilLabelStyleTextSet {
+        style: Handle,
+        component: Option<u16>,
+        height: Option<f64>,
+        color: Option<document::types::Color>,
+        orientation: Option<u8>,
+    },
+    /// Set the vertical exaggeration of the profile view style `style`; the
+    /// views whose vertical scale follows the style take it. One undo step;
+    /// returns `style` (API v102).
+    CivilProfileViewStyleExaggerationSet { style: Handle, exaggeration: f64 },
+}
+
+/// New values of one component of a civil style, in
+/// [`TableOperation::CivilStyleDisplaySet`]; `None` keeps the value.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct CivilStyleComponent {
+    /// 0 plan, 1 model, 2 profile, 3 section.
+    pub view: u8,
+    /// The component's place in that view's list.
+    pub index: u16,
+    pub visible: Option<bool>,
+    pub color: Option<document::types::Color>,
+    /// A layer of the drawing, by name.
+    pub layer: Option<String>,
+    /// A linetype of the drawing, by name.
+    pub linetype: Option<String>,
+    /// Hundredths of a millimetre; -1 ByLayer, -2 ByBlock, -3 default.
+    pub lineweight: Option<i16>,
+    pub linetype_scale: Option<f64>,
 }
 
 /// A station equation of

@@ -371,6 +371,9 @@ impl OpenCADStudio {
         if field == crate::entities::civil::SURFACE_STYLE {
             return self.write_surface_style(value);
         }
+        if matches!(field, crate::entities::civil::ALIGNMENT_STYLE | crate::entities::civil::PROFILE_STYLE) {
+            return self.write_civil_style(field, &value);
+        }
         if field == crate::entities::civil::PIPE_PART_SIZE {
             return self.write_pipe_part_size(value);
         }

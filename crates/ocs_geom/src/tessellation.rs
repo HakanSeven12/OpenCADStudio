@@ -9,15 +9,42 @@ pub const DISPLAY_ANGLE: f64 = PI / 9.0;
 /// Finest display angle: 5 degrees.
 pub const FINE_ANGLE: f64 = PI / 36.0;
 
-/// Whether a knot span is a sliver of the widest span, `widths` being every
-/// span's parameter width. A sliver is crossed with one chord to its end
-/// instead of being sampled: a span a thousandth of its neighbours' width
-/// with far-off control points (a closing span some exporters append) would
-/// otherwise draw a long spike that the curve's sampling by parameter never
-/// shows (#3221).
-pub fn sliver_span(width: f64, widths: impl IntoIterator<Item = f64>) -> bool {
-    let widest = widths.into_iter().fold(0.0_f64, f64::max);
-    width < 1e-3 * widest
+/// Whether the knot span `from..to` is crossed with one chord to its end
+/// instead of being sampled, `widest` being the parameter width of the widest
+/// span.
+///
+/// Only a span under a thousandth of the widest one can be, and only when the
+/// chord stands for it: the curve stays within `deviation` of it, or runs
+/// farther off it than it is long. The second is the closing span some
+/// exporters append, with far-off control points, which would otherwise draw
+/// a long spike that the curve's sampling by parameter never shows (#3221).
+/// Any other narrow span is a piece of the drawing. A joined spline keeps the
+/// parameters of its parts, so a corner one wide can follow a long part
+/// thousands wide.
+pub fn crossed_by_chord<const N: usize>(
+    point_at: impl Fn(f64) -> [f64; N],
+    from: f64,
+    to: f64,
+    widest: f64,
+    deviation: f64,
+) -> bool {
+    if to - from >= 1e-3 * widest {
+        return false;
+    }
+    let (start, end) = (point_at(from), point_at(to));
+    let length = (0..N)
+        .map(|axis| (end[axis] - start[axis]).powi(2))
+        .sum::<f64>()
+        .sqrt();
+    !leaves_chord(&point_at, from, to, deviation) || leaves_chord(&point_at, from, to, length)
+}
+
+/// The parameter width of the widest span between `boundaries`.
+pub fn widest_span(boundaries: &[f64]) -> f64 {
+    boundaries
+        .windows(2)
+        .map(|pair| pair[1] - pair[0])
+        .fold(0.0, f64::max)
 }
 
 /// Returns a finite angular threshold in radians.

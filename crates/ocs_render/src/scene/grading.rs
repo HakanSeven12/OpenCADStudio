@@ -1384,23 +1384,32 @@ fn draw(document: &mut Document, record: Handle, layer: &str, link: &Link, grade
     // a grading down to an elevation shows the fill style's), at its size.
     let at = anchor_of(link, graded).map(|p| Vector3::new(p[0], p[1], p[2]));
     let style = if first_cut == Some(false) && !link.styles[1].is_empty() { &link.styles[1] } else { &link.styles[0] };
-    if let (Some(at), Some((look, size))) = (at, style_marker(document, style)) {
-        if look.visible {
-            use ocs_model::entities::proxy_graphics::{MarkerSize, MARKER};
-            let scale = match size {
-                MarkerSize::Screen(_) => 1.0,
-                MarkerSize::World(s) => s,
-            };
-            let mut polyline = Polyline3D::from_points(MARKER.iter().map(|[x, y]| Vector3::new(at.x + x * scale, at.y + y * scale, at.z)).collect());
-            polyline.common.owner_handle = record;
-            polyline.common.layer = document.layers.iter().find(|y| y.handle == look.layer).map_or_else(|| layer.to_string(), |y| y.name.clone());
-            polyline.common.color = look.color;
-            let handle = document.add_entity(EntityType::Polyline3D(polyline)).map_err(|e| e.to_string())?;
-            if let MarkerSize::Screen(percent) = size {
-                let app = ocs_model::entities::point::SCREEN_MARKER_APP;
-                crate::entities::dispatch::set_entity_xdata(document, handle, app, Some(vec![XDataValue::Real(f64::from(percent))]));
-            }
-        }
+    match at {
+        Some(at) => draw_marker(document, record, layer, at, style),
+        None => Ok(()),
+    }
+}
+
+/// Puts the center marker of grading style `style` at `at` in the block
+/// `record` (nothing when the style hides it).
+fn draw_marker(document: &mut Document, record: Handle, layer: &str, at: Vector3, style: &str) -> Result<(), String> {
+    let Some((look, size)) = style_marker(document, style) else { return Ok(()) };
+    if !look.visible {
+        return Ok(());
+    }
+    use ocs_model::entities::proxy_graphics::{MarkerSize, MARKER};
+    let scale = match size {
+        MarkerSize::Screen(_) => 1.0,
+        MarkerSize::World(s) => s,
+    };
+    let mut polyline = Polyline3D::from_points(MARKER.iter().map(|[x, y]| Vector3::new(at.x + x * scale, at.y + y * scale, at.z)).collect());
+    polyline.common.owner_handle = record;
+    polyline.common.layer = document.layers.iter().find(|y| y.handle == look.layer).map_or_else(|| layer.to_string(), |y| y.name.clone());
+    polyline.common.color = look.color;
+    let handle = document.add_entity(EntityType::Polyline3D(polyline)).map_err(|e| e.to_string())?;
+    if let MarkerSize::Screen(percent) = size {
+        let app = ocs_model::entities::point::SCREEN_MARKER_APP;
+        crate::entities::dispatch::set_entity_xdata(document, handle, app, Some(vec![XDataValue::Real(f64::from(percent))]));
     }
     Ok(())
 }
@@ -1474,6 +1483,89 @@ fn group_lines(document: &Document, group: Handle) -> Vec<Vec<Vector3>> {
         }
     }
     out
+}
+
+/// The lines of `lines` inside `ring` that run in from its outline, one
+/// after another (a line wholly inside, touching no outline, is left out).
+fn spurs_in(ring: &[Vector3], lines: &[Vec<Vector3>]) -> Vec<(Vector3, Vector3)> {
+    let near = |p: Vector3, a: Vector3, b: Vector3| {
+        let (dx, dy) = (b.x - a.x, b.y - a.y);
+        let length2 = dx * dx + dy * dy;
+        let t = if length2 > 0.0 { (((p.x - a.x) * dx + (p.y - a.y) * dy) / length2).clamp(0.0, 1.0) } else { 0.0 };
+        (a.x + t * dx - p.x).hypot(a.y + t * dy - p.y) <= NEAR
+    };
+    let on_outline = |p: Vector3| (0..ring.len()).any(|i| near(p, ring[i], ring[(i + 1) % ring.len()]));
+    let mut inside: Vec<(Vector3, Vector3)> = lines
+        .iter()
+        .flat_map(|l| l.windows(2).map(|w| (w[0], w[1])))
+        .filter(|(a, b)| {
+            let m = (*a + *b) * 0.5;
+            !on_outline(m) && in_polygon(ring, [m.x, m.y])
+        })
+        .collect();
+    let same = |p: Vector3, q: Vector3| (p.x - q.x).hypot(p.y - q.y) <= NEAR;
+    let mut reached: Vec<Vector3> = Vec::new();
+    let mut out = Vec::new();
+    loop {
+        let Some(k) = inside.iter().position(|(a, b)| [a, b].iter().any(|p| on_outline(**p) || reached.iter().any(|r| same(*r, **p)))) else { break };
+        let (a, b) = inside.swap_remove(k);
+        reached.extend([a, b]);
+        out.push((a, b));
+    }
+    out
+}
+
+/// Where an infill's center marker stands: the middle of the piece of the
+/// vertical line through the middle of its extents that holds that
+/// middle, else of the horizontal one's, else of the longest piece of
+/// either (measured: i1, v1 to v5; `spurs` part its area as its outline
+/// does).
+/// ponytail: of equal longest pieces the last (upper, then east) is taken;
+/// the records' choice there is not known (v4 takes the lower).
+fn infill_mark(ring: &[Vector3], spurs: &[(Vector3, Vector3)]) -> [f64; 2] {
+    let (lo, hi) = ring.iter().fold(([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]), |(lo, hi), p| ([lo[0].min(p.x), lo[1].min(p.y)], [hi[0].max(p.x), hi[1].max(p.y)]));
+    let c = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0];
+    let segments: Vec<(Vector3, Vector3)> = (0..ring.len()).map(|i| (ring[i], ring[(i + 1) % ring.len()])).chain(spurs.iter().copied()).collect();
+    // The pieces inside of the line `axis` (0 the vertical) through `c`.
+    let pieces = |axis: usize| -> Vec<(f64, f64)> {
+        let across = axis;
+        let get = |p: Vector3| if across == 0 { [p.x, p.y] } else { [p.y, p.x] };
+        let mut cuts = Vec::new();
+        let mut lying = Vec::new();
+        for &(a, b) in &segments {
+            let (a, b) = (get(a), get(b));
+            if (a[0] - c[across]).abs() <= NEAR && (b[0] - c[across]).abs() <= NEAR {
+                cuts.extend([a[1], b[1]]);
+                lying.push((a[1].min(b[1]), a[1].max(b[1])));
+            } else if (a[0] > c[across]) != (b[0] > c[across]) {
+                cuts.push(a[1] + (c[across] - a[0]) / (b[0] - a[0]) * (b[1] - a[1]));
+            }
+        }
+        cuts.sort_by(f64::total_cmp);
+        cuts.dedup_by(|x, y| (*x - *y).abs() <= NEAR);
+        let point = |t: f64| if across == 0 { [c[0], t] } else { [t, c[1]] };
+        cuts.windows(2)
+            .map(|w| (w[0], w[1]))
+            .filter(|(a, b)| {
+                let m = (a + b) / 2.0;
+                in_polygon(ring, point(m)) && !lying.iter().any(|(l, h)| *l <= m && m <= *h)
+            })
+            .collect()
+    };
+    let (vertical, horizontal) = (pieces(0), pieces(1));
+    let mark = |axis: usize, (a, b): (f64, f64)| if axis == 0 { [c[0], (a + b) / 2.0] } else { [(a + b) / 2.0, c[1]] };
+    if let Some(p) = vertical.iter().find(|(a, b)| *a < c[1] - NEAR && c[1] + NEAR < *b) {
+        return mark(0, *p);
+    }
+    if let Some(p) = horizontal.iter().find(|(a, b)| *a < c[0] - NEAR && c[0] + NEAR < *b) {
+        return mark(1, *p);
+    }
+    vertical
+        .iter()
+        .map(|p| (0, *p))
+        .chain(horizontal.iter().map(|p| (1, *p)))
+        .max_by(|x, y| (x.1 .1 - x.1 .0).total_cmp(&(y.1 .1 - y.1 .0)))
+        .map_or(c, |(axis, p)| mark(axis, p))
 }
 
 /// Whether plan point `p` is inside polygon `ring` (even-odd).
@@ -1597,12 +1689,17 @@ fn region_round(lines: &[Vec<Vector3>], pick: [f64; 2]) -> Option<Vec<Vector3>> 
 /// Adds an infill to `group` over the closed area round `pick` that the
 /// group's footprints and target lines bound. `Ok(None)`: no closed area
 /// there (measured: the command then ends without a message).
-pub fn add_infill(document: &mut Document, group: Handle, pick: [f64; 2], layer: &str) -> Result<Option<Handle>, String> {
+pub fn add_infill(document: &mut Document, group: Handle, pick: [f64; 2], layer: &str, style: &str) -> Result<Option<Handle>, String> {
     // Graded or filled already: nothing to fill.
     if faces_of(document, group).iter().any(|t| in_triangle(pick, t)) {
         return Ok(None);
     }
-    let Some(boundary) = region_round(&group_lines(document, group), pick) else {
+    // The site's lines bound it too (measured: a feature line across a
+    // pad's top parts the area an infill fills there, v3).
+    let site = site_lines(document, group);
+    let mut lines = group_lines(document, group);
+    lines.extend(site.iter().cloned());
+    let Some(boundary) = region_round(&lines, pick) else {
         return Ok(None);
     };
     let (name, record) = new_block(document)?;
@@ -1611,6 +1708,10 @@ pub fn add_infill(document: &mut Document, group: Handle, pick: [f64; 2], layer:
     polyline.common.owner_handle = record;
     polyline.common.layer = layer.to_string();
     document.add_entity(EntityType::Polyline3D(polyline)).map_err(|e| e.to_string())?;
+    // ponytail: the marker at the outline's mean elevation, not the face's there.
+    let z = boundary.iter().map(|p| p.z).sum::<f64>() / boundary.len() as f64;
+    let [x, y] = infill_mark(&boundary, &spurs_in(&boundary, &site));
+    draw_marker(document, record, layer, Vector3::new(x, y, z), style)?;
     let mut values = vec![XDataValue::String(INFILL.into()), XDataValue::Handle(group)];
     values.extend(boundary.into_iter().map(XDataValue::Point3D));
     let handle = place(document, name, record, layer, values)?;

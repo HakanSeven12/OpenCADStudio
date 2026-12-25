@@ -1298,6 +1298,7 @@ impl OpenCADStudio {
         let i = self.active_tab;
         let Some(group) = self.grading_group() else { return };
         let layer = self.grading_doc().layer.clone();
+        let [style, _] = self.grading_styles(false);
         let mut xy = args.split_whitespace().filter_map(|v| v.parse::<f64>().ok());
         let (Some(x), Some(y)) = (xy.next(), xy.next()) else { return };
         self.push_undo_snapshot(i, "CREATEGRADINGINFILL");
@@ -1306,7 +1307,7 @@ impl OpenCADStudio {
             return self.command_line.push_error(&crate::t!("The layer cannot be made."));
         }
         let doc = &mut self.tabs[i].scene.session.document;
-        match grading::add_infill(doc, Handle::new(group), [x, y], &layer) {
+        match grading::add_infill(doc, Handle::new(group), [x, y], &layer, &style) {
             Ok(Some(_)) => {
                 self.tabs[i].dirty = true;
                 self.tabs[i].scene.bump_geometry();

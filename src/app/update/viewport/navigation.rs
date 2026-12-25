@@ -225,7 +225,7 @@ impl OpenCADStudio {
         // No rubber-band origin (perp/extension feet don't apply to a free drag).
         self.snapper.from_point = None;
         let (go, gr) = self.drafting_grid_basis(i);
-        self.sync_osnap_z_plane(i);
+        self.sync_osnap_z_plane(i, view_rot);
         let snap_hit = self.snapper.snap(
             raw,
             p,

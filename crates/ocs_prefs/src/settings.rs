@@ -659,6 +659,9 @@ pub struct UserSettings {
     /// OSNAPZ: object snaps take the current elevation instead of the
     /// snapped object's Z.
     pub osnap_z: bool,
+    /// OSNAPZ 2: the same, but only while the view looks straight down on
+    /// the current UCS; a tilted view keeps the snapped object's Z.
+    pub osnap_z_in_plan: bool,
     /// PROJMODE: the plane TRIM and EXTEND work in (0 and 1 the current
     /// UCS, 2 the view).
     pub proj_mode: i16,
@@ -1153,6 +1156,7 @@ impl Default for UserSettings {
             selection_cycling: false,
             selection_cycling_mode: None,
             osnap_z: false,
+            osnap_z_in_plan: false,
             proj_mode: 1,
             select_similar_mode: crate::scene::SELECT_SIMILAR_DEFAULT,
             double_click_block_refedit: false,

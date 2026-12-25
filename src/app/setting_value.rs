@@ -45,7 +45,7 @@ impl OpenCADStudio {
                 u8::from(self.prefs.show_ucs_icon) + 2 * u8::from(self.prefs.ucs_icon_at_origin),
             ))),
             "SAVETIME" => Some(Number(self.prefs.savetime_min.into())),
-            "OSNAPZ" => flag(self.prefs.osnap_z),
+            "OSNAPZ" => Some(Number(self.osnapz().into())),
             "PROJMODE" => Some(Number(self.prefs.proj_mode.into())),
             "POLARANG" => Some(Number(self.prefs.polar_increment_deg.into())),
             "SNAPMODE" => flag(self.snapper.grid_snap()),

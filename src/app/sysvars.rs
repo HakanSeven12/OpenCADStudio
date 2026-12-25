@@ -3018,17 +3018,15 @@ fn setvar_osnapz(
     value: &Option<String>,
     cmd: &str,
 ) -> Option<Task<Message>> {
-    let current = i16::from(app.prefs.osnap_z);
+    let current = app.osnapz();
     let prompt = crate::ui::command_line::value_prompt("OSNAPZ", &current);
     match value
         .as_deref()
-        .map(|v| v.trim().parse::<i16>().ok().filter(|v| (0..=1).contains(v)))
+        .map(|v| v.trim().parse::<i16>().ok().filter(|v| (0..=2).contains(v)))
     {
-        Some(Some(mode)) => {
-            app.set_osnapz(mode != 0);
-        }
+        Some(Some(mode)) => app.set_osnapz(mode),
         Some(None) => {
-            let (min, max) = (0, 1);
+            let (min, max) = (0, 2);
             app.command_line.push_rejection(&crate::tf!(
                 "Requires an integer between {min} and {max}."
             ));

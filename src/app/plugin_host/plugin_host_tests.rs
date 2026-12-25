@@ -13075,7 +13075,7 @@ fn a_plugin_sets_the_running_object_snaps() {
     app.automation_op(r#"{"op":"new"}"#);
     let tab = app.active_tab;
     let mut host = HostSession::new(&mut app, tab);
-    for (name, value) in [("OSMODE", 0.0), ("osmode", 35.0), ("OSNAPZ", 1.0), ("OSNAPZ", 0.0)] {
+    for (name, value) in [("OSMODE", 0.0), ("osmode", 35.0), ("OSNAPZ", 1.0), ("OSNAPZ", 2.0), ("OSNAPZ", 0.0)] {
         let value = HostSettingValue::Number(value);
         assert_eq!(host.set_system_variable(name, value.clone()), Ok(value.clone()), "{name}");
         assert_eq!(host.read_system_variable(name), Some(value), "{name}");
@@ -13083,7 +13083,7 @@ fn a_plugin_sets_the_running_object_snaps() {
     for (name, value) in [
         ("OSMODE", HostSettingValue::Number(1.5)),
         ("OSMODE", HostSettingValue::Number(-1.0)),
-        ("OSNAPZ", HostSettingValue::Number(2.0)),
+        ("OSNAPZ", HostSettingValue::Number(3.0)),
         ("OSNAPZ", HostSettingValue::Text("1".into())),
     ] {
         assert!(host.set_system_variable(name, value).is_err(), "{name}");

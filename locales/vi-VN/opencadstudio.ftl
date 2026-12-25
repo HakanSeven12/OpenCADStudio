@@ -8275,6 +8275,7 @@ measurement =
     .quick-vertical = Dọc = { $value }
     .quick-length = Chiều dài = { $value }
     .quick-parallel = Khoảng cách = { $value }
+    .quick-angle = Góc = { $value }
     .area-preview =
         { $current }
         Tổng diện tích xem trước = { $total }

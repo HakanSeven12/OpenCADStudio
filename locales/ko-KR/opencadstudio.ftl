@@ -8267,6 +8267,7 @@ measurement =
     .quick-vertical = 수직 = { $value }
     .quick-length = 길이 = { $value }
     .quick-parallel = 거리 = { $value }
+    .quick-angle = 각도 = { $value }
     .area-preview =
         { $current }
         Preview total area = { $total }

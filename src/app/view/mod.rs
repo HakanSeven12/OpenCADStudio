@@ -3754,8 +3754,9 @@ bg={bg_ms:.1}ms n={view_count}"
                 if !tab.is_start {
                     let (labels, area) = self.measurement_screen_labels(i, command_line_inset);
                     if !labels.is_empty() {
-                        viewport_stack =
-                            viewport_stack.push(overlay::measurement_labels_overlay(labels, area));
+                        let angles = self.measurement_screen_angles(i, command_line_inset);
+                        viewport_stack = viewport_stack
+                            .push(overlay::measurement_labels_overlay(labels, angles, area));
                     }
                     if let Some(readout) = self.measurement_readout(i) {
                         viewport_stack = viewport_stack.push(overlay::measurement_overlay(

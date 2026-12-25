@@ -8265,6 +8265,7 @@ measurement =
     .quick-vertical = Pysty = { $value }
     .quick-length = Pituus = { $value }
     .quick-parallel = Etäisyys = { $value }
+    .quick-angle = Kulma = { $value }
     .area-preview =
         { $current }
         Preview total area = { $total }

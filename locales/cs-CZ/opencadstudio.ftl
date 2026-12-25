@@ -8271,6 +8271,7 @@ measurement =
     .quick-vertical = Svisle = { $value }
     .quick-length = Délka = { $value }
     .quick-parallel = Vzdálenost = { $value }
+    .quick-angle = Úhel = { $value }
     .area-preview =
         { $current }
         Náhled celkové plochy = { $total }

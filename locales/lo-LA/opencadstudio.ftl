@@ -8269,6 +8269,7 @@ measurement =
     .quick-vertical = ແນວຕັ້ງ = { $value }
     .quick-length = ຄວາມຍາວ = { $value }
     .quick-parallel = ໄລຍະຫ່າງ = { $value }
+    .quick-angle = ມຸມ = { $value }
     .area-preview =
         { $current }
         Preview total area = { $total }

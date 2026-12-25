@@ -8252,6 +8252,7 @@ measurement =
     .quick-vertical = ऊर्ध्वाधर = { $value }
     .quick-length = लंबाई = { $value }
     .quick-parallel = दूरी = { $value }
+    .quick-angle = कोण = { $value }
     .area-preview =
         { $current }
         Preview total area = { $total }

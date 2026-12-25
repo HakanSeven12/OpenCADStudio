@@ -8187,6 +8187,7 @@ measurement =
     .quick-vertical = Dikey = { $value }
     .quick-length = Uzunluk = { $value }
     .quick-parallel = Mesafe = { $value }
+    .quick-angle = Açı = { $value }
     .area-preview =
         { $current }
         Preview total area = { $total }

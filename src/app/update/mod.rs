@@ -1444,6 +1444,11 @@ impl OpenCADStudio {
             if matches!(msg, Message::CommandLine(CommandLineMsg::Escape))
                 || matches!(&msg, Message::Shortcut(ShortcutMsg::Pressed(key)) if key.rsplit('+').next() == Some("ESCAPE"))
             {
+                // A question or short form open in the dialog takes Escape
+                // first: it closes, and the next Escape closes the dialog.
+                if let Some(cancel) = self.dialog_escape_answer(kind) {
+                    return self.update(cancel);
+                }
                 // Esc backs out of a pending ALIASEDIT draft first, mirroring
                 // the shortcut editor's capture cancel; the next Esc closes.
                 if self.active_modal == Some(super::ModalKind::Aliases)

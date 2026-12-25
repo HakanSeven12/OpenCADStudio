@@ -1671,7 +1671,9 @@ fn properties_view<'a>(p: &'a Properties) -> Element<'a, Message> {
                                 Space::new().width(Fill),
                                 dialog_button(
                                     t!("Cancel"),
-                                    msg(SheetSetMsg::AddCustomCancel),
+                                    crate::ui::style::form::on_escape_first(msg(
+                                        SheetSetMsg::AddCustomCancel
+                                    )),
                                     false
                                 ),
                                 dialog_button(

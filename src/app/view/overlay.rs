@@ -3267,7 +3267,13 @@ fn qselect_content<'a>(
                     crate::ui::style::form::on_enter_first(Message::QSelect(QSelectMsg::SampleAdd)),
                     true
                 ),
-                dialog_button(t!("Cancel"), Message::QSelect(QSelectMsg::SampleCancel), false),
+                dialog_button(
+                    t!("Cancel"),
+                    crate::ui::style::form::on_escape_first(Message::QSelect(
+                        QSelectMsg::SampleCancel
+                    )),
+                    false
+                ),
             ]
             .spacing(6),
         ]

@@ -359,11 +359,21 @@ pub fn view_window<'a>(
             ))
             .size(12)
             .style(danger_text_style),
-            button(text(t!("Yes, reset")).size(12).wrapping(iced::widget::text::Wrapping::None))
-                .on_press(Message::Shortcut(ShortcutMsg::EditorResetConfirm))
-                .padding([6, 18])
-                .style(button::danger),
-            dialog_button(t!("No"), Message::Shortcut(ShortcutMsg::EditorResetDeny), false),
+            button(
+                text(t!("Yes, reset"))
+                    .size(12)
+                    .wrapping(iced::widget::text::Wrapping::None)
+            )
+            .on_press(Message::Shortcut(ShortcutMsg::EditorResetConfirm))
+            .padding([6, 18])
+            .style(button::danger),
+            dialog_button(
+                t!("No"),
+                crate::ui::style::form::on_escape_first(Message::Shortcut(
+                    ShortcutMsg::EditorResetDeny
+                )),
+                false
+            ),
         ]
         .spacing(8)
         .align_y(iced::Center)

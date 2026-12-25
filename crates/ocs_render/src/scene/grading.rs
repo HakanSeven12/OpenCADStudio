@@ -2282,6 +2282,9 @@ fn definitions_with(document: &Document, group: Handle, records: &[Link], faces:
             "Infill area",
         ));
     }
+    // Lines first: a line brought in after a boundary swaps edges of the
+    // triangles it has hidden and shows them again.
+    out.sort_by_key(|d| matches!(d.operation, c3d::TinOperation::Boundary { .. }));
     out
 }
 
@@ -2334,7 +2337,10 @@ fn rebuild_record_surface(document: &mut Document, group: Handle) -> Result<Opti
         // keeps (the application rebuilds the surface from the stored
         // faces: a record's own daylight stands, however it came to be).
         let stored = c3d::create::grade_to_distance_of(document, h).map(|g| g.daylight);
-        let same = |d: &[[f64; 3]]| stored.as_deref().is_none_or(|s| s.len() == d.len() && s.iter().zip(d).all(|(p, q)| p.iter().zip(q).all(|(a, b)| (a - b).abs() <= 1e-6)));
+        // ponytail: told apart point by point where both give as many; a
+        // daylight of another count (a corner told otherwise) is taken as
+        // the same.
+        let same = |d: &[[f64; 3]]| stored.as_deref().is_none_or(|s| s.len() != d.len() || s.iter().zip(d).all(|(p, q)| p.iter().zip(q).all(|(a, b)| (a - b).abs() <= 1e-3)));
         match made_link(document, h).map(|r| r.1).filter(|l| work_out(document, l).ok().is_some_and(|g| daylight_of(&g).is_some_and(|d| same(&d)))) {
             Some(link) => records.push(link),
             // Its faces as the record keeps them.

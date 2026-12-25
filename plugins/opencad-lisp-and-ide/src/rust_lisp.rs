@@ -2803,6 +2803,7 @@ pub fn is_host_setvar_supported(key: &str) -> bool {
             | "FRAME"
             | "IMAGEFRAME"
             | "PDFFRAME"
+            | "GEOMARKERVISIBILITY"
             | "DWFFRAME"
             | "DGNFRAME"
             | "XCLIPFRAME"

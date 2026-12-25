@@ -46,6 +46,9 @@ impl OpenCADStudio {
             ))),
             "SAVETIME" => Some(Number(self.prefs.savetime_min.into())),
             "OSNAPZ" => flag(self.prefs.osnap_z),
+            "GEOMARKERVISIBILITY" => flag(crate::scene::scene_markers::shows_geographic_marker(
+                &self.tabs[i].scene.session.document,
+            )),
             "PROJMODE" => Some(Number(self.prefs.proj_mode.into())),
             "POLARANG" => Some(Number(self.prefs.polar_increment_deg.into())),
             "SNAPMODE" => flag(self.snapper.grid_snap()),

@@ -2784,8 +2784,9 @@ pub trait HostApi {
     /// The desktop host sets `CLAYER`, `SNAPANG` (degrees), `OSMODE` (the
     /// running object snaps), `OSNAPZ` (0 or 1) and what the next `HATCH`
     /// starts with: `HPNAME` (a pattern name, refused when the pattern file
-    /// lacks it), `HPSCALE` (positive) and `HPANG` (degrees). `system_variable`
-    /// reads them back too.
+    /// lacks it), `HPSCALE` (positive) and `HPANG` (degrees).
+    /// `GEOMARKERVISIBILITY` (0 or 1) is kept with the drawing and is one
+    /// undo step. `system_variable` reads them all back too.
     fn set_system_variable(
         &mut self,
         _name: &str,

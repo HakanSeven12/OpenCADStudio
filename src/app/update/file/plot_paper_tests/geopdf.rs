@@ -354,3 +354,40 @@ fn svg_only_plot_preferences_are_stored_but_ignored_by_pdf() {
     assert!(app.plot_ui.plot_dialog.non_scaling_stroke);
     assert!(app.plot_ui.plot_dialog.text_as_outlines);
 }
+
+/// GEOMARKERVISIBILITY 0 hides the marker of the geographic location and
+/// nothing else: the drawing and its GeoPDF keep the location, also after
+/// saving. Putting it back to 1 shows the marker again.
+#[test]
+fn a_hidden_geographic_marker_leaves_the_location_in_the_drawing_and_the_geopdf() {
+    let mut app = geopdf_model_app();
+    let i = app.active_tab;
+    let marker_shows = |app: &OpenCADStudio| {
+        let markers = app.tabs[i].scene.scene_markers();
+        markers.iter().any(|wire| wire.name.as_str().starts_with("geomarker-"))
+    };
+    let place = |document: &document::Document| {
+        crate::io::crs::document_crs(document).unwrap().and_then(|crs| crs.code())
+    };
+    let before = place(&app.tabs[i].scene.session.document);
+    assert_eq!(before, Some(5514));
+    assert!(marker_shows(&app), "a drawing that says nothing shows it");
+
+    let _ = app.run_command_line("GEOMARKERVISIBILITY 0");
+    assert!(!marker_shows(&app));
+    assert_eq!(place(&app.tabs[i].scene.session.document), before);
+    let page = app.extents_plot_job().expect("georeferenced model extents");
+    assert!(page.geopdf.is_some());
+
+    let folder = std::env::temp_dir().join(format!("ocs-geomarker-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("located.dwg");
+    crate::io::save(&app.tabs[i].scene.session.document, &file).unwrap();
+    let saved = crate::io::load_file(&file).unwrap();
+    std::fs::remove_dir_all(&folder).unwrap();
+    assert!(!crate::scene::scene_markers::shows_geographic_marker(&saved));
+    assert_eq!(place(&saved), before);
+
+    let _ = app.run_command_line("GEOMARKERVISIBILITY 1");
+    assert!(marker_shows(&app));
+}

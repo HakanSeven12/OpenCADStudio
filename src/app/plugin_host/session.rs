@@ -300,6 +300,13 @@ impl<'a> HostSession<'a> {
                 hatch::set_hpname(&pattern);
                 Ok(HostSettingValue::Text(pattern))
             }
+            ("GEOMARKERVISIBILITY", HostSettingValue::Number(shown))
+                if shown == 0.0 || shown == 1.0 =>
+            {
+                self.show_geographic_marker(shown == 1.0);
+                Ok(HostSettingValue::Number(shown))
+            }
+            ("GEOMARKERVISIBILITY", _) => Err("GEOMARKERVISIBILITY: 0 or 1 required".to_owned()),
             ("HPSCALE", HostSettingValue::Number(scale)) => hatch::set_hpscale(scale)
                 .then(|| HostSettingValue::Number(hatch::hpscale()))
                 .ok_or_else(|| "HPSCALE: positive number required".to_owned()),

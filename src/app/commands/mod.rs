@@ -1759,6 +1759,7 @@ inventory::submit!(crate::command::CommandRegistration {
         "SELECTIONCYCLING",
         "VPCONTROL",
         "OSNAPZ",
+        "GEOMARKERVISIBILITY",
         "PROJMODE",
         "DYNDIGRIP",
         "DYNDIVIS",

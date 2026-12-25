@@ -3706,6 +3706,28 @@ fn system_variables_change_without_command_reentry() {
     );
 }
 
+/// A plugin that writes the location hides its marker, in the same undo step
+/// as the rest of its work.
+#[test]
+fn a_plugin_hides_the_geographic_marker_in_one_undo_step() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    let shown = |app: &mut OpenCADStudio| HostSession::new(app, 0).read_system_variable("geomarkervisibility");
+    assert_eq!(shown(&mut app), Some(HostSettingValue::Number(1.0)));
+    let mut host = HostSession::new(&mut app, 0);
+    assert_eq!(
+        host.set_system_variable("GEOMARKERVISIBILITY", HostSettingValue::Number(0.0)),
+        Ok(HostSettingValue::Number(0.0))
+    );
+    assert!(host
+        .set_system_variable("GEOMARKERVISIBILITY", HostSettingValue::Number(2.0))
+        .is_err());
+    assert_eq!(shown(&mut app), Some(HostSettingValue::Number(0.0)));
+    assert_eq!(app.tabs[0].history.undo_stack.len(), 1);
+    app.undo_steps(1);
+    assert_eq!(shown(&mut app), Some(HostSettingValue::Number(1.0)));
+}
+
 #[test]
 fn view_system_variables_follow_the_view() {
     let mut app = OpenCADStudio::new_for_test();

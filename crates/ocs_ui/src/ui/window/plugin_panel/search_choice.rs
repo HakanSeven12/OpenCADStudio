@@ -28,12 +28,14 @@ impl PluginPanelState {
                 ))
             },
         )?;
-        Some(grid_row(
-            label,
-            field
-                .size(ui_text::UI)
-                .line_height(ui_text::line())
-                .padding(kit::FIELD_PAD),
-        ))
+        let arrow = container(crate::ui::icons::themed_arrow_down(km::CARET))
+            .align_right(Fill)
+            .center_y(Fill)
+            .padding(Padding::ZERO.right(km::CELL_PAD_X));
+        let field = field
+            .size(ui_text::UI)
+            .line_height(ui_text::line())
+            .padding(kit::FIELD_PAD.right(2.0 * km::CELL_PAD_X + km::CARET));
+        Some(grid_row(label, iced::widget::stack![field, arrow]))
     }
 }

@@ -30,13 +30,45 @@ pub fn undoing<'a>(
     let Some(on_change) = on_change else {
         return field.into();
     };
-    Element::new(Undoing { field: field.into(), shown: shown.to_string(), on_change: Box::new(on_change) })
+    Element::new(Undoing {
+        field: field.into(),
+        shown: shown.to_string(),
+        on_change: Box::new(on_change),
+        escape_empties: false,
+    })
+}
+
+/// An [`undoing`] field to search with: Escape empties it, and is only passed
+/// on when there is nothing in it.
+pub fn searching<'a>(
+    field: impl Into<Element<'a, Message>>,
+    shown: &str,
+    on_change: Option<impl Fn(String) -> Message + 'a>,
+) -> Element<'a, Message> {
+    let Some(on_change) = on_change else {
+        return field.into();
+    };
+    Element::new(Undoing {
+        field: field.into(),
+        shown: shown.to_string(),
+        on_change: Box::new(on_change),
+        escape_empties: true,
+    })
 }
 
 struct Undoing<'a> {
     field: Element<'a, Message>,
     shown: String,
     on_change: Box<dyn Fn(String) -> Message + 'a>,
+    escape_empties: bool,
+}
+
+impl Undoing<'_> {
+    fn has_focus(&mut self, tree: &mut widget::Tree, layout: Layout<'_>, renderer: &Renderer) -> bool {
+        let mut focus = HasFocus::default();
+        self.field.as_widget_mut().operate(&mut tree.children[0], layout, renderer, &mut focus);
+        focus.0
+    }
 }
 
 #[derive(Default)]
@@ -159,15 +191,31 @@ impl Widget<Message, Theme, Renderer> for Undoing<'_> {
             _ => None,
         };
         if let Some(back) = step {
-            let mut focus = HasFocus::default();
-            self.field.as_widget_mut().operate(&mut tree.children[0], layout, renderer, &mut focus);
-            if focus.0 {
+            if self.has_focus(tree, layout, renderer) {
                 if let Some(text) = tree.state.downcast_mut::<Steps>().step(back) {
                     shell.publish((self.on_change)(text));
                 }
                 TOOK_KEY.store(true, std::sync::atomic::Ordering::Relaxed);
                 shell.capture_event();
             }
+            return;
+        }
+        let escape = matches!(
+            event,
+            Event::Keyboard(keyboard::Event::KeyPressed {
+                key: keyboard::Key::Named(keyboard::key::Named::Escape),
+                ..
+            })
+        );
+        if escape
+            && self.escape_empties
+            && !self.shown.is_empty()
+            && self.has_focus(tree, layout, renderer)
+        {
+            tree.state.downcast_mut::<Steps>().typed = true;
+            shell.publish((self.on_change)(String::new()));
+            crate::ui::dropdown_list::mark_dropdown_escape_captured();
+            shell.capture_event();
             return;
         }
         // The field's own messages apart: other controls publish on a key too.

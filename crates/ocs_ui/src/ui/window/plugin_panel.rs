@@ -1969,17 +1969,14 @@ fn field_row<'a>(
 ) -> Element<'a, Message> {
     let on_input = (!disabled).then_some(on_input);
     let field = panel_field(current, hint, on_submit, on_input.clone()).secure(secure);
-    let finished = |field| {
-        let field = kit::stepped(field, current, steps, on_input.clone());
-        kit::undoing(field, current, on_input)
-    };
+    let stepped = |field| kit::stepped(field, current, steps, on_input.clone());
     if !label.is_empty() {
-        return grid_row(label, finished(field));
+        return grid_row(label, kit::undoing(stepped(field), current, on_input));
     }
     let field = field
         .padding([(km::TOOL_H - ui_text::UI_LINE) / 2.0, km::CELL_PAD_X])
         .style(box_field_style);
-    container(finished(field))
+    container(kit::searching(stepped(field), current, on_input))
         .padding([FIELD_ROOM, 0.0])
         .width(Fill)
         .into()

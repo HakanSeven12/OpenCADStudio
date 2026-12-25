@@ -50,7 +50,7 @@ pub fn take_dropdown_arrow_captured() -> bool {
 }
 
 /// Record that an open dropdown captured an `Escape` key press to close itself,
-/// preventing the global shortcut handler from closing the parent modal dialog
+/// or a search field to empty itself, preventing the global shortcut handler from closing the parent modal dialog
 /// or cancelling the active command.
 pub fn mark_dropdown_escape_captured() {
     DROPDOWN_CAPTURED_ESCAPE.store(true, Ordering::Relaxed);

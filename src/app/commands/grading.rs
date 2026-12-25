@@ -1291,9 +1291,9 @@ impl OpenCADStudio {
         }
         // Measured: the drawing's first infill asks the style, its first
         // style by name at the start; Cancel ends without an infill and
-        // asks again next time.
-        if self.grading_doc().infill_style.is_none() {
-            let mut styles = grading_style_names(&self.tabs[self.active_tab].scene.session.document);
+        // asks again next time. So does a style the drawing no longer has.
+        let mut styles = grading_style_names(&self.tabs[self.active_tab].scene.session.document);
+        if !self.grading_doc().infill_style.as_ref().is_some_and(|s| styles.contains(s)) {
             styles.sort_by_key(|s| s.to_lowercase());
             self.dialogs.grading_dialogs.then = Some(Then::Infill);
             return self.grading_window(GradingWindow::InfillStyle(InfillStyleWindow { styles, style: 0, menu: false, last: StyleAct::Edit }));
@@ -2983,7 +2983,7 @@ impl OpenCADStudio {
                 // style renamed keeps its place in the others.
                 let id = self.tabs[i].id;
                 if let Some(t) = self.dialogs.grading_dialogs.docs.get_mut(&id) {
-                    for s in t.styles.iter_mut().filter(|s| editing && s.as_deref() == Some(w.title.as_str())) {
+                    for s in t.styles.iter_mut().chain([&mut t.infill_style]).filter(|s| editing && s.as_deref() == Some(w.title.as_str())) {
                         *s = Some(name.clone());
                     }
                     if let Some(k) = w.tools {

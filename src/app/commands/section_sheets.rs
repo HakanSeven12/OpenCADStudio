@@ -23,7 +23,7 @@ use crate::modules::civil::section_sheets::{self as ss, entities, layout_name, p
 use crate::modules::civil::sections::sheet::cell::{build_with, Extras};
 use crate::modules::civil::sections::sheet::layout::{layout, Sheets};
 use crate::modules::civil::sections::sheet::marks::{clip, pipe_across, strings_across, Pipe, Said, StringLine};
-use crate::modules::civil::sections::sheet::{notes_at, StringText};
+use crate::modules::civil::sections::sheet::{notes_at, Spec, StringText};
 use crate::ui::window::section_sheets::{Running, SectionSheetsMsg, State, SurfaceRow};
 
 /// How close two ends of a body's cut must be to be joined: a tenth of a
@@ -38,6 +38,8 @@ pub(crate) struct Inputs {
     ifcs: Vec<IfcSource>,
     solids: Vec<BodySource>,
     tol: f64,
+    /// Metres in a drawing unit: 1, but a foot in a drawing in feet.
+    metres: f64,
     /// What was found worth saying while they were taken.
     said: Vec<String>,
 }
@@ -107,6 +109,8 @@ fn work_out(prepared: &Prepared, inputs: &Inputs, request: &Request, date: &str,
     let shown: Vec<f64> = results.sections.iter().map(|s| prepared.line.shown(s.chainage)).collect();
     let (notes, mut said) = notes_at(&shown, &request.notes, request.spec.decimals);
     let mut cells = Vec::with_capacity(results.sections.len());
+    // The sections are in drawing units, the scale is per metre.
+    let drawn = Spec { scale: request.spec.scale / inputs.metres, ..request.spec.clone() };
     for (k, section) in results.sections.iter().enumerate() {
         if stop.load(Ordering::Relaxed) {
             return Err(stopped());
@@ -133,7 +137,7 @@ fn work_out(prepared: &Prepared, inputs: &Inputs, request: &Request, date: &str,
             }
             said.extend(cut.unread.into_iter().map(|u| crate::tf!("IFC file not read: {}", u).into_owned()));
         }
-        cells.push(build_with(section, shown[k], &request.spec, &extras));
+        cells.push(build_with(section, shown[k], &drawn, &extras));
         done.store(k + 1, Ordering::Relaxed);
     }
     let mut sheets = layout(&cells, &request.spec, &request.title, date, request.block.is_none())?;
@@ -306,7 +310,9 @@ impl OpenCADStudio {
         }
         let (ifcs, solids) = if request.bodies { self.quick_profile_body_sources(i) } else { (Vec::new(), Vec::new()) };
         let tol = JOIN_METRES / crate::entities::civil::metres_per_unit(doc);
-        Inputs { strings, pipes, ifcs, solids, tol, said }
+        // A road drawing is in metres or in feet; other units are left as they are.
+        let metres = if matches!(doc.header.insertion_units, 2 | 21) { crate::entities::civil::metres_per_unit(doc) } else { 1.0 };
+        Inputs { strings, pipes, ifcs, solids, tol, metres, said }
     }
 
     /// Checks what `request` names before anything is worked out.
@@ -445,8 +451,17 @@ impl OpenCADStudio {
         let set = request.set_name();
         let last = sheets.sheets.last().map_or(1, |s| s.number);
         let names: Vec<String> = sheets.sheets.iter().map(|s| layout_name(&set, s.number, last)).collect();
-        let before = layouts_of(&self.tabs[i].scene.session.document, &set);
+        let mut before = layouts_of(&self.tabs[i].scene.session.document, &set);
         let old = objects_of(&self.tabs[i].scene.session.document, &set);
+        // Only a layout this set drew on is its sheet; one of the user's that
+        // happens to be called "<set> 01" is never drawn on or removed.
+        let doc = &self.tabs[i].scene.session.document;
+        let drawn_on: std::collections::HashSet<Handle> = old.iter().filter_map(|h| doc.get_entity(*h)).map(|e| e.common().owner_handle).collect();
+        before.retain(|(_, owner)| drawn_on.contains(owner));
+        let filled = self.tabs[i].scene.layouts_with_content();
+        if let Some(name) = names.iter().find(|n| filled.iter().any(|f| f.eq_ignore_ascii_case(n)) && block_record_of(doc, n).is_some_and(|owner| !drawn_on.contains(&owner))) {
+            return Err(crate::tf!("layout \"{}\" is in the drawing already and is not a sheet of this set: rename it, or give the set another NAME.", name).into_owned());
+        }
         self.push_undo_snapshot(i, NAME);
         self.tabs[i].scene.erase_entities(&old);
         for layer in [ss::LAYER_FRAME, ss::LAYER_LINES, ss::LAYER_TABLE, ss::LAYER_TEXT] {
@@ -489,12 +504,12 @@ impl OpenCADStudio {
             }
         }
         // The set's layouts it no longer needs: removed when nothing but
-        // their sheet is on them, kept and said otherwise.
+        // their sheet is on them, kept and said otherwise (a viewport of the
+        // user's is something too).
         let mut kept = Vec::new();
-        for (name, owner) in before.into_iter().filter(|(n, _)| !names.iter().any(|m| m.eq_ignore_ascii_case(n))) {
-            let doc = &self.tabs[i].scene.session.document;
-            let others = doc.entities().any(|e| e.common().owner_handle == owner && !matches!(e, EntityType::Viewport(_)));
-            if others {
+        let filled = self.tabs[i].scene.layouts_with_content();
+        for (name, _) in before.into_iter().filter(|(n, _)| !names.iter().any(|m| m.eq_ignore_ascii_case(n))) {
+            if filled.contains(&name) {
                 kept.push(name);
             } else {
                 self.tabs[i].scene.delete_layout(&name);

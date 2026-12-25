@@ -17,7 +17,7 @@ Run `SECTIONSHEETS` (**Section Sheets** in the Civil tools) to open its panel.
 | **Crossings** (folded) | All off to begin with. **Pipes of the pipe networks**: each pipe the section crosses is drawn where the plane cuts it (a circle square on, wider when skew, taller with the vertical exaggeration), written with its name, offset and invert (`IL`) when its inside size is known, else its centre (`CL`). A pipe whose size is not known is a marked point and said. **IFC objects and 3D bodies**: attached IFC objects and the drawing's 3D solids are cut by the plane and written with name, offset and top; this runs in the background with a **Cancel** button. **Services from lines on layers**: lines on these layers drawn as pipes of the typed **Diameter**; say whether the line's level is the service's **Top**, **Centre** or **Invert** (never assumed). Only what crosses within the section's widths is drawn. |
 | **Cut and fill row** | A row of **To (design)** less **From (base)** under the levels: positive is fill. |
 | **Write crossfalls** | Writes the crossfall of each segment of one surface along it. Read away from the centre line (falling away is negative). Flatter than **As 1:x past (%)** it is a percentage, steeper it is 1:x. |
-| **Horizontal scale 1:** | Metres of offset to millimetres of paper. |
+| **Horizontal scale 1:** | Metres of offset to millimetres of paper; in a drawing in feet, the feet are turned into metres first. |
 | **Vertical exaggeration** | Levels are drawn this many times larger. |
 | **Columns on a sheet**, **Centre line from column (mm)** | The sheet is split into equal columns; every section's centre line is this far from its column's left side. |
 | **Table every (offset)** | A table column at every multiple of this offset. With the surfaces' **Corners**, or instead of them. |
@@ -45,7 +45,7 @@ For scripts, the same as one line:
 
 ## Sheets and their numbers
 - Each sheet is a layout holding the sections drawn on its paper (no viewport onto the model), with its page set to the paper size at 1:1. [`PUBLISH`](PUBLISH-Command) or [`PRINTALL`](PRINTALL-Command) prints them all into one PDF.
-- Making a set again under the same name (or **Rebuild**) takes the place of everything the set drew, numbers every sheet again and adds the layouts it needs. Layouts of the set it no longer needs are removed when nothing else is on them; one holding something of yours is kept and named on the command line. Nothing you add on a sheet is touched.
+- Making a set again under the same name (or **Rebuild**) takes the place of everything the set drew, numbers every sheet again and adds the layouts it needs. Layouts of the set it no longer needs are removed when nothing else is on them; one holding something of yours is kept and named on the command line. Nothing you add on a sheet is touched. A layout of your own that already has the name of a sheet stops the run, with nothing changed.
 - One UNDO takes back the whole run.
 
 ## Notes

@@ -12740,6 +12740,7 @@ civil-cmd =
     .secsheet-no-block-named-for-the-title-block-inser = no block named "__ocs_fmt_0__" for the title block: insert it into the drawing once, then run again.
     .secsheet-unable-to-add-layout = unable to add layout "__ocs_fmt_0__": __ocs_fmt_1__
     .secsheet-unable-to-add-layout-2 = unable to add layout "__ocs_fmt_0__"
+    .secsheet-layout-is-not-a-sheet-of-this-set = la presentación "__ocs_fmt_0__" ya está en el dibujo y no es una hoja de este conjunto: cámbiele el nombre o dé otro NAME al conjunto.
     .secsheet-no-longer-a-sheet-of-the-set-kept-becaus = __ocs_fmt_0__: no longer a sheet of the set, kept because something else is on it: __ocs_fmt_1__.
     .secsheet-section-s-on-sheet-s-layouts-to = __ocs_fmt_0__: "__ocs_fmt_1__": __ocs_fmt_2__ section(s) on __ocs_fmt_3__ sheet(s), layouts __ocs_fmt_4__ to __ocs_fmt_5__.
     .secsheet-no-set-of-sheets-named-in-this-drawing = no set of sheets named "__ocs_fmt_0__" in this drawing.

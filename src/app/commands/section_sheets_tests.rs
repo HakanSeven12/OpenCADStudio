@@ -239,6 +239,57 @@ fn the_panel_makes_the_set_and_loads_it_back() {
     assert_eq!(app.active_modal, None);
 }
 
+/// Adds `e` to the paper of layout `name`.
+fn on_paper(app: &mut OpenCADStudio, name: &str, mut e: EntityType) -> Handle {
+    let i = app.active_tab;
+    e.common_mut().owner_handle = block_record_of(&app.tabs[i].scene.session.document, name).unwrap();
+    app.tabs[i].scene.add_entity(e)
+}
+
+#[test]
+fn a_layout_of_the_users_named_like_a_sheet_is_never_touched() {
+    let mut app = app();
+    let i = app.active_tab;
+    // One in the way of the first sheet: nothing is made, and it is said.
+    app.tabs[i].scene.add_layout("XS 01").unwrap();
+    let line = document::entities::Line::from_points(Vector3::new(5.0, 5.0, 0.0), Vector3::new(50.0, 5.0, 0.0));
+    let mine = on_paper(&mut app, "XS 01", EntityType::Line(line));
+    let _ = app.run_command_line(LINE);
+    assert_eq!(layouts(&app), ["XS 01"]);
+    assert!(texts_on(&app, "XS 01").is_empty());
+    assert!(said(&app).iter().any(|l| l.contains("XS 01") && l.contains("not a sheet of this set")), "{:?}", said(&app));
+    app.tabs[i].scene.erase_entities(&[mine]);
+    // One past the last sheet, with nothing but a viewport on it, stays.
+    app.tabs[i].scene.add_layout("XS 99").unwrap();
+    on_paper(&mut app, "XS 99", EntityType::Viewport(document::entities::Viewport::new()));
+    let _ = app.run_command_line(LINE);
+    assert!(texts_on(&app, "XS 01").iter().any(|t| t.starts_with("SHEET 1 OF ")));
+    assert!(layouts(&app).contains(&"XS 99".to_string()), "{:?}", layouts(&app));
+}
+
+#[test]
+fn a_drawing_in_feet_is_drawn_at_the_typed_scale() {
+    // The width of the datum line of the first section, 30 units across.
+    let datum = |units: i16| {
+        let mut app = app();
+        let i = app.active_tab;
+        app.tabs[i].scene.session.document.header.insertion_units = units;
+        let _ = app.run_command_line(LINE);
+        let doc = &app.tabs[i].scene.session.document;
+        let owner = block_record_of(doc, "XS 01").expect("the first sheet");
+        doc.entities()
+            .filter(|e| e.common().owner_handle == owner && e.common().layer == ss::LAYER_LINES)
+            .find_map(|e| match e {
+                EntityType::LwPolyline(p) if p.common.color == document::types::Color::ByLayer => Some((p.vertices[1].location.x - p.vertices[0].location.x).abs()),
+                _ => None,
+            })
+            .expect("a datum line")
+    };
+    // 1:200: 5 mm a metre, 1.524 mm a foot.
+    assert!((datum(6) - 150.0).abs() < 1e-6, "{}", datum(6));
+    assert!((datum(2) - 45.72).abs() < 1e-6, "{}", datum(2));
+}
+
 /// Where the try-out goes: `OCS_TRY_OUT`, else the temp folder.
 fn try_out_dir() -> std::path::PathBuf {
     std::env::var_os("OCS_TRY_OUT").map(std::path::PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join("section-sheets"))

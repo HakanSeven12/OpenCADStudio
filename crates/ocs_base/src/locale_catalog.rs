@@ -729,6 +729,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "no block named \"{}\" for the title block: insert it into the drawing once, then run again." => Some(("civil-cmd", "secsheet-no-block-named-for-the-title-block-inser")),
         "unable to add layout \"{}\": {}" => Some(("civil-cmd", "secsheet-unable-to-add-layout")),
         "unable to add layout \"{}\"" => Some(("civil-cmd", "secsheet-unable-to-add-layout-2")),
+        "layout \"{}\" is in the drawing already and is not a sheet of this set: rename it, or give the set another NAME." => Some(("civil-cmd", "secsheet-layout-is-not-a-sheet-of-this-set")),
         "{}: no longer a sheet of the set, kept because something else is on it: {}." => Some(("civil-cmd", "secsheet-no-longer-a-sheet-of-the-set-kept-becaus")),
         "{}: \"{}\": {} section(s) on {} sheet(s), layouts {} to {}." => Some(("civil-cmd", "secsheet-section-s-on-sheet-s-layouts-to")),
         "no set of sheets named \"{}\" in this drawing." => Some(("civil-cmd", "secsheet-no-set-of-sheets-named-in-this-drawing")),

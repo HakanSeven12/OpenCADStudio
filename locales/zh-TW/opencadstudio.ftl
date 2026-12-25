@@ -8655,6 +8655,12 @@ dgn-import =
     .invalid-dgn = 無效或不支援的 DGN 檔案。
     .nothing-to-import = DGN 模型中沒有可匯入的內容。
 
+drape-image =
+    .no-mesh = DRAPEIMAGE：請選取不在鎖定圖層上的網格。
+    .no-place = DRAPEIMAGE：請給出左下角、右下角、左上角和影像檔案。
+    .select-both = 選取網格和要覆蓋在其上的影像或 [Off]：
+    .select-meshes = 選取網格：
+
 ifc2plan =
     .attach-hint = 若要在圖面中使用 IFC 檔案，請以 XATTACH 貼附。
     .section = 剖面圖

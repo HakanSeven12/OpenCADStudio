@@ -8657,6 +8657,12 @@ dgn-import =
     .invalid-dgn = Invalid or unsupported DGN file.
     .nothing-to-import = The DGN model has nothing that can be imported.
 
+drape-image =
+    .no-mesh = DRAPEIMAGE: valitse verkko, joka ei ole lukitulla tasolla.
+    .no-place = DRAPEIMAGE: anna vasen alakulma, oikea alakulma, vasen yläkulma ja kuvatiedosto.
+    .select-both = Valitse verkot ja niiden päälle asetettava kuva tai [Off]:
+    .select-meshes = Valitse verkot:
+
 ifc2plan =
     .attach-hint = Jos haluat käyttää IFC-tiedostoa piirustuksessa, liitä se komennolla XATTACH.
     .section = Leikkaus

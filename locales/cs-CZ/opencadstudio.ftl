@@ -8663,6 +8663,12 @@ dgn-import =
     .invalid-dgn = Neplatný nebo nepodporovaný soubor DGN.
     .nothing-to-import = Model DGN neobsahuje nic, co by bylo možné importovat.
 
+drape-image =
+    .no-mesh = DRAPEIMAGE: vyberte síť, která není v uzamčené hladině.
+    .no-place = DRAPEIMAGE: zadejte levý dolní, pravý dolní a levý horní roh a soubor obrázku.
+    .select-both = Vyberte sítě a obrázek, který je má pokrýt, nebo [Off]:
+    .select-meshes = Vyberte sítě:
+
 ifc2plan =
     .attach-hint = Chcete-li ve výkresu použít soubor IFC, připojte jej příkazem XATTACH.
     .section = Řez

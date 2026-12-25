@@ -8659,6 +8659,12 @@ dgn-import =
     .invalid-dgn = Invalid or unsupported DGN file.
     .nothing-to-import = The DGN model has nothing that can be imported.
 
+drape-image =
+    .no-mesh = DRAPEIMAGE: selezionare una mesh che non sia su un layer bloccato.
+    .no-place = DRAPEIMAGE: indicare gli angoli inferiore sinistro, inferiore destro e superiore sinistro e il file immagine.
+    .select-both = Selezionare le mesh e l'immagine da stendervi sopra o [Off]:
+    .select-meshes = Selezionare le mesh:
+
 ifc2plan =
     .attach-hint = Per usare un file IFC in un disegno, collegarlo con XATTACH.
     .section = Sezione

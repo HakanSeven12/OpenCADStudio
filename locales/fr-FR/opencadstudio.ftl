@@ -8660,6 +8660,12 @@ dgn-import =
     .invalid-dgn = Fichier DGN non valide ou non pris en charge.
     .nothing-to-import = Le modèle DGN ne contient aucun élément pouvant être importé.
 
+drape-image =
+    .no-mesh = DRAPEIMAGE : sélectionnez un maillage qui n'est pas sur un calque verrouillé.
+    .no-place = DRAPEIMAGE : indiquez les coins inférieur gauche, inférieur droit et supérieur gauche, puis le fichier image.
+    .select-both = Sélectionnez les maillages et l'image à y draper ou [Off] :
+    .select-meshes = Sélectionnez les maillages :
+
 ifc2plan =
     .attach-hint = Pour utiliser un fichier IFC dans un dessin, attachez-le avec XATTACH.
     .section = Coupe

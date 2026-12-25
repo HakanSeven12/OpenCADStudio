@@ -8658,6 +8658,12 @@ dgn-import =
     .invalid-dgn = Invalid or unsupported DGN file.
     .nothing-to-import = The DGN model has nothing that can be imported.
 
+drape-image =
+    .no-mesh = DRAPEIMAGE: selecteer een mesh die niet op een vergrendelde laag ligt.
+    .no-place = DRAPEIMAGE: geef de hoeken linksonder, rechtsonder en linksboven en het afbeeldingsbestand op.
+    .select-both = Selecteer de meshes en de afbeelding die eroverheen komt of [Off]:
+    .select-meshes = Selecteer de meshes:
+
 ifc2plan =
     .attach-hint = Koppel een IFC-bestand met XATTACH om het in een tekening te gebruiken.
     .section = Doorsnede

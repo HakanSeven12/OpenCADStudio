@@ -8638,6 +8638,12 @@ dgn-import =
     .invalid-dgn = Érvénytelen vagy nem támogatott DGN-fájl.
     .nothing-to-import = A DGN-modell nem tartalmaz importálható elemet.
 
+drape-image =
+    .no-mesh = DRAPEIMAGE: válasszon olyan hálót, amely nem zárolt fólián van.
+    .no-place = DRAPEIMAGE: adja meg a bal alsó, a jobb alsó és a bal felső sarkot, valamint a képfájlt.
+    .select-both = Válassza ki a hálókat és a rájuk terítendő képet vagy [Off]:
+    .select-meshes = Válassza ki a hálókat:
+
 ifc2plan =
     .attach-hint = Ha IFC-fájlt szeretne használni egy rajzban, csatolja az XATTACH paranccsal.
     .section = Metszet

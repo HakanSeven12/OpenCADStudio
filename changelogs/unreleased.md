@@ -13,6 +13,9 @@
 - **Plugins:** `drawing.records@1` reads another open drawing (`tab_id`, API v101, #5882); `VIEWDIR` and `PERSPECTIVE` can be read (#5875); tabs stay in sight while their page scrolls (#5880); Escape empties a search field (#5881); a panel never takes over a command of the same name (#5873); after a change of language a plugin hears again what is on screen (#5877).
 - The surface of a grading group places the daylight points across from those of the footprint (#5883).
 - A 2D polyline of a DWG with a width on some vertices keeps the others thin in a DXF too (hakanaktt/acadrust#1877).
+- `DRAPEIMAGE` lays an image over a mesh as seen from above, such as an aerial photo over a terrain, and `Off` takes it off. A drawing opened from a DXF can take materials (#5885).
+- In a wireframe and in a plot, the edges of meshes and solids follow the draw order (#5889).
+- A change to an object on a locked layer names that layer on the command line (#5886).
 - `LEADER` follows an annotative dimension style: the arrowhead has the size of the annotation scale, the text takes the style's text colour and stands the style's gap off the line, which meets the middle of its first line. EXPLODE keeps the arrowhead's size. A second line of its text is stored as a paragraph break (#4367).
 - Surface contours follow an edge between a rising face and a flat one, and a flat area gets one closed contour (#5867).
 - A grading whose daylight line runs into another grading's draws each piece with the styles of its own grading (#5866).

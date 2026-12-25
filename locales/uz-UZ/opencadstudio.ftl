@@ -8661,6 +8661,12 @@ dgn-import =
     .invalid-dgn = Yaroqsiz yoki qöllab-quvvatlanmaydigan DGN fayli.
     .nothing-to-import = DGN modelida import qilinadigan heç narsa yöq.
 
+drape-image =
+    .no-mesh = DRAPEIMAGE: qulflangan qatlamda bo‘lmagan to‘rni tanlang.
+    .no-place = DRAPEIMAGE: pastki chap, pastki o‘ng va yuqori chap burchakni hamda rasm faylini kiriting.
+    .select-both = To‘rlarni va ular ustiga yoyiladigan rasmni tanlang yoki [Off]:
+    .select-meshes = To‘rlarni tanlang:
+
 ifc2plan =
     .attach-hint = Chizmada IFC fayldan foydalanish uchun uni XATTACH bilan biriktiring.
     .section = Kesim

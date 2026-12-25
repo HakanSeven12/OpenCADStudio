@@ -8662,6 +8662,12 @@ dgn-import =
     .invalid-dgn = Invalid or unsupported DGN file.
     .nothing-to-import = The DGN model has nothing that can be imported.
 
+drape-image =
+    .no-mesh = DRAPEIMAGE: выберите сеть, которая не лежит на заблокированном слое.
+    .no-place = DRAPEIMAGE: укажите левый нижний, правый нижний и левый верхний углы и файл изображения.
+    .select-both = Выберите сети и изображение, которое нужно на них наложить, или [Off]:
+    .select-meshes = Выберите сети:
+
 ifc2plan =
     .attach-hint = Чтобы использовать файл IFC в чертеже, вставьте его командой XATTACH.
     .section = Разрез

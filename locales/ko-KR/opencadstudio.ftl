@@ -8659,6 +8659,12 @@ dgn-import =
     .invalid-dgn = Invalid or unsupported DGN file.
     .nothing-to-import = The DGN model has nothing that can be imported.
 
+drape-image =
+    .no-mesh = DRAPEIMAGE: 잠긴 도면층에 있지 않은 메쉬를 선택하십시오.
+    .no-place = DRAPEIMAGE: 왼쪽 아래, 오른쪽 아래, 왼쪽 위 구석과 이미지 파일을 지정하십시오.
+    .select-both = 메쉬와 그 위에 덮을 이미지 선택 또는 [Off]:
+    .select-meshes = 메쉬 선택:
+
 ifc2plan =
     .attach-hint = 도면에서 IFC 파일을 사용하려면 XATTACH로 부착하십시오.
     .section = 단면도

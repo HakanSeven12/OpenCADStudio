@@ -8661,6 +8661,12 @@ dgn-import =
     .invalid-dgn = Invalid or unsupported DGN file.
     .nothing-to-import = The DGN model has nothing that can be imported.
 
+drape-image =
+    .no-mesh = DRAPEIMAGE: ເລືອກເມັດຊ໌ທີ່ບໍ່ຢູ່ໃນຊັ້ນທີ່ຖືກລັອກ.
+    .no-place = DRAPEIMAGE: ໃຫ້ມຸມລຸ່ມຊ້າຍ, ລຸ່ມຂວາ ແລະ ເທິງຊ້າຍ ພ້ອມໄຟລ໌ຮູບພາບ.
+    .select-both = ເລືອກເມັດຊ໌ ແລະ ຮູບພາບທີ່ຈະວາງທັບ ຫຼື [Off]:
+    .select-meshes = ເລືອກເມັດຊ໌:
+
 ifc2plan =
     .attach-hint = ເພື່ອໃຊ້ໄຟລ໌ IFC ໃນແບບແຕ້ມ, ໃຫ້ແນບມັນດ້ວຍ XATTACH.
     .section = ຮູບຕັດ

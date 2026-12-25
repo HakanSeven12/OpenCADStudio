@@ -8579,6 +8579,12 @@ dgn-import =
     .invalid-dgn = Geçersiz veya desteklenmeyen DGN dosyası.
     .nothing-to-import = DGN modelinde içe aktarılabilecek bir şey yok.
 
+drape-image =
+    .no-mesh = DRAPEIMAGE: kilitli katmanda olmayan bir ağ seçin.
+    .no-place = DRAPEIMAGE: sol alt, sağ alt ve sol üst köşeyi ve görüntü dosyasını verin.
+    .select-both = Ağları ve üzerlerine serilecek görüntüyü seçin veya [Off]:
+    .select-meshes = Ağları seçin:
+
 ifc2plan =
     .attach-hint = Bir IFC dosyasını çizimde kullanmak için XATTACH ile ekleyin.
     .section = Kesit

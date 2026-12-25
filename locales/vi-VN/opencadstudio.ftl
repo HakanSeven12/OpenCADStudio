@@ -8667,6 +8667,12 @@ dgn-import =
     .invalid-dgn = Tệp DGN không hợp lệ hoặc không được hỗ trợ.
     .nothing-to-import = Mô hình DGN không có nội dung nào có thể nhập.
 
+drape-image =
+    .no-mesh = DRAPEIMAGE: chọn một lưới không nằm trên lớp bị khóa.
+    .no-place = DRAPEIMAGE: cho góc dưới trái, dưới phải, trên trái và tệp hình ảnh.
+    .select-both = Chọn các lưới và hình ảnh phủ lên chúng hoặc [Off]:
+    .select-meshes = Chọn các lưới:
+
 ifc2plan =
     .attach-hint = Để dùng tệp IFC trong bản vẽ, hãy đính kèm bằng XATTACH.
     .section = Mặt cắt

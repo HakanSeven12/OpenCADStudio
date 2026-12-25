@@ -167,6 +167,8 @@ impl OpenCADStudio {
             return;
         }
         self.apply_property_op(i, "DRAPEIMAGE", &meshes, |app, mesh| {
+            // A DWG keeps the place only under an application the drawing lists.
+            app.tabs[i].scene.session.ensure_app_id(MAPPER);
             let doc = &mut app.tabs[i].scene.session.document;
             let laid = match &sheet {
                 Some(sheet) => match keep_material(doc, sheet.material()) {
@@ -321,10 +323,16 @@ mod tests {
     }
 
     #[test]
-    fn an_image_lies_on_a_mesh_from_a_dxf_and_stays_there() {
+    fn an_image_lies_on_a_mesh_from_a_file_and_stays_there() {
+        for file in ["site.dxf", "site.dwg"] {
+            stays_in_a_file(file);
+        }
+    }
+
+    fn stays_in_a_file(file: &str) {
         let (mut app, ..) = mesh_and_image();
         let folder = tempfile::tempdir().unwrap();
-        let path = folder.path().join("site.dxf");
+        let path = folder.path().join(file);
         let save_and_open = |app: &mut OpenCADStudio| {
             for op in ["save", "open"] {
                 app.automation_op(&serde_json::json!({"op": op, "path": path}).to_string());

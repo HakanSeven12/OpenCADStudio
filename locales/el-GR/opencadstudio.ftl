@@ -8660,6 +8660,12 @@ dgn-import =
     .invalid-dgn = Invalid or unsupported DGN file.
     .nothing-to-import = The DGN model has nothing that can be imported.
 
+drape-image =
+    .no-mesh = DRAPEIMAGE: επιλέξτε ένα πλέγμα που δεν βρίσκεται σε κλειδωμένο επίπεδο.
+    .no-place = DRAPEIMAGE: δώστε την κάτω αριστερή, την κάτω δεξιά και την πάνω αριστερή γωνία και το αρχείο εικόνας.
+    .select-both = Επιλέξτε τα πλέγματα και την εικόνα που θα τα καλύψει ή [Off]:
+    .select-meshes = Επιλέξτε τα πλέγματα:
+
 ifc2plan =
     .attach-hint = Για να χρησιμοποιήσετε ένα αρχείο IFC σε σχέδιο, επισυνάψτε το με την XATTACH.
     .section = Τομή

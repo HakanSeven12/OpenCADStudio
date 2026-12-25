@@ -8676,6 +8676,12 @@ dgn-import =
     .invalid-dgn = Invalid or unsupported DGN file.
     .nothing-to-import = The DGN model has nothing that can be imported.
 
+drape-image =
+    .no-mesh = DRAPEIMAGE: حدد شبكة ليست على طبقة مقفلة.
+    .no-place = DRAPEIMAGE: أدخل الزاوية السفلية اليسرى والسفلية اليمنى والعلوية اليسرى وملف الصورة.
+    .select-both = حدد الشبكات والصورة التي ستغطيها أو [Off]:
+    .select-meshes = حدد الشبكات:
+
 ifc2plan =
     .attach-hint = لاستخدام ملف IFC في رسم، أرفقه باستخدام XATTACH.
     .section = قطاع

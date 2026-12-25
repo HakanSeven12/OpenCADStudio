@@ -3025,10 +3025,7 @@ fn setvar_osnapz(
         .map(|v| v.trim().parse::<i16>().ok().filter(|v| (0..=1).contains(v)))
     {
         Some(Some(mode)) => {
-            if app.prefs.osnap_z != (mode != 0) {
-                app.prefs.osnap_z = mode != 0;
-                app.persist_settings_if_changed();
-            }
+            app.set_osnapz(mode != 0);
         }
         Some(None) => {
             let (min, max) = (0, 1);

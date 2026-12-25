@@ -317,7 +317,7 @@ impl OpenCADStudio {
                 referenced.insert(path);
             }
             if !changed.is_empty() {
-                tab.scene.bump_entities(&changed);
+                tab.scene.show_arrived(|scene| scene.bump_entities(&changed));
             }
         }
         point_cloud::release_unreferenced(|path| referenced.contains(path));

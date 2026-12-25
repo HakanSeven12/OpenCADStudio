@@ -4205,6 +4205,7 @@ layers =
     .layoff-select-object-on-layer-undo-mode = LAYOFF  बंद की जाने वाली लेयर पर कोई ऑब्जेक्ट चुनें या [Undo/Mode]:
     .layoff-choose-when-instant = LAYOFF  चुनें कि लेयर कब बंद हों [Instant/Batch] <Instant>:
     .layoff-choose-when-batch = LAYOFF  चुनें कि लेयर कब बंद हों [Instant/Batch] <Batch>:
+    .layoff-already-off = उस ऑब्जेक्ट की लेयर पहले से बंद है।
     .layoff-select-objects-mode = ऑब्जेक्ट चुनें या [Mode]:
     .layoff-instant = तत्काल
     .layoff-batch = समूह में

@@ -4220,6 +4220,7 @@ layers =
     .layoff-select-object-on-layer-undo-mode = LAYOFF  Selezionare un oggetto sul layer da disattivare o [Undo/Mode]:
     .layoff-choose-when-instant = LAYOFF  Scegliere quando disattivare i layer [Instant/Batch] <Instant>:
     .layoff-choose-when-batch = LAYOFF  Scegliere quando disattivare i layer [Instant/Batch] <Batch>:
+    .layoff-already-off = Il layer di questo oggetto è già disattivato.
     .layoff-select-objects-mode = Selezionare oggetti o [Mode]:
     .layoff-instant = Istantanea
     .layoff-batch = In gruppo

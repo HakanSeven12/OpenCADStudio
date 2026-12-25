@@ -3,11 +3,14 @@
 //! the reference's layer, go with it. The same holds for a reference or a
 //! dimension nested inside a block. A frozen layer hides the whole reference.
 
-use document::entities::{Dimension, DimensionLinear, Insert, Line};
+use document::entities::{
+    BoundaryEdge, BoundaryPath, Dimension, DimensionLinear, Hatch, Insert, Line, PolylineEdge,
+};
 use document::tables::Layer;
-use document::types::Vector3;
+use document::types::{Vector2, Vector3};
 use document::EntityType;
 
+use crate::scene::model::hatch_model::HatchModel;
 use crate::scene::model::instance_model::expand_stubs;
 use crate::scene::Scene;
 
@@ -136,5 +139,90 @@ fn turning_off_the_layer_of_a_drawn_reference_or_dimension_hides_its_layer_0_mem
         scene.session.document.layers.get_mut("REF").unwrap().flags.off = true;
         scene.invalidate_layer_visibility(&["REF".to_string()]);
         assert_eq!(layers_seen(&scene), ["PLAIN"]);
+    }
+}
+
+fn fill_on(layer: &str) -> EntityType {
+    let mut path = BoundaryPath::new();
+    path.add_edge(BoundaryEdge::Polyline(PolylineEdge::new(
+        [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
+            .map(|(x, y)| Vector2::new(x, y))
+            .to_vec(),
+        true,
+    )));
+    let mut hatch = Hatch::new();
+    hatch.is_solid = true;
+    hatch.paths.push(path);
+    hatch.common.layer = layer.to_string();
+    EntityType::Hatch(Box::new(hatch))
+}
+
+/// A click finds the fills of a reference that are drawn, no others, and
+/// knows the layer each shows on. A dimension follows the same rule.
+#[test]
+fn the_fills_a_click_finds_are_the_fills_drawn() {
+    let sorted = |fills: &mut dyn Iterator<Item = &HatchModel>| {
+        let mut layers: Vec<String> = fills
+            .map(|fill| {
+                fill.effective_layer
+                    .as_deref()
+                    .unwrap_or("none")
+                    .to_string()
+            })
+            .collect();
+        layers.sort();
+        layers
+    };
+    // The layer of the reference, what is done to that layer (or "walk", a
+    // LAYWALK that leaves it out), and the layers of the fills that show.
+    let cases: [(&str, &str, &[&str]); 8] = [
+        ("REF", "", &["PLAIN", "REF"]),
+        ("OFF", "", &["PLAIN"]),
+        ("FROZEN", "", &[]),
+        ("REF", "walk", &[]),
+        ("0", "", &["0", "PLAIN"]),
+        ("0", "off", &["PLAIN"]),
+        ("0", "freeze", &[]),
+        ("0", "walk", &[]),
+    ];
+    for name in ["reference", "dimension"] {
+        for (layer, change, want) in cases {
+            let mut scene = scene_with_parts();
+            scene
+                .define_block_from_owned_entities(
+                    vec![fill_on("PLAIN"), fill_on("0")],
+                    "FILLS",
+                    glam::DVec3::ZERO,
+                )
+                .expect("the definition is created");
+            scene.add_entity(match name {
+                "reference" => insert_on("FILLS", layer),
+                _ => dimension_on("FILLS", layer),
+            });
+            let flags = &mut scene.session.document.layers.get_mut(layer).unwrap().flags;
+            flags.off |= change == "off";
+            flags.frozen |= change == "freeze";
+            if change == "walk" {
+                let plain = scene.session.document.layers.get("PLAIN").unwrap().handle;
+                let space = scene.interaction_space_key_pub();
+                scene
+                    .session
+                    .set_space_layer_walk(space, Some([plain].into_iter().collect()));
+            }
+            scene.bump_geometry();
+
+            let what = format!("{name} on {layer} {change}");
+            let clicked = scene.insert_hatches_for_click();
+            assert_eq!(
+                sorted(&mut clicked.values().flatten()),
+                want,
+                "clicked: {what}"
+            );
+            // The fills of a dimension are not drawn from this list.
+            if name == "reference" {
+                let drawn = scene.hatch_models_arc();
+                assert_eq!(sorted(&mut drawn.iter()), want, "drawn: {what}");
+            }
+        }
     }
 }

@@ -4220,6 +4220,7 @@ layers =
     .layoff-select-object-on-layer-undo-mode = LAYOFF  Valitse objekti tasolta, joka sammutetaan, tai [Undo/Mode]:
     .layoff-choose-when-instant = LAYOFF  Valitse, milloin tasot sammutetaan [Instant/Batch] <Instant>:
     .layoff-choose-when-batch = LAYOFF  Valitse, milloin tasot sammutetaan [Instant/Batch] <Batch>:
+    .layoff-already-off = Tämän objektin taso on jo pois päältä.
     .layoff-select-objects-mode = Valitse objektit tai [Mode]:
     .layoff-instant = Välitön
     .layoff-batch = Erä

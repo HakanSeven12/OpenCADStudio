@@ -4221,6 +4221,7 @@ layers =
     .layoff-select-object-on-layer-undo-mode = LAYOFF  Sélectionnez un objet sur le calque à désactiver ou [Undo/Mode] :
     .layoff-choose-when-instant = LAYOFF  Choisissez quand les calques sont désactivés [Instant/Batch] <Instant> :
     .layoff-choose-when-batch = LAYOFF  Choisissez quand les calques sont désactivés [Instant/Batch] <Batch> :
+    .layoff-already-off = Le calque de cet objet est déjà désactivé.
     .layoff-select-objects-mode = Sélectionnez des objets ou [Mode] :
     .layoff-instant = Instantané
     .layoff-batch = Par lot

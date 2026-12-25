@@ -12438,6 +12438,17 @@ impl Scene {
         // so this build always serves the walked interaction space.
         .with_layer_walk(self.interaction_layer_walk())
         .with_annotation_scale(self.display_settings.annotation_scale);
+        // As in the drawing: a layer that is off leaves the members of a
+        // reference that show on other layers.
+        let layer_hides_reference = |host: &EntityType| {
+            let common = host.common();
+            let record = self.session.document.layers.get(&common.layer);
+            !self.session.is_revealed(common.handle)
+                && (self.layer_walk_hidden(record)
+                    || record.is_some_and(|layer| {
+                        render_graph::layer_hides_entity(&self.session.document, host, layer)
+                    }))
+        };
         for entity in entities {
             let contextual = crate::scene::annotative::entity_for_annotation_context(
                 &self.session.document,
@@ -12466,7 +12477,7 @@ impl Scene {
             }
             if self.display_entity_invisible(common)
                 || self.entity_temporarily_hidden(common.handle)
-                || self.entity_layer_hidden(common.handle, &common.layer)
+                || layer_hides_reference(host)
                 || self.entity_interaction_layer_frozen(common.handle, &common.layer)
                 || crate::scene::annotative::annotative_offscale_for(
                     &self.session.document,
@@ -12490,6 +12501,10 @@ impl Scene {
                         let EntityType::Hatch(source) = entity else {
                             return;
                         };
+                        let layer = context.effective_layer(&source.common.layer);
+                        if self.entity_layer_hidden(common.handle, &layer) {
+                            return;
+                        }
                         let mut placed = EntityType::Hatch(source.clone());
                         crate::entities::transform::place_entity(&mut placed, &context.transform);
                         let EntityType::Hatch(hatch) = placed else {
@@ -12502,6 +12517,7 @@ impl Scene {
                         let Some(mut model) = Self::hatch_model_from_dxf(&hatch, color) else {
                             return;
                         };
+                        model.effective_layer = Some(Arc::from(layer));
                         for clip in &context.clips {
                             let clipped = pick::xclip::clip_hatch_boundary(
                                 &model.boundary,

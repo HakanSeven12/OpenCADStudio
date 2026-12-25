@@ -3105,6 +3105,11 @@ pub trait PickInjection {
     /// that need to read/modify it (e.g. DIMTEDIT, MLEADEREDIT).
     /// Default: no-op.
     fn inject_picked_entity(&mut self, _entity: document::EntityType) {}
+    /// Called after [`Self::inject_picked_entity`] for a click, with the layer
+    /// the part under the cursor is drawn on. In a block reference that is
+    /// the member's own layer, or for a member on layer 0 the layer of the
+    /// nearest reference around it that is not on 0. Default: no-op.
+    fn inject_picked_layer(&mut self, _layer: &str) {}
     /// Called right after [`Self::inject_picked_entity`] with the drawing the
     /// entity was picked in, for objects whose geometry lives elsewhere in
     /// it (a lot line's in its site). Default: no-op.

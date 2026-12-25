@@ -4226,6 +4226,7 @@ layers =
     .layoff-select-object-on-layer-undo-mode = LAYOFF  Select an object on the layer to be turned off or [Undo/Mode]:
     .layoff-choose-when-instant = LAYOFF  Choose when layers turn off [Instant/Batch] <Instant>:
     .layoff-choose-when-batch = LAYOFF  Choose when layers turn off [Instant/Batch] <Batch>:
+    .layoff-already-off = The layer of that object is already off.
     .layoff-select-objects-mode = Select objects or [Mode]:
     .layoff-instant = Instant
     .layoff-batch = Batch

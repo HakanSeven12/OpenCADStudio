@@ -29,4 +29,5 @@ To change the mode, type `M` or click **Mode**. At `Choose when layers turn off 
 - The current layer can be turned off too. A warning tells you, because new objects on it are not visible.
 - In Batch mode, all the layers are one undo step. In Instant mode, each layer is one undo step.
 - `LAYOFF INSTANT` and `LAYOFF BATCH` set the mode and start the command.
+- In Instant mode, a click on a part of a block or an external reference turns off the layer that shows that part. This is the part's own layer. For a part on layer `0` it is the layer of the block. Click the block again to turn off the layer of the next part.
 - To turn every layer back on, use [`LAYON`](LAYON-Command).

@@ -4221,6 +4221,7 @@ layers =
     .layoff-select-object-on-layer-undo-mode = LAYOFF  Selecione um objeto na camada a ser desligada ou [Undo/Mode]:
     .layoff-choose-when-instant = LAYOFF  Escolha quando as camadas são desligadas [Instant/Batch] <Instant>:
     .layoff-choose-when-batch = LAYOFF  Escolha quando as camadas são desligadas [Instant/Batch] <Batch>:
+    .layoff-already-off = A camada desse objeto já está desligada.
     .layoff-select-objects-mode = Selecione objetos ou [Mode]:
     .layoff-instant = Instantâneo
     .layoff-batch = Em lote

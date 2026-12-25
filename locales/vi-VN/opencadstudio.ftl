@@ -4228,6 +4228,7 @@ layers =
     .layoff-select-object-on-layer-undo-mode = LAYOFF  Chọn một đối tượng trên lớp cần tắt hoặc [Undo/Mode]:
     .layoff-choose-when-instant = LAYOFF  Chọn thời điểm tắt lớp [Instant/Batch] <Instant>:
     .layoff-choose-when-batch = LAYOFF  Chọn thời điểm tắt lớp [Instant/Batch] <Batch>:
+    .layoff-already-off = Lớp của đối tượng đó đã tắt.
     .layoff-select-objects-mode = Chọn các đối tượng hoặc [Mode]:
     .layoff-instant = Tức thì
     .layoff-batch = Hàng loạt

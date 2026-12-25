@@ -1806,12 +1806,22 @@ impl OpenCADStudio {
     }
 
     pub(in crate::app) fn on_print_all_open(&mut self) -> Task<Message> {
-        self.print_all.print_all_layouts = self.tabs[self.active_tab]
-            .scene
+        let scene = &self.tabs[self.active_tab].scene;
+        let layouts: Vec<String> = scene
             .layout_names()
             .into_iter()
             .filter(|name| name != "Model")
-            .map(|name| (name, true))
+            .collect();
+        // An empty layout, such as the one every new drawing starts with,
+        // would be a blank page: it is on the list, not picked.
+        let filled = scene.layouts_with_content();
+        let any_filled = layouts.iter().any(|name| filled.contains(name));
+        self.print_all.print_all_layouts = layouts
+            .into_iter()
+            .map(|name| {
+                let picked = !any_filled || filled.contains(&name);
+                (name, picked)
+            })
             .collect();
         self.print_all.print_all_settings_override = false;
         // Each opening starts from the layouts' own page setups.

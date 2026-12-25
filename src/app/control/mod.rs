@@ -8,7 +8,11 @@ pub use crate::ui::messages::{Envelope, Reply};
 #[cfg(not(target_arch = "wasm32"))]
 mod transport;
 #[cfg(not(target_arch = "wasm32"))]
-pub(super) use transport::{serve_headless, subscribe};
+pub(super) use transport::{active_connections, serve_headless, subscribe};
+#[cfg(target_arch = "wasm32")]
+pub(super) fn active_connections() -> usize {
+    0
+}
 
 fn ifc_preview_info(dialog: &crate::ui::window::ifc_plan::IfcPlanDialog) -> Value {
     let p = &dialog.preview;

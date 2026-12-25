@@ -886,6 +886,13 @@ pub fn apply_current_creation_styles(doc: &Document, entity: &mut EntityType) {
 /// numbers. Each has a material object of the same name.
 const MATERIAL_SOURCES: [&str; 3] = ["ByLayer", "ByBlock", "Global"];
 
+/// The dictionary that lists the materials of `doc`, made when the drawing has
+/// none. The header only names it for a new drawing and for a DWG.
+pub fn material_dictionary(doc: &mut Document) -> Option<Handle> {
+    let root = crate::entities::annotative::root_named_dict_handle(doc);
+    super::block_actions::instance::ensure_dictionary(doc, root, "ACAD_MATERIAL").ok()
+}
+
 /// The material of `doc` called `name`.
 fn material_named(doc: &Document, name: &str) -> Option<Handle> {
     doc.objects.iter().find_map(|(handle, object)| match object {
@@ -935,10 +942,9 @@ pub fn set_current_material(doc: &mut Document, name: &str) -> bool {
             let Some(source) = MATERIAL_SOURCES.iter().find(|source| source.eq_ignore_ascii_case(name)) else {
                 return false;
             };
-            let owner = doc.header.acad_material_dict_handle;
-            if !matches!(doc.objects.get(&owner), Some(document::objects::ObjectType::Dictionary(_))) {
+            let Some(owner) = material_dictionary(doc) else {
                 return false;
-            }
+            };
             let mut material = document::objects::Material::new();
             let handle = doc.allocate_handle();
             material.handle = handle;

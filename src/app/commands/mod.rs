@@ -184,6 +184,7 @@ pub(crate) mod parcels;
 pub(crate) mod feature_lines;
 pub(crate) mod grading;
 mod dem_files;
+mod drape_image;
 mod hyperlink;
 mod inquiry;
 pub(crate) mod layer_file_reads;

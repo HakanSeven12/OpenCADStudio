@@ -1,6 +1,7 @@
 // XREF resolution — scan a loaded document for external-reference blocks and
 // populate them with geometry from the referenced DWG/DXF files.
 
+use crate::io::held_files::{self, HeldFile};
 use document::entities::{Block, BlockEnd};
 use document::tables::TableEntry;
 use document::types::{Handle, Vector3};
@@ -5750,18 +5751,23 @@ pub fn rebase_relative_paths_for_save_as(
         }
         rebase(&mut br.xref_path);
     }
-    {
-        use document::objects::ObjectType;
-        for obj in doc.objects.values_mut() {
-            match obj {
-                ObjectType::ImageDefinition(def) if !def.file_name.is_empty() => {
-                    rebase(&mut def.file_name)
-                }
-                ObjectType::UnderlayDefinition(def) if !def.file_path.is_empty() => {
-                    rebase(&mut def.file_path)
-                }
-                _ => {}
-            }
+    let is_beside = |path: &str| old_base.join(path.replace('\\', "/")).is_file();
+    for (held, path) in doc.objects.values_mut().flat_map(held_files::of_object_mut) {
+        if held.may_come_with_an_application() && !is_beside(path) {
+            continue;
+        }
+        // A scan is drawn from where its stored path was found, so the new
+        // path names that place too.
+        let found = (held == HeldFile::PointCloud).then(|| resolve_path(path, old_base)).flatten();
+        rebase(path);
+        if let Some(found) = found {
+            crate::entities::point_cloud::register_source(path, found);
+        }
+    }
+    for (lamp, mut path) in held_files::of_lamps(doc) {
+        if is_beside(&path) {
+            rebase(&mut path);
+            held_files::set_lamp(doc, lamp, path);
         }
     }
     n

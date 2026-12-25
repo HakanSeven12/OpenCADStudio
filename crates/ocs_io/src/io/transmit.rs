@@ -5,6 +5,7 @@
 //! flat. References are rewritten to match those locations, with unique names
 //! allocated when different sources collide.
 
+use crate::io::held_files::{self, HeldFile};
 use crate::io::transmit_zip::{entry_name, file_name};
 use document::{Document, EntityType};
 use std::collections::HashMap;
@@ -25,9 +26,7 @@ pub enum TransmittalLayout {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DependencyKind {
     Xref,
-    Image,
-    Underlay,
-    PointCloud,
+    Held(HeldFile),
     Font,
     BigFont,
     Shape,
@@ -39,9 +38,12 @@ impl DependencyKind {
     fn label(self) -> &'static str {
         match self {
             Self::Xref => "external reference",
-            Self::Image => "raster image",
-            Self::Underlay => "underlay",
-            Self::PointCloud => "point cloud",
+            Self::Held(HeldFile::Image) => "raster image",
+            Self::Held(HeldFile::Underlay) => "underlay",
+            Self::Held(HeldFile::PointCloud) => "point cloud",
+            Self::Held(HeldFile::Texture) => "material picture",
+            Self::Held(HeldFile::Environment) => "background picture",
+            Self::Held(HeldFile::Photometry) => "light distribution file",
             Self::Font => "font",
             Self::BigFont => "big font",
             Self::Shape => "shape file",
@@ -60,6 +62,7 @@ struct TransmittalFolders {
     images: String,
     underlays: String,
     point_clouds: String,
+    materials: String,
     fonts: String,
     plot_styles: String,
     linetypes: String,
@@ -72,6 +75,7 @@ impl Default for TransmittalFolders {
             images: "Images".into(),
             underlays: "Underlays".into(),
             point_clouds: "PointClouds".into(),
+            materials: "Materials".into(),
             fonts: FONT_FOLDER.into(),
             plot_styles: "PlotStyles".into(),
             linetypes: "Linetypes".into(),
@@ -83,9 +87,12 @@ impl TransmittalFolders {
     fn folder(&self, kind: DependencyKind) -> &str {
         match kind {
             DependencyKind::Xref => &self.xrefs,
-            DependencyKind::Image => &self.images,
-            DependencyKind::Underlay => &self.underlays,
-            DependencyKind::PointCloud => &self.point_clouds,
+            DependencyKind::Held(HeldFile::Image) => &self.images,
+            DependencyKind::Held(HeldFile::Underlay) => &self.underlays,
+            DependencyKind::Held(HeldFile::PointCloud) => &self.point_clouds,
+            DependencyKind::Held(
+                HeldFile::Texture | HeldFile::Environment | HeldFile::Photometry,
+            ) => &self.materials,
             DependencyKind::Font | DependencyKind::BigFont | DependencyKind::Shape => &self.fonts,
             DependencyKind::PlotStyle => &self.plot_styles,
             DependencyKind::Linetype => &self.linetypes,
@@ -332,7 +339,7 @@ impl TransmittalPackage {
             ),
             TransmittalLayout::Structured => report.push_str(
                 "Resources are grouped by type: xref/, Images/, Underlays/, PointClouds/,\n\
-                 PlotStyles/, and Linetypes/. Fonts, big fonts, and SHX files use Fonts/.\n\
+                 Materials/, PlotStyles/, and Linetypes/. Fonts, big fonts, and SHX files use Fonts/.\n\
                  References are rewritten relative to each owning drawing; fonts and plot\n\
                  tables retain bare-filename references for package-folder discovery.\n",
             ),
@@ -452,45 +459,11 @@ pub(crate) fn named_files(doc: &Document, owner: &str, push: &mut impl FnMut(Dep
             owner,
         ));
     }
-    for object in doc.objects.values() {
-        match object {
-            document::objects::ObjectType::ImageDefinition(definition) => {
-                push(Dependency::new(
-                    DependencyKind::Image,
-                    &definition.file_name,
-                    owner,
-                ));
-            }
-            document::objects::ObjectType::UnderlayDefinition(definition) => {
-                push(Dependency::new(
-                    DependencyKind::Underlay,
-                    &definition.file_path,
-                    owner,
-                ));
-            }
-            document::objects::ObjectType::ClassObject(object) => match &object.data {
-                document::objects::ClassObjectData::PointCloudDefinitionEx(definition)
-                | document::objects::ClassObjectData::PointCloudDefinition(definition) => {
-                    push(Dependency::new(
-                        DependencyKind::PointCloud,
-                        &definition.source_filename,
-                        owner,
-                    ));
-                }
-                _ => {}
-            },
-            _ => {}
-        }
-    }
+    let named = doc.objects.values().flat_map(held_files::of_object);
     // Some imported/legacy documents have only the entity's cached image path.
-    for entity in doc.entities() {
-        if let EntityType::RasterImage(image) = entity {
-            push(Dependency::new(
-                DependencyKind::Image,
-                &image.file_path,
-                owner,
-            ));
-        }
+    let named = named.chain(doc.entities().filter_map(held_files::of_entity));
+    for (held, path) in named {
+        push(Dependency::new(DependencyKind::Held(held), path, owner));
     }
 
     for style in doc.text_styles.iter() {
@@ -689,44 +662,27 @@ fn rewrite_reference(doc: &mut Document, dependency: &Dependency, packaged: &str
                 }
             }
         }
-        DependencyKind::Image => {
-            for object in doc.objects.values_mut() {
-                if let document::objects::ObjectType::ImageDefinition(definition) = object {
-                    if same_reference(&definition.file_name, dependency) {
-                        definition.file_name = packaged.to_owned();
+        DependencyKind::Held(held) => {
+            let objects = doc.objects.values_mut().flat_map(held_files::of_object_mut);
+            for (_, path) in objects.filter(|(kind, _)| *kind == held) {
+                if same_reference(path, dependency) {
+                    *path = packaged.to_owned();
+                }
+            }
+            if held == HeldFile::Image {
+                for entity in doc.entities_mut() {
+                    if let EntityType::RasterImage(image) = entity {
+                        if same_reference(&image.file_path, dependency) {
+                            image.file_path = packaged.to_owned();
+                        }
                     }
                 }
             }
-            for entity in doc.entities_mut() {
-                if let EntityType::RasterImage(image) = entity {
-                    if same_reference(&image.file_path, dependency) {
-                        image.file_path = packaged.to_owned();
+            if held == HeldFile::Photometry {
+                for (lamp, path) in held_files::of_lamps(doc) {
+                    if same_reference(&path, dependency) {
+                        held_files::set_lamp(doc, lamp, packaged.to_owned());
                     }
-                }
-            }
-        }
-        DependencyKind::Underlay => {
-            for object in doc.objects.values_mut() {
-                if let document::objects::ObjectType::UnderlayDefinition(definition) = object {
-                    if same_reference(&definition.file_path, dependency) {
-                        definition.file_path = packaged.to_owned();
-                    }
-                }
-            }
-        }
-        DependencyKind::PointCloud => {
-            for object in doc.objects.values_mut() {
-                let document::objects::ObjectType::ClassObject(object) = object else {
-                    continue;
-                };
-                match &mut object.data {
-                    document::objects::ClassObjectData::PointCloudDefinitionEx(definition)
-                    | document::objects::ClassObjectData::PointCloudDefinition(definition)
-                        if same_reference(&definition.source_filename, dependency) =>
-                    {
-                        definition.source_filename = packaged.to_owned();
-                    }
-                    _ => {}
                 }
             }
         }
@@ -1019,10 +975,7 @@ mod native {
             DependencyKind::Xref => {
                 crate::io::xref::resolve_path(raw, base).filter(|path| path.is_file())
             }
-            DependencyKind::Image
-            | DependencyKind::Underlay
-            | DependencyKind::PointCloud
-            | DependencyKind::Linetype => {
+            DependencyKind::Held(_) | DependencyKind::Linetype => {
                 crate::io::resolve_image_file(raw, Some(base)).map(PathBuf::from)
             }
             DependencyKind::BigFont | DependencyKind::Shape | DependencyKind::Font => {
@@ -1170,11 +1123,11 @@ mod web {
                         })
                     })
                 }
-                DependencyKind::Image => {
+                DependencyKind::Held(HeldFile::Image) => {
                     crate::media::image_source::registered_source_bytes(&dependency.reference)
                         .map(|bytes| registered_resource(&dependency, source_folder, bytes))
                 }
-                DependencyKind::Underlay => {
+                DependencyKind::Held(HeldFile::Underlay) => {
                     crate::media::pdf_source::registered_source_bytes(&dependency.reference)
                         .map(|bytes| registered_resource(&dependency, source_folder, bytes))
                 }
@@ -1203,7 +1156,7 @@ mod web {
                 }
                 DependencyKind::BigFont
                 | DependencyKind::Shape
-                | DependencyKind::PointCloud
+                | DependencyKind::Held(_)
                 | DependencyKind::Linetype => None,
             };
             let Some(resource) = resource else {
@@ -1458,7 +1411,7 @@ mod tests {
     fn package_allocates_unique_names_and_reuses_sources() {
         let mut package = TransmittalPackage::new("plan.dwg").unwrap();
         package.set_drawing(b"drawing".to_vec());
-        let first = Dependency::new(DependencyKind::Image, "a/site.png", "plan.dwg");
+        let first = Dependency::new(DependencyKind::Held(HeldFile::Image), "a/site.png", "plan.dwg");
         let first_path = package.add(&first, resource(&first, b"first")).unwrap();
         assert_eq!(first_path.path, "Images/site.png");
         assert!(first_path.is_new);
@@ -1469,13 +1422,13 @@ mod tests {
                 .is_new
         );
 
-        let collision = Dependency::new(DependencyKind::Image, "b/SITE.PNG", "nested.dwg");
+        let collision = Dependency::new(DependencyKind::Held(HeldFile::Image), "b/SITE.PNG", "nested.dwg");
         let collision_path = package
             .add(&collision, resource(&collision, b"different"))
             .unwrap();
         assert_eq!(collision_path.path, "Images/SITE_1.PNG");
         let identical_case_variant =
-            Dependency::new(DependencyKind::Image, "c/SITE.PNG", "other.dwg");
+            Dependency::new(DependencyKind::Held(HeldFile::Image), "c/SITE.PNG", "other.dwg");
         let entry_count = package.entries.len();
         let deduplicated = package
             .add(
@@ -1542,7 +1495,7 @@ mod tests {
         let xref_path = package.add(&xref, resource(&xref, b"nested")).unwrap();
         assert_eq!(package.nested_owner_folder(&xref_path.path), "xref");
 
-        let image = Dependency::new(DependencyKind::Image, "images/site.png", "nested.dwg");
+        let image = Dependency::new(DependencyKind::Held(HeldFile::Image), "images/site.png", "nested.dwg");
         let image_path = package.add(&image, resource(&image, b"image")).unwrap();
         assert_eq!(image_path.path, "site.png");
         assert_eq!(

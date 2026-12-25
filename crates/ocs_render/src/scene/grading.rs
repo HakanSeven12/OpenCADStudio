@@ -2317,6 +2317,28 @@ fn record_surface(document: &Document, group: Handle) -> Option<Handle> {
     })
 }
 
+/// A face's ring as a grading's record keeps it (each point with the bulge
+/// of the segment that leaves it), its arcs as points: one every 3.2
+/// degrees at most (measured on surfaces built from such faces: 14 to a
+/// corner's arc of 47 to 49 degrees, 29 to one of 90), the elevation
+/// running evenly along each.
+fn ring_points(ring: &[([f64; 3], f64)]) -> Vec<Vector3> {
+    let mut points = Vec::with_capacity(ring.len());
+    for (i, &(a, bulge)) in ring.iter().enumerate() {
+        points.push(Vector3::new(a[0], a[1], a[2]));
+        let Some(&(b, _)) = ring.get(i + 1) else { break };
+        if let Some(arc) = ocs_geom::geom2d::BulgeArc::from_bulge([a[0], a[1]], [b[0], b[1]], bulge) {
+            let steps = (arc.sweep.abs().to_degrees() / 3.2).ceil() as usize;
+            points.extend((1..steps).map(|k| {
+                let t = k as f64 / steps as f64;
+                let (sin, cos) = (arc.start_angle + arc.sweep * t).sin_cos();
+                Vector3::new(arc.center[0] + arc.radius * cos, arc.center[1] + arc.radius * sin, a[2] + (b[2] - a[2]) * t)
+            }));
+        }
+    }
+    points
+}
+
 /// Builds the surface the group's record keeps (see [`record_surface`])
 /// again from all its gradings: these tools' and the drawing's own
 /// records, a record these tools cannot work out by the faces it keeps.
@@ -2332,7 +2354,7 @@ fn rebuild_record_surface(document: &mut Document, group: Handle) -> Result<Opti
             Some(link) => records.push(link),
             // Its faces as the record keeps them.
             None => match c3d::create::grading_face_rings(document, h) {
-                Some(rings) => faces.extend(rings.into_iter().filter(|r| r.len() > 3).map(|r| r.into_iter().map(|[x, y, z]| Vector3::new(x, y, z)).collect::<Vec<_>>())),
+                Some(rings) => faces.extend(rings.iter().map(|r| ring_points(r)).filter(|r| r.len() > 3)),
                 None => {
                     NOTICE.with(|n| *n.borrow_mut() = Some("The grading group's surface is not built again: it holds gradings these tools cannot work out.".into()));
                     return Ok(None);
@@ -2542,5 +2564,24 @@ impl crate::scene::Scene {
             self.bump_geometry();
         }
         updated
+    }
+}
+
+#[cfg(test)]
+mod ring_tests {
+    use super::*;
+
+    /// A quarter turn to the left round the origin and one back to the
+    /// right: on the circle, rising evenly, both ends kept once.
+    #[test]
+    fn the_arcs_of_a_face_ring_are_points_along_them() {
+        let quarter = (std::f64::consts::FRAC_PI_2 / 4.0).tan();
+        for (from, to, bulge) in [([2.0, 0.0, 1.0], [0.0, 2.0, 3.0], quarter), ([0.0, 2.0, 1.0], [2.0, 0.0, 3.0], -quarter)] {
+            let points = ring_points(&[(from, bulge), (to, 0.0), ([0.0, 0.0, 0.0], 0.0), (from, 0.0)]);
+            assert_eq!(points.len(), 29 + 3);
+            assert!(points[..=29].iter().all(|p| (p.x.hypot(p.y) - 2.0).abs() < 1e-9 && p.x > -1e-9 && p.y > -1e-9));
+            assert!(points[..=29].windows(2).all(|w| (w[1].z - w[0].z - 2.0 / 29.0).abs() < 1e-9));
+            assert_eq!([points[29].x, points[29].y, points[29].z], to);
+        }
     }
 }

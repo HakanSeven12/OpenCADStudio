@@ -505,6 +505,9 @@ mod entity_activated_tests;
 mod scroll_intent_tests;
 
 #[cfg(test)]
+mod style_depth_range_tests;
+
+#[cfg(test)]
 mod rapid_drawing_tests;
 
 #[cfg(test)]

@@ -159,6 +159,12 @@ impl OpenCADStudio {
         // sticks when that tile loses focus and the other tiles keep
         // their own styles.
         self.tabs[i].scene.set_active_model_tile_render_mode(mode);
+        // An edit leaves the view a depth range of a thousand times its
+        // distance. The 2D wireframe never notices; in any other style the
+        // draw order then outweighs heights of many metres.
+        if mode != M::Wireframe2D {
+            self.tabs[i].scene.refresh_projection_bounds();
+        }
         // Keep the legacy `wireframe` bool synced — both wireframe
         // modes set it, everything else clears it.
         let wf = matches!(mode, M::Wireframe2D | M::Wireframe3D);

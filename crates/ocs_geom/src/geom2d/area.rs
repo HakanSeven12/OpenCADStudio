@@ -28,6 +28,7 @@
 //! whether a loop is a hole wants the sign.
 
 use super::arrangement::signed_area;
+use super::containment::closest_point;
 use super::curve::Curve;
 use super::polyline::{BulgeArc, Polyline};
 use super::transform::Transform;
@@ -120,6 +121,106 @@ impl Curve {
             Some(covered) => covered.copysign(signed),
             None => signed,
         })
+    }
+
+    /// The length of the curve from `start` to `end`, two points on it, and
+    /// the signed area between that piece and its chord. Added to the polygon
+    /// through the ends of its pieces, the areas give what a boundary encloses.
+    ///
+    /// The piece is the one that passes nearest to the middle of the chord,
+    /// so it must be short enough to stay beside it. A polyline is measured
+    /// by its [`segments`](Self::segments).
+    pub fn piece_measure(&self, start: [f64; 2], end: [f64; 2]) -> (f64, f64) {
+        let (origin, last) = (Vec2::from(start), Vec2::from(end));
+        let half_chord = (last - origin) * 0.5;
+        // Where the curve crosses itself or closes, an end lies at two
+        // parameters. The middle does not, so the ends are looked for from it.
+        let middle = closest_point(self, (origin + half_chord).to_array()).t;
+        let tangent = Vec2::from(self.tangent_at(middle));
+        let speed = tangent.length_squared();
+        let step = if speed > 0.0 {
+            half_chord.dot(tangent) / speed
+        } else {
+            0.0
+        };
+        let from = self.parameter_from(middle - step, middle, start);
+        let to = self.parameter_from(middle + step, middle, end);
+        let (low, high) = (from.min(to), from.max(to));
+        // A closed curve starts again at each whole number.
+        let mut bounds = vec![low];
+        bounds.extend((low.ceil() as i64..=high.floor() as i64).map(|turn| turn as f64));
+        bounds.push(high);
+        let (length, area) = bounds
+            .windows(2)
+            .filter(|part| part[1] > part[0])
+            .map(|part| {
+                let turn = ((part[0] + part[1]) * 0.5).floor();
+                let stations = self.stations(part[0] - turn, part[1] - turn);
+                let area = stations
+                    .windows(2)
+                    .map(|panel| self.area_about(origin, panel[0].0, panel[1].0))
+                    .sum::<f64>();
+                (stations[stations.len() - 1].1, area)
+            })
+            .fold((0.0, 0.0), |sum, part| (sum.0 + part.0, sum.1 + part.1));
+        (length, if to < from { -area } else { area })
+    }
+
+    /// The parameter of `point`, found from `guess` and less than half a turn
+    /// from `middle`. On a closed curve it can lie outside `0..=1`.
+    fn parameter_from(&self, guess: f64, middle: f64, point: [f64; 2]) -> f64 {
+        let closed = self.is_closed();
+        let within = |t: f64| {
+            if closed {
+                t.clamp(middle - 0.5, middle + 0.5)
+            } else {
+                t.clamp(0.0, 1.0)
+            }
+        };
+        let on_curve = |t: f64| if closed { t.rem_euclid(1.0) } else { t };
+        let point = Vec2::from(point);
+        let offset = |t: f64| point - Vec2::from(self.point_at(on_curve(t)));
+        let mut t = within(guess);
+        for _ in 0..16 {
+            let tangent = Vec2::from(self.tangent_at(on_curve(t)));
+            let speed = tangent.length_squared();
+            if speed <= 0.0 {
+                break;
+            }
+            let next = within(t + offset(t).dot(tangent) / speed);
+            let done = (next - t).abs() < 1e-14;
+            t = next;
+            if done {
+                break;
+            }
+        }
+        // A sharp bend can lead the search astray. Where the curve crosses
+        // itself, a corner found on drawn segments is a little off this
+        // branch, and the other one can be nearer.
+        let nearest = closest_point(self, point.to_array());
+        let reach = point.distance(Vec2::from(self.point_at(middle)));
+        if offset(t).length() > nearest.distance + reach * 0.1 {
+            t = nearest.t;
+            if closed {
+                t += (middle - t).round();
+            }
+        }
+        t
+    }
+
+    /// `½∫(x dy − y dx)` about `origin` over one smooth stretch.
+    fn area_about(&self, origin: Vec2, from: f64, to: f64) -> f64 {
+        let half = 0.5 * (to - from);
+        let middle = from + half;
+        let sum: f64 = NODES
+            .iter()
+            .map(|(node, weight)| {
+                let t = middle + half * node;
+                let point = Vec2::from(self.point_at(t)) - origin;
+                weight * point.cross(Vec2::from(self.tangent_at(t)))
+            })
+            .sum();
+        sum * half * 0.5
     }
 
     /// Centroid of the region closed by this curve.

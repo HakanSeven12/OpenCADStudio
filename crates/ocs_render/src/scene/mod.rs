@@ -65,6 +65,7 @@ pub mod surface_intersect;
 pub mod grading;
 pub mod surface_tie;
 pub mod text;
+pub mod true_curves;
 pub mod view;
 
 // Topic submodules split out of this root (each contributes `impl Scene`

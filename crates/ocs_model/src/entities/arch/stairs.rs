@@ -1,7 +1,7 @@
 //! The steps of a stair, from the line people walk along it.
 
 use super::Frame;
-use document::classes::arch::{AecRecord, AecValue};
+use document::classes::aec::{AecRecord, AecValue};
 use document::classes::ToolsetEntity;
 use glam::DVec2;
 

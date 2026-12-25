@@ -3,7 +3,7 @@
 //! not in the repository: `OCS_CIVIL_CORRIDOR_DIR` names a folder of them.
 
 use document::classes::ToolsetEntity;
-use document::classes::civil::CorridorSection;
+use document::classes::aec::civil::CorridorSection;
 use document::entities::ExtendedEntityData;
 use document::{Document, EntityType};
 use ocs_corridor::Subassembly;
@@ -289,10 +289,10 @@ fn corridors_match_what_the_application_built() {
 
 mod invented {
     use super::*;
-    use document::classes::civil::pkt::{
+    use document::classes::aec::civil::pkt::{
         chain, new_part_name, parameter_side, point_delta, PktPackage, PktSide,
     };
-    use document::classes::civil::{
+    use document::classes::aec::civil::{
         add_alignment_with_curves, add_assembly, add_corridor, add_pkt_subassembly,
         add_pkt_subassembly_on, add_profile, PktSource, VertexCurve,
     };
@@ -491,7 +491,7 @@ mod invented {
         let mut edited = doc;
         let old = edited.get_entity(profile).unwrap().clone();
         let raised = [Vector2::new(0.0, 60.0), Vector2::new(length, 60.0)];
-        document::classes::civil::set_profile_pvis(&mut edited, profile, &raised, &[]).unwrap();
+        document::classes::aec::civil::set_profile_pvis(&mut edited, profile, &raised, &[]).unwrap();
         assert_eq!(draws(&edited), 0);
         *edited.get_entity_mut(profile).unwrap() = old;
         assert_eq!(draws(&edited), drawn.0 + drawn.1);
@@ -528,16 +528,16 @@ mod invented {
             let ExtendedEntityData::Civil(data) = &x.data else { panic!("the corridor reads as one") };
             data.clone()
         };
-        let target = document::classes::civil::RegionTarget {
+        let target = document::classes::aec::civil::RegionTarget {
             subassembly: part.value(),
             name: "Edge".into(),
-            kind: document::classes::civil::TargetKind::Offset,
+            kind: document::classes::aec::civil::TargetKind::Offset,
             objects: vec![edge.value()],
             farthest: false,
         };
         let mut definition = arch(&doc).corridor_definition().unwrap();
         assert_eq!(definition.baselines[0].regions[0].targets, []);
-        document::classes::civil::create::set_corridor_region_targets(&mut doc, corridor, 0, &[target]).unwrap();
+        document::classes::aec::civil::create::set_corridor_region_targets(&mut doc, corridor, 0, &[target]).unwrap();
         definition = arch(&doc).corridor_definition().unwrap();
         assert_eq!(definition.baselines[0].regions[0].targets.len(), 1);
 

@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use document::classes::civil::{CorridorDefinition, CorridorRegion, CurveStations, RegionFrequency, RegionTarget, TargetKind};
+use document::classes::aec::civil::{CorridorDefinition, CorridorRegion, CurveStations, RegionFrequency, RegionTarget, TargetKind};
 use iced::widget::{button, checkbox, column, pick_list, row, scrollable, text, text_input};
 use iced::{Element, Fill};
 
@@ -451,7 +451,7 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
 #[cfg(test)]
 mod tests {
     use super::*;
-    use document::classes::civil::CorridorBaseline;
+    use document::classes::aec::civil::CorridorBaseline;
 
     fn panel() -> State {
         let region = CorridorRegion { name: "Region (1)".into(), assembly: 10, start: 0.0, end: 100.0, frequency: RegionFrequency::default(), targets: vec![] };

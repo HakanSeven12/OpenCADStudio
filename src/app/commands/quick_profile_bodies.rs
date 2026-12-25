@@ -71,7 +71,7 @@ impl OpenCADStudio {
                     ifcs.push(IfcSource { name: block.name.clone(), path: crate::io::xref::resolve_path(&block.xref_path, &base), to_drawing: matrix(|p| t.apply(p)) });
                 }
                 EntityType::Extended(extended) => {
-                    let document::entities::ExtendedEntityData::Arch(data) = &extended.data else { continue };
+                    let (document::entities::ExtendedEntityData::Arch(data) | document::entities::ExtendedEntityData::Aec(data)) = &extended.data else { continue };
                     let label = match data.dxf_name.as_str() {
                         "AEC_WALL" => crate::tr!("quick-profile", "body-wall"),
                         "AEC_DOOR" => crate::tr!("quick-profile", "body-door"),

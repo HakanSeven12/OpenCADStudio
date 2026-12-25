@@ -2,7 +2,7 @@
 //! (Select Grading Group, then Create Surface) and Create Surface from
 //! Corridor (Create Corridor Surfaces).
 
-use document::classes::civil as c3d;
+use document::classes::aec::civil as c3d;
 use document::objects::ObjectType;
 use document::Handle;
 use iced::Task;

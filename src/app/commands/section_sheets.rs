@@ -213,7 +213,7 @@ impl OpenCADStudio {
                 let definitions = surface.and_then(|(_, h)| doc.get_entity(Handle::new(h))).and_then(|e| super::conform_surface::civil(e, "AECC_TIN_SURFACE")).and_then(|a| a.tin_definitions()).map(|(d, _)| d).unwrap_or_default();
                 let mut any = false;
                 for d in &definitions {
-                    use document::classes::civil::TinOperation as Op;
+                    use document::classes::aec::civil::TinOperation as Op;
                     let lines = match &d.operation {
                         Op::Breaklines(_, lines) | Op::WallBreaklines { lines, .. } => lines,
                         _ => continue,

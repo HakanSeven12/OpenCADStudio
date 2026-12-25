@@ -155,7 +155,7 @@ struct Alignment {
     path: PlanarCurve,
     curve: Curve,
     start: f64,
-    pieces: Vec<(document::classes::civil::AlignmentPiece, f64, Vec<DVec2>)>,
+    pieces: Vec<(document::classes::aec::civil::AlignmentPiece, f64, Vec<DVec2>)>,
     profiles: Vec<Profile>,
     /// Whether one of its profile views shows it.
     viewed: bool,
@@ -262,7 +262,7 @@ impl Alignment {
     /// middle after it), the end; then over each curve group the spirals'
     /// PIs, the curve's PI and the group's PI where it differs (measured).
     fn geometry_points(&self) -> Vec<(DVec2, f64)> {
-        use document::classes::civil::AlignmentPiece as P;
+        use document::classes::aec::civil::AlignmentPiece as P;
         let n = self.pieces.len();
         // Each piece's ends and end tangents straight from its solved points:
         // a line's direction, a curve's tangent off its centre; a spiral takes
@@ -369,8 +369,8 @@ fn circumcentre(a: DVec2, b: DVec2, c: DVec2) -> Option<DVec2> {
 /// Each profile of an alignment: its name, its points (station,
 /// elevation, curve length) and the form its record names (design,
 /// sampled from a surface, ...), when it reads.
-pub fn alignment_profiles(document: &document::Document, alignment: u64) -> Vec<(String, Vec<(f64, f64, f64)>, Option<document::classes::civil::ProfileForm>)> {
-    let mut profiles: Vec<(String, Vec<(f64, f64, f64)>, Option<document::classes::civil::ProfileForm>)> = document
+pub fn alignment_profiles(document: &document::Document, alignment: u64) -> Vec<(String, Vec<(f64, f64, f64)>, Option<document::classes::aec::civil::ProfileForm>)> {
+    let mut profiles: Vec<(String, Vec<(f64, f64, f64)>, Option<document::classes::aec::civil::ProfileForm>)> = document
         .entities()
         .filter_map(|e| match e {
             EntityType::Extended(x) => match &x.data {
@@ -1162,7 +1162,7 @@ impl crate::command::PickInjection for AlignmentPointCommand {
         let Some(mut alignment) = Alignment::of(e) else { return };
         let EntityType::Extended(x) = e else { return };
         self.metric = document.header.insertion_units == 6;
-        let precision = document::classes::civil::ambient_precision(document);
+        let precision = document::classes::aec::civil::ambient_precision(document);
         self.unitless = precision.unitless.map_or(3, |p| p as usize);
         self.station_places = precision.station.map_or(2, |p| p as usize);
         self.distance_places = precision.distance.map_or(3, |p| p as usize);
@@ -1232,7 +1232,7 @@ impl StationReader {
 pub struct AlignmentParts {
     pub start: f64,
     pub equations: Vec<(f64, f64, f64)>,
-    pub pieces: Vec<(document::classes::civil::AlignmentPiece, f64, Vec<DVec2>)>,
+    pub pieces: Vec<(document::classes::aec::civil::AlignmentPiece, f64, Vec<DVec2>)>,
 }
 
 /// Alignment `e`'s parts, read as every alignment command here reads them.

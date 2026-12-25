@@ -8,7 +8,7 @@
 use std::hash::{Hash, Hasher};
 
 use document::classes::ToolsetEntity;
-use document::classes::civil::TinOperation;
+use document::classes::aec::civil::TinOperation;
 use document::entities::ExtendedEntityData;
 use document::{Document, EntityType, Handle};
 

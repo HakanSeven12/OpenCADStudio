@@ -1810,7 +1810,7 @@ pub fn dropped_on_save(
 /// Stores the toolset records of `doc` as its version has them. The ones that
 /// cannot be stay as they are, and are dropped by the save.
 fn convert_toolset_records(doc: &mut document::Document) {
-    let _ = document::classes::arch::convert_native_records(doc);
+    let _ = document::classes::aec::convert_native_records(doc);
 }
 
 fn is_rebuilt_ole(entity: &document::EntityType) -> bool {

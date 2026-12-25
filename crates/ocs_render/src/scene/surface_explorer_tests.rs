@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::scene::composite_surface::{create, update_switched, CompositeProperties};
-use document::classes::civil as c3d;
+use document::classes::aec::civil as c3d;
 use document::types::Vector3;
 
 const E: f64 = 500_000.0;

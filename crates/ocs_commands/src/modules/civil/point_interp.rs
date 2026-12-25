@@ -162,7 +162,7 @@ impl InterpolatePointCommand {
                 ends.insert(h, span);
             }
         }
-        let precision = document::classes::civil::ambient_precision(document);
+        let precision = document::classes::aec::civil::ambient_precision(document);
         InterpolatePointCommand {
             kind,
             step: if kind == Kind::Interpolate { Step::PickPoint { second: false } } else { Step::First },

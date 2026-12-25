@@ -18,7 +18,7 @@
 //! keeps its group (and the volume base surface) in XDATA of its own and is
 //! rebuilt from the group's members whenever one of them changes.
 
-use document::classes::civil as c3d;
+use document::classes::aec::civil as c3d;
 use document::entities::{Block, BlockEnd, Insert, Polyline3D};
 use document::tables::BlockRecord;
 use document::types::{Vector2, Vector3};

@@ -3,7 +3,7 @@
 
 use super::shape::{self, Ring};
 use super::{arch_entity, object_record, on_wall, ring_points, Frame, Line};
-use document::classes::arch::AecRecord;
+use document::classes::aec::AecRecord;
 use document::classes::ToolsetEntity;
 use document::Document;
 use glam::{DVec2, DVec3};

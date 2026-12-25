@@ -10,7 +10,7 @@
 //! (`crate::modules::civil::conform_string`) it runs as typed, for
 //! scripts. The depth, tolerances and gap are remembered for the next run.
 
-use document::classes::civil as c3d;
+use document::classes::aec::civil as c3d;
 use document::{EntityType, Handle};
 use iced::Task;
 use ocs_survey::conform::{self, string};

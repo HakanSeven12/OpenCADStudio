@@ -3,7 +3,7 @@
 //! (`ocs_tin`) builds: pastes, composites and volume surfaces. The codec's
 //! own tests run without an engine, so these run here.
 
-use document::acadrust::classes::civil::*;
+use document::acadrust::classes::aec::civil::*;
 use document::acadrust::entities::{EntityType, ExtendedEntityData};
 use document::acadrust::io::dwg::{DwgReader, DwgWriter};
 use document::acadrust::types::{DxfVersion, Handle, Vector2, Vector3};
@@ -382,7 +382,7 @@ mod volume {
         std::fs::remove_file(&path).unwrap();
         back
     }
-    fn arch(doc: &CadDocument, h: Handle) -> document::acadrust::classes::arch::ToolsetEntity {
+    fn arch(doc: &CadDocument, h: Handle) -> document::acadrust::classes::ToolsetEntity {
         let Some(EntityType::Extended(x)) = doc.get_entity(h) else { panic!() };
         let ExtendedEntityData::Civil(a) = &x.data else { panic!() };
         a.clone()
@@ -753,7 +753,7 @@ mod tin {
 
 mod tin_definitions {
     use super::*;
-    use document::acadrust::classes::arch::ToolsetEntity;
+    use document::acadrust::classes::ToolsetEntity;
     use document::acadrust::entities::{LwPolyline, LwVertex};
 
     mod rt_data {
@@ -810,7 +810,7 @@ mod tin_definitions {
         doc.add_entity(EntityType::LwPolyline(line)).expect("add polyline")
     }
 
-    fn surface_of(doc: &CadDocument) -> (Handle, Vec<TinDefinition>, document::acadrust::classes::civil::TinSurface) {
+    fn surface_of(doc: &CadDocument) -> (Handle, Vec<TinDefinition>, document::acadrust::classes::aec::civil::TinSurface) {
         let (handle, data) = rt_data::rt_data_entities(doc, "AECC_TIN_SURFACE").into_iter().next().expect("one surface");
         let (defs, _) = data.tin_definitions().expect("definitions read back");
         (handle, defs, data.tin_surface().expect("mesh reads back"))

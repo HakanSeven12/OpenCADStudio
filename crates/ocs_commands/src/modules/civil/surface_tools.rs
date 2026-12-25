@@ -178,7 +178,7 @@ pub fn drape(document: &document::Document, handle: Handle) -> Option<Vec<Entity
 /// The sources and the cut and fill factors of the volume surface `e`;
 /// `None` for anything else.
 fn volume_definition(e: &EntityType) -> Option<(Vec<u64>, (f64, f64))> {
-    use document::classes::civil::TinOperation;
+    use document::classes::aec::civil::TinOperation;
     let EntityType::Extended(x) = e else { return None };
     let document::entities::ExtendedEntityData::Civil(a) = &x.data else { return None };
     a.tin_definitions()?.0.into_iter().find_map(|d| match d.operation {
@@ -589,7 +589,7 @@ mod tests {
     /// 30 x 40 x 1.5 = 1,800 and the fill 20 x 40 x 1 = 800.
     #[test]
     fn a_bounded_volume_is_reported_inside_the_outline() {
-        use document::classes::civil::{add_tin_surface_from_triangles, add_tin_volume_surface, SurfaceProperties};
+        use document::classes::aec::civil::{add_tin_surface_from_triangles, add_tin_volume_surface, SurfaceProperties};
         use document::types::Vector3;
         crate::entities::civil::use_surface_engine();
         let mut doc = document::Document::new();

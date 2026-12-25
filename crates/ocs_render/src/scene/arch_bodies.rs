@@ -239,7 +239,7 @@ impl Scene {
 
 fn is_arch(entity: &EntityType) -> bool {
     matches!(entity, EntityType::Extended(entity)
-        if matches!(entity.data, document::entities::ExtendedEntityData::Arch(_)))
+        if matches!(entity.data, document::entities::ExtendedEntityData::Arch(_) | document::entities::ExtendedEntityData::Aec(_)))
 }
 
 /// The mesh of `body`, each face shaded flat.

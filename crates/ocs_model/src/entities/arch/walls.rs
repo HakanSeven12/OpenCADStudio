@@ -4,7 +4,7 @@
 use super::openings::{shape_of, style_body, total_height, total_width, SWING_STEP};
 use super::shape::{self, Ring};
 use super::{arch_entity, object_record, on_wall, Frame, Line};
-use document::classes::arch::AecRecord;
+use document::classes::aec::AecRecord;
 use document::classes::ToolsetEntity;
 use document::types::Handle;
 use document::Document;

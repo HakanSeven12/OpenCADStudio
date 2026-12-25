@@ -1714,8 +1714,8 @@ fn yes_no(flag: bool) -> String {
 
 /// What a Civil 3D object of `kind` keeps beyond its geometry: names,
 /// design settings, sample line stations.
-fn civil_properties(data: &document::classes::ToolsetEntity, kind: document::classes::civil::CivilKind) -> Vec<crate::entities::object::Property> {
-    use document::classes::civil::CivilKind;
+fn civil_properties(data: &document::classes::ToolsetEntity, kind: document::classes::aec::civil::CivilKind) -> Vec<crate::entities::object::Property> {
+    use document::classes::aec::civil::CivilKind;
     let named = |(name, description): (String, String)| {
         let mut props = vec![ro_prop(t!("Name").as_ref(), "ext_civil_name", name)];
         if !description.is_empty() {
@@ -1797,7 +1797,7 @@ fn civil_properties(data: &document::classes::ToolsetEntity, kind: document::cla
 fn toolset_label(toolset: document::classes::Toolset) -> String {
     use document::classes::Toolset;
     match toolset {
-        Toolset::Arch => t!("Architecture"),
+        Toolset::Arch | Toolset::Aec => t!("Architecture"),
         Toolset::Mep => t!("MEP"),
         Toolset::Civil => t!("Civil"),
         Toolset::Mechanical => t!("Mechanical"),
@@ -1821,7 +1821,7 @@ fn toolset_properties(
     let civil = data.civil_kind();
     let kind = match (civil, toolset) {
         (Some(kind), _) => Some(format!("{kind:?}")),
-        (None, document::classes::Toolset::Arch) => Some(format!("{:?}", data.arch_kind())),
+        (None, document::classes::Toolset::Arch | document::classes::Toolset::Aec) => Some(format!("{:?}", data.arch_kind())),
         _ => None,
     };
     if let Some(kind) = kind {

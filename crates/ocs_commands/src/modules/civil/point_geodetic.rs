@@ -112,7 +112,7 @@ impl Default for Formats {
 
 impl Formats {
     pub fn of(document: &document::CadDocument) -> Formats {
-        let p = document::classes::civil::ambient_precision(document);
+        let p = document::classes::aec::civil::ambient_precision(document);
         let d = Formats::default();
         let places = |v: Option<u32>, default: usize| v.map_or(default, |v| v as usize);
         let feet = matches!(document.header.insertion_units, 2 | 21);

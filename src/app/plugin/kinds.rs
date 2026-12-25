@@ -471,7 +471,7 @@ fn alignment_element_at_point(
     data: &document::classes::ToolsetEntity,
     pt: [f64; 3],
 ) -> Option<u32> {
-    use document::classes::civil as c3d;
+    use document::classes::aec::civil as c3d;
     let elements = data.alignment_elements()?;
     let pieces = data.alignment_pieces();
     // Walk the chain in station order, giving each element the pieces it

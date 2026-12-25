@@ -851,7 +851,7 @@ mod tests {
         app.tabs[tab].is_start = false;
         let (point_a, point_b, group) = {
             let doc = &mut app.tabs[tab].scene.session.document;
-            let point_a = document::classes::civil::add_cogo_point(
+            let point_a = document::classes::aec::civil::add_cogo_point(
                 doc,
                 Some(10),
                 Vector3::new(0.0, 0.0, 0.0),
@@ -860,7 +860,7 @@ mod tests {
                 None,
             )
             .expect("point a");
-            let point_b = document::classes::civil::add_cogo_point(
+            let point_b = document::classes::aec::civil::add_cogo_point(
                 doc,
                 Some(12),
                 Vector3::new(40.0, 0.0, 5.0),
@@ -870,7 +870,7 @@ mod tests {
             )
             .expect("point b");
             let group =
-                document::classes::civil::add_point_group(doc, "Norths", Some("both"), &[10, 12])
+                document::classes::aec::civil::add_point_group(doc, "Norths", Some("both"), &[10, 12])
                     .expect("the group");
             (point_a, point_b, group)
         };
@@ -967,7 +967,7 @@ mod tests {
     /// step's writes land from the membership the plan resolved.
     #[test]
     fn p14_selector_membership_is_set_before_anything_writes() {
-        use document::classes::civil as c3d;
+        use document::classes::aec::civil as c3d;
         use document::types::Vector3;
         let remove_step = serde_json::json!({
             "op": "RemoveRows", "kind": "point_group", "ref": "$args.group",
@@ -1061,7 +1061,7 @@ mod tests {
     /// writes nothing of its composed steps and lands no undo step.
     #[test]
     fn row_steps_compose_the_collection_the_earlier_steps_left() {
-        use document::classes::civil as c3d;
+        use document::classes::aec::civil as c3d;
         use document::types::Vector3;
         let insert_step = serde_json::json!({
             "op": "InsertRows", "kind": "point_group", "ref": "$args.group",
@@ -1167,7 +1167,7 @@ mod tests {
     /// carried it, and the insert itself stands.
     #[test]
     fn a_selector_does_not_match_the_row_an_earlier_step_inserted() {
-        use document::classes::civil as c3d;
+        use document::classes::aec::civil as c3d;
         use document::types::Vector3;
         let insert_step = serde_json::json!({
             "op": "InsertRows", "kind": "point_group", "ref": "$args.group",
@@ -1226,7 +1226,7 @@ mod tests {
     /// the rung that serves that kind's rows.
     #[test]
     fn p15_the_range_recipe_answers_within_4KiB() {
-        use document::classes::civil as c3d;
+        use document::classes::aec::civil as c3d;
         use document::types::Vector3;
         let mut app = OpenCADStudio::new_for_test();
         app.automation_op(r#"{"op":"new"}"#);
@@ -1489,7 +1489,7 @@ mod tests {
         // recipe's own chain, through the binding's reference and revision.
         let described = {
             let doc = &app.tabs[tab].scene.session.document;
-            document::classes::civil::cogo_points(doc)
+            document::classes::aec::civil::cogo_points(doc)
                 .iter()
                 .any(|point| {
                     point.number == 44 && point.description.as_deref() == Some("made by the recipe")
@@ -1615,7 +1615,7 @@ mod tests {
         // stored one again.
         let described = {
             let doc = &app.tabs[tab].scene.session.document;
-            document::classes::civil::cogo_points(doc)
+            document::classes::aec::civil::cogo_points(doc)
                 .iter()
                 .any(|point| point.number == 10 && point.description.as_deref() == Some("north"))
         };

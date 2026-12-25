@@ -1,7 +1,7 @@
 //! IMPORTPOINTS: COGO points from a delimited point file (PNEZD and the
 //! other point file formats), as one undo step. (#4289)
 
-use document::classes::civil as c3d;
+use document::classes::aec::civil as c3d;
 use document::types::Vector3;
 use iced::Task;
 

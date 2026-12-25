@@ -22,7 +22,7 @@
 //! batter finds no daylight is left out, the daylight string breaks there,
 //! and the report lists it.
 
-use document::classes::civil as c3d;
+use document::classes::aec::civil as c3d;
 use document::entities::{Block, BlockEnd, ExtendedEntityData, Insert, Polyline3D};
 use document::tables::BlockRecord;
 use document::types::{Vector2, Vector3};

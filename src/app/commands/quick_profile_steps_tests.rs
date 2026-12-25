@@ -3,7 +3,7 @@ use crate::command::CmdResult;
 use crate::ui::dock::{DockMsg, PanelId};
 use crate::ui::message::Message;
 use crate::ui::window::quick_profile::QuickProfileMsg;
-use document::classes::civil as c3d;
+use document::classes::aec::civil as c3d;
 use document::types::{Vector2, Vector3};
 use document::Handle;
 

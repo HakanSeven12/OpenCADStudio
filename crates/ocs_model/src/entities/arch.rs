@@ -22,7 +22,7 @@ pub use look::{Look, Paint};
 pub use walls::{forget_plans, keep_plans, walls_redrawn};
 
 use crate::entities::proxy_graphics::{Decoded, ProxyPolyline, ProxyStyle};
-use document::classes::arch::{AecRecord, AecValue};
+use document::classes::aec::{AecRecord, AecValue};
 use document::classes::ToolsetEntity;
 use document::entities::{ExtendedEntityData, Insert};
 use document::objects::ObjectType;
@@ -43,7 +43,7 @@ fn native(entity: &EntityType) -> Option<&ToolsetEntity> {
 fn arch_data(entity: &EntityType) -> Option<&ToolsetEntity> {
     match entity {
         EntityType::Extended(extended) => match &extended.data {
-            ExtendedEntityData::Arch(data) => Some(data),
+            ExtendedEntityData::Arch(data) | ExtendedEntityData::Aec(data) => Some(data),
             _ => None,
         },
         _ => None,
@@ -120,7 +120,7 @@ impl Frame {
 
 fn arch_object<'a>(document: &'a Document, handle: Handle) -> Option<&'a document::classes::ToolsetObject> {
     match document.objects.get(&handle)? {
-        ObjectType::Arch(object) => Some(object),
+        ObjectType::Arch(object) | ObjectType::Aec(object) => Some(object),
         _ => None,
     }
 }
@@ -280,7 +280,7 @@ pub fn properties(entity: &EntityType, document: &Document) -> Vec<crate::entiti
     let EntityType::Extended(extended) = entity else {
         return Vec::new();
     };
-    let ExtendedEntityData::Arch(data) = &extended.data else {
+    let (ExtendedEntityData::Arch(data) | ExtendedEntityData::Aec(data)) = &extended.data else {
         return Vec::new();
     };
     let Ok(record) = data.native_record() else {

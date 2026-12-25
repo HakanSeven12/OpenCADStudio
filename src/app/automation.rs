@@ -663,12 +663,12 @@ pub(crate) fn entity_json(
                     .flatten();
                 if let Some(n) = number {
                     map.insert("number".into(), json!(n));
-                    let points = document::classes::civil::cogo_points(document);
+                    let points = document::classes::aec::civil::cogo_points(document);
                     if let Some(p) = points.into_iter().find(|p| p.number == n) {
                         map.insert("name".into(), json!(p.name));
                         map.insert("description".into(), json!(p.description));
                         // A point without an elevation reports none.
-                        let z = (p.position.z > document::classes::civil::NO_ELEVATION * 0.5).then_some(p.position.z);
+                        let z = (p.position.z > document::classes::aec::civil::NO_ELEVATION * 0.5).then_some(p.position.z);
                         map.insert("position".into(), json!([p.position.x, p.position.y, z]));
                     }
                 }

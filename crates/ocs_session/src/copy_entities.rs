@@ -765,7 +765,7 @@ impl Session {
                 }
                 // A property set: its values stay, `property_sets::adopt_copies`
                 // gives it its object once the copy lists it.
-                document::objects::ObjectType::Arch(record) => {
+                document::objects::ObjectType::Aec(record) | document::objects::ObjectType::Arch(record) => {
                     record.handle = new_h;
                     record.owner = rewrite(record.owner);
                     record.xdictionary_handle = record.xdictionary_handle.map(rewrite);

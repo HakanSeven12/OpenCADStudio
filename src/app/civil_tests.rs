@@ -6,7 +6,7 @@ use crate::entities::civil as cv;
 use crate::modules::surface::command::SurfaceRequest;
 use document::entities::{LwPolyline, LwVertex};
 use document::types::Vector2;
-use document::{classes::civil as c3d, EntityType, Handle};
+use document::{classes::aec::civil as c3d, EntityType, Handle};
 
 /// An alignment's decoded elements and solved pieces.
 type Alignment = (Vec<c3d::AlignmentElement>, Vec<(c3d::AlignmentPiece, f64, Vec<Vector2>)>);

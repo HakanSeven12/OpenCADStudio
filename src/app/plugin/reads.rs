@@ -1862,7 +1862,7 @@ pub(crate) mod test_support {
     /// An alignment with a closed five-point contour, the way the host's
     /// tests create one.
     pub(crate) fn alignment(document: &mut document::Document, name: &str) -> Handle {
-        document::classes::civil::add_alignment(
+        document::classes::aec::civil::add_alignment(
             document,
             name,
             &[
@@ -1883,7 +1883,7 @@ pub(crate) mod test_support {
         alignment: Handle,
         name: &str,
     ) -> Handle {
-        document::classes::civil::add_profile_with_curves(
+        document::classes::aec::civil::add_profile_with_curves(
             document,
             alignment,
             name,
@@ -1892,7 +1892,7 @@ pub(crate) mod test_support {
                 document::types::Vector2::new(50.0, 20.0),
                 document::types::Vector2::new(100.0, 15.0),
             ],
-            &[document::classes::civil::VerticalCurve::ParabolaK(0.5)],
+            &[document::classes::aec::civil::VerticalCurve::ParabolaK(0.5)],
             None,
         )
         .expect("the test profile is created")
@@ -2766,7 +2766,7 @@ mod tests {
         let target = alignment(&mut document, "AL-DEP");
         let first = profile(&mut document, target, "PROF-1");
         let second = profile(&mut document, target, "PROF-2");
-        let offset = document::classes::civil::add_offset_alignment(
+        let offset = document::classes::aec::civil::add_offset_alignment(
             &mut document,
             target,
             "OFF",
@@ -3164,7 +3164,7 @@ mod tests {
         assert!(past_page["cursor"].is_null());
         // The point-group kind scans the drawing's objects: the named group
         // the host created is listed with its handle and kind.
-        let group = document::classes::civil::add_point_group(
+        let group = document::classes::aec::civil::add_point_group(
             &mut document,
             "GRP-LIST",
             None,

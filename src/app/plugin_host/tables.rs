@@ -288,7 +288,7 @@ impl<'a> HostSession<'a> {
             }
             TableOperation::CivilSurfaceStyleSet { surface, style } => {
                 self.civil_surface_style_edit(surface, "Surface style", |doc| {
-                    document::classes::civil::set_surface_style(doc, surface, style)
+                    document::classes::aec::civil::set_surface_style(doc, surface, style)
                 })
             }
             TableOperation::CivilSurfaceContourIntervalsSet {
@@ -298,7 +298,7 @@ impl<'a> HostSession<'a> {
             } => {
                 let (user, now) = style_modifier();
                 self.civil_surface_style_edit(style, "Surface style contours", |doc| {
-                    document::classes::civil::set_surface_contour_intervals(
+                    document::classes::aec::civil::set_surface_contour_intervals(
                         doc, style, minor, major, &user, now,
                     )
                 })
@@ -308,14 +308,14 @@ impl<'a> HostSession<'a> {
                 let shown: Vec<(usize, bool)> =
                     shown.into_iter().map(|(i, on)| (i as usize, on)).collect();
                 self.civil_surface_style_edit(style, "Surface style components", |doc| {
-                    document::classes::civil::set_surface_style_shown(doc, style, &shown, &user, now)
+                    document::classes::aec::civil::set_surface_style_shown(doc, style, &shown, &user, now)
                 })
             }
             TableOperation::CivilStyleDuplicate { style, name } => {
                 let (user, now) = style_modifier();
                 let mut copy = Handle::NULL;
                 self.civil_surface_style_edit(style, "Duplicate style", |doc| {
-                    copy = document::classes::civil::duplicate_style(doc, style, name.trim(), &user, now)?;
+                    copy = document::classes::aec::civil::duplicate_style(doc, style, name.trim(), &user, now)?;
                     Ok(())
                 })
                 .map(|_| copy)
@@ -1134,7 +1134,7 @@ impl<'a> HostSession<'a> {
         style: Option<Handle>,
         label_style: Option<Handle>,
     ) -> Result<Handle, String> {
-        use document::classes::civil as c3d;
+        use document::classes::aec::civil as c3d;
         use document::objects::ObjectType;
         let doc = &self.app.tabs[self.tab].scene.session.document;
         // A point group keeps the style it is not given.
@@ -1183,7 +1183,7 @@ impl<'a> HostSession<'a> {
         let own_scope = !self.undo_group_open();
         self.push_undo("Profile view style");
         let doc = &mut self.app.tabs[self.tab].scene.session.document;
-        if let Err(error) = document::classes::civil::set_profile_view_style(doc, view, style) {
+        if let Err(error) = document::classes::aec::civil::set_profile_view_style(doc, view, style) {
             if own_scope {
                 self.app.discard_last_undo_entry(self.tab);
             }
@@ -1278,7 +1278,7 @@ impl<'a> HostSession<'a> {
         let own_scope = !self.undo_group_open();
         self.push_undo("Create surface");
         let doc = &mut self.app.tabs[self.tab].scene.session.document;
-        let handle = match document::classes::civil::add_tin_surface_from_triangles(
+        let handle = match document::classes::aec::civil::add_tin_surface_from_triangles(
             doc,
             name,
             &points,
@@ -1446,7 +1446,7 @@ impl<'a> HostSession<'a> {
         pvis: &[[f64; 2]],
         curves: &[ocs_plugin_api::host::CivilProfileCurve],
     ) -> Result<Handle, String> {
-        use document::classes::civil as c3d;
+        use document::classes::aec::civil as c3d;
         use ocs_plugin_api::host::CivilProfileCurve as Curve;
         let name = name.trim();
         if name.is_empty() {

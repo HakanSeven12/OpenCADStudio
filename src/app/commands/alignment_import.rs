@@ -1,6 +1,6 @@
 //! Alignments read from a design file into the drawing: an alignment each, with its profiles as layout profiles.
 
-use document::classes::civil as c3d;
+use document::classes::aec::civil as c3d;
 use document::types::Vector2;
 use document::EntityType;
 use ocs_survey::alignment_in::{Alignment, Corner, Crest};

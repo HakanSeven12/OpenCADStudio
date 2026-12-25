@@ -211,7 +211,7 @@ impl SurfacePointCommand {
         let surfaces: Vec<Surface> = document.entities().filter_map(|e| Surface::of(e, document)).collect();
         let mut c = SurfacePointCommand {
             kind,
-            angle_places: document::classes::civil::ambient_precision(document).angle.map_or(4, |p| p as usize),
+            angle_places: document::classes::aec::civil::ambient_precision(document).angle.map_or(4, |p| p as usize),
             step: Step::Surface,
             surface: None,
             surfaces,

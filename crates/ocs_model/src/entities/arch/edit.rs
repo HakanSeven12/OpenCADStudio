@@ -8,7 +8,7 @@ use super::{arch_entity, arch_object, extents, lines, object_record, on_wall, Fr
 use crate::entities::bounds::civil_drawn_cache;
 use crate::entities::proxy_graphics::{decode, encode, Decoded, ProxyPolyline};
 use crate::entities::transform::EntityTransform;
-use document::classes::arch::{set_native_records, AecRecord, AecValue};
+use document::classes::aec::{set_native_records, AecRecord, AecValue};
 use document::entities::{CheckedProxyGraphicRecord, CheckedProxyGraphics, ProxyGraphicCommand};
 use document::objects::ObjectType;
 use document::types::{Handle, Vector3};
@@ -635,7 +635,8 @@ pub fn adopt_copies(document: &mut Document, copies: &FxHashMap<Handle, Handle>,
         if body.text("identifier").is_some_and(|id| !id.is_empty()) {
             body.set("identifier", AecValue::Text(new_id()));
         }
-        if let Some(held) = body.reference("anchor").and_then(|anchor| arch_object(document, anchor)) {
+        let anchor = body.reference("anchor").filter(|anchor| arch_object(document, *anchor).is_some());
+        if let Some((toolset, held)) = anchor.and_then(|anchor| document.objects.get(&anchor)?.toolset_record()) {
             let (mut anchor, mut hold) = (held.clone(), held.native_record().ok()?);
             anchor.handle = document.allocate_handle();
             anchor.owner = copy;
@@ -650,7 +651,7 @@ pub fn adopt_copies(document: &mut Document, copies: &FxHashMap<Handle, Handle>,
             body.set("anchor", AecValue::Reference(anchor.handle, 3));
             added.push(anchor.handle);
             records.push((anchor.handle, hold));
-            document.objects.insert(anchor.handle, ObjectType::Arch(anchor));
+            document.objects.insert(anchor.handle, ObjectType::from_toolset(toolset, anchor).ok()?);
         }
         records.push((copy, record));
     }

@@ -5,7 +5,7 @@ use crate::modules::surface::command::SurfaceRequest;
 use crate::scene::surface_tie::link_of;
 use document::entities::Polyline3D;
 use document::types::{Vector2, Vector3};
-use document::{EntityType, Handle, classes::civil as c3d};
+use document::{EntityType, Handle, classes::aec::civil as c3d};
 
 const E: f64 = 500_000.0;
 const N: f64 = 6_000_000.0;

@@ -25,7 +25,7 @@
 //! the table's library drawing, as DesignCenter copies it; one the
 //! library lacks too is left out with a warning.
 
-use document::classes::civil as c3d;
+use document::classes::aec::civil as c3d;
 use document::types::Vector3;
 use document::{EntityType, Handle};
 use iced::Task;

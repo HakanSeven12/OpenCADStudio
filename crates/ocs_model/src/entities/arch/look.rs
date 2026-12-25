@@ -4,7 +4,7 @@
 //! from its material.
 
 use super::{arch_object, object_record};
-use document::classes::arch::{AecRecord, AecValue};
+use document::classes::aec::{AecRecord, AecValue};
 use document::types::{Color, Handle};
 use document::{Document, EntityType};
 use rustc_hash::FxHashMap;

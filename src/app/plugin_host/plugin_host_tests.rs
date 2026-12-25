@@ -6122,7 +6122,7 @@ fn op_invoke_describe_answers_the_kind_catalog_and_refuses_an_unknown_kind() {
 /// or a missing selector is refused per item.
 #[test]
 fn op_invoke_entity_reads_serve_real_civil_data_under_their_caps() {
-    use document::classes::civil as c3d;
+    use document::classes::aec::civil as c3d;
     use document::types::Vector2;
     use ocs_plugin_api::ipc::protocol::{PluginRequest, PluginResponse};
     use ocs_plugin_api::ops::{
@@ -6428,7 +6428,7 @@ fn op_invoke_entity_reads_serve_real_civil_data_under_their_caps() {
 /// total, the truncation flag and the drawing's revision.
 #[test]
 fn op_invoke_aggregate_and_dependents_serve_real_civil_data_under_their_caps() {
-    use document::classes::civil as c3d;
+    use document::classes::aec::civil as c3d;
     use document::types::Vector2;
     use ocs_plugin_api::ipc::protocol::{PluginRequest, PluginResponse};
     use ocs_plugin_api::ops::{
@@ -6633,7 +6633,7 @@ fn op_invoke_aggregate_and_dependents_serve_real_civil_data_under_their_caps() {
 /// while 0 and 201 are refused.
 #[test]
 fn op_invoke_entity_list_serves_real_civil_data_under_its_caps() {
-    use document::classes::civil as c3d;
+    use document::classes::aec::civil as c3d;
     use document::types::Vector2;
     use ocs_plugin_api::ipc::protocol::{PluginRequest, PluginResponse};
     use ocs_plugin_api::ops::{OpApply, OpFieldError, OpItem, OpItemOutcome, OpRequest, OP_LIST};
@@ -6913,7 +6913,7 @@ fn op_invoke_entity_list_serves_real_civil_data_under_its_caps() {
 /// "grant id" are all refused with a reason naming the item.
 #[test]
 fn op_invoke_read_grants_bound_the_object_data_reads_of_one_caller() {
-    use document::classes::civil as c3d;
+    use document::classes::aec::civil as c3d;
     use document::types::Vector2;
     use ocs_plugin_api::ipc::protocol::{PluginRequest, PluginResponse};
     use ocs_plugin_api::ops::{
@@ -7105,7 +7105,7 @@ fn op_invoke_read_grants_bound_the_object_data_reads_of_one_caller() {
 /// token belongs is refused whole.
 #[test]
 fn op_invoke_dependents_token_binds_its_result_over_real_civil_data() {
-    use document::classes::civil as c3d;
+    use document::classes::aec::civil as c3d;
     use document::types::Vector2;
     use ocs_plugin_api::ipc::protocol::{PluginRequest, PluginResponse};
     use ocs_plugin_api::ops::{OpApply, OpItem, OpItemOutcome, OpRequest, OP_DEPENDENTS};
@@ -7290,7 +7290,7 @@ fn op_invoke_dependents_token_binds_its_result_over_real_civil_data() {
 /// in natural order.
 #[test]
 fn op_invoke_page_pages_an_alignment_whole_in_bounded_pages() {
-    use document::classes::civil as c3d;
+    use document::classes::aec::civil as c3d;
     use document::types::Vector2;
     use ocs_plugin_api::ipc::protocol::{PluginRequest, PluginResponse};
     use ocs_plugin_api::ops::{
@@ -7621,7 +7621,7 @@ fn op_invoke_entity_create_makes_a_point_and_a_group_in_one_undo_step() {
             other => panic!("expected an applied item, got {other:?}"),
         },
     );
-    let points = document::classes::civil::cogo_points(host.document());
+    let points = document::classes::aec::civil::cogo_points(host.document());
     assert_eq!(points.len(), 1);
     assert_eq!(
         (points[0].position.x, points[0].position.y, points[0].position.z),
@@ -7656,7 +7656,7 @@ fn op_invoke_entity_create_makes_a_point_and_a_group_in_one_undo_step() {
     app.undo_steps(1);
     let host = HostSession::new(&mut app, 0);
     assert_eq!(
-        document::classes::civil::cogo_points(host.document()).len(),
+        document::classes::aec::civil::cogo_points(host.document()).len(),
         1,
         "the point of the first request stays"
     );
@@ -7735,7 +7735,7 @@ fn op_invoke_entity_create_refuses_a_caller_without_the_capability() {
     assert_eq!(response.undo_step, None);
     drop(host);
     assert!(
-        document::classes::civil::cogo_points(&app.tabs[0].scene.session.document).is_empty(),
+        document::classes::aec::civil::cogo_points(&app.tabs[0].scene.session.document).is_empty(),
         "a refused request creates nothing"
     );
     assert_eq!(
@@ -7921,7 +7921,7 @@ fn op_invoke_entity_create_refuses_bad_field_keys_and_an_all_refused_request() {
     }
     drop(host);
     assert!(
-        document::classes::civil::cogo_points(&app.tabs[0].scene.session.document).is_empty(),
+        document::classes::aec::civil::cogo_points(&app.tabs[0].scene.session.document).is_empty(),
         "nothing of the refused requests was created"
     );
     assert_eq!(
@@ -8186,7 +8186,7 @@ fn op_invoke_entity_create_refuses_a_mixed_request_and_rolls_a_failed_apply_back
     ));
     assert_eq!(response.undo_step, None);
     assert!(
-        document::classes::civil::cogo_points(host.document()).is_empty(),
+        document::classes::aec::civil::cogo_points(host.document()).is_empty(),
         "nothing of the mixed request was created"
     );
     // The same with the invalid item first: the valid second item is
@@ -8230,7 +8230,7 @@ fn op_invoke_entity_create_refuses_a_mixed_request_and_rolls_a_failed_apply_back
     assert!(message.contains("another item was refused"), "{message}");
     assert_eq!(response.undo_step, None);
     assert!(
-        document::classes::civil::cogo_points(host.document()).is_empty(),
+        document::classes::aec::civil::cogo_points(host.document()).is_empty(),
         "nothing of the mixed request was created"
     );
     drop(host);
@@ -8376,13 +8376,13 @@ fn op_invoke_entity_create_step_redo_brings_the_objects_back() {
     // Undo takes the request's step back; redo brings both objects back.
     app.undo_steps(1);
     let host = HostSession::new(&mut app, 0);
-    assert!(document::classes::civil::cogo_points(host.document()).is_empty());
+    assert!(document::classes::aec::civil::cogo_points(host.document()).is_empty());
     assert!(host.document().get_entity(surface_handle).is_none());
     drop(host);
     app.redo_steps(1);
     let host = HostSession::new(&mut app, 0);
     assert_eq!(
-        document::classes::civil::cogo_points(host.document()).len(),
+        document::classes::aec::civil::cogo_points(host.document()).len(),
         1,
         "redo brings the point back"
     );
@@ -8573,7 +8573,7 @@ fn op_invoke_entity_update_changes_a_point_and_a_group_in_one_undo_step() {
     );
     assert!(host.revision() > revision_before, "the drawing moved");
     // The values are in the drawing, and the reads answer them back.
-    let points = document::classes::civil::cogo_points(host.document());
+    let points = document::classes::aec::civil::cogo_points(host.document());
     let changed_point = points.iter().find(|p| p.number == 7).expect("point 7");
     assert_eq!(
         (changed_point.position.x, changed_point.position.y, changed_point.position.z),
@@ -8603,7 +8603,7 @@ fn op_invoke_entity_update_changes_a_point_and_a_group_in_one_undo_step() {
     drop(host);
     assert_eq!(app.tabs[0].history.undo_stack.len(), undo_before + 4);
     let mut host = HostSession::new(&mut app, 0);
-    let points = document::classes::civil::cogo_points(host.document());
+    let points = document::classes::aec::civil::cogo_points(host.document());
     assert!(
         points.iter().any(|p| p.number == 9) && points.iter().all(|p| p.number != 7),
         "the point sits under its new number"
@@ -9076,7 +9076,7 @@ fn op_invoke_entity_update_refuses_every_rule_before_anything_applies() {
         undo_before + 2,
         "only the two create requests opened steps"
     );
-    let points = document::classes::civil::cogo_points(&app.tabs[0].scene.session.document);
+    let points = document::classes::aec::civil::cogo_points(&app.tabs[0].scene.session.document);
     assert_eq!(points.len(), 2);
     assert!(points.iter().all(|p| p.description.is_none()), "nothing changed");
 }
@@ -9283,7 +9283,7 @@ fn op_invoke_entity_update_and_delete_cross_item_claims_are_refused_per_item() {
     };
     assert_eq!(names(group_a)[0], "Alpha", "the refused renames changed nothing");
     assert_eq!(names(group_b)[0], "Beta");
-    let points = document::classes::civil::cogo_points(host.document());
+    let points = document::classes::aec::civil::cogo_points(host.document());
     assert_eq!(points.len(), 4, "every point stays");
     assert!(points.iter().all(|p| p.name.is_none()), "no name landed");
 }
@@ -9552,7 +9552,7 @@ fn op_invoke_entity_delete_serves_a_point_with_its_group_check_and_cascade() {
     let host = HostSession::new(&mut app, 0);
     assert!(host.revision() > revision_before);
     assert!(
-        document::classes::civil::cogo_points(host.document())
+        document::classes::aec::civil::cogo_points(host.document())
             .iter()
             .all(|p| p.number != 9),
         "the point is gone from the database"
@@ -9851,7 +9851,7 @@ fn op_invoke_entity_update_and_delete_text_fields_survive_multi_byte_text() {
     );
     drop(host);
     assert!(
-        document::classes::civil::cogo_points(&app.tabs[0].scene.session.document)
+        document::classes::aec::civil::cogo_points(&app.tabs[0].scene.session.document)
             .iter()
             .all(|p| p.number != 7),
         "the point is gone"
@@ -9967,7 +9967,7 @@ fn op_invoke_entity_update_step_undo_and_redo_restore_every_field() {
             },
             other => panic!("the point's entity, got {other:?}"),
         };
-        let record = document::classes::civil::cogo_points(host.document())
+        let record = document::classes::aec::civil::cogo_points(host.document())
             .into_iter()
             .find(|p| Some(p.number) == number)
             .expect("the point in the database");
@@ -10186,7 +10186,7 @@ fn op_invoke_entity_delete_cascade_step_undo_and_redo_restore_the_group() {
         }
     };
     let point_numbers = |host: &HostSession<'_>| -> Vec<u32> {
-        let mut numbers: Vec<u32> = document::classes::civil::cogo_points(host.document())
+        let mut numbers: Vec<u32> = document::classes::aec::civil::cogo_points(host.document())
             .iter()
             .map(|p| p.number)
             .collect();
@@ -10596,7 +10596,7 @@ fn group_numbers_of(host: &HostSession<'_>, handle: document::Handle) -> Vec<u32
 /// Whether the drawing's point database carries `number`, for the
 /// renumber tests.
 fn number_exists(host: &HostSession<'_>, number: u32) -> bool {
-    document::classes::civil::cogo_points(host.document())
+    document::classes::aec::civil::cogo_points(host.document())
         .iter()
         .any(|point| point.number == number)
 }
@@ -10687,7 +10687,7 @@ fn op_invoke_entity_update_and_delete_rollback_leaves_no_step_behind() {
     assert!(changed.undo_step.is_some(), "the step below is the update's");
     drop(host);
     let after_update = app.tabs[0].history.undo_stack.len();
-    let points_before = document::classes::civil::cogo_points(&app.tabs[0].scene.session.document)
+    let points_before = document::classes::aec::civil::cogo_points(&app.tabs[0].scene.session.document)
         .into_iter()
         .find(|p| p.number == 7)
         .expect("the point stays");
@@ -10715,7 +10715,7 @@ fn op_invoke_entity_update_and_delete_rollback_leaves_no_step_behind() {
         "no redo entry stays behind"
     );
     let host = HostSession::new(&mut app, 0);
-    let points = document::classes::civil::cogo_points(host.document());
+    let points = document::classes::aec::civil::cogo_points(host.document());
     let kept = points.iter().find(|p| p.number == 7).expect("the point stays");
     assert_eq!(
         kept.description.as_deref(),
@@ -11109,7 +11109,7 @@ fn op_invoke_teardown_closes_an_open_plugin_group() {
     drop(host);
     app.undo_steps(1);
     let host = HostSession::new(&mut app, 0);
-    let points = document::classes::civil::cogo_points(host.document());
+    let points = document::classes::aec::civil::cogo_points(host.document());
     assert_eq!(
         points
             .iter()
@@ -11500,7 +11500,7 @@ fn op_invoke_grouped_pipelined_requests_land_exactly_one_undo_step() {
     drop(host);
     app.undo_steps(1);
     let host = HostSession::new(&mut app, 0);
-    let points = document::classes::civil::cogo_points(host.document());
+    let points = document::classes::aec::civil::cogo_points(host.document());
     assert!(
         points.iter().all(|p| p.description.is_none()),
         "undo removed the whole gesture"
@@ -11508,7 +11508,7 @@ fn op_invoke_grouped_pipelined_requests_land_exactly_one_undo_step() {
     drop(host);
     app.redo_steps(1);
     let host = HostSession::new(&mut app, 0);
-    let points = document::classes::civil::cogo_points(host.document());
+    let points = document::classes::aec::civil::cogo_points(host.document());
     assert_eq!(
         points.iter().find(|p| p.number == 1).unwrap().description.as_deref(),
         Some("één"),
@@ -11613,7 +11613,7 @@ fn op_invoke_grouped_best_effort_bulk_lands_exactly_one_undo_step() {
         }
     }
     assert_eq!(handles.len(), POINTS as usize);
-    assert_eq!(document::classes::civil::cogo_points(host.document()).len(), POINTS as usize);
+    assert_eq!(document::classes::aec::civil::cogo_points(host.document()).len(), POINTS as usize);
     // The bulk edit: four pipelined best-effort requests of 250 items each,
     // every one joining the same open group. One item of the third request
     // is invalid and is refused with its reason while the rest apply.
@@ -11690,7 +11690,7 @@ fn op_invoke_grouped_best_effort_bulk_lands_exactly_one_undo_step() {
         steps_open + 1,
         "the 1,000-change gesture lands exactly one undo step"
     );
-    let points = document::classes::civil::cogo_points(host.document());
+    let points = document::classes::aec::civil::cogo_points(host.document());
     assert_eq!(
         points.iter().filter(|p| p.description.as_deref() == Some("bulk 0")).count(),
         1
@@ -11704,7 +11704,7 @@ fn op_invoke_grouped_best_effort_bulk_lands_exactly_one_undo_step() {
     drop(host);
     app.undo_steps(1);
     let host = HostSession::new(&mut app, 0);
-    let points = document::classes::civil::cogo_points(host.document());
+    let points = document::classes::aec::civil::cogo_points(host.document());
     assert!(
         points.iter().all(|p| p.description.is_none()),
         "undo removed the whole bulk gesture"
@@ -11894,7 +11894,7 @@ fn op_invoke_plugin_command_runs_a_declared_hostop_under_the_plugins_identity() 
     assert_eq!(result["undo_step"]["label"], "Plugin point");
     {
         let host = HostSession::new(&mut app, 0);
-        let points = document::classes::civil::cogo_points(host.document());
+        let points = document::classes::aec::civil::cogo_points(host.document());
         assert_eq!(points.len(), 1, "{result}");
         assert_eq!(
             (points[0].position.x, points[0].position.y, points[0].position.z),
@@ -12444,7 +12444,7 @@ fn op_invoke_commands_read_bounds_an_answer_that_would_exceed_the_response_cap()
 #[test]
 fn a_pick_on_a_registered_alignment_answers_its_kind_and_element_slot() {
     use crate::app::plugin::picks::{pick_reference, upgrade_pick_event};
-    use document::classes::civil as c3d;
+    use document::classes::aec::civil as c3d;
     use document::types::Vector2;
     use ocs_plugin_api::ipc::protocol::InteractiveEvent;
     let mut app = OpenCADStudio::new_for_test();
@@ -12507,7 +12507,7 @@ fn a_pick_on_a_registered_alignment_answers_its_kind_and_element_slot() {
 #[test]
 fn a_pick_on_a_registered_surface_answers_the_triangle_slot() {
     use crate::app::plugin::picks::pick_reference;
-    use document::classes::civil as c3d;
+    use document::classes::aec::civil as c3d;
     use document::types::Vector3;
     let mut app = OpenCADStudio::new_for_test();
     app.automation_op(r#"{"op":"new"}"#);
@@ -12625,7 +12625,7 @@ fn plugin_stage_and_discard_never_touch_the_drawing() {
     let surface = {
         use document::types::Vector3;
         let doc = &mut app.tabs[tab].scene.session.document;
-        document::classes::civil::add_tin_surface(
+        document::classes::aec::civil::add_tin_surface(
             doc,
             "SURF-STAGE",
             &[

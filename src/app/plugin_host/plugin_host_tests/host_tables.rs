@@ -38,7 +38,7 @@ fn a_table_refresh_loads_the_first_page_again() {
     app.tabs[0].is_start = false;
     {
         let doc = &mut app.tabs[0].scene.session.document;
-        document::classes::civil::add_cogo_point(
+        document::classes::aec::civil::add_cogo_point(
             doc,
             Some(1),
             document::types::Vector3::new(10.5, 20.25, 4.0),
@@ -54,7 +54,7 @@ fn a_table_refresh_loads_the_first_page_again() {
     // The drawing moved on: a second point.
     {
         let doc = &mut app.tabs[0].scene.session.document;
-        document::classes::civil::add_cogo_point(
+        document::classes::aec::civil::add_cogo_point(
             doc,
             Some(2),
             document::types::Vector3::new(30.0, 40.5, 6.0),
@@ -88,7 +88,7 @@ fn an_edit_of_an_element_column_sets_the_element_of_the_stored_list() {
     app.tabs[0].is_start = false;
     {
         let doc = &mut app.tabs[0].scene.session.document;
-        document::classes::civil::add_cogo_point(
+        document::classes::aec::civil::add_cogo_point(
             doc,
             Some(1),
             document::types::Vector3::new(10.5, 20.25, 4.0),
@@ -148,7 +148,7 @@ fn an_edit_of_an_element_column_that_is_no_number_writes_nothing() {
     app.tabs[0].is_start = false;
     {
         let doc = &mut app.tabs[0].scene.session.document;
-        document::classes::civil::add_cogo_point(
+        document::classes::aec::civil::add_cogo_point(
             doc,
             Some(1),
             document::types::Vector3::new(10.5, 20.25, 4.0),
@@ -394,7 +394,7 @@ fn a_10k_row_table_is_served_in_bounded_pages_and_produces_zero_row_frames() {
         // host's own creation functions create them.
         let doc = &mut app.tabs[0].scene.session.document;
         for number in 1..=10_000u32 {
-            document::classes::civil::add_cogo_point(
+            document::classes::aec::civil::add_cogo_point(
                 doc,
                 Some(number),
                 document::types::Vector3::new(f64::from(number), 0.0, 0.0),
@@ -759,7 +759,7 @@ fn a_read_column_serves_the_stored_elements_of_its_list_path() {
     app.tabs[0].is_start = false;
     {
         let doc = &mut app.tabs[0].scene.session.document;
-        document::classes::civil::add_cogo_point(
+        document::classes::aec::civil::add_cogo_point(
             doc,
             Some(1),
             document::types::Vector3::new(10.5, 20.25, 4.0),
@@ -768,7 +768,7 @@ fn a_read_column_serves_the_stored_elements_of_its_list_path() {
             None,
         )
         .expect("the test point is created");
-        document::classes::civil::add_cogo_point(
+        document::classes::aec::civil::add_cogo_point(
             doc,
             Some(2),
             document::types::Vector3::new(30.0, 40.5, 6.0),
@@ -802,10 +802,10 @@ fn a_null_element_of_a_read_path_shows_as_an_empty_cell() {
     app.tabs[0].is_start = false;
     {
         let doc = &mut app.tabs[0].scene.session.document;
-        document::classes::civil::add_cogo_point(
+        document::classes::aec::civil::add_cogo_point(
             doc,
             Some(1),
-            document::types::Vector3::new(7.5, 8.25, document::classes::civil::NO_ELEVATION),
+            document::types::Vector3::new(7.5, 8.25, document::classes::aec::civil::NO_ELEVATION),
             None,
             None,
             None,
@@ -866,7 +866,7 @@ fn an_edit_of_a_read_column_writes_nothing_and_delivers_nothing() {
     app.tabs[0].is_start = false;
     {
         let doc = &mut app.tabs[0].scene.session.document;
-        document::classes::civil::add_cogo_point(
+        document::classes::aec::civil::add_cogo_point(
             doc,
             Some(1),
             document::types::Vector3::new(12.5, 13.75, 4.0),
@@ -1025,7 +1025,7 @@ fn a_page_after_the_drawing_moved_refuses_instead_of_serving_a_mixed_page() {
     {
         let doc = &mut app.tabs[0].scene.session.document;
         for number in 1..=5u32 {
-            let _ = document::classes::civil::add_cogo_point(
+            let _ = document::classes::aec::civil::add_cogo_point(
                 doc,
                 Some(number),
                 document::types::Vector3::new(f64::from(number), 0.0, 0.0),
@@ -1109,7 +1109,7 @@ fn a_direct_edit_and_the_update_op_produce_the_same_result_and_refuse_alike() {
     app.tabs[0].is_start = false;
     let (first, second) = {
         let doc = &mut app.tabs[0].scene.session.document;
-        let first = document::classes::civil::add_cogo_point(
+        let first = document::classes::aec::civil::add_cogo_point(
             doc,
             Some(1),
             document::types::Vector3::new(1.0, 2.0, 3.0),
@@ -1118,7 +1118,7 @@ fn a_direct_edit_and_the_update_op_produce_the_same_result_and_refuse_alike() {
             None,
         )
         .unwrap();
-        let second = document::classes::civil::add_cogo_point(
+        let second = document::classes::aec::civil::add_cogo_point(
             doc,
             Some(2),
             document::types::Vector3::new(4.0, 5.0, 6.0),
@@ -1227,7 +1227,7 @@ fn a_direct_edit_and_the_update_op_produce_the_same_result_and_refuse_alike() {
     // nothing. The op path refuses the same way.
     {
         let doc = &mut app.tabs[0].scene.session.document;
-        let _ = document::classes::civil::add_cogo_point(
+        let _ = document::classes::aec::civil::add_cogo_point(
             doc,
             Some(9),
             document::types::Vector3::new(9.0, 0.0, 0.0),
@@ -1383,7 +1383,7 @@ fn an_unbound_cell_edit_reaches_the_owner_as_a_table_edit_action() {
     app.tabs[0].is_start = false;
     {
         let doc = &mut app.tabs[0].scene.session.document;
-        let _ = document::classes::civil::add_cogo_point(
+        let _ = document::classes::aec::civil::add_cogo_point(
             doc,
             Some(1),
             document::types::Vector3::new(1.0, 0.0, 0.0),
@@ -1523,7 +1523,7 @@ fn a_double_clicked_row_activates_to_the_owner_with_ref_and_kind() {
     app.tabs[0].is_start = false;
     let point = {
         let doc = &mut app.tabs[0].scene.session.document;
-        document::classes::civil::add_cogo_point(
+        document::classes::aec::civil::add_cogo_point(
             doc,
             Some(1),
             document::types::Vector3::new(1.0, 0.0, 0.0),
@@ -1605,7 +1605,7 @@ fn a_clicked_row_selects_then_a_double_click_activates_in_order() {
     app.tabs[0].is_start = false;
     let _point = {
         let doc = &mut app.tabs[0].scene.session.document;
-        document::classes::civil::add_cogo_point(
+        document::classes::aec::civil::add_cogo_point(
             doc,
             Some(1),
             document::types::Vector3::new(1.0, 0.0, 0.0),
@@ -1656,7 +1656,7 @@ fn a_row_whose_key_is_no_handle_selects_and_activates_nothing() {
     app.tabs[0].is_start = false;
     let _point = {
         let doc = &mut app.tabs[0].scene.session.document;
-        document::classes::civil::add_cogo_point(
+        document::classes::aec::civil::add_cogo_point(
             doc,
             Some(1),
             document::types::Vector3::new(1.0, 0.0, 0.0),
@@ -1698,7 +1698,7 @@ fn tree_rows_serve_the_expanded_row_s_children_from_the_child_source() {
     {
         let doc = &mut app.tabs[0].scene.session.document;
         for number in 1..=4u32 {
-            let _ = document::classes::civil::add_cogo_point(
+            let _ = document::classes::aec::civil::add_cogo_point(
                 doc,
                 Some(number),
                 document::types::Vector3::new(f64::from(number), 0.0, 0.0),
@@ -1710,7 +1710,7 @@ fn tree_rows_serve_the_expanded_row_s_children_from_the_child_source() {
     }
     let group = {
         let doc = &mut app.tabs[0].scene.session.document;
-        document::classes::civil::add_point_group(doc, "Gruppe Süd — ä", None, &[1, 2, 3])
+        document::classes::aec::civil::add_point_group(doc, "Gruppe Süd — ä", None, &[1, 2, 3])
             .expect("the test group is created")
     };
     let columns = vec![
@@ -1985,7 +1985,7 @@ fn an_exhausted_budget_refuses_the_pages_and_shows_a_bounded_refusal_in_the_stat
     {
         let doc = &mut app.tabs[0].scene.session.document;
         for number in 1..=5u32 {
-            let _ = document::classes::civil::add_cogo_point(
+            let _ = document::classes::aec::civil::add_cogo_point(
                 doc,
                 Some(number),
                 document::types::Vector3::new(f64::from(number), 0.0, 0.0),

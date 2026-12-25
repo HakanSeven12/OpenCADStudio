@@ -2820,9 +2820,27 @@ impl Scene {
             // The boxes moved from the vertices to the meshes: extents and
             // picking read them again.
             *self.caches.entity_index_cache.borrow_mut() = None;
-            self.bump_geometry();
+            self.show_arrived(Self::bump_geometry);
         }
         installed
+    }
+
+    /// Redraws with what came in from the background (meshes, the points of a
+    /// cloud): `redraw` raises the geometry epoch, the drawing is the same.
+    pub fn show_arrived(&mut self, redraw: impl FnOnce(&mut Self)) {
+        let drawing = self.drawing_epoch();
+        redraw(self);
+        self.epochs.shown_of = Some((self.epochs.geometry_epoch, drawing));
+    }
+
+    /// The geometry epoch of the last change to the drawing itself, past what
+    /// only came in since ([`Scene::show_arrived`]). A save compares this to
+    /// tell whether it wrote what stands.
+    pub fn drawing_epoch(&self) -> u64 {
+        match self.epochs.shown_of {
+            Some((shown, drawing)) if shown == self.epochs.geometry_epoch => drawing,
+            _ => self.epochs.geometry_epoch,
+        }
     }
 }
 
@@ -4452,6 +4470,9 @@ pub struct Epochs {
     /// preview wires, layer visibility, layout). The GPU pipeline uses this to
     /// skip re-uploading unchanged geometry buffers every frame.
     pub geometry_epoch: u64,
+    /// The geometry epoch [`Scene::show_arrived`] raised, and the epoch of
+    /// the drawing it shows.
+    shown_of: Option<(u64, u64)>,
     /// Geometry epoch represented by the model bounds cached on the live
     /// camera. Projection and orientation changes refresh those bounds through
     /// the same filtered fit path when this falls behind `geometry_epoch`.
@@ -4503,6 +4524,7 @@ impl Epochs {
         Self {
             camera_generation: 0,
             geometry_epoch: GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed),
+            shown_of: None,
             projection_bounds_epoch: std::cell::Cell::new(0),
             block_epoch: GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed),
             render_id: GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed),

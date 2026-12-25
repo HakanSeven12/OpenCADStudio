@@ -317,7 +317,7 @@ impl OpenCADStudio {
                             if let Some(ref label) = saved_label {
                                 tab.current_path = Some(std::path::PathBuf::from(label));
                             }
-                            if tab.scene.epochs.geometry_epoch == p.geometry_epoch
+                            if tab.scene.drawing_epoch() == p.geometry_epoch
                                 && tab.edit_revision == p.edit_revision
                                 && tab.scene.epochs.camera_generation == p.camera_generation
                             {

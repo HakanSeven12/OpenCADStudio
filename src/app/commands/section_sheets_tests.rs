@@ -261,7 +261,7 @@ fn a_layout_of_the_users_named_like_a_sheet_is_never_touched() {
     app.tabs[i].scene.erase_entities(&[mine]);
     // One past the last sheet, with nothing but a viewport on it, stays.
     app.tabs[i].scene.add_layout("XS 99").unwrap();
-    on_paper(&mut app, "XS 99", EntityType::Viewport(document::entities::Viewport::new()));
+    on_paper(&mut app, "XS 99", EntityType::Viewport(Box::new(document::entities::Viewport::new())));
     let _ = app.run_command_line(LINE);
     assert!(texts_on(&app, "XS 01").iter().any(|t| t.starts_with("SHEET 1 OF ")));
     assert!(layouts(&app).contains(&"XS 99".to_string()), "{:?}", layouts(&app));

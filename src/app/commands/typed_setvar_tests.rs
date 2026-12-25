@@ -121,3 +121,26 @@ fn a_typed_value_reads_quickcalc_variables_ans_and_system_variables() {
     let _ = app.dispatch_command("SETVAR PICKBOX =ans");
     assert_eq!(app.prefs.pick_box, 10, "QuickCalc's newest answer");
 }
+
+/// A routine that saves OSMODE, sets it to 0 and puts it back must get the
+/// snaps of the status bar, not the ones the drawing was opened with.
+#[test]
+fn osmode_and_orthomode_answer_what_the_status_bar_shows() {
+    use crate::app::plugin_host::HostSession;
+    use ocs_plugin_api::host::HostSettingValue::Number;
+    let mut app = millimetre_drawing();
+    let i = app.active_tab;
+    app.snapper.enabled = [crate::snap::SnapType::Midpoint].into_iter().collect();
+    app.snapper.snap_enabled = true;
+    app.drafting_settings.ortho_mode = true;
+
+    let host = HostSession::new(&mut app, i);
+    assert_eq!(host.system_variable("OSMODE"), Some(Number(2.0)));
+    assert_eq!(host.system_variable("ORTHOMODE"), Some(Number(1.0)));
+    for (name, value) in [("OSMODE", "<2>"), ("ORTHOMODE", "<1>")] {
+        let before = app.command_line.history_plain_text().len();
+        let _ = app.dispatch_command(&format!("SETVAR {name}"));
+        let said = app.command_line.history_plain_text()[before..].to_string();
+        assert!(said.contains(value), "{name}: {said}");
+    }
+}

@@ -133,6 +133,9 @@ impl<'a> HostSession<'a> {
                 self.document().header.current_layer_name.clone(),
             )),
             "SNAPANG" => Some(HostSettingValue::Number(self.app.prefs.snap_angle_deg as f64)),
+            "OSMODE" | "ORTHOMODE" => {
+                self.app.live_drafting_aid(name).map(|value| HostSettingValue::Number(value.into()))
+            }
             // What the next HATCH starts with (#5263); HPANG in degrees.
             "HPNAME" => Some(HostSettingValue::Text(hatch::hpname())),
             "HPSCALE" => Some(HostSettingValue::Number(hatch::hpscale())),

@@ -33,8 +33,10 @@ fn length(text: &str, zero: bool) -> Option<f64> {
 }
 
 impl Steps {
+    /// At least a centimetre: a mistyped tiny interval would list millions
+    /// of steps along a long alignment.
     pub fn interval(&self) -> Option<f64> {
-        length(&self.interval, false)
+        length(&self.interval, false).map(|v| v.max(0.01))
     }
 
     /// Left and right widths; none unless both read and they are not both 0.
@@ -149,6 +151,8 @@ mod tests {
         assert_eq!(s.widths(), None, "not both nothing");
         s.interval = "-5".into();
         assert_eq!(s.interval(), None);
+        s.interval = "0.0000001".into();
+        assert_eq!(s.interval(), Some(0.01));
     }
 
     #[test]

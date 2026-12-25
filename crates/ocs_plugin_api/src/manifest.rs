@@ -732,7 +732,7 @@ mod tests {
     #[serial]
     fn effective_max_clamps_to_supported_range() {
         let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        std::env::set_var(MAX_API_VERSION_ENV, "99");
+        std::env::set_var(MAX_API_VERSION_ENV, "9999");
         assert_eq!(effective_max_api_version(), API_VERSION);
         std::env::set_var(MAX_API_VERSION_ENV, "1");
         assert_eq!(effective_max_api_version(), API_VERSION_MIN_SUPPORTED);

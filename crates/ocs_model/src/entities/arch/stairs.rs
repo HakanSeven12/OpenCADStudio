@@ -68,9 +68,20 @@ pub(super) struct Steps {
     /// The line of the last riser, when the stair ends on one.
     pub(super) last: Option<[DVec2; 2]>,
     pub(super) riser: f64,
+    pub(super) tread: f64,
+    /// Of a tread and of a riser, 0 when the stair has none.
+    pub(super) thickness: [f64; 2],
+    /// How far a tread stands out over the riser under it.
+    pub(super) nosing: f64,
 }
 
 impl Steps {
+    /// The line of each riser, from below upwards.
+    pub(super) fn risers(&self) -> impl Iterator<Item = [DVec2; 2]> + '_ {
+        // A step begins and ends with its left and its right end in front.
+        self.steps.iter().filter_map(|step| Some([*step.first()?, *step.last()?])).chain(self.last)
+    }
+
     /// `None` for a stair of parts that are not understood: round flights,
     /// landings, other kinds of corners.
     pub(super) fn read(data: &ToolsetEntity) -> Option<Self> {
@@ -160,6 +171,10 @@ impl Steps {
             steps: lines.windows(2).map(outline).collect(),
             last: (!ends_on_tread).then(|| lines[count]).map(|((_, a), (_, b))| [a, b]),
             riser,
+            tread,
+            thickness: [("has_treads", "tread_thickness"), ("has_risers", "riser_thickness")]
+                .map(|(has, size)| if sizes.integer(has) == Some(0) { 0.0 } else { sizes.real(size).unwrap_or(0.0) }),
+            nosing: sizes.real("nosing").unwrap_or(0.0),
         })
     }
 }

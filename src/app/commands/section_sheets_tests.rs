@@ -545,6 +545,73 @@ fn a_run_cancelled_writes_nothing() {
     assert!(matches!(app.section_sheets_begin(i, &bodies_request()), Ok(Begun::Background(..))));
 }
 
+/// Draws a circle as the user would, while a run is worked out: one
+/// undo step that changes the drawing.
+fn an_edit_meanwhile(app: &mut OpenCADStudio) {
+    let i = app.active_tab;
+    let (epoch, depth) = (app.tabs[i].scene.epochs.geometry_epoch, app.tabs[i].history.undo_stack.len());
+    let _ = app.run_command_line(&format!("CIRCLE {},{} 2", E + 50.0, N + 30.0));
+    app.finish_pending_history(i);
+    assert_ne!(app.tabs[i].scene.epochs.geometry_epoch, epoch, "the circle changes the drawing");
+    assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 1, "the circle is one undo step");
+}
+
+fn circles(app: &OpenCADStudio) -> usize {
+    app.tabs[app.active_tab].scene.session.document.entities().filter(|e| matches!(e, EntityType::Circle(_))).count()
+}
+
+/// A run with IFC objects and bodies that the user overtakes by drawing
+/// something writes nothing: no layout, no object; it is said, and undo
+/// holds only the user's own edit. A set already in the drawing keeps its
+/// sheets as they were.
+#[test]
+fn a_run_overtaken_by_an_edit_writes_nothing() {
+    let _lock = crate::headless_ui_lock();
+    let (mut app, _dir) = with_bodies();
+    let i = app.active_tab;
+    let changed = "the drawing changed while the sheets were worked out";
+    // A new set.
+    let (count, depth) = (app.tabs[i].scene.session.document.entities().count(), app.tabs[i].history.undo_stack.len());
+    let Ok(Begun::Background(id, work)) = app.section_sheets_begin(i, &bodies_request()) else { panic!("in the background") };
+    an_edit_meanwhile(&mut app);
+    work();
+    let _ = app.update_section_sheets(SectionSheetsMsg::Done(id));
+    assert!(layouts(&app).is_empty(), "{:?}", layouts(&app));
+    assert!(objects_of(&app.tabs[i].scene.session.document, "XS").is_empty());
+    assert_eq!(app.tabs[i].scene.session.document.entities().count(), count + 1, "only the circle was added");
+    assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 1, "undo holds only the circle");
+    assert!(said(&app).iter().any(|l| l.contains(changed)), "{:?}", said(&app));
+    app.undo_active_tab();
+    assert_eq!(circles(&app), 0, "undo takes the circle back");
+    assert_eq!(app.tabs[i].history.undo_stack.len(), depth);
+    assert!(app.dialogs.section_sheets_job.is_none(), "free for the next run");
+    // A set already in the drawing, made again with another title and overtaken.
+    let Ok(Begun::Background(id, work)) = app.section_sheets_begin(i, &bodies_request()) else { panic!("in the background") };
+    work();
+    assert!(app.section_sheets_done(id).unwrap());
+    // The set's undo step is closed, as the program's loop closes it.
+    app.finish_pending_history(i);
+    let (names, made) = (layouts(&app), drawn(&app, "XS"));
+    assert!(!names.is_empty());
+    let (count, depth) = (app.tabs[i].scene.session.document.entities().count(), app.tabs[i].history.undo_stack.len());
+    let mut again = bodies_request();
+    again.title = "Another title".into();
+    let Ok(Begun::Background(id, work)) = app.section_sheets_begin(i, &again) else { panic!("in the background") };
+    an_edit_meanwhile(&mut app);
+    work();
+    let before = said(&app).iter().filter(|l| l.contains(changed)).count();
+    let _ = app.update_section_sheets(SectionSheetsMsg::Done(id));
+    assert_eq!(said(&app).iter().filter(|l| l.contains(changed)).count(), before + 1, "said again");
+    assert_eq!(layouts(&app), names);
+    assert_eq!(drawn(&app, "XS"), made, "the old sheets are untouched");
+    assert!(!all_texts(&app).iter().any(|t| t == "Another title"));
+    assert_eq!(app.tabs[i].scene.session.document.entities().count(), count + 1, "only the circle was added");
+    assert_eq!(app.tabs[i].history.undo_stack.len(), depth + 1, "undo holds only the circle");
+    app.undo_active_tab();
+    assert_eq!(circles(&app), 0);
+    assert_eq!(drawn(&app, "XS"), made, "undoing the circle leaves the set as it was");
+}
+
 /// The level of surface `name` at `p`, read as Quick Profile reads it.
 fn level_of(doc: &document::Document, name: &str, p: [f64; 2]) -> Option<f64> {
     use crate::modules::civil::quick_profile::{elevation_at, section};

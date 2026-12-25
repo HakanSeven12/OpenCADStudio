@@ -22,6 +22,7 @@ In **Standard** mode the command first asks `Select cutting edges [0 picked, Ent
 
 ## Notes
 - **Quick** mode is the default: every visible object is a cutting edge, so you can start clicking at once.
+- In **Quick** mode a line that nothing crosses is erased, and a polyline that nothing crosses loses the segment you click.
 - If you select objects before you start, they become the cutting edges.
 - Hold Shift while you click to extend the object instead of trimming it.
 - Lines, arcs, circles, rays, construction lines, ellipses, splines, polylines, multilines and hatches can be trimmed. A hatch is trimmed as a fill, along the cutting edges.

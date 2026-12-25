@@ -685,11 +685,14 @@ impl TrimCommand {
                     // A hovered polyline has already calculated its cutting
                     // points. A click chooses a span; no need to solve every
                     // intersection a second time.
-                    if let Some(cuts) = self.hover_cut_cache.get(&handle) {
-                        trim_lwpolyline_with_cuts(poly, px, py, cuts)
+                    let cuts = match self.hover_cut_cache.get(&handle) {
+                        Some(cuts) => cuts.clone(),
+                        None => lwpoly_cut_params(poly, &self.nearby_geos(handle)),
+                    };
+                    if self.quick {
+                        quick_trim_lwpolyline(poly, px, py, &cuts)
                     } else {
-                        let geos = self.nearby_geos(handle);
-                        trim_lwpolyline(poly, px, py, &geos)
+                        trim_lwpolyline_with_cuts(poly, px, py, &cuts)
                     }
                 } else {
                     let geos = self.nearby_geos(handle);
@@ -1133,10 +1136,13 @@ impl TrimCommand {
             }
             EntityType::LwPolyline(p) => {
                 let started = crate::perf::enabled().then(iced::time::Instant::now);
-                let result = if let Some(cuts) = hover_cuts.as_ref() {
-                    trim_lwpolyline_with_cuts(p, pt.x, pt.y, cuts)
+                let cuts = hover_cuts
+                    .clone()
+                    .unwrap_or_else(|| lwpoly_cut_params(p, geos));
+                let result = if self.quick {
+                    quick_trim_lwpolyline(p, pt.x, pt.y, &cuts)
                 } else {
-                    trim_lwpolyline(p, pt.x, pt.y, geos)
+                    trim_lwpolyline_with_cuts(p, pt.x, pt.y, &cuts)
                 };
                 let ms = crate::perf::elapsed_ms(started);
                 if ms >= 8.0 {

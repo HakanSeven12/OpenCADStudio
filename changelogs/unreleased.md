@@ -237,3 +237,11 @@ A drawing that two references use is listed under both of them, at its own level
 ## External References palette
 
 The list and the tree can be filtered by name; matching branches open for the search and fold back afterwards. The host drawing folds with its own arrow, and Shift-click follows the order shown. Right-click a detail to copy it, or a path to open its folder (#5649).
+
+## Polylines and hatches
+
+In Quick mode `TRIM` takes the clicked segment out of a polyline that nothing crosses. `FILLET` rounds the corner between two segments of one polyline when one or both are arcs, and gives an arc that already rounds it a new radius. A hatch that is not associative has a grip in the middle of each side, with **Convert to Arc** and **Convert to Line** in its menu (#5906).
+
+## Erased objects
+
+A save leaves out the extension dictionary of an erased object, with everything in it (#5902).

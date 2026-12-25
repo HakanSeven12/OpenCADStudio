@@ -64,7 +64,7 @@ fn polyline_add_vertex_target(entity: &AcadEntityType, grip_id: usize) -> Option
                 .grip_menu(grip_id)
                 .iter()
                 .any(|item| matches!(item.action, GripMenuAction::AddVertex))
-                .then(|| (grip_id + 1, hatch.grips().len()))
+                .then(|| (grip_id + 1, crate::entities::hatch::boundary_point_count(hatch)))
         }
         _ => None,
     }
@@ -96,7 +96,7 @@ fn polyline_vertex_count(entity: &AcadEntityType) -> Option<usize> {
         AcadEntityType::Polyline2D(polyline) => Some(polyline.vertices.len()),
         AcadEntityType::Polyline3D(polyline) => Some(polyline.vertices.len()),
         AcadEntityType::Hatch(hatch) => {
-            Some(crate::entities::traits::Grippable::grips(hatch).len())
+            Some(crate::entities::hatch::boundary_point_count(hatch))
         }
         AcadEntityType::RasterImage(image) => {
             Some(crate::entities::traits::Grippable::grips(image).len())

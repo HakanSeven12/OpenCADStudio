@@ -740,6 +740,10 @@ impl OpenCADStudio {
             }
         }
         self.plugin_ui.loaded_plugin_ids = crate::plugin::external::loaded_ids().into_iter().collect();
+        // The new runners know nothing yet: tell them again which drawing is
+        // in front and which panels are on screen.
+        self.plugin_ui.last_plugin_tab_in_front = None;
+        self.plugin_ui.plugin_panels_on_screen.clear();
         self.rebuild_ribbon_modules();
     }
 

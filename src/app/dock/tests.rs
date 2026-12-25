@@ -865,6 +865,44 @@ fn edge_menu_lists_and_toggles_registered_plugin_panels() {
     assert!(app.dock_ui.dock.location(PanelId::Plugin(num)).is_some());
 }
 
+/// The owner of a plugin panel is told once when its panel comes on screen and
+/// once when it leaves it: closed here, or with no drawing in front.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_plugin_hears_when_its_panel_comes_on_screen_and_leaves_it() {
+    use crate::app::config::DockSide;
+    use crate::plugin::v4_support::take_test_dispatch_log;
+    use crate::ui::dock::{DockMsg, PanelId};
+    use crate::ui::window::plugin_panel::PluginPanelState;
+
+    let mut app = dock_app();
+    let mut panel = PluginPanelState::from_def(ocs_plugin_api::dialog::PanelDef::new("map", "Map"));
+    panel.owner_plugin_id = Some("map_plugin".into());
+    let num = app.plugins.plugin_panel_ids.len() as u32 + 1;
+    app.plugins.plugin_panel_ids.insert("map".into(), num);
+    app.plugins.plugin_panel_by_num.insert(num, "map".into());
+    app.plugin_panels.insert("map".into(), panel);
+    let tab = app.active_tab;
+    app.tabs[tab].is_start = false;
+    let told = |app: &mut OpenCADStudio| -> Vec<String> {
+        app.notify_plugins_document_changed();
+        take_test_dispatch_log().into_iter().filter(|entry| entry.starts_with("PanelAction(map.")).collect()
+    };
+    assert!(told(&mut app).is_empty(), "a panel that was never opened is not hidden either");
+
+    let toggle = DockMsg::EdgeMenuToggle(DockSide::Right, PanelId::Plugin(num));
+    let _ = app.on_dock(toggle.clone());
+    assert_eq!(told(&mut app), ["PanelAction(map., shown)"]);
+    assert!(told(&mut app).is_empty(), "staying on screen is no change");
+    let _ = app.on_dock(toggle.clone());
+    assert_eq!(told(&mut app), ["PanelAction(map., hidden)"]);
+
+    let _ = app.on_dock(toggle);
+    assert_eq!(told(&mut app), ["PanelAction(map., shown)"]);
+    app.tabs[tab].is_start = true;
+    assert_eq!(told(&mut app), ["PanelAction(map., hidden)"]);
+}
+
 #[test]
 fn dock_divider_resizes_only_its_group() {
     use crate::app::config::DockSide;

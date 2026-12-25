@@ -773,6 +773,36 @@ impl OpenCADStudio {
         crate::plugin::v4_support::publish_tab_activated(tab_id);
     }
 
+    /// A plugin panel came on screen or left it (closed, behind another pallet,
+    /// on a folded edge, no drawing in front): tell the plugin that owns it, so
+    /// it does no work for a panel nobody sees. Checked at the message
+    /// boundary, so each change is told once, whichever way it was made.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn notify_plugins_panels_on_screen(&mut self) {
+        let on_screen: std::collections::BTreeSet<String> = self
+            .plugins
+            .plugin_panel_ids
+            .iter()
+            .map(|(panel_id, number)| (panel_id, crate::ui::dock::PanelId::Plugin(*number)))
+            .filter(|(_, id)| self.dock_panel_visible(*id) && self.dock_panel_on_screen(*id))
+            .map(|(panel_id, _)| panel_id.clone())
+            .collect();
+        if on_screen == self.plugin_ui.plugin_panels_on_screen {
+            return;
+        }
+        let before = std::mem::replace(&mut self.plugin_ui.plugin_panels_on_screen, on_screen);
+        for panel_id in before.symmetric_difference(&self.plugin_ui.plugin_panels_on_screen) {
+            let owner = self.plugin_panels.get(panel_id).and_then(|panel| panel.owner_plugin_id.as_deref());
+            if let Some(owner) = owner {
+                crate::plugin::v4_support::publish_panel_on_screen(
+                    owner,
+                    panel_id.clone(),
+                    !before.contains(panel_id),
+                );
+            }
+        }
+    }
+
     /// The user picked other objects or another drawing: a plugin panel that
     /// shows them now shows their values, not what was typed for the last ones.
     #[cfg(not(target_arch = "wasm32"))]
@@ -853,6 +883,7 @@ impl OpenCADStudio {
             return;
         }
         self.notify_plugins_tab_activated();
+        self.notify_plugins_panels_on_screen();
         let tab = &self.tabs[self.active_tab];
         let key = (tab.id, tab.scene.epochs.geometry_epoch);
         if self.plugin_ui.last_plugin_document == Some(key) {

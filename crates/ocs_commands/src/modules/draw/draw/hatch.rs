@@ -2384,6 +2384,10 @@ impl crate::command::SelectionGathering for HatchCommand {
             && self.step == HatchStep::Main
     }
     fn on_selection_complete(&mut self, handles: Vec<Handle>) -> CmdResult {
+        // Objects handed over at the pick-a-point prompt choose the method.
+        if self.mode == HatchMode::PickInside {
+            self.mode = HatchMode::SelectObjects;
+        }
         if !self.is_selection_gathering() {
             return CmdResult::Cancel;
         }

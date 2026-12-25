@@ -8267,6 +8267,7 @@ measurement =
     .quick-vertical = Pionowo = { $value }
     .quick-length = Długość = { $value }
     .quick-parallel = Odległość = { $value }
+    .quick-angle = Kąt = { $value }
     .area-preview =
         { $current }
         Preview total area = { $total }

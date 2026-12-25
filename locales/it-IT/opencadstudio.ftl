@@ -8267,6 +8267,7 @@ measurement =
     .quick-vertical = Verticale = { $value }
     .quick-length = Lunghezza = { $value }
     .quick-parallel = Distanza = { $value }
+    .quick-angle = Angolo = { $value }
     .area-preview =
         { $current }
         Preview total area = { $total }

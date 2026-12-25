@@ -8246,6 +8246,7 @@ measurement =
     .quick-vertical = Függőleges = { $value }
     .quick-length = Hossz = { $value }
     .quick-parallel = Távolság = { $value }
+    .quick-angle = Szög = { $value }
     .area-preview =
         { $current }
         Előzetes összterület = { $total }

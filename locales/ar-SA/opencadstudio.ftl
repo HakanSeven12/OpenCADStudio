@@ -8284,6 +8284,7 @@ measurement =
     .quick-vertical = عمودي = { $value }
     .quick-length = الطول = { $value }
     .quick-parallel = المسافة = { $value }
+    .quick-angle = الزاوية = { $value }
     .area-preview =
         { $current }
         Preview total area = { $total }

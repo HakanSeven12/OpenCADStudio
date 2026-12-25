@@ -8269,6 +8269,7 @@ measurement =
     .quick-vertical = Vertikal = { $value }
     .quick-length = Uzunlik = { $value }
     .quick-parallel = Masofa = { $value }
+    .quick-angle = Burçak = { $value }
     .area-preview =
         { $current }
         Oldindan köriş umumiy yuzasi = { $total }

@@ -30,7 +30,9 @@ use glam::{DVec2, DVec3, Vec2};
 use ocs_geom::geom2d::{intersect, Curve, Line, Tolerance, Transform, XLine};
 use rustc_hash::FxHashMap;
 
-use crate::command::{CadCommand, CmdOption, CmdResult, MeasurementLabel, WorkingPlane};
+use crate::command::{
+    CadCommand, CmdOption, CmdResult, MeasurementAngle, MeasurementLabel, WorkingPlane,
+};
 use crate::modules::draw::draw::polyline::{arc_for, compute_bulge, seg_exit_tangent, Sub};
 use crate::modules::draw::inquiry::area::{AreaCommand, AreaMeasurement};
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
@@ -158,6 +160,8 @@ pub struct MeasureGeomCommand {
     quick: std::cell::RefCell<Option<String>>,
     /// QUICK: the same values, each with the line it sits beside.
     quick_labels: std::cell::RefCell<Vec<MeasurementLabel>>,
+    /// QUICK: the angles at the ends of the edges it measures.
+    quick_angles: std::cell::RefCell<Vec<MeasurementAngle>>,
     /// QUICK: the closed areas a click can measure, gathered on first hover.
     quick_sources:
         std::cell::RefCell<Option<rustc_hash::FxHashMap<Handle, crate::scene::BoundarySource>>>,
@@ -227,6 +231,7 @@ impl MeasureGeomCommand {
             plane: WorkingPlane::default(),
             quick: std::cell::RefCell::new(None),
             quick_labels: std::cell::RefCell::new(Vec::new()),
+            quick_angles: std::cell::RefCell::new(Vec::new()),
             quick_sources: std::cell::RefCell::new(None),
             quick_blocks: std::cell::RefCell::default(),
         }
@@ -271,6 +276,7 @@ impl MeasureGeomCommand {
         self.multiple = false;
         self.picked = None;
         self.quick_labels.borrow_mut().clear();
+        self.quick_angles.borrow_mut().clear();
     }
 
     /// Print a finished measurement: MEASUREGEOM goes back to its option
@@ -1638,7 +1644,7 @@ impl MeasureGeomCommand {
         cursor: DVec3,
         hits: [Option<f64>; 4],
         handles: [Option<Handle>; 4],
-    ) -> (Vec<WireModel>, Vec<String>, Vec<MeasurementLabel>) {
+    ) -> QuickObjects {
         let c = plane.to_local(cursor);
         let mut wires = Vec::new();
         let mut lines: Vec<String> = Vec::new();
@@ -1654,9 +1660,24 @@ impl MeasureGeomCommand {
                 lines.push(object.message.clone());
             }
         }
+        let edge = |slot: usize| objects[slot].as_ref().filter(|o| o.edge).map(|o| o.line);
+        // Where a measuring line is square to the edge it reaches.
+        let mut feet: Vec<MeasurementAngle> = Vec::new();
+        for slot in 0..4 {
+            let (Some(offset), Some(reached)) = (hits[slot], edge(slot)) else {
+                continue;
+            };
+            let on_line = |offset: f64| {
+                let mut local = c;
+                local[slot / 2] += offset;
+                plane.to_world(local)
+            };
+            // The line starts at the cursor when nothing is on its other side.
+            let start = on_line(hits[slot ^ 1].unwrap_or(0.0));
+            feet.extend(square_foot(on_line(offset), start, reached));
+        }
         let mut edges_done: Vec<[DVec3; 2]> = Vec::new();
         for axis in 0..2 {
-            let edge = |slot: usize| objects[slot].as_ref().filter(|o| o.edge).map(|o| o.line);
             let (Some([a, b]), Some([p, q])) = (edge(axis * 2), edge(axis * 2 + 1)) else {
                 continue;
             };
@@ -1683,6 +1704,8 @@ impl MeasureGeomCommand {
                 continue;
             }
             edges_done.extend([[a, b], [p, q]]);
+            feet.extend(square_foot(mid, across, [a, b]));
+            feet.extend(square_foot(across, mid, [p, q]));
             wires.push(Self::preview_wire(
                 "measuregeom_quick_parallel",
                 vec![mid, across],
@@ -1718,7 +1741,89 @@ impl MeasureGeomCommand {
                 away_from: Some(cursor),
             });
         }
-        (wires, lines, labels)
+        let mut angles: Vec<MeasurementAngle> = Vec::new();
+        let corners: Vec<[DVec3; 2]> = objects
+            .iter()
+            .flatten()
+            .filter(|object| object.edge)
+            .flat_map(|object| {
+                let [a, b] = object.line;
+                [[a, b], [b, a]]
+            })
+            .collect();
+        for (&[corner, end], met) in corners.iter().zip(edges_at(scene, &corners)) {
+            let Some((angle, message)) = Self::quick_angle(plane, cursor, corner, end, &met) else {
+                continue;
+            };
+            if angles.iter().any(|other| same_angle(other, &angle)) {
+                continue;
+            }
+            if !lines.contains(&message) {
+                lines.push(message);
+            }
+            angles.push(angle);
+        }
+        for foot in feet {
+            if !angles.iter().any(|other| same_angle(other, &foot)) {
+                angles.push(foot);
+            }
+        }
+        QuickObjects {
+            wires,
+            lines,
+            labels,
+            angles,
+        }
+    }
+
+    /// The angle at `corner` between the edge from there to `end` and the one of
+    /// `met` that it meets, with the line a click prints. Of several, the first
+    /// one from the edge towards the cursor.
+    fn quick_angle(
+        plane: WorkingPlane,
+        cursor: DVec3,
+        corner: DVec3,
+        end: DVec3,
+        met: &[[DVec3; 2]],
+    ) -> Option<(MeasurementAngle, String)> {
+        let near = meeting_gap(corner, end);
+        let flat = |to: DVec3| {
+            Self::direction(to - corner).filter(|direction| direction.dot(plane.z).abs() < 1e-6)
+        };
+        let along = flat(end)?;
+        let side = along.cross(cursor - corner).dot(plane.z);
+        let mut best: Option<((bool, f64), DVec3)> = None;
+        let mut meet = |to: DVec3| {
+            // An end at the corner leaves nothing to measure on that side.
+            let Some(direction) = flat(to).filter(|_| to.distance(corner) > near) else {
+                return;
+            };
+            let across = along.cross(direction).dot(plane.z);
+            // The same line again, or the edge going straight on.
+            if across.abs() < 1e-6 {
+                return;
+            }
+            let angle = across.abs().atan2(along.dot(direction));
+            let rank = (across * side < 0.0, angle);
+            if best.is_none_or(|(least, _)| rank < least) {
+                best = Some((rank, to));
+            }
+        };
+        for &to in met.iter().flatten() {
+            meet(to);
+        }
+        let ((_, angle), to) = best?;
+        let value = angle_text(angle);
+        let message = crate::tr!("measurement", "quick-angle", value = value.clone());
+        let right = (angle - std::f64::consts::FRAC_PI_2).abs() < 1e-6;
+        Some((
+            MeasurementAngle {
+                text: (!right).then_some(value),
+                corner,
+                ends: [end, to],
+            },
+            message,
+        ))
     }
 
     /// QUICK click: the area and perimeter of the closed region around `pt`.
@@ -1781,6 +1886,119 @@ impl MeasureGeomCommand {
         }
         let readout = (!lines.is_empty()).then(|| lines.join("\n"));
         (wires, readout, labels)
+    }
+}
+
+/// What QUICK adds for the objects its lines reach.
+struct QuickObjects {
+    wires: Vec<WireModel>,
+    /// As a click prints them.
+    lines: Vec<String>,
+    labels: Vec<MeasurementLabel>,
+    angles: Vec<MeasurementAngle>,
+}
+
+/// The right angle at `foot` between the measuring line from there to `start`
+/// and an edge, on the longer side of the edge. `None` when they are not square
+/// to each other, or the line only reaches the edge drawn longer.
+fn square_foot(foot: DVec3, start: DVec3, [a, b]: [DVec3; 2]) -> Option<MeasurementAngle> {
+    let along = MeasureGeomCommand::direction(b - a)?;
+    let line = MeasureGeomCommand::direction(start - foot)?;
+    if along.dot(line).abs() > 1e-6 {
+        return None;
+    }
+    let length = a.distance(b);
+    let from_a = (foot - a).dot(along);
+    if from_a < -length * 1e-6 || from_a > length * (1.0 + 1e-6) {
+        return None;
+    }
+    // From the foot, so that an edge at another elevation gives a flat angle.
+    let to = if from_a * 2.0 > length {
+        -from_a
+    } else {
+        length - from_a
+    };
+    Some(MeasurementAngle {
+        text: None,
+        corner: foot,
+        ends: [start, foot + along * to],
+    })
+}
+
+/// Whether two angles are at the same corner between the same edges.
+fn same_angle(a: &MeasurementAngle, b: &MeasurementAngle) -> bool {
+    let size = a.corner.distance(a.ends[0]);
+    let to =
+        |angle: &MeasurementAngle, i: usize| (angle.ends[i] - angle.corner).normalize_or_zero();
+    let along = |i: usize, j: usize| to(a, i).distance(to(b, j)) < 1e-6;
+    a.corner.distance(b.corner) <= size * 1e-6
+        && (along(0, 0) && along(1, 1) || along(0, 1) && along(1, 0))
+}
+
+/// Edges meet when a gap between them cannot be seen beside the edge from
+/// `corner` to `end`, or is only what f64 loses far from the origin.
+fn meeting_gap(corner: DVec3, end: DVec3) -> f64 {
+    (corner.distance(end) * 1e-6).max(corner.abs().max_element() * 1e-12)
+}
+
+/// The straight edges that touch the first point of each of `corners`, which
+/// is a corner and the far end of the edge measured from it. One search for
+/// all: each search has a cost that grows with the drawing.
+fn edges_at(scene: &crate::scene::Scene, corners: &[[DVec3; 2]]) -> Vec<Vec<[DVec3; 2]>> {
+    let mut met = vec![Vec::new(); corners.len()];
+    let corners: Vec<(DVec3, f64)> = corners
+        .iter()
+        .map(|&[corner, end]| (corner, meeting_gap(corner, end)))
+        .collect();
+    let Some((low, high)) = corners
+        .iter()
+        .map(|&(corner, near)| (corner - near, corner + near))
+        .reduce(|(low, high), (l, h)| (low.min(l), high.max(h)))
+    else {
+        return met;
+    };
+    let document = &scene.session.document;
+    let candidates = scene.interaction_candidates_xy([low.x, low.y, high.x, high.y]);
+    for wire in candidates.iter() {
+        if !wire.display_visible || wire.snap_only {
+            continue;
+        }
+        let entity = crate::scene::Scene::handle_from_wire_name(&wire.name)
+            .and_then(|handle| document.get_entity(handle));
+        let Some(entity) = entity else {
+            continue;
+        };
+        each_straight_edge(entity, |[a, b]| {
+            for (met, &(corner, near)) in met.iter_mut().zip(&corners) {
+                let t = ((corner - a).dot(b - a) / (b - a).length_squared().max(1e-300))
+                    .clamp(0.0, 1.0);
+                if a.lerp(b, t).distance(corner) <= near {
+                    met.push([a, b]);
+                }
+            }
+        });
+    }
+    met
+}
+
+/// Visits the straight edges of a line or a plan-view polyline.
+fn each_straight_edge(entity: &EntityType, mut visit: impl FnMut([DVec3; 2])) {
+    let v = |p: document::Vector3| DVec3::new(p.x, p.y, p.z);
+    match entity {
+        EntityType::Line(line) => visit([v(line.start), v(line.end)]),
+        EntityType::LwPolyline(pl) if pl.normal.z > 0.0 && pl.vertices.len() > 1 => {
+            let n = pl.vertices.len();
+            let at = |i: usize| {
+                let p = pl.vertices[i % n].location;
+                DVec3::new(p.x, p.y, pl.elevation)
+            };
+            for i in 0..if pl.is_closed { n } else { n - 1 } {
+                if pl.vertices[i].bulge.abs() < 1e-12 {
+                    visit([at(i), at(i + 1)]);
+                }
+            }
+        }
+        _ => {}
     }
 }
 
@@ -2011,6 +2229,7 @@ impl CadCommand for MeasureGeomCommand {
             if let Some(area) = self.quick_area(pt) {
                 // The report clears the preview lines the labels sit beside.
                 self.quick_labels.borrow_mut().clear();
+                self.quick_angles.borrow_mut().clear();
                 return CmdResult::ReportMeasurement(area);
             }
             return match self.quick.borrow().clone() {
@@ -2281,18 +2500,18 @@ impl crate::command::ObjectPointPick for MeasureGeomCommand {
             &mut self.quick_blocks.borrow_mut(),
         );
         let (mut wires, readout, mut labels) = Self::quick_result(self.plane, cursor, hits);
-        let (object_wires, object_lines, object_labels) =
-            Self::quick_objects(scene, self.plane, cursor, hits, handles);
-        wires.extend(object_wires);
+        let objects = Self::quick_objects(scene, self.plane, cursor, hits, handles);
+        wires.extend(objects.wires);
         let readout = match readout {
-            Some(text) if !object_lines.is_empty() => {
-                Some(format!("{text}\n{}", object_lines.join("\n")))
+            Some(text) if !objects.lines.is_empty() => {
+                Some(format!("{text}\n{}", objects.lines.join("\n")))
             }
             other => other,
         };
-        labels.extend(object_labels);
+        labels.extend(objects.labels);
         *self.quick.borrow_mut() = readout;
         *self.quick_labels.borrow_mut() = labels;
+        *self.quick_angles.borrow_mut() = objects.angles;
         wires
     }
     fn object_pick_miss_message(&self) -> &'static str {
@@ -2306,6 +2525,9 @@ impl crate::command::MeasurementReadout for MeasureGeomCommand {
     }
     fn measurement_labels(&self) -> Vec<MeasurementLabel> {
         self.quick_labels.borrow().clone()
+    }
+    fn measurement_angles(&self) -> Vec<MeasurementAngle> {
+        self.quick_angles.borrow().clone()
     }
     fn hides_cursor_prompt(&self) -> bool {
         self.mode == Mode::Quick
@@ -2681,4 +2903,20 @@ fn area_text(value: f64) -> String {
 
 fn length_text(value: f64) -> String {
     crate::entities::common::with_all_places(|| crate::entities::common::format_length(value))
+}
+
+/// The size of an angle (radians) in the drawing's angle units.
+fn angle_text(value: f64) -> String {
+    use crate::entities::common::{
+        format_angle, unit_context, with_all_places, with_unit_context, UnitContext,
+    };
+    let units = unit_context();
+    with_all_places(|| match units.aunits {
+        1..=3 => format_angle(value),
+        // Surveyor's units write a direction. An angle between two edges has
+        // none, so it takes the degrees, minutes and seconds they are made of.
+        4 => with_unit_context(UnitContext { aunits: 1, ..units }, || format_angle(value)),
+        // The mark tells it from the lengths beside it.
+        _ => format!("{}°", format_angle(value)),
+    })
 }

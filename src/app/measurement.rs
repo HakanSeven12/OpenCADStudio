@@ -358,6 +358,33 @@ mod measurement_tests {
     }
 
     #[test]
+    fn quick_marks_the_corners_of_a_rectangle_on_the_screen() {
+        let mut app = app();
+        quick_in_rectangle(&mut app, Point::new(300.0, 200.0));
+        let i = app.active_tab;
+        let angles = app.measurement_screen_angles(i, 0.0);
+        // Its corners, and where the two measuring lines meet its sides.
+        assert_eq!(angles.len(), 8, "{angles:?}");
+        for (x, y) in [
+            (300.0, 200.0),
+            (500.0, 200.0),
+            (500.0, 350.0),
+            (300.0, 350.0),
+        ] {
+            assert!(
+                angles
+                    .iter()
+                    .any(|angle| angle.corner.distance(Point::new(x, y)) < 1.0),
+                "{x},{y}: {angles:?}"
+            );
+        }
+        // Only the top side is above a tall command line.
+        assert_eq!(app.measurement_screen_angles(i, 310.0).len(), 3);
+        let _ = app.update(Message::Viewport(ViewportMsg::Exit));
+        assert_eq!(app.measurement_screen_angles(i, 0.0), []);
+    }
+
+    #[test]
     fn quick_area_click_shows_its_box_and_a_move_brings_the_labels_back() {
         let mut app = app();
         quick_in_rectangle(&mut app, Point::new(300.0, 200.0));

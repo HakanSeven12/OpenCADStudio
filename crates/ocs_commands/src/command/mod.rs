@@ -3868,6 +3868,18 @@ pub struct MeasurementLabel {
     pub away_from: Option<DVec3>,
 }
 
+/// The angle between two edges that meet, or a right angle between a measuring
+/// line and the edge it reaches (MEASUREGEOM Quick).
+#[derive(Clone, Debug, PartialEq)]
+pub struct MeasurementAngle {
+    /// The value in the drawing's angle units; `None` for a right angle, which
+    /// shows as a small square.
+    pub text: Option<String>,
+    pub corner: DVec3,
+    /// The far end of each side.
+    pub ends: [DVec3; 2],
+}
+
 /// A live inquiry readout beside the cursor (MEASUREGEOM).
 /// A command without it answers `None` from [`CadCommand::live_readout`].
 pub trait MeasurementReadout {
@@ -3883,6 +3895,11 @@ pub trait MeasurementReadout {
     /// Live values that each sit beside their own line, in the order in which
     /// they win a place on the screen.
     fn measurement_labels(&self) -> Vec<MeasurementLabel> {
+        Vec::new()
+    }
+    /// Angles that each sit in their own corner. A label wins a place on the
+    /// screen before the value of an angle.
+    fn measurement_angles(&self) -> Vec<MeasurementAngle> {
         Vec::new()
     }
     /// The step shows only its labels in the drawing: its prompt stays on the

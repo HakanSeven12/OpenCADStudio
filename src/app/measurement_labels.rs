@@ -1,7 +1,7 @@
 //! Where the values of a live measurement sit on the screen: each beside the
 //! visible part of the line it measures.
 use super::OpenCADStudio;
-use crate::command::MeasurementLabel;
+use crate::command::{MeasurementAngle, MeasurementLabel, MeasurementReadout};
 use glam::DVec3;
 use iced::{Point, Rectangle, Size, Vector};
 
@@ -14,6 +14,16 @@ pub(super) struct ScreenLabel {
     pub away_from: Option<Point>,
 }
 
+/// An angle between two edges, in canvas pixels.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct ScreenAngle {
+    /// `None` for a right angle, which shows as a small square.
+    pub text: Option<String>,
+    pub corner: Point,
+    /// The far end of each edge.
+    pub ends: [Point; 2],
+}
+
 impl OpenCADStudio {
     /// The live labels of the running command, on the visible part of their
     /// lines, and the area of the active view that they may use.
@@ -23,20 +33,56 @@ impl OpenCADStudio {
         index: usize,
         bottom_inset: f32,
     ) -> (Vec<ScreenLabel>, Rectangle) {
+        let labels = self
+            .shown_measurement(index)
+            .map(|readout| readout.measurement_labels())
+            .unwrap_or_default();
+        self.on_measured_view(index, bottom_inset, &labels, |label, project, area| {
+            screen_label(label, project, area)
+        })
+    }
+
+    /// The angles of the running command whose corners are in the same area.
+    pub(super) fn measurement_screen_angles(
+        &self,
+        index: usize,
+        bottom_inset: f32,
+    ) -> Vec<ScreenAngle> {
+        let angles = self
+            .shown_measurement(index)
+            .map(|readout| readout.measurement_angles())
+            .unwrap_or_default();
+        self.on_measured_view(index, bottom_inset, &angles, |angle, project, area| {
+            screen_angle(angle, project, area)
+        })
+        .0
+    }
+
+    /// The live measurement whose lines are in the drawing now.
+    fn shown_measurement(&self, index: usize) -> Option<&dyn MeasurementReadout> {
         let tab = &self.tabs[index];
-        let labels = tab
-            .active_cmd
+        tab.active_cmd
             .as_ref()
             // A label without its line says nothing.
             .filter(|_| {
                 tab.measurement.live_visible && !tab.scene.previews.preview_wires.is_empty()
             })
             .and_then(|command| command.live_readout())
-            .map(|readout| readout.measurement_labels())
-            .unwrap_or_default();
-        if labels.is_empty() {
+    }
+
+    /// The part of `items` in the active view, and the area of that view above
+    /// the command line. `to_screen` puts one item on the screen.
+    fn on_measured_view<T, S>(
+        &self,
+        index: usize,
+        bottom_inset: f32,
+        items: &[T],
+        to_screen: impl Fn(&T, &dyn Fn(DVec3) -> Option<Point>, Rectangle) -> Option<S>,
+    ) -> (Vec<S>, Rectangle) {
+        if items.is_empty() {
             return (Vec::new(), Rectangle::default());
         }
+        let tab = &self.tabs[index];
         let (width, height) = tab.scene.selection.borrow().view.vp_size;
         let (camera, bounds) = tab
             .scene
@@ -57,9 +103,9 @@ impl OpenCADStudio {
                 .filter(|p| p.is_finite())
                 .map(|p| Point::new(bounds.x + p.x, bounds.y + p.y))
         };
-        let shown = labels
+        let shown = items
             .iter()
-            .filter_map(|label| screen_label(label, project, area))
+            .filter_map(|item| to_screen(item, &project, area))
             .collect();
         (shown, area)
     }
@@ -69,6 +115,10 @@ impl OpenCADStudio {
 const GAP: f32 = 4.0;
 /// Where along the visible line the text may sit, best place first.
 const PLACES: [f32; 5] = [0.5, 0.35, 0.65, 0.2, 0.8];
+/// Side of the square that marks a right angle, in pixels.
+const SQUARE: f32 = 10.0;
+/// How far out the text of an angle may move, in units of the nearest place.
+const STEPS: [f32; 4] = [1.0, 1.3, 1.6, 2.0];
 
 /// The visible part of a label's line. `None` when no part of it is in `area`,
 /// or an end is behind the eye.
@@ -153,6 +203,94 @@ pub(super) fn place_labels(
                 })
             })?;
             placed.push(free);
+            Some(free)
+        })
+        .collect()
+}
+
+/// The angle on the screen. `None` when its corner is not in `area`, or an
+/// edge ends behind the eye.
+pub(super) fn screen_angle(
+    angle: &MeasurementAngle,
+    project: impl Fn(DVec3) -> Option<Point>,
+    area: Rectangle,
+) -> Option<ScreenAngle> {
+    let corner = project(angle.corner).filter(|&corner| area.contains(corner))?;
+    let [a, b] = angle.ends;
+    Some(ScreenAngle {
+        text: angle.text.clone(),
+        corner,
+        ends: [project(a)?, project(b)?],
+    })
+}
+
+/// The two sides of the square that marks a right angle, from one edge over
+/// the inner corner to the other edge. `None` for another angle, or when an
+/// edge is too short on the screen for it.
+pub(super) fn right_angle_mark(angle: &ScreenAngle) -> Option<[Point; 3]> {
+    if angle.text.is_some()
+        || angle
+            .ends
+            .iter()
+            .any(|end| end.distance(angle.corner) < 2.0 * SQUARE)
+    {
+        return None;
+    }
+    let [a, b] = angle.ends.map(|end| unit(end - angle.corner) * SQUARE);
+    Some([angle.corner + a, angle.corner + a + b, angle.corner + b])
+}
+
+/// `v` at length 1, or zero when it has no direction.
+fn unit(v: Vector) -> Vector {
+    let length = v.x.hypot(v.y);
+    if length > 0.0 {
+        Vector::new(v.x / length, v.y / length)
+    } else {
+        Vector::ZERO
+    }
+}
+
+/// Where the text of each angle sits: between its edges, as near the corner as
+/// it fits, clear of the rectangles in `taken` and of each other. `None` for a
+/// text with no free place.
+pub(super) fn place_angles(
+    angles: &[ScreenAngle],
+    sizes: &[Size],
+    area: Rectangle,
+    taken: &[Option<Rectangle>],
+) -> Vec<Option<Rectangle>> {
+    let mut taken: Vec<Rectangle> = taken.iter().flatten().copied().collect();
+    angles
+        .iter()
+        .zip(sizes)
+        .map(|(angle, &size)| {
+            angle.text.as_ref()?;
+            let [a, b] = angle.ends.map(|end| unit(end - angle.corner));
+            let middle = unit(a + b);
+            // Sine and cosine of half the angle.
+            let (sin, cos) = (
+                (middle.x * a.y - middle.y * a.x).abs(),
+                middle.x * a.x + middle.y * a.y,
+            );
+            // How far out the text clears an edge: half its size across it.
+            let clear = |edge: Vector| {
+                (GAP + edge.y.abs() * size.width / 2.0 + edge.x.abs() * size.height / 2.0) / sin
+            };
+            let nearest = clear(a).max(clear(b));
+            let edge = angle.ends.map(|end| end.distance(angle.corner));
+            let free = STEPS.into_iter().find_map(|step| {
+                let out = nearest * step;
+                let center = angle.corner + middle * out;
+                let spot = Rectangle::new(
+                    Point::new(center.x - size.width / 2.0, center.y - size.height / 2.0),
+                    size,
+                );
+                (out * cos <= edge[0].min(edge[1])
+                    && spot.is_within(&area)
+                    && taken.iter().all(|other| !other.intersects(&spot)))
+                .then_some(spot)
+            })?;
+            taken.push(free);
             Some(free)
         })
         .collect()
@@ -392,5 +530,103 @@ mod tests {
                 "{q:?}"
             );
         }
+    }
+
+    fn corner(text: Option<&str>, at: (f32, f32), ends: [(f32, f32); 2]) -> ScreenAngle {
+        ScreenAngle {
+            text: text.map(Into::into),
+            corner: at.into(),
+            ends: ends.map(Into::into),
+        }
+    }
+
+    #[test]
+    fn an_angle_shows_only_while_its_corner_is_in_the_view() {
+        let angle = |x: f64| MeasurementAngle {
+            text: None,
+            corner: DVec3::new(x, 0.0, 0.0),
+            ends: [DVec3::new(x + 1e5, 0.0, 0.0), DVec3::new(x, 10.0, 0.0)],
+        };
+        let shown = |x: f64| screen_angle(&angle(x), view(DVec3::ZERO, 10.0), AREA);
+        let at = shown(5.0).expect("in the view");
+        assert_eq!(at.corner, Point::new(450.0, 300.0));
+        assert_eq!(at.ends[1], Point::new(450.0, 200.0));
+        assert_eq!(shown(41.0), None);
+        assert_eq!(screen_angle(&angle(5.0), |_| None, AREA), None);
+    }
+
+    #[test]
+    fn a_right_angle_has_a_small_square_at_any_zoom_and_turn() {
+        let mark = |ends| right_angle_mark(&corner(None, (100.0, 300.0), ends));
+        let expected = [(110.0, 300.0), (110.0, 290.0), (100.0, 290.0)].map(Point::from);
+        assert_eq!(mark([(120.0, 300.0), (100.0, 280.0)]), Some(expected));
+        assert_eq!(mark([(9e5, 300.0), (100.0, 0.0)]), Some(expected));
+        let turned = mark([(130.0, 340.0), (140.0, 270.0)]).expect("a square");
+        for (p, (x, y)) in turned
+            .iter()
+            .zip([(106.0, 308.0), (114.0, 302.0), (108.0, 294.0)])
+        {
+            assert!(p.distance(Point::new(x, y)) < 1e-3, "{turned:?}");
+        }
+        assert_eq!(mark([(119.0, 300.0), (100.0, 200.0)]), None, "too short");
+        let other = corner(Some("45°"), (0.0, 0.0), [(90.0, 0.0), (90.0, 90.0)]);
+        assert_eq!(right_angle_mark(&other), None);
+    }
+
+    #[test]
+    fn the_text_of_an_angle_sits_between_its_edges() {
+        let at = (400.0, 300.0);
+        for degrees in [20.0_f32, 45.0, 60.0, 120.0, 170.0] {
+            for turn in [0.0_f32, 35.0, 90.0, 200.0, 310.0] {
+                let end = |angle: f32| {
+                    let (sin, cos) = angle.to_radians().sin_cos();
+                    (at.0 + 220.0 * cos, at.1 + 220.0 * sin)
+                };
+                let ends = [end(turn), end(turn + degrees)];
+                let angle = corner(Some("1"), at, ends);
+                let r = place_angles(&[angle], &[SIZE], AREA, &[])[0].expect("shown");
+                for (i, (x, y)) in ends.into_iter().enumerate() {
+                    let side = |px: f32, py: f32| {
+                        ((x - at.0) * (py - at.1) - (y - at.1) * (px - at.0)) / 220.0
+                    };
+                    let inward = if i == 0 { 1.0 } else { -1.0 };
+                    let gap = [
+                        (r.x, r.y),
+                        (r.x + r.width, r.y),
+                        (r.x, r.y + r.height),
+                        (r.x + r.width, r.y + r.height),
+                    ]
+                    .into_iter()
+                    .map(|(px, py)| side(px, py) * inward)
+                    .fold(f32::INFINITY, f32::min);
+                    assert!(gap > GAP - 0.01, "{degrees} turned {turn}: {gap}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_text_of_an_angle_gives_way() {
+        let at = |size: f32| {
+            corner(
+                Some("45°"),
+                (100.0, 300.0),
+                [(100.0 + size, 300.0), (100.0 + size, 300.0 - size)],
+            )
+        };
+        let place = |angle: ScreenAngle, taken: &[Option<Rectangle>]| {
+            place_angles(&[angle], &[SIZE], AREA, taken)[0]
+        };
+        let free = place(at(300.0), &[]).expect("shown");
+        assert_eq!(
+            place(at(300.0), &[None, Some(free)]).map(|r| r.intersects(&free)),
+            Some(false)
+        );
+        assert_eq!(place(at(300.0), &[Some(AREA)]), None, "no room");
+        assert_eq!(place(at(30.0), &[]), None, "past the ends of the edges");
+        let square = corner(None, (100.0, 300.0), [(400.0, 300.0), (100.0, 0.0)]);
+        assert_eq!(place(square, &[]), None, "a right angle has no text");
+        let two = place_angles(&[at(300.0), at(300.0)], &[SIZE; 2], AREA, &[]);
+        assert!(!two[0].unwrap().intersects(&two[1].unwrap()), "{two:?}");
     }
 }

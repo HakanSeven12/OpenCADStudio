@@ -8270,6 +8270,7 @@ measurement =
     .quick-vertical = По вертикали = { $value }
     .quick-length = Длина = { $value }
     .quick-parallel = Расстояние = { $value }
+    .quick-angle = Угол = { $value }
     .area-preview =
         { $current }
         Preview total area = { $total }

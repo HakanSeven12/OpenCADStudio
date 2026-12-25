@@ -4,7 +4,9 @@ mod mtext_menu;
 #[cfg(test)]
 mod mtext_tests;
 mod mtext_toolbar;
-use crate::app::measurement_labels::{place_labels, ScreenLabel};
+use crate::app::measurement_labels::{
+    place_angles, place_labels, right_angle_mark, ScreenAngle, ScreenLabel,
+};
 use crate::t;
 use crate::ui::popup::context_menu::{
     ContextMenu, MenuIcon, MenuItem, MenuRow, MENU_PAD_TOP, MENU_ROW_H,
@@ -1921,26 +1923,76 @@ pub(super) fn measurement_overlay<'a>(
     })
 }
 
-/// The values of a live measurement, each beside its line. Input goes straight
-/// through, as for [`measurement_overlay`].
+/// The values of a live measurement, each beside its line or in its corner,
+/// and a square in each right angle. Input goes straight through, as for
+/// [`measurement_overlay`].
 pub(super) fn measurement_labels_overlay<'a>(
     labels: Vec<ScreenLabel>,
+    angles: Vec<ScreenAngle>,
     area: Rectangle,
 ) -> Element<'a, Message> {
+    let squares = angles.iter().filter_map(right_angle_mark).collect();
+    let angles: Vec<_> = angles
+        .into_iter()
+        .filter(|angle| angle.text.is_some())
+        .collect();
     let panels = labels
         .iter()
-        .map(|label| {
-            container(text(label.text.clone()).size(12))
+        .map(|label| &label.text)
+        .chain(angles.iter().filter_map(|angle| angle.text.as_ref()))
+        .map(|value| {
+            container(text(value.clone()).size(12))
                 .padding([2, 5])
                 .style(measurement_panel)
                 .into()
         })
         .collect();
-    Element::new(MeasurementLabels {
+    let values = Element::new(MeasurementLabels {
         labels,
+        angles,
         panels,
         area,
-    })
+    });
+    stack![
+        iced::widget::canvas(RightAngles(squares))
+            .width(Fill)
+            .height(Fill),
+        values
+    ]
+    .into()
+}
+
+/// The squares that mark right angles, each as [`right_angle_mark`] gives it.
+struct RightAngles(Vec<[iced::Point; 3]>);
+
+impl iced::widget::canvas::Program<Message> for RightAngles {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &(),
+        renderer: &iced::Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<iced::widget::canvas::Geometry> {
+        use iced::widget::canvas::{Frame, Path, Stroke};
+        let mut frame = Frame::new(renderer, bounds.size());
+        // As the lines that Quick measures along.
+        let [r, g, b, a] = crate::scene::WireModel::CYAN;
+        let stroke = Stroke::default()
+            .with_color(Color::from_rgba(r, g, b, a))
+            .with_width(1.5);
+        for &[from, inner, to] in &self.0 {
+            let square = Path::new(|path| {
+                path.move_to(from);
+                path.line_to(inner);
+                path.line_to(to);
+            });
+            frame.stroke(&square, stroke);
+        }
+        vec![frame.into_geometry()]
+    }
 }
 
 /// The look of a measured value over the drawing.
@@ -1960,7 +2012,9 @@ fn measurement_panel(theme: &Theme) -> container::Style {
 
 struct MeasurementLabels<'a> {
     labels: Vec<ScreenLabel>,
-    /// One for each label; a panel with no free place is laid out with no size.
+    /// The angles that show a value.
+    angles: Vec<ScreenAngle>,
+    /// One for each label, then for each angle; a panel with no free place is laid out with no size.
     panels: Vec<Element<'a, Message>>,
     area: Rectangle,
 }
@@ -1989,9 +2043,12 @@ impl Widget<Message, Theme, iced::Renderer> for MeasurementLabels<'_> {
             .map(|(panel, tree)| panel.as_widget_mut().layout(tree, renderer, &fit))
             .collect();
         let sizes: Vec<Size> = nodes.iter().map(layout::Node::size).collect();
+        let (beside, between) = sizes.split_at(self.labels.len());
+        let mut spots = place_labels(&self.labels, beside, self.area);
+        spots.extend(place_angles(&self.angles, between, self.area, &spots));
         let nodes = nodes
             .into_iter()
-            .zip(place_labels(&self.labels, &sizes, self.area))
+            .zip(spots)
             .map(|(node, spot)| match spot {
                 Some(spot) => node.move_to(spot.position()),
                 None => layout::Node::new(Size::ZERO),
@@ -3883,8 +3940,10 @@ mod measurement_tests {
             .on_press(Message::Viewport(ViewportMsg::LeftPress))
             .on_right_press(Message::Viewport(ViewportMsg::RightPress));
         let labels = vec![label("12.5000", (100.0, 300.0), (500.0, 300.0))];
-        let mut ui =
-            iced_test::simulator(stack![underlay, measurement_labels_overlay(labels, area)]);
+        let mut ui = iced_test::simulator(stack![
+            underlay,
+            measurement_labels_overlay(labels, vec![], area)
+        ]);
         let center = ui
             .find("12.5000")
             .expect("the label is drawn")
@@ -3921,7 +3980,7 @@ mod measurement_tests {
         let mut ui = iced_test::simulator::Simulator::with_size(
             Default::default(),
             Size::new(800.0, 600.0),
-            measurement_labels_overlay(labels, area),
+            measurement_labels_overlay(labels, vec![], area),
         );
         for text in ["middle", "top", "bottom", "left", "right"] {
             let bounds = ui.find(text).expect(text).visible_bounds().expect(text);
@@ -3934,6 +3993,33 @@ mod measurement_tests {
             "{middle:?}"
         );
         assert!(ui.find("hidden").is_err());
+    }
+
+    #[test]
+    fn a_measured_angle_shows_its_value_or_a_square() {
+        let area = Rectangle::new(iced::Point::ORIGIN, Size::new(800.0, 600.0));
+        let angle = |text: Option<&str>, x: f32, end: (f32, f32)| ScreenAngle {
+            text: text.map(Into::into),
+            corner: (x, 300.0).into(),
+            ends: [(x + 200.0, 300.0).into(), end.into()],
+        };
+        let angles = vec![
+            angle(None, 100.0, (100.0, 100.0)),
+            angle(Some("45°"), 400.0, (600.0, 100.0)),
+        ];
+        let labels = vec![label("8.0000", (100.0, 500.0), (300.0, 500.0))];
+        let mut ui = iced_test::simulator::Simulator::with_size(
+            Default::default(),
+            Size::new(800.0, 600.0),
+            measurement_labels_overlay(labels, angles, area),
+        );
+        let at = |ui: &mut iced_test::Simulator<'_, Message>, text: &str| {
+            ui.find(text).expect(text).visible_bounds().expect(text)
+        };
+        let value = at(&mut ui, "45°");
+        assert!(value.x > 400.0 && value.x < 520.0, "{value:?}");
+        assert!(value.y + value.height < 300.0, "{value:?}");
+        assert!((at(&mut ui, "8.0000").center().x - 200.0).abs() < 1.0);
     }
 
     /// The value list is a panel with its own width, not a readout that

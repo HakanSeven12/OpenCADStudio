@@ -8266,6 +8266,7 @@ measurement =
     .quick-vertical = Verticaal = { $value }
     .quick-length = Lengte = { $value }
     .quick-parallel = Afstand = { $value }
+    .quick-angle = Hoek = { $value }
     .area-preview =
         { $current }
         Preview total area = { $total }

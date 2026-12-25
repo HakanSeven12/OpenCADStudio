@@ -8268,6 +8268,7 @@ measurement =
     .quick-vertical = Κατακόρυφα = { $value }
     .quick-length = Μήκος = { $value }
     .quick-parallel = Απόσταση = { $value }
+    .quick-angle = Γωνία = { $value }
     .area-preview =
         { $current }
         Preview total area = { $total }

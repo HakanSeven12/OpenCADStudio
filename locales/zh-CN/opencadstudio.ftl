@@ -8240,6 +8240,7 @@ measurement =
     .quick-vertical = 垂直 = { $value }
     .quick-length = 长度 = { $value }
     .quick-parallel = 距离 = { $value }
+    .quick-angle = 角度 = { $value }
     .area-preview =
         { $current }
         预览总面积 = { $total }

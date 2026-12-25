@@ -2215,12 +2215,12 @@ pub fn set_group_surfaces(
 /// graded area shown), then each infill's boundary as a breakline and an
 /// area shown.
 fn group_definitions(document: &Document, group: Handle) -> Vec<c3d::TinDefinition> {
-    definitions_with(document, group, &[], Vec::new())
+    definitions_with(document, group, &[], Vec::new(), &[])
 }
 
 /// [`group_definitions`] with the gradings `records` describe (the
 /// group's gradings the drawing keeps as its own records).
-fn definitions_with(document: &Document, group: Handle, records: &[Link], faces: Vec<Vec<Vector3>>) -> Vec<c3d::TinDefinition> {
+fn definitions_with(document: &Document, group: Handle, records: &[Link], faces: Vec<Vec<Vector3>>, taken: &[Handle]) -> Vec<c3d::TinDefinition> {
     let mut graded = tie::Tie::default();
     let mut infills = Vec::new();
     for link in records {
@@ -2228,7 +2228,9 @@ fn definitions_with(document: &Document, group: Handle, records: &[Link], faces:
             graded.strings.extend(g.strings().strings);
         }
     }
-    for member in members_of(document, group) {
+    // A record already brought in (by its faces or worked out) is not a
+    // second time as a member.
+    for member in members_of(document, group).into_iter().filter(|m| !taken.contains(m)) {
         let Some(entity) = document.get_entity(member) else { continue };
         if let Some(link) = link_of(entity) {
             if let Ok(g) = work_out(document, &link) {
@@ -2346,7 +2348,7 @@ fn rebuild_record_surface(document: &mut Document, group: Handle) -> Result<Opti
     let Some(surface) = record_surface(document, group) else { return Ok(None) };
     let Some(document::objects::ObjectType::Civil(a)) = document.objects.get(&group) else { return Ok(None) };
     let Some(c3d::GradingGroupRecord::Group(g)) = a.grading_group() else { return Ok(None) };
-    let (mut records, mut faces) = (Vec::new(), Vec::new());
+    let (mut records, mut faces, mut taken) = (Vec::new(), Vec::new(), Vec::new());
     let spacing = tessellation_of(document, group).0;
     for h in g.references.iter().map(|h| Handle::new(*h)).filter(|h| document.get_entity(*h).and_then(tie::arch).is_some_and(|a| a.dxf_name == "AECC_GRADING")) {
         // The faces the record keeps (measured: the application builds the
@@ -2354,6 +2356,7 @@ fn rebuild_record_surface(document: &mut Document, group: Handle) -> Result<Opti
         // spacing, its arcs in short chords; a record's own daylight
         // stands, also one older than its footprint); worked out only
         // where the record gives none.
+        taken.push(h);
         if let Some(rings) = c3d::create::grading_face_rings(document, h) {
             faces.extend(rings.into_iter().filter(|r| r.len() > 3).map(|r| pieces(&r, spacing)));
             continue;
@@ -2366,7 +2369,7 @@ fn rebuild_record_surface(document: &mut Document, group: Handle) -> Result<Opti
             }
         }
     }
-    let definitions = definitions_with(document, group, &records, faces);
+    let definitions = definitions_with(document, group, &records, faces, &taken);
     // A surface the record cannot hold leaves the grading made and the
     // surface as it was, with the reason.
     if c3d::create::set_tin_surface_triangles(document, surface, &definitions).is_err() {

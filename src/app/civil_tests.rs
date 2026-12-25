@@ -1315,6 +1315,53 @@ fn the_corridor_panels_change_the_definition_and_build_it_again() {
     assert_eq!(edit::editable(&app.tabs[i].scene.session.document, edge), Err(edit::Refusal::Unread));
 }
 
+/// A level target set in the panel: the lane's edge takes the level of the
+/// feature line, follows it when it is raised, and undo brings both back.
+#[test]
+fn a_corridor_follows_the_level_of_a_feature_line() {
+    use crate::entities::corridor_edit as edit;
+    use crate::ui::window::corridor_properties::CorridorPropertiesMsg as P;
+    let (mut app, i) = app();
+    let [_, _, corridor] = road(&mut app);
+    let vertices = |z: f64| [-1.0, 101.0].map(|x| c3d::FeatureLineVertex { point: document::types::Vector3::new(x, -6.0, z), bulge: 0.0, elevation_point: false });
+    let doc = &mut app.tabs[i].scene.session.document;
+    let site = c3d::add_site(doc, "Kerbs", "").unwrap();
+    let kerb = c3d::add_feature_line_vertices(doc, site, "Kerb", &vertices(52.0), None).unwrap();
+    app.tabs[i].scene.bump_geometry();
+    run_at(i, &mut app, "REBUILDCORRIDOR", Default::default(), &[], &[], &[]).unwrap();
+    app.finish_pending_history(i);
+    let first = corridor_points(&app, corridor);
+
+    app.tabs[i].scene.select_entity(kerb, true);
+    let _ = app.run_command_line("EDITCORRIDORPROPERTIES");
+    let state = app.dialogs.corridor_properties_dialog.as_ref().unwrap();
+    assert_eq!(state.levels, [kerb.value()]);
+    let slot = state.shown_slots().iter().position(|s| s.kind == c3d::TargetKind::Elevation).unwrap();
+    for m in [P::Lines(slot), P::Apply] {
+        let _ = app.update_corridor_properties(m);
+    }
+    assert_eq!(app.dialogs.corridor_properties_dialog.as_ref().unwrap().error, None);
+    app.close_active_modal();
+    let target = |app: &OpenCADStudio| edit::definition(&app.tabs[i].scene.session.document, corridor).unwrap().baselines[0].regions[0].targets.clone();
+    assert_eq!((target(&app)[0].name.as_str(), target(&app)[0].objects.as_slice()), ("TargetVA", &[kerb.value()][..]));
+    let edge = |app: &OpenCADStudio, z: f64| {
+        let points = corridor_points(app, corridor);
+        let edge: Vec<&[f64; 3]> = points.iter().filter(|p| (p[1] + 3.5).abs() < 1e-6).collect();
+        !edge.is_empty() && edge.iter().all(|p| (p[2] - z).abs() < 1e-6)
+    };
+    assert!(edge(&app, 52.0));
+
+    app.tabs[i].scene.watch_civil_followers();
+    app.push_undo_snapshot(i, "RAISE");
+    c3d::set_feature_line_vertices(&mut app.tabs[i].scene.session.document, kerb, &vertices(53.0)).unwrap();
+    app.tabs[i].scene.bump_geometry();
+    assert!(edge(&app, 53.0), "the corridor follows the line");
+    undo(&mut app);
+    assert!(edge(&app, 52.0));
+    undo(&mut app);
+    assert_eq!(corridor_points(&app, corridor), first);
+}
+
 /// A file opened twice: a rebuild in one is not the other's,
 /// and a panel goes on changing the drawing it was opened on.
 #[test]

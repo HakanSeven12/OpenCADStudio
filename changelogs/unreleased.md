@@ -6,6 +6,10 @@
 
 - `SECTIONSHEETS` draws the cross sections along an alignment on numbered paper sheets, one layout a sheet: the surfaces, a table of levels, crossfalls, cut and fill, and where strings, pipes, services, IFC objects and solids cross. **Rebuild** makes the set again after the design changes (#5865).
 
+## Corridors that follow elevations
+
+- A lane, shoulder or other strip of a corridor takes the level of its outer edge from a 3D polyline or a feature line (an elevation target). The corridor follows the line when it is edited, and a width target runs to these lines too. Where a line does not reach a section, the section keeps the assembly's shape and the rebuild says so. `EDITCORRIDORPROPERTIES` sets the target from the selected lines (#5845).
+
 ## Fixes for scripts, plots and damaged files
 
 - A preset view and a click on the ViewCube turn about what is in view, so a drawing at its real height stays in sight (#5876). Walls of a shaded mesh stay flat up to their corners (#5879).

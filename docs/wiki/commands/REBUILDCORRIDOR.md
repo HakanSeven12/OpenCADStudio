@@ -15,8 +15,10 @@ related: CREATECORRIDOR, EDITPROFILEGEOMETRY, EDITALIGNMENTGEOMETRY
 - A surface with a boundary along feature lines, or with an edit OpenCAD Studio does not carry out, keeps the triangles the drawing holds, and the command line names it.
 - Sections are placed at the region's frequencies, counted from station 0, at both ends of each region, and at the geometry points its settings ask for.
 - Superelevation: a lane set to follow one of the alignment's cross slopes takes it, straight between critical stations; a pavement course with a slope of its own keeps it.
-- Width targets: a lane or strip runs to the polyline or line it names, the nearest or the farthest of several as the region asks. The target's corners are stations when the region's settings ask for them.
+- Width targets: a lane or strip runs to the line, polyline, 3D polyline or feature line it names, the nearest or the farthest of several as the region asks. The target's corners are stations when the region's settings ask for them.
+- Elevation targets: the outer edge of a lane or strip takes the level of the 3D polyline or feature line it names. The strip gets the slope that takes it there and keeps its width.
+- Where a line does not reach a section, that section keeps the assembly's shape, and the command line says so.
 - Surface targets: daylight slopes with one cut and one fill slope, slopes with benches between them, and links to a surface at an offset stop at the surface.
-- Not followed: elevation targets, targets that are alignments or feature lines, and subassemblies of other kinds with targets. These keep the assembly's shape, and the command line says so.
+- Not followed: targets that are alignments, elevation targets of anything but a lane or strip, and subassemblies of other kinds with targets. These keep the assembly's shape, and the command line says so.
 - A corridor another application already built keeps its own sections when something in it cannot be followed.
 - Commands that read a built corridor (CREATEPOINTSFROMCORRIDOR, FEATURELINESFROMCORRIDOR) read the result once the drawing has been saved and opened again.

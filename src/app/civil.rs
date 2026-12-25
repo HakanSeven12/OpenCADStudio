@@ -2103,6 +2103,7 @@ impl OpenCADStudio {
         for note in notes {
             let text = match note {
                 Note::Targets(..) => crate::t!("Some of its targets are not followed: those subassemblies keep the assembly's widths and slopes."),
+                Note::Short(..) => crate::t!("A line its targets follow is not at every section: the others keep the assembly's shape."),
                 Note::Superelevation(..) => crate::t!("Its superelevation is not applied to some subassemblies."),
                 Note::CriticalStations(_) => crate::t!("The stations of its superelevation cannot be read."),
                 Note::ProfileCurve(_) => crate::t!("A vertical curve of its profile is followed by points."),

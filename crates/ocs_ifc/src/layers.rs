@@ -1,7 +1,11 @@
 //! CAD presentation only. The comparison snapshot keeps the original drawing role.
 use std::collections::BTreeSet;
 
-use document::{entities::EntityCommon, types::LineWeight, Document, EntityType};
+use document::{
+    entities::EntityCommon,
+    types::{Color, LineWeight},
+    Document, EntityType,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum LayerMode {
@@ -123,6 +127,16 @@ impl LayerMode {
             }
             Ok(())
         };
+        let ensure_cut_hatch = |doc: &mut Document| -> Result<(), String> {
+            if !doc.layers.contains(super::CUT_HATCH_LAYER) {
+                let mut layer = document::tables::Layer::new(super::CUT_HATCH_LAYER);
+                layer.handle = doc.allocate_handle();
+                layer.line_weight = LineWeight::from_value(13);
+                layer.color = Color::Index(8);
+                doc.layers.add(layer).map_err(|e| e.to_string())?;
+            }
+            Ok(())
+        };
         if matches!(self, Self::Standard | Self::LegacyStandard) {
             for (name, weight) in super::LAYERS {
                 ensure(doc, name, weight)?;
@@ -130,11 +144,26 @@ impl LayerMode {
             if self == Self::LegacyStandard {
                 ensure(doc, super::TERRAIN_LAYER, 13)?;
             }
+            if entities
+                .iter()
+                .any(|e| e.common().layer == super::CUT_HATCH_LAYER)
+            {
+                ensure_cut_hatch(doc)?;
+            }
         } else {
             for entity in entities {
+                let is_cut_hatch = matches!(entity, EntityType::Hatch(_))
+                    && entity.common().layer == super::CUT_HATCH_LAYER;
+                if is_cut_hatch && matches!(self, Self::Object | Self::LegacyObject) {
+                    ensure_cut_hatch(doc)?;
+                    continue;
+                }
                 let c = entity.common_mut();
                 let name = self.name(c, &c.layer, current);
                 ensure(doc, &name, 13)?;
+                if is_cut_hatch && self == Self::Current && c.color == Color::ByLayer {
+                    c.color = Color::Index(8);
+                }
                 if matches!(self, Self::Object | Self::LegacyObject) {
                     c.line_weight =
                         LineWeight::from_value(if c.layer == super::CUT_LAYER { 35 } else { 13 });

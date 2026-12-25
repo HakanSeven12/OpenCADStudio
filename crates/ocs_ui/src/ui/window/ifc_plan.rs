@@ -41,6 +41,7 @@ pub struct Options {
     pub y: String,
     pub rotation: String,
     pub show_layers: bool,
+    pub hatch_cut: bool,
 }
 impl Default for Options {
     fn default() -> Self {
@@ -53,6 +54,7 @@ impl Default for Options {
             y: "0".into(),
             rotation: "0".into(),
             show_layers: false,
+            hatch_cut: false,
         }
     }
 }
@@ -75,6 +77,7 @@ pub enum Setting {
     Rotation(String),
     Preset(u16),
     Details,
+    HatchCut(bool),
 }
 
 fn symbol(code: i16) -> &'static str {
@@ -116,6 +119,7 @@ impl IfcPlanDialog {
             Setting::Rotation(v) => self.options.rotation = v,
             Setting::Preset(v) => self.options.rotation = v.to_string(),
             Setting::Details => self.options.show_layers = !self.options.show_layers,
+            Setting::HatchCut(v) => self.options.hatch_cut = v,
         }
     }
     /// Both picked and typed positions are expressed in host drawing coordinates.
@@ -591,7 +595,7 @@ pub fn view(state: &IfcPlanDialog, sizing: crate::ui::modal::ModalSizing) -> Ele
     ]
     .spacing(4);
     if o.show_layers {
-        let names: Vec<&str> = match o.layers {
+        let mut names: Vec<&str> = match o.layers {
             LayerMode::Object | LayerMode::LegacyObject => state
                 .model
                 .iter()
@@ -602,6 +606,13 @@ pub fn view(state: &IfcPlanDialog, sizing: crate::ui::modal::ModalSizing) -> Ele
             LayerMode::Standard => crate::ifc_plan::LAYERS.map(|v| v.0).to_vec(),
             LayerMode::LegacyStandard => crate::ifc_plan::LEGACY_LAYERS.map(|v| v.0).to_vec(),
         };
+        if o.hatch_cut
+            && o.output != Output::Xref
+            && !matches!(o.layers, LayerMode::Current)
+            && !names.contains(&crate::ifc_plan::CUT_HATCH_LAYER)
+        {
+            names.push(crate::ifc_plan::CUT_HATCH_LAYER);
+        }
         let mut grid = column![].spacing(3);
         let columns = match names.iter().map(|name| name.len()).max().unwrap_or(0) {
             0..=17 => 3,
@@ -640,7 +651,19 @@ pub fn view(state: &IfcPlanDialog, sizing: crate::ui::modal::ModalSizing) -> Ele
         Output::Block => crate::tr!("ifc2plan", "block-info"),
         Output::Xref => crate::tr!("ifc2plan", "xref-info"),
     };
-    let modes = column![modes, text(info).size(11)].spacing(5);
+    let mut modes = column![modes, text(info).size(11)].spacing(5);
+    if o.output != Output::Xref {
+        modes = modes.push(
+            row![
+                iced::widget::checkbox(o.hatch_cut)
+                    .on_toggle_maybe(editable.then_some(|v| msg(IfcPlanMsg::Setting(Setting::HatchCut(v)))))
+                    .size(14),
+                text(crate::tr!("ifc2plan", "hatch-cut")).size(12),
+            ]
+            .spacing(6)
+            .align_y(iced::Center),
+        );
+    }
     let left = if let Some(v) = state.vertical {
         let opt = preview::orientation(state, v);
         let mut settings = column![].spacing(4);

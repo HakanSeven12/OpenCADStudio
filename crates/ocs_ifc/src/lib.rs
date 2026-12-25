@@ -1,4 +1,5 @@
 pub mod comparison;
+pub mod hatch;
 pub mod preview;
 pub mod semantics;
 #[cfg(test)]
@@ -16,6 +17,7 @@ pub use bim_drawing_ifc::IfcLoadCancellation;
 use std::collections::BTreeMap;
 
 pub const CUT_LAYER: &str = "IFC-CUT";
+pub const CUT_HATCH_LAYER: &str = "IFC-CUT-HATCH";
 pub const PROJECTION_LAYER: &str = "IFC-PROJECTION";
 pub const TERRAIN_LAYER: &str = "IFC-TERRAIN";
 pub const LAYERS: [(&str, i16); 2] = [(CUT_LAYER, 35), (PROJECTION_LAYER, 13)];

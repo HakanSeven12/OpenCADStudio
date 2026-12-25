@@ -323,6 +323,46 @@ mod tests {
         }
         assert!(ys.iter().any(|y| (y - 3100.).abs() < 0.01));
         assert!(ys.iter().any(|y| (y + 3100.).abs() < 0.01));
+        assert!(!doc.layers.contains(ifc_plan::CUT_HATCH_LAYER));
+    }
+
+    #[test]
+    fn ifc_cut_hatch_creates_solid_poche_beneath_cut_lines() {
+        let _lock = crate::headless_ui_lock();
+        let (mut app, _dir) = start();
+        let i = app.active_tab;
+        let state = app.dialogs.import_dialogs.ifc_plan.as_mut().unwrap();
+        state.options.output = Output::Lines;
+        state.options.layers = LayerMode::Standard;
+        state.options.hatch_cut = true;
+        run(&mut app);
+        let doc = &app.tabs[i].scene.session.document;
+        let hatch_layer = doc
+            .layers
+            .get(ifc_plan::CUT_HATCH_LAYER)
+            .expect("IFC-CUT-HATCH layer should be created");
+        assert_eq!(hatch_layer.color, document::types::Color::Index(8));
+        let entities: Vec<_> = doc.entities().collect();
+        let hatches: Vec<_> = entities
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, e)| match e {
+                EntityType::Hatch(h) => Some((idx, h)),
+                _ => None,
+            })
+            .collect();
+        let first_line_idx = entities
+            .iter()
+            .position(|e| matches!(e, EntityType::Line(_)))
+            .expect("expected projected IFC lines");
+        assert_eq!(hatches.len(), 2);
+        for (idx, hatch) in hatches {
+            assert!(idx < first_line_idx, "cut hatches must draw beneath lines");
+            assert!(hatch.is_solid);
+            assert_eq!(hatch.common.layer, ifc_plan::CUT_HATCH_LAYER);
+            assert!(!hatch.paths.is_empty());
+            assert!(ifc_plan::source::read(&hatch.common).is_some());
+        }
     }
 
     #[test]
@@ -521,7 +561,19 @@ impl OpenCADStudio {
                 }
             }
         }
-        let count = plan.entities.len();
+        let line_count = plan.entities.len();
+        let hatch_count = if options.hatch_cut {
+            let mut hatches = ifc_plan::hatch::cut_hatches(&plan.entities, 0.05 * scale);
+            let n = hatches.len();
+            if n > 0 {
+                // Draw solid poché beneath the cut outlines.
+                hatches.extend(plan.entities);
+                plan.entities = hatches;
+            }
+            n
+        } else {
+            0
+        };
         self.push_undo_snapshot(i, "IFC2PLAN");
         let scene = &mut self.tabs[i].scene;
         let empty = scene.session.document.entities().next().is_none();
@@ -558,8 +610,14 @@ impl OpenCADStudio {
         self.tabs[i].dirty = true;
         self.refresh_layer_panel();
         self.refresh_properties();
-        self.command_line
-            .push_output(&format!("IFC2PLAN: {count} lines."));
+        if hatch_count > 0 {
+            self.command_line.push_output(&format!(
+                "IFC2PLAN: {line_count} lines, {hatch_count} cut hatches."
+            ));
+        } else {
+            self.command_line
+                .push_output(&format!("IFC2PLAN: {line_count} lines."));
+        }
         Ok(())
     }
 }

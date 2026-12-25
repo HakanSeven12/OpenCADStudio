@@ -15,6 +15,9 @@ use iced::widget::{button, column, pick_list, row, text, text_input, Space};
 use iced::{Element, Fill, Length, Shrink};
 use ocs_geom::geom2d::cleanup::{AngleErrorKind, EndErrorKind};
 
+/// In place of the proposed tolerance until it is known.
+const WAITING: &str = "…";
+
 /// A tolerance as the dialog shows it: at most 6 decimals.
 fn shown(tolerance: f64) -> String {
     ((tolerance * 1e6).round() / 1e6).to_string()
@@ -57,8 +60,12 @@ pub struct SettingsDialog {
     pub rows: Vec<(EndErrorKind, String)>,
     /// The angle rows, in the order of the settings.
     pub angles: Vec<AngleRow>,
-    /// The tolerance proposed for the drawing.
-    pub proposed: f64,
+    /// The tolerance proposed for the drawing; `None` while a worker reads
+    /// a large drawing for it.
+    pub proposed: Option<f64>,
+    /// The types whose empty boxes take the proposed tolerance when it is
+    /// known. A type leaves the list when the user types in its box.
+    waiting: Vec<EndErrorKind>,
     /// The last imported file, for display.
     pub file: Option<String>,
     /// The settings that the dialog opened with. The rows of types that OCS
@@ -68,7 +75,7 @@ pub struct SettingsDialog {
 }
 
 impl SettingsDialog {
-    pub fn new(settings: &CleanupSettings, proposed: f64, file: Option<String>) -> Self {
+    pub fn new(settings: &CleanupSettings, proposed: Option<f64>, file: Option<String>) -> Self {
         let rows = KINDS
             .into_iter()
             .filter_map(|kind| Some((kind, shown(settings.tolerance(kind)?))))
@@ -89,8 +96,31 @@ impl SettingsDialog {
             rows,
             angles,
             proposed,
+            waiting: Vec::new(),
             file,
             opened: settings.clone(),
+        }
+    }
+
+    /// The dialog when no settings are saved: every length type has the
+    /// proposed tolerance, or an empty box until it is known.
+    pub fn with_proposed(proposed: Option<f64>, file: Option<String>) -> Self {
+        let settings = CleanupSettings::proposed(proposed.unwrap_or(MIN_TOLERANCE));
+        let mut dialog = Self::new(&settings, proposed, file);
+        if proposed.is_none() {
+            for (kind, value) in &mut dialog.rows {
+                value.clear();
+                dialog.waiting.push(*kind);
+            }
+        }
+        dialog
+    }
+
+    /// The proposed tolerance is known: put it in the boxes that wait.
+    pub fn set_proposed(&mut self, proposed: f64) {
+        self.proposed = Some(proposed);
+        for kind in std::mem::take(&mut self.waiting) {
+            self.set_text(kind, shown(proposed));
         }
     }
 
@@ -124,21 +154,25 @@ impl SettingsDialog {
     }
 
     pub fn set_text(&mut self, kind: EndErrorKind, value: String) {
+        self.waiting.retain(|waiting| *waiting != kind);
         if let Some(row) = self.rows.iter_mut().find(|(shown, _)| *shown == kind) {
             row.1 = value;
         }
     }
 
     pub fn use_proposed(&mut self, kind: EndErrorKind) {
-        self.set_text(kind, shown(self.proposed));
+        if let Some(proposed) = self.proposed {
+            self.set_text(kind, shown(proposed));
+        }
     }
 
     pub fn remove(&mut self, kind: EndErrorKind) {
         self.rows.retain(|(shown, _)| *shown != kind);
+        self.waiting.retain(|waiting| *waiting != kind);
     }
 
-    /// Add a type back, with the proposed tolerance, in the order of the
-    /// types.
+    /// Add a type back, with the proposed tolerance (or an empty box until
+    /// it is known), in the order of the types.
     pub fn add(&mut self, kind: EndErrorKind) {
         if self.rows.iter().any(|(shown, _)| *shown == kind) {
             return;
@@ -148,7 +182,11 @@ impl SettingsDialog {
             .iter()
             .position(|(shown, _)| *shown > kind)
             .unwrap_or(self.rows.len());
-        self.rows.insert(at, (kind, shown(self.proposed)));
+        let value = self.proposed.map(shown).unwrap_or_default();
+        self.rows.insert(at, (kind, value));
+        if self.proposed.is_none() {
+            self.waiting.push(kind);
+        }
     }
 
     /// Add an angle row of `kind` after the others, with no angle yet and
@@ -253,11 +291,16 @@ pub fn view_window(
     let mut types = column![header].spacing(6);
     for (kind, value) in &dialog.rows {
         let kind = *kind;
+        let hint = if dialog.waiting.contains(&kind) {
+            WAITING.to_string()
+        } else {
+            shown(MIN_TOLERANCE)
+        };
         types = types.push(
             row![
                 text(t!(kind_label(kind))).size(12).width(110),
                 crate::ui::style::panel_look::number_checked(
-                    text_input(&shown(MIN_TOLERANCE), value)
+                    text_input(&hint, value)
                         .on_input(move |value| msg(GeometryCleanupMsg::SettingsTolerance(
                             kind, value
                         )))
@@ -268,8 +311,12 @@ pub fn view_window(
                     crate::entities::entry::LENGTH,
                     text_input::default,
                 ),
-                button(text(shown(dialog.proposed)).size(12))
-                    .on_press(msg(GeometryCleanupMsg::SettingsUseProposed(kind)))
+                button(text(dialog.proposed.map_or(WAITING.to_string(), shown)).size(12))
+                    .on_press_maybe(
+                        dialog
+                            .proposed
+                            .map(|_| msg(GeometryCleanupMsg::SettingsUseProposed(kind)))
+                    )
                     .style(button::text)
                     .width(130),
                 remove_button(GeometryCleanupMsg::SettingsRemove(kind)),
@@ -383,7 +430,7 @@ mod typed_unit_tests {
             aunits: 2,
             ..saved
         });
-        let mut dialog = SettingsDialog::new(&CleanupSettings::default(), 0.001, None);
+        let mut dialog = SettingsDialog::new(&CleanupSettings::default(), Some(0.001), None);
         dialog.rows = vec![(EndErrorKind::Gap, "5mm".into())];
         dialog.add_angle(AngleErrorKind::Absolute);
         dialog.angles[0].angle = "50g".into();

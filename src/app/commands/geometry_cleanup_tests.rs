@@ -739,7 +739,7 @@ fn the_settings_dialog_opens_with_the_proposed_tolerances() {
     );
     let dialog = app.palettes.geometry_cleanup.dialog.as_ref().expect("the dialog");
     assert_eq!(dialog.rows.len(), 3);
-    assert!((dialog.proposed - 0.5198).abs() < 1e-9);
+    assert!((dialog.proposed.expect("proposed at once") - 0.5198).abs() < 1e-9);
     assert_eq!(
         dialog.parsed(),
         Some(CleanupSettings::proposed(0.5198)),
@@ -3047,7 +3047,7 @@ fn a_background_scan_with_no_saved_settings_proposes_the_tolerances_itself() {
             assert_eq!(
                 drawing.len(),
                 objects.len(),
-                "the curves of the whole drawing"
+                "the objects of the whole drawing"
             );
         }
         other => panic!("expected tolerances to propose, found {other:?}"),
@@ -3065,7 +3065,7 @@ fn a_scan_that_proposes_its_tolerances_reads_only_the_selected_objects() {
     in_background(&mut app);
     open_and_scan(&mut app, &objects[..2]);
     let job = app.palettes.geometry_cleanup.job.as_ref().expect("a scan job");
-    let read: Vec<Handle> = job.input.curves.iter().map(|(h, _)| *h).collect();
+    let read: Vec<Handle> = job.input.objects.curves().iter().map(|(h, _)| *h).collect();
     assert_eq!(read, objects[..2]);
 }
 

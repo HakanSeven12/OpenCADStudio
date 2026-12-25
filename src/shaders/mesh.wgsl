@@ -193,6 +193,13 @@ fn safe_normalize(v: vec3<f32>, fallback: vec3<f32>) -> vec3<f32> {
     return select(fallback, v * inverseSqrt(len_sq), len_sq > 1e-12);
 }
 
+fn beneath_if_backdrop(clip: vec4<f32>, instance: MeshInstance) -> vec4<f32> {
+    if (backdrop(instance.translation_low.w)) {
+        return beneath_the_drawing(clip);
+    }
+    return clip;
+}
+
 @vertex
 fn vs_main(
     v: VertexIn,
@@ -201,7 +208,7 @@ fn vs_main(
     var out: VertexOut;
     let instance = mesh_instance(i);
     let rel = relative_position(v.position, v.position_low, instance);
-    out.clip_pos  = u.view_rot * vec4<f32>(rel, 1.0);
+    out.clip_pos  = beneath_if_backdrop(u.view_rot * vec4<f32>(rel, 1.0), instance);
     out.normal    = safe_normalize(
         vec3<f32>(
             dot(instance.normal_row_0.xyz, v.normal),
@@ -229,7 +236,7 @@ fn vs_main_plain(
     var out: VertexOut;
     let instance = mesh_instance(i);
     let rel = relative_position(v.position, v.position_low, instance);
-    out.clip_pos  = u.view_rot * vec4<f32>(rel, 1.0);
+    out.clip_pos  = beneath_if_backdrop(u.view_rot * vec4<f32>(rel, 1.0), instance);
     out.normal    = safe_normalize(
         vec3<f32>(
             dot(instance.normal_row_0.xyz, v.normal),
@@ -257,7 +264,7 @@ fn vs_edge(
     var out: EdgeVertexOut;
     let instance = mesh_instance(i);
     let rel = relative_position(v.position, v.position_low, instance);
-    out.clip_pos = u.view_rot * vec4<f32>(rel, 1.0);
+    out.clip_pos = beneath_if_backdrop(u.view_rot * vec4<f32>(rel, 1.0), instance);
     out.color = v.color;
     return out;
 }
@@ -279,7 +286,7 @@ fn vs_edge_occluded(
     var out: OccludedEdgeOut;
     let instance = mesh_instance(i);
     let rel = relative_position(v.position, v.position_low, instance);
-    out.clip_pos = u.view_rot * vec4<f32>(rel, 1.0);
+    out.clip_pos = beneath_if_backdrop(u.view_rot * vec4<f32>(rel, 1.0), instance);
     out.color = v.color;
     out.here = out.clip_pos;
     out.start = out.clip_pos;

@@ -18,6 +18,7 @@ mod arch_bodies;
 pub mod assoc_array;
 pub mod assoc_array_grips;
 pub mod auto_constrain;
+mod backdrop;
 pub mod block_action_bars;
 pub mod block_actions;
 pub mod block_alignment;
@@ -3700,6 +3701,7 @@ fn transform_block_mesh_lod_set(
         lods: Default::default(),
         triangle_bvhs: Default::default(),
         effective_layer: set.effective_layer.clone(),
+        backdrop: set.backdrop,
         material: set.material.clone(),
         face_materials: set.face_materials.clone(),
         visual_style: set.visual_style.clone(),
@@ -10006,6 +10008,7 @@ impl Scene {
                     placed.opacity *= 0.3;
                 }
                 placed.draw_depth = context.draw_depth(handle, depth_map.as_ref());
+                placed.backdrop = backdrop::is_backdrop_in(entity, &context.insert_path);
                 models.push(collect(placed, context, entity));
             },
         );
@@ -10587,6 +10590,7 @@ impl Scene {
                     set.clone()
                 };
                 if let Some(entity) = self.session.document.get_entity(handle) {
+                    set.backdrop = backdrop::is_backdrop(entity);
                     let style = crate::scene::view::render::render_style_for_viewport(
                         &self.session.document,
                         entity,
@@ -11836,6 +11840,7 @@ impl Scene {
                     }
                 }
                 transformed.instance_handle = Some(context.root_handle);
+                transformed.backdrop = backdrop::is_backdrop_in(entity, &context.insert_path);
                 transformed.effective_layer = Some(std::sync::Arc::from(
                     context.effective_layer(&entity.common().layer),
                 ));

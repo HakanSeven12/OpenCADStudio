@@ -393,7 +393,7 @@ fn nurbs_within(curve: &NurbsCurve, tolerance: f64) -> Vec<[f64; 2]> {
 }
 
 /// The curve's own parameter breaks, in `0..=1`, ends included.
-fn span_boundaries(curve: &NurbsCurve) -> Vec<f64> {
+pub(super) fn span_boundaries(curve: &NurbsCurve) -> Vec<f64> {
     let (start, end) = curve.domain();
     let width = end - start;
     let mut values: Vec<f64> = vec![0.0];
@@ -878,6 +878,82 @@ mod tests {
         ] {
             assert!(points.iter().all(|point| point[0] <= 20.0 + 1e-9));
             assert_eq!(points.last(), Some(&[20.0, 20.0001]));
+        }
+    }
+
+    #[test]
+    fn the_closing_span_of_a_ring_draws_no_spike() {
+        // Half a ring out of the drawing of #3221, moved to the origin. Its
+        // closing span runs 18 one way and 61 the other, not quite along one
+        // line.
+        let curve = Curve::Nurbs(
+            NurbsCurve::new(
+                3,
+                vec![
+                    [10.5, 0.0],
+                    [10.5, -2.8995],
+                    [8.1496, -5.25],
+                    [5.2501, -5.25],
+                    [2.3506, -5.2501],
+                    [0.0001, -2.8996],
+                    [0.0, -0.0001],
+                    [-0.003, 86.9849],
+                    [0.0, -173.964],
+                    [0.0, 0.0],
+                ],
+                vec![
+                    0.0, 0.0, 0.0, 0.0, 0.2, 0.2, 0.2, 0.6, 0.6, 0.6, 0.6001, 0.6001, 0.6001,
+                    0.6001,
+                ],
+                None,
+            )
+            .expect("a valid ring"),
+        );
+        for points in [
+            curve.tessellate_angle(crate::tessellation::DEFAULT_ANGLE),
+            curve.tessellate_within(0.001),
+        ] {
+            assert!(points.iter().all(|point| point[1].abs() < 5.3));
+            assert_eq!(points.last(), Some(&[0.0, 0.0]));
+        }
+    }
+
+    #[test]
+    fn a_narrow_hairpin_is_not_taken_for_a_spike() {
+        // 300 deep and joined to a part 5000 wide in the parameter: its legs
+        // ten apart, half a unit apart, and meeting where they start.
+        for (gap, bow) in [(10.0, 0.0), (0.5, 0.0), (0.0, 40.0)] {
+            let curve = NurbsCurve::new(
+                3,
+                vec![
+                    [0.0, 0.0],
+                    [1_000.0, 800.0],
+                    [4_000.0, 800.0],
+                    [5_000.0, 0.0],
+                    [5_000.0 - bow, -400.0],
+                    [5_000.0 + gap + bow, -400.0],
+                    [5_000.0 + gap, 0.0],
+                ],
+                vec![
+                    0.0, 0.0, 0.0, 0.0, 5_000.0, 5_000.0, 5_000.0, 5_001.0, 5_001.0, 5_001.0,
+                    5_001.0,
+                ],
+                None,
+            )
+            .expect("a valid joined spline");
+            let deviation = crate::tessellation::spline_deviation(curve.control_points());
+            let whole = Curve::Nurbs(curve.clone());
+
+            let drawn = whole.tessellate_angle(crate::tessellation::DEFAULT_ANGLE);
+            let away = farthest_from_chords(&curve, &drawn);
+            assert!(
+                away < 2.0 * deviation,
+                "{gap}: {away} off the curve by angle"
+            );
+
+            let drawn = whole.tessellate_within(0.5);
+            let away = farthest_from_chords(&curve, &drawn);
+            assert!(away < 1.0, "{gap}: {away} off the curve by tolerance");
         }
     }
 }

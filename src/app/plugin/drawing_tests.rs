@@ -337,6 +337,39 @@ fn records_are_kept_in_the_drawing() {
     assert!(read(&mut drawing, all).records.is_empty(), "one step for the whole request");
 }
 
+/// What a plugin needs when an object is pasted from another drawing: the
+/// records it left there, read without going there.
+#[test]
+fn records_of_another_open_drawing_are_read_from_this_one() {
+    let mut drawing = Drawing::new();
+    let mark = |text: &str| json!([{"code": 1, "type": "text", "value": text}]);
+    let line = json!({"kind": "polyline", "vertices": [[0, 0], [5, 5]]});
+    let object = drawing.create(json!({"shape": line, "records": [{"name": "mark", "entries": mark("on the line")}]}));
+    let own = |text: &str| json!({"record": {"path": ["MY_APP"], "name": "road", "entries": mark(text)}});
+    drawing.write(&[own("the road there")]).remove(0).unwrap();
+    let there = drawing.app.tabs[drawing.app.active_tab].id;
+
+    let _ = drawing.app.update(crate::app::Message::Tab(crate::ui::messages::TabMsg::New));
+    drawing.grant = None;
+    let here = drawing.app.active_tab;
+    assert_ne!(drawing.app.tabs[here].id, there);
+    drawing.write(&[own("the road here")]).remove(0).unwrap();
+    let page = |answer: Result<Value, String>| -> RecordPage { serde_json::from_value(answer.expect("a page")).unwrap() };
+    for (query, wanted) in [
+        (json!({"path": ["MY_APP"]}), "the road here"),
+        (json!({"tab_id": drawing.app.tabs[here].id, "path": ["MY_APP"]}), "the road here"),
+        (json!({"tab_id": there, "path": ["MY_APP"]}), "the road there"),
+    ] {
+        assert_eq!(json!(page(drawing.ask(OP_DRAWING_RECORDS, query)).records[0].entries), mark(wanted));
+    }
+    let of = page(drawing.ask(OP_DRAWING_RECORDS, json!({"tab_id": there, "owner": object})));
+    assert_eq!(json!(of.records[0].entries), mark("on the line"));
+
+    assert_eq!(drawing.app.active_tab, here, "nobody went there");
+    let closed = drawing.ask(OP_DRAWING_RECORDS, json!({"tab_id": u64::MAX, "path": []}));
+    assert_eq!(closed, Err("UnknownDrawing".to_owned()));
+}
+
 /// An object's own records (#5783): written with a new object and a changed
 /// one, on their own by its handle, undone with the rest, and kept by a file.
 #[test]

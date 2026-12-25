@@ -1232,6 +1232,39 @@ fn overview_review_refuses_a_changed_source_without_saving_a_choice() {
     assert_eq!(doc, before);
 }
 
+/// Viewports name the layers they freeze by handle.
+#[test]
+fn an_ifc_reload_keeps_the_handles_of_its_layers() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("building.ifc");
+    std::fs::write(&path, ifc_plan::TWO_WALLS_FIXTURE).unwrap();
+    let (mut doc, block, _) = attached(&path, true);
+    let handles = |doc: &Document| -> std::collections::BTreeMap<String, Handle> {
+        doc.layers
+            .iter()
+            .filter(|layer| layer.name.starts_with("IFC|"))
+            .map(|layer| (layer.name.clone(), layer.handle))
+            .collect()
+    };
+    let before = handles(&doc);
+    assert!(!before.is_empty());
+    let text = std::str::from_utf8(ifc_plan::TWO_WALLS_FIXTURE)
+        .unwrap()
+        .replace("(6.,0.,0.)", "(7.,0.,0.)");
+    std::fs::write(&path, text).unwrap();
+    let (infos, _) = reload(&mut doc, &path, block);
+    assert_eq!(
+        infos[0].status,
+        XrefStatus::Loaded,
+        "{:?}",
+        infos[0].diagnostics
+    );
+    let after = handles(&doc);
+    for (name, handle) in before {
+        assert_eq!(after.get(&name), Some(&handle), "{name}");
+    }
+}
+
 #[test]
 fn current_reload_follows_end_and_midpoint_of_a_translated_or_extended_wall() {
     for (needle, replacement, x_shift, new_y) in [

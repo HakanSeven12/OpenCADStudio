@@ -6793,6 +6793,131 @@ mod tests {
         )));
     }
 
+    /// A drawing with PLAN attached, and a viewport that freezes the layer
+    /// `PLAN|E-LITE` and gives it a colour and the linetype `PLAN|DASHED`.
+    fn viewport_on_xref_layer(
+        tag: &str,
+    ) -> (
+        std::path::PathBuf,
+        document::Document,
+        u64,
+        document::Handle,
+    ) {
+        use document::objects::{KnownXRecordKind as Kind, XRecordValue as Value};
+        let dir = xref_tmpdir(tag);
+        let mut source = document::Document::new();
+        let mut dashed = document::tables::LineType::new("DASHED");
+        dashed.handle = source.allocate_handle();
+        source.line_types.add(dashed).unwrap();
+        for name in ["A-WALL", "E-LITE"] {
+            let mut layer = document::tables::Layer::new(name);
+            layer.handle = source.allocate_handle();
+            source.layers.add(layer).unwrap();
+            let mut line = document::entities::Line::new();
+            line.common.layer = name.into();
+            source.add_entity(document::EntityType::Line(line)).unwrap();
+        }
+        let path = dir.join("plan.dwg");
+        std::fs::write(&path, document::DwgWriter::write_to_vec(&source).unwrap()).unwrap();
+        let (mut doc, key) = xref_doc_with("PLAN", &path.to_string_lossy());
+        reload_plan(&mut doc, key, &dir);
+        let layer = doc.layers.get("PLAN|E-LITE").unwrap().handle;
+        let linetype = doc.line_types.get("PLAN|DASHED").unwrap().handle;
+        let mut viewport = document::entities::Viewport::new();
+        viewport.frozen_layers.push(layer);
+        let viewport = doc
+            .add_entity(document::EntityType::Viewport(Box::new(viewport)))
+            .unwrap();
+        for (kind, value) in [
+            (Kind::LayerViewportColorOverride, Value::Int32(8)),
+            (Kind::LayerViewportLinetypeOverride, Value::Handle(linetype)),
+        ] {
+            assert!(doc.set_layer_viewport_override(layer, kind, viewport, value));
+        }
+        (dir, doc, key, viewport)
+    }
+
+    fn reload_plan(doc: &mut document::Document, key: u64, dir: &std::path::Path) {
+        let keys = [document::types::Handle::new(key)].into_iter().collect();
+        let infos = resolve_xrefs_for_keys(doc, dir, &keys);
+        assert_eq!(infos[0].status, XrefStatus::Loaded);
+    }
+
+    /// `viewport` freezes the layer `name` and no other, and still has its
+    /// colour on it.
+    fn assert_viewport_layer(doc: &document::Document, viewport: document::Handle, name: &str) {
+        use document::objects::{KnownXRecordKind as Kind, XRecordValue as Value};
+        let layer = doc.layers.get(name).unwrap().handle;
+        let Some(document::EntityType::Viewport(entity)) = doc.get_entity(viewport) else {
+            panic!("the viewport is gone");
+        };
+        assert_eq!(entity.frozen_layers, [layer]);
+        assert_eq!(
+            doc.layer_viewport_overrides(layer, Kind::LayerViewportColorOverride),
+            [(viewport, Value::Int32(8))]
+        );
+    }
+
+    fn assert_viewport_linetype(doc: &document::Document, viewport: document::Handle) {
+        use document::objects::{KnownXRecordKind as Kind, XRecordValue as Value};
+        let layer = doc.layers.get("PLAN|E-LITE").unwrap().handle;
+        let linetype = doc.line_types.get("PLAN|DASHED").unwrap().handle;
+        assert_eq!(
+            doc.layer_viewport_overrides(layer, Kind::LayerViewportLinetypeOverride),
+            [(viewport, Value::Handle(linetype))]
+        );
+    }
+
+    #[test]
+    fn a_reload_keeps_viewport_freezes_and_overrides_on_xref_layers() {
+        for visretain in [true, false] {
+            let (dir, mut doc, key, viewport) = viewport_on_xref_layer("vp_reload");
+            doc.header.retain_xref_visibility = visretain;
+            reload_plan(&mut doc, key, &dir);
+            assert_viewport_layer(&doc, viewport, "PLAN|E-LITE");
+            assert_viewport_linetype(&doc, viewport);
+            let handles: HashSet<_> = doc.layers.iter().map(|layer| layer.handle).collect();
+            assert_eq!(
+                handles.len(),
+                doc.layers.iter().count(),
+                "each layer has a handle of its own"
+            );
+            std::fs::remove_dir_all(&dir).ok();
+        }
+    }
+
+    #[test]
+    fn a_reload_gives_a_handle_to_an_xref_layer_that_had_none() {
+        let (dir, mut doc, key, _) = viewport_on_xref_layer("vp_null");
+        doc.layers.get_mut("PLAN|A-WALL").unwrap().handle = document::Handle::NULL;
+        reload_plan(&mut doc, key, &dir);
+        assert!(!doc.layers.get("PLAN|A-WALL").unwrap().handle.is_null());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_saved_drawing_opens_with_its_viewport_freezes_on_xref_layers() {
+        let (dir, mut doc, _, viewport) = viewport_on_xref_layer("vp_open");
+        super::strip_resolved_xref_content(&mut doc);
+        let bytes = document::DwgWriter::write_to_vec(&doc).unwrap();
+        let mut opened = document::DwgReader::from_stream(std::io::Cursor::new(bytes))
+            .read()
+            .unwrap();
+        let infos = super::resolve_xrefs(&mut opened, &dir);
+        assert_eq!(infos[0].status, XrefStatus::Loaded);
+        assert_viewport_layer(&opened, viewport, "PLAN|E-LITE");
+        assert_viewport_linetype(&opened, viewport);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_bind_keeps_viewport_freezes_and_overrides_on_the_bound_layers() {
+        let (dir, mut doc, key, viewport) = viewport_on_xref_layer("vp_bind");
+        super::bind_reference(&mut doc, key, &dir, &dir).expect("bind");
+        assert_viewport_layer(&doc, viewport, "PLAN$0$E-LITE");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
     #[test]
     fn visretain_snapshot_restore_roundtrip() {
         // VISRETAIN=1 reload path: host-side overrides on `name|*` layers

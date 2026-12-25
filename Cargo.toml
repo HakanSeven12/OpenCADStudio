@@ -932,3 +932,8 @@ rfd = "0.18"
 [target.'cfg(target_os = "android")'.dependencies]
 rfd_android = { path = "crates/rfd_android" }
 
+
+# Every face of a site's gradings (hakanaktt/acadrust
+# codex/civil-site-grading-faces); drop once the document pin includes it.
+[patch."https://github.com/hakanaktt/acadrust.git"]
+acadrust = { git = "https://github.com/ramox81/cadcodec.git", rev = "6abaf528e7e5b93d5aa325c214fddf3722eb83e7" }

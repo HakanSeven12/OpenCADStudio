@@ -898,7 +898,7 @@ pub fn surface_definitions_with(tie: &Tie, faces: Vec<Vec<Vec<Vector3>>>) -> Vec
 }
 
 /// Whether `p` is inside `ring` (crossings counted; on its outline counts).
-fn inside_ring(ring: &[Vector3], p: Vector3) -> bool {
+pub(super) fn inside_ring(ring: &[Vector3], p: Vector3) -> bool {
     let mut inside = false;
     for (i, a) in ring.iter().enumerate() {
         let b = ring[(i + 1) % ring.len()];

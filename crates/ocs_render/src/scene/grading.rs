@@ -1632,6 +1632,21 @@ fn record_rings(document: &Document, group: Handle) -> Vec<Vec<([f64; 3], f64)>>
         .collect()
 }
 
+/// The straight segments of the site that holds `group`'s record gradings
+/// (none when it holds none).
+/// ponytail: arcs are taken as their chords.
+fn site_lines(document: &Document, group: Handle) -> Vec<Vec<Vector3>> {
+    let Some(document::objects::ObjectType::Civil(a)) = document.objects.get(&group) else { return Vec::new() };
+    let Some(c3d::GradingGroupRecord::Group(g)) = a.grading_group() else { return Vec::new() };
+    let site = document.objects.iter().filter(|(_, o)| matches!(o, document::objects::ObjectType::Civil(a) if a.dxf_name == "AECC_FEATURE_STYLE")).find(|(h, _)| {
+        c3d::site_gradings(document, **h).iter().any(|s| g.references.contains(&s.grading.value()))
+    });
+    let Some((_, document::objects::ObjectType::Civil(o))) = site else { return Vec::new() };
+    let Some(topology) = o.topology() else { return Vec::new() };
+    let point = |v: &c3d::TopologyVertex| Vector3::new(v.point.x, v.point.y, v.z);
+    topology.edges.iter().flat_map(|e| e.windows(2).map(|w| vec![point(&w[0]), point(&w[1])]).collect::<Vec<_>>()).collect()
+}
+
 /// The gradings and infills of `group`.
 pub fn members_of(document: &Document, group: Handle) -> Vec<Handle> {
     document
@@ -2288,11 +2303,14 @@ fn definitions_with(document: &Document, group: Handle, records: &[Link], faces:
         texts: vec![name.into()],
         sources: Vec::new(),
     };
+    let site = site_lines(document, group);
     for ring in infills {
-        out.push(definition(
-            c3d::TinOperation::Breaklines(c3d::TinBreaklineType::Standard, lines(vec![ring.clone()])),
-            "Infill",
-        ));
+        // The site's lines inside the area go in with its outline (measured:
+        // a feature line lying inside a pad's top is a breakline of the
+        // infill there and its inner end a point of it, i1).
+        let mut breaklines = vec![ring.clone()];
+        breaklines.extend(site.iter().filter(|s| tie::inside_ring(&ring, (s[0] + s[1]) * 0.5)).cloned());
+        out.push(definition(c3d::TinOperation::Breaklines(c3d::TinBreaklineType::Standard, lines(breaklines)), "Infill"));
         let boundary_type = if out.iter().any(|d| matches!(d.operation, c3d::TinOperation::Boundary { .. })) {
             c3d::TinBoundaryType::Show
         } else {

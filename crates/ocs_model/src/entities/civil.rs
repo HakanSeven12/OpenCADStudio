@@ -845,7 +845,7 @@ fn corridor(data: &ToolsetEntity, document: &document::Document, out: &mut Decod
     });
     // Body handles: a null, the corridor style, the code set style, then
     // one feature line style per code, in code order.
-    let handles = data.decode().handles;
+    let handles = body_handles(data);
     corridor_links(data, &handles, document, out);
     let styles: Vec<&ToolsetObject> = handles
         .iter()
@@ -871,10 +871,16 @@ fn corridor(data: &ToolsetEntity, document: &document::Document, out: &mut Decod
     }
 }
 
+/// The references in an object's body. A corridor holds millions of texts,
+/// which `decode` reads too.
+fn body_handles(data: &ToolsetEntity) -> Vec<u64> {
+    data.typed_handles().into_iter().map(|(handle, _)| handle).collect()
+}
+
 /// A corridor rebuilt in this session: its links, then its feature lines
 /// in the style the corridor gives their code, else the code set does.
 fn rebuilt_corridor(data: &ToolsetEntity, drawn: &super::corridor::Drawn, document: &document::Document, out: &mut Decoded) {
-    let handles = data.decode().handles;
+    let handles = body_handles(data);
     draw_links(&drawn.links, &handles, document, out);
     let own: Vec<u64> = handles
         .iter()
@@ -904,7 +910,7 @@ fn corridor_links(data: &ToolsetEntity, handles: &[u64], document: &document::Do
     // ponytail: cached on the corridor record alone; an alignment edited
     // without the corridor rebuilt keeps the links where they were.
     let links: Vec<(Vec<String>, Vec<[f64; 3]>)> = cached(data, 1, |data| {
-        let baselines = data.corridor_definition()?.baselines;
+        let baselines = corridor_read(data).0?.baselines.clone();
         let runs: Vec<Option<(f64, Vec<Vector2>, Vec<Vec<Vector2>>)>> = baselines
             .iter()
             .map(|b| {

@@ -4226,6 +4226,7 @@ layers =
     .layoff-select-object-on-layer-undo-mode = LAYOFF  Vyberte objekt v hladině, která se má vypnout, nebo [Undo/Mode]:
     .layoff-choose-when-instant = LAYOFF  Zvolte, kdy se hladiny vypnou [Instant/Batch] <Instant>:
     .layoff-choose-when-batch = LAYOFF  Zvolte, kdy se hladiny vypnou [Instant/Batch] <Batch>:
+    .layoff-already-off = Hladina tohoto objektu je již vypnutá.
     .layoff-select-objects-mode = Vyberte objekty nebo [Mode]:
     .layoff-instant = Okamžitě
     .layoff-batch = Hromadně

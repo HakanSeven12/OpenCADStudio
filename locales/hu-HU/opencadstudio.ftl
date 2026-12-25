@@ -4221,6 +4221,7 @@ layers =
     .layoff-select-object-on-layer-undo-mode = LAYOFF  Jelöljön ki egy objektumot a kikapcsolandó fólián vagy [Undo/Mode]:
     .layoff-choose-when-instant = LAYOFF  Válassza ki, mikor kapcsoljanak ki a fóliák [Instant/Batch] <Instant>:
     .layoff-choose-when-batch = LAYOFF  Válassza ki, mikor kapcsoljanak ki a fóliák [Instant/Batch] <Batch>:
+    .layoff-already-off = Az objektum fóliája már ki van kapcsolva.
     .layoff-select-objects-mode = Jelöljön ki objektumokat vagy [Mode]:
     .layoff-instant = Azonnali
     .layoff-batch = Kötegelt

@@ -4220,6 +4220,7 @@ layers =
     .layoff-select-object-on-layer-undo-mode = LAYOFF  Wskaż obiekt na warstwie do wyłączenia lub [Undo/Mode]:
     .layoff-choose-when-instant = LAYOFF  Wybierz, kiedy warstwy mają być wyłączane [Instant/Batch] <Instant>:
     .layoff-choose-when-batch = LAYOFF  Wybierz, kiedy warstwy mają być wyłączane [Instant/Batch] <Batch>:
+    .layoff-already-off = Warstwa tego obiektu jest już wyłączona.
     .layoff-select-objects-mode = Wybierz obiekty lub [Mode]:
     .layoff-instant = Natychmiastowy
     .layoff-batch = Zbiorczy

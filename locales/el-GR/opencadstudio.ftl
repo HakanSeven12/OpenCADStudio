@@ -4221,6 +4221,7 @@ layers =
     .layoff-select-object-on-layer-undo-mode = LAYOFF  Επιλέξτε ένα αντικείμενο στο επίπεδο που θα απενεργοποιηθεί ή [Undo/Mode]:
     .layoff-choose-when-instant = LAYOFF  Επιλέξτε πότε θα απενεργοποιούνται τα επίπεδα [Instant/Batch] <Instant>:
     .layoff-choose-when-batch = LAYOFF  Επιλέξτε πότε θα απενεργοποιούνται τα επίπεδα [Instant/Batch] <Batch>:
+    .layoff-already-off = Το επίπεδο αυτού του αντικειμένου είναι ήδη απενεργοποιημένο.
     .layoff-select-objects-mode = Επιλέξτε αντικείμενα ή [Mode]:
     .layoff-instant = Άμεσα
     .layoff-batch = Μαζικά

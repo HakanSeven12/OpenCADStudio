@@ -20,6 +20,9 @@ pub fn tool() -> ToolDef {
 #[derive(Default)]
 pub struct LayoffInstantCommand {
     picked: Option<(Handle, String)>,
+    /// The picked object is a block reference, whose parts can show on
+    /// layers of their own.
+    picked_reference: bool,
     changes: usize,
 }
 
@@ -43,7 +46,12 @@ impl CadCommand for LayoffInstantCommand {
 
     fn on_entity_pick(&mut self, handle: Handle, _point: DVec3) -> CmdResult {
         let Some((picked_handle, layer)) = self.picked.take() else {
-            return CmdResult::NeedPoint;
+            if handle.is_null() {
+                return CmdResult::NeedPoint;
+            }
+            return CmdResult::ReportMessage(
+                crate::t!("The layer of that object is already off.").into_owned(),
+            );
         };
         if picked_handle != handle || handle.is_null() {
             return CmdResult::NeedPoint;
@@ -111,8 +119,17 @@ impl PickInjection for LayoffInstantCommand {
     }
 
     fn inject_picked_entity(&mut self, entity: document::EntityType) {
+        self.picked_reference = matches!(entity, document::EntityType::Insert(_));
         let common = entity.common();
         self.picked = Some((common.handle, common.layer.clone()));
+    }
+
+    fn inject_picked_layer(&mut self, drawn_on: &str) {
+        // The layer that shows the clicked part: turning the reference's own
+        // layer off leaves the members on other layers visible.
+        if let Some((_, layer)) = self.picked.as_mut().filter(|_| self.picked_reference) {
+            *layer = drawn_on.to_string();
+        }
     }
 
     fn inject_picked_from(&mut self, document: &document::Document) {

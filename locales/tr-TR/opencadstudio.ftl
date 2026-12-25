@@ -4199,6 +4199,7 @@ layers =
     .layoff-select-object-on-layer-undo-mode = LAYOFF  Kapatılacak katmandaki bir nesneyi seçin veya [Undo/Mode]:
     .layoff-choose-when-instant = LAYOFF  Katmanların ne zaman kapatılacağını seçin [Instant/Batch] <Instant>:
     .layoff-choose-when-batch = LAYOFF  Katmanların ne zaman kapatılacağını seçin [Instant/Batch] <Batch>:
+    .layoff-already-off = Bu nesnenin katmanı zaten kapalı.
     .layoff-select-objects-mode = Nesneleri seçin veya [Mode]:
     .layoff-instant = Anında
     .layoff-batch = Toplu

@@ -4763,6 +4763,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "LAYOFF  Select an object on the layer to be turned off or [Undo/Mode]:" => Some(("layers", "layoff-select-object-on-layer-undo-mode")),
         "LAYOFF  Choose when layers turn off [Instant/Batch] <Instant>:" => Some(("layers", "layoff-choose-when-instant")),
         "LAYOFF  Choose when layers turn off [Instant/Batch] <Batch>:" => Some(("layers", "layoff-choose-when-batch")),
+        "The layer of that object is already off." => Some(("layers", "layoff-already-off")),
         "Select objects or [Mode]:" => Some(("layers", "layoff-select-objects-mode")),
         "Instant" => Some(("layers", "layoff-instant")),
         "Batch" => Some(("layers", "layoff-batch")),

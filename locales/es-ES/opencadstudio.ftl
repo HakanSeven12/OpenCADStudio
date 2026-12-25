@@ -4221,6 +4221,7 @@ layers =
     .layoff-select-object-on-layer-undo-mode = LAYOFF  Seleccione un objeto de la capa que desea desactivar o [Undo/Mode]:
     .layoff-choose-when-instant = LAYOFF  Elija cuándo se desactivan las capas [Instant/Batch] <Instant>:
     .layoff-choose-when-batch = LAYOFF  Elija cuándo se desactivan las capas [Instant/Batch] <Batch>:
+    .layoff-already-off = La capa de ese objeto ya está desactivada.
     .layoff-select-objects-mode = Seleccione objetos o [Mode]:
     .layoff-instant = Instantáneo
     .layoff-batch = Por lotes

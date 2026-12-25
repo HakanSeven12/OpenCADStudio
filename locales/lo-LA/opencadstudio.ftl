@@ -4222,6 +4222,7 @@ layers =
     .layoff-select-object-on-layer-undo-mode = LAYOFF  ເລືອກວັດຖຸຢູ່ໃນເລເຍີທີ່ຈະປິດ ຫຼື [Undo/Mode]:
     .layoff-choose-when-instant = LAYOFF  ເລືອກວ່າຈະປິດເລເຍີເມື່ອໃດ [Instant/Batch] <Instant>:
     .layoff-choose-when-batch = LAYOFF  ເລືອກວ່າຈະປິດເລເຍີເມື່ອໃດ [Instant/Batch] <Batch>:
+    .layoff-already-off = ເລເຍີຂອງວັດຖຸນັ້ນປິດຢູ່ແລ້ວ.
     .layoff-select-objects-mode = ເລືອກວັດຖຸ ຫຼື [Mode]:
     .layoff-instant = ທັນທີ
     .layoff-batch = ເປັນຊຸດ

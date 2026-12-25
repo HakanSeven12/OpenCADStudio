@@ -4226,6 +4226,7 @@ layers =
     .layoff-select-object-on-layer-undo-mode = LAYOFF  Öçiriladigan qatlamdagi obyektni tanlang yoki [Undo/Mode]:
     .layoff-choose-when-instant = LAYOFF  Qatlamlar qachon öçirilishini tanlang [Instant/Batch] <Instant>:
     .layoff-choose-when-batch = LAYOFF  Qatlamlar qachon öçirilishini tanlang [Instant/Batch] <Batch>:
+    .layoff-already-off = Bu obyektning qatlami allaqachon öçirilgan.
     .layoff-select-objects-mode = Obyektlarni tanlang yoki [Mode]:
     .layoff-instant = Darhol
     .layoff-batch = Guruhli

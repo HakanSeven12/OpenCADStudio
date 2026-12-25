@@ -4221,6 +4221,7 @@ layers =
     .layoff-select-object-on-layer-undo-mode = LAYOFF  Selecteer een object op de laag die uit moet of [Undo/Mode]:
     .layoff-choose-when-instant = LAYOFF  Kies wanneer lagen worden uitgeschakeld [Instant/Batch] <Instant>:
     .layoff-choose-when-batch = LAYOFF  Kies wanneer lagen worden uitgeschakeld [Instant/Batch] <Batch>:
+    .layoff-already-off = De laag van dat object is al uitgeschakeld.
     .layoff-select-objects-mode = Selecteer objecten of [Mode]:
     .layoff-instant = Direct
     .layoff-batch = Batch

@@ -4220,6 +4220,7 @@ layers =
     .layoff-select-object-on-layer-undo-mode = LAYOFF  끌 도면층의 객체 선택 또는 [Undo/Mode]:
     .layoff-choose-when-instant = LAYOFF  도면층을 끌 시점 선택 [Instant/Batch] <Instant>:
     .layoff-choose-when-batch = LAYOFF  도면층을 끌 시점 선택 [Instant/Batch] <Batch>:
+    .layoff-already-off = 해당 객체의 도면층은 이미 꺼져 있습니다.
     .layoff-select-objects-mode = 객체 선택 또는 [Mode]:
     .layoff-instant = 즉시
     .layoff-batch = 일괄

@@ -4197,6 +4197,7 @@ layers =
     .layoff-select-object-on-layer-undo-mode = LAYOFF  选择要关闭的图层上的对象或 [Undo/Mode]:
     .layoff-choose-when-instant = LAYOFF  选择何时关闭图层 [Instant/Batch] <Instant>:
     .layoff-choose-when-batch = LAYOFF  选择何时关闭图层 [Instant/Batch] <Batch>:
+    .layoff-already-off = 该对象的图层已关闭。
     .layoff-select-objects-mode = 选择对象或 [Mode]:
     .layoff-instant = 即时
     .layoff-batch = 批量

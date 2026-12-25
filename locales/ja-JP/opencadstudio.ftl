@@ -4208,6 +4208,7 @@ layers =
     .layoff-select-object-on-layer-undo-mode = LAYOFF  オフにする画層上のオブジェクトを選択 または [Undo/Mode]:
     .layoff-choose-when-instant = LAYOFF  画層をオフにするタイミングを選択 [Instant/Batch] <Instant>:
     .layoff-choose-when-batch = LAYOFF  画層をオフにするタイミングを選択 [Instant/Batch] <Batch>:
+    .layoff-already-off = そのオブジェクトの画層はすでにオフです。
     .layoff-select-objects-mode = オブジェクトを選択 または [Mode]:
     .layoff-instant = 即時
     .layoff-batch = 一括

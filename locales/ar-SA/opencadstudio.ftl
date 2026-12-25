@@ -4237,6 +4237,7 @@ layers =
     .layoff-select-object-on-layer-undo-mode = LAYOFF  حدد كائنًا على الطبقة المراد إيقاف تشغيلها أو [Undo/Mode]:
     .layoff-choose-when-instant = LAYOFF  اختر متى يتم إيقاف تشغيل الطبقات [Instant/Batch] <Instant>:
     .layoff-choose-when-batch = LAYOFF  اختر متى يتم إيقاف تشغيل الطبقات [Instant/Batch] <Batch>:
+    .layoff-already-off = طبقة هذا الكائن متوقفة بالفعل.
     .layoff-select-objects-mode = حدد الكائنات أو [Mode]:
     .layoff-instant = فوري
     .layoff-batch = دفعة واحدة

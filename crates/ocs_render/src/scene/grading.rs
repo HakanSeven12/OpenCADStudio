@@ -859,7 +859,22 @@ fn work_out(document: &Document, link: &Link) -> Result<Graded, String> {
     let tessellation = tessellation_of(document, link.group);
     let settings = settings_of(s, reach, tessellation.0);
     let (lo, hi) = s.range.unwrap_or((f64::NEG_INFINITY, f64::INFINITY));
-    let ends: Vec<f64> = s.range.map(|(a, b)| vec![a, b]).unwrap_or_default();
+    let mut ends: Vec<f64> = s.range.map(|(a, b)| vec![a, b]).unwrap_or_default();
+    // Where the footprint passes through the target surface (cut turns to
+    // fill) a projection of no length stands (measured: the face rings
+    // meet the footprint there).
+    if let Aim::Tin(cut, _) = &aim {
+        for g in &segments {
+            let Ok(along) = cut.crossings(Vector2::new(g.a.x, g.a.y), Vector2::new(g.b.x, g.b.y)) else { continue };
+            let above = |(f, z): (f64, f64)| g.a.z + (g.b.z - g.a.z) * f - z;
+            for w in along.windows(2) {
+                let (d0, d1) = (above(w[0]), above(w[1]));
+                if d0 * d1 < 0.0 {
+                    ends.push(g.from + (w[0].0 + (w[1].0 - w[0].0) * d0 / (d0 - d1)) * g.length);
+                }
+            }
+        }
+    }
     let keep = |c: f64, _: Vector3| (lo - SAME..=hi + SAME).contains(&c);
     let stations = tie::stations(&segments, closed, settings.side, &settings, &ends, &keep);
     let tried = try_all(&aim, s, &settings, &stations, tessellation.1)?;

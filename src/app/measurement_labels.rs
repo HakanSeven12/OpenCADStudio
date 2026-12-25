@@ -531,4 +531,102 @@ mod tests {
             );
         }
     }
+
+    fn corner(text: Option<&str>, at: (f32, f32), ends: [(f32, f32); 2]) -> ScreenAngle {
+        ScreenAngle {
+            text: text.map(Into::into),
+            corner: at.into(),
+            ends: ends.map(Into::into),
+        }
+    }
+
+    #[test]
+    fn an_angle_shows_only_while_its_corner_is_in_the_view() {
+        let angle = |x: f64| MeasurementAngle {
+            text: None,
+            corner: DVec3::new(x, 0.0, 0.0),
+            ends: [DVec3::new(x + 1e5, 0.0, 0.0), DVec3::new(x, 10.0, 0.0)],
+        };
+        let shown = |x: f64| screen_angle(&angle(x), view(DVec3::ZERO, 10.0), AREA);
+        let at = shown(5.0).expect("in the view");
+        assert_eq!(at.corner, Point::new(450.0, 300.0));
+        assert_eq!(at.ends[1], Point::new(450.0, 200.0));
+        assert_eq!(shown(41.0), None);
+        assert_eq!(screen_angle(&angle(5.0), |_| None, AREA), None);
+    }
+
+    #[test]
+    fn a_right_angle_has_a_small_square_at_any_zoom_and_turn() {
+        let mark = |ends| right_angle_mark(&corner(None, (100.0, 300.0), ends));
+        let expected = [(110.0, 300.0), (110.0, 290.0), (100.0, 290.0)].map(Point::from);
+        assert_eq!(mark([(120.0, 300.0), (100.0, 280.0)]), Some(expected));
+        assert_eq!(mark([(9e5, 300.0), (100.0, 0.0)]), Some(expected));
+        let turned = mark([(130.0, 340.0), (140.0, 270.0)]).expect("a square");
+        for (p, (x, y)) in turned
+            .iter()
+            .zip([(106.0, 308.0), (114.0, 302.0), (108.0, 294.0)])
+        {
+            assert!(p.distance(Point::new(x, y)) < 1e-3, "{turned:?}");
+        }
+        assert_eq!(mark([(119.0, 300.0), (100.0, 200.0)]), None, "too short");
+        let other = corner(Some("45°"), (0.0, 0.0), [(90.0, 0.0), (90.0, 90.0)]);
+        assert_eq!(right_angle_mark(&other), None);
+    }
+
+    #[test]
+    fn the_text_of_an_angle_sits_between_its_edges() {
+        let at = (400.0, 300.0);
+        for degrees in [20.0_f32, 45.0, 60.0, 120.0, 170.0] {
+            for turn in [0.0_f32, 35.0, 90.0, 200.0, 310.0] {
+                let end = |angle: f32| {
+                    let (sin, cos) = angle.to_radians().sin_cos();
+                    (at.0 + 220.0 * cos, at.1 + 220.0 * sin)
+                };
+                let ends = [end(turn), end(turn + degrees)];
+                let angle = corner(Some("1"), at, ends);
+                let r = place_angles(&[angle], &[SIZE], AREA, &[])[0].expect("shown");
+                for (i, (x, y)) in ends.into_iter().enumerate() {
+                    let side = |px: f32, py: f32| {
+                        ((x - at.0) * (py - at.1) - (y - at.1) * (px - at.0)) / 220.0
+                    };
+                    let inward = if i == 0 { 1.0 } else { -1.0 };
+                    let gap = [
+                        (r.x, r.y),
+                        (r.x + r.width, r.y),
+                        (r.x, r.y + r.height),
+                        (r.x + r.width, r.y + r.height),
+                    ]
+                    .into_iter()
+                    .map(|(px, py)| side(px, py) * inward)
+                    .fold(f32::INFINITY, f32::min);
+                    assert!(gap > GAP - 0.01, "{degrees} turned {turn}: {gap}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_text_of_an_angle_gives_way() {
+        let at = |size: f32| {
+            corner(
+                Some("45°"),
+                (100.0, 300.0),
+                [(100.0 + size, 300.0), (100.0 + size, 300.0 - size)],
+            )
+        };
+        let place = |angle: ScreenAngle, taken: &[Option<Rectangle>]| {
+            place_angles(&[angle], &[SIZE], AREA, taken)[0]
+        };
+        let free = place(at(300.0), &[]).expect("shown");
+        assert_eq!(
+            place(at(300.0), &[None, Some(free)]).map(|r| r.intersects(&free)),
+            Some(false)
+        );
+        assert_eq!(place(at(300.0), &[Some(AREA)]), None, "no room");
+        assert_eq!(place(at(30.0), &[]), None, "past the ends of the edges");
+        let square = corner(None, (100.0, 300.0), [(400.0, 300.0), (100.0, 0.0)]);
+        assert_eq!(place(square, &[]), None, "a right angle has no text");
+        let two = place_angles(&[at(300.0), at(300.0)], &[SIZE; 2], AREA, &[]);
+        assert!(!two[0].unwrap().intersects(&two[1].unwrap()), "{two:?}");
+    }
 }

@@ -3995,6 +3995,33 @@ mod measurement_tests {
         assert!(ui.find("hidden").is_err());
     }
 
+    #[test]
+    fn a_measured_angle_shows_its_value_or_a_square() {
+        let area = Rectangle::new(iced::Point::ORIGIN, Size::new(800.0, 600.0));
+        let angle = |text: Option<&str>, x: f32, end: (f32, f32)| ScreenAngle {
+            text: text.map(Into::into),
+            corner: (x, 300.0).into(),
+            ends: [(x + 200.0, 300.0).into(), end.into()],
+        };
+        let angles = vec![
+            angle(None, 100.0, (100.0, 100.0)),
+            angle(Some("45°"), 400.0, (600.0, 100.0)),
+        ];
+        let labels = vec![label("8.0000", (100.0, 500.0), (300.0, 500.0))];
+        let mut ui = iced_test::simulator::Simulator::with_size(
+            Default::default(),
+            Size::new(800.0, 600.0),
+            measurement_labels_overlay(labels, angles, area),
+        );
+        let at = |ui: &mut iced_test::Simulator<'_, Message>, text: &str| {
+            ui.find(text).expect(text).visible_bounds().expect(text)
+        };
+        let value = at(&mut ui, "45°");
+        assert!(value.x > 400.0 && value.x < 520.0, "{value:?}");
+        assert!(value.y + value.height < 300.0, "{value:?}");
+        assert!((at(&mut ui, "8.0000").center().x - 200.0).abs() < 1.0);
+    }
+
     /// The value list is a panel with its own width, not a readout that
     /// stretches to fit: it lands wholly inside the canvas, on the side of the
     /// grip that has room for it.

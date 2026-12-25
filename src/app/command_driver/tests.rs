@@ -635,7 +635,7 @@ mod measuregeom_quick_tests {
         );
     }
 
-    use crate::command::MeasurementLabel;
+    use crate::command::{MeasurementAngle, MeasurementLabel};
     use crate::entities::common::{unit_context, with_unit_context, UnitContext};
     use crate::modules::draw::inquiry::measuregeom::MeasureGeomCommand;
     use crate::scene::model::wire_model::WireModel;
@@ -724,6 +724,315 @@ mod measuregeom_quick_tests {
             near(p, a) && near(q, b) || near(p, b) && near(q, a),
             "{label:?} is not on {a}-{b}"
         );
+    }
+
+    fn angles(command: &MeasureGeomCommand) -> Vec<MeasurementAngle> {
+        command.live_readout().unwrap().measurement_angles()
+    }
+
+    /// Where straight edges of `entities` end.
+    fn edge_ends(entities: &[EntityType]) -> Vec<DVec3> {
+        entities
+            .iter()
+            .flat_map(|entity| match entity {
+                EntityType::Line(line) => vec![line.start, line.end],
+                EntityType::LwPolyline(polyline) => polyline
+                    .vertices
+                    .iter()
+                    .map(|v| Vector3::new(v.location.x, v.location.y, 0.0))
+                    .collect(),
+                _ => vec![],
+            })
+            .map(|p| DVec3::new(p.x, p.y, p.z))
+            .collect()
+    }
+
+    /// The angles at the corners of the drawing at `cursor`, with their texts,
+    /// in order of x, then y. A right angle reads "square".
+    fn corners(
+        entities: Vec<EntityType>,
+        units: UnitContext,
+        cursor: (f64, f64),
+    ) -> Vec<(f64, f64, String)> {
+        let ends = edge_ends(&entities);
+        let (command, _) = hover(entities, units, DVec3::new(cursor.0, cursor.1, 0.0));
+        let round = |v: f64| (v * 1e4).round() / 1e4;
+        let mut corners: Vec<_> = angles(&command)
+            .into_iter()
+            .filter(|angle| ends.iter().any(|end| end.distance(angle.corner) < 1e-3))
+            .map(|angle| {
+                let text = angle.text.unwrap_or_else(|| "square".into());
+                (round(angle.corner.x), round(angle.corner.y), text)
+            })
+            .collect();
+        corners.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        corners
+    }
+
+    fn at(x: f64, y: f64, text: &str) -> (f64, f64, String) {
+        (x, y, text.into())
+    }
+
+    #[test]
+    fn quick_marks_each_right_angle_once() {
+        for (x, y) in [(0.0, 0.0), (500_000.0, 4_500_000.0)] {
+            let shown = corners(
+                vec![rectangle(x, y, 10.0, 4.0)],
+                decimal(),
+                (x + 3.0, y + 1.0),
+            );
+            assert_eq!(
+                shown,
+                [(x, y), (x, y + 4.0), (x + 10.0, y), (x + 10.0, y + 4.0)]
+                    .map(|(x, y)| at(x, y, "square"))
+            );
+        }
+    }
+
+    #[test]
+    fn quick_shows_the_angles_of_slanted_edges() {
+        // Both slanted sides rise at 45 degrees.
+        let shape = [(0.0, 0.0), (10.0, 0.0), (14.0, 4.0), (4.0, 4.0)];
+        let expected = [
+            at(0.0, 0.0, "45°"),
+            at(4.0, 4.0, "135°"),
+            at(10.0, 0.0, "135°"),
+            at(14.0, 4.0, "45°"),
+        ];
+        let units = || UnitContext {
+            aunits: 0,
+            auprec: 0,
+            ..decimal()
+        };
+        let joined = polyline(&shape.map(|(x, y)| (x, y, 0.0)));
+        assert_eq!(corners(vec![joined], units(), (7.0, 2.0)), expected);
+        let apart = (0..4).map(|i| line(shape[i], shape[(i + 1) % 4])).collect();
+        assert_eq!(corners(apart, units(), (7.0, 2.0)), expected);
+    }
+
+    #[test]
+    fn quick_angles_use_the_angle_units_of_the_drawing() {
+        for (aunits, auprec, expected) in [
+            (0, 2, "45.00°"),
+            (1, 2, "45d0'"),
+            (2, 1, "50.0g"),
+            (3, 3, "0.785r"),
+            // A bearing is the direction of one line, not an angle between two.
+            (4, 2, "45d0'"),
+        ] {
+            let units = UnitContext {
+                aunits,
+                auprec,
+                ..decimal()
+            };
+            let corner = vec![
+                line((0.0, 0.0), (10.0, 0.0)),
+                line((0.0, 0.0), (10.0, 10.0)),
+            ];
+            let (mut command, _) = hover(corner, units, DVec3::new(6.0, 2.0, 0.0));
+            assert_eq!(
+                angles(&command)[0].text.as_deref(),
+                Some(expected),
+                "AUNITS {aunits}"
+            );
+            let CmdResult::ReportMessage(printed) = command.on_point(DVec3::new(6.0, 2.0, 0.0))
+            else {
+                panic!("expected the values");
+            };
+            let printed = printed.replace(['\u{2068}', '\u{2069}'], "");
+            assert!(
+                printed
+                    .lines()
+                    .any(|line| line == format!("Angle = {expected}")),
+                "AUNITS {aunits}: {printed}"
+            );
+        }
+    }
+
+    #[test]
+    fn quick_shows_the_angle_on_the_side_of_the_cursor() {
+        // The base ends in the middle of a slanted line.
+        let entities = || {
+            vec![
+                line((0.0, 0.0), (10.0, 0.0)),
+                line((-3.0, -3.0), (3.0, 3.0)),
+            ]
+        };
+        assert_eq!(
+            corners(entities(), decimal(), (5.0, 1.0)),
+            [at(0.0, 0.0, "45°")]
+        );
+        assert_eq!(
+            corners(entities(), decimal(), (5.0, -1.0)),
+            [at(0.0, 0.0, "135°")]
+        );
+    }
+
+    #[test]
+    fn quick_shows_the_nearest_of_several_edges_at_a_corner() {
+        let entities = vec![
+            line((0.0, 0.0), (10.0, 0.0)),
+            line((0.0, 0.0), (0.0, 0.5)),
+            line((0.0, 0.0), (0.5, 0.5)),
+            line((0.0, 0.0), (0.5, -0.1)),
+        ];
+        assert_eq!(
+            corners(entities, decimal(), (5.0, 1.0)),
+            [at(0.0, 0.0, "45°")]
+        );
+    }
+
+    #[test]
+    fn quick_shows_no_angle_where_an_edge_goes_straight_on() {
+        let straight = vec![
+            line((0.0, 0.0), (5.0, 0.0)),
+            line((5.0, 0.0), (10.0, 0.0)),
+            // The same line again, and one that only comes near.
+            line((0.0, 0.0), (5.0, 0.0)),
+            line((0.0, 0.01), (0.0, 5.0)),
+        ];
+        assert_eq!(corners(straight, decimal(), (2.0, 1.0)), []);
+    }
+
+    #[test]
+    fn quick_shows_no_angle_with_a_curve_or_an_edge_that_leaves_the_plane() {
+        let rising = Line::from_points(Vector3::ZERO, Vector3::new(0.0, 5.0, 5.0));
+        let half_disc = polyline(&[(0.0, 0.0, 0.0), (4.0, 0.0, 1.0)]);
+        assert_eq!(corners(vec![half_disc], decimal(), (2.0, 1.0)), []);
+        let entities = vec![line((0.0, 0.0), (10.0, 0.0)), EntityType::Line(rising)];
+        assert_eq!(corners(entities, decimal(), (5.0, 1.0)), []);
+    }
+
+    #[test]
+    fn quick_shows_no_angle_between_an_edge_and_the_chord_of_an_arc() {
+        // The side from (4,0) to (4,4) is an arc.
+        let shape = polyline(&[(0.0, 0.0, 0.0), (4.0, 0.0, 1.0), (4.0, 4.0, 0.0)]);
+        let units = UnitContext {
+            aunits: 0,
+            auprec: 0,
+            ..decimal()
+        };
+        assert_eq!(
+            corners(vec![shape], units, (3.0, 1.0)),
+            [at(0.0, 0.0, "45°")]
+        );
+    }
+
+    #[test]
+    fn quick_angles_ignore_a_gap_too_small_to_see() {
+        // From the corner to the near end of the second line is straight up.
+        let entities = vec![
+            line((0.0, 0.0), (10.0, 0.0)),
+            line((0.0, 1e-6), (-5.0, 5.0)),
+        ];
+        let units = UnitContext {
+            aunits: 0,
+            auprec: 0,
+            ..decimal()
+        };
+        assert_eq!(corners(entities, units, (5.0, 1.0)), [at(0.0, 0.0, "135°")]);
+    }
+
+    /// Checks the squares where a measuring line meets an edge: each its place,
+    /// a point along the measuring line and one along the edge.
+    fn assert_feet(
+        name: &str,
+        entities: Vec<EntityType>,
+        cursor: (f64, f64),
+        expected: &[[(f64, f64); 3]],
+    ) {
+        let ends = edge_ends(&entities);
+        let (command, _) = hover(entities, decimal(), DVec3::new(cursor.0, cursor.1, 0.0));
+        let feet: Vec<_> = angles(&command)
+            .into_iter()
+            .filter(|angle| ends.iter().all(|end| end.distance(angle.corner) > 1e-3))
+            .collect();
+        assert_eq!(feet.len(), expected.len(), "{name}: {feet:?}");
+        for points in expected {
+            let [foot, line, edge] = points.map(|(x, y)| DVec3::new(x, y, 0.0));
+            assert!(
+                feet.iter().any(|angle| angle.text.is_none()
+                    && angle.corner.distance(foot) < 1e-9
+                    && angle.ends[0].distance(line) < 1e-9
+                    && angle.ends[1].distance(edge) < 1e-9),
+                "{name}: no square at {foot} in {feet:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn quick_marks_where_a_measuring_line_is_square_to_an_edge() {
+        // On the longer side of the edge, where there is room.
+        assert_feet(
+            "rectangle",
+            vec![rectangle(0.0, 0.0, 10.0, 4.0)],
+            (3.0, 1.0),
+            &[
+                [(0.0, 1.0), (10.0, 1.0), (0.0, 4.0)],
+                [(10.0, 1.0), (0.0, 1.0), (10.0, 4.0)],
+                [(3.0, 0.0), (3.0, 4.0), (10.0, 0.0)],
+                [(3.0, 4.0), (3.0, 0.0), (10.0, 4.0)],
+            ],
+        );
+        assert_feet(
+            "one line",
+            vec![line((0.0, 0.0), (10.0, 0.0))],
+            (6.0, 2.0),
+            &[[(6.0, 0.0), (6.0, 2.0), (0.0, 0.0)]],
+        );
+    }
+
+    #[test]
+    fn quick_marks_both_ends_of_the_distance_across_parallel_edges() {
+        let slanted = vec![
+            line((0.0, 0.0), (10.0, 10.0)),
+            line((4.0, 0.0), (14.0, 10.0)),
+        ];
+        assert_feet(
+            "slanted",
+            slanted,
+            (5.0, 3.0),
+            &[
+                [(4.0, 4.0), (6.0, 2.0), (10.0, 10.0)],
+                [(6.0, 2.0), (4.0, 4.0), (14.0, 10.0)],
+            ],
+        );
+        // The distance across is measured beyond the ends of both edges.
+        let short = vec![line((0.0, 0.0), (4.0, 4.0)), line((10.0, 0.0), (14.0, 4.0))];
+        assert_feet("beyond the ends", short, (7.0, 2.0), &[]);
+    }
+
+    #[test]
+    fn quick_does_not_mark_a_curve_and_prints_no_marks() {
+        let circle = EntityType::Circle(Circle::from_coords(0.0, 0.0, 0.0, 5.0));
+        assert_feet("circle", vec![circle], (0.0, 0.0), &[]);
+        let open = vec![line((0.0, 0.0), (10.0, 0.0)), line((0.0, 5.0), (8.0, 5.0))];
+        let cursor = DVec3::new(3.0, 1.0, 0.0);
+        let (mut command, _) = hover(open, decimal(), cursor);
+        assert_eq!(angles(&command).len(), 2);
+        let CmdResult::ReportMessage(text) = command.on_point(cursor) else {
+            panic!("expected the values");
+        };
+        assert!(!text.contains("Angle"), "{text}");
+    }
+
+    #[test]
+    fn quick_angles_go_when_the_cursor_leaves_the_geometry() {
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        app.tabs[i].scene.add_entity(rectangle(0.0, 0.0, 10.0, 4.0));
+        let mut command = MeasureGeomCommand::new();
+        let _ = command.on_text_input("Q");
+        let move_to = |x: f64, y: f64| {
+            let _ = command
+                .object_point_pick()
+                .unwrap()
+                .object_pick_hover_previews(&app.tabs[i].scene, DVec3::new(x, y, 0.0));
+            angles(&command).len()
+        };
+        assert_eq!(move_to(3.0, 1.0), 8);
+        assert_eq!(move_to(30.0, 30.0), 0);
     }
 
     fn assert_rectangle_labels(x: f64, y: f64) {
@@ -1062,15 +1371,17 @@ mod measuregeom_quick_tests {
         let cursor = DVec3::new(3.0, 1.0, 0.0);
         let square = || vec![rectangle(0.0, 0.0, 10.0, 4.0)];
         let (mut command, _) = hover(square(), decimal(), cursor);
-        assert_eq!(labels(&command).len(), 4);
+        assert_eq!((labels(&command).len(), angles(&command).len()), (4, 8));
         let _ = command.on_text_input("D");
         assert_eq!(labels(&command), []);
+        assert_eq!(angles(&command), []);
         let (mut command, _) = hover(square(), decimal(), cursor);
         assert!(matches!(
             command.on_point(cursor),
             CmdResult::ReportMeasurement(_)
         ));
         assert_eq!(labels(&command), [], "the click clears their lines");
+        assert_eq!(angles(&command), []);
     }
 
     const HALF_TURN: f64 = std::f64::consts::PI;

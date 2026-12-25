@@ -3,6 +3,8 @@ pub mod preview;
 pub mod semantics;
 #[cfg(test)]
 mod comparison_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod upright_tests;
 mod prepared_loader;
 #[cfg(windows)]
 pub mod worker;
@@ -53,6 +55,36 @@ impl PlanModel {
     /// Distinct CAD layers for all prepared objects, before storey and visibility filtering.
     pub fn object_layers(&self) -> &[String] {
         &self.object_layers
+    }
+
+    /// Where the model's local frame sits in its own coordinates, metres:
+    /// a point's local coordinates plus this are those its plan lines are
+    /// drawn at (in millimetres).
+    pub fn anchor(&self) -> [f64; 3] {
+        self.anchor
+    }
+
+    /// Each object's STEP id, IFC type and box in the local frame (metres),
+    /// where it has one.
+    pub fn object_boxes(&self) -> impl Iterator<Item = (u32, &str, [[f64; 3]; 2])> + '_ {
+        self.prepared
+            .objects()
+            .iter()
+            .filter_map(|o| o.bounds_local_metres.as_ref().map(|b| (o.step_id, o.ifc_type.as_str(), [b.min_metres, b.max_metres])))
+    }
+
+    /// The cut of the upright plane through `origin` (local metres) along
+    /// `right`: each segment as (distance along, height in the IFC's own
+    /// frame) at both ends, in metres, with its objects' STEP ids.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn upright_cut(&self, origin: [f64; 2], right: [f64; 2]) -> Result<Vec<([[f64; 2]; 2], Vec<u32>)>, String> {
+        shared_projection::upright_cut(self, origin, right)
+    }
+
+    /// The web build has no upright cut: the file is named as not read.
+    #[cfg(target_arch = "wasm32")]
+    pub fn upright_cut(&self, _origin: [f64; 2], _right: [f64; 2]) -> Result<Vec<([[f64; 2]; 2], Vec<u32>)>, String> {
+        Err("not on the web".into())
     }
 
     pub fn source_revision(&self) -> &str {

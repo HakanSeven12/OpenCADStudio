@@ -75,6 +75,8 @@ impl OpenCADStudio {
         for p in &mut self.palettes.quick_profile.profiles {
             p.cursor = None;
         }
+        // The IFC files read for it go; a cut done stays with its profile.
+        crate::modules::civil::quick_profile_bodies::release();
         if !shown {
             return;
         }
@@ -106,9 +108,17 @@ impl OpenCADStudio {
         }
         let plan = matches!(m, QuickProfileMsg::Cursor(_) | QuickProfileMsg::Select(_) | QuickProfileMsg::Close(_));
         let cut = matches!(m, QuickProfileMsg::Clouds | QuickProfileMsg::Thickness(_));
+        let bodies = m == QuickProfileMsg::Bodies;
+        let release = matches!(m, QuickProfileMsg::Bodies | QuickProfileMsg::Close(_));
         self.palettes.quick_profile.update(tab, m);
+        if release {
+            self.quick_profile_bodies_release();
+        }
         if cut {
             return self.quick_profile_cut(i);
+        }
+        if bodies {
+            return self.quick_profile_bodies(i);
         }
         if plan {
             self.quick_profile_preview(i);
@@ -138,11 +148,12 @@ impl OpenCADStudio {
         })
     }
 
-    /// The cut of the profile in front in tab `i` when its clouds are ticked
-    /// and none has started: a section just opened.
+    /// The cuts of the profile in front in tab `i` when its clouds or its
+    /// IFC objects are ticked and none has started: a section just opened.
     pub(in crate::app) fn quick_profile_cut_pending(&mut self, i: usize) -> Task<Message> {
         let waiting = self.palettes.quick_profile.profile(self.tabs[i].id).is_some_and(|p| p.clouds.on && matches!(p.clouds.state, CloudState::Idle));
-        if waiting { self.quick_profile_cut(i) } else { Task::none() }
+        let clouds = if waiting { self.quick_profile_cut(i) } else { Task::none() };
+        Task::batch([clouds, self.quick_profile_bodies_pending(i)])
     }
 
     /// The page of the profile in front, as a PDF or a JPG.

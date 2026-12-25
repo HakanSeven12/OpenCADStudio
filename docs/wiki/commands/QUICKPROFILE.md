@@ -1,6 +1,6 @@
 ---
-summary: Shows a temporary section through every surface, and the point clouds when asked, along two picked points or a picked line, in a pallet, without changing the drawing.
-related: CREATESURFACEPROFILE, CREATESURFACE, PROCESSLINEWORK, POINTCLOUDATTACH
+summary: Shows a temporary section through every surface, and the point clouds and IFC objects when asked, along two picked points or a picked line, in a pallet, without changing the drawing.
+related: CREATESURFACEPROFILE, CREATESURFACE, PROCESSLINEWORK, POINTCLOUDATTACH, XATTACH, SECTION
 ---
 
 ## Usage
@@ -17,11 +17,12 @@ Along the top: **New Section**, **Keep in drawing** (see below), the paper (**A4
 | Part | What it does |
 |---|---|
 | **New Section** | Runs QUICKPROFILE again. |
-| **Settings** | Closed at first. The bar gives the vertical exaggeration in force (×5). While the point clouds are ticked, the line under the bar says what was found, open or closed. |
+| **Settings** | Closed at first. The bar gives the vertical exaggeration in force (×5). While the point clouds or the IFC objects are ticked, the lines under the bar say what was found, open or closed. |
 | Grades shown as **%** / **1 in x** | How grades are written. |
 | Vertical exaggeration | How much the heights are stretched (1 to 100). Ctrl + wheel over the chart changes it too. |
 | Shortest graded piece | Pieces shorter than this (metres) are joined to the next for the grade. |
 | **Point clouds** | Off at first. Ticked, the points of the attached point clouds near the line are shown, and the **Slice thickness** box appears beside it (see below). |
+| **IFC objects** | Off at first. Ticked, the objects of the attached IFC files that the line cuts are drawn as outlines, with the drawing's 3D solids and the bodies of walls, doors and windows (see below). |
 | **Surfaces** | Closed at first. The numbers are the surfaces the line crosses and all of them. Every TIN and grid surface of the drawing; the tick shows or hides one. A surface the line misses is marked *(not crossed)* and comes after the others. A long list scrolls. |
 | **A** / **B** | Pick the two surfaces whose height difference (A − B) is read under the cursor. A also gets the grades. |
 
@@ -41,6 +42,18 @@ Tick **Point clouds** to show the points of every attached point cloud within a 
 - Each tab keeps its own tick and thickness; a new tab starts with the last ones used.
 - Measuring snaps to the points too, and the page printed shows them.
 
+## IFC objects
+Tick **IFC objects** to draw where the upright plane along the line cuts the objects of every attached IFC file, at their chainage and level. The drawing's 3D solids, and the bodies of walls, doors, windows and multi-view blocks, are cut too.
+
+- Each object is drawn as its true outline, labelled with its name, else its type. A hole is an outline of its own: a pipe cut across shows its wall as two rings, and an opening in a pit's wall leaves a gap. A label goes above its object, else below or in the middle, and is left out where it would cover another.
+- The IFC file is read from its file again, in the background, once while it is unchanged; it is let go when no tab has the box ticked or the pallet closes. The line under the Settings bar says *Reading the IFC file ...* meanwhile, then how many objects were cut, or that none crosses the line. A file that is missing or cannot be read is named, and the rest is still cut. A new line, unticking or a closed tab stops a cut under way.
+- The reference is cut where the drawing places it: moved, turned, scaled or raised. A reference tilted out of the upright is named and left out.
+- A part of the line that passes no object's box is not cut. At a bend, the pieces of each part meet on the bend, so an object across it is one outline.
+- Where the pieces of an object's cut do not close (a model that is not watertight), they are drawn as they are, and the line under the Settings bar says so; no edge is ever added.
+- 3D solids are cut exactly, their curves followed in steps of 6°. IFC objects are cut through the triangles the IFC reader makes of them.
+- Each tab keeps its own tick; a new tab starts with the last one used.
+- Measuring snaps to an outline's corners first, then onto its edges, and the page printed shows the outlines and their labels.
+
 ## Moving around the chart
 | Mouse | What it does |
 |---|---|
@@ -54,13 +67,13 @@ Text and lines keep their size at any zoom, and the grid takes a round spacing t
 ## Measuring
 Click two points on the chart. The list under the chart gets a line with both chainages and levels, the surfaces they are on, and the horizontal (H), vertical (V) and slope (S) distances, the slope in % and as 1 in x. The values are true: the exaggeration does not change them.
 
-- A click snaps to the nearest surface vertex or point of a cloud, or onto a surface. The second click, straight above or below the first, takes the point on another surface there. A ring shows where a click will snap. Hold Shift for no snap.
+- A click snaps to the nearest surface vertex, point of a cloud or corner of an IFC object, then onto an object's edge, or onto a surface. The second click, straight above or below the first, takes the point on another surface there. A ring shows where a click will snap. Hold Shift for no snap.
 - Right-click or Esc drops a first point.
 - **Copy** puts the list on the clipboard; **Clear** empties it.
 - **Keep on chart** (ticked at first) keeps every measurement drawn on the chart as an arrow with its values.
 
 ## Printing
-**A4** / **A3** pick the paper (landscape); **PDF** writes a page of vectors, **JPG** a picture of it at 150 dpi. The page has the tab's name, the date and the exaggeration, the surfaces' colours and names, the point clouds with the slice thickness when they are ticked, the part of the chart shown on screen (in black on white, the points in their colours), and the measurements.
+**A4** / **A3** pick the paper (landscape); **PDF** writes a page of vectors, **JPG** a picture of it at 150 dpi. The page has the tab's name, the date and the exaggeration, the surfaces' colours and names, the point clouds with the slice thickness when they are ticked, the IFC objects with what was cut when they are ticked, the part of the chart shown on screen (in black on white, the points in their colours), and the measurements.
 
 ## Keeping a section
 A section taken along an alignment can become part of the drawing. **Keep in drawing** asks for the lower left corner of a profile view, then makes a surface profile of every ticked TIN surface the alignment crosses and a profile view that shows them, at the chart's vertical exaggeration. One undo takes all of it back.

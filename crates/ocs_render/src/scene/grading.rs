@@ -2665,6 +2665,7 @@ fn record_definitions(document: &Document, group: Handle) -> Option<Vec<c3d::Tin
     let Some(document::objects::ObjectType::Civil(a)) = document.objects.get(&group) else { return None };
     let Some(c3d::GradingGroupRecord::Group(g)) = a.grading_group() else { return None };
     let (mut records, mut faces, mut taken) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut order, mut split) = (Vec::new(), Vec::new());
     let spacing = tessellation_of(document, group).0;
     for h in g.references.iter().map(|h| Handle::new(*h)).filter(|h| document.get_entity(*h).and_then(tie::arch).is_some_and(|a| a.dxf_name == "AECC_GRADING")) {
         // The faces the record keeps (measured: the application builds the
@@ -2678,7 +2679,10 @@ fn record_definitions(document: &Document, group: Handle) -> Option<Vec<c3d::Tin
             // Two nodes and the first again bound a face only by an arc.
             let bounds = |r: &&Vec<([f64; 3], f64)>| r.len() > 3 || r.iter().any(|(_, bulge)| *bulge != 0.0);
             let frame = Frame::of(document, h);
-            faces.push(rings.iter().filter(bounds).map(|r| ring_points(r, spacing, frame.as_ref())).collect::<Vec<_>>());
+            let kept: Vec<&Vec<([f64; 3], f64)>> = rings.iter().filter(bounds).collect();
+            let points: Vec<Vec<Vector3>> = kept.iter().map(|r| ring_points(r, spacing, frame.as_ref())).collect();
+            put_in_order(&kept, &points, frame.as_ref(), &mut order, &mut split);
+            faces.push(points);
             continue;
         }
         match made_link(document, h).map(|r| r.1).filter(|l| work_out(document, l).is_ok()) {
@@ -2691,7 +2695,143 @@ fn record_definitions(document: &Document, group: Handle) -> Option<Vec<c3d::Tin
             }
         }
     }
-    Some(definitions_with(document, group, &records, faces, &taken))
+    let mut definitions = definitions_with(document, group, &records, faces, &taken);
+    // The faces' points go in first, in the order the application adds
+    // them, so a tie between two diagonals falls as there: of four points
+    // on one circle, the last one in keeps the triangle it lies on.
+    order.extend(split);
+    let mut seen = std::collections::HashSet::new();
+    order.retain(|p: &Vector3| seen.insert((p.x.to_bits(), p.y.to_bits())));
+    if !order.is_empty() && !definitions.is_empty() {
+        // Each added in turn (a first definition of points is triangulated
+        // in one pass, which settles such ties otherwise): after a line
+        // definition with no lines.
+        let none = c3d::TinLines { objects: 0, polylines: Vec::new(), mid_ordinate: 1.0, maximum_distance: 0.0, weeding_distance: 0.0, weeding_angle: 0.0 };
+        definitions.splice(
+            0..0,
+            [
+                c3d::TinDefinition { operation: c3d::TinOperation::Breaklines(c3d::TinBreaklineType::Standard, none), id: [0; 16], texts: vec!["Face points".into()], sources: Vec::new() },
+                c3d::TinDefinition { operation: c3d::TinOperation::AddPoints(order), id: [0; 16], texts: Vec::new(), sources: Vec::new() },
+            ],
+        );
+    }
+    Some(definitions)
+}
+
+/// Puts a grading's face points (`points`, of its `rings`) in the order the
+/// application adds them to the group's surface (measured, i1 and s1): the
+/// footprint's nodes along it, each with the daylight nodes square to it
+/// (the incoming side's first); then ring by ring its other nodes and its
+/// pieces along the footprint, each footprint piece before the daylight
+/// piece across from it; one grading after another. A node two of its
+/// rings share comes in after every grading (`split`).
+// ponytail: the application adds some gradings' pieces in a later pass
+// (s1: past the first 430 points), and the shared nodes' order among
+// themselves is not known (v3, v4); neither is matched.
+fn put_in_order(rings: &[&Vec<([f64; 3], f64)>], points: &[Vec<Vector3>], frame: Option<&Frame>, order: &mut Vec<Vector3>, split: &mut Vec<Vector3>) {
+    let node = |r: &Vec<([f64; 3], f64)>, x: f64, y: f64| r.iter().any(|(q, _)| q[0] == x && q[1] == y);
+    let shared = |x: f64, y: f64| rings.iter().filter(|o| node(o, x, y)).count() > 1;
+    let at = |p: &[f64; 3]| Vector3::new(p[0], p[1], p[2]);
+    let footprint: &[[f64; 2]] = frame.map_or(&[], |f| &f.footprint);
+    // Station along the footprint and the side end a point lies square to
+    // (0 none, 1 a side's end, 2 a side's start); the nearest point when
+    // none is square to it.
+    let lengths: Vec<f64> = footprint.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).collect();
+    let total: f64 = lengths.iter().sum();
+    let station = |x: f64, y: f64| -> (f64, u8, f64) {
+        let (mut best, mut start) = (None::<(bool, f64, f64, u8)>, 0.0);
+        for (k, w) in footprint.windows(2).enumerate() {
+            let (dx, dy) = (w[1][0] - w[0][0], w[1][1] - w[0][1]);
+            let l = lengths[k];
+            if l > 0.0 {
+                let t = ((x - w[0][0]) * dx + (y - w[0][1]) * dy) / (l * l);
+                let square = (-1e-9..=1.0 + 1e-9).contains(&t);
+                let tc = t.clamp(0.0, 1.0);
+                let d = (w[0][0] + dx * tc - x).hypot(w[0][1] + dy * tc - y);
+                let end = if !square { 0 } else if tc >= 1.0 - 1e-9 { 1 } else if tc <= 1e-9 { 2 } else { 0 };
+                let better = match best {
+                    None => true,
+                    Some((sq, bd, _, _)) => (square && !sq) || (square == sq && d < bd - 1e-9),
+                };
+                if better {
+                    best = Some((square, d, start + l * tc, end));
+                }
+            }
+            start += l;
+        }
+        best.map_or((0.0, 0, f64::INFINITY), |(_, d, s, e)| (s, e, d))
+    };
+    let vertex = |x: f64, y: f64| footprint.iter().any(|v| (v[0] - x).hypot(v[1] - y) < 1e-9);
+    let closed = footprint.len() > 2 && footprint.first() == footprint.last();
+    // The footprint's nodes with their daylight nodes.
+    let mut first: Vec<(f64, u8, usize, Vector3)> = Vec::new();
+    let mut taken: Vec<(f64, f64)> = Vec::new();
+    for r in rings {
+        for (p, _) in r.iter() {
+            if taken.contains(&(p[0], p[1])) {
+                continue;
+            }
+            if shared(p[0], p[1]) {
+                taken.push((p[0], p[1]));
+                split.push(at(p));
+                continue;
+            }
+            let (s, end, d) = station(p[0], p[1]);
+            let kind = if vertex(p[0], p[1]) && d < 1e-9 {
+                0
+            } else if end != 0 {
+                end
+            } else {
+                continue;
+            };
+            // The footprint's start is its first node, not its last.
+            let s = if closed && kind == 0 && (s - total).abs() < 1e-9 { 0.0 } else { s };
+            taken.push((p[0], p[1]));
+            first.push((s, kind, first.len(), at(p)));
+        }
+    }
+    first.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
+    order.extend(first.into_iter().map(|f| f.3));
+    for (r, ps) in rings.iter().zip(points) {
+        for (p, _) in r.iter() {
+            if !taken.contains(&(p[0], p[1])) {
+                taken.push((p[0], p[1]));
+                order.push(at(p));
+            }
+        }
+        let pieces: Vec<&Vector3> = ps.iter().filter(|q| !node(r, q.x, q.y)).collect();
+        if footprint.len() < 2 {
+            order.extend(pieces.into_iter().copied());
+            continue;
+        }
+        // Along the footprint from where the ring's run on it starts.
+        let on = |q: &Vector3| station(q.x, q.y).2 < 1e-9;
+        let mut runs: Vec<f64> = ps.iter().filter(|q| on(q)).map(|q| station(q.x, q.y).0).collect();
+        runs.sort_by(f64::total_cmp);
+        let begin = match (closed, runs.first(), runs.last()) {
+            (true, Some(&low), Some(&high)) => {
+                let mut gap = (total - high + low, low);
+                for w in runs.windows(2) {
+                    if w[1] - w[0] > gap.0 {
+                        gap = (w[1] - w[0], w[1]);
+                    }
+                }
+                gap.1
+            }
+            _ => 0.0,
+        };
+        let mut keyed: Vec<(f64, u8, usize, Vector3)> = pieces
+            .iter()
+            .enumerate()
+            .map(|(i, q)| {
+                let (s, _, d) = station(q.x, q.y);
+                let s = if closed { (s - begin).rem_euclid(total) } else { s };
+                (s, u8::from(d >= 1e-9), i, **q)
+            })
+            .collect();
+        keyed.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
+        order.extend(keyed.into_iter().map(|k| k.3));
+    }
 }
 
 /// Cut and fill (positive volumes, drawing units cubed) of the group's

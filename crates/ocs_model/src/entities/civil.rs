@@ -1903,6 +1903,20 @@ pub fn pipe_part_size(data: &ToolsetEntity, document: &document::Document) -> Op
     Some((family, size))
 }
 
+/// A pipe network pipe (`AECC_PIPE`) as a section cuts it: its centre
+/// line's ends, and its inside and outside diameters in drawing units where
+/// its part definition has them (the outside only with a wall thickness).
+pub fn pipe_cut_data(data: &ToolsetEntity, document: &document::Document) -> Option<([f64; 3], [f64; 3], Option<f64>, Option<f64>)> {
+    let (a, b) = data.pipe_ends()?;
+    let size = part_size(document, &data.decode().handles);
+    let inner = size.get("PipeInnerDiameter").or_else(|| size.get("BodyGeometry_Diameter")).copied().filter(|v| v.is_finite() && *v > 0.0);
+    let outer = match (inner, size.get("WallThickness").copied()) {
+        (Some(inner), Some(wall)) if wall.is_finite() && wall >= 0.0 => Some(inner + 2.0 * wall),
+        _ => None,
+    };
+    Some(([a.x, a.y, a.z], [b.x, b.y, b.z], inner, outer))
+}
+
 /// The Properties fields of a structure's insertion point, which edit (its
 /// elevation is the rim's); moving it takes the connected pipes' ends along.
 pub const STRUCTURE_EASTING: &str = "ext_civil_structure_easting";

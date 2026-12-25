@@ -26,8 +26,8 @@ use crate::ui::window::section_volumes::{Running, SectionVolumesMsg, State};
 /// What a run needs, copied out of the drawing so it can be worked out off
 /// the window's thread.
 pub(crate) struct Prepared {
-    line: RoadLine,
-    work: Work,
+    pub(crate) line: RoadLine,
+    pub(crate) work: Work,
 }
 
 /// A run worked out in the background, then kept for Write.
@@ -57,7 +57,7 @@ fn objects_of(doc: &document::Document, name: &str) -> Vec<Handle> {
 
 /// The sample line groups of the drawing: name, alignment, stations and
 /// widths.
-fn groups(doc: &document::Document) -> Vec<(String, u64, Vec<f64>, f64, f64)> {
+pub(super) fn groups(doc: &document::Document) -> Vec<(String, u64, Vec<f64>, f64, f64)> {
     doc.entities()
         .filter_map(|e| {
             let EntityType::Extended(x) = e else { return None };
@@ -77,6 +77,12 @@ fn groups(doc: &document::Document) -> Vec<(String, u64, Vec<f64>, f64, f64)> {
 impl OpenCADStudio {
     /// Copies out what `request` needs from drawing `i`.
     fn section_volumes_prepare(&self, i: usize, request: &Request) -> Result<Prepared, String> {
+        self.sections_prepare(i, request, &request.surfaces())
+    }
+
+    /// Copies out what `request` needs from drawing `i`, cutting the
+    /// surfaces `names` (SECTIONSHEETS draws surfaces no pair compares).
+    pub(in crate::app) fn sections_prepare(&self, i: usize, request: &Request, names: &[String]) -> Result<Prepared, String> {
         let doc = &self.tabs[i].scene.session.document;
         let (_, alignment) = super::conform_surface::alignments(doc)
             .into_iter()
@@ -115,7 +121,7 @@ impl OpenCADStudio {
             return Err(crate::tf!("{} sections are too many (at most {}): use a longer interval.", found.len(), MOST_SECTIONS).into_owned());
         }
         let mut surfaces = Vec::new();
-        for name in request.surfaces() {
+        for name in names.iter().cloned() {
             let placed = super::surfaces::surfaces(doc).into_iter().find(|(n, _)| n.eq_ignore_ascii_case(&name));
             let tin = match placed {
                 Some((real, h)) => cv::engine_tin(doc, Handle::new(h)).ok_or_else(|| crate::tf!("Surface \"{}\" has no triangles.", real).into_owned())?,

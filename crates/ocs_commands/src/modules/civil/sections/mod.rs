@@ -10,6 +10,7 @@
 pub mod areas;
 pub mod job;
 pub mod section;
+pub mod sheet;
 pub mod stations;
 pub mod table;
 pub mod volumes;

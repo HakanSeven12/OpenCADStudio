@@ -1338,6 +1338,8 @@ pub(crate) struct DialogStates {
     /// The SECTIONVOLUMES panel and its work.
     pub(crate) section_volumes_dialog: Option<crate::ui::window::section_volumes::State>,
     pub(crate) section_volumes_job: Option<crate::app::commands::section_volumes::Job>,
+    pub(crate) section_sheets_dialog: Option<crate::ui::window::section_sheets::State>,
+    pub(crate) section_sheets_job: Option<crate::app::commands::section_sheets::Job>,
     /// POINTCLOUDCLASSIFY: its settings and its run.
     pub(crate) pointcloud_classify: crate::app::commands::pointcloud_classify::Classify,
     /// STOCKPILEVOLUME: its settings and its run.
@@ -3383,6 +3385,8 @@ impl OpenCADStudio {
                 corridor_section_dialog: None,
                 section_volumes_dialog: None,
                 section_volumes_job: None,
+                section_sheets_dialog: None,
+                section_sheets_job: None,
                 pointcloud_classify: Default::default(),
                 stockpile_volume: Default::default(),
                 conform_string_dialog: None,

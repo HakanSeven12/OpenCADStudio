@@ -2010,6 +2010,8 @@ impl OpenCADStudio {
             || tokens[0].eq_ignore_ascii_case("CHANGEELEVATION")
             // SECTIONVOLUMES the same.
             || tokens[0].eq_ignore_ascii_case("SECTIONVOLUMES")
+            // SECTIONSHEETS the same.
+            || tokens[0].eq_ignore_ascii_case("SECTIONSHEETS")
             // POINTCLOUDCLASSIFY the same.
             || tokens[0].eq_ignore_ascii_case("POINTCLOUDCLASSIFY")
             || tokens[0].eq_ignore_ascii_case("STOCKPILEVOLUME")

@@ -368,6 +368,7 @@ pub enum ModalKind {
     CorridorSection,
     /// SECTIONVOLUMES: cross sections, end-area volumes and the mass table.
     SectionVolumes,
+    SectionSheets,
     /// CONFORMSTRING: the string conformance report's settings.
     ConformString,
     /// EXTENDGRADE: carry an edge on at its grade.

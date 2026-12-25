@@ -62,6 +62,7 @@ impl OpenCADStudio {
             Some(K::CorridorProperties) => crate::t!("Corridor Properties").into_owned(),
             Some(K::CorridorSection) => crate::t!("Corridor Section").into_owned(),
             Some(K::SectionVolumes) => crate::t!("Section Volumes").into_owned(),
+            Some(K::SectionSheets) => crate::t!("Section Sheets").into_owned(),
             Some(K::ConformString) => crate::t!("String Conformance").into_owned(),
             Some(K::ExtendGrade) => crate::t!("Extend Grade").into_owned(),
             Some(K::AlignmentReport) => crate::t!("Alignment Report").into_owned(),
@@ -683,6 +684,10 @@ impl OpenCADStudio {
             super::super::ModalKind::CorridorSection => {
                 let state = self.dialogs.corridor_section_dialog.as_ref()?;
                 automatic_flow(ex, |flow| crate::ui::window::corridor_section::view_window(state, flow))
+            }
+            super::super::ModalKind::SectionSheets => {
+                let state = self.dialogs.section_sheets_dialog.as_ref()?;
+                automatic_flow(ex, |flow| crate::ui::window::section_sheets::view_window(state, flow))
             }
             super::super::ModalKind::SectionVolumes => {
                 let state = self.dialogs.section_volumes_dialog.as_ref()?;

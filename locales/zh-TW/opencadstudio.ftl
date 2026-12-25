@@ -14540,6 +14540,7 @@ grading-cmd =
     .gr-this-feature-line-s-site-is-graded-changing-it-would-reb = 此特徵線的工址已進行整地: 變更它會重建其整地, 目前尚不支援此功能. 未進行變更.
     .gr-the-grading-group-s-surface-is-not-built-again-it-holds = 整地群組的曲面不會重新建構: 它包含這些工具無法計算的整地。
     .gr-the-grading-group-s-surface-is-not-built-again-its-surface = 分級群組的地形未重新建立：其地形無法容納所有面。
+    .gr-infills-in-this-drawing-take-the-style-picked = Infills in this drawing take the style picked.
 
 ui-text =
     .ucs-face-select-a-face-to-draw-on = UCS FACE  選取要繪製的面:

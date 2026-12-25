@@ -1308,6 +1308,83 @@ mod tests {
         assert!(failed.is_empty(), "{}", failed.join("\n"));
     }
 
+    /// #4779: a bent tube keeps its ACIS form, in text and in binary, when it is moved to
+    /// national grid coordinates, whichever way it points and however it gets there, and again
+    /// when the body read back is written once more.
+    #[test]
+    fn a_bent_tube_moved_far_out_is_written_as_acis_in_every_direction() {
+        use document::entities::acis::{SabReader, SabWriter, SatDocument};
+        const ARM: [[f64; 3]; 9] = [
+            [0.0, 0.0, 17.5],
+            [0.0, 0.0, 18.454346],
+            [0.003936, 0.014688, 18.576717],
+            [0.015503, 0.057858, 18.691646],
+            [0.033999, 0.126885, 18.792141],
+            [0.058298, 0.21757, 18.87209],
+            [0.086922, 0.324398, 18.92663],
+            [0.118131, 0.44087, 18.952443],
+            [0.258819, 0.965926, 19.0],
+        ];
+        let far = [540005.0, 6580005.0, 0.0];
+        let tube = |points: &[[f64; 3]]| {
+            let plane = Plane::from_axes(points[0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
+            sweep_path(plane, &circle(0.03), SweepPath::Polyline3d { points, closed: false }, SweepOptions::default()).unwrap()
+        };
+        let turn = |degrees: f64| {
+            let (sin, cos) = degrees.to_radians().sin_cos();
+            ([cos, sin, 0.0], [-sin, cos, 0.0])
+        };
+        let one = |sat: &SatDocument| {
+            let (mut read, loss) = crate::acis::lift(sat);
+            if read.len() != 1 || !loss.is_empty() {
+                return Err(format!("{} bodies, {loss:?}", read.len()));
+            }
+            Ok(read.remove(0).brep)
+        };
+        let written = |body: &model::Brep| {
+            let mut sat = SatDocument::new();
+            crate::acis::append(body, &mut sat).map_err(|e| format!("not written: {e:?}"))?;
+            let sat = SatDocument::parse(&sat.to_sat_string()).map_err(|e| format!("{e:?}"))?;
+            one(&SabReader::read(&SabWriter::write(&sat)).map_err(|e| format!("{e:?}"))?).map_err(|e| format!("binary: {e}"))?;
+            one(&sat).map_err(|e| format!("text: {e}"))
+        };
+        let upright = tube(&ARM);
+        let expected = model::volume(&upright).unwrap();
+        let direction = |step: i32| {
+            let mut failed = Vec::new();
+            let degrees = f64::from(step) * 15.0;
+            let (x, y) = turn(degrees);
+            let round = |v: f64| (v * 1e6).round() / 1e6;
+            let turned = ARM.map(|p| [round(p[0] * x[0] + p[1] * y[0]), round(p[0] * x[1] + p[1] * y[1]), p[2]]);
+            let there = turned.map(|p| [p[0] + far[0], p[1] + far[1], p[2]]);
+            let moved = model::affine([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], far);
+            let made = [
+                ("translated", model::transform(&tube(&turned), &moved).unwrap()),
+                ("in place", tube(&there)),
+                ("turned and moved", model::transform(&upright, &model::affine(x, y, [0.0, 0.0, 1.0], far)).unwrap()),
+            ];
+            for (how, body) in made {
+                let again = written(&body).and_then(|once| written(&once).map_err(|e| format!("second time: {e}")));
+                match again {
+                    Ok(body) => match model::volume(&body) {
+                        Ok(volume) if (volume - expected).abs() < 1e-4 * expected => {}
+                        other => failed.push(format!("{degrees} {how}: volume {other:?}, not {expected}")),
+                    },
+                    Err(e) => failed.push(format!("{degrees} {how}: {e}")),
+                }
+            }
+            failed
+        };
+        let direction = &direction;
+        let failed: Vec<String> = std::thread::scope(|scope| {
+            let quarters: Vec<_> = (0..4)
+                .map(|q| scope.spawn(move || (0..24).filter(|step| step % 4 == q).flat_map(direction).collect::<Vec<_>>()))
+                .collect();
+            quarters.into_iter().flat_map(|q| q.join().unwrap()).collect()
+        });
+        assert!(failed.is_empty(), "{} of 72:\n{}", failed.len(), failed.join("\n"));
+    }
+
     #[test]
     fn a_pipe_round_a_bend_of_short_chords_is_swept_wherever_it_lies() {
         let mut failed = Vec::new();

@@ -89,20 +89,6 @@ pub fn parameter_on(curve: &r::Curve, p: [f64; 3]) -> Option<f64> {
         .map(|found| found.parameter)
 }
 
-/// `brep` moved by Solidcore's affine `matrix` (rows the images of x, y and z, then the
-/// translation), and for each of its faces the face of `brep` it was.
-pub fn transformed(brep: &r::Brep, matrix: &[[f64; 4]; 4]) -> Option<(r::Brep, Vec<u32>)> {
-    let (body, before) = solidcore_ops::Body::from_record(brep, true).ok()?;
-    body.transform(matrix).ok()?;
-    let (record, after) = body.to_record().ok()?;
-    let faces = after
-        .faces
-        .iter()
-        .map(|face| before.faces.iter().position(|f| f == face).map(|i| i as u32))
-        .collect::<Option<Vec<_>>>()?;
-    Some((record, faces))
-}
-
 /// Makes the pcurves the assembler has no closed form for: Solidcore's projection
 /// ([`pcurves_within`]), and where that finds none, each edge traced onto the surface.
 pub struct Traced;

@@ -2137,8 +2137,63 @@ fn clear_table_history(
     Ok(())
 }
 
+/// The extension dictionaries of `entity` and of its attributes.
+pub(in crate::scene) fn extension_dictionaries(
+    entity: &EntityType,
+) -> impl Iterator<Item = Handle> + '_ {
+    let attributes = match entity {
+        EntityType::Insert(insert) => &insert.attributes[..],
+        _ => &[],
+    };
+    std::iter::once(entity.common().xdictionary_handle)
+        .chain(attributes.iter().map(|a| a.common.xdictionary_handle))
+        .flatten()
+        .filter(|handle| !handle.is_null())
+}
+
+/// Take the extension dictionaries in `erased` that no object has any more
+/// out of `document`, with everything in them (#5902).
+pub(in crate::scene) fn remove_erased_dictionaries(
+    document: &mut Document,
+    erased: &rustc_hash::FxHashSet<Handle>,
+) {
+    let mut roots = erased.clone();
+    roots.retain(|root| document.objects.contains_key(root));
+    if roots.is_empty() {
+        return;
+    }
+    for entity in document.entities() {
+        for used in extension_dictionaries(entity) {
+            roots.remove(&used);
+        }
+    }
+    let gone = remove_owned_caches(document, roots);
+    // The list of all fields names none that went.
+    let lists: Vec<Handle> = document
+        .objects
+        .iter()
+        .filter(|(_, object)| {
+            matches!(object, ObjectType::FieldList(list) if list.fields.iter().any(|h| gone.contains(h)))
+        })
+        .map(|(handle, _)| *handle)
+        .collect();
+    for list in lists {
+        if let Some(ObjectType::FieldList(list)) = document.objects.get_mut(&list) {
+            list.fields.retain(|field| !gone.contains(field));
+        }
+    }
+}
+
 pub(super) fn remove_owned_cache(result: &mut Document, root: Handle) {
-    let mut owned = std::collections::BTreeSet::from([root]);
+    remove_owned_caches(result, [root]);
+}
+
+/// Remove `roots` and every object under them; the handles that went.
+fn remove_owned_caches(
+    result: &mut Document,
+    roots: impl IntoIterator<Item = Handle>,
+) -> std::collections::BTreeSet<Handle> {
+    let mut owned: std::collections::BTreeSet<Handle> = roots.into_iter().collect();
     loop {
         let children = result
             .objects
@@ -2156,7 +2211,7 @@ pub(super) fn remove_owned_cache(result: &mut Document, root: Handle) {
         }
         owned.extend(children);
     }
-    for handle in owned {
+    for &handle in &owned {
         let applications = result
             .object_xdata(handle)
             .map(|data| {
@@ -2171,8 +2226,10 @@ pub(super) fn remove_owned_cache(result: &mut Document, root: Handle) {
         }
         result.block_representations.remove(&handle);
         result.block_visibility_params.remove(&handle);
+        result.fields.remove(&handle);
         result.objects.remove(&handle);
     }
+    owned
 }
 
 fn table_history_owner(doc: &Document, insert: Handle) -> Result<Option<Handle>, &'static str> {

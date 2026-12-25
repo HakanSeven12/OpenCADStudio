@@ -164,6 +164,7 @@ mod civil_query;
 mod objects_query;
 mod meshing;
 mod surfacing;
+mod setting_value;
 mod sysvars;
 pub(crate) mod xref_pick;
 

@@ -418,6 +418,13 @@ mod tests {
                     increasing: true,
                 }],
             },
+            TableOperation::UcsCreate {
+                name: "Site".into(),
+                origin: [1.0, 2.0, 3.0],
+                x_axis: [0.0, 1.0, 0.0],
+                y_axis: [-1.0, 0.0, 0.0],
+            },
+            TableOperation::AppIdCreate { name: "SPM".into() },
         ] {
             let bytes = bincode::serialize(&PluginRequest::TableOperation {
                 operation: operation.clone(),

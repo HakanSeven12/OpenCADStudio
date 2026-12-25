@@ -236,6 +236,17 @@ impl<'a> HostSession<'a> {
         }
     }
 
+    /// [`Self::system_variable`], and what SETVAR answers for the rest.
+    pub fn read_system_variable(&mut self, name: &str) -> Option<HostSettingValue> {
+        use crate::app::setting_value::SettingValue;
+        self.system_variable(name).or_else(|| {
+            Some(match self.app.setting_value(self.tab, &name.to_ascii_uppercase())? {
+                SettingValue::Number(value) => HostSettingValue::Number(value),
+                SettingValue::Text(value) => HostSettingValue::Text(value),
+            })
+        })
+    }
+
     pub fn set_system_variable(
         &mut self,
         name: &str,

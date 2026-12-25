@@ -160,6 +160,9 @@ impl HostApi for HostSession<'_> {
     fn system_variable(&self, name: &str) -> Option<HostSettingValue> {
         self.system_variable(name)
     }
+    fn read_system_variable(&mut self, name: &str) -> Option<HostSettingValue> {
+        self.read_system_variable(name)
+    }
     fn set_system_variable(
         &mut self,
         name: &str,

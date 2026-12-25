@@ -331,14 +331,18 @@ pub fn side_of(document: &Document, footprint: Handle, pick: [f64; 2]) -> Option
 /// with the grading).
 pub fn cut_fill_points(document: &Document, footprint: Handle) -> Vec<(f64, f64)> {
     let Some((segments, _)) = footprint_segments(document, footprint) else { return Vec::new() };
-    let mut out: Vec<(f64, f64)> = document.entities().filter_map(link_of).filter(|l| l.footprint == footprint).flat_map(|l| {
-        let Target::Surface(surface) = l.spec.target else { return Vec::new() };
-        let cut = engine_tin(document, surface).and_then(|t| t.cutter().ok());
-        cut.map_or(Vec::new(), |cut| crossings(&cut, &segments, l.spec.range))
-    }).collect();
+    let mut out: Vec<(f64, f64)> = document.entities().filter_map(link_of).filter(|l| l.footprint == footprint).flat_map(|l| surface_crossings(document, &segments, &l)).collect();
     out.sort_by(|a, b| a.0.total_cmp(&b.0));
     out.dedup_by(|a, b| (a.0 - b.0).abs() < SAME);
     out
+}
+
+/// The [`crossings`] of a grading with the surface it projects to; none for
+/// another target.
+fn surface_crossings(document: &Document, segments: &[tie::Segment], link: &Link) -> Vec<(f64, f64)> {
+    let Target::Surface(surface) = link.spec.target else { return Vec::new() };
+    let cut = engine_tin(document, surface).and_then(|t| t.cutter().ok());
+    cut.map_or(Vec::new(), |cut| crossings(&cut, segments, link.spec.range))
 }
 
 /// Where the footprint `segments` passes through the surface `cut`
@@ -1847,7 +1851,7 @@ fn distance_record(document: &Document, link: &Link, layer: &str) -> Option<c3d:
     // with its marker at its label point.
     // ponytail: a marker's elevation is its face's mean (the records' rule
     // not found).
-    if let ([segment], [first, last], [(c, _)]) = (&graded.segments[..], &day.clone()[..], &crossings(document, &graded.segments, link)[..]) {
+    if let ([segment], [first, last], [(c, _)]) = (&graded.segments[..], &day.clone()[..], &surface_crossings(document, &graded.segments, link)[..]) {
         let m = segment.at(*c);
         let (a, m, b) = ([segment.a.x, segment.a.y, segment.a.z], [m.x, m.y, m.z], [segment.b.x, segment.b.y, segment.b.z]);
         let mark = |face: [[f64; 3]; 3]| label_point(&[face.iter().map(|p| [p[0], p[1]]).collect()]).map(|[x, y]| [x, y, face.iter().map(|p| p[2]).sum::<f64>() / 3.0]);

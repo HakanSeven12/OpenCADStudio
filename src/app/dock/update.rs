@@ -876,7 +876,9 @@ impl OpenCADStudio {
                 self.palettes.count_palette.show = false;
                 self.ribbon.set_count_palette(false);
             }
-            PanelId::GeometryCleanup => self.palettes.geometry_cleanup.show = false,
+            // As GEOMETRYCLEANUPCLOSE: a scan that runs stops, and review mode
+            // ends.
+            PanelId::GeometryCleanup => self.set_geometry_cleanup(false),
             PanelId::QuickProfile => self.quick_profile_closed(),
             PanelId::SurfaceExplorer => self.palettes.surface_explorer.show = false,
             PanelId::NamedSelections => {

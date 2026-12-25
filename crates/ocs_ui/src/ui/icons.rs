@@ -1793,12 +1793,13 @@ mod tests {
             let at = svg.find("fill=\"#").expect("a filled lamp") + 7;
             u32::from_str_radix(&svg[at..at + 6], 16).unwrap()
         };
-        for theme in Theme::ALL {
-            let on = color(&recolor_semantic_svg(layer_visible(true), theme));
-            let off = color(&recolor_semantic_svg(layer_visible(false), theme));
+        // The small drawing and the one for large sizes and sharp screens.
+        for (theme, size) in Theme::ALL.iter().flat_map(|theme| [(theme, 16.0), (theme, 32.0)]) {
+            let lamp = |on| color(&recolor_semantic_svg(art_for(layer_visible(on), size), theme));
+            let (on, off) = (lamp(true), lamp(false));
             let [_, red, green, blue] = on.to_be_bytes();
-            assert!(red > green && green > blue && red - blue > 60, "{theme}: {on:06x}");
-            assert_ne!(on, off, "{theme}");
+            assert!(red > green && green > blue && red - blue > 60, "{theme} {size}: {on:06x}");
+            assert_ne!(on, off, "{theme} {size}");
         }
     }
 

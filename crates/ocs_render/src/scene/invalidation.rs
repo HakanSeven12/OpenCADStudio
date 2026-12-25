@@ -697,10 +697,13 @@ impl Scene {
     /// The background a cache key mixes in: none when the sets are shared
     /// across backgrounds (see [`Self::sets_follow_background`]).
     pub(crate) fn key_bg(&self, bg: [f32; 4]) -> [f32; 4] {
-        if self.sets_follow_background() {
-            bg
-        } else {
+        if !self.sets_follow_background() {
             [-1.0; 4]
+        } else if self.tessellation.plotting.get() {
+            // The screen's sets hold the fades a plot leaves out.
+            [bg[0], bg[1], bg[2], -1.0]
+        } else {
+            bg
         }
     }
 

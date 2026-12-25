@@ -2,7 +2,7 @@
 //! palette: the scan of the selected objects and the repair of one error.
 
 use crate::app::{Message, OpenCADStudio};
-use crate::modules::manage::geometry_cleanup as cleanup;
+use crate::modules::manage::geometry_cleanup::{self as cleanup, SharedObjects};
 use crate::modules::manage::geometry_cleanup_settings::{
     clean_tolerance, CleanupSettings, MIN_TOLERANCE,
 };
@@ -34,12 +34,17 @@ inventory::submit!(crate::modules::registry::VariableNames(|| SYSVARS.to_vec()))
 /// The colour index of the picked error's objects in review mode (red).
 const REVIEW_COLOR: i16 = 1;
 
-/// A scan of this many curves or more runs off the UI thread, and the
-/// palette can be closed while it runs. A scan of fewer is done at once.
+/// A scan or a proposal that reads this many objects or more runs off the
+/// UI thread, and the palette can be closed while it runs. One that reads
+/// fewer is done at once.
 const BACKGROUND_FROM: usize = 10_000;
 
 /// The name of the scan's background task, in its failure message.
 pub(in crate::app) const SCAN_TASK: &str = "Geometry Cleanup scan";
+
+/// The name of the background task that proposes a tolerance for the
+/// Settings dialog, in its failure message.
+const PROPOSE_TASK: &str = "Geometry Cleanup tolerance";
 
 #[cfg(test)]
 thread_local! {
@@ -189,22 +194,6 @@ impl OpenCADStudio {
         }
     }
 
-    /// The curves of the objects that Geometry Cleanup may read, with
-    /// their handles.
-    fn geometry_cleanup_curves(&self, i: usize, objects: &[Handle]) -> Vec<(Handle, Curve)> {
-        let document = &self.tabs[i].scene.session.document;
-        objects
-            .iter()
-            .filter(|handle| cleanup::is_candidate(document, **handle))
-            .filter_map(|handle| {
-                Some((
-                    *handle,
-                    cleanup::cleanup_curve(document.get_entity(*handle)?)?,
-                ))
-            })
-            .collect()
-    }
-
     /// The direction of the UCS X axis in tab `i`, in radians from the WCS
     /// X axis, when the UCS is turned only about Z; otherwise 0.
     fn geometry_cleanup_x_axis(&self, i: usize) -> f64 {
@@ -232,61 +221,25 @@ impl OpenCADStudio {
             .unwrap_or_default()
     }
 
-    /// What a scan of `objects` in tab `i` reads. To propose the tolerances
-    /// it copies the curves of the whole drawing once, and takes those of
-    /// `objects` from them.
+    /// What a scan of `objects` in tab `i` reads. It takes the objects as
+    /// they are now and does not read their curves: the scan does.
     fn geometry_cleanup_scan_input(
         &self,
         i: usize,
         objects: &[Handle],
         tolerances: ScanTolerances,
     ) -> ScanInput {
-        let x_axis = self.geometry_cleanup_x_axis(i);
-        let ScanTolerances::Proposed(_) = tolerances else {
-            return ScanInput {
-                curves: self.geometry_cleanup_curves(i, objects),
-                tolerances,
-                x_axis,
-            };
-        };
-        let drawing = self.geometry_cleanup_curves(i, &self.geometry_cleanup_model_space(i));
-        let at: std::collections::HashMap<Handle, usize> = drawing
-            .iter()
-            .enumerate()
-            .map(|(n, (handle, _))| (*handle, n))
-            .collect();
-        let curves = objects
-            .iter()
-            .filter_map(|handle| at.get(handle).map(|&n| drawing[n].clone()))
-            .collect();
         ScanInput {
-            curves,
-            tolerances: ScanTolerances::Proposed(
-                drawing.into_iter().map(|(_, curve)| curve).collect(),
-            ),
-            x_axis,
+            objects: SharedObjects::of(&self.tabs[i].scene.session.document, objects),
+            tolerances,
+            x_axis: self.geometry_cleanup_x_axis(i),
         }
     }
 
-    /// The objects in model space that Geometry Cleanup may read.
-    pub(in crate::app) fn geometry_cleanup_model_space(&self, i: usize) -> Vec<Handle> {
+    /// The objects of tab `i` that a tolerance is proposed from.
+    fn geometry_cleanup_drawing(&self, i: usize) -> SharedObjects {
         let document = &self.tabs[i].scene.session.document;
-        document
-            .entities()
-            .map(|entity| entity.common().handle)
-            .filter(|handle| cleanup::is_candidate(document, *handle))
-            .collect()
-    }
-
-    /// The tolerance proposed for the drawing of tab `i`.
-    pub(in crate::app) fn geometry_cleanup_proposed(&self, i: usize) -> f64 {
-        let objects = self.geometry_cleanup_model_space(i);
-        let drawing: Vec<Curve> = self
-            .geometry_cleanup_curves(i, &objects)
-            .into_iter()
-            .map(|(_, curve)| curve)
-            .collect();
-        proposed(&drawing)
+        SharedObjects::of(document, &cleanup::model_space_objects(document))
     }
 
     /// Scan `objects` and show what was found. A new scan (`tolerances` is
@@ -310,7 +263,7 @@ impl OpenCADStudio {
             (None, Some(settings)) => {
                 ScanTolerances::Given(settings.tolerances(), settings.angle_tolerances())
             }
-            (None, None) => ScanTolerances::Proposed(Vec::new()),
+            (None, None) => ScanTolerances::Proposed(self.geometry_cleanup_drawing(i)),
         };
         if !rescan {
             // A new selection ends review mode.
@@ -330,7 +283,12 @@ impl OpenCADStudio {
             started: false,
             after: None,
         };
-        if self.geometry_cleanup_in_background(job.input.curves.len()) {
+        // A scan of a few objects can still read a large drawing.
+        let drawing = match &job.input.tolerances {
+            ScanTolerances::Proposed(drawing) => drawing.len(),
+            ScanTolerances::Given(..) => 0,
+        };
+        if self.geometry_cleanup_in_background(job.input.objects.len().max(drawing)) {
             // It starts when this message has been handled.
             self.palettes.geometry_cleanup.job = Some(job);
             self.geometry_cleanup_review_display(i);
@@ -342,13 +300,13 @@ impl OpenCADStudio {
         self.geometry_cleanup_finish(i, job, output);
     }
 
-    /// Whether a scan of `curves` curves runs off the UI thread.
-    fn geometry_cleanup_in_background(&self, curves: usize) -> bool {
+    /// Whether work that reads `objects` objects runs off the UI thread.
+    fn geometry_cleanup_in_background(&self, objects: usize) -> bool {
         #[cfg(test)]
         if self.palettes.geometry_cleanup.background_always {
             return true;
         }
-        curves >= BACKGROUND_FROM
+        objects >= BACKGROUND_FROM
     }
 
     /// Start the scan job, off the UI thread, once the message that made it
@@ -441,6 +399,13 @@ impl OpenCADStudio {
         self.geometry_cleanup_review_display(i);
         if let Some(after) = job.after {
             self.geometry_cleanup_pick_next(i, &after);
+        }
+        if job.started {
+            // To release the objects of a large scan takes milliseconds:
+            // not on the UI thread. Where no thread can start, the input is
+            // released here.
+            let input = job.input;
+            let _ = std::thread::Builder::new().spawn(move || drop(input));
         }
     }
 
@@ -842,18 +807,35 @@ impl OpenCADStudio {
         let i = self.active_tab;
         match m {
             GeometryCleanupMsg::OpenSettings => {
-                let proposed = self.geometry_cleanup_proposed(i);
-                let settings = self
-                    .palettes.geometry_cleanup
-                    .settings
-                    .clone()
-                    .unwrap_or_else(|| CleanupSettings::proposed(proposed));
-                self.palettes.geometry_cleanup.dialog = Some(SettingsDialog::new(
-                    &settings,
-                    proposed,
-                    self.palettes.geometry_cleanup.settings_file.clone(),
-                ));
+                let drawing = self.geometry_cleanup_drawing(i);
+                let later = self.geometry_cleanup_in_background(drawing.len());
+                let proposed = (!later).then(|| proposed(&drawing));
+                let palette = &mut self.palettes.geometry_cleanup;
+                palette.proposals += 1;
+                let id = palette.proposals;
+                let file = palette.settings_file.clone();
+                palette.dialog = Some(match &palette.settings {
+                    Some(settings) => SettingsDialog::new(settings, proposed, file),
+                    None => SettingsDialog::with_proposed(proposed, file),
+                });
                 self.active_modal = Some(crate::app::ModalKind::GeometryCleanupSettings);
+                if later {
+                    return crate::app::update::background_task(
+                        PROPOSE_TASK,
+                        move || self::proposed(&drawing),
+                        move |proposed| {
+                            Message::GeometryCleanup(GeometryCleanupMsg::SettingsProposed(
+                                id, proposed,
+                            ))
+                        },
+                    );
+                }
+            }
+            GeometryCleanupMsg::SettingsProposed(id, proposed) => {
+                let palette = &mut self.palettes.geometry_cleanup;
+                if let Some(dialog) = palette.dialog.as_mut().filter(|_| palette.proposals == id) {
+                    dialog.set_proposed(proposed);
+                }
             }
             GeometryCleanupMsg::SettingsTolerance(kind, value) => {
                 if let Some(dialog) = self.palettes.geometry_cleanup.dialog.as_mut() {
@@ -994,7 +976,7 @@ impl OpenCADStudio {
                 // model space when the palette has no scan of this drawing.
                 let objects = match self.geometry_cleanup_scan_here(i) {
                     Some(scan) => scan.objects.clone(),
-                    None => self.geometry_cleanup_model_space(i),
+                    None => cleanup::model_space_objects(&self.tabs[i].scene.session.document),
                 };
                 self.set_geometry_cleanup(true);
                 self.geometry_cleanup_scan(i, objects, Some(tolerances), true);
@@ -1243,8 +1225,13 @@ fn scan_tolerances(scan: &Scan) -> (Tolerances, AngleTolerances) {
 
 /// The tolerance proposed for a drawing of `drawing` curves, as the
 /// settings keep it, so that the palette and the dialog show the same value.
-fn proposed(drawing: &[Curve]) -> f64 {
-    clean_tolerance(proposed_tolerance(drawing)).unwrap_or(MIN_TOLERANCE)
+fn proposed(drawing: &SharedObjects) -> f64 {
+    let curves: Vec<Curve> = drawing
+        .curves()
+        .into_iter()
+        .map(|(_, curve)| curve)
+        .collect();
+    clean_tolerance(proposed_tolerance(&curves)).unwrap_or(MIN_TOLERANCE)
 }
 
 /// What a scan finds: the errors, each within the tolerance of its type,
@@ -1260,7 +1247,7 @@ pub(super) fn scan_of(input: &ScanInput, stop: &AtomicBool) -> Option<ScanOutput
             (settings.tolerances(), settings.angle_tolerances())
         }
     };
-    let kept = &input.curves;
+    let kept = input.objects.curves();
     let curves: Vec<Curve> = kept.iter().map(|(_, curve)| curve.clone()).collect();
     let ends = end_errors_until(&curves, tolerances, Tolerance::new(WELD), stop)?
         .into_iter()

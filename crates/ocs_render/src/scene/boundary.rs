@@ -17,7 +17,7 @@ pub struct BoundarySource {
 }
 
 /// Boundary welding tolerance for tessellated wires.
-const WELD_TOLERANCE: f64 = 1.0e-6;
+pub(super) const WELD_TOLERANCE: f64 = 1.0e-6;
 
 #[cfg(any(test, feature = "test-hooks"))]
 thread_local! {

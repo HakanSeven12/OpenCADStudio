@@ -112,6 +112,8 @@ impl Scene {
                 };
             }
         }
+        self.session
+            .copy_viewport_layer_overrides([(source_sheet, target_sheet)]);
         // The scale the source sheet stores decides which annotative objects
         // on it show; the copy shows the same ones.
         if let Some(scale) =

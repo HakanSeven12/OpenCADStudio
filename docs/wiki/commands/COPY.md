@@ -22,5 +22,6 @@ ribbon: Draw tab › Modify panel
 
 ## Notes
 - A preview of the copies follows the cursor.
+- A copied layout viewport keeps the layers its source freezes and the colors, linetypes, lineweights and transparency its source gives them ([`VPLAYER`](VPLAYER-Command)).
 - Picking the base point also puts the selected objects on the clipboard with that base point, so you can paste them later with [`PASTECLIP`](PASTECLIP-Command).
 - The base point in the prompt uses the drawing's length format ([`LUNITS`](LUNITS-System-Variable), [`LUPREC`](LUPREC-System-Variable)). An architectural drawing shows `1'-6",6"` where a decimal drawing shows `18.0000,6.0000`.

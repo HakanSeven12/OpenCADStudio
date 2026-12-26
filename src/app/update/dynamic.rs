@@ -812,13 +812,32 @@ impl OpenCADStudio {
         {
             return None;
         }
+        // A step whose own answer is a number takes one typed alone into the
+        // first box as that; a second value, `@`, `#` or a typed `<angle`
+        // makes it a point.
+        let number_alone = self.keys.angle_override.is_none()
+            && !self.dyn_ui.dyn_user_reshaped
+            && !self.dyn_ui.dyn_coord_wcs
+            && self.dyn_ui.dyn_coord_absolute == self.prefs.dyn_pointer_absolute
+            && self.tabs[i]
+                .active_cmd
+                .as_ref()
+                .is_some_and(|c| c.point_step_reads_number())
+            && self.tabs[i]
+                .dyn_fields
+                .iter()
+                .enumerate()
+                .all(|(n, f)| f.buffer.is_some() == (n == 0));
         // OTRACK and Extension both allow a typed scalar to act as a
         // distance measured along the active reference ray, unless the box
         // shown asks for a width on its own.
         let roles: Vec<_> = self.tabs[i].dyn_fields.iter().map(|f| f.role).collect();
         let asks_for_width = roles[0] == crate::command::DynRole::Width
             && !roles.contains(&crate::command::DynRole::Height);
-        if let Some((base, dir)) = self.active_distance_ray(i).filter(|_| !asks_for_width) {
+        if let Some((base, dir)) = self
+            .active_distance_ray(i)
+            .filter(|_| !asks_for_width && !number_alone)
+        {
             // A point step that also takes keywords (RECT's first corner,
             // PLINE) still reads the scalar as a distance along the ray, as
             // the Distance box shown for it promises (#4832).
@@ -874,7 +893,7 @@ impl OpenCADStudio {
                     || c.dynamic_input().is_some_and(|c| c.dyn_commit_as_text())
             })
             .unwrap_or(false);
-        if wants_text {
+        if wants_text || number_alone {
             let text = self.tabs[i]
                 .dyn_fields
                 .iter()
@@ -891,7 +910,7 @@ impl OpenCADStudio {
                 .as_ref()
                 .map(|command| command.dynamic_input().is_none_or(|c| c.dyn_auto_sign_angle()))
                 .unwrap_or(true);
-            let text = if auto_sign {
+            let text = if auto_sign && !number_alone {
                 self.dyn_sign_angle_text(i, text)
             } else {
                 text

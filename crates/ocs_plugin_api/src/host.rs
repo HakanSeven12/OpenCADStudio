@@ -1965,6 +1965,18 @@ pub enum InteractiveInputKind {
     /// plugin the plain number; text that does not read as one, such as a
     /// keyword, reaches the plugin as typed.
     Number(NumberKind),
+    /// A point step that also takes typed text (API v105). It is a
+    /// [`InteractiveInputKind::Point`] step in every other respect: object
+    /// snaps, tracking and the coordinate boxes work, and a typed coordinate
+    /// (absolute, relative or polar) arrives as the point. Text that is not a
+    /// point, such as a keyword, reaches the plugin through
+    /// [`InteractiveCommand::on_text_input`].
+    ///
+    /// `number` says what a bare number is. `None`: a distance along the
+    /// cursor direction, as at any point prompt. `Some(kind)`: the step's own
+    /// answer (a distance or an angle), handed on as a
+    /// [`InteractiveInputKind::Number`] step's is.
+    PointOrText { number: Option<NumberKind> },
 }
 
 /// What an [`InteractiveInputKind::Number`] step reads.

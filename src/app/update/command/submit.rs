@@ -668,7 +668,12 @@ impl OpenCADStudio {
 
             // OTRACK and Extension both allow a bare scalar to act as a
             // distance measured along the active reference ray.
-            if self.active_distance_ray(i).is_some() {
+            // A step that asks for a number of its own reads it below.
+            let reads_number = self.tabs[i]
+                .active_cmd
+                .as_ref()
+                .is_some_and(|c| c.point_step_reads_number());
+            if !reads_number && self.active_distance_ray(i).is_some() {
                 if let Some(task) = self.try_direct_distance_entry(&text) {
                     return task;
                 }

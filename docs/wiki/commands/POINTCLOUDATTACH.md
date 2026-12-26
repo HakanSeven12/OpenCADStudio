@@ -1,6 +1,6 @@
 ---
 summary: Attaches a point cloud scan (.rcs), scan project (.rcp) or LAS file (.las) to the drawing and places it with an insertion point, scale and rotation.
-related: POINTCLOUDMANAGER, POINTCLOUDCROP, POINTCLOUDSTYLIZE, POINTCLOUDCOLORMAP, SURFACEFROMPOINTCLOUD, EXTERNALREFERENCES
+related: POINTCLOUDMANAGER, GEOGRAPHICLOCATION, POINTCLOUDCROP, POINTCLOUDSTYLIZE, POINTCLOUDCOLORMAP, SURFACEFROMPOINTCLOUD, EXTERNALREFERENCES
 ribbon: Insert tab › Reference panel (Attach Underlay drop-down)
 web: Point cloud files cannot be attached in the web app.
 ---
@@ -10,7 +10,7 @@ web: Point cloud files cannot be attached in the web app.
 2. The Attach Point Cloud dialog opens. Check the file details and set the path type, placement and options.
 3. Click **Attach**.
 4. For each placement value left on **On screen**, answer the command-line prompt:
-   - `Specify insertion point <0,0>:` pick or type a point. Enter uses the origin of the current UCS.
+   - `Specify insertion point or [Georeferencing] <0,0>:` pick or type a point. Enter uses the origin of the current UCS. **Georeferencing** asks what the two boxes of the dialog say.
    - `Specify scale factor <1>:` type a positive factor. Arithmetic works (`=1/2`); a unit name does not. Enter uses 1.
    - `Specify rotation angle <0>:` type an angle in the drawing's angle unit, or name a unit (`100g`). You can also pick a second point to give the angle from the insertion point. Enter uses 0.
 
@@ -22,17 +22,47 @@ The command line reports `1 point cloud attached`.
 | **Preview** | The project's preview picture, when the file has one. Otherwise the cloud from above. |
 | **File details** | Number of scans and points, which data the file holds (RGB, intensity, normals, classification), its size, unit, and where it was found. **Browse...** picks another file. |
 | **Path type** | **Full path**, **Relative path** or **No path** (file name only). The saved path is shown below. |
+| **Georeferencing** | **Georeferenced** and **Scaled to grid**, both ticked to start with. See [below](#georeferenced-and-scaled-to-grid). |
 | **Placement** | Insertion point (X, Y, Z), scale and rotation. Each one is either typed here or, with **On screen**, asked for on the command line. |
 | **Options** | **Lock point cloud** attaches it locked. **Zoom to point cloud** zooms to it after it is placed (on by default). **Use geographic location** is shown but not available. |
 
 ## Command-line form
 `-POINTCLOUDATTACH` skips the file browser and the dialog. It asks for everything on the command line, which suits scripts:
 1. `Path to point cloud file to attach:` type the file path. A file that does not exist is asked for again.
-2. `Specify insertion point <0,0>:`
+2. `Specify insertion point or [Georeferencing] <0,0>:`
 3. `Specify scale factor <1>:`
 4. `Specify rotation angle <0>:`
 
 `POINTCLOUDATTACH` followed by a file name, or with [`FILEDIA`](FILEDIA-System-Variable) set to 0, also uses these prompts.
+
+Type `G` (**Georeferencing**) at the insertion point to say that a cloud is not georeferenced or not scaled. A script that does not use the option attaches as if both answers were Yes. It asks:
+1. `Is the point cloud georeferenced? [Yes/No] <Yes>:`
+2. `Is it scaled to grid? [Yes/No] <Yes>:`
+3. Only after Yes and No: `Specify combined scale factor (grid and height) <from its position>:` type the factor, or press Enter to have it worked out. If the drawing has no coordinate system, it has to be typed.
+4. Then: `Specify the point that stays in place, such as the scanner <middle of the cloud>:`
+
+The insertion point is asked for again after that.
+
+## Georeferenced and Scaled to grid
+A cloud from a scanner that was set up on survey coordinates lies where the survey is. If its lengths are the ones measured on the ground, its plan is a little too large (or too small) for the grid of the map projection. A cloud with the scanner's own coordinates still has to be placed.
+
+| Georeferenced | Scaled to grid | What happens |
+|---|---|---|
+| Yes | Yes | The cloud is attached as it is. |
+| Yes | No | The cloud stays in place, and its plan is multiplied by the combined factor. |
+| No | Yes or No | The cloud is attached at true size and is never scaled. A warning says so, and the Point Cloud Manager lists it under **Floating**. |
+
+- **The combined factor** is the point scale of the drawing's coordinate system ([`GEOGRAPHICLOCATION`](GEOGRAPHICLOCATION-Command)) at the middle of the cloud, times the height factor there: the mean radius of the ellipsoid divided by that radius plus the height. The dialog shows the two parts, their product and the height it was worked out with. That height is the level of the middle of the cloud, as the drawing has it. A height above sea level differs from one above the ellipsoid by the height of the geoid; 50 m of it change the factor by 8 parts in a million.
+- **Type over the factor** to use another one. If the drawing has no coordinate system, no factor can be worked out and one has to be typed.
+- **Only east and north are scaled.** The level of every point stays as it is.
+- **The point that stays in place** is the middle of the cloud. A scan should be scaled about the scanner, which a LAS file does not name: type its east and north if you know them. A point 50 m off moves the cloud by 20 mm at a factor of 0.9996.
+- **Several stations in one file** that are not scaled cannot all be right with one factor and one point. Export the scan with one file per station.
+- A drawing in feet is worked out in feet. In any other unit than feet or metres, the coordinates are taken in the unit of the coordinate system.
+- If a cloud is said to be georeferenced and its middle is less than 1 km from 0,0, a warning asks whether it is.
+- The answers, the factor and its height are saved with the cloud, as extended data under the name `OCS_POINTCLOUD_STATE`, and Properties shows them. With both boxes ticked nothing is saved, and a cloud without this data counts as georeferenced and scaled.
+- [`SURFACEFROMPOINTCLOUD`](SURFACEFROMPOINTCLOUD-Command), [`STOCKPILEVOLUME`](STOCKPILEVOLUME-Command) and [`QUICKPROFILE`](QUICKPROFILE-Command) say so when they use a cloud that is not georeferenced.
+
+Properties has a **Plan scale** and a **Height scale** for a cloud. Typing one does not change the other.
 
 ## LAS files
 Versions 1.0 to 1.4 with point formats 0 to 10 are read: the position of each point, its colour, its intensity and its class.

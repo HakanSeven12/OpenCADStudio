@@ -346,7 +346,7 @@ impl OpenCADStudio {
         tab_id: u64,
         generation: u64,
         label: String,
-        placement: PointCloudPlacement,
+        mut placement: PointCloudPlacement,
         cloud: Option<Arc<point_cloud::CloudPoints>>,
     ) {
         let Some(i) = self.import_target(tab_id, generation) else {
@@ -364,6 +364,13 @@ impl OpenCADStudio {
             self.command_line.push_error("Attach point cloud failed");
             return;
         };
+        let document = &self.tabs[i].scene.session.document;
+        let Some(state) = cloud_georeference::georeference(document, points.bounds, &mut placement) else {
+            self.command_line.push_error(&crate::t!("No scale factor can be worked out at the position of the point cloud: type it, or set the coordinate system with GEOGRAPHICLOCATION."));
+            self.command_line.push_error("Attach point cloud failed");
+            return;
+        };
+        let middle = cloud_georeference::middle(points.bounds, placement.insertion, placement.axes);
         let path = placement.path.to_string_lossy().into_owned();
         let options = placement.options.clone();
         // The path stored: as chosen; relative to the drawing once it has a
@@ -468,9 +475,11 @@ impl OpenCADStudio {
                     data.reactor_handle = reactor;
                 }
             }
+            state.write(&mut self.tabs[i].scene.session.document, cloud);
             // Those of an attach that was undone go now.
             self.release_point_clouds();
             self.say_survey(i, &points);
+            self.say_georeference(i, &state, middle);
             self.command_line.push_output("1 point cloud attached");
             if relative_later {
                 self.tabs[i].xref_relative_on_save.insert(format!(
@@ -712,7 +721,7 @@ mod prompt_read_tests {
             history(&app)
         );
         assert!(
-            history(&app).ends_with("Specify insertion point <0,0>:"),
+            history(&app).ends_with("Specify insertion point or [Georeferencing] <0,0>:"),
             "{}",
             history(&app)
         );
@@ -1002,3 +1011,7 @@ mod display_read_tests {
 #[cfg(test)]
 #[path = "las_attach_tests.rs"]
 mod las_attach_tests;
+
+#[cfg(test)]
+#[path = "cloud_georeference_tests.rs"]
+mod cloud_georeference_tests;

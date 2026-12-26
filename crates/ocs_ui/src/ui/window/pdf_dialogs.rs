@@ -72,6 +72,12 @@ pub enum PdfDialogMsg {
     CloudRotation(String),
     CloudLock(bool),
     CloudZoom(bool),
+    CloudGeoreferenced(bool),
+    CloudScaled(bool),
+    /// The combined factor, typed over.
+    CloudFactor(String),
+    /// The point that stays in place when the plan is scaled: E or N.
+    CloudFixed(usize, String),
     CloudOk,
     /// A point cloud read off the UI thread for the Attach Point Cloud
     /// window: the file, and the cloud (None: no scan could be read).
@@ -1137,6 +1143,20 @@ pub struct PointCloudAttachState {
     pub rotation: String,
     pub lock: bool,
     pub zoom: bool,
+    /// The box around the points, in the file's coordinates.
+    pub bounds: Option<[[f64; 3]; 2]>,
+    pub georeferenced: bool,
+    pub scaled: bool,
+    /// The combined factor, worked out from the position until it is typed.
+    pub factor: String,
+    pub factor_typed: bool,
+    /// What the factor was worked out with, or why there is none.
+    pub factor_note: String,
+    /// The point that stays in place, the middle of the cloud until typed.
+    pub fixed: [String; 2],
+    pub fixed_typed: bool,
+    /// What to look at before attaching.
+    pub warning: String,
 }
 
 /// A switch that cannot be used here: dimmed, not pressable.
@@ -1144,6 +1164,50 @@ fn off_chip<'a>(label: String) -> Element<'a, Message> {
     container(text(label).size(11).style(muted_style))
         .padding([4, 10])
         .into()
+}
+
+/// The two questions, and the combined factor when they ask for one.
+fn georeferencing<'a>(state: &'a PointCloudAttachState) -> Element<'a, Message> {
+    let tick = |label: String, on: bool, message: fn(bool) -> PdfDialogMsg| {
+        checkbox(on).label(label).size(14).text_size(11).on_toggle(move |on| msg(message(on)))
+    };
+    let note = |said: String| text(said).size(10).style(muted_style);
+    let mut content = column![
+        tick(t!("Georeferenced").into_owned(), state.georeferenced, PdfDialogMsg::CloudGeoreferenced),
+        tick(t!("Scaled to grid").into_owned(), state.scaled, PdfDialogMsg::CloudScaled),
+    ]
+    .spacing(6);
+    if state.georeferenced && !state.scaled {
+        content = content
+            .push(text(t!("Scale factor: combined (grid and height)")).size(11))
+            .push(field(
+                crate::entities::entry::EntryKind::Scalar,
+                String::new(),
+                &state.factor,
+                true,
+                0.0,
+                |v| msg(PdfDialogMsg::CloudFactor(v)),
+            ))
+            .push(note(state.factor_note.clone()))
+            .push(text(t!("Stays in place (type the scanner's point if known)")).size(11))
+            .push(
+                row![
+                    field(crate::entities::entry::LENGTH, "E".into(), &state.fixed[0], true, 12.0, |v| {
+                        msg(PdfDialogMsg::CloudFixed(0, v))
+                    }),
+                    field(crate::entities::entry::LENGTH, "N".into(), &state.fixed[1], true, 12.0, |v| {
+                        msg(PdfDialogMsg::CloudFixed(1, v))
+                    }),
+                ]
+                .spacing(8),
+            );
+    }
+    if !state.warning.is_empty() {
+        content = content.push(text(state.warning.as_str()).size(11).style(|theme: &Theme| text::Style {
+            color: Some(crate::ui::style::chrome::warning(theme)),
+        }));
+    }
+    card(t!("Georeferencing").into_owned(), content)
 }
 
 pub fn view_point_cloud_attach<'a>(
@@ -1175,7 +1239,7 @@ pub fn view_point_cloud_attach<'a>(
         t!("Preview").into_owned(),
         container(picture)
             .padding(6)
-            .height(Length::Fixed(226.0))
+            .height(Length::Fixed(160.0))
             .width(Fill)
             .style(well_style),
     );
@@ -1299,7 +1363,7 @@ pub fn view_point_cloud_attach<'a>(
     );
 
     let body = row![
-        column![preview, details]
+        column![preview, georeferencing(state), details]
             .spacing(8)
             .width(Length::FillPortion(3)),
         column![placement, path, options]

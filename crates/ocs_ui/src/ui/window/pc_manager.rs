@@ -1,8 +1,10 @@
 //! Point Cloud Manager (POINTCLOUDMANAGER): the regions and scans of the
 //! drawing's point clouds as a tree, each with a switch that shows or hides
-//! its points. The switches are the cloud's own hidden scans and regions, so
+//! its points. The clouds stand in two groups: Fixed, on the coordinates of
+//! the survey, and Floating, still to be placed. The switches are the cloud's own hidden scans and regions, so
 //! the tree is read straight from the document on every view.
 
+use crate::entities::point_cloud_state::CloudState;
 use crate::ui::message::Message;
 use crate::scene::model::point_cloud::{self, UNASSIGNED_OFF};
 use crate::ui::dock::PanelId;
@@ -88,6 +90,8 @@ pub struct Cloud {
     pub hidden: Vec<String>,
     /// Each scan's name and identifier.
     pub scans: Vec<(String, String)>,
+    /// How it was attached.
+    pub state: CloudState,
 }
 
 /// The drawing's point clouds; only the selected ones when any is selected.
@@ -121,6 +125,7 @@ pub fn clouds(document: &Document, selected: &[Handle]) -> Vec<Cloud> {
                 },
                 hidden: point_cloud::hidden(data),
                 scans,
+                state: CloudState::of(common),
             })
         })
         .collect();
@@ -179,7 +184,7 @@ pub fn toggled(hidden: &[String], scans: &[(String, String)], row: &Row) -> Vec<
     out
 }
 
-/// Keys of the rows that fold: each cloud and its Scans.
+/// Keys of the rows that Collapse all folds: each cloud and its Scans.
 pub fn folding_keys(clouds: &[Cloud]) -> Vec<String> {
     clouds
         .iter()
@@ -191,22 +196,48 @@ fn key(handle: Handle) -> String {
     format!("{:X}", handle.value())
 }
 
+/// The key of a group's row.
+pub fn group_key(fixed: bool) -> &'static str {
+    if fixed { "fixed" } else { "floating" }
+}
+
+/// What a cloud's row says of its scale; nothing for one attached as it is.
+fn scale_note(state: &CloudState) -> Option<String> {
+    if state.factor != 1.0 {
+        Some(format!("× {:.6}", state.factor))
+    } else {
+        (!state.scaled).then(|| crate::t!("Not scaled").into_owned())
+    }
+}
+
 fn msg(m: PcManagerMsg) -> Message {
     Message::PcManager(m)
 }
 
 /// One tree row: indent, fold arrow, icon, label and switch (`None` for a
 /// row that has none to give, drawn off and disabled).
-fn tree_row<'a>(
-    state: &PcManager,
-    key: String,
-    depth: u16,
-    fold: Option<bool>,
-    icon: Element<'a, Message>,
-    label: String,
-    switch: Option<(Switch, Message)>,
-) -> Element<'a, Message> {
+fn tree_row<'a>(state: &PcManager, line: TreeLine) -> Element<'a, Message> {
+    let TreeLine { key, depth, fold, icon, label, note, switch } = line;
+    let selected = state.selected.as_deref() == Some(key.as_str());
+    let press = msg(PcManagerMsg::Select(key.clone()));
+    let Some(icon) = icon else {
+        // A group: its name and how many clouds it has.
+        let mut row = kit::tree_row(label).depth(depth).selected(selected).on_press(press);
+        if let Some(note) = note {
+            row = row.note(note);
+        }
+        return match fold {
+            Some(open) => row.fold(open, msg(PcManagerMsg::Expand(key))),
+            None => row.caret_room(),
+        }
+        .view();
+    };
     let enabled = switch.is_some();
+    let icon = if enabled {
+        crate::ui::icons::semantic(icon, km::ROW_ICON)
+    } else {
+        crate::ui::icons::semantic_disabled(icon, km::ROW_ICON)
+    };
     let switch: Element<'a, Message> = match switch {
         // Mixed: a dash in the box, as the reference's indeterminate state.
         Some((Switch::Mixed, message)) => button(
@@ -229,14 +260,17 @@ fn tree_row<'a>(
             .into(),
         None => checkbox(false).size(km::CHECK).into(),
     };
-    let selected = state.selected.as_deref() == Some(key.as_str());
     let mut row = kit::tree_row(label)
         .depth(depth)
         .icon(icon)
-        .trailing(switch)
+        .trailing(container(switch).padding(iced::Padding::ZERO.left(6)))
         .muted(!enabled)
+        .tip_when_cut(true)
         .selected(selected)
-        .on_press(msg(PcManagerMsg::Select(key.clone())));
+        .on_press(press);
+    if let Some(note) = note {
+        row = row.note(note);
+    }
     row = match fold {
         Some(open) => row.fold(open, msg(PcManagerMsg::Expand(key))),
         None => row.caret_room(),
@@ -245,14 +279,22 @@ fn tree_row<'a>(
 }
 
 /// A row of the tree: its key, level, whether it is open when it folds,
-/// icon, label, and its switch when it has one to give.
+/// icon, label, the note at its end, and its switch when it has one to give.
 pub struct TreeLine {
     pub key: String,
     depth: u16,
     fold: Option<bool>,
-    icon: &'static [u8],
+    /// None heads a group.
+    icon: Option<&'static [u8]>,
     label: String,
+    note: Option<String>,
     switch: Option<(Switch, Message)>,
+}
+
+impl TreeLine {
+    fn is_group(&self) -> bool {
+        self.icon.is_none()
+    }
 }
 
 /// The rows of the tree, in the order shown: without what is folded away or
@@ -266,16 +308,54 @@ pub fn lines(state: &PcManager, document: &Document, selected: &[Handle]) -> Vec
     let unassigned = crate::t!("Unassigned Points").into_owned();
     let scans_label = crate::t!("Scans").into_owned();
 
+    let (fixed, floating): (Vec<Cloud>, Vec<Cloud>) =
+        clouds(document, selected).into_iter().partition(|cloud| cloud.state.georeferenced);
+    if fixed.is_empty() && floating.is_empty() {
+        return Vec::new();
+    }
     let mut lines = Vec::new();
-    for cloud in clouds(document, selected) {
+    for (is_fixed, group) in [(true, fixed), (false, floating)] {
+        let key = group_key(is_fixed);
+        let count = group.len();
+        let group_open = open(key);
+        let rows = cloud_lines(group, &matches, &open, [&regions, &unassigned, &scans_label]);
+        // A search shows a group only for what it found in it.
+        if rows.is_empty() && !query.is_empty() {
+            continue;
+        }
+        lines.push(TreeLine {
+            key: key.to_string(),
+            depth: 0,
+            fold: (count > 0).then_some(group_open),
+            icon: None,
+            label: if is_fixed { crate::t!("Fixed") } else { crate::t!("Floating") }.into_owned(),
+            note: Some(count.to_string()),
+            switch: None,
+        });
+        if group_open {
+            lines.extend(rows);
+        }
+    }
+    lines
+}
+
+/// The rows of one group's clouds.
+fn cloud_lines(
+    group: Vec<Cloud>,
+    matches: &dyn Fn(&str) -> bool,
+    open: &dyn Fn(&str) -> bool,
+    [regions, unassigned, scans_label]: [&String; 3],
+) -> Vec<TreeLine> {
+    let mut lines = Vec::new();
+    for cloud in group {
         let root = key(cloud.handle);
         let scans: Vec<&(String, String)> = cloud
             .scans
             .iter()
             .filter(|(name, _)| matches(name))
             .collect();
-        let show_scans = matches(&scans_label) || !scans.is_empty();
-        let children = matches(&regions) || matches(&unassigned) || show_scans;
+        let show_scans = matches(scans_label) || !scans.is_empty();
+        let children = matches(regions) || matches(unassigned) || show_scans;
         if !matches(&cloud.name) && !children {
             continue;
         }
@@ -285,33 +365,36 @@ pub fn lines(state: &PcManager, document: &Document, selected: &[Handle]) -> Vec
         };
         lines.push(TreeLine {
             key: root.clone(),
-            depth: 0,
+            depth: 1,
             fold: Some(open(&root)),
-            icon: CLOUD_ICON,
+            icon: Some(CLOUD_ICON),
             label: cloud.name.clone(),
+            note: scale_note(&cloud.state),
             switch: switch(Row::Cloud),
         });
         if !open(&root) {
             continue;
         }
-        if matches(&regions) {
+        if matches(regions) {
             // Region data is not read: the row is there, off and disabled.
             lines.push(TreeLine {
                 key: format!("{root}/regions"),
-                depth: 1,
+                depth: 2,
                 fold: None,
-                icon: REGION_ICON,
+                icon: Some(REGION_ICON),
                 label: regions.clone(),
+                note: None,
                 switch: None,
             });
         }
-        if matches(&unassigned) {
+        if matches(unassigned) {
             lines.push(TreeLine {
                 key: format!("{root}/unassigned"),
-                depth: 1,
+                depth: 2,
                 fold: None,
-                icon: UNASSIGNED_ICON,
+                icon: Some(UNASSIGNED_ICON),
                 label: unassigned.clone(),
+                note: None,
                 switch: switch(Row::Unassigned),
             });
         }
@@ -320,20 +403,22 @@ pub fn lines(state: &PcManager, document: &Document, selected: &[Handle]) -> Vec
             let scans_open = open(&scans_key);
             lines.push(TreeLine {
                 key: scans_key.clone(),
-                depth: 1,
+                depth: 2,
                 fold: Some(scans_open),
-                icon: CLOUD_ICON,
+                icon: Some(CLOUD_ICON),
                 label: scans_label.clone(),
+                note: None,
                 switch: switch(Row::Scans),
             });
             if scans_open {
                 for (name, id) in scans {
                     lines.push(TreeLine {
                         key: format!("{scans_key}/{id}"),
-                        depth: 2,
+                        depth: 3,
                         fold: None,
-                        icon: CLOUD_ICON,
+                        icon: Some(CLOUD_ICON),
                         label: name.clone(),
+                        note: None,
                         switch: switch(Row::Scan(id.clone())),
                     });
                 }
@@ -357,24 +442,12 @@ pub fn view<'a>(
     );
     let lines = lines(state, document, selected);
     // A button with nothing to fold or unfold shows disabled (#5350).
-    let any_open = lines.iter().any(|line| line.fold == Some(true));
+    // Collapse all folds the clouds, not the groups.
+    let any_open = lines.iter().any(|line| line.fold == Some(true) && !line.is_group());
     let any_folded = lines.iter().any(|line| line.fold == Some(false));
     let mut tree = column![];
     for line in lines {
-        let icon = if line.switch.is_some() {
-            crate::ui::icons::semantic(line.icon, km::ROW_ICON)
-        } else {
-            crate::ui::icons::semantic_disabled(line.icon, km::ROW_ICON)
-        };
-        tree = tree.push(tree_row(
-            state,
-            line.key,
-            line.depth,
-            line.fold,
-            icon,
-            line.label,
-            line.switch,
-        ));
+        tree = tree.push(tree_row(state, line));
     }
 
     let header = kit::section_bar(

@@ -217,6 +217,50 @@ fn tm_convergence(lat: f64, dlon: f64, f: f64) -> f64 {
     ((tp * w.tan() / (1.0 + tp * tp).sqrt()).atan() + q.atan2(p)).to_degrees()
 }
 
+/// The factor from ground lengths to grid lengths at a place: the point scale
+/// of the projection times the height factor.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CombinedFactor {
+    pub grid: f64,
+    /// The mean radius of the ellipsoid there over that radius plus the height.
+    pub height: f64,
+}
+
+impl CombinedFactor {
+    pub fn factor(&self) -> f64 {
+        self.grid * self.height
+    }
+}
+
+/// The combined factor of the drawing's coordinate system at a point of the
+/// drawing, its Z the height; none without a projected coordinate system or
+/// outside the area of the projection.
+pub fn combined_factor(document: &document::Document, at: DVec3) -> Option<CombinedFactor> {
+    let crs = crate::io::crs::document_crs(document).ok().flatten().filter(|crs| !crs.is_geographic())?;
+    let applied = document::classes::aec::civil::transformation_applied(document) != Some(false);
+    let transform = crate::io::crs::model_space_geo_data(document).filter(|_| applied).and_then(LocalGrid::of);
+    // Feet and metres are taken at their word. A survey drawing that says
+    // another unit, or none, is in the unit of the system, as for `Formats`.
+    let metres = match document.header.insertion_units {
+        unit @ (2 | 6 | 21) => crate::entities::units::insunits_to_mm(unit).map_or(1.0, |mm| mm / 1000.0),
+        _ => crs.to_meter(),
+    };
+    let to_system = metres / crs.to_meter();
+    let height = at.z * metres;
+    let (a, b) = crs.ellipsoid();
+    let formats = Formats { unit_metres: to_system, ..Formats::default() };
+    let c = GeodeticDirectCommand::new(crs, transform, formats);
+    let on_grid = c.grid(at);
+    let (lat, _) = c.geographic(on_grid)?;
+    let grid = c.point_scale(on_grid)?;
+    // The mean radius (of the meridian and across it) at this latitude.
+    let radius = b / (1.0 - (1.0 - (b / a).powi(2)) * lat.to_radians().sin().powi(2));
+    let found = CombinedFactor { grid, height: radius / (radius + height) };
+    // Far outside its area a projection does not come back to where it left.
+    let sound = |v: f64| (0.2..5.0).contains(&v);
+    (sound(found.grid) && sound(found.height)).then_some(found)
+}
+
 impl GeodeticDirectCommand {
     pub fn new(crs: CrsDefinition, transform: Option<LocalGrid>, formats: Formats) -> Self {
         let (a, b) = crs.ellipsoid();
@@ -468,6 +512,49 @@ impl CadCommand for GeodeticDirectCommand {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A drawing in an EPSG system and unit.
+    fn drawing(code: u16, unit: i16) -> document::Document {
+        let mut d = document::Document::new();
+        d.header.insertion_units = unit;
+        let crs = CrsDefinition::from_epsg(code).unwrap();
+        crate::io::crs::set_document_crs(&mut d, &crs).unwrap();
+        d
+    }
+
+    /// On the central meridian of a UTM zone the point scale is 0.9996; away
+    /// from it, it grows with the square of the distance. 1000 m of height
+    /// take off 157 parts in a million.
+    #[test]
+    fn the_combined_factor_is_the_grid_times_the_height() {
+        let d = drawing(32756, 6);
+        let at = |e: f64, z: f64| combined_factor(&d, DVec3::new(e, 6_900_000.0, z)).expect("a factor");
+        let middle = at(500_000.0, 0.0);
+        assert!((middle.grid - 0.9996).abs() < 1e-8, "{middle:?}");
+        assert_eq!(middle.height, 1.0);
+        // Redfearn's first terms, with the mean radius at 28 degrees south.
+        let (away, r) = (100_000.0 / 0.9996, 6_366_161.0f64);
+        let by_hand = 0.9996 * (1.0 + (away / r).powi(2) / 2.0);
+        assert!((at(600_000.0, 0.0).grid - by_hand).abs() < 1e-8, "{:?} {by_hand}", at(600_000.0, 0.0));
+        let high = at(500_000.0, 1000.0);
+        assert!((high.height - r / (r + 1000.0)).abs() < 1e-7, "{high:?}");
+        assert_eq!(high.factor(), high.grid * high.height);
+        assert!((high.factor() - 0.999_442_9).abs() < 1e-6);
+        assert_eq!(combined_factor(&document::Document::new(), DVec3::ZERO), None);
+    }
+
+    /// Feet count as feet; a drawing in another unit is taken in metres, as
+    /// survey drawings are.
+    #[test]
+    fn the_combined_factor_knows_the_unit_of_the_drawing() {
+        let place = DVec3::new(600_000.0, 6_900_000.0, 300.0);
+        let metres = combined_factor(&drawing(32756, 6), place).unwrap();
+        let feet = combined_factor(&drawing(32756, 2), place / 0.3048).unwrap();
+        assert!((metres.factor() - feet.factor()).abs() < 1e-8, "{metres:?} {feet:?}");
+        for unit in [0, 1, 4] {
+            assert_eq!(combined_factor(&drawing(32756, unit), place), Some(metres), "{unit}");
+        }
+    }
 
     #[test]
     fn lands_where_measured() {

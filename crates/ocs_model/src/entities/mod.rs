@@ -72,6 +72,7 @@ pub mod ole2frame;
 pub mod owner_stamp;
 pub mod point;
 pub mod point_cloud;
+pub mod point_cloud_state;
 pub mod polyline;
 pub mod profile;
 #[cfg(test)]

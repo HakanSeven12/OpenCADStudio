@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use document::Handle;
-use glam::DVec3;
+use glam::{DVec2, DVec3};
 use ocs_geom::space::endpoint_join::JoinType;
 
 use crate::io::xref_model::Pathtype;
@@ -358,4 +358,31 @@ pub enum AtteditKind {
     Enhanced,
     /// ATTEDIT: the attribute value form.
     Classic,
+}
+
+/// How a plan is split. Paper distances are millimetres.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlanSheetsSettings {
+    /// The middle of the plan area, in the world.
+    pub centre: DVec2,
+    /// Its width and height, in drawing units, square to the sheets.
+    pub size: DVec2,
+    /// The turn of the plan on the sheets, as VIEWTWIST counts it.
+    pub twist: f64,
+    pub paper: DVec2,
+    pub margin: f64,
+    /// How much of the plan two neighbours both show, on the paper.
+    pub overlap: f64,
+    /// The scale as it was typed or listed.
+    pub scale: String,
+    /// Millimetres of paper for one drawing unit, at that scale.
+    pub factor: f64,
+}
+
+/// The set of sheets to make, or to make again when `change`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlanSheetsRequest {
+    pub set: String,
+    pub settings: PlanSheetsSettings,
+    pub change: bool,
 }

@@ -1079,6 +1079,7 @@ fn read_outcome_from_bytes(
     progress: Option<Arc<dyn Fn(u16) + Send + Sync>>,
 ) -> Result<document::ReadOutcome, String> {
     use document::DwgReader;
+    use document::DxfReader;
     // The readers keep their stream and want an owned, 'static buffer —
     // take the registry `Arc`'s contents by value (one copy; the worker
     // pre-parse makes this fallback path the exception, not the rule).
@@ -1102,7 +1103,8 @@ fn read_outcome_from_bytes(
             }
             reader.read_with_stats()
         }
-        "dxf" => ocs_save::read_dxf_bytes(bytes, false),
+        "dxf" => DxfReader::from_reader(std::io::Cursor::new(bytes))
+            .and_then(|reader| reader.read_with_stats()),
         _ => return Err(format!("Unsupported file format: .{ext}")),
     };
     let outcome = outcome.map_err(|error| ocs_save::dwg_read_error_message(&error, file_len))?;

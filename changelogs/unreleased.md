@@ -266,6 +266,8 @@ The External References palette can hide and restore a nested DWG under one pare
 
 ## Grip snaps and tracking
 
+Space steps a hot grip through Stretch, Move, Rotate, Scale and Mirror also while the caret is in the command line, where it placed the grip instead, and on the grips of circles and rectangles (#5060).
+
 A grip edit works the curves near the cursor out once for the drawing and the grip's original shape together. A cursor that rests on a point is acquired for tracking without another move. Dragging a minor-axis grip of an ellipse keeps the axis from the start of the drag, and crossings with very long polylines are found again in crowded places (#5422).
 
 ## Images in sheet viewports

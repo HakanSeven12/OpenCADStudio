@@ -393,6 +393,13 @@ impl OpenCADStudio {
                     && !space_runs_binding
                     && s.contains(' ')
                 {
+                    // A space alone steps a hot grip to its next mode here
+                    // too, as it does while the field has no focus (#5060).
+                    if s == " " && self.command_line.input.is_empty() {
+                        if let Some(task) = self.grip_mode_space() {
+                            return Task::batch(vec![sweep, task]);
+                        }
+                    }
                     self.command_line.input = s;
                     return Task::batch(vec![sweep, self.on_command_submit()]);
                 }

@@ -608,8 +608,13 @@
 /// and a row of a list brought into view. A v102 host cannot decode them, so a
 /// plugin that sends them declares v103.
 ///
+/// v104 adds the operations `drawing.edits@1` (the matrices and handles of the
+/// last moved, turned and copied objects) and `drawing.drawn@1` (a plugin is
+/// done with a document change). Nothing is appended to the wire; an older
+/// host answers `UnknownOp`.
+///
 /// [`ListTreeRow`]: crate::dialog::ListTreeRow
-pub const API_VERSION: u32 = 103;
+pub const API_VERSION: u32 = 104;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

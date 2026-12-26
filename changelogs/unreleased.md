@@ -313,6 +313,18 @@ A letter goes to the graphics card as its four corners. It went as the six corne
 
 Attaching a point cloud asks whether it is georeferenced and whether it is scaled to the grid (**Attach Point Cloud**, or *Georeferencing* in `-POINTCLOUDATTACH`). A cloud that is not scaled takes the combined factor (grid and height) in east and north; its heights stay. The Point Cloud Manager lists the clouds under *Fixed* and *Floating*, and Properties has a scale for the plan and one for the heights (#5841).
 
+## Plugin API v104
+
+A plugin can ask how the user moved, turned, scaled, mirrored or copied whole objects, with the matrix and the handles, so coordinates it keeps on them go along (`drawing.edits@1`, #5967). It can say that its graphics for a change are there (`drawing.drawn@1`), and `plugin_wait` waits for that with `"plugins"` (#5940).
+
 ## Undo and Redo of plugins
 
 A plugin group that removes everything it added leaves no undo step, and Redo still works after it (#5964).
+
+## Thin lines
+
+A hairline is one pixel wide in a picture taken of the drawing on a scaled display, as it is on screen. It was thinner there, and with line smoothing off some horizontal and vertical lines were missing (#5966).
+
+## Sheets
+
+`PLANSHEETS` splits a plan too large for one sheet over several layouts: give the paper, the scale, the margin and the overlap, and each layout gets a locked viewport at the exact scale. *Change* makes a set again with other settings.

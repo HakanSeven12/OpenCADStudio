@@ -70,6 +70,8 @@ pub mod picks;
 /// of the open drawing, served to plugins only, so not in the web build.
 #[cfg(not(target_arch = "wasm32"))]
 pub mod graphics;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod native_edits;
 /// The drawing's objects and layers in the contract's own types (API v90):
 /// `drawing.read@1`, `drawing.layers@1`, `drawing.write@1` and
 /// `drawing.records@1`.

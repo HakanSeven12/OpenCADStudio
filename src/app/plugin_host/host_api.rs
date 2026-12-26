@@ -1018,6 +1018,19 @@ impl<'a> HostSession<'a> {
         &mut self.app.tabs[self.tab].scene.session.visibility.attached_graphics
     }
 
+    /// The drawing's version now, and the last edits of whole objects.
+    pub(crate) fn native_edits(&self) -> (u64, &ocs_session::native_edits::NativeEdits) {
+        let scene = &self.app.tabs[self.tab].scene;
+        (scene.epochs.document_epoch(), &scene.session.native_edits)
+    }
+
+    /// `plugin` is done with the drawing up to `version`; the last it said.
+    pub(crate) fn note_plugin_drawn(&mut self, plugin: &str, version: u64) -> u64 {
+        let said = self.app.tabs[self.tab].plugins_drawn.entry(plugin.to_owned()).or_default();
+        *said = version.max(*said);
+        *said
+    }
+
     /// The blocks of model space and the sheets.
     pub(crate) fn layout_blocks(&self) -> rustc_hash::FxHashSet<document::Handle> {
         self.app.tabs[self.tab].scene.session.layout_block_handles()

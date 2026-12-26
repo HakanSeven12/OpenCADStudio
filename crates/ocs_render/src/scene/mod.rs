@@ -7783,6 +7783,7 @@ impl Scene {
         self.session.visibility.reference_only = Default::default();
         self.session.visibility.attached_graphics = Default::default();
         self.session.erased_dictionaries.clear();
+        self.session.native_edits.forget(self.epochs.document_epoch());
     }
 
     /// First content viewport handle in the current layout, used as fallback target

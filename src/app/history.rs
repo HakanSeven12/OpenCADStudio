@@ -2297,6 +2297,8 @@ impl OpenCADStudio {
                 }
                 scene.note_record_changes(records.into_iter().map(|(handle, _)| handle));
             }
+            let epoch = scene.epochs.document_epoch();
+            scene.session.native_edits.note_history(epoch);
             // Geometry or visibility replay does not change the constraint
             // model. Rebuilding its graph would replace imported networks.
             if native_graph_changed {

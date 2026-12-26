@@ -24,6 +24,7 @@ mod app_ids;
 mod groups;
 mod images;
 mod undo_recording;
+pub mod native_edits;
 mod plot_settings;
 pub use plot_settings::{plot_transparency, StoredPageSetup};
 mod limits;
@@ -84,6 +85,8 @@ pub struct Session {
     /// the document, so undo and OOPS find them; a save leaves out those that
     /// no object has (`Scene::document_for_save_with`).
     pub erased_dictionaries: rustc_hash::FxHashSet<Handle>,
+    /// The last whole-object edits, for plugins (`NativeEdits`).
+    pub native_edits: native_edits::NativeEdits,
     /// Layout objects found by name lately (`find_layout`). Only a hint,
     /// re-checked on every read.
     layout_hints: std::cell::Cell<[Handle; 4]>,
@@ -132,6 +135,7 @@ impl Session {
             visibility: Visibility::new(),
             rebuilds: Default::default(),
             erased_dictionaries: Default::default(),
+            native_edits: Default::default(),
             layout_hints: std::cell::Cell::new([Handle::NULL; 4]),
         }
     }

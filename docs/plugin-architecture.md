@@ -410,6 +410,34 @@ drawing: writing or removing one, or undoing that, redraws nothing, and plugins
 are told which entity changed (`modified`, and the pair in `records`). A record
 the program does read (`ACAD`, a class stamp, …) redraws as an edit does.
 
+### Coordinates of your own on an object
+
+A record can hold points in world coordinates, such as the place of a label. When
+the user moves the object, the record goes along unchanged, and by the time the
+plugin hears of it the object already stands at its new place. Ask how it got there
+(API v104, #5967):
+
+- After a `DocumentChangedDelta`, call `drawing.edits@1` with `{"after": version}`,
+  the version of the change you dealt with before. Each edit has a `matrix` and the
+  `handles` it moved, or `copies`: pairs of an object and the copy made of it.
+- Apply the edits in order to the points you keep on those objects. For a copy, use
+  the points of the source.
+- After `"operation": "history"` (an undo or redo) forget the edits before it: the
+  records came back with their objects.
+- With `"complete": false` some edits are no longer kept; work the points out again.
+- Write the records in a group opened with `begin_undo_group_joining`, so one undo
+  takes back the move and the records.
+
+Grip edits, STRETCH and edits of a part of an object have no matrix for the whole
+object and are not in the list. The next version comes with the answer.
+
+### Saying that the graphics are there
+
+A program that drives the host waits before it plots (`plugin_wait`). When your
+graphics for a document change are published, call `drawing.drawn@1` with
+`{"version": version}` of that change (API v104). Do so for every change, also when
+there was nothing to draw.
+
 ### Ground: what the drawing lies on
 
 A terrain, an aerial photo or a point cloud lies above most of a flat drawing,
@@ -1089,6 +1117,8 @@ the host answers each request under the caps the entry declares.
 | `drawing.read@1` | Read | The drawing's objects in the contract's own types, in pages, under a read grant (API v90) | `plugin_command` |
 | `drawing.layers@1` | Read | The layers, in pages, under a read grant (API v90) | `plugin_command` |
 | `drawing.records@1` | Read | The drawing's XRecords in the contract's own types, in pages, under a read grant (API v91) | `plugin_command` |
+| `drawing.edits@1` | Read | How whole objects were moved, turned, scaled, mirrored or copied since a document change (API v104) | `plugin_command` |
+| `drawing.drawn@1` | Stage | The plugin is done with a document change (API v104) | `plugin_command` |
 | `drawing.write@1` | Mutate | Make, change and erase objects, layers and records in the contract's own types; all-or-nothing (API v90, records v91) | `plugin_command` |
 
 Frame caps apply to every op (an op may be tighter): 256 items per request,

@@ -294,6 +294,10 @@ pub(super) struct DocumentTab {
     /// `document_generation`) invalidates it. Never persisted.
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) read_grants: crate::plugin::grants::ReadGrants,
+    /// The document change each plugin last said it is done with
+    /// (`drawing.drawn@1`).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) plugins_drawn: std::collections::BTreeMap<String, u64>,
     /// The staged provisional preview overlays (API v52, stage S09 part 3):
     /// one set per authenticated plugin. Display-session state — never
     /// persisted, never in undo; a set dies with its plugin, with the tab,
@@ -1157,6 +1161,8 @@ impl DocumentTab {
             plugin_classes: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             read_grants: Default::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            plugins_drawn: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             plugin_overlays: Default::default(),
             plugin_dirty_entities: Default::default(),

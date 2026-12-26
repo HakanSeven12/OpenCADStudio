@@ -2161,7 +2161,6 @@ common =
     .select-by-paper = Избор по хартия
     .page-setup-for-the-selected-layouts = Настройка на страницата за избраните оформления
     .save-the-page-setups-to-the-layouts = Запис на настройките на страницата в оформленията
-    .no-named-page-setups-create-them-in-pagesetup-or-psetupin = В този чертеж няма именувани настройки на страницата. Създайте ги с Нов в PAGESETUP или ги внесете с PSETUPIN.
     .pdf = PDF
     .dwf = DWF
     .dgn = DGN

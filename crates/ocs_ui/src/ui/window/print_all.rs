@@ -1,22 +1,29 @@
 use crate::ui::message::Message;
 use crate::t;
 use crate::ui::style::common::muted_style as muted;
+use crate::io::paper_catalog::{self, Orientation, PaperSize};
 use iced::widget::{
     Space, button, checkbox, column, container, pick_list, row, scrollable, text,
 };
 use iced::{Background, Border, Element, Length, Theme};
 
 /// Width of the page setup picker of a row and of the one for the selected rows.
-const SETUP_PICKER_WIDTH: f32 = 190.0;
+const SETUP_PICKER_WIDTH: f32 = 215.0;
+
+/// Width of the orientation picker of a row.
+const ORIENTATION_PICKER_WIDTH: f32 = 95.0;
 
 /// The page setup a sheet of Print All plots with: the layout's own, or one
-/// of the drawing's named page setups.
+/// of the drawing's named page setups, or its own on another paper.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SetupChoice {
     /// The page setup stored in the layout itself.
     Own,
     /// A named page setup of the drawing (`ACAD_PLOTSETTINGS`).
     Named(String),
+    /// The layout's own page setup on this paper (its canonical media name),
+    /// the sheet reduced or enlarged to it.
+    Paper(String),
 }
 
 impl std::fmt::Display for SetupChoice {
@@ -24,8 +31,59 @@ impl std::fmt::Display for SetupChoice {
         match self {
             SetupChoice::Own => f.write_str(&t!("<Layout's own>")),
             SetupChoice::Named(name) => f.write_str(name),
+            SetupChoice::Paper(name) => match paper_catalog::resolve(name) {
+                Some(paper) => f.write_str(&paper.display()),
+                None => f.write_str(name),
+            },
         }
     }
+}
+
+/// The sheet a layout's own page setup prints on.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OwnSheet {
+    /// Canonical media name of the paper.
+    pub paper: String,
+    /// Width and height as plotted, in millimetres.
+    pub size_mm: (f64, f64),
+    /// The plot is scaled to fit whatever the paper is.
+    pub fit: bool,
+}
+
+impl OwnSheet {
+    pub fn landscape(&self) -> bool {
+        self.size_mm.0 > self.size_mm.1
+    }
+}
+
+/// `ISO A1 (594 × 841 mm) · Landscape`.
+pub fn sheet_text(paper: &PaperSize, landscape: bool) -> String {
+    format!("{} · {}", paper.display(), orientation_text(landscape))
+}
+
+fn orientation_text(landscape: bool) -> String {
+    if landscape { t!("Landscape") } else { t!("Portrait") }.into_owned()
+}
+
+/// Width and height of a paper as plotted, in millimetres.
+pub fn paper_mm(paper: &PaperSize, landscape: bool) -> (f64, f64) {
+    paper.sheet_mm(if landscape {
+        Orientation::Landscape
+    } else {
+        Orientation::Portrait
+    })
+}
+
+/// Scale that takes a sheet to another paper whole. Series papers halve only
+/// to the millimetre (841 mm to 420 mm), so a scale that close to a power of
+/// two is that power: an A1 sheet prints on A3 at 1:2, not at 1:2.0024.
+pub fn sheet_ratio(from: (f64, f64), to: (f64, f64)) -> f64 {
+    let ratio = (to.0 / from.0.max(1e-9)).min(to.1 / from.1.max(1e-9));
+    if !ratio.is_finite() || ratio <= 0.0 {
+        return 1.0;
+    }
+    let power = 2f64.powi(ratio.log2().round() as i32);
+    if (ratio / power - 1.0).abs() < 0.004 { power } else { ratio }
 }
 
 pub fn view_window<'a>(
@@ -35,22 +93,19 @@ pub fn view_window<'a>(
 ) -> Element<'a, Message> {
     let layouts = &state.print_all_layouts;
     let selected = layouts.iter().filter(|(_, checked)| *checked).count();
-    let has_named = !state.print_all_setup_names.is_empty();
-    let choices: Vec<SetupChoice> = std::iter::once(SetupChoice::Own)
-        .chain(
-            state
-                .print_all_setup_names
-                .iter()
-                .cloned()
-                .map(SetupChoice::Named),
-        )
-        .collect();
+    let choices: &'a [SetupChoice] = &state.print_all_choices;
     let rows: Vec<Element<'a, Message>> = layouts
         .iter()
         .map(|(name, checked)| {
             let layout = name.clone();
             let choice = state.setup_choice(name);
             let paper = state.sheet_label(name).unwrap_or_default();
+            let scale = state
+                .page_ratio(name)
+                .filter(|ratio| (ratio - 1.0).abs() > 1e-9)
+                .map(|ratio| format!(" · {}", ratio_text(ratio)))
+                .unwrap_or_default();
+            let picked = name.clone();
             let mut line = row![
                 checkbox(*checked)
                     .label(name.clone())
@@ -58,22 +113,30 @@ pub fn view_window<'a>(
                     .size(16)
                     .text_size(12),
                 Space::new().width(Length::Fill),
-                text(paper).size(11).style(muted),
+                text(format!("{paper}{scale}")).size(11).style(muted),
+                pick_list(Some(choice.clone()), choices, |c| c.to_string())
+                    .on_select(move |c| Message::Print(PrintMsg::AllSetup(picked.clone(), c)))
+                    .text_size(11)
+                    .padding([2, 6])
+                    .width(SETUP_PICKER_WIDTH),
             ]
             .spacing(10)
             .align_y(iced::Center);
-            if has_named {
+            // A named page setup brings its own orientation.
+            line = if matches!(choice, SetupChoice::Named(_)) {
+                line.push(Space::new().width(ORIENTATION_PICKER_WIDTH))
+            } else {
                 let layout = name.clone();
-                line = line.push(
-                    pick_list(Some(choice), choices.clone(), |c| c.to_string())
-                        .on_select(move |c| {
-                            Message::Print(PrintMsg::AllSetup(layout.clone(), c))
-                        })
-                        .text_size(11)
-                        .padding([2, 6])
-                        .width(SETUP_PICKER_WIDTH),
-                );
-            }
+                line.push(
+                    pick_list(Some(state.landscape(name)), &[false, true][..], |on| {
+                        orientation_text(*on)
+                    })
+                    .on_select(move |on| Message::Print(PrintMsg::AllOrientation(layout.clone(), on)))
+                    .text_size(11)
+                    .padding([2, 6])
+                    .width(ORIENTATION_PICKER_WIDTH),
+                )
+            };
             container(line)
                 .padding([4, 8])
                 .width(Length::Fill)
@@ -133,35 +196,25 @@ pub fn view_window<'a>(
 
     // The page setup of every selected layout at once, and whether the
     // choices are written into the layouts when the sheets are output.
-    let setup_row: Element<'a, Message> = if has_named {
-        let mut bulk = pick_list(None::<SetupChoice>, choices, |c| c.to_string())
-            .placeholder(t!("Page setup for the selected layouts").into_owned())
-            .text_size(11)
-            .padding([3, 6])
-            .width(SETUP_PICKER_WIDTH + 70.0);
-        if selected > 0 {
-            bulk = bulk.on_select(|c| Message::Print(PrintMsg::AllSetupSelected(c)));
-        }
-        row![
-            bulk,
-            Space::new().width(Length::Fill),
-            checkbox(state.print_all_save_to_layouts)
-                .label(t!("Save the page setups to the layouts"))
-                .on_toggle(|on| Message::Print(PrintMsg::AllSaveToLayouts(on)))
-                .size(15)
-                .text_size(11),
-        ]
-        .spacing(8)
-        .align_y(iced::Center)
-        .into()
-    } else {
-        text(t!(
-            "No named page setups in this drawing. Create them with New in PAGESETUP, or bring them in with PSETUPIN."
-        ))
-        .size(11)
-        .style(muted)
-        .into()
-    };
+    let mut bulk = pick_list(None::<SetupChoice>, choices, |c| c.to_string())
+        .placeholder(t!("Page setup for the selected layouts").into_owned())
+        .text_size(11)
+        .padding([3, 6])
+        .width(SETUP_PICKER_WIDTH + 70.0);
+    if selected > 0 {
+        bulk = bulk.on_select(|c| Message::Print(PrintMsg::AllSetupSelected(c)));
+    }
+    let setup_row = row![
+        bulk,
+        Space::new().width(Length::Fill),
+        checkbox(state.print_all_save_to_layouts)
+            .label(t!("Save the page setups to the layouts"))
+            .on_toggle(|on| Message::Print(PrintMsg::AllSaveToLayouts(on)))
+            .size(15)
+            .text_size(11),
+    ]
+    .spacing(8)
+    .align_y(iced::Center);
 
     container(
         column![
@@ -214,6 +267,19 @@ pub fn view_window<'a>(
     .into()
 }
 
+/// `1:2`, `1.4142:1`.
+fn ratio_text(ratio: f64) -> String {
+    let short = |value: f64| {
+        let text = format!("{value:.4}");
+        text.trim_end_matches('0').trim_end_matches('.').to_string()
+    };
+    if ratio >= 1.0 {
+        format!("{}:1", short(ratio))
+    } else {
+        format!("1:{}", short(1.0 / ratio))
+    }
+}
+
 /// Printing to a printer and the Print All dialog: the messages it sends the application.
 #[derive(Debug, Clone)]
 pub enum PrintMsg {
@@ -232,11 +298,13 @@ pub enum PrintMsg {
     AllSelectNone,
     /// Select exactly the layouts whose sheet is the given one (its label).
     AllSelectPaper(String),
-    /// Plot one layout with its own page setup or a named one.
+    /// Plot one layout with its own page setup, a named one or on a paper.
     AllSetup(String, SetupChoice),
-    /// Plot every selected layout with its own page setup or a named one.
+    /// Turn the sheet of one layout: landscape when true.
+    AllOrientation(String, bool),
+    /// The same choice for every selected layout.
     AllSetupSelected(SetupChoice),
-    /// Write the chosen named page setups into their layouts on output.
+    /// Write the chosen page setups into their layouts on output.
     AllSaveToLayouts(bool),
     /// Edit the shared batch output settings in the Plot dialog.
     AllOptions,
@@ -269,9 +337,16 @@ pub struct PrintAll {
     /// Plot window restored together with cancelled Print All options.
     pub print_all_plot_window_prev: Option<Option<(f64, f64, f64, f64)>>,
     pub print_all_plot_setup_prev: Option<Option<document::objects::PlotSettings>>,
-    /// The named page setup each layout plots with, by layout name. A layout
-    /// that is not here plots with its own page setup.
-    pub print_all_setups: std::collections::HashMap<String, String>,
+    /// The named page setup or the paper each layout plots with, by layout
+    /// name. A layout that is not here plots with its own page setup.
+    pub print_all_setups: std::collections::HashMap<String, SetupChoice>,
+    /// Layouts whose sheet is turned from their own page setup, landscape
+    /// when true.
+    pub print_all_landscape: std::collections::HashMap<String, bool>,
+    /// What the pickers offer: the layout's own, the named setups, the papers.
+    pub print_all_choices: Vec<SetupChoice>,
+    /// The sheet each layout's own page setup prints on, by layout name.
+    pub print_all_own_sheets: std::collections::HashMap<String, OwnSheet>,
     /// The drawing's named page setups, in dictionary order.
     pub print_all_setup_names: Vec<String>,
     /// What each layout's own page setup prints on (`ISO A1 · Landscape`), by
@@ -289,14 +364,50 @@ impl PrintAll {
     pub fn setup_choice(&self, layout: &str) -> SetupChoice {
         self.print_all_setups
             .get(layout)
-            .map_or(SetupChoice::Own, |name| SetupChoice::Named(name.clone()))
+            .cloned()
+            .unwrap_or(SetupChoice::Own)
+    }
+
+    /// Whether the sheet of `layout` lies landscape, by its own page setup or
+    /// as turned here.
+    pub fn landscape(&self, layout: &str) -> bool {
+        self.print_all_landscape.get(layout).copied().unwrap_or_else(|| {
+            self.print_all_own_sheets
+                .get(layout)
+                .is_some_and(OwnSheet::landscape)
+        })
+    }
+
+    /// The paper and orientation `layout` plots on when they are not those of
+    /// its own page setup or of a named one.
+    pub fn page(&self, layout: &str) -> Option<(PaperSize, bool)> {
+        let paper = match self.print_all_setups.get(layout) {
+            Some(SetupChoice::Named(_)) => return None,
+            Some(SetupChoice::Paper(paper)) => paper_catalog::resolve(paper)?,
+            _ => {
+                self.print_all_landscape.get(layout)?;
+                let own = self.print_all_own_sheets.get(layout)?;
+                paper_catalog::from_drawing(&own.paper, own.size_mm.0, own.size_mm.1)
+            }
+        };
+        Some((paper, self.landscape(layout)))
+    }
+
+    /// The scale the sheet of `layout` is brought to the chosen paper with.
+    pub fn page_ratio(&self, layout: &str) -> Option<f64> {
+        let (paper, landscape) = self.page(layout)?;
+        let own = self.print_all_own_sheets.get(layout)?;
+        (!own.fit).then(|| sheet_ratio(own.size_mm, paper_mm(&paper, landscape)))
     }
 
     /// What `layout` prints on with the page setup chosen for it.
     pub fn sheet_label(&self, layout: &str) -> Option<String> {
+        if let Some((paper, landscape)) = self.page(layout) {
+            return Some(sheet_text(&paper, landscape));
+        }
         match self.print_all_setups.get(layout) {
-            Some(setup) => self.print_all_setup_sheets.get(setup).cloned(),
-            None => self.print_all_layout_sheets.get(layout).cloned(),
+            Some(SetupChoice::Named(setup)) => self.print_all_setup_sheets.get(setup).cloned(),
+            _ => self.print_all_layout_sheets.get(layout).cloned(),
         }
     }
 
@@ -318,8 +429,33 @@ impl PrintAll {
             SetupChoice::Own => {
                 self.print_all_setups.remove(layout);
             }
-            SetupChoice::Named(name) => {
-                self.print_all_setups.insert(layout.to_string(), name);
+            choice => {
+                self.print_all_setups.insert(layout.to_string(), choice);
+            }
+        }
+        // Another paper keeps the orientation; the other two bring theirs.
+        if !matches!(self.print_all_setups.get(layout), Some(SetupChoice::Paper(_))) {
+            self.print_all_landscape.remove(layout);
+        }
+        self.settle_own(layout);
+    }
+
+    fn set_landscape(&mut self, layout: &str, landscape: bool) {
+        let own = self.print_all_own_sheets.get(layout).map(OwnSheet::landscape);
+        if own == Some(landscape) {
+            self.print_all_landscape.remove(layout);
+        } else {
+            self.print_all_landscape.insert(layout.to_string(), landscape);
+        }
+        self.settle_own(layout);
+    }
+
+    /// The layout's own paper the way it lies is the layout's own page setup.
+    fn settle_own(&mut self, layout: &str) {
+        let own = self.print_all_own_sheets.get(layout).map(|own| &own.paper);
+        if let Some(SetupChoice::Paper(paper)) = self.print_all_setups.get(layout) {
+            if own == Some(paper) && !self.print_all_landscape.contains_key(layout) {
+                self.print_all_setups.remove(layout);
             }
         }
     }
@@ -347,6 +483,7 @@ impl PrintAll {
                 }
             }
             PrintMsg::AllSetup(layout, choice) => self.set_setup(&layout, choice),
+            PrintMsg::AllOrientation(layout, landscape) => self.set_landscape(&layout, landscape),
             PrintMsg::AllSetupSelected(choice) => {
                 let selected: Vec<String> = self
                     .print_all_layouts

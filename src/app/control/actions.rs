@@ -6057,6 +6057,8 @@ impl OpenCADStudio {
             // The Print All (PUBLISH) window: "open", "pdf=<path>" (the PDF
             // button with its file already picked), "print" or "close". Both
             // outputs run the DXEVAL publish check first.
+            // "page=<layout>:<paper>[:portrait|landscape]" picks the paper of
+            // one layout, by its label or media name.
             "print_all" => {
                 let spec = string(req, "value")?;
                 let open = self.focus_dialog(crate::app::ModalKind::PrintAll);
@@ -6067,6 +6069,34 @@ impl OpenCADStudio {
                     }
                     Some(("pdf", path)) if !path.is_empty() => {
                         Message::Print(PrintMsg::AllPdfTo(std::path::PathBuf::from(path)))
+                    }
+                    Some(("page", page)) => {
+                        let mut parts = page.split(':');
+                        let name = parts.next().unwrap_or_default();
+                        let layout = sheets::canonical_layout_name(&self.tabs[self.active_tab].scene, name)?;
+                        let wanted = parts.next().unwrap_or_default().trim();
+                        let paper = crate::io::paper_catalog::catalog()
+                            .iter()
+                            .find(|paper| paper.label.eq_ignore_ascii_case(wanted))
+                            .cloned()
+                            .or_else(|| crate::io::paper_catalog::resolve(wanted))
+                            .ok_or_else(|| failure("invalid_value", spec))?;
+                        let landscape = match parts.next().map(str::to_ascii_lowercase).as_deref() {
+                            None => None,
+                            Some("landscape") => Some(true),
+                            Some("portrait") => Some(false),
+                            Some(_) => return Err(failure("invalid_value", spec)),
+                        };
+                        let choice = crate::ui::window::print_all::SetupChoice::Paper(
+                            paper.canonical.into_owned(),
+                        );
+                        let pick = Task::done(Message::Print(PrintMsg::AllSetup(layout.clone(), choice)));
+                        return Ok(match landscape {
+                            Some(on) => pick.chain(Task::done(Message::Print(
+                                PrintMsg::AllOrientation(layout, on),
+                            ))),
+                            None => pick,
+                        });
                     }
                     _ if spec == "print" => Message::Print(PrintMsg::AllPrint),
                     _ if spec == "close" => Message::CloseModal,

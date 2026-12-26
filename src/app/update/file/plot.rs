@@ -1826,6 +1826,7 @@ impl OpenCADStudio {
         self.print_all.print_all_settings_override = false;
         // Each opening starts from the layouts' own page setups.
         self.print_all.print_all_setups.clear();
+        self.print_all.print_all_landscape.clear();
         self.refresh_print_all_setups();
         self.active_modal = Some(crate::app::ModalKind::PrintAll);
         self.reset_modal_geometry();
@@ -1838,6 +1839,7 @@ impl OpenCADStudio {
         SavedPrintAllChoices {
             layouts: std::mem::take(&mut self.print_all.print_all_layouts),
             setups: std::mem::take(&mut self.print_all.print_all_setups),
+            landscape: std::mem::take(&mut self.print_all.print_all_landscape),
             save_to_layouts: std::mem::replace(&mut self.print_all.print_all_save_to_layouts, false),
         }
     }
@@ -1845,6 +1847,7 @@ impl OpenCADStudio {
     fn restore_print_all_choices(&mut self, saved: SavedPrintAllChoices) {
         self.print_all.print_all_layouts = saved.layouts;
         self.print_all.print_all_setups = saved.setups;
+        self.print_all.print_all_landscape = saved.landscape;
         self.print_all.print_all_save_to_layouts = saved.save_to_layouts;
     }
 
@@ -1852,6 +1855,8 @@ impl OpenCADStudio {
     /// each named setup prints on. A choice naming a setup that is gone falls
     /// back to the layout's own page setup.
     pub(in crate::app) fn refresh_print_all_setups(&mut self) {
+        use crate::io::paper_catalog;
+        use crate::ui::window::print_all::{OwnSheet, SetupChoice};
         let scene = &self.tabs[self.active_tab].scene;
         let names = scene.page_setup_names();
         let setup_sheets = names
@@ -1870,26 +1875,66 @@ impl OpenCADStudio {
                 Some((name.clone(), page_setup_sheet_label(&setup)))
             })
             .collect();
-        self.print_all
-            .print_all_setups
-            .retain(|_, setup| names.iter().any(|name| name == setup));
+        let own_sheets = self
+            .print_all
+            .print_all_layouts
+            .iter()
+            .filter_map(|(name, _)| {
+                let setup = scene.session.plot_settings_for(name)?;
+                let sheet = OwnSheet {
+                    paper: paper_catalog::from_drawing(
+                        &setup.paper_size,
+                        setup.paper_width,
+                        setup.paper_height,
+                    )
+                    .canonical
+                    .into_owned(),
+                    size_mm: page_setup_sheet_mm(&setup),
+                    fit: fits_its_area(&setup),
+                };
+                Some((name.clone(), sheet))
+            })
+            .collect();
+        let customs: Vec<_> = self
+            .plot_ui
+            .plot_dialog
+            .custom_papers
+            .iter()
+            .map(|custom| custom.paper())
+            .collect();
+        let (papers, _) = paper_catalog::picker_list(
+            paper_catalog::catalog().to_vec(),
+            &customs,
+            paper_catalog::default_paper(),
+        );
+        self.print_all.print_all_choices = std::iter::once(SetupChoice::Own)
+            .chain(names.iter().cloned().map(SetupChoice::Named))
+            .chain(papers.into_iter().map(|paper| SetupChoice::Paper(paper.canonical.into_owned())))
+            .collect();
+        self.print_all.print_all_own_sheets = own_sheets;
+        self.print_all.print_all_setups.retain(|_, setup| match setup {
+            SetupChoice::Named(setup) => names.contains(setup),
+            _ => true,
+        });
         self.print_all.print_all_setup_names = names;
         self.print_all.print_all_setup_sheets = setup_sheets;
         self.print_all.print_all_layout_sheets = layout_sheets;
     }
 
-    /// Write the named page setups chosen in Print All into the selected
+    /// Write the page setups and papers chosen in Print All into the selected
     /// layouts, the way Set Current of the Plot dialog writes one into the
     /// current layout.
     pub(in crate::app) fn save_print_all_setups_to_layouts(&mut self) -> Result<(), String> {
-        let assignments: Vec<(String, String)> = self
+        use crate::ui::window::print_all::SetupChoice;
+        let assignments: Vec<(String, SetupChoice)> = self
             .print_all
             .print_all_layouts
             .iter()
             .filter(|(_, on)| *on)
             .filter_map(|(layout, _)| {
-                let setup = self.print_all.print_all_setups.get(layout)?;
-                Some((layout.clone(), setup.clone()))
+                let choice = self.print_all.setup_choice(layout);
+                let own = choice == SetupChoice::Own && self.print_all.page(layout).is_none();
+                (!own).then(|| (layout.clone(), choice))
             })
             .collect();
         if assignments.is_empty() {
@@ -1897,16 +1942,117 @@ impl OpenCADStudio {
         }
         // One undo step takes the layouts back to their page setups.
         self.push_undo_snapshot(self.active_tab, "PAGESETUP");
-        for (layout, setup) in &assignments {
-            self.assign_page_setup_to_layout(layout, setup)?;
-        }
-        if !assignments.is_empty() {
-            // The layouts now hold the setups: they are their own again.
-            for (layout, _) in &assignments {
-                self.print_all.print_all_setups.remove(layout);
+        for (layout, choice) in &assignments {
+            match choice {
+                SetupChoice::Named(setup) => self.assign_page_setup_to_layout(layout, setup)?,
+                _ => self.assign_paper_to_layout(layout)?,
             }
-            self.refresh_print_all_setups();
         }
+        // The layouts now hold the setups: they are their own again.
+        for (layout, _) in &assignments {
+            self.print_all.print_all_setups.remove(layout);
+            self.print_all.print_all_landscape.remove(layout);
+        }
+        self.refresh_print_all_setups();
+        Ok(())
+    }
+
+    /// The page setup of `layout` on the paper chosen for it in Print All,
+    /// `None` when no paper is.
+    fn page_setup_on_paper(&mut self, layout: &str) -> Result<Option<SheetSetup>, String> {
+        use crate::ui::window::print_all::{paper_mm, sheet_ratio};
+        let Some((paper, landscape)) = self.print_all.page(layout) else {
+            return Ok(None);
+        };
+        let own = self.tabs[self.active_tab]
+            .scene
+            .session
+            .plot_settings_for(layout)
+            .ok_or_else(|| {
+                let name = layout;
+                crate::tf!("Layout '{name}' has no page setup.").into_owned()
+            })?;
+        let size = paper_mm(&paper, landscape);
+
+        // The Plot dialog knows the media name, the margins and the rotation
+        // a paper is stored with. The plot style has no part in it, and its
+        // table is not looked for here.
+        let original_dialog = self.plot_ui.plot_dialog.clone();
+        let original_window = self.plot_ui.plot_window;
+        let original_setup = self.plot_ui.plot_setup_template.clone();
+        let mut plain = own.clone();
+        plain.current_style_sheet.clear();
+        self.plot_ui.plot_dialog.paper_space = true;
+        self.load_plotsettings_into_dialog(&plain);
+        let d = &mut self.plot_ui.plot_dialog;
+        d.paper = paper.canonical.to_string();
+        d.orientation = if landscape { "Landscape" } else { "Portrait" }.into();
+        (d.paper_width_mm, d.paper_height_mm) = size;
+        let on_paper = self.plot_settings_from_dialog(plain);
+        self.plot_ui.plot_dialog = original_dialog;
+        self.plot_ui.plot_window = original_window;
+        self.plot_ui.plot_setup_template = original_setup;
+
+        let mut settings = own.clone();
+        settings.paper_size = on_paper.paper_size;
+        settings.paper_width = on_paper.paper_width;
+        settings.paper_height = on_paper.paper_height;
+        settings.margins = on_paper.margins;
+        settings.rotation = on_paper.rotation;
+        let mut ratio = 1.0;
+        if !fits_its_area(&own) {
+            ratio = sheet_ratio(page_setup_sheet_mm(&own), size);
+        }
+        if (ratio - 1.0).abs() > 1e-9 {
+            let (num, den) = (own.scale_numerator, own.scale_denominator);
+            let (num, den) = if !own.is_scale_to_fit() && num > 0.0 && den > 0.0 { (num, den) } else { (1.0, 1.0) };
+            // Written the way it reads: 1:2, not 0.5:1.
+            let (num, den) = if ratio < 1.0 { (num, den / ratio) } else { (num * ratio, den) };
+            settings.set_custom_scale(num, den);
+            settings.flags.use_standard_scale = false;
+            settings.standard_scale_factor = num / den;
+            // The offset is a distance on the paper.
+            settings.origin_x *= ratio;
+            settings.origin_y *= ratio;
+        }
+        Ok(Some(SheetSetup { settings, sheet_ratio: Some(ratio) }))
+    }
+
+    /// Write the paper chosen for `layout` in Print All into the layout. Its
+    /// drawing stays in the middle of the new sheet.
+    fn assign_paper_to_layout(&mut self, layout: &str) -> Result<(), String> {
+        let Some(SheetSetup { mut settings, .. }) = self.page_setup_on_paper(layout)? else {
+            return Ok(());
+        };
+        let i = self.active_tab;
+        let scene = &mut self.tabs[i].scene;
+        let sheet = |scene: &crate::scene::Scene| {
+            scene.session.document.objects.values().find_map(|object| match object {
+                document::objects::ObjectType::Layout(l) if l.name == layout => {
+                    let ((x0, y0), (x1, y1)) = crate::scene::Scene::layout_sheet(l)?;
+                    let unit = crate::scene::Scene::layout_unit_factor(l);
+                    Some(((x0 + x1) / 2.0, (y0 + y1) / 2.0, unit))
+                }
+                _ => None,
+            })
+        };
+        let before = sheet(scene);
+        scene.set_layout_plot_settings(layout, &settings);
+        if settings.plot_type == document::objects::PlotType::Layout {
+            if let (Some((x0, y0, _)), Some((x1, y1, unit))) = (before, sheet(scene)) {
+                // The sheet starts the plot offset before its origin.
+                settings.origin_x += (x1 - x0) / unit;
+                settings.origin_y += (y1 - y0) / unit;
+                scene.set_layout_plot_settings(layout, &settings);
+            }
+        }
+        // A page set on a never-opened layout opens it, as PAGESETUP does.
+        if scene.layout_setup.unopened_layouts.remove(layout) {
+            scene.initialize_layout_default_viewport(layout);
+        }
+        scene.bump_geometry_no_blocks();
+        self.tabs[i].dirty = true;
+        self.note_page_setup_written(layout);
         Ok(())
     }
 
@@ -2012,23 +2158,31 @@ impl OpenCADStudio {
             self.save_print_all_setups_to_layouts()?;
         }
         let available = self.tabs[self.active_tab].scene.layout_names();
-        let scene = &self.tabs[self.active_tab].scene;
-        let selected: Vec<(String, Option<document::objects::PlotSettings>)> = self
+        let ticked: Vec<String> = self
             .print_all.print_all_layouts
             .iter()
             .filter(|(name, checked)| *checked && available.contains(name))
-            .map(|(name, _)| {
-                // A named page setup chosen for the layout, else its own.
-                let setup = match self.print_all.print_all_setups.get(name) {
-                    Some(setup) => Some(scene.page_setup_get(setup).ok_or_else(|| {
-                        let name = setup;
-                        crate::tf!("the drawing has no page setup named '{name}'.").into_owned()
-                    })?),
-                    None => None,
-                };
-                Ok((name.clone(), setup))
-            })
-            .collect::<Result<_, String>>()?;
+            .map(|(name, _)| name.clone())
+            .collect();
+        let mut selected: Vec<(String, Option<SheetSetup>)> = Vec::with_capacity(ticked.len());
+        for name in ticked {
+            // The named page setup or the paper chosen for the layout, else
+            // its own page setup.
+            let setup = match self.print_all.setup_choice(&name) {
+                crate::ui::window::print_all::SetupChoice::Named(setup) => Some(
+                    self.tabs[self.active_tab]
+                        .scene
+                        .page_setup_get(&setup)
+                        .ok_or_else(|| {
+                            let name = &setup;
+                            crate::tf!("the drawing has no page setup named '{name}'.").into_owned()
+                        })?
+                        .into(),
+                ),
+                _ => self.page_setup_on_paper(&name)?,
+            };
+            selected.push((name, setup));
+        }
         if selected.is_empty() {
             return Err(crate::t!("Select at least one layout.").into_owned());
         }
@@ -2069,7 +2223,7 @@ impl OpenCADStudio {
     /// its own page setup or with the page setup given beside it.
     pub(in crate::app) fn plot_layout_pages(
         &mut self,
-        sheets: &[(String, Option<document::objects::PlotSettings>)],
+        sheets: &[(String, Option<SheetSetup>)],
     ) -> Result<Vec<crate::output::pdf_export::PdfPageInput>, String> {
         let i = self.active_tab;
         let original_layout = self.tabs[i].scene.session.current_layout.clone();
@@ -2098,7 +2252,7 @@ impl OpenCADStudio {
             let mut pages = Vec::with_capacity(sheets.len());
             for (name, setup) in sheets {
                 let page_setup = match setup {
-                    Some(setup) => setup.clone(),
+                    Some(setup) => setup.settings.clone(),
                     None => self.tabs[i].scene.session.plot_settings_for(name).ok_or_else(|| {
                         crate::tf!("Layout '{name}' has no page setup.").into_owned()
                     })?,
@@ -2117,6 +2271,16 @@ impl OpenCADStudio {
                     self.plot_ui.plot_window = None;
                     self.plot_ui.plot_dialog.window = None;
                     self.load_plotsettings_into_dialog(&page_setup);
+                }
+                let ratio = setup.as_ref().and_then(|setup| setup.sheet_ratio);
+                if ratio.is_some() && self.plot_ui.plot_dialog.area == "Layout" {
+                    // The whole sheet goes to the middle of the other paper;
+                    // the layout's own offset is part of the sheet already.
+                    let own = self.tabs[i].scene.session.plot_settings_for(name);
+                    let (x, y) = own.map_or((0.0, 0.0), |own| (own.origin_x, own.origin_y));
+                    let d = &mut self.plot_ui.plot_dialog;
+                    d.offset_x = d.paper_units.from_mm(x).to_string();
+                    d.offset_y = d.paper_units.from_mm(y).to_string();
                 }
                 let dialog = self.plot_ui.plot_dialog.clone();
                 if dialog.area == "Display" {
@@ -2144,7 +2308,7 @@ impl OpenCADStudio {
                     _ => None,
                 };
                 let page = if dialog.area == "Layout" {
-                    self.layout_plot_page_for("Layout")
+                    self.layout_plot_page_at("Layout", ratio)
                 } else {
                     area_page.ok_or_else(|| {
                         crate::tf!("Layout '{name}' plot area is empty.").into_owned()
@@ -2468,6 +2632,13 @@ impl OpenCADStudio {
     }
 
     pub(in crate::app) fn layout_plot_page_for(&self, plot_area: &str) -> PdfPageInput {
+        self.layout_plot_page_at(plot_area, None)
+    }
+
+    /// As `layout_plot_page_for`, a Layout area brought to the dialog's paper
+    /// at `sheet_ratio`. The ratio is a number, not a scale of the list: a
+    /// drawing can store its "1:2" in the units of the model.
+    fn layout_plot_page_at(&self, plot_area: &str, sheet_ratio: Option<f64>) -> PdfPageInput {
         let i = self.active_tab;
         let scene = &self.tabs[i].scene;
         let paper_space = scene.session.current_layout != "Model";
@@ -2571,7 +2742,9 @@ impl OpenCADStudio {
                 // instead of stretching the sheet to the new paper (#5197).
                 let other_paper = (selected_sheet.0 - paper_w).abs() > 0.5
                     || (selected_sheet.1 - paper_h).abs() > 0.5;
-                let scale = if other_paper && !self.plot_ui.plot_dialog.fit_to_paper {
+                let scale = if let Some(ratio) = sheet_ratio {
+                    ratio * mm_per_unit
+                } else if other_paper && !self.plot_ui.plot_dialog.fit_to_paper {
                     // The sheet is in paper units, so the ratio counts as
                     // it is written: the scale's factor also converts the
                     // model's units, a thousandfold for a metre drawing.
@@ -5194,26 +5367,51 @@ fn rewritten_plot_style_table(
 /// own layouts runs.
 struct SavedPrintAllChoices {
     layouts: Vec<(String, bool)>,
-    setups: std::collections::HashMap<String, String>,
+    setups: std::collections::HashMap<String, crate::ui::window::print_all::SetupChoice>,
+    landscape: std::collections::HashMap<String, bool>,
     save_to_layouts: bool,
+}
+
+/// The page setup a sheet plots with in place of its layout's own.
+#[derive(Debug, Clone)]
+pub(in crate::app) struct SheetSetup {
+    pub settings: document::objects::PlotSettings,
+    /// The layout's own sheet brought to another paper at this scale. A page
+    /// setup without it plots a Layout area at 1:1.
+    pub sheet_ratio: Option<f64>,
+}
+
+impl From<document::objects::PlotSettings> for SheetSetup {
+    fn from(settings: document::objects::PlotSettings) -> Self {
+        Self { settings, sheet_ratio: None }
+    }
+}
+
+/// Whether a page setup scales its plot area to the paper. A Layout area is
+/// the sheet itself and has a scale even when stored as fitted.
+fn fits_its_area(setup: &document::objects::PlotSettings) -> bool {
+    setup.is_scale_to_fit() && setup.plot_type != document::objects::PlotType::Layout
+}
+
+/// Width and height of the sheet a page setup prints on, as plotted, in
+/// millimetres.
+fn page_setup_sheet_mm(setup: &document::objects::PlotSettings) -> (f64, f64) {
+    use document::objects::PlotRotation;
+    if matches!(setup.rotation, PlotRotation::Degrees90 | PlotRotation::Degrees270) {
+        (setup.paper_height, setup.paper_width)
+    } else {
+        (setup.paper_width, setup.paper_height)
+    }
 }
 
 /// What a page setup prints on, for the Print All list:
 /// `ISO A1 (594 × 841 mm) · Landscape`.
 pub(in crate::app) fn page_setup_sheet_label(setup: &document::objects::PlotSettings) -> String {
-    use document::objects::PlotRotation;
     let paper = crate::io::paper_catalog::from_drawing(
         &setup.paper_size,
         setup.paper_width,
         setup.paper_height,
     );
-    let (width, height) = (setup.paper_width, setup.paper_height);
-    let turned = matches!(setup.rotation, PlotRotation::Degrees90 | PlotRotation::Degrees270);
-    let (width, height) = if turned { (height, width) } else { (width, height) };
-    let orientation = if width > height {
-        crate::t!("Landscape")
-    } else {
-        crate::t!("Portrait")
-    };
-    format!("{} · {orientation}", paper.display())
+    let (width, height) = page_setup_sheet_mm(setup);
+    crate::ui::window::print_all::sheet_text(&paper, width > height)
 }

@@ -2160,7 +2160,6 @@ common =
     .select-by-paper = Selecteren op papier
     .page-setup-for-the-selected-layouts = Pagina-instelling van de geselecteerde lay-outs
     .save-the-page-setups-to-the-layouts = Pagina-instellingen in de lay-outs opslaan
-    .no-named-page-setups-create-them-in-pagesetup-or-psetupin = Geen benoemde pagina-instellingen in deze tekening. Maak ze met Nieuw in PAGESETUP of importeer ze met PSETUPIN.
     .pdf = PDF
     .dwf = DWF
     .dgn = DGN

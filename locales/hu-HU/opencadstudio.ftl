@@ -2160,7 +2160,6 @@ common =
     .select-by-paper = Kijelölés papír szerint
     .page-setup-for-the-selected-layouts = A kijelölt elrendezések oldalbeállítása
     .save-the-page-setups-to-the-layouts = Oldalbeállítások mentése az elrendezésekbe
-    .no-named-page-setups-create-them-in-pagesetup-or-psetupin = Ebben a rajzban nincs elnevezett oldalbeállítás. Hozza létre az Új gombbal a PAGESETUP-ban, vagy importálja a PSETUPIN paranccsal.
     .pdf = PDF
     .dwf = DWF
     .dgn = DGN

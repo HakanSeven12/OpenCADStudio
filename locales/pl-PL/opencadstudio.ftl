@@ -2161,7 +2161,6 @@ common =
     .select-by-paper = Zaznacz według papieru
     .page-setup-for-the-selected-layouts = Ustawienia strony wybranych układów
     .save-the-page-setups-to-the-layouts = Zapisz ustawienia strony w układach
-    .no-named-page-setups-create-them-in-pagesetup-or-psetupin = Brak nazwanych ustawień strony w tym rysunku. Utwórz je przyciskiem Nowy w PAGESETUP lub zaimportuj poleceniem PSETUPIN.
     .pdf = PDF
     .dwf = DWF
     .dgn = DGN

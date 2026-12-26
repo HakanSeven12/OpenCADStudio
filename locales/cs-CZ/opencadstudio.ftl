@@ -2167,7 +2167,6 @@ common =
     .select-by-paper = Vybrat podle papíru
     .page-setup-for-the-selected-layouts = Nastavení stránky vybraných rozvržení
     .save-the-page-setups-to-the-layouts = Uložit nastavení stránky do rozvržení
-    .no-named-page-setups-create-them-in-pagesetup-or-psetupin = V tomto výkresu nejsou pojmenovaná nastavení stránky. Vytvořte je tlačítkem Nové v PAGESETUP nebo je importujte příkazem PSETUPIN.
     .pdf = PDF
     .dwf = DWF
     .dgn = DGN

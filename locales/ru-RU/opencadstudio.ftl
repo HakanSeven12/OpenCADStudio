@@ -2166,7 +2166,6 @@ common =
     .select-by-paper = Выбрать по формату
     .page-setup-for-the-selected-layouts = Параметры листа для выбранных листов
     .save-the-page-setups-to-the-layouts = Сохранить параметры листа в листах
-    .no-named-page-setups-create-them-in-pagesetup-or-psetupin = В чертеже нет именованных параметров листа. Создайте их кнопкой «Новый» в PAGESETUP или импортируйте командой PSETUPIN.
     .pdf = PDF
     .dwf = DWF
     .dgn = DGN

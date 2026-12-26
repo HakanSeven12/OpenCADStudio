@@ -19,6 +19,10 @@
 
 - A lane, shoulder or other strip of a corridor takes the level of its outer edge from a 3D polyline or a feature line (an elevation target). The corridor follows the line when it is edited, and a width target runs to these lines too. Where a line does not reach a section, the section keeps the assembly's shape and the rebuild says so. `EDITCORRIDORPROPERTIES` sets the target from the selected lines (#5845).
 
+## A page for each layout in Print All
+
+- Every row of the Print All dialog picks the paper its layout prints on and its orientation, also in a drawing without named page setups. The sheet is reduced or enlarged whole, and the row shows the scale: an ISO A1 sheet goes on ISO A3 at 1:2. The choice can be given to every ticked layout at once and saved to the layouts.
+
 ## Fixes for scripts, plots and damaged files
 
 - **`--serve`:** plugins are served while no request comes in over stdin, and the new operation `plugin_wait` waits until they have drawn, so the first `plot` after opening a drawing or `OOPS` has their graphics (#5940).

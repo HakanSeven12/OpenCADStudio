@@ -1467,7 +1467,7 @@ impl OpenCADStudio {
                     crate::ui::window::plot::view_preview(page, self.plot_ui.plot_preview_fit, flow)
                 })
             }
-            super::super::ModalKind::PrintAll => sized_flow(ex, 760, 480, |flow| {
+            super::super::ModalKind::PrintAll => sized_flow(ex, 840, 480, |flow| {
                 crate::ui::window::print_all::view_window(
                     &self.print_all,
                     self.plot_ui.plot_dialog.printer.as_deref(),

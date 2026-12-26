@@ -699,3 +699,6 @@ fn remove_viewport(entries: &mut Vec<XRecordEntry>, viewport: Handle) {
     }
     *entries = kept;
 }
+
+#[cfg(test)]
+mod tests;

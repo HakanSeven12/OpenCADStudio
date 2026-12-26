@@ -4,8 +4,17 @@ use crate::ui::messages::ViewportMsg;
 use crate::ui::messages::BackgroundMsg;
 
 impl OpenCADStudio {
+    // Both editors can suspend the command. That looks like an idle canvas
+    // to rollover picking, even though the pointer is over the editor.
+    pub(super) fn editing_text_without_pick(&self, i: usize) -> bool {
+        (self.text_inline.is_some() || self.mtext_editor.is_some())
+            && self.tabs[i].active_cmd.is_none()
+            && !self.client_pick_pending(i)
+    }
+
     pub(in crate::app) fn arm_hover_after_navigation(&mut self, i: usize) {
         if i >= self.tabs.len()
+            || self.editing_text_without_pick(i)
             || self.tabs[i]
                 .active_cmd
                 .as_ref()
@@ -618,7 +627,7 @@ impl OpenCADStudio {
         let i = dwell.tab;
         // Re-check the gate — drag / command may have started
         // between the move that armed the dwell and this tick.
-        if i >= self.tabs.len() || i != self.active_tab {
+        if i >= self.tabs.len() || i != self.active_tab || self.editing_text_without_pick(i) {
             self.pointer_pulses.hover_dwell = None;
             return Task::none();
         }

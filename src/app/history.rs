@@ -431,8 +431,16 @@ impl OpenCADStudio {
                 continue;
             };
             let before_members = &record.entity_handles;
-            if before_members != after_members
-                && before_members
+            if before_members == after_members {
+                continue;
+            }
+            // TEXT and MTEXT usually append one handle to a large space.
+            // An unchanged prefix cancels out even after filtering both sides.
+            let appended = after_members
+                .strip_prefix(before_members.as_slice())
+                .is_some_and(|tail| tail.iter().all(|handle| added.contains(handle)));
+            if appended
+                || before_members
                     .iter()
                     .filter(|handle| !added.contains(handle))
                     .eq(after_members.iter().filter(|handle| !added.contains(handle)))
@@ -2624,6 +2632,27 @@ mod block_history_tests {
     use super::*;
     use document::entities::{Insert, Line};
     use document::types::Vector3;
+
+    #[test]
+    fn history_aligns_only_added_members_and_preserves_a_reorder() {
+        let app = OpenCADStudio::new_for_test();
+        let mut original = app.tabs[app.active_tab].scene.session.document.clone();
+        let model = "*Model_Space";
+        let [a, b, c, d] = [101, 102, 103, 104].map(Handle::new);
+        original.block_records.get_mut(model).unwrap().entity_handles = vec![a, b];
+        for (members, expected) in [
+            (vec![a, b, c, d], vec![a, b, c, d]),
+            (vec![a, c, b], vec![a, c, b]),
+            (vec![b, a, c], vec![a, b]),
+            (vec![a, b, c, a], vec![a, b]),
+        ] {
+            let mut before = original.clone();
+            let mut after = original.clone();
+            after.block_records.get_mut(model).unwrap().entity_handles = members;
+            OpenCADStudio::align_added_entity_structure(&mut before, &after, &[c, d]);
+            assert_eq!(before.block_records.get(model).unwrap().entity_handles, expected);
+        }
+    }
 
     #[test]
     fn block_definition_undo_redo_is_incremental() {

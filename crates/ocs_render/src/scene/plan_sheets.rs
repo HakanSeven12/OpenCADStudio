@@ -1,0 +1,222 @@
+//! What PLANSHEETS does to a layout: the page of a sheet, and the viewport
+//! that shows its part of the plan. Paper distances are millimetres; a
+//! layout's own unit (inches, or a page setup the user changed) is applied
+//! here.
+
+use document::entities::ViewportStatusFlags;
+use document::objects::{Layout, ObjectType, PlotPaperUnits, PlotRotation, ScaledType};
+use document::types::Vector3;
+use document::{EntityType, Handle};
+use glam::{DVec2, Vec2Swizzles};
+
+use super::Scene;
+use crate::catalog::paper_catalog::{self, PaperSize, PaperUnits};
+
+/// The part of a plan one sheet shows.
+#[derive(Clone, Copy, Debug)]
+pub struct SheetView<'a> {
+    pub paper: DVec2,
+    /// The viewport's size on the paper; it is centred there.
+    pub size: DVec2,
+    /// The middle of what it shows, in the world.
+    pub target: DVec2,
+    pub twist: f64,
+    /// Millimetres of paper for one drawing unit.
+    pub factor: f64,
+    /// The scale as it was typed or listed.
+    pub scale: &'a str,
+}
+
+/// The page of `layout` as it is seen, in millimetres.
+fn page(layout: &Layout) -> DVec2 {
+    let page = DVec2::new(layout.paper_width, layout.paper_height);
+    // 1 and 3 are a quarter turn.
+    if layout.plot_rotation % 2 == 1 {
+        page.yx()
+    } else {
+        page
+    }
+}
+
+impl Scene {
+    fn paper_layout(&self, name: &str) -> Option<&Layout> {
+        self.session
+            .document
+            .objects
+            .values()
+            .find_map(|object| match object {
+                ObjectType::Layout(layout) if layout.name == name => Some(&**layout),
+                _ => None,
+            })
+    }
+
+    /// The page of layout `name` as it is seen, in millimetres; none when it
+    /// was never set up.
+    pub fn layout_page_mm(&self, name: &str) -> Option<DVec2> {
+        let page = page(self.paper_layout(name)?);
+        (page.min_element() > 1.0).then_some(page)
+    }
+
+    /// Gives layout `name` a page of `paper` millimetres, plotted 1:1. A page
+    /// that has that size already is left as it is, with the printer and the
+    /// margins the user chose.
+    pub fn set_sheet_page(&mut self, name: &str, paper: DVec2, new: bool) {
+        let inches = self.session.prefers_imperial_scales() == Some(true);
+        let plot_style = self.layout_setup.new_layout_plot_style.clone();
+        let Some(layout) =
+            self.session
+                .document
+                .objects
+                .values_mut()
+                .find_map(|object| match object {
+                    ObjectType::Layout(layout) if layout.name == name => Some(layout),
+                    _ => None,
+                })
+        else {
+            return;
+        };
+        if new {
+            super::apply_default_page_setup(layout, &plot_style);
+        } else if page(layout).abs_diff_eq(paper, 0.01) {
+            return;
+        }
+        let units = if inches {
+            PaperUnits::Inches
+        } else {
+            PaperUnits::Millimeters
+        };
+        // The medium is stored upright, turned a quarter for a wide page.
+        let upright = DVec2::new(paper.min_element(), paper.max_element());
+        (layout.paper_width, layout.paper_height) = (upright.x, upright.y);
+        layout.plot_rotation = if paper.x > paper.y {
+            PlotRotation::Degrees90.to_code()
+        } else {
+            PlotRotation::None.to_code()
+        };
+        layout.paper_size = paper_catalog::match_dimensions_mm(upright.x, upright.y)
+            .filter(|known| {
+                let (w, h) = known.portrait_mm();
+                DVec2::new(w, h).abs_diff_eq(upright, 0.01)
+            })
+            .cloned()
+            .unwrap_or_else(|| {
+                PaperSize::custom(units.from_mm(upright.x), units.from_mm(upright.y), units)
+            })
+            .canonical
+            .into_owned();
+        layout.plot_paper_units = if inches {
+            PlotPaperUnits::Inches.to_code()
+        } else {
+            PlotPaperUnits::Millimeters.to_code()
+        };
+        layout.plot_scale_type = ScaledType::OneToOne.to_code();
+        layout.plot_flags.use_standard_scale = true;
+        (layout.plot_scale_numerator, layout.plot_scale_denominator) = (1.0, 1.0);
+        layout.plot_scale_factor = 1.0;
+        let (w, h) = (units.from_mm(paper.x), units.from_mm(paper.y));
+        layout.min_limits = (0.0, 0.0);
+        layout.max_limits = (w, h);
+        layout.min_extents = (0.0, 0.0, 0.0);
+        layout.max_extents = (w, h, 0.0);
+        layout.raw_plot_settings_codes = None;
+        self.ensure_sheet_viewport(name);
+        self.fit_layout_sheet(name);
+        // Its first opening has nothing left to set up.
+        self.layout_setup.unopened_layouts.remove(name);
+        self.caches.paper_viewport_cache.borrow_mut().remove(name);
+        self.caches
+            .paper_sheet_render_cache
+            .borrow_mut()
+            .remove(name);
+        self.invalidate_display_plot_style();
+        self.bump_layout_epoch();
+    }
+
+    /// Makes `viewport` on layout `name`, or a new one when there is none,
+    /// show `view` at its exact scale, and locks it. A viewport made again
+    /// keeps its handle, so its frozen layers and overrides stay.
+    pub fn place_sheet_viewport(
+        &mut self,
+        name: &str,
+        viewport: Option<Handle>,
+        view: &SheetView,
+    ) -> Option<Handle> {
+        let layout = self.paper_layout(name)?;
+        let unit = Self::layout_unit_factor(layout);
+        let (x0, y0) = Self::layout_sheet(layout).map_or((0.0, 0.0), |(min, _)| min);
+        let size = view.size * unit;
+        let centre = DVec2::new(x0, y0) + view.paper * unit / 2.0;
+        let handle = match viewport {
+            Some(handle) => handle,
+            None => {
+                let mut vp = document::entities::Viewport::new();
+                // The layout is new: 1 is its own sheet viewport.
+                vp.id = 2;
+                vp.status = ViewportStatusFlags::default_on();
+                crate::entities::layout_sheet::show_ucs_icon_at_origin(&mut vp);
+                self.session
+                    .document
+                    .add_entity_to_layout(EntityType::Viewport(Box::new(vp)), name)
+                    .ok()?
+            }
+        };
+        let EntityType::Viewport(vp) = self.session.document.get_entity_mut(handle)? else {
+            return None;
+        };
+        vp.center = Vector3::new(centre.x, centre.y, 0.0);
+        (vp.width, vp.height) = (size.x, size.y);
+        vp.view_target = Vector3::new(view.target.x, view.target.y, 0.0);
+        vp.view_center = Vector3::ZERO;
+        vp.view_direction = Vector3::new(0.0, 0.0, 1.0);
+        vp.twist_angle = view.twist;
+        vp.status.perspective = false;
+        // A locked viewport takes no scale.
+        vp.status.locked = false;
+        let factor = view.factor * unit;
+        // A listed scale brings its annotation scale along, also in a drawing
+        // that has no scale list of its own yet.
+        let listed = self
+            .mview_scales()
+            .into_iter()
+            .any(|(name, listed)| name == view.scale && (listed - factor).abs() <= 1e-9 * factor);
+        if !(listed
+            && self
+                .set_viewport_scale_named_for(handle, view.scale)
+                .is_some())
+        {
+            self.set_viewport_scale_factor_for(handle, factor);
+            self.link_nearest_annotation_scale(handle);
+        }
+        if let Some(EntityType::Viewport(vp)) = self.session.document.get_entity_mut(handle) {
+            vp.status.locked = true;
+        }
+        Some(handle)
+    }
+
+    /// A scale that is not listed has no annotation scale of its own: a link
+    /// the viewport kept from the scale before goes to the nearest one, which
+    /// is what a viewport without a link shows.
+    fn link_nearest_annotation_scale(&mut self, viewport: Handle) {
+        if self
+            .session
+            .document
+            .viewport_annotation_scale(viewport)
+            .is_none()
+        {
+            return;
+        }
+        let Some(factor) = self.viewport_effective_scale(viewport) else {
+            return;
+        };
+        let nearest = self
+            .scale_objects()
+            .filter(|(_, scale)| !scale.is_temporary)
+            .map(|(handle, scale)| (handle, (self.effective_scale_factor(scale) - factor).abs()))
+            .min_by(|a, b| a.1.total_cmp(&b.1));
+        if let Some((scale, _)) = nearest {
+            self.session
+                .document
+                .set_viewport_annotation_scale(viewport, scale);
+        }
+    }
+}

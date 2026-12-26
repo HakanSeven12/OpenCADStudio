@@ -160,6 +160,7 @@ mod conform_string;
 pub(in crate::app) mod extend_grade;
 pub(in crate::app) mod alignment_report;
 mod mc_export;
+mod plan_sheets;
 mod review_notes;
 mod conform_point;
 /// Millimetres in a drawing unit; a unitless drawing is taken as metres.
@@ -955,6 +956,7 @@ impl OpenCADStudio {
                     | "-PLOT"
                     | "VPORTS"
                     | "MVIEW"
+                    | "PLANSHEETS"
                     | "WBLOCK"
                     | "PURGE"
                     | "RENAME"

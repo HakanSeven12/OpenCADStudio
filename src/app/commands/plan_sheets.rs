@@ -1,0 +1,312 @@
+//! PLANSHEETS carried out: each part of the plan becomes a layout
+//! `<set> 01`, `<set> 02` .. with one locked viewport, all as one undo step.
+//! The settings are kept on those viewports, so Change can lay the set out
+//! again: it moves the viewports it made and touches nothing else on a sheet.
+
+use std::collections::{BTreeMap, HashSet};
+
+use document::objects::ObjectType;
+use document::xdata::XDataValue;
+use document::{Document, EntityType, Handle};
+use glam::DVec2;
+use iced::Task;
+
+use crate::app::{Message, OpenCADStudio};
+use crate::command::CadCommand;
+use crate::modules::layout::plan_sheets::{
+    layout_name, Drawing, PlanSheetsCommand, Request, Settings, NAME,
+};
+use crate::scene::plan_sheets::SheetView;
+
+/// The XDATA application that marks the viewports of a set.
+const APP: &str = "OCS_PLANSHEETS";
+
+/// A viewport of a set, as its XDATA says.
+struct Marked {
+    set: String,
+    number: usize,
+    settings: Settings,
+}
+
+fn marks(set: &str, number: usize, s: &Settings) -> Vec<XDataValue> {
+    let mut values = vec![
+        XDataValue::String(set.to_string()),
+        XDataValue::String(s.scale.clone()),
+    ];
+    values.extend(
+        [
+            number as f64,
+            s.centre.x,
+            s.centre.y,
+            s.size.x,
+            s.size.y,
+            s.twist,
+            s.paper.x,
+            s.paper.y,
+            s.margin,
+            s.overlap,
+            s.factor,
+        ]
+        .map(XDataValue::Real),
+    );
+    values
+}
+
+fn marked(entity: &EntityType) -> Option<Marked> {
+    let EntityType::Viewport(_) = entity else {
+        return None;
+    };
+    let record = entity
+        .common()
+        .extended_data
+        .records()
+        .iter()
+        .find(|record| record.application_name == APP)?;
+    let mut strings = Vec::new();
+    let mut reals = Vec::new();
+    for value in &record.values {
+        match value {
+            XDataValue::String(text) => strings.push(text.clone()),
+            XDataValue::Real(real) => reals.push(*real),
+            _ => {}
+        }
+    }
+    let [set, scale] = <[String; 2]>::try_from(strings).ok()?;
+    let [number, cx, cy, w, h, twist, pw, ph, margin, overlap, factor] =
+        <[f64; 11]>::try_from(reals).ok()?;
+    Some(Marked {
+        set,
+        number: number as usize,
+        settings: Settings {
+            centre: DVec2::new(cx, cy),
+            size: DVec2::new(w, h),
+            twist,
+            paper: DVec2::new(pw, ph),
+            margin,
+            overlap,
+            scale,
+            factor,
+        },
+    })
+}
+
+/// The layouts by block record.
+fn layouts(doc: &Document) -> BTreeMap<Handle, String> {
+    doc.objects
+        .values()
+        .filter_map(|object| match object {
+            ObjectType::Layout(layout) if layout.name != "Model" => {
+                Some((layout.block_record, layout.name.clone()))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// The sets in the drawing with their settings, by name.
+fn sets(doc: &Document) -> Vec<(String, Settings)> {
+    let layouts = layouts(doc);
+    let mut found: BTreeMap<String, (Handle, Marked)> = BTreeMap::new();
+    for entity in doc.entities() {
+        let common = entity.common();
+        if !layouts.contains_key(&common.owner_handle) {
+            continue;
+        }
+        let Some(mark) = marked(entity) else { continue };
+        let key = mark.set.to_lowercase();
+        // The oldest viewport speaks for the set: a copy can be out of date.
+        if found
+            .get(&key)
+            .is_none_or(|(handle, _)| common.handle < *handle)
+        {
+            found.insert(key, (common.handle, mark));
+        }
+    }
+    found
+        .into_values()
+        .map(|(_, mark)| (mark.set, mark.settings))
+        .collect()
+}
+
+/// The sheets of `set` by number: the viewport and the block of its layout.
+/// The user can rename a layout or copy a sheet, so the mark tells a sheet,
+/// not its name, and the first viewport with a number has it.
+fn sheets_of(doc: &Document, set: &str) -> BTreeMap<usize, (Handle, Handle)> {
+    let layouts = layouts(doc);
+    let mut found: BTreeMap<usize, (Handle, Handle)> = BTreeMap::new();
+    for entity in doc.entities() {
+        let common = entity.common();
+        if !layouts.contains_key(&common.owner_handle) {
+            continue;
+        }
+        let Some(mark) = marked(entity).filter(|mark| mark.set.eq_ignore_ascii_case(set)) else {
+            continue;
+        };
+        let this = (common.handle, common.owner_handle);
+        found
+            .entry(mark.number)
+            .and_modify(|first| *first = this.min(*first))
+            .or_insert(this);
+    }
+    found
+}
+
+impl OpenCADStudio {
+    /// Makes the sheets of `request` in drawing `i`.
+    pub(in crate::app) fn plan_sheets_make(&mut self, i: usize, request: &Request) {
+        self.tabs[i].scene.clear_preview_wire();
+        self.tabs[i].active_cmd = None;
+        self.tabs[i].snap_result = None;
+        self.restore_pre_cmd_tangent();
+        match self.plan_sheets_write(i, request) {
+            Ok(lines) => {
+                for line in lines {
+                    self.command_line.push_info(&line);
+                }
+            }
+            Err(error) => self.command_line.push_error(&error),
+        }
+    }
+
+    fn plan_sheets_write(&mut self, i: usize, request: &Request) -> Result<Vec<String>, String> {
+        let settings = &request.settings;
+        let grid = settings.grid().map_err(|error| error.message())?;
+        let last = grid.centres.len();
+        let doc = &self.tabs[i].scene.session.document;
+        let present = layouts(doc);
+        let mut before = if request.change {
+            sheets_of(doc, &request.set)
+        } else {
+            BTreeMap::new()
+        };
+        let gone = before.split_off(&(last + 1));
+        // Every sheet's layout: the one it has, or the name of a new one.
+        let mut names = Vec::with_capacity(last);
+        for number in 1..=last {
+            if let Some(name) = before
+                .get(&number)
+                .and_then(|(_, block)| present.get(block))
+            {
+                names.push(name.clone());
+                continue;
+            }
+            let name = layout_name(&request.set, number, last);
+            if present
+                .values()
+                .any(|there| there.eq_ignore_ascii_case(&name))
+            {
+                return Err(crate::tf!(
+                    "PLANSHEETS: layout \"{}\" is in the drawing already. Rename it, or use another name for the set.",
+                    name
+                )
+                .into_owned());
+            }
+            names.push(name);
+        }
+        self.push_undo_snapshot(i, NAME);
+        let scene = &mut self.tabs[i].scene;
+        for (index, name) in names.iter().enumerate() {
+            let number = index + 1;
+            let viewport = before.get(&number).map(|(viewport, _)| *viewport);
+            if viewport.is_none() {
+                scene
+                    .add_layout(name)
+                    .map_err(|error| format!("{NAME}: {name}: {error}"))?;
+            }
+            scene.set_sheet_page(name, settings.paper, viewport.is_none());
+            let view = SheetView {
+                paper: settings.paper,
+                size: grid.view,
+                target: grid.centres[index],
+                twist: settings.twist,
+                factor: settings.factor,
+                scale: &settings.scale,
+            };
+            if let Some(handle) = scene.place_sheet_viewport(name, viewport, &view) {
+                crate::entities::dispatch::set_entity_xdata(
+                    &mut scene.session.document,
+                    handle,
+                    APP,
+                    Some(marks(&request.set, number, settings)),
+                );
+            }
+        }
+        // The sheets it no longer takes: a layout with nothing else on it
+        // goes, one with objects of the user's stays without our viewport.
+        let ours: Vec<Handle> = gone.values().map(|(viewport, _)| *viewport).collect();
+        scene.erase_entities(&ours);
+        let filled: HashSet<String> = scene.layouts_with_content();
+        let mut kept = Vec::new();
+        for (_, block) in gone.values() {
+            let Some(name) = present.get(block) else {
+                continue;
+            };
+            if filled.contains(name) {
+                kept.push(name.clone());
+            } else {
+                scene.delete_layout(name);
+            }
+        }
+        scene.epochs.camera_generation += 1;
+        scene.bump_geometry();
+        self.tabs[i].dirty = true;
+        self.refresh_properties();
+        let mut lines = vec![crate::tf!(
+            "PLANSHEETS: \"{}\": sheets: {}, layouts {} to {}.",
+            request.set,
+            last,
+            names[0],
+            names[last - 1]
+        )
+        .into_owned()];
+        if !kept.is_empty() {
+            lines.push(
+                crate::tf!(
+                    "PLANSHEETS: no longer in the set, kept because other objects are on it: {}.",
+                    kept.join(", ")
+                )
+                .into_owned(),
+            );
+        }
+        Ok(lines)
+    }
+}
+
+fn start_plan_sheets(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    i: usize,
+) -> Option<Task<Message>> {
+    let scene = &app.tabs[i].scene;
+    if scene.session.current_layout != "Model" {
+        app.command_line
+            .push_error(crate::t!("PLANSHEETS: switch to model space first.").as_ref());
+        return Some(Task::none());
+    }
+    let names = scene.layout_names();
+    let drawing = Drawing {
+        sets: sets(&scene.session.document),
+        pages: names
+            .into_iter()
+            .filter(|name| name != "Model")
+            .filter_map(|name| scene.layout_page_mm(&name).map(|page| (name, page)))
+            .collect(),
+        scales: scene.mview_scales(),
+        sheet_unit: scene.default_scale_unit_factor(),
+        inches: scene.session.prefers_imperial_scales() == Some(true),
+        twist: super::view::plan_twist(scene),
+    };
+    let command = PlanSheetsCommand::new(drawing);
+    app.command_line.push_info(&command.prompt());
+    app.tabs[i].active_cmd = Some(Box::new(command));
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &[NAME],
+    start_plan_sheets
+));
+
+#[cfg(test)]
+#[path = "plan_sheets_tests.rs"]
+mod tests;

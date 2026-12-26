@@ -403,10 +403,11 @@ impl PanelId {
     }
 
     /// Widest a panel may be dragged or sized to. The references table is
-    /// column-rich, so it allows double the shared maximum.
+    /// column-rich, as a plugin's may be, so they allow double the shared
+    /// maximum.
     fn max_width(self) -> f32 {
         match self {
-            PanelId::ExternalReferences | PanelId::Layers => DOCK_MAX_W * 2.0,
+            PanelId::ExternalReferences | PanelId::Layers | PanelId::Plugin(_) => DOCK_MAX_W * 2.0,
             PanelId::TraverseEditor | PanelId::ParcelLayoutTools | PanelId::GradingTools | PanelId::GradingVolumeTools | PanelId::GradingEditor | PanelId::GradingElevationEditor => DOCK_MAX_W * 4.0,
             _ => DOCK_MAX_W,
         }

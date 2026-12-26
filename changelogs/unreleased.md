@@ -127,6 +127,8 @@ Grips use the same model geometry as the viewport. An empty search outside a sto
 
 ## Drawing views
 
+Sheet zoom reuses viewport linework while visible linetype detail is unchanged. The late drawing pass skips opaque spans.
+
 A view of a model with thousands of faces no longer stops the window. `VIEWBASE`, `VIEWPROJ`, `VIEWSECTION`, `VIEWDETAIL` and `VIEWUPDATE` work their views out on a thread, and so does the update when a layout opens. The drawing changes once the views are ready, as one undo step. Esc, another command, UNDO or closing the drawing cancels them; a newer update replaces the one that runs. Scripts, automation and plots still get their views before they go on.
 
 ## Saving

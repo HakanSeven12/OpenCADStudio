@@ -137,6 +137,23 @@ pub fn complex_linetype_anno(
     }
 }
 
+/// The period used to decide whether to walk a pattern. Keep the same
+/// rounding in tessellation and when comparing sheet zoom levels.
+pub(in crate::scene) fn complex_lt_period(
+    pattern: &crate::catalog::linetypes::ComplexLt,
+    scale: f32,
+) -> f64 {
+    use crate::catalog::linetypes::LtSegment;
+    pattern
+        .segments
+        .iter()
+        .map(|s| match s {
+            LtSegment::Dash(l) | LtSegment::Space(l) => f64::from((l * scale).abs()),
+            _ => 0.0,
+        })
+        .sum()
+}
+
 /// Walk a complex linetype along an absolute path. A NaN break starts the
 /// pattern over (PLINEGEN off: at every vertex), and each run is end-aligned on
 /// its own length, the "A" alignment: it begins and ends with a dash, and a run
@@ -2114,17 +2131,7 @@ fn tessellate_entity_inner(
             let scale = (lt_scale * pslt_factor * complex_lt_anno).max(1e-4);
             // A pattern under the view's pixel is not walked: the base wires
             // draw the path, which looks the same there.
-            let period: f64 = clt
-                .segments
-                .iter()
-                .map(|s| {
-                    use crate::catalog::linetypes::LtSegment;
-                    match s {
-                        LtSegment::Dash(l) | LtSegment::Space(l) => f64::from((l * scale).abs()),
-                        _ => 0.0,
-                    }
-                })
-                .sum();
+            let period = complex_lt_period(&clt, scale);
             let seen = viewport_lt.is_none_or(|lt| period >= lt.min_period);
             // Nothing to walk (pattern blow-up guard): draw the base wires.
             let walked = seen

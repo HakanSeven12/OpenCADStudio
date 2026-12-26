@@ -227,6 +227,9 @@ mod user_commands;
 pub(in crate::app) use user_commands::UserRun;
 mod view;
 mod view_presets;
+mod view_templates;
+#[cfg(test)]
+mod view_templates_tests;
 mod viewport_areas;
 #[cfg(test)]
 mod viewport_areas_tests;

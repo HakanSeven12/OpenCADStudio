@@ -171,13 +171,14 @@ fn copy_with_dependencies(
     if deps.keeps_annotation_scales() {
         give_standard_scales(out, units);
     }
-    crate::scene::clipboard::kernel::paste_entities_kernel(
+    let (copies, _) = crate::scene::clipboard::kernel::paste_entities_kernel(
         out,
         &entities,
         &deps,
         translate,
         crate::scene::clipboard::kernel::PasteSpace::Model,
     );
+    ocs_session::view_templates::unlink_all(out, copies);
 }
 
 /// `handles` in the order the source draws them: by its draw-order table

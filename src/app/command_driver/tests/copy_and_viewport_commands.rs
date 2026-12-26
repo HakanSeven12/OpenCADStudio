@@ -448,7 +448,7 @@ mod copy_and_viewport_commands {
         let i = app.active_tab;
         let document = &mut app.tabs[i].scene.session.document;
         let layer = document.layers.get("0").unwrap().handle;
-        let id = vt::new_id(document);
+        let id = vt::new_id();
         let settings = vt::Settings {
             lineweight: Some(35),
             ..Default::default()

@@ -2055,6 +2055,8 @@ impl From<String> for OpenAttemptFailure {
     }
 }
 
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod dxf_xref_layer_tests;
 #[cfg(test)]
 mod last_used_sheet_tests;
 #[cfg(test)]

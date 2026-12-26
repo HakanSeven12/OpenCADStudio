@@ -332,3 +332,9 @@ A hairline is one pixel wide in a picture taken of the drawing on a scaled displ
 A viewport of a layout inserted from a file keeps the outline that clips it.
 
 `VIEWTEMPLATE` makes a view template from a layer state and links layout viewports to it, so they keep the same layers and, if wanted, the same scale. `UPDATE` brings them up to date, a viewport changed by hand keeps its change until `RESET`, and `UNLINK` or `DELETE` leaves them as they look.
+
+## Files
+
+Multiline text in a DWG from before 2007 is read and written by the character set of each font in it, so Cyrillic, Greek or East Asian letters after a font change come out right.
+
+A DXF with an attached drawing keeps the link between the attachment and its layers, linetypes and text styles.

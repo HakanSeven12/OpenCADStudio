@@ -916,9 +916,11 @@ impl OpenCADStudio {
                 let unused = self.tabs[i].layers.node_layers(&TreeNode::Unused);
                 self.open_purge_dialog();
                 if let Some(state) = self.dialogs.purge_dialog.as_mut() {
-                    for (name, ticked) in &mut state.items[0] {
-                        *ticked = unused.iter().any(|u| u.eq_ignore_ascii_case(name));
-                    }
+                    let unused: rustc_hash::FxHashSet<_> =
+                        unused.iter().map(|name| name.to_ascii_lowercase()).collect();
+                    state.check_matching(crate::ui::window::purge::LAYERS, |name| {
+                        unused.contains(&name.to_ascii_lowercase())
+                    });
                 }
                 return Task::none();
             }

@@ -60,6 +60,7 @@ pub mod import_dialogs;
 pub mod insert_attr_dialog;
 pub mod layer_state_manager;
 pub mod layer_translator;
+mod layer_table_rows;
 pub mod layer_walk;
 pub mod layers;
 pub mod layout_manager;

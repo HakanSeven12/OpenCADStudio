@@ -108,6 +108,8 @@ Background load varied. Matching samples within five percentage points of backgr
 
 ## Layer visibility on large referenced drawings
 
+The ribbon, Layer Properties and LAYWALK build the visible rows with a small margin. Filtering, keyboard selection and adding a layer keep the active row in view.
+
 Turning off or freezing a layer removes the grips of hidden objects while keeping grips on the remaining selection. The hidden grips can no longer intercept a click after the layer is shown again. Automation snap queries inside an active layout viewport use its camera and clipping bounds.
 
 When a nested block changes visibility, its parents can keep their local geometry and update their bounds. Independent fills and masks stay available. In Model, switching the same layer straight back on with an empty selection can restore the previous block definitions within a memory budget. Large references are packed in parallel. Matching indexed wire buffers can stay on the GPU. An idle rollover waits for current geometry without requesting frames while the pick index is being built.

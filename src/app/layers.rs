@@ -166,6 +166,54 @@ impl OpenCADStudio {
         self.refresh_layer_panel();
     }
 
+    /// Opening a combo needs the layer flags and the active viewport column.
+    /// Keep the manager's sort order without rebuilding every viewport override.
+    pub(super) fn prepare_layer_dropdown(&mut self) {
+        let tab = &self.tabs[self.active_tab];
+        let session = &tab.scene.session;
+        let doc = &session.document;
+        if tab.is_start || tab.layer_walk.is_some() || self.prefs.ribbon_layers_follow_filter {
+            self.refresh_layer_panel();
+            return;
+        }
+
+        // A newly created viewport may not have a column yet. A DWG import or
+        // script may also have changed layers since the last panel sync.
+        let viewport = if let Some(handle) = session.active_viewport {
+            let Some(column) = tab.layers.vp_cols.iter().position(|c| c.handle == handle) else {
+                self.refresh_layer_panel();
+                return;
+            };
+            let Some(document::EntityType::Viewport(vp)) = doc.get_entity(handle) else {
+                self.refresh_layer_panel();
+                return;
+            };
+            let frozen: rustc_hash::FxHashSet<_> = vp.frozen_layers.iter().copied().collect();
+            Some((column, frozen))
+        } else {
+            None
+        };
+        let current = tab.layers.layers.len()
+            == doc.layers.iter().filter(|l| !l.name.starts_with('*')).count()
+            && tab.layers.layers.iter().all(|row| {
+                doc.layers.get(&row.name).is_some_and(|layer| {
+                    layer.name == row.name
+                        && row.color == layer.color
+                        && row.visible != layer.flags.off
+                        && row.frozen == layer.flags.frozen
+                        && row.locked == layer.flags.locked
+                        && viewport.as_ref().is_none_or(|(column, frozen)| {
+                            row.vp_frozen.get(*column).copied() == Some(frozen.contains(&layer.handle))
+                        })
+                })
+            });
+        if current {
+            self.sync_ribbon_layer_list();
+        } else {
+            self.refresh_layer_panel();
+        }
+    }
+
     pub(super) fn sync_ribbon_layers(&mut self) {
         let i = self.active_tab;
         self.ribbon.group_selection = self.tabs[i].scene.session.document.header.pick_style & 1 != 0;
@@ -177,60 +225,7 @@ impl OpenCADStudio {
             self.sync_ribbon_styles();
             return;
         }
-        let active = self.tabs[i].active_layer.clone();
-        let vp_column = self.tabs[i].scene.session.active_viewport.and_then(|vp| {
-            (self.tabs[i].scene.session.current_layout != "Model")
-                .then(|| {
-                    self.tabs[i]
-                        .layers
-                        .vp_cols
-                        .iter()
-                        .position(|c| c.handle == vp)
-                })
-                .flatten()
-        });
-        let infos: Vec<crate::ui::ribbon::LayerInfo> = self.tabs[i]
-            .layers
-            .layers
-            .iter()
-            // The reference's hidden system layers (`*ADSK_CONSTRAINTS`) stay out.
-            .filter(|l| !l.name.starts_with('*'))
-            // With the option on, only the Layer manager's chosen node's
-            // layers, and always the current one (#2610 LM-25).
-            .filter(|l| {
-                !self.prefs.ribbon_layers_follow_filter
-                    || l.name.eq_ignore_ascii_case(&active)
-                    || self.tabs[i].layers.in_chosen_node(l)
-            })
-            .map(|l| crate::ui::ribbon::LayerInfo {
-                stored_color: l.color,
-                name: l.name.clone(),
-                color: crate::ui::window::layers::iced_color_from_acad(&l.color),
-                visible: l.visible,
-                frozen: l.frozen,
-                locked: l.locked,
-                vp_frozen: vp_column
-                    .map(|column| (column, l.vp_frozen.get(column).copied().unwrap_or(false))),
-            })
-            .collect();
-        let names: Vec<String> = infos.iter().map(|l| l.name.clone()).collect();
-        let active = if names.contains(&active) {
-            active
-        } else {
-            "0".to_string()
-        };
-        self.tabs[i].active_layer = active.clone();
-        self.tabs[i].layers.current_layer = active.clone();
-        self.ribbon.set_layers(infos, &active);
-        let mut states: Vec<String> = self.tabs[i]
-            .scene
-            .session.document
-            .layer_states()
-            .into_iter()
-            .map(|state| state.name)
-            .collect();
-        states.sort_by_key(|name| name.to_lowercase());
-        self.ribbon.layer_states = states;
+        self.sync_ribbon_layer_list();
         let lt_items: Vec<ui::properties::LinetypeItem> = self.tabs[i]
             .scene
             .session.document
@@ -250,6 +245,66 @@ impl OpenCADStudio {
         self.tabs[i].layers.sync_linetypes(lt_items.clone());
         self.ribbon.set_available_linetypes(lt_items);
         self.sync_ribbon_styles();
+    }
+
+    fn sync_ribbon_layer_list(&mut self) {
+        let i = self.active_tab;
+        let active = self.tabs[i].active_layer.clone();
+        let vp_column = self.tabs[i].scene.session.active_viewport.and_then(|vp| {
+            (self.tabs[i].scene.session.current_layout != "Model")
+                .then(|| {
+                    self.tabs[i]
+                        .layers
+                        .vp_cols
+                        .iter()
+                        .position(|c| c.handle == vp)
+                })
+                .flatten()
+        });
+        let active_name = active.as_str();
+        let chosen = self
+            .prefs
+            .ribbon_layers_follow_filter
+            .then(|| self.tabs[i].layers.chosen_node_predicate());
+        let infos: Vec<crate::ui::ribbon::LayerInfo> = self.tabs[i]
+            .layers
+            .layers
+            .iter()
+            // The reference's hidden system layers (`*ADSK_CONSTRAINTS`) stay out.
+            .filter(|l| !l.name.starts_with('*'))
+            // With the option on, only the Layer manager's chosen node's
+            // layers, and always the current one (#2610 LM-25).
+            .filter(move |l| {
+                l.name.eq_ignore_ascii_case(active_name) || chosen.as_ref().is_none_or(|test| test(l))
+            })
+            .map(|l| crate::ui::ribbon::LayerInfo {
+                stored_color: l.color,
+                name: l.name.clone(),
+                color: crate::ui::window::layers::iced_color_from_acad(&l.color),
+                visible: l.visible,
+                frozen: l.frozen,
+                locked: l.locked,
+                vp_frozen: vp_column
+                    .map(|column| (column, l.vp_frozen.get(column).copied().unwrap_or(false))),
+            })
+            .collect();
+        let active = if infos.iter().any(|info| info.name == active) {
+            active
+        } else {
+            "0".to_string()
+        };
+        self.tabs[i].active_layer = active.clone();
+        self.tabs[i].layers.current_layer = active.clone();
+        self.ribbon.set_layers(infos, &active);
+        let mut states: Vec<String> = self.tabs[i]
+            .scene
+            .session.document
+            .layer_states()
+            .into_iter()
+            .map(|state| state.name)
+            .collect();
+        states.sort_by_key(|name| name.to_lowercase());
+        self.ribbon.layer_states = states;
     }
 
     pub(super) fn sync_ribbon_styles(&mut self) {

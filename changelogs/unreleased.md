@@ -149,6 +149,8 @@ An attachment could appear in the reference list without its geometry when more 
 
 ## External References
 
+External References now resolves an image relative to the drawing that displays it, even when a file with the same name exists beside the host.
+
 Opening External References after a DWG load reuses the attachment tree. If a missing child returns or a file changes, the next refresh rebuilds the affected walk. On a local drawing with 3,624,651 entities and 189 reference rows, collecting the first list after loading took 357.84 s before and 1.48 s after. Resolution plus collection took 803.86 s and 339.02 s. Median refresh over three further calls went from 1.82 s to 1.24 s. One run per build on Windows in the dev profile, excluding window rendering.
 
 Editing a drawing with the palette open could trigger a reread of every referenced drawing after the scan cache reached 64 entries. OCS now evicts individual old scans and rechecks file stamps before reuse. With 65 synthetic DWG references, median list refresh time fell from 95.69 ms to 2.79 ms and repeat reads fell from 65 to zero. Changing one file caused one reread. Tests also cover missing and reappearing nested drawings.

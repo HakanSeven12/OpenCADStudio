@@ -22,6 +22,9 @@ const MANY_TILES: usize = 64;
 const STRAIGHT_FROM_ABOVE: f32 = 1e-4;
 const ENCODED_BYTES_KEPT: usize = 96 << 20;
 const PICTURES_KEPT_BESIDE_THE_VIEW: usize = 128;
+/// The longest side of a tile's picture. A texture larger than the graphics
+/// card takes would end the program, and a tile is 256 or 512 pixels.
+const LONGEST_TILE_SIDE: u32 = 2048;
 
 #[derive(Debug, Clone)]
 pub struct PlacedPicture {
@@ -264,6 +267,9 @@ impl Pictures {
 fn decode(encoded: &[u8]) -> Option<DecodedImage> {
     let picture = image::load_from_memory(encoded).ok()?.into_rgba8();
     let (width, height) = picture.dimensions();
+    if width.max(height) > LONGEST_TILE_SIDE {
+        return None;
+    }
     let pixels = Arc::new(picture.into_raw());
     Some(DecodedImage { pixels, width, height, source_width: width, source_height: height })
 }
@@ -743,6 +749,17 @@ mod tests {
         assert!(sharp.lacking.is_empty());
         assert_eq!(corners(&sharp.found).len(), 4);
         assert!(corners(&sharp.found).contains(&([500.0, 500.0], [1000.0, 0.0])));
+    }
+
+    #[test]
+    fn a_picture_too_large_for_a_tile_is_refused() {
+        let png = |side: u32| {
+            let mut bytes = std::io::Cursor::new(Vec::new());
+            image::RgbaImage::new(side, 1).write_to(&mut bytes, image::ImageFormat::Png).unwrap();
+            bytes.into_inner()
+        };
+        assert!(decode(&png(LONGEST_TILE_SIDE)).is_some());
+        assert!(decode(&png(LONGEST_TILE_SIDE + 1)).is_none());
     }
 
     #[test]

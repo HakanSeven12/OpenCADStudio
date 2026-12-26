@@ -321,9 +321,21 @@ A letter goes to the graphics card as its four corners. It went as the six corne
 
 Attaching a point cloud asks whether it is georeferenced and whether it is scaled to the grid (**Attach Point Cloud**, or *Georeferencing* in `-POINTCLOUDATTACH`). A cloud that is not scaled takes the combined factor (grid and height) in east and north; its heights stay. The Point Cloud Manager lists the clouds under *Fixed* and *Floating*, and Properties has a scale for the plan and one for the heights (#5841).
 
+## A map behind the drawing
+
+`GEOMAP` shows an aerial photo or a road map behind the drawing, in plan and in 3D, for the Model view or for one viewport of a sheet. The pictures come from a plugin (Plugin API v105); without one that offers a map there is nothing to show. The drawing needs a location (`GEOGRAPHICLOCATION`). The map is not an object and is not plotted.
+
 ## Plugin API v104
 
 A plugin can ask how the user moved, turned, scaled, mirrored or copied whole objects, with the matrix and the handles, so coordinates it keeps on them go along (`drawing.edits@1`, #5967). It can say that its graphics for a change are there (`drawing.drawn@1`), and `plugin_wait` waits for that with `"plugins"` (#5940).
+
+## Plugin API v105
+
+A plugin can bring the pictures of a live map (`set_map_sources`, `add_map_tiles`), and a point step can take a typed keyword or number as well (`InteractiveInputKind::PointOrText`).
+
+## Typed answers in LISP
+
+A number typed at `getdist`, `getangle` or `getorient` and an `initget` keyword typed at `getpoint` or `getcorner` reach the routine again, instead of "Invalid point.".
 
 ## Undo and Redo of plugins
 
@@ -337,9 +349,13 @@ A hairline is one pixel wide in a picture taken of the drawing on a scaled displ
 
 ## Sheets
 
-`PLANSHEETS` splits a plan too large for one sheet over several layouts: give the paper, the scale, the margin and the overlap, and each layout gets a locked viewport at the exact scale. *Change* makes a set again with other settings.
+`PLANSHEETS` splits a plan too large for one sheet over several layouts: give the paper, the scale, the margin and the overlap, and each layout gets a locked viewport at the exact scale. *Change* makes a set again with other settings. Where a neighbouring sheet goes on there is a match line with a label that names it, and the label follows a new name of that layout.
 
 A viewport of a layout inserted from a file keeps the outline that clips it.
+
+A picture inside a block, such as a logo in a title block, no longer plots with an outline around it at `OLEFRAME` 2.
+
+`-FIELD` takes the handle of an attribute definition, so blocks inserted after that show the field, and `ATTSYNC` brings it to the placed ones. A code given with its `%<` and `>%` now keeps updating.
 
 `VIEWTEMPLATE` makes a view template from a layer state and links layout viewports to it, so they keep the same layers and, if wanted, the same scale. `UPDATE` brings them up to date, a viewport changed by hand keeps its change until `RESET`, and `UNLINK` or `DELETE` leaves them as they look.
 

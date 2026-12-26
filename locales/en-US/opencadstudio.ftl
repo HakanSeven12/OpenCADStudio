@@ -15552,3 +15552,14 @@ view-templates =
     .follow = VIEWTEMPLATE: __ocs_fmt_0__ viewport(s) follow "__ocs_fmt_1__", __ocs_fmt_2__ setting(s) replaced.
     .unlinked = VIEWTEMPLATE: __ocs_fmt_0__ viewport(s) unlinked.
     .deleted = VIEWTEMPLATE: "__ocs_fmt_0__" deleted, __ocs_fmt_1__ viewport(s) unlinked.
+
+geomap =
+    .online-map = Online Map
+    .map-aerial = Map Aerial
+    .map-road = Map Road
+    .map-hybrid = Map Hybrid
+    .map-off = Map Off
+    .no-location = GEOMAP: the drawing has no geographic location yet. Set one with GEOGRAPHICLOCATION.
+    .no-source = GEOMAP: no loaded plugin offers this map for the place of this drawing yet. It shows as soon as one does.
+    .no-viewport = GEOMAP: step into a viewport first; the map is set per viewport.
+    .choices = GEOMAP: expected Aerial, Road, Hybrid or Off.

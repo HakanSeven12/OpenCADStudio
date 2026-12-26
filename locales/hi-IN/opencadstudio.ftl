@@ -15537,3 +15537,14 @@ view-templates =
     .follow = VIEWTEMPLATE: "__ocs_fmt_1__" का अनुसरण करने वाले व्यूपोर्ट: __ocs_fmt_0__, बदली गई सेटिंग: __ocs_fmt_2__।
     .unlinked = VIEWTEMPLATE: अनलिंक किए गए व्यूपोर्ट: __ocs_fmt_0__।
     .deleted = VIEWTEMPLATE: "__ocs_fmt_0__" हटाया गया, अनलिंक किए गए व्यूपोर्ट: __ocs_fmt_1__।
+
+geomap =
+    .online-map = ऑनलाइन मानचित्र
+    .map-aerial = हवाई चित्र
+    .map-road = सड़क मानचित्र
+    .map-hybrid = हाइब्रिड मानचित्र
+    .map-off = मानचित्र बंद
+    .no-location = GEOMAP: ड्रॉइंग का अभी कोई भौगोलिक स्थान नहीं है। इसे GEOGRAPHICLOCATION से सेट करें।
+    .no-source = GEOMAP: कोई लोड किया गया प्लगइन अभी इस ड्रॉइंग के स्थान के लिए यह मानचित्र नहीं देता। उपलब्ध होते ही यह दिखेगा।
+    .no-viewport = GEOMAP: पहले किसी व्यूपोर्ट में जाएँ; मानचित्र हर व्यूपोर्ट के लिए अलग सेट होता है।
+    .choices = GEOMAP: Aerial, Road, Hybrid या Off अपेक्षित है।

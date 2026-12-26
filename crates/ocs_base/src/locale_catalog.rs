@@ -12134,6 +12134,15 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "1 drawing has unsaved changes." => Some(("ui-text", "one-drawing-has-unsaved-changes")),
         "{} drawings have unsaved changes." => Some(("ui-text", "drawings-have-unsaved-changes")),
         "Action to take" => Some(("ui-text", "action-to-take")),
+        "Online Map" => Some(("geomap", "online-map")),
+        "Map Aerial" => Some(("geomap", "map-aerial")),
+        "Map Road" => Some(("geomap", "map-road")),
+        "Map Hybrid" => Some(("geomap", "map-hybrid")),
+        "Map Off" => Some(("geomap", "map-off")),
+        "GEOMAP: the drawing has no geographic location yet. Set one with GEOGRAPHICLOCATION." => Some(("geomap", "no-location")),
+        "GEOMAP: no loaded plugin offers this map for the place of this drawing yet. It shows as soon as one does." => Some(("geomap", "no-source")),
+        "GEOMAP: step into a viewport first; the map is set per viewport." => Some(("geomap", "no-viewport")),
+        "GEOMAP: expected Aerial, Road, Hybrid or Off." => Some(("geomap", "choices")),
         _ => None,
     }
 }

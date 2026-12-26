@@ -15538,3 +15538,14 @@ view-templates =
     .follow = VIEWTEMPLATE：__ocs_fmt_0__ 個視埠跟隨「__ocs_fmt_1__」，已取代 __ocs_fmt_2__ 項設定。
     .unlinked = VIEWTEMPLATE：已取消 __ocs_fmt_0__ 個視埠的連結。
     .deleted = VIEWTEMPLATE：已刪除「__ocs_fmt_0__」，已取消 __ocs_fmt_1__ 個視埠的連結。
+
+geomap =
+    .online-map = 線上地圖
+    .map-aerial = 空照地圖
+    .map-road = 道路地圖
+    .map-hybrid = 混合地圖
+    .map-off = 關閉地圖
+    .no-location = GEOMAP: 圖面還沒有地理位置。請使用 GEOGRAPHICLOCATION 設定。
+    .no-source = GEOMAP: 尚無已載入的外掛程式為此圖面的位置提供該地圖。一旦提供即會顯示。
+    .no-viewport = GEOMAP: 請先進入一個視埠；地圖依視埠設定。
+    .choices = GEOMAP: 應為 Aerial、Road、Hybrid 或 Off。

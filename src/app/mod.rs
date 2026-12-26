@@ -131,6 +131,7 @@ pub(crate) mod background_jobs;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod deferred_meshes;
 mod geographic_location;
+mod live_map;
 #[cfg(not(target_arch = "wasm32"))]
 mod sheet_publish;
 pub(crate) mod plugin_frame;

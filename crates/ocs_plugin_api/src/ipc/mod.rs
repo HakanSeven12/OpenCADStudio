@@ -810,6 +810,53 @@ mod tests {
     }
 
     #[test]
+    fn live_map_wire_tags_are_pinned() {
+        use crate::host::HostNotification;
+        use crate::ipc::protocol::PluginRequest;
+        use crate::live_map::{MapKind, MapSource, MapTile, MapTileId};
+        let sent = vec![MapSource {
+            id: "acme:aerial".into(),
+            kind: MapKind::Ground,
+            name: "Heights".into(),
+            credit: "Acme".into(),
+            north_west: [-285401.92, 903401.92],
+            side: 880803.84,
+            tile_pixels: 256,
+            deepest: 19,
+            opacity: 0.5,
+            metre: 3.25,
+        }];
+        let bytes = bincode::serialize(&PluginRequest::SetMapSources { tab_id: 3, sources: sent.clone() }).unwrap();
+        assert_eq!(bytes[0], 84);
+        match bincode::deserialize::<PluginRequest>(&bytes).unwrap() {
+            PluginRequest::SetMapSources { tab_id: 3, sources } => assert_eq!(sources, sent),
+            other => panic!("unexpected: {other:?}"),
+        }
+
+        let id = MapTileId { zoom: 14, x: 8412, y: 5390 };
+        let sent = vec![MapTile { id, picture: vec![0x89, 0x50] }];
+        let request = PluginRequest::AddMapTiles { source: "acme:aerial".into(), tiles: sent.clone(), trouble: Some("no net".into()) };
+        let bytes = bincode::serialize(&request).unwrap();
+        assert_eq!(bytes[0], 85);
+        match bincode::deserialize::<PluginRequest>(&bytes).unwrap() {
+            PluginRequest::AddMapTiles { source, tiles, trouble: Some(trouble) } => {
+                assert_eq!((source.as_str(), tiles, trouble.as_str()), ("acme:aerial", sent, "no net"));
+            }
+            other => panic!("unexpected: {other:?}"),
+        }
+
+        let wanted = HostNotification::MapTilesWanted { tab_id: 3, source: "acme:aerial".into(), tiles: vec![id] };
+        let bytes = bincode::serialize(&wanted).unwrap();
+        assert_eq!(bytes[8], 20);
+        match bincode::deserialize::<HostNotification>(&bytes).unwrap() {
+            HostNotification::MapTilesWanted { tab_id: 3, source, tiles } => {
+                assert_eq!((source.as_str(), tiles), ("acme:aerial", vec![id]));
+            }
+            other => panic!("unexpected: {other:?}"),
+        }
+    }
+
+    #[test]
     fn selection_properties_request_tag_is_eighty_one() {
         use crate::host::{PropertyRow, PropertySection};
         use crate::ipc::protocol::PluginRequest;

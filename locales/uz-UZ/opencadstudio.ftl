@@ -15552,3 +15552,14 @@ view-templates =
     .follow = VIEWTEMPLATE: __ocs_fmt_0__ ta köriniş oynasi "__ocs_fmt_1__" şabloniga boğlandi, __ocs_fmt_2__ ta sozlama almaştirildi.
     .unlinked = VIEWTEMPLATE: __ocs_fmt_0__ ta köriniş oynasi uzildi.
     .deleted = VIEWTEMPLATE: "__ocs_fmt_0__" öçirildi, __ocs_fmt_1__ ta köriniş oynasi uzildi.
+
+geomap =
+    .online-map = Onlayn xarita
+    .map-aerial = Aerofotosurat
+    .map-road = Yöllar xaritasi
+    .map-hybrid = Gibrid xarita
+    .map-off = Xarita öçiq
+    .no-location = GEOMAP: çizmada hali geografik joylaşuv yöq. Uni GEOGRAPHICLOCATION bilan belgilang.
+    .no-source = GEOMAP: yuklangan plaginlarning heç biri hali bu çizma joyi uçun bu xaritani taklif qilmaydi. Taklif qilinişi bilan u körinadi.
+    .no-viewport = GEOMAP: avval köriniş oynasiga kiring; xarita har bir köriniş oynasi uçun alohida belgilanadi.
+    .choices = GEOMAP: Aerial, Road, Hybrid yoki Off kutilgan.

@@ -15542,3 +15542,14 @@ view-templates =
     .follow = VIEWTEMPLATE: 뷰포트 __ocs_fmt_0__개가 "__ocs_fmt_1__"을(를) 따릅니다. 설정 __ocs_fmt_2__개를 바꿨습니다.
     .unlinked = VIEWTEMPLATE: 뷰포트 __ocs_fmt_0__개의 연결을 해제했습니다.
     .deleted = VIEWTEMPLATE: "__ocs_fmt_0__"을(를) 삭제하고 뷰포트 __ocs_fmt_1__개의 연결을 해제했습니다.
+
+geomap =
+    .online-map = 온라인 지도
+    .map-aerial = 항공 사진
+    .map-road = 도로 지도
+    .map-hybrid = 하이브리드 지도
+    .map-off = 지도 끄기
+    .no-location = GEOMAP: 도면에 아직 지리적 위치가 없습니다. GEOGRAPHICLOCATION(으)로 설정하십시오.
+    .no-source = GEOMAP: 로드된 플러그인 중 이 도면의 위치에 이 지도를 제공하는 것이 아직 없습니다. 제공되는 즉시 표시됩니다.
+    .no-viewport = GEOMAP: 먼저 뷰포트로 들어가십시오. 지도는 뷰포트마다 설정됩니다.
+    .choices = GEOMAP: Aerial, Road, Hybrid 또는 Off가 필요합니다.

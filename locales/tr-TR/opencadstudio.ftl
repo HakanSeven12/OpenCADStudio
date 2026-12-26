@@ -15465,3 +15465,14 @@ view-templates =
     .follow = VIEWTEMPLATE: __ocs_fmt_0__ görünüm alanı "__ocs_fmt_1__" şablonunu izliyor, __ocs_fmt_2__ ayar değiştirildi.
     .unlinked = VIEWTEMPLATE: __ocs_fmt_0__ görünüm alanının bağlantısı kaldırıldı.
     .deleted = VIEWTEMPLATE: "__ocs_fmt_0__" silindi, __ocs_fmt_1__ görünüm alanının bağlantısı kaldırıldı.
+
+geomap =
+    .online-map = Çevrimiçi harita
+    .map-aerial = Hava fotoğrafı
+    .map-road = Yol haritası
+    .map-hybrid = Karma harita
+    .map-off = Harita kapalı
+    .no-location = GEOMAP: çizimin henüz coğrafi konumu yok. GEOGRAPHICLOCATION ile ayarlayın.
+    .no-source = GEOMAP: yüklü hiçbir eklenti bu çizimin yeri için henüz bu haritayı sunmuyor. Sunulduğunda hemen görünür.
+    .no-viewport = GEOMAP: önce bir görünüm penceresine girin; harita her görünüm penceresi için ayrı ayarlanır.
+    .choices = GEOMAP: Aerial, Road, Hybrid veya Off bekleniyor.

@@ -637,6 +637,7 @@ Generated from the command registry of OpenCADStudio `main` (commit f664c42, 202
 | `FILEASSOC` | — | Registers the app as the handler of DWG/DXF files. † |
 | `FINDNONPURGEABLE` | — | Ribbon: Find Non-\nPurgeable Items. |
 | `GEOGRAPHICLOCATION` | — | Sets the root drawing coordinate reference system in GEODATA from an EPSG code or WKT. Geometry and drawing units are unchanged; the setting is undoable and persists in DWG/DXF. |
+| `GEOMAP` | — | Shows an aerial photo or a road map from a loaded plugin behind the drawing: `Aerial`, `Road`, `Hybrid` or `oFf`, per viewport. Not an object and not plotted. |
 | `HYPERLINKBASE` | — | Sets the base path for relative hyperlinks. † |
 | `HYPERLINKOPTIONS` | — | Sets hyperlink cursor and tooltip display. † |
 | `IM` | — | Alias of IMAGE. † |

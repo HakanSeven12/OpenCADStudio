@@ -15550,3 +15550,14 @@ view-templates =
     .follow = VIEWTEMPLATE: __ocs_fmt_0__ khung nhìn theo "__ocs_fmt_1__", đã thay __ocs_fmt_2__ thiết lập.
     .unlinked = VIEWTEMPLATE: đã hủy liên kết __ocs_fmt_0__ khung nhìn.
     .deleted = VIEWTEMPLATE: đã xóa "__ocs_fmt_0__", đã hủy liên kết __ocs_fmt_1__ khung nhìn.
+
+geomap =
+    .online-map = Bản đồ trực tuyến
+    .map-aerial = Ảnh hàng không
+    .map-road = Bản đồ đường
+    .map-hybrid = Bản đồ kết hợp
+    .map-off = Tắt bản đồ
+    .no-location = GEOMAP: bản vẽ chưa có vị trí địa lý. Hãy đặt bằng GEOGRAPHICLOCATION.
+    .no-source = GEOMAP: chưa có plugin nào đã tải cung cấp bản đồ này cho vị trí của bản vẽ. Bản đồ sẽ hiện ngay khi có.
+    .no-viewport = GEOMAP: hãy vào một khung nhìn trước; bản đồ được đặt riêng cho từng khung nhìn.
+    .choices = GEOMAP: cần Aerial, Road, Hybrid hoặc Off.

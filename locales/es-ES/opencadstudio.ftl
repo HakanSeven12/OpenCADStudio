@@ -15553,3 +15553,14 @@ view-templates =
     .follow = VIEWTEMPLATE: __ocs_fmt_0__ ventana(s) gráfica(s) siguen «__ocs_fmt_1__», __ocs_fmt_2__ ajuste(s) reemplazado(s).
     .unlinked = VIEWTEMPLATE: __ocs_fmt_0__ ventana(s) gráfica(s) desvinculada(s).
     .deleted = VIEWTEMPLATE: «__ocs_fmt_0__» eliminada, __ocs_fmt_1__ ventana(s) gráfica(s) desvinculada(s).
+
+geomap =
+    .online-map = Mapa en línea
+    .map-aerial = Mapa aéreo
+    .map-road = Mapa de carreteras
+    .map-hybrid = Mapa híbrido
+    .map-off = Mapa desactivado
+    .no-location = GEOMAP: el dibujo aún no tiene ubicación geográfica. Defínala con GEOGRAPHICLOCATION.
+    .no-source = GEOMAP: ningún complemento cargado ofrece todavía este mapa para el lugar de este dibujo. Aparecerá en cuanto uno lo ofrezca.
+    .no-viewport = GEOMAP: active primero una ventana gráfica; el mapa se define por ventana.
+    .choices = GEOMAP: se esperaba Aerial, Road, Hybrid u Off.

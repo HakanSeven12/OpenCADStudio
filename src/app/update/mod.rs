@@ -1664,6 +1664,7 @@ impl OpenCADStudio {
         #[cfg(all(test, not(target_arch = "wasm32")))]
         let undo_guard = undo_record_guard::begin_message(self, &msg);
         let owed = self.flush_owed_pointer_move(&msg);
+        let only_a_look_at_the_map = super::live_map::is_a_look(&msg);
         let task = Task::batch([owed, self.update_inner(msg)]);
         let task = Task::batch([task, self.run_waiting_graph()]);
         let perf_dispatch_ms = crate::perf::elapsed_ms(perf_started);
@@ -1831,6 +1832,7 @@ impl OpenCADStudio {
         // open, template new); announce it on the same boundary (API v9).
         #[cfg(not(target_arch = "wasm32"))]
         self.notify_plugins_document_opened();
+        self.follow_live_map(only_a_look_at_the_map);
         // The `N found, M total` count belongs to the command that gathered
         // it; the next command, even one boxed at the same address, starts
         // from nothing.

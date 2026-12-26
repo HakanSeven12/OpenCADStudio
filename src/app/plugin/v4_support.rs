@@ -239,6 +239,19 @@ pub fn publish_tab_activated(tab_id: u64) {
     });
 }
 
+pub fn publish_map_tiles_wanted(
+    plugin_id: &str,
+    tab_id: u64,
+    source: String,
+    tiles: Vec<ocs_plugin_api::live_map::MapTileId>,
+) {
+    crate::plugin::external::with_manager(|mgr| {
+        if let Some((process, 105.., true)) = mgr.grip_endpoint(plugin_id) {
+            let _ = process.notify_plugin(None, HostNotification::MapTilesWanted { tab_id, source, tiles });
+        }
+    });
+}
+
 /// Broadcast `HostNotification::DocumentOpened` to every loaded native plugin
 /// (API v9): a whole document became resident in a tab — opened from file,
 /// created from a template, or loaded by a system open. The counterpart of

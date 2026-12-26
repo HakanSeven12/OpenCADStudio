@@ -351,6 +351,34 @@ impl HostApi for HostSession<'_> {
     ) -> bool {
         self.set_editable_selection_properties_for_plugin(plugin_id, tab_id, revision, sections)
     }
+    fn set_map_sources_for_plugin(
+        &mut self,
+        plugin_id: &str,
+        tab_id: u64,
+        sources: Vec<ocs_plugin_api::live_map::MapSource>,
+    ) -> bool {
+        use ocs_plugin_api::live_map::{MapSource, MAX_MAP_SOURCES};
+        let Some(tab) = self.app.tabs.iter_mut().find(|tab| tab.id == tab_id) else {
+            return false;
+        };
+        if sources.len() > MAX_MAP_SOURCES || !sources.iter().all(MapSource::is_usable) {
+            return false;
+        }
+        tab.scene.live_map.set_sources(plugin_id, sources);
+        true
+    }
+    fn add_map_tiles(
+        &mut self,
+        source: &str,
+        tiles: Vec<ocs_plugin_api::live_map::MapTile>,
+        trouble: Option<String>,
+    ) -> bool {
+        if tiles.len() > ocs_plugin_api::live_map::MAX_MAP_TILES {
+            return false;
+        }
+        crate::scene::live_map::add_tiles(source, tiles, trouble);
+        true
+    }
     fn entities_batch(
         &self,
         handles: &[Handle],

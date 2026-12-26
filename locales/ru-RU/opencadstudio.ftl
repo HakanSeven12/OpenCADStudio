@@ -15558,3 +15558,14 @@ view-templates =
     .follow = VIEWTEMPLATE: видовых экранов, связанных с «__ocs_fmt_1__»: __ocs_fmt_0__, заменено настроек: __ocs_fmt_2__.
     .unlinked = VIEWTEMPLATE: отвязано видовых экранов: __ocs_fmt_0__.
     .deleted = VIEWTEMPLATE: шаблон «__ocs_fmt_0__» удалён, отвязано видовых экранов: __ocs_fmt_1__.
+
+geomap =
+    .online-map = Онлайн-карта
+    .map-aerial = Аэрофотоснимок
+    .map-road = Карта дорог
+    .map-hybrid = Гибридная карта
+    .map-off = Карта отключена
+    .no-location = GEOMAP: у чертежа ещё нет географического положения. Задайте его командой GEOGRAPHICLOCATION.
+    .no-source = GEOMAP: ни один загруженный модуль пока не предлагает эту карту для места чертежа. Она появится, как только это произойдёт.
+    .no-viewport = GEOMAP: сначала войдите в видовой экран; карта задаётся для каждого видового экрана.
+    .choices = GEOMAP: ожидается Aerial, Road, Hybrid или Off.

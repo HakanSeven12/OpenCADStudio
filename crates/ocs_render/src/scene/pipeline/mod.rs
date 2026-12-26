@@ -59,6 +59,7 @@ mod hatch_visual_style_tests;
 #[cfg(test)]
 mod idle_release_tests;
 pub mod image_gpu;
+pub mod live_map_gpu;
 pub mod mesh_gpu;
 #[cfg(test)]
 mod paper_lineweight_tests;
@@ -322,6 +323,7 @@ pub struct Pipeline {
     /// them show through the blend instead of failing the depth test.
     hatch_translucent_gpu: hatch_gpu::HatchGpu,
     image_pipeline: wgpu::RenderPipeline,
+    live_map_pipeline: live_map_gpu::LiveMapPipeline,
     point_cloud_pipeline: wgpu::RenderPipeline,
     /// SDF text-quad pipeline (Phase 2b): draws per-glyph quads sampling the
     /// shared glyph atlas. Fed only when `OCS_TEXT_SDF` is set (else no verts).
@@ -618,6 +620,7 @@ pub struct Pipeline {
     /// viewport rect. Recomputed by `compute_wipeout_lod`.
     wipeout_skip_flags: Vec<bool>,
     gpu_images: Vec<ImageGpu>,
+    gpu_live_map: live_map_gpu::LiveMapGpu,
     gpu_point_clouds: point_cloud_gpu::PointCloudGpu,
     /// Batched mesh geometry — every solid's LOD0 concatenated into a few large
     /// buffers so the whole set draws in a handful of calls instead of one per
@@ -3294,6 +3297,17 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         self.gpu_images = ImageGpu::from_models(device, queue, images, &self.image_bgl1);
     }
 
+    pub(in crate::scene) fn upload_live_map(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        map: Option<&crate::scene::live_map::MapInView>,
+        uniforms: &Uniforms,
+    ) {
+        self.gpu_live_map
+            .upload(device, queue, &self.live_map_pipeline, map, uniforms.view_rot, uniforms.eye());
+    }
+
     pub fn upload_point_clouds(
         &mut self,
         device: &wgpu::Device,
@@ -4372,6 +4386,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                     pass.set_stencil_reference(stencil_ref);
                     pass.draw(0..3, 0..1);
                 }
+                self.gpu_live_map.draw(&mut pass, &self.live_map_pipeline, stencil_ref);
                 // The capability-selected façade dispatches storage or texture
                 // draws before wires so outlines remain on top in either backend.
                 // Skipped while navigating because per-pixel hatch work dominates
@@ -5475,6 +5490,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         self.gpu_wipeouts = std::sync::Arc::default();
         self.wipeout_skip_flags.clear();
         self.gpu_images.clear();
+        self.gpu_live_map = Default::default();
         self.gpu_point_clouds.clear();
         self.release_background_images(device);
         self.gpu_mesh_batch = Default::default();
@@ -6236,6 +6252,7 @@ impl Pipeline {
         for image in &self.gpu_images {
             bytes.images += image.gpu_bytes(counter);
         }
+        bytes.images += self.gpu_live_map.gpu_bytes(counter);
         bytes.point_clouds += self.gpu_point_clouds.gpu_bytes(counter);
         bytes.hatches +=
             self.hatch_gpu.gpu_bytes(counter) + self.hatch_translucent_gpu.gpu_bytes(counter);
@@ -6523,6 +6540,7 @@ impl MultiPipeline {
         self.mesh_batch_cache.clear();
         self.block_geometry.clear();
         image_gpu::release_tile_cache();
+        live_map_gpu::release_uploaded();
         released
     }
 

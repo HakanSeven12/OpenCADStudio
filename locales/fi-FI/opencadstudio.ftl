@@ -15550,3 +15550,14 @@ view-templates =
     .follow = VIEWTEMPLATE: mallia "__ocs_fmt_1__" seuraavia näkymiä: __ocs_fmt_0__, korvattuja asetuksia: __ocs_fmt_2__.
     .unlinked = VIEWTEMPLATE: irrotettuja näkymiä: __ocs_fmt_0__.
     .deleted = VIEWTEMPLATE: "__ocs_fmt_0__" poistettu, irrotettuja näkymiä: __ocs_fmt_1__.
+
+geomap =
+    .online-map = Verkkokartta
+    .map-aerial = Ilmakuva
+    .map-road = Tiekartta
+    .map-hybrid = Hybridikartta
+    .map-off = Kartta pois
+    .no-location = GEOMAP: piirustuksella ei ole vielä maantieteellistä sijaintia. Aseta se komennolla GEOGRAPHICLOCATION.
+    .no-source = GEOMAP: mikään ladattu liitännäinen ei vielä tarjoa tätä karttaa piirustuksen paikalle. Kartta näkyy heti, kun jokin tarjoaa sen.
+    .no-viewport = GEOMAP: siirry ensin näkymäikkunaan; kartta asetetaan näkymäikkunakohtaisesti.
+    .choices = GEOMAP: odotettiin Aerial, Road, Hybrid tai Off.

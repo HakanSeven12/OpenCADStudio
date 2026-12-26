@@ -1119,6 +1119,11 @@ pub enum HostNotification {
         targets: Vec<Handle>,
         value: PropertyValue,
     },
+    MapTilesWanted {
+        tab_id: u64,
+        source: String,
+        tiles: Vec<crate::live_map::MapTileId>,
+    },
     /// Fallback for notification variants added in future minor revisions.
     /// Carries the raw bincode payload so an older peer can ignore it without
     /// failing deserialization.
@@ -1163,7 +1168,8 @@ impl HostNotification {
             | Self::DocumentChangedDelta { tab_id, .. }
             | Self::EntityActivated { tab_id, .. }
             | Self::TabActivated { tab_id, .. }
-            | Self::SelectionPropertyEdited { tab_id, .. } => Some(*tab_id),
+            | Self::SelectionPropertyEdited { tab_id, .. }
+            | Self::MapTilesWanted { tab_id, .. } => Some(*tab_id),
             _ => None,
         }
     }
@@ -1305,6 +1311,10 @@ impl Serialize for HostNotification {
             HostNotification::TabActivated { tab_id } => {
                 bytes.push(18);
                 bincode::serialize_into(&mut bytes, tab_id).map_err(serde::ser::Error::custom)?;
+            }
+            HostNotification::MapTilesWanted { tab_id, source, tiles } => {
+                bytes.push(20);
+                bincode::serialize_into(&mut bytes, &(tab_id, source, tiles)).map_err(serde::ser::Error::custom)?;
             }
             HostNotification::EntityActivated { tab_id, handle, kind } => {
                 bytes.push(17);
@@ -1487,6 +1497,9 @@ impl<'de> Deserialize<'de> for HostNotification {
                         value,
                     }
                 })
+                .map_err(serde::de::Error::custom),
+            20 => bincode::deserialize(rest)
+                .map(|(tab_id, source, tiles)| HostNotification::MapTilesWanted { tab_id, source, tiles })
                 .map_err(serde::de::Error::custom),
             _ => Ok(HostNotification::Unknown(bytes)),
         }
@@ -3887,6 +3900,28 @@ pub trait HostApi {
         sections: Vec<EditablePropertySection>,
     ) -> bool {
         self.set_editable_selection_properties(tab_id, revision, sections)
+    }
+
+    fn set_map_sources(&mut self, _tab_id: u64, _sources: Vec<crate::live_map::MapSource>) -> bool {
+        false
+    }
+
+    fn set_map_sources_for_plugin(
+        &mut self,
+        _plugin_id: &str,
+        tab_id: u64,
+        sources: Vec<crate::live_map::MapSource>,
+    ) -> bool {
+        self.set_map_sources(tab_id, sources)
+    }
+
+    fn add_map_tiles(
+        &mut self,
+        _source: &str,
+        _tiles: Vec<crate::live_map::MapTile>,
+        _trouble: Option<String>,
+    ) -> bool {
+        false
     }
 }
 

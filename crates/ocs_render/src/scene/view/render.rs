@@ -300,6 +300,7 @@ pub struct ViewportData {
     pub(in crate::scene) background_image: Option<crate::scene::model::image_model::DecodedImage>,
     pub(in crate::scene) environment_image: Option<crate::scene::model::image_model::DecodedImage>,
     pub(in crate::scene) uniforms: Uniforms,
+    pub(in crate::scene) live_map: Option<Arc<crate::scene::live_map::MapInView>>,
     /// World-space camera forward — the parallel view direction. DISPSILH
     /// silhouettes use this alone (not the eye position), so the outline follows
     /// the view angle and doesn't shift with pan / perspective foreshortening.
@@ -1213,6 +1214,7 @@ impl Primitive {
             // The halo stays behind other objects only where the frame is
             // cleared to a known plain colour.
             let plain = vp.background_image.is_none()
+                && vp.live_map.is_none()
                 && vp.environment_image.is_none()
                 && vp.clip_boundary_ndc.is_empty()
                 && !inner.skip_background
@@ -1242,6 +1244,7 @@ impl Primitive {
             // The pixels of this frame's target per logical pixel.
             uniforms.pixel_scale[1] = scale.max(1e-3);
             inner.upload_uniforms(device, queue, &uniforms);
+            inner.upload_live_map(device, queue, vp.live_map.as_deref(), &uniforms);
             inner.set_draw_order_share(queue, vp.draw_order_share);
 
             // ── Scene-render cache ────────────────────────────────────────
@@ -3273,6 +3276,9 @@ fn render_signature(
     // The rasters drawn in the view. A zoom step has one drawn again with
     // no change of geometry (`Scene::apply_reseed`), so the epoch below
     // does not tell it: each raster is told by its pixel buffer.
+    if let Some(map) = &vp.live_map {
+        map.hash_into(&mut h);
+    }
     vp.images.len().hash(&mut h);
     for image in vp.images.iter() {
         (std::sync::Arc::as_ptr(&image.pixels) as usize).hash(&mut h);
@@ -8162,6 +8168,7 @@ impl Scene {
             meshes,
             background_image: display.background.image.clone(),
             environment_image: display.background.environment.clone(),
+            live_map: show_interaction.then(|| self.map_in_view(inst, &uniforms)).flatten(),
             uniforms,
             view_dir: (inst.camera.rotation * glam::Vec3::NEG_Z).normalize_or(glam::Vec3::NEG_Z),
             cam_rotation: inst.camera.view_rotation_mat() * self.viewcube_ucs_mat(),

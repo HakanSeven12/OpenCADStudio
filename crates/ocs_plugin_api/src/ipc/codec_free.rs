@@ -140,7 +140,9 @@ fn carries_codec_type(request: &PluginRequest) -> Option<&'static str> {
         | R::PlotMediaNames { .. }
         | R::SetDrawOrder { .. }
         | R::SetSelectionProperties { .. }
-        | R::SetEditableSelectionProperties { .. } => return None,
+        | R::SetEditableSelectionProperties { .. }
+        | R::SetMapSources { .. }
+        | R::AddMapTiles { .. } => return None,
     })
 }
 

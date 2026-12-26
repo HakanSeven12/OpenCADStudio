@@ -15560,3 +15560,14 @@ view-templates =
     .follow = VIEWTEMPLATE: výřezy, které se řídí šablonou „__ocs_fmt_1__“: __ocs_fmt_0__, nahrazená nastavení: __ocs_fmt_2__.
     .unlinked = VIEWTEMPLATE: odpojené výřezy: __ocs_fmt_0__.
     .deleted = VIEWTEMPLATE: šablona „__ocs_fmt_0__“ odstraněna, odpojené výřezy: __ocs_fmt_1__.
+
+geomap =
+    .online-map = Online mapa
+    .map-aerial = Letecká mapa
+    .map-road = Silniční mapa
+    .map-hybrid = Hybridní mapa
+    .map-off = Mapa vypnuta
+    .no-location = GEOMAP: výkres zatím nemá zeměpisnou polohu. Nastavte ji příkazem GEOGRAPHICLOCATION.
+    .no-source = GEOMAP: žádný načtený zásuvný modul zatím tuto mapu pro místo výkresu nenabízí. Zobrazí se, jakmile ji některý nabídne.
+    .no-viewport = GEOMAP: nejprve vstupte do výřezu; mapa se nastavuje pro každý výřez.
+    .choices = GEOMAP: očekává se Aerial, Road, Hybrid nebo Off.

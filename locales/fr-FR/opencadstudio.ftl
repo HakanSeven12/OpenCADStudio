@@ -15553,3 +15553,14 @@ view-templates =
     .follow = VIEWTEMPLATE : __ocs_fmt_0__ fenêtre(s) liée(s) à «__ocs_fmt_1__», __ocs_fmt_2__ réglage(s) remplacé(s).
     .unlinked = VIEWTEMPLATE : __ocs_fmt_0__ fenêtre(s) déliée(s).
     .deleted = VIEWTEMPLATE : «__ocs_fmt_0__» supprimé, __ocs_fmt_1__ fenêtre(s) déliée(s).
+
+geomap =
+    .online-map = Carte en ligne
+    .map-aerial = Carte aérienne
+    .map-road = Carte routière
+    .map-hybrid = Carte hybride
+    .map-off = Carte désactivée
+    .no-location = GEOMAP : le dessin n'a pas encore d'emplacement géographique. Définissez-le avec GEOGRAPHICLOCATION.
+    .no-source = GEOMAP : aucun plugin chargé ne propose encore cette carte pour l'emplacement de ce dessin. Elle apparaîtra dès que l'un d'eux la proposera.
+    .no-viewport = GEOMAP : activez d'abord une fenêtre ; la carte se règle par fenêtre.
+    .choices = GEOMAP : Aerial, Road, Hybrid ou Off attendu.

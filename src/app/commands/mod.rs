@@ -1496,6 +1496,7 @@ inventory::submit!(crate::command::CommandRegistration {
         "LAYTRANS",
         "DWGUNITS",
         "GEOGRAPHICLOCATION",
+        "GEOMAP",
         "LAYMRG",
         "LAYERSTATE",
         "LAS",

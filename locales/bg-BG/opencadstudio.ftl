@@ -15553,3 +15553,14 @@ view-templates =
     .follow = VIEWTEMPLATE: изгледи, които следват "__ocs_fmt_1__": __ocs_fmt_0__, заменени настройки: __ocs_fmt_2__.
     .unlinked = VIEWTEMPLATE: изгледи с премахната връзка: __ocs_fmt_0__.
     .deleted = VIEWTEMPLATE: "__ocs_fmt_0__" е изтрит, изгледи с премахната връзка: __ocs_fmt_1__.
+
+geomap =
+    .online-map = Онлайн карта
+    .map-aerial = Въздушна снимка
+    .map-road = Пътна карта
+    .map-hybrid = Хибридна карта
+    .map-off = Без карта
+    .no-location = GEOMAP: чертежът още няма географско местоположение. Задайте го с GEOGRAPHICLOCATION.
+    .no-source = GEOMAP: никоя заредена приставка още не предлага тази карта за мястото на чертежа. Тя ще се появи, щом това стане.
+    .no-viewport = GEOMAP: първо влезте в изглед; картата се задава за всеки изглед.
+    .choices = GEOMAP: очаква се Aerial, Road, Hybrid или Off.

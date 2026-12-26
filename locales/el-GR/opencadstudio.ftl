@@ -15553,3 +15553,14 @@ view-templates =
     .follow = VIEWTEMPLATE: θύρες προβολής που ακολουθούν το "__ocs_fmt_1__": __ocs_fmt_0__, ρυθμίσεις που αντικαταστάθηκαν: __ocs_fmt_2__.
     .unlinked = VIEWTEMPLATE: θύρες προβολής που αποσυνδέθηκαν: __ocs_fmt_0__.
     .deleted = VIEWTEMPLATE: το "__ocs_fmt_0__" διαγράφηκε, θύρες προβολής που αποσυνδέθηκαν: __ocs_fmt_1__.
+
+geomap =
+    .online-map = Διαδικτυακός χάρτης
+    .map-aerial = Αεροφωτογραφία
+    .map-road = Οδικός χάρτης
+    .map-hybrid = Υβριδικός χάρτης
+    .map-off = Χωρίς χάρτη
+    .no-location = GEOMAP: το σχέδιο δεν έχει ακόμη γεωγραφική θέση. Ορίστε την με GEOGRAPHICLOCATION.
+    .no-source = GEOMAP: κανένα φορτωμένο πρόσθετο δεν προσφέρει ακόμη αυτόν τον χάρτη για τη θέση του σχεδίου. Θα εμφανιστεί μόλις κάποιο τον προσφέρει.
+    .no-viewport = GEOMAP: μπείτε πρώτα σε μια θύρα προβολής· ο χάρτης ορίζεται ανά θύρα προβολής.
+    .choices = GEOMAP: αναμένεται Aerial, Road, Hybrid ή Off.

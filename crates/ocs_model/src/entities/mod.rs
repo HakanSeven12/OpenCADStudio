@@ -46,6 +46,7 @@ pub mod field;
 pub mod hatch;
 pub mod header_vars;
 pub mod helix;
+pub mod host_records;
 pub mod hyperlink;
 pub mod insert;
 pub mod leader;

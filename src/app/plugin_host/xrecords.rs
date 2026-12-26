@@ -205,7 +205,7 @@ impl<'a> HostSession<'a> {
     /// Tells the plugins that records of `owner` changed with this publish.
     fn mark_xrecord_owner_dirty(&mut self, owner: Handle) {
         if !owner.is_null() {
-            let epoch = self.geometry_epoch();
+            let epoch = self.document_epoch();
             self.app.tabs[self.tab].mark_plugin_entity_dirty(owner, epoch);
         }
     }
@@ -367,7 +367,7 @@ impl<'a> HostSession<'a> {
         record.raw_dwg_handle_bits = 0;
         record.raw_dwg_version = None;
         // API v13 dirty regions — before the publish that carries them.
-        let epoch = self.geometry_epoch();
+        let epoch = self.document_epoch();
         if owner.is_null() {
             self.app.tabs[self.tab].mark_plugin_record_dirty(handle, "NOD".to_string(), epoch);
         } else {

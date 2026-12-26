@@ -601,9 +601,11 @@ impl OpenCADStudio {
                             grip_id,
                             action: crate::scene::model::object::GripMenuAction::Radius,
                             label: "New radius",
+                            diameter: false,
                         });
-                        self.command_line
-                            .push_info(crate::t!("Specify point or enter radius:").as_ref());
+                        self.command_line.push_info(
+                            crate::t!("Specify point or enter radius or [Diameter]:").as_ref(),
+                        );
                     }
                     self.engage_grip(i, edit, p);
                     return Task::none();

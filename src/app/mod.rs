@@ -558,6 +558,8 @@ pub struct GripPendingValue {
     pub grip_id: usize,
     pub action: crate::scene::model::object::GripMenuAction,
     pub label: &'static str,
+    /// A radius prompt that takes the diameter (`D` typed at it).
+    pub diameter: bool,
 }
 
 pub use crate::filter::qselect_state::*;

@@ -109,7 +109,14 @@ impl OpenCADStudio {
                     (grip.origin_world, Some(crate::command::DynRole::Distance))
                 }
                 crate::scene::pick::grip::GripEditMode::Radius => {
-                    (grip.origin_world, Some(crate::command::DynRole::Radius))
+                    let diameter =
+                        self.grip_edit.grip_pending.as_ref().is_some_and(|pending| pending.diameter);
+                    let role = if diameter {
+                        crate::command::DynRole::Diameter
+                    } else {
+                        crate::command::DynRole::Radius
+                    };
+                    (grip.origin_world, Some(role))
                 }
                 crate::scene::pick::grip::GripEditMode::ArcLength => {
                     (grip.origin_world, Some(crate::command::DynRole::Distance))

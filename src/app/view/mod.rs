@@ -2892,6 +2892,11 @@ bg={bg_ms:.1}ms n={view_count}"
                         action,
                         w,
                     )
+                    // A radius prompt that takes the diameter shows it too.
+                    .map(|value| match &self.grip_edit.grip_pending {
+                        Some(pending) if pending.diameter => value * 2.0,
+                        _ => value,
+                    })
                 });
             let rectangle_values = tab
                 .dyn_rect_frame()

@@ -64,8 +64,42 @@ fn circle_waiting_for_radius() -> OpenCADStudio {
         grip_id: 1,
         action: GripMenuAction::Radius,
         label: "New radius",
+        diameter: false,
     });
     app
+}
+
+/// D at the radius prompt of a circle's grip takes the diameter, as CIRCLE
+/// does, with the letter typed at the command line or in the dynamic field
+/// (#5994). R goes back, and a value it cannot read asks again.
+#[test]
+fn d_at_a_circles_grip_asks_for_the_diameter() {
+    use crate::command::DynRole;
+    let role = |app: &OpenCADStudio| app.tabs[app.active_tab].dyn_fields.first().map(|f| f.role);
+    let mut app = circle_waiting_for_radius();
+    app.prefs.dyn_input = true;
+    app.sync_dyn_fields();
+    assert_eq!(role(&app), Some(DynRole::Radius));
+    type_line(&mut app, "d");
+    assert_eq!(role(&app), Some(DynRole::Diameter));
+    let i = app.active_tab;
+    assert!(app.tabs[i].active_grip.is_some(), "the grip stays hot");
+    type_line(&mut app, "2q");
+    assert_eq!(circle_radius(&app), 10.0);
+    type_line(&mut app, "50");
+    assert!((circle_radius(&app) - 25.0).abs() < 1e-9);
+    assert!(app.tabs[i].active_grip.is_none(), "placed");
+
+    let mut app = circle_waiting_for_radius();
+    app.prefs.dyn_input = true;
+    app.sync_dyn_fields();
+    app.tabs[i].dyn_fields[0].buffer = Some("D".into());
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
+    assert_eq!(role(&app), Some(DynRole::Diameter));
+    type_line(&mut app, "r");
+    assert_eq!(role(&app), Some(DynRole::Radius));
+    type_line(&mut app, "50");
+    assert!((circle_radius(&app) - 50.0).abs() < 1e-9);
 }
 
 /// The grip menu's value prompt reads units and arithmetic, in the drawing's

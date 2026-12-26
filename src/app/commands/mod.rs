@@ -2228,6 +2228,7 @@ mod marquee_cancel_tests {
             grip_id: 1,
             action: GripMenuAction::Radius,
             label: "New radius",
+            diameter: false,
         });
         app.command_line.input = "5".to_string();
 

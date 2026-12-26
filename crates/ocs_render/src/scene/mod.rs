@@ -7149,13 +7149,7 @@ impl Scene {
     /// active layout or its background are dropped.
     pub fn set_current_layout(&mut self, name: String) {
         if self.session.current_layout != name {
-            // The plain sum first: counting shared geometry once walks every
-            // retained wire, which only a sheet past the budget pays. The
-            // model every view draws is not idle: the next layout shows it.
-            if self.tessellation.transient_prune_floor.get() == 0
-                && self.retained_view_bytes() > resident_wires::IDLE_CPU_VIEW_BUDGET
-                && self.idle_view_bytes_beside_model() > resident_wires::IDLE_CPU_VIEW_BUDGET
-            {
+            if self.tessellation.transient_prune_floor.get() == 0 && self.idle_views_over_budget() {
                 self.discard_views_beside_model();
             }
             self.session.persist_current_layout_state();

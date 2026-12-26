@@ -60,6 +60,30 @@ pub(super) struct ModelViewWires {
 /// working view is protected even when its own data exceeds this amount.
 pub const IDLE_CPU_VIEW_BUDGET: usize = 256 << 20;
 
+/// What the views of one drawing may hold while memory is not short: a sixth
+/// of the machine as long as a quarter of it is free, else nothing beyond the
+/// fixed budgets. The fixed ones alone gave up the Model's or a viewport's
+/// wires on a switch between them with half of the memory free, and a site
+/// plan of 90 references took 20 to 30 s to make them again (#5862).
+fn roomy_view_budget(total: u64, available: Option<u64>) -> usize {
+    match available {
+        Some(available) if total > 0 && available >= total / 4 => {
+            usize::try_from(total / 6).unwrap_or(usize::MAX)
+        }
+        _ => 0,
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn idle_views_stay_only_while_a_quarter_of_the_memory_is_free() {
+    const GB: u64 = 1 << 30;
+    assert_eq!(roomy_view_budget(30 * GB, Some(15 * GB)) as u64, 5 * GB);
+    assert_eq!(roomy_view_budget(30 * GB, Some(7 * GB)), 0);
+    assert_eq!(roomy_view_budget(30 * GB, None), 0);
+    assert_eq!(roomy_view_budget(0, Some(GB)), 0);
+}
+
 impl Scene {
     fn interaction_cache_bytes(&self) -> usize {
         let primary = self.caches.interaction_index_cache.borrow();
@@ -820,6 +844,30 @@ impl Scene {
         usize::try_from(total / 12).unwrap_or(usize::MAX).max(512 << 20)
     }
 
+    /// [`roomy_view_budget`] of this machine now. It asks the system, so only
+    /// once a fixed budget is exceeded.
+    fn roomy_budget() -> usize {
+        if Self::low_memory_viewing() {
+            return 0;
+        }
+        roomy_view_budget(
+            ocs_base::sysinfo::system_info().ram_total,
+            ocs_base::sysinfo::available_memory(),
+        )
+    }
+
+    /// Whether what the view being left holds beside the model has to go on a
+    /// layout switch.
+    pub(super) fn idle_views_over_budget(&self) -> bool {
+        // The plain sum first: counting shared geometry once walks every
+        // retained wire, which only a sheet past the budget pays. The
+        // model every view draws is not idle: the next layout shows it.
+        self.retained_view_bytes() > IDLE_CPU_VIEW_BUDGET && {
+            let idle = self.idle_view_bytes_beside_model();
+            idle > IDLE_CPU_VIEW_BUDGET && idle > Self::roomy_budget()
+        }
+    }
+
     pub(super) fn optional_interaction_cache_budget(&self) -> usize {
         let wire_bytes: usize = self.tessellation
             .resident_wire_sets
@@ -921,6 +969,7 @@ impl Scene {
         let budget = self.derived_cpu_budget()
             .saturating_sub(self.model_derived_payload_bytes())
             .saturating_sub(index_bytes);
+        let budget = if bytes > budget { budget.max(Self::roomy_budget()) } else { budget };
 
         // Journal-compatible stale sets can be patched on the next use.
         while let Some((&key, _)) = sets

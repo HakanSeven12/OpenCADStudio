@@ -11,6 +11,9 @@ pub(super) struct OverlayWindow {
 }
 
 impl OverlayWindow {
+    /// How far a view zooms into the window held before a smaller one is made.
+    const TIGHTEN_AT: f64 = 8.0;
+
     pub(super) fn for_view(inst: &ViewportInstance) -> Option<Self> {
         let camera = &inst.camera;
         let rect = inst.screen_rect;
@@ -63,8 +66,11 @@ impl OverlayWindow {
 
     pub(super) fn covers(self, view: Self) -> bool {
         let [x0, y0, x1, y1] = view.bounds;
-        // Tighten the working set again after a substantial zoom in.
-        view.world_per_pixel * 2.0 >= self.world_per_pixel
+        // Tighten the working set again after a substantial zoom in. Not
+        // sooner: what is held was drawn at the scale it was made for, and
+        // letting go of it at twice that scale had every "in, in, out, out"
+        // of the wheel upload everything again, both ways (#5862).
+        view.world_per_pixel * Self::TIGHTEN_AT >= self.world_per_pixel
             && view.world_per_pixel <= self.world_per_pixel * 2.0
             && self.bounds[0] <= x0
             && self.bounds[1] <= y0
@@ -241,9 +247,17 @@ mod tests {
             ..view
         }));
         assert!(!held.covers(OverlayWindow {
-            world_per_pixel: 0.02,
+            world_per_pixel: 0.01,
             ..view
         }));
+        // Two steps in and two out again stay on the same upload.
+        for world_per_pixel in [0.05, 0.025, 0.05, 0.1] {
+            let half = 500.0 * world_per_pixel;
+            assert!(held.covers(OverlayWindow {
+                bounds: [6_500_050.0 - half, 50.0 - half, 6_500_050.0 + half, 50.0 + half],
+                world_per_pixel,
+            }));
+        }
         let mut wire = WireModel::default();
         wire.aabb = [6_400_000.0, 20.0, 6_600_000.0, 20.0];
         let mut margins = rustc_hash::FxHashMap::default();

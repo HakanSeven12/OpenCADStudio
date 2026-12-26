@@ -127,6 +127,21 @@ fn make_walks(
     let _ = std::thread::Builder::new().name("linetype-walks".into()).spawn(work);
 }
 
+/// A reference's run without its walks, and without the empty wires that fill
+/// the slots of a longer run it had: taken along, they grew it at every zoom.
+fn without_walks(run: &[WireModel]) -> Vec<WireModel> {
+    let empty = WireModel::solid(String::new(), Vec::new(), [0.0; 4], false);
+    run.iter()
+        .filter(|wire| {
+            !wire.follows_scale()
+                && (wire.render_instance.is_some()
+                    || wire.point_marker.is_some()
+                    || !wire.geom.same_geometry(&empty.geom))
+        })
+        .cloned()
+        .collect()
+}
+
 impl Scene {
     /// One sheet pixel in sheet units, rounded down to a power of two; `None`
     /// off a sheet or before a frame of it.
@@ -282,7 +297,7 @@ impl Scene {
                     )
                 });
                 if let Some(walks) = walks {
-                    kept.insert(handle, run.iter().filter(|wire| !wire.follows_scale()).cloned().collect());
+                    kept.insert(handle, without_walks(run));
                     jobs.push((handle, walks));
                 }
             }
@@ -379,4 +394,12 @@ impl Scene {
                 && ahead.made.get().is_none_or(|(_, at)| at.elapsed().as_millis() < 1000)
         })
     }
+}
+
+#[cfg(test)]
+#[test]
+fn what_is_kept_of_a_run_has_neither_walks_nor_empty_slots() {
+    let line = WireModel::solid("1".into(), vec![[0.0; 3], [1.0, 0.0, 0.0]], [1.0; 4], false);
+    let blank = WireModel::solid("1".into(), Vec::new(), [0.0; 4], false);
+    assert_eq!(without_walks(&[line, blank.clone(), blank]).len(), 1);
 }

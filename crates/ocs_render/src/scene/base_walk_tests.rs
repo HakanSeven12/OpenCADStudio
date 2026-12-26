@@ -394,6 +394,13 @@ fn a_zoom_leaves_a_reference_without_walks_alone() {
     let changes = |scene: &Scene| scene.caches.dependency_index_cache.borrow().as_ref().unwrap().annotation_wires.render_count();
     assert_eq!(changes(&scene), 2, "both references follow the scale");
 
+    {
+        // Even with every walk clipped away, the fence's reference is drawn
+        // again at a new scale: it may show some there.
+        let index = scene.caches.dependency_index_cache.borrow().clone().unwrap();
+        assert_eq!(index.linetype_wires.renders().collect::<Vec<_>>(), [reference]);
+    }
+
     let run = |scene: &Scene, handle: Handle| -> Vec<WireModel> {
         let set = scene.model_wires_for_viewport_arc(viewport, 0.0).wires;
         set.iter().filter(|wire| Scene::handle_from_wire_name(&wire.name) == Some(handle)).cloned().collect()

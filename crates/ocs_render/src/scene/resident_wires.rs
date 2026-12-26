@@ -1394,11 +1394,13 @@ impl Scene {
         // Drawn at the same annotation scale, only the walked complex
         // linetypes differ. A reference that draws none of those is the same
         // in both sets: expanding seven large ones again held a wheel zoom
-        // back by 1.5 s (#5862).
+        // back by 1.5 s (#5862). One whose walks are all clipped away here may
+        // show them at the next scale, so the index is asked as well.
         let same_annotation = sibling.epoch == self.epochs.geometry_epoch
             && sibling.annotation == self.annotation_context(spec);
         let holds_still = |handle: &Handle| {
             same_annotation
+                && !index.linetype_wires.renders_contain(handle)
                 && matches!(self.session.document.get_entity(*handle), Some(EntityType::Insert(_)))
                 && sibling
                     .layout

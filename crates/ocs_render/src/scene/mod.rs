@@ -1370,6 +1370,10 @@ struct SceneDependencyIndex {
     ///
     /// [`WireStyle::follows_scale`]: crate::display::wire_model::WireStyle::follows_scale
     annotation_whole_wires: DependencyTargets,
+    /// The part of `annotation_wires` a linetype scale can reach while the
+    /// annotation scale stays: all but what annotative text and references
+    /// alone bring in (#5862).
+    linetype_wires: DependencyTargets,
     signatures: slot_table::SlotTable<Handle, u64>,
     /// Block name (normalised) → the layout entities that draw it, nested
     /// references included.
@@ -17068,6 +17072,24 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             }
             if wires_follow_scale {
                 render_handles.extend_into(&mut index.annotation_wires, common.handle);
+                // What a multileader draws through a block is not indexed by
+                // the block's members, so one with a block may hold a walk.
+                let annotation_only = !complex_linetype
+                    && match entity {
+                        EntityType::Text(_)
+                        | EntityType::MText(_)
+                        | EntityType::AttributeDefinition(_)
+                        | EntityType::AttributeEntity(_)
+                        | EntityType::Insert(_)
+                        | EntityType::Dimension(_)
+                        | EntityType::Leader(_)
+                        | EntityType::Tolerance(_) => true,
+                        EntityType::MultiLeader(leader) => leader.context.block_content_handle.is_none(),
+                        _ => false,
+                    };
+                if !annotation_only {
+                    render_handles.extend_into(&mut index.linetype_wires, common.handle);
+                }
                 // A block member whose complex linetype is walked when its
                 // reference is expanded reaches only the walked wires.
                 let walked_only = complex_linetype

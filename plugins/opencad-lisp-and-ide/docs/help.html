@@ -640,7 +640,7 @@
   (princ)
 )</code></pre>
       </div>
-      <div class="note ocs"><b>OCS:</b> <code>entmod</code> on an object the user has just picked in the same command (<code>entsel</code>, or <code>ssget</code> with a pick) does not always stick. Collect objects with <code>ssget "_X"</code> and a filter, as here, or pick in one command and change in the next.</div>
+      <div class="note ocs"><b>OCS:</b> <code>entmod</code> on an object the user has just picked in the same command (<code>entsel</code>, or <code>ssget</code> with a pick) stays (checked 2026-12-26). With <code>ssget "_X"</code> and a filter, as here, no pick is needed.</div>
     </section>
 
     <section class="ex" id="segdims" data-title="Dimension segments">
@@ -723,7 +723,7 @@
   (princ)
 )</code></pre>
       </div>
-      <div class="note ocs"><b>OCS:</b> collect the blocks with <code>ssget "_X"</code>: changing attributes of blocks the user picked in the same command does not always stick (see example 11).</div>
+      <div class="note ocs"><b>OCS:</b> changing the attributes of a block picked in the same command stays too (checked 2026-12-26).</div>
     </section>
 
     <section class="ex" id="vpcolor" data-title="Viewport layer colours">
@@ -1082,7 +1082,7 @@
   (princ)
 )</code></pre>
   </div>
-  <div class="note"><b style="color:var(--warn)">OCS</b> The text size is read before the first prompt: <code>getvar</code> returns <code>nil</code> after a prompt.</div>
+  <div class="note"><b style="color:var(--warn)">OCS</b> The text size is read before the first prompt; <code>getvar</code> also works after a prompt (checked 2026-12-26).</div>
   <div class="note">Arc segments (group 42 not 0) are longer than their chord: this sum would be too small for them.</div>
 </section>
 
@@ -1517,7 +1517,7 @@ selected entry: " (vl-princ-to-string pick)))
   table.ref td.ok { color: #6cc070; } table.ref td.ran { color: var(--muted); } table.ref td.warn { color: var(--warn); } table.ref td.bad { color: #e5736d; } table.ref td.nc { color: var(--muted); }
 </style>
 <div class="group">Function reference</div>
-<p class="lead" style="font-size:0.88rem">Status comes from a real run (OpenCADStudio main of 2026-12-12, headless), one expression per function checked against its expected value. <b>works</b>: ran and returned the expected value. <b>runs</b>: ran without error, result not compared. <b>partial</b>: works for some forms, fails for others (the note says which). <b>fails</b> / <b>missing</b>: errors, or the function is not defined. <b>not checked</b>: no test was run.</p>
+<p class="lead" style="font-size:0.88rem">Status comes from a real run (OpenCADStudio main of 2026-12-26, headless), one expression per function checked against its expected value. <b>works</b>: ran and returned the expected value. <b>runs</b>: ran without error, result not compared. <b>partial</b>: works for some forms, fails for others (the note says which). <b>fails</b> / <b>missing</b>: errors, or the function is not defined. <b>not checked</b>: no test was run.</p>
 <section class="ex" id="ref-1" data-title="Math">
   <h2><span class="num">R1</span>Math</h2>
   <p>Arithmetic, trigonometry, number conversion.</p>
@@ -1549,6 +1549,9 @@ selected entry: " (vl-princ-to-string pick)))
   <tr><td><code>sin</code></td><td>Returns the sine of an angle specified in radians</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>sqrt</code></td><td>Returns the square root of num</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>zerop</code></td><td>Returns T if num evaluates to zero (integer or float), nil otherwise</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>/</code></td><td>Divides num1 by subsequent numbers. Note: integer division produces integer result...</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>/=</code></td><td>Returns T if arguments are not equal</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>&lt;=</code></td><td>Returns T if each argument is less than or equal to the following argument</td><td class="st ok">works</td><td></td></tr>
   </table>
 </section>
 
@@ -1622,6 +1625,7 @@ selected entry: " (vl-princ-to-string pick)))
   <tr><td><code>vl-string-translate</code></td><td>Replaces characters in str matching src-set with corresponding characters in dest-set</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>vl-string-trim</code></td><td>Strips characters in char-set from both ends of str</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>wcmatch</code></td><td>Performs wild-card pattern matching on str using *, ?, #, ~, and comma-separated...</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>acet-str-format</code></td><td>Returns format with each %1 to %9 replaced by that argument, as princ shows it</td><td class="st ok">works</td><td></td></tr>
   </table>
 </section>
 
@@ -1648,6 +1652,18 @@ selected entry: " (vl-princ-to-string pick)))
   <tr><td><code>vl-symbol-name</code></td><td>Returns the name of a symbol as a string</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>vl-symbol-value</code></td><td>Returns the current value bound to symbol sym in the environment, or nil if unbound</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>while</code></td><td>Repeatedly executes body-expr expressions as long as test-expr evaluates to non-nil</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>and</code></td><td>Evaluates expressions from left to right; returns nil immediately if any evaluates...</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>or</code></td><td>Evaluates expressions from left to right; returns T immediately if any is non-nil,...</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>cond</code></td><td>Evaluates test clauses in sequence until one is non-nil, then evaluates and returns...</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>if</code></td><td>Evaluates test-expr. If non-nil, returns then-expr; otherwise evaluates and returns...</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vl-symbolp</code></td><td>Returns T if obj is a symbol (including T and nil), otherwise nil</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vl-bb-ref</code></td><td>Returns the value stored under sym on the blackboard, or nil</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vl-doc-ref</code></td><td>Returns the value of sym in the current drawing's namespace, or nil</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>gc</code></td><td>Kept for older programs: memory is freed as values go out of use, so it does nothing</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vl-acad-defun</code></td><td>Marks an OpenCAD LISP function symbol as exported to the drawing command namespace</td><td class="st ok">works</td><td>returns the symbol, not <code>T</code></td></tr>
+  <tr><td><code>vl-acad-undefun</code></td><td>Unmarks a function symbol previously exported with vl-acad-defun</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>setfunhelp</code></td><td>Associates (or clears) help topic metadata for a user-defined C: command function</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vl-load-all</code></td><td>Loads an OpenCAD LISP file into all open drawing tabs and into any tab opened later...</td><td class="st ok">works</td><td></td></tr>
   </table>
 </section>
 
@@ -1661,6 +1677,10 @@ selected entry: " (vl-princ-to-string pick)))
   <tr><td><code>entmake</code></td><td>Creates a new CAD entity from a DXF association list</td><td class="st ran">runs</td><td>ran without error, result not compared</td></tr>
   <tr><td><code>strcat</code></td><td>Concatenates multiple strings into a single string</td><td class="st ran">runs</td><td>ran without error, result not compared</td></tr>
   <tr><td><code>vl-catch-all-apply</code></td><td>Safely invokes func with args catching any execution error without aborting</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vl-catch-all-error-p</code></td><td>Returns T if obj is an error object returned by vl-catch-all-apply, nil otherwise</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vl-catch-all-error-message</code></td><td>Extracts the error message string from an error object returned by vl-catch-all-apply</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vl-exit-with-error</code></td><td>Immediately aborts evaluation with the given error string (catchable by...</td><td class="st ran">runs</td><td>ran without error, result not compared</td></tr>
+  <tr><td><code>vl-exit-with-value</code></td><td>Unwinds the current call stack without invoking *error* and returns value to the...</td><td class="st ok">works</td><td></td></tr>
   </table>
 </section>
 
@@ -1668,12 +1688,12 @@ selected entry: " (vl-princ-to-string pick)))
   <h2><span class="num">R6</span>Entities</h2>
   <p>entget / entmake / entmod / entdel and friends.</p>
   <table class="ref"><tr><th>Function</th><th>Meaning</th><th>Status</th><th>Note</th></tr>
-  <tr><td><code>entdel</code></td><td>Deletes the specified entity from the drawing or un-deletes it if previously deleted</td><td class="st ran">runs</td><td>ran without error, result not compared</td></tr>
+  <tr><td><code>entdel</code></td><td>Deletes the specified entity from the drawing or un-deletes it if previously deleted</td><td class="st warn">partial</td><td>erases; a second <code>entdel</code> on the same ename raises an error instead of bringing the object back</td></tr>
   <tr><td><code>entget</code></td><td>Retrieves the DXF definition data of an entity</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>entlast</code></td><td>Returns the entity name (ENAME) of the last non-deleted main entity created in the...</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>entmake</code></td><td>Creates a new CAD entity from a DXF association list</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>entmakex</code></td><td>Creates a new CAD entity from a DXF association list and returns its entity name...</td><td class="st ok">works</td><td></td></tr>
-  <tr><td><code>entmod</code></td><td>Modifies an existing entity in the drawing database using an updated DXF association...</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>entmod</code></td><td>Modifies an existing entity in the drawing database using an updated DXF association...</td><td class="st ok">works</td><td>the list needs its ename (group -1): one from <code>tblsearch</code> has none and raises an error, use <code>(entget (tblobjname ...))</code></td></tr>
   <tr><td><code>entnext</code></td><td>Returns the first non-deleted entity name in the drawing, or the entity following...</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>entupd</code></td><td>Refreshes the on-screen display of an entity after modification with entmod</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>handent</code></td><td>Finds an entity name (ENAME) associated with a persistent hexadecimal handle string</td><td class="st ok">works</td><td></td></tr>
@@ -1682,6 +1702,12 @@ selected entry: " (vl-princ-to-string pick)))
   <tr><td><code>ssget</code></td><td>Creates a selection set of entities matching interactive picks, windows (\&quot;W\&quot;),...</td><td class="st ran">runs</td><td>ran without error, result not compared</td></tr>
   <tr><td><code>tblobjname</code></td><td>Returns the entity name (ENAME) of a symbol table entry so it can be inspected with...</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>tblsearch</code></td><td>Searches a drawing symbol table (LAYER, LTYPE, STYLE, BLOCK, DIMSTYLE, APPID, VIEW,...</td><td class="st ran">runs</td><td>ran without error, result not compared</td></tr>
+  <tr><td><code>add-line</code></td><td>Direct host API helper: creates a line entity between pt1 and pt2 on optional layer</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>add-circle</code></td><td>Direct host API helper: creates a circle entity at center with radius on optional...</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>getpropertyvalue</code></td><td>Reads an entity property (including /X|Y|Z components and LWPOLYLINE "Vertices"...</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>setpropertyvalue</code></td><td>Updates an entity property (including /X|Y|Z components and LWPOLYLINE "Vertices"...</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>ispropertyreadonly</code></td><td>Returns T if the named entity property is read-only, or nil if writable</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>dumpallproperties</code></td><td>Prints all readable properties and their current values for an entity</td><td class="st ok">works</td><td></td></tr>
   </table>
 </section>
 
@@ -1724,7 +1750,7 @@ selected entry: " (vl-princ-to-string pick)))
   <p>getvar / setvar.</p>
   <table class="ref"><tr><th>Function</th><th>Meaning</th><th>Status</th><th>Note</th></tr>
   <tr><td><code>getvar</code></td><td>Reads the current value of an OpenCAD Studio system variable (e.g</td><td class="st ok">works</td><td></td></tr>
-  <tr><td><code>setvar</code></td><td>Updates an OpenCAD Studio system variable (e.g</td><td class="st warn">partial</td><td>not kept for USERI1-5, USERR1-5 and dimension variables (DIMSCALE, DIMTXT, DIMASZ)</td></tr>
+  <tr><td><code>setvar</code></td><td>Updates an OpenCAD Studio system variable (e.g</td><td class="st warn">partial</td><td>dimension variables: a new dimension uses the value, but <code>getvar</code> still reads the old one; <code>SNAPUNIT</code> and <code>UCSICON</code> are not kept</td></tr>
   </table>
 </section>
 
@@ -1746,6 +1772,17 @@ selected entry: " (vl-princ-to-string pick)))
   <tr><td><code>textscr</code></td><td>Switches to the text console window and returns nil</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>trans</code></td><td>Translates a point or 3D displacement vector between coordinate systems: 0=WCS,...</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>vl-cmdf</code></td><td>Evaluates all arguments and executes CAD host commands step-by-step, returning T...</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>getcname</code></td><td>Translates between localized and underscore-prefixed global CAD command names</td><td class="st ok">works</td><td>accepts any well-formed name, also of a command that does not exist</td></tr>
+  <tr><td><code>vports</code></td><td>Returns a list of active viewport descriptors ((id (llx lly) (urx ury)) ...) for the...</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>setview</code></td><td>Applies a VIEW table DXF association list to the specified or active viewport</td><td class="st warn">partial</td><td>runs, but the view did not change in the headless run; <code>(command "_.ZOOM" "_C" pt height)</code> does</td></tr>
+  <tr><td><code>menugroup</code></td><td>Returns groupname if the specified menu customization group is loaded, or nil...</td><td class="st ran">runs</td><td>only tried on a group that is not loaded: <code>nil</code></td></tr>
+  <tr><td><code>startapp</code></td><td>Starts a program (found on PATH when not a full path), opening file with it. Returns...</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>textpage</code></td><td>Switches to the text console display and returns nil</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>grdraw</code></td><td>Draws a temporary transient vector between two points in the specified ACI color</td><td class="st ok">works</td><td>returns <code>nil</code>; drawing on screen not checked</td></tr>
+  <tr><td><code>grvecs</code></td><td>Draws multiple transient vectors from a list of color integers and point pairs,...</td><td class="st ok">works</td><td>returns <code>nil</code>; drawing on screen not checked</td></tr>
+  <tr><td><code>grclear</code></td><td>Clears transient graphics vectors from the active viewport</td><td class="st ok">works</td><td>returns <code>nil</code></td></tr>
+  <tr><td><code>grtext</code></td><td>Writes text to a status/screen area or restores defaults when called with no...</td><td class="st ok">works</td><td>return value checked, screen not checked</td></tr>
+  <tr><td><code>acet-sys-shift-down</code></td><td>Queries whether the Shift key is held (returns nil safely in headless/non-polled...</td><td class="st ok">works</td><td>only with Shift not pressed</td></tr>
   </table>
 </section>
 
@@ -1776,6 +1813,12 @@ selected entry: " (vl-princ-to-string pick)))
   <tr><td><code>vl-registry-read</code></td><td>Reads a value from the portable cross-platform emulated JSON registry store...</td><td class="st ran">runs</td><td>ran without error, result not compared</td></tr>
   <tr><td><code>vl-registry-write</code></td><td>Writes a key or typed value (string, int, real) to the portable cross-platform...</td><td class="st ran">runs</td><td>ran without error, result not compared</td></tr>
   <tr><td><code>write-line</code></td><td>Writes a string followed by a newline to file-desc or standard output</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>findtrustedfile</code></td><td>Searches the drawing and support paths for a trusted file and returns its full path</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vl-file-size</code></td><td>Returns the size of a file in bytes, or nil if file not found</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vl-filename-directory</code></td><td>Extracts the directory portion of a file path</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vl-filename-extension</code></td><td>Extracts the extension from a file path including the leading dot (e.g. ".dwg")</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vl-registry-delete</code></td><td>Deletes a value (when val-name is provided) or an empty leaf key from the portable...</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vl-registry-descendents</code></td><td>Lists subkey names under reg-key, or value names under reg-key when val-names is...</td><td class="st ok">works</td><td></td></tr>
   </table>
 </section>
 
@@ -1828,14 +1871,14 @@ selected entry: " (vl-princ-to-string pick)))
   <tr><td><code>vlax-curve-getPointAtDist</code></td><td>Returns the 3D point at arc-length distance dist along the curve, or nil if dist is...</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>vlax-curve-getstartpoint</code></td><td>Returns the 3D start point of a curve entity (Line, Arc, Polyline, Circle)</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>vlax-ename-&gt;vla-object</code></td><td>Converts an OpenCAD LISP entity name (ENAME) to a VLA object wrapper</td><td class="st ok">works</td><td></td></tr>
-  <tr><td><code>vlax-for</code></td><td>Special form that iterates sym over every object in an ActiveX collection...</td><td class="st warn">partial</td><td>vlax-for in blocks: nil</td></tr>
+  <tr><td><code>vlax-for</code></td><td>Special form that iterates sym over every object in an ActiveX collection...</td><td class="st ok">works</td><td>over Blocks: gives the block definitions, not model and paper space</td></tr>
   <tr><td><code>vlax-get</code></td><td>Shorthand alias for vlax-get-property with automatic type conversion</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>vlax-get-property</code></td><td>Retrieves an object property (e.g</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>vlax-invoke</code></td><td>Shorthand alias for vlax-invoke-method with automatic argument conversion</td><td class="st ran">runs</td><td>ran without error, result not compared</td></tr>
   <tr><td><code>vlax-invoke-method</code></td><td>Invokes an object method (e.g</td><td class="st ran">runs</td><td>ran without error, result not compared</td></tr>
   <tr><td><code>vlax-make-safearray</code></td><td>Creates a SafeArray container</td><td class="st ran">runs</td><td>ran without error, result not compared</td></tr>
   <tr><td><code>vlax-make-variant</code></td><td>Wraps a Lisp value into a variant container</td><td class="st ok">works</td><td></td></tr>
-  <tr><td><code>vlax-map-collection</code></td><td>Calls function with every object in an ActiveX collection</td><td class="st ran">runs</td><td>ran without error, result not compared</td></tr>
+  <tr><td><code>vlax-map-collection</code></td><td>Calls function with every object in an ActiveX collection</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>vlax-method-applicable-p</code></td><td>Tests whether method-sym can be invoked on vla-object</td><td class="st ran">runs</td><td>ran without error, result not compared</td></tr>
   <tr><td><code>vlax-object-released-p</code></td><td>Returns T if vla-object has been released with vlax-release-object, otherwise nil</td><td class="st ran">runs</td><td>ran without error, result not compared</td></tr>
   <tr><td><code>vlax-property-available-p</code></td><td>Tests whether prop-sym exists on vla-object (and is writable when check-writable is...</td><td class="st ok">works</td><td></td></tr>
@@ -1846,6 +1889,66 @@ selected entry: " (vl-princ-to-string pick)))
   <tr><td><code>vlax-safearray-fill</code></td><td>Populates a safearray with the elements of value-list and returns it</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>vlax-vla-object-&gt;ename</code></td><td>Converts a VLA object wrapper back to an OpenCAD LISP entity name (ENAME)</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>vlax-write-enabled-p</code></td><td>Returns T if vla-object is live, unreleased, and not on a locked layer, otherwise nil</td><td class="st ran">runs</td><td>ran without error, result not compared</td></tr>
+  <tr><td><code>vlax-get-acad-object</code></td><td>Returns the top-level CAD application VLA object</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vlax-2d-point</code></td><td>Creates a 2-element double-array variant (2D point) from X, Y coordinates or a point...</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vlax-dump-object</code></td><td>Prints all available properties (and optionally methods when show-methods is...</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vlax-typeinfo-available-p</code></td><td>Returns T if type and property metadata is available for a live VLA object, or nil...</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vlax-product-key</code></td><td>Returns the OpenCAD Studio registry product key path</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vlax-machine-product-key</code></td><td>Returns the full HKLM machine registry product key path for OpenCAD Studio</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vlax-user-product-key</code></td><td>Returns the full HKCU user registry product key path for OpenCAD Studio</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vlax-add-cmd</code></td><td>Registers an OpenCAD LISP function symbol as a CAD command (with optional localized...</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vlax-remove-cmd</code></td><td>Unregisters a command (and any paired localized alias) previously added with...</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-GetCellAlignment</code></td><td>The alignment of one table cell: 1-9 from top left to bottom right, 5 is middle...</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vlax-erased-p</code></td><td>Returns T if the entity referenced by vla-object has been erased, otherwise nil</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vlax-ldata-get</code></td><td>Retrieves Lisp data stored under dict-key and item-key in the drawing's extension...</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vlax-read-enabled-p</code></td><td>Returns T if vla-object is live and readable (not released or erased), otherwise nil</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vlax-safearray-get-element</code></td><td>Returns one element of a safearray; the first has the index 0</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vlax-tmatrix</code></td><td>Validates and converts a 4x4 list of numbers into a transformation matrix for...</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vlax-variant-type</code></td><td>Returns the ActiveX variant type code (vlax-vbEmpty=0, vlax-vbLong=3,...</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vlax-variant-value</code></td><td>Unwraps and returns the raw Lisp value from a variant</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vlax-curve-getArea</code></td><td>Returns the analytic enclosed area of a CIRCLE, ARC, or LWPOLYLINE (including bulged...</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vlax-curve-getDistAtPoint</code></td><td>Returns the arc-length distance from the start of curve to pt if pt lies on the...</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vlax-curve-getEndParam</code></td><td>Returns the end parameter of a curve (length for LINE, 2*pi for CIRCLE, start+sweep...</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vlax-curve-getFirstDeriv</code></td><td>Returns the first derivative (tangent vector) of the curve at param, or nil if out...</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vlax-curve-getParamAtDist</code></td><td>Returns the curve parameter at arc-length distance dist, or nil if dist is out of...</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vlax-curve-getPointAtParam</code></td><td>Returns the 3D point on the curve at param, or nil if param is out of range</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vlax-curve-getSecondDeriv</code></td><td>Returns the second derivative vector of the curve at param, or nil if out of range</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vlax-curve-getStartParam</code></td><td>Returns the start parameter of a curve (0.0 for LINE/CIRCLE/LWPOLYLINE, start angle...</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vlax-curve-isClosed</code></td><td>Returns T if the curve is closed (CIRCLE or closed LWPOLYLINE), otherwise nil</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vlax-curve-isPeriodic</code></td><td>Returns T if the curve is periodic (e.g. CIRCLE), otherwise nil</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vlax-curve-isPlanar</code></td><td>Returns T if the curve lies in a single plane</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-TransformBy</code></td><td>Applies a 4x4 transformation matrix (created with vlax-tmatrix) to an entity in place</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-put-Alignment</code></td><td>Sets the justification of a TEXT or an attribute, 0 to 14 or an acAlignment...</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-put-Description</code></td><td>Sets the description of a layer. vla-get-Description reads it</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-put-Lineweight</code></td><td>Sets the lineweight of a layer in hundredths of a millimetre, -3 for the default....</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-put-Name</code></td><td>Renames a layer or a paper-space layout. vla-get-Name reads the name</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-put-Plottable</code></td><td>Sets whether a layer is plotted, :vlax-true or :vlax-false. vla-get-Plottable reads...</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-put-TabOrder</code></td><td>Moves a paper-space layout to a tab position, counted from 1; Model is always 0....</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-put-TextAlignmentPoint</code></td><td>Moves a justified TEXT or attribute to a point. Left-aligned text uses InsertionPoint</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-AddDimRotated</code></td><td>Adds a linear dimension in the current dimension style that measures along angle...</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-AppendOuterLoop</code></td><td>Adds an outer boundary from a list of lines, arcs, circles, ellipses, splines or...</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-Evaluate</code></td><td>Finishes a hatch after its boundary was added. A hatch without a boundary is an error</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-SetPattern</code></td><td>Gives a hatch another pattern. The properties PatternScale, PatternAngle, HatchStyle...</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-EndUndoMark</code></td><td>Ends the current grouped undo mark started by vla-StartUndoMark on doc</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-get-SummaryInfo</code></td><td>The drawing properties: Title, Subject, Author, Keywords, Comments, LastSavedBy,...</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-AddCustomInfo</code></td><td>Adds a custom drawing property, in one undo step. A name that exists already is an...</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-GetCustomByKey</code></td><td>Binds the value of a custom drawing property to value-sym. A name that does not...</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-SetCustomByKey</code></td><td>Changes the value of an existing custom drawing property, in one undo step</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-get-EffectiveName</code></td><td>Returns the name of the block a reference was made from, also when a dynamic block...</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-get-IsDynamicBlock</code></td><td>Tells whether a block reference or definition is a dynamic block</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-get-TagString</code></td><td>Returns the tag of a block attribute. Its value is TextString</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-SetText</code></td><td>Writes the text of a table cell. (vla-GetText table row column) reads it</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-SetRowHeight</code></td><td>Sets the height of a table row. (vla-GetRowHeight table row) reads it</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-SetColumnWidth</code></td><td>Sets the width of a table column. (vla-GetColumnWidth table column) reads it</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-SetCellAlignment</code></td><td>Sets the alignment of one table cell: 1-9 from top left to bottom right, 5 is middle...</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-SetTextHeight</code></td><td>Sets the text height of all rows of a kind: 1 data, 2 title, 4 header, or a sum....</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-SetTextStyle</code></td><td>Sets the text style of all rows of a kind: 1 data, 2 title, 4 header, or a sum....</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-MergeCells</code></td><td>Merges a block of table cells. vla-UnmergeCells takes the same arguments and splits...</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-HitTest</code></td><td>Whether a cell of the table lies under point; if so its row and column go into the...</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vla-GetDynamicBlockProperties</code></td><td>Returns the properties of a dynamic block reference as a list of VLA objects with...</td><td class="st ran">runs</td><td>only tried on a block that is not dynamic</td></tr>
+  <tr><td><code>vla-GetExtensionDictionary</code></td><td>Returns the extension dictionary of an entity or block definition, for dictsearch...</td><td class="st warn">partial</td><td>raises an error when the object has no extension dictionary, instead of making one</td></tr>
+  <tr><td><code>vla-SetCellTextHeight</code></td><td>Sets the text height of one table cell</td><td class="st ran">runs</td><td>setting it works; the matching <code>vla-Get...</code> is not supported, so the value was not read back</td></tr>
+  <tr><td><code>vla-SetCellTextStyle</code></td><td>Sets the text style of one table cell; the style must exist</td><td class="st ran">runs</td><td>setting it works; the matching <code>vla-Get...</code> is not supported, so the value was not read back</td></tr>
   </table>
 </section>
 
@@ -1859,70 +1962,79 @@ selected entry: " (vl-princ-to-string pick)))
   <tr><td><code>vlr-data</code></td><td>Returns the data given when the reactor was made</td><td class="st ran">runs</td><td>ran without error, result not compared</td></tr>
   <tr><td><code>vlr-lisp-reactor</code></td><td>Makes a reactor for LISP events: :vlr-lispWillStart gets the expression as...</td><td class="st ran">runs</td><td>ran without error, result not compared</td></tr>
   <tr><td><code>vlr-miscellaneous-reactor</code></td><td>Makes a reactor for other editor events such as :vlr-pickfirstModified</td><td class="st ran">runs</td><td>ran without error, result not compared</td></tr>
-  <tr><td><code>vlr-object-reactor</code></td><td>Makes a reactor for changes to the owner objects (:vlr-modified, :vlr-erased)</td><td class="st ran">runs</td><td>ran without error, result not compared</td></tr>
+  <tr><td><code>vlr-object-reactor</code></td><td>Makes a reactor for changes to the owner objects (:vlr-modified, :vlr-erased)</td><td class="st ran">runs</td><td><code>:vlr-modified</code> fires after <code>entmod</code> in a command; it did not while a file was still loading</td></tr>
   <tr><td><code>vlr-owners</code></td><td>Returns the owner objects of an object reactor</td><td class="st ran">runs</td><td>ran without error, result not compared</td></tr>
   <tr><td><code>vlr-reactors</code></td><td>Lists the drawing&#x27;s reactors grouped by type: ((:VLR-COMMAND-REACTOR r1 r2) ...)</td><td class="st ran">runs</td><td>ran without error, result not compared</td></tr>
-  <tr><td><code>vlr-remove</code></td><td>Turns a reactor off; it is still listed by vlr-reactors and can be added again</td><td class="st ran">runs</td><td>GUI check pending</td></tr>
+  <tr><td><code>vlr-remove</code></td><td>Turns a reactor off; it is still listed by vlr-reactors and can be added again</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>vlr-remove-all</code></td><td>Turns off all reactors of the drawing, or those of one type</td><td class="st ran">runs</td><td>ran without error, result not compared</td></tr>
+  <tr><td><code>vlr-data-set</code></td><td>Replaces the reactor's data</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vlr-owner-add</code></td><td>Adds an owner object to an object reactor</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vlr-owner-remove</code></td><td>Removes an owner object from an object reactor</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vlr-notification</code></td><td>Returns 'ACTIVE-DOCUMENT-ONLY or 'ALL-DOCUMENTS for the reactor's document firing...</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vlr-set-notification</code></td><td>Sets whether the reactor fires only in its owning drawing tab or across all open tabs</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>vlr-current-reaction-name</code></td><td>Inside a callback, the event that called it; nil elsewhere</td><td class="st ran">runs</td><td><code>nil</code> outside a reaction; not seen inside one, command reactors did not fire headless</td></tr>
+  <tr><td><code>vlr-beep-reaction</code></td><td>Predefined reactor callback that emits an audible/console beep notification</td><td class="st ran">runs</td><td>ran without error, result not compared</td></tr>
+  <tr><td><code>vlr-trace-reaction</code></td><td>Predefined reactor callback that prints its arguments to the trace output</td><td class="st ran">runs</td><td>ran without error, result not compared</td></tr>
+  <tr><td><code>vl-load-reactors</code></td><td>Ensures reactor support functions are loaded and available</td><td class="st ran">runs</td><td>ran without error, result not compared</td></tr>
   </table>
 </section>
 
 <section class="ex" id="ref-input" data-title="User input">
   <h2><span class="num">R15</span>User input</h2>
-  <p>Prompts need a person (or a driven session) answering step by step, which this batch run did not do. The routines on cards 6 to 8 above use <code>getpoint</code>, <code>initget</code> and <code>getkword</code> interactively, but they were not part of this battery.</p>
+  <p>Checked in a headless run that answers the prompts one by one: typed values, typed points and Enter. Picking with the mouse was not part of it.</p>
   <table class="ref"><tr><th>Function</th><th>Meaning</th><th>Status</th><th>Note</th></tr>
-  <tr><td><code>getpoint</code></td><td>Prompts the user to pick a coordinate point in the viewport with optional...</td><td class="st nc">not checked</td><td>needs interactive answers</td></tr>
-  <tr><td><code>getcorner</code></td><td>Prompts the user to pick the opposite corner of a rectangle from base-pt with live...</td><td class="st nc">not checked</td><td>needs interactive answers</td></tr>
-  <tr><td><code>getint</code></td><td>Prompts the user to enter a whole integer value</td><td class="st nc">not checked</td><td>needs interactive answers</td></tr>
-  <tr><td><code>getreal</code></td><td>Prompts the user to enter a floating-point real number</td><td class="st nc">not checked</td><td>needs interactive answers</td></tr>
-  <tr><td><code>getdist</code></td><td>Prompts the user to specify a distance by entering a number or picking two points</td><td class="st nc">not checked</td><td>needs interactive answers</td></tr>
-  <tr><td><code>getangle</code></td><td>Prompts the user for an angle in radians measured counter-clockwise from current 0-angle</td><td class="st nc">not checked</td><td>needs interactive answers</td></tr>
-  <tr><td><code>getorient</code></td><td>Prompts the user for an absolute orientation angle in radians (0 always east)</td><td class="st nc">not checked</td><td>needs interactive answers</td></tr>
-  <tr><td><code>getstring</code></td><td>Prompts the user to enter a text string at the command line</td><td class="st nc">not checked</td><td>needs interactive answers</td></tr>
-  <tr><td><code>getkword</code></td><td>Prompts the user for one of the keywords previously established by (initget)</td><td class="st nc">not checked</td><td>needs interactive answers</td></tr>
-  <tr><td><code>initget</code></td><td>Initializes input constraints (bits: 1=no null, 2=no zero, 4=no negative) and...</td><td class="st nc">not checked</td><td>needs interactive answers</td></tr>
-  <tr><td><code>grread</code></td><td>Reads raw input events during interactive commands: (2 keycode), (3 click-pt), (5...</td><td class="st nc">not checked</td><td>needs interactive answers</td></tr>
-  <tr><td><code>entsel</code></td><td>Prompts the user to select a single entity in the viewport and returns a list...</td><td class="st nc">not checked</td><td>needs interactive answers</td></tr>
-  <tr><td><code>nentsel</code></td><td>Prompts the user to select a single entity or nested subentity in the viewport and...</td><td class="st nc">not checked</td><td>needs interactive answers</td></tr>
-  <tr><td><code>nentselp</code></td><td>Prompts the user to select an entity or nested subentity (with optional prompt...</td><td class="st nc">not checked</td><td>needs interactive answers</td></tr>
+  <tr><td><code>getpoint</code></td><td>Prompts the user to pick a coordinate point in the viewport with optional...</td><td class="st warn">partial</td><td>typed point and Enter work; a keyword from <code>initget</code> is refused with "Invalid point." A typed <code>@2,3</code> does not count from the base point</td></tr>
+  <tr><td><code>getcorner</code></td><td>Prompts the user to pick the opposite corner of a rectangle from base-pt with live...</td><td class="st warn">partial</td><td>typed point works; a keyword from <code>initget</code> is refused with "Invalid point."</td></tr>
+  <tr><td><code>getint</code></td><td>Prompts the user to enter a whole integer value</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>getreal</code></td><td>Prompts the user to enter a floating-point real number</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>getdist</code></td><td>Prompts the user to specify a distance by entering a number or picking two points</td><td class="st warn">partial</td><td>two points work; a typed value is refused with "Invalid point."</td></tr>
+  <tr><td><code>getangle</code></td><td>Prompts the user for an angle in radians measured counter-clockwise from current 0-angle</td><td class="st warn">partial</td><td>two points work; a typed value is refused with "Invalid point."</td></tr>
+  <tr><td><code>getorient</code></td><td>Prompts the user for an absolute orientation angle in radians (0 always east)</td><td class="st warn">partial</td><td>two points work; a typed value is refused with "Invalid point."</td></tr>
+  <tr><td><code>getstring</code></td><td>Prompts the user to enter a text string at the command line</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>getkword</code></td><td>Prompts the user for one of the keywords previously established by (initget)</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>initget</code></td><td>Initializes input constraints (bits: 1=no null, 2=no zero, 4=no negative) and...</td><td class="st warn">partial</td><td>bits work, keywords work with <code>getkword</code>; keywords at a point or object prompt are refused</td></tr>
+  <tr><td><code>grread</code></td><td>Reads raw input events during interactive commands: (2 keycode), (3 click-pt), (5...</td><td class="st nc">not checked</td><td>needs live mouse and keyboard events</td></tr>
+  <tr><td><code>entsel</code></td><td>Prompts the user to select a single entity in the viewport and returns a list...</td><td class="st warn">partial</td><td>the pick works; a keyword from <code>initget</code> is refused with "Invalid point."</td></tr>
+  <tr><td><code>nentsel</code></td><td>Prompts the user to select a single entity or nested subentity in the viewport and...</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>nentselp</code></td><td>Prompts the user to select an entity or nested subentity (with optional prompt...</td><td class="st ok">works</td><td></td></tr>
   </table>
 </section>
 
     </div>
     <div class="tabpane" id="pane-limits" role="tabpanel">
     <div class="group">Limits and support</div>
-<section class="ex" id="fixed-1212" data-title="Fixed this week">
+<section class="ex" id="fixed-1226" data-title="Fixed this week">
   <h2><span class="num">+</span>Fixed since the last version of this page</h2>
-  <p>Each one run on OpenCADStudio main of 2026-12-12 and checked against the classic CAD LISP result.</p>
+  <p>Each one run on OpenCADStudio main of 2026-12-26.</p>
   <ul>
-    <li><code>(open path "r")</code> on a file that does not exist returns <code>nil</code> instead of an error.</li>
-    <li><code>entmake</code> of a TEXT keeps the justification (groups 72/73 and the 11 point); <code>entmake</code> of an XLINE or a RAY makes the object.</li>
-    <li><code>setvar</code> on <code>FILLETRAD</code>, <code>CHAMFERA</code> to <code>CHAMFERD</code>, <code>CHAMMODE</code>, <code>TRIMMODE</code>, <code>OFFSETDIST</code>, <code>POLYSIDES</code>, <code>CIRCLERAD</code>, <code>PLINEWID</code>, <code>DONUTID</code> and <code>DONUTOD</code> sets what the next command starts with; <code>getvar</code> reads the value in use.</li>
-    <li><code>(getvar "UCSNAME")</code> returns <code>""</code> in the world UCS; <code>defun-q</code> and <code>defun-q-list-ref</code> work.</li>
-    <li><code>repeat</code> with a negative count runs no times; <code>(rem 7)</code>, <code>(rem 17 5 3)</code> and <code>(/)</code> give 7, 2 and 0.</li>
-    <li><code>boundp</code> is <code>nil</code> for a symbol set to <code>nil</code>.</li>
-    <li><code>strlen</code>, <code>vl-string-&gt;list</code> and <code>vl-list-&gt;string</code> count characters (codes like 259 for &#259;), not UTF-8 bytes.</li>
-    <li><code>vl-file-rename</code> does not replace an existing file and <code>vl-file-copy</code> does not append a file to itself: both return <code>nil</code>.</li>
-    <li><code>wcmatch</code> treats <code>~</code> as "not" only at the start of a pattern.</li>
-    <li><code>vlax-curve-getEndPoint</code> of a RAY returns <code>nil</code>.</li>
+    <li><code>getvar</code> and the table functions work after a prompt; a routine no longer has to read them before the first <code>getpoint</code>.</li>
+    <li><code>entmod</code> on an object picked with <code>entsel</code> or <code>ssget</code> in the same command stays, also on the attributes of a picked block.</li>
+    <li>A local <code>*error*</code> also runs when the user presses Esc (message "Function cancelled"), so it can set the system variables back.</li>
+    <li><code>setvar</code> keeps <code>USERI1</code> to <code>USERI5</code> and <code>USERR1</code> to <code>USERR5</code>.</li>
+    <li><code>entmake</code> makes text styles, linetypes, layers, UCS and APPID records, a HATCH, and objects in the layout named in group 410.</li>
+    <li><code>vla-get-Visible</code> and <code>vla-put-Visible</code> work; <code>vlax-for</code> over the Blocks collection gives the block definitions.</li>
+    <li><code>(command "_.-HATCH" "_S" ...)</code> and <code>"_P"</code>, <code>-BLOCK</code>, <code>-INSERT</code> and <code>SAVEAS</code> work from a routine.</li>
+    <li>New on this page and in the function list: <code>gc</code>, <code>startapp</code>, <code>vports</code>, <code>getcname</code>, <code>findtrustedfile</code>, <code>getpropertyvalue</code> and <code>setpropertyvalue</code>, <code>vl-load-all</code>, <code>vl-exit-with-value</code>, <code>vlax-add-cmd</code>, <code>vlax-dump-object</code>, <code>acet-str-format</code> and others.</li>
   </ul>
 </section>
 
 <section class="ex" id="ref-rest" data-title="Not checked">
   <h2><span class="num">R16</span>Listed in the help, not checked</h2>
-  <p>These 141 functions are in the plugin's function list but no test was run on them for this page: <code>/</code>, <code>/=</code>, <code>&lt;=</code>, <code>acet-sys-shift-down</code>, <code>acet-ui-message</code>, <code>action_tile</code>, <code>add-circle</code>, <code>add-line</code>, <code>add_list</code>, <code>and</code>, <code>client_data_tile</code>, <code>cond</code>, <code>dimx_tile</code>, <code>dimy_tile</code>, <code>done_dialog</code>, <code>end_image</code>, <code>end_list</code>, <code>fill_image</code>, <code>get_attr</code>, <code>get_tile</code>, <code>grclear</code>, <code>grdraw</code>, <code>grtext</code>, <code>grvecs</code>, <code>if</code>, <code>load_dialog</code>, <code>mode_tile</code>, <code>msgbox</code>, <code>new_dialog</code>, <code>oc-button</code>, <code>oc-checkbox</code>, <code>oc-choice</code>, <code>oc-color</code>, <code>oc-column</code>, <code>oc-date</code>, <code>oc-dcl-&gt;lisp</code>, <code>oc-dialog</code>, <code>oc-dialog-show</code>, <code>oc-fields</code>, <code>oc-file</code>, <code>oc-folder</code>, <code>oc-get</code>, <code>oc-get-bool</code>, <code>oc-get-int</code>, <code>oc-get-real</code>, <code>oc-get-str</code>, <code>oc-info</code>, <code>oc-listbox</code>, <code>oc-msgbox</code>, <code>oc-number</code>, <code>oc-panel-get</code>, <code>oc-panel-get-bool</code>, <code>oc-panel-get-num</code>, <code>oc-panel-get-real</code>, <code>oc-panel-get-str</code>, <code>oc-panel-register</code>, <code>oc-panel-toggle</code>, <code>oc-panel-update</code>, <code>oc-password</code>, <code>oc-radio</code>, <code>oc-row</code>, <code>oc-slider</code>, <code>oc-styled-text</code>, <code>oc-svg</code>, <code>oc-svg-button</code>, <code>oc-table</code>, <code>oc-text</code>, <code>or</code>, <code>set_tile</code>, <code>slide_image</code>, <code>start_dialog</code>, <code>start_image</code>, <code>start_list</code>, <code>term_dialog</code>, <code>textpage</code>, <code>unload_dialog</code>, <code>vector_image</code>, <code>vl-bb-ref</code>, <code>vl-catch-all-error-message</code>, <code>vl-catch-all-error-p</code>, <code>vl-doc-ref</code>, <code>vl-file-size</code>, <code>vl-filename-directory</code>, <code>vl-filename-extension</code>, <code>vl-registry-delete</code>, <code>vl-registry-descendents</code>, <code>vl-symbolp</code>, <code>vla-AddCustomInfo</code>, <code>vla-AddDimRotated</code>, <code>vla-AppendOuterLoop</code>, <code>vla-EndUndoMark</code>, <code>vla-Evaluate</code>, <code>vla-get-EffectiveName</code>, <code>vla-get-IsDynamicBlock</code>, <code>vla-get-SummaryInfo</code>, <code>vla-get-TagString</code>, <code>vla-GetCustomByKey</code>, <code>vla-GetDynamicBlockProperties</code>, <code>vla-GetExtensionDictionary</code>, <code>vla-HitTest</code>, <code>vla-MergeCells</code>, <code>vla-put-Alignment</code>, <code>vla-put-Description</code>, <code>vla-put-Lineweight</code>, <code>vla-put-Name</code>, <code>vla-put-Plottable</code>, <code>vla-put-TabOrder</code>, <code>vla-put-TextAlignmentPoint</code>, <code>vla-SetCellAlignment</code>, <code>vla-SetCellTextHeight</code>, <code>vla-SetCellTextStyle</code>, <code>vla-SetColumnWidth</code>, <code>vla-SetCustomByKey</code>, <code>vla-SetPattern</code>, <code>vla-SetRowHeight</code>, <code>vla-SetText</code>, <code>vla-SetTextHeight</code>, <code>vla-SetTextStyle</code>, <code>vla-TransformBy</code>, <code>vlax-curve-getArea</code>, <code>vlax-curve-getDistAtPoint</code>, <code>vlax-curve-getEndParam</code>, <code>vlax-curve-getFirstDeriv</code>, <code>vlax-curve-getParamAtDist</code>, <code>vlax-curve-getPointAtParam</code>, <code>vlax-curve-getSecondDeriv</code>, <code>vlax-curve-getStartParam</code>, <code>vlax-curve-isClosed</code>, <code>vlax-curve-isPeriodic</code>, <code>vlax-curve-isPlanar</code>, <code>vlax-erased-p</code>, <code>vlax-ldata-get</code>, <code>vlax-read-enabled-p</code>, <code>vlax-safearray-get-element</code>, <code>vlax-tmatrix</code>, <code>vlax-variant-type</code>, <code>vlax-variant-value</code>, <code>vlr-current-reaction-name</code>, <code>vlr-data-set</code>, <code>vlr-owner-add</code>, <code>vlr-owner-remove</code>.</p>
+  <p>These 62 functions are in the plugin's function list but no test was run on them for this page (mostly dialog functions; the DCL ones are on the dialog cards): <code>acet-ui-message</code>, <code>action_tile</code>, <code>add_list</code>, <code>client_data_tile</code>, <code>dimx_tile</code>, <code>dimy_tile</code>, <code>done_dialog</code>, <code>end_image</code>, <code>end_list</code>, <code>fill_image</code>, <code>get_attr</code>, <code>get_tile</code>, <code>load_dialog</code>, <code>mode_tile</code>, <code>msgbox</code>, <code>new_dialog</code>, <code>oc-button</code>, <code>oc-checkbox</code>, <code>oc-choice</code>, <code>oc-color</code>, <code>oc-column</code>, <code>oc-date</code>, <code>oc-dcl-&gt;lisp</code>, <code>oc-dialog</code>, <code>oc-dialog-show</code>, <code>oc-fields</code>, <code>oc-file</code>, <code>oc-folder</code>, <code>oc-get</code>, <code>oc-get-bool</code>, <code>oc-get-int</code>, <code>oc-get-real</code>, <code>oc-get-str</code>, <code>oc-info</code>, <code>oc-listbox</code>, <code>oc-msgbox</code>, <code>oc-number</code>, <code>oc-panel-get</code>, <code>oc-panel-get-bool</code>, <code>oc-panel-get-num</code>, <code>oc-panel-get-real</code>, <code>oc-panel-get-str</code>, <code>oc-panel-register</code>, <code>oc-panel-toggle</code>, <code>oc-panel-update</code>, <code>oc-password</code>, <code>oc-radio</code>, <code>oc-row</code>, <code>oc-slider</code>, <code>oc-styled-text</code>, <code>oc-svg</code>, <code>oc-svg-button</code>, <code>oc-table</code>, <code>oc-text</code>, <code>set_tile</code>, <code>slide_image</code>, <code>start_dialog</code>, <code>start_image</code>, <code>start_list</code>, <code>term_dialog</code>, <code>unload_dialog</code>, <code>vector_image</code>.</p>
 </section>
 
 <section class="ex" id="limits" data-title="Known limits">
   <h2><span class="num">!</span>Known limits</h2>
-  <p>Found while running the checks above. Each one has a workaround, given in the second column.</p>
+  <p>Found while running the checks above. The second column gives a workaround where there is one.</p>
   <table class="ref"><tr><th>Where</th><th>What happens and what to do</th></tr>
-  <tr><td>USERI1-5, USERR1-5, dimension variables</td><td><code>getvar</code> works, but <code>setvar</code> does not keep the new value (reads back 0 / the old value) for <code>USERI1-5</code>, <code>USERR1-5</code> and the DIM variables tried (<code>DIMSCALE</code>, <code>DIMTXT</code>, <code>DIMASZ</code>). <code>USERS1-5</code>, <code>TEXTSIZE</code> and the other sysvars tried are kept.</td></tr>
-  <tr><td>After a prompt, getvar and tables</td><td>Once a routine has waited for user input, <code>getvar</code> returns <code>nil</code> and table functions fail with "table operations are not supported by this host" (reproduced with real routines). Read the system variables you need (and the layer table data) before the first prompt and keep them in variables.</td></tr>
-  <tr><td>entget on an erased object</td><td>Raises an error instead of returning <code>nil</code>; test with <code>entget</code> inside <code>vl-catch-all-apply</code> or do not keep enames of erased objects.</td></tr>
-  <tr><td>entmake STYLE / LTYPE</td><td>Return <code>nil</code> (no new text style or linetype); use the commands instead.</td></tr>
-  <tr><td>ActiveX</td><td><code>vla-ZoomExtents</code> is not supported; the Blocks collection loop (<code>vlax-for</code> over <code>vla-get-Blocks</code>) yields nothing; <code>vlax-ldata-put</code> does not take an object ename; <code>vla-get-Visible</code> is not supported on objects tried.</td></tr>
-  <tr><td>Missing functions</td><td><code>gc</code> is not defined.</td></tr>
+  <tr><td>Typed answers at point prompts</td><td><code>getdist</code>, <code>getangle</code> and <code>getorient</code> refuse a typed number, and <code>getpoint</code>, <code>getcorner</code> and <code>entsel</code> refuse a keyword set with <code>initget</code>: "Invalid point." Give two points, or ask with <code>getreal</code> or <code>getkword</code> first.</td></tr>
+  <tr><td>getpoint with a base point</td><td>A typed <code>@2,3</code> does not count from the base point (base 1,1 gives 2,3 instead of 3,4), also after setting <code>LASTPOINT</code>. Type the full coordinates or pick the point.</td></tr>
+  <tr><td>Dimension variables</td><td>After <code>setvar</code> of <code>DIMSCALE</code>, <code>DIMTXT</code>, <code>DIMASZ</code>, <code>DIMLFAC</code>, <code>DIMDEC</code>, <code>DIMGAP</code> or <code>DIMEXO</code>, <code>getvar</code> still gives the old value. A new dimension did use the <code>DIMSCALE</code> and <code>DIMTXT</code> that were set. Keep the value in your own variable.</td></tr>
+  <tr><td>SNAPUNIT, UCSICON, UCSNAME</td><td><code>setvar</code> of <code>SNAPUNIT</code> and <code>UCSICON</code> is not kept; <code>(getvar "UCSNAME")</code> gives <code>nil</code> in the world UCS, not <code>""</code>.</td></tr>
+  <tr><td>Erased objects</td><td><code>entget</code> raises an error instead of returning <code>nil</code>, and <code>entdel</code> does not bring the object back. Put the call inside <code>vl-catch-all-apply</code>, or do not keep enames of erased objects.</td></tr>
+  <tr><td>entmod of a tblsearch list</td><td>Raises an error, because the list has no ename. Use <code>(entget (tblobjname "LAYER" name))</code>.</td></tr>
+  <tr><td>TRIM and EXTEND from command</td><td>They start in the quick form: <code>(command "_.TRIM" pick "")</code>. The older order (edges, Enter, picks) does nothing; use the <code>"_T"</code> option of TRIM or <code>"_B"</code> of EXTEND to give the edges.</td></tr>
+  <tr><td>ActiveX</td><td><code>vla-ZoomExtents</code> is not supported, use <code>(command "_.ZOOM" "_E")</code>; <code>vla-Explode</code> of a polyline, <code>vla-GetCellTextHeight</code> and <code>vla-GetCellTextStyle</code> are not supported; <code>vlax-ldata-put</code> takes a dictionary name, not an ename or object.</td></tr>
   </table>
 </section>
 
@@ -1965,8 +2077,8 @@ selected entry: " (vl-princ-to-string pick)))
     <div class="box">
       <h3>Known limits (each one reproduced)</h3>
       <ul>
-        <li><b>Change what was just picked:</b> <code>entmod</code> on objects picked in the same command (<code>entsel</code>, <code>ssget</code> with a pick) does not always stick. Collect with <code>ssget "_X"</code> or <code>handent</code>, or pick in one command and change in the next (examples 11 and 14).</li>
-        <li><b>Error handler:</b> a local <code>*error*</code> runs on an error and can set OSMODE back (checked 2026-12-12). Whether it runs on Esc was not checked again: if a cancelled routine leaves OSMODE changed, set it back by hand.</li>
+        <li><b>Error handler:</b> a local <code>*error*</code> runs on an error and on Esc, and can set OSMODE back (checked 2026-12-26).</li>
+        <li><b>Typed answers:</b> a number typed at <code>getdist</code> or <code>getangle</code>, or a keyword typed at <code>getpoint</code>, is refused with "Invalid point." (see Known limits).</li>
       </ul>
     </div>
     </div>

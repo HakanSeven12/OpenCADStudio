@@ -872,6 +872,7 @@ impl OpenCADStudio {
                 | "plugin_panels"
                 | "plugin_ops"
                 | "plugin_commands"
+                | "plugin_wait"
         );
         #[cfg(target_arch = "wasm32")]
         let query_blocked = crate::io::host_bridge::is_embed_mode() && !self.control.enabled;

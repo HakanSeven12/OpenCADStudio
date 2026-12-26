@@ -12,6 +12,8 @@
 
 ## Fixes for scripts, plots and damaged files
 
+- **`--serve`:** plugins are served while no request comes in over stdin, and the new operation `plugin_wait` waits until they have drawn, so the first `plot` after opening a drawing or `OOPS` has their graphics (#5940).
+- A corridor or a station command no longer gives the stations of an undrawn transition between two curves (a compound Bloss, for example) to the line after it. The stations count on from its stored length, or are refused when that is not known (#5941).
 - **Plugins:** a field of a dialog or panel can be marked as wrong or missing (`DialogValue::Invalid`, API v103, #5931), and a list scrolls to a given row (`DialogValue::ScrollToRow`, API v103, #5933). A plugin's panel can be dragged as wide as the Layers panel (#5930), and Properties follows a selection made by a plugin (#5929).
 - Enter after a typed command that ended at once, such as `U`, repeats that command (#5934).
 - **REST:** `limit` and `offset` in the query string of `GET entities` and `GET records` are used; a value that is not a number is refused (#5932).

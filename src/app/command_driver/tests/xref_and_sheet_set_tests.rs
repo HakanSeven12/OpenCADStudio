@@ -684,6 +684,34 @@ mod xref_and_sheet_set_tests {
         (app, source_dir, source, host, record, name)
     }
 
+    #[test]
+    fn xref_commands_use_the_name_entered_in_the_palette() {
+        use crate::app::Message;
+        use crate::ui::window::xref_manager::{XrefMsg, XrefRowId};
+        let (mut app, _dir, source, host, record, old) = m074_host("rename-plan");
+        let before = std::fs::read(&source).unwrap();
+        app.refresh_xref_manager();
+        let entry = &app.xref_ui.xref_manager.entries[0];
+        let id = XrefRowId::of(record.value(), &entry.saved_path);
+        for action in [
+            XrefMsg::RenameStart(id.clone()),
+            XrefMsg::RenameInput("SITE".into()),
+            XrefMsg::RenameApply(id),
+        ] {
+            let _ = app.update(Message::Xref(action));
+        }
+        assert_eq!(xref_name(&app, host), "SITE");
+        assert_eq!(xref_status(&app, &old), "");
+        assert_eq!(xref_status(&app, "SITE"), "loaded");
+        let _ = app.run_command_line("XREF Unload SITE");
+        assert_eq!(xref_status(&app, "SITE"), "unloaded");
+        assert_eq!(referenced_entity_count(&app, host, record), 0);
+        let _ = app.run_command_line("XREF Reload SITE");
+        assert_eq!(xref_status(&app, "SITE"), "loaded");
+        assert_eq!(referenced_entity_count(&app, host, record), 1);
+        assert_eq!(std::fs::read(&source).unwrap(), before);
+    }
+
     /// M074: unloading a reference reports the unloaded status and hides its
     /// merged geometry.
     #[test]

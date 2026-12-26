@@ -122,18 +122,31 @@ impl OpenCADStudio {
         // The name field takes the keyboard, so typing renames the layer
         // instead of reaching the command line (#2610).
         match new_idx {
-            Some(idx) => Task::batch([
-                iced::widget::operation::scroll_to(
-                    iced::advanced::widget::Id::new(
-                        crate::ui::window::layers::LAYER_TABLE_SCROLL_ID,
+            Some(idx) => {
+                // Build the target row before the focus operation reaches the
+                // virtual table, even when it is far past the previous window.
+                let panel = &mut self.tabs[i].layers;
+                let rows = panel.visible_indices();
+                let Some(position) = rows.iter().position(|&i| i == idx) else {
+                    return Task::none();
+                };
+                let row_height = crate::ui::window::layers::ROW_H;
+                let y = position as f32 * row_height;
+                panel.table_view = Some(crate::ui::list_keys::ListView {
+                    offset: y,
+                    height: panel.table_view.map_or(0.0, |view| view.height),
+                    content: rows.len() as f32 * row_height,
+                });
+                Task::batch([
+                    iced::widget::operation::scroll_to(
+                        iced::advanced::widget::Id::new(
+                            crate::ui::window::layers::LAYER_TABLE_SCROLL_ID,
+                        ),
+                        iced::widget::scrollable::AbsoluteOffset { x: 0.0, y },
                     ),
-                    iced::widget::scrollable::AbsoluteOffset {
-                        x: 0.0,
-                        y: idx as f32 * crate::ui::window::layers::ROW_H,
-                    },
-                ),
-                crate::app::update::focus_layer_name_field(),
-            ]),
+                    crate::app::update::focus_layer_name_field(),
+                ])
+            }
             None => Task::none(),
         }
     }
@@ -474,6 +487,13 @@ impl OpenCADStudio {
     /// detaches the selected references (one undo step), Esc gives the keys
     /// back. `None` leaves the key to the rest of the app.
     pub(in crate::app) fn xref_manager_key(&mut self, key: &str) -> Option<Task<Message>> {
+        if key == "ESCAPE"
+            && self.xref_ui.xref_manager.rename.is_some()
+            && self.dock_panel_visible(crate::ui::dock::PanelId::ExternalReferences)
+        {
+            self.xref_ui.xref_manager.rename = None;
+            return Some(Task::none());
+        }
         if !self.xref_ui.xref_manager.keys_active
             || !self.dock_panel_visible(crate::ui::dock::PanelId::ExternalReferences)
         {
@@ -903,9 +923,11 @@ impl OpenCADStudio {
                 let unused = self.tabs[i].layers.node_layers(&TreeNode::Unused);
                 self.open_purge_dialog();
                 if let Some(state) = self.dialogs.purge_dialog.as_mut() {
-                    for (name, ticked) in &mut state.items[0] {
-                        *ticked = unused.iter().any(|u| u.eq_ignore_ascii_case(name));
-                    }
+                    let unused: rustc_hash::FxHashSet<_> =
+                        unused.iter().map(|name| name.to_ascii_lowercase()).collect();
+                    state.check_matching(crate::ui::window::purge::LAYERS, |name| {
+                        unused.contains(&name.to_ascii_lowercase())
+                    });
                 }
                 return Task::none();
             }

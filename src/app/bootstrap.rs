@@ -140,6 +140,8 @@ impl Drop for OpenCADStudio {
         // This makes host shutdown deterministic and fast on every exit path.
         #[cfg(not(target_arch = "wasm32"))]
         crate::plugin::external::shutdown_plugins();
+        #[cfg(not(target_arch = "wasm32"))]
+        config::finish_saving();
     }
 }
 

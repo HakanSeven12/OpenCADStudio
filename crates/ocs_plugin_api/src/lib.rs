@@ -36,6 +36,7 @@
 pub mod dialog;
 pub mod entity_coverage;
 pub mod entity_coverage_types;
+pub mod live_map;
 pub mod manifest;
 pub mod ribbon;
 pub mod scene;

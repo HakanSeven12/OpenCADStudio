@@ -3,10 +3,9 @@ use document::entities::Tolerance;
 use crate::entities::common::{edit_prop as edit, ro_prop as ro, square_grip};
 use crate::entities::traits::{Grippable, PropertyEditable, RenderConvertible, Transformable};
 use crate::entities::transform::EntityTransform;
-use crate::display::render_entity::{GlyphRun, RenderEntity, RenderObject, TextPlane, TextStroke};
+use crate::display::render_entity::{GlyphRun, RenderEntity, RenderObject, TextPlane, TextShape, TextStroke};
 use crate::entities::object::{GripApply, GripDef, PropSection, PropValue, Property};
 use crate::display::wire_model::SnapHint;
-use crate::text::lff;
 use crate::entities::transform;
 use crate::t;
 
@@ -231,14 +230,12 @@ fn content_width(
 }
 
 /// One text run of a feature-control frame, ready to become a `TextStroke`
-/// with a `GlyphRun` so the run can render as SDF glyph quads (or, when
-/// SDF is off, from `strokes`). `origin` is relative to the tolerance insertion
-/// point; `strokes` remain in the frame's local plane.
+/// with a `GlyphRun`. `origin` is relative to the tolerance insertion point, in
+/// the frame's local plane.
 struct TolCell {
     text: String,
     font: String,
     origin: [f32; 2],
-    strokes: Vec<Vec<[f32; 2]>>,
     height: f32,
     width_factor: f32,
     oblique: f32,
@@ -383,25 +380,11 @@ fn tessellate_tolerance(
                             text_style.oblique_angle,
                         )
                     };
-                    let (local_strokes, _) = lff::tessellate_text_ex(
-                        [0.0, 0.0],
-                        h,
-                        0.0,
-                        width_factor,
-                        oblique,
-                        &font,
-                        &text,
-                    );
-                    let strokes: Vec<Vec<[f32; 2]>> = local_strokes
-                        .into_iter()
-                        .filter(|pl: &Vec<[f32; 2]>| !pl.is_empty())
-                        .collect();
                     let advance = run_advance(&text, &font, h, width_factor, oblique);
                     cells.push(TolCell {
                         text,
                         font,
                         origin: [run_x, row_y],
-                        strokes,
                         height: h,
                         width_factor,
                         oblique,
@@ -501,29 +484,25 @@ impl RenderConvertible for Tolerance {
         let mut groups: Vec<TextStroke> = Vec::with_capacity(1 + cells.len());
         if !box_strokes.is_empty() {
             groups.push(TextStroke {
-                strokes: box_strokes,
                 origin: [ins.x, ins.y],
                 color: frame_color,
                 by_layer: false,
-                fill_tris: vec![],
                 plane: Some(plane(ins)),
-                run: None,
+                shape: TextShape::Lines(box_strokes),
             });
         }
         for cell in cells {
             groups.push(TextStroke {
-                strokes: cell.strokes,
                 origin: [
                     ins.x + x_axis.x * cell.origin[0] as f64 + y_axis.x * cell.origin[1] as f64,
                     ins.y + x_axis.y * cell.origin[0] as f64 + y_axis.y * cell.origin[1] as f64,
                 ],
                 color: text_color,
                 by_layer: false,
-                fill_tris: vec![],
                 plane: Some(plane(
                     ins + x_axis * cell.origin[0] as f64 + y_axis * cell.origin[1] as f64,
                 )),
-                run: Some(GlyphRun {
+                shape: TextShape::Run(GlyphRun {
                     text: cell.text,
                     font: cell.font,
                     height: cell.height,
@@ -917,7 +896,7 @@ mod tests {
             panic!("tolerance produced no text");
         };
         // The frame is the run-less group; every cell carries a run.
-        let runs: Vec<_> = groups.iter().filter_map(|g| g.run.as_ref()).collect();
+        let runs: Vec<_> = groups.iter().filter_map(|g| g.run()).collect();
         assert!(!runs.is_empty(), "no cell runs emitted");
         for r in &runs {
             assert_eq!(

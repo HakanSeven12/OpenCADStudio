@@ -2864,162 +2864,134 @@ fn region_subent_entries(
     step: i32,
     first_id: i32,
 ) -> Vec<document::objects::AssocPersSubentStep> {
+    use document::objects::AssocPersSubentStep;
     const BODY: i32 = 1_000_000_000;
     const FACE: i32 = 1001;
-    let mut values = Vec::new();
-    let (mut id, mut offset) = (first_id, 0usize);
+    let mut entries = Vec::new();
+    let mut offset = 0usize;
     for &count in loops {
         let edge = |index: usize| 51001 + 100_000 * (offset + index % count) as i32;
         let vertex = |a: i32, b: i32| {
             [
-                1, 3, 1, BODY, FACE, 1, BODY, a, 1, BODY, b, 0, 0, 0, 900, 0, 900, 0, 0,
+                1, 3, 1, BODY, FACE, 1, BODY, a, 1, BODY, b, 0, 0, 0, 900, 0, 900, 0,
             ]
         };
         for read in 0..count {
-            if count == 1 {
-                values.extend([
-                    4,
-                    0,
-                    5,
-                    id,
-                    step,
-                    step,
-                    0,
-                    0,
-                    24,
+            let id = first_id + (offset + read) as i32;
+            let (ids, integers) = if count == 1 {
+                let mut data = vec![0, 0, 1, BODY, edge(0), 0, 0, 1, 1, BODY, FACE];
+                data.resize(24, 0);
+                (vec![id, step, step, 0, 0], data)
+            } else {
+                // The dependencies start at the loop's second edge.
+                let index = read + 1;
+                let mut data = vec![
                     0,
                     0,
                     1,
                     BODY,
-                    edge(0),
+                    edge(index),
                     0,
                     0,
                     1,
                     1,
                     BODY,
                     FACE,
-                ]);
-                values.extend([0; 14]);
-            } else {
-                // The dependencies start at the loop's second edge.
-                let index = read + 1;
-                values.extend([
-                    4,
-                    0,
-                    11,
-                    id,
-                    step,
-                    step,
-                    0,
-                    2,
-                    2,
-                    2,
-                    0,
-                    2,
-                    2,
-                    2,
-                    54,
                     0,
                     0,
-                    1,
-                    BODY,
-                    edge(index),
-                ]);
-                values.extend([0, 0, 1, 1, BODY, FACE, 0, 0, 0, 0]);
-                values.extend(vertex(edge(index), edge(index + count - 1)));
-                values.extend([0, 0]);
-                values.extend(vertex(edge(index + 1), edge(index)));
-            }
-            id += 1;
+                    0,
+                    0,
+                ];
+                data.extend(vertex(edge(index), edge(index + count - 1)));
+                data.extend([0, 0, 0]);
+                data.extend(vertex(edge(index + 1), edge(index)));
+                (vec![id, step, step, 0, 2, 2, 2, 0, 2, 2, 2], data)
+            };
+            entries.push(AssocPersSubentStep {
+                kind: 4,
+                status: 0,
+                ids,
+                integers,
+                reals: Vec::new(),
+            });
         }
         offset += count;
     }
-    subent_steps(&values)
+    entries
 }
 
-/// The steps written one after the other in `values`: kind, status, the
-/// counted ids, the counted integers and a count of reals, which an edge
-/// has none of.
-fn subent_steps(mut values: &[i32]) -> Vec<document::objects::AssocPersSubentStep> {
-    let counted = |values: &mut &[i32]| -> Option<Vec<i32>> {
-        let (count, rest) = values.split_first()?;
-        let (list, rest) = rest.split_at_checked(usize::try_from(*count).ok()?)?;
-        *values = rest;
-        Some(list.to_vec())
-    };
-    let mut steps = Vec::new();
-    while let [kind, status, rest @ ..] = values {
-        values = rest;
-        let (Some(ids), Some(integers)) = (counted(&mut values), counted(&mut values)) else { break };
-        values = values.get(1..).unwrap_or_default();
-        steps.push(document::objects::AssocPersSubentStep { kind: *kind, status: *status, ids, integers, reals: Vec::new() });
-    }
-    steps
-}
-
-/// Records a region read by an action in the drawing's persistent
-/// subentity manager (made when the drawing has none): a step for the
-/// action and one for the region, then one id per edge. The manager keeps
-/// the last id given, its edge entries and the list of every id given.
-/// Returns the edges' ids, or `None` when the drawing's manager has a form
-/// this cannot extend.
+/// Reserve two ids for the action and the region, then one per edge.
+/// Keep earlier steps, including the real values of surface trims.
 fn register_region_subents(document: &mut Document, loops: &[usize]) -> Option<Vec<i32>> {
     use document::objects::AssocPersSubentManager;
+    let edges = loops
+        .iter()
+        .try_fold(0usize, |n, &count| n.checked_add(count))?;
+    if edges == 0 || loops.contains(&0) {
+        return None;
+    }
+    let edges = i32::try_from(edges).ok()?;
+    // The highest edge number must fit in the integer record.
+    (edges - 1).checked_mul(100_000)?.checked_add(51001)?;
+
     let root = document.header.named_objects_dict_handle;
     let existing = match document.objects.get(&root) {
         Some(ObjectType::Dictionary(dictionary)) => dictionary.get(SUBENT_MANAGER_KEY),
         _ => return None,
     };
-    let current = existing.and_then(|handle| match document.objects.get(&handle) {
-        Some(ObjectType::Associative(AssociativeObject {
-            data: AssociativeData::PersSubentManager(manager),
-            ..
-        })) => Some((handle, manager.last_id, manager.steps.clone(), manager.values.clone())),
-        _ => None,
-    });
-    let (handle, last, mut steps) = match current {
-        Some((handle, last, steps, values)) => {
-            let unused = steps.is_empty() && values.iter().all(|value| *value == 0);
-            // After the steps: every id given, counted, and two zeros.
-            let listed = values.first() == Some(&last) && values.len() == usize::try_from(last).ok()? + 3;
-            if !unused && !listed {
-                return None;
-            }
-            (handle, last, steps)
-        }
+    let handle = match existing {
+        Some(handle) => handle,
         None => {
             let handle = document.allocate_handle();
-            set_dictionary_entry(document, root, SUBENT_MANAGER_KEY, handle);
-            (handle, 0, Vec::new())
-        }
-    };
-    let edges = loops.iter().sum::<usize>() as i32;
-    let first = last + 3;
-    steps.extend(region_subent_entries(loops, last + 2, first));
-    let last = last + 2 + edges;
-    let mut values = vec![last];
-    values.extend(1..=last);
-    values.extend([0, 0]);
-    document.objects.insert(
-        handle,
-        ObjectType::Associative(AssociativeObject {
-            handle,
-            owner: root,
-            reactors: vec![root],
-            dxf_name: "ACDBASSOCPERSSUBENTMANAGER".to_string(),
-            cpp_class_name: "AcDbAssocPersSubentManager".to_string(),
-            data: AssociativeData::PersSubentManager(AssocPersSubentManager {
+            let mut object =
+                AssociativeObject::new("ACDBASSOCPERSSUBENTMANAGER", "AcDbAssocPersSubentManager");
+            object.handle = handle;
+            object.owner = root;
+            object.reactors = vec![root];
+            object.data = AssociativeData::PersSubentManager(AssocPersSubentManager {
                 class_version: 2,
                 markers: [3, 0, 2],
-                last_id: last,
-                steps,
-                values,
-                final_flag: false,
-            }),
-            ..Default::default()
-        }),
-    );
-    Some((first..first + edges).collect())
+                values: vec![0, 0, 0],
+                ..Default::default()
+            });
+            document
+                .objects
+                .insert(handle, ObjectType::Associative(object));
+            set_dictionary_entry(document, root, SUBENT_MANAGER_KEY, handle);
+            handle
+        }
+    };
+    let ObjectType::Associative(object) = document.objects.get_mut(&handle)? else {
+        return None;
+    };
+    let AssociativeData::PersSubentManager(manager) = &mut object.data else {
+        return None;
+    };
+    // Only extend the known closing list: count, all ids, two zeroes.
+    let last = manager.last_id;
+    let end = last.checked_add(2)?.checked_add(edges)?;
+    let count = usize::try_from(last).ok()?;
+    let list = &mut manager.values;
+    if last == 0 && manager.steps.is_empty() && list.iter().all(|&id| id == 0) {
+        // An unused manager can have an empty or zero-filled list.
+        list.resize(1, 0);
+    } else if list.len() != count + 3
+        || list[0] != last
+        || !list[1..1 + count].iter().copied().eq(1..=last)
+        || list[1 + count..] != [0, 0]
+    {
+        return None;
+    }
+    let first = last + 3;
+    manager
+        .steps
+        .extend(region_subent_entries(loops, last + 2, first));
+    manager.last_id = end;
+    list[0] = end;
+    list.truncate(1 + count);
+    list.extend(last + 1..=end);
+    list.extend([0, 0]);
+    Some((first..=end).collect())
 }
 
 /// How an action reads one source through `parameter`: one read dependency
@@ -6204,6 +6176,271 @@ mod tests {
                 .collect();
             restored_sectors.sort_unstable();
             assert_eq!(restored_sectors, sectors);
+        }
+    }
+}
+
+#[cfg(test)]
+mod region_manager_tests {
+    use super::*;
+    use document::objects::{AssocPersSubentManager, AssocPersSubentStep};
+    use document::DxfVersion;
+
+    fn handle(doc: &Document) -> Handle {
+        let root = doc.header.named_objects_dict_handle;
+        let ObjectType::Dictionary(dictionary) = &doc.objects[&root] else {
+            panic!("no NOD")
+        };
+        dictionary.get(SUBENT_MANAGER_KEY).expect("manager entry")
+    }
+
+    fn manager(doc: &Document) -> &AssocPersSubentManager {
+        let ObjectType::Associative(object) = &doc.objects[&handle(doc)] else {
+            panic!("no manager")
+        };
+        let AssociativeData::PersSubentManager(value) = &object.data else {
+            panic!("wrong object type")
+        };
+        value
+    }
+
+    fn insert(doc: &mut Document, manager: AssocPersSubentManager) {
+        let root = doc.header.named_objects_dict_handle;
+        let h = doc.allocate_handle();
+        let mut object =
+            AssociativeObject::new("ACDBASSOCPERSSUBENTMANAGER", "AcDbAssocPersSubentManager");
+        object.handle = h;
+        object.owner = root;
+        object.reactors = vec![root];
+        object.data = AssociativeData::PersSubentManager(manager);
+        doc.objects.insert(h, ObjectType::Associative(object));
+        set_dictionary_entry(doc, root, SUBENT_MANAGER_KEY, h);
+    }
+
+    fn reopen(doc: &Document, ext: &str) -> Document {
+        let bytes = crate::io::save_to_bytes(doc, ext, DxfVersion::AC1032).unwrap();
+        crate::io::load_bytes(&format!("region.{ext}"), bytes).unwrap()
+    }
+    fn dwg(doc: &Document) -> Document {
+        reopen(doc, "dwg")
+    }
+    fn dxf(doc: &Document) -> Document {
+        reopen(doc, "dxf")
+    }
+
+    fn trimmed() -> Document {
+        // A kind 8 trim, using the reference record from acadrust #1803.
+        let mut doc = Document::with_version(DxfVersion::AC1032);
+        insert(
+            &mut doc,
+            AssocPersSubentManager {
+                class_version: 2,
+                markers: [3, 0, 2],
+                last_id: 2,
+                steps: vec![AssocPersSubentStep {
+                    kind: 8,
+                    status: 0,
+                    ids: vec![2, 0, 2, 1],
+                    integers: vec![
+                        0,
+                        0,
+                        0,
+                        1,
+                        3,
+                        0,
+                        2,
+                        8,
+                        0,
+                        0,
+                        1,
+                        1,
+                        1,
+                        0,
+                        0,
+                        0,
+                        0,
+                        1,
+                        1,
+                        1_000_000_000,
+                        1001,
+                    ],
+                    reals: vec![-6.0, 0.0],
+                }],
+                values: vec![2, 1, 2, 0, 0],
+                final_flag: false,
+            },
+        );
+        doc
+    }
+
+    #[test]
+    fn region_edges_keep_their_ids_and_shapes_across_two_saves() {
+        let mut doc = Document::with_version(DxfVersion::AC1032);
+        assert_eq!(
+            register_region_subents(&mut doc, &[4, 1]),
+            Some(vec![3, 4, 5, 6, 7])
+        );
+        let h = handle(&doc);
+        let value = manager(&doc);
+        assert_eq!(value.last_id, 7);
+        assert_eq!(value.steps.len(), 5);
+        assert_eq!(value.values, vec![7, 1, 2, 3, 4, 5, 6, 7, 0, 0]);
+        for (i, step) in value.steps.iter().enumerate() {
+            assert_eq!((step.kind, step.status), (4, 0));
+            assert_eq!(&step.ids[..3], &[3 + i as i32, 2, 2]);
+            assert_eq!(
+                (step.ids.len(), step.integers.len()),
+                if i < 4 { (11, 54) } else { (5, 24) }
+            );
+            assert!(step.reals.is_empty());
+        }
+        let mut back = dwg(&doc);
+        assert_eq!(manager(&back), value);
+        assert_eq!(register_region_subents(&mut back, &[1]), Some(vec![10]));
+        assert_eq!(handle(&back), h);
+        let grown = manager(&back);
+        assert_eq!(&grown.steps[..5], &value.steps);
+        assert_eq!(grown.steps[5].ids, vec![10, 9, 9, 0, 0]);
+        assert_eq!(manager(&dxf(&back)), grown);
+        assert_eq!(manager(&dwg(&back)), grown);
+    }
+
+    #[test]
+    fn adding_region_edges_after_a_trim_keeps_the_reals() {
+        let original = trimmed();
+        for mut doc in [dwg(&original), dxf(&original)] {
+            let h = handle(&doc);
+            assert_eq!(manager(&doc), manager(&original));
+            assert_eq!(register_region_subents(&mut doc, &[3]), Some(vec![5, 6, 7]));
+            assert_eq!(handle(&doc), h);
+            let value = manager(&doc);
+            assert_eq!(value.steps.len(), 4);
+            assert_eq!(value.steps[0], manager(&original).steps[0]);
+            assert_eq!(value.last_id, 7);
+            assert_eq!(value.values, vec![7, 1, 2, 3, 4, 5, 6, 7, 0, 0]);
+            assert_eq!(manager(&dwg(&doc)), value);
+            assert_eq!(manager(&dxf(&doc)), value);
+        }
+    }
+
+    #[test]
+    fn an_unknown_id_list_is_left_untouched() {
+        let mut doc = Document::with_version(DxfVersion::AC1032);
+        insert(
+            &mut doc,
+            AssocPersSubentManager {
+                last_id: 2,
+                values: vec![2, 1, 7, 0, 0],
+                ..Default::default()
+            },
+        );
+        let old = manager(&doc).clone();
+        assert_eq!(register_region_subents(&mut doc, &[1]), None);
+        assert_eq!(manager(&doc), &old);
+    }
+
+    #[test]
+    fn extending_a_manager_keeps_the_object_links_and_final_flag() {
+        let mut doc = trimmed();
+        let h = handle(&doc);
+        let extension = doc.allocate_handle();
+        let ObjectType::Associative(object) = doc.objects.get_mut(&h).unwrap() else {
+            panic!("no manager");
+        };
+        object.xdictionary_handle = Some(extension);
+        object.reactors.push(extension);
+        object.source_version = Some(DxfVersion::AC1032);
+        let reactors = object.reactors.clone();
+        let AssociativeData::PersSubentManager(value) = &mut object.data else {
+            panic!("wrong object type");
+        };
+        value.final_flag = true;
+
+        assert_eq!(register_region_subents(&mut doc, &[1]), Some(vec![5]));
+        assert_eq!(handle(&doc), h);
+        let ObjectType::Associative(object) = &doc.objects[&h] else {
+            panic!("no manager");
+        };
+        assert_eq!(object.xdictionary_handle, Some(extension));
+        assert_eq!(object.reactors, reactors);
+        assert_eq!(object.source_version, Some(DxfVersion::AC1032));
+        assert!(manager(&doc).final_flag);
+    }
+
+    #[test]
+    fn registering_the_first_edge_accepts_an_unused_manager() {
+        for values in [vec![], vec![0; 4]] {
+            let mut doc = Document::with_version(DxfVersion::AC1032);
+            insert(
+                &mut doc,
+                AssocPersSubentManager {
+                    class_version: 2,
+                    markers: [3, 0, 2],
+                    values,
+                    ..Default::default()
+                },
+            );
+            assert_eq!(register_region_subents(&mut doc, &[1]), Some(vec![3]));
+            assert_eq!(manager(&doc).values, [3, 1, 2, 3, 0, 0]);
+        }
+    }
+
+    #[test]
+    fn invalid_loop_counts_do_not_create_a_manager() {
+        let mut doc = Document::with_version(DxfVersion::AC1032);
+        let before = doc.objects.len();
+        for invalid in [&[][..], &[0], &[1, 0], &[usize::MAX, 1], &[21_476]] {
+            assert_eq!(register_region_subents(&mut doc, invalid), None);
+            assert_eq!(doc.objects.len(), before);
+        }
+    }
+
+    #[test]
+    fn a_region_source_uses_the_same_ids_as_its_geometry_dependencies() {
+        use crate::entities::transform::WorkingPlane;
+        use crate::scene::model::presspull_model::region_from_loops;
+        use ocs_geom::geom2d::{Curve, Line};
+
+        let mut doc = dwg(&trimmed());
+        let points = [[0.0, 0.0], [20.0, 0.0], [20.0, 10.0], [0.0, 10.0]];
+        let boundary = (0..4)
+            .map(|i| {
+                Curve::Line(Line {
+                    start: points[i],
+                    end: points[(i + 1) % 4],
+                })
+            })
+            .collect();
+        let region = region_from_loops(&[boundary], WorkingPlane::default()).unwrap();
+        let source = doc.add_entity(region).unwrap();
+        let action = doc.allocate_handle();
+        let parameter = doc.allocate_handle();
+        let mut objects = Vec::new();
+        let pairs = source_reads(&mut doc, action, parameter, source, 1, &mut objects).unwrap();
+        assert_eq!(pairs.len(), 4);
+        let ids: Vec<_> = objects
+            .iter()
+            .filter_map(|(_, _, _, _, data)| {
+                if let AssociativeData::GeomDependency(dep) = data {
+                    assert_eq!(dep.dependency.dependent_on, source);
+                    Some(dep.persistent_subent.values[2])
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert_eq!(ids, vec![5, 6, 7, 8]);
+        let value = manager(&doc);
+        assert_eq!(
+            value.steps[1..]
+                .iter()
+                .map(|s| s.ids[0])
+                .collect::<Vec<_>>(),
+            ids
+        );
+        for reopened in [dxf(&doc), dwg(&doc)] {
+            assert_eq!(manager(&reopened), value);
+            assert!(reopened.get_entity(source).is_some());
         }
     }
 }

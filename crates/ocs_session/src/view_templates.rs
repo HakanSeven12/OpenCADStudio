@@ -198,6 +198,8 @@ pub struct Outcome {
     pub changed: Vec<Handle>,
     /// The settings a viewport had of its own that a rule took over.
     pub replaced: usize,
+    /// The layers whose overrides changed in some viewport, for the redraw.
+    pub restyled: Vec<Handle>,
 }
 
 fn templates_record(doc: &Document) -> Option<Handle> {
@@ -286,10 +288,16 @@ pub fn store(doc: &mut Document, templates: &[ViewTemplate]) {
     }
 }
 
-/// An ID no template of the drawing has or had: a link that comes back with an
-/// undeleted viewport must not name a template made since.
-pub fn new_id(doc: &mut Document) -> i64 {
-    doc.allocate_handle().value() as i64
+/// An ID that no template of this or another drawing has. A viewport keeps its
+/// link when another program copies it into another drawing, and must not
+/// follow a template there that only happens to have the same number.
+pub fn new_id() -> i64 {
+    let digits: String = crate::block_authoring::new_guid()
+        .chars()
+        .filter(char::is_ascii_hexdigit)
+        .take(15)
+        .collect();
+    i64::from_str_radix(&digits, 16).unwrap_or_default()
 }
 
 /// The link's record. Read from the viewport's own dictionary handle:
@@ -387,6 +395,25 @@ pub fn unlink(doc: &mut Document, viewport: Handle) -> bool {
     linked
 }
 
+/// Drops the links of viewports that came from another drawing: they name its
+/// template and its layers.
+pub fn unlink_all(doc: &mut Document, viewports: impl IntoIterator<Item = Handle>) {
+    for viewport in viewports {
+        unlink(doc, viewport);
+    }
+}
+
+/// Notes the scale the template last gave `viewport`. Returns whether that is
+/// new. The caller sets the scale itself, which needs the scale list.
+pub fn set_link_scale(doc: &mut Document, viewport: Handle, scale: Option<f64>) -> bool {
+    let Some(mut link) = link_of(doc, viewport).filter(|link| link.scale != scale) else {
+        return false;
+    };
+    link.scale = scale;
+    store_link(doc, viewport, &link);
+    true
+}
+
 /// Removes the template `id`. Its viewports stay as they look.
 pub fn delete(doc: &mut Document, id: i64) -> bool {
     let mut left = templates(doc);
@@ -427,13 +454,17 @@ pub fn exceptions(doc: &Document, viewport: Handle) -> Vec<(Handle, Property)> {
         .collect()
 }
 
-/// Takes `viewport` back to what its template last set. Returns whether it had
-/// exceptions.
-pub fn reset(doc: &mut Document, viewport: Handle) -> bool {
-    let differences = differences(doc, viewport);
-    let changed = !differences.is_empty();
-    write(doc, &[(viewport, differences)]);
-    changed
+/// Takes `viewport` back to what its template last set, apart from the scale.
+pub fn reset(doc: &mut Document, viewport: Handle) -> Outcome {
+    let changes = [(viewport, differences(doc, viewport))];
+    let changed = changes.iter().filter(|(_, changes)| !changes.is_empty());
+    let outcome = Outcome {
+        changed: changed.map(|(viewport, _)| *viewport).collect(),
+        replaced: 0,
+        restyled: restyled(&changes),
+    };
+    write(doc, &changes);
+    outcome
 }
 
 /// A layer of a viewport, what the viewport shows, and what it should show.
@@ -572,7 +603,26 @@ fn apply(doc: &mut Document, template: &ViewTemplate, viewports: &[Handle]) -> O
         all_changes.push((viewport, changes));
     }
     write(doc, &all_changes);
+    outcome.restyled = restyled(&all_changes);
     outcome
+}
+
+/// The layers with a changed override, in handle order.
+fn restyled(all_changes: &[(Handle, Vec<Change>)]) -> Vec<Handle> {
+    let mut layers: Vec<Handle> = all_changes
+        .iter()
+        .flat_map(|(_, changes)| changes)
+        .filter(|(_, shows, target)| {
+            Settings {
+                frozen: target.frozen,
+                ..*shows
+            } != *target
+        })
+        .map(|(layer, ..)| *layer)
+        .collect();
+    layers.sort_unstable();
+    layers.dedup();
+    layers
 }
 
 /// Makes each viewport show what its changes say.

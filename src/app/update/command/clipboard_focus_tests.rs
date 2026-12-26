@@ -9,12 +9,14 @@ use iced::advanced::widget::Id;
 use iced::widget::text_input;
 use iced::{Point, Rectangle, Size};
 
+type Field = text_input::State<<iced::Renderer as iced::advanced::text::Renderer>::Paragraph>;
+
 fn row(at: f32) -> Rectangle {
     Rectangle::new(Point::new(0.0, at * 30.0), Size::new(200.0, 24.0))
 }
 
-fn focused() -> text_input::State<()> {
-    let mut state = text_input::State::new();
+fn focused() -> Field {
+    let mut state = Field::new();
     state.focus();
     state
 }
@@ -46,7 +48,7 @@ fn a_focused_text_field_or_command_line_is_found() {
 #[test]
 fn the_focus_of_the_widget_after_a_disabled_field_is_not_the_fields() {
     let mut probe = PasteFocusProbe::default();
-    let mut disabled = text_input::State::<()>::new();
+    let mut disabled = Field::new();
     probe.text_input(None, row(0.0), &mut disabled);
     // A focused text editor: it reports no `text_input`.
     probe.focusable(None, row(1.0), &mut focused());

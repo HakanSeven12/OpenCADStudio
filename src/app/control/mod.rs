@@ -231,7 +231,7 @@ struct Operation {
     error_revision: u64,
     document_id: Option<u64>,
     origin_document: u64,
-    geometry_revision: u64,
+    document_epoch: u64,
     /// Undo depth when the request came in: the entries above it are the
     /// request's own.
     undo_depth: usize,
@@ -1363,7 +1363,7 @@ impl OpenCADStudio {
             error_revision: self.command_line.error_revision,
             document_id: doc,
             origin_document: tab.id,
-            geometry_revision: tab.scene.epochs.geometry_epoch,
+            document_epoch: tab.scene.epochs.document_epoch(),
             undo_depth: tab.history.undo_stack.len(),
             result: json!({}),
             cancelled: false,
@@ -2555,7 +2555,7 @@ impl OpenCADStudio {
         // rather than claiming nothing can be said.
         let changes = match self.tabs[self.active_tab]
             .scene
-            .replay_since(p.geometry_revision)
+            .changes_since(p.document_epoch)
         {
             Some(values) => Some(values),
             None => self
@@ -6614,7 +6614,7 @@ mod tests {
             error_revision: app.command_line.error_revision,
             document_id: None,
             origin_document: app.tabs[app.active_tab].id,
-            geometry_revision: 0,
+            document_epoch: 0,
             undo_depth: 0,
             result: json!({}),
             cancelled: false,
@@ -6640,7 +6640,7 @@ mod tests {
             error_revision: errors,
             document_id: None,
             origin_document: app.tabs[app.active_tab].id,
-            geometry_revision: 0,
+            document_epoch: 0,
             undo_depth: 0,
             result: json!({}),
             cancelled: false,

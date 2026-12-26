@@ -24,6 +24,8 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 pub use crate::scene::ViewportLayers;
 
+use super::layer_table_rows::virtual_rows;
+
 // ── Per-viewport column descriptor ───────────────────────────────────────────
 
 #[derive(Clone, Debug)]
@@ -608,30 +610,46 @@ impl LayerPanel {
     }
 
     /// The xrefs whose layers are in the drawing (`name|layer`).
-    fn xref_names(&self) -> Vec<String> {
-        let mut names: Vec<String> = self
-            .layers
-            .iter()
-            .filter_map(|layer| layer.name.split_once('|').map(|(xref, _)| xref.to_string()))
-            .collect();
-        names.sort_by_key(|name| name.to_lowercase());
-        names.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
-        names
+    fn xref_counts(&self) -> Vec<(String, usize)> {
+        let mut counts = rustc_hash::FxHashMap::default();
+        for layer in &self.layers {
+            if let Some((owner, _)) = layer.name.split_once('|') {
+                *counts.entry(owner).or_insert(0) += 1;
+            }
+        }
+        let mut owners: Vec<_> = counts.into_iter().collect();
+        owners.sort_by_cached_key(|(name, _)| (name.to_ascii_lowercase(), *name));
+        owners.dedup_by(|next, previous| {
+            if next.0.eq_ignore_ascii_case(previous.0) {
+                previous.1 += next.1;
+                true
+            } else {
+                false
+            }
+        });
+        owners.sort_by_cached_key(|(name, _)| name.to_lowercase());
+        owners
+            .into_iter()
+            .map(|(name, n)| (name.to_owned(), n))
+            .collect()
     }
 
     /// The tree's nodes in order, with how deep each sits.
     pub fn tree_nodes(&self) -> Vec<(TreeNode, u8)> {
+        self.tree_nodes_with(&self.xref_counts())
+    }
+
+    fn tree_nodes_with(&self, xrefs: &[(String, usize)]) -> Vec<(TreeNode, u8)> {
         let mut nodes = vec![
             (TreeNode::All, 0),
             (TreeNode::Used, 1),
             (TreeNode::Unused, 1),
             (TreeNode::Selected, 1),
         ];
-        let xrefs = self.xref_names();
         if !xrefs.is_empty() {
             nodes.push((TreeNode::Local, 1));
         }
-        nodes.extend(xrefs.into_iter().map(|x| (TreeNode::Xref(x), 1)));
+        nodes.extend(xrefs.iter().map(|(x, _)| (TreeNode::Xref(x.clone()), 1)));
         if !self.vp_cols.is_empty() {
             nodes.push((TreeNode::ViewportOverrides, 1));
         }
@@ -653,53 +671,58 @@ impl LayerPanel {
 
     /// The layers `node` holds, by name.
     pub fn node_layers(&self, node: &TreeNode) -> Vec<String> {
+        let matches = self.node_predicate(node);
         self.layers
             .iter()
-            .filter(|layer| self.in_node(node, layer))
+            .filter(|layer| matches(layer))
             .map(|layer| layer.name.clone())
             .collect()
     }
 
     /// Whether `layer` is in the node chosen in the tree (inverted when the
     /// tree is): what the ribbon's list follows with LM-25 on.
+    pub fn chosen_node_predicate(&self) -> impl Fn(&Layer) -> bool + '_ {
+        let matches = self.node_predicate(&self.view);
+        move |layer| matches(layer) != self.invert
+    }
+
     pub fn in_chosen_node(&self, layer: &Layer) -> bool {
-        self.in_view(layer) != self.invert
+        self.chosen_node_predicate()(layer)
     }
 
-    /// Whether `layer` belongs to the node shown.
-    fn in_view(&self, layer: &Layer) -> bool {
-        self.in_node(&self.view, layer)
-    }
-
-    fn in_node(&self, node: &TreeNode, layer: &Layer) -> bool {
-        let named = |list: &[String]| {
-            list.iter()
-                .any(|name| name.eq_ignore_ascii_case(&layer.name))
+    fn node_predicate<'a>(&'a self, node: &'a TreeNode) -> impl Fn(&Layer) -> bool + 'a {
+        // Build name membership once per query, including for large saved groups.
+        let members = match node {
+            TreeNode::Selected => Some(&self.selected_object_layers),
+            TreeNode::Group(group) => self.groups.iter().find(|(g, _)| g == group).map(|(_, m)| m),
+            TreeNode::Filter(filter) => self
+                .filters
+                .iter()
+                .find(|(f, _)| f.eq_ignore_ascii_case(filter))
+                .map(|(_, m)| m),
+            TreeNode::Found => Some(&self.found_layers),
+            _ => None,
         };
-        match node {
+        let fold = if matches!(node, TreeNode::Selected) {
+            str::to_lowercase
+        } else {
+            str::to_ascii_lowercase
+        };
+        let names: rustc_hash::FxHashSet<String> =
+            members.into_iter().flatten().map(|n| fold(n)).collect();
+        move |layer| match node {
             TreeNode::All => true,
             TreeNode::Used => layer.objects > 0,
             TreeNode::Unused => layer.objects == 0,
-            TreeNode::Selected => self
-                .selected_object_layers
-                .contains(&layer.name.to_lowercase()),
             TreeNode::Local => !layer.name.contains('|'),
             TreeNode::Xref(xref) => layer
                 .name
                 .split_once('|')
                 .is_some_and(|(owner, _)| owner.eq_ignore_ascii_case(xref)),
             TreeNode::ViewportOverrides => layer.vp_overridden.iter().any(|overridden| *overridden),
-            TreeNode::Group(group) => self
-                .groups
-                .iter()
-                .find(|(name, _)| name == group)
-                .is_some_and(|(_, members)| named(members)),
-            TreeNode::Found => named(&self.found_layers),
-            TreeNode::Filter(filter) => self
-                .filters
-                .iter()
-                .find(|(name, _)| name.eq_ignore_ascii_case(filter))
-                .is_some_and(|(_, members)| named(members)),
+            TreeNode::Selected | TreeNode::Group(_) | TreeNode::Found | TreeNode::Filter(_) => {
+                !names.is_empty() && names.contains(&fold(&layer.name))
+            }
         }
     }
 
@@ -724,6 +747,10 @@ impl LayerPanel {
     /// The tree's lines as drawn: "All" with the built-in nodes under it,
     /// then Groups, Property filters and Xrefs, each opening and closing.
     pub fn tree_rows(&self) -> Vec<TreeRow> {
+        self.tree_rows_with(&self.xref_counts())
+    }
+
+    fn tree_rows_with(&self, xrefs: &[(String, usize)]) -> Vec<TreeRow> {
         let mut rows = vec![TreeRow::Section(TreeSection::All, 0)];
         if !self.section_open(TreeSection::All) {
             return rows;
@@ -734,7 +761,7 @@ impl LayerPanel {
                 .map(|node| TreeRow::Node(node, 1)),
         );
         // With xrefs attached, one click hides their layers (#3446).
-        if !self.xref_names().is_empty() {
+        if !xrefs.is_empty() {
             rows.push(TreeRow::Node(TreeNode::Local, 1));
         }
         let section = |rows: &mut Vec<TreeRow>, section: TreeSection, nodes: Vec<TreeNode>| {
@@ -771,12 +798,11 @@ impl LayerPanel {
                 .map(|(f, _)| TreeNode::Filter(f.clone()))
                 .collect(),
         );
-        let xrefs = self.xref_names();
         if !xrefs.is_empty() {
             section(
                 &mut rows,
                 TreeSection::Xrefs,
-                xrefs.into_iter().map(TreeNode::Xref).collect(),
+                xrefs.iter().map(|(name, _)| TreeNode::Xref(name.clone())).collect(),
             );
         }
         if !self.vp_cols.is_empty() {
@@ -790,17 +816,37 @@ impl LayerPanel {
 
     /// How many layers a node holds.
     pub fn node_count(&self, node: &TreeNode) -> usize {
-        self.layers
-            .iter()
-            .filter(|layer| self.in_node(node, layer))
-            .count()
+        match node {
+            TreeNode::All => self.layers.len(),
+            TreeNode::Selected if self.selected_object_layers.is_empty() => 0,
+            _ => {
+                let matches = self.node_predicate(node);
+                self.layers.iter().filter(|layer| matches(layer)).count()
+            }
+        }
+    }
+
+    fn tree_count(&self, node: &TreeNode, xrefs: &[(String, usize)]) -> usize {
+        match node {
+            TreeNode::Local => self.layers.len() - xrefs.iter().map(|(_, n)| n).sum::<usize>(),
+            TreeNode::Xref(owner) => xrefs
+                .iter()
+                .find(|(name, _)| name == owner)
+                .map_or(0, |(_, n)| *n),
+            other => self.node_count(other),
+        }
     }
 
     /// The filter tree beside the table on a wide pallet: flat lines, the
     /// chosen one in the selection colour, each with its layer count.
     fn tree(&self) -> Element<'_, Message> {
         let mut list = column![].spacing(0);
-        for line in self.tree_rows() {
+        let xrefs = self.xref_counts();
+        let highlighted: rustc_hash::FxHashSet<_> = self.eye_layers
+            .iter()
+            .map(|name| name.to_ascii_lowercase())
+            .collect();
+        for line in self.tree_rows_with(&xrefs) {
             let (depth, toggle, icon, label, count, chosen, on_press) = match &line {
                 TreeRow::Section(section, depth) => {
                     let (count, chosen, on_press) = if *section == TreeSection::All {
@@ -840,7 +886,7 @@ impl LayerPanel {
                         None,
                         icon,
                         node.label(),
-                        Some(self.node_count(node)),
+                        Some(self.tree_count(node, &xrefs)),
                         self.view == *node,
                         Message::Layer(LayerMsg::Show(node.clone())),
                     )
@@ -873,7 +919,8 @@ impl LayerPanel {
             };
             let no_selection = matches!(&line, TreeRow::Node(TreeNode::Selected, _))
                 && self.selected_object_layers.is_empty();
-            let count: Element<'_, Message> = match count {
+            let member_count = count;
+            let count: Element<'_, Message> = match member_count {
                 _ if no_selection => text("—")
                     .size(ui_text::UI)
                     .line_height(ui_line())
@@ -969,8 +1016,11 @@ impl LayerPanel {
             // The node's eye: all its layers' objects lit in the drawing.
             let eye: Element<'_, Message> = match &line {
                 TreeRow::Node(node, _) if self.tree_rename.is_none() => {
-                    let members = self.node_layers(node);
-                    let on = !members.is_empty() && members.iter().all(|m| self.eye_on(m));
+                    let on = member_count.is_some_and(|n| n > 0 && n <= highlighted.len()) && {
+                        let matches = self.node_predicate(node);
+                        self.layers.iter().filter(|layer| matches(layer))
+                            .all(|layer| highlighted.contains(&layer.name.to_ascii_lowercase()))
+                    };
                     let eye = button(if on {
                         crate::ui::icons::themed_primary(crate::ui::icons::EYE, km::BAR_ICON)
                     } else {
@@ -1016,10 +1066,8 @@ impl LayerPanel {
 
     /// Under the table: invert the node, what the eyes light, the current
     /// layer and the node shown with its counts.
-    fn tree_footer(&self) -> Element<'_, Message> {
+    fn tree_footer(&self, shown: usize, selected: usize) -> Element<'_, Message> {
         let ribbon_follows = self.ribbon_follows;
-        let shown = self.visible_indices().len();
-        let selected = self.selected_names().len();
         let node = match &self.view {
             TreeNode::Group(name) => crate::tf!("Group “{}”", name).into_owned(),
             TreeNode::Filter(name) => crate::tf!("Filter “{}”", name).into_owned(),
@@ -1191,11 +1239,7 @@ impl LayerPanel {
 
         self.apply_counts();
         // Re-resolve the selection against the rebuilt rows by name.
-        self.selected = anchor_name.and_then(|n| self.layers.iter().position(|l| l.name == n));
-        self.selected_multi = multi_names
-            .iter()
-            .filter_map(|n| self.layers.iter().position(|l| l.name == *n))
-            .collect();
+        self.restore_selected_layers(anchor_name, multi_names);
 
         self.apply_sort();
     }
@@ -1260,47 +1304,56 @@ impl LayerPanel {
             .filter_map(|&i| self.layers.get(i).map(|l| l.name.clone()))
             .collect();
 
-        use std::cmp::Ordering;
-        self.layers.sort_by(|a, b| {
-            let ord = match col {
-                LayerSortCol::Name => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
-                LayerSortCol::On => a.visible.cmp(&b.visible),
-                LayerSortCol::Freeze => a.frozen.cmp(&b.frozen),
-                LayerSortCol::Lock => a.locked.cmp(&b.locked),
-                LayerSortCol::Plot => a.plottable.cmp(&b.plottable),
-                LayerSortCol::Color => color_sort_key(a.color).cmp(&color_sort_key(b.color)),
-                LayerSortCol::Linetype => a.linetype.to_lowercase().cmp(&b.linetype.to_lowercase()),
-                LayerSortCol::Lineweight => a.lineweight.value().cmp(&b.lineweight.value()),
-                LayerSortCol::Transparency => a.transparency.cmp(&b.transparency),
-                LayerSortCol::PlotStyle => {
-                    a.plot_style_handle.value().cmp(&b.plot_style_handle.value())
-                }
-                LayerSortCol::Description => a
-                    .description
-                    .to_lowercase()
-                    .cmp(&b.description.to_lowercase()),
-                LayerSortCol::Objects => a.objects.cmp(&b.objects),
-            };
-            // Stable tie-break by name so equal keys keep a predictable order.
-            let ord = ord.then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
-            if asc {
-                ord
-            } else {
-                match ord {
-                    Ordering::Less => Ordering::Greater,
-                    Ordering::Greater => Ordering::Less,
-                    Ordering::Equal => Ordering::Equal,
-                }
-            }
-        });
-
-        if let Some(n) = sel_name {
-            self.selected = self.layers.iter().position(|l| l.name == n);
+        #[derive(PartialEq, Eq, PartialOrd, Ord)]
+        enum Value {
+            Number(i128),
+            Text(String),
         }
-        self.selected_multi = multi_names
+        let key = |l: &Layer| {
+            use Value::{Number, Text};
+            let value = match col {
+                LayerSortCol::Name => Number(0),
+                LayerSortCol::On => Number(l.visible.into()),
+                LayerSortCol::Freeze => Number(l.frozen.into()),
+                LayerSortCol::Lock => Number(l.locked.into()),
+                LayerSortCol::Plot => Number(l.plottable.into()),
+                LayerSortCol::Color => Number(color_sort_key(l.color).into()),
+                LayerSortCol::Linetype => Text(l.linetype.to_lowercase()),
+                LayerSortCol::Lineweight => Number(l.lineweight.value().into()),
+                LayerSortCol::Transparency => Number(l.transparency.into()),
+                LayerSortCol::PlotStyle => Number(l.plot_style_handle.value() as i128),
+                LayerSortCol::Description => Text(l.description.to_lowercase()),
+                LayerSortCol::Objects => Number(l.objects as i128),
+            };
+            (value, l.name.to_lowercase())
+        };
+        if asc {
+            self.layers.sort_by_cached_key(key);
+        } else {
+            self.layers
+                .sort_by_cached_key(|layer| std::cmp::Reverse(key(layer)));
+        }
+
+        self.restore_selected_layers(sel_name, multi_names);
+    }
+
+    fn restore_selected_layers(&mut self, anchor: Option<String>, names: Vec<String>) {
+        self.selected = anchor.and_then(|name| self.layers.iter().position(|l| l.name == name));
+        self.selected_multi.clear();
+        if names.is_empty() {
+            return;
+        }
+        let rows: rustc_hash::FxHashMap<_, _> = self
+            .layers
             .iter()
-            .filter_map(|n| self.layers.iter().position(|l| l.name == *n))
+            .enumerate()
+            .map(|(i, layer)| (layer.name.as_str(), i))
             .collect();
+        self.selected_multi.extend(
+            names
+                .iter()
+                .filter_map(|name| rows.get(name.as_str()).copied()),
+        );
     }
 
     pub fn sync_linetypes(&mut self, items: Vec<LinetypeItem>) {
@@ -1313,10 +1366,11 @@ impl LayerPanel {
     /// these; raw `selected_multi` ranges would sweep in hidden rows (#50).
     pub fn visible_indices(&self) -> Vec<usize> {
         let filter = self.filter.to_lowercase();
+        let matches = self.chosen_node_predicate();
         self.layers
             .iter()
             .enumerate()
-            .filter(|(_, layer)| self.in_view(layer) != self.invert)
+            .filter(|(_, layer)| matches(layer))
             .filter(|(_, layer)| filter.is_empty() || layer.name.to_lowercase().contains(&filter))
             .map(|(i, _)| i)
             .collect()
@@ -1373,8 +1427,8 @@ impl LayerPanel {
         let columns = shown_columns();
         // Delete is off when every selected layer is one that can't go;
         // Set Current is off for the current layer and a frozen one (#2610).
-        let can_delete = self
-            .selected_names()
+        let selected = self.selected_names();
+        let can_delete = selected
             .iter()
             .any(|name| !layer_is_protected(name, &self.current_layer));
         let can_set_current = self
@@ -1395,25 +1449,6 @@ impl LayerPanel {
             )
         };
 
-        let has_selection = !self.selected_names().is_empty();
-        // Without room for the tree beside the table, its nodes are a list
-        // opening below (#2610).
-        let node_picker: Element<'_, Message> = if band == WidthBand::Wide {
-            iced::widget::Space::new().width(0).into()
-        } else {
-            let nodes: Vec<TreeNode> = self
-                .tree_nodes()
-                .into_iter()
-                .map(|(node, _)| node)
-                .collect();
-            crate::ui::dropdown_list::pick_list(Some(self.view.clone()), nodes, TreeNode::label)
-                .on_select(|v0| Message::Layer(LayerMsg::Show(v0)))
-                .text_size(ui_text::UI)
-                .padding(kit::BOX_PAD)
-                .width(Length::Fixed(NODE_PICKER_W))
-                .into()
-        };
-
         // ── Toolbar ───────────────────────────────────────────────────────
         let toolbar: Element<'_, Message> = if compact {
             self.compact_toolbar(can_delete, can_set_current)
@@ -1421,12 +1456,10 @@ impl LayerPanel {
             self.wide_toolbar(
                 can_delete,
                 can_set_current,
-                has_selection,
+                !selected.is_empty(),
                 new_vp_frozen,
-                node_picker,
             )
         };
-        let _ = has_selection;
 
         // The room the table has: beside the tree on a wide pallet.
         let table_w = if band == WidthBand::Wide {
@@ -1529,81 +1562,8 @@ impl LayerPanel {
             .padding(Padding::ZERO.left(km::CELL_PAD_X).right(km::CELL_PAD_X))
             .width(Length::Fill);
 
-        // ── Layer rows ────────────────────────────────────────────────────
-        let mut rows_col = column![].spacing(0);
-        for i in self.visible_indices() {
-            let layer = &self.layers[i];
-            // Highlight every selected row; show the editable combos only on the
-            // anchor (a single shared combo state can't drive several rows).
-            let is_anchor = self.selected == Some(i);
-            let is_sel = is_anchor || self.selected_multi.contains(&i);
-            let is_current = layer.name == self.current_layer;
-            let is_editing = self.editing.as_deref() == Some(layer.name.as_str());
-            let color_open = self.color_picker_row.as_deref() == Some(layer.name.as_str());
-            let desc_buf = self
-                .description_edit
-                .as_ref()
-                .filter(|(name, _)| *name == layer.name)
-                .map(|(_, typed)| typed.as_str());
-            let trans_buf = self
-                .transparency_edit
-                .as_ref()
-                .filter(|(name, _)| *name == layer.name)
-                .map(|(_, typed)| typed.as_str());
-
-            let (ltc, lwc) = if is_anchor {
-                (Some(&self.linetype_combo), Some(&self.lw_combo))
-            } else {
-                (None, None)
-            };
-
-            let row = layer_row(
-                layer,
-                is_sel,
-                is_current,
-                is_editing,
-                &self.edit_buf,
-                color_open,
-                trans_buf,
-                desc_buf,
-                ltc,
-                lwc,
-                &self.vp_cols,
-                active_vp,
-                &self.linetype_items,
-                name_col_w,
-                col_w,
-                &columns,
-                self.eye_on(&layer.name),
-                plot_styles,
-                is_anchor,
-            );
-            let (name, groups, in_group) = (
-                layer.name.clone(),
-                self.groups
-                    .iter()
-                    .map(|(g, members)| {
-                        let ticked = members.iter().any(|m| m.eq_ignore_ascii_case(&layer.name));
-                        (g.clone(), ticked)
-                    })
-                    .collect::<Vec<_>>(),
-                self.shown_group().is_some(),
-            );
-            rows_col = rows_col.push(iced_aw::ContextMenu::new(row, move || {
-                row_menu(&name, &groups, in_group)
-            }));
-        }
-
-        let table = scrollable(rows_col)
-            .id(iced::advanced::widget::Id::new(LAYER_TABLE_SCROLL_ID))
-            .on_scroll(|viewport| {
-                Message::Layer(LayerMsg::TableScrolled(
-                    crate::ui::list_keys::ListView::from_viewport(viewport),
-                ))
-            })
-            .width(Length::Fill)
-            .height(Length::Fill);
-
+        let visible = self.visible_indices();
+        let shown = visible.len();
         // The header and table are as wide as the wider of their columns and
         // the pallet, so the header's grey band and borders always run to the
         // pallet's edge, and columns past the edge scroll the table sideways
@@ -1620,6 +1580,29 @@ impl LayerPanel {
             .count();
         let content_w = table_content_width(name_col_w, col_w, &columns, shown_vps)
             .max((table_w - km::GRID_INSET_L - km::GRID_INSET_R).max(0.0));
+
+        // The actual table height is only known at layout time. Reuse the
+        // scroll position tracked for arrow navigation in a dock or a window.
+        let widths = col_w.clone();
+        let table = iced::widget::responsive(move |size| {
+            let offset = self.table_view.map_or(0.0, |view| view.offset);
+            let content = virtual_rows(shown, offset, size.height, |position| {
+                let i = visible[position];
+                (
+                    self.layers[i].name.as_str(),
+                    self.table_row(i, name_col_w, &widths, &columns, active_vp, plot_styles),
+                )
+            });
+            scrollable(content)
+                .id(iced::advanced::widget::Id::new(LAYER_TABLE_SCROLL_ID))
+                .on_scroll(|viewport| {
+                    Message::Layer(LayerMsg::TableScrolled(
+                        crate::ui::list_keys::ListView::from_viewport(viewport),
+                    ))
+                })
+                .width(Fill)
+                .height(Fill)
+        });
         let grid = column![col_header, table]
             .width(Length::Fixed(content_w))
             .height(Length::Fill);
@@ -1637,33 +1620,91 @@ impl LayerPanel {
             .width(Length::Fill)
             .height(Length::Fill);
         if band == WidthBand::Wide {
-            // A wide pallet has the tree beside the table.
             column![
                 toolbar,
-                // No frame round the tree: one line parts it from the table.
                 row![
                     self.tree(),
-                    container(
-                        iced::widget::Space::new()
-                            .width(km::line())
-                            .height(Length::Fill)
-                    )
-                    .style(|theme: &Theme| container::Style {
-                        background: Some(Background::Color(chrome::border(theme))),
-                        ..Default::default()
-                    }),
+                    container(iced::widget::Space::new().width(km::line()).height(Fill))
+                        .style(|theme: &Theme| container::Style {
+                            background: Some(Background::Color(chrome::border(theme))),
+                            ..Default::default()
+                        }),
                     grid
-                ]
-                .height(Length::Fill),
-                self.tree_footer(),
-            ]
-            .height(Length::Fill)
-            .into()
+                ].height(Fill),
+                self.tree_footer(shown, selected.len()),
+            ].height(Fill).into()
         } else {
-            column![toolbar, grid, self.compact_footer()]
-                .height(Length::Fill)
-                .into()
+            column![toolbar, grid, self.compact_footer(shown)].height(Fill).into()
         }
+    }
+
+    fn table_row<'a>(
+        &'a self,
+        i: usize,
+        name_col_w: f32,
+        col_w: &HashMap<LayerSortCol, f32>,
+        columns: &[LayerSortCol],
+        active_vp: Option<Handle>,
+        plot_styles: Option<&'a [(String, Handle)]>,
+    ) -> Element<'a, Message> {
+        let layer = &self.layers[i];
+        // Highlight every selected row; show the editable combos only on the
+        // anchor (a single shared combo state can't drive several rows).
+        let is_anchor = self.selected == Some(i);
+        let is_sel = is_anchor || self.selected_multi.contains(&i);
+        let is_current = layer.name == self.current_layer;
+        let is_editing = self.editing.as_deref() == Some(layer.name.as_str());
+        let color_open = self.color_picker_row.as_deref() == Some(layer.name.as_str());
+        let desc_buf = self
+            .description_edit
+            .as_ref()
+            .filter(|(name, _)| *name == layer.name)
+            .map(|(_, typed)| typed.as_str());
+        let trans_buf = self
+            .transparency_edit
+            .as_ref()
+            .filter(|(name, _)| *name == layer.name)
+            .map(|(_, typed)| typed.as_str());
+
+        let (ltc, lwc) = if is_anchor {
+            (Some(&self.linetype_combo), Some(&self.lw_combo))
+        } else {
+            (None, None)
+        };
+
+        let row = layer_row(
+            layer,
+            is_sel,
+            is_current,
+            is_editing,
+            &self.edit_buf,
+            color_open,
+            trans_buf,
+            desc_buf,
+            ltc,
+            lwc,
+            &self.vp_cols,
+            active_vp,
+            &self.linetype_items,
+            name_col_w,
+            col_w,
+            columns,
+            self.eye_on(&layer.name),
+            plot_styles,
+            is_anchor,
+        );
+        let (name, groups, in_group) = (
+            layer.name.clone(),
+            self.groups
+                .iter()
+                .map(|(g, members)| {
+                    let ticked = members.iter().any(|m| m.eq_ignore_ascii_case(&layer.name));
+                    (g.clone(), ticked)
+                })
+                .collect::<Vec<_>>(),
+            self.shown_group().is_some(),
+        );
+        iced_aw::ContextMenu::new(row, move || row_menu(&name, &groups, in_group)).into()
     }
 
     /// A wide pallet's toolbar: labelled buttons as in the mockup.
@@ -1673,7 +1714,6 @@ impl LayerPanel {
         can_set_current: bool,
         has_selection: bool,
         new_vp_frozen: Element<'a, Message>,
-        node_picker: Element<'a, Message>,
     ) -> Element<'a, Message> {
         let compact = false;
         container(
@@ -1738,7 +1778,6 @@ impl LayerPanel {
                     )))),
                     compact,
                 ),
-                node_picker,
                 iced::widget::Space::new().width(Length::Fill),
                 // Search box: filters rows by name as the user types (#343).
                 kit::search_field(
@@ -1835,10 +1874,14 @@ impl LayerPanel {
         .spacing(km::TOOL_GAP)
         .align_y(iced::Center);
         // The tree's nodes as a list opening below, each with its count.
-        let nodes: Vec<TreeNode> = self.tree_nodes().into_iter().map(|(n, _)| n).collect();
+        let xrefs = self.xref_counts();
+        let nodes: Vec<TreeNode> = self.tree_nodes_with(&xrefs)
+            .into_iter()
+            .map(|(node, _)| node)
+            .collect();
         let counts: Vec<(TreeNode, usize)> = nodes
             .iter()
-            .map(|n| (n.clone(), self.node_count(n)))
+            .map(|n| (n.clone(), self.tree_count(n, &xrefs)))
             .collect();
         let picker = crate::ui::dropdown_list::pick_list(
             Some(self.view.clone()),
@@ -1868,7 +1911,7 @@ impl LayerPanel {
 
     /// A compact pallet's footer, one line: the current layer and how many
     /// layers the node shows.
-    fn compact_footer(&self) -> Element<'_, Message> {
+    fn compact_footer(&self, shown: usize) -> Element<'_, Message> {
         kit::footer(
             row![
                 text(format!("{}:", t!("Current layer")))
@@ -1883,7 +1926,7 @@ impl LayerPanel {
                     "· {}",
                     crate::tf!(
                         "{} of {} layers shown",
-                        self.visible_indices().len(),
+                        shown,
                         self.layers.len()
                     )
                 ))
@@ -2827,8 +2870,6 @@ const COL_OBJECTS: f32 = 60.0;
 const COL_STATUS: f32 = 36.0;
 /// The eye button right after the layer name.
 const COL_EYE: f32 = 30.0;
-/// Width of the tree's node list on a medium pallet's toolbar.
-const NODE_PICKER_W: f32 = 130.0;
 /// What goes on when the files are read.
 #[derive(Clone, Debug)]
 pub enum LayerFileJob {
@@ -2981,6 +3022,70 @@ mod more_menu_tests {
 mod table_scroll_tests {
     use super::*;
     use iced_test::Simulator;
+
+    #[test]
+    fn tree_counts_and_selection_survive_a_sort_with_nested_references() {
+        let mut panel = LayerPanel::default();
+        panel.layers = ["Z", "Plan|WALLS", "PLAN|Nested|Door", "A", "Site|Axes"]
+            .map(|name| Layer::new(name, AcadColor::Index(7)))
+            .into();
+        panel.selected = Some(2);
+        panel.selected_multi = vec![1, 2];
+        panel.refresh_sort();
+        assert_eq!(panel.layers[panel.selected.unwrap()].name, "PLAN|Nested|Door");
+        let owners = panel.xref_counts();
+        assert_eq!(owners.len(), 2);
+        assert_eq!(panel.tree_count(&TreeNode::Local, &owners), 2);
+        for (name, count) in &owners {
+            let node = TreeNode::Xref(name.clone());
+            assert_eq!(panel.node_layers(&node).len(), *count);
+            assert_eq!(panel.tree_count(&node, &owners), *count);
+        }
+        panel.view = TreeNode::Xref("plan".into());
+        assert_eq!(panel.visible_indices().len(), 2);
+        assert_eq!(panel.selected_names(), ["PLAN|Nested|Door", "Plan|WALLS"]);
+        panel.invert = true;
+        assert_eq!(panel.visible_indices().len(), 3);
+    }
+
+    #[test]
+    fn only_rows_near_the_viewport_are_built_after_scrolling_and_filtering() {
+        let mut panel = LayerPanel::default();
+        panel.layers = (0..21_000)
+            .map(|n| Layer::new(&format!("row-{n:05}"), AcadColor::Index(7)))
+            .collect();
+        panel.table_view = Some(crate::ui::list_keys::ListView {
+            offset: ROW_H * 17_000.0,
+            height: 300.0,
+            content: ROW_H * panel.layers.len() as f32,
+        });
+        let widths = HashMap::new();
+        let ui = |panel: &LayerPanel| {
+            let mut view = Simulator::with_size(
+                iced::Settings::default(),
+                iced::Size::new(700.0, 400.0),
+                panel.view_content(140.0, &widths, 700.0, None, None),
+            );
+            assert!(view.find("row-17000").is_ok());
+            assert!(view.find("row-00000").is_err());
+            assert!(view.find("row-19000").is_err());
+        };
+        ui(&panel);
+        panel.filter = "row-00003".into();
+        let mut filtered = Simulator::with_size(
+            iced::Settings::default(),
+            iced::Size::new(700.0, 400.0),
+            panel.view_content(140.0, &widths, 700.0, None, None),
+        );
+        assert!(
+            filtered
+                .find("row-00003")
+                .unwrap()
+                .visible_bounds()
+                .is_some()
+        );
+        assert!(filtered.find("row-17000").is_err());
+    }
 
     fn ui_at(width: f32, widths: &HashMap<LayerSortCol, f32>) -> Simulator<'static, Message> {
         let panel = Box::leak(Box::new(LayerPanel {

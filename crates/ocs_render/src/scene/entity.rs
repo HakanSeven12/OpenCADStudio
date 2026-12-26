@@ -718,39 +718,18 @@ impl Scene {
             .session.document
             .block_records
             .get(old)
-            .map(|br| br.is_anonymous() || br.flags.is_xref || br.name.contains('|'))
+            .map(|br| {
+                br.is_anonymous() || br.flags.is_xref || br.flags.is_xref_overlay || br.name.contains('|')
+            })
             .unwrap_or(true)
         {
             return false;
         }
-        let Some(mut br) = self.session.document.block_records.remove(old) else {
+        let Ok(record) =
+            super::block_authoring::rename_definition(&mut self.session.document, old, new)
+        else {
             return false;
         };
-        let block_marker = br.block_entity_handle;
-        let record = br.handle;
-        br.name = new.to_string();
-        if self.session.document.block_records.add(br).is_err() {
-            return false;
-        }
-        // Every reader resolves the definition's authored name through this
-        // XData first, so its name slot must not keep spelling the old name.
-        if let Some(mut authored) = self
-            .session.document
-            .object_xdata(record)
-            .and_then(|xdata| xdata.get_record(super::block_authoring::TRUE_NAME))
-            .cloned()
-        {
-            if let Some(name) = authored.values.iter_mut().find(|value| {
-                matches!(value, document::xdata::XDataValue::String(text) if !text.trim().is_empty())
-            }) {
-                *name = document::xdata::XDataValue::String(new.to_string());
-            }
-            self.session.document.set_object_xdata_record(record, authored);
-        }
-        // Keep the Block marker entity's name in sync (used on DXF/DWG save).
-        if let Some(EntityType::Block(b)) = self.session.document.get_entity_mut(block_marker) {
-            b.name = new.to_string();
-        }
         // Repoint every INSERT reference so all instances keep resolving.
         let mut repointed = Vec::new();
         for e in self.session.document.entities_mut() {
@@ -4039,7 +4018,7 @@ impl Scene {
         // wires use kicks in (pure black on dark bg → white, pure white
         // on light bg → black). Without this, ACIS meshes ignore
         // `adapt_to_bg` and stay invisible against matching bg colours.
-        let entries: Vec<(Handle, EntityType, [f32; 4], bool)> = self
+        let entries: Vec<(Handle, &EntityType, [f32; 4], bool)> = self
             .session.document
             .entities()
             .filter_map(|e| match e {
@@ -4065,7 +4044,7 @@ impl Scene {
                     }
                     let color = self.render_style(e).0;
                     let top_level = layout_blocks.contains(&e.common().owner_handle);
-                    Some((handle, e.clone(), color, top_level))
+                    Some((handle, e, color, top_level))
                 }
                 _ => None,
             })
@@ -4085,7 +4064,7 @@ impl Scene {
             .into_par_iter()
             .filter_map(|(handle, entity, color, top_level)| {
                 crate::scene::convert::solid3d_tess::tessellate_volume(
-                    &entity,
+                    entity,
                     color,
                     facet_res,
                     chordal_deflection,
@@ -4095,7 +4074,7 @@ impl Scene {
                 .map(|mut mesh| {
                     let material = crate::scene::model::material_model::resolve_material_with_base(
                         &self.session.document,
-                        &entity,
+                        entity,
                         color,
                         None,
                         self.models.material_base_dir.as_deref(),
@@ -4108,7 +4087,7 @@ impl Scene {
                     crate::scene::model::visual_style_model::apply_mesh_visual_style(
                         &mut mesh,
                         &self.session.document,
-                        &entity,
+                        entity,
                     );
                     let mesh = if top_level {
                         offset_mesh_lod_set(mesh)
@@ -4450,6 +4429,7 @@ impl Scene {
         self.session.document.record_all_entities_for_transaction();
         self.session.document = Document::new();
         self.replace_selection(HashSet::default());
+        self.reset_transient_visibility();
         self.previews.preview_wires = vec![];
         self.previews.preview_text = vec![];
         self.session.current_layout = "Model".to_string();

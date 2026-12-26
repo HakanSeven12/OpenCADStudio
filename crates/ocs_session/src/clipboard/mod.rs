@@ -110,6 +110,10 @@ pub struct BlockDef {
     /// The record's object graph: a dynamic block's parameters and states.
     #[serde(skip)]
     pub graph: Option<document::BlockGraph>,
+    /// The fields the members and their attributes show, each as the
+    /// extension dictionary that holds only them.
+    #[serde(default)]
+    pub member_fields: Vec<ClipExtObjects>,
 }
 
 impl PartialEq for BlockDef {
@@ -119,6 +123,7 @@ impl PartialEq for BlockDef {
             && self.entities == other.entities
             && self.source == other.source
             && self.graph.is_some() == other.graph.is_some()
+            && self.member_fields == other.member_fields
     }
 }
 
@@ -586,6 +591,58 @@ impl ClipboardDeps {
         ext_objects
     }
 
+    /// The fields that `entities`, the members of a block, and the attributes
+    /// of the references among them show. The rest of their extension
+    /// dictionaries stays behind.
+    fn capture_member_fields(
+        doc: &document::Document,
+        entities: &[document::EntityType],
+    ) -> Vec<ClipExtObjects> {
+        use document::objects::ObjectType;
+        let capture = |entity_index: usize,
+                       attribute_index: Option<usize>,
+                       common: &document::entities::EntityCommon| {
+            let root = common.xdictionary_handle?;
+            let Some(ObjectType::Dictionary(dictionary)) = doc.objects.get(&root) else {
+                return None;
+            };
+            let field_dictionary = dictionary.get("ACAD_FIELD")?;
+            let mut objects = Self::collect_ext_subtree(doc, field_dictionary);
+            if !objects
+                .iter()
+                .any(|(_, object)| matches!(object, ObjectType::Field(_)))
+            {
+                return None;
+            }
+            let mut only_fields = dictionary.clone();
+            only_fields
+                .entries
+                .retain(|(_, handle)| *handle == field_dictionary);
+            only_fields.xdictionary_handle = None;
+            only_fields.reactors.clear();
+            objects.push((root, ObjectType::Dictionary(only_fields)));
+            Some(ClipExtObjects {
+                entity_index,
+                attribute_index,
+                src_entity_handle: common.handle,
+                root,
+                objects,
+                annotation_scales: Vec::new(),
+                property_sets: Vec::new(),
+            })
+        };
+        let mut captures = Vec::new();
+        for (index, entity) in entities.iter().enumerate() {
+            captures.extend(capture(index, None, entity.common()));
+            if let document::EntityType::Insert(insert) = entity {
+                for (attribute_index, attribute) in insert.attributes.iter().enumerate() {
+                    captures.extend(capture(index, Some(attribute_index), &attribute.common));
+                }
+            }
+        }
+        captures
+    }
+
     /// Breadth-first collect of every object reachable from extension-dictionary
     /// `root` (dictionary entries, nested xdictionaries, dictionary defaults,
     /// objects an XRecord hard-owns),
@@ -819,6 +876,7 @@ impl ClipboardDeps {
         Some(BlockDef {
             name: name.to_string(),
             base_point,
+            member_fields: Self::capture_member_fields(doc, &owned),
             entities: owned,
             source: br.handle,
             graph: crate::block_authoring::export_graph(doc, br.handle),

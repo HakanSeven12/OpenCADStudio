@@ -2362,7 +2362,8 @@ impl RenderConvertible for Table {
                 for ts in &layout.strokes {
                     let ox = ts.origin[0] as f32;
                     let oy = ts.origin[1] as f32;
-                    for stroke in &ts.strokes {
+                    let (strokes, fills) = ts.outlines();
+                    for stroke in strokes.iter() {
                         if stroke.len() < 2 {
                             continue;
                         }
@@ -2373,7 +2374,7 @@ impl RenderConvertible for Table {
                             pts.push([x + ox, y + oy, origin.z]);
                         }
                     }
-                    for &[x, y] in &ts.fill_tris {
+                    for &[x, y] in fills.iter() {
                         tris_pts.push([x + ox, y + oy, origin.z]);
                     }
                 }
@@ -3187,7 +3188,7 @@ pub fn tessellate_table(
                     };
                     {
                         for stroke in &layout.strokes {
-                            let Some(run) = &stroke.run else {
+                            let Some(run) = stroke.run() else {
                                 continue;
                             };
                             // An inline `\C` / `\c` colour wins over the cell's.
@@ -3196,11 +3197,12 @@ pub fn tessellate_table(
                                 _ => tcol,
                             };
                             if crate::text::web_font::requires_shaping(&run.text) {
-                                if !stroke.fill_tris.is_empty() {
+                                let (strokes, fill_tris) = stroke.outlines();
+                                if !fill_tris.is_empty() {
                                     let entry = fills
                                         .entry(key4(tcol))
                                         .or_insert_with(|| (tcol, Vec::new()));
-                                    for &[x, y] in &stroke.fill_tris {
+                                    for &[x, y] in fill_tris.iter() {
                                         entry.1.push([
                                             stroke.origin[0] as f32 + x,
                                             stroke.origin[1] as f32 + y,
@@ -3208,11 +3210,11 @@ pub fn tessellate_table(
                                         ]);
                                     }
                                 }
-                                if !stroke.strokes.is_empty() {
+                                if !strokes.is_empty() {
                                     let entry = borders
                                         .entry((key4(tcol), (line_weight_px * 100.0) as u32, 0))
                                         .or_insert_with(|| (tcol, line_weight_px, Vec::new()));
-                                    for s in &stroke.strokes {
+                                    for s in strokes.iter() {
                                         if s.len() < 2 {
                                             continue;
                                         }
@@ -8732,7 +8734,8 @@ fn cell_text_extents(
             .max((lines - 1.0) * layout.line_height as f64);
             let (mut low, mut high) = ([f64::MAX; 2], [f64::MIN; 2]);
             for run in &layout.strokes {
-                for point in run.strokes.iter().flatten().chain(&run.fill_tris) {
+                let (strokes, fill_tris) = run.outlines();
+                for point in strokes.iter().flatten().chain(fill_tris.iter()) {
                     for axis in 0..2 {
                         let at = run.origin[axis] + f64::from(point[axis]);
                         low[axis] = low[axis].min(at);

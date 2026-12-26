@@ -441,8 +441,10 @@ pub enum NavCursor {
     Zoom,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct CrosshairOptions {
+    /// Canvas-local mask while editing through a floating layout viewport.
+    pub viewport: Option<crate::scene::ViewportScreenRegion>,
     pub size_percent: i32,
     pub pick_box: i32,
     pub cursor_type: CursorType,
@@ -2427,6 +2429,9 @@ impl canvas::Program<Message> for SelectionCanvas {
             }
         }
         if let Some(pos) = cursor.position_in(bounds) {
+            if self.crosshair.viewport.as_ref().is_some_and(|clip| !clip.contains(pos)) {
+                return mouse::Interaction::Idle;
+            }
             if glyph_hit_test_entries(&self.constraint_glyphs, pos).is_some() {
                 return mouse::Interaction::Pointer;
             }
@@ -2858,6 +2863,9 @@ impl canvas::Program<Message> for SelectionCanvas {
                 }),
         );
 
+        // Keep the viewport mask on its own geometry. The software renderer
+        // drops a nested clip when it pastes primitives into a larger frame.
+        let mut viewport_cursor = None;
         // ── Snap marker ───────────────────────────────────────────────────
         layers.push(transient_layer(renderer, bounds, |frame| {
             if let Some((sp, snap_type)) = self.snap {
@@ -3245,25 +3253,24 @@ impl canvas::Program<Message> for SelectionCanvas {
             // Off the viewport (or under an overlay that took the pointer) the
             // cursor is the OS arrow; no crosshair or brush lingers at the last spot.
             let pointer_away = self.selection.borrow().input.pointer_away;
-            // ── MATCHPROP paintbrush cursor ───────────────────────────────
-            // While MATCHPROP is armed the user is transferring properties from a
-            // source object onto others, so the crosshair gives way to a paintbrush
-            // whose tip rides the pick point, as the reference does. Drawn *instead of*
-            // the crosshair below, never on top of it.
-            if !over_viewcube
-                && !over_divider
-                && !pointer_away
-                && self.nav == NavCursor::None
-                && !self.suppressed
-                && self.show_match_brush
-            {
-                if let Some(cp) = self
+            let region = self.crosshair.viewport.as_ref();
+            let pointer = cursor
+                .position_in(bounds)
+                .or_else(|| self.selection.borrow().input.last_move_pos);
+            let fits = |center, radius| region.is_none_or(|clip| clip.fits_outline(center, radius));
+            let draw_cursor = |frame: &mut canvas::Frame, bounds: iced::Rectangle| {
+                let hovered_grip = self
                     .grips
                     .iter()
                     .find(|grip| grip.is_hovered)
                     .map(|grip| grip.pos)
-                    .or(self.selection.borrow().input.last_move_pos)
-                {
+                    .filter(|&p| region.is_none_or(|clip| clip.contains(p)));
+
+                // MATCHPROP draws a brush instead of the crosshair.
+                if self.show_match_brush {
+                    let Some(cp) = hovered_grip.or(pointer) else {
+                        return;
+                    };
                     // Inherit the crosshair's own colour (including a custom
                     // crosshair colour) so only the shape changes, never the ink.
                     let [cr, cg, cb, ca] = crosshair_rgba(self.crosshair.color, self.crosshair_bg);
@@ -3287,13 +3294,15 @@ impl canvas::Program<Message> for SelectionCanvas {
                         b: cb,
                         a: ca,
                     };
-                    match self.crosshair.match_glyph() {
-                        MatchCursorGlyph::SourcePick => {
-                            draw_match_dropper(frame, brush_tip, ink)
+                    if fits(brush_tip, 37.0) {
+                        match self.crosshair.match_glyph() {
+                            MatchCursorGlyph::SourcePick => draw_match_dropper(frame, brush_tip, ink),
+                            _ => draw_match_brush(frame, brush_tip),
                         }
-                        _ => draw_match_brush(frame, brush_tip),
                     }
-                    if self.crosshair.matchprop_pickbox {
+                    if self.crosshair.matchprop_pickbox
+                        && fits(cp, pickbox_half * std::f32::consts::SQRT_2 + 1.0)
+                    {
                         let half = pickbox_half;
                         let square = canvas::Path::rectangle(
                             Point::new(cp.x - half, cp.y - half),
@@ -3319,37 +3328,20 @@ impl canvas::Program<Message> for SelectionCanvas {
                             },
                         );
                     }
-                }
-            }
-
-            // An armed navigation tool replaces the crosshair with its own cursor.
-            if !over_viewcube
-                && !over_divider
-                && !pointer_away
-                && self.nav == NavCursor::None
-                && !self.suppressed
-                && !self.show_match_brush
-                && self.crosshair.cursor_type == CursorType::Crosshair
-            {
-                // Over a grip the crosshair locks onto it, so the click lands on
-                // the grip exactly.
-                let hovered_grip = self
-                    .grips
-                    .iter()
-                    .find(|grip| grip.is_hovered)
-                    .map(|grip| grip.pos);
-                // Snap and grip anchors still need the resolved CAD point.
-                // The free crosshair can follow the window's latest cursor
-                // even when a geometry update is waiting for its coalesced move.
-                let pointer = cursor.position_in(bounds)
-                    .or_else(|| self.selection.borrow().input.last_move_pos);
-                if let Some(cp) = crosshair_centre(
-                    hovered_grip,
-                    self.snap,
-                    self.crosshair.magnet,
-                    self.crosshair.aperture,
-                    pointer,
-                ) {
+                } else if self.crosshair.cursor_type == CursorType::Crosshair {
+                    // A stale grip or magnetic snap across the edge must not draw
+                    // the cursor outside the viewport or hide it from the user.
+                    let Some(cp) = crosshair_centre(
+                        hovered_grip,
+                        self.snap,
+                        self.crosshair.magnet,
+                        self.crosshair.aperture,
+                        pointer,
+                    )
+                    .filter(|&p| region.is_none_or(|clip| clip.contains(p)))
+                    .or(pointer) else {
+                        return;
+                    };
                     let [r, g, b, a] = crosshair_rgba(self.crosshair.color, self.crosshair_bg);
                     let color = Color { r, g, b, a };
                     // Pending client pick: drop the arms, keep a blue pickbox —
@@ -3400,20 +3392,40 @@ impl canvas::Program<Message> for SelectionCanvas {
                     // On whole pixels: a 1-pixel arm or box edge between two
                     // pixel rows is drawn two pixels wide and fainter.
                     let crisp = |p: Point| crisp_point(p, stroke.width);
-                    for [outward, inward] in &marks.arms {
-                        let arms = canvas::Path::new(|path| {
-                            path.move_to(crisp(outward.0));
-                            path.line_to(crisp(outward.1));
-                            path.move_to(crisp(inward.0));
-                            path.line_to(crisp(inward.1));
-                        });
-                        frame.stroke(&arms, stroke);
-                    }
-                    if let Some(dot) = marks.dot {
+                    let outline = region.filter(|clip| clip.has_outline());
+                    let strokes = canvas::Path::new(|path| {
+                        let mut segment = |a, b| {
+                            let mut emit = |a, b| {
+                                path.move_to(a);
+                                path.line_to(b);
+                            };
+                            if let Some(clip) = outline {
+                                clip.stroke_segments(crisp(a), crisp(b), emit);
+                            } else {
+                                emit(crisp(a), crisp(b));
+                            }
+                        };
+                        for &(a, b) in marks.arms.iter().flatten() {
+                            segment(a, b);
+                        }
+                        if let Some(r) = marks.pickbox.filter(|_| outline.is_some()) {
+                            let corners = [
+                                r.position(),
+                                Point::new(r.x + r.width, r.y),
+                                Point::new(r.x + r.width, r.y + r.height),
+                                Point::new(r.x, r.y + r.height),
+                            ];
+                            for i in 0..4 {
+                                segment(corners[i], corners[(i + 1) % 4]);
+                            }
+                        }
+                    });
+                    frame.stroke(&strokes, stroke);
+                    if let Some(dot) = marks.dot.filter(|&p| fits(p, 1.75)) {
                         frame.fill(&canvas::Path::circle(dot, 1.75), color);
                     }
-                    if let Some(box_rect) = marks.pickbox {
-                        let near = crisp(Point::new(box_rect.x, box_rect.y));
+                    if let Some(box_rect) = marks.pickbox.filter(|_| outline.is_none()) {
+                        let near = crisp(box_rect.position());
                         let far = crisp(Point::new(
                             box_rect.x + box_rect.width,
                             box_rect.y + box_rect.height,
@@ -3428,7 +3440,7 @@ impl canvas::Program<Message> for SelectionCanvas {
                     // Locked-layer badge: a small padlock beside the crosshair when
                     // the hovered object sits on a locked layer (issue: locked
                     // objects are visible, snappable and selectable but not editable).
-                    if self.hover_locked {
+                    if self.hover_locked && fits(Point::new(cp.x + sq + 13.0, cp.y - sq - 5.0), 11.0) {
                         let warning = theme.palette().warning.base;
                         let amber = warning.color.scale_alpha(0.98);
                         let dark = warning.text;
@@ -3464,6 +3476,9 @@ impl canvas::Program<Message> for SelectionCanvas {
                             cp.x + sq + if self.hover_locked { 30.0 } else { 12.0 },
                             cp.y - sq - 7.0,
                         );
+                        if !fits(center, 9.0) {
+                            return;
+                        }
                         let blue = Color::from_rgb8(35, 145, 230);
                         let badge = canvas::Path::circle(center, 8.5);
                         frame.fill(&badge, blue);
@@ -3485,7 +3500,25 @@ impl canvas::Program<Message> for SelectionCanvas {
                         }
                     }
                 }
-            } // end !over_viewcube
+            };
+            if !over_viewcube
+                && !over_divider
+                && !pointer_away
+                && self.nav == NavCursor::None
+                && !self.suppressed
+            {
+                match region {
+                    Some(clip) if pointer.is_some_and(|p| clip.contains(p)) => {
+                        if let Some(visible) = clip.rect.intersection(&frame_bounds) {
+                            let mut clipped = canvas::Frame::with_bounds(renderer, visible);
+                            draw_cursor(&mut clipped, visible);
+                            viewport_cursor = Some(clipped.into_geometry());
+                        }
+                    }
+                    None => draw_cursor(frame, bounds),
+                    _ => {}
+                }
+            }
 
             // ── UCS icon (one per Model pane) ─────────────────────────────────
             for ucs in &self.ucs_icons {
@@ -3591,6 +3624,8 @@ impl canvas::Program<Message> for SelectionCanvas {
                 frame.stroke(&b2, stroke);
             }
         }));
+
+        layers.extend(viewport_cursor);
 
         let authoring_active = self.authoring_visibility.is_some()
             || !self.authoring_points.is_empty()
@@ -6569,6 +6604,156 @@ impl canvas::Program<Message> for DynInputCanvas {
         }
         vec![frame.into_geometry()]
     }
+}
+
+#[cfg(test)]
+#[test]
+fn full_crosshair_stops_at_the_active_paper_viewport_and_yields_to_the_arrow() {
+    use canvas::Program;
+    use iced::advanced::graphics::geometry::Renderer as _;
+    use iced::advanced::renderer::Headless;
+
+    let _guard = crate::ui::headless_ui_lock();
+    let mut scene = crate::scene::Scene::new();
+    scene.session.document.add_layout("Sheet").unwrap();
+    scene.set_current_layout("Sheet".into());
+    let mut viewport = document::entities::Viewport::new();
+    viewport.id = 2;
+    viewport.width = 80.0;
+    viewport.height = 60.0;
+    viewport.center = document::types::Vector3::ZERO;
+    viewport.turn_on();
+    let handle = scene.add_entity(document::EntityType::Viewport(Box::new(viewport)));
+    scene.view_state.camera.borrow_mut().fit_to_bounds_f64(
+        glam::DVec3::new(-100., -80., 0.),
+        glam::DVec3::new(100., 80., 0.),
+        1.25,
+    );
+    let region = scene.viewport_screen_region(handle, (200., 160.)).unwrap();
+    let rect = region.rect;
+    let mut overlay = SelectionCanvas {
+        selection: Default::default(),
+        snap: Default::default(),
+        snap_ext_base: Default::default(),
+        snap_ext_base2: Default::default(),
+        snap_ext_dir: Default::default(),
+        grips: Default::default(),
+        control_polygons: Default::default(),
+        grip_rubber: Default::default(),
+        group_boxes: Default::default(),
+        grip_clip: Default::default(),
+        ucs_icons: Default::default(),
+        ost_points: Default::default(),
+        otrack_lines: Default::default(),
+        parallel_ref_marker: Default::default(),
+        centre_cue: Default::default(),
+        cleanup_markers: Default::default(),
+        show_viewcube: Default::default(),
+        dividers: Default::default(),
+        pane_move_rect: Default::default(),
+        pane_drop_rect: Default::default(),
+        pane_hover: Default::default(),
+        nav: Default::default(),
+        suppressed: Default::default(),
+        hover_locked: Default::default(),
+        crosshair_bg: [1.0; 4],
+        crosshair: CrosshairOptions {
+            viewport: Some(region),
+            size_percent: 100,
+            pick_box: 3,
+            cursor_type: CursorType::Crosshair,
+            color: Some([0, 0, 0]),
+            isometric: false,
+            iso_plane: IsoPlane::Top,
+            snap_angle_deg: 0.0,
+            ucs_angles: None,
+            point_mode: false,
+            pick_pending: false,
+            matchprop_source_pick: false,
+            matchprop_pickbox: false,
+            hide_arms: false,
+            short_arms: false,
+            snap_color: None,
+            snap_size: Default::default(),
+            magnet: true,
+            aperture: 25.0,
+        },
+        show_match_brush: Default::default(),
+        selection_visual: Default::default(),
+        constraint_glyphs: Default::default(),
+        constraint_glyph_selected: Default::default(),
+        constraint_glyph_tooltip: Default::default(),
+        constraint_cursor_badge: Default::default(),
+        authoring_visibility: Default::default(),
+        authoring_points: Default::default(),
+        authoring_dimensions: Default::default(),
+        authoring_visual: authoring::AuthoringVisualOptions {
+            action: Color::WHITE,
+            parameter: Color::WHITE,
+            grip: Color::WHITE,
+            grip_size: 8.0,
+            text_size: 12.0,
+            font: String::new(),
+            horizontal: true,
+        },
+        authoring_feedback: Default::default(),
+    };
+    let backend = std::env::var("ICED_TEST_BACKEND").ok();
+    let mut renderer = iced::futures::executor::block_on(iced::Renderer::new(
+        Default::default(),
+        backend.as_deref(),
+    ))
+    .expect("headless renderer");
+    let bounds = iced::Rectangle::with_size(Size::new(200., 160.));
+    let inside = Point::new(rect.center_x(), rect.center_y());
+    let outside = Point::new(rect.x - 12., inside.y);
+    let mut paint = |overlay: &SelectionCanvas, point, expected, radius: Option<f32>| {
+        let cursor = mouse::Cursor::Available(point);
+        let state = SelectionCanvasState::default();
+        assert_eq!(overlay.mouse_interaction(&state, bounds, cursor), expected);
+        iced::advanced::Renderer::reset(&mut renderer, bounds);
+        for layer in overlay.draw(&state, &renderer, &Theme::Dark, bounds, cursor) {
+            renderer.draw_geometry(layer);
+        }
+        let pixels = renderer.screenshot(Size::new(200, 160), 1.0, Color::WHITE);
+        let mut ink = (0, 0);
+        for (i, pixel) in pixels.chunks_exact(4).enumerate() {
+            if pixel[0] < 225 {
+                let p = Point::new((i % 200) as f32 + 0.5, (i / 200) as f32 + 0.5);
+                if rect.expand(1.0).contains(p) && radius.is_none_or(|r| p.distance(inside) <= r + 1.) {
+                    ink.0 += 1;
+                } else {
+                    ink.1 += 1;
+                }
+            }
+        }
+        ink
+    };
+    let (inner, outer) = paint(&overlay, inside, mouse::Interaction::Hidden, None);
+    assert!(inner > 40, "missing crosshair");
+    assert_eq!(outer, 0, "crosshair escaped the viewport");
+    assert_eq!(paint(&overlay, outside, mouse::Interaction::Idle, None), (0, 0));
+    // A circular VPCLIP cuts the arms before they reach the rectangular
+    // extent. A point between the two outlines gets the system cursor.
+    let mut circle = document::entities::Circle::new();
+    circle.center = document::types::Vector3::ZERO;
+    circle.radius = 24.;
+    let boundary = scene.add_entity(document::EntityType::Circle(circle));
+    let Some(document::EntityType::Viewport(vp)) = scene.session.document.get_entity_mut(handle) else {
+        unreachable!()
+    };
+    vp.clip_boundary_handle = boundary;
+    vp.status.non_rectangular_clipping = true;
+    overlay.crosshair.viewport = scene.viewport_screen_region(handle, (200., 160.));
+    let radius = Some(rect.width * 24. / 80.);
+    let (inner, outer) = paint(&overlay, inside, mouse::Interaction::Hidden, radius);
+    assert!(inner > 40);
+    assert_eq!(outer, 0, "crosshair escaped VPCLIP");
+    let corner = Point::new(rect.x + 3., rect.y + 3.);
+    assert_eq!(paint(&overlay, corner, mouse::Interaction::Idle, radius), (0, 0));
+
+    overlay.crosshair.viewport = None;
+    assert!(paint(&overlay, inside, mouse::Interaction::Hidden, None).1 > 40);
 }
 
 #[cfg(test)]

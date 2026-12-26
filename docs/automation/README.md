@@ -484,7 +484,15 @@ A plugin may draw from a thread of its own, some time after a drawing is opened 
 {"op":"plugin_wait","quiet_ms":250,"timeout_ms":5000}
 ```
 
-It serves the plugins until none has asked anything for `quiet_ms` (default 250, at most 5000), or until `timeout_ms` (default 5000, at most 10000) is over. The answer is `{"ok":true,"settled":true,"waited_ms":…}`; `settled` is `false` when a plugin was still asking at the end. A plugin that works longer than `quiet_ms` without asking anything counts as done, so give slow plugins a longer `quiet_ms`.
+It serves the plugins until none has asked anything for `quiet_ms` (default 250, at most 5000), or until `timeout_ms` (default 5000, at most 60000) is over. The answer is `{"ok":true,"settled":true,"waited_ms":…}`; `settled` is `false` when a plugin was still asking at the end. A plugin that works longer than `quiet_ms` without asking anything counts as done, so give slow plugins a longer `quiet_ms`.
+
+A plugin can also say itself when it is done (`drawing.drawn@1`, plugin API v104). Name the plugins to wait for exactly that, however busy the computer is:
+
+```json
+{"op":"plugin_wait","plugins":["opencad.example"],"timeout_ms":20000}
+```
+
+It ends when each of them has dealt with the last change of the drawing they were told of; `quiet_ms` does not count then. The answer also has `version`, that change, and `waiting`, the plugins that have not said it when the time is over (`settled` is `false`). A plugin made for an older API never says it.
 
 ### `embed_image` — attach a picture
 

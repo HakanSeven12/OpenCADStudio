@@ -1035,7 +1035,8 @@ pub enum HostNotification {
     /// The lists are deterministic (ascending handle order) and deduplicated.
     ///
     /// `records` carries the same (entity, app-name) XDATA/XRecord touch pairs
-    /// the v13 Regions notification would have carried.
+    /// the v13 Regions notification would have carried, and `(record, "NOD")`
+    /// for each XRecord that undo or redo added, changed or removed.
     ///
     /// `snapshot` correlates the boundary with the V4 snapshot store:
     /// `Some` when a snapshot was actually published for this boundary (the
@@ -1118,6 +1119,11 @@ pub enum HostNotification {
         targets: Vec<Handle>,
         value: PropertyValue,
     },
+    MapTilesWanted {
+        tab_id: u64,
+        source: String,
+        tiles: Vec<crate::live_map::MapTileId>,
+    },
     /// Fallback for notification variants added in future minor revisions.
     /// Carries the raw bincode payload so an older peer can ignore it without
     /// failing deserialization.
@@ -1162,7 +1168,8 @@ impl HostNotification {
             | Self::DocumentChangedDelta { tab_id, .. }
             | Self::EntityActivated { tab_id, .. }
             | Self::TabActivated { tab_id, .. }
-            | Self::SelectionPropertyEdited { tab_id, .. } => Some(*tab_id),
+            | Self::SelectionPropertyEdited { tab_id, .. }
+            | Self::MapTilesWanted { tab_id, .. } => Some(*tab_id),
             _ => None,
         }
     }
@@ -1304,6 +1311,10 @@ impl Serialize for HostNotification {
             HostNotification::TabActivated { tab_id } => {
                 bytes.push(18);
                 bincode::serialize_into(&mut bytes, tab_id).map_err(serde::ser::Error::custom)?;
+            }
+            HostNotification::MapTilesWanted { tab_id, source, tiles } => {
+                bytes.push(20);
+                bincode::serialize_into(&mut bytes, &(tab_id, source, tiles)).map_err(serde::ser::Error::custom)?;
             }
             HostNotification::EntityActivated { tab_id, handle, kind } => {
                 bytes.push(17);
@@ -1486,6 +1497,9 @@ impl<'de> Deserialize<'de> for HostNotification {
                         value,
                     }
                 })
+                .map_err(serde::de::Error::custom),
+            20 => bincode::deserialize(rest)
+                .map(|(tab_id, source, tiles)| HostNotification::MapTilesWanted { tab_id, source, tiles })
                 .map_err(serde::de::Error::custom),
             _ => Ok(HostNotification::Unknown(bytes)),
         }
@@ -1965,6 +1979,18 @@ pub enum InteractiveInputKind {
     /// plugin the plain number; text that does not read as one, such as a
     /// keyword, reaches the plugin as typed.
     Number(NumberKind),
+    /// A point step that also takes typed text (API v105). It is a
+    /// [`InteractiveInputKind::Point`] step in every other respect: object
+    /// snaps, tracking and the coordinate boxes work, and a typed coordinate
+    /// (absolute, relative or polar) arrives as the point. Text that is not a
+    /// point, such as a keyword, reaches the plugin through
+    /// [`InteractiveCommand::on_text_input`].
+    ///
+    /// `number` says what a bare number is. `None`: a distance along the
+    /// cursor direction, as at any point prompt. `Some(kind)`: the step's own
+    /// answer (a distance or an angle), handed on as a
+    /// [`InteractiveInputKind::Number`] step's is.
+    PointOrText { number: Option<NumberKind> },
 }
 
 /// What an [`InteractiveInputKind::Number`] step reads.
@@ -3886,6 +3912,28 @@ pub trait HostApi {
         sections: Vec<EditablePropertySection>,
     ) -> bool {
         self.set_editable_selection_properties(tab_id, revision, sections)
+    }
+
+    fn set_map_sources(&mut self, _tab_id: u64, _sources: Vec<crate::live_map::MapSource>) -> bool {
+        false
+    }
+
+    fn set_map_sources_for_plugin(
+        &mut self,
+        _plugin_id: &str,
+        tab_id: u64,
+        sources: Vec<crate::live_map::MapSource>,
+    ) -> bool {
+        self.set_map_sources(tab_id, sources)
+    }
+
+    fn add_map_tiles(
+        &mut self,
+        _source: &str,
+        _tiles: Vec<crate::live_map::MapTile>,
+        _trouble: Option<String>,
+    ) -> bool {
+        false
     }
 }
 

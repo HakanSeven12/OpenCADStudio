@@ -58,7 +58,7 @@ fn arch(entity: &EntityType) -> Option<&ToolsetEntity> {
 }
 
 fn follows(data: &ToolsetEntity) -> bool {
-    matches!(data.dxf_name.as_str(), "AECC_CORRIDOR" | "AECC_PROFILE_VIEW") || data.dxf_name.contains("LABEL")
+    matches!(data.dxf_name.as_str(), "AECC_CORRIDOR" | "AECC_PROFILE_VIEW" | "AECC_GRAPH_SECTION_VIEW") || data.dxf_name.contains("LABEL")
 }
 
 /// Keeps its points in the record of its site.
@@ -101,6 +101,11 @@ fn follower(document: &Document, own: &EntityType) -> Option<Follower> {
         }
         let print = corridor::line_print(document, &entity);
         from.insert(h, (entity, print));
+    }
+    for h in crate::entities::civil::view_sources(data, document) {
+        if let Some(entity) = document.get_entity_arc(Handle::new(h)) {
+            from.entry(h).or_insert((entity, None));
+        }
     }
     Some(Follower { handle, own: document.get_entity_arc(handle)?, from })
 }

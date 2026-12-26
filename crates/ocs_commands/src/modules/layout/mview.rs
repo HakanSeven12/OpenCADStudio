@@ -90,6 +90,27 @@ struct ViewScale {
     listed: bool,
 }
 
+/// The scale `text` asks for, as (name, paper per drawing unit, whether it is
+/// one of `scales`): a name of the list, with or without its spaces (a space
+/// ends the typed word), or a ratio such as `1:75`.
+pub(super) fn read_scale(
+    text: &str,
+    scales: &[(String, f64)],
+    sheet_unit: f64,
+) -> Option<(String, f64, bool)> {
+    let squeeze = |text: &str| text.split_whitespace().collect::<String>();
+    let wanted = squeeze(text);
+    if let Some((name, factor)) = scales
+        .iter()
+        .find(|(name, _)| squeeze(name).eq_ignore_ascii_case(&wanted))
+    {
+        return Some((name.clone(), *factor, true));
+    }
+    let (paper, drawing) = crate::scene::Scene::parse_scale_name_ratio(text)?;
+    let factor = paper / drawing * sheet_unit;
+    (factor.is_finite() && factor > 0.0).then(|| (text.trim().to_string(), factor, false))
+}
+
 /// What MVIEW started in model space carries.
 struct FromModel {
     layouts: Vec<String>,
@@ -222,28 +243,12 @@ impl MviewCommand {
         })
     }
 
-    /// The scale `text` asks for: a name of the list, with or without its
-    /// spaces (a space ends the typed word), or a ratio such as `1:75`.
     fn typed_scale(&self, text: &str) -> Option<ViewScale> {
-        let squeeze = |text: &str| text.split_whitespace().collect::<String>();
-        let wanted = squeeze(text);
-        if let Some((name, factor)) = self
-            .scales
-            .iter()
-            .find(|(name, _)| squeeze(name).eq_ignore_ascii_case(&wanted))
-        {
-            return Some(ViewScale {
-                label: name.clone(),
-                factor: *factor,
-                listed: true,
-            });
-        }
-        let (paper, drawing) = crate::scene::Scene::parse_scale_name_ratio(text)?;
-        let factor = paper / drawing * self.sheet_unit;
-        (factor.is_finite() && factor > 0.0).then(|| ViewScale {
-            label: text.trim().to_string(),
+        let (label, factor, listed) = read_scale(text, &self.scales, self.sheet_unit)?;
+        Some(ViewScale {
+            label,
             factor,
-            listed: false,
+            listed,
         })
     }
 

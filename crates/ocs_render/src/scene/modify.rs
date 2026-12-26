@@ -160,6 +160,25 @@ impl Scene {
         changed
     }
 
+    /// Keeps the edit just made for the plugins (`ocs_session::native_edits`).
+    fn note_native_edit(&mut self, t: &EntityTransform, handles: Vec<(Handle, Option<Handle>)>) {
+        if handles.is_empty() {
+            return;
+        }
+        self.session.native_edits.push(ocs_session::native_edits::NativeEdit {
+            epoch: self.epochs.document_epoch(),
+            operation: match t {
+                EntityTransform::Translate(_) => "move",
+                EntityTransform::Rotate { .. } => "rotate",
+                EntityTransform::Scale { .. } => "scale",
+                EntityTransform::Mirror { .. } => "mirror",
+                EntityTransform::Affine(_) => "transform",
+            },
+            matrix: crate::entities::transform::codec_transform(t).matrix.m,
+            handles,
+        });
+    }
+
     pub fn transform_entities(&mut self, handles: &[Handle], t: &EntityTransform) {
         // Never transform objects on a locked layer (defense-in-depth: the pick
         // path already excludes them, but programmatic callers may not).
@@ -168,6 +187,7 @@ impl Scene {
             .into_iter()
             .filter(|&h| !self.is_layer_locked(h) && !self.session.stays_put(h, t))
             .collect();
+        let moved = handles.iter().map(|&handle| (handle, None)).collect();
         // What is left of these follows by its record, and may take along or
         // change others.
         let (by_record, handles): (Vec<Handle>, Vec<Handle>) =
@@ -542,6 +562,7 @@ impl Scene {
             }
         }
         self.refresh_meshes_for_handles(&refresh_solid_handles);
+        self.note_native_edit(t, moved);
     }
 
     /// Entities in anonymous dimension blocks that visually belong to
@@ -821,6 +842,7 @@ impl Scene {
             .any(|set| !set.constraints.is_empty());
         let mut new_handles = Vec::new();
         let mut all_solids = Vec::new();
+        let mut copied = Vec::new();
         for transform in transforms {
             let (handles, handle_map, solids) = self.copy_entity_placement(&sources, transform);
             if has_constraints {
@@ -832,10 +854,19 @@ impl Scene {
                 all_solids.extend(solids);
             }
             new_handles.extend(handles);
+            let pairs: Vec<_> = sources
+                .iter()
+                .filter_map(|source| Some((*source, Some(*handle_map.get(source)?))))
+                .filter(|(_, copy)| copy.is_some_and(|copy| !copy.is_null()))
+                .collect();
+            copied.push((transform, pairs));
         }
         if !has_constraints {
             self.publish_copied_entities(&new_handles);
             self.refresh_meshes_for_handles(&all_solids);
+        }
+        for (transform, pairs) in copied {
+            self.note_native_edit(transform, pairs);
         }
         new_handles
     }

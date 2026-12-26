@@ -1,0 +1,138 @@
+use document::entities::Line;
+use document::types::Vector3;
+use document::{EntityType, Handle};
+use ocs_plugin_api::drawing::{OP_DRAWING_DRAWN, OP_DRAWING_EDITS};
+use ocs_plugin_api::ops::{OpItemOutcome, OpRequest};
+use serde_json::{Value, json};
+
+use crate::app::OpenCADStudio;
+use crate::app::plugin_host::HostSession;
+use crate::app::plugin::ops::{OpContext, invoke};
+use crate::command::EntityTransform;
+
+fn ask(app: &mut OpenCADStudio, op: &str, args: Value) -> Result<Value, String> {
+    let i = app.active_tab;
+    let mut session = HostSession::new(app, i);
+    let mut context = OpContext { plugin_id: "opencad.example", session: &mut session };
+    let answer = invoke(&mut context, &OpRequest::new(1, op, 1, args.to_string()))?;
+    match &answer.results[0].outcome {
+        OpItemOutcome::Applied { summary_json } => Ok(serde_json::from_str(summary_json).unwrap()),
+        OpItemOutcome::Rejected { code, .. } => Err(code.clone()),
+        other => panic!("{other:?}"),
+    }
+}
+
+fn drawing(lines: usize) -> (OpenCADStudio, Vec<Handle>) {
+    let mut app = OpenCADStudio::new_for_test();
+    let _ = app.automation_op(r#"{"op":"new"}"#);
+    let i = app.active_tab;
+    let line = || EntityType::Line(Line::from_points(Vector3::ZERO, Vector3::new(1.0, 0.0, 0.0)));
+    let handles = app.tabs[i].scene.add_entities((0..lines).map(|_| line()).collect());
+    (app, handles)
+}
+
+fn version(app: &OpenCADStudio) -> u64 {
+    app.tabs[app.active_tab].scene.epochs.document_epoch()
+}
+
+/// The matrix takes a point where the edit took the object.
+fn taken(edit: &Value, point: [f64; 3]) -> [f64; 3] {
+    let m: Vec<f64> = edit["matrix"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+    [0, 1, 2].map(|r| m[r * 4] * point[0] + m[r * 4 + 1] * point[1] + m[r * 4 + 2] * point[2] + m[r * 4 + 3])
+}
+
+#[test]
+fn a_move_a_turn_and_a_copy_are_told_with_their_matrix_and_handles() {
+    let (mut app, lines) = drawing(2);
+    let i = app.active_tab;
+    let hex = |handle: Handle| format!("{:X}", handle.value());
+    let start = version(&app);
+    // The commands, as a user runs them.
+    for command in ["MOVE 0,0 10,20", "ROTATE 0,0 90"] {
+        app.tabs[i].scene.session.deselect_all();
+        app.tabs[i].scene.select_entity(lines[0], false);
+        let task = app.run_command_line(command);
+        app.drive_headless_task(task).unwrap();
+    }
+    let moved = version(&app);
+    let answer = ask(&mut app, OP_DRAWING_EDITS, json!({"after": start})).unwrap();
+    assert_eq!((&answer["complete"], &answer["next"]), (&json!(true), &Value::Null));
+    let edits = answer["edits"].as_array().unwrap();
+    let operations: Vec<&str> = edits.iter().map(|e| e["operation"].as_str().unwrap()).collect();
+    assert_eq!(operations, ["move", "rotate"]);
+    assert!(edits.iter().all(|e| e["handles"] == json!([hex(lines[0])])), "{answer}");
+    // The label point of #5967.
+    assert_eq!(taken(&edits[0], [50.0, 130.0, 0.0]), [60.0, 150.0, 0.0]);
+    let turned = taken(&edits[1], [50.0, 130.0, 0.0]);
+    assert!((turned[0] + 130.0).abs() < 1e-9 && (turned[1] - 50.0).abs() < 1e-9, "{turned:?}");
+
+    let by = EntityTransform::Translate(glam::DVec3::new(0.0, 180.0, 0.0));
+    let copies = app.tabs[i].scene.copy_entities(&lines, &by);
+    let answer = ask(&mut app, OP_DRAWING_EDITS, json!({"after": moved})).unwrap();
+    let edit = &answer["edits"][0];
+    assert_eq!(answer["edits"].as_array().unwrap().len(), 1);
+    assert_eq!(edit["operation"], "move");
+    let pairs: Vec<_> = lines.iter().zip(&copies).map(|(a, b)| json!([hex(*a), hex(*b)])).collect();
+    assert_eq!(edit["copies"], json!(pairs));
+    assert!(edit["handles"].is_null());
+
+    let before = version(&app);
+    app.finish_pending_history(i);
+    app.undo_steps_reported(1, false);
+    let answer = ask(&mut app, OP_DRAWING_EDITS, json!({"after": before})).unwrap();
+    assert_eq!(answer["edits"][0]["operation"], "history", "{answer}");
+    let _ = app.automation_op(r#"{"op":"new"}"#);
+    let answer = ask(&mut app, OP_DRAWING_EDITS, json!({"after": before})).unwrap();
+    assert_eq!((&answer["complete"], &answer["edits"]), (&json!(false), &json!([])), "another drawing");
+    assert_eq!(ask(&mut app, OP_DRAWING_EDITS, json!({})), Err("InvalidRequest".into()));
+    assert_eq!(ask(&mut app, OP_DRAWING_EDITS, json!({"after": 1, "x": 1})), Err("InvalidRequest".into()));
+}
+
+#[test]
+fn a_large_edit_comes_in_parts_that_name_every_object_once() {
+    let (mut app, lines) = drawing(20_000);
+    let i = app.active_tab;
+    let start = version(&app);
+    let by = EntityTransform::Translate(glam::DVec3::X);
+    app.tabs[i].scene.transform_entities(&lines, &by);
+    app.tabs[i].scene.transform_entities(&lines[..3], &by);
+    let (mut from, mut named, mut parts) = (0, Vec::new(), 0);
+    loop {
+        let answer = ask(&mut app, OP_DRAWING_EDITS, json!({"after": start, "from": from})).unwrap();
+        for edit in answer["edits"].as_array().unwrap() {
+            named.extend(edit["handles"].as_array().unwrap().iter().map(|h| h.as_str().unwrap().to_owned()));
+        }
+        parts += 1;
+        match answer["next"].as_u64() {
+            Some(next) => from = next,
+            None => break,
+        }
+    }
+    let wanted: Vec<String> =
+        lines.iter().chain(&lines[..3]).map(|h| format!("{:X}", h.value())).collect();
+    assert!(parts > 1);
+    assert!(named == wanted, "{} of {}", named.len(), wanted.len());
+}
+
+/// #5940: a client waits for the plugins it names until they say they are done.
+#[test]
+fn plugin_wait_waits_for_the_plugins_it_names() {
+    let (mut app, _) = drawing(1);
+    let wait = r#"{"op":"plugin_wait","plugins":["opencad.example"],"timeout_ms":50}"#;
+    let waited = app.automation_op(wait);
+    assert_eq!((&waited["settled"], &waited["waiting"]), (&json!(false), &json!(["opencad.example"])), "{waited}");
+    let told = waited["version"].as_u64().unwrap();
+    let said = ask(&mut app, OP_DRAWING_DRAWN, json!({"version": told})).unwrap();
+    assert_eq!(said["version"], told);
+    // An older word does not take the newer one back.
+    assert_eq!(ask(&mut app, OP_DRAWING_DRAWN, json!({"version": 1})).unwrap()["version"], told);
+    let waited = app.automation_op(wait);
+    assert_eq!((&waited["settled"], &waited["waiting"]), (&json!(true), &json!([])), "{waited}");
+    // A change asks for its word again, and so does another drawing.
+    let i = app.active_tab;
+    app.tabs[i].scene.add_entity(EntityType::Point(Default::default()));
+    assert_eq!(app.automation_op(wait)["settled"], false);
+    let _ = app.automation_op(r#"{"op":"new"}"#);
+    assert_eq!(app.automation_op(wait)["settled"], false);
+    assert_eq!(app.automation_op(r#"{"op":"plugin_wait","plugins":"x"}"#)["ok"], false);
+}

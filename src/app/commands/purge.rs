@@ -280,15 +280,9 @@ pub(crate) fn purge_pass(
             .collect();
     }
 
-    // Registered applications no extended data names; an xref's come back
-    // with its reload.
     if wanted[REGAPPS] {
-        let unused = doc.unused_app_ids();
-        lists[REGAPPS] = doc
-            .app_ids
-            .iter()
-            .filter(|app| unused.contains(&app.handle) && !xref_dependent(&app.name, false))
-            .map(|app| app.name.clone())
+        lists[REGAPPS] = regapp_candidates(doc)
+            .map(|(_, name)| name.to_owned())
             .collect();
     }
 
@@ -327,3 +321,63 @@ pub(crate) fn purge_pass(
     }
     lists
 }
+
+/// Each unused APPID contributes its handle once. Records can share a handle,
+/// so a single active user must protect every record with that handle.
+/// Use the table order for both the dialog and the command's removal indices.
+pub(super) fn regapp_candidates(doc: &Document) -> impl Iterator<Item = (usize, &str)> {
+    let mut users = rustc_hash::FxHashMap::<Handle, usize>::default();
+    for app in doc.app_ids.iter() {
+        *users.entry(app.handle).or_default() += 1;
+    }
+    for handle in doc.unused_app_ids() {
+        *users.get_mut(&handle).expect("handle from APPID table") -= 1;
+    }
+    doc.app_ids
+        .iter()
+        .enumerate()
+        .filter_map(move |(index, app)| {
+            (users[&app.handle] == 0 && !app.name.contains('|'))
+                .then_some((index, app.name.as_str()))
+        })
+}
+
+/// Copy survivors in file order instead of shifting the table after each
+/// removal. The indices come from regapp_candidates in ascending order.
+pub(super) fn remove_regapps(doc: &mut Document, indices: &[usize]) -> usize {
+    if indices.is_empty() {
+        return 0;
+    }
+    let mut removed = indices.iter().copied().peekable();
+    let mut kept = document::tables::Table::with_handle(doc.app_ids.handle());
+    let mut retired = rustc_hash::FxHashSet::default();
+    for (index, app) in doc.app_ids.iter().enumerate() {
+        if removed.next_if_eq(&index).is_none() {
+            kept.add_allow_duplicate(app.clone());
+        } else if doc.object_xdata.contains_key(&app.handle) {
+            retired.insert(app.handle);
+        }
+    }
+
+    // A retired registration can itself carry XDATA naming a second one.
+    // Drop its structured and verbatim data while the names still resolve.
+    // A record left by the name filter may still own the same metadata.
+    if !retired.is_empty() {
+        for app in kept.iter() {
+            retired.remove(&app.handle);
+        }
+        for handle in retired {
+            if let Some(data) = doc.object_xdata.remove(&handle) {
+                for record in data.records() {
+                    doc.remove_object_xdata_record(handle, &record.application_name);
+                }
+            }
+        }
+    }
+    let count = doc.app_ids.len() - kept.len();
+    doc.app_ids = kept;
+    count
+}
+
+#[cfg(test)]
+mod tests;

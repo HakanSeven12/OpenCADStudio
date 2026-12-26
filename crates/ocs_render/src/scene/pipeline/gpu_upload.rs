@@ -39,7 +39,7 @@ pub fn upload_bytes(
     });
     if !bytes.is_empty() {
         if bytes.len().is_multiple_of(ALIGN) {
-            queue.write_buffer(&buffer, 0, bytes);
+            write_pages(queue, &buffer, bytes);
         } else {
             let mut padded = bytes.to_vec();
             padded.resize(bytes.len().div_ceil(ALIGN) * ALIGN, 0);
@@ -84,6 +84,27 @@ pub fn alloc_with_prefix<T: bytemuck::Pod>(
         }
     }
     buffer
+}
+
+/// Write `bytes` to the front of `buffer`, page by page.
+///
+/// `Queue::write_buffer` hands all of them to one memcpy, and glibc copies a
+/// large block from its end when source and target lie the same way in their
+/// pages, as a `Vec` and upload memory do. That memory is new on every write.
+/// Linux maps it when it is touched, 16 pages ahead and none back, so written
+/// from the end every page costs a fault of its own.
+fn write_pages(queue: &wgpu::Queue, buffer: &wgpu::Buffer, bytes: &[u8]) {
+    const PAGE: usize = 4096;
+    let Some(size) = wgpu::BufferSize::new(bytes.len() as u64) else {
+        return;
+    };
+    let Some(mut view) = queue.write_buffer_with(buffer, 0, size) else {
+        return;
+    };
+    for (page, bytes) in bytes.chunks(PAGE).enumerate() {
+        let start = page * PAGE;
+        view.slice(start..start + bytes.len()).copy_from_slice(bytes);
+    }
 }
 
 /// Writes into one buffer, held back so that pieces lying side by side reach

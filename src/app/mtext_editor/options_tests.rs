@@ -30,10 +30,106 @@ fn stored(app: &OpenCADStudio, h: Handle) -> MText {
 fn ed(app: &OpenCADStudio) -> &MTextEditorState {
     app.mtext_editor.as_ref().unwrap()
 }
+fn preview_colors(app: &OpenCADStudio) -> Vec<[f32; 4]> {
+    ed(app)
+        .preview_wires
+        .iter()
+        .filter(|wire| !wire.points.is_empty())
+        .map(|wire| wire.color)
+        .collect()
+}
 fn text(value: &str) -> MText {
     let mut mt = MText::with_value(value, Vector3::new(0., 0., 0.));
     mt.height = 2.5;
     mt
+}
+
+#[test]
+fn editing_colored_mtext_previews_its_entity_and_inline_colors() {
+    let mut mt = text(r"red {\C5;blue}");
+    mt.common.color = Color::Index(1);
+    let (mut app, h) = existing(mt);
+    let colors: Vec<[f32; 4]> = ed(&app)
+        .preview_wires
+        .iter()
+        .filter(|wire| !wire.points.is_empty())
+        .map(|wire| wire.color)
+        .collect();
+    assert!(colors.contains(&crate::display::tess_util::aci_to_rgba(&Color::Index(1))));
+    assert!(colors.contains(&crate::display::tess_util::aci_to_rgba(&Color::Index(5))));
+
+    app.mtext_apply_color(Color::Index(3));
+    let colors: Vec<[f32; 4]> = ed(&app)
+        .preview_wires
+        .iter()
+        .filter(|wire| !wire.points.is_empty())
+        .map(|wire| wire.color)
+        .collect();
+    assert!(colors.contains(&crate::display::tess_util::aci_to_rgba(&Color::Index(3))));
+    assert!(colors.contains(&crate::display::tess_util::aci_to_rgba(&Color::Index(5))));
+    assert_eq!(stored(&app, h).common.color, Color::Index(1));
+}
+
+#[test]
+fn bylayer_mtext_and_selected_text_follow_their_separate_colors() {
+    let mt = text("base changed");
+    let (mut app, h) = existing(mt);
+    let layer_color = Color::Rgb { r: 24, g: 146, b: 210 };
+    app.tabs[1]
+        .scene
+        .session.document
+        .layers
+        .get_mut("0")
+        .unwrap()
+        .color = layer_color;
+    app.rebuild_mtext_preview();
+    assert!(preview_colors(&app).contains(&crate::display::tess_util::aci_to_rgba(&layer_color)));
+
+    let editor = app.mtext_editor.as_mut().unwrap();
+    editor.sel = Some((5, 12));
+    editor.sel_anchor = 5;
+    editor.caret = 12;
+    app.mtext_apply_color(Color::Index(3));
+    assert!(preview_colors(&app).contains(&crate::display::tess_util::aci_to_rgba(&layer_color)));
+    assert!(preview_colors(&app).contains(&crate::display::tess_util::aci_to_rgba(&Color::Index(3))));
+    assert_eq!(stored(&app, h).common.color, Color::ByLayer);
+
+    app.mtext_editor.as_mut().unwrap().sel = None;
+    let new_object_color = Color::Rgb { r: 210, g: 40, b: 110 };
+    app.mtext_apply_color(new_object_color);
+    assert!(preview_colors(&app).contains(&crate::display::tess_util::aci_to_rgba(&new_object_color)));
+    assert!(preview_colors(&app).contains(&crate::display::tess_util::aci_to_rgba(&Color::Index(3))));
+}
+
+/// White text on a white mask is drawn black, on a dark canvas as well, and
+/// the mask stays white.
+#[test]
+fn text_on_a_background_mask_stays_readable() {
+    let mut mt = text("mask");
+    mt.common.color = Color::Index(7);
+    mt.background_fill_flags = 1;
+    mt.background_color = Color::Index(7);
+    let (app, _) = existing(mt);
+    let colors = preview_colors(&app);
+    assert!(!colors.is_empty() && colors.iter().all(|c| c[..3] == [0.0; 3]), "{colors:?}");
+    let mask = ed(&app).preview_wires.iter().find(|wire| wire.points.is_empty());
+    assert_eq!(mask.expect("the mask").color[..3], [1.0; 3]);
+}
+
+/// New text does not go on the layer of its template, so it does not show
+/// that layer's colour.
+#[test]
+fn new_text_does_not_take_the_color_of_its_template_layer() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs
+        .push(crate::app::tab_document::DocumentTab::new_drawing(1));
+    app.active_tab = 1;
+    let layers = &mut app.tabs[1].scene.session.document.layers;
+    layers.get_mut("0").unwrap().color = Color::Index(1);
+    app.open_mtext_editor(DVec3::ZERO, None, "new", 2.5, Some(text("new")));
+    let red = crate::display::tess_util::aci_to_rgba(&Color::Index(1));
+    let colors = preview_colors(&app);
+    assert!(!colors.is_empty() && !colors.contains(&red), "{colors:?}");
 }
 
 #[test]

@@ -212,6 +212,47 @@ fn space_steps_a_hot_grip_through_its_modes_and_back_to_stretch() {
     );
 }
 
+/// With the caret in the command line the space arrives as its text. It used
+/// to place the grip, as Enter does (#5060).
+#[test]
+fn space_in_the_focused_command_line_steps_a_hot_grip_too() {
+    let (mut app, i, handle) = app_with_line();
+    pick_up(&mut app, i, handle, 0, DVec3::ZERO);
+    for expected in ["MOVE", "ROTATE", "SCALE", "MIRROR"] {
+        let _ = app.update(Message::CommandInput(" ".into()));
+        assert_eq!(command_name(&app, i), Some(expected));
+        assert!(app.command_line.input.is_empty());
+    }
+    let _ = app.update(Message::CommandInput(" ".into()));
+    assert_eq!(command_name(&app, i), None);
+    assert!(app.tabs[i].active_grip.is_some(), "hot again in Stretch");
+}
+
+/// A circle's quadrant grip starts in Radius, and steps on from there.
+#[test]
+fn space_steps_the_quadrant_grip_of_a_circle() {
+    use crate::ui::command_line::CommandLineMsg;
+    let (mut app, i, _) = app_with_line();
+    let circle = document::entities::Circle::from_center_radius(
+        document::types::Vector3::new(0.0, 0.0, 0.0),
+        5.0,
+    );
+    let handle = app.tabs[i].scene.add_entity(EntityType::Circle(circle));
+    app.tabs[i].scene.session.selection_set.selected = [handle].into_iter().collect();
+    app.refresh_selected_grips();
+    let before = app.tabs[i].scene.session.document.get_entity(handle).cloned();
+    pick_up(&mut app, i, handle, 1, DVec3::new(5.0, 0.0, 0.0));
+    let mode = |app: &OpenCADStudio| app.tabs[i].active_grip.as_ref().map(|grip| grip.mode);
+    assert_eq!(mode(&app), Some(GripEditMode::Radius));
+    for expected in ["MOVE", "ROTATE", "SCALE", "MIRROR"] {
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Space));
+        assert_eq!(command_name(&app, i), Some(expected));
+    }
+    let _ = app.update(Message::CommandLine(CommandLineMsg::Space));
+    assert_eq!(mode(&app), Some(GripEditMode::Radius));
+    assert_eq!(app.tabs[i].scene.session.document.get_entity(handle).cloned(), before);
+}
+
 #[test]
 fn typed_keywords_and_ctrl_at_a_hot_grip() {
     use crate::ui::command_line::CommandLineMsg;

@@ -88,6 +88,8 @@ pub(crate) struct ViewportSet {
     wires: Weak<Vec<WireModel>>,
     annotation: (Option<u32>, Option<Handle>),
     lt: Option<ViewportLt>,
+    /// Geometry epoch and threshold already checked against this set.
+    equivalent_detail: Option<(u64, f64)>,
 }
 
 /// A viewport whose references with walks have fewer points than this, the rest
@@ -153,9 +155,91 @@ impl Scene {
         (pixel.is_finite() && pixel > 0.0).then(|| pixel.log2().floor().exp2())
     }
 
+    /// Only a top-level entity's own complex linetype uses the sheet pixel
+    /// in tessellate_entity. The walks inside a reference depend on the
+    /// viewport factor, which zooming the sheet does not change.
+    fn sheet_zoom_keeps_walks(
+        &self,
+        viewport: Handle,
+        old: ViewportLtBake,
+        pixel: f64,
+    ) -> bool {
+        // Bound both the walk of direct members and the number of lookups
+        // in the linetype table. Never descend into a block or an XREF.
+        const MAX_HOSTS: usize = 8192;
+        const MAX_TYPES: usize = 256;
+        let model = self.model_space_block_handle();
+        if model.is_null() || self.block_edit.block_edit_block.is_some() {
+            return false;
+        }
+        let members = self.caches.block_members_cache.borrow();
+        let Some((epoch, by_block)) = members.as_ref() else {
+            return false;
+        };
+        let Some(hosts) = by_block.get(&model).filter(|v| v.len() <= MAX_HOSTS) else {
+            return false;
+        };
+        if *epoch != self.epochs.geometry_epoch || self.entity_block_map().is_empty() {
+            return false;
+        }
+        let mut sets = self.tessellation.viewport_sets.borrow_mut();
+        let Some(set) = sets.get_mut(&viewport) else {
+            return false;
+        };
+        let factor = old.factor;
+        let from = old.pixel * f64::from(factor);
+        let to = pixel * f64::from(factor);
+        if set.lt != Some(ViewportLt { factor, min_period: from }) {
+            return false;
+        }
+        let document = &self.session.document;
+        let attached = self.session.visibility.marks().attached;
+        if attached.is_none() && set.equivalent_detail == Some((*epoch, to)) {
+            return true;
+        }
+        let mut patterns = FxHashMap::default();
+        for &handle in hosts {
+            let Some(entity) = document.get_entity(handle) else {
+                return false;
+            };
+            // Construction history and attached graphics may pass additional
+            // entities to tessellation with the viewport's threshold.
+            if matches!(entity, EntityType::Solid3D(_) | EntityType::Surface(_))
+                || attached.is_some_and(|store| store.has(handle))
+            {
+                return false;
+            }
+            let name = crate::scene::view::render::linetype_name_for_viewport(
+                document, entity, Some(viewport),
+            );
+            if patterns.len() >= MAX_TYPES && !patterns.contains_key(name) {
+                return false;
+            }
+            let pattern = patterns
+                .entry(name)
+                .or_insert_with(|| crate::catalog::linetypes::resolve_complex_lt(document, name));
+            if let Some(pattern) = pattern {
+                // A shared linetype can cross a pixel on just one entity:
+                // the entity scale is independent of the pattern definition.
+                let scale = document.header.linetype_scale as f32
+                    * entity.common().linetype_scale as f32
+                    * factor;
+                let period = crate::scene::convert::tess::complex_lt_period(pattern, scale.max(1e-4));
+                if !period.is_finite() || (period >= from) != (period >= to) {
+                    return false;
+                }
+            }
+        }
+        if attached.is_none() {
+            set.equivalent_detail = Some((*epoch, to));
+        }
+        true
+    }
+
     /// How `viewport`'s complex linetypes are walked. What it baked stays
-    /// while the view moves; once it settles, a new factor or a new pixel
-    /// bakes again. A drawing with no complex linetype gets `None`, which
+    /// while the view moves. Once it settles a change of factor or of a
+    /// pixel that affects the walks bakes them again. A drawing with no
+    /// complex linetype gets `None`, which
     /// leaves its resident set alone. `plot` takes the current factor and
     /// walks every pattern.
     pub(super) fn viewport_complex_lt(&self, viewport: Handle, plot: bool) -> Option<ViewportLt> {
@@ -180,6 +264,10 @@ impl Scene {
         let holds = baked.get(&viewport).is_some_and(|old| {
             moving
                 || *old == bake
+                || (!plot
+                    && !perspective
+                    && old.factor == factor
+                    && self.sheet_zoom_keeps_walks(viewport, *old, pixel))
                 || (!plot
                     && !baked.values().any(|other| *other == bake)
                     && self.waits_for_walks(viewport, bake))
@@ -329,7 +417,17 @@ impl Scene {
     ) {
         let mut shown = self.tessellation.viewport_sets.borrow_mut();
         let annotation = (spec.anno_override.map(f32::to_bits), spec.annotation_scale);
-        let now = ViewportSet { wires: Arc::downgrade(wires), annotation, lt };
+        if shown.get(&viewport).is_some_and(|set| {
+            set.wires.as_ptr() == Arc::as_ptr(wires) && set.annotation == annotation && set.lt == lt
+        }) {
+            return;
+        }
+        let now = ViewportSet {
+            wires: Arc::downgrade(wires),
+            annotation,
+            lt,
+            equivalent_detail: None,
+        };
         let Some(left) = shown.insert(viewport, now) else {
             return;
         };

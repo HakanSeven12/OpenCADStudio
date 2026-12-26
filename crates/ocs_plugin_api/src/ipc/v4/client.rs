@@ -1807,6 +1807,25 @@ impl HostApi for V4PluginHostApi {
         }
     }
 
+    fn set_map_sources(&mut self, tab_id: u64, sources: Vec<crate::live_map::MapSource>) -> bool {
+        matches!(
+            self.request(PluginRequest::SetMapSources { tab_id, sources }),
+            Ok(PluginResponse::Bool(true))
+        )
+    }
+
+    fn add_map_tiles(
+        &mut self,
+        source: &str,
+        tiles: Vec<crate::live_map::MapTile>,
+        trouble: Option<String>,
+    ) -> bool {
+        matches!(
+            self.request(PluginRequest::AddMapTiles { source: source.to_owned(), tiles, trouble }),
+            Ok(PluginResponse::Bool(true))
+        )
+    }
+
     fn plot_media_names(&mut self, device: &str) -> Result<Vec<String>, String> {
         match self.request(PluginRequest::PlotMediaNames { device: device.to_owned() }) {
             Ok(PluginResponse::PlotMediaNames(result)) => result,

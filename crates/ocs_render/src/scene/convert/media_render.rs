@@ -3,13 +3,12 @@
 
 use document::entities::{RasterImage, Underlay};
 use glam::DVec3;
-use crate::display::render_entity::{GlyphRun, RenderEntity, RenderObject, TextStroke};
+use crate::display::render_entity::{GlyphRun, RenderEntity, RenderObject, TextShape, TextStroke};
 use crate::display::wire_model::SnapHint;
 use crate::entities::raster_image::*;
 use crate::entities::underlay::*;
 use crate::entities::text_support::{resolve_text_style, text_local_bounds};
 use crate::entities::traits::EntityTypeOps;
-use crate::text::lff;
 
 fn underlay_to_render(u: &Underlay, document: &document::Document) -> Option<RenderEntity> {
     let origin = v3(&u.insertion_point);
@@ -170,13 +169,11 @@ fn raster_image_to_render(image: &RasterImage, document: &document::Document) ->
     }
 
     let mut groups: Vec<TextStroke> = vec![TextStroke {
-        strokes: boundary,
         origin: ins,
         color: None,
         by_layer: false,
-        fill_tris: vec![],
         plane: None,
-        run: None,
+        shape: TextShape::Lines(boundary),
     }];
 
     // Place the path text centred in the frame, sized to span ~90% of the
@@ -208,16 +205,12 @@ fn raster_image_to_render(image: &RasterImage, document: &document::Document) ->
             center[0] - u_hat[0] * text_w * 0.5 - v_hat[0] * height as f64 * 0.35,
             center[1] - u_hat[1] * text_w * 0.5 - v_hat[1] * height as f64 * 0.35,
         ];
-        let (strokes, fill_tris) =
-            lff::tessellate_text_ex([0.0, 0.0], height, rotation, 1.0, 0.0, &font, &label);
         groups.push(TextStroke {
-            strokes,
             origin,
             color: None,
             by_layer: false,
-            fill_tris,
             plane: None,
-            run: Some(GlyphRun {
+            shape: TextShape::Run(GlyphRun {
                 text: label,
                 font,
                 height,
@@ -272,6 +265,7 @@ pub fn convert(
 #[cfg(test)]
 mod literal_path_tests {
     use super::*;
+    use crate::text::lff;
 
     /// `\Locations` in the path of a missing picture lost its `\L` and was
     /// underlined.
@@ -300,7 +294,7 @@ mod literal_path_tests {
         else {
             panic!("a missing picture draws its path");
         };
-        let run = groups.iter().find_map(|group| group.run.as_ref()).unwrap();
+        let run = groups.iter().find_map(|group| group.run()).unwrap();
         assert_eq!(run.text, literal_text(path));
     }
 }

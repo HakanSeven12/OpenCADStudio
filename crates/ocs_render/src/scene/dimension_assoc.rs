@@ -693,6 +693,18 @@ fn dimension_inference_points(dimension: &Dimension) -> Vec<Option<Vector3>> {
     }
 }
 
+/// Some association points do not have to lie on the drawn geometry.
+/// A solid accepts its features within a scale-dependent tolerance (#4880),
+/// an elliptical arc also offers the ends of its axes, and a center mark
+/// draws its own extents in place of its underlying line.
+pub(super) fn source_outside_bounds(entity: &EntityType) -> bool {
+    is_solid_body(entity)
+        || matches!(entity, EntityType::Ellipse(_))
+        || matches!(entity, EntityType::Line(line)
+            if !line.common.extended_data.is_empty()
+                && document::entities::CenterMarkAssociation::read(&line.common.extended_data).is_some())
+}
+
 fn source_distance_squared(entity: &EntityType, point: Vector3) -> Option<f64> {
     if let EntityType::Circle(circle) = entity {
         let point = crate::entities::transform::wcs_point_to_ocs(
@@ -2011,23 +2023,78 @@ impl Scene {
                 .map(|(_, handle)| handle);
             return vec![source];
         }
+        // A newly placed dimension normally needs just one journal update.
+        // Do not build an index for two points, or change the other commands.
+        let index = match &**entity {
+            Dimension::Linear(_) | Dimension::Aligned(_) => self.cached_entity_index(),
+            _ => None,
+        };
         dimension_inference_points(entity)
             .into_iter()
             .map(|point| {
-                point.and_then(|point| {
+                let point = point?;
+                let distance = |source: &EntityType| {
+                    let handle = source.common().handle;
+                    source_distance_squared(source, point)
+                        .or_else(|| self.solid_feature_marker(handle, point).map(|_| 0.0))
+                        .filter(|d| *d <= 1e-16)
+                        .map(|d| (d, handle))
+                };
+                let scan = || {
                     candidates()
-                        .filter_map(|entity| {
-                            source_distance_squared(entity, point)
-                                .or_else(|| {
-                                    self.solid_feature_marker(entity.common().handle, point)
-                                        .map(|_| 0.0)
-                                })
-                                .map(|distance| (distance, entity.common().handle))
-                        })
-                        .filter(|(distance, _)| *distance <= 1e-16)
-                        .min_by(|first, second| first.0.total_cmp(&second.0))
+                        .filter_map(distance)
+                        .min_by(|a, b| a.0.total_cmp(&b.0))
                         .map(|(_, handle)| handle)
-                })
+                };
+                let Some(index) = &index else {
+                    return scan();
+                };
+                if !point.x.is_finite() || !point.y.is_finite() {
+                    return scan();
+                }
+                // The tree is only an XY prefilter. Retain the exact 3D test,
+                // including degenerate objects and out-of-bounds features.
+                let pad = 1e-8;
+                let nearby = index.tree.query_rect([
+                    point.x - pad,
+                    point.y - pad,
+                    point.x + pad,
+                    point.y + pad,
+                ]);
+                let mut best = f64::INFINITY;
+                let mut hits = Vec::new();
+                for &handle in nearby
+                    .iter()
+                    .chain(&index.unbounded_handles)
+                    .chain(&index.dimension_extras)
+                {
+                    let Some(source) = self.session.document.get_entity(handle) else {
+                        continue;
+                    };
+                    if handle == dimension || source.common().owner_handle != owner {
+                        continue;
+                    }
+                    if let Some((d, _)) = distance(source) {
+                        if d < best {
+                            best = d;
+                            hits.clear();
+                        }
+                        if d == best {
+                            hits.push(handle);
+                        }
+                    }
+                }
+                // The tree does not define document order at shared endpoints.
+                match hits.as_slice() {
+                    [] => scan(),
+                    [only] => Some(*only),
+                    _ => {
+                        let tied: rustc_hash::FxHashSet<_> = hits.into_iter().collect();
+                        candidates()
+                            .map(|e| e.common().handle)
+                            .find(|h| tied.contains(h))
+                    }
+                }
             })
             .collect()
     }
@@ -2722,6 +2789,96 @@ pub enum ReassociateTarget {
 mod tests {
     use super::*;
     use document::entities::{Circle, DimensionDiameter};
+
+    #[test]
+    fn indexed_origins_keep_document_order_z_and_degenerate_sources_after_edits() {
+        use document::entities::{DimensionAligned, Line};
+
+        let mut scene = Scene::new();
+        let a = Vector3::ZERO;
+        let b = Vector3::new(10.0, 0.0, 0.0);
+        let line = |p, q| EntityType::Line(Line::from_points(p, q));
+        scene.add_entity(line(
+            Vector3::new(0.0, 0.0, 1.0),
+            Vector3::new(10.0, 0.0, 1.0),
+        ));
+        let first = scene.add_entity(line(a, Vector3::new(2.0, 0.0, 0.0)));
+        let second = scene.add_entity(line(a, Vector3::new(-2.0, 0.0, 0.0)));
+        let point = scene.add_entity(line(b, b));
+        let dim = scene.add_entity(EntityType::Dimension(Box::new(Dimension::Aligned(
+            DimensionAligned::new(a, b),
+        ))));
+        let expected = vec![Some(first), Some(point)];
+        assert_eq!(scene.infer_dimension_sources(dim), expected);
+        assert!(scene.caches.entity_index_cache.borrow().is_none());
+        drop(scene.entity_index());
+        assert_eq!(scene.infer_dimension_sources(dim), expected);
+
+        let mut moved = scene.session.document.get_entity(first).unwrap().clone();
+        let EntityType::Line(ref mut l) = moved else {
+            unreachable!()
+        };
+        l.start.x = 1.0;
+        assert!(scene.update_entity(moved));
+        assert_eq!(
+            scene.infer_dimension_sources(dim),
+            vec![Some(second), Some(point)]
+        );
+    }
+
+    #[test]
+    fn indexed_linear_keeps_a_solid_feature_outside_its_bounds() {
+        use document::entities::{DimensionLinear, Line};
+        let mut scene = Scene::new();
+        let body = ocs_solid::model::make_box([100., 0., 0.], [1., 1., 1.]).unwrap();
+        let solid = scene.add_entity(
+            crate::entities::acis_import::painted_body_entity(&body, None, &[], false).unwrap(),
+        );
+        // Just beyond the box but within the feature's relative tolerance.
+        let a = Vector3::new(100. - 1e-5, 0., 0.);
+        let b = Vector3::new(104., 0., 0.);
+        let line = scene.add_entity(EntityType::Line(Line::from_points(a, b)));
+        let dim = scene.add_entity(EntityType::Dimension(Box::new(Dimension::Linear(
+            DimensionLinear::new(a, b),
+        ))));
+        let expected = vec![Some(solid), Some(line)];
+        assert_eq!(scene.infer_dimension_sources(dim), expected);
+        drop(scene.entity_index());
+        assert_eq!(scene.infer_dimension_sources(dim), expected);
+    }
+
+    #[test]
+    fn indexed_origins_keep_trimmed_axes_and_skip_block_members() {
+        use document::entities::{DimensionLinear, Ellipse, Line};
+
+        let mut scene = Scene::new();
+        let a = Vector3::new(-4., 0., 0.);
+        let b = Vector3::new(8., 0., 0.);
+        let line = || EntityType::Line(Line::from_points(a, b));
+        scene.define_block_raw("Other", Vector3::ZERO, vec![line()]);
+        drop(scene.entity_index());
+
+        // The negative major axis is an association point beyond this arc.
+        let mut arc = Ellipse::new();
+        arc.major_axis = Vector3::new(4., 0., 0.);
+        arc.minor_axis_ratio = 0.5;
+        arc.start_parameter = 0.;
+        arc.end_parameter = std::f64::consts::FRAC_PI_2;
+        let axis = scene.add_entity(EntityType::Ellipse(arc));
+        let segment = scene.add_entity(line());
+        let dim = scene.add_entity(EntityType::Dimension(Box::new(Dimension::Linear(
+            DimensionLinear::new(a, b),
+        ))));
+        assert_eq!(
+            scene.infer_dimension_sources(dim),
+            vec![Some(axis), Some(segment)]
+        );
+        scene.erase_entities(&[axis]);
+        assert_eq!(scene.infer_dimension_sources(dim), vec![Some(segment); 2]);
+        scene.bump_geometry();
+        assert_eq!(scene.infer_dimension_sources(dim), vec![Some(segment); 2]);
+        assert!(scene.cached_entity_index().is_none());
+    }
 
     #[test]
     fn diameter_angle_sync_records_the_association_for_undo() {

@@ -2844,6 +2844,14 @@ pub trait CadCommand: Send {
         false
     }
 
+    /// Returns `true` when a bare number typed at this point step is the
+    /// step's own answer (a distance, an angle), read by `on_text_input`
+    /// before it can become a point: not a distance along a tracking ray, nor
+    /// the first coordinate box on its own. Default `false`.
+    fn point_step_reads_number(&self) -> bool {
+        false
+    }
+
     /// The destination point of a right-button drag asks what to do with the
     /// selection instead of finishing the command (`HostRequest::DropMenu`).
     /// `false` when the command has no such drop.

@@ -912,10 +912,10 @@ impl MultiLeaderFrameTess for MultiLeader {
                     Vec::new();
                 {
                     for ts in &layout.strokes {
-                        let is_shaped = ts.run.as_ref().is_some_and(|r| {
+                        let is_shaped = ts.run().is_some_and(|r| {
                             crate::text::web_font::requires_shaping(&r.text)
                         });
-                        if ts.run.is_none() || is_shaped {
+                        if ts.run().is_none() || is_shaped {
                             let (pts, fill) = match ts.color.filter(|_| !selected) {
                                 Some(color) => {
                                     let at = coloured_deco
@@ -935,7 +935,8 @@ impl MultiLeaderFrameTess for MultiLeader {
                                 }
                                 None => (&mut deco_pts, &mut deco_fill),
                             };
-                            for stroke in &ts.strokes {
+                            let (strokes, fill_tris) = ts.outlines();
+                            for stroke in strokes.iter() {
                                 if stroke.len() < 2 {
                                     continue;
                                 }
@@ -946,12 +947,12 @@ impl MultiLeaderFrameTess for MultiLeader {
                                     pts.push([ts.origin[0] as f32 + x, ts.origin[1] as f32 + y, z]);
                                 }
                             }
-                            for &[x, y] in &ts.fill_tris {
+                            for &[x, y] in fill_tris.iter() {
                                 fill.push([ts.origin[0] as f32 + x, ts.origin[1] as f32 + y, z]);
                             }
                             continue;
                         }
-                        let run = ts.run.as_ref().unwrap();
+                        let run = ts.run().unwrap();
                         let (quads, pen_adv) = crate::text::glyph_quads::layout_glyph_quads_shared(
                             run.height,
                             run.rotation,

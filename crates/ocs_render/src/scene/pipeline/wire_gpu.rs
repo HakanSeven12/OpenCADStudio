@@ -2442,7 +2442,55 @@ pub(super) fn build_const_bind_group(
     (std::sync::Arc::new(bg), buf)
 }
 
+/// wgpu adds a byte to a vertex buffer and aligns it for copies. A full
+/// 32 MiB run would then need its own 64 MiB DX12 heap instead of sharing
+/// one with a second run. Let the next chunk take the last segment.
+fn native_wire_chunk_len(budget: usize) -> usize {
+    let payload = budget.saturating_sub(wgpu::COPY_BUFFER_ALIGNMENT as usize);
+    (payload / std::mem::size_of::<WireInstance>()).max(1)
+}
+
+// An overlay can hold millions of segments. When even one line in the view
+// shows through, the late pass would submit them all and discard opaque
+// fragments only after rasterization. Keep spans in the existing buffers.
+// The shader still makes the final decision (display toggles and background
+// rules can make a translucent colour opaque).
+fn see_through_spans(possible: impl ExactSizeIterator<Item = bool>) -> Vec<std::ops::Range<u32>> {
+    // Bridge short opaque gaps rather than issuing a draw per dashed line.
+    // Bound the command count even if opaque and translucent objects alternate.
+    const MIN_GAP: u32 = 128;
+    const MAX_SPANS: usize = 128;
+    let len = possible.len() as u32;
+    let mut spans: Vec<std::ops::Range<u32>> = Vec::new();
+    for (index, _) in possible.enumerate().filter(|&(_, keep)| keep) {
+        let i = index as u32;
+        if let Some(last) = spans.last_mut() {
+            if i - last.end < MIN_GAP {
+                last.end = i + 1;
+                continue;
+            }
+        }
+        if spans.len() == MAX_SPANS {
+            spans.clear();
+            spans.push(0..len);
+            return spans;
+        }
+        spans.push(i..i + 1);
+    }
+    spans
+}
+
 impl WireGpu {
+    fn append_see_through(&self, out: &mut Vec<Self>, possible: impl ExactSizeIterator<Item = bool>) {
+        debug_assert_eq!(possible.len(), self.instance_count as usize);
+        out.extend(see_through_spans(possible).into_iter().map(|span| Self {
+            first_instance: self.first_instance + span.start,
+            instance_count: span.end - span.start,
+            ..self.clone()
+        }));
+    }
+
+    #[allow(clippy::too_many_arguments)]
     fn upload_native(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -2451,9 +2499,10 @@ impl WireGpu {
         consts: &[WireConst],
         mesh_edge: bool,
         label: &str,
+        mut late: Option<&mut Vec<Self>>,
     ) -> Vec<Self> {
         let max_consts = super::gpu_budget::max_storage_elements::<WireConst>(device);
-        let max_instances = super::gpu_budget::max_elements::<WireInstance>(device);
+        let max_instances = native_wire_chunk_len(super::gpu_budget::buffer_budget(device));
         let mut out = Vec::new();
         let mut remaining = instances.as_mut_slice();
         for (group, constants) in consts.chunks(max_consts).enumerate() {
@@ -2474,14 +2523,22 @@ impl WireGpu {
             let (bind_group, const_buffer) =
                 build_const_bind_group(device, queue, const_bgl, constants);
             for chunk in items.chunks(max_instances) {
-                out.push(Self {
+                let batch = Self {
                     instance_buffer: instance_buffer(device, queue, label, chunk),
                     first_instance: 0,
                     instance_count: chunk.len() as u32,
                     is_3d_mesh_edge: mesh_edge,
                     const_bind_group: Some(bind_group.clone()),
                     const_buffer: Some(const_buffer.clone()),
-                });
+                };
+                if let Some(draws) = late.as_deref_mut() {
+                    // wire_id is local to this chunk's constants after rebasing.
+                    batch.append_see_through(
+                        draws,
+                        chunk.iter().map(|item| constants[item.wire_id as usize].color[3] != 1.0),
+                    );
+                }
+                out.push(batch);
             }
         }
         out
@@ -2524,6 +2581,7 @@ impl WireGpu {
                 &consts,
                 false,
                 "wire.highlight.ibuf",
+                None,
             );
         }
 
@@ -2565,6 +2623,18 @@ impl WireGpu {
         mesh_edge: bool,
         const_bgl: Option<&wgpu::BindGroupLayout>,
     ) -> Vec<Self> {
+        Self::from_run_refs_with_late_pass(device, queue, wires, depth_map, mesh_edge, const_bgl, None)
+    }
+
+    pub(super) fn from_run_refs_with_late_pass(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        wires: &[&WireModel],
+        depth_map: &crate::scene::slot_table::DrawDepthMap,
+        mesh_edge: bool,
+        const_bgl: Option<&wgpu::BindGroupLayout>,
+        late: Option<&mut Vec<Self>>,
+    ) -> Vec<Self> {
         let Some(const_bgl) = const_bgl else {
             let max_instances = super::gpu_budget::max_elements::<PackedWireInstance>(device);
             use crate::par::prelude::*;
@@ -2583,7 +2653,7 @@ impl WireGpu {
             for mut items in per {
                 instances.append(&mut items);
             }
-            return instances
+            let batches: Vec<_> = instances
                 .chunks(max_instances)
                 .map(|chunk| Self {
                     instance_buffer: instance_buffer(
@@ -2599,6 +2669,12 @@ impl WireGpu {
                     const_buffer: None,
                 })
                 .collect();
+            if let Some(draws) = late {
+                for (batch, chunk) in batches.iter().zip(instances.chunks(max_instances)) {
+                    batch.append_see_through(draws, chunk.iter().map(|item| item.color[3] != 255));
+                }
+            }
+            return batches;
         };
         use crate::par::prelude::*;
         const WIRES_PER_PACK: usize = 512;
@@ -2635,6 +2711,7 @@ impl WireGpu {
             &consts,
             mesh_edge,
             "wire.run.hybrid.ibuf",
+            late,
         )
     }
 
@@ -2690,6 +2767,7 @@ impl WireGpu {
                 &consts,
                 mesh_edge,
                 "wire.run.ibuf",
+                None,
             );
         }
 
@@ -2772,6 +2850,7 @@ impl WireGpu {
                 &consts,
                 false,
                 "wire.batch.ibuf",
+                None,
             );
         }
 
@@ -3301,5 +3380,94 @@ mod bg_rule_tests {
         let instances = emit_wire_packed(&wire, wire.color, 0.0);
         assert_eq!(instances[0].color, [255; 4]);
         assert_eq!(instances[0]._reserved, (1 + (26u32 << 16)) as f32);
+    }
+}
+
+#[cfg(test)]
+mod sheet_zoom_tests {
+    use super::{native_wire_chunk_len, see_through_spans, WireInstance};
+
+    #[test]
+    fn native_wire_chunks_leave_room_for_the_vertex_buffer_padding() {
+        let stride = std::mem::size_of::<WireInstance>();
+        let padding = iced::wgpu::COPY_BUFFER_ALIGNMENT as usize;
+        for budget in [1024 * 1024, 32 * 1024 * 1024] {
+            let count = native_wire_chunk_len(budget);
+            assert!(count * stride + padding <= budget);
+            assert!((count + 1) * stride + padding > budget);
+            assert_eq!(native_wire_chunk_len(budget + padding), count + 1);
+        }
+        assert_eq!(native_wire_chunk_len(0), 1);
+    }
+
+    #[test]
+    fn opaque_runs_have_no_late_draw_and_transparent_runs_stay_in_order() {
+        assert!(see_through_spans(std::iter::empty()).is_empty());
+        assert!(see_through_spans([false; 512].into_iter()).is_empty());
+        let possible = (0..1000).map(|i| matches!(i, 0 | 1 | 300 | 305 | 999));
+        assert_eq!(see_through_spans(possible), [0..2, 300..306, 999..1000]);
+    }
+
+    #[test]
+    fn limiting_draws_never_drops_or_repeats_a_transparent_segment() {
+        for gap in [1, 2, 127, 128, 129, 256, 511] {
+            let input: Vec<_> = (0..65536).map(|i| i % gap == 0).collect();
+            let spans = see_through_spans(input.iter().copied());
+            assert!(spans.len() <= 128);
+            let kept: Vec<_> = spans
+                .into_iter()
+                .flatten()
+                .filter(|&i| input[i as usize])
+                .collect();
+            assert!(kept.into_iter().eq((0..65536).step_by(gap)));
+        }
+    }
+
+    #[test]
+    #[ignore = "requires a GPU adapter"]
+    fn late_spans_share_the_uploaded_buffers_and_follow_the_current_overlay() {
+        use super::super::{gpu_tests::test_device, Pipeline};
+        use super::{WireGpu, WireModel};
+
+        let (device, queue) = test_device();
+        let mut slot = Pipeline::new(&device, &queue, iced::wgpu::TextureFormat::Rgba8Unorm);
+        let mut lines: Vec<_> = (0..640)
+            .map(|index| {
+                WireModel::solid(
+                    index.to_string(),
+                    vec![[0.0; 3], [1.0, index as f32, 0.0]],
+                    [1.0; 4],
+                    false,
+                )
+            })
+            .collect();
+        lines[10].color[3] = 0.5;
+        lines[600].color[3] = 0.25;
+        let refs: Vec<_> = lines.iter().collect();
+        let depths = Default::default();
+        for layout in [slot.wire_const_bgl.as_ref(), None] {
+            let mut late = Vec::new();
+            let all = WireGpu::from_run_refs_with_late_pass(
+                &device, &queue, &refs, &depths, false, layout, Some(&mut late),
+            );
+            assert_eq!(all.len(), 1);
+            assert_eq!(all[0].instance_count, 640);
+            assert_eq!(late.len(), 2);
+            for (draw, first) in late.iter().zip([10, 600]) {
+                assert_eq!(draw.instance_buffer, all[0].instance_buffer);
+                assert_eq!(draw.const_buffer, all[0].const_buffer);
+                assert_eq!(draw.first_instance, first);
+                assert_eq!(draw.instance_count, 1);
+            }
+        }
+
+        slot.upload_overlay_wires(&device, &queue, &lines, &depths, true);
+        let shared = slot.upload_shared_overlay(&device, &queue, &lines, &depths, true);
+        slot.attach_shared_overlay(std::sync::Arc::new(shared));
+        assert_eq!(slot.gpu_overlay_late.len(), 4);
+        slot.upload_preview_wires(&device, &queue, &[], &depths);
+        assert_eq!(slot.gpu_overlay_late.len(), 4);
+        slot.upload_overlay_wires(&device, &queue, &[], &depths, false);
+        assert!(slot.gpu_overlay_late.is_empty());
     }
 }

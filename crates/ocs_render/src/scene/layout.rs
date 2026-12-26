@@ -181,7 +181,7 @@ impl Scene {
         }
         if let Some(EntityType::Viewport(sheet)) = from_doc.get_entity(source_sheet).cloned() {
             let mut sheet = *sheet;
-            rebase_viewport(&mut sheet, from_doc, &self.session.document, &Default::default());
+            rebase_viewport(&mut sheet, from_doc, &self.session.document);
             if let Some(EntityType::Viewport(target)) = self.session.document.get_entity_mut(target_sheet) {
                 **target = document::entities::Viewport {
                     common: target.common.clone(),
@@ -397,7 +397,7 @@ impl Scene {
     /// pane values are compacted to `0..N` and `model_tiles` rebuilt to match.
     pub fn set_model_panes(&mut self, config: iced::widget::pane_grid::Configuration<usize>) {
         let cam = self.view_state.camera.borrow().clone();
-        let (mode, grid_on, snap_on, spacing, plan_lock, hidden_clouds) = {
+        let (mode, grid_on, snap_on, spacing, plan_lock, hidden_clouds, geo_map) = {
             let tiles = self.view_state.model_tiles.borrow();
             let active = self
                 .view_state.active_model_tile
@@ -413,6 +413,7 @@ impl Scene {
                         t.spacing,
                         t.plan_lock.clone(),
                         Arc::clone(&t.hidden_clouds),
+                        t.geo_map,
                     )
                 })
                 .unwrap_or((
@@ -422,6 +423,7 @@ impl Scene {
                     ViewSpacing::default(),
                     PlanLock::default(),
                     Default::default(),
+                    live_map::GeoMapMode::OFF,
                 ))
         };
         self.view_state.model_panes = iced::widget::pane_grid::State::with_configuration(config);
@@ -446,6 +448,7 @@ impl Scene {
                 spacing,
                 plan_lock: plan_lock.clone(),
                 hidden_clouds: Arc::clone(&hidden_clouds),
+                geo_map,
             });
         }
         *self.view_state.model_tiles.borrow_mut() = tiles;
@@ -563,6 +566,7 @@ impl Scene {
             spacing: ViewSpacing::default(),
             plan_lock: PlanLock::default(),
             hidden_clouds: Default::default(),
+            geo_map: live_map::GeoMapMode::OFF,
         });
         let mut new_tiles = Vec::with_capacity(order.len());
         let mut new_active = 0usize;
@@ -1015,14 +1019,13 @@ pub(super) fn layout_named(document: &document::Document, name: &str) -> Option<
 }
 
 /// Points viewport `vp`, read from drawing `from`, at the objects of drawing
-/// `to`: its frozen layers by name (a layer `to` lacks is dropped), its clip
-/// boundary through `entities` (old handle to new), and its UCS, background,
-/// shade plot, visual style and sun cleared, as `from` holds those.
+/// `to`: its frozen layers by name (a layer `to` lacks is dropped), and its
+/// clip boundary, UCS, background, shade plot, visual style and sun cleared,
+/// as `from` holds those.
 pub fn rebase_viewport(
     vp: &mut document::entities::Viewport,
     from: &document::Document,
     to: &document::Document,
-    entities: &rustc_hash::FxHashMap<Handle, Handle>,
 ) {
     vp.frozen_layers = vp
         .frozen_layers
@@ -1032,10 +1035,7 @@ pub fn rebase_viewport(
             to.layers.get(name).map(|layer| layer.handle)
         })
         .collect();
-    vp.clip_boundary_handle = entities
-        .get(&vp.clip_boundary_handle)
-        .copied()
-        .unwrap_or(Handle::NULL);
+    vp.clip_boundary_handle = Handle::NULL;
     vp.ucs_handle = Handle::NULL;
     vp.base_ucs_handle = Handle::NULL;
     vp.background_handle = Handle::NULL;

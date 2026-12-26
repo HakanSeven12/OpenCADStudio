@@ -166,6 +166,12 @@ impl LinetypeUsage {
                 usage.name(&layer.line_type);
             }
         }
+        // A view template gives its linetypes to layers that come later too.
+        for template in ocs_session::view_templates::templates(doc) {
+            for rule in &template.rules {
+                usage.handle(rule.settings.linetype);
+            }
+        }
         usage
     }
 

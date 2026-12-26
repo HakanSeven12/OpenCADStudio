@@ -130,6 +130,9 @@ pub struct DocumentBoundary {
     /// notification would carry): empty at built-in boundaries = the
     /// documented "walk everything" degradation — never a wrong claim.
     pub legacy_entities: Vec<document::Handle>,
+    /// The records of that same drained set. `records` also names what undo
+    /// and redo changed.
+    pub legacy_records: Vec<(document::Handle, String)>,
     /// V4 snapshot-store correlation published for this same boundary: the
     /// exact (version, generation) a plugin can match against its loaded
     /// mapping. `None` when no snapshot was published for the boundary (no
@@ -157,6 +160,7 @@ pub fn publish_document_delta(tab_id: u64, version: u64, boundary: DocumentBound
         deleted,
         records,
         legacy_entities,
+        legacy_records,
         snapshot,
         full_refresh_required,
     } = boundary;
@@ -167,7 +171,7 @@ pub fn publish_document_delta(tab_id: u64, version: u64, boundary: DocumentBound
         tab_id,
         version,
         entities: legacy_entities,
-        records: records.clone(),
+        records: legacy_records,
     };
     // Exact categorized delta for API v27+ endpoints: the classified
     // added/modified/deleted sets with the snapshot correlation of the
@@ -178,7 +182,7 @@ pub fn publish_document_delta(tab_id: u64, version: u64, boundary: DocumentBound
         added,
         modified,
         deleted,
-        records: records.clone(),
+        records,
         snapshot,
         full_refresh_required,
     };
@@ -232,6 +236,19 @@ pub fn publish_tab_activated(tab_id: u64) {
     crate::plugin::external::with_manager(|mgr| {
         let gated = notification.clone();
         mgr.broadcast_for_api(None, &|api: u32| (api >= 65).then(|| gated.clone()));
+    });
+}
+
+pub fn publish_map_tiles_wanted(
+    plugin_id: &str,
+    tab_id: u64,
+    source: String,
+    tiles: Vec<ocs_plugin_api::live_map::MapTileId>,
+) {
+    crate::plugin::external::with_manager(|mgr| {
+        if let Some((process, 105.., true)) = mgr.grip_endpoint(plugin_id) {
+            let _ = process.notify_plugin(None, HostNotification::MapTilesWanted { tab_id, source, tiles });
+        }
     });
 }
 

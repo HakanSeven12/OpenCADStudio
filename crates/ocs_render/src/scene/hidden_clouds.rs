@@ -41,7 +41,7 @@ impl Scene {
         let hidden = Arc::new(hidden);
         // The depth of the view is that of what it shows: a cloud shown again
         // must not be cut by the depth of the others.
-        let bounds = self.block_bounds_in_view(self.model_space_block_handle(), &hidden);
+        let bounds = self.bounds_shown(self.model_space_block_handle(), &hidden);
         let fit_depth = |camera: &mut Camera| {
             camera.invalidate_model_bounds();
             if let Some((min, max)) = bounds {
@@ -88,6 +88,11 @@ impl Scene {
         self.without_hidden_clouds(self.hit_test_wires().near(cursor, radius_px, view_rot, eye, bounds))
     }
 
+    /// What the copies of [`Self::wires_without_hidden_clouds`] hold.
+    pub(super) fn hidden_cloud_wire_bytes(&self) -> usize {
+        self.caches.hidden_cloud_wires.borrow().values().map(|kept| kept.bytes).sum()
+    }
+
     /// The wires the Model view `tile` draws out of `source`: a copy without
     /// the clouds it hides, and what tells the copy from its source. `None`
     /// when the source has nothing to leave out, which is the usual case: a
@@ -106,11 +111,15 @@ impl Scene {
             cache.remove(&tile);
             return None;
         }
-        let known = cache.get(&tile).is_some_and(|kept| kept.hidden == hidden && Arc::ptr_eq(&kept.source, source));
+        let known = cache.get(&tile).is_some_and(|kept| kept.hidden == hidden && kept.source.ptr_eq(&Arc::downgrade(source)));
         if !known {
             let drawn = source.iter().any(|wire| wire.display_visible && hides(&hidden, wire));
             let wires = drawn.then(|| Arc::new(source.iter().filter(|wire| !hides(&hidden, wire)).cloned().collect()));
-            cache.insert(tile, HiddenCloudWires { hidden: Arc::clone(&hidden), source: Arc::clone(source), wires });
+            // The copies share their geometry with the source.
+            let bytes = wires.as_ref().map_or(0, |wires: &Arc<Vec<WireModel>>| {
+                wires.capacity() * std::mem::size_of::<WireModel>()
+            });
+            cache.insert(tile, HiddenCloudWires { hidden: Arc::clone(&hidden), source: Arc::downgrade(source), wires, bytes });
         }
         let wires = Arc::clone(cache.get(&tile)?.wires.as_ref()?);
         let mut hasher = rustc_hash::FxHasher::default();
@@ -127,7 +136,9 @@ pub(super) fn hides(hidden: &HiddenClouds, wire: &WireModel) -> bool {
 /// The wires of one view that hides clouds, for the wire set they come from.
 pub(super) struct HiddenCloudWires {
     hidden: HiddenClouds,
-    source: Arc<Vec<WireModel>>,
+    /// Not held: a replaced or idle set must be free to go.
+    source: std::sync::Weak<Vec<WireModel>>,
     /// `None`: the source draws nothing of them.
     wires: Option<Arc<Vec<WireModel>>>,
+    bytes: usize,
 }

@@ -277,6 +277,7 @@ impl super::OpenCADStudio {
         {
             state.screen_anchor = p;
         }
+        self.clear_navigation_hover(self.active_tab);
         self.text_inline = Some(state);
     }
 
@@ -403,5 +404,74 @@ impl super::OpenCADStudio {
     /// Discard the editor without changing the drawing.
     pub(super) fn text_inline_cancel(&mut self) {
         self.text_inline = None;
+    }
+}
+
+#[test]
+fn text_editors_suspend_rollover_and_preserve_undo() {
+    for rich in [false, true] {
+        let mut app = crate::app::OpenCADStudio::new_for_test();
+        app.tabs
+            .push(crate::app::tab_document::DocumentTab::new_drawing(1));
+        app.active_tab = 1;
+        app.tabs[1].scene.selection.borrow_mut().view.vp_size = (800., 600.);
+        let at = iced::Point::new(400., 300.);
+        let _ = app.on_viewport_move_inner(at);
+        let queued = app.pointer_pulses.hover_dwell.clone().unwrap();
+        if rich {
+            app.open_mtext_editor(DVec3::ZERO, None, "", 2.5, None);
+            app.mtext_type("test");
+        } else {
+            app.open_text_inline(DVec3::ZERO, None, "test", 2.5, TextEntityField::Text, None);
+        }
+        assert!(app.pointer_pulses.hover_dwell.is_none());
+        // A pick already in flight must not be re-armed by a late tick.
+        app.pointer_pulses.hover_dwell = Some(queued);
+        app.pointer_pulses.hover_pick_due = iced::time::Instant::now();
+        let _ = app.on_hover_dwell_tick();
+        assert!(app.pointer_pulses.hover_dwell.is_none());
+        let _ = app.on_viewport_move_inner(at);
+        app.arm_hover_after_navigation(1);
+        assert!(app.pointer_pulses.hover_dwell.is_none());
+        assert!(if rich {
+            app.mtext_commit()
+        } else {
+            app.text_inline_commit()
+        });
+        app.finish_all_pending_history();
+        let h = app.tabs[1]
+            .scene
+            .session
+            .document
+            .entities()
+            .find(|e| matches!(e, EntityType::Text(_) | EntityType::MText(_)))
+            .unwrap()
+            .common()
+            .handle;
+        let original = app.tabs[1]
+            .scene
+            .session
+            .document
+            .get_entity(h)
+            .unwrap()
+            .clone();
+        let _ = app.begin_text_edit(h);
+        let _ = app.on_viewport_move_inner(at);
+        assert!(app.pointer_pulses.hover_dwell.is_none());
+        if rich {
+            app.mtext_type("discard");
+            app.mtext_cancel();
+        } else {
+            app.text_inline.as_mut().unwrap().value.push_str("discard");
+            app.text_inline_cancel();
+        }
+        let _ = app.on_viewport_move_inner(at);
+        assert!(app.pointer_pulses.hover_dwell.is_some());
+        let saved = app.tabs[1].scene.session.document.get_entity(h).unwrap();
+        assert!(read_text_field(saved) == read_text_field(&original));
+        app.undo_active_tab();
+        assert!(app.tabs[1].scene.session.document.get_entity(h).is_none());
+        app.redo_active_tab();
+        assert!(app.tabs[1].scene.session.document.get_entity(h).is_some());
     }
 }

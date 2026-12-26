@@ -231,7 +231,7 @@ impl OpenCADStudio {
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
         let total = prepared.work.stations.len();
         let done = Arc::new(AtomicUsize::new(0));
-        let job = Job { id, tab: self.tabs[i].id, epoch: self.tabs[i].scene.epochs.geometry_epoch, key: State::key(request), stop: Arc::default(), percent: Arc::default(), result: Arc::default(), finished: None };
+        let job = Job { id, tab: self.tabs[i].id, epoch: self.tabs[i].scene.epochs.document_epoch(), key: State::key(request), stop: Arc::default(), percent: Arc::default(), result: Arc::default(), finished: None };
         let (stop, result, percent, counted) = (job.stop.clone(), job.result.clone(), job.percent.clone(), done.clone());
         self.dialogs.section_volumes_job = Some(job);
         if let Some(state) = &mut self.dialogs.section_volumes_dialog {
@@ -305,7 +305,7 @@ impl OpenCADStudio {
         };
         // Worked out on the drawing and the panel as they were: not written
         // over a change since.
-        if job.tab != self.tabs[i].id || job.epoch != self.tabs[i].scene.epochs.geometry_epoch || job.key != State::key(&request) {
+        if job.tab != self.tabs[i].id || job.epoch != self.tabs[i].scene.epochs.document_epoch() || job.key != State::key(&request) {
             return Err(crate::t!("the drawing or the panel changed since it was worked out; work it out again.").into_owned());
         }
         self.section_volumes_finish(i, &request, &prepared, &results, true)?;

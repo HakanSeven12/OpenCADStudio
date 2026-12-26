@@ -1,8 +1,9 @@
-//! The bodies of architectural objects in views that do not look straight
+//! The bodies of architectural and civil objects in views that do not look straight
 //! down. A plan shows their lines alone, as the drawing does.
 
 use super::*;
-use crate::entities::arch;
+use crate::entities::{arch, civil};
+use super::off_plan::looks_different;
 use rustc_hash::FxHashMap;
 
 /// The bodies of one space, uncoloured, and what the views made of them.
@@ -41,24 +42,25 @@ fn painted(entity: &EntityType, paint: &arch::Paint) -> EntityType {
 }
 
 struct ViewMeshes {
-    solids: Arc<Vec<MeshLodSet>>,
+    solids: Arc<MeshList>,
     viewport: Handle,
     frozen: u64,
     /// Colour 7 follows the background.
     background: [u32; 4],
-    all: Arc<Vec<MeshLodSet>>,
+    all: Arc<MeshList>,
 }
 
 impl Scene {
     /// The meshes a view draws: `solids`, and the bodies of walls, doors,
-    /// windows and multi-view blocks unless `camera` looks at the plan.
+    /// windows, multi-view blocks and civil objects unless `camera` looks at
+    /// the plan.
     pub(super) fn with_arch_bodies(
         &self,
-        solids: Arc<Vec<MeshLodSet>>,
+        solids: Arc<MeshList>,
         camera: &view::camera::Camera,
         viewport: Handle,
         frozen: &HashSet<Handle>,
-    ) -> Arc<Vec<MeshLodSet>> {
+    ) -> Arc<MeshList> {
         if Self::plan_rect_of(camera, 1.0).is_some() {
             return solids;
         }
@@ -108,7 +110,9 @@ impl Scene {
             })
         });
         let in_blocks = self.arch_bodies_in_blocks(block, frozen, (!viewport.is_null()).then_some(viewport), &members);
-        let all: Arc<Vec<MeshLodSet>> = Arc::new(solids.iter().cloned().chain(shown).chain(in_blocks).collect());
+        let all: Arc<MeshList> = Arc::new(
+            solids.iter().cloned().chain(shown.chain(in_blocks).map(Arc::new)).collect(),
+        );
         let mut cache = self.caches.arch_bodies.borrow_mut();
         // A few views draw at a time; older lists are of views that are gone.
         if cache.lists.len() >= 16 {
@@ -150,7 +154,7 @@ impl Scene {
             self.render_scene_root(block),
             |entity, context| {
                 (context.is_instanced() || !self.entity_temporarily_hidden(entity.common().handle))
-                    && render_graph::member_leads_to_kind(document, entity, &mut memo, &is_arch)
+                    && render_graph::member_leads_to_kind(document, entity, &mut memo, &|entity| looks_different(document, entity))
             },
             |entity, context| {
                 let handle = entity.common().handle;
@@ -213,9 +217,15 @@ impl Scene {
         // References of one definition share the mesh of its block.
         let mut blocks: FxHashMap<String, Option<MeshLodSet>> = FxHashMap::default();
         let mut sets = Vec::new();
-        let look = arch::Look::new(document, None);
+        let look = std::cell::OnceCell::new();
         for handle in handles {
-            let Some(entity) = document.get_entity(handle).filter(|entity| is_arch(entity)) else { continue };
+            let Some(entity) = document.get_entity(handle).filter(|entity| looks_different(document, entity)) else { continue };
+            if let Some(data) = civil_data(entity) {
+                sets.extend(civil::bodies(data, handle.value(), document).into_iter().filter_map(|(paint, body)| {
+                    Some(Placed { of: handle, paint, set: body_set(handle, &body)? })
+                }));
+                continue;
+            }
             if let Some(insert) = arch::model_block(entity, document) {
                 let set = blocks
                     .entry(insert.block_name.clone())
@@ -228,7 +238,7 @@ impl Scene {
                     });
                 sets.extend(set.map(|set| Placed { of: handle, paint: arch::Paint::default(), set }));
             } else {
-                sets.extend(arch::bodies(entity, document, &look).into_iter().filter_map(|(paint, body)| {
+                sets.extend(arch::bodies(entity, document, look.get_or_init(|| arch::Look::new(document, None))).into_iter().filter_map(|(paint, body)| {
                     Some(Placed { of: handle, paint, set: body_set(handle, &body)? })
                 }));
             }
@@ -237,9 +247,10 @@ impl Scene {
     }
 }
 
-fn is_arch(entity: &EntityType) -> bool {
-    matches!(entity, EntityType::Extended(entity)
-        if matches!(entity.data, document::entities::ExtendedEntityData::Arch(_) | document::entities::ExtendedEntityData::Aec(_)))
+fn civil_data(entity: &EntityType) -> Option<&document::classes::ToolsetEntity> {
+    let EntityType::Extended(entity) = entity else { return None };
+    let document::entities::ExtendedEntityData::Civil(data) = &entity.data else { return None };
+    Some(data)
 }
 
 /// The mesh of `body`, each face shaded flat.

@@ -225,6 +225,7 @@ pub fn history_operation_name(operation: &SolidHistoryOperation) -> &'static str
         SolidHistoryOperation::Loft(_) => "Loft",
         SolidHistoryOperation::Revolve(_) => "Revolve",
         SolidHistoryOperation::SubentColor(_) => "Face Color",
+        SolidHistoryOperation::SubentMaterial(_) => "Face Material",
     }
 }
 
@@ -247,6 +248,7 @@ fn history_step_id(operation: &SolidHistoryOperation) -> Option<i32> {
         SolidHistoryOperation::Loft(value) => &value.base,
         SolidHistoryOperation::Revolve(value) => &value.base,
         SolidHistoryOperation::SubentColor(value) => &value.base,
+        SolidHistoryOperation::SubentMaterial(value) => &value.base,
     };
     Some(base.step_id)
 }
@@ -340,6 +342,12 @@ fn history_operation_text(operation: &SolidHistoryOperation) -> String {
             "{}; color {:?}; face of step {}",
             history_base_text(&value.base),
             value.color,
+            value.operand
+        ),
+        SolidHistoryOperation::SubentMaterial(value) => format!(
+            "{}; material {}; face of step {}",
+            history_base_text(&value.base),
+            handle_text(value.material),
             value.operand
         ),
         SolidHistoryOperation::Torus(value) => format!(

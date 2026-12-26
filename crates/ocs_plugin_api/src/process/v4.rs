@@ -17,12 +17,12 @@ use crate::ipc::server::handle_plugin_request;
 use crate::ipc::transport::send;
 use crate::ipc::v4::protocol::{HostToPluginV4, NotificationEnvelope};
 use crate::ipc::v4::server::{
-    default_notify_rate_limit, run_host_reader_thread, DispatchWaker, HostIncoming, RateLimiter,
-    V4HostShared,
+    default_notify_rate_limit, run_host_reader_thread, DispatchWaker, HostIncoming,
+    PreparedRequest, RateLimiter, V4HostShared,
 };
 use crate::process::{request_kind, request_timeout, PluginError};
 
-type DeferredRequest = (u64, Option<u64>, Box<PluginRequest>);
+type DeferredRequest = (u64, Option<u64>, PreparedRequest);
 
 /// Incoming-frame queue depth between the reader thread and the consumers
 /// (review finding 4): the reader BLOCKS on a full queue — a flood of
@@ -325,6 +325,11 @@ impl V4Connection {
         self.shared.alive.load(Ordering::SeqCst)
     }
 
+    /// Whether a request of the plugin has come and is being made ready.
+    fn preparing(&self) -> bool {
+        self.shared.preparing.load(Ordering::SeqCst)
+    }
+
     /// Fix this connection's plugin identity once the manifest is read.
     pub fn attach_plugin_id(&self, id: &str) {
         *self.plugin_id.lock().unwrap_or_else(|e| e.into_inner()) = id.to_string();
@@ -472,6 +477,9 @@ impl V4Connection {
 
         let incoming = self.incoming.lock().unwrap_or_else(|e| e.into_inner());
         loop {
+            if self.preparing() {
+                deadline = deadline.max(Instant::now() + timeout);
+            }
             let remaining = deadline.saturating_duration_since(Instant::now());
             let hard_remaining =
                 hard_deadline.and_then(|end| end.checked_duration_since(Instant::now()));
@@ -545,6 +553,7 @@ impl V4Connection {
                         self.respond_to_plugin_request(host, rid, payload, on_start_interactive)?;
                     }
                 }
+                Err(mpsc::RecvTimeoutError::Timeout) if self.preparing() => {}
                 Err(mpsc::RecvTimeoutError::Timeout) => {
                     eprintln!(
                         "[plugin] V4 call recv timed out: request={kind} timeout={timeout:?} \
@@ -830,6 +839,9 @@ impl V4Connection {
         }
         drop(incoming);
         let now = Instant::now();
+        if self.preparing() {
+            state.deadline = state.deadline.max(now + state.timeout);
+        }
         let hard = state.hard_deadline.is_some_and(|end| now >= end);
         if hard || now >= state.deadline || !self.is_alive() {
             // Always logged: the process may still run after the connection
@@ -1174,7 +1186,7 @@ impl V4Connection {
         &self,
         host: &mut dyn HostApi,
         id: u64,
-        payload: Box<PluginRequest>,
+        payload: PreparedRequest,
         on_start_interactive: &mut dyn FnMut(u64),
     ) -> Result<(), PluginError> {
         // Standard context: nested commands are allowed (the caller's own
@@ -1192,7 +1204,7 @@ impl V4Connection {
         &self,
         host: &mut dyn HostApi,
         id: u64,
-        payload: Box<PluginRequest>,
+        payload: PreparedRequest,
         on_start_interactive: &mut dyn FnMut(u64),
         grip_event: bool,
     ) -> Result<(), PluginError> {
@@ -1204,7 +1216,7 @@ impl V4Connection {
         let response = handle_plugin_request(
             host,
             &plugin_id,
-            *payload,
+            *payload.request,
             on_start_interactive,
             !grip_event,
         );
@@ -1507,6 +1519,63 @@ mod tests {
             Some(v) => std::env::set_var("OCS_PLUGIN_EXECUTE_TIMEOUT_SECS", v),
             None => std::env::remove_var("OCS_PLUGIN_EXECUTE_TIMEOUT_SECS"),
         }
+    }
+
+    const SLOW: &str = "takes longer to make ready than a call waits";
+    const PANICS: &str = "panics while it is made ready";
+
+    /// Stands in for the host's preparer, which every connection of this test
+    /// process shares: only the two messages above mean anything to it.
+    fn prepare(request: &PluginRequest) -> Option<Box<dyn std::any::Any + Send>> {
+        match request {
+            PluginRequest::PushInfo(text) if text == SLOW => {
+                thread::sleep(Duration::from_secs(3));
+                Some(Box::new(()))
+            }
+            PluginRequest::PushInfo(text) if text == PANICS => panic!("{PANICS}"),
+            _ => None,
+        }
+    }
+
+    /// The host waits on a command while a request of that command is made
+    /// ready on the reader thread: that is not a silent plugin, and a preparer
+    /// that panics costs the plugin neither its request nor its connection.
+    #[test]
+    fn a_request_made_ready_for_long_or_in_vain_is_still_served() {
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        set_test_env();
+        crate::process::set_request_preparer(prepare);
+        let (host_stream, mut runner_stream) = connect_pair();
+        let conn = V4Connection::new(host_stream, Arc::new(|_, _| {}), None).unwrap();
+        let runner = thread::spawn(move || {
+            let HostToPluginV4::Request { id, .. } =
+                recv::<HostToPluginV4>(&mut runner_stream).unwrap()
+            else {
+                panic!("expected the command")
+            };
+            for (request, text) in [(1, SLOW), (2, PANICS)] {
+                let payload = PluginRequest::PushInfo(text.to_string());
+                let message = PluginToHostV4::Request {
+                    id: request,
+                    tab_id: None,
+                    payload,
+                };
+                send(&mut runner_stream, &message).unwrap();
+                let answer = recv::<HostToPluginV4>(&mut runner_stream).unwrap();
+                assert!(matches!(answer, HostToPluginV4::Response { id, .. } if id == request));
+            }
+            let payload = HostResponse::Bool(true);
+            send(&mut runner_stream, &PluginToHostV4::Response { id, payload }).unwrap();
+        });
+        let mut host = DummyHost::new();
+        let command = HostRequest::Dispatch {
+            cmd: "PHOTO".to_string(),
+        };
+        let answer = conn.call(&mut host, command, &mut |_| {}).unwrap();
+        assert!(matches!(answer, HostResponse::Bool(true)));
+        assert_eq!(host.take_push_info(), [SLOW, PANICS]);
+        runner.join().unwrap();
+        restore_test_env();
     }
 
     #[test]

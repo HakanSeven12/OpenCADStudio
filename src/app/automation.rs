@@ -14,7 +14,8 @@
 //! - `{"op":"save","path":"out.dwg"}`        — write the document (path optional
 //!                                             once opened/saved)
 //! - `{"op":"plugin_wait"}`                  — serve the plugins until they
-//!   have asked nothing for `quiet_ms`; send it before `plot`.
+//!   have asked nothing for `quiet_ms`, or until each of `plugins` said it
+//!   is done; send it before `plot`.
 //! - `{"op":"civil_station_offset",...}`     — the point at an alignment's
 //!                                             station, offset_distance across
 //!                                             it (read)
@@ -1150,8 +1151,10 @@ impl OpenCADStudio {
     /// draw for the drawing as it is now is there for a `plot` that follows.
     /// `settled` is false when they were still asking at the end.
     ///
-    /// ponytail: a plugin that works longer than `quiet_ms` without a request
-    /// counts as done; a plugin API call that says "busy" would close that.
+    /// A plugin that works longer than `quiet_ms` without a request counts as
+    /// done. With `"plugins":[id,…]` it waits for the word of each of them
+    /// (`drawing.drawn@1`) on the last change they were told of instead, and
+    /// `waiting` names those that have not given it (#5940).
     #[cfg(not(target_arch = "wasm32"))]
     fn plugin_wait(&mut self, req: &Value) -> Value {
         use ocs_plugin_api::process::{background_work_count, wait_background_work};
@@ -1164,15 +1167,42 @@ impl OpenCADStudio {
                 .map(Duration::from_millis)
                 .ok_or_else(|| err(format!("plugin_wait: \"{name}\" is a whole number from 0 to {most}"))),
         };
-        let (quiet, timeout) = match (millis("quiet_ms", 250, 5_000), millis("timeout_ms", 5_000, 10_000)) {
+        let (quiet, timeout) = match (millis("quiet_ms", 250, 5_000), millis("timeout_ms", 5_000, 60_000)) {
             (Ok(quiet), Ok(timeout)) => (quiet, timeout),
             (Err(error), _) | (_, Err(error)) => return error,
+        };
+        let named: Option<Vec<String>> = match &req["plugins"] {
+            Value::Null => None,
+            value => match serde_json::from_value(value.clone()) {
+                Ok(named) => Some(named),
+                Err(_) => return err("plugin_wait: \"plugins\" is a list of plugin ids".to_owned()),
+            },
+        };
+        if named.is_some() {
+            self.notify_plugins_document_changed();
+        }
+        let tab = &self.tabs[self.active_tab];
+        let version = self
+            .plugin_ui
+            .last_plugin_document
+            .filter(|(id, _)| *id == tab.id)
+            .map_or_else(|| tab.scene.epochs.document_epoch(), |(_, version)| version);
+        let waiting = |app: &Self| -> Vec<String> {
+            let drawn = &app.tabs[app.active_tab].plugins_drawn;
+            let done = |id: &String| drawn.get(id).is_some_and(|said| *said >= version);
+            named.iter().flatten().filter(|id| !done(id)).cloned().collect()
         };
         let start = Instant::now();
         let (mut seen, mut last) = (background_work_count(), start);
         let settled = loop {
             self.pump_plugin_requests();
-            let left = quiet.saturating_sub(last.elapsed());
+            let left = if named.is_none() {
+                quiet.saturating_sub(last.elapsed())
+            } else if waiting(self).is_empty() {
+                Duration::ZERO
+            } else {
+                timeout
+            };
             if left.is_zero() {
                 break true;
             }
@@ -1185,7 +1215,13 @@ impl OpenCADStudio {
                 (seen, last) = (count, Instant::now());
             }
         };
-        json!({"ok": true, "settled": settled, "waited_ms": start.elapsed().as_millis() as u64})
+        let mut answer =
+            json!({"ok": true, "settled": settled, "waited_ms": start.elapsed().as_millis() as u64});
+        if named.is_some() {
+            answer["version"] = json!(version);
+            answer["waiting"] = json!(waiting(self));
+        }
+        answer
     }
 
     /// Handle one JSON request line and return the JSON response.
@@ -3643,23 +3679,27 @@ mod tests {
                 ocs_plugin_api::drawing::OP_DRAWING_WRITE,
                 // v91: its records.
                 ocs_plugin_api::drawing::OP_DRAWING_RECORDS,
+                // v104: the last whole-object edits, and a plugin's word that
+                // it is done.
+                ocs_plugin_api::drawing::OP_DRAWING_EDITS,
+                ocs_plugin_api::drawing::OP_DRAWING_DRAWN,
             ]
         );
         assert_eq!(ops[0]["effect"], "Read");
-        let delete = &ops[ops.len() - 11];
+        let delete = &ops[ops.len() - 13];
         assert_eq!(delete["op_id"], ocs_plugin_api::ops::OP_DELETE);
         assert_eq!(delete["effect"], "Mutate");
-        let commands = &ops[ops.len() - 10];
+        let commands = &ops[ops.len() - 12];
         assert_eq!(commands["op_id"], ocs_plugin_api::ops::OP_COMMANDS);
         assert_eq!(commands["effect"], "Read");
-        let grant = &ops[ops.len() - 9];
+        let grant = &ops[ops.len() - 11];
         assert_eq!(grant["op_id"], ocs_plugin_api::ops::OP_READ_GRANT);
         assert_eq!(grant["effect"], "Control");
         assert_eq!(grant["max_rows_examined"], serde_json::Value::Null);
-        let stage = &ops[ops.len() - 7];
+        let stage = &ops[ops.len() - 9];
         assert_eq!(stage["op_id"], ocs_plugin_api::ops::OP_STAGE_DISCARD);
         assert_eq!(stage["effect"], "Stage");
-        let stage = &ops[ops.len() - 8];
+        let stage = &ops[ops.len() - 10];
         assert_eq!(stage["op_id"], ocs_plugin_api::ops::OP_STAGE);
         assert_eq!(stage["effect"], "Stage");
         assert_eq!(stage["max_rows_examined"], serde_json::Value::Null);

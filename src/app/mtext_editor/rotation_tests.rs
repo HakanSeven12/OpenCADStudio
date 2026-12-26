@@ -117,7 +117,7 @@ fn drawing_layout_uses_the_saved_angle_while_editor_preview_stays_upright() {
     let runs: Vec<_> = layout
         .strokes
         .iter()
-        .filter_map(|s| s.run.as_ref())
+        .filter_map(|s| s.run())
         .collect();
     assert!(!runs.is_empty());
     assert!(runs

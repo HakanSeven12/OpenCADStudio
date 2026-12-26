@@ -53,6 +53,10 @@ pub(crate) const APP_VARS: &[AppVar] = &[
         run: setvar_rebuild_2d,
     },
     AppVar {
+        names: &["GEOMAPMODE"],
+        run: setvar_geomapmode,
+    },
+    AppVar {
         names: &["MBUTTONPAN"],
         run: setvar_mbuttonpan,
     },
@@ -603,6 +607,13 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     &["LINETYPE3DPLINEON", "LINETYPE3DPLINEOFF"],
     start_linetype_3d_pline
 ));
+
+fn setvar_geomapmode(app: &mut OpenCADStudio, i: usize, _name: &String, value: &Option<String>) -> Outcome {
+    match value {
+        Some(_) => Err("SETVAR: GEOMAPMODE is read-only here — use the GEOMAP command.".into()),
+        None => Ok((format!("GEOMAPMODE = {}", app.tabs[i].scene.geo_map_mode().number()), false)),
+    }
+}
 
 fn setvar_mbuttonpan(
     app: &mut OpenCADStudio,

@@ -160,6 +160,7 @@ mod conform_string;
 pub(in crate::app) mod extend_grade;
 pub(in crate::app) mod alignment_report;
 mod mc_export;
+mod plan_sheets;
 mod review_notes;
 mod conform_point;
 /// Millimetres in a drawing unit; a unitless drawing is taken as metres.
@@ -227,6 +228,9 @@ mod user_commands;
 pub(in crate::app) use user_commands::UserRun;
 mod view;
 mod view_presets;
+mod view_templates;
+#[cfg(test)]
+mod view_templates_tests;
 mod viewport_areas;
 #[cfg(test)]
 mod viewport_areas_tests;
@@ -956,6 +960,7 @@ impl OpenCADStudio {
                     | "-PLOT"
                     | "VPORTS"
                     | "MVIEW"
+                    | "PLANSHEETS"
                     | "WBLOCK"
                     | "PURGE"
                     | "RENAME"
@@ -1492,6 +1497,7 @@ inventory::submit!(crate::command::CommandRegistration {
         "LAYTRANS",
         "DWGUNITS",
         "GEOGRAPHICLOCATION",
+        "GEOMAP",
         "LAYMRG",
         "LAYERSTATE",
         "LAS",

@@ -6114,6 +6114,36 @@ mod tests {
         assert_eq!(rows.iter().filter(|e| e.name == "INNER").count(), 1);
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn xref_missing_rows_do_not_trigger_a_scan_of_unloaded_drawings() {
+        use crate::io::xref_model::UnloadKey;
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path();
+        let (mid, inner) = write_nested_fixture(base);
+        let other = base.join("direct.dwg");
+        std::fs::rename(&inner, &other).unwrap();
+        let (mut host, parent) = xref_doc_with("MID", &mid.to_string_lossy());
+        for (name, path) in [("INNER", &inner), ("DIRECT", &other)] {
+            let mut record = document::tables::BlockRecord::new(name);
+            record.flags.is_xref = true;
+            record.handle = host.allocate_handle();
+            record.xref_path = path.to_string_lossy().into_owned();
+            host.block_records.add(record).unwrap();
+        }
+        let mut line = document::entities::Line::new();
+        line.common.owner_handle = host.block_records.get("DIRECT").unwrap().handle;
+        host.add_entity(EntityType::Line(line)).unwrap();
+        let off = [UnloadKey::Direct(parent)].into_iter().collect();
+        // Reading MID just to match an unresolved name would hide INNER.
+        // DIRECT has real content, so it must not trigger that read either.
+        let entries = collect_entries(&host, base, &off);
+        assert!(entries.iter().any(|e| {
+            e.name == "INNER" && e.parent_key.is_none() && e.status == RefStatus::NotFound
+        }));
+        assert!(entries.iter().any(|e| e.name == "DIRECT"));
+    }
+
     #[test]
     fn unloading_one_occurrence_hides_only_its_descendants() {
         use crate::io::xref_model::UnloadKey;

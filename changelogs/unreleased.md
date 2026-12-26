@@ -372,7 +372,7 @@ A field in an attribute definition goes along when its block goes to another dra
 
 The MTEXT editor shows a text in its own colour or its layer's while you edit it.
 
-`VIEWTEMPLATE` makes a view template from a layer state and links layout viewports to it, so they keep the same layers and, if wanted, the same scale. `UPDATE` brings them up to date, a viewport changed by hand keeps its change until `RESET`, and `UNLINK` or `DELETE` leaves them as they look.
+`VIEWTEMPLATE` makes a view template from a layer state and links layout viewports to it, so they keep the same layers and, if wanted, the same scale. `UPDATE` brings them up to date, a viewport changed by hand keeps its change until `RESET`, and `UNLINK` or `DELETE` leaves them as they look. `VIEWTEMPLATE` alone, or **View Templates** on the Layout tab, opens a window to edit the templates: name, scale and rules, with the layers that each rule matches. Nothing changes in the drawing until **Apply** (#5988).
 
 ## Files
 

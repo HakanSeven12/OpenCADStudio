@@ -5785,6 +5785,7 @@ layout =
     .plan-sheets-model-space-first = PLANSHEETS: siirry ensin malliavaruuteen.
     .plan-sheets-made = PLANSHEETS: "__ocs_fmt_0__": arkkeja: __ocs_fmt_1__, asettelut __ocs_fmt_2__–__ocs_fmt_3__.
     .plan-sheets-kept = PLANSHEETS: ei enää sarjassa, säilytetty, koska siinä on muita objekteja: __ocs_fmt_0__.
+    .plan-sheets-continued-on = Jatkuu: __ocs_fmt_0__
     .plan-sheets-change-option = Muuta
     .plan-sheets-turn-option = Käännä
     .active = Aktiivinen

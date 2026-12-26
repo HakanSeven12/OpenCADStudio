@@ -5785,6 +5785,7 @@ layout =
     .plan-sheets-model-space-first = PLANSHEETS: първо преминете в пространството на модела.
     .plan-sheets-made = PLANSHEETS: "__ocs_fmt_0__": листове: __ocs_fmt_1__, оформления от __ocs_fmt_2__ до __ocs_fmt_3__.
     .plan-sheets-kept = PLANSHEETS: вече не е в комплекта, запазено, защото съдържа други обекти: __ocs_fmt_0__.
+    .plan-sheets-continued-on = Продължава на __ocs_fmt_0__
     .plan-sheets-change-option = Промяна
     .plan-sheets-turn-option = Завъртане
     .active = Активно

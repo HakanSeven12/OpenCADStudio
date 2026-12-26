@@ -5742,6 +5742,7 @@ layout =
     .plan-sheets-model-space-first = PLANSHEETS: önce model uzayına geçin.
     .plan-sheets-made = PLANSHEETS: "__ocs_fmt_0__": paftalar: __ocs_fmt_1__, yerleşimler __ocs_fmt_2__ - __ocs_fmt_3__.
     .plan-sheets-kept = PLANSHEETS: artık takımda değil, üzerinde başka nesneler olduğu için tutuldu: __ocs_fmt_0__.
+    .plan-sheets-continued-on = Devamı: __ocs_fmt_0__
     .plan-sheets-change-option = Değiştir
     .plan-sheets-turn-option = Döndür
     .active = Etkin

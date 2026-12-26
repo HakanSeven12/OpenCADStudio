@@ -5789,6 +5789,7 @@ layout =
     .plan-sheets-model-space-first = PLANSHEETS: nejprve přejděte do modelového prostoru.
     .plan-sheets-made = PLANSHEETS: "__ocs_fmt_0__": listy: __ocs_fmt_1__, rozvržení __ocs_fmt_2__ až __ocs_fmt_3__.
     .plan-sheets-kept = PLANSHEETS: již není v sadě, ponecháno, protože obsahuje jiné objekty: __ocs_fmt_0__.
+    .plan-sheets-continued-on = Pokračuje na: __ocs_fmt_0__
     .plan-sheets-change-option = Změnit
     .plan-sheets-turn-option = Otočit
     .active = Aktivní

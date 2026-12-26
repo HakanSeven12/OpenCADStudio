@@ -5777,6 +5777,7 @@ layout =
     .plan-sheets-model-space-first = PLANSHEETS: előbb váltson modelltérre.
     .plan-sheets-made = PLANSHEETS: "__ocs_fmt_0__": lapok: __ocs_fmt_1__, elrendezések: __ocs_fmt_2__ – __ocs_fmt_3__.
     .plan-sheets-kept = PLANSHEETS: már nincs a készletben, de megmaradt, mert más objektumok vannak rajta: __ocs_fmt_0__.
+    .plan-sheets-continued-on = Folytatás: __ocs_fmt_0__
     .plan-sheets-change-option = Módosítás
     .plan-sheets-turn-option = Elforgatás
     .active = Aktív

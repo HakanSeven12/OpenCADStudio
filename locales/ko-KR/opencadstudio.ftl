@@ -5785,6 +5785,7 @@ layout =
     .plan-sheets-model-space-first = PLANSHEETS: 먼저 모형 공간으로 전환하십시오.
     .plan-sheets-made = PLANSHEETS: "__ocs_fmt_0__": 시트: __ocs_fmt_1__, 배치 __ocs_fmt_2__ ~ __ocs_fmt_3__.
     .plan-sheets-kept = PLANSHEETS: 더 이상 세트에 없지만 다른 객체가 있어 유지됨: __ocs_fmt_0__.
+    .plan-sheets-continued-on = __ocs_fmt_0__에 계속
     .plan-sheets-change-option = 변경
     .plan-sheets-turn-option = 회전
     .active = 활성

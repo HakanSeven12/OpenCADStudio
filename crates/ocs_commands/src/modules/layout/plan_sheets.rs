@@ -10,6 +10,7 @@
 //
 // The paper and the scale are given and the number of sheets follows from
 // them. Change asks the same for a set made before, over its own area.
+// Neighbours share a match line in the middle of their overlap.
 
 use glam::{DVec2, DVec3, Vec2Swizzles};
 
@@ -97,6 +98,81 @@ impl Settings {
             view,
             centres,
         })
+    }
+}
+
+/// The height of a "continued on" label on the paper, and the room left
+/// around it, in millimetres.
+pub const LABEL_HEIGHT: f64 = 3.0;
+const LABEL_GAP: f64 = 1.5;
+
+/// Where a sheet ends and a neighbour goes on. Millimetres on the paper,
+/// from its lower left corner.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MatchLine {
+    pub ends: [DVec2; 2],
+    /// The middle of its label.
+    pub label: DVec2,
+    /// It runs up the sheet, and its label with it.
+    pub upright: bool,
+    /// The sheet that goes on there, counted from 0.
+    pub other: usize,
+}
+
+impl Settings {
+    /// The match lines of sheet `index` of `grid`, one for each neighbour.
+    /// They are in the middle of the overlap, so both sheets mark the same
+    /// line of the plan, and they stop at each other.
+    pub fn match_lines(&self, grid: &Grid, index: usize) -> Vec<MatchLine> {
+        let (row, column) = (index / grid.columns, index % grid.columns);
+        let edge = grid.view / 2.0;
+        let cut = edge - DVec2::splat(self.overlap / 2.0);
+        // Left, right, down, up.
+        let others = [
+            (column > 0).then(|| index - 1),
+            (column + 1 < grid.columns).then(|| index + 1),
+            (row + 1 < grid.rows).then(|| index + grid.columns),
+            (row > 0).then(|| index - grid.columns),
+        ];
+        let reach = |side: usize| {
+            let along = if side < 2 { 0 } else { 1 };
+            if others[side].is_some() {
+                cut[along]
+            } else {
+                edge[along]
+            }
+        };
+        // The label goes outside its line, where the neighbour shows the plan
+        // too, or inside when the paper ends too soon.
+        let out = LABEL_GAP + LABEL_HEIGHT / 2.0;
+        let out = if self.overlap / 2.0 + self.margin >= 2.0 * out {
+            out
+        } else {
+            -out
+        };
+        others
+            .into_iter()
+            .enumerate()
+            .filter_map(|(side, other)| {
+                let upright = side < 2;
+                let sign = if side % 2 == 0 { -1.0 } else { 1.0 };
+                let (at, low, high) = if upright {
+                    (cut.x, -reach(2), reach(3))
+                } else {
+                    (cut.y, -reach(0), reach(1))
+                };
+                let point = |across: f64, along: f64| {
+                    let p = DVec2::new(sign * across, along);
+                    self.paper / 2.0 + if upright { p } else { p.yx() }
+                };
+                Some(MatchLine {
+                    ends: [point(at, low), point(at, high)],
+                    label: point(at + out, (low + high) / 2.0),
+                    upright,
+                    other: other?,
+                })
+            })
+            .collect()
     }
 }
 

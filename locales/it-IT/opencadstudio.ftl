@@ -5785,6 +5785,7 @@ layout =
     .plan-sheets-model-space-first = PLANSHEETS: passare prima allo spazio modello.
     .plan-sheets-made = PLANSHEETS: "__ocs_fmt_0__": fogli: __ocs_fmt_1__, layout da __ocs_fmt_2__ a __ocs_fmt_3__.
     .plan-sheets-kept = PLANSHEETS: non più nel gruppo, conservato perché contiene altri oggetti: __ocs_fmt_0__.
+    .plan-sheets-continued-on = Continua su __ocs_fmt_0__
     .plan-sheets-change-option = Modifica
     .plan-sheets-turn-option = Ruota
     .active = Attivo

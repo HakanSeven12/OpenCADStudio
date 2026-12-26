@@ -14,11 +14,12 @@ use iced::Task;
 use crate::app::{Message, OpenCADStudio};
 use crate::command::CadCommand;
 use crate::modules::layout::plan_sheets::{
-    layout_name, Drawing, PlanSheetsCommand, Request, Settings, NAME,
+    layout_name, Drawing, PlanSheetsCommand, Request, Settings, LABEL_HEIGHT, NAME,
 };
-use crate::scene::plan_sheets::SheetView;
+use crate::scene::plan_sheets::{SheetMatchLine, SheetView};
 
-/// The XDATA application that marks the viewports of a set.
+/// The XDATA application that marks the viewports of a set, and the match
+/// lines and labels drawn for it.
 const APP: &str = "OCS_PLANSHEETS";
 
 /// A viewport of a set, as its XDATA says.
@@ -88,6 +89,23 @@ fn marked(entity: &EntityType) -> Option<Marked> {
             factor,
         },
     })
+}
+
+/// What the command drew for `set` on the layouts of `blocks`, without the
+/// viewports. A copy on another layout is the user's.
+fn drawn_for(doc: &Document, set: &str, blocks: &HashSet<Handle>) -> Vec<Handle> {
+    doc.entities()
+        .filter(|entity| {
+            let common = entity.common();
+            blocks.contains(&common.owner_handle)
+                && !matches!(entity, EntityType::Viewport(_))
+                && common.extended_data.records().iter().any(|record| {
+                    record.application_name == APP
+                        && matches!(record.values.first(), Some(XDataValue::String(of)) if of.eq_ignore_ascii_case(set))
+                })
+        })
+        .map(|entity| entity.common().handle)
+        .collect()
 }
 
 /// The layouts by block record.
@@ -179,6 +197,8 @@ impl OpenCADStudio {
         } else {
             BTreeMap::new()
         };
+        let blocks: HashSet<Handle> = before.values().map(|(_, block)| *block).collect();
+        let old = drawn_for(doc, &request.set, &blocks);
         let gone = before.split_off(&(last + 1));
         // Every sheet's layout: the one it has, or the name of a new one.
         let mut names = Vec::with_capacity(last);
@@ -205,6 +225,11 @@ impl OpenCADStudio {
         }
         self.push_undo_snapshot(i, NAME);
         let scene = &mut self.tabs[i].scene;
+        // Also on a locked layer: the old ones are wrong now.
+        for handle in &old {
+            scene.session.document.remove_text_field(*handle);
+        }
+        scene.erase_constraint_owned(&old);
         for (index, name) in names.iter().enumerate() {
             let number = index + 1;
             let viewport = before.get(&number).map(|(viewport, _)| *viewport);
@@ -231,6 +256,29 @@ impl OpenCADStudio {
                 );
             }
         }
+        if last > 1 {
+            scene.ensure_match_line_layers();
+        }
+        let label = crate::tf!("Continued on {}", r"%<\_FldIdx 0>%");
+        for (index, name) in names.iter().enumerate() {
+            for line in settings.match_lines(&grid, index) {
+                let other = &names[line.other];
+                let line = SheetMatchLine {
+                    ends: line.ends,
+                    label: line.label,
+                    label_height: LABEL_HEIGHT,
+                    upright: line.upright,
+                };
+                for handle in scene.draw_match_line(name, &line, &label, other) {
+                    crate::entities::dispatch::set_entity_xdata(
+                        &mut scene.session.document,
+                        handle,
+                        APP,
+                        Some(vec![XDataValue::String(request.set.clone())]),
+                    );
+                }
+            }
+        }
         // The sheets it no longer takes: a layout with nothing else on it
         // goes, one with objects of the user's stays without our viewport.
         let ours: Vec<Handle> = gone.values().map(|(viewport, _)| *viewport).collect();
@@ -249,6 +297,7 @@ impl OpenCADStudio {
         }
         scene.epochs.camera_generation += 1;
         scene.bump_geometry();
+        self.sync_layer_panel(i);
         self.tabs[i].dirty = true;
         self.refresh_properties();
         let mut lines = vec![crate::tf!(

@@ -5185,6 +5185,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "PLANSHEETS: switch to model space first." => Some(("layout", "plan-sheets-model-space-first")),
         "PLANSHEETS: \"{}\": sheets: {}, layouts {} to {}." => Some(("layout", "plan-sheets-made")),
         "PLANSHEETS: no longer in the set, kept because other objects are on it: {}." => Some(("layout", "plan-sheets-kept")),
+        "Continued on {}" => Some(("layout", "plan-sheets-continued-on")),
         "Change" => Some(("layout", "plan-sheets-change-option")),
         "Turn" => Some(("layout", "plan-sheets-turn-option")),
         "MVIEW Insert view  Choose a named view or [New]:" => Some(("layout", "mview-insert-view-choose-a-named-view-or-new")),

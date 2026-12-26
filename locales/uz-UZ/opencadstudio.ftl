@@ -5787,6 +5787,7 @@ layout =
     .plan-sheets-model-space-first = PLANSHEETS: avval model fazosiga öting.
     .plan-sheets-made = PLANSHEETS: "__ocs_fmt_0__": varaqlar: __ocs_fmt_1__, maketlar __ocs_fmt_2__ dan __ocs_fmt_3__ gaça.
     .plan-sheets-kept = PLANSHEETS: endi töplamda emas, unda boşqa obyektlar borligi uçun saqlandi: __ocs_fmt_0__.
+    .plan-sheets-continued-on = Davomi: __ocs_fmt_0__
     .plan-sheets-change-option = Özgartiriş
     .plan-sheets-turn-option = Buriş
     .active = Faol

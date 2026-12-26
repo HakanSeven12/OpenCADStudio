@@ -5784,6 +5784,7 @@ layout =
     .plan-sheets-model-space-first = PLANSHEETS: zuerst in den Modellbereich wechseln.
     .plan-sheets-made = PLANSHEETS: "__ocs_fmt_0__": Blätter: __ocs_fmt_1__, Layouts __ocs_fmt_2__ bis __ocs_fmt_3__.
     .plan-sheets-kept = PLANSHEETS: nicht mehr im Satz, aber behalten, weil andere Objekte darauf sind: __ocs_fmt_0__.
+    .plan-sheets-continued-on = Fortsetzung auf __ocs_fmt_0__
     .plan-sheets-change-option = Ändern
     .plan-sheets-turn-option = Drehen
     .active = Aktiv

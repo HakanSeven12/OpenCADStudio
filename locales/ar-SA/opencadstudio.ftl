@@ -5802,6 +5802,7 @@ layout =
     .plan-sheets-model-space-first = PLANSHEETS: انتقل إلى فضاء النموذج أولاً.
     .plan-sheets-made = PLANSHEETS: "__ocs_fmt_0__": الأوراق: __ocs_fmt_1__، التخطيطات من __ocs_fmt_2__ إلى __ocs_fmt_3__.
     .plan-sheets-kept = PLANSHEETS: لم يعد ضمن المجموعة، وتم الاحتفاظ به لوجود كائنات أخرى عليه: __ocs_fmt_0__.
+    .plan-sheets-continued-on = يتبع في __ocs_fmt_0__
     .plan-sheets-change-option = تغيير
     .plan-sheets-turn-option = تدوير
     .active = نشط

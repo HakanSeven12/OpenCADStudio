@@ -5787,6 +5787,7 @@ layout =
     .plan-sheets-model-space-first = PLANSHEETS: passez d'abord à l'espace objet.
     .plan-sheets-made = PLANSHEETS: "__ocs_fmt_0__" : feuilles : __ocs_fmt_1__, présentations __ocs_fmt_2__ à __ocs_fmt_3__.
     .plan-sheets-kept = PLANSHEETS: ne fait plus partie du jeu, conservée car elle contient d'autres objets : __ocs_fmt_0__.
+    .plan-sheets-continued-on = Suite sur __ocs_fmt_0__
     .plan-sheets-change-option = Modifier
     .plan-sheets-turn-option = Tourner
     .active = Actif

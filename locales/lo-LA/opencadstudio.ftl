@@ -5787,6 +5787,7 @@ layout =
     .plan-sheets-model-space-first = PLANSHEETS: ປ່ຽນໄປພື້ນທີ່ໂມເດລກ່ອນ.
     .plan-sheets-made = PLANSHEETS: "__ocs_fmt_0__": ແຜ່ນ: __ocs_fmt_1__, ແຜນຈັດວາງ __ocs_fmt_2__ ຫາ __ocs_fmt_3__.
     .plan-sheets-kept = PLANSHEETS: ບໍ່ຢູ່ໃນຊຸດແລ້ວ ແຕ່ເກັບໄວ້ເພາະມີວັດຖຸອື່ນ: __ocs_fmt_0__.
+    .plan-sheets-continued-on = ຕໍ່ໃນ __ocs_fmt_0__
     .plan-sheets-change-option = ປ່ຽນ
     .plan-sheets-turn-option = ໝຸນ
     .active = ໃຊ້ງານຢູ່

@@ -5781,6 +5781,7 @@ layout =
     .plan-sheets-model-space-first = PLANSHEETS: 請先切換到模型空間。
     .plan-sheets-made = PLANSHEETS: 「__ocs_fmt_0__」：圖紙：__ocs_fmt_1__，配置 __ocs_fmt_2__ 至 __ocs_fmt_3__。
     .plan-sheets-kept = PLANSHEETS: 已不在圖紙組中，因含有其他物件而保留：__ocs_fmt_0__。
+    .plan-sheets-continued-on = 續見 __ocs_fmt_0__
     .plan-sheets-change-option = 變更
     .plan-sheets-turn-option = 旋轉
     .active = 啟用

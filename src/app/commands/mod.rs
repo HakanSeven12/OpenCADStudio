@@ -2003,6 +2003,7 @@ inventory::submit!(crate::command::CommandRegistration {
         "PERF",
         "PERSP",
         "PLOT",
+        "PREVIEW",
         "PRINTERS",
         "PLOTSTYLE",
         "PLOTSTYLEEDITOR",

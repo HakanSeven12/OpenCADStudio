@@ -1748,25 +1748,24 @@ mod tests {
     #[test]
     fn a_command_ocs_lacks_is_greyed_out_and_has_no_key_tip() {
         let mut ribbon = Ribbon::default();
-        let preview = QatItem::Command("PREVIEW".into());
-        assert!(!ribbon.item_runs(&preview));
+        let missing = QatItem::Command("NOSUCHCOMMAND".into());
+        assert!(!ribbon.item_runs(&missing));
         assert!(ribbon.item_runs(&QatItem::Command("SHEETSET".into())));
         assert!(ribbon.item_runs(&QatItem::Command("MEASURE_MENU".into())));
         assert!(ribbon.item_runs(&QatItem::Builtin(QatBuiltin::UserInterface)));
         assert!(matches!(
-            ribbon.qat_look("PREVIEW"),
+            ribbon.qat_look("NOSUCHCOMMAND"),
             QatLook::Plain { runs: false, .. }
         ));
 
         // A ribbon button's command runs although it is not registered.
         assert!(!crate::ui::menu_bar::implemented("_SSMTOGGLE"));
         assert!(ribbon.item_runs(&QatItem::Command("_SSMTOGGLE".into())));
-        assert!(!ribbon.item_runs(&QatItem::Command("NOSUCHCOMMAND".into())));
 
         // The customize menu cannot add it, but can take it off again.
-        assert!(!ribbon.can_toggle(&preview));
-        ribbon.layout.qat = vec![QatItem::Command("LINE".into()), preview.clone()];
-        assert!(ribbon.can_toggle(&preview));
+        assert!(!ribbon.can_toggle(&missing));
+        ribbon.layout.qat = vec![QatItem::Command("LINE".into()), missing.clone()];
+        assert!(ribbon.can_toggle(&missing));
         let tips = ribbon.qat_tips();
         assert_eq!(tips.len(), 1);
         assert_eq!(tips[0].target, "LINE");

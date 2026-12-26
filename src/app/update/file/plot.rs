@@ -1790,7 +1790,7 @@ impl OpenCADStudio {
             Err(error) => self.command_line.push_error(&error),
         }
         if reopen_plot {
-            self.active_modal = Some(crate::app::ModalKind::Plot);
+            self.active_modal = self.modal_behind_preview();
             // A desktop preview drew its sheet: show it in the Plot Preview window.
             #[cfg(not(target_arch = "wasm32"))]
             if let Some(page) = crate::output::print_to_printer::take_preview_page() {
@@ -3098,8 +3098,23 @@ impl OpenCADStudio {
 
     /// Open the full Plot / Print dialog, seeding its state from the active
     /// layout's plot settings and the printers found on the system.
+    /// PREVIEW: the Plot Preview at once, with the settings the Plot dialog
+    /// would open with.
+    pub(in crate::app) fn open_plot_preview(&mut self) -> Task<Message> {
+        let opened = self.on_plot_dialog_open();
+        self.plot_ui.plot_preview_alone = true;
+        Task::batch([opened, self.on_plot_dlg_commit(true)])
+    }
+
+    /// What the Plot Preview goes back to: the Plot dialog it was opened
+    /// from, or the drawing.
+    fn modal_behind_preview(&self) -> Option<crate::app::ModalKind> {
+        (!self.plot_ui.plot_preview_alone).then_some(crate::app::ModalKind::Plot)
+    }
+
     pub(in crate::app) fn on_plot_dialog_open(&mut self) -> Task<Message> {
         use crate::io::paper_catalog::Orientation;
+        self.plot_ui.plot_preview_alone = false;
 
         let cur = self.tabs[self.active_tab].scene.session.current_layout.clone();
         let same_context = self
@@ -4017,7 +4032,7 @@ impl OpenCADStudio {
             M::Preview => self.on_plot_dlg_commit(true),
             M::PreviewClose => {
                 self.plot_ui.plot_preview = None;
-                self.active_modal = Some(crate::app::ModalKind::Plot);
+                self.active_modal = self.modal_behind_preview();
                 Task::none()
             }
             M::PreviewFit => {
@@ -4026,7 +4041,7 @@ impl OpenCADStudio {
             }
             M::PreviewPlot => {
                 self.plot_ui.plot_preview = None;
-                self.active_modal = Some(crate::app::ModalKind::Plot);
+                self.active_modal = self.modal_behind_preview();
                 self.on_plot_dlg_commit(false)
             }
             M::Commit if self.print_all.print_all_options => {
@@ -4490,7 +4505,7 @@ impl OpenCADStudio {
             let Some(page) = job else {
                 self.command_line
                     .push_error(crate::t!("Plot area is empty. Pick a larger window.").as_ref());
-                self.active_modal = Some(crate::app::ModalKind::Plot);
+                self.active_modal = self.modal_behind_preview();
                 return Task::none();
             };
             if !preview

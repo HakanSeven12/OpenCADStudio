@@ -276,6 +276,10 @@ The External References palette can hide and restore a nested DWG under one pare
 
 Space steps a hot grip through Stretch, Move, Rotate, Scale and Mirror also while the caret is in the command line, where it placed the grip instead, and on the grips of circles and rectangles (#5060).
 
+`D` at a circle's quadrant grip takes the diameter instead of the radius, as in `CIRCLE`; `R` goes back to the radius (#5994).
+
+The grip at the centre of a group takes clicks again: it moves the group, and Space, the right-click menu and the typed modes work on the whole group (#5992).
+
 A grip edit works the curves near the cursor out once for the drawing and the grip's original shape together. A cursor that rests on a point is acquired for tracking without another move. Dragging a minor-axis grip of an ellipse keeps the axis from the start of the drag, and crossings with very long polylines are found again in crowded places (#5422).
 
 ## Images in sheet viewports
@@ -336,6 +340,14 @@ A letter goes to the graphics card as its four corners. It went as the six corne
 
 Attaching a point cloud asks whether it is georeferenced and whether it is scaled to the grid (**Attach Point Cloud**, or *Georeferencing* in `-POINTCLOUDATTACH`). A cloud that is not scaled takes the combined factor (grid and height) in east and north; its heights stay. The Point Cloud Manager lists the clouds under *Fixed* and *Floating*, and Properties has a scale for the plan and one for the heights (#5841).
 
+## Plot Preview
+
+`PREVIEW` opens the Plot Preview window with the page setup of the layout, and **Plot Preview** in the File menu and on the Quick Access Toolbar is no longer greyed out. `-PREVIEW` writes the SVG file that `PREVIEW` wrote before (#5995).
+
+## Images clipped to the photo
+
+`IMAGECLIP` has an **Outline** option, and the Image tab a **Clip to Photo** button: an orthophoto is clipped to the photo itself, without the white or black painted around it. The result is an ordinary clip boundary (#5993).
+
 ## A map behind the drawing
 
 `GEOMAP` shows an aerial photo or a road map behind the drawing, in plan and in 3D, for the Model view or for one viewport of a sheet. The pictures come from a plugin (Plugin API v105); without one that offers a map there is nothing to show. The drawing needs a location (`GEOGRAPHICLOCATION`). The map is not an object and is not plotted.
@@ -355,6 +367,8 @@ A number typed at `getdist`, `getangle` or `getorient` and an `initget` keyword 
 ## Undo and Redo of plugins
 
 A plugin group that removes everything it added leaves no undo step, and Redo still works after it (#5964).
+
+The same goes for a group that goes to another layout, whether it comes back or ends there (#5964).
 
 Undo and redo of a plugin step that changed objects and wrote the plugin's own records no longer rebuild the whole drawing. The two states are compared at that moment, and when only the step's objects and those records differ, just these are redrawn and named to plugins: `records` in `DocumentChangedDelta` now also holds the records that undo and redo changed. A step that also changed something else, such as a layer or a block definition, still takes the full path. What a plugin draws in answer to an undo no longer takes the handle of an object that redo brings back.
 

@@ -24,7 +24,7 @@ A name may use wildcards: `*` matches any run of characters, `?` one character, 
 
 ## Notes
 - Each attribute takes the position and text settings of its definition, placed through the reference's insertion point, scale and rotation.
-- Attribute values are kept. New attributes get the default value. Attributes whose definition was removed are dropped.
+- Attribute values are kept, except where the definition has a field: the field replaces the value. New attributes get the default value. Attributes whose definition was removed are dropped.
 - The references of a dynamic block are updated too. Selecting a dynamic block reference names the block itself, not its anonymous copy.
 - References on locked layers are skipped.
 - If the block has no attributes, a message says so.

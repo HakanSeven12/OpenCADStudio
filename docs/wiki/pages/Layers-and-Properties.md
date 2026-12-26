@@ -42,6 +42,8 @@ The tree on the left of the Layer Manager narrows the list:
 
 <img src="images/icons/layers/laystate.svg" width="20" alt=""> `LAYERSTATE` saves the on, freeze, lock, plot, colour and other settings of every layer under a name, so you can switch between, say, a "Furniture plan" and an "Electrical plan" of the same drawing. Layer states are saved in the drawing and can be exported to and imported from other drawings.
 
+A layer state is applied once. To make layout viewports *follow* a set of layer settings, also for layers you add later, make a view template from the state with [`VIEWTEMPLATE`](VIEWTEMPLATE-Command).
+
 ### Importing layers
 
 The Layer Manager's **Import** brings layer definitions in from another drawing. `LAYTRANS` maps the layer names of a drawing to a standard: pick the layers, pick the target names, and the objects move across.

@@ -45,15 +45,20 @@ pub(super) fn prune(doc: &Document, entries: &mut Vec<ReferenceEntry>) {
         {
             nested.add(&entry.name, &entry.saved_path, entry.found_at.as_deref());
         }
-        // If the live branches explain every saved copy, leave unloaded
-        // files alone. A lone unmatched definition cannot be its own owner.
-        let mut unexplained = entries.iter().filter(|e| {
-            candidate(e) && !nested.contains(&e.name, &e.saved_path, e.found_at.as_deref())
+        // A saved copy has no content of its own. Neither a missing path
+        // nor an explicitly unloaded definition is evidence that we should
+        // read a dormant drawing. Keep these rows available for repair.
+        let probe = entries.iter().any(|e| {
+            candidate(e)
+                && matches!(e.status, RefStatus::Loaded | RefStatus::Stale)
+                && e.found_at.is_some()
+                && !nested.contains(&e.name, &e.saved_path, e.found_at.as_deref())
+                && doc
+                    .block_records
+                    .get(&e.name)
+                    .is_some_and(|r| r.entity_handles.is_empty())
         });
-        if let Some(first) = unexplained.next() {
-            let only = unexplained.next().is_none().then_some(first.key);
-            nested.include_inactive(doc, entries, only);
-        }
+        nested.include_inactive(doc, entries, probe);
     }
     let mut hidden = HashSet::default();
     entries.retain(|entry| {
@@ -99,7 +104,7 @@ impl NestedDrawings {
 
     /// Keep a saved mirror out of the host rows even when its parent is
     /// unloaded. No child is published or attached to the open document.
-    fn include_inactive(&mut self, doc: &Document, roots: &[ReferenceEntry], only: Option<u64>) {
+    fn include_inactive(&mut self, doc: &Document, roots: &[ReferenceEntry], probe: bool) {
         #[cfg(not(target_arch = "wasm32"))]
         {
             use super::{nested_scans, NestedScanKey};
@@ -108,7 +113,6 @@ impl NestedDrawings {
                 e.parent_key.is_none()
                     && e.kind == RefKind::DwgXref
                     && e.status == RefStatus::Unloaded
-                    && Some(e.key) != only
             }) {
                 let Some(path) = entry.found_at.as_deref() else {
                     continue;
@@ -127,7 +131,7 @@ impl NestedDrawings {
                     for row in &scan.rows {
                         self.add(&row.name, &row.locator, row.found_at.as_deref());
                     }
-                } else {
+                } else if probe {
                     pending.push(std::path::PathBuf::from(path));
                 }
             }
@@ -151,7 +155,7 @@ impl NestedDrawings {
             }
         }
         #[cfg(target_arch = "wasm32")]
-        let _ = (doc, roots, only);
+        let _ = (doc, roots, probe);
     }
 }
 

@@ -1623,6 +1623,7 @@ fn build_selection_overlay_element(
         false,
         [0.1, 0.1, 0.1, 1.0],
         CrosshairOptions {
+            viewport: None,
             size_percent: 5,
             pick_box: 3,
             cursor_type: CursorType::Crosshair,

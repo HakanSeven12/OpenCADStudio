@@ -945,7 +945,7 @@ fn line_cross_2d(p0: [f32; 2], p1: [f32; 2], a: [f32; 2], b: [f32; 2]) -> [f32; 
 }
 
 /// Ray-cast point-in-polygon test for a closed ring.
-fn point_in_poly(x: f32, y: f32, poly: &[[f32; 2]]) -> bool {
+pub(in crate::scene) fn point_in_poly(x: f32, y: f32, poly: &[[f32; 2]]) -> bool {
     let mut inside = false;
     let n = poly.len();
     let mut j = n - 1;
@@ -1074,7 +1074,7 @@ fn clip_segment(p0: [f32; 3], p1: [f32; 3], poly: &[[f32; 2]]) -> Vec<([f32; 3],
         .collect()
 }
 
-fn clip_segment_params(p0: [f32; 3], p1: [f32; 3], poly: &[[f32; 2]]) -> Vec<(f32, f32)> {
+pub(in crate::scene) fn clip_segment_params(p0: [f32; 3], p1: [f32; 3], poly: &[[f32; 2]]) -> Vec<(f32, f32)> {
     let mut ts: Vec<f32> = vec![0.0, 1.0];
     let n = poly.len();
     let mut j = n - 1;

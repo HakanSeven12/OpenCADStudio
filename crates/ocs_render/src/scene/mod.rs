@@ -179,6 +179,7 @@ pub use modify::inverse_affine;
 pub use modify::remap_copied_reactors;
 pub use modify::remap_copied_viewport_clips;
 mod mspace;
+pub use mspace::ViewportScreenRegion;
 pub mod named_parameters;
 mod outline_detail;
 mod page_setup;
@@ -1586,6 +1587,8 @@ struct GeometryDelta {
     removed_categories: HashMap<Handle, u16>,
     full: bool,
     visibility_only: bool,
+    /// Only the view inside a floating viewport moved. Its paper frame is unchanged.
+    viewport_camera_only: bool,
     /// For a hide-only change, only these block users can need replacement
     /// pick geometry. Direct entities are filtered by visibility on query.
     hide_pick_replacements: Option<Vec<Handle>>,
@@ -7920,21 +7923,17 @@ impl Scene {
     }
 
     pub fn viewport_scale_handle(&self, viewport: Handle) -> Option<Handle> {
-        if let Some(handle) = self
-            .xrecord_cached(viewport, "ASDK_XREC_ANNOTATION_SCALE_INFO")
+        self.stored_viewport_scale(viewport)
+            .or_else(|| self.nearest_viewport_scale(self.viewport_effective_scale(viewport)?))
+    }
+
+    fn stored_viewport_scale(&self, viewport: Handle) -> Option<Handle> {
+        self.xrecord_cached(viewport, "ASDK_XREC_ANNOTATION_SCALE_INFO")
             .and_then(|record| record.annotation_scale_handle())
-        {
-            if matches!(
-                self.session.document.objects.get(&handle),
-                Some(ObjectType::Scale(_))
-            ) {
-                return Some(handle);
-            }
-        }
-        let EntityType::Viewport(vp) = self.session.document.get_entity(viewport)? else {
-            return None;
-        };
-        let factor = vp_effective_scale(vp.custom_scale, vp.view_height, vp.height);
+            .filter(|handle| matches!(self.session.document.objects.get(handle), Some(ObjectType::Scale(_))))
+    }
+
+    fn nearest_viewport_scale(&self, factor: f64) -> Option<Handle> {
         self.scale_objects()
             .filter_map(|(handle, scale)| {
                 (!scale.is_temporary)
@@ -7942,6 +7941,32 @@ impl Scene {
             })
             .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))
             .map(|(handle, _)| handle)
+    }
+
+    /// A viewport without an explicit CANNOSCALE infers it from its saved
+    /// magnification. Free zoom must not switch annotation representations
+    /// or rebuild all references as the camera crosses a named scale.
+    fn keep_annotation_scale_for_zoom(&mut self, viewport: Handle, new_height: f64) {
+        let Some(EntityType::Viewport(vp)) = self.session.document.get_entity(viewport) else {
+            return;
+        };
+        if vp.status.locked
+            || !new_height.is_finite()
+            || new_height <= 1e-9
+            || new_height == vp.view_height
+            || self.stored_viewport_scale(viewport).is_some()
+        {
+            return;
+        }
+        let current = vp_effective_scale(vp.custom_scale, vp.view_height, vp.height);
+        let Some(scale) = self.nearest_viewport_scale(current) else {
+            return;
+        };
+        // Leave the document's representation alone while the inference
+        // still yields the same answer. A named scale command remains explicit.
+        if self.nearest_viewport_scale(vp.height / new_height) != Some(scale) {
+            self.session.document.set_viewport_annotation_scale(viewport, scale);
+        }
     }
 
     /// The name of the annotation scale a viewport shows its annotative

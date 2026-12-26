@@ -112,6 +112,7 @@ fn list_arrow(msg: &Message) -> Option<(ArrowKey, bool)> {
 fn perf_message_label(msg: &Message) -> &'static str {
     match unwrap_doc_window(msg) {
         Message::Viewport(ViewportMsg::LeftPressAt(_))
+        | Message::Viewport(ViewportMsg::LayoutPressAt { .. })
         | Message::Viewport(ViewportMsg::LeftPress)
         | Message::Pane(PaneMsg::Press(_))
         | Message::Pane(PaneMsg::PressAt(..)) => "pointer-down",
@@ -992,6 +993,7 @@ impl OpenCADStudio {
         if matches!(
             inner_msg,
             Message::Viewport(ViewportMsg::LeftPressAt(_))
+                | Message::Viewport(ViewportMsg::LayoutPressAt { .. })
                 | Message::Viewport(ViewportMsg::LeftPress)
                 | Message::Pane(PaneMsg::Press(_))
                 | Message::Pane(PaneMsg::PressAt(..))

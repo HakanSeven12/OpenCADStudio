@@ -3282,11 +3282,14 @@ fn qselect_content<'a>(
         Some(property) => match &property.editor {
             QSelectValueEditor::Choice(options) => {
                 let selected = (!state.value.is_empty()).then(|| state.value.clone());
-                let picker =
+                let mut picker =
                     crate::ui::dropdown_list::pick_list(selected, options.clone(), |value| {
                         value.to_string()
                     })
                     .width(field_width);
+                if property.field == "color" {
+                    picker = picker.swatch(|value: &String| qselect_color_swatch(value));
+                }
                 if value_enabled {
                     picker.on_select(|v0| Message::QSelect(QSelectMsg::SetValue(v0))).into()
                 } else {
@@ -3826,6 +3829,26 @@ fn qselect_content<'a>(
             }
         })
         .into()
+}
+
+fn qselect_color_swatch(value: &str) -> Option<Color> {
+    use document::types::Color as AcadColor;
+
+    let color = crate::entities::common::parse_color(value);
+    let rgb = match color {
+        Some(AcadColor::Index(index)) => document::types::aci_to_rgb(index),
+        Some(AcadColor::Rgb { r, g, b }) => Some((r, g, b)),
+        _ => {
+            let mut parts = value.split(',').map(str::trim);
+            match (parts.next(), parts.next(), parts.next(), parts.next()) {
+                (Some(r), Some(g), Some(b), None) => {
+                    Some((r.parse().ok()?, g.parse().ok()?, b.parse().ok()?))
+                }
+                _ => None,
+            }
+        }
+    }?;
+    Some(Color::from_rgb8(rgb.0, rgb.1, rgb.2))
 }
 
 /// One condition as a line: "Line · Layer = FAL*".

@@ -12,6 +12,11 @@
 
 ## Fixes for scripts, plots and damaged files
 
+- **Plugins:** a field of a dialog or panel can be marked as wrong or missing (`DialogValue::Invalid`, API v103, #5931), and a list scrolls to a given row (`DialogValue::ScrollToRow`, API v103, #5933). A plugin's panel can be dragged as wide as the Layers panel (#5930), and Properties follows a selection made by a plugin (#5929).
+- Enter after a typed command that ended at once, such as `U`, repeats that command (#5934).
+- **REST:** `limit` and `offset` in the query string of `GET entities` and `GET records` are used; a value that is not a number is refused (#5932).
+- A spiral group of a Civil alignment is drawn in the shape it stores, and moving a point no longer turns such a spiral into a clothoid: the edit is refused (hakanaktt/acadrust#1898).
+- A DWG or DXF saved again keeps dictionary entries whose object is missing, linetypes of the same name, the display values of polyline vertices, and the associative flag of a hatch without sources (hakanaktt/acadrust#1900).
 - A preset view and a click on the ViewCube turn about what is in view, so a drawing at its real height stays in sight (#5876). Walls of a shaded mesh stay flat up to their corners (#5879).
 - `IMAGEATTACH`: a typed number is the width of the image (#5878). `OSMODE` and `ORTHOMODE` answer what the status bar shows (#5874).
 - Alignments and profiles have a **Style** row in Properties, and a plugin can give them another style (`CivilAlignmentStyleSet`, `CivilProfileStyleSet`, API v102, #4133). A plugin can also change what a civil style draws with: the visibility, colour, layer, linetype and lineweight of its components, a point style's marker, the height, colour and orientation of a label style's text, and a profile view style's vertical exaggeration.

@@ -609,3 +609,7 @@ impl CadCommand for PlanSheetsCommand {
 inventory::submit!(crate::command::CommandRegistration {
     names: &["PLANSHEETS"]
 }); // PlanSheetsCommand
+
+#[cfg(test)]
+#[path = "plan_sheets_tests.rs"]
+mod tests;

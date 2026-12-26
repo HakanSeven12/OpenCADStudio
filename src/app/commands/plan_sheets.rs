@@ -306,3 +306,7 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     &[NAME],
     start_plan_sheets
 ));
+
+#[cfg(test)]
+#[path = "plan_sheets_tests.rs"]
+mod tests;

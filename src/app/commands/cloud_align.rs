@@ -234,7 +234,6 @@ impl OpenCADStudio {
             self.cloud_align_drop();
             self.palettes.cloud_align.work = Some(work);
         }
-        self.float_on_first_open(PanelId::CloudAlign);
         self.palettes.cloud_align.show = true;
         self.dock_open_at_default(PanelId::CloudAlign);
         self.cloud_align_show(i, true);

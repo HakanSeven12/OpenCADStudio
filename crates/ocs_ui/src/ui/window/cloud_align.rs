@@ -264,6 +264,8 @@ pub fn listed(document: &document::Document) -> Vec<Listed> {
 
 const TEXT: f32 = 12.0;
 const SMALL: f32 = 11.0;
+/// The most the answer takes of the height of the pallet.
+const ANSWER_HEIGHT: f32 = 300.0;
 
 fn label<'a>(value: impl Into<String>) -> Element<'a, Message> {
     text(value.into()).size(TEXT).into()
@@ -300,6 +302,11 @@ struct Look {
     color: fn(&Theme) -> Color,
     sign: &'static str,
     heading: String,
+}
+
+/// The green of the theme, light enough to read on a pallet.
+fn green(theme: &Theme) -> Color {
+    chrome::mix(chrome::success(theme), chrome::text(theme), 0.4)
 }
 
 fn orange(theme: &Theme) -> Color {
@@ -350,7 +357,7 @@ fn answer_view<'a>(work: &'a Work, answer: &'a Answer) -> Element<'a, Message> {
     match answer {
         Answer::Fits { fit, notes: said } => {
             let look = if fit.loose.is_empty() {
-                Look { color: chrome::success, sign: "✓", heading: crate::tr!("cloud-align", "fits") }
+                Look { color: green, sign: "✓", heading: crate::tr!("cloud-align", "fits") }
             } else {
                 Look { color: chrome::warning, sign: "→", heading: crate::tr!("cloud-align", "fits-loose") }
             };
@@ -561,13 +568,14 @@ pub fn view<'a>(pallet: &'a CloudAlign, tab: u64, clouds: &[Listed], width: f32,
         part(crate::tr!("cloud-align", "step-scale"), scale_view(work)),
         part(crate::tr!("cloud-align", "step-level"), level_view(work, clouds)),
         container(settings_view(pallet)).padding([4, 8]),
-        part(crate::tr!("cloud-align", "step-align"), run_view(pallet, work)),
         part(crate::tr!("cloud-align", "slice"), slice_view(work)),
     ]
     .spacing(km::TOOL_GAP);
+    // Align and its answer stay in sight, whatever is scrolled above them
+    let answer = kit::scroll_area_up_to(part(crate::tr!("cloud-align", "step-align"), run_view(pallet, work)), ANSWER_HEIGHT);
     let footer = kit::form::footer(vec![
         kit::text_button(crate::tr!("cloud-align", "accept"), work.acceptable().map(|_| msg(CloudAlignMsg::Accept)), true),
         kit::text_button(crate::t!("Close").into_owned(), Some(msg(CloudAlignMsg::Close)), false),
     ]);
-    kit::palette(title_bar, column![container(kit::scroll_area(body)).height(Fill), footer], width)
+    kit::palette(title_bar, column![container(kit::scroll_area(body)).height(Fill), answer, footer], width)
 }

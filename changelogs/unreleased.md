@@ -63,6 +63,8 @@
 
 ## Viewport areas in model space
 
+Zoom stays under the cursor in rotated viewports and at large coordinates. The crosshair and double-click hit testing respect curved and concave VPCLIP outlines.
+
 - `VPAREAS` (**View › Viewport Areas**) outlines in the Model tab what each layout viewport shows, with the layout name and the scale. A double-click on an outline opens its layout. The outlines do not plot and are not saved in the drawing (#5824).
 
 ## Plugin API v100

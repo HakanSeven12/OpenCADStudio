@@ -10,6 +10,7 @@ enum GeometryReplay {
 impl GeometryReplay {
     fn changes(self, delta: &GeometryDelta) -> impl Iterator<Item = (Handle, ChangeKind)> + '_ {
         let handles = match self {
+            Self::Spatial | Self::Interaction if delta.viewport_camera_only => Some(&[][..]),
             Self::Spatial if delta.visibility_only => Some(&[][..]),
             Self::Interaction => delta.hide_pick_replacements.as_deref(),
             _ => None,
@@ -65,6 +66,7 @@ impl Scene {
             removed_categories,
             full,
             visibility_only: false,
+            viewport_camera_only: false,
             hide_pick_replacements: None,
         });
         while ring.len() > GEOMETRY_JOURNAL_CAP {
@@ -110,7 +112,11 @@ impl Scene {
         last_epoch >= self.tessellation.geometry_journal_floor.get()
             && self.tessellation.geometry_deltas.borrow().iter()
                 .filter(|delta| delta.epoch > last_epoch)
-                .all(|delta| !delta.full && delta.visibility_only && delta.changes.is_empty())
+                .all(|delta| {
+                    !delta.full
+                        && (delta.viewport_camera_only
+                            || (delta.visibility_only && delta.changes.is_empty()))
+                })
     }
 
     fn replay_changes_since(

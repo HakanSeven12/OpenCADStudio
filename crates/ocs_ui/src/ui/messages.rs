@@ -1166,6 +1166,13 @@ pub enum ViewportMsg {
     Move(iced::Point),
     /// Position recorded by the pointer event itself, not the last hover.
     LeftPressAt(iced::Point),
+    /// On sheets, compare press times and window coordinates even if the
+    /// first selection causes a redraw or moves the edge of the canvas.
+    LayoutPressAt {
+        position: iced::Point,
+        window_position: iced::Point,
+        time: iced::time::Instant,
+    },
     LeftPress,
     LeftRelease,
     /// A left release that a widget or popup captured before the viewport

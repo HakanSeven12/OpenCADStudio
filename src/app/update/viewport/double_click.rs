@@ -3,6 +3,56 @@ use super::super::util::*;
 use crate::ui::window::attribute_editor::AttrMsg;
 
 impl OpenCADStudio {
+    /// Resolve layout navigation in paper pixels, even when the active camera
+    /// is looking at a model millions of drawing units away.
+    pub(super) fn layout_double_click(
+        &mut self,
+        i: usize,
+        p: Point,
+        canvas: (f32, f32),
+    ) -> Option<Task<Message>> {
+        use crate::ui::messages::SpaceMsg;
+        let scene = &self.tabs[i].scene;
+        let hit = scene.viewport_at_screen_point(p.x, p.y, canvas);
+        if let Some(active) = scene.session.active_viewport {
+            if hit != Some(active) {
+                let change = hit.map_or(SpaceMsg::ExitViewport, SpaceMsg::EnterViewport);
+                return Some(self.switch_viewport_at(change, p));
+            }
+            let (camera, frame) = scene.viewport_edit_frame(canvas)?;
+            let local = Point::new(p.x - frame.x, p.y - frame.y);
+            return self.double_click_edit(
+                i,
+                local,
+                &Some(camera),
+                iced::Rectangle::with_size(frame.size()),
+            );
+        }
+
+        // A paper entity drawn over the viewport can have its own editor.
+        // A selected viewport frame itself never needs a model geometry pick.
+        let picked_frame = hit.is_some_and(|handle| {
+            scene.session.selection_set.selected.len() == 1
+                && scene.session.selection_set.selected.contains(&handle)
+        });
+        if !picked_frame {
+            let bounds = iced::Rectangle::with_size(iced::Size::new(canvas.0, canvas.1));
+            if let Some(editor) = self.double_click_edit(i, p, &None, bounds) {
+                return Some(editor);
+            }
+        }
+        hit.map(|handle| self.switch_viewport_at(SpaceMsg::EnterViewport(handle), p))
+    }
+
+    fn switch_viewport_at(&mut self, change: crate::ui::messages::SpaceMsg, p: Point) -> Task<Message> {
+        let task = self.update_space(change);
+        // Space changes clear hover and snapping. A stationary mouse already
+        // has a valid canvas position in the new space.
+        self.set_cursor_for_press(p);
+        self.tabs[self.active_tab].scene.selection.borrow_mut().input.pointer_away = false;
+        task
+    }
+
     /// What a double-click on an object opens: a table cell, a constraint
     /// value, a text editor, HATCHEDIT, the attribute editor, or BEDIT /
     /// REFEDIT for a block. `None` when nothing under the cursor has an
@@ -91,6 +141,10 @@ impl OpenCADStudio {
                 .map(|(table, _)| table)
         });
         let handle = hit?;
+        // A locked frame layer still permits entering its viewport.
+        if matches!(self.tabs[i].scene.session.document.get_entity(handle), Some(AcadEntityType::Viewport(_))) {
+            return None;
+        }
         // Locked layer: double-click must not open any editor
         // (text / attribute / in-place block edit).
         if let Some(layer) = self.tabs[i].scene.session.locked_layer_name(handle) {

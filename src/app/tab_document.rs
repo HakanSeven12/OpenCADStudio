@@ -1899,6 +1899,9 @@ pub(super) struct PendingHistorySnapshot {
     /// The XRecords a plugin wrote in this step, and the dictionaries it
     /// changed for them, each with the object it belongs to.
     pub(super) written_records: rustc_hash::FxHashMap<Handle, Handle>,
+    /// A plugin went to another layout in this step. That is no edit, so
+    /// what it writes makes no step (see `history::layout_switch`).
+    pub(super) switched_layout: bool,
 }
 
 #[cfg(test)]

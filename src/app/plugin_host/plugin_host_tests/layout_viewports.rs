@@ -79,3 +79,76 @@ fn erased_viewports_leave_the_layouts_list() {
     let left = listed(&saved, "Layout1");
     assert!(left.iter().all(|handle| saved.get_entity(*handle).is_some()), "{left:?}");
 }
+
+/// Going to a sheet inside a group is no edit, whether the group comes back or
+/// ends there: it leaves no step, and the redo chain works on (#5964). What is
+/// changed on the sheet is a step.
+#[test]
+fn a_group_that_only_visits_a_sheet_leaves_no_step() {
+    use ocs_plugin_api::host::TableOperation as Op;
+    let point = || EntityType::Point(document::entities::Point::new());
+    let go = |host: &mut HostSession, name: &str| {
+        host.layout_operation(Op::LayoutSetCurrent { name: name.into() }).unwrap();
+    };
+    for (saved, back) in [(false, true), (true, true), (true, false)] {
+        let mut app = OpenCADStudio::new_for_test();
+        app.tabs[0].is_start = false;
+        // The sheet is there and was open before.
+        let mut host = HostSession::new(&mut app, 0);
+        go(&mut host, "Layout1");
+        go(&mut host, "Model");
+        app.finish_pending_history(0);
+        let count = |app: &OpenCADStudio| app.tabs[0].scene.session.document.entities().count();
+        let steps = |app: &OpenCADStudio| {
+            (app.tabs[0].history.undo_stack.len(), app.tabs[0].history.redo_stack.len())
+        };
+        let mut host = HostSession::new(&mut app, 0);
+        host.begin_undo_group("WITNESS");
+        let witness = host.add_entity(point());
+        host.end_undo_group();
+        let (full, (done, _)) = (count(&app), steps(&app));
+        app.undo_steps_reported(1, false);
+        app.tabs[0].dirty = !saved;
+        assert_eq!(steps(&app), (done - 1, 1));
+
+        for temporary in [0, 0, 3] {
+            let mut host = HostSession::new(&mut app, 0);
+            host.begin_undo_group("SHEETS");
+            go(&mut host, "Layout1");
+            let made = host.add_entities((0..temporary).map(|_| viewport(80.0)).collect());
+            assert!(host.remove_entities(made).into_iter().all(|gone| gone));
+            if back {
+                go(&mut host, "Model");
+            }
+            host.end_undo_group();
+            assert_eq!(steps(&app), (done - 1, 1), "saved {saved}, back {back}, {temporary}");
+            let open = &app.tabs[0].scene.session.current_layout;
+            assert_eq!(open, if back { "Model" } else { "Layout1" });
+        }
+        app.redo_steps(1);
+        assert_eq!((count(&app), steps(&app)), (full, (done, 0)), "saved {saved}, back {back}");
+        assert!(app.tabs[0].scene.session.document.get_entity(witness).is_some());
+
+        // Each of these is an edit made on the way.
+        let limits = |app: &mut OpenCADStudio| {
+            app.tabs[0].scene.session.document.header.paper_space_limits_max.x += 5.0;
+        };
+        let line = |app: &mut OpenCADStudio| {
+            HostSession::new(app, 0).add_entity(EntityType::Point(document::entities::Point::new()));
+        };
+        let edits: [&dyn Fn(&mut OpenCADStudio); 2] = [&limits, &line];
+        for (number, edit) in edits.into_iter().enumerate() {
+            let before = steps(&app).0;
+            let mut host = HostSession::new(&mut app, 0);
+            host.begin_undo_group("EDIT");
+            go(&mut host, "Layout1");
+            edit(&mut app);
+            let mut host = HostSession::new(&mut app, 0);
+            if back {
+                go(&mut host, "Model");
+            }
+            host.end_undo_group();
+            assert_eq!(steps(&app).0, before + 1, "edit {number}, back {back}");
+        }
+    }
+}

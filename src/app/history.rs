@@ -1,4 +1,5 @@
 pub(super) mod memory;
+mod layout_switch;
 mod record_changes;
 
 use super::{
@@ -465,14 +466,18 @@ impl OpenCADStudio {
     /// asks this beside its entity probe: its answer names the group's step
     /// when the group will land one.
     pub(super) fn pending_holds_changes(&mut self, i: usize) -> bool {
-        let expected = {
+        let (mut expected, switched_layout) = {
             let pending = self.tabs[i].history.pending.as_ref();
             let Some(pending) = pending else {
                 return false;
             };
-            pending.structure_before.clone()
+            (pending.structure_before.clone(), pending.switched_layout)
         };
         let now = self.tabs[i].scene.session.document.snapshot_structure();
+        if switched_layout {
+            let current = &self.tabs[i].scene.session.current_layout;
+            layout_switch::take_over(&mut expected, &now, current);
+        }
         expected != now && !Self::only_took_handles(&expected, &now)
     }
 
@@ -486,6 +491,37 @@ impl OpenCADStudio {
         super::block_editor::normalize_allocation(&mut before, after.next_handle());
         before.header.handle_seed = after.header.handle_seed;
         before == *after
+    }
+
+    /// Whether a step in which a plugin went to another layout did nothing but
+    /// that: going there is no edit, and neither is what was made and taken
+    /// away again on the way (#5964).
+    fn only_switched_layout(
+        &self,
+        i: usize,
+        pending: &PendingHistorySnapshot,
+        before_images: &[(Handle, Option<Arc<EntityType>>)],
+        after: &document::Document,
+    ) -> bool {
+        let scene = &self.tabs[i].scene;
+        let sheets = scene.sheet_viewport_handles();
+        let entities_stay = before_images.iter().all(|(handle, before)| {
+            match (before, scene.session.document.get_entity_arc(*handle)) {
+                (None, None) => true,
+                (Some(before), Some(after)) => {
+                    Arc::ptr_eq(before, &after)
+                        || sheets.contains(handle)
+                            && layout_switch::same_but_for_view(before, &after)
+                }
+                _ => false,
+            }
+        });
+        if !entities_stay {
+            return false;
+        }
+        let mut before = pending.structure_before.clone();
+        layout_switch::take_over(&mut before, after, &scene.session.current_layout);
+        before == *after || Self::only_took_handles(&before, after)
     }
 
     /// What a step changed outside the entities. Extended data registers its
@@ -580,6 +616,8 @@ impl OpenCADStudio {
                 record.entity_handles = members;
             }
         }
+        let only_switched = pending.switched_layout
+            && self.only_switched_layout(i, &pending, &before_images, &structure_after);
         let structure =
             Self::structure_delta(pending.structure_before, &structure_after).map(|structure| {
                 match structure {
@@ -683,6 +721,12 @@ impl OpenCADStudio {
                     named_parameters_after.clone(),
                 )
             });
+        // The group went to another layout, and nothing else is left of it. The
+        // selection is let go by the switch itself.
+        let (structure, entities) = match only_switched {
+            true => (None, Vec::new()),
+            false => (structure, entities),
+        };
         if !pending.keep_empty
             && graph.is_none()
             && named_parameters.is_none()
@@ -692,8 +736,9 @@ impl OpenCADStudio {
             && reference_session.is_none()
             && parametric_constraints.is_empty()
             && structure.is_none()
-            && pending.selected_before == selected_after
-            && (pending.dirty_before == dirty_after || made_and_removed)
+            && (pending.selected_before == selected_after
+                || (only_switched && selected_after.is_empty()))
+            && (pending.dirty_before == dirty_after || made_and_removed || only_switched)
             && pending.active_layer == active_layer_after
         {
             return;
@@ -1069,6 +1114,7 @@ impl OpenCADStudio {
             graph_before: None,
             added_by_replacement: Vec::new(),
             written_records: Default::default(),
+            switched_layout: false,
         });
     }
 

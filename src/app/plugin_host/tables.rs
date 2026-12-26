@@ -693,6 +693,9 @@ impl<'a> HostSession<'a> {
             }
             TableOperation::LayoutSetCurrent { name } => {
                 let name = name.trim();
+                if let Some(pending) = self.app.tabs[self.tab].history.pending.as_mut() {
+                    pending.switched_layout = true;
+                }
                 if name.eq_ignore_ascii_case("Model") {
                     let _ = self.app.on_layout_switch("Model".to_owned());
                     return Ok(Handle::NULL);

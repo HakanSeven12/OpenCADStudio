@@ -181,7 +181,7 @@ impl Scene {
         }
         if let Some(EntityType::Viewport(sheet)) = from_doc.get_entity(source_sheet).cloned() {
             let mut sheet = *sheet;
-            rebase_viewport(&mut sheet, from_doc, &self.session.document, &Default::default());
+            rebase_viewport(&mut sheet, from_doc, &self.session.document);
             if let Some(EntityType::Viewport(target)) = self.session.document.get_entity_mut(target_sheet) {
                 **target = document::entities::Viewport {
                     common: target.common.clone(),
@@ -1011,14 +1011,13 @@ pub(super) fn layout_named(document: &document::Document, name: &str) -> Option<
 }
 
 /// Points viewport `vp`, read from drawing `from`, at the objects of drawing
-/// `to`: its frozen layers by name (a layer `to` lacks is dropped), its clip
-/// boundary through `entities` (old handle to new), and its UCS, background,
-/// shade plot, visual style and sun cleared, as `from` holds those.
+/// `to`: its frozen layers by name (a layer `to` lacks is dropped), and its
+/// clip boundary, UCS, background, shade plot, visual style and sun cleared,
+/// as `from` holds those.
 pub fn rebase_viewport(
     vp: &mut document::entities::Viewport,
     from: &document::Document,
     to: &document::Document,
-    entities: &rustc_hash::FxHashMap<Handle, Handle>,
 ) {
     vp.frozen_layers = vp
         .frozen_layers
@@ -1028,10 +1027,7 @@ pub fn rebase_viewport(
             to.layers.get(name).map(|layer| layer.handle)
         })
         .collect();
-    vp.clip_boundary_handle = entities
-        .get(&vp.clip_boundary_handle)
-        .copied()
-        .unwrap_or(Handle::NULL);
+    vp.clip_boundary_handle = Handle::NULL;
     vp.ucs_handle = Handle::NULL;
     vp.base_ucs_handle = Handle::NULL;
     vp.background_handle = Handle::NULL;

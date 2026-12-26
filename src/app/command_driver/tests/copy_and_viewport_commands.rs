@@ -355,6 +355,65 @@ mod copy_and_viewport_commands {
         assert_eq!(look(&out, written[0]), LOOK);
     }
 
+    /// A viewport of a layout inserted from a file is clipped by its own copy of
+    /// the outline, and one without an outline stays unclipped.
+    #[test]
+    fn an_inserted_layout_keeps_the_clip_outline_of_a_viewport() {
+        let mut app = new_app();
+        let (_, viewport) = sheet_and_viewport(&mut app, 1, 2);
+        let scene = &mut app.tabs[app.active_tab].scene;
+        let outline = document::entities::Circle::from_center_radius(
+            document::types::Vector3::new(150.0, 100.0, 0.0),
+            50.0,
+        );
+        let outline = scene.add_entity(document::EntityType::Circle(outline));
+        let mut plain = document::entities::Viewport::new();
+        plain.id = 3;
+        plain.center = document::types::Vector3::new(500.0, 100.0, 0.0);
+        scene.add_entity(document::EntityType::Viewport(Box::new(plain)));
+        let document = &mut scene.session.document;
+        if let Some(document::EntityType::Viewport(viewport)) = document.get_entity_mut(viewport) {
+            viewport.clip_boundary_handle = outline;
+            viewport.status.non_rectangular_clipping = true;
+        }
+        let from = document.clone();
+
+        app.tabs
+            .push(crate::app::tab_document::DocumentTab::new_drawing(99));
+        app.active_tab = app.tabs.len() - 1;
+        // The copies get other handles than their sources.
+        for _ in 0..50 {
+            app.tabs[app.active_tab]
+                .scene
+                .session
+                .document
+                .allocate_handle();
+        }
+        let _ = app.insert_layouts_from(&from, vec!["Numbered".into()]);
+
+        let document = &app.tabs[app.active_tab].scene.session.document;
+        let copies: Vec<_> = document
+            .entities()
+            .filter(|entity| matches!(entity, document::EntityType::Circle(_)))
+            .map(|entity| entity.common().handle)
+            .collect();
+        assert_eq!(copies.len(), 1);
+        assert_ne!(copies[0], outline);
+        let clip_at = |x: f64| {
+            let mut viewports = document.entities().filter_map(|entity| match entity {
+                document::EntityType::Viewport(viewport) => Some(viewport),
+                _ => None,
+            });
+            let viewport = viewports.find(|viewport| viewport.center.x == x).unwrap();
+            (
+                viewport.clip_boundary_handle,
+                viewport.status.non_rectangular_clipping,
+            )
+        };
+        assert_eq!(clip_at(150.0), (copies[0], true));
+        assert_eq!(clip_at(500.0), (document::Handle::NULL, false));
+    }
+
     /// A copied layout shows its layers as the source does, on the sheet and
     /// in its viewports.
     #[test]

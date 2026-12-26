@@ -122,7 +122,8 @@ impl OpenCADStudio {
 
     /// Rebuild one reference's attributes from the definitions, in their
     /// order, keeping each value by tag and dropping attributes whose
-    /// definition is gone. Returns whether the reference changed.
+    /// definition is gone. A field on an attribute is part of its value and
+    /// stays with it. Returns whether the reference changed.
     fn rebuild_block_attributes(
         &mut self,
         i: usize,
@@ -134,6 +135,10 @@ impl OpenCADStudio {
         let document = &self.tabs[i].scene.session.document;
         let Some(document::EntityType::Insert(ins)) = document.get_entity(handle) else {
             return false;
+        };
+        let holds_field = |dictionary: &document::Handle| {
+            crate::scene::annotative::as_dict(document, *dictionary)
+                .is_some_and(|entries| entries.get("ACAD_FIELD").is_some())
         };
         let transform = crate::scene::render_graph::insert_transform_with_base(ins, base);
         let had_end = ins.seqend_handle;
@@ -150,9 +155,22 @@ impl OpenCADStudio {
             attribute.apply_transform(&transform);
             attribute.common.handle = previous.map_or(document::Handle::NULL, |a| a.common.handle);
             attribute.common.owner_handle = handle;
+            // The attribute keeps its handle, so a field left without this
+            // dictionary would still update it and could not be removed.
+            attribute.common.xdictionary_handle = previous
+                .and_then(|a| a.common.xdictionary_handle)
+                .filter(holds_field);
             rebuilt.push(attribute);
         }
         for attribute in &mut rebuilt {
+            // The placements at other annotation scales follow the old
+            // definition.
+            if let Some(dictionary) = attribute.common.xdictionary_handle {
+                crate::scene::annotative::remove_scale_placements(
+                    &mut self.tabs[i].scene.session.document,
+                    dictionary,
+                );
+            }
             if attribute.common.handle.is_null() {
                 attribute.common.handle = self.tabs[i].scene.session.document.allocate_handle();
             }

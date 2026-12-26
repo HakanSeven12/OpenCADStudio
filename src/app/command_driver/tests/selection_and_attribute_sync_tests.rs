@@ -191,4 +191,174 @@ mod selection_and_attribute_sync_tests {
             "the field is resolved for the reference"
         );
     }
+
+    /// TITLED with the definition TITLE and one placed reference of it, whose
+    /// attribute reads `typed`; the definition and the reference.
+    fn titled(app: &mut OpenCADStudio) -> (document::Handle, document::Handle) {
+        use document::entities::{AttributeDefinition, AttributeEntity, Insert};
+        use document::types::Vector3;
+        use document::EntityType;
+        let i = app.active_tab;
+        let scene = &mut app.tabs[i].scene;
+        let title = AttributeDefinition::new("TITLE".into(), "Title".into(), String::new());
+        let title = EntityType::AttributeDefinition(title);
+        scene.define_block_raw("TITLED", Vector3::ZERO, vec![title]);
+        let mut insert = Insert::new("TITLED", Vector3::ZERO);
+        let attribute = AttributeEntity::new("TITLE".into(), "typed".into());
+        insert.attributes.push(attribute);
+        let reference = scene.add_entity(EntityType::Insert(insert));
+        let definition = scene
+            .session
+            .document
+            .entities_in_block("TITLED")
+            .find(|entity| matches!(entity, EntityType::AttributeDefinition(_)))
+            .map(|entity| entity.common().handle)
+            .expect("the definition");
+        (definition, reference)
+    }
+
+    fn title_of(
+        app: &OpenCADStudio,
+        reference: document::Handle,
+    ) -> document::entities::AttributeEntity {
+        let document = &app.tabs[app.active_tab].scene.session.document;
+        match document.get_entity(reference) {
+            Some(document::EntityType::Insert(insert)) => insert.attributes[0].clone(),
+            _ => panic!("not an insert"),
+        }
+    }
+
+    fn set_field(app: &mut OpenCADStudio, host: document::Handle, code: &str) {
+        let i = app.active_tab;
+        let document = &mut app.tabs[i].scene.session.document;
+        let field = Some((code.to_string(), Vec::new()));
+        crate::entities::field::set_text_field(document, host, field, "----");
+    }
+
+    /// Give the drawing a new file name and update its fields, as a save does.
+    fn rename_drawing(app: &mut OpenCADStudio, name: &str) {
+        let i = app.active_tab;
+        let document = &mut app.tabs[i].scene.session.document;
+        document.source_path = Some(format!(r"C:\work\{name}.dwg"));
+        crate::entities::field::update_fields(document, 32, None);
+    }
+
+    /// The old field stayed on the attribute, and its next update wrote the
+    /// old value over the new one.
+    #[test]
+    fn attsync_replaces_the_field_an_attribute_had() {
+        let mut app = new_app();
+        let i = app.active_tab;
+        let (definition, reference) = titled(&mut app);
+        set_field(&mut app, definition, r"\AcVar Filename");
+        rename_drawing(&mut app, "PLAN");
+        let _ = app.run_command_line("ATTSYNC TITLED");
+        assert!(title_of(&app, reference).value.contains("PLAN"));
+        let fields = app.tabs[i].scene.session.document.fields.len();
+
+        let _ = app.run_command_line("ATTSYNC TITLED");
+        assert_eq!(
+            app.tabs[i].scene.session.document.fields.len(),
+            fields,
+            "a second ATTSYNC adds no field"
+        );
+
+        set_field(&mut app, definition, r"\AcVar ctab");
+        let _ = app.run_command_line("ATTSYNC TITLED");
+        let title = title_of(&app, reference);
+        assert_eq!(title.value, "Model");
+        rename_drawing(&mut app, "OTHER");
+        assert_eq!(title_of(&app, reference).value, "Model");
+        let document = &app.tabs[i].scene.session.document;
+        assert_eq!(document.fields.len(), fields);
+        let shown = crate::entities::field::whole_text_field(document, title.common.handle);
+        assert_eq!(shown.map(|(code, _)| code).as_deref(), Some(r"\AcVar ctab"));
+    }
+
+    /// A field set on one attribute alone is part of its value: ATTSYNC keeps
+    /// it, and it can still be taken off.
+    #[test]
+    fn attsync_keeps_the_field_of_a_single_attribute() {
+        let mut app = new_app();
+        let i = app.active_tab;
+        let (_, reference) = titled(&mut app);
+        let host = title_of(&app, reference).common.handle;
+        set_field(&mut app, host, r"\AcVar ctab");
+
+        let _ = app.run_command_line("ATTSYNC TITLED");
+
+        let title = title_of(&app, reference);
+        let document = &mut app.tabs[i].scene.session.document;
+        assert!(crate::entities::field::common_hosts_field(
+            document,
+            &title.common
+        ));
+        crate::entities::field::set_text_field(document, title.common.handle, None, "");
+        assert!(document.fields.is_empty(), "the field can be removed");
+    }
+
+    /// The positions an attribute had at other annotation scales belong to
+    /// the old definition; they do not come back with the field.
+    #[test]
+    fn attsync_drops_the_old_scale_positions_of_an_attribute_with_a_field() {
+        use document::objects::{Dictionary, ObjectType};
+        let mut app = new_app();
+        let i = app.active_tab;
+        let (_, reference) = titled(&mut app);
+        let host = title_of(&app, reference).common.handle;
+        set_field(&mut app, host, r"\AcVar ctab");
+        let root = title_of(&app, reference).common.xdictionary_handle.unwrap();
+        let document = &mut app.tabs[i].scene.session.document;
+        let mut scales = Dictionary::new();
+        scales.handle = document.allocate_handle();
+        scales.owner = root;
+        let manager = scales.handle;
+        document
+            .objects
+            .insert(manager, ObjectType::Dictionary(scales));
+        if let Some(ObjectType::Dictionary(dictionary)) = document.objects.get_mut(&root) {
+            dictionary.add_entry("AcDbContextDataManager", manager);
+        }
+
+        let _ = app.run_command_line("ATTSYNC TITLED");
+
+        let root = title_of(&app, reference)
+            .common
+            .xdictionary_handle
+            .expect("the field's");
+        let document = &app.tabs[i].scene.session.document;
+        let Some(ObjectType::Dictionary(dictionary)) = document.objects.get(&root) else {
+            panic!("no dictionary");
+        };
+        let names: Vec<&str> = dictionary
+            .entries
+            .iter()
+            .map(|(name, _)| name.as_str())
+            .collect();
+        assert_eq!(names, ["ACAD_FIELD"]);
+        assert!(!document.objects.contains_key(&manager));
+    }
+
+    /// Without a field, the old positions go with their whole dictionary.
+    #[test]
+    fn attsync_drops_the_dictionary_of_an_attribute_without_a_field() {
+        use document::objects::{Dictionary, ObjectType};
+        let mut app = new_app();
+        let i = app.active_tab;
+        let (_, reference) = titled(&mut app);
+        let document = &mut app.tabs[i].scene.session.document;
+        let mut dictionary = Dictionary::new();
+        dictionary.handle = document.allocate_handle();
+        let root = dictionary.handle;
+        document
+            .objects
+            .insert(root, ObjectType::Dictionary(dictionary));
+        if let Some(document::EntityType::Insert(insert)) = document.get_entity_mut(reference) {
+            insert.attributes[0].common.xdictionary_handle = Some(root);
+        }
+
+        let _ = app.run_command_line("ATTSYNC TITLED");
+
+        assert_eq!(title_of(&app, reference).common.xdictionary_handle, None);
+    }
 }

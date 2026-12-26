@@ -28,6 +28,20 @@ ribbon: Insert tab › Data panel
 
 **All** lists every field.
 
+## Command-line form
+`-FIELD` puts a field on text that is already in the drawing, so it suits scripts. The handle is the hexadecimal handle of a text, a multiline text, an attribute or an attribute definition.
+
+| Line | What it does |
+|---|---|
+| `-FIELD <handle>` | Shows the field that the object has. |
+| `-FIELD <handle> FILENAME` | Shows the name of the drawing file. |
+| `-FIELD <handle> DATE <format>` | Shows the date, for example `DATE "yyyy-MM-dd"`. |
+| `-FIELD <handle> CODE <expression>` | Shows a field expression, for example `CODE "\AcVar CustomDP.Client"`. The `%<` and `>%` around it are optional. |
+
+A field that reads an object needs the dialog, because the line cannot name the object.
+
+A field on an attribute definition goes to the blocks that you insert after that. Run [`ATTSYNC`](ATTSYNC-Command) to give it to the blocks that are already placed. The field then replaces the values that were typed for that attribute.
+
 ## Notes
 - The **Conversion factor** under the additional format takes arithmetic (`=1/25.4`), but not a unit name; the field keeps the number it reads as.
 - For an **Object** field, click **Select object** in the dialog, pick the object in the drawing, then choose the property to show.

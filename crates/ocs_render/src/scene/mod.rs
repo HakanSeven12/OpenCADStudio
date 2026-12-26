@@ -109,6 +109,8 @@ mod layer_visibility_block_editor_tests;
 #[cfg(test)]
 mod layout_plot_settings_cache_tests;
 #[cfg(test)]
+mod ole_frame_plot_tests;
+#[cfg(test)]
 mod ole_resolution_tests;
 mod open_space;
 #[cfg(test)]

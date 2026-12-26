@@ -17,7 +17,7 @@ use document::objects::{
     Dictionary, KnownXRecordKind, ObjectType, XRecord, XRecordEntry, XRecordValue,
 };
 use document::{Document, EntityType, Handle};
-use ocs_model::wildcard::wildcard_match;
+use ocs_model::wildcard::{fold_name, wildcard_match};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 /// The entry of the templates in the named-object dictionary.
@@ -147,9 +147,91 @@ impl Rule {
         let own = if self.pattern.contains('|') {
             name
         } else {
-            name.rsplit('|').next().unwrap_or(name)
+            own_name(name)
         };
         wildcard_match(own, &self.pattern)
+    }
+}
+
+/// The name of a layer without the xref it comes from.
+fn own_name(name: &str) -> &str {
+    name.rsplit('|').next().unwrap_or(name)
+}
+
+/// What the lower rules leave of a rule on one layer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Taken {
+    No,
+    /// The rule at this index sets some of the same properties.
+    Partly(usize),
+    /// Lower rules set every property; the one at this index is among them.
+    Fully(usize),
+}
+
+/// For each of `rules`, the layers it matches, as indexes in `names`, and
+/// what the lower rules take over there.
+pub fn matched_layers(rules: &[Rule], names: &[String]) -> Vec<Vec<(usize, Taken)>> {
+    // A template made from a layer state has a rule for each layer, so a
+    // pattern without a wildcard is looked up and not compared with each name.
+    let mut full: FxHashMap<String, Vec<usize>> = FxHashMap::default();
+    let mut own: FxHashMap<String, Vec<usize>> = FxHashMap::default();
+    for (index, name) in names.iter().enumerate() {
+        full.entry(fold_name(name)).or_default().push(index);
+        own.entry(fold_name(own_name(name)))
+            .or_default()
+            .push(index);
+    }
+    // The lowest rule that sets each property of each layer.
+    let mut winners = vec![[None; Property::ALL.len()]; names.len()];
+    let mut matched: Vec<Vec<(usize, Taken)>> = Vec::with_capacity(rules.len());
+    for (index, rule) in rules.iter().enumerate().rev() {
+        let layers: Vec<usize> = if rule.pattern.contains(['*', '?']) {
+            (0..names.len())
+                .filter(|layer| rule.matches(&names[*layer]))
+                .collect()
+        } else {
+            let by_name = if rule.pattern.contains('|') {
+                &full
+            } else {
+                &own
+            };
+            by_name
+                .get(&fold_name(&rule.pattern))
+                .cloned()
+                .unwrap_or_default()
+        };
+        matched.push(
+            layers
+                .into_iter()
+                .map(|layer| (layer, take(rule, index, &mut winners[layer])))
+                .collect(),
+        );
+    }
+    matched.reverse();
+    matched
+}
+
+/// Enters the rule at `index` in the `winners` of one layer, from the lowest
+/// rule up, and says what was taken already.
+fn take(rule: &Rule, index: usize, winners: &mut [Option<usize>; Property::ALL.len()]) -> Taken {
+    let mut lower = None;
+    let mut left = false;
+    for (property, winner) in Property::ALL.into_iter().zip(winners) {
+        if rule.settings.get(property).is_none() {
+            continue;
+        }
+        match winner {
+            Some(winner) => lower = lower.or(Some(*winner)),
+            None => {
+                *winner = Some(index);
+                left = true;
+            }
+        }
+    }
+    match lower {
+        Some(lower) if left => Taken::Partly(lower),
+        Some(lower) => Taken::Fully(lower),
+        None => Taken::No,
     }
 }
 
@@ -286,6 +368,31 @@ pub fn store(doc: &mut Document, templates: &[ViewTemplate]) {
     if let Some(ObjectType::Dictionary(root)) = doc.objects.get_mut(&root) {
         root.insert(TEMPLATES, handle);
     }
+}
+
+/// The templates to store after an editor changed `base` into `edited`, when
+/// the drawing holds `stored` by now: a template that the editor did not touch
+/// stays as another command left it.
+pub fn merged(
+    stored: Vec<ViewTemplate>,
+    base: &[ViewTemplate],
+    edited: &[ViewTemplate],
+) -> Vec<ViewTemplate> {
+    let find = |all: &[ViewTemplate], id| all.iter().position(|template| template.id == id);
+    let mut merged = stored;
+    merged.retain(|template| {
+        find(base, template.id).is_none() || find(edited, template.id).is_some()
+    });
+    for template in edited {
+        if find(base, template.id).is_some_and(|index| base[index] == *template) {
+            continue;
+        }
+        match find(&merged, template.id) {
+            Some(index) => merged[index] = template.clone(),
+            None => merged.push(template.clone()),
+        }
+    }
+    merged
 }
 
 /// An ID that no template of this or another drawing has. A viewport keeps its

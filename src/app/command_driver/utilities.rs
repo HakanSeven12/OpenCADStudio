@@ -1976,6 +1976,9 @@ impl OpenCADStudio {
             || tokens[0].eq_ignore_ascii_case("LAYERSTATE")
             || tokens[0].eq_ignore_ascii_case("LAS")
             || tokens[0].eq_ignore_ascii_case("LMAN")
+            // VIEWTEMPLATE takes its step and names on one line; a bare one
+            // opens the window.
+            || tokens[0].eq_ignore_ascii_case("VIEWTEMPLATE")
             // LAYTRANS takes its standards file and FROM=TO pairs on one line.
             || tokens[0].eq_ignore_ascii_case("LAYTRANS")
             || tokens[0].eq_ignore_ascii_case("-LAYTRANS")

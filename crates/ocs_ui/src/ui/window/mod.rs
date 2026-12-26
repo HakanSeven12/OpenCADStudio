@@ -127,6 +127,7 @@ pub mod tool_palettes;
 pub mod update_notice;
 pub mod user_command_editor;
 pub mod user_command_import;
+pub mod view_templates;
 pub mod visual_styles;
 pub mod wblock;
 pub mod xref_attach;

@@ -272,6 +272,7 @@ impl OpenCADStudio {
             Some(K::GeographicLocation) => {
                 crate::tr!("geographic-location-dialog", "title")
             }
+            Some(K::ViewTemplates) => crate::t!("View Templates").into_owned(),
             Some(K::ReviewNote) => crate::tr!("review-note-dialog", "title"),
             Some(K::SelectSimilarSettings) => crate::tr!("select-similar", "title"),
             Some(K::BlockVisibility) => crate::t!("Visibility States").into_owned(),
@@ -860,6 +861,12 @@ impl OpenCADStudio {
                 let state = self.dialogs.geographic_location.as_ref()?;
                 sized_flow(ex, 600, 250, |flow| {
                     crate::ui::window::geographic_location::view(state, flow)
+                })
+            }
+            super::super::ModalKind::ViewTemplates => {
+                let dialog = self.dialogs.view_templates.as_ref()?;
+                sized_flow(ex, 860, 600, |flow| {
+                    crate::ui::window::view_templates::view(&dialog.state, flow)
                 })
             }
             super::super::ModalKind::ReviewNote => {

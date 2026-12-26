@@ -55,6 +55,12 @@ fn fold_case(c: char) -> char {
     c.to_lowercase().next().unwrap_or(c)
 }
 
+/// `name` as the patterns compare it: two names are equal here when one, read
+/// as a pattern without `*` and `?`, matches the other.
+pub fn fold_name(name: &str) -> String {
+    name.chars().map(fold_case).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

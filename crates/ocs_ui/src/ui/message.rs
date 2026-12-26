@@ -202,6 +202,8 @@ pub enum Message {
     ),
     /// The Layer States Manager.
     LayerState(crate::ui::window::layer_state_manager::LayerStateMsg),
+    /// The View Templates window (VIEWTEMPLATE).
+    ViewTemplates(crate::ui::window::view_templates::ViewTemplatesMsg),
     /// The drawing viewport's pointer events and highlight options.
     Viewport(crate::ui::messages::ViewportMsg),
     /// The split panes' pointer events, resizing and moves.

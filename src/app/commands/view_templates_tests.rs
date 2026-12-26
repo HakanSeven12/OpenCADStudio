@@ -15,42 +15,42 @@ fn new_app() -> OpenCADStudio {
     app
 }
 
-fn run(app: &mut OpenCADStudio, line: &str) {
+pub(super) fn run(app: &mut OpenCADStudio, line: &str) {
     let _ = app.run_command_line(line);
 }
 
-fn output(app: &OpenCADStudio) -> String {
+pub(super) fn output(app: &OpenCADStudio) -> String {
     app.command_line.history_plain_text()
 }
 
-fn doc(app: &OpenCADStudio) -> &Document {
+pub(super) fn doc(app: &OpenCADStudio) -> &Document {
     &app.tabs[app.active_tab].scene.session.document
 }
 
-fn doc_mut(app: &mut OpenCADStudio) -> &mut Document {
+pub(super) fn doc_mut(app: &mut OpenCADStudio) -> &mut Document {
     let i = app.active_tab;
     &mut app.tabs[i].scene.session.document
 }
 
-fn layer(app: &OpenCADStudio, name: &str) -> Handle {
+pub(super) fn layer(app: &OpenCADStudio, name: &str) -> Handle {
     doc(app).layers.get(name).unwrap().handle
 }
 
-fn viewport(app: &OpenCADStudio, handle: Handle) -> &Viewport {
+pub(super) fn viewport(app: &OpenCADStudio, handle: Handle) -> &Viewport {
     match doc(app).get_entity(handle) {
         Some(EntityType::Viewport(viewport)) => viewport,
         other => panic!("no viewport: {other:?}"),
     }
 }
 
-fn scale(app: &OpenCADStudio, handle: Handle) -> f64 {
+pub(super) fn scale(app: &OpenCADStudio, handle: Handle) -> f64 {
     app.tabs[app.active_tab]
         .scene
         .viewport_effective_scale(handle)
         .unwrap()
 }
 
-fn select(app: &mut OpenCADStudio, viewports: &[Handle]) {
+pub(super) fn select(app: &mut OpenCADStudio, viewports: &[Handle]) {
     let scene = &mut app.tabs[app.active_tab].scene;
     scene.session.deselect_all();
     for handle in viewports {
@@ -118,16 +118,18 @@ fn drawing() -> (OpenCADStudio, [Handle; 2]) {
 }
 
 /// [`drawing`] with the template "Plan" and both viewports linked to it.
-fn linked() -> (OpenCADStudio, [Handle; 2]) {
+pub(super) fn linked() -> (OpenCADStudio, [Handle; 2]) {
     let (mut app, viewports) = drawing();
     run(&mut app, "VIEWTEMPLATE FROMSTATE Plan");
     select(&mut app, &viewports);
     run(&mut app, "VIEWTEMPLATE LINK plan");
     app.finish_pending_history(app.active_tab);
+    // The window opens only for the command alone.
+    assert!(app.active_modal.is_none());
     (app, viewports)
 }
 
-fn undo_steps(app: &OpenCADStudio) -> usize {
+pub(super) fn undo_steps(app: &OpenCADStudio) -> usize {
     app.tabs[app.active_tab].history.undo_stack.len()
 }
 
@@ -166,7 +168,7 @@ fn a_layer_state_becomes_a_template_that_viewports_follow() {
         assert!(set.color.is_some() && set.lineweight.is_none() && set.transparency.is_none());
         assert_eq!(exceptions(&app, handle), 0);
     }
-    run(&mut app, "VIEWTEMPLATE");
+    run(&mut app, "VIEWTEMPLATE LIST");
     let listed = "\"Floor plan\": 2 rule(s), scale: Not set, 2 viewport(s), 0 exception(s)";
     assert!(output(&app).contains(listed), "{}", output(&app));
 
@@ -626,7 +628,7 @@ fn a_refused_step_changes_nothing() {
         (&[line], "LINK Plan", "select one or more layout viewports"),
         (&[first], "SCALE Plan big", "\"big\" is not a scale"),
         (&[first], "DELETE Missing", "no view template \"Missing\""),
-        (&[first], "FROB", "use FROMSTATE"),
+        (&[first], "FROB", "use LIST, FROMSTATE"),
     ];
     for (selected, step, reason) in refused {
         select(&mut app, selected);

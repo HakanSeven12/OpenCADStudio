@@ -20,6 +20,9 @@ const SLACK: f64 = 1.5;
 const MAX_VERTICES: usize = 500;
 /// Parts smaller than this share of the largest part are specks.
 const PART_SHARE: f64 = 0.01;
+/// A raster that falls into more parts than this holds no photo: it is a scan
+/// of a drawing or a text, each symbol a part of its own.
+const MAX_PARTS: usize = 100;
 /// Paint enclosed by the photo is a gap from this share of the photo on.
 const GAP_SHARE: f64 = 0.05;
 /// Less paint than this share of the raster is not worth a boundary.
@@ -29,7 +32,8 @@ const PAINT_SHARE: f64 = 0.002;
 /// first), in pixels from the top-left corner, without repeating the first
 /// vertex. Separate parts, and the gaps in them, are joined by a bridge that
 /// encloses no area.
-/// `None` when no paint surrounds the photo or nothing but paint is there.
+/// `None` when no paint surrounds the photo, nothing but paint is there, or
+/// what is there is many small parts.
 pub fn photo_outline(rgba: &[u8], width: usize, height: usize) -> Option<Vec<[f64; 2]>> {
     let area = width.checked_mul(height)?;
     if width < 8 || height < 8 || rgba.len() < area.checked_mul(4)? {
@@ -65,6 +69,9 @@ pub fn photo_outline(rgba: &[u8], width: usize, height: usize) -> Option<Vec<[f6
     // What is left of the hidden pixels without the border's are the gaps.
     take_reaching_border(&mut hidden, width, height);
     traced.extend(part_outlines(&hidden, width, height));
+    if traced.len() > MAX_PARTS {
+        return None;
+    }
     let mut slack = SLACK;
     let rings = loop {
         let rings: Vec<_> = traced.iter().map(|ring| simplified(ring, slack)).collect();
@@ -410,6 +417,21 @@ mod tests {
         let ring = photo_outline(&rgba, W, H).expect("an outline");
         assert!(holds(&ring, 50.0, 60.0) && holds(&ring, 150.0, 60.0));
         assert!(!holds(&ring, 100.0, 60.3) && !holds(&ring, 100.0, 21.7));
+    }
+
+    /// Every part keeps at least two vertices however much it is simplified,
+    /// so the search for an outline of few vertices never ended here.
+    #[test]
+    fn a_scan_of_many_symbols_has_no_outline() {
+        let (width, height) = (600, 600);
+        let rgba: Vec<u8> = (0..width * height)
+            .flat_map(|i| {
+                let symbol = (i % width) % 30 >= 10 && (i / width) % 30 >= 10;
+                let v = if symbol { 120 } else { 255 };
+                [v, v, v, 255]
+            })
+            .collect();
+        assert!(photo_outline(&rgba, width, height).is_none());
     }
 
     #[test]

@@ -19,7 +19,7 @@ use crate::scene::pipeline::viewcube::{hover_id, VIEWCUBE_PX};
 use crate::scene::pipeline::text_set::TextSet;
 use crate::scene::pipeline::MultiPipeline;
 use crate::scene::{
-    vp_effective_scale, Camera, HatchModel, ImageModel, MeshLodSet, NavPerfSample, Scene,
+    vp_effective_scale, Camera, HatchModel, ImageModel, MeshList, NavPerfSample, Scene,
     SceneLight, Uniforms, ViewportInstance, WireModel,
 };
 pub use crate::display::linetype_style::{
@@ -296,7 +296,7 @@ pub struct ViewportData {
     pub(in crate::scene) point_cloud_light: [f32; 12],
     /// Live-section planes clipping the point clouds (`n·p + d >= 0` kept).
     pub(in crate::scene) point_cloud_clip: Vec<[f64; 4]>,
-    pub(in crate::scene) meshes: Arc<Vec<MeshLodSet>>,
+    pub(in crate::scene) meshes: Arc<MeshList>,
     pub(in crate::scene) background_image: Option<crate::scene::model::image_model::DecodedImage>,
     pub(in crate::scene) environment_image: Option<crate::scene::model::image_model::DecodedImage>,
     pub(in crate::scene) uniforms: Uniforms,
@@ -2354,7 +2354,14 @@ retained_contributors={}",
             {
                 let patched = !moved_in_order && vp.wire_patch.as_ref().is_some_and(|(previous, patch)| {
                     *previous == inner.cached_mesh_content_id
-                        && inner.patch_mesh_batch(device, queue, &vp.meshes[..], &vp.mesh_orders, &patch.changes)
+                        && inner.patch_mesh_batch(
+                            device,
+                            queue,
+                            &vp.meshes,
+                            &vp.mesh_orders,
+                            &patch.changes,
+                            &mut pipeline.mesh_batch_cache,
+                        )
                 });
                 if !patched {
                     inner.upload_mesh_batch(
@@ -6633,7 +6640,7 @@ impl Scene {
         let mut meshes_by_handle = rustc_hash::FxHashMap::<Handle, Vec<_>>::default();
         for mesh in interaction_meshes.iter() {
             if let Some(handle) = mesh.entity_handle() {
-                meshes_by_handle.entry(handle).or_default().push(mesh);
+                meshes_by_handle.entry(handle).or_default().push(mesh.as_ref());
             }
         }
         let mut wires = Vec::new();

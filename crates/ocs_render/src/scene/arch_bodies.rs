@@ -42,12 +42,12 @@ fn painted(entity: &EntityType, paint: &arch::Paint) -> EntityType {
 }
 
 struct ViewMeshes {
-    solids: Arc<Vec<MeshLodSet>>,
+    solids: Arc<MeshList>,
     viewport: Handle,
     frozen: u64,
     /// Colour 7 follows the background.
     background: [u32; 4],
-    all: Arc<Vec<MeshLodSet>>,
+    all: Arc<MeshList>,
 }
 
 impl Scene {
@@ -56,11 +56,11 @@ impl Scene {
     /// the plan.
     pub(super) fn with_arch_bodies(
         &self,
-        solids: Arc<Vec<MeshLodSet>>,
+        solids: Arc<MeshList>,
         camera: &view::camera::Camera,
         viewport: Handle,
         frozen: &HashSet<Handle>,
-    ) -> Arc<Vec<MeshLodSet>> {
+    ) -> Arc<MeshList> {
         if Self::plan_rect_of(camera, 1.0).is_some() {
             return solids;
         }
@@ -110,7 +110,9 @@ impl Scene {
             })
         });
         let in_blocks = self.arch_bodies_in_blocks(block, frozen, (!viewport.is_null()).then_some(viewport), &members);
-        let all: Arc<Vec<MeshLodSet>> = Arc::new(solids.iter().cloned().chain(shown).chain(in_blocks).collect());
+        let all: Arc<MeshList> = Arc::new(
+            solids.iter().cloned().chain(shown.chain(in_blocks).map(Arc::new)).collect(),
+        );
         let mut cache = self.caches.arch_bodies.borrow_mut();
         // A few views draw at a time; older lists are of views that are gone.
         if cache.lists.len() >= 16 {

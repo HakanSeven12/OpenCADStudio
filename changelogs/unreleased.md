@@ -60,6 +60,7 @@
 - A solid hatch in colour 7 inside a block plots black, as one outside a block does (#5813).
 - A negative first-line indent no longer moves an MTEXT line out of its box (#5812).
 - Plotting several sheets to PDF that show the same aerial photo is quicker: the photo is reduced and packed once. Five A1 sheets took 3.2 s instead of 20.5 s.
+- 3D objects that a plugin adds in batches no longer come in slower as the drawing fills: 15,400 buildings in batches of 500 took 3.2 s instead of 8.5 s. Lines added in batches come in faster too.
 
 ## Animated previews in ribbon tooltips
 

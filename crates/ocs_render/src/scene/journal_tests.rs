@@ -1518,12 +1518,12 @@ fn patched_mesh_models_match_a_full_rebuild() {
     {
         let mut cache = s.caches.mesh_cache.borrow_mut();
         let (_, list) = cache.values_mut().next().expect("a cached list");
-        let mut marked: Vec<MeshLodSet> = list.as_ref().clone();
+        let mut marked = list.as_ref().clone();
         for set in marked
             .iter_mut()
             .filter(|set| set.instance_handle == Some(first))
         {
-            set.edge_color = Some([9.0, 9.0, 9.0, 9.0]);
+            Arc::make_mut(set).edge_color = Some([9.0, 9.0, 9.0, 9.0]);
         }
         *list = Arc::new(marked);
     }
@@ -1548,7 +1548,7 @@ fn patched_mesh_models_match_a_full_rebuild() {
     // Reference: the same scene rebuilt from nothing.
     s.caches.mesh_cache.borrow_mut().clear();
     let full = s.meshes_arc();
-    let signature = |sets: &[MeshLodSet]| {
+    let signature = |sets: &[Arc<MeshLodSet>]| {
         let mut sig: Vec<_> = sets
             .iter()
             .map(|set| {

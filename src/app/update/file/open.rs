@@ -374,6 +374,7 @@ impl OpenCADStudio {
             if infos.is_empty() {
                 continue;
             }
+            self.tabs[j].record_xref_reads(&infos);
             // The stat cache reports the saved file as current again.
             let fresh = crate::io::xref::collect_entries_with_prev(
                 &self.tabs[j].scene.session.document,
@@ -382,8 +383,12 @@ impl OpenCADStudio {
                 &self.tabs[j].xref_stat_cache.0,
             );
             for entry in &fresh {
-                if let Some(modified) = entry.modified {
-                    self.tabs[j].xref_stat_cache.insert(entry.key, modified);
+                if keys.contains(&document::Handle::new(entry.key))
+                    && entry.status == crate::io::xref_model::RefStatus::Loaded
+                {
+                    if let Some(modified) = entry.modified {
+                        self.tabs[j].xref_stat_cache.insert(entry.key, modified);
+                    }
                 }
             }
             self.tabs[j].dirty = true;
@@ -916,6 +921,8 @@ impl OpenCADStudio {
         self.install_native_edit_guard(i, &path, opened_fingerprint);
         self.tabs[i].scene.models.material_base_dir = path.parent().map(std::path::Path::to_path_buf);
         self.tabs[i].scene.session.document = doc;
+        self.tabs[i].xref_stat_cache = Default::default();
+        self.tabs[i].record_xref_reads(&caches.xrefs);
         // The tab may be the starting drawing's, whose layouts were never
         // opened. The opened file's layouts show as it saved them: one with
         // the same name is not fitted to its page on its first showing.

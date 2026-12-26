@@ -3326,11 +3326,11 @@ pub use crate::io::xref_model::child_key;
 /// [`resolve_path`] against `base_dir`. Keys in `unloaded` come back as
 /// `Unloaded` (loaded=false) without touching the filesystem.
 ///
-/// `prev` holds cached load-time mtimes per key (see
-/// [`RefStatCache`](crate::io::xref_model::RefStatCache)). Empty on first
-/// call → no `Stale` on bootstrap. When both the live mtime and the cached
-/// baseline exist and live > cached + 1s slack, a `Loaded` entry reports
-/// `Stale`. Nested children whose host entry is `NotFound`/`Failed` report
+/// `prev` holds per-key load baselines, including unresolved drawings (see
+/// [`RefStatCache`](crate::io::xref_model::RefStatCache)). A newly accessible
+/// drawing awaits reload if the last read failed. Otherwise a timestamp
+/// change of more than one second in either direction makes a row `Stale`.
+/// Nested children whose host entry is `NotFound`/`Failed` report
 /// `Orphaned` (overriding `Loaded`).
 ///
 /// Key namespacing: top-level keys are host handle values (unchanged).
@@ -3360,7 +3360,7 @@ pub fn collect_entries_with_prev(
     doc: &document::Document,
     base_dir: &Path,
     unloaded: &std::collections::HashSet<crate::io::xref_model::UnloadKey>,
-    prev: &std::collections::HashMap<u64, std::time::SystemTime>,
+    prev: &std::collections::HashMap<u64, crate::io::xref_model::RefBaseline>,
 ) -> Vec<crate::io::xref_model::ReferenceEntry> {
     collect_entries_impl(doc, base_dir, unloaded, prev, true)
 }
@@ -3631,7 +3631,7 @@ pub fn collect_direct_entry_with_prev(
     doc: &document::Document,
     base_dir: &Path,
     unloaded: &std::collections::HashSet<crate::io::xref_model::UnloadKey>,
-    prev: &std::collections::HashMap<u64, std::time::SystemTime>,
+    prev: &std::collections::HashMap<u64, crate::io::xref_model::RefBaseline>,
     key: u64,
 ) -> Option<crate::io::xref_model::ReferenceEntry> {
     collect_entries_impl(doc, base_dir, unloaded, prev, false)
@@ -3643,7 +3643,7 @@ fn collect_entries_impl(
     doc: &document::Document,
     base_dir: &Path,
     unloaded: &std::collections::HashSet<crate::io::xref_model::UnloadKey>,
-    prev: &std::collections::HashMap<u64, std::time::SystemTime>,
+    prev: &std::collections::HashMap<u64, crate::io::xref_model::RefBaseline>,
     deduplicate_nested: bool,
 ) -> Vec<crate::io::xref_model::ReferenceEntry> {
     use crate::io::xref_model::{
@@ -6089,7 +6089,10 @@ mod tests {
         let (doc, mid_key) = xref_doc_with("MID", &mid_path.to_string_lossy());
         let inner_key = child_key(mid_key, "INNER", &inner_path.to_string_lossy());
         let mut prev = std::collections::HashMap::new();
-        prev.insert(inner_key, UNIX_EPOCH);
+        prev.insert(
+            inner_key,
+            crate::io::xref_model::RefBaseline::Modified(UNIX_EPOCH),
+        );
         let entries =
             collect_entries_with_prev(&doc, &dir, &std::collections::HashSet::new(), &prev);
         let inner = entries
@@ -7022,8 +7025,11 @@ mod tests {
         // through without touching the filesystem (missing file → NotFound,
         // never Stale even with a prev entry).
         let (doc, key) = xref_doc_with("PLAN", "definitely-missing-xyz.dwg");
-        let mut prev: HashMap<u64, SystemTimeAlias> = HashMap::new();
-        prev.insert(key, UNIX_EPOCH + Duration::from_secs(1));
+        let mut prev = HashMap::new();
+        prev.insert(
+            key,
+            crate::io::xref_model::RefBaseline::Modified(UNIX_EPOCH + Duration::from_secs(1)),
+        );
         let entries = super::collect_entries_with_prev(
             &doc,
             std::path::Path::new("."),
@@ -7032,9 +7038,6 @@ mod tests {
         );
         assert_eq!(entries[0].status, RefStatus::NotFound);
     }
-
-    #[allow(dead_code)]
-    type SystemTimeAlias = std::time::SystemTime;
 
     // ── BIND (Task 9) ────────────────────────────────────────────────────
     mod bind_tests {

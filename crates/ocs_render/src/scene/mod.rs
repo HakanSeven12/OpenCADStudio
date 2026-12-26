@@ -163,7 +163,7 @@ pub use named_selections::{NamedSelectionRecall, NamedSelectionVisibility};
 /// The one grip a whole picked group shows (GROUPDISPLAYMODE 1 and 2), at
 /// the centre of its extents: each member carries it, so dragging it moves
 /// the whole group.
-pub const GROUP_GRIP_ID: usize = usize::MAX - 2;
+pub const GROUP_GRIP_ID: usize = usize::MAX - 3;
 #[cfg(test)]
 mod hatch_boundary;
 pub mod layout;

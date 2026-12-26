@@ -38,6 +38,11 @@ pub use iced::widget::pick_list::{default, Catalog, Handle, Icon, Status, Style,
 static DROPDOWN_CAPTURED_ARROW: AtomicBool = AtomicBool::new(false);
 static DROPDOWN_CAPTURED_ESCAPE: AtomicBool = AtomicBool::new(false);
 
+/// How far a colour square moves the label beside it.
+fn swatch_offset(shown: bool) -> f32 {
+    if shown { 17.0 } else { 0.0 }
+}
+
 fn draw_swatch<Renderer: iced::advanced::Renderer>(
     renderer: &mut Renderer,
     x: f32,
@@ -1046,7 +1051,7 @@ pub mod menu {
                     );
                 }
 
-                let swatch_offset = if self.swatch.is_some() { 17.0 } else { 0.0 };
+                let swatch_offset = super::swatch_offset(self.swatch.is_some());
                 renderer.fill_text(
                     Text {
                         content: (self.to_string)(option),
@@ -1497,7 +1502,7 @@ where
 
         let size = {
             let intrinsic = Size::new(
-                max_width + text_size.0 + self.padding.left,
+                max_width + swatch_offset(self.swatch.is_some()) + text_size.0 + self.padding.left,
                 f32::from(self.line_height.to_absolute(text_size)),
             );
 
@@ -1774,11 +1779,7 @@ where
         if let Some(label) = label.or_else(|| self.placeholder.clone()) {
             let text_size = self.text_size.unwrap_or_else(|| renderer.default_size());
 
-            let swatch_offset = if selected.is_some() && self.swatch.is_some() {
-                17.0
-            } else {
-                0.0
-            };
+            let swatch_offset = swatch_offset(selected.is_some() && self.swatch.is_some());
             if let (Some(option), Some(swatch)) = (selected, self.swatch.as_ref()) {
                 draw_swatch(
                     renderer,

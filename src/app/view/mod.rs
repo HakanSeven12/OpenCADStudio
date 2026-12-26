@@ -40,9 +40,11 @@ pub(crate) fn implausible_vp_size(vp: (f32, f32), win: (f32, f32)) -> bool {
 /// positionless press message; capturing the cursor in the actual button
 /// event avoids using the previous hover location when clicking quickly.
 #[derive(Debug, Clone, Copy)]
-/// The flag keeps a click-move-click selection box waiting for its second
-/// corner following the pointer past the canvas edge (#3365).
-struct ViewportPickSurface(bool);
+struct ViewportPickSurface {
+    /// Keep a selection box following the pointer past the canvas edge (#3365).
+    follow_selection: bool,
+    paper: bool,
+}
 
 #[derive(Default)]
 struct ViewportPointerState {
@@ -235,7 +237,21 @@ impl iced::widget::canvas::Program<Message> for ViewportPickSurface {
         match event {
             Mouse::ButtonPressed(Button::Left) => cursor.position_in(bounds).map(|position| {
                 state.left_drag = true;
-                Action::publish(Message::Viewport(ViewportMsg::LeftPressAt(position))).and_capture()
+                let window_position = position + iced::Vector::new(bounds.x, bounds.y);
+                #[cfg(target_os = "windows")]
+                let time = crate::ui::title_bar::windows::take_left_press_time(window_position);
+                #[cfg(not(target_os = "windows"))]
+                let time = None;
+                let press = if self.paper {
+                    ViewportMsg::LayoutPressAt {
+                        position,
+                        window_position,
+                        time: time.unwrap_or_else(iced::time::Instant::now),
+                    }
+                } else {
+                    ViewportMsg::LeftPressAt(position)
+                };
+                Action::publish(Message::Viewport(press)).and_capture()
             }),
             Mouse::ButtonPressed(Button::Middle) => {
                 state.middle_drag = cursor.is_over(bounds);
@@ -246,7 +262,7 @@ impl iced::widget::canvas::Program<Message> for ViewportPickSurface {
             // uncaptured so it still tracks hover for `on_exit`. A middle
             // drag keeps following the pointer past the viewport edge.
             Mouse::CursorMoved { position }
-                if cursor.is_over(bounds) || state.middle_drag || state.left_drag || self.0 =>
+                if cursor.is_over(bounds) || state.middle_drag || state.left_drag || self.follow_selection =>
             {
                 Some(Action::publish(Message::Viewport(ViewportMsg::Move(iced::Point::new(
                     position.x - bounds.x,
@@ -1165,6 +1181,16 @@ fn failed_window_view(window_id: window::Id) -> Element<'static, Message> {
 }
 
 impl OpenCADStudio {
+    pub(super) fn viewcube_visible_in(&self, tab: &DocumentTab, width: f32) -> bool {
+        let bar_width = f32::from_bits(
+            self.render_menu.render_bar_w.load(std::sync::atomic::Ordering::Relaxed),
+        );
+        self.prefs.show_viewcube
+            && !tab.is_start
+            && (tab.scene.session.current_layout == "Model" || tab.scene.session.active_viewport.is_some())
+            && viewcube_has_room(bar_width + VP_INSET, width)
+    }
+
     /// The view of a window, under a panic guard (`scene/view/draw_guard.rs`).
     /// After a panic the window shows [`failed_window_view`] until the user
     /// asks to try again.
@@ -1273,8 +1299,6 @@ impl OpenCADStudio {
         // flag), the ViewCube nav/UCS widgets, and the hover hit-test alike, so
         // they never overlap. The bar itself hides independently (its own
         // DensitySwap) only when it no longer fits at all.
-        let render_bar_w =
-            f32::from_bits(self.render_menu.render_bar_w.load(std::sync::atomic::Ordering::Relaxed));
         let active_vp_w = if is_paper {
             tab.scene
                 .session.active_viewport
@@ -1288,11 +1312,7 @@ impl OpenCADStudio {
             let (vw, vh) = tab.scene.selection.borrow().view.vp_size;
             tab.scene.active_model_tile_bounds(vw, vh).width
         };
-        let viewcube_visible = self.prefs.show_viewcube
-            && !thumbnail_capture_clean
-            && !tab.is_start
-            // The bar sits `VP_INSET` in from the viewport's left edge.
-            && viewcube_has_room(render_bar_w + VP_INSET, active_vp_w);
+        let viewcube_visible = !thumbnail_capture_clean && self.viewcube_visible_in(tab, active_vp_w);
         // Start tab: render welcome page in place of the viewport.
         // Surrounding chrome (tab bar, status bar) stays; the welcome widget
         // returned here also flags the rest of `view` to skip drawing-only
@@ -2639,6 +2659,8 @@ bg={bg_ms:.1}ms n={view_count}"
                 hover_locked,
                 crosshair_background(tab, is_paper),
                 crate::ui::overlay::CrosshairOptions {
+                    viewport: tab.scene.session.active_viewport
+                        .and_then(|handle| tab.scene.viewport_screen_region(handle, (vw, vh))),
                     size_percent: self.prefs.cursor_size,
                     pick_box: self.prefs.pick_box,
                     cursor_type: self.prefs.cursor_type,
@@ -2725,10 +2747,13 @@ bg={bg_ms:.1}ms n={view_count}"
 
         mark("viewport_mouse");
         let viewport_mouse = mouse_area(container(
-            iced::widget::canvas(ViewportPickSurface({
-                let sel = tab.scene.selection.borrow();
-                sel.gesture.box_anchor.is_some() || sel.gesture.poly_active
-            }))
+            iced::widget::canvas(ViewportPickSurface {
+                follow_selection: {
+                    let sel = tab.scene.selection.borrow();
+                    sel.gesture.box_anchor.is_some() || sel.gesture.poly_active
+                },
+                paper: is_paper,
+            })
             .width(Fill)
             .height(Fill),
         ))
@@ -3798,6 +3823,9 @@ bg={bg_ms:.1}ms n={view_count}"
             // tessellation summary. Copy / Clear mirror the command-history panel.
             if self.status_ui.perf_hud {
                 let s = &tab.scene;
+                let render_bar_w = f32::from_bits(
+                    self.render_menu.render_bar_w.load(std::sync::atomic::Ordering::Relaxed),
+                );
                 let perf_w = if render_bar_w.is_finite() && render_bar_w > 1.0 {
                     render_bar_w
                 } else {
@@ -7977,6 +8005,7 @@ mod tests {
         };
         // iced supplies this final position for EVERY event in the batch.
         let final_cursor = Cursor::Available(iced::Point::new(800.0, 500.0));
+        let surface = ViewportPickSurface { follow_selection: false, paper: false };
         let mut viewport = ViewportPointerState::default();
         let mut pane = ViewportPointerState::default();
         for position in [
@@ -7985,7 +8014,7 @@ mod tests {
         ] {
             let event = iced::Event::Mouse(Mouse::CursorMoved { position });
             let expected = iced::Point::new(position.x - bounds.x, position.y - bounds.y);
-            let (motion, _, _) = ViewportPickSurface(false)
+            let (motion, _, _) = surface
                 .update(&mut viewport, &event, bounds, final_cursor)
                 .unwrap()
                 .into_inner();
@@ -7996,11 +8025,19 @@ mod tests {
                 .into_inner();
             assert!(matches!(motion, Some(Message::Pane(PaneMsg::Move(2, p))) if p == expected));
             let press = iced::Event::Mouse(Mouse::ButtonPressed(Button::Left));
-            let (pick, _, status) = ViewportPickSurface(false)
+            let (pick, _, status) = surface
                 .update(&mut viewport, &press, bounds, final_cursor)
                 .unwrap()
                 .into_inner();
             assert!(matches!(pick, Some(Message::Viewport(ViewportMsg::LeftPressAt(p))) if p == expected));
+            assert_eq!(status, iced::event::Status::Captured);
+            let sheet = ViewportPickSurface { paper: true, ..surface };
+            let (pick, _, status) = sheet.update(&mut viewport, &press, bounds, final_cursor)
+                .unwrap()
+                .into_inner();
+            assert!(matches!(pick, Some(Message::Viewport(ViewportMsg::LayoutPressAt {
+                position: local, window_position, ..
+            })) if local == expected && window_position == position));
             assert_eq!(status, iced::event::Status::Captured);
             let (pick, _, status) = PaneDragSurface(2)
                 .update(&mut pane, &press, bounds, final_cursor)
@@ -8015,7 +8052,7 @@ mod tests {
             Cursor::Unavailable,
             Cursor::Levitating(iced::Point::new(250.0, 200.0)),
         ] {
-            assert!(ViewportPickSurface(false)
+            assert!(surface
                 .update(&mut viewport, &press, bounds, hidden)
                 .is_none());
             assert!(PaneDragSurface(2)
@@ -8076,7 +8113,7 @@ mod tests {
             (&press, outside, true, false, false),
             (&release, over, true, false, false),
         ];
-        check(&ViewportPickSurface(false), bounds, &steps);
+        check(&ViewportPickSurface { follow_selection: false, paper: false }, bounds, &steps);
         check(&PaneDragSurface(2), bounds, &steps);
         record_press(false);
     }

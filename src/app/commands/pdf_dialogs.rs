@@ -496,11 +496,21 @@ impl OpenCADStudio {
             rotation: "0".into(),
             lock: false,
             zoom: true,
+            bounds: cloud.bounds,
+            georeferenced: true,
+            scaled: true,
+            factor: String::new(),
+            factor_typed: false,
+            factor_note: String::new(),
+            fixed: [String::new(), String::new()],
+            fixed_typed: false,
+            warning: String::new(),
         };
         state.saved_path = crate::entities::underlay::display_path(
             &self.pdf_stored_path(&full, state.path_type.0),
         );
         self.point_ui.point_cloud_attach = Some(state);
+        self.refresh_cloud_georeference();
         self.active_modal = Some(crate::app::ModalKind::PointCloudAttach);
     }
 
@@ -558,6 +568,13 @@ impl OpenCADStudio {
                 }
             }
         };
+        let georeference = match cloud_georeference::typed(state) {
+            Ok(said) => said,
+            Err(refused) => {
+                self.command_line.push_rejection(&refused);
+                return Task::none();
+            }
+        };
         let state = self.point_ui.point_cloud_attach.take().expect("checked above");
         self.close_active_modal();
         let options = crate::modules::insert::pc_attach::AttachOptions {
@@ -572,11 +589,13 @@ impl OpenCADStudio {
             zoom: state.zoom,
             scale,
             rotation,
+            georeference,
         };
         let mut command = crate::modules::insert::pc_attach::PointCloudAttachCommand::from_dialog(
             std::path::PathBuf::from(&state.path),
             options,
-        );
+        )
+        .with_coordinate_system(self.has_projected_system(i));
         match insertion {
             Some(point) => {
                 let result = command.on_point(point);
@@ -1205,31 +1224,37 @@ impl OpenCADStudio {
                 if let Some(s) = self.point_ui.point_cloud_attach.as_mut() {
                     s.insert_on_screen = on;
                 }
+                self.refresh_cloud_georeference();
             }
             PdfDialogMsg::CloudInsert(k, value) => {
                 if let Some(s) = self.point_ui.point_cloud_attach.as_mut() {
                     s.insert[k.min(2)] = value;
                 }
+                self.refresh_cloud_georeference();
             }
             PdfDialogMsg::CloudScaleOnScreen(on) => {
                 if let Some(s) = self.point_ui.point_cloud_attach.as_mut() {
                     s.scale_on_screen = on;
                 }
+                self.refresh_cloud_georeference();
             }
             PdfDialogMsg::CloudScale(value) => {
                 if let Some(s) = self.point_ui.point_cloud_attach.as_mut() {
                     s.scale = value;
                 }
+                self.refresh_cloud_georeference();
             }
             PdfDialogMsg::CloudRotationOnScreen(on) => {
                 if let Some(s) = self.point_ui.point_cloud_attach.as_mut() {
                     s.rotation_on_screen = on;
                 }
+                self.refresh_cloud_georeference();
             }
             PdfDialogMsg::CloudRotation(value) => {
                 if let Some(s) = self.point_ui.point_cloud_attach.as_mut() {
                     s.rotation = value;
                 }
+                self.refresh_cloud_georeference();
             }
             PdfDialogMsg::CloudLock(on) => {
                 if let Some(s) = self.point_ui.point_cloud_attach.as_mut() {
@@ -1241,6 +1266,10 @@ impl OpenCADStudio {
                     s.zoom = on;
                 }
             }
+            message @ (PdfDialogMsg::CloudGeoreferenced(_)
+            | PdfDialogMsg::CloudScaled(_)
+            | PdfDialogMsg::CloudFactor(_)
+            | PdfDialogMsg::CloudFixed(..)) => self.edit_cloud_georeference(message),
 
             // ── Underlay Layers ───────────────────────────────────────────
             PdfDialogMsg::LayersUnderlay(name) => {

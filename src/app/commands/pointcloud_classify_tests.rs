@@ -53,6 +53,10 @@ fn site() -> (Vec<[f64; 3]>, usize) {
 
 /// A drawing with the site attached as a point cloud, and the cloud.
 fn app_with_site(tag: &str) -> (OpenCADStudio, Handle, std::path::PathBuf, usize) {
+    app_with_site_attached(tag, AttachOptions::default())
+}
+
+fn app_with_site_attached(tag: &str, options: AttachOptions) -> (OpenCADStudio, Handle, std::path::PathBuf, usize) {
     let mut app = OpenCADStudio::new_for_test();
     app.automation_op(r#"{"op":"new"}"#);
     let (points, ground_points) = site();
@@ -62,7 +66,7 @@ fn app_with_site(tag: &str) -> (OpenCADStudio, Handle, std::path::PathBuf, usize
         path: path.clone(),
         insertion: DVec3::ZERO,
         axes: [DVec3::X, DVec3::Y, DVec3::Z],
-        options: AttachOptions::default(),
+        options,
     };
     let task = app.attach_point_cloud(i, "POINTCLOUDATTACH".into(), placement);
     app.drive_headless_task(task).expect("the attach");
@@ -135,6 +139,29 @@ fn a_run_finds_the_ground_keeps_the_classes_and_writes_the_report() {
     for f in [report.clone(), report.with_extension("csv"), path] {
         let _ = std::fs::remove_file(f);
     }
+}
+
+/// A cloud scaled to the grid in plan and not in height is classified as it
+/// stands in the drawing: its ground, tree and noise are found as well.
+#[test]
+fn a_plan_scaled_apart_from_the_heights_is_classified_too() {
+    let options = AttachOptions {
+        georeference: crate::command::requests::CloudGeoreference { scaled: false, factor: Some(0.9997), ..Default::default() },
+        ..AttachOptions::default()
+    };
+    let (mut app, handle, path, ground_points) = app_with_site_attached("classify-scaled", options);
+    let i = app.active_tab;
+    let taken = crate::app::commands::surfaces::cloud_points(&app.tabs[i].scene.session.document).remove(0).2;
+    assert!((taken[ground_points - 1][0] - taken[0][0] - 40.0 * 0.9997).abs() < 1e-3);
+    select(&mut app, handle);
+    run(&mut app, &format!("POINTCLOUDCLASSIFY {SETTINGS_TYPED}"));
+    let total = site().0.len();
+    let classes = point_cloud::classes::get(&path, total).expect("classes kept");
+    let ground = |part: &[u8]| part.iter().filter(|class| **class == 2).count();
+    assert!(ground(&classes.values[..ground_points]) as f64 >= 0.98 * ground_points as f64);
+    assert!(ground(&classes.values[ground_points..]) <= 3);
+    assert!(classes.values[total - 3..].iter().all(|class| *class == 18));
+    let _ = std::fs::remove_file(path);
 }
 
 #[test]

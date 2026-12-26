@@ -2154,6 +2154,7 @@ fn tessellate_sub_local(
         },
         viewport,
         false,
+        display_options.off_plan,
         &|color| color,
     );
     let is_proxy = proxy_wires.is_some();
@@ -3264,11 +3265,14 @@ pub struct DisplayOptions {
     /// LWDEFAULT: the width of the Default lineweight, in hundredths of a
     /// millimetre.
     pub default_lineweight: i16,
+    /// The view does not look straight down: objects with a plan and a
+    /// model display draw the model's.
+    pub off_plan: bool,
 }
 
 impl Default for DisplayOptions {
     fn default() -> Self {
-        Self { layer_lock: 50, xref: 70, refedit: 70, field_display: true, ole_hide: 0, image_frame: crate::scene::frame::DEFAULT_PROFILE_IMAGE_FRAME, linetype_3d_pline: false, default_lineweight: DEFAULT_LINEWEIGHT }
+        Self { layer_lock: 50, xref: 70, refedit: 70, field_display: true, ole_hide: 0, image_frame: crate::scene::frame::DEFAULT_PROFILE_IMAGE_FRAME, linetype_3d_pline: false, default_lineweight: DEFAULT_LINEWEIGHT, off_plan: false }
     }
 }
 

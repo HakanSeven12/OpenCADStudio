@@ -589,6 +589,8 @@ pub struct Pipeline {
     /// objects the annotation scale reaches): drawn in the main wire pass,
     /// in draw order, from these small lists.
     pub(in crate::scene) gpu_overlay_wires: Vec<WireGpu>,
+    /// Draw ranges in the same overlay buffers for the pass after text.
+    gpu_overlay_late: Vec<WireGpu>,
     pub(in crate::scene) gpu_overlay_block_wires: Vec<BlockWireGpu>,
     pub(in crate::scene) gpu_overlay_circles: Vec<CircleGpu>,
     pub(in crate::scene) gpu_overlay_ellipses: Vec<EllipseGpu>,
@@ -667,7 +669,8 @@ pub struct Pipeline {
     /// The selected fills last uploaded into the halo mask.
     pub cached_selection_hatch_source: Option<std::sync::Arc<Vec<HatchModel>>>,
     pub cached_wipeout_source: Option<std::sync::Arc<Vec<HatchModel>>>,
-    pub cached_image_source: Option<std::sync::Arc<Vec<ImageModel>>>,
+    /// A pan or zoom can change the visible raster levels without a new source list.
+    cached_image_source: Option<(std::sync::Arc<Vec<ImageModel>>, Vec<Option<u32>>)>,
     pub cached_point_cloud_source:
         Option<std::sync::Arc<crate::scene::model::point_cloud::PointCloudSet>>,
     pub cached_text_source: Option<std::sync::Arc<text_set::TextSet>>,
@@ -2019,7 +2022,9 @@ analytic={:.1} regular={:.1} blocks={:.1}",
             std::mem::take(&mut self.gpu_preview_circles),
             std::mem::take(&mut self.gpu_preview_ellipses),
         );
-        self.upload_preview_wire_parts(device, queue, wires, depth_map, upload_analytical);
+        let mut late = Vec::new();
+        self.upload_preview_wire_parts(device, queue, wires, depth_map, upload_analytical, Some(&mut late));
+        self.gpu_overlay_late = late;
         self.gpu_overlay_wires = std::mem::replace(&mut self.gpu_preview_wires, preview.0);
         self.gpu_overlay_block_wires = std::mem::replace(&mut self.gpu_preview_block_wires, preview.1);
         self.gpu_overlay_circles = std::mem::replace(&mut self.gpu_preview_circles, preview.2);
@@ -2042,8 +2047,10 @@ analytic={:.1} regular={:.1} blocks={:.1}",
             std::mem::take(&mut self.gpu_preview_circles),
             std::mem::take(&mut self.gpu_preview_ellipses),
         );
-        self.upload_preview_wire_parts(device, queue, wires, depth_map, upload_analytical);
+        let mut late = Vec::new();
+        self.upload_preview_wire_parts(device, queue, wires, depth_map, upload_analytical, Some(&mut late));
         SharedOverlayGpu {
+            late,
             wires: std::mem::replace(&mut self.gpu_preview_wires, preview.0),
             block_wires: std::mem::replace(&mut self.gpu_preview_block_wires, preview.1),
             circles: std::mem::replace(&mut self.gpu_preview_circles, preview.2),
@@ -2060,6 +2067,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
     /// [`Self::upload_overlay_wires`] and [`Self::upload_overlay_text`].
     pub fn attach_shared_overlay(&mut self, part: std::sync::Arc<SharedOverlayGpu>) {
         self.gpu_overlay_wires.extend(part.wires.iter().cloned());
+        self.gpu_overlay_late.extend(part.late.iter().cloned());
         self.gpu_overlay_block_wires.extend(part.block_wires.iter().cloned());
         self.gpu_overlay_circles.extend(part.circles.iter().cloned());
         self.gpu_overlay_ellipses.extend(part.ellipses.iter().cloned());
@@ -2091,7 +2099,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         wires: &[WireModel],
         depth_map: &crate::scene::slot_table::DrawDepthMap,
     ) {
-        self.upload_preview_wire_parts(device, queue, wires, depth_map, true);
+        self.upload_preview_wire_parts(device, queue, wires, depth_map, true, None);
     }
 
     fn upload_preview_wire_parts(
@@ -2101,6 +2109,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         wires: &[WireModel],
         depth_map: &crate::scene::slot_table::DrawDepthMap,
         upload_analytical: bool,
+        late: Option<&mut Vec<WireGpu>>,
     ) {
         if wires.is_empty() {
             self.gpu_preview_wires.clear();
@@ -2114,13 +2123,14 @@ analytic={:.1} regular={:.1} blocks={:.1}",
             self.gpu_preview_wires = if non_analytical.is_empty() {
                 vec![]
             } else {
-                WireGpu::from_run_refs(
+                WireGpu::from_run_refs_with_late_pass(
                     device,
                     queue,
                     &non_analytical,
                     depth_map,
                     false,
                     self.wire_const_bgl.as_ref(),
+                    late,
                 )
             };
             if !upload_analytical {
@@ -3837,8 +3847,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         pass.set_bind_group(1, &atlas.bind_group, &[]);
         for chunk in self.text_gpu.iter().chain(&self.overlay_text_gpu) {
             for text in &chunk.buffers {
-                pass.set_vertex_buffer(0, text.vertex_buffer.slice(..));
-                pass.draw(0..text.vertex_count, 0..1);
+                text.draw(pass);
             }
         }
         pass.set_pipeline(in_blocks);
@@ -3891,7 +3900,8 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         // bind-group rebind.
         pass.set_pipeline(wires);
         let mut black_active = false;
-        for wire in self.gpu_wires.iter().chain(self.gpu_overlay_wires.iter()) {
+        let overlay = if see_through { &self.gpu_overlay_late } else { &self.gpu_overlay_wires };
+        for wire in self.gpu_wires.iter().chain(overlay) {
             if wire.instance_count == 0 || skipped(wire.is_3d_mesh_edge) {
                 continue;
             }
@@ -3908,7 +3918,11 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         pass.set_pipeline(block_wires);
         let mut block_black_active = false;
         for wire in self.gpu_block_wires.iter().chain(self.gpu_overlay_block_wires.iter()) {
-            if wire.instance_count == 0 || skipped(wire.is_3d_mesh_edge) {
+            // A block draw shares one constant, even when it combines definitions.
+            if wire.instance_count == 0
+                || skipped(wire.is_3d_mesh_edge)
+                || (see_through && wire.geometry.constant.color[3] == 1.0)
+            {
                 continue;
             }
             let use_black = black_mesh_edges && wire.is_3d_mesh_edge;
@@ -4111,8 +4125,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                 pass.set_pipeline(&self.text_highlight_pipeline);
                 pass.set_bind_group(1, &atlas.bind_group, &[]);
                 for text in &self.text_highlight_gpu {
-                    pass.set_vertex_buffer(0, text.vertex_buffer.slice(..));
-                    pass.draw(0..text.vertex_count, 0..1);
+                    text.draw(&mut pass);
                 }
             }
         }
@@ -5096,8 +5109,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                         pass.set_pipeline(&self.text_highlight_pipeline);
                         pass.set_bind_group(1, &atlas.bind_group, &[]);
                         for text in &self.text_preview_gpu {
-                            pass.set_vertex_buffer(0, text.vertex_buffer.slice(..));
-                            pass.draw(0..text.vertex_count, 0..1);
+                            text.draw(&mut pass);
                         }
                     }
                 }
@@ -5321,8 +5333,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                     pass.set_pipeline(&self.text_preview_overlay_pipeline);
                     pass.set_bind_group(1, &atlas.bind_group, &[]);
                     for text in &self.text_preview_gpu {
-                        pass.set_vertex_buffer(0, text.vertex_buffer.slice(..));
-                        pass.draw(0..text.vertex_count, 0..1);
+                        text.draw(&mut pass);
                     }
                 }
             }
@@ -5431,6 +5442,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         self.gpu_circles = std::sync::Arc::new(Vec::new());
         self.gpu_ellipses = std::sync::Arc::new(Vec::new());
         self.gpu_overlay_wires.clear();
+        self.gpu_overlay_late.clear();
         self.gpu_overlay_block_wires.clear();
         self.gpu_overlay_circles.clear();
         self.gpu_overlay_ellipses.clear();
@@ -6398,6 +6410,7 @@ fn idle_release(
 #[derive(Default)]
 pub struct SharedOverlayGpu {
     pub(in crate::scene) wires: Vec<WireGpu>,
+    late: Vec<WireGpu>,
     pub(in crate::scene) block_wires: Vec<BlockWireGpu>,
     pub(in crate::scene) circles: Vec<CircleGpu>,
     pub(in crate::scene) ellipses: Vec<EllipseGpu>,

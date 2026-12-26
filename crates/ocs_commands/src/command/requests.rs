@@ -199,6 +199,35 @@ pub struct AttachOptions {
     pub zoom: bool,
     pub scale: Option<f64>,
     pub rotation: Option<f64>,
+    pub georeference: CloudGeoreference,
+}
+
+/// What the user says of the coordinates of a cloud being attached.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CloudGeoreference {
+    /// On the coordinates of the survey.
+    pub georeferenced: bool,
+    /// Its plan is at the scale of the grid.
+    pub scaled: bool,
+    /// The combined factor typed; None works it out at the cloud's position.
+    pub factor: Option<f64>,
+    /// The point (drawing coordinates) that stays in place when the plan is
+    /// scaled; None is the middle of the cloud.
+    pub fixed: Option<glam::DVec2>,
+}
+
+impl CloudGeoreference {
+    /// Whether attaching multiplies the plan by the combined factor. A cloud
+    /// that is not georeferenced is never scaled here.
+    pub fn scales(&self) -> bool {
+        self.georeferenced && !self.scaled
+    }
+}
+
+impl Default for CloudGeoreference {
+    fn default() -> Self {
+        Self { georeferenced: true, scaled: true, factor: None, fixed: None }
+    }
 }
 
 #[derive(Clone)]

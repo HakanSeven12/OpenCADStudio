@@ -8,7 +8,7 @@ use document::classes::aec::civil as c3d;
 use document::classes::ToolsetObject;
 use document::classes::aec::civil::{
     display_station, parse_format, property, AlignmentPiece, CogoPoint, AssemblyLayout, CivilKind, DisplayComponent, LabelPart, LabelText,
-    ProfilePiece, ProfileViewFrame, TinSurface,
+    ProfilePiece, ProfileViewFrame, TinSurface, ViewDirection,
 };
 use document::objects::ObjectType;
 use document::entities::{EntityType, ExtendedEntityData};
@@ -20,6 +20,12 @@ use crate::entities::proxy_graphics::{
     Decoded, LT_BYBLOCK, LT_BYLAYER, MarkerSize, ProxyColor, ProxyFill, ProxyMarker, ProxyPolyline, ProxyStyle, ProxyText,
 };
 use document::types::Vector2;
+
+mod model;
+mod views;
+pub use views::view_sources;
+pub use model::{bodies, has_model, model, part_points};
+pub(super) use model::outline;
 
 const NAN: [f64; 3] = [f64::NAN; 3];
 
@@ -97,13 +103,13 @@ pub fn render(data: &ToolsetEntity, handle: u64, document: &document::Document) 
     })
 }
 
-/// Display components of the first `class` style among `handles`.
-fn style_components(document: &document::Document, handles: &[u64], class: &str) -> Option<Vec<DisplayComponent>> {
+/// Display components of the first `class` style among `handles` in `view`.
+fn style_components(document: &document::Document, handles: &[u64], class: &str, view: ViewDirection) -> Option<Vec<DisplayComponent>> {
     let style = handles
         .iter()
         .filter_map(|h| object_arch(document, *h))
         .find(|o| o.dxf_name == class)?;
-    Some(style.display_components(|h| document.layers.iter().any(|l| l.handle.value() == h)))
+    Some(style.display_components_in(view))
 }
 
 /// How component `index` of a style draws, `None` when the style hides it.
@@ -341,7 +347,7 @@ pub fn surface_component_common(document: &document::Document, handle: Handle, i
     common.extended_data = Default::default();
     let EntityType::Extended(x) = entity else { return Some(common) };
     let ExtendedEntityData::Civil(data) = &x.data else { return Some(common) };
-    let Some(c) = style_components(document, &data.decode().handles, "AECC_SURFACE_STYLE").and_then(|cs| cs.get(index).cloned()) else {
+    let Some(c) = style_components(document, &data.decode().handles, "AECC_SURFACE_STYLE", ViewDirection::Plan).and_then(|cs| cs.get(index).cloned()) else {
         return Some(common);
     };
     if let Some(layer) = document.layers.iter().find(|l| l.handle.value() == c.layer && l.name != "0") {
@@ -370,7 +376,7 @@ pub fn surface_contours(data: &ToolsetEntity, handle: Handle, document: &documen
     let Some((minor, major)) = contour_intervals(document, &handles) else { return Vec::new() };
     let built = super::corridor::surface(document, handle).map(|b| b.1);
     let Some(surface) = built.or_else(|| surface_tin(data).map(Arc::new)) else { return Vec::new() };
-    let components = style_components(document, &handles, "AECC_SURFACE_STYLE");
+    let components = style_components(document, &handles, "AECC_SURFACE_STYLE", ViewDirection::Plan);
     let shown = |index| component(document, components.as_deref(), index).is_some();
     let (major_shown, minor_shown) = (shown(SURFACE_MAJOR_CONTOUR), shown(SURFACE_MINOR_CONTOUR));
     engine_tin_of(&surface)
@@ -760,13 +766,13 @@ pub fn load_file_grids(doc: &document::Document, path: &std::path::Path) {
     }
 }
 
-fn tin_surface(data: &ToolsetEntity, handle: u64, document: &document::Document, out: &mut Decoded) {
+fn tin_surface(data: &ToolsetEntity, handle: u64, document: &document::Document, view: ViewDirection, out: &mut Decoded) {
     // A corridor rebuilt in this session gives the surface other triangles.
     let built = super::corridor::surface(document, Handle::new(handle));
     let state = built.as_ref().map_or(0, |b| b.0);
     let surface_tin = |d: &ToolsetEntity| built.as_ref().map(|b| b.1.clone()).or_else(|| surface_tin(d).map(Arc::new));
     let handles = data.decode().handles;
-    let components = style_components(document, &handles, "AECC_SURFACE_STYLE");
+    let components = style_components(document, &handles, "AECC_SURFACE_STYLE", view);
     let components = components.as_deref();
     let draw = |out: &mut Decoded, index: usize, tag: u64, build: &dyn Fn(&TinSurface) -> Arc<Vec<[f64; 3]>>| {
         if let Some(style) = component(document, components, index) {
@@ -820,9 +826,9 @@ fn tin_surface(data: &ToolsetEntity, handle: u64, document: &document::Document,
 
 /// Feature lines of a corridor, each code's group drawn with the feature
 /// line style the corridor gives that code.
-fn corridor(data: &ToolsetEntity, document: &document::Document, out: &mut Decoded) {
+fn corridor(data: &ToolsetEntity, document: &document::Document, view: ViewDirection, out: &mut Decoded) {
     if let Some(drawn) = super::corridor::shown(document, data) {
-        return rebuilt_corridor(data, &drawn, document, out);
+        return rebuilt_corridor(data, &drawn, document, view, out);
     }
     let baselines: Vec<Vec<Vec<[f64; 3]>>> = cached(data, 0, |data| {
         Some(
@@ -846,7 +852,7 @@ fn corridor(data: &ToolsetEntity, document: &document::Document, out: &mut Decod
     // Body handles: a null, the corridor style, the code set style, then
     // one feature line style per code, in code order.
     let handles = body_handles(data);
-    corridor_links(data, &handles, document, out);
+    corridor_links(data, &handles, document, view, out);
     let styles: Vec<&ToolsetObject> = handles
         .iter()
         .skip(3)
@@ -860,8 +866,8 @@ fn corridor(data: &ToolsetEntity, document: &document::Document, out: &mut Decod
         let matched = styles.len() == groups.len();
         for (index, points) in groups.into_iter().enumerate() {
             let style = if matched {
-                let components = styles[index].display_components(|h| document.layers.iter().any(|l| l.handle.value() == h));
-                // Feature line style component 0: the line in plan.
+                let components = styles[index].display_components_in(view);
+                // Feature line style component 0: the line.
                 component(document, Some(&components), 0)
             } else {
                 Some(ProxyStyle::default())
@@ -879,9 +885,9 @@ fn body_handles(data: &ToolsetEntity) -> Vec<u64> {
 
 /// A corridor rebuilt in this session: its links, then its feature lines
 /// in the style the corridor gives their code, else the code set does.
-fn rebuilt_corridor(data: &ToolsetEntity, drawn: &super::corridor::Drawn, document: &document::Document, out: &mut Decoded) {
+fn rebuilt_corridor(data: &ToolsetEntity, drawn: &super::corridor::Drawn, document: &document::Document, view: ViewDirection, out: &mut Decoded) {
     let handles = body_handles(data);
-    draw_links(&drawn.links, &handles, document, out);
+    draw_links(&drawn.links, &handles, document, view, out);
     let own: Vec<u64> = handles
         .iter()
         .skip(3)
@@ -894,11 +900,33 @@ fn rebuilt_corridor(data: &ToolsetEntity, drawn: &super::corridor::Drawn, docume
         let of_corridor = codes.iter().position(|c| c == code).filter(|_| own.len() == codes.len()).map(|i| own[i]);
         let of_set = || code_set_styles(document, &entries, &[], std::slice::from_ref(code), "AECC_FEATURELINE_STYLE", 0, 0).pop();
         let style = match of_corridor.or_else(of_set) {
-            Some(style) => style_component(document, style, 0),
+            Some(style) => style_component(document, style, 0, view),
             None => Some(ProxyStyle::default()),
         };
         styled(out, style, points.clone());
     }
+}
+
+/// A corridor baseline: its first station, its alignment and its profile.
+type BaselineRun = (f64, Vec<Vector2>, Vec<Vec<Vector2>>);
+
+/// The baselines of a corridor in their order, `None` for one whose
+/// alignment does not read.
+fn baseline_runs(data: &ToolsetEntity, document: &document::Document) -> Option<Vec<Option<BaselineRun>>> {
+    let run = |b: &c3d::CorridorBaseline| {
+        let alignment = arch_of(document, b.alignment, CivilKind::Alignment)?;
+        let profile = arch_of(document, b.profile, CivilKind::Profile).map(|p| p.profile_polylines()).unwrap_or_default();
+        Some((alignment.alignment_start_station().unwrap_or(0.0), alignment.alignment_polylines().into_iter().next()?, profile))
+    };
+    Some(corridor_read(data).0?.baselines.iter().map(run).collect())
+}
+
+/// Where a point of a built station is. Offsets are positive to the right
+/// of the alignment.
+fn on_baseline((start, run, profile): &BaselineRun, at: &c3d::CorridorPoint) -> Option<[f64; 3]> {
+    let (p, d) = point_at(run, at.station - start)?;
+    let base = elevation_at(profile, at.station).unwrap_or(0.0);
+    Some([p.x + d.y * at.offset, p.y - d.x * at.offset, base + at.elevation])
 }
 
 /// The links of the corridor's applied subassemblies at each built station,
@@ -906,35 +934,17 @@ fn rebuilt_corridor(data: &ToolsetEntity, drawn: &super::corridor::Drawn, docume
 /// elevation above its profile, and styled by their codes through the
 /// corridor's code set style (measured: the links at a station and their
 /// codes as the application lists them).
-fn corridor_links(data: &ToolsetEntity, handles: &[u64], document: &document::Document, out: &mut Decoded) {
+fn corridor_links(data: &ToolsetEntity, handles: &[u64], document: &document::Document, view: ViewDirection, out: &mut Decoded) {
     // ponytail: cached on the corridor record alone; an alignment edited
     // without the corridor rebuilt keeps the links where they were.
     let links: Vec<(Vec<String>, Vec<[f64; 3]>)> = cached(data, 1, |data| {
-        let baselines = corridor_read(data).0?.baselines.clone();
-        let runs: Vec<Option<(f64, Vec<Vector2>, Vec<Vec<Vector2>>)>> = baselines
-            .iter()
-            .map(|b| {
-                let alignment = arch_of(document, b.alignment, CivilKind::Alignment)?;
-                let profile = arch_of(document, b.profile, CivilKind::Profile).map(|p| p.profile_polylines()).unwrap_or_default();
-                Some((alignment.alignment_start_station().unwrap_or(0.0), alignment.alignment_polylines().into_iter().next()?, profile))
-            })
-            .collect();
+        let runs = baseline_runs(data, document)?;
         let mut out = Vec::new();
         for section in data.corridor_sections() {
-            let Some(Some((start, run, profile))) = runs.get(section.baseline) else { continue };
+            let Some(Some(run)) = runs.get(section.baseline) else { continue };
             for applied in section.subassemblies {
                 for link in applied.links {
-                    // Offsets are positive to the right of the alignment.
-                    let points: Option<Vec<[f64; 3]>> = link
-                        .points
-                        .iter()
-                        .map(|&i| {
-                            let at = applied.points.get(i)?;
-                            let (p, d) = point_at(run, at.station - start)?;
-                            let base = elevation_at(profile, at.station).unwrap_or(0.0);
-                            Some([p.x + d.y * at.offset, p.y - d.x * at.offset, base + at.elevation])
-                        })
-                        .collect();
+                    let points: Option<Vec<[f64; 3]>> = link.points.iter().map(|&i| on_baseline(run, applied.points.get(i)?)).collect();
                     if let Some(points) = points.filter(|p| p.len() >= 2) {
                         out.push((link.codes, points));
                     }
@@ -943,12 +953,12 @@ fn corridor_links(data: &ToolsetEntity, handles: &[u64], document: &document::Do
         }
         Some(out)
     });
-    draw_links(&links, handles, document, out);
+    draw_links(&links, handles, document, view, out);
 }
 
 /// Links in their order, each styled by its codes through the corridor's
 /// code set style.
-fn draw_links(links: &[(Vec<String>, Vec<[f64; 3]>)], handles: &[u64], document: &document::Document, out: &mut Decoded) {
+fn draw_links(links: &[(Vec<String>, Vec<[f64; 3]>)], handles: &[u64], document: &document::Document, view: ViewDirection, out: &mut Decoded) {
     let code_set = handles.get(2).and_then(|h| object_arch(document, *h)).filter(|o| o.dxf_name == "AECC_ROADWAY_STYLE_SET");
     let entries = code_set.map(|c| c.code_set()).unwrap_or_default();
     let defaults = code_set.map(|c| c.code_set_defaults()).unwrap_or_default();
@@ -958,15 +968,15 @@ fn draw_links(links: &[(Vec<String>, Vec<[f64; 3]>)], handles: &[u64], document:
     // in their record order, so a later one covers an earlier one in plan.
     for (codes, points) in links {
         if let Some(style) = code_set_styles(document, &entries, &defaults, codes, "AECC_ROADWAYLINK_STYLE", 1, 4).last() {
-            styled(out, style_component(document, *style, 0), points.clone());
+            styled(out, style_component(document, *style, 0, view), points.clone());
         }
     }
 }
 
 /// Alignment style components in plan view (`AlignmentDisplayStyleType`),
 /// drawn only outside the alignment's masked station ranges.
-fn alignment(data: &ToolsetEntity, document: &document::Document, out: &mut Decoded) {
-    let components = style_components(document, &data.decode().handles, "AECC_ALIGNMENT_STYLE");
+fn alignment(data: &ToolsetEntity, document: &document::Document, view: ViewDirection, out: &mut Decoded) {
+    let components = style_components(document, &data.decode().handles, "AECC_ALIGNMENT_STYLE", view);
     let masks = data.alignment_masked_ranges();
     let mut station = data.alignment_start_station().unwrap_or(0.0);
     for (piece, points) in data.alignment_pieces() {
@@ -1103,7 +1113,7 @@ fn assembly(data: &ToolsetEntity, document: &document::Document, out: &mut Decod
 /// point, each styled by its code through the code set style: the first
 /// code the set lists picks the style; codes the set does not list, or no
 /// codes, take the set's defaults.
-fn subassembly(data: &ToolsetEntity, handle: u64, document: &document::Document, out: &mut Decoded) -> Option<()> {
+fn subassembly(data: &ToolsetEntity, handle: u64, document: &document::Document, view: ViewDirection, out: &mut Decoded) -> Option<()> {
     let shape = data.subassembly_shape()?;
     let assembly = arch_of(document, data.subassembly_assembly()?, CivilKind::Assembly)?;
     let layout = assembly.assembly_layout()?;
@@ -1117,7 +1127,7 @@ fn subassembly(data: &ToolsetEntity, handle: u64, document: &document::Document,
     let entries = code_set.map(|c| c.code_set()).unwrap_or_default();
     let defaults = code_set.map(|c| c.code_set_defaults()).unwrap_or_default();
     let pick = |codes: &[String], class: &str, uncoded: usize, unlisted: usize| code_set_styles(document, &entries, &defaults, codes, class, uncoded, unlisted);
-    let first_component = |style: u64, index: usize| style_component(document, style, index);
+    let first_component = |style: u64, index: usize| style_component(document, style, index, view);
     let point = |i: u32| {
         let p = origin + shape.points[i as usize];
         [p.x, p.y, 0.0]
@@ -1177,10 +1187,9 @@ fn code_set_styles(document: &document::Document, entries: &[(String, u64)], def
     }
 }
 
-/// Display component `index` of style `style`.
-fn style_component(document: &document::Document, style: u64, index: usize) -> Option<ProxyStyle> {
-    let object = object_arch(document, style)?;
-    let components = object.display_components(|h| document.layers.iter().any(|l| l.handle.value() == h));
+/// Display component `index` of style `style` in `view`.
+fn style_component(document: &document::Document, style: u64, index: usize, view: ViewDirection) -> Option<ProxyStyle> {
+    let components = object_arch(document, style)?.display_components_in(view);
     component(document, Some(&components), index)
 }
 
@@ -1387,10 +1396,14 @@ const DEFAULT_PLOTTED_HEIGHT: f64 = 0.0025;
 /// components. `None` for classes this module does not draw; an object its
 /// style hides draws nothing.
 pub fn decoded(data: &ToolsetEntity, handle: u64, document: &document::Document) -> Option<Decoded> {
+    decoded_in(data, handle, document, ViewDirection::Plan)
+}
+
+fn decoded_in(data: &ToolsetEntity, handle: u64, document: &document::Document, view: ViewDirection) -> Option<Decoded> {
     let mut out = Decoded::default();
     match data.civil_kind()? {
-        CivilKind::TinSurface | CivilKind::GridSurface => tin_surface(data, handle, document, &mut out),
-        CivilKind::Alignment => alignment(data, document, &mut out),
+        CivilKind::TinSurface | CivilKind::GridSurface => tin_surface(data, handle, document, view, &mut out),
+        CivilKind::Alignment => alignment(data, document, view, &mut out),
         CivilKind::ProfileView => {
             profile_view(data, document, &mut out);
         }
@@ -1399,30 +1412,31 @@ pub fn decoded(data: &ToolsetEntity, handle: u64, document: &document::Document)
         }
         CivilKind::SampleLineGroup => {
             let handles = data.decode().handles;
-            let group = style_components(document, &handles, "AECC_SAMPLE_LINE_GROUP_STYLE");
-            let lines = style_components(document, &handles, "AECC_SAMPLE_LINE_STYLE");
+            let group = style_components(document, &handles, "AECC_SAMPLE_LINE_GROUP_STYLE", view);
+            let lines = style_components(document, &handles, "AECC_SAMPLE_LINE_STYLE", view);
             // Plan components: the group style's lines, then the sample line
             // style's `SampleLineDisplayStyleType::Lines`.
-            if component(document, group.as_deref(), 0).is_some() {
+            // The group has components for the plan alone.
+            if view != ViewDirection::Plan || component(document, group.as_deref(), 0).is_some() {
                 styled(&mut out, component(document, lines.as_deref(), 0), sample_line_points(data, document).unwrap_or_default());
             }
         }
-        CivilKind::Corridor => corridor(data, document, &mut out),
+        CivilKind::Corridor => corridor(data, document, view, &mut out),
         CivilKind::Assembly => {
             assembly(data, document, &mut out);
         }
         CivilKind::Subassembly => {
-            subassembly(data, handle, document, &mut out);
+            subassembly(data, handle, document, view, &mut out);
         }
         CivilKind::Other if data.dxf_name == "AECC_PIPE" => pipe(data, document, &mut out)?,
         CivilKind::Other if data.dxf_name == "AECC_STRUCTURE" => structure(handle, document, &mut out)?,
         CivilKind::Other if data.dxf_name == "AECC_PRESSUREPIPE" => pressure_pipe(data, &mut out)?,
         CivilKind::Other if matches!(data.dxf_name.as_str(), "AECC_FITTING" | "AECC_APPURTENANCE") => pressure_part(data, &mut out)?,
-        CivilKind::Other if data.dxf_name == "AECC_FEATURE_LINE" => feature_line(data, handle, document, &mut out)?,
-        CivilKind::Other if data.dxf_name == "AECC_GRADING" => grading(handle, document, &mut out)?,
-        CivilKind::Other if data.dxf_name == "AECC_COGO_POINT" => cogo_point(data, document, &mut out)?,
-        CivilKind::Other if data.dxf_name == "AECC_GRAPH_SECTION_VIEW" => section_view(data, &mut out)?,
-        CivilKind::Parcel => parcel(data, handle, document, &mut out)?,
+        CivilKind::Other if data.dxf_name == "AECC_FEATURE_LINE" => feature_line(data, handle, document, view, &mut out)?,
+        CivilKind::Other if data.dxf_name == "AECC_GRADING" => grading(handle, document, view, &mut out)?,
+        CivilKind::Other if data.dxf_name == "AECC_COGO_POINT" => cogo_point(data, document, view, &mut out)?,
+        CivilKind::Other if data.dxf_name == "AECC_GRAPH_SECTION_VIEW" => views::section_view(data, document, &mut out)?,
+        CivilKind::Parcel => parcel(data, handle, document, view, &mut out)?,
         CivilKind::Other if data.dxf_name == "AECC_PARCEL_SEGMENT" => lot_line(handle, document, &mut out)?,
         _ => return None,
     }
@@ -1430,7 +1444,7 @@ pub fn decoded(data: &ToolsetEntity, handle: u64, document: &document::Document)
 }
 
 /// A parcel without a drawn cache: the boundary of its face in its site's topology.
-fn parcel(data: &ToolsetEntity, handle: u64, document: &document::Document, out: &mut Decoded) -> Option<()> {
+fn parcel(data: &ToolsetEntity, handle: u64, document: &document::Document, view: ViewDirection, out: &mut Decoded) -> Option<()> {
     // A parcel union covers the faces of every parcel it joined.
     let faces: Vec<i32> = match data.parcel_entries() {
         Some((_, parts)) => parts.into_iter().flat_map(|e| e.faces).collect(),
@@ -1442,7 +1456,7 @@ fn parcel(data: &ToolsetEntity, handle: u64, document: &document::Document, out:
     // plus the topology record's bytes (was: a decode-per-object scan per
     // parcel; measured 20 ms/parcel on 4,569 objects).
     let topology = site_topology(document, site)?;
-    let components = style_components(document, &data.decode().handles, "AECC_PARCEL_STYLE");
+    let components = style_components(document, &data.decode().handles, "AECC_PARCEL_STYLE", view);
     let style = component(document, components.as_deref(), 0).or(Some(ProxyStyle::default()));
     for run in faces.iter().flat_map(|f| topology.face_polylines(*f)) {
         styled(out, style, run.into_iter().map(|p| [p.x, p.y, 0.0]).collect());
@@ -1587,19 +1601,6 @@ fn lot_line(handle: u64, document: &document::Document, out: &mut Decoded) -> Op
     let topology = document::classes::aec::civil::Topology { edges: vec![run], ..Default::default() };
     let points = topology.edge_points(0).into_iter().map(|p| [p.x, p.y, p.z]).collect();
     styled(out, Some(ProxyStyle::default()), points);
-    Some(())
-}
-
-/// A section view without a drawn cache: its frame.
-// ponytail: frame only; draw the grid, axes and sections from its style once views are sampled.
-fn section_view(data: &ToolsetEntity, out: &mut Decoded) -> Option<()> {
-    let f = data.section_view_frame()?;
-    let at = |offset: f64, elevation: f64| {
-        let p = f.to_drawing(offset, elevation);
-        [p.x, p.y, 0.0]
-    };
-    let (o0, o1, e0, e1) = (f.offset_min, f.offset_max, f.elevation_min, f.elevation_max);
-    styled(out, Some(ProxyStyle::default()), vec![at(o0, e0), at(o1, e0), at(o1, e1), at(o0, e1), at(o0, e0)]);
     Some(())
 }
 
@@ -1779,11 +1780,11 @@ fn lift(out: &mut Decoded, z: f64) {
 }
 
 /// A COGO point: its marker, then its label at the point, at its elevation.
-fn cogo_point(data: &ToolsetEntity, document: &document::Document, out: &mut Decoded) -> Option<()> {
+fn cogo_point(data: &ToolsetEntity, document: &document::Document, view: ViewDirection, out: &mut Decoded) -> Option<()> {
     let point = cogo_point_of(data, document)?;
     let at = Vector2::new(point.position.x, point.position.y);
     let (point_style, label_style) = point_styles(&point, document);
-    let components = style_components(document, &[point_style], "AECC_POINT_STYLE");
+    let components = style_components(document, &[point_style], "AECC_POINT_STYLE", view);
     let symbol = object_arch(document, point_style).and_then(|o| o.marker());
     if let Some(symbol) = &symbol {
         marker(out, component(document, components.as_deref(), POINT_MARKER), at, symbol, drawing_scale(document));
@@ -2648,8 +2649,12 @@ fn unformatted(text: &str) -> String {
 /// A component's lines with every field filled from `value`; `None` when a
 /// field has no value for this label.
 fn component_lines(component: &LabelText, value: &dyn Fn(u32, &[u32]) -> Option<String>) -> Option<Vec<String>> {
+    written_lines(&component.content, value)
+}
+
+fn written_lines(content: &[LabelPart], value: &dyn Fn(u32, &[u32]) -> Option<String>) -> Option<Vec<String>> {
     let mut lines = vec![String::new()];
-    for part in &component.content {
+    for part in content {
         match part {
             LabelPart::Text(text) => lines.last_mut().unwrap().push_str(&unformatted(text)),
             LabelPart::NewLine => lines.push(String::new()),
@@ -2843,6 +2848,13 @@ impl Footprint {
     }
 }
 
+/// The outline of a structure's barrel in plan, closed.
+fn structure_outline(data: &ToolsetEntity, document: &document::Document) -> Option<Vec<[f64; 3]>> {
+    let [ring, _] = model::structure_stages(data, document)?.pop()?;
+    let ring = ring.into_iter().next()?;
+    Some(ring.iter().chain(ring.first()).map(|p| [p.x, p.y, 0.0]).collect())
+}
+
 fn structure_footprint(document: &document::Document, handle: u64) -> Option<Footprint> {
     let EntityType::Extended(entity) = document.get_entity(Handle::new(handle))? else {
         return None;
@@ -2859,9 +2871,11 @@ fn structure_footprint(document: &document::Document, handle: u64) -> Option<Foo
         _ => {
             let mut lo = Vector2::new(f64::INFINITY, f64::INFINITY);
             let mut hi = Vector2::new(f64::NEG_INFINITY, f64::NEG_INFINITY);
-            for p in data.profiles.iter().flatten() {
-                lo = Vector2::new(lo.x.min(p.x), lo.y.min(p.y));
-                hi = Vector2::new(hi.x.max(p.x), hi.y.max(p.y));
+            let outline = if data.profiles.is_empty() { structure_outline(data, document) } else { None };
+            let cached = data.profiles.iter().flatten().map(|p| [p.x, p.y]);
+            for [x, y] in cached.chain(outline.iter().flatten().map(|p| [p[0], p[1]])) {
+                lo = Vector2::new(lo.x.min(x), lo.y.min(y));
+                hi = Vector2::new(hi.x.max(x), hi.y.max(y));
             }
             (lo.x < hi.x && lo.y < hi.y).then_some(Footprint::Box(lo, hi))
         }
@@ -2935,12 +2949,11 @@ fn pipe(data: &ToolsetEntity, document: &document::Document, out: &mut Decoded) 
     let (a3, b3) = data.pipe_ends()?;
     let (a, b) = (Vector2::new(a3.x, a3.y), Vector2::new(b3.x, b3.y));
     let handles = data.decode().handles;
-    let size = part_size(document, &handles);
     let u = unit2(b - a)?;
     let normal = Vector2::new(-u.y, u.x);
-    let components = style_components(document, &handles, "AECC_PIPE_STYLE");
+    let components = style_components(document, &handles, "AECC_PIPE_STYLE", ViewDirection::Plan);
     let structures = pipe_structures(document, &handles);
-    let Some(inner) = size.get("PipeInnerDiameter").or_else(|| size.get("BodyGeometry_Diameter")).copied() else {
+    let Some(section) = model::pipe_section(data, document) else {
         // A part definition whose sizes do not read: one line along the pipe, styled as
         // its walls (a style often hides the centerline).
         let style = component(document, components.as_deref(), PIPE_OUTSIDE_WALLS)
@@ -2950,7 +2963,7 @@ fn pipe(data: &ToolsetEntity, document: &document::Document, out: &mut Decoded) 
         }
         return Some(());
     };
-    let outer = inner + 2.0 * size.get("WallThickness").copied().unwrap_or(0.0);
+    let (outer, inner) = (section.outer.x * 2.0, section.inner.x * 2.0);
     let inside_any = |p: Vector2| structures.iter().any(|f| f.contains(p));
     let mut draw = |index: usize, offsets: &[f64]| {
         let style = component(document, components.as_deref(), index);
@@ -2982,7 +2995,9 @@ fn structure(handle: u64, document: &document::Document, out: &mut Decoded) -> O
                 [c.x + r * t.cos(), c.y + r * t.sin(), 0.0]
             })
             .collect(),
-        Footprint::Box(lo, hi) => vec![[lo.x, lo.y, 0.0], [hi.x, lo.y, 0.0], [hi.x, hi.y, 0.0], [lo.x, hi.y, 0.0], [lo.x, lo.y, 0.0]],
+        Footprint::Box(lo, hi) => views::civil_of(document, handle)
+            .and_then(|data| structure_outline(data, document))
+            .unwrap_or_else(|| vec![[lo.x, lo.y, 0.0], [hi.x, lo.y, 0.0], [hi.x, hi.y, 0.0], [lo.x, hi.y, 0.0], [lo.x, lo.y, 0.0]]),
     };
     styled(out, Some(ProxyStyle::default()), points);
     Some(())
@@ -3066,7 +3081,7 @@ pub(super) fn feature_line_record<'a>(data: &ToolsetEntity, document: &'a docume
 
 /// A feature line keeps no geometry of its own: it is an edge of its site's
 /// topology, with the elevations in the nodes.
-fn feature_line(data: &ToolsetEntity, handle: u64, document: &document::Document, out: &mut Decoded) -> Option<()> {
+fn feature_line(data: &ToolsetEntity, handle: u64, document: &document::Document, view: ViewDirection, out: &mut Decoded) -> Option<()> {
     let (topology, index) = feature_line_edge(data, handle, document)?;
     let points: Vec<[f64; 3]> = topology.edge_points(index).into_iter().map(|p| [p.x, p.y, p.z]).collect();
     // A grading's daylight or projection line draws with the grading's styles.
@@ -3079,13 +3094,13 @@ fn feature_line(data: &ToolsetEntity, handle: u64, document: &document::Document
         .unwrap_or_default();
     if let (Some(edge), Some(first)) = (edge, faces.first()) {
         if first.daylight_edge != edge {
-            grading_edge(document, &topology, first, None, &[&points], out);
+            grading_edge(document, &topology, first, None, &[&points], view, out);
         } else {
-            daylight_edge(document, &topology, index, &faces, &points, out);
+            daylight_edge(document, &topology, index, &faces, &points, view, out);
         }
         return Some(());
     }
-    let components = style_components(document, &data.decode().handles, "AECC_FEATURELINE_STYLE");
+    let components = style_components(document, &data.decode().handles, "AECC_FEATURELINE_STYLE", view);
     styled(out, component(document, components.as_deref(), FEATURE_LINE), points);
     Some(())
 }
@@ -3093,7 +3108,7 @@ fn feature_line(data: &ToolsetEntity, handle: u64, document: &document::Document
 /// A grading draws its center marker where the record keeps its anchor,
 /// with its cut style's Center Marker component, at the style's marker size
 /// (measured: the cut style's marker, 2% of the screen across).
-fn grading(handle: u64, document: &document::Document, out: &mut Decoded) -> Option<()> {
+fn grading(handle: u64, document: &document::Document, view: ViewDirection, out: &mut Decoded) -> Option<()> {
     let at = c3d::create::grading_anchor(document, Handle::new(handle))?;
     // ponytail: the site's container is found by a scan of the containers;
     // keep a grading → container index if drawings with many sites slow down.
@@ -3105,7 +3120,7 @@ fn grading(handle: u64, document: &document::Document, out: &mut Decoded) -> Opt
         }
         _ => None,
     })?;
-    let components = style_components(document, &[cut], "AECC_GRADING_STYLE");
+    let components = style_components(document, &[cut], "AECC_GRADING_STYLE", view);
     let style = component(document, components.as_deref(), GRADING_MARKER)?;
     let size = grading_marker_size(document, Handle::new(cut))?;
     out.markers.push(ProxyMarker { at, size, style });
@@ -3154,7 +3169,7 @@ const GRADING_PROJECTION: usize = 2;
 /// footprint's; a vertex another edge of the site passes through draws
 /// none (the site keeps a projection edge there, or another grading's
 /// daylight line crosses there).
-fn daylight_edge(document: &document::Document, topology: &c3d::Topology, index: usize, faces: &[c3d::SiteGrading], points: &[[f64; 3]], out: &mut Decoded) {
+fn daylight_edge(document: &document::Document, topology: &c3d::Topology, index: usize, faces: &[c3d::SiteGrading], points: &[[f64; 3]], view: ViewDirection, out: &mut Decoded) {
     let vertices = topology.edges[index].as_slice();
     let edge = topology.edge_ids[index];
     let n = vertices.len();
@@ -3237,7 +3252,7 @@ fn daylight_edge(document: &document::Document, topology: &c3d::Topology, index:
             }
             runs.push(&points[at[start]..=at[k]]);
         }
-        grading_edge(document, topology, g, Some((vertices, &emit)), &runs, out);
+        grading_edge(document, topology, g, Some((vertices, &emit)), &runs, view, out);
     }
 }
 
@@ -3255,7 +3270,7 @@ fn daylight_edge(document: &document::Document, topology: &c3d::Topology, index:
 /// pad's corners, from the corner to both ends of the daylight's corner
 /// arc); from the offsets' meeting point on the inside of a corner, to the
 /// corner. `runs` are the pieces of the line this grading draws.
-fn grading_edge(document: &document::Document, topology: &c3d::Topology, g: &c3d::SiteGrading, daylight: Option<(&[c3d::TopologyVertex], &[bool])>, runs: &[&[[f64; 3]]], out: &mut Decoded) {
+fn grading_edge(document: &document::Document, topology: &c3d::Topology, g: &c3d::SiteGrading, daylight: Option<(&[c3d::TopologyVertex], &[bool])>, runs: &[&[[f64; 3]]], view: ViewDirection, out: &mut Decoded) {
     let footprint: Vec<[f64; 3]> = topology
         .edge_ids
         .iter()
@@ -3301,7 +3316,7 @@ fn grading_edge(document: &document::Document, topology: &c3d::Topology, g: &c3d
     let rise = |p: &[f64; 3]| nearest(p).map_or(0.0, |(q, _)| p[2] - q[2]);
     let look = |cut: bool, index: usize| {
         let style = if cut || g.fill_style.value() == 0 { g.cut_style } else { g.fill_style };
-        let components = style_components(document, &[style.value()], "AECC_GRADING_STYLE");
+        let components = style_components(document, &[style.value()], "AECC_GRADING_STYLE", view);
         component(document, components.as_deref(), index)
     };
     let line = if daylight.is_some() { GRADING_DAYLIGHT } else { GRADING_PROJECTION };
@@ -4124,6 +4139,7 @@ fn elevation_at(runs: &[Vec<Vector2>], station: f64) -> Option<f64> {
 /// Profile view style components (`ProfileViewDisplayStyleType`, in
 /// record order): per axis the line, its major and minor annotation and
 /// ticks; then the grid.
+const VIEW_TITLE: usize = 0;
 const VIEW_LEFT: usize = 1;
 const VIEW_RIGHT: usize = 7;
 const VIEW_TOP: usize = 13;
@@ -4134,6 +4150,7 @@ const VIEW_GRID_VERTICAL_MAJOR: usize = 27;
 const VIEW_GRID_VERTICAL_MINOR: usize = 28;
 const VIEW_GRID_GEOMETRY_POINTS: usize = 29;
 /// Offsets from an axis's line component to its other components.
+const AXIS_TITLE: usize = 1;
 const AXIS_MAJOR_ANNOTATION: usize = 2;
 const AXIS_MINOR_ANNOTATION: usize = 3;
 const AXIS_MAJOR_TICKS: usize = 4;
@@ -4160,58 +4177,89 @@ fn multiples(from: f64, to: f64, step: f64) -> Vec<f64> {
     (first..=last.min(first + 10_000)).map(|i| i as f64 * step).collect()
 }
 
-/// Axes, ticks, annotation, grid and profiles of a profile view, each
-/// styled by its component; profiles by the style the view gives them.
-fn profile_view(data: &ToolsetEntity, document: &document::Document, out: &mut Decoded) -> Option<()> {
-    let frame = data.profile_view_frame()?;
-    let handles = data.decode().handles;
-    let view_style = handles
-        .iter()
-        .filter_map(|h| object_arch(document, *h))
-        .find(|o| o.dxf_name == "AECC_PROFILE_VIEW_STYLE");
+/// The frame, the grid and the axes of the view of a profile or a section:
+/// `range` its lowest and highest station or offset and elevation, `at` where
+/// one is drawn, `marks` where a vertical line of its own runs, `shown` what
+/// its horizontal axes read for a value, and `field` what a field of its
+/// titles reads.
+fn graph(
+    document: &document::Document,
+    view_style: Option<&ToolsetObject>,
+    (s0, s1, e0, e1): (f64, f64, f64, f64),
+    at: &dyn Fn(f64, f64) -> [f64; 3],
+    marks: &[f64],
+    shown: &dyn Fn(f64) -> f64,
+    field: &dyn Fn(u32, &[u32]) -> Option<String>,
+    out: &mut Decoded,
+) {
     let components = view_style.map(|s| s.display_components(|h| document.layers.iter().any(|l| l.handle.value() == h)));
     let style = |index| component(document, components.as_deref(), index);
     let scale = drawing_scale(document);
-    let at = |station: f64, elevation: f64| {
-        let p = frame.to_drawing(station, elevation);
-        [p.x, p.y, 0.0]
-    };
-    let (s0, s1, e0, e1) = (
-        frame.station_min,
-        frame.station_max,
-        frame.elevation_min,
-        frame.elevation_max,
-    );
     styled(out, style(VIEW_LEFT), vec![at(s0, e0), at(s0, e1)]);
     styled(out, style(VIEW_RIGHT), vec![at(s1, e0), at(s1, e1)]);
     styled(out, style(VIEW_TOP), vec![at(s0, e1), at(s1, e1)]);
     styled(out, style(VIEW_BOTTOM), vec![at(s0, e0), at(s1, e0)]);
-    // A vertical line at every geometry point of the view's alignment.
-    if let Some(alignment) = handles.iter().find_map(|h| arch_of(document, *h, CivilKind::Alignment)) {
-        let start = alignment.alignment_start_station().unwrap_or(0.0);
-        for point in alignment.alignment_geometry_points() {
-            let station = start + point.distance;
-            if (s0..=s1).contains(&station) {
-                styled(out, style(VIEW_GRID_GEOMETRY_POINTS), vec![at(station, e0), at(station, e1)]);
-            }
+    for &along in marks {
+        if (s0..=s1).contains(&along) {
+            styled(out, style(VIEW_GRID_GEOMETRY_POINTS), vec![at(along, e0), at(along, e1)]);
         }
     }
-    let formats: Vec<Vec<LabelPart>> = view_style
-        .map(|s| s.inline_strings())
-        .unwrap_or_default()
-        .iter()
-        .filter(|s| s.contains("<["))
-        .map(|s| parse_format(s))
-        .collect();
-    let field_options = |wanted: u32| {
-        formats.iter().flatten().find_map(|part| match part {
-            LabelPart::Field { property, options } if *property == wanted => Some(options.clone()),
-            _ => None,
+    // What a label of the style reads, the value of an axis in its own field.
+    let written = |label: &str, axis: Option<f64>| -> Option<Vec<String>> {
+        let content = parse_format(label);
+        written_lines(&content, &|property, options| match axis {
+            Some(value) => Some(LabelPart::format_value(options, value)),
+            None => field(property, options),
         })
     };
-    let station_options = field_options(property::STATION).unwrap_or_default();
-    let shown = shown_stations(alignment_among(document, &handles));
-    let elevation_options = field_options(ELEVATION).unwrap_or_default();
+    let texts = view_style.and_then(|s| s.view_texts());
+    // A title stands on its place, moved by its offset; `column` 0 starts
+    // there, 1 ends there.
+    let mut title = |index: usize, label: &str, [x, y, _]: [f64; 3], offset: [f64; 2], (height, rotation, column): (f64, f64, f64)| {
+        let Some((style, lines)) = style(index).zip(written(label, None)) else { return };
+        let mut lines: Vec<String> = lines.into_iter().map(|line| line.trim_end().to_string()).collect();
+        // Blank lines at its end do not lift it.
+        while lines.last().is_some_and(|line| line.trim().is_empty()) {
+            lines.pop();
+        }
+        let foot = Vector2::new(x + offset[0] * scale, y + offset[1] * scale);
+        let up = Vector2::new(-rotation.sin(), rotation.cos());
+        for (above, text) in lines.into_iter().rev().enumerate().filter(|(_, line)| !line.trim().is_empty()) {
+            let p = foot + up * (height * scale * LINE_SPACING * above as f64);
+            out.texts.push(ProxyText {
+                position: [p.x, p.y, 0.0],
+                height: height * scale,
+                rotation,
+                width_factor: 1.0,
+                oblique: 0.0,
+                text: text.trim().to_string(),
+                font: label_font(document),
+                typeface: None,
+                style,
+                align: [column, 0.0],
+            });
+        }
+    };
+    if let Some((name, axes)) = &texts {
+        let part = |low: f64, high: f64, place: i32| low + (high - low) * f64::from(place.clamp(0, 2)) / 2.0;
+        // Top, bottom, left, right; along the first two it starts at the
+        // left, along the others at the top.
+        let (along, up, column) = match name.location {
+            0 | 1 => (part(s0, s1, name.justification), if name.location == 0 { e1 } else { e0 }, f64::from(name.justification.clamp(0, 2)) / 2.0),
+            side => (if side == 2 { s0 } else { s1 }, part(e1, e0, name.justification), if side == 2 { 1.0 } else { 0.0 }),
+        };
+        title(VIEW_TITLE, &name.text, at(along, up), name.offset, (name.text_height, 0.0, column));
+        // ponytail: measured with titles at the middle of their axis; one at
+        // an end is centred on that end as well.
+        for (axis, line, station) in [(&axes[0], VIEW_LEFT, Some(s0)), (&axes[1], VIEW_RIGHT, Some(s1)), (&axes[2], VIEW_TOP, None), (&axes[3], VIEW_BOTTOM, None)] {
+            let name = &axis.title;
+            let place = match station {
+                Some(station) => at(station, part(e0, e1, name.location)),
+                None => at(part(s1, s0, name.location), if line == VIEW_TOP { e1 } else { e0 }),
+            };
+            title(line + AXIS_TITLE, &name.text, place, name.offset, (name.text_height, name.rotation, 0.5));
+        }
+    }
     if let Some(axes) = view_style.and_then(|s| s.profile_view_axes()) {
         for elevation in multiples(e0, e1, axes.left.major_interval) {
             styled(out, style(VIEW_GRID_HORIZONTAL_MAJOR), vec![at(s0, elevation), at(s1, elevation)]);
@@ -4225,25 +4273,28 @@ fn profile_view(data: &ToolsetEntity, document: &document::Document, out: &mut D
         for station in multiples(s0, s1, axes.bottom.minor_interval) {
             styled(out, style(VIEW_GRID_VERTICAL_MINOR), vec![at(station, e0), at(station, e1)]);
         }
-        // (axis, line component, ticks run along stations, fixed value,
+        // (side, axis, line component, ticks run along stations, fixed value,
         // outward direction, text alignment)
         let sides = [
-            (axes.left, VIEW_LEFT, false, s0, Vector2::new(-1.0, 0.0), [1.0, 0.5]),
-            (axes.right, VIEW_RIGHT, false, s1, Vector2::new(1.0, 0.0), [0.0, 0.5]),
-            (axes.top, VIEW_TOP, true, e1, Vector2::new(0.0, 1.0), [0.5, 0.0]),
-            (axes.bottom, VIEW_BOTTOM, true, e0, Vector2::new(0.0, -1.0), [0.5, 1.0]),
+            (0, axes.left, VIEW_LEFT, false, s0, Vector2::new(-1.0, 0.0), [1.0, 0.5]),
+            (1, axes.right, VIEW_RIGHT, false, s1, Vector2::new(1.0, 0.0), [0.0, 0.5]),
+            (2, axes.top, VIEW_TOP, true, e1, Vector2::new(0.0, 1.0), [0.5, 0.0]),
+            (3, axes.bottom, VIEW_BOTTOM, true, e0, Vector2::new(0.0, -1.0), [0.5, 1.0]),
         ];
-        for (axis, line, along_stations, fixed, outward, align) in sides {
+        for (side, axis, line, along_stations, fixed, outward, align) in sides {
             let (from, to) = if along_stations { (s0, s1) } else { (e0, e1) };
             let point = |v: f64| {
                 let [x, y, _] = if along_stations { at(v, fixed) } else { at(fixed, v) };
                 Vector2::new(x, y)
             };
-            let options = if along_stations { &station_options } else { &elevation_options };
-            for (interval, size, height, ticks, annotation) in [
+            let labels = texts.as_ref().map(|(_, axes)| [&axes[side].minor.label, &axes[side].major.label]);
+            for (which, (interval, size, height, ticks, annotation)) in [
                 (axis.minor_interval, axis.minor_tick_size, axis.minor_text_height, AXIS_MINOR_TICKS, AXIS_MINOR_ANNOTATION),
                 (axis.major_interval, axis.major_tick_size, axis.major_text_height, AXIS_MAJOR_TICKS, AXIS_MAJOR_ANNOTATION),
-            ] {
+            ]
+            .into_iter()
+            .enumerate()
+            {
                 let half = size * scale / 2.0;
                 let mut values: Vec<(f64, bool)> = multiples(from, to, interval).into_iter().map(|v| (v, true)).collect();
                 // A station axis also labels the view's first and last
@@ -4268,7 +4319,10 @@ fn profile_view(data: &ToolsetEntity, document: &document::Document, out: &mut D
                             rotation: 0.0,
                             width_factor: 1.0,
                             oblique: 0.0,
-                            text: LabelPart::format_value(options, if along_stations { shown(value) } else { value }),
+                            text: labels
+                                .and_then(|labels| written(labels[which], Some(if along_stations { shown(value) } else { value })))
+                                .map(|lines| lines.join(" "))
+                                .unwrap_or_default(),
                             font: label_font(document),
                             typeface: None,
                             style: text_style,
@@ -4279,6 +4333,34 @@ fn profile_view(data: &ToolsetEntity, document: &document::Document, out: &mut D
             }
         }
     }
+}
+
+/// Axes, ticks, annotation, grid and profiles of a profile view, each
+/// styled by its component; profiles by the style the view gives them.
+fn profile_view(data: &ToolsetEntity, document: &document::Document, out: &mut Decoded) -> Option<()> {
+    let frame = data.profile_view_frame()?;
+    let handles = data.decode().handles;
+    let view_style = handles
+        .iter()
+        .filter_map(|h| object_arch(document, *h))
+        .find(|o| o.dxf_name == "AECC_PROFILE_VIEW_STYLE");
+    let alignment = handles.iter().find_map(|h| arch_of(document, *h, CivilKind::Alignment));
+    // A vertical line at every geometry point of the view's alignment.
+    let marks: Vec<f64> = alignment
+        .into_iter()
+        .flat_map(|alignment| {
+            let start = alignment.alignment_start_station().unwrap_or(0.0);
+            alignment.alignment_geometry_points().into_iter().map(move |point| start + point.distance)
+        })
+        .collect();
+    let at = |station: f64, elevation: f64| {
+        let p = frame.to_drawing(station, elevation);
+        [p.x, p.y, 0.0]
+    };
+    let range = (frame.station_min, frame.station_max, frame.elevation_min, frame.elevation_max);
+    let shown = shown_stations(alignment_among(document, &handles));
+    let field = views::profile_field(&frame, &handles, document);
+    graph(document, view_style, range, &at, &marks, &shown, &field, out);
     // The view lists each profile, followed by the style it draws that
     // profile with; without one the profile's own style applies.
     // The view's bands list profiles again; each profile draws once.
@@ -4297,7 +4379,13 @@ fn profile_view(data: &ToolsetEntity, document: &document::Document, out: &mut D
             .filter(|o| o.dxf_name == "AECC_PROFILE_STYLE")
             .map(|o| o.display_components(|h| document.layers.iter().any(|l| l.handle.value() == h)));
         let profile_components =
-            given.or_else(|| style_components(document, &profile.decode().handles, "AECC_PROFILE_STYLE"));
+            given.or_else(|| profile
+                .decode()
+                .handles
+                .iter()
+                .filter_map(|h| object_arch(document, *h))
+                .find(|o| o.dxf_name == "AECC_PROFILE_STYLE")
+                .map(|o| o.display_components(|h| document.layers.iter().any(|l| l.handle.value() == h))));
         for (piece, run) in profile.profile_pieces() {
             let index = match piece {
                 ProfilePiece::Tangent => PROFILE_LINE,
@@ -4330,6 +4418,7 @@ fn profile_view(data: &ToolsetEntity, document: &document::Document, out: &mut D
             }
         }
     }
+    views::parts_in_profile(&frame, &handles, document, out);
     Some(())
 }
 

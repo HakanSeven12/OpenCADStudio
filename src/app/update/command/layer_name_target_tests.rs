@@ -1349,6 +1349,11 @@ fn groups_from_menu_and_drop_node_eye_and_purge() {
         .map(|(n, _)| n.as_str())
         .collect();
     assert!(ticked.contains(&"ZULU") && ticked.contains(&"ALPHA"));
+    // The heading must know the programmatic selection is already complete.
+    use crate::ui::window::purge::{PurgeMsg, LAYERS};
+    let _ = app.on_purge_dialog(PurgeMsg::Kind(LAYERS));
+    let state = app.dialogs.purge_dialog.as_ref().unwrap();
+    assert!(state.items[LAYERS].iter().all(|(_, ticked)| !ticked));
 }
 
 /// #2610 (F1): FILTER's "Open in Layer manager" opens the pallet the way
@@ -1703,4 +1708,29 @@ fn plot_toggle_keeps_the_row_order_like_the_other_toggles() {
             .unwrap()
             .is_plottable
     );
+}
+
+#[test]
+fn layer_dropdown_reflects_document_edits_and_the_selected_objects_layer() {
+    let mut app = app_with_zulu_alpha();
+    let i = app.active_tab;
+    let id = crate::ui::ribbon::widgets::LAYER_COMBO_ID.to_string();
+    let current = app.tabs[i].active_layer.clone();
+    select_line_on(&mut app, "ZULU", 0.0);
+    // A direct document edit bypasses the manager's usual row updates.
+    app.tabs[i]
+        .scene
+        .session.document
+        .layers
+        .get_mut("ALPHA")
+        .unwrap()
+        .flags.locked = true;
+    for _ in 0..2 {
+        let _ = app.update(Message::Panels(PanelsMsg::ToggleRibbonDropdown(id.clone())));
+        assert!(app.ribbon.layer_infos.iter().any(|row| row.name == "ALPHA" && row.locked));
+        assert_eq!(app.ribbon.active_layer, "ZULU");
+        assert_eq!(app.tabs[i].active_layer, current);
+        assert_eq!(app.tabs[i].layers.current_layer, current);
+        let _ = app.update(Message::Panels(PanelsMsg::CloseRibbonDropdown));
+    }
 }

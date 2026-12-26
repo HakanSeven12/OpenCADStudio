@@ -96,7 +96,9 @@ impl Scene {
                     + layout.vacant.heap_bytes()
             })
         }).sum();
-        resident + t.model_view_wires.borrow().as_ref().map_or(0, |view| view.bytes)
+        resident
+            + t.model_view_wires.borrow().as_ref().map_or(0, |view| view.bytes)
+            + t.off_plan_wires.borrow().iter().map(|kept| kept.bytes).sum::<usize>()
     }
 
     /// Conservative byte estimate for the retained sets that drive eviction.
@@ -185,6 +187,7 @@ impl Scene {
         }
         drop(sets);
         bytes += t.model_view_wires.borrow().as_ref().map_or(0, |view| view.bytes);
+        bytes += t.off_plan_wires.borrow().iter().map(|kept| kept.bytes).sum::<usize>();
         let keep_memo = beside_model && self.memo_rides_on_model_base(model);
         let resident = t.resident_tess_memo.borrow();
         let culled = t.tess_memo.borrow();
@@ -270,6 +273,7 @@ impl Scene {
         t.parked_resident_memo.get_mut().take();
         *t.tess_memo.get_mut() = Default::default();
         t.model_view_wires.get_mut().take();
+        t.off_plan_wires.get_mut().clear();
         t.layer_pick_source.get_mut().take();
         t.wire_cache.get_mut().take();
         t.last_sdf_text.get_mut().clear();
@@ -381,11 +385,15 @@ impl Scene {
         )))))
     }
 
+    /// Whether `wires` is a set made for the view shown, a part of the model
+    /// or the model seen from the side: not the resident set, nor a base for
+    /// the views that share it.
     pub(super) fn is_bounded_model_source(&self, wires: &Arc<Vec<WireModel>>) -> bool {
         self.tessellation.model_view_wires
             .borrow()
             .as_ref()
             .is_some_and(|view| Arc::ptr_eq(wires, &view.wires))
+            || self.is_off_plan_set(wires)
     }
 
     pub(super) fn bounded_model_wires(

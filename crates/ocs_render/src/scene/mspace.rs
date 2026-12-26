@@ -1,6 +1,68 @@
 // Auto-split from scene/mod.rs. Pure text-move; behaviour unchanged.
 use super::*;
 
+/// Canvas-local extent of a floating viewport, including the outline used by
+/// the render stencil for VPCLIP. Rectangular viewports need no polygon.
+#[derive(Clone)]
+pub struct ViewportScreenRegion {
+    pub rect: iced::Rectangle,
+    outline: Vec<[f32; 2]>,
+}
+
+impl ViewportScreenRegion {
+    pub fn contains(&self, point: iced::Point) -> bool {
+        (self.rect.x..=self.rect.x + self.rect.width).contains(&point.x)
+            && (self.rect.y..=self.rect.y + self.rect.height).contains(&point.y)
+            && (self.outline.is_empty()
+                || pick::xclip::point_in_poly(point.x, point.y, &self.outline))
+    }
+
+    pub fn has_outline(&self) -> bool {
+        !self.outline.is_empty()
+    }
+
+    /// The canvas scissor handles the rectangular extent. Split a stroke at
+    /// each crossing of a nonrectangular boundary, including concave notches.
+    pub fn stroke_segments(
+        &self,
+        a: iced::Point,
+        b: iced::Point,
+        mut emit: impl FnMut(iced::Point, iced::Point),
+    ) {
+        if self.outline.is_empty() {
+            emit(a, b);
+            return;
+        }
+        let delta = b - a;
+        for (start, end) in
+            pick::xclip::clip_segment_params([a.x, a.y, 0.0], [b.x, b.y, 0.0], &self.outline)
+        {
+            emit(a + delta * start, a + delta * end);
+        }
+    }
+
+    /// Whether a filled cursor decoration fits the stencil. The frame itself
+    /// clips rectangular viewports, including decorations touching an edge.
+    pub fn fits_outline(&self, center: iced::Point, radius: f32) -> bool {
+        if self.outline.is_empty() {
+            return true;
+        }
+        let p = glam::Vec2::new(center.x, center.y);
+        self.contains(center)
+            && self
+                .outline
+                .iter()
+                .zip(self.outline.iter().cycle().skip(1))
+                .all(|(a, b)| {
+                    let a = glam::Vec2::from(*a);
+                    let ab = glam::Vec2::from(*b) - a;
+                    let t = ((p - a).dot(ab) / ab.length_squared().max(f32::MIN_POSITIVE))
+                        .clamp(0.0, 1.0);
+                    p.distance_squared(a + t * ab) >= radius * radius
+                })
+    }
+}
+
 impl Scene {
     // ── MSPACE helpers ───────────────────────────────────────────────────
 
@@ -92,6 +154,25 @@ impl Scene {
         let cam = self.camera_for_viewport(vp_handle)?;
         let full = self.viewport_screen_rect(vp_handle, canvas_px)?;
         Some((cam, full))
+    }
+
+    pub fn viewport_screen_region(
+        &self,
+        handle: Handle,
+        canvas: (f32, f32),
+    ) -> Option<ViewportScreenRegion> {
+        let rect = self.viewport_screen_rect(handle, canvas)?;
+        let mut outline = Vec::new();
+        if let Some(EntityType::Viewport(vp)) = self.session.document.get_entity(handle) {
+            if crate::entities::viewport::is_clipped(vp) {
+                outline = self.viewport_clip_boundary_ndc(handle, 0.0, 0.0, 1.0, 1.0);
+                for [x, y] in &mut outline {
+                    *x = rect.x + (1.0 + *x) * 0.5 * rect.width;
+                    *y = rect.y + (1.0 - *y) * 0.5 * rect.height;
+                }
+            }
+        }
+        Some(ViewportScreenRegion { rect, outline })
     }
 
     /// Planar paper/model mapping derived from the viewport's display camera.
@@ -397,6 +478,42 @@ mod viewport_zoom_tests {
 }
 
 #[cfg(test)]
+mod viewport_camera_tests {
+    use super::*;
+
+    #[test]
+    fn pan_and_zoom_publish_the_camera_but_keep_the_frame_until_a_resize() {
+        let mut scene = Scene::new();
+        let mut vp = document::entities::Viewport::new();
+        vp.width = 120.0;
+        vp.height = 80.0;
+        vp.view_height = 40.0;
+        let h = scene.add_entity(EntityType::Viewport(Box::new(vp)));
+        scene.session.active_viewport = Some(h);
+        let start = scene.epochs.geometry_epoch;
+        let bounds = iced::Rectangle::with_size(iced::Size::new(800.0, 600.0));
+        let mut other = Scene::new();
+        other.bump_geometry();
+        scene.pan_active_viewport(12.0, -4.0, bounds);
+        let panned = scene.epochs.geometry_epoch;
+        assert!(panned > start);
+        other.bump_geometry();
+        scene.zoom_active_viewport(1.0, None);
+        assert!(scene.epochs.geometry_epoch > panned);
+        let modified = Some(vec![(h, ChangeKind::Modified)]);
+        assert_eq!(scene.replay_since(start), modified);
+        assert!(scene.view_masks_only_since(start));
+        assert_eq!(scene.replay_spatial_changes_since(start), Some(vec![]));
+        assert_eq!(scene.replay_interaction_changes_since(start), Some(vec![]));
+
+        scene.resize_viewport_keeping_model(h, document::types::Vector3::ZERO, 90.0, 60.0);
+        assert!(!scene.view_masks_only_since(start));
+        assert_eq!(scene.replay_spatial_changes_since(start), modified);
+        assert_eq!(scene.replay_interaction_changes_since(start), modified);
+    }
+}
+
+#[cfg(test)]
 mod frame_precision_tests {
     use super::*;
 
@@ -646,6 +763,8 @@ impl Scene {
         let pixels = (bordered && paper_wpp.is_finite() && paper_wpp > 0.0)
             .then(|| ((width / paper_wpp) as f32, (height / paper_wpp) as f32));
         camera.fit_to_bounds_bordered(min, max, (width / height.max(1e-9)) as f32, pixels);
+        let new_height = f64::from(camera.ortho_size()) * 2.0;
+        self.keep_annotation_scale_for_zoom(viewport_handle, new_height);
         if let Some(document::EntityType::Viewport(viewport)) =
             self.session.document.get_entity_mut(viewport_handle)
         {
@@ -654,7 +773,7 @@ impl Scene {
             viewport.view_target.z = camera.target.z;
             viewport.view_center.x = 0.0;
             viewport.view_center.y = 0.0;
-            viewport.view_height = camera.ortho_size() as f64 * 2.0;
+            viewport.view_height = new_height;
             if viewport.view_height > 1e-9 {
                 viewport.custom_scale = viewport.height / viewport.view_height;
             }
@@ -662,6 +781,54 @@ impl Scene {
         self.notify_viewport_changed(viewport_handle);
         self.epochs.camera_generation += 1;
         true
+    }
+
+    /// Publish the edit as usual, including updates to associative dimensions.
+    /// Only a single, isolated camera edit can leave the world geometry intact.
+    fn notify_viewport_camera_changed(&mut self, viewport: Handle) {
+        let previous = self.epochs.geometry_epoch;
+        self.notify_viewport_changed(viewport);
+        let epoch = self.epochs.geometry_epoch;
+        // Epochs are process-wide. Other documents may have taken numbers
+        // in between, so count this drawing's journal entries instead.
+        let mut recent = self.tessellation.geometry_deltas.get_mut().iter_mut().rev();
+        let Some(delta) = recent.next() else {
+            return;
+        };
+        if epoch <= previous
+            || delta.epoch != epoch
+            || recent.next().is_some_and(|prior| prior.epoch > previous)
+            || delta.full
+            || delta.changes.as_slice() != [(viewport, ChangeKind::Modified)]
+        {
+            return;
+        }
+        delta.viewport_camera_only = true;
+
+        // Advance only current, camera-independent caches. Projected data
+        // still expires. Wire sets also have to match their exact style,
+        // scale and visibility keys before a view can use them again.
+        let carry = |stamp: &mut u64| {
+            if *stamp == previous {
+                *stamp = epoch;
+            }
+        };
+        if let Some((stamp, _)) = self.raster_refresh.raster_sources.get_mut() {
+            carry(stamp);
+        }
+        let caches = &mut self.caches;
+        for (stamp, _, _) in caches.paper_sheet_cache.get_mut().values_mut() {
+            carry(stamp);
+        }
+        for (stamp, _, _, _) in caches.interaction_index_cache.get_mut() {
+            carry(stamp);
+        }
+        if let Some((stamp, _)) = caches.viewport_style_override_cache.get_mut() {
+            carry(stamp);
+        }
+        if let Some((stamp, _, _)) = caches.view_rep_reference_cache.get_mut() {
+            carry(stamp);
+        }
     }
 
     /// Pan the active viewport's model-space view by `(screen_dx, screen_dy)` pixels.
@@ -711,7 +878,7 @@ impl Scene {
             vp.view_target.y += model_delta.y as f64;
             vp.view_target.z += model_delta.z as f64;
         }
-        self.notify_viewport_changed(vp_handle);
+        self.notify_viewport_camera_changed(vp_handle);
     }
 
     /// Zoom the active viewport's model-space view by `steps` notches.
@@ -724,45 +891,38 @@ impl Scene {
     }
 
     pub(super) fn scale_active_viewport(&mut self, factor: f64, cursor_paper: Option<glam::Vec2>) {
-        let vp_handle = match self.session.active_viewport {
-            Some(h) => h,
-            None => return,
+        let Some(handle) = self.session.active_viewport else {
+            return;
         };
-        if let Some(document::EntityType::Viewport(vp)) = self.session.document.get_entity_mut(vp_handle) {
-            if vp.status.locked {
-                return;
-            }
-            if let Some(cp) = cursor_paper {
-                // Compute the model-space point under the cursor before zoom.
-                let scale_before =
-                    vp_effective_scale(vp.custom_scale, vp.view_height, vp.height) as f32;
-                let cx = vp.center.x as f32;
-                let cy = vp.center.y as f32;
-                let tx = vp.view_target.x as f32;
-                let ty = vp.view_target.y as f32;
-                let mx = (cp.x - cx) / scale_before + tx;
-                let my = (cp.y - cy) / scale_before + ty;
+        let Some(EntityType::Viewport(vp)) = self.session.document.get_entity(handle) else {
+            return;
+        };
+        if vp.status.locked || !factor.is_finite() || factor <= 0.0 {
+            return;
+        }
+        let old_scale = vp_effective_scale(vp.custom_scale, vp.view_height, vp.height);
+        let new_height = (vp.view_height * factor).max(1e-6);
+        self.keep_annotation_scale_for_zoom(handle, new_height);
+        let Some(EntityType::Viewport(vp)) = self.session.document.get_entity_mut(handle) else {
+            return;
+        };
+        vp.view_height = new_height;
+        vp.custom_scale = vp.height / vp.view_height;
 
-                // Apply zoom.
-                vp.view_height = (vp.view_height * factor).max(1e-6);
-                if vp.view_height.abs() > 1e-9 {
-                    vp.custom_scale = vp.height / vp.view_height;
-                }
-                let scale_after = vp.custom_scale as f32;
-
-                // Adjust view_target so the model point under cursor stays there.
-                let mx_after = (cp.x - cx) / scale_after + vp.view_target.x as f32;
-                let my_after = (cp.y - cy) / scale_after + vp.view_target.y as f32;
-                vp.view_target.x += (mx - mx_after) as f64;
-                vp.view_target.y += (my - my_after) as f64;
-            } else {
-                vp.view_height = (vp.view_height * factor).max(1e-6);
-                if vp.view_height.abs() > 1e-9 {
-                    vp.custom_scale = vp.height / vp.view_height;
-                }
+        if let Some(cursor) = cursor_paper {
+            if old_scale > 0.0 && vp.custom_scale > 0.0 {
+                // Rotate only the change in cursor offset into model space. Subtracting
+                // two absolute positions in f32 loses small moves on survey drawings.
+                let offset = cursor.as_dvec2() - glam::DVec2::new(vp.center.x, vp.center.y);
+                let rotation = Self::view_rotation64(vp.view_direction, vp.twist_angle);
+                let delta =
+                    rotation * offset.extend(0.0) * (old_scale.recip() - vp.custom_scale.recip());
+                vp.view_target.x += delta.x;
+                vp.view_target.y += delta.y;
+                vp.view_target.z += delta.z;
             }
         }
-        self.notify_viewport_changed(vp_handle);
+        self.notify_viewport_camera_changed(handle);
     }
 
     /// Orbit the active viewport's view direction by the given screen-pixel delta.
@@ -1042,7 +1202,7 @@ impl Scene {
     }
 
     /// Return the handle of the user viewport whose *visible* on-screen
-    /// rectangle (clamped to the canvas) contains the given screen-pixel point.
+    /// region (clamped to the canvas and VPCLIP) contains the screen point.
     /// Viewport activation goes through this so a click only enters a viewport
     /// when it lands on the part the user can actually see — clicking the empty
     /// area beside a viewport that runs off-screen no longer matches its full
@@ -1066,11 +1226,16 @@ impl Scene {
                 if x1 <= x0 || y1 <= y0 {
                     return None; // fully off-canvas → nothing to click
                 }
-                if px >= x0 && px <= x1 && py >= y0 && py <= y1 {
-                    Some((vp.common.handle, (x1 - x0) * (y1 - y0)))
-                } else {
-                    None
+                if !(x0..=x1).contains(&px) || !(y0..=y1).contains(&py) {
+                    return None;
                 }
+                // Only tessellate a clip boundary after the cheap rectangle test.
+                if crate::entities::viewport::is_clipped(vp)
+                    && !self.viewport_screen_region(*handle, canvas)?.contains(iced::Point::new(px, py))
+                {
+                    return None;
+                }
+                Some((vp.common.handle, (x1 - x0) * (y1 - y0)))
             })
             .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))
             .map(|(h, _)| h)
@@ -1100,5 +1265,31 @@ impl Scene {
                 None
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod viewport_region_tests {
+    use super::ViewportScreenRegion;
+    use iced::{Point, Rectangle};
+
+    #[test]
+    fn cursor_and_strokes_respect_a_concave_viewport() {
+        let region = ViewportScreenRegion {
+            rect: Rectangle::new(Point::new(10., 20.), iced::Size::new(60., 40.)),
+            outline: vec![
+                [10., 20.], [30., 20.], [30., 40.], [50., 40.],
+                [50., 20.], [70., 20.], [70., 60.], [10., 60.],
+            ],
+        };
+        assert!(!region.contains(Point::new(40., 25.)));
+        assert!(region.contains(Point::new(40., 50.)));
+        assert!(region.fits_outline(Point::new(25., 35.), 4.));
+        assert!(!region.fits_outline(Point::new(29., 35.), 4.));
+        let mut spans = Vec::new();
+        region.stroke_segments(Point::new(0., 30.), Point::new(80., 30.), |a, b| {
+            spans.push((a.x, b.x))
+        });
+        assert_eq!(spans, [(10., 30.), (50., 70.)]);
     }
 }

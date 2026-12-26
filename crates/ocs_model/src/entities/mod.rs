@@ -46,6 +46,7 @@ pub mod field;
 pub mod hatch;
 pub mod header_vars;
 pub mod helix;
+pub mod host_records;
 pub mod hyperlink;
 pub mod insert;
 pub mod leader;
@@ -71,6 +72,7 @@ pub mod ole2frame;
 pub mod owner_stamp;
 pub mod point;
 pub mod point_cloud;
+pub mod point_cloud_state;
 pub mod polyline;
 pub mod profile;
 #[cfg(test)]

@@ -6,6 +6,8 @@
 // defined once — so a circle drawn here and a circle extruded by the Model
 // tab come from the same definition and cannot disagree.
 
+use std::borrow::Cow;
+
 use crate::display::wire_model::{SnapHint, TangentGeom};
 
 /// One group of glyph strokes with its world-space origin stored in f64.
@@ -17,21 +19,58 @@ use crate::display::wire_model::{SnapHint, TangentGeom};
 /// (color, None) override are merged into one WireModel downstream; runs with
 /// distinct colours emit their own WireModel.
 pub struct TextStroke {
-    pub strokes: Vec<Vec<[f32; 2]>>,
+    pub shape: TextShape,
     pub origin: [f64; 2],
     pub color: Option<[f32; 3]>,
     /// The group is a `\C256;` (ByLayer) run: `color` is the entity layer's
     /// colour. Inside a block, a member on layer 0 takes the colour of the
     /// block reference's layer instead, which the block cache gives it.
     pub by_layer: bool,
-    pub fill_tris: Vec<[f32; 2]>,
     pub plane: Option<TextPlane>,
-    /// Layout inputs to rebuild this run as per-glyph SDF quads (see
-    /// `scene::text::glyph_quads`). `Some` on runs wired for the SDF text
-    /// renderer; `None` leaves the run to the stroke path only. Heights are
-    /// raw (pre annotation-scale), matching `strokes` — the SDF collector
-    /// applies annotation scale the same way `tessellate` does for strokes.
-    pub run: Option<GlyphRun>,
+}
+
+pub type Stroke = Vec<[f32; 2]>;
+
+/// What a text group draws.
+pub enum TextShape {
+    /// Glyphs, drawn from the glyph atlas as SDF quads (see
+    /// `scene::text::glyph_quads`). Heights are raw (pre annotation-scale), as
+    /// those of `Lines`: both paths apply the annotation scale themselves.
+    Run(GlyphRun),
+    /// Lines that are no glyphs: an underline, a fraction's bar, a frame.
+    Lines(Vec<Stroke>),
+}
+
+impl TextStroke {
+    pub fn run(&self) -> Option<&GlyphRun> {
+        match &self.shape {
+            TextShape::Run(run) => Some(run),
+            TextShape::Lines(_) => None,
+        }
+    }
+
+    /// The group's strokes and fill triangles, those of its glyphs for a run.
+    ///
+    /// The drawing shows a run from the glyph atlas, so its outlines are traced
+    /// only where they are asked for: a text in a script whose letters join,
+    /// an exploded text, a text's extents.
+    pub fn outlines(&self) -> (Cow<'_, [Stroke]>, Vec<[f32; 2]>) {
+        let run = match &self.shape {
+            TextShape::Run(run) => run,
+            TextShape::Lines(lines) => return (Cow::Borrowed(lines), Vec::new()),
+        };
+        let (strokes, fill_tris) = crate::text::lff::tessellate_text_run(
+            [0.0, 0.0],
+            run.height,
+            run.rotation,
+            run.width_factor,
+            run.oblique,
+            run.tracking,
+            &run.font,
+            &run.text,
+        );
+        (Cow::Owned(strokes), fill_tris)
+    }
 }
 
 #[derive(Clone, Copy, Debug)]

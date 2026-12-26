@@ -488,6 +488,15 @@ pub(super) struct DocumentTab {
     pub(super) vpmax_state: Option<super::VpMaxState>,
 }
 
+/// [`DocumentTab::reads_record`] for when the tab itself is borrowed.
+#[cfg(not(target_arch = "wasm32"))]
+fn reads_record(
+    classes: &crate::plugin::plugin_classes::PluginClassStore,
+    app: &str,
+) -> bool {
+    crate::entities::host_records::read_by_program(app) || classes.owner_of(app).is_some()
+}
+
 impl DocumentTab {
     /// Remember the last drawing read independently of file availability.
     /// A stat can find a restored file before its contents reach the host.
@@ -577,8 +586,31 @@ impl DocumentTab {
         self.current_parametric_scope().owner_handle(&session.document)
     }
 
+    /// Whether the extended data of `app` can show in the drawing or a panel:
+    /// the program reads it itself, or a plugin registered it as the class
+    /// stamp of its objects. Other records are the plugin's own business.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn reads_record(&self, app: &str) -> bool {
+        reads_record(&self.plugin_classes, app)
+    }
+
+    /// The scene to change, with [`Self::reads_record`] to ask on the way. The
+    /// web build has no plugins, so there only the program reads records.
+    pub(super) fn scene_and_reads_record(
+        &mut self,
+    ) -> (&mut crate::scene::Scene, impl Fn(&str) -> bool + '_) {
+        #[cfg(not(target_arch = "wasm32"))]
+        let read = {
+            let classes = &self.plugin_classes;
+            move |app: &str| reads_record(classes, app)
+        };
+        #[cfg(target_arch = "wasm32")]
+        let read = crate::entities::host_records::read_by_program;
+        (&mut self.scene, read)
+    }
+
     /// Record one entity a plugin write touched (API v13 dirty regions).
-    /// `epoch_before` is the geometry epoch before that write.
+    /// `epoch_before` is the document epoch before that write.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub(super) fn mark_plugin_entity_dirty(&mut self, handle: document::Handle, epoch_before: u64) {
         if !self.plugin_dirty_degraded(epoch_before) {
@@ -624,7 +656,7 @@ impl DocumentTab {
         let entities = std::mem::take(&mut self.plugin_dirty_entities);
         let records = std::mem::take(&mut self.plugin_dirty_records);
         let degraded = std::mem::replace(&mut self.plugin_dirty_overflow, false);
-        self.plugin_dirty_epoch = self.scene.epochs.geometry_epoch;
+        self.plugin_dirty_epoch = self.scene.epochs.document_epoch();
         if degraded {
             (Vec::new(), Vec::new())
         } else {
@@ -655,20 +687,20 @@ impl DocumentTab {
         snapshot: Option<ocs_plugin_api::host::DocumentDeltaSnapshot>,
         snapshot_failed: bool,
     ) -> crate::plugin::v4_support::DocumentBoundary {
-        // Both publishers send the geometry epoch as the boundary's version.
+        // Both publishers send the document epoch as the boundary's version.
         // ponytail: the last 8 boundaries; a later answer stays its own step.
         if self.plugin_undo_marks.len() == 8 {
             self.plugin_undo_marks.pop_front();
         }
         self.plugin_undo_marks.push_back((
-            self.scene.epochs.geometry_epoch,
+            self.scene.epochs.document_epoch(),
             self.history.undo_changes,
             self.history.pending.is_some(),
         ));
         // The journal anchor must be captured BEFORE the drain resets it:
         // these are the changes since the last published boundary.
         let anchor = self.plugin_dirty_epoch;
-        let replay = self.scene.replay_since(anchor);
+        let replay = self.scene.changes_since(anchor);
         let (legacy_entities, records) = self.take_plugin_dirty();
         let (mut added, mut modified, mut deleted) = (Vec::new(), Vec::new(), Vec::new());
         let mut full_refresh_required = snapshot_failed;
@@ -677,7 +709,9 @@ impl DocumentTab {
                 for (handle, kind) in changes {
                     match kind {
                         crate::scene::ChangeKind::Added => added.push(handle),
-                        crate::scene::ChangeKind::Modified => modified.push(handle),
+                        crate::scene::ChangeKind::Modified | crate::scene::ChangeKind::Record => {
+                            modified.push(handle)
+                        }
                         crate::scene::ChangeKind::Removed => deleted.push(handle),
                     }
                 }
@@ -1656,6 +1690,9 @@ pub(super) enum StructureSnapshot {
     Full(Document),
     /// Exact layer-table entries touched by one command.
     Layers(Vec<TableEntryDelta<document::tables::Layer>>),
+    /// The applications registered by the first extended data written for
+    /// them. Nothing drawn depends on this table.
+    Applications(Vec<TableEntryDelta<document::tables::AppId>>),
     /// Exact text-style entries touched by one command.
     TextStyles(Vec<TableEntryDelta<document::tables::TextStyle>>),
     /// Exact dimension-style entries touched by one command.
@@ -1680,6 +1717,7 @@ impl StructureSnapshot {
             Self::Combined(parts) => parts.iter().map(Self::estimated_bytes).sum(),
             Self::Full(doc) => doc.objects.len().saturating_mul(192),
             Self::Layers(entries) => entries.len().saturating_mul(256),
+            Self::Applications(entries) => entries.len().saturating_mul(192),
             Self::TextStyles(entries) => entries.len().saturating_mul(320),
             Self::DimStyles(entries) => entries.len().saturating_mul(1024),
             Self::Objects(entries) => entries.len().saturating_mul(384),

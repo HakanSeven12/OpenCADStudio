@@ -1398,6 +1398,105 @@ fn a_stroke_spans(wires: &[WireModel], x0: f64, x1: f64) -> bool {
 }
 
 #[test]
+fn sheet_zoom_reuses_the_first_reference_until_the_viewport_scale_changes() {
+    let mut document = fence_document();
+    line_block(&mut document, "B", "0", "FENCE", 1.0);
+    let insert = Insert::new("B", Vector3::ZERO);
+    document.add_entity(EntityType::Insert(insert)).unwrap();
+    let (mut scene, viewport) = scene_with_viewport(document, 15.0);
+    look_at_sheet(&mut scene, -2000.0, -2000.0, 2000.0, 2000.0);
+    settle_view(&scene);
+    let first = scene.model_wires_for_viewport_arc(viewport, 0.0);
+    let generation = scene.tessellation.last_model_wire_gen.get();
+    for extent in [60.0, 2000.0] {
+        look_at_sheet(&mut scene, -extent, -extent, extent, extent);
+        settle_view(&scene);
+        let shown = scene.model_wires_for_viewport_arc(viewport, 0.0);
+        assert_eq!(scene.tessellation.last_model_wire_gen.get(), generation);
+        assert!(std::sync::Arc::ptr_eq(&first.wires, &shown.wires));
+        assert_fence_at_15(&viewport_stations(&scene, viewport, 8.0));
+    }
+
+    scene.session.active_viewport = Some(viewport);
+    scene.zoom_active_viewport(-1.0, None);
+    scene.epochs.camera_generation += 1;
+    settle_view(&scene);
+    let factor = scene.viewport_psltscale_factor(viewport).unwrap();
+    assert_ne!(factor, 15.0);
+    assert_eq!(scene.viewport_complex_lt_factor(viewport, false), Some(factor));
+    let changed = scene.model_wires_for_viewport_arc(viewport, 0.0);
+    assert!(!std::sync::Arc::ptr_eq(&first.wires, &changed.wires));
+    assert_same_stations(
+        &viewport_stations(&scene, viewport, 8.0),
+        &line_stations(100.0, factor as f64, 1.0, 8.0),
+    );
+}
+
+#[test]
+fn sheet_zoom_reuses_direct_patterns_only_while_every_period_stays_on_the_same_side() {
+    let mut document = fence_line_document();
+    for y in 1..=300 {
+        let start = Vector3::new(0.0, f64::from(y), 0.0);
+        let end = Vector3::new(100.0, f64::from(y), 0.0);
+        document.add_entity(EntityType::Line(Line::from_points(start, end))).unwrap();
+    }
+    let (mut scene, viewport) = scene_with_viewport(document, 15.0);
+    let at = |scene: &mut crate::scene::Scene, extent: f32| {
+        look_at_sheet(scene, -extent, -extent, extent, extent);
+        settle_view(scene);
+        scene.model_wires_for_viewport_arc(viewport, 0.0).wires
+    };
+    let near = at(&mut scene, 150.0);
+    assert!(!glyph_centres(&near).is_empty());
+    assert!(Arc::ptr_eq(&near, &at(&mut scene, 75.0)));
+    assert!(Arc::ptr_eq(&near, &at(&mut scene, 75.0)));
+    let far = at(&mut scene, 2000.0);
+    assert!(!Arc::ptr_eq(&near, &far));
+    assert!(glyph_centres(&far).is_empty());
+    assert!(Arc::ptr_eq(&far, &at(&mut scene, 4000.0)));
+    assert!(!glyph_centres(&at(&mut scene, 150.0)).is_empty());
+}
+
+#[test]
+fn sheet_zoom_checks_entity_scale_again_after_an_edit() {
+    let mut document = fence_line_document();
+    let line = Line::from_points(Vector3::new(0.0, 10.0, 0.0), Vector3::new(100.0, 10.0, 0.0));
+    let handle = add(&mut document, EntityType::Line(line));
+    let (mut scene, viewport) = scene_with_viewport(document, 15.0);
+    look_at_sheet(&mut scene, -150.0, -150.0, 150.0, 150.0);
+    settle_view(&scene);
+    let initial = scene.model_wires_for_viewport_arc(viewport, 0.0);
+    look_at_sheet(&mut scene, -75.0, -75.0, 75.0, 75.0);
+    settle_view(&scene);
+    let zoomed = scene.model_wires_for_viewport_arc(viewport, 0.0);
+    assert!(Arc::ptr_eq(&initial.wires, &zoomed.wires));
+
+    // Only the second FENCE now has a period between 0.125 and 0.25.
+    let entity = scene.session.document.get_entity_mut(handle).unwrap();
+    entity.common_mut().linetype_scale = 0.125;
+    scene.bump_geometry();
+    settle_view(&scene);
+    let edited = scene.model_wires_for_viewport_arc(viewport, 0.0);
+    let second_line_glyphs = |wires: &[WireModel]| {
+        wires
+            .iter()
+            .filter(|wire| wire.name.parse::<u64>().ok() == Some(handle.value()))
+            .map(|wire| wire.text_verts.len())
+            .sum::<usize>()
+    };
+    assert!(second_line_glyphs(&initial.wires) > 0);
+    assert!(second_line_glyphs(&edited.wires) > second_line_glyphs(&initial.wires));
+    look_at_sheet(&mut scene, -150.0, -150.0, 150.0, 150.0);
+    settle_view(&scene);
+    let back = scene.model_wires_for_viewport_arc(viewport, 0.0);
+    assert!(!Arc::ptr_eq(&edited.wires, &back.wires));
+    assert_eq!(second_line_glyphs(&back.wires), 0);
+    // The full-size symbols span several units at 1:15. Group their
+    // corners using the same tolerance as the viewport spacing tests.
+    assert_fence_at_15(&glyph_stations(&back.wires, [0.0, 0.0], 8.0));
+}
+
+#[test]
 fn a_pattern_under_a_pixel_of_the_sheet_is_drawn_plain_until_the_sheet_is_zoomed_in() {
     let (mut scene, viewport) = scene_with_viewport(fence_line_document(), 15.0);
     // Four sheet units a pixel: the 1.52 period is under one.

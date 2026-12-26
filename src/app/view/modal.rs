@@ -912,7 +912,7 @@ impl OpenCADStudio {
             }
             super::super::ModalKind::PointCloudAttach => {
                 let state = self.point_ui.point_cloud_attach.as_ref()?;
-                sized_flow(ex, 880, 560, |flow| {
+                sized_flow(ex, 880, 700, |flow| {
                     crate::ui::window::pdf_dialogs::view_point_cloud_attach(state, flow)
                 })
             }

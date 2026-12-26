@@ -24,6 +24,7 @@ impl OpenCADStudio {
             // A multi-finger gesture owns the pointer while it runs.
             Message::Viewport(ViewportMsg::Move(_))
             | Message::Viewport(ViewportMsg::LeftPressAt(_))
+            | Message::Viewport(ViewportMsg::LayoutPressAt { .. })
             | Message::Viewport(ViewportMsg::LeftPress)
             | Message::Viewport(ViewportMsg::LeftRelease)
             | Message::Pane(PaneMsg::Move(..))
@@ -39,6 +40,7 @@ impl OpenCADStudio {
             // drawing closes the list and picks nothing. Its release finds no
             // press to end.
             Message::Viewport(ViewportMsg::LeftPressAt(_))
+            | Message::Viewport(ViewportMsg::LayoutPressAt { .. })
             | Message::Viewport(ViewportMsg::LeftPress)
             | Message::Pane(PaneMsg::Press(_))
             | Message::Pane(PaneMsg::PressAt(..))
@@ -51,6 +53,7 @@ impl OpenCADStudio {
             // The navigation style may take a left or right press (and its
             // release) for a view drag; otherwise it runs its normal path.
             message @ (Message::Viewport(ViewportMsg::LeftPressAt(_))
+            | Message::Viewport(ViewportMsg::LayoutPressAt { .. })
             | Message::Viewport(ViewportMsg::LeftPress)
             | Message::Pane(PaneMsg::Press(_))
             | Message::Pane(PaneMsg::PressAt(..)))
@@ -182,7 +185,15 @@ impl OpenCADStudio {
                 self.update(Message::Viewport(ViewportMsg::Scroll(d)))
             }
 
-            Message::Viewport(ViewportMsg::LeftPressAt(position)) => {
+            Message::Viewport(
+                ViewportMsg::LeftPressAt(position) | ViewportMsg::LayoutPressAt { position, .. },
+            ) => {
+                let layout_press = match msg {
+                    Message::Viewport(ViewportMsg::LayoutPressAt { window_position, time, .. }) => {
+                        Some((window_position, time))
+                    }
+                    _ => None,
+                };
                 // Use the pointer location captured by the actual button
                 // event. The last hover can lag behind fast cursor motion,
                 // particularly while expensive OSNAP/OTRACK previews run.
@@ -233,7 +244,7 @@ impl OpenCADStudio {
                 // there is applied before the pick can change the selection.
                 let applied = self.commit_active_prop_field();
                 let sweep = Task::batch([applied, self.sync_active_field_if_any()]);
-                Task::batch(vec![moved, sweep, self.on_viewport_left_press()])
+                Task::batch(vec![moved, sweep, self.on_viewport_left_press_at(layout_press)])
             }
 
             Message::Viewport(ViewportMsg::LeftPress) => {

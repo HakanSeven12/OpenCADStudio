@@ -15,7 +15,7 @@ mod shape;
 mod stairs;
 mod walls;
 
-pub use body::{bodies, block_body, body, model_block, Body};
+pub use body::{bodies, block_body, body, body_edges, has_body, model_block, Body};
 pub use carry::{settle_copies, Carried, Copy, Table};
 pub use edit::{adopt_copies, follows, openings_held_by, redraw_neighbours, transform, Written};
 pub use look::{Look, Paint};

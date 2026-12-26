@@ -2480,6 +2480,7 @@ impl Pipeline {
             gpu_halo_ellipses: vec![],
             cached_halo_source: None,
             gpu_overlay_wires: vec![],
+            gpu_overlay_late: vec![],
             gpu_overlay_block_wires: vec![],
             gpu_overlay_circles: vec![],
             gpu_overlay_ellipses: vec![],

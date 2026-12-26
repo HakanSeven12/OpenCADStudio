@@ -10,6 +10,7 @@ enum GeometryReplay {
 impl GeometryReplay {
     fn changes(self, delta: &GeometryDelta) -> impl Iterator<Item = (Handle, ChangeKind)> + '_ {
         let handles = match self {
+            Self::Spatial | Self::Interaction if delta.viewport_camera_only => Some(&[][..]),
             Self::Spatial if delta.visibility_only => Some(&[][..]),
             Self::Interaction => delta.hide_pick_replacements.as_deref(),
             _ => None,
@@ -65,6 +66,7 @@ impl Scene {
             removed_categories,
             full,
             visibility_only: false,
+            viewport_camera_only: false,
             hide_pick_replacements: None,
         });
         while ring.len() > GEOMETRY_JOURNAL_CAP {
@@ -110,7 +112,11 @@ impl Scene {
         last_epoch >= self.tessellation.geometry_journal_floor.get()
             && self.tessellation.geometry_deltas.borrow().iter()
                 .filter(|delta| delta.epoch > last_epoch)
-                .all(|delta| !delta.full && delta.visibility_only && delta.changes.is_empty())
+                .all(|delta| {
+                    !delta.full
+                        && (delta.viewport_camera_only
+                            || (delta.visibility_only && delta.changes.is_empty()))
+                })
     }
 
     fn replay_changes_since(
@@ -154,6 +160,9 @@ impl Scene {
                     // Removal dominates a prior modify.
                     (Some(Modified), Removed) => {
                         state.insert(h, Removed);
+                    }
+                    (Some(Record), k) => {
+                        state.insert(h, k);
                     }
                     (Some(Removed), _) => {}
                     (Some(Modified), _) => {}
@@ -327,7 +336,7 @@ impl Scene {
                     ChangeKind::Added | ChangeKind::Modified if in_category(handle, kind) => {
                         return false;
                     }
-                    ChangeKind::Added | ChangeKind::Modified => {}
+                    ChangeKind::Added | ChangeKind::Modified | ChangeKind::Record => {}
                 }
             }
         }
@@ -442,6 +451,22 @@ impl Scene {
         entities: &[(Handle, Option<Arc<EntityType>>, Option<Arc<EntityType>>)],
         undo: bool,
     ) -> Vec<(Handle, ChangeKind)> {
+        self.apply_entity_delta_reading(
+            entities,
+            undo,
+            &crate::entities::host_records::read_by_program,
+        )
+    }
+
+    /// [`Self::apply_entity_delta`], with `read` telling which applications'
+    /// extended data can show in the drawing or its panels. An entity that
+    /// differs in other extended data only is reported as [`ChangeKind::Record`].
+    pub fn apply_entity_delta_reading(
+        &mut self,
+        entities: &[(Handle, Option<Arc<EntityType>>, Option<Arc<EntityType>>)],
+        undo: bool,
+        read: &dyn Fn(&str) -> bool,
+    ) -> Vec<(Handle, ChangeKind)> {
         if entities.iter().any(|(_, before, after)| {
             before
                 .as_deref()
@@ -461,8 +486,21 @@ impl Scene {
             match target {
                 Some(ent) => {
                     if existed {
+                        let kind = match self.session.document.get_entity(*h) {
+                            Some(current)
+                                if crate::entities::host_records::differ_only_in_foreign_records(
+                                    &self.session.document,
+                                    current,
+                                    ent,
+                                    read,
+                                ) =>
+                            {
+                                ChangeKind::Record
+                            }
+                            _ => ChangeKind::Modified,
+                        };
                         let _ = self.session.document.replace_entity_arc(*h, Arc::clone(ent));
-                        changes.push((*h, ChangeKind::Modified));
+                        changes.push((*h, kind));
                     } else {
                         // Removal keeps the original block membership in place;
                         // restoring only the flat storage avoids an O(all block
@@ -612,7 +650,10 @@ impl Scene {
     /// The fades of locked layers (LAYLOCKFADECTL) and references
     /// (XDWGFADECTL) are for the screen: a plot leaves them out.
     pub(in crate::scene) fn display_options(&self) -> cache::block_cache::DisplayOptions {
-        let options = self.display_settings.display_options;
+        let options = cache::block_cache::DisplayOptions {
+            off_plan: self.tessellation.off_plan.get(),
+            ..self.display_settings.display_options
+        };
         if self.tessellation.plotting.get() {
             cache::block_cache::DisplayOptions { layer_lock: 0, xref: 0, ..options }
         } else {
@@ -1942,6 +1983,56 @@ impl Scene {
                         || record.entity_handles.contains(handle))
             })
         })
+    }
+
+    /// Entities whose only change is extended data that nothing in the program
+    /// reads: the document changed, what is drawn did not.
+    pub fn note_record_changes(&mut self, handles: impl IntoIterator<Item = Handle>) {
+        let epoch = GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed);
+        let known = self.record_journal.len();
+        self.record_journal.extend(handles.into_iter().map(|handle| (epoch, handle)));
+        if self.record_journal.len() == known {
+            return;
+        }
+        self.epochs.record_epoch = epoch;
+        if self.record_journal.len() > self.record_journal_limit {
+            self.drop_outdated_records();
+        }
+    }
+
+    /// Keeps the last entry of each entity in the drawing. That still answers
+    /// [`Self::changes_since`] for every epoch, so a step over any number of
+    /// entities stays exact, and the journal never outgrows the drawing much.
+    fn drop_outdated_records(&mut self) {
+        let mut seen: HashSet<Handle> = HashSet::default();
+        let document = &self.session.document;
+        let mut index = self.record_journal.len();
+        let mut last = vec![false; index];
+        for &(_, handle) in self.record_journal.iter().rev() {
+            index -= 1;
+            last[index] = seen.insert(handle) && document.get_entity(handle).is_some();
+        }
+        let mut last = last.into_iter();
+        self.record_journal.retain(|_| last.next().unwrap_or(true));
+        self.record_journal_limit = RECORD_JOURNAL_ROOM + 2 * self.record_journal.len();
+    }
+
+    /// Everything that changed after `epoch`, a value of
+    /// [`Epochs::document_epoch`], drawn or not; `None` when the geometry
+    /// journal cannot tell. [`Self::replay_since`] leaves out what is not drawn.
+    pub fn changes_since(&self, epoch: u64) -> Option<Vec<(Handle, ChangeKind)>> {
+        let mut changes = self.replay_since(epoch)?;
+        let from = self.record_journal.partition_point(|(at, _)| *at <= epoch);
+        if from == self.record_journal.len() {
+            return Some(changes);
+        }
+        let mut named: HashSet<Handle> = changes.iter().map(|(handle, _)| *handle).collect();
+        for &(_, handle) in &self.record_journal[from..] {
+            if named.insert(handle) && self.session.document.get_entity(handle).is_some() {
+                changes.push((handle, ChangeKind::Record));
+            }
+        }
+        Some(changes)
     }
 
     pub fn bump_geometry(&mut self) {

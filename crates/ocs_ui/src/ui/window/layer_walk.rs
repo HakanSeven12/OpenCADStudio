@@ -11,10 +11,10 @@
 //! layer-table rebuild between a click and the next view pass cannot retarget
 //! a row through a stale index.
 
-use crate::ui::message::Message;
 use crate::io::xref_model::wildcard_match;
 use crate::t;
 use crate::ui::kit;
+use crate::ui::message::Message;
 use crate::ui::style::text as ui_text;
 use crate::ui::style::{chrome, kit_metrics as km};
 use document::tables::Table;
@@ -38,6 +38,8 @@ const ROW_H: f32 = km::ROW_H;
 /// (picking, filtering, walking) are handled in `app::layer_walk`.
 #[derive(Debug, Clone, PartialEq)]
 pub enum LayerWalkMsg {
+    ListScrolled(f32),
+    ListResized(f32),
     /// Start dragging the divider after a column (0 the name, 1 the count)
     /// from the width it shows.
     ColumnGrab(usize, f32),
@@ -151,6 +153,8 @@ pub struct LayerWalkSession {
     pub filter_buf: String,
     /// The applied wildcard pattern (`Some` ⇔ a filter is active).
     pub pattern: Option<String>,
+    /// Full-list indices in display order. Rebuilt on filter or row changes.
+    matches: Vec<usize>,
     /// Active saved filter name (the dropdown's selection).
     pub saved_active: Option<String>,
     pub show_only_matching: bool,
@@ -163,6 +167,8 @@ pub struct LayerWalkSession {
     pub sort_asc: bool,
     /// True while the list owns the arrow keys (set by a row click).
     pub list_focused: bool,
+    pub list_offset: f32,
+    pub list_height: f32,
     /// The inline purge confirmation, while it is showing.
     pub purge_confirm: bool,
     /// The inline inspect dialog, while it is showing.
@@ -186,6 +192,7 @@ impl LayerWalkSession {
             drag_start: None,
             filter_buf: String::new(),
             pattern: None,
+            matches: Vec::new(),
             saved_active: None,
             show_only_matching: false,
             restore_on_exit: true,
@@ -194,10 +201,48 @@ impl LayerWalkSession {
             sort: LayerWalkSort::Name,
             sort_asc: true,
             list_focused: false,
+            list_offset: 0.0,
+            list_height: 0.0,
             purge_confirm: false,
             inspect: false,
             space: None,
         }
+    }
+
+    pub fn set_pattern(&mut self, pattern: Option<String>, rows: &[LayerWalkRow]) {
+        if self.pattern != pattern {
+            self.pattern = pattern;
+            self.refresh_matches(rows);
+        }
+    }
+
+    pub fn refresh_matches(&mut self, rows: &[LayerWalkRow]) {
+        self.matches = matching_indices(rows, self.pattern.as_deref());
+    }
+
+    fn filtered(&self) -> Option<&[usize]> {
+        (self.show_only_matching && self.pattern.is_some()).then_some(&self.matches)
+    }
+
+    /// Keep a keyboard step in view, including when a filter skips rows.
+    pub fn reveal_anchor(&mut self) -> Option<f32> {
+        let index = self.anchor?;
+        if self.list_height <= 0.0 {
+            return None;
+        }
+        let position = match self.filtered() {
+            Some(indices) => indices.binary_search(&index).ok()?,
+            None => index,
+        };
+        let top = position as f32 * ROW_H;
+        let offset = self
+            .list_offset
+            .clamp((top + ROW_H - self.list_height).clamp(0.0, top), top);
+        if offset == self.list_offset {
+            return None;
+        }
+        self.list_offset = offset;
+        Some(offset)
     }
 }
 
@@ -237,12 +282,10 @@ pub fn walk_eligible(doc_layers: &Table<DocLayer>) -> Vec<&DocLayer> {
         .collect()
 }
 
-/// Build the rows from the eligible layers. `counts` and `used` are keyed by
-/// the uppercased layer name and computed once by the app (`app::layer_walk`).
+/// Build the rows from per-layer counts. The current layer is always referenced.
 pub fn sync_rows(
     doc_layers: &[&DocLayer],
     counts: &FxHashMap<String, usize>,
-    used: &FxHashSet<String>,
     current_layer: &str,
     sort: LayerWalkSort,
     sort_asc: bool,
@@ -253,15 +296,12 @@ pub fn sync_rows(
         .map(|l| {
             let key = l.name.to_uppercase();
             let count = counts.get(&key).copied().unwrap_or(0);
+            let unreferenced = count == 0 && key != current;
             LayerWalkRow {
                 color: l.color,
                 handle: l.handle,
-                purged: !used.contains(&key)
-                    && !l.flags.xref_dependent
-                    && key != "0"
-                    && key != current
-                    && !key.contains('|'),
-                unreferenced: !used.contains(&key),
+                purged: unreferenced && !l.flags.xref_dependent && key != "0" && !key.contains('|'),
+                unreferenced,
                 off: l.flags.off,
                 frozen: l.flags.frozen,
                 locked: l.flags.locked,
@@ -274,17 +314,20 @@ pub fn sync_rows(
     rows
 }
 
-fn sort_rows(rows: &mut [LayerWalkRow], sort: LayerWalkSort, asc: bool) {
-    rows.sort_by(|a, b| {
-        let ord = match sort {
-            LayerWalkSort::Name => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
-            LayerWalkSort::Count => a
-                .count
-                .cmp(&b.count)
-                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())),
+pub fn sort_rows(rows: &mut [LayerWalkRow], sort: LayerWalkSort, asc: bool) {
+    let key = |row: &LayerWalkRow| {
+        let count = if sort == LayerWalkSort::Count {
+            row.count
+        } else {
+            0
         };
-        if asc { ord } else { ord.reverse() }
-    });
+        (count, row.name.to_lowercase())
+    };
+    if asc {
+        rows.sort_by_cached_key(key);
+    } else {
+        rows.sort_by_cached_key(|row| std::cmp::Reverse(key(row)));
+    }
 }
 
 // ── Pure logic ────────────────────────────────────────────────────────────
@@ -307,12 +350,10 @@ pub fn visible_rows<'a>(
     rows: &'a [LayerWalkRow],
     session: &LayerWalkSession,
 ) -> Vec<(usize, &'a LayerWalkRow)> {
-    let order: Vec<usize> = if session.show_only_matching && session.pattern.is_some() {
-        matching_indices(rows, session.pattern.as_deref())
-    } else {
-        (0..rows.len()).collect()
-    };
-    order.into_iter().map(|i| (i, &rows[i])).collect()
+    match session.filtered() {
+        Some(indices) => indices.iter().map(|&i| (i, &rows[i])).collect(),
+        None => rows.iter().enumerate().collect(),
+    }
 }
 
 fn index_of(rows: &[LayerWalkRow], name: &str) -> Option<usize> {
@@ -327,20 +368,20 @@ pub fn range_between(
     a: usize,
     b: usize,
 ) -> Vec<String> {
-    let shown: Vec<usize> = visible_rows(rows, session)
-        .into_iter()
-        .map(|(i, _)| i)
-        .collect();
-    let (Some(pa), Some(pb)) = (
-        shown.iter().position(|&i| i == a),
-        shown.iter().position(|&i| i == b),
-    ) else {
-        return vec![];
-    };
-    let (lo, hi) = if pa <= pb { (pa, pb) } else { (pb, pa) };
-    shown[lo..=hi]
+    let (lo, hi) = (a.min(b), a.max(b));
+    if let Some(indices) = session.filtered() {
+        let (Ok(first), Ok(last)) = (indices.binary_search(&lo), indices.binary_search(&hi)) else {
+            return vec![];
+        };
+        return indices[first..=last]
+            .iter()
+            .map(|&i| rows[i].name.clone())
+            .collect();
+    }
+    rows.get(lo..=hi)
+        .unwrap_or_default()
         .iter()
-        .filter_map(|&i| rows.get(i).map(|r| r.name.clone()))
+        .map(|r| r.name.clone())
         .collect()
 }
 
@@ -357,13 +398,12 @@ pub fn click_select(
         return;
     };
     if ctrl {
-        let mut set: FxHashSet<usize> = indices_of(rows, &session.selected).into_iter().collect();
-        if !set.remove(&index) {
-            set.insert(index);
-        }
-        let mut kept: Vec<usize> = set.into_iter().collect();
-        kept.sort_unstable();
-        session.selected = names_at(rows, &kept);
+        let selected: FxHashSet<&str> = session.selected.iter().map(String::as_str).collect();
+        session.selected = rows
+            .iter()
+            .filter(|row| selected.contains(row.name.as_str()) != (row.name == name))
+            .map(|row| row.name.clone())
+            .collect();
         session.anchor = Some(index);
         session.drag_start = Some(index);
     } else if shift && session.anchor.is_some() {
@@ -376,41 +416,30 @@ pub fn click_select(
     }
 }
 
-fn indices_of(rows: &[LayerWalkRow], names: &[String]) -> Vec<usize> {
-    names
-        .iter()
-        .filter_map(|name| index_of(rows, name))
-        .collect()
-}
-
-fn names_at(rows: &[LayerWalkRow], indices: &[usize]) -> Vec<String> {
-    indices
-        .iter()
-        .filter_map(|&i| rows.get(i).map(|r| r.name.clone()))
-        .collect()
-}
-
 /// Up/Down: move the anchor and the selection one drawn row at a time.
 pub fn key_navigate(rows: &[LayerWalkRow], session: &mut LayerWalkSession, up: bool) -> Option<()> {
-    let shown: Vec<usize> = visible_rows(rows, session)
-        .into_iter()
-        .map(|(i, _)| i)
-        .collect();
-    if shown.is_empty() {
+    let filtered = session.filtered();
+    let count = filtered.map_or(rows.len(), <[usize]>::len);
+    if count == 0 {
         return None;
     }
-    let current = session
-        .anchor
-        .filter(|i| shown.contains(i))
-        .or_else(|| indices_of(rows, &session.selected).into_iter().next())
-        .or_else(|| indices_of(rows, &session.selected).into_iter().next())?;
-    let pos = shown.iter().position(|&i| i == current).unwrap_or(0);
+    let position = |index| match filtered {
+        Some(indices) => indices.binary_search(&index).ok(),
+        None => (index < rows.len()).then_some(index),
+    };
+    let pos = session.anchor.and_then(position).or_else(|| {
+        session
+            .selected
+            .iter()
+            .find_map(|name| index_of(rows, name))
+            .map(|i| position(i).unwrap_or(0))
+    })?;
     let next = if up {
         pos.checked_sub(1)?
     } else {
-        (pos + 1).min(shown.len() - 1)
+        (pos + 1).min(count - 1)
     };
-    let index = shown[next];
+    let index = filtered.map_or(next, |indices| indices[next]);
     session.anchor = Some(index);
     session.drag_start = Some(index);
     session.selected = vec![rows[index].name.clone()];
@@ -489,10 +518,12 @@ pub fn menu_rows(
     saved_names: &[String],
 ) -> Vec<MenuRow> {
     let any_sel = !session.selected.is_empty();
-    let sel_held = session
-        .selected
-        .iter()
-        .any(|name| session.held.iter().any(|h| h == name));
+    let held: FxHashSet<_> = session.held.iter().map(String::as_str).collect();
+    let sel_held = !held.is_empty()
+        && session
+            .selected
+            .iter()
+            .any(|name| held.contains(name.as_str()));
     let any_held = !session.held.is_empty();
     let unreferenced = rows.iter().any(|r| r.unreferenced);
     let pattern_active = session.pattern.is_some();
@@ -572,13 +603,17 @@ pub fn menu_rows(
 
 /// Hold/release bookkeeping (held layers stay a name-keyed list).
 pub fn set_held(session: &mut LayerWalkSession, names: &[String], on: bool) {
-    for name in names {
-        let held = session.held.iter().any(|h| h == name);
-        if on && !held {
-            session.held.push(name.clone());
-        } else if !on {
-            session.held.retain(|h| h != name);
-        }
+    if on {
+        let mut known: FxHashSet<_> = session.held.iter().map(String::as_str).collect();
+        let extra: Vec<_> = names
+            .iter()
+            .filter(|n| known.insert(n.as_str()))
+            .cloned()
+            .collect();
+        session.held.extend(extra);
+    } else {
+        let removed: FxHashSet<_> = names.iter().map(String::as_str).collect();
+        session.held.retain(|name| !removed.contains(name.as_str()));
     }
 }
 
@@ -804,7 +839,23 @@ fn view_content<'a>(
     };
     // The running total is the one number the walk cannot be read without:
     // how much of the drawing is on screen right now.
-    let (shown, drawn) = visible_counts(rows, session);
+    let sel: FxHashSet<&str> = session.selected.iter().map(String::as_str).collect();
+    let held: FxHashSet<&str> = session.held.iter().map(String::as_str).collect();
+    let visible = |row: &LayerWalkRow| {
+        sel.contains(row.name.as_str())
+            || held.contains(row.name.as_str())
+            || (session.layer0_always_on && row.name == "0")
+    };
+    let matches = &session.matches;
+    let only_matches = session.show_only_matching && session.pattern.is_some();
+    let (shown, drawn) = if only_matches {
+        (
+            matches.iter().filter(|&&i| visible(&rows[i])).count(),
+            matches.len(),
+        )
+    } else {
+        (rows.iter().filter(|row| visible(row)).count(), rows.len())
+    };
     let status = kit::value_text(
         crate::tr!(
             "layer-walk",
@@ -914,45 +965,6 @@ fn view_content<'a>(
     .padding(Padding::ZERO.left(km::CELL_PAD_X).right(km::CELL_PAD_X))
     .width(Fill);
 
-    // ── Rows ──────────────────────────────────────────────────────────────
-    let sel: FxHashSet<&str> = session.selected.iter().map(String::as_str).collect();
-    let held: FxHashSet<&str> = session.held.iter().map(String::as_str).collect();
-    let visible = visible_set(session);
-    let matches: FxHashSet<usize> = matching_indices(rows, session.pattern.as_deref())
-        .into_iter()
-        .collect();
-    let entries = Rc::new(menu_entries(rows, session, saved_filters));
-    let drawn = visible_rows(rows, session);
-    let list: Element<'_, Message> = if drawn.is_empty() {
-        kit::empty_state(if session.pattern.is_some() {
-            crate::tr!("layer-walk", "no-matches")
-        } else {
-            crate::tr!("layer-walk", "no-layers")
-        })
-    } else {
-        let mut col = column![].spacing(0);
-        for (index, row) in drawn.iter() {
-            col = col.push(walk_row(
-                row,
-                sel.contains(row.name.as_str()),
-                held.contains(row.name.as_str()),
-                visible.contains(&row.name),
-                session.hovered.as_deref() == Some(row.name.as_str()),
-                matches.contains(index),
-                ctrl,
-                shift,
-                col_w,
-                Rc::clone(&entries),
-            ));
-        }
-        scrollable(col)
-            .id(iced::advanced::widget::Id::new(LIST_ID))
-            .style(kit::scroll_style)
-            .width(Fill)
-            .height(Fill)
-            .into()
-    };
-
     // ── Footer ────────────────────────────────────────────────────────────
     let any_purged = rows
         .iter()
@@ -979,7 +991,8 @@ fn view_content<'a>(
             crate::ui::icons::CHECK,
             crate::tr!("layer-walk", "keep-result"),
             LayerWalkMsg::KeepResult,
-            walk_changes_underlying(rows, session),
+            rows.iter()
+                .any(|row| row.underlying_shown() != visible(row)),
         ),
         footer_btn(
             crate::ui::icons::CLOSE,
@@ -1000,16 +1013,68 @@ fn view_content<'a>(
             .count();
         Some(purge_confirm_card(count))
     } else if session.inspect {
-        let selected: FxHashSet<String> = session.selected.iter().cloned().collect();
         Some(inspect_card(
             total_layers,
             session.selected.len(),
-            object_count(rows, &selected),
+            rows.iter()
+                .filter(|row| sel.contains(row.name.as_str()))
+                .map(|row| row.count)
+                .sum(),
         ))
     } else {
         None
     };
 
+    let entries = Rc::new(menu_entries(rows, session, saved_filters));
+    let list = iced::widget::responsive(move |size| {
+        let content = if drawn == 0 {
+            kit::empty_state(if session.pattern.is_some() {
+                crate::tr!("layer-walk", "no-matches")
+            } else {
+                crate::tr!("layer-walk", "no-layers")
+            })
+        } else {
+            super::layer_table_rows::virtual_rows(
+                drawn,
+                session.list_offset,
+                size.height,
+                |position| {
+                    let i = if only_matches {
+                        matches[position]
+                    } else {
+                        position
+                    };
+                    let row = &rows[i];
+                    let name = row.name.as_str();
+                    let selected = sel.contains(name);
+                    let pinned = held.contains(name);
+                    (
+                        name,
+                        walk_row(
+                            row,
+                            selected,
+                            pinned,
+                            selected || pinned || (session.layer0_always_on && name == "0"),
+                            session.hovered.as_deref() == Some(name),
+                            only_matches || matches.binary_search(&i).is_ok(),
+                            ctrl,
+                            shift,
+                            col_w,
+                            Rc::clone(&entries),
+                        ),
+                    )
+                },
+            )
+        };
+        scrollable(content)
+            .id(iced::advanced::widget::Id::new(LIST_ID))
+            .on_scroll(|vp| msg(LayerWalkMsg::ListScrolled(vp.absolute_offset().y)))
+            .style(kit::scroll_style)
+            .width(Fill)
+            .height(Fill)
+    });
+    let list =
+        iced::widget::sensor(list).on_resize(|size| msg(LayerWalkMsg::ListResized(size.height)));
     // The list (its column header, an inline dialog, the rows) sits inside
     // the palette's insets, as the bands above it do. It is as wide as the
     // wider of its columns and the pallet, worked out rather than left to
@@ -1427,6 +1492,55 @@ mod tests {
     }
 
     #[test]
+    fn a_large_walk_builds_only_rows_in_the_scrolled_or_filtered_window() {
+        let rows: Vec<_> = (0..21_036)
+            .map(|i| row(&format!("row-{i:05}"), i))
+            .collect();
+        let mut session = LayerWalkSession::fresh(&rows);
+        let combo = combo_box::State::new(vec![]);
+        fn simulate<'a>(
+            rows: &'a [LayerWalkRow],
+            s: &'a LayerWalkSession,
+            combo: &'a combo_box::State<String>,
+        ) -> iced_test::Simulator<'a, Message> {
+            iced_test::Simulator::with_size(
+                iced::Settings::default(),
+                iced::Size::new(700.0, 400.0),
+                view(
+                    rows,
+                    s,
+                    combo,
+                    &[],
+                    rows.len(),
+                    false,
+                    false,
+                    DEFAULT_COL_W,
+                    700.0,
+                    Default::default(),
+                ),
+            )
+        }
+        session.list_offset = ROW_H * 17_000.0;
+        {
+            let mut list = simulate(&rows, &session, &combo);
+            assert!(list.find("row-17000").is_ok());
+            assert!(list.find("row-00000").is_err());
+            assert!(list.find("row-19000").is_err());
+        }
+        session.set_pattern(Some("row-00003".into()), &rows);
+        session.show_only_matching = true;
+        let mut filtered = simulate(&rows, &session, &combo);
+        assert!(
+            filtered
+                .find("row-00003")
+                .unwrap()
+                .visible_bounds()
+                .is_some()
+        );
+        assert!(filtered.find("row-17000").is_err());
+    }
+
+    #[test]
     fn open_selects_the_currently_visible_layers() {
         let rows = fixture();
         let s = LayerWalkSession::fresh(&rows);
@@ -1479,6 +1593,22 @@ mod tests {
     }
 
     #[test]
+    fn arrow_scroll_uses_the_position_among_filtered_rows() {
+        let rows: Vec<_> = (0..100).map(|i| row(&format!("row-{i:02}"), i)).collect();
+        let mut s = LayerWalkSession::fresh(&rows);
+        s.set_pattern(Some("*3".into()), &rows);
+        s.show_only_matching = true;
+        s.list_height = 3.0 * ROW_H;
+        s.anchor = Some(23);
+        assert_eq!(s.reveal_anchor(), None);
+        key_navigate(&rows, &mut s, false);
+        assert_eq!(s.selected, ["row-33"]);
+        assert_eq!(s.reveal_anchor(), Some(ROW_H));
+        s.anchor = Some(3);
+        assert_eq!(s.reveal_anchor(), Some(0.0));
+    }
+
+    #[test]
     fn visible_set_is_selected_union_held_with_the_zero_pin() {
         let rows = fixture();
         let mut s = LayerWalkSession::fresh(&rows);
@@ -1524,7 +1654,7 @@ mod tests {
         assert_eq!(visible_rows(&rows, &s).len(), 4);
         assert!(matching_indices(&rows, s.pattern.as_deref()).is_empty());
         // Enter applies the pattern.
-        s.pattern = Some(s.filter_buf.clone());
+        s.set_pattern(Some(s.filter_buf.clone()), &rows);
         assert_eq!(matching_indices(&rows, s.pattern.as_deref()), vec![2]);
         s.show_only_matching = true;
         assert_eq!(visible_rows(&rows, &s).len(), 1);
@@ -1579,7 +1709,7 @@ mod tests {
         let mut s = LayerWalkSession::fresh(&rows);
         s.held = vec!["WALL".into()];
         s.selected = vec!["WALL".into()];
-        s.pattern = Some("*".into());
+        s.set_pattern(Some("*".into()), &rows);
         s.saved_active = Some("all".into());
         let m = menu_rows(&rows, &s, &["all".into()]);
         assert!(on(&m, &LayerWalkMenuItem::ReleaseSelection));
@@ -1641,7 +1771,7 @@ mod tests {
         // With the filter narrowed to A*, only the drawn rows are in range.
         let rows = vec![row("A1", 1), row("X", 0), row("A2", 1)];
         let mut s = LayerWalkSession::fresh(&rows);
-        s.pattern = Some("A*".into());
+        s.set_pattern(Some("A*".into()), &rows);
         s.show_only_matching = true;
         s.drag_start = Some(0);
         drag_select(&rows, &mut s, 2);
@@ -1671,7 +1801,7 @@ mod tests {
             .collect();
         let mut s = LayerWalkSession::fresh(&rows);
         let start = std::time::Instant::now();
-        s.pattern = Some("L4*".into());
+        s.set_pattern(Some("L4*".into()), &rows);
         let m = matching_indices(&rows, s.pattern.as_deref());
         assert!(!m.is_empty());
         s.show_only_matching = true;

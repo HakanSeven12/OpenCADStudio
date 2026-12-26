@@ -7,6 +7,10 @@
 //   Specify rotation angle <0>:         Current rotate angle: 30
 //   1 point cloud attached
 //
+// The insertion prompt takes the option Georeferencing: whether the cloud is
+// on the survey's coordinates and at the scale of the grid, and if it is only
+// the first, the combined factor for its plan. Without it both are yes.
+//
 // The definition (one per file, in ACAD_POINTCLOUD_EX_DICT) is created with
 // the cloud when it is placed, so a cancelled attach leaves nothing and undo
 // removes both.
@@ -15,6 +19,7 @@ use std::path::PathBuf;
 
 use glam::DVec3;
 
+use crate::command::requests::CloudGeoreference;
 use crate::command::{CadCommand, CmdResult, InputKind, WorkingPlane};
 use crate::modules::IconKind;
 pub use crate::command::requests::{AttachOptions, PointCloudPlacement};
@@ -34,6 +39,7 @@ impl Default for AttachOptions {
             zoom: false,
             scale: None,
             rotation: None,
+            georeference: CloudGeoreference::default(),
         }
     }
 }
@@ -42,6 +48,11 @@ impl Default for AttachOptions {
 enum Step {
     Path,
     Insertion,
+    /// The option Georeferencing, back to the insertion point after it.
+    Georeferenced,
+    Scaled,
+    Factor,
+    Fixed,
     Scale,
     Rotation,
 }
@@ -53,6 +64,8 @@ pub struct PointCloudAttachCommand {
     scale: f64,
     plane: WorkingPlane,
     options: AttachOptions,
+    /// The drawing has a coordinate system to work a factor out from.
+    coordinate_system: bool,
 }
 
 /// A number as the reference echoes a coordinate or an angle: no trailing
@@ -70,7 +83,15 @@ impl PointCloudAttachCommand {
             scale: 1.0,
             plane: WorkingPlane::default(),
             options: AttachOptions::default(),
+            coordinate_system: false,
         }
+    }
+
+    /// Says that the drawing has a coordinate system, so that the combined
+    /// factor can be worked out.
+    pub fn with_coordinate_system(mut self, there: bool) -> Self {
+        self.coordinate_system = there;
+        self
     }
 
     /// From the Attach Point Cloud dialog: the file chosen, what it set.
@@ -106,6 +127,46 @@ impl PointCloudAttachCommand {
         self.path = path.clone();
         self.step = Step::Insertion;
         CmdResult::Request(HostRequest::ReadPointCloud(path))
+    }
+
+    /// Yes or No to one of the two questions; Enter is Yes.
+    fn accept_answer(&mut self, text: &str) -> CmdResult {
+        let yes = match text.trim().to_ascii_uppercase().as_str() {
+            "" | "Y" | "YES" => true,
+            "N" | "NO" => false,
+            _ => return CmdResult::ReportError(crate::t!("Yes or No?").into_owned()),
+        };
+        let said = &mut self.options.georeference;
+        if self.step == Step::Georeferenced {
+            *said = CloudGeoreference { georeferenced: yes, ..CloudGeoreference::default() };
+            self.step = Step::Scaled;
+        } else {
+            said.scaled = yes;
+            self.step = if said.scales() { Step::Factor } else { Step::Insertion };
+        }
+        CmdResult::NeedPoint
+    }
+
+    fn accept_factor(&mut self, text: &str) -> CmdResult {
+        if text.trim().is_empty() {
+            if !self.coordinate_system {
+                return CmdResult::ReportError(crate::t!("Value must be positive and nonzero.").into_owned());
+            }
+            self.options.georeference.factor = None;
+        } else {
+            match super::typed_attach_scale(text).filter(|factor| *factor > 0.0) {
+                Some(factor) => self.options.georeference.factor = Some(factor),
+                None => return CmdResult::ReportError(crate::t!("Value must be positive and nonzero.").into_owned()),
+            }
+        }
+        self.step = Step::Fixed;
+        CmdResult::NeedPoint
+    }
+
+    fn accept_fixed(&mut self, point: Option<DVec3>) -> CmdResult {
+        self.options.georeference.fixed = point.map(|point| point.truncate());
+        self.step = Step::Insertion;
+        CmdResult::NeedPoint
     }
 
     fn accept_insertion(&mut self, point: DVec3) -> CmdResult {
@@ -187,7 +248,16 @@ impl CadCommand for PointCloudAttachCommand {
     fn prompt(&self) -> String {
         match self.step {
             Step::Path => "Path to point cloud file to attach:",
-            Step::Insertion => "Specify insertion point <0,0>:",
+            Step::Insertion => "Specify insertion point or [Georeferencing] <0,0>:",
+            Step::Georeferenced => return crate::t!("Is the point cloud georeferenced? [Yes/No] <Yes>:").into_owned(),
+            Step::Scaled => return crate::t!("Is it scaled to grid? [Yes/No] <Yes>:").into_owned(),
+            Step::Factor if self.coordinate_system => {
+                return crate::t!("Specify combined scale factor (grid and height) <from its position>:").into_owned()
+            }
+            Step::Factor => {
+                return crate::t!("The drawing has no coordinate system (GEOGRAPHICLOCATION). Specify combined scale factor (grid and height):").into_owned()
+            }
+            Step::Fixed => return crate::t!("Specify the point that stays in place, such as the scanner <middle of the cloud>:").into_owned(),
             Step::Scale => "Specify scale factor <1>:",
             Step::Rotation => "Specify rotation angle <0>:",
         }
@@ -197,7 +267,7 @@ impl CadCommand for PointCloudAttachCommand {
     fn input_kind(&self) -> InputKind {
         match self.step {
             Step::Path => InputKind::FreeText,
-            Step::Insertion => InputKind::Point,
+            Step::Insertion | Step::Fixed => InputKind::Point,
             _ => InputKind::SingleToken,
         }
     }
@@ -205,6 +275,7 @@ impl CadCommand for PointCloudAttachCommand {
     fn on_point(&mut self, pt: DVec3) -> CmdResult {
         match self.step {
             Step::Insertion => self.accept_insertion(pt),
+            Step::Fixed => self.accept_fixed(Some(pt)),
             // A second point gives the angle from the insertion point.
             Step::Rotation => {
                 let d = self.plane.vector_to_local(pt - self.insertion);
@@ -217,7 +288,13 @@ impl CadCommand for PointCloudAttachCommand {
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
         Some(match self.step {
             Step::Path => self.accept_path(text),
-            Step::Insertion => CmdResult::ReportError("Invalid point.".to_string()),
+            Step::Insertion if matches!(text.trim().to_ascii_uppercase().as_str(), "G" | "GEOREFERENCING") => {
+                self.step = Step::Georeferenced;
+                CmdResult::NeedPoint
+            }
+            Step::Insertion | Step::Fixed => CmdResult::ReportError("Invalid point.".to_string()),
+            Step::Georeferenced | Step::Scaled => self.accept_answer(text),
+            Step::Factor => self.accept_factor(text),
             Step::Scale => self.accept_scale(text),
             Step::Rotation => match super::typed_attach_rotation(text) {
                 Some(degrees) => self.accept_rotation(degrees),
@@ -232,6 +309,9 @@ impl CadCommand for PointCloudAttachCommand {
         match self.step {
             Step::Path => self.accept_path(""),
             Step::Insertion => self.accept_insertion(self.plane.origin),
+            Step::Georeferenced | Step::Scaled => self.accept_answer(""),
+            Step::Factor => self.accept_factor(""),
+            Step::Fixed => self.accept_fixed(None),
             Step::Scale => self.accept_scale(""),
             Step::Rotation => self.accept_rotation(0.0),
         }

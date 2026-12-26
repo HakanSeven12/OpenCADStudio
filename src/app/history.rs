@@ -431,8 +431,16 @@ impl OpenCADStudio {
                 continue;
             };
             let before_members = &record.entity_handles;
-            if before_members != after_members
-                && before_members
+            if before_members == after_members {
+                continue;
+            }
+            // TEXT and MTEXT usually append one handle to a large space.
+            // An unchanged prefix cancels out even after filtering both sides.
+            let appended = after_members
+                .strip_prefix(before_members.as_slice())
+                .is_some_and(|tail| tail.iter().all(|handle| added.contains(handle)));
+            if appended
+                || before_members
                     .iter()
                     .filter(|handle| !added.contains(handle))
                     .eq(after_members.iter().filter(|handle| !added.contains(handle)))
@@ -464,7 +472,59 @@ impl OpenCADStudio {
             pending.structure_before.clone()
         };
         let now = self.tabs[i].scene.session.document.snapshot_structure();
-        expected != now
+        expected != now && !Self::only_took_handles(&expected, &now)
+    }
+
+    /// Whether `after` is `before` with nothing but handles taken: what was
+    /// made with them is gone again. That is no change to undo.
+    fn only_took_handles(before: &document::Document, after: &document::Document) -> bool {
+        if before.next_handle() >= after.next_handle() {
+            return false;
+        }
+        let mut before = before.clone();
+        super::block_editor::normalize_allocation(&mut before, after.next_handle());
+        before.header.handle_seed = after.header.handle_seed;
+        before == *after
+    }
+
+    /// What a step changed outside the entities. Extended data registers its
+    /// application when that is new; a step that did only that keeps the new
+    /// entries alone, since restoring the whole structure redraws everything.
+    fn structure_delta(
+        before: document::Document,
+        after: &document::Document,
+    ) -> Option<StructureSnapshot> {
+        if before == *after || Self::only_took_handles(&before, after) {
+            return None;
+        }
+        let registered: Vec<_> = after
+            .app_ids
+            .iter()
+            .filter(|app| !before.app_ids.contains(&app.name))
+            .cloned()
+            .collect();
+        if registered.is_empty() {
+            return Some(StructureSnapshot::Full(before));
+        }
+        let mut with_registered = before.clone();
+        for app in &registered {
+            let _ = with_registered.app_ids.add(app.clone());
+        }
+        let handles: Vec<Handle> = registered.iter().map(|app| app.handle).collect();
+        Self::align_added_entity_structure(&mut with_registered, after, &handles);
+        if with_registered != *after {
+            return Some(StructureSnapshot::Full(before));
+        }
+        Some(StructureSnapshot::Applications(
+            registered
+                .into_iter()
+                .map(|app| TableEntryDelta {
+                    name: app.name.clone(),
+                    before: None,
+                    after: Some(app),
+                })
+                .collect(),
+        ))
     }
 
     fn finish_pending_history_inner(&mut self, i: usize) {
@@ -495,6 +555,11 @@ impl OpenCADStudio {
                     .then_some(*handle)
             })
             .collect();
+        // Entities the step made and took away again leave the document as it
+        // was but for the edit mark: such a step keeps the redo chain (#5964).
+        let made_and_removed = before_images.iter().any(|(handle, before)| {
+            before.is_none() && self.tabs[i].scene.session.document.get_entity(*handle).is_none()
+        });
         let block_members = self.tabs[i]
             .active_block_edit_session()
             .and_then(|session| {
@@ -514,7 +579,7 @@ impl OpenCADStudio {
                 record.entity_handles = members;
             }
         }
-        let structure_changed = pending.structure_before != structure_after;
+        let structure = Self::structure_delta(pending.structure_before, &structure_after);
         let entities: Vec<_> = before_images
             .into_iter()
             .map(|(handle, before)| {
@@ -611,9 +676,9 @@ impl OpenCADStudio {
             && reference_designations.is_empty()
             && reference_session.is_none()
             && parametric_constraints.is_empty()
-            && !structure_changed
+            && structure.is_none()
             && pending.selected_before == selected_after
-            && pending.dirty_before == dirty_after
+            && (pending.dirty_before == dirty_after || made_and_removed)
             && pending.active_layer == active_layer_after
         {
             return;
@@ -631,8 +696,7 @@ impl OpenCADStudio {
             active_layer: (pending.active_layer != active_layer_after)
                 .then_some((pending.active_layer, active_layer_after)),
             layiso_state: None,
-            structure: structure_changed
-                .then_some(StructureSnapshot::Full(pending.structure_before)),
+            structure,
             parametric_constraints,
             reference_designations,
             reference_session,
@@ -1884,6 +1948,16 @@ impl OpenCADStudio {
                     scene.invalidate_layer_dependencies(&names);
                 }
             }
+            StructureSnapshot::Applications(entries) => {
+                let app_ids = &mut self.tabs[i].scene.session.document.app_ids;
+                for entry in entries {
+                    if let Some(app) = if undo { &entry.before } else { &entry.after } {
+                        app_ids.add_or_replace(app.clone());
+                    } else {
+                        app_ids.remove(&entry.name);
+                    }
+                }
+            }
             StructureSnapshot::TextStyles(entries) => {
                 let names: Vec<String> = entries.iter().map(|entry| entry.name.clone()).collect();
                 for entry in entries {
@@ -2029,7 +2103,10 @@ impl OpenCADStudio {
         if let Some(structure) = d.structure.as_mut() {
             self.apply_structure_state(i, structure, undo);
         }
-        let mut changes = self.tabs[i].scene.apply_entity_delta(&d.entities, undo);
+        let mut changes = {
+            let (scene, read) = self.tabs[i].scene_and_reads_record();
+            scene.apply_entity_delta_reading(&d.entities, undo, &read)
+        };
         if let Some((before, after)) = &d.reference_session {
             let state = if undo { before } else { after };
             self.tabs[i].xref_unloaded = state.xref_unloaded.clone();
@@ -2202,16 +2279,23 @@ impl OpenCADStudio {
                 // falls back to a full rebuild instead of presenting a
                 // partial set as complete.
                 scene.bump_history_epoch();
-            } else if !net_changes.is_empty() || !touched_visibility_blocks.is_empty() {
-                for &(handle, _) in &net_changes {
-                    scene.reseed_derived_caches(handle);
+            } else {
+                let (records, drawn): (Vec<_>, Vec<_>) = net_changes
+                    .iter()
+                    .copied()
+                    .partition(|(_, kind)| matches!(kind, crate::scene::ChangeKind::Record));
+                if !drawn.is_empty() || !touched_visibility_blocks.is_empty() {
+                    for &(handle, _) in &drawn {
+                        scene.reseed_derived_caches(handle);
+                    }
+                    scene.bump_entities_with_block_deps(
+                        &drawn,
+                        touched_visibility_blocks,
+                        &[],
+                        false,
+                    );
                 }
-                scene.bump_entities_with_block_deps(
-                    &net_changes,
-                    touched_visibility_blocks,
-                    &[],
-                    false,
-                );
+                scene.note_record_changes(records.into_iter().map(|(handle, _)| handle));
             }
             // Geometry or visibility replay does not change the constraint
             // model. Rebuilding its graph would replace imported networks.
@@ -2577,7 +2661,7 @@ impl OpenCADStudio {
 pub(in crate::app) fn net_entity_changes(
     changes: &[(Handle, crate::scene::ChangeKind)],
 ) -> Vec<(Handle, crate::scene::ChangeKind)> {
-    use crate::scene::ChangeKind::{Added, Modified, Removed};
+    use crate::scene::ChangeKind::{Added, Modified, Record, Removed};
     let mut net: FxHashMap<Handle, crate::scene::ChangeKind> = FxHashMap::default();
     for &(handle, kind) in changes {
         match (net.get(&handle).copied(), kind) {
@@ -2591,8 +2675,11 @@ pub(in crate::app) fn net_entity_changes(
             (Some(Removed), Added) => {
                 net.insert(handle, Modified);
             }
-            (Some(Modified), Removed) => {
+            (Some(Modified | Record), Removed) => {
                 net.insert(handle, Removed);
+            }
+            (Some(Record), kind) => {
+                net.insert(handle, kind);
             }
             (Some(Removed), _) | (Some(Modified), _) => {}
         }
@@ -2624,6 +2711,27 @@ mod block_history_tests {
     use super::*;
     use document::entities::{Insert, Line};
     use document::types::Vector3;
+
+    #[test]
+    fn history_aligns_only_added_members_and_preserves_a_reorder() {
+        let app = OpenCADStudio::new_for_test();
+        let mut original = app.tabs[app.active_tab].scene.session.document.clone();
+        let model = "*Model_Space";
+        let [a, b, c, d] = [101, 102, 103, 104].map(Handle::new);
+        original.block_records.get_mut(model).unwrap().entity_handles = vec![a, b];
+        for (members, expected) in [
+            (vec![a, b, c, d], vec![a, b, c, d]),
+            (vec![a, c, b], vec![a, c, b]),
+            (vec![b, a, c], vec![a, b]),
+            (vec![a, b, c, a], vec![a, b]),
+        ] {
+            let mut before = original.clone();
+            let mut after = original.clone();
+            after.block_records.get_mut(model).unwrap().entity_handles = members;
+            OpenCADStudio::align_added_entity_structure(&mut before, &after, &[c, d]);
+            assert_eq!(before.block_records.get(model).unwrap().entity_handles, expected);
+        }
+    }
 
     #[test]
     fn block_definition_undo_redo_is_incremental() {

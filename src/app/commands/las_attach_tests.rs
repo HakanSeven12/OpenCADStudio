@@ -8,13 +8,13 @@ use crate::command::StepInput;
 use crate::scene::model::point_cloud::las::{TestFile, TestPoint};
 use document::entities::{ExtendedEntityData, PointCloudExData};
 
-const E: f64 = 500_000.0;
-const N: f64 = 6_900_000.0;
+pub(super) const E: f64 = 500_000.0;
+pub(super) const N: f64 = 6_900_000.0;
 const HEAP: [u16; 3] = [180, 140, 90];
 const TREE: [u16; 3] = [40, 160, 60];
 
 /// The record that says that a file is in the system of an EPSG code.
-fn system(code: u16) -> (&'static str, u16, Vec<u8>) {
+pub(super) fn system(code: u16) -> (&'static str, u16, Vec<u8>) {
     let keys = [1, 1, 0, 1, 3072, 0, 1, code];
     let data = keys.iter().flat_map(|key| key.to_le_bytes()).collect();
     ("LASF_Projection", 34735, data)
@@ -22,7 +22,7 @@ fn system(code: u16) -> (&'static str, u16, Vec<u8>) {
 
 /// Every quarter metre over 30 m by 30 m: ground at level 50 and a cone of it,
 /// 6 m in radius and 4 m high, with the crown of a tree over the cone.
-fn flight() -> TestFile {
+pub(super) fn flight() -> TestFile {
     let mut points = Vec::new();
     for (i, j) in (0..=120).flat_map(|i| (0..=120).map(move |j| (i, j))) {
         let (x, y) = (f64::from(i) * 0.25, f64::from(j) * 0.25);
@@ -46,18 +46,18 @@ fn flight() -> TestFile {
     file
 }
 
-fn history(app: &OpenCADStudio) -> String {
+pub(super) fn history(app: &OpenCADStudio) -> String {
     let lines = app.command_line.history.iter().map(|e| e.text.as_str());
     lines.collect::<Vec<_>>().join("\n")
 }
 
-fn run(app: &mut OpenCADStudio, line: &str) {
+pub(super) fn run(app: &mut OpenCADStudio, line: &str) {
     let task = app.run_command_line(line);
     app.drive_headless_task(task).expect("the command");
 }
 
 /// `command` with the file, and what it asks for left as it proposes.
-fn attach(app: &mut OpenCADStudio, command: &str, path: &std::path::Path) {
+pub(super) fn attach(app: &mut OpenCADStudio, command: &str, path: &std::path::Path) {
     run(app, &format!("{command} \"{}\"", path.display()));
     while app.tabs[app.active_tab].active_cmd.is_some() {
         let task = app.feed_command(StepInput::Enter);
@@ -65,7 +65,7 @@ fn attach(app: &mut OpenCADStudio, command: &str, path: &std::path::Path) {
     }
 }
 
-fn cloud(app: &OpenCADStudio) -> (&document::Document, Handle, &PointCloudExData) {
+pub(super) fn cloud(app: &OpenCADStudio) -> (&document::Document, Handle, &PointCloudExData) {
     let document = &app.tabs[app.active_tab].scene.session.document;
     let found = document.entities().find_map(|entity| match entity {
         document::EntityType::Extended(extended) => match &extended.data {
@@ -79,7 +79,7 @@ fn cloud(app: &OpenCADStudio) -> (&document::Document, Handle, &PointCloudExData
 }
 
 /// The corners of the box around the points drawn, and their colours.
-fn drawn(app: &OpenCADStudio) -> ([[f64; 3]; 2], Vec<[u8; 4]>) {
+pub(super) fn drawn(app: &OpenCADStudio) -> ([[f64; 3]; 2], Vec<[u8; 4]>) {
     let (document, _, data) = cloud(app);
     let placed =
         point_cloud::placed(document, data, [255; 3], None, &[], None).expect("points drawn");

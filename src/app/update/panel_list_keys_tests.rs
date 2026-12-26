@@ -285,18 +285,16 @@ fn the_cloud_tree_steps_through_the_rows_shown_and_stops_at_the_ends() {
     cloud_msg(&mut app, PcManagerMsg::Select(north.clone()));
     press(&mut app, ArrowKey::Down, 1);
     assert_eq!(cloud(&app), Some(format!("{north}/regions").as_str()));
+    press(&mut app, ArrowKey::Down, 6);
+    assert_eq!(cloud(&app), Some(format!("{south}/scans").as_str()));
     press(&mut app, ArrowKey::Down, 9);
-    assert_eq!(
-        cloud(&app),
-        Some(format!("{south}/scans").as_str()),
-        "the last row: Down stops"
-    );
+    assert_eq!(cloud(&app), Some("floating"), "the last row: Down stops");
     cloud_msg(&mut app, PcManagerMsg::CollapseAll);
     cloud_msg(&mut app, PcManagerMsg::Select(south));
     press(&mut app, ArrowKey::Up, 1);
     assert_eq!(cloud(&app), Some(north.as_str()), "over the folded rows");
-    press(&mut app, ArrowKey::Up, 1);
-    assert_eq!(cloud(&app), Some(north.as_str()), "the first row: Up stops");
+    press(&mut app, ArrowKey::Up, 5);
+    assert_eq!(cloud(&app), Some("fixed"), "the first row: Up stops");
     assert_eq!(
         app.tabs[app.active_tab].edit_revision, revision,
         "an arrow flips no switch"
@@ -320,11 +318,11 @@ fn the_cloud_tree_follows_the_search_and_typing_in_it_takes_the_keys() {
 fn the_cloud_tree_scrolls_to_the_row_reached() {
     let (mut app, [north, _]) = cloud_app();
     cloud_msg(&mut app, PcManagerMsg::Select(north));
-    cloud_msg(&mut app, PcManagerMsg::ListScrolled(at_top(180.0)));
-    press(&mut app, ArrowKey::Down, 7);
+    cloud_msg(&mut app, PcManagerMsg::ListScrolled(at_top(225.0)));
+    press(&mut app, ArrowKey::Down, 8);
     let offset = app.palettes.pc_manager.list_keys.view.unwrap().offset;
     assert!(
-        (75.0..=85.0).contains(&offset),
+        (120.0..=130.0).contains(&offset),
         "the last row is at the foot: {offset}"
     );
 }

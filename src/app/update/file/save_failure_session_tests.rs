@@ -248,6 +248,59 @@ fn a_save_as_an_older_dxf_asks_before_it_drops_a_civil_object() {
     assert!(exported.exists());
 }
 
+/// A DXF can carry the alignment as a binary proxy. A second save to a
+/// pre-2007 DXF keeps the record but loses its separate string stream.
+#[test]
+fn downsaving_a_reopened_dxf_warns_about_proxy_text() {
+    use document::DxfVersion;
+
+    let scratch = Scratch::new("dxf-proxy-text");
+    let (mut original, drawing) = app_with_saved_drawing(&scratch);
+    add_alignment(&mut original);
+    let doc = &original.tabs[original.active_tab].scene.session.document;
+    crate::io::save_as_version(doc, &drawing, DxfVersion::AC1032).unwrap();
+    drop(original);
+
+    let mut app = OpenCADStudio::new_for_test();
+    let task = app.update(Message::FileOpen(FileOpenMsg::OpenRecent(drawing.clone())));
+    app.drive_headless_task(task).unwrap();
+    let i = app.active_tab;
+    assert_eq!(app.tabs[i].current_path.as_deref(), Some(drawing.as_path()));
+    let doc = &app.tabs[i].scene.session.document;
+    let older = DxfVersion::AC1018;
+    assert!(ocs_save::records_lost_in_dxf(doc, older).is_empty());
+    assert_eq!(app.conversion_losses_to_confirm(i, "dxf", DxfVersion::AC1021), None);
+    assert_eq!(crate::io::dropped_on_save_count(doc, DxfVersion::AC1032, true), 0);
+    let count = crate::io::dropped_on_save_count(doc, older, true);
+    assert!(count > 0, "the reopened proxies contain text");
+
+    let target = scratch.0.join("older.dxf");
+    let task = app.queue_native_save(
+        i, target.clone(), older, SavePurpose::SaveAs, SaveContinuation::None, true, false,
+    );
+    app.drive_headless_task(task).unwrap();
+    assert_eq!(app.active_modal, Some(ModalKind::ConversionLoss));
+    let losses = &app.save_warnings.conversion_losses;
+    assert!(losses.iter().any(|line| line.contains("proxy")), "{losses:?}");
+    assert!(!target.exists());
+
+    let request = serde_json::json!({ "path": target.to_string_lossy(), "target_version": "2004" });
+    let refused = app.save_verified_request(&request).unwrap_err();
+    assert_eq!(refused["code"], "lossy_conversion_not_acknowledged", "{refused}");
+    assert_eq!(refused["dropped_on_save"], count);
+    assert!(!target.exists());
+
+    let export = |allow| {
+        crate::app::automation::export_headless(&drawing, &target, Some("2004"), allow)
+    };
+    assert_eq!(export(false), 3);
+    assert!(!target.exists());
+    assert_eq!(export(true), 0);
+    let saved = crate::io::load_file(&target).unwrap();
+    assert_eq!(saved.version, older);
+    assert_eq!(crate::io::dropped_on_save_count(&saved, older, true), 0);
+}
+
 /// An alignment is a DWG object: IFCCAD cannot store it, and a DXF carries it
 /// as a proxy that a DWG turns back into it.
 #[test]

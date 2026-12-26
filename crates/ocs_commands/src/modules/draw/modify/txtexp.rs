@@ -41,7 +41,8 @@ pub fn text_outlines(entity: &EntityType, document: &Document) -> Vec<EntityType
     common.handle = Handle::NULL;
     let mut outlines = Vec::new();
     for group in &groups {
-        for stroke in group.strokes.iter().filter(|stroke| stroke.len() >= 2) {
+        let (strokes, _) = group.outlines();
+        for stroke in strokes.iter().filter(|stroke| stroke.len() >= 2) {
             let mut points: Vec<[f64; 3]> = stroke
                 .iter()
                 .map(|&[x, y]| {

@@ -1359,7 +1359,7 @@ impl Scene {
     /// through (`container_layers`): a layer frozen here hides it if it is
     /// any of them. A copy of a block drawn as a stub is expanded only when
     /// its definition holds one.
-    fn without_viewport_frozen_members(
+    pub(super) fn without_viewport_frozen_members(
         &self,
         viewport: Handle,
         wires: Arc<Vec<WireModel>>,

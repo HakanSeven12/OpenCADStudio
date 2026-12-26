@@ -638,6 +638,7 @@ impl OpenCADStudio {
             super::update::unwrap_doc_window(&msg),
             Message::Viewport(ViewportMsg::LeftPress)
                 | Message::Viewport(ViewportMsg::LeftPressAt(_))
+                | Message::Viewport(ViewportMsg::LayoutPressAt { .. })
                 | Message::Viewport(ViewportMsg::RightPress)
                 | Message::Viewport(ViewportMsg::MiddlePress)
                 | Message::Pane(PaneMsg::Clicked(_))

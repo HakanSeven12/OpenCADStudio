@@ -397,7 +397,7 @@ impl Scene {
     /// pane values are compacted to `0..N` and `model_tiles` rebuilt to match.
     pub fn set_model_panes(&mut self, config: iced::widget::pane_grid::Configuration<usize>) {
         let cam = self.view_state.camera.borrow().clone();
-        let (mode, grid_on, snap_on, spacing, plan_lock) = {
+        let (mode, grid_on, snap_on, spacing, plan_lock, hidden_clouds) = {
             let tiles = self.view_state.model_tiles.borrow();
             let active = self
                 .view_state.active_model_tile
@@ -412,6 +412,7 @@ impl Scene {
                         t.snap_on,
                         t.spacing,
                         t.plan_lock.clone(),
+                        Arc::clone(&t.hidden_clouds),
                     )
                 })
                 .unwrap_or((
@@ -420,6 +421,7 @@ impl Scene {
                     false,
                     ViewSpacing::default(),
                     PlanLock::default(),
+                    Default::default(),
                 ))
         };
         self.view_state.model_panes = iced::widget::pane_grid::State::with_configuration(config);
@@ -443,6 +445,7 @@ impl Scene {
                 snap_on,
                 spacing,
                 plan_lock: plan_lock.clone(),
+                hidden_clouds: Arc::clone(&hidden_clouds),
             });
         }
         *self.view_state.model_tiles.borrow_mut() = tiles;
@@ -559,6 +562,7 @@ impl Scene {
             snap_on: false,
             spacing: ViewSpacing::default(),
             plan_lock: PlanLock::default(),
+            hidden_clouds: Default::default(),
         });
         let mut new_tiles = Vec::with_capacity(order.len());
         let mut new_active = 0usize;

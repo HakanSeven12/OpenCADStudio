@@ -7369,6 +7369,8 @@ impl Scene {
         vp_mark("wires");
         let source_gen = self.tessellation.last_model_wire_gen.get();
         let styled_fill_source = Arc::clone(&base_arc);
+        // The point clouds this view alone does not show.
+        let concealed = inst.tile_idx.map(|tile| self.hidden_clouds_of(tile)).unwrap_or_default();
         // A content viewport of a sheet that displays its plot styles draws
         // the shared base, recoloured once for every view, and an overlay of
         // its own (`view_arena_base`): only the overlay needs recolouring.
@@ -7418,7 +7420,14 @@ impl Scene {
                 .wrapping_add(u64::from(inst.sheet_over)),
             None => styled_gen,
         };
-        let wire_patch = if sheet_split.is_some() {
+        // The frames of the point clouds this view does not show leave a copy
+        // of the set, under an id of its own.
+        let concealing = inst.tile_idx.and_then(|tile| self.wires_without_hidden_clouds(tile, &base_arc));
+        let (base_arc, wire_content_id, concealing) = match concealing {
+            Some((wires, sig)) => (wires, (wire_content_id ^ sig.rotate_left(13)).wrapping_mul(0x9E37_79B9_7F4A_7C15), true),
+            None => (base_arc, wire_content_id, false),
+        };
+        let wire_patch = if sheet_split.is_some() || concealing {
             None
         } else {
             self.model_wire_patch_for(wire_content_id)
@@ -7588,7 +7597,7 @@ impl Scene {
         // and a message there instead (drawn with the live overlays).
         let wireframe_2d = inst.render_mode == document::entities::ViewportRenderMode::Wireframe2D;
         let cloud_2d_wires = if wireframe_2d && show_live_overlay && !inst.paper_sheet {
-            self.point_cloud_2d_wires()
+            self.point_cloud_2d_wires(&concealed)
         } else {
             Vec::new()
         };
@@ -7939,6 +7948,7 @@ impl Scene {
                 &vp_frozen,
                 inst.paper_sheet || wireframe_2d,
                 view,
+                &concealed,
                 focus,
             )
         };
@@ -8107,6 +8117,15 @@ impl Scene {
         // size even while idle.
         let (interaction_selected, interaction_hover, interaction_sig) =
             self.cached_viewport_interaction_sets(show_interaction);
+        // A cloud selected in another view is not lit in one that hides it.
+        let lit = |set: Arc<rustc_hash::FxHashSet<Handle>>| {
+            if concealed.iter().any(|handle| set.contains(handle)) {
+                Arc::new(set.iter().copied().filter(|handle| !concealed.contains(handle)).collect())
+            } else {
+                set
+            }
+        };
+        let (interaction_selected, interaction_hover) = (lit(interaction_selected), lit(interaction_hover));
         Some(ViewportData {
             instance_id,
             reuse_visibility_buffers: self.session.current_layout == "Model"

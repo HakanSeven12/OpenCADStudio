@@ -272,9 +272,10 @@ impl OpenCADStudio {
         // 0.0216 at 2.2), whatever the window's pixels.
         let height = self.tabs[i].scene.view_state.camera.borrow().ortho_size() as f64 * 2.0;
         let m = height * 0.0108 / 1.1;
+        let hidden = self.tabs[i].scene.hidden_clouds();
         let clouds: Vec<(Handle, [f64; 4])> = cloud_points(&self.tabs[i].scene.session.document)
             .into_iter()
-            .filter(|c| !c.2.is_empty())
+            .filter(|c| !c.2.is_empty() && !hidden.contains(&c.0))
             .map(|(h, _, p, _, _)| (h, p.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, q| [b[0].min(q[0] - m), b[1].min(q[1] - m), b[2].max(q[0] + m), b[3].max(q[1] + m)])))
             .collect();
         let c = match adding {
@@ -323,7 +324,10 @@ impl OpenCADStudio {
         }
         let rest: Vec<&str> = parts.collect();
         let doc = &self.tabs[i].scene.session.document;
-        let clouds = cloud_points(doc);
+        // An area takes the clouds the user sees in it; a cloud picked by
+        // itself or from the list is meant, wherever it shows.
+        let hidden = if kind == "cloud" { Default::default() } else { self.tabs[i].scene.hidden_clouds() };
+        let clouds = cloud_points(doc).into_iter().filter(|cloud| !hidden.contains(&cloud.0));
         // Every point keeps its octree node (numbered across the clouds)
         // and its rank in it.
         let (mut nodes, mut ranked) = (Vec::new(), Vec::new());

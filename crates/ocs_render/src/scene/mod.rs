@@ -43,6 +43,7 @@ pub mod compare;
 pub mod convert;
 pub mod creation_style;
 pub mod frame;
+pub mod hidden_clouds;
 pub use crate::entities::hyperlink;
 pub mod linetype_service;
 pub mod model;
@@ -3591,6 +3592,9 @@ pub struct ModelTile {
     pub spacing: ViewSpacing,
     /// The 2D lock of this viewport alone. The file does not store it.
     pub plan_lock: PlanLock,
+    /// The point clouds this viewport does not show. The file does not store
+    /// them.
+    pub hidden_clouds: hidden_clouds::HiddenClouds,
 }
 
 /// The 2D lock (PLANLOCK) of one Model pane. The app applies it.
@@ -4977,6 +4981,7 @@ impl ViewState {
                 snap_on: false,
                 spacing: ViewSpacing::default(),
                 plan_lock: PlanLock::default(),
+                hidden_clouds: Default::default(),
             }]),
             active_model_tile: std::cell::Cell::new(0),
             // One pane mapped to tile 0 — matches the single default tile above.
@@ -5205,11 +5210,14 @@ pub struct RenderCaches {
     frozen_hatch_cache: RefCell<HashMap<(Handle, String, u64), (u64, u64, Arc<Vec<HatchModel>>)>>,
     frozen_wipeout_cache: RefCell<HashMap<(Handle, String, u64), (u64, Arc<Vec<HatchModel>>)>>,
     frozen_image_cache: RefCell<HashMap<(Handle, u64), (u64, Arc<Vec<ImageModel>>)>>,
+    /// The wires of the views that hide point clouds, by view.
+    hidden_cloud_wires: RefCell<HashMap<usize, hidden_clouds::HiddenCloudWires>>,
     /// Point clouds shown by the model content, keyed by target block,
-    /// frozen-layer signature and view, per geometry epoch and view focus.
+    /// frozen-layer signature, view and the clouds the view hides, per
+    /// geometry epoch and view focus.
     point_cloud_cache: RefCell<
         HashMap<
-            (Handle, u64, u64),
+            (Handle, u64, u64, hidden_clouds::HiddenClouds),
             (
                 u64,
                 Option<crate::scene::model::point_cloud::ViewFocus>,
@@ -5476,6 +5484,7 @@ impl RenderCaches {
             frozen_hatch_cache: RefCell::new(HashMap::default()),
             frozen_wipeout_cache: RefCell::new(HashMap::default()),
             frozen_image_cache: RefCell::new(HashMap::default()),
+            hidden_cloud_wires: RefCell::new(HashMap::default()),
             point_cloud_cache: RefCell::new(HashMap::default()),
             frozen_mesh_cache: RefCell::new(HashMap::default()),
             viewport_style_override_cache: RefCell::new(None),
@@ -11410,13 +11419,15 @@ impl Scene {
     /// buffers) by key.
     /// `view` tells the views apart (each has its own focus) and `focus` is
     /// what it shows: while the view moves the last set stays, and once it
-    /// settles the points in view get most of the budget (#4705).
+    /// settles the points in view get most of the budget (#4705). `concealed`
+    /// are the clouds this view alone does not show.
     pub fn point_clouds_for_viewport(
         &self,
         viewport: Handle,
         frozen: &HashSet<Handle>,
         paper_sheet: bool,
         view: u64,
+        concealed: &hidden_clouds::HiddenClouds,
         focus: Option<crate::scene::model::point_cloud::ViewFocus>,
     ) -> Arc<crate::scene::model::point_cloud::PointCloudSet> {
         use crate::scene::model::point_cloud;
@@ -11435,6 +11446,7 @@ impl Scene {
             target_block,
             Self::frozen_layers_sig(frozen) ^ Self::layer_walk_sig(layer_walk),
             view,
+            Arc::clone(concealed),
         );
         let previous = self.caches.point_cloud_cache.borrow().get(&key).cloned();
         if let Some((epoch, shown, arc)) = &previous {
@@ -11448,6 +11460,9 @@ impl Scene {
             let mut clouds = Vec::new();
             let mut entities = Vec::new();
             self.each_point_cloud(target_block, frozen, layer_walk, |handle, data, object_color, transform| {
+                if concealed.contains(&handle) {
+                    return;
+                }
                 let placed = point_cloud::placed(
                     &self.session.document,
                     data,
@@ -11486,18 +11501,21 @@ impl Scene {
             }
             _ => arc,
         };
-        self.caches.point_cloud_cache
-            .borrow_mut()
-            .insert(key, (self.epochs.geometry_epoch, focus, Arc::clone(&arc)));
+        let mut cache = self.caches.point_cloud_cache.borrow_mut();
+        // A view keeps the points of the clouds it shows now, not those of
+        // every choice made in it.
+        cache.retain(|kept, _| (kept.0, kept.2) != (key.0, key.2) || kept.3 == key.3);
+        cache.insert(key, (self.epochs.geometry_epoch, focus, Arc::clone(&arc)));
         arc
     }
 
     /// Wireframe 2D draws no cloud points: each shown cloud whose file is
     /// found draws its extents box and a message instead, unless
-    /// POINTCLOUD2DVSDISPLAY is 1.
+    /// POINTCLOUD2DVSDISPLAY is 1. The `concealed` clouds are not shown in
+    /// this view.
     // ponytail: model-space clouds only, rebuilt per frame; cache by epoch if
     // drawings with many clouds make it show.
-    pub fn point_cloud_2d_wires(&self) -> Vec<WireModel> {
+    pub fn point_cloud_2d_wires(&self, concealed: &hidden_clouds::HiddenClouds) -> Vec<WireModel> {
         use crate::scene::model::point_cloud::{resolve_source, setting, setting_value};
         if !self.has_point_cloud_definition()
             || setting("POINTCLOUD2DVSDISPLAY")
@@ -11515,6 +11533,7 @@ impl Scene {
             };
             let common = entity.common();
             if self.display_entity_invisible(common)
+                || concealed.contains(&common.handle)
                 || self.entity_temporarily_hidden(common.handle)
                 || self
                     .session.document
@@ -12604,7 +12623,8 @@ impl Scene {
         } else {
             self.indexed_interaction_candidates_xy(wires, aabb, false, false, false, None)
         };
-        candidates.with_points(points.wires_in(&aabb, points.stored_reach()))
+        self.without_hidden_clouds(candidates)
+            .with_points(points.wires_in(&aabb, points.stored_reach()))
     }
 
     /// Small simple sets are cheaper to scan. Either many wires or substantial
@@ -14087,6 +14107,7 @@ impl Scene {
             allow_pending_empty,
             snap,
         );
+        let candidates = self.without_hidden_clouds(candidates);
         if points.is_empty() {
             return candidates;
         }
@@ -14249,7 +14270,8 @@ impl Scene {
                 if scale > 1e-6 {
                     let pad = pad_px as f64 / scale as f64;
                     let padded = [aabb[0] - pad, aabb[1] - pad, aabb[2] + pad, aabb[3] + pad];
-                    return self.materialize_stubs_cached(index.query_xy_box_wires(wires, padded));
+                    let candidates = self.materialize_stubs_cached(index.query_xy_box_wires(wires, padded));
+                    return self.without_hidden_clouds(candidates);
                 }
             }
         }
@@ -14321,7 +14343,7 @@ impl Scene {
                 }
             }
         }
-        (self.materialize_stubs_cached(candidates), caught)
+        (self.without_hidden_clouds(self.materialize_stubs_cached(candidates)), caught)
     }
 
     /// An already prepared resident index is required by incremental box
@@ -14366,12 +14388,12 @@ impl Scene {
         if !self.interaction_source_is_resident(&wires, bounds.height)
             || !self.interaction_index_worthwhile(&wires)
         {
-            return self.materialize_stubs_cached(
+            return self.without_hidden_clouds(self.materialize_stubs_cached(
                 crate::scene::pick::interaction_index::InteractionCandidates::all(wires),
-            );
+            ));
         }
         let pad_px = self.indexed_interaction_pick_radius(&wires, 0.0, bounds.height, true);
-        if flat_ortho {
+        let candidates = if flat_ortho {
             let world_x_px = ((view_rot.x_axis.x * bounds.width * 0.5).powi(2)
                 + (view_rot.x_axis.y * bounds.height * 0.5).powi(2))
             .sqrt();
@@ -14407,7 +14429,8 @@ impl Scene {
                 false,
                 None,
             )
-        }
+        };
+        self.without_hidden_clouds(candidates)
     }
 
     pub fn interaction_candidate_handles(
@@ -14468,7 +14491,7 @@ impl Scene {
     pub fn interaction_handles_in_world_aabb(&self, aabb: [f64; 4]) -> HashSet<Handle> {
         let WireSet { wires, points } = self.whole_hit_test_wires();
         let candidates =
-            self.indexed_interaction_candidates_xy(wires, aabb, false, false, false, None);
+            self.without_hidden_clouds(self.indexed_interaction_candidates_xy(wires, aabb, false, false, false, None));
         let points = points.wires_in(&aabb, points.stored_reach());
         let mut handles: HashSet<Handle> = candidates
             .iter()
@@ -15011,7 +15034,9 @@ impl Scene {
         let eye = camera.eye();
         let gaze = (camera.rotation * glam::Vec3::NEG_Z).as_dvec3();
         let drawn = self.hit_test_wires();
-        let on_wires = drawn.wires.iter().filter_map(|wire| {
+        let concealed = self.hidden_clouds();
+        let shown = |wire: &&WireModel| !hidden_clouds::hides(&concealed, wire);
+        let on_wires = drawn.wires.iter().filter(shown).filter_map(|wire| {
             let index = wire.points.iter().position(|p| p[0].is_finite())?;
             let [x, y, z] = wire.points[index].map(f64::from);
             let [lx, ly, lz] = wire.points_low.get(index).unwrap_or([0.0; 3]).map(f64::from);

@@ -205,6 +205,7 @@ mod pdf_shx_text;
 mod pdf_underlay;
 pub(crate) mod plotvars;
 mod cloud_georeference;
+mod cloud_hide;
 mod point_cloud;
 mod refedit;
 pub(crate) mod sheet_set;
@@ -1943,6 +1944,7 @@ inventory::submit!(crate::command::CommandRegistration {
         "FLATTEN",
         "HELP",
         "HIDEOBJECTS",
+        "POINTCLOUDHIDE",
         "IM",
         "IMAGE",
         "IMAGEATTACH",

@@ -1548,6 +1548,7 @@ impl InteractionIndex {
             query_aabb,
             screen_rect: screen.map(|value| value.0),
             screen_view: screen.map(|(_, view, eye, bounds)| (view, eye, bounds)),
+            whole: false,
         }
     }
 
@@ -1783,6 +1784,7 @@ impl InteractionIndex {
             query_aabb: Some(aabb),
             screen_rect: None,
             screen_view: None,
+            whole: false,
         }
     }
 
@@ -1846,6 +1848,7 @@ impl InteractionIndex {
             query_aabb: Some(aabb),
             screen_rect: None,
             screen_view: None,
+            whole: false,
         }
     }
 
@@ -1900,6 +1903,7 @@ impl InteractionIndex {
             query_aabb: None,
             screen_rect: Some(screen_rect),
             screen_view: Some((view_rot, eye, bounds)),
+            whole: false,
         }
     }
 
@@ -1960,6 +1964,7 @@ impl InteractionIndex {
             query_aabb: Some(aabb),
             screen_rect: None,
             screen_view: None,
+            whole: false,
         }
     }
 
@@ -2004,6 +2009,7 @@ impl InteractionIndex {
                 query_aabb: Some(aabb),
                 screen_rect: None,
                 screen_view: None,
+                whole: false,
             };
         }
         let (segments, ((fill_triangles, pick_triangles), glyphs)) = crate::par::join(
@@ -2039,6 +2045,7 @@ impl InteractionIndex {
             query_aabb: Some(aabb),
             screen_rect: None,
             screen_view: None,
+            whole: false,
         }
     }
 
@@ -2085,6 +2092,7 @@ impl InteractionIndex {
                 query_aabb: Some(aabb),
                 screen_rect: None,
                 screen_view: None,
+                whole: false,
             };
         }
         InteractionCandidates {
@@ -2100,6 +2108,7 @@ impl InteractionIndex {
             query_aabb: Some(aabb),
             screen_rect: None,
             screen_view: None,
+            whole: false,
         }
     }
 
@@ -2187,6 +2196,7 @@ impl InteractionIndex {
             query_aabb: None,
             screen_rect: Some(screen_rect),
             screen_view: Some((view_rot, eye, bounds)),
+            whole: false,
         }
     }
 }
@@ -2302,6 +2312,9 @@ impl CandidateWires {
 pub struct InteractionCandidates {
     wires: CandidateWires,
     wire_indices: Option<Vec<u32>>,
+    /// `wire_indices` is the whole set less what [`Self::exclude_wires`] left
+    /// out, not the answer of an index.
+    whole: bool,
     segments: Option<Vec<SegmentRef>>,
     snap_points: Option<Vec<SnapPointRef>>,
     key_vertices: Option<Vec<KeyVertexRef>>,
@@ -2375,6 +2388,7 @@ impl InteractionCandidates {
             query_aabb: None,
             screen_rect: None,
             screen_view: None,
+            whole: false,
         }
     }
 
@@ -2399,6 +2413,7 @@ impl InteractionCandidates {
             query_aabb,
             screen_rect: None,
             screen_view: None,
+            whole: false,
         }
     }
 
@@ -2504,11 +2519,12 @@ impl InteractionCandidates {
             query_aabb: None,
             screen_rect: None,
             screen_view: None,
+            whole: false,
         }
     }
 
     pub fn is_indexed(&self) -> bool {
-        self.wire_indices.is_some()
+        self.wire_indices.is_some() && !self.whole
     }
 
     /// Whether these stand in for an index that is still being built. Every
@@ -2622,6 +2638,7 @@ impl InteractionCandidates {
             query_aabb: self.query_aabb,
             screen_rect: self.screen_rect,
             screen_view: self.screen_view,
+            whole: self.whole,
             ..Self::all(wires)
         }
     }
@@ -2771,6 +2788,7 @@ impl InteractionCandidates {
                 query_aabb: self.query_aabb,
                 screen_rect: self.screen_rect,
                 screen_view: self.screen_view,
+                whole: self.whole,
                 ..Self::all(Arc::new(Vec::new()))
             };
         }
@@ -2812,6 +2830,7 @@ impl InteractionCandidates {
             query_aabb: self.query_aabb,
             screen_rect: self.screen_rect,
             screen_view: self.screen_view,
+            whole: self.whole,
             ..Self::all(Arc::new(wires))
         }
     }
@@ -2873,6 +2892,7 @@ impl InteractionCandidates {
         match self.wire_indices.as_mut() {
             Some(indices) => indices.retain(|&wire| !dropped(wire)),
             None => {
+                self.whole = true;
                 self.wire_indices = Some(
                     (0..backing.slot_count() as u32)
                         .filter(|&wire| !dropped(wire))
@@ -3960,6 +3980,7 @@ mod area_query_tests {
             query_aabb: Some([-2.0, -2.0, 2.0, 2.0]),
             screen_rect: None,
             screen_view: None,
+            whole: false,
         };
         let seg = |wire: u32| SegmentRef { wire, start: 0 };
 

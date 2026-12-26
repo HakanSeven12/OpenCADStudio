@@ -134,6 +134,7 @@ impl OpenCADStudio {
             Message::Pane(PaneMsg::PressAt(idx, local)) => {
                 self.layout_ui.pane_move_from = None;
                 self.focus_model_pane(idx);
+                self.follow_clicked_view(idx);
                 let position = self.pane_canvas_point(idx, local);
                 self.update(Message::Viewport(ViewportMsg::LeftPressAt(position)))
             }
@@ -147,6 +148,7 @@ impl OpenCADStudio {
                 // A fresh press ends any stale (un-dropped) pane move.
                 self.layout_ui.pane_move_from = None;
                 self.focus_model_pane(idx);
+                self.follow_clicked_view(idx);
                 Task::batch(vec![sweep, self.on_viewport_left_press()])
             }
             Message::Pane(PaneMsg::Release(idx)) => {

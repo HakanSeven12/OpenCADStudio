@@ -334,6 +334,7 @@ fn a_click_on_a_cloud_gives_the_tree_the_keys() {
         &app.palettes.pc_manager,
         &app.tabs[app.active_tab].scene.session.document,
         &[],
+        app.pc_manager_views(app.active_tab),
         300.0,
         Chrome::default(),
     );

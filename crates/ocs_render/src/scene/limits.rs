@@ -126,7 +126,7 @@ impl Scene {
         } else {
             self.current_layout_block_handle()
         };
-        if let Some((lo, hi)) = self.visible_block_bounds(block) {
+        if let Some((lo, hi)) = self.block_bounds_in_view(block, &self.hidden_clouds()) {
             min = min.min(lo);
             max = max.max(hi);
         }

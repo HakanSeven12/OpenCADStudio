@@ -570,7 +570,7 @@ Generated from the command registry of OpenCADStudio `main` (commit f664c42, 202
 | `PSETUPIN` | — | Imports a page setup from another drawing. † |
 | `QUICKPRINT` | `QP` | Sends active display window directly to default printer driver. |
 
-### Point clouds (14)
+### Point clouds (15)
 
 | Command | Aliases | Description |
 |---|---|---|
@@ -584,6 +584,7 @@ Generated from the command registry of OpenCADStudio `main` (commit f664c42, 202
 | `POINTCLOUDATTACH` | — | Attaches a point cloud. † |
 | `POINTCLOUDCOLORMAP` | — | Point cloud: colour mapping. † |
 | `POINTCLOUDCROP` | — | Point cloud: crops. † |
+| `POINTCLOUDHIDE` | — | Hides point clouds in the current view only, or shows them again. |
 | `POINTCLOUDMANAGER` | — | The Point Cloud Manager docks on the right like External References and opens expanded. |
 | `POINTCLOUDMANAGERCLOSE` | — | Closes the point cloud manager. † |
 | `POINTCLOUDSTYLIZE` | — | Point cloud: sets the display style. † |

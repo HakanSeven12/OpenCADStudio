@@ -2001,7 +2001,7 @@ impl OpenCADStudio {
                 self.snapper.last_snap_world,
             ) {
                 let wires =
-                    self.tabs[i].scene.hit_test_wires().near(dwelt, 1.0, view_rot, eye, bounds);
+                    self.tabs[i].scene.pick_wires_near(dwelt, 1.0, view_rot, eye, bounds);
                 self.snapper.note_unsampled_move(
                     p,
                     &wires,

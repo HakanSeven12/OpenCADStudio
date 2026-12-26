@@ -3,6 +3,9 @@
 
 pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static str)> {
     match source {
+        "Clip to\nPhoto" => Some(("clip-photo", "button")),
+        "No white or black background was found around the photo." => Some(("clip-photo", "no-background")),
+        "The image file could not be read." => Some(("clip-photo", "unreadable")),
         "Requires an integer between 2 and 32766." => Some(("mesh-cmd", "requires-an-integer-between-2-and-32766")),
         "No objects could be converted to a mesh." => Some(("mesh-cmd", "no-objects-could-be-converted-to-a-mesh")),
         "The meshes are already at the highest smoothness level." => Some(("mesh-cmd", "the-meshes-are-already-at-the-highest-smoothness")),

@@ -15565,3 +15565,10 @@ geomap =
     .no-source = GEOMAP: 尚無已載入的外掛程式為此圖面的位置提供該地圖。一旦提供即會顯示。
     .no-viewport = GEOMAP: 請先進入一個視埠；地圖依視埠設定。
     .choices = GEOMAP: 應為 Aerial、Road、Hybrid 或 Off。
+
+clip-photo =
+    .button =
+        依照片
+        截取
+    .no-background = 在照片周圍找不到白色或黑色背景。
+    .unreadable = 無法讀取影像檔案。

@@ -15577,3 +15577,10 @@ geomap =
     .no-source = GEOMAP: mikään ladattu liitännäinen ei vielä tarjoa tätä karttaa piirustuksen paikalle. Kartta näkyy heti, kun jokin tarjoaa sen.
     .no-viewport = GEOMAP: siirry ensin näkymäikkunaan; kartta asetetaan näkymäikkunakohtaisesti.
     .choices = GEOMAP: odotettiin Aerial, Road, Hybrid tai Off.
+
+clip-photo =
+    .button =
+        Rajaa
+        valokuvaan
+    .no-background = Valokuvan ympäriltä ei löytynyt valkoista tai mustaa taustaa.
+    .unreadable = Kuvatiedostoa ei voitu lukea.

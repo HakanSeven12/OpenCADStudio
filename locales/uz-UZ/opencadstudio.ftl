@@ -15579,3 +15579,10 @@ geomap =
     .no-source = GEOMAP: yuklangan plaginlarning heç biri hali bu çizma joyi uçun bu xaritani taklif qilmaydi. Taklif qilinişi bilan u körinadi.
     .no-viewport = GEOMAP: avval köriniş oynasiga kiring; xarita har bir köriniş oynasi uçun alohida belgilanadi.
     .choices = GEOMAP: Aerial, Road, Hybrid yoki Off kutilgan.
+
+clip-photo =
+    .button =
+        Fotosurat
+        bo‘yicha kesish
+    .no-background = Fotosurat atrofida oq yoki qora fon topilmadi.
+    .unreadable = Rasm faylini o‘qib bo‘lmadi.

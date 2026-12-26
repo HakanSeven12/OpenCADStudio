@@ -15580,3 +15580,10 @@ geomap =
     .no-source = GEOMAP : aucun plugin chargé ne propose encore cette carte pour l'emplacement de ce dessin. Elle apparaîtra dès que l'un d'eux la proposera.
     .no-viewport = GEOMAP : activez d'abord une fenêtre ; la carte se règle par fenêtre.
     .choices = GEOMAP : Aerial, Road, Hybrid ou Off attendu.
+
+clip-photo =
+    .button =
+        Délimiter
+        à la photo
+    .no-background = Aucun fond blanc ou noir n'a été trouvé autour de la photo.
+    .unreadable = Le fichier image n'a pas pu être lu.

@@ -15587,3 +15587,10 @@ geomap =
     .no-source = GEOMAP: لا تقدم أي إضافة محمّلة هذه الخريطة لموقع هذا الرسم بعد. ستظهر بمجرد توفرها.
     .no-viewport = GEOMAP: ادخل إلى منفذ عرض أولاً؛ تُضبط الخريطة لكل منفذ عرض.
     .choices = GEOMAP: المتوقع Aerial أو Road أو Hybrid أو Off.
+
+clip-photo =
+    .button =
+        قص حسب
+        الصورة
+    .no-background = لم يتم العثور على خلفية بيضاء أو سوداء حول الصورة.
+    .unreadable = تعذرت قراءة ملف الصورة.

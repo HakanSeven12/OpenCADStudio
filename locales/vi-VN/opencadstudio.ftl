@@ -15577,3 +15577,10 @@ geomap =
     .no-source = GEOMAP: chưa có plugin nào đã tải cung cấp bản đồ này cho vị trí của bản vẽ. Bản đồ sẽ hiện ngay khi có.
     .no-viewport = GEOMAP: hãy vào một khung nhìn trước; bản đồ được đặt riêng cho từng khung nhìn.
     .choices = GEOMAP: cần Aerial, Road, Hybrid hoặc Off.
+
+clip-photo =
+    .button =
+        Cắt theo
+        ảnh chụp
+    .no-background = Không tìm thấy nền trắng hoặc đen quanh ảnh chụp.
+    .unreadable = Không thể đọc tệp hình ảnh.

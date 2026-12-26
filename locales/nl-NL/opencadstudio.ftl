@@ -15578,3 +15578,10 @@ geomap =
     .no-source = GEOMAP: nog geen geladen plug-in biedt deze kaart aan voor de plaats van deze tekening. De kaart verschijnt zodra dat wel zo is.
     .no-viewport = GEOMAP: ga eerst een viewport in; de kaart wordt per viewport ingesteld.
     .choices = GEOMAP: kies Aerial, Road, Hybrid of Off.
+
+clip-photo =
+    .button =
+        Bijsnijden
+        op foto
+    .no-background = Er is geen witte of zwarte achtergrond rond de foto gevonden.
+    .unreadable = Het afbeeldingsbestand kan niet worden gelezen.

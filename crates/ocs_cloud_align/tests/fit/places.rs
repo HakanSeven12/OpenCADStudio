@@ -87,7 +87,7 @@ fn a_room_turned_half_round_is_turned_back() {
         let FineFitOutcome::Found(r) = out else { panic!("start {seed}: {out:?}") };
         let (shift, turn) = p.off(r.pose);
         assert!(shift < 0.002 && turn < 2e-4, "start {seed}: {shift} m and {turn} rad off, and claimed");
-        assert!(r.notes.iter().any(|n| n.contains("not the one")), "it is not said: {:?}", r.notes);
+        assert!(r.notes.iter().any(|n| n.to_string().contains("not the one")), "it is not said: {:?}", r.notes);
     }
 }
 
@@ -104,7 +104,7 @@ fn under_a_bridge_with_marks_the_right_place_is_found() {
         let (shift, turn) = p.off(r.pose);
         println!("{name}: {:.2} mm off", shift * 1e3);
         assert!(shift < 0.002 && turn < 2e-4, "{name}: {shift} m and {turn} rad off, and claimed");
-        let said = r.notes.iter().any(|n| n.contains("not the one"));
+        let said = r.notes.iter().any(|n| n.to_string().contains("not the one"));
         assert_eq!(said, name != "right", "{name}: {:?}", r.notes);
     }
 }

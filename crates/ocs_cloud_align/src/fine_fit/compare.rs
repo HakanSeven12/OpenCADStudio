@@ -162,21 +162,17 @@ pub(super) fn compare_places(
         };
         answer.others = others_of(best);
         if let Some(other) = answer.others.first() {
-            let words = if best == 0 {
-                format!(
-                    "{} other places were fitted too, and all of them are clearly worse",
-                    answer.others.len()
-                )
+            let note = if best == 0 {
+                Note::OthersWorse(answer.others.len())
             } else {
-                format!(
-                    "this is not the one the start led to: that place is {:.3} m away and turned {:.2} degrees, and {:.2}% of what one scanner measured stands there in air the other looked through and not here, without the biggest things, which can have moved; the other way round it is {:.2}%",
-                    other.apart,
-                    other.turned.to_degrees(),
-                    other.speaks_against * 100.0,
-                    other.speaks_for * 100.0
-                )
+                Note::NotTheStart {
+                    apart: other.apart,
+                    turned: other.turned,
+                    against: other.speaks_against,
+                    for_it: other.speaks_for,
+                }
             };
-            answer.notes.push(words);
+            answer.notes.push(note);
         }
         return FineFitOutcome::Found(answer);
     }
@@ -255,6 +251,7 @@ pub(super) fn compare_places(
             places[0].from_start,
             places[1].from_start
         ),
+        scanners_known: air.is_some(),
         first: a,
         second: b,
         apart,

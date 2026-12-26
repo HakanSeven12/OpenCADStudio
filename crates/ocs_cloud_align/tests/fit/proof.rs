@@ -336,7 +336,7 @@ fn the_weak_directions_are_found_on_the_road_the_wall_and_the_tunnel() {
             result.weak_directions
         );
         for w in &slides {
-            println!("{name}: {} (accuracy {:.3} m)", w.words, w.accuracy);
+            println!("{name}: {} (accuracy {:.3} m)", w, w.accuracy);
         }
     }
 }
@@ -412,7 +412,7 @@ fn the_scale_of_one_scan_is_found_and_named() {
     let mut named = false;
     for note in &result.notes {
         println!("note: {note}");
-        if note.contains("0.999") {
+        if note.to_string().contains("0.999") {
             named = true;
         }
     }
@@ -553,7 +553,7 @@ fn clear_answer(outcome: FineFitOutcome, what: &str) {
         ),
         FineFitOutcome::NotFound(n) => {
             println!("{what}: not found: {}", n.reason);
-            assert!(!n.reason.is_empty(), "{what} should say why");
+            assert!(!n.reason.to_string().is_empty(), "{what} should say why");
         }
         FineFitOutcome::NotSettled(n) => println!("{what}: not settled: {}", n.reason),
         FineFitOutcome::Ambiguous(n) => println!("{what}: ambiguous: {}", n.reason),

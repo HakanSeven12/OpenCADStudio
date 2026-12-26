@@ -42,7 +42,7 @@ fn the_search_does_not_go_below_the_distance_between_the_points() {
     let FineFitOutcome::Found(r) = out else { panic!("{out:?}") };
     let end = r.steps.last().expect("a step").search_distance;
     assert!(end > 0.02, "ended at {end}");
-    assert!(r.notes.iter().any(|n| n.contains("the search stopped at")), "nothing is said: {:?}", r.notes);
+    assert!(r.notes.iter().any(|n| n.to_string().contains("the search stopped at")), "nothing is said: {:?}", r.notes);
 }
 
 /// 2.0 m less four steps of 0.4 m is 0.40000000000000013 m for the computer.

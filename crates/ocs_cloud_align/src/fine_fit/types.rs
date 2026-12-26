@@ -6,6 +6,8 @@ use crate::points_fit::ScaleMode;
 use crate::positions::OtherPositionsOptions;
 use crate::see_through::{SeeThrough, SeeThroughOptions};
 
+use super::reasons::{Note, Reason};
+
 /// How the distances are measured.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Method {
@@ -201,8 +203,17 @@ pub struct WeakDirection {
     /// How far the fit could move this way, in metres for a slide and in
     /// radians for a turn.
     pub accuracy: f64,
-    /// The same thing in plain words.
-    pub words: String,
+    /// For a slide, when the overlap is clearly longer one way than the
+    /// other: whether it goes along that way or across it.
+    pub along_overlap: Option<bool>,
+}
+
+/// The lines of the world a loose direction can lie along.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WorldAxis {
+    East,
+    North,
+    Up,
 }
 
 /// The result of a fine fit.
@@ -243,15 +254,14 @@ pub struct FineFitResult {
     pub others: Vec<OtherPosition>,
     /// How each placed scan fitted.
     pub per_target: Vec<TargetFit>,
-    /// Things the surveyor should know, in plain words.
-    pub notes: Vec<String>,
+    /// Things the surveyor should know.
+    pub notes: Vec<Note>,
 }
 
 /// Why the fit did not find the answer.
 #[derive(Clone, Debug)]
 pub struct NotFound {
-    /// The reason, in plain words.
-    pub reason: String,
+    pub reason: Reason,
     /// Where in the fit it gave up.
     pub stage: String,
     /// The share of the scan that found its partner.
@@ -314,6 +324,9 @@ pub struct EqualPlace {
 /// Two places fit, and nothing the scans show tells which one is right.
 #[derive(Clone, Debug)]
 pub struct Ambiguous {
+    /// False when nobody knows where a scanner stood: then the air it looked
+    /// through cannot tell the places apart.
+    pub scanners_known: bool,
     /// The two places, with all their numbers. The first one is the place the
     /// start led to when that is one of those that cannot be told apart.
     pub first: Box<FineFitResult>,
@@ -356,7 +369,7 @@ impl FineFitOutcome {
     }
 
     /// A note to add to the result.
-    pub(super) fn with_note(mut self, note: String) -> FineFitOutcome {
+    pub(super) fn with_note(mut self, note: Note) -> FineFitOutcome {
         match &mut self {
             FineFitOutcome::Found(r) => r.notes.push(note),
             FineFitOutcome::NotSettled(n) => n.result.notes.push(note),
@@ -365,6 +378,7 @@ impl FineFitOutcome {
         self
     }
 }
+
 /// One row of the least squares: the miss and how it moves with the pose.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Match {

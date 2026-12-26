@@ -3,6 +3,7 @@
 use rayon::prelude::*;
 
 use super::run::*;
+use super::reasons::Reason;
 use super::types::*;
 use crate::cloud::{Cloud, CloudIndex, Pose};
 use crate::hold::{Hold, HoldRow};
@@ -140,7 +141,7 @@ pub(super) fn refine_stage(
             layout,
             limits,
         );
-        let give_up = |reason: String| {
+        let give_up = |reason: Reason| {
             RoundResult::NotFound(NotFound {
                 reason,
                 stage: format!("search distance {distance} m"),
@@ -149,9 +150,7 @@ pub(super) fn refine_stage(
             })
         };
         if matches.is_empty() {
-            return give_up(format!(
-                "none of the points of the scan found a partner within {distance} m"
-            ));
+            return give_up(Reason::NoPartner { within: distance });
         }
         let spread = *round_spread.get_or_insert_with(|| spread_of(&matches, options));
         let weights = weights_with(&matches, options, kind, spread);
@@ -182,7 +181,7 @@ pub(super) fn refine_stage(
         // be sliding on the scatter of the normals.
         let hold = hold_of(&matches, &weights, layout, scale, &known.0, options);
         if !hold.any() {
-            return give_up("the overlap does not hold the scan in any direction".to_string());
+            return give_up(Reason::HeldNowhere);
         }
         let (small, right) = hold.reduce(&hessian, &gradient);
         let (step, full) = match (
@@ -190,7 +189,7 @@ pub(super) fn refine_stage(
             solve_step(&small, &right, DAMPING_MIN),
         ) {
             (Some(step), Some(full)) => (hold.expand(&step), hold.expand(&full)),
-            _ => return give_up("the fit could not work out how to move".to_string()),
+            _ => return give_up(Reason::NoStep),
         };
         let turn_of = |d: &[f64]| {
             if layout.free_level {
@@ -202,11 +201,7 @@ pub(super) fn refine_stage(
         let shift_step = Vec3::new(step[0], step[1], step[2]);
         let turn_step = turn_of(&step);
         if shift_step.norm() > options.max_move || turn_step.norm() > options.max_turn {
-            return give_up(format!(
-                "the fit tried to move {:.3} m and {:.4} rad in one step, so the start is wrong",
-                shift_step.norm(),
-                turn_step.norm()
-            ));
+            return give_up(Reason::StepTooBig { shift: shift_step.norm(), turn: turn_step.norm() });
         }
         let pose_before = pose;
         let scale_before = scale;
@@ -219,9 +214,7 @@ pub(super) fn refine_stage(
         if let Some(si) = layout.scale_at() {
             scale += step[si];
             if scale <= 0.0 {
-                return give_up(
-                    "the solved scale came out at zero or below, so the start is wrong".to_string(),
-                );
+                return give_up(Reason::ScaleBelowZero);
             }
         }
         last = Some((pose_before, scale_before, cost, damping));

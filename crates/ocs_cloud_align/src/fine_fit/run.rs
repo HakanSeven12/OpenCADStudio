@@ -6,6 +6,7 @@ use std::rc::Rc;
 
 use super::compare::MakeAir;
 use super::round::*;
+use super::reasons::*;
 use super::types::*;
 use super::words::*;
 use super::RunResult;
@@ -122,7 +123,7 @@ pub(super) fn one_run(
             (&picked.kept, picked.without_normal, picked.too_rough);
         if kept.is_empty() {
             return RunResult::NotFound(NotFound {
-                reason: "the scan to place has no points left after thinning".to_string(),
+                reason: Reason::NothingAfterThinning,
                 stage: format!("search distance {distance} m"),
                 overlap_share: 0.0,
                 residual: Stats::default(),
@@ -214,7 +215,7 @@ pub(super) fn one_run(
         Some(v) => v,
         None => {
             return RunResult::NotFound(NotFound {
-                reason: "the search never started".to_string(),
+                reason: Reason::NeverStarted,
                 stage: "start".to_string(),
                 overlap_share: 0.0,
                 residual: Stats::default(),
@@ -229,16 +230,11 @@ pub(super) fn one_run(
     let suggested = left.as_ref().map(|l| l.scale).filter(|(value, accuracy)| {
         held_scale && is_clear((value - scale).abs(), *accuracy, options.grow_slope, options)
     });
-    let growth = suggested.is_some();
-    let suggested = suggested.map(|(value, _)| value);
+    let other_scale = suggested.map(|(fits, _)| OtherScale { fits, used: scale });
     if let (FitLevel::Held, Some((lean, accuracy))) = (options.level, left.as_ref().map(|l| l.lean)) {
         if is_clear(lean, accuracy, options.max_lean, options) {
             return RunResult::NotFound(NotFound {
-                reason: format!(
-                    "the misses spread over {:.3} m because the scan leans against the placed scans by about {:.3} degrees, and the level is held: one of them is not level",
-                    residual.spread,
-                    lean.to_degrees()
-                ),
+                reason: Reason::Leans { spread: residual.spread, lean },
                 stage: "end".to_string(),
                 overlap_share: share,
                 residual,
@@ -251,11 +247,7 @@ pub(super) fn one_run(
     // misses is what says how good the fit is.
     if residual.spread > options.max_miss {
         return RunResult::NotFound(NotFound {
-            reason: format!(
-                "the misses spread over {:.3} m, which is too much for a fit{}",
-                residual.spread,
-                growth_words(growth, suggested, scale)
-            ),
+            reason: Reason::SpreadTooWide { spread: residual.spread, scale: other_scale },
             stage: "end".to_string(),
             overlap_share: share,
             residual,
@@ -267,12 +259,7 @@ pub(super) fn one_run(
     let within = share_within(matches, options.max_miss, considered);
     if within < options.min_overlap_share {
         return RunResult::NotFound(NotFound {
-            reason: format!(
-                "only {:.0}% of the points are within {} m, which is not enough{}",
-                within * 100.0,
-                options.max_miss,
-                growth_words(growth, suggested, scale)
-            ),
+            reason: Reason::TooFewWithin { share: within, within: options.max_miss, scale: other_scale },
             stage: "end".to_string(),
             overlap_share: share,
             residual,
@@ -301,10 +288,7 @@ pub(super) fn one_run(
     let per_target = per_target_fits(targets, matches, considered);
     let mut notes = Vec::new();
     if !end.hold.loose().is_empty() {
-        notes.push(
-            "the overlap does not hold the scan in every direction: where it does not, the scan is left where the start put it"
-                .to_string(),
-        );
+        notes.push(Note::LeftAsStarted);
     }
     // The side of a surface is known only when the scanner that saw it is
     // known. When it is not, the normal is only a line and the answer must
@@ -312,47 +296,25 @@ pub(super) fn one_run(
     let lines = !source.scanner_known()
         || targets.iter().any(|t| !t.cloud.scanner_known());
     if lines {
-        notes.push(
-            "the normals of one of the scans are only lines: the side of the surfaces is not known, and nothing in this answer depends on it"
-                .to_string(),
-        );
+        notes.push(Note::SidesUnknown);
     }
     if without_normal > 0 {
-        notes.push(format!(
-            "{without_normal} of the points of the scan have no normal and cannot be measured to; the fit is made with the rest"
-        ));
+        notes.push(Note::WithoutNormal(without_normal));
     }
     if let Some((stopped, next, apart)) = too_sparse {
-        notes.push(format!(
-            "the search stopped at {stopped:.3} m and did not go on to {next:.3} m: the points of the two scans are typically {apart:.3} m apart, so too few would find each other"
-        ));
+        notes.push(Note::StoppedEarly { at: stopped, before: next, apart });
     }
     if too_rough > 0 {
-        notes.push(format!(
-            "{too_rough} of the points of the scan are left out because the place they stand in is not flat enough for the normal to be trusted"
-        ));
+        notes.push(Note::NotFlat(too_rough));
     }
     if let (true, Some(l)) = (held_scale, &left) {
         if options.clear_factor * l.scale.1 > options.grow_slope {
-            notes.push(format!(
-                "the overlap is too small or too one-sided to show a wrong scale: it would have to be out by {:.6} to be seen here",
-                options.clear_factor * l.scale.1
-            ));
+            notes.push(Note::ScaleNotSeen { least: options.clear_factor * l.scale.1 });
         }
     }
-    if growth {
-        notes.push(
-            "the misses grow with the distance from the scanner: this scan may have been scaled twice"
-                .to_string(),
-        );
-        // The scale that is named is the one that was compared with the
-        // scale in use. It is named, not applied.
-        if let Some(value) = suggested {
-            notes.push(format!(
-                "the scale is held at {scale}, but a scale of {value:.7} would fit the misses better; it has not been applied"
-            ));
-        }
-    }
+    // The scale that is named is the one that was compared with the scale in
+    // use. It is named, not applied.
+    notes.extend(other_scale.map(Note::ScaledTwice));
     let median_abs = {
         let mut v: Vec<f64> = matches.iter().map(|m| m.residual.abs()).collect();
         v.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));

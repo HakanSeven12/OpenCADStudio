@@ -102,3 +102,22 @@ fn the_step_follows_the_miss() {
         }
     }
 }
+
+fn loose(direction: Vec3) -> WeakDirection {
+    WeakDirection { slide: true, direction: direction.normalize(), accuracy: 1.0, along_overlap: None }
+}
+
+/// A bearing is counted from north towards east, and a line has two ends.
+#[test]
+fn a_loose_direction_is_named_by_its_bearing() {
+    let bearing = |east: f64, north: f64| loose(Vec3::new(east, north, 0.0)).bearing().to_degrees();
+    let (sin, cos) = 60f64.to_radians().sin_cos();
+    assert!((bearing(sin, cos) - 60.0).abs() < 1e-9);
+    assert!((bearing(-sin, -cos) - 60.0).abs() < 1e-9);
+    assert!((bearing(-sin, cos) - 120.0).abs() < 1e-9);
+    assert!(loose(Vec3::new(sin, cos, 0.0)).to_string().contains("60 degrees from the north"));
+    assert_eq!(loose(Vec3::new(sin, cos, 0.0)).along_axis(), None);
+    assert_eq!(loose(Vec3::new(0.02, -1.0, 0.0)).along_axis(), Some(WorldAxis::North));
+    assert_eq!(loose(Vec3::X).along_axis(), Some(WorldAxis::East));
+    assert_eq!(loose(Vec3::Z).along_axis(), Some(WorldAxis::Up));
+}

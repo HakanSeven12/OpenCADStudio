@@ -69,7 +69,7 @@ fn a_start_that_is_wrong_ends_in_not_found() {
     let outcome = fine_fit(&b, &index_b, &targets, start, &fit_options());
     match outcome {
         FineFitOutcome::NotFound(n) => {
-            assert!(!n.reason.is_empty());
+            assert!(!n.reason.to_string().is_empty());
         }
         FineFitOutcome::Found(r) => {
             // if it says it found the answer, the answer must be right
@@ -150,7 +150,7 @@ fn the_fit_copes_with_a_scan_that_has_nothing_in_it() {
     let targets = [PlacedScan { cloud: &a, index: &index_a }];
     let outcome = fine_fit(&empty, &index_e, &targets, Pose::default(), &fit_options());
     match outcome {
-        FineFitOutcome::NotFound(n) => assert!(n.reason.contains("no points")),
+        FineFitOutcome::NotFound(n) => assert!(n.reason.to_string().contains("no points")),
         other => panic!("should not find an answer: {other:?}"),
     }
 }

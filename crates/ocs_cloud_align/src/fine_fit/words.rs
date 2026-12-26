@@ -1,5 +1,8 @@
 //! How well the answer is known, and that in words.
 
+use std::f64::consts::PI;
+use std::fmt;
+
 use super::round::*;
 use super::types::*;
 use crate::math::{sym3_eigen, Mat3, Stats, Vec3};
@@ -93,16 +96,11 @@ pub(super) fn weak_directions(
             if accuracy <= limit {
                 continue;
             }
-            let words = if slide {
-                slide_words(direction, long, clear)
-            } else {
-                turn_words(direction)
-            };
             out.push(WeakDirection {
                 slide,
                 direction,
                 accuracy,
-                words,
+                along_overlap: (slide && clear).then(|| direction.dot(long).abs() > 0.7),
             });
         }
     }
@@ -133,56 +131,48 @@ pub(super) fn long_direction(matches: &[Match]) -> (Vec3, bool) {
     (v, clear)
 }
 
-/// The words for a direction in plan.
-pub(super) fn axis_words(d: Vec3) -> &'static str {
-    let (x, y, z) = (d.x.abs(), d.y.abs(), d.z.abs());
-    if z >= x && z >= y {
-        "up and down"
-    } else if x >= y {
-        "east and west"
-    } else {
-        "north and south"
+impl WeakDirection {
+    /// The loose direction as one of the lines of the world, when it is one.
+    pub fn along_axis(&self) -> Option<WorldAxis> {
+        let d = self.direction.abs();
+        let long = 0.9 * self.direction.norm();
+        [(d.x, WorldAxis::East), (d.y, WorldAxis::North), (d.z, WorldAxis::Up)]
+            .into_iter()
+            .find(|(part, _)| *part > 0.0 && *part > long)
+            .map(|(_, axis)| axis)
+    }
+
+    /// The bearing of the loose direction in plan, in radians from north
+    /// towards east. It is a line and not an arrow: 0 up to half a turn.
+    pub fn bearing(&self) -> f64 {
+        let turn = self.direction.x.atan2(self.direction.y).rem_euclid(PI);
+        if turn >= PI { 0.0 } else { turn }
     }
 }
 
-/// True when the direction is one of the world axes.
-pub(super) fn is_axis(d: Vec3) -> bool {
-    let n = d.norm();
-    n > 0.0 && (d.x.abs() > 0.9 * n || d.y.abs() > 0.9 * n || d.z.abs() > 0.9 * n)
-}
-
-/// The words for a direction that is not one of the world axes: the angle
-/// from the north, counted towards the east.
-pub(super) fn direction_words(d: Vec3) -> String {
-    let angle = d.y.atan2(d.x).to_degrees().rem_euclid(360.0);
-    format!("in a direction {angle:.0} degrees from the north, towards the east")
-}
-
-/// The words for a slide.
-pub(super) fn slide_words(axis: Vec3, long: Vec3, clear: bool) -> String {
-    let base = if is_axis(axis) {
-        axis_words(axis).to_string()
-    } else {
-        direction_words(axis)
-    };
-    if !clear {
-        return format!("the fit can slide {base}");
-    }
-    if axis.dot(long).abs() > 0.7 {
-        format!("the fit can slide {base}, along the long direction of the overlap")
-    } else {
-        format!("the fit can slide {base}, across the long direction of the overlap")
-    }
-}
-
-/// The words for a turn.
-pub(super) fn turn_words(axis: Vec3) -> String {
-    if axis.z.abs() > 0.7 {
-        "the fit can turn about the vertical, the heading is not known".to_string()
-    } else if is_axis(axis) {
-        format!("the fit can tip about {}", axis_words(axis))
-    } else {
-        format!("the fit can tip {}", direction_words(axis))
+impl fmt::Display for WeakDirection {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let line = match self.along_axis() {
+            Some(WorldAxis::East) => "east and west".to_string(),
+            Some(WorldAxis::North) => "north and south".to_string(),
+            Some(WorldAxis::Up) => "up and down".to_string(),
+            None => format!("in a direction {:.0} degrees from the north, towards the east", self.bearing().to_degrees()),
+        };
+        if self.slide {
+            write!(f, "the fit can slide {line}")?;
+            return match self.along_overlap {
+                Some(true) => write!(f, ", along the long direction of the overlap"),
+                Some(false) => write!(f, ", across the long direction of the overlap"),
+                None => Ok(()),
+            };
+        }
+        if self.direction.z.abs() > 0.7 {
+            write!(f, "the fit can turn about the vertical, the heading is not known")
+        } else if self.along_axis().is_some() {
+            write!(f, "the fit can tip about {line}")
+        } else {
+            write!(f, "the fit can tip {line}")
+        }
     }
 }
 
@@ -280,18 +270,4 @@ pub(super) fn leftover(end: &RoundStep, options: &FineFitOptions) -> Option<Left
 /// accuracy?
 pub(super) fn is_clear(difference: f64, accuracy: f64, limit: f64, options: &FineFitOptions) -> bool {
     difference > limit && difference > options.clear_factor * accuracy
-}
-
-/// What to say about a scan whose misses grow with the distance from the
-/// scanner.
-pub(super) fn growth_words(growth: bool, suggested: Option<f64>, scale: f64) -> String {
-    if !growth {
-        return String::new();
-    }
-    match suggested {
-        Some(value) => format!(
-            "; the misses grow with the distance from the scanner, and a scale of {value:.7} would fit them better than the scale of {scale} in use"
-        ),
-        None => "; the misses grow with the distance from the scanner".to_string(),
-    }
 }

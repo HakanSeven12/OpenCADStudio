@@ -12,6 +12,7 @@
 //! has found the answer when it has not.
 
 mod compare;
+mod reasons;
 mod round;
 mod run;
 #[cfg(test)]
@@ -29,6 +30,7 @@ use crate::watch::Watch;
 use compare::{compare_places, MakeAir};
 use round::RoundStep;
 use run::{one_run, Once};
+pub use reasons::*;
 pub use types::*;
 
 /// What the last round of the search left behind.
@@ -58,7 +60,7 @@ struct Run {
     see_through: Option<SeeThrough>,
     normals_are_lines: bool,
     per_target: Vec<TargetFit>,
-    notes: Vec<String>,
+    notes: Vec<Note>,
     point_to_plane: Option<Stats>,
     plane_to_plane: Option<Stats>,
     method_reason: String,
@@ -127,29 +129,20 @@ fn fit_from(
     watch: &Watch<'_>,
 ) -> FineFitOutcome {
     if source.is_empty() {
-        return not_found("the scan to place has no points", "start");
+        return not_found(Reason::NoPoints);
     }
     if targets.is_empty() {
-        return not_found("there is no placed scan to fit against", "start");
+        return not_found(Reason::NothingPlaced);
     }
     if source_index.points.is_empty() {
-        return not_found("the scan to place has no points in its index", "start");
+        return not_found(Reason::EmptyIndex);
     }
     if source_index.normals.is_none() {
-        return not_found(
-            "the scan to place has no normals, so the miss cannot be measured",
-            "start",
-        );
+        return not_found(Reason::NoNormals);
     }
     for t in targets {
         if t.index.normals.is_none() {
-            return not_found(
-                &format!(
-                    "the placed scan '{}' has no normals, so the miss cannot be measured",
-                    t.cloud.name()
-                ),
-                "start",
-            );
+            return not_found(Reason::PlacedWithoutNormals(t.cloud.name().to_string()));
         }
     }
     let finish = |run: RunResult, reason: Option<String>| {
@@ -182,11 +175,11 @@ fn fit_from(
                 }
                 (RunResult::Done(a), RunResult::NotFound(n)) => {
                     finish(RunResult::Done(a), Some("the plane to plane measure did not find the answer".to_string()))
-                        .with_note(n.reason)
+                        .with_note(Note::OtherMeasureFailed(n.reason))
                 }
                 (RunResult::NotFound(n), RunResult::Done(b)) => {
                     finish(RunResult::Done(b), Some("the point to plane measure did not find the answer".to_string()))
-                        .with_note(n.reason)
+                        .with_note(Note::OtherMeasureFailed(n.reason))
                 }
                 (RunResult::NotFound(n), RunResult::NotFound(_)) => FineFitOutcome::NotFound(n),
                 (RunResult::Cancelled, _) | (_, RunResult::Cancelled) => FineFitOutcome::Cancelled,
@@ -212,30 +205,21 @@ fn check_the_air(
         (other, _) => return other,
     };
     let Some(air) = air() else {
-        run.notes.push(
-            "the place of a scanner is not known, so it cannot be checked whether the scans stand in air the other scanner looked through"
-                .to_string(),
-        );
+        run.notes.push(Note::AirUnknown);
         return RunResult::Done(run);
     };
     let total = look_at(air, source, targets, run.pose, run.scale).total();
     run.see_through = Some(total);
     if run.unsettled.is_none() && total.share() > limits.max_share {
         return RunResult::NotFound(NotFound {
-            reason: format!(
-                "{:.1}% of what one scanner measured stands in air the other scanner looked through, so the scan is in the wrong place or many things have moved",
-                total.share() * 100.0
-            ),
+            reason: Reason::InTheAir { share: total.share() },
             stage: "end".to_string(),
             overlap_share: run.overlap_share,
             residual: run.residual,
         });
     }
     if total.in_the_air > 0 {
-        run.notes.push(format!(
-            "{:.1}% of what one scanner measured stands in air the other scanner looked through: something moved between the scans, or the scan is in the wrong place",
-            total.share() * 100.0
-        ));
+        run.notes.push(Note::SomeInTheAir { share: total.share() });
     }
     RunResult::Done(run)
 }
@@ -293,10 +277,10 @@ fn finish(run: RunResult, reason: Option<String>) -> FineFitOutcome {
 }
 
 /// A run that did not find the answer.
-fn not_found(reason: &str, stage: &str) -> FineFitOutcome {
+fn not_found(reason: Reason) -> FineFitOutcome {
     FineFitOutcome::NotFound(NotFound {
-        reason: reason.to_string(),
-        stage: stage.to_string(),
+        reason,
+        stage: "start".to_string(),
         overlap_share: 0.0,
         residual: Stats::default(),
     })

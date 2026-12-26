@@ -343,7 +343,7 @@ fn a_fit_whose_misses_cancel_is_refused() {
     // of the points within the typed distance
     if let ocs_cloud_align::fine_fit::FineFitOutcome::NotFound(why) = &outcome {
         assert!(
-            why.reason.contains("spread") || why.reason.contains("within"),
+            why.reason.to_string().contains("spread") || why.reason.to_string().contains("within"),
             "the fit should be refused for the spread of the misses: {}",
             why.reason
         );
@@ -532,7 +532,7 @@ fn a_scan_that_was_not_scaled_is_not_said_to_have_been() {
         });
         for note in &result.notes {
             assert!(
-                !note.contains("scaled twice"),
+                !note.to_string().contains("scaled twice"),
                 "heading {heading}: the scan was not scaled, but the fit says: {note}"
             );
         }
@@ -565,7 +565,7 @@ fn a_scan_that_was_scaled_is_said_to_have_been() {
             panic!("heading {heading}: the fit did not find the answer: {outcome:?}")
         });
         assert!(
-            result.notes.iter().any(|n| n.contains("scaled twice")),
+            result.notes.iter().any(|n| n.to_string().contains("scaled twice")),
             "heading {heading}: the scan was scaled, but the fit does not say so: {:?}",
             result.notes
         );
@@ -573,10 +573,11 @@ fn a_scan_that_was_scaled_is_said_to_have_been() {
         let note = result
             .notes
             .iter()
-            .find(|n| n.contains("a scale of "))
+            .find(|n| n.to_string().contains("a scale of "))
             .unwrap_or_else(|| {
                 panic!("heading {heading}: the fit does not name a scale: {:?}", result.notes)
-            });
+            })
+            .to_string();
         let named: f64 = note
             .split("a scale of ")
             .nth(1)

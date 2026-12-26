@@ -153,12 +153,12 @@ fn scaled(pair: &Pair, factor: f64) -> Pair {
 
 /// The scale the notes name, if they name one.
 fn named_scale(result: &FineFitResult) -> Option<f64> {
-    let note = result.notes.iter().find(|n| n.contains("a scale of "))?;
+    let note = result.notes.iter().find(|n| n.to_string().contains("a scale of "))?.to_string();
     note.split("a scale of ").nth(1)?.split_whitespace().next()?.parse().ok()
 }
 
 fn cannot_show_scale(result: &FineFitResult) -> bool {
-    result.notes.iter().any(|n| n.contains("to show a wrong scale"))
+    result.notes.iter().any(|n| n.to_string().contains("to show a wrong scale"))
 }
 
 /// At 12 headings, with 2 mm of noise and the level held: a scale
@@ -260,11 +260,11 @@ fn a_room_turned_half_round_is_not_claimed() {
     still.see_through.as_mut().expect("the check is on").max_share = 0.02;
     let wrong = fit(&b, &ib, &placed, turned, &still);
     match &wrong {
-        FineFitOutcome::NotFound(n) => assert!(n.reason.contains("looked through"), "{}", n.reason),
+        FineFitOutcome::NotFound(n) => assert!(n.reason.to_string().contains("looked through"), "{}", n.reason),
         other => panic!("claimed half a turn wrong: {other:?}"),
     }
     if let Some(claimed) = fit(&b, &ib, &placed, turned, &fit_options()).found() {
-        assert!(claimed.notes.iter().any(|n| n.contains("looked through")), "nothing is said");
+        assert!(claimed.notes.iter().any(|n| n.to_string().contains("looked through")), "nothing is said");
     }
     let right = fit(&b, &ib, &placed, truth, &still);
     let result = right.found().unwrap_or_else(|| panic!("the right place is refused: {right:?}"));

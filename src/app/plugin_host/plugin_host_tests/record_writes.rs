@@ -196,6 +196,55 @@ fn a_moved_object_with_a_foreign_record_redraws() {
     assert!(redraws(&mut app, |app| app.redo_steps(1)));
 }
 
+/// A group that takes back all it made leaves no step, and the redo chain that
+/// was there before it still works (#5964). A group that keeps a change does not.
+#[test]
+fn a_group_that_takes_back_what_it_made_keeps_the_redo_chain() {
+    for saved in [false, true] {
+        let (mut app, _) = drawing();
+        app.finish_pending_history(0);
+        let count = |app: &OpenCADStudio| app.tabs[0].scene.session.document.entities().count();
+        let steps = |app: &OpenCADStudio| app.tabs[0].history.undo_stack.len();
+        let point = || EntityType::Point(Point::new());
+        let mut host = HostSession::new(&mut app, 0);
+        host.begin_undo_group("SHEET");
+        host.add_entities(vec![point(); 3]);
+        host.end_undo_group();
+        let (full, depth) = (count(&app), steps(&app));
+        app.undo_steps_reported(1, false);
+        app.tabs[0].dirty = !saved;
+
+        for _ in 0..2 {
+            let mut host = HostSession::new(&mut app, 0);
+            host.begin_undo_group("REPLACE");
+            let made = host.add_entities(vec![point(); 5]);
+            for handle in made {
+                assert!(host.remove_entity(handle));
+            }
+            host.end_undo_group();
+            assert_eq!((count(&app), steps(&app)), (full - 3, depth - 1), "saved: {saved}");
+        }
+        app.redo_steps(1);
+        assert_eq!((count(&app), steps(&app)), (full, depth), "the sheet is back, saved: {saved}");
+        let handles: std::collections::HashSet<_> =
+            app.tabs[0].scene.session.document.entities().map(|e| e.common().handle).collect();
+        assert_eq!(handles.len(), full);
+        let next = HostSession::new(&mut app, 0).add_entity(point());
+        assert!(!handles.contains(&next), "a handle was given twice");
+
+        app.finish_pending_history(0);
+        app.undo_steps_reported(1, false);
+        let mut host = HostSession::new(&mut app, 0);
+        host.begin_undo_group("KEEP");
+        let made = host.add_entities(vec![point(); 2]);
+        assert!(host.remove_entity(made[0]));
+        host.end_undo_group();
+        let kept = count(&app);
+        app.redo_steps(1);
+        assert_eq!(count(&app), kept, "a kept change ends the redo chain");
+    }
+}
+
 /// The first record of an application also registers its name.
 #[test]
 fn the_first_record_of_an_application_leaves_the_drawing_too() {

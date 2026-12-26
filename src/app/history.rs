@@ -472,7 +472,19 @@ impl OpenCADStudio {
             pending.structure_before.clone()
         };
         let now = self.tabs[i].scene.session.document.snapshot_structure();
-        expected != now
+        expected != now && !Self::only_took_handles(&expected, &now)
+    }
+
+    /// Whether `after` is `before` with nothing but handles taken: what was
+    /// made with them is gone again. That is no change to undo.
+    fn only_took_handles(before: &document::Document, after: &document::Document) -> bool {
+        if before.next_handle() >= after.next_handle() {
+            return false;
+        }
+        let mut before = before.clone();
+        super::block_editor::normalize_allocation(&mut before, after.next_handle());
+        before.header.handle_seed = after.header.handle_seed;
+        before == *after
     }
 
     /// What a step changed outside the entities. Extended data registers its
@@ -482,7 +494,7 @@ impl OpenCADStudio {
         before: document::Document,
         after: &document::Document,
     ) -> Option<StructureSnapshot> {
-        if before == *after {
+        if before == *after || Self::only_took_handles(&before, after) {
             return None;
         }
         let registered: Vec<_> = after
@@ -543,6 +555,11 @@ impl OpenCADStudio {
                     .then_some(*handle)
             })
             .collect();
+        // Entities the step made and took away again leave the document as it
+        // was but for the edit mark: such a step keeps the redo chain (#5964).
+        let made_and_removed = before_images.iter().any(|(handle, before)| {
+            before.is_none() && self.tabs[i].scene.session.document.get_entity(*handle).is_none()
+        });
         let block_members = self.tabs[i]
             .active_block_edit_session()
             .and_then(|session| {
@@ -661,7 +678,7 @@ impl OpenCADStudio {
             && parametric_constraints.is_empty()
             && structure.is_none()
             && pending.selected_before == selected_after
-            && pending.dirty_before == dirty_after
+            && (pending.dirty_before == dirty_after || made_and_removed)
             && pending.active_layer == active_layer_after
         {
             return;

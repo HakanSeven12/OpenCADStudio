@@ -304,3 +304,7 @@ A letter goes to the graphics card as its four corners. It went as the six corne
 ## Point clouds and the grid
 
 Attaching a point cloud asks whether it is georeferenced and whether it is scaled to the grid (**Attach Point Cloud**, or *Georeferencing* in `-POINTCLOUDATTACH`). A cloud that is not scaled takes the combined factor (grid and height) in east and north; its heights stay. The Point Cloud Manager lists the clouds under *Fixed* and *Floating*, and Properties has a scale for the plan and one for the heights (#5841).
+
+## Undo and Redo of plugins
+
+A plugin group that removes everything it added leaves no undo step, and Redo still works after it (#5964).

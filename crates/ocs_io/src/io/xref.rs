@@ -3803,10 +3803,14 @@ fn collect_entries_impl(
         let Some(found) = resolve_path(raw, base_dir) else {
             return;
         };
+        record_file(entry, &found);
+    }
+
+    fn record_file(entry: &mut ReferenceEntry, found: &Path) {
         entry.found_at = Some(found.to_string_lossy().into_owned());
         entry.status = RefStatus::Loaded;
         #[cfg(not(target_arch = "wasm32"))]
-        if let Ok(meta) = std::fs::metadata(&found) {
+        if let Ok(meta) = std::fs::metadata(found) {
             entry.size_bytes = Some(meta.len());
             entry.modified = meta.modified().ok();
         }
@@ -3831,8 +3835,14 @@ fn collect_entries_impl(
     let mut entries: Vec<ReferenceEntry> = Vec::new();
 
     // ── DWG xrefs ──
+    let mut xref_owners: HashSet<Handle> = HashSet::default();
     for br in doc.block_records.iter() {
-        if !(br.flags.is_xref || br.flags.is_xref_overlay) {
+        let is_xref = br.flags.is_xref || br.flags.is_xref_overlay;
+        // A picture can also belong to a nested block copied by import_xref_symbols.
+        if is_xref || br.flags.is_external {
+            xref_owners.insert(br.handle);
+        }
+        if !is_xref {
             continue;
         }
         let key = br.handle.value();
@@ -3858,16 +3868,17 @@ fn collect_entries_impl(
     // Include unreferenced definitions too. They are actionable file
     // references (and standard reference managers expose them) rather than
     // silently disappearing from the palette.
-    let xref_owners: HashSet<Handle> = entries
-        .iter()
-        .filter(|e| e.kind == RefKind::DwgXref && e.key != 0)
-        .map(|e| Handle::new(e.key))
-        .collect();
-    let mut referenced_images: HashSet<Handle> = HashSet::default();
+    // The entity retains the path resolved beside its source drawing. IMAGEDEF
+    // retains the saved spelling, which can mean a different file beside the host.
+    let mut referenced_images: HashMap<Handle, Option<&str>> = HashMap::default();
     for e in doc.entities() {
         if let EntityType::RasterImage(img) = e {
             if let Some(h) = img.definition_handle {
-                referenced_images.insert(h);
+                let source = (!cfg!(target_arch = "wasm32")
+                    && xref_owners.contains(&img.common.owner_handle)
+                    && Path::new(&img.file_path).is_absolute())
+                .then_some(img.file_path.as_str());
+                referenced_images.entry(h).or_insert(source);
             }
         }
     }
@@ -3875,21 +3886,37 @@ fn collect_entries_impl(
         let ObjectType::ImageDefinition(def) = obj else {
             continue;
         };
+        // The current reader reports imported media with the owning DWG.
+        // Older imported images without that tag still need their entity path.
         if xref_owners.contains(&def.owner) {
             continue;
         }
-        let is_unreferenced = !referenced_images.contains(handle);
+        let source = referenced_images.get(handle);
         let key = handle.value();
         let mut entry = ReferenceEntry::new(key, file_name_only(&def.file_name), RefKind::Image);
         entry.saved_path = def.file_name.clone();
-        if unloaded.contains(&UnloadKey::Direct(key)) {
-            entry.status = RefStatus::Unloaded;
+        let is_unloaded = unloaded.contains(&UnloadKey::Direct(key));
+        if let Some(Some(path)) = source {
+            // Never substitute a same-named host file if this source disappears.
+            #[cfg(not(target_arch = "wasm32"))]
+            if crate::servers::allowed(path) && Path::new(path).is_file() {
+                if is_unloaded {
+                    entry.found_at = Some((*path).to_owned());
+                } else {
+                    record_file(&mut entry, Path::new(path));
+                }
+            }
+        } else if is_unloaded {
             resolve_only(&mut entry, &def.file_name, base_dir);
         } else {
             stat_into(&mut entry, &def.file_name, base_dir);
+        }
+        if is_unloaded {
+            entry.status = RefStatus::Unloaded;
+        } else {
             entry.status =
                 decide_status(entry.status, entry.modified, prev.get(&key).copied(), false);
-            if is_unreferenced {
+            if source.is_none() {
                 entry.status = RefStatus::Unreferenced;
             }
         }
@@ -6016,10 +6043,18 @@ mod tests {
                         .unwrap()
                 };
                 assert_eq!(child(RefKind::Image).status, status);
+                if status == RefStatus::Loaded {
+                    assert_eq!(
+                        child(RefKind::Image).found_at.as_deref().map(std::path::Path::new),
+                        Some(sub.join("tile.tif").as_path())
+                    );
+                }
                 assert_eq!(child(RefKind::Underlay).status, RefStatus::Unreferenced);
                 assert!(keys.insert(child(RefKind::Image).key));
             }
         };
+        // A same-named host image must not satisfy a nested reference.
+        std::fs::write(base.join("tile.tif"), b"unrelated").unwrap();
         verify(&host, RefStatus::NotFound);
         std::fs::write(sub.join("tile.tif"), b"path lookup only").unwrap();
         for _ in 0..2 {

@@ -422,3 +422,25 @@ fn a_las_cloud_is_cut_with_its_colours_and_classes() {
     assert_eq!(status(&app, i), "No point cloud crosses this line.");
     let _ = std::fs::remove_file(path);
 }
+
+/// A plan at the scale of the grid under heights of their own scale: the
+/// section has the points where the drawing shows them, and every level is
+/// the one of the scan.
+#[test]
+fn a_plan_scaled_apart_from_the_heights_keeps_its_levels() {
+    let k = 0.9995;
+    let points = rows(E, N, &[0.0]);
+    let origin = DVec3::new(E * (1.0 - k), N * (1.0 - k), 0.0);
+    let (mut app, i, _, path) = app_with("two-scales", &points, origin, [DVec3::X * k, DVec3::Y * k, DVec3::Z]);
+    open(&mut app, i, [E, N + 10.0 * k], [E + 50.0, N + 10.0 * k]);
+    tick(&mut app, "0.2");
+    let cut = cut(&app, i);
+    same_as_drawing(&cut, &drawing_slice(&app, i, 0.2, [255; 3]));
+    let got = cut_points(&cut);
+    assert_eq!(got.len(), 101);
+    for (n, (chainage, level, _)) in got.iter().enumerate() {
+        let x = n as f64 * 0.5;
+        assert!((chainage - x * k).abs() < 1e-4 && (level - (20.0 + x / 100.0)).abs() < 1e-4, "{x}: {chainage} {level}");
+    }
+    let _ = std::fs::remove_file(path);
+}

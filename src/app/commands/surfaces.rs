@@ -341,9 +341,11 @@ impl OpenCADStudio {
             ranked.push((c.0, c.1, c.2, ranks, c.4));
         }
         let nodes = std::sync::Arc::new(nodes);
+        let mut taken: Vec<Handle> = Vec::new();
         let row = match kind {
             "cloud" => {
                 let h = rest.first().and_then(|h| u64::from_str_radix(h, 16).ok()).unwrap_or(0);
+                taken.push(Handle::new(h));
                 ranked.into_iter().find(|c| c.0.value() == h).map(|c| CloudRow::new(CloudArea::Cloud, c.1, c.2, c.3, nodes.clone()).with_classes(c.4.map(|c| c.to_vec())))
             }
             _ => {
@@ -360,6 +362,9 @@ impl OpenCADStudio {
                                 points.push(p);
                                 ranks.push(r);
                                 classes.push(c.4.as_ref().map_or(0, |c| c[k]));
+                                if taken.last() != Some(&c.0) {
+                                    taken.push(c.0);
+                                }
                             }
                         }
                     }
@@ -381,6 +386,7 @@ impl OpenCADStudio {
         if !adding {
             self.open_create_surface(Purpose::PointCloud);
         }
+        self.warn_of_floating_clouds(i, &taken);
         if let Some(w) = self.dialogs.surface_dialogs.create.as_mut() {
             let mut row = row;
             row.set_ground_only(w.filter == CloudFilter::Ground);

@@ -204,6 +204,7 @@ mod pdf_password;
 mod pdf_shx_text;
 mod pdf_underlay;
 pub(crate) mod plotvars;
+mod cloud_georeference;
 mod point_cloud;
 mod refedit;
 pub(crate) mod sheet_set;

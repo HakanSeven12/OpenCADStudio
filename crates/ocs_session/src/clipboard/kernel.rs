@@ -640,6 +640,12 @@ pub fn paste_entities_kernel(
     space: PasteSpace,
 ) -> (Vec<Handle>, rustc_hash::FxHashMap<Handle, Handle>) {
     let (apps, image_definitions, records) = merge_named_content(doc, deps);
+    // After the merge, which adds the layers the copied objects are on.
+    let frozen_layers: rustc_hash::FxHashMap<Handle, Handle> = deps
+        .frozen_layers
+        .iter()
+        .filter_map(|(source, name)| Some((*source, doc.layers.get(name)?.handle)))
+        .collect();
 
     let by_index: Vec<Handle> = entities
         .iter()
@@ -651,6 +657,14 @@ pub fn paste_entities_kernel(
             remap_insert_attributes(&mut entity, &records);
             if let document::EntityType::Table(table) = &mut entity {
                 remap_table_cell_blocks(table, &records);
+            }
+            // A layer this drawing lacks has nothing to freeze here.
+            if let document::EntityType::Viewport(viewport) = &mut entity {
+                viewport.frozen_layers = viewport
+                    .frozen_layers
+                    .iter()
+                    .filter_map(|layer| frozen_layers.get(layer).copied())
+                    .collect();
             }
             let picture_placement = crate::copy_fixups::dim_picture_placement(&entity);
             if let Some(t) = translate {
@@ -781,6 +795,7 @@ pub fn paste_entities_kernel(
             handle_map.insert(source.common().handle, copied);
         }
     }
+    crate::copy_fixups::paste_viewport_overrides(doc, &deps.viewport_overrides, &handle_map);
     // A pasted associative hatch follows the pasted boundary, or drops the
     // association when the boundary was not pasted with it. (#1370)
     crate::copy_fixups::remap_hatch_associations(doc, &handle_map);

@@ -498,13 +498,9 @@ impl OpenCADStudio {
             first_new_handle,
         );
         // Pasted back into its own drawing, a copied associative array gets
-        // its own blocks and action, and a viewport its layer overrides, as
-        // COPY gives them; elsewhere the source handles mean nothing and the
-        // array stays a plain reference.
+        // its own blocks and action, as COPY gives it; elsewhere the source
+        // handles mean nothing and the array stays a plain reference.
         if self.copied.clipboard_source_tab == Some(self.tabs[i].id) {
-            self.tabs[i].scene.session.copy_viewport_layer_overrides(
-                handle_map.iter().map(|(source, copy)| (*source, *copy)),
-            );
             let arrays: Vec<(Handle, Handle)> = handle_map
                 .iter()
                 .filter(|(source, _)| {

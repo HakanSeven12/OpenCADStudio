@@ -124,8 +124,7 @@ mod copy_and_viewport_commands {
         assert_eq!(overrides(&app, copies[0]), values, "REDO brings them back");
     }
 
-    /// A viewport pasted into its own drawing keeps its overrides; in another
-    /// drawing the same handles are other objects, and nothing is written.
+    /// A viewport pasted into its own drawing keeps its overrides.
     #[test]
     fn paste_keeps_the_layer_overrides_of_a_viewport_in_its_own_drawing() {
         let mut app = new_app();
@@ -139,13 +138,6 @@ mod copy_and_viewport_commands {
         let copies = new_viewports(&app, &before);
         assert_eq!(copies.len(), 1);
         assert_eq!(overrides(&app, copies[0]), values);
-
-        app.copied.clipboard_source_tab = None;
-        let before = layout_viewport_handles(&app);
-        app.finalize_paste(i, None);
-        let copies = new_viewports(&app, &before);
-        assert_eq!(copies.len(), 1);
-        assert!(overrides(&app, copies[0]).is_empty());
     }
 
     /// A copied layout shows its layers as the source does, on the sheet and

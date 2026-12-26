@@ -2527,10 +2527,23 @@ impl OpenCADStudio {
         ));
         let deps = crate::app::ClipboardDeps::capture(&source, std::slice::from_ref(&probe));
         self.merge_dependencies(i, &deps);
-        for def in deps.blocks {
+        let mut created = Vec::new();
+        for def in &deps.blocks {
             let scene = &mut self.tabs[i].scene;
             if scene.session.document.block_records.get(&def.name).is_none() {
-                scene.define_block_raw(&def.name, def.base_point, def.entities);
+                scene.define_block_raw(&def.name, def.base_point, def.entities.clone());
+                created.push(def);
+            }
+        }
+        // The fields of the attribute definitions, which the reference copies.
+        {
+            use crate::app::command_driver::clipboard::{
+                block_record_map, import_block_def_fields,
+            };
+            let document = &mut self.tabs[i].scene.session.document;
+            let records = block_record_map(document, &deps.blocks);
+            for def in created {
+                import_block_def_fields(document, def, &records);
             }
         }
         let units = source

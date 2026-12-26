@@ -916,6 +916,7 @@ impl super::OpenCADStudio {
             state.hidden_source_tab = Some(self.tabs[self.active_tab].id);
             self.tabs[self.active_tab].scene.set_mtext_editor_hidden(Some(h));
         }
+        self.clear_navigation_hover(self.active_tab);
         self.mtext_editor = Some(state);
         self.refresh_selected_grips();
         // Open centred at the editor's natural size: it renders through the

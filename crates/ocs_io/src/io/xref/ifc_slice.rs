@@ -410,6 +410,7 @@ fn read_result(
     outcome: Option<Result<document::ReadOutcome, String>>,
 ) -> XrefRead {
     XrefRead {
+        root_stamp: None,
         resolved,
         outcome,
         source_sha256: None,

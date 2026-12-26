@@ -1070,6 +1070,7 @@ fn nested_scans_evict_only_the_least_recently_used_branch() {
     let scan = || {
         Arc::new(NestedScan {
             stamps: Vec::new(),
+            missing: Vec::new(),
             circular_root: false,
             diagnostic: None,
             rows: Vec::new(),
@@ -1084,6 +1085,71 @@ fn nested_scans_evict_only_the_least_recently_used_branch() {
     assert!(Arc::ptr_eq(&first, &cache.get(&key(1)).unwrap()));
     assert!(cache.get(&key(2)).is_none());
     assert!(cache.get(&key(3)).is_some());
+}
+
+#[test]
+fn the_first_palette_scan_reuses_the_walk_from_open_until_a_nested_file_changes() {
+    use crate::io::xref_model::RefStatus;
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path();
+    let sub = base.join("parts");
+    std::fs::create_dir(&sub).unwrap();
+    let write = |path: PathBuf, src: &ParsedXrefSource| {
+        let bytes = document::Format::write(&document::Dwg, &src.document)
+            .unwrap()
+            .0;
+        std::fs::write(path, bytes).unwrap();
+    };
+    let mut host = source(&[("site.dwg", false)]).document.clone();
+    host.source_path = Some(base.join("host.dwg").to_string_lossy().into_owned());
+    let mut parent = source(&[("detail.dwg", false)]).as_ref().clone();
+    parent
+        .document
+        .block_records
+        .get_mut("detail.dwg")
+        .unwrap()
+        .xref_path = "parts/detail.dwg".into();
+    write(base.join("site.dwg"), &parent);
+    write(sub.join("detail.dwg"), &source(&[("leaf.dwg", false)]));
+    // A same-named file in the host directory is not the child's source.
+    write(base.join("leaf.dwg"), &source(&[]));
+    let key = NestedScanKey {
+        root_key: host.block_records.get("site.dwg").unwrap().handle.value(),
+        path: resolve_path("site.dwg", base)
+            .unwrap()
+            .to_string_lossy()
+            .into_owned(),
+        locator: "site.dwg".into(),
+        host: host.source_path.clone(),
+    };
+    let cached = || {
+        nested_scans()
+            .lock()
+            .unwrap()
+            .get(&key)
+            .expect("open cached the walk")
+    };
+    let info = resolve_xrefs_with_progress(&mut host, base, None);
+    assert_eq!(info.len(), 1);
+    let from_open = cached();
+    let status = || {
+        collect_entries(&host, base, &Default::default())
+            .into_iter()
+            .find(|e| e.name == "leaf.dwg")
+            .unwrap()
+            .status
+    };
+    assert_eq!(status(), RefStatus::NotFound);
+    assert!(Arc::ptr_eq(&from_open, &cached()));
+    write(sub.join("leaf.dwg"), &source(&[]));
+    assert_eq!(status(), RefStatus::Loaded);
+    let refreshed = cached();
+    assert!(!Arc::ptr_eq(&from_open, &refreshed));
+    assert_eq!(status(), RefStatus::Loaded);
+    assert!(Arc::ptr_eq(&refreshed, &cached()));
+    std::fs::remove_file(sub.join("leaf.dwg")).unwrap();
+    assert_eq!(status(), RefStatus::NotFound);
+    assert!(!Arc::ptr_eq(&refreshed, &cached()));
 }
 
 #[test]

@@ -1,0 +1,611 @@
+// PLANSHEETS — splits a plan too large for one sheet over several layouts.
+//
+//   Specify first corner of the plan area or [Change]:
+//   Specify opposite corner:
+//   Enter paper size (width,height or a name such as A3) or [Turn] <420,297 mm>:
+//   Enter scale, such as 1:75:
+//   Enter margin on the paper <10 mm>:
+//   Enter overlap of the views on the paper <10 mm>:
+//   6 sheets (3 across, 2 down). Enter a name for the set <Plan>:
+//
+// The paper and the scale are given and the number of sheets follows from
+// them. Change asks the same for a set made before, over its own area.
+
+use glam::{DVec2, DVec3, Vec2Swizzles};
+
+use super::mview::read_scale;
+use crate::command::result::HostRequest;
+use crate::command::{CadCommand, CmdOption, CmdResult, InputKind};
+use crate::scene::model::wire_model::WireModel;
+use crate::{t, tf};
+use ocs_model::catalog::paper_catalog::{self, Orientation, PaperUnits};
+
+pub const NAME: &str = "PLANSHEETS";
+
+/// The most sheets a run makes: a mistyped scale must not fill the drawing.
+pub const MOST_SHEETS: usize = 500;
+
+/// How a plan is split. Paper distances are millimetres.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Settings {
+    /// The middle of the plan area, in the world.
+    pub centre: DVec2,
+    /// Its width and height, in drawing units, square to the sheets.
+    pub size: DVec2,
+    /// The turn of the plan on the sheets, as VIEWTWIST counts it.
+    pub twist: f64,
+    pub paper: DVec2,
+    pub margin: f64,
+    /// How much of the plan two neighbours both show, on the paper.
+    pub overlap: f64,
+    /// The scale as it was typed or listed.
+    pub scale: String,
+    /// Millimetres of paper for one drawing unit, at that scale.
+    pub factor: f64,
+}
+
+/// The sheets a plan takes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Grid {
+    pub columns: usize,
+    pub rows: usize,
+    /// The viewport on each sheet, in millimetres.
+    pub view: DVec2,
+    /// What each sheet shows the middle of, in the world: along the top row
+    /// from the left, then the row below it.
+    pub centres: Vec<DVec2>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum GridError {
+    NoRoom,
+    /// The number of sheets it would take.
+    TooMany(f64),
+}
+
+impl GridError {
+    pub fn message(self) -> String {
+        match self {
+            Self::NoRoom => t!(
+                "PLANSHEETS: the margins and the overlap leave no room for a view on this paper."
+            )
+            .into_owned(),
+            Self::TooMany(count) => tf!(
+                "PLANSHEETS: this takes {} sheets and the most is {}. Use a smaller scale or a larger paper.",
+                format!("{count:.0}"),
+                MOST_SHEETS
+            )
+            .into_owned(),
+        }
+    }
+}
+
+impl Settings {
+    /// The sheets that cover the area, centred on it.
+    pub fn grid(&self) -> Result<Grid, GridError> {
+        let view = self.paper - DVec2::splat(2.0 * self.margin);
+        let step = view - DVec2::splat(self.overlap);
+        // Also refuses NaN.
+        if !(view.min_element() >= 1.0 && step.min_element() >= 1.0) {
+            return Err(GridError::NoRoom);
+        }
+        let area = self.size * self.factor;
+        // An area that fits to a rounding error takes no further sheet.
+        let count =
+            |area: f64, view: f64, step: f64| 1.0 + ((area - view) / step - 1e-6).ceil().max(0.0);
+        let (columns, rows) = (count(area.x, view.x, step.x), count(area.y, view.y, step.y));
+        let total = columns * rows;
+        if total.is_nan() || total > MOST_SHEETS as f64 {
+            return Err(GridError::TooMany(total));
+        }
+        let step = step / self.factor;
+        let to_world = DVec2::from_angle(-self.twist);
+        let (columns, rows) = (columns as usize, rows as usize);
+        let centres = (0..rows)
+            .flat_map(|row| (0..columns).map(move |column| (row, column)))
+            .map(|(row, column)| {
+                let across = column as f64 - (columns - 1) as f64 / 2.0;
+                let up = (rows - 1) as f64 / 2.0 - row as f64;
+                self.centre + to_world.rotate(DVec2::new(across * step.x, up * step.y))
+            })
+            .collect();
+        Ok(Grid {
+            columns,
+            rows,
+            view,
+            centres,
+        })
+    }
+}
+
+/// The set of sheets to make, or to make again when `change`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Request {
+    pub set: String,
+    pub settings: Settings,
+    pub change: bool,
+}
+
+/// The name of the layout of sheet `number` of `set`, numbered so the names
+/// sort.
+pub fn layout_name(set: &str, number: usize, last: usize) -> String {
+    let width = last.to_string().len().max(2);
+    format!("{set} {number:0width$}")
+}
+
+/// What the command needs of the drawing.
+#[derive(Clone, Debug, Default)]
+pub struct Drawing {
+    /// The sets made before.
+    pub sets: Vec<(String, Settings)>,
+    /// The page of each layout, in millimetres as it is seen.
+    pub pages: Vec<(String, DVec2)>,
+    /// The listed scales, as (name, paper units per drawing unit).
+    pub scales: Vec<(String, f64)>,
+    /// Paper units in one drawing unit, for a typed `1:75`.
+    pub sheet_unit: f64,
+    /// The paper is measured in inches.
+    pub inches: bool,
+    /// The turn of the plan view the corners are picked in.
+    pub twist: f64,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Step {
+    First,
+    Second,
+    ChooseSet,
+    Paper,
+    Scale,
+    Margin,
+    Overlap,
+    Name,
+}
+
+pub struct PlanSheetsCommand {
+    drawing: Drawing,
+    step: Step,
+    first: DVec3,
+    settings: Settings,
+    /// The set being changed.
+    changing: Option<String>,
+}
+
+impl PlanSheetsCommand {
+    pub fn new(drawing: Drawing) -> Self {
+        let paper = drawing.pages.first().map_or_else(
+            || {
+                let (w, h) = paper_catalog::default_paper().sheet_mm(Orientation::Landscape);
+                DVec2::new(w, h)
+            },
+            |(_, page)| *page,
+        );
+        // 10 mm, or half an inch.
+        let gap = if drawing.inches { 12.7 } else { 10.0 };
+        let settings = Settings {
+            centre: DVec2::ZERO,
+            size: DVec2::ZERO,
+            twist: drawing.twist,
+            paper,
+            margin: gap,
+            overlap: gap,
+            scale: String::new(),
+            factor: 0.0,
+        };
+        Self {
+            drawing,
+            step: Step::First,
+            first: DVec3::ZERO,
+            settings,
+            changing: None,
+        }
+    }
+
+    fn units(&self) -> PaperUnits {
+        if self.drawing.inches {
+            PaperUnits::Inches
+        } else {
+            PaperUnits::Millimeters
+        }
+    }
+
+    /// A paper distance as it can be typed back.
+    fn shown(&self, mm: f64) -> String {
+        let value = format!("{:.4}", self.units().from_mm(mm));
+        value
+            .trim_end_matches('0')
+            .trim_end_matches('.')
+            .to_string()
+    }
+
+    fn shown_with_unit(&self, mm: f64) -> String {
+        format!("{} {}", self.shown(mm), self.units().short_label())
+    }
+
+    fn shown_paper(&self) -> String {
+        let paper = self.settings.paper;
+        format!("{},{}", self.shown(paper.x), self.shown_with_unit(paper.y))
+    }
+
+    /// The paper `text` asks for: a width and a height, the name of a layout
+    /// to take the page of, or the name of a paper, turned as the paper shown.
+    fn read_paper(&self, text: &str) -> Option<DVec2> {
+        if let Some((_, page)) = self
+            .drawing
+            .pages
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case(text))
+        {
+            return Some(*page);
+        }
+        if let Some(paper) = paper_catalog::resolve(text) {
+            let orientation = if self.settings.paper.x < self.settings.paper.y {
+                Orientation::Portrait
+            } else {
+                Orientation::Landscape
+            };
+            let (w, h) = paper.sheet_mm(orientation);
+            return Some(DVec2::new(w, h));
+        }
+        let (w, h) = text
+            .split_once(',')
+            .or_else(|| text.split_once(['x', 'X']))?;
+        let read = |text| self.read_distance(text).filter(|value| *value > 0.0);
+        Some(DVec2::new(read(w)?, read(h)?))
+    }
+
+    /// A typed paper distance, in millimetres.
+    fn read_distance(&self, text: &str) -> Option<f64> {
+        let units = self.units();
+        units
+            .read(text.trim())
+            .map(|value| units.to_mm(value))
+            .filter(|value| *value >= 0.0)
+    }
+
+    fn next(&mut self, step: Step) -> CmdResult {
+        self.step = step;
+        CmdResult::NeedPoint
+    }
+
+    /// The first unused name of `Plan`, `Plan 2` ..
+    fn default_name(&self) -> String {
+        let taken = |set: &str| {
+            let first = format!("{set} 01");
+            self.set_named(set).is_some()
+                || self
+                    .drawing
+                    .pages
+                    .iter()
+                    .any(|(name, _)| name.eq_ignore_ascii_case(&first))
+        };
+        let plan = t!("Plan").into_owned();
+        if !taken(&plan) {
+            return plan;
+        }
+        (2..)
+            .map(|n| format!("{plan} {n}"))
+            .find(|name| !taken(name))
+            .unwrap_or(plan)
+    }
+
+    fn set_named(&self, name: &str) -> Option<&(String, Settings)> {
+        self.drawing
+            .sets
+            .iter()
+            .find(|(set, _)| set.eq_ignore_ascii_case(name))
+    }
+
+    fn choose_set(&mut self, name: &str) -> CmdResult {
+        let Some((set, settings)) = self.set_named(name).cloned() else {
+            return CmdResult::ReportError(
+                tf!("PLANSHEETS: there is no set of sheets named \"{}\".", name).into_owned(),
+            );
+        };
+        self.changing = Some(set);
+        self.settings = settings;
+        self.next(Step::Paper)
+    }
+
+    fn finish(&self, set: String) -> CmdResult {
+        CmdResult::Request(HostRequest::PlanSheets(Box::new(Request {
+            set,
+            settings: self.settings.clone(),
+            change: self.changing.is_some(),
+        })))
+    }
+
+    /// The overlap is answered: the sheets are known.
+    fn after_overlap(&mut self) -> CmdResult {
+        if let Err(error) = self.settings.grid() {
+            // The paper, the scale and the distances decide it together.
+            self.step = Step::Paper;
+            return CmdResult::ReportError(error.message());
+        }
+        match self.changing.clone() {
+            Some(set) => self.finish(set),
+            None => self.next(Step::Name),
+        }
+    }
+
+    fn name_set(&self, name: &str) -> CmdResult {
+        if name.contains(|c: char| c.is_control() || "<>/\\\":;?*|,=`".contains(c)) {
+            return CmdResult::ReportError(
+                tf!("PLANSHEETS: \"{}\" cannot be part of a layout name.", name).into_owned(),
+            );
+        }
+        if let Some((set, _)) = self.set_named(name) {
+            return CmdResult::ReportError(
+                tf!(
+                    "PLANSHEETS: there is a set named \"{}\" already. Use another name, or the Change option.",
+                    set
+                )
+                .into_owned(),
+            );
+        }
+        self.finish(name.to_string())
+    }
+
+    /// The area between two corners of a box drawn square to the screen.
+    fn take_area(&mut self, second: DVec3) -> bool {
+        let span = (second - self.first).truncate();
+        let size = DVec2::from_angle(self.settings.twist).rotate(span).abs();
+        if size.min_element() < 1e-6 {
+            return false;
+        }
+        self.settings.size = size;
+        self.settings.centre = (self.first + second).truncate() / 2.0;
+        true
+    }
+
+    /// The corners of a box of `size` about `centre`, closed.
+    fn outline(&self, centre: DVec2, size: DVec2) -> impl Iterator<Item = [f64; 3]> + use<> {
+        let to_world = DVec2::from_angle(-self.settings.twist);
+        let half = size / 2.0;
+        [
+            (-1.0, -1.0),
+            (1.0, -1.0),
+            (1.0, 1.0),
+            (-1.0, 1.0),
+            (-1.0, -1.0),
+        ]
+        .into_iter()
+        .map(move |(x, y)| {
+            let p = centre + to_world.rotate(DVec2::new(x, y) * half);
+            [p.x, p.y, 0.0]
+        })
+    }
+}
+
+impl CadCommand for PlanSheetsCommand {
+    fn name(&self) -> &'static str {
+        NAME
+    }
+
+    fn prompt(&self) -> String {
+        match self.step {
+            Step::First if self.drawing.sets.is_empty() => {
+                t!("PLANSHEETS  Specify first corner of the plan area:").into_owned()
+            }
+            Step::First => {
+                t!("PLANSHEETS  Specify first corner of the plan area or [Change]:").into_owned()
+            }
+            Step::Second => t!("PLANSHEETS  Specify opposite corner:").into_owned(),
+            Step::ChooseSet => {
+                let first = self.drawing.sets.first().map_or("", |(set, _)| set);
+                tf!(
+                    "PLANSHEETS  Enter the name of the set to change <{}>:",
+                    first
+                )
+                .into_owned()
+            }
+            Step::Paper => tf!(
+                "PLANSHEETS  Enter paper size (width,height or a name such as A3) or [Turn] <{}>:",
+                self.shown_paper()
+            )
+            .into_owned(),
+            Step::Scale if self.settings.scale.is_empty() => {
+                t!("PLANSHEETS  Enter scale, such as 1:75:").into_owned()
+            }
+            Step::Scale => tf!(
+                "PLANSHEETS  Enter scale, such as 1:75 <{}>:",
+                self.settings.scale
+            )
+            .into_owned(),
+            Step::Margin => tf!(
+                "PLANSHEETS  Enter margin on the paper <{}>:",
+                self.shown_with_unit(self.settings.margin)
+            )
+            .into_owned(),
+            Step::Overlap => tf!(
+                "PLANSHEETS  Enter overlap of the views on the paper <{}>:",
+                self.shown_with_unit(self.settings.overlap)
+            )
+            .into_owned(),
+            Step::Name => {
+                let (columns, rows) = self
+                    .settings
+                    .grid()
+                    .map_or((0, 0), |grid| (grid.columns, grid.rows));
+                tf!(
+                    "PLANSHEETS  Sheets: {} ({} across, {} down). Enter a name for the set <{}>:",
+                    columns * rows,
+                    columns,
+                    rows,
+                    self.default_name()
+                )
+                .into_owned()
+            }
+        }
+    }
+
+    fn options(&self) -> Vec<CmdOption> {
+        let named = |name: &String| CmdOption::new(name, name);
+        match self.step {
+            Step::First if !self.drawing.sets.is_empty() => {
+                vec![CmdOption::new(t!("Change").as_ref(), "C")]
+            }
+            Step::ChooseSet => self
+                .drawing
+                .sets
+                .iter()
+                .map(|(set, _)| named(set))
+                .collect(),
+            Step::Paper => vec![CmdOption::new(t!("Turn").as_ref(), "T")],
+            Step::Scale => self
+                .drawing
+                .scales
+                .iter()
+                .map(|(name, _)| named(name))
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    fn input_kind(&self) -> InputKind {
+        match self.step {
+            Step::First if !self.drawing.sets.is_empty() => InputKind::SingleToken,
+            Step::First | Step::Second => InputKind::Point,
+            _ => InputKind::FreeText,
+        }
+    }
+
+    fn point_step_accepts_keywords(&self) -> bool {
+        self.step == Step::First && !self.drawing.sets.is_empty()
+    }
+
+    fn on_point(&mut self, pt: DVec3) -> CmdResult {
+        match self.step {
+            Step::First => {
+                self.first = pt;
+                self.next(Step::Second)
+            }
+            Step::Second => {
+                if self.take_area(pt) {
+                    self.step = Step::Paper;
+                }
+                CmdResult::NeedPoint
+            }
+            _ => CmdResult::NeedPoint,
+        }
+    }
+
+    fn on_enter(&mut self) -> CmdResult {
+        match self.step {
+            Step::First | Step::Second => CmdResult::Cancel,
+            Step::ChooseSet => match self.drawing.sets.first().cloned() {
+                Some((set, _)) => self.choose_set(&set),
+                None => CmdResult::Cancel,
+            },
+            Step::Paper => self.next(Step::Scale),
+            // There is no scale to go on with until one is typed.
+            Step::Scale if self.settings.scale.is_empty() => CmdResult::NeedPoint,
+            Step::Scale => self.next(Step::Margin),
+            Step::Margin => self.next(Step::Overlap),
+            Step::Overlap => self.after_overlap(),
+            Step::Name => self.finish(self.default_name()),
+        }
+    }
+
+    fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
+        let text = text.trim();
+        let word = text.trim_start_matches('_').to_ascii_uppercase();
+        if text.is_empty() {
+            return Some(self.on_enter());
+        }
+        let not_a_distance = || {
+            CmdResult::ReportError(
+                tf!("PLANSHEETS: \"{}\" is not a distance on the paper.", text).into_owned(),
+            )
+        };
+        Some(match self.step {
+            Step::First if matches!(word.as_str(), "C" | "CHANGE") => {
+                if self.drawing.sets.is_empty() {
+                    return None;
+                }
+                self.next(Step::ChooseSet)
+            }
+            Step::First | Step::Second => return None,
+            Step::ChooseSet => self.choose_set(text),
+            Step::Paper if matches!(word.as_str(), "T" | "TURN") => {
+                self.settings.paper = self.settings.paper.yx();
+                CmdResult::NeedPoint
+            }
+            Step::Paper => match self.read_paper(text) {
+                Some(paper) => {
+                    self.settings.paper = paper;
+                    self.next(Step::Scale)
+                }
+                None => CmdResult::ReportError(
+                    tf!("PLANSHEETS: \"{}\" is not a paper size.", text).into_owned(),
+                ),
+            },
+            Step::Scale => match read_scale(text, &self.drawing.scales, self.drawing.sheet_unit) {
+                Some((label, factor, _)) => {
+                    self.settings.scale = label;
+                    self.settings.factor = self.units().to_mm(factor);
+                    self.next(Step::Margin)
+                }
+                None => CmdResult::ReportError(
+                    tf!("PLANSHEETS: \"{}\" is not a scale.", text).into_owned(),
+                ),
+            },
+            Step::Margin => match self.read_distance(text) {
+                Some(margin) => {
+                    self.settings.margin = margin;
+                    self.next(Step::Overlap)
+                }
+                None => not_a_distance(),
+            },
+            Step::Overlap => match self.read_distance(text) {
+                Some(overlap) => {
+                    self.settings.overlap = overlap;
+                    self.after_overlap()
+                }
+                None => not_a_distance(),
+            },
+            Step::Name => self.name_set(text),
+        })
+    }
+
+    fn on_mouse_move(&mut self, pt: DVec3) -> Option<WireModel> {
+        let points: Vec<[f64; 3]> = match self.step {
+            Step::First | Step::ChooseSet => return None,
+            Step::Second => {
+                if !self.take_area(pt) {
+                    return None;
+                }
+                self.outline(self.settings.centre, self.settings.size)
+                    .collect()
+            }
+            // The sheets, as soon as the scale tells how large they are.
+            Step::Margin | Step::Overlap | Step::Name if self.settings.grid().is_ok() => {
+                let grid = self.settings.grid().ok()?;
+                let size = grid.view / self.settings.factor;
+                let mut points = Vec::new();
+                for centre in grid.centres {
+                    // One closed loop per sheet, NaN between them.
+                    if !points.is_empty() {
+                        points.push([f64::NAN; 3]);
+                    }
+                    points.extend(self.outline(centre, size));
+                }
+                points
+            }
+            _ => self
+                .outline(self.settings.centre, self.settings.size)
+                .collect(),
+        };
+        Some(WireModel::solid_f64(
+            "plan_sheets_preview".to_string(),
+            points,
+            WireModel::CYAN,
+            false,
+        ))
+    }
+}
+
+// ── Autocomplete registry ─────────────────────────────────
+inventory::submit!(crate::command::CommandRegistration {
+    names: &["PLANSHEETS"]
+}); // PlanSheetsCommand

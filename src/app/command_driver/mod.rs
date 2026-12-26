@@ -1007,6 +1007,9 @@ impl OpenCADStudio {
             CmdResult::Request(HostRequest::MviewPlaceOnLayout { layout, view }) => {
                 return self.handle_mview_place_on_layout(layout, *view)
             }
+            CmdResult::Request(HostRequest::PlanSheets(request)) => {
+                self.plan_sheets_make(i, &request)
+            }
             CmdResult::Request(HostRequest::MviewBackToModel { first_open }) => {
                 if first_open {
                     let scene = &mut self.tabs[i].scene;

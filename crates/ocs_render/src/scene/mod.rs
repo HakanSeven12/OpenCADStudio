@@ -183,6 +183,7 @@ pub mod named_parameters;
 mod outline_detail;
 mod page_setup;
 mod paper;
+pub mod plan_sheets;
 pub mod preview;
 mod project;
 pub mod reference_only;

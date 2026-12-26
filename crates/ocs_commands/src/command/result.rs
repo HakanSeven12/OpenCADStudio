@@ -155,6 +155,8 @@ pub enum HostRequest {
     /// End that placement and return to model space. `first_open`: the layout
     /// opened for the first time and still lacks the viewport it gets then.
     MviewBackToModel { first_open: bool },
+    /// Split a plan over the layouts of a set (PLANSHEETS).
+    PlanSheets(Box<crate::modules::layout::plan_sheets::Request>),
     /// Quick-print the bounding box of the given selected entities to a PDF.
     QuickPrint(Vec<document::Handle>),
     /// Open the in-place editor (plain box or rich MText editor, per type) for

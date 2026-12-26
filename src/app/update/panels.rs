@@ -162,14 +162,11 @@ impl OpenCADStudio {
                     // The per-viewport freeze column follows the active viewport.
                     if crate::ui::ribbon::qat_list_source(&id).unwrap_or(&id)
                         == crate::ui::ribbon::widgets::LAYER_COMBO_ID
+                        && self.ribbon.open_dropdown.as_deref() != Some(id.as_str())
                     {
-                        self.refresh_layer_panel();
-                        // Refreshing the table restores creation defaults;
-                        // the combo must still show the selected object's layer.
+                        self.prepare_layer_dropdown();
+                        // The displayed layer follows the selection even when CLAYER differs.
                         self.sync_ribbon_from_selection();
-                        if self.ribbon.open_dropdown.as_deref() != Some(id.as_str()) {
-                            self.ribbon.layer_filter.clear();
-                        }
                     }
                     self.ribbon.toggle_dropdown(&id);
                     // Typing goes straight to the layer list's search box.

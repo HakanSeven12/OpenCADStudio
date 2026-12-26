@@ -2,8 +2,9 @@
 //! lengths.
 //!
 //! The library draws an alignment as runs of solved points. A transition
-//! of a shape it does not decode (its spiral in, spiral out or placed
-//! spiral) is not drawn, and neither is an element it cannot solve: the
+//! of a shape it does not decode is not drawn, nor is a transition between
+//! two curves of a shape other than the clothoid, nor an element it cannot
+//! solve, nor what is carried on from the end of any of these: the
 //! drawn pieces then stop on one side of the part and start again on the
 //! other. Measuring along the drawn pieces across that gap (a straight
 //! chord, or nothing) gives every station after it short by the part's
@@ -12,7 +13,7 @@
 //! from there; where the length is not stored, the stations after it are
 //! not known, and nothing may be read past it.
 
-use document::classes::aec::civil::{AlignmentElement, AlignmentElementKind as Kind, AlignmentPiece};
+use document::classes::aec::civil::{AlignmentElement, AlignmentElementKind as Kind, AlignmentPiece, SpiralShape};
 use document::classes::ToolsetEntity;
 use document::types::Vector2;
 
@@ -49,31 +50,38 @@ fn gaps_of(elements: &[AlignmentElement], pieces: &[(AlignmentPiece, f64, Vec<Ve
     }
     // The runs of elements the library does not draw, with their stored
     // lengths; a run is known only when every element in it stores its
-    // length and the element after it is placed on its own (not carried on
-    // from the run's end, which the library does not have).
+    // length. What is carried on from a run's end belongs to it: the
+    // library has no place to carry it on from.
     let mut runs: Vec<(usize, usize, Option<f64>)> = Vec::new();
-    let mut i = 0;
-    while i < elements.len() {
-        if undrawn_length(&elements[i]).is_none() {
-            i += 1;
-            continue;
+    for (i, e) in elements.iter().enumerate() {
+        let before = i.checked_sub(1).and_then(|b| end_radius(&elements[b].kind));
+        let open = runs.last().is_some_and(|r| r.1 == i);
+        let length = match undrawn(&e.kind, before) {
+            Some(length) => length,
+            None if open && !placed_on_its_own(&e.kind) => None,
+            None => continue,
+        };
+        if open {
+            let run = runs.last_mut().expect("an open run");
+            (run.1, run.2) = (i + 1, run.2.zip(length).map(|(a, l)| a + l));
+        } else {
+            runs.push((i, i + 1, length));
         }
-        let first = i;
-        let mut length = Some(0.0);
-        while i < elements.len() {
-            match undrawn_length(&elements[i]) {
-                Some(l) => length = length.map(|a| a + l),
-                None => break,
-            }
-            i += 1;
-        }
-        if i < elements.len() && !placed_on_its_own(&elements[i].kind) {
-            length = None;
-        }
-        runs.push((first, i, length));
     }
-    let leading = runs.first().filter(|r| r.0 == 0).map(|r| r.2);
-    let trailing = runs.last().filter(|r| r.1 == elements.len() && r.0 > 0).map(|r| r.2);
+    let apart = |a: Vector2, b: Vector2| (a.x - b.x).hypot(a.y - b.y) > GAP;
+    let mut leading = runs.first().filter(|r| r.0 == 0).map(|r| r.2);
+    let mut trailing = runs.last().filter(|r| r.1 == elements.len() && r.0 > 0).map(|r| r.2);
+    // An end the library could not solve for another reason: the drawn line
+    // does not reach the point the design stores for it.
+    if let (Some(first), Some(last)) = (elements.first(), elements.last()) {
+        let (from, to) = (pieces[0].2[0], *pieces[pieces.len() - 1].2.last().expect("two points"));
+        if leading.is_none() && first.previous == 0 && stored_start(&first.kind).is_some_and(|p| apart(p, from)) {
+            leading = Some(None);
+        }
+        if trailing.is_none() && last.next == 0 && stored_end(&last.kind).is_some_and(|p| apart(p, to)) {
+            trailing = Some(None);
+        }
+    }
     let inner: Vec<Option<f64>> = runs.iter().filter(|r| r.0 > 0 && r.1 < elements.len()).map(|r| r.2).collect();
 
     if let Some(length) = leading {
@@ -82,7 +90,7 @@ fn gaps_of(elements: &[AlignmentElement], pieces: &[(AlignmentPiece, f64, Vec<Ve
     let ends: Vec<usize> = (0..pieces.len() - 1)
         .filter(|&k| {
             let (a, b) = (pieces[k].2.last().expect("two points"), pieces[k + 1].2[0]);
-            (a.x - b.x).hypot(a.y - b.y) > GAP
+            apart(*a, b)
         })
         .collect();
     // Each gap between drawn pieces takes the length of the undrawn run in
@@ -117,12 +125,90 @@ fn linked(elements: Vec<AlignmentElement>) -> Vec<AlignmentElement> {
     }
 }
 
-/// The stored length of an element the library leaves undrawn (a
-/// transition of a shape it does not decode); `None` for an element it
-/// draws.
-fn undrawn_length(e: &AlignmentElement) -> Option<f64> {
-    match &e.kind {
-        Kind::SpiralIn { length, shape, .. } | Kind::SpiralOut { length, shape, .. } | Kind::PlacedSpiral { length, shape, .. } if !shape.solved() => Some(*length),
+/// Whether the library leaves an element undrawn, and the length the design
+/// stores for it: `None` for an element it draws, `Some(None)` for one it
+/// does not draw whose length is not stored. `before` is the signed radius
+/// the element before ends with ([`end_radius`]).
+fn undrawn(kind: &Kind, before: Option<f64>) -> Option<Option<f64>> {
+    match kind {
+        Kind::SpiralIn { length, shape, .. } | Kind::SpiralOut { length, shape, .. } if !shape.solved() => Some(Some(*length)),
+        Kind::CompoundSpiral { start_radius, end_radius, length, shape, .. } => {
+            (!transition_drawn(curved(*start_radius, false), curved(*end_radius, false), *length, *shape)).then_some(Some(*length))
+        }
+        Kind::PlacedSpiral { end_radius, length, clockwise, shape } => {
+            (!transition_drawn(before, curved(*end_radius, *clockwise), *length, *shape)).then_some(Some(*length))
+        }
+        Kind::BestFitArc { .. } | Kind::Other { .. } => Some(None),
+        _ => None,
+    }
+}
+
+/// Whether the library draws a transition of `shape` between two signed
+/// radii (`None`: straight). A clothoid it always draws; any other shape
+/// only out of or into a straight, or at one radius throughout, and the
+/// sine half-wave only while its tangent offset grows with its length.
+fn transition_drawn(from: Option<f64>, to: Option<f64>, length: f64, shape: SpiralShape) -> bool {
+    if shape == SpiralShape::Clothoid {
+        return true;
+    }
+    if !shape.solved() {
+        return false;
+    }
+    match (from, to) {
+        _ if length <= 1e-9 => true,
+        (None, None) => true,
+        (Some(a), Some(b)) => a == b,
+        (Some(r), None) | (None, Some(r)) => {
+            let x = (1.0 / 3.0 - 3.0 / (2.0 * std::f64::consts::PI.powi(2))) / 8.0;
+            shape != SpiralShape::SineHalfWave || 3.0 * x * length * length < r * r
+        }
+    }
+}
+
+/// A stored radius with its side, or `None` for a straight.
+fn curved(radius: f64, clockwise: bool) -> Option<f64> {
+    (radius.is_finite() && radius > 0.0 && radius < 1e12).then_some(if clockwise { -radius } else { radius })
+}
+
+/// The signed radius an element ends with: `None` for a straight end, not a
+/// number for a curve whose radius or side the element does not store.
+fn end_radius(kind: &Kind) -> Option<f64> {
+    match kind {
+        Kind::SpiralIn { radius, clockwise, .. } | Kind::FloatingArc { radius, clockwise, .. } | Kind::FloatingSpiralCurve { radius, clockwise, .. } => curved(*radius, *clockwise),
+        Kind::CompoundSpiral { end_radius, clockwise, .. } | Kind::PlacedSpiral { end_radius, clockwise, .. } => curved(*end_radius, *clockwise),
+        Kind::FloatingSpiralCurveTo { .. } | Kind::FloatingSpiralSpiralCurve { .. } | Kind::FloatingReverseSpiralsThrough { .. } => Some(f64::NAN),
+        kind => kind.is_arc().then_some(f64::NAN),
+    }
+}
+
+/// The point an alignment starting with this element starts at, where the
+/// element stores it.
+fn stored_start(kind: &Kind) -> Option<Vector2> {
+    match kind {
+        Kind::FixedLine { start, .. }
+        | Kind::FixedArc { start, .. }
+        | Kind::SpiralIn { start, .. }
+        | Kind::CompoundSpiral { start, .. }
+        | Kind::LineSpiralInto { start, .. }
+        | Kind::FloatingLineFrom { start }
+        | Kind::FloatingArcFromPoint { start, .. } => Some(*start),
+        _ => None,
+    }
+}
+
+/// The point an alignment ending with this element ends at, where the
+/// element stores it.
+fn stored_end(kind: &Kind) -> Option<Vector2> {
+    match kind {
+        Kind::FixedLine { end, .. }
+        | Kind::FixedArc { end, .. }
+        | Kind::FloatingLineTo { end }
+        | Kind::FloatingArcToPoint { end, .. }
+        | Kind::FloatingArcThrough { end }
+        | Kind::FloatingArcToDirection { end, .. }
+        | Kind::FloatingSpiralCurveTo { end, .. }
+        | Kind::FloatingSpiralSpiralCurve { end, .. }
+        | Kind::FloatingReverseSpiralsThrough { end, .. } => Some(*end),
         _ => None,
     }
 }
@@ -130,7 +216,21 @@ fn undrawn_length(e: &AlignmentElement) -> Option<f64> {
 /// Whether the library places this element from what it stores itself,
 /// not from where the element before it ends.
 fn placed_on_its_own(kind: &Kind) -> bool {
-    matches!(kind, Kind::FixedLine { .. } | Kind::FixedArc { .. } | Kind::SpiralIn { .. } | Kind::CompoundSpiral { .. } | Kind::LineSpiralInto { .. } | Kind::FloatingLineFrom { .. } | Kind::FloatingArcFromPoint { .. })
+    matches!(
+        kind,
+        Kind::FixedLine { .. }
+            | Kind::FixedArc { .. }
+            | Kind::SpiralIn { .. }
+            | Kind::CompoundSpiral { .. }
+            | Kind::LineSpiralInto { .. }
+            | Kind::FloatingLineFrom { .. }
+            | Kind::FloatingArcFromPoint { .. }
+            | Kind::FloatingLineOnNext { .. }
+            | Kind::FloatingArcOnNext { .. }
+            | Kind::OffsetSpiral { .. }
+            | Kind::Circle { .. }
+            | Kind::Points { .. }
+    )
 }
 
 /// Test help: alignments with a part the library does not draw, made from

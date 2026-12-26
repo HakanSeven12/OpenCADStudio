@@ -2,7 +2,6 @@
 //! drawn pieces: made-up elements near E 500,000, N 6,900,000.
 
 use super::*;
-use document::classes::aec::civil::SpiralShape;
 
 const E: f64 = 500_000.0;
 const N: f64 = 6_900_000.0;
@@ -100,4 +99,49 @@ fn nothing_undrawn() {
         piece(AlignmentPiece::Line, v(30.0, 1.0007), v(40.0, 1.0)),
     ];
     assert!(gaps_of(&elements, &pieces).is_empty());
+}
+
+fn compound(end_radius: f64, shape: SpiralShape) -> Kind {
+    Kind::CompoundSpiral { start: v(0.0, 0.0), direction: Vector2::new(1.0, 0.0), start_radius: 240.0, end_radius, length: 24.0, clockwise: false, shape }
+}
+
+/// The library draws a transition between two curves as a clothoid or at
+/// one radius only: a Bloss between two radii is a gap of its own length
+/// first in the alignment, last in it and between two lines (#5941).
+#[test]
+fn a_shaped_transition_between_two_curves_is_undrawn() {
+    let (a, b) = (v(23.93, 1.56), v(53.59, 6.04));
+    let drawn = [piece(AlignmentPiece::Line, a, b)];
+    let bloss = || compound(120.0, SpiralShape::Bloss);
+    assert_eq!(gaps_of(&chain(vec![bloss(), line(a, b)]), &drawn), vec![Gap { after: None, length: Some(24.0) }]);
+    assert_eq!(gaps_of(&chain(vec![line(a, b), bloss()]), &drawn), vec![Gap { after: Some(0), length: Some(24.0) }]);
+    let two = [piece(AlignmentPiece::Line, v(-10.0, 0.0), v(0.0, 0.0)), piece(AlignmentPiece::Line, a, b)];
+    let between = chain(vec![line(v(-10.0, 0.0), v(0.0, 0.0)), bloss(), line(a, b)]);
+    assert_eq!(gaps_of(&between, &two), vec![Gap { after: Some(0), length: Some(24.0) }]);
+    for drawn_kind in [compound(120.0, SpiralShape::Clothoid), compound(240.0, SpiralShape::Bloss)] {
+        let pieces = [piece(AlignmentPiece::Spiral, v(0.0, 0.0), a), piece(AlignmentPiece::Line, a, b)];
+        assert!(gaps_of(&chain(vec![drawn_kind, line(a, b)]), &pieces).is_empty());
+    }
+}
+
+/// A transition carried on from a curve is undrawn the same way, and what
+/// is carried on from an undrawn end is undrawn with it, its length unknown.
+#[test]
+fn what_follows_an_undrawn_end_is_undrawn_with_it() {
+    let placed = |shape| Kind::PlacedSpiral { end_radius: 120.0, length: 24.0, clockwise: false, shape };
+    let curve = arc(v(0.0, 0.0), v(20.0, 0.0));
+    let drawn = [piece(AlignmentPiece::Curve, v(0.0, 0.0), v(20.0, 0.0))];
+    assert_eq!(gaps_of(&chain(vec![curve.clone(), placed(SpiralShape::Bloss)]), &drawn), vec![Gap { after: Some(0), length: Some(24.0) }]);
+    let tail = chain(vec![curve, placed(SpiralShape::Bloss), Kind::FloatingLine { length: 5.0 }]);
+    assert_eq!(gaps_of(&tail, &drawn), vec![Gap { after: Some(0), length: None }]);
+}
+
+/// An end that is not solved for another reason shows by the drawn line not
+/// reaching the point stored for it.
+#[test]
+fn an_end_the_drawn_line_does_not_reach_is_a_gap() {
+    let flat = Kind::FixedArc { start: v(0.0, 0.0), mid: v(5.0, 0.0), end: v(10.0, 0.0) };
+    let drawn = [piece(AlignmentPiece::Line, v(10.0, 0.0), v(20.0, 0.0))];
+    let elements = chain(vec![flat, line(v(10.0, 0.0), v(20.0, 0.0))]);
+    assert_eq!(gaps_of(&elements, &drawn), vec![Gap { after: None, length: None }]);
 }

@@ -37,6 +37,7 @@ mod scale_list;
 mod layout_state;
 mod selection;
 mod sub_select;
+pub mod view_templates;
 pub use sub_select::SUB_PART_EDGE;
 
 use ocs_model::entities;

@@ -172,6 +172,63 @@ mod copy_and_viewport_commands {
         assert_eq!(overrides(&app, copies[0]), in_viewport);
     }
 
+    /// A copied viewport and the viewport of a copied layout follow the
+    /// source's view template, with the source's exceptions.
+    #[test]
+    fn copies_of_a_viewport_keep_its_view_template_and_exceptions() {
+        use ocs_session::view_templates as vt;
+        let mut app = new_app();
+        let (_, viewport) = sheet_and_viewport(&mut app, 1, 2);
+        let i = app.active_tab;
+        let document = &mut app.tabs[i].scene.session.document;
+        let layer = document.layers.get("0").unwrap().handle;
+        let id = vt::new_id(document);
+        let settings = vt::Settings {
+            lineweight: Some(35),
+            ..Default::default()
+        };
+        let rule = vt::Rule {
+            pattern: "*".into(),
+            settings,
+        };
+        let template = vt::ViewTemplate {
+            id,
+            name: "Plan".into(),
+            rules: vec![rule],
+            ..Default::default()
+        };
+        vt::store(document, &[template]);
+        vt::link(document, viewport, id).unwrap();
+        override_layer_zero(&mut app, viewport, 8);
+        let own = [
+            vt::Property::Color,
+            vt::Property::Linetype,
+            vt::Property::Lineweight,
+            vt::Property::Transparency,
+        ]
+        .map(|property| (layer, property));
+        let before = layout_viewport_handles(&app);
+        app.tabs[i].scene.select_entity(viewport, true);
+
+        let _ = app.run_command_line("COPY 0,0 300,0 ");
+        let copies = new_viewports(&app, &before);
+        assert_eq!(copies.len(), 1, "{}", out(&app));
+        let document = &app.tabs[i].scene.session.document;
+        assert_eq!(
+            vt::link_of(document, copies[0]),
+            vt::link_of(document, viewport)
+        );
+        assert_eq!(vt::exceptions(document, copies[0]), own);
+
+        let _ = app.copy_layout_named("Numbered".into(), Some("Copy".into()));
+        let document = &app.tabs[i].scene.session.document;
+        let linked = vt::linked_viewports(document, id);
+        assert_eq!(linked.len(), 4, "two on each layout");
+        for viewport in linked {
+            assert_eq!(vt::exceptions(document, viewport), own);
+        }
+    }
+
     /// SYNCPVIEWPORTS leaves the layout's own sheet viewport alone: picked
     /// after a viewport onto the model it is neither the master nor synced, so
     /// one viewport is left, nothing changes and the command line says why.

@@ -987,6 +987,7 @@ mod loader {
             .and_then(super::load_lockfile_from);
         let mut manager = PluginManager::new();
         manager.set_notification_handler(v4_support::notification_handler());
+        ocs_plugin_api::process::set_request_preparer(crate::plugin::pictures::unpack);
         let mut out = Vec::new();
         for d in &discovered {
             if !d.api_compatible() {

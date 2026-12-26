@@ -1,5 +1,6 @@
 //! Host-side V4 IPC reader and dispatcher helpers.
 
+use std::any::Any;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -7,6 +8,7 @@ use std::time::{Duration, Instant};
 use interprocess::local_socket::Stream;
 
 use crate::host::PluginNotification;
+use crate::ipc::protocol::PluginRequest;
 use crate::ipc::transport::{recv, TransportError};
 use crate::ipc::v4::protocol::PluginToHostV4;
 
@@ -25,8 +27,38 @@ pub enum HostIncoming {
     Request {
         id: u64,
         tab_id: Option<u64>,
-        payload: Box<crate::ipc::protocol::PluginRequest>,
+        payload: PreparedRequest,
     },
+}
+
+/// A request with what [`set_request_preparer`](crate::process::set_request_preparer)
+/// made ready for it, which lives until the request is served.
+pub struct PreparedRequest {
+    pub request: Box<PluginRequest>,
+    _ready: Option<Box<dyn Any + Send>>,
+}
+
+impl PreparedRequest {
+    /// Runs the preparer on this thread. A preparer that panics prepared
+    /// nothing: the host then does that work as it serves the request.
+    fn new(request: PluginRequest) -> Self {
+        let ready = crate::process::request_preparer().and_then(|prepare| {
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| prepare(&request)))
+                .unwrap_or_default()
+        });
+        Self {
+            request: Box::new(request),
+            _ready: ready,
+        }
+    }
+}
+
+impl std::ops::Deref for PreparedRequest {
+    type Target = PluginRequest;
+
+    fn deref(&self) -> &PluginRequest {
+        &self.request
+    }
 }
 
 /// Token-bucket rate limiter.
@@ -81,6 +113,9 @@ pub struct V4HostShared {
     /// Set while a dispatch runs without the host waiting for it: woken after
     /// every frame from the plugin and when the connection ends.
     pub waker: Mutex<Option<DispatchWaker>>,
+    /// Set while the reader thread makes a request ready: the plugin is not
+    /// silent, so a call that waits for it does not run out of time.
+    pub preparing: AtomicBool,
 }
 
 impl V4HostShared {
@@ -89,6 +124,7 @@ impl V4HostShared {
             writer: Mutex::new(Some(writer)),
             alive: AtomicBool::new(true),
             waker: Mutex::new(None),
+            preparing: AtomicBool::new(false),
         }
     }
 
@@ -149,14 +185,15 @@ pub fn run_host_reader_thread(
                     tab_id,
                     payload,
                 }) => {
-                    if incoming
-                        .send(HostIncoming::Request {
-                            id,
-                            tab_id,
-                            payload: Box::new(payload),
-                        })
-                        .is_err()
-                    {
+                    shared.preparing.store(true, Ordering::SeqCst);
+                    let payload = PreparedRequest::new(payload);
+                    let sent = incoming.send(HostIncoming::Request {
+                        id,
+                        tab_id,
+                        payload,
+                    });
+                    shared.preparing.store(false, Ordering::SeqCst);
+                    if sent.is_err() {
                         break;
                     }
                     shared.wake();

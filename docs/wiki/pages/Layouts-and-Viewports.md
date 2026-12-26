@@ -19,6 +19,8 @@ The **Model** tab and one tab per layout sit under the drawing area. Click a tab
 
 You can also start in model space: run `MVIEW`, pick two corners around an area, and place it on a layout at a scale. See [`MVIEW`](MVIEW-Command#from-model-space).
 
+For a plan too large for one sheet, run [`PLANSHEETS`](PLANSHEETS-Command) in model space. You give the paper size and the scale, and it makes as many layouts as the plan needs.
+
 To set what a viewport shows:
 
 1. Double-click inside the viewport to work in model space through it (`MSPACE`). Its border becomes thick.

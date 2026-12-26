@@ -3198,6 +3198,24 @@ fn merge_xref_block_content(
         prefix: prefix.to_string(),
     };
     let maps = import_xref_symbols(doc, &xref_doc, &mut naming);
+    // Display definitions are temporary. Tag only imported copies, never the
+    // definitions the host owns or the permanent copies made by BIND.
+    for handle in maps.image_defs.values() {
+        if let Some(document::objects::ObjectType::ImageDefinition(def)) =
+            doc.objects.get_mut(handle)
+        {
+            def.owner = br_handle;
+        }
+    }
+    for handle in maps.underlay_defs.values() {
+        if let Some(document::objects::ObjectType::UnderlayDefinition(def)) =
+            doc.objects.get_mut(handle)
+        {
+            if def.underlay_type == document::entities::UnderlayType::Pdf {
+                def.owner_handle = br_handle;
+            }
+        }
+    }
     // Dependent layers and linetypes carry the xref flag and their owning
     // reference, the way the file stores them; without it the host writes
     // plain records with a "|" in the name, which other readers reject.
@@ -3651,6 +3669,10 @@ fn remember_nested_scan(
     let mut owners = HashMap::default();
     owners.insert(key.root_key, key.path.as_str());
     for row in &scan.rows {
+        // Media have their paths rechecked on every report, independently of this walk.
+        if !matches!(row.kind, ocs_save::ExternalReferenceKind::Drawing) {
+            continue;
+        }
         if row.status == "Unloaded" {
             continue;
         }
@@ -3688,15 +3710,21 @@ fn remember_nested_scan(
 }
 
 fn reference_entry_from_row(
-    row: ocs_save::ExternalReferenceRow,
+    mut row: ocs_save::ExternalReferenceRow,
 ) -> crate::io::xref_model::ReferenceEntry {
     use crate::io::xref_model::{RefKind, RefStatus};
-    let mut entry = crate::io::xref_model::ReferenceEntry::new(row.key, row.name, RefKind::DwgXref);
+    graph::refresh_media(&mut row);
+    let kind = match row.kind {
+        ocs_save::ExternalReferenceKind::Drawing => RefKind::DwgXref,
+        ocs_save::ExternalReferenceKind::Image(_) => RefKind::Image,
+        ocs_save::ExternalReferenceKind::Pdf(_) => RefKind::Underlay,
+    };
+    let mut entry = crate::io::xref_model::ReferenceEntry::new(row.key, row.name, kind);
     entry.parent_key = Some(row.parent_key);
     entry.saved_path = row.locator;
     entry.found_at = row.found_at;
     entry.owner_resource = row.owner_resource;
-    entry.source_id = Some(row.source_id);
+    entry.source_id = (kind == RefKind::DwgXref).then_some(row.source_id);
     entry.diagnostic = row.diagnostic;
     entry.status = match row.status.as_str() {
         "Loaded" => RefStatus::Loaded,
@@ -3830,6 +3858,11 @@ fn collect_entries_impl(
     // Include unreferenced definitions too. They are actionable file
     // references (and standard reference managers expose them) rather than
     // silently disappearing from the palette.
+    let xref_owners: HashSet<Handle> = entries
+        .iter()
+        .filter(|e| e.kind == RefKind::DwgXref && e.key != 0)
+        .map(|e| Handle::new(e.key))
+        .collect();
     let mut referenced_images: HashSet<Handle> = HashSet::default();
     for e in doc.entities() {
         if let EntityType::RasterImage(img) = e {
@@ -3842,6 +3875,9 @@ fn collect_entries_impl(
         let ObjectType::ImageDefinition(def) = obj else {
             continue;
         };
+        if xref_owners.contains(&def.owner) {
+            continue;
+        }
         let is_unreferenced = !referenced_images.contains(handle);
         let key = handle.value();
         let mut entry = ReferenceEntry::new(key, file_name_only(&def.file_name), RefKind::Image);
@@ -3876,6 +3912,9 @@ fn collect_entries_impl(
         let ObjectType::UnderlayDefinition(def) = obj else {
             continue;
         };
+        if xref_owners.contains(&def.owner_handle) {
+            continue;
+        }
         let key = handle.value();
         let name = if def.name.trim().is_empty() {
             file_name_only(&def.file_path).to_owned()
@@ -5332,6 +5371,11 @@ fn remove_pipe_symbols(doc: &mut Document, name: &str) {
 }
 
 fn remove_dependent_symbols(doc: &mut Document, name: &str, layers_too: bool) {
+    let owner = doc
+        .block_records
+        .get(name)
+        .map(|br| br.handle)
+        .filter(|h| !h.is_null());
     let prefix = format!("{}|", name.to_uppercase());
     let is_dep = |n: &str| n.to_uppercase().starts_with(&prefix);
     // Dependent blocks first — their handles route the owned-entity cleanup.
@@ -5356,6 +5400,8 @@ fn remove_dependent_symbols(doc: &mut Document, name: &str, layers_too: bool) {
                 ObjectType::SortEntitiesTable(t) if dep_brs.contains(&t.block_owner_handle) => {
                     Some(*h)
                 }
+                ObjectType::ImageDefinition(def) if Some(def.owner) == owner => Some(*h),
+                ObjectType::UnderlayDefinition(def) if Some(def.owner_handle) == owner => Some(*h),
                 _ => None,
             })
             .collect();
@@ -5903,6 +5949,89 @@ mod tests {
         unload_reference, XrefStatus,
     };
     use crate::io::xref_model::{Pathtype, RefKind, RefStatus, RefType};
+    #[test]
+    fn nested_media_keep_their_owner_and_never_replace_a_host_definition() {
+        use crate::io::xref_model::{RefKind, RefStatus};
+        use document::entities::RasterImage;
+        use document::objects::{ImageDefinition, ObjectType, UnderlayDefinition};
+        use document::Document;
+
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path();
+        let sub = base.join("parts");
+        std::fs::create_dir(&sub).unwrap();
+        let mut media = Document::new();
+        let image = media.allocate_handle();
+        let mut def = ImageDefinition::with_dimensions("tile.tif", 2, 2);
+        def.handle = image;
+        media
+            .objects
+            .insert(image, ObjectType::ImageDefinition(def));
+        let mut raster = RasterImage::new("tile.tif", Vector3::ZERO, 2., 2.);
+        raster.definition_handle = Some(image);
+        media.add_entity(EntityType::RasterImage(raster)).unwrap();
+        let pdf = media.allocate_handle();
+        let mut def = UnderlayDefinition::pdf("notes.pdf", "1");
+        def.handle = pdf;
+        media
+            .objects
+            .insert(pdf, ObjectType::UnderlayDefinition(def));
+        let drawing = sub.join("sheet.dwg");
+        std::fs::write(
+            &drawing,
+            crate::io::save_to_bytes(&media, "dwg", media.version).unwrap(),
+        )
+        .unwrap();
+        let (mut host, first) = xref_doc_with("WEST", &drawing.to_string_lossy());
+        let mut east = document::tables::BlockRecord::new("EAST");
+        east.handle = host.allocate_handle();
+        east.flags.is_xref = true;
+        east.xref_path = drawing.to_string_lossy().into_owned();
+        let second = east.handle.value();
+        host.block_records.add(east).unwrap();
+        for name in ["WEST", "EAST"] {
+            host.add_entity(EntityType::Insert(document::entities::Insert::new(
+                name,
+                Vector3::ZERO,
+            )))
+            .unwrap();
+        }
+        let direct = host.allocate_handle();
+        let mut local = ImageDefinition::with_dimensions("tile.tif", 2, 2);
+        local.handle = direct;
+        host.objects
+            .insert(direct, ObjectType::ImageDefinition(local));
+        let verify = |doc: &Document, status| {
+            let entries = collect_entries(doc, base, &Default::default());
+            assert_eq!(entries.len(), 7);
+            assert!(entries
+                .iter()
+                .any(|e| e.key == direct.value() && e.parent_key.is_none()));
+            let mut keys = std::collections::HashSet::new();
+            for parent in [first, second] {
+                let child = |kind| {
+                    entries
+                        .iter()
+                        .find(|e| e.parent_key == Some(parent) && e.kind == kind)
+                        .unwrap()
+                };
+                assert_eq!(child(RefKind::Image).status, status);
+                assert_eq!(child(RefKind::Underlay).status, RefStatus::Unreferenced);
+                assert!(keys.insert(child(RefKind::Image).key));
+            }
+        };
+        verify(&host, RefStatus::NotFound);
+        std::fs::write(sub.join("tile.tif"), b"path lookup only").unwrap();
+        for _ in 0..2 {
+            super::resolve_xrefs(&mut host, base);
+            verify(&host, RefStatus::Loaded);
+        }
+        super::strip_resolved_xref_content(&mut host);
+        assert!(host.objects.contains_key(&direct));
+        assert_eq!(host.objects.values().filter(|o| matches!(o,
+            ObjectType::ImageDefinition(_) | ObjectType::UnderlayDefinition(_))).count(), 1);
+    }
+
 
     #[test]
     #[cfg(not(target_arch = "wasm32"))]

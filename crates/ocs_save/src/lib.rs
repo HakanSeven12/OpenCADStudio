@@ -649,4 +649,6 @@ mod tests {
 }
 
 mod xref_sources;
-pub use xref_sources::{ExternalDrawingSnapshot, ExternalReferenceRow, SourceRegistryCheckpoint};
+pub use xref_sources::{
+    ExternalDrawingSnapshot, ExternalReferenceKind, ExternalReferenceRow, SourceRegistryCheckpoint,
+};

@@ -125,7 +125,11 @@ impl NestedDrawings {
                     .unwrap_or_else(|e| e.into_inner())
                     .get(&key);
                 if let Some(scan) = cached.filter(|scan| scan.is_current()) {
-                    for row in &scan.rows {
+                    for row in scan
+                        .rows
+                        .iter()
+                        .filter(|r| matches!(r.kind, ocs_save::ExternalReferenceKind::Drawing))
+                    {
                         self.add(&row.name, &row.locator, row.found_at.as_deref());
                     }
                 } else if probe {

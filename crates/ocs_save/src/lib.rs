@@ -14,12 +14,11 @@
 //! returns documents over the same boundary in the opposite direction.
 
 use document::{
-    push_read_diagnostic, Document, DwgWriter, Format, ReadDiagnostic, ReadOutcome,
+    push_read_diagnostic, Document, DwgWriter, DxfWriter, Format, ReadDiagnostic, ReadOutcome,
     ReadStage, ReadStats,
 };
 
 mod dwg_read_limits;
-mod dxf;
 mod dxf_reference_integrity;
 mod ifccad;
 
@@ -39,7 +38,6 @@ pub use dwg_read_limits::{
     dwg_read_options, is_dwg_decompression_budget_error, DWG_DECOMPRESSED_MIN_BYTES,
     DWG_DECOMPRESSED_RATIO,
 };
-pub use dxf::{dxf_writer, read_dxf, read_dxf_bytes};
 pub use dxf_reference_integrity::{
     dwg_holds_all, dwg_skips_entity, dwg_skips_object, has_omitted_dxf_records, prune_omitted_dxf_records,
     prune_unwritable_dwg_records, records_lost_in_dwg, records_lost_in_dxf,
@@ -70,7 +68,7 @@ pub fn serialize_document(doc: &Document, ext: &str) -> Result<Vec<u8>, String> 
         } else {
             doc
         };
-        return dxf_writer(doc, None)
+        return DxfWriter::new(doc)
             .write_to_vec()
             .map_err(|e| e.to_string());
     }

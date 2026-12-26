@@ -148,8 +148,6 @@ A view of a model with thousands of faces no longer stops the window. `VIEWBASE`
 
 ## Saving
 
-DXF saves and reloads can retain the external block associated with a dependent layer. Invalid link data is reported before replacing an existing drawing.
-
 A save that the disk or the network drive refuses no longer costs the drawing. Some drives take every byte and only report at the end that there is no room; OCS did not look at that answer, said "Saved" and put the cut file in the place of the drawing, and its `.bak` could be cut the same way. Now the new file has to be whole on the disk before the backup or the drawing is touched. If it is not, the command line says that the drawing is not saved and why, the drawing stays marked as changed, and the old file and its backup stay as they were. This holds for DWG, DXF, IFCCAD, WBLOCK and the autosave copies. For DWG R12 to R2000 the last bytes could be lost on a plain full disk as well.
 
 ## Hatch boundaries

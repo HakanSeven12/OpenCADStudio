@@ -88,9 +88,9 @@ use document::entities::EntityType;
 // parse worker / the xref bytes registry instead.
 #[cfg(not(target_arch = "wasm32"))]
 use document::DwgReader;
-use document::{Document, DwgWriter};
+use document::{Document, DwgWriter, DxfWriter};
 #[cfg(not(target_arch = "wasm32"))]
-use document::acadrust::DxfReader;
+use document::{DxfReader, DxfReaderConfiguration};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, AtomicU8, Ordering};
 use std::sync::Arc;
@@ -523,9 +523,10 @@ pub fn load_bytes(name: &str, bytes: Vec<u8>) -> Result<Document, String> {
             Ok(doc)
         }
         "dxf" => {
-            let mut doc = ocs_save::read_dxf_bytes(bytes, false)
+            let mut doc = DxfReader::from_reader(Cursor::new(bytes))
                 .map_err(|e| e.to_string())?
-                .document;
+                .read()
+                .map_err(|e| e.to_string())?;
             fix_dxf_layout_plot_settings(&mut doc);
             fix_dxf_attribute_insertion(&mut doc);
             fix_viewport_status_flags(&mut doc);
@@ -1075,6 +1076,10 @@ fn read_drawing_snapshot(path: &Path) -> std::io::Result<DwgSnapshot> {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn read_dxf_path(path: &Path, failsafe: bool) -> Result<document::ReadOutcome, ReaderFailure> {
+    let config = DxfReaderConfiguration {
+        failsafe,
+        ..DxfReaderConfiguration::default()
+    };
     // Managed mode reads through the verified handle, never by path.
     let opened = if confined::work_folder().is_some() {
         read_drawing_snapshot(path)
@@ -1085,16 +1090,22 @@ fn read_dxf_path(path: &Path, failsafe: bool) -> Result<document::ReadOutcome, R
     } else {
         DxfReader::from_file(path).map_err(ReaderFailure::from_reader)
     };
-    let reader = match opened {
-        Ok(reader) => reader,
+    match opened {
+        Ok(reader) => reader
+            .with_configuration(config)
+            .read_with_stats()
+            .map_err(ReaderFailure::from_reader),
         Err(open_err) => {
             // Fall back to a shared-read snapshot when another editor holds
             // the DXF open (e.g. Windows sharing lock).
             let snapshot = read_drawing_snapshot(path).map_err(|_| open_err)?;
-            DxfReader::from_reader(snapshot).map_err(ReaderFailure::from_reader)?
+            DxfReader::from_reader(snapshot)
+                .map_err(ReaderFailure::from_reader)?
+                .with_configuration(config)
+                .read_with_stats()
+                .map_err(ReaderFailure::from_reader)
         }
-    };
-    ocs_save::read_dxf(reader, failsafe).map_err(ReaderFailure::from_reader)
+    }
 }
 
 /// Canonicalise legacy block-table origins to the post-R10 representation:
@@ -2044,6 +2055,8 @@ impl From<String> for OpenAttemptFailure {
     }
 }
 
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod dxf_xref_layer_tests;
 #[cfg(test)]
 mod last_used_sheet_tests;
 #[cfg(test)]
@@ -3037,7 +3050,10 @@ where
             if !options.preview {
                 doc.preview = None;
             }
-            let mut writer = ocs_save::dxf_writer(&doc, options.version);
+            let mut writer = DxfWriter::new(&doc);
+            if options.version == Some(document::DxfVersion::AC1009) {
+                writer = writer.with_version(document::DxfVersion::AC1009);
+            }
             if let Some(places) = options.precision {
                 writer = writer.with_precision(places);
             }
@@ -4613,7 +4629,7 @@ mod dimension_arrow_save_tests {
                     .read()
                     .unwrap()
             } else {
-                document::DxfReader::from_reader(std::io::Cursor::new(bytes))
+                DxfReader::from_reader(std::io::Cursor::new(bytes))
                     .unwrap()
                     .read()
                     .unwrap()
@@ -4659,9 +4675,6 @@ mod dimension_arrow_save_tests {
         );
     }
 }
-
-#[cfg(all(test, not(target_arch = "wasm32")))]
-mod dxf_xref_layer_tests;
 
 #[cfg(test)]
 mod layer_roundtrip_tests {

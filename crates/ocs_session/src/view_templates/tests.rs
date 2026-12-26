@@ -336,6 +336,35 @@ fn unlink_and_delete_leave_the_viewports_as_they_look() {
     }
 }
 
+/// An ID is no count: a link that another program copies into another drawing
+/// must not find a template there.
+#[test]
+fn template_ids_are_random() {
+    let ids: Vec<i64> = (0..100).map(|_| new_id()).collect();
+    let different: std::collections::HashSet<_> = ids.iter().collect();
+    assert_eq!(different.len(), ids.len());
+    assert!(ids.iter().all(|id| *id > 0) && ids.iter().any(|id| *id > i64::from(u32::MAX)));
+}
+
+#[test]
+fn a_link_remembers_the_scale_that_the_template_set() {
+    let (mut doc, id, [first, second]) = drawing(&["E-LITE"], vec![rule("E-*", FREEZE)]);
+    assert!(!set_link_scale(&mut doc, first, Some(0.5)), "no link");
+    link(&mut doc, first, id).unwrap();
+    link(&mut doc, second, id).unwrap();
+    let layers = link_of(&doc, first).unwrap().layers;
+    assert!(set_link_scale(&mut doc, first, Some(0.5)));
+    assert!(!set_link_scale(&mut doc, first, Some(0.5)), "no change");
+    let set = link_of(&doc, first).unwrap();
+    assert_eq!((set.scale, set.layers), (Some(0.5), layers));
+    assert_eq!(link_of(&doc, second).unwrap().scale, None);
+    assert!(set_link_scale(&mut doc, first, None));
+    assert_eq!(link_of(&doc, first).unwrap().scale, None);
+
+    unlink_all(&mut doc, [first, second]);
+    assert!(linked_viewports(&doc, id).is_empty());
+}
+
 #[test]
 fn a_removed_override_leaves_those_of_other_viewports() {
     let string = |text: &str| XRecordEntry::string(102, text);

@@ -6,6 +6,7 @@
 
 - Surfaces, pipes, structures and corridors are drawn as the view asks for. Seen from the top they show the plan symbols of their style, from any other direction their 3D bodies with the components the style shows in 3D. This holds in the model, in each sheet viewport and in a plot. A pipe has its wall, and a box culvert its rectangular section.
 - Profile and section views draw surfaces, pipes and structures with the components their style shows in a profile or a section. A section view takes its title and axis texts from its style.
+- A survey figure is drawn with its lines and arcs, not as the box around it. The boundary of a catchment, the marker of an intersection, and a mass haul view with its axes, grid and line are drawn with the components of their styles, also when the drawing holds no picture of them.
 - `ZOOM` Extents and Object, picking and the glow of a selection follow the 3D bodies in an angled view.
 - An online map captured into a drawing is shown where it lies. It moves with the image commands, a DWG save keeps it, and Properties lists its copyright lines.
 - PDF, DWF and DGN underlays of drawings that use the other name of their class are read as underlays. A material given to a face of a solid is read and written.

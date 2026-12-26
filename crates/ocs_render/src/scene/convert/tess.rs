@@ -2651,7 +2651,7 @@ pub(crate) fn proxy_wires(
     if let EntityType::Extended(entity) = e {
         if let document::entities::ExtendedEntityData::Civil(data) = &entity.data {
             if data.civil_kind().is_some()
-                && (!blob.as_deref().is_some_and(civil_drawn_cache) || crate::entities::civil::is_reduced(data) || crate::entities::corridor::shown(document, data).is_some())
+                && (!blob.as_deref().is_some_and(civil_drawn_cache) || crate::entities::civil::drawn_over_picture(data) || crate::entities::corridor::shown(document, data).is_some())
             {
                 return Some(
                     crate::entities::civil::decoded(data, e.common().handle.value(), document)
@@ -2731,7 +2731,7 @@ pub fn proxy_preview(
     if let EntityType::Extended(entity) = e {
         if let document::entities::ExtendedEntityData::Civil(data) = &entity.data {
             if data.civil_kind().is_some()
-                && (!blob.as_deref().is_some_and(civil_drawn_cache) || crate::entities::civil::is_reduced(data) || crate::entities::corridor::shown(document, data).is_some())
+                && (!blob.as_deref().is_some_and(civil_drawn_cache) || crate::entities::civil::drawn_over_picture(data) || crate::entities::corridor::shown(document, data).is_some())
             {
                 return crate::entities::civil::decoded(data, e.common().handle.value(), document)
                     .filter(|dec| !dec.is_empty());

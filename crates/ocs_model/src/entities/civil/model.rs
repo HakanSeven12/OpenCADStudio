@@ -18,7 +18,7 @@ pub fn model(data: &ToolsetEntity, handle: u64, document: &document::Document) -
             super::super::corridor::surface(document, Handle::new(handle)).map(|_| ()).or_else(|| surface_tin(data).map(|_| ()))?;
         }
         (CivilKind::Alignment | CivilKind::SampleLineGroup | CivilKind::Corridor | CivilKind::Parcel, _)
-        | (_, "AECC_FEATURE_LINE" | "AECC_GRADING" | "AECC_COGO_POINT") => {}
+        | (_, "AECC_FEATURE_LINE" | "AECC_GRADING" | "AECC_COGO_POINT" | SURVEY_FIGURE) => {}
         (CivilKind::Profile, _) => return profile_chain(data, document),
         // Their body shows them.
         (_, "AECC_PIPE" | "AECC_STRUCTURE" | "AECC_PRESSUREPIPE" | "AECC_FITTING" | "AECC_APPURTENANCE") => {
@@ -78,7 +78,7 @@ pub fn has_model(data: &ToolsetEntity) -> bool {
         Some(CivilKind::TinSurface | CivilKind::GridSurface | CivilKind::Alignment | CivilKind::SampleLineGroup | CivilKind::Corridor | CivilKind::Parcel | CivilKind::Profile)
     ) || matches!(
         data.dxf_name.as_str(),
-        "AECC_FEATURE_LINE" | "AECC_GRADING" | "AECC_COGO_POINT" | "AECC_PIPE" | "AECC_STRUCTURE" | "AECC_PRESSUREPIPE" | "AECC_FITTING" | "AECC_APPURTENANCE"
+        "AECC_FEATURE_LINE" | "AECC_GRADING" | "AECC_COGO_POINT" | SURVEY_FIGURE | "AECC_PIPE" | "AECC_STRUCTURE" | "AECC_PRESSUREPIPE" | "AECC_FITTING" | "AECC_APPURTENANCE"
     )
 }
 

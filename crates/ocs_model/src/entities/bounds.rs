@@ -810,7 +810,7 @@ fn drawn_object_bounds(
     } else {
         let cache = e.common().graphic_data.as_deref();
         let drawn = match (civil, cache) {
-            (_, Some(cache)) if civil.is_none() || civil_drawn_cache(cache) => {
+            (_, Some(cache)) if civil.is_none_or(|data| civil_drawn_cache(cache) && !crate::entities::civil::drawn_over_picture(data)) => {
                 crate::entities::proxy_graphics::decode(cache)
             }
             (Some(data), _) => {

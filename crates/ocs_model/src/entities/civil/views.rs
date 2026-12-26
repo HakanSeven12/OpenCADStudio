@@ -1,11 +1,13 @@
 //! What the views of sections and profiles show: the ground and the corridor
-//! a sample line cuts, and the network parts drawn along a profile.
+//! a sample line cuts, the network parts drawn along a profile and the volumes
+//! of a mass haul.
 
 use super::model::{corridor_shapes, pipe_section, structure_stages};
 use super::*;
 use glam::DVec2;
 
 const SECTION_LINE: usize = 0;
+const MASS_HAUL_LINE: usize = 0;
 const SHAPE_BORDER: usize = 0;
 const SHAPE_FILL: usize = 1;
 /// A part of a network drawn in a profile view, which names the part.
@@ -89,6 +91,47 @@ fn sample_line_path(line: &ToolsetEntity, document: &document::Document) -> Opti
         Some((offset, Vector2::new(at.point[0] + at.direction[1] * offset, at.point[1] - at.direction[0] * offset)))
     };
     vertices.left.iter().rev().chain([&(0.0, 0.0)]).chain(&vertices.right).map(place).collect()
+}
+
+/// The view of the mass haul of a sample line group: volumes over the stations
+/// of its alignment.
+pub(super) fn mass_haul_view(data: &ToolsetEntity, document: &document::Document, out: &mut Decoded) -> Option<()> {
+    let frame = data.mass_haul_view_frame()?;
+    let handles = data.decode().handles;
+    let style = handles.iter().filter_map(|h| object_arch(document, *h)).find(|o| o.dxf_name == "AECC_MASS_HAUL_VIEW_STYLE");
+    // The view names its line, the line its group, the group its alignment.
+    let named = |of: &ToolsetEntity, class: &str| of.decode().handles.into_iter().filter_map(|h| civil_of(document, h)).find(|named| named.dxf_name == class);
+    let alignment = named(data, "AECC_MASSHAULLINE")
+        .and_then(|line| line.decode().handles.into_iter().find_map(|h| arch_of(document, h, CivilKind::SampleLineGroup)))
+        .and_then(|group| alignment_among(document, &group.decode().handles));
+    let at = |station: f64, volume: f64| {
+        let p = frame.to_drawing(station, volume);
+        [p.x, p.y, 0.0]
+    };
+    let range = (frame.station_min, frame.station_max, frame.volume_min, frame.volume_max);
+    let field = |property: u32, _: &[u32]| (property == ALIGNMENT_NAME).then(|| alignment?.alignment_name()).flatten();
+    graph(document, style, range, &at, &[], &shown_stations(alignment), &field, out);
+    Some(())
+}
+
+/// A mass haul line in every view that names it.
+// ponytail: the line alone; its free haul line and areas are computed by the
+// application and come with the picture it saves. Views are found by a scan of
+// the drawing: keep an index if a drawing with many of them slows down.
+pub(super) fn mass_haul_line(data: &ToolsetEntity, handle: u64, document: &document::Document, out: &mut Decoded) -> Option<()> {
+    let run: Vec<[f64; 2]> = data.mass_haul_points().into_iter().map(|p| [p.x, p.y]).collect();
+    // Its style has components for profiles alone.
+    let components = style_components(document, &data.decode().handles, "AECC_MASS_HAUL_LINE_STYLE", ViewDirection::Profile);
+    let style = component(document, components.as_deref(), MASS_HAUL_LINE);
+    for entity in document.entities() {
+        let Some(view) = civil_of(document, entity.common().handle.value()).filter(|view| view.dxf_name == "AECC_MASS_HAUL_VIEW") else { continue };
+        let Some(frame) = view.mass_haul_view_frame().filter(|_| view.decode().handles.contains(&handle)) else { continue };
+        for part in between(&run, frame.station_min, frame.station_max) {
+            let points = part.into_iter().map(|[station, volume]| frame.to_drawing(station, volume)).map(|p| [p.x, p.y, 0.0]);
+            styled(out, style, points.collect());
+        }
+    }
+    Some(())
 }
 
 /// The parts of `run` between the first coordinates `low` and `high`.

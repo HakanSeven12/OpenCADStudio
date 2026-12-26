@@ -8,7 +8,7 @@ use document::classes::aec::civil as c3d;
 use document::classes::ToolsetObject;
 use document::classes::aec::civil::{
     display_station, parse_format, property, AlignmentPiece, CogoPoint, AssemblyLayout, CivilKind, DisplayComponent, LabelPart, LabelText,
-    ProfilePiece, ProfileViewFrame, TinSurface, ViewDirection,
+    ProfilePiece, ProfileViewFrame, TinSurface, ViewAxis, ViewDirection,
 };
 use document::objects::ObjectType;
 use document::entities::{EntityType, ExtendedEntityData};
@@ -1436,6 +1436,11 @@ fn decoded_in(data: &ToolsetEntity, handle: u64, document: &document::Document, 
         CivilKind::Other if data.dxf_name == "AECC_GRADING" => grading(handle, document, view, &mut out)?,
         CivilKind::Other if data.dxf_name == "AECC_COGO_POINT" => cogo_point(data, document, view, &mut out)?,
         CivilKind::Other if data.dxf_name == "AECC_GRAPH_SECTION_VIEW" => views::section_view(data, document, &mut out)?,
+        CivilKind::Other if data.dxf_name == "AECC_MASS_HAUL_VIEW" => views::mass_haul_view(data, document, &mut out)?,
+        CivilKind::Other if data.dxf_name == "AECC_MASSHAULLINE" => views::mass_haul_line(data, handle, document, &mut out)?,
+        CivilKind::Other if data.dxf_name == SURVEY_FIGURE => survey_figure(data, handle, document, view, &mut out)?,
+        CivilKind::Other if data.dxf_name == "AECC_CATCHMENT" => catchment(data, document, &mut out)?,
+        CivilKind::Other if data.dxf_name == "AECC_INTERSECTION" => intersection(data, document, &mut out)?,
         CivilKind::Parcel => parcel(data, handle, document, view, &mut out)?,
         CivilKind::Other if data.dxf_name == "AECC_PARCEL_SEGMENT" => lot_line(handle, document, &mut out)?,
         _ => return None,
@@ -2375,6 +2380,7 @@ fn other_properties(data: &ToolsetEntity, handle: u64, document: &document::Docu
                 rows
             })
             .unwrap_or_default(),
+        "AECC_CATCHMENT" | "AECC_INTERSECTION" | "AECC_MASSHAULLINE" => vec![row("Name", "ext_civil_name", data.decode().strings.get(2).cloned().unwrap_or_default())],
         "AECC_SVNETWORK" => data.survey_network_name().map(|n| vec![row("Name", "ext_civil_name", n)]).unwrap_or_default(),
         "AECC_SUPERELEVATION_DIAGRAM_VIEW" => match data.superelevation_view() {
             Some(v) => vec![row("Name", "ext_civil_name", v.name), row("Alignment", "ext_civil_alignment", name_of(v.alignment))],
@@ -3102,6 +3108,52 @@ fn feature_line(data: &ToolsetEntity, handle: u64, document: &document::Document
     }
     let components = style_components(document, &data.decode().handles, "AECC_FEATURELINE_STYLE", view);
     styled(out, component(document, components.as_deref(), FEATURE_LINE), points);
+    Some(())
+}
+
+const SURVEY_FIGURE: &str = "AECC_SVFIGURE";
+/// The first component of the styles of survey figures and catchments: the
+/// lines of the figure, the boundary of the catchment.
+const OUTLINE: usize = 0;
+
+/// Whether `data` is drawn from its record although the drawing holds a
+/// picture of it: a surface shown with less detail, and a survey figure, whose
+/// picture is the box around it.
+pub fn drawn_over_picture(data: &ToolsetEntity) -> bool {
+    is_reduced(data) || data.dxf_name == SURVEY_FIGURE
+}
+
+/// The lines of a survey figure, round where the container of its own keeps
+/// arcs.
+// ponytail: without the markers its style can show on its points: which of
+// the style's references marks which point is not known, and no style seen
+// shows one in plan.
+fn survey_figure(data: &ToolsetEntity, handle: u64, document: &document::Document, view: ViewDirection, out: &mut Decoded) -> Option<()> {
+    let own = site_topology(document, handle).filter(|topology| topology.edges.len() == 1).map(|topology| topology.edge_points(0));
+    let points = own.or_else(|| data.survey_figure_geometry().map(|figure| figure.vertices))?;
+    let components = style_components(document, &data.decode().handles, "AECC_SVFIGURE_STYLE", view);
+    styled(out, component(document, components.as_deref(), OUTLINE), points.into_iter().map(|p| [p.x, p.y, p.z]).collect());
+    Some(())
+}
+
+/// The boundary of a catchment, whose style draws in plan alone.
+fn catchment(data: &ToolsetEntity, document: &document::Document, out: &mut Decoded) -> Option<()> {
+    let boundary = data.catchment_boundary()?;
+    let components = style_components(document, &data.decode().handles, "AECC_CATCHMENT_STYLE", ViewDirection::Plan);
+    styled(out, component(document, components.as_deref(), OUTLINE), boundary.into_iter().map(|p| [p.x, p.y, p.z]).collect());
+    Some(())
+}
+
+/// An intersection is the marker of its style where its first road reaches
+/// it.
+fn intersection(data: &ToolsetEntity, document: &document::Document, out: &mut Decoded) -> Option<()> {
+    let station = *data.intersection_layout()?.road_stations.first()?;
+    let handles = data.decode().handles;
+    let road = crate::entities::corridor::path(alignment_among(document, &handles)?).ok()?;
+    let at = road.at(station)?.point;
+    let style = handles.iter().filter_map(|h| object_arch(document, *h)).find(|o| o.dxf_name == "AECC_INTERSECTION_STYLE")?;
+    let (symbol, drawn) = style.decode().handles.into_iter().find_map(|h| marker_style(document, h))?;
+    marker(out, drawn, Vector2::new(at[0], at[1]), &symbol, drawing_scale(document));
     Some(())
 }
 
@@ -4149,6 +4201,9 @@ const VIEW_GRID_HORIZONTAL_MINOR: usize = 26;
 const VIEW_GRID_VERTICAL_MAJOR: usize = 27;
 const VIEW_GRID_VERTICAL_MINOR: usize = 28;
 const VIEW_GRID_GEOMETRY_POINTS: usize = 29;
+/// A mass haul view has an axis more, at volume 0, ahead of its grid.
+const VIEW_MIDDLE: usize = 25;
+const AXIS_COMPONENTS: usize = 6;
 /// Offsets from an axis's line component to its other components.
 const AXIS_TITLE: usize = 1;
 const AXIS_MAJOR_ANNOTATION: usize = 2;
@@ -4195,13 +4250,20 @@ fn graph(
     let components = view_style.map(|s| s.display_components(|h| document.layers.iter().any(|l| l.handle.value() == h)));
     let style = |index| component(document, components.as_deref(), index);
     let scale = drawing_scale(document);
+    let mass_haul = view_style.filter(|s| s.dxf_name == "AECC_MASS_HAUL_VIEW_STYLE");
+    let grid = if mass_haul.is_some() { AXIS_COMPONENTS } else { 0 };
+    let middle = mass_haul.filter(|_| (e0..=e1).contains(&0.0));
+    if middle.is_some() {
+        styled(out, style(VIEW_MIDDLE), vec![at(s0, 0.0), at(s1, 0.0)]);
+    }
+    let middle = middle.and_then(|s| s.mass_haul_middle_axis());
     styled(out, style(VIEW_LEFT), vec![at(s0, e0), at(s0, e1)]);
     styled(out, style(VIEW_RIGHT), vec![at(s1, e0), at(s1, e1)]);
     styled(out, style(VIEW_TOP), vec![at(s0, e1), at(s1, e1)]);
     styled(out, style(VIEW_BOTTOM), vec![at(s0, e0), at(s1, e0)]);
     for &along in marks {
         if (s0..=s1).contains(&along) {
-            styled(out, style(VIEW_GRID_GEOMETRY_POINTS), vec![at(along, e0), at(along, e1)]);
+            styled(out, style(grid + VIEW_GRID_GEOMETRY_POINTS), vec![at(along, e0), at(along, e1)]);
         }
     }
     // What a label of the style reads, the value of an axis in its own field.
@@ -4259,35 +4321,50 @@ fn graph(
             };
             title(line + AXIS_TITLE, &name.text, place, name.offset, (name.text_height, name.rotation, 0.5));
         }
+        if let Some(name) = middle.as_ref().map(|axis| &axis.title) {
+            let place = at(part(s1, s0, name.location), 0.0);
+            title(VIEW_MIDDLE + AXIS_TITLE, &name.text, place, name.offset, (name.text_height, name.rotation, 0.5));
+        }
     }
     if let Some(axes) = view_style.and_then(|s| s.profile_view_axes()) {
         for elevation in multiples(e0, e1, axes.left.major_interval) {
-            styled(out, style(VIEW_GRID_HORIZONTAL_MAJOR), vec![at(s0, elevation), at(s1, elevation)]);
+            styled(out, style(grid + VIEW_GRID_HORIZONTAL_MAJOR), vec![at(s0, elevation), at(s1, elevation)]);
         }
         for elevation in multiples(e0, e1, axes.left.minor_interval) {
-            styled(out, style(VIEW_GRID_HORIZONTAL_MINOR), vec![at(s0, elevation), at(s1, elevation)]);
+            styled(out, style(grid + VIEW_GRID_HORIZONTAL_MINOR), vec![at(s0, elevation), at(s1, elevation)]);
         }
         for station in multiples(s0, s1, axes.bottom.major_interval) {
-            styled(out, style(VIEW_GRID_VERTICAL_MAJOR), vec![at(station, e0), at(station, e1)]);
+            styled(out, style(grid + VIEW_GRID_VERTICAL_MAJOR), vec![at(station, e0), at(station, e1)]);
         }
         for station in multiples(s0, s1, axes.bottom.minor_interval) {
-            styled(out, style(VIEW_GRID_VERTICAL_MINOR), vec![at(station, e0), at(station, e1)]);
+            styled(out, style(grid + VIEW_GRID_VERTICAL_MINOR), vec![at(station, e0), at(station, e1)]);
         }
-        // (side, axis, line component, ticks run along stations, fixed value,
-        // outward direction, text alignment)
+        let labels = |side: usize| texts.as_ref().map(|(_, axes)| [&axes[side].minor.label, &axes[side].major.label]);
+        // (labels, axis, line component, ticks run along stations, fixed
+        // value, outward direction, text alignment)
         let sides = [
-            (0, axes.left, VIEW_LEFT, false, s0, Vector2::new(-1.0, 0.0), [1.0, 0.5]),
-            (1, axes.right, VIEW_RIGHT, false, s1, Vector2::new(1.0, 0.0), [0.0, 0.5]),
-            (2, axes.top, VIEW_TOP, true, e1, Vector2::new(0.0, 1.0), [0.5, 0.0]),
-            (3, axes.bottom, VIEW_BOTTOM, true, e0, Vector2::new(0.0, -1.0), [0.5, 1.0]),
+            (labels(0), axes.left, VIEW_LEFT, false, s0, Vector2::new(-1.0, 0.0), [1.0, 0.5]),
+            (labels(1), axes.right, VIEW_RIGHT, false, s1, Vector2::new(1.0, 0.0), [0.0, 0.5]),
+            (labels(2), axes.top, VIEW_TOP, true, e1, Vector2::new(0.0, 1.0), [0.5, 0.0]),
+            (labels(3), axes.bottom, VIEW_BOTTOM, true, e0, Vector2::new(0.0, -1.0), [0.5, 1.0]),
         ];
-        for (side, axis, line, along_stations, fixed, outward, align) in sides {
+        let middle = middle.as_ref().map(|m| {
+            let axis = ViewAxis {
+                major_interval: m.major.interval,
+                minor_interval: m.minor.interval,
+                major_tick_size: m.major.size,
+                minor_tick_size: m.minor.size,
+                major_text_height: m.major.text_height,
+                minor_text_height: m.minor.text_height,
+            };
+            (Some([&m.minor.label, &m.major.label]), axis, VIEW_MIDDLE, true, 0.0, Vector2::new(0.0, -1.0), [0.5, 1.0])
+        });
+        for (labels, axis, line, along_stations, fixed, outward, align) in sides.into_iter().chain(middle) {
             let (from, to) = if along_stations { (s0, s1) } else { (e0, e1) };
             let point = |v: f64| {
                 let [x, y, _] = if along_stations { at(v, fixed) } else { at(fixed, v) };
                 Vector2::new(x, y)
             };
-            let labels = texts.as_ref().map(|(_, axes)| [&axes[side].minor.label, &axes[side].major.label]);
             for (which, (interval, size, height, ticks, annotation)) in [
                 (axis.minor_interval, axis.minor_tick_size, axis.minor_text_height, AXIS_MINOR_TICKS, AXIS_MINOR_ANNOTATION),
                 (axis.major_interval, axis.major_tick_size, axis.major_text_height, AXIS_MAJOR_TICKS, AXIS_MAJOR_ANNOTATION),

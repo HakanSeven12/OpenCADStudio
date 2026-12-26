@@ -987,20 +987,28 @@ impl super::OpenCADStudio {
         let entity = EntityType::MText(Box::new(mt.clone()));
         let anno = 1.0;
         // The editor shows the strokes over what is really behind it: the
-        // sheet in a paper layout, the model background otherwise. Resolve
-        // an MTEXT's entity colour just as the drawing does, including
-        // ByLayer and true colours. The fallback ink is for new text and
-        // table cells, which have no existing MTEXT colour to preserve.
-        let bg = self.tabs[i].scene.current_bg();
+        // sheet in a paper layout, the model background otherwise. A text
+        // being edited, or one with a colour of its own, takes the colour the
+        // drawing gives it. New text and table cells take the default ink:
+        // the layer they go on is not known here.
+        let scene = &self.tabs[i].scene;
+        let bg = scene.current_bg();
+        let contrast = tessellate::text_contrast_background(&entity, bg);
         let as_cell = self.table_edit_ui.table_cell_editor.is_some();
-        let ink = if !as_cell && (ed.original.is_some() || ed.object_color.is_some()) {
+        let is_stored = ed.editing.is_some() && ed.original.is_some();
+        let has_color = !matches!(
+            mt.common.color,
+            document::types::Color::ByLayer | document::types::Color::ByBlock
+        );
+        let ink = if !as_cell && (is_stored || has_color) {
             crate::scene::view::render::render_style_for_common_viewport(
-                &self.tabs[i].scene.session.document,
+                &scene.session.document,
                 &mt.common,
-                None,
-            ).0
+                scene.session.active_viewport,
+            )
+            .0
         } else {
-            preview_ink(bg)
+            preview_ink(contrast)
         };
         let mut wires: Vec<WireModel> = crate::entities::mtext::laid_out_as_cell_text(as_cell, || crate::entities::mtext::laid_out_for_editor(|| tessellate::tessellate(
             &self.tabs[i].scene.session.document,
@@ -1022,8 +1030,14 @@ impl super::OpenCADStudio {
         )));
         // Inline colour 7 (pure white or black) swaps like it does on the
         // drawing; other colours stay as authored.
-        for wire in &mut wires {
-            wire.color = crate::scene::view::render::adapt_to_bg(wire.color, bg);
+        // The text swaps against its background mask when it has one; the mask,
+        // which is only a fill and comes first, keeps its own colour.
+        let mask = tessellate::explicit_mtext_background(&entity)
+            .and_then(|_| wires.iter().position(|wire| wire.points.is_empty()));
+        for (at, wire) in wires.iter_mut().enumerate() {
+            if Some(at) != mask {
+                wire.color = crate::scene::view::render::adapt_to_bg(wire.color, contrast);
+            }
         }
         // Per-character boxes share the preview wires' absolute coordinate frame.
         let boxes = crate::entities::mtext::laid_out_as_cell_text(as_cell, || {

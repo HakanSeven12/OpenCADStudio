@@ -358,6 +358,10 @@ A picture inside a block, such as a logo in a title block, no longer plots with 
 
 `-FIELD` takes the handle of an attribute definition, so blocks inserted after that show the field, and `ATTSYNC` brings it to the placed ones. A code given with its `%<` and `>%` now keeps updating.
 
+A field in an attribute definition goes along when its block goes to another drawing by copy and paste, the Blocks palette, a tool palette or a sheet set. A drawing that gets its first field that way, or by `WBLOCK`, keeps it when saved as DWG.
+
+The MTEXT editor shows a text in its own colour or its layer's while you edit it.
+
 `VIEWTEMPLATE` makes a view template from a layer state and links layout viewports to it, so they keep the same layers and, if wanted, the same scale. `UPDATE` brings them up to date, a viewport changed by hand keeps its change until `RESET`, and `UNLINK` or `DELETE` leaves them as they look.
 
 ## Files

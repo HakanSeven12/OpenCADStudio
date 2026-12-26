@@ -1961,7 +1961,11 @@ pub enum ImageMsg {
     #[cfg(not(target_arch = "wasm32"))]
     PathPicked(Result<std::path::PathBuf, String>),
     /// Worker read/decode result for IMAGE/IMAGEATTACH/ATTACH/drop.
-    AttachRead(u64, u64, Result<(std::path::PathBuf, u32, u32), String>),
+    AttachRead(
+        u64,
+        u64,
+        Result<(std::path::PathBuf, ocs_model::media::image_source::DecodedImage), String>,
+    ),
     /// Result of the image file picker + pixel dimension decode.
     PickResult(Result<(std::path::PathBuf, u32, u32), String>),
     /// Open file-picker dialog for IMAGEEMBED command (async).

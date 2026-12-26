@@ -87,7 +87,7 @@ fn trailing_component(path: &str) -> &str {
 
 /// Is this reference an `http://`/`https://` URL? ASCII-case-insensitive
 /// prefix test without lower-casing (allocating) the whole reference.
-pub(crate) fn is_http_reference(path: &str) -> bool {
+pub fn is_http_reference(path: &str) -> bool {
     let bytes = path.as_bytes();
     (bytes.len() >= 7 && bytes[..7].eq_ignore_ascii_case(b"http://"))
         || (bytes.len() >= 8 && bytes[..8].eq_ignore_ascii_case(b"https://"))

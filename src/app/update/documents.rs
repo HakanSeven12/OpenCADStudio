@@ -1,6 +1,8 @@
 //! How the application handles opening, importing, saving and recovering drawings, external references, undo and redo, images, PDF, recent files, scripts and file associations.
 
 use super::*;
+use ocs_model::media::image_source::DecodedImage;
+use crate::modules::draw::draw::raster_image::ImageCommand;
 use crate::ui::messages::AttachFileMsg;
 use crate::ui::messages::DocumentFileMsg;
 use crate::ui::messages::ExternalChangeMsg;
@@ -1527,12 +1529,11 @@ impl OpenCADStudio {
     fn start_image_attach_command(
         &mut self,
         i: usize,
-        path: std::path::PathBuf,
-        pw: u32,
-        ph: u32,
+        cmd: ImageCommand,
+        path: &std::path::Path,
+        (pw, ph): (u32, u32),
     ) {
         use crate::command::CadCommand;
-        use crate::modules::draw::draw::raster_image::ImageCommand;
         let path_str = path.to_string_lossy().into_owned();
         let short = std::path::Path::new(&path_str)
             .file_name()
@@ -1541,7 +1542,6 @@ impl OpenCADStudio {
             .to_string();
         self.command_line
             .push_output(crate::tf!("IMAGE  \"{short}\": {pw}×{ph} px").as_ref());
-        let cmd = ImageCommand::new(path_str, pw, ph);
         self.command_line.push_info(&cmd.prompt());
         self.tabs[i].active_cmd = Some(Box::new(cmd));
     }
@@ -1552,7 +1552,6 @@ impl OpenCADStudio {
         image: crate::io::ole_embed::EmbeddedImage,
     ) {
         use crate::command::CadCommand;
-        use crate::modules::draw::draw::raster_image::ImageCommand;
         self.command_line.push_output(
             crate::tf!(
                 "IMAGEEMBED  \"{name}\": {w}×{h} px (embedded)",
@@ -1570,14 +1569,14 @@ impl OpenCADStudio {
     /// Decode an image file and measure its pixel size off the UI thread, then
     /// start `ImageCommand` on the drawing where the operation started.
     pub(in crate::app) fn read_image_for_attach(&mut self, path: std::path::PathBuf) -> Task<Message> {
-        self.read_image_for_attach_with(path, crate::io::image_file_size)
+        self.read_image_for_attach_with(path, crate::io::read_image_file)
     }
 
     /// [`Self::read_image_for_attach`] with an injectable reader for tests.
     pub(in crate::app) fn read_image_for_attach_with(
         &mut self,
         path: std::path::PathBuf,
-        reader: fn(std::path::PathBuf) -> Result<(std::path::PathBuf, u32, u32), String>,
+        reader: fn(std::path::PathBuf) -> Result<(std::path::PathBuf, DecodedImage), String>,
     ) -> Task<Message> {
         crate::servers::allow_chosen(&path);
         let tab = &self.tabs[self.active_tab];
@@ -1598,7 +1597,7 @@ impl OpenCADStudio {
         &mut self,
         tab_id: u64,
         generation: u64,
-        result: Result<(std::path::PathBuf, u32, u32), String>,
+        result: Result<(std::path::PathBuf, DecodedImage), String>,
     ) -> Task<Message> {
         self.file_jobs.pending_image_reads =
             self.file_jobs.pending_image_reads.saturating_sub(1);
@@ -1610,7 +1609,11 @@ impl OpenCADStudio {
             return Task::none();
         };
         match result {
-            Ok((path, pw, ph)) => self.start_image_attach_command(i, path, pw, ph),
+            Ok((path, picture)) => {
+                let size = (picture.source_width, picture.source_height);
+                let cmd = ImageCommand::unpacked(path.to_string_lossy().into_owned(), picture);
+                self.start_image_attach_command(i, cmd, &path, size);
+            }
             Err(e) if e != "Cancelled" => {
                 self.command_line
                     .push_error(crate::tf!("IMAGE: {e}").as_ref());
@@ -1705,7 +1708,8 @@ impl OpenCADStudio {
             }
             ImageMsg::PickResult(Ok((path, pw, ph))) => {
                 let i = self.active_tab;
-                self.start_image_attach_command(i, path, pw, ph);
+                let cmd = ImageCommand::new(path.to_string_lossy().into_owned(), pw, ph);
+                self.start_image_attach_command(i, cmd, &path, (pw, ph));
                 Task::none()
             }
             ImageMsg::PickResult(Err(e)) => {

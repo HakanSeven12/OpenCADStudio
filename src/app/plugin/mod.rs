@@ -124,6 +124,8 @@ pub mod ops {
 #[cfg(not(target_arch = "wasm32"))]
 pub mod plugin_classes;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod pictures;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod region_decoders;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod quad;

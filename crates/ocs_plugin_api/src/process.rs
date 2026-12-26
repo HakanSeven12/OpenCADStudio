@@ -35,7 +35,7 @@ use crate::host::{
 };
 use crate::ipc::protocol::{
     Document, EntityType, Handle, HostRequest, HostResponse, HostToPlugin, InteractiveEvent,
-    PluginToHost, RunnerHandshake, PLUGIN_TOKEN_ENV,
+    PluginRequest, PluginToHost, RunnerHandshake, PLUGIN_TOKEN_ENV,
 };
 use crate::ipc::server::handle_plugin_request;
 use crate::ipc::transport::{recv, send};
@@ -792,6 +792,23 @@ pub fn wake_background_waiters() {
 /// leaves a fresh signal for the next one.
 pub fn take_background_work() -> bool {
     BACKGROUND_WORK.swap(false, Ordering::AcqRel)
+}
+
+/// Makes ready what the host needs to serve a request, on the thread that
+/// reads the plugin's requests; what it returns lives until the request is
+/// served. `None` when there is nothing to do.
+pub type RequestPreparer = fn(&PluginRequest) -> Option<Box<dyn std::any::Any + Send>>;
+
+static REQUEST_PREPARER: std::sync::OnceLock<RequestPreparer> = std::sync::OnceLock::new();
+
+/// Install the [`RequestPreparer`] of every plugin connection. The first one
+/// stays.
+pub fn set_request_preparer(preparer: RequestPreparer) {
+    let _ = REQUEST_PREPARER.set(preparer);
+}
+
+pub(crate) fn request_preparer() -> Option<RequestPreparer> {
+    REQUEST_PREPARER.get().copied()
 }
 
 /// The UI language plugin runners started from now on are told
@@ -2648,7 +2665,7 @@ mod timeout_tests {
     use super::*;
     use crate::host::{DocumentReader, HostApi, ReaderEntity};
     use crate::ipc::protocol::{
-        HostRequest, HostResponse, HostToPlugin, PluginRequest, PluginResponse, PluginToHost,
+        HostRequest, HostResponse, HostToPlugin, PluginResponse, PluginToHost,
         RunnerHandshake,
     };
     use crate::ipc::transport::{recv, send};

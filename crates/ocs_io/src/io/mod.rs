@@ -2775,9 +2775,20 @@ pub async fn pick_image_file() -> Result<(PathBuf, u32, u32), String> {
     image_file_size(path)
 }
 
-/// An image file to attach and its size in pixels, as IMAGEATTACH places
-/// it: from its picker, or a file dropped on the drawing.
+/// An image file and its size in pixels.
 pub fn image_file_size(path: PathBuf) -> Result<(PathBuf, u32, u32), String> {
+    // Entity sizing truth: the file's ORIGINAL pixel dimensions, not the
+    // display-capped buffer's, so a downsampled aerial still places at its
+    // true aspect and default size (the cap is a rendering detail).
+    read_image_file(path)
+        .map(|(path, picture)| (path, picture.source_width, picture.source_height))
+}
+
+/// An image file to attach, unpacked, as IMAGEATTACH places it: from its
+/// picker, or a file dropped on the drawing.
+pub fn read_image_file(
+    path: PathBuf,
+) -> Result<(PathBuf, crate::media::image_source::DecodedImage), String> {
     let reference = path.to_string_lossy().into_owned();
     let short = std::path::Path::new(&reference)
         .file_name()
@@ -2801,10 +2812,7 @@ pub fn image_file_size(path: PathBuf) -> Result<(PathBuf, u32, u32), String> {
                 false => format!("\"{short}\" not found."),
             })
     })?;
-    // Entity sizing truth: the file's ORIGINAL pixel dimensions, not the
-    // display-capped buffer's, so a downsampled aerial still places at its
-    // true aspect and default size (the cap is a rendering detail).
-    Ok((path, decoded.source_width, decoded.source_height))
+    Ok((path, decoded))
 }
 
 /// INSERTOBJ: the system Insert Object window, then the file it names is

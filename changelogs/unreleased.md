@@ -328,3 +328,7 @@ A hairline is one pixel wide in a picture taken of the drawing on a scaled displ
 ## Sheets
 
 `PLANSHEETS` splits a plan too large for one sheet over several layouts: give the paper, the scale, the margin and the overlap, and each layout gets a locked viewport at the exact scale. *Change* makes a set again with other settings.
+
+A viewport of a layout inserted from a file keeps the outline that clips it.
+
+`VIEWTEMPLATE` makes a view template from a layer state and links layout viewports to it, so they keep the same layers and, if wanted, the same scale. `UPDATE` brings them up to date, a viewport changed by hand keeps its change until `RESET`, and `UNLINK` or `DELETE` leaves them as they look.

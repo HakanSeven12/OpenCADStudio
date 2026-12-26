@@ -14,6 +14,7 @@
 use glam::{DVec2, DVec3, Vec2Swizzles};
 
 use super::mview::read_scale;
+pub use crate::command::requests::{PlanSheetsRequest as Request, PlanSheetsSettings as Settings};
 use crate::command::result::HostRequest;
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind};
 use crate::scene::model::wire_model::WireModel;
@@ -24,25 +25,6 @@ pub const NAME: &str = "PLANSHEETS";
 
 /// The most sheets a run makes: a mistyped scale must not fill the drawing.
 pub const MOST_SHEETS: usize = 500;
-
-/// How a plan is split. Paper distances are millimetres.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Settings {
-    /// The middle of the plan area, in the world.
-    pub centre: DVec2,
-    /// Its width and height, in drawing units, square to the sheets.
-    pub size: DVec2,
-    /// The turn of the plan on the sheets, as VIEWTWIST counts it.
-    pub twist: f64,
-    pub paper: DVec2,
-    pub margin: f64,
-    /// How much of the plan two neighbours both show, on the paper.
-    pub overlap: f64,
-    /// The scale as it was typed or listed.
-    pub scale: String,
-    /// Millimetres of paper for one drawing unit, at that scale.
-    pub factor: f64,
-}
 
 /// The sheets a plan takes.
 #[derive(Clone, Debug, PartialEq)]
@@ -116,14 +98,6 @@ impl Settings {
             centres,
         })
     }
-}
-
-/// The set of sheets to make, or to make again when `change`.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Request {
-    pub set: String,
-    pub settings: Settings,
-    pub change: bool,
 }
 
 /// The name of the layout of sheet `number` of `set`, numbered so the names

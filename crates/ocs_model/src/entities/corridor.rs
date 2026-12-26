@@ -24,7 +24,7 @@ use document::{Document, EntityType, Handle};
 use ocs_corridor::{
     fit::{strip_edges, Face, Reach, Slopes, Step},
     Assembly, Baseline, BuiltRegion, CurveSpacing, Error, Fit, Frequency, Link, Node, Path,
-    PathPiece, PieceKind, Point, Profile, Pvi, Region, Shape,
+    PathPiece, PieceKind, Placed, Point, Profile, Pvi, Region, Shape, Site,
 };
 
 use super::corridor_site::Ground;
@@ -37,6 +37,10 @@ pub enum Note {
     /// A subassembly of the region (baseline, region, subassembly) has
     /// targets that are not followed.
     Targets(usize, usize, u64),
+    /// A line that a subassembly of the region (baseline, region,
+    /// subassembly) follows is not at every section: at the others it keeps
+    /// the assembly's shape, or the slope it takes besides.
+    Short(usize, usize, u64),
     /// A subassembly of the region (baseline, region, subassembly) takes
     /// the alignment's superelevation, which is not applied to it.
     Superelevation(usize, usize, u64),
@@ -46,6 +50,14 @@ pub enum Note {
     /// The baseline's profile has a curve that is no symmetric parabola and
     /// is followed by its points.
     ProfileCurve(usize),
+}
+
+impl Note {
+    /// Whether the rebuild left out something it does not follow. A line
+    /// that ends is followed as far as it goes.
+    pub fn loses(&self) -> bool {
+        !matches!(self, Self::Short(..))
+    }
 }
 
 /// One baseline as rebuilt.
@@ -408,8 +420,8 @@ fn benched_slopes(p: &Parameters, shape: &Shape, side: f64) -> Option<Vec<Face>>
     })
 }
 
-/// Whether a rebuild follows a width target of the subassembly `part`, and
-/// a surface target of it.
+/// Whether a rebuild follows a width or an elevation target of the
+/// subassembly `part`, and a surface target of it.
 pub(super) fn takes(part: &ToolsetEntity) -> (bool, bool) {
     let Some(shape) = part.subassembly_shape().map(|s| shape(&s)) else {
         return (false, false);
@@ -440,7 +452,8 @@ fn fitting(
     };
     let ((surface, surfaces), (line, lines)) =
         (of(c3d::TargetKind::Surface), of(c3d::TargetKind::Offset));
-    if surfaces || lines || of(c3d::TargetKind::Elevation).0.is_some() {
+    let (level, levels) = of(c3d::TargetKind::Elevation);
+    if surfaces || lines || levels || level.is_some_and(|t| surface.is_some() || !t.objects.iter().all(|o| ground.level_line(*o))) {
         return (None, true, left_tilt);
     }
     let reach = match line {
@@ -455,11 +468,13 @@ fn fitting(
     };
     let Some(surface) = surface else {
         if strip_edges(shape).is_none() {
-            return (None, reach.is_some(), left_tilt);
+            return (None, reach.is_some() || level.is_some(), left_tilt);
         }
+        // Several lines are told apart as those of a width are.
+        let level = level.map(|t| Reach { lines: t.objects.clone(), farthest: !t.farthest });
         let slope = cross.zip(tilt).map(|(c, t)| Slopes::new(t.iter().map(|(s, v)| (*s, v[c])).collect()));
         left_tilt &= slope.is_none();
-        let fit = (slope.is_some() || reach.is_some()).then_some(Fit::Strip { slope, reach });
+        let fit = (slope.is_some() || reach.is_some() || level.is_some()).then_some(Fit::Strip { slope, reach, level });
         return (fit, false, left_tilt);
     };
     let on = match surface.objects[..] {
@@ -490,6 +505,20 @@ fn fitting(
         }
         None => (None, true, left_tilt),
     }
+}
+
+/// Whether a line `fit` follows is missing at some section of `made`.
+fn is_short(fit: &Fit, path: &Path, made: &BuiltRegion, site: &dyn Site) -> bool {
+    let (reach, level) = match fit {
+        Fit::Strip { reach, level, .. } => (reach, level),
+        Fit::ToSurface { reach, .. } => (reach, &None),
+        Fit::Daylight { .. } => return false,
+    };
+    let places = || made.sections.iter().filter_map(|s| path.at(s.station));
+    let missing = |lines: &Option<Reach>, on: &dyn Fn(u64, &Placed) -> bool| {
+        lines.as_ref().is_some_and(|l| places().any(|at| !l.lines.iter().any(|h| on(*h, &at))))
+    };
+    missing(reach, &|h, at| !site.offsets(h, at).is_empty()) || missing(level, &|h, at| !site.levels(h, at).is_empty())
 }
 
 /// Works out the corridor `data` again from its definition.
@@ -558,6 +587,10 @@ pub(super) fn rebuild_defined(document: &Document, definition: &c3d::CorridorDef
             regions,
         };
         let regions = baseline.build(&ground)?;
+        for (r, (region, made)) in baseline.regions.iter().zip(&regions).enumerate() {
+            let short = region.assembly.nodes.iter().filter(|n| n.fit.as_ref().is_some_and(|f| is_short(f, &baseline.path, made, &ground)));
+            out.notes.extend(short.map(|n| Note::Short(b, r, n.key)));
+        }
         out.baselines.push(RebuiltBaseline { baseline, regions });
     }
     Ok(out)
@@ -574,6 +607,11 @@ pub struct Drawn {
 }
 
 impl Rebuilt {
+    /// Whether the rebuild lacks some of what the host application's has.
+    pub fn loses(&self) -> bool {
+        self.notes.iter().any(Note::loses)
+    }
+
     pub fn drawn(&self) -> Drawn {
         let mut out = Drawn::default();
         for line in &self.baselines {
@@ -627,7 +665,7 @@ struct Kept {
     /// surfaces at every drawing would take longer than drawing.
     from: Vec<u64>,
     print: u64,
-    seen: Vec<Option<Weak<EntityType>>>,
+    seen: Vec<Option<Seen>>,
     /// The rebuild; `None` when the sections the drawing holds are drawn.
     drawn: Option<Arc<Drawn>>,
     /// The surfaces of the rebuild.
@@ -640,14 +678,14 @@ impl Kept {
     /// Whether the corridor's inputs are as they were.
     fn holds(&mut self, document: &Document) -> bool {
         let now = seen(document, &self.from);
-        let same = |(a, b): (&Option<Weak<EntityType>>, &Option<Weak<EntityType>>)| match (a, b) {
-            (Some(a), Some(b)) => a.ptr_eq(b),
+        let same = |(a, b): (&Option<Seen>, &Option<Seen>)| match (a, b) {
+            (Some(a), Some(b)) => a.entity.ptr_eq(&b.entity) && a.beside == b.beside,
             (a, b) => a.is_none() && b.is_none(),
         };
         if self.seen.iter().zip(&now).all(same) {
             return true;
         }
-        let holds = fingerprint(&|h| document.get_entity(Handle::new(h)), &self.from) == Some(self.print);
+        let holds = fingerprint(&|h| source(document, h), &self.from) == Some(self.print);
         if holds {
             self.seen = now;
         }
@@ -657,8 +695,31 @@ impl Kept {
 
 /// The objects `from` as the drawing holds them. An edited one is another:
 /// the reference to the old one keeps its place from being used again.
-fn seen(document: &Document, from: &[u64]) -> Vec<Option<Weak<EntityType>>> {
-    from.iter().map(|h| document.get_entity_arc(Handle::new(*h)).map(|e| Arc::downgrade(&e))).collect()
+fn seen(document: &Document, from: &[u64]) -> Vec<Option<Seen>> {
+    let one = |h: &u64| {
+        let entity = document.get_entity_arc(Handle::new(*h))?;
+        let beside = match &*entity {
+            EntityType::Extended(x) => match &x.data {
+                ExtendedEntityData::Civil(data) => super::civil::feature_line_record(data, document),
+                _ => None,
+            },
+            _ => None,
+        };
+        let beside = beside.map(|bytes| {
+            let mut hasher = rustc_hash::FxHasher::default();
+            bytes.hash(&mut hasher);
+            hasher.finish()
+        });
+        Some(Seen { entity: Arc::downgrade(&entity), beside })
+    };
+    from.iter().map(one).collect()
+}
+
+/// An object as it was seen: which it was, and a fingerprint of the record
+/// that holds its points, for a feature line.
+struct Seen {
+    entity: Weak<EntityType>,
+    beside: Option<u64>,
 }
 
 /// Corridors kept at once, and states of each; the least recently drawn
@@ -721,7 +782,7 @@ fn own(document: &Document, corridor: u64) -> Weak<EntityType> {
 /// equal records do not.
 fn knows(kept: &lru::LruCache<u64, Vec<Kept>>, document: &Document) -> bool {
     let holds = |h: u64, was: &Weak<EntityType>| document.get_entity_arc(Handle::new(h)).is_some_and(|e| std::ptr::eq(Arc::as_ptr(&e), was.as_ptr()));
-    let by = |k: &Kept| holds(k.corridor, &k.own) || k.from.iter().zip(&k.seen).any(|(h, was)| was.as_ref().is_some_and(|w| holds(*h, w)));
+    let by = |k: &Kept| holds(k.corridor, &k.own) || k.from.iter().zip(&k.seen).any(|(h, was)| was.as_ref().is_some_and(|w| holds(*h, &w.entity)));
     kept.iter().flat_map(|(_, list)| list).any(by)
 }
 
@@ -732,8 +793,28 @@ fn rebuilds_of(document: &Document) -> Vec<Arc<Store>> {
     open.into_iter().filter(|s| s.lock().is_ok_and(|kept| knows(&kept, document))).collect()
 }
 
+/// An object of the drawing a corridor can be made from.
+#[derive(Clone, Copy)]
+pub struct Source<'a> {
+    pub entity: &'a EntityType,
+    /// [`line_print`] of it.
+    pub line: Option<u64>,
+}
+
 /// Finds an object of the drawing by its handle.
-pub type Find<'a> = dyn Fn(u64) -> Option<&'a EntityType> + 'a;
+pub type Find<'a> = dyn Fn(u64) -> Option<Source<'a>> + 'a;
+
+/// The object `handle` as the drawing holds it now.
+pub fn source(document: &Document, handle: u64) -> Option<Source<'_>> {
+    let entity = document.get_entity(Handle::new(handle))?;
+    Some(Source { entity, line: line_print(document, entity) })
+}
+
+/// A fingerprint of `entity`'s points when it is a line a target can follow.
+/// The points of a feature line are in its site's record, not in its own.
+pub fn line_print(document: &Document, entity: &EntityType) -> Option<u64> {
+    super::corridor_site::print(document, entity)
+}
 
 fn fingerprint(find: &Find, handles: &[u64]) -> Option<u64> {
     let mut hasher = rustc_hash::FxHasher::default();
@@ -741,11 +822,12 @@ fn fingerprint(find: &Find, handles: &[u64]) -> Option<u64> {
         match find(*h) {
             // One since erased: undoing that is another state.
             None => u64::MAX.hash(&mut hasher),
-            Some(EntityType::Extended(entity)) => match &entity.data {
+            Some(Source { line: Some(print), .. }) => print.hash(&mut hasher),
+            Some(Source { entity: EntityType::Extended(entity), .. }) => match &entity.data {
                 ExtendedEntityData::Civil(data) => data.raw_dwg_data.as_ref()?.hash(&mut hasher),
                 _ => return None,
             },
-            Some(other) => super::corridor_site::hash_line(other, &mut hasher)?,
+            Some(_) => return None,
         }
     }
     Some(hasher.finish())
@@ -766,7 +848,7 @@ pub fn inputs<'a>(find: &Find<'a>, data: &ToolsetEntity) -> Vec<u64> {
         for region in &b.regions {
             out.push(region.assembly);
             out.extend(region.targets.iter().flat_map(|t| &t.objects));
-            let layout = match find(region.assembly) {
+            let layout = match find(region.assembly).map(|s| s.entity) {
                 Some(EntityType::Extended(x)) => match &x.data {
                     ExtendedEntityData::Civil(a) if a.civil_kind() == Some(CivilKind::Assembly) => a.assembly_layout(),
                     _ => None,
@@ -821,7 +903,7 @@ pub fn keep_stored(kept: &Rebuilds, find: &Find, data: &ToolsetEntity) {
     let list = kept.get_or_insert_mut(key, Vec::new);
     if !list.iter().any(|k| k.print == print) {
         // None is seen: the drawing may hold other objects by now.
-        list.push(Kept { seen: from.iter().map(|_| Some(Weak::new())).collect(), from, print, corridor: 0, own: Weak::new(), drawn: None, surfaces: Arc::default(), said: None });
+        list.push(Kept { seen: from.iter().map(|_| Some(Seen { entity: Weak::new(), beside: None })).collect(), from, print, corridor: 0, own: Weak::new(), drawn: None, surfaces: Arc::default(), said: None });
     }
 }
 
@@ -944,14 +1026,14 @@ pub fn rebuilt(rebuilds: &Rebuilds, document: &Document, handle: Handle) -> Opti
 pub fn rebuild_drawn(rebuilds: &Rebuilds, document: &Document, handle: Handle) -> Result<Outcome, Error> {
     let data = civil(document, handle.value(), CivilKind::Corridor).ok_or_else(|| refuse("the object is not a corridor"))?;
     let built = rebuild(document, data)?;
-    if !built.notes.is_empty() && is_built(data) {
+    if built.loses() && is_built(data) {
         return Ok(Outcome::KeptBuilt { notes: built.notes });
     }
     let sections = built.section_count();
     if sections == 0 {
         return Err(refuse("the corridor has no region to build"));
     }
-    let find = |h: u64| document.get_entity(Handle::new(h));
+    let find = |h: u64| source(document, h);
     let from = inputs(&find, data);
     let prints = record(data).zip(fingerprint(&find, &from));
     let (key, print) = prints.ok_or_else(|| refuse("the corridor's records cannot be read"))?;

@@ -1959,6 +1959,7 @@ impl Scene {
         self.content_hints.has_face3d.set(None);
         self.content_hints.has_section_objects.set(None);
         self.content_hints.has_tables.set(None);
+        self.refresh_feature_line_followers();
         self.civil_follow.forget();
         self.session.rebuilds.follow(&self.session.document);
         // Default: also invalidate block definitions. Safe for every caller;
@@ -2127,6 +2128,7 @@ impl Scene {
         self.content_hints.has_face3d.set(None);
         self.content_hints.has_section_objects.set(None);
         self.content_hints.has_tables.set(None);
+        self.refresh_feature_line_followers();
         self.civil_follow.forget();
         self.session.rebuilds.follow(&self.session.document);
         self.invalidate_dependency_index();

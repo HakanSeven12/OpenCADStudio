@@ -66,7 +66,7 @@ fn set_built(document: &mut Document, handle: Handle, new: &CorridorDefinition) 
 pub(super) fn build_of(document: &Document, new: &CorridorDefinition) -> Result<CorridorBuild, Refusal> {
     let said = |e: ocs_corridor::Error| Refusal::Writer(e.to_string());
     let built = rebuild_defined(document, new).map_err(said)?;
-    if !built.notes.is_empty() {
+    if built.loses() {
         return Err(Refusal::Lossy);
     }
     build(&built).ok_or(Refusal::Lossy)

@@ -37,6 +37,8 @@ pub struct State {
     pub ranges: Vec<Option<(f64, f64)>>,
     /// The lines selected in the drawing, for width targets.
     pub lines: Vec<u64>,
+    /// Those of them with elevations of their own, for level targets.
+    pub levels: Vec<u64>,
     /// The region shown: its baseline and its place there.
     pub region: (usize, usize),
     pub fields: Fields,
@@ -118,6 +120,11 @@ impl State {
     /// The targets the shown region's assembly takes.
     pub fn shown_slots(&self) -> &[TargetSlot] {
         self.shown_region().and_then(|r| self.slots.get(&r.assembly)).map_or(&[], Vec::as_slice)
+    }
+
+    /// The selected lines a target of this kind can follow.
+    fn selected(&self, kind: TargetKind) -> &[u64] {
+        if kind == TargetKind::Elevation { &self.levels } else { &self.lines }
     }
 
     /// Fills the fields from the shown region.
@@ -215,7 +222,7 @@ impl State {
             t.objects = objects;
         } else {
             // The record's flag is the other way round: set, the nearest.
-            r.targets.push(RegionTarget { subassembly: slot.subassembly, name: slot.name, kind: slot.kind, objects, farthest: slot.kind == TargetKind::Offset });
+            r.targets.push(RegionTarget { subassembly: slot.subassembly, name: slot.name, kind: slot.kind, objects, farthest: slot.kind != TargetKind::Surface });
         }
     }
 
@@ -285,7 +292,10 @@ impl State {
                 }
             }
             M::Surface(slot, (_, h)) => self.set_target(slot, vec![h]),
-            M::Lines(slot) => self.set_target(slot, self.lines.clone()),
+            M::Lines(slot) => {
+                let lines = self.shown_slots().get(slot).map(|s| self.selected(s.kind).to_vec());
+                self.set_target(slot, lines.unwrap_or_default());
+            }
             M::Clear(slot) => self.set_target(slot, Vec::new()),
             M::Farthest(slot, on) => {
                 let Some(slot) = self.shown_slots().get(slot).cloned() else { return };
@@ -394,6 +404,9 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
         if open && slots.iter().any(|s| s.kind == TargetKind::Offset) {
             page = page.push(note(crate::tf!("For a width target, select its polylines or lines in the drawing before opening this panel: {} selected.", state.lines.len()).into_owned()));
         }
+        if open && slots.iter().any(|s| s.kind == TargetKind::Elevation) {
+            page = page.push(note(crate::tf!("A level target takes 3D polylines or feature lines selected the same way: {} selected.", state.levels.len()).into_owned()));
+        }
         for (i, slot) in slots.iter().enumerate() {
             let target = region.targets.iter().find(|t| t.subassembly == slot.subassembly && t.kind == slot.kind);
             let clear = || dialog_button_styled_opt(t!("Clear"), (open && target.is_some()).then(|| msg(M::Clear(i))), button::secondary);
@@ -403,11 +416,15 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
                 page = page.push(choose(crate::tf!("{}: surface", slot.part).into_owned(), chosen, surfaces, Box::new(move |n| msg(M::Surface(i, n)))).push(clear()));
             } else {
                 let count = target.map_or(0, |t| t.objects.len());
+                let caption = match slot.kind {
+                    TargetKind::Elevation => crate::tf!("{}: level", slot.part),
+                    _ => crate::tf!("{}: width", slot.part),
+                };
                 page = page.push(
                     row![
-                        text(crate::tf!("{}: width", slot.part).into_owned()).size(12).width(150),
+                        text(caption.into_owned()).size(12).width(150),
                         text(crate::tf!("{} line(s)", count).into_owned()).size(12).width(80),
-                        dialog_button_styled_opt(t!("Use selected"), (open && !state.lines.is_empty()).then(|| msg(M::Lines(i))), button::secondary),
+                        dialog_button_styled_opt(t!("Use selected"), (open && !state.selected(slot.kind).is_empty()).then(|| msg(M::Lines(i))), button::secondary),
                         clear(),
                     ]
                     .spacing(8)
@@ -458,8 +475,8 @@ mod tests {
         let line = CorridorBaseline { name: "Baseline (1)".into(), feature_line: 0, alignment: 1, profile: 2, regions: vec![region], stations: vec![], built: false };
         let now = CorridorDefinition { name: "C".into(), baselines: vec![line], ..CorridorDefinition::default() };
         let slot = |subassembly, name: &str, kind| TargetSlot { subassembly, part: "Part".into(), name: name.into(), kind };
-        let slots = HashMap::from([(10, vec![slot(11, "TargetHA", TargetKind::Offset), slot(12, "TargetDTM", TargetKind::Surface)])]);
-        let mut s = State { was: Some(Arc::new(now.clone())), now, slots, ranges: vec![Some((0.0, 100.0))], lines: vec![7, 8], ..State::default() };
+        let slots = HashMap::from([(10, vec![slot(11, "TargetHA", TargetKind::Offset), slot(12, "TargetDTM", TargetKind::Surface), slot(11, "TargetVA", TargetKind::Elevation)])]);
+        let mut s = State { was: Some(Arc::new(now.clone())), now, slots, ranges: vec![Some((0.0, 100.0))], lines: vec![7, 8], levels: vec![8], ..State::default() };
         s.show();
         s
     }
@@ -507,7 +524,12 @@ mod tests {
         assert_eq!((t[0].objects.as_slice(), t[0].farthest, t[1].objects.as_slice()), (&[7, 8][..], true, &[9][..]));
         s.update(M::Farthest(0, true));
         assert!(!s.shown_region().unwrap().targets[0].farthest);
+        // A level target of the same part, to the line that has levels.
+        s.update(M::Lines(2));
+        let t = &s.shown_region().unwrap().targets;
+        assert_eq!((t[0].objects.len(), t[2].subassembly, t[2].kind, t[2].objects.as_slice(), t[2].farthest), (2, 11, TargetKind::Elevation, &[8][..], true));
         s.update(M::Clear(1));
+        s.update(M::Clear(2));
         assert_eq!(s.shown_region().unwrap().targets.len(), 1);
         s.update(M::Assembly(("Other".into(), 20)));
         assert!(s.shown_region().unwrap().targets.is_empty() && s.changed());

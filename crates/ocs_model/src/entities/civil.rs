@@ -3023,9 +3023,9 @@ fn pressure_part(data: &ToolsetEntity, out: &mut Decoded) -> Option<()> {
 /// Plan component of a feature line style that draws the line.
 const FEATURE_LINE: usize = 0;
 
-/// A feature line keeps no geometry of its own: it is an edge of its site's
-/// topology, with the elevations in the nodes.
-fn feature_line(data: &ToolsetEntity, handle: u64, document: &document::Document, out: &mut Decoded) -> Option<()> {
+/// The topology of the site of the feature line `data`, and which of its
+/// edges the line is.
+fn feature_line_edge(data: &ToolsetEntity, handle: u64, document: &document::Document) -> Option<(c3d::Topology, usize)> {
     let container = object_arch(document, data.feature_line_container()?)?;
     // The site's gradings are listed with its members but own no edge.
     let grading = |h: &u64| match document.get_entity(Handle::new(*h)) {
@@ -3043,6 +3043,31 @@ fn feature_line(data: &ToolsetEntity, handle: u64, document: &document::Document
         }
         members.iter().position(|h| *h == handle)?
     };
+    Some((topology, index))
+}
+
+/// The points of the feature line `data`, each with the bulge of the piece
+/// it starts; `None` for another object.
+pub(super) fn feature_line_points(data: &ToolsetEntity, handle: u64, document: &document::Document) -> Option<Vec<([f64; 3], f64)>> {
+    if data.dxf_name != "AECC_FEATURE_LINE" {
+        return None;
+    }
+    let (topology, index) = feature_line_edge(data, handle, document)?;
+    Some(topology.edges.get(index)?.iter().map(|v| ([v.point.x, v.point.y, v.z], v.bulge)).collect())
+}
+
+/// The record that holds the points of the feature line `data`.
+pub(super) fn feature_line_record<'a>(data: &ToolsetEntity, document: &'a document::Document) -> Option<&'a [u8]> {
+    if data.dxf_name != "AECC_FEATURE_LINE" {
+        return None;
+    }
+    object_arch(document, data.feature_line_container()?)?.raw_dwg_data.as_deref()
+}
+
+/// A feature line keeps no geometry of its own: it is an edge of its site's
+/// topology, with the elevations in the nodes.
+fn feature_line(data: &ToolsetEntity, handle: u64, document: &document::Document, out: &mut Decoded) -> Option<()> {
+    let (topology, index) = feature_line_edge(data, handle, document)?;
     let points: Vec<[f64; 3]> = topology.edge_points(index).into_iter().map(|p| [p.x, p.y, p.z]).collect();
     // A grading's daylight or projection line draws with the grading's styles.
     // A grading without projection lines has 0 for their edges: an edge with

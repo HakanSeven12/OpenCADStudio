@@ -228,7 +228,7 @@ fn corridors_match_what_the_application_built() {
             let stored_tins: Vec<_> = surfaces.iter().map(|h| engine_tin(&doc, *h)).collect();
             // One that cannot be followed whole keeps what the file holds.
             let kept = matches!(rebuild_drawn(&rebuilds, &doc, x.common.handle), Ok(Outcome::KeptBuilt { .. }));
-            if kept == built.notes.is_empty() {
+            if kept != built.loses() {
                 failures.push(format!("{name}: kept as built {kept}, with notes {:?}", built.notes));
             }
             for (h, theirs) in surfaces.iter().zip(stored_tins) {
@@ -557,5 +557,83 @@ mod invented {
         let Some(EntityType::LwPolyline(line)) = doc.get_entity_mut(edge) else { panic!("the edge is a polyline") };
         line.vertices[2].location.y = -9.0;
         assert!(!drawn(&doc), "the target moved");
+    }
+
+    /// A lane whose edge takes its level from a line: a 3D polyline that
+    /// ends halfway, the same one going on, and a feature line. Raising
+    /// either undoes what was drawn.
+    #[test]
+    fn an_edge_takes_the_level_of_its_target() {
+        let mut doc = CadDocument::new();
+        doc.version = DxfVersion::AC1032;
+        let straight = [Vector2::new(0.0, 0.0), Vector2::new(100.0, 0.0)];
+        let alignment = add_alignment_with_curves(&mut doc, "Road", &straight, &[], None).unwrap();
+        let level = [Vector2::new(0.0, 50.0), Vector2::new(100.0, 50.0)];
+        let profile = add_profile(&mut doc, alignment, "Grade", &level, &[], None).unwrap();
+        let assembly = add_assembly(&mut doc, "Section", Vector3::new(300.0, 0.0, 0.0), None).unwrap();
+        let (lane, source) = strip("Lane", "3.5", "-0.07", &["ETW"]);
+        let part = add_pkt_subassembly(&mut doc, assembly, "Lane", &source, &lane, PktSide::Right, &[], None).unwrap();
+        let corridor = add_corridor(&mut doc, "Corridor", "B", "R", alignment, profile, assembly, None).unwrap();
+        // To the right of the road, from 50 up 2 %, as far as station 50.
+        let string = document::entities::Polyline3D::from_points(vec![Vector3::new(0.0, -5.0, 50.0), Vector3::new(50.0, -5.0, 51.0)]);
+        let string = doc.add_entity(EntityType::Polyline3D(string)).unwrap();
+        let site = document::classes::aec::civil::create::add_site(&mut doc, "Site", "").unwrap();
+        let vertices = |rise: f64| {
+            let at = |x: f64, z: f64| document::classes::aec::civil::create::FeatureLineVertex { point: Vector3::new(x, -6.0, z), bulge: 0.0, elevation_point: false };
+            [at(-1.0, 50.0), at(101.0, 50.0 + rise)]
+        };
+        let feature = document::classes::aec::civil::create::add_feature_line_vertices(&mut doc, site, "Kerb", &vertices(1.02), None).unwrap();
+        let mut doc = Document::from(doc);
+        let arch = |doc: &Document| {
+            let Some(EntityType::Extended(x)) = doc.get_entity(corridor) else { panic!("the corridor is in the drawing") };
+            let ExtendedEntityData::Civil(data) = &x.data else { panic!("the corridor reads as one") };
+            data.clone()
+        };
+        let follow = |doc: &mut Document, line: document::Handle| {
+            let target = document::classes::aec::civil::RegionTarget {
+                subassembly: part.value(),
+                name: "TargetVA".into(),
+                kind: document::classes::aec::civil::TargetKind::Elevation,
+                objects: vec![line.value()],
+                farthest: true,
+            };
+            document::classes::aec::civil::create::set_corridor_region_targets(doc, corridor, 0, &[target]).unwrap();
+        };
+        let check = |doc: &Document, edge: &dyn Fn(f64) -> f64| {
+            let built = rebuild(doc, &arch(doc)).unwrap();
+            let sections = &built.baselines[0].regions[0].sections;
+            assert!(sections.iter().any(|s| s.station < 50.0) && sections.iter().any(|s| s.station > 50.0));
+            for s in sections {
+                let points = &s.subassemblies[0].shape.points;
+                assert!((points[1].offset - 3.5).abs() < 1e-9, "the lane keeps its width");
+                assert!((points[1].elevation - edge(s.station)).abs() < 1e-9, "at {}: {points:?}", s.station);
+                assert_eq!((points[0].offset, points[0].elevation), (0.0, 0.0));
+            }
+            built.notes
+        };
+        let rebuilds = Rebuilds::default();
+        let drawn = |doc: &Document| ocs_model::entities::corridor::shown(doc, &arch(doc)).is_some();
+
+        follow(&mut doc, string);
+        let half = check(&doc, &|s| if s <= 50.0 { 0.02 * s } else { -0.07 });
+        assert_eq!(half, [Note::Short(0, 0, part.value())]);
+        let Ok(Outcome::Rebuilt { notes, .. }) = rebuild_drawn(&rebuilds, &doc, corridor) else { panic!("it is rebuilt") };
+        assert_eq!(notes, half);
+        assert!(drawn(&doc));
+        let Some(EntityType::Polyline3D(line)) = doc.get_entity_mut(string) else { panic!("the string is a 3D polyline") };
+        line.vertices[1].position.z = 50.5;
+        line.add_vertex(Vector3::new(100.0, -5.0, 49.5));
+        assert!(!drawn(&doc), "the string changed");
+        assert_eq!(check(&doc, &|s| if s <= 50.0 { 0.01 * s } else { 0.5 - 0.02 * (s - 50.0) }), []);
+
+        follow(&mut doc, feature);
+        assert_eq!(check(&doc, &|s| 0.01 * (s + 1.0)), []);
+        assert!(matches!(rebuild_drawn(&rebuilds, &doc, corridor), Ok(Outcome::Rebuilt { .. })));
+        assert!(drawn(&doc));
+        document::classes::aec::civil::create::set_feature_line_vertices(&mut doc, feature, &vertices(2.04)).unwrap();
+        assert!(!drawn(&doc), "the feature line rose");
+        assert_eq!(check(&doc, &|s| 0.02 * (s + 1.0)), []);
+        document::classes::aec::civil::create::set_feature_line_vertices(&mut doc, feature, &vertices(1.02)).unwrap();
+        assert!(drawn(&doc), "and is back");
     }
 }

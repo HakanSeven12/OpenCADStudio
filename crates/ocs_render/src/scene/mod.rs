@@ -1000,6 +1000,9 @@ impl Scene {
 pub struct EntityIndex {
     pub tree: pick::quadtree::QuadTree,
     pub unbounded_handles: Vec<Handle>,
+    // Association points can extend beyond the drawn entity (e.g. a
+    // trimmed ellipse's axes). Never enlarge the boxes used for culling.
+    dimension_extras: Vec<Handle>,
 }
 
 impl Scene {
@@ -17849,27 +17852,18 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         self.caches.associative_centermark_source_cache.borrow_mut().take();
     }
 
-    /// Spatial index + always-emit list for top-level entities. Lazily
-    /// rebuilt on `geometry_epoch` change.
-    ///
-    /// `tree` holds entities whose `bounding_box()` is finite and
-    /// non-degenerate. `unbounded_handles` holds entities whose bbox
-    /// is degenerate or non-finite — the legacy `entity_aabb` treated
-    /// those as `UNBOUNDED_AABB` (never culled), so the wire path must
-    /// always emit them regardless of view. Inserts/Viewports/Blocks
-    /// /BlockEnds are filtered out at build time and re-added by the
-    /// wire path via a separate scan (their WCS bbox depends on
-    /// transforms handled elsewhere).
-    pub fn entity_index(&self) -> std::cell::Ref<'_, EntityIndex> {
+    /// Reuse an up-to-date index or catch it up from the journal.
+    /// Callers doing a single lookup can decline a full rebuild.
+    fn cached_entity_index(&self) -> Option<std::cell::Ref<'_, EntityIndex>> {
         let scale = f64::from(self.display_settings.annotation_scale);
         {
             let cache = self.caches.entity_index_cache.borrow();
             if let Some((epoch, _)) = *cache {
                 if epoch == self.epochs.geometry_epoch {
                     drop(cache);
-                    return std::cell::Ref::map(self.caches.entity_index_cache.borrow(), |c| {
+                    return Some(std::cell::Ref::map(self.caches.entity_index_cache.borrow(), |c| {
                         &c.as_ref().unwrap().1
-                    });
+                    }));
                 }
             }
         }
@@ -17887,6 +17881,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         let cached_epoch = self.caches.entity_index_cache.borrow().as_ref().map(|c| c.0);
         if let Some(ce) = cached_epoch {
             if let Some(deltas) = self.replay_spatial_changes_since(ce) {
+                let mut extras = Vec::new();
                 let mut ops: Vec<IdxOp> = Vec::with_capacity(deltas.len());
                 for (h, kind) in &deltas {
                     match kind {
@@ -17902,7 +17897,12 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
                                     scale,
                                     e,
                                 ) {
-                                    Some(ab) => ops.push(IdxOp::SetBounded(*h, ab)),
+                                    Some(ab) => {
+                                        if dimension_assoc::source_outside_bounds(e) {
+                                            extras.push(*h);
+                                        }
+                                        ops.push(IdxOp::SetBounded(*h, ab));
+                                    }
                                     None => ops.push(IdxOp::SetUnbounded(*h)),
                                 },
                             }
@@ -17936,19 +17936,40 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
                     }
                     idx.unbounded_handles.retain(|x| !touched.contains(x));
                     idx.unbounded_handles.extend(unbounded_pushes);
+                    idx.dimension_extras.retain(|h| !touched.contains(h));
+                    idx.dimension_extras.extend(extras);
                     *epoch = self.epochs.geometry_epoch;
                     drop(cache);
-                    return std::cell::Ref::map(self.caches.entity_index_cache.borrow(), |c| {
+                    return Some(std::cell::Ref::map(self.caches.entity_index_cache.borrow(), |c| {
                         &c.as_ref().unwrap().1
-                    });
+                    }));
                 }
             }
         }
+        None
+    }
 
+    /// Spatial index + always-emit list for top-level entities. Lazily
+    /// rebuilt on `geometry_epoch` change.
+    ///
+    /// `tree` holds entities whose `bounding_box()` is finite and
+    /// non-degenerate. `unbounded_handles` holds entities whose bbox
+    /// is degenerate or non-finite — the legacy `entity_aabb` treated
+    /// those as `UNBOUNDED_AABB` (never culled), so the wire path must
+    /// always emit them regardless of view. Inserts/Viewports/Blocks
+    /// /BlockEnds are filtered out at build time and re-added by the
+    /// wire path via a separate scan (their WCS bbox depends on
+    /// transforms handled elsewhere).
+    pub fn entity_index(&self) -> std::cell::Ref<'_, EntityIndex> {
+        if let Some(index) = self.cached_entity_index() {
+            return index;
+        }
+        let scale = f64::from(self.display_settings.annotation_scale);
         let perf = crate::perf::enabled();
         let t_aabbs_start = perf.then(iced::time::Instant::now);
         let mut items: Vec<(Handle, [f64; 4])> = Vec::new();
         let mut unbounded: Vec<Handle> = Vec::new();
+        let mut dimension_extras = Vec::new();
         let mut union: Option<[f64; 4]> = None;
         // Measured side by side: one serial pass over half a million objects
         // was most of the index build at open.
@@ -17959,6 +17980,11 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
                 .document
                 .entities()
                 .filter(|e| !is_unindexable_entity(e))
+                .inspect(|e| {
+                    if dimension_assoc::source_outside_bounds(e) {
+                        dimension_extras.push(e.common().handle);
+                    }
+                })
                 .collect();
             let session = &self.session;
             let document = &session.document;
@@ -18015,6 +18041,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             EntityIndex {
                 tree,
                 unbounded_handles: unbounded,
+                dimension_extras,
             },
         ));
         std::cell::Ref::map(self.caches.entity_index_cache.borrow(), |c| &c.as_ref().unwrap().1)

@@ -168,6 +168,8 @@ A drawing with objects only another application can read (BricsCAD's mechanical 
 
 ## Dimension text
 
+Linear and aligned dimensions can reuse a current spatial index to find geometry at their definition points.
+
 `DIMTEDIT` with Left or Right puts the text at that end of the dimension line, whichever extension line was picked first; a dimension drawn from right to left had them the wrong way round. The text now stands inside the extension line, clear of the arrowhead, and Center keeps it above the line when the style says so (#5791).
 
 `DIMSPACE`, the Distribute option of `DIM` and `DIMTEDIT` move annotative dimensions on screen too. They changed the dimension, but not the place its annotation scale keeps, which is the one that is drawn (#5796).

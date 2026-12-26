@@ -106,13 +106,128 @@ pub struct ImageGpu {
     pub vertex_count: u32,
     pub instance_count: u32,
     pub bind_group: wgpu::BindGroup,
-    _texture: wgpu::Texture,
+    source_level: (usize, u32),
+    _texture: Arc<wgpu::Texture>,
     _sampler: Arc<wgpu::Sampler>,
     _params_buf: Arc<wgpu::Buffer>,
 }
 
+// Orthophotos have a whole-image preview and, on zoom, a separately
+// decoded region. Only the preview has uniform texel spacing over the quad.
+const OVERVIEW_SIDE: u32 = 512;
+
+fn large_ecw(model: &ImageModel) -> bool {
+    model.width.max(model.height) >= 2 * OVERVIEW_SIDE
+        && std::path::Path::new(&model.file_path)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("ecw"))
+}
+
+/// First mip the viewport needs, or `None` for a placement outside its pan
+/// margin. Use the same cropped projection and physical pixels as the render
+/// target. A perspective view, a packed detail atlas or a tiled upload keeps
+/// the original chain.
+fn first_mip(
+    model: &ImageModel,
+    view: glam::Mat4,
+    eye: glam::DVec3,
+    size: [u32; 2],
+    limit: u32,
+) -> Option<u32> {
+    if !large_ecw(model) || view.row(3) != glam::Vec4::W || size.contains(&0) {
+        return Some(0);
+    }
+    let half = glam::DVec2::from_array(size.map(f64::from)) * 0.5;
+    let view = view.as_dmat4();
+    let project = |i: usize| {
+        let world = super::super::split_sum(model.corners[i], model.corners_low[i]);
+        let relative = glam::DVec3::from_array(world) - eye;
+        view.transform_point3(relative).truncate() * half
+    };
+    let points: [_; 4] = std::array::from_fn(project);
+    if !points.iter().all(|p| p.is_finite()) {
+        return Some(0);
+    }
+    let edge = half * (1.0 + 2.0 * f64::from(super::OFFSCREEN_MARGIN_FRAC));
+    for axis in 0..2 {
+        if points.iter().all(|p| p[axis] < -edge[axis])
+            || points.iter().all(|p| p[axis] > edge[axis])
+        {
+            return None;
+        }
+    }
+    let (mut width, mut height) = (model.width, model.height);
+    if model.atlas.is_some() || width.max(height) > limit {
+        return Some(0);
+    }
+
+    // Leave room for trilinear filtering on both axes. Rotation, skew and
+    // partial visibility must not make a long edge look shorter.
+    let u = (points[1] - points[0]).length() * 1.25;
+    let v = (points[3] - points[0]).length() * 1.25;
+    let mut level = 0;
+    while width.max(height) / 2 >= OVERVIEW_SIDE
+        && f64::from(width / 2) >= u
+        && f64::from(height / 2) >= v
+    {
+        width /= 2;
+        height /= 2;
+        level += 1;
+    }
+    Some(level)
+}
+
+impl super::Pipeline {
+    pub(in crate::scene) fn sync_images(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        images: &Arc<Vec<ImageModel>>,
+        uniforms: &super::Uniforms,
+        size: [u32; 2],
+    ) {
+        if images.is_empty() {
+            self.gpu_images.clear();
+            self.cached_image_source = None;
+            return;
+        }
+        let eye = super::super::split_sum(uniforms.eye_high, uniforms.eye_low);
+        let limit = device.limits().max_texture_dimension_2d;
+        let levels: Vec<_> = images
+            .iter()
+            .map(|m| first_mip(m, uniforms.view_rot, eye.into(), size, limit))
+            .collect();
+        if self
+            .cached_image_source
+            .as_ref()
+            .is_some_and(|(source, previous)| Arc::ptr_eq(source, images) && *previous == levels)
+        {
+            return;
+        }
+        // Release obsolete levels before allocating their replacements. Keep
+        // shared tiles alive so the weak cache still hits when panning.
+        if !self.gpu_images.is_empty() {
+            let needed: rustc_hash::FxHashSet<_> = images
+                .iter()
+                .zip(&levels)
+                .filter_map(|(model, &level)| {
+                    level.map(|first| (Arc::as_ptr(&model.pixels) as usize, first))
+                })
+                .collect();
+            self.gpu_images
+                .retain(|image| needed.contains(&image.source_level));
+        }
+        self.gpu_images =
+            ImageGpu::with_levels(device, queue, images, &self.image_bgl1, |i| levels[i]);
+        self.cached_image_source = Some((Arc::clone(images), levels));
+    }
+}
+
 impl ImageGpu {
-    pub(super) fn gpu_bytes<'a>(&'a self, counter: &mut super::gpu_memory::ResourceCounter<'a>) -> u64 {
+    pub(super) fn gpu_bytes<'a>(
+        &'a self,
+        counter: &mut super::gpu_memory::ResourceCounter<'a>,
+    ) -> u64 {
         counter.buffer(&self.vertex_buffer)
             + counter.buffer(&self.instance_buffer)
             + counter.buffer(&self._params_buf)
@@ -125,24 +240,43 @@ impl ImageGpu {
         models: &[ImageModel],
         bgl1: &wgpu::BindGroupLayout,
     ) -> Vec<Self> {
+        Self::with_levels(device, queue, models, bgl1, |_| Some(0))
+    }
+
+    fn with_levels(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        models: &[ImageModel],
+        bgl1: &wgpu::BindGroupLayout,
+        level_for: impl Fn(usize) -> Option<u32>,
+    ) -> Vec<Self> {
         let mut slots = rustc_hash::FxHashMap::default();
-        let mut groups: Vec<Vec<&ImageModel>> = Vec::new();
+        let mut groups: Vec<(Vec<&ImageModel>, u32)> = Vec::new();
         // Back to front: an image's see-through pixels (a PDF page's paper)
         // blend over what lies under it only when that is drawn first; the
         // depth test alone would leave it out wherever the upper one drew.
         let mut order: Vec<(usize, &ImageModel)> = models.iter().enumerate().collect();
         order.sort_by(|a, b| a.1.draw_depth.total_cmp(&b.1.draw_depth));
         for (index, model) in order {
+            let Some(level) = level_for(index) else {
+                continue;
+            };
             let key = model
                 .render_instance
                 .map(|instance| (true, instance.source_id))
                 .unwrap_or((false, index as u64));
             let slot = *slots.entry(key).or_insert_with(|| {
                 let slot = groups.len();
-                groups.push(Vec::new());
+                groups.push((Vec::new(), level));
                 slot
             });
-            groups[slot].push(model);
+            // Translated instances share the finest visible level.
+            let (group, first) = &mut groups[slot];
+            group.push(model);
+            *first = (*first).min(level);
+        }
+        if groups.is_empty() {
+            return Vec::new();
         }
         let sampler = |mag_filter| {
             Arc::new(device.create_sampler(&wgpu::SamplerDescriptor {
@@ -161,13 +295,13 @@ impl ImageGpu {
         let pixelated = sampler(wgpu::FilterMode::Nearest);
         groups
             .into_iter()
-            .flat_map(|group| {
+            .flat_map(|(group, first)| {
                 let sampler = if group.first().is_some_and(|m| m.pixelated) {
                     &pixelated
                 } else {
                     &smooth
                 };
-                Self::new(device, queue, &group, bgl1, sampler)
+                Self::new(device, queue, &group, bgl1, sampler, first)
             })
             .collect()
     }
@@ -178,6 +312,7 @@ impl ImageGpu {
         models: &[&ImageModel],
         bgl1: &wgpu::BindGroupLayout,
         sampler: &Arc<wgpu::Sampler>,
+        first: u32,
     ) -> Vec<Self> {
         let Some(&model) = models.first() else {
             return Vec::new();
@@ -211,8 +346,7 @@ impl ImageGpu {
                         (delta[1] - high[1] as f64) as f32,
                         (delta[2] - high[2] as f64) as f32,
                     ],
-                    draw_depth: model.draw_depth
-                        + super::mesh_gpu::backdrop_order(model.backdrop),
+                    draw_depth: model.draw_depth + super::mesh_gpu::backdrop_order(model.backdrop),
                     _pad: [0.0; 3],
                 }
             })
@@ -257,6 +391,7 @@ impl ImageGpu {
                     queue,
                     model,
                     [x.data_start, y.data_start, width, height],
+                    first,
                     &tex_label,
                 );
                 let tex_view = texture.create_view(&wgpu::TextureViewDescriptor::default());
@@ -291,6 +426,7 @@ impl ImageGpu {
                     vertex_count: verts.len() as u32,
                     instance_count: instances.len() as u32,
                     bind_group,
+                    source_level: (Arc::as_ptr(&model.pixels) as usize, first),
                     _texture: texture,
                     _sampler: Arc::clone(sampler),
                     _params_buf: Arc::clone(&params_buf),
@@ -301,11 +437,23 @@ impl ImageGpu {
     }
 }
 
-/// Textures already uploaded per pixel buffer and tile, so every viewport
-/// showing the same raster samples one texture instead of building its own
-/// mip chain and copy (#3225). An entry lives while its buffer does.
-type TileKey = (usize, [u32; 4]);
-type TileEntry = (std::sync::Weak<Vec<u8>>, wgpu::Device, wgpu::Texture);
+/// Viewports requesting the same tile and first mip share one texture (#3225).
+type TileKey = (usize, [u32; 4], u32);
+type MipChain = Vec<(u32, u32, Arc<Vec<u8>>)>;
+
+// Returning to the whole map must not filter every full-size source again.
+// Keep only small CPU previews, bounded across all drawings on this thread.
+const PREVIEW_CACHE_BYTES: usize = 64 << 20;
+
+struct TileEntry {
+    pixels: std::sync::Weak<Vec<u8>>,
+    owner: wgpu::Device,
+    texture: std::sync::Weak<wgpu::Texture>,
+    // Keep small ordinary tiles with their pixels. Large tiles and ECW
+    // levels are held only while a drawing slot still needs them.
+    _resident: Option<Arc<wgpu::Texture>>,
+    preview: Option<MipChain>,
+}
 
 // Per thread: wgpu handles are not `Sync` on wasm32, and rendering happens on
 // one thread anyway.
@@ -314,7 +462,7 @@ thread_local! {
         Default::default();
 }
 
-/// Let go of every tile texture this thread keeps, and say how many there
+/// Forget every tile indexed by this thread, and say how many entries there
 /// were. A texture some slot still draws stays alive through that slot.
 pub fn release_tile_cache() -> usize {
     TILES.with_borrow_mut(|tiles| {
@@ -324,7 +472,7 @@ pub fn release_tile_cache() -> usize {
     })
 }
 
-/// How many tile textures this thread keeps.
+/// How many tile entries this thread indexes.
 pub fn tile_cache_len() -> usize {
     TILES.with_borrow(|tiles| tiles.len())
 }
@@ -335,18 +483,28 @@ fn tile_texture(
     queue: &wgpu::Queue,
     model: &ImageModel,
     tile: [u32; 4],
+    first: u32,
     label: &str,
-) -> wgpu::Texture {
-    let key = (Arc::as_ptr(&model.pixels) as usize, tile);
+) -> Arc<wgpu::Texture> {
+    let key = (Arc::as_ptr(&model.pixels) as usize, tile, first);
     TILES.with_borrow_mut(|tiles| {
-        if let Some((pixels, owner, texture)) = tiles.get(&key) {
-            if pixels.strong_count() > 0 && owner == device {
-                return texture.clone();
+        if let Some(entry) = tiles.get(&key) {
+            if entry.pixels.strong_count() > 0 && entry.owner == *device {
+                if let Some(texture) = entry.texture.upgrade() {
+                    return texture;
+                }
             }
         }
-        tiles.retain(|_, (pixels, owner, _)| pixels.strong_count() > 0 && owner == device);
-        let [x0, y0, width, height] = tile;
-        let levels = mip_chain(&model.pixels, model.width, x0, y0, width, height);
+        tiles.retain(|_, entry| {
+            entry.pixels.strong_count() > 0
+                && (entry.texture.strong_count() > 0 || entry.preview.is_some())
+                && entry.owner == *device
+        });
+        let levels = tiles
+            .remove(&key)
+            .and_then(|entry| entry.preview)
+            .unwrap_or_else(|| mip_chain(&model.pixels, model.width, tile, first));
+        let (width, height, _) = levels[0];
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some(label),
             size: wgpu::Extent3d {
@@ -382,9 +540,29 @@ fn tile_texture(
                 },
             );
         }
+        let preview = if first > 0 && width.max(height) <= OVERVIEW_SIDE {
+            let bytes = tiles
+                .values()
+                .filter_map(|entry| entry.preview.as_ref())
+                .chain(std::iter::once(&levels))
+                .flatten()
+                .map(|(_, _, rgba)| rgba.len())
+                .sum::<usize>();
+            (bytes <= PREVIEW_CACHE_BYTES).then_some(levels)
+        } else {
+            None
+        };
+        let texture = Arc::new(texture);
         tiles.insert(
             key,
-            (Arc::downgrade(&model.pixels), device.clone(), texture.clone()),
+            TileEntry {
+                pixels: Arc::downgrade(&model.pixels),
+                owner: device.clone(),
+                texture: Arc::downgrade(&texture),
+                _resident: (!large_ecw(model) && tile[2].saturating_mul(tile[3]) < 2 * 1024 * 1024)
+                    .then(|| Arc::clone(&texture)),
+                preview,
+            },
         );
         texture
     })
@@ -398,82 +576,94 @@ struct TileRange {
     data_end: u32,
 }
 
-/// A tile's pixels and its smaller levels down to 1×1, so a far view
-/// samples a level near its own size. A level keeps the most opaque of each
-/// 2×2 block unless all four are equally opaque (then their average): thin
-/// lines on a transparent page (PDF, DWF, DGN underlays) stay visible when
-/// zoomed out instead of falling between samples, and opaque images are
-/// averaged as usual.
+/// Build the same mip pyramid as a full upload. The levels before `first`
+/// are needed only to compute the next level. Let them go as we descend.
 fn mip_chain(
-    pixels: &[u8],
+    pixels: &Arc<Vec<u8>>,
     stride: u32,
-    x0: u32,
-    y0: u32,
-    w: u32,
-    h: u32,
-) -> Vec<(u32, u32, Vec<u8>)> {
-    let (stride, x0, y0) = (stride as usize, x0 as usize, y0 as usize);
-    let mut base = Vec::with_capacity(w as usize * h as usize * 4);
-    for row in 0..h as usize {
-        let start = ((y0 + row) * stride + x0) * 4;
-        base.extend_from_slice(&pixels[start..start + w as usize * 4]);
-    }
-    let mut levels = vec![(w, h, base)];
+    [x0, y0, mut w, mut h]: [u32; 4],
+    first: u32,
+) -> MipChain {
+    // A whole image already has tightly packed rows. A tile with a gutter
+    // needs its own contiguous copy before upload.
+    let mut current =
+        if x0 == 0 && y0 == 0 && w == stride && pixels.len() == w as usize * h as usize * 4 {
+            Arc::clone(pixels)
+        } else {
+            let mut tile = Vec::with_capacity(w as usize * h as usize * 4);
+            for y in y0..y0 + h {
+                let start = (y as usize * stride as usize + x0 as usize) * 4;
+                tile.extend_from_slice(&pixels[start..start + w as usize * 4]);
+            }
+            Arc::new(tile)
+        };
+    let mut levels = Vec::new();
+    let mut level = 0;
     loop {
-        let (pw, ph, prev) = levels.last().expect("base level");
-        if *pw == 1 && *ph == 1 {
+        if level >= first {
+            levels.push((w, h, Arc::clone(&current)));
+        }
+        if w == 1 && h == 1 {
             break;
         }
-        let (pw, ph) = (*pw as usize, *ph as usize);
-        let (nw, nh) = ((pw / 2).max(1), (ph / 2).max(1));
-        let mut next = vec![0u8; nw * nh * 4];
-        for y in 0..nh {
-            let y0 = (2 * y).min(ph - 1) * pw;
-            let y1 = (2 * y + 1).min(ph - 1) * pw;
-            let row_out = y * nw * 4;
-            for x in 0..nw {
-                let x0 = (2 * x).min(pw - 1);
-                let x1 = (2 * x + 1).min(pw - 1);
-                let i00 = (y0 + x0) * 4;
-                let i10 = (y0 + x1) * 4;
-                let i01 = (y1 + x0) * 4;
-                let i11 = (y1 + x1) * 4;
-                let a0 = prev[i00 + 3];
-                let out = row_out + x * 4;
-                if prev[i10 + 3] == a0 && prev[i01 + 3] == a0 && prev[i11 + 3] == a0 {
-                    next[out] = ((prev[i00] as u32
-                        + prev[i10] as u32
-                        + prev[i01] as u32
-                        + prev[i11] as u32
-                        + 2)
-                        >> 2) as u8;
-                    next[out + 1] = ((prev[i00 + 1] as u32
-                        + prev[i10 + 1] as u32
-                        + prev[i01 + 1] as u32
-                        + prev[i11 + 1] as u32
-                        + 2)
-                        >> 2) as u8;
-                    next[out + 2] = ((prev[i00 + 2] as u32
-                        + prev[i10 + 2] as u32
-                        + prev[i01 + 2] as u32
-                        + prev[i11 + 2] as u32
-                        + 2)
-                        >> 2) as u8;
-                    next[out + 3] = a0;
-                } else {
-                    let mut best = i00;
-                    for idx in [i10, i01, i11] {
-                        if prev[idx + 3] >= prev[best + 3] {
-                            best = idx;
-                        }
-                    }
-                    next[out..out + 4].copy_from_slice(&prev[best..best + 4]);
-                }
-            }
-        }
-        levels.push((nw as u32, nh as u32, next));
+        current = Arc::new(half_rgba(&current, w as usize, h as usize));
+        w = (w / 2).max(1);
+        h = (h / 2).max(1);
+        level += 1;
     }
     levels
+}
+
+fn half_rgba(pixels: &[u8], width: usize, height: usize) -> Vec<u8> {
+    let (w, h) = ((width / 2).max(1), (height / 2).max(1));
+    let mut out = vec![0; 4 * w * h];
+    let pixels = pixels.as_chunks::<4>().0;
+    let row = |(y, dst): (usize, &mut [u8])| {
+        let start = 2 * y * width;
+        let end = (2 * y + 1).min(height - 1) * width;
+        let top = &pixels[start..start + width];
+        let bottom = &pixels[end..end + width];
+        if width == 1 {
+            dst.copy_from_slice(&mip_texel([top[0], top[0], bottom[0], bottom[0]]));
+            return;
+        }
+        for ((out, a), b) in dst
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(top.as_chunks::<2>().0)
+            .zip(bottom.as_chunks::<2>().0)
+        {
+            *out = mip_texel([a[0], a[1], b[0], b[1]]);
+        }
+    };
+    // A row pair reads only the preceding level. Split large reductions
+    // across the existing worker pool and finish the small tail locally.
+    #[cfg(not(target_arch = "wasm32"))]
+    if w * h >= 256 * 256 && h >= 8 {
+        use rayon::prelude::*;
+        out.par_chunks_mut(w * 4)
+            .with_min_len(8)
+            .enumerate()
+            .for_each(row);
+        return out;
+    }
+    out.chunks_mut(w * 4).enumerate().for_each(row);
+    out
+}
+
+/// Keep fine lines on transparent underlays. For mixed alpha the last
+/// most opaque texel wins. Otherwise average the four colours, rounding up
+/// at the half as in the original filter.
+#[inline]
+fn mip_texel([a, b, c, d]: [[u8; 4]; 4]) -> [u8; 4] {
+    if a[3] == b[3] && a[3] == c[3] && a[3] == d[3] {
+        let avg =
+            |i: usize| ((a[i] as u16 + b[i] as u16 + c[i] as u16 + d[i] as u16 + 2) / 4) as u8;
+        [avg(0), avg(1), avg(2), a[3]]
+    } else {
+        [a, b, c, d].into_iter().max_by_key(|px| px[3]).unwrap()
+    }
 }
 
 fn tile_ranges(size: u32, limit: u32) -> Vec<TileRange> {
@@ -613,4 +803,240 @@ fn interpolate3(start: [f32; 3], end: [f32; 3], t: f32) -> [f32; 3] {
         start[1] + (end[1] - start[1]) * t,
         start[2] + (end[2] - start[2]) * t,
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glam::{DVec3, Mat4, Vec3};
+
+    fn photo(rect: [f64; 4]) -> ImageModel {
+        let mut model = ImageModel::from_rgba_rect(vec![255; 4], 1, 1, rect).unwrap();
+        model.file_path = "tile.EcW".into();
+        model.pixelated = true;
+        model.width = 4096;
+        model.height = 4096;
+        model
+    }
+
+    #[test]
+    fn whole_image_upload_shares_the_source_and_skips_only_finer_mips() {
+        let pixels = Arc::new((0..17 * 13 * 4).map(|i| (i * 43) as u8).collect());
+        let tile = [0, 0, 17, 13];
+        let full = mip_chain(&pixels, 17, tile, 0);
+        assert!(Arc::ptr_eq(&pixels, &full[0].2));
+        for first in 1..full.len() {
+            let partial = mip_chain(&pixels, 17, tile, first as u32);
+            assert_eq!(partial, full[first..]);
+        }
+    }
+
+    #[test]
+    fn mip_filter_preserves_alpha_ties_rounding_and_short_axes() {
+        // With equal alpha, round channels up at the half. With different
+        // alpha, the last most opaque pixel wins, including ties.
+        let px = [
+            [1, 0, 255, 7],
+            [2, 1, 255, 7],
+            [3, 0, 255, 7],
+            [4, 1, 254, 7],
+        ];
+        assert_eq!(mip_texel(px), [3, 1, 255, 7]);
+        let mut mixed = px;
+        mixed[0][3] = 128;
+        mixed[2][3] = 128;
+        assert_eq!(mip_texel(mixed), mixed[2]);
+        let line = [px[0], px[1], px[2], px[3], [0; 4]].concat();
+        for (w, h) in [(1, 5), (5, 1)] {
+            let reduced = half_rgba(&line, w, h);
+            assert_eq!(reduced, [2, 1, 255, 7, 4, 1, 255, 7]);
+        }
+    }
+
+    #[test]
+    fn strided_mip_rows_match_the_reference_filter_on_odd_images() {
+        let (w, h) = (527usize, 515usize);
+        let stride = w + 9;
+        let pixels = Arc::new(
+            (0..stride * (h + 3))
+                .flat_map(|i| {
+                    let alpha = if i % 11 == 0 { 0 } else { 255 };
+                    [i as u8, (i / 9) as u8, (i * 31) as u8, alpha]
+                })
+                .collect::<Vec<_>>(),
+        );
+        let tile = [3, 2, w as u32, h as u32];
+        let levels = mip_chain(&pixels, stride as u32, tile, 0);
+        let at = |x: usize, y: usize| {
+            let start = 4 * ((y + 2) * stride + x + 3);
+            &pixels[start..start + 4]
+        };
+        let (nw, nh, reduced) = &levels[1];
+        assert_eq!((*nw, *nh), (263, 257));
+        for y in 0..h / 2 {
+            for x in 0..w / 2 {
+                let (u, v) = (x * 2, y * 2);
+                let block = [at(u, v), at(u + 1, v), at(u, v + 1), at(u + 1, v + 1)];
+                let i = (y * (w / 2) + x) * 4;
+                let output = &reduced[i..i + 4];
+                if block.iter().all(|p| p[3] == block[0][3]) {
+                    for channel in 0..4 {
+                        let sum: u32 = block.iter().map(|p| p[channel] as u32).sum();
+                        assert_eq!(output[channel], ((sum + 2) / 4) as u8);
+                    }
+                } else {
+                    let max = block.iter().map(|p| p[3]).max().unwrap();
+                    assert_eq!(
+                        output,
+                        block.into_iter().rev().find(|p| p[3] == max).unwrap()
+                    );
+                }
+            }
+        }
+        assert_eq!(mip_chain(&pixels, stride as u32, tile, 2), levels[2..]);
+    }
+
+    #[test]
+    fn ecw_levels_follow_both_projected_axes_and_device_pixels() {
+        let mut model = photo([-0.5, -0.5, 0.5, 0.5]);
+        let level = |size| first_mip(&model, Mat4::IDENTITY, DVec3::ZERO, size, 8192);
+        assert_eq!(level([100, 100]), Some(3));
+        assert_eq!(level([1200, 1200]), Some(2));
+        assert_eq!(level([1200, 2400]), Some(1));
+        assert_eq!(level([4000, 2400]), Some(0));
+        model.height = 512;
+        let rotated = Mat4::from_rotation_z(std::f32::consts::FRAC_PI_2);
+        assert_eq!(
+            first_mip(&model, rotated, DVec3::ZERO, [1000, 100], 8192),
+            Some(0)
+        );
+    }
+
+    #[test]
+    fn ecw_culling_keeps_the_pan_margin_and_split_coordinates() {
+        let x = 100_000_000.0;
+        let model = photo([x, 0., x + 1., 1.]);
+        let level = |dx| {
+            first_mip(
+                &model,
+                Mat4::IDENTITY,
+                DVec3::new(x + dx, 0., 0.),
+                [600; 2],
+                4096,
+            )
+        };
+        assert_eq!(level(2.4), Some(3));
+        assert_eq!(level(2.6), None);
+        assert_eq!(level(-2.0), None);
+        assert_eq!(level(0.5), Some(3));
+    }
+
+    #[test]
+    fn ecw_fallbacks_preserve_detail() {
+        let mut model = photo([0., 0., 1., 1.]);
+        let perspective = glam::camera::rh::proj::directx::perspective(1.0, 1.0, 0.1, 10.0);
+        let level = |m: &ImageModel, view, limit| first_mip(m, view, DVec3::ZERO, [100; 2], limit);
+        assert_eq!(level(&model, perspective, 8192), Some(0));
+        assert_eq!(level(&model, Mat4::IDENTITY, 2048), Some(0));
+        model.corners[0][0] = f32::NAN;
+        assert_eq!(level(&model, Mat4::IDENTITY, 8192), Some(0));
+        model.corners[0][0] = 0.0;
+        model.file_path = "tile.png".into();
+        assert_eq!(level(&model, Mat4::IDENTITY, 8192), Some(0));
+    }
+
+    #[test]
+    #[ignore = "requires a GPU adapter"]
+    fn ecw_zoom_reuses_shared_tiles_and_releases_old_levels() {
+        use super::super::{gpu_tests::test_device, Pipeline, Uniforms};
+        let (device, queue) = test_device();
+        let mut slot = Pipeline::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm);
+        let mut image = photo([-1., -1., 1., 1.]);
+        image.width = 1024;
+        image.height = 1024;
+        image.pixels = Arc::new(vec![255; 1024 * 1024 * 4]);
+        let images = Arc::new(vec![image.clone(), image]);
+        let mut uniforms: Uniforms = bytemuck::Zeroable::zeroed();
+        uniforms.view_rot = Mat4::IDENTITY;
+        slot.sync_images(&device, &queue, &images, &uniforms, [256; 2]);
+        let preview = &slot.gpu_images[0]._texture;
+        assert_eq!(preview.width(), 512);
+        assert!(Arc::ptr_eq(preview, &slot.gpu_images[1]._texture));
+        let preview = Arc::downgrade(preview);
+        let cached_pixels = || {
+            TILES.with_borrow(|tiles| {
+                let key = (
+                    Arc::as_ptr(&images[0].pixels) as usize,
+                    [0, 0, 1024, 1024],
+                    1,
+                );
+                tiles[&key].preview.as_ref().unwrap()[0].2.as_ptr()
+            })
+        };
+        let filtered = cached_pixels();
+        let buffer = slot.gpu_images[0].vertex_buffer.clone();
+        uniforms.view_rot = Mat4::from_translation(Vec3::new(0.1, 0., 0.));
+        slot.sync_images(&device, &queue, &images, &uniforms, [256; 2]);
+        assert_eq!(buffer, slot.gpu_images[0].vertex_buffer);
+        // Rebuild the draw list while only the first placement stays visible.
+        let mut moved = images[1].clone();
+        for corner in &mut moved.corners {
+            corner[0] += 5.;
+        }
+        let shifted = Arc::new(vec![images[0].clone(), moved]);
+        slot.sync_images(&device, &queue, &shifted, &uniforms, [256; 2]);
+        assert_eq!(slot.gpu_images.len(), 1);
+        assert!(Arc::ptr_eq(
+            &preview.upgrade().unwrap(),
+            &slot.gpu_images[0]._texture
+        ));
+        slot.sync_images(&device, &queue, &images, &uniforms, [1024; 2]);
+        assert_eq!(slot.gpu_images[0]._texture.width(), 1024);
+        assert!(preview.upgrade().is_none());
+        let detail = Arc::downgrade(&slot.gpu_images[0]._texture);
+        uniforms.view_rot = Mat4::from_translation(Vec3::new(4., 0., 0.));
+        slot.sync_images(&device, &queue, &images, &uniforms, [1024; 2]);
+        assert!(slot.gpu_images.is_empty());
+        assert!(detail.upgrade().is_none());
+        assert_eq!(filtered, cached_pixels());
+        uniforms.view_rot = Mat4::IDENTITY;
+        slot.sync_images(&device, &queue, &images, &uniforms, [256; 2]);
+        assert_eq!(slot.gpu_images[0]._texture.width(), 512);
+        assert_eq!(filtered, cached_pixels());
+        release_tile_cache();
+        assert_eq!(tile_cache_len(), 0);
+    }
+}
+
+/// Exercise the real GPU cache with two views holding the same raster.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn only_the_last_view_releases_a_large_raster_tile() {
+    use iced::futures::executor::block_on;
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+        .expect("GPU adapter");
+    let (device, queue) = block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        required_limits: adapter.limits(),
+        ..Default::default()
+    }))
+    .expect("GPU device");
+    let image = ImageModel::from_rgba_rect(
+        vec![0; 2048 * 1024 * 4],
+        2048,
+        1024,
+        [0., 0., 2., 1.],
+    )
+    .unwrap();
+    release_tile_cache();
+    let get = || tile_texture(&device, &queue, &image, [0, 0, 2048, 1024], 0, "test");
+    let a = get();
+    let b = get();
+    assert!(Arc::ptr_eq(&a, &b));
+    let alive = Arc::downgrade(&a);
+    drop(a);
+    assert!(alive.upgrade().is_some());
+    drop(b);
+    assert!(alive.upgrade().is_none());
+    release_tile_cache();
 }

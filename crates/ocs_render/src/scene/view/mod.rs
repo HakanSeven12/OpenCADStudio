@@ -4,6 +4,7 @@ pub mod draw_guard;
 #[cfg(test)]
 mod draw_guard_tests;
 pub mod projection;
+mod overlay_window;
 pub mod render;
 pub use crate::entities::transform;
 pub mod viewport_pane;

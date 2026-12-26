@@ -613,8 +613,15 @@
 /// done with a document change). Nothing is appended to the wire; an older
 /// host answers `UnknownOp`.
 ///
+/// v105 appends `PluginRequest::SetMapSources` and `AddMapTiles` (request tags
+/// 84 and 85) with the `HostApi` defaults `set_map_sources` and
+/// `add_map_tiles`, `HostNotification::MapTilesWanted` (wire tag 20) and the
+/// `live_map` types: a plugin brings the pictures of the map GEOMAP shows
+/// behind a drawing. A v104 host cannot decode them, so a plugin that sends
+/// them declares v105.
+///
 /// [`ListTreeRow`]: crate::dialog::ListTreeRow
-pub const API_VERSION: u32 = 104;
+pub const API_VERSION: u32 = 105;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

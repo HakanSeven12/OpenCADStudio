@@ -652,6 +652,15 @@ pub enum PluginRequest {
         revision: u64,
         sections: Vec<crate::host::EditablePropertySection>,
     },
+    SetMapSources {
+        tab_id: u64,
+        sources: Vec<crate::live_map::MapSource>,
+    },
+    AddMapTiles {
+        source: String,
+        tiles: Vec<crate::live_map::MapTile>,
+        trouble: Option<String>,
+    },
 }
 
 /// Responses the host sends back for `PluginRequest`.

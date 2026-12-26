@@ -6,7 +6,7 @@ use crate::app::{Message, OpenCADStudio};
 use crate::modules::civil::quick_profile_bodies::{self as bodies, BodySource, IfcSource, Shape};
 use crate::ui::window::quick_profile::{BodiesDone, BodyJob, BodyState, QuickProfileMsg};
 use document::EntityType;
-use glam::{DMat4, DVec3};
+use glam::DVec3;
 use iced::Task;
 
 /// How close two ends of a cut must be to be joined: a tenth of a
@@ -67,8 +67,7 @@ impl OpenCADStudio {
                     if !(block.flags.is_xref || block.flags.is_xref_overlay) || !crate::io::xref::ifc_slice::is_ifc(std::path::Path::new(&block.xref_path)) {
                         continue;
                     }
-                    let t = crate::scene::render_graph::insert_transform(doc, insert);
-                    ifcs.push(IfcSource { name: block.name.clone(), path: crate::io::xref::resolve_path(&block.xref_path, &base), to_drawing: matrix(|p| t.apply(p)) });
+                    ifcs.push(IfcSource { name: block.name.clone(), path: crate::io::xref::resolve_path(&block.xref_path, &base), to_drawing: crate::scene::render_graph::insert_matrix(doc, insert) });
                 }
                 EntityType::Extended(extended) => {
                     let (document::entities::ExtendedEntityData::Arch(data) | document::entities::ExtendedEntityData::Aec(data)) = &extended.data else { continue };
@@ -81,8 +80,7 @@ impl OpenCADStudio {
                     };
                     let body = match crate::entities::arch::model_block(entity, doc) {
                         Some(insert) => crate::entities::arch::block_body(doc, &insert.block_name).map(|b| {
-                            let t = insert.get_transform();
-                            let m = matrix(|p| t.apply(p));
+                            let m = crate::scene::render_graph::transform_matrix(&insert.get_transform());
                             b.triangles.iter().map(|tri| tri.map(|p| m.transform_point3(p))).collect::<Vec<_>>()
                         }),
                         None => crate::entities::arch::body(entity, doc, &look).map(|b| b.triangles),
@@ -105,15 +103,4 @@ impl OpenCADStudio {
         }
         (ifcs, solids)
     }
-}
-
-/// The affine map `apply` as a matrix, read off where it takes the origin
-/// and the three unit lengths.
-fn matrix(apply: impl Fn(document::types::Vector3) -> document::types::Vector3) -> DMat4 {
-    let at = |x: f64, y: f64, z: f64| {
-        let p = apply(document::types::Vector3::new(x, y, z));
-        DVec3::new(p.x, p.y, p.z)
-    };
-    let o = at(0., 0., 0.);
-    DMat4::from_cols((at(1., 0., 0.) - o).extend(0.), (at(0., 1., 0.) - o).extend(0.), (at(0., 0., 1.) - o).extend(0.), o.extend(1.))
 }

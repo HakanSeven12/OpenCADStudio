@@ -127,3 +127,52 @@ fn the_hovered_objects_offer_does_not_blink_while_the_cursor_trembles() {
     let marker = move_to(&mut app, Point::new(at.x, at.y + 60.0));
     assert_eq!(marker, None);
 }
+
+/// A line (0,0)-(100,0) and LINE at its first point, with `modes` on.
+fn first_point_with(modes: &[SnapType]) -> OpenCADStudio {
+    let mut app = hovered_line();
+    app.tabs[app.active_tab].active_cmd = None;
+    app.point_input.last_point = None;
+    app.snapper.enabled = modes.iter().copied().collect();
+    let _ = app.run_command_line("LINE");
+    app
+}
+
+/// A deferred PER at LINE's first point goes along with the cursor, with PER
+/// alone on and with others beside it, as at rest (#5498).
+#[test]
+fn a_deferred_perpendicular_does_not_blink_while_the_cursor_moves() {
+    for modes in [&[SnapType::Perpendicular][..], &[SnapType::Perpendicular, SnapType::Endpoint, SnapType::Intersection]] {
+        let mut app = first_point_with(modes);
+        let at = screen(&app, DVec3::new(30.0, 0.0, 0.0));
+        let _ = move_to(&mut app, Point::new(at.x, at.y + 80.0));
+        let _ = move_to(&mut app, at);
+        assert_eq!(rest(&mut app), Some(SnapType::Perpendicular), "{modes:?}");
+        for dx in [1.0, 0.0, 5.0, 12.0] {
+            let marker = move_to(&mut app, Point::new(at.x + dx, at.y));
+            assert_eq!(marker, Some(SnapType::Perpendicular), "after {dx}px, {modes:?}");
+            let shown = app.tabs[app.active_tab].snap_result.unwrap();
+            assert!(shown.deferred.is_some());
+            assert!((shown.screen.x - (at.x + dx)).abs() < 1.0, "it is under the cursor");
+        }
+        let marker = move_to(&mut app, Point::new(at.x, at.y + 60.0));
+        assert_eq!(marker, None, "{modes:?}");
+    }
+}
+
+/// With PER alone on, its foot from the last point stays in the aperture too.
+#[test]
+fn a_perpendicular_foot_does_not_blink_with_perpendicular_alone_on() {
+    let mut app = hovered_line();
+    app.snapper.enabled = std::iter::once(SnapType::Perpendicular).collect();
+    let at = screen(&app, DVec3::new(30.0, 0.0, 0.0));
+    let _ = move_to(&mut app, Point::new(at.x, at.y + 80.0));
+    let _ = move_to(&mut app, at);
+    assert_eq!(rest(&mut app), Some(SnapType::Perpendicular));
+    for dx in [1.0, 0.0, 2.0] {
+        let marker = move_to(&mut app, Point::new(at.x + dx, at.y));
+        assert_eq!(marker, Some(SnapType::Perpendicular), "after a {dx}px move");
+    }
+    let marker = move_to(&mut app, Point::new(at.x, at.y + 60.0));
+    assert_eq!(marker, None);
+}

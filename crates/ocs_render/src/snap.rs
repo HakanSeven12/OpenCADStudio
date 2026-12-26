@@ -1878,14 +1878,33 @@ impl Snapper {
         eye: glam::DVec3,
         bounds: Rectangle,
     ) -> Option<SnapResult> {
+        self.snap_with_modes(
+            std::iter::once(SnapType::Tangent).collect(),
+            cursor_world.as_dvec3(),
+            cursor_screen,
+            wires,
+            view_rot,
+            eye,
+            bounds,
+        )
+    }
+
+    /// A pass of its own with only `modes` on and no drawing base.
+    #[allow(clippy::too_many_arguments)]
+    fn snap_with_modes<W: WireSource + ?Sized>(
+        &self,
+        modes: HashSet<SnapType>,
+        cursor_world: DVec3,
+        cursor_screen: Point,
+        wires: &W,
+        view_rot: Mat4,
+        eye: DVec3,
+        bounds: Rectangle,
+    ) -> Option<SnapResult> {
         let tmp = Snapper {
             viewport_clip: self.viewport_clip.clone(),
             snap_enabled: true,
-            enabled: {
-                let mut s = HashSet::default();
-                s.insert(SnapType::Tangent);
-                s
-            },
+            enabled: modes,
             grid_snap_on: false,
             grid_spacing: self.grid_spacing,
             snap_spacing_x: self.snap_spacing_x,
@@ -1916,9 +1935,9 @@ impl Snapper {
             deferred_perpendicular: self.deferred_perpendicular,
             cycle: self.cycle.clone(),
         };
-        // Tangent-only: Grid is disabled here, so the grid basis is irrelevant.
+        // Grid is disabled here, so the grid basis is irrelevant.
         tmp.snap(
-            cursor_world.as_dvec3(),
+            cursor_world,
             cursor_screen,
             wires,
             view_rot,
@@ -1956,6 +1975,46 @@ impl Snapper {
         self.has_discrete_preview_enabled()
             || (self.snap_enabled && self.is_on(SnapType::Nearest))
             || self.has_live_intersection_enabled()
+            || self.offers_deferred()
+    }
+
+    /// Whether a point picked now may be a deferred TAN or PER: the step takes
+    /// one, the mode is on and there is no drawing base yet. LINE also supports
+    /// a fixed first point through running Nearest, so with Nearest on an
+    /// ordinary click there is not turned into a deferred constraint. A
+    /// one-shot TAN/PER override disables Nearest for that pick, and commands
+    /// that explicitly consume tangent references keep their behavior.
+    pub fn offers_deferred(&self) -> bool {
+        self.snap_enabled
+            && self.from_point.is_none()
+            && !(self.deferred_perpendicular && self.is_on(SnapType::Nearest))
+            && ((self.deferred_tangent && self.is_on(SnapType::Tangent))
+                || (self.deferred_perpendicular && self.is_on(SnapType::Perpendicular)))
+    }
+
+    /// Live deferred TAN/PER: the marker that follows the cursor along a curve,
+    /// as the settled pass finds it among `wires` (the cursor's neighbourhood).
+    /// Without it the marker went with every moved pixel and came back when the
+    /// cursor rested (#5498).
+    pub fn snap_deferred_preview<W: WireSource + ?Sized>(
+        &self,
+        cursor_world: DVec3,
+        cursor_screen: Point,
+        wires: &W,
+        view_rot: Mat4,
+        eye: DVec3,
+        bounds: Rectangle,
+    ) -> Option<SnapResult> {
+        if !self.offers_deferred() {
+            return None;
+        }
+        let modes = [SnapType::Tangent, SnapType::Perpendicular]
+            .into_iter()
+            .filter(|kind| self.is_on(*kind))
+            .collect();
+        self.snap_with_modes(modes, cursor_world, cursor_screen, wires, view_rot, eye, bounds)
+            .filter(|hit| hit.deferred.is_some())
+            .map(|hit| self.on_osnap_z_plane(hit))
     }
 
     /// Run the same geometric intersection pass as a settled pick, with a
@@ -4449,19 +4508,8 @@ impl Snapper {
 
         // ── Deferred TAN/PER — only with no drawing base yet ──────────────
         // The point under the cursor is provisional: LINE resolves the real
-        // contact point once the other end is known. LINE also supports a
-        // fixed first point through running Nearest. When Nearest is enabled,
-        // don't turn that ordinary click into a deferred TAN/PER constraint.
-        // A one-shot TAN/PER override disables Nearest for that pick, and
-        // commands that explicitly consume tangent references keep their
-        // existing behavior.
-        if self.snap_enabled
-            && self.from_point.is_none()
-            && !(self.deferred_perpendicular && self.is_on(SnapType::Nearest))
-            && best_rank >= snap_tier(SnapType::Nearest)
-            && ((self.deferred_tangent && self.is_on(SnapType::Tangent))
-                || (self.deferred_perpendicular && self.is_on(SnapType::Perpendicular)))
-        {
+        // contact point once the other end is known.
+        if self.offers_deferred() && best_rank >= snap_tier(SnapType::Nearest) {
             let deferred_wires: Box<dyn Iterator<Item = &WireModel>> = if unindexed {
                 Box::new(in_range_wires.iter())
             } else {
@@ -4793,6 +4841,26 @@ pub fn hovers_source<W: WireSource + ?Sized>(
                 dist2(world_to_screen(foot, view_rot, eye, bounds), cursor_screen) < radius2
             })
         })
+}
+
+/// The live snap with a deferred TAN/PER beside it, ranked as the full pass
+/// ranks one: behind every fixed point, before Nearest on the same spot.
+pub fn merge_deferred(
+    live: Option<SnapResult>,
+    deferred: Option<SnapResult>,
+    cursor: Point,
+) -> Option<SnapResult> {
+    let (Some(hit), Some(offer)) = (live, deferred) else {
+        return live.or(deferred);
+    };
+    let rank = (snap_tier(hit.snap_type), dist2(hit.screen, cursor), snap_priority(hit.snap_type));
+    let wins = snap_better(
+        snap_tier(SnapType::Nearest),
+        dist2(offer.screen, cursor),
+        snap_priority(SnapType::Parallel),
+        rank,
+    );
+    Some(if wins { offer } else { hit })
 }
 
 /// Merge two live feature passes while retaining a snap confirmed by either

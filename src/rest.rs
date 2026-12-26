@@ -440,6 +440,24 @@ pub(crate) fn plan(method: &str, rest: &[&str], request: &HttpRequest) -> Plan {
     }
 }
 
+/// Copies `offset` and `limit` of the query string into `request_json`, as the
+/// numbers the operation reads.
+fn paging(request: &HttpRequest, request_json: &mut Value) -> Result<(), Plan> {
+    for key in ["offset", "limit"] {
+        let Some(text) = request.param(key) else {
+            continue;
+        };
+        let number: u64 = text.parse().map_err(|_| {
+            Plan::Local(
+                400,
+                json!({"ok": false, "code": format!("invalid_{key}"), "error": format!("{key} must be a whole number of 0 or more, got \"{text}\"")}),
+            )
+        })?;
+        request_json[key] = json!(number);
+    }
+    Ok(())
+}
+
 fn plan_inner(method: &str, rest: &[&str], request: &HttpRequest) -> Result<Plan, Plan> {
     let raw = request.parse_json().map_err(|error| {
         Plan::Local(
@@ -597,12 +615,7 @@ fn plan_inner(method: &str, rest: &[&str], request: &HttpRequest) -> Result<Plan
             if let Some(v) = request.param("detail") {
                 request_json["detail"] = json!(v);
             }
-            if let Some(v) = request.param("offset") {
-                request_json["offset"] = json!(v);
-            }
-            if let Some(v) = request.param("limit") {
-                request_json["limit"] = json!(v);
-            }
+            paging(request, &mut request_json)?;
             if let Some(v) = request.param("fields") {
                 request_json["fields"] = json!(v.split(',').collect::<Vec<_>>());
             }
@@ -783,12 +796,7 @@ fn plan_inner(method: &str, rest: &[&str], request: &HttpRequest) -> Result<Plan
             if let Some(v) = request.param("type") {
                 request_json["type"] = json!(v);
             }
-            if let Some(v) = request.param("offset") {
-                request_json["offset"] = json!(v);
-            }
-            if let Some(v) = request.param("limit") {
-                request_json["limit"] = json!(v);
-            }
+            paging(request, &mut request_json)?;
             Plan::Run {
                 request: request_json,
                 created: 200,
@@ -1303,6 +1311,34 @@ mod tests {
             match plan("POST", &[operation], &request("POST", &path, body)) {
                 Plan::Mutate { op, .. } => assert_eq!(op, operation),
                 _ => panic!("{operation} must use the protocol-1 mutation wrapper"),
+            }
+        }
+    }
+
+    #[test]
+    fn paging_in_the_query_string_is_numeric() {
+        for path in ["entities", "records"] {
+            let paged = |query: &str| {
+                let mut request = request("GET", &format!("/api/v1/{path}"), "");
+                request.query = query
+                    .split('&')
+                    .filter_map(|pair| pair.split_once('='))
+                    .map(|(key, value)| (key.to_string(), value.to_string()))
+                    .collect();
+                plan("GET", &[path], &request)
+            };
+            match paged("offset=20&limit=5") {
+                Plan::Run { request, .. } => {
+                    assert_eq!(request["offset"].as_u64(), Some(20), "{path}");
+                    assert_eq!(request["limit"].as_u64(), Some(5), "{path}");
+                }
+                _ => panic!("{path} is a query"),
+            }
+            for (query, code) in [("limit=ten", "invalid_limit"), ("offset=-1", "invalid_offset")] {
+                match paged(query) {
+                    Plan::Local(400, body) => assert_eq!(body["code"], code, "{path}"),
+                    _ => panic!("{path}?{query} must be refused"),
+                }
             }
         }
     }

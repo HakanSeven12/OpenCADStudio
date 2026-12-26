@@ -38,6 +38,26 @@ pub use iced::widget::pick_list::{default, Catalog, Handle, Icon, Status, Style,
 static DROPDOWN_CAPTURED_ARROW: AtomicBool = AtomicBool::new(false);
 static DROPDOWN_CAPTURED_ESCAPE: AtomicBool = AtomicBool::new(false);
 
+fn draw_swatch<Renderer: iced::advanced::Renderer>(
+    renderer: &mut Renderer,
+    x: f32,
+    center_y: f32,
+    color: Option<iced::Color>,
+) {
+    renderer.fill_quad(
+        renderer::Quad {
+            bounds: Rectangle::new(Point::new(x, center_y - 6.0), Size::new(12.0, 12.0)),
+            border: iced::Border {
+                color: iced::Color::from_rgb8(120, 120, 120),
+                width: 1.0,
+                ..iced::Border::default()
+            },
+            ..renderer::Quad::default()
+        },
+        iced::Background::Color(color.unwrap_or(iced::Color::TRANSPARENT)),
+    );
+}
+
 /// Record that an open dropdown captured an `ArrowUp` or `ArrowDown` key press,
 /// preventing the global `CommandLineArrowProbe` from stepping command history.
 pub fn mark_dropdown_arrow_captured() {
@@ -310,6 +330,7 @@ pub mod menu {
         options: &'a [T],
         hovered_option: &'a mut Option<usize>,
         to_string: &'a dyn Fn(&T) -> String,
+        swatch: Option<&'a dyn Fn(&T) -> Option<iced::Color>>,
         on_selected: Box<dyn FnMut(T) -> Message + 'a>,
         on_option_hovered: Option<&'a dyn Fn(T) -> Message>,
         on_escape: Option<Box<dyn FnMut() -> Option<Message> + 'a>>,
@@ -346,6 +367,7 @@ pub mod menu {
                 options,
                 hovered_option,
                 to_string,
+                swatch: None,
                 on_selected: Box::new(on_selected),
                 on_option_hovered,
                 on_escape: None,
@@ -372,6 +394,11 @@ pub mod menu {
 
         pub fn width(mut self, width: f32) -> Self {
             self.width = width;
+            self
+        }
+
+        pub fn swatch(mut self, swatch: &'a dyn Fn(&T) -> Option<iced::Color>) -> Self {
+            self.swatch = Some(swatch);
             self
         }
 
@@ -464,6 +491,7 @@ pub mod menu {
                 options,
                 hovered_option,
                 to_string,
+                swatch,
                 on_selected,
                 on_option_hovered,
                 on_escape,
@@ -489,6 +517,7 @@ pub mod menu {
                 last_scrolled_cell: Rc::clone(&last_scrolled_cell),
                 type_ahead: &mut state.type_ahead,
                 to_string,
+                swatch,
                 on_selected,
                 on_option_hovered,
                 on_escape,
@@ -654,6 +683,7 @@ pub mod menu {
         last_scrolled_cell: Rc<Cell<Option<usize>>>,
         type_ahead: &'a mut TypeAhead,
         to_string: &'a dyn Fn(&T) -> String,
+        swatch: Option<&'a dyn Fn(&T) -> Option<iced::Color>>,
         on_selected: Box<dyn FnMut(T) -> Message + 'a>,
         on_option_hovered: Option<&'a dyn Fn(T) -> Message>,
         on_escape: Option<Box<dyn FnMut() -> Option<Message> + 'a>>,
@@ -1016,10 +1046,14 @@ pub mod menu {
                     );
                 }
 
+                let swatch_offset = if self.swatch.is_some() { 17.0 } else { 0.0 };
                 renderer.fill_text(
                     Text {
                         content: (self.to_string)(option),
-                        bounds: Size::new(bounds.width - self.padding.x(), bounds.height),
+                        bounds: Size::new(
+                            bounds.width - self.padding.x() - swatch_offset,
+                            bounds.height,
+                        ),
                         size: text_size,
                         line_height: self.line_height,
                         font: self.font.unwrap_or_else(|| renderer.default_font()),
@@ -1031,7 +1065,7 @@ pub mod menu {
                         hint_factor: renderer.hint_factor(),
                     },
                     crate::ui::style::text::snap_point(Point::new(
-                        bounds.x + self.padding.left,
+                        bounds.x + self.padding.left + swatch_offset,
                         bounds.center_y(),
                     )),
                     if is_selected {
@@ -1041,6 +1075,14 @@ pub mod menu {
                     },
                     *viewport,
                 );
+                if let Some(swatch) = self.swatch {
+                    draw_swatch(
+                        renderer,
+                        bounds.x + self.padding.left,
+                        bounds.center_y(),
+                        swatch(option),
+                    );
+                }
             }
         }
     }
@@ -1090,6 +1132,7 @@ where
 {
     options: L,
     to_string: Box<dyn Fn(&T) -> String + 'a>,
+    swatch: Option<Box<dyn Fn(&T) -> Option<iced::Color> + 'a>>,
     on_select: Option<Box<dyn Fn(T) -> Message + 'a>>,
     on_open: Option<Message>,
     on_close: Option<Message>,
@@ -1121,6 +1164,7 @@ where
     pub fn new(selected: Option<V>, options: L, to_string: impl Fn(&T) -> String + 'a) -> Self {
         Self {
             to_string: Box::new(to_string),
+            swatch: None,
             on_select: None,
             on_open: None,
             on_close: None,
@@ -1144,6 +1188,12 @@ where
 
     pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
         self.placeholder = Some(placeholder.into());
+        self
+    }
+
+    /// Draw a small color square before each option and the selected label.
+    pub fn swatch(mut self, swatch: impl Fn(&T) -> Option<iced::Color> + 'a) -> Self {
+        self.swatch = Some(Box::new(swatch));
         self
     }
 
@@ -1724,6 +1774,20 @@ where
         if let Some(label) = label.or_else(|| self.placeholder.clone()) {
             let text_size = self.text_size.unwrap_or_else(|| renderer.default_size());
 
+            let swatch_offset = if selected.is_some() && self.swatch.is_some() {
+                17.0
+            } else {
+                0.0
+            };
+            if let (Some(option), Some(swatch)) = (selected, self.swatch.as_ref()) {
+                draw_swatch(
+                    renderer,
+                    bounds.x + self.padding.left,
+                    bounds.center_y(),
+                    swatch(option),
+                );
+            }
+
             renderer.fill_text(
                 Text {
                     content: label,
@@ -1731,7 +1795,7 @@ where
                     line_height: self.line_height,
                     font,
                     bounds: Size::new(
-                        bounds.width - self.padding.x(),
+                        bounds.width - self.padding.x() - swatch_offset,
                         f32::from(self.line_height.to_absolute(text_size)),
                     ),
                     align_x: text::Alignment::Default,
@@ -1742,7 +1806,7 @@ where
                     hint_factor: renderer.hint_factor(),
                 },
                 crate::ui::style::text::snap_point(Point::new(
-                    bounds.x + self.padding.left,
+                    bounds.x + self.padding.left + swatch_offset,
                     bounds.center_y(),
                 )),
                 if selected.is_some() {
@@ -1814,6 +1878,10 @@ where
             .font(font)
             .ellipsis(self.ellipsis)
             .shaping(self.shaping);
+
+            if let Some(swatch) = self.swatch.as_ref() {
+                menu = menu.swatch(swatch.as_ref());
+            }
 
             if let Some(text_size) = self.text_size {
                 menu = menu.text_size(text_size);

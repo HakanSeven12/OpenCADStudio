@@ -1031,6 +1031,79 @@ impl OpenCADStudio {
         }
     }
 
+    /// Move every unlocked placement of the selected definitions in the
+    /// active space. A nested occurrence belongs to another drawing.
+    pub(super) fn xref_row_draw_order(
+        &mut self,
+        id: &crate::ui::window::xref_manager::XrefRowId,
+        front: bool,
+    ) {
+        use crate::io::xref_model::RefKind;
+        let i = self.active_tab;
+        let manager = &mut self.xref_ui.xref_manager;
+        if cfg!(target_arch = "wasm32") || manager.source_tab_id != Some(self.tabs[i].id) {
+            return;
+        }
+        let eligible = |e: &crate::io::xref_model::ReferenceEntry| {
+            e.parent_key.is_none()
+                && matches!(
+                    e.kind,
+                    RefKind::DwgXref | RefKind::Image | RefKind::Underlay
+                )
+        };
+        if !manager
+            .row_index(id)
+            .and_then(|n| manager.entries.get(n))
+            .is_some_and(eligible)
+        {
+            return;
+        }
+        manager.right_click_select(id);
+        manager.row_flyout = Default::default();
+        let definitions: rustc_hash::FxHashSet<_> = manager
+            .selected
+            .iter()
+            .filter_map(|index| manager.entries.get(*index))
+            .filter(|entry| eligible(entry))
+            .map(|entry| Handle::new(entry.key))
+            .collect();
+        let scene = &self.tabs[i].scene;
+        let doc = &scene.session.document;
+        let space = scene.interaction_block_handle();
+        let placements: Vec<_> = doc
+            .entities()
+            .filter_map(|entity| {
+                let common = entity.common();
+                if common.owner_handle != space
+                    && !(common.owner_handle.is_null()
+                        && space == doc.header.model_space_block_handle)
+                {
+                    return None;
+                }
+                let definition = match entity {
+                    AcadEntityType::Insert(ins) => doc.block_records.get(&ins.block_name)?.handle,
+                    AcadEntityType::RasterImage(image) => image.definition_handle?,
+                    AcadEntityType::Underlay(underlay) => underlay.definition_handle,
+                    _ => return None,
+                };
+                (definitions.contains(&definition) && !scene.is_layer_locked(common.handle))
+                    .then_some(common.handle)
+            })
+            .collect();
+        if placements.is_empty() {
+            self.command_line
+                .push_info(crate::t!("No objects selected").as_ref());
+            return;
+        }
+        self.push_undo_snapshot(i, "DRAWORDER");
+        if self
+            .apply_draw_order(i, &placements, Some(front), None)
+            .is_none()
+        {
+            self.discard_last_undo_entry(i);
+        }
+    }
+
     /// Execute a toolbar [`XrefPaletteOp`] on the palette's actionable
     /// selection. Same engine fns as the CLI arms, batched with per-item
     /// report lines in the CLI wording; finishes with [`post_ref_op`] plus
@@ -2040,6 +2113,69 @@ mod tests {
     }
 
     #[test]
+    fn draworder_from_xref_row_moves_both_placements_and_undo_restores_them() {
+        use crate::app::Message;
+        use crate::ui::window::xref_manager::XrefRowId;
+        use document::{entities::Insert, tables::BlockRecord};
+
+        let mut app = fresh();
+        let i = app.active_tab;
+        let scene = &mut app.tabs[i].scene;
+        let mut ortho = BlockRecord::new("ORTHO");
+        ortho.flags.is_xref = true;
+        ortho.xref_path = "maps/ortho.dwg".into();
+        ortho.handle = scene.session.document.allocate_handle();
+        scene.session.document.block_records.add(ortho).unwrap();
+        let placement = || EntityType::Insert(Insert::new("ORTHO", Vector3::ZERO));
+        let first = scene.add_entity_clone(placement());
+        let line = scene.add_entity_clone(EntityType::Line(Line::new()));
+        let second = scene.add_entity_clone(placement());
+        let mut locked = document::tables::Layer::new("Locked");
+        locked.handle = scene.session.document.allocate_handle();
+        locked.flags.locked = true;
+        let mut insert = placement();
+        insert.common_mut().layer = "Locked".into();
+        insert.common_mut().layer_handle = Some(locked.handle);
+        scene.session.document.layers.add(locked).unwrap();
+        let fixed = scene.add_entity_clone(insert);
+        app.tabs[i].current_path = Some(std::env::temp_dir().join("ocs_draworder_host.dwg"));
+        app.refresh_xref_manager();
+        let entry = app
+            .xref_ui
+            .xref_manager
+            .entries
+            .iter()
+            .find(|e| e.name == "ORTHO")
+            .unwrap();
+        let id = XrefRowId::of(entry.key, &entry.saved_path);
+        let order = |app: &OpenCADStudio| {
+            let depths = app.tabs[i].scene.draw_depth_map();
+            let mut placed = [first, line, second, fixed];
+            placed.sort_by(|a, b| depths[&a.value()][0].total_cmp(&depths[&b.value()][0]));
+            placed
+        };
+        assert_eq!(order(&app), [first, line, second, fixed]);
+        let stale = XrefRowId::of(0, "missing.dwg");
+        let _ = app.update(Message::Xref(XrefMsg::RowDrawOrder(stale, false)));
+        assert_eq!(order(&app), [first, line, second, fixed]);
+        let _ = app.update(Message::Xref(XrefMsg::RowDrawOrder(id.clone(), false)));
+        assert_eq!(order(&app), [first, second, line, fixed]);
+        let _ = app.update(Message::Xref(XrefMsg::RowDrawOrder(id.clone(), true)));
+        assert_eq!(order(&app), [line, fixed, first, second]);
+        let _ = app.update(Message::History(HistoryMsg::Undo));
+        assert_eq!(order(&app), [first, second, line, fixed]);
+
+        // A paper-space command must not reach the model's placements.
+        let scene = &mut app.tabs[i].scene;
+        scene.session.document.add_layout("Sheet").unwrap();
+        scene.set_current_layout("Sheet".into());
+        app.refresh_xref_manager();
+        let before = app.tabs[i].history.undo_stack.len();
+        let _ = app.update(Message::Xref(XrefMsg::RowDrawOrder(id, true)));
+        assert_eq!(app.tabs[i].history.undo_stack.len(), before);
+    }
+
+    #[test]
     fn xref_rowop_unknown_id_is_noop() {
         // #49 RED: row messages carry (key, saved_path) identity and resolve
         // at dispatch; a deleted row's id must no-op instead of hitting whatever
@@ -2297,6 +2433,28 @@ mod tests {
                 .unwrap()
                 .ref_type,
             RefType::Overlay
+        );
+        let _ = app.update(Message::Xref(XrefMsg::ToggleRowType(plan_id.clone())));
+        let current = &app.tabs[i]
+            .scene
+            .session
+            .document
+            .block_records
+            .get("PLAN")
+            .unwrap()
+            .flags;
+        assert!(current.is_xref && !current.is_xref_overlay);
+        let _ = app.update(Message::Xref(XrefMsg::ToggleRowType(plan_id.clone())));
+        assert!(
+            app.tabs[i]
+                .scene
+                .session
+                .document
+                .block_records
+                .get("PLAN")
+                .unwrap()
+                .flags
+                .is_xref_overlay
         );
         let start = app.command_line.history.len();
         let _ = app.update(Message::Xref(XrefMsg::RowOp(

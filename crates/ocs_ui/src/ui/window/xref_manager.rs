@@ -1167,7 +1167,11 @@ impl XrefManagerPanel {
                 };
                 let is_sel = self.selected.contains(&display.index);
                 let kids = self.children.get(&entry.key);
-                let has_children = kids.is_some_and(|k| !k.is_empty());
+                let has_children = kids.is_some_and(|children| {
+                    children.iter().any(|&i| {
+                        self.before_search.is_none() || self.matches.contains(&self.entries[i].key)
+                    })
+                });
                 let is_expanded = has_children && self.expanded.contains(&entry.key);
                 tree_col = tree_col.push(tree_row(
                     display,
@@ -1621,6 +1625,7 @@ fn row_menu_for(
     nested: bool,
     current: Pathtype,
     dwg_type: Option<crate::io::xref_model::RefType>,
+    kind: RefKind,
 ) -> Element<'static, Message> {
     let op = |label: &str, op: XrefPaletteOp| {
         let enabled = !nested || matches!(op, XrefPaletteOp::Open | XrefPaletteOp::Unload | XrefPaletteOp::Reload);
@@ -1710,6 +1715,20 @@ fn row_menu_for(
         )
         .enabled(!nested),
     ]);
+    if matches!(kind, RefKind::DwgXref | RefKind::Image | RefKind::Underlay) {
+        let move_rows = |label: &str, front| {
+            Item::new(
+                label,
+                Message::Xref(XrefMsg::RowDrawOrder(id.clone(), front)),
+            )
+            .enabled(!IS_WASM && !nested)
+        };
+        items.extend([
+            Item::Separator,
+            move_rows(&crate::t!("Bring to Front"), true),
+            move_rows(&crate::t!("Send to Back"), false),
+        ]);
+    }
     menu::with_submenus(items, Message::Xref(XrefMsg::RowChangePathLeave))
 }
 
@@ -1760,6 +1779,21 @@ fn xref_row<'a>(
     .align_y(iced::Center)
     .width(Length::Fixed(cw[1]))
     .into();
+    let row_id = XrefRowId::of(entry.key, &entry.saved_path);
+    let type_label = kit::one_line(text(type_text(entry)))
+        .size(ui_text::UI)
+        .line_height(crate::ui::style::text::line())
+        .width(Length::Fixed(cw[3]));
+    let type_cell: Element<'a, Message> =
+        if !IS_WASM && !display.is_nested && entry.kind == RefKind::DwgXref {
+            mouse_area(type_label)
+                .on_press(Message::Xref(XrefMsg::ManagerSelect(row_id.clone())))
+                .on_double_click(Message::Xref(XrefMsg::ToggleRowType(row_id.clone())))
+                .interaction(iced::mouse::Interaction::Pointer)
+                .into()
+        } else {
+            type_label.into()
+        };
     let content = row![
         name_cell.width(Length::Fixed(cw[0])),
         gutter(),
@@ -1770,10 +1804,7 @@ fn xref_row<'a>(
             .line_height(crate::ui::style::text::line())
             .width(Length::Fixed(cw[2])),
         gutter(),
-        kit::one_line(text(type_text(entry)))
-            .size(ui_text::UI)
-            .line_height(crate::ui::style::text::line())
-            .width(Length::Fixed(cw[3])),
+        type_cell,
         gutter(),
         kit::one_line(text(format_date(entry.modified)))
             .size(ui_text::UI)
@@ -1790,7 +1821,6 @@ fn xref_row<'a>(
     .align_y(iced::Center);
 
     // #49: messages carry stable identity.
-    let row_id = XrefRowId::of(entry.key, &entry.saved_path);
     let row = mouse_area(
         container(content)
             .style(row_style(is_selected))
@@ -1804,9 +1834,10 @@ fn xref_row<'a>(
         crate::io::xref_model::pathtype_of(&entry.saved_path),
     );
     let dwg_type = (entry.kind == crate::io::xref_model::RefKind::DwgXref).then_some(entry.ref_type);
+    let kind = entry.kind;
     let cm = iced_aw::ContextMenu::new(row, {
         let row_id = row_id.clone();
-        move || row_menu_for(row_id.clone(), flyout, nested, current, dwg_type)
+        move || row_menu_for(row_id.clone(), flyout, nested, current, dwg_type, kind)
     });
     kit::press_first(
         cm,
@@ -1896,9 +1927,10 @@ fn tree_row(
         crate::io::xref_model::pathtype_of(&entry.saved_path),
     );
     let dwg_type = (entry.kind == crate::io::xref_model::RefKind::DwgXref).then_some(entry.ref_type);
+    let kind = entry.kind;
     let cm = iced_aw::ContextMenu::new(row, {
         let row_id = row_id.clone();
-        move || row_menu_for(row_id.clone(), flyout, nested, current, dwg_type)
+        move || row_menu_for(row_id.clone(), flyout, nested, current, dwg_type, kind)
     });
     kit::press_first(
         cm,
@@ -2143,11 +2175,32 @@ fn find_image_display_size(doc: &Document, key: u64) -> Option<(f64, f64)> {
     None
 }
 
-fn detail_value_cell<'a>(value: String, location: Option<&str>) -> Element<'a, Message> {
-    let cell = kit::value_cell(value.clone(), false);
-    if value.trim().is_empty() || value == "—" {
-        return cell;
+fn detail_value_style(
+    theme: &Theme,
+    _status: iced::widget::text_input::Status,
+) -> iced::widget::text_input::Style {
+    iced::widget::text_input::Style {
+        background: Background::Color(iced::Color::TRANSPARENT),
+        border: iced::Border::default(),
+        icon: chrome::muted(theme),
+        placeholder: chrome::muted(theme),
+        value: chrome::text(theme),
+        selection: chrome::row_selected(theme),
     }
+}
+
+fn detail_value_cell<'a>(value: String, location: Option<&str>) -> Element<'a, Message> {
+    if value.trim().is_empty() || value == "—" {
+        return kit::value_cell(value, false);
+    }
+    // A controlled value permits selection and Ctrl+C without editing the drawing.
+    let cell = iced::widget::text_input("", &value)
+        .on_input(|_| Message::Xref(XrefMsg::DetailReadOnly))
+        .size(ui_text::UI)
+        .line_height(crate::ui::style::text::line())
+        .padding(Padding::ZERO.left(km::CELL_PAD_X).right(km::CELL_PAD_X))
+        .width(Fill)
+        .style(detail_value_style);
     let location = location.filter(|path| !path.is_empty()).map(str::to_owned);
     iced_aw::ContextMenu::new(cell, move || {
         let mut items = vec![Item::new(
@@ -2220,6 +2273,7 @@ pub enum XrefMsg {
     ToggleHost,
     FilterChanged(String),
     DetailCopy(String),
+    DetailReadOnly,
     /// The resolved location, including for a relative Saved Path.
     DetailOpenLocation(String),
     /// Sort the list by a column (index as `col_widths`); again flips it.
@@ -2265,6 +2319,8 @@ pub enum XrefMsg {
     /// Row-scoped palette operation: selects the row by stable id, then
     /// applies the operation to it.
     RowOp(XrefRowId, XrefPaletteOp),
+    RowDrawOrder(XrefRowId, bool),
+    ToggleRowType(XrefRowId),
     /// Prefill the command line for Find & Replace across references
     /// (`XREF Path Find <old> <new>`); the CLI parses and runs it.
     FindReplacePrompt,
@@ -2767,7 +2823,14 @@ mod tests {
     fn open_row_menu(flyout: RowFlyout) -> MenuSimulator {
         let row_id = XrefRowId::of(0, "");
         let mut ui = iced_test::simulator(iced_aw::ContextMenu::new(text("anchor"), move || {
-            row_menu_for(row_id.clone(), flyout, false, Pathtype::Relative, None)
+            row_menu_for(
+                row_id.clone(),
+                flyout,
+                false,
+                Pathtype::Relative,
+                None,
+                RefKind::Image,
+            )
         }));
         let anchor = ui.find("anchor").expect("anchor underlay present");
         let center = anchor.visible_bounds().expect("anchor visible").center();
@@ -2907,6 +2970,22 @@ mod tests {
     }
 
     #[test]
+    fn xref_menu_draw_order_uses_the_clicked_identity() {
+        let _guard = crate::ui::headless_ui_lock();
+        for (label, front) in [
+            (crate::t!("Bring to Front"), true),
+            (crate::t!("Send to Back"), false),
+        ] {
+            let mut ui = open_row_menu(RowFlyout::None);
+            ui.click(label.as_ref()).expect("draw order action");
+            assert!(ui.into_messages().any(|message| matches!(
+                message, Message::Xref(XrefMsg::RowDrawOrder(id, value))
+                    if id == XrefRowId::of(0, "") && front == value
+            )));
+        }
+    }
+
+    #[test]
     fn context_menu_row_click_delivers_op() {
         let unload = crate::t!("Unload").into_owned();
         let mut ui = open_row_menu(RowFlyout::None);
@@ -2959,6 +3038,7 @@ mod tests {
                     false,
                     Pathtype::Relative,
                     Some(RefType::Attach),
+                    RefKind::DwgXref,
                 )
             }));
             let anchor = ui.find("anchor").expect("anchor underlay present");
@@ -3021,7 +3101,14 @@ mod tests {
         use iced_core::Widget;
 
         let mut menu = iced_aw::ContextMenu::new(text("anchor"), || {
-            row_menu_for(XrefRowId::of(0, ""), RowFlyout::None, false, Pathtype::Relative, None)
+            row_menu_for(
+                XrefRowId::of(0, ""),
+                RowFlyout::None,
+                false,
+                Pathtype::Relative,
+                None,
+                RefKind::Image,
+            )
         });
         let mut tree = iced_core::widget::Tree::new(
             &menu as &dyn Widget<Message, iced::Theme, iced::Renderer>,
@@ -3128,6 +3215,7 @@ impl XrefUi {
                 self.xref_split_drag = false;
                 self.xref_col_last = None;
             }
+            XrefMsg::DetailReadOnly => {}
             XrefMsg::ManagerTogglePreview => {
                 self.xref_manager.show_preview ^= true;
             }

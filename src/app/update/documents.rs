@@ -1996,6 +1996,34 @@ impl OpenCADStudio {
                 self.xref_manager_op(op);
                 Task::none()
             }
+            XrefMsg::RowDrawOrder(id, front) => {
+                self.xref_row_draw_order(&id, front);
+                Task::none()
+            }
+            XrefMsg::ToggleRowType(id) => {
+                use crate::io::xref_model::{RefKind, RefType};
+                use crate::ui::window::xref_manager::{SelectExtend, XrefPaletteOp};
+                let manager = &mut self.xref_ui.xref_manager;
+                if cfg!(target_arch = "wasm32")
+                    || manager.source_tab_id != Some(self.tabs[self.active_tab].id)
+                {
+                    return Task::none();
+                }
+                let Some(entry) = manager.row_index(&id).and_then(|i| manager.entries.get(i))
+                else {
+                    return Task::none();
+                };
+                if entry.parent_key.is_some() || entry.kind != RefKind::DwgXref {
+                    return Task::none();
+                }
+                let next = match entry.ref_type {
+                    RefType::Attach => RefType::Overlay,
+                    RefType::Overlay => RefType::Attach,
+                };
+                manager.click_select(&id, SelectExtend::Single);
+                self.xref_manager_op(XrefPaletteOp::SetRefType(next));
+                Task::none()
+            }
             XrefMsg::RowOp(id, op) => {
                 // Open is not a palette op — it navigates to the file.
                 if op == crate::ui::window::xref_manager::XrefPaletteOp::Open {

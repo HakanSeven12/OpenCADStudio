@@ -119,6 +119,12 @@ pub struct DisplayRow {
 /// and selection ignores it.
 pub const HOST_ROW: usize = usize::MAX;
 
+pub const RENAME_INPUT: &str = "xref-reference-name";
+
+pub fn can_rename(kind: RefKind, nested: bool) -> bool {
+    !IS_WASM && !nested && matches!(kind, RefKind::DwgXref | RefKind::Image)
+}
+
 /// The id of the reference list (or tree: one shows at a time), to scroll
 /// it to the row an arrow key reaches.
 pub fn list_id() -> iced::widget::Id {
@@ -144,6 +150,8 @@ pub struct XrefManagerPanel {
     pub ifc_review_generation: u64,
     /// Cached [`collect_entries_with_prev`] output for the active drawing.
     pub entries: Vec<ReferenceEntry>,
+    pub rename: Option<(XrefRowId, String)>,
+    name_click: Option<(XrefRowId, iced::advanced::mouse::Click)>,
     filter: String,
     matches: HashSet<u64>,
     host_expanded: bool,
@@ -236,6 +244,8 @@ impl Default for XrefManagerPanel {
             ifc_choices_needed: HashSet::new(),
             ifc_review_generation: 0,
             entries: Vec::new(),
+            rename: None,
+            name_click: None,
             filter: String::new(),
             matches: HashSet::new(),
             host_expanded: true,
@@ -492,6 +502,7 @@ impl XrefManagerPanel {
         if index == HOST_ROW || index >= self.entries.len() {
             return;
         }
+        self.rename = None;
         if self.tree {
             // Tree view selects a single file reference at a time.
             if self.selected.contains(&index) {
@@ -651,6 +662,8 @@ impl XrefManagerPanel {
     pub fn set_filter(&mut self, value: String) {
         self.filter = value;
         self.keys_active = false;
+        self.rename = None;
+        self.name_click = None;
         if self.filter.trim().is_empty() {
             if let Some((host, expanded)) = self.before_search.take() {
                 self.host_expanded = host;
@@ -690,7 +703,7 @@ impl XrefManagerPanel {
     }
 
     fn keep_visible_selection(&mut self) {
-        if self.selected.is_empty() && self.anchor.is_none() {
+        if self.selected.is_empty() && self.anchor.is_none() && self.rename.is_none() {
             return;
         }
         let visible: HashSet<_> = self.display_rows().into_iter().map(|r| r.index).collect();
@@ -699,6 +712,24 @@ impl XrefManagerPanel {
             self.anchor = self.selected.iter().copied().min();
             self.ensure_preview_for_anchor();
         }
+        if let Some((id, _)) = &self.rename {
+            if self.anchor.is_none() || self.row_index(id) != self.anchor {
+                self.rename = None;
+            }
+        }
+    }
+
+    // The selectable Details input consumes presses. Observe releases
+    // so dragging to copy part of the name continues to work.
+    pub fn name_double_click(&mut self, id: &XrefRowId, point: iced::Point) -> bool {
+        use iced::advanced::mouse::{click, Button, Click};
+        let previous = self.name_click.take().filter(|(row, _)| row == id);
+        let click = Click::new(point, Button::Left, previous.map(|(_, click)| click));
+        if click.kind() == click::Kind::Double {
+            return true;
+        }
+        self.name_click = Some((id.clone(), click));
+        false
     }
 
     /// A handle and path may be identical in two open drawings.
@@ -1349,7 +1380,7 @@ impl XrefManagerPanel {
             // Preserve the usual file-property order. IFC-specific drawing
             // controls follow in the same scrolling Details pane; pending
             // method actions remain visible in the footer and reference row.
-            let mut details = column![kit::band(details_pane(entry, doc))];
+            let mut details = column![kit::band(details_pane(entry, self.rename.as_ref(), doc))];
             if let Some(state) = extra {
                 details = details.push(kit::band(super::ifc_xref_details::content(state)));
             }
@@ -1650,6 +1681,11 @@ fn row_menu_for(
         },
         op(&crate::t!("Reload"), XrefPaletteOp::Reload),
         op(&crate::t!("Detach"), XrefPaletteOp::Detach),
+        Item::new(
+            crate::tr!("xref-palette", "rename"),
+            Message::Xref(XrefMsg::RenameStart(id.clone())),
+        )
+        .enabled(can_rename(kind, nested)),
     ];
     // An attached drawing: its reference type and Bind (#5417).
     if let Some(ref_type) = dwg_type {
@@ -2038,8 +2074,50 @@ fn host_row<'a>(
         .into()
 }
 
+fn reference_name_detail<'a>(
+    entry: &'a ReferenceEntry,
+    rename: Option<&'a (XrefRowId, String)>,
+) -> Element<'a, Message> {
+    let id = XrefRowId::of(entry.key, &entry.saved_path);
+    let value = if let Some((_, draft)) = rename.filter(|(target, _)| *target == id) {
+        row![
+            kit::search_field("", draft, |s| Message::Xref(XrefMsg::RenameInput(s)))
+                .id(iced::widget::Id::new(RENAME_INPUT))
+                .on_submit(Message::Xref(XrefMsg::RenameApply(id.clone()))),
+            kit::text_button(
+                crate::t!("OK").into_owned(),
+                Some(Message::Xref(XrefMsg::RenameApply(id))),
+                false
+            ),
+            kit::text_button(
+                crate::t!("Cancel").into_owned(),
+                Some(Message::Xref(XrefMsg::RenameCancel)),
+                false
+            ),
+        ]
+        .into()
+    } else {
+        let cell = detail_value_cell(entry.name.clone(), None);
+        if !can_rename(entry.kind, entry.parent_key.is_some()) {
+            cell
+        } else {
+            mouse_area(cell)
+                .on_release(Message::Xref(XrefMsg::NameReleased(id)))
+                .interaction(iced::mouse::Interaction::Text)
+                .into()
+        }
+    };
+    kit::row_view(
+        kit::name_text(crate::t!("Reference").into_owned()),
+        value,
+        false,
+        None,
+    )
+}
+
 fn details_pane<'a>(
     entry: Option<&'a ReferenceEntry>,
+    rename: Option<&'a (XrefRowId, String)>,
     doc: &'a Document,
 ) -> Element<'a, Message> {
     let inner: Element<'_, Message> = match entry {
@@ -2054,7 +2132,7 @@ fn details_pane<'a>(
             let size = format_size(e.size_bytes);
             let date = format_date(e.modified);
             let mut rows = column![
-                detail_row(crate::t!("Reference"), e.name.as_str()),
+                reference_name_detail(e, rename),
                 detail_row(crate::t!("Status"), status_text(e.status)),
                 detail_row(crate::t!("Size"), size),
                 detail_row(crate::t!("Type"), type_text(e)),
@@ -2274,6 +2352,11 @@ pub enum XrefMsg {
     ManagerToggleTree,
     ToggleHost,
     FilterChanged(String),
+    NameReleased(XrefRowId),
+    RenameStart(XrefRowId),
+    RenameInput(String),
+    RenameApply(XrefRowId),
+    RenameCancel,
     DetailCopy(String),
     DetailReadOnly,
     /// The resolved location, including for a relative Saved Path.
@@ -2905,9 +2988,42 @@ mod tests {
         assert_eq!(panel.actionable_selection(), [0, 2, 3]);
         panel.set_filter("plan c".into());
         assert_eq!(panel.actionable_selection(), [0]);
+        panel.rename = Some((id, "Draft".into()));
         panel.set_source_tab(2);
+        assert!(panel.rename.is_none());
         assert!(panel.selected.is_empty());
         assert_eq!(panel.display_rows().len(), 5);
+    }
+
+    #[test]
+    fn xref_context_menu_and_double_click_start_the_same_name_editor() {
+        let _guard = crate::ui::headless_ui_lock();
+        let mut menu = open_row_menu(RowFlyout::None);
+        menu.click(crate::tr!("xref-palette", "rename").as_str())
+            .unwrap();
+        assert!(menu
+            .into_messages()
+            .any(|msg| matches!(msg, Message::Xref(XrefMsg::RenameStart(_)))));
+
+        let entry = entry(9, "Direct reference", "direct.dwg");
+        let mut details = iced_test::simulator(reference_name_detail(&entry, None));
+        details.click("Direct reference").unwrap();
+        details.click("Direct reference").unwrap();
+        let mut panel = XrefManagerPanel::default();
+        let clicks: Vec<_> = details
+            .into_messages()
+            .filter_map(|msg| match msg {
+                Message::Xref(XrefMsg::NameReleased(id)) if id.key == 9 => {
+                    Some(panel.name_double_click(&id, iced::Point::ORIGIN))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(clicks, [false, true]);
+        assert!(!can_rename(RefKind::Image, true));
+        assert!(!can_rename(RefKind::DwgXref, true));
+        assert!(!can_rename(RefKind::Underlay, false));
+        assert!(!can_rename(RefKind::PointCloud, false));
     }
 
     #[test]
@@ -3169,6 +3285,7 @@ impl XrefUi {
                 }
             }
             XrefMsg::RowRightClick(id) => {
+                self.xref_manager.rename = None;
                 self.xref_manager.row_flyout = RowFlyout::None;
                 self.xref_manager.right_click_select(&id);
                 self.xref_manager.keys_active = true;
@@ -3178,6 +3295,12 @@ impl XrefUi {
             XrefMsg::ManagerToggleExpand(key) => self.xref_manager.toggle_expand(key),
             XrefMsg::ToggleHost => self.xref_manager.toggle_host(),
             XrefMsg::FilterChanged(value) => self.xref_manager.set_filter(value),
+            XrefMsg::RenameInput(value) => {
+                if let Some((_, draft)) = &mut self.xref_manager.rename {
+                    *draft = value;
+                }
+            }
+            XrefMsg::RenameCancel => self.xref_manager.rename = None,
             XrefMsg::Sort(i) => {
                 let m = &mut self.xref_manager;
                 m.sort = Some((i, m.sort != Some((i, true))));
@@ -3219,6 +3342,7 @@ impl XrefUi {
             }
             XrefMsg::DetailReadOnly => {}
             XrefMsg::ManagerTogglePreview => {
+                self.xref_manager.rename = None;
                 self.xref_manager.show_preview ^= true;
             }
             XrefMsg::PreviewRead(generation, key, preview) => {

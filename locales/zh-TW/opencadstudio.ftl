@@ -15506,6 +15506,7 @@ xlayer =
 
 xref-palette =
     .filter = 依名稱篩選參考…
+    .rename = 重新命名參考
 
 property-set-command =
     .option = PROPERTYSET  輸入選項 [Attach/DETach/Set/DEFine/Remove/List] <Attach>:

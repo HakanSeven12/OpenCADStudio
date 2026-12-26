@@ -12,6 +12,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 pub mod graph;
 mod hierarchy;
+mod rename;
+pub use rename::rename_reference;
 #[cfg(test)]
 pub mod graph_tests;
 mod source_read;
@@ -2969,24 +2971,81 @@ fn null_handle(handle: &mut Option<Handle>) -> usize {
     }
 }
 
+/// Symbol names shared by load, bind and rename. Only import crosses
+/// drawings and therefore has to replace or drop foreign handles.
+fn remap_xref_names(entity: &mut EntityType, rename: impl Fn(SymbolKind, &mut String)) {
+    let c = entity.common_mut();
+    rename(SymbolKind::Layer, &mut c.layer);
+    if !is_sentinel_linetype(&c.linetype) {
+        rename(SymbolKind::Linetype, &mut c.linetype);
+    }
+    let remap_mtext_style = |mtext: &mut document::entities::MText| {
+        rename(SymbolKind::TextStyle, &mut mtext.style);
+    };
+    match entity {
+        EntityType::Text(t) => rename(SymbolKind::TextStyle, &mut t.style),
+        EntityType::MText(m) => remap_mtext_style(m),
+        EntityType::AttributeDefinition(a) => {
+            rename(SymbolKind::TextStyle, &mut a.text_style);
+            if let Some(m) = a.embedded_mtext.as_mut() {
+                remap_mtext_style(m);
+            }
+        }
+        EntityType::AttributeEntity(a) => {
+            rename(SymbolKind::TextStyle, &mut a.text_style);
+            if let Some(m) = a.embedded_mtext.as_mut() {
+                remap_mtext_style(m);
+            }
+        }
+        // ── Dim-style names + the dimension's picture block ──
+        EntityType::Dimension(d) => {
+            rename(SymbolKind::DimStyle, &mut d.base_mut().style_name);
+            rename(SymbolKind::Block, &mut d.base_mut().block_name);
+        }
+        EntityType::Leader(l) => rename(SymbolKind::DimStyle, &mut l.dimension_style),
+        EntityType::Tolerance(t) => {
+            rename(SymbolKind::DimStyle, &mut t.dimension_style_name);
+        }
+        // ── Block refs by name ──
+        EntityType::Insert(ins) => {
+            rename(SymbolKind::Block, &mut ins.block_name);
+            // The reference's own attributes take the prefixed symbols as
+            // the block's members do (#5338).
+            for a in &mut ins.attributes {
+                rename(SymbolKind::TextStyle, &mut a.text_style);
+                if let Some(m) = a.embedded_mtext.as_mut() {
+                    remap_mtext_style(m);
+                }
+                rename(SymbolKind::Layer, &mut a.common.layer);
+                if !is_sentinel_linetype(&a.common.linetype) {
+                    rename(SymbolKind::Linetype, &mut a.common.linetype);
+                }
+            }
+        }
+        EntityType::Table(t) => rename(SymbolKind::Block, &mut t.block_name),
+        _ => {}
+    }
+}
+
 /// Rewrite one entity's symbol references to the imported copies in place.
 /// Returns the count of unremappable foreign handles (see
 /// `bind_limitations` above) — ignored on the load path, reported per BIND.
 fn remap_xref_entity(host: &Document, entity: &mut EntityType, maps: &XrefSymbolMaps) -> usize {
     let mut unremapped = 0usize;
-    let rename = |map: &HashMap<String, String>, name: &mut String| {
+    remap_xref_names(entity, |kind, name| {
+        let map = match kind {
+            SymbolKind::Layer => &maps.layers,
+            SymbolKind::Linetype => &maps.linetypes,
+            SymbolKind::TextStyle => &maps.text_styles,
+            SymbolKind::DimStyle => &maps.dim_styles,
+            SymbolKind::Block => &maps.blocks,
+        };
         if let Some(new) = map.get(&name.to_uppercase()) {
             *name = new.clone();
         }
-    };
-
-    // ── Common layer / linetype + material-style handles ──
+    });
     {
         let c = entity.common_mut();
-        rename(&maps.layers, &mut c.layer);
-        if !is_sentinel_linetype(&c.linetype) {
-            rename(&maps.linetypes, &mut c.linetype);
-        }
         unremapped += null_handle(&mut c.material_handle);
         unremapped += null_handle(&mut c.plotstyle_handle);
         unremapped += null_handle(&mut c.full_visual_style_handle);
@@ -2995,52 +3054,10 @@ fn remap_xref_entity(host: &Document, entity: &mut EntityType, maps: &XrefSymbol
         unremapped += null_handle(&mut c.color_book_handle);
     }
 
-    // ── Text-style names (incl. embedded MText in attributes) ──
-    let remap_mtext_style = |mtext: &mut document::entities::MText, maps: &XrefSymbolMaps| {
-        rename(&maps.text_styles, &mut mtext.style);
-    };
     match entity {
-        EntityType::Text(t) => rename(&maps.text_styles, &mut t.style),
-        EntityType::MText(m) => remap_mtext_style(m, maps),
-        EntityType::AttributeDefinition(a) => {
-            rename(&maps.text_styles, &mut a.text_style);
-            if let Some(m) = a.embedded_mtext.as_mut() {
-                remap_mtext_style(m, maps);
-            }
-        }
-        EntityType::AttributeEntity(a) => {
-            rename(&maps.text_styles, &mut a.text_style);
-            if let Some(m) = a.embedded_mtext.as_mut() {
-                remap_mtext_style(m, maps);
-            }
-        }
-        // ── Dim-style names + the dimension's picture block ──
-        EntityType::Dimension(d) => {
-            rename(&maps.dim_styles, &mut d.base_mut().style_name);
-            rename(&maps.blocks, &mut d.base_mut().block_name);
-        }
-        EntityType::Leader(l) => rename(&maps.dim_styles, &mut l.dimension_style),
         EntityType::Tolerance(t) => {
-            rename(&maps.dim_styles, &mut t.dimension_style_name);
             unremapped += null_handle(&mut t.dimension_style_handle);
         }
-        // ── Block refs by name ──
-        EntityType::Insert(ins) => {
-            rename(&maps.blocks, &mut ins.block_name);
-            // The reference's own attributes take the prefixed symbols as
-            // the block's members do (#5338).
-            for a in &mut ins.attributes {
-                rename(&maps.text_styles, &mut a.text_style);
-                if let Some(m) = a.embedded_mtext.as_mut() {
-                    remap_mtext_style(m, maps);
-                }
-                rename(&maps.layers, &mut a.common.layer);
-                if !is_sentinel_linetype(&a.common.linetype) {
-                    rename(&maps.linetypes, &mut a.common.linetype);
-                }
-            }
-        }
-        // ── Table: style handles nulled, legacy block refs remapped ──
         EntityType::Table(t) => {
             unremapped += null_handle(&mut t.table_style_handle);
             if let Some(br) = t.block_record_handle {
@@ -3052,7 +3069,6 @@ fn remap_xref_entity(host: &Document, entity: &mut EntityType, maps: &XrefSymbol
                     }
                 }
             }
-            rename(&maps.blocks, &mut t.block_name);
         }
         // ── MultiLeader / MLine / Shape style handles (names verbatim) ──
         EntityType::MultiLeader(m) => {
@@ -3882,6 +3898,7 @@ fn collect_entries_impl(
             }
         }
     }
+    let image_names = rename::image_names(doc);
     for (handle, obj) in doc.objects.iter() {
         let ObjectType::ImageDefinition(def) = obj else {
             continue;
@@ -3893,7 +3910,11 @@ fn collect_entries_impl(
         }
         let source = referenced_images.get(handle);
         let key = handle.value();
-        let mut entry = ReferenceEntry::new(key, file_name_only(&def.file_name), RefKind::Image);
+        let name = image_names
+            .get(handle)
+            .copied()
+            .unwrap_or_else(|| file_name_only(&def.file_name));
+        let mut entry = ReferenceEntry::new(key, name, RefKind::Image);
         entry.saved_path = def.file_name.clone();
         let is_unloaded = unloaded.contains(&UnloadKey::Direct(key));
         if let Some(Some(path)) = source {
@@ -4151,7 +4172,11 @@ fn find_target(doc: &Document, key: u64) -> Option<RefTarget> {
             ObjectType::ImageDefinition(def) if handle.value() == key => {
                 return Some(RefTarget::Image {
                     handle: *handle,
-                    name: def.file_name.clone(),
+                    name: rename::image_names(doc)
+                        .get(handle)
+                        .copied()
+                        .unwrap_or(&def.file_name)
+                        .to_owned(),
                 });
             }
             ObjectType::ClassObject(object) if handle.value() == key => {
@@ -4332,6 +4357,7 @@ pub fn detach_reference(doc: &mut Document, key: u64) -> Result<String, String> 
             for h in refs {
                 doc.remove_entity(h);
             }
+            rename::remove_image_name(doc, handle);
             doc.objects.remove(&handle);
             Ok(name)
         }
@@ -7271,6 +7297,32 @@ mod tests {
             doc.layer_viewport_overrides(layer, Kind::LayerViewportLinetypeOverride),
             [(viewport, Value::Handle(linetype))]
         );
+    }
+
+    #[test]
+    fn xref_rename_keeps_viewport_overrides_through_reload() {
+        let (dir, mut doc, key, viewport) = viewport_on_xref_layer("vp_rename");
+        let layer = doc.layers.get("PLAN|E-LITE").unwrap().handle;
+        let linetype = doc.line_types.get("PLAN|DASHED").unwrap().handle;
+        super::rename_reference(&mut doc, key, "Site").unwrap();
+        assert_viewport_layer(&doc, viewport, "Site|E-LITE");
+        reload_plan(&mut doc, key, &dir);
+        assert_eq!(doc.layers.get("Site|E-LITE").unwrap().handle, layer);
+        assert_eq!(doc.line_types.get("Site|DASHED").unwrap().handle, linetype);
+        assert_viewport_layer(&doc, viewport, "Site|E-LITE");
+        assert!(!doc.layers.contains("PLAN|E-LITE"));
+        for ext in ["dwg", "dxf"] {
+            let bytes = crate::io::save_to_bytes(&doc, ext, doc.version).unwrap();
+            let mut opened = crate::io::load_bytes(&format!("host.{ext}"), bytes).unwrap();
+            let owner = opened.block_records.get("Site").unwrap().handle;
+            let layer = opened.layers.get("Site|E-LITE").unwrap();
+            let dashed = opened.line_types.get("Site|DASHED").unwrap();
+            assert_eq!(layer.xref_block_record_handle, owner, "{ext}");
+            assert_eq!(dashed.xref_block_record_handle, owner, "{ext}");
+            reload_plan(&mut opened, owner.value(), &dir);
+            assert_viewport_layer(&opened, viewport, "Site|E-LITE");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

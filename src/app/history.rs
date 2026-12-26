@@ -613,7 +613,10 @@ impl OpenCADStudio {
             })
             .collect();
         let reference_session_after = self.reference_session_state(i);
-        let reference_session = (pending.reference_session_before != reference_session_after)
+        // A rename changes the names in the reference report even if the
+        // handles, unloaded set and file timestamps all stayed the same.
+        let reference_session = (pending.reference_session_before != reference_session_after
+            || pending.label.as_str() == "XREF-RENAME")
             .then_some((pending.reference_session_before, reference_session_after));
         let visibility_after = self.tabs[i].scene.session.visibility.visibility_states.clone();
         let visibility_states = (pending.visibility_states_before != visibility_after)

@@ -211,6 +211,7 @@ fn append_media_rows(
         XrefResourceId::Desktop(_) => source.path.parent().map(Path::to_owned),
         XrefResourceId::Browser(_) => None,
     };
+    let image_names = super::rename::image_names(doc);
     for (handle, locator, pdf, unloaded) in definitions {
         let (tag, kind) = if pdf {
             ("PDF", ExternalReferenceKind::Pdf(directory.clone()))
@@ -228,10 +229,10 @@ fn append_media_rows(
             key: child_key(parent, &format!("\0{tag}:{}", handle.value()), locator),
             parent_key: parent,
             kind,
-            name: locator
-                .rsplit(['/', '\\'])
-                .next()
-                .unwrap_or(locator)
+            name: image_names
+                .get(&handle)
+                .copied()
+                .unwrap_or_else(|| locator.rsplit(['/', '\\']).next().unwrap_or(locator))
                 .to_owned(),
             locator: locator.clone(),
             found_at: None,

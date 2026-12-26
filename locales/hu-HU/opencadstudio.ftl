@@ -15499,6 +15499,7 @@ xlayer =
 
 xref-palette =
     .filter = Hivatkozások szűrése név szerint…
+    .rename = Hivatkozás átnevezése
 
 property-set-command =
     .option = PROPERTYSET  Adjon meg egy opciót [Attach/DETach/Set/DEFine/Remove/List] <Attach>:

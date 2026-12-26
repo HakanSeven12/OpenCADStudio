@@ -15520,6 +15520,7 @@ xlayer =
 
 xref-palette =
     .filter = Havolalarni nomi bo‘yicha filtrlash…
+    .rename = Havola nomini o‘zgartirish
 
 property-set-command =
     .option = PROPERTYSET  Variantni kiriting [Attach/DETach/Set/DEFine/Remove/List] <Attach>:

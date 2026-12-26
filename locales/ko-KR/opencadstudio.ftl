@@ -15510,6 +15510,7 @@ xlayer =
 
 xref-palette =
     .filter = 이름으로 참조 필터링…
+    .rename = 참조 이름 바꾸기
 
 property-set-command =
     .option = PROPERTYSET  옵션 입력 [Attach/DETach/Set/DEFine/Remove/List] <Attach>:

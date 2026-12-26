@@ -15528,6 +15528,7 @@ xlayer =
 
 xref-palette =
     .filter = تصفية المراجع حسب الاسم…
+    .rename = إعادة تسمية المرجع
 
 property-set-command =
     .option = PROPERTYSET  أدخل خيارًا [Attach/DETach/Set/DEFine/Remove/List] <Attach>:

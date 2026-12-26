@@ -15496,6 +15496,7 @@ xlayer =
 
 xref-palette =
     .filter = 参照を名前で絞り込み…
+    .rename = 参照名を変更
 
 property-set-command =
     .option = PROPERTYSET  オプションを入力 [Attach/DETach/Set/DEFine/Remove/List] <Attach>:

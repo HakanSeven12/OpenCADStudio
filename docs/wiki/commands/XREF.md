@@ -8,6 +8,12 @@ web: In the web app the reference list is read-only; reference changes are not a
 1. Run `XREF`. The External References palette opens.
 2. Select a reference in the list and use the toolbar or the right-click menu to work with it.
 
+## Rename a reference
+
+On desktop, right-click a directly attached drawing or raster image and choose **Rename reference**. You can also double-click its name in **Details**. Type the new name and press Enter to apply it or Esc to cancel.
+
+The new name applies to every placement of the reference. For a drawing, dependent names such as `PLAN|Walls` change with it. The source file and saved path stay the same. To rename a nested reference, open the drawing that owns it.
+
 ## Command-line form
 `-XREF` works on the command line and suits scripts. It asks `Enter an option [?/Bind/Detach/Path/pathType/Unload/Reload/Overlay/Attach/Show] <Attach>:`.
 

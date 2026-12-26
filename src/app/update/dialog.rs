@@ -825,6 +825,7 @@ impl OpenCADStudio {
         // Native sources can replace nested rows. Index the final rows so
         // tree actions and selection refer to the displayed occurrences.
         crate::io::xref::apply_native_source_status(&mut entries, tab.ifccad_session.as_ref());
+        tab.xref_report = Self::reference_report_rows(&entries);
         let baselines = self
             .xref_ui
             .xref_manager
@@ -864,6 +865,21 @@ impl OpenCADStudio {
         }
     }
 
+    fn reference_report_rows(
+        entries: &[crate::io::xref_model::ReferenceEntry],
+    ) -> Vec<(String, String, &'static str)> {
+        entries
+            .iter()
+            .map(|e| {
+                (
+                    e.name.clone(),
+                    e.saved_path.clone(),
+                    crate::app::control::ref_status_name(e.status),
+                )
+            })
+            .collect()
+    }
+
     /// Rebuild the automation-visible reference report (`state.xrefs`) from
     /// the live drawing: the same entries, session sets and stat baselines
     /// the Reference Manager scans, so a status query after an unload, a
@@ -892,16 +908,7 @@ impl OpenCADStudio {
         self.tabs[i]
             .xref_stat_cache
             .remember_missing_drawings(&entries);
-        self.tabs[i].xref_report = entries
-            .iter()
-            .map(|e| {
-                (
-                    e.name.clone(),
-                    e.saved_path.clone(),
-                    crate::app::control::ref_status_name(e.status),
-                )
-            })
-            .collect();
+        self.tabs[i].xref_report = Self::reference_report_rows(&entries);
         self.tabs[i].xref_missing = entries
             .iter()
             .filter(|e| e.status == crate::io::xref_model::RefStatus::NotFound)
@@ -2267,6 +2274,60 @@ mod tests {
             );
         }
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn xref_palette_rename_handles_cancel_commit_filter_and_undo() {
+        use crate::ui::window::xref_manager::XrefRowId;
+        let mut app = fresh();
+        let i = app.active_tab;
+        let doc = &mut app.tabs[i].scene.session.document;
+        let mut record = document::tables::BlockRecord::new("PLAN");
+        record.handle = doc.allocate_handle();
+        record.xref_path = "maps/plan.dwg".into();
+        record.flags.is_xref = true;
+        let id = XrefRowId::of(record.handle.value(), &record.xref_path);
+        doc.block_records.add(record).unwrap();
+        let insert = doc
+            .add_entity(EntityType::Insert(document::entities::Insert::new("PLAN", Vector3::ZERO)))
+            .unwrap();
+        app.refresh_xref_manager();
+        let send = |app: &mut OpenCADStudio, msg| {
+            let _ = app.update(Message::Xref(msg));
+        };
+        let name = |app: &OpenCADStudio| {
+            let name = &app.xref_ui.xref_manager.entries[0].name;
+            let doc = &app.tabs[i].scene.session.document;
+            assert!(matches!(doc.get_entity(insert), Some(EntityType::Insert(ins)) if &ins.block_name == name));
+            assert_eq!(doc.block_records.get(name).unwrap().handle.value(), id.key);
+            name.clone()
+        };
+        send(&mut app, XrefMsg::RenameStart(id.clone()));
+        send(&mut app, XrefMsg::RenameInput("discard".into()));
+        send(&mut app, XrefMsg::RenameCancel);
+        assert!(app.xref_ui.xref_manager.rename.is_none());
+        assert_eq!(name(&app), "PLAN");
+        send(&mut app, XrefMsg::RenameStart(id.clone()));
+        send(&mut app, XrefMsg::RenameInput("bad|name".into()));
+        send(&mut app, XrefMsg::RenameApply(id.clone()));
+        assert!(app.xref_ui.xref_manager.rename.is_some());
+        assert_eq!(name(&app), "PLAN");
+        send(&mut app, XrefMsg::RenameInput("Mapa Łodzi".into()));
+        send(&mut app, XrefMsg::RenameApply(id.clone()));
+        assert_eq!(name(&app), "Mapa Łodzi");
+        assert_eq!(app.tabs[i].xref_report[0].0, "Mapa Łodzi");
+        assert_eq!(app.xref_ui.xref_manager.entries[0].saved_path, id.saved_path);
+        send(&mut app, XrefMsg::FilterChanged("łodzi".into()));
+        assert_eq!(app.xref_ui.xref_manager.display_rows().len(), 2);
+        send(&mut app, XrefMsg::FilterChanged(String::new()));
+        let _ = app.update(Message::History(HistoryMsg::Undo));
+        assert_eq!(app.tabs[i].xref_report[0].0, "PLAN");
+        app.refresh_xref_manager();
+        assert_eq!(name(&app), "PLAN");
+        let _ = app.update(Message::History(HistoryMsg::Redo));
+        assert_eq!(app.tabs[i].xref_report[0].0, "Mapa Łodzi");
+        app.refresh_xref_manager();
+        assert_eq!(name(&app), "Mapa Łodzi");
     }
 
     #[test]

@@ -487,6 +487,13 @@ impl OpenCADStudio {
     /// detaches the selected references (one undo step), Esc gives the keys
     /// back. `None` leaves the key to the rest of the app.
     pub(in crate::app) fn xref_manager_key(&mut self, key: &str) -> Option<Task<Message>> {
+        if key == "ESCAPE"
+            && self.xref_ui.xref_manager.rename.is_some()
+            && self.dock_panel_visible(crate::ui::dock::PanelId::ExternalReferences)
+        {
+            self.xref_ui.xref_manager.rename = None;
+            return Some(Task::none());
+        }
         if !self.xref_ui.xref_manager.keys_active
             || !self.dock_panel_visible(crate::ui::dock::PanelId::ExternalReferences)
         {

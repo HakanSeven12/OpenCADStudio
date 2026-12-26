@@ -1748,7 +1748,8 @@ pub fn drawing_properties_lost_on_save(
 /// DXF). Returns 0 for a same-version DWG save, where they round-trip verbatim.
 /// Used to warn the user before a lossy Save-As.
 ///
-/// Also counts OLE2FRAMEs read from a file whose embedded compound file was
+/// Also counts binary proxies losing text in pre-2007 DXF output and
+/// OLE2FRAMEs read from a file whose embedded compound file was
 /// changed: the writer then rebuilds it, and other DWG readers can reject the
 /// rebuilt object and drop the frame (#2862), whatever the target.
 pub fn dropped_on_save_count(
@@ -1804,6 +1805,28 @@ pub fn dropped_on_save(
         }
         dropped
     };
+    // A proxy can survive a pre-2007 DXF conversion but lose its separate
+    // text stream. Include the affected handles in all save and export checks.
+    if is_dxf && writable_version(target_version) < document::DxfVersion::AC1021 {
+        use document::entities::ExtendedEntityData;
+        use document::objects::ObjectType;
+        let mut seen: std::collections::HashSet<_> = dropped.iter().map(|r| r.handle).collect();
+        let entities = doc.entities().filter_map(|entity| match entity {
+            document::EntityType::Extended(ext)
+                if matches!(&ext.data, ExtendedEntityData::Proxy(p)
+                    if !p.from_dxf && p.text_payload.bit_count > 0) => Some(ext.common.handle),
+            _ => None,
+        });
+        let objects = doc.objects.iter().filter_map(|(handle, object)| match object {
+            ObjectType::ProxyObject(p) if !p.from_dxf && p.text_payload.bit_count > 0 => Some(*handle),
+            _ => None,
+        });
+        for handle in entities.chain(objects) {
+            if seen.insert(handle) {
+                dropped.push(DroppedRecord { kind: "proxy text".to_owned(), handle });
+            }
+        }
+    }
     dropped.extend(named(rebuilt_ole));
     dropped.sort_by_key(|record| record.handle.value());
     dropped
@@ -1836,7 +1859,13 @@ pub fn dropped_by_type(records: &[DroppedRecord]) -> Vec<String> {
     }
     types
         .into_iter()
-        .map(|(name, count)| crate::tf!("{count} {name} object(s)").into_owned())
+        .map(|(name, count)| {
+            if name == "proxy text" {
+                crate::tf!("text in {count} proxy record(s)").into_owned()
+            } else {
+                crate::tf!("{count} {name} object(s)").into_owned()
+            }
+        })
         .collect()
 }
 

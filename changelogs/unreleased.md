@@ -170,6 +170,8 @@ Editing a drawing with the palette open could trigger a reread of every referenc
 
 ## Objects of other applications in DXF
 
+The save warning lists proxy objects and entities whose separate text stream would be lost in a DXF older than 2007.
+
 A drawing with objects only another application can read (BricsCAD's mechanical and BIM data, for instance) keeps them in a DXF, as proxy objects; they were left out before, and a recovery copy in DXF was called incomplete because of them. Saved from DXF to DWG, such a proxy is stored under its own class again, so its application finds it.
 
 ## Dimension text

@@ -201,6 +201,8 @@ Text copied in the MTEXT editor and pasted back at the end of the text, a line w
 
 ## Surfaces
 
+Adding edges to an associative surface preserves the earlier region references and links in its subentity manager.
+
 `ADDSURFACEBREAKLINES` adds lines, polylines, 3D polylines and feature lines to a TIN surface, also to the empty one the Create Surface window makes, and `ADDSURFACEBOUNDARIES` adds an outer, show, hide or data clip boundary (#5801).
 
 SURFACEADDPOINT, SURFACEDELETEPOINT, SURFACESWAPEDGE and SURFACERAISE work on a surface imported from LandXML, made from stored triangles or copied: the rebuild starts from its stored triangles and applies the edits on top (#5340).

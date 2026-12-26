@@ -301,7 +301,7 @@ impl OpenCADStudio {
                 .iter()
                 .map(|[x, y, z]| document::types::Vector3::new(*x, *y, *z))
                 .collect();
-            match document::classes::civil::add_tin_surface_from_triangles(
+            match document::classes::aec::civil::add_tin_surface_from_triangles(
                 &mut self.tabs[i].scene.session.document,
                 &name,
                 &vertices,
@@ -4405,7 +4405,7 @@ fn start_createptgeodeticdir(app: &mut OpenCADStudio, command_text: &str, i: usi
         // A transformation the drawing settings switch off leaves
         // the drawing coordinates as grid coordinates.
         let document = &app.tabs[i].scene.session.document;
-        let applied = document::classes::civil::transformation_applied(document) != Some(false);
+        let applied = document::classes::aec::civil::transformation_applied(document) != Some(false);
         let transform = crate::io::crs::model_space_geo_data(document).filter(|_| applied).and_then(LocalGrid::of);
         let c = GeodeticDirectCommand::new(crs, transform, Formats::of(document));
         app.command_line.push_info(&c.prompt());

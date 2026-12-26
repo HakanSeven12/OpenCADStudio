@@ -8,7 +8,7 @@
 //! here writes, selects, or rebuilds anything.
 
 use document::classes::ToolsetEntity;
-use document::classes::civil::{AlignmentPiece, StationEquation, TinSurface};
+use document::classes::aec::civil::{AlignmentPiece, StationEquation, TinSurface};
 use document::entities::{EntityType, ExtendedEntityData};
 use document::types::Vector2;
 use document::Handle;
@@ -414,7 +414,7 @@ mod tests {
 
     #[test]
     fn the_surface_bounds_come_from_the_drawn_triangles() {
-        use document::classes::civil::{TinTriangle, TinVertex};
+        use document::classes::aec::civil::{TinTriangle, TinVertex};
         use document::types::Vector3;
         let vertex = |x: f64, y: f64, z: f64| TinVertex {
             position: Vector3::new(x, y, z),

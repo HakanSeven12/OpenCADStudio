@@ -112,6 +112,8 @@ impl Scene {
                 };
             }
         }
+        self.session
+            .copy_viewport_layer_overrides([(source_sheet, target_sheet)]);
         // The scale the source sheet stores decides which annotative objects
         // on it show; the copy shows the same ones.
         if let Some(scale) =
@@ -227,6 +229,11 @@ impl Scene {
         if !renamed {
             return;
         }
+        // The drawing says which sheet it was left on by its name.
+        let document = &mut self.session.document;
+        if crate::entities::drawing_vars::saved_active_layout(document).as_deref() == Some(old_name) {
+            crate::entities::drawing_vars::set_saved_active_layout(document, new_name);
+        }
         if self.layout_setup.unopened_layouts.remove(old_name) {
             self.layout_setup.unopened_layouts.insert(new_name.to_string());
         }
@@ -242,7 +249,8 @@ impl Scene {
         self.bump_layout_epoch();
     }
 
-    /// Delete a paper-space layout and all entities owned by it.
+    /// Delete a paper-space layout and all entities owned by it. A drawing
+    /// keeps one, so an empty one takes the place of the last.
     /// Returns `false` if the layout was not found or is "Model".
     pub fn delete_layout(&mut self, name: &str) -> bool {
         if name == "Model" {
@@ -295,6 +303,13 @@ impl Scene {
             .map(|b| b.name.clone());
         if let Some(bn) = block_name {
             self.session.document.block_records.remove(&bn);
+        }
+        if !self.session.document.objects.values().any(|object| {
+            matches!(object, ObjectType::Layout(l) if !l.name.eq_ignore_ascii_case("Model"))
+        }) {
+            // Not under the name just deleted, which undo brings back.
+            let free = if name.eq_ignore_ascii_case("Layout1") { "Layout2" } else { "Layout1" };
+            let _ = self.add_layout(free);
         }
 
         // If the deleted layout was active, fall back to Model space.

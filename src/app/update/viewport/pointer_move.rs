@@ -120,6 +120,7 @@ impl OpenCADStudio {
             if let Some(c) = command.modifier_keys_mut() { c.set_ctrl(self.keys.ctrl_down) }
             if let Some(c) = command.modifier_keys_mut() { c.set_shift(self.keys.shift_down) }
         }
+        self.drop_left_areas(i, p);
         let pre_grip_ms = crate::perf::elapsed_ms(perf_move.then_some(move_started));
 
         // UCS icon grip drag: map the cursor onto the UCS plane and
@@ -347,7 +348,7 @@ impl OpenCADStudio {
                                 scene
                                     .surface_pivot_at(bounds, grabbed)
                                     .or_else(|| scene.orbit_pivot())
-                                    .or_else(|| scene.view_center_surface_pivot(bounds))
+                                    .or_else(|| scene.view_center_pivot(bounds))
                                     .unwrap_or_else(|| scene.view_state.camera.borrow().target),
                             );
                         }
@@ -518,7 +519,7 @@ impl OpenCADStudio {
             let (go, gr) = self.drafting_grid_basis(i);
             let construction_ray =
                 self.active_construction_ray(i, p, raw, base, view_rot, eye, bounds);
-            self.sync_osnap_z_plane(i);
+            self.sync_osnap_z_plane(i, view_rot);
             let snap_hit = self.snapper.snap_stable(
                 raw,
                 p,
@@ -895,7 +896,7 @@ impl OpenCADStudio {
             // Normal snap: only the rest of the drawing participates here.
             // The frozen grip-reference geometry deliberately stays out, so it cannot
             // pull the edited point back onto its old shape.
-            self.sync_osnap_z_plane(i);
+            self.sync_osnap_z_plane(i, view_rot);
             // The frozen pre-drag geometry gets a SECOND snap pass, limited to
             // its discrete points: a corner can be dropped on the old midpoint
             // of its own edge, or acquired for OTRACK, while nearest/tangent-
@@ -1659,7 +1660,7 @@ impl OpenCADStudio {
                 self.snapper.osnap_radius_px,
             );
             let (go, gr) = self.drafting_grid_basis(i);
-            self.sync_osnap_z_plane(i);
+            self.sync_osnap_z_plane(i, view_rot);
             let snap_hit = self.snapper.snap_stable(
                 cursor_world,
                 p,
@@ -2247,7 +2248,7 @@ impl OpenCADStudio {
                 .flatten();
             let snap_started = perf_move.then(Instant::now);
             // OSNAPZ follows the tab's UCS and elevation (#5366).
-            self.sync_osnap_z_plane(i);
+            self.sync_osnap_z_plane(i, view_rot);
             self.tabs[i].snap_result = if (needs_entity && !entity_pick_takes_points)
                 || skip_entity_hover
                 || is_gathering

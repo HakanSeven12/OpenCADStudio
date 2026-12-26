@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, OnceLock};
 
 use document::classes::ToolsetEntity;
-use document::classes::civil::{self as c3d, CorridorBoundary, CorridorDefinition, CorridorSurfaceDefinition, TinSurface};
+use document::classes::aec::civil::{self as c3d, CorridorBoundary, CorridorDefinition, CorridorSurfaceDefinition, TinSurface};
 use ocs_corridor::{Baseline, Section};
 use ocs_tin::definition::{TinBoundaryType, TinBreaklineType, TinCrossingElevation, TinDefinition, TinLines, TinOperation};
 use ocs_tin::{Tin, Vector3};

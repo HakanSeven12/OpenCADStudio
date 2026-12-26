@@ -335,7 +335,9 @@ impl OpenCADStudio {
         let new_roles: Vec<crate::command::DynRole> = spec.fields.iter().map(|f| f.role).collect();
         let cur_roles: Vec<crate::command::DynRole> =
             self.tabs[i].dyn_fields.iter().map(|f| f.role).collect();
-        if cur_roles != new_roles {
+        let extended_by_comma =
+            self.dyn_ui.dyn_user_reshaped && cur_roles.starts_with(&new_roles);
+        if cur_roles != new_roles && !extended_by_comma {
             self.tabs[i].dyn_fields = spec
                 .fields
                 .iter()
@@ -505,6 +507,13 @@ impl OpenCADStudio {
         // Relative result: base + the typed UCS-frame offset mapped to world.
         let rel = |off_ucs: glam::DVec3| base + xf.vec_to_wcs(off_ucs);
         match comps.as_slice() {
+            // A width on its own runs along X from the anchor, or towards the
+            // step's reference point (a box's width is square to its length).
+            [DynComponent::X] if self.tabs[i].active_grip.is_none() => {
+                let along_x = xf.vec_to_wcs(glam::DVec3::X);
+                let axis = self.tabs[i].dyn_ref.map_or(along_x, |to| (to - base).normalize_or(along_x));
+                Some(base + axis * val(0, (w - base).dot(axis)))
+            }
             [DynComponent::X, DynComponent::Y] if relative => {
                 Some(rel(glam::DVec3::new(val(0, dx), val(1, dy), 0.0)))
             }
@@ -597,6 +606,13 @@ impl OpenCADStudio {
                 let mut x_field = DynFieldEntry::new(DynComponent::X);
                 x_field.buffer = cur_buf;
                 self.tabs[i].dyn_fields = vec![x_field, DynFieldEntry::new(DynComponent::Y)];
+                self.tabs[i].dyn_active = 1;
+            }
+            // A width on its own: `,` goes on to the corner's Y.
+            ([DynComponent::X], 0)
+                if self.tabs[i].active_grip.is_none() && self.tabs[i].dyn_ref.is_none() =>
+            {
+                self.tabs[i].dyn_fields.push(DynFieldEntry::new(DynComponent::Y));
                 self.tabs[i].dyn_active = 1;
             }
             // Already cartesian X (first field) — just advance to Y.
@@ -797,8 +813,12 @@ impl OpenCADStudio {
             return None;
         }
         // OTRACK and Extension both allow a typed scalar to act as a
-        // distance measured along the active reference ray.
-        if let Some((base, dir)) = self.active_distance_ray(i) {
+        // distance measured along the active reference ray, unless the box
+        // shown asks for a width on its own.
+        let roles: Vec<_> = self.tabs[i].dyn_fields.iter().map(|f| f.role).collect();
+        let asks_for_width = roles[0] == crate::command::DynRole::Width
+            && !roles.contains(&crate::command::DynRole::Height);
+        if let Some((base, dir)) = self.active_distance_ray(i).filter(|_| !asks_for_width) {
             // A point step that also takes keywords (RECT's first corner,
             // PLINE) still reads the scalar as a distance along the ray, as
             // the Distance box shown for it promises (#4832).

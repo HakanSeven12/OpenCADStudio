@@ -8,7 +8,11 @@ pub use crate::ui::messages::{Envelope, Reply};
 #[cfg(not(target_arch = "wasm32"))]
 mod transport;
 #[cfg(not(target_arch = "wasm32"))]
-pub(super) use transport::{serve_headless, subscribe};
+pub(super) use transport::{active_connections, serve_headless, subscribe};
+#[cfg(target_arch = "wasm32")]
+pub(super) fn active_connections() -> usize {
+    0
+}
 
 fn ifc_preview_info(dialog: &crate::ui::window::ifc_plan::IfcPlanDialog) -> Value {
     let p = &dialog.preview;
@@ -249,6 +253,7 @@ fn lossy_refusal(losses: &super::automation::SaveLosses) -> Value {
     error[..1].make_ascii_uppercase();
     let mut reply = failure("lossy_conversion_not_acknowledged", error);
     reply["dropped_on_save"] = json!(losses.dropped);
+    reply["dropped_records"] = losses.records_json();
     reply["mtext_losses"] = losses.mtext_json();
     reply
 }
@@ -1847,6 +1852,7 @@ impl OpenCADStudio {
                     "saved":path,
                     "target_format":super::automation::source_format(Some(&path), is_dxf),
                     "target_version":format!("{version:?}"),"dropped_on_save":dropped,
+                    "dropped_records":losses.records_json(),
                     "mtext_losses":losses.mtext_json(),
                 }));
                 if self.windows.main_window.is_none() {
@@ -8367,6 +8373,56 @@ mod tests {
         assert_eq!(moved["ok"], true, "{moved}");
     }
 
+    /// `clip` answers with the lists of what it did, on the default whole space.
+    #[test]
+    fn clip_cuts_a_line_and_lists_it() {
+        let mut app = OpenCADStudio::new_for_test();
+        request(&mut app, json!({"op":"new"}));
+        request(&mut app, json!({"op":"run","cmd":"LINE -50,50 150,50 "}));
+        let clipped = request(
+            &mut app,
+            json!({"op":"clip","boundary":{"rectangle":[0,0,100,100]},"keep":"inside"}),
+        );
+        assert_eq!(clipped["ok"], true, "{clipped}");
+        assert_eq!(clipped["result"]["applied"], true, "{clipped}");
+        assert_eq!(clipped["result"]["cut"].as_array().unwrap().len(), 1, "{clipped}");
+    }
+
+    /// An object without a closed boundary is refused in the reply, with no
+    /// window behind which the client's next step would wait (#5917).
+    #[test]
+    fn hatch_on_an_open_object_fails_in_the_reply() {
+        let mut app = OpenCADStudio::new_for_test();
+        request(&mut app, json!({"op":"new"}));
+        request(&mut app, json!({"op":"run","cmd":"LINE -50,50 150,50 "}));
+        let lines = app.control_request(json!({"op":"query","type":"Line"})).0;
+        let line = lines["entities"][0]["handle"].as_str().unwrap().to_string();
+        let message = crate::tr!("hatch-cmd", "no-valid-boundary").to_string();
+
+        // As the prompt stands (pick a point), and in its Select objects.
+        for option in [None, Some("S")] {
+            request(&mut app, json!({"op":"start","cmd":"HATCH"}));
+            if let Some(option) = option {
+                request(&mut app, json!({"op":"input","kind":"token","text":option}));
+            }
+            let picked = request(
+                &mut app,
+                json!({"op":"input","kind":"selection","handles":[line]}),
+            );
+            assert_eq!(picked["status"], "failed", "{picked}");
+            assert_eq!(picked["error"], json!(message), "{picked}");
+            assert!(picked["state"]["modal"].is_null(), "{picked}");
+            assert_eq!(picked["state"]["command"]["name"], "HATCH", "{picked}");
+            request(&mut app, json!({"op":"cancel"}));
+        }
+
+        let once = request(&mut app, json!({"op":"command","name":"HATCH","handles":[line]}));
+        assert_eq!(once["code"], "command_error", "{once}");
+        assert_eq!(once["error"], json!(message), "{once}");
+        assert!(app.active_modal.is_none());
+        assert!(app.tabs[app.active_tab].active_cmd.is_none());
+    }
+
     fn panel_row_text(app: &OpenCADStudio, label: &str) -> String {
         app.tabs[app.active_tab]
             .properties
@@ -9290,6 +9346,20 @@ mod tests {
     mod sysvar_read_tests {
         use super::*;
         use super::request;
+
+        /// OSMODE is the running object snaps, in both directions.
+        #[test]
+        fn osmode_is_what_the_status_bar_shows() {
+            let mut app = OpenCADStudio::new_for_test();
+            assert_eq!(request(&mut app, json!({"op":"new"}))["status"], "completed");
+            app.snapper.enabled = [crate::snap::SnapType::Midpoint].into_iter().collect();
+            app.snapper.snap_enabled = true;
+            let r = request(&mut app, json!({"op":"sysvar","get":["osmode"]}));
+            assert_eq!(r["result"]["values"]["osmode"], 2, "{r}");
+            let r = request(&mut app, json!({"op":"sysvar","set":{"osmode":3}}));
+            assert_eq!(r["ok"], true, "{r}");
+            assert_eq!(app.snapper.enabled.len(), 2, "end and middle points");
+        }
 
         #[test]
         fn tutorial_sysvars_are_readable_through_the_bridge() {

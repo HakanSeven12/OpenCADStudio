@@ -14,7 +14,7 @@
 //! as typed, for scripts. The choices and tolerances are remembered for
 //! the next run.
 
-use document::classes::civil as c3d;
+use document::classes::aec::civil as c3d;
 use iced::Task;
 use ocs_survey::conform::{self, point};
 

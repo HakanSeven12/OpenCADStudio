@@ -2667,6 +2667,122 @@ pub fn expand_insert(
     )
 }
 
+/// The complex linetypes `ins` hands its children for ByBlock and for ByLayer
+/// on layer 0.
+#[allow(clippy::type_complexity)]
+fn inherited_linetypes(
+    doc: &Document,
+    cache: &BlockCache,
+    ins: &document::entities::Insert,
+) -> (Option<Arc<NamedComplexLinetype>>, Option<Arc<NamedComplexLinetype>>) {
+    if cache.complex_possible {
+        (
+            named_complex_linetype(
+                doc,
+                crate::scene::view::render::linetype_name_for_common_viewport(
+                    doc,
+                    &ins.common,
+                    cache.viewport,
+                ),
+            ),
+            named_complex_linetype(
+                doc,
+                crate::scene::view::render::layer_linetype_name_for_viewport(
+                    doc,
+                    &ins.common.layer,
+                    cache.viewport,
+                ),
+            ),
+        )
+    } else {
+        (None, None)
+    }
+}
+
+/// Draws the walked complex linetypes of one reference, on any thread.
+pub type InsertWalks = Box<dyn FnOnce() -> Vec<WireModel> + Send>;
+
+/// The part of [`expand_insert_with_defn`] that follows the linetype scale
+/// ([`WireStyle::follows_scale`]) and nothing else, as work that holds all it
+/// needs: a viewport at rest at a new scale has it done on a worker. `None`
+/// for an array, and for a reference whose copies share a prototype.
+///
+/// [`WireStyle::follows_scale`]: crate::display::wire_model::WireStyle::follows_scale
+#[allow(clippy::too_many_arguments)]
+pub fn insert_walks(
+    doc: &Document,
+    cache: &Arc<BlockCache>,
+    ins: &document::entities::Insert,
+    ins_handle: Handle,
+    ins_color: [f32; 4],
+    ins_aci: u8,
+    ins_pat_len: f32,
+    ins_pat: [f32; 8],
+    ins_lw_px: f32,
+    ins_layer: crate::scene::view::render::InheritStyle,
+    ins_layer_aci: u8,
+    ins_layer_plottable: bool,
+    bg_color: [f32; 4],
+    anno_scale: f32,
+    complex_lt_anno: f32,
+    display_options: DisplayOptions,
+) -> Option<InsertWalks> {
+    let defn = Arc::clone(cache.defn(&ins.block_name)?);
+    let shares_prototype = cache.prototypes_enabled
+        && defn.is_prototype
+        && !defn.has_masks
+        && !crate::scene::block_construction::is_construction(&ins.common);
+    if shares_prototype || crate::scene::render_graph::array_offsets(ins).len() != 1 {
+        return None;
+    }
+    let (ins_complex, l0_complex) = inherited_linetypes(doc, cache, ins);
+    let xform = crate::scene::render_graph::insert_transform_with_policy(
+        doc,
+        ins,
+        anno_scale,
+        crate::scene::BlockScalePolicy::default(),
+    );
+    let name = crate::display::wire_model::WireName::from_handle(ins_handle);
+    let insert_layer_locked =
+        crate::scene::view::render::layer_locked_by_name(doc, &ins.common.layer);
+    let inherited_layer = (!crate::scene::view::render::is_effective_layer_zero(&ins.common.layer))
+        .then(|| Arc::from(ins.common.layer.as_str()));
+    let block_name = ins.block_name.clone();
+    let cache = Arc::clone(cache);
+    Some(Box::new(move || {
+        let ctx = ExpandCtx {
+            cache: &cache,
+            ins_color,
+            ins_aci,
+            ins_pat_len,
+            ins_pat,
+            ins_lw_px,
+            l0: ins_layer,
+            l0_aci: ins_layer_aci,
+            l0_plottable: ins_layer_plottable,
+            inherited_layer,
+            container_layers: None,
+            plot_visible: ins_layer_plottable,
+            selected: false,
+            pslt_factor: 1.0,
+            view_aabb: None,
+            world_per_pixel: None,
+            is_xref: defn.is_xref,
+            bg_color,
+            display_options,
+            insert_layer_locked,
+            ins_complex,
+            l0_complex,
+            complex_lt_anno,
+            walks_only: true,
+        };
+        let mut batches = Batches::default();
+        let mut visited = vec![block_name];
+        expand_defn(&defn, &xform, &ctx, &mut batches, &mut visited, 0, false, (0.0, 1.0));
+        batches.finalize(&name, false, bg_color)
+    }))
+}
+
 /// Expand one top-level INSERT using an already-resolved [`BlockDefn`].
 #[allow(clippy::too_many_arguments)]
 pub fn expand_insert_with_defn(
@@ -2695,29 +2811,7 @@ pub fn expand_insert_with_defn(
     complex_lt_anno: f32,
     display_options: crate::scene::cache::block_cache::DisplayOptions,
 ) -> Option<Vec<WireModel>> {
-    // What this INSERT hands its children for ByBlock and layer-0 ByLayer.
-    let (ins_complex, l0_complex) = if cache.complex_possible {
-        (
-            named_complex_linetype(
-                doc,
-                crate::scene::view::render::linetype_name_for_common_viewport(
-                    doc,
-                    &ins.common,
-                    cache.viewport,
-                ),
-            ),
-            named_complex_linetype(
-                doc,
-                crate::scene::view::render::layer_linetype_name_for_viewport(
-                    doc,
-                    &ins.common.layer,
-                    cache.viewport,
-                ),
-            ),
-        )
-    } else {
-        (None, None)
-    };
+    let (ins_complex, l0_complex) = inherited_linetypes(doc, cache, ins);
     let xform = crate::scene::render_graph::insert_transform_with_policy(
         doc,
         ins,
@@ -2858,6 +2952,7 @@ pub fn expand_insert_with_defn(
         ins_complex,
         l0_complex,
         complex_lt_anno,
+        walks_only: false,
     };
     expand_defn(
         defn,
@@ -3047,6 +3142,8 @@ struct ExpandCtx<'a> {
     ins_complex: Option<Arc<NamedComplexLinetype>>,
     l0_complex: Option<Arc<NamedComplexLinetype>>,
     complex_lt_anno: f32,
+    /// Only the walked complex linetypes ([`insert_walks`]).
+    walks_only: bool,
 }
 
 fn push_complex_key(
@@ -3810,6 +3907,7 @@ fn expand_defn(
                     ins_complex,
                     l0_complex,
                     complex_lt_anno: ctx.complex_lt_anno,
+                    walks_only: ctx.walks_only,
                 };
                 // The attributes sit in the nested insert's own slot, at their
                 // rank over its members: in the outer block's range at rank 0
@@ -4801,6 +4899,10 @@ fn emit_wire(
                 return;
             }
         }
+    }
+    // The rest of the reference is at hand already.
+    if ctx.walks_only && !lw.follows_scale {
+        return;
     }
 
     // Resolve final style and occurrence layer against the outer Insert ctx

@@ -6,7 +6,7 @@
 
 use super::quick_profile_steps::{across, step, steps, Across};
 use super::point_alignment::RoadLine;
-use document::classes::civil as c3d;
+use document::classes::aec::civil as c3d;
 use document::types::{Vector2, Vector3};
 use document::{Document, Handle};
 use std::f64::consts::FRAC_PI_4;

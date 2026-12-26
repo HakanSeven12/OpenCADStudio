@@ -2931,7 +2931,7 @@ fn descriptor_moves_refused_by_the_model_keep_the_last_good_design() {
 /// computed point exactly as to an absolute one.
 #[test]
 fn plugin_grip_reference_anchor_takes_its_point_from_the_record() {
-    use document::classes::civil as c3d;
+    use document::classes::aec::civil as c3d;
     use document::types::Vector2;
     use ocs_plugin_api::host::{PluginGripDecl, PluginGripRef};
     let mut app = app();
@@ -3001,7 +3001,7 @@ fn plugin_grip_reference_anchor_takes_its_point_from_the_record() {
 /// (multi-byte text never panics).
 #[test]
 fn plugin_grip_reference_anchor_refusals_name_a_reason() {
-    use document::classes::civil as c3d;
+    use document::classes::aec::civil as c3d;
     use document::types::Vector2;
     use ocs_plugin_api::host::{PluginGripDecl, PluginGripRef};
     let anchor = |kind: &str, handle: Handle, path: &str, slot: Option<u32>| PluginGripRef {

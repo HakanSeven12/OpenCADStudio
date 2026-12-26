@@ -419,12 +419,15 @@ impl OpenCADStudio {
         let is_dxf = path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("dxf"));
         let name = path.display().to_string();
         self.save_tab_synchronously_protected_as(i, path, version, set_current_path, false)?;
-        if is_dxf {
-            let document = &self.tabs[i].scene.session.document;
-            let dropped = crate::io::dropped_on_dxf_save(document, version);
-            if !dropped.is_empty() {
-                self.command_line.push_error(&format!("{name} would lose {}", dropped.join(", ")));
-            }
+        let document = &self.tabs[i].scene.session.document;
+        let dropped = crate::io::dropped_on_save(document, version, is_dxf);
+        if !dropped.is_empty() {
+            let handles: Vec<String> = dropped.iter().map(ToString::to_string).collect();
+            self.command_line.push_error(&format!(
+                "{name} would lose {}: {}",
+                crate::io::dropped_by_type(&dropped).join(", "),
+                handles.join(", ")
+            ));
         }
         Ok(())
     }
@@ -513,6 +516,14 @@ impl OpenCADStudio {
             snapshot.source_path = Some(path.to_string_lossy().into_owned());
             crate::entities::field::update_fields(&mut snapshot, 2, None);
         }
+        let mut own_folders = crate::io::own_folders::Carried::default();
+        if path_changed {
+            let tab = &self.tabs[i];
+            let old_path = tab.current_path.as_deref();
+            crate::io::xref::move_references(&mut snapshot, &tab.xref_relative_on_save, old_path, &path);
+            let old_folder = old_path.and_then(std::path::Path::parent);
+            own_folders = crate::io::own_folders::carry(&mut snapshot, old_folder, &path);
+        }
         let write_path = if path_changed {
             path.clone()
         } else {
@@ -538,9 +549,16 @@ impl OpenCADStudio {
                 }
             }
         }
+        if saved.is_err() {
+            std::mem::take(&mut own_folders).take_back();
+        }
         saved?;
 
+        self.say_which_own_folders_stayed(&own_folders);
         if set_current_path {
+            if path_changed {
+                self.follow_saved_references(i, &path, &own_folders);
+            }
             self.tabs[i].current_path = Some(path.clone());
             self.tabs[i].scene.session.document.version = version;
             if path_changed {

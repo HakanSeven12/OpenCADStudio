@@ -35,6 +35,8 @@ mod analytic_slots;
 mod arena_prewarm_tests;
 #[cfg(test)]
 mod backdrop_tests;
+#[cfg(test)]
+mod mesh_edge_tests;
 pub mod circle_gpu;
 #[cfg(test)]
 mod depth_tests;
@@ -629,6 +631,10 @@ pub struct Pipeline {
     /// Wire content generation whose geometry the static+dynamic mesh state
     /// mirrors. It gates replay of the same per-entity journal handoff.
     pub cached_mesh_content_id: u64,
+    /// Where the uploaded meshes lie in the draw order, and the map those
+    /// places came from ([`Pipeline::meshes_moved_in_order`]).
+    mesh_orders: rustc_hash::FxHashMap<document::Handle, f32>,
+    mesh_order_source: Option<std::sync::Weak<crate::scene::slot_table::DrawDepthMap>>,
     /// Draw ranges for each entity inside the resident mesh chunks. Highlight
     /// overlays reuse these buffers instead of uploading duplicate geometry.
     mesh_ranges_by_handle: rustc_hash::FxHashMap<document::Handle, Vec<MeshResidentRange>>,
@@ -2261,13 +2267,17 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                             placement[2] - base[2],
                         ];
                         let high = delta.map(|value| value as f32);
+                        let order = set
+                            .entity_handle()
+                            .and_then(|handle| self.mesh_orders.get(&handle).copied())
+                            .unwrap_or(0.0);
                         SilhouetteInstance {
                             translation: high,
                             translation_low: [
                                 (delta[0] - high[0] as f64) as f32,
                                 (delta[1] - high[1] as f64) as f32,
                                 (delta[2] - high[2] as f64) as f32,
-                                mesh_gpu::backdrop_order(set.backdrop),
+                                order + mesh_gpu::backdrop_order(set.backdrop),
                             ],
                         }
                     })
@@ -2606,6 +2616,33 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         }
     }
 
+    /// Whether a mesh whose edges are uploaded lies elsewhere in the draw
+    /// order since (DRAWORDER, Undo). Looks only when the order changed.
+    pub fn meshes_moved_in_order(
+        &mut self,
+        meshes: &[MeshLodSet],
+        orders: &std::sync::Arc<crate::scene::slot_table::DrawDepthMap>,
+    ) -> bool {
+        let known = self.mesh_order_source.as_ref().and_then(std::sync::Weak::upgrade);
+        if known.is_some_and(|known| std::sync::Arc::ptr_eq(&known, orders)) {
+            return false;
+        }
+        self.mesh_order_source = Some(std::sync::Arc::downgrade(orders));
+        let now: rustc_hash::FxHashMap<_, _> = meshes
+            .iter()
+            .filter_map(|set| Some((set.entity_handle()?, mesh_gpu::order_of(set, orders))))
+            .collect();
+        let moved = now
+            .iter()
+            .any(|(handle, order)| self.mesh_orders.get(handle).is_some_and(|before| before != order));
+        self.mesh_orders = now;
+        if moved {
+            self.silhouette_source_key = Default::default();
+            self.silhouette_key = Default::default();
+        }
+        moved
+    }
+
     /// Build the batched mesh buffers (a few large buffers for the whole solid
     /// set, drawn in a handful of calls). Selection/hover tint is intentionally
     /// not applied here — the batch is geometry-only and stays resident across
@@ -2615,6 +2652,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         meshes: &std::sync::Arc<Vec<MeshLodSet>>,
+        orders: &std::sync::Arc<crate::scene::slot_table::DrawDepthMap>,
         cache: &mut MeshBatchCache,
     ) {
         let started = iced::time::Instant::now();
@@ -2636,7 +2674,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
             Some(chunks) => (chunks, 0),
             None => {
                 let errors_before = gpu_errors_seen();
-                let (mut chunks, triangles) = mesh_gpu::build_mesh_batch(device, queue, meshes);
+                let (mut chunks, triangles) = mesh_gpu::build_mesh_batch(device, queue, meshes, orders);
                 mesh_gpu::upload_chunk_material_bind_groups(
                     device,
                     queue,
@@ -2677,6 +2715,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         }
         self.mesh_highlight_draws.clear();
         self.cached_highlight_key = (u64::MAX, u64::MAX);
+        self.meshes_moved_in_order(meshes, orders);
         self.gpu_mesh_dynamic.clear();
         self.mesh_disabled_chunks.clear();
         self.mesh_dynamic_handles.clear();
@@ -2760,6 +2799,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         meshes: &[MeshLodSet],
+        orders: &crate::scene::slot_table::DrawDepthMap,
         changes: &[(document::Handle, crate::scene::ChangeKind)],
     ) -> bool {
         let started = iced::time::Instant::now();
@@ -2804,6 +2844,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
             queue,
             meshes,
             Some(&self.mesh_dynamic_handles),
+            orders,
         );
         mesh_gpu::upload_chunk_material_bind_groups(
             device,
@@ -5315,6 +5356,8 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         self.hover_text_gpu_cache = None;
         self.cached_highlight_key = (u64::MAX, u64::MAX);
         self.cached_mesh_content_id = u64::MAX;
+        self.mesh_orders.clear();
+        self.mesh_order_source = None;
         self.cached_face3d_key = (u64::MAX, false, false, u64::MAX);
         self.cached_solid_visibility = (u64::MAX, [u32::MAX; 3], u64::MAX);
         self.cached_hatch_source = None;

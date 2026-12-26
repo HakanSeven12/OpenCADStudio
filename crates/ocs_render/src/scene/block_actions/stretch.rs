@@ -29,9 +29,13 @@ pub fn control_points(e: &EntityType) -> Result<Vec<DVec3>, &'static str> {
         EntityType::PolygonMesh(m) => m.vertices.iter().map(|vertex| v(vertex.location)).collect(),
         EntityType::PolyfaceMesh(m) => m.vertices.iter().map(|vertex| v(vertex.location)).collect(),
         // These follow the displacement as a whole without vertex bindings.
-        EntityType::Table(_) | EntityType::Region(_) | EntityType::Solid3D(_) => {
+        EntityType::Table(_)
+        | EntityType::Region(_)
+        | EntityType::Solid3D(_)
+        | EntityType::Ole2Frame(_) => {
             return Ok(Vec::new());
         }
+        EntityType::Underlay(u) => vec![v(u.insertion_point)],
         EntityType::Shape(shape) => vec![v(shape.insertion_point)],
         EntityType::Tolerance(t) => vec![v(t.insertion_point)],
         EntityType::RasterImage(image) => {
@@ -458,6 +462,8 @@ fn moves_whole(e: &EntityType) -> bool {
             | EntityType::Shape(_)
             | EntityType::Tolerance(_)
             | EntityType::Table(_)
+            | EntityType::Underlay(_)
+            | EntityType::Ole2Frame(_)
             | EntityType::Ray(_)
             | EntityType::XLine(_)
             | EntityType::Insert(_)
@@ -764,6 +770,8 @@ pub fn apply(
         | EntityType::Shape(_)
         | EntityType::Tolerance(_)
         | EntityType::Table(_)
+        | EntityType::Underlay(_)
+        | EntityType::Ole2Frame(_)
         | EntityType::Ray(_)
         | EntityType::XLine(_)
         | EntityType::Insert(_) => {

@@ -58,6 +58,7 @@ pub enum Message {
     CorridorSection(crate::ui::window::corridor_section::CorridorSectionMsg),
     /// The SECTIONVOLUMES panel.
     SectionVolumes(crate::ui::window::section_volumes::SectionVolumesMsg),
+    SectionSheets(crate::ui::window::section_sheets::SectionSheetsMsg),
     /// The CONFORMSTRING dialog.
     ConformString(crate::ui::window::conform_string::ConformStringMsg),
     /// The EXTENDGRADE panel.

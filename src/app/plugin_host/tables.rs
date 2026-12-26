@@ -254,6 +254,24 @@ impl<'a> HostSession<'a> {
             TableOperation::GroupDelete { name } => self.group_delete(&name),
             TableOperation::GroupRename { name, new_name } => self.group_rename(&name, &new_name),
             TableOperation::DrawingSaveAs { path } => self.drawing_save_as(&path),
+            TableOperation::UcsCreate { name, origin, x_axis, y_axis } => {
+                self.ucs_create(&name, origin, x_axis, y_axis)
+            }
+            TableOperation::AppIdCreate { name } => {
+                let name = validated_symbol_name(&name, "an application name")?;
+                if self.document().app_ids.contains(&name) {
+                    return Err(format!("application {name:?} is already registered"));
+                }
+                self.push_undo("Register application");
+                self.app.tabs[self.tab].scene.session.ensure_app_id(&name);
+                self.app.tabs[self.tab].dirty = true;
+                self.publish_document_view();
+                self.document()
+                    .app_ids
+                    .get(&name)
+                    .map(|app| app.handle)
+                    .ok_or_else(|| "the application could not be registered".to_owned())
+            }
             other @ TableOperation::DrawingPropertiesSet { .. } => {
                 self.drawing_properties_set(other)
             }
@@ -269,8 +287,29 @@ impl<'a> HostSession<'a> {
                 self.civil_profile_view_style_set(view, style)
             }
             TableOperation::CivilSurfaceStyleSet { surface, style } => {
-                self.civil_surface_style_edit(surface, "Surface style", |doc| {
-                    document::classes::civil::set_surface_style(doc, surface, style)
+                self.civil_style_edit(surface, "Surface style", |doc| {
+                    document::classes::aec::civil::set_surface_style(doc, surface, style)
+                })
+            }
+            TableOperation::CivilAlignmentStyleSet { alignment, style } => {
+                self.civil_style_edit(alignment, "Alignment style", |doc| {
+                    document::classes::aec::civil::set_alignment_style(doc, alignment, style)
+                })
+            }
+            TableOperation::CivilProfileStyleSet { profile, style } => {
+                self.civil_style_edit(profile, "Profile style", |doc| {
+                    document::classes::aec::civil::set_profile_style(doc, profile, style)
+                })
+            }
+            TableOperation::CivilStyleDisplaySet { style, components, marker_kind, marker_size } => {
+                self.civil_style_display_set(style, &components, marker_kind, marker_size)
+            }
+            TableOperation::CivilLabelStyleTextSet { style, component, height, color, orientation } => {
+                self.civil_label_style_text_set(style, component, height, color, orientation)
+            }
+            TableOperation::CivilProfileViewStyleExaggerationSet { style, exaggeration } => {
+                self.civil_style_edit(style, "Vertical exaggeration", |doc| {
+                    document::classes::aec::civil::set_profile_view_style_vertical_exaggeration(doc, style, exaggeration)
                 })
             }
             TableOperation::CivilSurfaceContourIntervalsSet {
@@ -279,8 +318,8 @@ impl<'a> HostSession<'a> {
                 major,
             } => {
                 let (user, now) = style_modifier();
-                self.civil_surface_style_edit(style, "Surface style contours", |doc| {
-                    document::classes::civil::set_surface_contour_intervals(
+                self.civil_style_edit(style, "Surface style contours", |doc| {
+                    document::classes::aec::civil::set_surface_contour_intervals(
                         doc, style, minor, major, &user, now,
                     )
                 })
@@ -289,15 +328,15 @@ impl<'a> HostSession<'a> {
                 let (user, now) = style_modifier();
                 let shown: Vec<(usize, bool)> =
                     shown.into_iter().map(|(i, on)| (i as usize, on)).collect();
-                self.civil_surface_style_edit(style, "Surface style components", |doc| {
-                    document::classes::civil::set_surface_style_shown(doc, style, &shown, &user, now)
+                self.civil_style_edit(style, "Surface style components", |doc| {
+                    document::classes::aec::civil::set_surface_style_shown(doc, style, &shown, &user, now)
                 })
             }
             TableOperation::CivilStyleDuplicate { style, name } => {
                 let (user, now) = style_modifier();
                 let mut copy = Handle::NULL;
-                self.civil_surface_style_edit(style, "Duplicate style", |doc| {
-                    copy = document::classes::civil::duplicate_style(doc, style, name.trim(), &user, now)?;
+                self.civil_style_edit(style, "Duplicate style", |doc| {
+                    copy = document::classes::aec::civil::duplicate_style(doc, style, name.trim(), &user, now)?;
                     Ok(())
                 })
                 .map(|_| copy)
@@ -365,6 +404,45 @@ impl<'a> HostSession<'a> {
     /// (`Q` for `QUIT`, added with ALIASEDIT) walk straight past it.
     pub(super) fn script_command_allowed(&self, line: &str) -> Result<(), String> {
         self.app.check_script_command_allowed(line)
+    }
+
+    /// `TableOperation::UcsCreate`.
+    fn ucs_create(
+        &mut self,
+        name: &str,
+        origin: [f64; 3],
+        x_axis: [f64; 3],
+        y_axis: [f64; 3],
+    ) -> Result<Handle, String> {
+        let name = validated_symbol_name(name, "a UCS name")?;
+        if self.document().ucss.contains(&name) {
+            return Err(format!("UCS {name:?} already exists"));
+        }
+        let [origin, x, y] = [origin, x_axis, y_axis].map(glam::DVec3::from_array);
+        let x = x.try_normalize().ok_or("the X axis has no direction")?;
+        let y = y
+            .try_normalize()
+            .map(|y| y - x * x.dot(y))
+            .filter(|y| y.length() > 1e-9)
+            .ok_or("the Y axis has no direction of its own")?
+            .normalize();
+        if !origin.is_finite() {
+            return Err("the origin is not finite".to_owned());
+        }
+        self.push_undo("Create UCS");
+        let vector = |v: glam::DVec3| document::types::Vector3::new(v.x, v.y, v.z);
+        let mut ucs =
+            document::tables::Ucs::from_origin_axes(name, vector(origin), vector(x), vector(y));
+        let handle = self.document_mut().allocate_handle();
+        ucs.handle = handle;
+        self.document_mut()
+            .ucss
+            .add(ucs)
+            .map_err(|e| format!("the UCS could not be created: {e}"))?;
+        self.app.tabs[self.tab].scene.bump_ucs_epoch();
+        self.app.tabs[self.tab].dirty = true;
+        self.publish_document_view();
+        Ok(handle)
     }
 
     /// Simple linetype create/modify/rename/delete.
@@ -1077,7 +1155,7 @@ impl<'a> HostSession<'a> {
         style: Option<Handle>,
         label_style: Option<Handle>,
     ) -> Result<Handle, String> {
-        use document::classes::civil as c3d;
+        use document::classes::aec::civil as c3d;
         use document::objects::ObjectType;
         let doc = &self.app.tabs[self.tab].scene.session.document;
         // A point group keeps the style it is not given.
@@ -1126,7 +1204,7 @@ impl<'a> HostSession<'a> {
         let own_scope = !self.undo_group_open();
         self.push_undo("Profile view style");
         let doc = &mut self.app.tabs[self.tab].scene.session.document;
-        if let Err(error) = document::classes::civil::set_profile_view_style(doc, view, style) {
+        if let Err(error) = document::classes::aec::civil::set_profile_view_style(doc, view, style) {
             if own_scope {
                 self.app.discard_last_undo_entry(self.tab);
             }
@@ -1138,10 +1216,92 @@ impl<'a> HostSession<'a> {
         Ok(view)
     }
 
-    /// A civil surface's style or a surface style changed by `edit`, in one
+    /// `TableOperation::CivilStyleDisplaySet`: layers and linetypes are found
+    /// by name; the codec checks the rest before it writes anything.
+    fn civil_style_display_set(
+        &mut self,
+        style: Handle,
+        components: &[ocs_plugin_api::host::CivilStyleComponent],
+        marker_kind: Option<u16>,
+        marker_size: Option<f64>,
+    ) -> Result<Handle, String> {
+        use document::classes::aec::civil::{set_style_display, StyleComponentEdit, StyleDisplayEdit};
+        if components.is_empty() && marker_kind.is_none() && marker_size.is_none() {
+            return Err("nothing to change is given".to_owned());
+        }
+        let doc = self.document();
+        let mut edit = StyleDisplayEdit {
+            components: Vec::with_capacity(components.len()),
+            marker_kind: marker_kind.map(u32::from),
+            marker_size,
+        };
+        for c in components {
+            let layer = match &c.layer {
+                Some(name) => Some(doc.layers.get(name).ok_or_else(|| format!("no layer named {name:?}"))?.handle),
+                None => None,
+            };
+            let linetype = match &c.linetype {
+                Some(name) => Some(doc.line_types.get(name).ok_or_else(|| format!("no linetype named {name:?}"))?.handle),
+                None => None,
+            };
+            edit.components.push(StyleComponentEdit {
+                list: usize::from(c.view),
+                index: usize::from(c.index),
+                visible: c.visible,
+                color: c.color,
+                layer,
+                linetype,
+                lineweight: c.lineweight,
+                linetype_scale: c.linetype_scale,
+            });
+        }
+        let (user, now) = style_modifier();
+        self.civil_style_edit(style, "Civil style display", |doc| set_style_display(doc, style, &edit, &user, now))
+    }
+
+    /// `TableOperation::CivilLabelStyleTextSet`.
+    fn civil_label_style_text_set(
+        &mut self,
+        style: Handle,
+        component: Option<u16>,
+        height: Option<f64>,
+        color: Option<document::types::Color>,
+        orientation: Option<u8>,
+    ) -> Result<Handle, String> {
+        use document::classes::aec::civil::{label_style, set_label_style};
+        if height.is_none() && color.is_none() && orientation.is_none() {
+            return Err("nothing to change is given".to_owned());
+        }
+        if height.is_some_and(|h| !(h.is_finite() && h > 0.0)) {
+            return Err("a text height is a positive number".to_owned());
+        }
+        if orientation.is_some_and(|o| o > 2) {
+            return Err("an orientation is 0 the object, 1 the view or 2 the world".to_owned());
+        }
+        let texts = label_style(self.document(), style).ok_or("not a label style")?.components.len();
+        let chosen = match component.map(usize::from) {
+            Some(k) if k < texts => k..k + 1,
+            Some(_) => return Err("the label style has no such text component".to_owned()),
+            None => 0..texts,
+        };
+        if chosen.is_empty() && (height.is_some() || color.is_some()) {
+            return Err("the label style has no text component".to_owned());
+        }
+        self.civil_style_edit(style, "Label style text", |doc| {
+            set_label_style(doc, style, |s| {
+                for text in &mut s.components[chosen] {
+                    text.height = height.or(text.height);
+                    text.text_color = color.or(text.text_color);
+                }
+                s.settings.orientation = orientation.map(i32::from).or(s.settings.orientation);
+            })
+        })
+    }
+
+    /// A civil object's style or a civil style changed by `edit`, in one
     /// undo step; returns `object`. The codec checks the record before it
     /// writes anything.
-    fn civil_surface_style_edit(
+    fn civil_style_edit(
         &mut self,
         object: Handle,
         label: &str,
@@ -1221,7 +1381,7 @@ impl<'a> HostSession<'a> {
         let own_scope = !self.undo_group_open();
         self.push_undo("Create surface");
         let doc = &mut self.app.tabs[self.tab].scene.session.document;
-        let handle = match document::classes::civil::add_tin_surface_from_triangles(
+        let handle = match document::classes::aec::civil::add_tin_surface_from_triangles(
             doc,
             name,
             &points,
@@ -1389,7 +1549,7 @@ impl<'a> HostSession<'a> {
         pvis: &[[f64; 2]],
         curves: &[ocs_plugin_api::host::CivilProfileCurve],
     ) -> Result<Handle, String> {
-        use document::classes::civil as c3d;
+        use document::classes::aec::civil as c3d;
         use ocs_plugin_api::host::CivilProfileCurve as Curve;
         let name = name.trim();
         if name.is_empty() {
@@ -1682,6 +1842,15 @@ impl<'a> HostSession<'a> {
                     self.erase_entities_recording_designations(&entities);
                 }
                 self.finish_block_change();
+                Ok(handle)
+            }
+            TableOperation::BlockEntityAdd { block, entity }
+                if block.trim().eq_ignore_ascii_case("*Model_Space") =>
+            {
+                let handle = self.add_entity_in(entity, true);
+                if handle.is_null() {
+                    return Err("the drawing did not take the entity".to_owned());
+                }
                 Ok(handle)
             }
             TableOperation::BlockEntityAdd { block, mut entity } => {

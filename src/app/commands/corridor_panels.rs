@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use document::classes::civil::{CorridorDefinition, TargetKind};
+use document::classes::aec::civil::{CorridorDefinition, TargetKind};
 use document::{Document, Handle};
 use iced::Task;
 
@@ -58,7 +58,10 @@ impl OpenCADStudio {
         let was = edit::definition(doc, handle).ok_or_else(|| why(&Refusal::Unread))?;
         let assemblies = named(doc, "AECC_ASSEMBLY");
         let slots = assemblies.iter().map(|a| (a.1, edit::target_slots(doc, a.1))).collect();
-        let lines = scene.selected_handles_in_order().into_iter().filter(|h| doc.get_entity(*h).is_some_and(edit::is_line)).map(|h| h.value()).collect();
+        let selected = |follows: fn(&Document, &document::EntityType) -> bool| -> Vec<u64> {
+            let all = scene.selected_handles_in_order().into_iter();
+            all.filter(|h| doc.get_entity(*h).is_some_and(|e| follows(doc, e))).map(|h| h.value()).collect()
+        };
         let mut state = properties::State {
             tab: self.tabs[i].id,
             corridors,
@@ -70,7 +73,8 @@ impl OpenCADStudio {
             assemblies,
             surfaces: super::surfaces::surfaces(doc),
             slots,
-            lines,
+            lines: selected(edit::is_line),
+            levels: selected(edit::has_levels),
             ..properties::State::default()
         };
         state.show();

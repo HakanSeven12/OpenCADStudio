@@ -1182,7 +1182,7 @@ impl GuiClient {
         // transaction. A failed `tx_begin` forgets the batch (nothing was
         // retained), so the same request_id may retry it once the editor is
         // free.
-        if batch.atomic && !batch.require_checked {
+        if !batch.require_checked {
             batch.require_checked = true;
             let assertions = batch.request["require"]
                 .as_array()

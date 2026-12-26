@@ -973,9 +973,15 @@ impl NurbsCurve3 {
         boundaries.push(to);
         let deviation = crate::tessellation::spline_deviation(&self.control_points);
         let mut points = vec![self.point_at_knot(from)];
-        let widths = || boundaries.windows(2).map(|pair| pair[1] - pair[0]);
+        let widest = crate::tessellation::widest_span(&boundaries);
         for pair in boundaries.windows(2) {
-            if crate::tessellation::sliver_span(pair[1] - pair[0], widths()) {
+            if crate::tessellation::crossed_by_chord(
+                |knot| self.point_at_knot(knot),
+                pair[0],
+                pair[1],
+                widest,
+                deviation,
+            ) {
                 points.push(self.point_at_knot(pair[1]));
                 continue;
             }
@@ -1716,6 +1722,64 @@ mod tests {
                     < 1e-9
             );
         }
+    }
+
+    #[test]
+    fn a_short_part_joined_to_a_long_spline_keeps_its_shape() {
+        // Knots a chord length apart on one side, 0 and 1 on the other.
+        let long = NurbsCurve3::interpolate_fit(
+            &[[0.0, 0.0, 0.0], [2_500.0, 900.0, 0.0], [5_000.0, 0.0, 0.0]],
+            None,
+            None,
+            Parameterization::Chord,
+        )
+        .unwrap();
+        let short = NurbsCurve3::new_strict(
+            3,
+            vec![
+                [5_000.0, 0.0, 0.0],
+                [5_500.0, -300.0, 0.0],
+                [5_600.0, -900.0, 0.0],
+                [5_000.0, -1_200.0, 0.0],
+            ],
+            vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0],
+            vec![1.0; 4],
+        )
+        .unwrap();
+        let joined = crate::space::source_join::join_nurbs_curves(&long, &short, 1e-4).unwrap();
+        let points = joined.tessellate_angle(crate::tessellation::DEFAULT_ANGLE);
+        let bulge = |points: &[[f64; 3]]| points.iter().map(|point| point[0]).fold(0.0, f64::max);
+        let alone = bulge(&short.tessellate_angle(crate::tessellation::DEFAULT_ANGLE));
+        assert!(alone > 5_400.0);
+        assert!((bulge(&points) - alone).abs() < 1.0, "{}", bulge(&points));
+    }
+
+    #[test]
+    fn a_hairpin_joined_to_a_long_spline_keeps_its_depth() {
+        let long = NurbsCurve3::interpolate_fit(
+            &[[0.0, 0.0, 0.0], [2_500.0, 900.0, 0.0], [5_000.0, 0.0, 0.0]],
+            None,
+            None,
+            Parameterization::Chord,
+        )
+        .unwrap();
+        // Ends ten apart, 300 deep.
+        let hairpin = NurbsCurve3::new_strict(
+            3,
+            vec![
+                [5_000.0, 0.0, 0.0],
+                [5_000.0, -400.0, 0.0],
+                [5_010.0, -400.0, 0.0],
+                [5_010.0, 0.0, 0.0],
+            ],
+            vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0],
+            vec![1.0; 4],
+        )
+        .unwrap();
+        let joined = crate::space::source_join::join_nurbs_curves(&long, &hairpin, 1e-4).unwrap();
+        let points = joined.tessellate_angle(crate::tessellation::DEFAULT_ANGLE);
+        let lowest = points.iter().map(|point| point[1]).fold(0.0, f64::min);
+        assert!((lowest + 300.0).abs() < 1.0, "{lowest}");
     }
 
     #[test]

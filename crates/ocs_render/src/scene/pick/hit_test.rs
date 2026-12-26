@@ -239,21 +239,21 @@ fn scan_segment_chunk<'a, W: WireSource + ?Sized>(
     lw_display: bool,
     base_radius_px: f32,
     draw_depth: &crate::scene::slot_table::DrawDepthMap,
-) -> Option<(f32, &'a str)> {
+) -> Option<(f32, &'a WireModel)> {
     let front = |name: &str| {
         crate::scene::Scene::handle_from_wire_name(name)
             .and_then(|handle| draw_depth.get(&handle.value()))
             .map_or(f32::MIN, |depth| depth[0])
     };
-    let beats = |d: f32, name: &str, best_dist: f32, best: Option<&str>| {
+    let beats = |d: f32, name: &str, best_dist: f32, best: Option<&WireModel>| {
         if (d - best_dist).abs() > TIE_PX {
             return d < best_dist;
         }
-        let (mine, theirs) = (front(name), best.map_or(f32::MIN, front));
+        let (mine, theirs) = (front(name), best.map_or(f32::MIN, |wire| front(&wire.name)));
         mine > theirs || (mine == theirs && d < best_dist)
     };
     let mut best_dist = f32::MAX;
-    let mut best: Option<&str> = None;
+    let mut best: Option<&WireModel> = None;
     for segment in chunk {
         let Some(wire) = wires.source_wire(segment.wire) else {
             continue;
@@ -289,10 +289,10 @@ fn scan_segment_chunk<'a, W: WireSource + ?Sized>(
             && beats(d, &wire.name, best_dist, best)
         {
             best_dist = d;
-            best = Some(&wire.name);
+            best = Some(wire);
         }
     }
-    best.map(|name| (best_dist, name))
+    best.map(|wire| (best_dist, wire))
 }
 
 pub fn click_hit<'a, W: WireSource + Sync + ?Sized>(
@@ -305,16 +305,42 @@ pub fn click_hit<'a, W: WireSource + Sync + ?Sized>(
     base_radius_px: f32,
     draw_depth: &crate::scene::slot_table::DrawDepthMap,
 ) -> Option<&'a str> {
+    click_hit_wire(
+        cursor,
+        wires,
+        view_rot,
+        eye,
+        bounds,
+        lw_display,
+        base_radius_px,
+        draw_depth,
+    )
+    .map(|wire| wire.name.as_str())
+}
+
+/// [`click_hit`], with the wire itself: every wire of a block reference has
+/// the reference's name, and only the wire knows the layer it is drawn on.
+#[allow(clippy::too_many_arguments)]
+pub fn click_hit_wire<'a, W: WireSource + Sync + ?Sized>(
+    cursor: Point,
+    wires: &'a W,
+    view_rot: Mat4,
+    eye: glam::DVec3,
+    bounds: Rectangle,
+    lw_display: bool,
+    base_radius_px: f32,
+    draw_depth: &crate::scene::slot_table::DrawDepthMap,
+) -> Option<&'a WireModel> {
     let front = |name: &str| {
         crate::scene::Scene::handle_from_wire_name(name)
             .and_then(|handle| draw_depth.get(&handle.value()))
             .map_or(f32::MIN, |depth| depth[0])
     };
-    let beats = |d: f32, name: &str, best_dist: f32, best: Option<&str>| {
+    let beats = |d: f32, name: &str, best_dist: f32, best: Option<&WireModel>| {
         if (d - best_dist).abs() > TIE_PX {
             return d < best_dist;
         }
-        let (mine, theirs) = (front(name), best.map_or(f32::MIN, front));
+        let (mine, theirs) = (front(name), best.map_or(f32::MIN, |wire| front(&wire.name)));
         mine > theirs || (mine == theirs && d < best_dist)
     };
     // A click outside the pane rectangle (e.g. on the paper around a floating
@@ -325,7 +351,7 @@ pub fn click_hit<'a, W: WireSource + Sync + ?Sized>(
     // Each wire brings its own threshold now (a heavy line catches over its full
     // rendered width), so the running best can't double as the cut-off.
     let mut best_dist = f32::MAX;
-    let mut best: Option<&str> = None;
+    let mut best: Option<&WireModel> = None;
 
     for wire in wires
         .iter()
@@ -355,7 +381,7 @@ pub fn click_hit<'a, W: WireSource + Sync + ?Sized>(
                 let distance = dist_point_to_segment(cursor, start, screen);
                 if distance < tolerance && beats(distance, &wire.name, best_dist, best) {
                     best_dist = distance;
-                    best = Some(wire.name.as_str());
+                    best = Some(wire);
                 }
             }
             previous = Some(screen);
@@ -380,7 +406,7 @@ pub fn click_hit<'a, W: WireSource + Sync + ?Sized>(
         // fraction of the sequential one on every core.
         const PAR_SEGMENTS_MIN: usize = 512;
         const PAR_SEGMENTS_CHUNK: usize = 256;
-        let chunk_bests: Vec<Option<(f32, &str)>> = if segments.len() >= PAR_SEGMENTS_MIN {
+        let chunk_bests: Vec<Option<(f32, &WireModel)>> = if segments.len() >= PAR_SEGMENTS_MIN {
             segments
                 .par_chunks(PAR_SEGMENTS_CHUNK)
                 .map(|chunk| {
@@ -410,10 +436,10 @@ pub fn click_hit<'a, W: WireSource + Sync + ?Sized>(
                 draw_depth,
             )]
         };
-        for (d, name) in chunk_bests.into_iter().flatten() {
-            if beats(d, name, best_dist, best) {
+        for (d, wire) in chunk_bests.into_iter().flatten() {
+            if beats(d, &wire.name, best_dist, best) {
                 best_dist = d;
-                best = Some(name);
+                best = Some(wire);
             }
         }
     } else {
@@ -454,7 +480,7 @@ pub fn click_hit<'a, W: WireSource + Sync + ?Sized>(
                     let d = dist_point_to_segment(cursor, p0, cur);
                     if d < tol && beats(d, &wire.name, best_dist, best) {
                         best_dist = d;
-                        best = Some(&wire.name);
+                        best = Some(wire);
                     }
                 }
                 prev = Some(cur);
@@ -471,7 +497,7 @@ pub fn click_hit<'a, W: WireSource + Sync + ?Sized>(
     // selectable by clicking its surface — not only its thin edges — the way a
     // 3D solid is. Same projected-triangle containment as `mesh_click_hit`,
     // front-most wins.
-    let mut best_fill: Option<(f32, &str)> = None;
+    let mut best_fill: Option<(f32, &WireModel)> = None;
     if let Some(triangles) = wires.fill_triangles() {
         for triangle in triangles {
             let Some(wire) = wires.source_wire(triangle.wire) else {
@@ -490,7 +516,7 @@ pub fn click_hit<'a, W: WireSource + Sync + ?Sized>(
                 bounds,
             ) {
                 if best_fill.is_none_or(|(best, _)| depth < best) {
-                    best_fill = Some((depth, wire.name.as_str()));
+                    best_fill = Some((depth, wire));
                 }
             }
         }
@@ -511,13 +537,13 @@ pub fn click_hit<'a, W: WireSource + Sync + ?Sized>(
                 bounds,
             ) {
                 if best_fill.is_none_or(|(best, _)| depth < best) {
-                    best_fill = Some((depth, wire.name.as_str()));
+                    best_fill = Some((depth, wire));
                 }
             }
         }
     }
-    if let Some((_, n)) = best_fill {
-        return Some(n);
+    if let Some((_, wire)) = best_fill {
+        return Some(wire);
     }
 
     // SDF text renders as glyph quads, not strokes. Test those exact quads:
@@ -526,7 +552,7 @@ pub fn click_hit<'a, W: WireSource + Sync + ?Sized>(
     // and fills above win; the area-only surfaces below (a paper viewport's
     // interior, a wide band) must not swallow text drawn over them (#1889).
     let mut best_area = f32::MAX;
-    let mut best_box: Option<&str> = None;
+    let mut best_box: Option<&WireModel> = None;
     if let Some(glyphs) = wires.glyphs() {
         for glyph in glyphs {
             let Some(wire) = wires.source_wire(glyph.wire) else {
@@ -542,7 +568,7 @@ pub fn click_hit<'a, W: WireSource + Sync + ?Sized>(
             if let Some(area) = text_quad_hit_area(cursor, vertices, view_rot, eye, bounds) {
                 if area < best_area {
                     best_area = area;
-                    best_box = Some(wire.name.as_str());
+                    best_box = Some(wire);
                 }
             }
         }
@@ -558,7 +584,7 @@ pub fn click_hit<'a, W: WireSource + Sync + ?Sized>(
             {
                 if area < best_area {
                     best_area = area;
-                    best_box = Some(wire.name.as_str());
+                    best_box = Some(wire);
                 }
             }
         }
@@ -576,7 +602,7 @@ pub fn click_hit<'a, W: WireSource + Sync + ?Sized>(
     // Ranked below `fill_tris` because that geometry is this wire's own drawn
     // surface — where the two overlap, the nearer thing to the eye is decided
     // by depth, but a wire that has a real fill should win on it first.
-    let mut best_wall: Option<(f32, &str)> = None;
+    let mut best_wall: Option<(f32, &WireModel)> = None;
     if let Some(triangles) = wires.pick_triangles() {
         for triangle in triangles {
             let Some(wire) = wires.source_wire(triangle.wire) else {
@@ -595,7 +621,7 @@ pub fn click_hit<'a, W: WireSource + Sync + ?Sized>(
                 bounds,
             ) {
                 if best_wall.is_none_or(|(best, _)| depth < best) {
-                    best_wall = Some((depth, wire.name.as_str()));
+                    best_wall = Some((depth, wire));
                 }
             }
         }
@@ -625,12 +651,12 @@ pub fn click_hit<'a, W: WireSource + Sync + ?Sized>(
                 bounds,
             ) {
                 if best_wall.is_none_or(|(best, _)| depth < best) {
-                    best_wall = Some((depth, wire.name.as_str()));
+                    best_wall = Some((depth, wire));
                 }
             }
         }
     }
-    best_wall.map(|(_, n)| n)
+    best_wall.map(|(_, wire)| wire)
 }
 
 /// Like `click_hit` but returns every wire within the click threshold,
@@ -3042,6 +3068,27 @@ pub fn click_hit_insert_hatch(
             .map(|(&handle, _)| handle),
         draw_depth,
     )
+}
+
+/// The layer the fill of `handle` under the cursor is drawn on.
+#[allow(clippy::too_many_arguments)]
+pub fn insert_hatch_layer_at(
+    cursor: Point,
+    insert_hatches: &HashMap<Handle, Vec<HatchModel>>,
+    handle: Handle,
+    view_rot: Mat4,
+    eye: glam::DVec3,
+    bounds: Rectangle,
+    aperture_px: f32,
+) -> Option<std::sync::Arc<str>> {
+    insert_hatches
+        .get(&handle)?
+        .iter()
+        // The fill drawn last is on top.
+        .rev()
+        .find(|hatch| hatch_picked_at(hatch, cursor, view_rot, eye, bounds, aperture_px))?
+        .effective_layer
+        .clone()
 }
 
 /// Of the fills hit at one point, the one drawn on top: the highest draw

@@ -17,14 +17,14 @@ fn make_mesh_lod_set(
     if indices.is_empty() {
         return None;
     }
-    let normals = vertex_normals(&vertices, &indices);
+    let (shown, normals, indices) = shaded_vertices(&vertices, &indices);
     let triangle_colors = triangle_faces
         .iter()
         .map(|&face| face_colors.get(face).copied().flatten())
         .collect();
     let model = super::solid3d_tess::finalize_mesh(
         name,
-        vertices.clone(),
+        shown,
         normals,
         indices,
         Vec::new(),

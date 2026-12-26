@@ -438,6 +438,34 @@ mod tests {
         assert_eq!(polyline.vertices.len(), 2);
     }
 
+    /// A plan drawn at its real height above sea level, seen from above, lies
+    /// far over the view's target. A preset view turns about the plan.
+    #[test]
+    fn a_preset_view_keeps_a_drawing_at_height_in_sight() {
+        use crate::scene::CubeRegion;
+        let regions = (0..6).map(CubeRegion::Face).chain([CubeRegion::Edge(0), CubeRegion::Corner(0)]);
+        for region in regions {
+            let mut app = app();
+            let i = app.active_tab;
+            let size = iced::Rectangle::with_size(iced::Size::new(960.0, 600.0));
+            app.tabs[i].scene.selection.borrow_mut().view.vp_size = (size.width, size.height);
+            let middle = DVec3::new(0.0, 0.0, 500.0);
+            let mut line = document::entities::Line::new();
+            line.start = document::types::Vector3::new(-2.0, -1.0, middle.z);
+            line.end = document::types::Vector3::new(2.0, 1.0, middle.z);
+            app.tabs[i].scene.add_entity(document::EntityType::Line(line));
+            {
+                let mut camera = app.tabs[i].scene.view_state.camera.borrow_mut();
+                camera.target = DVec3::ZERO;
+                camera.snap_to_face(glam::Vec3::Z, glam::Mat4::IDENTITY);
+            }
+            let _ = app.snap_view_preset(region);
+            let camera = app.tabs[i].scene.view_state.camera.borrow().clone();
+            let place = camera.view_proj_rte(size) * (middle - camera.eye()).as_vec3().extend(1.0);
+            assert!(place.x.abs() < 0.1 * place.w && place.y.abs() < 0.1 * place.w, "{region:?}: {place}");
+        }
+    }
+
     #[test]
     fn spacemouse_refreshes_a_live_command_at_a_stationary_pointer() {
         let mut app = app();

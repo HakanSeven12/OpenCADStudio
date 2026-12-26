@@ -2000,6 +2000,7 @@ mod tests {
             purpose: crate::app::SavePurpose::SaveAs,
             continuation: crate::app::SaveContinuation::None,
             refreshed_preview: None,
+            own_folders: Default::default(),
             result: Ok(()),
         };
         let _ = app.on_save_finished(outcome);

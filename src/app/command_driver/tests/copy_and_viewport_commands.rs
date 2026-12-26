@@ -36,6 +36,199 @@ mod copy_and_viewport_commands {
     }
 
 
+    const OVERRIDES: [document::objects::KnownXRecordKind; 4] = {
+        use document::objects::KnownXRecordKind as Kind;
+        [
+            Kind::LayerViewportColorOverride,
+            Kind::LayerViewportLinetypeOverride,
+            Kind::LayerViewportLineweightOverride,
+            Kind::LayerViewportAlphaOverride,
+        ]
+    };
+
+    /// Layer 0 of `viewport` gets an override of every kind; they are returned.
+    fn override_layer_zero(
+        app: &mut OpenCADStudio,
+        viewport: document::Handle,
+        color: i32,
+    ) -> Vec<document::objects::XRecordValue> {
+        use document::objects::XRecordValue as Value;
+        let document = &mut app.tabs[app.active_tab].scene.session.document;
+        let layer = document.layers.get("0").unwrap().handle;
+        let linetype = document.line_types.get("Continuous").unwrap().handle;
+        let values = [
+            Value::Int32(color),
+            Value::Handle(linetype),
+            Value::Int32(50),
+            Value::Int32(0x0200_0080),
+        ];
+        for (kind, value) in OVERRIDES.into_iter().zip(&values) {
+            assert!(document.set_layer_viewport_override(layer, kind, viewport, value.clone()));
+        }
+        values.into()
+    }
+
+    /// The overrides `viewport` has on layer 0.
+    fn overrides(
+        app: &OpenCADStudio,
+        viewport: document::Handle,
+    ) -> Vec<document::objects::XRecordValue> {
+        let document = &app.tabs[app.active_tab].scene.session.document;
+        let layer = document.layers.get("0").unwrap().handle;
+        OVERRIDES
+            .into_iter()
+            .flat_map(|kind| document.layer_viewport_overrides(layer, kind))
+            .filter(|(handle, _)| *handle == viewport)
+            .map(|(_, value)| value)
+            .collect()
+    }
+
+    /// The viewports of the open layout that `before` does not have.
+    fn new_viewports(app: &OpenCADStudio, before: &[document::Handle]) -> Vec<document::Handle> {
+        layout_viewport_handles(app)
+            .into_iter()
+            .filter(|handle| !before.contains(handle))
+            .collect()
+    }
+
+    /// COPY gives the new viewport the colours, linetypes, lineweights and
+    /// transparency its source has on the layers; UNDO takes them away.
+    #[test]
+    fn copy_keeps_the_layer_overrides_of_a_viewport() {
+        let mut app = new_app();
+        let (_, viewport) = sheet_and_viewport(&mut app, 1, 2);
+        let i = app.active_tab;
+        let values = override_layer_zero(&mut app, viewport, 8);
+        let before = layout_viewport_handles(&app);
+        app.tabs[i].scene.select_entity(viewport, true);
+
+        let _ = app.run_command_line("COPY 0,0 300,0 ");
+
+        let copies = new_viewports(&app, &before);
+        assert_eq!(copies.len(), 1, "{}", out(&app));
+        assert_eq!(overrides(&app, copies[0]), values);
+        assert_eq!(
+            overrides(&app, viewport),
+            values,
+            "the source keeps its own"
+        );
+        app.finish_pending_history(i);
+        let _ = app.run_command_line("U");
+        assert_eq!(layout_viewport_handles(&app), before, "{}", out(&app));
+        assert!(
+            overrides(&app, copies[0]).is_empty(),
+            "UNDO leaves nothing of the copy"
+        );
+        assert_eq!(overrides(&app, viewport), values);
+        let _ = app.run_command_line("REDO");
+        assert_eq!(overrides(&app, copies[0]), values, "REDO brings them back");
+    }
+
+    /// A viewport pasted into its own drawing keeps its overrides; in another
+    /// drawing the same handles are other objects, and nothing is written.
+    #[test]
+    fn paste_keeps_the_layer_overrides_of_a_viewport_in_its_own_drawing() {
+        let mut app = new_app();
+        let (_, viewport) = sheet_and_viewport(&mut app, 1, 2);
+        let i = app.active_tab;
+        let values = override_layer_zero(&mut app, viewport, 8);
+        let before = layout_viewport_handles(&app);
+        app.copy_entities_to_clipboard(i, &[viewport], glam::DVec3::ZERO);
+
+        app.finalize_paste(i, None);
+        let copies = new_viewports(&app, &before);
+        assert_eq!(copies.len(), 1);
+        assert_eq!(overrides(&app, copies[0]), values);
+
+        app.copied.clipboard_source_tab = None;
+        let before = layout_viewport_handles(&app);
+        app.finalize_paste(i, None);
+        let copies = new_viewports(&app, &before);
+        assert_eq!(copies.len(), 1);
+        assert!(overrides(&app, copies[0]).is_empty());
+    }
+
+    /// A copied layout shows its layers as the source does, on the sheet and
+    /// in its viewports.
+    #[test]
+    fn a_copied_layout_keeps_the_layer_overrides() {
+        let mut app = new_app();
+        let (sheet, viewport) = sheet_and_viewport(&mut app, 1, 2);
+        let on_sheet = override_layer_zero(&mut app, sheet, 3);
+        let in_viewport = override_layer_zero(&mut app, viewport, 8);
+
+        let _ = app.copy_layout_named("Numbered".into(), Some("Copy".into()));
+
+        let scene = &app.tabs[app.active_tab].scene;
+        assert_eq!(scene.session.current_layout, "Copy");
+        let new_sheet = scene.current_layout_sheet_viewport_handle();
+        assert_ne!(new_sheet, sheet);
+        assert_eq!(overrides(&app, new_sheet), on_sheet);
+        let copies: Vec<_> = layout_viewport_handles(&app)
+            .into_iter()
+            .filter(|handle| *handle != new_sheet)
+            .collect();
+        assert_eq!(copies.len(), 1);
+        assert_eq!(overrides(&app, copies[0]), in_viewport);
+    }
+
+    /// A copied viewport and the viewport of a copied layout follow the
+    /// source's view template, with the source's exceptions.
+    #[test]
+    fn copies_of_a_viewport_keep_its_view_template_and_exceptions() {
+        use ocs_session::view_templates as vt;
+        let mut app = new_app();
+        let (_, viewport) = sheet_and_viewport(&mut app, 1, 2);
+        let i = app.active_tab;
+        let document = &mut app.tabs[i].scene.session.document;
+        let layer = document.layers.get("0").unwrap().handle;
+        let id = vt::new_id(document);
+        let settings = vt::Settings {
+            lineweight: Some(35),
+            ..Default::default()
+        };
+        let rule = vt::Rule {
+            pattern: "*".into(),
+            settings,
+        };
+        let template = vt::ViewTemplate {
+            id,
+            name: "Plan".into(),
+            rules: vec![rule],
+            ..Default::default()
+        };
+        vt::store(document, &[template]);
+        vt::link(document, viewport, id).unwrap();
+        override_layer_zero(&mut app, viewport, 8);
+        let own = [
+            vt::Property::Color,
+            vt::Property::Linetype,
+            vt::Property::Lineweight,
+            vt::Property::Transparency,
+        ]
+        .map(|property| (layer, property));
+        let before = layout_viewport_handles(&app);
+        app.tabs[i].scene.select_entity(viewport, true);
+
+        let _ = app.run_command_line("COPY 0,0 300,0 ");
+        let copies = new_viewports(&app, &before);
+        assert_eq!(copies.len(), 1, "{}", out(&app));
+        let document = &app.tabs[i].scene.session.document;
+        assert_eq!(
+            vt::link_of(document, copies[0]),
+            vt::link_of(document, viewport)
+        );
+        assert_eq!(vt::exceptions(document, copies[0]), own);
+
+        let _ = app.copy_layout_named("Numbered".into(), Some("Copy".into()));
+        let document = &app.tabs[i].scene.session.document;
+        let linked = vt::linked_viewports(document, id);
+        assert_eq!(linked.len(), 4, "two on each layout");
+        for viewport in linked {
+            assert_eq!(vt::exceptions(document, viewport), own);
+        }
+    }
+
     /// SYNCPVIEWPORTS leaves the layout's own sheet viewport alone: picked
     /// after a viewport onto the model it is neither the master nor synced, so
     /// one viewport is left, nothing changes and the command line says why.

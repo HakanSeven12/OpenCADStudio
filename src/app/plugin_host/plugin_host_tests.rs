@@ -899,7 +899,10 @@ fn run_mesh_lifecycle(case: &MeshCase) {
     let last_output =
         |host: &HostSession<'_>| host.app.command_line.history.last().unwrap().text.clone();
     let run_script = |host: &mut HostSession<'_>, tag: &str, body: &str| {
-        let path = std::env::temp_dir().join(format!("ocs_mesh_{tag}_{}.py", std::process::id()));
+        // A file of this test's own: several of them run in one process.
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!("ocs_mesh_{tag}_{}_{n}.py", std::process::id()));
         std::fs::write(&path, format!("def P(x, y, z): return {{'x': x, 'y': y, 'z': z}}\ndoc = ocs.active_document\n{body}")).unwrap();
         dispatch(host, &format!("PY_RUN {}", path.display()));
         let _ = std::fs::remove_file(&path);
@@ -3703,6 +3706,28 @@ fn system_variables_change_without_command_reentry() {
     );
 }
 
+/// A plugin that writes the location hides its marker, in the same undo step
+/// as the rest of its work.
+#[test]
+fn a_plugin_hides_the_geographic_marker_in_one_undo_step() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    let shown = |app: &mut OpenCADStudio| HostSession::new(app, 0).read_system_variable("geomarkervisibility");
+    assert_eq!(shown(&mut app), Some(HostSettingValue::Number(1.0)));
+    let mut host = HostSession::new(&mut app, 0);
+    assert_eq!(
+        host.set_system_variable("GEOMARKERVISIBILITY", HostSettingValue::Number(0.0)),
+        Ok(HostSettingValue::Number(0.0))
+    );
+    assert!(host
+        .set_system_variable("GEOMARKERVISIBILITY", HostSettingValue::Number(2.0))
+        .is_err());
+    assert_eq!(shown(&mut app), Some(HostSettingValue::Number(0.0)));
+    assert_eq!(app.tabs[0].history.undo_stack.len(), 1);
+    app.undo_steps(1);
+    assert_eq!(shown(&mut app), Some(HostSettingValue::Number(1.0)));
+}
+
 #[test]
 fn view_system_variables_follow_the_view() {
     let mut app = OpenCADStudio::new_for_test();
@@ -3718,6 +3743,19 @@ fn view_system_variables_follow_the_view() {
         host.system_variable("viewctr"),
         Some(HostSettingValue::Text("10,20,0".into()))
     );
+    let direction = |host: &HostSession| -> Vec<f64> {
+        let Some(HostSettingValue::Text(direction)) = host.system_variable("VIEWDIR") else {
+            panic!("no view direction");
+        };
+        direction.split(',').map(|value| value.parse().unwrap()).collect()
+    };
+    let from_above = direction(&host);
+    assert!(from_above[0].hypot(from_above[1]) < 1e-3 * from_above[2], "{from_above:?}");
+    let perspective = matches!(host.app.tabs[0].scene.view_state.camera.borrow().projection, crate::scene::Projection::Perspective);
+    assert_eq!(host.system_variable("PERSPECTIVE"), Some(HostSettingValue::Number(f64::from(u8::from(perspective)))));
+    host.app.tabs[0].scene.view_state.camera.borrow_mut().snap_to_direction(glam::Vec3::X, glam::Mat4::IDENTITY);
+    let from_the_east = direction(&host);
+    assert!(from_the_east[1].hypot(from_the_east[2]) < 1e-3 * from_the_east[0], "{from_the_east:?}");
     // Not drawn yet: no size to give.
     assert_eq!(host.system_variable("SCREENSIZE"), None);
     app.tabs[0].scene.selection.borrow_mut().view.vp_size = (1000.0, 500.0);
@@ -6119,7 +6157,7 @@ fn op_invoke_describe_answers_the_kind_catalog_and_refuses_an_unknown_kind() {
 /// or a missing selector is refused per item.
 #[test]
 fn op_invoke_entity_reads_serve_real_civil_data_under_their_caps() {
-    use document::classes::civil as c3d;
+    use document::classes::aec::civil as c3d;
     use document::types::Vector2;
     use ocs_plugin_api::ipc::protocol::{PluginRequest, PluginResponse};
     use ocs_plugin_api::ops::{
@@ -6425,7 +6463,7 @@ fn op_invoke_entity_reads_serve_real_civil_data_under_their_caps() {
 /// total, the truncation flag and the drawing's revision.
 #[test]
 fn op_invoke_aggregate_and_dependents_serve_real_civil_data_under_their_caps() {
-    use document::classes::civil as c3d;
+    use document::classes::aec::civil as c3d;
     use document::types::Vector2;
     use ocs_plugin_api::ipc::protocol::{PluginRequest, PluginResponse};
     use ocs_plugin_api::ops::{
@@ -6630,7 +6668,7 @@ fn op_invoke_aggregate_and_dependents_serve_real_civil_data_under_their_caps() {
 /// while 0 and 201 are refused.
 #[test]
 fn op_invoke_entity_list_serves_real_civil_data_under_its_caps() {
-    use document::classes::civil as c3d;
+    use document::classes::aec::civil as c3d;
     use document::types::Vector2;
     use ocs_plugin_api::ipc::protocol::{PluginRequest, PluginResponse};
     use ocs_plugin_api::ops::{OpApply, OpFieldError, OpItem, OpItemOutcome, OpRequest, OP_LIST};
@@ -6910,7 +6948,7 @@ fn op_invoke_entity_list_serves_real_civil_data_under_its_caps() {
 /// "grant id" are all refused with a reason naming the item.
 #[test]
 fn op_invoke_read_grants_bound_the_object_data_reads_of_one_caller() {
-    use document::classes::civil as c3d;
+    use document::classes::aec::civil as c3d;
     use document::types::Vector2;
     use ocs_plugin_api::ipc::protocol::{PluginRequest, PluginResponse};
     use ocs_plugin_api::ops::{
@@ -7102,7 +7140,7 @@ fn op_invoke_read_grants_bound_the_object_data_reads_of_one_caller() {
 /// token belongs is refused whole.
 #[test]
 fn op_invoke_dependents_token_binds_its_result_over_real_civil_data() {
-    use document::classes::civil as c3d;
+    use document::classes::aec::civil as c3d;
     use document::types::Vector2;
     use ocs_plugin_api::ipc::protocol::{PluginRequest, PluginResponse};
     use ocs_plugin_api::ops::{OpApply, OpItem, OpItemOutcome, OpRequest, OP_DEPENDENTS};
@@ -7287,7 +7325,7 @@ fn op_invoke_dependents_token_binds_its_result_over_real_civil_data() {
 /// in natural order.
 #[test]
 fn op_invoke_page_pages_an_alignment_whole_in_bounded_pages() {
-    use document::classes::civil as c3d;
+    use document::classes::aec::civil as c3d;
     use document::types::Vector2;
     use ocs_plugin_api::ipc::protocol::{PluginRequest, PluginResponse};
     use ocs_plugin_api::ops::{
@@ -7618,7 +7656,7 @@ fn op_invoke_entity_create_makes_a_point_and_a_group_in_one_undo_step() {
             other => panic!("expected an applied item, got {other:?}"),
         },
     );
-    let points = document::classes::civil::cogo_points(host.document());
+    let points = document::classes::aec::civil::cogo_points(host.document());
     assert_eq!(points.len(), 1);
     assert_eq!(
         (points[0].position.x, points[0].position.y, points[0].position.z),
@@ -7653,7 +7691,7 @@ fn op_invoke_entity_create_makes_a_point_and_a_group_in_one_undo_step() {
     app.undo_steps(1);
     let host = HostSession::new(&mut app, 0);
     assert_eq!(
-        document::classes::civil::cogo_points(host.document()).len(),
+        document::classes::aec::civil::cogo_points(host.document()).len(),
         1,
         "the point of the first request stays"
     );
@@ -7732,7 +7770,7 @@ fn op_invoke_entity_create_refuses_a_caller_without_the_capability() {
     assert_eq!(response.undo_step, None);
     drop(host);
     assert!(
-        document::classes::civil::cogo_points(&app.tabs[0].scene.session.document).is_empty(),
+        document::classes::aec::civil::cogo_points(&app.tabs[0].scene.session.document).is_empty(),
         "a refused request creates nothing"
     );
     assert_eq!(
@@ -7918,7 +7956,7 @@ fn op_invoke_entity_create_refuses_bad_field_keys_and_an_all_refused_request() {
     }
     drop(host);
     assert!(
-        document::classes::civil::cogo_points(&app.tabs[0].scene.session.document).is_empty(),
+        document::classes::aec::civil::cogo_points(&app.tabs[0].scene.session.document).is_empty(),
         "nothing of the refused requests was created"
     );
     assert_eq!(
@@ -8183,7 +8221,7 @@ fn op_invoke_entity_create_refuses_a_mixed_request_and_rolls_a_failed_apply_back
     ));
     assert_eq!(response.undo_step, None);
     assert!(
-        document::classes::civil::cogo_points(host.document()).is_empty(),
+        document::classes::aec::civil::cogo_points(host.document()).is_empty(),
         "nothing of the mixed request was created"
     );
     // The same with the invalid item first: the valid second item is
@@ -8227,7 +8265,7 @@ fn op_invoke_entity_create_refuses_a_mixed_request_and_rolls_a_failed_apply_back
     assert!(message.contains("another item was refused"), "{message}");
     assert_eq!(response.undo_step, None);
     assert!(
-        document::classes::civil::cogo_points(host.document()).is_empty(),
+        document::classes::aec::civil::cogo_points(host.document()).is_empty(),
         "nothing of the mixed request was created"
     );
     drop(host);
@@ -8373,13 +8411,13 @@ fn op_invoke_entity_create_step_redo_brings_the_objects_back() {
     // Undo takes the request's step back; redo brings both objects back.
     app.undo_steps(1);
     let host = HostSession::new(&mut app, 0);
-    assert!(document::classes::civil::cogo_points(host.document()).is_empty());
+    assert!(document::classes::aec::civil::cogo_points(host.document()).is_empty());
     assert!(host.document().get_entity(surface_handle).is_none());
     drop(host);
     app.redo_steps(1);
     let host = HostSession::new(&mut app, 0);
     assert_eq!(
-        document::classes::civil::cogo_points(host.document()).len(),
+        document::classes::aec::civil::cogo_points(host.document()).len(),
         1,
         "redo brings the point back"
     );
@@ -8570,7 +8608,7 @@ fn op_invoke_entity_update_changes_a_point_and_a_group_in_one_undo_step() {
     );
     assert!(host.revision() > revision_before, "the drawing moved");
     // The values are in the drawing, and the reads answer them back.
-    let points = document::classes::civil::cogo_points(host.document());
+    let points = document::classes::aec::civil::cogo_points(host.document());
     let changed_point = points.iter().find(|p| p.number == 7).expect("point 7");
     assert_eq!(
         (changed_point.position.x, changed_point.position.y, changed_point.position.z),
@@ -8600,7 +8638,7 @@ fn op_invoke_entity_update_changes_a_point_and_a_group_in_one_undo_step() {
     drop(host);
     assert_eq!(app.tabs[0].history.undo_stack.len(), undo_before + 4);
     let mut host = HostSession::new(&mut app, 0);
-    let points = document::classes::civil::cogo_points(host.document());
+    let points = document::classes::aec::civil::cogo_points(host.document());
     assert!(
         points.iter().any(|p| p.number == 9) && points.iter().all(|p| p.number != 7),
         "the point sits under its new number"
@@ -9073,7 +9111,7 @@ fn op_invoke_entity_update_refuses_every_rule_before_anything_applies() {
         undo_before + 2,
         "only the two create requests opened steps"
     );
-    let points = document::classes::civil::cogo_points(&app.tabs[0].scene.session.document);
+    let points = document::classes::aec::civil::cogo_points(&app.tabs[0].scene.session.document);
     assert_eq!(points.len(), 2);
     assert!(points.iter().all(|p| p.description.is_none()), "nothing changed");
 }
@@ -9280,7 +9318,7 @@ fn op_invoke_entity_update_and_delete_cross_item_claims_are_refused_per_item() {
     };
     assert_eq!(names(group_a)[0], "Alpha", "the refused renames changed nothing");
     assert_eq!(names(group_b)[0], "Beta");
-    let points = document::classes::civil::cogo_points(host.document());
+    let points = document::classes::aec::civil::cogo_points(host.document());
     assert_eq!(points.len(), 4, "every point stays");
     assert!(points.iter().all(|p| p.name.is_none()), "no name landed");
 }
@@ -9549,7 +9587,7 @@ fn op_invoke_entity_delete_serves_a_point_with_its_group_check_and_cascade() {
     let host = HostSession::new(&mut app, 0);
     assert!(host.revision() > revision_before);
     assert!(
-        document::classes::civil::cogo_points(host.document())
+        document::classes::aec::civil::cogo_points(host.document())
             .iter()
             .all(|p| p.number != 9),
         "the point is gone from the database"
@@ -9848,7 +9886,7 @@ fn op_invoke_entity_update_and_delete_text_fields_survive_multi_byte_text() {
     );
     drop(host);
     assert!(
-        document::classes::civil::cogo_points(&app.tabs[0].scene.session.document)
+        document::classes::aec::civil::cogo_points(&app.tabs[0].scene.session.document)
             .iter()
             .all(|p| p.number != 7),
         "the point is gone"
@@ -9964,7 +10002,7 @@ fn op_invoke_entity_update_step_undo_and_redo_restore_every_field() {
             },
             other => panic!("the point's entity, got {other:?}"),
         };
-        let record = document::classes::civil::cogo_points(host.document())
+        let record = document::classes::aec::civil::cogo_points(host.document())
             .into_iter()
             .find(|p| Some(p.number) == number)
             .expect("the point in the database");
@@ -10183,7 +10221,7 @@ fn op_invoke_entity_delete_cascade_step_undo_and_redo_restore_the_group() {
         }
     };
     let point_numbers = |host: &HostSession<'_>| -> Vec<u32> {
-        let mut numbers: Vec<u32> = document::classes::civil::cogo_points(host.document())
+        let mut numbers: Vec<u32> = document::classes::aec::civil::cogo_points(host.document())
             .iter()
             .map(|p| p.number)
             .collect();
@@ -10593,7 +10631,7 @@ fn group_numbers_of(host: &HostSession<'_>, handle: document::Handle) -> Vec<u32
 /// Whether the drawing's point database carries `number`, for the
 /// renumber tests.
 fn number_exists(host: &HostSession<'_>, number: u32) -> bool {
-    document::classes::civil::cogo_points(host.document())
+    document::classes::aec::civil::cogo_points(host.document())
         .iter()
         .any(|point| point.number == number)
 }
@@ -10684,7 +10722,7 @@ fn op_invoke_entity_update_and_delete_rollback_leaves_no_step_behind() {
     assert!(changed.undo_step.is_some(), "the step below is the update's");
     drop(host);
     let after_update = app.tabs[0].history.undo_stack.len();
-    let points_before = document::classes::civil::cogo_points(&app.tabs[0].scene.session.document)
+    let points_before = document::classes::aec::civil::cogo_points(&app.tabs[0].scene.session.document)
         .into_iter()
         .find(|p| p.number == 7)
         .expect("the point stays");
@@ -10712,7 +10750,7 @@ fn op_invoke_entity_update_and_delete_rollback_leaves_no_step_behind() {
         "no redo entry stays behind"
     );
     let host = HostSession::new(&mut app, 0);
-    let points = document::classes::civil::cogo_points(host.document());
+    let points = document::classes::aec::civil::cogo_points(host.document());
     let kept = points.iter().find(|p| p.number == 7).expect("the point stays");
     assert_eq!(
         kept.description.as_deref(),
@@ -11106,7 +11144,7 @@ fn op_invoke_teardown_closes_an_open_plugin_group() {
     drop(host);
     app.undo_steps(1);
     let host = HostSession::new(&mut app, 0);
-    let points = document::classes::civil::cogo_points(host.document());
+    let points = document::classes::aec::civil::cogo_points(host.document());
     assert_eq!(
         points
             .iter()
@@ -11497,7 +11535,7 @@ fn op_invoke_grouped_pipelined_requests_land_exactly_one_undo_step() {
     drop(host);
     app.undo_steps(1);
     let host = HostSession::new(&mut app, 0);
-    let points = document::classes::civil::cogo_points(host.document());
+    let points = document::classes::aec::civil::cogo_points(host.document());
     assert!(
         points.iter().all(|p| p.description.is_none()),
         "undo removed the whole gesture"
@@ -11505,7 +11543,7 @@ fn op_invoke_grouped_pipelined_requests_land_exactly_one_undo_step() {
     drop(host);
     app.redo_steps(1);
     let host = HostSession::new(&mut app, 0);
-    let points = document::classes::civil::cogo_points(host.document());
+    let points = document::classes::aec::civil::cogo_points(host.document());
     assert_eq!(
         points.iter().find(|p| p.number == 1).unwrap().description.as_deref(),
         Some("één"),
@@ -11610,7 +11648,7 @@ fn op_invoke_grouped_best_effort_bulk_lands_exactly_one_undo_step() {
         }
     }
     assert_eq!(handles.len(), POINTS as usize);
-    assert_eq!(document::classes::civil::cogo_points(host.document()).len(), POINTS as usize);
+    assert_eq!(document::classes::aec::civil::cogo_points(host.document()).len(), POINTS as usize);
     // The bulk edit: four pipelined best-effort requests of 250 items each,
     // every one joining the same open group. One item of the third request
     // is invalid and is refused with its reason while the rest apply.
@@ -11687,7 +11725,7 @@ fn op_invoke_grouped_best_effort_bulk_lands_exactly_one_undo_step() {
         steps_open + 1,
         "the 1,000-change gesture lands exactly one undo step"
     );
-    let points = document::classes::civil::cogo_points(host.document());
+    let points = document::classes::aec::civil::cogo_points(host.document());
     assert_eq!(
         points.iter().filter(|p| p.description.as_deref() == Some("bulk 0")).count(),
         1
@@ -11701,7 +11739,7 @@ fn op_invoke_grouped_best_effort_bulk_lands_exactly_one_undo_step() {
     drop(host);
     app.undo_steps(1);
     let host = HostSession::new(&mut app, 0);
-    let points = document::classes::civil::cogo_points(host.document());
+    let points = document::classes::aec::civil::cogo_points(host.document());
     assert!(
         points.iter().all(|p| p.description.is_none()),
         "undo removed the whole bulk gesture"
@@ -11891,7 +11929,7 @@ fn op_invoke_plugin_command_runs_a_declared_hostop_under_the_plugins_identity() 
     assert_eq!(result["undo_step"]["label"], "Plugin point");
     {
         let host = HostSession::new(&mut app, 0);
-        let points = document::classes::civil::cogo_points(host.document());
+        let points = document::classes::aec::civil::cogo_points(host.document());
         assert_eq!(points.len(), 1, "{result}");
         assert_eq!(
             (points[0].position.x, points[0].position.y, points[0].position.z),
@@ -12441,7 +12479,7 @@ fn op_invoke_commands_read_bounds_an_answer_that_would_exceed_the_response_cap()
 #[test]
 fn a_pick_on_a_registered_alignment_answers_its_kind_and_element_slot() {
     use crate::app::plugin::picks::{pick_reference, upgrade_pick_event};
-    use document::classes::civil as c3d;
+    use document::classes::aec::civil as c3d;
     use document::types::Vector2;
     use ocs_plugin_api::ipc::protocol::InteractiveEvent;
     let mut app = OpenCADStudio::new_for_test();
@@ -12504,7 +12542,7 @@ fn a_pick_on_a_registered_alignment_answers_its_kind_and_element_slot() {
 #[test]
 fn a_pick_on_a_registered_surface_answers_the_triangle_slot() {
     use crate::app::plugin::picks::pick_reference;
-    use document::classes::civil as c3d;
+    use document::classes::aec::civil as c3d;
     use document::types::Vector3;
     let mut app = OpenCADStudio::new_for_test();
     app.automation_op(r#"{"op":"new"}"#);
@@ -12622,7 +12660,7 @@ fn plugin_stage_and_discard_never_touch_the_drawing() {
     let surface = {
         use document::types::Vector3;
         let doc = &mut app.tabs[tab].scene.session.document;
-        document::classes::civil::add_tin_surface(
+        document::classes::aec::civil::add_tin_surface(
             doc,
             "SURF-STAGE",
             &[
@@ -13049,4 +13087,121 @@ fn a_plugin_follow_up_stays_its_own_step_after_another_change() {
 fn a_plugin_follow_up_naming_an_unknown_version_stays_its_own_step() {
     let (_, _, _, steps) = erase_then_follow_up(true, false, 1);
     assert_eq!(steps, 3, "draw, erase, follow-up");
+}
+
+/// A plugin that lets the user point at bare ground turns the object snaps off
+/// for that and puts them back, and lays what is snapped to on the plane.
+#[test]
+fn a_plugin_sets_the_running_object_snaps() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let tab = app.active_tab;
+    let mut host = HostSession::new(&mut app, tab);
+    for (name, value) in [("OSMODE", 0.0), ("osmode", 35.0), ("OSNAPZ", 1.0), ("OSNAPZ", 2.0), ("OSNAPZ", 0.0)] {
+        let value = HostSettingValue::Number(value);
+        assert_eq!(host.set_system_variable(name, value.clone()), Ok(value.clone()), "{name}");
+        assert_eq!(host.read_system_variable(name), Some(value), "{name}");
+    }
+    for (name, value) in [
+        ("OSMODE", HostSettingValue::Number(1.5)),
+        ("OSMODE", HostSettingValue::Number(-1.0)),
+        ("OSNAPZ", HostSettingValue::Number(3.0)),
+        ("OSNAPZ", HostSettingValue::Text("1".into())),
+    ] {
+        assert!(host.set_system_variable(name, value).is_err(), "{name}");
+    }
+    assert_eq!(host.read_system_variable("OSMODE"), Some(HostSettingValue::Number(35.0)));
+    assert!(app.snapper.snap_enabled && app.snapper.enabled.len() == 3);
+}
+
+/// `getvar` of the variables SETVAR keeps in the settings or shows its own way
+/// (#5849): a routine saves the value, changes it and puts it back.
+#[test]
+fn a_plugin_reads_the_settings_setvar_keeps() {
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    let read = |app: &mut OpenCADStudio, name: &str| {
+        HostSession::new(app, 0).read_system_variable(name)
+    };
+    for name in [
+        "MSLTSCALE", "WIPEOUTFRAME", "IMAGEFRAME", "PDFFRAME", "DWFFRAME", "DGNFRAME",
+        "XCLIPFRAME", "FRAME", "LWDISPLAY", "LWDEFAULT", "POLARANG", "SNAPMODE", "SNAPTYPE",
+        "SNAPISOPAIR", "DIMCLRD", "DIMCLRE", "DIMCLRT", "UCSICON", "COMMANDLINEFADETIME",
+        "CROSSINGAREACOLOR", "WINDOWAREACOLOR", "DYNDIGRIP", "DYNDIVIS", "FACETRES",
+        "GRIPCOLOR", "GRIPHOT", "GRIPHOVER", "INSUNITSDEFSOURCE", "INSUNITSDEFTARGET",
+        "LOGFILEMODE", "MBUTTONPAN", "NAVVCUBEOPACITY", "PICKAUTO", "PICKDRAG", "PROJMODE",
+        "SAVETIME", "SELECTIONAREA", "SELECTIONAREAOPACITY", "SELECTIONEFFECT",
+        "SELECTIONEFFECTCOLOR", "SELECTIONPREVIEW", "STATUSBAR", "TEXTFILL", "ZOOMFACTOR",
+        "ZOOMWHEEL", "GRIDMODE", "FILEDIA", "MEASUREMENT",
+    ] {
+        let value = read(&mut app, name);
+        assert!(matches!(value, Some(HostSettingValue::Number(_))), "{name}: {value:?}");
+    }
+    for name in ["GRIDUNIT", "SNAPUNIT", "LOGFILEPATH"] {
+        let value = read(&mut app, name);
+        assert!(matches!(value, Some(HostSettingValue::Text(_))), "{name}: {value:?}");
+    }
+    assert_eq!(read(&mut app, "NOSUCHVARIABLE"), None);
+    assert!(app.pending.pending_setvar.is_none(), "reading asks nothing");
+
+    for (name, set, back) in [
+        ("MSLTSCALE", 0.0, "0"),
+        ("LWDISPLAY", 1.0, "1"),
+        ("LWDEFAULT", 50.0, "50"),
+        ("UCSICON", 1.0, "1"),
+        ("UCSICON", 2.0, "2"),
+        ("SNAPMODE", 1.0, "1"),
+        ("SNAPTYPE", 1.0, "1"),
+        ("SNAPISOPAIR", 2.0, "2"),
+        ("POLARANG", 30.0, "30"),
+        ("FACETRES", 2.5, "2.5"),
+        ("SAVETIME", 7.0, "7"),
+        ("DIMCLRD", 3.0, "3"),
+        ("IMAGEFRAME", 0.0, "0"),
+    ] {
+        let _ = app.dispatch_command(&format!("SETVAR {name} {back}"));
+        assert_eq!(read(&mut app, name), Some(HostSettingValue::Number(set)), "{name}");
+    }
+    let _ = app.dispatch_command("SETVAR SNAPUNIT 5,2.5");
+    assert_eq!(read(&mut app, "SNAPUNIT"), Some(HostSettingValue::Text("5,2.5".into())));
+    // FRAME reads 3 while the kinds differ, and takes it back.
+    assert_eq!(read(&mut app, "FRAME"), Some(HostSettingValue::Number(3.0)));
+    let _ = app.dispatch_command("SETVAR FRAME 3");
+    assert!(app.pending.pending_setvar.is_none());
+}
+
+/// The records `entmake` makes through the host (#5848), and an entity for
+/// model space while a layout is current (#5851).
+#[test]
+fn a_plugin_makes_ucs_and_appid_records_and_draws_in_model_space_from_a_layout() {
+    use ocs_plugin_api::host::TableOperation as Op;
+    let mut app = OpenCADStudio::new_for_test();
+    app.tabs[0].is_start = false;
+    let mut host = HostSession::new(&mut app, 0);
+    let ucs = |name: &str, y_axis: [f64; 3]| Op::UcsCreate {
+        name: name.into(),
+        origin: [1.0, 2.0, 3.0],
+        x_axis: [0.0, 2.0, 0.0],
+        y_axis,
+    };
+    let handle = host.table_operation(ucs("Site", [-3.0, 1.0, 0.0])).unwrap();
+    let stored = host.document().ucss.get("Site").unwrap();
+    assert_eq!(stored.handle, handle);
+    assert_eq!((stored.x_axis.y, stored.y_axis.x), (1.0, -1.0));
+    assert!(host.table_operation(ucs("SITE", [-1.0, 0.0, 0.0])).is_err(), "taken");
+    assert!(host.table_operation(ucs("Flat", [0.0, 1.0, 0.0])).is_err(), "one line");
+    let register = Op::AppIdCreate { name: "SPM_TEST".into() };
+    let handle = host.table_operation(register.clone()).unwrap();
+    assert_eq!(host.document().app_ids.get("SPM_TEST").unwrap().handle, handle);
+    assert!(host.table_operation(register).is_err());
+
+    host.table_operation(Op::LayoutSetCurrent { name: "Layout1".into() }).unwrap();
+    let on_sheet = host.add_entity(EntityType::Line(Line::new()));
+    let entity = EntityType::Line(Line::new());
+    let in_model =
+        host.table_operation(Op::BlockEntityAdd { block: "*Model_Space".into(), entity }).unwrap();
+    let owner = |handle| host.document().get_entity(handle).unwrap().common().owner_handle;
+    let model = host.document().header.model_space_block_handle;
+    assert_eq!(owner(in_model), model);
+    assert_ne!(owner(on_sheet), model);
 }

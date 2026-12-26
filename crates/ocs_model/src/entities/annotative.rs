@@ -446,8 +446,12 @@ pub fn is_annotative(doc: &Document, entity: &EntityType) -> bool {
 /// when the dimension has it or has no scales, else the first of its scales. The saved picture
 /// is what a reader shows for that scale, so it can't be drawn at 1:1.
 pub fn annotative_picture_scale(dim: &Dimension, doc: &Document) -> f64 {
-    let memberships =
-        crate::entities::annotative::object_scale_memberships(doc, dim.base().common.handle);
+    annotative_object_scale(dim.base().common.handle, doc)
+}
+
+/// [`annotative_picture_scale`] for any annotative object.
+pub fn annotative_object_scale(object: Handle, doc: &Document) -> f64 {
+    let memberships = crate::entities::annotative::object_scale_memberships(doc, object);
     let current = &doc.header.current_annotation_scale;
     let chosen = memberships
         .iter()

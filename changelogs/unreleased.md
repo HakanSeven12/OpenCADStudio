@@ -2,8 +2,40 @@
 
 > **Summary:** Layer toggles reuse unchanged block geometry and raster details. Hiding or freezing a layer clears its grips. Grip snaps use the same dimension and table pictures as the viewport, and a grip drag stops expanding nearby blocks at the reuse limit; the External References palette has a name filter and detail actions; the External References tree shows a shared drawing under every parent; Save As offers JSON or CBOR and compression for IFCCAD, and lists conversion losses before the file is chosen; ECW images can be attached; previews stay exact at survey coordinates; every sheet viewport sharpens its own part of a large image; grip snaps and object tracking share their curve work; `XLA`/`XLAYER` name the reference and the layer of a picked object; a nested DWG reference can be unloaded for the session; Opening a drawing skips an unplaced copy of a reference that a nested attachment already loaded; Faster chaining of hatch boundary edges while preserving join order; DWG references load when duplicate dependency rows carry the same valid fingerprint; Faster repeat refreshes of the External References palette on large drawing sets; Ctrl+PageUp/PageDown from the numeric keypad with NumLock off switch layouts again; MCP commands and scripts are one undo step each, with fixes for templates, paragraph breaks, paper-space blocks and managed-mode files; multileader bounds include their text; XREF attributes keep their text style; plugin panels no longer drop after many scene updates; Plugin API v83 creates alignments with station equations; dynamic block Stretch actions carry other parameters and fire their chained actions; XREF fading reaches hatches and references inside blocks; a minimized ribbon's tool area stays open under a panel slide-out; the ribbon and menu name the orthographic views with their view names; the pallet strip shows names again when set to show them; the MTEXT editor pastes a copied line any number of times; menus stay put when a submenu opens; text style lists leave out shape files; recent documents without a preview show their file type; surface edits work on imported surfaces; a plugin can ask for the default save format of new drawings; every new drawing has a fingerprint of its own; Elevation Colors adds mountain, depth, mountain-and-depth at a water level, and a blue-to-yellow scheme for color-blind eyes.
 
+## Cross sections on sheets
+
+- `SECTIONSHEETS` draws the cross sections along an alignment on numbered paper sheets, one layout a sheet: the surfaces, a table of levels, crossfalls, cut and fill, and where strings, pipes, services, IFC objects and solids cross. **Rebuild** makes the set again after the design changes (#5865).
+
+## Corridors that follow elevations
+
+- A lane, shoulder or other strip of a corridor takes the level of its outer edge from a 3D polyline or a feature line (an elevation target). The corridor follows the line when it is edited, and a width target runs to these lines too. Where a line does not reach a section, the section keeps the assembly's shape and the rebuild says so. `EDITCORRIDORPROPERTIES` sets the target from the selected lines (#5845).
+
 ## Fixes for scripts, plots and damaged files
 
+- A preset view and a click on the ViewCube turn about what is in view, so a drawing at its real height stays in sight (#5876). Walls of a shaded mesh stay flat up to their corners (#5879).
+- `IMAGEATTACH`: a typed number is the width of the image (#5878). `OSMODE` and `ORTHOMODE` answer what the status bar shows (#5874).
+- Alignments and profiles have a **Style** row in Properties, and a plugin can give them another style (`CivilAlignmentStyleSet`, `CivilProfileStyleSet`, API v102, #4133). A plugin can also change what a civil style draws with: the visibility, colour, layer, linetype and lineweight of its components, a point style's marker, the height, colour and orientation of a label style's text, and a profile view style's vertical exaggeration.
+- **Plugins:** `drawing.records@1` reads another open drawing (`tab_id`, API v101, #5882); `VIEWDIR` and `PERSPECTIVE` can be read (#5875); tabs stay in sight while their page scrolls (#5880); Escape empties a search field (#5881); a panel never takes over a command of the same name (#5873); after a change of language a plugin hears again what is on screen (#5877).
+- The surface of a grading group places the daylight points across from those of the footprint (#5883).
+- A 2D polyline of a DWG with a width on some vertices keeps the others thin in a DXF too (hakanaktt/acadrust#1877).
+- `DRAPEIMAGE` lays an image over a mesh as seen from above, such as an aerial photo over a terrain, and `Off` takes it off. A drawing opened from a DXF can take materials (#5885).
+- A plugin can say that a folder beside a drawing belongs to it, and a save in another folder takes it along. A save through automation adjusts relative reference paths, and a save on another drive keeps references working (#5887).
+- A grading infill is found inside a pad the drawing keeps as a grading of its own, and takes the site's lines inside it as breaklines (#5890).
+- In a wireframe and in a plot, the edges of meshes and solids follow the draw order (#5889).
+- A change to an object on a locked layer names that layer on the command line (#5886).
+- `LEADER` follows an annotative dimension style: the arrowhead has the size of the annotation scale, the text takes the style's text colour and stands the style's gap off the line, which meets the middle of its first line. EXPLODE keeps the arrowhead's size. A second line of its text is stored as a paragraph break (#4367).
+- Surface contours follow an edge between a rising face and a flat one, and a flat area gets one closed contour (#5867).
+- A grading whose daylight line runs into another grading's draws each piece with the styles of its own grading (#5866).
+- **DXF and older DWG:** solids, NURBS surfaces, tables, underlays, associative actions and attributes above the XY plane are written in the form of the file's version, so AutoCAD opens drawings it refused or read wrongly. A vertex of width 0 in a wide polyline keeps it (hakanaktt/acadrust#1879).
+- Splines made by JOIN: a short part keeps its shape, a hairpin too, and LENGTHEN, DIVIDE, MEASURE and the length and area in Properties count every part (#5859, #5863, #5864).
+- A DWG with a text whose background is only marked "use the window colour" (flag 2) opens in AutoCAD again after a save in the 2018 format (#5850).
+- The cone angles of a spotlight and the turn of a point symbol in a DXF are read and written in degrees (hakanaktt/acadrust#1826).
+- Zooming inside a layout viewport no longer stops for seconds on a large drawing whose references hold linetypes with text or shapes (`PSLTSCALE` 1). The view keeps the old pattern until the new one is made in the background (#5862).
+- The picture of a dimension in the saved file carries its tolerance (DIMTOL). It showed only the nominal value once the drawing was opened again (#5854).
+- **LISP:** `getvar` gives the variables SETVAR keeps in the program's settings, such as `MSLTSCALE`, `WIPEOUTFRAME`, `LWDEFAULT`, `UCSICON` and `POLARANG`, and `setvar` changes them in the program (#5849). `entmake` makes STYLE, LTYPE, APPID and UCS records (#5848), and an entity goes to the space its group 410 names, whatever tab is current (#5851).
+- `SETVAR` also takes `SNAPMODE`, `SNAPUNIT`, `SNAPTYPE`, `SNAPISOPAIR`, `POLARANG`, `FACETRES`, `UCSICON`, `LWDISPLAY` and `SAVETIME` (#5849).
+- **MTEXT:** `\W0.7;` replaces the width factor of the text style; it was multiplied by it (#5846). The background mask and the text frame stand the border offset off the text, no longer half a height more (#5847).
+- A save that leaves out records of other applications names each by type and handle: `SAVEAS` on the command line, the reply of a save through automation (`dropped_records`) and the audit. `SAVEAS` with a path asks first when the program has a window (#5852).
 - A script or plugin that makes an image keeps its connection to the program (hakanaktt/acadrust#1859).
 - A copied 2D or 3D polyline or polygon mesh gets handles of its own. A DXF of the drawing held those of the source twice.
 - A thin tube at national grid coordinates keeps its walls when it is edited and saved more than once (#4779).
@@ -26,6 +58,10 @@
 
 - `VPAREAS` (**View › Viewport Areas**) outlines in the Model tab what each layout viewport shows, with the layout name and the scale. A double-click on an outline opens its layout. The outlines do not plot and are not saved in the drawing (#5824).
 
+## Plugin API v100
+
+- `entity.graphics_set@1` takes `"mode": "replace"`: a plugin's symbol is shown in place of the line, polyline or text it hangs on. The hidden lines are not plotted, highlighted or picked; grips, properties and the file stay as they are (#5868).
+
 ## Plugin API v98
 
 - The plugin that owns a panel hears when the panel comes on screen and when it leaves it (#5823).
@@ -36,6 +72,10 @@
 - The Quick Profile pallet shows the points of the attached point clouds in a slice along the line, in their colours. Measuring snaps to them and the printed page has them (#5819).
 - **Keep in drawing** turns a section along an alignment into surface profiles and a profile view at the chart's exaggeration, in one undo step (#4611). `CREATESURFACEPROFILE` along the alignment itself now stores the elevations too, so the profile shows at once.
 
+## Drawings with large corridors open faster
+
+A built corridor keeps millions of short texts in its record, the codes of every point and link at every station. Drawing one read the whole record several times over. It is now read once for its links, and its references are read without the texts.
+
 ## Architectural objects
 
 Walls, doors, windows, openings, stairs and multi-view blocks of architectural drawings are drawn from their own data, and MOVE, COPY, ROTATE, MIRROR, SCALE, ERASE and arrays work on them.
@@ -43,7 +83,9 @@ Walls, doors, windows, openings, stairs and multi-view blocks of architectural d
 - A copied wall takes its doors, windows and openings along.
 - Copy and paste, paste as block, and inserting a file bring the styles and blocks these objects use into the other drawing.
 - Save As in another DWG version keeps them, from 2000 to 2018. Before, they were left out.
-- 3D views show their bodies, also inside blocks. Stairs of straight flights and turns show their steps. Doors and windows of a style with its own profile show that shape. Stairs with round flights or landings still show their plan only.
+- 3D views show their bodies, also inside blocks. The layers of a wall, frames, panels, glass, treads and risers have the colours their styles and materials give them, and parts a style hides stay hidden.
+- Doors, windows and openings that are arched, round, oval, gothic, triangular, pentagonal, hexagonal or octagonal, or have a profile of their own, show that shape, and so do their frame and the hole in the wall. Quarter round, trapezoid and right triangle shapes still show as rectangles.
+- Stairs of straight flights and turns show treads, risers and the slab under them. Stairs with round flights or landings still show their plan only.
 
 ## Properties of your own on any object
 
@@ -199,3 +241,11 @@ A drawing that two references use is listed under both of them, at its own level
 ## External References palette
 
 The list and the tree can be filtered by name; matching branches open for the search and fold back afterwards. The host drawing folds with its own arrow, and Shift-click follows the order shown. Right-click a detail to copy it, or a path to open its folder (#5649).
+
+## Polylines and hatches
+
+In Quick mode `TRIM` takes the clicked segment out of a polyline that nothing crosses. `FILLET` rounds the corner between two segments of one polyline when one or both are arcs, and gives an arc that already rounds it a new radius. A hatch that is not associative has a grip in the middle of each side, with **Convert to Arc** and **Convert to Line** in its menu (#5906).
+
+## Erased objects
+
+A save leaves out the extension dictionary of an erased object, with everything in it (#5902).

@@ -502,6 +502,23 @@ impl<'a> HostSession<'a> {
         Ok(true)
     }
 
+    /// Set GEOMARKERVISIBILITY as one undo step, or inside the plugin's own.
+    pub(super) fn show_geographic_marker(&mut self, shown: bool) {
+        if crate::scene::scene_markers::shows_geographic_marker(self.document()) == shown {
+            return;
+        }
+        let own_scope = self.ensure_xrecord_undo_scope("Geographic Marker");
+        let value = if shown { "1" } else { "0" };
+        crate::io::set_drawing_variable(self.document_mut(), "GEOMARKERVISIBILITY", value);
+        self.app.tabs[self.tab].scene.refresh_object_data_cache();
+        self.app.tabs[self.tab].scene.bump_geometry();
+        self.set_dirty();
+        self.publish_document_view();
+        if own_scope {
+            self.app.finish_pending_history(self.tab);
+        }
+    }
+
     /// List the XRecord names under the dictionary addressed by
     /// `dictionary_path` (API v8, additive): the dictionary keys that address
     /// XRecord objects, in the dictionary's own order, so consumers can audit

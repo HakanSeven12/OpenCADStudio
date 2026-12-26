@@ -181,7 +181,7 @@ pub(crate) fn groups_listing_point(
 mod tests {
     use super::*;
     use crate::plugin::reads::test_support::{alignment, drawing, profile};
-    use document::classes::civil as c3d;
+    use document::classes::aec::civil as c3d;
 
     /// The lookup answers the profiles of the alignment and the offset
     /// alignments whose parent it is, and nothing for an object nothing

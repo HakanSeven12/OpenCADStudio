@@ -141,6 +141,9 @@ impl OpenCADStudio {
                             return Some(task);
                         }
                     }
+                    if matches!(name.as_str(), "ORTHOMODE" | "OSMODE") {
+                        self.stamp_drafting_aids(i);
+                    }
                     let units_before = self.tabs[i].scene.session.document.header.insertion_units;
                     // The plain header variables are one table (entities::header_vars).
                     let header_var = crate::entities::header_vars::find(&name);
@@ -310,11 +313,7 @@ impl OpenCADStudio {
                         }
                     }
                     if name == "OSMODE" {
-                        let (modes, en) = crate::app::settings::snaps_from_osmode(
-                            self.tabs[i].scene.session.document.header.object_snap_mode,
-                        );
-                        self.snapper.enabled = modes.into_iter().collect();
-                        self.snapper.snap_enabled = en;
+                        self.adopt_osmode(self.tabs[i].scene.session.document.header.object_snap_mode);
                         // The OSNAP set is app-level (no modern-DWG file slot).
                         self.persist_settings_if_changed();
                     }

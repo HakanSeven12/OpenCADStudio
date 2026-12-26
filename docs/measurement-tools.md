@@ -15,7 +15,7 @@ The **Measure** dropdown lists **Distance**, **Radius**, **Angle**, and **Area**
 
 ### Quick — `MEASUREGEOM` → `Q`
 
-As the cursor moves, the nearest geometry along the working plane's X and Y axes is measured live: cyan measurement lines and a Horizontal/Vertical readout appear by the cursor. A click prints the current readout to the command line and measuring continues; Enter ends the command. Angles where the lines meet slanted geometry are not shown yet.
+As the cursor moves, the nearest geometry along the working plane's X and Y axes is measured live: cyan measurement lines appear, with the edges and radii they reach, and each value sits beside its own line in the drawing's units. A click in a closed area fills it green and shows its area and perimeter; Shift+click adds more areas to the totals, or takes a green one away. The areas go when the cursor moves away without Shift. A click anywhere else prints the values to the command line. Measuring continues until Enter ends the command. At each end of a measured edge, a small square marks a right angle with the next edge, and any other angle shows its value. The same square marks where a measuring line is perpendicular to an edge.
 
 ## Using the measurement tools
 

@@ -25,5 +25,6 @@ The answers can also follow the command on one line.
 
 ## Notes
 - Layout names are matched without regard to case.
+- A copied layout keeps the layers its viewports freeze and the layer colors, linetypes, lineweights and transparency they show.
 - The Model layout cannot be deleted or renamed.
 - `LAYOUT` and `-LAYOUT` are not allowed inside the Block Editor.

@@ -7,9 +7,9 @@
 //! [`crate::entities::corridor::shown`]).
 
 use super::{ChangeKind, Scene};
-use crate::entities::corridor::{self, Outcome, Rebuilds};
+use crate::entities::corridor::{self, Outcome, Rebuilds, Source};
 use document::classes::ToolsetEntity;
-use document::classes::civil::CivilKind;
+use document::classes::aec::civil::CivilKind;
 use document::entities::{EntityType, ExtendedEntityData};
 use document::{Document, Handle};
 use rustc_hash::FxHashMap;
@@ -29,7 +29,8 @@ pub struct LeftBehind {
 struct Follower {
     handle: Handle,
     own: Arc<EntityType>,
-    from: FxHashMap<u64, Arc<EntityType>>,
+    /// Each with its [`corridor::line_print`].
+    from: FxHashMap<u64, (Arc<EntityType>, Option<u64>)>,
 }
 
 #[derive(Default)]
@@ -60,11 +61,14 @@ fn follows(data: &ToolsetEntity) -> bool {
     matches!(data.dxf_name.as_str(), "AECC_CORRIDOR" | "AECC_PROFILE_VIEW") || data.dxf_name.contains("LABEL")
 }
 
+/// Keeps its points in the record of its site.
+const FEATURE_LINE: &str = "AECC_FEATURE_LINE";
+
 /// What a record that follows others can be made from. A corridor names
 /// thousands of objects more, most of them its own.
 fn is_followed(entity: &EntityType) -> bool {
     match arch(entity) {
-        Some(data) => matches!(
+        Some(data) => data.dxf_name == FEATURE_LINE || matches!(
             data.civil_kind(),
             Some(
                 CivilKind::Alignment
@@ -95,7 +99,8 @@ fn follower(document: &Document, own: &EntityType) -> Option<Follower> {
             let parts = assembly.assembly_layout().into_iter().flat_map(|l| l.attachments).map(|a| a.subassembly);
             named.extend(parts.filter(|h| !from.contains_key(h)));
         }
-        from.insert(h, entity);
+        let print = corridor::line_print(document, &entity);
+        from.insert(h, (entity, print));
     }
     Some(Follower { handle, own: document.get_entity_arc(handle)?, from })
 }
@@ -111,6 +116,29 @@ impl Scene {
         if self.civil_follow.followers.is_none() {
             self.civil_follow.followers = Some(followers(&self.session.document));
         }
+    }
+
+    /// Brings the corridors up to date that follow a feature line whose
+    /// points changed, for an edit that names no object: the line's own
+    /// record stays as it was.
+    pub fn refresh_feature_line_followers(&mut self) {
+        let document = &self.session.document;
+        let mut moved = Vec::new();
+        for f in self.civil_follow.followers.iter().flatten() {
+            // Another document can use the same handles.
+            if document.get_entity_arc(f.handle).is_none_or(|e| !Arc::ptr_eq(&e, &f.own)) {
+                continue;
+            }
+            for (h, (was, print)) in &f.from {
+                let handle = Handle::new(*h);
+                let line = arch(was).is_some_and(|a| a.dxf_name == FEATURE_LINE);
+                let now = document.get_entity(handle).filter(|_| line && !moved.contains(&(handle, ChangeKind::Modified)));
+                if now.is_some_and(|e| corridor::line_print(document, e) != *print) {
+                    moved.push((handle, ChangeKind::Modified));
+                }
+            }
+        }
+        self.refresh_civil_followers(&moved);
     }
 
     /// Brings what is made from `changes` up to date and returns it to be
@@ -191,10 +219,10 @@ fn follow_corridor(rebuilds: &Rebuilds, document: &Document, data: &ToolsetEntit
     let Some(old) = arch(&was.own) else {
         return false;
     };
-    let then = |h: u64| was.from.get(&h).map(|e| &**e).or_else(|| document.get_entity(Handle::new(h)));
+    let then = |h: u64| was.from.get(&h).map(|(e, line)| Source { entity: e, line: *line }).or_else(|| corridor::source(document, h));
     let itself = changed.contains_key(&was.handle);
     let mut from = corridor::inputs(&then, old);
-    from.extend(corridor::inputs(&|h| document.get_entity(Handle::new(h)), data));
+    from.extend(corridor::inputs(&|h| corridor::source(document, h), data));
     if !itself && !from.iter().any(|h| changed.contains_key(&Handle::new(*h))) {
         return false;
     }

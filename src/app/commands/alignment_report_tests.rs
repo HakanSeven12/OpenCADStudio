@@ -430,7 +430,7 @@ fn the_made_up_road_reads_back_as_designed() {
 #[test]
 fn every_transition_shape_drawn_reads_back_as_itself() {
     use crate::modules::civil::alignreport::transition::Shape;
-    use document::classes::civil::{add_alignment, add_curb_return_with, CurbReturnCurve, SpiralShape};
+    use document::classes::aec::civil::{add_alignment, add_curb_return_with, CurbReturnCurve, SpiralShape};
     let v = |x: f64, y: f64| document::types::Vector2::new(E + x, N + y);
     let shapes = [
         (SpiralShape::Clothoid, Shape::Clothoid),
@@ -460,7 +460,7 @@ fn every_transition_shape_drawn_reads_back_as_itself() {
             // (its writer places the transitions first): the report is held
             // to the drawing's own radius.
             let parts = crate::modules::civil::point_alignment::alignment_parts(doc.get_entity(h).unwrap()).unwrap();
-            let drawn_radius = parts.pieces.iter().find(|p| p.0 == document::classes::civil::AlignmentPiece::Curve).map(|p| 1.0 / p.1.abs()).unwrap();
+            let drawn_radius = parts.pieces.iter().find(|p| p.0 == document::classes::aec::civil::AlignmentPiece::Curve).map(|p| 1.0 / p.1.abs()).unwrap();
             near(drawn_radius, 60.0, 1e-3);
             // The library draws three of the shapes as 1 m chords: the
             // report says how far their corners stand off the true curve,

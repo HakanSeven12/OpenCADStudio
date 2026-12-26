@@ -51,12 +51,6 @@ impl WireExtents {
         stub_bounds: &mut StubBounds,
     ) {
         for wire in wires {
-            // The geographic-location marker is a nonprint helper drawn at
-            // the design point, which can lie far from the drawing; it is
-            // not part of what ZOOM EXTENTS frames.
-            if wire.name.as_str().starts_with("geomarker-") {
-                continue;
-            }
             let named = Scene::handle_from_wire_name(&wire.name);
             let entity = named.and_then(|handle| document.get_entity(handle));
             // A block whose content draws no wire (3D solids only) leaves a

@@ -13,7 +13,7 @@
 //! scripts. The tolerances, height and search distance are remembered for
 //! the next run.
 
-use document::classes::civil as c3d;
+use document::classes::aec::civil as c3d;
 use document::EntityType;
 use iced::Task;
 use ocs_survey::conform::string::{DesignString, Vertex};

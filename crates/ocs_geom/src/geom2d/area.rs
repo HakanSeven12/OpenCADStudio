@@ -28,6 +28,7 @@
 //! whether a loop is a hole wants the sign.
 
 use super::arrangement::signed_area;
+use super::containment::closest_point;
 use super::curve::Curve;
 use super::polyline::{BulgeArc, Polyline};
 use super::transform::Transform;
@@ -43,10 +44,16 @@ const NODES: [(f64, f64); 5] = [
     (0.906_179_845_938_664, 0.236_926_885_056_189),
 ];
 
-/// Panels the integrated cases are split into. The integrand here is a
-/// polynomial in the trigonometric terms rather than a square root, so it
-/// converges faster than the length integral and needs fewer.
+/// Even panels a segment's or an arc's moments are integrated over. The
+/// integrand there is a polynomial in the trigonometric terms rather than a
+/// square root, so it converges faster than the length integral and needs
+/// fewer. A whole curve uses the panels its length is integrated over, none
+/// of which reaches over a knot.
 const PANELS: usize = 16;
+
+fn even_panels() -> [f64; PANELS + 1] {
+    std::array::from_fn(|panel| panel as f64 / PANELS as f64)
+}
 
 impl Curve {
     /// The signed area the curve encloses, or contributes to a chain.
@@ -116,6 +123,106 @@ impl Curve {
         })
     }
 
+    /// The length of the curve from `start` to `end`, two points on it, and
+    /// the signed area between that piece and its chord. Added to the polygon
+    /// through the ends of its pieces, the areas give what a boundary encloses.
+    ///
+    /// The piece is the one that passes nearest to the middle of the chord,
+    /// so it must be short enough to stay beside it. A polyline is measured
+    /// by its [`segments`](Self::segments).
+    pub fn piece_measure(&self, start: [f64; 2], end: [f64; 2]) -> (f64, f64) {
+        let (origin, last) = (Vec2::from(start), Vec2::from(end));
+        let half_chord = (last - origin) * 0.5;
+        // Where the curve crosses itself or closes, an end lies at two
+        // parameters. The middle does not, so the ends are looked for from it.
+        let middle = closest_point(self, (origin + half_chord).to_array()).t;
+        let tangent = Vec2::from(self.tangent_at(middle));
+        let speed = tangent.length_squared();
+        let step = if speed > 0.0 {
+            half_chord.dot(tangent) / speed
+        } else {
+            0.0
+        };
+        let from = self.parameter_from(middle - step, middle, start);
+        let to = self.parameter_from(middle + step, middle, end);
+        let (low, high) = (from.min(to), from.max(to));
+        // A closed curve starts again at each whole number.
+        let mut bounds = vec![low];
+        bounds.extend((low.ceil() as i64..=high.floor() as i64).map(|turn| turn as f64));
+        bounds.push(high);
+        let (length, area) = bounds
+            .windows(2)
+            .filter(|part| part[1] > part[0])
+            .map(|part| {
+                let turn = ((part[0] + part[1]) * 0.5).floor();
+                let stations = self.stations(part[0] - turn, part[1] - turn);
+                let area = stations
+                    .windows(2)
+                    .map(|panel| self.area_about(origin, panel[0].0, panel[1].0))
+                    .sum::<f64>();
+                (stations[stations.len() - 1].1, area)
+            })
+            .fold((0.0, 0.0), |sum, part| (sum.0 + part.0, sum.1 + part.1));
+        (length, if to < from { -area } else { area })
+    }
+
+    /// The parameter of `point`, found from `guess` and less than half a turn
+    /// from `middle`. On a closed curve it can lie outside `0..=1`.
+    fn parameter_from(&self, guess: f64, middle: f64, point: [f64; 2]) -> f64 {
+        let closed = self.is_closed();
+        let within = |t: f64| {
+            if closed {
+                t.clamp(middle - 0.5, middle + 0.5)
+            } else {
+                t.clamp(0.0, 1.0)
+            }
+        };
+        let on_curve = |t: f64| if closed { t.rem_euclid(1.0) } else { t };
+        let point = Vec2::from(point);
+        let offset = |t: f64| point - Vec2::from(self.point_at(on_curve(t)));
+        let mut t = within(guess);
+        for _ in 0..16 {
+            let tangent = Vec2::from(self.tangent_at(on_curve(t)));
+            let speed = tangent.length_squared();
+            if speed <= 0.0 {
+                break;
+            }
+            let next = within(t + offset(t).dot(tangent) / speed);
+            let done = (next - t).abs() < 1e-14;
+            t = next;
+            if done {
+                break;
+            }
+        }
+        // A sharp bend can lead the search astray. Where the curve crosses
+        // itself, a corner found on drawn segments is a little off this
+        // branch, and the other one can be nearer.
+        let nearest = closest_point(self, point.to_array());
+        let reach = point.distance(Vec2::from(self.point_at(middle)));
+        if offset(t).length() > nearest.distance + reach * 0.1 {
+            t = nearest.t;
+            if closed {
+                t += (middle - t).round();
+            }
+        }
+        t
+    }
+
+    /// `½∫(x dy − y dx)` about `origin` over one smooth stretch.
+    fn area_about(&self, origin: Vec2, from: f64, to: f64) -> f64 {
+        let half = 0.5 * (to - from);
+        let middle = from + half;
+        let sum: f64 = NODES
+            .iter()
+            .map(|(node, weight)| {
+                let t = middle + half * node;
+                let point = Vec2::from(self.point_at(t)) - origin;
+                weight * point.cross(Vec2::from(self.tangent_at(t)))
+            })
+            .sum();
+        sum * half * 0.5
+    }
+
     /// Centroid of the region closed by this curve.
     pub fn enclosed_centroid(&self) -> Option<[f64; 2]> {
         match self {
@@ -166,18 +273,17 @@ impl Curve {
     }
 
     fn integrated_first_moments(&self) -> (f64, f64) {
-        integrated_first_moments(|t| self.point_at(t), |t| self.tangent_at(t))
+        integrated_first_moments(&self.panels(), |t| self.point_at(t), |t| self.tangent_at(t))
     }
 
     /// The area contribution by numeric integration, for the kinds with no
     /// closed form.
     fn integrated_area(&self) -> f64 {
-        let width = 1.0 / PANELS as f64;
-        (0..PANELS)
+        self.panels()
+            .windows(2)
             .map(|panel| {
-                let from = width * panel as f64;
-                let half = 0.5 * width;
-                let middle = from + half;
+                let half = 0.5 * (panel[1] - panel[0]);
+                let middle = panel[0] + half;
                 half * NODES
                     .iter()
                     .map(|(node, weight)| {
@@ -261,6 +367,7 @@ fn polyline_moments(polyline: &Polyline) -> (f64, f64, f64) {
 
 fn bulge_moments(arc: &BulgeArc) -> (f64, f64, f64) {
     let first = integrated_first_moments(
+        &even_panels(),
         |t| arc.sample(t),
         |t| {
             let angle = arc.start_angle + arc.sweep * t;
@@ -332,6 +439,7 @@ fn covered_ring_area(curve: &Curve, segments_per_radian: f64) -> Option<f64> {
 fn line_moments(start: [f64; 2], end: [f64; 2]) -> (f64, f64, f64) {
     let step = [end[0] - start[0], end[1] - start[1]];
     let first = integrated_first_moments(
+        &even_panels(),
         |t| [start[0] + step[0] * t, start[1] + step[1] * t],
         |_| step,
     );
@@ -343,14 +451,15 @@ fn line_moments(start: [f64; 2], end: [f64; 2]) -> (f64, f64, f64) {
 }
 
 fn integrated_first_moments(
+    panels: &[f64],
     point_at: impl Fn(f64) -> [f64; 2],
     tangent_at: impl Fn(f64) -> [f64; 2],
 ) -> (f64, f64) {
-    let width = 1.0 / PANELS as f64;
-    (0..PANELS)
+    panels
+        .windows(2)
         .flat_map(|panel| {
-            let half = 0.5 * width;
-            let middle = width * panel as f64 + half;
+            let half = 0.5 * (panel[1] - panel[0]);
+            let middle = panel[0] + half;
             let point_at = &point_at;
             let tangent_at = &tangent_at;
             NODES.iter().map(move |(node, weight)| {
@@ -384,6 +493,7 @@ mod tests {
     use super::*;
     use crate::geom2d::polyline::{Polyline, PolylineVertex};
     use crate::geom2d::{Arc, Circle, Ellipse, EllipseArc, Line, NurbsCurve};
+    use crate::space::spline::Parameterization;
     use std::f64::consts::{FRAC_PI_2, PI};
 
     fn circle(centre: [f64; 2], radius: f64) -> Curve {
@@ -402,6 +512,94 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// The pieces of `curve` between `points`, and their polygon, added up.
+    fn measured_in_pieces(curve: &Curve, points: &[[f64; 2]]) -> (f64, f64) {
+        let mut total = (0.0, signed_area(points));
+        for (index, &start) in points.iter().enumerate() {
+            let (length, area) = curve.piece_measure(start, points[(index + 1) % points.len()]);
+            total = (total.0 + length, total.1 + area);
+        }
+        total
+    }
+
+    fn assert_pieces(curve: &Curve, at: &[f64], expected: (f64, f64)) {
+        let mut points: Vec<_> = at.iter().map(|t| curve.point_at(*t)).collect();
+        for turn in [1.0, -1.0] {
+            let (length, area) = measured_in_pieces(curve, &points);
+            assert!(
+                (length - expected.0).abs() < 1e-7 * expected.0,
+                "{curve:?}: {length}"
+            );
+            assert!(
+                (area - turn * expected.1).abs() < 1e-7 * expected.1,
+                "{curve:?}: {area}"
+            );
+            points.reverse();
+        }
+    }
+
+    #[test]
+    fn the_pieces_of_a_closed_curve_add_up_to_all_of_it_from_any_start() {
+        let round = Curve::Circle(Circle {
+            centre: [500_000.0, 4_500_000.0],
+            radius: 25.0,
+        });
+        let expected = (50.0 * PI, 625.0 * PI);
+        assert_pieces(&round, &[0.0, 0.3, 0.6, 0.8], expected);
+        // One piece runs over the point where the parameter starts again.
+        assert_pieces(&round, &[0.1, 0.45, 0.8], expected);
+
+        let ellipse = Curve::Ellipse(EllipseArc {
+            ellipse: Ellipse {
+                centre: [3.0, -2.0],
+                major_radius: 10.0,
+                minor_radius: 5.0,
+                major_axis: [0.6, 0.8],
+            },
+            start_parameter: 1.0,
+            end_parameter: 1.0 + TAU,
+        });
+        assert_pieces(&ellipse, &[0.1, 0.4, 0.75], (48.442_241_1, 50.0 * PI));
+
+        let corners = [[0.0, 0.0], [10.0, 0.0], [10.0, 6.0], [0.0, 6.0]];
+        let closed = NurbsCurve::interpolate_periodic(&corners, Parameterization::Chord)
+            .expect("a closed spline");
+        let closed = Curve::Nurbs(closed);
+        let whole = (closed.length(), closed.enclosed_area());
+        assert!(closed.is_closed() && whole.1 > 60.0, "{whole:?}");
+        assert_pieces(&closed, &[0.1, 0.3, 0.55, 0.85], whole);
+    }
+
+    #[test]
+    fn a_piece_that_ends_where_the_curve_crosses_itself_takes_the_near_branch() {
+        let controls = vec![[0.0, 0.0], [30.0, 20.0], [-20.0, 20.0], [10.0, 0.0]];
+        let knots = vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
+        let curve = Curve::Nurbs(NurbsCurve::new(3, controls, knots, None).unwrap());
+        // It passes (5, 3.75) at both ends of its loop.
+        let from = (2.0 - 3f64.sqrt()) / 4.0;
+        let at = |part: f64| curve.point_at(from + (1.0 - 2.0 * from) * part);
+        let loop_points: Vec<_> = (0..12).map(|k| at(f64::from(k) / 12.0)).collect();
+        for turn in [loop_points.clone(), loop_points.into_iter().rev().collect()] {
+            let (length, area) = measured_in_pieces(&curve, &turn);
+            assert!((length - 32.4543).abs() < 1e-4, "{length}");
+            assert!((area.abs() - 77.9423).abs() < 1e-4, "{area}");
+        }
+    }
+
+    #[test]
+    fn a_piece_of_an_arc_stays_on_the_arc() {
+        let arc = Curve::Arc(Arc {
+            centre: [0.0, 0.0],
+            radius: 2.0,
+            start_angle: 0.0,
+            end_angle: PI,
+        });
+        let (length, area) = arc.piece_measure(arc.point_at(0.25), arc.point_at(0.75));
+        assert!((length - PI).abs() < 1e-12, "{length}");
+        assert!((area - (PI - 2.0)).abs() < 1e-10, "{area}");
+        assert_eq!(arc.piece_measure([2.0, 0.0], [2.0, 0.0]), (0.0, 0.0));
     }
 
     #[test]
@@ -635,6 +833,34 @@ mod tests {
         assert!(
             (total - expected).abs() < 1e-4 * expected,
             "{total} vs {expected}"
+        );
+    }
+
+    #[test]
+    fn a_closed_spline_encloses_all_its_spans_whatever_their_width() {
+        // Forty by thirty, the parameter running a thousand times faster
+        // along two of the sides.
+        let outline = Curve::Nurbs(
+            NurbsCurve::new(
+                1,
+                vec![
+                    [10.0, 20.0],
+                    [50.0, 20.0],
+                    [50.0, 50.0],
+                    [10.0, 50.0],
+                    [10.0, 20.0],
+                ],
+                vec![0.0, 0.0, 1_000.0, 1_001.0, 2_001.0, 2_002.0, 2_002.0],
+                None,
+            )
+            .unwrap(),
+        );
+        let area = outline.chord_closed_area().unwrap();
+        assert!((area - 1_200.0).abs() < 1e-6, "{area}");
+        let centre = outline.enclosed_centroid().unwrap();
+        assert!(
+            (centre[0] - 30.0).abs() < 1e-6 && (centre[1] - 35.0).abs() < 1e-6,
+            "{centre:?}"
         );
     }
 

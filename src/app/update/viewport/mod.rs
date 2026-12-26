@@ -550,11 +550,32 @@ pub(in crate::app) struct BoxSelectTiming {
 mod navigation_style_tests;
 
 impl OpenCADStudio {
+    /// OSNAPZ as its number: 0, 1 or 2.
+    pub(in crate::app) fn osnapz(&self) -> i16 {
+        match (self.prefs.osnap_z, self.prefs.osnap_z_in_plan) {
+            (true, _) => 1,
+            (_, true) => 2,
+            _ => 0,
+        }
+    }
+
+    pub(in crate::app) fn set_osnapz(&mut self, mode: i16) {
+        if self.osnapz() != mode {
+            self.prefs.osnap_z = mode == 1;
+            self.prefs.osnap_z_in_plan = mode == 2;
+            self.persist_settings_if_changed();
+        }
+    }
+
     /// OSNAPZ: object snaps land on the current UCS at the current
-    /// elevation while it is on.
-    pub(in crate::app) fn sync_osnap_z_plane(&mut self, i: usize) {
-        self.snapper.osnap_z_plane = self.prefs.osnap_z.then(|| {
-            let (origin, _, _, normal) = self.tabs[i].ucs_xform().axes();
+    /// elevation while it is on (1), or while it is 2 and the view the snap
+    /// runs in looks straight down on that UCS.
+    pub(in crate::app) fn sync_osnap_z_plane(&mut self, i: usize, view_rot: glam::Mat4) {
+        let (origin, _, _, normal) = self.tabs[i].ucs_xform().axes();
+        let sight = view_rot.row(2).truncate().as_dvec3().normalize_or_zero();
+        let in_plan = sight.dot(normal.normalize_or_zero()).abs() > 1.0 - 1e-6;
+        let on = self.prefs.osnap_z || (self.prefs.osnap_z_in_plan && in_plan);
+        self.snapper.osnap_z_plane = on.then(|| {
             let elevation = self.tabs[i].scene.session.document.header.elevation;
             (origin + normal * elevation, normal)
         });
@@ -599,3 +620,6 @@ mod intersection_at_line_end_tests;
 
 #[cfg(test)]
 mod snap_marker_flicker_tests;
+
+#[cfg(test)]
+mod osnapz_tests;

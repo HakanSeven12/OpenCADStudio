@@ -663,12 +663,12 @@ pub(crate) fn entity_json(
                     .flatten();
                 if let Some(n) = number {
                     map.insert("number".into(), json!(n));
-                    let points = document::classes::civil::cogo_points(document);
+                    let points = document::classes::aec::civil::cogo_points(document);
                     if let Some(p) = points.into_iter().find(|p| p.number == n) {
                         map.insert("name".into(), json!(p.name));
                         map.insert("description".into(), json!(p.description));
                         // A point without an elevation reports none.
-                        let z = (p.position.z > document::classes::civil::NO_ELEVATION * 0.5).then_some(p.position.z);
+                        let z = (p.position.z > document::classes::aec::civil::NO_ELEVATION * 0.5).then_some(p.position.z);
                         map.insert("position".into(), json!([p.position.x, p.position.y, z]));
                     }
                 }
@@ -773,13 +773,16 @@ struct Matched<'a> {
 /// MTEXT data the DWG/DXF writer cannot store there. Either needs `allow_lossy`.
 pub(super) struct SaveLosses {
     pub dropped: usize,
+    pub records: Vec<crate::io::DroppedRecord>,
     pub mtext: Vec<(crate::io::MTextTargetLoss, usize)>,
 }
 
 impl SaveLosses {
     pub fn of(doc: &document::Document, version: document::DxfVersion, is_dxf: bool) -> Self {
+        let records = crate::io::dropped_on_save(doc, version, is_dxf);
         Self {
-            dropped: crate::io::dropped_on_save_count(doc, version, is_dxf),
+            dropped: records.len(),
+            records,
             mtext: crate::io::mtext_losses_on_save(doc, version, is_dxf),
         }
     }
@@ -796,12 +799,31 @@ impl SaveLosses {
             .collect()
     }
 
+    /// `[{"type":"SAMPLE_CONFIG","handle":"2A"}, …]` for the reply.
+    pub fn records_json(&self) -> Value {
+        self.records
+            .iter()
+            .map(|record| {
+                json!({"type": record.kind, "handle": format!("{:X}", record.handle.value())})
+            })
+            .collect()
+    }
+
+    /// The records by type and handle, the first ten of them.
+    fn records_text(&self) -> String {
+        let mut names: Vec<String> = self.records.iter().take(10).map(ToString::to_string).collect();
+        if self.records.len() > names.len() {
+            names.push("...".to_owned());
+        }
+        names.join(", ")
+    }
+
     /// The refusal text without `allow_lossy`, starting lowercase; the
     /// record-only wording is unchanged for drawings without MTEXT losses.
     pub fn refusal(&self) -> String {
         let mut parts = Vec::new();
         if self.dropped > 0 {
-            parts.push(format!("{} unsupported record(s)", self.dropped));
+            parts.push(format!("{} unsupported record(s) ({})", self.dropped, self.records_text()));
         }
         if !self.mtext.is_empty() {
             let features: Vec<_> = self
@@ -1682,6 +1704,7 @@ impl OpenCADStudio {
                             "target_format": if is_dxf { "dxf" } else { "dwg" },
                             "target_version": format!("{version:?}"),
                             "dropped_on_save": dropped,
+                            "dropped_records": losses.records_json(),
                             "mtext_losses": losses.mtext_json(),
                         })
                     }
@@ -3046,6 +3069,7 @@ impl OpenCADStudio {
                 "severity":"warning",
                 "code":"lossy_conversion",
                 "message":format!("{dropped} unsupported record(s) would be dropped"),
+                "records":losses.records_json(),
             }));
         }
         #[cfg(not(target_arch = "wasm32"))]
@@ -3099,6 +3123,7 @@ impl OpenCADStudio {
                 "format": if target_is_dxf { "dxf" } else { "dwg" },
                 "version": format!("{target_version:?}"),
                 "dropped_on_save": dropped,
+                "dropped_records": losses.records_json(),
                 "mtext_losses": losses.mtext_json(),
                 "lossless": losses.lossless(),
             },
@@ -3174,6 +3199,7 @@ impl OpenCADStudio {
                 "ok":false,"status":"failed","code":"lossy_conversion_not_acknowledged",
                 "error":losses.refusal(),
                 "dropped_on_save":dropped,
+                "dropped_records":losses.records_json(),
                 "mtext_losses":losses.mtext_json(),
             }));
         }
@@ -3264,6 +3290,7 @@ impl OpenCADStudio {
             "saved":path,"sha256":sha256,"bytes":std::fs::metadata(&path).map(|m|m.len()).unwrap_or(0),
             "target_format":if is_dxf { "dxf" } else { "dwg" },
             "target_version":format!("{version:?}"),"dropped_on_save":dropped,
+            "dropped_records":losses.records_json(),
             "mtext_losses":losses.mtext_json(),
             "manifest":after,"audit":audit,"dxf_structure":dxf_structure,
         }))

@@ -7,7 +7,7 @@
 //! Bare, the command opens its panel; with options
 //! (`crate::modules::civil::cutfill_map`) it runs as typed.
 
-use document::classes::civil as c3d;
+use document::classes::aec::civil as c3d;
 use document::types::Color;
 use document::xdata::{ExtendedDataRecord, XDataValue};
 use document::{EntityType, Handle};

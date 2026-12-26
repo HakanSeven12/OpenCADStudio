@@ -1349,17 +1349,19 @@ pub fn popup_title<'a, M: Clone + 'a>(
 
 /// A question in a popup: title, text, a secondary and a primary button at
 /// the bottom right. Enter does nothing in it: the primary button resets or
-/// deletes something, and the dialog below must not take the key.
+/// deletes something, and the dialog below must not take the key. Escape
+/// presses the secondary button: it closes the question, not the dialog.
 #[allow(clippy::too_many_arguments)]
-pub fn confirm<'a, M: Clone + 'a>(
+pub fn confirm<'a>(
     icon: &'static [u8],
     title: String,
     body: String,
     close_tip: String,
-    cancel: (String, M),
-    go: (String, M),
-) -> Element<'a, M> {
+    cancel: (String, crate::ui::message::Message),
+    go: (String, crate::ui::message::Message),
+) -> Element<'a, crate::ui::message::Message> {
     crate::ui::style::form::on_enter_maybe(None);
+    let cancel = (cancel.0, crate::ui::style::form::on_escape_first(cancel.1));
     let card = container(
         column![
             popup_title(icon, title, close_tip, cancel.1.clone()),

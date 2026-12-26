@@ -133,6 +133,9 @@ impl<'a> HostSession<'a> {
                 self.document().header.current_layer_name.clone(),
             )),
             "SNAPANG" => Some(HostSettingValue::Number(self.app.prefs.snap_angle_deg as f64)),
+            "OSMODE" | "ORTHOMODE" => {
+                self.app.live_drafting_aid(name).map(|value| HostSettingValue::Number(value.into()))
+            }
             // What the next HATCH starts with (#5263); HPANG in degrees.
             "HPNAME" => Some(HostSettingValue::Text(hatch::hpname())),
             "HPSCALE" => Some(HostSettingValue::Number(hatch::hpscale())),
@@ -205,7 +208,8 @@ impl<'a> HostSession<'a> {
                     crate::modules::view::visual_style::keyword_for(mode).to_string(),
                 ))
             }
-            // The current view: its height in drawing units, its centre, and
+            // The current view: its height in drawing units, its centre, the
+            // direction it is seen from, whether it is in perspective, and
             // the size of the drawing area in pixels (once it has been drawn).
             "VIEWSIZE" => {
                 let camera = self.app.tabs[self.tab].scene.view_state.camera.borrow();
@@ -214,6 +218,18 @@ impl<'a> HostSession<'a> {
             "VIEWCTR" => {
                 let t = self.app.tabs[self.tab].scene.view_state.camera.borrow().target;
                 Some(HostSettingValue::Text(format!("{},{},{}", t.x, t.y, t.z)))
+            }
+            // From the target to the eye. In perspective the sight line of a
+            // point runs from the point to the eye: VIEWCTR plus this.
+            "VIEWDIR" => {
+                let camera = self.app.tabs[self.tab].scene.view_state.camera.borrow();
+                let d = camera.eye() - camera.target;
+                Some(HostSettingValue::Text(format!("{},{},{}", d.x, d.y, d.z)))
+            }
+            "PERSPECTIVE" => {
+                let camera = self.app.tabs[self.tab].scene.view_state.camera.borrow();
+                let perspective = camera.projection == crate::scene::Projection::Perspective;
+                Some(HostSettingValue::Number(f64::from(u8::from(perspective))))
             }
             "SCREENSIZE" => {
                 let (w, h) = self.app.tabs[self.tab].scene.selection.borrow().view.vp_size;
@@ -236,6 +252,17 @@ impl<'a> HostSession<'a> {
         }
     }
 
+    /// [`Self::system_variable`], and what SETVAR answers for the rest.
+    pub fn read_system_variable(&mut self, name: &str) -> Option<HostSettingValue> {
+        use crate::app::setting_value::SettingValue;
+        self.system_variable(name).or_else(|| {
+            Some(match self.app.setting_value(self.tab, &name.to_ascii_uppercase())? {
+                SettingValue::Number(value) => HostSettingValue::Number(value),
+                SettingValue::Text(value) => HostSettingValue::Text(value),
+            })
+        })
+    }
+
     pub fn set_system_variable(
         &mut self,
         name: &str,
@@ -253,19 +280,40 @@ impl<'a> HostSession<'a> {
             ("SNAPANG", HostSettingValue::Number(_)) => {
                 Err("SNAPANG: finite number required".to_owned())
             }
+            ("OSMODE", HostSettingValue::Number(mode))
+                if mode.fract() == 0.0 && (0.0..=32767.0).contains(&mode) =>
+            {
+                self.app.adopt_osmode(mode as i32);
+                self.system_variable("OSMODE").ok_or_else(|| "OSMODE: not set".to_owned())
+            }
+            ("OSMODE", HostSettingValue::Number(_)) => {
+                Err("OSMODE: integer from 0 to 32767 required".to_owned())
+            }
+            ("OSNAPZ", HostSettingValue::Number(mode)) if [0.0, 1.0, 2.0].contains(&mode) => {
+                self.app.set_osnapz(mode as i16);
+                Ok(HostSettingValue::Number(mode))
+            }
+            ("OSNAPZ", HostSettingValue::Number(_)) => Err("OSNAPZ: 0, 1 or 2 required".to_owned()),
             ("HPNAME", HostSettingValue::Text(pattern)) => {
                 let pattern = hatch::hpname_value(&pattern)
                     .ok_or_else(|| format!("HPNAME: no hatch pattern named {pattern:?}"))?;
                 hatch::set_hpname(&pattern);
                 Ok(HostSettingValue::Text(pattern))
             }
+            ("GEOMARKERVISIBILITY", HostSettingValue::Number(shown))
+                if shown == 0.0 || shown == 1.0 =>
+            {
+                self.show_geographic_marker(shown == 1.0);
+                Ok(HostSettingValue::Number(shown))
+            }
+            ("GEOMARKERVISIBILITY", _) => Err("GEOMARKERVISIBILITY: 0 or 1 required".to_owned()),
             ("HPSCALE", HostSettingValue::Number(scale)) => hatch::set_hpscale(scale)
                 .then(|| HostSettingValue::Number(hatch::hpscale()))
                 .ok_or_else(|| "HPSCALE: positive number required".to_owned()),
             ("HPANG", HostSettingValue::Number(angle)) => hatch::set_hpang(angle)
                 .then(|| HostSettingValue::Number(hatch::hpang()))
                 .ok_or_else(|| "HPANG: finite number required".to_owned()),
-            ("CLAYER", _) | ("SNAPANG", _) | ("HPNAME", _) | ("HPSCALE", _) | ("HPANG", _) => {
+            ("CLAYER" | "SNAPANG" | "OSMODE" | "OSNAPZ" | "HPNAME" | "HPSCALE" | "HPANG", _) => {
                 Err(format!("{}: wrong value type", name.to_ascii_uppercase()))
             }
             _ => Err(format!("unsupported system variable {name:?}")),

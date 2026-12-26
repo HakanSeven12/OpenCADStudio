@@ -9,6 +9,7 @@ impl OpenCADStudio {
         let handles = self.property_target_handles(i);
         if handles.is_empty() {
             if self.has_property_selection(i) {
+                self.say_why_the_selection_kept_its_properties(i);
                 return Task::none();
             }
             self.push_undo_snapshot(i, "CLAYER");
@@ -52,6 +53,7 @@ impl OpenCADStudio {
         let handles = self.property_target_handles(i);
         if handles.is_empty() {
             if self.has_property_selection(i) {
+                self.say_why_the_selection_kept_its_properties(i);
                 return Task::none();
             }
             self.push_undo_snapshot(i, "CECOLOR");
@@ -81,6 +83,7 @@ impl OpenCADStudio {
         let handles = self.property_target_handles(i);
         if handles.is_empty() {
             if self.has_property_selection(i) {
+                self.say_why_the_selection_kept_its_properties(i);
                 return Task::none();
             }
             self.push_undo_snapshot(i, "CELWEIGHT");
@@ -119,6 +122,7 @@ impl OpenCADStudio {
         let handles = self.property_target_handles(i);
         if handles.is_empty() {
             if self.has_property_selection(i) {
+                self.say_why_the_selection_kept_its_properties(i);
                 return Task::none();
             }
             self.push_undo_snapshot(i, "CELTYPE");
@@ -366,6 +370,9 @@ impl OpenCADStudio {
         }
         if field == crate::entities::civil::SURFACE_STYLE {
             return self.write_surface_style(value);
+        }
+        if matches!(field, crate::entities::civil::ALIGNMENT_STYLE | crate::entities::civil::PROFILE_STYLE) {
+            return self.write_civil_style(field, &value);
         }
         if field == crate::entities::civil::PIPE_PART_SIZE {
             return self.write_pipe_part_size(value);
@@ -1982,6 +1989,11 @@ impl OpenCADStudio {
         let i = self.active_tab;
         self.tabs[i].properties.active_field = None;
         let handles = self.property_target_handles(i);
+        let typed = crate::ui::properties::FieldKey::Geom(field);
+        if handles.is_empty() && self.has_property_selection(i) && self.tabs[i].properties.edit_buf.remove(&typed).is_some() {
+            self.say_why_the_selection_kept_its_properties(i);
+            return Task::none();
+        }
         // A custom scale is for the viewports onto the model: the layout's own
         // sheet viewport keeps the scale it stores and its view.
         let handles = if field == "vscale" {

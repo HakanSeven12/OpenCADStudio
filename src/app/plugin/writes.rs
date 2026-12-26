@@ -847,7 +847,7 @@ impl CreateArgs {
                 name,
                 layer,
             } => {
-                let handle = document::classes::civil::add_cogo_point(
+                let handle = document::classes::aec::civil::add_cogo_point(
                     document,
                     number,
                     Vector3::new(position[0], position[1], position[2]),
@@ -858,7 +858,7 @@ impl CreateArgs {
                 )
                 .map_err(|e| e.to_string())?;
                 if let Some(name) = &name {
-                    document::classes::civil::set_cogo_point_name(document, handle, Some(name))
+                    document::classes::aec::civil::set_cogo_point_name(document, handle, Some(name))
                         .map_err(|e| e.to_string())?;
                 }
                 changes.push((handle, crate::scene::ChangeKind::Added));
@@ -868,7 +868,7 @@ impl CreateArgs {
                 name,
                 description,
                 numbers,
-            } => document::classes::civil::add_point_group(
+            } => document::classes::aec::civil::add_point_group(
                 document,
                 &name,
                 description.as_deref(),
@@ -876,9 +876,9 @@ impl CreateArgs {
             )
             .map_err(|e| e.to_string()),
             CreateArgs::TinSurface { name } => {
-                let handle = document::classes::civil::add_tin_surface_with_properties(
+                let handle = document::classes::aec::civil::add_tin_surface_with_properties(
                     document,
-                    &document::classes::civil::SurfaceProperties {
+                    &document::classes::aec::civil::SurfaceProperties {
                         name,
                         ..Default::default()
                     },
@@ -898,7 +898,7 @@ impl CreateArgs {
 thread_local! {
     /// The drawing's points as one request's checks read them, decoded once
     /// for the request (see [`JudgedPoints`]).
-    static JUDGED_POINTS: std::cell::RefCell<Option<(usize, std::rc::Rc<Vec<document::classes::civil::CogoPoint>>)>> =
+    static JUDGED_POINTS: std::cell::RefCell<Option<(usize, std::rc::Rc<Vec<document::classes::aec::civil::CogoPoint>>)>> =
         const { std::cell::RefCell::new(None) };
 }
 
@@ -910,7 +910,7 @@ pub(crate) struct JudgedPoints;
 
 impl JudgedPoints {
     pub(crate) fn hold(document: &document::Document) -> Self {
-        let points = std::rc::Rc::new(document::classes::civil::cogo_points(document));
+        let points = std::rc::Rc::new(document::classes::aec::civil::cogo_points(document));
         JUDGED_POINTS.with(|held| *held.borrow_mut() = Some((document as *const _ as usize, points)));
         JudgedPoints
     }
@@ -924,7 +924,7 @@ impl Drop for JudgedPoints {
 
 /// The drawing's points: the ones [`JudgedPoints`] holds for this drawing,
 /// or decoded now.
-pub(crate) fn stored_points(document: &document::Document) -> std::rc::Rc<Vec<document::classes::civil::CogoPoint>> {
+pub(crate) fn stored_points(document: &document::Document) -> std::rc::Rc<Vec<document::classes::aec::civil::CogoPoint>> {
     JUDGED_POINTS
         .with(|held| {
             held.borrow()
@@ -932,7 +932,7 @@ pub(crate) fn stored_points(document: &document::Document) -> std::rc::Rc<Vec<do
                 .filter(|(at, _)| *at == document as *const _ as usize)
                 .map(|(_, points)| points.clone())
         })
-        .unwrap_or_else(|| std::rc::Rc::new(document::classes::civil::cogo_points(document)))
+        .unwrap_or_else(|| std::rc::Rc::new(document::classes::aec::civil::cogo_points(document)))
 }
 
 /// How many items from `start` on are valid points on one layer (0 when
@@ -987,7 +987,7 @@ fn apply_points(
         .map(|(number, position, description)| (*number, *position, description.as_deref()))
         .collect();
     let handles =
-        document::classes::civil::create::add_cogo_points(document, &rows, layer_of_run.as_deref())
+        document::classes::aec::civil::create::add_cogo_points(document, &rows, layer_of_run.as_deref())
             .map_err(|e| e.to_string())?;
     for (offset, handle) in handles.iter().enumerate() {
         changes.push((*handle, crate::scene::ChangeKind::Added));
@@ -998,7 +998,7 @@ fn apply_points(
         .zip(&names)
         .filter_map(|(handle, name)| name.as_deref().map(|name| (*handle, Some(name))))
         .collect();
-    document::classes::civil::set_cogo_point_names(document, &named).map_err(|e| e.to_string())
+    document::classes::aec::civil::set_cogo_point_names(document, &named).map_err(|e| e.to_string())
 }
 
 /// The verdict on one item: validated arguments, or a per-item refusal.
@@ -1481,7 +1481,7 @@ pub(crate) fn position_value(value: &Value) -> Result<[f64; 3], String> {
                 return Err("only the elevation may be null".to_owned());
             }
             // The stored form of "no elevation".
-            point[axis] = document::classes::civil::NO_ELEVATION;
+            point[axis] = document::classes::aec::civil::NO_ELEVATION;
             continue;
         }
         let Some(coordinate) = value.as_f64().filter(|v| v.is_finite()) else {
@@ -2398,7 +2398,7 @@ mod tests {
                 assert_eq!(response.undo_step, None, "{name}");
             }
             assert_eq!(
-                document::classes::civil::cogo_points(host.document()).len(),
+                document::classes::aec::civil::cogo_points(host.document()).len(),
                 2,
                 "nothing beyond the two points was created"
             );
@@ -2462,7 +2462,7 @@ mod tests {
             );
             let entity = host.document().get_entity(handle).expect("the point");
             assert_eq!(entity.common().layer, "SURVEY");
-            let points = document::classes::civil::cogo_points(host.document());
+            let points = document::classes::aec::civil::cogo_points(host.document());
             assert!(points.iter().any(|p| p.name.as_deref() == Some("CP1")));
             // The name is taken now, whatever its case.
             let again = run(
@@ -2516,7 +2516,7 @@ mod tests {
                     ));
                 }
             }
-            let points = document::classes::civil::cogo_points(host.document());
+            let points = document::classes::aec::civil::cogo_points(host.document());
             assert_eq!(points.len(), 2000);
             for (n, handle) in made.iter().enumerate() {
                 let n = n as u32;
@@ -2589,7 +2589,7 @@ mod tests {
             );
             // The point is in the database at its number and position, and
             // the entity the summary names is its record.
-            let points = document::classes::civil::cogo_points(host.document());
+            let points = document::classes::aec::civil::cogo_points(host.document());
             let made = points.iter().find(|p| p.number == 7).expect("point 7");
             assert_eq!(
                 (made.position.x, made.position.y, made.position.z),

@@ -809,14 +809,22 @@ pub(crate) fn layers(
 // ------------------------------------------------------------------ records
 
 /// Serves `drawing.records@1`: the XRecords of one dictionary by name, a page
-/// at a time.
+/// at a time, of the drawing the plugin is called on or another open one.
 pub(crate) fn records(
     context: &mut OpContext<'_, '_>,
     request: &OpRequest,
 ) -> Result<OpResponse, String> {
-    let (document, revision, grants, generation) = context.session.read_parts();
+    let own = context.session.tab_id();
+    let (drawings, grants, generation) = context.session.open_drawings();
+    let drawing = |tab_id: u64| {
+        let found = drawings.iter().find(|(id, ..)| *id == tab_id);
+        found.map(|&(_, document, revision)| (document, revision)).ok_or_else(|| {
+            ("UnknownDrawing", format!("no drawing is open in tab {tab_id}"))
+        })
+    };
+    let (document, revision) = drawing(own).map_err(|(_, message)| message)?;
     let mut budget = ReadBudget::new(context.plugin_id, generation, grants);
-    serve_budgeted(document, revision, &mut budget, request, |document, revision, budget, args| {
+    serve_budgeted(document, revision, &mut budget, request, |_, _, budget, args| {
         let mut map = match parsed_args(args) {
             Ok(map) => map,
             Err(outcome) => return outcome,
@@ -826,8 +834,10 @@ pub(crate) fn records(
             Err(outcome) => return outcome,
         };
         map.remove("grant_id");
-        let page = strict::<RecordQuery>(&Value::Object(map))
-            .and_then(|query| record_page(document, revision, &query));
+        let page = strict::<RecordQuery>(&Value::Object(map)).and_then(|query| {
+            let (document, revision) = drawing(query.tab_id.unwrap_or(own))?;
+            record_page(document, revision, &query)
+        });
         match page {
             Ok(page) => applied_charged(budget, &grant, page.records.len() as u64, json!(page)),
             Err(refusal) => rejected(refusal),

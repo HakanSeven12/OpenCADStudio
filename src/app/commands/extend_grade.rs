@@ -10,7 +10,7 @@
 //! nothing. Run again with the same names, the old result is replaced, as
 //! one undo step. The drawing remembers the last line on what it made.
 
-use document::classes::civil as c3d;
+use document::classes::aec::civil as c3d;
 use document::xdata::{ExtendedDataRecord, XDataValue};
 use document::{EntityType, Handle};
 use iced::Task;

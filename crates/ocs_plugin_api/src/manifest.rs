@@ -583,8 +583,28 @@
 /// action `"shown"` or `"hidden"`. The frame is unchanged; only a plugin that
 /// declares v98 receives them.
 ///
+/// v99 appends `TableOperation::UcsCreate` and `TableOperation::AppIdCreate`
+/// (`entmake` of a UCS or an APPID record), and `TableOperation::BlockEntityAdd`
+/// takes the block `*Model_Space`.
+///
+/// v100 lets `entity.graphics_set@1` take `"mode": "replace"` (#5868): the
+/// parts are shown in place of the object's own lines. Nothing is appended to
+/// the wire; an older host answers `InvalidRequest`, so a plugin can also
+/// declare an older version and go back to `"append"` on that answer.
+///
+/// v101 adds `tab_id` to the query of `drawing.records@1`: the records of
+/// another open drawing, which is only read. An older host refuses a query
+/// that names one.
+///
+/// v102 appends `TableOperation::CivilAlignmentStyleSet` and
+/// `TableOperation::CivilProfileStyleSet` (an alignment's and a profile's
+/// style), `TableOperation::CivilStyleDisplaySet` (the components and marker
+/// of a civil style), `TableOperation::CivilLabelStyleTextSet` and
+/// `TableOperation::CivilProfileViewStyleExaggerationSet`. A v101 host cannot
+/// decode them, so a plugin that sends them declares v102.
+///
 /// [`ListTreeRow`]: crate::dialog::ListTreeRow
-pub const API_VERSION: u32 = 98;
+pub const API_VERSION: u32 = 102;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the
@@ -723,7 +743,7 @@ mod tests {
     #[serial]
     fn effective_max_clamps_to_supported_range() {
         let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        std::env::set_var(MAX_API_VERSION_ENV, "99");
+        std::env::set_var(MAX_API_VERSION_ENV, "9999");
         assert_eq!(effective_max_api_version(), API_VERSION);
         std::env::set_var(MAX_API_VERSION_ENV, "1");
         assert_eq!(effective_max_api_version(), API_VERSION_MIN_SUPPORTED);

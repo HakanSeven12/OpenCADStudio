@@ -65,6 +65,7 @@ pub mod surface_intersect;
 pub mod grading;
 pub mod surface_tie;
 pub mod text;
+pub mod true_curves;
 pub mod view;
 
 // Topic submodules split out of this root (each contributes `impl Scene`
@@ -108,6 +109,7 @@ mod layer_visibility_block_editor_tests;
 mod layout_plot_settings_cache_tests;
 #[cfg(test)]
 mod ole_resolution_tests;
+mod open_space;
 #[cfg(test)]
 mod reference_only_tests;
 #[cfg(test)]
@@ -184,7 +186,7 @@ mod paper;
 pub mod preview;
 mod project;
 pub mod reference_only;
-mod scene_markers;
+pub mod scene_markers;
 mod selection;
 mod viewport_areas;
 mod viewport_color;
@@ -217,6 +219,8 @@ mod plot_style_fade_tests;
 mod locked_nested_fade_tests;
 #[cfg(test)]
 mod frozen_view_placements_tests;
+#[cfg(test)]
+mod last_used_sheet_tests;
 #[cfg(test)]
 mod layout_switch_reuse_tests;
 #[cfg(test)]
@@ -335,21 +339,30 @@ pub fn tessellate_entity_in(
     marks: ocs_session::EntityMarks<'_>,
     display_options: cache::block_cache::DisplayOptions,
 ) -> Vec<WireModel> {
-    let mut wires = convert::tess::tessellate_entity(
-        document,
-        selected,
-        active_viewport,
-        bg_color,
-        anno_scale,
-        annotation_scale_handle,
-        entity,
-        block_cache,
-        view_aabb,
-        world_per_pixel,
-        viewport_lt,
-        marks.reference_only,
-        display_options,
-    );
+    // A plugin's parts can stand in for the object's own lines: only those are
+    // drawn, plotted, highlighted and picked then.
+    let replaced = marks
+        .attached
+        .is_some_and(|store| store.replaced_by(entity.common().handle).is_some());
+    let mut wires = if replaced {
+        Vec::new()
+    } else {
+        convert::tess::tessellate_entity(
+            document,
+            selected,
+            active_viewport,
+            bg_color,
+            anno_scale,
+            annotation_scale_handle,
+            entity,
+            block_cache,
+            view_aabb,
+            world_per_pixel,
+            viewport_lt,
+            marks.reference_only,
+            display_options,
+        )
+    };
     if matches!(entity, EntityType::Solid3D(_) | EntityType::Surface(_)) {
         let handle = entity.common().handle;
         for source in model::solid_history::loft_visible_history_entities(document, handle) {
@@ -452,7 +465,7 @@ pub fn tessellate_entity_in(
 }
 
 /// The box the spatial index holds an object by: its own, grown over what
-/// plugins show with it.
+/// plugins show with it, or theirs alone when it stands in for the object.
 fn indexed_aabb(
     document: &Document,
     attached: &ocs_session::attached_graphics::AttachedStore,
@@ -460,9 +473,16 @@ fn indexed_aabb(
     entity: &EntityType,
 ) -> Option<[f64; 4]> {
     let own = entity_world_aabb_f64(entity)?;
-    if !attached.has(entity.common().handle) {
+    let handle = entity.common().handle;
+    if !attached.has(handle) {
         return Some(own);
     }
+    // Lines that are not drawn are not found either.
+    let own = if attached.replaced_by(handle).is_some() {
+        [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY]
+    } else {
+        own
+    };
     attached.entities(entity.common(), scale).iter().try_fold(own, |all, part| {
         let (min, max) = crate::entities::bounds::entity_bounds_in(document, part);
         let grown =
@@ -2397,10 +2417,28 @@ fn draw_depth_home<V>(blocks: &HashMap<Handle, Vec<V>>, model: Handle) -> Handle
         .map_or(model, |(block, _)| *block)
 }
 
+/// Objects drawn at their true depth instead of their place in the order.
+fn keeps_true_depth(entity: &EntityType) -> bool {
+    matches!(
+        entity,
+        EntityType::Solid3D(_)
+            | EntityType::Region(_)
+            | EntityType::Body(_)
+            | EntityType::Surface(_)
+            | EntityType::Mesh(_)
+            | EntityType::PolygonMesh(_)
+            | EntityType::PolyfaceMesh(_)
+    )
+}
+
 #[derive(Clone)]
 pub struct DrawDepthCache {
     epoch: u64,
     depths: Arc<crate::scene::slot_table::DrawDepthMap>,
+    /// The same for the objects that keep their true depth
+    /// ([`keeps_true_depth`]) and the block references that can hold them:
+    /// only the wireframes go by it.
+    solids: Arc<crate::scene::slot_table::DrawDepthMap>,
     /// Per-block stable order labels, including deleted tombstones retained for
     /// symmetric Undo/Redo.
     blocks: HashMap<Handle, Vec<DrawDepthEntry>>,
@@ -3907,6 +3945,8 @@ pub struct DrawingMemos {
     /// PSLTSCALE is handled by a per-viewport GPU uniform, so only real
     /// annotative entities require a scale-specific resident set.
     annotation_affects_wires: std::cell::Cell<Option<(u64, bool)>>,
+    /// The nonprint markers of the model view, by geometry epoch.
+    scene_markers: RefCell<Option<(u64, Arc<Vec<WireModel>>)>>,
     /// Whether a block definition holds an annotative member, by block epoch.
     blocks_hold_annotative: RefCell<Option<(u64, Arc<HashSet<String>>)>>,
     /// Whether the annotation scale reaches any fill, by geometry epoch.
@@ -3938,6 +3978,7 @@ impl DrawingMemos {
             hatch_hosts: RefCell::new(HashMap::default()),
             display_plot_style_cache: RefCell::new(HashMap::default()),
             annotation_affects_wires: std::cell::Cell::new(None),
+            scene_markers: RefCell::new(None),
             blocks_hold_annotative: RefCell::new(None),
             fills_follow_scale: std::cell::Cell::new(None),
             solids_follow_scale: std::cell::Cell::new(None),
@@ -4334,6 +4375,14 @@ pub struct Tessellation {
     /// What each viewport's complex linetypes are baked at. It stays put
     /// while the view moves, so a wheel tick doesn't rebuild the resident set.
     viewport_complex_lt_baked: RefCell<HashMap<Handle, viewport_walk::ViewportLtBake>>,
+    /// The walks a worker makes for viewports at rest at a new scale, by
+    /// viewport ([`Scene::make_walks_ahead`]), and the one that asked last.
+    walks_ahead: RefCell<HashMap<Handle, viewport_walk::WalksAhead>>,
+    walks_wanted: std::cell::Cell<Option<(Handle, viewport_walk::ViewportLtBake)>>,
+    /// The resident set each viewport was last drawn from.
+    viewport_sets: RefCell<HashMap<Handle, viewport_walk::ViewportSet>>,
+    /// [`viewport_walk::WALKS_AHEAD_POINTS`], which a test lowers.
+    walks_ahead_points: std::cell::Cell<usize>,
     /// Set while a plot reads a viewport's set: its complex linetypes are
     /// walked at the current scale, with no pixel to leave a pattern under.
     complex_lt_plot: std::cell::Cell<bool>,
@@ -4439,6 +4488,10 @@ impl Tessellation {
             base_family_sig: std::cell::Cell::new(0),
             base_fade_handles: RefCell::new(Default::default()),
             viewport_complex_lt_baked: RefCell::new(HashMap::default()),
+            walks_ahead: RefCell::default(),
+            walks_wanted: std::cell::Cell::new(None),
+            viewport_sets: RefCell::default(),
+            walks_ahead_points: std::cell::Cell::new(viewport_walk::WALKS_AHEAD_POINTS),
             complex_lt_plot: std::cell::Cell::new(false),
             plotting: std::cell::Cell::new(false),
             resident_tess_guard: std::cell::Cell::new(0),
@@ -7054,10 +7107,18 @@ impl Scene {
     /// Mirror the active space (Model tile-mode vs a paper layout) into the
     /// document's persisted settings so it round-trips on save: the `$TILEMODE`
     /// header (`show_model_space`) and the `CTAB` current-tab variable. The
+    /// header also names the block of the sheet used last, which it keeps in
+    /// the Model tab: a save gives that block the name `*Paper_Space`. The
     /// reader restores it via [`current_layout`] on open. Called whenever the
     /// active layout changes; the file otherwise always reopened in Model.
     pub fn sync_active_space_to_document(&mut self) {
-        self.session.document.header.show_model_space = self.session.current_layout == "Model";
+        let model = self.session.current_layout == "Model";
+        let sheet = self.layout_block_handle(&self.session.current_layout);
+        let header = &mut self.session.document.header;
+        header.show_model_space = model;
+        if !model && !sheet.is_null() {
+            header.paper_space_block_handle = sheet;
+        }
         crate::entities::drawing_vars::set_saved_active_layout(&mut self.session.document, &self.session.current_layout);
     }
 
@@ -8625,11 +8686,27 @@ impl Scene {
         (paper, model_wires)
     }
 
+    /// Where each wire lies in the order of a plot. The edges of a solid or
+    /// mesh take the place of their object, as in the 2-D wireframe; with its
+    /// faces filled the object keeps to the order its faces were sorted in.
     pub fn plot_wire_depths(&self, wires: &[WireModel]) -> Vec<f32> {
         let depths = self.draw_depth_map();
+        let solids = self.solid_draw_order();
+        let filled: HashSet<&str> = wires
+            .iter()
+            .filter(|wire| !wire.fill_tris.is_empty())
+            .map(|wire| &*wire.name)
+            .collect();
+        let in_order = |wire: &WireModel| {
+            Self::handle_from_wire_name(&wire.name)
+                .is_some_and(|handle| depths.contains_key(&handle.value()))
+        };
         wires
             .iter()
-            .map(|wire| pipeline::wire_gpu::wire_draw_depth(wire, depths.as_ref()))
+            .map(|wire| {
+                let by = if in_order(wire) || filled.contains(&*wire.name) { &depths } else { &solids };
+                pipeline::wire_gpu::wire_draw_depth(wire, by.as_ref())
+            })
             .collect()
     }
 
@@ -8703,6 +8780,8 @@ impl Scene {
 
                 let mut depths = std::mem::take(&mut cache.depths);
                 let map = Arc::make_mut(&mut depths);
+                let mut solids_in_order = std::mem::take(&mut cache.solids);
+                let solids = Arc::make_mut(&mut solids_in_order);
                 let ms = self.model_space_block_handle();
                 let mut incremental_ok = true;
                 let mut prints = self.epochs.draw_depth_prints.get();
@@ -8737,6 +8816,7 @@ impl Scene {
                     match kind {
                         ChangeKind::Modified => {}
                         ChangeKind::Removed => {
+                            solids.remove(&handle.value());
                             if let Some(old) = map.remove(&handle.value()) {
                                 let block = draw_depth_owner(&cache, handle.value()).unwrap_or(ms);
                                 account(&mut prints, block, draw_depth_entry_print(handle.value(), old), false);
@@ -8746,18 +8826,8 @@ impl Scene {
                             let Some(entity) = self.session.document.get_entity(handle) else {
                                 continue;
                             };
-                            if matches!(
-                                entity,
-                                EntityType::Solid3D(_)
-                                    | EntityType::Region(_)
-                                    | EntityType::Body(_)
-                                    | EntityType::Surface(_)
-                                    | EntityType::Mesh(_)
-                                    | EntityType::PolygonMesh(_)
-                                    | EntityType::PolyfaceMesh(_)
-                            ) {
-                                continue;
-                            }
+                            let solid = keeps_true_depth(entity);
+                            let block_reference = matches!(entity, EntityType::Insert(_));
                             let common = entity.common();
                             let block = if common.owner_handle.is_null() {
                                 ms
@@ -8780,7 +8850,13 @@ impl Scene {
                                     incremental_ok = false;
                                     break;
                                 };
-                                set_depth(map, &mut prints, block, value, entry.depth());
+                                let depth = entry.depth();
+                                if solid || block_reference {
+                                    solids.insert(value, depth);
+                                }
+                                if !solid {
+                                    set_depth(map, &mut prints, block, value, depth);
+                                }
                                 continue;
                             }
                             // A newly allocated handle cannot already have a
@@ -8815,7 +8891,13 @@ impl Scene {
                             if block != cache.home {
                                 cache.owners.insert(value, block);
                             }
-                            set_depth(map, &mut prints, block, value, draw_depth_value(label, half_label));
+                            let depth = draw_depth_value(label, half_label);
+                            if solid || block_reference {
+                                solids.insert(value, depth);
+                            }
+                            if !solid {
+                                set_depth(map, &mut prints, block, value, depth);
+                            }
                         }
                     }
                 }
@@ -8830,6 +8912,7 @@ impl Scene {
                     }
                     self.epochs.draw_depth_prints.set(prints);
                     cache.depths = depths;
+                    cache.solids = solids_in_order;
                     cache.epoch = self.epochs.geometry_epoch;
                     let arc = Arc::clone(&cache.depths);
                     *self.caches.draw_depth_cache.borrow_mut() = Some(cache);
@@ -8865,21 +8948,16 @@ impl Scene {
         let ms = self.model_space_block_handle();
         // Group entities by owning block, carrying each entity's effective key.
         let mut by_block: HashMap<Handle, Vec<(u64, u64)>> = HashMap::default();
+        // 3D meshes keep real geometric depth — their place in the order goes
+        // in a map of its own, so 3D occlusion is never flattened.
+        let mut true_depth: HashSet<u64> = HashSet::default();
+        let mut block_references: HashSet<u64> = HashSet::default();
         for e in self.session.document.entities() {
             let c = e.common();
-            // 3D meshes keep real geometric depth — exclude them from
-            // draw-order biasing so 3D occlusion is never flattened.
-            if matches!(
-                e,
-                EntityType::Solid3D(_)
-                    | EntityType::Region(_)
-                    | EntityType::Body(_)
-                    | EntityType::Surface(_)
-                    | EntityType::Mesh(_)
-                    | EntityType::PolygonMesh(_)
-                    | EntityType::PolyfaceMesh(_)
-            ) {
-                continue;
+            if keeps_true_depth(e) {
+                true_depth.insert(c.handle.value());
+            } else if matches!(e, EntityType::Insert(_)) {
+                block_references.insert(c.handle.value());
             }
             let block = if c.owner_handle.is_null() {
                 ms
@@ -8897,6 +8975,7 @@ impl Scene {
         let total_entries: usize = by_block.values().map(Vec::len).sum();
         let mut depth_map: crate::scene::slot_table::DrawDepthMap =
             slot_table::DrawDepthMap::with_capacity(total_entries);
+        let mut solids = slot_table::DrawDepthMap::new();
         let mut owners = slot_table::DrawDepthOwners::new();
         let mut keys = slot_table::DrawDepthKeys::new();
         let mut blocks: HashMap<Handle, Vec<DrawDepthEntry>> =
@@ -8909,7 +8988,14 @@ impl Scene {
             }
             let entries = seed_draw_depth_entries(order);
             for entry in &entries {
-                depth_map.insert(entry.handle, entry.depth());
+                let depth = entry.depth();
+                let solid = true_depth.contains(&entry.handle);
+                if solid || block_references.contains(&entry.handle) {
+                    solids.insert(entry.handle, depth);
+                }
+                if !solid {
+                    depth_map.insert(entry.handle, depth);
+                }
                 if block != home {
                     owners.insert(entry.handle, block);
                 }
@@ -8956,6 +9042,7 @@ impl Scene {
         *self.caches.draw_depth_cache.borrow_mut() = Some(DrawDepthCache {
             epoch: self.epochs.geometry_epoch,
             depths: Arc::clone(&arc),
+            solids: Arc::new(solids),
             blocks,
             owners,
             keys,
@@ -8969,6 +9056,14 @@ impl Scene {
             );
         }
         arc
+    }
+
+    /// Where the meshes, the solids and the block references lie in the same
+    /// order as [`Self::draw_depth_map`].
+    pub(in crate::scene) fn solid_draw_order(&self) -> Arc<slot_table::DrawDepthMap> {
+        self.draw_depth_map();
+        let cache = self.caches.draw_depth_cache.borrow();
+        cache.as_ref().map(|cache| Arc::clone(&cache.solids)).unwrap_or_default()
     }
 
     #[cfg(any(test, feature = "test-hooks"))]
@@ -12345,6 +12440,17 @@ impl Scene {
         // so this build always serves the walked interaction space.
         .with_layer_walk(self.interaction_layer_walk())
         .with_annotation_scale(self.display_settings.annotation_scale);
+        // As in the drawing: a layer that is off leaves the members of a
+        // reference that show on other layers.
+        let layer_hides_reference = |host: &EntityType| {
+            let common = host.common();
+            let record = self.session.document.layers.get(&common.layer);
+            !self.session.is_revealed(common.handle)
+                && (self.layer_walk_hidden(record)
+                    || record.is_some_and(|layer| {
+                        render_graph::layer_hides_entity(&self.session.document, host, layer)
+                    }))
+        };
         for entity in entities {
             let contextual = crate::scene::annotative::entity_for_annotation_context(
                 &self.session.document,
@@ -12373,7 +12479,7 @@ impl Scene {
             }
             if self.display_entity_invisible(common)
                 || self.entity_temporarily_hidden(common.handle)
-                || self.entity_layer_hidden(common.handle, &common.layer)
+                || layer_hides_reference(host)
                 || self.entity_interaction_layer_frozen(common.handle, &common.layer)
                 || crate::scene::annotative::annotative_offscale_for(
                     &self.session.document,
@@ -12397,6 +12503,10 @@ impl Scene {
                         let EntityType::Hatch(source) = entity else {
                             return;
                         };
+                        let layer = context.effective_layer(&source.common.layer);
+                        if self.entity_layer_hidden(common.handle, &layer) {
+                            return;
+                        }
                         let mut placed = EntityType::Hatch(source.clone());
                         crate::entities::transform::place_entity(&mut placed, &context.transform);
                         let EntityType::Hatch(hatch) = placed else {
@@ -12409,6 +12519,7 @@ impl Scene {
                         let Some(mut model) = Self::hatch_model_from_dxf(&hatch, color) else {
                             return;
                         };
+                        model.effective_layer = Some(Arc::from(layer));
                         for clip in &context.clips {
                             let clipped = pick::xclip::clip_hatch_boundary(
                                 &model.boundary,
@@ -14874,6 +14985,45 @@ impl Scene {
             bounds,
             iced::Point::new(bounds.width * 0.5, bounds.height * 0.5),
         )
+    }
+
+    /// The point at the view centre a turn revolves about: on the surface
+    /// there, or as deep as the middle one of the objects in view. A drawing
+    /// at a real elevation, seen from above, has its target at zero; turning
+    /// about that would swing the drawing out of the view.
+    pub fn view_center_pivot(&self, bounds: iced::Rectangle) -> Option<glam::DVec3> {
+        self.view_center_surface_pivot(bounds)
+            .or_else(|| self.view_center_at_object_depth(bounds))
+    }
+
+    fn view_center_at_object_depth(&self, bounds: iced::Rectangle) -> Option<glam::DVec3> {
+        let camera = self.view_state.camera.borrow().clone();
+        let view_proj = camera.view_proj_rte(bounds);
+        let eye = camera.eye();
+        let gaze = (camera.rotation * glam::Vec3::NEG_Z).as_dvec3();
+        let drawn = self.hit_test_wires();
+        let on_wires = drawn.wires.iter().filter_map(|wire| {
+            let index = wire.points.iter().position(|p| p[0].is_finite())?;
+            let [x, y, z] = wire.points[index].map(f64::from);
+            let [lx, ly, lz] = wire.points_low.get(index).unwrap_or([0.0; 3]).map(f64::from);
+            Some(glam::DVec3::new(x + lx, y + ly, z + lz))
+        });
+        let points = drawn.points.rows().map(|row| glam::DVec3::from_array(row.location));
+        let mut depths: Vec<f64> = on_wires
+            .chain(points)
+            .filter_map(|place| {
+                let from_eye = place - eye;
+                let clip = view_proj * from_eye.as_vec3().extend(1.0);
+                let in_view = clip.w > 0.0 && clip.x.abs() <= clip.w && clip.y.abs() <= clip.w;
+                in_view.then(|| from_eye.dot(gaze))
+            })
+            .collect();
+        if depths.is_empty() {
+            return None;
+        }
+        let middle = depths.len() / 2;
+        let (_, depth, _) = depths.select_nth_unstable_by(middle, f64::total_cmp);
+        Some(eye + gaze * *depth)
     }
 
     /// The UCS of the planar solid face under `local` (relative to `bounds`),

@@ -210,10 +210,20 @@ impl CadCommand for ImageCommand {
         }
     }
 
+    fn dynamic_input(&self) -> Option<&dyn crate::command::DynamicInput> {
+        Some(self)
+    }
+
     fn on_text_input(&mut self, text: &str) -> Option<CmdResult> {
+        // A typed size is the width itself, not a distance towards the cursor.
+        // `300,50` is the other corner, never a width with a decimal comma.
+        if let Some(origin) = self.origin {
+            let width = crate::entities::common::parse_length(text).filter(|width| *width > 0.0)?;
+            let entity = self.make_entity(origin, origin + self.plane.x * width);
+            return Some(CmdResult::Edit(DocumentEdit::CommitAndExit(entity)));
+        }
         let keyword = text.trim().to_ascii_uppercase();
-        let georeferenced = !keyword.is_empty() && "GEOREFERENCED".starts_with(&keyword);
-        if self.origin.is_some() || !georeferenced {
+        if keyword.is_empty() || !"GEOREFERENCED".starts_with(&keyword) {
             return None;
         }
         self.georeferenced_entity().map(|v0| CmdResult::Edit(DocumentEdit::CommitAndExit(v0)))
@@ -297,6 +307,20 @@ impl CadCommand for ImageCommand {
     }
 }
 
+impl crate::command::DynamicInput for ImageCommand {
+    /// The size step asks for the width, so its box shows and takes the width,
+    /// not the distance towards the cursor. A paste is sized by that distance.
+    fn dyn_spec(&self) -> Option<crate::command::DynSpec> {
+        use crate::command::{DynAnchor, DynFieldSpec, DynGuide, DynRole, DynSpec};
+        self.origin.filter(|_| self.paste_width.is_none()).map(|origin| DynSpec {
+            anchor: DynAnchor::Point(origin),
+            fields: vec![DynFieldSpec::new(DynRole::Width)],
+            guide: DynGuide::None,
+            ref_point: None,
+        })
+    }
+}
+
 fn short_name(path: &str) -> &str {
     std::path::Path::new(path)
         .file_name()
@@ -329,6 +353,19 @@ mod paste_tests {
         assert_eq!((img.insertion_point.x, img.insertion_point.y), (10.0, 20.0));
         assert!((img.width() - 10.0).abs() < 1e-9, "width {}", img.width());
         assert!((img.height() - 5.0).abs() < 1e-9, "height {}", img.height());
+    }
+
+    /// A typed width is the image's width, wherever the cursor stands.
+    #[test]
+    fn a_typed_width_is_the_width_of_the_image() {
+        let mut cmd = ImageCommand::new("scan.png".into(), 400, 200);
+        let _ = cmd.on_point(DVec3::new(10.0, 20.0, 0.0));
+        let _ = cmd.on_mouse_move(DVec3::new(16.0, 28.0, 0.0));
+        assert!(cmd.on_text_input("300,50").is_none(), "a corner");
+        let img = placed(cmd.on_text_input("100").expect("a width"));
+        assert_eq!((img.insertion_point.x, img.insertion_point.y), (10.0, 20.0));
+        assert!((img.width() - 100.0).abs() < 1e-9, "width {}", img.width());
+        assert!((img.height() - 50.0).abs() < 1e-9, "height {}", img.height());
     }
 
     /// Enter at the size prompt keeps the default size, one unit per 100 px.

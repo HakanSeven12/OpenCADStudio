@@ -2,15 +2,17 @@
 //!
 //! Some drawing decorations are derived from document objects/tables rather
 //! than from an entity in model space, so they never ride the per-entity
-//! resident tessellation. Today that is the geographic-location "daisy" marker
-//! (from the `GEODATA` object). These are appended to the Model-space resident
-//! wire set by [`Scene::append_scene_markers`].
+//! resident tessellation: the geographic-location "daisy" marker (from the
+//! `GEODATA` object) and the camera glyphs of perspective views. The model
+//! view draws them over the drawing. They stay out of the resident wire set,
+//! which the viewports of the layouts and the plots draw too.
 //!
 //! Coordinates are absolute f64 (drawings can sit at UTM-scale origins), so the
 //! wires are built with [`WireModel::solid_f64`], which fills the double-single
 //! residual buffer and keeps the glyph precise and jitter-free.
 
 use std::f64::consts::TAU;
+use std::sync::Arc;
 
 use document::objects::ObjectType;
 
@@ -170,12 +172,34 @@ fn geo_daisy(center: [f64; 3], north: [f64; 2], r: f64) -> Vec<[f64; 3]> {
     out
 }
 
+/// GEOMARKERVISIBILITY, kept with the drawing: 0 hides the marker of the
+/// geographic location. A drawing without it shows the marker.
+pub fn shows_geographic_marker(document: &document::Document) -> bool {
+    document
+        .drawing_variable("GEOMARKERVISIBILITY")
+        .is_none_or(|value| value.trim() != "0")
+}
+
 impl Scene {
-    /// Append synthesized nonprint markers to a freshly built Model-space
-    /// resident wire set. No-op for any block other than model space.
-    pub(super) fn append_scene_markers(&self, wires: &mut Vec<WireModel>, _bg: [f32; 4]) {
+    /// The nonprint markers the model view draws, by geometry epoch. None on
+    /// a layout or in the block editor.
+    pub fn scene_markers(&self) -> Arc<Vec<WireModel>> {
+        if self.session.current_layout != "Model" || self.block_edit.block_edit_block.is_some() {
+            return Arc::default();
+        }
+        let epoch = self.epochs.geometry_epoch;
+        let mut known = self.memos.scene_markers.borrow_mut();
+        match known.as_ref() {
+            Some((at, markers)) if *at == epoch => Arc::clone(markers),
+            _ => Arc::clone(&known.insert((epoch, Arc::new(self.build_scene_markers()))).1),
+        }
+    }
+
+    fn build_scene_markers(&self) -> Vec<WireModel> {
+        let mut wires = Vec::new();
         // Geographic-location daisy (one per GEODATA object; normally one).
-        for obj in self.session.document.objects.values() {
+        let shows_marker = shows_geographic_marker(&self.session.document);
+        for obj in self.session.document.objects.values().filter(|_| shows_marker) {
             if let ObjectType::GeoData(g) = obj {
                 let c = [g.design_point.x, g.design_point.y, g.design_point.z];
                 let north = [g.north_direction.x, g.north_direction.y];
@@ -197,8 +221,11 @@ impl Scene {
         // bit), shown only while CAMERADISPLAY is 1. A view that already has
         // a CAMERA entity is drawn by that entity. The camera sits at target
         // + direction and looks back toward the target.
-        if !self.session.document.header.camera_display {
-            return;
+        // This runs again after every edit, so the entities are only looked
+        // through when there is such a view.
+        let document = &self.session.document;
+        if !document.header.camera_display || !document.views.iter().any(|view| view.perspective) {
+            return wires;
         }
         let entity_views: std::collections::HashSet<_> = self
             .session.document
@@ -237,16 +264,18 @@ impl Scene {
             w.plot_visible = false;
             wires.push(w);
         }
+        wires
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use document::entities::Line;
+    use document::entities::{Line, Viewport, ViewportRenderMode};
     use document::objects::{GeoData, ObjectType};
     use document::types::Vector3;
     use document::EntityType;
 
+    use crate::scene::model::wire_model::WireModel;
     use crate::scene::Scene;
 
     /// A drawing at map coordinates whose geographic location puts its
@@ -267,16 +296,50 @@ mod tests {
         scene
     }
 
+    fn holds_marker(wires: &[WireModel]) -> bool {
+        wires.iter().any(|wire| wire.name.as_str().starts_with("geomarker-"))
+    }
+
+    fn model_view_shows_marker(scene: &Scene, show_interaction: bool) -> bool {
+        let bounds = iced::Rectangle { x: 0.0, y: 0.0, width: 800.0, height: 600.0 };
+        let mode = ViewportRenderMode::Wireframe2D;
+        let view = scene.build_viewport_for_pane(bounds, 0, mode, false, show_interaction, [0.0; 4]);
+        view.viewports.iter().any(|viewport| holds_marker(&viewport.preview_wires))
+    }
+
     #[test]
     fn the_geographic_marker_is_drawn_at_the_design_point() {
         let scene = located_far_from_its_design_point();
-        assert!(
-            scene
-                .entity_wires()
-                .iter()
-                .any(|wire| wire.name.as_str().starts_with("geomarker-")),
-            "the marker shows"
-        );
+        let markers = scene.scene_markers();
+        assert!(holds_marker(&markers));
+        let near = |at: f64, design: f64| (at - design).abs() < 10.0;
+        let at = markers[0].point_world(0, 0.0);
+        assert!(near(at.x, 500_000.0) && near(at.y, 5_572_242.0), "drawn at {at}");
+        assert!(model_view_shows_marker(&scene, true));
+    }
+
+    #[test]
+    fn the_geographic_marker_stays_off_the_sheet_and_out_of_every_plot() {
+        let mut scene = located_far_from_its_design_point();
+        assert!(!model_view_shows_marker(&scene, false), "a view without interaction");
+        assert!(!holds_marker(&scene.plot_wire_groups_skipping(None, &[]).0), "plot of the model");
+
+        scene.session.document.add_layout("Sheet").expect("unique layout");
+        scene.set_current_layout("Sheet".to_string());
+        let mut viewport = Viewport::new();
+        viewport.width = 40.0;
+        viewport.height = 40.0;
+        viewport.view_target = Vector3::new(500_000.0, 5_572_242.0, 0.0);
+        viewport.view_height = 50.0;
+        let viewport = scene.add_entity(EntityType::Viewport(Box::new(viewport)));
+        assert!(!holds_marker(&scene.model_wires_for_viewport_arc(viewport, 200.0).wires), "viewport");
+        assert!(!holds_marker(&scene.entity_wires()), "sheet");
+        let (paper, model) = scene.plot_wire_groups_skipping(None, &[]);
+        assert!(!holds_marker(&paper) && !holds_marker(&model), "plot of the sheet");
+        assert!(scene.scene_markers().is_empty());
+
+        scene.set_current_layout("Model".to_string());
+        assert!(model_view_shows_marker(&scene, true), "back in the model");
     }
 
     /// ZOOM Extents frames the drawing; the marker is a nonprint helper.

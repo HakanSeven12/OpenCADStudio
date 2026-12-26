@@ -10,10 +10,62 @@ use crate::ui::style::text_metrics;
 const TAB_H: f32 = 26.0;
 
 impl PluginPanelState {
-    /// The tab strip `id`: one button per label over the full width, equally
-    /// wide while every label fits, the selected one bold on an accent line,
-    /// and the selected tab's page under them. Picking a tab sends a choice
-    /// selection, so the plugin hears it like a radio group.
+    /// The body of a palette that ends in a tab strip: the page scrolls, and
+    /// the strip stays in sight above it, with what stands over the strip and
+    /// a search field at the top of the page. These take half the height at
+    /// most, and scroll by themselves when that is too little.
+    pub(super) fn page_under_its_tabs<'a>(&'a self) -> Option<Element<'a, Message>> {
+        let (strip, above) = self.def.body().split_last()?;
+        let DialogControl::Tabs { id, labels, pages, default_index } = strip else {
+            return None;
+        };
+        if self.def.style != PanelStyle::Palette || self.hidden_controls.contains(id) {
+            return None;
+        }
+        let selected = self.choice_values.get(id).copied().unwrap_or(*default_index);
+        let page = pages.get(selected)?;
+        let is_disabled = self.disabled_controls.contains(id);
+        let part = move |all: &'a [DialogControl], shown: &'a [DialogControl], is_disabled: bool| {
+            let view = move |c| self.in_stack(all, c, self.view_control_inner(c, is_disabled));
+            stacked(shown, &self.hidden_controls, km::TOOL_GAP, view).width(Fill)
+        };
+        let (search, page): (_, Box<dyn Fn() -> Element<'a, Message> + 'a>) = match page {
+            DialogControl::Column { controls, align_h: None, align_v: None }
+                if matches!(controls.first(), Some(DialogControl::Text { label, .. }) if label.is_empty()) =>
+            {
+                let (search, rest) = controls.split_at(1);
+                (search, Box::new(move || part(controls, rest, is_disabled).into()))
+            }
+            page => (&[][..], Box::new(move || self.view_field_item(page, is_disabled))),
+        };
+        let fields = !self.cell_errors.is_empty() || !self.kpis.is_empty();
+        let area = responsive(move |size| {
+            let inset = |part: iced::widget::Column<'a, Message>| container(part).padding(Padding::ZERO.top(km::TOOL_GAP));
+            // One element for each part: a message that comes or goes above
+            // the strip leaves the focus in the search field.
+            let kept = column![
+                part(above, above, false),
+                self.tab_strip(id, labels, selected, is_disabled),
+                part(search, search, is_disabled),
+            ];
+            let page = column![page()]
+                .push(fields.then(|| host_edit_fields_view(&self.cell_errors, &self.kpis)))
+                .spacing(km::TOOL_GAP);
+            // A place of its own for each page: a tab starts at its top, not
+            // where the tab before it was scrolled to.
+            let mut page = Some(kit::scroll_area(inset(page)));
+            let places = (0..pages.len()).map(|at| {
+                page.take_if(|_| at == selected).unwrap_or_else(|| iced::widget::Space::new().into())
+            });
+            column![
+                kit::scroll_area_up_to(inset(kept.spacing(km::TOOL_GAP)), size.height / 2.0),
+                iced::widget::Column::with_children(places).width(Fill).height(Fill),
+            ]
+        });
+        Some(area.into())
+    }
+
+    /// The tab strip `id`, and the selected tab's page under it.
     pub(super) fn palette_tabs<'a>(
         &'a self,
         id: &'a str,
@@ -23,6 +75,27 @@ impl PluginPanelState {
         is_disabled: bool,
     ) -> Element<'a, Message> {
         let selected = self.choice_values.get(id).copied().unwrap_or(default_index);
+        column![self.tab_strip(id, labels, selected, is_disabled)]
+            .extend(
+                pages
+                    .get(selected)
+                    .map(|page| self.view_field_item(page, is_disabled)),
+            )
+            .spacing(km::TOOL_GAP)
+            .width(Fill)
+            .into()
+    }
+
+    /// One button per label over the full width, equally wide while every
+    /// label fits, the selected one bold on an accent line. Picking a tab
+    /// sends a choice selection, so the plugin hears it like a radio group.
+    fn tab_strip<'a>(
+        &'a self,
+        id: &'a str,
+        labels: &'a [String],
+        selected: usize,
+        is_disabled: bool,
+    ) -> Element<'a, Message> {
         let needs: Vec<f32> = labels
             .iter()
             .map(|label| text_metrics::width(label, ui_text::UI, true) + 2.0 * km::CELL_PAD_X)
@@ -62,20 +135,12 @@ impl PluginPanelState {
             });
             column![pick, line].width(Length::FillPortion(portion)).into()
         };
-        let strip = responsive(move |size| -> Element<'a, Message> {
+        responsive(move |size| -> Element<'a, Message> {
             let shares = portions(&needs, size.width).into_iter().enumerate();
             row(shares.map(|(index, portion)| tab(index, portion))).into()
         })
-        .height(TAB_H + km::TAB_LINE);
-        column![strip]
-            .extend(
-                pages
-                    .get(selected)
-                    .map(|page| self.view_field_item(page, is_disabled)),
-            )
-            .spacing(km::TOOL_GAP)
-            .width(Fill)
-            .into()
+        .height(TAB_H + km::TAB_LINE)
+        .into()
     }
 }
 

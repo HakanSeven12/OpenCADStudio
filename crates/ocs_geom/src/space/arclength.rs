@@ -47,7 +47,6 @@ impl ArcLengthCurve3 {
         if !span.is_finite() || span <= 0.0 { return None; }
         let scale = super::polygon::chain_length(curve.control_points());
         if !scale.is_finite() { return None; }
-        let tolerance = (scale * 1e-10).max(1e-12);
         let mut parameters = vec![0.0];
         for knot in curve.knots() {
             if *knot > start && *knot < end {
@@ -56,9 +55,12 @@ impl ArcLengthCurve3 {
             }
         }
         parameters.push(1.0);
+        // The same for every knot span: a share by width would ask a narrow
+        // span of a joined spline for more digits than the numbers have.
+        let tolerance = (scale * 1e-10).max(1e-12) / (parameters.len() - 1) as f64;
         let mut stations = vec![(0.0, 0.0)];
         for pair in parameters.windows(2) {
-            append_stations(&curve, pair[0], pair[1], tolerance * (pair[1] - pair[0]), 0, &mut stations)?;
+            append_stations(&curve, pair[0], pair[1], tolerance, 0, &mut stations)?;
         }
         if stations.last()?.1 <= 0.0 { return None; }
         let closed = curve.is_closed();
@@ -142,8 +144,8 @@ fn append_stations(curve: &NurbsCurve3, from: f64, to: f64, tolerance: f64,
         stations.push((to, before + left + right));
     } else {
         if depth >= 20 { return None; }
-        append_stations(curve, from, middle, tolerance * 0.5, depth + 1, stations)?;
-        append_stations(curve, middle, to, tolerance * 0.5, depth + 1, stations)?;
+        append_stations(curve, from, middle, tolerance, depth + 1, stations)?;
+        append_stations(curve, middle, to, tolerance, depth + 1, stations)?;
     }
     Some(())
 }

@@ -4,6 +4,7 @@
 //! in `app::commands::geometry_cleanup`.
 
 use crate::ui::message::Message;
+use crate::modules::manage::geometry_cleanup::SharedObjects;
 use crate::modules::manage::geometry_cleanup_settings::CleanupSettings;
 use crate::ui::dock::PanelId;
 use crate::ui::kit;
@@ -286,11 +287,11 @@ impl Scan {
     }
 }
 
-/// What a scan reads: copies of the objects' curves, so that a scan of
-/// many objects can run off the UI thread while the drawing stays free.
+/// What a scan reads: the objects, shared with the drawing, so that a scan
+/// of many objects can run off the UI thread while the drawing stays free.
 #[derive(Debug)]
 pub struct ScanInput {
-    pub curves: Vec<(Handle, ocs_geom::geom2d::Curve)>,
+    pub objects: SharedObjects,
     pub tolerances: ScanTolerances,
     /// The UCS X axis, in radians from the WCS X axis.
     pub x_axis: f64,
@@ -301,9 +302,9 @@ pub struct ScanInput {
 pub enum ScanTolerances {
     /// The saved settings, or the tolerances of the scan made again.
     Given(Tolerances, AngleTolerances),
-    /// No settings are saved: the scan proposes them from the curves of
+    /// No settings are saved: the scan proposes them from the objects of
     /// the whole drawing.
-    Proposed(Vec<ocs_geom::geom2d::Curve>),
+    Proposed(SharedObjects),
 }
 
 /// What a scan found, and the tolerances that it used.
@@ -320,7 +321,7 @@ pub struct ScanOutput {
 #[derive(Debug)]
 pub struct ScanJob {
     pub id: u64,
-    /// The drawing tab, and its geometry epoch when the curves were read.
+    /// The drawing tab, and its geometry epoch when the objects were taken.
     pub tab: u64,
     pub epoch: u64,
     pub objects: Vec<Handle>,
@@ -377,7 +378,11 @@ pub struct GeometryCleanupPalette {
     pub job: Option<ScanJob>,
     /// The number of scan jobs made, for their ids.
     pub jobs: u64,
-    /// Every scan runs off the UI thread, however few its objects.
+    /// The number of tolerances proposed for the Settings dialog: a result
+    /// with an older number is of a dialog that was closed.
+    pub proposals: u64,
+    /// Every scan and proposal runs off the UI thread, however few its
+    /// objects.
     #[cfg(any(test, feature = "test-hooks"))]
     pub background_always: bool,
     /// The list's scroll offset and the height of its viewport, as it last
@@ -413,6 +418,8 @@ pub enum GeometryCleanupMsg {
     ToggleAutoZoom,
     /// The Settings dialog.
     OpenSettings,
+    /// The tolerance proposed for the open dialog, with its number.
+    SettingsProposed(u64, f64),
     SettingsTolerance(EndErrorKind, String),
     /// Put the proposed tolerance in the type's box.
     SettingsUseProposed(EndErrorKind),

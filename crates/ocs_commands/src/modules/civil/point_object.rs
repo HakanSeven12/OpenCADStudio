@@ -225,7 +225,7 @@ impl ObjectPointCommand {
 
     /// The prompt defaults with the drawing's precisions.
     pub fn with_precisions(mut self, document: &document::Document) -> Self {
-        let p = document::classes::civil::ambient_precision(document);
+        let p = document::classes::aec::civil::ambient_precision(document);
         self.unitless = p.unitless.map_or(3, |p| p as usize);
         self.angle = p.angle.map_or(4, |p| p as usize);
         self

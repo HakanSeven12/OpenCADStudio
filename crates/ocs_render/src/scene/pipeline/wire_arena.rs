@@ -445,8 +445,8 @@ pub fn patch_handle_index(
 /// entity handle (`is_fixed_run_key`).
 const FIXED_RUN_KEYS: u64 = 1 << 32;
 
-/// Whether `key` stands for a run of wires with no entity handle: the scene's
-/// nonprint markers (`geomarker-…`, `camera-…`). No change list names such a
+/// Whether `key` stands for a run of wires with no entity handle, such as
+/// the printable-area guide of a sheet. No change list names such a
 /// key, so a patch never touches its slab; a full build makes it again.
 fn is_fixed_run_key(key: Handle) -> bool {
     key.value() > u64::MAX - FIXED_RUN_KEYS

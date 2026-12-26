@@ -29,7 +29,7 @@ without it keeps working, and the default `HostApi` methods refuse.
 | Objects | `create_xrecord`, `read_xrecord`, `update_xrecord`, `delete_xrecord`, `list_xrecords` | Name-addressed XRecords under the drawing's named-object dictionary (API v8, see below): a non-graphical record carrier with strict create-vs-update semantics and one undo step per change. |
 | Geographic location | `set_geo_location`, `remove_geo_location` | Write or remove the drawing's model-space GEODATA object (API v22): CRS (`EPSG:<code>`, WKT or MapGuide XML), design point, reference point and north, with its `ACAD_GEOGRAPHICDATA` entry, as one undo step; GEOGRAPHICLOCATION's storage, so other CAD programs open the drawing georeferenced. |
 | Commands | `run_command` | Drives the real OCS command one step at a time (see below). |
-| Settings | `system_variable`, `set_system_variable` | `CLAYER`, `SNAPANG`, `HPNAME`, `HPSCALE`, `HPANG` (what the next `HATCH` starts with), and a read-only `CTAB` (the current layout). |
+| Settings | `system_variable`, `set_system_variable` | `CLAYER`, `SNAPANG`, `OSMODE` (the running object snaps), `OSNAPZ`, `HPNAME`, `HPSCALE`, `HPANG` (what the next `HATCH` starts with), `GEOMARKERVISIBILITY` (the marker of the geographic location, one undo step), and a read-only `CTAB` (the current layout). |
 
 Entity kinds outside a generated schema still read (handle, kind, layer) and take
 `layer` changes; nothing is writable that the host has not validated.

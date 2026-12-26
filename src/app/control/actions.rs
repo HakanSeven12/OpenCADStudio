@@ -3992,7 +3992,9 @@ impl OpenCADStudio {
                 // "base=<surface>"), Select Grading Group ("site=",
                 // "group=", "create_group"), Select Surface ("surface="),
                 // Grading layer ("layer=", "layer_open"), Select a Criteria
-                // Set ("set="), Grading Criteria ("name=", "description="),
+                // Set ("set="), the infills' Grading Style ("style=",
+                // "style_menu=on|off", "style_new|copy|edit|pick"),
+                // Grading Criteria ("name=", "description="),
                 // Auto-Balance Volumes ("required="); "ok", "cancel".
                 // The creation pallet's style lists (0: style, 1: cut, 2:
                 // fill): "tool_style_menu=<k>" (empty closes), "tool_style=<k>=<name>",

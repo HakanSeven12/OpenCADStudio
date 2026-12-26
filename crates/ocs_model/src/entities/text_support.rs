@@ -555,7 +555,8 @@ pub struct TabStop {
 pub struct RunState {
     /// Multiplier on entity text height (`\H<v>x;` → ×v; `\H<v>;` → v / entity_h)
     pub height_mul: f32,
-    /// Multiplier on the (signed) style width-factor (`\W<v>;` → set, `\Wx;` → ×)
+    /// Multiplier on the (signed) style width factor. [`mtext_paragraphs_in_style`]
+    /// divides the style's own out of a `\W<v>;`, which replaces it.
     pub width_mul: f32,
     /// Absolute oblique angle override in radians (`\Q<deg>;`)
     pub oblique_rad: f32,
@@ -737,6 +738,27 @@ pub fn mtext_visible_count(s: &str) -> usize {
                     .sum::<usize>()
         })
         .sum()
+}
+
+/// [`adapt_mtext_paragraphs`] for a text in a style of width factor `style_width`:
+/// `\W<v>;` replaces the style's width factor, and only `\W<v>x;` multiplies the
+/// one in force (#5846). The text is read with the style's width set at its
+/// start, so each run knows its own; the runs keep it relative to the style's.
+fn mtext_paragraphs_in_style(
+    s: &str,
+    entity_height: f32,
+    drop_empty_end: bool,
+    style_width: f32,
+) -> Vec<MTextLine> {
+    if style_width == 1.0 || !(s.contains("\\W") || s.contains("\\w")) {
+        return adapt_mtext_paragraphs(s, entity_height, drop_empty_end);
+    }
+    let in_style = format!("\\W{style_width};{s}");
+    let mut lines = adapt_mtext_paragraphs(&in_style, entity_height, drop_empty_end);
+    for run in lines.iter_mut().flat_map(|line| &mut line.runs) {
+        run.state.width_mul /= style_width;
+    }
+    lines
 }
 
 /// Parse an MTEXT string into the layout's `Vec<MTextLine>`, using document's
@@ -1206,7 +1228,12 @@ pub fn reorder_rtl_runs(atoms: Vec<LayoutAtom>, base_font: &str) -> Vec<LayoutAt
                 RtlRunClass::Other => break,
             }
         }
-        while end < atoms.len() && space(&atoms[end]) {
+        // The spaces after it turn round with it, up to a change of format:
+        // from there they belong to what follows.
+        while end < atoms.len()
+            && space(&atoms[end])
+            && atoms[end].state == atoms[end - 1].state
+        {
             end += 1;
         }
         atoms[i..end].reverse();
@@ -2191,7 +2218,8 @@ fn layout_mtext_breaking(opts: &MTextRenderOpts, break_scale: f32) -> MTextLayou
     // ── 1. Parse ─────────────────────────────────────────────────────────
     // The editor (want_glyph_boxes) keeps an empty end so a freshly typed
     // trailing newline yields an empty paragraph the caret can sit on.
-    let paragraphs = adapt_mtext_paragraphs(opts.value, entity_h, !opts.want_glyph_boxes);
+    let paragraphs =
+        mtext_paragraphs_in_style(opts.value, entity_h, !opts.want_glyph_boxes, base_wf_abs);
 
     // ── 2. Atomise + wrap each paragraph into sub-lines ──────────────────
     struct SubLine {
@@ -4085,6 +4113,35 @@ mod adapter_tests {
         assert!((st.height_mul - 2.0).abs() < 1e-4, "got {}", st.height_mul);
     }
 
+    /// `\W0.7;` replaces the width factor of the style; `\W0.7x;` multiplies
+    /// the one in force (#5846). A run keeps it relative to the style's.
+    #[test]
+    fn an_absolute_width_code_replaces_the_width_of_the_style() {
+        let drawn = |value: &str, style: f32| {
+            let (_, state) = first_run(&mtext_paragraphs_in_style(value, 2.5, true, style));
+            state.width_mul * style
+        };
+        for (value, style, width) in [
+            ("x", 0.7, 0.7),
+            ("\\W0.7;x", 1.0, 0.7),
+            ("\\W0.7;x", 0.7, 0.7),
+            ("{\\W1;x}", 0.75, 1.0),
+            ("\\W0.5x;x", 0.8, 0.4),
+            ("\\W2;\\W0.5x;x", 0.8, 1.0),
+        ] {
+            assert!((drawn(value, style) - width).abs() < 1e-5, "{value} in {style}");
+        }
+        // Outside the braces the text is in the style's width again.
+        let lines = mtext_paragraphs_in_style("{\\W1;a}b\\Pc", 2.5, true, 0.75);
+        let widths: Vec<f32> = lines
+            .iter()
+            .flat_map(|line| &line.runs)
+            .map(|run| run.state.width_mul * 0.75)
+            .collect();
+        assert_eq!(widths.len(), 3);
+        assert!((widths[0] - 1.0).abs() < 1e-5 && widths[1] == 0.75 && widths[2] == 0.75);
+    }
+
     #[test]
     fn color_font_oblique_valign_decoration() {
         let (_, c) = first_run(&adapt_mtext_paragraphs("\\C1;red", 2.5, true));
@@ -4375,6 +4432,45 @@ mod v_anchor_tests {
         );
         // A word starting with multi-byte punctuation ends the run whole.
         assert_eq!(reorder(&["שלום", " ", "«x"]), vec![" ", "שלום", "«x"]);
+    }
+
+    /// A space formatted apart from the right-to-left words before it is not
+    /// theirs: `{\\fArial|b0|i0|c178|p34;رقم اللوحة } AR-3007`, as another
+    /// program writes it, keeps the gap before `AR-3007`.
+    #[test]
+    fn a_space_of_another_format_does_not_turn_round_with_the_run() {
+        let arabic = super::RunState {
+            font: Some("Arial".to_string()),
+            ..Default::default()
+        };
+        let line = |spaces: &[&super::RunState]| -> String {
+            let word = |w: &str, state: &super::RunState| super::LayoutAtom {
+                kind: super::AtomKind::Word(w.to_string()),
+                state: state.clone(),
+                char_offset: 0,
+            };
+            let space = |state: &super::RunState| super::LayoutAtom {
+                kind: super::AtomKind::Space,
+                state: state.clone(),
+                char_offset: 0,
+            };
+            let mut atoms = vec![word("رقم", &arabic), space(&arabic), word("اللوحة", &arabic)];
+            atoms.extend(spaces.iter().map(|state| space(state)));
+            atoms.push(word("AR-3007", &Default::default()));
+            super::reorder_rtl_runs(atoms, "txt")
+                .into_iter()
+                .map(|a| match a.kind {
+                    super::AtomKind::Word(w) => w,
+                    _ => " ".to_string(),
+                })
+                .collect()
+        };
+        let plain = super::RunState::default();
+        assert_eq!(line(&[&arabic, &plain]), " اللوحة رقم AR-3007");
+        assert_eq!(line(&[&plain]), "اللوحة رقم AR-3007");
+        // Its own spaces still turn round with it.
+        assert_eq!(line(&[&arabic]), " اللوحة رقمAR-3007");
+        assert_eq!(line(&[&arabic, &arabic]), "  اللوحة رقمAR-3007");
     }
 
     /// #4975: a number inside an Arabic sentence split it into runs that

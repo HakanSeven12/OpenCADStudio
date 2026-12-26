@@ -107,7 +107,7 @@ pub struct SlopePointCommand {
 
 impl SlopePointCommand {
     pub fn new(kind: Kind, document: &document::Document) -> Self {
-        let precision = document::classes::civil::ambient_precision(document);
+        let precision = document::classes::aec::civil::ambient_precision(document);
         SlopePointCommand {
             kind,
             step: Step::Start,

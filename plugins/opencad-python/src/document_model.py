@@ -951,7 +951,9 @@ class _Document:
     def create_entity(self, kind, block=None, **properties):
         """Create one mapped entity and return its live document descriptor.
         With `block="Name"` the entity is added to that block definition
-        instead of the drawing (its owner is set by the host)."""
+        instead of the drawing (its owner is set by the host).
+        `block="*Model_Space"` is model space, also while a layout is
+        current."""
         if "kind" in properties or "handle" in properties:
             raise ValueError("kind and handle are managed by create_entity")
         entity = dict(kind=kind, **_coerce_points(kind, properties))

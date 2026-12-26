@@ -14,7 +14,7 @@
 //! Bare, the command opens its dialog; with options
 //! (`crate::modules::civil::mc_export`) it runs as typed, for scripts.
 
-use document::classes::civil as c3d;
+use document::classes::aec::civil as c3d;
 use document::{EntityType, Handle};
 use iced::Task;
 use ocs_survey::mc_export::{self as mc, dxf, landxml};

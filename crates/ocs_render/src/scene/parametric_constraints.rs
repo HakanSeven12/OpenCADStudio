@@ -748,6 +748,11 @@ impl super::Scene {
             }
         }
         stages.mark("dims");
+        crate::scene::block_actions::instance::remove_erased_dictionaries(
+            &mut document,
+            &self.session.erased_dictionaries,
+        );
+        stages.mark("erased");
         strip_xrefs(&mut document);
         stages.mark("xrefs");
         // Centre marks and centre lines go out in their stored form.

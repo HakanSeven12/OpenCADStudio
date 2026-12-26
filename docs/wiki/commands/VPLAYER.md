@@ -21,4 +21,5 @@ related: LAYER, VPCLIP, SYNCPVIEWPORTS, MSPACE
 - The command stays active after each change, so you can freeze and thaw several layers in a row.
 - The command line reports how many layers were frozen or thawed, and the Layer panel's viewport columns update at once.
 - In model space, or when no viewport is active, the command only prints a message.
+- Changes to the layers of an external reference (`reference|layer`) stay when the reference reloads, when you open the drawing again, and when you bind the reference.
 - Each change can be undone.

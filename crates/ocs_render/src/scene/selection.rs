@@ -1434,6 +1434,9 @@ impl Scene {
                 if matches!(entity, EntityType::Block(_) | EntityType::BlockEnd(_)) {
                     sentinel_handles.push((h, ChangeKind::Removed));
                 }
+                self.session
+                    .erased_dictionaries
+                    .extend(crate::scene::block_actions::instance::extension_dictionaries(entity));
             }
             let section_managers: Vec<Handle> =
                 managers_by_section.get(&h).cloned().unwrap_or_default();
@@ -1492,7 +1495,7 @@ impl Scene {
                         self.session.record_undo_object_before(handle, Some(before));
                     }
                 }
-                let _ = document::classes::civil::remove_cogo_point(&mut self.session.document, h);
+                let _ = document::classes::aec::civil::remove_cogo_point(&mut self.session.document, h);
             }
             self.session.document.remove_entity_arc(h);
             // The set entry dies with its entity (an absent entity is never
@@ -1700,6 +1703,50 @@ mod tests {
             *scene.entity_type_names_in_layout(),
             vec!["Line".to_string()]
         );
+    }
+
+    /// #5902: a save leaves out the extension dictionary of an erased object
+    /// with everything in it; undo, OOPS and an object that took it over keep it.
+    #[test]
+    fn a_save_leaves_out_what_an_erased_object_owned() {
+        use document::entities::Line;
+        use document::objects::{Dictionary, ObjectType, XRecord};
+        let mut scene = crate::scene::Scene::new();
+        let line = |scene: &mut crate::scene::Scene| {
+            scene.add_entity(EntityType::Line(Line::from_coords(0.0, 0.0, 0.0, 1.0, 0.0, 0.0)))
+        };
+        let (erased, kept) = (line(&mut scene), line(&mut scene));
+        let document = &mut scene.session.document;
+        let mut owned = Vec::new();
+        for owner in [erased, kept] {
+            let (root, record) = (document.allocate_handle(), document.allocate_handle());
+            let mut dictionary = Dictionary::new();
+            dictionary.handle = root;
+            dictionary.owner = owner;
+            dictionary.entries.push(("QA".into(), record));
+            let mut data = XRecord::new();
+            data.handle = record;
+            data.owner = root;
+            document.objects.insert(root, ObjectType::Dictionary(dictionary));
+            document.objects.insert(record, ObjectType::XRecord(data));
+            document.get_entity_mut(owner).unwrap().common_mut().xdictionary_handle = Some(root);
+            owned.push([root, record]);
+        }
+        let saved = |scene: &crate::scene::Scene, handles: [Handle; 2]| {
+            let document = scene.document_for_save_with(|_| ());
+            handles.map(|h| document.objects.contains_key(&h))
+        };
+        let entity = scene.session.document.get_entity_arc(erased).unwrap();
+        scene.erase_entities(&[erased]);
+        assert_eq!(saved(&scene, owned[0]), [false; 2]);
+        assert_eq!(saved(&scene, owned[1]), [true; 2]);
+        scene.restore_erased_entities(vec![entity]);
+        assert_eq!(saved(&scene, owned[0]), [true; 2], "brought back");
+        scene.erase_entities(&[erased]);
+        assert_eq!(saved(&scene, owned[0]), [false; 2]);
+        let taker = scene.session.document.get_entity_mut(kept).unwrap();
+        taker.common_mut().xdictionary_handle = Some(owned[0][0]);
+        assert_eq!(saved(&scene, owned[0]), [true; 2], "another object has it");
     }
 
     #[test]

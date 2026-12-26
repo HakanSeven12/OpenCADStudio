@@ -74,7 +74,7 @@ def legacy(server: Path) -> None:
     variants = [resolve(variant) for variant in variants]
     op_enum = execute_request["properties"]["op"]["enum"]
     assert len(variants) == len(op_enum)
-    for shipped in ("entities_create", "entities_set", "entities_delete", "entities_transform",
+    for shipped in ("entities_create", "entities_set", "entities_delete", "clip", "entities_transform",
                     "block_define", "block_delete", "file_identity", "xdata_set",
                     "view_focus", "wblock", "plot",
                     "entities_copy_to", "group_create", "selection_set_save",

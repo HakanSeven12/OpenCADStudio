@@ -208,9 +208,17 @@ fn angular_curve(
         return Vec::new();
     };
     let mut out = vec![curve.point_at(first)];
-    let widths = || boundaries.windows(2).map(|pair| pair[1] - pair[0]);
+    let widest = crate::tessellation::widest_span(boundaries);
     for pair in boundaries.windows(2) {
-        if crate::tessellation::sliver_span(pair[1] - pair[0], widths()) {
+        if deviation.is_some_and(|limit| {
+            crate::tessellation::crossed_by_chord(
+                |at| curve.point_at(at),
+                pair[0],
+                pair[1],
+                widest,
+                limit,
+            )
+        }) {
             out.push(curve.point_at(pair[1]));
             continue;
         }
@@ -367,9 +375,15 @@ fn nurbs_within(curve: &NurbsCurve, tolerance: f64) -> Vec<[f64; 2]> {
     let tolerance = if usable(tolerance) { tolerance } else { 0.0 };
     let mut out = vec![curve.point_at(0.0)];
     let spans = span_boundaries(curve);
-    let widths = || spans.windows(2).map(|pair| pair[1] - pair[0]);
+    let widest = crate::tessellation::widest_span(&spans);
     for pair in spans.windows(2) {
-        if crate::tessellation::sliver_span(pair[1] - pair[0], widths()) {
+        if crate::tessellation::crossed_by_chord(
+            |at| curve.point_at(at),
+            pair[0],
+            pair[1],
+            widest,
+            tolerance,
+        ) {
             out.push(curve.point_at(pair[1]));
             continue;
         }
@@ -379,7 +393,7 @@ fn nurbs_within(curve: &NurbsCurve, tolerance: f64) -> Vec<[f64; 2]> {
 }
 
 /// The curve's own parameter breaks, in `0..=1`, ends included.
-fn span_boundaries(curve: &NurbsCurve) -> Vec<f64> {
+pub(super) fn span_boundaries(curve: &NurbsCurve) -> Vec<f64> {
     let (start, end) = curve.domain();
     let width = end - start;
     let mut values: Vec<f64> = vec![0.0];
@@ -777,5 +791,169 @@ mod tests {
             "two stationary spans manufactured {} points",
             points.len()
         );
+    }
+
+    /// How far the curve gets from the chords drawn for it, every knot span
+    /// looked at on its own whatever its width.
+    fn farthest_from_chords(curve: &NurbsCurve, points: &[[f64; 2]]) -> f64 {
+        span_boundaries(curve)
+            .windows(2)
+            .flat_map(|pair| {
+                (0..=64).map(move |i| pair[0] + (pair[1] - pair[0]) * f64::from(i) / 64.0)
+            })
+            .map(|t| {
+                let on_curve = Vec2::from(curve.point_at(t));
+                points
+                    .windows(2)
+                    .map(|chord| {
+                        on_curve.distance_to_segment(Vec2::from(chord[0]), Vec2::from(chord[1]))
+                    })
+                    .fold(f64::INFINITY, f64::min)
+            })
+            .fold(0.0, f64::max)
+    }
+
+    #[test]
+    fn a_narrow_knot_span_that_bends_is_not_cut_short() {
+        // What JOIN makes of a spline through fit points, its knots a chord
+        // length apart, and one drawn by control vertices, its knots 0 and 1.
+        let curve = NurbsCurve::new(
+            3,
+            vec![
+                [0.0, 0.0],
+                [800.0, 600.0],
+                [1_700.0, 1_350.0],
+                [3_300.0, 1_350.0],
+                [4_200.0, 600.0],
+                [5_000.0, 0.0],
+                [5_500.0, -300.0],
+                [5_600.0, -900.0],
+                [5_000.0, -1_200.0],
+            ],
+            vec![
+                0.0, 0.0, 0.0, 0.0, 1_771.0, 3_543.0, 5_314.0, 5_314.0, 5_314.0, 5_315.0, 5_315.0,
+                5_315.0, 5_315.0,
+            ],
+            None,
+        )
+        .expect("a valid joined spline");
+        let deviation = crate::tessellation::spline_deviation(curve.control_points());
+        let whole = Curve::Nurbs(curve.clone());
+
+        let drawn = whole.tessellate_angle(crate::tessellation::DEFAULT_ANGLE);
+        let away = farthest_from_chords(&curve, &drawn);
+        assert!(away < 2.0 * deviation, "{away} off the curve by angle");
+
+        let drawn = whole.tessellate_within(0.5);
+        let away = farthest_from_chords(&curve, &drawn);
+        assert!(away < 1.0, "{away} off the curve by tolerance");
+    }
+
+    #[test]
+    fn a_narrow_closing_span_that_runs_out_and_back_draws_no_spike() {
+        // The last span is a ten-thousandth of the first and ends where it
+        // starts, 45 units out along the tangent in between (#3221).
+        let curve = Curve::Nurbs(
+            NurbsCurve::new(
+                3,
+                vec![
+                    [0.0, 0.0],
+                    [0.0, 10.0],
+                    [10.0, 20.0],
+                    [20.0, 20.0],
+                    [80.0, 20.0],
+                    [80.0, 20.0],
+                    [20.0, 20.0001],
+                ],
+                vec![
+                    0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0001, 1.0001, 1.0001, 1.0001,
+                ],
+                None,
+            )
+            .expect("a valid closing span"),
+        );
+        for points in [
+            curve.tessellate_angle(crate::tessellation::DEFAULT_ANGLE),
+            curve.tessellate_within(0.01),
+        ] {
+            assert!(points.iter().all(|point| point[0] <= 20.0 + 1e-9));
+            assert_eq!(points.last(), Some(&[20.0, 20.0001]));
+        }
+    }
+
+    #[test]
+    fn the_closing_span_of_a_ring_draws_no_spike() {
+        // Half a ring out of the drawing of #3221, moved to the origin. Its
+        // closing span runs 18 one way and 61 the other, not quite along one
+        // line.
+        let curve = Curve::Nurbs(
+            NurbsCurve::new(
+                3,
+                vec![
+                    [10.5, 0.0],
+                    [10.5, -2.8995],
+                    [8.1496, -5.25],
+                    [5.2501, -5.25],
+                    [2.3506, -5.2501],
+                    [0.0001, -2.8996],
+                    [0.0, -0.0001],
+                    [-0.003, 86.9849],
+                    [0.0, -173.964],
+                    [0.0, 0.0],
+                ],
+                vec![
+                    0.0, 0.0, 0.0, 0.0, 0.2, 0.2, 0.2, 0.6, 0.6, 0.6, 0.6001, 0.6001, 0.6001,
+                    0.6001,
+                ],
+                None,
+            )
+            .expect("a valid ring"),
+        );
+        for points in [
+            curve.tessellate_angle(crate::tessellation::DEFAULT_ANGLE),
+            curve.tessellate_within(0.001),
+        ] {
+            assert!(points.iter().all(|point| point[1].abs() < 5.3));
+            assert_eq!(points.last(), Some(&[0.0, 0.0]));
+        }
+    }
+
+    #[test]
+    fn a_narrow_hairpin_is_not_taken_for_a_spike() {
+        // 300 deep and joined to a part 5000 wide in the parameter: its legs
+        // ten apart, half a unit apart, and meeting where they start.
+        for (gap, bow) in [(10.0, 0.0), (0.5, 0.0), (0.0, 40.0)] {
+            let curve = NurbsCurve::new(
+                3,
+                vec![
+                    [0.0, 0.0],
+                    [1_000.0, 800.0],
+                    [4_000.0, 800.0],
+                    [5_000.0, 0.0],
+                    [5_000.0 - bow, -400.0],
+                    [5_000.0 + gap + bow, -400.0],
+                    [5_000.0 + gap, 0.0],
+                ],
+                vec![
+                    0.0, 0.0, 0.0, 0.0, 5_000.0, 5_000.0, 5_000.0, 5_001.0, 5_001.0, 5_001.0,
+                    5_001.0,
+                ],
+                None,
+            )
+            .expect("a valid joined spline");
+            let deviation = crate::tessellation::spline_deviation(curve.control_points());
+            let whole = Curve::Nurbs(curve.clone());
+
+            let drawn = whole.tessellate_angle(crate::tessellation::DEFAULT_ANGLE);
+            let away = farthest_from_chords(&curve, &drawn);
+            assert!(
+                away < 2.0 * deviation,
+                "{gap}: {away} off the curve by angle"
+            );
+
+            let drawn = whole.tessellate_within(0.5);
+            let away = farthest_from_chords(&curve, &drawn);
+            assert!(away < 1.0, "{gap}: {away} off the curve by tolerance");
+        }
     }
 }

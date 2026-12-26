@@ -133,3 +133,29 @@ fn a_refused_order_changes_nothing() {
     assert!(key(&app, valve) < key(&app, pipe));
     assert_eq!(undo_len(&app), before, "no undo step");
 }
+
+/// On paper the edges of a mesh lie where the mesh lies in the order: over a
+/// picture at the back, under a line at the front.
+#[test]
+fn a_plot_draws_the_edges_of_a_mesh_in_its_place_in_the_order() {
+    let mut app = app();
+    let mesh = app.tabs[0]
+        .scene
+        .session
+        .document
+        .add_entity(EntityType::Mesh(document::entities::Mesh::default()))
+        .unwrap();
+    let picture = line(&mut app);
+    let note = line(&mut app);
+    let mut host = HostSession::new(&mut app, 0);
+    HostApi::set_draw_order(&mut host, &[picture], DrawOrderPlacement::Back).expect("back");
+    drop(host);
+
+    let wires = [picture, mesh, note].map(|handle| {
+        let points = vec![[0.0; 3], [1.0, 0.0, 0.0]];
+        crate::scene::WireModel::solid_f64(handle.value().to_string(), points, [0.0, 0.0, 0.0, 1.0], false)
+    });
+    let depths = app.tabs[0].scene.plot_wire_depths(&wires);
+    assert!(depths[0] < depths[1], "the edges over the picture: {depths:?}");
+    assert!(depths[1] < depths[2], "the note over the edges: {depths:?}");
+}

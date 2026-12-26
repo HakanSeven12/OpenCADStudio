@@ -6,6 +6,15 @@ use ocs_plugin_api::ops::{OpApply, OpItem, OP_GRAPHICS_CLEAR, OP_GRAPHICS_SET};
 const PLUGIN: &str = "marks.test";
 
 fn invoke(app: &mut OpenCADStudio, op_id: &str, items: &[Value]) -> Vec<Result<Value, String>> {
+    invoke_as(app, PLUGIN, op_id, items)
+}
+
+fn invoke_as(
+    app: &mut OpenCADStudio,
+    plugin_id: &str,
+    op_id: &str,
+    items: &[Value],
+) -> Vec<Result<Value, String>> {
     let request = OpRequest {
         request_id: 1,
         op_id: op_id.to_owned(),
@@ -19,7 +28,7 @@ fn invoke(app: &mut OpenCADStudio, op_id: &str, items: &[Value]) -> Vec<Result<V
     };
     let tab = app.active_tab;
     let mut host = HostSession::new(app, tab);
-    let mut context = OpContext { plugin_id: PLUGIN, session: &mut host };
+    let mut context = OpContext { plugin_id, session: &mut host };
     let response = crate::plugin::ops::invoke(&mut context, &request).expect("served");
     assert_eq!(response.undo_step, None);
     response
@@ -157,7 +166,7 @@ fn what_cannot_be_shown_is_refused_with_a_reason() {
     for (args, code) in [
         (serde_json::json!({"owner": "FFFFFF", "parts": []}), "UnknownHandle"),
         (serde_json::json!({"owner": owner_text}), "InvalidRequest"),
-        (serde_json::json!({"owner": owner_text, "parts": [], "mode": "replace"}), "InvalidRequest"),
+        (serde_json::json!({"owner": owner_text, "parts": [], "mode": "hide"}), "InvalidRequest"),
         (serde_json::json!({"owner": owner_text, "parts": [], "expected_rev": 999}), "StaleRevision"),
         (part(serde_json::json!({"kind": "ring"})), "InvalidPart"),
         (part(serde_json::json!({"kind": "line", "a": [0, 0]})), "InvalidPart"),
@@ -183,4 +192,58 @@ fn an_erased_object_shows_nothing_until_undo() {
     assert!(wires(&app).is_empty());
     let _ = app.run_command_line("U");
     assert_eq!(wires(&app).len(), shown);
+}
+
+/// A replacement hides the object's own line on screen, for a pick and in the
+/// extents, until the mode goes back, the parts are cleared or the plugin ends.
+#[test]
+fn a_replacement_stands_in_for_the_objects_own_lines() {
+    let (mut app, owner) = drawing();
+    let i = app.active_tab;
+    let bare = wires(&app).len();
+    let item = |mode: &str| {
+        serde_json::json!({
+            "owner": format!("{:X}", owner.value()),
+            "mode": mode,
+            "parts": [{"kind":"line","a":[0,500,0],"b":[100,500,0]}]
+        })
+    };
+    // The own line lies at y 0, the part at y 500.
+    let own_line = |app: &OpenCADStudio| {
+        let index = app.tabs[i].scene.entity_index();
+        let found = index.tree.query_rect([400.0, -10.0, 600.0, 10.0]).contains(&owner);
+        let (min, _) = app.tabs[i].scene.model_space_extents_exact().expect("extents");
+        assert_eq!(found, min.y < 1.0, "picked and measured alike");
+        found
+    };
+    let undo = app.tabs[i].history.undo_stack.len();
+    for (mode, changed, shown) in [("append", true, true), ("replace", true, false), ("replace", false, false), ("append", true, true)] {
+        assert_eq!(invoke(&mut app, OP_GRAPHICS_SET, &[item(mode)])[0].as_ref().unwrap()["changed"], changed, "{mode}");
+        assert_eq!(wires(&app).len(), 1 + if shown { bare } else { 0 }, "{mode}");
+        assert_eq!(own_line(&app), shown, "{mode}");
+    }
+
+    // One plugin at a time replaces an object; appending stays free, and a
+    // refused request changes nothing.
+    invoke(&mut app, OP_GRAPHICS_SET, &[item("replace")]);
+    let other = "other.test";
+    assert_eq!(invoke_as(&mut app, other, OP_GRAPHICS_SET, &[item("replace")])[0], Err("OwnerReplaced".to_owned()));
+    let mut stale = item("append");
+    stale["expected_rev"] = 999.into();
+    assert_eq!(invoke(&mut app, OP_GRAPHICS_SET, &[stale])[0], Err("StaleRevision".to_owned()));
+    assert!(!own_line(&app));
+    assert!(invoke_as(&mut app, other, OP_GRAPHICS_SET, &[item("append")])[0].is_ok());
+    assert_eq!(wires(&app).len(), 2);
+    invoke_as(&mut app, other, OP_GRAPHICS_CLEAR, &[serde_json::json!({"all": true})]);
+
+    // Taken away: by a clear, by empty parts.
+    invoke(&mut app, OP_GRAPHICS_CLEAR, &[serde_json::json!({"all": true})]);
+    assert!(own_line(&app));
+    invoke(&mut app, OP_GRAPHICS_SET, &[item("replace")]);
+    let mut empty = item("replace");
+    empty["parts"] = serde_json::json!([]);
+    invoke(&mut app, OP_GRAPHICS_SET, &[empty]);
+    assert!(own_line(&app));
+    assert_eq!(wires(&app).len(), bare);
+    assert_eq!(app.tabs[i].history.undo_stack.len(), undo);
 }

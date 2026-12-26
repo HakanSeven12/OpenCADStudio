@@ -20,7 +20,7 @@
 //! One that cannot be worked out again keeps its old shape; the session
 //! remembers that ([`CompositeRebuilds`]), the drawing stores nothing of it.
 
-use document::classes::civil as c3d;
+use document::classes::aec::civil as c3d;
 use document::entities::ExtendedEntityData;
 use document::types::Color;
 use document::xdata::XDataValue;

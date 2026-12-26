@@ -154,6 +154,14 @@ popup, group or the footer keeps its `height`. Both work in both panel styles.
 Declare API v91 or later when using them; an older host shows the footer after
 the other controls, or refuses the plugin.
 
+## Tabs that stay in sight
+
+End a panel in the `PanelStyle::Palette` style with `DialogControl::Tabs` and
+only the page scrolls. The strip stays in sight, and so do the controls above it
+and a text field without a label, a search field, at the top of a page that is a
+`Column`. Keep that part low: past half the height of the panel it scrolls by
+itself. Below the page there is room for a footer (`with_footer`).
+
 ## Enter in a text field of a dialog (API v94)
 
 Enter in a text field of a dialog does nothing. `DialogDef::submits(id)` lets

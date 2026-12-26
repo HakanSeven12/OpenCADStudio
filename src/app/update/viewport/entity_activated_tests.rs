@@ -21,7 +21,7 @@ fn app_with_point() -> (OpenCADStudio, document::Handle, iced::Point) {
     let i = app.active_tab;
     let handle = {
         let doc = &mut app.tabs[i].scene.session.document;
-        document::classes::civil::add_cogo_point(
+        document::classes::aec::civil::add_cogo_point(
             doc,
             Some(1),
             document::types::Vector3::new(5.0, 5.0, 0.0),

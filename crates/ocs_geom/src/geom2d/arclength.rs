@@ -25,14 +25,16 @@
 //! Where none does, the length is `∫‖C′(t)‖ dt`, integrated by Gauss–Legendre
 //! on subintervals. The integrand is smooth away from knots, and a
 //! five-point rule is exact for polynomials up to degree nine, so a handful
-//! of subintervals resolves it to well past what a drawing can express. The
-//! inverse — the parameter at a given distance — then comes from a bisection
-//! bracketed on the same cumulative table, which cannot diverge the way a
-//! bare Newton iteration does where the curve nearly stops.
+//! of subintervals between two knots resolves it to well past what a drawing
+//! can express. The inverse — the parameter at a given distance — then comes
+//! from a bisection bracketed on the same cumulative table, which cannot
+//! diverge the way a bare Newton iteration does where the curve nearly stops.
 
 use super::curve::{Arc, Circle, Curve, EllipseArc};
+use super::deviation::span_boundaries;
 use super::polyline::Polyline;
 use super::vec::Vec2;
+use crate::tessellation::{crossed_by_chord, widest_span};
 use std::f64::consts::TAU;
 
 /// Abscissae and weights of the five-point Gauss–Legendre rule on `[-1, 1]`.
@@ -48,13 +50,16 @@ const NODES: [(f64, f64); 5] = [
     (0.906_179_845_938_664, 0.236_926_885_056_189),
 ];
 
-/// How many subintervals the numeric cases integrate over.
-///
-/// The cumulative table this produces is also what the inverse brackets on,
-/// so the figure sets both the accuracy of a length and how tightly the
-/// bisection starts. Thirty-two five-point panels is far more than a drawing
-/// can distinguish and still costs under two hundred evaluations.
+/// How many even subintervals an ellipse starts from. A spline starts from
+/// its knot spans.
 const PANELS: usize = 32;
+
+/// How closely a subinterval and its two halves have to agree, as a share of
+/// the whole length.
+const AGREEMENT: f64 = 1e-10;
+
+/// How often a subinterval is halved at most.
+const MAX_DEPTH: u32 = 16;
 
 impl Curve {
     /// The derivative with respect to the curve's own `0..=1` parameter.
@@ -160,19 +165,82 @@ impl Curve {
                 table.at(to) - table.at(from)
             }
             Self::Ellipse(_) | Self::Nurbs(_) => {
-                let span = to - from;
-                if span <= 0.0 {
-                    return 0.0;
-                }
-                let width = span / PANELS as f64;
-                (0..PANELS)
-                    .map(|panel| {
-                        let lower = from + width * panel as f64;
-                        integrate_speed(self, lower, lower + width)
-                    })
-                    .sum()
+                self.stations(from, to).last().map_or(0.0, |last| last.1)
             }
         }
+    }
+
+    /// The cumulative table of the numeric cases: parameters from `from` to
+    /// `to`, each with the length up to it.
+    ///
+    /// No subinterval reaches over a knot. The speed may jump there, and a
+    /// joined spline keeps the knots of its parts, so a part one wide can
+    /// follow one thousands wide and would fall between even subintervals. A
+    /// span that is drawn as one chord counts as that chord.
+    pub(super) fn stations(&self, from: f64, to: f64) -> Vec<(f64, f64)> {
+        let mut stations = vec![(from, 0.0)];
+        if to <= from {
+            return stations;
+        }
+        let breaks = match self {
+            Self::Nurbs(curve) => span_boundaries(curve),
+            _ => (1..PANELS)
+                .map(|panel| from + (to - from) * panel as f64 / PANELS as f64)
+                .collect(),
+        };
+        let widest = widest_span(&breaks);
+        let mut bounds = vec![from];
+        bounds.extend(breaks.into_iter().filter(|t| *t > from && *t < to));
+        bounds.push(to);
+        let pieces: Vec<_> = bounds
+            .windows(2)
+            .map(|pair| (pair[0], pair[1], integrate_speed(self, pair[0], pair[1])))
+            .collect();
+        let tolerance = AGREEMENT * pieces.iter().map(|piece| piece.2).sum::<f64>();
+        for (from, to, whole) in pieces {
+            if crossed_by_chord(|t| self.point_at(t), from, to, widest, 0.0) {
+                let chord = Vec2::from(self.point_at(from)).distance(self.point_at(to).into());
+                stations.push((to, stations[stations.len() - 1].1 + chord));
+            } else {
+                self.append_stations(from, to, whole, tolerance, 0, &mut stations);
+            }
+        }
+        stations
+    }
+
+    /// Appends the stations of `from..=to`, excluding `from`, halving until
+    /// the halves add up to `whole`, the integral over all of it.
+    fn append_stations(
+        &self,
+        from: f64,
+        to: f64,
+        whole: f64,
+        tolerance: f64,
+        depth: u32,
+        stations: &mut Vec<(f64, f64)>,
+    ) {
+        let middle = 0.5 * (from + to);
+        let halves = [
+            (from, middle, integrate_speed(self, from, middle)),
+            (middle, to, integrate_speed(self, middle, to)),
+        ];
+        let split = depth < MAX_DEPTH && (halves[0].2 + halves[1].2 - whole).abs() > tolerance;
+        for (from, to, length) in halves {
+            if split {
+                self.append_stations(from, to, length, tolerance, depth + 1, stations);
+            } else {
+                stations.push((to, stations[stations.len() - 1].1 + length));
+            }
+        }
+    }
+
+    /// Subintervals of `0..=1` on which the numeric cases are smooth and fine
+    /// enough to integrate over.
+    pub(super) fn panels(&self) -> Vec<f64> {
+        self.stations(0.0, 1.0)
+            .into_iter()
+            .map(|(t, _)| t)
+            .collect()
     }
 
     /// The parameter at arc length `distance` from the start.
@@ -210,10 +278,15 @@ impl Curve {
                 // Bisection on the cumulative length rather than Newton: the
                 // speed drops towards zero at a cusp or a repeated control
                 // point, and a Newton step divided by it walks off the curve.
-                let (mut low, mut high) = (0.0f64, 1.0f64);
+                let stations = self.stations(0.0, 1.0);
+                let after = stations
+                    .partition_point(|station| station.1 < distance)
+                    .clamp(1, stations.len() - 1);
+                let (start, before) = stations[after - 1];
+                let (mut low, mut high) = (start, stations[after].0);
                 for _ in 0..60 {
                     let middle = 0.5 * (low + high);
-                    if self.length_between(0.0, middle) < distance {
+                    if before + integrate_speed(self, start, middle) < distance {
                         low = middle;
                     } else {
                         high = middle;
@@ -553,6 +626,115 @@ mod tests {
             let expected = FRAC_PI_2 * i as f64 / 8.0;
             assert!((angle - expected).abs() < 1e-6, "{angle} vs {expected}");
         }
+    }
+
+    /// What JOIN makes of a spline through fit points, its knots a chord
+    /// length apart, and one drawn by control vertices, its knots 0 and 1.
+    /// Returned with the two parts.
+    fn joined() -> [Curve; 3] {
+        let points = vec![
+            [0.0, 0.0],
+            [800.0, 600.0],
+            [1_700.0, 1_350.0],
+            [3_300.0, 1_350.0],
+            [4_200.0, 600.0],
+            [5_000.0, 0.0],
+            [5_500.0, -300.0],
+            [5_600.0, -900.0],
+            [5_000.0, -1_200.0],
+        ];
+        let long = vec![
+            0.0, 0.0, 0.0, 0.0, 1_771.0, 3_543.0, 5_314.0, 5_314.0, 5_314.0, 5_314.0,
+        ];
+        let mut knots = long[..9].to_vec();
+        knots.extend([5_315.0; 4]);
+        let spline = |points: &[[f64; 2]], knots: Vec<f64>| {
+            Curve::Nurbs(NurbsCurve::new(3, points.to_vec(), knots, None).unwrap())
+        };
+        [
+            spline(&points, knots),
+            spline(&points[..6], long),
+            spline(&points[5..], [[0.0; 4], [1.0; 4]].concat()),
+        ]
+    }
+
+    #[test]
+    fn a_joined_spline_is_as_long_as_its_parts() {
+        let [whole, long, short] = joined();
+        let expected = walked(&long, 20_000) + walked(&short, 20_000);
+        assert!(
+            (whole.length() - expected).abs() < 1e-3,
+            "{} vs {expected}",
+            whole.length()
+        );
+    }
+
+    #[test]
+    fn a_distance_along_a_joined_spline_lands_on_the_short_part() {
+        let [whole, long, short] = joined();
+        for share in [0.1, 0.5, 0.9] {
+            let along = share * short.length();
+            let expected = Vec2::from(short.point_at_distance(along));
+            let point = Vec2::from(whole.point_at_distance(long.length() + along));
+            assert!(point.distance(expected) < 1e-6, "{point:?} vs {expected:?}");
+        }
+    }
+
+    #[test]
+    fn a_spline_with_corners_is_as_long_as_its_sides() {
+        // Seven sides of a staircase, three along and four up in turn.
+        let points: Vec<_> = (0..8)
+            .map(|i| [f64::from((i + 1) / 2) * 3.0, f64::from(i / 2) * 4.0])
+            .collect();
+        let mut knots = vec![0.0];
+        knots.extend((0..8).map(f64::from));
+        knots.push(7.0);
+        let stairs = Curve::Nurbs(NurbsCurve::new(1, points, knots, None).unwrap());
+        assert!((stairs.length() - 24.0).abs() < 1e-9, "{}", stairs.length());
+        let corner = Vec2::from(stairs.point_at_distance(14.0));
+        assert!(corner.distance(Vec2::new(6.0, 8.0)) < 1e-9, "{corner:?}");
+    }
+
+    #[test]
+    fn a_closing_span_drawn_as_one_chord_counts_as_that_chord() {
+        // A ring of radius 5 with the closing span of #3221: a chord a
+        // ten-thousandth long, about 60 out along the tangent and back.
+        let k = 5.0 * 0.552_284_75;
+        let ring = Curve::Nurbs(
+            NurbsCurve::new(
+                3,
+                vec![
+                    [-5.0, 0.0],
+                    [-5.0, k],
+                    [-k, 5.0],
+                    [0.0, 5.0],
+                    [k, 5.0],
+                    [5.0, k],
+                    [5.0, 0.0],
+                    [5.0, -k],
+                    [k, -5.0],
+                    [0.0, -5.0],
+                    [-k, -5.0],
+                    [-5.0, -k],
+                    [-5.0, -0.0001],
+                    [-5.0, 87.0],
+                    [-5.0, -174.0],
+                    [-5.0, 0.0],
+                ],
+                vec![
+                    0.0, 0.0, 0.0, 0.0, 0.2, 0.2, 0.2, 0.4, 0.4, 0.4, 0.6, 0.6, 0.6, 1.0, 1.0, 1.0,
+                    1.0001, 1.0001, 1.0001, 1.0001,
+                ],
+                None,
+            )
+            .unwrap(),
+        );
+        let expected = 5.0 * TAU;
+        assert!(
+            (ring.length() - expected).abs() < 1e-2,
+            "{} vs {expected}",
+            ring.length()
+        );
     }
 
     #[test]

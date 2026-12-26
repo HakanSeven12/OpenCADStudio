@@ -659,6 +659,204 @@ fn layoff_instant_hides_layers_with_successive_viewport_clicks() {
     assert!(app.tabs[i].scene.session.document.layers.get("DIMS").unwrap().flags.off);
 }
 
+/// A click on a part of a block reference turns off the layer that shows that
+/// part: its own, or for a part on layer 0 the layer of the nearest reference
+/// around it that is not on 0. The next click on the same reference goes on
+/// with the next part.
+#[test]
+fn layoff_instant_turns_off_the_layer_that_shows_the_clicked_block_part() {
+    use crate::command::StepInput;
+    use document::{
+        entities::{Insert, Line},
+        tables::BlockRecord,
+        types::Vector3,
+        EntityType, Handle,
+    };
+
+    let layers = ["HOLDER", "WALLS", "DIMS", "INNER"];
+    let mut app = drawing_app("LINE");
+    let _ = app.feed_command(StepInput::Escape);
+    for name in layers {
+        let _ = app.run_command_line(&format!("-LAYER NEW {name}"));
+    }
+    let i = app.active_tab;
+    let document = &mut app.tabs[i].scene.session.document;
+    let mut blocks = Vec::new();
+    for name in ["Outer", "Nested"] {
+        let mut block = BlockRecord::new(name);
+        block.handle = document.allocate_handle();
+        blocks.push(block.handle);
+        document.block_records.add(block).unwrap();
+    }
+    let mut add = |owner: Handle, layer: &str, y: f64| {
+        let mut line = Line::from_points(Vector3::new(40.0, y, 0.0), Vector3::new(80.0, y, 0.0));
+        line.common.layer = layer.to_string();
+        line.common.owner_handle = owner;
+        document.add_entity(EntityType::Line(line)).unwrap();
+    };
+    add(blocks[0], "0", 30.0);
+    add(blocks[0], "WALLS", 40.0);
+    add(blocks[0], "DIMS", 50.0);
+    add(blocks[1], "0", 60.0);
+    let mut nested = Insert::new("Nested", Vector3::ZERO);
+    nested.common.layer = "INNER".into();
+    nested.common.owner_handle = blocks[0];
+    document.add_entity(EntityType::Insert(nested)).unwrap();
+    let mut outer = Insert::new("Outer", Vector3::ZERO);
+    outer.common.layer = "HOLDER".into();
+    let outer = app.tabs[i].scene.add_entity(EntityType::Insert(outer));
+    app.tabs[i]
+        .scene
+        .view_state
+        .camera
+        .borrow_mut()
+        .fit_to_bounds_f64(
+            glam::DVec3::new(35.0, 25.0, 0.0),
+            glam::DVec3::new(85.0, 65.0, 0.0),
+            800.0 / 600.0,
+        );
+
+    let _ = app.run_command_line("LAYOFF MODE INSTANT");
+    let mut want = Vec::new();
+    for (y, layer) in [
+        (30.0, "HOLDER"),
+        (40.0, "WALLS"),
+        (60.0, "INNER"),
+        (50.0, "DIMS"),
+    ] {
+        let tile = app.tabs[i].scene.active_model_tile_bounds(800.0, 600.0);
+        let point = app.tabs[i]
+            .scene
+            .view_state
+            .camera
+            .borrow()
+            .project(
+                glam::DVec3::new(60.0, y, 0.0),
+                iced::Rectangle::with_size(iced::Size::new(tile.width, tile.height)),
+            )
+            .unwrap();
+        let at = Point::new(tile.x + point.x, tile.y + point.y);
+        move_to(&mut app, at);
+        let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(at)));
+        let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
+        want.push(layer);
+        let off: Vec<_> = layers
+            .into_iter()
+            .filter(|name| {
+                app.tabs[i]
+                    .scene
+                    .session
+                    .document
+                    .layers
+                    .get(name)
+                    .unwrap()
+                    .flags
+                    .off
+            })
+            .collect();
+        assert_eq!(
+            off.len(),
+            want.len(),
+            "the click at y {y} turned off {off:?}"
+        );
+        assert!(want.iter().all(|name| off.contains(name)), "y {y}: {off:?}");
+        assert!(
+            !app.tabs[i]
+                .scene
+                .session
+                .document
+                .layers
+                .get("0")
+                .unwrap()
+                .flags
+                .off
+        );
+    }
+
+    // Named by its handle the reference stands for itself, and its layer is
+    // off already: the prompt says so and stays.
+    let _ = app.feed_command(StepInput::EntityPick(outer, glam::DVec3::ZERO));
+    assert!(app.command_line.history.iter().any(|entry| entry
+        .text
+        .contains("The layer of that object is already off.")));
+    assert!(app.tabs[i].active_cmd.is_some());
+}
+
+/// The same for the filled areas of a block reference, which have no wire at
+/// the click. Of two fills on top of each other the upper one goes first.
+#[test]
+fn layoff_instant_turns_off_the_layer_that_shows_the_clicked_block_fill() {
+    use crate::command::StepInput;
+    use document::{
+        entities::{BoundaryEdge, BoundaryPath, Hatch, Insert, PolylineEdge},
+        types::{Vector2, Vector3},
+        EntityType,
+    };
+
+    let layers = ["HOLDER", "LOWER", "UPPER"];
+    let mut app = drawing_app("LINE");
+    let _ = app.feed_command(StepInput::Escape);
+    for name in layers {
+        let _ = app.run_command_line(&format!("-LAYER NEW {name}"));
+    }
+    let i = app.active_tab;
+    let fill = |layer: &str, x: f64| {
+        let mut path = BoundaryPath::new();
+        path.add_edge(BoundaryEdge::Polyline(PolylineEdge::new(
+            [(x, 0.0), (x + 20.0, 0.0), (x + 20.0, 20.0), (x, 20.0)]
+                .map(|(x, y)| Vector2::new(x, y))
+                .to_vec(),
+            true,
+        )));
+        let mut hatch = Hatch::new();
+        hatch.is_solid = true;
+        hatch.paths.push(path);
+        hatch.common.layer = layer.to_string();
+        EntityType::Hatch(Box::new(hatch))
+    };
+    let scene = &mut app.tabs[i].scene;
+    scene.define_block_raw(
+        "Filled",
+        Vector3::ZERO,
+        vec![fill("0", 0.0), fill("LOWER", 40.0), fill("UPPER", 40.0)],
+    );
+    let mut insert = Insert::new("Filled", Vector3::ZERO);
+    insert.common.layer = "HOLDER".into();
+    scene.add_entity(EntityType::Insert(insert));
+    scene.view_state.camera.borrow_mut().fit_to_bounds_f64(
+        glam::DVec3::new(-5.0, -5.0, 0.0),
+        glam::DVec3::new(65.0, 25.0, 0.0),
+        800.0 / 600.0,
+    );
+
+    let _ = app.run_command_line("LAYOFF MODE INSTANT");
+    for (x, want) in [
+        (10.0, vec!["HOLDER"]),
+        (50.0, vec!["HOLDER", "UPPER"]),
+        (50.0, vec!["HOLDER", "LOWER", "UPPER"]),
+    ] {
+        let scene = &app.tabs[i].scene;
+        let tile = scene.active_model_tile_bounds(800.0, 600.0);
+        let camera = scene.view_state.camera.borrow().clone();
+        let point = camera
+            .project(
+                glam::DVec3::new(x, 10.0, 0.0),
+                iced::Rectangle::with_size(iced::Size::new(tile.width, tile.height)),
+            )
+            .unwrap();
+        let at = Point::new(tile.x + point.x, tile.y + point.y);
+        move_to(&mut app, at);
+        let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(at)));
+        let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
+        let table = &app.tabs[i].scene.session.document.layers;
+        let off: Vec<_> = layers
+            .into_iter()
+            .filter(|name| table.get(name).unwrap().flags.off)
+            .collect();
+        assert_eq!(off, want, "the click at x {x}");
+    }
+}
+
 #[test]
 fn stretch_cursor_move_keeps_live_lines_visible_even_during_fast_pointer_updates() {
     use crate::command::{CadCommand, CmdResult};

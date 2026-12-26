@@ -12,7 +12,7 @@
 use super::conform::{number, words};
 use crate::entities::civil::engine_tin_of;
 use crate::entities::curve::ocs_plane;
-use document::classes::civil as c3d;
+use document::classes::aec::civil as c3d;
 use document::entities::{EntityCommon, ExtendedEntityData, Polyline3D, Vertex3DPolyline};
 use document::types::Vector3;
 use document::{EntityType, Handle};

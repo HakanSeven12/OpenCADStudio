@@ -17,6 +17,13 @@ impl OpenCADStudio {
             .as_ref()
             .and_then(|command| command.hatch_panel().and_then(|c| c.hatch_gap_tolerance()))
             .unwrap_or(0.0);
+        // A request answers with the refusal: a window would leave it unsaid.
+        if self.control.routing {
+            self.command_line
+                .push_error(&crate::tr!("hatch-cmd", "no-valid-boundary"));
+            self.hatch_reprompt();
+            return;
+        }
         // Nobody is there to close the window in a script or a headless
         // session: every later command would wait behind it.
         let unattended = self.lifecycle.headless || self.scripts.script_running;

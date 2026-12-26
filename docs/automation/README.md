@@ -97,7 +97,8 @@ Call `ocs_read` with `op: "capabilities"` before unfamiliar work. It reports the
 Before delivery, call `ocs_read` with `op: "audit"` and the intended
 `target_format` / `target_version`. The report includes entity manifests,
 layers, blocks, finite bounds, duplicate entity handles, DXF dangling handle
-references, source hash, and `dropped_on_save`. A clean in-memory document can
+references, source hash, and `dropped_on_save`, with the type and handle of each such
+record in `dropped_records`. A clean in-memory document can
 still be lossy for a different format, so target selection is part of the
 audit:
 
@@ -894,6 +895,20 @@ single undo group. Use generic REST `POST /api/v1/entities_set` or MCP
 step; `result.erased` counts the objects that are gone, and
 `result.skipped` lists the ones that stay with a `reason` (`locked`,
 `not_editable`, `sheet_viewport`). A repeated handle counts once.
+
+### `clip` — cut to a boundary
+
+`{"op":"clip","boundary":{"rectangle":[0,0,100,100]},"keep":"inside"}` cuts in
+plan, as the `CLIPBOUNDARY` command does. `boundary` is one of `rectangle`
+`[x1,y1,x2,y2]`, `polygon` `[[x,y],…]` or `handle` (a closed object); `keep` is
+`inside` (default), `outside` or `both`; `handles` defaults to the selection,
+or to the whole current space without one. `strict` changes nothing when any
+object fails; `keep_type` (default true) keeps a cut polyface mesh a
+polyface mesh; `include_invisible` (default false) clips invisible objects too.
+
+`result.applied` says whether the drawing changed; `result.cut` lists each cut
+object with its `pieces`, and `erased`, `unchanged` and `failed` (with a
+`reason`; also in `unchanged`) the others. The whole clip is one undo step.
 
 ### `entities_transform` — move, rotate, scale, mirror
 

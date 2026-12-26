@@ -1317,7 +1317,7 @@ impl OpenCADStudio {
                     None
                 };
                 // OSNAPZ follows the tab's UCS and elevation (#5366).
-                self.sync_osnap_z_plane(i);
+                self.sync_osnap_z_plane(i, view_rot);
                 let mut snap_hit = if skips_snap {
                     None
                 } else if needs_tan {
@@ -1668,7 +1668,10 @@ impl OpenCADStudio {
                 } else {
                     None
                 };
-                let hit = scene::pick::hit_test::click_hit(
+                // The layer the part under the cursor is drawn on, which on a
+                // block reference is not always the reference's own.
+                let mut drawn_layer = None;
+                let hit = scene::pick::hit_test::click_hit_wire(
                     p,
                     &click_candidates,
                     view_rot2,
@@ -1678,7 +1681,10 @@ impl OpenCADStudio {
                     pick_aperture,
                     &self.tabs[i].scene.draw_depth_map(),
                 )
-                .and_then(Scene::handle_from_wire_name)
+                .and_then(|wire| {
+                    drawn_layer = wire.effective_layer().cloned();
+                    Scene::handle_from_wire_name(&wire.name)
+                })
                 .or_else(|| {
                     if !include_fills {
                         return None;
@@ -1698,16 +1704,27 @@ impl OpenCADStudio {
                 })
                 .or_else(|| {
                     include_fills.then(|| {
-                        scene::pick::hit_test::click_hit_insert_hatch(
+                        let hatches = self.tabs[i].scene.insert_hatches_for_click();
+                        let handle = scene::pick::hit_test::click_hit_insert_hatch(
                             p,
-                            self.tabs[i].scene.insert_hatches_for_click().as_ref(),
+                            hatches.as_ref(),
                             view_rot2,
                             eye2,
                             bounds,
-                            crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
+                            pick_aperture,
                             &self.tabs[i].scene.draw_depth_map(),
                             candidate_handles.as_ref(),
-                        )
+                        )?;
+                        drawn_layer = scene::pick::hit_test::insert_hatch_layer_at(
+                            p,
+                            hatches.as_ref(),
+                            handle,
+                            view_rot2,
+                            eye2,
+                            bounds,
+                            pick_aperture,
+                        );
+                        Some(handle)
                     })?
                 })
                 .or_else(|| {
@@ -1927,8 +1944,13 @@ impl OpenCADStudio {
                         {
                             let tab = &mut self.tabs[i];
                             if let Some(cmd) = tab.active_cmd.as_mut() {
-                                if let Some(c) = cmd.pick_injection_mut() { c.inject_picked_entity(entity) }
-                                if let Some(c) = cmd.pick_injection_mut() { c.inject_picked_from(&tab.scene.session.document) }
+                                if let Some(c) = cmd.pick_injection_mut() {
+                                    c.inject_picked_entity(entity);
+                                    if let Some(layer) = &drawn_layer {
+                                        c.inject_picked_layer(layer);
+                                    }
+                                    c.inject_picked_from(&tab.scene.session.document);
+                                }
                             }
                         }
                     }

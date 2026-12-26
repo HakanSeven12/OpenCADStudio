@@ -3,7 +3,7 @@
 //! Corridor and Create Feature Line from Stepped Offset, with their
 //! windows.
 
-use document::classes::civil as c3d;
+use document::classes::aec::civil as c3d;
 use document::types::Vector3;
 use document::{EntityType, Handle};
 use glam::{DVec2, DVec3};
@@ -292,7 +292,7 @@ impl OpenCADStudio {
                 .iter()
                 .map(|(_, pvis, form)| {
                     use crate::modules::civil::point_alignment::format_station;
-                    use document::classes::civil::ProfileForm as F;
+                    use document::classes::aec::civil::ProfileForm as F;
                     // The range is the points' (a design record keeps its
                     // header stations at zero, measured).
                     let (first, last) = (pvis.first().map_or(0.0, |p| p.0), pvis.last().map_or(0.0, |p| p.0));
@@ -304,7 +304,7 @@ impl OpenCADStudio {
                     }
                 })
                 .collect(),
-            profile_surfaces: profiles.iter().map(|p| matches!(p.2, Some(document::classes::civil::ProfileForm::Sampled | document::classes::civil::ProfileForm::SampledInPieces))).collect(),
+            profile_surfaces: profiles.iter().map(|p| matches!(p.2, Some(document::classes::aec::civil::ProfileForm::Sampled | document::classes::aec::civil::ProfileForm::SampledInPieces))).collect(),
             profile_open: false,
             profile: 0,
             mid_ordinate: "0.1000".into(),
@@ -958,7 +958,7 @@ impl OpenCADStudio {
     /// and elevation points at the profile's breaks and along its vertical
     /// curves no farther apart than the mid-ordinate allows.
     fn alignment_path(&mut self) -> Option<Path> {
-        use document::classes::civil::AlignmentPiece;
+        use document::classes::aec::civil::AlignmentPiece;
         let i = self.active_tab;
         let d = &self.dialogs.feature_line_dialogs;
         let w = d.create.as_ref()?;

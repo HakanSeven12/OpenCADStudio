@@ -279,6 +279,8 @@ pub struct ViewportData {
     /// only reusable while this is unchanged.
     pub(in crate::scene) draw_depth_generation: u64,
     pub(in crate::scene) draw_depths: std::sync::Weak<crate::scene::slot_table::DrawDepthMap>,
+    /// Where the meshes lie in the draw order (`Scene::solid_draw_order`).
+    pub(in crate::scene) mesh_orders: Arc<crate::scene::slot_table::DrawDepthMap>,
     /// Keeps `draw_depths` alive for off-screen async captures even if the
     /// live scene mutates or closes before the worker thread prepares.
     pub(in crate::scene) _draw_depths_copy: Option<Arc<crate::scene::slot_table::DrawDepthMap>>,
@@ -2338,20 +2340,28 @@ retained_contributors={}",
             memory_stage("after-wire-upload");
             // Batched solid meshes stay resident while unrelated entity
             // categories change.
-            if inner
-                .cached_mesh_source
-                .as_ref()
-                .is_none_or(|source| !Arc::ptr_eq(source, &vp.meshes))
+            // Only a wireframe draws them by their place in the order.
+            let moved_in_order = vp.view_wireframe
+                && inner.meshes_moved_in_order(&vp.meshes, &vp.mesh_orders);
+            if moved_in_order {
+                pipeline.mesh_batch_cache.remove(&(Arc::as_ptr(&vp.meshes) as usize));
+            }
+            if moved_in_order
+                || inner
+                    .cached_mesh_source
+                    .as_ref()
+                    .is_none_or(|source| !Arc::ptr_eq(source, &vp.meshes))
             {
-                let patched = vp.wire_patch.as_ref().is_some_and(|(previous, patch)| {
+                let patched = !moved_in_order && vp.wire_patch.as_ref().is_some_and(|(previous, patch)| {
                     *previous == inner.cached_mesh_content_id
-                        && inner.patch_mesh_batch(device, queue, &vp.meshes[..], &patch.changes)
+                        && inner.patch_mesh_batch(device, queue, &vp.meshes[..], &vp.mesh_orders, &patch.changes)
                 });
                 if !patched {
                     inner.upload_mesh_batch(
                         device,
                         queue,
                         &vp.meshes,
+                        &vp.mesh_orders,
                         &mut pipeline.mesh_batch_cache,
                     );
                 }
@@ -3430,18 +3440,24 @@ pub fn scale_from_guide_dashes(wires: &mut [WireModel], world_per_pixel: f32, li
 /// What a shared overlay part draws (`Scene::share_overlay_parts`): what
 /// [`hash_preview_wires`] tells apart, and what the overlay pass reads besides.
 fn hash_overlay_part(wires: &[WireModel], h: &mut impl std::hash::Hasher) {
-    use std::hash::Hash;
-    hash_preview_wires(wires, h);
-    for wire in wires {
-        wire.aci.hash(h);
-        wire.aabb.map(f32::to_bits).hash(h);
-        wire.selected.hash(h);
-        wire.snap_only.hash(h);
-        wire.plot_visible.hash(h);
-        wire.effective_layer().hash(h);
-        wire.block_member().hash(h);
-        wire.follows_scale().hash(h);
-    }
+    use crate::par::prelude::*;
+    use std::hash::{Hash, Hasher};
+    // Each wire on its own, on all cores: the walks along a large site hold
+    // hundreds of megabytes.
+    let of_wire = |wire: &WireModel| {
+        let mut h = rustc_hash::FxHasher::default();
+        hash_preview_wires(std::slice::from_ref(wire), &mut h);
+        wire.aci.hash(&mut h);
+        wire.aabb.map(f32::to_bits).hash(&mut h);
+        wire.selected.hash(&mut h);
+        wire.snap_only.hash(&mut h);
+        wire.plot_visible.hash(&mut h);
+        wire.effective_layer().hash(&mut h);
+        wire.block_member().hash(&mut h);
+        wire.follows_scale().hash(&mut h);
+        h.finish()
+    };
+    wires.par_iter().map(of_wire).collect::<Vec<u64>>().hash(h);
 }
 
 /// The overlay Vec is rebuilt by build_primitive even on unrelated UI events.
@@ -7588,6 +7604,11 @@ impl Scene {
             } else {
                 Arc::new(Vec::new())
             };
+        let scene_markers = if show_live_overlay && !inst.paper_sheet {
+            self.scene_markers()
+        } else {
+            Arc::default()
+        };
         let (interim_wire, command_preview) = self.shown_rubber_band();
         let mut preview_wires = if !show_live_overlay
             || (interim_wire.is_none()
@@ -7603,6 +7624,7 @@ impl Scene {
                 && self.previews.plugin_overlays.is_empty()
                 && indicator_wires.is_empty()
                 && viewport_area_wires.is_empty()
+                && scene_markers.is_empty()
                 && other_scale_wires.is_empty())
         {
             Arc::new(Vec::new())
@@ -7623,6 +7645,7 @@ impl Scene {
                     + self.previews.plugin_overlays.len()
                     + indicator_wires.len()
                     + viewport_area_wires.len()
+                    + scene_markers.len()
                     + other_scale_wires.len(),
             );
             if let Some(iw) = interim_wire {
@@ -7643,6 +7666,7 @@ impl Scene {
             v.extend(self.previews.plugin_overlays.iter().cloned());
             v.extend(indicator_wires);
             v.extend(viewport_area_wires.iter().cloned());
+            v.extend(scene_markers.iter().cloned());
             // A selected annotative object's other scale representations,
             // dimmed and drawn as they are (no halo).
             v.extend(other_scale_wires.iter().cloned());
@@ -8113,6 +8137,7 @@ impl Scene {
             // or model content.
             draw_depth_generation: self.draw_depth_side_generation(inst.paper_sheet),
             draw_depths: Arc::downgrade(&draw_depths),
+            mesh_orders: self.solid_draw_order(),
             _draw_depths_copy: None,
             hatches,
             wipeout_hatches,

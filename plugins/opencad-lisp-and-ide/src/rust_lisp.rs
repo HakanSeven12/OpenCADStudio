@@ -1537,6 +1537,8 @@ pub struct OpenCadRustBridge {
     pub made_block_name: Option<String>,
     /// Stand-in handles for entities that exist only inside an unfinished BLOCK or INSERT sequence.
     pub next_pending_seq: u64,
+    /// The space (groups 67 and 410) of the INSERT or POLYLINE in progress.
+    pending_space: Option<Handle>,
     /// XData `(-3 ...)` carried across `INSERT (66 . 1)` .. `SEQEND`.
     pending_insert_xdata: Option<Vec<(String, Vec<(i16, DxfValue)>)>>,
     /// XData `(-3 ...)` carried across `POLYLINE` .. `SEQEND`.
@@ -1770,6 +1772,11 @@ mod layout_copy;
 mod entity_header;
 #[path = "setvar_rules.rs"]
 mod setvar_rules;
+
+/// `entmake` of STYLE, LTYPE, APPID and UCS records, and the space (groups
+/// 67 and 410) an entity is made in.
+#[path = "made_records.rs"]
+mod made_records;
 
 fn dxf_to_bool(val: &DxfValue) -> Option<bool> {
     match val {
@@ -2423,6 +2430,14 @@ fn parse_cecolor_str(col_str: &str) -> Option<(Option<ocs_plugin_api::host::code
     }
 }
 
+/// POLARANG is in degrees in the host and in radians here, as the other angles.
+fn in_radians(key: &str, value: DxfValue) -> DxfValue {
+    match value {
+        DxfValue::Real(degrees) if key == "POLARANG" => DxfValue::Real(degrees.to_radians()),
+        value => value,
+    }
+}
+
 /// The host sends every number as a float and a point as "x,y,z" text;
 /// `getvar` answers with the type the variable has, which the local table
 /// knows: an integer variable gives an integer, a point variable a list.
@@ -2476,6 +2491,28 @@ fn default_sysvars() -> HashMap<String, DxfValue> {
             m.insert(key.to_string(), v);
         }
     }
+    // Settings of the program: the host answers for those it keeps, and this
+    // gives them their type; the rest keep their value here (#5849).
+    for (name, value) in [
+        ("COMMANDLINEFADETIME", 2), ("CROSSINGAREACOLOR", 90), ("DGNFRAME", 1), ("DIMCLRD", 0),
+        ("DIMCLRE", 0), ("DIMCLRT", 0), ("DWFFRAME", 1), ("DYNDIGRIP", 31), ("DYNDIVIS", 1),
+        ("FRAME", 3), ("GRIDDISPLAY", 2), ("GRIPCOLOR", 160), ("GRIPHOT", 1), ("GRIPHOVER", 11),
+        ("GRIPS", 2), ("IMAGEFRAME", 1), ("INSUNITSDEFSOURCE", 1), ("INSUNITSDEFTARGET", 1),
+        ("LOGFILEMODE", 0), ("LWDEFAULT", 25), ("LWDISPLAY", 0), ("MBUTTONPAN", 1),
+        ("MSLTSCALE", 1), ("NAVVCUBEOPACITY", 50), ("PDFFRAME", 1), ("PICKAUTO", 5),
+        ("PICKDRAG", 2), ("POLARMODE", 0), ("PROJMODE", 1), ("SAVETIME", 10),
+        ("SELECTIONAREA", 1), ("SELECTIONAREAOPACITY", 25), ("SELECTIONEFFECT", 1),
+        ("SELECTIONEFFECTCOLOR", 0), ("SELECTIONPREVIEW", 3), ("SNAPISOPAIR", 0), ("SNAPTYPE", 0),
+        ("STARTUP", 3), ("STATUSBAR", 1), ("TEXTFILL", 1), ("UCSICON", 3), ("UCSVP", 1),
+        ("VIEWRES", 1000), ("WINDOWAREACOLOR", 150), ("WIPEOUTFRAME", 1), ("XCLIPFRAME", 0),
+        ("ZOOMFACTOR", 60), ("ZOOMWHEEL", 0),
+    ] {
+        m.insert(name.into(), DxfValue::Int(value));
+    }
+    m.insert("FACETRES".into(), DxfValue::Real(0.5));
+    m.insert("POLARANG".into(), DxfValue::Real(std::f64::consts::FRAC_PI_2));
+    m.insert("SNAPUNIT".into(), DxfValue::Point([0.5, 0.5, 0.0]));
+    m.insert("LOGFILEPATH".into(), DxfValue::Str(String::new()));
     // Additional standard CAD / OpenCAD Studio system variables
     m.insert("CECOLOR".into(), DxfValue::Str("BYLAYER".into()));
     m.insert("CMDECHO".into(), DxfValue::Int(1));
@@ -2766,6 +2803,7 @@ pub fn is_host_setvar_supported(key: &str) -> bool {
             | "FRAME"
             | "IMAGEFRAME"
             | "PDFFRAME"
+            | "GEOMARKERVISIBILITY"
             | "DWFFRAME"
             | "DGNFRAME"
             | "XCLIPFRAME"
@@ -2839,12 +2877,12 @@ pub fn apply_host_sysvar(host: &mut dyn HostApi, key: &str, val: &DxfValue) -> R
             let _ = host.execute_command(&format!("SETVAR ANGBASE {}\n", rad.to_degrees()));
             Ok(DxfValue::Real(rad))
         }
-        "CHAMFERD" => {
+        "CHAMFERD" | "POLARANG" => {
             // In radians here, in degrees in the SETVAR command, as ANGBASE.
             let Some(rad) = dxf_to_f64(val).filter(|a| a.is_finite()) else {
-                return Err("CHAMFERD requires a numeric angle".to_string());
+                return Err(format!("{key} requires a numeric angle"));
             };
-            let _ = host.execute_command(&format!("SETVAR CHAMFERD {}\n", rad.to_degrees()));
+            let _ = host.execute_command(&format!("SETVAR {key} {}\n", rad.to_degrees()));
             Ok(DxfValue::Real(rad))
         }
         "SNAPANG" => {
@@ -2904,7 +2942,8 @@ pub fn apply_host_sysvar(host: &mut dyn HostApi, key: &str, val: &DxfValue) -> R
             if let Some(updated) = write_header_var(host.document_mut(), key, val) {
                 final_val = updated;
             }
-            if is_host_setvar_supported(key) {
+            // Whatever the host answers for is the program's to change.
+            if is_host_setvar_supported(key) || host.system_variable(key).is_some() {
                 let token = dxf_to_str(&final_val);
                 let _ = host.execute_command(&format!("SETVAR {} {}\n", key, token));
             }
@@ -2934,7 +2973,7 @@ impl DeferredEdits {
                 .iter()
                 .map(|e| e.common().extended_data.records().to_vec())
                 .collect();
-            let handles = host.add_entities(self.made);
+            let handles = made_records::add_all(host, self.made);
             // The host lists an application name in the drawing when xdata is written for it.
             for (handle, records) in handles.into_iter().zip(records) {
                 if handle.is_null() {
@@ -3160,6 +3199,7 @@ impl OpenCadRustBridge {
             made_block_name: None,
             block_target: None,
             next_pending_seq: 1,
+            pending_space: None,
             pending_insert_xdata: None,
             pending_polyline_xdata: None,
             ent_next_cache: Mutex::new(None),
@@ -5319,7 +5359,7 @@ impl OpenCadRustBridge {
                     ..Default::default()
                 });
             }
-            let handle = h.add_entity(entity);
+            let handle = made_records::add(h, entity);
             if handle.is_null() {
                 return 0;
             }
@@ -5460,6 +5500,9 @@ impl OpenCadRustBridge {
                 return Ok(self.pending_stand_in_handle());
             }
         }
+        if let Some(space) = self.pending_space.take() {
+            entity.common_mut().owner_handle = space;
+        }
         self.commit_entity(entity, xdata_apps)
     }
 
@@ -5529,6 +5572,7 @@ impl OpenCadRustBridge {
                 }
                 self.pending_insert = None;
                 self.pending_insert_xdata = None;
+                self.pending_space = made_records::space(elist)?;
                 let layer = self.current_layer();
                 match dxf_to_entity(elist, &layer, self.current_color)? {
                     EntityType::Insert(ins) => {
@@ -5567,6 +5611,7 @@ impl OpenCadRustBridge {
                     self.pending_polyline_xdata = None;
                     return Err("entmake POLYLINE: the previous POLYLINE was not closed with SEQEND".into());
                 }
+                self.pending_space = made_records::space(elist)?;
                 let layer = self.current_layer();
                 let pending = dxf_entities::PendingPolyline::start(elist, &layer, self.current_color)?;
                 self.pending_polyline = Some(pending);
@@ -5668,6 +5713,10 @@ impl OpenCadRustBridge {
             self.flush_host_writes_now();
             return make_dimstyle_record(elist);
         }
+        if let Some(table) = obj_type.as_deref().filter(|table| made_records::is_table(table)) {
+            self.flush_host_writes_now();
+            return made_records::make(table, elist);
+        }
         if let Some(why) = refused_reference(elist, obj_type.as_deref()) {
             return Err(why);
         }
@@ -5690,7 +5739,10 @@ impl OpenCadRustBridge {
         } else {
             self.current_layer()
         };
-        let entity = dxf_to_entity(elist, &default_layer, self.current_color)?;
+        let mut entity = dxf_to_entity(elist, &default_layer, self.current_color)?;
+        if let Some(space) = made_records::space(elist)? {
+            entity.common_mut().owner_handle = space;
+        }
         let xdata_apps = elist.iter().find(|(code, _)| *code == -3).and_then(|(_, val)| {
             if let DxfValue::XData(apps) = val {
                 Some(apps.clone())
@@ -8245,7 +8297,7 @@ impl CadBridge for OpenCadRustBridge {
             if let Ok(Some(v)) =
                 with_host(|h| h.system_variable(&key).map(|sv| typed_host_value(sv, known)))
             {
-                return Ok(v);
+                return Ok(in_radians(&key, v));
             }
             return self
                 .sysvars
@@ -8257,6 +8309,12 @@ impl CadBridge for OpenCadRustBridge {
         // 2. When not interactive, query the live CAD host if connected to a real OpenCAD Studio instance
         let known = self.sysvars.get(&key);
         if let Ok(Some(host_val)) = with_host(|h| {
+            // The drawing's own dimension variables are in its header, with
+            // what `setvar` gave them.
+            let in_header = key.starts_with("DIM") && h.system_variable("CLAYER").is_some();
+            if let Some(v) = in_header.then(|| read_header_var(h.document(), &key)).flatten() {
+                return Some(v);
+            }
             if let Some(sv) = h.system_variable(&key) {
                 return Some(typed_host_value(sv, known));
             }
@@ -8268,7 +8326,7 @@ impl CadBridge for OpenCadRustBridge {
             }
             None
         }) {
-            return Ok(host_val);
+            return Ok(in_radians(&key, host_val));
         }
 
         // 3. Fall back to local/session system variable table

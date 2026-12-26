@@ -4,7 +4,7 @@
 //! the adjustment window, its reports and the adjustment applied to the
 //! drawing.
 
-use document::classes::civil as c3d;
+use document::classes::aec::civil as c3d;
 use document::types::{Vector2, Vector3};
 use document::{EntityType, Handle};
 use iced::Task;
@@ -642,7 +642,7 @@ impl OpenCADStudio {
         }
     }
 
-    fn traverse_notice(&mut self, title: &'static str, message: &str, icon: u8) {
+    pub(in crate::app) fn traverse_notice(&mut self, title: &'static str, message: &str, icon: u8) {
         self.palettes.traverse_notice = Some((title, message.to_string(), icon));
         self.active_modal = Some(crate::app::ModalKind::TraverseNotice);
     }

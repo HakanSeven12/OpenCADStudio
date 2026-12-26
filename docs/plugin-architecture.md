@@ -1296,9 +1296,18 @@ The plugin works them out from the drawing and publishes them with
 - **Paper units:** with `"paper_anchor": [x, y, z]` the parts are offsets from
   that point in paper units, drawn times the annotation scale of each view, so
   a 3.5 high label is 3.5 on paper in a 1:75 and in a 1:100 viewport.
-- The object itself is always drawn (`append` is the only mode). Its parts are
+- With `append`, the default mode, the object is drawn too. Its parts are
   drawn, plotted, highlighted, picked, window-selected and snapped to with it,
   and count in ZOOM Extents.
+- `"mode": "replace"` (API v100) shows the parts in place of the object's own
+  lines, for an object that is only the anchor of a symbol. The hidden lines are
+  not plotted, highlighted, picked or snapped to; grips, properties, editing and
+  the saved file stay the object's. The owner is a line, polyline, circle, arc,
+  ellipse, spline, point or text (`UnsupportedOwner` otherwise). One plugin at a
+  time replaces an object: a second one gets `OwnerReplaced`, while its `append`
+  still works. Switching back to `append`, an empty `parts`, a clear or the end
+  of the plugin shows the object again. A host before v100 answers
+  `InvalidRequest`, on which a plugin can send the item again with `append`.
 - An item replaces what the plugin showed with that object; an empty `parts`
   takes it away, as `entity.graphics_clear@1` does with `{"owner": handle}` or
   `{"all": true}`. The same parts again change nothing.
@@ -1399,6 +1408,38 @@ kind is refused. `drawing.records@1` answers the records of a dictionary by name
 `{"path": ["MY_APP", "Roads"]}`, or with `"list_only": true` their names; the
 dictionaries inside it are named on the first page. A record longer than one
 answer comes in parts, with `entries_total` and `entries_from`.
+
+`tab_id` asks for the records of another open drawing (API v101), such as the one
+an object was copied from: what a plugin keeps in that drawing's dictionaries
+does not come along with a pasted object. The `tab_id` of a notification names a
+drawing, and `host.tab_id()` the one the plugin is called on. The other drawing is only read,
+the drawing on screen stays, and `rev` is that of the drawing asked for. The
+read grant is the one of the drawing the plugin is called on. A tab that is
+closed is refused with `UnknownDrawing`.
+
+#### A folder that belongs to the drawing
+
+A plugin that keeps files for one drawing, such as pictures it fetched, puts
+them in a folder beside that drawing and says so in the drawing itself: a record
+in the dictionary `OCS_OWN_FOLDERS`, with the folder as its first text:
+
+```json
+{ "record": { "path": ["OCS_OWN_FOLDERS"], "name": "MY_APP",
+              "entries": [{ "code": 1, "type": "text", "value": "plan_MYAPP" }] } }
+```
+
+When the drawing is saved in another folder, that folder goes along and the
+drawing refers to the copy. A file that is there already is never replaced: when
+it differs, the copy is called `plan_MYAPP-2`. Files outside such a folder stay
+where they are, as other drawings may use them.
+
+A drawing without a file has no place beside it. Write the full path of a
+folder of your own instead, whose last part is a name for the drawing's folder,
+such as `.../drafts/7/MYAPP`. At the first save the files that the drawing refers
+to are copied to `<drawing>_MYAPP`, and the record then has that name. So read
+the folder from the record each time. A full path counts at the first save only:
+in a drawing that has a file, it could have come from someone else and name any
+folder of this computer.
 
 #### Records of an object (API v93)
 

@@ -26,7 +26,7 @@ use crate::ui::message::Message;
 use crate::ui::dock::{Chrome, PanelId};
 use crate::ui::kit;
 use crate::ui::style::{chrome, kit_metrics as km, text as ui_text};
-use crate::ui::messages::FileOpenMsg;
+use crate::ui::messages::{ControlMsg, FileOpenMsg};
 
 pub const ICON: &[u8] = include_bytes!("../../../../../assets/icons/assistant.svg");
 pub const INPUT_ID: &str = "assistant-input";
@@ -110,14 +110,34 @@ struct Status {
     cost: f64,
 }
 
+/// Live state of OpenCAD Studio's own MCP/control bridge, passed in by the app
+/// so the Assistant pallet reflects external MCP clients (Antigravity, Claude,
+/// Cursor, etc.) even when no local port-8766 chat service is running.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct McpStatus<'a> {
+    pub enabled: bool,
+    pub connected: bool,
+    pub busy: bool,
+    pub drawing: &'a str,
+    pub path: &'a str,
+}
+
+/// Cap on MCP activity cards kept in the pallet log so long automated runs
+/// never grow unbounded.
+const MAX_MCP_CARDS: usize = 120;
+
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 enum Link {
     /// Not started (the pallet has not been opened yet).
     Idle,
     /// Connecting, possibly after starting the service.
     Connecting(String),
     Connected,
-    /// Gave up; the message says why.
+    /// No local chat service is listening and `OCS_ASSISTANT_COMMAND` is unset
+    /// (normal when driving OpenCAD Studio through an external MCP client).
+    NoService,
+    /// A configured service failed to start or dropped its connection.
     Down(String),
 }
 
@@ -126,6 +146,7 @@ enum Incoming {
     Connected,
     Event(serde_json::Value),
     Note(String),
+    NoService,
     Closed(String),
 }
 
@@ -143,6 +164,7 @@ pub struct AssistantPalette {
     link: Link,
     conn: Option<Conn>,
     last_refresh: Option<Instant>,
+    mcp_calls: u64,
 }
 
 impl Default for AssistantPalette {
@@ -156,6 +178,7 @@ impl Default for AssistantPalette {
             link: Link::Idle,
             conn: None,
             last_refresh: None,
+            mcp_calls: 0,
         }
     }
 }
@@ -167,11 +190,48 @@ impl AssistantPalette {
             return None;
         }
         Some(match self.link {
-            Link::Idle | Link::Down(_) => return None,
+            Link::Idle | Link::NoService | Link::Down(_) => return None,
             Link::Connecting(_) => Duration::from_millis(250),
             Link::Connected if self.running => Duration::from_millis(60),
             Link::Connected => Duration::from_millis(500),
         })
+    }
+
+    /// Record a substantive operation executed by an external MCP client.
+    /// When a port-8766 chat service is connected, that service already emits
+    /// its own tool cards, so we only bump the counter and avoid duplicates.
+    pub fn record_mcp_call(
+        &mut self,
+        op: &str,
+        args: String,
+        ok: bool,
+        ms: u64,
+        preview: String,
+    ) -> Task<Message> {
+        self.mcp_calls = self.mcp_calls.saturating_add(1);
+        if self.link == Link::Connected {
+            return Task::none();
+        }
+        self.items.push(Item::Card(Card {
+            id: format!("mcp-{}", self.mcp_calls),
+            title: format_mcp_title(op),
+            name: op.to_string(),
+            args,
+            result: preview,
+            state: if ok { CardState::Ok } else { CardState::Failed },
+            ms,
+            open: !ok,
+            images: Vec::new(),
+        }));
+        if self.items.len() > MAX_MCP_CARDS {
+            let excess = self.items.len() - MAX_MCP_CARDS;
+            self.items.drain(0..excess);
+        }
+        if self.show {
+            scroll_to_end()
+        } else {
+            Task::none()
+        }
     }
 
     /// The pallet was shown: make sure there is a connection.
@@ -248,12 +308,17 @@ impl AssistantPalette {
     fn drain(&mut self) -> Task<Message> {
         let mut events = Vec::new();
         let mut closed = None;
+        let mut no_service = false;
         if let Some(conn) = &self.conn {
             loop {
                 match conn.rx.try_recv() {
                     Ok(Incoming::Connected) => self.link = Link::Connected,
                     Ok(Incoming::Note(n)) => self.link = Link::Connecting(n),
                     Ok(Incoming::Event(ev)) => events.push(ev),
+                    Ok(Incoming::NoService) => {
+                        no_service = true;
+                        break;
+                    }
                     Ok(Incoming::Closed(why)) => {
                         closed = Some(why);
                         break;
@@ -270,7 +335,11 @@ impl AssistantPalette {
         for ev in events {
             self.apply(ev);
         }
-        if let Some(why) = closed {
+        if no_service {
+            self.conn = None;
+            self.status.ocs = false;
+            self.link = Link::NoService;
+        } else if let Some(why) = closed {
             self.conn = None;
             if self.running {
                 self.items.push(Item::Error(why.clone()));
@@ -511,9 +580,13 @@ fn run_link(tx_in: Sender<Incoming>, rx_out: Receiver<String>) {
             Err(_) if !launched => {
                 launched = true;
                 match launch_service() {
-                    Ok(()) => {
+                    Ok(true) => {
                         let _ =
                             tx_in.send(Incoming::Note("Starting the assistant service…".into()));
+                    }
+                    Ok(false) => {
+                        let _ = tx_in.send(Incoming::NoService);
+                        return;
                     }
                     Err(why) => {
                         let _ = tx_in.send(Incoming::Closed(why));
@@ -571,16 +644,13 @@ fn run_link(tx_in: Sender<Incoming>, rx_out: Receiver<String>) {
 /// when set), hidden, with its output in the temp folder's
 /// `ocs-assistant-service.log`. The service is told this executable's path in
 /// `OCS_EXE` so its `--mcp` bridge attaches to this very build.
+/// Returns `Ok(false)` when `OCS_ASSISTANT_COMMAND` is not configured.
 #[cfg(not(target_arch = "wasm32"))]
-fn launch_service() -> Result<(), String> {
+fn launch_service() -> Result<bool, String> {
     let line = std::env::var("OCS_ASSISTANT_COMMAND").unwrap_or_default();
     let mut parts = split_command(&line).into_iter();
     let Some(program) = parts.next() else {
-        return Err(format!(
-            "No assistant service is listening on port {}. Start one, or set \
-             OCS_ASSISTANT_COMMAND so OpenCAD Studio can start it, then press Reconnect.",
-            service_port()
-        ));
+        return Ok(false);
     };
     let log = std::fs::File::create(service_log_path())
         .map_err(|e| format!("Can't write the assistant log: {e}"))?;
@@ -606,7 +676,7 @@ fn launch_service() -> Result<(), String> {
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
     cmd.spawn()
-        .map(|_| ())
+        .map(|_| true)
         .map_err(|e| format!("Couldn't start the assistant service: {e}"))
 }
 
@@ -682,6 +752,7 @@ fn rule<'a>() -> Element<'a, Message> {
 fn band<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
     container(content)
         .width(Fill)
+        .clip(true)
         .padding(Padding {
             top: km::TOOL_GAP,
             bottom: km::TOOL_GAP,
@@ -691,19 +762,28 @@ fn band<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
         .into()
 }
 
-pub fn view<'a>(
-    p: &'a AssistantPalette,
-    theme: &'a Theme,
-    width: f32,
-    chrome: Chrome,
-) -> Element<'a, Message> {
-    let title_bar = crate::ui::dock::title_bar(PanelId::Assistant, "Assistant".to_string(), chrome);
-    kit::palette(title_bar, body(p, theme), width)
+fn format_mcp_title(op: &str) -> String {
+    let mut words = op.split('_').filter(|s| !s.is_empty());
+    let Some(first) = words.next() else {
+        return "MCP operation".to_string();
+    };
+    let mut title = String::new();
+    let mut chars = first.chars();
+    if let Some(c) = chars.next() {
+        for uc in c.to_uppercase() {
+            title.push(uc);
+        }
+        title.push_str(chars.as_str());
+    }
+    for word in words {
+        title.push(' ');
+        title.push_str(word);
+    }
+    title
 }
 
-fn body<'a>(p: &'a AssistantPalette, theme: &'a Theme) -> Element<'a, Message> {
-    // Header: connection dot, drawing, model and cost, New chat.
-    let (dot_ok, line) = match &p.link {
+fn header_state(p: &AssistantPalette, mcp: McpStatus<'_>) -> (bool, String) {
+    match &p.link {
         Link::Connected if p.status.ocs => (
             true,
             if p.status.drawing.is_empty() {
@@ -716,90 +796,200 @@ fn body<'a>(p: &'a AssistantPalette, theme: &'a Theme) -> Element<'a, Message> {
             false,
             "Service running, OpenCAD Studio not reached".to_string(),
         ),
+        _ if mcp.connected => (
+            true,
+            if mcp.busy {
+                "MCP client working…".to_string()
+            } else if !mcp.drawing.is_empty() {
+                mcp.drawing.to_string()
+            } else {
+                "Connected via MCP".to_string()
+            },
+        ),
         Link::Connecting(n) => (false, n.clone()),
         Link::Down(why) => (false, why.clone()),
-        Link::Idle => (false, "Not started".to_string()),
-    };
+        Link::NoService | Link::Idle => {
+            if !mcp.enabled {
+                (false, "MCP is paused".to_string())
+            } else {
+                (false, "Waiting for MCP client".to_string())
+            }
+        }
+    }
+}
+
+pub fn view<'a>(
+    p: &'a AssistantPalette,
+    mcp: McpStatus<'_>,
+    theme: &'a Theme,
+    width: f32,
+    chrome: Chrome,
+) -> Element<'a, Message> {
+    let title_bar = crate::ui::dock::title_bar(PanelId::Assistant, "Assistant".to_string(), chrome);
+    kit::palette(title_bar, body(p, mcp, theme), width)
+}
+
+fn body<'a>(p: &'a AssistantPalette, mcp: McpStatus<'_>, theme: &'a Theme) -> Element<'a, Message> {
+    let service_connected = p.link == Link::Connected;
+    let mcp_mode = !service_connected && mcp.connected;
+
+    // Header: connection dot, drawing, model/MCP status, actions.
+    let (dot_ok, line) = header_state(p, mcp);
     let dot = crate::ui::kit::menu::dot(
         km::DIRTY_DOT,
         if dot_ok {
             chrome::success
+        } else if !service_connected && mcp.enabled && matches!(p.link, Link::NoService | Link::Idle)
+        {
+            chrome::muted
         } else {
             chrome::danger
         },
     );
+    // Why the service is unreachable names a file or a setting: shown whole.
+    let line = if matches!(p.link, Link::Down(_)) && !mcp_mode {
+        text(line).wrapping(text::Wrapping::WordOrGlyph)
+    } else {
+        kit::one_line(text(line))
+    };
     let mut head = row![
         dot,
-        kit::one_line(text(line))
-            .size(ui_text::UI)
-            .line_height(ui_text::line())
-            .font(kit::SEMIBOLD)
-            .width(Fill),
+        container(
+            line.size(ui_text::UI)
+                .line_height(ui_text::line())
+                .font(kit::SEMIBOLD),
+        )
+        .width(Fill)
+        .clip(true),
     ]
     .spacing(km::TOOL_GAP)
     .align_y(iced::Center);
-    if matches!(p.link, Link::Down(_)) {
+    if service_connected {
         head = head.push(kit::text_button(
-            "Reconnect",
-            Some(m(AssistantMsg::Reconnect)),
+            "New chat",
+            Some(m(AssistantMsg::NewChat)),
             false,
         ));
+    } else if mcp_mode {
+        if !p.items.is_empty() {
+            head = head.push(kit::text_button(
+                "Clear",
+                Some(m(AssistantMsg::NewChat)),
+                false,
+            ));
+        }
+    } else if !mcp.enabled {
+        head = head.push(kit::text_button(
+            "Enable MCP",
+            Some(Message::Control(ControlMsg::Toggle)),
+            false,
+        ));
+    } else {
+        head = head.push(kit::text_button(
+            "Copy setup",
+            Some(Message::Control(ControlMsg::CopySetup)),
+            false,
+        ));
+        if matches!(p.link, Link::Down(_) | Link::NoService) {
+            head = head.push(kit::text_button(
+                "Reconnect",
+                Some(m(AssistantMsg::Reconnect)),
+                false,
+            ));
+        }
     }
-    head = head.push(kit::text_button(
-        "New chat",
-        Some(m(AssistantMsg::NewChat)),
-        false,
-    ));
 
     let mut header = column![head].spacing(km::LINE * 2.0);
-    if !p.status.path.is_empty() {
-        header = header.push(kit::value_text(p.status.path.clone(), true));
-    }
-    if !p.status.model.is_empty() {
-        header = header.push(kit::value_text(
-            format!(
-                "{} · {} · {} tools · this chat ≈ ${:.2}",
-                p.status.model, p.status.effort, p.status.tools, p.status.cost
-            ),
-            true,
-        ));
-    }
-    if p.link == Link::Connected && !p.status.api_key && !p.status.model.is_empty() {
-        header = header.push(
-            text(crate::t!(
-                "The assistant service has no API key configured."
-            ))
-            .size(ui_text::UI)
-            .line_height(ui_text::line())
-            .style(danger_text),
-        );
+    if service_connected {
+        if !p.status.path.is_empty() {
+            header = header.push(kit::value_text(p.status.path.clone(), true));
+        }
+        if !p.status.model.is_empty() {
+            header = header.push(kit::value_text(
+                format!(
+                    "{} · {} · {} tools · this chat ≈ ${:.2}",
+                    p.status.model, p.status.effort, p.status.tools, p.status.cost
+                ),
+                true,
+            ));
+        }
+        if !p.status.api_key && !p.status.model.is_empty() {
+            header = header.push(
+                text(crate::t!(
+                    "The assistant service has no API key configured."
+                ))
+                .size(ui_text::UI)
+                .line_height(ui_text::line())
+                .style(danger_text),
+            );
+        }
+    } else if mcp_mode {
+        if !mcp.path.is_empty() {
+            header = header.push(kit::value_text(mcp.path.to_string(), true));
+        }
+        let summary = match p.mcp_calls {
+            0 => "Connected via MCP · external client".to_string(),
+            1 => "Connected via MCP · 1 tool call".to_string(),
+            n => format!("Connected via MCP · {n} tool calls"),
+        };
+        header = header.push(kit::value_text(summary, true));
     }
 
-    // Conversation.
+    // Conversation / activity log.
     let mut log = column![].spacing(km::GRID_INSET_L).width(Fill);
     if p.items.is_empty() {
-        log = log.push(
-            column![
-                text("Tell me what to do in this drawing.")
-                    .size(ui_text::UI)
-                    .line_height(ui_text::line())
-                    .font(kit::SEMIBOLD),
-                text("For example: “select all the doors”, “how many rooms are there?”, “move the selection 1 m right”, “zoom to the kitchen”.")
-                    .size(ui_text::UI)
-                    .line_height(ui_text::line())
-                    .style(muted_text),
-                text("Every step I take appears here as a card and happens live in the drawing. Ctrl+Z undoes it like any edit.")
-                    .size(ui_text::UI)
-                    .line_height(ui_text::line())
-                    .style(muted_text),
-            ]
-            .spacing(km::TOOL_GAP),
-        );
+        if service_connected {
+            log = log.push(
+                column![
+                    text("Tell me what to do in this drawing.")
+                        .size(ui_text::UI)
+                        .line_height(ui_text::line())
+                        .font(kit::SEMIBOLD),
+                    text("For example: “select all the doors”, “how many rooms are there?”, “move the selection 1 m right”, “zoom to the kitchen”.")
+                        .size(ui_text::UI)
+                        .line_height(ui_text::line())
+                        .style(muted_text),
+                    text("Every step I take appears here as a card and happens live in the drawing. Ctrl+Z undoes it like any edit.")
+                        .size(ui_text::UI)
+                        .line_height(ui_text::line())
+                        .style(muted_text),
+                ]
+                .spacing(km::TOOL_GAP),
+            );
+        } else if mcp_mode {
+            log = log.push(
+                column![
+                    text("External MCP client connected.")
+                        .size(ui_text::UI)
+                        .line_height(ui_text::line())
+                        .font(kit::SEMIBOLD),
+                    text("Actions your MCP client takes appear here live as cards. Ctrl+Z undoes any change like a normal edit.")
+                        .size(ui_text::UI)
+                        .line_height(ui_text::line())
+                        .style(muted_text),
+                ]
+                .spacing(km::TOOL_GAP),
+            );
+        } else {
+            log = log.push(
+                column![
+                    text("Connect an MCP client or assistant service.")
+                        .size(ui_text::UI)
+                        .line_height(ui_text::line())
+                        .font(kit::SEMIBOLD),
+                    text("Use Copy setup to connect any MCP client (Antigravity, Claude, Cursor, etc.) to this drawing, or start a local chat service on port 8766.")
+                        .size(ui_text::UI)
+                        .line_height(ui_text::line())
+                        .style(muted_text),
+                ]
+                .spacing(km::TOOL_GAP),
+            );
+        }
     }
     for (i, item) in p.items.iter().enumerate() {
         log = log.push(item_view(i, item, theme));
     }
-    if p.running {
+    if p.running || (mcp_mode && mcp.busy) {
         log = log.push(kit::value_text("Working…", true));
     }
     // The kit's scroll area, with the id the app scrolls to the end by.
@@ -820,48 +1010,77 @@ fn body<'a>(p: &'a AssistantPalette, theme: &'a Theme) -> Element<'a, Message> {
     .height(Fill)
     .width(Fill);
 
-    // Chips.
-    let mut chips = row![].spacing(km::TOOL_GAP);
-    for (i, (label, _)) in CHIPS.iter().enumerate() {
-        chips = chips.push(kit::text_button(
-            *label,
-            (!p.running).then(|| m(AssistantMsg::Chip(i))),
-            false,
-        ));
-    }
-    let chips = chips.wrap().vertical_spacing(km::TOOL_GAP);
+    let footer: Element<'a, Message> = if service_connected {
+        // Chips.
+        let mut chips = row![].spacing(km::TOOL_GAP);
+        for (i, (label, _)) in CHIPS.iter().enumerate() {
+            chips = chips.push(kit::text_button(
+                *label,
+                (!p.running).then(|| m(AssistantMsg::Chip(i))),
+                false,
+            ));
+        }
+        let chips = chips.wrap().vertical_spacing(km::TOOL_GAP);
 
-    // Composer.
-    let mut input = text_input("Ask or instruct… (Enter to send)", &p.input)
-        .id(iced::widget::Id::new(INPUT_ID))
-        .size(ui_text::UI)
-        .line_height(ui_text::line())
-        .padding(kit::BOX_PAD)
-        .style(kit::combo_style)
-        .width(Fill);
-    if !p.running {
-        input = input
-            .on_input(|v| m(AssistantMsg::Input(v)))
-            .on_submit(m(AssistantMsg::Send));
-    }
-    let action = if p.running {
-        kit::text_button("Stop", Some(m(AssistantMsg::Stop)), false)
+        // Composer.
+        let mut input = text_input("Ask or instruct… (Enter to send)", &p.input)
+            .id(iced::widget::Id::new(INPUT_ID))
+            .size(ui_text::UI)
+            .line_height(ui_text::line())
+            .padding(kit::BOX_PAD)
+            .style(kit::combo_style)
+            .width(Fill);
+        if !p.running {
+            input = input
+                .on_input(|v| m(AssistantMsg::Input(v)))
+                .on_submit(m(AssistantMsg::Send));
+        }
+        let action = if p.running {
+            kit::text_button("Stop", Some(m(AssistantMsg::Stop)), false)
+        } else {
+            kit::text_button("Send", Some(m(AssistantMsg::Send)), true)
+        };
+        let composer = row![input, action]
+            .spacing(km::TOOL_GAP)
+            .align_y(iced::Center);
+        band(column![chips, composer].spacing(km::TOOL_GAP))
+    } else if mcp_mode {
+        band(
+            row![
+                text("Driven by your external MCP client.")
+                    .size(ui_text::UI)
+                    .line_height(ui_text::line())
+                    .wrapping(text::Wrapping::WordOrGlyph)
+                    .style(muted_text)
+                    .width(Fill),
+                kit::text_button("Reconnect", Some(m(AssistantMsg::Reconnect)), false),
+            ]
+            .spacing(km::TOOL_GAP)
+            .align_y(iced::Center),
+        )
     } else {
-        kit::text_button("Send", Some(m(AssistantMsg::Send)), true)
+        band(
+            row![
+                text("Waiting for an MCP client or port-8766 service.")
+                    .size(ui_text::UI)
+                    .line_height(ui_text::line())
+                    .wrapping(text::Wrapping::WordOrGlyph)
+                    .style(muted_text)
+                    .width(Fill),
+                kit::text_button(
+                    "Copy setup",
+                    Some(Message::Control(ControlMsg::CopySetup)),
+                    false,
+                ),
+            ]
+            .spacing(km::TOOL_GAP)
+            .align_y(iced::Center),
+        )
     };
-    let composer = row![input, action]
-        .spacing(km::TOOL_GAP)
-        .align_y(iced::Center);
 
-    column![
-        band(header),
-        rule(),
-        log,
-        rule(),
-        band(column![chips, composer].spacing(km::TOOL_GAP)),
-    ]
-    .height(Fill)
-    .into()
+    column![band(header), rule(), log, rule(), footer]
+        .height(Fill)
+        .into()
 }
 
 fn item_view<'a>(i: usize, item: &'a Item, theme: &'a Theme) -> Element<'a, Message> {
@@ -872,17 +1091,24 @@ fn item_view<'a>(i: usize, item: &'a Item, theme: &'a Theme) -> Element<'a, Mess
                 text(t.as_str())
                     .size(ui_text::UI)
                     .line_height(ui_text::line())
+                    .wrapping(text::Wrapping::WordOrGlyph)
             )
             .padding([km::TOOL_GAP, km::GRID_INSET_L])
+            .clip(true)
             .style(bubble_style),
         ]
         .width(Fill)
         .into(),
-        Item::Bot { content, .. } => markdown::view(
-            content.items(),
-            markdown::Settings::with_text_size(ui_text::UI, theme),
+        Item::Bot { content, .. } => container(
+            markdown::view(
+                content.items(),
+                markdown::Settings::with_text_size(ui_text::UI, theme),
+            )
+            .map(|uri| Message::FileOpen(FileOpenMsg::OpenUrl(uri.to_string()))),
         )
-        .map(|uri| Message::FileOpen(FileOpenMsg::OpenUrl(uri.to_string()))),
+        .width(Fill)
+        .clip(true)
+        .into(),
         Item::Note(n) => {
             // Thinking summaries: keep the latest line short.
             let last = n.trim().lines().last().unwrap_or("").trim();
@@ -890,14 +1116,18 @@ fn item_view<'a>(i: usize, item: &'a Item, theme: &'a Theme) -> Element<'a, Mess
             text(format!("› {short}"))
                 .size(ui_text::UI)
                 .line_height(ui_text::line())
+                .wrapping(text::Wrapping::WordOrGlyph)
                 .style(muted_text)
+                .width(Fill)
                 .into()
         }
         Item::Card(card) => card_view(i, card),
         Item::Error(e) => text(e.as_str())
             .size(ui_text::UI)
             .line_height(ui_text::line())
+            .wrapping(text::Wrapping::WordOrGlyph)
             .style(danger_text)
+            .width(Fill)
             .into(),
         Item::Stopped => kit::value_text("Stopped.", true),
     }
@@ -922,11 +1152,14 @@ fn card_view<'a>(i: usize, card: &'a Card) -> Element<'a, Message> {
     };
     let summary = row![
         mark,
-        kit::one_line(text(card.title.as_str()))
-            .size(ui_text::UI)
-            .line_height(ui_text::line())
-            .font(kit::SEMIBOLD)
-            .width(Fill),
+        container(
+            kit::one_line(text(card.title.as_str()))
+                .size(ui_text::UI)
+                .line_height(ui_text::line())
+                .font(kit::SEMIBOLD),
+        )
+        .width(Fill)
+        .clip(true),
         kit::value_text(time, true),
     ]
     .spacing(km::TOOL_GAP)
@@ -936,23 +1169,31 @@ fn card_view<'a>(i: usize, card: &'a Card) -> Element<'a, Message> {
             .on_press(m(AssistantMsg::ToggleCard(i)))
             .interaction(iced::mouse::Interaction::Pointer)
     ]
-    .spacing(km::TOOL_GAP);
+    .spacing(km::TOOL_GAP)
+    .width(Fill);
     if card.open {
         let mono = |s: &'a str| {
             container(
                 text(s)
                     .size(ui_text::UI_SMALL)
                     .line_height(ui_text::line())
-                    .font(Font::MONOSPACE),
+                    .font(Font::MONOSPACE)
+                    .wrapping(text::Wrapping::WordOrGlyph)
+                    .width(Fill),
             )
             .padding(km::TOOL_GAP)
             .width(Fill)
+            .clip(true)
             .style(|t: &Theme| container::Style {
                 background: Some(Background::Color(chrome::surface(t))),
                 ..Default::default()
             })
         };
-        col = col.push(kit::value_text(format!("{} · input", card.name), true));
+        col = col.push(
+            container(kit::value_text(format!("{} · input", card.name), true))
+                .width(Fill)
+                .clip(true),
+        );
         col = col.push(mono(card.args.as_str()));
         if !card.result.is_empty() {
             col = col.push(kit::value_text("result", true));
@@ -965,6 +1206,7 @@ fn card_view<'a>(i: usize, card: &'a Card) -> Element<'a, Message> {
     container(col)
         .padding([km::TOOL_GAP, km::GRID_INSET_L])
         .width(Fill)
+        .clip(true)
         .style(card_style(card.state))
         .into()
 }
@@ -1077,5 +1319,79 @@ mod tests {
         let png = ::image::load_from_memory(&bytes).expect("the extracted payload is the PNG");
         assert_eq!((png.width(), png.height()), (1, 1));
         assert!(decode_image("data:image/png;base64,***").is_none());
+    }
+
+    #[test]
+    fn mcp_header_reports_connected_without_port_8766_service() {
+        let p = AssistantPalette {
+            link: Link::NoService,
+            ..Default::default()
+        };
+        let connected = McpStatus {
+            enabled: true,
+            connected: true,
+            busy: false,
+            drawing: "plan.dwg",
+            path: "C:\\plan.dwg",
+        };
+        assert_eq!(header_state(&p, connected), (true, "plan.dwg".to_string()));
+
+        let busy = McpStatus {
+            busy: true,
+            ..connected
+        };
+        assert_eq!(
+            header_state(&p, busy),
+            (true, "MCP client working…".to_string())
+        );
+
+        let waiting = McpStatus {
+            enabled: true,
+            connected: false,
+            ..Default::default()
+        };
+        assert_eq!(
+            header_state(&p, waiting),
+            (false, "Waiting for MCP client".to_string())
+        );
+
+        let paused = McpStatus {
+            enabled: false,
+            connected: false,
+            ..Default::default()
+        };
+        assert_eq!(
+            header_state(&p, paused),
+            (false, "MCP is paused".to_string())
+        );
+    }
+
+    #[test]
+    fn mcp_calls_record_cards_only_when_no_chat_service_is_connected() {
+        let mut p = AssistantPalette {
+            link: Link::NoService,
+            ..Default::default()
+        };
+        let _ = p.record_mcp_call("entities_create", "{\"count\":2}".into(), true, 18, "completed".into());
+        let _ = p.record_mcp_call("command", "{\"cmd\":\"LINE\"}".into(), false, 4, "failed".into());
+        assert_eq!(p.mcp_calls, 2);
+        assert_eq!(p.items.len(), 2);
+        let Item::Card(ok_card) = &p.items[0] else {
+            panic!("expected ok card")
+        };
+        assert_eq!(ok_card.title, "Entities create");
+        assert_eq!(ok_card.state, CardState::Ok);
+        assert!(!ok_card.open);
+        let Item::Card(err_card) = &p.items[1] else {
+            panic!("expected failed card")
+        };
+        assert_eq!(err_card.state, CardState::Failed);
+        assert!(err_card.open);
+
+        // When a port-8766 chat service is connected, avoid duplicate cards.
+        let mut connected = palette();
+        let _ = connected.record_mcp_call("entities_create", "{}".into(), true, 5, "ok".into());
+        assert_eq!(connected.mcp_calls, 1);
+        assert!(connected.items.is_empty());
     }
 }

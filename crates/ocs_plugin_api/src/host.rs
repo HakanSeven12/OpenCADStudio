@@ -295,7 +295,8 @@ pub enum TableOperation {
     /// Add a new entity to a block definition, validated exactly as a new
     /// model-space entity is. The entity's owner is set by the host. Returns the
     /// new entity's handle. Edit and delete members with the ordinary entity
-    /// operations.
+    /// operations. The block `*Model_Space` is model space, also while a layout
+    /// is current (API v99).
     BlockEntityAdd { block: String, entity: EntityType },
     /// Create a simple linetype. `pattern` is signed lengths in drawing units:
     /// positive is a dash, negative a gap, zero a dot (2-12 elements with at
@@ -560,6 +561,79 @@ pub enum TableOperation {
         curves: Vec<CivilAlignmentCurve>,
         equations: Vec<CivilStationEquation>,
     },
+    /// Save a named UCS of `origin` and the directions of its X and Y axes,
+    /// in world coordinates; the current UCS stays. The axes are made unit
+    /// length and Y perpendicular to X. Refused for a name a UCS already has,
+    /// a coordinate that is not finite and axes on one line. One undo step;
+    /// returns the UCS's handle (API v99).
+    UcsCreate {
+        name: String,
+        origin: [f64; 3],
+        x_axis: [f64; 3],
+        y_axis: [f64; 3],
+    },
+    /// Register an application name, as xdata written under it does. Refused
+    /// for a name the drawing already has. One undo step; returns the
+    /// record's handle (API v99).
+    AppIdCreate { name: String },
+    /// Give the civil alignment `alignment` the alignment style `style` (an
+    /// `AECC_ALIGNMENT_STYLE` of the drawing). Its geometry, stations,
+    /// labels, profiles, name and layer stay. One undo step; returns
+    /// `alignment` (API v102).
+    CivilAlignmentStyleSet { alignment: Handle, style: Handle },
+    /// Give the civil profile `profile` the profile style `style` (an
+    /// `AECC_PROFILE_STYLE` of the drawing). Its geometry, labels, name and
+    /// layer stay. One undo step; returns `profile` (API v102).
+    CivilProfileStyleSet { profile: Handle, style: Handle },
+    /// Change how the civil style `style` draws its object: named values of
+    /// its components (surface, alignment, profile, profile view, point and
+    /// other object styles) and, for a point or marker style, its marker.
+    /// Every object in the style follows, and what is not given stays.
+    /// `marker_kind` is 0 dot, 1 blank, 2 plus, 3 x or 4 vertical line, plus
+    /// 32 for a circle and 64 for a square around it. Refused as a whole for
+    /// a component the style does not have, an unknown layer or linetype and
+    /// a value out of range. One undo step; returns `style` (API v102).
+    CivilStyleDisplaySet {
+        style: Handle,
+        components: Vec<CivilStyleComponent>,
+        marker_kind: Option<u16>,
+        marker_size: Option<f64>,
+    },
+    /// Change the text of the civil label style `style`: the height and
+    /// colour of its text components (all of them, or the one at index
+    /// `component`) and what the label is oriented to (0 the object, 1 the
+    /// view, 2 the world). What is not given stays. One undo step; returns
+    /// `style` (API v102).
+    CivilLabelStyleTextSet {
+        style: Handle,
+        component: Option<u16>,
+        height: Option<f64>,
+        color: Option<document::types::Color>,
+        orientation: Option<u8>,
+    },
+    /// Set the vertical exaggeration of the profile view style `style`; the
+    /// views whose vertical scale follows the style take it. One undo step;
+    /// returns `style` (API v102).
+    CivilProfileViewStyleExaggerationSet { style: Handle, exaggeration: f64 },
+}
+
+/// New values of one component of a civil style, in
+/// [`TableOperation::CivilStyleDisplaySet`]; `None` keeps the value.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct CivilStyleComponent {
+    /// 0 plan, 1 model, 2 profile, 3 section.
+    pub view: u8,
+    /// The component's place in that view's list.
+    pub index: u16,
+    pub visible: Option<bool>,
+    pub color: Option<document::types::Color>,
+    /// A layer of the drawing, by name.
+    pub layer: Option<String>,
+    /// A linetype of the drawing, by name.
+    pub linetype: Option<String>,
+    /// Hundredths of a millimetre; -1 ByLayer, -2 ByBlock, -3 default.
+    pub lineweight: Option<i16>,
+    pub linetype_scale: Option<f64>,
 }
 
 /// A station equation of
@@ -2749,18 +2823,28 @@ pub trait HostApi {
     /// drawing unit of the current annotation scale); and the drawing's numeric and point variables (`INSUNITS`,
     /// `MEASUREMENT`, `LUNITS`, `LUPREC`, `LTSCALE`, `PDMODE`, `PDSIZE`,
     /// `EXTMIN`, `EXTMAX`, `LIMMIN`, `LIMMAX`, `INSBASE`, ...). A point comes
-    /// back as text, `"x,y,z"`.
+    /// back as text, `"x,y,z"`. A plugin's request also reads the variables of
+    /// the program's settings that SETVAR knows (`LWDEFAULT`, `FRAME`, ...).
     fn system_variable(&self, _name: &str) -> Option<HostSettingValue> {
         None
+    }
+
+    /// [`Self::system_variable`] as the host answers a plugin's request: also
+    /// the variables SETVAR keeps in the program's settings, which it can only
+    /// read with the host at hand. A host need not implement it.
+    fn read_system_variable(&mut self, name: &str) -> Option<HostSettingValue> {
+        self.system_variable(name)
     }
 
     /// Set a named host setting without re-entering command dispatch.
     /// Returns the effective value after validation and normalization.
     ///
-    /// The desktop host sets `CLAYER`, `SNAPANG` (degrees) and what the next
-    /// `HATCH` starts with: `HPNAME` (a pattern name, refused when the pattern
-    /// file lacks it), `HPSCALE` (positive) and `HPANG` (degrees). All three
-    /// are read back by `system_variable` too.
+    /// The desktop host sets `CLAYER`, `SNAPANG` (degrees), `OSMODE` (the
+    /// running object snaps), `OSNAPZ` (0 to 2) and what the next `HATCH`
+    /// starts with: `HPNAME` (a pattern name, refused when the pattern file
+    /// lacks it), `HPSCALE` (positive) and `HPANG` (degrees).
+    /// `GEOMARKERVISIBILITY` (0 or 1) is kept with the drawing and is one
+    /// undo step. `system_variable` reads them all back too.
     fn set_system_variable(
         &mut self,
         _name: &str,

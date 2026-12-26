@@ -4,7 +4,8 @@ use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
-use document::classes::civil::{CorridorRegion, TargetKind};
+use document::classes::aec::civil::{CorridorRegion, TargetKind};
+use document::entities::ExtendedEntityData;
 use document::{Document, EntityType, Handle};
 use ocs_corridor::{Path, Placed, Site};
 use ocs_geom::geom2d::polyline::BulgeArc;
@@ -14,7 +15,7 @@ use ocs_tin::Vector2;
 /// The objects read so far: `None` for one that is no line or no surface.
 pub(super) struct Ground<'a> {
     document: &'a Document,
-    lines: HashMap<u64, Option<Vec<Piece>>>,
+    lines: HashMap<u64, Option<Line>>,
     surfaces: HashMap<u64, Option<Arc<TriangleCut>>>,
 }
 
@@ -23,40 +24,93 @@ enum Piece {
     Arc(BulgeArc),
 }
 
+/// A line target in plan.
+struct Line {
+    pieces: Vec<Piece>,
+    /// The elevations each piece starts and ends at, for a line that has
+    /// elevations of its own.
+    levels: Option<Vec<[f64; 2]>>,
+}
+
 /// A vertex in plan and the bulge of the piece it starts.
 type Vertex = ([f64; 2], f64);
 
-/// The plan vertices of a line target with their bulges, and whether it
-/// closes. `None` for an object whose plan is not told here.
-fn vertices(entity: &EntityType) -> Option<(Vec<Vertex>, bool)> {
+/// The vertices of a line target.
+struct Vertices {
+    plan: Vec<Vertex>,
+    closed: bool,
+    /// Each vertex's elevation. `None` for a line in plan alone: a polyline
+    /// or a line has one elevation or two, but no target takes them.
+    levels: Option<Vec<f64>>,
+}
+
+/// `None` for an object whose plan is not told here.
+fn vertices(document: &Document, entity: &EntityType) -> Option<Vertices> {
     match entity {
         EntityType::LwPolyline(p) if p.normal.z > 0.999_999 => {
-            let points = p.vertices.iter().map(|v| ([v.location.x, v.location.y], v.bulge));
-            Some((points.collect(), p.is_closed))
+            let plan = p.vertices.iter().map(|v| ([v.location.x, v.location.y], v.bulge)).collect();
+            Some(Vertices { plan, closed: p.is_closed, levels: None })
         }
-        EntityType::Line(l) => Some((vec![([l.start.x, l.start.y], 0.0), ([l.end.x, l.end.y], 0.0)], false)),
+        EntityType::Line(l) => {
+            let plan = vec![([l.start.x, l.start.y], 0.0), ([l.end.x, l.end.y], 0.0)];
+            Some(Vertices { plan, closed: false, levels: None })
+        }
+        // The vertices of a smoothed one are not on it.
+        EntityType::Polyline3D(p) if !p.flags.spline_fit => {
+            let plan = p.vertices.iter().map(|v| ([v.position.x, v.position.y], 0.0)).collect();
+            let levels = p.vertices.iter().map(|v| v.position.z).collect();
+            Some(Vertices { plan, closed: p.is_closed(), levels: Some(levels) })
+        }
+        EntityType::Extended(x) => {
+            let ExtendedEntityData::Civil(data) = &x.data else { return None };
+            // One that closes repeats its first point.
+            let points = super::civil::feature_line_points(data, x.common.handle.value(), document)?;
+            let plan = points.iter().map(|(p, bulge)| ([p[0], p[1]], *bulge)).collect();
+            Some(Vertices { plan, closed: false, levels: Some(points.iter().map(|(p, _)| p[2]).collect()) })
+        }
         _ => None,
     }
 }
 
-/// Adds what [`vertices`] reads of a line to a fingerprint.
-pub(super) fn hash_line(entity: &EntityType, hasher: &mut impl Hasher) -> Option<()> {
-    let (points, closed) = vertices(entity)?;
-    closed.hash(hasher);
-    for ([x, y], bulge) in points {
-        [x, y, bulge].map(f64::to_bits).hash(hasher);
-    }
-    Some(())
+/// Whether `entity` is a line with elevations of its own.
+pub(super) fn has_levels(document: &Document, entity: &EntityType) -> bool {
+    vertices(document, entity).is_some_and(|v| v.levels.is_some())
 }
 
-fn pieces(entity: &EntityType) -> Option<Vec<Piece>> {
-    let (points, closed) = vertices(entity)?;
-    let last = if closed { points.len() } else { points.len().saturating_sub(1) };
+/// Whether `entity` is a line a target can follow.
+pub(super) fn is_line(document: &Document, entity: &EntityType) -> bool {
+    vertices(document, entity).is_some()
+}
+
+/// A fingerprint of the line target `entity`, wherever the drawing keeps
+/// its vertices.
+pub(super) fn print(document: &Document, entity: &EntityType) -> Option<u64> {
+    let mut hasher = rustc_hash::FxHasher::default();
+    hash_line(vertices(document, entity)?, &mut hasher);
+    Some(hasher.finish())
+}
+
+fn hash_line(line: Vertices, hasher: &mut impl Hasher) {
+    line.closed.hash(hasher);
+    for ([x, y], bulge) in line.plan {
+        [x, y, bulge].map(f64::to_bits).hash(hasher);
+    }
+    for z in line.levels.into_iter().flatten() {
+        z.to_bits().hash(hasher);
+    }
+}
+
+fn line(document: &Document, entity: &EntityType) -> Option<Line> {
+    let Vertices { plan, closed, levels } = vertices(document, entity)?;
+    let count = plan.len();
+    let last = if closed { count } else { count.saturating_sub(1) };
     let piece = |i: usize| {
-        let ((a, bulge), (b, _)) = (points[i], points[(i + 1) % points.len()]);
+        let ((a, bulge), (b, _)) = (plan[i], plan[(i + 1) % count]);
         BulgeArc::from_bulge(a, b, bulge).map_or(Piece::Line(a, b), Piece::Arc)
     };
-    Some((0..last).map(piece).collect())
+    let pieces = (0..last).map(piece).collect();
+    let levels = levels.map(|z| (0..last).map(|i| [z[i], z[(i + 1) % count]]).collect());
+    Some(Line { pieces, levels })
 }
 
 impl<'a> Ground<'a> {
@@ -70,8 +124,13 @@ impl<'a> Ground<'a> {
 
     /// Reads the line target `handle`; whether it is one.
     pub fn line(&mut self, handle: u64) -> bool {
-        let read = || pieces(self.document.get_entity(Handle::new(handle))?);
+        let read = || line(self.document, self.document.get_entity(Handle::new(handle))?);
         self.lines.entry(handle).or_insert_with(read).is_some()
+    }
+
+    /// Reads the line target `handle`; whether it is one with elevations.
+    pub fn level_line(&mut self, handle: u64) -> bool {
+        self.line(handle) && self.lines[&handle].as_ref().is_some_and(|l| l.levels.is_some())
     }
 
     /// Reads the surface `handle`; whether it is one.
@@ -97,7 +156,7 @@ impl Ground<'_> {
         let settings = &region.frequency;
         let mut out = Vec::new();
         for target in region.targets.iter().filter(|t| t.kind == TargetKind::Offset).flat_map(|t| &t.objects) {
-            let Some(Some(pieces)) = self.lines.get(target) else {
+            let Some(Some(Line { pieces, .. })) = self.lines.get(target) else {
                 continue;
             };
             let ends = |p: &Piece| match p {
@@ -129,40 +188,55 @@ fn local(at: &Placed, p: [f64; 2]) -> [f64; 2] {
     [v[0] * d[0] + v[1] * d[1], v[0] * d[1] - v[1] * d[0]]
 }
 
-impl Site for Ground<'_> {
-    fn offsets(&self, target: u64, at: &Placed) -> Vec<f64> {
-        let mut out = Vec::new();
-        for piece in self.lines.get(&target).into_iter().flatten().flatten() {
-            match piece {
-                Piece::Line(a, b) => {
-                    let (a, b) = (local(at, *a), local(at, *b));
-                    let on = [a, b].into_iter().filter(|p| p[0].abs() <= ON_SECTION);
-                    let ends = out.len();
-                    out.extend(on.map(|p| p[1]));
-                    if out.len() == ends && a[0] * b[0] < 0.0 {
-                        out.push(a[1] + (b[1] - a[1]) * a[0] / (a[0] - b[0]));
-                    }
-                }
-                Piece::Arc(arc) => {
-                    let ends = [0.0, 1.0].map(|t| local(at, arc.sample(t)));
-                    out.extend(ends.iter().filter(|p| p[0].abs() <= ON_SECTION).map(|p| p[1]));
-                    let c = local(at, arc.center);
-                    let reach = arc.radius * arc.radius - c[0] * c[0];
-                    if reach < 0.0 {
-                        continue;
-                    }
-                    for o in [c[1] - reach.sqrt(), c[1] + reach.sqrt()] {
-                        let x = at.point[0] + at.direction[1] * o - arc.center[0];
-                        let y = at.point[1] - at.direction[0] * o - arc.center[1];
-                        let turn = (y.atan2(x) - arc.start_angle) * arc.sweep.signum();
-                        if turn.rem_euclid(std::f64::consts::TAU) <= arc.sweep.abs() + 1e-9 {
-                            out.push(o);
-                        }
-                    }
+/// Where `piece` crosses the section: the offset, and how far along the
+/// piece that is, from 0 to 1.
+fn crossings(piece: &Piece, at: &Placed) -> Vec<(f64, f64)> {
+    let mut out = Vec::new();
+    match piece {
+        Piece::Line(a, b) => {
+            let (a, b) = (local(at, *a), local(at, *b));
+            let on = [(a, 0.0), (b, 1.0)].into_iter().filter(|(p, _)| p[0].abs() <= ON_SECTION);
+            out.extend(on.map(|(p, t)| (p[1], t)));
+            if out.is_empty() && a[0] * b[0] < 0.0 {
+                let t = a[0] / (a[0] - b[0]);
+                out.push((a[1] + (b[1] - a[1]) * t, t));
+            }
+        }
+        Piece::Arc(arc) => {
+            let ends = [0.0, 1.0].map(|t| (local(at, arc.sample(t)), t));
+            out.extend(ends.iter().filter(|(p, _)| p[0].abs() <= ON_SECTION).map(|(p, t)| (p[1], *t)));
+            let c = local(at, arc.center);
+            let reach = arc.radius * arc.radius - c[0] * c[0];
+            if reach < 0.0 {
+                return out;
+            }
+            for o in [c[1] - reach.sqrt(), c[1] + reach.sqrt()] {
+                let x = at.point[0] + at.direction[1] * o - arc.center[0];
+                let y = at.point[1] - at.direction[0] * o - arc.center[1];
+                let turn = ((y.atan2(x) - arc.start_angle) * arc.sweep.signum()).rem_euclid(std::f64::consts::TAU);
+                if turn <= arc.sweep.abs() + 1e-9 {
+                    out.push((o, (turn / arc.sweep.abs()).min(1.0)));
                 }
             }
         }
-        out
+    }
+    out
+}
+
+impl Site for Ground<'_> {
+    fn offsets(&self, target: u64, at: &Placed) -> Vec<f64> {
+        let line = self.lines.get(&target).into_iter().flatten();
+        line.flat_map(|l| &l.pieces).flat_map(|p| crossings(p, at)).map(|(o, _)| o).collect()
+    }
+
+    fn levels(&self, target: u64, at: &Placed) -> Vec<[f64; 2]> {
+        let Some(Some(Line { pieces, levels: Some(levels) })) = self.lines.get(&target) else {
+            return Vec::new();
+        };
+        let along = |(p, [a, b]): (&Piece, &[f64; 2])| {
+            crossings(p, at).into_iter().map(|(o, t)| [o, a + (b - a) * t]).collect::<Vec<_>>()
+        };
+        pieces.iter().zip(levels).flat_map(along).collect()
     }
 
     fn ground(&self, surface: u64, at: &Placed, from: f64, to: f64) -> Vec<Vec<[f64; 2]>> {

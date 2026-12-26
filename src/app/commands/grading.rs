@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 
-use document::classes::civil as c3d;
+use document::classes::aec::civil as c3d;
 use document::Handle;
 use iced::Task;
 
@@ -20,7 +20,7 @@ use crate::scene::grading;
 use crate::ui::dock::PanelId;
 use crate::ui::window::grading_dialogs::{
     button_label, menu_items, set_lock, set_param, AutoBalanceWindow, CreateGroupWindow, CriteriaSetWindow, CriteriaWindow, ElevationEditor, EndCriteriaWindow, ElevationMsg, ElevationRow, GradingDialogMsg as G, GradingDoc, GradingEditor, GradingMenu,
-    Folds, FromSurfaceWindow, GradingPropsWindow, GradingStyleDetailWindow, GradingStyleWindow, GradingTools, GradingWindow, GroupPropsWindow, InsertPointWindow, LayerWindow, ParamKey, SelectGroupWindow,
+    Folds, FromSurfaceWindow, GradingPropsWindow, GradingStyleDetailWindow, GradingStyleWindow, GradingTools, GradingWindow, GroupPropsWindow, InfillStyleWindow, InsertPointWindow, LayerWindow, ParamKey, SelectGroupWindow,
     SelectSurfaceWindow, StyleAct, StyleMsg, ToolNames, VolumeTools, GRADING_COMPONENTS, MARKER_SIZES,
 };
 use crate::ui::window::parcel_dialogs::{Multiline, StyleField};
@@ -428,6 +428,7 @@ fn fresh_doc(doc: &document::Document) -> GradingDoc {
         criteria,
         expanded: false,
         styles: Default::default(),
+        infill_style: None,
         edits: Vec::new(),
         precision: usize::try_from(doc.header.linear_unit_precision).unwrap_or(3).min(8),
         unit: unit_of(doc),
@@ -1288,6 +1289,15 @@ impl OpenCADStudio {
             self.dialogs.grading_dialogs.then = Some(Then::Infill);
             return self.open_create_grading_group();
         }
+        // Measured: the drawing's first infill asks the style, its first
+        // style by name at the start; Cancel ends without an infill and
+        // asks again next time. So does a style the drawing no longer has.
+        let mut styles = grading_style_names(&self.tabs[self.active_tab].scene.session.document);
+        if !self.grading_doc().infill_style.as_ref().is_some_and(|s| styles.contains(s)) {
+            styles.sort_by_key(|s| s.to_lowercase());
+            self.dialogs.grading_dialogs.then = Some(Then::Infill);
+            return self.grading_window(GradingWindow::InfillStyle(InfillStyleWindow { styles, style: 0, menu: false, last: StyleAct::Edit }));
+        }
         let i = self.active_tab;
         self.run_grading_command(i, Box::new(GradingInfillCommand));
     }
@@ -1298,6 +1308,7 @@ impl OpenCADStudio {
         let i = self.active_tab;
         let Some(group) = self.grading_group() else { return };
         let layer = self.grading_doc().layer.clone();
+        let style = self.grading_doc().infill_style.clone().unwrap_or_default();
         let mut xy = args.split_whitespace().filter_map(|v| v.parse::<f64>().ok());
         let (Some(x), Some(y)) = (xy.next(), xy.next()) else { return };
         self.push_undo_snapshot(i, "CREATEGRADINGINFILL");
@@ -1306,7 +1317,7 @@ impl OpenCADStudio {
             return self.command_line.push_error(&crate::t!("The layer cannot be made."));
         }
         let doc = &mut self.tabs[i].scene.session.document;
-        match grading::add_infill(doc, Handle::new(group), [x, y], &layer) {
+        match grading::add_infill(doc, Handle::new(group), [x, y], &layer, &style) {
             Ok(Some(_)) => {
                 self.tabs[i].dirty = true;
                 self.tabs[i].scene.bump_geometry();
@@ -1775,6 +1786,11 @@ impl OpenCADStudio {
             }
             // A style list's Pick from Drawing: the picked grading's cut
             // (or fill) style.
+            Some(GradingWindow::InfillStyle(w)) if what == "cutstyle" => {
+                if let Some(k) = entity.and_then(grading::link_of).and_then(|l| w.styles.iter().position(|s| *s == l.styles[0])) {
+                    w.style = k;
+                }
+            }
             Some(GradingWindow::GradingProps(w)) if what == "cutstyle" || what == "fillstyle" => {
                 let fill = usize::from(what == "fillstyle");
                 if let Some(k) = entity.and_then(grading::link_of).and_then(|l| w.styles.iter().position(|s| *s == l.styles[fill])) {
@@ -2136,6 +2152,7 @@ impl OpenCADStudio {
                 match top {
                     Some(GradingWindow::GradingProps(w)) => w.style_menu = list,
                     Some(GradingWindow::CreateGroup(w)) => w.style_menu = list.is_some(),
+                    Some(GradingWindow::InfillStyle(w)) => w.menu = list.is_some(),
                     _ => {}
                 }
                 self.refit_tool_window(ModalKind::Grading);
@@ -2150,6 +2167,10 @@ impl OpenCADStudio {
                         w.style_menu = false;
                         w.style_last = act;
                     }
+                    Some(GradingWindow::InfillStyle(w)) => {
+                        w.menu = false;
+                        w.last = act;
+                    }
                     _ => {}
                 }
                 self.refit_tool_window(ModalKind::Grading);
@@ -2158,6 +2179,13 @@ impl OpenCADStudio {
                     (Some(GradingWindow::GradingProps(_)), act) => self.open_grading_style(fill, act),
                     (Some(GradingWindow::CreateGroup(_)), StyleAct::Copy) => self.copy_group_surface_style(),
                     (Some(GradingWindow::CreateGroup(_)), StyleAct::Pick) => self.grading_pick_start("surfstyle"),
+                    // Measured: "Select a Grading or [Site]:", the picked
+                    // grading's style (its cut style).
+                    (Some(GradingWindow::InfillStyle(_)), StyleAct::Pick) => self.grading_pick_start("cutstyle"),
+                    (Some(GradingWindow::InfillStyle(w)), act) => {
+                        let current = w.styles.get(w.style).cloned().unwrap_or_default();
+                        self.open_grading_style_of(current, false, None, act);
+                    }
                     _ => {}
                 }
             }
@@ -2268,6 +2296,11 @@ impl OpenCADStudio {
                     self.reset_modal_geometry();
                 }
             }
+            G::InfillStyle(s) => {
+                if let Some(GradingWindow::InfillStyle(w)) = top {
+                    w.style = w.styles.iter().position(|x| *x == s).unwrap_or(w.style);
+                }
+            }
             G::Set(s) => match top {
                 Some(GradingWindow::CriteriaSet(w)) => w.set = w.sets.iter().position(|x| *x == s).unwrap_or(w.set),
                 Some(GradingWindow::EndCriteria(w)) => {
@@ -2324,6 +2357,7 @@ impl OpenCADStudio {
                     "from_surface" => "The rows take the surface's elevations, raised by the height when it is relative; grade breaks are added where the line crosses the surface's triangles.",
                     "layer" => "New gradings and infills are drawn on this layer; it is made when missing.",
                     "set" => "The criteria list of the pallet shows the criteria of the set picked.",
+                    "infill_style" => "Infills in this drawing take the style picked.",
                     "criteria" => "A locked value is used as it is; the others are asked while grading.",
                     "grading_props" => "The grading's group and its cut and fill styles; the criteria it is made with is shown only.",
                     "group_props" => "The group's automatic surface, its tessellation and its volume base surface.",
@@ -2369,6 +2403,10 @@ impl OpenCADStudio {
                 if !layer.is_empty() {
                     self.grading_doc().layer = layer;
                 }
+                self.grading_pop();
+            }
+            GradingWindow::InfillStyle(w) => {
+                self.grading_doc().infill_style = w.styles.get(w.style).cloned();
                 self.grading_pop();
             }
             GradingWindow::CriteriaSet(w) => {
@@ -2927,7 +2965,7 @@ impl OpenCADStudio {
                     let (cut, fill) = (keep(p.cut_style), keep(p.fill_style));
                     let renamed = |old: Option<String>| if editing && old.as_deref() == Some(w.title.as_str()) { Some(name.clone()) } else { old };
                     let (cut, fill) = (renamed(cut), renamed(fill));
-                    p.styles = styles;
+                    p.styles = styles.clone();
                     let at = |n: Option<String>, k: usize| n.and_then(|n| p.styles.iter().position(|s| *s == n)).unwrap_or(k);
                     p.cut_style = at(cut, p.cut_style);
                     p.fill_style = at(fill, p.fill_style);
@@ -2935,11 +2973,17 @@ impl OpenCADStudio {
                         if w.fill { p.fill_style = k } else { p.cut_style = k }
                     }
                 }
+                // The infills' list: the style written picked.
+                if let Some(GradingWindow::InfillStyle(p)) = d.windows.iter_mut().rev().find(|x| matches!(x, GradingWindow::InfillStyle(_))) {
+                    p.styles = styles;
+                    p.styles.sort_by_key(|s| s.to_lowercase());
+                    p.style = p.styles.iter().position(|s| *s == name).unwrap_or(0);
+                }
                 // The pallet's list it came from takes the style written; a
                 // style renamed keeps its place in the others.
                 let id = self.tabs[i].id;
                 if let Some(t) = self.dialogs.grading_dialogs.docs.get_mut(&id) {
-                    for s in t.styles.iter_mut().filter(|s| editing && s.as_deref() == Some(w.title.as_str())) {
+                    for s in t.styles.iter_mut().chain([&mut t.infill_style]).filter(|s| editing && s.as_deref() == Some(w.title.as_str())) {
                         *s = Some(name.clone());
                     }
                     if let Some(k) = w.tools {
@@ -3862,6 +3906,17 @@ impl OpenCADStudio {
             (GradingWindow::Layer(_), "layer") => m(G::Layer(value.into())),
             (GradingWindow::Layer(_), "layer_open") => m(G::OpenLayer),
             (GradingWindow::CriteriaSet(_), "set") => m(G::Set(value.into())),
+            (GradingWindow::InfillStyle(_), "style") => m(G::InfillStyle(value.into())),
+            (GradingWindow::InfillStyle(_), "style_menu") => m(G::StyleMenu(on.then_some(false))),
+            (GradingWindow::InfillStyle(_), "style_new" | "style_copy" | "style_edit" | "style_pick") => m(G::StyleAct(
+                false,
+                match key {
+                    "style_new" => StyleAct::New,
+                    "style_copy" => StyleAct::Copy,
+                    "style_pick" => StyleAct::Pick,
+                    _ => StyleAct::Edit,
+                },
+            )),
             (GradingWindow::EndCriteria(_), "set") => m(G::Set(value.into())),
             (GradingWindow::EndCriteria(_), "criteria") => m(G::EndCriteria(value.into())),
             (GradingWindow::Criteria(_), "name") => m(G::CriteriaName(value.into())),

@@ -812,9 +812,14 @@ fn explode_leader(leader: &document::entities::Leader, doc: &Document) -> Vec<En
     common.owner_handle = Handle::NULL;
     common.reactors.clear();
     // Reuse the live path (including spline leaders), hook and all arrow kinds.
-    // The document-only explode API bakes at annotation scale 1.
+    // An annotative leader is baked at the scale it is drawn at.
+    let scale = if crate::entities::annotative::object_is_annotative(doc, &leader.common) {
+        crate::entities::annotative::annotative_object_scale(leader.common.handle, doc) as f32
+    } else {
+        1.0
+    };
     let wires = crate::display::dim_geom::with_lines_to_tip(|| {
-        leader.tessellate(doc, Handle::NULL, false, [1.0; 4], 1.0, 1.0)
+        leader.tessellate(doc, Handle::NULL, false, [1.0; 4], 1.0, scale)
     });
     // After the leader come the members of its arrow block that keep a
     // colour of their own.
@@ -3187,6 +3192,46 @@ mod tests {
             solids, 2,
             "expected 2 filled (SOLID) arrowheads, got {solids}"
         );
+    }
+
+    /// The deviations of DIMTOL are in the saved picture, as they are on
+    /// screen, from the style and from an override (#5854).
+    #[test]
+    fn a_tolerance_is_baked_beside_the_measurement() {
+        use document::xdata::XDataValue::{Integer16, Real};
+        for overridden in [false, true] {
+            let mut doc = Document::new();
+            let mut dim = document::entities::DimensionLinear::new(
+                Vector3::ZERO,
+                Vector3::new(40.0, 0.0, 0.0),
+            );
+            dim.definition_point = Vector3::new(40.0, 10.0, 0.0);
+            dim.base.text_middle_point = Vector3::new(20.0, 10.0, 0.0);
+            dim.base.actual_measurement = 40.0;
+            if overridden {
+                for (code, value) in [(71, Integer16(1)), (47, Real(0.0)), (48, Real(0.03))] {
+                    crate::entities::dim_override::set_on_common(
+                        &mut dim.base.common,
+                        code,
+                        Some(value),
+                    );
+                }
+            } else {
+                let name = dim.base.style_name.clone();
+                let style = doc.dim_styles.get_mut(&name).expect("the dimension's style");
+                (style.dimtol, style.dimtp, style.dimtm) = (true, 0.0, 0.03);
+            }
+            let texts: Vec<String> = explode_dimension(&Dimension::Linear(dim), &doc)
+                .into_iter()
+                .filter_map(|entity| match entity {
+                    EntityType::Text(text) => Some(text.value),
+                    EntityType::MText(text) => Some(text.value.clone()),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(texts.len(), 2, "{texts:?}");
+            assert!(texts[0].starts_with("40") && texts[1].contains("03"), "{texts:?}");
+        }
     }
 
     // An angular dimension must bake its swept ARC (not just two rays), else a

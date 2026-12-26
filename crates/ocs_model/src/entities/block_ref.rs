@@ -186,6 +186,19 @@ pub fn insert_transform_with_base(insert: &Insert, base: Vector3) -> Transform {
         .then(&insert.get_transform())
 }
 
+/// A transform as a matrix. Its axes are the transform's own. Read off as the
+/// difference of two transformed points instead, a millimetre block placed
+/// from millions of metres away loses digits, and lands about a metre off.
+pub fn transform_matrix(transform: &Transform) -> glam::DMat4 {
+    glam::DMat4::from_cols_array_2d(&transform.matrix.m).transpose()
+}
+
+/// [`insert_transform`] as a matrix: block coordinates to the coordinates the
+/// reference is drawn in.
+pub fn insert_matrix(document: &Document, insert: &Insert) -> glam::DMat4 {
+    transform_matrix(&insert_transform(document, insert))
+}
+
 pub fn insert_transform_with_policy(
     document: &Document,
     insert: &Insert,
@@ -575,6 +588,41 @@ pub fn normalize_block_terminators(document: &mut document::Document) {
         }
         if let Some(record) = document.block_records.get_mut(&name) {
             record.block_end_handle = end_handle;
+        }
+    }
+}
+
+#[cfg(test)]
+mod matrix_tests {
+    use super::*;
+
+    /// A millimetre block with coordinates in the billions, turned about the
+    /// drawing's origin and moved back: the matrix takes its points where the
+    /// transform does, to a hundredth of a millimetre.
+    #[test]
+    fn the_matrix_of_a_far_reference_takes_points_where_its_transform_does() {
+        let document = Document::new();
+        for degrees in [0.0_f64, 45.0, 90.0, 137.0, -17.5] {
+            let (sin, cos) = degrees.to_radians().sin_cos();
+            let at = Vector3::new(
+                500_000.0 - (cos * 500_000.0 - sin * 6_900_000.0),
+                6_900_000.0 - (sin * 500_000.0 + cos * 6_900_000.0),
+                5.0,
+            );
+            let insert = Insert::new("Far", at)
+                .with_scale(0.001, 0.001, 0.001)
+                .with_rotation(degrees.to_radians());
+            let matrix = insert_matrix(&document, &insert);
+            for p in [
+                Vector3::ZERO,
+                Vector3::new(500_000_000.0, 6_900_000_000.0, 20_000.0),
+                Vector3::new(500_012_000.0, 6_900_080_000.0, 18_000.0),
+            ] {
+                let want = insert_transform(&document, &insert).apply(p);
+                let got = matrix.transform_point3(glam::DVec3::new(p.x, p.y, p.z));
+                let off = (got - glam::DVec3::new(want.x, want.y, want.z)).length();
+                assert!(off < 1e-5, "turned {degrees}: {off} m off at {p:?}");
+            }
         }
     }
 }

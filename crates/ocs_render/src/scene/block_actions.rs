@@ -652,6 +652,8 @@ pub fn supported_for(kind: Kind, e: &EntityType) -> bool {
                     | EntityType::Shape(_)
                     | EntityType::Tolerance(_)
                     | EntityType::Table(_)
+                    | EntityType::Underlay(_)
+                    | EntityType::Ole2Frame(_)
                     | EntityType::XLine(_)
             ))
 }

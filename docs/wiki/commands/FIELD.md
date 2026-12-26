@@ -35,3 +35,4 @@ ribbon: Insert tab › Data panel
 - The text is placed in the current text style.
 - Use [`UPDATEFIELD`](UPDATEFIELD-Command) to refresh field values.
 - The default text height in angle brackets uses the drawing's length format ([`LUNITS`](LUNITS-System-Variable), [`LUPREC`](LUPREC-System-Variable)).
+- A field goes along when its text, its block or its attribute definition goes to another drawing: with copy and paste, `WBLOCK`, `INSERT` of a file, and the block and tool palettes.

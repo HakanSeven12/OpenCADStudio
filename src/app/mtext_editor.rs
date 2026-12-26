@@ -987,12 +987,21 @@ impl super::OpenCADStudio {
         let entity = EntityType::MText(Box::new(mt.clone()));
         let anno = 1.0;
         // The editor shows the strokes over what is really behind it: the
-        // sheet in a paper layout, the model background otherwise. On a light
-        // sheet the text is black, as colour 7 is drawn there; on a dark
-        // background it keeps its light grey.
+        // sheet in a paper layout, the model background otherwise. Resolve
+        // an MTEXT's entity colour just as the drawing does, including
+        // ByLayer and true colours. The fallback ink is for new text and
+        // table cells, which have no existing MTEXT colour to preserve.
         let bg = self.tabs[i].scene.current_bg();
-        let ink = preview_ink(bg);
         let as_cell = self.table_edit_ui.table_cell_editor.is_some();
+        let ink = if !as_cell && (ed.original.is_some() || ed.object_color.is_some()) {
+            crate::scene::view::render::render_style_for_common_viewport(
+                &self.tabs[i].scene.session.document,
+                &mt.common,
+                None,
+            ).0
+        } else {
+            preview_ink(bg)
+        };
         let mut wires: Vec<WireModel> = crate::entities::mtext::laid_out_as_cell_text(as_cell, || crate::entities::mtext::laid_out_for_editor(|| tessellate::tessellate(
             &self.tabs[i].scene.session.document,
             ed.editing.unwrap_or(Handle::new(1)),

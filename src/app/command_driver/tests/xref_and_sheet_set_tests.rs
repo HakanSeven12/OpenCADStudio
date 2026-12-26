@@ -861,6 +861,49 @@ mod xref_and_sheet_set_tests {
         assert_eq!(referenced_entity_count(&app, app.active_tab, record), 0);
     }
 
+    /// A nested drawing saved in another tab is read again with its parent,
+    /// and neither stays stale.
+    #[test]
+    fn a_saved_nested_source_is_current_after_the_automatic_reload() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |name: &str, child: Option<&str>| {
+            let mut doc = document::Document::new();
+            if let Some(child) = child {
+                let mut block = document::tables::BlockRecord::new(child);
+                block.flags.is_xref = true;
+                block.xref_path = format!("{child}.dwg");
+                block.handle = doc.allocate_handle();
+                doc.block_records.add(block).unwrap();
+                let insert = document::entities::Insert::new(child, document::types::Vector3::ZERO);
+                doc.add_entity(document::EntityType::Insert(insert)).unwrap();
+            }
+            let path = dir.path().join(format!("{name}.dwg"));
+            crate::io::save(&doc, &path).unwrap();
+            path
+        };
+        let inner = write("INNER", None);
+        write("MID", Some("INNER"));
+        let host = write("HOST", Some("MID"));
+        let mut app = OpenCADStudio::new_for_test();
+        let task = app.update(crate::app::Message::FileOpen(
+            crate::ui::messages::FileOpenMsg::OpenRecent(host),
+        ));
+        app.drive_headless_task(task).unwrap();
+        let statuses = |app: &mut OpenCADStudio| {
+            app.refresh_xref_manager();
+            let entries = &app.xref_ui.xref_manager.entries;
+            entries.iter().map(|e| e.status).collect::<Vec<_>>()
+        };
+        use crate::io::xref_model::RefStatus::{Loaded, Stale};
+        assert_eq!(statuses(&mut app), [Loaded, Loaded]);
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
+        let file = std::fs::OpenOptions::new().write(true).open(&inner).unwrap();
+        file.set_modified(later).unwrap();
+        assert_eq!(statuses(&mut app), [Stale, Stale]);
+        app.reload_xrefs_pointing_at(usize::MAX, &inner);
+        assert_eq!(statuses(&mut app), [Loaded, Loaded]);
+    }
+
     /// A Text hosting a whole-text FILENAME field, so its value is the
     /// drawing's file name. The drawing is named first so the field resolves.
     fn file_name_field_text(app: &mut OpenCADStudio, name: &str) -> document::Handle {

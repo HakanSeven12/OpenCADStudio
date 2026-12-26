@@ -375,20 +375,27 @@ impl OpenCADStudio {
                 continue;
             }
             self.tabs[j].record_xref_reads(&infos);
-            // The stat cache reports the saved file as current again.
+            // The stat cache reports what was read again as current: each
+            // reloaded reference and everything under it. Rows come after
+            // their parents.
             let fresh = crate::io::xref::collect_entries_with_prev(
                 &self.tabs[j].scene.session.document,
                 &base_dir,
                 self.tabs[j].xref_unloaded.as_set(),
-                &self.tabs[j].xref_stat_cache.0,
+                &Default::default(),
             );
+            let failed = crate::io::xref_model::RefBaseline::NeedsReload;
+            let mut current: rustc_hash::FxHashSet<u64> = keys
+                .iter()
+                .map(|key| key.value())
+                .filter(|key| self.tabs[j].xref_stat_cache.0.get(key) != Some(&failed))
+                .collect();
             for entry in &fresh {
-                if keys.contains(&document::Handle::new(entry.key))
-                    && entry.status == crate::io::xref_model::RefStatus::Loaded
-                {
-                    if let Some(modified) = entry.modified {
-                        self.tabs[j].xref_stat_cache.insert(entry.key, modified);
-                    }
+                if entry.parent_key.is_some_and(|parent| current.contains(&parent)) {
+                    current.insert(entry.key);
+                }
+                if let Some(modified) = entry.modified.filter(|_| current.contains(&entry.key)) {
+                    self.tabs[j].xref_stat_cache.insert(entry.key, modified);
                 }
             }
             self.tabs[j].dirty = true;

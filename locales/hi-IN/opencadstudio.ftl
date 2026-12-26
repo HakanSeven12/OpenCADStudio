@@ -2146,7 +2146,6 @@ common =
     .select-by-paper = कागज़ के अनुसार चुनें
     .page-setup-for-the-selected-layouts = चयनित लेआउट का पेज सेटअप
     .save-the-page-setups-to-the-layouts = पेज सेटअप को लेआउट में सहेजें
-    .no-named-page-setups-create-them-in-pagesetup-or-psetupin = इस ड्रॉइंग में कोई नामित पेज सेटअप नहीं है। उन्हें PAGESETUP में नया से बनाएँ या PSETUPIN से आयात करें।
     .pdf = PDF
     .dwf = DWF
     .dgn = DGN

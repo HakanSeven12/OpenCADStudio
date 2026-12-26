@@ -2162,7 +2162,6 @@ common =
     .select-by-paper = Sélectionner par papier
     .page-setup-for-the-selected-layouts = Mise en page des présentations sélectionnées
     .save-the-page-setups-to-the-layouts = Enregistrer les mises en page dans les présentations
-    .no-named-page-setups-create-them-in-pagesetup-or-psetupin = Aucune mise en page nommée dans ce dessin. Créez-en avec Nouveau dans PAGESETUP ou importez-les avec PSETUPIN.
     .pdf = PDF
     .dwf = DWF
     .dgn = DGN

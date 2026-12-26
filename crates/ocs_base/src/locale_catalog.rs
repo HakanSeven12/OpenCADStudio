@@ -8712,7 +8712,6 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Select by paper" => Some(("common", "select-by-paper")),
         "Page setup for the selected layouts" => Some(("common", "page-setup-for-the-selected-layouts")),
         "Save the page setups to the layouts" => Some(("common", "save-the-page-setups-to-the-layouts")),
-        "No named page setups in this drawing. Create them with New in PAGESETUP, or bring them in with PSETUPIN." => Some(("common", "no-named-page-setups-create-them-in-pagesetup-or-psetupin")),
         "PDF" => Some(("common", "pdf")),
         "DWF" => Some(("common", "dwf")),
         "DGN" => Some(("common", "dgn")),

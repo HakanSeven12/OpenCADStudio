@@ -2178,7 +2178,6 @@ common =
     .select-by-paper = التحديد حسب الورق
     .page-setup-for-the-selected-layouts = إعداد الصفحة للتخطيطات المحددة
     .save-the-page-setups-to-the-layouts = حفظ إعدادات الصفحة في التخطيطات
-    .no-named-page-setups-create-them-in-pagesetup-or-psetupin = لا توجد إعدادات صفحة مسماة في هذا الرسم. أنشئها باستخدام جديد في PAGESETUP أو استوردها باستخدام PSETUPIN.
     .pdf = PDF
     .dwf = DWF
     .dgn = DGN

@@ -2163,7 +2163,6 @@ common =
     .select-by-paper = Επιλογή ανά χαρτί
     .page-setup-for-the-selected-layouts = Διαμόρφωση σελίδας των επιλεγμένων διατάξεων
     .save-the-page-setups-to-the-layouts = Αποθήκευση των διαμορφώσεων σελίδας στις διατάξεις
-    .no-named-page-setups-create-them-in-pagesetup-or-psetupin = Δεν υπάρχουν ονομασμένες διαμορφώσεις σελίδας σε αυτό το σχέδιο. Δημιουργήστε τις με Νέα στο PAGESETUP ή εισαγάγετέ τις με PSETUPIN.
     .pdf = PDF
     .dwf = DWF
     .dgn = DGN

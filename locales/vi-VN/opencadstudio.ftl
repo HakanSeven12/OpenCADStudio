@@ -2163,7 +2163,6 @@ common =
     .select-by-paper = Chọn theo khổ giấy
     .page-setup-for-the-selected-layouts = Thiết lập trang cho các bố cục đã chọn
     .save-the-page-setups-to-the-layouts = Lưu thiết lập trang vào các bố cục
-    .no-named-page-setups-create-them-in-pagesetup-or-psetupin = Bản vẽ này không có thiết lập trang được đặt tên. Hãy tạo bằng Mới trong PAGESETUP hoặc nhập bằng PSETUPIN.
     .pdf = PDF
     .dwf = DWF
     .dgn = DGN

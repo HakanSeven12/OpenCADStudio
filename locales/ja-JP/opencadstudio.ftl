@@ -2149,7 +2149,6 @@ common =
     .select-by-paper = 用紙で選択
     .page-setup-for-the-selected-layouts = 選択したレイアウトのページ設定
     .save-the-page-setups-to-the-layouts = ページ設定をレイアウトに保存
-    .no-named-page-setups-create-them-in-pagesetup-or-psetupin = この図面には名前の付いたページ設定がありません。PAGESETUP の［新規］で作成するか、PSETUPIN で読み込んでください。
     .pdf = PDF
     .dwf = DWF
     .dgn = DGN

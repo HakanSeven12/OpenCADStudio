@@ -2161,7 +2161,6 @@ common =
     .select-by-paper = Valitse paperin mukaan
     .page-setup-for-the-selected-layouts = Valittujen asettelujen sivuasetus
     .save-the-page-setups-to-the-layouts = Tallenna sivuasetukset asetteluihin
-    .no-named-page-setups-create-them-in-pagesetup-or-psetupin = Piirustuksessa ei ole nimettyjä sivuasetuksia. Luo niitä PAGESETUP-komennon Uusi-painikkeella tai tuo PSETUPIN-komennolla.
     .pdf = PDF
     .dwf = DWF
     .dgn = DGN

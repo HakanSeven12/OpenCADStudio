@@ -2139,7 +2139,6 @@ common =
     .select-by-paper = 按图纸选择
     .page-setup-for-the-selected-layouts = 所选布局的页面设置
     .save-the-page-setups-to-the-layouts = 将页面设置保存到布局
-    .no-named-page-setups-create-them-in-pagesetup-or-psetupin = 此图形中没有命名页面设置。请在 PAGESETUP 中用“新建”创建，或用 PSETUPIN 输入。
     .pdf = PDF
     .dwf = DWF
     .dgn = DGN

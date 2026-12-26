@@ -2161,7 +2161,6 @@ common =
     .select-by-paper = Qogʻoz boʻyicha tanlash
     .page-setup-for-the-selected-layouts = Tanlangan maketlarning sahifa sozlamasi
     .save-the-page-setups-to-the-layouts = Sahifa sozlamalarini maketlarga saqlash
-    .no-named-page-setups-create-them-in-pagesetup-or-psetupin = Bu chizmada nomlangan sahifa sozlamalari yoʻq. Ularni PAGESETUP dagi Yangi bilan yarating yoki PSETUPIN bilan import qiling.
     .pdf = PDF
     .dwf = DWF
     .dgn = DGN

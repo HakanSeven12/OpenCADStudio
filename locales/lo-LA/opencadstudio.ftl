@@ -2167,7 +2167,6 @@ common =
     .select-by-paper = ເລືອກຕາມເຈ້ຍ
     .page-setup-for-the-selected-layouts = ການຕັ້ງຄ່າໜ້າຂອງເລເອົາຕ໌ທີ່ເລືອກ
     .save-the-page-setups-to-the-layouts = ບັນທຶກການຕັ້ງຄ່າໜ້າລົງໃນເລເອົາຕ໌
-    .no-named-page-setups-create-them-in-pagesetup-or-psetupin = ບໍ່ມີການຕັ້ງຄ່າໜ້າທີ່ມີຊື່ໃນແບບນີ້. ສ້າງດ້ວຍ ໃໝ່ ໃນ PAGESETUP ຫຼື ນຳເຂົ້າດ້ວຍ PSETUPIN.
     .pdf = PDF
     .dwf = DWF
     .dgn = DGN

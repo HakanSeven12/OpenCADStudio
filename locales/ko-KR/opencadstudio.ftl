@@ -2161,7 +2161,6 @@ common =
     .select-by-paper = 용지로 선택
     .page-setup-for-the-selected-layouts = 선택한 배치의 페이지 설정
     .save-the-page-setups-to-the-layouts = 페이지 설정을 배치에 저장
-    .no-named-page-setups-create-them-in-pagesetup-or-psetupin = 이 도면에 이름이 지정된 페이지 설정이 없습니다. PAGESETUP의 새로 만들기로 만들거나 PSETUPIN으로 가져오십시오.
     .pdf = PDF
     .dwf = DWF
     .dgn = DGN

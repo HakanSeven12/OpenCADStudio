@@ -2161,7 +2161,6 @@ common =
     .select-by-paper = Seleziona per carta
     .page-setup-for-the-selected-layouts = Impostazione pagina dei layout selezionati
     .save-the-page-setups-to-the-layouts = Salva le impostazioni pagina nei layout
-    .no-named-page-setups-create-them-in-pagesetup-or-psetupin = Nessuna impostazione pagina con nome in questo disegno. Creale con Nuovo in PAGESETUP o importale con PSETUPIN.
     .pdf = PDF
     .dwf = DWF
     .dgn = DGN

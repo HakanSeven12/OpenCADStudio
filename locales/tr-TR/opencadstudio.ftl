@@ -2144,7 +2144,6 @@ common =
     .select-by-paper = Kağıda göre seç
     .page-setup-for-the-selected-layouts = Seçili düzenlerin sayfa yapısı
     .save-the-page-setups-to-the-layouts = Sayfa yapılarını düzenlere kaydet
-    .no-named-page-setups-create-them-in-pagesetup-or-psetupin = Bu çizimde adlandırılmış sayfa yapısı yok. PAGESETUP içinde Yeni ile oluşturun veya PSETUPIN ile içe aktarın.
     .pdf = PDF
     .dwf = DWF
     .dgn = DGN

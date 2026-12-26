@@ -149,9 +149,29 @@ impl Profile {
     }
 }
 
+/// A stretch of the drawn line between undrawn parts: from distance `d0`
+/// to `d1` along the drawn line, the raw station at `d0` (`None` past an
+/// undrawn part whose length is not stored: not known).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Run {
+    d0: f64,
+    d1: f64,
+    raw0: Option<f64>,
+}
+
+/// A part of the alignment the drawing does not draw (a transition of a
+/// shape it does not decode): its raw stations at either end, where known.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Undrawn {
+    pub from: Option<f64>,
+    pub to: Option<f64>,
+}
+
 /// The picked alignment: its plan geometry from its start, the station
 /// there, its solved pieces and its profiles.
 struct Alignment {
+    /// The drawn line: its pieces end to end, a straight chord across each
+    /// undrawn part.
     path: PlanarCurve,
     curve: Curve,
     start: f64,
@@ -161,15 +181,90 @@ struct Alignment {
     viewed: bool,
     /// Station equations: raw station, station ahead, +1 or -1 after it.
     equations: Vec<(f64, f64, f64)>,
+    /// The drawn line's runs between undrawn parts, in order; one run from
+    /// the start to the end when every part is drawn.
+    runs: Vec<Run>,
+    /// The undrawn parts, in order.
+    undrawn: Vec<Undrawn>,
+    /// Whether the last undrawn part ends the alignment.
+    undrawn_at_end: bool,
 }
 
 impl Alignment {
+    /// The length of the drawn line (across undrawn parts by their chords).
     fn length(&self) -> f64 {
         self.path.length()
     }
 
+    /// The stations from the start to [`Alignment::end`]: the drawn line's
+    /// length when every part is drawn.
+    fn span(&self) -> f64 {
+        if self.undrawn.is_empty() {
+            self.length()
+        } else {
+            self.end() - self.start
+        }
+    }
+
+    /// Whether the foot of `p` falls on an undrawn part (or past one whose
+    /// length is not stored).
+    fn foot_undrawn(&self, p: DVec2) -> bool {
+        let d = crate::modules::civil::point_intersect::travelled_fraction(&self.curve, [p.x, p.y]) * self.length();
+        !self.undrawn.is_empty() && self.raw_at(d).is_none()
+    }
+
+    /// The last raw station known: the alignment's end, or the start of the
+    /// first undrawn part whose length is not stored.
     fn end(&self) -> f64 {
-        self.start + self.length()
+        if let Some(u) = self.undrawn.iter().find(|u| u.to.is_none()) {
+            return u.from.unwrap_or(self.start);
+        }
+        match self.undrawn.last().filter(|_| self.undrawn_at_end) {
+            Some(u) => u.to.unwrap_or(self.start),
+            None => {
+                let r = self.runs[self.runs.len() - 1];
+                r.raw0.unwrap_or(self.start) + (r.d1 - r.d0)
+            }
+        }
+    }
+
+    /// The raw station at distance `d` along the drawn line; none on the
+    /// chord across an undrawn part, or past one whose length is not
+    /// stored.
+    fn raw_at(&self, d: f64) -> Option<f64> {
+        self.runs.iter().find(|r| (r.d0 - 1e-9..=r.d1 + 1e-9).contains(&d)).and_then(|r| r.raw0.map(|s| s + (d - r.d0)))
+    }
+
+    /// The distance along the drawn line of raw station `raw`, held to the
+    /// alignment's ends; none within an undrawn part or where the stations
+    /// are not known.
+    fn distance_at(&self, raw: f64) -> Option<f64> {
+        if self.undrawn.is_empty() {
+            return Some((raw - self.start).clamp(0.0, self.length()));
+        }
+        let (first, last) = (self.runs[0], self.runs[self.runs.len() - 1]);
+        if first.raw0 == Some(self.start) && raw < self.start {
+            return Some(0.0);
+        }
+        if let Some(s) = last.raw0.filter(|_| !self.undrawn_at_end) {
+            if raw > s + (last.d1 - last.d0) {
+                return Some(self.length());
+            }
+        }
+        self.runs.iter().find_map(|r| {
+            let s = r.raw0?;
+            (s - 1e-9..=s + (r.d1 - r.d0) + 1e-9).contains(&raw).then(|| (r.d0 + (raw - s)).clamp(r.d0, r.d1))
+        })
+    }
+
+    /// The undrawn part `raw` lies in or past (one whose length is not
+    /// stored), if any.
+    fn undrawn_at(&self, raw: f64) -> Option<Undrawn> {
+        self.undrawn.iter().copied().find(|u| match (u.from, u.to) {
+            (Some(a), Some(b)) => raw > a + 1e-9 && raw < b - 1e-9,
+            (Some(a), None) => raw > a + 1e-9,
+            (None, _) => true,
+        })
     }
 
     /// The station shown for a raw station (after the station equations).
@@ -219,7 +314,7 @@ impl Alignment {
     }
 
     fn contains(&self, station: f64) -> bool {
-        (self.start - 1e-9..=self.end() + 1e-9).contains(&station)
+        (self.start - 1e-9..=self.end() + 1e-9).contains(&station) && self.undrawn_at(station).is_none()
     }
 
     fn tangent(&self, d: f64) -> DVec2 {
@@ -227,16 +322,18 @@ impl Alignment {
         DVec2::new(t[0], t[1]).normalize_or_zero()
     }
 
-    /// The point at `station`, `offset` to the right of the alignment.
-    fn at(&self, station: f64, offset: f64) -> DVec3 {
-        let d = (station - self.start).clamp(0.0, self.length());
+    /// The point at `station`, `offset` to the right of the alignment;
+    /// none within an undrawn part or where the stations are not known.
+    fn at(&self, station: f64, offset: f64) -> Option<DVec3> {
+        let d = self.distance_at(station)?;
         let p = self.path.point_at_distance(d);
         let t = self.tangent(d);
-        DVec3::new(p[0] + t.y * offset, p[1] - t.x * offset, 0.0)
+        Some(DVec3::new(p[0] + t.y * offset, p[1] - t.x * offset, 0.0))
     }
 
     /// The station and right offset of `p`; none when its foot falls
-    /// beyond either end.
+    /// beyond either end, on an undrawn part or where the stations are not
+    /// known.
     fn station_offset(&self, p: DVec2) -> Option<(f64, f64)> {
         let len = self.length();
         let d = crate::modules::civil::point_intersect::travelled_fraction(&self.curve, [p.x, p.y]) * len;
@@ -248,12 +345,31 @@ impl Alignment {
         if at_end && v.length() > 1e-9 && v.normalize().dot(t).abs() > 1e-6 {
             return None;
         }
-        Some((self.start + d, v.dot(DVec2::new(t.y, -t.x))))
+        Some((self.raw_at(d)?, v.dot(DVec2::new(t.y, -t.x))))
     }
 
-    /// The station of a point near the alignment (its projection).
-    fn station_of(&self, p: DVec2) -> f64 {
-        self.start + crate::modules::civil::point_intersect::travelled_fraction(&self.curve, [p.x, p.y]) * self.length()
+    /// The station of a point near the alignment (its projection); none on
+    /// an undrawn part or where the stations are not known.
+    fn station_of(&self, p: DVec2) -> Option<f64> {
+        self.raw_at(crate::modules::civil::point_intersect::travelled_fraction(&self.curve, [p.x, p.y]) * self.length())
+    }
+
+    /// What the undrawn parts mean for a command, one line each: a part of
+    /// known length is passed over, one whose length is not stored ends the
+    /// stations known; `show` writes a raw station as the command shows it.
+    fn undrawn_notes(&self, show: &dyn Fn(f64) -> String) -> Vec<String> {
+        let mut out = Vec::new();
+        for u in &self.undrawn {
+            match (u.from, u.to) {
+                (Some(a), Some(b)) => out.push(crate::tf!("The alignment has a part that is not drawn from {} to {}: nothing is placed or read there.", show(a), show(b)).into_owned()),
+                // Past the first part of unknown length nothing is known.
+                (from, _) => {
+                    out.push(crate::tf!("The alignment has a part that is not drawn from {} whose length is not stored: the stations after it are not known, and nothing is placed or read past it.", show(from.unwrap_or(self.start))).into_owned());
+                    break;
+                }
+            }
+        }
+        out
     }
 
     /// The alignment's geometry points in the order the reference writes
@@ -299,19 +415,21 @@ impl Alignment {
         let mut out = Vec::new();
         for (i, (kind, _, _)) in self.pieces.iter().enumerate() {
             let (a, b, _, _) = ends[i];
-            let s0 = self.station_of(a);
+            let Some(s0) = self.station_of(a) else { continue };
             if let Some(c) = centre[i] {
                 out.push((c, s0));
             }
             out.push((a, s0));
             if *kind == P::Curve {
-                let mid = (s0 + self.station_of(b)) / 2.0;
-                let p = self.at(mid, 0.0);
-                out.push((DVec2::new(p.x, p.y), mid));
+                if let Some(mid) = self.station_of(b).map(|s1| (s0 + s1) / 2.0) {
+                    if let Some(p) = self.at(mid, 0.0) {
+                        out.push((DVec2::new(p.x, p.y), mid));
+                    }
+                }
             }
         }
-        if let Some(e) = ends.last() {
-            out.push((e.1, self.station_of(e.1)));
+        if let Some(s) = ends.last().and_then(|e| self.station_of(e.1).map(|s| (e.1, s))) {
+            out.push(s);
         }
         // PIs: where the tangents at the two ends of a piece (or group) meet.
         let meet = |i: usize, j: usize| -> Option<DVec2> {
@@ -337,18 +455,18 @@ impl Alignment {
                 if self.pieces[j].0 == P::Curve {
                     curve_pi = Some(pi);
                     if group_pi.is_some_and(|g| g.distance(pi) > 1e-6) {
-                        out.push((pi, self.station_of(pi)));
+                        out.extend(self.station_of(pi).map(|s| (pi, s)));
                     }
                     if let Some(g) = group_pi {
-                        out.push((g, self.station_of(g)));
+                        out.extend(self.station_of(g).map(|s| (g, s)));
                     }
                 } else {
-                    out.push((pi, self.station_of(pi)));
+                    out.extend(self.station_of(pi).map(|s| (pi, s)));
                 }
             }
             if curve_pi.is_none() {
                 if let Some(g) = group_pi {
-                    out.push((g, self.station_of(g)));
+                    out.extend(self.station_of(g).map(|s| (g, s)));
                 }
             }
         }
@@ -580,6 +698,21 @@ impl AlignmentPointCommand {
         matches!(self.step, Step::Format).then(formats)
     }
 
+    /// A station on a part of the alignment that is not drawn, or past one
+    /// whose length is not stored.
+    fn station_undrawn(&self, station: f64) -> String {
+        let unit = if self.metric { "m" } else { "" };
+        crate::tf!("Station {}: on a part of the alignment that is not drawn, or past one whose length is not stored.", format!("{}{unit}", format_station(station))).into_owned()
+    }
+
+    /// What the picked alignment's undrawn parts mean, as one message.
+    fn undrawn_message(&self) -> Option<String> {
+        let a = self.alignment.as_ref()?;
+        let unit = if self.metric { "m" } else { "" };
+        let notes = a.notes(&|s| format!("{}{unit}", format_station(s)));
+        (!notes.is_empty()).then(|| notes.join("\n"))
+    }
+
     fn station_outside(&self, station: f64) -> String {
         let unit = if self.metric { "m" } else { "" };
         crate::tf!("Station {}:  Either outside of the baseline limits, or within gap created by a station equation.", format!("{}{unit}", format_station(station))).into_owned()
@@ -627,7 +760,10 @@ impl AlignmentPointCommand {
             Kind::StationOffset => Step::Station,
             _ => Step::StartStation,
         };
-        CmdResult::NeedPoint
+        match self.undrawn_message() {
+            Some(m) => CmdResult::ReportMessage(m),
+            None => CmdResult::NeedPoint,
+        }
     }
 
     /// The stations at which a division or an interval places points.
@@ -636,14 +772,14 @@ impl AlignmentPointCommand {
         match self.kind {
             Kind::Divide => {
                 let n = self.segments.max(1);
-                (0..=n).map(|i| a.start + a.length() * f64::from(i) / f64::from(n)).collect()
+                (0..=n).map(|i| a.start + a.span() * f64::from(i) / f64::from(n)).collect()
             }
             _ => {
                 // Measured: the last interval is not shortened to the ending
                 // station; the run steps past it once (100..160 by 50 gives 100,
                 // 150, 200) but never beyond the alignment's end.
                 let n = ((self.end_station - self.start_station) / self.interval - 1e-9).ceil().max(0.0);
-                let last = a.start + a.length() + 1e-9;
+                let last = a.start + a.span() + 1e-9;
                 (0..=(n.min(100_000.0) as u32))
                     .map(|k| self.start_station + self.interval * f64::from(k))
                     .filter(|s| *s <= last)
@@ -654,7 +790,8 @@ impl AlignmentPointCommand {
 
     fn placed(&self, stations: Vec<f64>, offset: f64) -> Vec<(DVec3, Option<f64>)> {
         let Some(a) = &self.alignment else { return Vec::new() };
-        stations.into_iter().map(|s| (a.at(s, offset), self.elevation_at(s))).collect()
+        // A station on an undrawn part places nothing (the notes said so).
+        stations.into_iter().filter_map(|s| Some((a.at(s, offset)?, self.elevation_at(s)))).collect()
     }
 
     /// Import: every row of the file as a point (rows the alignment cannot
@@ -696,6 +833,10 @@ impl AlignmentPointCommand {
             if same(station, self.station_indicator) {
                 continue;
             }
+            if a.undrawn_at(station).is_some() {
+                lines.push(self.station_undrawn(station));
+                continue;
+            }
             if !a.contains(station) {
                 lines.push(format!("{}   ({})", t("The specified station is not valid for this object."), fields[0]));
                 continue;
@@ -709,7 +850,8 @@ impl AlignmentPointCommand {
             let description = matches!(self.format, 4..=6)
                 .then(|| fields.get(values..).map(|rest| rest.join(if self.comma { "," } else { " " })).unwrap_or_default())
                 .filter(|d| !d.is_empty());
-            points.push((a.at(station, offset), description, elevation));
+            let Some(at) = a.at(station, offset) else { continue };
+            points.push((at, description, elevation));
         }
         (points, lines)
     }
@@ -728,6 +870,9 @@ impl AlignmentPointCommand {
         }
         let a = self.alignment.as_ref()?;
         let s = if typed.is_empty() { s } else { a.raw_of_loose(s) };
+        if a.undrawn_at(s).is_some() {
+            return Some(CmdResult::ReportError(self.station_undrawn(self.shown(s))));
+        }
         if !a.contains(s) || (ending && s < self.start_station - 1e-9) {
             return Some(CmdResult::ReportError(format!("{}  ", t("The specified station is not valid for this object."))));
         }
@@ -751,7 +896,7 @@ impl AlignmentPointCommand {
                     let (from, to) = (self.start_station, self.end_station);
                     let points: Vec<(DVec3, Option<String>, Option<f64>)> = self
                         .profile()
-                        .map(|p| p.geometry_stations().into_iter().filter(|s| (from - 1e-9..=to + 1e-9).contains(s)).map(|s| (a.at(s, 0.0), None, p.elevation(s))).collect())
+                        .map(|p| p.geometry_stations().into_iter().filter(|s| (from - 1e-9..=to + 1e-9).contains(s)).filter_map(|s| Some((a.at(s, 0.0)?, None, p.elevation(s)))).collect())
                         .unwrap_or_default();
                     self.step = Step::Alignment;
                     CmdResult::Edit(DocumentEdit::AddCogoPoints { points, lines: Vec::new(), done: false })
@@ -862,7 +1007,8 @@ impl CadCommand for AlignmentPointCommand {
                 }
                 self.profile = None;
                 if self.kind == Kind::Import {
-                    let (points, lines) = self.imported();
+                    let (points, mut lines) = self.imported();
+                    lines.splice(0..0, self.undrawn_message());
                     return CmdResult::Edit(DocumentEdit::AddCogoPoints { points, lines, done: true });
                 }
                 if self.alignment.as_ref().is_some_and(|a| self.kind.asks_profile() && a.viewed && !a.profiles.is_empty()) {
@@ -882,6 +1028,9 @@ impl CadCommand for AlignmentPointCommand {
             // a station in its gap.
             Step::Station => {
                 let Some(a) = &self.alignment else { return CmdResult::NeedPoint };
+                if a.foot_undrawn(DVec2::new(pt.x, pt.y)) {
+                    return CmdResult::ReportError(t("The point is across from a part of the alignment that is not drawn, or past one whose length is not stored."));
+                }
                 let Some((raw, _)) = a.station_offset(DVec2::new(pt.x, pt.y)) else { return CmdResult::NeedPoint };
                 if a.raw_of(raw).is_none() {
                     return CmdResult::ReportError(self.station_outside(raw));
@@ -904,7 +1053,10 @@ impl CadCommand for AlignmentPointCommand {
             Step::Radial => {
                 let Some(a) = &self.alignment else { return CmdResult::NeedPoint };
                 // A point whose foot falls beyond the alignment is passed
-                // over (measured).
+                // over (measured); one on an undrawn part is refused.
+                if a.foot_undrawn(DVec2::new(pt.x, pt.y)) {
+                    return CmdResult::ReportError(t("The point is across from a part of the alignment that is not drawn, or past one whose length is not stored."));
+                }
                 let Some((station, offset)) = a.station_offset(DVec2::new(pt.x, pt.y)) else { return CmdResult::NeedPoint };
                 // Measured: the foot's raw station is read back as a station,
                 // so past an equation the point is refused like a station in
@@ -912,7 +1064,7 @@ impl CadCommand for AlignmentPointCommand {
                 if a.raw_of(station).is_none() {
                     return CmdResult::ReportError(self.station_outside(station));
                 }
-                let at = a.at(station, 0.0);
+                let Some(at) = a.at(station, 0.0) else { return CmdResult::NeedPoint };
                 let elevation = self.elevation_at(station);
                 let unit = if self.metric { "m" } else { "" };
                 self.queue.push_back((at, elevation));
@@ -963,6 +1115,9 @@ impl CadCommand for AlignmentPointCommand {
                 let Some(raw) = a.raw_of(s) else {
                     return Some(CmdResult::ReportError(self.station_outside(s)));
                 };
+                if a.undrawn_at(raw).is_some() {
+                    return Some(CmdResult::ReportError(self.station_undrawn(s)));
+                }
                 self.station = raw;
                 self.step = Step::Offset;
             }
@@ -977,7 +1132,7 @@ impl CadCommand for AlignmentPointCommand {
                 let points = match self.kind {
                     Kind::StationOffset => {
                         let a = self.alignment.as_ref()?;
-                        vec![(a.at(self.station, o), self.elevation_at(self.station))]
+                        a.at(self.station, o).map(|p| (p, self.elevation_at(self.station))).into_iter().collect()
                     }
                     Kind::Divide => self.placed(self.stations(), o),
                     _ => {
@@ -1182,21 +1337,94 @@ impl Alignment {
         let mut lw = LwPolyline::new();
         lw.vertices = pl.vertices.iter().map(|v| LwVertex::with_bulge(Vector2::new(v.position[0], v.position[1]), v.bulge)).collect();
         let path = entity_curve(&EntityType::LwPolyline(lw))?;
-        let pieces = data
-            .alignment_pieces_with_curvature()
-            .into_iter()
-            .filter(|(_, _, p)| p.len() >= 2)
-            .map(|(k, c, p)| (k, c, p.iter().map(|v| DVec2::new(v.x, v.y)).collect()))
-            .collect();
+        let drawn: Vec<_> = data.alignment_pieces_with_curvature().into_iter().filter(|(_, _, p)| p.len() >= 2).collect();
+        let gaps = crate::entities::alignment_gaps::gaps(data, &drawn);
+        let pieces: Vec<(document::classes::aec::civil::AlignmentPiece, f64, Vec<DVec2>)> =
+            drawn.into_iter().map(|(k, c, p)| (k, c, p.iter().map(|v| DVec2::new(v.x, v.y)).collect())).collect();
         let equations = data.alignment_station_equations().into_iter().map(|e| (e.raw, e.ahead, if e.increasing { 1.0 } else { -1.0 })).collect();
-        Some(Alignment { path, curve, start: data.alignment_start_station().unwrap_or(0.0), pieces, profiles: Vec::new(), viewed: false, equations })
+        let start = data.alignment_start_station().unwrap_or(0.0);
+        let (runs, undrawn, undrawn_at_end) = runs(pl, path.length(), start, &pieces, &gaps);
+        Some(Alignment { path, curve, start, pieces, profiles: Vec::new(), viewed: false, equations, runs, undrawn, undrawn_at_end })
     }
+}
+
+/// The drawn line's runs between the undrawn parts `gaps`, and those parts
+/// by raw station: a run starts at the station the one before it ends at,
+/// plus the stored length of the part between them. `line` is the drawn
+/// line (`length` long), its vertices the pieces' points.
+fn runs(
+    line: &ocs_geom::geom2d::Polyline,
+    length: f64,
+    start: f64,
+    pieces: &[(document::classes::aec::civil::AlignmentPiece, f64, Vec<DVec2>)],
+    gaps: &[crate::entities::alignment_gaps::Gap],
+) -> (Vec<Run>, Vec<Undrawn>, bool) {
+    if gaps.is_empty() {
+        return (vec![Run { d0: 0.0, d1: length, raw0: Some(start) }], Vec::new(), false);
+    }
+    // The distance along the line at each vertex, measured as the line is.
+    let mut along = vec![0.0];
+    for i in 0..line.vertices.len().saturating_sub(1) {
+        let step = match line.segment_arc(i) {
+            Some(a) => (a.sweep * a.radius).abs(),
+            None => DVec2::from(line.vertices[i].position).distance(DVec2::from(line.vertices[i + 1].position)),
+        };
+        along.push(along[i] + step);
+    }
+    // Held to the drawn line's own length (the same arcs, summed another way).
+    let scale = if along[along.len() - 1] > 0.0 { length / along[along.len() - 1] } else { 1.0 };
+    let distance_of = |p: DVec2| -> f64 {
+        let i = (0..line.vertices.len()).min_by(|a, b| DVec2::from(line.vertices[*a].position).distance(p).total_cmp(&DVec2::from(line.vertices[*b].position).distance(p))).unwrap_or(0);
+        along[i] * scale
+    };
+    let (mut runs, mut undrawn, mut at_end) = (Vec::new(), Vec::new(), false);
+    let (mut d, mut raw) = (0.0, Some(start));
+    for g in gaps {
+        match g.after {
+            None => {
+                let to = raw.zip(g.length).map(|(r, l)| r + l);
+                undrawn.push(Undrawn { from: raw, to });
+                raw = to;
+            }
+            Some(k) if k + 1 == pieces.len() => {
+                let from = raw.map(|r| r + (length - d));
+                undrawn.push(Undrawn { from, to: from.zip(g.length).map(|(r, l)| r + l) });
+                at_end = true;
+            }
+            Some(k) => {
+                let (a, b) = (distance_of(pieces[k].2[pieces[k].2.len() - 1]), distance_of(pieces[k + 1].2[0]));
+                runs.push(Run { d0: d, d1: a, raw0: raw });
+                let from = raw.map(|r| r + (a - d));
+                let to = from.zip(g.length).map(|(r, l)| r + l);
+                undrawn.push(Undrawn { from, to });
+                (d, raw) = (b, to);
+            }
+        }
+    }
+    runs.push(Run { d0: d, d1: length, raw0: raw });
+    (runs, undrawn, at_end)
+}
+
+impl Alignment {
+    /// What the undrawn parts mean, one line each, with the stations shown
+    /// after the station equations and written by `show`.
+    fn notes(&self, show: &dyn Fn(f64) -> String) -> Vec<String> {
+        self.undrawn_notes(&|raw| show(self.station(raw)))
+    }
+}
+
+/// What alignment `e`'s undrawn parts mean for a command, one line each
+/// (none when every part is drawn), its stations shown after the station
+/// equations and written by `show`.
+pub fn undrawn_notes(e: &EntityType, show: &dyn Fn(f64) -> String) -> Vec<String> {
+    Alignment::of(e).map(|a| a.notes(show)).unwrap_or_default()
 }
 
 /// Alignment `e` as a chainage and offset reader: for a point, its
 /// station (after the station equations) and its offset, positive to the
 /// right; none when the point is not square to the alignment (past
-/// either end).
+/// either end), or across from a part of it that is not drawn or past one
+/// whose length is not stored ([`undrawn_notes`] says which).
 pub fn station_offset_reader(e: &EntityType) -> Option<impl Fn(f64, f64) -> Option<(f64, f64)>> {
     let alignment = Alignment::of(e)?;
     Some(move |x: f64, y: f64| alignment.station_offset(DVec2::new(x, y)).map(|(raw, offset)| (alignment.station(raw), offset)))
@@ -1216,13 +1444,22 @@ impl StationReader {
         self.0.start
     }
 
+    /// The stations from its start to its end (or to the first part not
+    /// drawn whose length is not stored).
     pub fn length(&self) -> f64 {
-        self.0.length()
+        self.0.span()
     }
 
-    /// The station of the point of the alignment nearest to a point.
-    pub fn at(&self, x: f64, y: f64) -> f64 {
+    /// The station of the point of the alignment nearest to a point; none
+    /// when that is on a part not drawn, or past one whose length is not
+    /// stored.
+    pub fn at(&self, x: f64, y: f64) -> Option<f64> {
         self.0.station_of(DVec2::new(x, y))
+    }
+
+    /// What its undrawn parts mean, one line each (see [`undrawn_notes`]).
+    pub fn notes(&self, show: &dyn Fn(f64) -> String) -> Vec<String> {
+        self.0.notes(show)
     }
 }
 
@@ -1255,9 +1492,33 @@ impl RoadLine {
     }
 
     /// The chainage of a station as read on the alignment (before
-    /// [`RoadLine::shown`]); none outside it or in an equation's gap.
+    /// [`RoadLine::shown`]); none outside it, in an equation's gap or on a
+    /// part not drawn.
     pub fn chainage_of(&self, shown: f64) -> Option<f64> {
-        self.0.raw_of(shown)
+        self.0.raw_of(shown).filter(|raw| self.0.undrawn_at(*raw).is_none())
+    }
+
+    /// What its undrawn parts mean, one line each (see [`undrawn_notes`]).
+    pub fn notes(&self, show: &dyn Fn(f64) -> String) -> Vec<String> {
+        self.0.notes(show)
+    }
+
+    /// Whether chainage `chainage` is on a part not drawn, or past one
+    /// whose length is not stored.
+    pub fn undrawn_at(&self, chainage: f64) -> bool {
+        self.0.undrawn_at(chainage).is_some()
+    }
+
+    /// The chainages known where parts not drawn start and end, rising;
+    /// none when every part is drawn.
+    pub fn undrawn_ends(&self) -> Vec<f64> {
+        self.0.undrawn.iter().flat_map(|u| [u.from, u.to]).flatten().collect()
+    }
+
+    /// The chainages each part not drawn runs between, rising; one whose
+    /// length is not stored runs on for ever (nothing past it is known).
+    pub fn undrawn_spans(&self) -> Vec<(f64, f64)> {
+        self.0.undrawn.iter().map(|u| (u.from.unwrap_or(f64::NEG_INFINITY), u.to.unwrap_or(f64::INFINITY))).collect()
     }
 
     /// The chainages where the station shown is a whole number of
@@ -1282,11 +1543,17 @@ impl RoadLine {
     }
 
     /// The chainages where the alignment's pieces meet (the ends of its
-    /// lines, arcs and spirals), its start and end among them.
+    /// lines, arcs and spirals), its start and end among them; where a part
+    /// is not drawn, the chainages it starts and ends at.
     pub fn key_chainages(&self) -> Vec<f64> {
         // Each piece's first point measured on the alignment itself: the
         // pieces' points are chords of an arc, shorter than the arc.
-        let mut out: Vec<f64> = self.0.pieces.iter().skip(1).filter_map(|(_, _, points)| points.first()).map(|p| self.0.station_of(*p)).collect();
+        let mut out: Vec<f64> = self.0.pieces.iter().skip(1).filter_map(|(_, _, points)| points.first()).filter_map(|p| self.0.station_of(*p)).collect();
+        if !self.0.undrawn.is_empty() {
+            out.extend(self.0.undrawn.iter().flat_map(|u| [u.from, u.to]).flatten().filter(|s| *s > self.0.start && *s < self.0.end()));
+            out.sort_by(f64::total_cmp);
+            out.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+        }
         out.insert(0, self.0.start);
         out.push(self.0.end());
         out
@@ -1306,8 +1573,8 @@ impl crate::modules::civil::cutfill::alignment::Alignment for RoadLine {
         if chainage < self.0.start || chainage > self.0.end() {
             return None;
         }
-        let p = self.0.at(chainage, 0.0);
-        let t = self.0.tangent(chainage - self.0.start);
+        let p = self.0.at(chainage, 0.0)?;
+        let t = self.0.tangent(self.0.distance_at(chainage)?);
         Some(crate::modules::civil::cutfill::alignment::RoadPoint { east: p.x, north: p.y, direction: [t.x, t.y] })
     }
 }
@@ -1368,27 +1635,20 @@ mod tests {
     }
 }
 
-/// Alignment `e`'s plan geometry, its length and its start station.
-fn plan_of(e: &EntityType) -> Option<(Curve, f64, f64)> {
-    let curve = crate::modules::civil::point_intersect::alignment_curve(e)?;
-    let EntityType::Extended(x) = e else { return None };
-    let ExtendedEntityData::Civil(data) = &x.data else { return None };
-    let Curve::Polyline(pl) = &curve else { return None };
-    let mut lw = LwPolyline::new();
-    lw.vertices = pl.vertices.iter().map(|v| LwVertex::with_bulge(Vector2::new(v.position[0], v.position[1]), v.bulge)).collect();
-    let length = entity_curve(&EntityType::LwPolyline(lw))?.length();
-    Some((curve, length, data.alignment_start_station().unwrap_or(0.0)))
-}
-
 /// The station of `p` on alignment `e`: its foot on the plan geometry,
-/// from the alignment's start station (raw, before station equations).
+/// from the alignment's start station (raw, before station equations);
+/// none on a part not drawn, or past one whose length is not stored.
 pub fn station_on(e: &EntityType, p: [f64; 2]) -> Option<f64> {
-    let (curve, length, start) = plan_of(e)?;
-    Some(start + crate::modules::civil::point_intersect::travelled_fraction(&curve, p) * length)
+    Alignment::of(e)?.station_of(DVec2::new(p[0], p[1]))
 }
 
-/// Alignment `e`'s start and end stations (raw).
+/// Alignment `e`'s start and end stations (raw); the end is the last
+/// station known when a part not drawn has no stored length.
 pub fn station_range(e: &EntityType) -> Option<(f64, f64)> {
-    let (_, length, start) = plan_of(e)?;
-    Some((start, start + length))
+    let a = Alignment::of(e)?;
+    Some((a.start, a.end()))
 }
+
+#[cfg(test)]
+#[path = "point_alignment_gap_tests.rs"]
+mod gap_tests;

@@ -35,6 +35,16 @@ pub(super) fn alignments(doc: &document::Document) -> Vec<(String, Handle)> {
         .collect()
 }
 
+/// What the undrawn parts of the alignment named `name` mean for a check,
+/// one line each, its chainages to `decimals`: none when every part is
+/// drawn (or no alignment is used).
+pub(super) fn undrawn(doc: &document::Document, name: Option<&str>, decimals: usize) -> Vec<String> {
+    name.and_then(|name| alignments(doc).into_iter().find(|(n, _)| n.eq_ignore_ascii_case(name)))
+        .and_then(|(_, h)| doc.get_entity(h))
+        .map(|e| crate::modules::civil::point_alignment::undrawn_notes(e, &|s| format!("{s:.decimals$}")))
+        .unwrap_or_default()
+}
+
 /// The names the dialog offers: surfaces, alignments and point groups.
 fn choices(doc: &document::Document) -> (Vec<String>, Vec<String>, Vec<String>) {
     let surfaces = super::surfaces::surfaces(doc).into_iter().map(|(n, _)| n).collect();
@@ -182,6 +192,9 @@ impl OpenCADStudio {
 
         let (mm_per_unit, unit) = units(doc.header.insertion_units);
         let decimals = doc.header.linear_unit_precision.clamp(0, 8) as usize;
+        // Points across from a part of the alignment that is not drawn have
+        // no chainage: the report says which part.
+        let undrawn = undrawn(doc, alignment.as_ref().map(|(n, _)| n.as_str()), decimals);
         let settings = surface::Settings {
             depth: request.depth.unwrap_or(self.prefs.conform_depth),
             tolerance: conform::Tolerance {
@@ -211,7 +224,8 @@ impl OpenCADStudio {
             unit: unit.to_string(),
             reported_by: request.reported_by.clone(),
         };
-        let report = surface::report(&rows, &header, &settings, decimals);
+        let mut report = surface::report(&rows, &header, &settings, decimals);
+        report.notes.extend(undrawn.iter().cloned());
         let text_path = std::path::PathBuf::from(&file);
         let csv_path = text_path.with_extension("csv");
         let written = std::fs::write(&text_path, conform::text(&report)).and_then(|()| std::fs::write(&csv_path, conform::csv(&report)));
@@ -237,6 +251,9 @@ impl OpenCADStudio {
             count(surface::Outcome::NoLevel)
         ));
         self.command_line.push_info(&crate::tf!("{}: report saved: {} (and {})", NAME, text_path.display(), csv_path.display()));
+        for note in &undrawn {
+            self.command_line.push_info(&format!("{NAME}: {note}"));
+        }
     }
 }
 

@@ -90,11 +90,28 @@ pub(super) fn civil(document: &Document, handle: u64, kind: CivilKind) -> Option
 
 /// The alignment by station.
 pub fn path(alignment: &ToolsetEntity) -> Result<Path, Error> {
-    let start = alignment
+    path_and_gap(alignment).map(|(path, _)| path)
+}
+
+/// The alignment by station, as far as it is drawn without a break, and
+/// whether a part that is not drawn follows that (nothing past it may be
+/// built). A part not drawn before the first drawn piece moves the
+/// stations on by its stored length; with no length stored, the stations
+/// are not known.
+fn path_and_gap(alignment: &ToolsetEntity) -> Result<(Path, bool), Error> {
+    let mut start = alignment
         .alignment_start_station()
         .ok_or_else(|| refuse("the alignment has no start station"))?;
     let marks = alignment.alignment_geometry_points();
     let pieces = alignment.alignment_pieces_with_curvature();
+    let drawn: Vec<_> = pieces.iter().filter(|(_, _, p)| p.len() >= 2).cloned().collect();
+    let gaps = super::alignment_gaps::gaps(alignment, &drawn);
+    if let Some(first) = gaps.first().filter(|g| g.after.is_none()) {
+        start += first
+            .length
+            .ok_or_else(|| refuse("the alignment's start is not drawn and its length is not stored: its stations are not known"))?;
+    }
+    let gap_after = gaps.iter().any(|g| g.after.is_some());
     // Pieces of a second run follow a gap: a baseline is the first run.
     let pieces = pieces
         .into_iter()
@@ -110,7 +127,7 @@ pub fn path(alignment: &ToolsetEntity) -> Result<Path, Error> {
             length: ends[1].distance - ends[0].distance,
         })
         .collect();
-    Path::new(start, pieces)
+    Ok((Path::new(start, pieces)?, gap_after))
 }
 
 /// The profile by station, and whether its vertical curves are all
@@ -536,7 +553,7 @@ pub(super) fn rebuild_defined(document: &Document, definition: &c3d::CorridorDef
     for (b, line) in definition.baselines.iter().enumerate() {
         let alignment = civil(document, line.alignment, CivilKind::Alignment)
             .ok_or_else(|| refuse("a baseline's alignment is not in the drawing"))?;
-        let along = path(alignment)?;
+        let (along, gap_after) = path_and_gap(alignment)?;
         let (profile, exact) = profile(
             civil(document, line.profile, CivilKind::Profile)
                 .ok_or_else(|| refuse("a baseline's profile is not in the drawing"))?,
@@ -547,6 +564,12 @@ pub(super) fn rebuild_defined(document: &Document, definition: &c3d::CorridorDef
         let tilt = superelevation(alignment, &along);
         let mut regions = Vec::with_capacity(line.regions.len());
         for (r, region) in line.regions.iter().enumerate() {
+            if gap_after && region.end > along.end() + 1e-6 {
+                return Err(refuse(format!(
+                    "a region runs past station {:.3}, where a part of the alignment that is not drawn begins",
+                    along.end()
+                )));
+            }
             let mut assembly = assembly(document, region.assembly)?;
             for node in &mut assembly.nodes {
                 let Some(part) = civil(document, node.key, CivilKind::Subassembly) else {
@@ -1074,3 +1097,7 @@ fn built_surfaces(document: &Document, data: &ToolsetEntity, built: &Rebuilt) ->
     }
     (out, left)
 }
+
+#[cfg(test)]
+#[path = "corridor_gap_tests.rs"]
+mod gap_tests;

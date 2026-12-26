@@ -114,6 +114,15 @@ impl OpenCADStudio {
                 (stations(&line, &spec)?, request.left.or(Some(left)), request.right.or(Some(right)))
             }
         };
+        // A section on a part of the alignment that is not drawn cannot be
+        // cut, and the volume across that part is not known: the stations
+        // must keep to one side of it.
+        let spans = line.undrawn_spans();
+        let across = |a: f64, b: f64| spans.iter().any(|(from, to)| *from < b - 1e-9 && *to > a + 1e-9);
+        if found.iter().any(|s| line.undrawn_at(s.chainage)) || found.windows(2).any(|w| across(w[0].chainage, w[1].chainage)) {
+            let unit = units(doc.header.insertion_units).1;
+            return Err(line.notes(&|s| format!("{s:.3}{unit}")).join(" "));
+        }
         let (Some(left), Some(right)) = (left, right) else {
             return Err(crate::t!("Type the section widths left and right.").into_owned());
         };

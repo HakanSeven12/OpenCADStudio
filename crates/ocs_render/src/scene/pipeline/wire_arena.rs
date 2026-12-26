@@ -417,11 +417,20 @@ pub fn patch_handle_index(
     edits: &[crate::scene::WireIndexEdit],
 ) {
     let index = std::sync::Arc::make_mut(index);
+    // Past the last slot in use. Runs are added at the end, where no slot has
+    // to move: looking for one in the whole index for each of thousands of
+    // added objects took longer than uploading them.
+    let mut end = if edits.iter().any(|edit| edit.new_len != edit.old_len) {
+        index.values().flatten().max().map_or(0, |slot| *slot as usize + 1)
+    } else {
+        0
+    };
     for edit in edits {
         index.remove(&edit.handle.value());
         let old_end = edit.start + edit.old_len;
         let delta = edit.new_len as isize - edit.old_len as isize;
-        if delta != 0 {
+        if delta != 0 && end > old_end {
+            end = (end as isize + delta) as usize;
             for slots in index.values_mut() {
                 for slot in slots {
                     if *slot as usize >= old_end {
@@ -437,6 +446,7 @@ pub fn patch_handle_index(
                     .map(|slot| slot as u32)
                     .collect(),
             );
+            end = end.max(edit.start + edit.new_len);
         }
     }
 }

@@ -561,7 +561,7 @@ fn draw_order_preserves_clip_boundaries_sorting_and_mesh_occlusion() {
         pipeline.upload_mesh_batch(
             &device,
             &queue,
-            &std::sync::Arc::new(vec![MeshLodSet::from_single(MeshModel {
+            &std::sync::Arc::new(vec![std::sync::Arc::new(MeshLodSet::from_single(MeshModel {
                 name: "100".into(),
                 verts: vec![
                     [-0.6, -0.8, 0.5],
@@ -576,7 +576,7 @@ fn draw_order_preserves_clip_boundaries_sorting_and_mesh_occlusion() {
                 triangle_colors: Vec::new(),
                 color: [0., 1., 0., 1.],
                 selected: false,
-            })]),
+            }))]),
             &Default::default(),
             &mut Default::default(),
         );
@@ -875,7 +875,7 @@ fn meshes_hide_2d_behind_them_despite_draw_order() {
         pipeline.upload_mesh_batch(
             &device,
             &queue,
-            &std::sync::Arc::new(vec![MeshLodSet::from_single(MeshModel {
+            &std::sync::Arc::new(vec![std::sync::Arc::new(MeshLodSet::from_single(MeshModel {
                 name: "100".into(),
                 verts: vec![
                     [-0.6, -0.8, 0.5],
@@ -890,7 +890,7 @@ fn meshes_hide_2d_behind_them_despite_draw_order() {
                 triangle_colors: Vec::new(),
                 color: [0., 1., 0., 1.],
                 selected: false,
-            })]),
+            }))]),
             &Default::default(),
             &mut Default::default(),
         );
@@ -1218,7 +1218,7 @@ fn wireframe_2d_mesh_edges_follow_the_order_at_any_height() {
             pipeline.upload_mesh_batch(
                 &device,
                 &queue,
-                &std::sync::Arc::new(vec![MeshLodSet::from_single(MeshModel {
+                &std::sync::Arc::new(vec![std::sync::Arc::new(MeshLodSet::from_single(MeshModel {
                     name: "100".into(),
                     verts: vec![
                         [-0.6, -0.8, height],
@@ -1233,7 +1233,7 @@ fn wireframe_2d_mesh_edges_follow_the_order_at_any_height() {
                     triangle_colors: Vec::new(),
                     color: [0., 1., 0., 1.],
                     selected: false,
-                })]),
+                }))]),
                 &std::sync::Arc::new([(100, [mesh_order, 0.0])].into_iter().collect()),
                 &mut Default::default(),
             );

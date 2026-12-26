@@ -2308,7 +2308,7 @@ impl Scene {
             let placed = if block == self.content_render_block_handle() {
                 self.meshes_arc()
             } else {
-                Arc::new(self.instanced_block_meshes(
+                mesh_list(self.instanced_block_meshes(
                     block,
                     None,
                     scale,

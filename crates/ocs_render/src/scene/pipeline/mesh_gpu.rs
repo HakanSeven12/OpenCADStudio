@@ -443,6 +443,32 @@ pub struct MeshBatchChunk {
     /// instance, and all the instances draw the level that box needs where
     /// these bounds come closest to the eye ([`instance_lod_boxes`]).
     pub instance_lod_bounds: Option<[f32; 6]>,
+    /// The upload this chunk came with.
+    pub upload: MeshUpload,
+}
+
+/// One packing of objects into chunks, and how many objects it packed. Chunks
+/// of one upload lie next to each other in the resident batch.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MeshUpload {
+    pub id: u64,
+    pub objects: usize,
+}
+
+impl MeshUpload {
+    /// Mark `chunks` as one upload of their own.
+    pub fn stamp(chunks: &mut [MeshBatchChunk]) {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let handles: rustc_hash::FxHashSet<_> =
+            chunks.iter().flat_map(|chunk| chunk.handles.iter()).collect();
+        let upload = Self {
+            id: NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            objects: handles.len(),
+        };
+        for chunk in chunks {
+            chunk.upload = upload;
+        }
+    }
 }
 
 /// One opaque part of a chunk at each display LOD: `ranges[level]` is
@@ -631,6 +657,7 @@ fn make_chunk(
         face_color,
         material_bind_group: None,
         material_memory: None,
+        upload: MeshUpload::default(),
     }
 }
 
@@ -2337,10 +2364,61 @@ fn material_vertex_params(
 /// wire-index buffer (6 u32 = 24 B/triangle — the fattest index buffer) are
 /// bounded; a single mesh too large for one chunk is split into triangle-soup
 /// sub-chunks so an XREF-heavy model can never overflow a single buffer (#203).
+/// Added objects packed on their own from this many on; fewer go to the small
+/// working set, so drawing one at a time does not cost a draw call each.
+const APPEND_FROM: usize = 256;
+/// Uploads of about one size kept beside each other before they are packed
+/// into one, each step of [`APPEND_FANOUT`] times as many objects being a size.
+const APPEND_FANOUT: usize = 8;
+/// Chunks of uploads of about one size that may lie beside each other: each
+/// is a draw call, which costs far less than packing its objects again.
+const APPEND_CHUNKS: usize = 256;
+
+/// How many of `chunks` stay as they are when `added` objects join them; the
+/// ones after are packed again together with the new. Uploads of one size are
+/// packed into one of the next once they take many draw calls, so an object is
+/// packed again a few times at most, however many batches come in. 0 packs
+/// everything again. `None` when the new objects are too few for chunks
+/// of their own. `drawn` tells whether a chunk still draws.
+pub fn chunks_kept_by_append(
+    uploads: &[MeshUpload],
+    added: usize,
+    drawn: impl Fn(usize) -> bool,
+) -> Option<usize> {
+    if added < APPEND_FROM {
+        return None;
+    }
+    let mut kept = uploads.len();
+    let mut objects = added;
+    loop {
+        let size = objects.ilog(APPEND_FANOUT);
+        let (mut start, mut peers, mut joined) = (kept, 0, 0);
+        while start > 0 {
+            let upload = uploads[start - 1];
+            let first = uploads[..start]
+                .iter()
+                .rposition(|other| other.id != upload.id)
+                .map_or(0, |index| index + 1);
+            if upload.objects.max(1).ilog(APPEND_FANOUT) > size || !(first..start).all(&drawn) {
+                break;
+            }
+            peers += 1;
+            joined += upload.objects;
+            start = first;
+        }
+        if peers < APPEND_FANOUT - 1 || kept - start < APPEND_CHUNKS {
+            break;
+        }
+        kept = start;
+        objects += joined;
+    }
+    Some(kept)
+}
+
 pub fn build_mesh_batch(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
-    sets: &[MeshLodSet],
+    sets: &[impl std::borrow::Borrow<MeshLodSet>],
     orders: &DrawDepthMap,
 ) -> (Vec<MeshBatchChunk>, u64) {
     build_mesh_batch_filtered(device, queue, sets, None, orders)
@@ -2349,7 +2427,7 @@ pub fn build_mesh_batch(
 pub fn build_mesh_batch_filtered(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
-    sets: &[MeshLodSet],
+    sets: &[impl std::borrow::Borrow<MeshLodSet>],
     handles: Option<&rustc_hash::FxHashSet<document::Handle>>,
     orders: &DrawDepthMap,
 ) -> (Vec<MeshBatchChunk>, u64) {
@@ -2385,6 +2463,7 @@ pub fn build_mesh_batch_filtered(
     let mut face_partitions: rustc_hash::FxHashMap<FacePartitionKey, Vec<CachedFacePart<'_>>> =
         rustc_hash::FxHashMap::default();
     for set in sets {
+        let set: &MeshLodSet = set.borrow();
         let Some(mesh) = set
             .geometry_lods()
             .iter()
@@ -2597,6 +2676,7 @@ pub fn build_mesh_batch_filtered(
             f32::NEG_INFINITY,
         ],
         |mut bounds, set| {
+            let set: &MeshLodSet = set.borrow();
             bounds[0] = bounds[0].min(set.world_aabb[0]);
             bounds[1] = bounds[1].min(set.world_aabb[1]);
             bounds[2] = bounds[2].min(set.z_aabb[0]);

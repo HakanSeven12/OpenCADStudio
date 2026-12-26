@@ -162,6 +162,10 @@ impl BrepSnaps {
     }
 }
 
+/// The 3D objects a view draws. A list that changes shares the objects that
+/// stay with the one before it.
+pub type MeshList = Vec<std::sync::Arc<MeshLodSet>>;
+
 #[derive(Clone, Debug)]
 pub struct MeshLodSet {
     pub lods: MeshArray<MeshModel>,

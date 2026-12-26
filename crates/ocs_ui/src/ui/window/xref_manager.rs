@@ -368,7 +368,7 @@ impl XrefManagerPanel {
         doc: &Document,
         base_dir: &Path,
         unloaded: &HashSet<crate::io::xref_model::UnloadKey>,
-        prev: &HashMap<u64, SystemTime>,
+        prev: &HashMap<u64, crate::io::xref_model::RefBaseline>,
         host_name: &str,
         host_path: &str,
     ) -> Vec<(u64, SystemTime)> {

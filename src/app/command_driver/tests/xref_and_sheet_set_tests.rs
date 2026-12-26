@@ -753,6 +753,114 @@ mod xref_and_sheet_set_tests {
         assert_eq!(xref_status(&app, &name), "not_found");
     }
 
+    fn missing_xref_drawing(
+        ext: &str,
+    ) -> (tempfile::TempDir, std::path::PathBuf, std::path::PathBuf) {
+        let (dir, source) = temp_named("restored-source", ext);
+        let path = dir.path().join(format!("host.{ext}"));
+        let mut host = document::Document::new();
+        let mut block = document::tables::BlockRecord::new("PLAN");
+        block.flags.is_xref = true;
+        block.xref_path = format!("restored-source.{ext}");
+        block.handle = host.allocate_handle();
+        host.block_records.add(block).unwrap();
+        crate::io::save(&host, &path).unwrap();
+        (dir, path, source)
+    }
+
+    fn open_missing_xref(
+        ext: &str,
+    ) -> (
+        OpenCADStudio,
+        tempfile::TempDir,
+        std::path::PathBuf,
+        document::Handle,
+    ) {
+        let (dir, path, source) = missing_xref_drawing(ext);
+        let mut app = OpenCADStudio::new_for_test();
+        let task = app.update(crate::app::Message::FileOpen(
+            crate::ui::messages::FileOpenMsg::OpenRecent(path.clone()),
+        ));
+        app.drive_headless_task(task).unwrap();
+        assert_eq!(app.tabs[app.active_tab].current_path.as_ref(), Some(&path));
+        assert_eq!(xref_status(&app, "PLAN"), "not_found");
+        let doc = &app.tabs[app.active_tab].scene.session.document;
+        let record = doc.block_records.get("PLAN").unwrap().handle;
+        (app, dir, source, record)
+    }
+
+    #[test]
+    fn xref_restored_after_a_lightweight_open_needs_reload() {
+        let (_dir, path, source) = missing_xref_drawing("dwg");
+        let mut app = new_app();
+        let request = serde_json::json!({"op": "open", "path": path});
+        let opened = app.automation_op(&request.to_string());
+        assert_eq!(opened["ok"], true, "{opened}");
+        let list = app.automation_op(r#"{"op":"xrefs"}"#);
+        assert_eq!(list["xrefs"][0]["status"], "not_found");
+        crate::io::save(&document::Document::new(), &source).unwrap();
+        let list = app.automation_op(r#"{"op":"xrefs"}"#);
+        assert_eq!(list["xrefs"][0]["status"], "stale");
+        let reload = serde_json::json!({
+            "op": "xref_reload", "protocol": 1, "request_id": "reload-plan",
+            "document_id": app.tabs[app.active_tab].id, "id": list["xrefs"][0]["id"]
+        });
+        let result = app.automation_op(&reload.to_string());
+        assert_eq!(result["ok"], true, "{result}");
+        assert_eq!(xref_status(&app, "PLAN"), "loaded");
+    }
+
+    #[test]
+    fn xref_restored_on_disk_needs_reload_before_reporting_loaded() {
+        for ext in ["dwg", "dxf"] {
+            let (mut app, _dir, source, record) = open_missing_xref(ext);
+            let host = app.active_tab;
+            let mut plan = document::Document::new();
+            let line = document::entities::Line::from_coords(0.0, 0.0, 0.0, 10.0, 0.0, 0.0);
+            plan.add_entity(document::EntityType::Line(line)).unwrap();
+            crate::io::save(&plan, &source).unwrap();
+
+            let list = app.automation_op(r#"{"op":"xrefs"}"#);
+            assert_eq!(list["xrefs"][0]["status"], "stale", "{ext}: {list}");
+            assert_eq!(xref_status(&app, "PLAN"), "stale");
+            app.refresh_xref_manager();
+            assert_eq!(
+                app.xref_ui.xref_manager.entries[0].status,
+                crate::io::xref_model::RefStatus::Stale
+            );
+            let _ = app.run_command_line("XREF ?");
+            assert_eq!(xref_status(&app, "PLAN"), "stale");
+            assert_eq!(referenced_entity_count(&app, host, record), 0);
+
+            let _ = app.run_command_line("-XREF Reload PLAN");
+            assert_eq!(xref_status(&app, "PLAN"), "loaded");
+            assert_eq!(referenced_entity_count(&app, host, record), 1);
+            app.undo_active_tab();
+            assert_eq!(xref_status(&app, "PLAN"), "stale");
+            assert_eq!(referenced_entity_count(&app, host, record), 0);
+            app.redo_active_tab();
+            assert_eq!(xref_status(&app, "PLAN"), "loaded");
+            assert_eq!(referenced_entity_count(&app, host, record), 1);
+        }
+    }
+
+    #[test]
+    fn xref_restored_empty_drawing_can_load_after_a_failed_reload() {
+        let (mut app, _dir, source, record) = open_missing_xref("dwg");
+        let _ = app.run_command_line("-XREF Reload PLAN");
+        assert_eq!(xref_status(&app, "PLAN"), "not_found");
+        std::fs::write(&source, b"not a DWG").unwrap();
+        let _ = app.run_command_line("XREF Reload PLAN");
+        let _ = app.run_command_line("XREF ?");
+        assert_eq!(xref_status(&app, "PLAN"), "stale");
+        crate::io::save(&document::Document::new(), &source).unwrap();
+        let _ = app.run_command_line("XREF ?");
+        assert_eq!(xref_status(&app, "PLAN"), "stale");
+        let _ = app.run_command_line("-XREF Reload PLAN");
+        assert_eq!(xref_status(&app, "PLAN"), "loaded");
+        assert_eq!(referenced_entity_count(&app, app.active_tab, record), 0);
+    }
+
     /// A Text hosting a whole-text FILENAME field, so its value is the
     /// drawing's file name. The drawing is named first so the field resolves.
     fn file_name_field_text(app: &mut OpenCADStudio, name: &str) -> document::Handle {

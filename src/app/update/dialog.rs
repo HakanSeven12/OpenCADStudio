@@ -832,6 +832,8 @@ impl OpenCADStudio {
         for (key, mtime) in baselines {
             tab.xref_stat_cache.insert(key, mtime);
         }
+        tab.xref_stat_cache
+            .remember_missing_drawings(&self.xref_ui.xref_manager.entries);
         // A clean rescan clears the open-time missing notice.
         if !self
             .xref_ui.xref_manager
@@ -887,6 +889,9 @@ impl OpenCADStudio {
             &mut entries,
             self.tabs[i].ifccad_session.as_ref(),
         );
+        self.tabs[i]
+            .xref_stat_cache
+            .remember_missing_drawings(&entries);
         self.tabs[i].xref_report = entries
             .iter()
             .map(|e| {

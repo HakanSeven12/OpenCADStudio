@@ -122,6 +122,9 @@ mod offset_appearance_tests;
 mod last_object_tests;
 
 #[cfg(test)]
+mod block_field_travel_tests;
+
+#[cfg(test)]
 mod paste_block_undo_tests;
 
 #[cfg(all(test, not(target_arch = "wasm32")))]

@@ -275,7 +275,12 @@ impl OpenCADStudio {
 
     /// Import a captured block tool's definition, dependencies, and dynamic `BlockGraph`
     /// into tab `i` if not already present (or when `redefine` is true).
-    fn ensure_tool_block_in_drawing(&mut self, i: usize, tool: &BlockTool, redefine: bool) -> bool {
+    pub(in crate::app) fn ensure_tool_block_in_drawing(
+        &mut self,
+        i: usize,
+        tool: &BlockTool,
+        redefine: bool,
+    ) -> bool {
         let already_exists = self.tabs[i]
             .scene
             .session.document
@@ -295,6 +300,7 @@ impl OpenCADStudio {
         let apps =
             crate::app::command_driver::clipboard::eed_app_map(&self.tabs[i].scene.session.document, &deps);
         let mut created = Vec::new();
+        let mut redefined = None;
         for def in &deps.blocks {
             let scene = &mut self.tabs[i].scene;
             let mut entities = def.entities.clone();
@@ -308,6 +314,7 @@ impl OpenCADStudio {
                 {
                     return false;
                 }
+                redefined = Some(def);
             } else if scene.session.document.block_records.get(&def.name).is_none() {
                 if entities.iter().any(|entity| matches!(entity, EntityType::Insert(reference)
                     if crate::scene::block_service::would_create_cycle(&scene.session.document, &def.name, &reference.block_name))) {
@@ -317,11 +324,16 @@ impl OpenCADStudio {
                 created.push(def);
             }
         }
-        use crate::app::command_driver::clipboard::{block_record_map, import_block_def_graph};
+        use crate::app::command_driver::clipboard::{
+            block_record_map, import_block_def_fields, import_block_def_graph,
+        };
         let document = &mut self.tabs[i].scene.session.document;
         let records = block_record_map(document, &deps.blocks);
         for def in created {
             import_block_def_graph(document, def, &records);
+        }
+        if let Some(def) = redefined {
+            import_block_def_fields(document, def, &records);
         }
         if tool.annotative {
             if let Some(br_handle) = self.tabs[i]

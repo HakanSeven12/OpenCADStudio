@@ -2527,10 +2527,23 @@ impl OpenCADStudio {
         ));
         let deps = crate::app::ClipboardDeps::capture(&source, std::slice::from_ref(&probe));
         self.merge_dependencies(i, &deps);
-        for def in deps.blocks {
+        let mut created = Vec::new();
+        for def in &deps.blocks {
             let scene = &mut self.tabs[i].scene;
             if scene.session.document.block_records.get(&def.name).is_none() {
-                scene.define_block_raw(&def.name, def.base_point, def.entities);
+                scene.define_block_raw(&def.name, def.base_point, def.entities.clone());
+                created.push(def);
+            }
+        }
+        // The fields of the attribute definitions, which the reference copies.
+        {
+            use crate::app::command_driver::clipboard::{
+                block_record_map, import_block_def_fields,
+            };
+            let document = &mut self.tabs[i].scene.session.document;
+            let records = block_record_map(document, &deps.blocks);
+            for def in created {
+                import_block_def_fields(document, def, &records);
             }
         }
         let units = source
@@ -3722,6 +3735,61 @@ mod place_view_read_tests {
                 })
                 .count(),
         )
+    }
+
+    /// A view label or callout block keeps the fields of its attributes.
+    #[test]
+    fn a_set_block_from_another_drawing_shows_its_fields() {
+        use document::types::Vector3;
+        let _sets = crate::entities::field::sheet_sets_one_at_a_time();
+        let code = r"\AcVar CustomDP.Client";
+        let path = std::env::temp_dir().join(format!("ocs-ss-label-{}.dwg", std::process::id()));
+        let mut app = OpenCADStudio::new_for_test();
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        let scene = &mut app.tabs[i].scene;
+        let label = document::entities::AttributeDefinition::new(
+            "NAME".into(),
+            "Name".into(),
+            "none".into(),
+        );
+        scene.define_block_raw(
+            "LABEL",
+            Vector3::ZERO,
+            vec![document::EntityType::AttributeDefinition(label)],
+        );
+        let field_of = |document: &document::Document| {
+            document
+                .entities_in_block("LABEL")
+                .find_map(|entity| match entity {
+                    document::EntityType::AttributeDefinition(d) => Some(d.common.handle),
+                    _ => None,
+                })
+                .map(|h| {
+                    (
+                        h,
+                        crate::entities::field::whole_text_field(document, h).map(|(code, _)| code),
+                    )
+                })
+                .expect("the definition")
+        };
+        let host = field_of(&scene.session.document).0;
+        let field = Some((code.to_string(), Vec::new()));
+        crate::entities::field::set_text_field(&mut scene.session.document, host, field, "Acme");
+        crate::io::save(&scene.session.document, &path).expect("saved");
+        let file = path.to_string_lossy().into_owned();
+        let task = app
+            .drawing_or_read(&file, SheetSetMsg::Refresh)
+            .expect_err("not read yet");
+        app.drive_headless_task(task).unwrap();
+
+        let _ = app.automation_op(r#"{"op":"new"}"#);
+        let i = app.active_tab;
+        app.insert_set_block(i, &file, "LABEL", Vector3::ZERO, "", "", usize::MAX);
+        let _ = std::fs::remove_file(&path);
+
+        let shown = field_of(&app.tabs[i].scene.session.document).1;
+        assert_eq!(shown.as_deref(), Some(code));
     }
 
     /// Pick the view's insertion point at the origin.

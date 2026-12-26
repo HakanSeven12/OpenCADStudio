@@ -616,6 +616,8 @@ impl OpenCADStudio {
                 entities: entities.clone(),
                 source: model_br,
                 graph: Some(graph),
+                // The file's own objects bring theirs below (#4801).
+                member_fields: Vec::new(),
             });
         // Every mutation below belongs to the one INSERT FILE undo step.
         self.push_undo_snapshot(i, "INSERT FILE");

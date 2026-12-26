@@ -4,9 +4,19 @@ use document::{Handle, IfccadRoundtripContext};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+/// A media occurrence retains its author's directory for subsequent path checks.
+/// Browser-only resources have no filesystem directory.
+#[derive(Clone, Debug)]
+pub enum ExternalReferenceKind {
+    Drawing,
+    Image(Option<std::path::PathBuf>),
+    Pdf(Option<std::path::PathBuf>),
+}
+
 #[derive(Clone, Debug)]
 pub struct ExternalReferenceRow {
     pub key: u64,
+    pub kind: ExternalReferenceKind,
     pub parent_key: u64,
     pub name: String,
     pub locator: String,

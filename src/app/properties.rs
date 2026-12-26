@@ -2632,7 +2632,7 @@ impl OpenCADStudio {
     /// it — where the build can cost ~100 ms on a 186 k-entity selection — the
     /// rebuild is deferred to the next frame so the committing click or box
     /// release is not blocked behind it.
-    pub(super) fn queue_properties_refresh(&mut self, i: usize) {
+    pub(in crate::app) fn queue_properties_refresh(&mut self, i: usize) {
         if self.tabs[i].scene.session.selection_set.selected.len() > MAX_PROP_AGGREGATE {
             self.pointer_pulses.properties_refresh_pending = Some(i);
             return;

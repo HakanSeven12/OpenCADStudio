@@ -318,8 +318,9 @@ fn apply_text_defaults(doc: &Document, entity: &mut EntityType) {
     if resolved.annotative {
         resolved.height = 0.0;
     }
-    // Backward and upside down are not copied: the drawn state is the style
-    // flag XOR the entity's own (group 71), so a copy would cancel the style.
+    // Backward and upside down are not copied: the style's own turn every text
+    // of it over, and a copy (group 71) would keep doing so once the style no
+    // longer does.
     match entity {
         EntityType::Text(text) => {
             if resolved.height > 1.0e-9 {

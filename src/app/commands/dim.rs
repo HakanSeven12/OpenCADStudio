@@ -486,8 +486,9 @@ impl OpenCADStudio {
                     text.height,
                 ),
                 document::EntityType::MText(text) => {
-                    let width = if text.rectangle_width > 0.0 {
-                        text.rectangle_width
+                    let defined = crate::entities::mtext::defined_width(text);
+                    let width = if defined > 0.0 {
+                        defined
                     } else if text.extents_width > 0.0 {
                         text.extents_width
                     } else {
@@ -2877,7 +2878,7 @@ fn xref_block_entities(
             .filter_map(|handle| document.get_entity(*handle))
             .map(|entity| {
                 let mut entity = entity.clone();
-                entity.as_entity_mut().apply_transform(&to_base);
+                crate::entities::transform::place_entity(&mut entity, &to_base);
                 entity
             })
             .collect(),

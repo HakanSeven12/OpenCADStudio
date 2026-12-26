@@ -1073,18 +1073,10 @@ fn proxy_preview_wires(
         let mut w = wire(&style, &[], Vec::new());
         let (mut verts, mut searchable) = (Vec::new(), Vec::new());
         for (t, font, width) in labels {
-            let (bold, italic) = t
-                .typeface
-                .as_ref()
-                .map_or((false, false), |f| (f.bold, f.italic));
-            // The slant stands in for an italic face the family lacks, as in
-            // an MTEXT.
-            let oblique =
-                if italic && t.oblique == 0.0 && !crate::text::sysfont::split_style(&font).2 {
-                    15f32.to_radians()
-                } else {
-                    t.oblique as f32
-                };
+            // The font asks for the italic face, and slants its letters itself
+            // where the family lacks one.
+            let bold = t.typeface.as_ref().is_some_and(|f| f.bold);
+            let oblique = t.oblique as f32;
             let (quads, adv_width) = crate::text::glyph_quads::layout_glyph_quads_shared(
                 t.height as f32,
                 t.rotation as f32,
@@ -3189,18 +3181,19 @@ pub(crate) mod proxy_text_tests {
     }
 
     /// The width factor and the slant of a label are kept; an italic face the
-    /// family lacks is stood in for by a slant.
+    /// family lacks is stood in for by a slant, as in an MTEXT.
     #[test]
     fn a_label_keeps_its_width_and_slant() {
         let family = family();
-        let expected = |width: f32, oblique: f32| {
+        let slanted = crate::text::sysfont::with_style(&family, false, true);
+        let expected = |family: &str, width: f32, oblique: f32| {
             let (quads, _) = crate::text::glyph_quads::layout_glyph_quads_shared(
                 HEIGHT as f32,
                 0.0,
                 width,
                 oblique,
                 1.0,
-                &family,
+                family,
                 false,
                 "Wall",
             );
@@ -3218,8 +3211,8 @@ pub(crate) mod proxy_text_tests {
         let mut italic = plain;
         italic[height + 32 + 20 + 4] = 1;
         for (data, expected) in [
-            (shaped, expected(0.8, 0.25)),
-            (italic, expected(1.0, 15f32.to_radians())),
+            (shaped, expected(&family, 0.8, 0.25)),
+            (italic, expected(&slanted, 1.0, 0.0)),
         ] {
             let drawn = filled_glyphs(&drawn(&[(kind, data)]));
             assert_eq!(drawn.len(), expected.len());

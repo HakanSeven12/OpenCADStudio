@@ -169,20 +169,15 @@ fn ascent(font: &Font) -> f64 {
 }
 
 /// The installed face's Windows descent and the advance of `value`, both
-/// over its cap height (a text's height): what a text of the font
-/// reaches below its baseline and how long it runs, per unit of height.
+/// over the height a text of the font is drawn at: what it reaches below its
+/// baseline and how long it runs, per unit of height.
 fn run_metrics(font: &Font, value: &str) -> Option<(f64, f64)> {
     let weight = fontdb::Weight(font.weight.clamp(1, 1000) as u16);
     [font.face.as_str(), "Arial"]
         .into_iter()
         .find_map(|family| {
-            crate::text::sysfont::with_face_data_weighted(family, weight, |data, index| {
-                let face = ttf_parser::Face::parse(data, index).ok()?;
-                let upem = f64::from(face.units_per_em());
-                let cap = face
-                    .capital_height()
-                    .filter(|&c| c > 0)
-                    .map_or(0.7 * upem, f64::from);
+            crate::text::sysfont::with_face_weighted(family, weight, |face, index| {
+                let height = f64::from(crate::text::ttf_glyph::capital_units(face, index));
                 let descent = face
                     .tables()
                     .os2
@@ -195,9 +190,8 @@ fn run_metrics(font: &Font, value: &str) -> Option<(f64, f64)> {
                     .filter_map(|glyph| face.glyph_hor_advance(glyph))
                     .map(f64::from)
                     .sum();
-                Some((descent / cap, advance / cap))
+                (descent / height, advance / height)
             })
-            .flatten()
         })
 }
 

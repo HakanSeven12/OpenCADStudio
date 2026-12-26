@@ -283,7 +283,6 @@ mod literal_path_tests {
             .map(|tok| match tok {
                 lff::Tok::Glyph(c) => c,
                 lff::Tok::Space => ' ',
-                lff::Tok::Missing => '?',
                 lff::Tok::Deco(..) => '_',
             })
             .collect();

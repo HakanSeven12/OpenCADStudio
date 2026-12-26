@@ -1031,17 +1031,26 @@ impl Scene {
 
     /// The annotation multiplier `handle` is drawn with: the sheet draws its
     /// own objects at paper size whatever scale it stores, a view onto the
-    /// model at the scale it shows.
+    /// model at the scale it shows, or at that of the representation an object
+    /// without one for it shows instead.
     pub fn drawn_annotation_multiplier(&self, handle: Handle) -> f64 {
         if self.drawn_on_current_sheet(handle) {
             return f64::from(self.effective_anno(None));
         }
-        self.displayed_annotation_scale_handle()
-            .and_then(|scale| match self.session.document.objects.get(&scale) {
+        let document = &self.session.document;
+        let displayed = self.displayed_annotation_scale_handle();
+        let factor = displayed
+            .and_then(|scale| match document.objects.get(&scale) {
                 Some(ObjectType::Scale(scale)) => Some(scale.inverse_factor()),
                 _ => None,
             })
-            .unwrap_or(self.display_settings.annotation_scale as f64)
+            .unwrap_or(self.display_settings.annotation_scale as f64);
+        document
+            .get_entity(handle)
+            .and_then(|entity| {
+                crate::scene::annotative::other_representation_scale(document, entity, displayed)
+            })
+            .unwrap_or(factor)
     }
 
     /// The annotation scale the space being picked in is drawn at: the one the

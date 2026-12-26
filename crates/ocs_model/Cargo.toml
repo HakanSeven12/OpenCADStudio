@@ -53,6 +53,7 @@ ttf-parser = "0.25"
 skrifa = "0.50"
 cosmic-text = "0.19"
 unicode-bidi = "0.3"
+unicode-linebreak = "0.1"
 lyon_tessellation = "1.0.20"
 lru = { version = "0.19", default-features = false }
 
@@ -70,6 +71,7 @@ libc = "0.2"
 ecw2tiff = { git = "https://github.com/itamarwe/ecw2tiff.git", rev = "20aab5cb82c010cf23fbdd37fece1a4c97bd3b9b", default-features = false }
 rayon = "1"
 getrandom = "0.4"
+sys-locale = "0.3"
 ocs_plugin_api = { path = "../ocs_plugin_api", features = ["host"] }
 proj4wkt = { version = "0.2", default-features = false }
 

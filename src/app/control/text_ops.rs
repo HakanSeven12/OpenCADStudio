@@ -388,7 +388,10 @@ pub fn replace_mtext_safe(
     // Convert replacement newlines to \P for MText compatibility
     let raw_replacement = to_raw_mtext_replacement(replacement);
 
-    let mut doc = document::entities::mtext_format::parse_mtext(raw, true);
+    let mut doc = document::entities::mtext_format::parse_mtext(
+        &crate::entities::mtext_source::for_the_parser(raw),
+        true,
+    );
     let mut total_replaced = 0;
     // A span holds plain text, where a paragraph break would be stored as
     // the characters `\P` (#5331): such a replacement goes to the raw path.
@@ -419,7 +422,8 @@ pub fn replace_mtext_safe(
             doc.paragraphs
                 .push(document::entities::mtext_format::MTextParagraph::new());
         }
-        (doc.to_mtext_string(), total_replaced)
+        let text = crate::entities::mtext_source::font_files_written(doc.to_mtext_string());
+        (text, total_replaced)
     } else {
         // Second attempt: raw string replacement
         // Handles multiline text where the search pattern spans across paragraph breaks (\P / \n)
@@ -1715,6 +1719,17 @@ mod tests {
         assert!(replaced.contains("NON TRAITÉE"));
         assert!(replaced.contains("Century Gothic"));
         assert!(!replaced.contains("NON TRAITE}"));
+    }
+
+    /// A run in a font file goes on naming a file: a typeface of its name would
+    /// draw it another way.
+    #[test]
+    fn replace_mtext_safe_keeps_font_files() {
+        let matcher = TextMatcher::new("GATE".into(), false, false, false);
+        let (replaced, _) =
+            replace_mtext_safe("{\\Fromans|c0;GATE} {\\fArial|b1;GATE}", &matcher, "DOOR", true);
+        assert!(replaced.contains("\\Fromans.shx|c0;DOOR"), "{replaced}");
+        assert!(replaced.contains("\\fArial|b1;DOOR"), "{replaced}");
     }
 
     #[test]

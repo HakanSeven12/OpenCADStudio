@@ -19,6 +19,10 @@
 use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 use std::sync::{Mutex, OnceLock};
 
+use crate::text::known_fonts::{self, KnownFont};
+use crate::text::signs::{Sign, Signs};
+use crate::text::ttf_glyph::{is_east_asian_sign, is_full_width};
+
 // ── Embedded fonts ─────────────────────────────────────────────────────────
 
 /// Every LibreCAD LFF font, keyed by its file stem (lower-case). Registered
@@ -72,8 +76,8 @@ const FONTS_SRC: &[(&str, &str)] = &[
 const ALIASES: &[(&str, &str)] = &[
     // AutoCAD/DXF SHX font names → the nearest LFF stem. Names that already
     // match a stem (romans, italicc, scripts, iso, symap, …) resolve directly
-    // and need no entry. Unknown names fall back to `standard` (as LibreCAD's
-    // `requestFont` does).
+    // and need no entry. Text in a font of any other name is drawn in
+    // `simplex` (see [`Face::resolve`](super::font_face::Face::resolve)).
     ("TXT", "standard"),
     ("MONOTXT", "standard"),
     ("ISOCP", "iso"),
@@ -103,323 +107,6 @@ const ALIASES: &[(&str, &str)] = &[
 /// TrueType face (ISOCPEUR, #1764).
 const STROKE_ALIASES: &[&str] = &["TXT", "MONOTXT"];
 
-/// The space advance of the reference's stroke fonts, in glyph units (cap
-/// height 9), measured from their text extents: the SHX names these LFF
-/// fonts stand in for keep the reference's word gaps.
-const SHX_SPACE: &[(&str, f32)] = &[
-    ("TXT", 9.0),
-    ("MONOTXT", 9.0),
-    ("SIMPLEX", 9.0 * 19.0 / 21.0),
-    ("ROMANS", 9.0),
-    ("ROMAND", 9.0),
-    ("ROMANC", 9.0),
-    ("COMPLEX", 9.0),
-    ("ITALIC", 9.0),
-    ("GDT", 9.0),
-    ("ISOCP", 3.6),
-];
-
-/// The pen advance of each printable ASCII character of the reference's
-/// stroke fonts, in glyph units (cap height 9), measured from their text
-/// extents: the SHX names these LFF fonts stand in for keep the reference's
-/// character widths, so lines measure, wrap and align like the reference.
-const SHX_ADVANCE: &[(&str, &[(u32, f32)])] = &[
-    (
-        "TXT",
-        &[
-            (33, 3.0000),
-            (34, 6.0000),
-            (35, 9.0000),
-            (36, 9.0000),
-            (38, 9.0000),
-            (39, 4.5000),
-            (40, 6.0000),
-            (41, 6.0000),
-            (42, 9.0000),
-            (43, 9.0000),
-            (44, 4.5000),
-            (45, 9.0000),
-            (46, 3.0000),
-            (47, 9.0000),
-            (48, 7.5000),
-            (49, 6.0000),
-            (50, 9.0000),
-            (51, 9.0000),
-            (52, 9.0000),
-            (53, 9.0000),
-            (54, 9.0000),
-            (55, 9.0000),
-            (56, 9.0000),
-            (57, 9.0000),
-            (58, 3.0000),
-            (59, 4.5000),
-            (60, 7.5000),
-            (61, 9.0000),
-            (62, 7.5000),
-            (63, 7.5000),
-            (64, 9.0000),
-            (65, 9.0000),
-            (66, 9.0000),
-            (67, 9.0000),
-            (68, 9.0000),
-            (69, 9.0000),
-            (70, 9.0000),
-            (71, 9.0000),
-            (72, 9.0000),
-            (73, 6.0000),
-            (74, 9.0000),
-            (75, 9.0000),
-            (76, 9.0000),
-            (77, 9.0000),
-            (78, 9.0000),
-            (79, 9.0000),
-            (80, 9.0000),
-            (81, 9.0000),
-            (82, 9.0000),
-            (83, 9.0000),
-            (84, 9.0000),
-            (85, 9.0000),
-            (86, 12.0000),
-            (87, 12.0000),
-            (88, 9.0000),
-            (89, 9.0000),
-            (90, 9.0000),
-            (91, 6.0000),
-            (92, 9.0000),
-            (93, 6.0000),
-            (94, 9.0000),
-            (95, 9.0000),
-            (96, 4.5000),
-            (97, 9.0000),
-            (98, 9.0000),
-            (99, 9.0000),
-            (100, 9.0000),
-            (101, 9.0000),
-            (102, 9.0000),
-            (103, 9.0000),
-            (104, 9.0000),
-            (105, 3.0000),
-            (106, 7.5000),
-            (107, 9.0000),
-            (108, 4.5000),
-            (109, 9.0000),
-            (110, 9.0000),
-            (111, 9.0000),
-            (112, 9.0000),
-            (113, 9.0000),
-            (114, 9.0000),
-            (115, 9.0000),
-            (116, 9.0000),
-            (117, 9.0000),
-            (118, 9.0000),
-            (119, 9.0000),
-            (120, 9.0000),
-            (121, 9.0000),
-            (122, 9.0000),
-            (123, 6.0000),
-            (124, 3.0000),
-            (125, 6.0000),
-            (126, 9.0000),
-        ],
-    ),
-    (
-        "SIMPLEX",
-        &[
-            (33, 5.5714),
-            (34, 6.4286),
-            (35, 8.1429),
-            (36, 8.5714),
-            (38, 11.1429),
-            (39, 3.8571),
-            (40, 6.0000),
-            (41, 6.0000),
-            (42, 6.8571),
-            (43, 11.1429),
-            (44, 4.2857),
-            (45, 11.1429),
-            (46, 4.2857),
-            (47, 9.4286),
-            (48, 8.5714),
-            (49, 6.8571),
-            (50, 8.5714),
-            (51, 8.5714),
-            (52, 8.5714),
-            (53, 8.5714),
-            (54, 8.5714),
-            (55, 8.5714),
-            (56, 8.5714),
-            (57, 8.5714),
-            (58, 6.4286),
-            (59, 6.0000),
-            (60, 8.5714),
-            (61, 11.1429),
-            (62, 8.5714),
-            (63, 7.7143),
-            (64, 10.2857),
-            (65, 9.4286),
-            (66, 9.0000),
-            (67, 9.0000),
-            (68, 9.0000),
-            (69, 8.1429),
-            (70, 7.7143),
-            (71, 9.0000),
-            (72, 9.4286),
-            (73, 3.4286),
-            (74, 6.8571),
-            (75, 9.0000),
-            (76, 7.2857),
-            (77, 10.2857),
-            (78, 9.4286),
-            (79, 9.4286),
-            (80, 9.0000),
-            (81, 9.4286),
-            (82, 9.0000),
-            (83, 8.5714),
-            (84, 7.7143),
-            (85, 9.4286),
-            (86, 8.5714),
-            (87, 10.2857),
-            (88, 8.5714),
-            (89, 8.5714),
-            (90, 8.5714),
-            (91, 6.4286),
-            (92, 9.4286),
-            (93, 5.1429),
-            (94, 8.5714),
-            (95, 10.2857),
-            (96, 3.8571),
-            (97, 8.1429),
-            (98, 8.1429),
-            (99, 7.7143),
-            (100, 8.1429),
-            (101, 7.7143),
-            (102, 5.1429),
-            (103, 8.1429),
-            (104, 8.1429),
-            (105, 3.4286),
-            (106, 4.2857),
-            (107, 7.2857),
-            (108, 3.4286),
-            (109, 12.8571),
-            (110, 8.1429),
-            (111, 8.1429),
-            (112, 8.1429),
-            (113, 8.1429),
-            (114, 5.5714),
-            (115, 7.2857),
-            (116, 6.0000),
-            (117, 8.1429),
-            (118, 6.8571),
-            (119, 9.4286),
-            (120, 7.2857),
-            (121, 6.8571),
-            (122, 7.2857),
-            (123, 5.1429),
-            (124, 3.0000),
-            (125, 4.7143),
-            (126, 11.1429),
-        ],
-    ),
-    (
-        "ROMANS",
-        &[
-            (33, 4.2857),
-            (34, 6.0000),
-            (35, 9.0000),
-            (36, 8.5714),
-            (38, 11.1429),
-            (39, 4.2857),
-            (40, 6.0000),
-            (41, 6.0000),
-            (42, 6.8571),
-            (43, 11.1429),
-            (44, 4.2857),
-            (45, 11.1429),
-            (46, 4.2857),
-            (47, 9.4286),
-            (48, 8.5714),
-            (49, 8.5714),
-            (50, 8.5714),
-            (51, 8.5714),
-            (52, 8.5714),
-            (53, 8.5714),
-            (54, 8.5714),
-            (55, 8.5714),
-            (56, 8.5714),
-            (57, 8.5714),
-            (58, 4.2857),
-            (59, 4.2857),
-            (60, 10.2857),
-            (61, 11.1429),
-            (62, 10.2857),
-            (63, 7.7143),
-            (64, 11.5714),
-            (65, 7.7143),
-            (66, 9.0000),
-            (67, 9.0000),
-            (68, 9.0000),
-            (69, 8.1429),
-            (70, 7.7143),
-            (71, 9.0000),
-            (72, 9.4286),
-            (73, 3.4286),
-            (74, 6.8571),
-            (75, 9.0000),
-            (76, 7.2857),
-            (77, 10.2857),
-            (78, 9.4286),
-            (79, 9.4286),
-            (80, 9.0000),
-            (81, 9.4286),
-            (82, 9.0000),
-            (83, 8.5714),
-            (84, 6.8571),
-            (85, 9.4286),
-            (86, 7.7143),
-            (87, 10.2857),
-            (88, 8.5714),
-            (89, 7.7143),
-            (90, 8.5714),
-            (91, 6.0000),
-            (92, 9.4286),
-            (93, 5.5714),
-            (94, 9.4286),
-            (95, 10.2857),
-            (96, 5.1429),
-            (97, 8.1429),
-            (98, 8.1429),
-            (99, 7.7143),
-            (100, 8.1429),
-            (101, 7.7143),
-            (102, 5.1429),
-            (103, 8.1429),
-            (104, 8.1429),
-            (105, 3.4286),
-            (106, 4.2857),
-            (107, 7.2857),
-            (108, 3.4286),
-            (109, 12.8571),
-            (110, 8.1429),
-            (111, 8.1429),
-            (112, 8.1429),
-            (113, 8.1429),
-            (114, 5.5714),
-            (115, 7.2857),
-            (116, 5.1429),
-            (117, 8.1429),
-            (118, 6.8571),
-            (119, 9.4286),
-            (120, 7.2857),
-            (121, 6.8571),
-            (122, 7.2857),
-            (123, 6.0000),
-            (124, 3.4286),
-            (125, 6.0000),
-            (126, 11.1429),
-        ],
-    ),
-];
-
 // ── Public types ──────────────────────────────────────────────────────────
 
 /// One glyph: a list of open 2-D polyline strokes in glyph units.
@@ -429,6 +116,22 @@ pub struct Glyph {
     /// Advance width in glyph units (rightmost X of all strokes).
     pub advance: f32,
     pub fill_tris: Vec<[f32; 2]>,
+    /// The points an SHX glyph (see [`mark_arc`](crate::text::shx)) or a
+    /// TrueType one (the corners of its points' box) is measured by; empty
+    /// where the strokes serve.
+    pub extent: Vec<[f32; 2]>,
+}
+
+impl Glyph {
+    /// The glyph with each point where `place` takes it.
+    pub fn moved(&self, place: impl Fn(&[f32; 2]) -> [f32; 2]) -> Glyph {
+        Glyph {
+            strokes: self.strokes.iter().map(|s| s.iter().map(&place).collect()).collect(),
+            fill_tris: self.fill_tris.iter().map(&place).collect(),
+            extent: self.extent.iter().map(&place).collect(),
+            advance: self.advance,
+        }
+    }
 }
 
 /// A parsed LFF font.
@@ -439,6 +142,12 @@ pub struct Font {
     pub word_spacing: f32,
     pub line_spacing: f32,
     glyphs: HashMap<char, Glyph>,
+    /// Glyphs of the `unicode` font for characters this one lacks.
+    lent: HashMap<char, Glyph>,
+    /// The SHX font of its name, and this one with each character in the room
+    /// it takes there, made when it is first asked for.
+    shx: Option<KnownFont>,
+    in_its_room: OnceLock<Box<Font>>,
     /// Named shapes — blocks whose `[hex] LABEL` label is a word rather than
     /// the single codepoint character (used by `ltypeshp` for complex
     /// linetype shapes, keyed by name since codepoints collide).
@@ -449,6 +158,48 @@ impl Font {
     /// Look up a glyph by Unicode character.
     pub fn glyph(&self, c: char) -> Option<&Glyph> {
         self.glyphs.get(&c)
+    }
+    /// The strokes drawn for `c`: this font's or, where it lacks the character,
+    /// those of the bundled `unicode` font.
+    pub fn drawn(&self, c: char) -> Option<&Glyph> {
+        self.glyph(c)
+            .or_else(|| self.lent.get(&c))
+            .or_else(|| get_font("unicode").glyph(c))
+    }
+    /// Whether its letters are in the room of an SHX font's.
+    pub fn is_shx(&self) -> bool {
+        self.shx.is_some()
+    }
+    /// Whether a typeface draws `c` before the strokes of `unicode` do. Those
+    /// hold two thousand ideographs of many more, so that most Chinese texts would
+    /// come half in them and half in a typeface.
+    pub fn leaves_to_typeface(&self, c: char) -> bool {
+        self.glyph(c).is_none() && is_full_width(c)
+    }
+    /// Whether text in it has to borrow `c`: no strokes draw it, or it is an
+    /// ideograph or a sign of East Asia, which SHX fonts lack.
+    pub fn lacks(&self, c: char) -> bool {
+        let eastern = is_full_width(c) || is_east_asian_sign(c);
+        (self.glyph(c).is_none() && eastern) || self.drawn(c).is_none()
+    }
+    /// This font with each character in the room it takes in `shx`.
+    fn in_the_room_of(&self, shx: KnownFont) -> Font {
+        let unicode = get_font("unicode");
+        let mut font = self.clone();
+        font.word_spacing = shx.space().unwrap_or(self.word_spacing);
+        for ch in known_fonts::characters() {
+            let (glyph, glyphs) = match self.glyph(ch) {
+                Some(own) => (Some(own), &mut font.glyphs),
+                None => (unicode.glyph(ch), &mut font.lent),
+            };
+            let fit = |glyph| shx.fit(ch, glyph, None);
+            let fitted = glyph.and_then(|glyph| Some(fit(glyph)?.place(glyph)));
+            if let Some(mut fitted) = fitted {
+                fitted.advance -= self.letter_spacing;
+                glyphs.insert(ch, fitted);
+            }
+        }
+        font
     }
     /// Look up a named shape (case-insensitive).
     pub fn shape(&self, name: &str) -> Option<&Glyph> {
@@ -497,22 +248,10 @@ fn fonts_map() -> &'static HashMap<String, Font> {
                 map.insert(alias.to_ascii_uppercase(), f);
             }
         }
-        // Those names keep the reference font's space width and character
-        // advances (a glyph's advance plus the letter spacing).
-        for (name, word) in SHX_SPACE {
-            if let Some(f) = map.get_mut(*name) {
-                f.word_spacing = *word;
-            }
-        }
-        for (name, advances) in SHX_ADVANCE {
-            if let Some(f) = map.get_mut(*name) {
-                let spacing = f.letter_spacing;
-                for (code, advance) in advances.iter() {
-                    if let Some(glyph) = char::from_u32(*code).and_then(|c| f.glyphs.get_mut(&c)) {
-                        glyph.advance = (advance - spacing).max(0.0);
-                    }
-                }
-            }
+        // Those names keep the room that each character takes in the font, so lines
+        // measure, wrap and align like the reference.
+        for (name, font) in map.iter_mut() {
+            font.shx = known_fonts::shx(name);
         }
         // Use the tuned Simplex metrics when a drawing's custom SIMPLEX2
         // file is unavailable. The font resolver still prefers a local SHX.
@@ -565,6 +304,15 @@ pub fn is_embedded_font(name: &str) -> bool {
 }
 
 pub fn get_font(name: &str) -> &'static Font {
+    let font = own_font(name);
+    match font.shx {
+        Some(shx) => font.in_its_room.get_or_init(|| Box::new(font.in_the_room_of(shx))),
+        None => font,
+    }
+}
+
+/// The font of [`get_font`] as its file has it.
+pub(super) fn own_font(name: &str) -> &'static Font {
     let map = fonts_map();
     let key = name.trim().to_ascii_uppercase();
     map.get(&key)
@@ -582,7 +330,7 @@ pub fn get_font(name: &str) -> &'static Font {
 // ── Run tokenizer ────────────────────────────────────────────────────────────
 
 /// Decoration line a token toggles.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Deco {
     Under,
     Over,
@@ -600,130 +348,54 @@ pub enum Op {
 
 /// One unit of a text run after inline-code resolution. Shared by the stroke
 /// (LFF) and shaped (TTF) renderers so both interpret the DXF inline grammar
-/// — `\L…\l` decorations and `%%` specials — identically.
+/// — `\L…\l` decorations and `%%` signs — identically.
 pub enum Tok {
-    /// A renderable character (DXF `%%d`/`%%p`/`%%c`/`%%nnn` already resolved).
+    /// A renderable character, that of a `%%` sign included.
     Glyph(char),
     /// A literal space.
     Space,
-    /// A `%%nnn` escape with fewer than three digits — advances like a missing
-    /// glyph without drawing anything.
-    Missing,
     /// A decoration toggle.
     Deco(Deco, Op),
 }
 
-/// Resolve a run's inline codes into a flat token stream. Mirrors the original
-/// inline parser in `tessellate_text_run` exactly (verified by the golden test).
+/// Resolve a run's inline codes into a flat token stream.
 pub fn tokenize_run(text: &str) -> Vec<Tok> {
-    let mut toks = Vec::new();
-    let mut chars = text.chars().peekable();
-    while let Some(ch) = chars.next() {
-        // A direction mark only steers shaping; it draws nothing.
-        if ch == crate::text::ttf_glyph::LRM {
+    let mut toks = Vec::with_capacity(text.len());
+    let mut rest = Signs(text);
+    loop {
+        if let Some((deco, op)) = decoration_code(rest.0) {
+            rest.0 = &rest.0[2..];
+            toks.push(Tok::Deco(deco, op));
             continue;
         }
-        if ch == '\\' {
-            match chars.peek().copied() {
-                Some('L') => {
-                    chars.next();
-                    toks.push(Tok::Deco(Deco::Under, Op::On));
-                    continue;
-                }
-                Some('l') => {
-                    chars.next();
-                    toks.push(Tok::Deco(Deco::Under, Op::Off));
-                    continue;
-                }
-                Some('O') => {
-                    chars.next();
-                    toks.push(Tok::Deco(Deco::Over, Op::On));
-                    continue;
-                }
-                Some('o') => {
-                    chars.next();
-                    toks.push(Tok::Deco(Deco::Over, Op::Off));
-                    continue;
-                }
-                Some('K') => {
-                    chars.next();
-                    toks.push(Tok::Deco(Deco::Strike, Op::On));
-                    continue;
-                }
-                Some('k') => {
-                    chars.next();
-                    toks.push(Tok::Deco(Deco::Strike, Op::Off));
-                    continue;
-                }
-                _ => {}
-            }
-        }
-
-        if ch == '%' && chars.peek() == Some(&'%') {
-            chars.next();
-            match chars.peek().map(|c| c.to_ascii_lowercase()) {
-                Some('d') => {
-                    chars.next();
-                    toks.push(Tok::Glyph('°'));
-                }
-                Some('p') => {
-                    chars.next();
-                    toks.push(Tok::Glyph('±'));
-                }
-                Some('c') => {
-                    chars.next();
-                    toks.push(Tok::Glyph('⌀'));
-                }
-                Some('%') => {
-                    chars.next();
-                    toks.push(Tok::Glyph('%'));
-                }
-                Some('u') => {
-                    chars.next();
-                    toks.push(Tok::Deco(Deco::Under, Op::Toggle));
-                }
-                Some('o') => {
-                    chars.next();
-                    toks.push(Tok::Deco(Deco::Over, Op::Toggle));
-                }
-                Some('k') => {
-                    chars.next();
-                    toks.push(Tok::Deco(Deco::Strike, Op::Toggle));
-                }
-                Some(d) if d.is_ascii_digit() => {
-                    let mut digits = String::with_capacity(3);
-                    for _ in 0..3 {
-                        match chars.peek() {
-                            Some(&c) if c.is_ascii_digit() => digits.push(chars.next().unwrap()),
-                            _ => break,
-                        }
-                    }
-                    if digits.len() == 3 {
-                        if let Some(c) = digits.parse::<u32>().ok().and_then(char::from_u32) {
-                            toks.push(Tok::Glyph(c));
-                        }
-                    } else {
-                        toks.push(Tok::Missing);
-                    }
-                }
-                _ => {}
-            }
-            continue;
-        }
-
-        toks.push(if ch == ' ' {
-            Tok::Space
-        } else {
-            Tok::Glyph(ch)
+        toks.push(match rest.next() {
+            None => return toks,
+            Some(Sign::Line(deco)) => Tok::Deco(deco, Op::Toggle),
+            // A direction mark only steers shaping; it draws nothing.
+            Some(Sign::Char(crate::text::ttf_glyph::LRM)) => continue,
+            Some(Sign::Char(' ')) => Tok::Space,
+            Some(Sign::Char(ch)) => Tok::Glyph(ch),
         });
     }
-    toks
+}
+
+/// The `\L`, `\l`, `\O`, `\o`, `\K` or `\k` that `text` starts with.
+fn decoration_code(text: &str) -> Option<(Deco, Op)> {
+    Some(match text.as_bytes() {
+        [b'\\', b'L', ..] => (Deco::Under, Op::On),
+        [b'\\', b'l', ..] => (Deco::Under, Op::Off),
+        [b'\\', b'O', ..] => (Deco::Over, Op::On),
+        [b'\\', b'o', ..] => (Deco::Over, Op::Off),
+        [b'\\', b'K', ..] => (Deco::Strike, Op::On),
+        [b'\\', b'k', ..] => (Deco::Strike, Op::Off),
+        _ => return None,
+    })
 }
 
 // ── Text tessellation ───────────────────────────────────────────────────────
 
 /// Tessellate a text run into world-space 2-D strokes. Same semantics as the
-/// former CXF engine; the `tracking` multiplier scales `letter_spacing`.
+/// former CXF engine; `tracking` spreads its letters (see `Face::step`).
 pub fn tessellate_text_ex(
     origin: [f32; 2],
     height: f32,
@@ -782,13 +454,11 @@ pub fn tessellate_text_run(
     let mut out: Vec<Vec<[f32; 2]>> = Vec::new();
     let mut fill_tris: Vec<[f32; 2]> = Vec::new();
     let mut cursor_x: f32 = 0.0;
-    let mut underline: Option<f32> = None;
-    let mut overline: Option<f32> = None;
-    let mut strikethrough: Option<f32> = None;
-    const UNDER_Y: f32 = -1.5;
-    const OVER_Y: f32 = 10.5;
-    const STRIKE_Y: f32 = 4.5;
+    // Open decoration runs: pen x where each turned on.
+    let mut open: [Option<f32>; 3] = [None; 3];
 
+    // Only a script that joins or reorders its letters goes through the
+    // shaper: any other text is set letter by letter, in a TrueType font too.
     let shaping_family = face.shaping_family(text);
 
     // Render a stroke directly (LFF glyph) or per shaped contour (TTF), applying
@@ -830,6 +500,11 @@ pub fn tessellate_text_run(
         }
     }
 
+    let line_along = |deco: Deco, from: f32, to: f32| {
+        let y = face.decoration_rows()[deco as usize];
+        vec![xform(from, y, 0.0), xform(to, y, 0.0)]
+    };
+
     let toks = tokenize_run(text);
 
     // Flush a buffered TTF segment: shape it, emit the positioned glyph
@@ -868,26 +543,24 @@ pub fn tessellate_text_run(
             *cursor_x += run.advance;
         } else {
             for ch in seg.chars() {
-                match face.glyph(ch) {
+                let glyph = face.glyph(ch);
+                match &glyph {
                     Some(glyph) => {
                         emit_glyph(out, &glyph.strokes, *cursor_x);
                         emit_fill(fill_tris, &glyph.fill_tris, *cursor_x);
-                        *cursor_x += glyph.advance + face.spacing_after(ch) * tracking;
                     }
-                    None => {
-                        warn_missing_glyph(font_name, ch);
-                        *cursor_x += 6.0 + face.letter_spacing() * tracking;
-                    }
+                    None => warn_missing_glyph(font_name, ch),
                 }
+                *cursor_x += face.step(ch, glyph.map(|glyph| glyph.advance), tracking);
             }
         }
         seg.clear();
     };
 
     let mut seg = String::new();
-    for tok in &toks {
-        // TTF shaping batches consecutive glyphs; any break (space, missing,
-        // decoration toggle, end of run) flushes the buffer first so pen
+    for tok in toks {
+        // TTF shaping batches consecutive glyphs; any break (decoration
+        // toggle, end of run) flushes the buffer first so pen
         // positions stay correct for decorations.
         if shaping_family.is_some() && !matches!(tok, Tok::Glyph(_) | Tok::Space) {
             flush_ttf(&mut seg, &mut cursor_x, &mut out, &mut fill_tris);
@@ -895,30 +568,23 @@ pub fn tessellate_text_run(
         match tok {
             Tok::Glyph(c) => {
                 if shaping_family.is_some() {
-                    seg.push(*c);
+                    seg.push(c);
                 } else {
-                    match face.glyph(*c) {
+                    let glyph = face.glyph(c);
+                    match &glyph {
                         Some(glyph) => {
                             emit_glyph(&mut out, &glyph.strokes, cursor_x);
                             emit_fill(&mut fill_tris, &glyph.fill_tris, cursor_x);
-                            cursor_x += glyph.advance + face.spacing_after(*c) * tracking;
                         }
-                        None => {
-                            warn_missing_glyph(font_name, *c);
-                            cursor_x += 6.0 + face.letter_spacing() * tracking;
-                        }
+                        None => warn_missing_glyph(font_name, c),
                     }
+                    cursor_x += face.step(c, glyph.map(|glyph| glyph.advance), tracking);
                 }
             }
             Tok::Space if shaping_family.is_some() => seg.push(' '),
-            Tok::Space => cursor_x += face.word_spacing(),
-            Tok::Missing => cursor_x += 6.0 + face.letter_spacing() * tracking,
+            Tok::Space => cursor_x += face.step(' ', None, tracking),
             Tok::Deco(deco, op) => {
-                let (slot, y) = match deco {
-                    Deco::Under => (&mut underline, UNDER_Y),
-                    Deco::Over => (&mut overline, OVER_Y),
-                    Deco::Strike => (&mut strikethrough, STRIKE_Y),
-                };
+                let slot = &mut open[deco as usize];
                 match op {
                     Op::On => {
                         if slot.is_none() {
@@ -927,13 +593,13 @@ pub fn tessellate_text_run(
                     }
                     Op::Off => {
                         if let Some(s) = slot.take() {
-                            out.push(vec![xform(s, y, 0.0), xform(cursor_x, y, 0.0)]);
+                            out.push(line_along(deco, s, cursor_x));
                         }
                     }
                     Op::Toggle => {
                         *slot = match slot.take() {
                             Some(s) => {
-                                out.push(vec![xform(s, y, 0.0), xform(cursor_x, y, 0.0)]);
+                                out.push(line_along(deco, s, cursor_x));
                                 None
                             }
                             None => Some(cursor_x),
@@ -947,23 +613,10 @@ pub fn tessellate_text_run(
         flush_ttf(&mut seg, &mut cursor_x, &mut out, &mut fill_tris);
     }
 
-    if let Some(start) = underline {
-        out.push(vec![
-            xform(start, UNDER_Y, 0.0),
-            xform(cursor_x, UNDER_Y, 0.0),
-        ]);
-    }
-    if let Some(start) = overline {
-        out.push(vec![
-            xform(start, OVER_Y, 0.0),
-            xform(cursor_x, OVER_Y, 0.0),
-        ]);
-    }
-    if let Some(start) = strikethrough {
-        out.push(vec![
-            xform(start, STRIKE_Y, 0.0),
-            xform(cursor_x, STRIKE_Y, 0.0),
-        ]);
+    for deco in [Deco::Under, Deco::Over, Deco::Strike] {
+        if let Some(start) = open[deco as usize] {
+            out.push(line_along(deco, start, cursor_x));
+        }
     }
 
     (out, fill_tris)
@@ -985,6 +638,9 @@ fn parse_lff(src: &str) -> Font {
         word_spacing: 6.75,
         line_spacing: 1.0,
         glyphs: HashMap::default(),
+        lent: HashMap::default(),
+        shx: None,
+        in_its_room: OnceLock::new(),
         shapes: HashMap::default(),
     };
 
@@ -1113,6 +769,7 @@ fn parse_lff(src: &str) -> Font {
                 strokes: g.strokes,
                 advance,
                 fill_tris: Vec::new(),
+                extent: Vec::new(),
             },
         );
     }
@@ -1124,6 +781,7 @@ fn parse_lff(src: &str) -> Font {
                 strokes: g.strokes,
                 advance,
                 fill_tris: Vec::new(),
+                extent: Vec::new(),
             },
         );
     }
@@ -1208,10 +866,10 @@ mod tests {
     /// coordinate checksum) so the shared-tokenizer refactor that adds the TTF
     /// shaping path cannot silently change stroke-font rendering.
     #[rstest]
-    #[case("ABC 123", 8, 80, 3189.9030)]
-    #[case("A\\LB\\lC", 6, 43, 842.2172)]
-    #[case("10%%d Ö", 6, 60, 1627.2223)]
-    #[case("Hello, World!", 15, 113, 6029.0805)]
+    #[case("ABC 123", 8, 80, 3207.7537)]
+    #[case("A\\LB\\lC", 6, 43, 866.7848)]
+    #[case("10%%d Ö", 6, 60, 1631.7667)]
+    #[case("Hello, World!", 15, 113, 5941.6050)]
     fn lff_tessellation_golden(
         #[case] t: &str,
         #[case] segs: usize,
@@ -1338,7 +996,7 @@ mod tests {
     #[case("romans", 'ă')]
     #[case("simplex", 'ș')]
     #[case("txt", 'ț')]
-    #[case("isocp", 'Ș')]
+    #[case("isocp.shx", 'Ș')]
     #[case("romans", 'Ț')]
     #[case("romans", '€')]
     fn missing_accented_letters_stay_strokes(#[case] font: &str, #[case] ch: char) {

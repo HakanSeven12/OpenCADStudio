@@ -1936,9 +1936,7 @@ impl OpenCADStudio {
                     draft.pick_system_font(
                         // A stand-in only draws the font here; the style keeps
                         // the font that was asked for.
-                        crate::scene::text::sysfont::canonical_family_name(&family)
-                            .filter(|name| crate::scene::text::sysfont::stands_for(name).is_none())
-                            .unwrap_or(family),
+                        crate::scene::text::sysfont::own_family_name(&family).unwrap_or(family),
                     )
                 }
                 _ => {

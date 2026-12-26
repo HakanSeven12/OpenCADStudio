@@ -12,7 +12,7 @@ use glam::Vec3;
 
 use crate::entities::common::{ro_prop as ro, square_grip};
 use crate::entities::text_support::{
-    layout_mtext, MTextRenderOpts, MTextVAnchor, ResolvedTextStyle,
+    layout_mtext, resolve_text_style_record, MTextRenderOpts, MTextVAnchor, ResolvedTextStyle,
 };
 use crate::entities::traits::{Grippable, PropertyEditable, RenderConvertible, Transformable};
 use crate::entities::transform::EntityTransform;
@@ -21,6 +21,7 @@ use crate::entities::object::{GripApply, GripDef, PropSection, PropValue, Proper
 use crate::display::wire_model::SnapHint;
 use crate::entities::transform;
 use crate::t;
+use crate::text::font_name::FontFiles;
 use glam::DVec3;
 
 /// Largest cell grid (rows × columns) the property editor may grow a
@@ -467,21 +468,35 @@ pub fn cell_text_style_or_standard(
         })
 }
 
-/// The face each text style draws with, resolved the way text of that style
-/// resolves anywhere else (a .shx file on disk before the built-in stroke
+/// The text styles of a document by their handles, each resolved the way text of
+/// that style is anywhere else (a .shx file on disk before the built-in stroke
 /// font of its name), so a table's cells match the text of its picture.
-pub fn table_style_fonts(
-    document: &document::Document,
-) -> rustc_hash::FxHashMap<document::Handle, String> {
-    document
-        .text_styles
-        .iter()
-        .map(|style| {
-            let font =
-                crate::entities::text_support::resolve_text_style(&style.name, document).font_name;
-            (style.handle, font)
-        })
-        .collect()
+struct CellTextStyles {
+    by_handle: rustc_hash::FxHashMap<document::Handle, ResolvedTextStyle>,
+    /// That of a cell without a style.
+    plain: ResolvedTextStyle,
+}
+
+impl CellTextStyles {
+    fn of(document: &document::Document) -> Self {
+        let resolve = |style: &document::tables::TextStyle| {
+            (style.handle, resolve_text_style_record(style, document))
+        };
+        Self {
+            by_handle: document.text_styles.iter().map(resolve).collect(),
+            plain: ResolvedTextStyle {
+                font_name: "txt".to_string(),
+                width_factor: 1.0,
+                files: FontFiles::of(document),
+                ..Default::default()
+            },
+        }
+    }
+
+    fn get(&self, handle: Option<document::Handle>) -> &ResolvedTextStyle {
+        let style = handle.and_then(|handle| self.by_handle.get(&handle));
+        style.unwrap_or(&self.plain)
+    }
 }
 
 pub fn style_for_border<'a>(
@@ -2175,9 +2190,6 @@ impl RenderConvertible for Table {
         // Row classification: row 0 is Title (when not suppressed), row 1 is
         // Header (when not suppressed), everything else is Data. The two
         // suppressed flags shift the leading rows down to Data.
-        let lookup_style = |h: document::Handle| -> Option<&document::tables::TextStyle> {
-            document.text_styles.iter().find(|s| s.handle == h)
-        };
         let table_style: Option<&document::objects::TableStyle> =
             self.table_style_handle.and_then(|h| {
                 document.objects.get(&h).and_then(|obj| match obj {
@@ -2188,25 +2200,7 @@ impl RenderConvertible for Table {
         let title_suppressed = resolved_title_suppressed(self, table_style);
         let header_suppressed = resolved_header_suppressed(self, table_style);
 
-        let style_fonts = table_style_fonts(document);
-        let font_for_handle = |handle: Option<document::Handle>| -> Option<String> {
-            handle.and_then(|h| style_fonts.get(&h).cloned())
-        };
-        // Build a ResolvedTextStyle for the cell — needed by the shared MText
-        // pipeline so inline `\W`, `\Q`, etc. compose with the style baseline.
-        let resolved_style_for_handle =
-            |handle: Option<document::Handle>, font_name: String| -> ResolvedTextStyle {
-                let style = handle.and_then(&lookup_style);
-                ResolvedTextStyle {
-                    font_name,
-                    width_factor: style.map(|s| s.width_factor as f32).unwrap_or(1.0),
-                    oblique_angle: style.map(|s| s.oblique_angle as f32).unwrap_or(0.0),
-                    // Single-line text only, as in `resolve_mtext_style`.
-                    is_backward: false,
-                    is_upside_down: false,
-                    is_vertical: style.map(|s| s.is_vertical).unwrap_or(false),
-                }
-            };
+        let text_styles = CellTextStyles::of(document);
 
         for (ri, row) in self.rows.iter().enumerate() {
             let row_top = row_offsets[ri];
@@ -2302,8 +2296,7 @@ impl RenderConvertible for Table {
                 let style_handle = cell_text_style_or_standard(
                     document, self, row, ci, cell, content, row_style, true,
                 );
-                let font_owned = font_for_handle(style_handle).unwrap_or_else(|| "txt".to_string());
-                let resolved = resolved_style_for_handle(style_handle, font_owned);
+                let resolved = text_styles.get(style_handle);
 
                 // Alignment resolution: cell.style.alignment (1-9) overrides;
                 // otherwise fall back to row_style.alignment, then MiddleCenter.
@@ -2343,7 +2336,7 @@ impl RenderConvertible for Table {
                     // Wraps within the cell like the drawn table does.
                     rect_w: (col_width - 2.0 * margin).max(0.0),
                     rotation: rot,
-                    style: &resolved,
+                    style: resolved,
                     attach_h_anchor,
                     v_anchor,
                     line_spacing_factor: 1.0,
@@ -2489,26 +2482,7 @@ pub fn tessellate_table(
     let h_margin = horizontal_margin as f32 * anno_scale;
     let v_margin = vertical_margin as f32 * anno_scale;
 
-    let lookup_style = |hh: document::Handle| -> Option<&document::tables::TextStyle> {
-        document.text_styles.iter().find(|s| s.handle == hh)
-    };
-    let style_fonts = table_style_fonts(document);
-    let font_for_handle = |handle: Option<document::Handle>| -> Option<String> {
-        handle.and_then(|h| style_fonts.get(&h).cloned())
-    };
-    let resolved_style_for_handle =
-        |handle: Option<document::Handle>, font_name: String| -> ResolvedTextStyle {
-            let style = handle.and_then(lookup_style);
-            ResolvedTextStyle {
-                font_name,
-                width_factor: style.map(|s| s.width_factor as f32).unwrap_or(1.0),
-                oblique_angle: style.map(|s| s.oblique_angle as f32).unwrap_or(0.0),
-                // Single-line text only, as in `resolve_mtext_style`.
-                is_backward: false,
-                is_upside_down: false,
-                is_vertical: style.map(|s| s.is_vertical).unwrap_or(false),
-            }
-        };
+    let text_styles = CellTextStyles::of(document);
 
     // Accumulators keyed by quantised colour (+ weight for borders).
     let mut fills: HashMap<[u8; 4], ([f32; 4], Vec<[f32; 3]>)> = HashMap::default();
@@ -3051,9 +3025,7 @@ pub fn tessellate_table(
                         row_style,
                         false,
                     );
-                    let font_owned =
-                        font_for_handle(style_handle).unwrap_or_else(|| "txt".to_string());
-                    let resolved = resolved_style_for_handle(style_handle, font_owned);
+                    let resolved = text_styles.get(style_handle);
                     let align = cell_content_alignment(
                         tab,
                         row,
@@ -3125,7 +3097,7 @@ pub fn tessellate_table(
                         // never runs past the cell's edge.
                         rect_w: (col_width - margin_left - margin_right).max(0.0),
                         rotation: rot,
-                        style: &resolved,
+                        style: resolved,
                         attach_h_anchor,
                         v_anchor,
                         line_spacing_factor: 1.0,
@@ -3187,15 +3159,17 @@ pub fn tessellate_table(
                     };
                     {
                         for stroke in &layout.strokes {
-                            let Some(run) = &stroke.run else {
-                                continue;
-                            };
                             // An inline `\C` / `\c` colour wins over the cell's.
                             let tcol = match stroke.color {
                                 Some([r, g, b]) if !selected => [r, g, b, tcol[3]],
                                 _ => tcol,
                             };
-                            if crate::text::web_font::requires_shaping(&run.text) {
+                            let letters = stroke.run.as_ref().filter(|run| {
+                                !crate::text::web_font::requires_shaping(&run.text)
+                            });
+                            // The lines along a text and in its fractions have
+                            // no letters.
+                            let Some(run) = letters else {
                                 if !stroke.fill_tris.is_empty() {
                                     let entry = fills
                                         .entry(key4(tcol))
@@ -3229,7 +3203,7 @@ pub fn tessellate_table(
                                     }
                                 }
                                 continue;
-                            }
+                            };
                             let (quads, pen_adv) =
                                 crate::text::glyph_quads::layout_glyph_quads_shared(
                                     run.height,
@@ -5762,6 +5736,45 @@ pub fn cell_locked(table: &document::entities::Table, row: usize, column: usize)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The lines along the text of a cell and in its fractions have no letters
+    /// of their own, and are drawn with the borders.
+    #[test]
+    fn the_lines_of_a_cell_text_are_drawn() {
+        let document = document::Document::new();
+        let points = |text: &str| -> usize {
+            let mut table = Table::new(document::types::Vector3::ZERO, 1, 1);
+            table.set_column_width(0, 40.0);
+            table.rows[0].height = 10.0;
+            assert!(table.set_cell_text(0, 0, text));
+            let wires = tessellate_table(&table, &document, false, [1.0; 4], 1.0, 1.0, true);
+            let points = wires.iter().flat_map(|wire| wire.points.iter());
+            points.filter(|point| point[0].is_finite()).count()
+        };
+        let plain = points("AB");
+        for (text, lines) in [("\\LAB", 1), ("\\O\\KAB", 2), ("\\S1/2;", 1), ("\\S1^2;", 0)] {
+            assert_eq!(points(text), plain + 2 * lines, "{text}");
+        }
+    }
+
+    /// A cell draws in its whole text style, as a paragraph does: also in the big
+    /// font that the style names and is nowhere. One without a style is plain.
+    #[test]
+    fn a_cell_knows_that_its_big_font_is_missing() {
+        let mut document = document::Document::new();
+        let mut style = document::tables::TextStyle::new("Big");
+        style.font_file = "txt.shx".into();
+        style.big_font_file = "ocs-nowhere.shx".into();
+        style.width_factor = 0.5;
+        style.handle = document.allocate_handle();
+        let handle = style.handle;
+        document.text_styles.add(style).unwrap();
+        let styles = CellTextStyles::of(&document);
+        let [cell, plain] = [Some(handle), None].map(|handle| styles.get(handle));
+        assert_eq!((cell.files.lacks_big, cell.width_factor), (true, 0.5));
+        assert_eq!((plain.files.lacks_big, plain.width_factor), (false, 1.0));
+        assert_eq!(plain.font_name, "txt");
+    }
 
     /// The fill diamond also runs up and left, a number series backwards.
     #[test]
@@ -8612,7 +8625,7 @@ fn cell_text_extents(
     let title_suppressed = resolved_title_suppressed(table, table_style);
     let header_suppressed = resolved_header_suppressed(table, table_style);
     let (h_margin, v_margin) = resolved_table_margins(table, table_style);
-    let fonts = table_style_fonts(document);
+    let text_styles = CellTextStyles::of(document);
     let merged = has_merged_cells(table);
     let mut extents = Vec::new();
     for (ri, row) in table.rows.iter().enumerate() {
@@ -8656,18 +8669,11 @@ fn cell_text_extents(
                 role,
                 false,
             );
-            let font = style_handle
-                .and_then(|handle| fonts.get(&handle).cloned())
-                .unwrap_or_else(|| "txt".to_string());
-            let record =
-                style_handle.and_then(|h| document.text_styles.iter().find(|s| s.handle == h));
             let resolved = ResolvedTextStyle {
-                font_name: font,
-                width_factor: record.map(|s| s.width_factor as f32).unwrap_or(1.0),
-                oblique_angle: record.map(|s| s.oblique_angle as f32).unwrap_or(0.0),
                 is_backward: false,
                 is_upside_down: false,
                 is_vertical: false,
+                ..text_styles.get(style_handle).clone()
             };
             let margin = |property: P, fallback: f64| {
                 style_for_property(table, row, ci, cell, property)

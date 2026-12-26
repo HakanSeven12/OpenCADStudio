@@ -1,5 +1,6 @@
 //! Superscript, subscript, Stack and fractions, driven through the editor's
 //! own messages and checked on the source and the rendered cells.
+use super::prefs::{StackPosition, StackStyle};
 use super::*;
 use crate::app::{Message, OpenCADStudio};
 use crate::ui::messages::MTextMsg;
@@ -43,8 +44,8 @@ fn every_selection_of_abc12_raises_and_lowers_and_restores_exactly() {
         for b in a + 1..=text.len() {
             let (head, part, tail) = (&text[..a], &text[a..b], &text[b..]);
             for (script, code) in [
-                (Script::Super, format!(r"{{\H0.7x;\S{part}^;}}")),
-                (Script::Sub, format!(r"{{\H0.7x;\S^{part};}}")),
+                (Script::Super, format!(r"{{\H0.7x;\A1;\S{part}^;}}")),
+                (Script::Sub, format!(r"{{\H0.7x;\A1;\S^{part};}}")),
             ] {
                 let mut app = app(text);
                 select(&mut app, a, b);
@@ -71,19 +72,19 @@ fn switching_index_kind_swaps_it_and_undo_restores_each_step() {
     let mut app = app("x2");
     select(&mut app, 1, 2);
     let _ = app.update(Message::MText(MTextMsg::Script(true)));
-    assert_eq!(raw(&app), r"x{\H0.7x;\S2^;}");
+    assert_eq!(raw(&app), r"x{\H0.7x;\A1;\S2^;}");
     let _ = app.update(Message::MText(MTextMsg::Script(false)));
-    assert_eq!(raw(&app), r"x{\H0.7x;\S^2;}");
+    assert_eq!(raw(&app), r"x{\H0.7x;\A1;\S^2;}");
     assert!(ed(&app).script_active(Script::Sub));
     let selected = ed(&app).sel.unwrap();
     assert_eq!(stacks(&app).len(), 1);
     assert_eq!(selected.1 - selected.0, 2, "the stack's own visible slots");
     app.mtext_undo();
-    assert_eq!(raw(&app), r"x{\H0.7x;\S2^;}");
+    assert_eq!(raw(&app), r"x{\H0.7x;\A1;\S2^;}");
     app.mtext_undo();
     assert_eq!(raw(&app), "x2");
     app.mtext_redo();
-    assert_eq!(raw(&app), r"x{\H0.7x;\S2^;}");
+    assert_eq!(raw(&app), r"x{\H0.7x;\A1;\S2^;}");
 }
 
 #[test]
@@ -91,7 +92,7 @@ fn an_index_keeps_the_formatting_of_its_characters_and_the_text_around_it() {
     let mut app = app(r"{\C1;\Labc}12");
     select(&mut app, 0, 2);
     let _ = app.update(Message::MText(MTextMsg::Script(true)));
-    assert_eq!(raw(&app), r"{\C1;\L{\H0.7x;\Sab^;}c}12");
+    assert_eq!(raw(&app), r"{\C1;\L{\H0.7x;\A1;\Sab^;}c}12");
     let cells = doc_to_cells(&ed(&app).doc);
     let Cell::Stack { props, .. } = &cells[0] else {
         panic!()
@@ -251,7 +252,7 @@ fn the_fraction_row_toggles_its_popup_and_escape_steps_back() {
 fn an_index_preview_has_one_box_per_caret_slot_and_the_drawn_forms() {
     // The renderer draws a stack's halves at the height of their run, so
     // the index takes the stack text size (70 %) in a group of its own.
-    for (script, source, slots) in [(Script::Super, r"x{\H0.7x;\S2^;}", 2), (Script::Sub, r"x{\H0.7x;\S^2;}", 3)] {
+    for (script, source, slots) in [(Script::Super, r"x{\H0.7x;\A1;\S2^;}", 2), (Script::Sub, r"x{\H0.7x;\A1;\S^2;}", 3)] {
         let mut app = app("x2");
         select(&mut app, 1, 2);
         let _ = app.update(Message::MText(MTextMsg::Script(script == Script::Super)));
@@ -265,13 +266,92 @@ fn an_index_preview_has_one_box_per_caret_slot_and_the_drawn_forms() {
     }
 }
 
+/// An index stands above the letters or hangs below them: on the baseline,
+/// where a stack sits by default, a lowered one would look like a letter.
+#[test]
+fn an_index_rises_above_its_letters_or_drops_below_them() {
+    for script in [Script::Super, Script::Sub] {
+        let mut app = app("x2");
+        select(&mut app, 1, 2);
+        let _ = app.update(Message::MText(MTextMsg::Script(script == Script::Super)));
+        let boxes = &ed(&app).glyph_boxes;
+        let (letter, index) = (boxes[0].local, boxes[1].local);
+        match script {
+            Script::Super => assert!(index[3] > letter[3] && index[1] > letter[1]),
+            Script::Sub => assert!(index[1] < letter[1] && index[3] < letter[3]),
+        }
+    }
+}
+
+/// The arrows and Home / End go by lines: an index off the baseline is part
+/// of the line of its letters.
+#[test]
+fn the_caret_takes_an_index_for_part_of_its_line() {
+    let mut app = app(r"ab{\H0.7x;\A1;\S2^;}\Pcd{\H0.7x;\A1;\S^2;}");
+    let ed = app.mtext_editor.as_mut().unwrap();
+    let cells = doc_to_cells(&ed.doc);
+    let first_end = cells.iter().position(|c| matches!(c, Cell::Break(..))).unwrap();
+    let second = first_end + 1;
+    ed.caret = 0;
+    assert!(ed.navigation_key("END"));
+    assert_eq!(ed.caret, first_end, "past the superscript");
+    ed.caret = second;
+    assert!(ed.navigation_key("END"));
+    assert_eq!(ed.caret, cells.len(), "past the subscript");
+    assert!(ed.navigation_key("HOME"));
+    assert_eq!(ed.caret, second);
+    ed.caret_move_vertical(1, false);
+    assert_eq!(ed.caret, 0);
+    ed.caret_move_vertical(-1, false);
+    assert_eq!(ed.caret, second);
+    ed.caret_move_vertical(-1, false);
+    assert_eq!(ed.caret, second, "nothing below");
+}
+
+/// A text that sits its stacks centred already needs no code of its own, and
+/// the index keeps its place when another stack is moved.
+#[test]
+fn an_index_is_centred_once_and_keeps_its_place() {
+    let mut app = app(r"\A1;x2");
+    select(&mut app, 1, 2);
+    let _ = app.update(Message::MText(MTextMsg::Script(true)));
+    assert_eq!(raw(&app), r"\A1;x{\H0.7x;\S2^;}");
+    let _ = app.update(Message::MText(MTextMsg::Script(true)));
+    assert_eq!(raw(&app), r"\A1;x2");
+
+    let mut app = self::app(r"x{\H0.7x;\A1;\S2^;}\S1/2;");
+    let count = raw_len(&app);
+    select(&mut app, count - 3, count);
+    let place = |app: &mut OpenCADStudio, position| {
+        app.mtext_set_stack(count - 3..count, "1".into(), "2".into(), StackStyle::Horizontal, position, 100);
+        raw(app)
+    };
+    assert_eq!(place(&mut app, StackPosition::Top), r"\A2;x{\H0.7x;\A1;\S2^;}\S1/2;");
+    assert_eq!(place(&mut app, StackPosition::Bottom), r"x{\H0.7x;\A1;\S2^;}\S1/2;");
+}
+
+/// The window of an index gives it a place of its own: accepted as it opens it
+/// changes nothing, and the other stacks of the text stay where they are.
+#[test]
+fn the_place_of_an_index_is_its_own() {
+    let mut app = app(r"x{\H0.7x;\A1;\S2^;}\S1/2;");
+    select(&mut app, 1, 2);
+    let place = |app: &mut OpenCADStudio, position| {
+        app.mtext_set_stack(1..2, "2".into(), "".into(), StackStyle::Tolerance, position, 70);
+        raw(app)
+    };
+    assert_eq!(place(&mut app, StackPosition::Center), r"x{\H0.7x;\A1;\S2^;}\S1/2;");
+    assert_eq!(place(&mut app, StackPosition::Top), r"x{\H0.7x;\A2;\S2^;}\S1/2;");
+    assert_eq!(place(&mut app, StackPosition::Bottom), r"x{\H0.7x;\A0;\S2^;}\S1/2;");
+}
+
 #[test]
 fn stack_splits_the_selection_at_its_first_separator_as_before() {
     for (text, raw_after) in [
         ("1/2", r"{\H0.7x;\S1/2;}"),
         ("3#4", r"{\H0.7x;\S3#4;}"),
-        ("2^", r"{\H0.7x;\S2^;}"),
-        ("^2", r"{\H0.7x;\S^2;}"),
+        ("2^", r"{\H0.7x;\A1;\S2^;}"),
+        ("^2", r"{\H0.7x;\A1;\S^2;}"),
     ] {
         let mut app = app(&format!("x{text}"));
         select(&mut app, 1, 1 + text.chars().count());

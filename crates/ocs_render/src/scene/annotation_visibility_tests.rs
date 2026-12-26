@@ -949,6 +949,45 @@ fn the_sheet_draws_the_representation_of_the_scale_it_stores() {
     );
 }
 
+/// The model shows an annotative object at a scale it has no representation
+/// for as the one it has, in that one's size: a dimension, a leader and a
+/// multileader like a text. Their grips go by the same size.
+#[test]
+fn an_object_without_the_displayed_scale_keeps_its_size() {
+    use crate::scene::annotative::effective_annotation_scale_for;
+    use document::entities::{Dimension, DimensionLinear, Leader, MultiLeader, Tolerance};
+
+    let mut scene = scene_on(Some("Model"));
+    let document = &mut scene.session.document;
+    let at_10 = ensure_scale_object(document, &Scale::new("1:10", 1.0, 10.0));
+    let at_50 = ensure_scale_object(document, &Scale::new("1:50", 1.0, 50.0));
+    document.header.current_annotation_scale = "1:50".into();
+    let mut label = MultiLeader::with_text("A", Vector3::ZERO, vec![Vector3::ZERO]);
+    label.context.scale_factor = 10.0;
+    let dimension = DimensionLinear::new(Vector3::ZERO, Vector3::new(9.0, 0.0, 0.0));
+    for entity in [
+        EntityType::Dimension(Box::new(Dimension::Linear(dimension))),
+        EntityType::Leader(Leader::from_vertices(vec![Vector3::ZERO, Vector3::new(9.0, 9.0, 0.0)])),
+        EntityType::Tolerance(Tolerance::with_text(Vector3::ZERO, "A")),
+        EntityType::MultiLeader(Box::new(label)),
+    ] {
+        let kind = entity.as_entity().entity_type();
+        let handle = scene.session.document.add_entity(entity).unwrap();
+        assert!(create_annotation_context(&mut scene.session.document, handle, at_10), "{kind}");
+        let drawn = |scene: &Scene, displayed: f32, scale: Handle| {
+            let document = &scene.session.document;
+            let entity = document.get_entity(handle).unwrap();
+            effective_annotation_scale_for(document, entity, displayed, Some(scale))
+        };
+        assert_eq!(drawn(&scene, 10.0, at_10), 10.0, "{kind}");
+        assert_eq!(drawn(&scene, 50.0, at_50), 10.0, "{kind} has no 1:50");
+        assert_eq!(scene.drawn_annotation_multiplier(handle), 10.0, "{kind}");
+        assert!(create_annotation_context(&mut scene.session.document, handle, at_50), "{kind}");
+        assert_eq!(drawn(&scene, 50.0, at_50), 50.0, "{kind}");
+        assert_eq!(scene.drawn_annotation_multiplier(handle), 50.0, "{kind}");
+    }
+}
+
 /// Scale edits meant for the viewports onto the model leave the sheet's own
 /// viewport alone, even picked with them: the sheet keeps the scale it stores
 /// and its view.
@@ -1299,6 +1338,39 @@ fn only_the_sheet_viewport_stores_the_sheet_scale() {
     let not_a_scale = document.header.named_objects_dict_handle;
     document.set_viewport_annotation_scale(sheet, not_a_scale);
     assert_eq!(stored(&document, &layout), None);
+}
+
+/// A paragraph that loses the scale it was made at takes the size of the next
+/// one, its column along with its box.
+#[test]
+fn a_paragraph_takes_its_column_to_the_scale_it_is_left_with() {
+    let mut document = Document::new();
+    let at_50 = ensure_scale_object(&mut document, &Scale::new("1:50", 1.0, 50.0));
+    let at_100 = ensure_scale_object(&mut document, &Scale::new("1:100", 1.0, 100.0));
+    let mut text = document::entities::MText::with_value("A B", Vector3::ZERO);
+    text.height = 1.0;
+    text.rectangle_width = 10.0;
+    text.column_data.column_type = 2;
+    text.column_data.column_count = 1;
+    text.column_data.width = 10.0;
+    text.column_data.heights = vec![4.0];
+    let handle = document.add_entity(EntityType::MText(Box::new(text))).unwrap();
+    for scale in [at_50, at_100] {
+        assert!(create_annotation_context(&mut document, handle, scale));
+    }
+    assert!(crate::scene::annotative::remove_annotation_context_for_scale(
+        &mut document,
+        handle,
+        at_50
+    ));
+    let Some(EntityType::MText(text)) = document.get_entity(handle) else {
+        panic!("the paragraph stays");
+    };
+    let columns = &text.column_data;
+    assert_eq!(
+        (text.height, text.rectangle_width, columns.width, &columns.heights[..]),
+        (2.0, 20.0, 20.0, &[8.0][..])
+    );
 }
 
 /// The fills the sheet shows follow its annotative blocks: a block's solid

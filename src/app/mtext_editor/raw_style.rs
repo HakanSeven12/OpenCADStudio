@@ -179,7 +179,7 @@ pub(super) fn patch_width(raw: &str, style: f64, target: Option<f64>) -> Result<
 }
 
 fn font_of(code: &str) -> Option<MTextFont> {
-    parse_mtext(&format!("{code}x"), true)
+    super::raw_edit::parsed(&format!("{code}x"))
         .paragraphs
         .first()?
         .spans

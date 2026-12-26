@@ -63,7 +63,7 @@ Double-click a text to edit it in place (`TEXTEDIT`, `ED`). Other text tools:
 - Before you apply a change, the manager lists what it will change and how many texts use the style. Formatting set inside a multiline text is kept.
 - **Import Styles** copies styles from another drawing.
 
-**Missing fonts.** If a drawing uses a font that is not on your computer, the text is drawn with a substitute and the style manager marks the font as missing. Put the missing SHX or TrueType file in the drawing's folder or in a font folder (**Options › Files**) to use it.
+**Missing fonts.** If a drawing uses a font that is not on your computer, the text is drawn with a substitute and the style manager marks the font as missing. When the font is a common one (stroke fonts such as `romans`, `simplex`, `txt` or `isocp`, and typefaces such as Arial, Times New Roman, Calibri or Segoe UI), each letter of the substitute takes the room it has in the missing font, or in the free font most like it, so the text keeps its length or nearly so. Put the missing SHX or TrueType file in the drawing's folder or in a font folder (**Options › Files**) to use it.
 
 ## Fields
 

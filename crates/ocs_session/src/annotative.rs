@@ -368,6 +368,7 @@ fn promote_default_context(doc: &mut Document, entity: Handle, coll_h: Handle, o
         EntityType::MText(mtext) => {
             mtext.height *= ratio;
             mtext.rectangle_width *= ratio;
+            crate::entities::mtext_columns::scale_columns(&mut mtext.column_data, ratio);
         }
         EntityType::AttributeDefinition(attribute) => attribute.height *= ratio,
         _ => {}
@@ -481,23 +482,48 @@ pub fn effective_annotation_scale_for(
         return text_context_ratio(doc, entity.common().handle, scale_handle)
             .map_or(1.0, |ratio| ratio as f32);
     }
+    // The other annotations are drawn at the displayed scale itself, a
+    // MULTILEADER by its ratio to the scale its context is stored at. They too
+    // show their own representation when they have none for that scale.
     if matches!(
         entity,
         EntityType::Dimension(_)
             | EntityType::Leader(_)
             | EntityType::Tolerance(_)
             | EntityType::Table(_)
+            | EntityType::MultiLeader(_)
     ) {
-        return fallback;
-    }
-
-    // MLEADER resolves the active-to-stored context ratio while tessellating.
-    if matches!(entity, EntityType::MultiLeader(_)) {
-        return fallback;
+        return other_representation_scale(doc, entity, scale_handle)
+            .map_or(fallback, |scale| scale as f32);
     }
 
     text_context_ratio(doc, entity.common().handle, scale_handle)
         .map_or(fallback, |ratio| ratio as f32)
+}
+
+/// The scale of the representation an object shows in place of the one it has
+/// not got for the scale `scale_handle` (the displayed one when `None`).
+pub fn other_representation_scale(
+    doc: &Document,
+    entity: &EntityType,
+    scale_handle: Option<Handle>,
+) -> Option<f64> {
+    let shown = active_object_context_for_scale(doc, entity.common().handle, scale_handle)?;
+    let Some(ObjectType::Scale(scale)) = doc.objects.get(&shown.scale) else {
+        return None;
+    };
+    let is_displayed = scale_handle.map_or_else(
+        || {
+            let displayed = &doc.header.current_annotation_scale;
+            scale.name.eq_ignore_ascii_case(displayed)
+        },
+        |displayed| shown.scale == displayed,
+    );
+    let factor = match entity {
+        EntityType::MultiLeader(ml) => ml.context.scale_factor,
+        _ => scale.inverse_factor(),
+    };
+    (!is_displayed && factor.is_finite() && factor > 0.0).then_some(factor)
 }
 
 /// How much larger the representation at `scale_handle` (the displayed scale
@@ -1315,7 +1341,7 @@ pub fn transform_annotation_contexts(
         if let Some(ObjectType::ObjectContextData(leaf)) = doc.objects.get(&leaf_handle) {
             apply_object_context(doc, &mut placed, leaf);
         }
-        crate::entities::dispatch::apply_transform(&mut placed, t);
+        crate::entities::multileader_text::transform_in(&mut placed, t, doc);
 
         // The entity translator keeps the compatibility break list in sync,
         // while the complete per-segment list is a separate persisted field.
@@ -1753,6 +1779,7 @@ pub fn apply_mleader_style_to_object(
 
     apply_mleader_style_at_display_scale(&mut styled, style, base_display_scale);
 
+    crate::entities::multileader_text::settle(&mut styled, doc);
     if let Some(EntityType::MultiLeader(entity)) = doc.get_entity_mut(handle) {
         *entity = styled;
     }
@@ -1787,6 +1814,7 @@ pub fn apply_mleader_style_to_object(
         per_scale.context = context_before;
 
         apply_mleader_style_at_display_scale(&mut per_scale, style, context_scale);
+        crate::entities::multileader_text::settle(&mut per_scale, doc);
 
         if let Some(ObjectType::ObjectContextData(leaf)) = doc.objects.get_mut(&leaf_handle) {
             if let ObjectContextKind::MLeader(context) = &mut leaf.kind {

@@ -139,6 +139,8 @@ pub(crate) mod plugin_run;
 mod plugin_work;
 pub(crate) mod helpers;
 mod history;
+#[cfg(test)]
+mod label_place_tests;
 mod layer_filter_store;
 mod layer_filters;
 #[doc(hidden)]

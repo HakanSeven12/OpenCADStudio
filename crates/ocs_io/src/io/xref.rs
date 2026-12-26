@@ -1064,6 +1064,7 @@ fn finalize_xref_outcome(outcome: &mut document::ReadOutcome) {
         super::fix_dxf_layout_plot_settings(doc);
     }
     super::fix_viewport_status_flags(doc);
+    crate::entities::mtext::settle_linked_columns(doc);
     super::fix_current_style_names(doc);
 }
 
@@ -3258,7 +3259,7 @@ fn merge_source_entities(
             // (measured at ~1.9 s across the five-file Clinic XREF set), so
             // skip it outright when there is nothing to apply.
             if base != Vector3::ZERO {
-                entity.translate(Vector3::new(-base.x, -base.y, -base.z));
+                crate::entities::insert::translate_member(&mut entity, base * -1.0);
             }
             target_br
         } else if maps.kept_blocks.contains(&old_owner) {

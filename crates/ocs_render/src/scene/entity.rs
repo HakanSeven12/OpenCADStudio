@@ -893,6 +893,11 @@ impl Scene {
         // The caller edited a snapshot copy; keep the live entity in its block.
         let owner_handle = existing.common().owner_handle;
         entity.common_mut().owner_handle = owner_handle;
+        if let (EntityType::MultiLeader(was), EntityType::MultiLeader(label)) =
+            (existing, &mut entity)
+        {
+            crate::entities::multileader_text::follow_edit(was, label, &self.session.document);
+        }
 
         let affects_blocks = matches!(existing, EntityType::Block(_) | EntityType::BlockEnd(_))
             || matches!(&entity, EntityType::Block(_) | EntityType::BlockEnd(_));

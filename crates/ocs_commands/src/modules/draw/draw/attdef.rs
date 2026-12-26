@@ -17,6 +17,7 @@ use document::EntityType;
 use glam::DVec3;
 
 use crate::command::{CadCommand, CmdResult, InputKind, WorkingPlane};
+use crate::entities::single_line::SingleLine;
 use crate::scene::model::wire_model::WireModel;
 use crate::command::result::DocumentEdit;
 
@@ -389,23 +390,19 @@ pub fn build_below(spec: &AttdefSpec, previous: &AttributeDefinition) -> EntityT
 
 /// Text height an Align definition gets from its baseline length.
 fn aligned_height(spec: &AttdefSpec, length: f64) -> f64 {
-    let font = crate::entities::common::style_font(&spec.style);
+    let font = crate::entities::common::text_style(&spec.style).font_name;
     let text = if spec.value.is_empty() {
-        spec.tag.clone()
+        &spec.tag
     } else {
-        spec.value.clone()
+        &spec.value
     };
-    crate::entities::text_support::text_local_bounds(
-        &font,
-        &text,
-        1.0,
-        spec.width_factor as f32,
-        0.0,
-    )
-    .map(|b| b.advance as f64)
-    .filter(|w| *w > 1.0e-9)
-    .map(|w| length / w)
-    .unwrap_or(spec.height)
+    let line = SingleLine::new(text, &font, 1.0, spec.width_factor as f32);
+    let [reach, _] = line.anchor([HA::Aligned as i16, 0]).map(f64::from);
+    if reach > 1.0e-9 {
+        length / reach
+    } else {
+        spec.height
+    }
 }
 
 fn short(v: f64) -> String {

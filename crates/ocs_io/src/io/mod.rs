@@ -418,6 +418,7 @@ async fn parse_web_document(name: &str, bytes: &[u8]) -> Result<Document, String
     fix_empty_layout_viewport_lists(&mut doc);
     fix_double_placed_dimension_pictures(&mut doc);
     crate::entities::table::restore_table_text_heights(&mut doc);
+    crate::entities::mtext::settle_linked_columns(&mut doc);
     fix_current_style_names(&mut doc);
     Ok(doc)
 }
@@ -518,6 +519,7 @@ pub fn load_bytes(name: &str, bytes: Vec<u8>) -> Result<Document, String> {
             fix_empty_layout_viewport_lists(&mut doc);
             fix_double_placed_dimension_pictures(&mut doc);
             crate::entities::table::restore_table_text_heights(&mut doc);
+            crate::entities::mtext::settle_linked_columns(&mut doc);
             fix_current_style_names(&mut doc);
             crate::entities::field::local_header_dates(&mut doc);
             Ok(doc)
@@ -532,6 +534,7 @@ pub fn load_bytes(name: &str, bytes: Vec<u8>) -> Result<Document, String> {
             fix_viewport_status_flags(&mut doc);
             fix_double_placed_dimension_pictures(&mut doc);
             crate::entities::table::restore_table_text_heights(&mut doc);
+            crate::entities::mtext::settle_linked_columns(&mut doc);
             fix_current_style_names(&mut doc);
             crate::entities::field::local_header_dates(&mut doc);
             Ok(doc)
@@ -899,6 +902,7 @@ pub fn finalize_loaded_outcome(
     fix_empty_layout_viewport_lists(doc);
     fix_double_placed_dimension_pictures(doc);
     crate::entities::table::restore_table_text_heights(doc);
+    crate::entities::mtext::settle_linked_columns(doc);
     fix_current_style_names(doc);
     crate::entities::field::local_header_dates(doc);
     resolve_raster_image_paths(doc, path.parent());
@@ -1180,7 +1184,7 @@ pub fn normalize_block_origins(doc: &mut Document) {
             match entity {
                 EntityType::Block(block) => block.base_point = Vector3::ZERO,
                 EntityType::BlockEnd(_) => {}
-                _ => entity.translate(offset),
+                _ => crate::entities::insert::translate_member(entity, offset),
             }
         }
         if let Some(EntityType::Block(block)) = doc.get_entity_mut(marker_handle) {
@@ -2950,6 +2954,7 @@ where
     crate::entities::dimension::bake_dimension_blocks(&mut doc);
     place_dimension_pictures_in_ocs(&mut doc);
     let dimensions_ms = dimensions_started.elapsed().as_secs_f64() * 1000.0;
+    sync_text_columns(&mut doc);
     fill_justified_insertions(&mut doc);
     let temp_path = save_temp_path(path);
     let ext = temp_path
@@ -3581,6 +3586,7 @@ pub fn prepare_document_for_save(mut doc: Document, version: document::DxfVersio
         }
     }
     let attributes_ms = crate::perf::elapsed_ms(attributes_started);
+    sync_text_columns(&mut doc);
     fill_justified_insertions(&mut doc);
     if perf {
         crate::perf_record!(
@@ -3631,6 +3637,70 @@ fn list_layout_viewports(doc: &mut Document) {
             layout.viewports.extend(unlisted);
         }
     }
+}
+
+/// The columns of a text changed here are written the way it is drawn. A text
+/// in one column, which is how an ordinary one may be stored, is wrapped at
+/// that column by other readers: one whose box alone was changed (by a script,
+/// say) takes its column along, and so does that of an attribute of several
+/// lines. Columns of their own heights are counted by those heights, so that
+/// none goes out without one; 0 sets no limit. A text left as a DWG file had it
+/// goes out as it came.
+fn sync_text_columns(doc: &mut Document) {
+    use crate::entities::mtext::{drop_stale_columns, is_column_left_behind, take_column_along};
+    use crate::entities::text_support::clamp_mtext_column_count;
+    let lacks_heights = |t: &document::MText| {
+        let columns = &t.column_data;
+        columns.column_type == 2 && !columns.auto_height && columns.heights.is_empty()
+    };
+    // An annotative attribute may have another box in each of its scales.
+    let in_an_attribute = |text: &Option<Box<document::MText>>, annotative: bool| {
+        !annotative && text.as_deref().is_some_and(is_column_left_behind)
+    };
+    let stale: Vec<document::Handle> = doc
+        .entities()
+        .filter(|entity| entity.common().raw_record.is_none())
+        .filter(|entity| match entity {
+            EntityType::MText(t) => is_column_left_behind(t) || lacks_heights(t),
+            EntityType::AttributeDefinition(a) => {
+                in_an_attribute(&a.embedded_mtext, a.flags.annotative)
+            }
+            EntityType::Insert(insert) => insert
+                .attributes
+                .iter()
+                .any(|a| in_an_attribute(&a.embedded_mtext, a.flags.annotative)),
+            _ => false,
+        })
+        .map(|entity| entity.common().handle)
+        .collect();
+    for handle in stale {
+        match doc.get_entity_mut(handle) {
+            Some(EntityType::MText(t)) => {
+                if is_column_left_behind(t) {
+                    take_column_along(t);
+                }
+                if lacks_heights(t) {
+                    let columns = &mut t.column_data;
+                    let count = clamp_mtext_column_count(columns.column_count);
+                    columns.heights = vec![0.0; count as usize];
+                }
+            }
+            Some(EntityType::AttributeDefinition(a)) => {
+                if let Some(text) = &mut a.embedded_mtext {
+                    take_column_along(text);
+                }
+            }
+            Some(EntityType::Insert(insert)) => {
+                for a in &mut insert.attributes {
+                    if in_an_attribute(&a.embedded_mtext, a.flags.annotative) {
+                        a.embedded_mtext.iter_mut().for_each(|text| take_column_along(text));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    drop_stale_columns(doc);
 }
 
 /// The insertion point of every justified TEXT, ATTDEF and ATTRIB that still
@@ -3688,34 +3758,38 @@ fn sync_justified_text_insertion(doc: &mut Document) {
     crate::entities::text_start::start_every_scale(doc, &filled);
 }
 
-/// The font each text style of `doc` resolves to, read from the document
-/// itself. The per-thread style fonts the editor seeds are not there on a
-/// loader or save worker thread, where every style would measure with the
-/// fallback font.
-struct StyleFonts(rustc_hash::FxHashMap<String, String>);
+/// The text styles of `doc` as it resolves them, read from the document
+/// itself. The per-thread styles the editor seeds are not there on a loader or
+/// save worker thread, where every style would measure with the fallback font.
+struct ResolvedStyles {
+    named: rustc_hash::FxHashMap<String, crate::entities::text_support::ResolvedTextStyle>,
+    /// What a style that is not there measures as.
+    missing: crate::entities::text_support::ResolvedTextStyle,
+}
 
-impl StyleFonts {
+impl ResolvedStyles {
     fn of(doc: &Document) -> Self {
-        Self(
-            doc.text_styles
+        Self {
+            named: doc
+                .text_styles
                 .iter()
                 .map(|style| {
                     (
                         style.name.to_ascii_lowercase(),
-                        crate::entities::text_support::resolve_text_style(&style.name, doc)
-                            .font_name,
+                        crate::entities::text_support::resolve_text_style(&style.name, doc),
                     )
                 })
                 .collect(),
-        )
+            missing: Default::default(),
+        }
     }
 
-    fn font(&self, style: &str) -> &str {
+    fn get(&self, style: &str) -> &crate::entities::text_support::ResolvedTextStyle {
         let key = match style.trim() {
             "" => "standard".to_string(),
             name => name.to_ascii_lowercase(),
         };
-        self.0.get(&key).map_or("", String::as_str)
+        self.named.get(&key).unwrap_or(&self.missing)
     }
 }
 
@@ -3725,17 +3799,15 @@ impl StyleFonts {
 /// centred attribute shows shifted right of its place. Only that stale case
 /// is filled in; a computed insertion point is kept.
 ///
-/// The text is measured with the font its style resolves to in `doc`: the
-/// desktop save runs on a worker thread, which never saw the style fonts the
-/// editor seeds for its own thread, and would measure every style with the
-/// fallback font.
+/// The text is measured in its style as `doc` resolves it: the desktop save
+/// runs on a worker thread, which never saw the styles the editor seeds for its
+/// own thread, and would measure every style with the fallback font.
 fn sync_justified_attribute_insertion(doc: &mut Document) {
     use crate::entities::attribute::{
-        attribute_text_start_in_font, definition_text_start_in_font, insertion_is_derived,
+        attribute_text_start_in, definition_text_start_in, insertion_is_derived,
     };
     use document::types::Vector3;
-    let fonts = StyleFonts::of(doc);
-    let font = |style: &str| fonts.font(style);
+    let styles = ResolvedStyles::of(doc);
     let same = |a: Vector3, b: Vector3| (a - b).length() <= 1e-9 * (1.0 + b.length());
     // The text is laid out only when the insertion point is still the
     // alignment point; a drawing from another program skips it.
@@ -3750,7 +3822,7 @@ fn sync_justified_attribute_insertion(doc: &mut Document) {
         insertion_is_derived(a.horizontal_alignment, a.vertical_alignment, a.is_multiline)
             .then(|| {
                 fill(a.insertion_point, a.alignment_point, &|| {
-                    attribute_text_start_in_font(a, font(&a.text_style))
+                    attribute_text_start_in(a, styles.get(&a.text_style))
                 })
             })
             .flatten()
@@ -3759,7 +3831,7 @@ fn sync_justified_attribute_insertion(doc: &mut Document) {
         insertion_is_derived(a.horizontal_alignment, a.vertical_alignment, a.is_multiline)
             .then(|| {
                 fill(a.insertion_point, a.alignment_point, &|| {
-                    definition_text_start_in_font(a, font(&a.text_style))
+                    definition_text_start_in(a, styles.get(&a.text_style))
                 })
             })
             .flatten()
@@ -4368,12 +4440,12 @@ pub fn fix_empty_layout_viewport_lists(doc: &mut Document) {
 /// (#2728).
 pub fn fix_dxf_attribute_insertion(doc: &mut Document) {
     use crate::entities::attribute::{
-        attribute_text_start_in_font, definition_text_start_in_font, insertion_is_derived,
+        attribute_text_start_in, definition_text_start_in, insertion_is_derived,
     };
     // Measured with the fonts the drawing's styles name: the loader runs on
     // a thread the editor never seeded, and the fallback font moved every
     // justified attribute of a drawing (#5267).
-    let fonts = StyleFonts::of(doc);
+    let styles = ResolvedStyles::of(doc);
     // A point within a thousandth of the text height is the same point,
     // measured in another program's arithmetic: it stays as stored.
     let stale = |stored: document::types::Vector3,
@@ -4383,11 +4455,11 @@ pub fn fix_dxf_attribute_insertion(doc: &mut Document) {
     };
     let attribute_start = |a: &document::entities::AttributeEntity| {
         insertion_is_derived(a.horizontal_alignment, a.vertical_alignment, a.is_multiline)
-            .then(|| attribute_text_start_in_font(a, fonts.font(&a.text_style)))
+            .then(|| attribute_text_start_in(a, styles.get(&a.text_style)))
             .filter(|start| stale(a.insertion_point, *start, a.height))
     };
     let definition_text_start = |a: &document::entities::AttributeDefinition| {
-        definition_text_start_in_font(a, fonts.font(&a.text_style))
+        definition_text_start_in(a, styles.get(&a.text_style))
     };
     // Only what changes is written back: an entity taken mutably loses the
     // record it was read from.
@@ -5284,7 +5356,7 @@ mod justified_attribute_save_tests {
         style.font_file = "arial.ttf".to_owned();
         style.handle = doc.allocate_handle();
         doc.text_styles.add(style).unwrap();
-        let font = crate::entities::text_support::resolve_text_style("Labels", &doc).font_name;
+        let style = crate::entities::text_support::resolve_text_style("Labels", &doc);
 
         let mut record = document::tables::BlockRecord::new("CABINET");
         record.handle = doc.allocate_handle();
@@ -5304,7 +5376,7 @@ mod justified_attribute_save_tests {
         def.alignment_point = centre;
         def.common.handle = doc.allocate_handle();
         def.common.owner_handle = owner;
-        let expected_def = crate::entities::attribute::definition_text_start_in_font(&def, &font);
+        let expected_def = crate::entities::attribute::definition_text_start_in(&def, &style);
         doc.add_entity(EntityType::AttributeDefinition(def))
             .unwrap();
 
@@ -5314,8 +5386,7 @@ mod justified_attribute_save_tests {
         centred(&mut value, at);
         value.height = 60.0;
         value.text_style = "Labels".into();
-        let expected_value =
-            crate::entities::attribute::attribute_text_start_in_font(&value, &font);
+        let expected_value = crate::entities::attribute::attribute_text_start_in(&value, &style);
         insert.attributes.push(value);
         doc.add_entity(EntityType::Insert(insert)).unwrap();
 

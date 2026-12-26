@@ -379,6 +379,9 @@ mod layer_filter_tests;
 #[cfg(test)]
 mod dim_update_regen_tests;
 
+#[cfg(test)]
+mod mleader_align_tests;
+
 mod mission_suites;
 
 #[cfg(test)]

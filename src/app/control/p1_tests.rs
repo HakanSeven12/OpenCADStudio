@@ -23,6 +23,7 @@ fn missing_document_id(app: &OpenCADStudio) -> u64 {
 /// the model at 1:50 picked along with it.
 #[test]
 fn a_multileader_on_the_sheet_explodes_where_the_sheet_draws_it() {
+    use document::entities::multileader::TextAttachmentPointType;
     use document::entities::MultiLeader;
     use document::types::Vector3;
     use document::EntityType;
@@ -45,6 +46,10 @@ fn a_multileader_on_the_sheet_explodes_where_the_sheet_draws_it() {
     let place = |document: &mut document::Document, x: f64| {
         if let Some(EntityType::MultiLeader(leader)) = document.get_entity_mut(note) {
             leader.context.text_location.x = x;
+            // With a plane of its own, and attached by the edge that faces its
+            // leader, its text stays where it is stored in any font.
+            leader.context.base_point = Vector3::new(10.0, 5.0, 0.0);
+            leader.context.text_attachment_point = TextAttachmentPointType::TopLeft;
         }
     };
     // Its text at x = 10 at 1:1, its own representation; at x = 500 at 1:50.

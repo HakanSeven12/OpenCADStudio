@@ -4,10 +4,15 @@ use super::raw_adapter::{EditError, SourceIndex};
 use super::raw_operations::{apply_patches, TextEdit};
 use super::*;
 
+/// `raw` as the codec reads it once it is spelled for it.
+pub(super) fn parsed(raw: &str) -> MTextDocument {
+    parse_mtext(&crate::entities::mtext_source::for_the_parser(raw), true)
+}
+
 /// The codec drops a final empty paragraph. Force its derived parse to flush
 /// with a disposable sentinel, then remove the sentinel from the VIEW only.
 pub(super) fn editor_document(raw: &str) -> MTextDocument {
-    let mut doc = parse_mtext(raw, true);
+    let mut doc = parsed(raw);
     let index = SourceIndex::new(raw);
     if index.visible_len.is_some() {
         let expected = 1 + index
@@ -21,7 +26,7 @@ pub(super) fn editor_document(raw: &str) -> MTextDocument {
             })
             .count();
         if doc.paragraphs.len() < expected {
-            doc = parse_mtext(&format!("{raw}{{\u{e000}}}"), true);
+            doc = parsed(&format!("{raw}{{\u{e000}}}"));
             if let Some(span) = doc.paragraphs.last_mut().and_then(|p| p.spans.last_mut()) {
                 debug_assert!(span.text.ends_with('\u{e000}'));
                 span.text.pop();

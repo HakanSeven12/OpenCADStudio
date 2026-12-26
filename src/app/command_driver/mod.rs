@@ -3187,24 +3187,19 @@ struct MLeaderAlign {
 }
 
 /// Where a multileader's content meets its leader: the end of its first
-/// landing, else the stored content base point.
+/// landing, drawn or not, else the stored content base point.
 fn mleader_base(ml: &document::entities::MultiLeader) -> glam::DVec2 {
-    let ctx = &ml.context;
-    if let Some(root) = ctx.leader_roots.first() {
-        let d = &root.direction;
-        let len = (d.x * d.x + d.y * d.y).sqrt();
-        if len > 1.0e-12 && ml.enable_landing && ml.enable_dogleg {
-            let reach = root.landing_distance.max(0.0) / len;
-            return glam::DVec2::new(
-                root.connection_point.x + d.x * reach,
-                root.connection_point.y + d.y * reach,
-            );
+    use crate::entities::multileader::{landing_end, meets_top_or_bottom};
+    match ml.context.leader_roots.first() {
+        Some(root) if meets_top_or_bottom(ml) => {
+            glam::DVec2::new(root.connection_point.x, root.connection_point.y)
         }
-        if ctx.content_base_point == document::types::Vector3::ZERO {
-            return glam::DVec2::new(root.connection_point.x, root.connection_point.y);
+        Some(root) => landing_end(ml, root, 1.0).into(),
+        None => {
+            let base = ml.context.content_base_point;
+            glam::DVec2::new(base.x, base.y)
         }
     }
-    glam::DVec2::new(ctx.content_base_point.x, ctx.content_base_point.y)
 }
 
 /// Move a multileader's content (and the landings that hold it) by `shift`;
@@ -3293,11 +3288,8 @@ fn apply_mleader_align(
                 let root = ml.context.leader_roots.first()?;
                 let line = root.lines.first()?;
                 let start = *line.points.last()?;
-                let end = root.connection_point;
-                Some((
-                    glam::DVec2::new(start.x, start.y),
-                    glam::DVec2::new(end.x, end.y),
-                ))
+                let end = crate::entities::multileader::leader_end(ml, root, 1.0);
+                Some((glam::DVec2::new(start.x, start.y), glam::DVec2::from(end)))
             };
             let Some((ra, rb)) = segment(&reference) else {
                 return false;

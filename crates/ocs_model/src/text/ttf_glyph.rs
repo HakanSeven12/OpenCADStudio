@@ -15,6 +15,7 @@
 // boundary). Counters — the hole in "O" or "A" — come through as separate
 // closed contours; the wire renderer simply draws every contour.
 
+use crate::text::font_face::{is_blank, is_mark, Face};
 use crate::text::lff::Glyph;
 use crate::text::sysfont;
 use lru::LruCache;
@@ -35,7 +36,7 @@ const QUAD_STEPS: usize = 8;
 const CUBIC_STEPS: usize = 12;
 
 /// Glyph-unit cap height the layout scales by `height / 9.0`.
-const CAP_UNITS: f32 = 9.0;
+pub const CAP_UNITS: f32 = 9.0;
 
 /// Collects `ttf-parser` outline callbacks into closed contours, normalized so
 /// the font's cap height equals [`CAP_UNITS`].
@@ -49,6 +50,23 @@ struct OutlineFlattener {
     cur: Vec<[f32; 2]>,
     start: [f32; 2],
     pos: [f32; 2],
+    /// The box the reference measures the glyph by: that of its outline's
+    /// points, the control points of its curves included.
+    extent: Option<Box2>,
+    /// That of the contour being drawn.
+    cur_extent: Box2,
+}
+
+/// The lowest and the highest corner of a box.
+pub type Box2 = [[f32; 2]; 2];
+
+const NO_BOX: Box2 = [[f32::INFINITY; 2], [f32::NEG_INFINITY; 2]];
+
+fn joined([a0, a1]: Box2, [b0, b1]: Box2) -> Box2 {
+    [
+        [a0[0].min(b0[0]), a0[1].min(b0[1])],
+        [a1[0].max(b1[0]), a1[1].max(b1[1])],
+    ]
 }
 
 impl OutlineFlattener {
@@ -60,19 +78,35 @@ impl OutlineFlattener {
             cur: Vec::new(),
             start: [0.0, 0.0],
             pos: [0.0, 0.0],
+            extent: None,
+            cur_extent: NO_BOX,
         }
     }
 
-    fn n(&self, x: f32, y: f32) -> [f32; 2] {
-        [x * self.k + self.offset[0], y * self.k + self.offset[1]]
+    fn n(&mut self, x: f32, y: f32) -> [f32; 2] {
+        let p = [x * self.k + self.offset[0], y * self.k + self.offset[1]];
+        self.cur_extent = joined(self.cur_extent, [p, p]);
+        p
     }
 
     fn flush(&mut self) {
-        if self.cur.len() >= 2 {
+        let extent = std::mem::replace(&mut self.cur_extent, NO_BOX);
+        // A contour of a single point draws nothing: fonts keep such points
+        // to anchor their hints (Palatino Linotype, Consolas).
+        if self.cur.iter().any(|p| *p != self.cur[0]) {
+            self.extent = Some(self.extent.map_or(extent, |all| joined(all, extent)));
             self.contours.push(std::mem::take(&mut self.cur));
         } else {
             self.cur.clear();
         }
+    }
+
+    /// The corners of [`extent`](Self::extent), as [`Glyph::extent`] holds
+    /// them.
+    fn extent_points(&self) -> Vec<[f32; 2]> {
+        self.extent.map_or_else(Vec::new, |[low, high]| {
+            vec![low, [high[0], low[1]], high, [low[0], high[1]]]
+        })
     }
 }
 
@@ -135,18 +169,13 @@ impl ttf_parser::OutlineBuilder for OutlineFlattener {
     }
 }
 
-// ── Hint-reliant ("tricky") fonts ───────────────────────────────────────────
+// ── Font instructions ───────────────────────────────────────────────────────
 //
-//
-// DFKai-SB, MingLiU and other early DynaLab fonts build each ideograph from
-// stroke components that only the TrueType instructions move into place, so
-// the raw `glyf` outline is missing strokes. FreeType calls them "tricky".
-// For those fonts we run skrifa's TrueType interpreter at a large ppem and
-// scale the result back to font units; every other font keeps ttf-parser.
-
-/// ppem the interpreter hints at: large enough that grid rounding is only
-/// 1/512 em, so the hinted outline stays close to the design.
-const HINT_PPEM: f32 = 512.0;
+// A TrueType outline is only finished once the font's instructions have run:
+// they put an accent, a fraction's digits or a colon's dot in place, and in
+// DFKai-SB, MingLiU and other early DynaLab fonts whole strokes of each
+// ideograph. The reference runs them at one pixel per font unit, where they
+// place the parts and round nothing, and so does this file.
 
 /// Identifies one face without hashing its bytes. fontdb may hand out a fresh
 /// buffer on every `with_face_data`, so the slice address is not stable.
@@ -155,69 +184,96 @@ struct FaceKey {
     len: usize,
     index: u32,
     checksum_adjustment: u32,
+    /// Where a variable font is set, 0 for its default.
+    cut: u64,
 }
 
-/// `Some(instance)` for a font that needs the interpreter, `None` otherwise.
-type HintCache = HashMap<FaceKey, Option<Arc<skrifa::outline::HintingInstance>>>;
-
-fn hint_cache() -> &'static Mutex<HintCache> {
-    static CACHE: OnceLock<Mutex<HintCache>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(HashMap::default()))
+impl FaceKey {
+    fn of(face: &ttf_parser::Face, index: u32) -> Self {
+        use std::hash::{Hash, Hasher};
+        let checksum = face
+            .raw_face()
+            .table(ttf_parser::Tag::from_bytes(b"head"))
+            .and_then(|head| head.get(8..12)?.try_into().ok())
+            .map_or(0, u32::from_be_bytes);
+        let mut cut = rustc_hash::FxHasher::default();
+        if !is_default_cut(face) {
+            for at in face.variation_coordinates() {
+                at.get().hash(&mut cut);
+            }
+        }
+        Self {
+            len: face.raw_face().data.len(),
+            index,
+            checksum_adjustment: checksum,
+            cut: cut.finish(),
+        }
+    }
 }
 
-/// Hinting instance for `font`, or `None` when it renders correctly unhinted.
-/// `require_interpreter` reads the name table and may checksum tables, so the
-/// answer (and the instance) is cached per face.
-fn hinter_for(
-    font: &skrifa::FontRef,
-    key: FaceKey,
-) -> Option<Arc<skrifa::outline::HintingInstance>> {
-    use skrifa::instance::{LocationRef, Size};
+/// Whether the face draws as its file does when nothing is asked of it: true
+/// for all but a variable font set to one of its cuts.
+fn is_default_cut(face: &ttf_parser::Face) -> bool {
+    face.variation_coordinates().iter().all(|at| at.get() == 0)
+}
+
+/// What is worked out once per face, both slow to redo for every glyph.
+struct FaceFacts {
+    /// The font's instructions, ready to run. `None` for a font that has no
+    /// `glyf` outlines or whose instructions fail: it keeps its raw outlines.
+    hinter: Option<skrifa::outline::HintingInstance>,
+    /// See [`capital_units`].
+    capital: f32,
+}
+
+fn face_facts(face: &ttf_parser::Face, index: u32) -> Arc<FaceFacts> {
+    static CACHE: OnceLock<Mutex<HashMap<FaceKey, Arc<FaceFacts>>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::default()));
+    let key = FaceKey::of(face, index);
+    if let Some(hit) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
+        return hit.clone();
+    }
+    let hinter = hinter_for(face, index);
+    let facts = Arc::new(FaceFacts {
+        capital: capital_top(face, index, hinter.as_ref()),
+        hinter,
+    });
+    cache
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(key, facts.clone());
+    facts
+}
+
+fn hinter_for(face: &ttf_parser::Face, index: u32) -> Option<skrifa::outline::HintingInstance> {
+    use skrifa::instance::{LocationRef, NormalizedCoord, Size};
     use skrifa::outline::{Engine, HintingInstance, HintingOptions, Target};
     use skrifa::MetadataProvider;
 
-    if let Some(hit) = hint_cache()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .get(&key)
-    {
-        return hit.clone();
-    }
-    let outlines = font.outline_glyphs();
-    let built = if outlines.require_interpreter() {
-        // FreeType's recipe for tricky fonts: the bytecode interpreter in
-        // monochrome mode.
-        let options = HintingOptions {
+    face.tables().glyf?;
+    let font = skrifa::FontRef::from_index(face.raw_face().data, index).ok()?;
+    let cut: Vec<NormalizedCoord> = face
+        .variation_coordinates()
+        .iter()
+        .map(|at| NormalizedCoord::from_bits(at.get()))
+        .collect();
+    let built = HintingInstance::new(
+        &font.outline_glyphs(),
+        Size::new(f32::from(face.units_per_em())),
+        LocationRef::new(&cut),
+        // The bytecode itself, in both directions.
+        HintingOptions {
             engine: Engine::Interpreter,
             target: Target::Mono,
-        };
-        match HintingInstance::new(
-            &outlines,
-            Size::new(HINT_PPEM),
-            LocationRef::default(),
-            options,
-        ) {
-            Ok(instance) => Some(Arc::new(instance)),
-            Err(e) => {
-                // Logged once per face (the `None` is cached): the font falls
-                // back to its raw outlines, which may be missing strokes.
-                log::warn!(
-                    "TrueType hinting failed for a hint-reliant font; using raw outlines: {e:?}"
-                );
-                None
-            }
-        }
-    } else {
-        None
-    };
-    hint_cache()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .insert(key, built.clone());
+        },
+    );
+    // Logged once per face, for its facts are kept.
     built
+        .inspect_err(|e| log::warn!("TrueType instructions failed; using raw outlines: {e:?}"))
+        .ok()
 }
 
-/// One recorded path command, already scaled to font units.
+/// One recorded path command, in font units.
 enum PathCmd {
     Move(f32, f32),
     Line(f32, f32),
@@ -226,85 +282,121 @@ enum PathCmd {
     Close,
 }
 
-/// skrifa pen that records hinted pixel coordinates as font units, so a draw
-/// that fails halfway never leaves a partial glyph in the real builder.
-struct RecordingPen {
-    /// Pixel → font-unit factor (`upem / HINT_PPEM`).
-    k: f32,
-    cmds: Vec<PathCmd>,
-}
+/// skrifa pen that records an outline, so a draw that fails halfway never
+/// leaves a partial glyph in the real builder.
+#[derive(Default)]
+struct RecordingPen(Vec<PathCmd>);
 
 impl skrifa::outline::OutlinePen for RecordingPen {
     fn move_to(&mut self, x: f32, y: f32) {
-        self.cmds.push(PathCmd::Move(x * self.k, y * self.k));
+        self.0.push(PathCmd::Move(x, y));
     }
 
     fn line_to(&mut self, x: f32, y: f32) {
-        self.cmds.push(PathCmd::Line(x * self.k, y * self.k));
+        self.0.push(PathCmd::Line(x, y));
     }
 
     fn quad_to(&mut self, cx: f32, cy: f32, x: f32, y: f32) {
-        let k = self.k;
-        self.cmds.push(PathCmd::Quad(cx * k, cy * k, x * k, y * k));
+        self.0.push(PathCmd::Quad(cx, cy, x, y));
     }
 
     fn curve_to(&mut self, c1x: f32, c1y: f32, c2x: f32, c2y: f32, x: f32, y: f32) {
-        let k = self.k;
-        self.cmds.push(PathCmd::Cubic(
-            c1x * k,
-            c1y * k,
-            c2x * k,
-            c2y * k,
-            x * k,
-            y * k,
-        ));
+        self.0.push(PathCmd::Cubic(c1x, c1y, c2x, c2y, x, y));
     }
 
     fn close(&mut self) {
-        self.cmds.push(PathCmd::Close);
+        self.0.push(PathCmd::Close);
     }
 }
 
-/// Hinted outline of `gid` in font units, or `None` when the font needs no
-/// interpreter (or hinting failed) and the caller should use ttf-parser.
-fn hinted_outline(data: &[u8], index: u32, gid: ttf_parser::GlyphId) -> Option<Vec<PathCmd>> {
+/// The outline `hinter`'s instructions leave of `gid`, in font units, or
+/// `None` when they fail on it and the caller should use ttf-parser.
+fn hinted_outline(
+    face: &ttf_parser::Face,
+    index: u32,
+    gid: ttf_parser::GlyphId,
+    hinter: &skrifa::outline::HintingInstance,
+) -> Option<Vec<PathCmd>> {
     use skrifa::outline::DrawSettings;
-    use skrifa::raw::TableProvider;
     use skrifa::MetadataProvider;
 
-    let font = skrifa::FontRef::from_index(data, index).ok()?;
-    let head = font.head().ok()?;
-    let key = FaceKey {
-        len: data.len(),
-        index,
-        checksum_adjustment: head.checksum_adjustment(),
-    };
-    let hinter = hinter_for(&font, key)?;
+    let font = skrifa::FontRef::from_index(face.raw_face().data, index).ok()?;
     let glyph = font
         .outline_glyphs()
         .get(skrifa::GlyphId::new(gid.0 as u32))?;
-    let mut pen = RecordingPen {
-        k: head.units_per_em().max(1) as f32 / HINT_PPEM,
-        cmds: Vec::new(),
-    };
+    let mut pen = RecordingPen::default();
     glyph
-        .draw(DrawSettings::hinted(&hinter, false), &mut pen)
+        .draw(DrawSettings::hinted(hinter, false), &mut pen)
         .ok()?;
-    Some(pen.cmds)
+    Some(pen.0)
 }
 
-/// Outline glyph `gid` of face `index` in `data` into `builder` (font units,
-/// y-up) — the drop-in replacement for `face.outline_glyph` used everywhere in
-/// this file. Hint-reliant fonts go through the TrueType interpreter first.
+/// How far a `glyf` outline moves so that its left side falls on the side
+/// bearing `hmtx` gives, where every TrueType rasterizer draws it. Most fonts
+/// store both alike; some (Modern No. 20) do not.
+fn bearing_shift(face: &ttf_parser::Face, gid: ttf_parser::GlyphId) -> f32 {
+    if face.tables().glyf.is_none() {
+        return 0.0;
+    }
+    match (face.glyph_hor_side_bearing(gid), face.glyph_bounding_box(gid)) {
+        (Some(bearing), Some(bounds)) => f32::from(bearing) - f32::from(bounds.x_min),
+        _ => 0.0,
+    }
+}
+
+/// Passes an outline on moved by `dx`.
+struct Shifted<'a, B: ttf_parser::OutlineBuilder> {
+    dx: f32,
+    to: &'a mut B,
+}
+
+impl<B: ttf_parser::OutlineBuilder> ttf_parser::OutlineBuilder for Shifted<'_, B> {
+    fn move_to(&mut self, x: f32, y: f32) {
+        self.to.move_to(x + self.dx, y);
+    }
+
+    fn line_to(&mut self, x: f32, y: f32) {
+        self.to.line_to(x + self.dx, y);
+    }
+
+    fn quad_to(&mut self, cx: f32, cy: f32, x: f32, y: f32) {
+        self.to.quad_to(cx + self.dx, cy, x + self.dx, y);
+    }
+
+    fn curve_to(&mut self, c1x: f32, c1y: f32, c2x: f32, c2y: f32, x: f32, y: f32) {
+        let dx = self.dx;
+        self.to.curve_to(c1x + dx, c1y, c2x + dx, c2y, x + dx, y);
+    }
+
+    fn close(&mut self) {
+        self.to.close();
+    }
+}
+
+/// Outline glyph `gid` of `face`, the one at `index` in its file, into
+/// `builder` (font units, y-up) — the drop-in replacement for
+/// `face.outline_glyph` used everywhere in this file.
 fn outline_glyph_into(
-    data: &[u8],
-    index: u32,
     face: &ttf_parser::Face,
+    index: u32,
     gid: ttf_parser::GlyphId,
     builder: &mut impl ttf_parser::OutlineBuilder,
 ) {
-    let Some(cmds) = hinted_outline(data, index, gid) else {
-        face.outline_glyph(gid, builder);
+    let facts = face_facts(face, index);
+    draw_outline(face, index, gid, facts.hinter.as_ref(), builder);
+}
+
+fn draw_outline(
+    face: &ttf_parser::Face,
+    index: u32,
+    gid: ttf_parser::GlyphId,
+    hinter: Option<&skrifa::outline::HintingInstance>,
+    builder: &mut impl ttf_parser::OutlineBuilder,
+) {
+    // The interpreter places a glyph by its bearing itself.
+    let Some(cmds) = hinter.and_then(|hinter| hinted_outline(face, index, gid, hinter)) else {
+        let dx = bearing_shift(face, gid);
+        face.outline_glyph(gid, &mut Shifted { dx, to: builder });
         return;
     };
     for cmd in cmds {
@@ -314,6 +406,81 @@ fn outline_glyph_into(
             PathCmd::Quad(cx, cy, x, y) => builder.quad_to(cx, cy, x, y),
             PathCmd::Cubic(c1x, c1y, c2x, c2y, x, y) => builder.curve_to(c1x, c1y, c2x, c2y, x, y),
             PathCmd::Close => builder.close(),
+        }
+    }
+}
+
+// ── Bold and italic of a family without them ─────────────────────────────────
+
+/// How far the letters of a family without an italic face lean, per unit of
+/// height.
+const LEAN: f32 = 0.34;
+
+/// How much the strokes of a family without a bold face widen, as a part of
+/// the em.
+const WIDEN: f32 = 0.02;
+
+/// Give `contours`, a glyph drawn from `origin`, the weight and the slant its
+/// family has no face for, `em` being the em in their units. Its advance stays
+/// that of the plain face.
+fn simulate(contours: &mut [Vec<[f32; 2]>], add: sysfont::Simulated, origin: [f32; 2], em: f32) {
+    if add.bold {
+        embolden(contours, origin, WIDEN * em);
+    }
+    if add.italic {
+        for point in contours.iter_mut().flatten() {
+            point[0] += LEAN * (point[1] - origin[1]);
+        }
+    }
+}
+
+/// `glyph`, a stroke one, leaning like the italic of a family without one.
+pub fn leaning(glyph: &Glyph) -> Glyph {
+    glyph.moved(|p| [p[0] + LEAN * p[1], p[1]])
+}
+
+/// Widen the strokes of `contours` by `by`: every point moves out to where
+/// the moved sides meet, along neither axis farther than a side does. The
+/// glyph grows up and to the right and is then brought back to its height.
+fn embolden(contours: &mut [Vec<[f32; 2]>], origin: [f32; 2], by: f32) {
+    let half = by / 2.0;
+    let shrink = CAP_UNITS / (CAP_UNITS + by);
+    let area: f32 = contours
+        .iter()
+        .flat_map(|contour| contour.windows(2))
+        .map(|side| side[0][0] * side[1][1] - side[1][0] * side[0][1])
+        .sum();
+    // TrueType fills to the right of an outline, CFF to its left.
+    let out = if area < 0.0 { 1.0 } else { -1.0 };
+    for contour in contours {
+        contour.dedup();
+        let closed = contour.len() > 1 && contour.first() == contour.last();
+        if closed {
+            contour.pop();
+        }
+        let points = std::mem::take(contour);
+        let count = points.len();
+        let toward = |from: [f32; 2], to: [f32; 2]| {
+            let (dx, dy) = (to[0] - from[0], to[1] - from[1]);
+            let length = dx.hypot(dy).max(f32::MIN_POSITIVE);
+            [dx / length, dy / length]
+        };
+        contour.extend(points.iter().enumerate().map(|(i, &at)| {
+            let before = toward(points[(i + count - 1) % count], at);
+            let after = toward(at, points[(i + 1) % count]);
+            let turn = 1.0 + before[0] * after[0] + before[1] * after[1];
+            let shift = |normal: f32| match turn > 1e-3 {
+                true => (out * normal * half / turn).clamp(-half, half),
+                false => 0.0,
+            };
+            let moved = [
+                at[0] + half + shift(-before[1] - after[1]),
+                at[1] + half + shift(before[0] + after[0]),
+            ];
+            [0, 1].map(|axis| origin[axis] + (moved[axis] - origin[axis]) * shrink)
+        }));
+        if closed {
+            contour.extend(contour.first().copied());
         }
     }
 }
@@ -347,12 +514,12 @@ where
 /// (empty when no rotation happened) so the caller can drop it **after**
 /// releasing the cache lock - freeing up to a generation of entries must
 /// not happen under the global cache mutex.
-fn insert_bounded<V>(
-    cache: &mut TwoGenCache<(String, char), V>,
-    key: (String, char),
+fn insert_bounded<K: Eq + std::hash::Hash, V>(
+    cache: &mut TwoGenCache<K, V>,
+    key: K,
     value: V,
     max_entries: usize,
-) -> HashMap<(String, char), V> {
+) -> HashMap<K, V> {
     let mut evicted = HashMap::default();
     if !cache.0.contains_key(&key)
         && !cache.1.contains_key(&key)
@@ -417,19 +584,41 @@ pub fn glyph(family: &str, ch: char) -> Option<Arc<Glyph>> {
         return hit.clone();
     }
 
-    let built = sysfont::with_face_data(family, |data, index| {
-        let face = ttf_parser::Face::parse(data, index).ok()?;
-        let gid = glyph_id(&face, ch)?;
-        let k = family_scale(family, &face);
+    let add = sysfont::simulated(family);
+    // The reference measures a style the family has no face for by its plain
+    // face, also when it draws it with another one: Tahoma's bold italics are
+    // its bold letters, slanted, as far apart as the regular ones.
+    let plain = add
+        .any()
+        .then(|| glyph(sysfont::split_style(family).0, ch))
+        .flatten();
+    let for_columns = sysfont::is_for_columns(family);
+    let built = sysfont::with_face(family, |face, index| {
+        let gid = glyph_id(face, ch)?;
+        let k = CAP_UNITS / capital_units(face, index);
+        let lying = for_columns.then(|| Lying::of(face, gid, ch)).flatten();
+        let gid = lying.as_ref().map_or(gid, |lying| lying.gid);
 
         let advance = face.glyph_hor_advance(gid).unwrap_or(0) as f32 * k;
         let mut fl = OutlineFlattener::new(k);
         // A glyph with no outline (e.g. space) still has a valid advance.
-        outline_glyph_into(data, index, &face, gid, &mut fl);
+        outline_glyph_into(face, index, gid, &mut fl);
         fl.flush();
+        let em = k * f32::from(face.units_per_em());
+        simulate(&mut fl.contours, add, [0.0; 2], em);
+        let mut extent = fl.extent_points();
+        if let Some(lying) = &lying {
+            let turned = |p: &mut [f32; 2]| *p = [lying.top * k - p[1], p[0] + lying.descent * k];
+            fl.contours.iter_mut().flatten().chain(&mut extent).for_each(turned);
+        }
         let fill_tris = triangulate_contours(&fl.contours);
+        let (extent, advance) = match plain {
+            Some(plain) => (plain.extent.clone(), plain.advance),
+            None => (extent, lying.map_or(advance, |lying| lying.advance * k)),
+        };
 
         Some(Arc::new(Glyph {
+            extent,
             strokes: fl.contours,
             advance,
             fill_tris,
@@ -450,6 +639,78 @@ pub fn glyph(family: &str, ch: char) -> Option<Arc<Glyph>> {
     built
 }
 
+/// A sign on its back, in a font for writing in columns (see
+/// [`sysfont::for_columns`]): turned a quarter to the left, so that in a line that
+/// runs downwards it stands. In the units of its font.
+struct Lying {
+    gid: ttf_parser::GlyphId,
+    /// How high over the baseline its room starts, and how far under it the line
+    /// reaches.
+    top: f32,
+    descent: f32,
+    advance: f32,
+}
+
+impl Lying {
+    /// `None` for a character that stays as it is (measured).
+    fn of(face: &ttf_parser::Face, gid: ttf_parser::GlyphId, ch: char) -> Option<Self> {
+        let in_columns = column_form(face, gid);
+        if in_columns.is_none() && !lies_down(ch) {
+            return None;
+        }
+        // An arrow or a line lies down as it is.
+        let is_line = matches!(ch, '\u{2190}'..='\u{21FF}' | '\u{2500}'..='\u{257F}');
+        let gid = in_columns.filter(|_| !is_line).unwrap_or(gid);
+        let line = [face.typographic_ascender(), face.typographic_descender()];
+        let [ascent, descent] = line.map(|height| height.map_or(0.0, f32::from));
+        let bearing = face.glyph_ver_side_bearing(gid).zip(face.glyph_bounding_box(gid));
+        Some(Self {
+            gid,
+            top: bearing.map_or(ascent, |(bearing, ink)| f32::from(bearing) + f32::from(ink.y_max)),
+            descent,
+            advance: face.glyph_ver_advance(gid).map_or(ascent - descent, f32::from),
+        })
+    }
+}
+
+/// Whether `ch` lies down in a font for columns whether it has a form of its own
+/// for them or not: what is as wide as an ideograph, and the signs that go with
+/// them (measured in eight fonts).
+fn lies_down(ch: char) -> bool {
+    is_full_width(ch)
+        || matches!(
+            ch,
+            '\u{2013}'..='\u{2027}'   // dashes, quotes, dots
+            | '\u{2030}'..='\u{205E}' // per mille, primes, marks
+            | '\u{2103}' | '\u{2116}' | '\u{2122}'
+            | '\u{2460}'..='\u{24FF}' // numbers and letters in circles
+            | '\u{25A0}'..='\u{26FF}' // squares, circles, stars
+        )
+}
+
+/// The form `gid` takes in a column, by the font's own `vert` table.
+fn column_form(face: &ttf_parser::Face, gid: ttf_parser::GlyphId) -> Option<ttf_parser::GlyphId> {
+    use ttf_parser::gsub::{SingleSubstitution, SubstitutionSubtable};
+    let table = face.tables().gsub?;
+    let vert = ttf_parser::Tag::from_bytes(b"vert");
+    let lookups = table.features.into_iter().filter(|feature| feature.tag == vert);
+    lookups
+        .flat_map(|feature| feature.lookup_indices)
+        .filter_map(|at| table.lookups.get(at))
+        .flat_map(|lookup| lookup.subtables.into_iter::<SubstitutionSubtable>())
+        .find_map(|subtable| match subtable {
+            SubstitutionSubtable::Single(SingleSubstitution::Format1 { coverage, delta }) => {
+                coverage.get(gid)?;
+                Some(ttf_parser::GlyphId((i32::from(gid.0) + i32::from(delta)) as u16))
+            }
+            SubstitutionSubtable::Single(SingleSubstitution::Format2 {
+                coverage,
+                substitutes,
+            }) => substitutes.get(coverage.get(gid)?),
+            _ => None,
+        })
+}
+
 /// Font-unit → 9-unit-em-box factor: the whole em square maps onto the text
 /// height. This is how an SHX big font (`chineset.shx`, `hztxt.shx`, …)
 /// sizes its ideographs — a CJK glyph is as tall as the text height and one
@@ -457,7 +718,6 @@ pub fn glyph(family: &str, ch: char) -> Option<Arc<Glyph>> {
 /// glyph must use the same box, not the Latin cap height. Cap-height scaling
 /// makes ideographs ~1.3–1.5× too big (1 em ≈ 1.3–1.5 cap heights in CJK
 /// fonts), so every line of substituted Chinese text ran past its frame.
-#[cfg(not(target_arch = "wasm32"))]
 fn em_scale(face: &ttf_parser::Face) -> f32 {
     CAP_UNITS / face.units_per_em().max(1) as f32
 }
@@ -487,39 +747,44 @@ pub fn is_full_width(ch: char) -> bool {
     )
 }
 
+/// Whether `ch` fills a cell of a big font, as high as the text: a whole one, or
+/// half of it, as the half-width kana.
+pub fn is_in_cells(ch: char) -> bool {
+    is_full_width(ch) || matches!(ch, '\u{FF61}'..='\u{FF9F}')
+}
+
+/// The narrow signs a text sets in an East Asian typeface when its own font
+/// lacks them (measured).
+pub fn is_east_asian_sign(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{2150}'..='\u{21FF}'   // fractions, Roman numbers, arrows
+        | '\u{2460}'..='\u{24FF}' // numbers and letters in circles or brackets
+        | '\u{2600}'..='\u{26FF}' // stars, suits, notes
+        | '\u{FF61}'..='\u{FF9F}' // half-width kana
+    )
+}
+
 /// Font-unit → 9-unit-cap-height factor for a parsed face (see
 /// [`capital_units`]).
-fn cap_scale(face: &ttf_parser::Face) -> f32 {
-    CAP_UNITS / capital_units(face)
-}
-
-/// [`cap_scale`] for the face of `family` (see [`family_capital_units`]).
-fn family_scale(family: &str, face: &ttf_parser::Face) -> f32 {
-    CAP_UNITS / family_capital_units(family, face)
-}
-
-/// The units of `face`, the installed face of `family`, that a text height
-/// spans: [`capital_units`] of the face itself, or of the font it stands in
-/// for with the same widths, which then keep to the drawing.
-pub fn family_capital_units(family: &str, face: &ttf_parser::Face) -> f32 {
-    match sysfont::stands_for(family) {
-        Some(original) => {
-            let (_, bold, italic) = sysfont::split_style(family);
-            original.capital_ratio(bold, italic) * face.units_per_em() as f32
-        }
-        None => capital_units(face),
-    }
+fn cap_scale(face: &ttf_parser::Face, index: u32) -> f32 {
+    CAP_UNITS / capital_units(face, index)
 }
 
 /// The glyph of `ch`. A symbol font maps its characters at U+F000 + code
 /// (the Symbol font's bullet `·` is U+F0B7), so a character of the first 256
 /// codes it has not at its own code is looked up there — only in a symbol
 /// cmap (Windows platform, symbol encoding): other faces may keep unrelated
-/// glyphs in that private-use range (CJK in Apple SD Gothic Neo, #3643).
+/// glyphs in that private-use range (CJK in Apple SD Gothic Neo, #3643). A
+/// text may name the U+F0B7 itself, which only that cmap knows.
+///
+/// A font without the diameter sign of a `%%c` draws its `Ø` (measured).
 pub fn glyph_id(face: &ttf_parser::Face, ch: char) -> Option<ttf_parser::GlyphId> {
-    face.glyph_index(ch).or_else(|| {
-        let code = u32::from(ch);
-        (code <= 0xFF).then_some(())?;
+    let own = face.glyph_index(ch).or_else(|| {
+        let code = match u32::from(ch) {
+            code @ 0..=0xFF => 0xF000 + code,
+            code => code,
+        };
         face.tables()
             .cmap?
             .subtables
@@ -527,15 +792,33 @@ pub fn glyph_id(face: &ttf_parser::Face, ch: char) -> Option<ttf_parser::GlyphId
             .filter(|table| {
                 table.platform_id == ttf_parser::PlatformId::Windows && table.encoding_id == 0
             })
-            .find_map(|table| table.glyph_index(0xF000 + code))
-    })
+            .find_map(|table| table.glyph_index(code))
+    });
+    match ch {
+        '\u{2205}' => own.or_else(|| glyph_id(face, 'Ø')),
+        _ => own,
+    }
 }
 
 /// The font units a TrueType text height spans, as the reference measures
-/// it: the top of the capital A's box (Times New Roman's apex rises above
-/// its OS/2 cap height, MS Gothic's box above its outline), else the OS/2
-/// cap height, else 0.7 em. A symbol font's A sits at U+F041.
-pub fn capital_units(face: &ttf_parser::Face) -> f32 {
+/// it: the top of the capital A's outline (Times New Roman's apex rises above
+/// its OS/2 cap height), or of the missing-glyph box of a font without an A;
+/// else the OS/2 cap height, else 0.7 em. A symbol font's A sits at U+F041.
+pub fn capital_units(face: &ttf_parser::Face, index: u32) -> f32 {
+    face_facts(face, index).capital
+}
+
+fn capital_top(
+    face: &ttf_parser::Face,
+    index: u32,
+    hinter: Option<&skrifa::outline::HintingInstance>,
+) -> f32 {
+    let top = |id| {
+        let mut outline = OutlineFlattener::new(1.0);
+        draw_outline(face, index, id, hinter, &mut outline);
+        outline.flush();
+        Some(outline.extent?[1][1]).filter(|top| *top > 0.0)
+    };
     face.glyph_index('A')
         .or_else(|| {
             face.tables()
@@ -544,9 +827,8 @@ pub fn capital_units(face: &ttf_parser::Face) -> f32 {
                 .into_iter()
                 .find_map(|table| table.glyph_index(0xF041))
         })
-        .and_then(|id| face.glyph_bounding_box(id))
-        .map(|bounds| f32::from(bounds.y_max))
-        .filter(|height| *height > 0.0)
+        .and_then(top)
+        .or_else(|| top(ttf_parser::GlyphId(0)))
         .or_else(|| face.capital_height().filter(|&c| c > 0).map(f32::from))
         .unwrap_or(0.7 * face.units_per_em() as f32)
 }
@@ -562,14 +844,82 @@ fn unkerned() -> cosmic_text::FontFeatures {
     features
 }
 
-/// The face's descender depth over its cap height (see [`cap_scale`]).
-pub fn descent_ratio(family: &str) -> Option<f32> {
-    sysfont::with_face_data(family, |data, index| {
-        let face = ttf_parser::Face::parse(data, index).ok()?;
-        let depth = (face.descender() as f32).abs() * family_scale(family, &face) / CAP_UNITS;
-        (depth > 0.0).then_some(depth)
-    })
-    .flatten()
+/// What a family's lines go by, in 9-unit cap-height space.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LineMetrics {
+    /// How far the font's line box (`usWinAscent`, `usWinDescent`) reaches
+    /// above and below the baseline: where an overline and an underline run,
+    /// and how deep a bottom-justified text sits.
+    pub ascent: f32,
+    pub descent: f32,
+    /// Average width of a letter (`xAvgCharWidth`) in units of the font, and
+    /// one of them.
+    average: f32,
+    unit: f32,
+}
+
+impl LineMetrics {
+    /// What a tracking factor adds after each letter: its share of the average
+    /// width, in whole units of the font (measured).
+    pub fn tracked(&self, tracking: f32) -> f32 {
+        let share = (tracking - 1.0) * self.average;
+        (share + 1e-3_f32.copysign(share)).trunc() * self.unit
+    }
+}
+
+/// A value of a face's `OS/2` table, in font units.
+fn os2_units(face: &ttf_parser::Face, at: usize) -> Option<f32> {
+    let table = face.raw_face().table(ttf_parser::Tag::from_bytes(b"OS/2"))?;
+    let bytes = table.get(at..at + 2)?;
+    Some(f32::from(i16::from_be_bytes([bytes[0], bytes[1]])).abs())
+}
+
+/// How far the line box of a face reaches above and below the baseline, in
+/// font units.
+fn line_box(face: &ttf_parser::Face) -> [f32; 2] {
+    [
+        os2_units(face, 74).unwrap_or_else(|| f32::from(face.ascender())),
+        os2_units(face, 76).unwrap_or_else(|| -f32::from(face.descender())),
+    ]
+}
+
+/// The [`LineMetrics`] of `family`; of its plain face for a style it has no
+/// face for, by which its letters are measured too.
+pub fn line_metrics(family: &str) -> Option<LineMetrics> {
+    if let Some(&hit) = line_metrics_cache()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(family)
+    {
+        return hit;
+    }
+    let plain = match sysfont::simulated(family).any() {
+        true => sysfont::split_style(family).0,
+        false => family,
+    };
+    let computed = sysfont::with_face(plain, |face, index| {
+        let k = CAP_UNITS / capital_units(face, index);
+        let [ascent, descent] = line_box(face);
+        let average = os2_units(face, 2).unwrap_or(f32::from(face.units_per_em()) * 0.5);
+        LineMetrics {
+            ascent: k * ascent,
+            descent: k * descent,
+            average,
+            unit: k,
+        }
+    });
+    line_metrics_cache()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(family.to_string(), computed);
+    computed
+}
+
+type LineMetricsCache = HashMap<String, Option<LineMetrics>>;
+
+fn line_metrics_cache() -> &'static Mutex<LineMetricsCache> {
+    static CACHE: OnceLock<Mutex<LineMetricsCache>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::default()))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -580,6 +930,7 @@ struct GlyphTopologyKey {
     face_index: u32,
     glyph: u16,
     scale: u32,
+    add: sysfont::Simulated,
 }
 
 #[derive(Clone)]
@@ -830,31 +1181,30 @@ pub struct FontBlob {
 pub struct GlyphSource {
     pub font: Arc<FontBlob>,
     pub gid: u16,
-    /// Font-unit -> 9-unit factor the outline was normalised with
-    /// ([`cap_scale`] or [`em_scale`]) -- the exporter needs it to place the
-    /// embedded glyph exactly over the outline's tile.
+    /// Font-unit -> 9-unit factor the outline was normalised with -- the
+    /// exporter needs it to place the embedded glyph exactly over the
+    /// outline's tile.
     pub k: f32,
     pub units_per_em: u16,
+    /// Scale and shift (9-unit) of the outline along the line, for one that
+    /// takes the room of another font's.
+    pub along: [f32; 2],
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn face_key(data: &[u8], index: u32) -> Option<FaceKey> {
-    use skrifa::raw::TableProvider;
-    let font = skrifa::FontRef::from_index(data, index).ok()?;
-    let head = font.head().ok()?;
-    Some(FaceKey {
-        len: data.len(),
-        index,
-        checksum_adjustment: head.checksum_adjustment(),
-    })
+impl GlyphSource {
+    pub fn along(self, [scale, shift]: [f32; 2]) -> Self {
+        let [own_scale, own_shift] = self.along;
+        Self { along: [own_scale * scale, own_shift * scale + shift], ..self }
+    }
 }
 
 /// Copy each font file once per process, bounded by LRU capacity.
 #[cfg(not(target_arch = "wasm32"))]
-fn blob_for(data: &[u8], index: u32) -> Option<Arc<FontBlob>> {
+fn blob_for(face: &ttf_parser::Face, index: u32) -> Arc<FontBlob> {
     const MAX_FONT_BLOBS: usize = 128;
     static BLOBS: OnceLock<Mutex<LruCache<FaceKey, Arc<FontBlob>>>> = OnceLock::new();
-    let key = face_key(data, index)?;
+    let key = FaceKey::of(face, index);
     let mut blobs = BLOBS
         .get_or_init(|| {
             Mutex::new(LruCache::new(
@@ -864,50 +1214,101 @@ fn blob_for(data: &[u8], index: u32) -> Option<Arc<FontBlob>> {
         .lock()
         .unwrap_or_else(|e| e.into_inner());
     if let Some(existing) = blobs.get(&key) {
-        return Some(Arc::clone(existing));
+        return Arc::clone(existing);
     }
     let blob = Arc::new(FontBlob {
-        data: data.to_vec(),
+        data: face.raw_face().data.to_vec(),
         index,
         id: (key.len, key.index, key.checksum_adjustment),
     });
     blobs.put(key, Arc::clone(&blob));
-    Some(blob)
+    blob
 }
 
+/// `None` when the glyph embedded from the font file would not be the one
+/// drawn here (see [`embeds_as_drawn`]): it is exported by its outline.
 #[cfg(not(target_arch = "wasm32"))]
 fn source_for(
-    data: &[u8],
-    index: u32,
     face: &ttf_parser::Face,
+    index: u32,
     gid: ttf_parser::GlyphId,
     k: f32,
 ) -> Option<GlyphSource> {
-    Some(GlyphSource {
-        font: blob_for(data, index)?,
+    embeds_as_drawn(face, index, gid).then(|| GlyphSource {
+        font: blob_for(face, index),
         gid: gid.0,
         k,
         units_per_em: face.units_per_em(),
+        along: [1.0, 0.0],
     })
+}
+
+/// Whether a viewer given the font file draws `gid` as this file does. It sets
+/// no cut of a variable font, and most run no instructions, so a glyph these
+/// put together (an accent, a fraction) would fall apart. A font that needs
+/// them for every glyph is known to viewers, and its outlines are too heavy
+/// to write one by one.
+#[cfg(not(target_arch = "wasm32"))]
+fn embeds_as_drawn(face: &ttf_parser::Face, index: u32, gid: ttf_parser::GlyphId) -> bool {
+    use skrifa::MetadataProvider;
+    if !is_default_cut(face) {
+        return false;
+    }
+    let facts = face_facts(face, index);
+    let Some(hinter) = facts.hinter.as_ref() else {
+        return true;
+    };
+    if skrifa::FontRef::from_index(face.raw_face().data, index)
+        .is_ok_and(|font| font.outline_glyphs().require_interpreter())
+    {
+        return true;
+    }
+    let drawn = |hinter| {
+        let mut outline = OutlineFlattener::new(1.0);
+        draw_outline(face, index, gid, hinter, &mut outline);
+        outline.flush();
+        outline.contours
+    };
+    let (raw, finished) = (drawn(None), drawn(Some(hinter)));
+    let near = |a: &[f32; 2], b: &[f32; 2]| (a[0] - b[0]).hypot(a[1] - b[1]) <= 0.01 * facts.capital;
+    raw.len() == finished.len()
+        && raw.iter().zip(&finished).all(|(raw, finished)| {
+            raw.len() == finished.len() && raw.iter().zip(finished).all(|(a, b)| near(a, b))
+        })
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+type SourceCache = TwoGenCache<(String, char), Option<GlyphSource>>;
+
+#[cfg(not(target_arch = "wasm32"))]
+fn source_cache() -> &'static Mutex<SourceCache> {
+    static CACHE: OnceLock<Mutex<SourceCache>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new((HashMap::default(), HashMap::default())))
 }
 
 /// Source of [`glyph`]`(family, ch)`: same face, same glyph, same scale.
 /// Cached per `(family, char)`, like the glyph itself.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn glyph_source(family: &str, ch: char) -> Option<GlyphSource> {
-    type SourceCache = TwoGenCache<(String, char), Option<GlyphSource>>;
-    static CACHE: OnceLock<Mutex<SourceCache>> = OnceLock::new();
-    let cache = CACHE.get_or_init(|| Mutex::new((HashMap::default(), HashMap::default())));
+    let cache = source_cache();
     let lookup: &dyn GlyphKeyLookup = &(family, ch);
     if let Some(hit) = bounded_get(&cache.lock().unwrap_or_else(|e| e.into_inner()), lookup) {
         return hit.clone();
     }
-    let built = sysfont::with_face_data(family, |data, index| {
-        let face = ttf_parser::Face::parse(data, index).ok()?;
-        let gid = glyph_id(&face, ch)?;
-        source_for(data, index, &face, gid, family_scale(family, &face))
-    })
-    .flatten();
+    let for_columns = sysfont::is_for_columns(family);
+    let built = if sysfont::simulated(family).any() {
+        // The font has no such glyph: it is exported as drawn.
+        None
+    } else {
+        sysfont::with_face(family, |face, index| {
+            let gid = glyph_id(face, ch)?;
+            if for_columns && Lying::of(face, gid, ch).is_some() {
+                return None;
+            }
+            source_for(face, index, gid, CAP_UNITS / capital_units(face, index))
+        })
+        .flatten()
+    };
     let evicted = {
         let mut cache = cache.lock().unwrap_or_else(|e| e.into_inner());
         insert_bounded(
@@ -921,20 +1322,38 @@ pub fn glyph_source(family: &str, ch: char) -> Option<GlyphSource> {
     built
 }
 
-/// Source of [`fallback_glyph`]`(ch)`: the face the fallback search settles on.
-/// Cached per character, like the glyph itself.
+/// Source of [`fallback_glyph`]`(ch, borrower)`.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn fallback_source(ch: char) -> Option<GlyphSource> {
-    static CACHE: OnceLock<Mutex<HashMap<char, Option<GlyphSource>>>> = OnceLock::new();
-    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::default()));
-    if let Some(hit) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(&ch) {
+pub fn fallback_source(ch: char, borrower: Borrower) -> Option<GlyphSource> {
+    match lent("", ch, borrower) {
+        Some((name, _)) => glyph_source(&name, ch),
+        None => searched_source(ch, borrower),
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+type SearchedCache = HashMap<(char, Borrower), Option<GlyphSource>>;
+
+#[cfg(not(target_arch = "wasm32"))]
+fn searched_cache() -> &'static Mutex<SearchedCache> {
+    static CACHE: OnceLock<Mutex<SearchedCache>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::default()))
+}
+
+/// The face the fallback search settles on for `ch`, in a stroke font or in a
+/// TrueType text. Cached per character, like the glyph itself.
+#[cfg(not(target_arch = "wasm32"))]
+fn searched_source(ch: char, borrower: Borrower) -> Option<GlyphSource> {
+    let cache = searched_cache();
+    let key = (ch, borrower);
+    if let Some(hit) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
         return hit.clone();
     }
-    let built = pick_fallback(ch, true).and_then(|(_, source)| source);
+    let built = pick_fallback(ch, borrower, true).and_then(|(_, source)| source);
     cache
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .insert(ch, built.clone());
+        .insert(key, built.clone());
     built
 }
 
@@ -946,6 +1365,8 @@ pub fn fallback_source(ch: char) -> Option<GlyphSource> {
 pub struct PlacedGlyph {
     pub strokes: Vec<Vec<[f32; 2]>>,
     pub fill_tris: Vec<[f32; 2]>,
+    /// The box the glyph is measured by (see [`Glyph::extent`]).
+    pub extent: Box2,
 }
 
 /// Native runs share positioned geometry; web runs retain inline ownership.
@@ -978,6 +1399,7 @@ struct PositionedGlyphKey {
     scale: u32,
     x: u32,
     y: u32,
+    add: sysfont::Simulated,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -1277,6 +1699,7 @@ mod shape_cache_tests {
             glyphs: vec![PlacedGlyph {
                 strokes: vec![vec![[1.0, 2.0], [3.0, 4.0]]],
                 fill_tris: vec![[5.0, 6.0]],
+                extent: [[1.0, 2.0], [3.0, 4.0]],
             }
             .into()],
             advance: 12.0,
@@ -1346,6 +1769,7 @@ mod shape_cache_tests {
             scale: 1.0_f32.to_bits(),
             x: 0.0_f32.to_bits(),
             y: 0.0_f32.to_bits(),
+            add: Default::default(),
         };
         let mut other_key = first_key;
         other_key.x = 1.0_f32.to_bits();
@@ -1377,6 +1801,7 @@ mod shape_cache_tests {
             scale: 0,
             x: 0,
             y: 0,
+            add: Default::default(),
         };
         cache.insert(key, run().glyphs[0].clone());
         assert!(cache.get(&key).is_none());
@@ -1389,75 +1814,14 @@ mod shape_cache_tests {
 #[allow(dead_code)]
 const SHAPE_FS: f32 = 1000.0;
 
+/// Give the shaper the fonts registered since it started: a drawing's own, or
+/// a file the host supplied. Faces keep their ids, so what it has loaded and
+/// the glyphs cached by face stay valid.
 #[cfg(not(target_arch = "wasm32"))]
-fn pending_shaper_bytes() -> &'static Mutex<Vec<Vec<u8>>> {
-    static PENDING: OnceLock<Mutex<Vec<Vec<u8>>>> = OnceLock::new();
-    PENDING.get_or_init(|| Mutex::new(Vec::new()))
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn pending_shaper_dirs() -> &'static Mutex<Vec<std::path::PathBuf>> {
-    static PENDING: OnceLock<Mutex<Vec<std::path::PathBuf>>> = OnceLock::new();
-    PENDING.get_or_init(|| Mutex::new(Vec::new()))
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn font_system_cell() -> &'static OnceLock<Mutex<cosmic_text::FontSystem>> {
-    static FS: OnceLock<Mutex<cosmic_text::FontSystem>> = OnceLock::new();
-    &FS
-}
-
-/// Register dynamically loaded font bytes with the desktop shaper's database.
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn register_shaper_font_bytes(bytes: Vec<u8>) {
-    if let Some(fs) = font_system_cell().get() {
-        fs.lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .db_mut()
-            .load_font_data(bytes);
-    } else {
-        let mut pending = pending_shaper_bytes()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        if pending.len() < 64 {
-            pending.push(bytes);
-        }
-    }
-}
-
-/// Load a font folder (with its subfolders), or one font file: a drawing's
-/// own font is loaded alone, never the folder it sits in (#4852).
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn load_font_path(db: &mut fontdb::Database, path: &std::path::Path) {
-    if path.is_file() {
-        let _ = db.load_font_file(path);
-    } else {
-        db.load_fonts_dir(path);
-    }
-}
-
-/// Register drawing-relative font folders and files with the desktop shaper's database.
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn register_shaper_font_dirs(dirs: &[std::path::PathBuf]) {
-    if dirs.is_empty() {
-        return;
-    }
-    if let Some(fs) = font_system_cell().get() {
-        let mut guard = fs.lock().unwrap_or_else(|e| e.into_inner());
-        let db = guard.db_mut();
-        for dir in dirs {
-            load_font_path(db, dir);
-        }
-    } else {
-        let mut pending = pending_shaper_dirs()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        for dir in dirs {
-            if pending.len() < 64 && !pending.contains(dir) {
-                pending.push(dir.clone());
-            }
-        }
-    }
+pub(crate) fn refresh_shaper_fonts() {
+    // Under its lock: of two refreshes at once, the later one stays.
+    let mut system = font_system().lock().unwrap_or_else(|e| e.into_inner());
+    *system.db_mut() = sysfont::shaper_database();
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -1474,34 +1838,15 @@ fn shape_scratch() -> &'static Mutex<Option<(cosmic_text::Buffer, String)>> {
 /// disabled there instead (LFF stroke fonts still render).
 #[cfg(not(target_arch = "wasm32"))]
 fn font_system() -> &'static Mutex<cosmic_text::FontSystem> {
-    font_system_cell().get_or_init(|| {
-        let mut fs = crate::text::sysfont::new_font_system();
-        let queued_bytes = {
-            let mut guard = pending_shaper_bytes()
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
-            std::mem::take(&mut *guard)
-        };
-        let queued_dirs = {
-            let mut guard = pending_shaper_dirs()
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
-            std::mem::take(&mut *guard)
-        };
-        for bytes in queued_bytes {
-            fs.db_mut().load_font_data(bytes);
-        }
-        for dir in queued_dirs {
-            load_font_path(fs.db_mut(), &dir);
-        }
-        Mutex::new(fs)
-    })
+    static FS: OnceLock<Mutex<cosmic_text::FontSystem>> = OnceLock::new();
+    FS.get_or_init(|| Mutex::new(sysfont::new_font_system()))
 }
 
-/// Lay out and shape `text` in `family` with cosmic-text — ligatures, Arabic
-/// joining, kerning, bidi reordering, and automatic font fallback (a glyph the
-/// chosen family lacks is taken from another installed font). Each resulting
-/// glyph is outlined from its *resolved* font and normalized into 9-unit
+/// Lay out `text` in `family`: a script that needs it is shaped with
+/// cosmic-text — joining, conjuncts, bidi reordering, and automatic font
+/// fallback (a glyph the chosen family lacks is taken from another installed
+/// font), each resulting glyph outlined from its *resolved* font; any other
+/// text is set letter by letter (see [`set_plain`]). Normalized into 9-unit
 /// cap-height space (cap height of the primary family). Cached per
 /// `(family, text)`; `None` for a non-system family.
 pub fn shape_run(family: &str, text: &str) -> Option<Arc<ShapedRun>> {
@@ -1516,7 +1861,12 @@ pub fn shape_run(family: &str, text: &str) -> Option<Arc<ShapedRun>> {
         return hit;
     }
 
-    let built = build_shaped(family, text).map(Arc::new);
+    let built = if crate::text::web_font::requires_shaping(text) {
+        build_shaped(family, text)
+    } else {
+        set_plain(family, text)
+    }
+    .map(Arc::new);
     shape_cache()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -1527,108 +1877,322 @@ pub fn shape_run(family: &str, text: &str) -> Option<Arc<ShapedRun>> {
     built
 }
 
-type FallbackCache = HashMap<char, Option<Arc<Glyph>>>;
+/// `text` as the reference sets it and the screen draws it: each character's
+/// own glyph and advance, one after another. A font's own substitutions
+/// (Segoe Script joins its letters by context), kerning and mark placement
+/// stay out: they changed the widths a line is broken and placed by.
+fn set_plain(family: &str, text: &str) -> Option<ShapedRun> {
+    let mut run = ShapedRun {
+        glyphs: Vec::new(),
+        advance: 0.0,
+        cells: Vec::with_capacity(text.len()),
+    };
+    for (start, ch) in text.char_indices().filter(|(_, ch)| *ch != LRM) {
+        let pen = run.advance;
+        let glyph = glyph(family, ch).or_else(|| ttf_fallback_glyph(family, ch));
+        run.advance += match &glyph {
+            _ if ch == ' ' => space_advance(family),
+            Some(glyph) => glyph.advance,
+            None => MISSING_ADVANCE,
+        };
+        run.cells
+            .push((start, start + ch.len_utf8(), pen, run.advance));
+        let Some(glyph) = glyph.filter(|glyph| !glyph.strokes.is_empty()) else {
+            continue;
+        };
+        let placed = |p: &[f32; 2]| [p[0] + pen, p[1]];
+        run.glyphs.push(
+            PlacedGlyph {
+                strokes: glyph
+                    .strokes
+                    .iter()
+                    .map(|contour| contour.iter().map(placed).collect())
+                    .collect(),
+                fill_tris: glyph.fill_tris.iter().map(placed).collect(),
+                extent: glyph
+                    .extent
+                    .iter()
+                    .map(placed)
+                    .fold(NO_BOX, |extent, p| joined(extent, [p, p])),
+            }
+            .into(),
+        );
+    }
+    (run.advance > 0.0 || !run.glyphs.is_empty()).then_some(run)
+}
+
+/// Pen advance of a character no font draws (9-unit).
+pub const MISSING_ADVANCE: f32 = 6.0;
+
+/// Pen advance of a space in `family` (9-unit), a sensible blank if the font
+/// has none.
+pub fn space_advance(family: &str) -> f32 {
+    glyph(family, ' ')
+        .map(|space| space.advance)
+        .filter(|advance| *advance > 0.0)
+        .unwrap_or(4.5)
+}
+
+/// The text a character is lent to, when its own font lacks it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Borrower {
+    true_type: bool,
+    /// The one of the [`EAST_ASIAN`] typefaces that lends first: that of the
+    /// country of the big font beside its font.
+    beside: Option<&'static str>,
+}
+
+impl Borrower {
+    /// A text in strokes.
+    pub fn strokes(beside: Option<&'static str>) -> Self {
+        Self { true_type: false, beside }
+    }
+
+    /// A text in the typeface `family`: one that lends passes on what it lacks.
+    fn typeface(family: &str) -> Self {
+        let family = sysfont::split_style(family).0;
+        let own = |name: &&&str| name.eq_ignore_ascii_case(family);
+        Self { true_type: true, beside: EAST_ASIAN.iter().find(own).copied() }
+    }
+}
+
+type FallbackCache = HashMap<(char, Borrower), Option<Arc<Glyph>>>;
 
 fn fallback_cache() -> &'static Mutex<FallbackCache> {
     static CACHE: OnceLock<Mutex<FallbackCache>> = OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(HashMap::default()))
 }
 
-/// Last-resort glyph for a character missing from a stroke (LFF) font: let
-/// cosmic-text pick whichever installed font covers it, then outline it from
-/// that font normalized to 9-unit cap height. Returns `None` if no system font
-/// has the character. Cached per character.
+/// What the [`lenders`] have for `borrower`, in the weight and the slant of
+/// `family`, and the name of that face: no blank, which takes its room only, and
+/// for strokes neither an ideograph nor kana, which stand for those of a big font
+/// (see [`fallback_scale`]).
+fn lent(family: &str, ch: char, borrower: Borrower) -> Option<(String, Arc<Glyph>)> {
+    if is_blank(ch) || (is_in_cells(ch) && !borrower.true_type) {
+        return None;
+    }
+    lenders(ch, borrower.beside)
+        .iter()
+        .find_map(|name| lent_by(name, family, ch))
+}
+
+/// What a blank or a mark is in a text whose font lacks it. A blank takes the
+/// room it has in the typeface that lends it, or that of a missing character
+/// there when none has it, and an ideographic one that of an ideograph; a mark
+/// takes none (measured).
+fn lent_blank(ch: char, borrower: Borrower) -> Option<Glyph> {
+    let room = |own: bool| {
+        lenders(ch, borrower.beside).iter().find_map(|name| {
+            let room = |face: &ttf_parser::Face, index| {
+                let gid = if own { glyph_id(face, ch)? } else { ttf_parser::GlyphId(0) };
+                let units = f32::from(face.glyph_hor_advance(gid)?);
+                Some(units * CAP_UNITS / capital_units(face, index))
+            };
+            sysfont::with_face(name, room).flatten()
+        })
+    };
+    let advance = match ch {
+        _ if is_mark(ch) => 0.0,
+        _ if ch.is_control() => return None,
+        _ if is_full_width(ch) && borrower.true_type => CAP_UNITS * IDEOGRAPH,
+        _ if is_full_width(ch) => CAP_UNITS,
+        _ => room(true).or_else(|| room(false))?,
+    };
+    Some(Glyph {
+        strokes: Vec::new(),
+        advance,
+        fill_tris: Vec::new(),
+        extent: Vec::new(),
+    })
+}
+
+/// Last-resort glyph for a character missing from a stroke font: the one
+/// [`lent`] to it, else a [`stand_in`].
 ///
 /// The result is a filled-outline glyph, so it visually differs from the
 /// surrounding single-stroke text — accepted as the price of covering scripts
 /// no stroke font provides.
-pub fn fallback_glyph(ch: char) -> Option<Arc<Glyph>> {
+pub fn fallback_glyph(ch: char, borrower: Borrower) -> Option<Arc<Glyph>> {
+    match lent("", ch, borrower) {
+        Some((_, glyph)) => Some(glyph),
+        None => stand_in(ch, borrower),
+    }
+}
+
+/// The glyph of a character none of the [`lenders`] has: let cosmic-text pick
+/// whichever installed font covers it, then outline it from that font as large
+/// as [`fallback_scale`] says. Returns `None` if no system font has the
+/// character. Cached per character.
+fn stand_in(ch: char, borrower: Borrower) -> Option<Arc<Glyph>> {
+    let key = (ch, borrower);
     if let Some(hit) = fallback_cache()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .get(&ch)
+        .get(&key)
     {
         return hit.clone();
     }
-    let built = build_fallback(ch);
+    let built = if is_blank(ch) {
+        lent_blank(ch, borrower)
+    } else {
+        build_fallback(ch, borrower)
+    }
+    .map(Arc::new);
     fallback_cache()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .insert(ch, built.clone());
+        .insert(key, built.clone());
     built
 }
 
-/// Factor from [`fallback_glyph`]'s size to the size `ch` takes in TrueType
-/// `family` text. The fallback sizes an ideograph for a stroke font, one text
-/// height tall like a big font; a TrueType face lacking it puts it on its own
-/// em box instead, as the shaper lays it out (`build_shaped`), so it stands
-/// taller than the Latin capitals (#4077). Everything else keeps the
-/// cap-height match.
-pub fn ttf_fallback_factor(family: &str, ch: char) -> f32 {
-    #[cfg(not(target_arch = "wasm32"))]
-    if is_full_width(ch) {
-        if let Some((upem, cap)) = cached_primary_metrics(family) {
-            if cap > 0.0 {
-                return upem / cap;
-            }
+/// The drafting font that lends the signs of the text editor's symbol menu.
+pub const SIGNS_LENDER: &str = "ISOCPEUR";
+
+/// The typefaces of East Asia that lend.
+const EAST_ASIAN: [&str; 2] = ["SimSun", "MS PGothic"];
+
+/// Whether the installed typeface `name` draws `ch`.
+pub fn draws(name: &str, ch: char) -> bool {
+    glyph(name, ch).is_some_and(|glyph| !glyph.strokes.is_empty())
+}
+
+/// The typefaces a text takes `ch` from when its own font lacks it: the first
+/// of them that has it. `beside` a big font they are the East Asian ones, that of
+/// its country first (measured, in stroke and in TrueType fonts).
+fn lenders(ch: char, beside: Option<&'static str>) -> &'static [&'static str] {
+    match ch {
+        '²' | '³' | '₂' | 'ɸ' | 'Δ' | 'Ω' | '\u{2126}' | '℄' | '⅊' | '∠' | '≈' | '≠' | '≡'
+        | '\u{E100}'..='\u{E102}' | '\u{E200}' => &[SIGNS_LENDER, "Arial", "SimSun"],
+        // Units in one character: ㎡, ㎏.
+        '\u{3300}'..='\u{33FF}' => &["MS PGothic", "SimSun", "Arial"],
+        _ if beside == Some("MS PGothic") => &["MS PGothic", "SimSun", "Arial"],
+        _ if beside.is_some() || is_full_width(ch) || is_east_asian_sign(ch) => {
+            &["SimSun", "MS PGothic", "Arial"]
         }
+        _ => &["Arial", "SimSun"],
     }
-    let _ = (family, ch);
-    1.0
 }
 
-/// Whether `ch` shows nothing in any font: a space, a control character or an
-/// invisible mark.
-pub fn is_blank(ch: char) -> bool {
-    ch.is_whitespace()
-        || ch.is_control()
-        || matches!(ch, '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{206F}' | '\u{FEFF}')
+/// Whether `ch` is one of the signs of the text editor's symbol menu that only a
+/// drafting font lends.
+pub fn is_menu_sign(ch: char) -> bool {
+    lenders(ch, None)[0] == SIGNS_LENDER
 }
 
-type TtfFallbackCache = TwoGenCache<(String, char), Option<Arc<Glyph>>>;
-
-fn ttf_fallback_cache() -> &'static Mutex<TtfFallbackCache> {
-    static CACHE: OnceLock<Mutex<TtfFallbackCache>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new((HashMap::default(), HashMap::default())))
-}
-
-/// [`fallback_glyph`] for a character TrueType `family` lacks, sized as
-/// [`ttf_fallback_factor`] says. Cached per `(family, ch)`.
-pub fn ttf_fallback_glyph(family: &str, ch: char) -> Option<Arc<Glyph>> {
-    let k = ttf_fallback_factor(family, ch);
-    if k == 1.0 {
-        return fallback_glyph(ch);
+/// The typeface that lends `ch` to a text whose font lacks it, installed or
+/// known by its letters. What Arial would lend comes from the one `in_force`, if
+/// it has it (measured). The first one that is installed passes on what none of
+/// the [`lenders`] has but another font does, and so does Arial where an
+/// ideograph is up to the font of this computer; `None` when there is no font for
+/// it.
+pub fn lender(
+    ch: char,
+    in_force: Option<&'static str>,
+    beside: Option<&'static str>,
+) -> Option<&'static str> {
+    if is_full_width(ch) && !lends_ideographs() {
+        return fallback_glyph(ch, Borrower::strokes(beside)).map(|_| "Arial");
     }
-    let lookup: &dyn GlyphKeyLookup = &(family, ch);
-    if let Some(hit) = bounded_get(
-        &ttf_fallback_cache().lock().unwrap_or_else(|e| e.into_inner()),
-        lookup,
-    ) {
-        return hit.clone();
-    }
-    let built = fallback_glyph(ch).map(|g| {
-        let scale = |p: &[f32; 2]| [p[0] * k, p[1] * k];
-        Arc::new(Glyph {
-            strokes: g
-                .strokes
-                .iter()
-                .map(|s| s.iter().map(scale).collect())
-                .collect(),
-            advance: g.advance * k,
-            fill_tris: g.fill_tris.iter().map(scale).collect(),
-        })
-    });
-    let evicted = {
-        let mut cache = ttf_fallback_cache().lock().unwrap_or_else(|e| e.into_inner());
-        insert_bounded(
-            &mut cache,
-            (family.to_string(), ch),
-            built.clone(),
-            GLYPH_CACHE_MAX_ENTRIES,
-        )
+    let lenders = lenders(ch, beside);
+    let in_force = in_force.filter(|_| lenders[0] == "Arial");
+    let has = |name: &&'static str| {
+        let face = Face::resolve(&format!("{name}{}", sysfont::STYLE_SEP));
+        let glyph = face.own_glyph(ch);
+        glyph.is_some_and(|glyph| !glyph.strokes.is_empty())
     };
-    drop(evicted);
-    built
+    if let Some(name) = in_force.into_iter().chain(lenders.iter().copied()).find(has) {
+        return Some(name);
+    }
+    fallback_glyph(ch, Borrower::strokes(beside))?;
+    lenders.iter().find(|name| sysfont::has_family(name)).copied()
+}
+
+/// Whether the [`lenders`] lend their ideographs here. They draw them the way
+/// of mainland China, so a computer of a place that writes them otherwise keeps
+/// the font of its own.
+#[cfg(not(target_arch = "wasm32"))]
+fn lends_ideographs() -> bool {
+    static LENDS: OnceLock<bool> = OnceLock::new();
+    *LENDS.get_or_init(|| {
+        let fonts = font_system().lock().unwrap_or_else(|e| e.into_inner());
+        let locale = fonts.locale();
+        !["ja", "ko", "zh-TW", "zh-HK", "zh-MO", "zh-Hant"]
+            .iter()
+            .any(|other| locale.starts_with(other))
+    })
+}
+
+#[cfg(target_arch = "wasm32")]
+fn lends_ideographs() -> bool {
+    false
+}
+
+/// The glyph of `ch` in `lender`, in the weight and the slant of `family`, and
+/// the name that face goes by.
+fn lent_by(lender: &str, family: &str, ch: char) -> Option<(String, Arc<Glyph>)> {
+    if is_full_width(ch) && !lends_ideographs() {
+        return None;
+    }
+    let (_, bold, italic) = sysfont::split_style(family);
+    let name = sysfont::styled_family(lender, bold, italic).unwrap_or_else(|| lender.to_string());
+    glyph(&name, ch)
+        .filter(|glyph| !glyph.strokes.is_empty())
+        .map(|glyph| (name, glyph))
+}
+
+/// The em of an ideograph that is lent to a TrueType text, in text heights: a
+/// capital stands seven tenths of it high.
+const IDEOGRAPH: f32 = 10.0 / 7.0;
+
+/// Font-unit → 9-unit factor of a font the fallback search finds `ch` in.
+///
+/// Among strokes an ideograph stands for one of a big font, which fills the text
+/// height, and anything else goes by the capitals of its font, which line it up
+/// with the letters about it. In TrueType text an ideograph is taller than the
+/// Latin capitals (#4077): it is one of a typeface whose capitals are seven tenths
+/// of the em high, whatever the font of the text. Anything else is as large as
+/// makes the lines of its font as high as those of the typeface that would have
+/// lent it (both measured).
+fn fallback_scale(ch: char, borrower: Borrower) -> impl Fn(&ttf_parser::Face, u32) -> f32 {
+    let true_type = borrower.true_type;
+    let lines = lenders(ch, borrower.beside)
+        .iter()
+        .find_map(|name| line_metrics(name).filter(|_| true_type))
+        .map(|lines| lines.ascent + lines.descent);
+    move |face, index| match lines.map(|lines| lines / line_box(face).iter().sum::<f32>()) {
+        _ if is_full_width(ch) && true_type => em_scale(face) * IDEOGRAPH,
+        _ if is_in_cells(ch) && !true_type => em_scale(face),
+        Some(scale) if scale.is_finite() => scale,
+        _ => cap_scale(face, index),
+    }
+}
+
+/// The glyph of a character TrueType `family` lacks: the one [`lent`] to it, else
+/// a [`stand_in`], which leans in an italic.
+pub fn ttf_fallback_glyph(family: &str, ch: char) -> Option<Arc<Glyph>> {
+    let borrower = Borrower::typeface(family);
+    if let Some((_, glyph)) = lent(family, ch, borrower) {
+        return Some(glyph);
+    }
+    let glyph = stand_in(ch, borrower)?;
+    match sysfont::split_style(family) {
+        (.., true) => Some(Arc::new(leaning(&glyph))),
+        _ => Some(glyph),
+    }
+}
+
+/// Source of [`ttf_fallback_glyph`]`(family, ch)`.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn ttf_fallback_source(family: &str, ch: char) -> Option<GlyphSource> {
+    let borrower = Borrower::typeface(family);
+    if let Some((name, _)) = lent(family, ch, borrower) {
+        return glyph_source(&name, ch);
+    }
+    if is_blank(ch) {
+        let lenders = lenders(ch, borrower.beside);
+        return lenders.iter().find_map(|name| glyph_source(name, ch));
+    }
+    searched_source(ch, borrower).filter(|_| !sysfont::split_style(family).2)
 }
 
 /// Drop the cached fallback glyphs so the next lookup re-resolves. The web
@@ -1651,11 +2215,9 @@ fn cached_primary_metrics(family: &str) -> Option<(f32, f32)> {
     {
         return hit;
     }
-    let computed = sysfont::with_face_data(family, |data, idx| {
-        let f = ttf_parser::Face::parse(data, idx).ok()?;
-        Some((f.units_per_em() as f32, family_capital_units(family, &f)))
-    })
-    .flatten();
+    let computed = sysfont::with_face(family, |face, index| {
+        (face.units_per_em() as f32, capital_units(face, index))
+    });
     primary_metrics_cache()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -1668,16 +2230,15 @@ pub fn clear_fallback_cache() {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .clear();
-    {
-        let mut cache = ttf_fallback_cache().lock().unwrap_or_else(|e| e.into_inner());
-        cache.0.clear();
-        cache.1.clear();
-    }
     shape_cache()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .clear();
     primary_metrics_cache()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clear();
+    line_metrics_cache()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .clear();
@@ -1702,7 +2263,14 @@ pub fn clear_fallback_cache() {
     #[cfg(not(target_arch = "wasm32"))]
     {
         *family_coverage().lock().unwrap_or_else(|e| e.into_inner()) = None;
+        // An export embeds the font a glyph comes from now.
+        let mut sources = source_cache().lock().unwrap_or_else(|e| e.into_inner());
+        sources.0.clear();
+        sources.1.clear();
+        let mut searched = searched_cache().lock().unwrap_or_else(|e| e.into_inner());
+        searched.clear();
     }
+    crate::text::font_face::clear_fitted_faces();
     crate::text::sdf_atlas::reset_font_entries();
 }
 
@@ -1729,12 +2297,9 @@ mod fallback_tests {
             let families = sysfont::families();
             let listed = families_listing(ch);
             for family in families {
-                let draws = sysfont::with_face_data(&family, |data, index| {
-                    let face = ttf_parser::Face::parse(data, index).ok()?;
-                    glyph_id(&face, ch)
-                })
-                .flatten()
-                .is_some();
+                let draws = sysfont::with_face(&family, |face, _| glyph_id(face, ch))
+                    .flatten()
+                    .is_some();
                 assert!(!draws || listed.contains(&family), "{family} draws {ch:?}");
             }
         }
@@ -1746,7 +2311,7 @@ mod fallback_tests {
     #[test]
     fn a_fallback_glyph_is_never_empty() {
         for ch in ['Ğ', 'ş', 'б', 'Я', 'Ω', '中', 'A'] {
-            let Some(glyph) = fallback_glyph(ch) else {
+            let Some(glyph) = fallback_glyph(ch, Borrower::strokes(None)) else {
                 continue; // no font on this host covers it at all
             };
             assert!(
@@ -1757,16 +2322,23 @@ mod fallback_tests {
     }
 }
 
-/// Last-resort glyph for a character missing from a stroke (LFF) font: whatever
-/// this machine can draw it with, normalized to 9-unit cap height, or `None`
-/// when nothing installed has the character. Cached per character.
+/// Last-resort glyph for a character missing from the font of `borrower`:
+/// whatever this machine can draw it with, as large as [`fallback_scale`] says,
+/// or `None` when nothing installed has the character. Cached per character.
 ///
 /// The result is a filled-outline glyph, so it visually differs from the
 /// surrounding single-stroke text — accepted as the price of covering scripts
 /// no stroke font provides.
 #[cfg(not(target_arch = "wasm32"))]
-fn build_fallback(ch: char) -> Option<Arc<Glyph>> {
-    pick_fallback(ch, false).map(|(glyph, _)| glyph)
+fn build_fallback(ch: char, borrower: Borrower) -> Option<Glyph> {
+    let (mut glyph, _) = pick_fallback(ch, borrower, false)?;
+    // What none of the lenders has counts by its room, wherever its ink stands
+    // (measured). One that is not here may have it, and it goes by its ink there.
+    let lacks = |name: &&str| sysfont::has_family(name) && !draws(name, ch);
+    if borrower.true_type && lenders(ch, borrower.beside).iter().all(lacks) {
+        glyph.extent = vec![[0.0; 2], [glyph.advance, 0.0]];
+    }
+    Some(glyph)
 }
 
 /// The fallback glyph for `ch` together with the face it came from -- the
@@ -1776,62 +2348,67 @@ fn build_fallback(ch: char) -> Option<Arc<Glyph>> {
 /// The source holds a copy of the whole font file, so it is built only when
 /// asked for (`with_source`, an exporter): drawing on screen never keeps one.
 #[cfg(not(target_arch = "wasm32"))]
-fn pick_fallback(ch: char, with_source: bool) -> Option<(Arc<Glyph>, Option<GlyphSource>)> {
-    // No font can lend a blank an outline. One that has ink there keeps
-    // another sign at that code: a symbol font may hold the euro at U+00A0.
-    if is_blank(ch) {
-        return None;
-    }
-    outline_from_fallback_face(ch, with_source).or_else(|| installed_family_glyph(ch, with_source))
-}
-
-/// Outline `ch` from a parsed face, in the 9-unit text space.
-///
-/// A fallback glyph stands in for a stroke / SHX font that lacks the character.
-/// For an ideograph that font would have been a big font, whose glyphs fill the
-/// text height — so size the substitute by its em box. Everything else keeps the
-/// cap-height normalisation that lines it up with the Latin stroke glyphs.
-#[cfg(not(target_arch = "wasm32"))]
-fn outline_char(
-    data: &[u8],
-    index: u32,
-    face: &ttf_parser::Face,
+fn pick_fallback(
     ch: char,
+    borrower: Borrower,
     with_source: bool,
 ) -> Option<(Glyph, Option<GlyphSource>)> {
-    let gid = glyph_id(face, ch)?;
-    let k = if is_full_width(ch) {
-        em_scale(face)
-    } else {
-        cap_scale(face)
+    let scale = fallback_scale(ch, borrower);
+    let outline = |face: &ttf_parser::Face, index| {
+        outline_char(face, index, ch, scale(face, index), with_source)
     };
-    let advance = face.glyph_hor_advance(gid).unwrap_or(0) as f32 * k;
-    let mut fl = OutlineFlattener::new(k);
-    outline_glyph_into(data, index, face, gid, &mut fl);
-    fl.flush();
-    let fill_tris = triangulate_contours(&fl.contours);
-    let glyph = Glyph {
-        strokes: fl.contours,
-        advance,
-        fill_tris,
-    };
-    let source = with_source
-        .then(|| source_for(data, index, face, gid, k))
-        .flatten();
-    Some((glyph, source))
+    // One font for all of East Asia: the first that lists a bracket or a full stop
+    // of it may be one for another script, where it is narrower.
+    let is_east_asian = is_full_width(ch) || is_east_asian_sign(ch);
+    is_east_asian
+        .then(|| outline_from_fallback_face('中', outline))
+        .flatten()
+        .or_else(|| outline_from_fallback_face(ch, outline))
+        .or_else(|| installed_family_glyph(ch, outline))
 }
 
-/// Outline `ch` from the face cosmic-text picks for it: it knows the platform's
-/// fallback order and shapes its way through ligatures and joining.
+/// Outline `ch` from a parsed face, in the 9-unit text space (`k` of them to a
+/// font unit).
 ///
 /// A face can answer with a glyph id and no outline at all — macOS's system font
 /// does, for every character, because ttf-parser reads no contours out of it —
 /// so an empty outline is not an answer and the caller has to keep looking.
 #[cfg(not(target_arch = "wasm32"))]
-fn outline_from_fallback_face(
+fn outline_char(
+    face: &ttf_parser::Face,
+    index: u32,
     ch: char,
+    k: f32,
     with_source: bool,
-) -> Option<(Arc<Glyph>, Option<GlyphSource>)> {
+) -> Option<(Glyph, Option<GlyphSource>)> {
+    let gid = glyph_id(face, ch)?;
+    let advance = face.glyph_hor_advance(gid).unwrap_or(0) as f32 * k;
+    let mut fl = OutlineFlattener::new(k);
+    outline_glyph_into(face, index, gid, &mut fl);
+    fl.flush();
+    let fill_tris = triangulate_contours(&fl.contours);
+    if fl.contours.is_empty() && fill_tris.is_empty() {
+        return None;
+    }
+    let glyph = Glyph {
+        extent: fl.extent_points(),
+        strokes: fl.contours,
+        advance,
+        fill_tris,
+    };
+    let source = with_source
+        .then(|| source_for(face, index, gid, k))
+        .flatten();
+    Some((glyph, source))
+}
+
+/// What `outline` makes of the face cosmic-text picks for `ch`: it knows the
+/// platform's fallback order and shapes its way through ligatures and joining.
+#[cfg(not(target_arch = "wasm32"))]
+fn outline_from_fallback_face<T>(
+    ch: char,
+    outline: impl Fn(&ttf_parser::Face, u32) -> Option<T>,
+) -> Option<T> {
     use cosmic_text::{Attrs, Buffer, Metrics, Shaping};
     let mut fs = font_system().lock().unwrap_or_else(|e| e.into_inner());
     // Default family → cosmic's own fallback search chooses a covering font.
@@ -1849,44 +2426,28 @@ fn outline_from_fallback_face(
             }
             let face_index = fs.db().face(g.font_id).map(|f| f.index).unwrap_or(0);
             let font = fs.get_font(g.font_id, g.font_weight)?;
-            let face = ttf_parser::Face::parse(font.data(), face_index).ok()?;
-            let Some((glyph, source)) =
-                outline_char(font.data(), face_index, &face, ch, with_source)
-            else {
-                continue;
-            };
-            if glyph.strokes.is_empty() && glyph.fill_tris.is_empty() {
-                continue;
+            let face = sysfont::parse_face(g.font_id, font.data(), face_index)?;
+            if let Some(outlined) = outline(&face, face_index) {
+                return Some(outlined);
             }
-            return Some((Arc::new(glyph), source));
         }
     }
     None
 }
 
-/// The first installed family that actually draws `ch` — the net under
+/// What `outline` makes of the first installed family that draws `ch` — the net under
 /// cosmic-text, whose fallback list is the platform's own handful of names (on
 /// macOS: `.SF NS`, `Menlo`, `Apple Color Emoji`, `Geneva`, `Arial Unicode MS`)
 /// and covers neither Cyrillic nor Greek, however many fonts the machine has
 /// that do.
 #[cfg(not(target_arch = "wasm32"))]
-fn installed_family_glyph(
+fn installed_family_glyph<T>(
     ch: char,
-    with_source: bool,
-) -> Option<(Arc<Glyph>, Option<GlyphSource>)> {
+    outline: impl Fn(&ttf_parser::Face, u32) -> Option<T>,
+) -> Option<T> {
     families_listing(ch)
         .iter()
-        .find_map(|family| {
-            let (glyph, source) = sysfont::with_face_data(family, |data, index| {
-                let face = ttf_parser::Face::parse(data, index).ok()?;
-                outline_char(data, index, &face, ch, with_source)
-            })
-            .flatten()?;
-            // A face that yields no outline (the system font, a space) is not a
-            // font that draws this character.
-            (!glyph.strokes.is_empty() || !glyph.fill_tris.is_empty())
-                .then(|| (Arc::new(glyph), source))
-        })
+        .find_map(|family| sysfont::with_face(family, &outline).flatten())
 }
 
 /// The characters each installed family's cmap lists, read once. Without it a
@@ -1933,11 +2494,8 @@ fn read_family_coverage(families: Vec<String>) -> FamilyCoverage {
     families
         .into_iter()
         .map(|family| {
-            let ranges = sysfont::with_face_data(&family, |data, index| {
+            let ranges = sysfont::with_face(&family, |face, _| {
                 let mut codes = Vec::new();
-                let Ok(face) = ttf_parser::Face::parse(data, index) else {
-                    return codes;
-                };
                 for table in face.tables().cmap.into_iter().flat_map(|c| c.subtables) {
                     // A symbol font keeps byte codes at U+F000 + code (`glyph_id`).
                     let symbol = table.platform_id == ttf_parser::PlatformId::Windows
@@ -1977,7 +2535,7 @@ fn code_ranges(mut codes: Vec<u32>) -> Vec<(u32, u32)> {
 /// covers it. Returns `None` while that font is still loading (the char renders
 /// once it arrives and the fallback cache is cleared). (#141)
 #[cfg(target_arch = "wasm32")]
-fn build_fallback(ch: char) -> Option<Arc<Glyph>> {
+fn build_fallback(ch: char, borrower: Borrower) -> Option<Glyph> {
     let script = crate::text::web_font::script_of(ch)?;
     let bytes = crate::text::web_font::request(script)?;
     let face_count = ttf_parser::fonts_in_collection(&bytes).unwrap_or(1);
@@ -1986,20 +2544,21 @@ fn build_fallback(ch: char) -> Option<Arc<Glyph>> {
         let gid = face.glyph_index(ch)?;
         Some((face_index, face, gid))
     })?;
-    let k = cap_scale(&face);
+    let k = fallback_scale(ch, borrower)(&face, face_index);
     let advance = face.glyph_hor_advance(gid).unwrap_or(0) as f32 * k;
     let mut fl = OutlineFlattener::new(k);
-    outline_glyph_into(&bytes, face_index, &face, gid, &mut fl);
+    outline_glyph_into(&face, face_index, gid, &mut fl);
     fl.flush();
     if fl.contours.is_empty() {
         return None;
     }
     let fill_tris = triangulate_contours(&fl.contours);
-    Some(Arc::new(Glyph {
+    Some(Glyph {
+        extent: fl.extent_points(),
         strokes: fl.contours,
         advance,
         fill_tris,
-    }))
+    })
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -2027,7 +2586,7 @@ fn build_shaped(_family: &str, text: &str) -> Option<ShapedRun> {
 
     let primary_face = ttf_parser::Face::parse(&fonts[0], 0).ok()?;
     let upem = primary_face.units_per_em() as f32;
-    let cap = capital_units(&primary_face);
+    let cap = capital_units(&primary_face, 0);
     let px_to_9 = CAP_UNITS * upem / (SHAPE_FS * cap);
 
     let mut database = fontdb::Database::new();
@@ -2083,20 +2642,20 @@ fn build_shaped(_family: &str, text: &str) -> Option<ShapedRun> {
             let mut flattener = OutlineFlattener::new(scale);
             flattener.offset = [pen_x, pen_y];
             outline_glyph_into(
-                font.data(),
-                face_index,
                 &face,
+                face_index,
                 ttf_parser::GlyphId(glyph.glyph_id),
                 &mut flattener,
             );
             flattener.flush();
-            if flattener.contours.is_empty() {
+            let Some(extent) = flattener.extent else {
                 continue;
-            }
+            };
             let fill_tris = triangulate_contours(&flattener.contours);
             glyphs.push(PlacedGlyph {
                 strokes: flattener.contours,
                 fill_tris,
+                extent,
             });
         }
     }
@@ -2117,30 +2676,17 @@ fn build_shaped(family: &str, text: &str) -> Option<ShapedRun> {
     use cosmic_text::{Attrs, Buffer, Family, Metrics, Shaping};
 
     let mut primary_metrics = cached_primary_metrics(family);
+    let shaper_face = sysfont::shaper_face(family);
+    let add = sysfont::simulated(family);
 
     let mut fs = font_system().lock().unwrap_or_else(|e| e.into_inner());
-    // A styled family shapes with the bold / italic face it names.
-    let (name, bold, italic) = sysfont::split_style(family);
-    // The shaper's own database knows a face like Arial Narrow only by its
-    // typographic family, Arial, at its own width and weight.
-    let typographic = sysfont::typographic_face(name);
-    let attrs = match &typographic {
-        _ if name.is_empty() => Attrs::new(),
-        Some((family, stretch, weight)) => Attrs::new()
-            .family(Family::Name(family))
+    let attrs = match &shaper_face {
+        Some((name, stretch, weight, style)) => Attrs::new()
+            .family(Family::Name(name))
             .stretch(*stretch)
-            .weight(*weight),
-        None => Attrs::new().family(Family::Name(name)),
-    };
-    let attrs = if bold {
-        attrs.weight(cosmic_text::Weight::BOLD)
-    } else {
-        attrs
-    };
-    let attrs = if italic {
-        attrs.style(cosmic_text::Style::Italic)
-    } else {
-        attrs
+            .weight(*weight)
+            .style(*style),
+        None => Attrs::new(),
     }
     .font_features(unkerned());
     let mut scratch_guard = shape_scratch()
@@ -2169,8 +2715,9 @@ fn build_shaped(family: &str, text: &str) -> Option<ShapedRun> {
                 }
                 let face_index = fs.db().face(g.font_id).map(|f| f.index).unwrap_or(0);
                 if let Some(font) = fs.get_font(g.font_id, g.font_weight) {
-                    if let Ok(face) = ttf_parser::Face::parse(font.data(), face_index) {
-                        primary_metrics = Some((face.units_per_em() as f32, capital_units(&face)));
+                    if let Some(face) = sysfont::parse_face(g.font_id, font.data(), face_index) {
+                        let capital = capital_units(&face, face_index);
+                        primary_metrics = Some((face.units_per_em() as f32, capital));
                         break;
                     }
                 }
@@ -2243,6 +2790,7 @@ fn build_shaped(family: &str, text: &str) -> Option<ShapedRun> {
                 scale: scale_g.to_bits(),
                 x: pen_x.to_bits(),
                 y: pen_y.to_bits(),
+                add,
             };
             if let Some(glyph) = positioned_glyph_cache()
                 .lock()
@@ -2252,31 +2800,28 @@ fn build_shaped(family: &str, text: &str) -> Option<ShapedRun> {
                 glyphs.push(glyph);
                 continue;
             }
-            let Ok(face) = ttf_parser::Face::parse(font.data(), face_index) else {
+            let Some(face) = sysfont::parse_face(g.font_id, font.data(), face_index) else {
                 continue;
             };
             let mut fl = OutlineFlattener::new(scale_g);
             fl.offset = [pen_x, pen_y];
-            outline_glyph_into(
-                font.data(),
-                face_index,
-                &face,
-                ttf_parser::GlyphId(g.glyph_id),
-                &mut fl,
-            );
+            outline_glyph_into(&face, face_index, ttf_parser::GlyphId(g.glyph_id), &mut fl);
             fl.flush();
-            if !fl.contours.is_empty() {
+            if let Some(extent) = fl.extent {
+                simulate(&mut fl.contours, add, [pen_x, pen_y], scale_g * upem_g);
                 let topo_key = GlyphTopologyKey {
                     font: g.font_id,
                     weight: g.font_weight.0,
                     face_index,
                     glyph: g.glyph_id,
                     scale: scale_g.to_bits(),
+                    add,
                 };
                 let fill_tris = triangulate_contours_cached(topo_key, &fl.contours);
                 let glyph = Arc::new(PlacedGlyph {
                     strokes: fl.contours,
                     fill_tris,
+                    extent,
                 });
                 positioned_glyph_cache()
                     .lock()
@@ -2380,7 +2925,7 @@ mod tests {
         // gives a CJK em square — that overrun pushed every substituted
         // Chinese line past its frame. Tolerated when the machine has no
         // CJK font at all.
-        let Some(g) = fallback_glyph('中') else {
+        let Some(g) = fallback_glyph('中', Borrower::strokes(None)) else {
             eprintln!("no CJK system font; skipping");
             return;
         };
@@ -2482,7 +3027,7 @@ mod tests {
         let gid = face.glyph_index(ch).expect("glyph");
         let mut fl = OutlineFlattener::new(1.0);
         if new_path {
-            outline_glyph_into(data, index, &face, gid, &mut fl);
+            outline_glyph_into(&face, index, gid, &mut fl);
         } else {
             face.outline_glyph(gid, &mut fl);
         }
@@ -2499,55 +3044,31 @@ mod tests {
     }
 
     #[test]
-    fn tricky_font_detection_kaiu_yes_msjh_no() {
-        // DFKai-SB is on FreeType's / skrifa's tricky list; Microsoft JhengHei
-        // is not. The cached decision (`hinted_outline`) must agree.
-        if let Some(kaiu) = windows_font("kaiu.ttf") {
-            assert!(
-                require_interpreter(&kaiu, 0),
-                "kaiu.ttf must need the interpreter"
-            );
-            let gid = ttf_parser::Face::parse(&kaiu, 0)
-                .unwrap()
-                .glyph_index('自')
-                .unwrap();
-            assert!(
-                hinted_outline(&kaiu, 0, gid).is_some(),
-                "kaiu must take the hinted path"
-            );
-        } else {
-            eprintln!("kaiu.ttf not installed; skipping");
-        }
-        if let Some(msjh) = windows_font("msjh.ttc") {
-            assert!(
-                !require_interpreter(&msjh, 0),
-                "msjh.ttc must not need the interpreter"
-            );
-            let gid = ttf_parser::Face::parse(&msjh, 0)
-                .unwrap()
-                .glyph_index('自')
-                .unwrap();
-            assert!(
-                hinted_outline(&msjh, 0, gid).is_none(),
-                "msjh must keep ttf-parser"
-            );
-        } else {
-            eprintln!("msjh.ttc not installed; skipping");
-        }
-        if let Some(mingliu) = windows_font("mingliu.ttc") {
-            // MingLiU / PMingLiU are on the same list (informational coverage).
-            assert!(
-                require_interpreter(&mingliu, 0),
-                "mingliu.ttc must need the interpreter"
-            );
+    fn a_font_that_needs_its_instructions_is_embedded_and_runs_them() {
+        // DFKai-SB and MingLiU are on FreeType's / skrifa's tricky list;
+        // Microsoft JhengHei is not.
+        for (file, needs) in [
+            ("kaiu.ttf", true),
+            ("mingliu.ttc", true),
+            ("msjh.ttc", false),
+        ] {
+            let Some(data) = windows_font(file) else {
+                eprintln!("{file} not installed; skipping");
+                continue;
+            };
+            assert_eq!(require_interpreter(&data, 0), needs, "{file}");
+            let face = ttf_parser::Face::parse(&data, 0).unwrap();
+            assert!(face_facts(&face, 0).hinter.is_some(), "{file}");
+            let gid = face.glyph_index('自').unwrap();
+            assert!(embeds_as_drawn(&face, 0, gid), "{file}");
         }
     }
 
     #[test]
     fn kaiu_zi_goes_through_the_interpreter_and_stays_in_the_em() {
         // Raw DFKai-SB outlines drop strokes ('自' renders as '目'); the hinted
-        // path must produce a different outline, in font units (not 512-px
-        // pixels), filling most of the em square.
+        // path must produce a different outline, in font units, filling most
+        // of the em square.
         let Some(kaiu) = windows_font("kaiu.ttf") else {
             eprintln!("kaiu.ttf not installed; skipping");
             return;
@@ -2581,15 +3102,14 @@ mod tests {
             y0 >= desc - tol && y1 <= asc + tol,
             "y outside the em: {y0}..{y1}"
         );
-        // A forgotten pixel → font-unit conversion would halve the ideograph
-        // (512 px vs 1024 upem). '自' is narrow (~0.47 em) but ~0.8 em tall.
+        // '自' is narrow (~0.47 em) but ~0.8 em tall.
         assert!(y1 - y0 > 0.6 * upem, "ideograph too short: {}", y1 - y0);
         assert!(x1 - x0 > 0.3 * upem, "ideograph too narrow: {}", x1 - x0);
 
         // The public entry point must use the hinted path too.
         if let Some(g) = glyph("DFKai-SB", '自') {
             let gid = face.glyph_index('自').unwrap();
-            let mut fl = OutlineFlattener::new(cap_scale(&face));
+            let mut fl = OutlineFlattener::new(cap_scale(&face, 0));
             face.outline_glyph(gid, &mut fl);
             fl.flush();
             assert_ne!(
@@ -2602,19 +3122,275 @@ mod tests {
     }
 
     #[test]
-    fn non_tricky_font_outlines_are_unchanged() {
-        // Fonts that don't need the interpreter keep the exact ttf-parser outline.
+    fn instructions_leave_a_finished_outline_as_it_is() {
+        // Run at one pixel per font unit they have nothing to round.
         let Some(msjh) = windows_font("msjh.ttc") else {
             eprintln!("msjh.ttc not installed; skipping");
             return;
         };
         for ch in "自保持接觸器線圈AgQ1".chars() {
-            assert_eq!(
-                contours(&msjh, 0, ch, true),
-                contours(&msjh, 0, ch, false),
-                "msjh '{ch}' changed"
-            );
+            let (drawn, raw) = (contours(&msjh, 0, ch, true), contours(&msjh, 0, ch, false));
+            assert_eq!(drawn.len(), raw.len(), "msjh '{ch}'");
+            for (a, b) in drawn.iter().flatten().zip(raw.iter().flatten()) {
+                let moved = (a[0] - b[0]).abs().max((a[1] - b[1]).abs());
+                assert!(moved <= 1.0, "msjh '{ch}' moved by {moved}");
+            }
         }
+    }
+
+    use crate::text::test_font::{words, Letter, TestFont};
+
+    /// The box of what a glyph draws and the one it is measured by, in units
+    /// of the test font, whose capital A is 700 tall.
+    fn boxes(glyph: &Glyph) -> [[i32; 4]; 2] {
+        let around = |points: &mut dyn Iterator<Item = &[f32; 2]>| {
+            let [low, high] = points.fold(NO_BOX, |extent, p| joined(extent, [*p, *p]));
+            [low[0], low[1], high[0], high[1]].map(units)
+        };
+        [
+            around(&mut glyph.strokes.iter().flatten()),
+            around(&mut glyph.extent.iter()),
+        ]
+    }
+
+    fn units(v: f32) -> i32 {
+        (v * 700.0 / 9.0).round() as i32
+    }
+
+    fn bars() -> Vec<Letter> {
+        vec![
+            Letter::bar(None, (50, 0), (450, 600)),
+            Letter::bar('A', (100, 0), (300, 700)),
+        ]
+    }
+
+    /// The box of a letter holds the control points of its curves and leaves
+    /// out a contour of a single point, and the letter stands where its font
+    /// states, not where its outline was drawn.
+    #[test]
+    fn a_letter_is_placed_by_its_bearing_and_measured_by_its_points() {
+        let mut letters = bars();
+        letters.push(Letter {
+            ch: Some('B'),
+            advance: 500,
+            bearing: 40,
+            // A curve that reaches half way to its control point, and a point
+            // on its own far above.
+            contours: vec![
+                vec![(100, 0, true), (200, 400, false), (300, 0, true)],
+                vec![(900, 900, true)],
+            ],
+            program: Vec::new(),
+        });
+        let family = TestFont::new("Bearing Test", letters).register("Bearing-Test.ttf");
+        let b = glyph(&family, 'B').expect("a glyph");
+        assert_eq!(boxes(&b), [[40, 0, 240, 200], [40, 0, 240, 400]]);
+        assert_eq!(units(b.advance), 500);
+    }
+
+    /// In a font for columns the signs of East Asia lie on their backs: `中`, 1 to
+    /// 5 wide and 7 high, from the top of the line, 10 over the baseline, on. The
+    /// bracket takes the form that `vert` has for it, and letters stand (measured).
+    #[test]
+    fn the_signs_of_a_font_for_columns_lie_down() {
+        const VERT: [i16; 25] = [
+            1, 0, 10, 12, 26, // where the three lists are
+            0, // no scripts
+            1, 0x7665, 0x7274, 8, 0, 1, 0, // `vert`, with the lookup 0
+            1, 4, 1, 0, 1, 8, // that one, with one table:
+            1, 6, 1, 1, 1, 3, // the glyph 3 becomes the next one
+        ];
+        let letters = vec![
+            Letter::bar(None, (100, 0), (500, 700)),
+            Letter::bar('A', (100, 0), (500, 700)),
+            Letter::bar('中', (100, 0), (500, 700)),
+            Letter::bar('(', (100, 0), (200, 700)),
+            Letter::bar(None, (0, 0), (300, 200)),
+        ];
+        let mut font = TestFont::new("Ocs Columns", letters);
+        font.tables = vec![(*b"GSUB", VERT.iter().flat_map(|word| word.to_be_bytes()).collect())];
+        let family = font.register("Ocs-Columns.ttf");
+        let drawn = |family: &str, ch| {
+            let glyph = glyph(family, ch).expect("a glyph");
+            let ends = glyph.extent.iter().chain(glyph.strokes.iter().flatten());
+            let ends = ends.fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |e, p| {
+                [e[0].min(p[0]), e[1].min(p[1]), e[2].max(p[0]), e[3].max(p[1])]
+            });
+            let hundreds = |units: f32| (units * 7.0 / CAP_UNITS * 10.0).round() / 10.0;
+            (ends.map(hundreds), hundreds(glyph.advance))
+        };
+        let columns = sysfont::for_columns(&family);
+        assert_eq!(drawn(&columns, 'A'), drawn(&family, 'A'));
+        assert_eq!(drawn(&family, '中'), ([1.0, 0.0, 5.0, 7.0], 6.0));
+        assert_eq!(drawn(&columns, '中'), ([3.0, -1.5, 10.0, 2.5], 12.5));
+        assert_eq!(drawn(&columns, '('), ([8.0, -2.5, 10.0, 0.5], 12.5));
+    }
+
+    /// A blank the font lacks takes the room it has in the typeface that
+    /// lends it, and a mark takes none; neither draws anything.
+    #[test]
+    fn a_blank_takes_the_room_it_has_where_it_is_lent() {
+        let family = TestFont::new("Blank Test", bars()).register("Blank-Test.ttf");
+        let room = |ch| {
+            let blank = ttf_fallback_glyph(&family, ch).expect("a blank");
+            assert!(blank.strokes.is_empty() && blank.fill_tris.is_empty(), "{ch:?}");
+            blank.advance
+        };
+        for mark in ['\u{200D}', '\u{200E}', '\u{2060}', '\u{FEFF}'] {
+            assert_eq!(room(mark), 0.0, "{mark:?}");
+        }
+        for blank in ['\u{2003}', '\u{2009}'] {
+            if let Some(own) = glyph(lenders(blank, None)[0], blank) {
+                assert_eq!(room(blank), own.advance, "{blank:?}");
+            }
+        }
+    }
+
+    /// What none of the typefaces that lend has comes from any font with it,
+    /// its lines as high as theirs, and counts by its room. One that is not here
+    /// may have it.
+    #[test]
+    fn a_sign_that_nobody_lends_goes_by_its_lines() {
+        // Nothing stands at this code, so no other font has it.
+        let sign = '\u{20CF}';
+        let lenders = lenders(sign, None);
+        if !lenders.iter().all(|name| sysfont::has_family(name)) {
+            return;
+        }
+        let lines = lenders.iter().find_map(|name| line_metrics(name)).expect("lines");
+        let letters = [bars(), vec![Letter::bar(sign, (100, -100), (500, 900))]].concat();
+        TestFont::new("Ocs Sign Test", letters).register("Ocs-Sign-Test.ttf");
+        let glyph = ttf_fallback_glyph("Plain", sign).expect("a glyph");
+        let scale = (lines.ascent + lines.descent) / 1250.0;
+        let ink = glyph.strokes.iter().flatten().fold(NO_BOX, |ink, p| joined(ink, [*p, *p]));
+        let want = [[100.0 * scale, -100.0 * scale], [500.0 * scale, 900.0 * scale]];
+        for (got, want) in ink.concat().into_iter().zip(want.concat()) {
+            assert!((got - want).abs() < 1e-3, "{ink:?} {want:?}");
+        }
+        assert!((glyph.advance - 600.0 * scale).abs() < 1e-3, "{}", glyph.advance);
+        assert_eq!(glyph.extent, [[0.0; 2], [glyph.advance, 0.0]]);
+    }
+
+    /// The text height is the height of the capital A, and of the missing
+    /// glyph in a font with no A.
+    #[test]
+    fn text_height_is_the_capital_a() {
+        let height = |letters: Vec<Letter>, name: &str, ch: char| {
+            let family = TestFont::new(name, letters).register(&format!("{name}.ttf"));
+            let glyph = glyph(&family, ch).expect("a glyph");
+            glyph.extent.iter().fold(0.0_f32, |top, p| top.max(p[1]))
+        };
+        let with = |letter: Letter| [bars(), vec![letter]].concat();
+        let taller = Letter::bar('H', (100, 0), (300, 770));
+        assert!((height(with(taller.clone()), "Height Test", 'A') - 9.0).abs() < 1e-4);
+        assert!((height(with(taller.clone()), "Height Test 2", 'H') - 9.9).abs() < 1e-4);
+        let without = vec![bars().remove(0), taller];
+        assert!((height(without, "Height Test 3", 'H') - 11.55).abs() < 1e-4);
+    }
+
+    /// The letters of a symbol font sit at 0xF000 and up, and a drawing asks
+    /// for them by the plain character.
+    #[test]
+    fn a_symbol_font_is_reached_by_its_characters() {
+        let font = TestFont {
+            symbol: true,
+            ..TestFont::new("Symbol Test", bars())
+        };
+        let family = font.register("Symbol-Test.ttf");
+        for ch in ['A', '\u{F041}'] {
+            let glyph = glyph(&family, ch).expect("a glyph");
+            assert_eq!(boxes(&glyph)[0], [100, 0, 300, 700], "{ch:?}");
+        }
+        assert!(glyph(&family, 'B').is_none());
+    }
+
+    /// A font draws its `Ø` for a diameter sign it lacks, a symbol font too.
+    #[rstest::rstest]
+    #[case("Diameter Test 1", false, None, 600)]
+    #[case("Diameter Test 2", true, None, 600)]
+    #[case("Diameter Test 3", false, Some('\u{2205}'), 500)]
+    fn a_diameter_sign_is_the_fonts_own_or_its_letter(
+        #[case] name: &str,
+        #[case] symbol: bool,
+        #[case] own: Option<char>,
+        #[case] top: i32,
+    ) {
+        let mut letters = bars();
+        letters.push(Letter::bar('Ø', (100, 0), (300, 600)));
+        letters.extend(own.map(|ch| Letter::bar(ch, (100, 0), (300, 500))));
+        let font = TestFont { symbol, ..TestFont::new(name, letters) };
+        let family = font.register(&format!("{name}.ttf"));
+        let sign = glyph(&family, '\u{2205}').expect("a sign");
+        assert_eq!(boxes(&sign)[0], [100, 0, 300, top]);
+    }
+
+    /// The program of a glyph runs with a pixel to the unit: this one moves
+    /// the upper left corner up by 100 of them, 64 parts to the pixel.
+    #[test]
+    fn the_instructions_of_a_glyph_run_at_a_pixel_to_the_unit() {
+        let mut letters = bars();
+        // SVTCA[y], PUSHB 1, PUSHW 6400, SHPIX.
+        let program = [&[0x00, 0xB0, 1, 0xB8][..], &words(&[6400]), &[0x38]].concat();
+        letters.push(Letter {
+            program,
+            ..Letter::bar('B', (100, 0), (300, 500))
+        });
+        let family = TestFont::new("Program Test", letters).register("Program-Test.ttf");
+        let b = glyph(&family, 'B').expect("a glyph");
+        assert_eq!(boxes(&b)[0], [100, 0, 300, 600]);
+        assert!(
+            glyph_source(&family, 'B').is_none(),
+            "an embedded font would draw it unmoved"
+        );
+        assert!(glyph_source(&family, 'A').is_some());
+    }
+
+    /// A family with no bold face is widened by a fiftieth of its em, up and
+    /// to the right, and brought back to its height; one with no italics
+    /// leans 0.34. Neither changes what a line is measured by, and neither is
+    /// in the font for a PDF to embed.
+    #[test]
+    fn a_missing_bold_or_italic_is_drawn_and_not_measured() {
+        let family = TestFont::new("Plain Test", bars()).register("Plain-Test.ttf");
+        let plain = glyph(&family, 'A').expect("a glyph");
+        assert!(glyph_source(&family, 'A').is_some());
+        // 100 and 320 of a letter 720 tall.
+        for (add_bold, add_italic, drawn) in [
+            (true, false, [97, 0, 311, 700]),
+            (false, true, [100, 0, 300 + 238, 700]),
+            (true, true, [97, 0, 311 + 238, 700]),
+        ] {
+            let name = sysfont::styled_family(&family, add_bold, add_italic).expect("a name");
+            let styled = glyph(&name, 'A').expect("a glyph");
+            assert_eq!(boxes(&styled)[0], drawn, "{add_bold} {add_italic}");
+            assert_eq!(styled.extent, plain.extent);
+            assert_eq!(styled.advance, plain.advance);
+            assert!(glyph_source(&name, 'A').is_none());
+            // The screen and a dimension's text come from the same letters.
+            let run = shape_run(&name, "AA").expect("a run");
+            assert_eq!(run.advance, 2.0 * plain.advance);
+            assert_eq!(run.glyphs[0].strokes, styled.strokes);
+        }
+    }
+
+    /// A family with a bold face and no italics draws its bold italics with
+    /// the bold letters, set as far apart as the regular ones.
+    #[test]
+    fn a_missing_bold_italic_keeps_the_regular_spacing() {
+        let family = TestFont::new("Half Test", bars()).register("Half-Test.ttf");
+        let mut heavy = bars();
+        heavy[1] = Letter::bar('A', (80, 0), (520, 700));
+        TestFont {
+            weight: 700,
+            ..TestFont::new("Half Test", heavy)
+        }
+        .register("Half-Test-Bold.ttf");
+        let name = |bold, italic| sysfont::styled_family(&family, bold, italic).expect("a name");
+        let bold = glyph(&name(true, false), 'A').expect("a glyph");
+        assert_eq!((boxes(&bold)[0][2], units(bold.advance)), (520, 600));
+        let both = glyph(&name(true, true), 'A').expect("a glyph");
+        assert_eq!(boxes(&both), [[80, 0, 520 + 238, 700], [100, 0, 300, 700]]);
+        assert_eq!(units(both.advance), 400);
     }
 
     #[test]
@@ -2625,40 +3401,5 @@ mod tests {
             crate::text::sdf_atlas::generation() > before,
             "clear_fallback_cache must advance sdf_atlas generation"
         );
-    }
-
-    /// Text in a font that is not installed keeps the widths it has where the
-    /// font is: the line breaks and alignments of a drawing depend on them.
-    #[test]
-    fn a_stand_in_font_sets_text_as_wide_as_its_original() {
-        // The original, its stand-in, the advance of an H in 2048ths of the em
-        // (the same in both) and the original's capital height.
-        for (font, twin, advance, capital) in [
-            ("Arial", "Liberation Sans", 1479.0, 1466.0),
-            ("Times New Roman", "Liberation Serif", 1479.0, 1387.0),
-            ("Courier New", "Liberation Mono", 1229.0, 1170.0),
-        ] {
-            let installed = |name: &str| {
-                sysfont::families().iter().any(|f| f.eq_ignore_ascii_case(name))
-            };
-            if installed(font) || !installed(twin) {
-                eprintln!("needs {twin} in the place of {font}; skipping");
-                continue;
-            }
-            let drawn = sysfont::canonical_family_name(font).unwrap();
-            let wide = advance / capital * CAP_UNITS;
-            let one = glyph(&drawn, 'H').unwrap().advance;
-            assert!((one - wide).abs() < 0.01, "{font}: {one}, not {wide}");
-            let run = shape_run(&drawn, "HHHH").unwrap().advance;
-            assert!((run - 4.0 * wide).abs() < 0.05, "{font}: {run}, not {}", 4.0 * wide);
-            #[cfg(not(target_arch = "wasm32"))]
-            {
-                let k = glyph_source(&drawn, 'H').unwrap().k;
-                assert!((k * advance - wide).abs() < 0.01, "{font}: glyph scale {k}");
-            }
-            // Asked for by its own name the font has its own capital height.
-            let own = glyph(twin, 'H').unwrap().advance;
-            assert!((own - wide).abs() > 0.05, "{twin}: {own}");
-        }
     }
 }

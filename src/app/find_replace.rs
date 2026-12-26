@@ -1188,7 +1188,9 @@ fn set_field_text(doc: &mut document::Document, key: FindMatchKey, value: String
         (FindPart::Text, EntityType::Dimension(d)) => {
             crate::entities::dimension::set_dimension_text_override(d.base_mut(), Some(value))
         }
-        (FindPart::Text, EntityType::MultiLeader(ml)) => ml.context.text_string = value,
+        (FindPart::Text, EntityType::MultiLeader(ml)) => {
+            crate::entities::multileader::set_text(ml, value)
+        }
         (FindPart::Cell(r, c), EntityType::Table(t)) => {
             if !t.set_cell_text(r, c, &value) {
                 return false;
@@ -1202,6 +1204,7 @@ fn set_field_text(doc: &mut document::Document, key: FindMatchKey, value: String
         },
         _ => return false,
     }
+    crate::entities::multileader_text::settle_in(doc, key.target);
     true
 }
 
@@ -1292,9 +1295,9 @@ fn match_quads(
 /// A multiline text's characters in the order its layout counts them (a
 /// paragraph break, a tab and a stack's divider one each).
 fn mtext_visible_text(raw: &str) -> String {
-    use crate::entities::text_support::{adapt_mtext_paragraphs, MTextRunKind};
+    use crate::entities::text_support::{adapt_mtext_paragraphs, stack_characters, MTextRunKind};
     let mut out = String::new();
-    for (i, para) in adapt_mtext_paragraphs(raw, 1.0, false).iter().enumerate() {
+    for (i, para) in adapt_mtext_paragraphs(raw, 1.0, 1.0).iter().enumerate() {
         if i > 0 {
             out.push('\n');
         }
@@ -1305,14 +1308,8 @@ fn mtext_visible_text(raw: &str) -> String {
                 MTextRunKind::Stack {
                     numerator,
                     denominator,
-                    ..
-                } => {
-                    out.push_str(numerator);
-                    if !denominator.is_empty() {
-                        out.push('/');
-                        out.push_str(denominator);
-                    }
-                }
+                    kind,
+                } => out.push_str(&stack_characters(numerator, denominator, *kind)),
             }
         }
     }

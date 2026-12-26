@@ -250,9 +250,10 @@ fn the_preview_draws_the_bold_and_italic_face_the_drawing_draws() {
         .expect("bundled web font");
     let (bundled, _) = sysfont::register_font_file("Preview-Test.ttf", &bytes).expect("a face");
     // A family with a real italic face, where the machine has one.
-    let italic = sysfont::families()
-        .into_iter()
-        .find(|family| sysfont::styled_family(family, false, true).is_some());
+    let italic = sysfont::families().into_iter().find(|family| {
+        sysfont::styled_family(family, false, true)
+            .is_some_and(|name| !sysfont::simulated(&name).any())
+    });
     for family in std::iter::once(bundled).chain(italic.clone()) {
         let _ = app.update(crate::app::text_style_manager_tests::pick(
             crate::ui::font_picker::FontChoice::TrueType(family.clone()),

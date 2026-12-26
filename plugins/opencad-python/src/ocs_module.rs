@@ -6293,6 +6293,7 @@ mod ocs {
                     type_code: 512,
                     reference_forms: [None, None],
                     tail: vec![true, false, true],
+                    online_map: None,
                 };
                 let mut image = document::entities::RasterImage::new(
                     "scan.tif",

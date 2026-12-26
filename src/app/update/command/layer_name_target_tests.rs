@@ -1349,6 +1349,11 @@ fn groups_from_menu_and_drop_node_eye_and_purge() {
         .map(|(n, _)| n.as_str())
         .collect();
     assert!(ticked.contains(&"ZULU") && ticked.contains(&"ALPHA"));
+    // The heading must know the programmatic selection is already complete.
+    use crate::ui::window::purge::{PurgeMsg, LAYERS};
+    let _ = app.on_purge_dialog(PurgeMsg::Kind(LAYERS));
+    let state = app.dialogs.purge_dialog.as_ref().unwrap();
+    assert!(state.items[LAYERS].iter().all(|(_, ticked)| !ticked));
 }
 
 /// #2610 (F1): FILTER's "Open in Layer manager" opens the pallet the way

@@ -1768,11 +1768,12 @@ fn start_purge_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
         .to_uppercase();
     // An optional third word limits the purge to matching names
     // (`PURGE LAYERS A*,TMP`).
-    let pattern = cmd.split_whitespace().nth(2).unwrap_or("*").to_string();
+    let pattern = cmd.split_whitespace().nth(2).unwrap_or("*");
     let wanted = |name: &str| {
-        pattern
-            .split(',')
-            .any(|p| crate::io::xref_model::wildcard_match(name, p.trim()))
+        pattern == "*"
+            || pattern
+                .split(',')
+                .any(|p| crate::io::xref_model::wildcard_match(name, p.trim()))
     };
     // The Purge dialog's choice, when it runs the command.
     let only = app.dialogs.purge_only.take();
@@ -1816,23 +1817,35 @@ fn start_purge_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
     // nothing, so one PURGE does what re-running it used to.
     let mut removed = [0usize; KINDS];
     let mut snapshot_pushed = false;
+    // Keep APPID positions through filtering. This avoids cloning all names
+    // and lets two records with the same display name be checked separately.
+    let mut named_kinds = kinds;
+    named_kinds[pk::REGAPPS] = false;
     loop {
         let open_edits: Vec<document::Handle> = app.tabs[i]
             .block_edits
             .iter()
             .map(|session| session.br_handle)
             .collect();
-        let lists = pk::purge_pass(
-            &app.tabs[i].scene.session.document,
+        let doc = &app.tabs[i].scene.session.document;
+        let regapps: Vec<_> = if kinds[pk::REGAPPS] {
+            pk::regapp_candidates(doc)
+                .filter(|(_, name)| wanted(name) && chosen(pk::REGAPPS, name))
+                .map(|(index, _)| index)
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let mut lists = pk::purge_pass(
+            doc,
             &open_edits,
-            kinds,
+            named_kinds,
             &app.tabs[i].active_mleader_style,
         );
-        let mut lists = lists;
         for (kind, list) in lists.iter_mut().enumerate() {
             list.retain(|n| wanted(n) && chosen(kind, n));
         }
-        if lists.iter().all(Vec::is_empty) {
+        if regapps.is_empty() && lists.iter().all(Vec::is_empty) {
             break;
         }
         // Snapshot the pre-purge document once, before the first
@@ -1854,6 +1867,7 @@ fn start_purge_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
                 // draw-order table, as a delete does, all in one
                 // pass.
                 pk::BLOCKS => crate::scene::block_service::erase_unreferenced(scene, list),
+                pk::REGAPPS => pk::remove_regapps(&mut scene.session.document, &regapps),
                 pk::ZERO_LENGTH | pk::EMPTY_TEXT => {
                     let handles: Vec<document::Handle> =
                         list.iter().filter_map(|n| pk::item_handle(n)).collect();
@@ -1870,7 +1884,6 @@ fn start_purge_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
                             pk::LAYERS => doc.layers.remove(n).is_some(),
                             pk::TEXT_STYLES => doc.text_styles.remove(n).is_some(),
                             pk::LINETYPES => doc.line_types.remove(n).is_some(),
-                            pk::REGAPPS => doc.app_ids.remove(n).is_some(),
                             pk::GROUPS | pk::MATERIALS => {
                                 let handle =
                                     doc.objects.values().find_map(|o| match o {

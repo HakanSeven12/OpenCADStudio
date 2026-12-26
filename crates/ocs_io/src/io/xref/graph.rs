@@ -67,7 +67,7 @@ pub struct PreparedXrefClosure {
     pub diagnostics: Vec<String>,
 }
 
-fn edges(source: &ParsedXrefSource) -> Vec<XrefEdge> {
+pub(super) fn edges(source: &ParsedXrefSource) -> Vec<XrefEdge> {
     // Follow ordinary block INSERTs as well, without treating unused definitions
     // or AutoCAD's cached dependent records as direct placements.
     // The INSERTs grouped by owner in one pass: walking the owners with a

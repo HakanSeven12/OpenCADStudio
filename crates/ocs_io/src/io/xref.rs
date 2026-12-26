@@ -11,6 +11,7 @@ use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 pub mod graph;
+mod hierarchy;
 #[cfg(test)]
 pub mod graph_tests;
 mod source_read;
@@ -4026,56 +4027,8 @@ fn collect_entries_impl(
         }
     }
 
-    // A drawing saved by AutoCAD also keeps its nested xrefs' block records,
-    // so a nested reference showed up twice: once at the top, once under its
-    // parent (#2838). A top-level row the host never inserts itself, whose
-    // file the walk found under a parent, is that nested row.
     if deduplicate_nested {
-        let nested_files: HashSet<graph::XrefResourceId> = entries
-            .iter()
-            .filter(|e| e.parent_key.is_some())
-            .filter_map(|e| {
-                e.found_at
-                    .as_deref()
-                    .map(|path| graph::desktop_identity(Path::new(path)))
-            })
-            .collect();
-        // The host's copy of a nested record keeps the path it had where the
-        // parent was last saved (another machine's folder), so it may resolve
-        // to another file than the walk did; its name is the nested row's.
-        let nested_names: HashSet<String> = entries
-            .iter()
-            .filter(|e| e.parent_key.is_some())
-            .map(|e| e.name.to_uppercase())
-            .collect();
-        // An insert inside a loaded xref's definition is the parent's own
-        // placement of its nested reference, not the host's (#2838).
-        let xref_records: HashSet<Handle> = doc
-            .block_records
-            .iter()
-            .filter(|br| br.flags.is_xref || br.flags.is_xref_overlay)
-            .map(|br| br.handle)
-            .collect();
-        let inserted: HashSet<String> = doc
-            .entities()
-            .filter_map(|e| match e {
-                document::EntityType::Insert(insert)
-                    if !xref_records.contains(&insert.common.owner_handle) =>
-                {
-                    Some(insert.block_name.to_uppercase())
-                }
-                _ => None,
-            })
-            .collect();
-        entries.retain(|e| {
-            e.parent_key.is_some()
-                || e.kind != RefKind::DwgXref
-                || inserted.contains(&e.name.to_uppercase())
-                || !(nested_names.contains(&e.name.to_uppercase())
-                    || e.found_at.as_deref().is_some_and(|found| {
-                        nested_files.contains(&graph::desktop_identity(Path::new(found)))
-                    }))
-        });
+        hierarchy::prune(doc, &mut entries);
     }
 
     // Stale propagation (plan §3.1): a Loaded parent with a Stale descendant
@@ -6081,6 +6034,139 @@ mod tests {
         let bytes = crate::io::save_to_bytes(&mid, "dwg", mid.version).unwrap();
         std::fs::write(dir.join("mid.dwg"), &bytes).unwrap();
         (dir.join("mid.dwg"), dir.join("inner.dwg"))
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn xref_unloading_hides_saved_mirrors_but_keeps_real_host_placements() {
+        use crate::io::xref_model::{RefStatus, UnloadKey};
+        let dir = xref_tmpdir("hierarchy");
+        let (mid, inner) = write_nested_fixture(&dir);
+        let (mut host, parent) = xref_doc_with("MID", &mid.to_string_lossy());
+        let other = dir.join("other.dwg");
+        std::fs::copy(&inner, &other).unwrap();
+        for (name, path) in [
+            ("SAVED_COPY", &inner),
+            ("DIRECT", &inner),
+            ("INNER", &other),
+        ] {
+            let mut record = document::tables::BlockRecord::new(name);
+            record.flags.is_xref = true;
+            record.handle = host.allocate_handle();
+            record.xref_path = path.to_string_lossy().into_owned();
+            host.block_records.add(record).unwrap();
+        }
+        for name in ["MID", "DIRECT"] {
+            host.add_entity(EntityType::Insert(document::entities::Insert::new(
+                name,
+                Vector3::ZERO,
+            )))
+            .unwrap();
+        }
+        let unloaded = [UnloadKey::Direct(parent)].into_iter().collect();
+        // Open with the parent already unloaded, then reload, unload and reload again.
+        for off in [true, false, true, false] {
+            let loaded = Default::default();
+            let rows = collect_entries(&host, &dir, if off { &unloaded } else { &loaded });
+            assert!(!rows.iter().any(|e| e.name == "SAVED_COPY"));
+            for name in ["DIRECT", "INNER"] {
+                assert!(
+                    rows.iter()
+                        .any(|e| e.name == name && e.parent_key.is_none()),
+                    "{name}"
+                );
+            }
+            assert_eq!(
+                rows.iter()
+                    .any(|e| e.name == "INNER" && e.parent_key == Some(parent)),
+                !off
+            );
+            assert_eq!(
+                rows.iter().find(|e| e.key == parent).unwrap().status == RefStatus::Unloaded,
+                off
+            );
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Saved on another machine, the host's copy can resolve to another file
+    /// of the same name than the parent's walk does (#2838).
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_saved_copy_that_resolves_to_another_folder_is_listed_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let parts = dir.path().join("parts");
+        std::fs::create_dir(&parts).unwrap();
+        let (mid, inner) = write_nested_fixture(&parts);
+        std::fs::copy(&inner, dir.path().join("inner.dwg")).unwrap();
+        let (mut host, _) = xref_doc_with("MID", &mid.to_string_lossy());
+        let mut copy = document::tables::BlockRecord::new("INNER");
+        copy.flags.is_xref = true;
+        copy.handle = host.allocate_handle();
+        copy.xref_path = "C:/Users/other/Desktop/inner.dwg".into();
+        host.block_records.add(copy).unwrap();
+        host.add_entity(EntityType::Insert(document::entities::Insert::new(
+            "MID",
+            Vector3::ZERO,
+        )))
+        .unwrap();
+        let rows = collect_entries(&host, dir.path(), &Default::default());
+        assert_eq!(rows.iter().filter(|e| e.name == "INNER").count(), 1);
+    }
+
+    #[test]
+    fn unloading_one_occurrence_hides_only_its_descendants() {
+        use crate::io::xref_model::UnloadKey;
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path();
+        let (mid, _) = write_nested_fixture(base);
+        let (mut outer, _) = xref_doc_with("MID", &mid.to_string_lossy());
+        outer
+            .add_entity(EntityType::Insert(document::entities::Insert::new(
+                "MID",
+                Vector3::ZERO,
+            )))
+            .unwrap();
+        let path = base.join("outer.dwg");
+        std::fs::write(
+            &path,
+            crate::io::save_to_bytes(&outer, "dwg", outer.version).unwrap(),
+        )
+        .unwrap();
+        let (mut host, west) = xref_doc_with("WEST", &path.to_string_lossy());
+        let mut east = document::tables::BlockRecord::new("EAST");
+        east.handle = host.allocate_handle();
+        east.flags.is_xref = true;
+        east.xref_path = path.to_string_lossy().into_owned();
+        host.block_records.add(east).unwrap();
+        for name in ["WEST", "EAST"] {
+            host.add_entity(EntityType::Insert(document::entities::Insert::new(
+                name,
+                Vector3::ZERO,
+            )))
+            .unwrap();
+        }
+        let all = collect_entries(&host, base, &Default::default());
+        let id = all.iter().find(|r| r.parent_key == Some(west)).unwrap().key;
+        let off = [UnloadKey::Nested(id)].into_iter().collect();
+        let shown = collect_entries(&host, base, &off);
+        assert_eq!(all.len(), 6);
+        assert_eq!(shown.len(), 5);
+        assert!(!shown.iter().any(|e| e.parent_key == Some(id)));
+        assert_eq!(shown.iter().filter(|e| e.name == "INNER").count(), 1);
+        assert_eq!(
+            shown.iter().find(|e| e.key == id).unwrap().status,
+            crate::io::xref_model::RefStatus::Unloaded
+        );
+        let ids = |rows: Vec<crate::io::xref_model::ReferenceEntry>| {
+            rows.into_iter()
+                .map(|e| (e.key, e.parent_key))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            ids(collect_entries(&host, base, &Default::default())),
+            ids(all)
+        );
     }
 
     #[cfg(not(target_arch = "wasm32"))]

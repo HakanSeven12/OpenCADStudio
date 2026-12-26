@@ -2225,6 +2225,11 @@ fn tessellate_sub_local(
     let frame_mode =
         crate::scene::frame::entity_kind(sub)
             .map(|kind| crate::scene::frame::mode(doc, kind, display_options.image_frame));
+    // OLEFRAME 2 shows an OLE object's frame without plotting it, in a block
+    // as outside one. It is no `frame_mode`: at 0 the object has no frame to
+    // hide, and its picture still selects it.
+    let frame_plots = !matches!(sub, EntityType::Ole2Frame(_))
+        || crate::entities::ole2frame::frame_mode(doc) == 1;
 
     // A complex linetype follows the same entities it follows at the top level.
     // A child walks when it has one of its own, or when it can inherit one.
@@ -2469,6 +2474,7 @@ fn tessellate_sub_local(
             plot_visible: wire.plot_visible
                 && !wire.snap_only
                 && frame_mode.is_none_or(|mode| mode == 1)
+                && frame_plots
                 && (on_l0 || layer_plottable),
             plot_l0: on_l0,
             source_layer: Arc::clone(&source_layer),

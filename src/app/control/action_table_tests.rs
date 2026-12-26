@@ -328,6 +328,7 @@ const ROWS: &[Row] = &[
     row("pc_manager", r#"{"value":"view=0"}"#, Completed),
     row("pc_manager", r#"{"value":"eye=1A"}"#, Completed),
     row("pc_manager", r#"{"value":"eye=XYZ"}"#, Code("invalid_value")),
+    row("pc_manager", r#"{"value":"align=XYZ"}"#, Code("invalid_value")),
     row("pc_manager", r#"{"value":"view=x"}"#, Code("invalid_value")),
     row(
         "pc_manager",

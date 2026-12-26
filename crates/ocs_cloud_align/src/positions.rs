@@ -38,6 +38,11 @@ pub struct OtherPositionsOptions {
     pub same_turn: f64,
     /// The most places that are fitted: the time grows with every one.
     pub max_tries: usize,
+    /// How much overlap another place needs before it is compared, as a part
+    /// of the overlap at the place of the fit. Never more than the fit itself
+    /// needs. Held to the limit of the fit alone, a wrong place that just
+    /// reaches it would stand there without its rivals that just do not.
+    pub rival_share: f64,
     /// How much of what the scanners measured has to speak against a place
     /// before it is clearly worse than another, as a share: the points that
     /// stand in air the other scanner looked through, and do not when the

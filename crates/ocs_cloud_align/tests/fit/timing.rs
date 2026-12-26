@@ -66,6 +66,7 @@ fn fit_options() -> ocs_cloud_align::fine_fit::FineFitOptions {
             clear_times: 3.0,
             leave_out: 2,
             thing_gap: 0.3,
+            rival_share: 0.5,
             pick_accuracy: None,
         }),
     }

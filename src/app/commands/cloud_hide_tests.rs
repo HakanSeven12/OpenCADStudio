@@ -50,6 +50,7 @@ fn drawn_in(app: &OpenCADStudio, tile: usize) -> Vec<Handle> {
         false,
         tile as u64,
         &scene.hidden_clouds_of(tile),
+        &scene.cloud_look_of(tile),
         None,
     );
     set.entities.iter().copied().collect()
@@ -284,7 +285,7 @@ fn a_view_keeps_one_set_of_points() {
     let weak = |app: &OpenCADStudio, concealed: &HiddenClouds| {
         let scene = scene(app);
         let block = scene.model_space_block_handle();
-        std::sync::Arc::downgrade(&scene.point_clouds_for_viewport(block, &Default::default(), false, 0, concealed, None))
+        std::sync::Arc::downgrade(&scene.point_clouds_for_viewport(block, &Default::default(), false, 0, concealed, &Default::default(), None))
     };
     let all = weak(&app, &HiddenClouds::default());
     assert!(all.upgrade().is_some());

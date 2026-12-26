@@ -148,6 +148,7 @@ pub fn other_positions() -> ocs_cloud_align::positions::OtherPositionsOptions {
         clear_times: 3.0,
         leave_out: 2,
         thing_gap: 0.3,
+        rival_share: 0.5,
         pick_accuracy: None,
     }
 }

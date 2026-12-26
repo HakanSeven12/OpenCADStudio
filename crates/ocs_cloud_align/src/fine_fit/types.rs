@@ -319,6 +319,11 @@ pub struct EqualPlace {
     pub turned_from_start: f64,
     pub overlap_share: f64,
     pub see_through: Option<SeeThrough>,
+    /// The middle and the spread of the misses there, how well the place is
+    /// known, and the directions in which it is loose.
+    pub residual: Stats,
+    pub accuracies: PoseAccuracy,
+    pub weak_directions: Vec<WeakDirection>,
 }
 
 /// Two places fit, and nothing the scans show tells which one is right.
@@ -337,6 +342,8 @@ pub struct Ambiguous {
     /// All the places that cannot be told apart: the first, the second, and
     /// the rest if there are more.
     pub places: Vec<EqualPlace>,
+    /// The places that were fitted too and are clearly worse than the best.
+    pub worse: Vec<EqualPlace>,
     /// Which of the places agrees with the picks, when the accuracy of the
     /// picks is given and only one of them does. The picks can be one beam
     /// off too, so this is a hint for the surveyor and not an answer.

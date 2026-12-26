@@ -7371,6 +7371,7 @@ impl Scene {
         let styled_fill_source = Arc::clone(&base_arc);
         // The point clouds this view alone does not show.
         let concealed = inst.tile_idx.map(|tile| self.hidden_clouds_of(tile)).unwrap_or_default();
+        let look = inst.tile_idx.map(|tile| self.cloud_look_of(tile)).unwrap_or_default();
         // A content viewport of a sheet that displays its plot styles draws
         // the shared base, recoloured once for every view, and an overlay of
         // its own (`view_arena_base`): only the overlay needs recolouring.
@@ -7949,6 +7950,7 @@ impl Scene {
                 inst.paper_sheet || wireframe_2d,
                 view,
                 &concealed,
+                &look,
                 focus,
             )
         };
@@ -8167,7 +8169,8 @@ impl Scene {
             point_cloud_clip: if point_clouds.clouds.is_empty() {
                 Vec::new()
             } else {
-                self.live_section_clip_planes()
+                // The view's own slice first: only so many planes clip.
+                [look.planes.clone(), self.live_section_clip_planes()].concat()
             },
             point_clouds,
             point_cloud_light,

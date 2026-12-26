@@ -205,6 +205,7 @@ mod pdf_shx_text;
 mod pdf_underlay;
 pub(crate) mod plotvars;
 mod cloud_georeference;
+mod cloud_align;
 mod cloud_hide;
 mod point_cloud;
 mod refedit;

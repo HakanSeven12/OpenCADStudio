@@ -1457,13 +1457,13 @@ impl Scene {
                     let (ll, ur) = Self::tile_rect_to_vport(tile.rect);
                     Self::vport_rect_matches(vp, ll, ur)
                 })
-                .map(|tile| (tile.plan_lock.clone(), Arc::clone(&tile.hidden_clouds)))
+                .map(|tile| (tile.plan_lock.clone(), Arc::clone(&tile.hidden_clouds), Arc::clone(&tile.cloud_look)))
                 .unwrap_or_default()
         };
         let tiles: Vec<ModelTile> = active_vports
             .iter()
             .filter_map(|vp| {
-                let (plan_lock, hidden_clouds) = of_session(vp);
+                let (plan_lock, hidden_clouds, cloud_look) = of_session(vp);
                 self.camera_from_vport(vp).map(|cam| ModelTile {
                     rect: Self::vport_to_tile_rect(vp.lower_left, vp.upper_right),
                     camera: cam,
@@ -1473,6 +1473,7 @@ impl Scene {
                     spacing: ViewSpacing::of_vport(vp, metric),
                     plan_lock,
                     hidden_clouds,
+                    cloud_look,
                 })
             })
             .collect();
@@ -1874,7 +1875,7 @@ impl Scene {
         let vd3 = stored_view_direction(view_dir);
 
         if self.session.current_layout == "Model" {
-            self.save_model_tiles_to_vports();
+            self.with_own_views(Self::save_model_tiles_to_vports);
             true
         } else {
             let target_wcs = document::types::Vector3 {
@@ -1915,6 +1916,7 @@ impl Scene {
 
     fn restore_saved_camera_inner(&mut self, initialize_layout: bool) {
         let restored = if self.session.current_layout == "Model" {
+            self.bring_views_back();
             // Tiled-layout restore takes precedence — it sets the camera too.
             // Single-tile files fall through to the *Active branch.
             self.restore_model_tiles_from_vports() || self.apply_active_vport_camera()
@@ -2572,7 +2574,7 @@ impl Scene {
             return;
         }
 
-        let Some((min, mut max)) = self.block_bounds_in_view(self.current_layout_block_handle(), &self.hidden_clouds()) else {
+        let Some((min, mut max)) = self.bounds_of_current_view(self.current_layout_block_handle()) else {
             // Nothing usable to fit: leave the camera where it is.
             return;
         };
@@ -2620,7 +2622,7 @@ impl Scene {
             self.fit_all();
             return;
         }
-        let mut bounds = self.block_bounds_in_view(self.current_layout_block_handle(), &self.hidden_clouds());
+        let mut bounds = self.bounds_of_current_view(self.current_layout_block_handle());
         for point in points.iter().copied().filter(|point| point.is_finite()) {
             bounds = Some(match bounds {
                 Some((min, max)) => (min.min(point), max.max(point)),
@@ -2658,14 +2660,14 @@ impl Scene {
         let Some((min, max)) = self.view_state.camera.borrow().fitted_model_bounds() else {
             return;
         };
-        // A view that hides other point clouds than the current one has
-        // extents of its own.
+        // A view that hides other point clouds than the current one, or shows
+        // one somewhere else, has extents of its own.
         let current = self.hidden_clouds();
         let own: Vec<Option<(glam::DVec3, glam::DVec3)>> = (0..self.view_state.model_tiles.borrow().len())
             .map(|tile| {
                 let hidden = self.hidden_clouds_of(tile);
-                (hidden != current)
-                    .then(|| self.block_bounds_in_view(self.current_layout_block_handle(), &hidden))
+                (hidden != current || !self.cloud_look_of(tile).moved.is_empty())
+                    .then(|| self.bounds_of_view(self.current_layout_block_handle(), tile))
                     .flatten()
             })
             .collect();

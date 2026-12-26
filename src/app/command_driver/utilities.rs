@@ -2018,6 +2018,7 @@ impl OpenCADStudio {
             || tokens[0].eq_ignore_ascii_case("POINTCLOUDCLASSIFY")
             || tokens[0].eq_ignore_ascii_case("STOCKPILEVOLUME")
             || tokens[0].eq_ignore_ascii_case("POINTCLOUDHIDE")
+            || tokens[0].eq_ignore_ascii_case("POINTCLOUDALIGN")
             // `SLICE [X|Y|Z] <value> [TOP|BOTTOM]` cuts at a world plane in
             // one line; probing the verb alone would start the interactive
             // SLICE and take X as an unknown option.

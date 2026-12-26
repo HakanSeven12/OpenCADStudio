@@ -77,6 +77,9 @@ pub(super) fn compare_places(
         // the short last step moves a fit by less than a millimetre, which
         // changes nothing in the comparison: the place that is chosen gets it
         quiet.search_end = last_whole_step(options);
+        // a place with a little less overlap than the first still speaks
+        // against it
+        quiet.min_overlap_share = options.min_overlap_share.min(compare.rival_share * first.overlap_share);
         // the last part is for the chosen place, done with the full settings
         let part = watch.part(0.1 + 0.7 * k as f64 / places.len() as f64, 0.1 + 0.7 * (k + 1) as f64 / places.len() as f64);
         let (fit, settled) = match fit_from((source, source_index), targets, place.pose, &quiet, once, &part) {
@@ -205,24 +208,28 @@ pub(super) fn compare_places(
         (Ok(a), Ok(b)) => (a, b),
         (Err(stopped), _) | (_, Err(stopped)) => return stopped,
     };
+    let place_of = |r: &FineFitResult| EqualPlace {
+        pose: r.pose,
+        from_start: from_start(r),
+        turned_from_start: turn_between(r.pose, start),
+        overlap_share: r.overlap_share,
+        see_through: r.see_through,
+        residual: r.residual,
+        accuracies: r.accuracies,
+        weak_directions: r.weak_directions.clone(),
+    };
     let places: Vec<EqualPlace> = equal
         .iter()
         .enumerate()
         .map(|(n, &k)| {
-            let r = match n {
+            place_of(match n {
                 0 => &a,
                 1 => &b,
                 _ => &fits[k].0,
-            };
-            EqualPlace {
-                pose: r.pose,
-                from_start: from_start(r),
-                turned_from_start: turn_between(r.pose, start),
-                overlap_share: r.overlap_share,
-                see_through: r.see_through,
-            }
+            })
         })
         .collect();
+    let worse = (0..fits.len()).filter(|k| !equal.contains(k)).map(|k| place_of(&fits[k].0)).collect();
     a.others = others_of(one);
     b.others = others_of(two);
     let apart = (b.pose.shift - a.pose.shift).norm();
@@ -257,6 +264,7 @@ pub(super) fn compare_places(
         apart,
         turned,
         places,
+        worse,
         agrees_with_picks: agrees.map(|_| 0),
     })
 }

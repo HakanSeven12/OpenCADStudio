@@ -40,6 +40,7 @@ dwg-thumbnailer = { path = "../dwg-thumbnailer" }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "tiff", "webp", "gif"] }
 roxmltree = "0.21"
 ocs_survey = { path = "../ocs_survey" }
+ocs_cloud_align = { path = "../ocs_cloud_align" }
 resvg = { version = "0.45", default-features = false, features = ["raster-images"] }
 inventory = "0.3"
 rustc-hash = "2"

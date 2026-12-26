@@ -288,38 +288,8 @@ impl OpenCADStudio {
         // options (ByLayer / ByBlock) plus every named material the
         // drawing defines. A custom flag (3) shows the stored handle's
         // material name as the selection.
-        {
-            let doc = &self.tabs[i].scene.session.document;
-            let common = entity.common();
-            let selected = match common.material_flags {
-                0 => "ByLayer".to_string(),
-                1 => "ByBlock".to_string(),
-                2 => "Global".to_string(),
-                _ => common
-                    .material_handle
-                    .and_then(|mh| {
-                        doc.objects.iter().find_map(|(h, o)| match o {
-                            document::objects::ObjectType::Material(m) if *h == mh => {
-                                Some(m.name.clone())
-                            }
-                            _ => None,
-                        })
-                    })
-                    .unwrap_or_else(|| "Global".to_string()),
-            };
-            let mut options = crate::scene::creation_style::material_options(doc);
-            if !options.contains(&selected) && !selected.is_empty() {
-                options.push(selected.clone());
-            }
-            for section in sections.iter_mut() {
-                if let Some(row) = section.props.iter_mut().find(|p| p.field == "material") {
-                    row.value = crate::scene::model::object::PropValue::Choice {
-                        selected: selected.clone(),
-                        options: options.clone(),
-                    };
-                }
-            }
-        }
+        let doc = &self.tabs[i].scene.session.document;
+        fill_material_row(&mut sections, doc, crate::scene::creation_style::material_label(doc, entity.common()));
 
         {
             let doc = &self.tabs[i].scene.session.document;
@@ -3310,10 +3280,18 @@ impl OpenCADStudio {
                             })
                             .unwrap_or_default();
                     }
+                    let doc = &self.tabs[i].scene.session.document;
+                    // The document-free rows above know no material by name.
+                    let mut materials = filtered
+                        .iter()
+                        .map(|(_, entity)| crate::scene::creation_style::material_label(doc, entity.common()));
+                    if let Some(first) = materials.next() {
+                        let shown = if materials.all(|other| other == first) { first } else { VARIES_LABEL.to_string() };
+                        fill_material_row(&mut sections, doc, shown);
+                    }
                     // Mixed annotative objects lose the row the per-type
                     // builders place in different sections; keep it so the
                     // scale list can be edited on all of them at once.
-                    let doc = &self.tabs[i].scene.session.document;
                     if filtered.len() > 1
                         && !sections
                             .iter()
@@ -5589,6 +5567,19 @@ fn build_section_wave(
             dispatch::properties_sectioned(handle, entity, text_style_names)
         })
         .collect()
+}
+
+/// The Material row of `sections`, when it has one, as a pick of the sources and
+/// the materials of `doc`, with `selected` shown.
+fn fill_material_row(sections: &mut [crate::scene::model::object::PropSection], doc: &document::Document, selected: String) {
+    let Some(row) = sections.iter_mut().flat_map(|section| &mut section.props).find(|row| row.field == "material") else {
+        return;
+    };
+    let mut options = crate::scene::creation_style::material_options(doc);
+    if selected != VARIES_LABEL && !selected.is_empty() && !options.contains(&selected) {
+        options.push(selected.clone());
+    }
+    row.value = crate::scene::model::object::PropValue::Choice { selected, options };
 }
 
 pub(super) fn aggregate_sections(

@@ -166,7 +166,7 @@ fn a_layer_state_becomes_a_template_that_viewports_follow() {
         assert!(set.color.is_some() && set.lineweight.is_none() && set.transparency.is_none());
         assert_eq!(exceptions(&app, handle), 0);
     }
-    run(&mut app, "VIEWTEMPLATE");
+    run(&mut app, "VIEWTEMPLATE LIST");
     let listed = "\"Floor plan\": 2 rule(s), scale: Not set, 2 viewport(s), 0 exception(s)";
     assert!(output(&app).contains(listed), "{}", output(&app));
 
@@ -626,7 +626,7 @@ fn a_refused_step_changes_nothing() {
         (&[line], "LINK Plan", "select one or more layout viewports"),
         (&[first], "SCALE Plan big", "\"big\" is not a scale"),
         (&[first], "DELETE Missing", "no view template \"Missing\""),
-        (&[first], "FROB", "use FROMSTATE"),
+        (&[first], "FROB", "use LIST, FROMSTATE"),
     ];
     for (selected, step, reason) in refused {
         select(&mut app, selected);

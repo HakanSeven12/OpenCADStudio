@@ -1117,9 +1117,12 @@ impl OpenCADStudio {
                 self.set_layer_viewport_color(self.active_tab, &layer, viewport, color);
                 None
             }
-            Some(crate::app::ColorPickTarget::LayerState(idx)) => {
-                Some(Message::LayerState(LayerStateMsg::EditorLayerColor(idx, color)))
-            }
+            Some(crate::app::ColorPickTarget::LayerState(idx)) => Some(Message::LayerState(
+                LayerStateMsg::EditorLayerColor(idx, color),
+            )),
+            Some(crate::app::ColorPickTarget::ViewTemplateRule) => Some(Message::ViewTemplates(
+                crate::ui::window::view_templates::ViewTemplatesMsg::Color(color),
+            )),
             // Handled before this match.
             Some(
                 crate::app::ColorPickTarget::PlotStyle | crate::app::ColorPickTarget::Interface(_),

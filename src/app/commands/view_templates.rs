@@ -1,7 +1,7 @@
 //! VIEWTEMPLATE: named sets of layer rules, with an optional scale, that
-//! viewports follow. Alone it lists the drawing's templates. With an option it
-//! does one step: `FROMSTATE state [name]`, `SCALE name scale`, `LINK name`,
-//! `UNLINK`, `UPDATE [name]`, `RESET` and `DELETE name`. A name with spaces
+//! viewports follow. Alone it opens the View Templates window. With an option it
+//! does one step: `LIST`, `FROMSTATE state [name]`, `SCALE name scale`,
+//! `LINK name`, `UNLINK`, `UPDATE [name]`, `RESET` and `DELETE name`. A name with spaces
 //! stands in quotes. LINK, UNLINK and RESET are for the active viewport, or
 //! else for the selected ones.
 
@@ -12,14 +12,14 @@ use ocs_session::view_templates::{self as templates, Outcome, ViewTemplate};
 use super::keynotes::first_word;
 use crate::app::{Message, OpenCADStudio};
 
-const COMMAND: &str = "VIEWTEMPLATE";
+pub(super) const COMMAND: &str = "VIEWTEMPLATE";
 
 fn start_view_templates(
     app: &mut OpenCADStudio,
     command_text: &str,
     i: usize,
 ) -> Option<Task<Message>> {
-    app.list_view_templates(i);
+    app.open_view_templates(i);
     Some(app.finish_dispatch(command_text))
 }
 
@@ -39,6 +39,7 @@ fn start_view_template_step(
     let (_, line) = first_word(command_text);
     let (step, rest) = first_word(line);
     match step.to_ascii_uppercase().as_str() {
+        "LIST" => app.list_view_templates(i),
         "FROMSTATE" => {
             let (state, name) = first_word(rest);
             let name = first_word(name).0;
@@ -54,8 +55,10 @@ fn start_view_template_step(
         "RESET" => app.reset_view_template(i),
         "DELETE" => app.delete_view_template(i, first_word(rest).0),
         _ => app.command_line.push_error(
-            crate::t!("VIEWTEMPLATE: use FROMSTATE, SCALE, LINK, UNLINK, UPDATE, RESET or DELETE.")
-                .as_ref(),
+            crate::t!(
+                "VIEWTEMPLATE: use LIST, FROMSTATE, SCALE, LINK, UNLINK, UPDATE, RESET or DELETE."
+            )
+            .as_ref(),
         ),
     }
     Some(app.finish_dispatch(command_text))
@@ -144,7 +147,7 @@ impl OpenCADStudio {
     }
 
     /// Refreshes the panels after a change of viewports.
-    fn view_templates_changed(&mut self, i: usize) {
+    pub(super) fn view_templates_changed(&mut self, i: usize) {
         self.tabs[i].dirty = true;
         self.refresh_layer_panel();
         self.refresh_properties();
@@ -197,7 +200,7 @@ impl OpenCADStudio {
         self.report_updated(&outcome);
     }
 
-    fn report_updated(&mut self, outcome: &Outcome) {
+    pub(super) fn report_updated(&mut self, outcome: &Outcome) {
         let count = outcome.changed.len();
         self.command_line
             .push_output(crate::tf!("VIEWTEMPLATE: {count} viewport(s) updated.").as_ref());
@@ -296,6 +299,6 @@ impl OpenCADStudio {
     }
 }
 
-fn same_name(a: &str, b: &str) -> bool {
+pub(super) fn same_name(a: &str, b: &str) -> bool {
     a.to_lowercase() == b.to_lowercase()
 }

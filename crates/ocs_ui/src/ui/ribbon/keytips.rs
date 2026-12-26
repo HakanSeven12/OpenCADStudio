@@ -712,6 +712,7 @@ const CODES: &[(&str, &str, &str)] = &[
     ("layout", "_LAYOUTTAB MAXIMIZE", "MX"),
     ("layout", "ALIGNSPACE", "AL"),
     ("layout", "VPSYNC", "SY"),
+    ("layout", "VIEWTEMPLATE", "VT"),
     ("layout", "MSPACE", "MS"),
     ("layout", "PSPACE", "PA"),
     ("layout", "CHSPACE", "CS"),

@@ -2109,6 +2109,7 @@ fn dialog_help_topic(kind: ModalKind) -> Option<&'static str> {
         ModalKind::DrawingProperties => "DWGPROPS",
         ModalKind::GeographicLocation => "GEOGRAPHICLOCATION",
         ModalKind::ReviewNote => "REVIEWNOTE",
+        ModalKind::ViewTemplates => "VIEWTEMPLATE",
         ModalKind::SelectSimilarSettings => "SELECTSIMILAR",
         ModalKind::FindReplace => "FIND",
         ModalKind::Overkill => "OVERKILL",

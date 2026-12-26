@@ -15,6 +15,7 @@ pub use view_spec::ViewSpec;
 pub use ocs_session::annotative;
 pub use ocs_session::SUB_PART_EDGE;
 mod arch_bodies;
+mod off_plan;
 pub mod assoc_array;
 pub mod assoc_array_grips;
 pub mod auto_constrain;
@@ -3971,6 +3972,10 @@ pub struct DrawingMemos {
     /// PSLTSCALE is handled by a per-viewport GPU uniform, so only real
     /// annotative entities require a scale-specific resident set.
     annotation_affects_wires: std::cell::Cell<Option<(u64, bool)>>,
+    /// The objects of a block that look different off the plan.
+    off_plan_handles: RefCell<Option<((u64, Handle), Arc<HashSet<Handle>>)>>,
+    /// The pictures and masks of views that see some at an angle.
+    facing: RefCell<off_plan::FacingLists>,
     /// The nonprint markers of the model view, by geometry epoch.
     scene_markers: RefCell<Option<(u64, Arc<Vec<WireModel>>)>>,
     /// Whether a block definition holds an annotative member, by block epoch.
@@ -4004,6 +4009,8 @@ impl DrawingMemos {
             hatch_hosts: RefCell::new(HashMap::default()),
             display_plot_style_cache: RefCell::new(HashMap::default()),
             annotation_affects_wires: std::cell::Cell::new(None),
+            off_plan_handles: RefCell::default(),
+            facing: RefCell::default(),
             scene_markers: RefCell::new(None),
             blocks_hold_annotative: RefCell::new(None),
             fills_follow_scale: std::cell::Cell::new(None),
@@ -4359,6 +4366,10 @@ pub struct Tessellation {
     /// set holds any more is not kept for this.
     walk_plain_geoms: RefCell<HashMap<Handle, Vec<std::sync::Weak<WireGeom>>>>,
     model_view_wires: RefCell<Option<resident_wires::ModelViewWires>>,
+    /// The wires of the views that do not look straight down, newest last.
+    off_plan_wires: RefCell<Vec<off_plan::OffPlanWires>>,
+    /// Set while wires of such a view are made.
+    off_plan: std::cell::Cell<bool>,
     /// Cached `selected ∪ hover` handle set for the GPU xray overlay, keyed by
     /// `selection_generation`. Rebuilt only when the selection changes so
     /// `build_primitive` doesn't clone the set every frame.
@@ -4502,6 +4513,8 @@ impl Tessellation {
             resident_wire_sets: RefCell::new(HashMap::default()),
             walk_plain_geoms: RefCell::new(HashMap::default()),
             model_view_wires: RefCell::new(None),
+            off_plan_wires: RefCell::default(),
+            off_plan: std::cell::Cell::new(false),
             tess_memo: RefCell::new(Default::default()),
             tess_memo_guard: std::cell::Cell::new(0),
             resident_tess_memo: RefCell::new(Default::default()),
@@ -6179,6 +6192,7 @@ impl Scene {
         // members after BCLOSE, #5167) must not hand back the old ranks.
         self.draw_depth_map();
         key = key.rotate_left(13) ^ self.draw_depth_generation();
+        key ^= u64::from(self.tessellation.off_plan.get()) << 63;
         let family = key;
         let scale_mix = |handle: Option<Handle>| {
             handle.map_or(0, |handle| (handle.value() | 1 << 56).wrapping_mul(0x9E37_79B9_7F4A_7C15))
@@ -12626,14 +12640,13 @@ impl Scene {
                     return wires.into();
                 }
             }
-            return self.entity_wires_arc();
         }
         self.whole_hit_test_wires()
     }
 
     pub fn whole_hit_test_wires(&self) -> WireSet {
         if self.session.current_layout == "Model" {
-            return self.entity_wires_arc();
+            return self.wires_seen_by(self.entity_wires_arc(), &self.navigation_camera(), None);
         }
         match self.session.active_viewport {
             None => self.paper_sheet_wires_arc(),
@@ -12641,7 +12654,10 @@ impl Scene {
             // interaction source must stay in model coordinates too. The old
             // projected-Paper copy rebuilt a large Vec/Arc and interaction
             // index on entry even though the resident model set already exists.
-            Some(vp_handle) => self.model_wires_for_viewport_arc(vp_handle, 0.0),
+            Some(vp_handle) => {
+                let wires = self.model_wires_for_viewport_arc(vp_handle, 0.0);
+                self.wires_seen_by(wires, &self.navigation_camera(), Some(vp_handle))
+            }
         }
     }
 
@@ -13683,7 +13699,7 @@ impl Scene {
         match self.session.active_viewport {
             Some(viewport) => {
                 let resident = self.model_wires_for_viewport_arc(viewport, screen_height_px);
-                Arc::ptr_eq(&resident.wires, wires)
+                Arc::ptr_eq(&resident.wires, wires) || self.is_off_plan_set(wires)
             }
             None => Arc::ptr_eq(&self.paper_sheet_wires_arc().wires, wires),
         }
@@ -15988,7 +16004,7 @@ impl Scene {
         // than corrupts. Only a NON-empty frozen set (entity subset changes)
         // bypasses the memo.
         let frozen_empty = frozen_layers.map(|f| f.is_empty()).unwrap_or(true);
-        let base_ok = is_model_block && frozen_empty;
+        let base_ok = is_model_block && frozen_empty && !self.tessellation.off_plan.get();
         let resident = base_ok && view_aabb.is_none() && resident_memo_enabled();
         let memo_active = base_ok && (view_aabb.is_some() || resident);
         if memo_active {

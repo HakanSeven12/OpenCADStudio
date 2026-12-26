@@ -650,7 +650,10 @@ impl Scene {
     /// The fades of locked layers (LAYLOCKFADECTL) and references
     /// (XDWGFADECTL) are for the screen: a plot leaves them out.
     pub(in crate::scene) fn display_options(&self) -> cache::block_cache::DisplayOptions {
-        let options = self.display_settings.display_options;
+        let options = cache::block_cache::DisplayOptions {
+            off_plan: self.tessellation.off_plan.get(),
+            ..self.display_settings.display_options
+        };
         if self.tessellation.plotting.get() {
             cache::block_cache::DisplayOptions { layer_lock: 0, xref: 0, ..options }
         } else {

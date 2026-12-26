@@ -7354,6 +7354,12 @@ impl Scene {
                 "viewport",
             )
         };
+        let source = if inst.paper_sheet {
+            source
+        } else {
+            let viewport = (inst.tile_idx.is_none() && !inst.handle.is_null()).then_some(inst.handle);
+            self.wires_seen_by(source, &inst.camera, viewport)
+        };
         let WireSet { wires: base_arc, points } = source;
         // Which source paid, and for how many wires: the four branches are
         // very different amounts of work and the cumulative stage line cannot
@@ -7861,6 +7867,7 @@ impl Scene {
             let hatches = self.hatch_models_for_viewport(inst.handle, &vp_frozen, false);
             vp_mark("hatch-models");
             let wipeouts = self.wipeout_models_for_viewport(inst.handle, &vp_frozen);
+            let wipeouts = self.masks_facing(wipeouts, &inst.camera, inst.handle);
             vp_mark("wipeout-models");
             (hatches, wipeouts, None)
         };
@@ -7900,7 +7907,7 @@ impl Scene {
         let images = if let Some(images) = paper_images {
             images
         } else {
-            self.images_for_viewport(inst.handle, &vp_frozen)
+            self.images_facing(self.images_for_viewport(inst.handle, &vp_frozen), &inst.camera, inst.handle)
         };
         let images = self.plan_images_for_view(inst, images);
         vp_mark("images");

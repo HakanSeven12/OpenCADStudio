@@ -1328,7 +1328,8 @@ pub fn resolve_image_references(doc: &mut Document, base_dir: Option<&Path>) {
 /// through the name-keyed byte registry instead.
 /// An image embedded by the raster toolset keeps its picture in the drawing
 /// as CCITT Group 4 rows. Each picture found is registered as an in-memory
-/// TIFF under the embedded copy's own name, and the image draws from it.
+/// TIFF under the embedded copy's own name, and the image draws from it. An
+/// online map captured as a picture goes the same way, as a PNG.
 fn link_embedded_raster_pictures(doc: &mut Document) {
     use document::objects::ObjectType;
     use document::EntityType;
@@ -1350,6 +1351,31 @@ fn link_embedded_raster_pictures(doc: &mut Document) {
             Some((img.common.handle, key))
         })
         .collect();
+    // An online map's pixels are in its own record: a picture without a file.
+    let maps = doc.entities().filter_map(|e| {
+        let EntityType::RasterImage(img) = e else { return None };
+        let map = img.stored_class.as_ref()?.online_map.as_ref()?;
+        let mut png = Vec::new();
+        image::write_buffer_with_format(
+            &mut std::io::Cursor::new(&mut png),
+            &map.pixels,
+            img.size.x as u32,
+            img.size.y as u32,
+            image::ExtendedColorType::Rgba8,
+            image::ImageFormat::Png,
+        )
+        .ok()?;
+        let content = {
+            use std::hash::{DefaultHasher, Hash, Hasher};
+            let mut hasher = DefaultHasher::new();
+            map.pixels.hash(&mut hasher);
+            hasher.finish()
+        };
+        let key = format!("online-map-{content:016x}.png");
+        ocs_model::media::image_source::register_source(&key, Arc::new(png));
+        Some((img.common.handle, key))
+    });
+    let links: Vec<_> = links.into_iter().chain(maps).collect();
     // Mutable access drops the verbatim record; the image re-encodes to the
     // same bytes.
     for (handle, key) in links {

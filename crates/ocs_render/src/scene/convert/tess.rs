@@ -1576,6 +1576,7 @@ fn tessellate_entity_inner(
         },
         active_viewport,
         sel,
+        display_options.off_plan,
         &|color| {
             let color = view::render::adapt_to_bg(color, bg_color);
             fade_if_locked(document, e, color, bg_color, display_options)
@@ -2635,8 +2636,14 @@ pub(crate) fn proxy_wires(
     own: ProxyInherit,
     active_viewport: Option<Handle>,
     sel: bool,
+    off_plan: bool,
     show: &dyn Fn([f32; 4]) -> [f32; 4],
 ) -> Option<Vec<WireModel>> {
+    if off_plan {
+        if let Some(wires) = model_wires(document, e, own, active_viewport, sel, show) {
+            return Some(wires);
+        }
+    }
     if let Some(dec) = crate::entities::arch::decoded(e, document) {
         return Some(proxy_preview_wires(document, e, &dec, own, active_viewport, sel, show));
     }
@@ -2658,6 +2665,55 @@ pub(crate) fn proxy_wires(
     let dec = convert::proxy_graphics::decode(blob?.as_ref());
     let wires = proxy_preview_wires(document, e, &dec, own, active_viewport, sel, show);
     (!wires.is_empty()).then_some(wires)
+}
+
+/// The wires of an object that shows its model in a view that does not look
+/// straight down; its body comes with the meshes. `None` for one that looks
+/// the same in every view.
+fn model_wires(
+    document: &document::Document,
+    e: &EntityType,
+    own: ProxyInherit,
+    active_viewport: Option<Handle>,
+    sel: bool,
+    show: &dyn Fn([f32; 4]) -> [f32; 4],
+) -> Option<Vec<WireModel>> {
+    use crate::entities::{arch, civil};
+    use crate::scene::model::wire_model::SnapHint;
+    // The corners and the middles of the edges of a body, to snap to.
+    let snaps = |edges: &[[glam::DVec3; 2]], color: [f32; 4]| {
+        let mut wire = WireModel::solid(e.common().handle.value().to_string(), Vec::new(), color, sel);
+        let mut seen = rustc_hash::FxHashSet::default();
+        for [a, b] in edges {
+            for (p, hint) in [(*a, SnapHint::Vertex), (*b, SnapHint::Vertex), ((*a + *b) / 2.0, SnapHint::EdgeMidpoint)] {
+                if seen.insert(p.to_array().map(f64::to_bits)) {
+                    wire.snap_pts.push((p, hint));
+                }
+            }
+        }
+        wire
+    };
+    if let Some(edges) = arch::body_edges(e, document) {
+        return Some(vec![snaps(&edges, own.color)]);
+    }
+    let EntityType::Extended(entity) = e else { return None };
+    let document::entities::ExtendedEntityData::Civil(data) = &entity.data else { return None };
+    let handle = e.common().handle.value();
+    let dec = civil::model(data, handle, document)?;
+    // An object known by its saved picture alone keeps it.
+    if proxy_blob(e).as_deref().is_some_and(civil_drawn_cache)
+        && civil::decoded(data, handle, document).is_none_or(|plan| plan.is_empty())
+    {
+        return None;
+    }
+    let color = own.color;
+    let mut wires = proxy_preview_wires(document, e, &dec, own, active_viewport, sel, show);
+    if wires.is_empty() {
+        let mut wire = snaps(&[], color);
+        wire.snap_pts = civil::part_points(data, handle, document).into_iter().map(|p| (p, SnapHint::Vertex)).collect();
+        wires.push(wire);
+    }
+    Some(wires)
 }
 
 /// What a proxy, application or civil object draws, decoded into

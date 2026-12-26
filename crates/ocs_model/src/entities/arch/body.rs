@@ -72,7 +72,7 @@ impl Body {
 
     /// The space between `near` and `far`, rings of as many points on two
     /// sides: the first of each is the outline, the others are holes in it.
-    fn loft(&mut self, near: &[Vec<DVec3>], far: &[Vec<DVec3>]) {
+    pub(in crate::entities) fn loft(&mut self, near: &[Vec<DVec3>], far: &[Vec<DVec3>]) {
         let Some(up) = near.first().zip(far.first()).and_then(|(a, b)| (*b.first()? - *a.first()?).try_normalize()) else {
             return;
         };
@@ -152,6 +152,29 @@ pub fn body(entity: &EntityType, document: &Document, look: &Look) -> Option<Bod
         all.add(body);
         all
     })
+}
+
+/// Whether `entity` may have a body: a wall, a door, a window, a stair, or a
+/// multi-view block with a block for the model.
+pub fn has_body(entity: &EntityType, document: &Document) -> bool {
+    arch_data(entity).is_some_and(|data| matches!(data.dxf_name.as_str(), "AEC_WALL" | "AEC_DOOR" | "AEC_WINDOW" | "AEC_STAIR"))
+        || model_block(entity, document).is_some()
+}
+
+/// The edges of the body of `entity`, `None` without one.
+pub fn body_edges(entity: &EntityType, document: &Document) -> Option<Vec<[DVec3; 2]>> {
+    if !has_body(entity, document) {
+        return None;
+    }
+    if let Some(insert) = model_block(entity, document) {
+        let transform = insert.get_transform();
+        let place = |p: DVec3| {
+            let p = transform.apply(document::types::Vector3::new(p.x, p.y, p.z));
+            DVec3::new(p.x, p.y, p.z)
+        };
+        return Some(block_body(document, &insert.block_name)?.edges.into_iter().map(|edge| edge.map(place)).collect());
+    }
+    body(entity, document, &Look::default()).map(|body| body.edges)
 }
 
 /// The body of a wall, door, window or stair by the colours of its parts,

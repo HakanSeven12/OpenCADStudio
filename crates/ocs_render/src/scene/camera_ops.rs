@@ -4,7 +4,7 @@
 use super::point_table::PointTable;
 use super::*;
 
-fn rendered_wire_bounds(
+pub(super) fn rendered_wire_bounds(
     wires: &[WireModel],
     fallback_z: f64,
 ) -> Option<(glam::DVec3, glam::DVec3)> {
@@ -241,7 +241,7 @@ fn rendered_wire_bounds_memo(
 /// rather than geometry: DXF writes ±1e20 as its "no extents" sentinel,
 /// past 1e16 an f32 has no resolution left to place a point with, and a
 /// NaN or infinite corner frames nothing.
-fn fold_sane_bounds(
+pub(super) fn fold_sane_bounds(
     bounds: &mut Option<(glam::DVec3, glam::DVec3)>,
     pair: Option<(glam::DVec3, glam::DVec3)>,
 ) {
@@ -2513,6 +2513,19 @@ impl Scene {
         cache.as_ref().map(WireExtents::total)
     }
 
+    /// The bounds of model space last measured, without `handles`.
+    pub(super) fn plan_bounds_without(&self, handles: &HashSet<Handle>) -> Option<(glam::DVec3, glam::DVec3)> {
+        let mut bounds = self.kept_model_nonwire_bounds().flatten();
+        if let Some(extents) = self.caches.model_wire_extents.borrow().as_ref() {
+            fold_sane_bounds(&mut bounds, extents.loose);
+            fold_sane_bounds(&mut bounds, extents.points.1);
+            for (_, &pair) in extents.per_handle.iter().filter(|(handle, _)| !handles.contains(handle)) {
+                fold_sane_bounds(&mut bounds, Some(pair));
+            }
+        }
+        bounds
+    }
+
     /// Model space's non-wire bounds, while no mesh, raster, fill or block
     /// reference changed since they were measured.
     fn kept_model_nonwire_bounds(&self) -> Option<Option<(glam::DVec3, glam::DVec3)>> {
@@ -2552,8 +2565,9 @@ impl Scene {
             return;
         }
 
-        let Some((min, mut max)) = self.visible_block_bounds(self.current_layout_block_handle())
-        else {
+        let block = self.current_layout_block_handle();
+        let plan = self.visible_block_bounds(block);
+        let Some((min, mut max)) = self.off_plan_bounds(block).or(plan) else {
             // Nothing usable to fit: leave the camera where it is.
             return;
         };
@@ -2601,7 +2615,9 @@ impl Scene {
             self.fit_all();
             return;
         }
-        let mut bounds = self.visible_block_bounds(self.current_layout_block_handle());
+        let block = self.current_layout_block_handle();
+        let plan = self.visible_block_bounds(block);
+        let mut bounds = self.off_plan_bounds(block).or(plan);
         for point in points.iter().copied().filter(|point| point.is_finite()) {
             bounds = Some(match bounds {
                 Some((min, max)) => (min.min(point), max.max(point)),

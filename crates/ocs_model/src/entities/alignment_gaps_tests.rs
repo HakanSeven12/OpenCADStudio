@@ -2,7 +2,7 @@
 //! drawn pieces: made-up elements near E 500,000, N 6,900,000.
 
 use super::*;
-use document::classes::civil::SpiralShape;
+use document::classes::aec::civil::SpiralShape;
 
 const E: f64 = 500_000.0;
 const N: f64 = 6_900_000.0;

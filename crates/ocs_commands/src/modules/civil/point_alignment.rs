@@ -1339,7 +1339,7 @@ impl Alignment {
         let path = entity_curve(&EntityType::LwPolyline(lw))?;
         let drawn: Vec<_> = data.alignment_pieces_with_curvature().into_iter().filter(|(_, _, p)| p.len() >= 2).collect();
         let gaps = crate::entities::alignment_gaps::gaps(data, &drawn);
-        let pieces: Vec<(document::classes::civil::AlignmentPiece, f64, Vec<DVec2>)> =
+        let pieces: Vec<(document::classes::aec::civil::AlignmentPiece, f64, Vec<DVec2>)> =
             drawn.into_iter().map(|(k, c, p)| (k, c, p.iter().map(|v| DVec2::new(v.x, v.y)).collect())).collect();
         let equations = data.alignment_station_equations().into_iter().map(|e| (e.raw, e.ahead, if e.increasing { 1.0 } else { -1.0 })).collect();
         let start = data.alignment_start_station().unwrap_or(0.0);
@@ -1356,7 +1356,7 @@ fn runs(
     line: &ocs_geom::geom2d::Polyline,
     length: f64,
     start: f64,
-    pieces: &[(document::classes::civil::AlignmentPiece, f64, Vec<DVec2>)],
+    pieces: &[(document::classes::aec::civil::AlignmentPiece, f64, Vec<DVec2>)],
     gaps: &[crate::entities::alignment_gaps::Gap],
 ) -> (Vec<Run>, Vec<Undrawn>, bool) {
     if gaps.is_empty() {

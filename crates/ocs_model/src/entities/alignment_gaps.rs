@@ -12,7 +12,7 @@
 //! from there; where the length is not stored, the stations after it are
 //! not known, and nothing may be read past it.
 
-use document::classes::civil::{AlignmentElement, AlignmentElementKind as Kind, AlignmentPiece};
+use document::classes::aec::civil::{AlignmentElement, AlignmentElementKind as Kind, AlignmentPiece};
 use document::classes::ToolsetEntity;
 use document::types::Vector2;
 

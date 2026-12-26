@@ -3,7 +3,7 @@
 //! transitions are given a shape the library does not decode.
 
 use super::*;
-use document::classes::civil::{add_alignment, add_curb_return_with, CurbReturnCurve, SpiralShape};
+use document::classes::aec::civil::{add_alignment, add_curb_return_with, CurbReturnCurve, SpiralShape};
 use document::types::Vector2;
 
 fn curb_return(undrawn: bool) -> (Document, Handle) {

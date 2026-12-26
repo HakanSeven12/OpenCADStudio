@@ -6,7 +6,7 @@
 //! the right chainages.
 
 use super::*;
-use document::classes::civil::{add_alignment, add_curb_return_with, CurbReturnCurve, SpiralShape};
+use document::classes::aec::civil::{add_alignment, add_curb_return_with, CurbReturnCurve, SpiralShape};
 
 const E: f64 = 500_000.0;
 const N: f64 = 6_900_000.0;
@@ -62,7 +62,7 @@ fn samples(drawn: &document::Document, h: Handle) -> Vec<(DVec2, bool)> {
     parts
         .pieces
         .iter()
-        .map(|(kind, _, pts)| (if pts.len() == 2 { lerp(pts[0], pts[1], 0.5) } else { pts[pts.len() / 2] }, *kind == document::classes::civil::AlignmentPiece::Spiral)).collect()
+        .map(|(kind, _, pts)| (if pts.len() == 2 { lerp(pts[0], pts[1], 0.5) } else { pts[pts.len() / 2] }, *kind == document::classes::aec::civil::AlignmentPiece::Spiral)).collect()
 }
 
 /// The fault as it was: past an undrawn transition every chainage came out
@@ -102,8 +102,8 @@ fn an_alignment_with_every_part_drawn_reads_as_before() {
     let (drawn, h) = curb_return((5.0, 5.0));
     let mut doc = document::Document::new();
     doc.header.insertion_units = 6;
-    let vc = document::classes::civil::VertexCurve::SpiralCurveSpiral { spiral_in: 40.0, radius: 150.0, spiral_out: 40.0 };
-    let mc = document::classes::civil::add_alignment_with_curves_at(&mut doc, "MC1", 1000.0, &[v(0.0, 0.0), v(300.0, 0.0), v(500.0, 200.0)], document::classes::civil::VertexCurve::None, &[vc], None).unwrap();
+    let vc = document::classes::aec::civil::VertexCurve::SpiralCurveSpiral { spiral_in: 40.0, radius: 150.0, spiral_out: 40.0 };
+    let mc = document::classes::aec::civil::add_alignment_with_curves_at(&mut doc, "MC1", 1000.0, &[v(0.0, 0.0), v(300.0, 0.0), v(500.0, 200.0)], document::classes::aec::civil::VertexCurve::None, &[vc], None).unwrap();
     for e in [drawn.get_entity(h).unwrap(), doc.get_entity(mc).unwrap()] {
         let a = Alignment::of(e).unwrap();
         assert!(a.undrawn.is_empty());

@@ -1169,6 +1169,7 @@ impl OpenCADStudio {
 
         // Command families are dispatched in source order (see
         // `dispatch_families`); the first whose `match` arm matches handles it.
+        let tab_id = self.tabs[i].id;
         if let Some(t) = self.dispatch_families(cmd, i) {
             // A command resolved — record it for the right-click Repeat menu so
             // commands from every source (command line, ribbon, context menu,
@@ -1176,6 +1177,11 @@ impl OpenCADStudio {
             // resolution so a partial verb completed via the suggestion
             // fallback (`BAC`) stores the real command (`BACKGROUND`).
             self.command_line.record_recent(cmd);
+            // Enter repeats a typed command that ended at once too (`U`,
+            // #5934), in the drawing it was typed in: CLOSE leaves another.
+            if allow_suggest && self.tabs.get(i).is_some_and(|tab| tab.id == tab_id) {
+                self.tabs[i].remember_command(cmd);
+            }
             return Some(t);
         }
 

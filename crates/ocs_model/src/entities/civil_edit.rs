@@ -1,7 +1,7 @@
 //! What an edit of an alignment's or a profile's points gives the codec's
 //! writers.
 
-use document::classes::aec::civil::{AlignmentElementKind, ProfileForm, VertexCurve, VerticalCurve};
+use document::classes::aec::civil::{AlignmentElementKind, ProfileForm, SpiralShape, VertexCurve, VerticalCurve};
 use document::classes::ToolsetEntity;
 use document::types::Vector2;
 use ocs_corridor::Error;
@@ -89,7 +89,8 @@ pub fn alignment_points(alignment: &ToolsetEntity) -> Option<(Vec<Vector2>, Vec<
             AlignmentElementKind::FreeArc { radius } if fitted.is_none() && step > 0 => {
                 fitted = Some(VertexCurve::Arc(radius));
             }
-            AlignmentElementKind::FreeSpiralCurveSpiral { spiral_in, radius, spiral_out, .. } if fitted.is_none() && step > 0 => {
+            // The rewrite lays its spirals out as clothoids.
+            AlignmentElementKind::FreeSpiralCurveSpiral { spiral_in, radius, spiral_out, shape: SpiralShape::Clothoid } if fitted.is_none() && step > 0 => {
                 fitted = Some(VertexCurve::SpiralCurveSpiral { spiral_in, radius, spiral_out });
             }
             _ => return None,

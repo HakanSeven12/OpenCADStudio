@@ -90,8 +90,9 @@ pub(crate) struct ViewportSet {
     lt: Option<ViewportLt>,
 }
 
-/// A viewport whose references' walks have fewer points than this makes them
-/// at once: the worker would only delay them. About 0.1 s of walking.
+/// A viewport whose references with walks have fewer points than this, the rest
+/// of each reference counted in, expands them at once: the worker would only
+/// delay them. About 0.1 s of work.
 pub(crate) const WALKS_AHEAD_POINTS: usize = 200_000;
 
 /// Makes `jobs` on a thread of their own, those of one viewport at a time.
@@ -201,11 +202,18 @@ impl Scene {
             .borrow()
             .get(&viewport)
             .and_then(|set| set.wires.upgrade());
-        let points: usize = shown.iter().flat_map(|wires| wires.iter())
-            .filter(|wire| wire.follows_scale())
+        // Expanding a reference here costs all of it, few as its walks may be.
+        let points: usize = shown
+            .iter()
+            .flat_map(|wires| wires.chunk_by(|a, b| a.name == b.name))
+            .filter(|run| run.iter().any(WireModel::follows_scale))
+            .flatten()
             .map(|wire| wire.points.len())
             .sum();
         let waits = points >= self.tessellation.walks_ahead_points.get();
+        if crate::perf::enabled() {
+            crate::perf_record!("[perf] walks-ahead points={points} waits={waits}");
+        }
         if waits {
             self.tessellation.walks_wanted.set(Some((viewport, bake)));
         }

@@ -2606,7 +2606,9 @@ retained_contributors={}",
                     inner.upload_overlay_text(device, queue, &base.overlay_text, own, &draw_depths);
                     // The parts another view of this frame (or an earlier one)
                     // drew alike are on the GPU already: draw their buffers.
-                    inner.overlay_shared.clear();
+                    // This view's last ones are held until then, or a lone
+                    // viewport would upload again what it was just drawing.
+                    let last = std::mem::take(&mut inner.overlay_shared);
                     let mut added = false;
                     for part in base.overlay_parts.iter() {
                         let key = part.key
@@ -2631,6 +2633,7 @@ retained_contributors={}",
                     }
                     inner.overlay_id = base.overlay_id;
                     inner.overlay_analytical = analytical;
+                    drop(last);
                     if added {
                         // Parts no slot draws any longer (`prune_shared_overlays`).
                         pipeline.shared_overlays.retain(|_, part| part.strong_count() > 0);
@@ -9381,25 +9384,27 @@ impl Scene {
     /// a site took 37 MB of video memory in each of 36 viewports. Cut by the
     /// layer of the object that draws them, the overlays share their heavy
     /// parts, which are uploaded once (`MultiPipeline::shared_overlays`). An
-    /// object's wires stay together and in their order.
+    /// object's wires stay together and in their order, but for the walks
+    /// inside a reference: those are parts of their own.
     fn share_overlay_parts(&self, overlay: Vec<WireModel>) -> (Vec<WireModel>, Vec<OverlayPart>) {
         let document = &self.session.document;
         let mut layer_of_handle: rustc_hash::FxHashMap<u64, usize> = Default::default();
         let mut layers: rustc_hash::FxHashMap<&str, usize> = Default::default();
+        // Two for each layer: what holds still, then the walks inside
+        // references, which a zoom changes and must not take the rest along.
         let mut groups: Vec<(usize, Vec<usize>)> = Vec::new();
         for (index, wire) in overlay.iter().enumerate() {
             let handle = Scene::handle_from_wire_name(&wire.name).map_or(0, |handle| handle.value());
-            let group = *layer_of_handle.entry(handle).or_insert_with(|| {
+            let layer = *layer_of_handle.entry(handle).or_insert_with(|| {
                 let layer = document
                     .get_entity(Handle::new(handle))
                     .map_or("", |entity| entity.common().layer.as_str());
                 let next = layers.len();
-                let group = *layers.entry(layer).or_insert(next);
-                if group == groups.len() {
-                    groups.push((0, Vec::new()));
-                }
-                group
+                let layer = *layers.entry(layer).or_insert(next);
+                groups.resize_with(groups.len().max(2 * layer + 2), Default::default);
+                layer
             });
+            let group = 2 * layer + usize::from(wire.follows_scale());
             groups[group].0 += wire.estimated_resident_bytes();
             groups[group].1.push(index);
         }

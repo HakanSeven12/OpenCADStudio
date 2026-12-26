@@ -259,6 +259,10 @@ impl Scene {
         if !keep_model {
             t.walk_plain_geoms.get_mut().clear();
         }
+        // What the viewports drew goes with their sets: their walks and the
+        // overlays holding them stayed in memory on the Model tab (#5862).
+        t.walks_ahead.get_mut().clear();
+        t.viewport_sets.get_mut().clear();
         if !keep_memo {
             *t.resident_tess_memo.get_mut() = Default::default();
             *t.resident_memo_backing.get_mut() = MemoBacking::default();
@@ -273,6 +277,7 @@ impl Scene {
         t.interaction_overlay_changes.get_mut().take();
 
         let c = &mut *self.caches;
+        c.overlay_cache.get_mut().clear();
         *c.interaction_index_cache.get_mut() = Vec::new();
         c.interaction_base_index_cache.get_mut().take();
         c.interaction_overlay_index_cache.get_mut().take();
@@ -769,6 +774,7 @@ impl Scene {
                 block,
                 unfiltered,
                 family: self.resident_wire_family(spec),
+                annotation: self.annotation_context(spec),
             },
         );
         self.prune_resident_wire_sets(&mut sets, shown);
@@ -1021,6 +1027,12 @@ impl Scene {
         self.tessellation.viewport_complex_lt.set(complex);
         *self.tessellation.base_exclude.borrow_mut() = previous;
         Some((wires, gen, reached))
+    }
+
+    /// What the annotative content of a set of `spec` is drawn at.
+    pub(super) fn annotation_context(&self, spec: &ViewSpec) -> (u32, Option<Handle>) {
+        let spec = self.wire_view_spec(spec);
+        (self.effective_anno(spec.anno_override).to_bits(), spec.annotation_scale)
     }
 
     /// The key of every set that differs from this one only in what the
@@ -1377,6 +1389,23 @@ impl Scene {
             block,
             unfiltered: sibling.unfiltered,
             family,
+            annotation: sibling.annotation,
+        };
+        // Drawn at the same annotation scale, only the walked complex
+        // linetypes differ. A reference that draws none of those is the same
+        // in both sets: expanding seven large ones again held a wheel zoom
+        // back by 1.5 s (#5862).
+        let same_annotation = sibling.epoch == self.epochs.geometry_epoch
+            && sibling.annotation == self.annotation_context(spec);
+        let holds_still = |handle: &Handle| {
+            same_annotation
+                && matches!(self.session.document.get_entity(*handle), Some(EntityType::Insert(_)))
+                && sibling
+                    .layout
+                    .as_ref()
+                    .and_then(|layout| layout.ranges.get(handle))
+                    .and_then(|&(start, len)| sibling.wires.get(start as usize..(start + len) as usize))
+                    .is_some_and(|run| !run.is_empty() && !run.iter().any(WireModel::follows_scale))
         };
         // Only what changes in this set: a run it has, or an object it shows
         // at this scale. Objects of another sheet, or hidden at both scales,
@@ -1399,7 +1428,7 @@ impl Scene {
         let mut changes: Vec<(Handle, ChangeKind)> = index
             .annotation_wires
             .renders()
-            .filter(|handle| in_set(handle))
+            .filter(|handle| in_set(handle) && !holds_still(handle))
             .map(|handle| (handle, ChangeKind::Modified))
             .collect();
         if base {
@@ -1904,6 +1933,8 @@ impl Scene {
                 .flat_map_iter(move |group| group.iter().map(move |&(h, e)| (h, tessellate(e, cache))))
                 .collect()
         };
+        let fresh_done = t_patch.elapsed();
+        let ahead_runs = made_ahead.len();
         let tessellated = tessellated.into_iter().map(|(h, raw)| (h, raw, false));
         for (h, mut raw, ahead) in tessellated.chain(made_ahead.into_iter().map(|(h, raw)| (h, raw, true))) {
             // Solid B-rep corners snap via the mesh edge list (their wire
@@ -2488,6 +2519,7 @@ impl Scene {
                 block,
                 unfiltered,
                 family: self.resident_wire_family(spec),
+                annotation: self.annotation_context(spec),
             },
         );
         self.prune_resident_wire_sets(&mut sets, shown);
@@ -2496,16 +2528,17 @@ impl Scene {
                 to.saturating_sub(from).as_secs_f64() * 1000.0
             };
             crate::perf_record!(
-                "[perf] resident-patch {:>7.1}ms [blk_cache={:.1} tess={:.1} place={:.1} gpu_patch={:.1} memo_bind={:.1}] wires={} changes={} tessellated={} from_memo={} capacity={}->{}",
+                "[perf] resident-patch {:>7.1}ms [blk_cache={:.1} tess={:.1} finish={:.1} place={:.1} gpu_patch={:.1} memo_bind={:.1}] wires={} changes={} tessellated={} made_ahead={ahead_runs} from_memo={} capacity={}->{}",
                 t_patch.elapsed().as_secs_f64() * 1000.0,
                 block_cache_time.get().as_secs_f64() * 1000.0,
-                ms(tess_started + block_cache_time.get(), tess_done),
+                ms(tess_started + block_cache_time.get(), fresh_done),
+                ms(fresh_done, tess_done),
                 ms(tess_done, place_done),
                 ms(place_done, gpu_done),
                 ms(gpu_done, bind_done),
                 arc.len(),
                 deltas.len(),
-                tessellated,
+                tessellated - ahead_runs,
                 from_memo,
                 old_capacity,
                 arc.capacity(),

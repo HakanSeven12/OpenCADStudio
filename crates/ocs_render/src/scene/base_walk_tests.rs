@@ -353,3 +353,73 @@ fn the_shared_plain_lines_count_once_against_the_idle_budget() {
         "{holders} sets hold the plain lines once: {per_set} per set, {once} once, plain {plain}"
     );
 }
+
+/// #5862: a zoom at one annotation scale walks the linetypes again and leaves
+/// alone a reference that is there only for its annotative members.
+#[test]
+fn a_zoom_leaves_a_reference_without_walks_alone() {
+    let Site {
+        mut scene,
+        reference,
+        viewports,
+    } = site_with(&[1.0], 50.0, 60.0, None);
+    let layer = "NOTES_L";
+    add_layer(&mut scene, layer);
+    let mut text = document::entities::Text::with_value("NOTE", Vector3::new(0.0, 70.0, 0.0));
+    text.height = 2.0;
+    scene.define_block_raw(
+        "NOTES",
+        Vector3::ZERO,
+        (0..3000)
+            .map(|index| member(Handle::NULL, 80.0 + f64::from(index), layer, "Continuous"))
+            .chain([EntityType::Text(text)])
+            .collect(),
+    );
+    let document = &mut scene.session.document;
+    let one = crate::scene::annotative::ensure_scale_object(document, &document::objects::Scale::new("1:1", 1.0, 1.0));
+    let member = document
+        .entities()
+        .find(|entity| matches!(entity, EntityType::Text(text) if text.value == "NOTE"))
+        .unwrap()
+        .common()
+        .handle;
+    assert!(crate::scene::annotative::create_annotation_context(document, member, one));
+    let notes = document
+        .add_entity(EntityType::Insert(Insert::new("NOTES", Vector3::ZERO)))
+        .unwrap();
+    let viewport = viewports[0];
+    document.set_viewport_annotation_scale(viewport, one);
+    scene.bump_geometry();
+    *scene.caches.dependency_index_cache.borrow_mut() = Some(std::sync::Arc::new(scene.rebuild_dependency_index()));
+    let changes = |scene: &Scene| scene.caches.dependency_index_cache.borrow().as_ref().unwrap().annotation_wires.render_count();
+    assert_eq!(changes(&scene), 2, "both references follow the scale");
+
+    let run = |scene: &Scene, handle: Handle| -> Vec<WireModel> {
+        let set = scene.model_wires_for_viewport_arc(viewport, 0.0).wires;
+        set.iter().filter(|wire| Scene::handle_from_wire_name(&wire.name) == Some(handle)).cloned().collect()
+    };
+    let parts = |scene: &Scene| -> Vec<u64> {
+        arena_bases(&frame(scene), 1)[0].overlay_parts.iter().map(|part| part.key).collect()
+    };
+    let (notes_before, site_before, parts_before) = (run(&scene, notes), run(&scene, reference), parts(&scene));
+    assert!(!notes_before.is_empty() && !parts_before.is_empty());
+    let tessellated = scene.tessellation.resident_patch_tessellated.get();
+
+    if let Some(EntityType::Viewport(shown)) = scene.session.document.get_entity_mut(viewport) {
+        shown.view_height *= 3.0;
+        shown.custom_scale /= 3.0;
+    }
+    let (notes_after, site_after) = (run(&scene, notes), run(&scene, reference));
+    assert_eq!(scene.tessellation.resident_patch_tessellated.get() - tessellated, 1, "the fence's reference alone");
+    assert!(notes_before.iter().zip(&notes_after).all(|(a, b)| std::sync::Arc::ptr_eq(&a.geom, &b.geom)));
+    let walked = |run: &[WireModel]| run.iter().filter(|wire| wire.follows_scale()).map(|wire| wire.points.len()).sum::<usize>();
+    assert!(walked(&site_after) < walked(&site_before), "the fence is walked at the new scale");
+    // Its part of the overlay is the one on the graphics card already.
+    assert!(parts(&scene).iter().any(|key| parts_before.contains(key)));
+
+    // Back on the Model tab, nothing the viewports drew is held.
+    scene.set_current_layout("Model".to_string());
+    scene.discard_idle_view_caches();
+    assert!(scene.caches.overlay_cache.borrow().is_empty());
+    assert!(scene.tessellation.walks_ahead.borrow().is_empty());
+}

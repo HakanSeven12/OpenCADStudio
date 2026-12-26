@@ -1625,6 +1625,8 @@ pub struct ResidentWireSet {
     /// [`Scene::resident_wire_family`]: sets of other annotation scales it
     /// can be derived from.
     family: u64,
+    /// [`Scene::annotation_context`] its annotative content was drawn in.
+    annotation: (u32, Option<Handle>),
 }
 
 impl ResidentWireSet {
@@ -6518,6 +6520,7 @@ impl Scene {
                 block,
                 unfiltered: true,
                 family: self.resident_wire_family(&spec),
+                annotation: self.annotation_context(&spec),
             },
         );
         // Adopt the loader thread's tessellation memo so the first edit patches

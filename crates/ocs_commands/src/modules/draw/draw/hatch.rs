@@ -105,14 +105,20 @@ fn polygon_area(poly: &[[f64; 2]]) -> f64 {
     (a * 0.5).abs()
 }
 
-/// True when every vertex of `inner` lies inside `outer`. Sufficient to
-/// recognise a closed hatch outline as nested inside another for the common
-/// rectangle / closed-polyline case.
+/// True when every vertex of `inner` lies inside `outer`, clear of its
+/// outline. Sufficient to recognise a closed hatch outline as nested inside
+/// another for the common rectangle / closed-polyline case.
+///
+/// A face that shares a vertex with `outer` is its neighbour, not an island in
+/// it: the walk round `outer` already leaves the neighbour out. Ray casting
+/// takes a vertex on the outline for inside or outside by which side it is on.
 fn polygon_contains_polygon(outer: &[[f64; 2]], inner: &[[f64; 2]]) -> bool {
     if inner.len() < 3 {
         return false;
     }
-    inner.iter().all(|&v| point_in_polygon(v, outer))
+    inner
+        .iter()
+        .all(|&v| point_in_polygon(v, outer) && !outer.contains(&v))
 }
 
 /// Resolve the innermost clicked ring and its direct holes.
@@ -3085,6 +3091,74 @@ mod tests {
             // Hole is the small rectangle.
             assert!((rings[1][0][0] - (-5.0)).abs() < 1e-9, "order {order}");
         }
+    }
+
+    /// The boundary sources of closed rings and loose lines, one per outline.
+    fn sources_of(
+        outlines: &[Vec<[f64; 2]>],
+    ) -> rustc_hash::FxHashMap<Handle, crate::scene::BoundarySource> {
+        outlines
+            .iter()
+            .enumerate()
+            .map(|(index, outline)| {
+                let closing = usize::from(outline.len() > 2);
+                let segments: Vec<Line> = outline
+                    .iter()
+                    .copied()
+                    .zip(outline.iter().copied().cycle().skip(1))
+                    .take(outline.len() - 1 + closing)
+                    .map(|(start, end)| Line { start, end })
+                    .collect();
+                let source = crate::scene::BoundarySource {
+                    curves: segments.iter().copied().map(Curve::Line).collect(),
+                    segments,
+                };
+                (Handle::new(1 + index as u64), source)
+            })
+            .collect()
+    }
+
+    fn circle(radius: f64) -> Vec<[f64; 2]> {
+        (0..64)
+            .map(|step| {
+                let (sin, cos) = (step as f64 / 64.0 * std::f64::consts::TAU).sin_cos();
+                [1000.0 + radius * cos, 2000.0 + radius * sin]
+            })
+            .collect()
+    }
+
+    /// Half a ring lies round the half disc that was cut off with it. Both
+    /// meet the cut and share the inner arc, so the half disc is a neighbour.
+    #[test]
+    fn half_a_ring_leaves_out_the_half_disc_beside_it() {
+        let upright = vec![[1000.0, 1994.0], [1000.0, 2006.0]];
+        let flat = vec![[994.0, 2000.0], [1006.0, 2000.0]];
+        for (cut, picks) in [
+            (upright, [[1004.0, 2000.5], [996.0, 2000.5]]),
+            (flat, [[1000.5, 2004.0], [1000.5, 1996.0]]),
+        ] {
+            let sources = sources_of(&[circle(5.0), circle(3.0), cut]);
+            for pick in picks {
+                let faces = crate::scene::boundary_faces_around(&sources, pick, 0.0);
+                for rings in [picked_hatch_rings(&faces, pick), resolve_hatch_rings(&faces, pick)] {
+                    let rings = rings.expect("the pick is inside half the ring");
+                    assert_eq!(rings.len(), 1, "a loop too many for the pick at {pick:?}");
+                    let half_ring = (polygon_area(&circle(5.0)) - polygon_area(&circle(3.0))) / 2.0;
+                    assert!((polygon_area(&rings[0]) - half_ring).abs() < 1e-6);
+                }
+            }
+        }
+    }
+
+    /// An island in two halves is two islands: they touch each other, not the
+    /// outline round them.
+    #[test]
+    fn an_island_cut_in_two_stays_out_of_the_fill() {
+        let around = rect(-10.0, -10.0, 10.0, 10.0);
+        let sources = sources_of(&[around, rect(-4.0, -4.0, 0.0, 4.0), rect(0.0, -4.0, 4.0, 4.0)]);
+        let faces = crate::scene::boundary_faces_around(&sources, [8.0, 0.0], 0.0);
+        let rings = picked_hatch_rings(&faces, [8.0, 0.0]).expect("the pick is inside the outline");
+        assert_eq!(rings.len(), 3);
     }
 
     #[test]

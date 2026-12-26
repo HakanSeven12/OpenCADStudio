@@ -388,8 +388,7 @@ impl OpenCADStudio {
             return;
         }
         let Some(cloud) = cloud else {
-            self.command_line
-                .push_error("All scans are not found or invalid.");
+            self.command_line.push_error(&super::point_cloud::why_unread(path));
             self.command_line.push_error("Attach point cloud failed");
             return;
         };

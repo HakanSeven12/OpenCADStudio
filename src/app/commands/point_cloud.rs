@@ -16,6 +16,19 @@ use std::sync::Arc;
 
 const DEFINITIONS: &str = "ACAD_POINTCLOUD_EX_DICT";
 
+/// What to tell the user about a cloud that gave no points when it was read.
+pub(super) fn why_unread(path: &std::path::Path) -> String {
+    match point_cloud::stopped_read(path) {
+        Some(detail) => cannot_be_read(path, &detail),
+        None => "All scans are not found or invalid.".to_string(),
+    }
+}
+
+fn cannot_be_read(path: &std::path::Path, detail: &str) -> String {
+    let shown = crate::entities::underlay::display_path(&path.to_string_lossy());
+    format!("Point cloud {shown} cannot be read: {detail}")
+}
+
 fn vector(v: glam::DVec3) -> Vector3 {
     Vector3::new(v.x, v.y, v.z)
 }
@@ -312,9 +325,10 @@ impl OpenCADStudio {
         if !asked {
             return Task::none();
         }
-        self.apply_cmd_result(crate::command::CmdResult::Measurement(
-            "All scans are not found or invalid.\nAttach point cloud failed".to_string(),
-        ))
+        self.apply_cmd_result(crate::command::CmdResult::Measurement(format!(
+            "{}\nAttach point cloud failed",
+            why_unread(path)
+        )))
     }
 
     /// Draws again the clouds of tab `i` whose scan files are read now.
@@ -336,9 +350,7 @@ impl OpenCADStudio {
     /// error; the drawing keeps the extents box.
     pub(in crate::app) fn finish_point_cloud_display_read(&mut self, done: &point_cloud::ReadDone) {
         if let Some(detail) = &done.failure {
-            let shown = crate::entities::underlay::display_path(&done.path.to_string_lossy());
-            self.command_line
-                .push_error(&format!("Point cloud {shown} cannot be read: {detail}"));
+            self.command_line.push_error(&cannot_be_read(&done.path, detail));
         }
         let mut referenced = std::collections::HashSet::new();
         for tab in &mut self.tabs {
@@ -392,8 +404,7 @@ impl OpenCADStudio {
             return;
         }
         let Some(points) = cloud else {
-            self.command_line
-                .push_error("All scans are not found or invalid.");
+            self.command_line.push_error(&why_unread(&placement.path));
             self.command_line.push_error("Attach point cloud failed");
             return;
         };

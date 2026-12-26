@@ -113,11 +113,10 @@ pub struct Uniforms {
     pub light_web_profile_b: [[f32; 4]; 4],
     /// xyz = web rotation, w = profile enabled.
     pub light_web_rotation: [[f32; 4]; 4],
-    /// x = device pixels per pixel of `viewport_size` (the display's
-    /// scale): line shaders keep a hairline and the anti-aliased edge one
-    /// device pixel wide. y = pixels of the target this frame is drawn to
-    /// per pixel of `viewport_size` (1 in a capture): a fill's dot reaches
-    /// a fixed number of them.
+    /// y = pixels of the target this frame is drawn to per pixel of
+    /// `viewport_size`: the display's scale, 1 in a capture. Line shaders keep
+    /// a hairline and the anti-aliased edge one of them wide, and a fill's dot
+    /// reaches a fixed number of them. The others are unused.
     pub pixel_scale: [f32; 4],
 }
 

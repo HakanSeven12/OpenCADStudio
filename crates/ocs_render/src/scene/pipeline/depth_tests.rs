@@ -116,6 +116,73 @@ fn color_at(bytes: &[u8], ndc_x: f32) -> [u32; 3] {
     color
 }
 
+/// #5966: a thin horizontal or vertical line shows wherever it falls between
+/// the pixels, with smoothing on and off, on a scaled display and in a capture
+/// of it. Sharp, it is one pixel wide.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn a_thin_line_shows_at_every_part_of_a_pixel() {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+        .expect("GPU adapter");
+    let limits = adapter.limits();
+    let (device, queue) = block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        required_limits: limits,
+        ..Default::default()
+    }))
+    .expect("GPU device");
+    let mut pipeline = Pipeline::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm);
+    let mut camera = Camera::default();
+    // One unit is one pixel of the target.
+    let side = SIZE as f32;
+    camera.fit_to_bounds(glam::Vec3::ZERO, glam::Vec3::new(side, side, 0.0), 1.0);
+    // The target per logical pixel, and the logical size that goes with it.
+    for scale in [1.0_f32, 1.25] {
+        let logical = Rectangle::with_size(Size::new(side / scale, side / scale));
+        let mut uniforms = Uniforms::new(&camera, logical, false);
+        uniforms.pixel_scale[1] = scale;
+        let per_pixel = f64::from(uniforms.world_per_pixel / scale);
+        for sharp in [0.0, 1.0] {
+            uniforms.view_tone[3] = sharp;
+            for across in [false, true] {
+                // Lines 12 pixels apart, each a 32nd of a pixel further.
+                let place = |i: usize| ((20 + i * 12) as f64 + i as f64 / 32.0 - 256.0) * per_pixel;
+                let lines: Vec<WireModel> = (0..33)
+                    .map(|i| {
+                        let (at, end) = (place(i) as f32, 200.0 * per_pixel as f32);
+                        let centre = camera.target.as_vec3();
+                        let ends = if across {
+                            [[-end, at, 0.0], [end, at, 0.0]]
+                        } else {
+                            [[at, -end, 0.0], [at, end, 0.0]]
+                        };
+                        let points = ends.map(|p| (glam::Vec3::from(p) + centre).to_array());
+                        WireModel::solid(i.to_string(), points.to_vec(), [1.0; 4], false)
+                    })
+                    .collect();
+                let bytes = pixels(&device, &queue, &mut pipeline, &uniforms, &lines, &Default::default());
+                let middle = SIZE as usize / 2;
+                let light = |k: usize| {
+                    let (row, col) = if across { (k, middle) } else { (middle, k) };
+                    bytes[(row * SIZE as usize + col) * 4]
+                };
+                for i in 0..33 {
+                    let at = 256.0 + place(i) / per_pixel;
+                    let at = if across { SIZE as f64 - at } else { at };
+                    let near: Vec<u8> = (at as usize - 4..at as usize + 4).map(light).collect();
+                    let how = format!("scale {scale}, sharp {sharp}, across {across}, line {i}: {near:?}");
+                    if sharp > 0.0 {
+                        assert_eq!(near.iter().filter(|v| **v == 255).count(), 1, "{how}");
+                        assert_eq!(near.iter().filter(|v| **v != 0).count(), 1, "{how}");
+                    } else {
+                        assert!(near.iter().max().is_some_and(|v| *v >= 120), "{how}");
+                    }
+                }
+            }
+        }
+    }
+}
+
 #[test]
 #[ignore = "requires a GPU adapter"]
 fn wipeout_respects_close_block_draw_order() {

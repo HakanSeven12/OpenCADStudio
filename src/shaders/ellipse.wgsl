@@ -36,10 +36,11 @@ struct Uniforms {
 }
 @group(0) @binding(0) var<uniform> u: Uniforms;
 
-// Pixels of `viewport_size` per device pixel's worth: a hairline and the
-// anti-aliased edge are one device pixel, not one logical pixel, wide.
+// Pixels of `viewport_size` per pixel of the target: a hairline and the
+// anti-aliased edge are one pixel of what is drawn to wide, on a scaled display
+// as in a capture of it (#5966).
 fn device_px() -> f32 {
-    return 1.0 / max(u.pixel_scale.x, 1e-3);
+    return 1.0 / max(u.pixel_scale.y, 1e-3);
 }
 
 // The view's background as packed by `pack_adapt_bg` in view_tone.z

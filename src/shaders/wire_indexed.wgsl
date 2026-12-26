@@ -36,10 +36,11 @@ struct Uniforms {
 }
 @group(0) @binding(0) var<uniform> u: Uniforms;
 
-// Pixels of `viewport_size` per device pixel's worth: a hairline and the
-// anti-aliased edge are one device pixel, not one logical pixel, wide.
+// Pixels of `viewport_size` per pixel of the target: a hairline and the
+// anti-aliased edge are one pixel of what is drawn to wide, on a scaled display
+// as in a capture of it (#5966).
 fn device_px() -> f32 {
-    return 1.0 / max(u.pixel_scale.x, 1e-3);
+    return 1.0 / max(u.pixel_scale.y, 1e-3);
 }
 
 // The view's background as packed by `pack_adapt_bg` in view_tone.z
@@ -526,8 +527,15 @@ fn edge_coverage(cap: vec2<f32>, cap_ends: vec3<f32>, px: vec2<f32>) -> f32 {
     // LINESMOOTHING off measures the stroke along the screen axis across
     // it, as a stepped line is drawn: one pixel per column (or row) of a
     // slanted line instead of one or two by the slanted distance (#4325).
-    var d = abs(cap.y) / select(1.0, px.y, u.view_tone.w > 0.5);
+    let sharp = u.view_tone.w > 0.5;
+    var d = abs(cap.y);
     var r = mix(cap_ends.y, cap_ends.z, clamp(cap.x / max(cap_ends.x, 1e-6), 0.0, 1.0));
+    if sharp {
+        // A stroke midway between two pixels is as far from the one as from
+        // the other: it takes one of them, and never neither (#5966).
+        d = abs(cap.y / px.y - 0.002 * px.x);
+        r += 0.001 * px.x;
+    }
     if cap.x < 0.0 {
         d = length(cap);
         r = cap_ends.y;

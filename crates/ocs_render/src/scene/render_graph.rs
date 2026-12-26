@@ -20,8 +20,8 @@ use crate::scene::BlockScalePolicy;
 pub use crate::entities::block_ref::{block_contains_kind, block_record_by_name, block_use, entity_owned_block_uses, layer_aci};
 pub use crate::entities::block_ref::{
     array_offsets, block_base_point, block_contains_hatch, entity_render_block_uses,
-    insert_instance_transform, insert_transform, insert_transform_with_base,
-    insert_transform_with_policy, BlockRole, BlockUse,
+    insert_instance_transform, insert_matrix, insert_transform, insert_transform_with_base,
+    insert_transform_with_policy, transform_matrix, BlockRole, BlockUse,
 };
 pub use crate::entities::dimension::{clear_dim_picture_placement, dimension_picture_placement};
 pub use ocs_session::copy_fixups::dim_picture_placement;

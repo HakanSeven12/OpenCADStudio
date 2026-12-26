@@ -100,6 +100,8 @@ Walls, doors, windows, openings, stairs and multi-view blocks of architectural d
 
 ## Faster response to layer visibility changes with raster references
 
+Each plan view uploads nearby raster tiles and overlay lines with a margin for short pans. ECW detail follows screen resolution and shared tiles stay available while another viewport needs them.
+
 After hiding a layer of lines, the editor could pause while checking whether a raster needed more detail. A line and an image can share a parent block. OCS used to search the block hierarchy again even when only the line changed visibility. Model and viewport image lists now keep their existing detail crops when the changed layer affects only wires. Changing an image or its placement still refreshes the list. An earlier unrendered change cannot bring a hidden image back.
 
 Compared with `8979de6aa` (PR #5664) on the same read-only site plan with 1,788,065 entities, 21,036 layers, 46 DWG references and 45 ECW images. Windows Release, DirectX 12, 1551 × 920, low-memory mode. Three runs per build each measured eight `Defpoints` cycles after a warm-up, without edits or selection. The order of the builds was reversed for the middle run. Each toggle waited for the preceding edit frame. Median time from requesting the toggle to receiving the first editor state fell from 511 to 63 ms to hide and from 406 to 76 ms to show. The reply can precede drawing. Median time from edit dispatch through frame encoding changed from 2,318 to 2,065 ms to hide and from 2,191 to 1,892 ms to show.

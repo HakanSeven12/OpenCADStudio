@@ -5375,10 +5375,12 @@ pub struct RenderCaches {
     /// draws at its own scale: `(base content, faces split off, the cut set)`,
     /// the set `None` when the base walks none.
     base_walk_cut: RefCell<Option<(u64, bool, Option<Arc<Vec<WireModel>>>)>>,
+    /// Only weak references so an idle viewport cannot keep a raster alive.
+    plan_images: RefCell<HashMap<u64, view::render::PlanImages>>,
     /// Each view's overlay over the shared base (`ViewArenaBase`), by
-    /// overlay id: the same Arc frame to frame, so it uploads once.
+    /// source and, for large plans, viewport. A small pan reuses the upload.
     pub(in crate::scene) overlay_cache:
-        RefCell<HashMap<u64, (Arc<Vec<WireModel>>, Arc<Vec<view::render::OverlayPart>>)>>,
+        RefCell<HashMap<(u64, Option<u64>), view::render::CachedOverlay>>,
     /// [`Scene::frozen_view_hidden`], by frozen-set signature and the
     /// dependency index it was read from.
     #[allow(clippy::type_complexity)]
@@ -5518,6 +5520,7 @@ impl RenderCaches {
             entity_index_cache: RefCell::new(None),
             split_cache: RefCell::new(HashMap::default()),
             base_walk_cut: RefCell::new(None),
+            plan_images: RefCell::new(HashMap::default()),
             overlay_cache: RefCell::new(HashMap::default()),
             frozen_view_hidden: RefCell::new(HashMap::default()),
             stub_expansion_cache: RefCell::new(None),

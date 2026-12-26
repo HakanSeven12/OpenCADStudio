@@ -667,7 +667,8 @@ pub struct Pipeline {
     /// The selected fills last uploaded into the halo mask.
     pub cached_selection_hatch_source: Option<std::sync::Arc<Vec<HatchModel>>>,
     pub cached_wipeout_source: Option<std::sync::Arc<Vec<HatchModel>>>,
-    pub cached_image_source: Option<std::sync::Arc<Vec<ImageModel>>>,
+    /// A pan or zoom can change the visible raster levels without a new source list.
+    cached_image_source: Option<(std::sync::Arc<Vec<ImageModel>>, Vec<Option<u32>>)>,
     pub cached_point_cloud_source:
         Option<std::sync::Arc<crate::scene::model::point_cloud::PointCloudSet>>,
     pub cached_text_source: Option<std::sync::Arc<text_set::TextSet>>,

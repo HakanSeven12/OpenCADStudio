@@ -199,9 +199,6 @@ fn read_pieces(parts: &AlignmentParts, listed: &Listed, notes: &mut Vec<String>)
     let mut largest = 0.0f64;
     let mut before: Option<End> = None;
     let mut unknown = listed.unknown.iter();
-    // The transitions drawn as chords, and the farthest a chord's corner
-    // stands from the true curve.
-    let mut chorded = (0usize, 0.0f64);
     for (i, (kind, curvature, points)) in pieces.iter().enumerate() {
         let first = points[0];
         if i > 0 {
@@ -227,9 +224,8 @@ fn read_pieces(parts: &AlignmentParts, listed: &Listed, notes: &mut Vec<String>)
         // A piece starts where the one before it truly ends when the
         // drawing agrees to a tenth of a millimetre: a curve's centre,
         // worked out from its two ends, is sensitive to a few hundredths of
-        // a millimetre there. Where it does not (after a transition drawn
-        // as chords), the piece keeps the drawing's start and the joins
-        // table shows the gap.
+        // a millimetre there. Where it does not, the piece keeps the drawing's
+        // start and the joins table shows the gap.
         let start = match before {
             Some(b) if b.point.distance(first) <= SNAP => b.point,
             _ => first,
@@ -270,12 +266,8 @@ fn read_pieces(parts: &AlignmentParts, listed: &Listed, notes: &mut Vec<String>)
                     }
                 }
                 match best {
-                    Some(Fitted { transition: t, off, chords_off }) if off <= SAME_PLACE => {
+                    Some(Fitted { transition: t, off }) if off <= SAME_PLACE => {
                         largest = largest.max(off);
-                        if let Some(c) = chords_off {
-                            chorded.0 += 1;
-                            chorded.1 = chorded.1.max(c);
-                        }
                         let end = t.end();
                         out.push(PieceIn::Transition(t));
                         before = Some(End { point: DVec2::from(end.point), heading: end.heading, curvature: t.k_end });
@@ -296,45 +288,14 @@ fn read_pieces(parts: &AlignmentParts, listed: &Listed, notes: &mut Vec<String>)
             }
         }
     }
-    if chorded.0 > 0 {
-        notes.push(
-            crate::tf!(
-                "The drawing draws {} transitions as short chords whose corners stand up to {} m off the true curve: the report gives the true curve, from the shape's own law.",
-                chorded.0,
-                format!("{:.6}", chorded.1)
-            )
-            .into_owned(),
-        );
-    }
     Read { pieces: out, largest_difference: largest }
 }
 
-/// A transition fitted to a solved piece: how far the piece's points are
-/// from it as the drawing draws it, and, where the drawing draws it as
-/// chords, how far the chords' corners are from the true curve.
+/// A transition fitted to a solved piece, and how far the piece's points
+/// are from it.
 struct Fitted {
     transition: Transition,
     off: f64,
-    chords_off: Option<f64>,
-}
-
-/// The corners of the chords the drawing draws a shape given along the
-/// curve with, at `n` equal steps: each chord as long as a circular arc
-/// turning as much as the transition turns over the step, laid at the
-/// direction halfway along the step.
-fn chords_of(t: &Transition, n: usize) -> Option<Vec<DVec2>> {
-    let ds = t.arc_length() / n as f64;
-    let mut p = DVec2::from(t.start);
-    let mut out = Vec::with_capacity(n + 1);
-    out.push(p);
-    for i in 0..n {
-        let (h0, h1, mid) = (t.heading_at(i as f64 * ds)?, t.heading_at((i + 1) as f64 * ds)?, t.heading_at((i as f64 + 0.5) * ds)?);
-        let half = (h1 - h0) / 2.0;
-        let chord = if half.abs() < 1e-12 { ds } else { ds * half.sin() / half };
-        p += DVec2::new(mid.cos(), mid.sin()) * chord;
-        out.push(p);
-    }
-    Some(out)
 }
 
 /// The length of a run of solved points.
@@ -390,28 +351,6 @@ fn drawn_arc(start: DVec2, points: &[DVec2], curvature: f64) -> Option<DrawnArc>
 /// pieces either side give is held; the rest (the length, and the
 /// curvature or direction nothing gives) is fitted to every point.
 fn fit(shape: Shape, start: DVec2, points: &[DVec2], before: Option<End>, after: After) -> Option<Fitted> {
-    let mut best = fit_drawn(shape, start, points, before, after, false);
-    // A shape given along the curve, other than the clothoid, may be drawn
-    // as chords.
-    if shape != Shape::Clothoid && shape.between_radii() {
-        if let Some(f) = fit_drawn(shape, start, points, before, after, true) {
-            if best.as_ref().is_none_or(|b| f.off < b.off) {
-                best = Some(f);
-            }
-        }
-    }
-    best
-}
-
-/// [`fit`] with the piece's points on the curve, or as the corners of the
-/// chords the drawing draws it with.
-fn fit_drawn(shape: Shape, start: DVec2, points: &[DVec2], before: Option<End>, after: After, as_chords: bool) -> Option<Fitted> {
-    // The drawing can repeat its stored end a hair after the last corner.
-    let points = match points {
-        [.., a, b] if as_chords && points.len() > 3 && a.distance(*b) < 1e-6 => &points[..points.len() - 1],
-        _ => points,
-    };
-    let steps = points.len() - 1;
     let total = chords(points);
     if total <= 0.0 {
         return None;
@@ -480,10 +419,6 @@ fn fit_drawn(shape: Shape, start: DVec2, points: &[DVec2], before: Option<End>, 
         };
         let residual = |x: &[f64], on: &[usize]| -> Option<Vec<f64>> {
             let t = make(x)?;
-            if as_chords {
-                let corners = chords_of(&t, steps)?;
-                return Some(on.iter().flat_map(|&j| [corners[j].x - points[j].x, corners[j].y - points[j].y]).collect());
-            }
             let scale = t.arc_length() / total;
             let mut r = Vec::with_capacity(on.len() * 2);
             let last = points.len() - 1;
@@ -509,12 +444,8 @@ fn fit_drawn(shape: Shape, start: DVec2, points: &[DVec2], before: Option<End>, 
         let all: Vec<usize> = (0..points.len()).collect();
         let Some(r) = residual(&x, &all) else { continue };
         let off = r.chunks(2).map(|c| c[0].hypot(c[1])).fold(0.0, f64::max);
-        let chords_off = as_chords.then(|| {
-            let ds = t.arc_length() / steps as f64;
-            (0..=steps).map(|j| DVec2::from(t.at(j as f64 * ds).point).distance(points[j])).fold(0.0, f64::max)
-        });
         if best.as_ref().is_none_or(|b| off < b.off) {
-            best = Some(Fitted { transition: t, off, chords_off });
+            best = Some(Fitted { transition: t, off });
         }
     }
     best

@@ -12397,7 +12397,6 @@ civil-cmd =
     .alrep-the-length-of-a-part-not-read-is-not-known-so-the-c = 無法得知未讀取部分的長度，因此其後的里程亦不明: 報表於該處停止。
     .alrep-a-part-not-read-takes-the-length-stored-in-the-alig = 未讀取的部分會採用定線設計中儲存的長度；其後的里程將從該長度繼續計算。
     .alrep-a-transition-matches-none-of-the-shapes-the-alignme = 某緩和曲線不符合定線列出的任何形狀: 僅顯示名稱並省略數值，其長度為解算點的長度。
-    .alrep-the-drawing-draws-transitions-as-short-chords-whose = 圖面將 __ocs_fmt_0__ 條緩和曲線繪製為短弦，其角點與實際曲線最多相差 __ocs_fmt_1__ m: 報表依形狀本身的法則提供實際曲線。
     .algap-the-alignment-has-a-part-that-is-not-drawn-from-to = The alignment has a part that is not drawn from __ocs_fmt_0__ to __ocs_fmt_1__: nothing is placed or read there.
     .algap-the-alignment-has-a-part-that-is-not-drawn-from-who = The alignment has a part that is not drawn from __ocs_fmt_0__ whose length is not stored: the stations after it are not known, and nothing is placed or read past it.
     .algap-station-on-a-part-of-the-alignment-that-is-not-draw = Station __ocs_fmt_0__: on a part of the alignment that is not drawn, or past one whose length is not stored.

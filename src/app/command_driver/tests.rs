@@ -1453,6 +1453,111 @@ mod measuregeom_quick_tests {
         );
     }
 
+    /// What a Quick click at (`x`, `y`) reports, with or without Shift: the
+    /// area and perimeter, and how many areas are shown then.
+    fn click(command: &mut MeasureGeomCommand, x: f64, y: f64, shift: bool) -> (String, usize) {
+        command.modifier_keys_mut().unwrap().set_shift(shift);
+        let result = with_unit_context(decimal(), || command.on_point(DVec3::new(x, y, 0.0)));
+        let text = match result {
+            CmdResult::ReportMeasurement(text) => text.replace(['\u{2068}', '\u{2069}'], ""),
+            CmdResult::ReportMessage(_) => "values".into(),
+            CmdResult::NeedPoint => String::new(),
+            _ => panic!("an unexpected result"),
+        };
+        let shown = command.host_display().unwrap().area_preview_regions();
+        (text, shown.unwrap().len())
+    }
+
+    fn total(area: &str, perimeter: &str) -> String {
+        format!("Area = {area}, Perimeter = {perimeter}")
+    }
+
+    /// 10 x 4 and 2 x 3, and a 20 x 20 with a 5 x 5 island.
+    fn rooms() -> OpenCADStudio {
+        let entities = vec![
+            rectangle(0.0, 0.0, 10.0, 4.0),
+            rectangle(20.0, 0.0, 2.0, 3.0),
+            rectangle(100.0, 0.0, 20.0, 20.0),
+            rectangle(105.0, 5.0, 5.0, 5.0),
+        ];
+        drawing(vec![], entities)
+    }
+
+    #[test]
+    fn shift_click_adds_areas_and_takes_a_shown_one_away() {
+        let mut command = hover_in(&rooms(), DVec3::new(3.0, 1.0, 0.0));
+        let first = (total("40.0000", "28.0000"), 1);
+        assert_eq!(click(&mut command, 3.0, 1.0, false), first);
+        let both = (total("46.0000", "38.0000"), 2);
+        assert_eq!(click(&mut command, 21.0, 1.0, true), both);
+        assert_eq!(click(&mut command, 50.0, 1.0, true), both, "open space");
+        assert_eq!(click(&mut command, 21.5, 2.0, true), first);
+        assert_eq!(click(&mut command, 9.0, 3.0, true), (String::new(), 0));
+        // With nothing shown, Shift is a plain click.
+        assert_eq!(click(&mut command, 9.0, 3.0, true), first);
+        let mut command = hover_in(&rooms(), DVec3::new(3.0, 1.0, 0.0));
+        assert_eq!(click(&mut command, 50.0, 1.0, true), ("values".into(), 0));
+    }
+
+    #[test]
+    fn a_click_without_shift_starts_again() {
+        let mut command = hover_in(&rooms(), DVec3::new(3.0, 1.0, 0.0));
+        click(&mut command, 3.0, 1.0, false);
+        click(&mut command, 21.0, 1.0, true);
+        let second = (total("6.0000", "10.0000"), 1);
+        assert_eq!(click(&mut command, 21.0, 1.0, false), second);
+        assert_eq!(click(&mut command, 21.0, 1.0, false), second);
+        assert_eq!(click(&mut command, 50.0, 1.0, false).1, 0, "open space");
+    }
+
+    #[test]
+    fn an_island_is_an_area_of_its_own() {
+        let mut command = hover_in(&rooms(), DVec3::new(101.0, 1.0, 0.0));
+        let room = (total("375.0000", "100.0000"), 1);
+        assert_eq!(click(&mut command, 101.0, 1.0, false), room);
+        let all = (total("400.0000", "120.0000"), 2);
+        assert_eq!(click(&mut command, 107.0, 7.0, true), all);
+        assert_eq!(click(&mut command, 107.0, 7.0, true), room);
+    }
+
+    #[test]
+    fn nothing_is_measured_beside_the_areas_shown() {
+        let app = rooms();
+        let cursor = DVec3::new(3.0, 1.0, 0.0);
+        let mut command = hover_in(&app, cursor);
+        click(&mut command, 3.0, 1.0, false);
+        let move_to = |command: &MeasureGeomCommand, at: DVec3| {
+            command
+                .object_point_pick()
+                .unwrap()
+                .object_pick_hover_previews(&app.tabs[app.active_tab].scene, at)
+                .len()
+        };
+        let aside = DVec3::new(30.0, 1.0, 0.0);
+        assert_eq!((move_to(&command, aside), labels(&command)), (0, vec![]));
+        // The values of the place the cursor left are not printed either.
+        assert_eq!(click(&mut command, 30.0, 1.0, false), (String::new(), 0));
+        assert!(move_to(&command, cursor) > 0);
+        click(&mut command, 3.0, 1.0, false);
+        assert!(command.live_readout().unwrap().drop_shown_areas());
+        assert!(!command.live_readout().unwrap().drop_shown_areas());
+        assert!(move_to(&command, cursor) > 0);
+        click(&mut command, 3.0, 1.0, false);
+        let _ = command.on_text_input("D");
+        let shown = command.host_display().unwrap().area_preview_regions();
+        assert_eq!(shown.unwrap().len(), 0, "another option");
+
+        let mut command = hover_in(&app, cursor);
+        click(&mut command, 3.0, 1.0, false);
+        let raised = crate::command::WorkingPlane {
+            origin: DVec3::Z,
+            ..Default::default()
+        };
+        command.set_working_plane(raised);
+        let shown = command.host_display().unwrap().area_preview_regions();
+        assert_eq!(shown.unwrap().len(), 0, "another plane");
+    }
+
     #[test]
     fn a_quick_click_measures_the_area_inside_the_true_curves() {
         let area = |name: &str, entities, at, area: &str, perimeter: &str| {

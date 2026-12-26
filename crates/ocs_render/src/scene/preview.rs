@@ -869,6 +869,50 @@ mod tests {
     use document::EntityType;
 
     #[test]
+    fn a_measured_area_is_filled_around_its_islands_on_its_own_plane() {
+        use glam::DVec3;
+        let square = |x: f64, y: f64, size: f64| {
+            vec![[x, y], [x + size, y], [x + size, y + size], [x, y + size]]
+        };
+        // Upright, far from the origin.
+        let plane = crate::entities::transform::WorkingPlane {
+            origin: DVec3::new(500_000.0, 20.0, 0.0),
+            x: DVec3::X,
+            y: DVec3::Z,
+            z: DVec3::NEG_Y,
+        };
+        let far = 4_000_000.0;
+        let mut scene = Scene::new();
+        scene.set_area_preview_regions(&[AreaPreviewRegion {
+            source: AreaPreviewSource::Measured {
+                rings: vec![square(far, 1.0, 10.0), square(far + 2.0, 3.0, 0.25)],
+                plane,
+            },
+            subtract: false,
+        }]);
+        let [fill] = &scene.previews.preview_hatches[..] else {
+            panic!("one fill");
+        };
+        let placed = fill.fill_plane.expect("a plane");
+        assert_eq!(placed.origin, [4_500_000.0, 20.0, 1.0]);
+        assert_eq!(
+            (placed.x_axis, placed.y_axis),
+            ([1.0, 0.0, 0.0], [0.0, 0.0, 1.0])
+        );
+        let outline = fill.fill_plane_boundary.as_deref().expect("an outline");
+        let rings: Vec<_> = outline.split(|point| point[0].is_nan()).collect();
+        assert_eq!(
+            rings[0],
+            [[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]]
+        );
+        assert_eq!(
+            rings[1],
+            [[2.0, 2.0], [2.25, 2.0], [2.25, 2.25], [2.0, 2.25]]
+        );
+        assert_eq!(rings.len(), 2);
+    }
+
+    #[test]
     fn block_preview_wires_tessellates_block_entities() {
         let mut s = Scene::new();
         let mut line = Line::new();

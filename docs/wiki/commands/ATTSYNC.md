@@ -28,3 +28,4 @@ A name may use wildcards: `*` matches any run of characters, `?` one character, 
 - The references of a dynamic block are updated too. Selecting a dynamic block reference names the block itself, not its anonymous copy.
 - References on locked layers are skipped.
 - If the block has no attributes, a message says so.
+- An attribute that has a field keeps it. If its definition has a field too, that field replaces it.

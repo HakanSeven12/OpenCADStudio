@@ -6159,6 +6159,20 @@ impl Scene {
         follows
     }
 
+    /// Whether the block caches hold every definition `entity` is drawn with.
+    /// They hold only blocks in use when they were built; the first use of
+    /// another draws it without the draw order of its members, until the next
+    /// rebuild.
+    pub fn block_caches_hold(&self, entity: &EntityType) -> bool {
+        !entity_uses_block_cache(entity)
+            || self
+                .caches
+                .block_defn_cache
+                .borrow()
+                .values()
+                .all(|(_, cache)| cache.holds_blocks_of(&self.session.document, entity))
+    }
+
     pub fn block_cache_arc_for(
         &self,
         annotation_scale_handle: Option<Handle>,

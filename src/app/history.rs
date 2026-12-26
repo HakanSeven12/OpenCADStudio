@@ -1,4 +1,5 @@
 pub(super) mod memory;
+mod record_changes;
 
 use super::{
     tab_document::{
@@ -579,7 +580,18 @@ impl OpenCADStudio {
                 record.entity_handles = members;
             }
         }
-        let structure = Self::structure_delta(pending.structure_before, &structure_after);
+        let structure =
+            Self::structure_delta(pending.structure_before, &structure_after).map(|structure| {
+                match structure {
+                    StructureSnapshot::Full(document) if pending.plugin_owned => {
+                        StructureSnapshot::Plugin {
+                            document,
+                            written: pending.written_records,
+                        }
+                    }
+                    structure => structure,
+                }
+            });
         let entities: Vec<_> = before_images
             .into_iter()
             .map(|(handle, before)| {
@@ -1056,6 +1068,7 @@ impl OpenCADStudio {
             held: false,
             graph_before: None,
             added_by_replacement: Vec::new(),
+            written_records: Default::default(),
         });
     }
 
@@ -1885,6 +1898,7 @@ impl OpenCADStudio {
     }
 
     fn apply_structure_state(&mut self, i: usize, structure: &mut StructureSnapshot, undo: bool) {
+        let of_plugin = matches!(structure, StructureSnapshot::Plugin { .. });
         match structure {
             StructureSnapshot::Combined(parts) => {
                 if undo {
@@ -1897,19 +1911,25 @@ impl OpenCADStudio {
                     }
                 }
             }
-            StructureSnapshot::Full(stored) => {
+            StructureSnapshot::Full(stored)
+            | StructureSnapshot::Plugin {
+                document: stored, ..
+            } => {
                 let tab = &mut self.tabs[i];
                 let document = &mut tab.scene.session.document;
                 let next = document.next_handle().max(document.header.handle_seed);
                 *stored =
                     document.swap_structure(std::mem::replace(stored, document::Document::new()));
-                if tab
-                    .ifccad_session
-                    .as_ref()
-                    .is_some_and(ocs_save::IfccadSession::has_native_context)
+                // The IFCCAD session keeps mappings for saved handles across
+                // undo. New objects must never pick up those mappings. Nor may
+                // what a plugin draws in answer to an undo take the handle of
+                // an entity that redo brings back.
+                if of_plugin
+                    || tab
+                        .ifccad_session
+                        .as_ref()
+                        .is_some_and(ocs_save::IfccadSession::has_native_context)
                 {
-                    // The IFCCAD session keeps mappings for saved handles across
-                    // undo. New objects must never pick up those mappings.
                     let next = next
                         .max(document.next_handle())
                         .max(document.header.handle_seed);
@@ -2083,6 +2103,64 @@ impl OpenCADStudio {
         }
     }
 
+    /// Exchange a plugin step's structure with the live one when they differ
+    /// only in the plugin's own records, and return those with the object each
+    /// belongs to. `None` leaves both as they were.
+    fn swap_plugin_records(
+        &mut self,
+        i: usize,
+        structure: &mut StructureSnapshot,
+        entities: &record_changes::EntityImages,
+        undo: bool,
+    ) -> Option<Vec<(Handle, Handle)>> {
+        let StructureSnapshot::Plugin {
+            document: stored,
+            written,
+        } = structure
+        else {
+            return None;
+        };
+        let tab = &mut self.tabs[i];
+        if tab
+            .ifccad_session
+            .as_ref()
+            .is_some_and(ocs_save::IfccadSession::has_native_context)
+        {
+            return None;
+        }
+        let restored = |(_, before, after): &(_, Option<Arc<_>>, Option<Arc<_>>)| {
+            if undo { before } else { after }.clone()
+        };
+        if !entities
+            .iter()
+            .filter_map(restored)
+            .all(|entity| tab.scene.block_caches_hold(&entity))
+        {
+            return None;
+        }
+        let document = &mut tab.scene.session.document;
+        let next = document.next_handle().max(document.header.handle_seed);
+        let mut live = document.swap_structure(document::Document::new());
+        let records =
+            record_changes::record_changes(&mut live, stored, written, entities, |handle| {
+                document.get_entity(handle).is_some()
+            });
+        if records.is_some() {
+            std::mem::swap(&mut live, stored);
+        }
+        document.swap_structure(live);
+        if records.is_some() {
+            // What the plugin draws next must not take the handle of an entity
+            // that redo brings back.
+            let next = next
+                .max(document.next_handle())
+                .max(document.header.handle_seed);
+            super::block_editor::normalize_allocation(document, next);
+        }
+        let with_owner = |record: Handle| (record, written[&record]);
+        Some(records?.into_iter().map(with_owner).collect())
+    }
+
     /// Apply one side of a delta entry in place: `undo` restores each entity's
     /// before-image, `!undo` (redo) its after-image. `None` on the chosen side
     /// means the entity is absent there (erase it). Reports the exact touched
@@ -2094,6 +2172,7 @@ impl OpenCADStudio {
         d: &mut DeltaSnapshot,
         undo: bool,
         touched_visibility_blocks: &mut Vec<Handle>,
+        had_full: &mut bool,
     ) -> Vec<(Handle, crate::scene::ChangeKind)> {
         if let Some(graph) = &d.graph {
             self.tabs[i]
@@ -2103,13 +2182,29 @@ impl OpenCADStudio {
         // Install the chosen side of every entity image. Derived-cache, geometry
         // and UI invalidation are deferred until every requested undo/redo step
         // has been applied.
+        let mut record_owners = Vec::new();
         if let Some(structure) = d.structure.as_mut() {
-            self.apply_structure_state(i, structure, undo);
+            if let Some(records) = self.swap_plugin_records(i, structure, &d.entities, undo) {
+                for (record, owner) in records {
+                    if owner.is_null() {
+                        self.tabs[i].history_records.push(record);
+                    } else {
+                        record_owners.push(owner);
+                    }
+                }
+            } else {
+                *had_full |= structure.is_full();
+                self.apply_structure_state(i, structure, undo);
+            }
         }
         let mut changes = {
             let (scene, read) = self.tabs[i].scene_and_reads_record();
             scene.apply_entity_delta_reading(&d.entities, undo, &read)
         };
+        let document = &self.tabs[i].scene.session.document;
+        record_owners.retain(|owner| document.get_entity(*owner).is_some());
+        let owners = record_owners.into_iter();
+        changes.extend(owners.map(|owner| (owner, crate::scene::ChangeKind::Record)));
         if let Some((before, after)) = &d.reference_session {
             let state = if undo { before } else { after };
             self.tabs[i].xref_unloaded = state.xref_unloaded.clone();
@@ -2268,6 +2363,7 @@ impl OpenCADStudio {
         // it restores a whole document snapshot; a whole-state bump leaves the
         // geometry journal unable to diff it (see `control_settle_inner`).
         let net_changes = net_entity_changes(changes);
+        let records_changed = !self.tabs[i].history_records.is_empty();
         {
             let scene = &mut self.tabs[i].scene;
             if had_full {
@@ -2299,6 +2395,9 @@ impl OpenCADStudio {
                     );
                 }
                 scene.note_record_changes(records.into_iter().map(|(handle, _)| handle));
+            }
+            if records_changed {
+                scene.note_other_record_changes();
             }
             let epoch = scene.epochs.document_epoch();
             scene.session.native_edits.note_history(epoch);
@@ -2462,12 +2561,12 @@ impl OpenCADStudio {
                                     .as_deref()
                                     .is_some_and(|entity| matches!(entity, EntityType::Viewport(_)))
                         });
-                    had_full |= d.structure.as_ref().is_some_and(StructureSnapshot::is_full);
                     changes.extend(self.apply_delta_state(
                         i,
                         d,
                         true,
                         &mut touched_visibility_blocks,
+                        &mut had_full,
                     ));
                     step_view = d
                         .view
@@ -2619,12 +2718,12 @@ impl OpenCADStudio {
                                     .as_deref()
                                     .is_some_and(|entity| matches!(entity, EntityType::Viewport(_)))
                         });
-                    had_full |= d.structure.as_ref().is_some_and(StructureSnapshot::is_full);
                     changes.extend(self.apply_delta_state(
                         i,
                         d,
                         false,
                         &mut touched_visibility_blocks,
+                        &mut had_full,
                     ));
                     step_view = d
                         .view
@@ -2704,6 +2803,9 @@ const LAYER_PREVIOUS_LIMIT: usize = 50;
 
 #[cfg(test)]
 mod command_run_tests;
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod plugin_step_tests;
 
 #[cfg(test)]
 mod solid_copy_tests;

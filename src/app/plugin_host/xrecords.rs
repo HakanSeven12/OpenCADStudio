@@ -101,6 +101,7 @@ impl<'a> HostSession<'a> {
     /// and recorded its undo step.
     fn xrecord_dictionary_at_or_create(
         &mut self,
+        owner: Handle,
         root: Handle,
         dictionary_path: &[&str],
     ) -> Result<Handle, String> {
@@ -135,6 +136,7 @@ impl<'a> HostSession<'a> {
                     {
                         entries.add_entry(name, child);
                     }
+                    self.note_records_written(owner, dictionary_path[0], &[current, child]);
                     current = child;
                 }
             }
@@ -160,6 +162,21 @@ impl<'a> HostSession<'a> {
             true
         } else {
             false
+        }
+    }
+
+    /// Name the records and dictionaries of `owner` that this write changed in
+    /// the open undo step, which can then tell them from other changes to the
+    /// drawing. `namespace` is their first name under the root; what the
+    /// program reads itself stays unnamed, so undo rebuilds everything for it.
+    fn note_records_written(&mut self, owner: Handle, namespace: &str, handles: &[Handle]) {
+        let tab = &mut self.app.tabs[self.tab];
+        if tab.reads_record(namespace.trim()) {
+            return;
+        }
+        if let Some(pending) = tab.history.pending.as_mut() {
+            let written = handles.iter().map(|handle| (*handle, owner));
+            pending.written_records.extend(written);
         }
     }
 
@@ -220,6 +237,7 @@ impl<'a> HostSession<'a> {
         entries: Vec<document::objects::XRecordEntry>,
     ) -> Result<Handle, String> {
         use document::objects::{ObjectType, XRecord};
+        let namespace = dictionary_path.first().copied().unwrap_or(name);
         let name = validated_symbol_name(name, "an XRecord name")?;
         validated_xrecord_entries(&entries)?;
         // Pre-check the path: fragments that already exist must be
@@ -251,7 +269,7 @@ impl<'a> HostSession<'a> {
         // the dictionary fragments that were missing.
         let root = root.unwrap_or_else(|| self.make_xrecord_root(owner));
         let dictionary = self
-            .xrecord_dictionary_at_or_create(root, dictionary_path)
+            .xrecord_dictionary_at_or_create(owner, root, dictionary_path)
             .expect("validated dictionary path");
         let handle = self.document_mut().allocate_handle();
         let mut record = XRecord::named(name.clone());
@@ -267,6 +285,7 @@ impl<'a> HostSession<'a> {
         {
             entries.add_entry(name, handle);
         }
+        self.note_records_written(owner, namespace, &[dictionary, handle]);
         self.mark_xrecord_owner_dirty(owner);
         self.set_dirty();
         self.publish_document_view();
@@ -366,6 +385,8 @@ impl<'a> HostSession<'a> {
         record.raw_dwg_data = None;
         record.raw_dwg_handle_bits = 0;
         record.raw_dwg_version = None;
+        let namespace = dictionary_path.first().copied().unwrap_or(name);
+        self.note_records_written(owner, namespace, &[handle]);
         // API v13 dirty regions — before the publish that carries them.
         let epoch = self.document_epoch();
         if owner.is_null() {
@@ -408,6 +429,7 @@ impl<'a> HostSession<'a> {
         name: &str,
     ) -> Result<document::objects::XRecord, String> {
         use document::objects::ObjectType;
+        let namespace = dictionary_path.first().copied().unwrap_or(name);
         let (dictionary, name, handle) = self.xrecord_lookup(owner, dictionary_path, name)?;
         let own_scope = self.ensure_xrecord_undo_scope("Delete XRecord");
         let removed = match self.document_mut().objects.remove(&handle) {
@@ -421,6 +443,7 @@ impl<'a> HostSession<'a> {
                 .entries
                 .retain(|(key, value)| !key.eq_ignore_ascii_case(&name) || *value != handle);
         }
+        self.note_records_written(owner, namespace, &[dictionary, handle]);
         self.mark_xrecord_owner_dirty(owner);
         self.set_dirty();
         self.publish_document_view();

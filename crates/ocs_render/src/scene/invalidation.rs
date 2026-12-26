@@ -2017,6 +2017,12 @@ impl Scene {
         self.record_journal_limit = RECORD_JOURNAL_ROOM + 2 * self.record_journal.len();
     }
 
+    /// The document changed outside its entities, in what nothing in the
+    /// program reads: a plugin's XRecords.
+    pub fn note_other_record_changes(&mut self) {
+        self.epochs.record_epoch = GEOMETRY_EPOCH.fetch_add(1, Ordering::Relaxed);
+    }
+
     /// Everything that changed after `epoch`, a value of
     /// [`Epochs::document_epoch`], drawn or not; `None` when the geometry
     /// journal cannot tell. [`Self::replay_since`] leaves out what is not drawn.

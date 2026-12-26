@@ -700,3 +700,94 @@ fn document_delta_plugin_record_writes_reach_the_delta() {
         "the drained record set carries the written pair"
     );
 }
+
+// ── 11: undo and redo of a plugin step that also wrote records ──────────────
+
+#[test]
+fn document_delta_undo_redo_of_a_plugin_step_names_its_entities_and_records() {
+    let mut app = app();
+    let i = tab(&app);
+    let moved = add(&mut app, line([0.0, 0.0, 0.0], [10.0, 0.0, 0.0]));
+    let removed = add(&mut app, point([5.0, 5.0, 0.0]));
+    let untouched = add(&mut app, line([0.0, 9.0, 0.0], [10.0, 9.0, 0.0]));
+    let entries = |text: &str| vec![document::objects::XRecordEntry::string(1, text)];
+    let (added, record) = {
+        let mut host = crate::app::plugin_host::HostSession::new(&mut app, i);
+        host.create_xrecord(&["PLUGIN"], "first", entries("1"))
+            .unwrap();
+        host.begin_undo_group("Plugin step");
+        let Some(EntityType::Line(mut entity)) = host.document().get_entity(moved).cloned() else {
+            panic!("the plugin line exists");
+        };
+        entity.end = Vector3::new(20.0, 0.0, 0.0);
+        assert!(host.update_entity(EntityType::Line(entity)));
+        assert!(host.remove_entity(removed));
+        let added = host.add_entity(point([7.0, 7.0, 0.0]));
+        let record = host
+            .create_xrecord(&["PLUGIN"], "second", entries("2"))
+            .unwrap();
+        host.end_undo_group();
+        (added, record)
+    };
+    let _ = app.tabs[i].scene.entity_wires();
+    let _ = dispatch_log();
+
+    let records = vec![(record, "NOD".to_string())];
+    app.undo_steps_reported(1, false);
+    let undone = app.tabs[i].take_document_boundary(None, false);
+    assert!(!undone.full_refresh_required);
+    assert_eq!(
+        (
+            undone.added,
+            undone.modified,
+            undone.deleted,
+            undone.records
+        ),
+        (vec![removed], vec![moved], vec![added], records.clone())
+    );
+    assert!(app.tabs[i].scene.has_resident_tess_memo(untouched));
+
+    app.redo_steps(1);
+    let redone = app.tabs[i].take_document_boundary(None, false);
+    assert!(!redone.full_refresh_required);
+    assert_eq!(
+        (
+            redone.added,
+            redone.modified,
+            redone.deleted,
+            redone.records
+        ),
+        (vec![added], vec![moved], vec![removed], records)
+    );
+    let _ = dispatch_log();
+
+    // A step of records alone still reaches the plugins.
+    {
+        let mut host = crate::app::plugin_host::HostSession::new(&mut app, i);
+        host.update_xrecord(&["PLUGIN"], "first", entries("3"))
+            .unwrap();
+    }
+    let _ = app.update(Message::History(HistoryMsg::Undo));
+    let deltas = boundary_deltas_drained();
+    assert_eq!(
+        deltas.last().expect("undo boundary").1,
+        "DocumentChangedDelta(+0, ~0, -0, 1 records)"
+    );
+
+    // What the lists cannot name still asks for a full refresh.
+    {
+        let mut host = crate::app::plugin_host::HostSession::new(&mut app, i);
+        host.begin_undo_group("Plugin step");
+        host.update_xrecord(&["PLUGIN"], "first", entries("4"))
+            .unwrap();
+        let layer = ocs_plugin_api::host::LayerConfig {
+            name: "PLUGIN".into(),
+            ..Default::default()
+        };
+        assert!(host.add_layer(layer).is_some());
+        host.end_undo_group();
+    }
+    app.undo_steps_reported(1, false);
+    let undone = app.tabs[i].take_document_boundary(None, false);
+    assert!(undone.full_refresh_required);
+}

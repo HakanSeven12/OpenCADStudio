@@ -886,6 +886,20 @@ impl BlockCache {
             .or_else(|| lookup_ascii_upper(&self.defns_upper, block_name))
     }
 
+    /// Whether every block `entity` is drawn with has its definition here.
+    pub fn holds_blocks_of(&self, doc: &Document, entity: &EntityType) -> bool {
+        match entity {
+            EntityType::Insert(insert) => self.defn(&insert.block_name).is_some(),
+            EntityType::Dimension(dimension) => {
+                let name = dimension.base().block_name.trim();
+                name.is_empty() || self.defn(name).is_some()
+            }
+            _ => block_object_names(doc, entity, 1.0)
+                .iter()
+                .all(|name| self.defn(name).is_some()),
+        }
+    }
+
     /// Build definitions referenced by block-backed entities. Space records stay
     /// roots so their direct entities preserve individual selection handles.
     pub fn build(

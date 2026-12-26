@@ -329,6 +329,8 @@ A plugin can ask how the user moved, turned, scaled, mirrored or copied whole ob
 
 A plugin group that removes everything it added leaves no undo step, and Redo still works after it (#5964).
 
+Undo and redo of a plugin step that changed objects and wrote the plugin's own records no longer rebuild the whole drawing. The two states are compared at that moment, and when only the step's objects and those records differ, just these are redrawn and named to plugins: `records` in `DocumentChangedDelta` now also holds the records that undo and redo changed. A step that also changed something else, such as a layer or a block definition, still takes the full path. What a plugin draws in answer to an undo no longer takes the handle of an object that redo brings back.
+
 ## Thin lines
 
 A hairline is one pixel wide in a picture taken of the drawing on a scaled display, as it is on screen. It was thinner there, and with line smoothing off some horizontal and vertical lines were missing (#5966).

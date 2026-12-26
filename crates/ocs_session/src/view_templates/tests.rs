@@ -505,3 +505,94 @@ fn templates_and_links_are_kept_in_the_drawing() {
     store(&mut doc, &all);
     assert_eq!(templates(&via_dwg(&doc)), all);
 }
+
+/// The editor's list agrees with the rules, for patterns with and without a
+/// wildcard, of this drawing and of xrefs.
+#[test]
+fn each_rule_lists_its_layers_and_what_a_lower_rule_takes_over() {
+    let names = [
+        "E-LITE",
+        "E-LITE-FIXT",
+        "plan|E-POWR",
+        "plan|A-WALL",
+        "A-WALL",
+    ]
+    .map(String::from);
+    let rules = vec![
+        rule("e-*", FREEZE),
+        rule("A-WALL", colored(None, Some(RED))),
+        rule("plan|a-wall", colored(Some(true), None)),
+        rule("*WALL", colored(Some(true), Some(7))),
+        rule("E-LITE-FIXT", colored(Some(false), None)),
+        rule("A-DOOR", FREEZE),
+        rule("plan|*", Settings::default()),
+    ];
+    let matched = matched_layers(&rules, &names);
+    assert_eq!(
+        matched,
+        vec![
+            vec![(0, Taken::No), (1, Taken::Fully(4)), (2, Taken::No)],
+            vec![(3, Taken::Fully(3)), (4, Taken::Fully(3))],
+            vec![(3, Taken::Fully(3))],
+            vec![(3, Taken::No), (4, Taken::No)],
+            vec![(1, Taken::No)],
+            vec![],
+            vec![(2, Taken::No), (3, Taken::No)],
+        ]
+    );
+    for (rule, layers) in rules.iter().zip(&matched) {
+        let listed: Vec<&String> = layers.iter().map(|(layer, _)| &names[*layer]).collect();
+        let matching: Vec<&String> = names.iter().filter(|name| rule.matches(name)).collect();
+        assert_eq!(listed, matching, "{}", rule.pattern);
+    }
+
+    let partly = [
+        rule("E-LITE", colored(Some(true), Some(RED))),
+        rule("E-*", FREEZE),
+    ];
+    assert_eq!(matched_layers(&partly, &names)[0], [(0, Taken::Partly(1))]);
+}
+
+#[test]
+fn an_edit_leaves_the_templates_it_did_not_touch() {
+    let template = |id, name: &str| ViewTemplate {
+        id,
+        name: name.into(),
+        ..Default::default()
+    };
+    let base = [template(1, "One"), template(2, "Two"), template(3, "Three")];
+    // Meanwhile a command changed "Two", removed "Three" and made "Four".
+    let stored = vec![
+        template(1, "One"),
+        template(2, "Two by hand"),
+        template(4, "Four"),
+    ];
+    let edited = [
+        template(1, "One edited"),
+        template(2, "Two"),
+        template(3, "Three edited"),
+        template(5, "Five"),
+    ];
+    let ids = |all: Vec<ViewTemplate>| -> Vec<(i64, String)> {
+        all.into_iter().map(|one| (one.id, one.name)).collect()
+    };
+    let named = |all: &[(i64, &str)]| -> Vec<(i64, String)> {
+        all.iter()
+            .map(|(id, name)| (*id, name.to_string()))
+            .collect()
+    };
+    assert_eq!(
+        ids(merged(stored.clone(), &base, &edited)),
+        named(&[
+            (1, "One edited"),
+            (2, "Two by hand"),
+            (4, "Four"),
+            (3, "Three edited"),
+            (5, "Five")
+        ])
+    );
+    assert_eq!(
+        ids(merged(stored, &base, &base[..1])),
+        named(&[(1, "One"), (4, "Four")])
+    );
+}

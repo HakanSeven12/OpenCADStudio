@@ -7,7 +7,12 @@ fn plugin_input_kind_to_host(
     kind: ocs_plugin_api::host::InteractiveInputKind,
 ) -> crate::command::InputKind {
     match kind {
-        ocs_plugin_api::host::InteractiveInputKind::Point => crate::command::InputKind::Point,
+        // A point step that also takes text stays a point step, so snaps and the
+        // coordinate boxes work; what is not a point reaches `on_text_input`.
+        ocs_plugin_api::host::InteractiveInputKind::Point
+        | ocs_plugin_api::host::InteractiveInputKind::PointOrText { .. } => {
+            crate::command::InputKind::Point
+        }
         ocs_plugin_api::host::InteractiveInputKind::SingleToken => {
             crate::command::InputKind::SingleToken
         }
@@ -18,16 +23,45 @@ fn plugin_input_kind_to_host(
     }
 }
 
-/// The text a plugin's step receives: at a number step, the typed text read
-/// with the entry reader for its kind, as the plain number. Text that does
+/// Whether a plugin's point step of `kind` also takes typed keywords.
+fn plugin_point_takes_text(kind: ocs_plugin_api::host::InteractiveInputKind) -> bool {
+    use ocs_plugin_api::host::InteractiveInputKind;
+    matches!(kind, InteractiveInputKind::PointOrText { .. })
+}
+
+/// Whether a bare number answers a plugin's point step of `kind`.
+fn plugin_step_reads_number(kind: ocs_plugin_api::host::InteractiveInputKind) -> bool {
+    use ocs_plugin_api::host::InteractiveInputKind;
+    matches!(kind, InteractiveInputKind::PointOrText { number: Some(_) })
+}
+
+/// Whether a plugin's step of `kind` is handed `text`, once the host found no
+/// point in it. A point step that takes text leaves a bare number to direct
+/// distance entry unless the number is its own answer.
+fn plugin_step_takes_text(kind: ocs_plugin_api::host::InteractiveInputKind, text: &str) -> bool {
+    use ocs_plugin_api::host::InteractiveInputKind;
+    match kind {
+        InteractiveInputKind::PointOrText { number: Some(_) } => true,
+        InteractiveInputKind::PointOrText { number: None } => {
+            !text.contains(|c: char| c.is_ascii_digit())
+                || crate::entities::common::parse_length(text).is_none()
+        }
+        _ => plugin_input_kind_to_host(kind).wants_text(),
+    }
+}
+
+/// The text a plugin's step receives: at a step that reads a number, the typed
+/// text read with the entry reader for its kind, as the plain number. Text that does
 /// not read as one (a keyword the plugin offers) is handed on as typed, so
 /// the plugin's own check answers it.
 fn plugin_step_text(kind: ocs_plugin_api::host::InteractiveInputKind, text: &str) -> String {
     use crate::entities::entry::{parse_entry, EntryKind};
     use ocs_plugin_api::host::{InteractiveInputKind, NumberKind};
     let entry_kind = match kind {
-        InteractiveInputKind::Number(NumberKind::Real) => EntryKind::Scalar,
-        InteractiveInputKind::Number(NumberKind::Integer) => EntryKind::Count,
+        InteractiveInputKind::Number(NumberKind::Real)
+        | InteractiveInputKind::PointOrText { number: Some(NumberKind::Real) } => EntryKind::Scalar,
+        InteractiveInputKind::Number(NumberKind::Integer)
+        | InteractiveInputKind::PointOrText { number: Some(NumberKind::Integer) } => EntryKind::Count,
         _ => return text.to_string(),
     };
     parse_entry(text, entry_kind).map_or_else(|_| text.to_string(), |n| n.to_string())
@@ -98,13 +132,21 @@ impl crate::command::CadCommand for PluginInteractiveAdapter {
             .map(plugin_input_kind_to_host)
             .unwrap_or_default()
     }
+    fn point_step_accepts_keywords(&self) -> bool {
+        crate::plugin::guard("InteractiveCommand::input_kind", || self.inner.input_kind())
+            .is_some_and(plugin_point_takes_text)
+    }
+    fn point_step_reads_number(&self) -> bool {
+        crate::plugin::guard("InteractiveCommand::input_kind", || self.inner.input_kind())
+            .is_some_and(plugin_step_reads_number)
+    }
     fn on_text_input(&mut self, text: &str) -> Option<crate::command::CmdResult> {
-        if !self.input_kind().wants_text() {
-            return None;
-        }
         let kind =
             crate::plugin::guard("InteractiveCommand::input_kind", || self.inner.input_kind())
                 .unwrap_or_default();
+        if !plugin_step_takes_text(kind, text) {
+            return None;
+        }
         let text = plugin_step_text(kind, text);
         Some(
             crate::plugin::guard("InteractiveCommand::on_text_input", || {
@@ -448,8 +490,14 @@ impl crate::command::CadCommand for PluginProcessInteractiveAdapter {
     fn input_kind(&self) -> crate::command::InputKind {
         plugin_input_kind_to_host(self.input_kind)
     }
+    fn point_step_accepts_keywords(&self) -> bool {
+        plugin_point_takes_text(self.input_kind)
+    }
+    fn point_step_reads_number(&self) -> bool {
+        plugin_step_reads_number(self.input_kind)
+    }
     fn on_text_input(&mut self, text: &str) -> Option<crate::command::CmdResult> {
-        if !self.input_kind().wants_text() {
+        if !plugin_step_takes_text(self.input_kind, text) {
             return None;
         }
         use ocs_plugin_api::ipc::protocol::InteractiveEvent;
@@ -834,4 +882,37 @@ mod typed_unit_tests {
         // Other text steps are handed the text unchanged.
         assert_eq!(handed_on(InteractiveInputKind::SingleToken, "=2*3"), "=2*3");
     }
+
+    /// What the plugin was handed, `None` when the host kept the text.
+    fn offered(kind: InteractiveInputKind, typed: &str) -> Option<String> {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let mut adapter = PluginInteractiveAdapter {
+            inner: Box::new(Step { kind, seen: Arc::clone(&seen) }),
+        };
+        assert_eq!(adapter.input_kind(), crate::command::InputKind::Point, "{typed}");
+        let taken = adapter.on_text_input(typed).is_some();
+        let text = seen.lock().unwrap().pop();
+        assert_eq!(taken, text.is_some(), "{typed}");
+        text
+    }
+
+    #[test]
+    fn a_point_step_that_takes_text_is_handed_what_is_not_a_point() {
+        let point = InteractiveInputKind::PointOrText { number: None };
+        let number = InteractiveInputKind::PointOrText { number: Some(NumberKind::Real) };
+        // A keyword reaches both; a plain point step still gets no text.
+        assert_eq!(offered(point, "Exit").as_deref(), Some("Exit"));
+        assert_eq!(offered(number, "Exit").as_deref(), Some("Exit"));
+        assert_eq!(offered(InteractiveInputKind::Point, "Exit"), None);
+        // A number is a distance along the cursor for the first, the answer
+        // of the second.
+        assert_eq!(offered(point, "25"), None);
+        assert_eq!(offered(number, "25").as_deref(), Some("25"));
+        assert_eq!(offered(number, "=3/2").as_deref(), Some("1.5"));
+        assert_eq!(offered(number, "45d30'").as_deref(), Some("45d30'"));
+    }
 }
+
+#[cfg(test)]
+#[path = "point_text_tests.rs"]
+mod point_text_tests;

@@ -620,6 +620,10 @@
 /// behind a drawing. A v104 host cannot decode them, so a plugin that sends
 /// them declares v105.
 ///
+/// v105 also appends `InteractiveInputKind::PointOrText`: a point step that also
+/// takes typed text, a keyword or a number. A v104 host cannot decode it, so a
+/// plugin that sends it declares v105.
+///
 /// [`ListTreeRow`]: crate::dialog::ListTreeRow
 pub const API_VERSION: u32 = 105;
 

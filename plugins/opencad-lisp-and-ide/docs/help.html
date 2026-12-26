@@ -1983,16 +1983,16 @@ selected entry: " (vl-princ-to-string pick)))
   <h2><span class="num">R15</span>User input</h2>
   <p>Checked in a headless run that answers the prompts one by one: typed values, typed points and Enter. Picking with the mouse was not part of it.</p>
   <table class="ref"><tr><th>Function</th><th>Meaning</th><th>Status</th><th>Note</th></tr>
-  <tr><td><code>getpoint</code></td><td>Prompts the user to pick a coordinate point in the viewport with optional...</td><td class="st warn">partial</td><td>typed point and Enter work; a keyword from <code>initget</code> is refused with "Invalid point." A typed <code>@2,3</code> does not count from the base point</td></tr>
-  <tr><td><code>getcorner</code></td><td>Prompts the user to pick the opposite corner of a rectangle from base-pt with live...</td><td class="st warn">partial</td><td>typed point works; a keyword from <code>initget</code> is refused with "Invalid point."</td></tr>
+  <tr><td><code>getpoint</code></td><td>Prompts the user to pick a coordinate point in the viewport with optional...</td><td class="st warn">partial</td><td>typed point, keyword from <code>initget</code> and Enter work; a typed <code>@2,3</code> does not count from the base point</td></tr>
+  <tr><td><code>getcorner</code></td><td>Prompts the user to pick the opposite corner of a rectangle from base-pt with live...</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>getint</code></td><td>Prompts the user to enter a whole integer value</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>getreal</code></td><td>Prompts the user to enter a floating-point real number</td><td class="st ok">works</td><td></td></tr>
-  <tr><td><code>getdist</code></td><td>Prompts the user to specify a distance by entering a number or picking two points</td><td class="st warn">partial</td><td>two points work; a typed value is refused with "Invalid point."</td></tr>
-  <tr><td><code>getangle</code></td><td>Prompts the user for an angle in radians measured counter-clockwise from current 0-angle</td><td class="st warn">partial</td><td>two points work; a typed value is refused with "Invalid point."</td></tr>
-  <tr><td><code>getorient</code></td><td>Prompts the user for an absolute orientation angle in radians (0 always east)</td><td class="st warn">partial</td><td>two points work; a typed value is refused with "Invalid point."</td></tr>
+  <tr><td><code>getdist</code></td><td>Prompts the user to specify a distance by entering a number or picking two points</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>getangle</code></td><td>Prompts the user for an angle in radians measured counter-clockwise from current 0-angle</td><td class="st ok">works</td><td></td></tr>
+  <tr><td><code>getorient</code></td><td>Prompts the user for an absolute orientation angle in radians (0 always east)</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>getstring</code></td><td>Prompts the user to enter a text string at the command line</td><td class="st ok">works</td><td></td></tr>
   <tr><td><code>getkword</code></td><td>Prompts the user for one of the keywords previously established by (initget)</td><td class="st ok">works</td><td></td></tr>
-  <tr><td><code>initget</code></td><td>Initializes input constraints (bits: 1=no null, 2=no zero, 4=no negative) and...</td><td class="st warn">partial</td><td>bits work, keywords work with <code>getkword</code>; keywords at a point or object prompt are refused</td></tr>
+  <tr><td><code>initget</code></td><td>Initializes input constraints (bits: 1=no null, 2=no zero, 4=no negative) and...</td><td class="st warn">partial</td><td>bits and keywords work, except a keyword at <code>entsel</code>, which is refused</td></tr>
   <tr><td><code>grread</code></td><td>Reads raw input events during interactive commands: (2 keycode), (3 click-pt), (5...</td><td class="st nc">not checked</td><td>needs live mouse and keyboard events</td></tr>
   <tr><td><code>entsel</code></td><td>Prompts the user to select a single entity in the viewport and returns a list...</td><td class="st warn">partial</td><td>the pick works; a keyword from <code>initget</code> is refused with "Invalid point."</td></tr>
   <tr><td><code>nentsel</code></td><td>Prompts the user to select a single entity or nested subentity in the viewport and...</td><td class="st ok">works</td><td></td></tr>
@@ -2027,7 +2027,7 @@ selected entry: " (vl-princ-to-string pick)))
   <h2><span class="num">!</span>Known limits</h2>
   <p>Found while running the checks above. The second column gives a workaround where there is one.</p>
   <table class="ref"><tr><th>Where</th><th>What happens and what to do</th></tr>
-  <tr><td>Typed answers at point prompts</td><td><code>getdist</code>, <code>getangle</code> and <code>getorient</code> refuse a typed number, and <code>getpoint</code>, <code>getcorner</code> and <code>entsel</code> refuse a keyword set with <code>initget</code>: "Invalid point." Give two points, or ask with <code>getreal</code> or <code>getkword</code> first.</td></tr>
+  <tr><td>Keywords at entsel</td><td><code>entsel</code> refuses a keyword set with <code>initget</code>: "Invalid point." Ask with <code>getkword</code> first.</td></tr>
   <tr><td>getpoint with a base point</td><td>A typed <code>@2,3</code> does not count from the base point (base 1,1 gives 2,3 instead of 3,4), also after setting <code>LASTPOINT</code>. Type the full coordinates or pick the point.</td></tr>
   <tr><td>Dimension variables</td><td>After <code>setvar</code> of <code>DIMSCALE</code>, <code>DIMTXT</code>, <code>DIMASZ</code>, <code>DIMLFAC</code>, <code>DIMDEC</code>, <code>DIMGAP</code> or <code>DIMEXO</code>, <code>getvar</code> still gives the old value. A new dimension did use the <code>DIMSCALE</code> and <code>DIMTXT</code> that were set. Keep the value in your own variable.</td></tr>
   <tr><td>SNAPUNIT, UCSICON, UCSNAME</td><td><code>setvar</code> of <code>SNAPUNIT</code> and <code>UCSICON</code> is not kept; <code>(getvar "UCSNAME")</code> gives <code>nil</code> in the world UCS, not <code>""</code>.</td></tr>
@@ -2078,7 +2078,7 @@ selected entry: " (vl-princ-to-string pick)))
       <h3>Known limits (each one reproduced)</h3>
       <ul>
         <li><b>Error handler:</b> a local <code>*error*</code> runs on an error and on Esc, and can set OSMODE back (checked 2026-12-26).</li>
-        <li><b>Typed answers:</b> a number typed at <code>getdist</code> or <code>getangle</code>, or a keyword typed at <code>getpoint</code>, is refused with "Invalid point." (see Known limits).</li>
+        <li><b>Typed answers:</b> a number at <code>getdist</code> or <code>getangle</code> and a keyword at <code>getpoint</code> reach the routine (checked 2026-12-26); a keyword at <code>entsel</code> does not (see Known limits).</li>
       </ul>
     </div>
     </div>

@@ -5282,10 +5282,11 @@ impl OpenCadRustBridge {
         let (bits, keywords) = self.init_get_state.take().unwrap_or((0, String::new()));
         let kws = parse_initget_keywords(&keywords);
         flush_lisp_output();
-        let bridge = self.get_or_start_interactive(prompt, InteractionMode::PointWithText)?;
+        let number = point_step_number(bits, &kws);
+        let bridge = self.get_or_start_interactive(prompt, InteractionMode::PointWithText { number })?;
         let p = if prompt.is_empty() { None } else { Some(prompt) };
         loop {
-            match bridge.get_point_or_text_with_rubber_band(p, rb.clone()) {
+            match bridge.get_point_or_text_with_rubber_band(p, rb.clone(), number) {
                 PointOrTextResult::Point(pt) => {
                     self.sysvars.insert("LASTPOINT".into(), DxfValue::Point(pt));
                     return Ok(GetInput::Value(pt));
@@ -7671,7 +7672,8 @@ impl CadBridge for OpenCadRustBridge {
         } else {
             prompt
         };
-        let bridge = self.get_or_start_interactive(p_init, InteractionMode::PointWithText)?;
+        let number = Some(ocs_plugin_api::host::NumberKind::Real);
+        let bridge = self.get_or_start_interactive(p_init, InteractionMode::PointWithText { number })?;
 
         let p1 = if let Some(pt) = base_pt {
             pt
@@ -7682,7 +7684,7 @@ impl CadBridge for OpenCadRustBridge {
                 prompt
             };
             loop {
-                match bridge.get_point_or_text_with_rubber_band(Some(p1_prompt), None) {
+                match bridge.get_point_or_text_with_rubber_band(Some(p1_prompt), None, number) {
                     PointOrTextResult::Point(pt) => {
                         self.sysvars.insert("LASTPOINT".into(), DxfValue::Point(pt));
                         break pt;
@@ -7739,7 +7741,7 @@ impl CadBridge for OpenCadRustBridge {
         };
         let rb = RubberBandSpec::Line { from: p1, color: None };
         loop {
-            match bridge.get_point_or_text_with_rubber_band(Some(p2_prompt), Some(rb.clone())) {
+            match bridge.get_point_or_text_with_rubber_band(Some(p2_prompt), Some(rb.clone()), number) {
                 PointOrTextResult::Point(pt2) => {
                     self.sysvars.insert("LASTPOINT".into(), DxfValue::Point(pt2));
                     let dx = pt2[0] - p1[0];
@@ -7865,13 +7867,14 @@ impl CadBridge for OpenCadRustBridge {
         } else {
             prompt
         };
-        let bridge = self.get_or_start_interactive(p_init, InteractionMode::PointWithText)?;
+        let number = Some(ocs_plugin_api::host::NumberKind::Real);
+        let bridge = self.get_or_start_interactive(p_init, InteractionMode::PointWithText { number })?;
 
         let p1 = if let Some(pt) = base_pt {
             pt
         } else {
             loop {
-                match bridge.get_point_or_text_with_rubber_band(Some(p_init), None) {
+                match bridge.get_point_or_text_with_rubber_band(Some(p_init), None, number) {
                     PointOrTextResult::Point(pt) => {
                         self.sysvars.insert("LASTPOINT".into(), DxfValue::Point(pt));
                         break pt;
@@ -7929,7 +7932,7 @@ impl CadBridge for OpenCadRustBridge {
         };
         let rb = RubberBandSpec::Line { from: p1, color: None };
         loop {
-            match bridge.get_point_or_text_with_rubber_band(Some(p2_prompt), Some(rb.clone())) {
+            match bridge.get_point_or_text_with_rubber_band(Some(p2_prompt), Some(rb.clone()), number) {
                 PointOrTextResult::Point(pt2) => {
                     self.sysvars.insert("LASTPOINT".into(), DxfValue::Point(pt2));
                     let raw = (pt2[1] - p1[1]).atan2(pt2[0] - p1[0]);
@@ -11859,6 +11862,20 @@ pub(crate) fn parse_initget_keywords(spec: &str) -> Vec<InitGetKeyword> {
         .collect()
 }
 
+/// How a point step reads a bare number: as a distance along the cursor
+/// (`None`), unless `initget` lets it be the answer, through a keyword that is
+/// a number ("2") or through any text (bit 128).
+pub(crate) fn point_step_number(
+    bits: i32,
+    kws: &[InitGetKeyword],
+) -> Option<ocs_plugin_api::host::NumberKind> {
+    let numeric = |k: &InitGetKeyword| {
+        let digits = k.name.chars().take_while(|c| c.is_ascii_digit()).count();
+        digits > 0 && digits >= k.min_len
+    };
+    (bits & 128 != 0 || kws.iter().any(numeric)).then_some(ocs_plugin_api::host::NumberKind::Real)
+}
+
 /// Match typed text to a keyword: case-insensitive, accepts an abbreviation of at least `min_len`.
 pub(crate) fn match_initget_keyword(kws: &[InitGetKeyword], input: &str) -> Option<String> {
     let typed = input.trim().to_lowercase();
@@ -12885,6 +12902,72 @@ mod tests {
         assert_eq!(bbox, Some([100.0, 100.0, 110.0, 105.0]));
         assert!(lisp_cad::dxf::check_spatial("W", Some(&[[90.0, 90.0, 0.0], [120.0, 120.0, 0.0]]), bbox));
         assert!(!lisp_cad::dxf::check_spatial("W", Some(&[[0.0, 0.0, 0.0], [20.0, 20.0, 0.0]]), bbox));
+    }
+
+    #[test]
+    fn a_point_step_reads_a_number_as_the_answer_only_when_initget_allows_it() {
+        use ocs_plugin_api::host::NumberKind::Real;
+        let number = |bits, spec| point_step_number(bits, &parse_initget_keywords(spec));
+        assert_eq!(number(0, ""), None);
+        assert_eq!(number(1, "Exit 3P Undo"), None);
+        assert_eq!(number(0, "1 2 Exit"), Some(Real));
+        assert_eq!(number(128, ""), Some(Real));
+    }
+
+    /// Keywords and numbers typed at the point steps reach the routine.
+    #[test]
+    fn typed_answers_reach_the_routine_at_its_point_steps() {
+        use ocs_plugin_api::host::{CommandStep, InteractiveCommand, InteractiveInputKind, NumberKind};
+        let code = r#"
+            (defun c:cmdtypedpoints (/ p c d a)
+              (initget "Exit")
+              (setq p (getpoint "\nPoint: "))
+              (initget "Exit")
+              (setq c (getcorner '(0 0 0) "\nCorner: "))
+              (setq d (getdist "\nDistance: "))
+              (setq a (getangle '(0 0 0) "\nAngle: "))
+              (princ (strcat "\nTYPED=" p "|" c "|" (rtos d 2 2) "|" (rtos a 2 4)))
+              (princ))
+        "#;
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (worker_tx, _) = std::sync::mpsc::channel();
+        let _ = get_task_tx().send(LispTask::Eval { code: code.to_string(), resp: tx, worker_tx });
+        assert!(rx.recv().unwrap().is_ok());
+
+        let (worker_tx, worker_rx) = std::sync::mpsc::channel();
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        let _ = get_task_tx().send(LispTask::ExecuteCommand {
+            lisp_call: "(c:cmdtypedpoints)".to_string(),
+            worker_tx,
+            done: done_tx,
+        });
+        let mut mock_host = crate::context::DebugHost::new(None);
+        let mut cmd = loop {
+            match worker_rx.recv().unwrap() {
+                WorkerMsg::HostCall(mut task) => task(&mut mock_host),
+                WorkerMsg::Suspended(t) => panic!("unexpected suspend {t}"),
+                WorkerMsg::InteractiveStarted(c) => break c,
+                WorkerMsg::Finished(r) => panic!("Unexpected early finish: {:?}", r),
+            }
+        };
+        let distance = InteractiveInputKind::PointOrText { number: None };
+        let answer = InteractiveInputKind::PointOrText { number: Some(NumberKind::Real) };
+        for (kind, typed) in [(distance, "Exit"), (distance, "exit"), (answer, "25")] {
+            assert_eq!(cmd.input_kind(), kind, "{typed}");
+            assert!(matches!(cmd.on_text_input(typed), CommandStep::NeedPoint), "{typed}");
+        }
+        assert_eq!(cmd.input_kind(), answer);
+        match cmd.on_text_input("90") {
+            CommandStep::Dispatch(d) => {
+                let ticket = d.strip_prefix(FLUSH_OUTPUT_COMMAND).expect("flush").trim().to_string();
+                flush_pending_command_output(&mut mock_host, &ticket);
+            }
+            CommandStep::Done => {}
+            other => panic!("final: {}", step_name(&other)),
+        }
+        done_rx.recv().unwrap();
+        let out = mock_host.captured_output.lock().unwrap().clone();
+        assert!(out.iter().any(|l| l == "TYPED=Exit|Exit|25|1.5708"), "{out:?}");
     }
 
     #[test]
@@ -15549,9 +15632,9 @@ mod tests {
             }
         };
 
-        // 1. getpoint -> Point
+        // 1. getpoint -> a point step that also takes text
         assert!(cmd.modal_dialog().is_none(), "getpoint must not open a dialog");
-        assert_eq!(cmd.input_kind(), InteractiveInputKind::Point);
+        assert_eq!(cmd.input_kind(), InteractiveInputKind::PointOrText { number: None });
         assert!(matches!(cmd.on_point([1.0, 2.0, 0.0]), CommandStep::NeedPoint));
 
         // 2. getstring (has_spaces = false) -> FreeText so casing & literal text survive before space truncation
@@ -15744,7 +15827,7 @@ TSP=" (rtos r 2 2) "|" (if ss "ss" "nil") "|" (if b "pt" "nil")))
         assert!(matches!(step, CommandStep::NeedPoint), "sel enter: {}", step_name(&step));
         // Point step
         assert!(!cmd.is_selection_gathering());
-        assert_eq!(cmd.input_kind(), InteractiveInputKind::Point);
+        assert_eq!(cmd.input_kind(), InteractiveInputKind::PointOrText { number: None });
         let step = cmd.on_point([1.0, 1.0, 0.0]);
         assert!(matches!(step, CommandStep::NeedPoint), "point 1: {}", step_name(&step));
         let step = cmd.on_point([2.0, 2.0, 0.0]);
@@ -15826,7 +15909,7 @@ NEGF=empty"))
         assert!(matches!(step, CommandStep::NeedPoint), "sel enter: {}", step_name(&step));
         // The command must now ask for the base point; before the fix it had ended with an empty set.
         assert!(!cmd.is_selection_gathering());
-        assert_eq!(cmd.input_kind(), InteractiveInputKind::Point);
+        assert_eq!(cmd.input_kind(), InteractiveInputKind::PointOrText { number: None });
         let step = cmd.on_point([1.0, 1.0, 0.0]);
         match step {
             CommandStep::Dispatch(d) => {

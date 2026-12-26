@@ -951,6 +951,11 @@ mod tests {
             discriminant(&InteractiveInputKind::Number(crate::host::NumberKind::Real)),
             3
         );
+        // v105 appends the point step that also takes text.
+        assert_eq!(
+            discriminant(&InteractiveInputKind::PointOrText { number: None }),
+            4
+        );
     }
 
     #[test]

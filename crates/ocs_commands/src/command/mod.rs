@@ -3902,6 +3902,11 @@ pub trait MeasurementReadout {
     fn measurement_angles(&self) -> Vec<MeasurementAngle> {
         Vec::new()
     }
+    /// The cursor moved away from the last click: forget the areas picked
+    /// there. Whether there were any.
+    fn drop_shown_areas(&self) -> bool {
+        false
+    }
     /// The step shows only its labels in the drawing: its prompt stays on the
     /// command line, where it cannot cover them.
     fn hides_cursor_prompt(&self) -> bool {

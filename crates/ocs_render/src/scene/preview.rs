@@ -247,6 +247,9 @@ impl Scene {
                         models.push(model);
                     }
                 }
+                AreaPreviewSource::Measured { rings, plane } => {
+                    models.extend(Self::measured_area_hatch(rings, *plane));
+                }
             }
         }
         self.previews.preview_hatches = std::sync::Arc::new(models);
@@ -377,6 +380,45 @@ impl Scene {
             draw_depth: 0.0,
         };
         Self::style_area_preview_hatch(&mut model, subtract);
+        Some(model)
+    }
+
+    /// The green fill of a measured area. `rings` are in `plane`: the outline,
+    /// then the islands.
+    fn measured_area_hatch(
+        rings: &[Vec<[f64; 2]>],
+        plane: crate::entities::transform::WorkingPlane,
+    ) -> Option<HatchModel> {
+        let world = |&[x, y]: &[f64; 2]| plane.to_world(glam::DVec3::new(x, y, 0.0));
+        let flat: Vec<Vec<[f64; 2]>> = rings
+            .iter()
+            .map(|ring| {
+                ring.iter()
+                    .map(|p| world(p).truncate().to_array())
+                    .collect()
+            })
+            .collect();
+        let mut model = Self::area_preview_hatch(&flat, false)?;
+        // From its first point, so that a place far from the origin costs no
+        // precision.
+        let anchor = *rings.first()?.first()?;
+        let mut outline = Vec::new();
+        for ring in rings {
+            if !outline.is_empty() {
+                outline.push([f32::NAN, f32::NAN]);
+            }
+            outline.extend(
+                ring.iter()
+                    .map(|p| [(p[0] - anchor[0]) as f32, (p[1] - anchor[1]) as f32]),
+            );
+        }
+        model.fill_plane = Some(crate::scene::model::hatch_model::FillPlane {
+            origin: world(&anchor).to_array(),
+            x_axis: plane.x.to_array(),
+            y_axis: plane.y.to_array(),
+        });
+        model.fill_plane_boundary = Some(std::sync::Arc::new(outline));
+        model.color = [0.15, 0.80, 0.30, 0.30];
         Some(model)
     }
 
@@ -812,6 +854,11 @@ pub struct AreaPreviewRegion {
 pub enum AreaPreviewSource {
     Handles(Vec<Handle>),
     Boundary(Vec<[f64; 2]>),
+    /// An area measured in `plane`: its outline, then its islands.
+    Measured {
+        rings: Vec<Vec<[f64; 2]>>,
+        plane: crate::entities::transform::WorkingPlane,
+    },
 }
 
 #[cfg(test)]

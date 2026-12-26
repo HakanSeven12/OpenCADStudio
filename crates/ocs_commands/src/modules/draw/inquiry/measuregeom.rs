@@ -16,7 +16,8 @@
 //              3D solid gives its own volume), with Add / Subtract volume.
 //   Quick    — no picks: as the cursor moves, the nearest geometry along the
 //              working plane's X and Y axes is measured live, each value
-//              beside its line; a click prints them.
+//              beside its line; a click prints them, or measures the closed
+//              area it lands in. Shift+click adds or removes an area.
 //   Mode     — whether the command starts in quick measure (a profile setting).
 //
 // All arithmetic is kept in f64 (picked points stay full precision; downcasting
@@ -31,8 +32,10 @@ use ocs_geom::geom2d::{intersect, Curve, Line, Tolerance, Transform, XLine};
 use rustc_hash::FxHashMap;
 
 use crate::command::{
-    CadCommand, CmdOption, CmdResult, MeasurementAngle, MeasurementLabel, WorkingPlane,
+    AreaPreviewRegion, AreaPreviewSource, CadCommand, CmdOption, CmdResult, MeasurementAngle,
+    MeasurementLabel, WorkingPlane,
 };
+use crate::modules::draw::draw::hatch::point_in_polygon;
 use crate::modules::draw::draw::polyline::{arc_for, compute_bulge, seg_exit_tangent, Sub};
 use crate::modules::draw::inquiry::area::{AreaCommand, AreaMeasurement};
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
@@ -167,6 +170,26 @@ pub struct MeasureGeomCommand {
         std::cell::RefCell<Option<rustc_hash::FxHashMap<Handle, crate::scene::BoundarySource>>>,
     /// QUICK: the true curves of the block references it met.
     quick_blocks: std::cell::RefCell<QuickBlocks>,
+    /// QUICK: the areas the clicks picked, shown until the cursor moves away.
+    quick_areas: std::cell::RefCell<Vec<PickedArea>>,
+    shift: bool,
+}
+
+/// A closed area a QUICK click picked.
+struct PickedArea {
+    /// Its outline, then its islands, in the working plane.
+    rings: Vec<Vec<[f64; 2]>>,
+    area: f64,
+    perimeter: f64,
+}
+
+impl PickedArea {
+    fn contains(&self, point: [f64; 2]) -> bool {
+        // Inside the outline and outside each island: the islands of one area
+        // do not overlap.
+        let inside = |ring: &&Vec<[f64; 2]>| point_in_polygon(point, ring);
+        self.rings.iter().filter(inside).count() == 1
+    }
 }
 
 /// The blocks QUICK read, and the curves of the references its lines reached.
@@ -234,6 +257,8 @@ impl MeasureGeomCommand {
             quick_angles: std::cell::RefCell::new(Vec::new()),
             quick_sources: std::cell::RefCell::new(None),
             quick_blocks: std::cell::RefCell::default(),
+            quick_areas: std::cell::RefCell::default(),
+            shift: false,
         }
     }
 
@@ -277,6 +302,7 @@ impl MeasureGeomCommand {
         self.picked = None;
         self.quick_labels.borrow_mut().clear();
         self.quick_angles.borrow_mut().clear();
+        self.quick_areas.borrow_mut().clear();
     }
 
     /// Print a finished measurement: MEASUREGEOM goes back to its option
@@ -1826,13 +1852,11 @@ impl MeasureGeomCommand {
         ))
     }
 
-    /// QUICK click: the area and perimeter of the closed region around `pt`.
-    fn quick_area(&self, pt: DVec3) -> Option<String> {
+    /// The closed region around `xy`, in the working plane.
+    fn quick_area(&self, xy: [f64; 2]) -> Option<PickedArea> {
         let sources = self.quick_sources.borrow();
         let sources = sources.as_ref()?;
         let blocks = &self.quick_blocks.borrow().blocks;
-        let local = self.plane.to_local(pt);
-        let xy = [local.x, local.y];
         let faces = crate::scene::boundary_faces_around(sources, xy, 0.0);
         let rings = crate::modules::draw::draw::hatch::resolve_hatch_rings(&faces, xy)?;
         let (outer, holes) = rings.split_first()?;
@@ -1842,7 +1866,48 @@ impl MeasureGeomCommand {
             area -= a;
             perimeter += p;
         }
-        Some(Self::area_perimeter_msg(area, perimeter))
+        Some(PickedArea {
+            rings,
+            area,
+            perimeter,
+        })
+    }
+
+    /// QUICK click: a closed area around `pt`, else the values at the cursor.
+    /// With Shift the area joins the ones shown, or leaves them.
+    fn quick_click(&mut self, pt: DVec3) -> CmdResult {
+        let local = self.plane.to_local(pt);
+        let xy = [local.x, local.y];
+        let keep = self.shift && !self.quick_areas.get_mut().is_empty();
+        if !keep {
+            self.quick_areas.get_mut().clear();
+        }
+        let shown = self
+            .quick_areas
+            .get_mut()
+            .iter()
+            .position(|area| area.contains(xy));
+        if let Some(index) = shown {
+            self.quick_areas.get_mut().remove(index);
+        } else if let Some(area) = self.quick_area(xy) {
+            self.quick_areas.get_mut().push(area);
+        } else if !keep {
+            return match self.quick.borrow().clone() {
+                // Printed only: each value already sits beside its line.
+                Some(text) => CmdResult::ReportMessage(text),
+                None => CmdResult::NeedPoint,
+            };
+        }
+        // The report clears the preview lines the labels sit beside.
+        self.quick_labels.get_mut().clear();
+        self.quick_angles.get_mut().clear();
+        let areas = self.quick_areas.get_mut();
+        if areas.is_empty() {
+            return CmdResult::NeedPoint;
+        }
+        let area = areas.iter().map(|picked| picked.area).sum();
+        let perimeter = areas.iter().map(|picked| picked.perimeter).sum();
+        CmdResult::ReportMeasurement(Self::area_perimeter_msg(area, perimeter))
     }
 
     /// QUICK measurement lines (world) and readout for crossings `hits`.
@@ -2059,9 +2124,10 @@ impl CadCommand for MeasureGeomCommand {
 
     fn set_working_plane(&mut self, plane: WorkingPlane) {
         if plane != self.plane {
-            // Both hold what is on the plane before.
+            // All hold what is on the plane before.
             *self.quick_sources.borrow_mut() = None;
             self.quick_blocks.borrow_mut().seen.clear();
+            self.quick_areas.borrow_mut().clear();
         }
         self.plane = plane;
     }
@@ -2226,17 +2292,7 @@ impl CadCommand for MeasureGeomCommand {
             return self.invalid_option();
         }
         if self.mode == Mode::Quick {
-            if let Some(area) = self.quick_area(pt) {
-                // The report clears the preview lines the labels sit beside.
-                self.quick_labels.borrow_mut().clear();
-                self.quick_angles.borrow_mut().clear();
-                return CmdResult::ReportMeasurement(area);
-            }
-            return match self.quick.borrow().clone() {
-                // Printed only: each value already sits beside its line.
-                Some(text) => CmdResult::ReportMessage(text),
-                None => CmdResult::NeedPoint,
-            };
+            return self.quick_click(pt);
         }
         if matches!(self.mode, Mode::Distance | Mode::Angle | Mode::Area) && !pt.is_finite() {
             return CmdResult::ReportError(crate::tr!("measurement", "invalid-point"));
@@ -2398,6 +2454,18 @@ impl CadCommand for MeasureGeomCommand {
         Some(self)
     }
 
+    fn modifier_keys_mut(&mut self) -> Option<&mut dyn crate::command::ModifierKeys> {
+        Some(self)
+    }
+
+    fn point_step_details(&self) -> Option<&dyn crate::command::PointStepDetails> {
+        Some(self)
+    }
+
+    fn host_display(&self) -> Option<&dyn crate::command::HostDisplay> {
+        Some(self)
+    }
+
     fn object_point_pick(&self) -> Option<&dyn crate::command::ObjectPointPick> {
         Some(self)
     }
@@ -2480,6 +2548,11 @@ impl crate::command::ObjectPointPick for MeasureGeomCommand {
         if self.mode != Mode::Quick || !cursor.is_finite() {
             return Vec::new();
         }
+        // Nothing is measured beside the areas shown: it would cover them.
+        if !self.quick_areas.borrow().is_empty() {
+            *self.quick.borrow_mut() = None;
+            return Vec::new();
+        }
         if self.quick_sources.borrow().is_none() {
             let sources = scene.boundary_sources_on_plane(self.plane, 1e-6);
             // A click has no drawing to read them from.
@@ -2519,7 +2592,38 @@ impl crate::command::ObjectPointPick for MeasureGeomCommand {
     }
 }
 
+impl crate::command::ModifierKeys for MeasureGeomCommand {
+    fn set_shift(&mut self, shift: bool) {
+        self.shift = shift;
+    }
+}
+
+impl crate::command::PointStepDetails for MeasureGeomCommand {
+    // Shift adds an area; it must not also hold the cursor on an axis from a
+    // point that another option took before.
+    fn wants_raw_point(&self) -> bool {
+        self.mode == Mode::Quick
+    }
+}
+
+impl crate::command::HostDisplay for MeasureGeomCommand {
+    fn area_preview_regions(&self) -> Option<Vec<AreaPreviewRegion>> {
+        let areas = self.quick_areas.borrow();
+        let region = |area: &PickedArea| AreaPreviewRegion {
+            source: AreaPreviewSource::Measured {
+                rings: area.rings.clone(),
+                plane: self.plane,
+            },
+            subtract: false,
+        };
+        Some(areas.iter().map(region).collect())
+    }
+}
+
 impl crate::command::MeasurementReadout for MeasureGeomCommand {
+    fn drop_shown_areas(&self) -> bool {
+        !std::mem::take(&mut *self.quick_areas.borrow_mut()).is_empty()
+    }
     fn has_measurement_readout(&self) -> bool {
         true
     }

@@ -28,7 +28,33 @@ impl MeasurementDisplay {
     }
 }
 
+/// How far, in pixels, the cursor may move from a click that measured an area
+/// before the area goes.
+const AREA_STAYS: f32 = 6.0;
+
 impl OpenCADStudio {
+    /// The cursor is at `p`: the areas picked with a click it has left go, and
+    /// their box with them. Shift keeps them, to pick more.
+    pub(super) fn drop_left_areas(&mut self, index: usize, p: Point) {
+        if self.keys.shift_down {
+            return;
+        }
+        let tab = &mut self.tabs[index];
+        let Some(result) = &tab.measurement.result else {
+            return;
+        };
+        let dropped = result.anchor.distance(p) > AREA_STAYS
+            && tab
+                .active_cmd
+                .as_ref()
+                .and_then(|command| command.live_readout())
+                .is_some_and(|readout| readout.drop_shown_areas());
+        if dropped {
+            tab.measurement.dismiss_result();
+            self.refresh_area_preview(index);
+        }
+    }
+
     pub(super) fn remember_measurement(&mut self, text: &str) {
         let tab = &mut self.tabs[self.active_tab];
         if tab

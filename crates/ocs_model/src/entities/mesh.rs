@@ -1398,19 +1398,17 @@ pub fn append_feature_edge(
 /// modes, so smooth curved meshes show their outline, not every facet.
 pub const DEFAULT_EDGE_SMOOTH: f32 = 1.0;
 
-/// The edges of `edges` worth drawing: boundary edges, edges shared by
-/// more than two faces, and those whose two faces meet at more than
-/// `edge_smooth` degrees (VSEDGESMOOTH).
+/// The edges of `faces` worth drawing, each once: boundary edges, edges
+/// shared by more than two faces, and those whose two faces meet at more than
+/// `edge_smooth` degrees (VSEDGESMOOTH). `shown` says whether a face shows the
+/// edge that starts at one of its corners; one face that does is enough.
 pub fn crease_edges(
     vertices: &[[f64; 3]],
     faces: &[Vec<usize>],
-    edges: std::collections::HashSet<(usize, usize)>,
+    shown: impl Fn(usize, usize) -> bool,
     edge_smooth: f32,
-) -> std::collections::HashSet<(usize, usize)> {
+) -> Vec<[usize; 2]> {
     let crease = f64::from(edge_smooth.clamp(0.0, 180.0)).to_radians();
-    if crease <= 0.0 {
-        return edges;
-    }
     // Newell normals: right for any planar polygon, sane for a warped one.
     let normal = |face: &Vec<usize>| {
         let mut n = glam::DVec3::ZERO;
@@ -1425,27 +1423,38 @@ pub fn crease_edges(
         }
         n.normalize_or_zero()
     };
-    let mut adjacent: std::collections::HashMap<(usize, usize), Vec<glam::DVec3>> =
-        std::collections::HashMap::new();
-    for face in faces {
-        let n = normal(face);
-        for k in 0..face.len() {
-            let key = edge_key(face[k], face[(k + 1) % face.len()]);
-            if edges.contains(&key) {
-                adjacent.entry(key).or_default().push(n);
+    // One entry per side of a face: its two vertices, then the face. Sorted,
+    // the faces that share an edge stand side by side. A terrain has millions
+    // of edges, and a list of faces for each took ten times the memory.
+    let mut sides: Vec<(u32, u32, u32)> = Vec::with_capacity(faces.iter().map(Vec::len).sum());
+    for (index, face) in faces.iter().enumerate() {
+        for corner in 0..face.len() {
+            let (a, b) = edge_key(face[corner], face[(corner + 1) % face.len()]);
+            if b < vertices.len() {
+                let hidden = u32::from(!shown(index, corner));
+                sides.push((a as u32, b as u32, (index as u32) << 1 | hidden));
             }
         }
     }
+    sides.sort_unstable();
+    let normals: Vec<glam::DVec3> = if crease > 0.0 {
+        faces.iter().map(normal).collect()
+    } else {
+        Vec::new()
+    };
     let cos_crease = crease.cos();
-    edges
-        .into_iter()
-        .filter(|key| match adjacent.get(key).map(Vec::as_slice) {
-            Some([a, b]) if *a != glam::DVec3::ZERO && *b != glam::DVec3::ZERO => {
-                // Faces wound either way: the fold is the smaller angle.
-                a.dot(*b).abs() < cos_crease
-            }
-            _ => true,
-        })
+    let folds = |sides: &[(u32, u32, u32)]| match sides {
+        [(.., a), (.., b)] if crease > 0.0 => {
+            let (a, b) = (normals[(a >> 1) as usize], normals[(b >> 1) as usize]);
+            // Faces wound either way: the fold is the smaller angle.
+            a == glam::DVec3::ZERO || b == glam::DVec3::ZERO || a.dot(b).abs() < cos_crease
+        }
+        _ => true,
+    };
+    sides
+        .chunk_by(|p, q| (p.0, p.1) == (q.0, q.1))
+        .filter(|sides| sides.iter().any(|side| side.2 & 1 == 0) && folds(sides))
+        .map(|sides| [sides[0].0 as usize, sides[0].1 as usize])
         .collect()
 }
 
@@ -1653,15 +1662,6 @@ mod crease_edge_tests {
     /// #1860: an edge between coplanar faces is not drawn; one at a fold is.
     #[test]
     fn flat_shared_edges_hide_and_folds_show() {
-        let edges_of = |faces: &[Vec<usize>]| {
-            let mut edges = std::collections::HashSet::new();
-            for face in faces {
-                for k in 0..face.len() {
-                    edges.insert(edge_key(face[k], face[(k + 1) % face.len()]));
-                }
-            }
-            edges
-        };
         // Two quads side by side in one plane share edge 1–4.
         let flat = [
             [0.0, 0.0, 0.0],
@@ -1672,8 +1672,8 @@ mod crease_edge_tests {
             [2.0, 1.0, 0.0],
         ];
         let faces = vec![vec![0, 1, 4, 3], vec![1, 2, 5, 4]];
-        let kept = crease_edges(&flat, &faces, edges_of(&faces), DEFAULT_EDGE_SMOOTH);
-        assert!(!kept.contains(&edge_key(1, 4)));
+        let kept = crease_edges(&flat, &faces, |_, _| true, DEFAULT_EDGE_SMOOTH);
+        assert!(!kept.contains(&[1, 4]));
         assert_eq!(kept.len(), 6, "the outline stays");
         // The second quad folded up by 90° keeps the shared edge.
         let folded = [
@@ -1684,7 +1684,14 @@ mod crease_edge_tests {
             [1.0, 1.0, 0.0],
             [1.0, 1.0, 1.0],
         ];
-        let kept = crease_edges(&folded, &faces, edges_of(&faces), DEFAULT_EDGE_SMOOTH);
-        assert!(kept.contains(&edge_key(1, 4)));
+        let kept = crease_edges(&folded, &faces, |_, _| true, DEFAULT_EDGE_SMOOTH);
+        assert!(kept.contains(&[1, 4]));
+        // Hidden by one of its two faces it is still drawn, by both it is not.
+        let kept = crease_edges(&folded, &faces, |face, corner| (face, corner) != (0, 1), DEFAULT_EDGE_SMOOTH);
+        assert!(kept.contains(&[1, 4]));
+        let hidden = |face, corner| (face, corner) != (0, 1) && (face, corner) != (1, 3);
+        let kept = crease_edges(&folded, &faces, hidden, DEFAULT_EDGE_SMOOTH);
+        assert!(!kept.contains(&[1, 4]));
+        assert_eq!(kept.len(), 6);
     }
 }

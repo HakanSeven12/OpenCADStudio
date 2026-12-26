@@ -4018,7 +4018,7 @@ impl Scene {
         // wires use kicks in (pure black on dark bg → white, pure white
         // on light bg → black). Without this, ACIS meshes ignore
         // `adapt_to_bg` and stay invisible against matching bg colours.
-        let entries: Vec<(Handle, EntityType, [f32; 4], bool)> = self
+        let entries: Vec<(Handle, &EntityType, [f32; 4], bool)> = self
             .session.document
             .entities()
             .filter_map(|e| match e {
@@ -4044,7 +4044,7 @@ impl Scene {
                     }
                     let color = self.render_style(e).0;
                     let top_level = layout_blocks.contains(&e.common().owner_handle);
-                    Some((handle, e.clone(), color, top_level))
+                    Some((handle, e, color, top_level))
                 }
                 _ => None,
             })
@@ -4064,7 +4064,7 @@ impl Scene {
             .into_par_iter()
             .filter_map(|(handle, entity, color, top_level)| {
                 crate::scene::convert::solid3d_tess::tessellate_volume(
-                    &entity,
+                    entity,
                     color,
                     facet_res,
                     chordal_deflection,
@@ -4074,7 +4074,7 @@ impl Scene {
                 .map(|mut mesh| {
                     let material = crate::scene::model::material_model::resolve_material_with_base(
                         &self.session.document,
-                        &entity,
+                        entity,
                         color,
                         None,
                         self.models.material_base_dir.as_deref(),
@@ -4087,7 +4087,7 @@ impl Scene {
                     crate::scene::model::visual_style_model::apply_mesh_visual_style(
                         &mut mesh,
                         &self.session.document,
-                        &entity,
+                        entity,
                     );
                     let mesh = if top_level {
                         offset_mesh_lod_set(mesh)

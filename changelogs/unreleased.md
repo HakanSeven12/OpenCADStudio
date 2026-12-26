@@ -97,6 +97,10 @@ Zoom stays under the cursor in rotated viewports and at large coordinates. The c
 
 A built corridor keeps millions of short texts in its record, the codes of every point and link at every station. Drawing one read the whole record several times over. It is now read once for its links, and its references are read without the texts.
 
+## Drawings with a terrain
+
+A drawing with a large terrain or another large mesh opens faster and with less memory. The program worked out which edges of a mesh to draw by keeping a separate list of faces for each edge. It now sorts the edges once. Without a window, a drawing with a terrain of 1.2 million triangles opens in 2.4 s where it took 3.1 s, and needs 330 MB less at its highest. The edges drawn are the same.
+
 ## Architectural objects
 
 Walls, doors, windows, openings, stairs and multi-view blocks of architectural drawings are drawn from their own data, and MOVE, COPY, ROTATE, MIRROR, SCALE, ERASE and arrays work on them.

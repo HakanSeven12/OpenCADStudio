@@ -1015,3 +1015,7 @@ mod las_attach_tests;
 #[cfg(test)]
 #[path = "cloud_georeference_tests.rs"]
 mod cloud_georeference_tests;
+
+#[cfg(test)]
+#[path = "cloud_hide_tests.rs"]
+mod cloud_hide_tests;

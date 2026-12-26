@@ -53,7 +53,8 @@ impl Scene {
             source.wires.len() >= Self::INTERACTION_INDEX_MIN_WIRES
                 && self.interaction_source_is_resident(&source.wires, bounds.height)
         }) {
-            let candidates = self.resident_grip_snap_xy(cache, source.wires, query, area);
+            let candidates =
+                self.without_hidden_clouds(self.resident_grip_snap_xy(cache, source.wires, query, area));
             // Only expanded inserts are cached. Query the point table at
             // the current cursor position, just like an ordinary snap.
             if !source.points.is_empty() {

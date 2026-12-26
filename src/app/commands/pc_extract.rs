@@ -16,9 +16,11 @@ fn dvec(v: document::types::Vector3) -> DVec3 {
 }
 
 impl OpenCADStudio {
-    /// The points each point cloud shows (the renderer's placed set).
+    /// The points each point cloud shows in the current view (the renderer's
+    /// placed set).
     fn extraction_clouds(&self, i: usize) -> Clouds {
         let document = &self.tabs[i].scene.session.document;
+        let concealed = self.tabs[i].scene.hidden_clouds();
         let mut clouds = Vec::new();
         for entity in document.entities() {
             let document::EntityType::Extended(extended) = entity else {
@@ -28,6 +30,9 @@ impl OpenCADStudio {
                 continue;
             };
             let common = entity.common();
+            if concealed.contains(&common.handle) {
+                continue;
+            }
             // The colour the renderer places with, so its cached points are reused.
             let color = if matches!(common.color, document::types::Color::ByLayer) {
                 document

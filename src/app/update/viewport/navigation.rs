@@ -383,7 +383,12 @@ impl OpenCADStudio {
     /// render-mode / grid display. No-op if already active.
     pub(in crate::app) fn focus_model_pane(&mut self, idx: usize) {
         let i = self.active_tab;
+        let hidden_before = self.tabs[i].scene.hidden_clouds();
         if self.tabs[i].scene.set_active_model_tile(idx) {
+            // A selected point cloud has its grips only where it shows.
+            if self.tabs[i].active_grip.is_none() && self.tabs[i].scene.hidden_clouds() != hidden_before {
+                self.refresh_selected_grips();
+            }
             self.snap_ui.snap_dwell = None;
             self.tabs[i].snap_result = None;
             self.tabs[i].scene.epochs.camera_generation += 1;

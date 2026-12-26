@@ -1,5 +1,5 @@
 ---
-summary: Splits a plan too large for one sheet over several layouts, at any paper size and any scale, with one locked viewport on each.
+summary: Splits a plan too large for one sheet over several layouts, at any paper size and any scale, with one locked viewport on each, match lines and "continued on" labels.
 related: MVIEW, LAYOUT, PAGESETUP, VPSCALE, PUBLISH, SECTIONSHEETS
 ---
 
@@ -13,6 +13,13 @@ related: MVIEW, LAYOUT, PAGESETUP, VPSCALE, PUBLISH, SECTIONSHEETS
 
 The number of sheets follows from the paper and the scale. The layouts are named after the set: `Plan 01`, `Plan 02` and so on, along the top row from the left, then the next row. The sheets are centred on the plan area.
 
+## Match lines
+Where a neighbouring sheet goes on, a sheet has a match line and a label, such as `Continued on Plan 02`. The line is in the middle of the overlap, so both sheets mark the same line of the plan.
+
+- The label reads the name of the other layout as a field. After you rename a layout, `REGEN` shows the new name.
+- The lines are on layer `PLAN-SHEET-LINES` and the labels on `PLAN-SHEET-TEXT`. Turn a layer off to hide them, or change its colour, linetype and lineweight. The command does not change a layer that is in the drawing.
+- The label is outside the line. When the margin and half the overlap together are less than 6 mm, it is inside.
+
 ## Options
 | Option | What it does |
 |---|---|
@@ -22,6 +29,7 @@ The number of sheets follows from the paper and the scale. The layouts are named
 ## Changing a set
 - The sheets do not change until you use **Change**.
 - **Change** moves the viewports it made and changes their size and scale. Their frozen layers and layer overrides stay, and so do your title blocks and notes.
+- **Change** draws the match lines and labels of the set again. A change you made to one of them is lost, and one you erased comes back.
 - You can rename the layouts. The set still knows them.
 - A layout the set no longer needs is removed when nothing else is on it. A layout with other objects stays without its viewport, and the command line names it.
 

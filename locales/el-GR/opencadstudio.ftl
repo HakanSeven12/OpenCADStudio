@@ -5786,6 +5786,7 @@ layout =
     .plan-sheets-model-space-first = PLANSHEETS: μεταβείτε πρώτα στον χώρο μοντέλου.
     .plan-sheets-made = PLANSHEETS: "__ocs_fmt_0__": φύλλα: __ocs_fmt_1__, διατάξεις __ocs_fmt_2__ έως __ocs_fmt_3__.
     .plan-sheets-kept = PLANSHEETS: δεν ανήκει πλέον στο σύνολο, διατηρήθηκε επειδή περιέχει άλλα αντικείμενα: __ocs_fmt_0__.
+    .plan-sheets-continued-on = Συνέχεια στο __ocs_fmt_0__
     .plan-sheets-change-option = Αλλαγή
     .plan-sheets-turn-option = Περιστροφή
     .active = Ενεργή

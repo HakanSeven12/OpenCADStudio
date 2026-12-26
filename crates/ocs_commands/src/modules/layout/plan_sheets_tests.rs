@@ -159,3 +159,76 @@ fn layout_names_sort_in_the_order_of_the_sheets() {
     assert_eq!(layout_name("Plan", 3, 9), "Plan 03");
     assert_eq!(layout_name("Plan", 3, 120), "Plan 003");
 }
+
+/// Both sheets of a pair mark the same line of the plan, at any paper, scale
+/// and turn, and each names the other.
+#[test]
+fn two_neighbours_mark_the_same_line_of_the_plan() {
+    for (paper, factor, twist, overlap) in [
+        ((420.0, 297.0), 1.0, 0.0, 20.0),
+        ((297.0, 420.0), 1000.0 / 73.5, 0.5, 7.0),
+        ((914.4, 609.6), 25.4 / 48.0, -2.0, 0.0),
+    ] {
+        let mut s = settings((2200.0 / factor, 1500.0 / factor), paper, factor);
+        (s.twist, s.overlap) = (twist, overlap);
+        let grid = s.grid().unwrap();
+        assert!(grid.columns >= 3 && grid.rows >= 3);
+        let world = |sheet: usize, p: DVec2| {
+            grid.centres[sheet] + DVec2::from_angle(-twist).rotate((p - s.paper / 2.0) / factor)
+        };
+        let mut pairs = 0;
+        for sheet in 0..grid.centres.len() {
+            for line in s.match_lines(&grid, sheet) {
+                let other = s.match_lines(&grid, line.other);
+                let back = other.iter().find(|back| back.other == sheet).unwrap();
+                assert_eq!(line.upright, back.upright);
+                for end in 0..2 {
+                    let gap = world(sheet, line.ends[end]) - world(line.other, back.ends[end]);
+                    assert!(gap.length() < 1e-5 / factor, "{sheet} {gap}");
+                }
+                pairs += 1;
+            }
+        }
+        let (columns, rows) = (grid.columns, grid.rows);
+        assert_eq!(pairs, 2 * ((columns - 1) * rows + columns * (rows - 1)));
+    }
+}
+
+#[test]
+fn match_lines_stop_at_each_other_and_at_the_edge_of_the_view() {
+    // The view is 400 x 277 mm from 10,10, and the lines are 10 mm inside it.
+    let s = settings((700.0, 500.0), (420.0, 297.0), 1.0);
+    let grid = s.grid().unwrap();
+    assert_eq!((grid.columns, grid.rows), (2, 2));
+    let lines = s.match_lines(&grid, 0);
+    assert_eq!(lines.len(), 2, "the first sheet goes on right and down");
+    let (right, down) = (lines[0], lines[1]);
+    assert_eq!((right.other, right.upright), (1, true));
+    assert_eq!(
+        right.ends,
+        [DVec2::new(400.0, 20.0), DVec2::new(400.0, 287.0)]
+    );
+    assert_eq!(right.label, DVec2::new(403.0, 153.5), "outside the line");
+    assert_eq!((down.other, down.upright), (2, false));
+    assert_eq!(down.ends, [DVec2::new(10.0, 20.0), DVec2::new(400.0, 20.0)]);
+    assert_eq!(down.label, DVec2::new(205.0, 17.0), "outside the line");
+}
+
+#[test]
+fn a_label_goes_inside_the_line_when_the_paper_ends_too_soon() {
+    // A label takes 6 mm. The line is half the overlap and the margin from
+    // the edge of the paper.
+    for (margin, overlap, outside) in [(6.0, 0.0, true), (5.0, 1.9, false), (0.0, 12.0, true)] {
+        let mut s = settings((700.0, 100.0), (420.0, 297.0), 1.0);
+        (s.margin, s.overlap) = (margin, overlap);
+        let line = s.match_lines(&s.grid().unwrap(), 0)[0];
+        assert_eq!(line.label.x > line.ends[0].x, outside, "{margin} {overlap}");
+        assert!(line.label.x + 3.0 <= 420.0, "{margin} {overlap}");
+    }
+}
+
+#[test]
+fn one_sheet_has_no_match_line() {
+    let s = settings((100.0, 100.0), (420.0, 297.0), 1.0);
+    assert!(s.match_lines(&s.grid().unwrap(), 0).is_empty());
+}

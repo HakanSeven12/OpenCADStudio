@@ -3,14 +3,34 @@
 //! layout's own unit (inches, or a page setup the user changed) is applied
 //! here.
 
-use document::entities::ViewportStatusFlags;
+use document::entities::{AttachmentPoint, Line, MText, ViewportStatusFlags};
 use document::objects::{Layout, ObjectType, PlotPaperUnits, PlotRotation, ScaledType};
-use document::types::Vector3;
+use document::tables::Layer;
+use document::types::{LineWeight, Vector3};
 use document::{EntityType, Handle};
 use glam::{DVec2, Vec2Swizzles};
 
 use super::Scene;
 use crate::catalog::paper_catalog::{self, PaperSize, PaperUnits};
+
+/// The layers of the match lines and of their labels: turned off, they hide.
+const LAYER_LINES: &str = "PLAN-SHEET-LINES";
+const LAYER_TEXT: &str = "PLAN-SHEET-TEXT";
+/// The linetype of the match lines, and the length on the paper of one repeat.
+const MATCH_LINETYPE: &str = "PHANTOM2";
+const MATCH_REPEAT: f64 = 32.0;
+
+/// A match line of a sheet with its label, in millimetres from the lower left
+/// corner of the paper.
+#[derive(Clone, Copy, Debug)]
+pub struct SheetMatchLine {
+    pub ends: [DVec2; 2],
+    /// The middle of the label.
+    pub label: DVec2,
+    pub label_height: f64,
+    /// The label runs up the sheet.
+    pub upright: bool,
+}
 
 /// The part of a plan one sheet shows.
 #[derive(Clone, Copy, Debug)]
@@ -191,6 +211,88 @@ impl Scene {
             vp.status.locked = true;
         }
         Some(handle)
+    }
+
+    /// The two layers of the match lines. One that is in the drawing stays as
+    /// the user set it.
+    pub fn ensure_match_line_layers(&mut self) {
+        crate::catalog::linetypes::ensure_catalog_linetype(
+            &mut self.session.document,
+            MATCH_LINETYPE,
+        );
+        for name in [LAYER_LINES, LAYER_TEXT] {
+            if self.session.document.layers.contains(name) {
+                continue;
+            }
+            let mut layer = Layer::new(name);
+            if name == LAYER_LINES {
+                layer.line_type = MATCH_LINETYPE.to_string();
+                layer.line_weight = LineWeight::Value(50);
+            }
+            layer.handle = self.session.document.allocate_handle();
+            let _ = self.session.document.layers.add(layer);
+            self.session.layer_table_dirty = true;
+        }
+    }
+
+    /// Draws `line` on layout `name`. `label` is its text, with
+    /// `%<\_FldIdx 0>%` where the name of layout `other` goes: a field, so a
+    /// new name of that layout shows there too.
+    pub fn draw_match_line(
+        &mut self,
+        name: &str,
+        line: &SheetMatchLine,
+        label: &str,
+        other: &str,
+    ) -> Vec<Handle> {
+        let (Some(layout), Some(other)) = (self.paper_layout(name), self.paper_layout(other))
+        else {
+            return Vec::new();
+        };
+        let other = (other.handle, other.name.clone());
+        let block = layout.block_record;
+        let unit = Self::layout_unit_factor(layout);
+        let (x0, y0) = Self::layout_sheet(layout).map_or((0.0, 0.0), |(min, _)| min);
+        let place = |p: DVec2| Vector3::new(x0 + p.x * unit, y0 + p.y * unit, 0.0);
+
+        let mut drawn = Line::from_points(place(line.ends[0]), place(line.ends[1]));
+        drawn.common.layer = LAYER_LINES.to_string();
+        drawn.common.owner_handle = block;
+        // The dashes have their length on the paper at any LTSCALE.
+        let document = &self.session.document;
+        let repeat = document
+            .line_types
+            .get(MATCH_LINETYPE)
+            .map_or(0.0, |linetype| linetype.pattern_length)
+            * document.header.linetype_scale;
+        if repeat > 0.0 {
+            drawn.common.linetype_scale = MATCH_REPEAT * unit / repeat;
+        }
+
+        let mut text = MText::with_value(String::new(), place(line.label))
+            .with_height(line.label_height * unit)
+            .with_width(0.0);
+        text.common.layer = LAYER_TEXT.to_string();
+        text.common.owner_handle = block;
+        text.attachment_point = AttachmentPoint::MiddleCenter;
+        if line.upright {
+            text.rotation = std::f64::consts::FRAC_PI_2;
+        }
+        // A mask in the colour of the paper: the plan is under the label.
+        text.background_fill_flags = 3;
+        text.background_scale = 1.25;
+
+        let handles = self.add_entities(vec![
+            EntityType::Line(drawn),
+            EntityType::MText(Box::new(text)),
+        ]);
+        let mut field =
+            document::fields::NewField::new(r"\AcObjProp Object(%<\_ObjIdx 0>%).Name", &other.1);
+        field.objects = vec![other.0];
+        self.session
+            .document
+            .set_text_field(handles[1], label, vec![field]);
+        handles
     }
 
     /// A scale that is not listed has no annotation scale of its own: a link

@@ -5793,6 +5793,7 @@ layout =
     .plan-sheets-model-space-first = PLANSHEETS: hãy chuyển sang không gian mô hình trước.
     .plan-sheets-made = PLANSHEETS: "__ocs_fmt_0__": số tờ: __ocs_fmt_1__, bố cục __ocs_fmt_2__ đến __ocs_fmt_3__.
     .plan-sheets-kept = PLANSHEETS: không còn trong bộ, được giữ lại vì có đối tượng khác: __ocs_fmt_0__.
+    .plan-sheets-continued-on = Xem tiếp __ocs_fmt_0__
     .plan-sheets-change-option = Thay đổi
     .plan-sheets-turn-option = Xoay
     .active = Đang hoạt động

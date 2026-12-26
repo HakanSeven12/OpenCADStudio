@@ -5770,6 +5770,7 @@ layout =
     .plan-sheets-model-space-first = PLANSHEETS: पहले मॉडल स्पेस पर जाएँ।
     .plan-sheets-made = PLANSHEETS: "__ocs_fmt_0__": शीट: __ocs_fmt_1__, लेआउट __ocs_fmt_2__ से __ocs_fmt_3__।
     .plan-sheets-kept = PLANSHEETS: अब सेट में नहीं है, अन्य ऑब्जेक्ट होने के कारण रखा गया: __ocs_fmt_0__।
+    .plan-sheets-continued-on = __ocs_fmt_0__ पर जारी
     .plan-sheets-change-option = बदलें
     .plan-sheets-turn-option = घुमाएँ
     .active = सक्रिय

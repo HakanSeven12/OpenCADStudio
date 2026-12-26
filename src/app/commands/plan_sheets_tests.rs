@@ -1,6 +1,6 @@
 use super::*;
 use crate::ui::command_line::CommandLineMsg;
-use document::entities::{Line, Viewport};
+use document::entities::{Line, MText, Viewport};
 use document::types::Vector3;
 
 fn app(units: i16) -> OpenCADStudio {
@@ -397,4 +397,182 @@ fn a_listed_scale_with_the_same_name_and_another_value_is_not_taken() {
     let (_, viewport) = sheets(&app, "Plan").remove(0);
     let shown = viewport.height / viewport.view_height;
     assert!(near(shown, listed * 1.5), "{shown}");
+}
+
+/// The match lines and the labels on layout `name`.
+fn marked_on(app: &OpenCADStudio, name: &str) -> (Vec<Line>, Vec<MText>) {
+    let (mut lines, mut labels) = (Vec::new(), Vec::new());
+    for handle in app.tabs[app.active_tab].scene.layout_paper_entities(name) {
+        match doc(app).get_entity(handle) {
+            Some(EntityType::Line(line)) => lines.push(line.clone()),
+            Some(EntityType::MText(text)) => labels.push((**text).clone()),
+            _ => {}
+        }
+    }
+    (lines, labels)
+}
+
+fn labels_on(app: &OpenCADStudio, name: &str) -> Vec<String> {
+    let mut labels: Vec<String> = marked_on(app, name)
+        .1
+        .into_iter()
+        .map(|t| t.value)
+        .collect();
+    labels.sort();
+    labels
+}
+
+#[test]
+fn each_sheet_says_where_the_plan_goes_on() {
+    let app = small_set();
+    for (name, others) in [
+        ("Plan 01", ["Plan 02", "Plan 03"]),
+        ("Plan 02", ["Plan 01", "Plan 04"]),
+        ("Plan 03", ["Plan 01", "Plan 04"]),
+        ("Plan 04", ["Plan 02", "Plan 03"]),
+    ] {
+        let others = others.map(|other| format!("Continued on {other}"));
+        assert_eq!(labels_on(&app, name), others, "{name}");
+        let (lines, labels) = marked_on(&app, name);
+        assert_eq!(lines.len(), 2);
+        assert!(lines.iter().all(|l| l.common.layer == "PLAN-SHEET-LINES"));
+        assert!(labels.iter().all(|t| t.common.layer == "PLAN-SHEET-TEXT"));
+    }
+    let layer = |name| doc(&app).layers.get(name).unwrap();
+    let (lines, text) = (layer("PLAN-SHEET-LINES"), layer("PLAN-SHEET-TEXT"));
+    assert_eq!(lines.line_type, "PHANTOM2");
+    assert_eq!(text.line_type, "Continuous");
+    assert!(doc(&app).line_types.contains("PHANTOM2"));
+}
+
+/// A label reads the name of the layout, also after a save and an open.
+#[test]
+fn a_label_follows_the_new_name_of_a_sheet() {
+    for format in ["", "dwg", "dxf"] {
+        let mut app = small_set();
+        let i = app.active_tab;
+        if !format.is_empty() {
+            let bytes = crate::io::save_to_bytes(doc(&app), format, doc(&app).version).unwrap();
+            app.tabs[i].scene.session.document =
+                crate::io::load_bytes(&format!("plan.{format}"), bytes).unwrap();
+        }
+        app.tabs[i].scene.rename_layout("Plan 02", "A-102");
+        app.tabs[i].scene.update_fields(16, None);
+        assert_eq!(
+            labels_on(&app, "Plan 01"),
+            ["Continued on A-102", "Continued on Plan 03"],
+            "{format}"
+        );
+    }
+}
+
+#[test]
+fn change_draws_the_match_lines_again_and_leaves_the_objects_of_the_user() {
+    let mut app = small_set();
+    let i = app.active_tab;
+    let fields = doc(&app).fields.len();
+    let scene = &mut app.tabs[i].scene;
+    let mine = Line::from_points(Vector3::ZERO, Vector3::new(10.0, 0.0, 0.0));
+    let mine = scene
+        .session
+        .document
+        .add_entity_to_layout(EntityType::Line(mine), "Plan 01")
+        .unwrap();
+    // A locked layer keeps no old match line.
+    for layer in ["PLAN-SHEET-LINES", "PLAN-SHEET-TEXT"] {
+        let layer = scene.session.document.layers.get_mut(layer).unwrap();
+        layer.flags.locked = true;
+    }
+    scene.rename_layout("Plan 02", "A-102");
+
+    run(&mut app, &["C", "Plan", "", "", "", ""]);
+    assert_eq!(
+        labels_on(&app, "Plan 01"),
+        ["Continued on A-102", "Continued on Plan 03"]
+    );
+    assert_eq!(marked_on(&app, "Plan 01").0.len(), 3, "two, and the user's");
+    assert_eq!(doc(&app).fields.len(), fields, "no field is left behind");
+
+    // One sheet has no neighbour.
+    run(&mut app, &["C", "Plan", "", "1:2", "", ""]);
+    assert_eq!(layout_names(&app).len(), 2, "{:?}", layout_names(&app));
+    let (lines, labels) = marked_on(&app, "Plan 01");
+    assert_eq!((lines.len(), labels.len()), (1, 0));
+    assert_eq!(lines[0].common.handle, mine);
+}
+
+/// On a page in inches, off the origin and at a large LTSCALE, the lines have
+/// their place and their dashes on the paper.
+#[test]
+fn match_lines_are_true_to_the_paper_in_any_unit() {
+    let mut app = app(2);
+    let i = app.active_tab;
+    app.tabs[i].scene.session.document.header.linetype_scale = 48.0;
+    run(
+        &mut app,
+        &["0,0", "60,10", "17in,11in", "1:24", "0.5in", "1in", "Plan"],
+    );
+    let (lines, labels) = marked_on(&app, "Plan 01");
+    let line = &lines[0];
+    assert!(near(line.start.x, 16.0) && near(line.end.x, 16.0));
+    assert!(near(line.start.y, 0.5) && near(line.end.y, 10.5));
+    assert!(near(labels[0].height, 3.0 / 25.4));
+    let pattern = doc(&app).line_types.get("PHANTOM2").unwrap().pattern_length;
+    let repeat = pattern * 48.0 * line.common.linetype_scale;
+    assert!(near(repeat, 32.0 / 25.4), "{repeat}");
+}
+
+#[test]
+fn a_layer_of_the_user_for_the_match_lines_stays_as_it_is() {
+    let mut app = app(4);
+    let i = app.active_tab;
+    let mut layer = document::tables::Layer::new("PLAN-SHEET-LINES");
+    layer.handle = app.tabs[i].scene.session.document.allocate_handle();
+    layer.flags.off = true;
+    let _ = app.tabs[i].scene.session.document.layers.add(layer);
+    run(
+        &mut app,
+        &["0,0", "700,500", "420,297", "1:1", "10", "20", "Plan"],
+    );
+    let layer = doc(&app).layers.get("PLAN-SHEET-LINES").unwrap();
+    assert!(layer.flags.off);
+    assert_eq!(layer.line_type, "Continuous");
+}
+
+#[test]
+fn one_sheet_brings_no_match_line_and_no_layer() {
+    let mut app = app(4);
+    run(
+        &mut app,
+        &["0,0", "300,200", "420,297", "1:1", "10", "20", "Plan"],
+    );
+    let (lines, labels) = marked_on(&app, "Plan 01");
+    assert_eq!((lines.len(), labels.len()), (0, 0));
+    assert!(!doc(&app).layers.contains("PLAN-SHEET-LINES"));
+}
+
+/// A sheet the user copied with its match lines, and a viewport of the set,
+/// are not match lines to draw again.
+#[test]
+fn only_the_match_lines_on_the_sheets_of_the_set_are_drawn_again() {
+    let mut app = small_set();
+    let i = app.active_tab;
+    let mut copy = marked_on(&app, "Plan 01").0.remove(0);
+    copy.common.handle = Handle::NULL;
+    copy.common.owner_handle = Handle::NULL;
+    let scene = &mut app.tabs[i].scene;
+    scene.add_layout("Mine").unwrap();
+    let copy = scene
+        .session
+        .document
+        .add_entity_to_layout(EntityType::Line(copy), "Mine")
+        .unwrap();
+    let blocks: HashSet<Handle> = sheets_of(doc(&app), "Plan")
+        .into_values()
+        .map(|(_, block)| block)
+        .collect();
+    let drawn = drawn_for(doc(&app), "Plan", &blocks);
+    assert_eq!(drawn.len(), 16, "two lines and two labels on four sheets");
+    assert!(!drawn.contains(&copy));
+    assert!(drawn_for(doc(&app), "Other", &blocks).is_empty());
 }

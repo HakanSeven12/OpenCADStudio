@@ -5771,6 +5771,7 @@ layout =
     .plan-sheets-model-space-first = PLANSHEETS: 先にモデル空間に切り替えてください。
     .plan-sheets-made = PLANSHEETS: "__ocs_fmt_0__": シート: __ocs_fmt_1__、レイアウト __ocs_fmt_2__ ～ __ocs_fmt_3__。
     .plan-sheets-kept = PLANSHEETS: セットから外れましたが、他のオブジェクトがあるため残しました: __ocs_fmt_0__。
+    .plan-sheets-continued-on = __ocs_fmt_0__ に続く
     .plan-sheets-change-option = 変更
     .plan-sheets-turn-option = 回転
     .active = アクティブ

@@ -5785,6 +5785,7 @@ layout =
     .plan-sheets-model-space-first = PLANSHEETS: najpierw przejdź do obszaru modelu.
     .plan-sheets-made = PLANSHEETS: "__ocs_fmt_0__": arkusze: __ocs_fmt_1__, układy od __ocs_fmt_2__ do __ocs_fmt_3__.
     .plan-sheets-kept = PLANSHEETS: nie należy już do zestawu, zachowano, ponieważ zawiera inne obiekty: __ocs_fmt_0__.
+    .plan-sheets-continued-on = Ciąg dalszy: __ocs_fmt_0__
     .plan-sheets-change-option = Zmień
     .plan-sheets-turn-option = Obróć
     .active = Aktywny

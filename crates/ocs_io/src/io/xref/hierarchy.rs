@@ -71,30 +71,27 @@ pub(super) fn prune(doc: &Document, entries: &mut Vec<ReferenceEntry>) {
 struct NestedDrawings {
     paths: HashSet<graph::XrefResourceId>,
     names: HashSet<(String, String)>,
-    unresolved: HashSet<(String, String)>,
 }
 
 impl NestedDrawings {
     fn add(&mut self, name: &str, locator: &str, found: Option<&str>) {
-        let identity = (name.to_uppercase(), file_name_key(locator));
-        self.names.insert(identity.clone());
+        self.names
+            .insert((name.to_uppercase(), file_name_key(locator)));
         if let Some(path) = found {
             self.paths.insert(graph::desktop_identity(Path::new(path)));
-        } else {
-            self.unresolved.insert(identity);
         }
     }
 
+    /// A saved copy keeps the path its parent had where it was last saved,
+    /// so it can resolve to another folder's file (#2838). Its block name and
+    /// file name together still tell whose copy it is.
     fn contains(&self, name: &str, locator: &str, found: Option<&str>) -> bool {
-        let identity = (name.to_uppercase(), file_name_key(locator));
-        match found {
-            Some(path) => {
+        self.names
+            .contains(&(name.to_uppercase(), file_name_key(locator)))
+            || found.is_some_and(|path| {
                 self.paths
                     .contains(&graph::desktop_identity(Path::new(path)))
-                    || self.unresolved.contains(&identity)
-            }
-            None => self.names.contains(&identity),
-        }
+            })
     }
 
     /// Keep a saved mirror out of the host rows even when its parent is

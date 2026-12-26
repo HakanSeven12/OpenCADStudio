@@ -1554,6 +1554,7 @@ fn resolve_xrefs_with_ifc_batch(
                 && session.and_then(|s| s.external_source(br_handle)).is_some()
             {
                 XrefRead {
+                    root_stamp: None,
                     resolved: None,
                     outcome: None,
                     source_sha256: None,
@@ -1598,7 +1599,7 @@ fn resolve_xrefs_with_ifc_batch(
             store_references_by_source(doc, *handle);
         }
     }
-    let mut children = HashSet::default();
+    let mut children = HashMap::default();
     merge_xref_reads_with_ifc_upgrades(
         doc,
         parsed,
@@ -1612,9 +1613,23 @@ fn resolve_xrefs_with_ifc_batch(
     if !pending.is_empty() {
         let mut remaining = HashSet::default();
         for record in doc.block_records.iter().filter(|r| pending.contains(&r.handle)) {
-            let matched = resolve_path(&record.xref_path, base_dir)
-                .filter(|path| children.contains(&graph::desktop_identity(path)));
-            if let Some(path) = matched {
+            let matched = resolve_path(&record.xref_path, base_dir).and_then(|path| {
+                let stamp = children.get(&graph::desktop_identity(&path))?;
+                Some((path, *stamp))
+            });
+            if let Some((path, leaf_stamp)) = matched {
+                // CAD files may repeat a nested drawing in the host table.
+                // A successfully traversed leaf has no rows to re-key. Reuse
+                // only that fact, never a partial or parent-specific tree.
+                if let Some(stamp) = leaf_stamp {
+                    let key = NestedScanKey {
+                        path: path.to_string_lossy().into_owned(),
+                        root_key: record.handle.value(),
+                        locator: record.xref_path.clone(),
+                        host: doc.source_path.clone(),
+                    };
+                    remember_nested_scan(key, Some(stamp), NestedScan::default());
+                }
                 result.push(XrefInfo {
                     name: record.name.clone(),
                     path: path.to_string_lossy().into_owned(),
@@ -1646,6 +1661,7 @@ pub mod ifc_slice;
 /// and the source hash of a damaged read.
 #[derive(Clone, Debug)]
 pub struct XrefRead {
+    root_stamp: Option<(u64, std::time::SystemTime)>,
     resolved: Option<PathBuf>,
     pub outcome: Option<Result<document::ReadOutcome, String>>,
     source_sha256: Option<String>,
@@ -1729,6 +1745,7 @@ fn read_xref_file_for_format(
         .and_then(|location| document::external_source_location_to_cad_path(&location))
     {
         return XrefRead {
+            root_stamp: None,
             resolved: None,
             outcome: Some(Err(format!(
                 "Unsupported source location {raw_path}: {error}"
@@ -1746,6 +1763,14 @@ fn read_xref_file_for_format(
         };
     }
     let resolved = resolve_path(raw_path, base_dir);
+    // Stamp the input before parsing. A replacement during the read must invalidate the walk.
+    let root_stamp = resolved
+        .as_deref()
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("dwg"))
+        })
+        .and_then(|path| file_stamp(path.to_str()?));
     #[cfg(not(target_arch = "wasm32"))]
     let initial_fingerprint = resolved
         .as_ref()
@@ -1836,6 +1861,7 @@ fn read_xref_file_for_format(
         }
     });
     XrefRead {
+        root_stamp,
         resolved,
         outcome,
         source_sha256,
@@ -1879,7 +1905,7 @@ fn merge_xref_reads_with_ifc_upgrades(
     progress: Option<&Arc<dyn Fn(usize, usize) + Send + Sync>>,
     session: Option<&ocs_save::IfccadSession>,
     mut upgrades: Option<&mut Vec<ifc_slice::continuity::runtime::PendingUpgrade>>,
-    mut loaded_children: Option<&mut HashSet<graph::XrefResourceId>>,
+    mut loaded_children: Option<&mut HashMap<graph::XrefResourceId, Option<FileStamp>>>,
 ) {
     let xref_count = parsed.len();
     let total_units = xref_count.saturating_mul(2000);
@@ -1996,6 +2022,18 @@ fn merge_xref_reads_with_ifc_upgrades(
             read.outcome = Some(Err(error));
         }
         let source_content = read.source_content();
+        // Only a complete ordinary DWG walk can stand in for the palette's own scan.
+        // Never publish session-specific choices or a tree with hidden descendants.
+        let cache_walk = session.is_none()
+            && read.session_hidden.is_empty()
+            && read.resource_id.is_none()
+            && read
+                .guard
+                .as_ref()
+                .is_some_and(|(_, unloaded, _)| !*unloaded)
+            && read.root_stamp.is_some();
+        let root_stamp = read.root_stamp;
+        let first_diagnostic = read.graph_diagnostics.first().cloned();
         let XrefRead {
             resolved,
             outcome: xref_outcome,
@@ -2134,19 +2172,50 @@ fn merge_xref_reads_with_ifc_upgrades(
                     // deliberately unloaded edges must not suppress a host DWG.
                     #[cfg(not(target_arch = "wasm32"))]
                     if let Some(children) = loaded_children.as_deref_mut() {
+                        let parents: HashSet<_> =
+                            nested_rows.iter().map(|r| r.parent_key).collect();
                         for row in &nested_rows {
                             if row.status != "Loaded" {
                                 continue;
                             }
                             if let Some(path) = row.found_at.as_deref().map(Path::new) {
                                 if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("dwg")) {
-                                    children.insert(graph::desktop_identity(path));
+                                    let stamp = if parents.contains(&row.key) {
+                                        None
+                                    } else {
+                                        path.to_str().and_then(file_stamp)
+                                    };
+                                    children
+                                        .entry(graph::desktop_identity(path))
+                                        .and_modify(|previous| {
+                                            if *previous != stamp {
+                                                *previous = None;
+                                            }
+                                        })
+                                        .or_insert(stamp);
                                 }
                             }
                         }
                     }
                     if let Some(session) = session {
                         session.set_nested_source_rows(br_handle, nested_rows);
+                    } else if cache_walk {
+                        if let Some(path) = resolved.as_deref().and_then(Path::to_str) {
+                            let key = NestedScanKey {
+                                path: path.to_owned(),
+                                root_key: br_handle.value(),
+                                locator: raw_path.clone(),
+                                host: doc.source_path.clone(),
+                            };
+                            let scan = NestedScan {
+                                stamps: Vec::new(),
+                                missing: Vec::new(),
+                                circular_root,
+                                diagnostic: first_diagnostic,
+                                rows: nested_rows,
+                            };
+                            remember_nested_scan(key, root_stamp, scan);
+                        }
                     }
                     (XrefStatus::Loaded, diagnostics, Some(outcome.stats))
                 }
@@ -3473,9 +3542,13 @@ struct NestedScanKey {
     host: Option<String>,
 }
 
+type FileStamp = (u64, std::time::SystemTime);
+
 /// What walking a referenced drawing found, with the files it read.
+#[derive(Default)]
 struct NestedScan {
-    stamps: Vec<(String, (u64, std::time::SystemTime))>,
+    stamps: Vec<(String, FileStamp)>,
+    missing: Vec<(PathBuf, String)>,
     circular_root: bool,
     diagnostic: Option<String>,
     rows: Vec<ocs_save::ExternalReferenceRow>,
@@ -3496,6 +3569,10 @@ impl NestedScan {
         self.stamps
             .iter()
             .all(|(path, stamp)| file_stamp(path) == Some(*stamp))
+            && self
+                .missing
+                .iter()
+                .all(|(dir, locator)| resolve_path(locator, dir).is_none())
     }
 }
 
@@ -3560,8 +3637,7 @@ fn nested_scans() -> &'static Mutex<NestedScanCache> {
     SCANS.get_or_init(|| Mutex::new(NestedScanCache::new(SCAN_BUDGET)))
 }
 
-/// Keep a walk only if its root and all loaded children could be stamped.
-/// In particular, a missing child can appear without changing the parent.
+/// Recheck missing DWGs relative to their owner even if the parent is unchanged.
 fn remember_nested_scan(
     key: NestedScanKey,
     root_stamp: Option<(u64, std::time::SystemTime)>,
@@ -3571,13 +3647,32 @@ fn remember_nested_scan(
         return Arc::new(scan);
     };
     scan.stamps.push((key.path.clone(), stamp));
+    let mut owners = HashMap::default();
+    owners.insert(key.root_key, key.path.as_str());
     for row in &scan.rows {
         if row.status == "Unloaded" {
             continue;
         }
         let Some(found) = &row.found_at else {
-            return Arc::new(scan);
+            if row.status != "NotFound" {
+                return Arc::new(scan);
+            }
+            let Some(dir) = owners
+                .get(&row.parent_key)
+                .and_then(|p| Path::new(p).parent())
+            else {
+                return Arc::new(scan);
+            };
+            // Use the same locator conversion and search policy as the graph resolver.
+            let Ok(locator) = document::external_source_location_from_cad_path(&row.locator)
+                .and_then(|l| document::external_source_location_to_cad_path(&l))
+            else {
+                return Arc::new(scan);
+            };
+            scan.missing.push((dir.to_owned(), locator));
+            continue;
         };
+        owners.insert(row.key, found.as_str());
         let Some(stamp) = file_stamp(found) else {
             return Arc::new(scan);
         };
@@ -3900,6 +3995,7 @@ fn collect_entries_impl(
                 }
                 let scan = NestedScan {
                     stamps: Vec::new(),
+                    missing: Vec::new(),
                     circular_root: read.circular_root,
                     diagnostic: read.graph_diagnostics.first().cloned(),
                     rows: std::mem::take(&mut read.nested_rows),
@@ -6021,6 +6117,32 @@ mod tests {
         let copy = doc.block_records.get("HOST_COPY").unwrap();
         assert!(!copy.flags.is_xref_unloaded && copy.entity_handles.is_empty());
 
+        let scan_key = super::NestedScanKey {
+            root_key: key.value(),
+            path: super::resolve_path(&copy.xref_path, &dir)
+                .unwrap()
+                .to_string_lossy()
+                .into_owned(),
+            locator: copy.xref_path.clone(),
+            host: doc.source_path.clone(),
+        };
+        let cached = super::nested_scans()
+            .lock()
+            .unwrap()
+            .get(&scan_key)
+            .unwrap();
+        assert!(cached.rows.is_empty() && cached.is_current());
+        let rows = collect_entries(&doc, &dir, &Default::default());
+        assert!(!rows.iter().any(|e| e.name == "HOST_COPY"));
+        assert!(rows.iter().any(|e| e.name == "STANDALONE"));
+        assert!(std::sync::Arc::ptr_eq(
+            &cached,
+            &super::nested_scans()
+                .lock()
+                .unwrap()
+                .get(&scan_key)
+                .unwrap()
+        ));
         doc.add_entity(EntityType::Insert(document::entities::Insert::new(
             "HOST_COPY",
             Vector3::ZERO,

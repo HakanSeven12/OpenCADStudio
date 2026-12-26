@@ -2905,6 +2905,15 @@ impl Scene {
         plot_only: bool,
         viewport: Option<Handle>,
     ) -> Vec<HatchModel> {
+        let attached = self.attached_masks(
+            target_block,
+            frozen,
+            annotation_scale_handle,
+            all_visible,
+            bg_color,
+            plot_only,
+            viewport,
+        );
         // Without a single mask in the drawing there is nothing to place;
         // skip the walk of every object in the space.
         if !self
@@ -2912,7 +2921,7 @@ impl Scene {
             .entities()
             .any(|entity| matches!(entity, EntityType::Wipeout(_)))
         {
-            return Vec::new();
+            return attached;
         }
         let depth_map = self.draw_depth_map();
         let visibility_reveal = if plot_only {
@@ -2935,7 +2944,7 @@ impl Scene {
         .with_revealed((!plot_only).then_some(&self.session.visibility.revealed))
         .with_layer_walk(layer_walk)
         .with_annotation_scale(self.display_settings.annotation_scale);
-        let mut models = Vec::new();
+        let mut models = attached;
         let mut wipeout_sources = rustc_hash::FxHashMap::default();
         let mut wipeout_block_memo = std::collections::HashMap::new();
         graph.walk_root(
@@ -3047,8 +3056,6 @@ impl Scene {
                 } else {
                     None
                 };
-                let fill_plane_boundary = Some(Arc::new(fill_plane.1));
-                let fill_plane = Some(fill_plane.0);
                 models.push(HatchModel {
                     // The object a pick or selection names: the reference
                     // drawing it, for a mask inside a block.
@@ -3060,29 +3067,141 @@ impl Scene {
                     effective_layer: Some(std::sync::Arc::from(
                         context.effective_layer(&source.common.layer),
                     )),
-                    pattern_origin: None,
                     render_instance,
-                    boundary: Arc::new(boundary),
-                    boundary_wcs: None,
-                    fill_plane,
-                    fill_plane_boundary,
-                    boundary_exterior: None,
-                    boundary_sources: None,
-                    boundary_paths: None,
-                    style: document::entities::HatchStyleType::Normal,
-                    pattern: model::hatch_model::HatchPattern::Solid,
-                    name: "WIPEOUT_FILL".into(),
-                    color,
-                    aci: 0,
-                    line_weight_px: 1.0,
-                    angle_offset: 0.0,
-                    scale: 1.0,
-                    world_origin,
                     draw_depth: context.draw_depth(source.common.handle, depth_map.as_ref()),
+                    ..Self::mask_model(world_origin, boundary, fill_plane, color)
                 });
             },
         );
         models
+    }
+
+    /// A mask of `color` over `boundary`, of no object yet.
+    fn mask_model(
+        world_origin: [f64; 2],
+        boundary: Vec<[f32; 2]>,
+        (plane, plane_boundary): (model::hatch_model::FillPlane, Vec<[f32; 2]>),
+        color: [f32; 4],
+    ) -> HatchModel {
+        HatchModel {
+            entity: None,
+            effective_layer: None,
+            pattern_origin: None,
+            render_instance: None,
+            boundary: Arc::new(boundary),
+            boundary_wcs: None,
+            fill_plane: Some(plane),
+            fill_plane_boundary: Some(Arc::new(plane_boundary)),
+            boundary_exterior: None,
+            boundary_sources: None,
+            boundary_paths: None,
+            style: document::entities::HatchStyleType::Normal,
+            pattern: model::hatch_model::HatchPattern::Solid,
+            name: "WIPEOUT_FILL".into(),
+            color,
+            aci: 0,
+            line_weight_px: 1.0,
+            angle_offset: 0.0,
+            scale: 1.0,
+            world_origin,
+            draw_depth: 0.0,
+        }
+    }
+
+    /// The masks plugins show with objects of `target_block` (#5990). Each
+    /// lies just under its object: over all that is drawn before the object,
+    /// and under the object's own lines and the parts shown with it.
+    #[allow(clippy::too_many_arguments)]
+    fn attached_masks(
+        &self,
+        target_block: Handle,
+        frozen: Option<&rustc_hash::FxHashSet<Handle>>,
+        annotation_scale_handle: Option<Handle>,
+        all_visible: bool,
+        bg_color: [f32; 4],
+        plot_only: bool,
+        viewport: Option<Handle>,
+    ) -> Vec<HatchModel> {
+        let store = &self.session.visibility.attached_graphics;
+        let mut owners: Vec<Handle> = store.masked().map(|(owner, _)| owner).collect();
+        if owners.is_empty() {
+            return Vec::new();
+        }
+        // Two plugins can each show one with the same object.
+        owners.sort_unstable();
+        owners.dedup();
+        let document = &self.session.document;
+        let depth_map = self.draw_depth_map();
+        let layer_walk = (!plot_only)
+            .then(|| self.render_space_layer_walk(target_block, viewport))
+            .flatten();
+        let scale = self.mask_scale(target_block, annotation_scale_handle);
+        let mut models = Vec::new();
+        for owner in owners {
+            let Some(entity) = document.get_entity(owner) else { continue };
+            let common = entity.common();
+            let layer = document.layers.get(&common.layer);
+            let plots = !plot_only
+                || layer.is_none_or(|layer| {
+                    layer.is_plottable
+                        && !crate::scene::render_graph::layer_hides_entity(document, entity, layer)
+                });
+            if !plots
+                || !self.resident_entity_visible_for_walk(
+                    entity,
+                    target_block,
+                    frozen,
+                    annotation_scale_handle,
+                    all_visible,
+                    layer_walk,
+                )
+            {
+                continue;
+            }
+            let [depth, half] = depth_map.get(&owner.value()).copied().unwrap_or_default();
+            for part in store.entities(common, scale) {
+                let EntityType::Wipeout(mask) = part else { continue };
+                let Some(fill_plane) = Self::wipeout_fill_plane(&mask) else { continue };
+                let (world_origin, boundary) = Self::wipeout_boundary_2d(&mask);
+                models.push(HatchModel {
+                    entity: Some(owner),
+                    effective_layer: Some(Arc::from(common.layer.as_str())),
+                    draw_depth: depth - half * 0.5,
+                    ..Self::mask_model(world_origin, boundary, fill_plane, bg_color)
+                });
+            }
+        }
+        models
+    }
+
+    /// What a paper unit of a mask measures in a view of `block` at the
+    /// annotation scale `scale`, as the lines beside it are drawn
+    /// ([`Self::effective_anno`]).
+    fn mask_scale(&self, block: Handle, scale: Option<Handle>) -> f64 {
+        if self.session.current_layout != "Model" && block == self.current_layout_block_handle() {
+            return 1.0;
+        }
+        match scale.and_then(|handle| self.session.document.objects.get(&handle)) {
+            Some(ObjectType::Scale(scale)) => scale.inverse_factor(),
+            _ => f64::from(self.display_settings.annotation_scale),
+        }
+    }
+
+    /// [`Self::mask_scale`] as a cache key; 0 while no mask is in paper units.
+    pub(super) fn paper_mask_sig(&self, block: Handle, scale: Option<Handle>) -> u64 {
+        if self.session.visibility.attached_graphics.masked().any(|(_, paper)| paper) {
+            self.mask_scale(block, scale).to_bits() | 1
+        } else {
+            0
+        }
+    }
+
+    /// Has every view work its masks out again: a plugin showed or took away
+    /// one, which no change of the drawing tells.
+    pub fn forget_masks(&mut self) {
+        self.caches.wipeout_cache.get_mut().clear();
+        self.caches.frozen_wipeout_cache.get_mut().clear();
+        self.caches.paper_sheet_render_cache.get_mut().clear();
     }
 
     /// Compute the 2D (XY) boundary polygon for a Wipeout entity.

@@ -235,7 +235,9 @@ impl Scene {
         if self.models.hatches.contains_key(&handle) {
             bits |= CACHE_CATEGORY_HATCH | CACHE_CATEGORY_INTERACTION;
         }
-        if matches!(entity, EntityType::Wipeout(_)) {
+        if matches!(entity, EntityType::Wipeout(_))
+            || self.session.visibility.attached_graphics.masks_with(handle)
+        {
             bits |= CACHE_CATEGORY_WIPEOUT;
         }
         if self.affects_image_cache(handle) {
@@ -530,6 +532,13 @@ impl Scene {
             }
         }
 
+        crate::entities::layout_sheet::sync_layout_viewports(
+            &mut self.session.document,
+            changes
+                .iter()
+                .filter(|(_, kind)| matches!(kind, ChangeKind::Added | ChangeKind::Removed))
+                .map(|(handle, _)| *handle),
+        );
         // History replay can apply an entity removal the designation channels
         // predate (an "added" side rolled back). Sweep so the set never keeps
         // an entry for an absent entity; exact designations come right after

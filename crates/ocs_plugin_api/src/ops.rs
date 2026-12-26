@@ -696,7 +696,8 @@ pub const OP_STAGE_DISCARD: &str = "entity.stage_discard@1";
 /// "replace",
 /// "paper_anchor"?: [x, y, z], "expected_rev"?: u64}` and replaces what the
 /// plugin showed with that object; an empty list takes it away. The parts are
-/// `line`, `polyline`, `circle`, `arc`, `fill` and `text`, in world units, or
+/// `line`, `polyline`, `circle`, `arc`, `fill`, `text` and, from API v106,
+/// `wipeout` (a polygon that hides what lies under the object), in world units, or
 /// in paper units about `paper_anchor`, drawn at the annotation scale of each
 /// view. The host draws, plots, highlights and picks them as part of the
 /// object; with `"mode": "replace"` (API v100) in place of its own lines.
@@ -715,6 +716,9 @@ pub const MAX_GRAPHICS_TOTAL_PARTS: usize = 100_000;
 
 /// Most points one polyline part carries.
 pub const MAX_GRAPHICS_POINTS: usize = 2_000;
+
+/// Most points one wipeout part carries.
+pub const MAX_GRAPHICS_MASK_POINTS: usize = 1_000;
 
 /// Most characters one text part carries.
 pub const MAX_GRAPHICS_TEXT_CHARS: usize = 1_000;

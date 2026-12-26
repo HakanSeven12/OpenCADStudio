@@ -5,6 +5,59 @@ use document::entities::EntityType;
 use document::objects::ObjectType;
 use document::Handle;
 
+/// Brings the viewport lists of the layouts in step with the drawing after the
+/// objects `handles` were added to it or taken out of it: a viewport that is
+/// gone is listed nowhere, one that is there is listed by the layout whose
+/// block holds it (#5991). Erase, undo and redo run it; the sheet's own
+/// viewport goes to the front, which is where it is looked for.
+pub fn sync_layout_viewports(document: &mut document::Document, handles: impl IntoIterator<Item = Handle>) {
+    let mut gone = rustc_hash::FxHashSet::default();
+    let mut here = Vec::new();
+    for handle in handles {
+        match document.get_entity(handle) {
+            Some(EntityType::Viewport(viewport)) => {
+                here.push((handle, viewport.common.owner_handle, viewport.id == 1));
+            }
+            Some(_) => {}
+            None => {
+                gone.insert(handle);
+            }
+        }
+    }
+    if here.is_empty() && gone.is_empty() {
+        return;
+    }
+    let mut changes = Vec::new();
+    for (key, object) in &document.objects {
+        let ObjectType::Layout(layout) = object else { continue };
+        let mut listed = layout.viewports.clone();
+        listed.retain(|handle| !gone.contains(handle));
+        for &(handle, owner, sheet) in &here {
+            if owner == layout.block_record
+                && !layout.name.eq_ignore_ascii_case("Model")
+                && !listed.contains(&handle)
+            {
+                listed.insert(if sheet { 0 } else { listed.len() }, handle);
+            }
+        }
+        // The viewport entered last can be the one that went.
+        let last = if gone.contains(&layout.viewport) {
+            listed.first().copied().unwrap_or(Handle::NULL)
+        } else {
+            layout.viewport
+        };
+        if listed != layout.viewports || last != layout.viewport {
+            changes.push((*key, listed, last));
+        }
+    }
+    for (key, listed, last) in changes {
+        if let Some(ObjectType::Layout(layout)) = document.objects.get_mut(&key) {
+            layout.viewports = listed;
+            layout.viewport = last;
+        }
+    }
+}
+
 pub fn layout_sheet_viewport_handle(
     document: &document::Document,
     layout: &document::objects::Layout,

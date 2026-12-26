@@ -519,7 +519,9 @@ fn make_rect_wipeout(first: DVec3, second: DVec3, plane: Plane) -> Option<Entity
     Some(EntityType::Wipeout(wipeout))
 }
 
-fn make_poly_wipeout(points: &[[f64; 2]], plane: Plane) -> Option<EntityType> {
+/// A wipeout over the polygon `points` of `plane`; `None` for one that has no
+/// area or crosses itself.
+pub fn make_poly_wipeout(points: &[[f64; 2]], plane: Plane) -> Option<EntityType> {
     plane.normal()?;
     let frame = polygon_frame(points, Tolerance::default())?;
     let extent = frame.size[0].max(frame.size[1]);

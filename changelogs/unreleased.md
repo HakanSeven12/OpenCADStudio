@@ -88,6 +88,8 @@ Zoom stays under the cursor in rotated viewports and at large coordinates. The c
 ## Plugin API v100
 
 - `entity.graphics_set@1` takes `"mode": "replace"`: a plugin's symbol is shown in place of the line, polyline or text it hangs on. The hidden lines are not plotted, highlighted or picked; grips, properties and the file stay as they are (#5868).
+- `entity.graphics_set@1` takes a part of the kind `wipeout` (plugin API v106): a polygon without a frame that hides what is drawn before the object, on screen and on a plot, while the object's own lines and what is drawn after it stay in view (#5990).
+- A viewport erased from a layout leaves the layout's list of viewports as well, and an undo puts it back. Entries of lost viewports in a file are dropped when it is saved (#5991).
 
 ## Plugin API v98
 

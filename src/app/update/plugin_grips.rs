@@ -843,6 +843,10 @@ impl OpenCADStudio {
         tab: usize,
         owners: &[document::Handle],
     ) {
+        let scene = &mut self.tabs[tab].scene;
+        if scene.session.visibility.attached_graphics.take_masks_changed() {
+            scene.forget_masks();
+        }
         let changes: Vec<_> = owners
             .iter()
             .filter(|owner| {

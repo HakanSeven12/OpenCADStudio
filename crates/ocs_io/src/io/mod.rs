@@ -3663,9 +3663,22 @@ pub fn prepare_document_for_save(mut doc: Document, version: document::DxfVersio
 /// A layout lists its viewports, and a viewport missing from that list opens
 /// switched off in other programs (#3514). Viewports a copy, a paste or an
 /// undo put on a sheet went past the list, so every viewport the layout's
-/// block holds is added to it, behind the ones listed.
+/// block holds is added to it, behind the ones listed. What is listed and no
+/// longer there goes: files written before #5991 can hold such entries.
 fn list_layout_viewports(doc: &mut Document) {
     use document::objects::ObjectType;
+    let lost: Vec<document::Handle> = doc
+        .objects
+        .values()
+        .filter_map(|object| match object {
+            ObjectType::Layout(layout) => Some(&layout.viewports),
+            _ => None,
+        })
+        .flatten()
+        .copied()
+        .filter(|handle| doc.get_entity(*handle).is_none())
+        .collect();
+    ocs_model::entities::layout_sheet::sync_layout_viewports(doc, lost);
     let missing: Vec<(document::Handle, Vec<document::Handle>)> = doc
         .objects
         .iter()

@@ -278,11 +278,11 @@ fn part(value: &Value) -> Result<(EntityType, PartColor), String> {
         "polyline" => &["points", "closed"],
         "circle" => &["center", "radius"],
         "arc" => &["center", "radius", "start_deg", "end_deg"],
-        "fill" => &["points"],
+        "fill" | "wipeout" => &["points"],
         "text" => &["at", "value", "height", "style", "rotation_deg", "anchor", "width_factor"],
         other => {
             return Err(format!(
-                "unknown kind {other:?}; known: line, polyline, circle, arc, fill, text"
+                "unknown kind {other:?}; known: line, polyline, circle, arc, fill, wipeout, text"
             ))
         }
     };
@@ -290,6 +290,9 @@ fn part(value: &Value) -> Result<(EntityType, PartColor), String> {
         map.keys().find(|key| !["kind", "color"].contains(&key.as_str()) && !known.contains(&key.as_str()))
     {
         return Err(format!("{kind} takes no {key:?}"));
+    }
+    if kind == "wipeout" && map.contains_key("color") {
+        return Err("a wipeout takes the background's colour, no \"color\"".to_owned());
     }
     let color = match map.get("color") {
         None => None,
@@ -367,6 +370,20 @@ fn part(value: &Value) -> Result<(EntityType, PartColor), String> {
             [a, b, c, d] => EntityType::Solid(Solid::new(*a, *b, *d, *c)),
             _ => return Err("a fill has three or four points".to_owned()),
         },
+        "wipeout" => {
+            let points = points()?;
+            if points.len() > ops::MAX_GRAPHICS_MASK_POINTS {
+                return Err(format!("more than {} points", ops::MAX_GRAPHICS_MASK_POINTS));
+            }
+            let level = points.first().map_or(0.0, |p| p.z);
+            if points.iter().any(|p| p.z != level) {
+                return Err("the points of a wipeout share one z".to_owned());
+            }
+            let outline: Vec<[f64; 2]> = points.iter().map(|p| [p.x, p.y]).collect();
+            let plane = crate::entities::curve::ocs_plane(Vector3::UNIT_Z, level);
+            crate::modules::draw::draw::wipeout::make_poly_wipeout(&outline, plane)
+                .ok_or("a wipeout is a polygon that does not cross itself")?
+        }
         _ => {
             let value = map.get("value").and_then(Value::as_str).ok_or("\"value\" is text")?;
             if value.chars().count() > ops::MAX_GRAPHICS_TEXT_CHARS {

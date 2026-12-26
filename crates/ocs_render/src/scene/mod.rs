@@ -450,6 +450,11 @@ pub fn tessellate_entity_in(
     // it: each part takes the object's handle, layer and properties.
     if let Some(attached) = marks.attached.filter(|store| store.has(entity.common().handle)) {
         for part in attached.entities(entity.common(), f64::from(anno_scale)) {
+            // A mask has no frame; the fill comes with the other masks
+            // (`Scene::attached_masks`).
+            if matches!(part, EntityType::Wipeout(_)) {
+                continue;
+            }
             wires.extend(convert::tess::tessellate_entity(
                 document,
                 selected,
@@ -5212,7 +5217,8 @@ pub struct RenderCaches {
     selection_summary: std::cell::Cell<Option<((u64, u64, usize, usize), (u64, bool))>>,
     /// Cached wipeout fill models, keyed by target block and geometry_epoch. Same
     /// reasoning as `hatch_cache`.
-    wipeout_cache: RefCell<HashMap<(Handle, String), (u64, Arc<Vec<HatchModel>>)>>,
+    /// The last part is [`Scene::paper_mask_sig`].
+    wipeout_cache: RefCell<HashMap<(Handle, String, u64), (u64, Arc<Vec<HatchModel>>)>>,
     /// Cached image models, keyed by target block and geometry_epoch. No camera
     /// key needed here.
     image_cache: RefCell<HashMap<Handle, (u64, Arc<Vec<ImageModel>>)>>,
@@ -9545,6 +9551,7 @@ impl Scene {
     fn wipeout_cache_current(&self, cached_epoch: u64, cached_empty: bool) -> bool {
         let any_wipeout = std::cell::OnceCell::<bool>::new();
         let mut block_wipeouts = std::collections::HashMap::new();
+        let attached = &self.session.visibility.attached_graphics;
         let dependencies = self.caches.dependency_index_cache.borrow();
         let mask_hosts = dependencies
             .as_ref()
@@ -9554,6 +9561,9 @@ impl Scene {
             cached_epoch,
             CACHE_CATEGORY_WIPEOUT | CACHE_CATEGORY_INSERT_HATCH,
             |h, kind| {
+                if attached.masks_with(h) {
+                    return true;
+                }
                 // An INSERT only matters when a block it places holds a mask;
                 // moving plain geometry leaves the set as it was.
                 match self.session.document.get_entity(h) {
@@ -9596,7 +9606,12 @@ impl Scene {
 
     pub fn wipeout_models_arc(&self) -> Arc<Vec<HatchModel>> {
         let target_block = self.content_render_block_handle();
-        let key = (target_block, self.session.current_layout.clone());
+        let scale = if self.session.current_layout == "Model" {
+            self.displayed_annotation_scale_handle()
+        } else {
+            self.session.paper_annotation_scale_handle()
+        };
+        let key = (target_block, self.session.current_layout.clone(), self.paper_mask_sig(target_block, scale));
         {
             let reuse = {
                 let cache = self.caches.wipeout_cache.borrow();
@@ -9616,11 +9631,6 @@ impl Scene {
                 return arc;
             }
         }
-        let scale = if self.session.current_layout == "Model" {
-            self.displayed_annotation_scale_handle()
-        } else {
-            self.session.paper_annotation_scale_handle()
-        };
         let rebuild_started = crate::perf::enabled().then(iced::time::Instant::now);
         let arc = Arc::new(self.wipeout_models(
             target_block,
@@ -11398,10 +11408,13 @@ impl Scene {
             return self.wipeout_models_arc();
         }
         let target_block = self.content_render_block_handle();
-        let scale = self.viewport_scale_handle(viewport).filter(|_| self.fills_follow_scale());
+        let scale = self.viewport_scale_handle(viewport);
+        let paper_masks = self.paper_mask_sig(target_block, scale);
+        let scale = scale.filter(|_| paper_masks != 0 || self.fills_follow_scale());
         let all_visible = self.annotation_all_visible();
-        let context_sig =
-            scale.map_or(0, |handle| handle.value()) ^ u64::from(all_visible).rotate_left(61);
+        let context_sig = paper_masks.rotate_left(17)
+            ^ scale.map_or(0, |handle| handle.value())
+            ^ u64::from(all_visible).rotate_left(61);
         let layer_walk =
             self.render_space_layer_walk(target_block, (!viewport.is_null()).then_some(viewport));
         let sig = Self::frozen_layers_sig(frozen) ^ context_sig ^ Self::layer_walk_sig(layer_walk);
@@ -17606,6 +17619,8 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             || (targets.own.is_empty() && targets.source_only.is_empty())
             || self.caches.dependency_index_cache.borrow().is_none()
             || self.block_edit.block_edit_block.is_some()
+            // A mask a plugin shows with a line goes with the line's layer.
+            || self.session.visibility.attached_graphics.masked().next().is_some()
         {
             return false;
         }

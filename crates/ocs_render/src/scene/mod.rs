@@ -10701,17 +10701,19 @@ impl Scene {
                         .material
                         .as_ref()
                         .is_some_and(|material| material.handle.is_some());
+                    // The object's own transparency, on top of its material's.
+                    let alpha = style.0[3] * set.material.as_ref().map_or(1.0, |material| material.opacity);
                     for mesh in &mut set.lods {
                         if !attached_material {
                             mesh.color[0..3].copy_from_slice(&style.0[0..3]);
                         }
-                        mesh.color[3] = style.0[3];
+                        mesh.color[3] = alpha;
                     }
                     if let Some(material) = set.material.as_mut() {
                         if !attached_material {
                             material.diffuse[0..3].copy_from_slice(&style.0[0..3]);
                         }
-                        material.diffuse[3] = style.0[3];
+                        material.diffuse[3] = alpha;
                     }
                 }
                 if self.visibility_revealed(handle) {
@@ -18578,6 +18580,9 @@ mod delta_undo_tests;
 
 #[cfg(test)]
 mod redraw_tests;
+
+#[cfg(test)]
+mod material_opacity_tests;
 
 #[cfg(test)]
 mod layout_cache_tests;

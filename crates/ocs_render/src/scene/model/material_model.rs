@@ -20,6 +20,9 @@ pub struct MeshMaterial {
     /// The diffuse colour is the object's own (no colour of its own stored):
     /// a block child taking an inherited material keeps its own colour.
     pub diffuse_by_object: bool,
+    /// How opaque the material itself is, 0 to 1. `diffuse` carries it times
+    /// the object's own.
+    pub opacity: f32,
     pub ambient: [f32; 3],
     pub specular: [f32; 3],
     pub gloss: f32,
@@ -204,6 +207,7 @@ impl MeshMaterial {
             description: String::new(),
             diffuse: color,
             diffuse_by_object: true,
+            opacity: 1.0,
             ambient: [color[0], color[1], color[2]],
             // A dull, broad highlight: an object's colour is not a polished
             // material.
@@ -275,6 +279,7 @@ impl MeshMaterial {
             ],
             diffuse_by_object: material.diffuse_color.flag != 1
                 || material.diffuse_color.rgb.is_none(),
+            opacity,
             ambient: [ambient[0], ambient[1], ambient[2]],
             specular: [specular[0], specular[1], specular[2]],
             gloss: material.specular_gloss_factor.clamp(0.0, 1.0) as f32,

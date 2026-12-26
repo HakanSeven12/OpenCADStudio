@@ -28,7 +28,33 @@ impl MeasurementDisplay {
     }
 }
 
+/// How far, in pixels, the cursor may move from a click that measured an area
+/// before the area goes.
+const AREA_STAYS: f32 = 6.0;
+
 impl OpenCADStudio {
+    /// The cursor is at `p`: the areas picked with a click it has left go, and
+    /// their box with them. Shift keeps them, to pick more.
+    pub(super) fn drop_left_areas(&mut self, index: usize, p: Point) {
+        if self.keys.shift_down {
+            return;
+        }
+        let tab = &mut self.tabs[index];
+        let Some(result) = &tab.measurement.result else {
+            return;
+        };
+        let dropped = result.anchor.distance(p) > AREA_STAYS
+            && tab
+                .active_cmd
+                .as_ref()
+                .and_then(|command| command.live_readout())
+                .is_some_and(|readout| readout.drop_shown_areas());
+        if dropped {
+            tab.measurement.dismiss_result();
+            self.refresh_area_preview(index);
+        }
+    }
+
     pub(super) fn remember_measurement(&mut self, text: &str) {
         let tab = &mut self.tabs[self.active_tab];
         if tab
@@ -400,6 +426,73 @@ mod measurement_tests {
         assert_eq!(label_count(&app), 0);
         move_to(&mut app, Point::new(420.0, 260.0));
         assert_eq!(label_count(&app), 4);
+    }
+
+    /// Clicks at `at`, with or without Shift held.
+    fn click(app: &mut OpenCADStudio, at: Point, shift: bool) {
+        app.keys.shift_down = shift;
+        move_to(app, at);
+        let _ = app.update(Message::Viewport(ViewportMsg::LeftPress));
+        let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
+    }
+
+    /// How many areas are green, and the text of the box.
+    fn shown_areas(app: &OpenCADStudio) -> (usize, Option<String>) {
+        let i = app.active_tab;
+        let fills = &app.tabs[i].scene.previews.preview_hatches;
+        assert!(fills.iter().all(|fill| fill.color[1] > 0.7), "green");
+        (
+            fills.len(),
+            app.measurement_readout(i).map(|box_| box_.text),
+        )
+    }
+
+    #[test]
+    fn a_clicked_area_is_green_until_the_cursor_moves_away() {
+        let mut app = app();
+        quick_in_rectangle(&mut app, Point::new(300.0, 200.0));
+        click(&mut app, Point::new(400.0, 300.0), false);
+        let (green, text) = shown_areas(&app);
+        assert!(green == 1 && text.is_some());
+        move_to(&mut app, Point::new(403.0, 302.0));
+        assert_eq!(shown_areas(&app), (1, text), "a hand is not that still");
+        assert_eq!(label_count(&app), 0);
+        move_to(&mut app, Point::new(410.0, 300.0));
+        assert_eq!(shown_areas(&app), (0, None));
+        assert_eq!(label_count(&app), 4);
+    }
+
+    #[test]
+    fn shift_keeps_the_areas_and_adds_the_one_under_the_cursor() {
+        let mut app = app();
+        quick_in_rectangle(&mut app, Point::new(100.0, 100.0));
+        quick_in_rectangle(&mut app, Point::new(500.0, 400.0));
+        // Shift must not hold the cursor on an axis from a point picked before.
+        let _ = app.feed_command(StepInput::Text("D".into()));
+        click(&mut app, Point::new(20.0, 20.0), false);
+        click(&mut app, Point::new(30.0, 20.0), false);
+        assert!(app.point_input.last_point.is_some());
+        let _ = app.feed_command(StepInput::Text("Q".into()));
+        click(&mut app, Point::new(150.0, 150.0), false);
+        let (_, one) = shown_areas(&app);
+        click(&mut app, Point::new(640.0, 500.0), true);
+        let (green, two) = shown_areas(&app);
+        assert!(green == 2 && two.is_some() && one != two, "{two:?}");
+        move_to(&mut app, Point::new(400.0, 300.0));
+        assert_eq!(shown_areas(&app), (2, two));
+        click(&mut app, Point::new(640.0, 500.0), true);
+        assert_eq!(shown_areas(&app), (1, one));
+        click(&mut app, Point::new(150.0, 150.0), true);
+        assert_eq!(shown_areas(&app), (0, None), "the last one");
+        click(&mut app, Point::new(150.0, 150.0), true);
+        app.keys.shift_down = false;
+        move_to(&mut app, Point::new(400.0, 300.0));
+        assert_eq!(shown_areas(&app), (0, None), "Shift released");
+        click(&mut app, Point::new(150.0, 150.0), false);
+        let _ = app.update(Message::CommandLine(
+            crate::ui::command_line::CommandLineMsg::Escape,
+        ));
+        assert_eq!(shown_areas(&app), (0, None), "the command ended");
     }
 
     #[test]

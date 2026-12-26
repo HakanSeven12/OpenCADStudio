@@ -120,6 +120,7 @@ impl OpenCADStudio {
             if let Some(c) = command.modifier_keys_mut() { c.set_ctrl(self.keys.ctrl_down) }
             if let Some(c) = command.modifier_keys_mut() { c.set_shift(self.keys.shift_down) }
         }
+        self.drop_left_areas(i, p);
         let pre_grip_ms = crate::perf::elapsed_ms(perf_move.then_some(move_started));
 
         // UCS icon grip drag: map the cursor onto the UCS plane and

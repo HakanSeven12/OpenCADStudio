@@ -66,7 +66,7 @@ enum HatchMode {
 
 // ── CPU point-in-polygon (ray casting) ────────────────────────────────────
 
-fn point_in_polygon(p: [f64; 2], poly: &[[f64; 2]]) -> bool {
+pub(crate) fn point_in_polygon(p: [f64; 2], poly: &[[f64; 2]]) -> bool {
     let n = poly.len();
     if n < 3 {
         return false;

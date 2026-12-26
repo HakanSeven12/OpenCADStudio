@@ -118,6 +118,25 @@ fn add_mline_style(app: &mut OpenCADStudio, linetype: &str) -> Handle {
     handle
 }
 
+/// Gives `layer` the linetype FENCE in a new viewport only.
+fn override_in_viewport(app: &mut OpenCADStudio, layer: &str) -> Handle {
+    use document::objects::{KnownXRecordKind, XRecordValue};
+    let fence = fence_handle(app);
+    let doc = doc_mut(app);
+    let viewport = document::entities::Viewport::new();
+    let viewport = doc
+        .add_entity(EntityType::Viewport(Box::new(viewport)))
+        .unwrap();
+    let layer = doc.layers.get(layer).unwrap().handle;
+    assert!(doc.set_layer_viewport_override(
+        layer,
+        KnownXRecordKind::LayerViewportLinetypeOverride,
+        viewport,
+        XRecordValue::Handle(fence),
+    ));
+    viewport
+}
+
 fn mline_style_linetype(app: &OpenCADStudio, handle: Handle) -> String {
     match doc(app).objects.get(&handle) {
         Some(ObjectType::MLineStyle(style)) => style.elements[0].linetype.clone(),
@@ -481,7 +500,7 @@ fn assert_delete_refused(app: &mut OpenCADStudio, label: &str) {
 #[test]
 fn delete_refuses_each_kind_of_use() {
     type Setup = fn(&mut OpenCADStudio);
-    let uses: [(&str, Setup); 12] = [
+    let uses: [(&str, Setup); 13] = [
         ("entity", |app| {
             add_line(app, "FENCE");
         }),
@@ -489,6 +508,9 @@ fn delete_refuses_each_kind_of_use() {
             add_line(app, "fence");
         }),
         ("layer", |app| add_layer(app, "WALLS", "FENCE")),
+        ("layer in one viewport", |app| {
+            override_in_viewport(app, "0");
+        }),
         ("block content", |app| {
             add_block_content(app, "FENCE");
         }),
@@ -580,6 +602,25 @@ fn delete_refuses_builtins_and_xref_linetypes() {
             "{builtin}"
         );
     }
+}
+
+/// A layer still draws with the linetype a viewport gives it after a PURGE;
+/// when the layer goes, the linetype goes with it.
+#[test]
+fn purge_keeps_a_linetype_as_long_as_a_layer_has_it_in_a_viewport() {
+    use ocs_model::display::linetype_style::layer_linetype_name_for_viewport;
+    let mut app = with_fence();
+    let viewport = override_in_viewport(&mut app, "0");
+    run(&mut app, "PURGE ALL");
+    let shown = layer_linetype_name_for_viewport(doc(&app), "0", Some(viewport));
+    assert_eq!(shown, "FENCE");
+
+    let mut app = with_fence();
+    add_layer(&mut app, "UNUSED", "Continuous");
+    override_in_viewport(&mut app, "UNUSED");
+    run(&mut app, "PURGE ALL");
+    assert!(!doc(&app).layers.contains("UNUSED"), "{}", output(&app));
+    assert!(!doc(&app).line_types.contains("FENCE"), "{}", output(&app));
 }
 
 #[test]

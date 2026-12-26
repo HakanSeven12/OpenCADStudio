@@ -10,7 +10,7 @@
 //! snapshot; `apply_*` makes the change. Callers own the app-level concerns
 //! (undo snapshots, command-line output, cache invalidation).
 
-use document::objects::ObjectType;
+use document::objects::{KnownXRecordKind, ObjectType};
 use document::tables::linetype::LineTypeElement;
 use document::tables::LineType;
 use document::types::Handle;
@@ -136,6 +136,11 @@ impl LinetypeUsage {
         }
         for layer in doc.layers.iter() {
             usage.name(&layer.line_type);
+            // A viewport can give the layer a linetype of its own.
+            let kind = KnownXRecordKind::LayerViewportLinetypeOverride;
+            for (_, linetype) in doc.layer_viewport_overrides(layer.handle, kind) {
+                usage.handle(linetype.as_handle());
+            }
         }
         usage.current = doc.header.current_linetype_name.to_uppercase();
         for style in doc.dim_styles.iter() {

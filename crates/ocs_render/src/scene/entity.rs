@@ -4450,6 +4450,7 @@ impl Scene {
         self.session.document.record_all_entities_for_transaction();
         self.session.document = Document::new();
         self.replace_selection(HashSet::default());
+        self.reset_transient_visibility();
         self.previews.preview_wires = vec![];
         self.previews.preview_text = vec![];
         self.session.current_layout = "Model".to_string();

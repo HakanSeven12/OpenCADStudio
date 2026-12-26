@@ -295,7 +295,7 @@ In Quick mode `TRIM` takes the clicked segment out of a polyline that nothing cr
 
 ## Erased objects
 
-A save leaves out the extension dictionary of an erased object, with everything in it (#5902).
+A save leaves out the extension dictionary of an erased object, with everything in it (#5902). A save no longer removes a record of the open drawing because an object with the same handle was erased in the drawing before it. Hidden objects, LAYWALK and what plugins show with objects no longer carry over to the next drawing in the same tab either (#5965).
 
 ## Pointing at solids
 

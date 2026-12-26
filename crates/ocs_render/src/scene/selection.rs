@@ -1749,6 +1749,60 @@ mod tests {
         assert_eq!(saved(&scene, owned[0]), [true; 2], "another object has it");
     }
 
+    /// #5965: the handle of an erased object's dictionary can name something
+    /// else, in the next drawing or after an undo gave it back.
+    #[test]
+    fn a_save_keeps_what_took_the_handle_of_an_erased_dictionary() {
+        use document::entities::Line;
+        use document::objects::{Dictionary, ObjectType, XRecord};
+        for (replaced, record_at_it) in [(true, true), (false, true), (false, false)] {
+            let mut scene = crate::scene::Scene::new();
+            let add = |scene: &mut crate::scene::Scene| {
+                scene.add_entity(EntityType::Line(Line::from_coords(0.0, 0.0, 0.0, 1.0, 0.0, 0.0)))
+            };
+            let erased = add(&mut scene);
+            let taken = Handle::new(0x5000);
+            let line = scene.session.document.get_entity_mut(erased).unwrap();
+            line.common_mut().xdictionary_handle = Some(taken);
+            scene.erase_entities(&[erased]);
+            assert!(scene.session.erased_dictionaries.contains(&taken));
+            if replaced {
+                scene.clear();
+                assert!(scene.session.erased_dictionaries.is_empty());
+            }
+            // The handle of an XRECORD in a line's dictionary, or of the
+            // dictionary of a layer.
+            let owner = if record_at_it {
+                let line = add(&mut scene);
+                let root = Handle::new(0x4fff);
+                let mut dictionary = Dictionary::new();
+                dictionary.handle = root;
+                dictionary.owner = line;
+                dictionary.entries.push(("TEST".into(), taken));
+                let document = &mut scene.session.document;
+                document.objects.insert(root, ObjectType::Dictionary(dictionary));
+                document.get_entity_mut(line).unwrap().common_mut().xdictionary_handle = Some(root);
+                root
+            } else {
+                scene.session.document.layers.get("0").unwrap().handle
+            };
+            let object = if record_at_it {
+                let mut record = XRecord::new();
+                record.handle = taken;
+                record.owner = owner;
+                ObjectType::XRecord(record)
+            } else {
+                let mut dictionary = Dictionary::new();
+                dictionary.handle = taken;
+                dictionary.owner = owner;
+                ObjectType::Dictionary(dictionary)
+            };
+            scene.session.document.objects.insert(taken, object);
+            let saved = scene.document_for_save_with(|_| ());
+            assert!(saved.objects.contains_key(&taken), "{replaced} {record_at_it}");
+        }
+    }
+
     #[test]
     fn erasing_part_of_a_selection_keeps_the_rest_in_pick_order() {
         let mut scene = crate::scene::Scene::new();

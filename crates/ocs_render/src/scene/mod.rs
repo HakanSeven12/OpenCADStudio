@@ -7776,6 +7776,12 @@ impl Scene {
         self.previews.command_preview_hidden.clear();
         self.session.visibility.mtext_editor_hidden = None;
         self.session.visibility.refedit_hidden = None;
+        // What else names objects by handle: the next drawing can have the
+        // same handles for other objects (#5965).
+        self.session.visibility.visibility_states.clear();
+        self.session.visibility.reference_only = Default::default();
+        self.session.visibility.attached_graphics = Default::default();
+        self.session.erased_dictionaries.clear();
     }
 
     /// First content viewport handle in the current layout, used as fallback target

@@ -2158,7 +2158,7 @@ pub(in crate::scene) fn remove_erased_dictionaries(
     erased: &rustc_hash::FxHashSet<Handle>,
 ) {
     let mut roots = erased.clone();
-    roots.retain(|root| document.objects.contains_key(root));
+    roots.retain(|root| matches!(document.objects.get(root), Some(ObjectType::Dictionary(_))));
     if roots.is_empty() {
         return;
     }
@@ -2167,6 +2167,14 @@ pub(in crate::scene) fn remove_erased_dictionaries(
             roots.remove(&used);
         }
     }
+    // Undo gives handles back, so another object can have one of these now:
+    // a dictionary whose owner is there is not an erased object's (#5965).
+    let present = document.semantic_inventory_v1();
+    roots.retain(|root| {
+        document
+            .object_owner(*root)
+            .is_none_or(|owner| owner.is_null() || present.resolve(owner).is_none())
+    });
     let gone = remove_owned_caches(document, roots);
     // The list of all fields names none that went.
     let lists: Vec<Handle> = document

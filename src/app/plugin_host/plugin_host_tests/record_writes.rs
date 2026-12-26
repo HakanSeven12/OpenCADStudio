@@ -245,6 +245,46 @@ fn a_group_that_takes_back_what_it_made_keeps_the_redo_chain() {
     }
 }
 
+/// What the session keeps by handle goes with its drawing: the next one can
+/// have the same handles for other objects (#5965). Undo of CLEAR brings the
+/// marks of plugins back with their objects.
+#[test]
+fn a_new_drawing_takes_over_nothing_kept_by_handle() {
+    use crate::ui::messages::DocumentFileMsg;
+    let marked = || {
+        let (mut app, handle) = drawing();
+        app.finish_pending_history(0);
+        let visibility = &mut app.tabs[0].scene.session.visibility;
+        visibility.reference_only.set(handle, true);
+        visibility.object_isolation.hidden.insert(handle);
+        let graphics = ocs_session::attached_graphics::AttachedGraphics {
+            parts: vec![(EntityType::Point(Point::new()), None)],
+            paper_anchor: None,
+            replaces: true,
+            source: "mark".into(),
+        };
+        assert!(visibility.attached_graphics.set("demo", handle, Some(graphics)));
+        (app, handle)
+    };
+    let check = |app: &OpenCADStudio, how: &str| {
+        let visibility = &app.tabs[0].scene.session.visibility;
+        assert!(visibility.attached_graphics.is_empty(), "{how}");
+        assert!(visibility.reference_only.is_empty(), "{how}");
+        assert!(!visibility.object_isolation.is_active(), "{how}");
+    };
+    let (mut app, _) = marked();
+    assert_eq!(app.automation_op(r#"{"op":"new"}"#)["ok"], true);
+    check(&app, "new");
+    let (mut app, handle) = marked();
+    let _ = app.update(crate::app::Message::DocumentFile(DocumentFileMsg::ClearScene));
+    check(&app, "CLEAR");
+    app.finish_pending_history(0);
+    app.undo_steps_reported(1, false);
+    let session = &app.tabs[0].scene.session;
+    assert!(session.document.get_entity(handle).is_some());
+    assert!(session.visibility.reference_only.is_marked(handle), "undo of CLEAR");
+}
+
 /// The first record of an application also registers its name.
 #[test]
 fn the_first_record_of_an_application_leaves_the_drawing_too() {

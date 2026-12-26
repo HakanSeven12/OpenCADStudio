@@ -668,6 +668,15 @@ impl OpenCADStudio {
                     return Task::none();
                 }
                 self.push_undo_snapshot(i, "CLEAR");
+                // Undo brings the marks of plugins back with their objects.
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    let marks = &self.tabs[i].scene.session.visibility.reference_only;
+                    let marked: Vec<document::Handle> = marks.handles().iter().copied().collect();
+                    for handle in marked {
+                        self.record_reference_designation_before_pending(i, handle, true);
+                    }
+                }
                 self.tabs[i].scene.reset_to_new_drawing();
                 self.tabs[i].note_drawing_cleared();
                 *self.tabs[i].properties = PropertiesPanel::empty();

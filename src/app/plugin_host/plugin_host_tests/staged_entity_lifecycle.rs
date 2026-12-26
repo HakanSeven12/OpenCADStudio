@@ -725,8 +725,7 @@ fn staged_python_attribute_definition_lifecycle_over_real_ipc() {
     assert!(!strokes.is_empty());
     assert!(strokes.iter().any(|stroke| {
         stroke
-            .run
-            .as_ref()
+            .run()
             .is_some_and(|run| run.text.contains("PART_NO"))
     }));
 

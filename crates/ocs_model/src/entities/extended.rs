@@ -243,7 +243,7 @@ fn append_planar_text(
 /// the arc and as wide as its font makes it, so TrueType letters fill like
 /// any TEXT (#2444).
 fn arc_aligned_text_render(data: &ArcAlignedTextData) -> RenderEntity {
-    use crate::display::render_entity::{GlyphRun, TextStroke};
+    use crate::display::render_entity::{GlyphRun, TextShape, TextStroke};
     let center = data.center;
     let mut runs = Vec::new();
     if !(data.text.is_empty() || data.radius.abs() < 1e-12 || data.text_size.abs() < 1e-12) {
@@ -335,27 +335,16 @@ fn arc_aligned_text_render(data: &ArcAlignedTextData) -> RenderEntity {
             ];
             let rotation = ty.atan2(tx) as f32;
             let value = character.to_string();
-            let (strokes, fill_tris) = crate::text::lff::tessellate_text_ex(
-                [0.0, 0.0],
-                size as f32,
-                rotation,
-                x_scale as f32,
-                0.0,
-                &font,
-                &value,
-            );
             runs.push(TextStroke {
-                strokes,
                 origin,
                 color: None,
                 by_layer: false,
-                fill_tris,
                 plane: crate::display::render_entity::ocs_text_plane(
                     data.normal,
                     origin,
                     elevation,
                 ),
-                run: Some(GlyphRun {
+                shape: TextShape::Run(GlyphRun {
                     text: value,
                     font: font.clone(),
                     height: size as f32,

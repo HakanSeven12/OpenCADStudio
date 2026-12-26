@@ -472,7 +472,8 @@ pub fn to_render(ml: &MultiLeader, document: &document::Document) -> Option<Rend
         for ts in &layout.strokes {
             let ox = ts.origin[0];
             let oy = ts.origin[1];
-            for stroke in &ts.strokes {
+            let (strokes, fills) = ts.outlines();
+            for stroke in strokes.iter() {
                 if stroke.len() < 2 {
                     continue;
                 }
@@ -481,7 +482,7 @@ pub fn to_render(ml: &MultiLeader, document: &document::Document) -> Option<Rend
                     points.push([ox + x as f64, oy + y as f64, text_loc.z]);
                 }
             }
-            for &[x, y] in &ts.fill_tris {
+            for &[x, y] in fills.iter() {
                 fill_tris.push([ox + x as f64, oy + y as f64, text_loc.z]);
             }
         }

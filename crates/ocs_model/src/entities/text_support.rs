@@ -1,7 +1,7 @@
 use document::types::aci_table::aci_to_rgb;
 use document::Document;
 
-use crate::display::render_entity::{GlyphRun, TextStroke};
+use crate::display::render_entity::{GlyphRun, TextShape, TextStroke};
 use crate::text::font_face::Face;
 use crate::text::lff;
 
@@ -3120,16 +3120,6 @@ fn layout_mtext_breaking(opts: &MTextRenderOpts, break_scale: f32) -> MTextLayou
                         for (index, ch) in text.chars().enumerate() {
                             let col_dx = (v_col - v_col_start) as f32 * entity_h * 1.2;
                             let s = ch.to_string();
-                            let (strokes, fill_tris) = lff::tessellate_text_run(
-                                [0.0, 0.0],
-                                run_h,
-                                rot,
-                                signed_wf,
-                                oblique,
-                                atom.state.tracking,
-                                &font_name,
-                                &s,
-                            );
                             let ly = -(cursor_x + cell);
                             let world_dx = col_dx * cos_r - ly * sin_r;
                             let world_dy = col_dx * sin_r + ly * cos_r;
@@ -3138,13 +3128,11 @@ fn layout_mtext_breaking(opts: &MTextRenderOpts, break_scale: f32) -> MTextLayou
                                 ins_y + (line_base_y + world_dy) as f64,
                             ];
                             all_strokes.push(TextStroke {
-                                strokes,
                                 origin,
                                 color,
                                 by_layer,
-                                fill_tris,
                                 plane: None,
-                                run: Some(GlyphRun {
+                                shape: TextShape::Run(GlyphRun {
                                     text: s,
                                     font: font_name.to_string(),
                                     height: run_h,
@@ -3225,25 +3213,13 @@ fn layout_mtext_breaking(opts: &MTextRenderOpts, break_scale: f32) -> MTextLayou
                     let run_scale_x = run_h / 9.0 * signed_wf.abs();
                     let mut run_x = 0.0_f32;
                     for (run_text, shaped) in word_runs(text, &face) {
-                        let (strokes, fill_tris) = lff::tessellate_text_run(
-                            [0.0, 0.0],
-                            run_h,
-                            rot,
-                            signed_wf,
-                            oblique,
-                            tracking,
-                            &font_name,
-                            run_text,
-                        );
                         let (dx, dy) = (run_x * cos_r, run_x * sin_r);
                         all_strokes.push(TextStroke {
-                            strokes,
                             origin: [origin[0] + dx as f64, origin[1] + dy as f64],
                             color,
                             by_layer,
-                            fill_tris,
                             plane: None,
-                            run: Some(GlyphRun {
+                            shape: TextShape::Run(GlyphRun {
                                 text: run_text.to_string(),
                                 font: font_name.to_string(),
                                 height: run_h,
@@ -3279,13 +3255,11 @@ fn layout_mtext_breaking(opts: &MTextRenderOpts, break_scale: f32) -> MTextLayou
                             let deco = tessellate(&decorated(run_text, &atom.state));
                             if deco.len() > glyph_n {
                                 all_strokes.push(TextStroke {
-                                    strokes: deco[glyph_n..].to_vec(),
                                     origin: [origin[0] + dx as f64, origin[1] + dy as f64],
                                     color,
                                     by_layer,
-                                    fill_tris: vec![],
                                     plane: None,
-                                    run: None,
+                                    shape: TextShape::Lines(deco[glyph_n..].to_vec()),
                                 });
                             }
                         }
@@ -3454,24 +3428,12 @@ fn layout_mtext_breaking(opts: &MTextRenderOpts, break_scale: f32) -> MTextLayou
                             ins_x + (line_base_x + world_dx) as f64,
                             ins_y + (line_base_y + world_dy) as f64,
                         ];
-                        let (strokes, fill_tris) = lff::tessellate_text_run(
-                            [0.0, 0.0],
-                            half_h,
-                            rot,
-                            signed_wf,
-                            oblique,
-                            tracking,
-                            &font_name,
-                            text,
-                        );
                         all_strokes.push(TextStroke {
-                            strokes,
                             origin,
                             color,
                             by_layer,
-                            fill_tris,
                             plane: None,
-                            run: Some(GlyphRun {
+                            shape: TextShape::Run(GlyphRun {
                                 text: text.to_string(),
                                 font: font_name.to_string(),
                                 height: half_h,
@@ -3547,16 +3509,14 @@ fn layout_mtext_breaking(opts: &MTextRenderOpts, break_scale: f32) -> MTextLayou
                         let start = p(from[0], from[1]);
                         let end = p(to[0] - from[0], to[1] - from[1]);
                         all_strokes.push(TextStroke {
-                            strokes: vec![vec![[0.0, 0.0], end]],
                             origin: [
                                 ins_x + (line_base_x + start[0]) as f64,
                                 ins_y + (line_base_y + start[1]) as f64,
                             ],
                             color,
                             by_layer,
-                            fill_tris: Vec::new(),
                             plane: None,
-                            run: None,
+                            shape: TextShape::Lines(vec![vec![[0.0, 0.0], end]]),
                         });
                     };
                     if *diagonal && !numerator.is_empty() && !denominator.is_empty() {
@@ -3676,13 +3636,11 @@ fn layout_mtext_breaking(opts: &MTextRenderOpts, break_scale: f32) -> MTextLayou
                         );
                         if !deco.is_empty() {
                             all_strokes.push(TextStroke {
-                                strokes: deco,
                                 origin,
                                 color,
                                 by_layer,
-                                fill_tris: vec![],
                                 plane: None,
-                                run: None,
+                                shape: TextShape::Lines(deco),
                             });
                         }
                     }
@@ -3845,7 +3803,10 @@ mod tests {
         layout
             .strokes
             .iter()
-            .map(|s| s.strokes.iter().map(Vec::len).sum::<usize>() + s.fill_tris.len())
+            .map(|s| {
+                let (strokes, fill_tris) = s.outlines();
+                strokes.iter().map(Vec::len).sum::<usize>() + fill_tris.len()
+            })
             .sum()
     }
 
@@ -4061,8 +4022,7 @@ mod tests {
                 .iter()
                 .find_map(|stroke| {
                     stroke
-                        .run
-                        .as_ref()
+                        .run()
                         .filter(|run| run.text == text)
                         .map(|_| stroke.origin[0])
                 })
@@ -4251,10 +4211,8 @@ mod v_anchor_tests {
         l.strokes
             .iter()
             .flat_map(|s| {
-                s.strokes
-                    .iter()
-                    .flatten()
-                    .map(move |p| s.origin[1] as f32 + p[1])
+                let points = s.outlines().0.concat();
+                points.into_iter().map(|p| s.origin[1] as f32 + p[1])
             })
             .fold(f32::MIN, f32::max)
     }
@@ -4295,9 +4253,9 @@ mod v_anchor_tests {
             let stroke = layout
                 .strokes
                 .iter()
-                .find(|s| s.run.as_ref().is_some_and(|r| r.text == text))
+                .find(|s| s.run().is_some_and(|r| r.text == text))
                 .unwrap();
-            let run = stroke.run.as_ref().unwrap();
+            let run = stroke.run().unwrap();
             let state = RunState {
                 height_mul: STACK_HALF_SCALE,
                 ..Default::default()
@@ -4847,7 +4805,8 @@ mod v_anchor_tests {
             .iter()
             .map(|run| {
                 let low = run
-                    .strokes
+                    .outlines()
+                    .0
                     .iter()
                     .flatten()
                     .map(|p| p[1])
@@ -5479,8 +5438,9 @@ mod v_anchor_tests {
         let layout_mayl = layout_mtext(&opts_mayl);
         assert_eq!(layout_mayl.strokes.len(), 1);
         let s = &layout_mayl.strokes[0];
+        let (strokes, fill_tris) = s.outlines();
         assert!(
-            !s.strokes.is_empty() || !s.fill_tris.is_empty(),
+            !strokes.is_empty() || !fill_tris.is_empty(),
             "Shaped glyphs must produce vector geometry"
         );
     }

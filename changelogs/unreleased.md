@@ -306,6 +306,10 @@ The first time the pointer came to rest after opening a drawing, a search tree w
 
 Opening a drawing with many texts keeps all processor cores busy. Each text searched its font three times among all installed fonts, and the threads waited in line for that search; a font is now searched once. The letter outlines of texts, attributes and leaders are traced only where something uses them (scripts whose letters join, exploding, extents): the drawing itself shows letters from its glyph atlas.
 
+## Saving settings
+
+The window no longer waits for the disk while the settings are saved, which happens each time a drawing is opened. On a busy disk that wait could take more than half a second. The program still finishes the last save before it closes.
+
 ## Text on the graphics card
 
 A letter goes to the graphics card as its four corners. It went as the six corners of its two triangles, which took half as much memory again there and an extra copy of all letters when a drawing opened, or when its texts changed. On Linux, that text is written to the graphics card from front to back. It was often copied from back to front, which made the system hand out the memory one page at a time instead of sixteen.

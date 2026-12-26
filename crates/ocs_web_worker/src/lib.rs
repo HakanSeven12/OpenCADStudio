@@ -2,7 +2,6 @@ use std::io::Cursor;
 use std::sync::Arc;
 
 use document::DwgReader;
-use document::{DxfReader, DxfReaderConfiguration};
 use js_sys::{Function, Uint8Array};
 use sha2::{Digest, Sha256};
 use wasm_bindgen::prelude::*;
@@ -46,21 +45,7 @@ pub fn parse_document(
             ocs_save::dwg_read_options(recovery_mode, bytes.len() as u64),
         )
         .read_with_stats(),
-        "dxf" => {
-            if recovery_mode {
-                DxfReader::from_reader(Cursor::new(Arc::clone(&bytes))).and_then(|reader| {
-                    reader
-                        .with_configuration(DxfReaderConfiguration {
-                            failsafe: true,
-                            ..DxfReaderConfiguration::default()
-                        })
-                        .read_with_stats()
-                })
-            } else {
-                DxfReader::from_reader(Cursor::new(Arc::clone(&bytes)))
-                    .and_then(|reader| reader.read_with_stats())
-            }
-        }
+        "dxf" => ocs_save::read_dxf_bytes(Arc::clone(&bytes), recovery_mode),
         _ => match external {
             Some(format) => {
                 ocs_save::read_external(format, &bytes).map_err(document::DxfError::Custom)

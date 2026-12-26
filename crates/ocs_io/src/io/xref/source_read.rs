@@ -38,9 +38,7 @@ pub(super) fn read(
                 .map_err(|error| ocs_save::dwg_read_error_message(&error, file_len))
         }
         IfccadExternalSourceFormat::Dxf => {
-            document::DxfReader::from_reader(std::io::Cursor::new(bytes.to_vec()))
-                .and_then(|reader| reader.read_with_stats())
-                .map_err(|error| error.to_string())
+            ocs_save::read_dxf_bytes(bytes.to_vec(), false).map_err(|error| error.to_string())
         }
         IfccadExternalSourceFormat::Ifccad => ocs_save::read_ifccad_source(bytes).map(|source| {
             content = Some(source.content);

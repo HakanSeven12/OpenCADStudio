@@ -10,6 +10,7 @@ mod jpeg_source;
 mod named_plot_style_tests;
 pub mod pdf_export;
 mod pdf_underlay;
+mod photo;
 pub mod plot;
 pub mod plot_device;
 pub mod print_to_printer;

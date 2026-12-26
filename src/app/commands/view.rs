@@ -1198,7 +1198,7 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 
 /// How far the model's plan view is turned, in radians as VIEWTWIST counts
 /// them; 0 for a view that is not a plan view.
-fn plan_twist(scene: &crate::scene::Scene) -> f64 {
+pub(super) fn plan_twist(scene: &crate::scene::Scene) -> f64 {
     let camera = scene.view_state.camera.borrow();
     let plan = (camera.rotation * glam::Vec3::Z).z > 1.0 - 1e-6;
     let twist = -f64::from(camera.roll());

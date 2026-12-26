@@ -99,7 +99,8 @@ impl Scene {
             // A plot has no later frame to catch up on a zoom that just ended,
             // and no pixel to leave a complex linetype's pattern under.
             self.tessellation.complex_lt_plot.set(plot);
-            let model_wires = self.model_wires_for_viewport_arc(vp_handle, 0.0).all();
+            let model_wires = self.model_wires_for_viewport_arc(vp_handle, 0.0);
+            let model_wires = self.wires_seen_by(model_wires, &cam_frame, Some(vp_handle)).all();
             self.tessellation.complex_lt_plot.set(false);
             let mut model_wires = crate::scene::model::instance_model::expand_stubs(&model_wires);
             if plot {
@@ -1024,7 +1025,7 @@ impl Scene {
     /// `view`, in absolute WCS, coloured and weighted like their entity.
     pub fn mesh_plot_wires(
         &self,
-        meshes: &[MeshLodSet],
+        meshes: &[Arc<MeshLodSet>],
         view: [f64; 3],
         viewport: Option<Handle>,
         shade: Option<document::entities::ViewportRenderMode>,
@@ -1087,7 +1088,7 @@ impl Scene {
     /// faces paint over farther ones. Each triangle is its own wire (one
     /// colour per wire); all carry the depth of the lowest mesh in draw
     /// order, so they sort together under the edges.
-    fn mesh_plot_faces(&self, meshes: &[MeshLodSet], view: [f64; 3]) -> Vec<WireModel> {
+    fn mesh_plot_faces(&self, meshes: &[Arc<MeshLodSet>], view: [f64; 3]) -> Vec<WireModel> {
         use document::types::Vector3;
         let w = glam::DVec3::from(view).normalize_or(glam::DVec3::Z);
         let depths = self.draw_depth_map();
@@ -1216,7 +1217,7 @@ struct Occluders {
 }
 
 impl Occluders {
-    fn new(meshes: &[MeshLodSet], view: [f64; 3]) -> Self {
+    fn new(meshes: &[Arc<MeshLodSet>], view: [f64; 3]) -> Self {
         use document::types::Vector3;
         let w = glam::DVec3::from(view).normalize_or(glam::DVec3::Z);
         let u = w.any_orthonormal_vector();

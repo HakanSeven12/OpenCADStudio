@@ -38,6 +38,175 @@ fn fixture() -> (OpenCADStudio, Handle, ViewportFrame) {
 }
 
 #[test]
+fn the_cursor_follows_a_circular_vpclip_at_different_sheet_scales() {
+    use iced::Point;
+
+    let (mut app, _, frame) = fixture();
+    let scene = &mut app.tabs[app.active_tab].scene;
+    let mut circle = Circle::new();
+    circle.center = Vector3::new(50., 50., 0.);
+    circle.radius = 45.;
+    let boundary = scene.add_entity(EntityType::Circle(circle));
+    let Some(EntityType::Viewport(vp)) = scene.session.document.get_entity_mut(frame.viewport) else {
+        panic!("missing viewport");
+    };
+    vp.clip_boundary_handle = boundary;
+    vp.status.non_rectangular_clipping = true;
+    let canvas = (900., 650.);
+    scene.selection.borrow_mut().view.vp_size = canvas;
+    for margin in [25., 175.] {
+        scene.view_state.camera.borrow_mut().fit_to_bounds_f64(
+            DVec3::new(-margin, -margin, 0.),
+            DVec3::new(100. + margin, 100. + margin, 0.),
+            canvas.0 / canvas.1,
+        );
+        let region = scene.viewport_screen_region(frame.viewport, canvas).unwrap();
+        let rect = region.rect;
+        let y = rect.center_y();
+        assert!(region.has_outline());
+        assert!(region.contains(Point::new(rect.center_x(), y)));
+        assert!(!region.contains(Point::new(rect.x + 1., rect.y + 1.)));
+        let mut spans = Vec::new();
+        region.stroke_segments(Point::new(0., y), Point::new(canvas.0, y), |a, b| {
+            spans.push((a.x, b.x))
+        });
+        assert_eq!(spans.len(), 1);
+        assert!((spans[0].0 - (rect.x + 0.05 * rect.width)).abs() < 1.);
+        assert!((spans[0].1 - (rect.x + 0.95 * rect.width)).abs() < 1.);
+    }
+}
+
+#[test]
+fn viewport_double_click_uses_press_times_and_tolerates_pointer_motion() {
+    use crate::app::Message;
+    use crate::ui::messages::ViewportMsg;
+    use iced::Point;
+    use std::time::Duration;
+
+    let (mut app, _, frame) = fixture();
+    let i = app.active_tab;
+    let scene = &mut app.tabs[i].scene;
+    let canvas = (900.0, 650.0);
+    scene.selection.borrow_mut().view.vp_size = canvas;
+    scene.view_state.camera.borrow_mut().fit_to_bounds_f64(
+        DVec3::new(-25., -25., 0.),
+        DVec3::new(125., 125., 0.),
+        canvas.0 / canvas.1,
+    );
+    let region = scene
+        .viewport_screen_region(frame.viewport, canvas)
+        .unwrap();
+    let inside = Point::new(region.rect.center_x() - 42., region.rect.center_y() + 29.);
+    let outside = Point::new(region.rect.x - 25., inside.y);
+    let start = iced::time::Instant::now() - Duration::from_secs(8);
+    let click = |app: &mut OpenCADStudio, p: Point, ms| {
+        let _ = app.update(Message::Viewport(ViewportMsg::LayoutPressAt {
+            position: p,
+            window_position: p + iced::Vector::new(120., 85.),
+            time: start + Duration::from_millis(ms),
+        }));
+        let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
+    };
+    click(&mut app, inside, 0);
+    assert_eq!(
+        app.tabs[i].scene.session.active_viewport, None,
+        "single click on paper"
+    );
+    click(&mut app, inside, 6000);
+    assert_eq!(
+        app.tabs[i].scene.session.active_viewport, None,
+        "slow pair delivered together"
+    );
+    click(&mut app, inside + iced::Vector::new(3., -2.), 6070);
+    assert_eq!(
+        app.tabs[i].scene.session.active_viewport,
+        Some(frame.viewport),
+        "fast pair after a long redraw"
+    );
+    assert!(
+        !app.tabs[i].scene.selection.borrow().input.pointer_away,
+        "crosshair at rest after entering"
+    );
+    let Some(EntityType::Viewport(viewport)) = app.tabs[i].scene.session.document.get_entity(frame.viewport) else {
+        panic!("missing viewport");
+    };
+    assert_eq!(viewport.view_height, 1000.0, "entering retains the saved DWG height");
+    click(&mut app, outside, 7000);
+    assert_eq!(
+        app.tabs[i].scene.session.active_viewport,
+        Some(frame.viewport)
+    );
+    click(&mut app, outside, 7070);
+    assert_eq!(
+        app.tabs[i].scene.session.active_viewport, None,
+        "return to sheet"
+    );
+    assert!(
+        !app.tabs[i].scene.selection.borrow().input.pointer_away,
+        "crosshair at rest on paper"
+    );
+    assert!(!app.tabs[i].scene.selection.borrow().input.left_down);
+    assert!(app.tabs[i]
+        .scene
+        .selection
+        .borrow()
+        .gesture
+        .box_anchor
+        .is_none());
+}
+
+#[test]
+fn viewport_clicks_follow_the_visible_clip_and_leave_point_commands_alone() {
+    use crate::app::Message;
+    use crate::ui::messages::ViewportMsg;
+    use iced::Point;
+
+    let (mut app, _, frame) = fixture();
+    let i = app.active_tab;
+    let scene = &mut app.tabs[i].scene;
+    let mut circle = Circle::new();
+    circle.center = Vector3::new(50., 50., 0.);
+    circle.radius = 45.;
+    let boundary = scene.add_entity(EntityType::Circle(circle));
+    let Some(EntityType::Viewport(viewport)) = scene.session.document.get_entity_mut(frame.viewport) else {
+        panic!("missing viewport");
+    };
+    viewport.clip_boundary_handle = boundary;
+    viewport.status.non_rectangular_clipping = true;
+    viewport.status.locked = true;
+    let canvas = (900., 650.);
+    scene.selection.borrow_mut().view.vp_size = canvas;
+    scene.view_state.camera.borrow_mut().fit_to_bounds_f64(
+        DVec3::new(-25., -25., 0.),
+        DVec3::new(125., 125., 0.),
+        canvas.0 / canvas.1,
+    );
+    let region = scene.viewport_screen_region(frame.viewport, canvas).unwrap();
+    let corner = Point::new(region.rect.x + 12., region.rect.y + 12.);
+    let center = region.rect.center();
+    assert!(region.has_outline());
+    assert!(region.rect.contains(corner) && !region.contains(corner));
+    assert_eq!(scene.viewport_at_screen_point(corner.x, corner.y, canvas), None);
+    assert_eq!(scene.viewport_at_screen_point(center.x, center.y, canvas), Some(frame.viewport));
+
+    let click = |app: &mut OpenCADStudio, p| {
+        let _ = app.update(Message::Viewport(ViewportMsg::LeftPressAt(p)));
+        let _ = app.update(Message::Viewport(ViewportMsg::LeftRelease));
+    };
+    click(&mut app, center);
+    click(&mut app, center);
+    assert_eq!(app.tabs[i].scene.session.active_viewport, Some(frame.viewport));
+    click(&mut app, corner);
+    click(&mut app, corner);
+    assert_eq!(app.tabs[i].scene.session.active_viewport, None);
+    let _ = app.dispatch_command("LINE");
+    click(&mut app, center);
+    click(&mut app, center + iced::Vector::new(5., 0.));
+    assert!(app.tabs[i].active_cmd.is_some());
+    assert_eq!(app.tabs[i].scene.session.active_viewport, None);
+}
+
+#[test]
 fn moving_intersection_uses_the_entered_viewport_camera_and_model_point() {
     use crate::ui::messages::ViewportMsg;
     use crate::app::Message;

@@ -564,6 +564,12 @@ pub fn handle_plugin_request(
                 plugin_id, tab_id, revision, sections,
             )
         }),
+        SetMapSources { tab_id, sources } => {
+            PluginResponse::Bool(host.set_map_sources_for_plugin(plugin_id, tab_id, sources))
+        }
+        AddMapTiles { source, tiles, trouble } => {
+            PluginResponse::Bool(host.add_map_tiles(&source, tiles, trouble))
+        }
         RefreshPanelTable { panel_id } => PluginResponse::Bool(if plugin_id.is_empty() {
             host.refresh_table(&panel_id)
         } else {

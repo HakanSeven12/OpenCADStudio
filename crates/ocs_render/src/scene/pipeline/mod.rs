@@ -36,6 +36,8 @@ mod arena_prewarm_tests;
 #[cfg(test)]
 mod backdrop_tests;
 #[cfg(test)]
+mod mesh_append_tests;
+#[cfg(test)]
 mod mesh_edge_tests;
 pub mod circle_gpu;
 #[cfg(test)]
@@ -59,6 +61,7 @@ mod hatch_visual_style_tests;
 #[cfg(test)]
 mod idle_release_tests;
 pub mod image_gpu;
+pub mod live_map_gpu;
 pub mod mesh_gpu;
 #[cfg(test)]
 mod paper_lineweight_tests;
@@ -102,7 +105,7 @@ pub use wire_gpu::{BlockWireGpu, WireGpu};
 
 use crate::scene::model::hatch_model::HatchModel;
 use crate::scene::model::image_model::ImageModel;
-use crate::scene::model::mesh_model::MeshLodSet;
+use crate::scene::model::mesh_model::{MeshList, MeshLodSet};
 use crate::display::wire_model::WireModel;
 
 /// Worst-case raster depth bias (in 24-bit quanta, toward the camera) block
@@ -322,6 +325,7 @@ pub struct Pipeline {
     /// them show through the blend instead of failing the depth test.
     hatch_translucent_gpu: hatch_gpu::HatchGpu,
     image_pipeline: wgpu::RenderPipeline,
+    live_map_pipeline: live_map_gpu::LiveMapPipeline,
     point_cloud_pipeline: wgpu::RenderPipeline,
     /// SDF text-quad pipeline (Phase 2b): draws per-glyph quads sampling the
     /// shared glyph atlas. Fed only when `OCS_TEXT_SDF` is set (else no verts).
@@ -589,6 +593,8 @@ pub struct Pipeline {
     /// objects the annotation scale reaches): drawn in the main wire pass,
     /// in draw order, from these small lists.
     pub(in crate::scene) gpu_overlay_wires: Vec<WireGpu>,
+    /// Draw ranges in the same overlay buffers for the pass after text.
+    gpu_overlay_late: Vec<WireGpu>,
     pub(in crate::scene) gpu_overlay_block_wires: Vec<BlockWireGpu>,
     pub(in crate::scene) gpu_overlay_circles: Vec<CircleGpu>,
     pub(in crate::scene) gpu_overlay_ellipses: Vec<EllipseGpu>,
@@ -616,6 +622,7 @@ pub struct Pipeline {
     /// viewport rect. Recomputed by `compute_wipeout_lod`.
     wipeout_skip_flags: Vec<bool>,
     gpu_images: Vec<ImageGpu>,
+    gpu_live_map: live_map_gpu::LiveMapGpu,
     gpu_point_clouds: point_cloud_gpu::PointCloudGpu,
     /// Batched mesh geometry — every solid's LOD0 concatenated into a few large
     /// buffers so the whole set draws in a handful of calls instead of one per
@@ -667,7 +674,8 @@ pub struct Pipeline {
     /// The selected fills last uploaded into the halo mask.
     pub cached_selection_hatch_source: Option<std::sync::Arc<Vec<HatchModel>>>,
     pub cached_wipeout_source: Option<std::sync::Arc<Vec<HatchModel>>>,
-    pub cached_image_source: Option<std::sync::Arc<Vec<ImageModel>>>,
+    /// A pan or zoom can change the visible raster levels without a new source list.
+    cached_image_source: Option<(std::sync::Arc<Vec<ImageModel>>, Vec<Option<u32>>)>,
     pub cached_point_cloud_source:
         Option<std::sync::Arc<crate::scene::model::point_cloud::PointCloudSet>>,
     pub cached_text_source: Option<std::sync::Arc<text_set::TextSet>>,
@@ -687,7 +695,7 @@ pub struct Pipeline {
         std::sync::Arc<rustc_hash::FxHashSet<document::Handle>>,
         std::sync::Arc<Vec<WireModel>>,
     )>,
-    pub cached_mesh_source: Option<std::sync::Arc<Vec<MeshLodSet>>>,
+    pub cached_mesh_source: Option<std::sync::Arc<MeshList>>,
     pub cached_face3d_source: Option<std::sync::Arc<Vec<WireModel>>>,
     pub cached_face3d_depth_source: Option<std::sync::Weak<crate::scene::slot_table::DrawDepthMap>>,
     pub cached_fill_mode: bool,
@@ -2019,7 +2027,9 @@ analytic={:.1} regular={:.1} blocks={:.1}",
             std::mem::take(&mut self.gpu_preview_circles),
             std::mem::take(&mut self.gpu_preview_ellipses),
         );
-        self.upload_preview_wire_parts(device, queue, wires, depth_map, upload_analytical);
+        let mut late = Vec::new();
+        self.upload_preview_wire_parts(device, queue, wires, depth_map, upload_analytical, Some(&mut late));
+        self.gpu_overlay_late = late;
         self.gpu_overlay_wires = std::mem::replace(&mut self.gpu_preview_wires, preview.0);
         self.gpu_overlay_block_wires = std::mem::replace(&mut self.gpu_preview_block_wires, preview.1);
         self.gpu_overlay_circles = std::mem::replace(&mut self.gpu_preview_circles, preview.2);
@@ -2042,8 +2052,10 @@ analytic={:.1} regular={:.1} blocks={:.1}",
             std::mem::take(&mut self.gpu_preview_circles),
             std::mem::take(&mut self.gpu_preview_ellipses),
         );
-        self.upload_preview_wire_parts(device, queue, wires, depth_map, upload_analytical);
+        let mut late = Vec::new();
+        self.upload_preview_wire_parts(device, queue, wires, depth_map, upload_analytical, Some(&mut late));
         SharedOverlayGpu {
+            late,
             wires: std::mem::replace(&mut self.gpu_preview_wires, preview.0),
             block_wires: std::mem::replace(&mut self.gpu_preview_block_wires, preview.1),
             circles: std::mem::replace(&mut self.gpu_preview_circles, preview.2),
@@ -2060,6 +2072,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
     /// [`Self::upload_overlay_wires`] and [`Self::upload_overlay_text`].
     pub fn attach_shared_overlay(&mut self, part: std::sync::Arc<SharedOverlayGpu>) {
         self.gpu_overlay_wires.extend(part.wires.iter().cloned());
+        self.gpu_overlay_late.extend(part.late.iter().cloned());
         self.gpu_overlay_block_wires.extend(part.block_wires.iter().cloned());
         self.gpu_overlay_circles.extend(part.circles.iter().cloned());
         self.gpu_overlay_ellipses.extend(part.ellipses.iter().cloned());
@@ -2091,7 +2104,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         wires: &[WireModel],
         depth_map: &crate::scene::slot_table::DrawDepthMap,
     ) {
-        self.upload_preview_wire_parts(device, queue, wires, depth_map, true);
+        self.upload_preview_wire_parts(device, queue, wires, depth_map, true, None);
     }
 
     fn upload_preview_wire_parts(
@@ -2101,6 +2114,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         wires: &[WireModel],
         depth_map: &crate::scene::slot_table::DrawDepthMap,
         upload_analytical: bool,
+        late: Option<&mut Vec<WireGpu>>,
     ) {
         if wires.is_empty() {
             self.gpu_preview_wires.clear();
@@ -2114,13 +2128,14 @@ analytic={:.1} regular={:.1} blocks={:.1}",
             self.gpu_preview_wires = if non_analytical.is_empty() {
                 vec![]
             } else {
-                WireGpu::from_run_refs(
+                WireGpu::from_run_refs_with_late_pass(
                     device,
                     queue,
                     &non_analytical,
                     depth_map,
                     false,
                     self.wire_const_bgl.as_ref(),
+                    late,
                 )
             };
             if !upload_analytical {
@@ -2195,7 +2210,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        sets: &[crate::scene::model::mesh_model::MeshLodSet],
+        sets: &[std::sync::Arc<MeshLodSet>],
         content_id: u64,
         view_dir: glam::Vec3,
     ) {
@@ -2620,7 +2635,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
     /// order since (DRAWORDER, Undo). Looks only when the order changed.
     pub fn meshes_moved_in_order(
         &mut self,
-        meshes: &[MeshLodSet],
+        meshes: &[std::sync::Arc<MeshLodSet>],
         orders: &std::sync::Arc<crate::scene::slot_table::DrawDepthMap>,
     ) -> bool {
         let known = self.mesh_order_source.as_ref().and_then(std::sync::Weak::upgrade);
@@ -2651,7 +2666,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        meshes: &std::sync::Arc<Vec<MeshLodSet>>,
+        meshes: &std::sync::Arc<MeshList>,
         orders: &std::sync::Arc<crate::scene::slot_table::DrawDepthMap>,
         cache: &mut MeshBatchCache,
     ) {
@@ -2681,6 +2696,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                     &self.mesh_material_bgl,
                     &mut chunks,
                 );
+                mesh_gpu::MeshUpload::stamp(&mut chunks);
                 let chunks = std::sync::Arc::new(chunks);
                 // A rejected upload must not be handed to the other slots.
                 if gpu_errors_seen() == errors_before {
@@ -2697,22 +2713,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         };
         let built_at = iced::time::Instant::now();
         self.mesh_ranges_by_handle.clear();
-        for (chunk_index, chunk) in chunks.iter().enumerate() {
-            for range in &chunk.highlight_ranges {
-                self.mesh_ranges_by_handle
-                    .entry(range.handle)
-                    .or_default()
-                    .push(MeshResidentRange {
-                        chunk: chunk_index,
-                        dynamic: false,
-                        index_start: range.index_start,
-                        index_count: range.index_count,
-                        transparent: range.transparent,
-                        instance_start: range.instance_start,
-                        instance_count: range.instance_count,
-                    });
-            }
-        }
+        self.index_mesh_ranges(&chunks, 0);
         self.mesh_highlight_draws.clear();
         self.cached_highlight_key = (u64::MAX, u64::MAX);
         self.meshes_moved_in_order(meshes, orders);
@@ -2745,6 +2746,26 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                 instances,
                 triangles,
             );
+        }
+    }
+
+    /// Note where the objects of `chunks[from..]` lie in the resident batch.
+    fn index_mesh_ranges(&mut self, chunks: &[mesh_gpu::MeshBatchChunk], from: usize) {
+        for (chunk_index, chunk) in chunks.iter().enumerate().skip(from) {
+            for range in &chunk.highlight_ranges {
+                self.mesh_ranges_by_handle
+                    .entry(range.handle)
+                    .or_default()
+                    .push(MeshResidentRange {
+                        chunk: chunk_index,
+                        dynamic: false,
+                        index_start: range.index_start,
+                        index_count: range.index_count,
+                        transparent: range.transparent,
+                        instance_start: range.instance_start,
+                        instance_count: range.instance_count,
+                    });
+            }
         }
     }
 
@@ -2798,9 +2819,10 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        meshes: &[MeshLodSet],
+        meshes: &std::sync::Arc<MeshList>,
         orders: &crate::scene::slot_table::DrawDepthMap,
         changes: &[(document::Handle, crate::scene::ChangeKind)],
+        cache: &mut MeshBatchCache,
     ) -> bool {
         let started = iced::time::Instant::now();
         if self.gpu_mesh_batch.is_empty() || changes.is_empty() {
@@ -2808,7 +2830,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         }
         let current_handles: rustc_hash::FxHashSet<_> = meshes
             .iter()
-            .filter_map(MeshLodSet::entity_handle)
+            .filter_map(|set| set.entity_handle())
             .collect();
         let changed: rustc_hash::FxHashSet<_> = changes
             .iter()
@@ -2824,6 +2846,23 @@ analytic={:.1} regular={:.1} blocks={:.1}",
             .collect();
         if changed.is_empty() {
             return true;
+        }
+        let all_new = changed.iter().all(|handle| {
+            !self.mesh_dynamic_handles.contains(handle)
+                && !self
+                    .gpu_mesh_batch
+                    .iter()
+                    .any(|chunk| chunk.handles.contains(handle))
+        });
+        if all_new {
+            let uploads: Vec<_> = self.gpu_mesh_batch.iter().map(|chunk| chunk.upload).collect();
+            let kept = mesh_gpu::chunks_kept_by_append(&uploads, changed.len(), |chunk| {
+                !self.mesh_disabled_chunks.contains(&chunk)
+            });
+            if let Some(kept) = kept {
+                return kept > 0
+                    && self.append_mesh_batch(device, queue, meshes, orders, changed, kept, cache);
+            }
         }
         for (chunk_index, chunk) in self.gpu_mesh_batch.iter().enumerate() {
             if chunk.handles.iter().any(|handle| changed.contains(handle)) {
@@ -2864,6 +2903,83 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                 self.mesh_disabled_chunks.len(),
                 self.mesh_dynamic_handles.len(),
                 self.gpu_mesh_dynamic.len(),
+            );
+        }
+        true
+    }
+
+    /// Pack the `added` objects into chunks of their own behind the first
+    /// `kept` chunks, together with what the chunks after those hold. `false`
+    /// when another slot packed this set already: the full path shares that.
+    fn append_mesh_batch(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        meshes: &std::sync::Arc<MeshList>,
+        orders: &crate::scene::slot_table::DrawDepthMap,
+        added: rustc_hash::FxHashSet<document::Handle>,
+        kept: usize,
+        cache: &mut MeshBatchCache,
+    ) -> bool {
+        let started = iced::time::Instant::now();
+        // What only this slot draws is not for the others.
+        let shareable = self.mesh_disabled_chunks.is_empty() && self.mesh_dynamic_handles.is_empty();
+        let key = std::sync::Arc::as_ptr(meshes) as usize;
+        if shareable
+            && cache.get(&key).and_then(|(source, _)| source.upgrade()).is_some_and(|source| {
+                std::sync::Arc::ptr_eq(&source, meshes)
+            })
+        {
+            return false;
+        }
+        let errors_before = gpu_errors_seen();
+        let new_objects = added.len();
+        let mut wanted = added;
+        wanted.extend(
+            self.gpu_mesh_batch[kept..]
+                .iter()
+                .flat_map(|chunk| chunk.handles.iter().copied()),
+        );
+        let (mut packed, _) =
+            mesh_gpu::build_mesh_batch_filtered(device, queue, meshes, Some(&wanted), orders);
+        mesh_gpu::upload_chunk_material_bind_groups(
+            device,
+            queue,
+            &self.mesh_material_bgl,
+            &mut packed,
+        );
+        mesh_gpu::MeshUpload::stamp(&mut packed);
+        let repacked = kept < self.gpu_mesh_batch.len();
+        let mut chunks = self.gpu_mesh_batch[..kept].to_vec();
+        chunks.extend(packed);
+        let chunks = std::sync::Arc::new(chunks);
+        self.gpu_mesh_batch = std::sync::Arc::clone(&chunks);
+        cache.retain(|_, (source, chunks)| {
+            source.strong_count() > 0 && std::sync::Arc::strong_count(chunks) > 1
+        });
+        if shareable && gpu_errors_seen() == errors_before {
+            cache.insert(
+                key,
+                (std::sync::Arc::downgrade(meshes), std::sync::Arc::clone(&chunks)),
+            );
+        }
+        self.mesh_lod_levels.clear();
+        self.mesh_lod_draws.clear();
+        if repacked {
+            self.rebuild_mesh_range_map();
+        } else {
+            self.index_mesh_ranges(&chunks, kept);
+            self.mesh_highlight_draws.clear();
+            self.cached_highlight_key = (u64::MAX, u64::MAX);
+        }
+        if crate::perf::enabled() {
+            crate::perf_record!(
+                "[perf] mesh-append {:>7.1}ms new={} packed={} chunks={} kept={}",
+                started.elapsed().as_secs_f64() * 1000.0,
+                new_objects,
+                wanted.len(),
+                chunks.len(),
+                kept,
             );
         }
         true
@@ -3282,6 +3398,17 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         images: &[ImageModel],
     ) {
         self.gpu_images = ImageGpu::from_models(device, queue, images, &self.image_bgl1);
+    }
+
+    pub(in crate::scene) fn upload_live_map(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        map: Option<&crate::scene::live_map::MapInView>,
+        uniforms: &Uniforms,
+    ) {
+        self.gpu_live_map
+            .upload(device, queue, &self.live_map_pipeline, map, uniforms.view_rot, uniforms.eye());
     }
 
     pub fn upload_point_clouds(
@@ -3837,8 +3964,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         pass.set_bind_group(1, &atlas.bind_group, &[]);
         for chunk in self.text_gpu.iter().chain(&self.overlay_text_gpu) {
             for text in &chunk.buffers {
-                pass.set_vertex_buffer(0, text.vertex_buffer.slice(..));
-                pass.draw(0..text.vertex_count, 0..1);
+                text.draw(pass);
             }
         }
         pass.set_pipeline(in_blocks);
@@ -3891,7 +4017,8 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         // bind-group rebind.
         pass.set_pipeline(wires);
         let mut black_active = false;
-        for wire in self.gpu_wires.iter().chain(self.gpu_overlay_wires.iter()) {
+        let overlay = if see_through { &self.gpu_overlay_late } else { &self.gpu_overlay_wires };
+        for wire in self.gpu_wires.iter().chain(overlay) {
             if wire.instance_count == 0 || skipped(wire.is_3d_mesh_edge) {
                 continue;
             }
@@ -3908,7 +4035,11 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         pass.set_pipeline(block_wires);
         let mut block_black_active = false;
         for wire in self.gpu_block_wires.iter().chain(self.gpu_overlay_block_wires.iter()) {
-            if wire.instance_count == 0 || skipped(wire.is_3d_mesh_edge) {
+            // A block draw shares one constant, even when it combines definitions.
+            if wire.instance_count == 0
+                || skipped(wire.is_3d_mesh_edge)
+                || (see_through && wire.geometry.constant.color[3] == 1.0)
+            {
                 continue;
             }
             let use_black = black_mesh_edges && wire.is_3d_mesh_edge;
@@ -4111,8 +4242,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                 pass.set_pipeline(&self.text_highlight_pipeline);
                 pass.set_bind_group(1, &atlas.bind_group, &[]);
                 for text in &self.text_highlight_gpu {
-                    pass.set_vertex_buffer(0, text.vertex_buffer.slice(..));
-                    pass.draw(0..text.vertex_count, 0..1);
+                    text.draw(&mut pass);
                 }
             }
         }
@@ -4359,6 +4489,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                     pass.set_stencil_reference(stencil_ref);
                     pass.draw(0..3, 0..1);
                 }
+                self.gpu_live_map.draw(&mut pass, &self.live_map_pipeline, stencil_ref);
                 // The capability-selected façade dispatches storage or texture
                 // draws before wires so outlines remain on top in either backend.
                 // Skipped while navigating because per-pixel hatch work dominates
@@ -5096,8 +5227,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                         pass.set_pipeline(&self.text_highlight_pipeline);
                         pass.set_bind_group(1, &atlas.bind_group, &[]);
                         for text in &self.text_preview_gpu {
-                            pass.set_vertex_buffer(0, text.vertex_buffer.slice(..));
-                            pass.draw(0..text.vertex_count, 0..1);
+                            text.draw(&mut pass);
                         }
                     }
                 }
@@ -5321,8 +5451,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                     pass.set_pipeline(&self.text_preview_overlay_pipeline);
                     pass.set_bind_group(1, &atlas.bind_group, &[]);
                     for text in &self.text_preview_gpu {
-                        pass.set_vertex_buffer(0, text.vertex_buffer.slice(..));
-                        pass.draw(0..text.vertex_count, 0..1);
+                        text.draw(&mut pass);
                     }
                 }
             }
@@ -5431,6 +5560,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         self.gpu_circles = std::sync::Arc::new(Vec::new());
         self.gpu_ellipses = std::sync::Arc::new(Vec::new());
         self.gpu_overlay_wires.clear();
+        self.gpu_overlay_late.clear();
         self.gpu_overlay_block_wires.clear();
         self.gpu_overlay_circles.clear();
         self.gpu_overlay_ellipses.clear();
@@ -5463,6 +5593,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         self.gpu_wipeouts = std::sync::Arc::default();
         self.wipeout_skip_flags.clear();
         self.gpu_images.clear();
+        self.gpu_live_map = Default::default();
         self.gpu_point_clouds.clear();
         self.release_background_images(device);
         self.gpu_mesh_batch = Default::default();
@@ -6224,6 +6355,7 @@ impl Pipeline {
         for image in &self.gpu_images {
             bytes.images += image.gpu_bytes(counter);
         }
+        bytes.images += self.gpu_live_map.gpu_bytes(counter);
         bytes.point_clouds += self.gpu_point_clouds.gpu_bytes(counter);
         bytes.hatches +=
             self.hatch_gpu.gpu_bytes(counter) + self.hatch_translucent_gpu.gpu_bytes(counter);
@@ -6398,6 +6530,7 @@ fn idle_release(
 #[derive(Default)]
 pub struct SharedOverlayGpu {
     pub(in crate::scene) wires: Vec<WireGpu>,
+    late: Vec<WireGpu>,
     pub(in crate::scene) block_wires: Vec<BlockWireGpu>,
     pub(in crate::scene) circles: Vec<CircleGpu>,
     pub(in crate::scene) ellipses: Vec<EllipseGpu>,
@@ -6510,6 +6643,7 @@ impl MultiPipeline {
         self.mesh_batch_cache.clear();
         self.block_geometry.clear();
         image_gpu::release_tile_cache();
+        live_map_gpu::release_uploaded();
         released
     }
 
@@ -7046,7 +7180,7 @@ fn create_msaa_texture(
 pub type MeshBatchCache = rustc_hash::FxHashMap<
     usize,
     (
-        std::sync::Weak<Vec<MeshLodSet>>,
+        std::sync::Weak<MeshList>,
         std::sync::Arc<Vec<mesh_gpu::MeshBatchChunk>>,
     ),
 >;

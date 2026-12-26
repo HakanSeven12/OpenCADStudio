@@ -17,6 +17,7 @@ use document::entities::RasterImage;
 use document::types::Vector3;
 use document::EntityType;
 use glam::DVec3;
+use ocs_model::media::image_source::DecodedImage;
 
 use crate::command::{CadCommand, CmdResult, WorkingPlane};
 use crate::io::ole_embed::{build_embedded_ole, corners_from_placement, EmbeddedImage};
@@ -47,6 +48,9 @@ pub struct ImageCommand {
     /// the cursor until the insertion point is picked; the size is then
     /// dragged as a distance from that point, or Enter keeps the default.
     paste_width: Option<f64>,
+    /// The file unpacked, held until the scene has the image: one too large
+    /// for the cache would be unpacked again as it is placed.
+    _picture: Option<DecodedImage>,
 }
 
 impl ImageCommand {
@@ -60,6 +64,15 @@ impl ImageCommand {
             origin: None,
             plane: WorkingPlane::default(),
             paste_width: None,
+            _picture: None,
+        }
+    }
+
+    /// An image whose file is unpacked already.
+    pub fn unpacked(file_path: String, picture: DecodedImage) -> Self {
+        Self {
+            _picture: Some(picture.clone()),
+            ..Self::new(file_path, picture.source_width, picture.source_height)
         }
     }
 
@@ -77,6 +90,7 @@ impl ImageCommand {
             plane: WorkingPlane::default(),
             georef: None,
             paste_width: Some((pixel_width as f64 / 100.0).max(1.0)),
+            _picture: None,
         }
     }
 
@@ -91,6 +105,7 @@ impl ImageCommand {
             plane: WorkingPlane::default(),
             georef: None,
             paste_width: None,
+            _picture: None,
         }
     }
 

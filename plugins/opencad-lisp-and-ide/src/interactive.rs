@@ -31,7 +31,8 @@ pub enum InteractionMode {
     Point,
     /// Point picking that also forwards non-coordinate typed text and Enter
     /// (used for `getpoint`, `getcorner`, `getdist`, `getangle`, `getorient` with `initget`).
-    PointWithText,
+    /// `number`: a bare number is the answer, not a distance along the cursor.
+    PointWithText { number: Option<ocs_plugin_api::host::NumberKind> },
     /// `grread`: a point, or Enter as a key.
     GrRead,
     EntityPick,
@@ -974,7 +975,7 @@ impl InteractiveCoordinator {
         if matches!(
             mode,
             InteractionMode::Point
-                | InteractionMode::PointWithText
+                | InteractionMode::PointWithText { .. }
                 | InteractionMode::GrRead
                 | InteractionMode::PointOrNumber
         ) {
@@ -1117,7 +1118,7 @@ impl InteractiveCoordinator {
                 CommandStep::NeedPoint
             }
             InteractionMode::Point
-            | InteractionMode::PointWithText
+            | InteractionMode::PointWithText { .. }
             | InteractionMode::GrRead
             | InteractionMode::PointOrNumber => {
                 if let Some(step) = self.drain_stale_status() {
@@ -1205,7 +1206,7 @@ impl InteractiveCoordinator {
             | InteractionMode::Number(_)
             | InteractionMode::GrRead
             | InteractionMode::PointOrNumber
-            | InteractionMode::PointWithText => {
+            | InteractionMode::PointWithText { .. } => {
                 dbg_trace("handle_enter: sending Enter to worker");
                 let _ = self.send_response(InteractiveResponse::Enter);
             }
@@ -1231,6 +1232,9 @@ impl InteractiveCoordinator {
             Some(InteractionMode::PointOrNumber) => {
                 ocs_plugin_api::host::InteractiveInputKind::Number(ocs_plugin_api::host::NumberKind::Real)
             }
+            Some(InteractionMode::PointWithText { number }) => {
+                ocs_plugin_api::host::InteractiveInputKind::PointOrText { number }
+            }
             _ => ocs_plugin_api::host::InteractiveInputKind::Point,
         }
     }
@@ -1250,7 +1254,7 @@ impl InteractiveCoordinator {
                 InteractionMode::Text { .. }
                     | InteractionMode::Number(_)
                     | InteractionMode::PointOrNumber
-                    | InteractionMode::PointWithText
+                    | InteractionMode::PointWithText { .. }
             )
         );
         if !is_text {
@@ -1647,11 +1651,12 @@ impl LispInteractiveBridge {
         &self,
         prompt: Option<&str>,
         rubber_band: Option<RubberBandSpec>,
+        number: Option<ocs_plugin_api::host::NumberKind>,
     ) -> PointOrTextResult {
         if let Some(p) = prompt {
             self.coordinator.set_prompt(p.to_string());
         }
-        self.coordinator.set_mode(InteractionMode::PointWithText);
+        self.coordinator.set_mode(InteractionMode::PointWithText { number });
         if let Some(rb) = rubber_band {
             self.coordinator.set_rubber_band(rb);
         }

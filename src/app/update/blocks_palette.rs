@@ -728,7 +728,7 @@ impl OpenCADStudio {
 
     /// Bring block `name` (and what it needs) from `source` into the active
     /// drawing; with `redefine` an existing definition takes the source's.
-    fn import_block_definition(
+    pub(in crate::app) fn import_block_definition(
         &mut self,
         source: &document::Document,
         name: &str,
@@ -748,6 +748,7 @@ impl OpenCADStudio {
         let apps =
             crate::app::command_driver::clipboard::eed_app_map(&self.tabs[i].scene.session.document, &deps);
         let mut created = Vec::new();
+        let mut redefined = None;
         for def in &deps.blocks {
             let scene = &mut self.tabs[i].scene;
             let mut entities = def.entities.clone();
@@ -759,17 +760,23 @@ impl OpenCADStudio {
                     self.command_line.push_error(&err);
                     return Err(err);
                 }
+                redefined = Some(def);
             } else if scene.session.document.block_records.get(&def.name).is_none() {
                 scene.define_block_raw(&def.name, def.base_point, entities);
                 created.push(def);
             }
         }
         // A dynamic definition keeps its parameters and states.
-        use crate::app::command_driver::clipboard::{block_record_map, import_block_def_graph};
+        use crate::app::command_driver::clipboard::{
+            block_record_map, import_block_def_fields, import_block_def_graph,
+        };
         let document = &mut self.tabs[i].scene.session.document;
         let records = block_record_map(document, &deps.blocks);
         for def in created {
             import_block_def_graph(document, def, &records);
+        }
+        if let Some(def) = redefined {
+            import_block_def_fields(document, def, &records);
         }
         self.tabs[i].scene.populate_meshes_from_document();
         self.tabs[i].dirty = true;

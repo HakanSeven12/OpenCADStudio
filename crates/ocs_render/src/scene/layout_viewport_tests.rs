@@ -207,3 +207,87 @@ fn select_all_erase_then_new_viewport_keeps_its_view_on_save() {
     assert_eq!(viewport.view_center.y, 45.0);
     assert_eq!(viewport.view_height, 77.0);
 }
+
+#[test]
+fn cursor_zoom_keeps_the_same_model_point_at_survey_coordinates() {
+    for twist in [0.0, 0.73, -1.12] {
+        let (mut scene, _, handle) = viewport_fixture(1, 2, true);
+        scene.session.active_viewport = Some(handle);
+        let Some(EntityType::Viewport(vp)) = scene.session.document.get_entity_mut(handle) else {
+            unreachable!()
+        };
+        vp.view_target = document::types::Vector3::new(6_552_860.239, 5_720_498.617, 0.0);
+        vp.twist_angle = twist;
+        vp.height = 100.0;
+        vp.set_scale(0.5);
+        let cursor = glam::Vec2::new(13.5, 37.25);
+        let anchor = |scene: &Scene| {
+            scene
+                .viewport_frame(handle)
+                .unwrap()
+                .paper_to_model(cursor.as_dvec2().extend(0.0))
+        };
+        let before = anchor(&scene);
+        for steps in [1.0, 2.0, -3.0] {
+            let scale = scene.viewport_effective_scale(handle).unwrap();
+            scene.zoom_active_viewport(steps, Some(cursor));
+            assert_ne!(scale, scene.viewport_effective_scale(handle).unwrap());
+            assert!(
+                before.distance(anchor(&scene)) < 1e-7,
+                "twist {twist}, steps {steps}"
+            );
+        }
+    }
+}
+
+#[test]
+fn locked_viewport_ignores_cursor_zoom() {
+    let (mut scene, _, handle) = viewport_fixture(1, 2, true);
+    scene.session.active_viewport = Some(handle);
+    let Some(EntityType::Viewport(vp)) = scene.session.document.get_entity_mut(handle) else {
+        unreachable!()
+    };
+    vp.status.locked = true;
+    let before = (vp.view_target, vp.view_height, vp.custom_scale);
+    scene.zoom_active_viewport(2.0, Some(glam::Vec2::new(13.5, 37.25)));
+    let Some(EntityType::Viewport(vp)) = scene.session.document.get_entity(handle) else {
+        unreachable!()
+    };
+    assert_eq!(before, (vp.view_target, vp.view_height, vp.custom_scale));
+}
+
+#[test]
+fn free_zoom_keeps_the_inferred_annotation_scale_across_a_dwg_round_trip() {
+    let (mut scene, _, h) = viewport_fixture(1, 2, true);
+    scene.session.active_viewport = Some(h);
+    assert!(scene.add_scale("Overview", 1.0, 37.0));
+    assert!(scene.add_scale("Detail", 1.0, 3.7));
+    let overview = scene.session.scale_object_handle("Overview").unwrap();
+    let detail = scene.session.scale_object_handle("Detail").unwrap();
+    let Some(EntityType::Viewport(vp)) = scene.session.document.get_entity_mut(h) else {
+        unreachable!()
+    };
+    vp.set_scale(1.0 / 37.0);
+    vp.status.locked = true;
+    scene.zoom_camera(0.1);
+    assert_eq!(scene.session.document.viewport_annotation_scale(h), None);
+    assert_eq!(scene.viewport_scale_handle(h), Some(overview));
+
+    let Some(EntityType::Viewport(vp)) = scene.session.document.get_entity_mut(h) else {
+        unreachable!()
+    };
+    vp.status.locked = false;
+    scene.zoom_camera(1.0);
+    assert_eq!(scene.session.document.viewport_annotation_scale(h), None);
+    scene.scale_active_viewport(0.1, Some(glam::Vec2::ZERO));
+    assert!((scene.viewport_effective_scale(h).unwrap() - 1.0 / 3.7).abs() < 1e-7);
+    assert_eq!(scene.viewport_scale_handle(h), Some(overview));
+    let bytes = crate::io::save_to_bytes(&scene.session.document, "dwg", document::DxfVersion::AC1032)
+        .expect("save the navigated viewport");
+    let reopened = crate::io::load_bytes("plan.dwg", bytes).expect("reload the viewport");
+    assert_eq!(reopened.viewport_annotation_scale(h), Some(overview));
+
+    assert_eq!(scene.set_viewport_scale_named_for(h, "Detail"), Some(detail));
+    scene.zoom_camera(10.0);
+    assert_eq!(scene.viewport_scale_handle(h), Some(detail));
+}

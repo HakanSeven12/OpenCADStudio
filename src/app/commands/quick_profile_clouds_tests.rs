@@ -291,6 +291,8 @@ fn it_says_when_there_is_nothing_to_show() {
 
 #[test]
 fn a_new_thickness_or_a_closed_tab_stops_the_cut_under_way() {
+    // Closing lets go of the IFC files kept for every pallet.
+    let _lock = crate::headless_ui_lock();
     let (mut app, i, _, path) = app_with_rows("qp-stop", &[0.0, 0.05, 0.3]);
     open(&mut app, i, [E + 5.0, N + 10.0], [E + 45.0, N + 10.0]);
     send(&mut app, QuickProfileMsg::Clouds);

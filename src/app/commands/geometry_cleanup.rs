@@ -171,7 +171,7 @@ impl OpenCADStudio {
         // The colours change, not the geometry: the scan is still true.
         let fresh = self.geometry_cleanup_scan_current(i);
         self.tabs[i].scene.set_count_display(display);
-        let epoch = self.tabs[i].scene.epochs.geometry_epoch;
+        let epoch = self.tabs[i].scene.epochs.document_epoch();
         if let Some(scan) = self.palettes.geometry_cleanup.scan.as_mut().filter(|_| fresh) {
             scan.epoch = epoch;
         }
@@ -274,7 +274,7 @@ impl OpenCADStudio {
         let job = ScanJob {
             id: self.palettes.geometry_cleanup.jobs,
             tab: self.tabs[i].id,
-            epoch: self.tabs[i].scene.epochs.geometry_epoch,
+            epoch: self.tabs[i].scene.epochs.document_epoch(),
             objects,
             input: Arc::new(input),
             stop: Arc::new(AtomicBool::new(false)),
@@ -432,8 +432,8 @@ impl OpenCADStudio {
             return false;
         };
         let scene = &self.tabs[i].scene;
-        scan.epoch == scene.epochs.geometry_epoch
-            || scene.replay_since(scan.epoch).is_some_and(|changes| {
+        scan.epoch == scene.epochs.document_epoch()
+            || scene.changes_since(scan.epoch).is_some_and(|changes| {
                 changes
                     .iter()
                     .all(|(handle, _)| !scan.object_set.contains(handle))
@@ -593,7 +593,7 @@ impl OpenCADStudio {
         // Hiding the objects moves the geometry epoch, but changes no
         // geometry: the scan is still true, and a rescan would end the
         // preview.
-        let epoch = self.tabs[i].scene.epochs.geometry_epoch;
+        let epoch = self.tabs[i].scene.epochs.document_epoch();
         if let Some(scan) = self.palettes.geometry_cleanup.scan.as_mut().filter(|_| fresh) {
             scan.epoch = epoch;
         }
@@ -614,7 +614,7 @@ impl OpenCADStudio {
         }
         let marks = self.geometry_cleanup_kept_marks(i);
         let old = self.geometry_cleanup_picked();
-        let epoch = self.tabs[i].scene.epochs.geometry_epoch;
+        let epoch = self.tabs[i].scene.epochs.document_epoch();
         let Some(scan) = self.palettes.geometry_cleanup.scan.as_mut() else {
             return;
         };
@@ -642,7 +642,7 @@ impl OpenCADStudio {
         let Some(scan) = self.geometry_cleanup_scan_here(i) else {
             return;
         };
-        let epoch = self.tabs[i].scene.epochs.geometry_epoch;
+        let epoch = self.tabs[i].scene.epochs.document_epoch();
         if scan.epoch == epoch {
             return;
         }

@@ -351,6 +351,34 @@ impl HostApi for HostSession<'_> {
     ) -> bool {
         self.set_editable_selection_properties_for_plugin(plugin_id, tab_id, revision, sections)
     }
+    fn set_map_sources_for_plugin(
+        &mut self,
+        plugin_id: &str,
+        tab_id: u64,
+        sources: Vec<ocs_plugin_api::live_map::MapSource>,
+    ) -> bool {
+        use ocs_plugin_api::live_map::{MapSource, MAX_MAP_SOURCES};
+        let Some(tab) = self.app.tabs.iter_mut().find(|tab| tab.id == tab_id) else {
+            return false;
+        };
+        if sources.len() > MAX_MAP_SOURCES || !sources.iter().all(MapSource::is_usable) {
+            return false;
+        }
+        tab.scene.live_map.set_sources(plugin_id, sources);
+        true
+    }
+    fn add_map_tiles(
+        &mut self,
+        source: &str,
+        tiles: Vec<ocs_plugin_api::live_map::MapTile>,
+        trouble: Option<String>,
+    ) -> bool {
+        if tiles.len() > ocs_plugin_api::live_map::MAX_MAP_TILES {
+            return false;
+        }
+        crate::scene::live_map::add_tiles(source, tiles, trouble);
+        true
+    }
     fn entities_batch(
         &self,
         handles: &[Handle],
@@ -1016,6 +1044,19 @@ impl<'a> HostSession<'a> {
         &mut self,
     ) -> &mut ocs_session::attached_graphics::AttachedStore {
         &mut self.app.tabs[self.tab].scene.session.visibility.attached_graphics
+    }
+
+    /// The drawing's version now, and the last edits of whole objects.
+    pub(crate) fn native_edits(&self) -> (u64, &ocs_session::native_edits::NativeEdits) {
+        let scene = &self.app.tabs[self.tab].scene;
+        (scene.epochs.document_epoch(), &scene.session.native_edits)
+    }
+
+    /// `plugin` is done with the drawing up to `version`; the last it said.
+    pub(crate) fn note_plugin_drawn(&mut self, plugin: &str, version: u64) -> u64 {
+        let said = self.app.tabs[self.tab].plugins_drawn.entry(plugin.to_owned()).or_default();
+        *said = version.max(*said);
+        *said
     }
 
     /// The blocks of model space and the sheets.

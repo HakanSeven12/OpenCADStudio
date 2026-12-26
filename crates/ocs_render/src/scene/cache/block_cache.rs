@@ -886,6 +886,20 @@ impl BlockCache {
             .or_else(|| lookup_ascii_upper(&self.defns_upper, block_name))
     }
 
+    /// Whether every block `entity` is drawn with has its definition here.
+    pub fn holds_blocks_of(&self, doc: &Document, entity: &EntityType) -> bool {
+        match entity {
+            EntityType::Insert(insert) => self.defn(&insert.block_name).is_some(),
+            EntityType::Dimension(dimension) => {
+                let name = dimension.base().block_name.trim();
+                name.is_empty() || self.defn(name).is_some()
+            }
+            _ => block_object_names(doc, entity, 1.0)
+                .iter()
+                .all(|name| self.defn(name).is_some()),
+        }
+    }
+
     /// Build definitions referenced by block-backed entities. Space records stay
     /// roots so their direct entities preserve individual selection handles.
     pub fn build(
@@ -2154,6 +2168,7 @@ fn tessellate_sub_local(
         },
         viewport,
         false,
+        display_options.off_plan,
         &|color| color,
     );
     let is_proxy = proxy_wires.is_some();
@@ -2224,6 +2239,11 @@ fn tessellate_sub_local(
     let frame_mode =
         crate::scene::frame::entity_kind(sub)
             .map(|kind| crate::scene::frame::mode(doc, kind, display_options.image_frame));
+    // OLEFRAME 2 shows an OLE object's frame without plotting it, in a block
+    // as outside one. It is no `frame_mode`: at 0 the object has no frame to
+    // hide, and its picture still selects it.
+    let frame_plots = !matches!(sub, EntityType::Ole2Frame(_))
+        || crate::entities::ole2frame::frame_mode(doc) == 1;
 
     // A complex linetype follows the same entities it follows at the top level.
     // A child walks when it has one of its own, or when it can inherit one.
@@ -2468,6 +2488,7 @@ fn tessellate_sub_local(
             plot_visible: wire.plot_visible
                 && !wire.snap_only
                 && frame_mode.is_none_or(|mode| mode == 1)
+                && frame_plots
                 && (on_l0 || layer_plottable),
             plot_l0: on_l0,
             source_layer: Arc::clone(&source_layer),
@@ -3264,11 +3285,14 @@ pub struct DisplayOptions {
     /// LWDEFAULT: the width of the Default lineweight, in hundredths of a
     /// millimetre.
     pub default_lineweight: i16,
+    /// The view does not look straight down: objects with a plan and a
+    /// model display draw the model's.
+    pub off_plan: bool,
 }
 
 impl Default for DisplayOptions {
     fn default() -> Self {
-        Self { layer_lock: 50, xref: 70, refedit: 70, field_display: true, ole_hide: 0, image_frame: crate::scene::frame::DEFAULT_PROFILE_IMAGE_FRAME, linetype_3d_pline: false, default_lineweight: DEFAULT_LINEWEIGHT }
+        Self { layer_lock: 50, xref: 70, refedit: 70, field_display: true, ole_hide: 0, image_frame: crate::scene::frame::DEFAULT_PROFILE_IMAGE_FRAME, linetype_3d_pline: false, default_lineweight: DEFAULT_LINEWEIGHT, off_plan: false }
     }
 }
 

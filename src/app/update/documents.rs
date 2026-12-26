@@ -1,6 +1,8 @@
 //! How the application handles opening, importing, saving and recovering drawings, external references, undo and redo, images, PDF, recent files, scripts and file associations.
 
 use super::*;
+use ocs_model::media::image_source::DecodedImage;
+use crate::modules::draw::draw::raster_image::ImageCommand;
 use crate::ui::messages::AttachFileMsg;
 use crate::ui::messages::DocumentFileMsg;
 use crate::ui::messages::ExternalChangeMsg;
@@ -668,6 +670,15 @@ impl OpenCADStudio {
                     return Task::none();
                 }
                 self.push_undo_snapshot(i, "CLEAR");
+                // Undo brings the marks of plugins back with their objects.
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    let marks = &self.tabs[i].scene.session.visibility.reference_only;
+                    let marked: Vec<document::Handle> = marks.handles().iter().copied().collect();
+                    for handle in marked {
+                        self.record_reference_designation_before_pending(i, handle, true);
+                    }
+                }
                 self.tabs[i].scene.reset_to_new_drawing();
                 self.tabs[i].note_drawing_cleared();
                 *self.tabs[i].properties = PropertiesPanel::empty();
@@ -1518,12 +1529,11 @@ impl OpenCADStudio {
     fn start_image_attach_command(
         &mut self,
         i: usize,
-        path: std::path::PathBuf,
-        pw: u32,
-        ph: u32,
+        cmd: ImageCommand,
+        path: &std::path::Path,
+        (pw, ph): (u32, u32),
     ) {
         use crate::command::CadCommand;
-        use crate::modules::draw::draw::raster_image::ImageCommand;
         let path_str = path.to_string_lossy().into_owned();
         let short = std::path::Path::new(&path_str)
             .file_name()
@@ -1532,7 +1542,6 @@ impl OpenCADStudio {
             .to_string();
         self.command_line
             .push_output(crate::tf!("IMAGE  \"{short}\": {pw}×{ph} px").as_ref());
-        let cmd = ImageCommand::new(path_str, pw, ph);
         self.command_line.push_info(&cmd.prompt());
         self.tabs[i].active_cmd = Some(Box::new(cmd));
     }
@@ -1543,7 +1552,6 @@ impl OpenCADStudio {
         image: crate::io::ole_embed::EmbeddedImage,
     ) {
         use crate::command::CadCommand;
-        use crate::modules::draw::draw::raster_image::ImageCommand;
         self.command_line.push_output(
             crate::tf!(
                 "IMAGEEMBED  \"{name}\": {w}×{h} px (embedded)",
@@ -1561,14 +1569,14 @@ impl OpenCADStudio {
     /// Decode an image file and measure its pixel size off the UI thread, then
     /// start `ImageCommand` on the drawing where the operation started.
     pub(in crate::app) fn read_image_for_attach(&mut self, path: std::path::PathBuf) -> Task<Message> {
-        self.read_image_for_attach_with(path, crate::io::image_file_size)
+        self.read_image_for_attach_with(path, crate::io::read_image_file)
     }
 
     /// [`Self::read_image_for_attach`] with an injectable reader for tests.
     pub(in crate::app) fn read_image_for_attach_with(
         &mut self,
         path: std::path::PathBuf,
-        reader: fn(std::path::PathBuf) -> Result<(std::path::PathBuf, u32, u32), String>,
+        reader: fn(std::path::PathBuf) -> Result<(std::path::PathBuf, DecodedImage), String>,
     ) -> Task<Message> {
         crate::servers::allow_chosen(&path);
         let tab = &self.tabs[self.active_tab];
@@ -1589,7 +1597,7 @@ impl OpenCADStudio {
         &mut self,
         tab_id: u64,
         generation: u64,
-        result: Result<(std::path::PathBuf, u32, u32), String>,
+        result: Result<(std::path::PathBuf, DecodedImage), String>,
     ) -> Task<Message> {
         self.file_jobs.pending_image_reads =
             self.file_jobs.pending_image_reads.saturating_sub(1);
@@ -1601,7 +1609,11 @@ impl OpenCADStudio {
             return Task::none();
         };
         match result {
-            Ok((path, pw, ph)) => self.start_image_attach_command(i, path, pw, ph),
+            Ok((path, picture)) => {
+                let size = (picture.source_width, picture.source_height);
+                let cmd = ImageCommand::unpacked(path.to_string_lossy().into_owned(), picture);
+                self.start_image_attach_command(i, cmd, &path, size);
+            }
             Err(e) if e != "Cancelled" => {
                 self.command_line
                     .push_error(crate::tf!("IMAGE: {e}").as_ref());
@@ -1696,7 +1708,8 @@ impl OpenCADStudio {
             }
             ImageMsg::PickResult(Ok((path, pw, ph))) => {
                 let i = self.active_tab;
-                self.start_image_attach_command(i, path, pw, ph);
+                let cmd = ImageCommand::new(path.to_string_lossy().into_owned(), pw, ph);
+                self.start_image_attach_command(i, cmd, &path, (pw, ph));
                 Task::none()
             }
             ImageMsg::PickResult(Err(e)) => {
@@ -1849,6 +1862,90 @@ impl OpenCADStudio {
         match msg {
             XrefMsg::ManagerRefresh => {
                 self.refresh_xref_manager();
+                Task::none()
+            }
+            XrefMsg::NameReleased(id) => {
+                self.xref_ui.xref_manager.keys_active = false;
+                if self.xref_ui.xref_manager.name_double_click(&id, self.cursor_pos) {
+                    return self.update_xref(XrefMsg::RenameStart(id));
+                }
+                Task::none()
+            }
+            XrefMsg::RenameStart(id) => {
+                use crate::ui::window::xref_manager::{can_rename, SelectExtend, RENAME_INPUT};
+                let manager = &mut self.xref_ui.xref_manager;
+                if manager.source_tab_id != Some(self.tabs[self.active_tab].id) {
+                    return Task::none();
+                }
+                let Some(index) = manager.row_index(&id) else {
+                    return Task::none();
+                };
+                let entry = &manager.entries[index];
+                if !can_rename(entry.kind, entry.parent_key.is_some())
+                    || !manager.display_rows().iter().any(|r| r.index == index)
+                {
+                    return Task::none();
+                }
+                let name = entry.name.clone();
+                manager.click_select(&id, SelectExtend::Single);
+                manager.show_preview = false;
+                manager.keys_active = false;
+                manager.rename = Some((id, name));
+                self.highlight_selected_references();
+                let input = iced::widget::Id::new(RENAME_INPUT);
+                iced::widget::operation::focus(input.clone())
+                    .chain(iced::widget::operation::select_all(input))
+            }
+            XrefMsg::RenameApply(id) => {
+                let i = self.active_tab;
+                let manager = &self.xref_ui.xref_manager;
+                let Some((target, draft)) = &manager.rename else {
+                    return Task::none();
+                };
+                if *target != id || manager.source_tab_id != Some(self.tabs[i].id) {
+                    return Task::none();
+                }
+                let Some(index) = manager.row_index(&id) else {
+                    return Task::none();
+                };
+                let entry = &manager.entries[index];
+                if manager.anchor != Some(index)
+                    || !crate::ui::window::xref_manager::can_rename(
+                        entry.kind,
+                        entry.parent_key.is_some(),
+                    )
+                {
+                    return Task::none();
+                }
+                let draft = draft.trim();
+                if draft == entry.name {
+                    self.xref_ui.xref_manager.rename = None;
+                    return Task::none();
+                }
+                let new_name = draft.to_owned();
+                let drawing = entry.kind == crate::io::xref_model::RefKind::DwgXref;
+                self.push_undo_snapshot(i, "XREF-RENAME");
+                match crate::io::xref::rename_reference(
+                    &mut self.tabs[i].scene.session.document,
+                    id.key,
+                    &new_name,
+                ) {
+                    Ok(()) => {
+                        if drawing {
+                            self.tabs[i].scene.bump_geometry();
+                            self.refresh_layer_panel();
+                            self.refresh_properties();
+                        }
+                        self.tabs[i].dirty = true;
+                        self.xref_ui.xref_manager.rename = None;
+                        self.refresh_xref_manager();
+                        self.highlight_selected_references();
+                    }
+                    Err(error) => {
+                        self.discard_last_undo_entry(i);
+                        self.command_line.push_error(&error);
+                    }
+                }
                 Task::none()
             }
             XrefMsg::DetailCopy(value) => iced::clipboard::write(value).discard(),

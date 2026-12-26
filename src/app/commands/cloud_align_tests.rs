@@ -164,7 +164,9 @@ fn the_window_shows_three_views_and_gives_the_old_ones_back() {
     site.say(M::Close);
     assert!(site.app.palettes.cloud_align.work.is_none() && !site.app.palettes.cloud_align.show);
     assert_eq!(site.scene().view_state.model_tiles.borrow().len(), 1);
-    assert_eq!(site.scene().view_state.camera.borrow().target, camera);
+    // moved aside for the docked pallet and back again
+    let back = site.scene().view_state.camera.borrow().target;
+    assert!((back - camera).length() < 1e-6, "{back} {camera}");
     assert_eq!(site.drawn(0).len(), 2);
     assert_eq!(format!("{:?}", site.data()), before);
 }

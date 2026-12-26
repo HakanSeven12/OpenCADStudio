@@ -298,7 +298,8 @@ impl OpenCADStudio {
     }
 
     /// Space with nothing typed, at a hot grip or at the command a grip
-    /// mode started: the next grip mode.
+    /// mode started: the next grip mode. A circle's quadrant and a rectangle's
+    /// grips, which start in a mode of their own, take that as Stretch.
     pub(in crate::app) fn grip_mode_space(&mut self) -> Option<Task<Message>> {
         let i = self.active_tab;
         if !self.command_line.input.trim().is_empty()
@@ -312,7 +313,7 @@ impl OpenCADStudio {
             && self.tabs[i]
                 .active_grip
                 .as_ref()
-                .is_some_and(|grip| grip.mode == GripEditMode::Stretch && !grip.gizmo);
+                .is_some_and(|grip| !grip.gizmo);
         let running = self.grip_edit.grip_mode_cycle.as_ref().is_some_and(|cycle| {
             self.tabs[i]
                 .active_cmd

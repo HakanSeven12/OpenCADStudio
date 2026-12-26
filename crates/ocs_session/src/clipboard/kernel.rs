@@ -568,14 +568,70 @@ pub fn block_record_map(
         .collect()
 }
 
-/// Carry `def`'s object graph (a dynamic block's parameters and states) onto
-/// the record just defined from it here. `records` maps the source records
-/// the graph may name.
+/// Carry the fields of `def`'s members (an attribute definition that reads a
+/// drawing property) onto the members of the record defined from it here.
+pub fn import_block_def_fields(
+    doc: &mut document::Document,
+    def: &super::BlockDef,
+    records: &std::collections::HashMap<Handle, Handle>,
+) {
+    if def.member_fields.is_empty() {
+        return;
+    }
+    let Some(record) = doc.block_records.get(&def.name).map(|record| record.handle) else {
+        return;
+    };
+    let members = crate::block_authoring::members(doc, record);
+    if members.len() != def.entities.len() {
+        return;
+    }
+    // A field that reads another member reads its copy.
+    let mut map = records.clone();
+    map.extend(
+        def.entities
+            .iter()
+            .map(|e| e.common().handle)
+            .zip(members.iter().copied()),
+    );
+    for capture in &def.member_fields {
+        let Some(&member) = members.get(capture.entity_index) else {
+            continue;
+        };
+        let host = match (capture.attribute_index, doc.get_entity(member)) {
+            (None, _) => Some(member),
+            (Some(index), Some(document::EntityType::Insert(insert))) => insert
+                .attributes
+                .get(index)
+                .map(|attribute| attribute.common.handle),
+            _ => None,
+        };
+        let Some(host) = host else {
+            continue;
+        };
+        let Some(root) = recreate_ext_subtree(doc, capture, Some(host), &map) else {
+            continue;
+        };
+        match (capture.attribute_index, doc.get_entity_mut(member)) {
+            (None, Some(entity)) => entity.common_mut().xdictionary_handle = Some(root),
+            (Some(index), Some(document::EntityType::Insert(insert))) => {
+                if let Some(attribute) = insert.attributes.get_mut(index) {
+                    attribute.common.xdictionary_handle = Some(root);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Carry the fields of `def`'s members and its object graph (a dynamic
+/// block's parameters and states) onto the record just defined from it here.
+/// `records` maps the source records they may name.
 pub fn import_block_def_graph(
     doc: &mut document::Document,
     def: &super::BlockDef,
     records: &std::collections::HashMap<Handle, Handle>,
 ) {
+    import_block_def_fields(doc, def, records);
     let Some(graph) = &def.graph else {
         return;
     };
@@ -985,9 +1041,7 @@ pub fn recreate_ext_objects<'a>(
     }
     // Registered, not just stored: the field index is what evaluates the
     // pasted text's field (#3435).
-    if !fields.is_empty() {
-        doc.register_fields(fields);
-    }
+    crate::table_fields::register_copied_fields(doc, fields);
     let copies = cap.objects.iter().map(|(old, object)| Copy::Object(object, remap[old])).collect();
     Some((*remap.get(&cap.root)?, copies))
 }

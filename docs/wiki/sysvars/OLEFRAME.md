@@ -15,3 +15,4 @@ related: INSERTOBJ, OLEHIDE, OLEQUALITY, FRAME
 
 ## Notes
 - A value outside 0 to 2 is refused.
+- The value applies to OLE objects inside blocks too.

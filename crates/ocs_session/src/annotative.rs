@@ -1360,37 +1360,41 @@ pub fn transform_annotation_contexts(
     changed
 }
 
-/// Remove an entity's per-object annotation context — the extension-dictionary
-/// `AcDbContextDataManager` → `ACDB_ANNOTATIONSCALES` → per-scale leaf subtree —
-/// and the legacy annotative XDATA markers, so [`is_annotative`] no longer fires
-/// on it. The shared `SCALE` objects in `ACAD_SCALELIST` are document-level and
-/// left intact.
+/// Remove the per-scale placements an extension dictionary holds — its
+/// `AcDbContextDataManager` → `ACDB_ANNOTATIONSCALES` → per-scale leaf subtree.
+/// Its other entries stay, and so do the document's shared `SCALE` objects.
+pub fn remove_scale_placements(doc: &mut Document, xdict_h: Handle) {
+    // Collect the manager subtree (manager dict, its scales dict, the leaves)
+    // before mutating, then drop them.
+    let mut remove = Vec::new();
+    if let Some(mgr_h) = as_dict(doc, xdict_h).and_then(|d| d.get("AcDbContextDataManager")) {
+        remove.push(mgr_h);
+        if let Some(scales_h) = as_dict(doc, mgr_h).and_then(|d| d.get("ACDB_ANNOTATIONSCALES")) {
+            remove.push(scales_h);
+            if let Some(scales) = as_dict(doc, scales_h) {
+                for (_, leaf) in &scales.entries {
+                    remove.push(*leaf);
+                }
+            }
+        }
+    }
+    if let Some(ObjectType::Dictionary(xd)) = doc.objects.get_mut(&xdict_h) {
+        xd.entries.retain(|(k, _)| k != "AcDbContextDataManager");
+    }
+    for h in remove {
+        doc.objects.remove(&h);
+    }
+}
+
+/// Remove an entity's per-object annotation context (see
+/// [`remove_scale_placements`]) and the legacy annotative XDATA markers, so
+/// [`is_annotative`] no longer fires on it.
 pub fn clear_annotation_context(doc: &mut Document, handle: Handle) {
     if let Some(xdict_h) = doc
         .get_entity(handle)
         .and_then(|e| e.common().xdictionary_handle)
     {
-        // Collect the manager subtree (manager dict, its scales dict, the leaves)
-        // before mutating, then drop them.
-        let mut remove = Vec::new();
-        if let Some(mgr_h) = as_dict(doc, xdict_h).and_then(|d| d.get("AcDbContextDataManager")) {
-            remove.push(mgr_h);
-            if let Some(scales_h) = as_dict(doc, mgr_h).and_then(|d| d.get("ACDB_ANNOTATIONSCALES"))
-            {
-                remove.push(scales_h);
-                if let Some(scales) = as_dict(doc, scales_h) {
-                    for (_, leaf) in &scales.entries {
-                        remove.push(*leaf);
-                    }
-                }
-            }
-        }
-        if let Some(ObjectType::Dictionary(xd)) = doc.objects.get_mut(&xdict_h) {
-            xd.entries.retain(|(k, _)| k != "AcDbContextDataManager");
-        }
-        for h in remove {
-            doc.objects.remove(&h);
-        }
+        remove_scale_placements(doc, xdict_h);
     }
     // A leader's DIMSCALE of 0 only means "sized by the annotation scale":
     // without one, its style's scale applies again.

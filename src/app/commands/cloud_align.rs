@@ -236,6 +236,10 @@ impl OpenCADStudio {
         }
         self.palettes.cloud_align.show = true;
         self.dock_open_at_default(PanelId::CloudAlign);
+        // Now, and not after this message: the drawing's own view makes room
+        // for the pallet before it is set aside, as it takes it back when the
+        // pallet closes, and the three views are framed in what is left.
+        self.dock_keep_view();
         self.cloud_align_show(i, true);
     }
 

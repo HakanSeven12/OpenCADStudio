@@ -627,6 +627,35 @@ pub struct Drawn {
     pub links: Vec<(Vec<String>, Vec<[f64; 3]>)>,
     /// The feature lines with their code.
     pub lines: Vec<(String, Vec<[f64; 3]>)>,
+    /// The areas of the subassemblies.
+    pub shapes: Vec<Shapes>,
+}
+
+/// An area of a subassembly: its codes, and its outline at each station it
+/// runs through.
+pub type Shapes = (Vec<String>, Vec<Vec<[f64; 3]>>);
+
+/// The areas of a corridor gathered station by station.
+#[derive(Default)]
+pub(super) struct ShapeRuns {
+    places: rustc_hash::FxHashMap<(usize, usize, usize, usize), usize>,
+    runs: Vec<Shapes>,
+}
+
+impl ShapeRuns {
+    /// The outline at the next station of the area `of`: its baseline, its
+    /// region, its subassembly and its own index there.
+    pub(super) fn add(&mut self, of: (usize, usize, usize, usize), codes: &[String], outline: Vec<[f64; 3]>) {
+        let at = *self.places.entry(of).or_insert(self.runs.len());
+        if at == self.runs.len() {
+            self.runs.push((codes.to_vec(), Vec::new()));
+        }
+        self.runs[at].1.push(outline);
+    }
+
+    pub(super) fn done(self) -> Vec<Shapes> {
+        self.runs
+    }
 }
 
 impl Rebuilt {
@@ -637,11 +666,20 @@ impl Rebuilt {
 
     pub fn drawn(&self) -> Drawn {
         let mut out = Drawn::default();
-        for line in &self.baselines {
+        let mut areas = ShapeRuns::default();
+        for (b, line) in self.baselines.iter().enumerate() {
             let place = |s: f64, o: f64, e: f64| line.baseline.world(s, o, e);
-            for region in &line.regions {
+            for (r, region) in line.regions.iter().enumerate() {
                 for section in &region.sections {
-                    for shape in section.subassemblies.iter().map(|m| &m.shape) {
+                    for (part, shape) in section.subassemblies.iter().map(|m| &m.shape).enumerate() {
+                        for (index, area) in shape.areas.iter().enumerate() {
+                            let links = area.members.iter().filter_map(|l| shape.links.get(*l)).map(|l| l.members.as_slice());
+                            let at = |i: usize| shape.points.get(i).and_then(|p| place(section.station, p.offset, p.elevation));
+                            let outline = super::civil::outline(links).and_then(|ring| ring.into_iter().map(at).collect::<Option<Vec<_>>>());
+                            if let Some(outline) = outline {
+                                areas.add((b, r, part, index), &area.codes, outline);
+                            }
+                        }
                         for link in &shape.links {
                             let points: Option<Vec<[f64; 3]>> = link
                                 .members
@@ -669,6 +707,7 @@ impl Rebuilt {
                 }
             }
         }
+        out.shapes = areas.done();
         out
     }
 

@@ -103,7 +103,7 @@ impl Scene {
     /// The bounds of what the Model view `tile` shows of `block`, clouds shown
     /// somewhere else included.
     pub(super) fn bounds_of_view(&self, block: Handle, tile: usize) -> Option<(glam::DVec3, glam::DVec3)> {
-        let mut bounds = self.block_bounds_in_view(block, &self.hidden_clouds_of(tile));
+        let mut bounds = self.bounds_shown(block, &self.hidden_clouds_of(tile));
         for (handle, transform) in &self.cloud_look_of(tile).moved {
             let Some(EntityType::Extended(extended)) = self.session.document.get_entity(*handle) else { continue };
             let document::entities::ExtendedEntityData::PointCloudEx(data) = &extended.data else { continue };
@@ -123,7 +123,7 @@ impl Scene {
         if self.session.current_layout == "Model" {
             self.bounds_of_view(block, self.view_state.active_model_tile.get())
         } else {
-            self.block_bounds_in_view(block, &Default::default())
+            self.bounds_shown(block, &self.hidden_clouds())
         }
     }
 

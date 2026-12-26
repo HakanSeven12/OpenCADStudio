@@ -481,27 +481,33 @@ impl OpenCADStudio {
                 // set first, as for the sheet's scale.
                 scene.ensure_real_scale_list();
             }
-            let (pasted, map) = crate::app::paste_entities_kernel(
+            let (pasted, _) = crate::app::paste_entities_kernel(
                 &mut scene.session.document,
                 &entities,
                 &deps,
                 None,
                 crate::app::PasteSpace::Layout(&name),
             );
+            ocs_session::view_templates::unlink_all(
+                &mut scene.session.document,
+                pasted.iter().copied(),
+            );
             for handle in pasted {
                 if let Some(document::EntityType::Viewport(vp)) =
                     scene.session.document.get_entity(handle).cloned()
                 {
                     let mut vp = *vp;
-                    // The paste has named this drawing's layers already.
+                    // The paste has set this drawing's layers and the pasted
+                    // clip outline already.
                     let frozen_layers = std::mem::take(&mut vp.frozen_layers);
+                    let clip_boundary = vp.clip_boundary_handle;
                     crate::scene::layout::rebase_viewport(
                         &mut vp,
                         template,
                         &scene.session.document,
-                        &map,
                     );
                     vp.frozen_layers = frozen_layers;
+                    vp.clip_boundary_handle = clip_boundary;
                     if let Some(document::EntityType::Viewport(target)) =
                         scene.session.document.get_entity_mut(handle)
                     {

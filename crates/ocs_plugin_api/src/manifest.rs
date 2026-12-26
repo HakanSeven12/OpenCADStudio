@@ -608,8 +608,24 @@
 /// and a row of a list brought into view. A v102 host cannot decode them, so a
 /// plugin that sends them declares v103.
 ///
+/// v104 adds the operations `drawing.edits@1` (the matrices and handles of the
+/// last moved, turned and copied objects) and `drawing.drawn@1` (a plugin is
+/// done with a document change). Nothing is appended to the wire; an older
+/// host answers `UnknownOp`.
+///
+/// v105 appends `PluginRequest::SetMapSources` and `AddMapTiles` (request tags
+/// 84 and 85) with the `HostApi` defaults `set_map_sources` and
+/// `add_map_tiles`, `HostNotification::MapTilesWanted` (wire tag 20) and the
+/// `live_map` types: a plugin brings the pictures of the map GEOMAP shows
+/// behind a drawing. A v104 host cannot decode them, so a plugin that sends
+/// them declares v105.
+///
+/// v105 also appends `InteractiveInputKind::PointOrText`: a point step that also
+/// takes typed text, a keyword or a number. A v104 host cannot decode it, so a
+/// plugin that sends it declares v105.
+///
 /// [`ListTreeRow`]: crate::dialog::ListTreeRow
-pub const API_VERSION: u32 = 103;
+pub const API_VERSION: u32 = 105;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

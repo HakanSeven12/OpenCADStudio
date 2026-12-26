@@ -10,7 +10,7 @@ use crate::entities::text_support::{
 };
 use crate::entities::traits::{Grippable, PropertyEditable, RenderConvertible, Transformable};
 use crate::entities::transform::EntityTransform;
-use crate::display::render_entity::{RenderEntity, RenderObject, TextPlane, TextStroke};
+use crate::display::render_entity::{RenderEntity, RenderObject, TextPlane, TextShape, TextStroke};
 use crate::entities::object::{GripApply, GripDef, PropSection, PropValue, Property};
 use crate::display::wire_model::SnapHint;
 use crate::t;
@@ -322,7 +322,7 @@ fn joined_runs(strokes: Vec<TextStroke>) -> Vec<TextStroke> {
     // Where the last run's last word ends, from its first word's start.
     let mut end = 0.0_f64;
     for stroke in strokes {
-        let Some(run) = stroke.run.as_ref().filter(|run| !run.text.trim().is_empty()) else {
+        let Some(run) = stroke.run().filter(|run| !run.text.trim().is_empty()) else {
             continue;
         };
         let face = Face::resolve(&run.font);
@@ -336,7 +336,9 @@ fn joined_runs(strokes: Vec<TextStroke>) -> Vec<TextStroke> {
         let own = width(&run.text);
         let last = joined.last_mut().and_then(|last| {
             let (origin, color, by_layer) = (last.origin, last.color, last.by_layer);
-            let before = last.run.as_mut()?;
+            let TextShape::Run(before) = &mut last.shape else {
+                return None;
+            };
             let same = color == stroke.color
                 && by_layer == stroke.by_layer
                 && before.aci == run.aci
@@ -382,7 +384,9 @@ pub fn explode_mtext(t: &MText, document: &document::Document) -> Vec<document::
     joined_runs(strokes)
         .into_iter()
         .filter_map(|stroke| {
-            let run = stroke.run?;
+            let TextShape::Run(run) = stroke.shape else {
+                return None;
+            };
             let mut text = document::entities::Text::with_value(
                 run.text,
                 document::types::Vector3::new(
@@ -1071,7 +1075,7 @@ mod inline_bylayer_tests {
         let yellow = resolve_inline_color(&InlineColor::Aci(2), None);
         let runs: Vec<_> = strokes
             .iter()
-            .filter_map(|s| s.run.as_ref().map(|r| (r.text.clone(), s.color)))
+            .filter_map(|s| s.run().map(|r| (r.text.clone(), s.color)))
             .collect();
         assert!(
             runs.iter()

@@ -1166,6 +1166,13 @@ pub enum ViewportMsg {
     Move(iced::Point),
     /// Position recorded by the pointer event itself, not the last hover.
     LeftPressAt(iced::Point),
+    /// On sheets, compare press times and window coordinates even if the
+    /// first selection causes a redraw or moves the edge of the canvas.
+    LayoutPressAt {
+        position: iced::Point,
+        window_position: iced::Point,
+        time: iced::time::Instant,
+    },
     LeftPress,
     LeftRelease,
     /// A left release that a widget or popup captured before the viewport
@@ -1954,7 +1961,11 @@ pub enum ImageMsg {
     #[cfg(not(target_arch = "wasm32"))]
     PathPicked(Result<std::path::PathBuf, String>),
     /// Worker read/decode result for IMAGE/IMAGEATTACH/ATTACH/drop.
-    AttachRead(u64, u64, Result<(std::path::PathBuf, u32, u32), String>),
+    AttachRead(
+        u64,
+        u64,
+        Result<(std::path::PathBuf, ocs_model::media::image_source::DecodedImage), String>,
+    ),
     /// Result of the image file picker + pixel dimension decode.
     PickResult(Result<(std::path::PathBuf, u32, u32), String>),
     /// Open file-picker dialog for IMAGEEMBED command (async).
@@ -2514,6 +2525,7 @@ pub enum BackgroundMsg {
     /// A wake-up while background jobs run, so the status bar redraws and
     /// shows (or updates) their pill with nothing else going on.
     JobsPulse,
+    LiveMapLook,
     /// The end of a read of a file that a node graph node reads.
     GraphFileRead(Box<FileRead>),
     /// The end of the automation `node_graph` `load` read: the drawing it

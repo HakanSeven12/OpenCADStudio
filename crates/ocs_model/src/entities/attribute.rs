@@ -14,10 +14,9 @@ use crate::entities::text_support::{
 };
 use crate::entities::traits::{Grippable, PropertyEditable, RenderConvertible, Transformable};
 use crate::entities::transform::EntityTransform;
-use crate::display::render_entity::{GlyphRun, RenderEntity, RenderObject, TextStroke};
+use crate::display::render_entity::{GlyphRun, RenderEntity, RenderObject, TextShape, TextStroke};
 use crate::entities::object::{GripApply, GripDef, PropSection, PropValue, Property};
 use crate::display::wire_model::SnapHint;
-use crate::text::lff;
 use crate::entities::transform;
 use crate::t;
 
@@ -395,21 +394,10 @@ fn build_attr_layout(
         // Parse `%%` codes through document (same as TEXT), re-encoded for the
         // stroke tessellator, so attribute text shares the one parser.
         let encoded = crate::entities::text::acad_text_encode(line);
-        let (strokes, fill_tris) = lff::tessellate_text_ex(
-            [0.0, 0.0],
-            input.height as f32,
-            rotation,
-            width_factor,
-            oblique_angle,
-            &resolved.font_name,
-            &encoded,
-        );
         strokes_all.push(TextStroke {
-            strokes,
             origin,
             color: None,
             by_layer: false,
-            fill_tris,
             // An attribute out of the XY plane (a block aimed in 3D) lies in
             // its own object coordinate plane.
             plane: crate::display::render_entity::ocs_text_plane(
@@ -418,9 +406,8 @@ fn build_attr_layout(
                 input.insertion_point.z,
             ),
             // Carry a GlyphRun so the attribute renders as SDF glyph quads
-            // (same as TEXT); the strokes above are the historical fallback and
-            // are suppressed by the per-group SDF path.
-            run: Some(GlyphRun {
+            // (same as TEXT).
+            shape: TextShape::Run(GlyphRun {
                 text: encoded,
                 font: resolved.font_name.clone(),
                 height: input.height as f32,
@@ -1572,7 +1559,7 @@ mod generation_flag_tests {
         let RenderObject::Text(strokes) = rendered.object else {
             panic!("attribute must render as text");
         };
-        let run = strokes[0].run.as_ref().expect("glyph run");
+        let run = strokes[0].run().expect("glyph run");
         let bounds = text_local_bounds(&run.font, "ABC", run.height, 1.0, 0.0).expect("bounds");
         let (start, cos) = (strokes[0].origin[0], run.rotation.cos() as f64);
         assert!(run.rotation.sin().abs() < 1.0e-5);
@@ -1676,7 +1663,7 @@ mod multiline_placement_tests {
         // The first line is the highest baseline; it starts at its leftmost run.
         let runs: Vec<[f64; 2]> = strokes
             .iter()
-            .filter(|s| s.run.is_some())
+            .filter(|s| s.run().is_some())
             .map(|s| s.origin)
             .collect();
         let top = runs.iter().map(|o| o[1]).fold(f64::NEG_INFINITY, f64::max);
@@ -1853,7 +1840,7 @@ mod inline_bylayer_tests {
         let red = resolve_inline_color(&InlineColor::Aci(1), None);
         let runs: Vec<_> = strokes
             .iter()
-            .filter_map(|s| s.run.as_ref().map(|r| (r.text.clone(), s.color)))
+            .filter_map(|s| s.run().map(|r| (r.text.clone(), s.color)))
             .collect();
         assert!(
             runs.iter()

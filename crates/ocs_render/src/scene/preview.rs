@@ -548,7 +548,7 @@ impl Scene {
         match self.session.document.get_entity(handle) {
             // An edit preview follows the live hatch boundary updated by grip edits.
             Some(EntityType::Hatch(_)) => self.hatch_outline_wire(handle).into_iter().collect(),
-            Some(entity) => self.tessellate_one_in(context, entity),
+            Some(entity) => self.off_plan_outline(entity).unwrap_or_else(|| self.tessellate_one_in(context, entity)),
             None => Vec::new(),
         }
     }
@@ -1389,7 +1389,7 @@ impl Scene {
                 break_long_words: false,
             });
             for stroke in &layout.strokes {
-                let Some(run) = &stroke.run else { continue };
+                let Some(run) = stroke.run() else { continue };
                 let (quads, _) = crate::scene::text::glyph_quads::layout_glyph_quads(
                     &mut atlas,
                     run.height,

@@ -853,7 +853,7 @@ impl OpenCADStudio {
         if changes.is_empty() {
             return;
         }
-        let state = |app: &Self| (app.tabs[tab].id, app.tabs[tab].scene.epochs.geometry_epoch);
+        let state = |app: &Self| (app.tabs[tab].id, app.tabs[tab].scene.epochs.document_epoch());
         let told = self.plugin_ui.last_plugin_document == Some(state(self));
         self.tabs[tab].scene.bump_entities_after_parametric_solve(&changes);
         if told {

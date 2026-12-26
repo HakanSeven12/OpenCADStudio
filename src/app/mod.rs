@@ -131,6 +131,7 @@ pub(crate) mod background_jobs;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod deferred_meshes;
 mod geographic_location;
+mod live_map;
 #[cfg(not(target_arch = "wasm32"))]
 mod sheet_publish;
 pub(crate) mod plugin_frame;
@@ -1182,6 +1183,15 @@ pub(crate) struct DynInputUi {
 }
 
 
+struct LayoutClick {
+    document: u64,
+    layout: String,
+    viewport: Option<document::Handle>,
+    position: Point,
+    pressed_at: Instant,
+    released: bool,
+}
+
 /// The points a command was given: last picks, typed corners, accepted snaps and the anchor the next one continues from.
 pub(crate) struct PointInput {
     /// Whether Tangent snap was enabled before a tangent-pick command started.
@@ -1221,6 +1231,7 @@ pub(crate) struct PointInput {
     last_vp_click_time: Option<Instant>,
     /// Screen position of the previous viewport left-click release.
     last_vp_click_pos: Option<Point>,
+    layout_click: Option<LayoutClick>,
 }
 
 
@@ -3326,6 +3337,7 @@ impl OpenCADStudio {
                 drop: None,
                 last_vp_click_time: None,
                 last_vp_click_pos: None,
+                layout_click: None,
             },
             keys: KeyState {
                 alt_down: false,

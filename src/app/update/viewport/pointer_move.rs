@@ -1703,6 +1703,7 @@ impl OpenCADStudio {
             command.needs_entity_pick() && command.presspull().is_some_and(|c| c.entity_pick_deferred_hover())
         });
         if !dragging
+            && !self.editing_text_without_pick(i)
             && (self.tabs[i].active_cmd.is_none() || deferred_command_hover || is_gathering_cmd)
         {
             // Keep the previous highlight: the throttled moving pick

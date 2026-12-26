@@ -410,7 +410,8 @@ mod tests {
         };
         runs.iter()
             .flat_map(|run| {
-                run.strokes.iter().flatten().chain(&run.fill_tris).map(|&[x, y]| {
+                let (strokes, fill_tris) = run.outlines();
+                strokes.iter().flatten().chain(&fill_tris).map(|&[x, y]| {
                     let (x, y) = (f64::from(x), f64::from(y));
                     match &run.plane {
                         Some(plane) => {
@@ -422,6 +423,7 @@ mod tests {
                         None => Vector3::new(run.origin[0] + x, run.origin[1] + y, 0.0),
                     }
                 })
+                .collect::<Vec<_>>()
             })
             .collect()
     }

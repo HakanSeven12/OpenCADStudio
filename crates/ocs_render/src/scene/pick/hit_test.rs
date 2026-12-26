@@ -11,7 +11,7 @@ use glam::Mat4;
 use iced::{Point, Rectangle};
 
 use crate::scene::model::hatch_model::{HatchModel, HatchPattern};
-use crate::scene::model::mesh_model::MeshModel;
+use crate::scene::model::mesh_model::{MeshLodSet, MeshModel};
 use crate::scene::model::wire_model::WireModel;
 use crate::snap::wire_source::{SegmentRef, WireSource};
 use crate::scene::view::projection;
@@ -970,13 +970,8 @@ pub fn click_hits_all<W: WireSource + ?Sized>(
     hits.into_iter().map(|(_, name)| name).collect()
 }
 
-type MeshPickItem<'a> = (
-    Handle,
-    &'a MeshModel,
-    Option<&'a parry3d_f64::partitioning::Bvh>,
-    Option<document::types::Transform>,
-    [f64; 6],
-);
+/// The entity a set of meshes belongs to, the set, and which of its LODs to hit.
+type MeshPickItem<'a> = (Handle, &'a MeshLodSet, usize);
 
 pub type MeshEdgePickItem<'a> = (
     Handle,
@@ -1269,7 +1264,13 @@ fn mesh_click_result<'a>(
     let mut exact_triangles = 0usize;
     let (near, world_direction) = pick_ray(cursor, view_rot, eye, bounds)?;
     let mut best: Option<(f64, Handle, glam::DVec3)> = None;
-    for (handle, mesh, bvh, transform, aabb) in meshes {
+    for (handle, set, lod) in meshes {
+        let Some(mesh) = set.geometry_lods().get(lod) else {
+            continue;
+        };
+        let Some(aabb) = crate::scene::mesh_interaction_aabb(set) else {
+            continue;
+        };
         set_count += 1;
         let Some((near_t, _)) = ray_aabb(near, world_direction, aabb) else {
             continue;
@@ -1279,7 +1280,7 @@ fn mesh_click_result<'a>(
         if best.is_some_and(|(distance, _, _)| near_t > distance) {
             continue;
         }
-        let model = transform.map(codec_transform_matrix);
+        let model = set.instance_transform.map(codec_transform_matrix);
         let (origin, direction) = if let Some(model) = model {
             if !model.is_finite() || model.determinant().abs() <= 1e-18 {
                 continue;
@@ -1296,7 +1297,8 @@ fn mesh_click_result<'a>(
         if direction.length_squared() < 1e-18 {
             continue;
         }
-        let local_t = if let Some(bvh) = bvh {
+        // Built on first use: only for a mesh whose box the ray meets.
+        let local_t = if let Some(bvh) = set.geometry_triangle_bvh(lod) {
             use parry3d_f64::math::Vector;
             use parry3d_f64::query::Ray;
 
@@ -4031,6 +4033,27 @@ mod behind_eye_tests {
             color: [1.0; 4],
             selected: false,
         }
+    }
+
+    #[test]
+    fn only_a_mesh_whose_box_the_ray_meets_gets_a_triangle_tree() {
+        let (view, eye, bounds) = perspective_view();
+        let under = MeshLodSet::from_lods(vec![quad_mesh("10", -100.0)]);
+        let mut aside = quad_mesh("20", -100.0);
+        for vert in &mut aside.verts {
+            vert[0] += 1000.0;
+        }
+        let aside = MeshLodSet::from_lods(vec![aside]);
+        let hit = mesh_click_hit(
+            Point::new(bounds.width * 0.5 + 3.0, bounds.height * 0.5 + 1.0),
+            [(Handle::new(2), &aside, 0), (Handle::new(1), &under, 0)].into_iter(),
+            view,
+            eye,
+            bounds,
+        );
+        assert_eq!(hit, Some(Handle::new(1)));
+        assert!(under.triangle_bvhs[0].get().is_some());
+        assert!(aside.triangle_bvhs[0].get().is_none());
     }
 
     #[test]

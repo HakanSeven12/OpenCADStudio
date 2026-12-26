@@ -19,6 +19,7 @@
 
 use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::{cell::RefCell, collections::VecDeque};
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
@@ -128,6 +129,75 @@ unsafe extern "system" fn size_guard(
     }
     // SAFETY: hands the message on to the next procedure.
     unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+}
+
+thread_local! {
+    // iced may deliver several input events together after a slow redraw.
+    // Keep their original Windows times and client positions in message order.
+    static LEFT_PRESSES: RefCell<VecDeque<(iced::Point, iced::time::Instant)>> = RefCell::default();
+}
+
+fn record_left_press(hwnd: HWND, lparam: LPARAM) {
+    use std::time::Duration;
+    use windows_sys::Win32::System::SystemInformation::GetTickCount;
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetMessageTime;
+    // SAFETY: these queries read the clock, the current message and the live window DPI.
+    let (age, dpi) = unsafe {
+        (
+            GetTickCount().wrapping_sub(GetMessageTime() as u32),
+            GetDpiForWindow(hwnd),
+        )
+    };
+    let scale = dpi as f32 / 96.0 * f32::from_bits(UI_SCALE.load(Ordering::Relaxed));
+    if scale <= 0.0 {
+        return;
+    }
+    let point = iced::Point::new(
+        (lparam as i16) as f32 / scale,
+        ((lparam >> 16) as i16) as f32 / scale,
+    );
+    let now = iced::time::Instant::now();
+    let time = now
+        .checked_sub(Duration::from_millis(age as u64))
+        .unwrap_or(now);
+    LEFT_PRESSES.with_borrow_mut(|presses| {
+        if presses.len() == 16 {
+            presses.pop_front();
+        }
+        presses.push_back((point, time));
+    });
+}
+
+/// The corresponding native press when the drawing receives an iced mouse event.
+pub fn take_left_press_time(position: iced::Point) -> Option<iced::time::Instant> {
+    LEFT_PRESSES.with_borrow_mut(|presses| {
+        let index = presses
+            .iter()
+            .position(|(p, _)| p.distance(position) <= 1.5)?;
+        presses.drain(..=index).last().map(|(_, time)| time)
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn queued_presses_keep_native_times_in_order_after_a_redraw() {
+    use iced::{Point, time::Instant};
+    use std::time::Duration;
+
+    let start = Instant::now();
+    let later = start + Duration::from_millis(75);
+    let point = Point::new(175., 228.);
+    LEFT_PRESSES.with_borrow_mut(|presses| {
+        presses.clear();
+        // An unrelated press on the chrome, then two clicks in the canvas.
+        presses.push_back((Point::ORIGIN, start));
+        presses.push_back((point, start));
+        presses.push_back((point, later));
+    });
+    assert_eq!(take_left_press_time(Point::new(175.5, 228.)), Some(start));
+    assert_eq!(take_left_press_time(point), Some(later));
+    assert_eq!(take_left_press_time(point), None);
+    assert_eq!(take_left_press_time(Point::ORIGIN), None);
 }
 
 /// The UI scale the app draws at (its scale factor, without the DPI).
@@ -295,6 +365,13 @@ unsafe extern "system" fn procedure(
 ) -> LRESULT {
     let on_button = wparam == HTMAXBUTTON as WPARAM;
     match msg {
+        windows_sys::Win32::UI::WindowsAndMessaging::WM_LBUTTONDOWN
+        | windows_sys::Win32::UI::WindowsAndMessaging::WM_LBUTTONDBLCLK => {
+            record_left_press(hwnd, lparam)
+        }
+        windows_sys::Win32::UI::WindowsAndMessaging::WM_KILLFOCUS => {
+            LEFT_PRESSES.with_borrow_mut(VecDeque::clear)
+        }
         // winit sizes the maximized window to the work area first.
         WM_NCCALCSIZE if wparam != 0 && unsafe { IsZoomed(hwnd) } != 0 => {
             let result = unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };

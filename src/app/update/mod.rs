@@ -112,6 +112,7 @@ fn list_arrow(msg: &Message) -> Option<(ArrowKey, bool)> {
 fn perf_message_label(msg: &Message) -> &'static str {
     match unwrap_doc_window(msg) {
         Message::Viewport(ViewportMsg::LeftPressAt(_))
+        | Message::Viewport(ViewportMsg::LayoutPressAt { .. })
         | Message::Viewport(ViewportMsg::LeftPress)
         | Message::Pane(PaneMsg::Press(_))
         | Message::Pane(PaneMsg::PressAt(..)) => "pointer-down",
@@ -885,12 +886,13 @@ impl OpenCADStudio {
         self.notify_plugins_tab_activated();
         self.notify_plugins_panels_on_screen();
         let tab = &self.tabs[self.active_tab];
-        let key = (tab.id, tab.scene.epochs.geometry_epoch);
+        let epoch = tab.scene.epochs.document_epoch();
+        let key = (tab.id, epoch);
         if self.plugin_ui.last_plugin_document == Some(key) {
             return;
         }
         self.plugin_ui.last_plugin_document = Some(key);
-        crate::plugin::v4_support::publish_drawing_changed(tab.id, tab.scene.epochs.geometry_epoch);
+        crate::plugin::v4_support::publish_drawing_changed(tab.id, epoch);
         // Publish/correlate the shared snapshot FIRST: the delta below cites
         // exactly the (version, generation) this call published, so a plugin
         // can never be told a snapshot state that was not (or is no longer)
@@ -910,7 +912,7 @@ impl OpenCADStudio {
         // Same guarded boundary, second surface (API v9): the plain
         // `DocumentChanged` carries the settled geometry epoch to every
         // loaded native plugin through `BuiltinPlugin::on_notification`.
-        crate::plugin::v4_support::publish_document_changed(tab.scene.epochs.geometry_epoch);
+        crate::plugin::v4_support::publish_document_changed(epoch);
         // API v27 exact delta + legacy v13 dirty regions, one publication
         // per endpoint: pre-27 plugins keep the byte-identical Regions
         // stream (the sets deliberately degrade to empty at this built-in
@@ -921,7 +923,7 @@ impl OpenCADStudio {
         let fresh = tab.take_document_boundary(snapshot, snapshot_failed);
         crate::plugin::v4_support::publish_document_delta(
             tab.id,
-            tab.scene.epochs.geometry_epoch,
+            epoch,
             fresh,
         );
     }
@@ -991,6 +993,7 @@ impl OpenCADStudio {
         if matches!(
             inner_msg,
             Message::Viewport(ViewportMsg::LeftPressAt(_))
+                | Message::Viewport(ViewportMsg::LayoutPressAt { .. })
                 | Message::Viewport(ViewportMsg::LeftPress)
                 | Message::Pane(PaneMsg::Press(_))
                 | Message::Pane(PaneMsg::PressAt(..))
@@ -1661,6 +1664,7 @@ impl OpenCADStudio {
         #[cfg(all(test, not(target_arch = "wasm32")))]
         let undo_guard = undo_record_guard::begin_message(self, &msg);
         let owed = self.flush_owed_pointer_move(&msg);
+        let only_a_look_at_the_map = super::live_map::is_a_look(&msg);
         let task = Task::batch([owed, self.update_inner(msg)]);
         let task = Task::batch([task, self.run_waiting_graph()]);
         let perf_dispatch_ms = crate::perf::elapsed_ms(perf_started);
@@ -1828,6 +1832,7 @@ impl OpenCADStudio {
         // open, template new); announce it on the same boundary (API v9).
         #[cfg(not(target_arch = "wasm32"))]
         self.notify_plugins_document_opened();
+        self.follow_live_map(only_a_look_at_the_map);
         // The `N found, M total` count belongs to the command that gathered
         // it; the next command, even one boxed at the same address, starts
         // from nothing.

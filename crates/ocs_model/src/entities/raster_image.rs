@@ -341,10 +341,15 @@ impl PropertyEditable for RasterImage {
         // image) names that class.
         let class = self.stored_class.as_deref().map(|class| PropSection {
             title: t!("Class").into_owned(),
-            props: vec![
-                ro(t!("Toolset").as_ref(), "ri_toolset", t!("Raster").into_owned()),
-                ro(t!("Class").as_ref(), "ri_class", class.dxf_name.clone()),
-            ],
+            props: class
+                .online_map
+                .is_none()
+                .then(|| ro(t!("Toolset").as_ref(), "ri_toolset", t!("Raster").into_owned()))
+                .into_iter()
+                .chain([ro(t!("Class").as_ref(), "ri_class", class.dxf_name.clone())])
+                // Whose pictures an online map shows.
+                .chain(class.online_map.iter().map(|map| ro("©", "ri_copyrights", map.copyrights.join(", "))))
+                .collect(),
         });
         let mut sections = vec![
             PropSection {

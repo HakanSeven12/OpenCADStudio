@@ -431,7 +431,10 @@ pub struct Ribbon {
     pub layer_infos: Vec<LayerInfo>,
     /// Live filter for the layer dropdown's search box (#343). Cleared on
     /// close so the next open starts unfiltered.
-    pub layer_filter: String,
+    layer_filter: String,
+    layer_matches: Vec<usize>,
+    layer_list_offset: f32,
+    layer_initial_row: Option<usize>,
     /// The drawing's saved layer states, restored from the layer dropdown.
     pub layer_states: Vec<String>,
     /// Active object color — ACI / ByLayer / ByBlock.
@@ -569,6 +572,9 @@ pub struct Ribbon {
     float_ui: floating::FloatUi,
 }
 
+const LAYER_ROW_HEIGHT: f32 = 26.0;
+const LAYER_LIST_HEIGHT: f32 = 420.0;
+
 /// Per-layer display data shown in the ribbon layer dropdown.
 #[derive(Clone, Debug)]
 pub struct LayerInfo {
@@ -683,6 +689,9 @@ impl Ribbon {
             current_layer: String::new(),
             layer_infos: vec![],
             layer_filter: String::new(),
+            layer_matches: Vec::new(),
+            layer_list_offset: 0.0,
+            layer_initial_row: None,
             layer_states: Vec::new(),
             active_color: AcadColor::ByLayer,
             active_color_book: None,
@@ -1036,6 +1045,40 @@ impl Ribbon {
         self.active_layer = active.to_string();
         self.current_layer = active.to_string();
         self.layer_infos = infos;
+        self.update_layer_matches();
+    }
+
+    fn update_layer_matches(&mut self) {
+        self.layer_matches.clear();
+        if self.layer_filter.is_empty() {
+            self.layer_initial_row = self
+                .layer_infos
+                .iter()
+                .position(|l| l.name == self.active_layer);
+            return;
+        }
+
+        // Prefer prefixes. Keep substring matches only until the first prefix (#4875).
+        let query = self.layer_filter.to_lowercase();
+        let mut prefix = false;
+        for (index, layer) in self.layer_infos.iter().enumerate() {
+            let name = layer.name.to_lowercase();
+            if name.starts_with(&query) {
+                if !prefix {
+                    self.layer_matches.clear();
+                    prefix = true;
+                }
+                self.layer_matches.push(index);
+            } else if !prefix && name.contains(&query) {
+                self.layer_matches.push(index);
+            }
+        }
+        self.layer_initial_row = (!self.layer_matches.is_empty()).then_some(0);
+    }
+
+    fn reset_layer_list_position(&mut self) {
+        let bottom = (self.layer_initial_row.unwrap_or(0) + 1) as f32 * LAYER_ROW_HEIGHT;
+        self.layer_list_offset = (bottom - LAYER_LIST_HEIGHT).max(0.0);
     }
 
     pub fn set_available_linetypes(&mut self, items: Vec<LinetypeItem>) {
@@ -1642,6 +1685,12 @@ impl Ribbon {
             self.open_dropdown = None;
         } else {
             self.open_dropdown = Some(id.to_string());
+            if qat_list_source(id).unwrap_or(id) == widgets::LAYER_COMBO_ID {
+                // A selection can change the displayed layer independently of CLAYER.
+                self.layer_filter.clear();
+                self.update_layer_matches();
+                self.reset_layer_list_position();
+            }
             // Another panel's slide-out closes the peek. The tool area of a
             // ribbon minimized to tabs holds the panel, so it stays open
             // under the slide-out (#5324).
@@ -1667,6 +1716,7 @@ impl Ribbon {
         self.open_dropdown = None;
         self.collapsed_open = None;
         self.layer_filter.clear();
+        self.layer_matches.clear();
         self.slide.closed(true);
     }
 
@@ -2686,7 +2736,7 @@ impl Ribbon {
     /// The layer list under the layer combo `id` (the ribbon's or the Quick
     /// Access Toolbar's).
     fn layer_combo_overlay(&self, id: &str, win: (f32, f32)) -> Option<Element<'_, Message>> {
-        use crate::ui::dropdown_list::{DropdownList, DropdownRow};
+        use crate::ui::dropdown_list::DropdownList;
         // Each layer icon is its own button so state toggles and colour edits
         // do not bubble up to the row's make-active handler (#133).
         let icon_btn = |bytes: &'static [u8], msg: Message| -> Element<'_, Message> {
@@ -2696,28 +2746,26 @@ impl Ribbon {
                 .padding([2, 4])
                 .into()
         };
-        // Typing narrows the list to the layers whose names start with it;
-        // only when none does, to those that hold it anywhere (#4875).
-        let filter = self.layer_filter.to_lowercase();
-        let prefix = self
-            .layer_infos
-            .iter()
-            .any(|info| info.name.to_lowercase().starts_with(&filter));
-        let mut initial_selected: Option<usize> = None;
-        let mut rows: Vec<DropdownRow<Message>> = Vec::new();
-        for info in self.layer_infos.iter().filter(|info| {
-            let name = info.name.to_lowercase();
-            if prefix { name.starts_with(&filter) } else { name.contains(&filter) }
-        }) {
-            let is_active = info.name == self.active_layer;
-            if is_active && initial_selected.is_none() {
-                initial_selected = Some(rows.len());
-            }
+        let filtered = !self.layer_filter.is_empty();
+        let count = if filtered {
+            self.layer_matches.len()
+        } else {
+            self.layer_infos.len()
+        };
+        let info_at = move |idx: usize| {
+            let source = if filtered {
+                self.layer_matches[idx]
+            } else {
+                idx
+            };
+            &self.layer_infos[source]
+        };
+        let row = |idx| {
+            let info = info_at(idx);
             let lc = info.color;
             let lv = info.visible;
             let lf = info.frozen;
             let ll = info.locked;
-            let name = info.name.clone();
 
             let swatch = container(text(""))
                 .style(move |theme: &Theme| container::Style {
@@ -2766,9 +2814,8 @@ impl Ribbon {
 
             // The label area selects the layer as active; the
             // icon buttons above handle their own toggles.
-            let select_msg = Message::Ribbon(RibbonMsg::LayerChanged(name.clone()));
             let select = button(label)
-                .on_press(select_msg.clone())
+                .on_press(Message::Ribbon(RibbonMsg::LayerChanged(info.name.clone())))
                 .style(crate::ui::kit::dropdown_row_style)
                 .width(Fill)
                 .padding([4, 4]);
@@ -2785,15 +2832,14 @@ impl Ribbon {
                 .align_y(iced::Center),
             )
             .padding([0, 4])
+            .height(LAYER_ROW_HEIGHT)
+            .align_y(iced::Center)
             .into();
-            rows.push(DropdownRow::item(row_el, name, select_msg));
-        }
+            (info.name.as_str(), row_el)
+        };
 
-        // Cap the panel height and make the list scrollable so a long layer
-        // list stays reachable instead of running off the bottom of the
-        // screen (#227). Short lists shrink to fit; longer ones scroll.
-        let row_count = rows.len().max(1);
-        let list_h = (row_count as f32 * 26.0).min(420.0);
+        // Preserve the full scroll extent, including rows outside the visible window.
+        let list_h = (count.max(1) as f32 * LAYER_ROW_HEIGHT).min(LAYER_LIST_HEIGHT);
         // Search box (#343): filters the list live as the user types.
         // ArrowUp / ArrowDown move the highlight through matches; Enter picks
         // the highlighted layer (defaulting to the first match when filtering).
@@ -2802,10 +2848,18 @@ impl Ribbon {
             .on_input(|v0| Message::Ribbon(RibbonMsg::LayerFilterChanged(v0)))
             .size(ui_text::UI)
             .padding([4, 6]);
-        let list = DropdownList::with_options(rows, Length::Fixed(list_h), Length::Fill, 0.0, 0.0)
-            .selected(initial_selected)
-            .query(self.layer_filter.clone())
-            .on_escape(Message::Panels(PanelsMsg::CloseRibbonDropdown));
+        let list = DropdownList::windowed(
+            count,
+            LAYER_ROW_HEIGHT,
+            list_h,
+            self.layer_list_offset,
+            &self.layer_filter,
+            row,
+            move |idx| Message::Ribbon(RibbonMsg::LayerChanged(info_at(idx).name.clone())),
+            |offset| Message::Ribbon(RibbonMsg::LayerListScrolled(offset)),
+        )
+        .selected(self.layer_initial_row)
+        .on_escape(Message::Panels(PanelsMsg::CloseRibbonDropdown));
         // Saved layer states restore with one click, as the manager's
         // Restore does.
         let states = column(self.layer_states.iter().map(|name| {
@@ -3576,6 +3630,7 @@ pub enum RibbonMsg {
     LayerChanged(String),
     /// Live text of the ribbon layer dropdown's search box (#343).
     LayerFilterChanged(String),
+    LayerListScrolled(f32),
     /// User changed the active color in the Properties toolbar.
     ColorChanged(AcadColor),
     LayerColorChanged {
@@ -3629,6 +3684,120 @@ mod tests {
     };
     use crate::modules::{IconKind, ModuleEvent, RibbonGroup, RibbonItem, ToolDef};
     use rustc_hash::FxHashMap;
+
+    #[test]
+    fn ribbon_layer_list_scrolls_and_selects_across_a_large_filtered_drawing() {
+        use crate::ui::message::Message;
+        use iced::keyboard::key::Named;
+        use iced_test::simulator::Simulator;
+
+        let id = super::widgets::LAYER_COMBO_ID;
+        let mut ribbon = Ribbon::new();
+        ribbon.set_layers(
+            (0..21_036)
+                .map(|i| super::LayerInfo {
+                    name: format!("Survey|Layer-{i:05}"),
+                    color: iced::Color::WHITE,
+                    stored_color: document::types::Color::Index(7),
+                    visible: true,
+                    frozen: false,
+                    locked: false,
+                    vp_frozen: None,
+                })
+                .collect(),
+            "Survey|Layer-00000",
+        );
+        fn panel(r: &Ribbon) -> Simulator<'_, Message> {
+            Simulator::new(
+                r.layer_combo_overlay(super::widgets::LAYER_COMBO_ID, (1024., 768.))
+                    .unwrap(),
+            )
+        }
+        ribbon.toggle_dropdown(id);
+        let end_offset = {
+            let mut list = panel(&ribbon);
+            list.tap_key(Named::ArrowUp);
+            list.simulate([iced::Event::Window(iced::window::Event::RedrawRequested(
+                iced::time::Instant::now(),
+            ))]);
+            list.into_messages()
+                .filter_map(|m| match m {
+                    Message::Ribbon(RibbonMsg::LayerListScrolled(y)) => Some(y),
+                    _ => None,
+                })
+                .last()
+                .expect("ArrowUp wraps from the first row to the last row")
+        };
+        ribbon.edit(RibbonMsg::LayerListScrolled(end_offset));
+        assert!(panel(&ribbon).find("Survey|Layer-21035").is_ok());
+        ribbon.close_dropdown();
+        ribbon.active_layer = "Survey|Layer-21035".into();
+        ribbon.toggle_dropdown(id);
+        {
+            let mut list = panel(&ribbon);
+            assert!(list.find("Survey|Layer-21035").is_ok());
+            assert!(list.find("Survey|Layer-21000").is_err());
+            list.tap_key(Named::ArrowDown);
+            list.tap_key(Named::Enter);
+            assert!(list.into_messages().any(|m| matches!(m,
+                Message::Ribbon(RibbonMsg::LayerChanged(name)) if name == "Survey|Layer-00000"
+            )));
+        }
+        ribbon.edit(RibbonMsg::LayerListScrolled(
+            17_000.0 * super::LAYER_ROW_HEIGHT,
+        ));
+        {
+            let mut list = panel(&ribbon);
+            assert!(list.find("Survey|Layer-17000").is_ok());
+            assert!(list.find("Survey|Layer-00000").is_err());
+            assert!(list.find("Survey|Layer-21035").is_err());
+        }
+        ribbon.edit(RibbonMsg::LayerFilterChanged("lAyEr-1567".into()));
+        {
+            let mut list = panel(&ribbon);
+            assert!(list.find("Survey|Layer-15670").is_ok());
+            list.tap_key(Named::ArrowUp);
+            list.tap_key(Named::Enter);
+            assert!(list.into_messages().any(|m| matches!(m,
+                Message::Ribbon(RibbonMsg::LayerChanged(name)) if name == "Survey|Layer-15679"
+            )));
+        }
+        ribbon.edit(RibbonMsg::LayerFilterChanged("no such layer".into()));
+        let mut empty = panel(&ribbon);
+        empty.tap_key(Named::Enter);
+        assert!(!empty
+            .into_messages()
+            .any(|m| matches!(m, Message::Ribbon(RibbonMsg::LayerChanged(_)))));
+    }
+
+    #[test]
+    fn layer_search_prefers_prefixes_and_rebuilds_matches_after_a_layer_edit() {
+        let layers = |names: &[&str]| {
+            names
+                .iter()
+                .map(|name| super::LayerInfo {
+                    name: (*name).into(),
+                    color: iced::Color::WHITE,
+                    stored_color: document::types::Color::Index(7),
+                    visible: true,
+                    frozen: false,
+                    locked: false,
+                    vp_frozen: None,
+                })
+                .collect()
+        };
+        let mut ribbon = Ribbon::new();
+        ribbon.set_layers(layers(&["Outer-Wall", "Wall", "Door", "Walls"]), "Door");
+        ribbon.toggle_dropdown(super::qat::QAT_LAYER_COMBO_ID);
+        ribbon.edit(RibbonMsg::LayerFilterChanged("WaLl".into()));
+        assert_eq!(ribbon.layer_matches, [1, 3]);
+        ribbon.set_layers(layers(&["Door", "Outer-Wall"]), "Door");
+        assert_eq!(ribbon.layer_matches, [1]);
+        ribbon.close_dropdown();
+        ribbon.toggle_dropdown(super::widgets::LAYER_COMBO_ID);
+        assert!(ribbon.layer_filter.is_empty());
+        assert_eq!(ribbon.layer_initial_row, Some(0));
+    }
 
     #[test]
     fn ribbon_layer_list_keeps_a_long_name_on_one_line() {
@@ -4218,7 +4387,14 @@ impl Ribbon {
                 self.text_height_editing = true;
             }
             RibbonMsg::ColorPaletteToggle => self.prop_color_palette_open ^= true,
-            RibbonMsg::LayerFilterChanged(filter) => self.layer_filter = filter,
+            RibbonMsg::LayerFilterChanged(filter) => {
+                if self.layer_filter != filter {
+                    self.layer_filter = filter;
+                    self.update_layer_matches();
+                    self.reset_layer_list_position();
+                }
+            }
+            RibbonMsg::LayerListScrolled(offset) => self.layer_list_offset = offset,
             other => return Some(other),
         }
         None

@@ -1328,7 +1328,8 @@ pub fn resolve_image_references(doc: &mut Document, base_dir: Option<&Path>) {
 /// through the name-keyed byte registry instead.
 /// An image embedded by the raster toolset keeps its picture in the drawing
 /// as CCITT Group 4 rows. Each picture found is registered as an in-memory
-/// TIFF under the embedded copy's own name, and the image draws from it.
+/// TIFF under the embedded copy's own name, and the image draws from it. An
+/// online map captured as a picture goes the same way, as a PNG.
 fn link_embedded_raster_pictures(doc: &mut Document) {
     use document::objects::ObjectType;
     use document::EntityType;
@@ -1350,6 +1351,31 @@ fn link_embedded_raster_pictures(doc: &mut Document) {
             Some((img.common.handle, key))
         })
         .collect();
+    // An online map's pixels are in its own record: a picture without a file.
+    let maps = doc.entities().filter_map(|e| {
+        let EntityType::RasterImage(img) = e else { return None };
+        let map = img.stored_class.as_ref()?.online_map.as_ref()?;
+        let mut png = Vec::new();
+        image::write_buffer_with_format(
+            &mut std::io::Cursor::new(&mut png),
+            &map.pixels,
+            img.size.x as u32,
+            img.size.y as u32,
+            image::ExtendedColorType::Rgba8,
+            image::ImageFormat::Png,
+        )
+        .ok()?;
+        let content = {
+            use std::hash::{DefaultHasher, Hash, Hasher};
+            let mut hasher = DefaultHasher::new();
+            map.pixels.hash(&mut hasher);
+            hasher.finish()
+        };
+        let key = format!("online-map-{content:016x}.png");
+        ocs_model::media::image_source::register_source(&key, Arc::new(png));
+        Some((img.common.handle, key))
+    });
+    let links: Vec<_> = links.into_iter().chain(maps).collect();
     // Mutable access drops the verbatim record; the image re-encodes to the
     // same bytes.
     for (handle, key) in links {
@@ -1748,7 +1774,8 @@ pub fn drawing_properties_lost_on_save(
 /// DXF). Returns 0 for a same-version DWG save, where they round-trip verbatim.
 /// Used to warn the user before a lossy Save-As.
 ///
-/// Also counts OLE2FRAMEs read from a file whose embedded compound file was
+/// Also counts binary proxies losing text in pre-2007 DXF output and
+/// OLE2FRAMEs read from a file whose embedded compound file was
 /// changed: the writer then rebuilds it, and other DWG readers can reject the
 /// rebuilt object and drop the frame (#2862), whatever the target.
 pub fn dropped_on_save_count(
@@ -1804,6 +1831,28 @@ pub fn dropped_on_save(
         }
         dropped
     };
+    // A proxy can survive a pre-2007 DXF conversion but lose its separate
+    // text stream. Include the affected handles in all save and export checks.
+    if is_dxf && writable_version(target_version) < document::DxfVersion::AC1021 {
+        use document::entities::ExtendedEntityData;
+        use document::objects::ObjectType;
+        let mut seen: std::collections::HashSet<_> = dropped.iter().map(|r| r.handle).collect();
+        let entities = doc.entities().filter_map(|entity| match entity {
+            document::EntityType::Extended(ext)
+                if matches!(&ext.data, ExtendedEntityData::Proxy(p)
+                    if !p.from_dxf && p.text_payload.bit_count > 0) => Some(ext.common.handle),
+            _ => None,
+        });
+        let objects = doc.objects.iter().filter_map(|(handle, object)| match object {
+            ObjectType::ProxyObject(p) if !p.from_dxf && p.text_payload.bit_count > 0 => Some(*handle),
+            _ => None,
+        });
+        for handle in entities.chain(objects) {
+            if seen.insert(handle) {
+                dropped.push(DroppedRecord { kind: "proxy text".to_owned(), handle });
+            }
+        }
+    }
     dropped.extend(named(rebuilt_ole));
     dropped.sort_by_key(|record| record.handle.value());
     dropped
@@ -1836,7 +1885,13 @@ pub fn dropped_by_type(records: &[DroppedRecord]) -> Vec<String> {
     }
     types
         .into_iter()
-        .map(|(name, count)| crate::tf!("{count} {name} object(s)").into_owned())
+        .map(|(name, count)| {
+            if name == "proxy text" {
+                crate::tf!("text in {count} proxy record(s)").into_owned()
+            } else {
+                crate::tf!("{count} {name} object(s)").into_owned()
+            }
+        })
         .collect()
 }
 
@@ -2000,6 +2055,8 @@ impl From<String> for OpenAttemptFailure {
     }
 }
 
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod dxf_xref_layer_tests;
 #[cfg(test)]
 mod last_used_sheet_tests;
 #[cfg(test)]
@@ -2718,9 +2775,20 @@ pub async fn pick_image_file() -> Result<(PathBuf, u32, u32), String> {
     image_file_size(path)
 }
 
-/// An image file to attach and its size in pixels, as IMAGEATTACH places
-/// it: from its picker, or a file dropped on the drawing.
+/// An image file and its size in pixels.
 pub fn image_file_size(path: PathBuf) -> Result<(PathBuf, u32, u32), String> {
+    // Entity sizing truth: the file's ORIGINAL pixel dimensions, not the
+    // display-capped buffer's, so a downsampled aerial still places at its
+    // true aspect and default size (the cap is a rendering detail).
+    read_image_file(path)
+        .map(|(path, picture)| (path, picture.source_width, picture.source_height))
+}
+
+/// An image file to attach, unpacked, as IMAGEATTACH places it: from its
+/// picker, or a file dropped on the drawing.
+pub fn read_image_file(
+    path: PathBuf,
+) -> Result<(PathBuf, crate::media::image_source::DecodedImage), String> {
     let reference = path.to_string_lossy().into_owned();
     let short = std::path::Path::new(&reference)
         .file_name()
@@ -2744,10 +2812,7 @@ pub fn image_file_size(path: PathBuf) -> Result<(PathBuf, u32, u32), String> {
                 false => format!("\"{short}\" not found."),
             })
     })?;
-    // Entity sizing truth: the file's ORIGINAL pixel dimensions, not the
-    // display-capped buffer's, so a downsampled aerial still places at its
-    // true aspect and default size (the cap is a rendering detail).
-    Ok((path, decoded.source_width, decoded.source_height))
+    Ok((path, decoded))
 }
 
 /// INSERTOBJ: the system Insert Object window, then the file it names is

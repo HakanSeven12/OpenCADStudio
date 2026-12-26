@@ -37,6 +37,28 @@ pub const OP_DRAWING_LAYERS: &str = "drawing.layers@1";
 /// `grant_id`; the answer is a [`RecordPage`].
 pub const OP_DRAWING_RECORDS: &str = "drawing.records@1";
 
+/// Reads the last edits that moved, turned, scaled, mirrored or copied whole
+/// objects (API v104, #5967), so a plugin can move coordinates it keeps on
+/// them along. Each item is `{"after": version, "from"?: n}`: `after` is the
+/// version of the last document change the plugin has dealt with, and `from`
+/// the `next` of the answer before. The answer is `{"version", "complete",
+/// "edits", "next": n or null}`, the edits oldest first. An edit is
+/// `{"version", "operation", "matrix", "handles"}`, or with `"copies"` (pairs
+/// of an object and the copy made of it) in place of `handles`; a large one is
+/// spread over several, with the same version. `operation` is `move`,
+/// `rotate`, `scale`, `mirror`, `transform`, or `history`: an undo or redo,
+/// which put stored data back with its objects, so nothing before it still
+/// counts. The matrix has its four rows one after the other and takes a point
+/// as a column. `complete` is false when edits after `after` are no longer
+/// kept, as after another drawing was opened. No read grant is needed.
+pub const OP_DRAWING_EDITS: &str = "drawing.edits@1";
+
+/// Tells the host that the plugin is done with what the document change of
+/// `version` asked of it (API v104, #5940), above all with its graphics. One
+/// item, `{"version": n}`; the answer is `{"version": n}`, the last it said.
+/// An automation client waits for it with `plugin_wait`.
+pub const OP_DRAWING_DRAWN: &str = "drawing.drawn@1";
+
 /// Changes the drawing. Each item is a [`DrawingChange`]; the request is
 /// applied whole or not at all, in order, as one undo step. The plugin's
 /// declarations list the capability [`CAP_DRAWING_WRITE`]. An applied item

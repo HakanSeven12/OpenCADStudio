@@ -5,7 +5,7 @@ use super::hidden_clouds::HiddenClouds;
 use super::point_table::PointTable;
 use super::*;
 
-fn rendered_wire_bounds(
+pub(super) fn rendered_wire_bounds(
     wires: &[WireModel],
     fallback_z: f64,
 ) -> Option<(glam::DVec3, glam::DVec3)> {
@@ -245,7 +245,7 @@ fn rendered_wire_bounds_memo(
 /// rather than geometry: DXF writes ±1e20 as its "no extents" sentinel,
 /// past 1e16 an f32 has no resolution left to place a point with, and a
 /// NaN or infinite corner frames nothing.
-fn fold_sane_bounds(
+pub(super) fn fold_sane_bounds(
     bounds: &mut Option<(glam::DVec3, glam::DVec3)>,
     pair: Option<(glam::DVec3, glam::DVec3)>,
 ) {
@@ -1182,6 +1182,7 @@ impl Scene {
             let mode = vp.render_mode;
             let (grid_on, snap_on) = (vp.grid_on, vp.snap_on);
             let spacing = ViewSpacing::of_vport(vp, metric);
+            let geo_map = live_map::GeoMapMode::of_viewport(&self.session.document, vp.handle);
             let mut tiles = self.view_state.model_tiles.borrow_mut();
             let active = self
                 .view_state.active_model_tile
@@ -1192,6 +1193,7 @@ impl Scene {
                 t.grid_on = grid_on;
                 t.snap_on = snap_on;
                 t.spacing = spacing;
+                t.geo_map = geo_map;
             }
         }
         // Restore from the standard *Active VPORT entry. (Earlier builds also
@@ -1474,6 +1476,7 @@ impl Scene {
                     plan_lock,
                     hidden_clouds,
                     cloud_look,
+                    geo_map: live_map::GeoMapMode::of_viewport(&self.session.document, vp.handle),
                 })
             })
             .collect();
@@ -1686,7 +1689,9 @@ impl Scene {
                     scene_objects_changed = true;
                 }
             }
+            let vport = entry.handle;
             self.session.document.vports.add_allow_duplicate(entry);
+            tile.geo_map.store_in_viewport(&mut self.session.document, vport);
         }
         if scene_objects_changed {
             self.caches.object_data_cache = crate::entities::object_data::build_cache(&self.session.document);
@@ -2324,7 +2329,7 @@ impl Scene {
             let placed = if block == self.content_render_block_handle() {
                 self.meshes_arc()
             } else {
-                Arc::new(self.instanced_block_meshes(
+                mesh_list(self.instanced_block_meshes(
                     block,
                     None,
                     scale,
@@ -2533,6 +2538,33 @@ impl Scene {
             extents.add_points(points);
         }
         cache.as_ref().map(|extents| extents.total(concealed))
+    }
+
+    /// [`Self::block_bounds_in_view`], of what the view worked in shows of it
+    /// where that does not look straight down.
+    pub(super) fn bounds_shown(&self, block: Handle, concealed: &HiddenClouds) -> Option<(glam::DVec3, glam::DVec3)> {
+        // First: the other reads what this one measures.
+        let plan = self.block_bounds_in_view(block, concealed);
+        self.off_plan_bounds(block, concealed).or(plan)
+    }
+
+    /// The bounds of model space last measured, without `handles` and the
+    /// `concealed` point clouds.
+    pub(super) fn plan_bounds_without(
+        &self,
+        handles: &HashSet<Handle>,
+        concealed: &HiddenClouds,
+    ) -> Option<(glam::DVec3, glam::DVec3)> {
+        let mut bounds = self.kept_model_nonwire_bounds().flatten();
+        if let Some(extents) = self.caches.model_wire_extents.borrow().as_ref() {
+            fold_sane_bounds(&mut bounds, extents.loose);
+            fold_sane_bounds(&mut bounds, extents.points.1);
+            let shown = |handle: &Handle| !handles.contains(handle) && !concealed.contains(handle);
+            for (_, &pair) in extents.per_handle.iter().filter(|(handle, _)| shown(handle)) {
+                fold_sane_bounds(&mut bounds, Some(pair));
+            }
+        }
+        bounds
     }
 
     /// Model space's non-wire bounds, while no mesh, raster, fill or block

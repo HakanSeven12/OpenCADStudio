@@ -37,6 +37,7 @@ pub mod text_util;
 pub mod title_bar;
 pub mod user_commands;
 pub mod user_icons;
+mod virtual_rows;
 pub mod wide_menu;
 pub mod window;
 pub mod wrap_bar;

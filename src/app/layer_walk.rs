@@ -43,13 +43,16 @@ impl OpenCADStudio {
     pub(super) fn open_layer_walk(&mut self) {
         let i = self.active_tab;
         let rows = self.walk_rows_now();
-        let session = LayerWalkSession::fresh(&rows);
         {
             let tab = &mut self.tabs[i];
+            let mut session = LayerWalkSession::fresh(&rows);
+            // Fresh selects precisely what the drawing already shows. Keep
+            // the resident, unfiltered scene, including when some layers are off.
+            tab.scene.clear_layer_walk();
+            session.space = Some(tab.scene.interaction_space_key_pub());
             tab.layer_walk_rows = rows;
             tab.layer_walk = Some(session);
         }
-        self.walk_apply();
         self.dock_open_at_default(PanelId::Laywalk);
         self.ribbon.activate_tool("LAYWALK");
     }
@@ -157,41 +160,30 @@ impl OpenCADStudio {
 
     // ── Rows & override ───────────────────────────────────────────────────
 
-    /// Per-layer object counts plus the PURGE reference set, both keyed by the
-    /// uppercased layer name. The rules are PURGE's verbatim, so a row's count
-    /// and its purgeability agree with what `PURGE LAyers` does.
-    fn walk_layer_stats(&self) -> (FxHashMap<String, usize>, FxHashSet<String>) {
+    /// Count objects, including embedded INSERT attributes, in a single pass.
+    /// Fold case once per distinct spelling, not once per entity.
+    fn walk_layer_stats(&self) -> FxHashMap<String, usize> {
         let doc = &self.tabs[self.active_tab].scene.session.document;
-        let mut counts: FxHashMap<String, usize> = FxHashMap::default();
-        let mut used: FxHashSet<String> = FxHashSet::default();
-        let mut note = |layer: &str| {
-            if layer.is_empty() {
-                return;
-            }
-            let key = layer.to_uppercase();
-            *counts.entry(key.clone()).or_insert(0) += 1;
-            used.insert(key);
-        };
+        let mut spellings: FxHashMap<&str, usize> = FxHashMap::default();
         for e in doc.entities() {
-            note(&e.common().layer);
-        }
-        // An INSERT holds its attributes inside itself, so their layers are
-        // referenced by the instance and appear nowhere in the entity list.
-        for e in doc.entities() {
+            *spellings.entry(&e.common().layer).or_default() += 1;
             if let document::EntityType::Insert(ins) = e {
                 for a in &ins.attributes {
-                    note(&a.common.layer);
+                    *spellings.entry(&a.common.layer).or_default() += 1;
                 }
             }
         }
-        // The current layer is never unreferenced, empty or not (PURGE's rule).
-        used.insert(doc.header.current_layer_name.to_uppercase());
-        (counts, used)
+        spellings.remove("");
+        let mut counts = FxHashMap::default();
+        for (name, count) in spellings {
+            *counts.entry(name.to_uppercase()).or_default() += count;
+        }
+        counts
     }
 
     fn walk_rows_now(&self) -> Vec<LayerWalkRow> {
         let tab = &self.tabs[self.active_tab];
-        let (counts, used) = self.walk_layer_stats();
+        let counts = self.walk_layer_stats();
         let layers = layer_walk::walk_eligible(&tab.scene.session.document.layers);
         let (sort, asc) = tab
             .layer_walk
@@ -201,7 +193,6 @@ impl OpenCADStudio {
         layer_walk::sync_rows(
             &layers,
             &counts,
-            &used,
             &tab.scene.session.document.header.current_layer_name,
             sort,
             asc,
@@ -227,6 +218,7 @@ impl OpenCADStudio {
                 // re-seeds from the surviving selection.
                 session.anchor = None;
                 session.drag_start = None;
+                session.refresh_matches(&rows);
                 // A saved filter whose name was just erased stays a saved
                 // filter — the user can still re-apply or delete it.
             }
@@ -241,31 +233,34 @@ impl OpenCADStudio {
     pub(super) fn walk_apply(&mut self) {
         let i = self.active_tab;
         let space = self.tabs[i].scene.interaction_space_key_pub();
-        let (mut visible, covers_every_row) = {
-            let tab = &self.tabs[i];
-            let Some(session) = tab.layer_walk.as_ref() else {
-                return;
-            };
-            let visible = layer_walk::visible_handles(&tab.layer_walk_rows, session);
-            let full = visible.len() >= tab.layer_walk_rows.len();
-            (visible, full)
-        };
-        // The walk only manages the layers it lists, so a `*`-prefixed system
-        // layer joins the set rather than being hidden by omission.
-        for l in self.tabs[i]
-            .scene
-            .session.document
-            .layers
-            .iter()
-            .filter(|l| l.name.starts_with('*'))
-        {
-            visible.insert(l.handle);
-        }
         let tab = &mut self.tabs[i];
-        tab.scene.set_active_layer_walk((!covers_every_row).then_some(visible));
-        if let Some(session) = tab.layer_walk.as_mut() {
-            session.space = Some(space);
+        let Some(session) = tab.layer_walk.as_mut() else {
+            return;
+        };
+        let layers = &tab.scene.session.document.layers;
+        let mut visible: FxHashSet<Handle> = session
+            .selected
+            .iter()
+            .chain(&session.held)
+            .map(String::as_str)
+            .chain(session.layer0_always_on.then_some("0"))
+            .filter_map(|name| layers.get(name).map(|l| l.handle))
+            .collect();
+        let restrict = tab
+            .layer_walk_rows
+            .iter()
+            .any(|row| row.underlying_shown() && !visible.contains(&row.handle));
+        if restrict {
+            // System layers are outside the palette and stay visible.
+            visible.extend(
+                layers
+                    .iter()
+                    .filter(|l| l.name.starts_with('*'))
+                    .map(|l| l.handle),
+            );
         }
+        tab.scene.set_active_layer_walk(restrict.then_some(visible));
+        session.space = Some(space);
     }
 
     // ── Message handling ──────────────────────────────────────────────────
@@ -276,6 +271,16 @@ impl OpenCADStudio {
             return Task::none();
         }
         match m {
+            LayerWalkMsg::ListScrolled(offset) => {
+                if let Some(session) = self.tabs[i].layer_walk.as_mut() {
+                    session.list_offset = offset;
+                }
+            }
+            LayerWalkMsg::ListResized(height) => {
+                if let Some(session) = self.tabs[i].layer_walk.as_mut() {
+                    session.list_height = height;
+                }
+            }
             LayerWalkMsg::RowClick { name, ctrl, shift } => {
                 {
                     let tab = &mut self.tabs[i];
@@ -302,7 +307,8 @@ impl OpenCADStudio {
                         return Task::none();
                     }
                     names.sort();
-                    let all_held = names.iter().all(|n| session.held.iter().any(|h| h == n));
+                    let held: FxHashSet<_> = session.held.iter().collect();
+                    let all_held = names.iter().all(|n| held.contains(n));
                     layer_walk::set_held(session, &names, !all_held);
                 }
                 self.walk_apply();
@@ -335,19 +341,30 @@ impl OpenCADStudio {
                     let tab = &mut self.tabs[i];
                     let index = tab.layer_walk_rows.iter().position(|r| r.name == name);
                     if let (Some(index), Some(session)) = (index, tab.layer_walk.as_mut()) {
+                        if session.drag_start.is_none() || session.drag_start == Some(index) {
+                            return Task::none();
+                        }
                         layer_walk::drag_select(&tab.layer_walk_rows, session, index);
                     }
                 }
                 self.walk_apply();
             }
             LayerWalkMsg::KeyNav { up } => {
-                {
-                    let tab = &mut self.tabs[i];
-                    if let Some(session) = tab.layer_walk.as_mut() {
-                        layer_walk::key_navigate(&tab.layer_walk_rows, session, up);
-                    }
+                let tab = &mut self.tabs[i];
+                let Some(session) = tab.layer_walk.as_mut() else {
+                    return Task::none();
+                };
+                if layer_walk::key_navigate(&tab.layer_walk_rows, session, up).is_none() {
+                    return Task::none();
                 }
+                let offset = session.reveal_anchor();
                 self.walk_apply();
+                if let Some(y) = offset {
+                    return iced::widget::operation::scroll_to(
+                        iced::advanced::widget::Id::new(layer_walk::LIST_ID),
+                        iced::widget::scrollable::AbsoluteOffset { x: 0.0, y },
+                    );
+                }
             }
             LayerWalkMsg::FilterEdit(text) => {
                 // Typing is inert until Enter.
@@ -370,8 +387,9 @@ impl OpenCADStudio {
                         .find(|f| f.eq_ignore_ascii_case(&buf))
                         .cloned()
                 };
-                if let Some(session) = self.tabs[i].layer_walk.as_mut() {
-                    session.pattern = if buf.is_empty() { None } else { Some(buf) };
+                let tab = &mut self.tabs[i];
+                if let Some(session) = tab.layer_walk.as_mut() {
+                    session.set_pattern((!buf.is_empty()).then_some(buf), &tab.layer_walk_rows);
                     session.saved_active = saved;
                     if session.pattern.is_none() {
                         session.show_only_matching = false;
@@ -379,9 +397,10 @@ impl OpenCADStudio {
                 }
             }
             LayerWalkMsg::FilterClear => {
-                if let Some(session) = self.tabs[i].layer_walk.as_mut() {
+                let tab = &mut self.tabs[i];
+                if let Some(session) = tab.layer_walk.as_mut() {
                     session.filter_buf.clear();
-                    session.pattern = None;
+                    session.set_pattern(None, &tab.layer_walk_rows);
                     session.saved_active = None;
                     session.show_only_matching = false;
                 }
@@ -392,9 +411,10 @@ impl OpenCADStudio {
                 }
             }
             LayerWalkMsg::SavedFilterPick(name) => {
-                if let Some(session) = self.tabs[i].layer_walk.as_mut() {
+                let tab = &mut self.tabs[i];
+                if let Some(session) = tab.layer_walk.as_mut() {
                     session.filter_buf = name.clone();
-                    session.pattern = Some(name.clone());
+                    session.set_pattern(Some(name.clone()), &tab.layer_walk_rows);
                     session.saved_active = Some(name);
                 }
             }
@@ -410,20 +430,26 @@ impl OpenCADStudio {
                 self.dock_ui.dock_drag_last = None;
             }
             LayerWalkMsg::Sort(col) => {
-                {
-                    let tab = &mut self.tabs[i];
-                    let Some(session) = tab.layer_walk.as_mut() else {
-                        return Task::none();
-                    };
-                    if session.sort == col {
-                        session.sort_asc = !session.sort_asc;
-                    } else {
-                        session.sort = col;
-                        session.sort_asc = true;
-                    }
+                let tab = &mut self.tabs[i];
+                let Some(session) = tab.layer_walk.as_mut() else {
+                    return Task::none();
+                };
+                if session.sort == col {
+                    session.sort_asc = !session.sort_asc;
+                } else {
+                    session.sort = col;
+                    session.sort_asc = true;
                 }
-                let rows = self.walk_rows_now();
-                self.tabs[i].layer_walk_rows = rows;
+                let rows = &mut tab.layer_walk_rows;
+                let anchor = session.anchor.and_then(|i| rows.get(i)).map(|r| r.handle);
+                let drag = session
+                    .drag_start
+                    .and_then(|i| rows.get(i))
+                    .map(|r| r.handle);
+                layer_walk::sort_rows(rows, session.sort, session.sort_asc);
+                session.anchor = anchor.and_then(|h| rows.iter().position(|r| r.handle == h));
+                session.drag_start = drag.and_then(|h| rows.iter().position(|r| r.handle == h));
+                session.refresh_matches(rows);
             }
             LayerWalkMsg::MenuItem(item) => return self.walk_menu_item(item),
             LayerWalkMsg::ToggleRestoreOnExit(on) => {
@@ -583,9 +609,10 @@ impl OpenCADStudio {
                 let Some(name) = name else {
                     return Task::none();
                 };
-                if let Some(session) = self.tabs[i].layer_walk.as_mut() {
+                let tab = &mut self.tabs[i];
+                if let Some(session) = tab.layer_walk.as_mut() {
                     session.filter_buf = name.clone();
-                    session.pattern = Some(name);
+                    session.set_pattern(Some(name), &tab.layer_walk_rows);
                     session.saved_active = None;
                 }
             }
@@ -607,7 +634,7 @@ impl OpenCADStudio {
                     if let Some(session) = tab.layer_walk.as_mut() {
                         session.saved_active = None;
                         if session.pattern.as_deref() == Some(name.as_str()) {
-                            session.pattern = None;
+                            session.set_pattern(None, &tab.layer_walk_rows);
                             session.filter_buf.clear();
                             session.show_only_matching = false;
                         }
@@ -733,7 +760,14 @@ impl OpenCADStudio {
         self.push_undo_snapshot(i, "LAYWALK PURGE");
         let mut removed = 0usize;
         for name in &names {
-            if self.tabs[i].scene.session.document.layers.remove(name).is_some() {
+            if self.tabs[i]
+                .scene
+                .session
+                .document
+                .layers
+                .remove(name)
+                .is_some()
+            {
                 removed += 1;
             }
         }

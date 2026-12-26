@@ -7172,6 +7172,7 @@ impl Scene {
 mod review_notes;
 mod scale_list;
 mod view_spacing;
+mod view_templates;
 
 impl Scene {
     /// True when a top-level entity must be omitted for a session-only object
@@ -8049,16 +8050,30 @@ impl Scene {
         if locked || factor <= 1.0e-9 {
             return None;
         }
+        self.scale_viewport(viewport, factor, Some(scale_handle))
+            .then_some(scale_handle)
+    }
 
+    /// Scale `viewport` to `factor` paper units per model unit, locked or not,
+    /// with `annotation` as its annotation scale when there is one.
+    fn scale_viewport(
+        &mut self,
+        viewport: Handle,
+        factor: f64,
+        annotation: Option<Handle>,
+    ) -> bool {
         if let Some(EntityType::Viewport(vp)) = self.session.document.get_entity_mut(viewport) {
             vp.custom_scale = factor;
             vp.view_height = vp.height / factor;
         } else {
-            return None;
+            return false;
         }
 
-        self.session.document
-            .set_viewport_annotation_scale(viewport, scale_handle);
+        if let Some(scale_handle) = annotation {
+            self.session
+                .document
+                .set_viewport_annotation_scale(viewport, scale_handle);
+        }
 
         // Viewport scale changed: the dimensions drawn on the sheet
         // through it measure the same model geometry at a new paper
@@ -8069,8 +8084,7 @@ impl Scene {
         // in a uniform): name the viewport alone. Dropping every resident set
         // and every memo re-tessellated the whole model for each viewport.
         self.bump_entities(&[(viewport, ChangeKind::Modified)]);
-
-        Some(scale_handle)
+        true
     }
 
     /// Scale the active viewport to `factor` paper units per model unit

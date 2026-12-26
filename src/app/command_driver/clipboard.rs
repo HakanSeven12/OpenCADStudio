@@ -524,6 +524,11 @@ impl OpenCADStudio {
                         .bump_entities(&[(copy, crate::scene::ChangeKind::Modified)]);
                 }
             }
+        } else {
+            ocs_session::view_templates::unlink_all(
+                &mut self.tabs[i].scene.session.document,
+                by_index.iter().copied(),
+            );
         }
         by_index
     }

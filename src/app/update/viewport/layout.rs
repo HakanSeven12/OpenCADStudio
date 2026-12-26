@@ -488,6 +488,10 @@ impl OpenCADStudio {
                 None,
                 crate::app::PasteSpace::Layout(&name),
             );
+            ocs_session::view_templates::unlink_all(
+                &mut scene.session.document,
+                pasted.iter().copied(),
+            );
             for handle in pasted {
                 if let Some(document::EntityType::Viewport(vp)) =
                     scene.session.document.get_entity(handle).cloned()

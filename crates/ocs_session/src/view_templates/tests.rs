@@ -38,7 +38,7 @@ fn drawing<const N: usize>(layers: &[&str], rules: Vec<Rule>) -> (Document, i64,
         doc.add_entity(EntityType::Viewport(Box::new(Viewport::new())))
             .unwrap()
     });
-    let id = new_id(&mut doc);
+    let id = new_id();
     store(
         &mut doc,
         &[ViewTemplate {
@@ -149,7 +149,8 @@ fn every_linked_viewport_follows_the_template_and_no_other() {
             outcome,
             Outcome {
                 changed: vec![viewport],
-                replaced: 0
+                restyled: vec![layer(&doc, "A-FURN")],
+                replaced: 0,
             }
         );
     }
@@ -173,7 +174,8 @@ fn every_linked_viewport_follows_the_template_and_no_other() {
         update(&mut doc, id),
         Outcome {
             changed: vec![first, second],
-            replaced: 0
+            restyled: vec![layer(&doc, "E-LITE"), layer(&doc, "A-FURN")],
+            replaced: 0,
         }
     );
     for viewport in [first, second] {
@@ -212,14 +214,15 @@ fn a_changed_viewport_keeps_its_change_and_follows_in_the_rest() {
     assert_eq!(shows(&doc, viewport, "A-WALL"), FREEZE);
     assert_eq!(exceptions(&doc, viewport), expected);
 
-    assert!(reset(&mut doc, viewport));
+    assert_eq!(reset(&mut doc, viewport).changed, [viewport]);
     assert_eq!(
         shows(&doc, viewport, "E-LITE"),
         colored(None, Some(7)),
         "the newest value"
     );
     assert_eq!(shows(&doc, viewport, "A-WALL"), PLAIN);
-    assert!(exceptions(&doc, viewport).is_empty() && !reset(&mut doc, viewport));
+    assert!(exceptions(&doc, viewport).is_empty());
+    assert!(reset(&mut doc, viewport).changed.is_empty());
 }
 
 #[test]
@@ -284,7 +287,7 @@ fn another_template_takes_over_and_the_exceptions_stay() {
         drawing(&["E-LITE", "E-POWR", "A-WALL"], vec![rule("E-*", FREEZE)]);
     link(&mut doc, viewport, id).unwrap();
     by_hand(&mut doc, viewport, "E-LITE", PLAIN);
-    let other = new_id(&mut doc);
+    let other = new_id();
     let mut all = templates(&doc);
     all.push(ViewTemplate {
         id: other,
@@ -298,7 +301,7 @@ fn another_template_takes_over_and_the_exceptions_stay() {
         link(&mut doc, viewport, other).unwrap(),
         Outcome {
             changed: vec![viewport],
-            replaced: 0
+            ..Default::default()
         }
     );
     assert_eq!(link_of(&doc, viewport).unwrap().template, other);
@@ -331,11 +334,6 @@ fn unlink_and_delete_leave_the_viewports_as_they_look() {
             colored(Some(true), Some(RED))
         );
     }
-    assert_ne!(
-        new_id(&mut doc),
-        id,
-        "an undeleted viewport must not find a new template"
-    );
 }
 
 #[test]
@@ -445,7 +443,7 @@ fn templates_and_links_are_kept_in_the_drawing() {
             rules,
         },
         ViewTemplate {
-            id: new_id(&mut doc),
+            id: new_id(),
             name: "Empty".into(),
             ..Default::default()
         },

@@ -15518,6 +15518,7 @@ xlayer =
 
 xref-palette =
     .filter = Lọc tham chiếu theo tên…
+    .rename = Đổi tên tham chiếu
 
 property-set-command =
     .option = PROPERTYSET  Nhập tùy chọn [Attach/DETach/Set/DEFine/Remove/List] <Attach>:

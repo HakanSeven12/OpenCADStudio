@@ -15518,6 +15518,7 @@ xlayer =
 
 xref-palette =
     .filter = Suodata viitteitä nimen mukaan…
+    .rename = Nimeä viite uudelleen
 
 property-set-command =
     .option = PROPERTYSET  Anna valinta [Attach/DETach/Set/DEFine/Remove/List] <Attach>:

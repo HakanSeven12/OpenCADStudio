@@ -15512,6 +15512,7 @@ xlayer =
 
 xref-palette =
     .filter = ກັ່ນຕອງການອ້າງອີງຕາມຊື່…
+    .rename = ປ່ຽນຊື່ການອ້າງອີງ
 
 property-set-command =
     .option = PROPERTYSET  ປ້ອນຕົວເລືອກ [Attach/DETach/Set/DEFine/Remove/List] <Attach>:

@@ -15526,6 +15526,7 @@ xlayer =
 
 xref-palette =
     .filter = Фильтр ссылок по имени…
+    .rename = Переименовать ссылку
 
 property-set-command =
     .option = PROPERTYSET  Укажите параметр [Attach/DETach/Set/DEFine/Remove/List] <Attach>:

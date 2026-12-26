@@ -15519,6 +15519,7 @@ xlayer =
 
 xref-palette =
     .filter = Referenties op naam filteren…
+    .rename = Referentie hernoemen
 
 property-set-command =
     .option = PROPERTYSET  Voer een optie in [Attach/DETach/Set/DEFine/Remove/List] <Attach>:

@@ -15523,6 +15523,7 @@ xlayer =
 
 xref-palette =
     .filter = Filtruj odnośniki według nazwy…
+    .rename = Zmień nazwę odnośnika
 
 property-set-command =
     .option = PROPERTYSET  Podaj opcję [Attach/DETach/Set/DEFine/Remove/List] <Attach>:

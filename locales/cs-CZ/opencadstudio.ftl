@@ -15528,6 +15528,7 @@ xlayer =
 
 xref-palette =
     .filter = Filtrovat reference podle názvu…
+    .rename = Přejmenovat referenci
 
 property-set-command =
     .option = PROPERTYSET  Zadejte možnost [Attach/DETach/Set/DEFine/Remove/List] <Attach>:

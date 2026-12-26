@@ -15521,6 +15521,7 @@ xlayer =
 
 xref-palette =
     .filter = Filtrar referencias por nombre…
+    .rename = Cambiar nombre de referencia
 
 property-set-command =
     .option = PROPERTYSET  Indique una opción [Attach/DETach/Set/DEFine/Remove/List] <Attach>:

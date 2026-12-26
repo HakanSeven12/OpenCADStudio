@@ -15,6 +15,34 @@ pub const REPRESENTATION_TAG: &str = "AcDbBlockRepBTag";
 pub const TRUE_NAME: &str = "AcDbDynamicBlockTrueName";
 pub const GUID: &str = "AcDbDynamicBlockGUID";
 
+/// Re-key a definition in place, keeping its handle, table order and BLOCK
+/// marker. Callers validate which definitions can be edited and repoint the
+/// affected instances (one block, or a reference and its dependent blocks).
+pub fn rename_definition(doc: &mut Document, old: &str, new: &str) -> Result<Handle, String> {
+    doc.block_records.rename(old, new).map_err(|e| e.to_string())?;
+    let br = doc.block_records.get(new).expect("just renamed");
+    let (record, block_marker) = (br.handle, br.block_entity_handle);
+    // Every reader resolves the definition's authored name through this
+    // XData first, so its name slot must not keep spelling the old name.
+    if let Some(mut authored) = doc
+        .object_xdata(record)
+        .and_then(|xdata| xdata.get_record(TRUE_NAME))
+        .cloned()
+    {
+        if let Some(name) = authored.values.iter_mut().find(|value| {
+            matches!(value, document::xdata::XDataValue::String(text) if !text.trim().is_empty())
+        }) {
+            *name = document::xdata::XDataValue::String(new.to_string());
+        }
+        doc.set_object_xdata_record(record, authored);
+    }
+    // Keep the Block marker entity's name in sync (used on DXF/DWG save).
+    if let Some(EntityType::Block(b)) = doc.get_entity_mut(block_marker) {
+        b.name = new.to_string();
+    }
+    Ok(record)
+}
+
 #[derive(Clone, Copy)]
 pub struct Slots {
     pub node: i32,

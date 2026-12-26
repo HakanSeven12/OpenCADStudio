@@ -15521,6 +15521,7 @@ xlayer =
 
 xref-palette =
     .filter = Φιλτράρισμα αναφορών κατά όνομα…
+    .rename = Μετονομασία αναφοράς
 
 property-set-command =
     .option = PROPERTYSET  Δώστε επιλογή [Attach/DETach/Set/DEFine/Remove/List] <Attach>:

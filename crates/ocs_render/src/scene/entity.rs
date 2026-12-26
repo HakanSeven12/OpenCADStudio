@@ -718,39 +718,18 @@ impl Scene {
             .session.document
             .block_records
             .get(old)
-            .map(|br| br.is_anonymous() || br.flags.is_xref || br.name.contains('|'))
+            .map(|br| {
+                br.is_anonymous() || br.flags.is_xref || br.flags.is_xref_overlay || br.name.contains('|')
+            })
             .unwrap_or(true)
         {
             return false;
         }
-        let Some(mut br) = self.session.document.block_records.remove(old) else {
+        let Ok(record) =
+            super::block_authoring::rename_definition(&mut self.session.document, old, new)
+        else {
             return false;
         };
-        let block_marker = br.block_entity_handle;
-        let record = br.handle;
-        br.name = new.to_string();
-        if self.session.document.block_records.add(br).is_err() {
-            return false;
-        }
-        // Every reader resolves the definition's authored name through this
-        // XData first, so its name slot must not keep spelling the old name.
-        if let Some(mut authored) = self
-            .session.document
-            .object_xdata(record)
-            .and_then(|xdata| xdata.get_record(super::block_authoring::TRUE_NAME))
-            .cloned()
-        {
-            if let Some(name) = authored.values.iter_mut().find(|value| {
-                matches!(value, document::xdata::XDataValue::String(text) if !text.trim().is_empty())
-            }) {
-                *name = document::xdata::XDataValue::String(new.to_string());
-            }
-            self.session.document.set_object_xdata_record(record, authored);
-        }
-        // Keep the Block marker entity's name in sync (used on DXF/DWG save).
-        if let Some(EntityType::Block(b)) = self.session.document.get_entity_mut(block_marker) {
-            b.name = new.to_string();
-        }
         // Repoint every INSERT reference so all instances keep resolving.
         let mut repointed = Vec::new();
         for e in self.session.document.entities_mut() {

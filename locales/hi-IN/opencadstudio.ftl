@@ -15505,6 +15505,7 @@ xlayer =
 
 xref-palette =
     .filter = नाम से संदर्भ फ़िल्टर करें…
+    .rename = संदर्भ का नाम बदलें
 
 property-set-command =
     .option = PROPERTYSET  विकल्प दर्ज करें [Attach/DETach/Set/DEFine/Remove/List] <Attach>:

@@ -15433,6 +15433,7 @@ xlayer =
 
 xref-palette =
     .filter = Referansları ada göre filtrele…
+    .rename = Referansı yeniden adlandır
 
 property-set-command =
     .option = PROPERTYSET  Bir seçenek girin [Attach/DETach/Set/DEFine/Remove/List] <Attach>:

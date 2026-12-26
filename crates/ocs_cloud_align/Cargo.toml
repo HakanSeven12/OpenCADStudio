@@ -1,0 +1,13 @@
+[package]
+name = "ocs_cloud_align"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Open CAD Studio's point cloud alignment: a rough start from picked points and a cloud to cloud fit, with no knowledge of the drawing."
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+rayon = "1"

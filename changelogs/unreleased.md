@@ -364,6 +364,8 @@ A picture inside a block, such as a logo in a title block, no longer plots with 
 
 A field in an attribute definition goes along when its block goes to another drawing by copy and paste, the Blocks palette, a tool palette or a sheet set. A drawing that gets its first field that way, or by `WBLOCK`, keeps it when saved as DWG.
 
+`ATTSYNC` replaces the field of an attribute when its definition has another one. The old field stayed behind, and its next update wrote the old value back. A field set on a single attribute stays with it.
+
 The MTEXT editor shows a text in its own colour or its layer's while you edit it.
 
 `VIEWTEMPLATE` makes a view template from a layer state and links layout viewports to it, so they keep the same layers and, if wanted, the same scale. `UPDATE` brings them up to date, a viewport changed by hand keeps its change until `RESET`, and `UNLINK` or `DELETE` leaves them as they look.

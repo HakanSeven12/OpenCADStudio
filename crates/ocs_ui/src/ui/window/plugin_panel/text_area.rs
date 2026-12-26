@@ -22,6 +22,7 @@ impl PluginPanelState {
             self.hint(id),
             lines,
             is_disabled,
+            self.marks.is_invalid(id),
             move |action| {
                 Message::PluginPanel(PluginPanelMsg::TextAreaAction(
                     panel.clone(),

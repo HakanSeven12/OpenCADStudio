@@ -4403,6 +4403,21 @@ impl OpenCADStudio {
         }
     }
 
+    /// Scrolls the lists of plugin panels and the plugin dialog whose plugin
+    /// asked for a row since the last message (API v103).
+    pub(crate) fn scroll_plugin_lists(&mut self) -> Task<Message> {
+        let panels = self
+            .plugin_panels
+            .values_mut()
+            .map(|panel| panel.marks.scroll_lists(&panel.def.id));
+        let dialog = self
+            .plugins
+            .plugin_dialog_state
+            .iter_mut()
+            .map(|dialog| dialog.marks.scroll_lists(""));
+        Task::batch(panels.chain(dialog))
+    }
+
     /// Update control values in an active modal dialog in-place.
     #[allow(dead_code)]
     pub fn update_dialog(

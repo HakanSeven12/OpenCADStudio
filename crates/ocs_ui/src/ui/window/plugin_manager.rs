@@ -294,75 +294,7 @@ fn with_card_id<'a>(card: Element<'a, Message>, repo: &str) -> Element<'a, Messa
 
 /// Scrolls the catalog as little as possible to show the card of `repo`.
 pub fn show_card<T: Send + 'static>(repo: &str) -> iced::Task<T> {
-    iced::advanced::widget::operate(ShowCard {
-        card_id: card_id(repo),
-        list: None,
-        card: None,
-    })
-}
-
-/// The cards differ in height, so the operation reads where the card is.
-struct ShowCard {
-    card_id: iced::widget::Id,
-    /// The frame of the catalog, and how far it is scrolled.
-    list: Option<(iced::Rectangle, f32)>,
-    card: Option<iced::Rectangle>,
-}
-
-impl ShowCard {
-    /// The offset that shows the card; none when it is in view.
-    fn offset(&self) -> Option<f32> {
-        let ((list, offset), card) = (self.list?, self.card?);
-        // The bounds of a card do not move with the scroll offset.
-        let top = card.y - list.y;
-        let bottom = top + card.height;
-        if top < offset || card.height > list.height {
-            Some(top).filter(|top| *top != offset)
-        } else if bottom > offset + list.height {
-            Some(bottom - list.height)
-        } else {
-            None
-        }
-    }
-}
-
-impl<T: Send + 'static> iced::advanced::widget::Operation<T> for ShowCard {
-    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation<T>)) {
-        operate(self);
-    }
-
-    fn scrollable(
-        &mut self,
-        id: Option<&iced::widget::Id>,
-        bounds: iced::Rectangle,
-        _content_bounds: iced::Rectangle,
-        translation: iced::Vector,
-        _state: &mut dyn iced::advanced::widget::operation::Scrollable,
-    ) {
-        if id == Some(&catalog_id()) {
-            self.list = Some((bounds, translation.y));
-        }
-    }
-
-    fn container(&mut self, id: Option<&iced::widget::Id>, bounds: iced::Rectangle) {
-        if id == Some(&self.card_id) && self.card.is_none() {
-            self.card = Some(bounds);
-        }
-    }
-
-    fn finish(&self) -> iced::advanced::widget::operation::Outcome<T> {
-        use iced::advanced::widget::operation::{scrollable::scroll_to, Outcome};
-        match self.offset() {
-            Some(y) => Outcome::Chain(Box::new(scroll_to(
-                catalog_id(),
-                iced::widget::scrollable::AbsoluteOffset {
-                    x: None,
-                    y: Some(y),
-                },
-            ))),
-            None => Outcome::None,
-        }
-    }
+    crate::ui::list_keys::show_item(catalog_id(), card_id(repo))
 }
 
 pub fn repository_is_installed(

@@ -603,8 +603,13 @@
 /// `TableOperation::CivilProfileViewStyleExaggerationSet`. A v101 host cannot
 /// decode them, so a plugin that sends them declares v102.
 ///
+/// v103 appends `DialogValue::Invalid` and `DialogValue::ScrollToRow` (wire
+/// tags 19 and 20): a field of a dialog or panel marked as wrong or missing,
+/// and a row of a list brought into view. A v102 host cannot decode them, so a
+/// plugin that sends them declares v103.
+///
 /// [`ListTreeRow`]: crate::dialog::ListTreeRow
-pub const API_VERSION: u32 = 102;
+pub const API_VERSION: u32 = 103;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

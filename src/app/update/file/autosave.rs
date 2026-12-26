@@ -687,12 +687,14 @@ impl OpenCADStudio {
     /// leaves without tearing its windows and GPU device down: on some
     /// drivers that teardown faults (#4033: DXGI, the NVIDIA OpenGL driver
     /// and a C++ exception, one per backend), turning every quit into a
-    /// crash. What the drop order did for us (drawing locks, plugin
-    /// processes, the backend crash sentinel) is done here first. A Restart
-    /// keeps the ordinary exit so the new editor starts only after this one
-    /// has let go of its window and single-instance port; headless runs (no
-    /// main window) return to their caller as before.
+    /// crash. What the drop order did for us (the settings file, drawing
+    /// locks, plugin processes, the backend crash sentinel) is done here
+    /// first. A Restart keeps the ordinary exit so the new editor starts only
+    /// after this one has let go of its window and single-instance port;
+    /// headless runs (no main window) return to their caller as before.
     fn quit(&mut self) -> Task<Message> {
+        #[cfg(not(target_arch = "wasm32"))]
+        crate::app::config::finish_saving();
         #[cfg(not(any(test, target_arch = "wasm32")))]
         if self.windows.main_window.is_some()
             && !crate::app::bootstrap::RESTART_AFTER_EXIT

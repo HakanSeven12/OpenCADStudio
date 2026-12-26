@@ -4955,6 +4955,7 @@ insert =
     .xref-cannot-change-nested = इस सत्र में नेस्टेड संदर्भ '__ocs_fmt_0__' को बदला नहीं जा सकता।
     .xref-select-one-parent = एक ही मूल के अंतर्गत नेस्टेड आरेखण चुनें।
     .dxf-dropped-objects = __ocs_fmt_0__ __ocs_fmt_1__ ऑब्जेक्ट
+    .dxf-dropped-proxy-text = __ocs_fmt_0__ प्रॉक्सी रिकॉर्ड का पाठ
     .xref-cannot-bind = XREF: "__ocs_fmt_0__" बाइंड नहीं कर सकता: __ocs_fmt_1__।
     .xref-pdf-bind-unavailable = XREF: PDF बाइंड (वेक्टर आयात) इस संस्करण में उपलब्ध नहीं है।
     .xref-cannot-detach-nested-reference = XREF: नेस्टेड संदर्भ '__ocs_fmt_0__' डिटैच नहीं कर सकता। इसे अपने होस्ट ड्राइंग में डिटैच करें।

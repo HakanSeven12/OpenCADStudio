@@ -4934,6 +4934,7 @@ insert =
     .xref-cannot-change-nested = İç içe referans '__ocs_fmt_0__' bu oturumda değiştirilemiyor.
     .xref-select-one-parent = Tek bir üst referansın altındaki çizimleri seçin.
     .dxf-dropped-objects = __ocs_fmt_0__ __ocs_fmt_1__ nesnesi
+    .dxf-dropped-proxy-text = __ocs_fmt_0__ vekil kaydındaki metin
     .xref-cannot-bind = XREF: "__ocs_fmt_0__" bağlanamıyor: __ocs_fmt_1__.
     .xref-pdf-bind-unavailable = XREF: PDF bağlama (vektör içe aktarma) bu sürümde mevcut değil.
     .xref-cannot-detach-nested-reference = XREF: iç içe referans '__ocs_fmt_0__' ayrılamaz. Ana çiziminde ayırın.

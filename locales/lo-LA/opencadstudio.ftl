@@ -4981,6 +4981,7 @@ insert =
     .xref-cannot-change-nested = ບໍ່ສາມາດປ່ຽນການອ້າງອີງຊ້ອນ '__ocs_fmt_0__' ໃນເຊດຊັນນີ້ໄດ້.
     .xref-select-one-parent = ເລືອກແບບແຕ້ມຊ້ອນພາຍໃຕ້ແມ່ດຽວ.
     .dxf-dropped-objects = __ocs_fmt_0__ ວັດຖຸ __ocs_fmt_1__
+    .dxf-dropped-proxy-text = ຂໍ້ຄວາມໃນ __ocs_fmt_0__ ບັນທຶກ proxy
     .xref-cannot-bind = XREF: ບໍ່ສາມາດຜູກມັດ "__ocs_fmt_0__": __ocs_fmt_1__.
     .xref-pdf-bind-unavailable = XREF: ການຜູກມັດ PDF (ນໍາເຂົ້າເວັກເຕີ) ຍັງບໍ່ຮອງຮັບໃນເວີຊັນນີ້.
     .xref-cannot-detach-nested-reference = XREF: ບໍ່ສາມາດຖອດການອ້າງອີງຊ້ອນໃນ '__ocs_fmt_0__' ອອກໄດ້. ໃຫ້ຖອດອອກໃນຮູບແຕ້ມຕົ້ນທາງຂອງມັນ.

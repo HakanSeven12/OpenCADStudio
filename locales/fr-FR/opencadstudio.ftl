@@ -4971,6 +4971,7 @@ insert =
     .xref-cannot-change-nested = Impossible de modifier la référence imbriquée « __ocs_fmt_0__ » pendant cette session.
     .xref-select-one-parent = Sélectionnez des dessins imbriqués sous un même parent.
     .dxf-dropped-objects = __ocs_fmt_0__ objet(s) __ocs_fmt_1__
+    .dxf-dropped-proxy-text = Texte dans __ocs_fmt_0__ enregistrement(s) proxy
     .xref-cannot-bind = XREF : impossible de lier "__ocs_fmt_0__" : __ocs_fmt_1__.
     .xref-pdf-bind-unavailable = XREF : La liaison PDF (importation vectorielle) n'est pas disponible dans cette version.
     .xref-cannot-detach-nested-reference = XREF : impossible de détacher la référence imbriquée '__ocs_fmt_0__'. Détachez-la dans son dessin hôte.

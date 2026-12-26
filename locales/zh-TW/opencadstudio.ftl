@@ -4966,6 +4966,7 @@ insert =
     .xref-cannot-change-nested = 無法在此工作階段變更巢狀參考「__ocs_fmt_0__」。
     .xref-select-one-parent = 請選取同一父參考下的巢狀圖面。
     .dxf-dropped-objects = __ocs_fmt_0__ 個 __ocs_fmt_1__ 物件
+    .dxf-dropped-proxy-text = __ocs_fmt_0__ 個代理記錄中的文字
     .xref-cannot-bind = XREF：無法繫結 「__ocs_fmt_0__」：__ocs_fmt_1__。
     .xref-pdf-bind-unavailable = XREF: PDF 繫結（向量匯入）在此版本中無法使用。
     .xref-cannot-detach-nested-reference = XREF：無法分離巢狀參考 ‘__ocs_fmt_0__’。請在主控圖面中分離它。

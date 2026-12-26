@@ -4943,6 +4943,7 @@ insert =
     .xref-cannot-change-nested = 无法在本次会话中更改嵌套参照“__ocs_fmt_0__”。
     .xref-select-one-parent = 请选择同一父参照下的嵌套图形。
     .dxf-dropped-objects = __ocs_fmt_0__ 个 __ocs_fmt_1__ 对象
+    .dxf-dropped-proxy-text = __ocs_fmt_0__ 个代理记录中的文字
     .xref-cannot-bind = XREF: 无法绑定 "__ocs_fmt_0__"：__ocs_fmt_1__。
     .xref-pdf-bind-unavailable = XREF: PDF 绑定（矢量导入）在此版本中不可用。
     .xref-cannot-detach-nested-reference = XREF: 无法拆离嵌套参照 '__ocs_fmt_0__'。请在宿主图形中拆离它。

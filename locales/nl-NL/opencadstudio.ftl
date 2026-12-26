@@ -4969,6 +4969,7 @@ insert =
     .xref-cannot-change-nested = Geneste referentie '__ocs_fmt_0__' kan in deze sessie niet worden gewijzigd.
     .xref-select-one-parent = Selecteer geneste tekeningen onder één bovenliggende referentie.
     .dxf-dropped-objects = __ocs_fmt_0__ __ocs_fmt_1__-object(en)
+    .dxf-dropped-proxy-text = Tekst in __ocs_fmt_0__ proxyrecord(s)
     .xref-cannot-bind = XREF: kan "__ocs_fmt_0__" niet invoegen: __ocs_fmt_1__.
     .xref-pdf-bind-unavailable = XREF: PDF-invoeging (vectorimport) is niet beschikbaar in deze versie.
     .xref-cannot-detach-nested-reference = XREF: kan geneste verwijzing '__ocs_fmt_0__' niet loskoppelen. Koppel deze los in de hosttekening.

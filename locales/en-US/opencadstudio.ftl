@@ -4980,6 +4980,7 @@ insert =
     .xref-cannot-change-nested = Cannot change nested reference '__ocs_fmt_0__' in this session.
     .xref-select-one-parent = Select nested drawings under one parent.
     .dxf-dropped-objects = __ocs_fmt_0__ __ocs_fmt_1__ object(s)
+    .dxf-dropped-proxy-text = text in __ocs_fmt_0__ proxy record(s)
     .xref-cannot-bind = XREF: cannot bind "__ocs_fmt_0__": __ocs_fmt_1__.
     .xref-pdf-bind-unavailable = XREF: PDF bind (vector import) is not available in this version.
     .xref-cannot-detach-nested-reference = XREF: cannot detach nested reference '__ocs_fmt_0__'. Detach it in its host drawing.

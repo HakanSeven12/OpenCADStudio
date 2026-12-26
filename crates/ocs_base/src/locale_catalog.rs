@@ -7221,6 +7221,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Cannot change nested reference '{}' in this session." => Some(("insert", "xref-cannot-change-nested")),
         "Select nested drawings under one parent." => Some(("insert", "xref-select-one-parent")),
         "{count} {name} object(s)" => Some(("insert", "dxf-dropped-objects")),
+        "text in {count} proxy record(s)" => Some(("insert", "dxf-dropped-proxy-text")),
         "Unreferenced" => Some(("insert", "unreferenced")),
         "File References" => Some(("insert", "xref-file-references")),
         "Attach DWG" => Some(("insert", "xref-attach-dwg")),

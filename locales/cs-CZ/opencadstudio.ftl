@@ -4974,6 +4974,7 @@ insert =
     .xref-cannot-change-nested = Vnořenou referenci „__ocs_fmt_0__“ nelze v této relaci změnit.
     .xref-select-one-parent = Vyberte vnořené výkresy pod jedním nadřazeným prvkem.
     .dxf-dropped-objects = Objekty __ocs_fmt_1__: __ocs_fmt_0__
+    .dxf-dropped-proxy-text = Text v proxy záznamech: __ocs_fmt_0__
     .xref-cannot-bind = XREF: „__ocs_fmt_0__“ nelze svázat: __ocs_fmt_1__.
     .xref-pdf-bind-unavailable = XREF: svázání PDF (vektorový import) není v této verzi k dispozici.
     .xref-cannot-detach-nested-reference = XREF: vnořenou referenci „__ocs_fmt_0__“ nelze odpojit. Odpojte ji v jejím hostitelském výkresu.

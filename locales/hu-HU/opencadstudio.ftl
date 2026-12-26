@@ -4961,6 +4961,7 @@ insert =
     .xref-cannot-change-nested = A beágyazott „__ocs_fmt_0__” hivatkozás ebben a munkamenetben nem módosítható.
     .xref-select-one-parent = Egyetlen szülő alatti beágyazott rajzokat válasszon.
     .dxf-dropped-objects = __ocs_fmt_0__ __ocs_fmt_1__-objektum
+    .dxf-dropped-proxy-text = Szöveg __ocs_fmt_0__ proxy rekordban
     .xref-cannot-bind = XREF: „__ocs_fmt_0__” nem ágyazható be: __ocs_fmt_1__.
     .xref-pdf-bind-unavailable = XREF: PDF-beágyazás (vektorimport) nem érhető el ebben a verzióban.
     .xref-cannot-detach-nested-reference = XREF: a(z) „__ocs_fmt_0__” beágyazott hivatkozás nem választható le. Válassza le a befogadó rajzban.

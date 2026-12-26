@@ -4970,6 +4970,7 @@ insert =
     .xref-cannot-change-nested = Sisäkkäistä viitettä '__ocs_fmt_0__' ei voi muuttaa tässä istunnossa.
     .xref-select-one-parent = Valitse yhden ylätason alla olevia sisäkkäisiä piirustuksia.
     .dxf-dropped-objects = __ocs_fmt_0__ __ocs_fmt_1__-objektia
+    .dxf-dropped-proxy-text = Teksti __ocs_fmt_0__ välitystietueessa
     .xref-cannot-bind = XREF: ei voi sitoa "__ocs_fmt_0__": __ocs_fmt_1__.
     .xref-pdf-bind-unavailable = XREF: PDF:n sidonta (vektorituonti) ei ole käytettävissä tässä versiossa.
     .xref-cannot-detach-nested-reference = XREF: ei voi irrottaa sisäkkäistä viittausta '__ocs_fmt_0__'. Irrota se isäntäpiirroksesta.

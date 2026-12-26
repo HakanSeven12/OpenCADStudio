@@ -4956,6 +4956,7 @@ insert =
     .xref-cannot-change-nested = ネストされた参照「__ocs_fmt_0__」はこのセッションでは変更できません。
     .xref-select-one-parent = 1 つの親の下にあるネストされた図面を選択してください。
     .dxf-dropped-objects = __ocs_fmt_1__ オブジェクト: __ocs_fmt_0__ 個
+    .dxf-dropped-proxy-text = プロキシ レコード内の文字: __ocs_fmt_0__ 件
     .xref-cannot-bind = XREF: "__ocs_fmt_0__" をバインドできません: __ocs_fmt_1__。
     .xref-pdf-bind-unavailable = XREF: PDFバインド（ベクターインポート）はこのバージョンでは利用できません。
     .xref-cannot-detach-nested-reference = XREF: ネストされた参照 '__ocs_fmt_0__' をデタッチできません。ホスト図面でデタッチしてください。

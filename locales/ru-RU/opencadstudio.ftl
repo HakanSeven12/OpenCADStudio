@@ -4973,6 +4973,7 @@ insert =
     .xref-cannot-change-nested = Вложенную ссылку «__ocs_fmt_0__» нельзя изменить в этом сеансе.
     .xref-select-one-parent = Выберите вложенные чертежи одной родительской ссылки.
     .dxf-dropped-objects = Объекты __ocs_fmt_1__: __ocs_fmt_0__
+    .dxf-dropped-proxy-text = Текст в прокси-записях: __ocs_fmt_0__
     .xref-cannot-bind = XREF: невозможно включить "__ocs_fmt_0__": __ocs_fmt_1__.
     .xref-pdf-bind-unavailable = XREF: Включение PDF (векторный импорт) недоступно в этой версии.
     .xref-cannot-detach-nested-reference = XREF: невозможно отсоединить вложенную ссылку '__ocs_fmt_0__'. Отсоедините ее в основном чертеже.

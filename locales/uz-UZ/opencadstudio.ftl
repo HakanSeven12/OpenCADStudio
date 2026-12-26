@@ -4980,6 +4980,7 @@ insert =
     .xref-cannot-change-nested = İçma-iç havola '__ocs_fmt_0__' ni bu seansda özgartirib bölmaydi.
     .xref-select-one-parent = Bitta ota-element ostidagi içma-iç çizmalarni tanlang.
     .dxf-dropped-objects = __ocs_fmt_0__ ta __ocs_fmt_1__ obyekti
+    .dxf-dropped-proxy-text = __ocs_fmt_0__ ta proksi yozuvidagi matn
     .xref-cannot-bind = XREF: "__ocs_fmt_0__" ni biriktirib bölmadi: __ocs_fmt_1__.
     .xref-pdf-bind-unavailable = XREF: PDF biriktiriş (vektor import) uşbu versiyada mavjud emas.
     .xref-cannot-detach-nested-reference = XREF: içki '__ocs_fmt_0__' havolasini ajratib bölmaydi. Uni asosiy çizmada ajrating.

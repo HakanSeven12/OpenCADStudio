@@ -4970,6 +4970,7 @@ insert =
     .xref-cannot-change-nested = Вложената препратка „__ocs_fmt_0__“ не може да се промени в тази сесия.
     .xref-select-one-parent = Изберете вложени чертежи под една родителска препратка.
     .dxf-dropped-objects = Обекти __ocs_fmt_1__: __ocs_fmt_0__
+    .dxf-dropped-proxy-text = Текст в прокси записи: __ocs_fmt_0__
     .xref-cannot-bind = XREF: не може да се вгради "__ocs_fmt_0__": __ocs_fmt_1__.
     .xref-pdf-bind-unavailable = XREF: Вграждането на PDF (векторен импорт) не е налично в тази версия.
     .xref-cannot-detach-nested-reference = XREF: не може да се изключи вложена референция '__ocs_fmt_0__'. Изключете я в нейния чертеж-домакин.

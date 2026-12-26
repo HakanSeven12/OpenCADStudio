@@ -4987,6 +4987,7 @@ insert =
     .xref-cannot-change-nested = لا يمكن تغيير المرجع المتداخل '__ocs_fmt_0__' في هذه الجلسة.
     .xref-select-one-parent = حدد رسومات متداخلة تحت أصل واحد.
     .dxf-dropped-objects = __ocs_fmt_0__ من كائنات __ocs_fmt_1__
+    .dxf-dropped-proxy-text = نص في __ocs_fmt_0__ من سجلات الوكيل
     .xref-cannot-bind = XREF: لا يمكن دمج "__ocs_fmt_0__": __ocs_fmt_1__.
     .xref-pdf-bind-unavailable = XREF: دمج PDF (استيراد المتجهات) غير متوفر في هذا الإصدار.
     .xref-cannot-detach-nested-reference = XREF: لا يمكن فصل المرجع المتداخل '__ocs_fmt_0__'. افصله في رسمته المضيفة.

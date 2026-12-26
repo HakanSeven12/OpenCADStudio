@@ -4970,6 +4970,7 @@ insert =
     .xref-cannot-change-nested = Impossibile modificare il riferimento nidificato '__ocs_fmt_0__' in questa sessione.
     .xref-select-one-parent = Selezionare disegni nidificati sotto un unico elemento principale.
     .dxf-dropped-objects = __ocs_fmt_0__ oggetto/i __ocs_fmt_1__
+    .dxf-dropped-proxy-text = Testo in __ocs_fmt_0__ record proxy
     .xref-cannot-bind = XREF: impossibile associare "__ocs_fmt_0__": __ocs_fmt_1__.
     .xref-pdf-bind-unavailable = XREF: L'associazione PDF (importazione vettoriale) non è disponibile in questa versione.
     .xref-cannot-detach-nested-reference = XREF: impossibile scollegare il riferimento nidificato '__ocs_fmt_0__'. Scollegarlo nel suo disegno host.

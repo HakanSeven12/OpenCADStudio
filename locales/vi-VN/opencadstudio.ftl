@@ -4986,6 +4986,7 @@ insert =
     .xref-cannot-change-nested = Không thể thay đổi tham chiếu lồng '__ocs_fmt_0__' trong phiên này.
     .xref-select-one-parent = Chọn các bản vẽ lồng dưới cùng một tham chiếu cha.
     .dxf-dropped-objects = __ocs_fmt_0__ đối tượng __ocs_fmt_1__
+    .dxf-dropped-proxy-text = Văn bản trong __ocs_fmt_0__ bản ghi proxy
     .xref-cannot-bind = XREF: không thể liên kết "__ocs_fmt_0__": __ocs_fmt_1__.
     .xref-pdf-bind-unavailable = XREF: Liên kết PDF (nhập vectơ) không có sẵn trong phiên bản này.
     .xref-cannot-detach-nested-reference = XREF: không thể tách tham chiếu lồng nhau '__ocs_fmt_0__'. Tách nó ra trong bản vẽ chứa của nó.

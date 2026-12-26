@@ -4971,6 +4971,7 @@ insert =
     .xref-cannot-change-nested = Não é possível alterar a referência aninhada '__ocs_fmt_0__' nesta sessão.
     .xref-select-one-parent = Selecione desenhos aninhados sob um único pai.
     .dxf-dropped-objects = __ocs_fmt_0__ objeto(s) __ocs_fmt_1__
+    .dxf-dropped-proxy-text = Texto em __ocs_fmt_0__ registro(s) proxy
     .xref-cannot-bind = XREF: não é possível vincular "__ocs_fmt_0__": __ocs_fmt_1__.
     .xref-pdf-bind-unavailable = XREF: Vinculação de PDF (importação vetorial) não está disponível nesta versão.
     .xref-cannot-detach-nested-reference = XREF: não é possível desanexar referência aninhada '__ocs_fmt_0__'. Desanexe-a no desenho host.

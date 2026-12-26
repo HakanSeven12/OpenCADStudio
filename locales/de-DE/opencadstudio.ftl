@@ -4969,6 +4969,7 @@ insert =
     .xref-cannot-change-nested = Die verschachtelte Referenz „__ocs_fmt_0__“ kann in dieser Sitzung nicht geändert werden.
     .xref-select-one-parent = Wählen Sie verschachtelte Zeichnungen unter einer übergeordneten Referenz.
     .dxf-dropped-objects = __ocs_fmt_0__ __ocs_fmt_1__-Objekt(e)
+    .dxf-dropped-proxy-text = Text in __ocs_fmt_0__ Proxy-Datensätzen
     .xref-cannot-bind = XREF: "__ocs_fmt_0__" kann nicht eingebunden werden: __ocs_fmt_1__.
     .xref-pdf-bind-unavailable = XREF: PDF-Einbindung (Vektorimport) ist in dieser Version nicht verfügbar.
     .xref-cannot-detach-nested-reference = XREF: kann die geschachtelte Referenz '__ocs_fmt_0__' nicht lösen. Lösen Sie sie in der Host-Zeichnung.

@@ -4970,6 +4970,7 @@ insert =
     .xref-cannot-change-nested = Nie można zmienić zagnieżdżonego odnośnika „__ocs_fmt_0__” w tej sesji.
     .xref-select-one-parent = Wybierz zagnieżdżone rysunki pod jednym nadrzędnym odnośnikiem.
     .dxf-dropped-objects = Obiekty __ocs_fmt_1__: __ocs_fmt_0__
+    .dxf-dropped-proxy-text = Tekst w rekordach proxy: __ocs_fmt_0__
     .xref-cannot-bind = XREF: nie można powiązać "__ocs_fmt_0__": __ocs_fmt_1__.
     .xref-pdf-bind-unavailable = XREF: Powiązanie PDF (import wektorowy) nie jest dostępne w tej wersji.
     .xref-cannot-detach-nested-reference = XREF: nie można odłączyć zagnieżdżonego odwołania '__ocs_fmt_0__'. Odłącz je w rysunku nadrzędnym.

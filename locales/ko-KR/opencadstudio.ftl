@@ -4970,6 +4970,7 @@ insert =
     .xref-cannot-change-nested = 이 세션에서 중첩된 참조 '__ocs_fmt_0__'을(를) 변경할 수 없습니다.
     .xref-select-one-parent = 하나의 상위 항목 아래에 있는 중첩된 도면을 선택하십시오.
     .dxf-dropped-objects = __ocs_fmt_1__ 객체 __ocs_fmt_0__개
+    .dxf-dropped-proxy-text = 프록시 레코드의 문자 __ocs_fmt_0__개
     .xref-cannot-bind = XREF: "__ocs_fmt_0__"을(를) 바인드할 수 없음: __ocs_fmt_1__.
     .xref-pdf-bind-unavailable = XREF: PDF 바인드(벡터 가져오기)는 이 버전에서 사용할 수 없습니다.
     .xref-cannot-detach-nested-reference = XREF: 중첩 참조 '__ocs_fmt_0__'을(를) 분리할 수 없습니다. 호스트 도면에서 분리하세요.

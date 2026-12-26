@@ -2,25 +2,13 @@
 
 use crate::ui::message::Message;
 use crate::ui::style::form::hdivider;
+use crate::ui::virtual_rows::visible_range;
 use iced::widget::{
     button, checkbox, column, container, keyed_column, responsive, row, scrollable, text, Space,
 };
 use iced::{Element, Fill};
 
 const ROW_HEIGHT: f32 = 24.0;
-
-/// Clamp a scroll position left over from a longer list after a purge.
-/// Include a few extra rows at each edge while the user scrolls.
-fn visible_range(count: usize, offset: f32, height: f32) -> std::ops::Range<usize> {
-    const OVERSCAN: usize = 3;
-    if height <= 0.0 {
-        return 0..0;
-    }
-    let offset = offset.clamp(0.0, (count as f32 * ROW_HEIGHT - height).max(0.0));
-    let first = (offset / ROW_HEIGHT).floor() as usize;
-    let end = ((offset + height) / ROW_HEIGHT).ceil() as usize;
-    first.saturating_sub(OVERSCAN)..count.min(end.saturating_add(OVERSCAN))
-}
 
 #[derive(Debug, Clone)]
 pub enum PurgeMsg {
@@ -140,7 +128,7 @@ pub fn view(state: &State, sizing: crate::ui::modal::ModalSizing) -> Element<'_,
     let any = rows > 0;
     let body: Element<'_, Message> = if any {
         let list = responsive(move |size| {
-            let shown = visible_range(rows, state.offset, size.height);
+            let shown = visible_range(rows, state.offset, size.height, ROW_HEIGHT);
             let visible = keyed_column(shown.clone().map(|position| {
                 let (kind, index) = state.row_at(position);
                 let items = &state.items[kind];

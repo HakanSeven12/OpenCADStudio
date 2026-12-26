@@ -62,6 +62,14 @@ pub struct ClipboardDeps {
     /// included, by source handle. A paste gives each pasted table its own
     /// clones of them, in this drawing or another.
     pub table_fields: Vec<document::objects::Field>,
+    /// The layers frozen in the copied viewports, by source handle, and their
+    /// names. A paste freezes this drawing's layers of the same names.
+    #[serde(default)]
+    pub frozen_layers: Vec<(document::Handle, String)>,
+    /// The colours, linetypes, lineweights and transparency the copied
+    /// viewports give to layers.
+    #[serde(default)]
+    pub viewport_overrides: Vec<crate::copy_fixups::ViewportOverride>,
     /// The styles, definitions and overrides the copied toolset objects name.
     pub toolset: ocs_model::entities::arch::Carried,
 }
@@ -235,6 +243,13 @@ impl ClipboardDeps {
                 }
             }
         }
+        let viewport_overrides = crate::copy_fixups::capture_viewport_overrides(doc, entities);
+        ltypes.extend(
+            viewport_overrides
+                .iter()
+                .filter_map(|one| one.linetype.clone())
+                .filter(|name| !is_special(name) && !name.eq_ignore_ascii_case("Continuous")),
+        );
         // A layer brings its linetype: what is drawn ByLayer shows it.
         for layer in layers.iter().filter_map(|n| doc.layers.get(n)) {
             if !is_special(&layer.line_type) && !layer.line_type.eq_ignore_ascii_case("Continuous")
@@ -441,7 +456,27 @@ impl ClipboardDeps {
             }
         }
 
+        let frozen: rustc_hash::FxHashSet<document::Handle> = entities
+            .iter()
+            .filter_map(|entity| match entity {
+                EntityType::Viewport(viewport) => Some(viewport.frozen_layers.iter().copied()),
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        let frozen_layers = if frozen.is_empty() {
+            Vec::new()
+        } else {
+            doc.layers
+                .iter()
+                .filter(|layer| frozen.contains(&layer.handle))
+                .map(|layer| (layer.handle, layer.name.clone()))
+                .collect()
+        };
+
         ClipboardDeps {
+            frozen_layers,
+            viewport_overrides,
             layers: layers
                 .iter()
                 .filter_map(|n| doc.layers.get(n).cloned())

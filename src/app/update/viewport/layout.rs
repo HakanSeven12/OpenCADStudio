@@ -362,14 +362,13 @@ impl OpenCADStudio {
         scene.copy_layout_page(&source, &name);
         let handles = scene.layout_paper_entities(&source);
         let (entities, deps) = crate::app::copy_to_clipboard_kernel(&scene.session.document, &handles);
-        let (_, copies) = crate::app::paste_entities_kernel(
+        crate::app::paste_entities_kernel(
             &mut scene.session.document,
             &entities,
             &deps,
             None,
             crate::app::PasteSpace::Layout(&name),
         );
-        scene.session.copy_viewport_layer_overrides(copies);
         scene.populate_meshes_from_document();
         scene.bump_geometry();
         self.tabs[i].dirty = true;
@@ -494,12 +493,15 @@ impl OpenCADStudio {
                     scene.session.document.get_entity(handle).cloned()
                 {
                     let mut vp = *vp;
+                    // The paste has named this drawing's layers already.
+                    let frozen_layers = std::mem::take(&mut vp.frozen_layers);
                     crate::scene::layout::rebase_viewport(
                         &mut vp,
                         template,
                         &scene.session.document,
                         &map,
                     );
+                    vp.frozen_layers = frozen_layers;
                     if let Some(document::EntityType::Viewport(target)) =
                         scene.session.document.get_entity_mut(handle)
                     {

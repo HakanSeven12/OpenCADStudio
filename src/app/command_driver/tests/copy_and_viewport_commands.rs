@@ -83,6 +83,115 @@ mod copy_and_viewport_commands {
             .collect()
     }
 
+    /// What `viewport` has of its own on the layers: `layer value`, with a
+    /// frozen layer as `layer frozen` and a linetype by its name.
+    fn look(document: &document::Document, viewport: document::Handle) -> Vec<String> {
+        use document::objects::XRecordValue as Value;
+        let Some(document::EntityType::Viewport(shown)) = document.get_entity(viewport) else {
+            return Vec::new();
+        };
+        let layer_name = |handle| {
+            let mut layers = document.layers.iter();
+            let layer = layers.find(|layer| layer.handle == handle);
+            layer.map_or("no layer".into(), |layer| layer.name.to_uppercase())
+        };
+        let frozen = shown.frozen_layers.iter();
+        let mut found: Vec<String> = frozen
+            .map(|layer| format!("{} frozen", layer_name(*layer)))
+            .collect();
+        for layer in document.layers.iter() {
+            for kind in OVERRIDES {
+                for (handle, value) in document.layer_viewport_overrides(layer.handle, kind) {
+                    if handle != viewport {
+                        continue;
+                    }
+                    let value = match value {
+                        Value::Int32(value) => value.to_string(),
+                        Value::Handle(handle) => document
+                            .line_types
+                            .iter()
+                            .find(|linetype| linetype.handle == handle)
+                            .map_or("no linetype".into(), |linetype| linetype.name.clone()),
+                        other => format!("{other:?}"),
+                    };
+                    found.push(format!("{} {value}", layer_name(layer.handle)));
+                }
+            }
+        }
+        found.sort();
+        found
+    }
+
+    /// Freezes the new layers HIDDEN and ONLY HERE in `viewport`, and gives it
+    /// overrides on them and on layer 0, one with the new linetype FENCE.
+    fn give_look(app: &mut OpenCADStudio, viewport: document::Handle) -> [document::Handle; 2] {
+        use document::objects::{KnownXRecordKind as Kind, XRecordValue as Value};
+        let layers = ["HIDDEN", "ONLY HERE"].map(|name| add_layer(app, name));
+        let document = &mut app.tabs[app.active_tab].scene.session.document;
+        if let Some(document::EntityType::Viewport(viewport)) = document.get_entity_mut(viewport) {
+            viewport.frozen_layers = layers.to_vec();
+        }
+        let mut fence = document::tables::LineType::new("FENCE");
+        fence.handle = document.allocate_handle();
+        let linetype = fence.handle;
+        document.line_types.add(fence).unwrap();
+        for (layer, kind, value) in [
+            (
+                "0",
+                Kind::LayerViewportLinetypeOverride,
+                Value::Handle(linetype),
+            ),
+            ("HIDDEN", Kind::LayerViewportColorOverride, Value::Int32(8)),
+            (
+                "HIDDEN",
+                Kind::LayerViewportLineweightOverride,
+                Value::Int32(50),
+            ),
+            ("HIDDEN", Kind::LayerViewportAlphaOverride, Value::Int32(77)),
+            (
+                "ONLY HERE",
+                Kind::LayerViewportColorOverride,
+                Value::Int32(9),
+            ),
+        ] {
+            let layer = document.layers.get(layer).unwrap().handle;
+            assert!(document.set_layer_viewport_override(layer, kind, viewport, value));
+        }
+        layers
+    }
+
+    /// The look of [`give_look`] in a drawing without the layer ONLY HERE.
+    const LOOK: [&str; 5] = [
+        "0 FENCE",
+        "HIDDEN 50",
+        "HIDDEN 77",
+        "HIDDEN 8",
+        "HIDDEN frozen",
+    ];
+
+    /// The viewports of `document` that `before` does not have.
+    fn added_viewports(
+        document: &document::Document,
+        before: &[document::Handle],
+    ) -> Vec<document::Handle> {
+        document
+            .entities()
+            .filter(|entity| matches!(entity, document::EntityType::Viewport(_)))
+            .map(|entity| entity.common().handle)
+            .filter(|handle| !before.contains(handle))
+            .collect()
+    }
+
+    /// A new layer `name` in the open drawing.
+    fn add_layer(app: &mut OpenCADStudio, name: &str) -> document::Handle {
+        let document = &mut app.tabs[app.active_tab].scene.session.document;
+        let mut layer = document::tables::Layer::new(name);
+        layer.handle = document.allocate_handle();
+        let handle = layer.handle;
+        document.layers.add(layer).unwrap();
+        handle
+    }
+
     /// The viewports of the open layout that `before` does not have.
     fn new_viewports(app: &OpenCADStudio, before: &[document::Handle]) -> Vec<document::Handle> {
         layout_viewport_handles(app)
@@ -124,8 +233,7 @@ mod copy_and_viewport_commands {
         assert_eq!(overrides(&app, copies[0]), values, "REDO brings them back");
     }
 
-    /// A viewport pasted into its own drawing keeps its overrides; in another
-    /// drawing the same handles are other objects, and nothing is written.
+    /// A viewport pasted into its own drawing keeps its overrides.
     #[test]
     fn paste_keeps_the_layer_overrides_of_a_viewport_in_its_own_drawing() {
         let mut app = new_app();
@@ -139,13 +247,112 @@ mod copy_and_viewport_commands {
         let copies = new_viewports(&app, &before);
         assert_eq!(copies.len(), 1);
         assert_eq!(overrides(&app, copies[0]), values);
+    }
 
-        app.copied.clipboard_source_tab = None;
-        let before = layout_viewport_handles(&app);
-        app.finalize_paste(i, None);
-        let copies = new_viewports(&app, &before);
-        assert_eq!(copies.len(), 1);
-        assert!(overrides(&app, copies[0]).is_empty());
+    /// Every way into another drawing takes what a viewport freezes and
+    /// overrides along by name: the handles of its own drawing are other
+    /// objects there, or none. A layer the other drawing lacks is left out.
+    #[test]
+    fn a_viewport_keeps_its_look_in_another_drawing() {
+        let mut app = new_app();
+        let (_, viewport) = sheet_and_viewport(&mut app, 1, 2);
+        let source = app.active_tab;
+        let layers = give_look(&mut app, viewport);
+        app.copy_entities_to_clipboard(source, &[viewport], glam::DVec3::ZERO);
+        let own = app.finalize_paste(source, None);
+        let from = app.tabs[source].scene.session.document.clone();
+        let all = look(&from, viewport);
+        assert_eq!(all.len(), LOOK.len() + 2);
+        assert_eq!(look(&from, own[0]), all, "its own drawing");
+
+        app.tabs
+            .push(crate::app::tab_document::DocumentTab::new_drawing(99));
+        let target = app.tabs.len() - 1;
+        app.active_tab = target;
+        // Every handle that the source uses for a frozen layer is another
+        // layer here.
+        loop {
+            let next = app.tabs[target].scene.session.document.next_handle();
+            if next > layers[1].value() {
+                break;
+            }
+            add_layer(&mut app, &format!("OTHER {next}"));
+        }
+        add_layer(&mut app, "Hidden");
+
+        let document = |app: &OpenCADStudio| app.tabs[target].scene.session.document.clone();
+        let before = added_viewports(&document(&app), &[]);
+        app.handle_paste_clipboard(glam::DVec3::ZERO);
+        app.finish_pending_history(target);
+        let pasted = added_viewports(&document(&app), &before);
+        assert_eq!(pasted.len(), 1);
+        assert_eq!(look(&document(&app), pasted[0]), LOOK, "paste");
+        let _ = app.run_command_line("U");
+        assert_eq!(added_viewports(&document(&app), &before), []);
+        let hidden = document(&app).layers.get("HIDDEN").unwrap().handle;
+        for kind in OVERRIDES {
+            let left = document(&app).layer_viewport_overrides(hidden, kind);
+            assert!(left.is_empty(), "UNDO leaves nothing: {left:?}");
+        }
+        let _ = app.run_command_line("REDO");
+        assert_eq!(look(&document(&app), pasted[0]), LOOK, "REDO");
+
+        let before = added_viewports(&document(&app), &[]);
+        let id = app.tabs[target].id;
+        app.active_tab = source;
+        let reply = app.automation_op(&format!(
+            r#"{{"protocol":1,"op":"entities_copy_to","request_id":"vp","document_id":{id},"handles":["{:X}"]}}"#,
+            viewport.value()
+        ));
+        assert_eq!(reply["ok"], true, "{reply}");
+        let copied = added_viewports(&document(&app), &before);
+        assert_eq!(copied.len(), 1);
+        assert_eq!(
+            look(&document(&app), copied[0]),
+            LOOK,
+            "copy to another tab"
+        );
+
+        app.active_tab = target;
+        let before = added_viewports(&document(&app), &[]);
+        let _ = app.insert_layouts_from(&from, vec!["Numbered".into()]);
+        let sheet = app.tabs[target]
+            .scene
+            .current_layout_sheet_viewport_handle();
+        let inserted = added_viewports(&document(&app), &before);
+        let inserted: Vec<_> = inserted.into_iter().filter(|one| *one != sheet).collect();
+        assert_eq!(inserted.len(), 2, "the viewport and its pasted copy");
+        for handle in inserted {
+            assert_eq!(look(&document(&app), handle), LOOK, "layout of a file");
+        }
+    }
+
+    /// A layer that comes along with the copied objects keeps its freeze and
+    /// its overrides in the copied viewport.
+    #[test]
+    fn wblock_keeps_the_look_of_a_viewport() {
+        let mut app = new_app();
+        let (_, viewport) = sheet_and_viewport(&mut app, 1, 2);
+        for n in 0..40 {
+            add_layer(&mut app, &format!("SPARE {n}"));
+        }
+        give_look(&mut app, viewport);
+        let scene = &mut app.tabs[app.active_tab].scene;
+        let mut line = document::entities::Line::from_points(
+            document::types::Vector3::ZERO,
+            document::types::Vector3::new(1.0, 0.0, 0.0),
+        );
+        line.common.layer = "HIDDEN".into();
+        let line = scene.add_entity(document::EntityType::Line(line));
+        let source = &scene.session.document;
+
+        let mut out = document::Document::new();
+        let before = added_viewports(&out, &[]);
+        crate::modules::insert::wblock::extract_entities_into(source, &[viewport, line], &mut out)
+            .unwrap();
+        let written = added_viewports(&out, &before);
+        assert_eq!(written.len(), 1);
+        assert_eq!(look(&out, written[0]), LOOK);
     }
 
     /// A copied layout shows its layers as the source does, on the sheet and

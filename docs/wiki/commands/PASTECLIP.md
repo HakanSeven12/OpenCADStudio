@@ -19,4 +19,5 @@ The objects are placed relative to their base point: the lower-left corner of th
   - An image (for example a screenshot) is attached as a raster image.
   - If the clipboard holds nothing usable, an error is shown.
 - For very large selections the preview shows only a bounding rectangle, so placement stays smooth.
+- A layout viewport pasted into another drawing keeps the layers it freezes and its own layer colours, linetypes, lineweights and transparency, on the layers of the same names there. Layers that the other drawing does not have are left out.
 - You can undo the paste.

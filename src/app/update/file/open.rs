@@ -374,15 +374,27 @@ impl OpenCADStudio {
             if infos.is_empty() {
                 continue;
             }
-            // The stat cache reports the saved file as current again.
+            self.tabs[j].record_xref_reads(&infos);
+            // The stat cache reports what was read again as current: each
+            // reloaded reference and everything under it. Rows come after
+            // their parents.
             let fresh = crate::io::xref::collect_entries_with_prev(
                 &self.tabs[j].scene.session.document,
                 &base_dir,
                 self.tabs[j].xref_unloaded.as_set(),
-                &self.tabs[j].xref_stat_cache.0,
+                &Default::default(),
             );
+            let failed = crate::io::xref_model::RefBaseline::NeedsReload;
+            let mut current: rustc_hash::FxHashSet<u64> = keys
+                .iter()
+                .map(|key| key.value())
+                .filter(|key| self.tabs[j].xref_stat_cache.0.get(key) != Some(&failed))
+                .collect();
             for entry in &fresh {
-                if let Some(modified) = entry.modified {
+                if entry.parent_key.is_some_and(|parent| current.contains(&parent)) {
+                    current.insert(entry.key);
+                }
+                if let Some(modified) = entry.modified.filter(|_| current.contains(&entry.key)) {
                     self.tabs[j].xref_stat_cache.insert(entry.key, modified);
                 }
             }
@@ -916,6 +928,8 @@ impl OpenCADStudio {
         self.install_native_edit_guard(i, &path, opened_fingerprint);
         self.tabs[i].scene.models.material_base_dir = path.parent().map(std::path::Path::to_path_buf);
         self.tabs[i].scene.session.document = doc;
+        self.tabs[i].xref_stat_cache = Default::default();
+        self.tabs[i].record_xref_reads(&caches.xrefs);
         // The tab may be the starting drawing's, whose layouts were never
         // opened. The opened file's layouts show as it saved them: one with
         // the same name is not fitted to its page on its first showing.

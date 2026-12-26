@@ -665,6 +665,9 @@ impl<'a> HostSession<'a> {
                 false,
             );
         }
+        if self.tab == self.app.active_tab {
+            self.app.queue_properties_refresh(self.tab);
+        }
         Ok(())
     }
 

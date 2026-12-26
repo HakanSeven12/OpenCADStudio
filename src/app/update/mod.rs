@@ -1036,7 +1036,7 @@ impl OpenCADStudio {
         self.settle_panel_list_keys(list_before);
         // The 2D lock (PLANLOCK) checks the view once the message is handled.
         self.enforce_plan_lock();
-        task = Task::batch([task, self.ask_about_servers()]);
+        task = Task::batch([task, self.ask_about_servers(), self.scroll_plugin_lists()]);
         // A selection or a refresh in the Xref Manager asked for a preview:
         // it decodes on a worker.
         if let Some(request) = self.xref_ui.xref_manager.take_preview_request() {

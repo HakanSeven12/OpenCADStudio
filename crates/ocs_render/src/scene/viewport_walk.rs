@@ -90,8 +90,9 @@ pub(crate) struct ViewportSet {
     lt: Option<ViewportLt>,
 }
 
-/// A viewport whose references' walks have fewer points than this makes them
-/// at once: the worker would only delay them. About 0.1 s of walking.
+/// A viewport whose references with walks have fewer points than this, the rest
+/// of each reference counted in, expands them at once: the worker would only
+/// delay them. About 0.1 s of work.
 pub(crate) const WALKS_AHEAD_POINTS: usize = 200_000;
 
 /// Makes `jobs` on a thread of their own, those of one viewport at a time.
@@ -124,6 +125,21 @@ fn make_walks(
     };
     // A thread that does not start drops `work`, and `hand` with it.
     let _ = std::thread::Builder::new().name("linetype-walks".into()).spawn(work);
+}
+
+/// A reference's run without its walks, and without the empty wires that fill
+/// the slots of a longer run it had: taken along, they grew it at every zoom.
+fn without_walks(run: &[WireModel]) -> Vec<WireModel> {
+    let empty = WireModel::solid(String::new(), Vec::new(), [0.0; 4], false);
+    run.iter()
+        .filter(|wire| {
+            !wire.follows_scale()
+                && (wire.render_instance.is_some()
+                    || wire.point_marker.is_some()
+                    || !wire.geom.same_geometry(&empty.geom))
+        })
+        .cloned()
+        .collect()
 }
 
 impl Scene {
@@ -201,11 +217,18 @@ impl Scene {
             .borrow()
             .get(&viewport)
             .and_then(|set| set.wires.upgrade());
-        let points: usize = shown.iter().flat_map(|wires| wires.iter())
-            .filter(|wire| wire.follows_scale())
+        // Expanding a reference here costs all of it, few as its walks may be.
+        let points: usize = shown
+            .iter()
+            .flat_map(|wires| wires.chunk_by(|a, b| a.name == b.name))
+            .filter(|run| run.iter().any(WireModel::follows_scale))
+            .flatten()
             .map(|wire| wire.points.len())
             .sum();
         let waits = points >= self.tessellation.walks_ahead_points.get();
+        if crate::perf::enabled() {
+            crate::perf_record!("[perf] walks-ahead points={points} waits={waits}");
+        }
         if waits {
             self.tessellation.walks_wanted.set(Some((viewport, bake)));
         }
@@ -274,7 +297,7 @@ impl Scene {
                     )
                 });
                 if let Some(walks) = walks {
-                    kept.insert(handle, run.iter().filter(|wire| !wire.follows_scale()).cloned().collect());
+                    kept.insert(handle, without_walks(run));
                     jobs.push((handle, walks));
                 }
             }
@@ -371,4 +394,12 @@ impl Scene {
                 && ahead.made.get().is_none_or(|(_, at)| at.elapsed().as_millis() < 1000)
         })
     }
+}
+
+#[cfg(test)]
+#[test]
+fn what_is_kept_of_a_run_has_neither_walks_nor_empty_slots() {
+    let line = WireModel::solid("1".into(), vec![[0.0; 3], [1.0, 0.0, 0.0]], [1.0; 4], false);
+    let blank = WireModel::solid("1".into(), Vec::new(), [0.0; 4], false);
+    assert_eq!(without_walks(&[line, blank.clone(), blank]).len(), 1);
 }

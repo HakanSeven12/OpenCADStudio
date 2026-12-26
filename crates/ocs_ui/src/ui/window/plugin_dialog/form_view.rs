@@ -248,6 +248,8 @@ pub struct FormControlView<'a> {
     pub sketches: &'a Sketches,
     /// The dialog's maps (api v95); a panel has none.
     pub maps: Option<&'a Maps>,
+    /// The fields marked as wrong and the rows brought into view (api v103).
+    pub marks: &'a Marks,
     /// The dialog's text fields that report Enter (api v94).
     pub submits: &'a [String],
     /// The numbers the wheel walks over in a text field, by id (api v97).
@@ -338,7 +340,7 @@ impl<'a> FormControlView<'a> {
                 let input = text_input(self.hint(id), current)
                     .padding([3, 6])
                     .size(12)
-                    .style(dimmable_field_style)
+                    .style(marked_input(dimmable_field_style, self.marks.is_invalid(id)))
                     .width(Fill)
                     .on_input_maybe((!is_disabled).then(|| text_change(&panel_id, id)))
                     .on_submit_maybe(self.submit(id, is_disabled));
@@ -356,7 +358,7 @@ impl<'a> FormControlView<'a> {
                 let mut input = text_input(self.hint(id), current)
                     .padding([3, 6])
                     .size(12)
-                    .style(dimmable_field_style)
+                    .style(marked_input(dimmable_field_style, self.marks.is_invalid(id)))
                     .on_submit_maybe(self.submit(id, is_disabled));
                 let on_input = (!is_disabled).then(|| text_change(&panel_id, id));
                 input = input.on_input_maybe(on_input.clone());
@@ -379,7 +381,7 @@ impl<'a> FormControlView<'a> {
                     .secure(true)
                     .padding([3, 6])
                     .size(12)
-                    .style(dimmable_field_style)
+                    .style(marked_input(dimmable_field_style, self.marks.is_invalid(id)))
                     .width(Fill)
                     .on_submit_maybe(self.submit(id, is_disabled));
                 let on_input = (!is_disabled).then(|| text_change(&panel_id, id));
@@ -484,6 +486,7 @@ impl<'a> FormControlView<'a> {
                 let mut picker = pick_list(selected, choice_opts, |opt| opt.label.clone())
                     .padding([3, 6])
                     .text_size(12)
+                    .style(marked_pick_list(iced::widget::pick_list::default, self.marks.is_invalid(id)))
                     .width(Fill);
                 if !is_disabled {
                     picker = picker.on_select(move |opt| {
@@ -549,7 +552,7 @@ impl<'a> FormControlView<'a> {
                 let mut input = text_input(self.hint(id), current)
                     .padding([3, 6])
                     .size(12)
-                    .style(dimmable_field_style)
+                    .style(marked_input(dimmable_field_style, self.marks.is_invalid(id)))
                     .on_submit_maybe(self.submit(id, is_disabled));
                 let on_input = (!is_disabled).then(|| file_text_change(&panel_id, id));
                 input = input.on_input_maybe(on_input.clone());
@@ -831,7 +834,7 @@ impl<'a> FormControlView<'a> {
                 let input = text_input(self.hint(id), current)
                     .padding(5)
                     .size(12)
-                    .style(dimmable_field_style)
+                    .style(marked_input(dimmable_field_style, self.marks.is_invalid(id)))
                     .width(Fill)
                     .on_input_maybe((!is_disabled).then(|| text_change(&panel_id, id)))
                     .on_submit_maybe(self.submit(id, is_disabled));
@@ -848,7 +851,7 @@ impl<'a> FormControlView<'a> {
                 let mut input = text_input(self.hint(id), current)
                     .padding(5)
                     .size(12)
-                    .style(dimmable_field_style)
+                    .style(marked_input(dimmable_field_style, self.marks.is_invalid(id)))
                     .on_submit_maybe(self.submit(id, is_disabled));
                 let on_input = (!is_disabled).then(|| text_change(&panel_id, id));
                 input = input.on_input_maybe(on_input.clone());
@@ -867,7 +870,7 @@ impl<'a> FormControlView<'a> {
                     .secure(true)
                     .padding(5)
                     .size(12)
-                    .style(dimmable_field_style)
+                    .style(marked_input(dimmable_field_style, self.marks.is_invalid(id)))
                     .on_submit_maybe(self.submit(id, is_disabled));
                 let on_input = (!is_disabled).then(|| text_change(&panel_id, id));
                 input = input.on_input_maybe(on_input.clone());
@@ -991,6 +994,7 @@ impl<'a> FormControlView<'a> {
                 let single_idx = self.choice_values.get(id).copied();
                 let multi_sel = self.multi_choice_values.get(id);
                 let mut list_col = column![].spacing(2).width(Fill);
+                let owner = self.panel_id.unwrap_or("");
                 for (idx, opt) in effective_options.iter().enumerate() {
                     let is_selected = if *multi_select {
                         multi_sel.is_some_and(|v| v.contains(&idx))
@@ -1009,7 +1013,7 @@ impl<'a> FormControlView<'a> {
                             }
                         };
                         let enabled = !is_disabled && !self.disabled_controls.contains(&row_id);
-                        list_col = list_col.push(list_tree_row(
+                        list_col = list_col.push(self.marks.row(owner, id, idx, list_tree_row(
                             opt,
                             *node,
                             self.row_colors.get(&row_id),
@@ -1022,7 +1026,7 @@ impl<'a> FormControlView<'a> {
                             }),
                             (!is_disabled)
                                 .then(|| message(PluginPanelMsg::ListToggle, PluginDialogMsg::ListToggle)),
-                        ));
+                        )));
                         continue;
                     }
                     let content = list_row_content(
@@ -1057,7 +1061,7 @@ impl<'a> FormControlView<'a> {
                         });
                     let row_disabled = self.disabled_controls.contains(&row_id);
                     if is_disabled || row_disabled {
-                        list_col = list_col.push(item_btn);
+                        list_col = list_col.push(self.marks.row(owner, id, idx, item_btn));
                         continue;
                     }
                     let (left, right) = if let Some(p) = pid {
@@ -1073,7 +1077,7 @@ impl<'a> FormControlView<'a> {
                     };
                     item_btn = item_btn.on_press(left);
                     list_col =
-                        list_col.push(iced::widget::mouse_area(item_btn).on_right_press(right));
+                        list_col.push(self.marks.row(owner, id, idx, iced::widget::mouse_area(item_btn).on_right_press(right)));
                 }
                 let box_h = height
                     .filter(|h| h.is_finite())
@@ -1081,7 +1085,7 @@ impl<'a> FormControlView<'a> {
                     .clamp(48.0, 360.0);
                 let fills = self.panel_def.is_some_and(|def| def.fill_height(id).is_some());
                 let (box_h, outer_h) = if fills { (Fill, Fill) } else { (Length::Fixed(box_h), Length::Shrink) };
-                let list_box = container(scrollable(list_col).height(box_h))
+                let list_box = container(Marks::list(owner, id, list_col).height(box_h))
                     .padding(4)
                     .width(Fill)
                     .height(outer_h)
@@ -1179,7 +1183,8 @@ impl<'a> FormControlView<'a> {
 
                 let mut picker = pick_list(selected, choice_opts, |opt| opt.label.clone())
                     .padding([3, 6])
-                    .text_size(12);
+                    .text_size(12)
+                    .style(marked_pick_list(iced::widget::pick_list::default, self.marks.is_invalid(id)));
                 if !is_disabled {
                     picker = picker.on_select(move |opt| {
                         if let Some(p) = pid.clone() {
@@ -1238,7 +1243,7 @@ impl<'a> FormControlView<'a> {
                 let mut input = text_input(self.hint(id), current)
                     .padding(5)
                     .size(12)
-                    .style(dimmable_field_style)
+                    .style(marked_input(dimmable_field_style, self.marks.is_invalid(id)))
                     .on_submit_maybe(self.submit(id, is_disabled));
                 let on_input = (!is_disabled).then(|| file_text_change(&panel_id, id));
                 input = input.on_input_maybe(on_input.clone());

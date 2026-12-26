@@ -13,6 +13,8 @@
 //! - `{"op":"entities"}`                     — summary count by entity type
 //! - `{"op":"save","path":"out.dwg"}`        — write the document (path optional
 //!                                             once opened/saved)
+//! - `{"op":"plugin_wait"}`                  — serve the plugins until they
+//!   have asked nothing for `quiet_ms`; send it before `plot`.
 //! - `{"op":"civil_station_offset",...}`     — the point at an alignment's
 //!                                             station, offset_distance across
 //!                                             it (read)
@@ -173,15 +175,33 @@ fn ready() -> Value {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn serve_stdio(app: &mut OpenCADStudio) {
-    let stdin = std::io::stdin();
     let stdout = std::io::stdout();
     {
         let mut o = stdout.lock();
         let _ = writeln!(o, "{}", ready());
         let _ = o.flush();
     }
-    for line in lines_capped(stdin.lock(), MAX_LINE_BYTES) {
-        let Ok(line) = line else { break };
+    // The lines are read on a thread of their own, so that what plugins ask
+    // is served while the next request has not come yet, as in
+    // `serve_socket`. One line waits at most.
+    let (lines, incoming) = std::sync::mpsc::sync_channel::<String>(1);
+    std::thread::spawn(move || {
+        for line in lines_capped(std::io::stdin().lock(), MAX_LINE_BYTES) {
+            let Ok(line) = line else { break };
+            if lines.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    loop {
+        let line = match incoming.recv_timeout(std::time::Duration::from_millis(50)) {
+            Ok(line) => line,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                app.pump_plugin_requests();
+                continue;
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+        };
         let line = line.trim();
         if line.is_empty() {
             continue;
@@ -1125,6 +1145,49 @@ impl OpenCADStudio {
         }
     }
 
+    /// `{"op":"plugin_wait","quiet_ms":250,"timeout_ms":5000}`: serve the
+    /// plugins until none has asked anything for `quiet_ms`, so what they
+    /// draw for the drawing as it is now is there for a `plot` that follows.
+    /// `settled` is false when they were still asking at the end.
+    ///
+    /// ponytail: a plugin that works longer than `quiet_ms` without a request
+    /// counts as done; a plugin API call that says "busy" would close that.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn plugin_wait(&mut self, req: &Value) -> Value {
+        use ocs_plugin_api::process::{background_work_count, wait_background_work};
+        use std::time::{Duration, Instant};
+        let millis = |name: &str, default: u64, most: u64| match &req[name] {
+            Value::Null => Ok(Duration::from_millis(default)),
+            value => value
+                .as_u64()
+                .filter(|ms| *ms <= most)
+                .map(Duration::from_millis)
+                .ok_or_else(|| err(format!("plugin_wait: \"{name}\" is a whole number from 0 to {most}"))),
+        };
+        let (quiet, timeout) = match (millis("quiet_ms", 250, 5_000), millis("timeout_ms", 5_000, 10_000)) {
+            (Ok(quiet), Ok(timeout)) => (quiet, timeout),
+            (Err(error), _) | (_, Err(error)) => return error,
+        };
+        let start = Instant::now();
+        let (mut seen, mut last) = (background_work_count(), start);
+        let settled = loop {
+            self.pump_plugin_requests();
+            let left = quiet.saturating_sub(last.elapsed());
+            if left.is_zero() {
+                break true;
+            }
+            let Some(rest) = timeout.checked_sub(start.elapsed()).filter(|t| !t.is_zero()) else {
+                break false;
+            };
+            wait_background_work(seen, left.min(rest));
+            let count = background_work_count();
+            if count != seen {
+                (seen, last) = (count, Instant::now());
+            }
+        };
+        json!({"ok": true, "settled": settled, "waited_ms": start.elapsed().as_millis() as u64})
+    }
+
     /// Handle one JSON request line and return the JSON response.
     #[cfg(any(test, not(target_arch = "wasm32")))]
     pub(crate) fn automation_op(&mut self, line: &str) -> Value {
@@ -1229,6 +1292,7 @@ impl OpenCADStudio {
                 | "plugin_panels"
                 | "plugin_ops"
                 | "plugin_commands"
+                | "plugin_wait"
         );
         if !is_query && !self.control.enabled {
             return json!({
@@ -1717,6 +1781,8 @@ impl OpenCADStudio {
             // process surface, which the web build has none of.
             #[cfg(not(target_arch = "wasm32"))]
             "plugin_commands" => self.plugin_commands_read(),
+            #[cfg(not(target_arch = "wasm32"))]
+            "plugin_wait" => self.plugin_wait(&req),
             #[cfg(not(target_arch = "wasm32"))]
             "plugin_command" => self.plugin_command_run(&req),
             "plugin_panel_action" => self.plugin_panel_action(&req),
@@ -3519,6 +3585,16 @@ mod tests {
         );
         assert_eq!(result["sequence"], 2);
         assert_eq!(result["kind"], "node_activated");
+    }
+
+    /// #5940: a client can wait until the plugins have drawn.
+    #[test]
+    fn plugin_wait_ends_when_no_plugin_asks_anything() {
+        let mut app = super::OpenCADStudio::new_for_test();
+        let waited = app.automation_op(r#"{"op":"plugin_wait","quiet_ms":0}"#);
+        assert_eq!((&waited["ok"], &waited["settled"]), (&true.into(), &true.into()), "{waited}");
+        let refused = app.automation_op(r#"{"op":"plugin_wait","timeout_ms":-1}"#);
+        assert_eq!(refused["ok"], false, "{refused}");
     }
 
     /// API v47: the bridge lists the host's operation registry, the catalog a

@@ -489,6 +489,31 @@ pub(super) struct DocumentTab {
 }
 
 impl DocumentTab {
+    /// Remember the last drawing read independently of file availability.
+    /// A stat can find a restored file before its contents reach the host.
+    pub(super) fn record_xref_reads(&mut self, infos: &[crate::io::xref::XrefInfo]) {
+        use crate::io::xref::{ifc_slice, XrefStatus};
+        use crate::io::xref_model::RefBaseline;
+
+        for info in infos {
+            let Some(block) = self.scene.session.document.block_records.get(&info.name) else {
+                continue;
+            };
+            if ifc_slice::is_ifc(std::path::Path::new(&block.xref_path)) {
+                continue;
+            }
+            let key = block.handle.value();
+            match info.status {
+                XrefStatus::NotFound | XrefStatus::Failed => {
+                    self.xref_stat_cache.0.insert(key, RefBaseline::NeedsReload);
+                }
+                XrefStatus::Loaded | XrefStatus::Recovered => self.xref_stat_cache.remove(&key),
+                // Neither status records a new read of this host definition.
+                XrefStatus::Unloaded | XrefStatus::Deferred => {}
+            }
+        }
+    }
+
     /// Remember `cmd` as the command Enter repeats. The commands a plugin
     /// sends on its own behalf (LISP's `LSPFLUSH` and `LSPRESUME`, Python's `PY_RESUME`) are
     /// not the user's, so the command that sent them stays the one (#4320).

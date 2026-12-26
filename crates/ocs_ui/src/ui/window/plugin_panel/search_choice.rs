@@ -19,6 +19,7 @@ impl PluginPanelState {
             self.hint(id),
             selected,
             is_disabled,
+            self.marks.is_invalid(id),
             move |opt| {
                 Message::PluginPanel(PluginPanelMsg::ChoiceSelect(
                     panel.clone(),

@@ -922,6 +922,18 @@ pub fn material_options(doc: &Document) -> Vec<String> {
     MATERIAL_SOURCES.iter().map(|source| source.to_string()).chain(named).collect()
 }
 
+/// The choice of [`material_options`] an object of `common` has.
+pub fn material_label(doc: &Document, common: &document::entities::EntityCommon) -> String {
+    let source = usize::from(common.material_flags);
+    if let Some(source) = MATERIAL_SOURCES.get(source) {
+        return source.to_string();
+    }
+    match common.material_handle.and_then(|handle| doc.objects.get(&handle)) {
+        Some(document::objects::ObjectType::Material(material)) => material.name.clone(),
+        _ => "Global".to_string(),
+    }
+}
+
 /// The name of the material new objects get.
 pub fn current_material_label(doc: &Document) -> String {
     match doc.objects.get(&doc.header.current_material_handle) {

@@ -22,10 +22,10 @@ use crate::ui::kit;
 use crate::ui::style::form::form_radio;
 use crate::ui::style::{chrome, kit_metrics as km, text as ui_text};
 use crate::ui::window::plugin_dialog::{
-    ChoiceOption, FormControlView, HostPickers, PickerMessages, SearchChoices, Sketches,
+    ChoiceOption, FormControlView, HostPickers, Marks, PickerMessages, SearchChoices, Sketches,
     TableSorts, TextAreas, apply_control_value_updates, collect_svg_handles, column_width,
     current_cad_color, display_order, fill_table_column, find_choice_option_in_controls,
-    format_slider_value, grouped, header_title, host_color_field, host_name_field, is_listbox_multi_select,
+    format_slider_value, grouped, header_title, host_color_field, host_name_field, is_listbox_multi_select, marked_input, marked_pick_list,
     list_row, only_in_a_dialog, list_row_content, list_tree_row, search_field, sized_width, sketch_view, sort_message, sortable,
     stacked, styled_text, svg_image, text_area_field, typed_table_cell,
 };
@@ -93,6 +93,8 @@ pub struct PluginPanelState {
     /// The drawings the plugin sent its sketches since they opened (api
     /// v64).
     pub sketches: Sketches,
+    /// The fields marked as wrong and the rows brought into view (api v103).
+    pub marks: Marks,
     /// Parsed-once handles of the panel's [`DialogControl::Svg`] images, by
     /// control id; rebuilt with the state whenever the plugin re-registers or
     /// updates the panel definition.
@@ -403,6 +405,7 @@ impl PluginPanelState {
             typing: Typing::default(),
             table_sorts: TableSorts::default(),
             sketches: Sketches::default(),
+            marks: Marks::default(),
             svg_handles,
             icon,
             open_calendar: None,
@@ -428,6 +431,7 @@ impl PluginPanelState {
             }
         }
         self.sketches.take_updates(&mut values);
+        self.marks.take_updates(&mut values);
         self.typing.replaced_by(&values);
         apply_control_value_updates(
             values,
@@ -981,6 +985,7 @@ impl PluginPanelState {
                 sortable_tables: &self.def.sortable_tables,
                 sketches: &self.sketches,
                 maps: None,
+                marks: &self.marks,
                 submits: &[],
                 steps: &self.def.steps,
                 svg_handles: &self.svg_handles,
@@ -1070,7 +1075,7 @@ impl PluginPanelState {
                 let current = self.text_values.get(id).map(|s| s.as_str()).unwrap_or("");
                 let pid = panel_id.clone();
                 let cid = id.clone();
-                let input = grid_field(current, self.hint(id), is_disabled, submit(&panel_id, id), move |val| {
+                let input = grid_field(current, self.hint(id), is_disabled, self.marks.is_invalid(id), submit(&panel_id, id), move |val| {
                     Message::PluginPanel(PluginPanelMsg::TextChange(pid.clone(), cid.clone(), val))
                 });
                 let shown = self
@@ -1091,7 +1096,7 @@ impl PluginPanelState {
                 let pid = panel_id.clone();
                 let cid = id.clone();
                 let steps = self.def.steps.get(id).map_or(&[][..], Vec::as_slice);
-                field_row(label, current, self.hint(id), is_disabled, false, steps, submit(&panel_id, id), move |val| {
+                field_row(label, current, self.hint(id), is_disabled, self.marks.is_invalid(id), false, steps, submit(&panel_id, id), move |val| {
                     Message::PluginPanel(PluginPanelMsg::TextChange(pid.clone(), cid.clone(), val))
                 })
             }
@@ -1099,7 +1104,7 @@ impl PluginPanelState {
                 let current = self.text_values.get(id).map(|s| s.as_str()).unwrap_or("");
                 let pid = panel_id.clone();
                 let cid = id.clone();
-                field_row(label, current, self.hint(id), is_disabled, true, &[], submit(&panel_id, id), move |val| {
+                field_row(label, current, self.hint(id), is_disabled, self.marks.is_invalid(id), true, &[], submit(&panel_id, id), move |val| {
                     Message::PluginPanel(PluginPanelMsg::TextChange(pid.clone(), cid.clone(), val))
                 })
             }
@@ -1181,7 +1186,7 @@ impl PluginPanelState {
                 let mut picker = pick_list(selected, choice_opts, |opt| opt.label.clone())
                     .text_size(ui_text::UI)
                     .padding(kit::FIELD_PAD)
-                    .style(kit::pick_list_style)
+                    .style(marked_pick_list(kit::pick_list_style, self.marks.is_invalid(id)))
                     .menu_style(kit::pick_menu_style)
                     .width(Fill);
                 if !is_disabled {
@@ -1231,7 +1236,7 @@ impl PluginPanelState {
                 let pid = panel_id.clone();
                 let cid = id.clone();
                 let cid_for_pick = id.clone();
-                let input = grid_field(current, self.hint(id), is_disabled, submit(&panel_id, id), move |val| {
+                let input = grid_field(current, self.hint(id), is_disabled, self.marks.is_invalid(id), submit(&panel_id, id), move |val| {
                     Message::PluginPanel(PluginPanelMsg::FileTextChange(pid.clone(), cid.clone(), val))
                 });
                 let browse_btn = button(
@@ -1452,6 +1457,7 @@ impl PluginPanelState {
                 let single_idx = self.choice_values.get(id).copied();
                 let multi_sel = self.multi_choice_values.get(id);
                 let mut list_col = column![].width(Fill);
+                let owner = self.def.id.as_str();
                 for (idx, opt) in effective_options.iter().enumerate() {
                     let is_selected = if *multi_select {
                         multi_sel.is_some_and(|v| v.contains(&idx))
@@ -1466,7 +1472,7 @@ impl PluginPanelState {
                             Message::PluginPanel(kind(pid.clone(), cid.clone(), idx))
                         };
                         let enabled = !is_disabled && !self.disabled_controls.contains(&row_id);
-                        list_col = list_col.push(list_tree_row(
+                        list_col = list_col.push(self.marks.row(owner, id, idx, list_tree_row(
                             opt,
                             *node,
                             self.row_colors.get(&row_id),
@@ -1475,7 +1481,7 @@ impl PluginPanelState {
                                 (message(PluginPanelMsg::ListSelect), message(PluginPanelMsg::ListRightClick))
                             }),
                             (!is_disabled).then(|| message(PluginPanelMsg::ListToggle)),
-                        ));
+                        )));
                         continue;
                     }
                     let content = list_row_content(
@@ -1493,15 +1499,15 @@ impl PluginPanelState {
                     .width(Fill);
                     let row_disabled = self.disabled_controls.contains(&row_id);
                     if is_disabled || row_disabled {
-                        list_col = list_col.push(item_btn);
+                        list_col = list_col.push(self.marks.row(owner, id, idx, item_btn));
                         continue;
                     }
                     item_btn = item_btn.on_press(Message::PluginPanel(
                         PluginPanelMsg::ListSelect(pid.clone(), cid.clone(), idx),
                     ));
-                    list_col = list_col.push(iced::widget::mouse_area(item_btn).on_right_press(
+                    list_col = list_col.push(self.marks.row(owner, id, idx, iced::widget::mouse_area(item_btn).on_right_press(
                         Message::PluginPanel(PluginPanelMsg::ListRightClick(pid, cid, idx)),
-                    ));
+                    )));
                 }
                 let box_h = height
                     .filter(|h| h.is_finite())
@@ -1509,7 +1515,7 @@ impl PluginPanelState {
                     .clamp(km::ROW_H * 2.0, TABLE_MAX_HEIGHT_PX);
                 let fills = self.def.fill_height(id).is_some();
                 let (box_h, outer_h) = if fills { (Fill, Fill) } else { (Length::Fixed(box_h), Length::Shrink) };
-                let list_box = container(scrollable(list_col).height(box_h))
+                let list_box = container(Marks::list(owner, id, list_col).height(box_h))
                     .width(Fill)
                     .height(outer_h)
                     .style(|theme: &Theme| container::Style {
@@ -1964,20 +1970,21 @@ fn field_row<'a>(
     current: &'a str,
     hint: &str,
     disabled: bool,
+    invalid: bool,
     secure: bool,
     steps: &'a [String],
     on_submit: Message,
     on_input: impl Fn(String) -> Message + Clone + 'a,
 ) -> Element<'a, Message> {
     let on_input = (!disabled).then_some(on_input);
-    let field = panel_field(current, hint, on_submit, on_input.clone()).secure(secure);
+    let field = panel_field(current, hint, invalid, on_submit, on_input.clone()).secure(secure);
     let stepped = |field| kit::stepped(field, current, steps, on_input.clone());
     if !label.is_empty() {
         return grid_row(label, kit::undoing(stepped(field), current, on_input));
     }
     let field = field
         .padding([(km::TOOL_H - ui_text::UI_LINE) / 2.0, km::CELL_PAD_X])
-        .style(box_field_style);
+        .style(marked_input(box_field_style, invalid));
     container(kit::searching(stepped(field), current, on_input))
         .padding([FIELD_ROOM, 0.0])
         .width(Fill)
@@ -2001,16 +2008,18 @@ fn grid_field<'a>(
     current: &str,
     hint: &str,
     disabled: bool,
+    invalid: bool,
     on_submit: Message,
     on_input: impl Fn(String) -> Message + Clone + 'a,
 ) -> Element<'a, Message> {
     let on_input = (!disabled).then_some(on_input);
-    kit::undoing(panel_field(current, hint, on_submit, on_input.clone()), current, on_input)
+    kit::undoing(panel_field(current, hint, invalid, on_submit, on_input.clone()), current, on_input)
 }
 
 fn panel_field<'a>(
     current: &str,
     hint: &str,
+    invalid: bool,
     on_submit: Message,
     on_input: Option<impl Fn(String) -> Message + 'a>,
 ) -> text_input::TextInput<'a, Message> {
@@ -2019,7 +2028,7 @@ fn panel_field<'a>(
         .size(ui_text::UI)
         .line_height(ui_text::line())
         .padding(kit::FIELD_PAD)
-        .style(grid_field_style)
+        .style(marked_input(grid_field_style, invalid))
         .width(Fill)
         .on_input_maybe(on_input)
         .on_submit_maybe(on_submit)

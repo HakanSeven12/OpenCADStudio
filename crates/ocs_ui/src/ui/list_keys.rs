@@ -99,6 +99,84 @@ impl ListKeys {
     }
 }
 
+/// Scrolls the list `list_id` as little as possible to show the container
+/// `item_id` in it. Nothing moves when the item is in view or not drawn.
+pub fn show_item<T: Send + 'static>(
+    list_id: iced::widget::Id,
+    item_id: iced::widget::Id,
+) -> iced::Task<T> {
+    iced::advanced::widget::operate(ShowItem::new(list_id, item_id))
+}
+
+/// The items may differ in height, so the operation reads where the item is.
+pub(crate) struct ShowItem {
+    list_id: iced::widget::Id,
+    item_id: iced::widget::Id,
+    /// The frame of the list, and how far it is scrolled.
+    pub(crate) list: Option<(iced::Rectangle, f32)>,
+    pub(crate) item: Option<iced::Rectangle>,
+}
+
+impl ShowItem {
+    pub(crate) fn new(list_id: iced::widget::Id, item_id: iced::widget::Id) -> Self {
+        Self { list_id, item_id, list: None, item: None }
+    }
+
+    /// The offset that shows the item; none when it is in view.
+    pub(crate) fn offset(&self) -> Option<f32> {
+        let ((list, offset), item) = (self.list?, self.item?);
+        // The bounds of an item do not move with the scroll offset.
+        let top = item.y - list.y;
+        let bottom = top + item.height;
+        if top < offset || item.height > list.height {
+            Some(top).filter(|top| *top != offset)
+        } else if bottom > offset + list.height {
+            Some(bottom - list.height)
+        } else {
+            None
+        }
+    }
+}
+
+impl<T: Send + 'static> iced::advanced::widget::Operation<T> for ShowItem {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation<T>)) {
+        operate(self);
+    }
+
+    fn scrollable(
+        &mut self,
+        id: Option<&iced::widget::Id>,
+        bounds: iced::Rectangle,
+        _content_bounds: iced::Rectangle,
+        translation: iced::Vector,
+        _state: &mut dyn iced::advanced::widget::operation::Scrollable,
+    ) {
+        if id == Some(&self.list_id) {
+            self.list = Some((bounds, translation.y));
+        }
+    }
+
+    fn container(&mut self, id: Option<&iced::widget::Id>, bounds: iced::Rectangle) {
+        if id == Some(&self.item_id) && self.item.is_none() {
+            self.item = Some(bounds);
+        }
+    }
+
+    fn finish(&self) -> iced::advanced::widget::operation::Outcome<T> {
+        use iced::advanced::widget::operation::{Outcome, scrollable::scroll_to};
+        match self.offset() {
+            Some(y) => Outcome::Chain(Box::new(scroll_to(
+                self.list_id.clone(),
+                iced::widget::scrollable::AbsoluteOffset {
+                    x: None,
+                    y: Some(y),
+                },
+            ))),
+            None => Outcome::None,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

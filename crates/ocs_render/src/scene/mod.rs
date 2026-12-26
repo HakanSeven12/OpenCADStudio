@@ -1370,6 +1370,10 @@ struct SceneDependencyIndex {
     ///
     /// [`WireStyle::follows_scale`]: crate::display::wire_model::WireStyle::follows_scale
     annotation_whole_wires: DependencyTargets,
+    /// The part of `annotation_wires` a linetype scale can reach while the
+    /// annotation scale stays: all but what annotative text and references
+    /// alone bring in (#5862).
+    linetype_wires: DependencyTargets,
     signatures: slot_table::SlotTable<Handle, u64>,
     /// Block name (normalised) → the layout entities that draw it, nested
     /// references included.
@@ -1625,6 +1629,8 @@ pub struct ResidentWireSet {
     /// [`Scene::resident_wire_family`]: sets of other annotation scales it
     /// can be derived from.
     family: u64,
+    /// [`Scene::annotation_context`] its annotative content was drawn in.
+    annotation: (u32, Option<Handle>),
 }
 
 impl ResidentWireSet {
@@ -6518,6 +6524,7 @@ impl Scene {
                 block,
                 unfiltered: true,
                 family: self.resident_wire_family(&spec),
+                annotation: self.annotation_context(&spec),
             },
         );
         // Adopt the loader thread's tessellation memo so the first edit patches
@@ -10701,17 +10708,19 @@ impl Scene {
                         .material
                         .as_ref()
                         .is_some_and(|material| material.handle.is_some());
+                    // The object's own transparency, on top of its material's.
+                    let alpha = style.0[3] * set.material.as_ref().map_or(1.0, |material| material.opacity);
                     for mesh in &mut set.lods {
                         if !attached_material {
                             mesh.color[0..3].copy_from_slice(&style.0[0..3]);
                         }
-                        mesh.color[3] = style.0[3];
+                        mesh.color[3] = alpha;
                     }
                     if let Some(material) = set.material.as_mut() {
                         if !attached_material {
                             material.diffuse[0..3].copy_from_slice(&style.0[0..3]);
                         }
-                        material.diffuse[3] = style.0[3];
+                        material.diffuse[3] = alpha;
                     }
                 }
                 if self.visibility_revealed(handle) {
@@ -17065,6 +17074,24 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
             }
             if wires_follow_scale {
                 render_handles.extend_into(&mut index.annotation_wires, common.handle);
+                // What a multileader draws through a block is not indexed by
+                // the block's members, so one with a block may hold a walk.
+                let annotation_only = !complex_linetype
+                    && match entity {
+                        EntityType::Text(_)
+                        | EntityType::MText(_)
+                        | EntityType::AttributeDefinition(_)
+                        | EntityType::AttributeEntity(_)
+                        | EntityType::Insert(_)
+                        | EntityType::Dimension(_)
+                        | EntityType::Leader(_)
+                        | EntityType::Tolerance(_) => true,
+                        EntityType::MultiLeader(leader) => leader.context.block_content_handle.is_none(),
+                        _ => false,
+                    };
+                if !annotation_only {
+                    render_handles.extend_into(&mut index.linetype_wires, common.handle);
+                }
                 // A block member whose complex linetype is walked when its
                 // reference is expanded reaches only the walked wires.
                 let walked_only = complex_linetype
@@ -18578,6 +18605,9 @@ mod delta_undo_tests;
 
 #[cfg(test)]
 mod redraw_tests;
+
+#[cfg(test)]
+mod material_opacity_tests;
 
 #[cfg(test)]
 mod layout_cache_tests;

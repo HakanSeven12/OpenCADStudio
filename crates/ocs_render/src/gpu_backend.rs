@@ -1013,6 +1013,21 @@ fn is_nvk(info: &iced::wgpu::AdapterInfo) -> bool {
     info.driver.to_ascii_uppercase().contains("NVK") || info.name.contains("(NVK")
 }
 
+/// Whether `info` is a Kepler card (GeForce 600 and 700, chips `GK…`) on NVK:
+/// every letter of the interface is drawn there as a filled box from the first
+/// frame on (#5946). Automatic selection passes it over, so the launch goes on
+/// to GL; choosing Vulkan in Options still uses it.
+fn is_unreliable_vulkan(info: &iced::wgpu::AdapterInfo) -> bool {
+    info.backend == iced::wgpu::Backend::Vulkan && is_nvk(info) && names_kepler_chip(&info.name)
+}
+
+/// Whether an adapter name such as `NVK GK208B` or `GeForce GT 710 (NVK
+/// GK208B)` has a Kepler chip in it.
+fn names_kepler_chip(name: &str) -> bool {
+    name.split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|word| word.strip_prefix("GK").is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit())))
+}
+
 fn probe_single_backend(name: &str) -> Option<ProbeCaps> {
     use iced::wgpu;
     let backends = wgpu_backends_for(name);
@@ -1027,10 +1042,10 @@ fn probe_single_backend(name: &str) -> Option<ProbeCaps> {
         .filter(|a| !is_software_adapter(&a.get_info()))
         .filter(|a| {
             let info = a.get_info();
-            let unreliable =
-                info.backend == wgpu::Backend::Gl && is_unreliable_gl_renderer(&info.name);
+            let unreliable = is_unreliable_vulkan(&info)
+                || info.backend == wgpu::Backend::Gl && is_unreliable_gl_renderer(&info.name);
             if unreliable {
-                eprintln!("[gpu-probe] {name}: {} garbles the interface on GL; skipped", info.name);
+                eprintln!("[gpu-probe] {name}: {} garbles the interface on this backend; skipped", info.name);
             }
             !unreliable
         })
@@ -1333,6 +1348,16 @@ mod tests {
         assert!(!is_unreliable_gl_renderer("Mesa Intel(R) UHD Graphics 620 (KBL GT2)"));
     }
     use super::*;
+
+    #[test]
+    fn kepler_chips_are_told_from_later_ones() {
+        for name in ["NVK GK208B", "NVIDIA GeForce GT 710 (NVK GK208B)", "NVK GK104"] {
+            assert!(names_kepler_chip(name), "{name}");
+        }
+        for name in ["Quadro K2200M (NVK GM107)", "NVK GP104", "NVIDIA GeForce GTX 1060"] {
+            assert!(!names_kepler_chip(name), "{name}");
+        }
+    }
 
     fn cands(list: &[&str]) -> Vec<String> {
         list.iter().map(|s| s.to_string()).collect()

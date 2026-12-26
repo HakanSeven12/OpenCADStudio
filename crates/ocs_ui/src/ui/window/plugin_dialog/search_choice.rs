@@ -99,6 +99,7 @@ pub(crate) fn search_field<'a>(
     hint: &str,
     selected: usize,
     is_disabled: bool,
+    invalid: bool,
     on_pick: impl Fn(ChoiceOption) -> Message + 'static,
 ) -> Option<combo_box::ComboBox<'a, ChoiceOption, Message>> {
     // A disabled dropdown is drawn as a plain one, which refuses picks.
@@ -112,7 +113,7 @@ pub(crate) fn search_field<'a>(
     });
     Some(
         combo_box(&entry.1, hint, current.as_ref(), on_pick)
-            .input_style(crate::ui::kit::combo_style)
+            .input_style(marked_input(crate::ui::kit::combo_style, invalid))
             .menu_style(crate::ui::kit::pick_menu_style)
             .width(Fill),
     )
@@ -135,6 +136,7 @@ impl<'a> FormControlView<'a> {
             self.hint(id),
             selected,
             is_disabled,
+            self.marks.is_invalid(id),
             move |opt| match &pid {
                 Some(p) => Message::PluginPanel(PluginPanelMsg::ChoiceSelect(
                     p.clone(),

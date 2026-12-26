@@ -62,6 +62,18 @@ impl OpenCADStudio {
                     && self.snapper.is_on(crate::snap::SnapType::Parallel)))
     }
 
+    /// What the current step says about TAN and PER: the point to draw from,
+    /// and whether a pick may be deferred (only where the step resolves it).
+    pub(in crate::app) fn sync_tangent_snaps(&mut self, i: usize) {
+        // Construction anchor for perpendicular and tangent snaps
+        // in full f64 precision.
+        self.snapper.from_point = self.point_input.last_point;
+        let input = self.tabs[i].active_cmd.as_ref().and_then(|c| c.tangent_input());
+        self.snapper.tangent_lines = input.is_some_and(|c| c.tangent_to_lines());
+        self.snapper.deferred_tangent = input.is_some();
+        self.snapper.deferred_perpendicular = input.is_some_and(|c| c.deferred_perpendicular());
+    }
+
     fn move_viewport_pointer(&mut self, p: Point) -> Task<Message> {
         crate::perf::note_pointer_move();
         // A ribbon dropdown is open over the viewport. Its backdrop
@@ -1751,6 +1763,7 @@ impl OpenCADStudio {
             // rubber-band current for every event, but cap this expensive
             // preview pass at 60 Hz or less when queries are slow. Click and settled-dwell paths still run
             // the authoritative full snap at the exact pointer position.
+            self.sync_tangent_snaps(i);
             let live_preview_enabled = self.snapper.has_live_preview_enabled();
             let run_live_preview = live_preview_enabled
                 && self
@@ -1785,7 +1798,8 @@ impl OpenCADStudio {
                 let intersections = self.snapper.has_live_intersection_enabled();
                 let nearest = self.snapper.snap_enabled
                     && self.snapper.is_on(crate::snap::SnapType::Nearest);
-                let nearest_wires = nearest.then(|| all_wires.clone());
+                let deferred = self.snapper.offers_deferred();
+                let nearest_wires = (nearest || deferred).then(|| all_wires.clone());
                 let candidate_started = crate::perf::enabled().then(Instant::now);
                 let (snap_candidates, intersections_ready) = self.tabs[i]
                     .scene
@@ -1827,26 +1841,27 @@ impl OpenCADStudio {
                 } else {
                     snap
                 };
+                // Nearest and a deferred TAN/PER use a query of their own when
+                // Intersection deferred and the preview candidates omit segments.
+                let near_candidates = nearest_wires
+                    .filter(|_| !intersections_ready)
+                    .map(|wires| {
+                        self.tabs[i].scene.interaction_snap_hover_candidates_near(
+                            wires,
+                            cursor_world,
+                            view_rot,
+                            eye,
+                            bounds,
+                            self.snapper.osnap_radius_px,
+                            true,
+                        )
+                    });
+                let near_candidates = near_candidates.as_ref().unwrap_or(&snap_candidates);
                 let snap = if nearest {
-                    // Nearest uses its own query when Intersection deferred
-                    // and the preview candidates omit segments.
-                    let near_candidates = nearest_wires
-                        .filter(|_| !intersections_ready)
-                        .map(|wires| {
-                            self.tabs[i].scene.interaction_snap_hover_candidates_near(
-                                wires,
-                                cursor_world,
-                                view_rot,
-                                eye,
-                                bounds,
-                                self.snapper.osnap_radius_px,
-                                true,
-                            )
-                        });
                     let near = self.snapper.snap_nearest_preview(
                         cursor_world,
                         p,
-                        near_candidates.as_ref().unwrap_or(&snap_candidates),
+                        near_candidates,
                         view_rot,
                         eye,
                         bounds,
@@ -1855,6 +1870,14 @@ impl OpenCADStudio {
                 } else {
                     snap
                 };
+                let deferred = self.snapper.snap_deferred_preview(
+                    cursor_world,
+                    p,
+                    near_candidates,
+                    view_rot,
+                    eye,
+                    bounds,
+                );
                 self.snapper.update_centre_cue(
                     cursor_world,
                     p,
@@ -1912,7 +1935,7 @@ impl OpenCADStudio {
                     hit
                 });
                 let radius = self.snapper.osnap_radius_px;
-                crate::snap::keep_settled_only(snap, previous, p, radius, |hit| {
+                let kept = crate::snap::keep_settled_only(snap, previous, p, radius, |hit| {
                     crate::snap::hovers_source(
                         hit,
                         &snap_candidates,
@@ -1923,7 +1946,8 @@ impl OpenCADStudio {
                         bounds,
                         radius,
                     )
-                })
+                });
+                crate::snap::merge_deferred(kept, deferred, p)
             } else if live_preview_enabled {
                 // Keep the last sample's marker until the next sample decides.
                 // The object under the cursor offers its nearest point from
@@ -1952,7 +1976,14 @@ impl OpenCADStudio {
                     })
                     .filter(|hit| self.snapper.snap_visible_in_viewport(hit.screen, bounds))
             } else {
-                None
+                // Only modes of the settled pass are on (PER alone, say): its
+                // marker stays while it is in the aperture (#5498).
+                let previous = self.tabs[i].snap_result.map(|mut hit| {
+                    hit.screen.x -= tile_b.x;
+                    hit.screen.y -= tile_b.y;
+                    hit
+                });
+                crate::snap::keep_settled_only(None, previous, p, self.snapper.osnap_radius_px, |_| false)
             };
             // Keep the pale, stationary STRETCH reference snappable in the
             // capped fast path, without restoring its hidden resident wires or
@@ -2267,18 +2298,7 @@ impl OpenCADStudio {
                 )
             } else {
                 let (go, gr) = self.drafting_grid_basis(i);
-                // Construction anchor for perpendicular and tangent snaps
-                // in full f64 precision.
-                self.snapper.from_point = self.point_input.last_point;
-                self.snapper.tangent_lines = self.tabs[i]
-                    .active_cmd
-                    .as_ref()
-                    .is_some_and(|c| c.tangent_input().is_some_and(|c| c.tangent_to_lines()));
-                // Deferred TAN / PER only where the step resolves them.
-                let tangent_input = self.tabs[i].active_cmd.as_ref().and_then(|c| c.tangent_input());
-                self.snapper.deferred_tangent = tangent_input.is_some();
-                self.snapper.deferred_perpendicular =
-                    tangent_input.is_some_and(|c| c.deferred_perpendicular());
+                self.sync_tangent_snaps(i);
 
                 let construction_ray = if free_point {
                     None

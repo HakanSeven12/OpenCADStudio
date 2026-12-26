@@ -1,6 +1,6 @@
 # OpenCADStudio - Unreleased (2026-12-21 to Present)
 
-> **Summary:** Layer toggles reuse unchanged block geometry and raster details. Hiding or freezing a layer clears its grips. Grip snaps use the same dimension and table pictures as the viewport, and a grip drag stops expanding nearby blocks at the reuse limit; the External References palette has a name filter and detail actions; the External References tree shows a shared drawing under every parent; Save As offers JSON or CBOR and compression for IFCCAD, and lists conversion losses before the file is chosen; ECW images can be attached; previews stay exact at survey coordinates; every sheet viewport sharpens its own part of a large image; grip snaps and object tracking share their curve work; `XLA`/`XLAYER` name the reference and the layer of a picked object; a nested DWG reference can be unloaded for the session; Opening a drawing skips an unplaced copy of a reference that a nested attachment already loaded; Faster chaining of hatch boundary edges while preserving join order; DWG references load when duplicate dependency rows carry the same valid fingerprint; Faster repeat refreshes of the External References palette on large drawing sets; Ctrl+PageUp/PageDown from the numeric keypad with NumLock off switch layouts again; MCP commands and scripts are one undo step each, with fixes for templates, paragraph breaks, paper-space blocks and managed-mode files; multileader bounds include their text; XREF attributes keep their text style; plugin panels no longer drop after many scene updates; Plugin API v83 creates alignments with station equations; dynamic block Stretch actions carry other parameters and fire their chained actions; XREF fading reaches hatches and references inside blocks; a minimized ribbon's tool area stays open under a panel slide-out; the ribbon and menu name the orthographic views with their view names; the pallet strip shows names again when set to show them; the MTEXT editor pastes a copied line any number of times; menus stay put when a submenu opens; text style lists leave out shape files; recent documents without a preview show their file type; surface edits work on imported surfaces; a plugin can ask for the default save format of new drawings; every new drawing has a fingerprint of its own; Elevation Colors adds mountain, depth, mountain-and-depth at a water level, and a blue-to-yellow scheme for color-blind eyes.
+> **Summary:** External References can move direct placements to the front or back. Images and PDF underlays appear under their owning reference. Restored drawing references show Stale until a successful reload. External References hides unloaded descendants and avoids reading dormant drawings for missing paths. External References reuses the attachment tree read when a drawing opens. Layer toggles reuse unchanged block geometry and raster details. Hiding or freezing a layer clears its grips. Grip snaps use the same dimension and table pictures as the viewport, and a grip drag stops expanding nearby blocks at the reuse limit; the External References palette has a name filter and detail actions; the External References tree shows a shared drawing under every parent; Save As offers JSON or CBOR and compression for IFCCAD, and lists conversion losses before the file is chosen; ECW images can be attached; previews stay exact at survey coordinates; every sheet viewport sharpens its own part of a large image; grip snaps and object tracking share their curve work; `XLA`/`XLAYER` name the reference and the layer of a picked object; a nested DWG reference can be unloaded for the session; Opening a drawing skips an unplaced copy of a reference that a nested attachment already loaded; Faster chaining of hatch boundary edges while preserving join order; DWG references load when duplicate dependency rows carry the same valid fingerprint; Faster repeat refreshes of the External References palette on large drawing sets; Ctrl+PageUp/PageDown from the numeric keypad with NumLock off switch layouts again; MCP commands and scripts are one undo step each, with fixes for templates, paragraph breaks, paper-space blocks and managed-mode files; multileader bounds include their text; XREF attributes keep their text style; plugin panels no longer drop after many scene updates; Plugin API v83 creates alignments with station equations; dynamic block Stretch actions carry other parameters and fire their chained actions; XREF fading reaches hatches and references inside blocks; a minimized ribbon's tool area stays open under a panel slide-out; the ribbon and menu name the orthographic views with their view names; the pallet strip shows names again when set to show them; the MTEXT editor pastes a copied line any number of times; menus stay put when a submenu opens; text style lists leave out shape files; recent documents without a preview show their file type; surface edits work on imported surfaces; a plugin can ask for the default save format of new drawings; every new drawing has a fingerprint of its own; Elevation Colors adds mountain, depth, mountain-and-depth at a water level, and a blue-to-yellow scheme for color-blind eyes.
 
 ## Cross sections on sheets
 
@@ -12,6 +12,13 @@
 
 ## Fixes for scripts, plots and damaged files
 
+- **`--serve`:** plugins are served while no request comes in over stdin, and the new operation `plugin_wait` waits until they have drawn, so the first `plot` after opening a drawing or `OOPS` has their graphics (#5940).
+- A corridor or a station command no longer gives the stations of an undrawn transition between two curves (a compound Bloss, for example) to the line after it. The stations count on from its stored length, or are refused when that is not known (#5941).
+- **Plugins:** a field of a dialog or panel can be marked as wrong or missing (`DialogValue::Invalid`, API v103, #5931), and a list scrolls to a given row (`DialogValue::ScrollToRow`, API v103, #5933). A plugin's panel can be dragged as wide as the Layers panel (#5930), and Properties follows a selection made by a plugin (#5929).
+- Enter after a typed command that ended at once, such as `U`, repeats that command (#5934).
+- **REST:** `limit` and `offset` in the query string of `GET entities` and `GET records` are used; a value that is not a number is refused (#5932).
+- A spiral group of a Civil alignment is drawn in the shape it stores, and moving a point no longer turns such a spiral into a clothoid: the edit is refused (hakanaktt/acadrust#1898).
+- A DWG or DXF saved again keeps dictionary entries whose object is missing, linetypes of the same name, the display values of polyline vertices, and the associative flag of a hatch without sources (hakanaktt/acadrust#1900).
 - A preset view and a click on the ViewCube turn about what is in view, so a drawing at its real height stays in sight (#5876). Walls of a shaded mesh stay flat up to their corners (#5879).
 - `IMAGEATTACH`: a typed number is the width of the image (#5878). `OSMODE` and `ORTHOMODE` answer what the status bar shows (#5874).
 - Alignments and profiles have a **Style** row in Properties, and a plugin can give them another style (`CivilAlignmentStyleSet`, `CivilProfileStyleSet`, API v102, #4133). A plugin can also change what a civil style draws with: the visibility, colour, layer, linetype and lineweight of its components, a point style's marker, the height, colour and orientation of a label style's text, and a profile view style's vertical exaggeration.
@@ -30,7 +37,7 @@
 - Splines made by JOIN: a short part keeps its shape, a hairpin too, and LENGTHEN, DIVIDE, MEASURE and the length and area in Properties count every part (#5859, #5863, #5864).
 - A DWG with a text whose background is only marked "use the window colour" (flag 2) opens in AutoCAD again after a save in the 2018 format (#5850).
 - The cone angles of a spotlight and the turn of a point symbol in a DXF are read and written in degrees (hakanaktt/acadrust#1826).
-- Zooming inside a layout viewport no longer stops for seconds on a large drawing whose references hold linetypes with text or shapes (`PSLTSCALE` 1). The view keeps the old pattern until the new one is made in the background (#5862).
+- Zooming inside a layout viewport no longer stops for seconds on a large drawing whose references hold linetypes with text or shapes (`PSLTSCALE` 1). The view keeps the old pattern until the new one is made in the background, and what the zoom does not change is neither made nor sent to the graphics card again (#5862).
 - The picture of a dimension in the saved file carries its tolerance (DIMTOL). It showed only the nominal value once the drawing was opened again (#5854).
 - **LISP:** `getvar` gives the variables SETVAR keeps in the program's settings, such as `MSLTSCALE`, `WIPEOUTFRAME`, `LWDEFAULT`, `UCSICON` and `POLARANG`, and `setvar` changes them in the program (#5849). `entmake` makes STYLE, LTYPE, APPID and UCS records (#5848), and an entity goes to the space its group 410 names, whatever tab is current (#5851).
 - `SETVAR` also takes `SNAPMODE`, `SNAPUNIT`, `SNAPTYPE`, `SNAPISOPAIR`, `POLARANG`, `FACETRES`, `UCSICON`, `LWDISPLAY` and `SAVETIME` (#5849).
@@ -136,9 +143,13 @@ The Hatch panel puts Inherit Properties on a row of its own, above Cancel and OK
 
 ## DWG references
 
+A previously missing DWG or DXF can reappear on disk while its geometry is still absent. The palette, command line and automation report Stale until a successful reload. Regression tests cover restoring a file in an open drawing, failed reloads, a valid empty drawing, undo and redo.
+
 An attachment could appear in the reference list without its geometry when more than one FileDepList entry identified the same drawing. Matching valid fingerprints are now accepted. Tests with a generated DWG verify loading and reloading, the warning for a different drawing, and preservation of existing geometry when a duplicate has a conflicting, missing or malformed fingerprint.
 
 ## External References
+
+Opening External References after a DWG load reuses the attachment tree. If a missing child returns or a file changes, the next refresh rebuilds the affected walk. On a local drawing with 3,624,651 entities and 189 reference rows, collecting the first list after loading took 357.84 s before and 1.48 s after. Resolution plus collection took 803.86 s and 339.02 s. Median refresh over three further calls went from 1.82 s to 1.24 s. One run per build on Windows in the dev profile, excluding window rendering.
 
 Editing a drawing with the palette open could trigger a reread of every referenced drawing after the scan cache reached 64 entries. OCS now evicts individual old scans and rechecks file stamps before reuse. With 65 synthetic DWG references, median list refresh time fell from 95.69 ms to 2.79 ms and repeat reads fell from 65 to zero. Changing one file caused one reread. Tests also cover missing and reappearing nested drawings.
 
@@ -208,6 +219,8 @@ A drawing can hold a reference that is placed nowhere and names a file that a ne
 
 ## Nested DWG references
 
+Images and PDF underlays inside an attached drawing now appear under their immediate owner. Reloading the drawing no longer creates extra host rows. A regression test checks two attachments of the same drawing, a host image with the same name, a missing image that returns, an unused PDF definition and removal of temporary definitions before saving.
+
 The External References palette can hide and restore a nested DWG under one parent for the current session. The parent file, its stored unload flags and the same drawing under other parents stay as they are (#5381).
 
 ## Reference and layer inspection
@@ -236,9 +249,13 @@ Save As has separate lists for the format and its version. For IFCCAD it offers 
 
 ## External References tree
 
+Unloading a DWG hides its descendants while independent placements and missing files remain available. The list reuses known ownership and checks dormant DWGs only for unresolved ownership of empty, unplaced definitions with an accessible source. Tests cover a drawing saved with an unloaded parent, two occurrences, repeated reloads and a missing file sharing a name with an inactive child. In a combined Windows dev build on `ab8025756`, narrowing the check reduced first list collection from 61.57 s to 1.02 s on a 3,624,651-entity drawing and kept all 36 missing rows available for repair.
+
 A drawing that two references use is listed under both of them, at its own level, and folding one branch leaves the other open. The palette no longer reads the referenced drawings a second time to build the tree: with 65 references its first refresh fell from 2.5 s to 23 ms (#5648).
 
 ## External References palette
+
+Bring to Front and Send to Back in the reference menu move unlocked placements in the current space. Double-clicking a direct drawing’s Type cell switches Attach and Overlay. Detail values allow partial text selection, and a filtered tree shows arrows only for matching branches. Tests cover menu clicks, switching the type twice, ordering multiple insertions and undo.
 
 The list and the tree can be filtered by name; matching branches open for the search and fold back afterwards. The host drawing folds with its own arrow, and Shift-click follows the order shown. Right-click a detail to copy it, or a path to open its folder (#5649).
 

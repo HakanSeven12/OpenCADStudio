@@ -67,7 +67,7 @@ pub struct PreparedXrefClosure {
     pub diagnostics: Vec<String>,
 }
 
-fn edges(source: &ParsedXrefSource) -> Vec<XrefEdge> {
+pub(super) fn edges(source: &ParsedXrefSource) -> Vec<XrefEdge> {
     // Follow ordinary block INSERTs as well, without treating unused definitions
     // or AutoCAD's cached dependent records as direct placements.
     // The INSERTs grouped by owner in one pass: walking the owners with a
@@ -171,6 +171,106 @@ pub fn prepare_xref_closure(
     prepare_session_closure(id, source, key, ancestors, access, &HashSet::default())
 }
 
+/// Record the definitions before any child drawing is merged. A shared
+/// source has a distinct set of media occurrences under each attachment.
+fn append_media_rows(
+    rows: &mut Vec<ocs_save::ExternalReferenceRow>,
+    source: &ParsedXrefSource,
+    parent: u64,
+    id: &XrefResourceId,
+) {
+    use document::objects::ObjectType;
+    use ocs_save::ExternalReferenceKind;
+
+    let doc = &source.document;
+    let definitions = doc
+        .objects
+        .iter()
+        .filter_map(|(handle, object)| match object {
+            ObjectType::ImageDefinition(def) => Some((*handle, &def.file_name, false, false)),
+            ObjectType::UnderlayDefinition(def)
+                if def.underlay_type == document::entities::UnderlayType::Pdf =>
+            {
+                Some((*handle, &def.file_path, true, def.unloaded))
+            }
+            _ => None,
+        });
+    let mut definitions = definitions.peekable();
+    if definitions.peek().is_none() {
+        return;
+    }
+    let used: HashSet<_> = doc
+        .entities()
+        .filter_map(|entity| match entity {
+            EntityType::RasterImage(image) => image.definition_handle,
+            EntityType::Underlay(pdf) => Some(pdf.definition_handle),
+            _ => None,
+        })
+        .collect();
+    let directory = match id {
+        XrefResourceId::Desktop(_) => source.path.parent().map(Path::to_owned),
+        XrefResourceId::Browser(_) => None,
+    };
+    for (handle, locator, pdf, unloaded) in definitions {
+        let (tag, kind) = if pdf {
+            ("PDF", ExternalReferenceKind::Pdf(directory.clone()))
+        } else {
+            ("IMAGE", ExternalReferenceKind::Image(directory.clone()))
+        };
+        let status = if !used.contains(&handle) {
+            "Unreferenced"
+        } else if unloaded {
+            "Unloaded"
+        } else {
+            "NotFound"
+        };
+        let mut row = ocs_save::ExternalReferenceRow {
+            key: child_key(parent, &format!("\0{tag}:{}", handle.value()), locator),
+            parent_key: parent,
+            kind,
+            name: locator
+                .rsplit(['/', '\\'])
+                .next()
+                .unwrap_or(locator)
+                .to_owned(),
+            locator: locator.clone(),
+            found_at: None,
+            status: status.into(),
+            diagnostic: None,
+            overlay: false,
+            owner_resource: None,
+            source_id: handle.value(),
+        };
+        refresh_media(&mut row);
+        rows.push(row);
+    }
+}
+
+/// A missing image can appear without the owning DWG changing. Refresh the
+/// path, not the geometry. Browser resources never probe desktop paths.
+pub(super) fn refresh_media(row: &mut ocs_save::ExternalReferenceRow) {
+    use ocs_save::ExternalReferenceKind::*;
+    let path = row.locator.as_str();
+    row.found_at = match &row.kind {
+        Drawing => return,
+        Image(Some(dir)) | Pdf(Some(dir)) => crate::io::resolve_image_file(path, Some(dir)),
+        Image(None) => {
+            crate::media::image_source::registered_source_bytes(path).map(|_| path.to_owned())
+        }
+        Pdf(None) => {
+            crate::media::pdf_source::registered_source_bytes(path).map(|_| path.to_owned())
+        }
+    };
+    if !matches!(row.status.as_str(), "Unloaded" | "Unreferenced") {
+        row.status = if row.found_at.is_some() {
+            "Loaded"
+        } else {
+            "NotFound"
+        }
+        .into();
+    }
+}
+
 fn prepare_session_closure(
     id: XrefResourceId,
     source: Arc<ParsedXrefSource>,
@@ -205,6 +305,7 @@ fn prepare_session_closure(
             ],
         });
     }
+    append_media_rows(&mut rows, &source, key, &id);
     access.enter(&id, &source);
     let mut active = ancestors.to_vec();
     active.push(id.clone());
@@ -231,6 +332,7 @@ fn prepare_session_closure(
             let key = child_key(frame.key, &edge.name, &edge.locator);
             let source_id = edge.source.as_ref().map_or(edge.handle.value(), |s| s.id.0);
             let mut row = ocs_save::ExternalReferenceRow {
+                kind: ocs_save::ExternalReferenceKind::Drawing,
                 key,
                 parent_key: frame.key,
                 name: edge.name.clone(),
@@ -341,6 +443,7 @@ fn prepare_session_closure(
                 diagnostics.push(reason);
             }
             rows.push(row);
+            append_media_rows(&mut rows, &child, key, &child_id);
             access.enter(&child_id, &child);
             active.push(child_id.clone());
             stack.push(Frame {

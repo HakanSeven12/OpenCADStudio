@@ -11,6 +11,7 @@ use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 pub mod graph;
+mod hierarchy;
 #[cfg(test)]
 pub mod graph_tests;
 mod source_read;
@@ -1554,6 +1555,7 @@ fn resolve_xrefs_with_ifc_batch(
                 && session.and_then(|s| s.external_source(br_handle)).is_some()
             {
                 XrefRead {
+                    root_stamp: None,
                     resolved: None,
                     outcome: None,
                     source_sha256: None,
@@ -1598,7 +1600,7 @@ fn resolve_xrefs_with_ifc_batch(
             store_references_by_source(doc, *handle);
         }
     }
-    let mut children = HashSet::default();
+    let mut children = HashMap::default();
     merge_xref_reads_with_ifc_upgrades(
         doc,
         parsed,
@@ -1612,9 +1614,23 @@ fn resolve_xrefs_with_ifc_batch(
     if !pending.is_empty() {
         let mut remaining = HashSet::default();
         for record in doc.block_records.iter().filter(|r| pending.contains(&r.handle)) {
-            let matched = resolve_path(&record.xref_path, base_dir)
-                .filter(|path| children.contains(&graph::desktop_identity(path)));
-            if let Some(path) = matched {
+            let matched = resolve_path(&record.xref_path, base_dir).and_then(|path| {
+                let stamp = children.get(&graph::desktop_identity(&path))?;
+                Some((path, *stamp))
+            });
+            if let Some((path, leaf_stamp)) = matched {
+                // CAD files may repeat a nested drawing in the host table.
+                // A successfully traversed leaf has no rows to re-key. Reuse
+                // only that fact, never a partial or parent-specific tree.
+                if let Some(stamp) = leaf_stamp {
+                    let key = NestedScanKey {
+                        path: path.to_string_lossy().into_owned(),
+                        root_key: record.handle.value(),
+                        locator: record.xref_path.clone(),
+                        host: doc.source_path.clone(),
+                    };
+                    remember_nested_scan(key, Some(stamp), NestedScan::default());
+                }
                 result.push(XrefInfo {
                     name: record.name.clone(),
                     path: path.to_string_lossy().into_owned(),
@@ -1646,6 +1662,7 @@ pub mod ifc_slice;
 /// and the source hash of a damaged read.
 #[derive(Clone, Debug)]
 pub struct XrefRead {
+    root_stamp: Option<(u64, std::time::SystemTime)>,
     resolved: Option<PathBuf>,
     pub outcome: Option<Result<document::ReadOutcome, String>>,
     source_sha256: Option<String>,
@@ -1729,6 +1746,7 @@ fn read_xref_file_for_format(
         .and_then(|location| document::external_source_location_to_cad_path(&location))
     {
         return XrefRead {
+            root_stamp: None,
             resolved: None,
             outcome: Some(Err(format!(
                 "Unsupported source location {raw_path}: {error}"
@@ -1746,6 +1764,14 @@ fn read_xref_file_for_format(
         };
     }
     let resolved = resolve_path(raw_path, base_dir);
+    // Stamp the input before parsing. A replacement during the read must invalidate the walk.
+    let root_stamp = resolved
+        .as_deref()
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("dwg"))
+        })
+        .and_then(|path| file_stamp(path.to_str()?));
     #[cfg(not(target_arch = "wasm32"))]
     let initial_fingerprint = resolved
         .as_ref()
@@ -1836,6 +1862,7 @@ fn read_xref_file_for_format(
         }
     });
     XrefRead {
+        root_stamp,
         resolved,
         outcome,
         source_sha256,
@@ -1879,7 +1906,7 @@ fn merge_xref_reads_with_ifc_upgrades(
     progress: Option<&Arc<dyn Fn(usize, usize) + Send + Sync>>,
     session: Option<&ocs_save::IfccadSession>,
     mut upgrades: Option<&mut Vec<ifc_slice::continuity::runtime::PendingUpgrade>>,
-    mut loaded_children: Option<&mut HashSet<graph::XrefResourceId>>,
+    mut loaded_children: Option<&mut HashMap<graph::XrefResourceId, Option<FileStamp>>>,
 ) {
     let xref_count = parsed.len();
     let total_units = xref_count.saturating_mul(2000);
@@ -1996,6 +2023,18 @@ fn merge_xref_reads_with_ifc_upgrades(
             read.outcome = Some(Err(error));
         }
         let source_content = read.source_content();
+        // Only a complete ordinary DWG walk can stand in for the palette's own scan.
+        // Never publish session-specific choices or a tree with hidden descendants.
+        let cache_walk = session.is_none()
+            && read.session_hidden.is_empty()
+            && read.resource_id.is_none()
+            && read
+                .guard
+                .as_ref()
+                .is_some_and(|(_, unloaded, _)| !*unloaded)
+            && read.root_stamp.is_some();
+        let root_stamp = read.root_stamp;
+        let first_diagnostic = read.graph_diagnostics.first().cloned();
         let XrefRead {
             resolved,
             outcome: xref_outcome,
@@ -2134,19 +2173,50 @@ fn merge_xref_reads_with_ifc_upgrades(
                     // deliberately unloaded edges must not suppress a host DWG.
                     #[cfg(not(target_arch = "wasm32"))]
                     if let Some(children) = loaded_children.as_deref_mut() {
+                        let parents: HashSet<_> =
+                            nested_rows.iter().map(|r| r.parent_key).collect();
                         for row in &nested_rows {
                             if row.status != "Loaded" {
                                 continue;
                             }
                             if let Some(path) = row.found_at.as_deref().map(Path::new) {
                                 if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("dwg")) {
-                                    children.insert(graph::desktop_identity(path));
+                                    let stamp = if parents.contains(&row.key) {
+                                        None
+                                    } else {
+                                        path.to_str().and_then(file_stamp)
+                                    };
+                                    children
+                                        .entry(graph::desktop_identity(path))
+                                        .and_modify(|previous| {
+                                            if *previous != stamp {
+                                                *previous = None;
+                                            }
+                                        })
+                                        .or_insert(stamp);
                                 }
                             }
                         }
                     }
                     if let Some(session) = session {
                         session.set_nested_source_rows(br_handle, nested_rows);
+                    } else if cache_walk {
+                        if let Some(path) = resolved.as_deref().and_then(Path::to_str) {
+                            let key = NestedScanKey {
+                                path: path.to_owned(),
+                                root_key: br_handle.value(),
+                                locator: raw_path.clone(),
+                                host: doc.source_path.clone(),
+                            };
+                            let scan = NestedScan {
+                                stamps: Vec::new(),
+                                missing: Vec::new(),
+                                circular_root,
+                                diagnostic: first_diagnostic,
+                                rows: nested_rows,
+                            };
+                            remember_nested_scan(key, root_stamp, scan);
+                        }
                     }
                     (XrefStatus::Loaded, diagnostics, Some(outcome.stats))
                 }
@@ -3128,6 +3198,24 @@ fn merge_xref_block_content(
         prefix: prefix.to_string(),
     };
     let maps = import_xref_symbols(doc, &xref_doc, &mut naming);
+    // Display definitions are temporary. Tag only imported copies, never the
+    // definitions the host owns or the permanent copies made by BIND.
+    for handle in maps.image_defs.values() {
+        if let Some(document::objects::ObjectType::ImageDefinition(def)) =
+            doc.objects.get_mut(handle)
+        {
+            def.owner = br_handle;
+        }
+    }
+    for handle in maps.underlay_defs.values() {
+        if let Some(document::objects::ObjectType::UnderlayDefinition(def)) =
+            doc.objects.get_mut(handle)
+        {
+            if def.underlay_type == document::entities::UnderlayType::Pdf {
+                def.owner_handle = br_handle;
+            }
+        }
+    }
     // Dependent layers and linetypes carry the xref flag and their owning
     // reference, the way the file stores them; without it the host writes
     // plain records with a "|" in the name, which other readers reject.
@@ -3326,11 +3414,11 @@ pub use crate::io::xref_model::child_key;
 /// [`resolve_path`] against `base_dir`. Keys in `unloaded` come back as
 /// `Unloaded` (loaded=false) without touching the filesystem.
 ///
-/// `prev` holds cached load-time mtimes per key (see
-/// [`RefStatCache`](crate::io::xref_model::RefStatCache)). Empty on first
-/// call → no `Stale` on bootstrap. When both the live mtime and the cached
-/// baseline exist and live > cached + 1s slack, a `Loaded` entry reports
-/// `Stale`. Nested children whose host entry is `NotFound`/`Failed` report
+/// `prev` holds per-key load baselines, including unresolved drawings (see
+/// [`RefStatCache`](crate::io::xref_model::RefStatCache)). A newly accessible
+/// drawing awaits reload if the last read failed. Otherwise a timestamp
+/// change of more than one second in either direction makes a row `Stale`.
+/// Nested children whose host entry is `NotFound`/`Failed` report
 /// `Orphaned` (overriding `Loaded`).
 ///
 /// Key namespacing: top-level keys are host handle values (unchanged).
@@ -3360,7 +3448,7 @@ pub fn collect_entries_with_prev(
     doc: &document::Document,
     base_dir: &Path,
     unloaded: &std::collections::HashSet<crate::io::xref_model::UnloadKey>,
-    prev: &std::collections::HashMap<u64, std::time::SystemTime>,
+    prev: &std::collections::HashMap<u64, crate::io::xref_model::RefBaseline>,
 ) -> Vec<crate::io::xref_model::ReferenceEntry> {
     collect_entries_impl(doc, base_dir, unloaded, prev, true)
 }
@@ -3473,9 +3561,13 @@ struct NestedScanKey {
     host: Option<String>,
 }
 
+type FileStamp = (u64, std::time::SystemTime);
+
 /// What walking a referenced drawing found, with the files it read.
+#[derive(Default)]
 struct NestedScan {
-    stamps: Vec<(String, (u64, std::time::SystemTime))>,
+    stamps: Vec<(String, FileStamp)>,
+    missing: Vec<(PathBuf, String)>,
     circular_root: bool,
     diagnostic: Option<String>,
     rows: Vec<ocs_save::ExternalReferenceRow>,
@@ -3496,6 +3588,10 @@ impl NestedScan {
         self.stamps
             .iter()
             .all(|(path, stamp)| file_stamp(path) == Some(*stamp))
+            && self
+                .missing
+                .iter()
+                .all(|(dir, locator)| resolve_path(locator, dir).is_none())
     }
 }
 
@@ -3560,8 +3656,7 @@ fn nested_scans() -> &'static Mutex<NestedScanCache> {
     SCANS.get_or_init(|| Mutex::new(NestedScanCache::new(SCAN_BUDGET)))
 }
 
-/// Keep a walk only if its root and all loaded children could be stamped.
-/// In particular, a missing child can appear without changing the parent.
+/// Recheck missing DWGs relative to their owner even if the parent is unchanged.
 fn remember_nested_scan(
     key: NestedScanKey,
     root_stamp: Option<(u64, std::time::SystemTime)>,
@@ -3571,13 +3666,36 @@ fn remember_nested_scan(
         return Arc::new(scan);
     };
     scan.stamps.push((key.path.clone(), stamp));
+    let mut owners = HashMap::default();
+    owners.insert(key.root_key, key.path.as_str());
     for row in &scan.rows {
+        // Media have their paths rechecked on every report, independently of this walk.
+        if !matches!(row.kind, ocs_save::ExternalReferenceKind::Drawing) {
+            continue;
+        }
         if row.status == "Unloaded" {
             continue;
         }
         let Some(found) = &row.found_at else {
-            return Arc::new(scan);
+            if row.status != "NotFound" {
+                return Arc::new(scan);
+            }
+            let Some(dir) = owners
+                .get(&row.parent_key)
+                .and_then(|p| Path::new(p).parent())
+            else {
+                return Arc::new(scan);
+            };
+            // Use the same locator conversion and search policy as the graph resolver.
+            let Ok(locator) = document::external_source_location_from_cad_path(&row.locator)
+                .and_then(|l| document::external_source_location_to_cad_path(&l))
+            else {
+                return Arc::new(scan);
+            };
+            scan.missing.push((dir.to_owned(), locator));
+            continue;
         };
+        owners.insert(row.key, found.as_str());
         let Some(stamp) = file_stamp(found) else {
             return Arc::new(scan);
         };
@@ -3592,15 +3710,21 @@ fn remember_nested_scan(
 }
 
 fn reference_entry_from_row(
-    row: ocs_save::ExternalReferenceRow,
+    mut row: ocs_save::ExternalReferenceRow,
 ) -> crate::io::xref_model::ReferenceEntry {
     use crate::io::xref_model::{RefKind, RefStatus};
-    let mut entry = crate::io::xref_model::ReferenceEntry::new(row.key, row.name, RefKind::DwgXref);
+    graph::refresh_media(&mut row);
+    let kind = match row.kind {
+        ocs_save::ExternalReferenceKind::Drawing => RefKind::DwgXref,
+        ocs_save::ExternalReferenceKind::Image(_) => RefKind::Image,
+        ocs_save::ExternalReferenceKind::Pdf(_) => RefKind::Underlay,
+    };
+    let mut entry = crate::io::xref_model::ReferenceEntry::new(row.key, row.name, kind);
     entry.parent_key = Some(row.parent_key);
     entry.saved_path = row.locator;
     entry.found_at = row.found_at;
     entry.owner_resource = row.owner_resource;
-    entry.source_id = Some(row.source_id);
+    entry.source_id = (kind == RefKind::DwgXref).then_some(row.source_id);
     entry.diagnostic = row.diagnostic;
     entry.status = match row.status.as_str() {
         "Loaded" => RefStatus::Loaded,
@@ -3631,7 +3755,7 @@ pub fn collect_direct_entry_with_prev(
     doc: &document::Document,
     base_dir: &Path,
     unloaded: &std::collections::HashSet<crate::io::xref_model::UnloadKey>,
-    prev: &std::collections::HashMap<u64, std::time::SystemTime>,
+    prev: &std::collections::HashMap<u64, crate::io::xref_model::RefBaseline>,
     key: u64,
 ) -> Option<crate::io::xref_model::ReferenceEntry> {
     collect_entries_impl(doc, base_dir, unloaded, prev, false)
@@ -3643,7 +3767,7 @@ fn collect_entries_impl(
     doc: &document::Document,
     base_dir: &Path,
     unloaded: &std::collections::HashSet<crate::io::xref_model::UnloadKey>,
-    prev: &std::collections::HashMap<u64, std::time::SystemTime>,
+    prev: &std::collections::HashMap<u64, crate::io::xref_model::RefBaseline>,
     deduplicate_nested: bool,
 ) -> Vec<crate::io::xref_model::ReferenceEntry> {
     use crate::io::xref_model::{
@@ -3734,6 +3858,11 @@ fn collect_entries_impl(
     // Include unreferenced definitions too. They are actionable file
     // references (and standard reference managers expose them) rather than
     // silently disappearing from the palette.
+    let xref_owners: HashSet<Handle> = entries
+        .iter()
+        .filter(|e| e.kind == RefKind::DwgXref && e.key != 0)
+        .map(|e| Handle::new(e.key))
+        .collect();
     let mut referenced_images: HashSet<Handle> = HashSet::default();
     for e in doc.entities() {
         if let EntityType::RasterImage(img) = e {
@@ -3746,6 +3875,9 @@ fn collect_entries_impl(
         let ObjectType::ImageDefinition(def) = obj else {
             continue;
         };
+        if xref_owners.contains(&def.owner) {
+            continue;
+        }
         let is_unreferenced = !referenced_images.contains(handle);
         let key = handle.value();
         let mut entry = ReferenceEntry::new(key, file_name_only(&def.file_name), RefKind::Image);
@@ -3780,6 +3912,9 @@ fn collect_entries_impl(
         let ObjectType::UnderlayDefinition(def) = obj else {
             continue;
         };
+        if xref_owners.contains(&def.owner_handle) {
+            continue;
+        }
         let key = handle.value();
         let name = if def.name.trim().is_empty() {
             file_name_only(&def.file_path).to_owned()
@@ -3900,6 +4035,7 @@ fn collect_entries_impl(
                 }
                 let scan = NestedScan {
                     stamps: Vec::new(),
+                    missing: Vec::new(),
                     circular_root: read.circular_root,
                     diagnostic: read.graph_diagnostics.first().cloned(),
                     rows: std::mem::take(&mut read.nested_rows),
@@ -3930,56 +4066,8 @@ fn collect_entries_impl(
         }
     }
 
-    // A drawing saved by AutoCAD also keeps its nested xrefs' block records,
-    // so a nested reference showed up twice: once at the top, once under its
-    // parent (#2838). A top-level row the host never inserts itself, whose
-    // file the walk found under a parent, is that nested row.
     if deduplicate_nested {
-        let nested_files: HashSet<graph::XrefResourceId> = entries
-            .iter()
-            .filter(|e| e.parent_key.is_some())
-            .filter_map(|e| {
-                e.found_at
-                    .as_deref()
-                    .map(|path| graph::desktop_identity(Path::new(path)))
-            })
-            .collect();
-        // The host's copy of a nested record keeps the path it had where the
-        // parent was last saved (another machine's folder), so it may resolve
-        // to another file than the walk did; its name is the nested row's.
-        let nested_names: HashSet<String> = entries
-            .iter()
-            .filter(|e| e.parent_key.is_some())
-            .map(|e| e.name.to_uppercase())
-            .collect();
-        // An insert inside a loaded xref's definition is the parent's own
-        // placement of its nested reference, not the host's (#2838).
-        let xref_records: HashSet<Handle> = doc
-            .block_records
-            .iter()
-            .filter(|br| br.flags.is_xref || br.flags.is_xref_overlay)
-            .map(|br| br.handle)
-            .collect();
-        let inserted: HashSet<String> = doc
-            .entities()
-            .filter_map(|e| match e {
-                document::EntityType::Insert(insert)
-                    if !xref_records.contains(&insert.common.owner_handle) =>
-                {
-                    Some(insert.block_name.to_uppercase())
-                }
-                _ => None,
-            })
-            .collect();
-        entries.retain(|e| {
-            e.parent_key.is_some()
-                || e.kind != RefKind::DwgXref
-                || inserted.contains(&e.name.to_uppercase())
-                || !(nested_names.contains(&e.name.to_uppercase())
-                    || e.found_at.as_deref().is_some_and(|found| {
-                        nested_files.contains(&graph::desktop_identity(Path::new(found)))
-                    }))
-        });
+        hierarchy::prune(doc, &mut entries);
     }
 
     // Stale propagation (plan §3.1): a Loaded parent with a Stale descendant
@@ -5283,6 +5371,11 @@ fn remove_pipe_symbols(doc: &mut Document, name: &str) {
 }
 
 fn remove_dependent_symbols(doc: &mut Document, name: &str, layers_too: bool) {
+    let owner = doc
+        .block_records
+        .get(name)
+        .map(|br| br.handle)
+        .filter(|h| !h.is_null());
     let prefix = format!("{}|", name.to_uppercase());
     let is_dep = |n: &str| n.to_uppercase().starts_with(&prefix);
     // Dependent blocks first — their handles route the owned-entity cleanup.
@@ -5307,6 +5400,8 @@ fn remove_dependent_symbols(doc: &mut Document, name: &str, layers_too: bool) {
                 ObjectType::SortEntitiesTable(t) if dep_brs.contains(&t.block_owner_handle) => {
                     Some(*h)
                 }
+                ObjectType::ImageDefinition(def) if Some(def.owner) == owner => Some(*h),
+                ObjectType::UnderlayDefinition(def) if Some(def.owner_handle) == owner => Some(*h),
                 _ => None,
             })
             .collect();
@@ -5854,6 +5949,89 @@ mod tests {
         unload_reference, XrefStatus,
     };
     use crate::io::xref_model::{Pathtype, RefKind, RefStatus, RefType};
+    #[test]
+    fn nested_media_keep_their_owner_and_never_replace_a_host_definition() {
+        use crate::io::xref_model::{RefKind, RefStatus};
+        use document::entities::RasterImage;
+        use document::objects::{ImageDefinition, ObjectType, UnderlayDefinition};
+        use document::Document;
+
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path();
+        let sub = base.join("parts");
+        std::fs::create_dir(&sub).unwrap();
+        let mut media = Document::new();
+        let image = media.allocate_handle();
+        let mut def = ImageDefinition::with_dimensions("tile.tif", 2, 2);
+        def.handle = image;
+        media
+            .objects
+            .insert(image, ObjectType::ImageDefinition(def));
+        let mut raster = RasterImage::new("tile.tif", Vector3::ZERO, 2., 2.);
+        raster.definition_handle = Some(image);
+        media.add_entity(EntityType::RasterImage(raster)).unwrap();
+        let pdf = media.allocate_handle();
+        let mut def = UnderlayDefinition::pdf("notes.pdf", "1");
+        def.handle = pdf;
+        media
+            .objects
+            .insert(pdf, ObjectType::UnderlayDefinition(def));
+        let drawing = sub.join("sheet.dwg");
+        std::fs::write(
+            &drawing,
+            crate::io::save_to_bytes(&media, "dwg", media.version).unwrap(),
+        )
+        .unwrap();
+        let (mut host, first) = xref_doc_with("WEST", &drawing.to_string_lossy());
+        let mut east = document::tables::BlockRecord::new("EAST");
+        east.handle = host.allocate_handle();
+        east.flags.is_xref = true;
+        east.xref_path = drawing.to_string_lossy().into_owned();
+        let second = east.handle.value();
+        host.block_records.add(east).unwrap();
+        for name in ["WEST", "EAST"] {
+            host.add_entity(EntityType::Insert(document::entities::Insert::new(
+                name,
+                Vector3::ZERO,
+            )))
+            .unwrap();
+        }
+        let direct = host.allocate_handle();
+        let mut local = ImageDefinition::with_dimensions("tile.tif", 2, 2);
+        local.handle = direct;
+        host.objects
+            .insert(direct, ObjectType::ImageDefinition(local));
+        let verify = |doc: &Document, status| {
+            let entries = collect_entries(doc, base, &Default::default());
+            assert_eq!(entries.len(), 7);
+            assert!(entries
+                .iter()
+                .any(|e| e.key == direct.value() && e.parent_key.is_none()));
+            let mut keys = std::collections::HashSet::new();
+            for parent in [first, second] {
+                let child = |kind| {
+                    entries
+                        .iter()
+                        .find(|e| e.parent_key == Some(parent) && e.kind == kind)
+                        .unwrap()
+                };
+                assert_eq!(child(RefKind::Image).status, status);
+                assert_eq!(child(RefKind::Underlay).status, RefStatus::Unreferenced);
+                assert!(keys.insert(child(RefKind::Image).key));
+            }
+        };
+        verify(&host, RefStatus::NotFound);
+        std::fs::write(sub.join("tile.tif"), b"path lookup only").unwrap();
+        for _ in 0..2 {
+            super::resolve_xrefs(&mut host, base);
+            verify(&host, RefStatus::Loaded);
+        }
+        super::strip_resolved_xref_content(&mut host);
+        assert!(host.objects.contains_key(&direct));
+        assert_eq!(host.objects.values().filter(|o| matches!(o,
+            ObjectType::ImageDefinition(_) | ObjectType::UnderlayDefinition(_))).count(), 1);
+    }
+
 
     #[test]
     #[cfg(not(target_arch = "wasm32"))]
@@ -5989,6 +6167,169 @@ mod tests {
 
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
+    fn xref_unloading_hides_saved_mirrors_but_keeps_real_host_placements() {
+        use crate::io::xref_model::{RefStatus, UnloadKey};
+        let dir = xref_tmpdir("hierarchy");
+        let (mid, inner) = write_nested_fixture(&dir);
+        let (mut host, parent) = xref_doc_with("MID", &mid.to_string_lossy());
+        let other = dir.join("other.dwg");
+        std::fs::copy(&inner, &other).unwrap();
+        for (name, path) in [
+            ("SAVED_COPY", &inner),
+            ("DIRECT", &inner),
+            ("INNER", &other),
+        ] {
+            let mut record = document::tables::BlockRecord::new(name);
+            record.flags.is_xref = true;
+            record.handle = host.allocate_handle();
+            record.xref_path = path.to_string_lossy().into_owned();
+            host.block_records.add(record).unwrap();
+        }
+        for name in ["MID", "DIRECT"] {
+            host.add_entity(EntityType::Insert(document::entities::Insert::new(
+                name,
+                Vector3::ZERO,
+            )))
+            .unwrap();
+        }
+        let unloaded = [UnloadKey::Direct(parent)].into_iter().collect();
+        // Open with the parent already unloaded, then reload, unload and reload again.
+        for off in [true, false, true, false] {
+            let loaded = Default::default();
+            let rows = collect_entries(&host, &dir, if off { &unloaded } else { &loaded });
+            assert!(!rows.iter().any(|e| e.name == "SAVED_COPY"));
+            for name in ["DIRECT", "INNER"] {
+                assert!(
+                    rows.iter()
+                        .any(|e| e.name == name && e.parent_key.is_none()),
+                    "{name}"
+                );
+            }
+            assert_eq!(
+                rows.iter()
+                    .any(|e| e.name == "INNER" && e.parent_key == Some(parent)),
+                !off
+            );
+            assert_eq!(
+                rows.iter().find(|e| e.key == parent).unwrap().status == RefStatus::Unloaded,
+                off
+            );
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Saved on another machine, the host's copy can resolve to another file
+    /// of the same name than the parent's walk does (#2838).
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_saved_copy_that_resolves_to_another_folder_is_listed_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let parts = dir.path().join("parts");
+        std::fs::create_dir(&parts).unwrap();
+        let (mid, inner) = write_nested_fixture(&parts);
+        std::fs::copy(&inner, dir.path().join("inner.dwg")).unwrap();
+        let (mut host, _) = xref_doc_with("MID", &mid.to_string_lossy());
+        let mut copy = document::tables::BlockRecord::new("INNER");
+        copy.flags.is_xref = true;
+        copy.handle = host.allocate_handle();
+        copy.xref_path = "C:/Users/other/Desktop/inner.dwg".into();
+        host.block_records.add(copy).unwrap();
+        host.add_entity(EntityType::Insert(document::entities::Insert::new(
+            "MID",
+            Vector3::ZERO,
+        )))
+        .unwrap();
+        let rows = collect_entries(&host, dir.path(), &Default::default());
+        assert_eq!(rows.iter().filter(|e| e.name == "INNER").count(), 1);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn xref_missing_rows_do_not_trigger_a_scan_of_unloaded_drawings() {
+        use crate::io::xref_model::UnloadKey;
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path();
+        let (mid, inner) = write_nested_fixture(base);
+        let other = base.join("direct.dwg");
+        std::fs::rename(&inner, &other).unwrap();
+        let (mut host, parent) = xref_doc_with("MID", &mid.to_string_lossy());
+        for (name, path) in [("INNER", &inner), ("DIRECT", &other)] {
+            let mut record = document::tables::BlockRecord::new(name);
+            record.flags.is_xref = true;
+            record.handle = host.allocate_handle();
+            record.xref_path = path.to_string_lossy().into_owned();
+            host.block_records.add(record).unwrap();
+        }
+        let mut line = document::entities::Line::new();
+        line.common.owner_handle = host.block_records.get("DIRECT").unwrap().handle;
+        host.add_entity(EntityType::Line(line)).unwrap();
+        let off = [UnloadKey::Direct(parent)].into_iter().collect();
+        // Reading MID just to match an unresolved name would hide INNER.
+        // DIRECT has real content, so it must not trigger that read either.
+        let entries = collect_entries(&host, base, &off);
+        assert!(entries.iter().any(|e| {
+            e.name == "INNER" && e.parent_key.is_none() && e.status == RefStatus::NotFound
+        }));
+        assert!(entries.iter().any(|e| e.name == "DIRECT"));
+    }
+
+    #[test]
+    fn unloading_one_occurrence_hides_only_its_descendants() {
+        use crate::io::xref_model::UnloadKey;
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path();
+        let (mid, _) = write_nested_fixture(base);
+        let (mut outer, _) = xref_doc_with("MID", &mid.to_string_lossy());
+        outer
+            .add_entity(EntityType::Insert(document::entities::Insert::new(
+                "MID",
+                Vector3::ZERO,
+            )))
+            .unwrap();
+        let path = base.join("outer.dwg");
+        std::fs::write(
+            &path,
+            crate::io::save_to_bytes(&outer, "dwg", outer.version).unwrap(),
+        )
+        .unwrap();
+        let (mut host, west) = xref_doc_with("WEST", &path.to_string_lossy());
+        let mut east = document::tables::BlockRecord::new("EAST");
+        east.handle = host.allocate_handle();
+        east.flags.is_xref = true;
+        east.xref_path = path.to_string_lossy().into_owned();
+        host.block_records.add(east).unwrap();
+        for name in ["WEST", "EAST"] {
+            host.add_entity(EntityType::Insert(document::entities::Insert::new(
+                name,
+                Vector3::ZERO,
+            )))
+            .unwrap();
+        }
+        let all = collect_entries(&host, base, &Default::default());
+        let id = all.iter().find(|r| r.parent_key == Some(west)).unwrap().key;
+        let off = [UnloadKey::Nested(id)].into_iter().collect();
+        let shown = collect_entries(&host, base, &off);
+        assert_eq!(all.len(), 6);
+        assert_eq!(shown.len(), 5);
+        assert!(!shown.iter().any(|e| e.parent_key == Some(id)));
+        assert_eq!(shown.iter().filter(|e| e.name == "INNER").count(), 1);
+        assert_eq!(
+            shown.iter().find(|e| e.key == id).unwrap().status,
+            crate::io::xref_model::RefStatus::Unloaded
+        );
+        let ids = |rows: Vec<crate::io::xref_model::ReferenceEntry>| {
+            rows.into_iter()
+                .map(|e| (e.key, e.parent_key))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            ids(collect_entries(&host, base, &Default::default())),
+            ids(all)
+        );
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
     fn opening_defers_only_an_unplaced_copy_of_a_loaded_nested_dwg() {
         use super::resolve_xrefs_with_progress;
         let dir = xref_tmpdir("deferred-nested");
@@ -6021,6 +6362,32 @@ mod tests {
         let copy = doc.block_records.get("HOST_COPY").unwrap();
         assert!(!copy.flags.is_xref_unloaded && copy.entity_handles.is_empty());
 
+        let scan_key = super::NestedScanKey {
+            root_key: key.value(),
+            path: super::resolve_path(&copy.xref_path, &dir)
+                .unwrap()
+                .to_string_lossy()
+                .into_owned(),
+            locator: copy.xref_path.clone(),
+            host: doc.source_path.clone(),
+        };
+        let cached = super::nested_scans()
+            .lock()
+            .unwrap()
+            .get(&scan_key)
+            .unwrap();
+        assert!(cached.rows.is_empty() && cached.is_current());
+        let rows = collect_entries(&doc, &dir, &Default::default());
+        assert!(!rows.iter().any(|e| e.name == "HOST_COPY"));
+        assert!(rows.iter().any(|e| e.name == "STANDALONE"));
+        assert!(std::sync::Arc::ptr_eq(
+            &cached,
+            &super::nested_scans()
+                .lock()
+                .unwrap()
+                .get(&scan_key)
+                .unwrap()
+        ));
         doc.add_entity(EntityType::Insert(document::entities::Insert::new(
             "HOST_COPY",
             Vector3::ZERO,
@@ -6089,7 +6456,10 @@ mod tests {
         let (doc, mid_key) = xref_doc_with("MID", &mid_path.to_string_lossy());
         let inner_key = child_key(mid_key, "INNER", &inner_path.to_string_lossy());
         let mut prev = std::collections::HashMap::new();
-        prev.insert(inner_key, UNIX_EPOCH);
+        prev.insert(
+            inner_key,
+            crate::io::xref_model::RefBaseline::Modified(UNIX_EPOCH),
+        );
         let entries =
             collect_entries_with_prev(&doc, &dir, &std::collections::HashSet::new(), &prev);
         let inner = entries
@@ -7022,8 +7392,11 @@ mod tests {
         // through without touching the filesystem (missing file → NotFound,
         // never Stale even with a prev entry).
         let (doc, key) = xref_doc_with("PLAN", "definitely-missing-xyz.dwg");
-        let mut prev: HashMap<u64, SystemTimeAlias> = HashMap::new();
-        prev.insert(key, UNIX_EPOCH + Duration::from_secs(1));
+        let mut prev = HashMap::new();
+        prev.insert(
+            key,
+            crate::io::xref_model::RefBaseline::Modified(UNIX_EPOCH + Duration::from_secs(1)),
+        );
         let entries = super::collect_entries_with_prev(
             &doc,
             std::path::Path::new("."),
@@ -7032,9 +7405,6 @@ mod tests {
         );
         assert_eq!(entries[0].status, RefStatus::NotFound);
     }
-
-    #[allow(dead_code)]
-    type SystemTimeAlias = std::time::SystemTime;
 
     // ── BIND (Task 9) ────────────────────────────────────────────────────
     mod bind_tests {

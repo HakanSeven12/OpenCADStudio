@@ -476,6 +476,16 @@ Plots the active document without any dialog. The `path` extension selects PDF o
 
 Explicitly supplied fields override a layout's stored page setup; unspecified fields keep it. When `plot_style` is supplied, styling defaults to enabled; an explicit `apply_plot_styles:false` disables that table as well. The result reports `{"path":…, "pages":<n>, "page_sizes":[[w,h],…]}` in millimetres.
 
+### `plugin_wait` — wait until plugins have drawn
+
+A plugin may draw from a thread of its own, some time after a drawing is opened or changed. Send this before `plot` to have its graphics in the file:
+
+```json
+{"op":"plugin_wait","quiet_ms":250,"timeout_ms":5000}
+```
+
+It serves the plugins until none has asked anything for `quiet_ms` (default 250, at most 5000), or until `timeout_ms` (default 5000, at most 10000) is over. The answer is `{"ok":true,"settled":true,"waited_ms":…}`; `settled` is `false` when a plugin was still asking at the end. A plugin that works longer than `quiet_ms` without asking anything counts as done, so give slow plugins a longer `quiet_ms`.
+
 ### `embed_image` — attach a picture
 
 Places the picture at `at:[x,y]` with `width` in drawing units (default ≈ pixels/100). The default embeds the raster into the drawing as a self-contained OLE2FRAME (`"kind":"Ole2Frame"`). `"linked":true` stores a `RasterImage` + `ImageDefinition` referencing the file path instead (`"kind":"RasterImage"`) — the image file must then travel with the drawing.

@@ -101,6 +101,7 @@ pub(crate) fn text_area_field<'a>(
     hint: &'a str,
     lines: u16,
     is_disabled: bool,
+    invalid: bool,
     on_action: impl Fn(text_editor::Action) -> Message + 'a,
 ) -> Option<Element<'a, Message>> {
     let content = areas.content(id)?;
@@ -109,7 +110,11 @@ pub(crate) fn text_area_field<'a>(
         .size(12)
         .padding([PAD_Y, 6.0])
         .height(f32::from(lines.max(1)) * LINE_HEIGHT + 2.0 * PAD_Y)
-        .style(crate::ui::style::form::editor_field_style);
+        .style(move |theme: &Theme, status| {
+            let mut style = crate::ui::style::form::editor_field_style(theme, status);
+            mark_edge(theme, &mut style.border, invalid);
+            style
+        });
     if !is_disabled {
         editor = editor.on_action(on_action);
     }
@@ -133,6 +138,7 @@ impl<'a> FormControlView<'a> {
             self.hint(id),
             lines,
             is_disabled,
+            self.marks.is_invalid(id),
             move |action| match &pid {
                 Some(p) => Message::PluginPanel(PluginPanelMsg::TextAreaAction(
                     p.clone(),

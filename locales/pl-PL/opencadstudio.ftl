@@ -15581,3 +15581,10 @@ geomap =
     .no-source = GEOMAP: żadna wczytana wtyczka nie oferuje jeszcze tej mapy dla miejsca rysunku. Pojawi się, gdy tylko któraś ją udostępni.
     .no-viewport = GEOMAP: najpierw wejdź do rzutni; mapę ustawia się dla każdej rzutni osobno.
     .choices = GEOMAP: oczekiwano Aerial, Road, Hybrid lub Off.
+
+clip-photo =
+    .button =
+        Przytnij
+        do zdjęcia
+    .no-background = Nie znaleziono białego ani czarnego tła wokół zdjęcia.
+    .unreadable = Nie można odczytać pliku obrazu.

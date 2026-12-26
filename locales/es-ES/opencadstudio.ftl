@@ -15579,3 +15579,10 @@ geomap =
     .no-source = GEOMAP: ningún complemento cargado ofrece todavía este mapa para el lugar de este dibujo. Aparecerá en cuanto uno lo ofrezca.
     .no-viewport = GEOMAP: active primero una ventana gráfica; el mapa se define por ventana.
     .choices = GEOMAP: se esperaba Aerial, Road, Hybrid u Off.
+
+clip-photo =
+    .button =
+        Recortar a
+        la foto
+    .no-background = No se encontró un fondo blanco o negro alrededor de la foto.
+    .unreadable = No se pudo leer el archivo de imagen.

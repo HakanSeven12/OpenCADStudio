@@ -127,6 +127,39 @@ impl OpenCADStudio {
         handles.len()
     }
 
+    /// Clip to Photo: each selected image to the photo it holds. An image
+    /// without a painted surround stays as it is; its reason is reported.
+    fn clip_selected_images_to_photo(&mut self, i: usize) {
+        let mut clipped: Vec<RasterImage> = Vec::new();
+        for (handle, mut image) in self.selected_raster_images(i) {
+            if self.tabs[i].scene.is_layer_locked(handle) {
+                self.command_line
+                    .push_error(crate::t!("The object is on a locked layer.").as_ref());
+                continue;
+            }
+            match crate::modules::insert::pdf_clip::clip_to_photo(&mut image) {
+                Ok(()) => clipped.push(image),
+                Err(reason) => self
+                    .command_line
+                    .push_error(&format!("{}: {reason}", image.file_path)),
+            }
+        }
+        if clipped.is_empty() {
+            return;
+        }
+        // The boundary depends on the picture and its size only.
+        self.edit_selected_images(i, "IMAGECLIP", |image| {
+            if let Some(done) = clipped
+                .iter()
+                .find(|done| done.file_path == image.file_path && done.size == image.size)
+            {
+                image.clip_boundary = done.clip_boundary.clone();
+                image.clipping_enabled = done.clipping_enabled;
+                image.flags |= ImageDisplayFlags::USE_CLIPPING_BOUNDARY;
+            }
+        });
+    }
+
     /// A slider of the Image tab moved: it shows the value until let go.
     pub(in crate::app) fn image_tab_slide(&mut self, adjust: ImageAdjust, value: u8) {
         crate::ui::ribbon::image_tab::set_draft(adjust, value);
@@ -185,6 +218,7 @@ fn start_imagetab_args(app: &mut OpenCADStudio, command_text: &str, i: usize) ->
             app.tabs[i].active_cmd = Some(Box::new(command));
             return Some(app.finish_dispatch("IMAGECLIP"));
         }
+        "OUTLINE" => app.clip_selected_images_to_photo(i),
         "UNCLIP" => {
             app.edit_selected_images(i, "IMAGECLIP", |image| {
                 let mode = image.clip_boundary.clip_mode;
@@ -357,6 +391,58 @@ mod tests {
             "straight to the boundary: {}",
             command.prompt()
         );
+    }
+
+    #[test]
+    fn clip_to_photo_leaves_out_the_painted_surround_in_one_undo_step() {
+        let dir = std::env::temp_dir().join(format!("ocs_clip_photo_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("folder");
+        let file = |name: &str, photo: std::ops::Range<u32>| {
+            let path = dir.join(name);
+            ::image::RgbImage::from_fn(100, 50, |x, y| {
+                let inside = photo.contains(&x) && (10..40).contains(&y);
+                ::image::Rgb(if inside { [90, 120, 60] } else { [255; 3] })
+            })
+            .save(&path)
+            .expect("picture written");
+            let mut entity = image();
+            if let document::EntityType::RasterImage(image) = &mut entity {
+                image.file_path = path.to_string_lossy().into_owned();
+                // Twice the pixels of the file: the boundary is scaled.
+                image.size = document::types::Vector2::new(200.0, 100.0);
+            }
+            entity
+        };
+        let (mut app, handles) = app_with(vec![file("a.png", 20..80), file("b.png", 0..0)]);
+        select(&mut app, &handles);
+        let _ = app.dispatch_command("_IMAGETAB OUTLINE");
+        let clipped = raster(&app, handles[0]);
+        assert!(clipped.clipping_enabled);
+        let ring = crate::entities::raster_image::image_clip_polygon(&clipped).expect("clipped");
+        assert_eq!(ring.len(), 4, "{ring:?}");
+        assert!(ring.iter().all(|p| {
+            [44.0, 156.0].contains(&p[0]) && [24.0, 76.0].contains(&p[1])
+        }), "{ring:?}");
+        assert!(!raster(&app, handles[1]).clipping_enabled, "nothing but paint");
+        app.automation_op(r#"{"op":"undo"}"#);
+        assert!(!raster(&app, handles[0]).clipping_enabled);
+        // IMAGECLIP's Outline option finds the same boundary.
+        select(&mut app, &handles[..1]);
+        let _ = app.dispatch_command("_IMAGETAB CLIP");
+        let i = app.active_tab;
+        let command = app.tabs[i].active_cmd.as_mut().expect("IMAGECLIP runs");
+        assert!(command.options().iter().any(|option| option.label == "Outline"));
+        let crate::command::CmdResult::Edit(
+            crate::command::result::DocumentEdit::UpdateEntityAndFinish { entity, .. },
+        ) = command.on_text_input("O").expect("an answer")
+        else {
+            panic!("the image is clipped at once");
+        };
+        let document::EntityType::RasterImage(outlined) = entity else {
+            panic!("an image");
+        };
+        assert_eq!(outlined.clip_boundary, clipped.clip_boundary);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -15491,3 +15491,10 @@ geomap =
     .no-source = GEOMAP: yüklü hiçbir eklenti bu çizimin yeri için henüz bu haritayı sunmuyor. Sunulduğunda hemen görünür.
     .no-viewport = GEOMAP: önce bir görünüm penceresine girin; harita her görünüm penceresi için ayrı ayarlanır.
     .choices = GEOMAP: Aerial, Road, Hybrid veya Off bekleniyor.
+
+clip-photo =
+    .button =
+        Fotoğrafa
+        göre kırp
+    .no-background = Fotoğrafın çevresinde beyaz veya siyah arka plan bulunamadı.
+    .unreadable = Görüntü dosyası okunamadı.

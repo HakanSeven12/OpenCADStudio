@@ -15568,3 +15568,10 @@ geomap =
     .no-source = GEOMAP: 로드된 플러그인 중 이 도면의 위치에 이 지도를 제공하는 것이 아직 없습니다. 제공되는 즉시 표시됩니다.
     .no-viewport = GEOMAP: 먼저 뷰포트로 들어가십시오. 지도는 뷰포트마다 설정됩니다.
     .choices = GEOMAP: Aerial, Road, Hybrid 또는 Off가 필요합니다.
+
+clip-photo =
+    .button =
+        사진에 맞게
+        자르기
+    .no-background = 사진 주위에서 흰색 또는 검은색 배경을 찾을 수 없습니다.
+    .unreadable = 이미지 파일을 읽을 수 없습니다.

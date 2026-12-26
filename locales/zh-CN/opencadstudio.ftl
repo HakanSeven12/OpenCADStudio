@@ -15544,3 +15544,10 @@ geomap =
     .no-source = GEOMAP: 尚无已加载的插件为此图形的位置提供该地图。一旦提供即会显示。
     .no-viewport = GEOMAP: 请先进入一个视口；地图按视口设置。
     .choices = GEOMAP: 应为 Aerial、Road、Hybrid 或 Off。
+
+clip-photo =
+    .button =
+        按照片
+        裁剪
+    .no-background = 未在照片周围找到白色或黑色背景。
+    .unreadable = 无法读取图像文件。

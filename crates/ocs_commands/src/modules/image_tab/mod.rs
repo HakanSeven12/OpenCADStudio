@@ -55,6 +55,7 @@ impl CadModule for ImageTabModule {
                     title: "Clipping",
                     tools: vec![
                         large("_IMAGETAB CLIP", "Create Clipping\nBoundary", CLIP),
+                        large("_IMAGETAB OUTLINE", "Clip to\nPhoto", CLIP),
                         large("_IMAGETAB UNCLIP", "Remove\nClipping", UNCLIP),
                         small("_IMAGETAB CLIPSHOW", "Show clipped", CLIP),
                         small(

@@ -15554,3 +15554,10 @@ geomap =
     .no-source = GEOMAP: この図面の場所のマップを提供するプラグインはまだ読み込まれていません。提供され次第表示されます。
     .no-viewport = GEOMAP: 先にビューポートに入ってください。マップはビューポートごとに設定されます。
     .choices = GEOMAP: Aerial、Road、Hybrid、Off のいずれかを指定してください。
+
+clip-photo =
+    .button =
+        写真に合わせて
+        クリップ
+    .no-background = 写真の周囲に白または黒の背景が見つかりませんでした。
+    .unreadable = 画像ファイルを読み取れませんでした。

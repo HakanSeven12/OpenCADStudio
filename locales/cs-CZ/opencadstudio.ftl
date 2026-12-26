@@ -15586,3 +15586,10 @@ geomap =
     .no-source = GEOMAP: žádný načtený zásuvný modul zatím tuto mapu pro místo výkresu nenabízí. Zobrazí se, jakmile ji některý nabídne.
     .no-viewport = GEOMAP: nejprve vstupte do výřezu; mapa se nastavuje pro každý výřez.
     .choices = GEOMAP: očekává se Aerial, Road, Hybrid nebo Off.
+
+clip-photo =
+    .button =
+        Oříznout
+        podle fotky
+    .no-background = Kolem fotky nebylo nalezeno bílé ani černé pozadí.
+    .unreadable = Soubor obrázku nelze přečíst.

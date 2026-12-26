@@ -15557,3 +15557,10 @@ geomap =
     .no-source = GEOMAP: még egyetlen betöltött bővítmény sem kínálja ezt a térképet a rajz helyéhez. Megjelenik, amint valamelyik kínálja.
     .no-viewport = GEOMAP: előbb lépjen be egy nézetablakba; a térkép nézetablakonként állítható.
     .choices = GEOMAP: a várt érték Aerial, Road, Hybrid vagy Off.
+
+clip-photo =
+    .button =
+        Vágás
+        a fotóra
+    .no-background = Nem található fehér vagy fekete háttér a fotó körül.
+    .unreadable = A képfájl nem olvasható.

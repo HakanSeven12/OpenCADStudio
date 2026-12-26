@@ -15578,3 +15578,10 @@ geomap =
     .no-source = GEOMAP: no loaded plugin offers this map for the place of this drawing yet. It shows as soon as one does.
     .no-viewport = GEOMAP: step into a viewport first; the map is set per viewport.
     .choices = GEOMAP: expected Aerial, Road, Hybrid or Off.
+
+clip-photo =
+    .button =
+        Clip to
+        Photo
+    .no-background = No white or black background was found around the photo.
+    .unreadable = The image file could not be read.

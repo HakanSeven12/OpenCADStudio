@@ -4,7 +4,8 @@
 //! dimension nested inside a block. A frozen layer hides the whole reference.
 
 use document::entities::{
-    BoundaryEdge, BoundaryPath, Dimension, DimensionLinear, Hatch, Insert, Line, PolylineEdge,
+    BoundaryEdge, BoundaryPath, Dimension, DimensionLinear, Hatch, Insert, Line, LwPolyline,
+    LwVertex, PolylineEdge,
 };
 use document::tables::Layer;
 use document::types::{Vector2, Vector3};
@@ -74,6 +75,79 @@ fn layers_seen(scene: &Scene) -> Vec<String> {
     layers.sort();
     layers.dedup();
     layers
+}
+
+#[test]
+fn dimension_does_not_rebuild_a_picture_hidden_by_its_layer() {
+    let mut scene = scene_with_parts();
+    scene
+        .define_block_from_owned_entities(
+            vec![line_on("OFF", 0.0)],
+            "HIDDEN_PICTURE",
+            glam::DVec3::ZERO,
+        )
+        .expect("the picture block is created");
+    scene.add_entity(dimension_on("HIDDEN_PICTURE", "OFF"));
+
+    assert!(
+        scene.entity_wires().iter().all(|wire| {
+            wire.points.is_empty()
+                && wire.fill_tris.is_empty()
+                && wire.text_verts.is_empty()
+        }),
+        "an empty picture on an off layer must not fall back to rebuilt dimension lines"
+    );
+}
+
+#[test]
+fn layoff_hides_lines_polylines_and_layer_zero_block_members() {
+    for kind in ["line", "polyline", "block", "xref"] {
+        let mut scene = scene_with_parts();
+        match kind {
+            "line" => {
+                scene.add_entity(line_on("REF", 0.0));
+            }
+            "polyline" => {
+                let mut polyline = LwPolyline::new();
+                polyline.common.layer = "REF".into();
+                polyline.vertices = vec![
+                    LwVertex::new(document::types::Vector2::new(0.0, 0.0)),
+                    LwVertex::new(document::types::Vector2::new(1.0, 0.0)),
+                ];
+                scene.add_entity(EntityType::LwPolyline(polyline));
+            }
+            "block" | "xref" => {
+                scene
+                    .define_block_from_owned_entities(
+                        vec![line_on("0", 0.0)],
+                        "LAYER_ZERO_MEMBER",
+                        glam::DVec3::ZERO,
+                    )
+                    .unwrap();
+                if kind == "xref" {
+                    scene
+                        .session
+                        .document
+                        .block_records
+                        .iter_mut()
+                        .find(|record| record.name == "LAYER_ZERO_MEMBER")
+                        .unwrap()
+                        .flags
+                        .is_xref = true;
+                }
+                let mut insert = Insert::new("LAYER_ZERO_MEMBER", Vector3::ZERO);
+                insert.common.layer = "REF".into();
+                scene.add_entity(EntityType::Insert(insert));
+            }
+            _ => unreachable!(),
+        }
+        let drawn = |scene: &Scene| scene.entity_wires().iter().any(|wire| !wire.points.is_empty());
+        assert!(drawn(&scene), "{kind} should initially be visible");
+
+        scene.session.document.layers.get_mut("REF").unwrap().turn_off();
+        scene.invalidate_layer_visibility(&["REF".into()]);
+        assert!(!drawn(&scene), "LAYOFF must hide {kind} on REF");
+    }
 }
 
 #[test]

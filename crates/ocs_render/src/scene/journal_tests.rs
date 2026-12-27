@@ -1492,6 +1492,36 @@ fn added_insert_updates_insert_hatches_without_rebuilding_the_others() {
     assert!(after_erase.contains_key(&first));
 }
 
+/// A block's solids take their edge colour from the insert, in contrast with what they are drawn
+/// on, as solids outside blocks do.
+#[test]
+fn the_edges_of_a_blocks_meshes_contrast_with_the_background() {
+    use document::entities::{Insert, PolyfaceFace, PolyfaceMesh, PolyfaceVertex};
+    use document::types::{Color, Vector3};
+
+    for (color, light, want) in [
+        (Color::ByBlock, true, [0.0; 3]),
+        (Color::ByBlock, false, [1.0; 3]),
+        (Color::Index(7), true, [0.0; 3]),
+        (Color::Index(7), false, [1.0; 3]),
+    ] {
+        let mut mesh = PolyfaceMesh::new();
+        for (x, y) in [(0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0)] {
+            mesh.add_vertex(PolyfaceVertex::new(Vector3::new(x, y, 0.0)));
+        }
+        mesh.add_face(PolyfaceFace::quad(1, 2, 3, 4));
+        mesh.common.color = color;
+        let mut s = Scene::new();
+        s.view_state.bg_color = if light { [1.0; 4] } else { [0.0, 0.0, 0.0, 1.0] };
+        s.define_block_from_owned_entities(vec![EntityType::PolyfaceMesh(mesh)], "MESHED", glam::DVec3::ZERO)
+            .unwrap();
+        s.add_entity(EntityType::Insert(Insert::new("MESHED", Vector3::ZERO)));
+        let meshes = s.meshes_arc();
+        let edge = meshes[0].edge_color.expect("an edge colour");
+        assert_eq!(edge[..3], want, "{color:?}, light: {light}");
+    }
+}
+
 #[test]
 fn patched_mesh_models_match_a_full_rebuild() {
     use document::entities::{Insert, PolyfaceFace, PolyfaceMesh, PolyfaceVertex};

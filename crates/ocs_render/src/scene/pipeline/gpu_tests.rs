@@ -2732,3 +2732,122 @@ fn headless_captures_in_a_row_keep_nothing_between_them() {
         "GPU validation failed"
     );
 }
+
+/// While the view zooms, the outlines drawn last stay until a thread has found those of the new
+/// zoom; at rest they are what a view opened there gets.
+#[test]
+#[ignore = "requires a GPU adapter"]
+fn a_zoom_keeps_the_outlines_until_the_new_ones_are_found() {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+        .expect("GPU adapter");
+    let (device, queue) = block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        required_limits: adapter.limits(),
+        ..Default::default()
+    }))
+    .expect("GPU device");
+    let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let new = || Pipeline::new(&device, &queue, wgpu::TextureFormat::Bgra8UnormSrgb);
+
+    let body = ocs_solid::model::make_sphere([0.0; 3], 10.0).unwrap();
+    let mesh = crate::scene::model::solid_model::tessellate(
+        &body,
+        crate::scene::model::solid_model::DisplayTolerance::new(0.05),
+    )
+    .unwrap();
+    let mut sphere = MeshLodSet::from_single(MeshModel {
+        name: "7".to_owned(),
+        verts: mesh.positions.iter().map(|p| p.map(|v| v as f32)).collect(),
+        verts_low: Vec::new(),
+        normals: mesh.normals.iter().map(|n| n.map(|v| v as f32)).collect(),
+        indices: mesh.triangles.iter().flat_map(|t| t.map(|i| i as u32)).collect(),
+        triangle_material_handles: Vec::new(),
+        triangle_colors: Vec::new(),
+        color: [1.0; 4],
+        selected: false,
+    });
+    sphere.curved_gens = vec![crate::scene::model::mesh_model::CurvedGen {
+        source: crate::scene::model::silhouette::SilhouetteSource::of_mesh(
+            &mesh.positions,
+            &mesh.normals,
+            &mesh.triangles,
+            &mesh.triangle_faces,
+        ),
+    }]
+    .into();
+    sphere.world_aabb = [-10.0, -10.0, 10.0, 10.0];
+    sphere.z_aabb = [-10.0, 10.0];
+    let sets = [std::sync::Arc::new(sphere)];
+
+    // A view of `height` units along `toward`.
+    let update = |pipeline: &mut Pipeline, height: f32, toward: glam::Vec3, later: bool| {
+        let half = height * 0.5;
+        let view = glam::camera::rh::proj::directx::orthographic(-half, half, -half, half, -1e4, 1e4)
+            * glam::Mat4::from_quat(glam::Quat::from_rotation_arc(toward, glam::Vec3::NEG_Z));
+        let min_size = silhouette_min_size(height / 1000.0, &view);
+        let region = SilhouetteRegion::new(&view, glam::DVec3::ZERO);
+        let key = (1, 1, toward.to_array().map(f32::to_bits), min_size.to_bits(), SilhouetteRegion::key(region), true);
+        pipeline.update_silhouettes(&device, &queue, &sets, key, toward, min_size, region, later);
+    };
+    let drawn = |pipeline: &Pipeline| -> Vec<u32> {
+        pipeline.silhouette_chunks.iter().map(|chunk| chunk.vertices.len() as u32).collect()
+    };
+    let opened = |height: f32, toward: glam::Vec3| {
+        let mut pipeline = new();
+        update(&mut pipeline, height, toward, false);
+        assert!(!drawn(&pipeline).is_empty(), "an outline at {height}");
+        drawn(&pipeline)
+    };
+    let (down, aside) = (glam::Vec3::NEG_Z, glam::Vec3::new(0.6, 0.0, -0.8));
+    let (far, near) = (opened(4000.0, down), opened(40.0, down));
+    assert_ne!(far, near, "the zoom shows in the outline");
+
+    let mut pipeline = new();
+    update(&mut pipeline, 4000.0, down, true);
+    assert_eq!(drawn(&pipeline), far, "the first outlines are waited for");
+    pipeline.silhouettes_slow = true;
+    update(&mut pipeline, 40.0, down, true);
+    assert_eq!(drawn(&pipeline), far, "the zoom keeps them");
+    assert!(pipeline.silhouette_job.is_some() && silhouettes_pending());
+    let found = |pipeline: &Pipeline| {
+        while !pipeline.silhouettes_due() {
+            std::thread::yield_now();
+        }
+    };
+    found(&pipeline);
+    update(&mut pipeline, 40.0, down, true);
+    assert_eq!(drawn(&pipeline), near, "found, they are drawn");
+    assert!(pipeline.silhouette_job.is_none() && !pipeline.silhouettes_due());
+
+    // Where they are found at once, a zoom shows them in its own frame.
+    let mut quick = new();
+    update(&mut quick, 4000.0, down, true);
+    quick.silhouettes_slow = false;
+    update(&mut quick, 40.0, down, true);
+    assert_eq!(drawn(&quick), near);
+
+    // A zoom that turns back keeps the outlines it had.
+    update(&mut pipeline, 4000.0, down, true);
+    found(&pipeline);
+    update(&mut pipeline, 40.0, down, true);
+    assert_eq!(drawn(&pipeline), near);
+    assert!(pipeline.silhouette_job.is_none());
+
+    // A turn draws outlines of its own direction at once, those of its zoom once found.
+    update(&mut pipeline, 4000.0, down, true);
+    update(&mut pipeline, 4000.0, aside, true);
+    assert_eq!(pipeline.silhouette_key.2, aside.to_array().map(f32::to_bits));
+    while pipeline.silhouette_job.is_some() {
+        found(&pipeline);
+        update(&mut pipeline, 4000.0, aside, true);
+    }
+    assert_eq!(drawn(&pipeline), opened(4000.0, aside));
+
+    // A picture, drawn once, waits for its own.
+    update(&mut pipeline, 40.0, aside, false);
+    assert_eq!(drawn(&pipeline), opened(40.0, aside));
+
+    queue.submit([]);
+    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    assert!(block_on(validation.pop()).is_none(), "GPU validation failed");
+}

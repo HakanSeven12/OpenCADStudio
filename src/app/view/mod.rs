@@ -5464,6 +5464,7 @@ impl OpenCADStudio {
         } else if self.tabs[self.active_tab].scene.is_settling() {
             crate::app::tool_windows::main_window_frames().map(Message::Tick)
         } else if crate::scene::pipeline::wire_lod::levels_pending()
+            || crate::scene::pipeline::silhouettes_pending()
             || self.tabs[self.active_tab].scene.walks_pending()
             || self.tabs[self.active_tab].scene.geometry_settling()
         {

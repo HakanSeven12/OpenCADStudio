@@ -27,6 +27,18 @@
 
 - `POINTCLOUDALIGN`, or *Align…* on a floating cloud in the Point Cloud Manager, fits a scan onto clouds that are placed already. Two or three picked pairs give the start, and the fit then works on all points. The window says how well the place is known and in which direction the cloud could still slide. Where several places fit about as well, it lists them and chooses none. The drawing changes only with *Accept*, in one undo step (#6017, part 3 of #5841).
 
+## Adjusting all point clouds together
+
+- `POINTCLOUDADJUST` fits every two placed scans that overlap onto each other and adjusts them all at once, as a survey network is. Scans can be fixed, move, move together as a group, or be left out, and points with known coordinates hold or check them. The window shows how far each scan moves and how well it is then known, names a pair that does not agree, and saves a report as text and CSV. No scan moves before *Accept* (#6041).
+
+## Parts lists and balloons
+
+- `PARTSLIST` places a table of the parts a layout viewport shows, with their quantities, and `AUTOBALLOON` numbers the parts in view with balloons whose leaders keep clear of each other. `PARTSLISTEDIT`, or a double click on either, changes numbers, names and order, and leaves parts out (#6050).
+
+## Gaps in hatch boundaries
+
+- When `HATCH` or `GRADIENT` finds no closed boundary, each gap that keeps the picked area open gets a red X. **Zoom to gap** goes to it, and **CLose gap** repairs it and goes on to the next; after the last one the area is filled (#6025).
+
 ## Fixes for scripts, plots and damaged files
 
 - **Drafting Settings:** while the dialog is open, a click on ortho, polar tracking, object snap, object snap tracking or dynamic input in the status bar works, and OK no longer sets the old state back (#6021).
@@ -38,6 +50,15 @@
 - **Named views:** a view saved with a named UCS keeps it, in a drawing from here as in one from AutoCAD: the name was not saved, and in a DWG it was read as the UCS it is based on. Restoring the view makes the named UCS current again. A named UCS that is moved or turned afterwards no longer goes on under its old name (hakanaktt/acadrust#1939).
 - **`ZOOM` Previous** steps back through up to 100 views instead of changing places with one, and the new **Next** (`ZN`) steps forward again. Wheel steps in quick succession are one step, and each layout, viewport and model tile has its own list (#6023).
 - **Enter** at an empty prompt repeats the last command also when it ended at once: `ERASE` or `EXPLODE` on selected objects, a picked suggestion, or a ribbon button. Undo and Redo from the ribbon do not count, as Ctrl+Z does not (#6024).
+- **Dimensions** go with their layer on `LAYOFF` and `LAYISO`: one whose picture is on an off layer was drawn again from its definition (#6028).
+- **Large references** open faster: a new reference no longer searches the drawing for an old copy of itself, and its layers are replaced at once (#6029).
+- **Going from a sheet to the Model tab and back** in a drawing with large references no longer builds their lines again when memory is short: both keep the geometry they share, and it counts once (#6052).
+- **Reopening a DWG:** the layout another program left open is shown, also when this program had saved the drawing with another one open (#6048).
+- **Command line:** the lines above the input can be selected and copied, and a click on them no longer goes through to the drawing. **Ctrl+V** after a copy of objects pastes what was copied in another program since, on every system (#6031).
+- **Layer Manager:** a new layer stays below the current one while its name is typed, also in a sorted or searched list (#6049).
+- **Quick Access Toolbar:** Options › Display › Window Elements sets how wide the layer list is, up to 600 pixels. In a narrow window it gives way before a button does (#6051).
+- **Android:** Ctrl, Shift and Alt of a keyboard work, for shortcuts such as Ctrl+Z and for orbiting with Shift (#6027).
+- **Imports:** IGES files bring their lines, arcs, circles and points, and a spline ends where the file ends it (#6042, #6043). OBJ files with continued lines or an unreadable vertex keep their faces (#6034, #6036). 3DS files keep accented names and the faces without a material (#6037, #6038). WMF texts are read in the character set of their font, and a restored drawing state brings back its pen (#6039, #6040). Quantized glTF models come in at full size (#6035). A file embedded in a drawing keeps the accents in its name (#6044).
 - **Dynamic input:** a polar point such as `@1.5<-12` keeps its `<` on keyboards that type it with Shift. `MOVE`, `STRETCH` and `CIRCLE` took it as the temporary Center snap and went to another point without a word (#5997).
 - A drawing written by a script, with its objects on map coordinates and its view left at the origin, opens on its objects instead of an empty screen (#5998).
 - **`--serve`:** plugins are served while no request comes in over stdin, and the new operation `plugin_wait` waits until they have drawn, so the first `plot` after opening a drawing or `OOPS` has their graphics (#5940).
@@ -378,6 +399,12 @@ Attaching a point cloud asks whether it is georeferenced and whether it is scale
 ## Plugin API v104
 
 A plugin can ask how the user moved, turned, scaled, mirrored or copied whole objects, with the matrix and the handles, so coordinates it keeps on them go along (`drawing.edits@1`, #5967). It can say that its graphics for a change are there (`drawing.drawn@1`), and `plugin_wait` waits for that with `"plugins"` (#5940).
+
+## Plugin API v107
+
+- The lines, polylines, circles and arcs a plugin shows with an object can have a lineweight of their own (`entity.graphics_set@1`, #6046).
+- A plugin that keeps coordinates in records of the drawing can make a save wait until it has moved them along (`drawing.drawn@1` with `before_save`, #6026).
+- The start a plugin gives to an empty attribute stays as it is (#6047). Going to another drawing and back no longer makes an undo step of an aborted plugin command (#6033).
 
 ## Plugin API v105
 

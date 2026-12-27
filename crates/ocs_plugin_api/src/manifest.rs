@@ -629,8 +629,14 @@
 /// what is drawn before the object. Nothing is appended to the wire; an older
 /// host answers `InvalidPart`.
 ///
+/// v107 lets the stroked parts of `entity.graphics_set@1` take a
+/// `"lineweight"` of their own (#6046), and `drawing.drawn@1` a
+/// `"before_save"` that makes saves wait for the plugin (#6026). Nothing is
+/// appended to the wire; an older host answers `InvalidPart` and
+/// `InvalidRequest`.
+///
 /// [`ListTreeRow`]: crate::dialog::ListTreeRow
-pub const API_VERSION: u32 = 106;
+pub const API_VERSION: u32 = 107;
 
 /// Oldest plugin API major the current host still loads. This keeps previously
 /// compiled cdylibs usable as long as their vtable layout is a prefix of the

@@ -6,7 +6,7 @@
 //! drawing: never saved, no undo step, and gone with the drawing or the plugin.
 
 use document::entities::EntityCommon;
-use document::types::{Transform, Vector3};
+use document::types::{LineWeight, Transform, Vector3};
 use document::{EntityType, Handle};
 use rustc_hash::FxHashMap;
 use std::collections::BTreeMap;
@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 pub struct AttachedGraphics {
     /// The parts as entities; the layer, colour and the rest of their common
     /// data come from the object when they are drawn.
-    pub parts: Vec<(EntityType, PartColor)>,
+    pub parts: Vec<(EntityType, PartLook)>,
     /// Where the parts hang when they are given in paper units: they are
     /// drawn about this point, times the annotation scale of the view.
     pub paper_anchor: Option<Vector3>,
@@ -33,8 +33,14 @@ impl AttachedGraphics {
     }
 }
 
-/// The colour index of a part, or the object's own colour.
-pub type PartColor = Option<u8>;
+/// What a part has of its own; `None` is as the object has it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PartLook {
+    /// A colour index.
+    pub color: Option<u8>,
+    /// How wide its lines are (API v107, #6046).
+    pub line_weight: Option<LineWeight>,
+}
 
 /// Every plugin's graphics in one drawing, by plugin and object.
 #[derive(Clone, Debug, Default)]
@@ -146,12 +152,15 @@ impl AttachedStore {
                     Transform::from_scale(scale).then(&Transform::from_translation(anchor))
                 });
                 let common = &common;
-                graphics.parts.iter().map(move |(part, color)| {
+                graphics.parts.iter().map(move |(part, look)| {
                     let mut part = part.clone();
                     *part.common_mut() = common.clone();
-                    if let Some(index) = color {
+                    if let Some(weight) = look.line_weight {
+                        part.common_mut().line_weight = weight;
+                    }
+                    if let Some(index) = look.color {
                         let own = part.common_mut();
-                        own.color = document::types::Color::Index(*index);
+                        own.color = document::types::Color::Index(index);
                         own.color_name = None;
                         own.color_book_handle = None;
                     }

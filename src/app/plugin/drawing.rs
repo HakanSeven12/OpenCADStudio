@@ -671,7 +671,7 @@ const LINEWEIGHTS: [i16; 24] = [
     211,
 ];
 
-fn lineweight_in(weight: ObjectLineweight) -> Result<LineWeight, Refusal> {
+pub(super) fn lineweight_in(weight: ObjectLineweight) -> Result<LineWeight, Refusal> {
     Ok(match weight {
         ObjectLineweight::Named(Inherited::ByLayer) => LineWeight::ByLayer,
         ObjectLineweight::Named(Inherited::ByBlock) => LineWeight::ByBlock,

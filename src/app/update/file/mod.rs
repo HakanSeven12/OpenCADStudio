@@ -205,6 +205,8 @@ use crate::output::pdf_export::{PdfPageInput, PlotContent};
 mod settings;
 mod open;
 mod save;
+#[cfg(not(target_arch = "wasm32"))]
+mod plugins_before_save;
 mod save_preview;
 mod autosave;
 pub(in crate::app) mod plot;

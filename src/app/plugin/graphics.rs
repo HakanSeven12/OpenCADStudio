@@ -15,7 +15,7 @@ use document::entities::{
 use document::types::{Vector2, Vector3};
 use document::{EntityType, Handle};
 use ocs_plugin_api::ops::{self, OpItemOutcome, OpItemResult, OpRequest, OpResponse};
-use ocs_session::attached_graphics::{AttachedGraphics, PartColor};
+use ocs_session::attached_graphics::{AttachedGraphics, PartLook};
 use serde_json::Value;
 
 use crate::app::plugin::ops::OpContext;
@@ -270,14 +270,14 @@ fn coordinates(value: &Value) -> Option<Vector3> {
 }
 
 /// One part as the entity that draws it.
-fn part(value: &Value) -> Result<(EntityType, PartColor), String> {
+fn part(value: &Value) -> Result<(EntityType, PartLook), String> {
     let map = value.as_object().ok_or("not a JSON object")?;
     let kind = map.get("kind").and_then(Value::as_str).ok_or("\"kind\" is missing")?;
     let known: &[&str] = match kind {
-        "line" => &["a", "b"],
-        "polyline" => &["points", "closed"],
-        "circle" => &["center", "radius"],
-        "arc" => &["center", "radius", "start_deg", "end_deg"],
+        "line" => &["a", "b", "lineweight"],
+        "polyline" => &["points", "closed", "lineweight"],
+        "circle" => &["center", "radius", "lineweight"],
+        "arc" => &["center", "radius", "start_deg", "end_deg", "lineweight"],
         "fill" | "wipeout" => &["points"],
         "text" => &["at", "value", "height", "style", "rotation_deg", "anchor", "width_factor"],
         other => {
@@ -304,6 +304,17 @@ fn part(value: &Value) -> Result<(EntityType, PartColor), String> {
                 .ok_or("\"color\" is a colour index, 1 to 255")?,
         ),
     };
+    let line_weight = match map.get("lineweight") {
+        None => None,
+        Some(weight) => Some(
+            serde_json::from_value(weight.clone())
+                .map_err(|_| "a \"lineweight\" is millimetres or \"bylayer\"".to_owned())
+                .and_then(|weight| {
+                    super::drawing::lineweight_in(weight).map_err(|(_, message)| message)
+                })?,
+        ),
+    };
+    let look = PartLook { color, line_weight };
     let at = |key: &str| {
         map.get(key).and_then(coordinates).ok_or_else(|| format!("{key:?} is a point [x, y, z]"))
     };
@@ -417,7 +428,7 @@ fn part(value: &Value) -> Result<(EntityType, PartColor), String> {
             EntityType::Text(text)
         }
     };
-    Ok((entity, color))
+    Ok((entity, look))
 }
 
 #[cfg(test)]

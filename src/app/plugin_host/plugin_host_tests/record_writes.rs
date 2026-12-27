@@ -258,7 +258,7 @@ fn a_new_drawing_takes_over_nothing_kept_by_handle() {
         visibility.reference_only.set(handle, true);
         visibility.object_isolation.hidden.insert(handle);
         let graphics = ocs_session::attached_graphics::AttachedGraphics {
-            parts: vec![(EntityType::Point(Point::new()), None)],
+            parts: vec![(EntityType::Point(Point::new()), Default::default())],
             paper_anchor: None,
             replaces: true,
             source: "mark".into(),

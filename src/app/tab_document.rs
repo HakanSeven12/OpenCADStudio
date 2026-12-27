@@ -298,6 +298,10 @@ pub(super) struct DocumentTab {
     /// (`drawing.drawn@1`).
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) plugins_drawn: std::collections::BTreeMap<String, u64>,
+    /// The plugins a save of this drawing waits for until they are done with
+    /// its last change (`drawing.drawn@1` with `before_save`, #6026).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) saves_wait_for: std::collections::BTreeSet<String>,
     /// The staged provisional preview overlays (API v52, stage S09 part 3):
     /// one set per authenticated plugin. Display-session state — never
     /// persisted, never in undo; a set dies with its plugin, with the tab,
@@ -1204,6 +1208,8 @@ impl DocumentTab {
             read_grants: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             plugins_drawn: Default::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            saves_wait_for: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             plugin_overlays: Default::default(),
             plugin_dirty_entities: Default::default(),

@@ -56,7 +56,10 @@ pub const OP_DRAWING_EDITS: &str = "drawing.edits@1";
 /// Tells the host that the plugin is done with what the document change of
 /// `version` asked of it (API v104, #5940), above all with its graphics. One
 /// item, `{"version": n}`; the answer is `{"version": n}`, the last it said.
-/// An automation client waits for it with `plugin_wait`.
+/// An automation client waits for it with `plugin_wait`. With
+/// `"before_save": true` in the item (API v107, #6026) a save of this drawing
+/// waits for the plugin from then on, until it has said this for the last
+/// change; `false` ends that.
 pub const OP_DRAWING_DRAWN: &str = "drawing.drawn@1";
 
 /// Changes the drawing. Each item is a [`DrawingChange`]; the request is

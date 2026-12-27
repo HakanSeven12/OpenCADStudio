@@ -351,3 +351,52 @@ fn a_paper_mask_follows_the_annotation_scale() {
     assert_ne!(before, after);
     assert!((width(&app) - 4.0 * after).abs() < 1e-1, "{} at {after}", width(&app));
 }
+
+/// #6046: a part has a lineweight of its own, and one without has the
+/// object's.
+#[test]
+fn a_part_has_a_lineweight_of_its_own() {
+    let (mut app, owner) = drawing();
+    let i = app.active_tab;
+    if let Some(entity) = app.tabs[i].scene.session.document.get_entity_mut(owner) {
+        entity.common_mut().line_weight = document::types::LineWeight::Value(35);
+    }
+    let frame = |weights: [Value; 3]| {
+        let parts: Vec<Value> = weights
+            .into_iter()
+            .enumerate()
+            .map(|(k, weight)| {
+                let y = 1000.0 * (k + 1) as f64;
+                let mut part = serde_json::json!({
+                    "kind": "polyline", "points": [[0, y], [500, y], [500, y + 100.0]],
+                });
+                if !weight.is_null() {
+                    part["lineweight"] = weight;
+                }
+                part
+            })
+            .collect();
+        serde_json::json!({"owner": format!("{:X}", owner.value()), "mode": "replace", "parts": parts})
+    };
+    let set = |app: &mut OpenCADStudio, item: Value| invoke(app, OP_GRAPHICS_SET, &[item]).remove(0);
+    set(&mut app, frame([0.15.into(), 0.6.into(), Value::Null])).expect("shown");
+    let common = app.tabs[i].scene.session.document.get_entity(owner).unwrap().common().clone();
+    let shown = app.tabs[i].scene.session.visibility.attached_graphics.entities(&common, 1.0);
+    let weights: Vec<_> = shown.iter().map(|part| part.common().line_weight).collect();
+    use document::types::LineWeight::Value as Hundredths;
+    assert_eq!(weights, [Hundredths(15), Hundredths(60), Hundredths(35)]);
+    // Drawn as wide as lines of those weights are.
+    let mut drawn: Vec<(i64, f32)> = wires(&app)
+        .iter()
+        .filter(|wire| !wire.points.is_empty())
+        .map(|wire| ((wire.points[0][1] / 1000.0).round() as i64, wire.line_weight_px))
+        .collect();
+    drawn.sort_by_key(|(row, _)| *row);
+    let [(1, thin), (2, thick), (3, own)] = drawn[..] else { panic!("{drawn:?}") };
+    assert!(thin < own && own < thick, "{drawn:?}");
+    // Not one a drawing file has, and not for a fill.
+    assert_eq!(set(&mut app, frame([0.61.into(), Value::Null, Value::Null])), Err("InvalidPart".into()));
+    let fill = serde_json::json!({"owner": format!("{:X}", owner.value()), "mode": "append",
+        "parts": [{"kind": "fill", "points": [[0, 0], [1, 0], [1, 1]], "lineweight": 0.15}]});
+    assert_eq!(set(&mut app, fill), Err("InvalidPart".into()));
+}

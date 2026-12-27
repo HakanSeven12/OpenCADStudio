@@ -1,7 +1,7 @@
 //! What a plugin that keeps data on the drawing's objects asks after a change
 //! (API v104): `drawing.edits@1`, how whole objects were moved and copied
 //! (#5967), and `drawing.drawn@1`, its word that it has dealt with the change
-//! (#5940).
+//! (#5940), for which a save can wait (#6026).
 
 use document::Handle;
 use ocs_plugin_api::ops::{self, MAX_OP_JSON_BYTES, OpItemOutcome, OpItemResult, OpRequest, OpResponse};
@@ -110,8 +110,12 @@ pub(crate) fn edits(context: &mut OpContext<'_, '_>, request: &OpRequest) -> Res
 
 /// Serves `drawing.drawn@1`.
 pub(crate) fn drawn(context: &mut OpContext<'_, '_>, request: &OpRequest) -> Result<OpResponse, String> {
-    serve(context, request, &["version"], |context, args| {
+    serve(context, request, &["version", "before_save"], |context, args| {
         let version = whole(args, "version")?;
+        if let Some(wait) = args.get("before_save") {
+            let wait = wait.as_bool().ok_or("\"before_save\" is true or false")?;
+            context.session.set_save_waits_for(context.plugin_id, wait);
+        }
         Ok(json!({ "version": context.session.note_plugin_drawn(context.plugin_id, version) }))
     })
 }

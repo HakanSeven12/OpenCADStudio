@@ -470,6 +470,9 @@ pub fn remap_eed_apps(
             remap(&mut attribute.common.extended_data);
         }
     }
+    for data in crate::entities::doc_edit::subentity_data_mut(entity) {
+        remap(&mut data.extended_data);
+    }
 }
 
 /// Merge the clipboard's block definitions and multileader styles, and point

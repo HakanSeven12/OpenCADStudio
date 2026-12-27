@@ -125,6 +125,11 @@ const BUILTIN: &[&str] = &[
 /// (`vector3_to_py`/`py_to_vector3`, etc.) rather than generated ones.
 const SPECIAL: &[&str] = &["Vector3", "Vector2", "Handle", "Color"];
 
+/// What a VERTEX or SEQEND record has attached (XDATA, reactors, extension
+/// dictionary). As the common data of a sub-record it is no part of the
+/// scripted model.
+const ATTACHED: &str = "SubentityData";
+
 enum Classify {
     /// A C-like enum: every variant is a unit variant. Represented in Python
     /// as its variant name (a plain string).
@@ -192,7 +197,7 @@ fn helper_closure(manifest: &Manifest, registry: &TypeRegistry) -> Vec<String> {
         };
         let override_def = manifest.overrides.get(kind);
         for f in &info.fields {
-            if f.name == "common" {
+            if f.name == "common" || f.type_id.as_str() == ATTACHED {
                 continue;
             }
             if override_def
@@ -226,7 +231,7 @@ fn helper_closure(manifest: &Manifest, registry: &TypeRegistry) -> Vec<String> {
             panic!("entity_manifest.json: type {name} (reached transitively) is not in the type registry");
         };
         for f in &info.fields {
-            if f.type_id.as_str() != "EntityCommon" {
+            if !["EntityCommon", ATTACHED].contains(&f.type_id.as_str()) {
                 queue.push(f.type_id.as_str().to_string());
             }
         }
@@ -683,7 +688,7 @@ fn gen_struct(name: &str, info: &TypeInfo, registry: &TypeRegistry, required: &[
     let mut default_fields = String::new();
     let mut allowed: Vec<String> = Vec::new();
     for f in &info.fields {
-        if f.type_id.as_str() != "EntityCommon" {
+        if !["EntityCommon", ATTACHED].contains(&f.type_id.as_str()) {
             allowed.push(format!("\"{}\"", f.name));
         }
     }
@@ -702,6 +707,11 @@ fn gen_struct(name: &str, info: &TypeInfo, registry: &TypeRegistry, required: &[
         ""
     };
     for f in &info.fields {
+        if f.type_id.as_str() == ATTACHED {
+            from_dict_fields.push_str(&format!("        {}: None,\n", f.name));
+            default_fields.push_str(&format!("        {}: None,\n", f.name));
+            continue;
+        }
         if f.type_id.as_str() == "EntityCommon" {
             // A sub-record's own common data (layer, XDATA, handles) is not part
             // of the scripted model; it defaults on the way in.
@@ -810,7 +820,7 @@ fn resolve_entity_fields(
     let override_def = manifest.overrides.get(kind).cloned().unwrap_or_default();
     let mut out = Vec::new();
     for f in &info.fields {
-        if f.name == "common" {
+        if f.name == "common" || f.type_id.as_str() == ATTACHED {
             continue;
         }
         let field_override = override_def.fields.get(&f.name).cloned();

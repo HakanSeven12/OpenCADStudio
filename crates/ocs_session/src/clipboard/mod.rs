@@ -404,6 +404,9 @@ impl ClipboardDeps {
                     note_apps(&attribute.common.extended_data);
                 }
             }
+            for xdata in crate::entities::doc_edit::subentity_xdata(e) {
+                note_apps(xdata);
+            }
         }
         let app_ids = doc
             .app_ids

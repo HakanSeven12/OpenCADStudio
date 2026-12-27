@@ -79,6 +79,44 @@ pub fn sync_attribute_flag(document: &mut document::Document, name: &str) {
     }
 }
 
+/// The extended data, reactors and extension dictionaries `entity` holds for
+/// its VERTEX and SEQEND records.
+pub fn subentity_data_mut(entity: &mut EntityType) -> Vec<&mut document::entities::SubentityData> {
+    let (vertices, end) = match entity {
+        EntityType::Polyline2D(p) => {
+            (p.vertices.iter_mut().filter_map(|v| v.subentity.as_deref_mut()).collect(), &mut p.seqend_data)
+        }
+        EntityType::Polyline3D(p) => {
+            (p.vertices.iter_mut().filter_map(|v| v.subentity.as_deref_mut()).collect(), &mut p.seqend_data)
+        }
+        EntityType::PolyfaceMesh(m) => (Vec::new(), &mut m.seqend_data),
+        EntityType::PolygonMesh(m) => (Vec::new(), &mut m.seqend_data),
+        EntityType::Insert(insert) => (Vec::new(), &mut insert.seqend_data),
+        _ => return Vec::new(),
+    };
+    let mut data: Vec<_> = vertices;
+    data.extend(end.as_deref_mut());
+    data
+}
+
+/// The extended data of the VERTEX and SEQEND records `entity` holds.
+pub fn subentity_xdata(entity: &EntityType) -> Vec<&document::xdata::ExtendedData> {
+    let (vertices, end) = match entity {
+        EntityType::Polyline2D(p) => {
+            (p.vertices.iter().filter_map(|v| v.subentity.as_deref()).collect(), &p.seqend_data)
+        }
+        EntityType::Polyline3D(p) => {
+            (p.vertices.iter().filter_map(|v| v.subentity.as_deref()).collect(), &p.seqend_data)
+        }
+        EntityType::PolyfaceMesh(m) => (Vec::new(), &m.seqend_data),
+        EntityType::PolygonMesh(m) => (Vec::new(), &m.seqend_data),
+        EntityType::Insert(insert) => (Vec::new(), &insert.seqend_data),
+        _ => return Vec::new(),
+    };
+    let data: Vec<_> = vertices;
+    data.into_iter().chain(end.as_deref()).map(|data| &data.extended_data).collect()
+}
+
 /// Give a freshly-cloned entity brand-new handles for every *inline*
 /// sub-entity that stores one (INSERT attributes, polyline and mesh
 /// vertices, polyface faces, and the SEQEND of each).
@@ -89,6 +127,11 @@ pub fn sync_attribute_flag(document: &mut document::Document, name: &str) {
 /// vertices, or drop them). An LwPolyline's vertices have no handle.
 /// Shared with the clipboard paste path. (#129)
 pub fn reset_clone_subhandles(doc: &mut document::Document, entity: &mut EntityType) {
+    // The dictionaries of its vertices are the source's, as its own is.
+    for data in subentity_data_mut(entity) {
+        data.reactors.clear();
+        data.xdictionary_handle = None;
+    }
     match entity {
         EntityType::Table(table) => {
             // A table exclusively owns its anonymous picture block. The

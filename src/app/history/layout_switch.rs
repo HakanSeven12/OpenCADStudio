@@ -14,6 +14,7 @@ use document::{Document, EntityType, Handle};
 /// `current` open. What still differs then is an edit.
 pub(super) fn take_over(before: &mut Document, after: &Document, current: &str) {
     take_over_header(before, after, current);
+    take_over_text_style(before, after);
     take_over_open_layout(before, after);
     let is_model_view = |view: &&VPort| view.name.eq_ignore_ascii_case("*Active");
     let named = |document: &Document| -> Vec<VPort> {
@@ -58,6 +59,23 @@ fn take_over_header(before: &mut Document, after: &Document, current: &str) {
     old.paper_space_insertion_base = Vector3::new(base.0, base.1, base.2);
     old.paper_space_limits_min = Vector2::new(min.0, min.1);
     old.paper_space_limits_max = Vector2::new(max.0, max.1);
+}
+
+/// The header of a new drawing names the text style of its dimensions; going to
+/// another drawing adds that style's handle. The style is still the same.
+fn take_over_text_style(before: &mut Document, after: &Document) {
+    let (old, new) = (&mut before.header, &after.header);
+    let same = |name: &str| name.eq_ignore_ascii_case(&old.dim_text_style_name);
+    if old.dim_text_style_handle.is_null()
+        && same(&new.dim_text_style_name)
+        && after
+            .text_styles
+            .iter()
+            .any(|style| style.handle == new.dim_text_style_handle && same(&style.name))
+    {
+        old.dim_text_style_handle = new.dim_text_style_handle;
+        old.dim_text_style_name.clone_from(&new.dim_text_style_name);
+    }
 }
 
 /// `CTAB`, the drawing variable that names the open layout. The first switch
@@ -107,4 +125,39 @@ pub(super) fn same_but_for_view(before: &EntityType, after: &EntityType) -> bool
     old.lens_length = new.lens_length;
     old.common.raw_record = new.common.raw_record.clone();
     old == *new
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scene::creation_style as styles;
+
+    /// Going to another drawing and back gives the header the handle of the
+    /// text style it only named; another style is an edit (#6033).
+    #[test]
+    fn the_named_text_style_getting_its_handle_is_no_edit() {
+        let mut before = Document::new();
+        styles::ensure_metric_text_styles(&mut before);
+        before.header.current_dimstyle_handle = styles::ensure_iso_dim_style(&mut before);
+        before.header.current_dimstyle_name = "ISO-25".into();
+        styles::stamp_header_dim_overrides(&mut before, None);
+        before.header.dim_text_style_handle = Handle::NULL;
+
+        let mut after = before.clone();
+        let overrides = styles::header_dim_overrides(&after);
+        styles::stamp_header_dim_overrides(&mut after, overrides.as_ref());
+        assert!(!after.header.dim_text_style_handle.is_null() && before != after);
+        let mut same = before.clone();
+        take_over(&mut same, &after, "Model");
+        assert!(same == after);
+
+        let other = after.text_styles.iter().find(|style| {
+            !style.name.eq_ignore_ascii_case(&before.header.dim_text_style_name)
+        });
+        let (name, handle) = other.map(|style| (style.name.clone(), style.handle)).expect("another style");
+        after.header.dim_text_style_name = name;
+        after.header.dim_text_style_handle = handle;
+        take_over(&mut before, &after, "Model");
+        assert!(before != after);
+    }
 }

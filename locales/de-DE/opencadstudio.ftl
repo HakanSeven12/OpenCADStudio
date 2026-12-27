@@ -13627,6 +13627,7 @@ cui =
     .prop-own-icon = Eigenes Symbol (sonst das zuletzt gewählte Werkzeug)
     .prop-control = Art
     .separator-hint = Eine Linie zwischen zwei Gruppen von Schaltflächen.
+    .spacer-hint = Ein leerer Abstand zwischen zwei Gruppen von Schaltflächen.
     .kept-hint = OCS verwendet dieses Element nicht. Es bleibt unverändert und wird wieder gespeichert.
     .pick-toolbar = Wählen Sie links einen Werkzeugkasten oder eines seiner Elemente.
     .bad-title = Ein Name darf Buchstaben, Ziffern, -, _ und Leerzeichen enthalten.

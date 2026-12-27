@@ -411,6 +411,13 @@ impl<'a, 'input> Reader<'a, 'input> {
                     }
                     PanelItem::Split(split)
                 }
+                "RibbonSeparator"
+                    if attr(child, "SeparatorStyle")
+                        .trim()
+                        .eq_ignore_ascii_case("spacer") =>
+                {
+                    PanelItem::Spacer
+                }
                 "RibbonSeparator" => PanelItem::Separator,
                 "RibbonControl" | "RibbonGalleryControl" => {
                     match control_from_name(attr(child, "Id")) {

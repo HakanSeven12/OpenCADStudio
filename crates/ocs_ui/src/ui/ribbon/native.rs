@@ -318,7 +318,12 @@ fn split_to_item(split: &SplitDef, intern: Intern<'_>) -> Option<RibbonItem> {
         },
         ButtonStyle::SmallWithText => RibbonItem::LabeledDropdown {
             id,
-            label: intern(&split.title),
+            // Without one it names the tool picked.
+            label: if split.behavior == SplitBehavior::Follow {
+                ""
+            } else {
+                intern(&split.title)
+            },
             icon,
             items,
             default,
@@ -352,7 +357,10 @@ fn item_to_ribbon(item: &PanelItem, intern: Intern<'_>) -> Option<RibbonItem> {
         // A centred sub-panel is drawn as the user's panels draw it.
         PanelItem::SubPanel(rows) if !rows.top_justify => None,
         PanelItem::SubPanel(rows) => sub_to_item(rows, intern),
-        PanelItem::Control { .. } | PanelItem::Separator | PanelItem::Kept(_) => None,
+        PanelItem::Control { .. }
+        | PanelItem::Separator
+        | PanelItem::Spacer
+        | PanelItem::Kept(_) => None,
     }
 }
 

@@ -1558,6 +1558,7 @@ fn panel_item_key(item: &PanelItem) -> String {
         PanelItem::Control { kind, .. } => format!("control:{kind:?}").to_lowercase(),
         PanelItem::SubPanel(_) => "sub".to_string(),
         PanelItem::Separator => "separator".to_string(),
+        PanelItem::Spacer => "spacer".to_string(),
         PanelItem::Kept(text) => format!("kept:{text}"),
     }
 }
@@ -1579,7 +1580,7 @@ fn panel_item_title(item: &PanelItem) -> String {
         }
         PanelItem::Control { kind, .. } => format!("{kind:?}"),
         PanelItem::SubPanel(_) => crate::tr!("cui", "sub-panel"),
-        PanelItem::Separator => "———".to_string(),
+        PanelItem::Separator | PanelItem::Spacer => "———".to_string(),
         PanelItem::Kept(text) => kept_name(text),
     }
 }

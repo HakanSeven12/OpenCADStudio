@@ -158,7 +158,10 @@ pub fn add_panel_copy(user: &mut CuiFile, resolved: &CuiFile, panel: &RibbonPane
                     }
                 }
                 PanelItem::SubPanel(rows) => renumber(rows, alias, taken),
-                PanelItem::Control { .. } | PanelItem::Separator | PanelItem::Kept(_) => {}
+                PanelItem::Control { .. }
+                | PanelItem::Separator
+                | PanelItem::Spacer
+                | PanelItem::Kept(_) => {}
             }
         }
     }

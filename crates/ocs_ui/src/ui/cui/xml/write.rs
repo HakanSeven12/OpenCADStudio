@@ -876,13 +876,20 @@ fn write_panel_row(out: &mut String, row: &PanelRow, depth: usize) {
                     close(out, depth + 1, "RibbonSplitButton");
                 }
             }
-            PanelItem::Separator => open(
-                out,
-                depth + 1,
-                "RibbonSeparator",
-                &[("SeparatorStyle", "Line".into())],
-                true,
-            ),
+            PanelItem::Separator | PanelItem::Spacer => {
+                let style = if *item == PanelItem::Spacer {
+                    "Spacer"
+                } else {
+                    "Line"
+                };
+                open(
+                    out,
+                    depth + 1,
+                    "RibbonSeparator",
+                    &[("SeparatorStyle", style.into())],
+                    true,
+                )
+            }
             PanelItem::Control {
                 kind,
                 keytip,

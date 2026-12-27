@@ -325,6 +325,8 @@ pub enum PanelItem {
     SubPanel(SubRows),
     /// A line between the items of a row.
     Separator,
+    /// A gap between the items of a row (`SeparatorStyle="Spacer"`).
+    Spacer,
     /// An element of the file OCS does not know, as its source text: shown
     /// as nothing and written back where it was.
     Kept(String),

@@ -13629,6 +13629,7 @@ cui =
     .prop-own-icon = Ícone próprio (senão a última ferramenta escolhida)
     .prop-control = Tipo
     .separator-hint = Uma linha entre dois grupos de botões.
+    .spacer-hint = Um espaço vazio entre dois grupos de botões.
     .kept-hint = O OCS não usa este elemento. Ele é mantido como está e salvo de volta.
     .pick-toolbar = Escolha à esquerda uma barra ou um de seus itens.
     .bad-title = Um nome pode ter letras, dígitos, -, _ e espaços.

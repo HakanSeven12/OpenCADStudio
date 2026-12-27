@@ -13626,6 +13626,7 @@ cui =
     .prop-own-icon = Biểu tượng riêng (nếu không thì công cụ chọn gần nhất)
     .prop-control = Loại
     .separator-hint = Một đường giữa hai nhóm nút.
+    .spacer-hint = Một khoảng trống giữa hai nhóm nút.
     .kept-hint = OCS không dùng phần tử này. Nó được giữ nguyên và lưu lại.
     .pick-toolbar = Chọn một thanh công cụ hoặc mục của nó ở bên trái.
     .bad-title = Tên có thể gồm chữ, số, -, _ và dấu cách.

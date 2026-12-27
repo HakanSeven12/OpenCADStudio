@@ -13673,6 +13673,7 @@ cui =
     .prop-own-icon = 自身圖示(否則為最後選用的工具)
     .prop-control = 種類
     .separator-hint = 兩組按鈕之間的分隔線。
+    .spacer-hint = 兩組按鈕之間的空白。
     .kept-hint = OCS 不使用此元素。它會原樣保留並寫回。
     .pick-toolbar = 在左側選擇一個工具列或其中的項目。
     .bad-title = 名稱可包含字母、數字、-、_ 和空格。

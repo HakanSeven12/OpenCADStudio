@@ -13627,6 +13627,7 @@ cui =
     .prop-own-icon = Eigen pictogram (anders het laatst gekozen gereedschap)
     .prop-control = Soort
     .separator-hint = Een lijn tussen twee groepen knoppen.
+    .spacer-hint = Een lege ruimte tussen twee groepen knoppen.
     .kept-hint = OCS gebruikt dit element niet. Het blijft zoals het is en wordt weer opgeslagen.
     .pick-toolbar = Kies links een werkbalk of een van de onderdelen.
     .bad-title = Een naam mag letters, cijfers, -, _ en spaties bevatten.

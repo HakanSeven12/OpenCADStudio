@@ -294,6 +294,7 @@ fn ribbon_sample() -> ribbon::RibbonPanelDef {
                         default: String::new(),
                     }),
                     PanelItem::Separator,
+                    PanelItem::Spacer,
                     PanelItem::Control {
                         kind: ControlKind::Layer,
                         keytip: "LA".into(),

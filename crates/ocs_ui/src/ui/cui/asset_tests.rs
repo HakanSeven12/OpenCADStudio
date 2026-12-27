@@ -72,7 +72,10 @@ fn every_title_can_be_translated() {
                     }
                 }
                 PanelItem::SubPanel(sub) => rows(sub, titles),
-                PanelItem::Control { .. } | PanelItem::Separator | PanelItem::Kept(_) => {}
+                PanelItem::Control { .. }
+                | PanelItem::Separator
+                | PanelItem::Spacer
+                | PanelItem::Kept(_) => {}
             }
         }
     }

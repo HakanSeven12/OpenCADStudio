@@ -486,7 +486,7 @@ pub(super) fn cui_codes(
                         }
                     }
                 }
-                PanelItem::Separator | PanelItem::Kept(_) => {}
+                PanelItem::Separator | PanelItem::Spacer | PanelItem::Kept(_) => {}
             }
         }
     }

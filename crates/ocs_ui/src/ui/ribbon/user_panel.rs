@@ -96,6 +96,8 @@ pub(super) enum Part {
     /// Its rows, and whether they sit at the top (off: centred).
     SubPanel(Vec<Vec<Part>>, bool),
     Separator,
+    /// An empty gap.
+    Spacer,
 }
 
 /// One of the user's panels, ready for the ribbon.
@@ -222,7 +224,12 @@ impl Ribbon {
             IconKind::Svg(crate::ui::toolbars::button::placeholder_icon()),
             |(_, _, icon)| *icon,
         );
-        let text = if split.title.trim().is_empty() {
+        // Without a text of its own a small face names the tool picked, as a
+        // large one does (see [`FOLLOW_CHOSEN`]).
+        let names_pick = split.behavior.names_pick() && split.style == ButtonStyle::SmallWithText;
+        let text = if names_pick {
+            ""
+        } else if split.title.trim().is_empty() {
             items.first().map_or("", |(_, label, _)| *label)
         } else {
             self.name(&split.title)
@@ -272,6 +279,42 @@ impl Ribbon {
         }
     }
 
+    /// `item` as its face shows now: a list that takes the look of the tool
+    /// picked from it has that tool's picture and, without a text of its
+    /// own, its name; the first tool's until one is picked.
+    fn with_pick(&self, item: &RibbonItem) -> RibbonItem {
+        let mut item = item.clone();
+        if let RibbonItem::Dropdown {
+            id, icon, items, ..
+        }
+        | RibbonItem::LabeledDropdown {
+            id, icon, items, ..
+        }
+        | RibbonItem::LargeDropdown {
+            id, icon, items, ..
+        } = &mut item
+        {
+            if self.no_follow.borrow().contains(*id) {
+                return item;
+            }
+            let picked = self
+                .last_cmd
+                .get(*id)
+                .and_then(|command| items.iter().find(|(of, _, _)| of == command))
+                .or_else(|| items.first())
+                .copied();
+            if let Some((_, name, picture)) = picked {
+                *icon = picture;
+                if let RibbonItem::LabeledDropdown { label, .. } = &mut item {
+                    if label.is_empty() {
+                        *label = name;
+                    }
+                }
+            }
+        }
+        item
+    }
+
     fn parts(&self, scope: &str, alias: &str, rows: &[PanelRow]) -> Vec<Vec<Part>> {
         rows.iter()
             .map(|row| {
@@ -314,6 +357,7 @@ impl Ribbon {
                         PanelItem::SubPanel(rows) => {
                             Part::SubPanel(self.parts(scope, alias, rows), rows.top_justify)
                         }
+                        PanelItem::Spacer => Part::Spacer,
                         PanelItem::Separator | PanelItem::Kept(_) => Part::Separator,
                     })
                     .collect()
@@ -337,7 +381,7 @@ impl Ribbon {
                     Part::Item { item, .. } => out.push(item.clone()),
                     Part::Wide(tool) => out.push(RibbonItem::LabeledTool(tool.clone())),
                     Part::SubPanel(rows, _) => collect(rows, out),
-                    Part::Control(..) | Part::Separator => {}
+                    Part::Control(..) | Part::Separator | Part::Spacer => {}
                 }
             }
         }
@@ -443,15 +487,24 @@ impl Ribbon {
                 (*pick, path)
             })
         };
+        // A line is as high as its row: the panel's height only beside
+        // something that takes it.
+        let tall = depth == 0
+            && parts.iter().any(|part| match part {
+                Part::Item { large, .. } => *large && !compact,
+                Part::Wide(_) => !compact,
+                Part::SubPanel(..) => true,
+                _ => false,
+            });
         let items = parts
             .iter()
             .enumerate()
             .map(|(item, part)| -> Element<'a, Message> {
                 let element: Element<'a, Message> = match part {
                     Part::Item { item, large } if *large && !compact && depth == 0 => {
-                        widgets::render_large(item, ctx)
+                        widgets::render_large(&self.with_pick(item), ctx)
                     }
-                    Part::Item { item, .. } => small_part(item, ctx),
+                    Part::Item { item, .. } => small_part(&self.with_pick(item), ctx),
                     Part::Wide(tool) if !compact && depth == 0 => {
                         widgets::render_large_horizontal(tool, ctx)
                     }
@@ -497,7 +550,8 @@ impl Ribbon {
                                 .into()
                         };
                     }
-                    Part::Separator => separator(if depth == 0 { LARGE_H } else { ROW_H }),
+                    Part::Separator => separator(if tall { LARGE_H } else { ROW_H }),
+                    Part::Spacer => Space::new().width(metrics::SPACER_W).height(ROW_H).into(),
                 };
                 // In a preview each item is a target to pick (a sub-panel's
                 // items are, not the sub-panel).

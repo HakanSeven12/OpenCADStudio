@@ -136,6 +136,10 @@ pub const THIN_STRIP_H: f32 = 10.0;
 pub const THIN_LAUNCHER_H: f32 = 9.0;
 pub const SLIDE_OUT_TOP_THIN: f32 = THIN_STRIP_H + 1.0;
 
+/// Width of the gap a spacer puts between two buttons of a panel row, on
+/// top of the row's own gap.
+pub const SPACER_W: f32 = 2.0;
+
 // ── Floating panels ────────────────────────────────────────────────────────
 
 /// How far above or below the tool area the pointer goes before a

@@ -13618,6 +13618,7 @@ cui =
     .prop-own-icon = 고유 아이콘(아니면 마지막으로 고른 도구)
     .prop-control = 종류
     .separator-hint = 두 버튼 그룹 사이의 선입니다.
+    .spacer-hint = 두 버튼 그룹 사이의 빈 공간입니다.
     .kept-hint = OCS는 이 요소를 사용하지 않습니다. 그대로 유지되어 다시 저장됩니다.
     .pick-toolbar = 왼쪽에서 도구막대나 그 항목을 고르세요.
     .bad-title = 이름에는 문자, 숫자, -, _, 공백을 쓸 수 있습니다.

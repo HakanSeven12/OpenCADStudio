@@ -58,6 +58,7 @@ pub mod hyperlink_dialog;
 pub mod ifc_plan;
 pub mod import_dialogs;
 pub mod insert_attr_dialog;
+mod layer_exceptions;
 pub mod layer_state_manager;
 pub mod layer_translator;
 mod layer_table_rows;

@@ -118,6 +118,8 @@ impl OpenCADStudio {
                 .any(|(layer, before)| layer.name != *before);
         if names_changed {
             self.refresh_properties();
+        } else {
+            self.refresh_view_template_rows();
         }
     }
 

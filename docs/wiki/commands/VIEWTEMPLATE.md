@@ -50,6 +50,11 @@ Opening a drawing never changes its viewports. An xref can have new layers by th
 ## Exceptions
 A viewport may differ from its template. Change a layer in it, with [`VPLAYER`](VPLAYER-Command), the Layer Manager or any other command, and that setting is an *exception*: an update leaves it alone, and the viewport follows the template in all else. **RESET** ends the exceptions.
 
+You see the exceptions in two places:
+
+- **Properties**, with one or more viewports selected: **View template** shows the template and lets you pick another one, or **None** to end the link. **Template exceptions** is the number of settings that differ. The arrow beside it, **Back to template**, does the same as **RESET**. The rows are there when the drawing has a view template.
+- **Layer Manager**, on a layout: a dot marks each exception in the columns of the viewport. Point at it to read which settings differ. Outside the viewport the dot on the colour also stands for the linetype, lineweight and transparency.
+
 The scale works the same way: a viewport with another scale than its template keeps it. A zoom inside a viewport changes its scale too, so lock the viewports that must keep to the template. The template itself still sets the scale of a locked viewport.
 
 At the first **LINK**, the template replaces what its rules set. Layer settings of the viewport that no rule speaks of stay, as exceptions.

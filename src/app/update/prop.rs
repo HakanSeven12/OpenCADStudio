@@ -28,6 +28,10 @@ impl OpenCADStudio {
                 self.open_hyperlink_dialog(i, handles);
                 Task::none()
             }
+            PropMsg::BackToViewTemplate => {
+                self.back_to_view_template(self.active_tab);
+                Task::none()
+            }
             PropMsg::SelectionGroupChanged(group) => {
                 self.tabs[self.active_tab].properties.selected_group = Some(group);
                 self.refresh_properties();

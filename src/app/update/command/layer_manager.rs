@@ -283,6 +283,7 @@ impl OpenCADStudio {
         self.tabs[i].layers.selected = None;
         self.tabs[i].layers.selected_multi.clear();
         self.sync_ribbon_layers();
+        self.refresh_view_template_rows();
     }
 
     pub(in crate::app) fn on_layer_set_current(&mut self) -> Task<Message> {

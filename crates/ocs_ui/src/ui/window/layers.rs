@@ -24,7 +24,9 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 pub use crate::scene::ViewportLayers;
 
+use super::layer_exceptions::{colour_cell_shows, marked};
 use super::layer_table_rows::virtual_rows;
+use ocs_session::view_templates::Property as Exception;
 
 // ── Per-viewport column descriptor ───────────────────────────────────────────
 
@@ -405,6 +407,9 @@ pub struct Layer {
     pub vp_linetypes: Vec<Option<String>>,
     pub vp_lineweights: Vec<Option<LineWeight>>,
     pub vp_transparency: Vec<Option<i32>>,
+    /// What the viewport shows in another way than its view template, parallel
+    /// to `vp_frozen`.
+    pub vp_exceptions: Vec<Vec<Exception>>,
 }
 
 impl Layer {
@@ -432,6 +437,7 @@ impl Layer {
             vp_linetypes: vec![],
             vp_lineweights: vec![],
             vp_transparency: vec![],
+            vp_exceptions: vec![],
         }
     }
 }
@@ -1141,6 +1147,34 @@ impl LayerPanel {
             .collect()
     }
 
+    /// Marks in the viewport column `column` what its viewport shows in another
+    /// way than its view template.
+    pub fn mark_exceptions(
+        &mut self,
+        column: usize,
+        doc_layers: &Table<DocLayer>,
+        exceptions: &[(Handle, Exception)],
+    ) {
+        let mut by_layer: HashMap<Handle, Vec<Exception>> = HashMap::new();
+        for (layer, exception) in exceptions {
+            by_layer.entry(*layer).or_default().push(*exception);
+        }
+        for row in &mut self.layers {
+            let Some(cell) = row.vp_exceptions.get_mut(column) else {
+                continue;
+            };
+            // Most viewports follow no template: no name to look up then.
+            *cell = if by_layer.is_empty() {
+                Vec::new()
+            } else {
+                let layer = doc_layers.get(&row.name).map(|layer| layer.handle);
+                layer
+                    .and_then(|layer| by_layer.remove(&layer))
+                    .unwrap_or_default()
+            };
+        }
+    }
+
     /// Sync layers + update per-viewport freeze columns.
     /// `vp_info`: list of (vp_handle, vp_label, frozen_layer_handles) from scene.
     pub fn sync_with_viewports(
@@ -1233,9 +1267,13 @@ impl LayerPanel {
                     vp_linetypes,
                     vp_lineweights,
                     vp_transparency,
+                    vp_exceptions: vec![Vec::new(); vp_info.len()],
                 }
             })
             .collect();
+        for (column, vp) in vp_info.iter().enumerate() {
+            self.mark_exceptions(column, doc_layers, &vp.exceptions);
+        }
 
         self.apply_counts();
         // Re-resolve the selection against the rebuilt rows by name.
@@ -2528,16 +2566,28 @@ fn layer_row<'a>(
         .focusable(false)
         .padding(km::LINE * 2.0)
         .style(button::text);
+        let exceptions = layer
+            .vp_exceptions
+            .get(vp_idx)
+            .map_or(&[][..], Vec::as_slice);
         let mut group = row![
-            container(svg_btn(
-                vp_frz_svg,
-                Message::Layer(LayerMsg::ToggleVpFreeze(lname.clone(), vp_idx)),
+            container(marked(
+                svg_btn(
+                    vp_frz_svg,
+                    Message::Layer(LayerMsg::ToggleVpFreeze(lname.clone(), vp_idx)),
+                ),
+                exceptions,
+                &[Exception::Frozen],
             ))
             .width(Length::Fixed(COL_ICON))
             .align_x(iced::Center),
-            container(vp_color_btn)
-                .width(Length::Fixed(COL_ICON))
-                .align_x(iced::Center),
+            container(marked(
+                vp_color_btn,
+                exceptions,
+                colour_cell_shows(active_vp.is_some()),
+            ))
+            .width(Length::Fixed(COL_ICON))
+            .align_x(iced::Center),
         ]
         .spacing(km::TOOL_GAP)
         .align_y(iced::Center);
@@ -2559,27 +2609,33 @@ fn layer_row<'a>(
             let tr = layer.vp_transparency.get(vp_idx).copied().flatten().unwrap_or(layer.transparency);
             let amounts: Vec<i32> = (0..=90).step_by(10).collect();
             group = group
-                .push(
+                .push(marked(
                     crate::ui::dropdown_list::pick_list(Some(lt), names, |n: &String| n.clone())
                         .on_select(move |n| Message::Layer(LayerMsg::VpLinetypeSet(n1.clone(), vp_idx, n)))
                         .text_size(ui_text::UI)
                         .padding(kit::FIELD_PAD)
                         .width(Length::Fixed(VP_LINETYPE_W)),
-                )
-                .push(
+                    exceptions,
+                    &[Exception::Linetype],
+                ))
+                .push(marked(
                     crate::ui::dropdown_list::pick_list(Some(LwItem(lw)), weights, |i: &LwItem| i.to_string())
                         .on_select(move |i: LwItem| Message::Layer(LayerMsg::VpLineweightSet(n2.clone(), vp_idx, i.0)))
                         .text_size(ui_text::UI)
                         .padding(kit::FIELD_PAD)
                         .width(Length::Fixed(VP_LINEWEIGHT_W)),
-                )
-                .push(
+                    exceptions,
+                    &[Exception::Lineweight],
+                ))
+                .push(marked(
                     crate::ui::dropdown_list::pick_list(Some(tr), amounts, |v: &i32| v.to_string())
                         .on_select(move |v| Message::Layer(LayerMsg::VpTransparencySet(n3.clone(), vp_idx, v)))
                         .text_size(ui_text::UI)
                         .padding(kit::FIELD_PAD)
                         .width(Length::Fixed(VP_TRANSPARENCY_W)),
-                );
+                    exceptions,
+                    &[Exception::Transparency],
+                ));
         }
         vp_groups.push(group.into());
     }

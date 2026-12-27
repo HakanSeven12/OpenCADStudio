@@ -530,16 +530,20 @@ impl OpenCADStudio {
                     }
                 }
             }
+            let exceptions = tab.scene.view_template_exceptions(handle).layers;
+            let layers = &tab.scene.session.document.layers;
+            tab.layers.mark_exceptions(column, layers, &exceptions);
         }
         tab.scene.invalidate_view_visibility();
         tab.dirty = true;
         if let Some(undo) = undo {
             self.commit_undo_delta(i, undo);
         }
+        self.refresh_view_template_rows();
         (frozen_count, thawed_count)
     }
 
-    pub(super) fn handle_vp_layer_override(
+    pub(in crate::app) fn handle_vp_layer_override(
         &mut self,
         vp_handle: Handle,
         layer: &str,
@@ -700,6 +704,7 @@ impl OpenCADStudio {
             self.tabs[i]
                 .layers
                 .sync_with_viewports(&doc_layers, vp_info);
+            self.refresh_view_template_rows();
             self.command_line.push_info(
                 crate::tf!("VPLAYER: override written for {changed} viewport(s).").as_ref(),
             );

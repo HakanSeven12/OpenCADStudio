@@ -743,6 +743,11 @@ impl OpenCADStudio {
                 self.tabs[i].properties.edit_choice_open = None;
                 return Task::none();
             }
+            if field == crate::app::commands::VIEW_TEMPLATE_FIELD {
+                self.pick_view_template(i, &handles, &value);
+                self.tabs[i].properties.edit_choice_open = None;
+                return Task::none();
+            }
             if field == "vp_ucs_name" {
                 // Resolve UCS name → cloned data, then mutate viewports.
                 let ucs_data = self.tabs[i]

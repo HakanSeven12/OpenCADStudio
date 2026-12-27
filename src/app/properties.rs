@@ -940,6 +940,8 @@ impl OpenCADStudio {
                 }
             }
 
+            self.add_view_template_rows(i, &[handle], &mut sections);
+
             // The annotation scale is the drawing's own scale object, named
             // in the drawing's units.
             if let Some(name) = self.tabs[i].scene.viewport_annotation_scale_name(handle) {
@@ -3288,6 +3290,14 @@ impl OpenCADStudio {
                     if let Some(first) = materials.next() {
                         let shown = if materials.all(|other| other == first) { first } else { VARIES_LABEL.to_string() };
                         fill_material_row(&mut sections, doc, shown);
+                    }
+                    if filtered
+                        .iter()
+                        .all(|(_, entity)| matches!(entity, EntityType::Viewport(_)))
+                    {
+                        let viewports: Vec<Handle> =
+                            filtered.iter().map(|(handle, _)| *handle).collect();
+                        self.add_view_template_rows(i, &viewports, &mut sections);
                     }
                     // Mixed annotative objects lose the row the per-type
                     // builders place in different sections; keep it so the

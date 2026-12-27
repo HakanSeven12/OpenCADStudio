@@ -41,6 +41,9 @@ use crate::ui::messages::ChromeMsg;
 
 const VARIES_LABEL: &str = "*VARIES*";
 
+/// The row with the exceptions of viewports to their view template.
+pub const VIEW_TEMPLATE_EXCEPTIONS: &str = "vp_template_exceptions";
+
 /// The field of every row a plugin gives for the selection to edit
 /// (API v88); `FieldKey::PluginEdit` and `open_plugin_choice` tell them apart.
 pub const PLUGIN_EDIT_FIELD: &str = "plugin_selection_edit";
@@ -1242,6 +1245,9 @@ impl PropertiesPanel {
             PropValue::Hyperlink(val) => render_hyperlink_row(label, val),
             PropValue::ReadOnly(val) if prop.field == "annotative_scale" => {
                 render_annotative_scale_row(label, val)
+            }
+            PropValue::ReadOnly(val) if prop.field == VIEW_TEMPLATE_EXCEPTIONS => {
+                render_template_exceptions_row(label, val)
             }
             PropValue::ReadOnly(val) => render_ro_row(label, val),
             PropValue::ReadOnlyWithTooltip { value, tooltip } => {
@@ -2474,6 +2480,28 @@ fn render_annotative_scale_row<'a>(label: &'a str, value: &'a str) -> Element<'a
 
     prop_row_widget(label, controls.into())
 }
+/// How many settings of the viewports differ from their view template, with a
+/// button that takes them back to it.
+fn render_template_exceptions_row<'a>(label: &'a str, value: &'a str) -> Element<'a, Message> {
+    let field = crate::ui::kit::read_only_field(value);
+    if value == "0" {
+        return prop_row_widget(label, field);
+    }
+    let back = button(crate::ui::icons::themed_undo(
+        crate::ui::style::kit_metrics::BAR_ICON,
+        true,
+    ))
+    .on_press(Message::Prop(PropMsg::BackToViewTemplate))
+    .style(crate::ui::kit::cell_button_style)
+    .padding([0.0, crate::ui::style::kit_metrics::CELL_PAD_X]);
+    let back = crate::ui::kit::tooltip(
+        back,
+        t!("Back to template"),
+        crate::ui::kit::TipPosition::Top,
+    );
+    let controls = row![field, back].align_y(iced::Center).width(Length::Fill);
+    prop_row_widget(label, controls.into())
+}
 fn render_hyperlink_row<'a>(label: &'a str, value: &'a str) -> Element<'a, Message> {
     let field = crate::ui::kit::read_only_field(value);
     let manage = button(
@@ -2809,6 +2837,8 @@ pub fn is_field_color(field: &str) -> bool {
 pub enum PropMsg {
     /// Open and edit the selected objects' PE_URL hyperlink collection.
     HyperlinkOpen,
+    /// Take the selected viewports back to their view templates.
+    BackToViewTemplate,
     // ── Properties panel ──────────────────────────────────────────────────
     /// User selected a layer from the layer pick_list in the Properties panel.
     LayerChanged(String),
@@ -3571,5 +3601,31 @@ fn tag_picker(quick: bool, message: Message) -> Message {
             Message::Prop(PropMsg::PickerSurface(quick, Box::new(message)))
         }
         other => other,
+    }
+}
+
+#[cfg(test)]
+mod template_exceptions_tests {
+    use super::*;
+
+    /// The number of clicks near the right end of the row that ask for the way
+    /// back to the template.
+    fn asks(value: &str) -> usize {
+        let mut ui = iced_test::simulator::Simulator::with_size(
+            iced::Settings::default(),
+            (300.0, 40.0),
+            render_template_exceptions_row("Template exceptions", value),
+        );
+        ui.point_at(iced::Point::new(288.0, 12.0));
+        let _ = ui.simulate(iced_test::simulator::click());
+        ui.into_messages()
+            .filter(|message| matches!(message, Message::Prop(PropMsg::BackToViewTemplate)))
+            .count()
+    }
+
+    #[test]
+    fn the_way_back_is_there_only_with_exceptions() {
+        assert_eq!(asks("3"), 1);
+        assert_eq!(asks("0"), 0);
     }
 }

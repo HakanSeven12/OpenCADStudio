@@ -1030,6 +1030,7 @@ impl OpenCADStudio {
         let doc_layers = self.tabs[i].scene.session.document.layers.clone();
         let vp_info = self.tabs[i].scene.viewport_list();
         self.tabs[i].layers.sync_with_viewports(&doc_layers, vp_info);
+        self.refresh_view_template_rows();
     }
 
     /// Give `layer` its own `color` in the layout viewport `viewport`.
@@ -1068,6 +1069,7 @@ impl OpenCADStudio {
         self.tabs[i]
             .layers
             .sync_with_viewports(&doc_layers, vp_info);
+        self.refresh_view_template_rows();
     }
 
     /// Restore the saved layer state `name`, returning how many layers it
@@ -1302,6 +1304,7 @@ impl OpenCADStudio {
         self.tabs[i]
             .layers
             .sync_with_viewports(&doc_layers, vp_info);
+        self.refresh_view_template_rows();
         restored
     }
 }

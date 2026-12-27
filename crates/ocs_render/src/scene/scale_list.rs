@@ -1411,6 +1411,7 @@ impl Scene {
                     linetypes,
                     lineweights,
                     transparencies,
+                    exceptions: self.view_template_exceptions(handle).layers,
                 }
             })
             .collect()
@@ -1445,4 +1446,6 @@ pub struct ViewportLayers {
     pub linetypes: Vec<(Handle, String)>,
     pub lineweights: Vec<(Handle, document::types::LineWeight)>,
     pub transparencies: Vec<(Handle, i32)>,
+    /// Where the viewport differs from the view template it follows.
+    pub exceptions: Vec<(Handle, ocs_session::view_templates::Property)>,
 }

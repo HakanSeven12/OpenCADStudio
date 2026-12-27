@@ -71,12 +71,39 @@ fn read_uri(uri: &str, dir: Option<&Path>) -> Option<Vec<u8>> {
         let (_, encoded) = data.split_once(";base64,")?;
         return base64::engine::general_purpose::STANDARD.decode(encoded).ok();
     }
-    let name = uri.replace("%20", " ");
+    // A name's spaces and accented letters are written as %20, %C3%A9.
+    let decoded = percent_decoded(uri);
+    // Some writers leave a % of the name as it is: the name as written then.
+    let name = match dir {
+        Some(dir) if !dir.join(&decoded).exists() => uri.to_string(),
+        _ => decoded,
+    };
     // Only a file beside the glTF or below it, never a path out of its folder.
     if name.contains("..") || Path::new(&name).is_absolute() {
         return None;
     }
     std::fs::read(dir?.join(name)).ok()
+}
+
+/// `text` with each `%` and two hexadecimal digits as the byte they stand
+/// for; as it is when those bytes are no UTF-8 text.
+fn percent_decoded(text: &str) -> String {
+    let mut bytes = Vec::with_capacity(text.len());
+    let mut rest = text.as_bytes();
+    while let [first, after @ ..] = rest {
+        let digit = |k: usize| after.get(k).and_then(|b| (*b as char).to_digit(16));
+        match (first, digit(0), digit(1)) {
+            (b'%', Some(high), Some(low)) => {
+                bytes.push((high * 16 + low) as u8);
+                rest = &after[2..];
+            }
+            _ => {
+                bytes.push(*first);
+                rest = after;
+            }
+        }
+    }
+    String::from_utf8(bytes).unwrap_or_else(|_| text.to_string())
 }
 
 fn list<'a>(value: &'a Value, key: &str) -> &'a [Value] {
@@ -254,6 +281,32 @@ impl File<'_> {
 mod tests {
     use super::*;
     use base64::Engine as _;
+
+    /// A buffer's file is found by the name its URI stands for, never outside
+    /// the drawing's folder.
+    #[test]
+    fn a_buffer_file_is_found_by_its_decoded_name() {
+        let dir = std::env::temp_dir().join(format!("ocs-gltf-names-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("in")).unwrap();
+        for name in ["Köprü (1).bin", "50% kat.bin", "100%25.bin"] {
+            std::fs::write(dir.join("in").join(name), name).unwrap();
+        }
+        std::fs::write(dir.join("out.bin"), "out").unwrap();
+        let read = |uri: &str| read_uri(uri, Some(&dir.join("in"))).map(|b| String::from_utf8(b).unwrap());
+        let found = [
+            read("K%C3%B6pr%c3%bc%20%281%29.bin"),
+            read("Köprü (1).bin"),
+            read("50%25%20kat.bin"),
+            read("50% kat.bin"),
+            read("100%25.bin"),
+            read("%2E%2E/out.bin"),
+            read("../out.bin"),
+        ];
+        std::fs::remove_dir_all(&dir).unwrap();
+        let bridge = Some("Köprü (1).bin".to_string());
+        let floor = Some("50% kat.bin".to_string());
+        assert_eq!(found, [bridge.clone(), bridge, floor.clone(), floor, Some("100%25.bin".to_string()), None, None]);
+    }
 
     /// A glTF of one triangle on one node: `node` and `accessor` are the
     /// members the test adds to them, `data` the positions.

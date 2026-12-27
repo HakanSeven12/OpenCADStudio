@@ -15926,3 +15926,17 @@ sub-objects = 子对象（Ctrl+单击）
     .closed-areas = 封闭区域
     .selected-parts = 所选部分
     .corners-not-moved = 无法移动顶点：需要由平面和直边构成的实体，并且移动后形状仍然有效。
+
+view-marks =
+    .title = 视图标题
+    .bar = 比例尺
+    .labels = 视图标签
+    .not-to-scale = 不按比例
+    .left = 不再跟随视口的视图标题或比例尺：__ocs_fmt_0__ 个。
+    .enter-name = 输入视图名称 <__ocs_fmt_0__>：
+    .place = 指定插入点 <视口下方>：
+    .view-n = 视图 __ocs_fmt_0__
+    .no-single-scale = SCALEBAR：透视或倾斜视图没有单一比例，因此任何比例尺对它都不正确。
+    .no-unit = SCALEBAR：图形没有单位 (INSUNITS)。一个图形单位按一毫米读取，在英制图形中按一英寸读取。
+    .sheet-set-view = VIEWTITLE：此视图由图纸集放置，图纸集可以为它提供标签块。此处输入的名称不会更改图纸集。
+    .no-attributes = __ocs_fmt_0__：块 __ocs_fmt_1__ 没有属性 __ocs_fmt_2__。请添加这些属性，或重命名该块。

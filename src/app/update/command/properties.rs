@@ -2011,6 +2011,12 @@ impl OpenCADStudio {
             self.say_why_the_selection_kept_its_properties(i);
             return Task::none();
         }
+        if field == crate::app::commands::VIEWPORT_NAME_FIELD {
+            if let Some(name) = self.tabs[i].properties.edit_buf.remove(&typed) {
+                self.rename_viewports(i, &handles, &name);
+            }
+            return Task::none();
+        }
         // A custom scale is for the viewports onto the model: the layout's own
         // sheet viewport keeps the scale it stores and its view.
         let handles = if field == "vscale" {

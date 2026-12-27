@@ -15960,3 +15960,17 @@ sub-objects = Sub-objects (Ctrl+click)
     .closed-areas = Closed areas
     .selected-parts = Selected parts
     .corners-not-moved = The corners could not be moved: this needs a solid of flat faces and straight edges, and a valid shape after the move.
+
+view-marks =
+    .title = View Title
+    .bar = Scale Bar
+    .labels = View Labels
+    .not-to-scale = Not to scale
+    .left = View titles or scale bars that no longer follow a viewport: __ocs_fmt_0__.
+    .enter-name = Enter view name <__ocs_fmt_0__>:
+    .place = Specify insertion point <below the viewport>:
+    .view-n = View __ocs_fmt_0__
+    .no-single-scale = SCALEBAR: a perspective or tilted view has no single scale, so no scale bar is correct for it.
+    .no-unit = SCALEBAR: the drawing has no unit (INSUNITS). One drawing unit is read as a millimetre, or as an inch in an imperial drawing.
+    .sheet-set-view = VIEWTITLE: a sheet set placed this view and can give it a label block. The name entered here does not change the sheet set.
+    .no-attributes = __ocs_fmt_0__: the block __ocs_fmt_1__ has no attributes __ocs_fmt_2__. Add them, or rename the block.

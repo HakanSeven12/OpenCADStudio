@@ -15959,3 +15959,17 @@ sub-objects = Subobjecten (Ctrl+klik)
     .closed-areas = Gesloten gebieden
     .selected-parts = Geselecteerde delen
     .corners-not-moved = De hoekpunten konden niet worden verplaatst: dit vereist een solid met platte vlakken en rechte randen, en een geldige vorm na het verplaatsen.
+
+view-marks =
+    .title = Aanzichttitel
+    .bar = Schaalbalk
+    .labels = Aanzichtlabels
+    .not-to-scale = Niet op schaal
+    .left = Aanzichttitels of schaalbalken die geen viewport meer volgen: __ocs_fmt_0__.
+    .enter-name = Voer de naam van het aanzicht in <__ocs_fmt_0__>:
+    .place = Geef het invoegpunt op <onder de viewport>:
+    .view-n = Aanzicht __ocs_fmt_0__
+    .no-single-scale = SCALEBAR: een perspectivisch of gekanteld aanzicht heeft niet één schaal, dus geen enkele schaalbalk klopt ervoor.
+    .no-unit = SCALEBAR: de tekening heeft geen eenheid (INSUNITS). Eén tekeneenheid wordt gelezen als een millimeter, of als een inch in een imperiale tekening.
+    .sheet-set-view = VIEWTITLE: een bladenset heeft dit aanzicht geplaatst en kan het een labelblok geven. De naam die u hier invoert, wijzigt de bladenset niet.
+    .no-attributes = __ocs_fmt_0__: het blok __ocs_fmt_1__ mist de attributen __ocs_fmt_2__. Voeg ze toe of hernoem het blok.

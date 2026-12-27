@@ -107,6 +107,7 @@ pub mod underlay;
 #[cfg(test)]
 mod unitmode_tests;
 pub mod units;
+pub mod view_mark;
 pub mod view_symbol;
 pub mod viewport;
 pub mod xref_info;

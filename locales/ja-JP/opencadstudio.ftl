@@ -15936,3 +15936,17 @@ sub-objects = サブオブジェクト (Ctrl+クリック)
     .closed-areas = 閉じた領域
     .selected-parts = 選択した部分
     .corners-not-moved = 頂点を移動できませんでした。平らな面と直線のエッジからなるソリッドで、移動後も有効な形状である必要があります。
+
+view-marks =
+    .title = ビュー タイトル
+    .bar = スケール バー
+    .labels = ビュー ラベル
+    .not-to-scale = 縮尺なし
+    .left = ビューポートに追従しなくなったビュー タイトルまたはスケール バー: __ocs_fmt_0__
+    .enter-name = ビュー名を入力 <__ocs_fmt_0__>:
+    .place = 挿入点を指定 <ビューポートの下>:
+    .view-n = ビュー __ocs_fmt_0__
+    .no-single-scale = SCALEBAR: 透視投影または傾いたビューには単一の縮尺がないため、正しいスケール バーはありません。
+    .no-unit = SCALEBAR: 図面に単位がありません (INSUNITS)。1 図面単位を 1 ミリメートル、ヤード・ポンド法の図面では 1 インチとして読み取ります。
+    .sheet-set-view = VIEWTITLE: このビューはシート セットが配置したもので、シート セットからラベル ブロックを付けられます。ここで入力した名前はシート セットを変更しません。
+    .no-attributes = __ocs_fmt_0__: ブロック __ocs_fmt_1__ に属性 __ocs_fmt_2__ がありません。属性を追加するか、ブロックの名前を変更してください。

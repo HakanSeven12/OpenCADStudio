@@ -15960,3 +15960,17 @@ sub-objects = Sotto-oggetti (Ctrl+clic)
     .closed-areas = Aree chiuse
     .selected-parts = Parti selezionate
     .corners-not-moved = Impossibile spostare i vertici: serve un solido con facce piane e spigoli rettilinei, e una forma valida dopo lo spostamento.
+
+view-marks =
+    .title = Titolo vista
+    .bar = Scala grafica
+    .labels = Etichette vista
+    .not-to-scale = Non in scala
+    .left = Titoli di vista o scale grafiche che non seguono più una finestra: __ocs_fmt_0__.
+    .enter-name = Immettere il nome della vista <__ocs_fmt_0__>:
+    .place = Specificare il punto di inserimento <sotto la finestra>:
+    .view-n = Vista __ocs_fmt_0__
+    .no-single-scale = SCALEBAR: una vista prospettica o inclinata non ha una scala unica, quindi nessuna scala grafica è corretta.
+    .no-unit = SCALEBAR: il disegno non ha un'unità (INSUNITS). Un'unità di disegno viene letta come un millimetro, o come un pollice in un disegno imperiale.
+    .sheet-set-view = VIEWTITLE: un gruppo di fogli ha posizionato questa vista e può darle un blocco etichetta. Il nome immesso qui non modifica il gruppo di fogli.
+    .no-attributes = __ocs_fmt_0__: il blocco __ocs_fmt_1__ non ha gli attributi __ocs_fmt_2__. Aggiungerli o rinominare il blocco.

@@ -46,6 +46,7 @@ pub mod text_edit;
 pub mod textedit;
 pub mod tolerance_cmd;
 pub mod txt2mtxt;
+pub mod view_mark_cmd;
 pub mod weld_symbol;
 
 #[cfg(test)]
@@ -411,6 +412,15 @@ impl CadModule for AnnotateModule {
                         RibbonItem::LargeTool(parts_cmd::list_tool()),
                         RibbonItem::LargeTool(parts_cmd::balloon_tool()),
                         RibbonItem::LargeTool(parts_cmd::edit_tool()),
+                    ],
+                },
+                // ── View Labels ──────────────────────────────────────────────
+                // The title and the scale bar of a layout viewport.
+                RibbonGroup {
+                    title: "View Labels",
+                    tools: vec![
+                        RibbonItem::LargeTool(view_mark_cmd::title_tool()),
+                        RibbonItem::LargeTool(view_mark_cmd::bar_tool()),
                     ],
                 },
                 // ── Markup ───────────────────────────────────────────────────

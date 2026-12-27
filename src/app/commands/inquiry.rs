@@ -2097,11 +2097,13 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 ///
 /// The values are in the current UCS, as the Reference Application measures
 /// them, and in the drawing's units with every place LUPREC asks for, as LIST
-/// writes them.
+/// writes them. A closed curve or region in the UCS XY plane also has the
+/// moments of its section. The report can then go to a file or a table.
 fn start_massprop(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     use crate::entities::prompt_values::{area_value as area, decimal, length};
     let selected = app.tabs[i].scene.selected_entities();
     let plane = app.tabs[i].ucs_xform().working_plane();
+    let mut report = super::massprop::MassPropReport::default();
     if selected.is_empty() {
         // Without a selection, ask for the objects first.
         use crate::modules::draw::select::SelectObjectsCommand;
@@ -2114,6 +2116,9 @@ fn start_massprop(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
         // (count, area or volume, perimeter, weighted centroid, all in the XY plane).
         let mut flat = (0usize, 0.0, 0.0, DVec3::ZERO, true);
         let mut solid = (0usize, 0.0, DVec3::ZERO);
+        // The flat objects as one built-up section, while every one has its own.
+        let mut built_up: Option<ocs_geom::geom2d::Section> = None;
+        let mut every_section = true;
         for (handle, _) in &selected {
             if let Some(entity) = app.tabs[i].scene.session.document.get_entity(*handle) {
                 use crate::entities::traits::EntityTypeOps;
@@ -2153,7 +2158,7 @@ fn start_massprop(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
                     let [pxy, pyz, pzx] = p.product_of_inertia.map(decimal);
                     let [rx, ry, rz] = p.radii_of_gyration.map(length);
                     let [i1, i2, i3] = p.principal_moments.map(decimal);
-                    app.command_line.push_output(
+                    report.object(
                         crate::tf!(
                             "{}  Volume={}  Centroid=({},{},{})",
                             crate::entities::names::dxf_name(entity),
@@ -2164,17 +2169,17 @@ fn start_massprop(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
                         )
                         .as_ref(),
                     );
-                    app.command_line.push_output(
+                    report.values(
                         crate::tf!("Moments of inertia  X={}  Y={}  Z={}", ix, iy, iz,).as_ref(),
                     );
-                    app.command_line.push_output(
+                    report.values(
                         crate::tf!("Products of inertia  XY={}  YZ={}  ZX={}", pxy, pyz, pzx,)
                             .as_ref(),
                     );
-                    app.command_line.push_output(
+                    report.values(
                         crate::tf!("Radii of gyration  X={}  Y={}  Z={}", rx, ry, rz,).as_ref(),
                     );
-                    app.command_line.push_output(
+                    report.values(
                         crate::tf!(
                             "Principal moments about centroid  I={}  J={}  K={}",
                             i1,
@@ -2216,7 +2221,17 @@ fn start_massprop(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
                             length(centroid.z),
                         )
                     };
-                    app.command_line.push_output(text.as_ref());
+                    report.object(text.as_ref());
+                    let section = in_plane
+                        .then(|| super::massprop::section_of(entity, plane, props.area))
+                        .flatten();
+                    every_section &= section.is_some();
+                    if let Some(section) = section {
+                        for line in super::massprop::section_lines(&section) {
+                            report.values(&line);
+                        }
+                        built_up = Some(built_up.map_or(section, |sum| sum.joined(section)));
+                    }
                 }
             }
         }
@@ -2244,11 +2259,16 @@ fn start_massprop(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
                     length(c.z),
                 )
             };
-            app.command_line.push_output(text.as_ref());
+            report.object(text.as_ref());
+            if let Some(section) = built_up.filter(|_| every_section) {
+                for line in super::massprop::section_lines(&section) {
+                    report.values(&line);
+                }
+            }
         }
         if solid.0 > 1 {
             let c = if solid.1.abs() > 0.0 { solid.2 / solid.1 } else { DVec3::ZERO };
-            app.command_line.push_output(
+            report.object(
                 crate::tf!(
                     "Total ({})  Volume={}  Centroid=({},{},{})",
                     solid.0,
@@ -2261,6 +2281,10 @@ fn start_massprop(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
             );
         }
     }
+    for line in report.lines() {
+        app.command_line.push_output(line);
+    }
+    app.offer_massprop_output(i, report);
     // The report runs past the few overlay lines (a solid's Volume line
     // scrolled out of sight, #4004): show it in the expanded history.
     let finish = app.finish_dispatch(command_text);

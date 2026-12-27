@@ -2115,6 +2115,8 @@ pub(crate) struct PendingWork {
     /// `MIRRTEXT`) — the next command-line entry is its new value, empty keeps
     /// the current one.
     pending_setvar: Option<String>,
+    /// The last MASSPROP report, until its question is answered.
+    massprop_report: commands::massprop::MassPropReport,
     /// Grip-declaration re-arms queued by strike tear-downs: the reap tick
     /// re-dispatches `SelectionChanged` (dedup cleared) once the plugin is
     /// visible again, so its declared grips come back without human
@@ -3761,6 +3763,7 @@ impl OpenCADStudio {
             },
             pending: Box::new(PendingWork {
                 pending_setvar: None,
+                massprop_report: Default::default(),
                 #[cfg(not(target_arch = "wasm32"))]
                 pending_plugin_grips_rearm: Default::default(),
                 pending_click_snap: None,

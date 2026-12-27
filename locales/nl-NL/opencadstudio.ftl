@@ -3362,6 +3362,17 @@ inquiry =
     .massprop-total-area-2d = Totaal (__ocs_fmt_0__) Area=__ocs_fmt_1__ Perimeter=__ocs_fmt_2__ Centroid=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__ Area=__ocs_fmt_1__ Perimeter=__ocs_fmt_2__ Centroid=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
     .massprop-total-area-3d = Totaal (__ocs_fmt_0__) Area=__ocs_fmt_1__ Perimeter=__ocs_fmt_2__ Centroid=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-bounding-box = Omsluitend kader  X=__ocs_fmt_0__ tot __ocs_fmt_1__  Y=__ocs_fmt_2__ tot __ocs_fmt_3__
+    .massprop-moments-2d = Traagheidsmomenten  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-product-2d = Traagheidsproduct  XY=__ocs_fmt_0__
+    .massprop-radii-2d = Gyratiestralen  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-principal-2d = Hoofdtraagheidsmomenten om het zwaartepunt  I=__ocs_fmt_0__ langs __ocs_fmt_1__  J=__ocs_fmt_2__ langs __ocs_fmt_3__
+    .massprop-moments-centroid = Momenten om het zwaartepunt  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  XY=__ocs_fmt_2__
+    .massprop-section-modulus = Weerstandsmoment  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-write-analysis = Analyse naar een bestand of tabel schrijven? [File/Table/No] <No>:
+    .massprop-written = MASSPROP: rapport geschreven naar "__ocs_fmt_0__".
+    .massprop-write-failed = MASSPROP: schrijven mislukt: __ocs_fmt_0__
+    .massprop-no-report = MASSPROP: er is nog geen rapport. Selecteer eerst objecten.
     .that-object-has-no-length-to-mark-select-a-lin = That object has no length to mark. Select a line or a curve.
 
 draw =

@@ -3361,6 +3361,17 @@ inquiry =
     .massprop-total-area-2d = Razem (__ocs_fmt_0__) Powierzchnia=__ocs_fmt_1__ Obwód=__ocs_fmt_2__ Środek ciężkości=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__ Powierzchnia=__ocs_fmt_1__ Obwód=__ocs_fmt_2__ Środek ciężkości=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
     .massprop-total-area-3d = Razem (__ocs_fmt_0__) Powierzchnia=__ocs_fmt_1__ Obwód=__ocs_fmt_2__ Środek ciężkości=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-bounding-box = Prostokąt ograniczający  X=__ocs_fmt_0__ do __ocs_fmt_1__  Y=__ocs_fmt_2__ do __ocs_fmt_3__
+    .massprop-moments-2d = Momenty bezwładności  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-product-2d = Moment dewiacji  XY=__ocs_fmt_0__
+    .massprop-radii-2d = Promienie bezwładności  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-principal-2d = Główne momenty względem środka ciężkości  I=__ocs_fmt_0__ wzdłuż __ocs_fmt_1__  J=__ocs_fmt_2__ wzdłuż __ocs_fmt_3__
+    .massprop-moments-centroid = Momenty względem środka ciężkości  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  XY=__ocs_fmt_2__
+    .massprop-section-modulus = Wskaźnik wytrzymałości  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-write-analysis = Zapisać analizę do pliku lub tabeli? [File/Table/No] <No>:
+    .massprop-written = MASSPROP: raport zapisano w "__ocs_fmt_0__".
+    .massprop-write-failed = MASSPROP: zapis nie powiódł się: __ocs_fmt_0__
+    .massprop-no-report = MASSPROP: nie ma jeszcze raportu. Najpierw wybierz obiekty.
     .that-object-has-no-length-to-mark-select-a-lin = That object has no length to mark. Select a line or a curve.
 
 draw =

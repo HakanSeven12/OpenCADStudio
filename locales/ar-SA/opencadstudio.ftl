@@ -3378,6 +3378,17 @@ inquiry =
     .massprop-total-area-2d = الإجمالي (__ocs_fmt_0__)  المساحة=__ocs_fmt_1__  المحيط=__ocs_fmt_2__  مركز الكتلة=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  المساحة=__ocs_fmt_1__  المحيط=__ocs_fmt_2__  مركز الكتلة=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
     .massprop-total-area-3d = الإجمالي (__ocs_fmt_0__)  المساحة=__ocs_fmt_1__  المحيط=__ocs_fmt_2__  مركز الكتلة=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-bounding-box = المربع المحيط  X=__ocs_fmt_0__ إلى __ocs_fmt_1__  Y=__ocs_fmt_2__ إلى __ocs_fmt_3__
+    .massprop-moments-2d = عزوم القصور الذاتي  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-product-2d = جداء القصور الذاتي  XY=__ocs_fmt_0__
+    .massprop-radii-2d = أنصاف أقطار الدوران  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-principal-2d = العزوم الرئيسية حول مركز الثقل  I=__ocs_fmt_0__ باتجاه __ocs_fmt_1__  J=__ocs_fmt_2__ باتجاه __ocs_fmt_3__
+    .massprop-moments-centroid = العزوم حول المركز  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  XY=__ocs_fmt_2__
+    .massprop-section-modulus = معامل المقطع  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-write-analysis = كتابة التحليل إلى ملف أو جدول؟ [File/Table/No] <No>:
+    .massprop-written = MASSPROP: كُتب التقرير إلى "__ocs_fmt_0__".
+    .massprop-write-failed = MASSPROP: فشلت الكتابة: __ocs_fmt_0__
+    .massprop-no-report = MASSPROP: لا يوجد تقرير بعد. حدد الكائنات أولاً.
     .that-object-has-no-length-to-mark-select-a-lin = That object has no length to mark. Select a line or a curve.
 
 draw =

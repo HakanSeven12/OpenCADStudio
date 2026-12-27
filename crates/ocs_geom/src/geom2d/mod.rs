@@ -36,6 +36,7 @@ pub mod offset;
 pub mod polyline;
 pub mod polyline_edit;
 pub mod right_of_way;
+pub mod section;
 pub mod shrink_wrap;
 pub mod snap;
 pub mod swept_path;
@@ -85,6 +86,7 @@ pub use polyline_edit::{
 pub use snap::{
     characteristic_points, nearest_to, perpendicular_from, tangent_from, SnapKind, SnapPoint,
 };
+pub use section::{PrincipalMoment, Section};
 pub use tessellate::{arc, ellipse_arc, lerp, DEFAULT_SEGMENTS_PER_RADIAN};
 pub use transform::Transform;
 pub use triangulate::{

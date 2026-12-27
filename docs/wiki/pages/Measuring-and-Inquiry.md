@@ -22,7 +22,7 @@ The last area and perimeter are kept in the `AREA` and `PERIMETER` system variab
 |---|---|
 | `LIST` (`LI`) | Everything about the selected objects: type, layer, handle, coordinates, length, area and so on. |
 | `ID` | The coordinates of a point. |
-| `MASSPROP` | Area and perimeter of regions; volume, mass, centroid and moments of inertia of solids. |
+| `MASSPROP` | Area, perimeter, moments of inertia and section modulus of regions and closed curves; volume, mass, centroid and moments of inertia of solids. |
 | `DBLIST` | Every object in the drawing, as `LIST` does. |
 | `DWGPROPS` | The drawing's properties and statistics. |
 

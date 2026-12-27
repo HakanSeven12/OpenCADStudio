@@ -3339,6 +3339,17 @@ inquiry =
     .massprop-total-area-2d = Toplam (__ocs_fmt_0__)  Alan=__ocs_fmt_1__  Çevre=__ocs_fmt_2__  Ağırlık merkezi=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  Alan=__ocs_fmt_1__  Çevre=__ocs_fmt_2__  Ağırlık merkezi=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
     .massprop-total-area-3d = Toplam (__ocs_fmt_0__)  Alan=__ocs_fmt_1__  Çevre=__ocs_fmt_2__  Ağırlık merkezi=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-bounding-box = Sınırlayıcı kutu  X=__ocs_fmt_0__ – __ocs_fmt_1__  Y=__ocs_fmt_2__ – __ocs_fmt_3__
+    .massprop-moments-2d = Eylemsizlik momentleri  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-product-2d = Atalet çarpımı  XY=__ocs_fmt_0__
+    .massprop-radii-2d = Jirasyon yarıçapları  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-principal-2d = Ağırlık merkezine göre asal momentler  I=__ocs_fmt_0__ doğrultu __ocs_fmt_1__  J=__ocs_fmt_2__ doğrultu __ocs_fmt_3__
+    .massprop-moments-centroid = Ağırlık merkezine göre momentler  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  XY=__ocs_fmt_2__
+    .massprop-section-modulus = Kesit modülü  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-write-analysis = Analiz dosyaya veya tabloya yazılsın mı? [File/Table/No] <No>:
+    .massprop-written = MASSPROP: rapor yazıldı: "__ocs_fmt_0__".
+    .massprop-write-failed = MASSPROP: yazma başarısız: __ocs_fmt_0__
+    .massprop-no-report = MASSPROP: henüz rapor yok. Önce nesneleri seçin.
     .that-object-has-no-length-to-mark-select-a-lin = That object has no length to mark. Select a line or a curve.
 
 draw =

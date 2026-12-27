@@ -3361,6 +3361,17 @@ inquiry =
     .massprop-total-area-2d = Yhteensä (__ocs_fmt_0__)-alue=__ocs_fmt_1__ Kehä=__ocs_fmt_2__ Keskivartalo=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__-alue=__ocs_fmt_1__ Kehä=__ocs_fmt_2__ Keskivartalo=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
     .massprop-total-area-3d = Yhteensä (__ocs_fmt_0__)-alue=__ocs_fmt_1__ Kehä=__ocs_fmt_2__ Keskivartalo=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-bounding-box = Rajausruutu  X=__ocs_fmt_0__ – __ocs_fmt_1__  Y=__ocs_fmt_2__ – __ocs_fmt_3__
+    .massprop-moments-2d = Hitausmomentit  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-product-2d = Hitaustulo  XY=__ocs_fmt_0__
+    .massprop-radii-2d = Hitaussäteet  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-principal-2d = Päähitausmomentit painopisteen suhteen  I=__ocs_fmt_0__ suunta __ocs_fmt_1__  J=__ocs_fmt_2__ suunta __ocs_fmt_3__
+    .massprop-moments-centroid = Momentit painopisteen suhteen  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  XY=__ocs_fmt_2__
+    .massprop-section-modulus = Taivutusvastus  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-write-analysis = Kirjoitetaanko analyysi tiedostoon vai taulukkoon? [File/Table/No] <No>:
+    .massprop-written = MASSPROP: raportti kirjoitettu: "__ocs_fmt_0__".
+    .massprop-write-failed = MASSPROP: kirjoitus epäonnistui: __ocs_fmt_0__
+    .massprop-no-report = MASSPROP: raporttia ei vielä ole. Valitse ensin objektit.
     .that-object-has-no-length-to-mark-select-a-lin = That object has no length to mark. Select a line or a curve.
 
 draw =

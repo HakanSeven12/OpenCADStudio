@@ -356,6 +356,11 @@ impl OpenCADStudio {
                 self.on_attout_save(text, path);
                 Task::none()
             }
+            FileImportMsg::MassPropSave(text, Some(path)) => {
+                self.on_massprop_save(text, path);
+                Task::none()
+            }
+            FileImportMsg::MassPropSave(_, None) => Task::none(),
             FileImportMsg::OleExportSave(native_bytes, csv_bytes, Some(path)) => {
                 self.on_ole_export_save(native_bytes, csv_bytes, path);
                 Task::none()

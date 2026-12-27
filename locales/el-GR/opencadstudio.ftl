@@ -3361,6 +3361,17 @@ inquiry =
     .massprop-total-area-2d = Σύνολο (__ocs_fmt_0__)  Εμβαδόν=__ocs_fmt_1__  Περίμετρος=__ocs_fmt_2__  Κέντρο βάρους=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  Εμβαδόν=__ocs_fmt_1__  Περίμετρος=__ocs_fmt_2__  Κέντρο βάρους=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
     .massprop-total-area-3d = Σύνολο (__ocs_fmt_0__)  Εμβαδόν=__ocs_fmt_1__  Περίμετρος=__ocs_fmt_2__  Κέντρο βάρους=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-bounding-box = Πλαίσιο οριοθέτησης  X=__ocs_fmt_0__ έως __ocs_fmt_1__  Y=__ocs_fmt_2__ έως __ocs_fmt_3__
+    .massprop-moments-2d = Ροπές αδράνειας  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-product-2d = Γινόμενο αδράνειας  XY=__ocs_fmt_0__
+    .massprop-radii-2d = Ακτίνες αδράνειας  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-principal-2d = Κύριες ροπές ως προς το κέντρο βάρους  I=__ocs_fmt_0__ κατά __ocs_fmt_1__  J=__ocs_fmt_2__ κατά __ocs_fmt_3__
+    .massprop-moments-centroid = Ροπές ως προς το κέντρο βάρους  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  XY=__ocs_fmt_2__
+    .massprop-section-modulus = Ροπή αντίστασης  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-write-analysis = Εγγραφή της ανάλυσης σε αρχείο ή πίνακα; [File/Table/No] <No>:
+    .massprop-written = MASSPROP: η αναφορά γράφτηκε στο "__ocs_fmt_0__".
+    .massprop-write-failed = MASSPROP: η εγγραφή απέτυχε: __ocs_fmt_0__
+    .massprop-no-report = MASSPROP: δεν υπάρχει ακόμη αναφορά. Επιλέξτε πρώτα αντικείμενα.
     .that-object-has-no-length-to-mark-select-a-lin = That object has no length to mark. Select a line or a curve.
 
 draw =

@@ -3362,6 +3362,17 @@ inquiry =
     .massprop-total-area-2d = Total (__ocs_fmt_0__)  Área=__ocs_fmt_1__  Perímetro=__ocs_fmt_2__  Centroide=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  Área=__ocs_fmt_1__  Perímetro=__ocs_fmt_2__  Centroide=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
     .massprop-total-area-3d = Total (__ocs_fmt_0__)  Área=__ocs_fmt_1__  Perímetro=__ocs_fmt_2__  Centroide=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-bounding-box = Caixa delimitadora  X=__ocs_fmt_0__ a __ocs_fmt_1__  Y=__ocs_fmt_2__ a __ocs_fmt_3__
+    .massprop-moments-2d = Momentos de inércia  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-product-2d = Produto de inércia  XY=__ocs_fmt_0__
+    .massprop-radii-2d = Raios de giração  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-principal-2d = Momentos principais em relação ao centroide  I=__ocs_fmt_0__ ao longo de __ocs_fmt_1__  J=__ocs_fmt_2__ ao longo de __ocs_fmt_3__
+    .massprop-moments-centroid = Momentos em relação ao centroide  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  XY=__ocs_fmt_2__
+    .massprop-section-modulus = Módulo resistente  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-write-analysis = Gravar a análise em arquivo ou tabela? [File/Table/No] <No>:
+    .massprop-written = MASSPROP: relatório gravado em "__ocs_fmt_0__".
+    .massprop-write-failed = MASSPROP: falha ao gravar: __ocs_fmt_0__
+    .massprop-no-report = MASSPROP: ainda não há relatório. Selecione objetos primeiro.
     .that-object-has-no-length-to-mark-select-a-lin = That object has no length to mark. Select a line or a curve.
 
 draw =

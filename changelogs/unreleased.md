@@ -31,7 +31,7 @@
 
 ## Corridors that follow elevations
 
-- A lane, shoulder or other strip of a corridor takes the level of its outer edge from a 3D polyline or a feature line (an elevation target). The corridor follows the line when it is edited, and a width target runs to these lines too. Where a line does not reach a section, the section keeps the assembly's shape and the rebuild says so. `EDITCORRIDORPROPERTIES` sets the target from the selected lines (#5845).
+- A lane, shoulder or other strip of a corridor takes the level of its outer edge from a 3D polyline or a feature line (an elevation target). The corridor follows the line when it is edited, and a width target runs to these lines and to alignments too. Where a line does not reach a section, the section keeps the assembly's shape and the rebuild says so. `EDITCORRIDORPROPERTIES` sets the target from the selected lines (#5845).
 
 ## A page for each layout in Print All
 

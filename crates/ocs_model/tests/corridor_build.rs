@@ -559,6 +559,142 @@ mod invented {
         assert!(!drawn(&doc), "the target moved");
     }
 
+    /// A lane whose width runs to an alignment: a line, a curve and a line,
+    /// one with spirals, and one that ends halfway. Editing it undoes what
+    /// was drawn.
+    #[test]
+    fn a_width_runs_to_an_alignment() {
+        use document::classes::aec::civil::create::set_alignment_elements;
+        use ocs_model::entities::corridor_edit;
+        let mut doc = CadDocument::new();
+        doc.version = DxfVersion::AC1032;
+        let straight = [Vector2::new(0.0, 0.0), Vector2::new(100.0, 0.0)];
+        let road = add_alignment_with_curves(&mut doc, "Road", &straight, &[], None).unwrap();
+        let level = [Vector2::new(0.0, 50.0), Vector2::new(100.0, 50.0)];
+        let profile = add_profile(&mut doc, road, "Grade", &level, &[], None).unwrap();
+        let assembly = add_assembly(&mut doc, "Section", Vector3::new(300.0, 0.0, 0.0), None).unwrap();
+        let (lane, source) = strip("Lane", "3.5", "-0.07", &["ETW"]);
+        let part = add_pkt_subassembly(&mut doc, assembly, "Lane", &source, &lane, PktSide::Right, &[], None).unwrap();
+        let corridor = add_corridor(&mut doc, "Corridor", "B", "R", road, profile, assembly, None).unwrap();
+        // To the right of the road, 5 away, then off at 1 in 4 from `turn` on.
+        let bent = |turn: f64| [Vector2::new(-20.0, -5.0), Vector2::new(turn, -5.0), Vector2::new(turn + 100.0, -30.0)];
+        let ramp = add_alignment_with_curves(&mut doc, "Ramp", &bent(50.0), &[VertexCurve::Arc(60.0)], None).unwrap();
+        let short = [Vector2::new(-20.0, -5.0), Vector2::new(50.0, -5.0)];
+        let short = add_alignment_with_curves(&mut doc, "Short", &short, &[], None).unwrap();
+        let mut doc = Document::from(doc);
+        let arch = |doc: &Document| {
+            let Some(EntityType::Extended(x)) = doc.get_entity(corridor) else { panic!("the corridor is in the drawing") };
+            let ExtendedEntityData::Civil(data) = &x.data else { panic!("the corridor reads as one") };
+            data.clone()
+        };
+        let follow = |doc: &mut Document, line: document::Handle| {
+            let mut definition = arch(doc).corridor_definition().unwrap();
+            let region = &mut definition.baselines[0].regions[0];
+            region.frequency.along_tangents = 5.0;
+            region.frequency.at_offset_target_geometry_points = true;
+            region.targets = vec![document::classes::aec::civil::RegionTarget {
+                subassembly: part.value(),
+                name: "TargetHA".into(),
+                kind: document::classes::aec::civil::TargetKind::Offset,
+                objects: vec![line.value()],
+                farthest: true,
+            }];
+            corridor_edit::change(doc, corridor, &definition).unwrap().write(doc).unwrap();
+        };
+        // The stations, each with the width checked, and the notes.
+        let check = |doc: &Document, width: &dyn Fn(f64) -> f64, within: f64| {
+            let built = rebuild(doc, &arch(doc)).unwrap();
+            let mut stations = Vec::new();
+            for s in &built.baselines[0].regions[0].sections {
+                let edge = &s.subassemblies[0].shape.points[1];
+                let want = width(s.station);
+                assert!((edge.offset - want).abs() < within, "at {}: {} is not {want}", s.station, edge.offset);
+                assert!((edge.elevation + 0.02 * edge.offset).abs() < 1e-9, "the lane keeps its slope");
+                stations.push(s.station);
+            }
+            (stations, built.notes)
+        };
+        let has = |stations: &[f64], s: f64| stations.iter().any(|t| (t - s).abs() < 1e-3);
+        let theta = 0.25f64.atan();
+
+        // The curve starts its tangent length before the turn.
+        let curved = |turn: f64| {
+            let start = turn - 60.0 * (theta / 2.0).tan();
+            let end = start + 60.0 * theta.sin();
+            let width = move |s: f64| match s {
+                s if s <= start => 5.0,
+                s if s < end => 65.0 - (3600.0 - (s - start).powi(2)).sqrt(),
+                s => 5.0 + (s - turn) / 4.0,
+            };
+            (width, [start, start + 60.0 * (theta / 2.0).sin(), end])
+        };
+        follow(&mut doc, ramp);
+        let (width, corners) = curved(50.0);
+        let (stations, notes) = check(&doc, &width, 1e-6);
+        assert_eq!(notes, []);
+        // Those of the curve: its ends, and its middle, which lies square to
+        // the road at its own place along it.
+        for s in corners {
+            assert!(has(&stations, s), "{s} is not in {stations:?}");
+        }
+        let rebuilds = Rebuilds::default();
+        let drawn = |doc: &Document| ocs_model::entities::corridor::shown(doc, &arch(doc)).is_some();
+        assert!(matches!(rebuild_drawn(&rebuilds, &doc, corridor), Ok(Outcome::Rebuilt { .. })));
+        assert!(drawn(&doc));
+        set_alignment_elements(&mut doc, ramp, &bent(30.0), &[VertexCurve::Arc(60.0)]).unwrap();
+        assert!(!drawn(&doc), "the ramp moved");
+        assert_eq!(check(&doc, &curved(30.0).0, 1e-6).1, []);
+
+        // With spirals of 30 to a curve of radius 200, by the series of the
+        // clothoid. The corners in the spirals are their ends alone.
+        let (l, r) = (30.0f64, 200.0f64);
+        let clothoid = |s: f64| {
+            let t = s * s / (2.0 * r * l);
+            (s * (1.0 - t * t / 10.0 + t.powi(4) / 216.0), s * (t / 3.0 - t.powi(3) / 42.0 + t.powi(5) / 1320.0))
+        };
+        let (x, y) = clothoid(l);
+        let half = l / (2.0 * r);
+        let (aside, ahead) = (y - r * (1.0 - half.cos()), x - r * half.sin());
+        let start = 60.0 - (r + aside) * (theta / 2.0).tan() - ahead;
+        set_alignment_elements(&mut doc, ramp, &bent(60.0), &[VertexCurve::SpiralCurveSpiral { spiral_in: l, radius: r, spiral_out: l }]).unwrap();
+        let width = |s: f64| match s - start {
+            d if d <= 0.0 => 5.0,
+            d if d < x => {
+                let (mut a, mut b) = (0.0, l);
+                for _ in 0..60 {
+                    let m = (a + b) / 2.0;
+                    if clothoid(m).0 < d { a = m } else { b = m }
+                }
+                5.0 + clothoid(a).1
+            }
+            d => {
+                // The curve, about its center.
+                let c = r + aside;
+                let end = ahead + r * (theta - half).sin();
+                if d <= end { 5.0 + c - (r * r - (d - ahead).powi(2)).sqrt() } else { f64::NAN }
+            }
+        };
+        let built = rebuild(&doc, &arch(&doc)).unwrap();
+        assert_eq!(built.notes, []);
+        let mut seen = 0;
+        for s in &built.baselines[0].regions[0].sections {
+            let (edge, want) = (s.subassemblies[0].shape.points[1].offset, width(s.station));
+            if want.is_finite() {
+                // Between the points a spiral is given by, an arc.
+                assert!((edge - want).abs() < 2e-5, "at {}: {edge} is not {want}", s.station);
+                seen += usize::from(s.station > start && s.station < start + x);
+            }
+        }
+        assert!(seen >= 5, "{seen} sections on the first spiral");
+        let stations: Vec<f64> = built.baselines[0].regions[0].sections.iter().map(|s| s.station).collect();
+        assert!(has(&stations, start) && has(&stations, start + x), "{stations:?}");
+        assert!(stations.len() < 21 + 8, "a spiral adds its ends alone: {stations:?}");
+
+        follow(&mut doc, short);
+        let (_, notes) = check(&doc, &|s| if s <= 50.0 { 5.0 } else { 3.5 }, 1e-9);
+        assert_eq!(notes, [Note::Short(0, 0, part.value())]);
+    }
+
     /// A lane whose edge takes its level from a line: a 3D polyline that
     /// ends halfway, the same one going on, and a feature line. Raising
     /// either undoes what was drawn.

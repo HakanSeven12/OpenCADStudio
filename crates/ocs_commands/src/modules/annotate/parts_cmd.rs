@@ -79,7 +79,11 @@ impl CadCommand for PartsCommand {
     }
 
     fn on_entity_pick(&mut self, handle: Handle, _pt: DVec3) -> CmdResult {
-        if !matches!(self.picked.take(), Some(EntityType::Viewport(_))) {
+        // Which viewport a table or a balloon belongs to, the host knows.
+        if !matches!(
+            self.picked.take(),
+            Some(EntityType::Viewport(_) | EntityType::Table(_) | EntityType::MultiLeader(_))
+        ) {
             return CmdResult::ReportError(crate::t!("Object selected was not a viewport.").into_owned());
         }
         CmdResult::Dispatch(format!("_PARTSLISTFOR {} {:X}", self.name, handle.value()))

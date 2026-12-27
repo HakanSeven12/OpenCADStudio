@@ -160,9 +160,10 @@ fn the_window_changes_the_table_and_the_balloons_together() {
     edit(&mut app, vec![M::Show(1, false)]);
     assert_eq!(cells(&app), [["7", "Hex bolt", "3"]]);
     assert_eq!(places(&app).len(), 1);
-    // One undo step takes both back.
+    // One undo step takes both back, and what was set.
     app.automation_op(r#"{"op":"undo"}"#);
     assert_eq!((cells(&app).len(), places(&app).len()), (2, 2));
+    assert!(super::read_edits(&app, i, viewport).iter().all(|row| row.shown));
 
     edit(&mut app, vec![M::Reset]);
     assert_eq!(cells(&app), [["1", "BASE", "1"], ["2", "BOLT", "3"]]);
@@ -194,4 +195,39 @@ fn a_balloons_circle_moves_and_its_arrow_stays() {
         // The leader ends on the side facing its arrow.
         assert!((end.x - x) * (tip.x - x) > 0.0 && (end.y - to.y).abs() < 1e-9, "{end:?} for {to}");
     }
+}
+
+/// What is set for a large assembly is more than extended data can hold, and
+/// is still there in a file read again.
+#[test]
+fn what_is_set_for_a_large_assembly_survives_a_save() {
+    let (mut app, i, viewport) = assembly();
+    let rows: Vec<super::Row> = (0..2_000u64)
+        .map(|k| super::Row {
+            block: Handle::new(0x10_0000 + k),
+            block_name: String::new(),
+            item: (k + 1).to_string(),
+            name: format!("Hexagon head bolt M8 x {k}"),
+            quantity: 0,
+            shown: k % 2 == 0,
+        })
+        .collect();
+    super::write_edits(&mut app, i, viewport, &rows);
+    assert_eq!(super::read_edits(&app, i, viewport), rows);
+    let document = app.tabs[i].document_for_save();
+    let bytes = crate::io::save_to_bytes(&document, "dwg", document.version).expect("saved");
+    let read = crate::io::load_bytes("parts.dwg", bytes).expect("read again");
+    let j = app.active_tab;
+    app.tabs[j].scene.session.document = read;
+    assert_eq!(super::read_edits(&app, j, viewport).len(), rows.len());
+}
+
+/// Of several viewports, a table names its own when it is picked.
+#[test]
+fn a_picked_table_stands_for_its_viewport() {
+    let (mut app, i, viewport) = assembly();
+    super::place_table(&mut app, i, viewport, [10.0, 200.0, 0.0], &[]);
+    let table = tables(&app, i).remove(0).common.handle;
+    let _ = app.dispatch_command(&format!("_PARTSLISTFOR PARTSLISTEDIT {:X}", table.value()));
+    assert_eq!(app.active_modal, Some(crate::app::ModalKind::PartsList));
 }

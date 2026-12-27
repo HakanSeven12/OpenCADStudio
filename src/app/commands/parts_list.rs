@@ -4,11 +4,12 @@
 //! part seen (`scene::parts`). Both carry their viewport in XDATA, and
 //! running a command again on it brings what it placed up to date. The
 //! order, numbers and names set in the window, and the parts left out, are
-//! kept in the viewport's XDATA.
+//! kept in a record of the viewport's dictionary.
 
 use document::entities::table::CellStylePropertyFlags;
+use document::objects::{Dictionary, ObjectType, XRecord, XRecordEntry, XRecordValue};
 use document::xdata::{ExtendedDataRecord, XDataValue};
-use document::{EntityType, Handle};
+use document::{Document, EntityType, Handle};
 use glam::DVec2;
 use iced::Task;
 
@@ -21,7 +22,6 @@ use crate::ui::window::parts_list::{PartsListMsg, Row, State};
 const APP: &str = "OCS_PARTS_LIST";
 const TABLE: &str = "TABLE";
 const BALLOON: &str = "BALLOON";
-const EDITS: &str = "EDITS";
 
 const EDIT: &str = "PARTSLISTEDIT";
 const NAMES: [&str; 3] = ["PARTSLIST", "AUTOBALLOON", EDIT];
@@ -73,21 +73,26 @@ pub(crate) fn listed_viewport(scene: &crate::scene::Scene, handle: Handle) -> Op
     scene.layout_viewport_handles().contains(viewport).then_some(*viewport)
 }
 
+/// The record of the viewport's own dictionary with what was set, if any.
+fn edits_record(doc: &Document, viewport: Handle) -> Option<Handle> {
+    let dictionary = doc.extension_dictionary_handle(viewport)?;
+    match doc.objects.get(&dictionary)? {
+        ObjectType::Dictionary(dictionary) => dictionary.get(APP),
+        _ => None,
+    }
+}
+
 /// What was set in the window for the viewport's parts, in the list's order.
 fn read_edits(app: &OpenCADStudio, i: usize, viewport: Handle) -> Vec<Row> {
     let doc = &app.tabs[i].scene.session.document;
-    let Some(record) = doc.get_entity(viewport).and_then(|entity| entity.common().extended_data.get_record(APP)) else {
+    let Some(ObjectType::XRecord(record)) = edits_record(doc, viewport).and_then(|h| doc.objects.get(&h)) else {
         return Vec::new();
     };
-    let [XDataValue::String(kind), rows @ ..] = record.values.as_slice() else {
-        return Vec::new();
-    };
-    if kind != EDITS {
-        return Vec::new();
-    }
-    rows.chunks_exact(4)
+    let values: Vec<&XRecordValue> = record.entries.iter().map(|entry| &entry.value).collect();
+    values
+        .chunks_exact(4)
         .filter_map(|row| match row {
-            [XDataValue::Handle(block), XDataValue::Integer16(shown), XDataValue::String(item), XDataValue::String(name)] => {
+            [XRecordValue::Handle(block), XRecordValue::Int16(shown), XRecordValue::String(item), XRecordValue::String(name)] => {
                 Some(Row {
                     block: *block,
                     block_name: String::new(),
@@ -102,27 +107,55 @@ fn read_edits(app: &OpenCADStudio, i: usize, viewport: Handle) -> Vec<Row> {
         .collect()
 }
 
-/// Keeps `rows` with the viewport.
+/// Keeps `rows` with the viewport: in a record of its own dictionary, as
+/// extended data holds 32 KB at most and a large assembly has more.
 fn write_edits(app: &mut OpenCADStudio, i: usize, viewport: Handle, rows: &[Row]) {
-    let session = &mut app.tabs[i].scene.session;
-    session.ensure_app_id(APP);
-    let Some(entity) = session.document.get_entity_mut(viewport) else {
-        return;
-    };
-    let data = &mut entity.common_mut().extended_data;
-    data.remove_record(APP);
+    let doc = &mut app.tabs[i].scene.session.document;
+    let known = edits_record(doc, viewport);
     if rows.is_empty() {
+        let dictionary = doc.extension_dictionary_handle(viewport);
+        if let (Some(record), Some(dictionary)) = (known, dictionary) {
+            doc.objects.remove(&record);
+            if let Some(ObjectType::Dictionary(dictionary)) = doc.objects.get_mut(&dictionary) {
+                dictionary.entries.retain(|(name, _)| name != APP);
+            }
+        }
         return;
     }
-    let mut record = ExtendedDataRecord::new(APP);
-    record.add_value(XDataValue::String(EDITS.to_string()));
-    for row in rows {
-        record.add_value(XDataValue::Handle(row.block));
-        record.add_value(XDataValue::Integer16(i16::from(row.shown)));
-        record.add_value(XDataValue::String(row.item.clone()));
-        record.add_value(XDataValue::String(row.name.clone()));
+    let dictionary = doc.extension_dictionary_handle(viewport).unwrap_or_else(|| {
+        let handle = doc.allocate_handle();
+        let mut dictionary = Dictionary::new();
+        dictionary.handle = handle;
+        dictionary.owner = viewport;
+        dictionary.hard_owner = true;
+        doc.objects.insert(handle, ObjectType::Dictionary(dictionary));
+        if let Some(entity) = doc.get_entity_mut(viewport) {
+            entity.common_mut().xdictionary_handle = Some(handle);
+        }
+        handle
+    });
+    let mut record = XRecord::named(APP);
+    record.handle = known.unwrap_or_else(|| doc.allocate_handle());
+    record.owner = dictionary;
+    record.entries = rows
+        .iter()
+        .flat_map(|row| {
+            [
+                XRecordEntry::new(330, XRecordValue::Handle(row.block)),
+                XRecordEntry::new(70, XRecordValue::Int16(i16::from(row.shown))),
+                XRecordEntry::new(1, XRecordValue::String(row.item.clone())),
+                XRecordEntry::new(1, XRecordValue::String(row.name.clone())),
+            ]
+        })
+        .collect();
+    record.synchronize_object_references();
+    let handle = record.handle;
+    doc.objects.insert(handle, ObjectType::XRecord(record));
+    if let Some(ObjectType::Dictionary(dictionary)) = doc.objects.get_mut(&dictionary) {
+        if known.is_none() {
+            dictionary.add_entry(APP, handle);
+        }
     }
-    data.add_record(record);
 }
 
 /// The parts as found: in the assembly's order, numbered from 1.
@@ -411,7 +444,7 @@ fn add_balloons(app: &mut OpenCADStudio, i: usize, viewport: Handle, found: &Vie
     });
     let current = doc.header.current_mleader_style_name.trim().to_string();
     let style = doc.objects.iter().find_map(|(handle, object)| match object {
-        document::objects::ObjectType::MultiLeaderStyle(style) if style.name.eq_ignore_ascii_case(&current) => {
+        ObjectType::MultiLeaderStyle(style) if style.name.eq_ignore_ascii_case(&current) => {
             let mut style = style.clone();
             style.handle = *handle;
             Some(style)
@@ -536,8 +569,16 @@ fn handle(text: &str) -> Option<Handle> {
 }
 
 fn start_list_for(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
-    let (name, viewport) = command_text.split_once(' ')?.1.split_once(' ')?;
-    Some(run_on(app, i, name, handle(viewport)?))
+    let (name, picked) = command_text.split_once(' ')?.1.split_once(' ')?;
+    let picked = handle(picked)?;
+    // A table or a balloon stands for the viewport it was made for.
+    let scene = &app.tabs[i].scene;
+    let viewport = listed_viewport(scene, picked).unwrap_or(picked);
+    if !scene.layout_viewport_handles().contains(&viewport) {
+        app.command_line.push_error(crate::t!("Object selected was not a viewport.").as_ref());
+        return Some(app.start_count_command(i, Box::new(PartsCommand::pick(NAMES.into_iter().find(|n| *n == name)?))));
+    }
+    Some(run_on(app, i, name, viewport))
 }
 
 inventory::submit!(crate::app::commands::AppCommandPrefix { prefix: "_PARTSLISTFOR ", start: start_list_for });

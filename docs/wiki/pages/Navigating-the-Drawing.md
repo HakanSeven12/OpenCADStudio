@@ -24,7 +24,8 @@ On a Mac trackpad, two fingers pan and a pinch zooms.
 | **Window** (`W`) | The area inside a rectangle you drag. |
 | **Extents** (`E`) | Everything in the drawing, as large as it fits. |
 | **All** (`A`) | The drawing limits or the extents, whichever is larger. |
-| **Previous** (`P`) | The view before the last zoom or pan. |
+| **Previous** (`P`) | The view before the last zoom or pan. Use it again to go back further. |
+| **Next** (`N`) | Forward again after **Previous**. |
 | **Object** (`O`) | The objects you select. |
 | **Dynamic** (`D`) | A view box you move and size over the whole drawing. |
 | **In** / **Out** | Twice or half the current magnification. |

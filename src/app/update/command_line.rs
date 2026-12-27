@@ -274,7 +274,7 @@ impl OpenCADStudio {
 
                 self.command_line.input.clear();
                 self.command_line.reset_autocomplete();
-                self.dispatch_command(&value)
+                self.dispatch_user_command(&value)
             }
             CommandLineMsg::ContentSuggestionPick(item) => {
                 self.command_line.close_history();

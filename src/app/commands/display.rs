@@ -1007,12 +1007,15 @@ fn start_drafting_aid_args(app: &mut OpenCADStudio, command_text: &str, i: usize
 /// CELTYPE <name> — the current linetype, as LINETYPE SET.
 fn start_celtype_args(app: &mut OpenCADStudio, command_text: &str, _i: usize) -> Option<Task<Message>> {
     let (_, name) = command_text.split_once(' ')?;
-    app.try_dispatch_command(&format!("LINETYPE SET {}", name.trim()), false)
+    app.try_dispatch_command(
+        &format!("LINETYPE SET {}", name.trim()),
+        super::CommandSource::Program,
+    )
 }
 
 /// CELTYPE on its own reports it, as SETVAR does.
 fn start_celtype(app: &mut OpenCADStudio, _command_text: &str, _i: usize) -> Option<Task<Message>> {
-    app.try_dispatch_command("SETVAR CELTYPE", false)
+    app.try_dispatch_command("SETVAR CELTYPE", super::CommandSource::Program)
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart::new(

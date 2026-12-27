@@ -2064,7 +2064,9 @@ impl OpenCADStudio {
         // Close an earlier step first so only what the probe opens is dropped below.
         self.finish_pending_history(i);
         let pending_before = self.pending.pending_setvar.clone();
-        let Some(start_task) = self.try_dispatch_command(tokens[0], false) else {
+        let Some(start_task) =
+            self.try_dispatch_command(tokens[0], crate::app::commands::CommandSource::Program)
+        else {
             // The first word is no command; the whole line may still be one.
             return self.dispatch_command(cmd);
         };
@@ -2104,7 +2106,9 @@ impl OpenCADStudio {
             // The bare word only probed it: a step it kept without changing
             // anything is not an undo step of its own.
             self.drop_unchanged_pending_history(i);
-            if let Some(task) = self.try_dispatch_command(cmd, false) {
+            if let Some(task) =
+                self.try_dispatch_command(cmd, crate::app::commands::CommandSource::Program)
+            {
                 self.clear_idle_tool_highlight();
                 return task;
             }

@@ -517,7 +517,7 @@ impl OpenCADStudio {
                 self.command_line.input.clear();
                 self.command_line.reset_autocomplete();
                 self.command_line.push_command(&command);
-                return self.dispatch_command(&command);
+                return self.dispatch_user_command(&command);
             }
             if let Some(item) = self.command_line.selected_content() {
                 self.command_line.push_command(&item.name);

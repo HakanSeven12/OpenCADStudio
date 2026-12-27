@@ -2465,7 +2465,7 @@ impl Pipeline {
             wire_cull_view: None,
             hatch_lod_key: (usize::MAX, u64::MAX, 0, 0, false),
             wipeout_lod_key: (usize::MAX, u64::MAX, 0, 0, false),
-            silhouette_key: (usize::MAX, u64::MAX, [u32::MAX; 3], u32::MAX, (0, [0; 2]), false),
+            silhouette_key: (usize::MAX, u64::MAX, [u32::MAX; 3], u32::MAX, Default::default(), false),
             clip_boundary: None,
             gpu_selected_wires: vec![],
             selected_highlight_gpu_cache: None,

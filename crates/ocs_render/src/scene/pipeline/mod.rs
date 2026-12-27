@@ -142,6 +142,9 @@ pub fn silhouette_min_size(world_per_pixel: f32, view_rot: &glam::Mat4) -> f32 {
     SILHOUETTE_MIN_PIXELS * world_per_pixel.log2().floor().exp2()
 }
 
+/// See [`SilhouetteRegion::key`]: the reach, the cell and the direction of the screen's x axis.
+pub type SilhouetteRegionKey = (u64, [i64; 2], [i32; 3]);
+
 /// The part of a parallel view whose silhouettes are kept: the screen and about as much again
 /// around it, in steps of half a screen, so a short pan finds no outline anew.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -173,9 +176,13 @@ impl SilhouetteRegion {
         Some(Self { axes, reach, cell })
     }
 
-    /// What tells two regions of one view direction apart.
-    pub fn key(region: Option<Self>) -> (u64, [i64; 2]) {
-        region.map_or((0, [0; 2]), |r| (r.reach.to_bits(), r.cell))
+    /// What tells two regions of one view direction apart. The screen's own direction is part of
+    /// it: a view twisted about its centre keeps the cell, and its corners reach new parts.
+    pub fn key(region: Option<Self>) -> SilhouetteRegionKey {
+        region.map_or_else(Default::default, |r| {
+            // Coarse, so the rounding of a zoom step is no twist.
+            (r.reach.to_bits(), r.cell, (r.axes[0] * 256.0).round().as_ivec3().to_array())
+        })
     }
 
     /// Whether any of the box of this centre and half size can be in it.
@@ -224,6 +231,25 @@ mod silhouette_size_tests {
         }
     }
     use crate::scene::view::camera::{Camera, Projection};
+
+    /// A view twisted about its centre shows other parts in its corners; a small zoom does not.
+    #[test]
+    fn a_twisted_view_has_a_silhouette_region_of_its_own() {
+        let bounds = iced::Rectangle { x: 0.0, y: 0.0, width: 800.0, height: 600.0 };
+        let mut camera = Camera { projection: Projection::Orthographic, ..Camera::default() };
+        let key = |camera: &Camera| {
+            let uniforms = uniforms::Uniforms::new(camera, bounds, false);
+            SilhouetteRegion::key(SilhouetteRegion::new(&uniforms.view_rot, uniforms.eye()))
+        };
+        camera.rotation = glam::Quat::IDENTITY;
+        let straight = key(&camera);
+        camera.rotation = glam::Quat::from_rotation_z(0.7);
+        let twisted = key(&camera);
+        assert_eq!((straight.0, straight.1), (twisted.0, twisted.1), "one reach and cell");
+        assert_ne!(straight, twisted);
+        camera.distance *= 1.0001;
+        assert_eq!(key(&camera), twisted);
+    }
 
     #[test]
     fn a_part_a_few_pixels_wide_draws_no_silhouette_in_a_parallel_view() {
@@ -709,7 +735,7 @@ pub struct Pipeline {
     /// View/source keys for CPU visibility passes.
     pub hatch_lod_key: (usize, u64, u32, u32, bool),
     pub wipeout_lod_key: (usize, u64, u32, u32, bool),
-    pub silhouette_key: (usize, u64, [u32; 3], u32, (u64, [i64; 2]), bool),
+    pub silhouette_key: (usize, u64, [u32; 3], u32, SilhouetteRegionKey, bool),
     /// This content viewport's non-rectangular clip boundary as a triangle-fan
     /// vertex buffer in the render target's normalized device coords (`None` =
     /// rectangular / unclipped, where the viewport's own render rectangle does
@@ -5756,7 +5782,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         self.wire_cull_view = None;
         self.hatch_lod_key = (usize::MAX, u64::MAX, 0, 0, false);
         self.wipeout_lod_key = (usize::MAX, u64::MAX, 0, 0, false);
-        self.silhouette_key = (usize::MAX, u64::MAX, [u32::MAX; 3], u32::MAX, (0, [0; 2]), false);
+        self.silhouette_key = (usize::MAX, u64::MAX, [u32::MAX; 3], u32::MAX, Default::default(), false);
         self.silhouette_source_key = (usize::MAX, usize::MAX, u64::MAX);
         self.render_sig = u64::MAX;
         // The retained-upload record is part of the slot's cached state.

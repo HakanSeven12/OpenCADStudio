@@ -5,12 +5,13 @@
 //! (114), ruled surfaces (118), surfaces of revolution (120), tabulated
 //! cylinders (122), offsets of planes (140), planes, cylinders, cones,
 //! spheres and tori (190–198), lines and arcs (110/100) and composite curves
-//! (102), as B-rep records. Lines, arcs, circles, points (116) and composite
-//! curves nothing else uses are read as drawing objects.
+//! (102), as B-rep records. Lines, arcs, circles, conics (104), polylines
+//! and point sets (106), points (116) and composite curves nothing else uses
+//! are read as drawing objects.
 
 use std::collections::HashMap;
 
-use document::entities::{Arc, Circle, Line, Point, Spline};
+use document::entities::{Arc, Circle, Ellipse, Line, Point, Polyline3D, Spline, Vertex3DPolyline};
 use document::types::{Matrix3, Vector3};
 use document::EntityType;
 use ocs_geom::space::{NurbsCurve3, NurbsSurface3, Vec3};
@@ -262,8 +263,48 @@ impl Doc {
                     .flatten();
                 EdgeCurve::Nurbs(part.unwrap_or(curve))
             }
+            104 | 106 => EdgeCurve::Nurbs(self.nurbs_curve(pointer)?),
             _ => return None,
         })
+    }
+
+    /// The points of a copious data entity (106), placed: pairs at one
+    /// depth, triples, or triples each with a vector (left out).
+    fn data_points(&self, entity: &Entity) -> Vec<[f64; 3]> {
+        let p = &entity.params;
+        let v = |k: usize| p.get(k).map_or(0.0, P::num);
+        let (first, size) = match v(1) as i64 {
+            1 => (4, 2),
+            2 => (3, 3),
+            3 => (3, 6),
+            _ => return Vec::new(),
+        };
+        let place = self.place(entity);
+        p.get(first..)
+            .unwrap_or_default()
+            .chunks_exact(size)
+            .take(v(2) as usize)
+            .map(|c| {
+                let z = if size == 2 { v(3) } else { c[2].num() };
+                place([c[0].num(), c[1].num(), z])
+            })
+            .collect()
+    }
+
+    /// The points a copious data entity joins with straight lines, the
+    /// first again at the end of a closed one (form 63). `None` for its other
+    /// forms: loose points, and the lines of annotation.
+    fn path_points(&self, entity: &Entity) -> Option<Vec<[f64; 3]>> {
+        if !matches!(entity.form, 11..=13 | 63) {
+            return None;
+        }
+        let mut points = self.data_points(entity);
+        points.dedup_by(|a, b| distance(*a, *b) <= self.resolution);
+        let (first, last) = (*points.first()?, *points.last()?);
+        if entity.form == 63 && distance(first, last) > self.resolution {
+            points.push(first);
+        }
+        (points.len() > 1).then_some(points)
     }
 
     /// A boundary curve as its pieces — each a curve and the points it runs
@@ -286,6 +327,13 @@ impl Doc {
                 out.extend(self.pieces_at(entity.params.get(2 + k)?.num(), depth + 1)?);
             }
             return Some(out);
+        }
+        if entity.kind == 106 {
+            let points = self.path_points(entity)?;
+            let sides = points.windows(2).map(|p| {
+                (EdgeCurve::Line { start: p[0], end: p[1] }, p[0], p[1])
+            });
+            return Some(sides.collect());
         }
         let curve = self.curve(pointer)?;
         let v = |k: usize| entity.params.get(k).map_or(0.0, P::num);
@@ -387,6 +435,21 @@ impl Doc {
                 let (a0, a1) = arc_angles(entity);
                 super::iges_surfaces::arc(centre, ux, uy, radius, a0, a1)
             }
+            104 => {
+                let curve = Conic::of(entity)?.spline()?;
+                NurbsCurve3::new(
+                    curve.degree(),
+                    curve.control_points().iter().map(|p| place(*p)).collect(),
+                    curve.knots().to_vec(),
+                    Some(curve.weights().to_vec()),
+                )
+            }
+            106 => {
+                let points = self.path_points(entity)?;
+                let last = points.len() - 1;
+                let knots = [0].into_iter().chain(0..=last).chain([last]);
+                NurbsCurve3::new(1, points, knots.map(|k| k as f64).collect(), None)
+            }
             _ => match self.curve(pointer)? {
                 EdgeCurve::Nurbs(nurbs) => Some(nurbs),
                 _ => None,
@@ -394,8 +457,8 @@ impl Doc {
         }
     }
 
-    /// A line (110), arc or circle (100) or point (116) as a drawing object,
-    /// a composite curve (102) as those of its parts and the splines
+    /// A line (110), arc or circle (100), conic (104), polyline or set of
+    /// points (106) or point (116) as drawing objects, a composite curve (102) as those of its parts and the splines
     /// between them. Nested as deep as [`Doc::pieces`] follows them.
     fn wires(&self, number: usize, depth: usize) -> Vec<EntityType> {
         let pointer = number as f64;
@@ -416,6 +479,54 @@ impl Doc {
                 point(place([v(1), v(2), v(3)])),
                 point(place([v(4), v(5), v(6)])),
             )),
+            104 => {
+                let Some(Conic::Ellipse { centre, x, y, from, to }) = Conic::of(entity) else {
+                    return self.spline_of(pointer);
+                };
+                let centre = Vec3::from(centre);
+                let at = |v: Vec3| Vec3::from(place((centre + v).to_array()));
+                let middle = at(Vec3::from([0.0; 3]));
+                let (x, y) = (at(x) - middle, at(y) - middle);
+                let Some(normal) = x.cross(y).normalize() else {
+                    return Vec::new();
+                };
+                // The major axis is the longer one; from y, a parameter is a
+                // quarter turn less.
+                let long = x.length() >= y.length();
+                let (major, minor) = if long { (x, y) } else { (y, x) };
+                let turn = if long { 0.0 } else { std::f64::consts::FRAC_PI_2 };
+                let whole = to - from >= std::f64::consts::TAU;
+                let mut ellipse = Ellipse::from_center_axes(
+                    point(middle.to_array()),
+                    point(major.to_array()),
+                    minor.length() / major.length(),
+                );
+                ellipse.normal = point(normal.to_array());
+                if !whole {
+                    let start = (from - turn).rem_euclid(std::f64::consts::TAU);
+                    ellipse.start_parameter = start;
+                    ellipse.end_parameter = start + (to - from);
+                }
+                EntityType::Ellipse(ellipse)
+            }
+            106 => {
+                let Some(mut points) = self.path_points(entity) else {
+                    // Forms 1 to 3 are points nothing joins; the rest are the
+                    // lines of annotation.
+                    let loose = matches!(entity.form, 1..=3);
+                    return (if loose { self.data_points(entity) } else { Vec::new() })
+                        .into_iter()
+                        .map(|p| EntityType::Point(Point::at(point(p))))
+                        .collect();
+                };
+                let mut line = Polyline3D::new();
+                if points.len() > 3 && distance(points[0], points[points.len() - 1]) <= self.resolution {
+                    points.pop();
+                    line.flags.closed = true;
+                }
+                line.vertices = points.into_iter().map(|p| Vertex3DPolyline::new(point(p))).collect();
+                EntityType::Polyline3D(line)
+            }
             116 => EntityType::Point(Point::at(point(place([v(1), v(2), v(3)])))),
             100 => {
                 let at = |x: f64, y: f64| Vec3::from(place([v(2) + x, v(3) + y, v(1)]));
@@ -453,17 +564,20 @@ impl Doc {
                     })
                 }
             }
-            126 => {
-                let Some(curve) = self.nurbs_curve(pointer) else {
-                    return Vec::new();
-                };
-                let mut spline = Spline::new();
-                crate::entities::spline::replace_with_nurbs(&mut spline, &curve);
-                EntityType::Spline(spline)
-            }
+            126 => return self.spline_of(pointer),
             _ => return Vec::new(),
         };
         vec![wire]
+    }
+
+    /// A curve as a spline object; nothing when it cannot be read.
+    fn spline_of(&self, pointer: f64) -> Vec<EntityType> {
+        let Some(curve) = self.nurbs_curve(pointer) else {
+            return Vec::new();
+        };
+        let mut spline = Spline::new();
+        crate::entities::spline::replace_with_nurbs(&mut spline, &curve);
+        vec![EntityType::Spline(spline)]
     }
 
     /// The sphere or torus a circular arc (100) sweeps round an axis lying
@@ -1297,6 +1411,133 @@ impl<'a> Assembly<'a> {
     }
 }
 
+/// A conic arc entity (104) in the plane it is defined in.
+enum Conic {
+    /// `centre + x·cos t + y·sin t`, for t from `from` up to `to`.
+    Ellipse { centre: [f64; 3], x: Vec3, y: Vec3, from: f64, to: f64 },
+    /// A parabola's or a hyperbola's arc: a rational quadratic's ends and its
+    /// middle point and weight.
+    Open { points: [[f64; 3]; 3], weight: f64 },
+}
+
+impl Conic {
+    /// The arc of `A·x² + B·x·y + C·y² + D·x + E·y + F = 0` at depth ZT
+    /// between the entity's two points. `None` when that is no such curve.
+    fn of(entity: &Entity) -> Option<Self> {
+        let v = |k: usize| entity.params.get(k).map_or(0.0, P::num);
+        let (a, b, c, d, e, f, z) = (v(1), v(2), v(3), v(4), v(5), v(6), v(7));
+        let size = a.abs().max(b.abs()).max(c.abs());
+        if !(size > 0.0) || !size.is_finite() {
+            return None;
+        }
+        // Turned to the curve's own axes, where B is zero.
+        let turn = if b == 0.0 { 0.0 } else { 0.5 * b.atan2(a - c) };
+        let (sin, cos) = turn.sin_cos();
+        let (a, c) = (
+            a * cos * cos + b * cos * sin + c * sin * sin,
+            a * sin * sin - b * cos * sin + c * cos * cos,
+        );
+        let (d, e) = (d * cos + e * sin, e * cos - d * sin);
+        let own = |x: f64, y: f64| (x * cos + y * sin, y * cos - x * sin);
+        let world = |x: f64, y: f64| [x * cos - y * sin, x * sin + y * cos, z];
+        let (from, to) = (own(v(8), v(9)), own(v(10), v(11)));
+        // The form names the curve; form 0 leaves it to the equation.
+        let flat = |k: f64| k.abs() <= 1e-9 * size;
+        let parabola = entity.form == 3 || (entity.form == 0 && (flat(a) || flat(c)));
+        let conic = if parabola {
+            // q = -(s·p² + g·p + F) / h, along the axis p that is squared.
+            let along_x = a.abs() >= c.abs();
+            let (s, g, h) = if along_x { (a, d, e) } else { (c, e, d) };
+            let across = |(x, y): (f64, f64)| if along_x { x } else { y };
+            let q = |p: f64| -(s * p * p + g * p + f) / h;
+            let (p0, p1) = (across(from), across(to));
+            // The tangents of the ends meet half way along.
+            let middle = (0.5 * (p0 + p1), q(p0) - (2.0 * s * p0 + g) / h * 0.5 * (p1 - p0));
+            let at = |(p, q): (f64, f64)| if along_x { world(p, q) } else { world(q, p) };
+            Self::Open {
+                points: [at((p0, q(p0))), at(middle), at((p1, q(p1)))],
+                weight: 1.0,
+            }
+        } else {
+            let (x0, y0) = (-0.5 * d / a, -0.5 * e / c);
+            let k = 0.25 * (d * d / a + e * e / c) - f;
+            let (xx, yy) = (k / a, k / c);
+            if xx > 0.0 && yy > 0.0 {
+                let (rx, ry) = (xx.sqrt(), yy.sqrt());
+                let angle = |(x, y): (f64, f64)| ((y - y0) / ry).atan2((x - x0) / rx);
+                let (start, mut end) = (angle(from), angle(to));
+                // Counter-clockwise; ends in one place are a whole turn.
+                let near = (from.0 - to.0).hypot(from.1 - to.1) <= 1e-9 * rx.max(ry);
+                if near {
+                    end = start + std::f64::consts::TAU;
+                } else if end <= start {
+                    end += std::f64::consts::TAU;
+                }
+                Self::Ellipse {
+                    centre: world(x0, y0),
+                    x: Vec3::from([rx * cos, rx * sin, 0.0]),
+                    y: Vec3::from([-ry * sin, ry * cos, 0.0]),
+                    from: start,
+                    to: end,
+                }
+            } else if xx * yy < 0.0 {
+                // p = ±r·cosh t, q = s·sinh t: each arc is on one branch.
+                let along_x = xx > 0.0;
+                let (r, s) = (xx.abs().sqrt(), yy.abs().sqrt());
+                let (r, s) = if along_x { (r, s) } else { (s, r) };
+                let own = |(x, y): (f64, f64)| {
+                    if along_x { (x - x0, y - y0) } else { (y - y0, x - x0) }
+                };
+                let (from, to) = (own(from), own(to));
+                let side = from.0.signum();
+                if side != to.0.signum() {
+                    return None;
+                }
+                let (t0, t1) = ((from.1 / s).asinh(), (to.1 / s).asinh());
+                let (mid, half) = (0.5 * (t0 + t1), 0.5 * (t1 - t0));
+                let at = |t: f64, by: f64| {
+                    let (p, q) = (side * r * t.cosh() / by, s * t.sinh() / by);
+                    if along_x { world(x0 + p, y0 + q) } else { world(x0 + q, y0 + p) }
+                };
+                Self::Open {
+                    points: [at(t0, 1.0), at(mid, half.cosh()), at(t1, 1.0)],
+                    weight: half.cosh(),
+                }
+            } else {
+                return None;
+            }
+        };
+        let finite = match &conic {
+            Self::Ellipse { centre, x, y, from, to } => {
+                centre.iter().all(|v| v.is_finite())
+                    && x.length().is_finite()
+                    && y.length().is_finite()
+                    && (to - from).is_finite()
+            }
+            Self::Open { points, weight } => {
+                points.iter().flatten().all(|v| v.is_finite())
+                    && weight.is_finite()
+                    && distance(points[0], points[2]) > 0.0
+            }
+        };
+        finite.then_some(conic)
+    }
+
+    fn spline(&self) -> Option<NurbsCurve3> {
+        match self {
+            Self::Ellipse { centre, x, y, from, to } => {
+                super::iges_surfaces::arc(*centre, x.to_array(), y.to_array(), 1.0, *from, *to)
+            }
+            Self::Open { points, weight } => NurbsCurve3::new(
+                2,
+                points.to_vec(),
+                vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+                Some(vec![1.0, *weight, 1.0]),
+            ),
+        }
+    }
+}
+
 /// What an IGES file holds.
 pub struct IgesModel {
     /// Each solid, scaled to the drawing, with its colour and layer.
@@ -1306,8 +1547,9 @@ pub struct IgesModel {
     pub sheets: Vec<(Brep, document::types::Color, String)>,
     /// Each spline curve no other entity uses, with its colour and layer.
     pub curves: Vec<(NurbsCurve3, document::types::Color, String)>,
-    /// The lines, arcs, circles and points no other entity uses, those of
-    /// composite curves among them, with their colour and layer set.
+    /// The lines, arcs, circles, conics, polylines and points no other
+    /// entity uses, those of composite curves among them, with their colour
+    /// and layer set.
     pub wires: Vec<EntityType>,
 }
 
@@ -1538,7 +1780,9 @@ pub fn read(bytes: &[u8], drawing_mm: Option<f64>) -> Option<IgesModel> {
     let mut numbers: Vec<usize> = doc
         .entities
         .iter()
-        .filter(|(_, e)| matches!(e.kind, 100 | 102 | 110 | 116) && e.drawn && !e.subordinate)
+        .filter(|(_, e)| {
+            matches!(e.kind, 100 | 102 | 104 | 106 | 110 | 116) && e.drawn && !e.subordinate
+        })
         .map(|(n, _)| *n)
         .collect();
     numbers.sort_unstable();
@@ -2056,6 +2300,115 @@ mod tests {
         assert_eq!(
             colours,
             [red, green, Color::ByBlock, yellow, yellow, Color::ByBlock]
+        );
+    }
+
+    /// Conics keep their shape: an ellipse as an ellipse, its arc the way the
+    /// file runs it, a parabola and a hyperbola as exact splines.
+    #[test]
+    fn conics_no_other_entity_uses_are_read() {
+        let file = small_file(&[
+            // 1: twice the size, moved to (10, 0, 5).
+            (124, 0, 0, 0, "2.,0.,0.,10.,0.,2.,0.,0.,0.,0.,2.,5."),
+            // 3: x²/9 + y²/4 = 1 from (3, 0) to (0, 2). 5: the whole of
+            // x²/4 + y²/9 = 1, placed. 7: the first, turned by 45 degrees.
+            (104, 0, 0, 0, "4.,0.,9.,0.,0.,-36.,1.,3.,0.,0.,2."),
+            (104, 1, 0, 0, "9.,0.,4.,0.,0.,-36.,0.,2.,0.,2.,0."),
+            (104, 0, 0, 0, "6.5,-5.,6.5,0.,0.,-36.,0.,2.121320343559643,2.121320343559643,2.121320343559643,2.121320343559643"),
+            // 9: y = x² from x = -1 to 2. 11: x² - y² = 1 on the left.
+            (104, 0, 0, 0, "1.,0.,0.,0.,-1.,0.,0.,-1.,1.,2.,4."),
+            (104, 0, 0, 0, "1.,0.,-1.,0.,0.,-1.,0.,-1.25,-0.75,-1.25,0.75"),
+            // 13: no curve at all.
+            (104, 0, 0, 0, "1.,0.,1.,0.,0.,1.,0.,1.,0.,0.,1."),
+        ]);
+        let model = read(&file, Some(1.0)).expect("an IGES model");
+        let [quarter, whole, turned, parabola, hyperbola] = &model.wires[..] else {
+            panic!("{:?}", model.wires);
+        };
+        let ellipse = |e: &EntityType| match e {
+            EntityType::Ellipse(e) => e.clone(),
+            other => panic!("{other:?}"),
+        };
+        let at = |e: &Ellipse, t: f64| {
+            let m = e.normal.cross(&e.major_axis) * e.minor_axis_ratio;
+            let p = e.center + e.major_axis * t.cos() + m * t.sin();
+            [p.x, p.y, p.z]
+        };
+        let e = ellipse(quarter);
+        assert_close(at(&e, e.start_parameter), [3.0, 0.0, 1.0], 1e-12, "start");
+        assert_close(at(&e, e.end_parameter), [0.0, 2.0, 1.0], 1e-12, "end");
+        assert!((e.end_parameter - e.start_parameter - std::f64::consts::FRAC_PI_2).abs() < 1e-12);
+        let e = ellipse(whole);
+        assert!(e.is_full(), "{e:?}");
+        assert_close([e.center.x, e.center.y, e.center.z], [10.0, 0.0, 5.0], 1e-12, "centre");
+        assert!((e.major_axis_length() - 6.0).abs() < 1e-12 && e.major_axis.x.abs() < 1e-12);
+        assert!((e.minor_axis_ratio - 2.0 / 3.0).abs() < 1e-12);
+        let e = ellipse(turned);
+        assert!((e.major_axis_length() - 3.0).abs() < 1e-9, "{e:?}");
+        assert!((e.major_axis.x.abs() - 4.5f64.sqrt()).abs() < 1e-9 && (e.major_axis.x - e.major_axis.y).abs() < 1e-9);
+        // The splines are on their curves all along.
+        let on = |e: &EntityType, ends: [[f64; 2]; 2], off: fn(f64, f64) -> f64| {
+            let EntityType::Spline(s) = e else { panic!("{e:?}") };
+            let points = s.control_points.iter().map(|p| [p.x, p.y, p.z]).collect();
+            let curve = NurbsCurve3::new(2, points, s.knots.clone(), Some(s.weights.clone())).unwrap();
+            let (a, b) = curve.domain();
+            for k in 0..=20 {
+                let p = curve.point_at_knot(a + (b - a) * f64::from(k) / 20.0);
+                assert!(off(p[0], p[1]).abs() < 1e-9, "{p:?}");
+            }
+            for (t, end) in [a, b].into_iter().zip(ends) {
+                assert_close(curve.point_at_knot(t), [end[0], end[1], 0.0], 1e-9, "end");
+            }
+        };
+        on(parabola, [[-1.0, 1.0], [2.0, 4.0]], |x, y| y - x * x);
+        on(hyperbola, [[-1.25, -0.75], [-1.25, 0.75]], |x, y| x * x - y * y - 1.0);
+    }
+
+    /// Copious data: polylines, open and closed, in the plane and out of it,
+    /// and loose points; the witness lines of annotation are left out.
+    #[test]
+    fn polylines_and_point_sets_are_read() {
+        let form = |form: u32, data: &str| (106, form, data.to_string());
+        let sets = [
+            form(11, "1,3,2.,0.,0.,5.,0.,5.,5."),
+            form(12, "2,3,0.,0.,0.,1.,2.,3.,4.,5.,6."),
+            form(13, "3,2,0.,0.,0.,0.,0.,1.,1.,1.,1.,0.,0.,1."),
+            form(63, "1,3,0.,0.,0.,4.,0.,4.,3."),
+            form(11, "1,5,0.,0.,0.,2.,0.,2.,2.,0.,2.,0.,0."),
+            form(2, "2,2,1.,1.,1.,2.,2.,2."),
+            form(40, "1,3,0.,0.,0.,1.,0.,2.,0."),
+        ];
+        let entities: Vec<_> = sets.iter().map(|(k, _, d)| (*k, 0, 0, 0, d.as_str())).collect();
+        let mut file = String::from_utf8(small_file(&entities)).unwrap();
+        // The form is the fifth field of an entry's second line.
+        for (n, (_, form, _)) in sets.iter().enumerate() {
+            let at = file.lines().take(2 + 2 * n + 1).map(|l| l.len() + 1).sum::<usize>() + 32;
+            file.replace_range(at..at + 8, &format!("{form:8}"));
+        }
+        let model = read(file.as_bytes(), Some(1.0)).expect("an IGES model");
+        let read: Vec<(Vec<[f64; 3]>, bool)> = model
+            .wires
+            .iter()
+            .map(|w| match w {
+                EntityType::Polyline3D(p) => (
+                    p.vertices.iter().map(|v| [v.position.x, v.position.y, v.position.z]).collect(),
+                    p.flags.closed,
+                ),
+                EntityType::Point(p) => (vec![[p.location.x, p.location.y, p.location.z]], false),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            read,
+            [
+                (vec![[0.0, 0.0, 2.0], [5.0, 0.0, 2.0], [5.0, 5.0, 2.0]], false),
+                (vec![[0.0, 0.0, 0.0], [1.0, 2.0, 3.0], [4.0, 5.0, 6.0]], false),
+                (vec![[0.0, 0.0, 0.0], [1.0, 1.0, 1.0]], false),
+                (vec![[0.0, 0.0, 0.0], [4.0, 0.0, 0.0], [4.0, 3.0, 0.0]], true),
+                (vec![[0.0, 0.0, 0.0], [2.0, 0.0, 0.0], [2.0, 2.0, 0.0], [0.0, 2.0, 0.0]], true),
+                (vec![[1.0, 1.0, 1.0]], false),
+                (vec![[2.0, 2.0, 2.0]], false),
+            ]
         );
     }
 

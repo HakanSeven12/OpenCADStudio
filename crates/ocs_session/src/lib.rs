@@ -34,10 +34,11 @@ mod display;
 mod reveal;
 pub mod review_notes;
 pub mod keynotes;
-mod scale_list;
+pub mod scale_list;
 mod layout_state;
 mod selection;
 mod sub_select;
+pub mod view_template_import;
 pub mod view_templates;
 pub use sub_select::SUB_PART_EDGE;
 

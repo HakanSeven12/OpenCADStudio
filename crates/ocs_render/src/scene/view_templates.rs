@@ -4,6 +4,7 @@
 use super::Scene;
 use document::layer_state::{LayerState, LayerStateMask as Mask};
 use document::Handle;
+use ocs_session::view_template_import::ImportedScale;
 use ocs_session::view_templates::{self as templates, Outcome, Property, Rule, Settings};
 use rustc_hash::FxHashSet;
 
@@ -136,6 +137,31 @@ impl Scene {
             _ => return None,
         };
         (factor > 1.0e-9).then_some((handle, factor))
+    }
+
+    /// Makes the scale `name` of an imported template here, when the drawing
+    /// has none of that name and does not know it as a standard one.
+    pub fn bring_view_template_scale(&mut self, name: &str, from: Option<&ImportedScale>) {
+        let is = |label: &str| label.eq_ignore_ascii_case(name);
+        if self.session.scale_object_handle(name).is_some()
+            || self.default_scales().iter().any(|(label, _)| is(label))
+        {
+            return;
+        }
+        // A drawing without scales of its own names a standard one, of inches
+        // or of millimetres; the other drawing can have the other set.
+        let standard = || {
+            let mut all = Self::DEFAULT_IMPERIAL_SCALES
+                .iter()
+                .chain(Self::DEFAULT_METRIC_SCALES);
+            all.find(|(label, _)| is(label))
+                .map(|(_, factor)| (1.0, 1.0 / factor))
+        };
+        let found = from.map(|scale| (scale.paper, scale.drawing));
+        if let Some((paper, drawing)) = found.or_else(standard) {
+            self.ensure_real_scale_list();
+            self.add_scale(name, paper, drawing / self.default_scale_unit_factor());
+        }
     }
 
     /// Sets the scale of the viewports of the template `id`, or leaves their

@@ -3,15 +3,30 @@
 
 use crate::*;
 
+fn prefers_imperial_scales(doc: &Document) -> Option<bool> {
+    match doc.header.insertion_units {
+        1..=3 | 8..=10 | 21..=24 => Some(true),
+        4..=7 | 11..=20 => Some(false),
+        0 if doc.header.measurement == 1 => Some(false),
+        _ => None,
+    }
+}
+
+/// The paper units (inches or millimetres) in one unit of `doc`.
+pub fn scale_unit_factor(doc: &Document) -> f64 {
+    let paper_unit = if prefers_imperial_scales(doc) == Some(true) {
+        1 // Inches
+    } else {
+        4 // Millimeters
+    };
+    ocs_model::entities::units::conversion_factor(doc.header.insertion_units, paper_unit)
+        .filter(|factor| factor.is_finite() && *factor > 0.0)
+        .unwrap_or(1.0)
+}
 
 impl Session {
     pub fn prefers_imperial_scales(&self) -> Option<bool> {
-        match self.document.header.insertion_units {
-            1..=3 | 8..=10 | 21..=24 => Some(true),
-            4..=7 | 11..=20 => Some(false),
-            0 if self.document.header.measurement == 1 => Some(false),
-            _ => None,
-        }
+        prefers_imperial_scales(&self.document)
     }
 
     /// True when the drawing owns at least one annotation scale of its own

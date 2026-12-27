@@ -3,8 +3,10 @@
 
 use document::EntityType;
 use iced::Task;
+use ocs_session::view_template_import::Import;
 use ocs_session::view_templates::{self as templates, Outcome, ViewTemplate};
 use rustc_hash::FxHashMap;
+use std::sync::Arc;
 
 use super::view_templates::same_name;
 use crate::app::{Message, ModalKind, OpenCADStudio};
@@ -19,6 +21,8 @@ pub(crate) struct ViewTemplatesDialog {
     pub(crate) state: State,
     /// What the window's view of the drawing was read from.
     key: Key,
+    /// The import that the window waits for.
+    pub(super) importing: Option<i64>,
 }
 
 impl OpenCADStudio {
@@ -30,6 +34,7 @@ impl OpenCADStudio {
             self.dialogs.view_templates = Some(ViewTemplatesDialog {
                 state: State::new(all, self.view_templates_drawing(i)),
                 key: self.view_templates_key(i),
+                importing: None,
             });
             self.reset_modal_geometry();
         }
@@ -149,9 +154,63 @@ impl OpenCADStudio {
                 }
             }
             Some(ViewTemplatesMsg::Apply) => self.apply_view_templates(i),
+            Some(ViewTemplatesMsg::Import) => {
+                let number = templates::new_id();
+                dialog.importing = Some(number);
+                return pick_import(number);
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            Some(ViewTemplatesMsg::ImportPicked(number, path))
+                if dialog.importing == Some(number) =>
+            {
+                let file = path.file_name().unwrap_or(path.as_os_str());
+                let file = file.to_string_lossy().into_owned();
+                return crate::app::update::background_task(
+                    crate::t!("Import view templates"),
+                    move || {
+                        crate::io::load_file(&path)
+                            .map(|document| Arc::new(Import::read(&document)))
+                    },
+                    move |read| {
+                        Message::ViewTemplates(ViewTemplatesMsg::ImportRead(number, file, read))
+                    },
+                );
+            }
+            Some(ViewTemplatesMsg::ImportRead(number, file, read))
+                if dialog.importing == Some(number) =>
+            {
+                dialog.importing = None;
+                self.import_view_templates(&file, read);
+            }
             _ => {}
         }
         Task::none()
+    }
+
+    /// Puts the templates of the drawing `file` in the window. The drawing
+    /// itself changes at Apply.
+    fn import_view_templates(&mut self, file: &str, read: Result<Arc<Import>, String>) {
+        let Some(dialog) = self.dialogs.view_templates.as_mut() else {
+            return;
+        };
+        let note = match read {
+            Ok(from) if from.templates.is_empty() => {
+                Err(crate::tf!("No view templates in {file}."))
+            }
+            Ok(from) => {
+                let [added, replaced, same] = dialog.state.import(from);
+                Ok(crate::tf!(
+                    "{file}: {added} new, {replaced} replaced, {same} the same."
+                ))
+            }
+            Err(why) => Err(crate::tf!("Import view templates: {why}.")),
+        };
+        match &note {
+            Ok(done) => self.command_line.push_output(done.as_ref()),
+            Err(why) => self.command_line.push_error(why.as_ref()),
+        }
+        let (Ok(note) | Err(note)) = note;
+        dialog.state.set_note(note.into_owned());
     }
 
     /// Writes the templates of the window to the drawing and brings the
@@ -176,7 +235,7 @@ impl OpenCADStudio {
             }
         }
         let stored = templates::templates(&self.tabs[i].scene.session.document);
-        let all = templates::merged(stored.clone(), state.base(), &edited);
+        let mut all = templates::merged(stored.clone(), state.base(), &edited);
         // A command can have made a template of the same name meanwhile.
         let twice = all.iter().enumerate().find(|(index, one)| {
             all[..*index]
@@ -194,6 +253,9 @@ impl OpenCADStudio {
             if !all.iter().any(|template| template.id == gone.id) {
                 templates::delete(&mut scene.session.document, gone.id);
             }
+        }
+        if let Some(dialog) = &self.dialogs.view_templates {
+            bring_imported(scene, &dialog.state, &mut all);
         }
         templates::store(&mut scene.session.document, &all);
         let mut outcome = Outcome::default();
@@ -225,5 +287,59 @@ impl OpenCADStudio {
             self.on_view_templates(ViewTemplatesMsg::Select(to)),
             scroll,
         ]))
+    }
+}
+
+/// Makes the linetypes and scales that the imported templates among `all` name
+/// and the drawing lacks, and points the rules at them.
+fn bring_imported(scene: &mut crate::scene::Scene, state: &State, all: &mut [ViewTemplate]) {
+    if state.imports().next().is_none() {
+        return;
+    }
+    for template in all {
+        for rule in &mut template.rules {
+            let linetype = rule.settings.linetype;
+            if let Some((from, name)) = linetype.and_then(|own| state.brought_linetype(own)) {
+                rule.settings.linetype = from.bring_linetype(&mut scene.session.document, name);
+            }
+        }
+        if let Some(name) = &template.scale {
+            let from = state.imports().find_map(|import| import.scale(name));
+            scene.bring_view_template_scale(name, from);
+        }
+    }
+}
+
+/// Asks for the drawing of the import `number`.
+fn pick_import(number: i64) -> Task<Message> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        Task::perform(crate::io::pick_view_templates_path(), move |path| {
+            path.map_or(Message::Noop, |path| {
+                Message::ViewTemplates(ViewTemplatesMsg::ImportPicked(number, path))
+            })
+        })
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        Task::perform(
+            async {
+                crate::io::pick_and_parse_web(
+                    crate::t!("Import view templates").as_ref(),
+                    crate::t!("Drawings and standards").as_ref(),
+                    &["dwg", "dws", "dwt", "dxf", "DWG", "DWS", "DWT", "DXF"],
+                )
+                .await
+                .map(|picked| picked.map(|(name, doc)| (name, Arc::new(Import::read(&doc)))))
+            },
+            move |picked| {
+                let (file, read) = match picked {
+                    Ok(Some((file, import))) => (file, Ok(import)),
+                    Ok(None) => return Message::Noop,
+                    Err(why) => (String::new(), Err(why)),
+                };
+                Message::ViewTemplates(ViewTemplatesMsg::ImportRead(number, file, read))
+            },
+        )
     }
 }

@@ -6,8 +6,8 @@
 //! cylinders (122), offsets of planes (140), planes, cylinders, cones,
 //! spheres and tori (190–198), lines and arcs (110/100) and composite curves
 //! (102), as B-rep records. Lines, arcs, circles, conics (104), polylines
-//! and point sets (106), points (116) and composite curves nothing else uses
-//! are read as drawing objects.
+//! and point sets (106), parametric spline curves (112), points (116) and
+//! composite curves nothing else uses are read as drawing objects.
 
 use std::collections::HashMap;
 
@@ -263,7 +263,7 @@ impl Doc {
                     .flatten();
                 EdgeCurve::Nurbs(part.unwrap_or(curve))
             }
-            104 | 106 => EdgeCurve::Nurbs(self.nurbs_curve(pointer)?),
+            104 | 106 | 112 => EdgeCurve::Nurbs(self.nurbs_curve(pointer)?),
             _ => return None,
         })
     }
@@ -450,6 +450,15 @@ impl Doc {
                 let knots = [0].into_iter().chain(0..=last).chain([last]);
                 NurbsCurve3::new(1, points, knots.map(|k| k as f64).collect(), None)
             }
+            112 => {
+                let curve = super::iges_surfaces::segments(
+                    &(5..).take((v(4) as usize).checked_add(1)?.min(entity.params.len())).map(v).collect::<Vec<_>>(),
+                    entity.params.get((v(4) as usize).checked_add(6)?..)?.iter().map(P::num),
+                )?;
+                // The placement applies to the control points.
+                let points = curve.control_points().iter().map(|p| place(*p)).collect();
+                NurbsCurve3::new(3, points, curve.knots().to_vec(), None)
+            }
             _ => match self.curve(pointer)? {
                 EdgeCurve::Nurbs(nurbs) => Some(nurbs),
                 _ => None,
@@ -564,7 +573,7 @@ impl Doc {
                     })
                 }
             }
-            126 => return self.spline_of(pointer),
+            112 | 126 => return self.spline_of(pointer),
             _ => return Vec::new(),
         };
         vec![wire]
@@ -1757,12 +1766,12 @@ pub fn read(bytes: &[u8], drawing_mm: Option<f64>) -> Option<IgesModel> {
             sheets.push((body, attributes.0, attributes.1));
         }
     }
-    // Rational B-spline curves (126) no other entity uses come in as
-    // splines.
+    // Rational B-spline curves (126) and parametric spline curves (112) no
+    // other entity uses come in as splines.
     let mut numbers: Vec<usize> = doc
         .entities
         .iter()
-        .filter(|(_, e)| e.kind == 126 && !e.subordinate)
+        .filter(|(_, e)| matches!(e.kind, 112 | 126) && !e.subordinate)
         .map(|(n, _)| *n)
         .collect();
     numbers.sort_unstable();
@@ -2431,6 +2440,41 @@ mod tests {
         }
         assert_close(curve.point_at_knot(t0), [10.0, 0.0, 0.0], 1e-12, "start");
         assert_close(curve.point_at_knot(t1), [0.0, 10.0, 0.0], 1e-12, "end");
+    }
+
+    /// A parametric spline curve: a cubic for each stretch between its break
+    /// points, in the powers of the distance from the stretch's start.
+    #[test]
+    fn a_parametric_spline_curve_is_read() {
+        // From u = 1 to 3: (s, s², 0), then to 4: (2 + s, 4 + 4s - s³, s).
+        let data = "3,1,3,2,1.,3.,4.,\
+             0.,1.,0.,0.,0.,0.,1.,0.,0.,0.,0.,0.,\
+             2.,1.,0.,0.,4.,4.,0.,-1.,0.,1.,0.,0.,\
+             3.,1.,0.,0.,7.,1.,-6.,-6.,1.,1.,0.,0.";
+        let short = "3,1,3,2,1.,3.,4.,0.,1.,0.";
+        let still = "3,1,3,1,2.,2.,0.,1.,0.,0.,0.,0.,1.,0.,0.,0.,0.,0.";
+        let file = small_file(&[
+            (124, 0, 0, 0, "1.,0.,0.,10.,0.,1.,0.,0.,0.,0.,1.,0."),
+            (112, 1, 0, 2, data),
+            (112, 0, 0, 0, short),
+            (112, 0, 0, 0, still),
+        ]);
+        let model = read(&file, Some(1.0)).expect("an IGES model");
+        let [(curve, color, _)] = &model.curves[..] else {
+            panic!("{} curves", model.curves.len());
+        };
+        assert_eq!(*color, document::types::Color::Index(1));
+        assert_eq!((curve.degree(), curve.domain()), (3, (1.0, 4.0)));
+        for k in 0..=30 {
+            let u = 1.0 + f64::from(k) / 10.0;
+            let s = if u < 3.0 { u - 1.0 } else { u - 3.0 };
+            let expected = if u < 3.0 {
+                [10.0 + s, s * s, 0.0]
+            } else {
+                [12.0 + s, 4.0 + 4.0 * s - s * s * s, s]
+            };
+            assert_close(curve.point_at_knot(u), expected, 1e-9, "point");
+        }
     }
 
     #[test]

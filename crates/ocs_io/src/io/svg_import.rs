@@ -111,8 +111,14 @@ impl Flattener {
 
     fn path(&mut self, path: &usvg::Path) {
         let (stroke, fill) = (path.stroke(), path.fill());
-        let stroke_color = stroke.and_then(|s| paint_color(s.paint()));
-        let fill_color = fill.and_then(|f| paint_color(f.paint()));
+        // A paint of no opacity shows nothing, as in the areas an icon has only
+        // to be clicked.
+        let stroke_color = stroke
+            .filter(|s| s.opacity().get() > 0.0)
+            .and_then(|s| paint_color(s.paint()));
+        let fill_color = fill
+            .filter(|f| f.opacity().get() > 0.0)
+            .and_then(|f| paint_color(f.paint()));
         // The outline is the stroke's; a shape with only a fill is drawn in
         // the fill's colour with no width.
         let (color, width) = match (stroke_color, fill_color) {
@@ -221,6 +227,8 @@ impl Flattener {
     fn group(&mut self, group: &usvg::Group) {
         for node in group.children() {
             match node {
+                // Nothing of a fully transparent group shows.
+                Node::Group(g) if g.opacity().get() == 0.0 => {}
                 Node::Group(g) => self.group(g),
                 Node::Path(p) if p.is_visible() => self.path(p),
                 // Raster images and text are not read.
@@ -399,6 +407,25 @@ mod tests {
         assert_eq!(read(b"not svg", [1.0, 1.0]).err(), Some(Error::NotSvg));
         let empty = br#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>"#;
         assert_eq!(read(empty, [1.0, 1.0]).err(), Some(Error::Empty));
+    }
+
+    #[test]
+    fn a_fully_transparent_shape_is_left_out() {
+        let drawn = |shape: &str| {
+            let svg = format!(
+                "<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'>\
+                 <path d='M0 0L5 5' stroke='black'/>{shape}</svg>"
+            );
+            read(svg.as_bytes(), [10.0, 10.0]).unwrap().entities.len() - 1
+        };
+        let square = "width='4' height='4' fill='#f00' stroke='#00f'";
+        assert_eq!(drawn(&format!("<rect {square}/>")), 2);
+        assert_eq!(drawn(&format!("<rect {square} fill-opacity='0'/>")), 1);
+        assert_eq!(drawn(&format!("<rect {square} stroke-opacity='0'/>")), 1);
+        assert_eq!(drawn(&format!("<rect {square} opacity='0'/>")), 0);
+        assert_eq!(drawn(&format!("<g opacity='0'><rect {square}/></g>")), 0);
+        // What shows a little stays.
+        assert_eq!(drawn(&format!("<rect {square} opacity='.1'/>")), 2);
     }
 
     /// A path inside `groups` nested groups.

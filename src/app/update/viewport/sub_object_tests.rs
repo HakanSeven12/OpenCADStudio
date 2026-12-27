@@ -159,3 +159,44 @@ fn a_closed_area_is_picked_only_when_its_mode_is_on() {
     let document = &app.tabs[app.active_tab].scene.session.document;
     assert_eq!(document.entities().filter(|e| matches!(e, EntityType::Solid3D(_))).count(), 1);
 }
+
+#[test]
+fn a_material_goes_to_the_picked_face_alone_and_stays_there() {
+    let mut app = drawing();
+    let cube = cube(&mut app);
+    let i = app.active_tab;
+    let document = &mut app.tabs[i].scene.session.document;
+    let oak = document.allocate_handle();
+    let mut material = document::objects::Material::new();
+    (material.handle, material.name) = (oak, "Oak".into());
+    document.objects.insert(oak, document::objects::ObjectType::Material(Box::new(material)));
+    let choose = |app: &mut OpenCADStudio, value: &str| {
+        let message = crate::app::PropMsg::GeomChoiceChanged { field: "material", value: value.into() };
+        let _ = app.update(Message::Prop(message));
+    };
+    let named = |app: &OpenCADStudio| {
+        let entity = app.tabs[i].scene.session.document.get_entity(cube).unwrap();
+        assert_eq!(entity.common().material_handle, None, "the object keeps its own");
+        crate::entities::acis_import::materials_named(entity)
+    };
+    ctrl_click(&mut app, 5.0, 5.0);
+    assert_eq!(parts(&app, cube), 1);
+    let picked = app.tabs[i].scene.session.picked_parts(cube).expect("the face");
+    let at = glam::DVec3::from_array(*picked.values().next().expect("where"));
+    choose(&mut app, "Oak");
+    assert_eq!(named(&app), [oak]);
+    // Another edit of the solid and PURGE leave it.
+    let request = crate::command::SolidEditRequest {
+        handle: cube,
+        picks: vec![crate::command::FacePick::Add(at)],
+        action: crate::command::SolidEditAction::ColorFaces(document::types::Color::from_index(1)),
+    };
+    let _ = app.solid_edit(request);
+    assert_eq!(named(&app), [oak]);
+    let _ = app.run_command_line("-PURGE MATERIALS * N");
+    assert!(app.tabs[i].scene.session.document.objects.contains_key(&oak));
+    let _ = app.run_command_line("DESELECT");
+    ctrl_click(&mut app, 5.0, 5.0);
+    choose(&mut app, "ByLayer");
+    assert_eq!(named(&app), []);
+}

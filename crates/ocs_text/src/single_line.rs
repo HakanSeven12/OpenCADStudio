@@ -13,10 +13,10 @@ use document::types::Vector3;
 
 use super::mtext_run::{char_cells, measure, FontKind, RunFormat};
 use super::text_support::{as_typed, ResolvedTextStyle};
-use crate::display::render_entity::{ocs_text_plane, GlyphRun, TextShape, TextStroke};
-use crate::text::lff::{self, Deco};
-use crate::text::signs::{Sign, Signs};
-use crate::text::ttf_glyph::{CAP_UNITS, LRM};
+use crate::strokes::{ocs_text_plane, GlyphRun, TextShape, TextStroke};
+use crate::lff::Deco;
+use crate::signs::{Sign, Signs};
+use crate::ttf_glyph::{CAP_UNITS, LRM};
 
 /// How far before its letters a stroke font draws the lines along them, in
 /// text heights.
@@ -330,7 +330,7 @@ impl PlacedLine {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::text::test_font::{bar_font, bear_shx_style};
+    use crate::test_font::{bar_font, bear_shx_style};
     use rstest::rstest;
 
     fn near(got: &[f32], want: &[f32]) -> bool {

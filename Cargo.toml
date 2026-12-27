@@ -18,6 +18,8 @@ workspace = true
 members = [
     "android",
     "crates/rfd_android",
+    "crates/ocs_files",
+    "crates/ocs_text",
     "crates/ocs_base",
     "crates/ocs_model",
     "crates/ocs_io",
@@ -370,6 +372,8 @@ opt-level = 0
 # solvers and booleans are what the tests spend their time in.
 [profile.dev.package]
 OpenCADStudio = { opt-level = 0 }
+ocs_files = { opt-level = 0 }
+ocs_text = { opt-level = 0 }
 ocs_base = { opt-level = 0 }
 ocs_model = { opt-level = 0 }
 ocs_io = { opt-level = 0 }

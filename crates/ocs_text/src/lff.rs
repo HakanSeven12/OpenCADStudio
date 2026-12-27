@@ -19,9 +19,9 @@
 use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 use std::sync::{Mutex, OnceLock};
 
-use crate::text::known_fonts::{self, KnownFont};
-use crate::text::signs::{Sign, Signs};
-use crate::text::ttf_glyph::{is_east_asian_sign, is_full_width};
+use crate::known_fonts::{self, KnownFont};
+use crate::signs::{Sign, Signs};
+use crate::ttf_glyph::{is_east_asian_sign, is_full_width};
 
 // ── Embedded fonts ─────────────────────────────────────────────────────────
 
@@ -30,45 +30,45 @@ use crate::text::ttf_glyph::{is_east_asian_sign, is_full_width};
 const FONTS_SRC: &[(&str, &str)] = &[
     (
         "cyrillic_ii",
-        include_str!("../../../../assets/fonts/cyrillic_ii.lff"),
+        include_str!("../../../assets/fonts/cyrillic_ii.lff"),
     ),
-    ("gothgbt", include_str!("../../../../assets/fonts/gothgbt.lff")),
-    ("gothgrt", include_str!("../../../../assets/fonts/gothgrt.lff")),
-    ("gothitt", include_str!("../../../../assets/fonts/gothitt.lff")),
-    ("greekc", include_str!("../../../../assets/fonts/greekc.lff")),
-    ("greeks", include_str!("../../../../assets/fonts/greeks.lff")),
-    ("iso3098", include_str!("../../../../assets/fonts/iso3098.lff")),
-    ("iso", include_str!("../../../../assets/fonts/iso.lff")),
-    ("italicc", include_str!("../../../../assets/fonts/italicc.lff")),
-    ("italict", include_str!("../../../../assets/fonts/italict.lff")),
+    ("gothgbt", include_str!("../../../assets/fonts/gothgbt.lff")),
+    ("gothgrt", include_str!("../../../assets/fonts/gothgrt.lff")),
+    ("gothitt", include_str!("../../../assets/fonts/gothitt.lff")),
+    ("greekc", include_str!("../../../assets/fonts/greekc.lff")),
+    ("greeks", include_str!("../../../assets/fonts/greeks.lff")),
+    ("iso3098", include_str!("../../../assets/fonts/iso3098.lff")),
+    ("iso", include_str!("../../../assets/fonts/iso.lff")),
+    ("italicc", include_str!("../../../assets/fonts/italicc.lff")),
+    ("italict", include_str!("../../../assets/fonts/italict.lff")),
     (
         "ltypeshp",
-        include_str!("../../../../assets/fonts/ltypeshp.lff"),
+        include_str!("../../../assets/fonts/ltypeshp.lff"),
     ),
-    ("romanc", include_str!("../../../../assets/fonts/romanc.lff")),
-    ("romand", include_str!("../../../../assets/fonts/romand.lff")),
-    ("romans", include_str!("../../../../assets/fonts/romans.lff")),
-    ("romant", include_str!("../../../../assets/fonts/romant.lff")),
-    ("scriptc", include_str!("../../../../assets/fonts/scriptc.lff")),
-    ("scripts", include_str!("../../../../assets/fonts/scripts.lff")),
-    ("simplex", include_str!("../../../../assets/fonts/simplex.lff")),
+    ("romanc", include_str!("../../../assets/fonts/romanc.lff")),
+    ("romand", include_str!("../../../assets/fonts/romand.lff")),
+    ("romans", include_str!("../../../assets/fonts/romans.lff")),
+    ("romant", include_str!("../../../assets/fonts/romant.lff")),
+    ("scriptc", include_str!("../../../assets/fonts/scriptc.lff")),
+    ("scripts", include_str!("../../../assets/fonts/scripts.lff")),
+    ("simplex", include_str!("../../../assets/fonts/simplex.lff")),
     (
         "standard",
-        include_str!("../../../../assets/fonts/standard.lff"),
+        include_str!("../../../assets/fonts/standard.lff"),
     ),
-    ("syastro", include_str!("../../../../assets/fonts/syastro.lff")),
-    ("symap", include_str!("../../../../assets/fonts/symap.lff")),
-    ("symath", include_str!("../../../../assets/fonts/symath.lff")),
-    ("symbol", include_str!("../../../../assets/fonts/symbol.lff")),
-    ("symeteo", include_str!("../../../../assets/fonts/symeteo.lff")),
-    ("symusic", include_str!("../../../../assets/fonts/symusic.lff")),
-    ("unicode", include_str!("../../../../assets/fonts/unicode.lff")),
+    ("syastro", include_str!("../../../assets/fonts/syastro.lff")),
+    ("symap", include_str!("../../../assets/fonts/symap.lff")),
+    ("symath", include_str!("../../../assets/fonts/symath.lff")),
+    ("symbol", include_str!("../../../assets/fonts/symbol.lff")),
+    ("symeteo", include_str!("../../../assets/fonts/symeteo.lff")),
+    ("symusic", include_str!("../../../assets/fonts/symusic.lff")),
+    ("unicode", include_str!("../../../assets/fonts/unicode.lff")),
     // Geometric-tolerance symbols. Registered like any other font and
     // keyed by the letter its `\Fgdt;X` escape carries, so a switch to it
     // anywhere — a tolerance frame, an MTEXT, a text style literally named
     // "gdt.shx" — resolves through the ordinary name lookup and needs no
     // special case. It holds no Latin text: a letter IS a symbol here.
-    ("gdt", include_str!("../../../../assets/fonts/gdt.lff")),
+    ("gdt", include_str!("../../../assets/fonts/gdt.lff")),
 ];
 
 /// AutoCAD / DXF SHX font names → LFF stem. Names that already match a stem
@@ -116,7 +116,7 @@ pub struct Glyph {
     /// Advance width in glyph units (rightmost X of all strokes).
     pub advance: f32,
     pub fill_tris: Vec<[f32; 2]>,
-    /// The points an SHX glyph (see [`mark_arc`](crate::text::shx)) or a
+    /// The points an SHX glyph (see [`mark_arc`](crate::shx)) or a
     /// TrueType one (the corners of its points' box) is measured by; empty
     /// where the strokes serve.
     pub extent: Vec<[f32; 2]>,
@@ -279,7 +279,7 @@ pub fn is_builtin(name: &str) -> bool {
 /// never means the TrueType face: a missing `isocpeur.shx` or `swiss.shx`
 /// draws with the stroke substitute, not the installed `.ttf` (measured).
 fn installed_alias(stem: &str, name: &str) -> bool {
-    use crate::text::sysfont;
+    use crate::sysfont;
     let stem = stem.trim().to_ascii_uppercase();
     !is_shx_name(name)
         && !STROKE_ALIASES.contains(&stem.as_str())
@@ -372,7 +372,7 @@ pub fn tokenize_run(text: &str) -> Vec<Tok> {
             None => return toks,
             Some(Sign::Line(deco)) => Tok::Deco(deco, Op::Toggle),
             // A direction mark only steers shaping; it draws nothing.
-            Some(Sign::Char(crate::text::ttf_glyph::LRM)) => continue,
+            Some(Sign::Char(crate::ttf_glyph::LRM)) => continue,
             Some(Sign::Char(' ')) => Tok::Space,
             Some(Sign::Char(ch)) => Tok::Glyph(ch),
         });
@@ -432,7 +432,7 @@ pub fn tessellate_text_run(
         return (vec![], vec![]);
     }
 
-    let face = crate::text::font_face::Face::resolve(font_name);
+    let face = crate::font_face::Face::resolve(font_name);
     let scale = height / 9.0;
     let wf = if width_factor < 0.0 {
         width_factor.clamp(-100.0, -0.01)
@@ -479,8 +479,8 @@ pub fn tessellate_text_run(
     };
 
     if let Some(family) = shaping_family {
-        if !text.contains(['\\', '%', crate::text::ttf_glyph::LRM]) {
-            if let Some(run) = crate::text::ttf_glyph::shape_run(family, text) {
+        if !text.contains(['\\', '%', crate::ttf_glyph::LRM]) {
+            if let Some(run) = crate::ttf_glyph::shape_run(family, text) {
                 let contour_count = run
                     .glyphs
                     .iter()
@@ -518,7 +518,7 @@ pub fn tessellate_text_run(
             return;
         }
         let family = shaping_family.unwrap_or("");
-        if let Some(run) = crate::text::ttf_glyph::shape_run(family, seg) {
+        if let Some(run) = crate::ttf_glyph::shape_run(family, seg) {
             // The shaped run already knows the sizes of its output buffers.
             // Reserve once per segment to avoid repeatedly growing them while
             // emitting each glyph; `reserve` remains amortized for decorated
@@ -1000,7 +1000,7 @@ mod tests {
     #[case("romans", 'Ț')]
     #[case("romans", '€')]
     fn missing_accented_letters_stay_strokes(#[case] font: &str, #[case] ch: char) {
-        let face = crate::text::font_face::Face::resolve(font);
+        let face = crate::font_face::Face::resolve(font);
         let g = face.glyph(ch).expect("a glyph");
         assert!(g.fill_tris.is_empty(), "{font} {ch} is filled");
         let top = g.strokes.iter().flatten().map(|p| p[1]).fold(f32::MIN, f32::max);
@@ -1035,7 +1035,7 @@ mod tests {
     fn turkish_letters_stay_single_stroke_with_spacing() {
         let turkish = ['Ğ', 'ğ', 'İ', 'ı', 'Ş', 'ş'];
         for font in ["standard", "iso", "simplex", "romans", "iso3098"] {
-            let face = crate::text::font_face::Face::resolve(font);
+            let face = crate::font_face::Face::resolve(font);
             for ch in turkish {
                 let g = face
                     .glyph(ch)

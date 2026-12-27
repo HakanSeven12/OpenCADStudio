@@ -15,10 +15,10 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use rustc_hash::FxHashMap;
 
-use crate::text::known_fonts::{self, KnownFont};
-use crate::text::lff::{self, Glyph};
-use crate::text::ttf_glyph::Borrower;
-use crate::text::{font_repo, shx, sysfont, ttf_glyph, web_font};
+use crate::known_fonts::{self, KnownFont};
+use crate::lff::{self, Glyph};
+use crate::ttf_glyph::Borrower;
+use crate::{font_repo, shx, sysfont, ttf_glyph, web_font};
 
 /// A glyph borrowed from a static LFF font or owned (cached `Arc`) from a TTF
 /// face. Derefs to [`Glyph`] either way.
@@ -679,7 +679,7 @@ impl Face {
                 .chars()
                 .filter(|&ch| {
                     let mut buf = [0u8; 4];
-                    crate::text::web_font::requires_shaping(ch.encode_utf8(&mut buf))
+                    crate::web_font::requires_shaping(ch.encode_utf8(&mut buf))
                         || ttf_glyph::is_rtl_char(ch)
                 })
                 .all(|ch| shx::font_char_glyph(path, ch, code_page).is_some()),
@@ -754,7 +754,7 @@ impl Face {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::text::test_font::{bear_shx_style, Letter, TestFont};
+    use crate::test_font::{bear_shx_style, Letter, TestFont};
 
     #[test]
     fn ttf_dispatches_through_tessellation() {

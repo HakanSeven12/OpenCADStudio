@@ -70,7 +70,7 @@ fn file_named(dir: &std::path::Path, name: &str) -> Option<std::path::PathBuf> {
 /// any letter case, as stored references rarely match the files' case), in an
 /// AutoCAD-style transmittal `Fonts` folder, or in the configured font folders.
 pub fn find_shape_file(file: &str, lin_dir: Option<&std::path::Path>) -> Option<String> {
-    if let Some(found) = crate::paths::resolve_image_file(file, lin_dir) {
+    if let Some(found) = ocs_files::paths::resolve_image_file(file, lin_dir) {
         return Some(found);
     }
     let name = file.rsplit(['/', '\\']).next()?;

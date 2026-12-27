@@ -9,7 +9,7 @@
 use std::borrow::Cow;
 use std::fmt::Write;
 
-use crate::text::lff;
+use crate::lff;
 
 /// What `%%c` draws: the font's own diameter sign, or else its `Ø`.
 pub const DIAMETER: char = '\u{2205}';

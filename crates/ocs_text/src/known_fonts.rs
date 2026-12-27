@@ -16,7 +16,7 @@ use super::lff::Glyph;
 use super::sysfont;
 use super::ttf_glyph::is_full_width;
 
-static DATA: &[u8] = include_bytes!("../../../../assets/fonts/known_fonts.bin");
+static DATA: &[u8] = include_bytes!("../../../assets/fonts/known_fonts.bin");
 
 /// Steps to a glyph unit (a ninth of the text height) of the blank before and
 /// after a letter's ink, and the one of a letter without ink.
@@ -316,8 +316,8 @@ impl Fit {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::text::lff;
-    use crate::text::ttf_glyph::glyph_id;
+    use crate::lff;
+    use crate::ttf_glyph::glyph_id;
     use std::collections::BTreeMap;
     use std::io::Write;
     use std::path::Path;
@@ -549,7 +549,7 @@ mod tests {
     }
 
     /// The list of the names, and of the fonts that their widths come from.
-    const LIST: &str = include_str!("../../../../assets/fonts/known_fonts.txt");
+    const LIST: &str = include_str!("../../../assets/fonts/known_fonts.txt");
 
     /// The styles of a font, as the end of its name says them.
     const STYLES: [&str; 4] = ["", "b", "i", "bi"];

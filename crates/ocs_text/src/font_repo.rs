@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 use document::Document;
 
-use crate::text::font_name::{self, FontFiles};
+use crate::font_name::{self, FontFiles};
 
 /// The community folder's GitHub contents API (lists name + download URL).
 #[cfg(not(target_arch = "wasm32"))]
@@ -69,7 +69,7 @@ pub fn set_support_folders(folders: Vec<PathBuf>) {
 /// resolution searches here after the drawing folder.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn fonts_dir() -> Option<PathBuf> {
-    fonts_folder().or_else(|| crate::config::config_dir().map(|dir| dir.join("fonts")))
+    fonts_folder().or_else(|| ocs_files::config_dir().map(|dir| dir.join("fonts")))
 }
 
 /// Web builds have no filesystem to cache fonts into.
@@ -131,7 +131,7 @@ pub fn missing_shx_fonts(doc: &Document) -> Vec<String> {
         // that is an installed TrueType font draws with that face.
         let primary = style.font_file.trim();
         let true_type = !style.true_type_font.trim().is_empty()
-            || (!crate::text::lff::is_shx_name(primary)
+            || (!crate::lff::is_shx_name(primary)
                 && files.true_type_file(primary).is_some());
         let primary = (!true_type).then(|| style_shx_file(primary)).flatten();
         let big = style_shx_file(style.big_font_file.trim());
@@ -179,9 +179,9 @@ pub fn shx_file_missing(file: &str, base: Option<&Path>) -> bool {
     let file = file.trim();
     let name = font_key(file);
     !(!name.ends_with(".shx")
-        || crate::text::shape_files::is_bundled_shape_file(&name)
-        || crate::text::lff::is_builtin(&name)
-        || crate::text::shape_files::find_shape_file(file, base).is_some())
+        || crate::shape_files::is_bundled_shape_file(&name)
+        || crate::lff::is_builtin(&name)
+        || crate::shape_files::find_shape_file(file, base).is_some())
 }
 
 /// The `.shx` files in the downloaded-fonts folder and the support folder,
@@ -236,11 +236,14 @@ pub fn packaged_font_dirs(base: Option<&Path>) -> Vec<PathBuf> {
 }
 
 /// How long a font file lookup is remembered.
+#[cfg(not(target_arch = "wasm32"))]
 const FONT_PATH_MEMORY: std::time::Duration = std::time::Duration::from_secs(2);
 
+#[cfg(not(target_arch = "wasm32"))]
 type FontPaths =
-    std::collections::HashMap<(String, Option<PathBuf>), (iced_core::time::Instant, Option<String>)>;
+    std::collections::HashMap<(String, Option<PathBuf>), (std::time::Instant, Option<String>)>;
 
+#[cfg(not(target_arch = "wasm32"))]
 fn font_paths() -> &'static std::sync::RwLock<FontPaths> {
     static PATHS: std::sync::OnceLock<std::sync::RwLock<FontPaths>> = std::sync::OnceLock::new();
     PATHS.get_or_init(Default::default)
@@ -254,6 +257,7 @@ fn font_paths() -> &'static std::sync::RwLock<FontPaths> {
 /// so the texts of a drawing share one search while it opens or is redrawn,
 /// and a font copied in by hand is found on the redraw after. It is forgotten
 /// at once when the folders change or a font is downloaded.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn font_file_path(name: &str, base: Option<&Path>) -> Option<String> {
     let key = (name.to_string(), base.map(Path::to_path_buf));
     if let Some((found_at, found)) = font_paths()
@@ -265,12 +269,18 @@ pub fn font_file_path(name: &str, base: Option<&Path>) -> Option<String> {
             return found.clone();
         }
     }
-    let found = crate::text::shape_files::find_shape_file(name, base);
+    let found = crate::shape_files::find_shape_file(name, base);
     font_paths()
         .write()
         .unwrap_or_else(|e| e.into_inner())
-        .insert(key, (iced_core::time::Instant::now(), found.clone()));
+        .insert(key, (std::time::Instant::now(), found.clone()));
     found
+}
+
+/// A page has no font folders to search, so there is nothing to remember.
+#[cfg(target_arch = "wasm32")]
+pub fn font_file_path(name: &str, base: Option<&Path>) -> Option<String> {
+    crate::shape_files::find_shape_file(name, base)
 }
 
 /// Forgets where font files were found, and which ones are missing.
@@ -278,7 +288,7 @@ pub fn font_file_path(name: &str, base: Option<&Path>) -> Option<String> {
 pub fn forget_font_paths() {
     #[cfg(test)]
     let _not_counting = KEEP_FONT_PATHS.read().unwrap_or_else(|e| e.into_inner());
-    crate::text::shx::forget_missing_files();
+    crate::shx::forget_missing_files();
     font_paths()
         .write()
         .unwrap_or_else(|e| e.into_inner())
@@ -301,10 +311,10 @@ thread_local! {
 /// List the community folder through the GitHub contents API.
 #[cfg(not(target_arch = "wasm32"))]
 fn fetch_repo_fonts() -> Result<Vec<RepoFont>, String> {
-    let agent = crate::network::agent(std::time::Duration::from_secs(15));
+    let agent = ocs_files::network::agent(std::time::Duration::from_secs(15));
     let mut response = agent
         .get(REPO_API_URL)
-        .header("User-Agent", crate::network::USER_AGENT)
+        .header("User-Agent", ocs_files::network::USER_AGENT)
         .header("Accept", "application/vnd.github+json")
         .call()
         .map_err(|e| format!("Could not reach the font repository: {e}"))?;
@@ -372,10 +382,10 @@ pub fn download_fonts(
             (FontSource::Community, None) => None,
         };
         let Some(url) = url else { continue };
-        let agent = crate::network::agent(std::time::Duration::from_secs(30));
+        let agent = ocs_files::network::agent(std::time::Duration::from_secs(30));
         let mut response = agent
             .get(&url)
-            .header("User-Agent", crate::network::USER_AGENT)
+            .header("User-Agent", ocs_files::network::USER_AGENT)
             .call()
             .map_err(|e| format!("Could not download {file}: {e}"))?;
         if response.status() != 200 {

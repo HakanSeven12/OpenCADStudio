@@ -18,8 +18,8 @@
 // Not yet wired into the render path (Phase 2b: the text quad pipeline).
 #![allow(dead_code)]
 
-use crate::text::font_face::Face;
-use crate::text::sdf_atlas::GlyphAtlas;
+use crate::font_face::Face;
+use crate::sdf_atlas::GlyphAtlas;
 
 /// One glyph placed as a quad in run-local 2-D space (origin at `[0, 0]`).
 #[derive(Clone, Copy, Debug)]
@@ -72,7 +72,7 @@ pub fn layout_glyph_quads(
 
 /// [`layout_glyph_quads`] on the process-wide atlas, for text laid out on
 /// many threads at once (tessellation): glyphs come from the thread's copy
-/// of the atlas entries ([`crate::text::sdf_atlas::shared_entry`]), and the
+/// of the atlas entries ([`crate::sdf_atlas::shared_entry`]), and the
 /// atlas is locked only to bake a glyph that thread has not used yet.
 #[allow(clippy::too_many_arguments)]
 pub fn layout_glyph_quads_shared(
@@ -87,12 +87,12 @@ pub fn layout_glyph_quads_shared(
 ) -> (Vec<GlyphQuad>, f32) {
     // A panic while the atlas was locked poisons it: no text, as when its
     // callers took the lock themselves.
-    if text.is_empty() || height <= 0.0 || crate::text::sdf_atlas::text_atlas().is_poisoned() {
+    if text.is_empty() || height <= 0.0 || crate::sdf_atlas::text_atlas().is_poisoned() {
         return (vec![], 0.0);
     }
     layout_with(
-        &mut crate::text::sdf_atlas::shared_entry,
-        crate::text::sdf_atlas::shared_solid_uv(),
+        &mut crate::sdf_atlas::shared_entry,
+        crate::sdf_atlas::shared_solid_uv(),
         height,
         rotation,
         width_factor,
@@ -108,7 +108,7 @@ pub fn layout_glyph_quads_shared(
 /// atlas's solid texel given.
 #[allow(clippy::too_many_arguments)]
 fn layout_with(
-    entry: &mut dyn FnMut(&str, char, bool) -> Option<crate::text::sdf_atlas::AtlasEntry>,
+    entry: &mut dyn FnMut(&str, char, bool) -> Option<crate::sdf_atlas::AtlasEntry>,
     solid: [f32; 2],
     height: f32,
     rotation: f32,
@@ -140,7 +140,7 @@ fn layout_with(
         [sx * cos_r - sy * sin_r, sx * sin_r + sy * cos_r]
     };
 
-    use crate::text::lff::{tokenize_run, Deco, Op, Tok};
+    use crate::lff::{tokenize_run, Deco, Op, Tok};
 
     // Half the thickness of a decoration line (glyph units).
     const DECO_HALF: f32 = 0.35;
@@ -371,14 +371,14 @@ mod tests {
     fn the_shared_layout_is_the_locked_one() {
         let text = "Parc. 1234/5 \\LOK\\l";
         loop {
-            let generation = crate::text::sdf_atlas::generation();
+            let generation = crate::sdf_atlas::generation();
             let locked = {
-                let mut atlas = crate::text::sdf_atlas::text_atlas().lock().unwrap();
+                let mut atlas = crate::sdf_atlas::text_atlas().lock().unwrap();
                 layout_glyph_quads(&mut atlas, 10.0, 0.3, 0.8, 0.1, 1.0, "txt", false, text)
             };
             let shared = layout_glyph_quads_shared(10.0, 0.3, 0.8, 0.1, 1.0, "txt", false, text);
             // Another test reset the atlas meanwhile: its UVs moved, try again.
-            if crate::text::sdf_atlas::generation() != generation {
+            if crate::sdf_atlas::generation() != generation {
                 continue;
             }
             assert_eq!(locked.1, shared.1, "the same advance");
@@ -398,7 +398,7 @@ mod tests {
     /// back from the atlas as it is baked again.
     #[test]
     fn a_reset_drops_the_threads_copies() {
-        use crate::text::sdf_atlas::{generation, reset_font_entries, shared_entry, text_atlas};
+        use crate::sdf_atlas::{generation, reset_font_entries, shared_entry, text_atlas};
         let _ = shared_entry("txt", 'Q', false).expect("baked");
         loop {
             reset_font_entries();

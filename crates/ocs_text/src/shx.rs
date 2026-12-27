@@ -196,7 +196,7 @@ pub fn file_on_disk(path: &str) -> bool {
     }
     #[cfg(test)]
     DISK_CHECKS.with(|count| count.set(count.get() + 1));
-    let found = crate::servers::allowed(path) && std::path::Path::new(path).is_file();
+    let found = ocs_files::servers::allowed(path) && std::path::Path::new(path).is_file();
     #[cfg(not(target_arch = "wasm32"))]
     if !found {
         if let Ok(mut missing) = missing_files().lock() {
@@ -239,7 +239,7 @@ thread_local! {
 
 pub fn load_file(path: &str) -> Option<Arc<ShxFile>> {
     // Before the cache: the answer changes when the user allows the server.
-    if !crate::servers::allowed(path) {
+    if !ocs_files::servers::allowed(path) {
         return None;
     }
     if let Ok(c) = file_cache().lock() {
@@ -419,7 +419,7 @@ pub fn country_typeface(path: &str) -> Option<&'static str> {
 /// Look up `ch` in a big font: encode it to the font's double-byte code and
 /// fetch that shape, normalised like [`font_glyph`]. `None` when the file is
 /// not a big font or has no glyph for the character.
-pub fn bigfont_glyph(path: &str, ch: char) -> Option<Arc<crate::text::lff::Glyph>> {
+pub fn bigfont_glyph(path: &str, ch: char) -> Option<Arc<crate::lff::Glyph>> {
     let file = load_file(path)?;
     if file.kind != ShxKind::Bigfont {
         return None;
@@ -452,7 +452,7 @@ pub fn font_char_glyph(
     path: &str,
     ch: char,
     code_page: &str,
-) -> Option<Arc<crate::text::lff::Glyph>> {
+) -> Option<Arc<crate::lff::Glyph>> {
     let special = || {
         let special = match ch {
             '°' => 127,
@@ -488,7 +488,7 @@ fn char_glyph(
     path: &str,
     ch: char,
     code_page: &str,
-) -> Option<Arc<crate::text::lff::Glyph>> {
+) -> Option<Arc<crate::lff::Glyph>> {
     let file = load_file(path)?;
     if file.kind == ShxKind::Bigfont {
         return bigfont_glyph(path, ch);
@@ -606,8 +606,8 @@ pub fn font_metrics(path: &str) -> Option<(f64, f64)> {
     Some((above, below))
 }
 
-fn glyph_cache() -> &'static Mutex<TwoGenCache<(String, u16), Option<Arc<crate::text::lff::Glyph>>>> {
-    static C: OnceLock<Mutex<TwoGenCache<(String, u16), Option<Arc<crate::text::lff::Glyph>>>>> =
+fn glyph_cache() -> &'static Mutex<TwoGenCache<(String, u16), Option<Arc<crate::lff::Glyph>>>> {
+    static C: OnceLock<Mutex<TwoGenCache<(String, u16), Option<Arc<crate::lff::Glyph>>>>> =
         OnceLock::new();
     C.get_or_init(|| Mutex::new(two_gen()))
 }
@@ -615,7 +615,7 @@ fn glyph_cache() -> &'static Mutex<TwoGenCache<(String, u16), Option<Arc<crate::
 /// Look up character `code` as a font glyph, normalised so the font's
 /// `above` (cap height) maps to 9 units — the scale every stroke-font
 /// consumer in the text pipeline expects.
-pub fn font_glyph(path: &str, code: u16) -> Option<Arc<crate::text::lff::Glyph>> {
+pub fn font_glyph(path: &str, code: u16) -> Option<Arc<crate::lff::Glyph>> {
     let lookup: &dyn ShxLookup = &(path, code);
     if let Ok(c) = glyph_cache().lock() {
         if let Some(hit) = bounded_get(&c, lookup) {
@@ -635,7 +635,7 @@ pub fn font_glyph(path: &str, code: u16) -> Option<Arc<crate::text::lff::Glyph>>
                     .collect()
             })
             .collect();
-        Some(Arc::new(crate::text::lff::Glyph {
+        Some(Arc::new(crate::lff::Glyph {
             strokes,
             advance: (advance * k) as f32,
             fill_tris: Vec::new(),
@@ -1072,7 +1072,7 @@ fn interpret(
 #[cfg(test)]
 pub mod tests {
     use super::*;
-    use crate::text::lff::Glyph;
+    use crate::lff::Glyph;
 
     #[test]
     fn two_generation_cache_rotation_semantics() {
@@ -1233,7 +1233,7 @@ pub mod tests {
     /// disk to ask whether the file is there.
     #[test]
     fn a_loaded_font_file_is_not_looked_for_on_disk_again() {
-        use crate::text::font_face::Face;
+        use crate::font_face::Face;
         let path = tmp("looked-for-once.shx", &synthetic_unifont());
         let checks = || DISK_CHECKS.with(std::cell::Cell::get);
 
@@ -1376,7 +1376,7 @@ pub mod tests {
 
     #[test]
     fn a_face_resolves_czech_glyphs_without_the_fallback() {
-        use crate::text::font_face::{Face, GlyphRef};
+        use crate::font_face::{Face, GlyphRef};
         let path = tmp(
             "face-cp1250.shx",
             &synthetic_shapes(
@@ -1649,7 +1649,7 @@ pub mod tests {
     /// Chinese glyphs render as SHX strokes instead of falling back to TTF.
     #[test]
     fn gbcbig_style_leading_zero_bigfont_renders_with_eight_unit_cap_height() {
-        use crate::text::font_face::{Face, GlyphRef};
+        use crate::font_face::{Face, GlyphRef};
         // Subshape 0x8E: scale *= 9 / 102, pen up, vertical-only skip, dy = -5.
         const SUB_8E: &[u8] = &[
             0x00, 0x04, 0x09, 0x03, 0x66, 0x02, 0x0E, 0x08, 0xDE, 0xB0, 0x02, 0x08, 0x00, 0xFB,
@@ -1707,10 +1707,10 @@ pub mod tests {
     /// any other one, and turns their words (#5492).
     #[test]
     fn a_font_with_arabic_letters_draws_them_unshaped() {
-        use crate::entities::text_support::{
+        use crate::text_support::{
             layout_mtext, MTextRenderOpts, MTextVAnchor, ResolvedTextStyle,
         };
-        use crate::text::font_face::Face;
+        use crate::font_face::Face;
         let (first, second) = ("\u{645}\u{62A}\u{631}", "\u{634}\u{627}");
         let codes: Vec<u16> = [first, second].concat().encode_utf16().collect();
         let of = |name: &str, codes: &[u16]| {
@@ -1767,7 +1767,7 @@ pub mod tests {
     /// for the `%%d` and `%%p` ones (measured).
     #[test]
     fn a_sign_comes_from_the_big_font() {
-        use crate::text::font_face::Face;
+        use crate::font_face::Face;
         let bar = [b"\x00".as_slice(), &BAR].concat();
         let signs: [(u16, &[u8]); 2] = [(0xA1EC, &bar), (0xA1E3, &bar)];
         let big = tmp("gb-signs.shx", &bigfont_with_custom_shapes(&[15, 5, 2, 0], &signs));
@@ -1787,7 +1787,7 @@ pub mod tests {
     /// the plain strokes (measured).
     #[test]
     fn the_country_of_a_big_font_tells_who_lends() {
-        use crate::text::font_face::Face;
+        use crate::font_face::Face;
         let primary = tmp("lend-primary.shx", &synthetic_shapes(&[0x41]));
         let lacks = |ch| Face::resolve(&primary).lacks(ch) && !Face::resolve("simplex").lacks(ch);
         let ch = "éñßØ".chars().find(|ch| lacks(*ch)).expect("a letter of simplex");
@@ -1799,7 +1799,7 @@ pub mod tests {
             let big = tmp(name, &bigfont_with(&[0xB0A1]));
             assert_eq!(country_typeface(&big), country, "{name}");
             let lender = Face::resolve(&Face::with_big_font(&primary, &big)).lender(ch, None);
-            let own = country.filter(|name| crate::text::ttf_glyph::draws(name, ch));
+            let own = country.filter(|name| crate::ttf_glyph::draws(name, ch));
             assert_eq!(lender, own.or(Some("simplex.shx")), "{name} {ch}");
         }
     }
@@ -1810,7 +1810,7 @@ pub mod tests {
     /// draws the half-width kana it has, whose codes take one byte.
     #[test]
     fn a_big_font_gives_its_blank_its_descent_and_its_half_width_kana() {
-        use crate::text::font_face::Face;
+        use crate::font_face::Face;
         // Pen up, 9 units on, of the 15 its letters are high.
         const BLANK: &[u8] = &[0x00, 0x02, 0x08, 9, 0, 0x00];
         let kana = [b"\x00".as_slice(), &BAR].concat();

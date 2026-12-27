@@ -2,7 +2,7 @@
 
 use document::entities::MTextColumnData;
 
-use crate::entities::mtext_line::LineBox;
+use crate::mtext_line::LineBox;
 
 pub const MAX_MTEXT_COLUMNS: i32 = 256;
 
@@ -152,8 +152,8 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
-    use crate::entities::text_support::{layout_mtext, MTextRenderOpts, MTextVAnchor};
-    use crate::text::test_font::bear_shx_style;
+    use crate::text_support::{layout_mtext, MTextRenderOpts, MTextVAnchor};
+    use crate::test_font::bear_shx_style;
 
     /// A line of letters one unit high, 5/3 from the next.
     const LINE: FlowLine = FlowLine {

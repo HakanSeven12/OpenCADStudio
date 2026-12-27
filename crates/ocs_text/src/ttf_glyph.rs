@@ -15,9 +15,9 @@
 // boundary). Counters — the hole in "O" or "A" — come through as separate
 // closed contours; the wire renderer simply draws every contour.
 
-use crate::text::font_face::{is_blank, is_mark, Face};
-use crate::text::lff::Glyph;
-use crate::text::sysfont;
+use crate::font_face::{is_blank, is_mark, Face};
+use crate::lff::Glyph;
+use crate::sysfont;
 use lru::LruCache;
 use rustc_hash::FxHashMap as HashMap;
 use std::num::NonZeroUsize;
@@ -1861,7 +1861,7 @@ pub fn shape_run(family: &str, text: &str) -> Option<Arc<ShapedRun>> {
         return hit;
     }
 
-    let built = if crate::text::web_font::requires_shaping(text) {
+    let built = if crate::web_font::requires_shaping(text) {
         build_shaped(family, text)
     } else {
         set_plain(family, text)
@@ -2270,8 +2270,8 @@ pub fn clear_fallback_cache() {
         let mut searched = searched_cache().lock().unwrap_or_else(|e| e.into_inner());
         searched.clear();
     }
-    crate::text::font_face::clear_fitted_faces();
-    crate::text::sdf_atlas::reset_font_entries();
+    crate::font_face::clear_fitted_faces();
+    crate::sdf_atlas::reset_font_entries();
 }
 
 #[cfg(test)]
@@ -2536,8 +2536,8 @@ fn code_ranges(mut codes: Vec<u32>) -> Vec<(u32, u32)> {
 /// once it arrives and the fallback cache is cleared). (#141)
 #[cfg(target_arch = "wasm32")]
 fn build_fallback(ch: char, borrower: Borrower) -> Option<Glyph> {
-    let script = crate::text::web_font::script_of(ch)?;
-    let bytes = crate::text::web_font::request(script)?;
+    let script = crate::web_font::script_of(ch)?;
+    let bytes = crate::web_font::request(script)?;
     let face_count = ttf_parser::fonts_in_collection(&bytes).unwrap_or(1);
     let (face_index, face, gid) = (0..face_count).find_map(|face_index| {
         let face = ttf_parser::Face::parse(&bytes, face_index).ok()?;
@@ -2569,9 +2569,9 @@ fn build_shaped(_family: &str, text: &str) -> Option<ShapedRun> {
     let mut waiting = false;
     for script in text
         .chars()
-        .filter_map(crate::text::web_font::script_of)
+        .filter_map(crate::web_font::script_of)
     {
-        match crate::text::web_font::request(script) {
+        match crate::web_font::request(script) {
             Some(bytes) => {
                 if !fonts.iter().any(|loaded| Arc::ptr_eq(loaded, &bytes)) {
                     fonts.push(bytes);
@@ -2593,9 +2593,9 @@ fn build_shaped(_family: &str, text: &str) -> Option<ShapedRun> {
     for bytes in fonts {
         database.load_font_data((*bytes).clone());
     }
-    database.set_sans_serif_family(crate::text::web_font::primary_script().family());
+    database.set_sans_serif_family(crate::web_font::primary_script().family());
     let mut font_system =
-        FontSystem::new_with_locale_and_db(crate::i18n::active_language_tag(), database);
+        FontSystem::new_with_locale_and_db("en-US".to_string(), database);
     let attrs = Attrs::new()
         .family(Family::SansSerif)
         .font_features(unkerned());
@@ -3138,7 +3138,7 @@ mod tests {
         }
     }
 
-    use crate::text::test_font::{words, Letter, TestFont};
+    use crate::test_font::{words, Letter, TestFont};
 
     /// The box of what a glyph draws and the one it is measured by, in units
     /// of the test font, whose capital A is 700 tall.
@@ -3395,10 +3395,10 @@ mod tests {
 
     #[test]
     fn clear_fallback_cache_resets_atlas_and_outline_caches() {
-        let before = crate::text::sdf_atlas::generation();
+        let before = crate::sdf_atlas::generation();
         clear_fallback_cache();
         assert!(
-            crate::text::sdf_atlas::generation() > before,
+            crate::sdf_atlas::generation() > before,
             "clear_fallback_cache must advance sdf_atlas generation"
         );
     }

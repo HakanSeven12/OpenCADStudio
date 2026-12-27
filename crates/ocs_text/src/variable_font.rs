@@ -181,8 +181,8 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
-    use crate::text::sysfont;
-    use crate::text::test_font::{longs, words, Letter, TestFont};
+    use crate::sysfont;
+    use crate::test_font::{longs, words, Letter, TestFont};
 
     /// A font that varies in weight, 300 to 700, and in width, 75 to 100, and
     /// names its cuts in that order: Light Condensed, Regular, Bold and Bold

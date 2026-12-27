@@ -50,6 +50,16 @@ pub struct FontFiles {
 }
 
 impl FontFiles {
+    /// For a text of no drawing: its font files are next to `folder`'s files,
+    /// and `code_page` is a drawing's (`ANSI_1252`).
+    pub fn in_folder(folder: &Path, code_page: &str) -> Self {
+        Self {
+            folder: Some(folder.to_path_buf()),
+            code_page: code_page.to_string(),
+            ..Self::default()
+        }
+    }
+
     pub fn of(document: &Document) -> Self {
         let path = document.source_path.as_deref().map(Path::new);
         Self {
@@ -217,7 +227,7 @@ fn postscript(name: &str) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::text::test_font::{bar_font, Letter, TestFont};
+    use crate::test_font::{bar_font, Letter, TestFont};
     use rstest::rstest;
 
     /// Registers a one-letter font called `family` in the font file `file`.

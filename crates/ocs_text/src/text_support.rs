@@ -3,23 +3,23 @@ use std::borrow::Cow;
 use document::types::aci_table::aci_to_rgb;
 use document::Document;
 
-use crate::display::render_entity::{GlyphRun, TextShape, TextStroke};
-use crate::entities::mtext_break::{BreakKind, Breaks};
-use crate::entities::mtext_columns::FlowLine;
-pub use crate::entities::mtext_columns::{
+use crate::strokes::{GlyphRun, TextShape, TextStroke};
+use crate::mtext_break::{BreakKind, Breaks};
+use crate::mtext_columns::FlowLine;
+pub use crate::mtext_columns::{
     clamp_mtext_column_count, MTextColumns, MAX_MTEXT_COLUMNS,
 };
-use crate::entities::mtext_line::{line_box, LineBox, Spacing};
-use crate::entities::mtext_run::{
+use crate::mtext_line::{line_box, LineBox, Spacing};
+use crate::mtext_run::{
     char_cells, line_content, measure, place_line, AtomKind, FontKind, Formats,
     LayoutAtom, PlacedLine, RunFormat, Spread, StackKind,
 };
-use crate::entities::mtext_source;
-use crate::entities::mtext_tabs::{FillingPen, Tabs};
-use crate::text::font_face::{Face, BIG_FONT_SEP};
-use crate::text::font_name::FontFiles;
-use crate::text::lff;
-use crate::text::signs::{Sign, Signs};
+use crate::mtext_source;
+use crate::mtext_tabs::{FillingPen, Tabs};
+use crate::font_face::{Face, BIG_FONT_SEP};
+use crate::font_name::FontFiles;
+use crate::lff;
+use crate::signs::{Sign, Signs};
 
 /// `font_name` in bold / italic when it is a TrueType family (see
 /// `sysfont::styled_family`); `None` for a stroke font or a big-font pairing —
@@ -30,11 +30,11 @@ pub fn styled_font(font_name: &str, bold: bool, italic: bool) -> Option<String> 
     }
     match Face::resolve(font_name) {
         Face::Ttf { family, .. } => {
-            crate::text::sysfont::styled_family(&family, bold, italic)
+            crate::sysfont::styled_family(&family, bold, italic)
         }
         // A typeface that is not here has a room for its bold letters too.
         face @ Face::Fitted(_) if face.is_typeface() => {
-            Some(crate::text::sysfont::with_style(font_name, bold, italic))
+            Some(crate::sysfont::with_style(font_name, bold, italic))
         }
         _ => None,
     }
@@ -178,7 +178,7 @@ pub fn text_local_bounds(
 
     let shaping_family = face.ttf_family().or_else(|| face.shaping_family(text));
     if let Some(family) = shaping_family {
-        if let Some(run) = crate::text::ttf_glyph::shape_run(family, text) {
+        if let Some(run) = crate::ttf_glyph::shape_run(family, text) {
             let advance = run.advance * scale * wf;
             for g in &run.glyphs {
                 for stroke in &g.strokes {
@@ -263,9 +263,9 @@ pub fn text_char_cells(
     let wf = width_factor.abs().clamp(0.01, 100.0);
     let shaping_family = face.ttf_family().or_else(|| face.shaping_family(text));
     if let Some(run) =
-        shaping_family.and_then(|family| crate::text::ttf_glyph::shape_run(family, text))
+        shaping_family.and_then(|family| crate::ttf_glyph::shape_run(family, text))
     {
-        return crate::text::ttf_glyph::char_cells(&run, text)
+        return crate::ttf_glyph::char_cells(&run, text)
             .into_iter()
             .map(|(x0, x1)| (x0 * scale * wf, x1 * scale * wf))
             .collect();
@@ -369,7 +369,7 @@ impl RunScript {
         match ch {
             '\u{0}'..='\u{3FF}' => Self::Common,
             '\u{400}'..='\u{52F}' => Self::Cyrillic,
-            _ if crate::text::ttf_glyph::is_full_width(ch) => Self::EastAsian,
+            _ if crate::ttf_glyph::is_full_width(ch) => Self::EastAsian,
             _ => Self::Common,
         }
     }
@@ -833,11 +833,11 @@ pub const STACK_HALF_SCALE: f32 = 1.0;
 pub const STACK_RAISE: f32 = 4.0 / 3.0;
 
 /// Right-to-left characters, defined with the shaper in `text`.
-pub use crate::text::ttf_glyph::is_rtl_char;
+pub use crate::ttf_glyph::is_rtl_char;
 
 /// Left-to-right mark: keeps the shaper's paragraph direction left to right
 /// and closes a right-to-left run inside a word.
-pub use crate::text::ttf_glyph::LRM;
+pub use crate::ttf_glyph::LRM;
 
 /// Whether a word is written right to left as a whole: right-to-left
 /// letters (and their marks) only.
@@ -1003,7 +1003,7 @@ pub fn resolve_font(state: &RunState, style: &ResolvedTextStyle) -> String {
 /// marks that close them) in a TrueType face — so `שלום|12` keeps a thin
 /// bar and digits. A TrueType style shapes the whole word.
 pub fn word_runs<'t>(text: &'t str, face: &Face) -> Vec<(&'t str, bool)> {
-    use crate::text::web_font::requires_shaping;
+    use crate::web_font::requires_shaping;
     let needs_shaper = face.needs_shaper(text);
     if face.ttf_family().is_some() || !needs_shaper {
         return vec![(text, needs_shaper)];
@@ -1266,9 +1266,9 @@ pub fn resolve_inline_color(c: &InlineColor, layer: Option<&InlineColor>) -> Opt
             .filter(|l| **l != InlineColor::ByLayer)
             .and_then(|l| resolve_inline_color(l, None)),
         InlineColor::Aci(idx) => {
-            aci_to_rgb(*idx).map(|_| crate::display::screen_palette::screen_rgb(*idx))
+            aci_to_rgb(*idx).map(|_| crate::screen_palette::screen_rgb(*idx))
         }
-        InlineColor::True(rgb) => Some(crate::display::tess_util::authored_rgb(*rgb)),
+        InlineColor::True(rgb) => Some(crate::screen_palette::authored_rgb(*rgb)),
     }
 }
 
@@ -2555,8 +2555,8 @@ mod tests {
         gone.font_file = "ocs_no_such_font_for_lookup.shx".into();
         doc.text_styles.add(gone).unwrap();
         let doc: document::Document = doc.into();
-        let searches = || crate::text::font_repo::FOLDER_SEARCHES.with(std::cell::Cell::get);
-        let _keep = crate::text::font_repo::KEEP_FONT_PATHS
+        let searches = || crate::font_repo::FOLDER_SEARCHES.with(std::cell::Cell::get);
+        let _keep = crate::font_repo::KEEP_FONT_PATHS
             .write()
             .unwrap_or_else(|e| e.into_inner());
 
@@ -3198,8 +3198,8 @@ mod v_anchor_tests {
     /// line inks 66).
     #[test]
     fn an_shx_word_fits_its_line_on_its_own_ink() {
-        use crate::entities::text_support::{layout_mtext, MTextRenderOpts, MTextVAnchor};
-        let style = crate::text::test_font::bear_shx_style();
+        use crate::text_support::{layout_mtext, MTextRenderOpts, MTextVAnchor};
+        let style = crate::test_font::bear_shx_style();
         let lines = |value: &str, rect_w: f32| {
             layout_mtext(&MTextRenderOpts {
                 layer_color: None,
@@ -3251,8 +3251,8 @@ mod v_anchor_tests {
     /// `BBBB` inks 30.
     #[test]
     fn an_shx_line_sits_on_its_ink() {
-        use crate::entities::text_support::{layout_mtext, MTextRenderOpts, MTextVAnchor};
-        let style = crate::text::test_font::bear_shx_style();
+        use crate::text_support::{layout_mtext, MTextRenderOpts, MTextVAnchor};
+        let style = crate::test_font::bear_shx_style();
         let ink = |value: &str, rect_w: f32, attach_h_anchor: f32| {
             let layout = layout_mtext(&MTextRenderOpts {
                 layer_color: None,
@@ -3318,7 +3318,7 @@ mod v_anchor_tests {
     /// Past that it wraps word by word, at any height.
     #[test]
     fn a_width_up_to_a_tenth_of_the_height_does_not_wrap() {
-        use crate::entities::text_support::{
+        use crate::text_support::{
             layout_mtext, MTextRenderOpts, MTextVAnchor, ResolvedTextStyle,
         };
         let style = ResolvedTextStyle {
@@ -3369,7 +3369,7 @@ mod v_anchor_tests {
     /// The line itself is as wide as its ink, leant by its tallest word.
     #[test]
     fn a_truetype_word_fits_its_line_on_its_own_ink() {
-        use crate::entities::text_support::{
+        use crate::text_support::{
             layout_mtext, text_local_bounds, MTextRenderOpts, MTextVAnchor, ResolvedTextStyle,
         };
         let bytes = std::fs::read(concat!(
@@ -3377,7 +3377,7 @@ mod v_anchor_tests {
             "/../../web/fonts/latin.ttf"
         ))
         .expect("bundled web font");
-        let (family, _) = crate::text::sysfont::register_font_file("WrapOnInk-Test.ttf", &bytes)
+        let (family, _) = crate::sysfont::register_font_file("WrapOnInk-Test.ttf", &bytes)
             .expect("a face");
         let layout = |value: &str, rect_w: f32, oblique_angle: f32| {
             layout_mtext(&MTextRenderOpts {
@@ -3443,7 +3443,7 @@ mod v_anchor_tests {
     /// "İLGİLERİ", and it was cut between the two.
     #[test]
     fn a_word_split_by_a_format_change_wraps_whole() {
-        use crate::entities::text_support::{
+        use crate::text_support::{
             layout_mtext, MTextLayout, MTextRenderOpts, MTextVAnchor, ResolvedTextStyle,
         };
         let style = ResolvedTextStyle {
@@ -3492,7 +3492,7 @@ mod v_anchor_tests {
     /// Baseline of each line, as a multiple of the text height, for a
     /// top-left MTEXT at the origin.
     fn baselines_in_heights(value: &str, height: f32, exact: bool, factor: f32) -> Vec<f32> {
-        use crate::entities::text_support::{
+        use crate::text_support::{
             layout_mtext, MTextRenderOpts, MTextVAnchor, ResolvedTextStyle,
         };
         let style = ResolvedTextStyle {
@@ -3678,7 +3678,7 @@ mod v_anchor_tests {
 
     #[test]
     fn cjk_paragraph_wraps_between_ideographs() {
-        use crate::entities::text_support::{
+        use crate::text_support::{
             layout_mtext, MTextRenderOpts, MTextVAnchor, ResolvedTextStyle,
         };
         let style = ResolvedTextStyle {
@@ -3728,7 +3728,7 @@ mod v_anchor_tests {
     /// column edge: the text after `1.<tab>` lines up with its wrapped lines.
     #[test]
     fn bare_p_hanging_list_aligns_on_its_tab_stop() {
-        use crate::entities::text_support::{
+        use crate::text_support::{
             layout_mtext, MTextRenderOpts, MTextVAnchor, ResolvedTextStyle,
         };
         let style = ResolvedTextStyle {
@@ -3777,7 +3777,7 @@ mod v_anchor_tests {
     /// measure in drawing units without being scaled by text height. (#1918)
     #[test]
     fn bare_p_with_alignment_measures_in_drawing_units() {
-        use crate::entities::text_support::adapt_mtext_paragraphs;
+        use crate::text_support::adapt_mtext_paragraphs;
         // Case 1: AutoCAD standard bare \pi with drawing units (e.g. beam label SB5: height 250, indent -250, left 500)
         let doc1 = adapt_mtext_paragraphs("\\A1;\\pi-250,l500,t500,1000;{\\W1;SB5}", 250.0, 1.0);
         assert_eq!(doc1.len(), 1);
@@ -3848,7 +3848,7 @@ mod v_anchor_tests {
     /// `\px…;`, the later ones bare), its list indents in text heights.
     #[test]
     fn paragraph_codes_after_any_px_code_measure_in_text_heights() {
-        use crate::entities::text_support::adapt_mtext_paragraphs;
+        use crate::text_support::adapt_mtext_paragraphs;
         for raw in [
             "\\pxsm1.5;\\pi-3,l3,t3;1.\tALPHA",
             "\\pxqc;\\pi-3,l3,t3;1.\tALPHA",
@@ -3878,7 +3878,7 @@ mod v_anchor_tests {
     /// and so do its values carried into the paragraphs after it.
     #[test]
     fn paragraph_codes_before_the_first_px_code_measure_in_drawing_units() {
-        use crate::entities::text_support::adapt_mtext_paragraphs;
+        use crate::text_support::adapt_mtext_paragraphs;
         let lines =
             adapt_mtext_paragraphs("\\pi-3,l3,t3;1.\tALPHA\\P\\pxql;2.\tBRAVO", 2.0, 1.0);
         assert_eq!(lines.len(), 2);
@@ -3895,7 +3895,7 @@ mod v_anchor_tests {
     /// with the text after `1.<tab>`, three heights in.
     #[test]
     fn a_list_after_a_line_spacing_code_hangs_in_text_heights() {
-        use crate::entities::text_support::{
+        use crate::text_support::{
             layout_mtext, MTextRenderOpts, MTextVAnchor, ResolvedTextStyle,
         };
         let style = ResolvedTextStyle {
@@ -3942,7 +3942,7 @@ mod v_anchor_tests {
 
     #[test]
     fn mtext_arabic_bidi_layout() {
-        use crate::entities::text_support::{
+        use crate::text_support::{
             layout_mtext, MTextRenderOpts, MTextVAnchor, ResolvedTextStyle,
         };
 
@@ -4068,8 +4068,8 @@ mod v_anchor_tests {
 #[cfg(test)]
 mod font_style_tests {
     use super::{resolve_font, resolve_text_style, RunState, TTF_FLAG_BOLD};
-    use crate::text::sysfont;
-    use crate::text::font_face::Face;
+    use crate::sysfont;
+    use crate::font_face::Face;
 
     /// The font of a style that names `family` and `file`, with these flags.
     fn font_of(family: &str, file: &str, flags: i32) -> String {
@@ -4084,7 +4084,7 @@ mod font_style_tests {
 
     /// How long `font` draws a text, and whether in the letters of a typeface.
     fn drawn(font: &str) -> (f32, bool) {
-        let line = crate::entities::single_line::SingleLine::new("Plan of the site 1234", font, 9.0, 1.0);
+        let line = crate::single_line::SingleLine::new("Plan of the site 1234", font, 9.0, 1.0);
         (line.advance, Face::resolve(font).is_typeface())
     }
 
@@ -4159,7 +4159,7 @@ mod font_style_tests {
         let bold = resolve_font(&state, &Default::default());
         assert_eq!(sysfont::split_style(&bold), (family, true, false));
         let width = |f: &str| {
-            crate::text::ttf_glyph::shape_run(f, "Bold text")
+            crate::ttf_glyph::shape_run(f, "Bold text")
                 .expect("shaped")
                 .advance
         };
@@ -4182,7 +4182,7 @@ mod font_style_tests {
         // A valid synthetic bigfont chineset.shx
         std::fs::write(
             dir.join("chineset.shx"),
-            &crate::text::shx::tests::synthetic_bigfont(),
+            &crate::shx::tests::synthetic_bigfont(),
         )
         .unwrap();
 
@@ -4232,7 +4232,7 @@ mod font_style_tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
             dir.join("cs_ENGINEERING.shx"),
-            crate::text::shx::tests::synthetic_shapes(&[0xEC, 0xF9]),
+            crate::shx::tests::synthetic_shapes(&[0xEC, 0xF9]),
         )
         .unwrap();
         let mut doc = document::Document::new();
@@ -4245,11 +4245,11 @@ mod font_style_tests {
         let resolved = resolve_text_style("CS", &doc);
         let (path, page) = resolved
             .font_name
-            .split_once(crate::text::font_face::CODE_PAGE_SEP)
+            .split_once(crate::font_face::CODE_PAGE_SEP)
             .expect("the resolved SHX identity carries its code page");
         assert!(path.ends_with("cs_ENGINEERING.shx"), "{path}");
         assert_eq!(page, "ANSI_1250");
-        let face = crate::text::font_face::Face::resolve(&resolved.font_name);
+        let face = crate::font_face::Face::resolve(&resolved.font_name);
         assert!(face.own_glyph('ě').is_some());
         assert!(face.own_glyph('ů').is_some());
         let _ = std::fs::remove_dir_all(&dir);

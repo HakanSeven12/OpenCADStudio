@@ -116,11 +116,11 @@ impl<'a> FillingPen<'a> {
 
 #[cfg(test)]
 mod tests {
-    use crate::entities::mtext_columns::MTextColumns;
-    use crate::entities::text_support::{
+    use crate::mtext_columns::MTextColumns;
+    use crate::text_support::{
         layout_mtext, MTextLayout, MTextRenderOpts, MTextVAnchor, ResolvedTextStyle,
     };
-    use crate::text::test_font::bear_shx_style;
+    use crate::test_font::bear_shx_style;
 
     /// `value` eight units high, a unit of the font each: the default stops are
     /// 32 apart.
@@ -354,7 +354,7 @@ mod tests {
         ] {
             let layout = lay_out(&style, value, 120.0, 0.0);
             let lines = layout.strokes.iter().filter(|stroke| stroke.run().is_none());
-            let ends = |stroke: &crate::display::render_entity::TextStroke| {
+            let ends = |stroke: &crate::strokes::TextStroke| {
                 let x = |i: usize| stroke.origin[0] as f32 + stroke.outlines().0[0][i][0];
                 [x(0), x(1)]
             };

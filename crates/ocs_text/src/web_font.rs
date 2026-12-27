@@ -345,7 +345,7 @@ mod imp {
         // LFF strokes. Family-name memo + glyph caches are invalidated by the
         // caller (`clear_fallback_cache`) on the same message.
         if let Some(bytes) = fetched {
-            crate::text::sysfont::register_web_font(&bytes);
+            crate::sysfont::register_web_font(&bytes);
         }
         super::bump_generation();
     }

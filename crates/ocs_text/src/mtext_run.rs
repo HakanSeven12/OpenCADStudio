@@ -19,9 +19,9 @@ use super::text_support::{
     resolve_font, word_runs, MTextRun, MTextRunKind, ResolvedTextStyle, RunScript, RunState,
     TabKind,
 };
-use crate::text::font_face::{is_mark, Face};
-use crate::text::ttf_glyph::{self, is_east_asian_sign, CAP_UNITS, LRM};
-use crate::text::{lff, sysfont, web_font};
+use crate::font_face::{is_mark, Face};
+use crate::ttf_glyph::{self, is_east_asian_sign, CAP_UNITS, LRM};
+use crate::{lff, sysfont, web_font};
 
 /// How far below and above a stroke font's baseline an underline and an
 /// overline reach, in letter heights; a line makes room for them in any font.
@@ -1147,8 +1147,8 @@ pub fn line_content(atoms: &[LayoutAtom], formats: &Formats, blank: usize) -> (C
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::entities::text_support::{layout_mtext, MTextLayout, MTextRenderOpts, MTextVAnchor};
-    use crate::text::test_font::{bar_font, bear_shx_style, bear_standard_style, Letter, TestFont};
+    use crate::text_support::{layout_mtext, MTextLayout, MTextRenderOpts, MTextVAnchor};
+    use crate::test_font::{bar_font, bear_shx_style, bear_standard_style, Letter, TestFont};
     use rstest::rstest;
 
     fn near(got: &[f32], want: &[f32]) -> bool {

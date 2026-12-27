@@ -5,12 +5,12 @@
 
 use rstest::rstest;
 
-use crate::entities::mtext_columns::MTextColumns;
-use crate::entities::text_support::{
+use crate::mtext_columns::MTextColumns;
+use crate::text_support::{
     layout_mtext, layout_mtext_as_stored, mtext_visible_text, MTextLayout, MTextRenderOpts,
     MTextVAnchor, ResolvedTextStyle,
 };
-use crate::text::test_font::{bar_font, bear_shx_style, bear_standard_style};
+use crate::test_font::{bar_font, bear_shx_style, bear_standard_style};
 
 fn text<'a>(value: &'a str, width: f32, style: &'a ResolvedTextStyle) -> MTextRenderOpts<'a> {
     MTextRenderOpts {

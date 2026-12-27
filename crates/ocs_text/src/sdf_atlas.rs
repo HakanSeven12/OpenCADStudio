@@ -28,8 +28,8 @@
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
-use crate::text::font_face::Face;
-use crate::text::lff::Glyph;
+use crate::font_face::Face;
+use crate::lff::Glyph;
 
 static NEXT_ATLAS_REVISION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
@@ -259,7 +259,7 @@ pub struct GlyphExport {
     /// The TrueType face the filled outline came from, when there is one: the
     /// PDF exporter embeds that face and draws the glyph as text instead of
     /// filling `fill_tris`. `None` for stroke glyphs and hollow (TEXTFILL 0) ones.
-    pub source: Option<crate::text::ttf_glyph::GlyphSource>,
+    pub source: Option<crate::ttf_glyph::GlyphSource>,
 }
 
 /// Pack a glyph quad's `uv_min` corner into a stable hash key for the export
@@ -1030,8 +1030,8 @@ mod tests {
     fn text_shaders_know_the_atlas_v_extent() {
         let line = format!("const ATLAS_V_EXTENT: f32 = {MAX_ATLAS_PX}.0;");
         for shader in [
-            include_str!("../../../../src/shaders/text.wgsl"),
-            include_str!("../../../../src/shaders/block_text.wgsl"),
+            include_str!("../../../src/shaders/text.wgsl"),
+            include_str!("../../../src/shaders/block_text.wgsl"),
         ] {
             assert!(shader.contains(&line));
         }
@@ -1142,7 +1142,7 @@ mod tests {
         let path = dir.join("cp1250.shx");
         std::fs::write(
             &path,
-            crate::text::shx::tests::synthetic_shapes(&[0x3F, 0xEC]),
+            crate::shx::tests::synthetic_shapes(&[0x3F, 0xEC]),
         )
         .unwrap();
         let path = path.to_string_lossy().into_owned();
@@ -1293,7 +1293,7 @@ mod tests {
         let mut checked = 0usize;
         let mut families = vec!["standard", "unicode"];
         for fam in ["DFKai-SB", "標楷體", "MingLiU", "PMingLiU", "Microsoft JhengHei", "Arial"] {
-            if crate::text::sysfont::has_family(fam) {
+            if crate::sysfont::has_family(fam) {
                 families.push(fam);
             }
         }
@@ -1349,10 +1349,10 @@ mod tests {
             }
         }
         for (name, source) in [
-            ("text.wgsl", include_str!("../../../../src/shaders/text.wgsl")),
+            ("text.wgsl", include_str!("../../../src/shaders/text.wgsl")),
             (
                 "block_text.wgsl",
-                include_str!("../../../../src/shaders/block_text.wgsl"),
+                include_str!("../../../src/shaders/block_text.wgsl"),
             ),
         ] {
             let floor = wgsl_const(source, "CENTRELINE_FLOOR_UNITS");

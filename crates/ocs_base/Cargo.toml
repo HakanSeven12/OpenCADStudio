@@ -9,9 +9,10 @@ publish = false
 [features]
 # Set by the application's dev-dependency on this crate: its tests then
 # never read or write the user's real settings and always run in en-US.
-test-isolation = []
+test-isolation = ["ocs_files/test-isolation"]
 
 [dependencies]
+ocs_files = { path = "../ocs_files" }
 serde_json = "1"
 jsonschema = { version = "0.63", default-features = false }
 serde = { version = "1", features = ["derive"] }
@@ -25,6 +26,7 @@ fontdb = "0.23"
 cosmic-text = "0.19"
 
 [dev-dependencies]
+ocs_files = { path = "../ocs_files", features = ["test-isolation"] }
 fluent-syntax = "0.12"
 rstest = "0.29"
 serial_test = "4.0"
@@ -54,7 +56,6 @@ ocs_plugin_api = { path = "../ocs_plugin_api", features = ["host"] }
 i18n-embed = { version = "0.16", features = ["desktop-requester"] }
 rayon = "1"
 open = "5"
-ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier", "win-system-proxy"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 ocs_plugin_api = { path = "../ocs_plugin_api" }

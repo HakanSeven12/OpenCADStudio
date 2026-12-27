@@ -6,7 +6,7 @@
 # whose licence does not allow it: it comes from a font, public data or a standard
 # that anyone may use and whose letters are as wide.
 #
-# `write_the_table` in `crates/ocs_model/src/text/known_fonts.rs` makes the table
+# `write_the_table` in `crates/ocs_text/src/known_fonts.rs` makes the table
 # of this list and the files it names, and of nothing else.
 #
 # [files]  the letters of the names below: regular, bold, italic and bold italic.

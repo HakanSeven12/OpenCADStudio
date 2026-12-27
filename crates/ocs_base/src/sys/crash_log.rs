@@ -139,7 +139,7 @@ pub fn report_from(payload: &str, where_: &str, when: u64) -> String {
     // boundaries still place the fault.
     let backtrace = std::backtrace::Backtrace::force_capture();
     [
-        format!("Open CAD Studio {} crash report", env!("OCS_APP_VERSION")),
+        format!("Open CAD Studio {} crash report", crate::APP_VERSION),
         format!("when: {when} (unix seconds)"),
         format!("os: {} {}", std::env::consts::OS, std::env::consts::ARCH),
         format!("gpu backend: {backend}"),

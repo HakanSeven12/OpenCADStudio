@@ -289,9 +289,9 @@ fn fonts() -> &'static SysFonts {
             load_installed_fonts(&mut db);
             // TrueType files dropped into the Fonts folder resolve like
             // installed ones, as the folder's SHX fonts already do (#925).
-            for dir in crate::text::font_repo::fonts_dir()
+            for dir in crate::font_repo::fonts_dir()
                 .into_iter()
-                .chain(crate::text::font_repo::support_folders())
+                .chain(crate::font_repo::support_folders())
             {
                 db.load_fonts_dir(dir);
             }
@@ -1503,7 +1503,7 @@ fn covers_east_asian_code_page(data: &[u8], index: u32) -> bool {
 /// same-named TrueType files in different source-relative folders.
 pub fn family_for_reference_at(reference: &str, base: Option<&std::path::Path>) -> Option<String> {
     #[cfg(not(target_arch = "wasm32"))]
-    if let Some(path) = crate::text::font_repo::font_file_path(reference, base) {
+    if let Some(path) = crate::font_repo::font_file_path(reference, base) {
         let path = std::path::PathBuf::from(path);
         let path = std::fs::canonicalize(&path).unwrap_or(path);
         if let Some(face) = fonts()
@@ -1595,8 +1595,8 @@ pub fn register_font_file(file_name: &str, bytes: &[u8]) -> Option<(String, usiz
     invalidate_fontdb_snapshot(sys);
     forget_resolved_names();
     #[cfg(not(target_arch = "wasm32"))]
-    crate::text::ttf_glyph::refresh_shaper_fonts();
-    crate::text::ttf_glyph::clear_fallback_cache();
+    crate::ttf_glyph::refresh_shaper_fonts();
+    crate::ttf_glyph::clear_fallback_cache();
     Some((family, faces))
 }
 
@@ -1637,7 +1637,7 @@ pub fn load_drawing_fonts(base: Option<&std::path::Path>, doc: &document::Docume
         .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
         .map(|entry| entry.path())
         .filter(|path| is_face_file(path))
-        .chain(crate::text::font_repo::packaged_font_dirs(base))
+        .chain(crate::font_repo::packaged_font_dirs(base))
         .collect();
     for style in doc.text_styles.iter() {
         for reference in [&style.font_file, &style.true_type_font] {
@@ -1645,7 +1645,7 @@ pub fn load_drawing_fonts(base: Option<&std::path::Path>, doc: &document::Docume
                 continue;
             }
             // The named file only: its folder may be huge or a share (#4852).
-            if let Some(file) = crate::paths::resolve_image_file(reference, base) {
+            if let Some(file) = ocs_files::paths::resolve_image_file(reference, base) {
                 dirs.push(std::path::PathBuf::from(file));
             }
         }
@@ -1716,8 +1716,8 @@ pub fn load_drawing_fonts(base: Option<&std::path::Path>, doc: &document::Docume
     }
     invalidate_fontdb_snapshot(sys);
     forget_resolved_names();
-    crate::text::ttf_glyph::refresh_shaper_fonts();
-    crate::text::ttf_glyph::clear_fallback_cache();
+    crate::ttf_glyph::refresh_shaper_fonts();
+    crate::ttf_glyph::clear_fallback_cache();
 }
 
 #[cfg(test)]
@@ -1743,7 +1743,7 @@ mod tests {
         std::fs::create_dir_all(base.join("Fonts")).unwrap();
         std::fs::create_dir_all(base.join("unrelated")).unwrap();
         std::fs::create_dir_all(&external).unwrap();
-        let bytes = include_bytes!("../../../../web/fonts/greek.ttf");
+        let bytes = include_bytes!("../../../web/fonts/greek.ttf");
         let flat = base.join("Regression-Flat.ttf");
         let packaged = base.join("Fonts/Regression-Packaged.ttf");
         let nested = base.join("unrelated/Regression-Nested.ttf");
@@ -2090,11 +2090,11 @@ mod tests {
         assert_eq!(vertical, "Vertxtest");
         assert_eq!(family_for_reference("@Vertxtest").as_deref(), Some("Vertxtest"));
         assert_eq!(family_for_reference(" @Vertxtest ").as_deref(), Some("Vertxtest"));
-        let typeface = |name| crate::text::font_name::FontFiles::default().typeface(name);
+        let typeface = |name| crate::font_name::FontFiles::default().typeface(name);
         let columns = typeface("@Vertxtest");
         assert_eq!(columns, for_columns("Vertxtest"));
         // A style may name it where a font file goes.
-        let file = crate::text::font_name::FontFiles::default().file("@Vertxtest");
+        let file = crate::font_name::FontFiles::default().file("@Vertxtest");
         assert_eq!(file, columns);
         assert!(is_for_columns(&columns) && !is_for_columns(&typeface("Vertxtest")));
         assert!(is_for_columns(&styled_family(&columns, true, false).expect("its bold")));
@@ -2341,7 +2341,7 @@ mod tests {
         // can also resolve to a face that draws nothing: the panic is raised
         // in this test's own face, and the draws after it are compared with
         // a draw before it.
-        let section = crate::text::ttf_glyph::glyph(&family, '\u{a7}');
+        let section = crate::ttf_glyph::glyph(&family, '\u{a7}');
         let id = file_face("Poison-Test.ttf")
             .expect("the registered face")
             .id;
@@ -2362,7 +2362,7 @@ mod tests {
         // What a text draw does next: find the face, read it, build a glyph.
         assert!(has_family(&family));
         let _ = with_face_data(&family, |data, _| data.len());
-        let plus = crate::text::ttf_glyph::glyph(&family, '\u{b1}');
+        let plus = crate::ttf_glyph::glyph(&family, '\u{b1}');
         assert_eq!(
             plus.is_some(),
             section.is_some(),

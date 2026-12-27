@@ -5,13 +5,13 @@
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use crate::entities::text_support::{resolve_text_style, ResolvedTextStyle};
+use crate::text_support::{resolve_text_style, ResolvedTextStyle};
 
 /// A letter: its character (none for the missing glyph), its advance, the
 /// left side bearing the font states and its contours, each point on the
 /// curve or off it.
 #[derive(Clone, Default)]
-pub(crate) struct Letter {
+pub struct Letter {
     pub ch: Option<char>,
     pub advance: u16,
     pub bearing: i16,
@@ -21,7 +21,7 @@ pub(crate) struct Letter {
 
 impl Letter {
     /// A bar from corner to corner, as far from its advance as from its pen.
-    pub(crate) fn bar(ch: impl Into<Option<char>>, low: (i16, i16), high: (i16, i16)) -> Self {
+    pub fn bar(ch: impl Into<Option<char>>, low: (i16, i16), high: (i16, i16)) -> Self {
         let corners = [low, (low.0, high.1), high, (high.0, low.1)];
         Self {
             ch: ch.into(),
@@ -65,7 +65,7 @@ impl Letter {
 }
 
 #[derive(Default)]
-pub(crate) struct TestFont {
+pub struct TestFont {
     /// By their number in the `name` table: 1 is the family. The database
     /// takes no face without a PostScript name, 6.
     pub names: Vec<(u16, String)>,
@@ -79,7 +79,7 @@ pub(crate) struct TestFont {
 }
 
 impl TestFont {
-    pub(crate) fn new(family: &str, letters: Vec<Letter>) -> Self {
+    pub fn new(family: &str, letters: Vec<Letter>) -> Self {
         Self {
             names: vec![(1, family.into()), (6, family.replace(' ', ""))],
             weight: 400,
@@ -88,7 +88,7 @@ impl TestFont {
         }
     }
 
-    pub(crate) fn bytes(&self) -> Vec<u8> {
+    pub fn bytes(&self) -> Vec<u8> {
         let count = self.letters.len() as i16;
         let (mut glyf, mut loca, mut hmtx) = (Vec::new(), long(0), Vec::new());
         for letter in &self.letters {
@@ -193,7 +193,7 @@ impl TestFont {
 
     /// The font in the database under `file`, which no two tests share, and
     /// its family.
-    pub(crate) fn register(&self, file: &str) -> String {
+    pub fn register(&self, file: &str) -> String {
         let (family, _) = super::sysfont::register_font_file(file, &self.bytes()).expect("a face");
         family
     }
@@ -204,7 +204,7 @@ impl TestFont {
 /// advances 8 and is a quarter circle from (8, 0) to (4, 4), `I` advances 8 and
 /// is a stem at 4, `0` advances 8 and inks 1 to 5 on the baseline, `.`
 /// advances 4 and is a dot at 2, a space advances 6.
-pub(crate) fn bear_shx_style() -> ResolvedTextStyle {
+pub fn bear_shx_style() -> ResolvedTextStyle {
     let style = resolve_text_style("BEAR", &bear_shx_drawing());
     assert!(style.font_name.contains("bear.shx"), "{}", style.font_name);
     style
@@ -212,7 +212,7 @@ pub(crate) fn bear_shx_style() -> ResolvedTextStyle {
 
 /// The style `Standard` of a drawing that gives it the font of
 /// [`bear_shx_style`].
-pub(crate) fn bear_standard_style() -> ResolvedTextStyle {
+pub fn bear_standard_style() -> ResolvedTextStyle {
     let mut doc = bear_shx_drawing();
     let standard = doc
         .text_styles
@@ -226,7 +226,7 @@ pub(crate) fn bear_standard_style() -> ResolvedTextStyle {
 }
 
 /// A drawing whose text style `BEAR` is the one of [`bear_shx_style`].
-pub(crate) fn bear_shx_drawing() -> document::Document {
+pub fn bear_shx_drawing() -> document::Document {
     let mut doc = document::Document::new();
     let path = bear_folder().join("drawing.dwg");
     doc.source_path = Some(path.to_string_lossy().into_owned());
@@ -302,7 +302,7 @@ fn bear_shx() -> Vec<u8> {
 /// its pen and hangs 200 below the baseline (it advances 100), `-` lies 300 to
 /// 400 above it, `|` passes the line box at both ends (400 below, 1100 above)
 /// and a space advances 200. No two tests share a `name`.
-pub(crate) fn bar_font(name: &str) -> String {
+pub fn bar_font(name: &str) -> String {
     let advancing = |letter: Letter, advance| Letter { advance, ..letter };
     let blank = Letter {
         ch: Some(' '),
@@ -322,11 +322,11 @@ pub(crate) fn bar_font(name: &str) -> String {
     TestFont::new(name, letters).register(&format!("{name}.ttf"))
 }
 
-pub(crate) fn words(values: &[i16]) -> Vec<u8> {
+pub fn words(values: &[i16]) -> Vec<u8> {
     values.iter().flat_map(|v| v.to_be_bytes()).collect()
 }
 
-pub(crate) fn longs(values: &[i32]) -> Vec<u8> {
+pub fn longs(values: &[i32]) -> Vec<u8> {
     values.iter().flat_map(|v| v.to_be_bytes()).collect()
 }
 

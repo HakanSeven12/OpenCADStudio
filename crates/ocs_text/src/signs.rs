@@ -1,7 +1,7 @@
 //! The `%%` signs of a single-line text: a degree, a line along the letters, a
 //! character by its number. (Measured, in stroke and TrueType fonts alike.)
 
-use crate::text::lff::Deco;
+use crate::lff::Deco;
 
 /// What one piece of a text puts in it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

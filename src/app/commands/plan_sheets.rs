@@ -310,7 +310,7 @@ impl OpenCADStudio {
             }
             scene.set_sheet_page(name, settings.paper, viewport.is_none());
             let view = SheetView {
-                paper: settings.paper,
+                centre: settings.paper / 2.0,
                 size: grid.view,
                 target: grid.centres[index],
                 twist: settings.twist,

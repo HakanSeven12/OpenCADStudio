@@ -314,7 +314,7 @@ impl OpenCADStudio {
         task
     }
 
-    fn open_block_library(&mut self, root: PathBuf) -> Task<Message> {
+    pub(in crate::app) fn open_block_library(&mut self, root: PathBuf) -> Task<Message> {
         let key = root.display().to_string();
         let libraries = &mut self.block_dialogs.block_palette.libraries;
         libraries.retain(|l| l != &key);
@@ -326,7 +326,7 @@ impl OpenCADStudio {
     }
 
     /// List the library folder again when `written`, a new file, is in it.
-    pub(super) fn relist_block_library(&mut self, written: &Path) -> Task<Message> {
+    pub(in crate::app) fn relist_block_library(&mut self, written: &Path) -> Task<Message> {
         let Some(dir) = self.block_dialogs.block_palette.library_dir.clone() else {
             return Task::none();
         };

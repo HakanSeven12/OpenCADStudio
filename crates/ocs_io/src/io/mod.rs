@@ -34,6 +34,7 @@ pub mod office;
 pub mod ole_embed;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod own_folders;
+pub mod title_block_logo;
 pub use crate::catalog::paper_catalog;
 pub use crate::catalog::patterns;
 pub mod pdf_compact;

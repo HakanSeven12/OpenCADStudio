@@ -125,6 +125,7 @@ pub mod sheet_set;
 pub mod shortcuts;
 pub mod spell_dialog;
 pub mod table_cell_dialog;
+pub mod title_block;
 pub mod tool_palettes;
 pub mod update_notice;
 pub mod user_command_editor;

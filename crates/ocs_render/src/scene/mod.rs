@@ -195,6 +195,7 @@ mod project;
 pub mod reference_only;
 pub mod scene_markers;
 mod selection;
+pub mod title_block;
 mod viewport_areas;
 mod viewport_color;
 pub use selection::TableCellSelection;

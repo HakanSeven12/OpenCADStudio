@@ -82,6 +82,9 @@ impl OpenCADStudio {
             Some(K::LayerTranslator) => crate::t!("Layer Translator").into_owned(),
             Some(K::DrawingUnits) => crate::t!("Drawing Units").into_owned(),
             Some(K::PlanSheets) => crate::t!("Plan Sheets").into_owned(),
+            Some(K::TitleBlock) => crate::t!("Title Block Wizard").into_owned(),
+            Some(K::TitlePlace) => crate::t!("Place Title Block").into_owned(),
+            Some(K::TitleSheets) => crate::t!("Manage Title Blocks").into_owned(),
             Some(K::RibbonCustomize) => crate::tr!("ribbon-customize", "window-title"),
             Some(K::BlockDefinition) => crate::t!("Block Definition").into_owned(),
             Some(K::PdfAttach) => match self.pdf_dialogs.pdf_attach.as_ref().map(|s| s.kind) {
@@ -826,6 +829,24 @@ impl OpenCADStudio {
                 let dialog = self.dialogs.plan_sheets.as_ref()?;
                 sized_flow(ex, 460, 610, |flow| {
                     crate::ui::window::plan_sheets::view(&dialog.state, flow)
+                })
+            }
+            super::super::ModalKind::TitleBlock => {
+                let dialog = self.dialogs.title_block.as_ref()?;
+                sized_flow(ex, 940, 740, |flow| {
+                    crate::ui::window::title_block::wizard_view::view(&dialog.state, flow)
+                })
+            }
+            super::super::ModalKind::TitlePlace => {
+                let dialog = self.dialogs.title_place.as_ref()?;
+                sized_flow(ex, 880, 600, |flow| {
+                    crate::ui::window::title_block::place::view(&dialog.state, flow)
+                })
+            }
+            super::super::ModalKind::TitleSheets => {
+                let dialog = self.dialogs.title_sheets.as_ref()?;
+                sized_flow(ex, 900, 560, |flow| {
+                    crate::ui::window::title_block::sheets::view(&dialog.state, flow)
                 })
             }
             super::super::ModalKind::DrawingUnits => {

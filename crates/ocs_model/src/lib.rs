@@ -13,6 +13,7 @@ pub mod media;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod parametric;
 pub mod text;
+pub mod title_block;
 
 // The foundations, under the paths the model's code names them by.
 #[cfg(not(target_arch = "wasm32"))]

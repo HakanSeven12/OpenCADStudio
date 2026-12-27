@@ -570,6 +570,9 @@ impl OpenCADStudio {
             Message::Selection(msg) => self.update_selection(msg),
             Message::DrawingUnits(msg) => self.update_drawing_units(msg),
             Message::PlanSheets(msg) => self.on_plan_sheets(msg),
+            Message::TitleBlock(msg) => self.on_title_block(msg),
+            Message::TitlePlace(msg) => self.on_title_place(msg),
+            Message::TitleSheets(msg) => self.on_title_sheets(msg),
             Message::ToleranceDialog(msg) => self.update_tolerance_dialog(msg),
             // ── Drafting Settings Dialog ──────────────────────────────────
             Message::Drafting(msg) => self.update_drafting(msg),

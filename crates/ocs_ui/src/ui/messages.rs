@@ -216,6 +216,12 @@ pub enum ModalKind {
     DrawingUnits,
     /// PLANSHEETS: the settings of a set of plan sheets.
     PlanSheets,
+    /// TITLEBLOCK: the wizard that designs a title block.
+    TitleBlock,
+    /// TITLEBLOCKPLACE: puts a title block on a sheet.
+    TitlePlace,
+    /// TITLEBLOCKMANAGE: the title blocks on the sheets.
+    TitleSheets,
     /// Customize User Interface (CUI): the user's ribbon panels.
     RibbonCustomize,
     BlockDefinition,

@@ -38,8 +38,9 @@ pub struct SheetMatchLine {
 /// The part of a plan one sheet shows.
 #[derive(Clone, Copy, Debug)]
 pub struct SheetView<'a> {
-    pub paper: DVec2,
-    /// The viewport's size on the paper; it is centred there.
+    /// The middle of the viewport, from the lower left corner of the paper.
+    pub centre: DVec2,
+    /// The viewport's size on the paper.
     pub size: DVec2,
     /// The middle of what it shows, in the world.
     pub target: DVec2,
@@ -51,7 +52,7 @@ pub struct SheetView<'a> {
 }
 
 /// The page of `layout` as it is seen, in millimetres.
-fn page(layout: &Layout) -> DVec2 {
+pub(super) fn page(layout: &Layout) -> DVec2 {
     let page = DVec2::new(layout.paper_width, layout.paper_height);
     // 1 and 3 are a quarter turn.
     if layout.plot_rotation % 2 == 1 {
@@ -62,7 +63,7 @@ fn page(layout: &Layout) -> DVec2 {
 }
 
 impl Scene {
-    fn paper_layout(&self, name: &str) -> Option<&Layout> {
+    pub(super) fn paper_layout(&self, name: &str) -> Option<&Layout> {
         self.session
             .document
             .objects
@@ -75,7 +76,7 @@ impl Scene {
 
     /// The units of `layout` in a millimetre of paper, and the lower left
     /// corner of its paper.
-    fn paper_frame(layout: &Layout) -> (f64, DVec2) {
+    pub(super) fn paper_frame(layout: &Layout) -> (f64, DVec2) {
         let (x0, y0) = Self::layout_sheet(layout).map_or((0.0, 0.0), |(min, _)| min);
         (Self::layout_unit_factor(layout), DVec2::new(x0, y0))
     }
@@ -91,6 +92,16 @@ impl Scene {
     /// that has that size already is left as it is, with the printer and the
     /// margins the user chose.
     pub fn set_sheet_page(&mut self, name: &str, paper: DVec2, new: bool) {
+        self.write_sheet_page(name, paper, new, false);
+    }
+
+    /// Gives layout `name`, which is in use, a page of `paper` millimetres.
+    /// Its units and its plot scale stay, so what is on it keeps its size.
+    pub fn resize_sheet_page(&mut self, name: &str, paper: DVec2) {
+        self.write_sheet_page(name, paper, false, true);
+    }
+
+    fn write_sheet_page(&mut self, name: &str, paper: DVec2, new: bool, keep: bool) {
         let inches = self.session.prefers_imperial_scales() == Some(true);
         let plot_style = self.layout_setup.new_layout_plot_style.clone();
         let Some(layout) =
@@ -110,6 +121,11 @@ impl Scene {
         } else if page(layout).abs_diff_eq(paper, 0.01) {
             return;
         }
+        let inches = if keep {
+            layout.plot_paper_units == PlotPaperUnits::Inches.to_code()
+        } else {
+            inches
+        };
         let units = if inches {
             PaperUnits::Inches
         } else {
@@ -134,16 +150,18 @@ impl Scene {
             })
             .canonical
             .into_owned();
-        layout.plot_paper_units = if inches {
-            PlotPaperUnits::Inches.to_code()
-        } else {
-            PlotPaperUnits::Millimeters.to_code()
-        };
-        layout.plot_scale_type = ScaledType::OneToOne.to_code();
-        layout.plot_flags.use_standard_scale = true;
-        (layout.plot_scale_numerator, layout.plot_scale_denominator) = (1.0, 1.0);
-        layout.plot_scale_factor = 1.0;
-        let (w, h) = (units.from_mm(paper.x), units.from_mm(paper.y));
+        if !keep {
+            layout.plot_paper_units = if inches {
+                PlotPaperUnits::Inches.to_code()
+            } else {
+                PlotPaperUnits::Millimeters.to_code()
+            };
+            layout.plot_scale_type = ScaledType::OneToOne.to_code();
+            layout.plot_flags.use_standard_scale = true;
+            (layout.plot_scale_numerator, layout.plot_scale_denominator) = (1.0, 1.0);
+            layout.plot_scale_factor = 1.0;
+        }
+        let (w, h) = (paper * Self::layout_unit_factor(layout)).into();
         layout.min_limits = (0.0, 0.0);
         layout.max_limits = (w, h);
         layout.min_extents = (0.0, 0.0, 0.0);
@@ -174,7 +192,7 @@ impl Scene {
         let layout = self.paper_layout(name)?;
         let (unit, origin) = Self::paper_frame(layout);
         let size = view.size * unit;
-        let centre = origin + view.paper * unit / 2.0;
+        let centre = origin + view.centre * unit;
         let handle = match viewport {
             Some(handle) => handle,
             None => {
@@ -239,7 +257,7 @@ impl Scene {
     }
 
     /// Whether layer `name` is new.
-    fn ensure_sheet_layer(&mut self, name: &str) -> bool {
+    pub(super) fn ensure_sheet_layer(&mut self, name: &str) -> bool {
         if self.session.document.layers.contains(name) {
             return false;
         }

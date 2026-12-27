@@ -60,6 +60,7 @@ mod revcloud_vars;
 pub(crate) use layer_variable::command_layer_variable;
 pub(crate) use plan_sheets_window::PlanSheetsDialog;
 pub(crate) use purge::purge_pass;
+pub(crate) use title_block_window::TitleDialog;
 pub(crate) mod block_editor_vars;
 mod bricscad_visibility;
 mod bvisibility;
@@ -164,6 +165,8 @@ mod mc_export;
 mod plan_sheets;
 mod plan_sheets_window;
 mod review_notes;
+mod title_block;
+mod title_block_window;
 mod conform_point;
 /// Millimetres in a drawing unit; a unitless drawing is taken as metres.
 pub(in crate::app) fn units_mm(insertion_units: i16) -> f64 {
@@ -976,6 +979,9 @@ impl OpenCADStudio {
                     | "MVIEW"
                     | "PLANSHEETS"
                     | "-PLANSHEETS"
+                    | "TITLEBLOCK"
+                    | "TITLEBLOCKPLACE"
+                    | "TITLEBLOCKMANAGE"
                     | "WBLOCK"
                     | "PURGE"
                     | "RENAME"

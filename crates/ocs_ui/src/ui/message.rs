@@ -238,6 +238,12 @@ pub enum Message {
     DrawingUnits(crate::ui::window::drawing_units::DrawingUnitsMsg),
     /// The Plan Sheets window (PLANSHEETS).
     PlanSheets(crate::ui::window::plan_sheets::PlanSheetsMsg),
+    /// The title block wizard (TITLEBLOCK).
+    TitleBlock(crate::ui::window::title_block::wizard::TitleBlockMsg),
+    /// The window that puts a title block on a sheet (TITLEBLOCKPLACE).
+    TitlePlace(crate::ui::window::title_block::place::TitlePlaceMsg),
+    /// The window of the title blocks on the sheets (TITLEBLOCKMANAGE).
+    TitleSheets(crate::ui::window::title_block::sheets::TitleSheetsMsg),
     /// The Block Definition dialog.
     BlockDef(crate::ui::window::block_definition::BlockDefMsg),
     /// The WBLOCK dialog and its write.

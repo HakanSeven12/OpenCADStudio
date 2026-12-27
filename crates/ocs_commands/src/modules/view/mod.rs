@@ -182,6 +182,35 @@ impl CadModule for ViewModule {
                         }),
                     ],
                 },
+                RibbonGroup {
+                    title: "Title Blocks",
+                    tools: vec![
+                        RibbonItem::Tool(ToolDef {
+                            id: "TITLEBLOCK",
+                            label: "Title Block Wizard",
+                            icon: IconKind::Svg(include_bytes!(
+                                "../../../../../assets/icons/title_block.svg"
+                            )),
+                            event: ModuleEvent::Command("TITLEBLOCK".to_string()),
+                        }),
+                        RibbonItem::Tool(ToolDef {
+                            id: "TITLEBLOCKPLACE",
+                            label: "Place Title Block",
+                            icon: IconKind::Svg(include_bytes!(
+                                "../../../../../assets/icons/title_block_place.svg"
+                            )),
+                            event: ModuleEvent::Command("TITLEBLOCKPLACE".to_string()),
+                        }),
+                        RibbonItem::Tool(ToolDef {
+                            id: "TITLEBLOCKMANAGE",
+                            label: "Manage Title Blocks",
+                            icon: IconKind::Svg(include_bytes!(
+                                "../../../../../assets/icons/title_block_manage.svg"
+                            )),
+                            event: ModuleEvent::Command("TITLEBLOCKMANAGE".to_string()),
+                        }),
+                    ],
+                },
             ]
         })
     }

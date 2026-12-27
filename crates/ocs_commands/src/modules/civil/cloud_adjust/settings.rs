@@ -4,7 +4,7 @@
 
 use ocs_cloud_align::adjust::AdjustOptions;
 
-use crate::modules::civil::cloud_align::settings::{Choices, Setting as FitSetting, Settings as FitSettings, Unit};
+use crate::modules::civil::cloud_align::settings::{Choices, MOST_STEPS, Setting as FitSetting, Settings as FitSettings, Unit};
 
 /// Settings of the fit that the adjustment does not use: nothing is picked.
 pub const NOT_USED: &[FitSetting] = &[FitSetting::PickAccuracy];
@@ -106,9 +106,12 @@ impl Settings {
         }
     }
 
-    /// Whether the search distances go down from the first to the last.
+    /// Whether the settings go together: the search distances go down from the
+    /// first to the last, and no search takes more steps than [`MOST_STEPS`].
     pub fn in_order(&self) -> bool {
-        self.fit.in_order() && self.own(Own::WideStart) >= self.fit.get(FitSetting::SearchEnd)
+        self.fit.in_order()
+            && self.own(Own::WideStart) >= self.fit.get(FitSetting::SearchEnd)
+            && self.own(Own::WideStart) / self.own(Own::WideStep) <= MOST_STEPS
     }
 
     pub fn options(&self, level_held: bool, look_elsewhere: bool) -> AdjustOptions {

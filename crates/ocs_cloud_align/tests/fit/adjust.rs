@@ -244,6 +244,21 @@ fn a_wrong_link_in_a_group_is_shown_and_the_station_can_be_taken_out() {
     }
 }
 
+/// All but the fixed scan came linked, and scan 5, which overlaps with the
+/// fixed one, is off in there. That bends the honest pairs to the fixed scan:
+/// only the link inside is blamed, not one of them.
+#[test]
+fn a_wrong_link_in_a_group_does_not_blame_an_honest_pair() {
+    let mut offs = vec![off(0.0, 0.0, 0.0, 0.0); 6];
+    offs[5].0.x += 0.045;
+    let mut site = Site::new(&block(), &ROUND, &offs, 1.0, same);
+    site.bodies = vec![None, Some(0), Some(0), Some(0), Some(0), Some(0)];
+    let done = site.run(&[], &[], &options(), &mut Vec::new());
+    assert!(done.pairs.iter().any(|p| p.role == PairUse::Adjusted && p.disagrees), "{:?}", done.pairs);
+    assert_eq!(done.suspects.inside, [5]);
+    assert!(done.suspects.pairs.is_empty() && done.suspects.stations.is_empty(), "{:?}", done.suspects);
+}
+
 /// The tripod of scan 2 sank while it turned: one half of what it saw is
 /// 40 mm out against the other. No link to it can be right.
 #[test]

@@ -584,7 +584,10 @@ pub fn adjust(
         })
         .collect();
 
-    let blame = suspects::blame(&site.centres, &network.links, &controls, &limits, &solution);
+    // A wrong link inside a body bends the pairs that go out of it: none of
+    // them is blamed before that one is settled.
+    let bent = pairs.iter().any(|p| p.role == PairUse::Inside && p.disagrees);
+    let blame = if bent { Default::default() } else { suspects::blame(&site.centres, &network.links, &controls, &limits, &solution) };
     let mut inside = Vec::new();
     for body in (0..bodies).map(Some).chain([None]) {
         let members: Vec<usize> = (0..stations.len()).filter(|&s| stations[s].body == body).collect();

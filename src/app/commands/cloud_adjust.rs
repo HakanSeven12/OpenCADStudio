@@ -478,7 +478,7 @@ impl OpenCADStudio {
     /// Starts the adjustment in the background.
     fn cloud_adjust_run(&mut self, i: usize) -> Task<Message> {
         let pallet = &self.palettes.cloud_adjust;
-        let Some(work) = pallet.work.as_ref().filter(|work| work.running.is_none() && work.missing().is_none()) else { return Task::none() };
+        let Some(work) = pallet.work.as_ref().filter(|work| work.running.is_none() && work.missing().is_none() && pallet.settings.in_order()) else { return Task::none() };
         let document = &self.tabs[i].scene.session.document;
         let clouds = listed(document);
         let take = |(handle, body): (Handle, Option<usize>)| {
@@ -786,7 +786,8 @@ fn start_pointcloudadjust(app: &mut OpenCADStudio, command_text: &str, i: usize)
 fn start_picked(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     app.tabs[i].active_cmd = None;
     app.cloud_adjust_picked(i, &command_text[PICKED.len()..]);
-    Some(app.finish_dispatch(command_text))
+    // Enter repeats the command, not the target it was given.
+    Some(app.finish_dispatch(NAME))
 }
 
 inventory::submit!(crate::app::commands::AppCommandMatch {

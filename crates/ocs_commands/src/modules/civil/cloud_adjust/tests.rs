@@ -206,7 +206,11 @@ fn a_setting_takes_only_what_it_can_be() {
     assert!(settings.set(own, 35.0) && !settings.set(own, 101.0) && !settings.set(own, f64::NAN));
     assert_eq!(settings.get(own), 35.0);
     assert!(!settings.set(Setting::Own(Own::Rounds), 1.5) && !settings.set(Setting::Own(Own::Rounds), 0.0));
-    assert!(settings.in_order() && settings.set(Setting::Own(Own::WideStart), 0.01) && !settings.in_order());
+    // a search of too many steps, and one that ends before it starts
+    for (setting, value) in [(Own::WideStep, 1e-6), (Own::WideStart, 0.01)] {
+        let mut settings = Settings::default();
+        assert!(settings.in_order() && settings.set(Setting::Own(setting), value) && !settings.in_order());
+    }
     assert!(settings.options(true, false).fit.other_positions.is_none());
     assert!(settings.options(true, true).fit.other_positions.is_some_and(|o| o.pick_accuracy.is_none()));
 }

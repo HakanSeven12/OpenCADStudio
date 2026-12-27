@@ -132,7 +132,7 @@ const LEAVE_OUT: usize = 2;
 
 /// The most steps of one search. The search for other places keeps a number
 /// for every step east and north, so its memory grows with the square.
-const MOST_STEPS: f64 = 2000.0;
+pub(crate) const MOST_STEPS: f64 = 2000.0;
 
 impl Settings {
     pub fn get(&self, setting: Setting) -> f64 {

@@ -44,6 +44,7 @@ fn truth(k: usize) -> DVec3 {
 struct Site {
     app: OpenCADStudio,
     clouds: Vec<Handle>,
+    files: Vec<std::path::PathBuf>,
 }
 
 fn vector(v: DVec3) -> document::types::Vector3 {
@@ -63,14 +64,16 @@ impl Site {
         let i = app.active_tab;
         app.tabs[i].scene.session.document.header.insertion_units = 6;
         let scene = street();
+        let mut files = Vec::new();
         for k in 0..count {
             let scan = Scan { at: SCANNERS[k], step, up: 70.0, range: 30.0, seed: 3 + 8 * k as u64 };
             let points: Vec<DVec3> = seen(&scene, &scan).into_iter().map(|p| turned(k).inverse() * (p - SCANNERS[k])).collect();
-            attach(&mut app, "-POINTCLOUDATTACH", &file(&format!("{tag}-{k}"), &points));
+            files.push(file(&format!("{tag}-{k}"), &points));
+            attach(&mut app, "-POINTCLOUDATTACH", &files[k]);
         }
         let found = listed(&app.tabs[i].scene.session.document);
         let of = |k: usize| found.iter().find(|c| c.name.ends_with(&format!("-{k}"))).expect("the scan").handle;
-        let mut site = Self { app, clouds: (0..count).map(of).collect() };
+        let mut site = Self { app, clouds: (0..count).map(of).collect(), files };
         for k in 0..count {
             site.put(k, truth(k) + OFF[k]);
             let handle = site.clouds[k];
@@ -140,6 +143,11 @@ impl Site {
     }
 
     fn drawn(&self, tile: usize) -> Vec<Handle> {
+        // A view does not wait for a file, and the tests beside this one may
+        // have pushed it out of the store they share.
+        for file in &self.files {
+            crate::scene::model::point_cloud::load(file);
+        }
         let scene = &self.app.tabs[self.app.active_tab].scene;
         let (hidden, look) = (scene.hidden_clouds_of(tile), scene.cloud_look_of(tile));
         let set = scene.point_clouds_for_viewport(scene.model_space_block_handle(), &Default::default(), false, tile as u64, &hidden, &look, None);
@@ -336,6 +344,8 @@ fn an_open_chain_waits_for_the_tick_and_a_target_closes_it() {
     site.target(1, before[1], truth(1));
     assert_eq!(site.work().targets.len(), 1);
     assert!(site.work().answer.is_none());
+    // Enter later does not give the target once more
+    assert_ne!(site.app.tabs[site.app.active_tab].last_cmd.as_deref().map(|cmd| cmd.contains("PICKED")), Some(true));
     site.say(M::Adjust);
     assert_eq!(site.care(), Care::Good, "{:?}", site.work().outcome().map(|o| &o.adjusted));
     site.say(M::Accept);
@@ -377,6 +387,10 @@ fn other_ticks_want_another_run() {
     assert!(site.work().answer.is_some(), "not a number it can have");
     site.say(M::Setting(Setting::Own(Own::Disagrees), "0.004".into()));
     assert!(site.work().answer.is_none());
+    // a search of too many steps is not started
+    site.say(M::Setting(Setting::Own(Own::WideStep), "0.0000001".into()));
+    site.say(M::Adjust);
+    assert!(site.work().running.is_none() && site.work().answer.is_none());
 }
 
 #[test]

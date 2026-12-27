@@ -27,7 +27,7 @@ use crate::ui::style::{chrome, kit_metrics as km};
 #[path = "cloud_adjust_words.rs"]
 pub mod words;
 
-pub const ICON: &[u8] = super::cloud_align::ICON;
+pub const ICON: &[u8] = include_bytes!("../../../../../assets/icons/cloud_adjust.svg");
 
 /// The pallet. The settings stay for the next drawing.
 #[derive(Debug, Default)]

@@ -2114,19 +2114,15 @@ bg={bg_ms:.1}ms n={view_count}"
             let drafting_alignment_active = self.snapper.alignment_active()
                 || (tab.active_grip.is_some() && (self.prefs.polar || self.effective_ortho_mode()));
 
-            let otrack_proj: Option<(glam::Mat4, glam::DVec3, iced::Rectangle)> =
-                if drafting_alignment_active {
-                    Some(
-                        if let Some((vp_cam, full)) = tab.scene.viewport_edit_frame((vw, vh)) {
-                            (vp_cam.view_proj_rte(full), vp_cam.eye(), full)
-                        } else {
-                            let cam = tab.scene.view_state.camera.borrow();
-                            (cam.view_proj_rte(vp_bounds), cam.eye(), vp_bounds)
-                        },
-                    )
+            let pane_proj = || -> (glam::Mat4, glam::DVec3, iced::Rectangle) {
+                if let Some((vp_cam, full)) = tab.scene.viewport_edit_frame((vw, vh)) {
+                    (vp_cam.view_proj_rte(full), vp_cam.eye(), full)
                 } else {
-                    None
-                };
+                    let cam = tab.scene.view_state.camera.borrow();
+                    (cam.view_proj_rte(vp_bounds), cam.eye(), vp_bounds)
+                }
+            };
+            let otrack_proj = drafting_alignment_active.then(pane_proj);
             let ost_project =
                 |w: glam::DVec3, view_rot: glam::Mat4, eye: glam::DVec3, ob: iced::Rectangle| {
                     let ndc = view_rot.project_point3((w - eye).as_vec3());
@@ -2260,6 +2256,21 @@ bg={bg_ms:.1}ms n={view_count}"
                     }
                     _ => None,
                 };
+
+            // The gaps that kept HATCH from a closed boundary, with the marker
+            // of Geometry Cleanup. That one marks nothing while a command runs.
+            let gap_marks = self.hatch_gap_marks(i);
+            let gap_markers: Vec<crate::ui::overlay::CleanupMarker> = if gap_marks.is_empty() {
+                Vec::new()
+            } else {
+                let (view_rot, eye, ob) = pane_proj();
+                gap_marks
+                    .into_iter()
+                    .map(|(at, active)| (ost_project(at, view_rot, eye, ob), active))
+                    .filter(|(pos, _)| ob.contains(*pos))
+                    .map(|(pos, active)| crate::ui::overlay::CleanupMarker { pos, active })
+                    .collect()
+            };
 
             // The centre of the circle, arc or closed shape last hovered at a
             // point prompt (#311), unless the snap marker already sits on it.
@@ -2646,6 +2657,7 @@ bg={bg_ms:.1}ms n={view_count}"
                         active: self.palettes.geometry_cleanup.menu == Some(index)
                             || self.palettes.geometry_cleanup.picked == Some(index),
                     })
+                    .chain(gap_markers)
                     .collect(),
                 // ViewCube hover region matches the drawn cube — gone when hidden.
                 !is_paper && viewcube_visible,

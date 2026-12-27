@@ -754,12 +754,14 @@ pub fn resolve_selection_base_color(
 
 // ── Geometry Cleanup markers ──────────────────────────────────────────────
 
-/// A Geometry Cleanup error in the drawing, marked with an X.
+/// A Geometry Cleanup error, or a gap that kept HATCH from a closed boundary,
+/// marked with an X.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CleanupMarker {
     /// Screen-space position (viewport-relative pixels).
     pub pos: Point,
-    /// Its menu is open, or its error is picked: drawn larger.
+    /// Its menu is open, its error is picked, or its gap was zoomed to: drawn
+    /// larger.
     pub active: bool,
 }
 

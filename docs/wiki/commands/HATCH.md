@@ -1,6 +1,6 @@
 ---
 summary: Fills enclosed areas or selected closed objects with a hatch pattern, a solid fill or a gradient.
-related: GRADIENT, HATCHEDIT, BOUNDARY, HATCHTOBACK, HPNAME, HPSCALE, HPANG
+related: GRADIENT, HATCHEDIT, BOUNDARY, GAPCHECK, HATCHTOBACK, HPNAME, HPSCALE, HPANG
 ribbon: Draw tab › Draw panel
 ---
 
@@ -20,7 +20,21 @@ The Hatch settings panel opens at the top left of the drawing area while the com
 | **remove Boundaries** (`B`) | Once an area is picked: click near a boundary to take it away. An island goes alone, so the area under it is filled; the outer boundary takes its whole area with it. Enter goes back to picking. |
 | **Undo** (`U`) | Removes the last area you added. |
 | **seTtings** (`T`) | Shows the Hatch settings panel. |
+| **Zoom to gap** (`Z`) | After a pick that found no closed boundary: zooms to the next marked gap (see below). |
+| **CLose gap** (`CL`) | After **Zoom to gap**: closes the gap on screen and zooms to the next one. After the last one, the area is filled. |
 | **Accept** (Enter) | Creates the hatch from the areas picked so far. |
+
+### When no closed boundary is found
+The Hatch Boundary window opens. When the area around the pick is open only at a few gaps, each gap gets a red X in the drawing, and the window shows how many there are and the size of the largest.
+
+- **Zoom to gap** closes the window and zooms to the gap nearest to the pick. At the prompt, `Z` goes to the next one.
+- A gap is where an end stops short of another end, or short of the middle of another object. Gaps that do not open the picked area are not marked, and an opening longer than half of the area is an open side, not a gap.
+- **CLose gap** (`CL`) at the prompt changes the objects at the gap on screen: two straight ends go on to their corner, and an end that stops short of an object goes on to it. When there is nothing close ahead, the end moves across the gap. Then the view goes to the next gap. After the last one, the area that you picked is added to the hatch and shown.
+- **Undo** (`U` or Ctrl+Z) takes back the area, then one closed gap at a time, and `HATCH` goes on. After the command ends, one Undo takes back the hatch and its closed gaps together. Escape keeps the gaps that you closed.
+- **CLose gap** works on lines, arcs and polylines that lie flat in the world XY plane, and on elliptical arcs whose own curve goes on to the object. It does not change blocks or objects on a locked layer. For those, edit the objects, or raise **Gap tolerance**, which closes gaps between two ends without a change to the drawing.
+- The marks stay until the next pick, or until the command ends.
+- With **Do not show this message again**, the window stays closed. The command line gives the same message, and the gaps are still marked.
+- When you select objects that close no area, their gaps are marked in the same way.
 
 ### Drawing the boundary
 After **Draw**, the prompt is "Specify start point or [picK internal point/Select objects/Rectangle/Circle/Mode/seTtings]".

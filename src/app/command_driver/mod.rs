@@ -1225,6 +1225,10 @@ impl OpenCADStudio {
                 self.hatch_reprompt();
             }
             CmdResult::Request(HostRequest::HatchBoundaryMissed(lead)) => self.hatch_boundary_missed(lead),
+            CmdResult::Request(HostRequest::HatchCloseGap) => return self.hatch_close_gap(),
+            CmdResult::Request(HostRequest::HatchReopenGap(changed)) => {
+                return self.hatch_reopen_gap(changed)
+            }
             CmdResult::Request(HostRequest::HatchInherit(handle)) => self.hatch_inherit(handle),
             CmdResult::Edit(DocumentEdit::CommitHatchContinue {
                 hatch,
@@ -1676,6 +1680,12 @@ impl OpenCADStudio {
                 self.tabs[i]
                     .scene
                     .zoom_to_window(p1, p2);
+                // The step that asked can offer other options now, as HATCH
+                // does once a gap is on screen.
+                if let Some(command) = &self.tabs[i].active_cmd {
+                    let options = command.options();
+                    self.command_line.set_step_options(options);
+                }
             }
             CmdResult::Edit(DocumentEdit::CommitAndZoom { entity, p1, p2 }) => {
                 self.handle_commit_entities_and_exit(vec![entity], false, false);

@@ -93,6 +93,7 @@ mod sheet_frozen_layer_tests;
 #[cfg(test)]
 mod block_solid_fill_tests;
 mod boundary;
+mod boundary_gaps;
 mod camera_ops;
 #[cfg(test)]
 mod draw_guard_key_tests;
@@ -275,6 +276,7 @@ pub use boundary::{
     BoundarySource,
 };
 pub use boundary::{drawn_hatch_path, new_hatch_paths, HatchLoopSource};
+pub use boundary_gaps::{boundary_gaps_among, boundary_gaps_around};
 
 // Parallel tessellation free functions live in `convert::tess` (alongside the
 // other tessellation code); re-exported here so this root and sibling topic

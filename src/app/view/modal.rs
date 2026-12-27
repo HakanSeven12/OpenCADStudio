@@ -1314,7 +1314,8 @@ impl OpenCADStudio {
             }
             super::super::ModalKind::HatchBoundaryWarning => {
                 let state = self.hatch_ui.hatch_boundary_warning.as_ref()?;
-                let height = if state.details { 300 } else { 230 };
+                let height = if state.details { 300 } else { 230 }
+                    + if state.gaps_marked.is_some() { 24 } else { 0 };
                 sized_flow(ex, 480, height, |flow| {
                     crate::ui::window::hatch_dialogs::view_warning(state, flow)
                 })

@@ -6177,7 +6177,8 @@ impl OpenCADStudio {
                 Message::HatchPanel(message)
             }
             // The boundary warning of an empty-area HATCH pick: "details",
-            // "dont_show" (ticks "Do not show this message again"), "close".
+            // "dont_show" (ticks "Do not show this message again"), "zoom" (Zoom
+            // to gap), "close".
             "hatch_boundary_warning" => {
                 use crate::ui::window::hatch_dialogs::HatchDialogMsg as H;
                 if !self.focus_dialog(crate::app::ModalKind::HatchBoundaryWarning) {
@@ -6190,6 +6191,7 @@ impl OpenCADStudio {
                 match string(req, "value")? {
                     "details" => Message::HatchDialog(H::WarningDetails(!state.details)),
                     "dont_show" => Message::HatchDialog(H::WarningDontShow(true)),
+                    "zoom" if state.gaps_marked.is_some() => Message::HatchDialog(H::WarningZoom),
                     "close" => Message::HatchDialog(H::WarningClose),
                     other => return Err(failure("invalid_value", other)),
                 }

@@ -18,7 +18,7 @@ impl Frame {
     pub fn numbers(&self) -> [f64; 12] {
         let [x, y, z] = self.axes;
         let mut out = [0.0; 12];
-        for (part, v) in out.chunks_exact_mut(3).zip([self.origin, x, y, z]) {
+        for (part, v) in out.as_chunks_mut::<3>().0.iter_mut().zip([self.origin, x, y, z]) {
             part.copy_from_slice(&v.to_array());
         }
         out

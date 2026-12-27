@@ -4,10 +4,10 @@ use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
-use document::classes::aec::civil::{CorridorRegion, TargetKind};
+use document::classes::aec::civil::{AlignmentPiece, CivilKind, CorridorRegion, TargetKind};
 use document::entities::ExtendedEntityData;
 use document::{Document, EntityType, Handle};
-use ocs_corridor::{Path, Placed, Site};
+use ocs_corridor::{Path, PathPiece, PieceKind, Placed, Site};
 use ocs_geom::geom2d::polyline::BulgeArc;
 use ocs_tin::cut::TriangleCut;
 use ocs_tin::Vector2;
@@ -30,6 +30,9 @@ struct Line {
     /// The elevations each piece starts and ends at, for a line that has
     /// elevations of its own.
     levels: Option<Vec<[f64; 2]>>,
+    /// Its corners and the middles of its arcs. A spiral is many pieces and
+    /// has a corner at each end alone.
+    corners: Vec<[f64; 2]>,
 }
 
 /// A vertex in plan and the bulge of the piece it starts.
@@ -79,11 +82,11 @@ pub(super) fn has_levels(document: &Document, entity: &EntityType) -> bool {
 
 /// Whether `entity` is a line a target can follow.
 pub(super) fn is_line(document: &Document, entity: &EntityType) -> bool {
-    vertices(document, entity).is_some()
+    line(document, entity).is_some()
 }
 
 /// A fingerprint of the line target `entity`, wherever the drawing keeps
-/// its vertices.
+/// its vertices. An alignment is told by its own record.
 pub(super) fn print(document: &Document, entity: &EntityType) -> Option<u64> {
     let mut hasher = rustc_hash::FxHasher::default();
     hash_line(vertices(document, entity)?, &mut hasher);
@@ -100,7 +103,51 @@ fn hash_line(line: Vertices, hasher: &mut impl Hasher) {
     }
 }
 
+fn ends(piece: &Piece) -> [[f64; 2]; 2] {
+    match piece {
+        Piece::Line(a, b) => [*a, *b],
+        Piece::Arc(arc) => [arc.sample(0.0), arc.sample(1.0)],
+    }
+}
+
+/// An arc that stands off its chord by less than this is the chord: the
+/// center of a flatter one is too far away to be exact.
+const FLAT: f64 = 1e-7;
+
+/// The plan of the alignment `entity`, without the parts it does not draw.
+fn alignment(entity: &EntityType) -> Option<Line> {
+    let EntityType::Extended(x) = entity else { return None };
+    let ExtendedEntityData::Civil(data) = &x.data else { return None };
+    if data.civil_kind() != Some(CivilKind::Alignment) {
+        return None;
+    }
+    let (mut pieces, mut corners) = (Vec::new(), Vec::new());
+    for (kind, curvature, points) in data.alignment_pieces_with_curvature() {
+        let kind = match kind {
+            AlignmentPiece::Line => PieceKind::Line,
+            AlignmentPiece::Curve => PieceKind::Curve,
+            AlignmentPiece::Spiral => PieceKind::Spiral,
+        };
+        let points = points.iter().map(|p| [p.x, p.y]).collect();
+        // By its own length: from 0 to 1.
+        let Ok(path) = Path::new(0.0, vec![PathPiece { kind, curvature, points, length: 1.0 }]) else {
+            continue;
+        };
+        pieces.extend(path.arcs().map(|(a, b, turn)| {
+            let flat = (b[0] - a[0]).hypot(b[1] - a[1]) * turn.abs() / 8.0 < FLAT;
+            let arc = BulgeArc::from_bulge(a, b, if flat { 0.0 } else { (turn / 4.0).tan() });
+            arc.map_or(Piece::Line(a, b), Piece::Arc)
+        }));
+        let marks: &[f64] = if kind == PieceKind::Curve { &[0.0, 0.5, 1.0] } else { &[0.0, 1.0] };
+        corners.extend(marks.iter().filter_map(|s| path.at(*s)).map(|at| at.point));
+    }
+    (!pieces.is_empty()).then_some(Line { pieces, levels: None, corners })
+}
+
 fn line(document: &Document, entity: &EntityType) -> Option<Line> {
+    if let Some(found) = alignment(entity) {
+        return Some(found);
+    }
     let Vertices { plan, closed, levels } = vertices(document, entity)?;
     let count = plan.len();
     let last = if closed { count } else { count.saturating_sub(1) };
@@ -108,9 +155,16 @@ fn line(document: &Document, entity: &EntityType) -> Option<Line> {
         let ((a, bulge), (b, _)) = (plan[i], plan[(i + 1) % count]);
         BulgeArc::from_bulge(a, b, bulge).map_or(Piece::Line(a, b), Piece::Arc)
     };
-    let pieces = (0..last).map(piece).collect();
+    let pieces: Vec<Piece> = (0..last).map(piece).collect();
+    let mut corners = Vec::new();
+    for p in &pieces {
+        corners.extend(ends(p));
+        if let Piece::Arc(arc) = p {
+            corners.push(arc.sample(0.5));
+        }
+    }
     let levels = levels.map(|z| (0..last).map(|i| [z[i], z[(i + 1) % count]]).collect());
-    Some(Line { pieces, levels })
+    Some(Line { pieces, levels, corners })
 }
 
 impl<'a> Ground<'a> {
@@ -156,20 +210,11 @@ impl Ground<'_> {
         let settings = &region.frequency;
         let mut out = Vec::new();
         for target in region.targets.iter().filter(|t| t.kind == TargetKind::Offset).flat_map(|t| &t.objects) {
-            let Some(Some(Line { pieces, .. })) = self.lines.get(target) else {
+            let Some(Some(Line { pieces, corners, .. })) = self.lines.get(target) else {
                 continue;
             };
-            let ends = |p: &Piece| match p {
-                Piece::Line(a, b) => [*a, *b],
-                Piece::Arc(arc) => [arc.sample(0.0), arc.sample(1.0)],
-            };
             if settings.at_offset_target_geometry_points {
-                for p in pieces {
-                    out.extend(ends(p).iter().filter_map(|q| path.station_of(*q)));
-                    if let Piece::Arc(arc) = p {
-                        out.extend(path.station_of(arc.sample(0.5)));
-                    }
-                }
+                out.extend(corners.iter().filter_map(|q| path.station_of(*q)));
             }
             if settings.adjacent_to_offset_target_start_end {
                 let (first, last) = (pieces.first().map(|p| ends(p)[0]), pieces.last().map(|p| ends(p)[1]));
@@ -230,7 +275,7 @@ impl Site for Ground<'_> {
     }
 
     fn levels(&self, target: u64, at: &Placed) -> Vec<[f64; 2]> {
-        let Some(Some(Line { pieces, levels: Some(levels) })) = self.lines.get(&target) else {
+        let Some(Some(Line { pieces, levels: Some(levels), .. })) = self.lines.get(&target) else {
             return Vec::new();
         };
         let along = |(p, [a, b]): (&Piece, &[f64; 2])| {

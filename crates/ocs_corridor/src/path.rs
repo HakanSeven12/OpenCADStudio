@@ -155,6 +155,14 @@ impl Path {
         })
     }
 
+    /// The arcs the path is made of: both ends, and how far the tangent
+    /// turns between them, positive to the left and 0 for a straight one.
+    pub fn arcs(&self) -> impl Iterator<Item = ([f64; 2], [f64; 2], f64)> + '_ {
+        self.runs.iter().flat_map(|r| {
+            r.points.windows(2).zip(&r.angles).map(|(w, [from, to])| (w[0], w[1], to - from))
+        })
+    }
+
     /// The station whose square to the path meets `point`, the one nearest
     /// to it of several. `None` for a point beyond the ends.
     pub fn station_of(&self, point: [f64; 2]) -> Option<f64> {

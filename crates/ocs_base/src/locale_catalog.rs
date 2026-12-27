@@ -995,7 +995,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Corridor {} rebuilt with {} section(s)." => Some(("civil-cmd", "corridor-ui-corridor-rebuilt-with-section-s")),
         "Corridor {} was not rebuilt: {}." => Some(("civil-cmd", "corridor-ui-corridor-was-not-rebuilt")),
         "Corridor" => Some(("civil-cmd", "corridor-ui-corridor")),
-        "For a width target, select its polylines or lines in the drawing before opening this panel: {} selected." => Some(("civil-cmd", "corridor-ui-for-a-width-target-select-its-polylines")),
+        "For a width target, select its lines, polylines or alignments in the drawing before opening this panel: {} selected." => Some(("civil-cmd", "corridor-ui-for-a-width-target-select-its-polylines")),
         "Frequency" => Some(("civil-cmd", "corridor-ui-frequency")),
         "Go" => Some(("civil-cmd", "corridor-ui-go")),
         "Its superelevation is not applied to some subassemblies." => Some(("civil-cmd", "corridor-ui-its-superelevation-is-not-applied-to-som")),

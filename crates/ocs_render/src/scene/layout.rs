@@ -229,6 +229,7 @@ impl Scene {
         if !renamed {
             return;
         }
+        self.view_state.history.rename_layout(old_name, new_name);
         // The drawing says which sheet it was left on by its name.
         let document = &mut self.session.document;
         if crate::entities::drawing_vars::saved_active_layout(document).as_deref() == Some(old_name) {
@@ -287,6 +288,7 @@ impl Scene {
 
         // Remove the Layout object itself.
         self.session.document.objects.remove(&layout_handle);
+        self.view_state.history.forget_layout(name);
 
         // Drop the layout's dictionary entry so it does not dangle.
         let dict_handle = self.session.document.header.acad_layout_dict_handle;

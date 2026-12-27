@@ -1329,7 +1329,7 @@ fn is_transparent_capable(cmd: &str) -> bool {
         || cmd.starts_with("ZOOM ")
         || matches!(
             cmd,
-            "ZW" | "ZE" | "ZA" | "ZP" | "ZI" | "ZO" | "ZD" | "ZEA" | "ZOBJ"
+            "ZW" | "ZE" | "ZA" | "ZP" | "ZN" | "ZI" | "ZO" | "ZD" | "ZEA" | "ZOBJ"
         )
 }
 

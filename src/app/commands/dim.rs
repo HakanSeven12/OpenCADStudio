@@ -2667,6 +2667,22 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
     start_zoom_previous
 ));
 
+fn start_zoom_next(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
+    if app.tabs[i].scene.restore_next_view() {
+        app.command_line
+            .push_output(crate::t!("Zoom Next").as_ref());
+    } else {
+        app.command_line
+            .push_error(crate::t!("ZOOM: no next view.").as_ref());
+    }
+    Some(app.finish_dispatch(command_text))
+}
+
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &["ZOOM NEXT", "ZOOM N", "ZN"],
+    start_zoom_next
+));
+
 fn start_zoom_object(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let handles: Vec<_> = app.tabs[i]
         .scene

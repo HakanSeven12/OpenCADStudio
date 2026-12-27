@@ -3,6 +3,7 @@
 // hit-testing lives in `scene::pick::hit_test`.)
 use super::hidden_clouds::HiddenClouds;
 use super::point_table::PointTable;
+use super::view_history::{Pane, View, ViewportView};
 use super::*;
 
 pub(super) fn rendered_wire_bounds(
@@ -656,103 +657,88 @@ impl Scene {
         self.epochs.camera_generation += 1;
     }
 
-    /// Save the active view immediately before a navigation operation. The
-    /// paper-space camera and an entered floating viewport use different state,
-    /// so the snapshot records whichever one currently owns navigation.
-    pub fn remember_current_view(&mut self) {
-        let layout = self.session.current_layout.clone();
-        if let Some(handle) = self.session.active_viewport {
-            if let Some(EntityType::Viewport(viewport)) = self.session.document.get_entity(handle) {
-                self.view_state.previous_view = Some(ViewSnapshot::Floating {
-                    layout,
-                    handle,
-                    viewport: viewport.clone(),
-                });
-                return;
+    /// The view that navigation moves now, and where it is. In a locked
+    /// viewport that is the sheet.
+    fn navigated_view(&self) -> (Pane, View) {
+        if !self.session.navigation_locked() {
+            if let Some(handle) = self.session.active_viewport {
+                if let Some(EntityType::Viewport(viewport)) =
+                    self.session.document.get_entity(handle)
+                {
+                    return (
+                        Pane::Viewport(handle),
+                        View::Viewport(ViewportView::of(viewport)),
+                    );
+                }
             }
         }
-        self.view_state.previous_view = Some(ViewSnapshot::Main {
-            layout,
-            tile: self.view_state.active_model_tile.get(),
-            camera: self.view_state.camera.borrow().clone(),
-        });
+        let tile = if self.session.current_layout == "Model" {
+            self.view_state.active_model_tile.get()
+        } else {
+            0
+        };
+        (
+            Pane::Tile(tile),
+            View::Camera(self.view_state.camera.borrow().clone()),
+        )
     }
 
-    /// Swap the active view with the most recently remembered one. Keeping the
-    /// displaced current view makes repeated ZOOM Previous calls toggle cleanly
-    /// between the last two views.
+    /// Save the active view immediately before a navigation operation, for
+    /// ZOOM Previous.
+    pub fn remember_current_view(&mut self) {
+        self.remember_view(None);
+    }
+
+    /// The same before one step of the wheel, a scroll or a pinch. Steps in
+    /// quick succession are one move for ZOOM Previous.
+    pub fn remember_view_before_step(&mut self, now: iced::time::Instant) {
+        self.remember_view(Some(now));
+    }
+
+    fn remember_view(&mut self, step: Option<iced::time::Instant>) {
+        let (pane, view) = self.navigated_view();
+        self.view_state
+            .history
+            .remember(&self.session.current_layout, pane, view, step);
+    }
+
+    /// Step back to the view before this one (ZOOM Previous).
     pub fn restore_previous_view(&mut self) -> bool {
-        let Some(snapshot) = self.view_state.previous_view.take() else {
-            return false;
-        };
-        match snapshot {
-            ViewSnapshot::Main {
-                layout,
-                tile,
-                camera,
-            } if self.session.active_viewport.is_none()
-                && self.session.current_layout == layout
-                && (layout != "Model" || self.view_state.active_model_tile.get() == tile) =>
-            {
-                let current = ViewSnapshot::Main {
-                    layout,
-                    tile,
-                    camera: self.view_state.camera.borrow().clone(),
-                };
-                *self.view_state.camera.borrow_mut() = camera;
-                self.view_state.previous_view = Some(current);
-                self.epochs.camera_generation += 1;
-                true
+        let (pane, view) = self.navigated_view();
+        let previous = self
+            .view_state
+            .history
+            .previous(&self.session.current_layout, pane, view);
+        self.show_view(pane, previous)
+    }
+
+    /// Step forward again after a step back (ZOOM Next).
+    pub fn restore_next_view(&mut self) -> bool {
+        let (pane, view) = self.navigated_view();
+        let next = self
+            .view_state
+            .history
+            .next(&self.session.current_layout, pane, view);
+        self.show_view(pane, next)
+    }
+
+    fn show_view(&mut self, pane: Pane, view: Option<View>) -> bool {
+        match (pane, view) {
+            (Pane::Tile(_), Some(View::Camera(view))) => {
+                self.view_state.camera.borrow_mut().restore_view(&view);
             }
-            ViewSnapshot::Floating {
-                layout,
-                handle,
-                viewport,
-            } if self.session.current_layout == layout && self.session.active_viewport == Some(handle) => {
-                let Some(EntityType::Viewport(current)) = self.session.document.get_entity(handle) else {
-                    self.view_state.previous_view = Some(ViewSnapshot::Floating {
-                        layout,
-                        handle,
-                        viewport,
-                    });
-                    return false;
-                };
-                if current.status.locked {
-                    self.view_state.previous_view = Some(ViewSnapshot::Floating {
-                        layout,
-                        handle,
-                        viewport,
-                    });
-                    return false;
-                }
-                let current = current.clone();
-                if let Some(EntityType::Viewport(destination)) =
+            (Pane::Viewport(handle), Some(View::Viewport(view))) => {
+                let Some(EntityType::Viewport(viewport)) =
                     self.session.document.get_entity_mut(handle)
-                {
-                    destination.view_center = viewport.view_center;
-                    destination.view_direction = viewport.view_direction;
-                    destination.view_target = viewport.view_target;
-                    destination.lens_length = viewport.lens_length;
-                    destination.front_clip_z = viewport.front_clip_z;
-                    destination.back_clip_z = viewport.back_clip_z;
-                    destination.view_height = viewport.view_height;
-                    destination.twist_angle = viewport.twist_angle;
-                    destination.custom_scale = viewport.custom_scale;
-                    destination.status.perspective = viewport.status.perspective;
-                }
-                self.view_state.previous_view = Some(ViewSnapshot::Floating {
-                    layout,
-                    handle,
-                    viewport: current,
-                });
-                self.epochs.camera_generation += 1;
-                true
+                else {
+                    return false;
+                };
+                view.show_in(viewport);
             }
-            snapshot => {
-                self.view_state.previous_view = Some(snapshot);
-                false
-            }
+            _ => return false,
         }
+        self.epochs.camera_generation += 1;
+        true
     }
 
     /// Refresh model bounds without moving the live camera. Reusing `fit_all`

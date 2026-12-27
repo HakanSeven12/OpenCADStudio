@@ -129,6 +129,7 @@ impl OpenCADStudio {
             ScrollIntent::Orbit { dx, dy } => {
                 let i = self.active_tab;
                 if !self.tabs[i].is_start && !self.plan_locked(i) {
+                    self.tabs[i].scene.remember_view_before_step(Instant::now());
                     self.clear_navigation_hover(i);
                     self.orbit_active_view(i, dx, dy);
                 }
@@ -136,7 +137,7 @@ impl OpenCADStudio {
             }
             ScrollIntent::Pan { dx, dy } => {
                 let i = self.active_tab;
-                self.tabs[i].scene.remember_current_view();
+                self.tabs[i].scene.remember_view_before_step(Instant::now());
                 self.clear_navigation_hover(i);
                 self.pan_active_view(i, dx, dy, Instant::now());
                 self.arm_hover_after_navigation(i);
@@ -258,7 +259,7 @@ impl OpenCADStudio {
     pub(in crate::app) fn zoom_view_at_cursor(&mut self, s: f32) -> Task<Message> {
         let nav_started = Instant::now();
         let i = self.active_tab;
-        self.tabs[i].scene.remember_current_view();
+        self.tabs[i].scene.remember_view_before_step(nav_started);
         self.clear_navigation_hover(i);
         let cursor = self.tabs[i].scene.selection.borrow().input.last_move_pos;
         let (vw, vh) = self.tabs[i].scene.selection.borrow().view.vp_size;

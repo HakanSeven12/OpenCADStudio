@@ -7742,6 +7742,8 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "XREF  Reload failed: \"{}\" ({})" => Some(("common", "xref-reload-failed")),
         "Zoom Previous" => Some(("common", "zoom-previous")),
         "ZOOM: no previous view." => Some(("common", "zoom-no-previous-view")),
+        "Zoom Next" => Some(("common", "zoom-next")),
+        "ZOOM: no next view." => Some(("common", "zoom-no-next-view")),
         "Zoom Object" => Some(("common", "zoom-object")),
         "Transaction rolled back after its time limit elapsed." => Some(("common", "transaction-rolled-back-time")),
         "Transaction rolled back after user interaction." => Some(("common", "transaction-rolled-back-user")),

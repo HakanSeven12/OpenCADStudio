@@ -1900,6 +1900,25 @@ pub fn merge_xref_reads_in_session(
 ) {
     merge_xref_reads_with_ifc_upgrades(doc, parsed, result, progress, session, None, None)
 }
+
+/// A block's membership list can omit copies still in the flat entity store.
+/// Check ownership once, before the first merge starts growing that store.
+fn empty_xref_blocks(doc: &Document) -> HashSet<Handle> {
+    let mut empty: HashSet<_> = doc
+        .block_records
+        .iter()
+        .filter(|br| (br.flags.is_xref || br.flags.is_xref_overlay) && br.entity_handles.is_empty())
+        .map(|br| br.handle)
+        .collect();
+    for entity in doc.entities() {
+        if empty.is_empty() {
+            break;
+        }
+        empty.remove(&entity.common().owner_handle);
+    }
+    empty
+}
+
 fn merge_xref_reads_with_ifc_upgrades(
     doc: &mut Document,
     parsed: Vec<(String, String, Handle, XrefRead)>,
@@ -1912,6 +1931,14 @@ fn merge_xref_reads_with_ifc_upgrades(
     let xref_count = parsed.len();
     let total_units = xref_count.saturating_mul(2000);
     result.reserve(parsed.len());
+    // Ordinary merges populate only the target and freshly allocated nested
+    // blocks. An IFC continuity update can replace the host, so don't carry
+    // any knowledge of empty blocks across such an update.
+    let mut empty = if xref_count > 1 && parsed.iter().all(|(_, _, _, r)| r.ifc_reload.is_none()) {
+        empty_xref_blocks(doc)
+    } else {
+        HashSet::default()
+    };
     for (merge_index, (block_name, raw_path, br_handle, mut read)) in parsed.into_iter().enumerate()
     {
         if read
@@ -2146,7 +2173,9 @@ fn merge_xref_reads_with_ifc_upgrades(
                             .and_then(|mut map| map.remove(&br_handle))
                             .filter(|copies| matches_block(doc, br_handle, copies))
                     };
-                    let _ = unload_reference(doc, br_handle.value());
+                    // A second read of this handle must unload the first one's copies.
+                    let _ =
+                        unload_reference_inner(doc, br_handle.value(), empty.remove(&br_handle));
                     remove_pipe_symbols(doc, &block_name);
                     ensure_block_entities(doc, &block_name);
                     if is_ifc {
@@ -3282,8 +3311,9 @@ fn merge_xref_block_content(
 /// stream order — merging in stream order scrambles the source's own stacking
 /// (fills over outlines etc.), since the host ranks draw order by the
 /// freshly-allocated handles. Entities missing from every chain keep their
-/// stream order at the end. BLOCK/BlockEnd markers are excluded.
-fn ordered_source_entities(xref_doc: &Document) -> Vec<(Handle, EntityType)> {
+/// stream order at the end. BLOCK/BlockEnd markers are excluded. Buffer only
+/// the order so the merge needs just one cloned entity at a time.
+fn ordered_source_entities(xref_doc: &Document) -> impl Iterator<Item = (Handle, EntityType)> + '_ {
     let mut ordered: Vec<Handle> = Vec::new();
     let mut seen: HashSet<Handle> = HashSet::default();
     for br in xref_doc.block_records.iter() {
@@ -3301,8 +3331,40 @@ fn ordered_source_entities(xref_doc: &Document) -> Vec<(Handle, EntityType)> {
     }
     ordered
         .into_iter()
-        .filter_map(|h| xref_doc.get_entity(h).map(|e| (h, e.clone())))
+        .filter_map(|h| xref_doc.get_entity(h).map(|e| (h, e)))
         .filter(|(_, e)| !matches!(e, EntityType::Block(_) | EntityType::BlockEnd(_)))
+        .map(|(h, e)| (h, e.clone()))
+}
+
+fn xref_clips(source: &Document) -> Vec<ocs_session::clipboard::ClipExtObjects> {
+    // Extension dictionaries can be large even on drawings without XCLIP.
+    // Every captured clip must include a spatial filter from this object store.
+    if !source
+        .objects
+        .values()
+        .any(|o| matches!(o, document::objects::ObjectType::SpatialFilter(_)))
+    {
+        return Vec::new();
+    }
+
+    // Clip objects are owned by occurrences, not by their block definition.
+    // Reuse the clipboard's object graph capture/remapping, retaining raw
+    // matrices and inversion records rather than recreating a planar boundary.
+    let clip_owners: Vec<_> = source
+        .entities()
+        .filter(|entity| {
+            matches!(entity, EntityType::Insert(_)) && entity.common().xdictionary_handle.is_some()
+        })
+        .cloned()
+        .collect();
+    ocs_session::clipboard::ClipboardDeps::capture_extension_objects(source, &clip_owners)
+        .into_iter()
+        .filter(|capture| {
+            capture.attribute_index.is_none()
+                && capture.objects.iter().any(|(_, object)| {
+                    matches!(object, document::objects::ObjectType::SpatialFilter(_))
+                })
+        })
         .collect()
 }
 
@@ -3317,26 +3379,7 @@ fn merge_source_entities(
     maps: &XrefSymbolMaps,
 ) -> (usize, HashMap<Handle, Handle>) {
     let source_ms_handle = source.header.model_space_block_handle;
-    // Clip objects are owned by occurrences, not by their block definition.
-    // Reuse the clipboard's object graph capture/remapping, retaining raw
-    // matrices and inversion records rather than recreating a planar boundary.
-    let clip_owners: Vec<_> = source
-        .entities()
-        .filter(|entity| {
-            matches!(entity, EntityType::Insert(_)) && entity.common().xdictionary_handle.is_some()
-        })
-        .cloned()
-        .collect();
-    let clips: Vec<_> =
-        ocs_session::clipboard::ClipboardDeps::capture_extension_objects(source, &clip_owners)
-            .into_iter()
-            .filter(|capture| {
-                capture.attribute_index.is_none()
-                    && capture.objects.iter().any(|(_, object)| {
-                        matches!(object, document::objects::ObjectType::SpatialFilter(_))
-                    })
-            })
-            .collect();
+    let clips = xref_clips(source);
     let clip_handles: HashSet<_> = clips
         .iter()
         .map(|capture| capture.src_entity_handle)
@@ -3381,6 +3424,9 @@ fn merge_source_entities(
         if let Ok(new_h) = target.add_entity(entity) {
             entity_handle_map.insert(old_h, new_h);
         }
+    }
+    if clips.is_empty() {
+        return (unremapped, entity_handle_map);
     }
     let mut records: std::collections::HashMap<_, _> = maps
         .br_handles
@@ -4212,6 +4258,10 @@ fn find_target(doc: &Document, key: u64) -> Option<RefTarget> {
 /// return `Ok`. Unknown (nested-hash) keys error — nested rows are never
 /// directly unloadable.
 pub fn unload_reference(doc: &mut Document, key: u64) -> Result<String, String> {
+    unload_reference_inner(doc, key, false)
+}
+
+fn unload_reference_inner(doc: &mut Document, key: u64, empty: bool) -> Result<String, String> {
     let Some(target) = find_target(doc, key) else {
         return Err(crate::t!("XREF: no loaded reference with that key.").to_string());
     };
@@ -4220,11 +4270,14 @@ pub fn unload_reference(doc: &mut Document, key: u64) -> Result<String, String> 
             if ifc_slice::source_keys(doc, handle).is_some() {
                 store_references_by_source(doc, handle);
             }
-            let owned: Vec<Handle> = doc
-                .entities()
-                .filter(|e| e.common().owner_handle == handle)
-                .map(|e| e.common().handle)
-                .collect();
+            let owned = if empty {
+                Vec::new()
+            } else {
+                doc.entities()
+                    .filter(|e| e.common().owner_handle == handle)
+                    .map(|e| e.common().handle)
+                    .collect()
+            };
             let owned_set: HashSet<Handle> = owned.iter().copied().collect();
             remove_entities(doc, owned);
             // Prune the membership chain so the block reads back empty.
@@ -5371,6 +5424,9 @@ pub fn strip_resolved_xref_content(doc: &mut Document) {
 /// when acadrust changes them. An xref made mostly of extended entities still
 /// pays one object sweep for each of them.
 fn remove_entities(doc: &mut Document, handles: Vec<Handle>) {
+    if handles.is_empty() {
+        return;
+    }
     let doomed: HashSet<Handle> = handles.iter().copied().collect();
     let mut owners: HashSet<Handle> = HashSet::default();
     for &object in doc.objects.keys() {
@@ -5437,12 +5493,14 @@ fn remove_dependent_symbols(doc: &mut Document, name: &str, layers_too: bool) {
         .filter(|b| is_dep(&b.name))
         .map(|b| b.handle)
         .collect();
-    let owned: Vec<Handle> = doc
-        .entities()
-        .filter(|e| dep_brs.contains(&e.common().owner_handle))
-        .map(|e| e.common().handle)
-        .collect();
-    remove_entities(doc, owned);
+    if !dep_brs.is_empty() {
+        let owned = doc
+            .entities()
+            .filter(|e| dep_brs.contains(&e.common().owner_handle))
+            .map(|e| e.common().handle)
+            .collect();
+        remove_entities(doc, owned);
+    }
     {
         use document::objects::ObjectType;
         let dead: Vec<Handle> = doc
@@ -5461,14 +5519,8 @@ fn remove_dependent_symbols(doc: &mut Document, name: &str, layers_too: bool) {
             doc.objects.remove(&h);
         }
     }
-    let layers: Vec<String> = doc
-        .layers
-        .names()
-        .filter(|n| layers_too && is_dep(n))
-        .map(|s| s.to_string())
-        .collect();
-    for n in layers {
-        doc.layers.remove(&n);
+    if layers_too {
+        remove_xref_layers(doc, is_dep);
     }
     let lts: Vec<String> = doc
         .line_types
@@ -5522,6 +5574,42 @@ fn remove_dependent_symbols(doc: &mut Document, name: &str, layers_too: bool) {
         .collect();
     for n in brs {
         doc.block_records.remove(&n);
+    }
+}
+
+fn remove_xref_layers(doc: &mut Document, is_dep: impl Fn(&str) -> bool) {
+    let mut layers = Vec::new();
+    let mut shifts = 0usize;
+    for (index, name) in doc.layers.names().enumerate() {
+        if is_dep(name) {
+            layers.push(name.to_owned());
+            shifts = shifts.saturating_add(doc.layers.len() - index - 1);
+        }
+    }
+    // Each ordered removal shifts the following records. Rebuilding paid off
+    // around 100 table lengths of shifts on large plans. Keep cheap removals
+    // near the tail and preserve name lookup for stale or duplicate keys.
+    if shifts > doc.layers.len().saturating_mul(100)
+        && doc.layers.iter().all(|layer| {
+            doc.layers
+                .get(&layer.name)
+                .is_some_and(|entry| std::ptr::eq(entry, layer))
+        })
+    {
+        let kept: Vec<_> = doc
+            .layers
+            .iter()
+            .filter(|l| !is_dep(&l.name))
+            .cloned()
+            .collect();
+        doc.layers.clear();
+        for layer in kept {
+            doc.layers.add_or_replace(layer);
+        }
+    } else {
+        for n in layers {
+            doc.layers.remove(&n);
+        }
     }
 }
 
@@ -6386,6 +6474,114 @@ mod tests {
             ids(collect_entries(&host, base, &Default::default())),
             ids(all)
         );
+    }
+
+    fn read_line_xref(key: u64, length: f64) -> (String, String, Handle, super::XrefRead) {
+        let mut source = document::Document::new();
+        source
+            .add_entity(EntityType::Line(document::entities::Line::from_coords(
+                0., 0., 0., length, 0., 0.,
+            )))
+            .unwrap();
+        let bytes = crate::io::save_to_bytes(&source, "dwg", source.version).unwrap();
+        (
+            "ROAD".into(),
+            "road.dwg".into(),
+            Handle::new(key),
+            super::read_source_bytes("road.dwg", &bytes),
+        )
+    }
+
+    #[test]
+    fn batch_replaces_a_block_populated_earlier_in_the_same_batch() {
+        let (mut host, key) = xref_doc_with("ROAD", "road.dwg");
+        let reads = vec![read_line_xref(key, 1.), read_line_xref(key, 2.)];
+        let mut results = Vec::new();
+        super::merge_xref_reads(&mut host, reads, &mut results, None);
+        assert_eq!(results.len(), 2);
+        assert!(results.iter().all(|r| r.status == XrefStatus::Loaded));
+        let record = host.block_records.get("ROAD").unwrap();
+        assert_eq!(record.entity_handles.len(), 1);
+        let line = record.entity_handles[0];
+        assert!(matches!(host.get_entity(line), Some(EntityType::Line(l)) if l.end.x == 2.));
+        assert!(record.block_end_handle.value() > line.value());
+        assert_eq!(
+            host.entities()
+                .filter(|e| e.common().owner_handle == record.handle)
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn batch_finds_old_copies_missing_from_root_and_dependent_membership_lists() {
+        let (mut host, key) = xref_doc_with("ROAD", "road.dwg");
+        let mut nested = document::tables::BlockRecord::new("road|detail");
+        nested.handle = host.allocate_handle();
+        host.block_records.add(nested).unwrap();
+        let mut old = Vec::new();
+        for name in ["ROAD", "road|detail"] {
+            let mut line = document::entities::Line::new();
+            line.common.owner_handle = host.block_records.get(name).unwrap().handle;
+            old.push(host.add_entity(EntityType::Line(line)).unwrap());
+            host.block_records
+                .get_mut(name)
+                .unwrap()
+                .entity_handles
+                .clear();
+        }
+        let mut results = Vec::new();
+        let reads = vec![read_line_xref(key, 3.), read_line_xref(key, 4.)];
+        super::merge_xref_reads(&mut host, reads, &mut results, None);
+        assert!(results.iter().all(|r| r.status == XrefStatus::Loaded));
+        assert!(old.iter().all(|h| host.get_entity(*h).is_none()));
+        assert!(host.block_records.get("road|detail").is_none());
+    }
+
+    #[test]
+    fn bulk_layer_cleanup_matches_individual_removal_including_duplicate_keys() {
+        use document::tables::Layer;
+        for duplicate in [false, true] {
+            let mut host = document::Document::new();
+            for index in 0..256 {
+                for prefix in ["SiTe", "SITE2"] {
+                    let mut layer = Layer::new(format!("{prefix}|{index}"));
+                    layer.handle = host.allocate_handle();
+                    layer.description = format!("Layer {index}");
+                    host.layers.add(layer).unwrap();
+                }
+            }
+            if duplicate {
+                let mut extra = Layer::new("SITE|2");
+                extra.handle = host.allocate_handle();
+                host.layers.add_allow_duplicate(extra);
+            }
+            let mut expected = host.layers.clone();
+            for index in 0..256 {
+                expected.remove(&format!("SITE|{index}"));
+            }
+            super::remove_pipe_symbols(&mut host, "site");
+            assert_eq!(host.layers.handle(), expected.handle());
+            assert!(host.layers.iter().eq(expected.iter()));
+            assert_eq!(host.layers.get("SITE|2"), expected.get("SITE|2"));
+        }
+    }
+
+    #[test]
+    fn source_copy_uses_chain_order_once_then_unlisted_entities_in_stream_order() {
+        let mut source = document::Document::new();
+        let mut add = || {
+            source
+                .add_entity(EntityType::Line(document::entities::Line::new()))
+                .unwrap()
+        };
+        let [a, b, c, d] = [add(), add(), add(), add()];
+        let model = source.block_records.get_mut("*Model_Space").unwrap();
+        model.entity_handles = vec![c, a, c, Handle::NULL];
+        let handles: Vec<_> = super::ordered_source_entities(&source)
+            .map(|(h, _)| h)
+            .collect();
+        assert_eq!(handles, [c, a, b, d]);
     }
 
     #[cfg(not(target_arch = "wasm32"))]

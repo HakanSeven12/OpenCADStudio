@@ -118,13 +118,15 @@ struct Doc {
     /// Where the subfigure being read is placed, in file units; the entities
     /// in it are placed by it after their own matrix.
     outer: Cell<Option<Matrix>>,
+    /// How much may still be read as drawing objects (see [`Doc::spend`]).
+    left: Cell<usize>,
 }
 
 /// The kinds of entity that come in as drawing objects by themselves.
 const WIRES: [i32; 6] = [100, 102, 104, 106, 110, 116];
-/// The most entities read through placed subfigures: a small file whose
-/// subfigures place each other many times over describes more than any drawing
-/// holds.
+/// The most entities read through placed subfigures, one with many values
+/// counting for more: a small file whose subfigures place each other many
+/// times over describes more than any drawing holds.
 const MAX_PLACED: usize = 1 << 18;
 
 /// A 3×4 matrix applied as `R·p + T`.
@@ -496,7 +498,7 @@ impl Doc {
     /// (102) as those of its parts and the splines between them. Nested as deep as [`Doc::pieces`] follows them.
     fn wires(&self, number: usize, depth: usize) -> Vec<EntityType> {
         let pointer = number as f64;
-        let Some(entity) = self.get(pointer) else {
+        let Some(entity) = self.get(pointer).filter(|e| self.spend(e)) else {
             return Vec::new();
         };
         let v = |k: usize| entity.params.get(k).map_or(0.0, P::num);
@@ -604,14 +606,22 @@ impl Doc {
         vec![wire]
     }
 
+    /// Takes one entity off what may still be read; `false` once it is used up.
+    fn spend(&self, entity: &Entity) -> bool {
+        let left = self.left.get().checked_sub(1 + entity.params.len() / 64);
+        self.left.set(left.unwrap_or(0));
+        left.is_some()
+    }
+
     /// The entities of a placed subfigure (408), as the objects they draw,
-    /// each with the entity it comes from. The definition (308) lists them in
-    /// its own coordinates; the instance scales and moves them, then applies
-    /// its matrix. A subfigure can hold other placed ones. `left` counts down
-    /// the entities still read.
-    fn placed(&self, instance: &Entity, depth: usize, left: &mut usize) -> Vec<(usize, EntityType)> {
+    /// each with the entity it comes from and its colour number. The
+    /// definition (308) lists them in its own coordinates; the instance scales
+    /// and moves them, then applies its matrix. A subfigure can hold other
+    /// placed ones. A part without a colour takes `color`, the nearest one
+    /// given to the subfigures it is in.
+    fn placed(&self, instance: &Entity, color: i64, depth: usize) -> Vec<(usize, i64, EntityType)> {
         let v = |k: usize| instance.params.get(k).map_or(0.0, P::num);
-        let Some(definition) = self.get(v(1)).filter(|e| e.kind == 308 && depth < 8) else {
+        let Some(definition) = self.get(v(1)).filter(|e| e.kind == 308 && depth < 8 && self.spend(e)) else {
             return Vec::new();
         };
         // A factor left out is 1.
@@ -627,17 +637,17 @@ impl Doc {
         self.outer.set(Some(m));
         let mut out = Vec::new();
         for number in subfigure_parts(definition) {
-            if *left == 0 {
+            if self.left.get() == 0 {
                 break;
             }
-            *left -= 1;
             let Some(entity) = self.entities.get(&number).filter(|e| !e.hidden) else {
                 continue;
             };
+            let color = if entity.color == 0 { color } else { entity.color };
             match entity.kind {
-                408 => out.extend(self.placed(entity, depth + 1, left)),
+                408 => out.extend(self.placed(entity, color, depth + 1)),
                 kind if WIRES.contains(&kind) || matches!(kind, 112 | 126) => {
-                    out.extend(self.wires(number, 0).into_iter().map(|wire| (number, wire)));
+                    out.extend(self.wires(number, 0).into_iter().map(|wire| (number, color, wire)));
                 }
                 _ => {}
             }
@@ -1762,14 +1772,19 @@ pub fn read(bytes: &[u8], drawing_mm: Option<f64>) -> Option<IgesModel> {
         scale,
         resolution,
         outer: Cell::new(None),
+        left: Cell::new(MAX_PLACED),
     };
     // What a placed subfigure holds is drawn where it is placed, and not once
     // more by itself, whether or not its entries say they are used.
-    let in_subfigures: HashSet<usize> = doc
+    let definitions: HashSet<usize> = doc
         .entities
         .values()
         .filter(|e| e.kind == 408)
-        .filter_map(|e| doc.get(e.params.get(1)?.num()).filter(|d| d.kind == 308))
+        .filter_map(|e| Some(e.params.get(1)?.num().abs() as usize))
+        .collect();
+    let in_subfigures: HashSet<usize> = definitions
+        .iter()
+        .filter_map(|n| doc.entities.get(n).filter(|d| d.kind == 308))
         .flat_map(subfigure_parts)
         .collect();
 
@@ -1880,16 +1895,20 @@ pub fn read(bytes: &[u8], drawing_mm: Option<f64>) -> Option<IgesModel> {
     let mut left = MAX_PLACED;
     for number in numbers {
         let entity = &doc.entities[&number];
-        let read = match entity.kind {
-            408 => doc.placed(entity, 0, &mut left),
-            _ => doc.wires(number, 0).into_iter().map(|wire| (number, wire)).collect(),
+        let read = if entity.kind == 408 {
+            // The placed subfigures of the file share one limit.
+            doc.left.set(left);
+            let read = doc.placed(entity, entity.color, 0);
+            left = doc.left.get();
+            read
+        } else {
+            doc.left.set(MAX_PLACED);
+            let wires = doc.wires(number, 0);
+            wires.into_iter().map(|wire| (number, entity.color, wire)).collect()
         };
-        for (from, mut wire) in read {
-            let source = &doc.entities[&from];
-            // One without a colour of its own takes the subfigure's.
-            let color = if source.color == 0 { entity.color } else { source.color };
+        for (from, color, mut wire) in read {
             wire.common_mut().color = doc.color(color);
-            wire.common_mut().layer = layer(source);
+            wire.common_mut().layer = layer(&doc.entities[&from]);
             wires.push(wire);
         }
     }
@@ -2575,6 +2594,37 @@ mod tests {
         use document::types::Color;
         let color = |k: usize| model.wires[k].common().color;
         assert_eq!((color(0), color(1)), (Color::Index(3), Color::Index(1)));
+    }
+
+    /// A part without a colour takes that of the nearest subfigure with one.
+    #[test]
+    fn a_nested_part_takes_the_colour_of_the_nearest_subfigure() {
+        let file = small_file(&[
+            (110, 0, 10_200, 0, "0.,0.,0.,1.,0.,0."),
+            (308, 0, 200, 0, "0,1HA,1,1"),
+            (408, 0, 10_200, 2, "3,0.,0.,0.,1."),
+            (308, 0, 200, 0, "1,1HB,1,5"),
+            (408, 0, 0, 3, "7,0.,0.,0.,1."),
+        ]);
+        let model = read(&file, Some(1.0)).expect("an IGES model");
+        let [line] = &model.wires[..] else {
+            panic!("{:?}", model.wires);
+        };
+        assert_eq!(line.common().color, document::types::Color::Index(1));
+    }
+
+    /// A long part counts for more towards the limit than a line.
+    #[test]
+    fn long_parts_placed_many_times_stay_within_the_limit() {
+        let long = format!("0.,0.,0.,1.,0.,0.{}", ",0".repeat(6400));
+        let parts = format!("0,1HX,4000{}", ",1".repeat(4000));
+        let file = small_file(&[
+            (110, 0, 10_200, 0, long.as_str()),
+            (308, 0, 200, 0, parts.as_str()),
+            (408, 0, 0, 0, "3,1.,0.,0.,1."),
+        ]);
+        let model = read(&file, Some(1.0)).expect("an IGES model");
+        assert!((2000..3000).contains(&model.wires.len()), "{}", model.wires.len());
     }
 
     /// Subfigures that place each other, or themselves, end somewhere.

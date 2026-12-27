@@ -210,10 +210,12 @@ impl File<'_> {
             5126 => (4, |b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]) as f64),
             _ => return None,
         };
-        let range = match (normalized, size) {
-            (false, _) | (_, 4) => 1.0,
-            (true, 1) => 255.0,
-            (true, _) => 65535.0,
+        let range = match accessor.get("componentType")?.as_u64()? {
+            5120 if normalized => 127.0,
+            5121 if normalized => 255.0,
+            5122 if normalized => 32767.0,
+            5123 if normalized => 65535.0,
+            _ => 1.0,
         };
         let stride = view
             .get("byteStride")
@@ -225,9 +227,64 @@ impl File<'_> {
                 let mut out = [0.0; 3];
                 for (k, slot) in out.iter_mut().take(width).enumerate() {
                     *slot = read(buffer.get(at + k * size..at + (k + 1) * size)?) / range;
+                    if normalized {
+                        // The lowest signed value stands for -1 too.
+                        *slot = slot.max(-1.0);
+                    }
                 }
                 Some(out)
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use base64::Engine as _;
+
+    /// A glTF of one triangle on one node: `node` and `accessor` are the
+    /// members the test adds to them, `data` the positions.
+    fn triangle(node: &str, accessor: &str, data: &[u8]) -> Vec<u8> {
+        let len = data.len();
+        let data = base64::engine::general_purpose::STANDARD.encode(data);
+        format!(
+            r#"{{"asset": {{"version": "2.0"}},
+                "nodes": [{{"mesh": 0 {node}}}],
+                "meshes": [{{"primitives": [{{"attributes": {{"POSITION": 0}}}}]}}],
+                "accessors": [{{"bufferView": 0, "count": 3, "type": "VEC3" {accessor}}}],
+                "bufferViews": [{{"buffer": 0, "byteLength": {len}}}],
+                "buffers": [{{"byteLength": {len},
+                    "uri": "data:application/octet-stream;base64,{data}"}}]}}"#
+        )
+        .into_bytes()
+    }
+
+    /// The corners of the first face, in its order.
+    fn corners(gltf: &[u8]) -> Vec<[f64; 3]> {
+        let mesh = parse_gltf(gltf, None, 1.0).expect("a mesh").remove(0);
+        let face = &mesh.faces[0];
+        face.vertices
+            .iter()
+            .map(|&v| &mesh.vertices[v])
+            .map(|v| [v.x, v.y, v.z])
+            .collect()
+    }
+
+    /// Quantized files (glTF-Transform, KHR_mesh_quantization) hold signed
+    /// integers that stand for -1 to 1, the lowest one for -1 as well.
+    #[test]
+    fn normalized_signed_positions_come_in_at_their_full_size() {
+        let wide = [-32768i16, -32767, 0, 32767, 0, 0, 0, 32767, 0];
+        let wide: Vec<u8> = wide.iter().flat_map(|v| v.to_le_bytes()).collect();
+        let narrow = [-128i8, -127, 0, 127, 0, 0, 0, 127, 0].map(|v| v as u8);
+        for (kind, data) in [(5122, &wide[..]), (5120, &narrow[..])] {
+            let accessor = format!(r#", "componentType": {kind}, "normalized": true"#);
+            // y up in the file is z up in the drawing.
+            assert_eq!(
+                corners(&triangle("", &accessor, data)),
+                [[-1.0, 0.0, -1.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]
+            );
+        }
     }
 }

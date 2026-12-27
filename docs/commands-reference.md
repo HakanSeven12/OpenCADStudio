@@ -110,6 +110,7 @@ Generated from the command registry of OpenCADStudio `main` (commit f664c42, 202
 | `OBJECTSCALE` | — | Ribbon: Add/Delete Scales. |
 | `PARTSLIST` | — | Places a table of the parts a layout viewport shows, with item numbers and quantities. |
 | `PARTSLISTEDIT` | — | Edits a viewport's parts list: the order, numbers and names of the parts, and which ones show. |
+| `SCALEBAR` | — | Places a scale bar for a layout viewport, which is drawn again when the scale of the viewport changes. |
 | `SCALELISTEDIT` | — | Menu: Scale List.... |
 | `SPELL` | `SP` | Checks spelling of text, dimensions, block attributes, and table cells in the drawing. *Tip:* Choose custom engineering/architectural dictionaries to avoid false alarms on industry acronyms. |
 | `STYLE` | `ST`, `TS` | Creates, modifies, or sets named text styles (fonts, height, oblique angle, true-type vs SHX). *Tip:* Leave text height at 0 in the text style dialog to allow custom heights per dimension style or annotation note. |

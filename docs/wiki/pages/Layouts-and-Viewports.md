@@ -42,6 +42,7 @@ Other viewport tools:
 | `VPSYNC` / `SYNCPVIEWPORTS` | Lines up the views of several viewports with a master viewport. |
 | `VPAREAS` | In the Model tab, outlines the area of each layout viewport with its layout name and scale. Double-click an outline to open its layout. |
 | [`VIEWTITLE`](VIEWTITLE-Command) | Places a title under a viewport with its name and scale. Both follow the viewport. |
+| [`SCALEBAR`](SCALEBAR-Command) | Places a scale bar for a viewport. It is drawn again when the scale of the viewport changes. |
 | **Ctrl+R** | Moves to the next viewport. |
 
 A viewport can have a name: type it in the **Name** row of Properties. Its view titles show it.

@@ -1,6 +1,6 @@
 ---
 summary: Places a title under a layout viewport with its name and scale, which follow the viewport.
-related: MVIEW, PLANSHEETS, REGEN
+related: SCALEBAR, MVIEW, PLANSHEETS, REGEN
 ribbon: Annotate tab › View Labels panel
 ---
 

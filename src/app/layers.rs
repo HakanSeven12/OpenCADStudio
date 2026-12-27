@@ -33,13 +33,15 @@ impl OpenCADStudio {
     /// Apply the current layer to the document header and all per-tab/UI
     /// creation state. Both built-in commands and plugin settings use this.
     pub(super) fn set_current_layer_name(&mut self, tab: usize, layer: &str) -> Result<(), String> {
-        let handle = self.tabs[tab]
+        let (handle, layer) = self.tabs[tab]
             .scene
             .session.document
             .layers
             .get(layer)
-            .map(|entry| entry.handle)
+            // The name as the table has it, however it was typed.
+            .map(|entry| (entry.handle, entry.name.clone()))
             .ok_or_else(|| format!("layer {layer:?} does not exist"))?;
+        let layer = layer.as_str();
         self.tabs[tab].scene.session.document.header.current_layer_name = layer.to_owned();
         self.tabs[tab].scene.session.document.header.current_layer_handle = handle;
         self.tabs[tab].active_layer = layer.to_owned();

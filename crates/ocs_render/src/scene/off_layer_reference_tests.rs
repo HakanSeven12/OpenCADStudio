@@ -100,6 +100,21 @@ fn dimension_does_not_rebuild_a_picture_hidden_by_its_layer() {
 }
 
 #[test]
+fn a_picture_of_only_definition_points_is_rebuilt() {
+    let mut scene = scene_with_parts();
+    let point = document::entities::Point::at(Vector3::ZERO);
+    scene
+        .define_block_from_owned_entities(
+            vec![EntityType::Point(point)],
+            "POINT_PICTURE",
+            glam::DVec3::ZERO,
+        )
+        .expect("the picture block is created");
+    scene.add_entity(dimension_on("POINT_PICTURE", "0"));
+    assert!(scene.entity_wires().iter().any(|wire| !wire.points.is_empty()));
+}
+
+#[test]
 fn layoff_hides_lines_polylines_and_layer_zero_block_members() {
     for kind in ["line", "polyline", "block", "xref"] {
         let mut scene = scene_with_parts();

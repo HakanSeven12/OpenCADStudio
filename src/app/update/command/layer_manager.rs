@@ -353,7 +353,7 @@ impl OpenCADStudio {
                 // A click elsewhere moves on; the old name stays.
                 self.tabs[i].layers.pending_new_layer = None;
                 self.tabs[i].layers.edit_buf.clear();
-                self.tabs[i].layers.refresh_sort();
+                self.refresh_layer_panel();
                 return Task::none();
             }
             self.tabs[i].layers.pending_new_layer = None;

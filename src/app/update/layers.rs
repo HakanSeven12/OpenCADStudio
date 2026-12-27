@@ -323,7 +323,7 @@ impl OpenCADStudio {
                     .is_some_and(|(pending, _)| pending != &name)
                 {
                     self.tabs[i].layers.pending_new_layer = None;
-                    self.tabs[i].layers.refresh_sort();
+                    self.refresh_layer_panel();
                 }
                 let Some(idx) = self.layer_panel_index(i, &name) else {
                     return Task::none();

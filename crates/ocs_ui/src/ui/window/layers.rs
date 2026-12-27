@@ -1435,7 +1435,9 @@ impl LayerPanel {
             .iter()
             .enumerate()
             .filter(|(_, layer)| {
-                self.pending_new_layer.as_ref().is_some_and(|(pending, anchor)| {
+                // A row whose name is being typed stays, whatever is searched.
+                self.editing.as_ref() == Some(&layer.name)
+                    || self.pending_new_layer.as_ref().is_some_and(|(pending, anchor)| {
                     layer.name == *pending || layer.name == *anchor
                 }) || (matches(layer)
                     && (filter.is_empty() || layer.name.to_lowercase().contains(&filter)))

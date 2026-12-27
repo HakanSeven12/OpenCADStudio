@@ -1654,7 +1654,8 @@ fn tessellate_entity_inner(
     // Render non-annotative dimensions from their stored picture block.
     // Rebuild geometry only when no usable block exists. An empty expansion
     // can mean every picture member is on an off layer, so it must not fall
-    // through to synthesized geometry.
+    // through to synthesized geometry; a picture of nothing but definition
+    // points is not usable.
     if matches!(e, EntityType::Dimension(_)) {
         if let Some(block_use) =
             crate::scene::render_graph::entity_render_block_uses(document, e, anno_scale)
@@ -1687,16 +1688,29 @@ fn tessellate_entity_inner(
                 display_options,
             )
             .wires;
-            // The block's lines run to the arrow tips: cut them at the
-            // bases, as the rebuilt geometry does.
-            crate::scene::convert::dim_block_trim::trim_block_lines_at_arrow_bases(&mut wires);
-            let aabb = entity_aabb_in(document, e);
-            for wire in &mut wires {
-                if !wire.points.is_empty() || !wire.fill_tris.is_empty() {
-                    set_wire_aabb(wire, aabb);
+            let has_picture = !wires.is_empty()
+                || document
+                    .block_records
+                    .get(&block_use.insert.block_name)
+                    .is_some_and(|block| {
+                        block.entity_handles.iter().any(|&member| {
+                            document
+                                .get_entity(member)
+                                .is_some_and(|member| !matches!(member, EntityType::Point(_)))
+                        })
+                    });
+            if has_picture {
+                // The block's lines run to the arrow tips: cut them at the
+                // bases, as the rebuilt geometry does.
+                crate::scene::convert::dim_block_trim::trim_block_lines_at_arrow_bases(&mut wires);
+                let aabb = entity_aabb_in(document, e);
+                for wire in &mut wires {
+                    if !wire.points.is_empty() || !wire.fill_tris.is_empty() {
+                        set_wire_aabb(wire, aabb);
+                    }
                 }
+                return wires;
             }
-            return wires;
         }
     }
 

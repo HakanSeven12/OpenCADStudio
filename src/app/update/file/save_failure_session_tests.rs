@@ -248,8 +248,10 @@ fn a_save_as_an_older_dxf_asks_before_it_drops_a_civil_object() {
     assert!(exported.exists());
 }
 
-/// A DXF can carry the alignment as a binary proxy. A second save to a
-/// pre-2007 DXF keeps the record but loses its separate string stream.
+/// A DXF can carry a record of another program as a binary proxy. A second
+/// save to a pre-2007 DXF keeps the record but loses its separate string
+/// stream. The proxies here are those of an alignment, as the file holds
+/// them: opening the drawing takes them back.
 #[test]
 fn downsaving_a_reopened_dxf_warns_about_proxy_text() {
     use document::DxfVersion;
@@ -266,8 +268,13 @@ fn downsaving_a_reopened_dxf_warns_about_proxy_text() {
     app.drive_headless_task(task).unwrap();
     let i = app.active_tab;
     assert_eq!(app.tabs[i].current_path.as_deref(), Some(drawing.as_path()));
-    let doc = &app.tabs[i].scene.session.document;
     let older = DxfVersion::AC1018;
+    assert_eq!(alignments(&app), 1, "opened as an alignment");
+    let lost = ocs_save::records_lost_in_dxf(&app.tabs[i].scene.session.document, older);
+    assert!(lost.iter().any(|(name, _)| *name == "AECC_ALIGNMENT"), "{lost:?}");
+    let as_filed = document::DxfReader::from_file(&drawing).unwrap().read().unwrap();
+    app.tabs[i].scene.session.document = as_filed.into();
+    let doc = &app.tabs[i].scene.session.document;
     assert!(ocs_save::records_lost_in_dxf(doc, older).is_empty());
     assert_eq!(app.conversion_losses_to_confirm(i, "dxf", DxfVersion::AC1021), None);
     assert_eq!(crate::io::dropped_on_save_count(doc, DxfVersion::AC1032, true), 0);

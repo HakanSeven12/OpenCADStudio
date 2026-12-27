@@ -28,6 +28,39 @@ pub struct Imported {
     pub missing: Vec<(String, usize)>,
 }
 
+/// The axis a model file has pointing up. The drawing's is Z; STEP and IGES
+/// name none, and many programs write Y.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum UpAxis {
+    #[default]
+    Z,
+    Y,
+}
+
+impl Imported {
+    /// The import standing up in the drawing: a file with Y up is turned a
+    /// quarter turn about X, which takes its Y to Z. The objects of the
+    /// current space are turned; the blocks they insert follow them, their
+    /// definitions as the file gives them.
+    pub fn stood_up(mut self, up: UpAxis) -> Self {
+        if up == UpAxis::Y {
+            // Written out: the cosine of a computed quarter turn is not zero.
+            let turn = Transform::from_matrix(Matrix4 {
+                m: [
+                    [1.0, 0.0, 0.0, 0.0],
+                    [0.0, 0.0, -1.0, 0.0],
+                    [0.0, 1.0, 0.0, 0.0],
+                    [0.0, 0.0, 0.0, 1.0],
+                ],
+            });
+            for entity in &mut self.entities {
+                entity.apply_transform(&turn);
+            }
+        }
+        self
+    }
+}
+
 /// Why a file did not become drawing objects.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ImportFailure {

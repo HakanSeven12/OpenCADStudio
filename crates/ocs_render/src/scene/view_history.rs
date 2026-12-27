@@ -191,3 +191,7 @@ impl ViewHistory {
         self.layouts.remove(layout);
     }
 }
+
+#[cfg(test)]
+#[path = "view_history_tests.rs"]
+mod tests;

@@ -129,3 +129,6 @@ impl Import {
         doc.line_types.get(name).map(|linetype| linetype.handle)
     }
 }
+
+#[cfg(test)]
+mod tests;

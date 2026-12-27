@@ -5,10 +5,14 @@
 //! (114), ruled surfaces (118), surfaces of revolution (120), tabulated
 //! cylinders (122), offsets of planes (140), planes, cylinders, cones,
 //! spheres and tori (190–198), lines and arcs (110/100) and composite curves
-//! (102), as B-rep records.
+//! (102), as B-rep records. Lines, arcs, circles, points (116) and composite
+//! curves nothing else uses are read as drawing objects.
 
 use std::collections::HashMap;
 
+use document::entities::{Arc, Circle, Line, Point, Spline};
+use document::types::{Matrix3, Vector3};
+use document::EntityType;
 use ocs_geom::space::{NurbsCurve3, NurbsSurface3, Vec3};
 use ocs_solid::geometry::frame;
 use ocs_solid::model::{r, Brep};
@@ -93,6 +97,9 @@ struct Entity {
     level: i64,
     /// Whether another entity uses it (the directory's subordinate switch).
     subordinate: bool,
+    /// Whether it is visible geometry, not hidden, annotation or
+    /// construction (the directory's blank status and entity use).
+    drawn: bool,
     params: Vec<P>,
 }
 
@@ -376,6 +383,78 @@ impl Doc {
                 _ => None,
             },
         }
+    }
+
+    /// A line (110), arc or circle (100) or point (116) as a drawing object,
+    /// a composite curve (102) as those of its parts and the splines
+    /// between them. Nested as deep as [`Doc::pieces`] follows them.
+    fn wires(&self, number: usize, depth: usize) -> Vec<EntityType> {
+        let pointer = number as f64;
+        let Some(entity) = self.get(pointer) else {
+            return Vec::new();
+        };
+        let v = |k: usize| entity.params.get(k).map_or(0.0, P::num);
+        let place = self.place(entity);
+        let point = |p: [f64; 3]| Vector3::new(p[0], p[1], p[2]);
+        let wire = match entity.kind {
+            102 if depth < 8 => {
+                let parts = entity.params.iter().skip(2).take(v(1) as usize);
+                return parts
+                    .flat_map(|p| self.wires(p.num() as usize, depth + 1))
+                    .collect();
+            }
+            110 => EntityType::Line(Line::from_points(
+                point(place([v(1), v(2), v(3)])),
+                point(place([v(4), v(5), v(6)])),
+            )),
+            116 => EntityType::Point(Point::at(point(place([v(1), v(2), v(3)])))),
+            100 => {
+                let at = |x: f64, y: f64| Vec3::from(place([v(2) + x, v(3) + y, v(1)]));
+                let centre = at(0.0, 0.0);
+                let Some(normal) = (at(1.0, 0.0) - centre)
+                    .cross(at(0.0, 1.0) - centre)
+                    .normalize()
+                else {
+                    return Vec::new();
+                };
+                let start = at(v(4) - v(2), v(5) - v(3)) - centre;
+                let end = at(v(6) - v(2), v(7) - v(3)) - centre;
+                let radius = start.length();
+                if radius <= self.resolution {
+                    return Vec::new();
+                }
+                // An arc keeps its centre and angles in the axes its normal
+                // gives.
+                let normal = point(normal.to_array());
+                let own = Matrix3::arbitrary_axis(normal).transpose();
+                let angle = |p: Vec3| {
+                    let p = own * point(p.to_array());
+                    p.y.atan2(p.x).rem_euclid(std::f64::consts::TAU)
+                };
+                let center = own * point(centre.to_array());
+                if start.distance(end) <= self.resolution {
+                    EntityType::Circle(Circle {
+                        normal,
+                        ..Circle::from_center_radius(center, radius)
+                    })
+                } else {
+                    EntityType::Arc(Arc {
+                        normal,
+                        ..Arc::from_center_radius_angles(center, radius, angle(start), angle(end))
+                    })
+                }
+            }
+            126 => {
+                let Some(curve) = self.nurbs_curve(pointer) else {
+                    return Vec::new();
+                };
+                let mut spline = Spline::new();
+                crate::entities::spline::replace_with_nurbs(&mut spline, &curve);
+                EntityType::Spline(spline)
+            }
+            _ => return Vec::new(),
+        };
+        vec![wire]
     }
 
     /// The sphere or torus a circular arc (100) sweeps round an axis lying
@@ -1218,6 +1297,9 @@ pub struct IgesModel {
     pub sheets: Vec<(Brep, document::types::Color, String)>,
     /// Each spline curve no other entity uses, with its colour and layer.
     pub curves: Vec<(NurbsCurve3, document::types::Color, String)>,
+    /// The lines, arcs, circles and points no other entity uses, those of
+    /// composite curves among them, with their colour and layer set.
+    pub wires: Vec<EntityType>,
 }
 
 /// `drawing_mm`: millimetres per drawing unit, `None` for a unitless drawing.
@@ -1314,6 +1396,7 @@ pub fn read(bytes: &[u8], drawing_mm: Option<f64>) -> Option<IgesModel> {
                 color: field(second, 2),
                 level: field(first, 4),
                 subordinate: (field(first, 8) / 10_000) % 100 != 0,
+                drawn: field(first, 8) / 1_000_000 == 0 && (field(first, 8) / 100) % 100 == 0,
                 params: parameters(&data, delimiter, terminator),
             },
         );
@@ -1443,10 +1526,28 @@ pub fn read(bytes: &[u8], drawing_mm: Option<f64>) -> Option<IgesModel> {
             ))
         })
         .collect();
+    let mut numbers: Vec<usize> = doc
+        .entities
+        .iter()
+        .filter(|(_, e)| matches!(e.kind, 100 | 102 | 110 | 116) && e.drawn && !e.subordinate)
+        .map(|(n, _)| *n)
+        .collect();
+    numbers.sort_unstable();
+    let mut wires = Vec::new();
+    for number in numbers {
+        let entity = &doc.entities[&number];
+        let (color, layer) = (doc.color(entity.color), layer(entity));
+        for mut wire in doc.wires(number, 0) {
+            wire.common_mut().color = color;
+            wire.common_mut().layer = layer.clone();
+            wires.push(wire);
+        }
+    }
     Some(IgesModel {
         bodies,
         sheets,
         curves,
+        wires,
     })
 }
 
@@ -1678,6 +1779,51 @@ mod tests {
     const LARGE_REVOLUTION: &[u8] =
         include_bytes!("../../../../tests/fixtures/iges/revolution_large_angle.igs");
 
+    /// A small file in millimetres: each entity's type, transformation
+    /// pointer, status, colour and parameters. The first is directory line
+    /// 1, the next 3, and so on.
+    fn small_file(entities: &[(u32, usize, u32, i32, &str)]) -> Vec<u8> {
+        let mut lines = vec![(String::new(), 'S', 1)];
+        lines.push((
+            ",,4Htest,4Htest,4Htest,4Htest,32,38,6,308,15,,1.,2,2HMM;".into(),
+            'G',
+            1,
+        ));
+        let mut parameters = Vec::new();
+        for (n, (kind, transform, status, colour, data)) in entities.iter().enumerate() {
+            let text: Vec<char> = format!("{kind},{data};").chars().collect();
+            let start = parameters.len() + 1;
+            for piece in text.chunks(64) {
+                parameters.push(piece.iter().collect::<String>());
+            }
+            let count = parameters.len() + 1 - start;
+            lines.push((
+                format!(
+                    "{kind:8}{start:8}{0:8}{0:8}{0:8}{0:8}{transform:8}{0:8}{status:08}",
+                    0
+                ),
+                'D',
+                2 * n + 1,
+            ));
+            lines.push((
+                format!("{kind:8}{0:8}{colour:8}{count:8}{0:8}", 0),
+                'D',
+                2 * n + 2,
+            ));
+        }
+        lines.extend(
+            parameters
+                .into_iter()
+                .enumerate()
+                .map(|(n, p)| (p, 'P', n + 1)),
+        );
+        lines
+            .iter()
+            .map(|(text, section, n)| format!("{text:72}{section}{n:7}\n"))
+            .collect::<String>()
+            .into_bytes()
+    }
+
     fn bounds(body: &Brep) -> ([f64; 3], [f64; 3]) {
         let b = ocs_solid::model::aabb(body).expect("a body with geometry");
         (b.min, b.max)
@@ -1803,6 +1949,86 @@ mod tests {
         assert!((lowest(1) + 0.4543).abs() < 1e-3, "{}", lowest(1));
         assert!((lowest(2) + 0.8272).abs() < 1e-3, "{}", lowest(2));
         assert!((highest(2) - 3.3085).abs() < 1e-3, "{}", highest(2));
+    }
+
+    /// A wireframe: the file's own lines and arcs, placed, in the colour
+    /// of the entity they belong to.
+    #[test]
+    fn lines_arcs_and_points_no_other_entity_uses_are_read() {
+        let file = small_file(&[
+            // 1: a quarter turn about X, taking Y to Z, then 5 along X.
+            (124, 0, 0, 0, "1.,0.,0.,5.,0.,0.,-1.,0.,0.,1.,0.,0."),
+            // 3: a free line. 5: a quarter arc. 7: a circle, placed.
+            (110, 0, 0, 2, "0.,0.,0.,10.,0.,0."),
+            (100, 0, 0, 3, "2.,10.,5.,15.,5.,10.,10."),
+            (100, 1, 0, 0, "0.,0.,0.,3.,0.,3.,0."),
+            // 9 and 11: used by the composite curve 13, whose colour counts.
+            (110, 0, 10_000, 0, "0.,0.,0.,0.,4.,0."),
+            (100, 0, 10_000, 0, "0.,2.,4.,4.,4.,0.,4."),
+            (102, 0, 0, 5, "2,9,11"),
+            // 15: a point. 17: a hidden line. 19: a construction line.
+            (116, 0, 0, 0, "1.,2.,3.,0"),
+            (110, 0, 1_000_000, 0, "0.,0.,0.,1.,1.,1."),
+            (110, 0, 600, 0, "0.,0.,0.,1.,1.,1."),
+        ]);
+        let model = read(&file, Some(1.0)).expect("an IGES model");
+        let ends = |e: &EntityType| {
+            let (a, b) = match e {
+                EntityType::Line(l) => (l.start, l.end),
+                EntityType::Arc(a) => (a.start_point_wcs(), a.end_point_wcs()),
+                other => panic!("{other:?}"),
+            };
+            [[a.x, a.y, a.z], [b.x, b.y, b.z]]
+        };
+        let [line, arc, circle, side, bend, point] = &model.wires[..] else {
+            panic!("{:?}", model.wires);
+        };
+        let near = |e: &EntityType, expected: [[f64; 3]; 2]| {
+            for (got, expected) in ends(e).into_iter().zip(expected) {
+                assert_close(got, expected, 1e-9, "end");
+            }
+        };
+        near(line, [[0.0; 3], [10.0, 0.0, 0.0]]);
+        near(arc, [[15.0, 5.0, 2.0], [10.0, 10.0, 2.0]]);
+        near(side, [[0.0; 3], [0.0, 4.0, 0.0]]);
+        // The arc runs counter-clockwise, through (2, 6).
+        near(bend, [[4.0, 4.0, 0.0], [0.0, 4.0, 0.0]]);
+        let EntityType::Arc(bend) = bend else {
+            panic!("an arc")
+        };
+        let middle = bend.midpoint_wcs();
+        assert_close(
+            [middle.x, middle.y, middle.z],
+            [2.0, 6.0, 0.0],
+            1e-9,
+            "middle",
+        );
+        let EntityType::Circle(circle) = circle else {
+            panic!("a circle")
+        };
+        assert_eq!(circle.radius, 3.0);
+        assert!((circle.normal.y + 1.0).abs() < 1e-12, "{:?}", circle.normal);
+        let centre = Matrix3::arbitrary_axis(circle.normal) * circle.center;
+        assert_close(
+            [centre.x, centre.y, centre.z],
+            [5.0, 0.0, 0.0],
+            1e-9,
+            "centre",
+        );
+        let EntityType::Point(point) = point else {
+            panic!("a point")
+        };
+        assert_eq!(
+            [point.location.x, point.location.y, point.location.z],
+            [1.0, 2.0, 3.0]
+        );
+        use document::types::Color;
+        let colours: Vec<Color> = model.wires.iter().map(|w| w.common().color).collect();
+        let (red, green, yellow) = (Color::Index(1), Color::Index(3), Color::Index(2));
+        assert_eq!(
+            colours,
+            [red, green, Color::ByBlock, yellow, yellow, Color::ByBlock]
+        );
     }
 
     #[test]

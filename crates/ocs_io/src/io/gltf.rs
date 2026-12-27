@@ -9,7 +9,7 @@ use document::types::Vector3;
 use glam::{DMat4, DQuat, DVec3};
 use serde_json::Value;
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Component, Path};
 
 /// Parse a glTF or GLB file into one MESH per placed mesh. `dir` is the
 /// folder external `.bin` buffers are read from (`None`: only embedded
@@ -64,6 +64,9 @@ fn split_glb(bytes: &[u8]) -> Option<(&[u8], Option<&[u8]>)> {
     Some((json, bin))
 }
 
+/// The most elements an accessor without data of its own can have.
+const MOST_ZEROS: usize = 1 << 24;
+
 /// A buffer's bytes from a `data:` URI or a file next to the glTF.
 fn read_uri(uri: &str, dir: Option<&Path>) -> Option<Vec<u8>> {
     use base64::Engine as _;
@@ -71,18 +74,20 @@ fn read_uri(uri: &str, dir: Option<&Path>) -> Option<Vec<u8>> {
         let (_, encoded) = data.split_once(";base64,")?;
         return base64::engine::general_purpose::STANDARD.decode(encoded).ok();
     }
-    // A name's spaces and accented letters are written as %20, %C3%A9.
-    let decoded = percent_decoded(uri);
-    // Some writers leave a % of the name as it is: the name as written then.
-    let name = match dir {
-        Some(dir) if !dir.join(&decoded).exists() => uri.to_string(),
-        _ => decoded,
-    };
+    let dir = dir?;
     // Only a file beside the glTF or below it, never a path out of its folder.
-    if name.contains("..") || Path::new(&name).is_absolute() {
-        return None;
-    }
-    std::fs::read(dir?.join(name)).ok()
+    // Asked before the disk is: on Windows a decoded name can be a server's.
+    let inside = |name: &String| {
+        Path::new(name)
+            .components()
+            .all(|part| matches!(part, Component::Normal(_) | Component::CurDir))
+    };
+    // A name's spaces and accented letters are written as %20, %C3%A9. Some
+    // writers leave a % of the name as it is: the name as written then.
+    [percent_decoded(uri), uri.to_string()]
+        .into_iter()
+        .filter(inside)
+        .find_map(|name| std::fs::read(dir.join(name)).ok())
 }
 
 /// `text` with each `%` and two hexadecimal digits as the byte they stand
@@ -240,14 +245,11 @@ impl File<'_> {
         let sparse = accessor.get("sparse");
         let mut out = match accessor.get("bufferView").and_then(Value::as_u64) {
             Some(_) => self.elements(accessor, component, count, width, normalized)?,
-            // Without a view the elements are zeros the sparse ones replace:
-            // no more of them than a mesh could use.
-            None => {
-                let mut zeros = Vec::new();
-                zeros.try_reserve_exact(sparse.map(|_| count)?).ok()?;
-                zeros.resize(count, [0.0; 3]);
-                zeros
-            }
+            // Without a view the elements are zeros the sparse ones replace.
+            // Nothing in the file bounds their count, so a damaged one is
+            // refused here.
+            None if sparse.is_some() && count <= MOST_ZEROS => vec![[0.0; 3]; count],
+            None => return None,
         };
         if let Some(sparse) = sparse {
             let changed = sparse.get("count")?.as_u64()? as usize;
@@ -332,11 +334,12 @@ mod tests {
             read("100%25.bin"),
             read("%2E%2E/out.bin"),
             read("../out.bin"),
+            read("%2Fetc/hostname"),
         ];
         std::fs::remove_dir_all(&dir).unwrap();
         let bridge = Some("Köprü (1).bin".to_string());
         let floor = Some("50% kat.bin".to_string());
-        assert_eq!(found, [bridge.clone(), bridge, floor.clone(), floor, Some("100%25.bin".to_string()), None, None]);
+        assert_eq!(found, [bridge.clone(), bridge, floor.clone(), floor, Some("100%25.bin".to_string()), None, None, None]);
     }
 
     /// A glTF of one triangle on one node: `node` and `accessor` are the

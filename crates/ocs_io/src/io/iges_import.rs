@@ -458,8 +458,8 @@ impl Doc {
     }
 
     /// A line (110), arc or circle (100), conic (104), polyline or set of
-    /// points (106) or point (116) as drawing objects, a composite curve (102) as those of its parts and the splines
-    /// between them. Nested as deep as [`Doc::pieces`] follows them.
+    /// points (106) or point (116) as drawing objects, a composite curve
+    /// (102) as those of its parts and the splines between them. Nested as deep as [`Doc::pieces`] follows them.
     fn wires(&self, number: usize, depth: usize) -> Vec<EntityType> {
         let pointer = number as f64;
         let Some(entity) = self.get(pointer) else {
@@ -495,7 +495,7 @@ impl Doc {
                 let long = x.length() >= y.length();
                 let (major, minor) = if long { (x, y) } else { (y, x) };
                 let turn = if long { 0.0 } else { std::f64::consts::FRAC_PI_2 };
-                let whole = to - from >= std::f64::consts::TAU;
+                let whole = to - from >= std::f64::consts::TAU - 1e-9;
                 let mut ellipse = Ellipse::from_center_axes(
                     point(middle.to_array()),
                     point(major.to_array()),

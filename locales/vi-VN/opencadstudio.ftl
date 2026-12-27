@@ -3366,6 +3366,17 @@ inquiry =
     .massprop-total-area-2d = Tổng (__ocs_fmt_0__)  Diện tích=__ocs_fmt_1__  Chu vi=__ocs_fmt_2__  Trọng tâm=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  Diện tích=__ocs_fmt_1__  Chu vi=__ocs_fmt_2__  Trọng tâm=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
     .massprop-total-area-3d = Tổng (__ocs_fmt_0__)  Diện tích=__ocs_fmt_1__  Chu vi=__ocs_fmt_2__  Trọng tâm=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-bounding-box = Hộp bao  X=__ocs_fmt_0__ đến __ocs_fmt_1__  Y=__ocs_fmt_2__ đến __ocs_fmt_3__
+    .massprop-moments-2d = Momen quán tính  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-product-2d = Tích quán tính  XY=__ocs_fmt_0__
+    .massprop-radii-2d = Bán kính hồi chuyển  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-principal-2d = Mô men chính quanh trọng tâm  I=__ocs_fmt_0__ dọc theo __ocs_fmt_1__  J=__ocs_fmt_2__ dọc theo __ocs_fmt_3__
+    .massprop-moments-centroid = Mô men đối với trọng tâm  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  XY=__ocs_fmt_2__
+    .massprop-section-modulus = Mô đun tiết diện  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-write-analysis = Ghi kết quả phân tích ra tệp hoặc bảng? [File/Table/No] <No>:
+    .massprop-written = MASSPROP: đã ghi báo cáo vào "__ocs_fmt_0__".
+    .massprop-write-failed = MASSPROP: ghi thất bại: __ocs_fmt_0__
+    .massprop-no-report = MASSPROP: chưa có báo cáo. Hãy chọn đối tượng trước.
     .that-object-has-no-length-to-mark-select-a-lin = That object has no length to mark. Select a line or a curve.
 
 draw =
@@ -15945,3 +15956,11 @@ parts-list =
     .assembly = Cụm lắp ráp
     .ask-level = Chỉ định số mức cần liệt kê, từ 1 đến __ocs_fmt_0__, hoặc [All] <__ocs_fmt_1__>:
     .point-or-level = Chỉ định điểm chèn hoặc [Level] (mức: __ocs_fmt_0__):
+
+sub-objects = Đối tượng con (Ctrl+nhấp)
+    .heading = Đối tượng con (Ctrl+nhấp)
+    .segments-and-edges = Đoạn và cạnh
+    .faces = Mặt
+    .closed-areas = Vùng kín
+    .selected-parts = Các phần đã chọn
+    .corners-not-moved = Không thể di chuyển các đỉnh: cần khối đặc có mặt phẳng và cạnh thẳng, và hình dạng hợp lệ sau khi di chuyển.

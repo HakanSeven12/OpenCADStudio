@@ -13,7 +13,7 @@ pub mod view_spec;
 pub use point_table::WireSet;
 pub use view_spec::ViewSpec;
 pub use ocs_session::annotative;
-pub use ocs_session::SUB_PART_EDGE;
+pub use ocs_session::{is_face_part, PickedBoundary, SubModes, SUB_PART_EDGE, SUB_PART_VERTEX};
 mod arch_bodies;
 mod off_plan;
 pub mod assoc_array;
@@ -219,6 +219,8 @@ mod frozen_view_text_tests;
 mod frozen_fill_tests;
 #[cfg(test)]
 mod viewport_fill_shape_tests;
+#[cfg(test)]
+mod model_view_plot_tests;
 #[cfg(test)]
 mod viewport_fill_colour_tests;
 #[cfg(test)]
@@ -3943,6 +3945,7 @@ fn transform_block_mesh_lod_set(
         instance_path: Default::default(),
         instance_color: set.display_color(),
         edge_color: set.edge_color,
+        edge_weight_px: set.edge_weight_px,
         instance_aabb: bounds
             .iter()
             .all(|value| value.is_finite())
@@ -5052,7 +5055,9 @@ pub struct Highlights {
     ducs_face: Option<(Handle, u32)>,
     ducs_face_wires: Vec<WireModel>,
     /// The face or edge of a solid a Ctrl+click would pick, and its halo.
-    part_hover: Option<(Handle, u64)>,
+    part_hover: Option<(Handle, u32)>,
+    /// The state of the drawing `part_hover_wires` was made in.
+    part_hover_epoch: u64,
     part_hover_wires: Vec<WireModel>,
     /// SOLIDEDIT: the outlines of the faces picked so far, and the key of
     /// the picks they were built from.
@@ -5081,6 +5086,7 @@ impl Highlights {
             ducs_face: None,
             ducs_face_wires: Vec::new(),
             part_hover: None,
+            part_hover_epoch: 0,
             part_hover_wires: Vec::new(),
             picked_face_key: 0,
             picked_face_wires: Vec::new(),
@@ -8901,6 +8907,17 @@ impl Scene {
         render_mode_override: Option<document::entities::ViewportRenderMode>,
         skip: &[Handle],
     ) -> (Vec<WireModel>, Vec<WireModel>) {
+        self.plot_wire_groups_seen(render_mode_override, skip, None)
+    }
+
+    /// [`Self::plot_wire_groups_skipping`], the Model tab laid flat as the camera `tab`
+    /// shows it. Without one it stays in the drawing's coordinates, seen from above.
+    pub fn plot_wire_groups_seen(
+        &self,
+        render_mode_override: Option<document::entities::ViewportRenderMode>,
+        skip: &[Handle],
+        tab: Option<&view::camera::Camera>,
+    ) -> (Vec<WireModel>, Vec<WireModel>) {
         let _constraint_display = self.suppress_constraint_shading();
         let _plotting = self.plotting();
         let apply_mode = |wires: &mut Vec<WireModel>, mode| {
@@ -8917,17 +8934,20 @@ impl Scene {
             }
         };
         if self.session.current_layout == "Model" {
-            let mut wires =
-                crate::scene::model::instance_model::expand_stubs(&self.entity_wires_arc().all())
-                    .into_owned();
-            // Model space plots in plan, so solids show their top view.
             let mode = render_mode_override.unwrap_or_else(|| self.active_model_tile_render_mode());
-            wires.extend(self.mesh_plot_wires(
-                &self.meshes_arc(),
-                [0.0, 0.0, 1.0],
-                None,
-                Some(mode),
-            ));
+            let mut wires = match tab {
+                Some(camera) => self.tab_view_wires(camera, Some(mode)),
+                // A plan, so solids show their top view.
+                None => {
+                    let wires = self.entity_wires_arc().all();
+                    let mut wires =
+                        crate::scene::model::instance_model::expand_stubs(&wires).into_owned();
+                    let meshes = self.meshes_arc();
+                    wires.extend(self.mesh_plot_wires(&meshes, [0.0, 0.0, 1.0], None, Some(mode)));
+                    project::hollow_solids_seen_aslant(&mut wires, glam::Vec3::Z);
+                    wires
+                }
+            };
             apply_mode(&mut wires, mode);
             view::render::resolve_rules_for_bg(&mut wires, self.current_bg());
             // On screen the wire shader multiplies dash patterns by this ratio;
@@ -12250,6 +12270,8 @@ impl Scene {
                         material.diffuse = color;
                     }
                 }
+                transformed.edge_weight_px =
+                    Some(context.style_for(&self.session.document, entity).3);
                 transformed.instance_handle = Some(context.root_handle);
                 transformed.instance_path = context.insert_handles();
                 transformed.backdrop = backdrop::is_backdrop_in(entity, &context.insert_path);
@@ -15422,28 +15444,39 @@ impl Scene {
         &self.highlights.part_hover_wires
     }
 
-    /// Ring the face or edge of the solid at `at` (object, point on it) that
-    /// a Ctrl+click there would pick; `None` clears it.
-    pub fn set_part_hover(&mut self, at: Option<(Handle, glam::DVec3)>) {
-        let wires = at.map_or(Vec::new(), |(handle, point)| {
-            self.part_halo(handle, point, crate::scene::sub_select::PartPick::EdgeOrFace, WireModel::hover())
-        });
-        let key = at.map(|(handle, _)| {
-            use std::hash::{Hash, Hasher};
-            let mut hasher = std::collections::hash_map::DefaultHasher::new();
-            for wire in &wires {
-                wire.points.len().hash(&mut hasher);
-                for point in wire.points.iter().take(4) {
-                    point.map(f32::to_bits).hash(&mut hasher);
-                }
-            }
-            (handle, hasher.finish())
-        });
-        if key == self.highlights.part_hover {
+    /// The part [`Self::set_part_hover`] ringed.
+    pub fn part_hover(&self) -> Option<(Handle, u32)> {
+        self.highlights.part_hover
+    }
+
+    /// Ring the part (object, [`Self::sub_part_at`]) a Ctrl+click would pick;
+    /// `None` clears it.
+    pub fn set_part_hover(&mut self, at: Option<(Handle, u32)>) {
+        let epoch = self.epochs.geometry_epoch;
+        if at == self.highlights.part_hover && (at.is_none() || epoch == self.highlights.part_hover_epoch) {
             return;
         }
-        self.highlights.part_hover = key;
+        self.highlights.part_hover_epoch = epoch;
+        let wires = at.map_or(Vec::new(), |(handle, key)| self.sub_halo(handle, key));
+        self.highlights.part_hover = at;
         self.highlights.part_hover_wires = wires;
+        self.bump_hover();
+    }
+
+    /// Ring a closed area (its outline) a Ctrl+click would pick.
+    pub fn set_boundary_hover(&mut self, outline: &[Vec<[f64; 3]>]) {
+        if self.highlights.part_hover.is_some() {
+            return;
+        }
+        let old = &self.highlights.part_hover_wires;
+        if outline.is_empty() && old.is_empty() {
+            return;
+        }
+        self.highlights.part_hover_wires = outline
+            .iter()
+            .filter(|points| points.len() >= 2)
+            .map(|points| WireModel::halo("boundary", points.clone(), WireModel::hover()))
+            .collect();
         self.bump_hover();
     }
 

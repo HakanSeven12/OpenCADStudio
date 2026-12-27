@@ -1,12 +1,15 @@
 //! The text of a multileader: an MTEXT whose place, direction and box its
 //! context stores.
 
+use std::borrow::Cow;
+
 use document::entities::multileader::{TextAttachmentDirectionType, TextAttachmentPointType};
 use document::entities::{
     FlowDirectionType, LeaderContentType, LineSpacingStyle, MultiLeader, TextAttachmentType,
 };
 use document::types::Vector3;
 use document::{Document, EntityType, Handle};
+use glam::DVec3;
 
 use crate::entities::annotative::mleader_is_annotative;
 use crate::entities::mtext_columns::MTextColumns;
@@ -15,17 +18,20 @@ use crate::entities::multileader::{
     meets_top_or_bottom, mleader_justify, mleader_justify_text, underlined_line,
     MLEADER_UNDERLINE_GAP,
 };
+use crate::entities::multileader_plane::{coordinates_of, dvec, leveled, own_plane, vector};
 use crate::entities::text_support::{
     layer_inline_color, layout_mtext, resolve_mtext_style, InlineColor, MTextLayout,
     MTextRenderOpts, MTextVAnchor, ResolvedTextStyle,
 };
-use crate::entities::transform::EntityTransform;
+use crate::entities::transform::{EntityTransform, WorkingPlane};
 
-/// The angle a multileader's text reads at. `text_direction_negative` tells
-/// which way the text was built from its leader and does not turn it
-/// (measured).
+/// The angle a multileader's text reads at, in its object coordinates.
+/// `text_direction_negative` tells which way the text was built from its leader
+/// and does not turn it (measured).
 pub fn reading_angle(ml: &MultiLeader) -> f64 {
-    let direction = ml.context.text_direction;
+    let stored = ml.context.text_direction;
+    let direction =
+        own_plane(ml).map_or(stored, |plane| vector(plane.vector_to_local(dvec(stored))));
     if direction.x.abs() > 1e-9 || direction.y.abs() > 1e-9 {
         direction.y.atan2(direction.x)
     } else {
@@ -55,9 +61,12 @@ fn has_no_plane(ml: &MultiLeader) -> bool {
     ml.context.base_point == Vector3::ZERO
 }
 
-/// A multileader's text at the scale it is shown in.
+/// A multileader's text at the scale it is shown in, laid out in the object
+/// coordinates of the multileader.
 pub struct LeaderText<'a> {
-    ml: &'a MultiLeader,
+    /// The multileader in those.
+    ml: Cow<'a, MultiLeader>,
+    plane: WorkingPlane,
     style: ResolvedTextStyle,
     layer_color: Option<InlineColor>,
     /// From the sizes its context stores to those shown.
@@ -68,8 +77,10 @@ pub struct LeaderText<'a> {
     pub location: [f64; 3],
 }
 
-/// A multileader's text laid out where it is drawn.
+/// A multileader's text laid out where it is drawn, in the object coordinates
+/// of the multileader.
 pub struct PlacedText {
+    pub plane: WorkingPlane,
     pub insertion: [f64; 3],
     pub rotation: f64,
     pub layout: MTextLayout,
@@ -91,6 +102,11 @@ impl PlacedText {
                 self.insertion[1] + x * sin + y * cos,
             ]
         })
+    }
+
+    /// Where a point of the text's plane is in the drawing.
+    pub fn in_the_drawing(&self, [x, y]: [f64; 2]) -> DVec3 {
+        self.plane.to_world(DVec3::new(x, y, self.insertion[2]))
     }
 }
 
@@ -117,15 +133,16 @@ impl<'a> LeaderText<'a> {
     }
 
     fn new(ml: &'a MultiLeader, document: &Document, scale: f64, default: f64) -> Option<Self> {
-        let context = &ml.context;
-        if ml.content_type != LeaderContentType::MText || context.text_string.is_empty() {
+        if ml.content_type != LeaderContentType::MText || ml.context.text_string.is_empty() {
             return None;
         }
+        let (ml, plane) = leveled(ml);
+        let context = &ml.context;
         let style = context
             .text_style_handle
             .and_then(|handle| document.text_styles.iter().find(|s| s.handle == handle))
             .map_or("STANDARD", |style| style.name.as_str());
-        let [x, y] = about_the_leader(ml, context.text_location, scale);
+        let [x, y] = about_the_leader(&ml, context.text_location, scale);
         Some(Self {
             style: resolve_mtext_style(style, document),
             layer_color: layer_inline_color(&ml.common.layer, document),
@@ -135,8 +152,9 @@ impl<'a> LeaderText<'a> {
             } else {
                 default
             },
-            rotation: reading_angle(ml),
+            rotation: reading_angle(&ml),
             location: [x, y, context.text_location.z],
+            plane,
             ml,
         })
     }
@@ -218,7 +236,7 @@ impl<'a> LeaderText<'a> {
         let width = layout.block[2] - layout.block[0];
         let Some((value, shift)) = mleader_justify_text(
             options.value,
-            &mleader_justify(self.ml),
+            &mleader_justify(&self.ml),
             options.attach_h_anchor,
             options.vertical_text,
             options.rect_w > 0.0,
@@ -263,7 +281,7 @@ impl<'a> LeaderText<'a> {
         // whichever it is: the first from the top of the text down, the last
         // from its bottom up (measured).
         let hanging = last - bottom;
-        f64::from(match active_vertical_attachment(self.ml) {
+        f64::from(match active_vertical_attachment(&self.ml) {
             TextAttachmentType::TopOfTopLine => top,
             TextAttachmentType::MiddleOfTopLine => top - (first_cap + hanging) * 0.5,
             TextAttachmentType::MiddleOfText
@@ -300,7 +318,7 @@ impl<'a> LeaderText<'a> {
     /// it, to stand where the landing of its first leader asks for it. `None`
     /// without a leader.
     fn off_landing(&self, layout: &MTextLayout) -> Option<[f64; 2]> {
-        let ml = self.ml;
+        let ml = &*self.ml;
         let root = ml.context.leader_roots.first()?;
         let [x, y] = self.along_the_text([
             self.location[0] - root.connection_point.x,
@@ -367,9 +385,9 @@ impl<'a> LeaderText<'a> {
         // One attached by its top or its bottom always keeps its place.
         let off = self
             .off_landing(&layout)
-            .filter(|_| !meets_top_or_bottom(self.ml));
+            .filter(|_| !meets_top_or_bottom(&self.ml));
         let strays = off.is_some_and(|off| self.is_stray(off));
-        let goes_by_the_landing = has_no_plane(self.ml) || self.misses_its_edge(&layout) || strays;
+        let goes_by_the_landing = has_no_plane(&self.ml) || self.misses_its_edge(&layout) || strays;
         if let Some(off) = off.filter(|_| goes_by_the_landing) {
             let [dx, dy] = self.across_the_drawing(off);
             insertion[0] += dx;
@@ -380,6 +398,7 @@ impl<'a> LeaderText<'a> {
             }
         }
         PlacedText {
+            plane: self.plane,
             insertion,
             rotation: self.rotation,
             rule: self.rule(insertion, &layout, goes_by_the_landing),
@@ -397,7 +416,7 @@ impl<'a> LeaderText<'a> {
         layout: &MTextLayout,
         goes_by_the_landing: bool,
     ) -> Option<[[f64; 2]; 2]> {
-        let ml = self.ml;
+        let ml = &*self.ml;
         let context = &ml.context;
         let root = context.leader_roots.first()?;
         if ml.text_frame {
@@ -426,7 +445,8 @@ impl<'a> LeaderText<'a> {
                 root.connection_point.y,
             ]))
         } else {
-            let [x, y] = from_the_text(landing_end(ml, root, self.scale));
+            let end = landing_end(ml, root, self.scale);
+            let [x, y] = from_the_text([end.x, end.y]);
             [left.min(x), right.max(x), y]
         };
         // Other builds of this program left the base point on the location of
@@ -528,15 +548,17 @@ impl Places {
 fn settled(ml: &MultiLeader, document: &Document) -> Option<Places> {
     let Places([location, base, block]) = Places::of(ml);
     if let Some(insert) = block_content_insert(document, ml) {
-        return Some(Places([location, base, insert.insert_point]));
+        // A reference stores its place in its object coordinates.
+        let at = coordinates_of(ml).to_world(dvec(insert.insert_point));
+        return Some(Places([location, base, vector(at)]));
     }
     let text = LeaderText::stored(ml, document)?;
     let root = ml.context.leader_roots.first()?;
     let layout = text.layout();
     let off = text.off_landing(&layout)?;
     let moved = |at: Vector3, step: [f64; 2]| {
-        let [dx, dy] = text.across_the_drawing(step);
-        Vector3::new(at.x + dx, at.y + dy, at.z)
+        let [x, y] = text.across_the_drawing(step);
+        at + vector(text.plane.vector_to_world(DVec3::new(x, y, 0.0)))
     };
     let [left, bottom, right, top] = layout.block.map(f64::from);
     let gap = text.landing_gap();
@@ -556,7 +578,6 @@ fn settled(ml: &MultiLeader, document: &Document) -> Option<Places> {
             block,
         ]));
     }
-    let [x, y] = landing_end(ml, root, 1.0);
     // The line under the text starts one gap past the base point when the
     // leader comes against the reading direction.
     let back = if text.approach() < 0.0 {
@@ -564,10 +585,9 @@ fn settled(ml: &MultiLeader, document: &Document) -> Option<Places> {
     } else {
         0.0
     };
-    let end = Vector3::new(x, y, root.connection_point.z);
     Some(Places([
         moved(location, off),
-        moved(end, [-back, 0.0]),
+        moved(landing_end(ml, root, 1.0), [-back, 0.0]),
         block,
     ]))
 }
@@ -1169,5 +1189,353 @@ mod tests {
         assert_eq!((text.scale, text.height), (2.0, 16.0));
         assert_eq!(text.location, [55.0, 35.0, 0.0]);
         assert_eq!(text.landing_gap(), 4.0);
+    }
+
+    /// The plane of the elevation, seen from the front.
+    fn elevation() -> WorkingPlane {
+        WorkingPlane::new(DVec3::ZERO, DVec3::X, DVec3::Z)
+    }
+
+    /// A label as MLEADER leaves it when the working plane is `plane`.
+    fn placed(ml: &MultiLeader, plane: WorkingPlane) -> MultiLeader {
+        match plane.place_entity(EntityType::MultiLeader(Box::new(ml.clone()))) {
+            EntityType::MultiLeader(ml) => *ml,
+            _ => panic!("still a label"),
+        }
+    }
+
+    /// The places and the directions a label stores.
+    fn places_and_directions(ml: &MultiLeader) -> (Vec<DVec3>, Vec<DVec3>) {
+        let context = &ml.context;
+        let mut places = vec![context.text_location, context.content_base_point];
+        let mut directions = vec![context.text_normal, context.text_direction];
+        directions.extend([context.base_direction, context.base_vertical]);
+        for root in &context.leader_roots {
+            places.push(root.connection_point);
+            directions.push(root.direction);
+            places.extend(
+                root.lines
+                    .iter()
+                    .flat_map(|line| line.points.iter().copied()),
+            );
+        }
+        let points = |of: Vec<Vector3>| of.into_iter().map(dvec).collect();
+        (points(places), points(directions))
+    }
+
+    /// An edit does in a plane what it does on the level: what it leaves there is
+    /// what it leaves here, taken to the plane.
+    #[rstest]
+    fn an_edit_keeps_a_label_in_its_plane(
+        #[values(
+            ([1.0, 0.0, 0.0], [0.0, 0.0, 1.0]),
+            ([0.0, -1.0, 0.0], [0.0, 0.0, 1.0]),
+            ([1.0, -1.0, 0.0], [1.0, 1.0, 2.0]),
+            ([0.0, 0.0, 1.0], [-1.0, 0.0, 0.0]),
+            ([-1.0, 0.0, 0.0], [0.0, 1.0, 0.0]),
+            ([0.6, 0.8, 0.0], [-0.8, 0.6, 0.0])
+        )]
+        axes: ([f64; 3], [f64; 3]),
+        #[values(true, false)] from_the_left: bool,
+        #[values(
+            "text",
+            "gap",
+            "landing",
+            "from above",
+            "line",
+            "width",
+            "elbow",
+            "scale"
+        )]
+        edit: &str,
+    ) {
+        use crate::entities::multileader::{
+            add_leader_line, apply_geom_prop, apply_grip, grips, set_text,
+        };
+        use crate::entities::object::GripApply;
+        let document = bear_shx_drawing();
+        let mut level = label(&document, "BB\\PB", from_the_left);
+        let side = if from_the_left { 1.0 } else { -1.0 };
+        attached(&mut level, TextAttachmentType::BottomLine);
+        level.enable_landing = true;
+        level.enable_dogleg = true;
+        level.context.text_width = 20.0;
+        let mut line = document::entities::LeaderLine::default();
+        line.points = vec![Vector3::new(-20.0 * side, -15.0, 0.0)];
+        level.context.leader_roots[0].lines = vec![line];
+        settle(&mut level, &document);
+        let plane = WorkingPlane::new(DVec3::new(100.0, 50.0, 25.0), axes.0.into(), axes.1.into());
+        let edited = |mut ml: MultiLeader, plane: WorkingPlane| {
+            let at = |x, y| plane.to_world(DVec3::new(x, y, 0.0));
+            let grip = |ml: &MultiLeader, i: usize| grips(ml)[i].id;
+            match edit {
+                "text" => set_text(&mut ml, "BBBB".into()),
+                "gap" => apply_geom_prop(&mut ml, "landing_gap", "5"),
+                "landing" => apply_geom_prop(&mut ml, "landing_distance", "4"),
+                "from above" => apply_geom_prop(&mut ml, "text_attachment_direction", "Vertical"),
+                "line" => add_leader_line(&mut ml, vector(at(60.0 * side, -20.0))),
+                "width" => {
+                    let id = grip(&ml, 4);
+                    apply_grip(&mut ml, id, GripApply::Absolute(at(side * 40.0, 3.0)));
+                }
+                "elbow" => {
+                    let id = grip(&ml, 1);
+                    apply_grip(&mut ml, id, GripApply::Absolute(at(side * 5.0, 6.0)));
+                }
+                _ => apply_geom_prop(&mut ml, "scale_factor", "2"),
+            }
+            settle(&mut ml, &document);
+            ml
+        };
+        let want = placed(&edited(level.clone(), WorkingPlane::default()), plane);
+        let got = edited(placed(&level, plane), plane);
+        assert!((got.context.text_width - want.context.text_width).abs() < 1e-9);
+        let (want, got) = (places_and_directions(&want), places_and_directions(&got));
+        for (want, got) in [(want.0, got.0), (want.1, got.1)] {
+            assert_eq!(got.len(), want.len());
+            for (want, got) in want.iter().zip(&got) {
+                assert!(got.distance(*want) < 1e-6, "{got} is not {want}");
+            }
+        }
+    }
+
+    /// A block taken over its arrowhead hangs from its other side, in a plane as on
+    /// the level.
+    #[rstest]
+    #[case::front([1.0, 0.0, 0.0], [0.0, 0.0, 1.0])]
+    #[case::tilted([1.0, -1.0, 0.0], [1.0, 1.0, 2.0])]
+    #[case::upwards([0.0, 0.0, 1.0], [-1.0, 0.0, 0.0])]
+    fn a_block_goes_over_its_arrowhead_in_its_plane(#[case] x: [f64; 3], #[case] y: [f64; 3]) {
+        use crate::entities::multileader::{apply_grip, grips};
+        use crate::entities::object::GripApply;
+        let mut level = MultiLeader::new();
+        level.content_type = LeaderContentType::Block;
+        let context = &mut level.context;
+        context.has_block_contents = true;
+        context.block_content_location = Vector3::new(20.0, 5.0, 0.0);
+        context.content_base_point = Vector3::new(16.0, 5.0, 0.0);
+        let mut root = document::entities::LeaderRoot::default();
+        root.connection_point = context.content_base_point;
+        root.direction = Vector3::new(1.0, 0.0, 0.0);
+        let mut line = document::entities::LeaderLine::default();
+        line.points = vec![Vector3::ZERO];
+        root.lines = vec![line];
+        context.leader_roots = vec![root];
+        let plane = WorkingPlane::new(DVec3::new(100.0, 50.0, 25.0), x.into(), y.into());
+        let moved = |mut ml: MultiLeader, plane: WorkingPlane| {
+            let id = grips(&ml).last().expect("the grip of the block").id;
+            let to = plane.to_world(DVec3::new(-20.0, 5.0, 0.0));
+            apply_grip(&mut ml, id, GripApply::Absolute(to));
+            ml
+        };
+        let level_moved = moved(level.clone(), WorkingPlane::default());
+        assert_eq!(level_moved.context.leader_roots[0].connection_point.x, -16.0);
+        let want = placed(&level_moved, plane);
+        let got = moved(placed(&level, plane), plane);
+        let block = |ml: &MultiLeader| dvec(ml.context.block_content_location);
+        assert!(block(&got).distance(block(&want)) < 1e-6);
+        let (want, got) = (places_and_directions(&want), places_and_directions(&got));
+        for (want, got) in [(want.0, got.0), (want.1, got.1)] {
+            for (want, got) in want.iter().zip(&got) {
+                assert!(got.distance(*want) < 1e-6, "{got} is not {want}");
+            }
+        }
+    }
+
+    /// Turned out of the level or in its plane, a label goes along whole, and its
+    /// angle is that of its new object coordinates; mirrored, its plane looks the
+    /// way it is reflected to and the text turns to be read from there, hanging
+    /// from the other side when it turned back (measured).
+    #[rstest]
+    #[case::up_from_the_level(false, turn(DVec3::X, 90.0), [0.0, -1.0, 0.0], [1.0, 0.0, 0.0], 0.0, None)]
+    #[case::tilted(
+        false, turn(DVec3::Y, 90.0), [1.0, 0.0, 0.0], [0.0, 0.0, -1.0], 270.0, None
+    )]
+    #[case::about_the_vertical(
+        true, turn(DVec3::Z, 90.0), [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], 0.0, None
+    )]
+    #[case::down_again(true, turn(DVec3::X, 90.0), [0.0, 0.0, -1.0], [1.0, 0.0, 0.0], 180.0, None)]
+    #[case::in_its_plane(
+        true, turn(DVec3::NEG_Y, 90.0), [0.0, -1.0, 0.0], [0.0, 0.0, 1.0], 90.0, None
+    )]
+    #[case::mirrored_left_and_right(
+        true, across(DVec3::Y, DVec3::Z), [0.0, -1.0, 0.0], [1.0, 0.0, 0.0], 0.0, Some(true)
+    )]
+    #[case::mirrored_front_and_back(
+        true, across(DVec3::X, DVec3::Z), [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0], 0.0, Some(true)
+    )]
+    #[case::mirrored_up_and_down(
+        true, across(DVec3::X, DVec3::Y), [0.0, -1.0, 0.0], [1.0, 0.0, 0.0], 0.0, Some(false)
+    )]
+    #[case::the_level_one_seen_from_below(
+        false, across(DVec3::X, DVec3::Y), [0.0, 0.0, -1.0], [-1.0, 0.0, 0.0], 0.0, Some(true)
+    )]
+    fn a_label_goes_along_with_its_plane(
+        #[case] stands: bool,
+        #[case] by: EntityTransform,
+        #[case] normal: [f64; 3],
+        #[case] reads: [f64; 3],
+        #[case] angle: f64,
+        #[case] mirrored: Option<bool>,
+        #[values(true, false)] from_the_left: bool,
+    ) {
+        let document = bear_shx_drawing();
+        let mut ml = label(&document, "BB\\PB", from_the_left);
+        attached(&mut ml, TextAttachmentType::BottomLine);
+        settle(&mut ml, &document);
+        if stands {
+            ml = placed(&ml, elevation());
+        }
+        // The corners of the text and the ends of the line under it.
+        let corners = |ml: &MultiLeader| {
+            let text = LeaderText::stored(ml, &document).expect("a text").placed();
+            let mut corners = text.corners(text.layout.block, 0.0).to_vec();
+            corners.extend(text.rule.expect("a line under it"));
+            corners
+                .into_iter()
+                .map(|at| text.in_the_drawing(at))
+                .collect::<Vec<_>>()
+        };
+        let (point, was) = (ml.context.text_attachment_point, corners(&ml));
+        let from = ml.context.leader_roots[0].connection_point;
+        let along = ml.context.text_direction;
+        let up = ml.context.text_normal.cross(&along);
+        let mut entity = EntityType::MultiLeader(Box::new(ml));
+        transform_in(&mut entity, &by, &document);
+        let EntityType::MultiLeader(ml) = entity else {
+            panic!("still a label");
+        };
+        let context = &ml.context;
+        for (got, want) in [
+            (context.text_normal, normal),
+            (context.text_direction, reads),
+        ] {
+            assert!(
+                dvec(got).distance(want.into()) < 1e-9,
+                "{got:?} is not {want:?}"
+            );
+        }
+        let off = (context.text_rotation.to_degrees() - angle).rem_euclid(360.0);
+        assert!(
+            off.min(360.0 - off) < 1e-6,
+            "{} is not {angle}",
+            context.text_rotation
+        );
+        assert_eq!(
+            context.text_attachment_point != point,
+            mirrored == Some(true)
+        );
+        assert!(stands_by_its_landing(&ml, &document));
+        // They stand as far along the landing and up from it as they did.
+        let transform = crate::entities::transform::codec_transform(&by);
+        let (to, onward) = (transform.apply(from), transform.apply_rotation(along));
+        let upward = context.text_normal.cross(&context.text_direction);
+        let is = corners(&ml);
+        for at in was.into_iter().map(|at| vector(at) - from) {
+            let want = dvec(to + onward * at.dot(&along) + upward * at.dot(&up));
+            assert!(
+                is.iter().any(|at| at.distance(want) < 1e-6),
+                "{want} is not in {is:?}"
+            );
+        }
+    }
+
+    /// The angle a label is given turns it in its plane.
+    #[test]
+    fn a_label_is_turned_in_its_plane() {
+        use crate::entities::multileader::apply_geom_prop;
+        let mut ml = placed(&label(&bear_shx_drawing(), "BB", true), elevation());
+        apply_geom_prop(&mut ml, "text_rotation", "90");
+        assert!(dvec(ml.context.text_direction).distance(DVec3::Z) < 1e-9);
+        assert!((reading_angle(&ml).to_degrees() - 90.0).abs() < 1e-9);
+    }
+
+    /// One that stores no direction is turned by its angle.
+    #[test]
+    fn a_label_without_a_direction_is_turned_in_its_plane() {
+        let document = bear_shx_drawing();
+        let mut ml = placed(&label(&document, "BB", true), elevation());
+        ml.context.text_direction = Vector3::ZERO;
+        let mut entity = EntityType::MultiLeader(Box::new(ml));
+        transform_in(&mut entity, &turn(DVec3::NEG_Y, 90.0), &document);
+        let EntityType::MultiLeader(ml) = entity else {
+            panic!("still a label");
+        };
+        assert!((ml.context.text_rotation.to_degrees() - 90.0).abs() < 1e-9);
+    }
+
+    /// A label that comes to hold something else keeps its plane: a file stores
+    /// no normal for what a label does not have.
+    #[test]
+    fn a_label_keeps_its_plane_with_another_content() {
+        use crate::entities::multileader::{apply_geom_prop, set_text};
+        let faces_us = |ml: &MultiLeader| coordinates_of(ml).z.distance(DVec3::NEG_Y) < 1e-9;
+        let mut ml = placed(&label(&bear_shx_drawing(), "BB", true), elevation());
+        ml.context.block_content_normal = Vector3::new(0.0, 0.0, 1.0);
+        apply_geom_prop(&mut ml, "content_type", "Block");
+        ml.context.has_block_contents = true;
+        assert!(faces_us(&ml));
+        ml.context.text_normal = Vector3::ZERO;
+        apply_geom_prop(&mut ml, "content_type", "MText");
+        assert!(faces_us(&ml));
+        ml.context.text_string.clear();
+        ml.context.text_normal = Vector3::new(0.0, 0.0, -1.0);
+        assert!(faces_us(&ml));
+        set_text(&mut ml, "B".into());
+        assert!(faces_us(&ml));
+    }
+
+    /// One without a text is mirrored as one with it, so that what is written in
+    /// it reads on.
+    #[test]
+    fn a_label_without_a_text_is_mirrored_to_read_on() {
+        use crate::entities::transform::place_entity;
+        let mirror = document::types::Transform::from_scaling(Vector3::new(-1.0, 1.0, 1.0));
+        for value in ["BB", ""] {
+            let ml = label(&bear_shx_drawing(), value, true);
+            let mut entity = EntityType::MultiLeader(Box::new(ml));
+            place_entity(&mut entity, &mirror);
+            let EntityType::MultiLeader(ml) = entity else {
+                panic!("still a label");
+            };
+            let context = &ml.context;
+            let front = context.base_direction.cross(&context.base_vertical);
+            assert_eq!(context.text_direction, Vector3::new(1.0, 0.0, 0.0));
+            assert_eq!(front, Vector3::new(0.0, 0.0, 1.0), "{value}");
+        }
+    }
+
+    /// A leader line added at a vertex starts beside it, in the plane of the rest.
+    #[test]
+    fn an_added_leader_starts_in_the_plane() {
+        use crate::entities::object::GripMenuAction;
+        use crate::entities::traits::Grippable;
+        let mut ml = label(&bear_shx_drawing(), "BB", true);
+        let mut line = document::entities::LeaderLine::default();
+        line.points = vec![Vector3::new(-20.0, -15.0, 0.0)];
+        ml.context.leader_roots[0].lines = vec![line];
+        let mut ml = placed(&ml, elevation());
+        ml.apply_grip_menu(0, GripMenuAction::AddLeader);
+        let added = ml.context.leader_roots[0].lines[1].points[0];
+        assert!(
+            (added - Vector3::new(-20.0, 0.0, -47.0)).length() < 1e-9,
+            "{added:?}"
+        );
+    }
+
+    fn turn(axis: DVec3, degrees: f64) -> EntityTransform {
+        EntityTransform::Rotate {
+            center: DVec3::new(3.0, 4.0, 5.0),
+            axis,
+            angle_rad: degrees.to_radians(),
+        }
+    }
+
+    fn across(line: DVec3, working_normal: DVec3) -> EntityTransform {
+        EntityTransform::Mirror {
+            p1: DVec3::ZERO,
+            p2: line,
+            working_normal,
+        }
     }
 }

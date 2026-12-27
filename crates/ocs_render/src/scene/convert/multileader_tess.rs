@@ -4,7 +4,9 @@
 use document::entities::MultiLeader;
 
 use crate::entities::multileader::*;
-use crate::entities::multileader_text::LeaderText;
+use crate::entities::multileader_plane::{level_in, own_plane};
+use crate::entities::multileader_text::{reading_angle, LeaderText};
+use crate::entities::transform::WorkingPlane;
 use crate::display::wire_model::TangentGeom;
 use document::entities::MultiLeaderPathType;
 use glam::DVec3;
@@ -63,6 +65,16 @@ impl MultiLeaderTess for MultiLeader {
         local.translate(document::types::Vector3::new(-o.x, -o.y, -o.z));
         // Only whether there is a plane tells how the text is placed.
         local.context.base_point = self.context.base_point;
+        // One in a plane of its own is laid out in its object coordinates, where
+        // that plane is level, and its wires are stood up afterwards. With the
+        // plane goes what that adds to the angle of the text seen from above.
+        let stands = own_plane(self).map(|plane| {
+            let [reading, _] = reading_axes(self);
+            (plane, reading.y.atan2(reading.x) - reading_angle(self))
+        });
+        if let Some((plane, _)) = stands {
+            level_in(&mut local, plane);
+        }
         let (mut wires, world_wires) = local.tessellate_in_frame(
             self,
             document,
@@ -82,6 +94,9 @@ impl MultiLeaderTess for MultiLeader {
         );
         for (i, wire) in wires.iter_mut().enumerate() {
             if !world_wires.contains(&i) {
+                if let Some((plane, turn)) = stands {
+                    stand_wire_up(wire, plane, turn as f32);
+                }
                 lift_wire_to_world(wire, origin);
             }
         }
@@ -89,10 +104,56 @@ impl MultiLeaderTess for MultiLeader {
     }
 }
 
+/// Take a wire that was laid out level to `plane`, about the origin both share.
+/// `turn` is what that adds to the angle of its text seen from above.
+pub(super) fn stand_wire_up(
+    w: &mut crate::display::wire_model::WireModel,
+    plane: WorkingPlane,
+    turn: f32,
+) {
+    use crate::display::wire_model::WireModel;
+    let stand = |p: [f64; 3]| -> [f64; 3] { plane.to_world(p.into()).into() };
+    let stand_f32 = |p: &mut [f32; 3]| *p = stand(p.map(f64::from)).map(|v| v as f32);
+    if w.aabb != WireModel::UNBOUNDED_AABB {
+        let [left, bottom, right, top] = w.aabb.map(f64::from);
+        let corners = [[left, bottom], [right, bottom], [right, top], [left, top]];
+        let mut seen = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+        for [x, y, _] in corners.map(|[x, y]| stand([x, y, 0.0])) {
+            seen[0] = seen[0].min(x);
+            seen[1] = seen[1].min(y);
+            seen[2] = seen[2].max(x);
+            seen[3] = seen[3].max(y);
+        }
+        w.aabb = seen.map(|v| v as f32);
+    }
+    w.map_text_layout(&stand, 1.0, turn);
+    let geom = w.geom_mut();
+    let drawn = geom.points.iter_mut().filter(|p| p[0].is_finite());
+    drawn.for_each(stand_f32);
+    if let Some(extras) = geom.extras.as_deref_mut() {
+        let fills = extras.fill_tris.iter_mut();
+        fills.chain(&mut extras.pick_tris).for_each(stand_f32);
+        for (p, _) in &mut extras.snap_pts {
+            *p = plane.to_world(*p);
+        }
+        for tangent in &mut extras.tangent_geoms {
+            if let TangentGeom::Line { p1, p2 } = tangent {
+                [p1, p2].into_iter().for_each(stand_f32);
+            }
+        }
+    }
+    for v in &mut w.key_vertices {
+        *v = stand(*v);
+    }
+}
+
 /// Shift a wire built around `origin` back to world coordinates: everything
 /// `shift_wire_to_world` covers plus the fills, pick triangles, snap points,
 /// key vertices and tangents a MULTILEADER emits.
-fn lift_wire_to_world(w: &mut crate::display::wire_model::WireModel, origin: [f64; 3]) {
+pub(super) fn lift_wire_to_world(
+    w: &mut crate::display::wire_model::WireModel,
+    origin: [f64; 3],
+) {
     use crate::scene::convert::tessellate::{shift_wire_to_world, split_ds_xyz};
     shift_wire_to_world(w, origin);
     let lift = |tris: &mut Vec<[f32; 3]>, low: &mut Vec<[f32; 3]>| {
@@ -298,7 +359,7 @@ impl MultiLeaderFrameTess for MultiLeader {
             let cp = &root.connection_point;
             let cp_f = p3(cp);
             let end = leader_end(ml, root, context_scale);
-            let end_f = [end[0] as f32, end[1] as f32, cp_f[2]];
+            let end_f = p3(&end);
             snap_pts.push((Vec3::from(end_f).as_dvec3(), SnapHint::Node));
 
             for line in &root.lines {
@@ -333,10 +394,11 @@ impl MultiLeaderFrameTess for MultiLeader {
                         // The curve runs on to the landing's text end; it has
                         // no separate landing.
                         if draws_landing(ml, root) {
-                            let [x, y] = landing_end(ml, root, context_scale);
-                            *ctrl_f64.last_mut().unwrap() = [x, y, cp.z];
+                            let to = landing_end(ml, root, context_scale);
+                            *ctrl_f64.last_mut().unwrap() = [to.x, to.y, to.z];
                         }
-                        let curve = spline_into_landing(&ctrl_f64, toward_the_text(ml, root));
+                        let landing = toward_the_text(ml, root);
+                        let curve = spline_into_landing(&ctrl_f64, [landing.x, landing.y]);
                         curve_start = curve.get(1).copied();
                         for pt in curve {
                             points.push([pt[0] as f32, pt[1] as f32, pt[2] as f32]);
@@ -360,8 +422,8 @@ impl MultiLeaderFrameTess for MultiLeader {
                 // than the first segment it would sit on (#5213).
                 let first_segment = {
                     let tip = &line.points[0];
-                    let next = line.points.get(1).map_or(end, |next| [next.x, next.y]);
-                    (next[0] - tip.x).hypot(next[1] - tip.y) as f32
+                    let next = line.points.get(1).copied().unwrap_or(end);
+                    (next.x - tip.x).hypot(next.y - tip.y) as f32
                 };
                 if draw_arrow && !invisible && arrow_size <= first_segment {
                     let tip = &line.points[0];
@@ -369,7 +431,10 @@ impl MultiLeaderFrameTess for MultiLeader {
                     // A curve leaves the tip along its own first step.
                     let next = match curve_start {
                         Some([x, y, _]) => [x, y],
-                        None => line.points.get(1).map_or(end, |next| [next.x, next.y]),
+                        None => {
+                            let next = line.points.get(1).copied().unwrap_or(end);
+                            [next.x, next.y]
+                        }
                     };
                     let dx = (next[0] - tip.x) as f32;
                     let dy = (next[1] - tip.y) as f32;
@@ -402,12 +467,12 @@ impl MultiLeaderFrameTess for MultiLeader {
                 // point) toward the text side, along the leader root's stored
                 // direction: for a rotated leader that is the angled baseline,
                 // not world X. The text stands one landing gap past its end.
-                let [ex, ey] = landing_end(ml, root, context_scale);
+                let to = landing_end(ml, root, context_scale);
                 points.push(nan);
                 if !spline_root(ml, root) {
                     points.push(cp_f);
                 }
-                points.push([ex as f32, ey as f32, cp_f[2]]);
+                points.push(p3(&to));
                 // A root landing on the text's other side than the first
                 // root meets the text's far edge: it never runs on.
                 let opposite_first = ml.context.leader_roots.first().is_some_and(|first| {
@@ -421,15 +486,15 @@ impl MultiLeaderFrameTess for MultiLeader {
                     .zip(placed.as_ref())
                     .filter(|_| ml.extend_leader_to_text && !opposite_first)
                 {
-                    let [ux, uy] = toward_the_text(ml, root);
+                    let toward = toward_the_text(ml, root);
                     let reach = placed
                         .corners(placed.layout.block, 0.0)
                         .iter()
-                        .map(|[x, y]| (x - ex) * ux + (y - ey) * uy)
+                        .map(|[x, y]| (x - to.x) * toward.x + (y - to.y) * toward.y)
                         .fold(f64::INFINITY, f64::min)
                         - text.landing_gap();
                     if reach > text.height * 1e-3 {
-                        points.push([(ex + ux * reach) as f32, (ey + uy * reach) as f32, cp_f[2]]);
+                        points.push(p3(&(to + toward * reach)));
                     }
                 }
             }

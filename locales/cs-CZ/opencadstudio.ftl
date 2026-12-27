@@ -3367,6 +3367,17 @@ inquiry =
     .massprop-total-area-2d = Celkem (__ocs_fmt_0__) Plocha=__ocs_fmt_1__ Obvod=__ocs_fmt_2__ Těžiště=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__ Plocha=__ocs_fmt_1__ Obvod=__ocs_fmt_2__ Těžiště=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
     .massprop-total-area-3d = Celkem (__ocs_fmt_0__) Plocha=__ocs_fmt_1__ Obvod=__ocs_fmt_2__ Těžiště=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-bounding-box = Ohraničující rámeček  X=__ocs_fmt_0__ až __ocs_fmt_1__  Y=__ocs_fmt_2__ až __ocs_fmt_3__
+    .massprop-moments-2d = Momenty setrvačnosti  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-product-2d = Deviační moment  XY=__ocs_fmt_0__
+    .massprop-radii-2d = Poloměry setrvačnosti  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-principal-2d = Hlavní momenty k těžišti  I=__ocs_fmt_0__ podél __ocs_fmt_1__  J=__ocs_fmt_2__ podél __ocs_fmt_3__
+    .massprop-moments-centroid = Momenty k těžišti  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  XY=__ocs_fmt_2__
+    .massprop-section-modulus = Průřezový modul  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-write-analysis = Zapsat analýzu do souboru nebo tabulky? [File/Table/No] <No>:
+    .massprop-written = MASSPROP: zpráva zapsána do "__ocs_fmt_0__".
+    .massprop-write-failed = MASSPROP: zápis se nezdařil: __ocs_fmt_0__
+    .massprop-no-report = MASSPROP: zatím není žádná zpráva. Nejprve vyberte objekty.
     .that-object-has-no-length-to-mark-select-a-lin = That object has no length to mark. Select a line or a curve.
 
 draw =
@@ -15955,3 +15966,11 @@ parts-list =
     .assembly = Sestava
     .ask-level = Zadejte počet vypisovaných úrovní, 1 až __ocs_fmt_0__, nebo [All] <__ocs_fmt_1__>:
     .point-or-level = Zadejte bod vložení nebo [Level] (úroveň: __ocs_fmt_0__):
+
+sub-objects = Podobjekty (Ctrl+kliknutí)
+    .heading = Podobjekty (Ctrl+kliknutí)
+    .segments-and-edges = Segmenty a hrany
+    .faces = Plochy
+    .closed-areas = Uzavřené oblasti
+    .selected-parts = Vybrané části
+    .corners-not-moved = Vrcholy nelze přesunout: je potřeba těleso s rovinnými plochami a přímými hranami a platný tvar po přesunu.

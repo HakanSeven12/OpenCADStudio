@@ -3362,6 +3362,17 @@ inquiry =
     .massprop-total-area-2d = Total (__ocs_fmt_0__)  Area=__ocs_fmt_1__  Perimeter=__ocs_fmt_2__  Centroid=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  Area=__ocs_fmt_1__  Perimeter=__ocs_fmt_2__  Centroid=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
     .massprop-total-area-3d = Total (__ocs_fmt_0__)  Area=__ocs_fmt_1__  Perimeter=__ocs_fmt_2__  Centroid=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-bounding-box = Bounding box  X=__ocs_fmt_0__ to __ocs_fmt_1__  Y=__ocs_fmt_2__ to __ocs_fmt_3__
+    .massprop-moments-2d = Moments of inertia  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-product-2d = Product of inertia  XY=__ocs_fmt_0__
+    .massprop-radii-2d = Radii of gyration  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-principal-2d = Principal moments about centroid  I=__ocs_fmt_0__ along __ocs_fmt_1__  J=__ocs_fmt_2__ along __ocs_fmt_3__
+    .massprop-moments-centroid = Moments about centroid  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  XY=__ocs_fmt_2__
+    .massprop-section-modulus = Section modulus  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-write-analysis = Write analysis to a file or a table? [File/Table/No] <No>:
+    .massprop-written = MASSPROP: report written to "__ocs_fmt_0__".
+    .massprop-write-failed = MASSPROP: write failed: __ocs_fmt_0__
+    .massprop-no-report = MASSPROP: there is no report yet. Select objects first.
     .that-object-has-no-length-to-mark-select-a-lin = That object has no length to mark. Select a line or a curve.
 
 draw =
@@ -15947,3 +15958,11 @@ parts-list =
     .assembly = Part assembly
     .ask-level = Specify how many levels to list, 1 to __ocs_fmt_0__, or [All] <__ocs_fmt_1__>:
     .point-or-level = Specify insertion point or [Level] (level: __ocs_fmt_0__):
+
+sub-objects = Sub-objects (Ctrl+click)
+    .heading = Sub-objects (Ctrl+click)
+    .segments-and-edges = Segments and edges
+    .faces = Faces
+    .closed-areas = Closed areas
+    .selected-parts = Selected parts
+    .corners-not-moved = The corners could not be moved: this needs a solid of flat faces and straight edges, and a valid shape after the move.

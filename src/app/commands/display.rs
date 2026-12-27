@@ -5073,6 +5073,7 @@ mod tests {
             instance_path: Default::default(),
             instance_color: None,
             edge_color: None,
+            edge_weight_px: None,
             instance_aabb: None,
             cached_interaction_aabb: Default::default(),
             display_lods: Default::default(),

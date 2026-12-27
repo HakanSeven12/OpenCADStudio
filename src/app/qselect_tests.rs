@@ -59,6 +59,7 @@ fn state(
         value: value.into(),
         mode: QSelectMode::Include,
         result: crate::app::QSelectResult::New,
+        parts: Default::default(),
         target: Default::default(),
         set_name: String::new(),
         error: None,

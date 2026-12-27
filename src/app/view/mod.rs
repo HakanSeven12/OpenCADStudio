@@ -1780,11 +1780,11 @@ bg={bg_ms:.1}ms n={view_count}"
                                 bottom = bottom.min(-(1.0 - vertical) * height);
                                 top = top.max(vertical * height);
                             }
-                            let (sin, cos) = mt.rotation.sin_cos();
+                            let [along, up] = crate::entities::mtext_plane::reading_axes(mt);
                             let base = glam::DVec3::new(mt.insertion_point.x, mt.insertion_point.y, mt.insertion_point.z);
                             let corners: Vec<_> = [(left, top), (left + width, top), (left + width, bottom), (left, bottom)]
                                 .into_iter().map(|(x,y)| crate::entities::common::square_grip(0,
-                                    base + glam::DVec3::new(x * cos - y * sin, x * sin + y * cos, 0.0))).collect();
+                                    base + along * x + up * y)).collect();
                             let projected: Vec<_> = project(&corners).into_iter().map(|g| g.1).collect();
                             if projected.len() == 4 {
                                 boxes.push(projected);
@@ -1911,7 +1911,7 @@ bg={bg_ms:.1}ms n={view_count}"
             // The vertex Tab lit, whose object need not be selected: a click
             // there takes it, so it shows as a hot grip.
             let mut grips = grips;
-            if let Some(vertex) = self.lit_cycle_vertex(i).filter(|_| show_grips) {
+            if let Some(vertex) = self.lit_cycle_vertex(i).filter(|vertex| show_grips && vertex.part.is_none()) {
                 grips.push(crate::ui::overlay::GripMarker {
                     pos: vertex.screen,
                     shape: crate::scene::model::object::GripShape::Square,
@@ -1923,6 +1923,29 @@ bg={bg_ms:.1}ms n={view_count}"
                     is_dynamic: false,
                     is_filled: false,
                 });
+            }
+            // The picked vertices of solids, meshes and polylines, and the one
+            // a held Ctrl shows.
+            let marks = if tab.active_grip.is_none() { tab.scene.sub_vertex_marks() } else { Vec::new() };
+            if !marks.is_empty() {
+                let (vw, vh) = sel_ref.view.vp_size;
+                let bounds = tab.scene.active_model_tile_bounds(vw, vh);
+                let list: Vec<crate::scene::model::object::GripDef> =
+                    marks.iter().map(|(at, _)| crate::entities::common::square_grip(0, *at)).collect();
+                let cam = tab.scene.view_state.camera.borrow();
+                for (grip, (_, hovered)) in grips_to_screen(&list, &cam, bounds).into_iter().zip(&marks) {
+                    grips.push(crate::ui::overlay::GripMarker {
+                        pos: grip.1,
+                        shape: crate::scene::model::object::GripShape::Square,
+                        is_hot: false,
+                        is_hovered: *hovered,
+                        dir: None,
+                        is_plugin: false,
+                        is_authoring: false,
+                        is_dynamic: false,
+                        is_filled: true,
+                    });
+                }
             }
             // The frame of every selected CV spline and spline-fit 2D or 3D
             // polyline: its frame-vertex grips joined in order.
@@ -4101,8 +4124,10 @@ bg={bg_ms:.1}ms n={view_count}"
                     };
                     let frame = (|| {
                         let origin = project(ed.pos)?;
-                        let mut x = project(ed.pos + glam::DVec3::X)? - origin;
-                        let mut y = project(ed.pos + glam::DVec3::Y)? - origin;
+                        let [mut x, mut y] = [
+                            project(ed.pos + ed.axes[0])? - origin,
+                            project(ed.pos + ed.axes[1])? - origin,
+                        ];
                         if (x.x * y.y - x.y * y.x).abs() < 1e-8 {
                             return None;
                         }
@@ -4838,6 +4863,7 @@ bg={bg_ms:.1}ms n={view_count}"
                         has_selection: !tab.scene.session.selection_set.selected.is_empty(),
                         selection_types,
                         selection_filter: &tab.scene.session.selection_set.selection_filter,
+                        sub_object_picks: self.prefs.sub_modes(),
                         tooltip_hidden: self.status_ui.status_menu_tooltip_hidden,
                         workspace: self.workspace_menu(),
                         menu_max_height: self.win_size.1

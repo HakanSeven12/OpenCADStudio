@@ -3349,6 +3349,17 @@ inquiry =
     .massprop-total-area-2d = 合計 (__ocs_fmt_0__)  面積=__ocs_fmt_1__  周長=__ocs_fmt_2__  図心=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  面積=__ocs_fmt_1__  周長=__ocs_fmt_2__  図心=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
     .massprop-total-area-3d = 合計 (__ocs_fmt_0__)  面積=__ocs_fmt_1__  周長=__ocs_fmt_2__  図心=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-bounding-box = 境界ボックス  X=__ocs_fmt_0__ ～ __ocs_fmt_1__  Y=__ocs_fmt_2__ ～ __ocs_fmt_3__
+    .massprop-moments-2d = 慣性モーメント  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-product-2d = 慣性乗積  XY=__ocs_fmt_0__
+    .massprop-radii-2d = 回転半径  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-principal-2d = 重心まわりの主慣性モーメント  I=__ocs_fmt_0__ 方向 __ocs_fmt_1__  J=__ocs_fmt_2__ 方向 __ocs_fmt_3__
+    .massprop-moments-centroid = 重心まわりの慣性モーメント  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  XY=__ocs_fmt_2__
+    .massprop-section-modulus = 断面係数  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-write-analysis = 解析結果をファイルまたは表に書き出しますか? [File/Table/No] <No>:
+    .massprop-written = MASSPROP: レポートを書き出しました: "__ocs_fmt_0__".
+    .massprop-write-failed = MASSPROP: 書き込みに失敗しました: __ocs_fmt_0__
+    .massprop-no-report = MASSPROP: レポートがまだありません。先にオブジェクトを選択してください。
     .that-object-has-no-length-to-mark-select-a-lin = That object has no length to mark. Select a line or a curve.
 
 draw =
@@ -15923,3 +15934,11 @@ parts-list =
     .assembly = サブアセンブリ
     .ask-level = 一覧にするレベル数を指定 (1～__ocs_fmt_0__) または [All] <__ocs_fmt_1__>:
     .point-or-level = 挿入点を指定 または [Level] (レベル: __ocs_fmt_0__):
+
+sub-objects = サブオブジェクト (Ctrl+クリック)
+    .heading = サブオブジェクト (Ctrl+クリック)
+    .segments-and-edges = セグメントとエッジ
+    .faces = 面
+    .closed-areas = 閉じた領域
+    .selected-parts = 選択した部分
+    .corners-not-moved = 頂点を移動できませんでした。平らな面と直線のエッジからなるソリッドで、移動後も有効な形状である必要があります。

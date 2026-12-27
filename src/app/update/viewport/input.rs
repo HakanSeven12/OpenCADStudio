@@ -769,10 +769,15 @@ impl OpenCADStudio {
         // The object the cycle lit stays lit over a small move: the list under
         // the cursor is the one the next step goes on with.
         let held = cursor
-            .filter(|&cursor| can_cycle && self.selection_cycle_holds(i, cursor))
+            .filter(|&cursor| {
+                (can_cycle || !self.status_ui.cycle_parts.is_empty()) && self.selection_cycle_holds(i, cursor)
+            })
             .and(self.selection_ui.lit_cycle)
             .map(|lit| lit.handle);
-        if held.is_none() {
+        // Ctrl let go over the parts it showed: Tab goes on stepping through
+        // them there.
+        let parts_hold = !self.keys.ctrl_down && cursor.is_some_and(|cursor| self.cycle_parts_hold(i, cursor));
+        if held.is_none() && !parts_hold {
             let context = crate::command::PointPickContext {
                 view: view_rot,
                 eye,
@@ -797,6 +802,14 @@ impl OpenCADStudio {
                 .map(|point| (self.tabs[i].id, point));
             self.status_ui.cycle_hits = hits;
             self.status_ui.cycle_vertices = vertices;
+            self.status_ui.cycle_parts.clear();
+            if self.keys.ctrl_down && self.tabs[i].active_cmd.is_none() && !over_candidate_cap {
+                let parts = self.parts_in_reach(i, p, bounds);
+                if parts.len() >= 2 {
+                    self.status_ui.cycle_parts = parts;
+                    self.status_ui.cycle_point = cursor.map(|point| (self.tabs[i].id, point));
+                }
+            }
             let epochs = &self.tabs[i].scene.epochs;
             self.status_ui.cycle_vertices_at = (epochs.camera_generation, epochs.geometry_epoch);
             self.selection_ui.lit_cycle = None;
@@ -951,19 +964,37 @@ impl OpenCADStudio {
                 }
             }
         }
-        // Ctrl held over a solid with no command running: the face or edge a
-        // Ctrl+click would pick glows, not the whole solid.
-        let part = (preview_enabled && self.keys.ctrl_down && self.tabs[i].active_cmd.is_none())
-            .then(|| self.tabs[i].scene.solid_click_hit_point(p, view_rot, eye, bounds))
-            .flatten()
-            .filter(|(handle, _)| {
-                matches!(
-                    self.tabs[i].scene.session.document.get_entity(*handle),
-                    Some(document::EntityType::Solid3D(_) | document::EntityType::Region(_) | document::EntityType::Surface(_))
-                )
-            });
+        // Ctrl held with no command running, or SUbobject mode at a prompt:
+        // the part a Ctrl+click would pick glows, not the whole object. What
+        // the cycle lit stays lit.
+        let picks_parts = self.keys.ctrl_down && self.tabs[i].active_cmd.is_none() || self.subobject_mode();
+        let lit_part = self
+            .selection_ui
+            .lit_cycle
+            .filter(|_| held.is_some())
+            .and_then(|lit| lit.vertex.filter(|vertex| vertex.part.is_some()).map(|vertex| (lit.handle, vertex.grip_id as u32)));
+        let mut part = lit_part;
+        let mut boundary = None;
+        if part.is_none() && held.is_none() && preview_enabled && picks_parts && !over_candidate_cap {
+            let (path, hit) = self.path_part_under(i, p, bounds);
+            let body = path.is_none().then(|| self.body_part_under(i, p, bounds)).flatten();
+            let on_face = match &body {
+                Some((_, key, _)) => crate::scene::is_face_part(*key),
+                None => hit.is_none(),
+            };
+            part = path.or(body).map(|(handle, key, _)| (handle, key));
+            if on_face && self.tabs[i].active_cmd.is_none() {
+                boundary = self.boundary_under(i, p, bounds);
+            }
+        }
+        if boundary.is_some() {
+            part = None;
+        }
         self.tabs[i].scene.set_part_hover(part);
-        if part.is_some() {
+        if part.is_none() {
+            self.tabs[i].scene.set_boundary_hover(boundary.as_ref().map_or(&[], |picked| &picked.outline));
+        }
+        if part.is_some() || boundary.is_some() {
             hovered = None;
         }
         if held.is_some() {

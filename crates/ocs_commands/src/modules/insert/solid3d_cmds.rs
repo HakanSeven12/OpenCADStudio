@@ -1252,31 +1252,11 @@ impl crate::command::Presspull for PresspullCommand {
         ) else {
             return Vec::new();
         };
-        let geometry = match target.kind {
-            PresspullTargetKind::Profile { entity, .. } => {
-                crate::scene::model::presspull_model::profile_geometry(&entity)
-                    .map(|(plane, loops, _)| (plane, loops))
-            }
-            PresspullTargetKind::Face { body, face, .. } => {
-                ocs_solid::model::planar_face_profile(&body, face)
-                    .map(|profile| (profile.plane, profile.loops))
-            }
-        };
-        if let Some((plane, loops)) = geometry {
-            self.hover_cache = loops
-                .into_iter()
-                .flatten()
-                .filter_map(|curve| {
-                    let points = curve
-                        .tessellate_angle(ocs_geom::tessellation::DEFAULT_ANGLE)
-                        .into_iter()
-                        .map(|point| plane.point_at(point))
-                        .collect::<Vec<_>>();
-                    // The face or profile under the cursor, in the hover halo.
-                    (points.len() >= 2).then(|| WireModel::halo("PRESSPULL-BOUNDARY-HOVER", points, WireModel::hover()))
-                })
-                .collect();
-        }
+        // The face or profile under the cursor, in the hover halo.
+        self.hover_cache = presspull_model::target_outline(&target)
+            .into_iter()
+            .map(|points| WireModel::halo("PRESSPULL-BOUNDARY-HOVER", points, WireModel::hover()))
+            .collect();
         self.hover_cache.clone()
     }
     fn on_presspull_target(&mut self, mut target: PresspullTarget) {

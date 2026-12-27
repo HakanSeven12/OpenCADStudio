@@ -1162,14 +1162,15 @@ impl OpenCADStudio {
                 Task::none()
             }
             SelectionEditMsg::SelectAllShortcut => {
-                let i = self.active_tab;
                 if self.mtext_editor.as_ref().is_some_and(|e| e.show_preview) {
                     // Ctrl+A in the MText editor selects all of its text.
                     self.mtext_select_all();
                     Task::none()
+                } else if let Some(task) = self.layer_manager_key("CTRL+A") {
+                    // Cmd+A and remapped shortcuts use the same focus and filter
+                    // checks as Ctrl+A in the docked or detached layer table.
+                    task
                 } else {
-                    // While the Layer Manager has the keys, its rows were
-                    // selected before this (`layer_manager_key`, #236).
                     self.dispatch_command("SELECTALL")
                 }
             }

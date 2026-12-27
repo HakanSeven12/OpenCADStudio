@@ -3355,6 +3355,17 @@ inquiry =
     .massprop-total-area-2d = Összesen (__ocs_fmt_0__)  Terület=__ocs_fmt_1__  Kerület=__ocs_fmt_2__  Súlypont=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  Terület=__ocs_fmt_1__  Kerület=__ocs_fmt_2__  Súlypont=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
     .massprop-total-area-3d = Összesen (__ocs_fmt_0__)  Terület=__ocs_fmt_1__  Kerület=__ocs_fmt_2__  Súlypont=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-bounding-box = Befoglaló téglalap  X=__ocs_fmt_0__ – __ocs_fmt_1__  Y=__ocs_fmt_2__ – __ocs_fmt_3__
+    .massprop-moments-2d = Tehetetlenségi nyomatékok  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-product-2d = Deviációs nyomaték  XY=__ocs_fmt_0__
+    .massprop-radii-2d = Tehetetlenségi sugarak  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-principal-2d = Fő tehetetlenségi nyomatékok a súlypontra  I=__ocs_fmt_0__ irány __ocs_fmt_1__  J=__ocs_fmt_2__ irány __ocs_fmt_3__
+    .massprop-moments-centroid = Nyomatékok a súlypontra  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  XY=__ocs_fmt_2__
+    .massprop-section-modulus = Keresztmetszeti tényező  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-write-analysis = Az elemzés írása fájlba vagy táblázatba? [File/Table/No] <No>:
+    .massprop-written = MASSPROP: jelentés mentve ide: "__ocs_fmt_0__".
+    .massprop-write-failed = MASSPROP: az írás sikertelen: __ocs_fmt_0__
+    .massprop-no-report = MASSPROP: még nincs jelentés. Először jelöljön ki objektumokat.
     .that-object-has-no-length-to-mark-select-a-lin = That object has no length to mark. Select a line or a curve.
 
 draw =
@@ -15926,3 +15937,11 @@ parts-list =
     .assembly = Összeállítás
     .ask-level = Adja meg a listázandó szintek számát, 1 és __ocs_fmt_0__ között, vagy [All] <__ocs_fmt_1__>:
     .point-or-level = Adja meg a beszúrási pontot vagy [Level] (szint: __ocs_fmt_0__):
+
+sub-objects = Alobjektumok (Ctrl+kattintás)
+    .heading = Alobjektumok (Ctrl+kattintás)
+    .segments-and-edges = Szakaszok és élek
+    .faces = Lapok
+    .closed-areas = Zárt területek
+    .selected-parts = Kijelölt részek
+    .corners-not-moved = A csúcsok nem mozgathatók: ehhez sík lapokból és egyenes élekből álló test, és a mozgatás után is érvényes alak kell.

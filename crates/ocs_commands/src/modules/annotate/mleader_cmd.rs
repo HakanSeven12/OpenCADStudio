@@ -8,6 +8,7 @@ use document::EntityType;
 use glam::{DVec3, Mat4, Vec3};
 
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind, WorkingPlane};
+use crate::entities::multileader_plane::dvec;
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
 use crate::scene::model::wire_model::WireModel;
 use crate::t;
@@ -366,10 +367,12 @@ impl MLeaderCommand {
             ml.text_height = source.height / scale;
             ml.context.text_height = source.height;
             ml.context.text_width = crate::entities::mtext::defined_width(source);
-            ml.context.text_rotation = source.rotation;
-            ml.context.text_direction = source
-                .dwg_x_direction
-                .unwrap_or_else(|| Vector3::new(source.rotation.cos(), source.rotation.sin(), 0.0));
+            // It reads on as the paragraph does in the drawing.
+            let stored = crate::entities::mtext_plane::reading_direction(source);
+            let reading = self.plane.vector_to_local(dvec(stored)).with_z(0.0);
+            let reading = reading.normalize_or(DVec3::X);
+            ml.context.text_rotation = reading.y.atan2(reading.x);
+            ml.context.text_direction = v3(reading);
             ml.context.line_spacing_factor = source.line_spacing_factor;
             ml.context.line_spacing_style = source.line_spacing_style;
             ml.text_color = source.common.color;
@@ -1606,6 +1609,37 @@ mod typed_unit_tests {
             command.enable_landing = false;
             assert!(!reach(&mut command, cursor).iter().any(|p| (p[0] - end).abs() < 1.0));
             command.enable_landing = true;
+        }
+    }
+
+    /// A label made from a paragraph reads the way the paragraph does, also in a
+    /// turned UCS and in an elevation.
+    #[test]
+    fn a_label_reads_as_the_paragraph_it_is_made_from() {
+        for (x, y) in [
+            (DVec3::X, DVec3::Y),
+            (DVec3::new(0.6, 0.8, 0.0), DVec3::new(-0.8, 0.6, 0.0)),
+            (DVec3::NEG_Y, DVec3::Z),
+        ] {
+            let plane = WorkingPlane::new(DVec3::new(5.0, 7.0, 2.0), x, y);
+            let at = |x, y| plane.to_world(DVec3::new(x, y, 0.0));
+            let mut text = document::entities::MText::with_value("NOTE", v3(at(20.0, 10.0)));
+            text.normal = v3(plane.z);
+            text.rotation = x.y.atan2(x.x);
+            text.dwg_x_direction = Some(v3(x));
+            let mut command = MLeaderCommand::new();
+            command.set_working_plane(plane);
+            command.picked_entity = Some(EntityType::MText(Box::new(text)));
+            let _ = command.on_entity_pick(document::Handle::NULL, DVec3::ZERO);
+            command.verts.push(at(0.0, 0.0));
+            let CmdResult::Edit(DocumentEdit::CommitAndExit(label)) = command.finish() else {
+                panic!("a label");
+            };
+            let EntityType::MultiLeader(ml) = label else {
+                panic!("a label");
+            };
+            let reads = ml.context.text_direction;
+            assert!((reads - v3(x)).length() < 1e-9, "{reads:?} is not {x}");
         }
     }
 }

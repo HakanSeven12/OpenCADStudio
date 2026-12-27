@@ -7,7 +7,7 @@ use crate::filter::Op;
 use crate::filter::QSelectMode;
 use crate::filter::QSelectOp;
 use crate::filter::QSelectPropertyChoice;
-use crate::filter::QSelectResult;
+use crate::filter::{QSelectParts, QSelectResult};
 use crate::filter::QSelectScope;
 use crate::filter::QSelectTarget;
 use crate::filter::dialog_state::FilterBucket;
@@ -644,6 +644,8 @@ pub enum QSelectMsg {
     /// Include or exclude objects matching the filter.
     SetMode(QSelectMode),
     SetResult(QSelectResult),
+    /// Select the objects found, or their parts of one kind.
+    SetParts(QSelectParts),
     /// Where the matches go: the selection or a saved set.
     SetTarget(QSelectTarget),
     /// The name of the set the matches go to.
@@ -2070,6 +2072,8 @@ pub enum StatusBarMsg {
     CloseSelectionFilterPopup,
     /// Include/exclude an entity type from interactive selection.
     ToggleSelectionFilterType(String),
+    /// Turn one kind of sub-object pick (a SELECTIONMODES bit) on or off.
+    ToggleSubObjectPicks(u8),
     /// Toggle the drawing-units picker open/closed.
     ToggleUnitsPopup,
     /// Close the drawing-units picker.
@@ -2487,6 +2491,8 @@ pub enum FileImportMsg {
     ),
     /// ATTOUT text and the picked output file.
     AttOutSave(String, Option<std::path::PathBuf>),
+    /// MASSPROP report and the picked output file.
+    MassPropSave(String, Option<std::path::PathBuf>),
     /// OLEEXPORT bytes (native file bytes, optional CSV export bytes) and the picked output file.
     OleExportSave(Vec<u8>, Option<Vec<u8>>, Option<std::path::PathBuf>),
     /// ATTIN file contents, `None` when the picker was cancelled.
@@ -2729,8 +2735,8 @@ pub enum BlockWindowsMsg {
 /// Changing the selection from the keyboard and menus: select all, similar, invert, delete, draw order: the messages it sends the application.
 #[derive(Debug, Clone)]
 pub enum SelectionEditMsg {
-    /// Ctrl/Cmd+A — select all layer rows when the Layer Manager is open, or all
-    /// drawing objects otherwise (#236).
+    /// Ctrl/Cmd+A selects the shown layers while the Layer Manager has the
+    /// keyboard, or the drawing objects once the drawing has it back.
     SelectAllShortcut,
     /// Delete key — erase all currently selected entities.
     DeleteSelected,

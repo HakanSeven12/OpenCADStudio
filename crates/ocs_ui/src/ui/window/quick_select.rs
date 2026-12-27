@@ -51,6 +51,10 @@ pub fn edit(state: &mut QSelectState, msg: QSelectMsg) -> Result<QSelectRefresh,
             state.result = result;
             Nothing
         }
+        QSelectMsg::SetParts(parts) => {
+            state.parts = parts;
+            Nothing
+        }
         QSelectMsg::SetTarget(target) => {
             state.target = target;
             Nothing

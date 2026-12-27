@@ -6,6 +6,9 @@ use document::entities::{
 use document::types::Vector3;
 use ocs_geom::geom2d::Transform;
 
+use crate::entities::multileader_plane::{
+    change_content, coordinates_of, dvec, leveled, own_plane, vector,
+};
 use crate::entities::multileader_text::{attachment_anchors, reading_angle, LeaderText};
 use crate::entities::text_support::{
     layout_mtext, MTextRenderOpts, MTextVAnchor, ResolvedTextStyle,
@@ -88,7 +91,7 @@ use crate::entities::common::{
     square_grip, triangle_grip,
 };
 use crate::entities::traits::RenderConvertible;
-use crate::entities::transform::EntityTransform;
+use crate::entities::transform::{EntityTransform, WorkingPlane};
 use crate::display::render_entity::{RenderEntity, RenderObject};
 use crate::entities::object::{GripApply, GripDef, PropSection, PropValue, Property};
 use crate::display::wire_model::{SnapHint, TangentGeom};
@@ -158,28 +161,27 @@ pub fn spline_root(ml: &MultiLeader, root: &document::entities::multileader::Lea
 
 /// Where the landing of a root ends, drawn or not, with its length `scale`
 /// times the stored one.
-pub fn landing_end(ml: &MultiLeader, root: &LeaderRoot, scale: f64) -> [f64; 2] {
-    let at = root.connection_point;
-    let [x, y] = toward_the_text(ml, root);
+pub fn landing_end(ml: &MultiLeader, root: &LeaderRoot, scale: f64) -> Vector3 {
     let length = root.landing_distance.max(0.0) * scale;
-    [at.x + x * length, at.y + y * length]
+    root.connection_point + toward_the_text(ml, root) * length
 }
 
-/// The direction a root's landing takes, unit length: its own, else level
-/// toward the side the text stands on.
-pub fn toward_the_text(ml: &MultiLeader, root: &LeaderRoot) -> [f64; 2] {
+/// The direction a root's landing takes, unit length: its own, else along its
+/// plane toward the side the text stands on.
+pub fn toward_the_text(ml: &MultiLeader, root: &LeaderRoot) -> Vector3 {
     landing_direction(root).unwrap_or_else(|| {
-        let left = ml.context.text_location.x < root.connection_point.x;
-        [if left { -1.0 } else { 1.0 }, 0.0]
+        let across = coordinates_of(ml).x;
+        let left = dvec(ml.context.text_location - root.connection_point).dot(across) < 0.0;
+        vector(if left { -across } else { across })
     })
 }
 
 /// Where the lines of a root end: at its landing, or straight where that would
 /// end when it is not drawn (measured). They meet the top or the bottom of the
 /// text at the connection point.
-pub fn leader_end(ml: &MultiLeader, root: &LeaderRoot, scale: f64) -> [f64; 2] {
+pub fn leader_end(ml: &MultiLeader, root: &LeaderRoot, scale: f64) -> Vector3 {
     if draws_landing(ml, root) || meets_top_or_bottom(ml) {
-        [root.connection_point.x, root.connection_point.y]
+        root.connection_point
     } else {
         landing_end(ml, root, scale)
     }
@@ -191,13 +193,45 @@ pub fn meets_top_or_bottom(ml: &MultiLeader) -> bool {
 }
 
 /// A leader root's landing direction, unit length, when it stores one.
-pub fn landing_direction(root: &document::entities::multileader::LeaderRoot) -> Option<[f64; 2]> {
-    let [x, y] = [root.direction.x, root.direction.y];
-    let length = x.hypot(y);
-    (length > 1e-9).then(|| [x / length, y / length])
+pub fn landing_direction(root: &document::entities::multileader::LeaderRoot) -> Option<Vector3> {
+    let length = root.direction.length();
+    (length > 1e-9).then(|| root.direction / length)
 }
 
 pub fn to_render(ml: &MultiLeader, document: &document::Document) -> Option<RenderEntity> {
+    let (level, plane) = leveled(ml);
+    let mut drawn = level_to_render(&level, document)?;
+    if plane.is_identity() {
+        return Some(drawn);
+    }
+    let stand = |point: &mut [f64; 3]| *point = plane.to_world((*point).into()).into();
+    if let RenderObject::Lines(points) = &mut drawn.object {
+        points
+            .iter_mut()
+            .filter(|point| point[0].is_finite())
+            .for_each(stand);
+    }
+    drawn
+        .key_vertices
+        .iter_mut()
+        .chain(&mut drawn.fill_tris)
+        .for_each(stand);
+    for (point, _) in &mut drawn.snap_pts {
+        *point = plane.to_world(*point);
+    }
+    for tangent in &mut drawn.tangent_geoms {
+        if let TangentGeom::Line { p1, p2 } = tangent {
+            for point in [p1, p2] {
+                let at = glam::Vec3::from(*point).as_dvec3();
+                *point = plane.to_world(at).as_vec3().into();
+            }
+        }
+    }
+    Some(drawn)
+}
+
+/// [`to_render`] of one in its object coordinates.
+fn level_to_render(ml: &MultiLeader, document: &document::Document) -> Option<RenderEntity> {
     let nan = [f64::NAN; 3];
     let p3 = |v: &document::types::Vector3| -> [f64; 3] { [v.x, v.y, v.z] };
 
@@ -215,9 +249,8 @@ pub fn to_render(ml: &MultiLeader, document: &document::Document) -> Option<Rend
 
     for root in &ml.context.leader_roots {
         let cp_f = p3(&root.connection_point);
-        let at = |[x, y]: [f64; 2]| [x, y, cp_f[2]];
-        let end = at(leader_end(ml, root, 1.0));
-        let text_side = at(landing_end(ml, root, 1.0));
+        let end = p3(&leader_end(ml, root, 1.0));
+        let text_side = p3(&landing_end(ml, root, 1.0));
         snap_pts.push(node(end));
 
         for line in &root.lines {
@@ -254,7 +287,8 @@ pub fn to_render(ml: &MultiLeader, document: &document::Document) -> Option<Rend
                     if draws_landing(ml, root) {
                         *through.last_mut().unwrap() = text_side;
                     }
-                    let curve = spline_into_landing(&through, toward_the_text(ml, root));
+                    let landing = toward_the_text(ml, root);
+                    let curve = spline_into_landing(&through, [landing.x, landing.y]);
                     curve_start = curve.get(1).copied();
                     points.extend(curve);
                 } else {
@@ -351,10 +385,10 @@ pub fn to_render(ml: &MultiLeader, document: &document::Document) -> Option<Rend
 //
 // Leader vertices come first, followed by optional elbow, text, and width grips.
 
-/// Side the text reads toward (+1 right / -1 left) and the text box's far
-/// edge (the wrap-width grip position). The box width is the explicit wrap
-/// width when set, else the natural laid-out width.
-pub fn text_box_geom(ml: &MultiLeader) -> ([f64; 2], [f64; 3]) {
+/// The direction from the text's place to the far edge of its box, half as long
+/// for a centred text, and that edge (the wrap-width grip position). The box
+/// width is the explicit wrap width when set, else the natural laid-out width.
+pub fn text_box_geom(ml: &MultiLeader) -> (DVec3, DVec3) {
     // Flow axis + far-edge grip point of the MText box: along the rotated
     // baseline for horizontal flow, DOWN the column for vertical — matches
     // the render, so the wrap-width grip rides (and drags) the same limit
@@ -366,13 +400,13 @@ pub fn text_box_geom(ml: &MultiLeader) -> ([f64; 2], [f64; 3]) {
         document::entities::multileader::FlowDirectionType::Vertical
     );
     let (h_anchor, v_anchor) = attachment_anchors(ctx.text_attachment_point);
-    let (dir_v, k) = crate::entities::text_support::flow_grip_axis(
+    let (dir, k) = crate::entities::text_support::flow_grip_axis(
         reading_angle(ml),
         vertical,
         h_anchor,
         v_anchor,
     );
-    let dir = [dir_v.x, dir_v.y];
+    let dir = coordinates_of(ml).vector_to_world(dir) * k;
     let height = if ctx.text_height > 0.0 {
         ctx.text_height
     } else {
@@ -420,11 +454,22 @@ pub fn text_box_geom(ml: &MultiLeader) -> ([f64; 2], [f64; 3]) {
         };
         nat.max(height)
     };
-    (
-        [dir[0] * k, dir[1] * k],
-        [tl.x + dir[0] * k * extent, tl.y + dir[1] * k * extent, tl.z],
-    )
+    (dir, dvec(tl) + dir * extent)
 }
+
+/// The direction the text of a multileader reads in, unit length, in the
+/// drawing, and the one its lines stand up in.
+pub fn reading_axes(ml: &MultiLeader) -> [Vector3; 2] {
+    let plane = coordinates_of(ml);
+    let stored = dvec(ml.context.text_direction);
+    let along = stored - plane.z * stored.dot(plane.z);
+    let along = along.try_normalize().unwrap_or_else(|| {
+        let (sin, cos) = ml.context.text_rotation.sin_cos();
+        plane.x * cos + plane.y * sin
+    });
+    [vector(along), vector(plane.z.cross(along))]
+}
+
 pub fn mleader_landing_geom(ml: &MultiLeader) -> Option<(DVec3, DVec3, f64, f64, f64)> {
     if ml.content_type != LeaderContentType::MText || !ml.enable_landing || !ml.enable_dogleg {
         return None;
@@ -436,19 +481,7 @@ pub fn mleader_landing_geom(ml: &MultiLeader) -> Option<(DVec3, DVec3, f64, f64,
         ml.context.text_location.z,
     );
 
-    let td = ml.context.text_direction;
-
-    let axis = {
-        let d = DVec3::new(td.x, td.y, td.z);
-
-        if d.length_squared() > 1.0e-18 {
-            d.normalize()
-        } else {
-            let a = ml.context.text_rotation;
-
-            DVec3::new(a.cos(), a.sin(), 0.0)
-        }
-    };
+    let axis = dvec(reading_axes(ml)[0]);
 
     let leader_ref = ml
         .context
@@ -539,20 +572,11 @@ pub fn add_leader_line(ml: &mut MultiLeader, arrow: document::types::Vector3) {
     let mut target = 0usize;
     if ml.content_type == LeaderContentType::MText && !ml.context.leader_roots.is_empty() {
         let tl = ml.context.text_location;
-        let td = ml.context.text_direction;
-        let (dx, dy) = {
-            let l = (td.x * td.x + td.y * td.y).sqrt();
-            if l > 1e-9 {
-                (td.x / l, td.y / l)
-            } else {
-                let a = ml.context.text_rotation;
-                (a.cos(), a.sin())
-            }
-        };
+        let [reading, up] = reading_axes(ml);
         let (_, far) = text_box_geom(ml);
-        let span = (far[0] - tl.x) * dx + (far[1] - tl.y) * dy;
+        let span = (vector(far) - tl).dot(&reading);
         let side = |p: &document::types::Vector3| {
-            let along = (p.x - tl.x) * dx + (p.y - tl.y) * dy;
+            let along = (*p - tl).dot(&reading);
             if along >= span * 0.5 {
                 1.0
             } else {
@@ -578,16 +602,10 @@ pub fn add_leader_line(ml: &mut MultiLeader, arrow: document::types::Vector3) {
                 let along = edge + arrow_side * reach;
                 let template_root = ml.context.leader_roots[0].clone();
                 // Same height across the text as the first root's landing.
-                let c0 = template_root.connection_point;
-                let across = (c0.x - tl.x) * -dy + (c0.y - tl.y) * dx;
+                let across = (template_root.connection_point - tl).dot(&up);
                 let root = ml.context.add_leader_root();
-                root.connection_point = document::types::Vector3::new(
-                    tl.x + dx * along - dy * across,
-                    tl.y + dy * along + dx * across,
-                    tl.z,
-                );
-                root.direction =
-                    document::types::Vector3::new(-arrow_side * dx, -arrow_side * dy, 0.0);
+                root.connection_point = tl + reading * along + up * across;
+                root.direction = reading * -arrow_side;
                 root.landing_distance = landing;
                 root.text_attachment_direction = template_root.text_attachment_direction;
                 target = ml.context.leader_roots.len() - 1;
@@ -671,7 +689,7 @@ pub fn grips(ml: &MultiLeader) -> Vec<GripDef> {
         // A wrap width shows its own triangle; text without one has none.
         if ml.context.text_width > 1.0e-9 {
             let (_, far) = text_box_geom(ml);
-            result.push(triangle_grip(id, DVec3::new(far[0], far[1], far[2])));
+            result.push(triangle_grip(id, far));
         }
     }
 
@@ -702,18 +720,12 @@ fn move_block_content(ml: &mut MultiLeader, shift: DVec3) {
     let Some(arrow) = root.lines.first().and_then(|line| line.points.first()).copied() else {
         return;
     };
-    let ahead = |p: document::types::Vector3| {
-        (p.x - middle.x) * root.direction.x + (p.y - middle.y) * root.direction.y
-    };
+    let ahead = |p: document::types::Vector3| (p - middle).dot(&root.direction);
     // Mirrored about the block's middle, which a tag's insertion point is.
     let (end, past) = (ahead(root.connection_point), ahead(arrow));
-    let length = root.direction.x.hypot(root.direction.y);
-    if length > 1e-9 && end < 0.0 && past > -end {
-        let twice = 2.0 * end / (length * length);
-        let mirror = |p: document::types::Vector3| {
-            document::types::Vector3::new(p.x - root.direction.x * twice, p.y - root.direction.y * twice, p.z)
-        };
-        let connection = mirror(root.connection_point);
+    let square = root.direction.dot(&root.direction);
+    if square > 1e-18 && end < 0.0 && past > -end {
+        let connection = root.connection_point - root.direction * (2.0 * end / square);
         context.content_base_point = connection;
         root.connection_point = connection;
         root.direction = root.direction * -1.0;
@@ -900,17 +912,15 @@ pub fn apply_grip(ml: &mut MultiLeader, grip_id: usize, apply: GripApply) {
     if grip_id == idx {
         let (dir, far) = text_box_geom(ml);
 
-        let (nx, ny) = match apply {
-            GripApply::Absolute(a) => (a.x, a.y),
+        let to = match apply {
+            GripApply::Absolute(a) => a,
 
-            GripApply::Translate(d) => (far[0] + d.x, far[1] + d.y),
+            GripApply::Translate(d) => far + d,
         };
 
-        let tl = &ml.context.text_location;
+        let from = dvec(ml.context.text_location);
 
-        let d2 = (dir[0] * dir[0] + dir[1] * dir[1]).max(1.0e-12);
-
-        let proj = ((nx - tl.x) * dir[0] + (ny - tl.y) * dir[1]) / d2;
+        let proj = (to - from).dot(dir) / dir.length_squared().max(1.0e-12);
 
         let min_w = drawn_text_height(ml) * 0.5;
 
@@ -1353,14 +1363,14 @@ pub fn apply_geom_prop(ml: &mut MultiLeader, field: &str, value: &str) {
     let value = value.as_str();
 
     match field {
-        "content_type" => {
+        "content_type" => change_content(ml, |ml| {
             ml.content_type = match value {
                 "Block" => LeaderContentType::Block,
                 "MText" => LeaderContentType::MText,
                 "Tolerance" => LeaderContentType::Tolerance,
                 _ => LeaderContentType::None,
             };
-        }
+        }),
         "text_string" => set_text(ml, value.to_string()),
         "text_height" => {
             if let Some(v) = f64(value) {
@@ -1672,11 +1682,9 @@ pub fn apply_geom_prop(ml: &mut MultiLeader, field: &str, value: &str) {
         "text_rotation" => {
             if let Some(v) = f64(value) {
                 ml.context.text_rotation = v.to_radians();
-                ml.context.text_direction = document::types::Vector3::new(
-                    ml.context.text_rotation.cos(),
-                    ml.context.text_rotation.sin(),
-                    0.0,
-                );
+                let (sin, cos) = ml.context.text_rotation.sin_cos();
+                let reading = coordinates_of(ml).vector_to_world(DVec3::new(cos, sin, 0.0));
+                ml.context.text_direction = vector(reading);
                 ml.property_override_flags
                     .insert(MultiLeaderPropertyOverrideFlags::TEXT_ANGLE);
             }
@@ -1710,22 +1718,17 @@ pub fn place_content_after_landing(ml: &mut MultiLeader) {
     let Some(root) = ml.context.leader_roots.first() else {
         return;
     };
-    let [ux, uy] = landing_direction(root).unwrap_or([1.0, 0.0]);
+    let plane = coordinates_of(ml);
+    let along = landing_direction(root).unwrap_or(vector(plane.x));
+    let up = vector(plane.z).cross(&along);
     let from = root.connection_point;
-    let past = |distance: f64, across: f64| {
-        document::types::Vector3::new(
-            from.x + ux * distance - uy * across,
-            from.y + uy * distance + ux * across,
-            from.z,
-        )
-    };
+    let past = |distance: f64, across: f64| from + along * distance + up * across;
     let landing = root.landing_distance.max(0.0);
     let beyond = landing + ml.context.landing_gap.max(0.0);
     let location = past(beyond, 0.0);
     ml.context.block_content_location = location;
     if ml.content_type == LeaderContentType::MText {
-        let text = ml.context.text_location;
-        let across = (text.y - from.y) * ux - (text.x - from.x) * uy;
+        let across = (ml.context.text_location - from).dot(&up);
         ml.context.text_location = past(beyond, across);
         ml.context.content_base_point = past(landing, 0.0);
     } else {
@@ -1753,9 +1756,18 @@ pub fn parse_attachment(s: &str) -> TextAttachmentType {
 
 pub fn apply_transform(ml: &mut MultiLeader, t: &EntityTransform) {
     let stood = Stood::of(ml);
-    if let EntityTransform::Affine(transform) = t {
-        document::Entity::apply_transform(ml, transform);
-        return stood.set_right_after(ml, transform);
+    let turns_its_plane = match t {
+        EntityTransform::Affine(_) | EntityTransform::Rotate { .. } => true,
+        EntityTransform::Mirror { working_normal, .. } => {
+            let across = working_normal.normalize_or(DVec3::Z);
+            own_plane(ml).is_some() || !across.abs_diff_eq(DVec3::Z, 1e-10)
+        }
+        EntityTransform::Translate(_) | EntityTransform::Scale { .. } => false,
+    };
+    if turns_its_plane {
+        let transform = crate::entities::transform::codec_transform(t);
+        document::Entity::apply_transform(ml, &transform);
+        return stood.set_right_after(ml, &transform);
     }
     crate::entities::transform::apply_standard_entity_transform(ml, t, |entity, p1, p2| {
         // Reflect every point on the leader (line points, connection points,
@@ -1810,14 +1822,8 @@ pub fn apply_transform(ml: &mut MultiLeader, t: &EntityTransform) {
         ] {
             crate::entities::transform::reflect_xy_point(&mut point.x, &mut point.y, p1, p2);
         }
-        // Block content becomes a true mirror image: X scale negated, rotation
-        // `2·axis + 180° − rotation`. The entity-level values are style
-        // overrides and keep their values.
-        let axis = (p2.y - p1.y).atan2(p2.x - p1.x);
-        let content = &mut entity.context;
-        content.block_content_scale.x = -content.block_content_scale.x;
-        content.block_rotation = (2.0 * axis + std::f64::consts::PI - content.block_rotation)
-            .rem_euclid(std::f64::consts::TAU);
+        let turn = entity.context.block_rotation;
+        mirror_block(entity, turn, (p2.y - p1.y).atan2(p2.x - p1.x));
         stood.read_on(entity, |[mut x, mut y]| {
             reflect_xy_direction(&mut x, &mut y, p1, p2);
             [x, y]
@@ -1826,11 +1832,23 @@ pub fn apply_transform(ml: &mut MultiLeader, t: &EntityTransform) {
     stood.set_sizes(ml);
 }
 
+/// Block content that was turned by `turn` becomes a true mirror image across an
+/// axis at the angle `axis`: X scale negated, rotation `2·axis + 180° − turn`.
+/// The entity-level values are style overrides and keep their values.
+fn mirror_block(ml: &mut MultiLeader, turn: f64, axis: f64) {
+    let content = &mut ml.context;
+    content.block_content_scale.x = -content.block_content_scale.x;
+    content.block_rotation =
+        (2.0 * axis + std::f64::consts::PI - turn).rem_euclid(std::f64::consts::TAU);
+}
+
 /// What a transform has to know of how a multileader stood: the plain one of the
 /// document takes its text along as if it were geometry.
 #[derive(Clone, Copy)]
 pub struct Stood {
-    plane: Vector3,
+    base_point: Vector3,
+    /// The object coordinates it was in, those of what follows.
+    plane: WorkingPlane,
     /// The direction its text reads in, unit length, and that of its plane.
     reading: [f64; 2],
     base: [f64; 2],
@@ -1838,11 +1856,14 @@ pub struct Stood {
     /// of that leader: along the text and up from it.
     place: Option<[f64; 2]>,
     height: f64,
+    /// The turns of its block: the one its context stores and its own.
+    block: [f64; 2],
 }
 
 impl Stood {
     pub fn of(ml: &MultiLeader) -> Self {
-        let context = &ml.context;
+        let (level, plane) = leveled(ml);
+        let context = &level.context;
         let along = context.text_direction;
         let length = along.x.hypot(along.y);
         let [x, y] = if length > 1e-9 {
@@ -1858,22 +1879,51 @@ impl Stood {
             [dx * x + dy * y, dy * x - dx * y]
         });
         Self {
-            plane: context.base_point,
+            base_point: ml.context.base_point,
+            plane,
             reading: [x, y],
             base: [context.base_direction.x, context.base_direction.y],
             place,
             height: context.text_height,
+            block: [context.block_rotation, ml.block_rotation],
         }
     }
 
-    /// Set right what `transform` of the document made of `ml`.
+    /// Set right what `transform` of the document made of `ml`. Its places and
+    /// directions go along with it; its angles are those of the object
+    /// coordinates it comes to.
     pub fn set_right_after(&self, ml: &mut MultiLeader, transform: &document::types::Transform) {
+        // The document turns the normal of a text, not that of a block.
+        let normal = transform.apply_rotation(ml.context.block_content_normal);
+        if normal.length() > 1e-9 {
+            ml.context.block_content_normal = normal.normalize();
+        }
+        // Mirrored, the vectors of its leaders would show the back of their plane.
+        let [x, y, z] = [DVec3::X, DVec3::Y, DVec3::Z]
+            .map(|axis| dvec(transform.apply_rotation(vector(axis))));
+        if x.cross(y).dot(z) < 0.0 {
+            ml.context.base_vertical = -ml.context.base_vertical;
+        }
+        let plane = coordinates_of(ml);
         let turned = |[x, y]: [f64; 2]| {
-            let to = transform.apply_rotation(Vector3::new(x, y, 0.0));
+            let was = self.plane.vector_to_world(DVec3::new(x, y, 0.0));
+            let to = plane.vector_to_local(dvec(transform.apply_rotation(vector(was))));
             [to.x, to.y]
         };
         let ([ax, ay], [bx, by]) = (turned([1.0, 0.0]), turned([0.0, 1.0]));
-        if ax * by - ay * bx < 0.0 {
+        let mirrored = ax * by - ay * bx < 0.0;
+        if !(self.plane.is_identity() && plane.is_identity()) {
+            let [x, y] = turned(self.reading);
+            ml.context.text_rotation = y.atan2(x);
+            let ([block, own], turn) = (self.block, ay.atan2(ax));
+            if mirrored {
+                mirror_block(ml, block, turn * 0.5);
+                ml.block_rotation = own;
+            } else {
+                [ml.context.block_rotation, ml.block_rotation] = [block + turn, own + turn];
+            }
+        }
+        if mirrored {
             self.read_on(ml, turned);
         }
         self.set_sizes(ml);
@@ -1883,7 +1933,7 @@ impl Stood {
     /// landing, and the columns take the size of the letters.
     fn set_sizes(&self, ml: &mut MultiLeader) {
         let context = &mut ml.context;
-        if self.plane == Vector3::ZERO {
+        if self.base_point == Vector3::ZERO {
             context.base_point = Vector3::ZERO;
         }
         if self.height > 0.0 && context.text_height != self.height {
@@ -1909,6 +1959,8 @@ impl Stood {
         };
         let ([x, y], turned) = readable(self.reading);
         let over_or_under = meets_top_or_bottom(ml);
+        let plane = coordinates_of(ml);
+        let in_the_drawing = |x: f64, y: f64| vector(plane.vector_to_world(DVec3::new(x, y, 0.0)));
         let context = &mut ml.context;
         if over_or_under {
             // The direction says on which side of the leader the text stands.
@@ -1924,18 +1976,24 @@ impl Stood {
             };
             let [along, up] = place.map(|v| v * scale);
             let along = if turned { -along } else { along };
-            context.text_location.x = root.connection_point.x + along * x - up * y;
-            context.text_location.y = root.connection_point.y + along * y + up * x;
+            let from = plane.to_local(dvec(root.connection_point));
+            let mut at = plane.to_local(dvec(context.text_location));
+            at.x = from.x + along * x - up * y;
+            at.y = from.y + along * y + up * x;
+            context.text_location = vector(plane.to_world(at));
         }
-        if context.text_direction.x.hypot(context.text_direction.y) > 1e-9 {
-            context.text_direction = Vector3::new(x, y, 0.0);
+        if context.text_direction.length() > 1e-9 {
+            context.text_direction = in_the_drawing(x, y);
         }
         context.text_rotation = angle([x, y]);
-        let plane = [context.base_direction, context.base_vertical];
-        if plane.iter().all(|side| side.length() > 1e-9 && side.z.abs() < 1e-9) {
+        let lies_in_it = |side: &Vector3| {
+            side.length() > 1e-9 && plane.vector_to_local(dvec(*side)).z.abs() < 1e-9
+        };
+        let base = [context.base_direction, context.base_vertical];
+        if base.iter().all(lies_in_it) {
             let ([x, y], _) = readable(self.base);
-            context.base_direction = Vector3::new(x, y, 0.0);
-            context.base_vertical = Vector3::new(-y, x, 0.0);
+            context.base_direction = in_the_drawing(x, y);
+            context.base_vertical = in_the_drawing(-y, x);
         }
         if !turned {
             return;
@@ -2173,7 +2231,7 @@ impl crate::entities::traits::Grippable for MultiLeader {
                 // below the picked vertex; the user drags it to the final spot.
                 let _ = ri;
                 let off = drawn_text_height(self) * 4.0;
-                let arrow = document::types::Vector3::new(vpos.x, vpos.y - off, vpos.z);
+                let arrow = vpos - vector(coordinates_of(self).y) * off;
                 if let Some(root) = self.context.leader_roots.last_mut() {
                     root.create_line(vec![arrow]);
                 }
@@ -2327,6 +2385,9 @@ pub fn block_content_insert(
             .iter()
             .find(|record| record.handle == handle)
     })?;
+    // A reference stores its place in the object coordinates of its normal.
+    let (level, plane) = leveled(ml);
+    let ml = &*level;
     // The entity keeps the style's block scale; drawn, it is scaled by the
     // context's overall scale as well (a 0.5 balloon at 1:30 is 15 units).
     let factor = if ml.context.scale_factor.abs() > 1.0e-12 {
@@ -2354,10 +2415,11 @@ pub fn block_content_insert(
             .filter(|root| root.direction.x.hypot(root.direction.y) > 1.0e-9);
         let mut from_left = true;
         if let Some(root) = root {
-            let [ux, uy] = toward_the_text(ml, root);
-            [insertion.x, insertion.y] = landing_end(ml, root, 1.0);
+            let toward = toward_the_text(ml, root);
+            let end = landing_end(ml, root, 1.0);
+            [insertion.x, insertion.y] = [end.x, end.y];
             let to_block = Transform::rotation(-ml.block_rotation);
-            from_left = to_block.apply_vector([ux, uy])[0] >= 0.0;
+            from_left = to_block.apply_vector([toward.x, toward.y])[0] >= 0.0;
         }
         if let Some(bounds) = block_content_bounds(document, record) {
             let anchor_x = if from_left { bounds[0] } else { bounds[2] };
@@ -2374,7 +2436,7 @@ pub fn block_content_insert(
     insert.set_y_scale(scale.y);
     insert.set_z_scale(scale.z);
     insert.rotation = ml.block_rotation;
-    insert.normal = ml.context.block_content_normal;
+    insert.normal = vector(plane.z);
     insert.common = ml.common.clone();
     // ByBlock content takes the leader's own colour, as its ByBlock leader
     // lines do.
@@ -2440,7 +2502,7 @@ pub fn text_top_offset(ml: &MultiLeader) -> f64 {
 /// has to follow.
 pub fn stand_as_attached(ml: &mut MultiLeader) {
     use document::entities::multileader::TextAttachmentPointType;
-    let (sin, cos) = reading_angle(ml).sin_cos();
+    let [reading, up] = reading_axes(ml);
     let over_or_under = meets_top_or_bottom(ml);
     let Some(root) = ml.context.leader_roots.first_mut() else {
         return;
@@ -2448,13 +2510,9 @@ pub fn stand_as_attached(ml: &mut MultiLeader) {
     let to = root.connection_point;
     let from = root.lines.first().and_then(|line| line.points.last()).copied();
     let step = from.map_or(Vector3::ZERO, |from| to - from);
-    let ahead = if over_or_under {
-        step.y * cos - step.x * sin
-    } else {
-        step.x * cos + step.y * sin
-    };
+    let ahead = step.dot(if over_or_under { &up } else { &reading });
     let side = if ahead < 0.0 { -1.0 } else { 1.0 };
-    root.direction = Vector3::new(cos * side, sin * side, 0.0);
+    root.direction = reading * side;
     ml.context.text_location = to;
     if over_or_under {
         ml.text_attachment_point = TextAttachmentPointType::TopCenter;
@@ -2469,7 +2527,7 @@ pub fn stand_as_attached(ml: &mut MultiLeader) {
 /// Give a multileader another text. The height stored beside the old one says
 /// nothing of it.
 pub fn set_text(ml: &mut MultiLeader, text: String) {
-    ml.context.text_string = text;
+    change_content(ml, |ml| ml.context.text_string = text);
     if ml.context.column_type == 0 {
         ml.context.text_boundary_height = 0.0;
     }

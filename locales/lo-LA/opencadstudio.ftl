@@ -3362,6 +3362,17 @@ inquiry =
     .massprop-total-area-2d = ລວມ (__ocs_fmt_0__)  ເນື້ອທີ່=__ocs_fmt_1__  ລວງຮອບ=__ocs_fmt_2__  ຈຸດສູນຖ່ວງ=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  ເນື້ອທີ່=__ocs_fmt_1__  ລວງຮອບ=__ocs_fmt_2__  ຈຸດສູນຖ່ວງ=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
     .massprop-total-area-3d = ລວມ (__ocs_fmt_0__)  ເນື້ອທີ່=__ocs_fmt_1__  ລວງຮອບ=__ocs_fmt_2__  ຈຸດສູນຖ່ວງ=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-bounding-box = ກ່ອງຂອບເຂດ  X=__ocs_fmt_0__ ຫາ __ocs_fmt_1__  Y=__ocs_fmt_2__ ຫາ __ocs_fmt_3__
+    .massprop-moments-2d = ໂມເມັນຄວາມເສື່ອຍ  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-product-2d = ຜົນຄູນຄວາມເສື່ອຍ  XY=__ocs_fmt_0__
+    .massprop-radii-2d = ລັດສະໝີການໝູນ  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-principal-2d = ໂມເມັນຫຼັກອ້ອມຈຸດສູນກາງມວນ  I=__ocs_fmt_0__ ຕາມທິດ __ocs_fmt_1__  J=__ocs_fmt_2__ ຕາມທິດ __ocs_fmt_3__
+    .massprop-moments-centroid = ໂມເມັນຮອບຈຸດສູນກາງ  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  XY=__ocs_fmt_2__
+    .massprop-section-modulus = ໂມດູລັດໜ້າຕັດ  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-write-analysis = ຂຽນຜົນການວິເຄາະໃສ່ໄຟລ໌ ຫຼື ຕາຕະລາງ? [File/Table/No] <No>:
+    .massprop-written = MASSPROP: ຂຽນລາຍງານໃສ່ "__ocs_fmt_0__".
+    .massprop-write-failed = MASSPROP: ຂຽນບໍ່ສຳເລັດ: __ocs_fmt_0__
+    .massprop-no-report = MASSPROP: ຍັງບໍ່ມີລາຍງານ. ກະລຸນາເລືອກວັດຖຸກ່ອນ.
     .that-object-has-no-length-to-mark-select-a-lin = That object has no length to mark. Select a line or a curve.
 
 draw =
@@ -15939,3 +15950,11 @@ parts-list =
     .assembly = ຊຸດປະກອບ
     .ask-level = ລະບຸຈຳນວນລະດັບ, 1 ຫາ __ocs_fmt_0__, ຫຼື [All] <__ocs_fmt_1__>:
     .point-or-level = ລະບຸຈຸດແຊກ ຫຼື [Level] (ລະດັບ: __ocs_fmt_0__):
+
+sub-objects = ວັດຖຸຍ່ອຍ (Ctrl+ຄລິກ)
+    .heading = ວັດຖຸຍ່ອຍ (Ctrl+ຄລິກ)
+    .segments-and-edges = ທ່ອນ ແລະ ຂອບ
+    .faces = ໜ້າ
+    .closed-areas = ພື້ນທີ່ປິດ
+    .selected-parts = ສ່ວນທີ່ເລືອກ
+    .corners-not-moved = ບໍ່ສາມາດຍ້າຍຈຸດມຸມໄດ້: ຕ້ອງເປັນຮູບຕັນທີ່ມີໜ້າພຽງ ແລະ ຂອບຊື່ ແລະ ມີຮູບຮ່າງທີ່ຖືກຕ້ອງຫຼັງຈາກຍ້າຍ.

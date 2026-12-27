@@ -27,11 +27,11 @@ impl OpenCADStudio {
                 document.layers.get(&layer_name),
                 document.get_entity(vp_handle),
             ) {
-                let layer = [layer.handle];
-                if viewport.frozen_layers.contains(&layer[0]) {
-                    self.update_viewport_layer_freeze(&[vp_handle], &[], &layer);
+                let targets = self.layer_row_action_handles(i, layer_idx);
+                if viewport.frozen_layers.contains(&layer.handle) {
+                    self.update_viewport_layer_freeze(&[vp_handle], &[], &targets);
                 } else {
-                    self.update_viewport_layer_freeze(&[vp_handle], &layer, &[]);
+                    self.update_viewport_layer_freeze(&[vp_handle], &targets, &[]);
                 }
             }
         }
@@ -241,20 +241,30 @@ impl OpenCADStudio {
             .position(|l| l.name == name)
     }
 
-    /// Layers a Layer-manager row toggle (visibility / lock / freeze /
-    /// transparency) should affect: the whole multi-selection when the clicked
-    /// row is part of it, otherwise just the clicked row — so those toggles work
-    /// in bulk like the color / linetype / lineweight edits already do (#236).
+    /// Editing a selected cell changes the entire selection. A cell outside it
+    /// changes only its own layer (#236, #6074).
     pub(in crate::app) fn layer_row_action_targets(&self, i: usize, idx: usize) -> Vec<String> {
-        let Some(clicked) = self.tabs[i].layers.layers.get(idx).map(|l| l.name.clone()) else {
+        let panel = &self.tabs[i].layers;
+        let Some(clicked) = panel.layers.get(idx) else {
             return Vec::new();
         };
-        let selected = self.selected_layer_names(i);
-        if selected.iter().any(|n| n == &clicked) {
-            selected
+        if panel.selected_multi.contains(&idx) {
+            self.selected_layer_names(i)
         } else {
-            vec![clicked]
+            vec![clicked.name.clone()]
         }
+    }
+
+    pub(in crate::app) fn layer_row_action_handles(
+        &self,
+        i: usize,
+        idx: usize,
+    ) -> Vec<document::Handle> {
+        let layers = &self.tabs[i].scene.session.document.layers;
+        self.layer_row_action_targets(i, idx)
+            .iter()
+            .filter_map(|name| layers.get(name).map(|layer| layer.handle))
+            .collect()
     }
 
     /// Layer names for the current Layer-manager selection — every row in the
@@ -262,10 +272,10 @@ impl OpenCADStudio {
     /// property edits and deletion act on these.
     pub(in crate::app) fn selected_layer_names(&self, i: usize) -> Vec<String> {
         let panel = &self.tabs[i].layers;
-        let idxs: Vec<usize> = if panel.selected_multi.is_empty() {
-            panel.selected.into_iter().collect()
+        let idxs = if panel.selected_multi.is_empty() {
+            panel.selected.as_slice()
         } else {
-            panel.selected_multi.clone()
+            panel.selected_multi.as_slice()
         };
         idxs.iter()
             .filter_map(|&x| panel.layers.get(x).map(|l| l.name.clone()))
@@ -380,8 +390,6 @@ impl OpenCADStudio {
         let Some(idx) = self.layer_panel_index(i, &name) else {
             return Task::none();
         };
-        // Merging into this row keeps the selection it merges.
-        let merge_sources = self.tabs[i].layers.selected_names();
         let panel = &mut self.tabs[i].layers;
         panel.keys_active = true;
         // These two go by the selection there is, not by the row clicked.
@@ -389,12 +397,12 @@ impl OpenCADStudio {
             panel.select_shown(action == A::InvertSelection);
             return Task::none();
         }
-        if action == A::MergeHere {
-            // The selection stays as it is.
-        } else if !panel.selected_multi.contains(&idx) {
-            panel.selected_multi = vec![idx];
+        if action != A::MergeHere {
+            if !panel.selected_multi.contains(&idx) {
+                panel.selected_multi = vec![idx];
+            }
+            panel.selected = Some(idx);
         }
-        panel.selected = Some(idx);
         match action {
             A::SetCurrent => self.on_layer_set_current(),
             A::New => self.on_layer_new(),
@@ -437,10 +445,12 @@ impl OpenCADStudio {
                 Task::none()
             }
             A::MergeHere => {
-                let sources: Vec<String> = merge_sources
+                let sources: Vec<String> = panel
+                    .selected_names()
                     .into_iter()
                     .filter(|source| !source.eq_ignore_ascii_case(&name))
                     .collect();
+                panel.selected = Some(idx);
                 if sources.is_empty() {
                     self.command_line.push_info(
                         crate::t!(
@@ -542,16 +552,17 @@ impl OpenCADStudio {
             return Some(Task::none());
         }
         let panel = &self.tabs[i].layers;
-        if panel.tree_rename.is_some() {
+        if !panel.keys_active || !self.dock_panel_visible(crate::ui::dock::PanelId::Layers) {
             return None;
         }
-        if !panel.keys_active
+        if panel.tree_rename.is_some()
             || panel.editing.is_some()
             || panel.transparency_edit.is_some()
             || panel.description_edit.is_some()
-            || !self.dock_panel_visible(crate::ui::dock::PanelId::Layers)
         {
-            return None;
+            // Text inputs handle Ctrl+A themselves. A routed Select All must
+            // not fall through to the drawing while a cell is being edited.
+            return (key == "CTRL+A").then(Task::none);
         }
         // A running command keeps Esc and Delete for itself.
         if self.tabs[i].active_cmd.is_some() && matches!(key, "ESCAPE" | "DELETE") {
@@ -665,33 +676,35 @@ impl OpenCADStudio {
         layers.description_edit.take().is_some() || layers.transparency_edit.take().is_some()
     }
 
-    /// Apply the typed description to the layer as one undo step (#2610).
+    /// Apply the typed description to the selected rows as one undo step.
     pub(in crate::app) fn on_layer_description_commit(&mut self) -> Task<Message> {
         let i = self.active_tab;
         let Some((name, typed)) = self.tabs[i].layers.description_edit.take() else {
             return Task::none();
         };
         let typed = typed.trim().to_string();
-        let unchanged = self.tabs[i]
-            .scene
-            .session.document
-            .layers
-            .get(&name)
-            .is_none_or(|layer| layer.description == typed);
-        if unchanged {
+        let Some(idx) = self.layer_panel_index(i, &name) else {
+            return Task::none();
+        };
+        let mut targets = self.layer_row_action_targets(i, idx);
+        let layers = &self.tabs[i].scene.session.document.layers;
+        targets.retain(|name| {
+            layers
+                .get(name)
+                .is_some_and(|layer| layer.description != typed)
+        });
+        if targets.is_empty() {
             return Task::none();
         }
-        let undo = self.begin_layer_undo(i, "LAYER DESCRIPTION", std::slice::from_ref(&name));
-        if let Some(layer) = self.tabs[i].scene.session.document.layers.get_mut(&name) {
-            layer.description = typed.clone();
+        let undo = self.begin_layer_undo(i, "LAYER DESCRIPTION", &targets);
+        let tab = &mut self.tabs[i];
+        for name in &targets {
+            if let Some(layer) = tab.scene.session.document.layers.get_mut(name) {
+                layer.description.clone_from(&typed);
+            }
         }
-        if let Some(row) = self.tabs[i]
-            .layers
-            .layers
-            .iter_mut()
-            .find(|l| l.name == name)
-        {
-            row.description = typed;
+        for row in tab.layers.rows_named_mut(&targets) {
+            row.description.clone_from(&typed);
         }
         self.tabs[i].dirty = true;
         self.commit_layer_undo(i, undo);
@@ -1103,17 +1116,13 @@ impl OpenCADStudio {
                 .push_error(crate::t!("Transparency is a whole number from 0 to 90.").as_ref());
             return Task::none();
         };
-        let targets: Vec<String> = self
-            .layer_row_action_targets(i, idx)
-            .into_iter()
-            .filter(|target| {
-                self.tabs[i]
-                    .layers
-                    .layers
-                    .iter()
-                    .any(|l| &l.name == target && l.transparency != value)
+        let mut targets = self.layer_row_action_targets(i, idx);
+        let layers = &self.tabs[i].scene.session.document.layers;
+        targets.retain(|name| {
+            layers.get(name).is_some_and(|layer| {
+                (layer.transparency.as_percent() * 100.0).round() as i32 != value
             })
-            .collect();
+        });
         if targets.is_empty() {
             return Task::none();
         }
@@ -1123,14 +1132,9 @@ impl OpenCADStudio {
                 layer.transparency =
                     document::types::Transparency::from_percent(value as f64 / 100.0);
             }
-            if let Some(pl) = self.tabs[i]
-                .layers
-                .layers
-                .iter_mut()
-                .find(|l| &l.name == target)
-            {
-                pl.transparency = value;
-            }
+        }
+        for row in self.tabs[i].layers.rows_named_mut(&targets) {
+            row.transparency = value;
         }
         self.tabs[i].scene.invalidate_layer_dependencies(&targets);
         self.tabs[i].dirty = true;

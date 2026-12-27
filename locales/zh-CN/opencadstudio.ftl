@@ -3338,6 +3338,17 @@ inquiry =
     .massprop-total-area-2d = 合计 (__ocs_fmt_0__)  面积=__ocs_fmt_1__  周边=__ocs_fmt_2__  中心=(单位:千兆克;__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  面积=__ocs_fmt_1__  周边=__ocs_fmt_2__  中心=(单位:千兆克;__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
     .massprop-total-area-3d = 合计 (__ocs_fmt_0__)  面积=__ocs_fmt_1__  周边=__ocs_fmt_2__  中心=(单位:千兆克;__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-bounding-box = 边界框  X=__ocs_fmt_0__ 至 __ocs_fmt_1__  Y=__ocs_fmt_2__ 至 __ocs_fmt_3__
+    .massprop-moments-2d = 惯性矩  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-product-2d = 惯性积  XY=__ocs_fmt_0__
+    .massprop-radii-2d = 回转半径  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-principal-2d = 关于质心的主力矩  I=__ocs_fmt_0__ 沿 __ocs_fmt_1__  J=__ocs_fmt_2__ 沿 __ocs_fmt_3__
+    .massprop-moments-centroid = 关于质心的惯性矩  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  XY=__ocs_fmt_2__
+    .massprop-section-modulus = 截面模量  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-write-analysis = 将分析结果写入文件或表格? [File/Table/No] <No>:
+    .massprop-written = MASSPROP: 报告已写入 "__ocs_fmt_0__".
+    .massprop-write-failed = MASSPROP: 写入失败: __ocs_fmt_0__
+    .massprop-no-report = MASSPROP: 尚无报告。请先选择对象。
     .that-object-has-no-length-to-mark-select-a-lin = That object has no length to mark. Select a line or a curve.
 
 draw =
@@ -15913,3 +15924,11 @@ parts-list =
     .assembly = 子装配
     .ask-level = 指定要列出的级别数,1 到 __ocs_fmt_0__,或 [All] <__ocs_fmt_1__>:
     .point-or-level = 指定插入点或 [Level] (级别: __ocs_fmt_0__):
+
+sub-objects = 子对象（Ctrl+单击）
+    .heading = 子对象（Ctrl+单击）
+    .segments-and-edges = 线段和边
+    .faces = 面
+    .closed-areas = 封闭区域
+    .selected-parts = 所选部分
+    .corners-not-moved = 无法移动顶点：需要由平面和直边构成的实体，并且移动后形状仍然有效。

@@ -575,20 +575,7 @@ fn start_view_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opt
                     if name_refused(app, "VIEW", name) {
                         return Some(app.finish_dispatch(command_text));
                     }
-                    use document::types::Vector3;
-                    let mut view = app.tabs[i].scene.current_as_named_view(name);
-                    view.target = Vector3 {
-                        x: (a.0 + b.0) / 2.0,
-                        y: (a.1 + b.1) / 2.0,
-                        z: 0.0,
-                    };
-                    view.direction = Vector3 {
-                        x: 0.0,
-                        y: 0.0,
-                        z: 1.0,
-                    };
-                    view.width = (b.0 - a.0).abs();
-                    view.height = (b.1 - a.1).abs();
+                    let view = app.tabs[i].scene.window_as_named_view(name, a, b);
                     app.push_undo_snapshot(i, "VIEW");
                     app.tabs[i].scene.session.document.views.add_or_replace(view);
                     app.tabs[i].dirty = true;

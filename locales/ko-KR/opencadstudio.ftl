@@ -3361,6 +3361,17 @@ inquiry =
     .massprop-total-area-2d = 합계 (__ocs_fmt_0__) 면적=__ocs_fmt_1__ 둘레=__ocs_fmt_2__ 중심=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__ 면적=__ocs_fmt_1__ 둘레=__ocs_fmt_2__ 중심=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
     .massprop-total-area-3d = 합계 (__ocs_fmt_0__) 면적=__ocs_fmt_1__ 둘레=__ocs_fmt_2__ 중심=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-bounding-box = 경계 상자  X=__ocs_fmt_0__ ~ __ocs_fmt_1__  Y=__ocs_fmt_2__ ~ __ocs_fmt_3__
+    .massprop-moments-2d = 관성 모멘트  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-product-2d = 관성곱  XY=__ocs_fmt_0__
+    .massprop-radii-2d = 회전 반경  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-principal-2d = 도심에 대한 주 모멘트  I=__ocs_fmt_0__ 방향 __ocs_fmt_1__  J=__ocs_fmt_2__ 방향 __ocs_fmt_3__
+    .massprop-moments-centroid = 도심에 대한 관성 모멘트  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  XY=__ocs_fmt_2__
+    .massprop-section-modulus = 단면 계수  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-write-analysis = 분석 결과를 파일 또는 표로 쓰시겠습니까? [File/Table/No] <No>:
+    .massprop-written = MASSPROP: 보고서를 저장했습니다: "__ocs_fmt_0__".
+    .massprop-write-failed = MASSPROP: 쓰기 실패: __ocs_fmt_0__
+    .massprop-no-report = MASSPROP: 아직 보고서가 없습니다. 먼저 객체를 선택하십시오.
     .that-object-has-no-length-to-mark-select-a-lin = That object has no length to mark. Select a line or a curve.
 
 draw =
@@ -15937,3 +15948,11 @@ parts-list =
     .assembly = 하위 조립품
     .ask-level = 나열할 수준 수 지정 (1~__ocs_fmt_0__) 또는 [All] <__ocs_fmt_1__>:
     .point-or-level = 삽입점 지정 또는 [Level] (수준: __ocs_fmt_0__):
+
+sub-objects = 하위 객체 (Ctrl+클릭)
+    .heading = 하위 객체 (Ctrl+클릭)
+    .segments-and-edges = 세그먼트와 모서리
+    .faces = 면
+    .closed-areas = 닫힌 영역
+    .selected-parts = 선택한 부분
+    .corners-not-moved = 정점을 이동할 수 없습니다. 평평한 면과 직선 모서리로 된 솔리드여야 하고 이동 후에도 유효한 형상이어야 합니다.

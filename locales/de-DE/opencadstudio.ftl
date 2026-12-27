@@ -3362,6 +3362,17 @@ inquiry =
     .massprop-total-area-2d = Gesamt (__ocs_fmt_0__) Fläche=__ocs_fmt_1__ Umfang=__ocs_fmt_2__ Schwerpunkt=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__ Fläche=__ocs_fmt_1__ Umfang=__ocs_fmt_2__ Schwerpunkt=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
     .massprop-total-area-3d = Gesamt (__ocs_fmt_0__) Fläche=__ocs_fmt_1__ Umfang=__ocs_fmt_2__ Schwerpunkt=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-bounding-box = Umgrenzungsrahmen  X=__ocs_fmt_0__ bis __ocs_fmt_1__  Y=__ocs_fmt_2__ bis __ocs_fmt_3__
+    .massprop-moments-2d = Trägheitsmomente  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-product-2d = Deviationsmoment  XY=__ocs_fmt_0__
+    .massprop-radii-2d = Trägheitsradien  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-principal-2d = Hauptträgheitsmomente um den Schwerpunkt  I=__ocs_fmt_0__ entlang __ocs_fmt_1__  J=__ocs_fmt_2__ entlang __ocs_fmt_3__
+    .massprop-moments-centroid = Momente um den Schwerpunkt  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  XY=__ocs_fmt_2__
+    .massprop-section-modulus = Widerstandsmoment  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-write-analysis = Analyse in eine Datei oder Tabelle schreiben? [File/Table/No] <No>:
+    .massprop-written = MASSPROP: Bericht geschrieben in "__ocs_fmt_0__".
+    .massprop-write-failed = MASSPROP: Schreiben fehlgeschlagen: __ocs_fmt_0__
+    .massprop-no-report = MASSPROP: noch kein Bericht vorhanden. Wählen Sie zuerst Objekte.
     .that-object-has-no-length-to-mark-select-a-lin = That object has no length to mark. Select a line or a curve.
 
 draw =
@@ -15946,3 +15957,11 @@ parts-list =
     .assembly = Baugruppe
     .ask-level = Anzahl der aufzulistenden Ebenen angeben, 1 bis __ocs_fmt_0__, oder [All] <__ocs_fmt_1__>:
     .point-or-level = Einfügepunkt angeben oder [Level] (Ebene: __ocs_fmt_0__):
+
+sub-objects = Unterobjekte (Strg+Klick)
+    .heading = Unterobjekte (Strg+Klick)
+    .segments-and-edges = Segmente und Kanten
+    .faces = Flächen
+    .closed-areas = Geschlossene Bereiche
+    .selected-parts = Ausgewählte Teile
+    .corners-not-moved = Die Ecken konnten nicht verschoben werden: Dafür sind ein Volumenkörper mit ebenen Flächen und geraden Kanten und nach dem Verschieben eine gültige Form nötig.

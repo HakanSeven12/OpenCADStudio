@@ -1011,9 +1011,7 @@ impl OpenCADStudio {
                     }
                 }
                 app.plot_ui.plot_dialog = page_dialog;
-                if app.plot_ui.plot_dialog.area == "Display" {
-                    app.tabs[i].scene.restore_saved_camera();
-                }
+                app.aim_at_plotted_layout(name, (&original_layout, &original_camera));
                 if app.plot_ui.plot_dialog.style_missing && app.plot_ui.plot_dialog.apply_plot_styles {
                     return Err(format!(
                         "Plot style table '{}' is not loaded.",

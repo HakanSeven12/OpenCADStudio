@@ -170,6 +170,8 @@ impl OpenCADStudio {
         // The table is an existing field host; committing is routed below.
         if let Some(ed) = self.mtext_editor.as_mut() {
             ed.editing = Some(handle);
+            // A cell lies in its table, not in the working plane.
+            ed.axes = [DVec3::X, DVec3::Y];
             if formula.is_some() {
                 ed.cell_operands = operands;
                 ed.cell_operands_text = ed.content.text();

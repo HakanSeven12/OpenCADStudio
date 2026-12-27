@@ -843,7 +843,7 @@ fn explode_leader(leader: &document::entities::Leader, doc: &Document) -> Vec<En
                 }
             };
         }
-        out.extend(explode_leader_wire(wire, common));
+        out.extend(explode_leader_wire(wire, common, Default::default()));
     }
     out
 }
@@ -853,7 +853,8 @@ fn explode_multileader(
     doc: &Document,
     anno_scale: f32,
 ) -> Vec<EntityType> {
-    use crate::entities::multileader::block_content_insert;
+    use crate::entities::multileader::{block_content_insert, reading_axes};
+    use crate::entities::multileader_plane::{coordinates_of, vector};
     use crate::entities::multileader_text::LeaderText;
     use crate::scene::convert::multileader_tess::MultiLeaderTess;
     use document::entities::{mtext::{AttachmentPoint, DrawingDirection}, LeaderContentType};
@@ -888,9 +889,13 @@ fn explode_multileader(
     // Render only leader geometry, the first wire: keep text as MTEXT and
     // blocks as INSERTs. A landing may run on to a text, so that stays.
     // Keep path segments even when they coincide with a filled arrow's outline.
+    let plane = coordinates_of(ml);
     let mut geometry = ml.clone();
     if ml.content_type != LeaderContentType::MText {
+        // Without its block it goes by the plane of its leaders.
         geometry.content_type = LeaderContentType::None;
+        geometry.context.base_direction = vector(plane.x);
+        geometry.context.base_vertical = vector(plane.y);
     }
     geometry.context.arrowhead_size = 0.0;
     let tessellate = |geometry: &document::entities::MultiLeader| {
@@ -917,7 +922,7 @@ fn explode_multileader(
     let models = tessellate(&geometry);
     let mut pieces = models
         .first()
-        .map(|model| explode_leader_wire(model, common.clone()))
+        .map(|model| explode_leader_wire(model, common.clone(), plane))
         .unwrap_or_default();
     // The arrowheads: the leader drawn again with them, less the runs the
     // first pass already drew. A leader of type None draws neither, so only
@@ -957,18 +962,27 @@ fn explode_multileader(
         }
         model.points = points.into();
         model.points_low = points_low.into();
-        pieces.extend(explode_leader_wire(&model, common.clone()));
+        pieces.extend(explode_leader_wire(&model, common.clone(), plane));
     }
     let ctx = &ml.context;
     if let Some(shown) = LeaderText::shown(ml, doc, f64::from(anno_scale)) {
         let placed = shown.placed();
-        let [x, y, z] = placed.insertion;
+        let [x, y, elevation] = placed.insertion;
+        let in_the_drawing = |point| {
+            let at = placed.in_the_drawing(point);
+            Vector3::new(at.x, at.y, at.z)
+        };
         let mut text =
-            document::entities::MText::with_value(&ctx.text_string, Vector3::new(x, y, z));
+            document::entities::MText::with_value(&ctx.text_string, in_the_drawing([x, y]));
         text.common = common_for(ctx.text_color);
         text.height = shown.height;
         text.rectangle_width = ctx.text_width * shown.scale;
         text.rotation = placed.rotation;
+        if !plane.is_identity() {
+            let [reading, _] = reading_axes(ml);
+            text.rotation = reading.y.atan2(reading.x);
+            text.dwg_x_direction = Some(reading);
+        }
         text.attachment_point = AttachmentPoint::from(ctx.text_attachment_point as i16);
         if ctx.column_type != 0 {
             let columns = &mut text.column_data;
@@ -996,7 +1010,7 @@ fn explode_multileader(
         };
         // The line the leader carries on under the text.
         if let Some(rule) = placed.rule {
-            let [from, to] = rule.map(|[x, y]| Vector3::new(x, y, z));
+            let [from, to] = rule.map(in_the_drawing);
             let mut line = document::entities::Line::from_points(from, to);
             line.common = common;
             pieces.push(EntityType::Line(line));
@@ -1011,7 +1025,7 @@ fn explode_multileader(
                     document::entities::LwVertex::new(document::types::Vector2::new(x, y))
                 })
                 .to_vec();
-            frame.elevation = z;
+            frame.elevation = elevation;
             frame.normal = text.normal;
             pieces.push(EntityType::LwPolyline(frame));
         }
@@ -1027,9 +1041,11 @@ fn explode_multileader(
     pieces
 }
 
+/// The pieces of a leader drawn in `plane`.
 fn explode_leader_wire(
     model: &crate::display::wire_model::WireModel,
     common: EntityCommon,
+    plane: crate::entities::transform::WorkingPlane,
 ) -> Vec<EntityType> {
     let restore = |high: &[[f32; 3]], low: crate::display::point_residuals::ResidualView<'_>| -> Vec<Vector3> {
         high.iter()
@@ -1063,8 +1079,15 @@ fn explode_leader_wire(
             pieces.push(dim_seg(pair[0], pair[1], &common));
         }
     }
+    // A solid stores its corners in its object coordinates.
+    let corner = |at: Vector3| {
+        let at = plane.to_local(DVec3::new(at.x, at.y, at.z));
+        Vector3::new(at.x, at.y, at.z)
+    };
     for tri in fill.chunks_exact(3) {
-        let mut solid = document::entities::Solid::triangle(tri[0], tri[1], tri[2]);
+        let corners = [tri[0], tri[1], tri[2]].map(corner);
+        let mut solid = document::entities::Solid::triangle(corners[0], corners[1], corners[2]);
+        solid.normal = Vector3::new(plane.z.x, plane.z.y, plane.z.z);
         solid.common = common.clone();
         pieces.push(EntityType::Solid(solid));
     }

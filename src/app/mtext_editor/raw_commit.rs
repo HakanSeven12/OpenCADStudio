@@ -567,7 +567,10 @@ impl crate::app::OpenCADStudio {
             let ed = self.mtext_editor.as_mut().unwrap();
             ed.editing = Some(handle);
             if let Some(original) = original {
-                let degrees = format!("{:.6}", original.rotation.to_degrees());
+                ed.opened_rotation = crate::entities::mtext_plane::reading_angle(&original);
+                let plane = crate::entities::mtext_plane::own_plane(&original).unwrap_or_default();
+                ed.axes = [plane.x, plane.y];
+                let degrees = format!("{:.6}", ed.opened_rotation.to_degrees());
                 ed.rotation = degrees
                     .trim_end_matches('0')
                     .trim_end_matches('.')

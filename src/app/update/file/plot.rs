@@ -486,6 +486,65 @@ pub(crate) fn plot_owner_aci(scene: &crate::scene::Scene, wire: &mut crate::scen
 }
 
 
+fn is_orthographic(camera: &crate::scene::view::camera::Camera) -> bool {
+    matches!(camera.projection, crate::scene::view::camera::Projection::Orthographic)
+}
+
+/// The view a plot of the Model tab goes by, so that it plots the way it is seen. Its
+/// windows are framed in the view's own axes, right and up on the screen, from
+/// the drawing's origin.
+pub(in crate::app) struct PlotView {
+    /// Right, up and towards the eye.
+    axes: [glam::DVec3; 3],
+    /// In-plane turn (radians) of a plan: its content stays in the drawing's
+    /// coordinates and the page turns.
+    pub(in crate::app) twist: f64,
+    /// Of any other view, which lays its content flat from the point it looks at.
+    pub(in crate::app) camera: Option<crate::scene::view::camera::Camera>,
+}
+
+impl PlotView {
+    pub(in crate::app) fn plan(twist: f64) -> Self {
+        let (sin, cos) = twist.sin_cos();
+        let [right, up] = [[cos, sin, 0.0], [-sin, cos, 0.0]].map(glam::DVec3::from);
+        Self { axes: [right, up, glam::DVec3::Z], twist, camera: None }
+    }
+
+    pub(in crate::app) fn of(camera: &crate::scene::view::camera::Camera) -> Self {
+        let axes = [glam::Vec3::X, glam::Vec3::Y, glam::Vec3::Z]
+            .map(|axis| (camera.rotation * axis).as_dvec3());
+        let [right, _, eye] = axes;
+        if is_orthographic(camera) && eye.x.abs() <= 1e-5 && eye.y.abs() <= 1e-5 && eye.z > 0.0 {
+            let twist = right.y.atan2(right.x);
+            return Self::plan(if twist.abs() < 1e-6 { 0.0 } else { twist });
+        }
+        Self { axes, twist: 0.0, camera: Some(camera.clone()) }
+    }
+
+    pub(in crate::app) fn right(&self) -> glam::DVec3 {
+        self.axes[0]
+    }
+
+    /// Where a point of the drawing lies along the view's axes.
+    pub(in crate::app) fn place(&self, at: glam::DVec3) -> glam::DVec2 {
+        let [right, up, eye] = self.axes;
+        let flat = |at: glam::DVec3| glam::DVec2::new(at.dot(right), at.dot(up));
+        let Some(camera) = self.camera.as_ref().filter(|camera| !is_orthographic(camera)) else {
+            return flat(at);
+        };
+        // Farther from the eye than the point it looks at, it shows smaller.
+        let (offset, reach) = (at - camera.target, f64::from(camera.distance));
+        let depth = (reach - offset.dot(eye)).max(1e-3);
+        flat(camera.target) + flat(offset) * (reach / depth)
+    }
+
+    /// Where the content of a plot starts from along the view's axes.
+    fn content_origin(&self) -> glam::DVec2 {
+        let target = self.camera.as_ref().map(|camera| camera.target);
+        target.map_or(glam::DVec2::ZERO, |target| self.place(target))
+    }
+}
+
 pub(crate) fn plot_scene_content(
     scene: &crate::scene::Scene,
     paper_space_last: bool,
@@ -503,9 +562,21 @@ pub(crate) fn plot_scene_content_with_rasters(
     render_mode_override: Option<document::entities::ViewportRenderMode>,
     rasters: Vec<crate::app::control::ShadedViewportPlot>,
 ) -> PlotContent {
+    plot_scene_content_seen(scene, paper_space_last, render_mode_override, rasters, None)
+}
+
+/// [`plot_scene_content_with_rasters`], the Model tab laid flat as the camera
+/// `tab` shows it where one is given (see [`PlotView`]).
+fn plot_scene_content_seen(
+    scene: &crate::scene::Scene,
+    paper_space_last: bool,
+    render_mode_override: Option<document::entities::ViewportRenderMode>,
+    rasters: Vec<crate::app::control::ShadedViewportPlot>,
+    tab: Option<&crate::scene::view::camera::Camera>,
+) -> PlotContent {
     let skip: Vec<document::Handle> = rasters.iter().map(|raster| raster.handle).collect();
     let (mut paper_wires, mut model_wires) =
-        scene.plot_wire_groups_skipping(render_mode_override, &skip);
+        scene.plot_wire_groups_seen(render_mode_override, &skip, tab);
     // A viewport border plots whenever its layer plots, as in the reference
     // application: the page setup's plot-viewport-borders flag (off in its
     // layouts) does not hide it.
@@ -545,11 +616,30 @@ pub(crate) fn plot_scene_content_with_rasters(
             })
             .collect::<Vec<_>>()
     };
-    let paper_wires = with_depth(paper_wires);
+    let mut paper_wires = with_depth(paper_wires);
     let model_wires = with_depth(model_wires);
-    let mut paper_hatches = scene.paper_plot_hatches().as_ref().clone();
-    let mut paper_wipeouts = scene.paper_plot_wipeouts().as_ref().clone();
-    let mut paper_images = scene.paper_plot_images();
+    let pattern_wires = |wires: Vec<(crate::scene::WireModel, f32)>| {
+        wires
+            .into_iter()
+            .filter(|(wire, _)| wire.plot_visible)
+            .map(|(mut wire, draw_depth)| {
+                plot_owner_aci(scene, &mut wire);
+                crate::output::pdf_export::PlotWire { wire, draw_depth }
+            })
+            .collect::<Vec<_>>()
+    };
+    let (mut paper_hatches, mut paper_wipeouts, mut paper_images) = match tab {
+        Some(camera) => {
+            let (patterns, hatches, wipeouts, images) = scene.tab_view_fills(camera);
+            paper_wires.extend(pattern_wires(patterns));
+            (hatches, wipeouts, images)
+        }
+        None => (
+            scene.paper_plot_hatches().as_ref().clone(),
+            scene.paper_plot_wipeouts().as_ref().clone(),
+            scene.paper_plot_images(),
+        ),
+    };
     if revealed {
         paper_hatches.retain(|hatch| shown(hatch.entity));
         paper_wipeouts.retain(|wipeout| shown(wipeout.entity));
@@ -576,15 +666,20 @@ pub(crate) fn plot_scene_content_with_rasters(
             group_splits: splits,
             entity_layers,
             entity_plot_styles,
-            links: plot_links(scene),
+            // The areas of the links are those of a plan.
+            links: tab.map_or_else(|| plot_links(scene), |_| Vec::new()),
             destination: None,
             sheet_name: Some(scene.session.current_layout.clone()),
-            scales: plot_scale_areas(scene),
+            scales: match tab {
+                // Nothing measures the same all over a perspective.
+                Some(camera) if !is_orthographic(camera) => Vec::new(),
+                _ => plot_scale_areas(scene),
+            },
             object_data,
             object_of,
         };
     }
-    let (mut model_pattern_wires, model_hatches, model_wipeouts, mut model_images) =
+    let (model_pattern_wires, model_hatches, model_wipeouts, mut model_images) =
         scene.viewport_plot_fills_skipping(&skip);
     // A raster's edges draw at its depth in the draw order, and an image
     // sorts before a wire of the same depth: the lines lie over the image.
@@ -601,14 +696,7 @@ pub(crate) fn plot_scene_content_with_rasters(
         }
         model_images.push(raster.image);
     }
-    model_pattern_wires.retain(|(wire, _)| wire.plot_visible);
-    let model_pattern_wires = model_pattern_wires
-        .into_iter()
-        .map(|(mut wire, draw_depth)| {
-            plot_owner_aci(scene, &mut wire);
-            crate::output::pdf_export::PlotWire { wire, draw_depth }
-        })
-        .collect::<Vec<_>>();
+    let model_pattern_wires = pattern_wires(model_pattern_wires);
 
     let (wires, hatches, wipeouts, images, splits) = if paper_space_last {
         let splits = crate::output::pdf_export::PlotGroupSplits {
@@ -2219,6 +2307,23 @@ impl OpenCADStudio {
         }
     }
 
+    /// Points the camera the way the page of `layout` plots. The Model tab plots as it
+    /// was left, or as it shows where `shown`, the layout on the screen and its
+    /// camera, is that one. A sheet has a view only where it plots by its display.
+    pub(in crate::app) fn aim_at_plotted_layout(
+        &mut self,
+        layout: &str,
+        shown: (&str, &crate::scene::view::camera::Camera),
+    ) {
+        let scene = &mut self.tabs[self.active_tab].scene;
+        let is_model = layout.eq_ignore_ascii_case("Model");
+        if is_model && shown.0 == "Model" {
+            *scene.view_state.camera.borrow_mut() = shown.1.clone();
+        } else if is_model || self.plot_ui.plot_dialog.area == "Display" {
+            scene.restore_saved_camera();
+        }
+    }
+
     /// The pages of `sheets` in the active drawing, each layout plotted with
     /// its own page setup or with the page setup given beside it.
     pub(in crate::app) fn plot_layout_pages(
@@ -2283,9 +2388,7 @@ impl OpenCADStudio {
                     d.offset_y = d.paper_units.from_mm(y).to_string();
                 }
                 let dialog = self.plot_ui.plot_dialog.clone();
-                if dialog.area == "Display" {
-                    self.tabs[i].scene.restore_saved_camera();
-                }
+                self.aim_at_plotted_layout(name, (&original_layout, &original_camera));
                 // A table that is not found plots as no table at all (object
                 // colours and lineweights, `dialog_plot_style` is then None);
                 // the user is told once, after the last sheet.
@@ -2570,7 +2673,9 @@ impl OpenCADStudio {
             });
             *split = first;
         }
-        let mut content = plot_scene_content(scene, false, None);
+        let view = self.model_plot_view();
+        let mut content =
+            plot_scene_content_seen(scene, false, None, Vec::new(), view.camera.as_ref());
         let splits = &mut content.group_splits;
         keep(
             std::sync::Arc::make_mut(&mut content.wires),
@@ -2962,22 +3067,27 @@ impl OpenCADStudio {
             return Task::none();
         }
         let set: std::collections::HashSet<document::Handle> = handles.into_iter().collect();
-        // Union the AABBs of the picked entities' wires (world XY), matched by
-        // each wire's handle.
+        // Union the AABBs of the picked entities' wires (world XY, or as the
+        // view lays them flat), matched by each wire's handle.
+        let view = self.model_plot_view();
         let (x0, y0, x1, y1, any) = {
             let scene = &self.tabs[i].scene;
+            let picked = |w: &crate::scene::WireModel| {
+                crate::scene::Scene::handle_from_wire_name(&w.name).is_some_and(|h| set.contains(&h))
+            };
+            let boxes: Vec<[f32; 4]> = match &view.camera {
+                Some(camera) => {
+                    let (wires, _) = scene.plot_wire_groups_seen(None, &[], Some(camera));
+                    wires.iter().filter(|w| picked(w)).map(|w| w.aabb).collect()
+                }
+                None => scene.entity_wires().iter().filter(|w| picked(w)).map(|w| w.aabb).collect(),
+            };
             let mut x0 = f32::INFINITY;
             let mut y0 = f32::INFINITY;
             let mut x1 = f32::NEG_INFINITY;
             let mut y1 = f32::NEG_INFINITY;
             let mut any = false;
-            for w in scene.entity_wires().iter() {
-                let picked = crate::scene::Scene::handle_from_wire_name(&w.name)
-                    .is_some_and(|h| set.contains(&h));
-                if !picked {
-                    continue;
-                }
-                let [ax0, ay0, ax1, ay1] = w.aabb;
+            for [ax0, ay0, ax1, ay1] in boxes {
                 if ax0.is_finite() && ay0.is_finite() && ax1.is_finite() && ay1.is_finite() {
                     x0 = x0.min(ax0);
                     y0 = y0.min(ay0);
@@ -3006,12 +3116,17 @@ impl OpenCADStudio {
         // built its page before returning, so restoring here is final.
         let previous_area = self.plot_ui.plot_dialog.area.clone();
         self.plot_ui.plot_dialog.area = "Window".into();
-        self.plot_ui.plot_window = Some(self.view_frame_box((
-            (x0 - mx) as f64,
-            (y0 - my) as f64,
-            (x1 + mx) as f64,
-            (y1 + my) as f64,
-        )));
+        let window = ((x0 - mx) as f64, (y0 - my) as f64, (x1 + mx) as f64, (y1 + my) as f64);
+        let from = view.content_origin();
+        self.plot_ui.plot_window = Some(match view.camera {
+            Some(_) => (
+                window.0 + from.x,
+                window.1 + from.y,
+                window.2 + from.x,
+                window.3 + from.y,
+            ),
+            None => self.view_frame_box(window),
+        });
         let path = self.quick_print_path();
         let task = self.on_plot_window_export_path_some(path);
         self.plot_ui.plot_dialog.area = previous_area;
@@ -4771,6 +4886,10 @@ impl OpenCADStudio {
     }
 
     pub(in crate::app) fn limits_plot_job(&self) -> Option<PdfPageInput> {
+        // The limits are those of a plan; any other view plots whole.
+        if self.model_plot_view().camera.is_some() {
+            return self.extents_plot_job();
+        }
         let (min, max) = self.tabs[self.active_tab].scene.current_drawing_limits()?;
         self.area_plot_job(self.view_frame_box((min.x, min.y, max.x, max.y)))
     }
@@ -4789,18 +4908,46 @@ impl OpenCADStudio {
         let half_w = view.width.abs() * 0.5;
         let half_h = view.height.abs() * 0.5;
         (half_w > 1e-9 && half_h > 1e-9).then_some(())?;
-        let center = crate::scene::named_view_center(view);
-        let (cx, cy) = (center.x, center.y);
-        self.area_plot_job(self.view_frame_box((
-            cx - half_w,
-            cy - half_h,
-            cx + half_w,
-            cy + half_h,
-        )))
+        let scene = &self.tabs[self.active_tab].scene;
+        // It plots the way it is saved, whatever the screen shows.
+        let through = match scene.session.current_layout.as_str() {
+            "Model" => PlotView::of(&scene.camera_of_named_view(view)),
+            _ => PlotView::plan(0.0),
+        };
+        let center = through.place(crate::scene::named_view_center(view));
+        self.area_plot_job_seen(
+            (center.x - half_w, center.y - half_h, center.x + half_w, center.y + half_h),
+            &through,
+        )
     }
 
     pub(in crate::app) fn extents_plot_job(&self) -> Option<PdfPageInput> {
         let scene = &self.tabs[self.active_tab].scene;
+        let view = self.model_plot_view();
+        if let Some(camera) = &view.camera {
+            // An eye among the objects has some beside it and behind it, which take no
+            // end of paper: it plots what it sees.
+            if !is_orthographic(camera) && self.model_reaches_the_eye(camera) {
+                return self.display_plot_job();
+            }
+            let mut content = plot_scene_content_seen(
+                scene,
+                self.plot_ui.plot_dialog.paperspace_last,
+                plot_render_mode_override(&self.plot_ui.plot_dialog),
+                Vec::new(),
+                Some(camera),
+            );
+            // Construction lines have no end, and count for no extents.
+            let endless = |wire: &crate::output::pdf_export::PlotWire| {
+                let handle = crate::scene::Scene::handle_from_wire_name(&wire.name);
+                let entity = handle.and_then(|handle| scene.session.document.get_entity(handle));
+                matches!(entity, Some(AcadEntityType::XLine(_) | AcadEntityType::Ray(_)))
+            };
+            std::sync::Arc::make_mut(&mut content.wires).retain(|wire| !endless(wire));
+            let (x0, y0, x1, y1) = plot_content_extents(&content)?;
+            let from = view.content_origin();
+            return self.area_plot_job((x0 + from.x, y0 + from.y, x1 + from.x, y1 + from.y));
+        }
         if scene.session.current_layout == "Model" {
             if let Some((min, max)) = scene.visible_block_bounds(scene.model_space_block_handle()) {
                 return self.area_plot_job(self.view_frame_box((min.x, min.y, max.x, max.y)));
@@ -4817,28 +4964,26 @@ impl OpenCADStudio {
         self.area_plot_job(extents)
     }
 
-    /// In-plane turn (radians) of a top-down orthographic model view. Model
-    /// plot windows are framed in the view's own axes, so a twisted view
-    /// plots the way it is seen.
-    pub(in crate::app) fn model_plot_twist(&self) -> f64 {
+    /// Whether part of the model lies beside the eye of `camera` or behind it.
+    fn model_reaches_the_eye(&self, camera: &crate::scene::view::camera::Camera) -> bool {
+        let Some((min, max)) = self.tabs[self.active_tab].scene.model_space_extents() else {
+            return false;
+        };
+        let eye = (camera.rotation * glam::Vec3::Z).as_dvec3();
+        let corners = (0..8).map(|i| {
+            let pick = |bit: usize| if i & bit == 0 { min } else { max };
+            glam::DVec3::new(pick(1).x, pick(2).y, pick(4).z)
+        });
+        let nearest = f64::from(camera.distance) * 0.99;
+        corners.into_iter().any(|at| (at - camera.target).dot(eye) > nearest)
+    }
+
+    /// The view the Model tab shows, which its plots go by; a sheet plots flat.
+    pub(in crate::app) fn model_plot_view(&self) -> PlotView {
         let scene = &self.tabs[self.active_tab].scene;
-        if scene.session.current_layout != "Model" {
-            return 0.0;
-        }
-        let camera = scene.view_state.camera.borrow();
-        if camera.projection != crate::scene::view::camera::Projection::Orthographic {
-            return 0.0;
-        }
-        let eye = camera.rotation * glam::Vec3::Z;
-        if eye.x.abs() > 1e-5 || eye.y.abs() > 1e-5 || eye.z <= 0.0 {
-            return 0.0;
-        }
-        let x = camera.rotation * glam::Vec3::X;
-        let twist = (x.y as f64).atan2(x.x as f64);
-        if twist.abs() < 1e-6 {
-            0.0
-        } else {
-            twist
+        match scene.session.current_layout.as_str() {
+            "Model" => PlotView::of(&scene.view_state.camera.borrow()),
+            _ => PlotView::plan(0.0),
         }
     }
 
@@ -4847,8 +4992,9 @@ impl OpenCADStudio {
         &self,
         (x0, y0, x1, y1): (f64, f64, f64, f64),
     ) -> (f64, f64, f64, f64) {
+        let twist = self.model_plot_view().twist;
         let [x0, y0, x1, y1] =
-            crate::output::plot::turned_bounds(-self.model_plot_twist(), [x0, y0, x1, y1]);
+            crate::output::plot::turned_bounds(-twist, [x0, y0, x1, y1]);
         (x0, y0, x1, y1)
     }
 
@@ -4877,7 +5023,18 @@ impl OpenCADStudio {
             width: viewport.width,
             height: viewport.height,
         };
-        let (sin, cos) = (-self.model_plot_twist()).sin_cos();
+        let view = self.model_plot_view();
+        if let Some(camera) = &view.camera {
+            let half_h = f64::from(camera.ortho_size());
+            let half_w = half_h * f64::from(viewport.width / viewport.height);
+            let middle = view.content_origin();
+            return (half_w > 1e-6 && half_h > 1e-6).then_some((
+                middle.x - half_w,
+                middle.y - half_h,
+                middle.x + half_w,
+                middle.y + half_h,
+            ));
+        }
         let camera = scene.view_state.camera.borrow();
         let mut x0 = f64::INFINITY;
         let mut y0 = f64::INFINITY;
@@ -4890,12 +5047,11 @@ impl OpenCADStudio {
             iced::Point::new(0.0, bounds.height),
         ] {
             let world = camera.unproject_on_plane(point, bounds, glam::Vec3::Z, glam::DVec3::ZERO);
-            let world =
-                glam::DVec2::new(cos * world.x - sin * world.y, sin * world.x + cos * world.y);
-            x0 = x0.min(world.x);
-            y0 = y0.min(world.y);
-            x1 = x1.max(world.x);
-            y1 = y1.max(world.y);
+            let seen = view.place(world);
+            x0 = x0.min(seen.x);
+            y0 = y0.min(seen.y);
+            x1 = x1.max(seen.x);
+            y1 = y1.max(seen.y);
         }
         (x0.is_finite()
             && y0.is_finite()
@@ -4984,9 +5140,22 @@ impl OpenCADStudio {
     /// Render a selected rectangle through one shared Model/Paper path. The
     /// window may lie partly or wholly outside a paper sheet.
     pub(in crate::app) fn area_plot_job(&self, window: (f64, f64, f64, f64)) -> Option<PdfPageInput> {
+        self.area_plot_job_seen(window, &self.model_plot_view())
+    }
+
+    /// [`Self::area_plot_job`] of a window framed in `view`, which the Model tab
+    /// plots as.
+    fn area_plot_job_seen(
+        &self,
+        window: (f64, f64, f64, f64),
+        view: &PlotView,
+    ) -> Option<PdfPageInput> {
         use crate::entities::layout_sheet::{window_to_printable, PlotScale};
         let i = self.active_tab;
-        let (x0, y0, x1, y1) = window;
+        // What a camera laid flat starts from the point it looks at.
+        let from = view.content_origin();
+        let (x0, y0, x1, y1) =
+            (window.0 - from.x, window.1 - from.y, window.2 - from.x, window.3 - from.y);
         if (x1 - x0) < 1e-6 || (y1 - y0) < 1e-6 {
             return None;
         }
@@ -5027,13 +5196,15 @@ impl OpenCADStudio {
         let scene = &self.tabs[i].scene;
         // The window is in the view's own axes; keep what its turned outline
         // touches in world space.
-        let twist = self.model_plot_twist();
+        let twist = view.twist;
         let [wx0, wy0, wx1, wy1] =
             crate::output::plot::turned_bounds(twist, [x0, y0, x1, y1]).map(|v| v as f32);
-        let mut content = plot_scene_content(
+        let mut content = plot_scene_content_seen(
             scene,
             self.plot_ui.plot_dialog.paperspace_last,
             plot_render_mode_override(&self.plot_ui.plot_dialog),
+            Vec::new(),
+            view.camera.as_ref(),
         );
         let in_window = |wire: &crate::output::pdf_export::PlotWire| {
             wire.name != "paper_printable_area"
@@ -5075,7 +5246,7 @@ impl OpenCADStudio {
             clip,
             options: Self::pdf_plot_options(&self.plot_ui.plot_dialog),
             plot_style: self.dialog_plot_style(&self.plot_ui.plot_dialog),
-            geopdf: (twist == 0.0)
+            geopdf: (twist == 0.0 && view.camera.is_none())
                 .then(|| self.geopdf_frame_for_window(window).ok().flatten())
                 .flatten(),
         })

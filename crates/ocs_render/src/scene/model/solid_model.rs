@@ -330,6 +330,29 @@ pub fn face_outline(body: &Brep, face: u32) -> Vec<Vec<[f64; 3]>> {
         .collect()
 }
 
+/// The facets `body` is drawn with, each with its face.
+pub fn facets(body: &Brep) -> Vec<(u32, [DVec3; 3])> {
+    let Some(mesh) = tessellate(body, DisplayTolerance::new(DEFAULT_ANGLE)) else {
+        return Vec::new();
+    };
+    (mesh.triangles.iter().zip(&mesh.triangle_faces))
+        .map(|(triangle, face)| (*face, triangle.map(|index| DVec3::from_array(mesh.positions[index]))))
+        .collect()
+}
+
+/// A point inside each face of `body` that no other face passes through: the
+/// middle of its largest facet.
+pub fn face_points(body: &Brep) -> std::collections::HashMap<u32, [f64; 3]> {
+    let mut best: std::collections::HashMap<u32, (f64, [f64; 3])> = std::collections::HashMap::new();
+    for (face, [a, b, c]) in facets(body) {
+        let area = (b - a).cross(c - a).length();
+        if best.get(&face).is_none_or(|(largest, _)| area > *largest) {
+            best.insert(face, (area, ((a + b + c) / 3.0).to_array()));
+        }
+    }
+    best.into_iter().map(|(face, (_, point))| (face, point)).collect()
+}
+
 /// Planar face nearest a world-space surface pick.
 pub fn nearest_planar_face(body: &Brep, pick: [f64; 3]) -> Option<u32> {
     let p = DVec3::from_array(pick);

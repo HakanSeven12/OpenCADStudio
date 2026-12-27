@@ -3361,6 +3361,17 @@ inquiry =
     .massprop-total-area-2d = Общо (__ocs_fmt_0__)  Площ=__ocs_fmt_1__  Периметър=__ocs_fmt_2__  Центроид=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  Площ=__ocs_fmt_1__  Периметър=__ocs_fmt_2__  Центроид=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
     .massprop-total-area-3d = Общо (__ocs_fmt_0__)  Площ=__ocs_fmt_1__  Периметър=__ocs_fmt_2__  Центроид=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-bounding-box = Ограждаща кутия  X=__ocs_fmt_0__ до __ocs_fmt_1__  Y=__ocs_fmt_2__ до __ocs_fmt_3__
+    .massprop-moments-2d = Инерционни моменти  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-product-2d = Центробежен инерционен момент  XY=__ocs_fmt_0__
+    .massprop-radii-2d = Радиуси на инерция  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-principal-2d = Главни моменти спрямо центъра на тежестта  I=__ocs_fmt_0__ по __ocs_fmt_1__  J=__ocs_fmt_2__ по __ocs_fmt_3__
+    .massprop-moments-centroid = Моменти спрямо центроида  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  XY=__ocs_fmt_2__
+    .massprop-section-modulus = Съпротивителен момент  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-write-analysis = Запис на анализа във файл или таблица? [File/Table/No] <No>:
+    .massprop-written = MASSPROP: отчетът е записан в "__ocs_fmt_0__".
+    .massprop-write-failed = MASSPROP: записът е неуспешен: __ocs_fmt_0__
+    .massprop-no-report = MASSPROP: все още няма отчет. Първо изберете обекти.
     .that-object-has-no-length-to-mark-select-a-lin = That object has no length to mark. Select a line or a curve.
 
 draw =
@@ -15948,3 +15959,11 @@ parts-list =
     .assembly = Възел
     .ask-level = Задайте колко нива да се покажат, от 1 до __ocs_fmt_0__, или [All] <__ocs_fmt_1__>:
     .point-or-level = Задайте точка на вмъкване или [Level] (ниво: __ocs_fmt_0__):
+
+sub-objects = Подобекти (Ctrl+щракване)
+    .heading = Подобекти (Ctrl+щракване)
+    .segments-and-edges = Сегменти и ръбове
+    .faces = Стени
+    .closed-areas = Затворени области
+    .selected-parts = Избрани части
+    .corners-not-moved = Върховете не могат да бъдат преместени: нужно е тяло с плоски стени и прави ръбове и валидна форма след преместването.

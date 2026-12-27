@@ -3361,6 +3361,17 @@ inquiry =
     .massprop-total-area-2d = Totale (__ocs_fmt_0__) Area=__ocs_fmt_1__ Perimetro=__ocs_fmt_2__ Centroide=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__ Area=__ocs_fmt_1__ Perimetro=__ocs_fmt_2__ Centroide=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
     .massprop-total-area-3d = Totale (__ocs_fmt_0__) Area=__ocs_fmt_1__ Perimetro=__ocs_fmt_2__ Centroide=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-bounding-box = Riquadro di delimitazione  X=__ocs_fmt_0__ a __ocs_fmt_1__  Y=__ocs_fmt_2__ a __ocs_fmt_3__
+    .massprop-moments-2d = Momenti d'inerzia  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-product-2d = Prodotto d'inerzia  XY=__ocs_fmt_0__
+    .massprop-radii-2d = Raggi di girazione  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-principal-2d = Momenti principali rispetto al baricentro  I=__ocs_fmt_0__ lungo __ocs_fmt_1__  J=__ocs_fmt_2__ lungo __ocs_fmt_3__
+    .massprop-moments-centroid = Momenti rispetto al baricentro  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  XY=__ocs_fmt_2__
+    .massprop-section-modulus = Modulo di resistenza  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-write-analysis = Scrivere l'analisi in un file o in una tabella? [File/Table/No] <No>:
+    .massprop-written = MASSPROP: rapporto scritto in "__ocs_fmt_0__".
+    .massprop-write-failed = MASSPROP: scrittura non riuscita: __ocs_fmt_0__
+    .massprop-no-report = MASSPROP: non c'è ancora un rapporto. Selezionare prima gli oggetti.
     .that-object-has-no-length-to-mark-select-a-lin = That object has no length to mark. Select a line or a curve.
 
 draw =
@@ -15947,3 +15958,11 @@ parts-list =
     .assembly = Assieme
     .ask-level = Specificare quanti livelli elencare, da 1 a __ocs_fmt_0__, o [All] <__ocs_fmt_1__>:
     .point-or-level = Specificare il punto di inserimento o [Level] (livello: __ocs_fmt_0__):
+
+sub-objects = Sotto-oggetti (Ctrl+clic)
+    .heading = Sotto-oggetti (Ctrl+clic)
+    .segments-and-edges = Segmenti e spigoli
+    .faces = Facce
+    .closed-areas = Aree chiuse
+    .selected-parts = Parti selezionate
+    .corners-not-moved = Impossibile spostare i vertici: serve un solido con facce piane e spigoli rettilinei, e una forma valida dopo lo spostamento.

@@ -9,6 +9,7 @@ use document::{Document, EntityType};
 
 use super::{turns_back, EntityTransform};
 use crate::entities::attribute::{attribute_line, definition_line};
+use crate::entities::mtext_plane::{on_the_level, reading_angle};
 use crate::entities::single_line::{turned_over, LineSpec};
 use crate::entities::text::text_line;
 
@@ -73,7 +74,7 @@ pub fn capture_text_orient(e: &EntityType, document: &Document) -> Option<TextOr
             let line = a.embedded_mtext.is_none().then(|| ink(attribute_line(a), &a.text_style));
             (a.rotation, a.oblique_angle, line.flatten())
         }
-        EntityType::MText(m) => (m.rotation, 0.0, None),
+        EntityType::MText(m) => (reading_angle(m), 0.0, None),
         EntityType::Leader(l) if !l.annotation_handle.is_null() => {
             let along = l.horizontal_direction;
             (along.y.atan2(along.x), 0.0, None)
@@ -217,13 +218,8 @@ pub fn make_readable(e: &mut EntityType, o: &TextOrient, flat: bool) {
                 }
             }
         }
-        EntityType::MText(m) => {
-            if !in_plane(&m.normal) {
-                m.rotation = o.rotation;
-                return;
-            }
-            readable_paragraph(m, o.rotation);
-        }
+        // It is read in its own plane, wherever the mirror took that (measured).
+        EntityType::MText(m) => on_the_level(m, |m| readable_paragraph(m, o.rotation)),
         // A leader runs the way its text now reads.
         EntityType::Leader(l) => {
             let along = l.horizontal_direction;
@@ -245,9 +241,9 @@ pub fn faces_up(normal: &Vector3) -> bool {
 /// already reflects the baseline rotation to `2·axis − rot`; the reflected glyph
 /// frame is that rotation plus 180° with the backward bit (`0x2`) toggled, which
 /// is what the format holds (upside-down `0x4` untouched). Toggling — not setting —
-/// keeps a double mirror an involution. Only single-line TEXT carries group 71;
-/// MTEXT / Shape keep the reflected rotation (readable-but-rotated), which is
-/// standard-conforming.
+/// keeps a double mirror an involution. Only single-line TEXT carries group 71; an
+/// MTEXT turns its normal round instead (measured). A Shape keeps the reflected
+/// rotation (readable-but-rotated), which is standard-conforming.
 /// The backward glyphs are the mirror image, slant included, so the oblique
 /// angle the reflected baseline negated comes back.
 pub fn mirror_true_text_flags(e: &mut EntityType) {
@@ -267,6 +263,7 @@ pub fn mirror_true_text_flags(e: &mut EntityType) {
             &mut a.rotation,
             &mut a.oblique_angle,
         ),
+        EntityType::MText(m) => return m.normal = -m.normal,
         _ => return,
     };
     *flags ^= 0x2;

@@ -174,6 +174,8 @@ impl Scene {
                     }
                     placed.instance_color = Some(color);
                     placed.edge_color = Some(color);
+                    placed.edge_weight_px =
+                        Some(context.style_for(document, &painted(entity, paint)).3);
                     placed.instance_handle = Some(context.root_handle);
                     placed.instance_path = context.insert_handles();
                     placed.effective_layer = Some(Arc::clone(&layer));

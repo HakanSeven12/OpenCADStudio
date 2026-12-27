@@ -3362,6 +3362,17 @@ inquiry =
     .massprop-total-area-2d = Jami (__ocs_fmt_0__)  Maydon=__ocs_fmt_1__  Perimetr=__ocs_fmt_2__  Massa markazi=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  Maydon=__ocs_fmt_1__  Perimetr=__ocs_fmt_2__  Massa markazi=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
     .massprop-total-area-3d = Jami (__ocs_fmt_0__)  Maydon=__ocs_fmt_1__  Perimetr=__ocs_fmt_2__  Massa markazi=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-bounding-box = Chegaralovchi quti  X=__ocs_fmt_0__ – __ocs_fmt_1__  Y=__ocs_fmt_2__ – __ocs_fmt_3__
+    .massprop-moments-2d = Inersiya momentlari  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-product-2d = Inersiya koʻpaytmasi  XY=__ocs_fmt_0__
+    .massprop-radii-2d = Aylaniş radiuslari  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-principal-2d = Massa markazi böyiça asosiy momentlar  I=__ocs_fmt_0__ yoʻnalish __ocs_fmt_1__  J=__ocs_fmt_2__ yoʻnalish __ocs_fmt_3__
+    .massprop-moments-centroid = Markazga nisbatan momentlar  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  XY=__ocs_fmt_2__
+    .massprop-section-modulus = Kesim moduli  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-write-analysis = Tahlil faylga yoki jadvalga yozilsinmi? [File/Table/No] <No>:
+    .massprop-written = MASSPROP: hisobot yozildi: "__ocs_fmt_0__".
+    .massprop-write-failed = MASSPROP: yozib boʻlmadi: __ocs_fmt_0__
+    .massprop-no-report = MASSPROP: hali hisobot yoʻq. Avval obyektlarni tanlang.
     .that-object-has-no-length-to-mark-select-a-lin = That object has no length to mark. Select a line or a curve.
 
 draw =
@@ -15947,3 +15958,11 @@ parts-list =
     .assembly = Yigʻma
     .ask-level = Nechta daraja koʻrsatilishini kiriting, 1 dan __ocs_fmt_0__ gacha, yoki [All] <__ocs_fmt_1__>:
     .point-or-level = Joylash nuqtasini belgilang yoki [Level] (daraja: __ocs_fmt_0__):
+
+sub-objects = Quyi obyektlar (Ctrl+bosish)
+    .heading = Quyi obyektlar (Ctrl+bosish)
+    .segments-and-edges = Segmentlar va qirralar
+    .faces = Yoqlar
+    .closed-areas = Yopiq sohalar
+    .selected-parts = Tanlangan qismlar
+    .corners-not-moved = Uchlarni ko‘chirib bo‘lmadi: buning uchun tekis yoqli va to‘g‘ri qirrali jism hamda ko‘chirishdan keyin yaroqli shakl kerak.

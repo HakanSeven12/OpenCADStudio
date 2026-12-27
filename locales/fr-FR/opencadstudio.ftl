@@ -3362,6 +3362,17 @@ inquiry =
     .massprop-total-area-2d = Total (__ocs_fmt_0__) Superficie=__ocs_fmt_1__ Périmètre=__ocs_fmt_2__ Centroid=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__ Superficie=__ocs_fmt_1__ Périmètre=__ocs_fmt_2__ Centroid=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
     .massprop-total-area-3d = Total (__ocs_fmt_0__) Superficie=__ocs_fmt_1__ Périmètre=__ocs_fmt_2__ Centroid=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-bounding-box = Boîte englobante  X=__ocs_fmt_0__ à __ocs_fmt_1__  Y=__ocs_fmt_2__ à __ocs_fmt_3__
+    .massprop-moments-2d = Moments d'inertie  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-product-2d = Produit d'inertie  XY=__ocs_fmt_0__
+    .massprop-radii-2d = Rayons de giration  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-principal-2d = Moments principaux au centre de gravité  I=__ocs_fmt_0__ suivant __ocs_fmt_1__  J=__ocs_fmt_2__ suivant __ocs_fmt_3__
+    .massprop-moments-centroid = Moments par rapport au centre de gravité  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  XY=__ocs_fmt_2__
+    .massprop-section-modulus = Module de flexion  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-write-analysis = Écrire l'analyse dans un fichier ou un tableau ? [File/Table/No] <No>:
+    .massprop-written = MASSPROP: rapport écrit dans "__ocs_fmt_0__".
+    .massprop-write-failed = MASSPROP: échec de l'écriture: __ocs_fmt_0__
+    .massprop-no-report = MASSPROP: aucun rapport pour l'instant. Sélectionnez d'abord des objets.
     .that-object-has-no-length-to-mark-select-a-lin = That object has no length to mark. Select a line or a curve.
 
 draw =
@@ -15948,3 +15959,11 @@ parts-list =
     .assembly = Sous-ensemble
     .ask-level = Spécifiez le nombre de niveaux à lister, de 1 à __ocs_fmt_0__, ou [All] <__ocs_fmt_1__> :
     .point-or-level = Spécifiez le point d'insertion ou [Level] (niveau : __ocs_fmt_0__) :
+
+sub-objects = Sous-objets (Ctrl+clic)
+    .heading = Sous-objets (Ctrl+clic)
+    .segments-and-edges = Segments et arêtes
+    .faces = Faces
+    .closed-areas = Zones fermées
+    .selected-parts = Parties sélectionnées
+    .corners-not-moved = Les sommets n'ont pas pu être déplacés : il faut un solide à faces planes et à arêtes droites, et une forme valide après le déplacement.

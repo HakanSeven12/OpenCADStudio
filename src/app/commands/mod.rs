@@ -101,6 +101,7 @@ mod layer_variable_tests;
 mod list_units_tests;
 #[cfg(test)]
 mod massprop_units_tests;
+pub(in crate::app) mod massprop;
 #[cfg(test)]
 mod named_selection_reveal_tests;
 #[cfg(test)]
@@ -1823,6 +1824,7 @@ inventory::submit!(crate::command::CommandRegistration {
         "REVCLOUDAPPROXARCLEN",
         "PELLIPSE",
         "SELECTIONCYCLING",
+        "SELECTIONMODES",
         "VPCONTROL",
         "OSNAPZ",
         "GEOMARKERVISIBILITY",

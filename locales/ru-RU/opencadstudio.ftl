@@ -3366,6 +3366,17 @@ inquiry =
     .massprop-total-area-2d = Итого (__ocs_fmt_0__) Площадь =__ocs_fmt_1__ Периметр =__ocs_fmt_2__ Центроид =(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__ Площадь =__ocs_fmt_1__ Периметр =__ocs_fmt_2__ Центроид =(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
     .massprop-total-area-3d = Итого (__ocs_fmt_0__) Площадь =__ocs_fmt_1__ Периметр =__ocs_fmt_2__ Центроид =(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-bounding-box = Ограничивающая рамка  X=__ocs_fmt_0__ до __ocs_fmt_1__  Y=__ocs_fmt_2__ до __ocs_fmt_3__
+    .massprop-moments-2d = Моменты инерции  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-product-2d = Центробежный момент инерции  XY=__ocs_fmt_0__
+    .massprop-radii-2d = Радиусы инерции  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-principal-2d = Главные моменты относительно центра масс  I=__ocs_fmt_0__ вдоль __ocs_fmt_1__  J=__ocs_fmt_2__ вдоль __ocs_fmt_3__
+    .massprop-moments-centroid = Моменты относительно центра тяжести  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  XY=__ocs_fmt_2__
+    .massprop-section-modulus = Момент сопротивления  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-write-analysis = Записать анализ в файл или таблицу? [File/Table/No] <No>:
+    .massprop-written = MASSPROP: отчёт записан в "__ocs_fmt_0__".
+    .massprop-write-failed = MASSPROP: ошибка записи: __ocs_fmt_0__
+    .massprop-no-report = MASSPROP: отчёта ещё нет. Сначала выберите объекты.
     .that-object-has-no-length-to-mark-select-a-lin = That object has no length to mark. Select a line or a curve.
 
 draw =
@@ -15953,3 +15964,11 @@ parts-list =
     .assembly = Узел
     .ask-level = Укажите число уровней в списке, от 1 до __ocs_fmt_0__, или [All] <__ocs_fmt_1__>:
     .point-or-level = Укажите точку вставки или [Level] (уровень: __ocs_fmt_0__):
+
+sub-objects = Подобъекты (Ctrl+щелчок)
+    .heading = Подобъекты (Ctrl+щелчок)
+    .segments-and-edges = Сегменты и рёбра
+    .faces = Грани
+    .closed-areas = Замкнутые области
+    .selected-parts = Выбранные части
+    .corners-not-moved = Не удалось переместить вершины: нужно тело с плоскими гранями и прямыми рёбрами и корректная форма после перемещения.

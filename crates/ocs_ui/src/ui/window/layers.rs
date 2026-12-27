@@ -1145,6 +1145,17 @@ impl LayerPanel {
         )
     }
 
+    /// Visit the affected rows in one pass, even after Select All.
+    pub fn rows_named_mut<'a>(
+        &'a mut self,
+        names: &'a [String],
+    ) -> impl Iterator<Item = &'a mut Layer> {
+        let names: rustc_hash::FxHashSet<_> = names.iter().collect();
+        self.layers
+            .iter_mut()
+            .filter(move |row| names.contains(&row.name))
+    }
+
     /// The selected rows' layer names.
     pub fn selected_names(&self) -> Vec<String> {
         let mut rows = self.selected_multi.clone();
@@ -1457,13 +1468,20 @@ impl LayerPanel {
     pub fn select_shown(&mut self, invert: bool) {
         let mut rows = self.visible_indices();
         if invert {
-            rows.retain(|row| self.selected != Some(*row) && !self.selected_multi.contains(row));
+            let selected: rustc_hash::FxHashSet<_> = self
+                .selected_multi
+                .iter()
+                .copied()
+                .chain(self.selected)
+                .collect();
+            rows.retain(|row| !selected.contains(row));
         }
         if !self.selected.is_some_and(|row| rows.contains(&row)) {
             self.selected = rows.first().copied();
         }
         self.selected_multi = rows;
         self.tree_focus = false;
+        self.collapse_on_release = None;
     }
 
     /// The Layer Manager as a dock pallet: its title bar, the toolbar across
@@ -2820,7 +2838,13 @@ fn row_menu(name: &str, groups: &[(String, bool)], in_group: bool) -> Element<'s
         entry(t!("Merge selected layers here"), LayerMenuAction::MergeHere),
         entry(t!("Isolate Layer"), LayerMenuAction::Isolate),
         Item::Separator,
-        entry(t!("Select All"), LayerMenuAction::SelectAll).shortcut("Ctrl+A"),
+        entry(t!("Select All"), LayerMenuAction::SelectAll).shortcut(
+            if cfg!(target_os = "macos") {
+                "Cmd+A"
+            } else {
+                "Ctrl+A"
+            },
+        ),
         entry(t!("Invert Selection"), LayerMenuAction::InvertSelection),
         Item::Separator,
         Item::Heading(crate::tr!("layer-groups", "add-to")),
@@ -3185,7 +3209,14 @@ mod table_scroll_tests {
             assert!(view.find("row-19000").is_err());
         };
         ui(&panel);
+        panel.select_shown(false);
+        assert_eq!(panel.selected_multi.len(), 21_000);
+        panel.select_shown(true);
+        assert!(panel.selected_multi.is_empty() && panel.selected.is_none());
         panel.filter = "row-00003".into();
+        panel.select_shown(false);
+        assert_eq!(panel.selected_multi, [3]);
+        assert_eq!(panel.selected, Some(3));
         let mut filtered = Simulator::with_size(
             iced::Settings::default(),
             iced::Size::new(700.0, 400.0),

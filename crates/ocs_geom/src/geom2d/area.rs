@@ -36,7 +36,7 @@ use super::vec::Vec2;
 use std::f64::consts::TAU;
 
 /// Gauss–Legendre nodes and weights, five points on `[-1, 1]`.
-const NODES: [(f64, f64); 5] = [
+pub(super) const NODES: [(f64, f64); 5] = [
     (-0.906_179_845_938_664, 0.236_926_885_056_189),
     (-0.538_469_310_105_683, 0.478_628_670_499_366),
     (0.0, 0.568_888_888_888_889),

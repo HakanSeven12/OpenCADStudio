@@ -30,6 +30,8 @@ pub fn parse_obj(src: &str) -> Option<Vec<Mesh>> {
     // Each object's faces as file vertex indices.
     let mut objects: Vec<Vec<Vec<usize>>> = vec![Vec::new()];
 
+    // A backslash at the end of a line continues it on the next.
+    let src = src.replace("\\\r\n", " ").replace("\\\n", " ");
     for line in src.lines() {
         let line = line.trim();
         let mut parts = line.split_whitespace();
@@ -124,6 +126,19 @@ mod tests {
         let roof = &meshes[1];
         assert_eq!(roof.vertices.len(), 3);
         assert_eq!(roof.vertices[2].z, 1.0);
+    }
+
+    /// Long faces are often written over several lines.
+    #[test]
+    fn a_line_ending_in_a_backslash_goes_on_with_the_next() {
+        for end in ["\n", "\r\n"] {
+            let src = [
+                "v 0 0 0", "v 1 0 \\", "0", "v 1 1 0", "v 0 1 0", "f 1 2 \\", "3 4", "",
+            ];
+            let meshes = parse_obj(&src.join(end)).unwrap();
+            assert_eq!(meshes[0].faces.len(), 1);
+            assert_eq!(meshes[0].faces[0].vertices, [0, 1, 2, 3]);
+        }
     }
 
     #[test]

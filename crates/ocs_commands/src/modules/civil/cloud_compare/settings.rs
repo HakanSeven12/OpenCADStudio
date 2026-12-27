@@ -1,0 +1,341 @@
+//! What the user types and chooses. Nothing is decided out of sight: a number
+//! that has no usual value starts empty and is asked for, and the others are
+//! shown with the value they start with.
+
+use document::xdata::XDataValue;
+use document::{Document, Handle};
+pub use ocs_cloud_align::compare::Way;
+use ocs_cloud_align::compare::{CompareOptions, NormalOptions};
+
+use super::APP;
+use crate::modules::civil::cutfill_map::{Request, Scheme};
+
+/// A field the user types in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Field {
+    /// The greatest distance.
+    Most,
+    /// How far a face may look away from the cloud's normal.
+    Angle,
+    Radius,
+    Spacing,
+    MeanRadius,
+    LeastPlaces,
+    Thickness,
+    Breadth,
+    ToleranceAbove,
+    ToleranceBelow,
+    LimitsAbove,
+    LimitsBelow,
+    Step,
+    Decimals,
+    TextHeight,
+}
+
+impl Field {
+    pub const ALL: [Field; 15] = [
+        Field::Most,
+        Field::Angle,
+        Field::Radius,
+        Field::Spacing,
+        Field::MeanRadius,
+        Field::LeastPlaces,
+        Field::Thickness,
+        Field::Breadth,
+        Field::ToleranceAbove,
+        Field::ToleranceBelow,
+        Field::LimitsAbove,
+        Field::LimitsBelow,
+        Field::Step,
+        Field::Decimals,
+        Field::TextHeight,
+    ];
+
+    /// The name in the drawing.
+    fn key(self) -> &'static str {
+        match self {
+            Field::Most => "MOST",
+            Field::Angle => "ANGLE",
+            Field::Radius => "RADIUS",
+            Field::Spacing => "SPACING",
+            Field::MeanRadius => "MEANRADIUS",
+            Field::LeastPlaces => "PLACES",
+            Field::Thickness => "THICKNESS",
+            Field::Breadth => "BREADTH",
+            Field::ToleranceAbove => "TOLABOVE",
+            Field::ToleranceBelow => "TOLBELOW",
+            Field::LimitsAbove => "LIMITSABOVE",
+            Field::LimitsBelow => "LIMITSBELOW",
+            Field::Step => "STEP",
+            Field::Decimals => "DECIMALS",
+            Field::TextHeight => "HEIGHT",
+        }
+    }
+
+    /// Typed as a distance in the unit the distances are shown in, as the
+    /// cut/fill map has it. The other lengths are metres.
+    pub fn in_shown_unit(self) -> bool {
+        matches!(self, Field::ToleranceAbove | Field::ToleranceBelow | Field::LimitsAbove | Field::LimitsBelow | Field::Step)
+    }
+
+    /// Changes how the distances are shown, not what they are.
+    pub fn of_colours(self) -> bool {
+        self.in_shown_unit() || matches!(self, Field::Decimals | Field::TextHeight)
+    }
+}
+
+/// What does not read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wrong {
+    /// A number is asked for here.
+    Missing(Field),
+    /// Not a number this field can have.
+    Number(Field),
+    /// A limit inside its side's tolerance.
+    Limits(Field),
+    /// More limits than colours can be told apart.
+    TooMany(Field),
+    /// A step so small that it gives too many colours.
+    SmallStep,
+}
+
+/// The most limits on one side: those of the cut/fill map.
+const MOST_LIMITS: usize = 30;
+
+/// Everything typed and chosen, as typed.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Typed {
+    pub way: Way,
+    /// Only faces that look the way the cloud does count.
+    pub facing: bool,
+    pub scheme: Scheme,
+    /// Red and blue the other way round.
+    pub swap: bool,
+    pub millimetres: bool,
+    fields: [String; Field::ALL.len()],
+}
+
+impl Default for Typed {
+    fn default() -> Self {
+        let start = |field: &Field| {
+            let value = match field {
+                Field::Angle => "45",
+                Field::LeastPlaces => "10",
+                Field::Thickness | Field::Breadth => "20",
+                _ => "",
+            };
+            value.to_string()
+        };
+        Self {
+            way: Way::Square,
+            facing: false,
+            scheme: Scheme::RedBlue,
+            swap: false,
+            millimetres: true,
+            fields: Field::ALL.each_ref().map(start),
+        }
+    }
+}
+
+const WAYS: [(Way, &str); 3] = [(Way::Square, "SQUARE"), (Way::AlongNormal, "NORMAL"), (Way::Height, "HEIGHT")];
+
+fn parts(text: &str) -> impl Iterator<Item = &str> {
+    text.split([',', ' ', ';']).filter(|p| !p.is_empty())
+}
+
+/// The numbers of `text` times `factor`; text that is not numbers stays.
+fn scaled(text: &str, factor: f64) -> String {
+    let numbers: Option<Vec<String>> = parts(text)
+        .map(|p| p.parse::<f64>().ok().map(|v| format!("{:.11e}", v * factor).parse::<f64>().unwrap_or(v * factor).to_string()))
+        .collect();
+    numbers.map_or_else(|| text.to_string(), |n| n.join(", "))
+}
+
+impl Typed {
+    pub fn get(&self, field: Field) -> &str {
+        &self.fields[field as usize]
+    }
+
+    pub fn set(&mut self, field: Field, value: String) {
+        self.fields[field as usize] = value;
+    }
+
+    /// Changes the unit the distances are shown in; what is typed stays the
+    /// same length.
+    pub fn show_in(&mut self, millimetres: bool) {
+        if self.millimetres == millimetres {
+            return;
+        }
+        self.millimetres = millimetres;
+        let factor = if millimetres { 1000.0 } else { 0.001 };
+        for field in Field::ALL.into_iter().filter(|f| f.in_shown_unit()) {
+            self.set(field, scaled(self.get(field), factor));
+        }
+    }
+
+    /// Whether this way of measuring uses the cloud's normals.
+    pub fn wants_normals(&self) -> bool {
+        self.way == Way::AlongNormal || self.facing
+    }
+
+    fn number(&self, field: Field) -> Result<Option<f64>, Wrong> {
+        let text = self.get(field).trim();
+        if text.is_empty() {
+            return Ok(None);
+        }
+        text.parse::<f64>().ok().filter(|v| v.is_finite()).map(Some).ok_or(Wrong::Number(field))
+    }
+
+    /// A number above zero, and not above `most`.
+    fn positive(&self, field: Field, most: f64) -> Result<Option<f64>, Wrong> {
+        match self.number(field)? {
+            Some(v) if v <= 0.0 || v > most => Err(Wrong::Number(field)),
+            v => Ok(v),
+        }
+    }
+
+    fn asked(&self, field: Field, most: f64) -> Result<f64, Wrong> {
+        self.positive(field, most)?.ok_or(Wrong::Missing(field))
+    }
+
+    /// The spacing used when none is typed: a tenth of the radius.
+    pub fn proposed_spacing(&self) -> Option<f64> {
+        self.positive(Field::Radius, f64::MAX).ok().flatten().map(|r| r / 10.0)
+    }
+
+    /// The radius of the mean used when none is typed: half that of the normal.
+    pub fn proposed_mean_radius(&self) -> Option<f64> {
+        self.positive(Field::Radius, f64::MAX).ok().flatten().map(|r| r / 2.0)
+    }
+
+    /// How normals are worked out.
+    pub fn normals(&self) -> Result<NormalOptions, Wrong> {
+        let radius = self.asked(Field::Radius, f64::MAX)?;
+        let spacing = self.positive(Field::Spacing, radius)?.unwrap_or(radius / 10.0);
+        let mean_radius = self.positive(Field::MeanRadius, f64::MAX)?.unwrap_or(radius / 2.0);
+        let least = self.asked(Field::LeastPlaces, 1e6)?;
+        if least.fract() != 0.0 || least < 3.0 {
+            return Err(Wrong::Number(Field::LeastPlaces));
+        }
+        Ok(NormalOptions {
+            spacing,
+            radius,
+            mean_radius,
+            least_places: least as usize,
+            most_thickness: self.asked(Field::Thickness, 100.0)? / 100.0,
+            least_breadth: self.asked(Field::Breadth, 100.0)? / 100.0,
+        })
+    }
+
+    /// How the distances are measured, in metres and radians.
+    pub fn measuring(&self) -> Result<CompareOptions, Wrong> {
+        let most = self.asked(Field::Most, f64::MAX)?;
+        let (facing, normals) = if self.wants_normals() {
+            // a right angle and more is no angle between two lines
+            let angle = self.asked(Field::Angle, 90.0)?;
+            (Some(angle.to_radians()), Some(self.normals()?))
+        } else {
+            (None, None)
+        };
+        Ok(CompareOptions { way: self.way, most, facing, normals })
+    }
+
+    fn limits(&self, field: Field, tolerance: f64, metres: f64) -> Result<Vec<f64>, Wrong> {
+        let numbers: Option<Vec<f64>> = parts(self.get(field)).map(|p| p.parse::<f64>().ok().filter(|v| v.is_finite() && *v != 0.0)).collect();
+        // a sign says which side, and the field says that already
+        let mut limits: Vec<f64> = numbers.ok_or(Wrong::Number(field))?.into_iter().map(|v| v.abs() * metres).collect();
+        limits.sort_by(f64::total_cmp);
+        limits.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+        // a limit on the tolerance is the edge of that band already
+        limits.retain(|l| (l - tolerance).abs() > 1e-9);
+        if limits.iter().any(|l| *l < tolerance) {
+            return Err(Wrong::Limits(field));
+        }
+        if limits.len() > MOST_LIMITS {
+            return Err(Wrong::TooMany(field));
+        }
+        Ok(limits)
+    }
+
+    /// The colours as the cut/fill map takes them, in metres. Its difference is
+    /// the design less the cloud: cut is where the cloud is above the design.
+    pub fn colours(&self) -> Result<Request, Wrong> {
+        let metres = if self.millimetres { 0.001 } else { 1.0 };
+        let tolerance = |field: Field| match self.number(field)? {
+            Some(v) if v < 0.0 => Err(Wrong::Number(field)),
+            v => Ok(v.unwrap_or(0.0) * metres),
+        };
+        let (above, below) = (tolerance(Field::ToleranceAbove)?, tolerance(Field::ToleranceBelow)?);
+        let decimals = match self.number(Field::Decimals)? {
+            Some(v) if v.fract() != 0.0 || !(0.0..=6.0).contains(&v) => return Err(Wrong::Number(Field::Decimals)),
+            v => v.map(|v| v as usize),
+        };
+        Ok(Request {
+            tolerance_down: above,
+            tolerance_up: below,
+            cut_limits: self.limits(Field::LimitsAbove, above, metres)?,
+            fill_limits: self.limits(Field::LimitsBelow, below, metres)?,
+            step: self.positive(Field::Step, f64::MAX)?.map(|v| v * metres),
+            colors: self.scheme,
+            red_high: self.swap,
+            millimetres: self.millimetres,
+            decimals,
+            plus: true,
+            ..Request::default()
+        })
+    }
+
+    /// The height of the legend's text, in drawing units.
+    pub fn text_height(&self) -> Result<f64, Wrong> {
+        self.asked(Field::TextHeight, f64::MAX)
+    }
+
+    /// Keeps the settings and the name of the surface on a cloud.
+    pub fn write(&self, surface: &str, document: &mut Document, cloud: Handle) {
+        let way = WAYS.iter().find(|(way, _)| *way == self.way).map_or("", |(_, key)| key);
+        let on = |on: bool| if on { "1" } else { "0" }.to_string();
+        let mut lines = vec![
+            surface.to_string(),
+            format!("WAY={way}"),
+            format!("FACING={}", on(self.facing)),
+            format!("COLORS={}", self.scheme.keyword()),
+            format!("SWAP={}", on(self.swap)),
+            format!("MM={}", on(self.millimetres)),
+        ];
+        lines.extend(Field::ALL.iter().map(|f| format!("{}={}", f.key(), self.get(*f))));
+        // a string of XDATA holds 255 bytes
+        let fits = |mut s: String| {
+            while s.len() > 255 {
+                s.pop();
+            }
+            XDataValue::String(s)
+        };
+        crate::entities::dispatch::set_entity_xdata(document, cloud, APP, Some(lines.into_iter().map(fits).collect()));
+    }
+
+    /// The settings a cloud keeps, and the name of the surface.
+    pub fn read(document: &Document, cloud: Handle) -> Option<(Typed, String)> {
+        let record = document.get_entity(cloud)?.common().extended_data.get_record(APP)?;
+        let mut lines = record.values.iter().filter_map(|v| match v {
+            XDataValue::String(s) => Some(s.as_str()),
+            _ => None,
+        });
+        let surface = lines.next()?.to_string();
+        let mut typed = Typed::default();
+        for (key, value) in lines.filter_map(|l| l.split_once('=')) {
+            match key {
+                "WAY" => typed.way = WAYS.iter().find(|(_, k)| *k == value).map_or(typed.way, |(way, _)| *way),
+                "FACING" => typed.facing = value == "1",
+                "COLORS" => typed.scheme = Scheme::ALL.into_iter().find(|s| s.keyword() == value).unwrap_or_default(),
+                "SWAP" => typed.swap = value == "1",
+                "MM" => typed.millimetres = value == "1",
+                _ => {
+                    if let Some(field) = Field::ALL.into_iter().find(|f| f.key() == key) {
+                        typed.set(field, value.to_string());
+                    }
+                }
+            }
+        }
+        Some((typed, surface))
+    }
+}

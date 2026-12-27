@@ -104,12 +104,20 @@ impl Value {
     }
 }
 
+/// The normal of a place of the cloud, and how flat it is there.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Flat {
+    pub normal: Vec3,
+    /// The thickness of the patch as a share of its width: 0 for a plane.
+    pub thickness: f64,
+}
+
 /// The places a cloud was thinned to, and what was found for each.
 pub struct Places {
     first: Vec3,
     spacing: f64,
     cells: HashMap<[i32; 3], u32>,
-    normals: Vec<Result<Vec3, Why>>,
+    normals: Vec<Result<Flat, Why>>,
 }
 
 impl Places {
@@ -117,8 +125,9 @@ impl Places {
         self.cells[&cell(p - self.first, self.spacing)] as usize
     }
 
-    /// The normal at a point of the cloud, or why it has none.
-    pub fn normal(&self, p: Vec3) -> Result<Vec3, Why> {
+    /// The normal at a point of the cloud, or why it has none. The point is
+    /// one that `compare` or `normals` was given.
+    pub fn normal(&self, p: Vec3) -> Result<Flat, Why> {
         self.normals[self.at(p)]
     }
 
@@ -271,6 +280,50 @@ impl Measure<'_> {
     }
 }
 
+/// A cloud made ready to be measured along its normals.
+struct Worked {
+    /// The places round the first point.
+    tree: KdTree,
+    /// How many points each place stands for.
+    points: Vec<u32>,
+    places: Places,
+}
+
+fn worked(count: usize, point: &(impl Fn(usize) -> Option<Vec3> + Sync), n: &NormalOptions, first: Vec3, scanner: Option<Vec3>, watch: &Watch<'_>) -> Option<Worked> {
+    let Thinned { cells, means, points } = thinned(count, point, first, n.spacing, &watch.part(0.0, 0.25))?;
+    let tree = KdTree::build(means, LEAF);
+    let scanner = scanner.map(|s| s - first);
+    let means = tree.points();
+    let normals = in_blocks(means.len(), Err(Why::TooFew), &watch.part(0.35, 1.0), Vec::new, |near, k| {
+        let at = means[k];
+        tree.within_radius_into(at, n.radius, near);
+        if near.len() < n.least_places.max(3) {
+            return Err(Why::TooFew);
+        }
+        let patch = patch(means, near);
+        // the patch gives variances: their roots are lengths
+        if patch.breadth.sqrt() < n.least_breadth {
+            return Err(Why::OnALine);
+        }
+        let thickness = patch.flatness.sqrt();
+        if thickness > n.most_thickness {
+            return Err(Why::NotFlat);
+        }
+        Ok(Flat { normal: turned(patch.normal, at, scanner), thickness })
+    })?;
+    Some(Worked { tree, points, places: Places { first, spacing: n.spacing, cells, normals } })
+}
+
+/// Works out the normals of a cloud alone; the points and the scanner are as
+/// for [`compare`]. No places at all for a cloud that shows no points.
+pub fn normals(count: usize, point: impl Fn(usize) -> Option<Vec3> + Sync, options: &NormalOptions, scanner: Option<Vec3>, watch: &Watch<'_>) -> Option<Places> {
+    let point = |i: usize| point(i).filter(|p| p.is_finite());
+    match (0..count).find_map(&point) {
+        Some(first) => worked(count, &point, options, first, scanner, watch).map(|w| w.places),
+        None => Some(Places { first: Vec3::ZERO, spacing: options.spacing, cells: HashMap::new(), normals: Vec::new() }),
+    }
+}
+
 /// Measures the `count` points of a cloud; `point` gives each one where it is
 /// placed, and none for one the cloud does not show. With the `scanner` known
 /// the normals look towards it; without it they are only lines, and a face
@@ -299,31 +352,13 @@ pub fn compare(
         return Some(Compared { values, places: None });
     };
 
-    let Thinned { cells, means, points } = thinned(count, &point, first, n.spacing, &watch.part(0.0, 0.2))?;
-    let tree = KdTree::build(means, LEAF);
-    let scanner = scanner.map(|s| s - first);
-    let means = tree.points();
-    let found = in_blocks(means.len(), Err(Why::TooFew), &watch.part(0.25, 0.75), Vec::new, |near, k| {
-        let at = means[k];
-        tree.within_radius_into(at, n.radius, near);
-        if near.len() < n.least_places.max(3) {
-            return Err(Why::TooFew);
-        }
-        let patch = patch(means, near);
-        // the patch gives variances: their roots are lengths
-        if patch.breadth.sqrt() < n.least_breadth {
-            return Err(Why::OnALine);
-        }
-        if patch.flatness.sqrt() > n.most_thickness {
-            return Err(Why::NotFlat);
-        }
-        Ok(turned(patch.normal, at, scanner))
-    })?;
+    let Worked { tree, points, places } = worked(count, &point, &n, first, scanner, &watch.part(0.0, 0.75))?;
+    let (means, cells, found) = (tree.points(), &places.cells, &places.normals);
 
     let values = if options.way == Way::AlongNormal {
         let of_places = in_blocks(means.len(), hidden, &watch.part(0.75, 0.95), Vec::new, |near, k| {
             let normal = match found[k] {
-                Ok(normal) => normal,
+                Ok(flat) => flat.normal,
                 Err(why) => return Value::none(why),
             };
             let at = means[k];
@@ -346,11 +381,10 @@ pub fn compare(
             let Some(p) = point(i) else { return hidden };
             match (options.way, found[cells[&cell(p - first, n.spacing)] as usize]) {
                 (_, Err(why)) => Value::none(why),
-                (Way::Height, Ok(normal)) => measure.along(p, Vec3::new(0.0, 0.0, 1.0), Some(normal)),
-                (_, Ok(normal)) => measure.square(p, Some(normal)),
+                (Way::Height, Ok(flat)) => measure.along(p, Vec3::new(0.0, 0.0, 1.0), Some(flat.normal)),
+                (_, Ok(flat)) => measure.square(p, Some(flat.normal)),
             }
         })?
     };
-    let places = Places { first, spacing: n.spacing, cells, normals: found };
     Some(Compared { values, places: Some(places) })
 }

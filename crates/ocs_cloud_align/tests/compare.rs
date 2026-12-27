@@ -293,7 +293,7 @@ fn the_normals_look_towards_the_scanner() {
     let points = patch(PLACES[1], 0.0, 2.0, 0.05, |x, _| x);
     let of = |scanner| {
         let places = run(&points, &faces, &along(1.0, normals(0.05, 0.3)), scanner).places.expect("normals");
-        places.normal(points[800]).expect("a normal")
+        places.normal(points[800]).expect("a normal").normal
     };
     let up = v(-1.0, 0.0, 1.0) / 2f64.sqrt();
     let near = |a: Vec3, b: Vec3| (a - b).norm() < 1e-6;
@@ -405,4 +405,23 @@ fn timing() {
         let good = found.values.iter().filter(|a| a.get().is_ok()).count();
         println!("{} points, {name}: {:.1} s, {good} measured, {} places", points.len(), started.elapsed().as_secs_f64(), found.places.map_or(0, |p| p.len()));
     }
+}
+
+#[test]
+fn normals_alone_say_how_flat_each_place_is() {
+    let at = PLACES[1];
+    let mut noise = Noise(5);
+    let flat: Vec<Vec3> = patch(at, 0.0, 4.0, 0.05, |x, _| x * 0.5);
+    let rough: Vec<Vec3> = flat.iter().map(|p| *p + v(0.0, 0.0, noise.normal(0.01))).collect();
+    let options = normals(0.05, 0.4);
+    let of = |points: &[Vec3]| {
+        let places = ocs_cloud_align::compare::normals(points.len(), |i| Some(points[i]), &options, Some(at + v(0.0, 0.0, 9.0)), &Watch::never()).expect("nobody stops it");
+        places.normal(points[points.len() / 2]).expect("a normal")
+    };
+    let slope = v(-0.5, 0.0, 1.0) / 1.25f64.sqrt();
+    assert!((of(&flat).normal - slope).norm() < 1e-6 && of(&flat).thickness < 1e-4);
+    let rough = of(&rough);
+    assert!(rough.normal.dot(slope) > 0.999 && (0.01..0.1).contains(&rough.thickness), "{rough:?}");
+    let none = ocs_cloud_align::compare::normals(3, |_| None, &options, None, &Watch::never()).expect("nobody stops it");
+    assert!(none.is_empty());
 }

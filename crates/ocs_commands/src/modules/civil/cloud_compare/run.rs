@@ -1,0 +1,301 @@
+//! One comparison on a worker: the points of the cloud, the faces of the
+//! surface, the distances and what they come to.
+
+use std::sync::Arc;
+
+use document::classes::aec::civil::TinSurface;
+use glam::DVec3;
+use ocs_cloud_align::compare::{compare, normals, CompareOptions, NormalOptions, Places, Value, Why};
+use ocs_cloud_align::faces::Faces;
+use ocs_cloud_align::math::Vec3;
+use rayon::prelude::*;
+
+use super::settings::Wrong;
+use crate::modules::civil::cloud_align::run::{watched, Progress, Stage};
+use crate::modules::civil::cutfill::bands::{Bands, Side};
+use crate::modules::civil::cutfill_map::{bands, Request};
+use crate::scene::model::point_cloud::{self, CloudView};
+
+/// What is asked for.
+#[derive(Clone, Debug)]
+pub enum Task {
+    Distances { surface: String, tin: Arc<TinSurface>, options: CompareOptions },
+    /// The normals alone, to see the cloud by them.
+    Normals(NormalOptions),
+}
+
+/// Everything a run needs, taken from the drawing before it starts.
+#[derive(Clone, Debug)]
+pub struct Job {
+    pub view: CloudView,
+    /// Where the scanner stood, in drawing units, when that is known.
+    pub scanner: Option<DVec3>,
+    pub task: Task,
+    /// The length of a drawing unit.
+    pub metres: f64,
+}
+
+/// The highest or the lowest distance, and where it is in the drawing.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Extreme {
+    pub distance: f64,
+    pub at: [f64; 3],
+}
+
+/// The numbers of a comparison. Distances are metres, plus above the surface.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Numbers {
+    pub count: usize,
+    pub mean: f64,
+    /// The standard deviation round the mean.
+    pub spread: f64,
+    pub highest: Extreme,
+    pub lowest: Extreme,
+}
+
+/// What was found of the normals.
+#[derive(Clone, Debug)]
+pub struct NormalsFound {
+    /// For each point, 127 long; zero where there is none.
+    pub values: Vec<[i8; 3]>,
+    /// The points with a normal.
+    pub good: usize,
+    /// The points shown without one, for each reason in the order of
+    /// [`Why::ALL`].
+    pub left: [usize; Why::ALL.len()],
+    /// The mean thickness of the patches of the points with a normal, as a
+    /// share of their width.
+    pub thickness: f64,
+}
+
+/// The answer to [`Task::Distances`].
+#[derive(Clone, Debug)]
+pub struct Distances {
+    pub surface: String,
+    pub options: CompareOptions,
+    pub values: Arc<Vec<Value>>,
+    /// None when no point was measured.
+    pub numbers: Option<Numbers>,
+    /// The points without a distance, as in [`NormalsFound`].
+    pub left: [usize; Why::ALL.len()],
+}
+
+/// What a run came to.
+#[derive(Clone, Debug)]
+pub struct Outcome {
+    pub view: CloudView,
+    pub scanner_known: bool,
+    /// The points read, and what the file holds: a very large file is read
+    /// thinned out.
+    pub points: usize,
+    pub in_file: u64,
+    pub distances: Option<Distances>,
+    pub normals: Option<NormalsFound>,
+}
+
+#[derive(Clone, Debug)]
+pub enum Answer {
+    Done(Box<Outcome>),
+    /// The file of the cloud could not be read.
+    Unread,
+    /// The cloud shows no points.
+    Empty,
+    /// The surface has no triangles.
+    NoSurface,
+}
+
+/// How many points one thread takes at a time.
+const SHARE: usize = 1 << 16;
+
+fn vec3(v: DVec3) -> Vec3 {
+    Vec3::new(v.x, v.y, v.z)
+}
+
+/// Counts by reason, in the order of [`Why::ALL`].
+fn count(reasons: impl ParallelIterator<Item = Why>) -> [usize; Why::ALL.len()] {
+    let add = |mut a: [usize; Why::ALL.len()], b: [usize; Why::ALL.len()]| {
+        a.iter_mut().zip(b).for_each(|(a, b)| *a += b);
+        a
+    };
+    let one = |mut a: [usize; Why::ALL.len()], why: Why| {
+        a[why as usize] += 1;
+        a
+    };
+    reasons.fold(|| [0; Why::ALL.len()], one).reduce(|| [0; Why::ALL.len()], add)
+}
+
+/// What is added up of some points: how many, their sum and that of their
+/// squares, the lowest and the highest with their places.
+type Sum = (usize, f64, f64, (f64, usize), (f64, usize));
+
+fn numbers(values: &[Value], at: impl Fn(usize) -> Option<[f64; 3]>) -> Option<Numbers> {
+    const NONE: Sum = (0, 0.0, 0.0, (f64::MAX, 0), (f64::MIN, 0));
+    let join = |a: Sum, b: Sum| {
+        let low = if b.3 .0 < a.3 .0 { b.3 } else { a.3 };
+        let high = if b.4 .0 > a.4 .0 { b.4 } else { a.4 };
+        (a.0 + b.0, a.1 + b.1, a.2 + b.2, low, high)
+    };
+    let of = |(k, share): (usize, &[Value])| {
+        let measured = share.iter().enumerate().filter_map(|(i, v)| v.get().ok().map(|d| (d, k * SHARE + i)));
+        measured.fold(NONE, |sum, (d, i)| join(sum, (1, d, d * d, (d, i), (d, i))))
+    };
+    // shares in their order: the same numbers every time
+    let shares: Vec<Sum> = values.par_chunks(SHARE).enumerate().map(of).collect();
+    let (count, sum, squares, low, high) = shares.into_iter().fold(NONE, join);
+    let extreme = |(distance, i): (f64, usize)| Some(Extreme { distance, at: at(i)? });
+    let mean = sum / count.max(1) as f64;
+    let spread = (squares / count.max(1) as f64 - mean * mean).max(0.0).sqrt();
+    (count > 0).then_some(())?;
+    Some(Numbers { count, mean, spread, highest: extreme(high)?, lowest: extreme(low)? })
+}
+
+fn normals_found(count_of: usize, point: &(impl Fn(usize) -> Option<Vec3> + Sync), places: &Places) -> NormalsFound {
+    // How much a point says: its normal in short, and the thickness.
+    let of = |i: usize| match point(i).filter(|p| p.is_finite()) {
+        None => Err(Why::NotShown),
+        Some(p) => places.normal(p),
+    };
+    let short = |v: f64| (v * 127.0).round() as i8;
+    let mut values = vec![[0i8; 3]; count_of];
+    let shares: Vec<(usize, f64, Vec<Why>)> = values
+        .par_chunks_mut(SHARE)
+        .enumerate()
+        .map(|(k, share)| {
+            let (mut good, mut thick, mut why) = (0, 0.0, Vec::new());
+            for (i, value) in share.iter_mut().enumerate() {
+                match of(k * SHARE + i) {
+                    Ok(flat) => {
+                        *value = [short(flat.normal.x), short(flat.normal.y), short(flat.normal.z)];
+                        good += 1;
+                        thick += flat.thickness;
+                    }
+                    Err(reason) => why.push(reason),
+                }
+            }
+            (good, thick, why)
+        })
+        .collect();
+    let good: usize = shares.iter().map(|s| s.0).sum();
+    let thickness = shares.iter().map(|s| s.1).sum::<f64>() / good.max(1) as f64;
+    let left = count(shares.into_par_iter().flat_map_iter(|s| s.2));
+    NormalsFound { values, good, left, thickness }
+}
+
+/// Does the job. `None` when it was stopped. Reads files and takes long: call
+/// it on a worker.
+pub fn run(job: &Job, progress: &Progress) -> Option<Answer> {
+    watched(progress, |watch| {
+        progress.at(Stage::Reading);
+        let Some(file) = point_cloud::load(&job.view.source) else { return Some(Answer::Unread) };
+        if watch.stopped() {
+            return None;
+        }
+        let shown = job.view.shown(&file);
+        let points = file.positions.len();
+        let point = |i: usize| shown.at(i).map(|p| vec3(DVec3::from(p) * job.metres));
+        let scanner = job.scanner.map(|s| vec3(s * job.metres));
+        let mut out = Outcome {
+            view: job.view.clone(),
+            scanner_known: scanner.is_some(),
+            points,
+            in_file: file.total.max(points as u64),
+            distances: None,
+            normals: None,
+        };
+        progress.at(Stage::Fitting);
+        let places = match &job.task {
+            Task::Normals(options) => Some(normals(points, point, options, scanner, watch)?),
+            Task::Distances { surface, tin, options } => {
+                let tin = crate::entities::civil::engine_tin_of(tin);
+                let corner = |p: ocs_tin::Vector3| vec3(DVec3::new(p.x, p.y, p.z) * job.metres);
+                let triangles: Vec<[Vec3; 3]> = tin.drawn_triangles().into_iter().map(|t| t.map(corner)).collect();
+                if triangles.is_empty() {
+                    return Some(Answer::NoSurface);
+                }
+                let faces = Faces::upward(&triangles);
+                let found = compare(points, point, &faces, options, scanner, watch)?;
+                let left = count(found.values.par_iter().filter_map(|v| v.get().err()));
+                let numbers = numbers(&found.values, |i| shown.at(i));
+                out.distances = Some(Distances { surface: surface.clone(), options: *options, values: Arc::new(found.values), numbers, left });
+                found.places
+            }
+        };
+        out.normals = places.map(|places| normals_found(points, &point, &places));
+        let hidden = match (&out.distances, &out.normals) {
+            (Some(d), _) => d.left[Why::NotShown as usize],
+            (_, Some(n)) => n.left[Why::NotShown as usize],
+            _ => 0,
+        };
+        if hidden == points {
+            return Some(Answer::Empty);
+        }
+        Some(Answer::Done(Box::new(out)))
+    })
+}
+
+/// The grey of a point without a distance: darker than that of any class.
+pub const NOT_MEASURED: [u8; 3] = [95, 95, 95];
+
+/// The distances in colours.
+#[derive(Debug)]
+pub struct Painted {
+    /// How it was asked for, in metres.
+    pub request: Request,
+    /// The classes, over the design less the cloud.
+    pub bands: Bands,
+    /// The points in each class.
+    pub counts: Vec<usize>,
+    /// The lowest and the highest distance, plus above the surface.
+    pub range: (f64, f64),
+}
+
+impl Painted {
+    /// The colours of the classes for `request`, and how many points each has.
+    pub fn of(distances: &Distances, request: Request) -> Result<Painted, Wrong> {
+        let range = distances.numbers.map_or((0.0, 0.0), |n| (n.lowest.distance, n.highest.distance));
+        // The limits are read already: what is left is a step that is too small.
+        let bands = bands(&request, (-range.1, -range.0), 1.0).map_err(|_| Wrong::SmallStep)?;
+        let mut painted = Painted { request, bands, counts: Vec::new(), range };
+        let classes = painted.bands.classes().len();
+        let add = |mut a: Vec<usize>, b: Vec<usize>| {
+            a.iter_mut().zip(b).for_each(|(a, b)| *a += b);
+            a
+        };
+        painted.counts = distances
+            .values
+            .par_chunks(SHARE)
+            .map(|share| {
+                let mut counts = vec![0; classes];
+                share.iter().filter_map(|v| v.get().ok()).for_each(|d| counts[painted.class(d)] += 1);
+                counts
+            })
+            .reduce(|| vec![0; classes], add);
+        Ok(painted)
+    }
+
+    /// The class of a distance above (plus) or below the surface.
+    pub fn class(&self, distance: f64) -> usize {
+        self.bands.class_of(-distance)
+    }
+
+    /// The colour of a distance.
+    pub fn colour(&self, distance: f64) -> [u8; 3] {
+        let c = self.bands.classes()[self.class(distance)].colour;
+        [c.red, c.green, c.blue]
+    }
+
+    /// The points above the tolerance, within it and below it.
+    pub fn sides(&self) -> [usize; 3] {
+        let of = |side: Side| self.bands.classes().iter().zip(&self.counts).filter(|(c, _)| c.side == side).map(|(_, n)| n).sum();
+        [of(Side::Cut), of(Side::Within), of(Side::Fill)]
+    }
+
+    /// The place in the palette of every point, and the palette: the classes,
+    /// then the grey of a point without a distance.
+    pub fn points(&self, values: &[Value]) -> (Vec<u8>, Vec<[u8; 3]>) {
+        let mut palette: Vec<[u8; 3]> = self.bands.classes().iter().map(|c| [c.colour.red, c.colour.green, c.colour.blue]).collect();
+        let none = palette.len() as u8;
+        palette.push(NOT_MEASURED);
+        (values.par_iter().map(|v| v.get().map_or(none, |d| self.class(d) as u8)).collect(), palette)
+    }
+}

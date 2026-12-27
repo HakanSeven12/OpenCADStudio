@@ -2729,8 +2729,8 @@ pub enum BlockWindowsMsg {
 /// Changing the selection from the keyboard and menus: select all, similar, invert, delete, draw order: the messages it sends the application.
 #[derive(Debug, Clone)]
 pub enum SelectionEditMsg {
-    /// Ctrl/Cmd+A — select all layer rows when the Layer Manager is open, or all
-    /// drawing objects otherwise (#236).
+    /// Ctrl/Cmd+A selects the shown layers while the Layer Manager has the
+    /// keyboard, or the drawing objects once the drawing has it back.
     SelectAllShortcut,
     /// Delete key — erase all currently selected entities.
     DeleteSelected,

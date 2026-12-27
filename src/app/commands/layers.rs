@@ -1045,8 +1045,7 @@ impl OpenCADStudio {
             .push_info(crate::tf!("LAYISO: isolated {} layer(s).", selected_layers.len()).as_ref());
     }
 
-    /// Give `layer` (by name) its own linetype, lineweight or transparency
-    /// in the viewport of the Layer Manager's column `vp`.
+    /// Set linetype, lineweight or transparency in viewport column `vp`.
     pub(in crate::app) fn set_layer_viewport_style(&mut self, layer: &str, vp: usize, style: LayerVpStyle) {
         use document::objects::{KnownXRecordKind as Kind, XRecordValue as Value};
         let i = self.active_tab;
@@ -1054,9 +1053,6 @@ impl OpenCADStudio {
             return;
         };
         let doc = &self.tabs[i].scene.session.document;
-        let Some(layer) = doc.layers.get(layer).map(|l| l.handle) else {
-            return;
-        };
         let (kind, value, label) = match style {
             LayerVpStyle::Linetype(name) => {
                 let Some(lt) = doc.line_types.iter().find(|l| l.name.eq_ignore_ascii_case(&name)) else {
@@ -1071,15 +1067,7 @@ impl OpenCADStudio {
                 (Kind::LayerViewportAlphaOverride, Value::Int32((0x0200_0000u32 | (255 - alpha) as u32) as i32), "VP Transparency")
             }
         };
-        self.push_undo_snapshot(i, label.to_string());
-        let scene = &mut self.tabs[i].scene;
-        scene.session.document.set_layer_viewport_override(layer, kind, viewport, value);
-        scene.bump_geometry();
-        self.tabs[i].dirty = true;
-        let doc_layers = self.tabs[i].scene.session.document.layers.clone();
-        let vp_info = self.tabs[i].scene.viewport_list();
-        self.tabs[i].layers.sync_with_viewports(&doc_layers, vp_info);
-        self.refresh_view_template_rows();
+        self.apply_layer_viewport_override(i, layer, viewport, (kind, value, label));
     }
 
     /// Give `layer` its own `color` in the layout viewport `viewport`.
@@ -1091,26 +1079,51 @@ impl OpenCADStudio {
         color: document::types::Color,
     ) {
         use document::objects::{KnownXRecordKind as Kind, XRecordValue as Value};
-        let Some(layer) = self.tabs[i]
-            .scene
-            .session.document
-            .layers
-            .get(layer)
-            .map(|l| l.handle)
-        else {
-            return;
-        };
         let Some(packed) = crate::scene::view::render::pack_layer_override_color(&color) else {
             return;
         };
-        self.push_undo_snapshot(i, "VP Color".to_string());
-        let scene = &mut self.tabs[i].scene;
-        scene.session.document.set_layer_viewport_override(
+        self.apply_layer_viewport_override(
+            i,
             layer,
-            Kind::LayerViewportColorOverride,
             viewport,
-            Value::Int32(packed),
+            (
+                Kind::LayerViewportColorOverride,
+                Value::Int32(packed),
+                "VP Color",
+            ),
         );
+    }
+
+    /// A viewport edit has one history entry and one panel refresh, even
+    /// when the clicked row belongs to a selection of many layers.
+    fn apply_layer_viewport_override(
+        &mut self,
+        i: usize,
+        layer: &str,
+        viewport: document::Handle,
+        (kind, value, label): (
+            document::objects::KnownXRecordKind,
+            document::objects::XRecordValue,
+            &str,
+        ),
+    ) {
+        let Some(idx) = self.layer_panel_index(i, layer) else {
+            return;
+        };
+        let targets = self.layer_row_action_handles(i, idx);
+        if targets.is_empty() {
+            return;
+        }
+        self.push_undo_snapshot(i, label.to_string());
+        let scene = &mut self.tabs[i].scene;
+        for target in targets {
+            scene.session.document.set_layer_viewport_override(
+                target,
+                kind,
+                viewport,
+                value.clone(),
+            );
+        }
         scene.bump_geometry();
         self.tabs[i].dirty = true;
         let doc_layers = self.tabs[i].scene.session.document.layers.clone();

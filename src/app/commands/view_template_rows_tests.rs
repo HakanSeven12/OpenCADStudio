@@ -227,6 +227,39 @@ fn the_rows_are_only_for_viewports_that_can_follow() {
     assert!(row(&app, TEMPLATE).is_none() && row(&app, EXCEPTIONS).is_none());
 }
 
+/// #6074: a viewport cell changes every selected layer in just its own
+/// viewport. Each change can be undone in one step.
+#[test]
+fn layer_select_all_applies_viewport_cells_to_the_selected_rows() {
+    use crate::ui::window::shortcuts::ShortcutMsg;
+    let (mut app, [first, second]) = linked();
+    let _ = app.dispatch_command("LAYERS");
+    let _ = app.update(Message::Layer(LayerMsg::ManagerFilterChanged("A-".into())));
+    let _ = app.update(Message::Layer(LayerMsg::Select("A-WALL".into())));
+    let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("CTRL+A".into())));
+    let at = column(&app, first);
+    freeze(&mut app, "A-FURN", first);
+    assert_eq!(marks(&app, first).len(), 2);
+    let _ = app.update(Message::Layer(LayerMsg::VpTransparencySet(
+        "A-WALL".into(),
+        at,
+        40,
+    )));
+    assert_eq!(marks(&app, first).len(), 4);
+    app.set_layer_viewport_color(
+        app.active_tab,
+        "A-FURN",
+        first,
+        document::types::Color::from_index(5),
+    );
+    assert_eq!(marks(&app, first).len(), 6);
+    assert!(marks(&app, second).is_empty());
+    for left in [4, 2, 0] {
+        let _ = app.update(Message::History(HistoryMsg::Undo));
+        assert_eq!(marks(&app, first).len(), left);
+    }
+}
+
 /// Each way to change a layer in a viewport marks it, and an undo and a redo
 /// keep the marks and the count of the palette right.
 #[test]

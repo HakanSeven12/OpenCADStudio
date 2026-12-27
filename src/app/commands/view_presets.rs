@@ -248,19 +248,7 @@ impl OpenCADStudio {
                     (Some(name), Some(a), Some(b)) if a.0 != b.0 && a.1 != b.1 => {
                         // A plan view of the window between the corners; the
                         // reference keeps no UCS with a window view.
-                        let mut view = self.tabs[i].scene.current_as_named_view(name);
-                        view.target = Vector3 {
-                            x: (a.0 + b.0) / 2.0,
-                            y: (a.1 + b.1) / 2.0,
-                            z: 0.0,
-                        };
-                        view.direction = Vector3 {
-                            x: 0.0,
-                            y: 0.0,
-                            z: 1.0,
-                        };
-                        view.width = (b.0 - a.0).abs();
-                        view.height = (b.1 - a.1).abs();
+                        let view = self.tabs[i].scene.window_as_named_view(name, a, b);
                         self.save_named_view(i, view);
                     }
                     _ => self

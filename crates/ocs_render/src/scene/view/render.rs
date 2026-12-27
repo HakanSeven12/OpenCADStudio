@@ -119,6 +119,14 @@ impl Default for ViewportLightingSettings {
     }
 }
 
+/// The light of a view that brings none of its own hangs from the viewer: where each
+/// source stands (right, up and towards the eye) and its strength. Soft studio
+/// light: a key and a fill not much weaker, over a raised ambient floor, so faces
+/// turned away keep their colour.
+pub(in crate::scene) const DEFAULT_LIGHTS: [(glam::Vec3, f32); 2] =
+    [(glam::Vec3::new(0.5, 0.8, 0.6), 0.55), (glam::Vec3::new(-0.7, 0.3, 0.4), 0.4)];
+pub(in crate::scene) const DEFAULT_AMBIENT: f32 = 0.3;
+
 // ── GPU primitive ─────────────────────────────────────────────────────────
 
 /// Everything needed to render one viewport: its geometry, camera, render
@@ -5387,19 +5395,13 @@ impl Scene {
     }
 
     fn apply_default_lighting(uniforms: &mut Uniforms, camera: &Camera, default_type: i16) {
-        // Soft studio light: a key and a fill not much weaker, over a raised
-        // ambient floor, so faces turned away keep their colour.
-        let sources = [
-            (glam::Vec3::new(0.5, 0.8, 0.6), 0.55_f32),
-            (glam::Vec3::new(-0.7, 0.3, 0.4), 0.4_f32),
-        ];
         let count = if default_type == 0 { 1 } else { 2 };
         uniforms.lighting[0] = count as f32;
         for ambient in &mut uniforms.lighting[1..4] {
-            *ambient = ambient.max(0.3);
+            *ambient = ambient.max(DEFAULT_AMBIENT);
         }
         for (index, (view_direction, two_light_intensity)) in
-            sources.into_iter().take(count).enumerate()
+            DEFAULT_LIGHTS.into_iter().take(count).enumerate()
         {
             let toward_source = (camera.rotation * view_direction).normalize_or_zero();
             let intensity = if count == 1 {

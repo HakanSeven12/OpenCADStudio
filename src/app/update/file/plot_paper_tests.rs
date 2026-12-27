@@ -2303,3 +2303,183 @@ fn a_shaded_viewport_without_edges_plots_no_vector_edges() {
         assert!(raster.edges.is_empty());
     }
 }
+
+/// A room of 60 by 40, 40 high, seen isometrically from the south-west.
+fn isometric_room() -> OpenCADStudio {
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    for cmd in [
+        "LINE 0,0 60,0 60,40 0,40 0,0 ",
+        "LINE 0,0,40 60,0,40 60,40,40 0,40,40 0,0,40 ",
+        "LINE 0,0,0 0,0,40 ",
+        "LINE 60,0,0 60,0,40 ",
+        "LINE 60,40,0 60,40,40 ",
+        "LINE 0,40,0 0,40,40 ",
+        "VIEW SWISO",
+        "ZOOM E",
+    ] {
+        let done = app.automation_op(&serde_json::json!({"op": "run", "cmd": cmd}).to_string());
+        assert_eq!(done["ok"], true, "{cmd}: {done}");
+    }
+    let _ = app.on_plot_dialog_open();
+    let dialog = &mut app.plot_ui.plot_dialog;
+    (dialog.fit_to_paper, dialog.center, dialog.upside_down) = (true, true, false);
+    app
+}
+
+/// How wide and high the room is seen: 100 / √2 across, and up 100 / √6 of the floor
+/// and 80 / √6 of the walls.
+fn room_size() -> glam::DVec2 {
+    glam::DVec2::new(100.0 / 2f64.sqrt(), 180.0 / 6f64.sqrt())
+}
+
+/// Where the plot `page` puts a point of the drawing, in mm.
+fn on_page(app: &OpenCADStudio, page: &PdfPageInput, at: glam::DVec3) -> glam::DVec2 {
+    let view = app.model_plot_view();
+    let from = view.camera.as_ref().map_or(glam::DVec2::ZERO, |camera| view.place(camera.target));
+    let offset = glam::DVec2::new(page.offset_x, page.offset_y);
+    (view.place(at) - from + offset) * f64::from(page.scale)
+}
+
+/// Wide and high, what a page draws in drawing units.
+fn drawn_size(page: &PdfPageInput) -> glam::DVec2 {
+    let (x0, y0, x1, y1) = plot::plot_content_extents(&page.content).expect("something drawn");
+    glam::DVec2::new(x1 - x0, y1 - y0)
+}
+
+/// The Model tab plotted in plan whatever it showed. From the side it plots as it is
+/// seen, whole, in a window and as the screen shows it; from above, as before.
+#[test]
+fn an_isometric_view_of_the_model_plots_as_it_is_seen() {
+    let mut app = isometric_room();
+    for page in [app.extents_plot_job(), app.limits_plot_job(), app.display_plot_job()] {
+        let page = page.expect("a page");
+        let size = drawn_size(&page);
+        assert!((size - room_size()).abs().max_element() < 1e-3, "{size}");
+        for at in [glam::DVec3::ZERO, glam::DVec3::new(60.0, 40.0, 40.0)] {
+            let at = on_page(&app, &page, at);
+            let paper = glam::DVec2::new(page.paper_w, page.paper_h) + 1e-3;
+            assert!(at.min_element() > -1e-3 && at.cmplt(paper).all(), "{at}");
+        }
+        // A wall stands on the page.
+        let foot = on_page(&app, &page, glam::DVec3::ZERO);
+        let top = on_page(&app, &page, glam::DVec3::new(0.0, 0.0, 40.0));
+        assert!((top.x - foot.x).abs() < 1e-3 && top.y > foot.y + 10.0, "{foot} {top}");
+    }
+
+    // A window about the front wall, which stays there when the view is panned.
+    let view = app.model_plot_view();
+    let (low, high) = (view.place(glam::DVec3::ZERO), view.place(glam::DVec3::new(60.0, 0.0, 40.0)));
+    let window = (low.x, low.y, high.x, high.y);
+    let corner = |app: &OpenCADStudio| {
+        let page = app.area_plot_job(window).expect("a page");
+        let (x, y, w, h) = page.clip.expect("the window");
+        assert!((f64::from(w) - (high.x - low.x)).abs() < 1e-3, "{w}");
+        assert!((f64::from(h) - (high.y - low.y)).abs() < 1e-3, "{h}");
+        let at = on_page(app, &page, glam::DVec3::ZERO) / f64::from(page.scale);
+        at - glam::DVec2::new(x.into(), y.into())
+    };
+    assert!(corner(&app).length() < 1e-3, "{}", corner(&app));
+    let i = app.active_tab;
+    app.tabs[i].scene.view_state.camera.borrow_mut().target += glam::DVec3::new(500.0, -300.0, 20.0);
+    assert!(corner(&app).length() < 1e-2, "{}", corner(&app));
+
+    let _ = app.automation_op(r#"{"op":"run","cmd":"VIEW TOP"}"#);
+    let page = app.extents_plot_job().expect("a page");
+    assert_eq!(plot::plot_content_extents(&page.content), Some((0.0, 0.0, 60.0, 40.0)));
+}
+
+/// A saved view plots the way it is saved, whatever the screen shows.
+#[test]
+fn a_saved_isometric_view_plots_from_a_plan() {
+    let mut app = isometric_room();
+    let i = app.active_tab;
+    let vector = document::types::Vector3::new;
+    let mut view = document::tables::View::new("ISO");
+    view.target = vector(30.0, 20.0, 20.0);
+    view.direction = vector(-1.0, -1.0, 1.0);
+    (view.width, view.height) = (200.0, 150.0);
+    app.tabs[i].scene.session.document.views.add_or_replace(view);
+    for screen in ["VIEW SWISO", "VIEW TOP", "PERSPECTIVE 1"] {
+        let _ = app.automation_op(&serde_json::json!({"op": "run", "cmd": screen}).to_string());
+        let page = app.named_view_plot_job("ISO").expect("a page");
+        let size = drawn_size(&page);
+        assert!((size - room_size()).abs().max_element() < 1e-3, "{screen}: {size}");
+        let (_, _, width, height) = page.clip.expect("the view");
+        assert!((width - 200.0).abs() < 1e-3 && (height - 150.0).abs() < 1e-3, "{width} {height}");
+    }
+}
+
+/// A sheet that plots by its display takes the camera for its own page. The Model tab
+/// after it plots what it shows all the same.
+#[test]
+fn the_model_tab_keeps_its_view_after_a_sheet() {
+    use document::objects::PlotType;
+    let mut app = isometric_room();
+    let i = app.active_tab;
+    let pages = [("Layout1", PlotType::LastScreenDisplay), ("Model", PlotType::Extents)];
+    let pages = pages.map(|(layout, area)| {
+        let mut settings = app.tabs[i].scene.session.plot_settings_for(layout).expect("a layout");
+        settings.plot_type = area;
+        (layout.to_string(), Some(settings.into()))
+    });
+    app.tabs[i].scene.selection.borrow_mut().view.vp_size = (800.0, 600.0);
+    let pages = app.plot_layout_pages(&pages).expect("two pages");
+    let size = drawn_size(&pages[1]);
+    assert!((size - room_size()).abs().max_element() < 1e-3, "{size}");
+}
+
+/// Construction lines have no end. They plot, and count for no extents.
+#[test]
+fn construction_lines_leave_the_extents_of_an_isometric_view() {
+    let mut app = isometric_room();
+    let _ = app.automation_op(r#"{"op":"run","cmd":"XLINE 0,0 10,0 "}"#);
+    let page = app.extents_plot_job().expect("a page");
+    let (_, _, width, height) = page.clip.expect("the room");
+    let off = (glam::DVec2::new(width.into(), height.into()) - room_size()).abs();
+    assert!(off.max_element() < 1e-2, "{width} {height}");
+    assert!(drawn_size(&page).x > 1000.0, "{}", drawn_size(&page));
+}
+
+/// From among the objects a perspective plots what it sees: what is beside the eye
+/// or behind it would take no end of paper.
+#[test]
+fn the_extents_of_a_perspective_from_inside_are_its_display() {
+    let app = isometric_room();
+    let i = app.active_tab;
+    {
+        let mut camera = app.tabs[i].scene.view_state.camera.borrow_mut();
+        camera.projection = crate::scene::view::camera::Projection::Perspective;
+        (camera.target, camera.distance) = (glam::DVec3::new(30.0, 20.0, 20.0), 10.0);
+    }
+    let pages = [app.extents_plot_job(), app.display_plot_job()].map(|page| page.expect("a page"));
+    assert_eq!(pages[0].clip, pages[1].clip);
+    let ends = pages[0].content.wires.iter().flat_map(|wire| wire.points.iter());
+    assert!(ends.filter(|end| end[0].is_finite()).count() > 4, "nothing drawn");
+}
+
+/// In perspective what is nearer plots larger, where the view shows it.
+#[test]
+fn a_perspective_of_the_model_plots_as_it_is_seen() {
+    let app = isometric_room();
+    let i = app.active_tab;
+    app.tabs[i].scene.view_state.camera.borrow_mut().projection =
+        crate::scene::view::camera::Projection::Perspective;
+    let page = app.extents_plot_job().expect("a page");
+    let wall = |x: f64, y: f64| {
+        [0.0, 40.0].map(|z| on_page(&app, &page, glam::DVec3::new(x, y, z)) / f64::from(page.scale))
+    };
+    let drawn: Vec<glam::DVec2> = page
+        .content
+        .wires
+        .iter()
+        .flat_map(|wire| wire.points.iter())
+        .filter(|p| p[0].is_finite())
+        .map(|p| glam::DVec2::new(f64::from(p[0]) + page.offset_x, f64::from(p[1]) + page.offset_y))
+        .collect();
+    let (near, far) = (wall(0.0, 0.0), wall(60.0, 40.0));
+    for end in near.into_iter().chain(far) {
+        assert!(drawn.iter().any(|at| at.distance(end) < 1e-2), "nothing drawn at {end}");
+    }
+    assert!(near[0].distance(near[1]) > 1.1 * far[0].distance(far[1]), "{near:?} {far:?}");
+}

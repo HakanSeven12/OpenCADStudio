@@ -400,6 +400,21 @@ impl Scene {
         }
     }
 
+    /// The camera a named view plots through, whatever the screen shows.
+    pub fn camera_of_named_view(&self, view: &document::tables::View) -> view::camera::Camera {
+        let center = named_view_center(view);
+        let saved = self.camera_from_view_mode(
+            view.direction,
+            document::types::Vector3::new(center.x, center.y, center.z),
+            document::types::Vector2::ZERO,
+            view.height,
+            view.twist_angle,
+            view.perspective,
+            view.lens_length,
+        );
+        saved.unwrap_or_else(|| self.view_state.camera.borrow().clone())
+    }
+
     fn restore_named_view_camera(&mut self, view: &document::tables::View) {
         named_view_camera(view, &mut self.view_state.camera.borrow_mut());
         self.epochs.camera_generation += 1;

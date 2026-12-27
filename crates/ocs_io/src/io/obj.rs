@@ -26,7 +26,8 @@ pub fn parse_mesh_file(
 /// Parse OBJ text into one MESH per object.
 /// Returns `None` if the file has no usable geometry.
 pub fn parse_obj(src: &str) -> Option<Vec<Mesh>> {
-    let mut positions: Vec<Vector3> = Vec::new();
+    // A vertex that cannot be read keeps its place: faces count the `v` lines.
+    let mut positions: Vec<Option<Vector3>> = Vec::new();
     // Each object's faces as file vertex indices.
     let mut objects: Vec<Vec<Vec<usize>>> = vec![Vec::new()];
 
@@ -35,17 +36,11 @@ pub fn parse_obj(src: &str) -> Option<Vec<Mesh>> {
         let mut parts = line.split_whitespace();
         match parts.next().unwrap_or("") {
             "v" => {
-                if let (Some(xs), Some(ys), Some(zs)) = (parts.next(), parts.next(), parts.next()) {
-                    if let (Ok(x), Ok(y), Ok(z)) =
-                        (xs.parse::<f64>(), ys.parse::<f64>(), zs.parse::<f64>())
-                    {
-                        if x.is_finite() && y.is_finite() && z.is_finite() {
-                            // OBJ is Y-up right-handed; OpenCADStudio's world is Z-up.
-                            // Rotate +90° about X so OBJ Y→world Z (up): (x, y, z) → (x, -z, y).
-                            positions.push(Vector3::new(x, -z, y));
-                        }
-                    }
-                }
+                let mut number = || parts.next()?.parse::<f64>().ok().filter(|v| v.is_finite());
+                let (x, y, z) = (number(), number(), number());
+                // OBJ is Y-up right-handed; OpenCADStudio's world is Z-up.
+                // Rotate +90° about X so OBJ Y→world Z (up): (x, y, z) → (x, -z, y).
+                positions.push(x.zip(y).zip(z).map(|((x, y), z)| Vector3::new(x, -z, y)));
             }
             // An object with no faces yet is simply continued.
             "o" if objects.last().is_some_and(|faces| !faces.is_empty()) => {
@@ -64,7 +59,7 @@ pub fn parse_obj(src: &str) -> Option<Vec<Mesh>> {
                         };
                         usize::try_from(index)
                             .ok()
-                            .filter(|&index| index < positions.len())
+                            .filter(|&index| positions.get(index).is_some_and(Option::is_some))
                     })
                     .collect();
                 if let Some(mut face) = face {
@@ -91,10 +86,13 @@ pub fn parse_obj(src: &str) -> Option<Vec<Mesh>> {
             for face in faces {
                 let indices = face
                     .into_iter()
-                    .map(|index| {
-                        *local
-                            .entry(index)
-                            .or_insert_with(|| mesh.add_vertex(positions[index]))
+                    .filter_map(|index| {
+                        let position = positions[index]?;
+                        Some(
+                            *local
+                                .entry(index)
+                                .or_insert_with(|| mesh.add_vertex(position)),
+                        )
                     })
                     .collect();
                 mesh.add_face(MeshFace::new(indices));
@@ -130,5 +128,32 @@ mod tests {
     fn non_finite_and_malformed_vertices_are_rejected_strictly() {
         let src = "v NaN 1 2\nv inf 1 2\nv -inf 1 2\nv bad 1 2 3\nf 1 2 3\n";
         assert!(parse_obj(src).is_none());
+    }
+
+    /// Faces name vertices by the number of their `v` line, so one that
+    /// cannot be read must not shift the ones after it.
+    #[test]
+    fn a_vertex_that_cannot_be_read_does_not_shift_the_others() {
+        let src = "v 0 0 0\nv nan 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\n\
+                   f 1 3 4\nf -5 -2 -1\nf 1 2 3\n";
+        let meshes = parse_obj(src).unwrap();
+        // The face on the unreadable vertex is left out.
+        let faces: Vec<Vec<[f64; 3]>> = meshes[0]
+            .faces
+            .iter()
+            .map(|face| {
+                let at = |&v: &usize| &meshes[0].vertices[v];
+                face.vertices
+                    .iter()
+                    .map(at)
+                    .map(|v| [v.x, v.y, v.z])
+                    .collect()
+            })
+            .collect();
+        let (a, b) = ([0.0, 0.0, 0.0], [1.0, 0.0, 1.0]);
+        assert_eq!(
+            faces,
+            [vec![a, [1.0, 0.0, 0.0], b], vec![a, b, [0.0, 0.0, 1.0]]]
+        );
     }
 }

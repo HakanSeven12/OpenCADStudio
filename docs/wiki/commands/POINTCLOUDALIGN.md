@@ -1,6 +1,6 @@
 ---
 summary: Fits a point cloud onto clouds that are placed already: a rough start from picked points, then a fit on all points, with its accuracy and what is not certain.
-related: POINTCLOUDMANAGER, POINTCLOUDATTACH, POINTCLOUDHIDE, POINTCLOUDCLASSIFY
+related: POINTCLOUDADJUST, POINTCLOUDMANAGER, POINTCLOUDATTACH, POINTCLOUDHIDE, POINTCLOUDCLASSIFY
 ---
 
 ## Usage
@@ -42,4 +42,4 @@ Nothing in the drawing changes until **Accept**. Accept places the cloud, sets i
 - When a cloud is changed or erased while the fit runs, or before Accept, the answer is thrown away and the window says so.
 - The drawing keeps where the scanners stood, how well the cloud fits, and onto which clouds. Properties shows it.
 - A save while the window is open keeps the views you had, not the three of the window.
-- The command works in the Model tab, and each cloud is placed on its own.
+- The command works in the Model tab, and each cloud is placed on its own. [`POINTCLOUDADJUST`](POINTCLOUDADJUST-Command) then adjusts all of them together.

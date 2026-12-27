@@ -437,6 +437,7 @@ pub enum Message {
     QuickProfile(crate::ui::window::quick_profile::QuickProfileMsg),
     /// The Align Point Cloud pallet.
     CloudAlign(crate::ui::window::cloud_align::CloudAlignMsg),
+    CloudAdjust(crate::ui::window::cloud_adjust::CloudAdjustMsg),
     SurfaceExplorer(crate::ui::window::surface_explorer::SurfaceExplorerMsg),
     /// The Selection Sets palette (NAMEDSELOPEN).
     NamedSelections(crate::ui::window::named_selections::NamedSelectionsMsg),

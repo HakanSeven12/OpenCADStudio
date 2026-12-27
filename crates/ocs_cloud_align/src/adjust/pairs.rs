@@ -58,6 +58,11 @@ pub struct PairFit {
 }
 
 impl PairFit {
+    /// The same fit, where the two scans have other numbers.
+    pub fn between(self, a: usize, b: usize) -> Self {
+        Self { a, b, ..self }
+    }
+
     /// The scans overlap well and still do not fit onto each other: one of
     /// them is wrong, or lies far from its place. Too few points alone say
     /// nothing when hardly any lay near.

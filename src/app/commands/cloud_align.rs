@@ -32,10 +32,10 @@ const MOVING: usize = 1;
 const BOTH: usize = 2;
 
 /// How thick the slice starts, in metres.
-const SLICE: f64 = 0.1;
+pub(super) const SLICE: f64 = 0.1;
 
 /// The point cloud `handle` of a document.
-fn cloud(document: &document::Document, handle: Handle) -> Option<&PointCloudExData> {
+pub(super) fn cloud(document: &document::Document, handle: Handle) -> Option<&PointCloudExData> {
     match document.get_entity(handle)? {
         EntityType::Extended(extended) => match &extended.data {
             ExtendedEntityData::PointCloudEx(data) => Some(data),
@@ -45,31 +45,31 @@ fn cloud(document: &document::Document, handle: Handle) -> Option<&PointCloudExD
     }
 }
 
-fn dvec(v: document::types::Vector3) -> DVec3 {
+pub(super) fn dvec(v: document::types::Vector3) -> DVec3 {
     DVec3::new(v.x, v.y, v.z)
 }
 
-fn vector(v: DVec3) -> document::types::Vector3 {
+pub(super) fn vector(v: DVec3) -> document::types::Vector3 {
     document::types::Vector3::new(v.x, v.y, v.z)
 }
 
-fn axes(data: &PointCloudExData) -> [DVec3; 3] {
+pub(super) fn axes(data: &PointCloudExData) -> [DVec3; 3] {
     [data.ucs_x_direction, data.ucs_y_direction, data.ucs_z_direction].map(dvec)
 }
 
 /// A point of a cloud's file, in the drawing.
-fn in_drawing(data: &PointCloudExData, p: [f64; 3]) -> DVec3 {
+pub(super) fn in_drawing(data: &PointCloudExData, p: [f64; 3]) -> DVec3 {
     axes(data).iter().zip(p).fold(dvec(data.ucs_origin), |at, (axis, v)| at + *axis * v)
 }
 
 /// A point of the drawing, in the coordinates of a cloud's file.
-fn in_file(data: &PointCloudExData, p: DVec3) -> [f64; 3] {
+pub(super) fn in_file(data: &PointCloudExData, p: DVec3) -> [f64; 3] {
     let from = p - dvec(data.ucs_origin);
     axes(data).map(|axis| from.dot(axis) / axis.length_squared())
 }
 
 /// The middle of some points.
-fn middle(points: impl Iterator<Item = DVec3>) -> Option<DVec3> {
+pub(super) fn middle(points: impl Iterator<Item = DVec3>) -> Option<DVec3> {
     let points: Vec<DVec3> = points.collect();
     let first = *points.first()?;
     Some(first + points.iter().map(|p| *p - first).sum::<DVec3>() / points.len() as f64)
@@ -86,7 +86,7 @@ fn fixed_picks(work: &Work) -> impl Iterator<Item = DVec3> + '_ {
 }
 
 /// A number of the pallet, without the zeros nobody typed.
-fn plain(value: f64, places: usize) -> String {
+pub(super) fn plain(value: f64, places: usize) -> String {
     let text = format!("{value:.places$}");
     if text.contains('.') { text.trim_end_matches('0').trim_end_matches('.').to_string() } else { text }
 }
@@ -116,7 +116,7 @@ fn propose(document: &document::Document, work: &mut Work) {
 }
 
 /// Where the scanner of a cloud stood, as the drawing knows it.
-fn known_scanner(document: &document::Document, handle: Handle) -> Option<DVec3> {
+pub(super) fn known_scanner(document: &document::Document, handle: Handle) -> Option<DVec3> {
     let scanner = Record::of(document.get_entity(handle)?.common()).scanner?;
     Some(in_drawing(cloud(document, handle)?, scanner))
 }
@@ -163,7 +163,7 @@ fn shown_place(work: &Work) -> Option<Placement> {
     }
 }
 
-fn color(rgb: [u8; 3]) -> [f32; 4] {
+pub(super) fn color(rgb: [u8; 3]) -> [f32; 4] {
     let [r, g, b] = rgb.map(|c| f32::from(c) / 255.0);
     [r, g, b, 1.0]
 }
@@ -204,6 +204,10 @@ impl OpenCADStudio {
     /// placed.
     fn cloud_align_open(&mut self, i: usize, named: Option<Handle>) {
         self.cloud_align_forget_replaced();
+        if self.palettes.cloud_adjust.show {
+            // Both show their own views in place of the drawing's.
+            let _ = self.update(Message::Dock(crate::ui::dock::DockMsg::Close(PanelId::CloudAdjust)));
+        }
         if self.tabs[i].scene.session.current_layout != "Model" {
             self.command_line.push_error(&crate::tr!("cloud-align", "model-only"));
             return;

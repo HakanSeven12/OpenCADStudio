@@ -1021,5 +1021,8 @@ mod cloud_georeference_tests;
 mod cloud_hide_tests;
 
 #[cfg(test)]
+#[path = "cloud_adjust_tests.rs"]
+mod cloud_adjust_tests;
+#[cfg(test)]
 #[path = "cloud_align_tests.rs"]
 mod cloud_align_tests;

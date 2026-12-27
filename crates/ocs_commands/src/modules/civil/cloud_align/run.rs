@@ -59,7 +59,7 @@ impl Progress {
         }
     }
 
-    fn at(&self, stage: Stage) {
+    pub(crate) fn at(&self, stage: Stage) {
         self.stage.store(stage as u8, Ordering::Relaxed);
     }
 }
@@ -156,7 +156,7 @@ impl std::fmt::Debug for Kept {
 }
 
 /// How a run ends without an answer.
-enum End {
+pub(crate) enum End {
     Cancelled,
     Refused(Refusal),
 }
@@ -168,11 +168,11 @@ fn key(taken: &Taken, moving: bool, settings: &Settings, metres: f64) -> String 
     format!("{:?} {moving} {modified:?} {index:?} {} {metres}", taken, settings.get(Setting::Spacing))
 }
 
-fn ready(taken: &Taken, moving: bool, job: &Job, progress: &Progress, watch: &Watch<'_>) -> Result<Ready, End> {
+/// The points of a cloud where they lie, in metres, one for every `spacing`.
+pub(crate) fn thinned(taken: &Taken, spacing: f64, metres: f64, progress: &Progress) -> Result<Vec<[f64; 3]>, End> {
     let name = || taken.view.name.clone();
     progress.at(Stage::Reading);
     let file = point_cloud::load(&taken.view.source).ok_or_else(|| End::Refused(Refusal::Unread(name())))?;
-    let metres = job.metres;
     let points = taken
         .view
         .points(&file, |_, _| true, |w| Some(w.map(|v| v * metres)), &progress.stop)
@@ -186,8 +186,12 @@ fn ready(taken: &Taken, moving: bool, job: &Job, progress: &Progress, watch: &Wa
     // coordinates.
     let first = ocs_cloud_align::math::Vec3::from_array(points[0]);
     let near: Vec<_> = points.iter().map(|p| ocs_cloud_align::math::Vec3::from_array(*p) - first).collect();
-    let points = thin_indices(&near, job.settings.get(Setting::Spacing)).into_iter().map(|i| points[i as usize]).collect();
-    let scanner = taken.scanner.map(|s| vec3(s * metres));
+    Ok(thin_indices(&near, spacing).into_iter().map(|i| points[i as usize]).collect())
+}
+
+fn ready(taken: &Taken, moving: bool, job: &Job, progress: &Progress, watch: &Watch<'_>) -> Result<Ready, End> {
+    let points = thinned(taken, job.settings.get(Setting::Spacing), job.metres, progress)?;
+    let scanner = taken.scanner.map(|s| vec3(s * job.metres));
     let cloud = if moving {
         Cloud::from_f64(&taken.view.name, points, scanner)
     } else {
@@ -195,7 +199,7 @@ fn ready(taken: &Taken, moving: bool, job: &Job, progress: &Progress, watch: &Wa
     };
     let index = CloudIndex::build_watched(&cloud, &job.settings.index(), watch)
         .ok_or(End::Cancelled)?
-        .map_err(|_| End::Refused(Refusal::BadPoint(name())))?;
+        .map_err(|_| End::Refused(Refusal::BadPoint(taken.view.name.clone())))?;
     Ok(Ready { cloud, index })
 }
 
@@ -251,24 +255,28 @@ fn work(job: &Job, progress: &Progress, kept: &Kept, watch: &Watch<'_>) -> Resul
     })
 }
 
-/// Does the job. `None` when it was stopped. Reads files and takes long: call
-/// it on a worker.
-pub fn run(job: &Job, progress: &Progress, kept: &Kept) -> Option<Answer> {
+/// Runs `work`, whose watch counts tenths of a per cent, with its progress
+/// shown in per cent.
+pub(crate) fn watched<T>(progress: &Progress, work: impl FnOnce(&Watch<'_>) -> T) -> T {
     let permille = AtomicU16::new(0);
     let working = AtomicBool::new(true);
-    let end = std::thread::scope(|scope| {
-        // The fit counts tenths of a per cent.
+    std::thread::scope(|scope| {
         scope.spawn(|| {
             while working.load(Ordering::Relaxed) {
                 progress.percent.store(permille.load(Ordering::Relaxed) / 10, Ordering::Relaxed);
                 std::thread::sleep(std::time::Duration::from_millis(100));
             }
         });
-        let end = work(job, progress, kept, &Watch::new(&progress.stop, &permille));
+        let end = work(&Watch::new(&progress.stop, &permille));
         working.store(false, Ordering::Relaxed);
         end
-    });
-    match end {
+    })
+}
+
+/// Does the job. `None` when it was stopped. Reads files and takes long: call
+/// it on a worker.
+pub fn run(job: &Job, progress: &Progress, kept: &Kept) -> Option<Answer> {
+    match watched(progress, |watch| work(job, progress, kept, watch)) {
         Ok(answer) => Some(answer),
         Err(End::Refused(refusal)) => Some(Answer::Refused(refusal)),
         Err(End::Cancelled) => None,

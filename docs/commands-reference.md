@@ -123,6 +123,7 @@ Generated from the command registry of OpenCADStudio `main` (commit f664c42, 202
 | `TOLERANCE` | `TOL` | Menu: Tolerance.... |
 | `TXT2MTXT` | — | Converts multiple single-line text (TEXT/DTEXT) objects into a single cohesive MTEXT paragraph block. *Tip:* Combines fragmented legacy notes imported from older drawings int an easily editable paragraph. |
 | `UPDATEFIELD` | — | Manually recalculates and updates fields in selected objects to reflect latest drawing values. *Tip:* Run before issuing prints if FIELDEVAL variable is not set to update upon save or plot. |
+| `VIEWTITLE` | — | Places a title under a layout viewport with its name and scale, which follow the viewport. |
 
 ### Block Editor & Blocks (30)
 

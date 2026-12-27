@@ -15599,6 +15599,7 @@ view-templates =
     .import-failed = Ansichtsvorlagen importieren: __ocs_fmt_0__.
     .import-none = Keine Ansichtsvorlagen in __ocs_fmt_0__ vorhanden.
     .imported = __ocs_fmt_0__: __ocs_fmt_1__ neu, __ocs_fmt_2__ ersetzt, __ocs_fmt_3__ unverändert.
+    .r12-loss = Ansichtsvorlagen (R12-Dateien können sie nicht speichern)
     .rule-layers = Ebenen der Regel __ocs_fmt_0__
     .linked = Verknüpfte Ansichtsfenster: __ocs_fmt_0__, davon mit Ausnahmen: __ocs_fmt_1__
     .taken-count = __ocs_fmt_0__, davon ersetzt: __ocs_fmt_1__

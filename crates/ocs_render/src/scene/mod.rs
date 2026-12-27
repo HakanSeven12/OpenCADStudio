@@ -12196,9 +12196,16 @@ impl Scene {
                 let inherit = self.mesh_inherit_for_path(&context.insert_path);
                 let own_alpha = set.display_color().map_or(1.0, |color| color[3]);
                 let mut transformed = transform_block_mesh_lod_set(set, &context.transform);
-                if let Some(color) =
-                    self.block_mesh_override_color(entity, handle, inherit.as_ref(), own_alpha)
-                {
+                let override_color =
+                    self.block_mesh_override_color(entity, handle, inherit.as_ref(), own_alpha);
+                // As `solid_model` colours the edges of a solid outside a block: in the colour
+                // of the object, not its material's, and colour 7 in contrast with what it is
+                // drawn on. White edges hid a block's bodies on a white sheet.
+                transformed.edge_color = override_color
+                    .or(set.edge_color)
+                    .or(set.display_color())
+                    .map(|color| crate::scene::view::render::adapt_to_bg(color, self.current_bg()));
+                if let Some(color) = override_color {
                     transformed.instance_color = Some(color);
                     if let Some(material) = transformed.material.as_mut() {
                         if material.handle.is_none() {

@@ -29,8 +29,12 @@
 
 ## Fixes for scripts, plots and damaged files
 
+- **Drafting Settings:** while the dialog is open, a click on ortho, polar tracking, object snap, object snap tracking or dynamic input in the status bar works, and OK no longer sets the old state back (#6021).
+- **PDF plots:** a long straight edge of a solid fill between two rounded corners, such as the web of a steel section, stays straight and no longer bows out of its outline (#6020).
 - **STEP import:** tubes and other bodies whose edges lie a little off their faces are no longer dropped. Bodies that cannot be imported are named as an error, a large assembly is read on every processor core, and its big solids are built in the background (#6001).
 - **Opening large references:** a big solid that is built in the background no longer makes the whole drawing build its lines a second time when it arrives (#6002).
+- **Solids at survey coordinates:** moving a solid, and uniting, subtracting or intersecting solids, takes the same time far from the origin as near it. Two plain cylinders took some 20 s to unite, and two partly over each other were refused (#6012).
+- **DXF:** an associative array whose items were replaced by other objects keeps the list of them, in a file from here as in one from AutoCAD (hakanaktt/acadrust#1937).
 - **Dynamic input:** a polar point such as `@1.5<-12` keeps its `<` on keyboards that type it with Shift. `MOVE`, `STRETCH` and `CIRCLE` took it as the temporary Center snap and went to another point without a word (#5997).
 - A drawing written by a script, with its objects on map coordinates and its view left at the origin, opens on its objects instead of an empty screen (#5998).
 - **`--serve`:** plugins are served while no request comes in over stdin, and the new operation `plugin_wait` waits until they have drawn, so the first `plot` after opening a drawing or `OOPS` has their graphics (#5940).
@@ -61,6 +65,7 @@
 - The cone angles of a spotlight and the turn of a point symbol in a DXF are read and written in degrees (hakanaktt/acadrust#1826).
 - Zooming inside a layout viewport no longer stops for seconds on a large drawing whose references hold linetypes with text or shapes (`PSLTSCALE` 1). The view keeps the old pattern until the new one is made in the background, and what the zoom does not change is neither made nor sent to the graphics card again (#5862).
 - Large plans with references: zooming in two steps and out again no longer sends the visible part to the graphics card again at every second step (#5862).
+- Large plans with references: a wide pan, or a zoom far in and back out, inside a layout viewport stops for less time, since the large blocks that stay in view are not made again (#6022).
 - Switching between Model and a layout keeps the views already made while at least a quarter of the memory is free, so a large plan does not make them again (#5862).
 - The picture of a dimension in the saved file carries its tolerance (DIMTOL). It showed only the nominal value once the drawing was opened again (#5854).
 - **LISP:** `getvar` gives the variables SETVAR keeps in the program's settings, such as `MSLTSCALE`, `WIPEOUTFRAME`, `LWDEFAULT`, `UCSICON` and `POLARANG`, and `setvar` changes them in the program (#5849). `entmake` makes STYLE, LTYPE, APPID and UCS records (#5848), and an entity goes to the space its group 410 names, whatever tab is current (#5851).
@@ -117,6 +122,8 @@ A built corridor keeps millions of short texts in its record, the codes of every
 ## Large assemblies of solids
 
 - Orbit, zoom and hover are faster over a large 3D assembly, and it opens in about a third of the memory: a part of a block placed smaller than drawn is meshed for the size it shows at, and in a parallel view a part a few pixels across draws no silhouette (its edges are still drawn). (#6010)
+- Zooming over a large 3D assembly no longer stops for a moment each time the zoom doubles: the outlines drawn last stay until the new ones are found in the background. Parts outside the view are not drawn (#6018).
+- The edges of white solids inside blocks show on a white sheet in 2D wireframe, as those of solids outside blocks do (#6018).
 
 ## Drawings with a terrain
 
@@ -405,7 +412,7 @@ A field in an attribute definition goes along when its block goes to another dra
 
 The MTEXT editor shows a text in its own colour or its layer's while you edit it.
 
-`VIEWTEMPLATE` makes a view template from a layer state and links layout viewports to it, so they keep the same layers and, if wanted, the same scale. `UPDATE` brings them up to date, a viewport changed by hand keeps its change until `RESET`, and `UNLINK` or `DELETE` leaves them as they look. `VIEWTEMPLATE` alone, or **View Templates** on the Layout tab, opens a window to edit the templates: name, scale and rules, with the layers that each rule matches. Nothing changes in the drawing until **Apply** (#5988). A layer that is added or renamed while you work follows the rules at once, in the same undo step; for new layers that came with an xref, the command line says how many wait for `UPDATE` (#6000). Properties of a viewport shows its template, the number of settings that differ and a way back, and the Layer Manager marks each of them with a dot (#6003).
+`VIEWTEMPLATE` makes a view template from a layer state and links layout viewports to it, so they keep the same layers and, if wanted, the same scale. `UPDATE` brings them up to date, a viewport changed by hand keeps its change until `RESET`, and `UNLINK` or `DELETE` leaves them as they look. `VIEWTEMPLATE` alone, or **View Templates** on the Layout tab, opens a window to edit the templates: name, scale and rules, with the layers that each rule matches. Nothing changes in the drawing until **Apply** (#5988). A layer that is added or renamed while you work follows the rules at once, in the same undo step; for new layers that came with an xref, the command line says how many wait for `UPDATE` (#6000). Properties of a viewport shows its template, the number of settings that differ and a way back, and the Layer Manager marks each of them with a dot (#6003). A save to R12, which cannot store view templates, asks first (#6019).
 
 ## Files
 

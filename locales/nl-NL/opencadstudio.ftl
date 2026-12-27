@@ -15599,6 +15599,7 @@ view-templates =
     .import-failed = Weergavesjablonen importeren: __ocs_fmt_0__.
     .import-none = Geen weergavesjablonen in __ocs_fmt_0__.
     .imported = __ocs_fmt_0__: __ocs_fmt_1__ nieuw, __ocs_fmt_2__ vervangen, __ocs_fmt_3__ ongewijzigd.
+    .r12-loss = weergavesjablonen (R12-bestanden kunnen ze niet opslaan)
     .rule-layers = Lagen van regel __ocs_fmt_0__
     .linked = Gekoppelde kijkvensters: __ocs_fmt_0__, met uitzonderingen: __ocs_fmt_1__
     .taken-count = __ocs_fmt_0__, vervangen: __ocs_fmt_1__

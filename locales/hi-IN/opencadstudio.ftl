@@ -15585,6 +15585,7 @@ view-templates =
     .import-failed = व्यू टेम्पलेट आयात करें: __ocs_fmt_0__।
     .import-none = __ocs_fmt_0__ में कोई व्यू टेम्पलेट नहीं।
     .imported = __ocs_fmt_0__: नए: __ocs_fmt_1__, बदले गए: __ocs_fmt_2__, समान: __ocs_fmt_3__।
+    .r12-loss = व्यू टेम्पलेट (R12 फ़ाइलें इन्हें संग्रहीत नहीं कर सकतीं)
     .rule-layers = नियम __ocs_fmt_0__ की लेयर
     .linked = लिंक किए गए व्यूपोर्ट: __ocs_fmt_0__, अपवाद वाले: __ocs_fmt_1__
     .taken-count = __ocs_fmt_0__, दूसरे नियम से बदली गई: __ocs_fmt_1__

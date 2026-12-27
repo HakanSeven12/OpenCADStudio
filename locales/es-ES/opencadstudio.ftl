@@ -15601,6 +15601,7 @@ view-templates =
     .import-failed = Importar plantillas de vista: __ocs_fmt_0__.
     .import-none = No hay plantillas de vista en __ocs_fmt_0__.
     .imported = __ocs_fmt_0__: __ocs_fmt_1__ nueva(s), __ocs_fmt_2__ reemplazada(s), __ocs_fmt_3__ sin cambios.
+    .r12-loss = plantillas de vista (los archivos R12 no pueden guardarlas)
     .rule-layers = Capas de la regla __ocs_fmt_0__
     .linked = Ventanas gráficas vinculadas: __ocs_fmt_0__, con excepciones: __ocs_fmt_1__
     .taken-count = __ocs_fmt_0__, reemplazadas: __ocs_fmt_1__

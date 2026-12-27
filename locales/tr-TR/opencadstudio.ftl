@@ -15513,6 +15513,7 @@ view-templates =
     .import-failed = Görünüm şablonlarını içe aktar: __ocs_fmt_0__.
     .import-none = __ocs_fmt_0__ içinde görünüm şablonu yok.
     .imported = __ocs_fmt_0__: __ocs_fmt_1__ yeni, __ocs_fmt_2__ değiştirildi, __ocs_fmt_3__ aynı.
+    .r12-loss = görünüm şablonları (R12 dosyaları bunları saklayamaz)
     .rule-layers = Kural __ocs_fmt_0__ katmanları
     .linked = Bağlı görünüm alanları: __ocs_fmt_0__, istisnası olan: __ocs_fmt_1__
     .taken-count = __ocs_fmt_0__, geçersiz kılınan: __ocs_fmt_1__

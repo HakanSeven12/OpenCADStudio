@@ -142,6 +142,10 @@ impl OpenCADStudio {
                 let dropped = crate::io::dropped_on_save(document, version, false);
                 losses.extend(crate::io::dropped_by_type(&dropped));
             }
+            if ext == "dxf" {
+                let document = &self.tabs[i].scene.session.document;
+                losses.extend(crate::io::view_templates_lost_in_r12_dxf(document, path));
+            }
             losses
         });
         let tab = &mut self.tabs[i];

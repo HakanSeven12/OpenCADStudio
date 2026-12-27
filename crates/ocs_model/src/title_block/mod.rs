@@ -179,7 +179,8 @@ impl Source {
         Some(match self {
             Source::Shared(property) => crate::entities::field::custom_property_code(property),
             Source::LayoutName => r"\AcVar ctab".to_string(),
-            Source::FileName => r"\AcVar Filename".to_string(),
+            // The name and the extension, without the folder.
+            Source::FileName => r#"\AcVar Filename \f "%fn6""#.to_string(),
             Source::PlotDate => r#"\AcVar PlotDate \f "yyyy-MM-dd""#.to_string(),
             Source::SaveDate => r#"\AcVar SaveDate \f "yyyy-MM-dd""#.to_string(),
             Source::Sheet | Source::Scale => return None,

@@ -38,6 +38,8 @@ pub enum ImportDialogMsg {
     Format(usize),
     Search(String),
     OnlySupported(bool),
+    /// Whether the STEP or IGES file has Y pointing up, not Z.
+    YUp(bool),
     Picked(Option<String>),
     ImportOk,
     // DGN Import
@@ -293,7 +295,28 @@ pub struct ImportFileState {
     pub format: usize,
     pub search: String,
     pub only_supported: bool,
+    /// The file has Y pointing up, not Z: asked for STEP and IGES
+    /// ([`Self::asks_up_axis`]).
+    pub y_up: bool,
     pub error: Option<String>,
+}
+
+impl ImportFileState {
+    /// Whether the file is of a format that names no up axis: STEP or IGES,
+    /// chosen or by the file's extension.
+    pub fn asks_up_axis(&self) -> bool {
+        let names_none = |f: &ImportFormat| matches!(f.name, "STEP" | "IGES");
+        let chosen = &FORMATS[self.format];
+        if chosen.support != Support::ByExtension {
+            return names_none(chosen);
+        }
+        let path = self.path.trim().trim_matches('"');
+        path.rsplit_once('.').is_some_and(|(_, extension)| {
+            FORMATS.iter().any(|f| {
+                names_none(f) && f.extensions.iter().any(|e| e.eq_ignore_ascii_case(extension))
+            })
+        })
+    }
 }
 
 pub struct DgnImportState {
@@ -566,6 +589,20 @@ pub fn view_import_file<'a>(
     .spacing(8);
     if !recent.is_empty() {
         file = file.push(chips);
+    }
+    if state.asks_up_axis() {
+        file = file.push(
+            row![
+                text(t!("Vertical axis in the file:")).size(11).style(muted_style),
+                chip(t!("Z up").into_owned(), !state.y_up, msg(ImportDialogMsg::YUp(false))),
+                chip(t!("Y up").into_owned(), state.y_up, msg(ImportDialogMsg::YUp(true))),
+                text(t!("Choose Y if the model comes in lying down."))
+                    .size(11)
+                    .style(muted_style),
+            ]
+            .spacing(6)
+            .align_y(iced::Center),
+        );
     }
     if let Some(error) = &state.error {
         file = file.push(

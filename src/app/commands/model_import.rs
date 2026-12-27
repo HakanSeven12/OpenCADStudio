@@ -6,7 +6,7 @@ use super::*;
 use crate::io::tds_import::TdsStep;
 use std::collections::HashMap;
 
-use crate::io::model_import::{self, ModelFormat};
+use crate::io::model_import::{self, ModelFormat, UpAxis};
 use crate::io::picture_import::{self, PictureFormat, PictureRead};
 #[cfg(test)]
 use crate::ui::ribbon::RibbonMsg;
@@ -133,6 +133,17 @@ impl OpenCADStudio {
         path: &str,
         format: ModelFormat,
     ) -> Task<Message> {
+        self.import_model_up(i, path, format, UpAxis::Z)
+    }
+
+    /// [`Self::import_model`] of a file with `up` pointing up.
+    pub(in crate::app) fn import_model_up(
+        &mut self,
+        i: usize,
+        path: &str,
+        format: ModelFormat,
+        up: UpAxis,
+    ) -> Task<Message> {
         let tab_id = self.tabs[i].id;
         let generation = self.tabs[i].document_generation;
         // A drawing with INSUNITS 0 takes INSUNITSDEFTARGET for the import.
@@ -146,7 +157,10 @@ impl OpenCADStudio {
         self.command_line.push_info(&format!("Reading {path}…"));
         crate::app::update::background_task(
             "IMPORT",
-            move || model_import::load(format, &worker_path, drawing_mm),
+            move || {
+                model_import::load(format, &worker_path, drawing_mm)
+                    .map(|imported| imported.stood_up(up))
+            },
             move |result| Message::FileImport(FileImportMsg::ModelImportFinished(tab_id, generation, path, format, result)),
         )
     }
@@ -1481,6 +1495,92 @@ mod import_tests {
             "the result the worker sends is placed by its message"
         );
         assert!(app.tabs[i].dirty);
+    }
+
+    /// The box of the objects IMPORT places with the command line `command`.
+    fn imported_box(command: &str) -> ([f64; 3], [f64; 3]) {
+        let mut app = app_with_new_drawing();
+        let i = app.active_tab;
+        let task = app.dispatch_command(command);
+        app.drive_headless_task(task).expect("the import task");
+        let scene = &app.tabs[i].scene;
+        assert!(!scene.meshes_arc().is_empty(), "{command}");
+        let (mut low, mut high) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+        for set in scene.meshes_arc().iter() {
+            let ([x0, y0, x1, y1], [z0, z1]) = (set.world_aabb, set.z_aabb);
+            for (axis, (from, to)) in [(x0, x1), (y0, y1), (z0, z1)].into_iter().enumerate() {
+                low[axis] = low[axis].min(f64::from(from));
+                high[axis] = high[axis].max(f64::from(to));
+            }
+        }
+        (low, high)
+    }
+
+    /// `/YUP` before the file stands it up: its Y is the drawing's Z, its Z
+    /// the drawing's -Y. A file named alone comes in on its own axes, as
+    /// scripts expect.
+    #[test]
+    fn a_file_with_y_up_is_stood_up_only_when_asked() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/step/box.step");
+        let near = |a: ([f64; 3], [f64; 3]), b: ([f64; 3], [f64; 3])| {
+            (0..3).all(|k| (a.0[k] - b.0[k]).abs() < 1e-3 && (a.1[k] - b.1[k]).abs() < 1e-3)
+        };
+        let plain = imported_box(&format!("IMPORT {path}"));
+        let ([x0, y0, z0], [x1, y1, z1]) = plain;
+        assert!(x0.is_finite() && x1 > x0, "{plain:?}");
+        let turned = ([x0, -z1, y0], [x1, -z0, y1]);
+        assert!(!near(plain, turned), "the box must tell the axes apart: {plain:?}");
+        for command in [format!("IMPORT /YUP {path}"), format!("IMPORT /yup \"{path}\"")] {
+            let stood = imported_box(&command);
+            assert!(near(stood, turned), "{command}: {stood:?}, not {turned:?}");
+        }
+        assert!(near(imported_box(&format!("IMPORT /ZUP {path}")), plain));
+    }
+
+    /// The window asks for the axis for STEP and IGES, by format or by
+    /// extension, starts at Z each time it opens, and imports as chosen.
+    #[test]
+    fn the_import_window_asks_which_axis_is_up() {
+        use crate::ui::window::import_dialogs::{ImportDialogMsg, FORMATS};
+        let mut app = app_with_new_drawing();
+        let i = app.active_tab;
+        app.open_import_file_dialog();
+        let asks = |app: &OpenCADStudio| {
+            app.dialogs.import_dialogs.file.as_ref().expect("the window").asks_up_axis()
+        };
+        let mut send = |app: &mut OpenCADStudio, message| app.update_import_dialog(message);
+        let _ = send(&mut app, ImportDialogMsg::Path("part.stp".into()));
+        assert!(!asks(&app), "the window opens on PDF files");
+        let by_extension = FORMATS.iter().position(|f| f.name == "All Files").expect("All Files");
+        let _ = send(&mut app, ImportDialogMsg::Format(by_extension));
+        for (name, asked) in [("part.stp", true), ("PART.IGS", true), ("part.sat", false), ("part", false)] {
+            let _ = send(&mut app, ImportDialogMsg::Path(name.into()));
+            assert_eq!(asks(&app), asked, "{name}");
+        }
+        let step = FORMATS.iter().position(|f| f.name == "STEP").expect("STEP");
+        let _ = send(&mut app, ImportDialogMsg::Format(step));
+        assert!(asks(&app), "the format chosen, whatever the file is called");
+
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/step/box.step");
+        let _ = send(&mut app, ImportDialogMsg::Path(path.into()));
+        let _ = send(&mut app, ImportDialogMsg::YUp(true));
+        let task = send(&mut app, ImportDialogMsg::ImportOk);
+        app.drive_headless_task(task).expect("the import task");
+        let insert = app.tabs[i]
+            .scene
+            .session
+            .document
+            .entities()
+            .find_map(|entity| match entity {
+                document::EntityType::Insert(insert) => Some(insert.clone()),
+                _ => None,
+            })
+            .expect("the box's insert");
+        let normal = insert.normal;
+        assert!((normal.y + 1.0).abs() < 1e-9 && normal.z.abs() < 1e-9, "{normal:?}");
+
+        app.open_import_file_dialog();
+        assert!(!app.dialogs.import_dialogs.file.as_ref().expect("the window").y_up);
     }
 
     fn line(y: f64) -> document::EntityType {

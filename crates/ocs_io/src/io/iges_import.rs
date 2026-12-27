@@ -7,9 +7,11 @@
 //! spheres and tori (190–198), lines and arcs (110/100) and composite curves
 //! (102), as B-rep records. Lines, arcs, circles, conics (104), polylines
 //! and point sets (106), parametric spline curves (112), points (116) and
-//! composite curves nothing else uses are read as drawing objects.
+//! composite curves nothing else uses are read as drawing objects, and so are
+//! those of a subfigure (308) at every place it is put (408).
 
-use std::collections::HashMap;
+use std::cell::Cell;
+use std::collections::{HashMap, HashSet};
 
 use document::entities::{Arc, Circle, Ellipse, Line, Point, Polyline3D, Spline, Vertex3DPolyline};
 use document::types::{Matrix3, Vector3};
@@ -101,6 +103,8 @@ struct Entity {
     /// Whether it is visible geometry, not hidden, annotation or
     /// construction (the directory's blank status and entity use).
     drawn: bool,
+    /// Whether it is hidden (the blank status alone).
+    hidden: bool,
     params: Vec<P>,
 }
 
@@ -111,7 +115,17 @@ struct Doc {
     scale: f64,
     /// Points closer than this are one point, in drawing units.
     resolution: f64,
+    /// Where the subfigure being read is placed, in file units; the entities
+    /// in it are placed by it after their own matrix.
+    outer: Cell<Option<Matrix>>,
 }
+
+/// The kinds of entity that come in as drawing objects by themselves.
+const WIRES: [i32; 6] = [100, 102, 104, 106, 110, 116];
+/// The most entities read through placed subfigures: a small file whose
+/// subfigures place each other many times over describes more than any drawing
+/// holds.
+const MAX_PLACED: usize = 1 << 18;
 
 /// A 3×4 matrix applied as `R·p + T`.
 type Matrix = super::step_import::Placement;
@@ -124,6 +138,13 @@ fn matrix_of(entity: &Entity) -> Matrix {
         [v(5), v(6), v(7), v(8)],
         [v(9), v(10), v(11), v(12)],
     ]
+}
+
+/// The entities a subfigure definition (308) lists: its depth, name and their
+/// count come before them.
+fn subfigure_parts(definition: &Entity) -> impl Iterator<Item = usize> + '_ {
+    let count = definition.params.get(3).map_or(0.0, P::num) as usize;
+    definition.params.iter().skip(4).take(count).map(|p| p.num() as usize)
 }
 
 impl Doc {
@@ -196,6 +217,10 @@ impl Doc {
         let m = (entity.transform != 0)
             .then(|| self.matrix(entity.transform))
             .flatten();
+        let m = match (self.outer.get(), m) {
+            (Some(outer), Some(m)) => Some(compose(&outer, &m)),
+            (outer, m) => outer.or(m),
+        };
         let scale = self.scale;
         move |p| {
             let p = match m {
@@ -577,6 +602,48 @@ impl Doc {
             _ => return Vec::new(),
         };
         vec![wire]
+    }
+
+    /// The entities of a placed subfigure (408), as the objects they draw,
+    /// each with the entity it comes from. The definition (308) lists them in
+    /// its own coordinates; the instance scales and moves them, then applies
+    /// its matrix. A subfigure can hold other placed ones. `left` counts down
+    /// the entities still read.
+    fn placed(&self, instance: &Entity, depth: usize, left: &mut usize) -> Vec<(usize, EntityType)> {
+        let v = |k: usize| instance.params.get(k).map_or(0.0, P::num);
+        let Some(definition) = self.get(v(1)).filter(|e| e.kind == 308 && depth < 8) else {
+            return Vec::new();
+        };
+        // A factor left out is 1.
+        let s = Some(v(5)).filter(|s| *s != 0.0).unwrap_or(1.0);
+        let mut m = [[s, 0.0, 0.0, v(2)], [0.0, s, 0.0, v(3)], [0.0, 0.0, s, v(4)]];
+        if let Some(own) = self.matrix(instance.transform) {
+            m = compose(&own, &m);
+        }
+        let before = self.outer.get();
+        if let Some(outer) = before {
+            m = compose(&outer, &m);
+        }
+        self.outer.set(Some(m));
+        let mut out = Vec::new();
+        for number in subfigure_parts(definition) {
+            if *left == 0 {
+                break;
+            }
+            *left -= 1;
+            let Some(entity) = self.entities.get(&number).filter(|e| !e.hidden) else {
+                continue;
+            };
+            match entity.kind {
+                408 => out.extend(self.placed(entity, depth + 1, left)),
+                kind if WIRES.contains(&kind) || matches!(kind, 112 | 126) => {
+                    out.extend(self.wires(number, 0).into_iter().map(|wire| (number, wire)));
+                }
+                _ => {}
+            }
+        }
+        self.outer.set(before);
+        out
     }
 
     /// A curve as a spline object; nothing when it cannot be read.
@@ -1657,6 +1724,7 @@ pub fn read(bytes: &[u8], drawing_mm: Option<f64>) -> Option<IgesModel> {
                 level: field(first, 4),
                 subordinate: (field(first, 8) / 10_000) % 100 != 0,
                 drawn: field(first, 8) / 1_000_000 == 0 && (field(first, 8) / 100) % 100 == 0,
+                hidden: field(first, 8) / 1_000_000 != 0,
                 params: parameters(&data, delimiter, terminator),
             },
         );
@@ -1693,7 +1761,17 @@ pub fn read(bytes: &[u8], drawing_mm: Option<f64>) -> Option<IgesModel> {
         entities,
         scale,
         resolution,
+        outer: Cell::new(None),
     };
+    // What a placed subfigure holds is drawn where it is placed, and not once
+    // more by itself, whether or not its entries say they are used.
+    let in_subfigures: HashSet<usize> = doc
+        .entities
+        .values()
+        .filter(|e| e.kind == 408)
+        .filter_map(|e| doc.get(e.params.get(1)?.num()).filter(|d| d.kind == 308))
+        .flat_map(subfigure_parts)
+        .collect();
 
     let mut solids: Vec<usize> = doc
         .entities
@@ -1771,7 +1849,7 @@ pub fn read(bytes: &[u8], drawing_mm: Option<f64>) -> Option<IgesModel> {
     let mut numbers: Vec<usize> = doc
         .entities
         .iter()
-        .filter(|(_, e)| matches!(e.kind, 112 | 126) && !e.subordinate)
+        .filter(|(n, e)| matches!(e.kind, 112 | 126) && !e.subordinate && !in_subfigures.contains(n))
         .map(|(n, _)| *n)
         .collect();
     numbers.sort_unstable();
@@ -1789,19 +1867,29 @@ pub fn read(bytes: &[u8], drawing_mm: Option<f64>) -> Option<IgesModel> {
     let mut numbers: Vec<usize> = doc
         .entities
         .iter()
-        .filter(|(_, e)| {
-            matches!(e.kind, 100 | 102 | 104 | 106 | 110 | 116) && e.drawn && !e.subordinate
+        .filter(|(n, e)| {
+            (WIRES.contains(&e.kind) || e.kind == 408)
+                && e.drawn
+                && !e.subordinate
+                && !in_subfigures.contains(n)
         })
         .map(|(n, _)| *n)
         .collect();
     numbers.sort_unstable();
     let mut wires = Vec::new();
+    let mut left = MAX_PLACED;
     for number in numbers {
         let entity = &doc.entities[&number];
-        let (color, layer) = (doc.color(entity.color), layer(entity));
-        for mut wire in doc.wires(number, 0) {
-            wire.common_mut().color = color;
-            wire.common_mut().layer = layer.clone();
+        let read = match entity.kind {
+            408 => doc.placed(entity, 0, &mut left),
+            _ => doc.wires(number, 0).into_iter().map(|wire| (number, wire)).collect(),
+        };
+        for (from, mut wire) in read {
+            let source = &doc.entities[&from];
+            // One without a colour of its own takes the subfigure's.
+            let color = if source.color == 0 { entity.color } else { source.color };
+            wire.common_mut().color = doc.color(color);
+            wire.common_mut().layer = layer(source);
             wires.push(wire);
         }
     }
@@ -2440,6 +2528,66 @@ mod tests {
         }
         assert_close(curve.point_at_knot(t0), [10.0, 0.0, 0.0], 1e-12, "start");
         assert_close(curve.point_at_knot(t1), [0.0, 10.0, 0.0], 1e-12, "end");
+    }
+
+    #[test]
+    fn a_subfigure_is_read_at_every_place_it_is_put() {
+        let file = small_file(&[
+            // 1: a quarter turn about Z.
+            (124, 0, 0, 0, "0.,-1.,0.,0.,1.,0.,0.,0.,0.,0.,1.,0."),
+            // The parts, used by the definition: 3: a green line, 5: a circle
+            // without a colour, 7: a hidden line, 9: a spline.
+            (110, 0, 10_200, 3, "0.,0.,0.,1.,0.,0."),
+            (100, 0, 10_200, 0, "0.,1.,0.,1.5,0.,1.5,0."),
+            (110, 0, 1_010_200, 0, "0.,0.,0.,9.,9.,9."),
+            (126, 0, 0, 3, "1,1,0,0,1,0,0.,0.,1.,1.,1.,1.,0.,0.,0.,0.,2.,0.,0.,1."),
+            // 11: the definition. 13: twice its size at (10, 0, 0), in red.
+            // 15: as it is at (0, 5, 0), then turned.
+            (308, 0, 200, 0, "0,4HBOLT,4,3,5,7,9"),
+            (408, 0, 0, 2, "11,10.,0.,0.,2."),
+            (408, 1, 0, 2, "11,0.,5.,0."),
+            // 17: a definition of the second one moved on; 19: that placed.
+            (308, 0, 200, 0, "1,4HPAIR,1,21"),
+            (408, 0, 0, 0, "17,0.,0.,7.,1."),
+            (408, 0, 10_200, 0, "11,1.,0.,0.,1."),
+        ]);
+        let model = read(&file, Some(1.0)).expect("an IGES model");
+        assert!(model.curves.is_empty(), "the spline is part of the subfigure");
+        assert_eq!(model.wires.len(), 9, "{:?}", model.wires);
+        let line = |k: usize| match &model.wires[k] {
+            EntityType::Line(l) => [[l.start.x, l.start.y, l.start.z], [l.end.x, l.end.y, l.end.z]],
+            other => panic!("{other:?}"),
+        };
+        for (k, ends) in [
+            (0, [[10.0, 0.0, 0.0], [12.0, 0.0, 0.0]]),
+            (3, [[-5.0, 0.0, 0.0], [-5.0, 1.0, 0.0]]),
+            (6, [[1.0, 0.0, 7.0], [2.0, 0.0, 7.0]]),
+        ] {
+            assert_close(line(k)[0], ends[0], 1e-9, "start");
+            assert_close(line(k)[1], ends[1], 1e-9, "end");
+        }
+        let EntityType::Circle(circle) = &model.wires[1] else {
+            panic!("{:?}", model.wires[1]);
+        };
+        assert_eq!((circle.radius, circle.center.x), (1.0, 12.0));
+        assert!(matches!(&model.wires[2], EntityType::Spline(_)));
+        // The part's own colour, and the subfigure's where it has none.
+        use document::types::Color;
+        let color = |k: usize| model.wires[k].common().color;
+        assert_eq!((color(0), color(1)), (Color::Index(3), Color::Index(1)));
+    }
+
+    /// Subfigures that place each other, or themselves, end somewhere.
+    #[test]
+    fn subfigures_in_a_circle_come_to_an_end() {
+        let many = |n: usize, part: usize| format!("0,1HX,{n}{}", format!(",{part}").repeat(n));
+        let loops = many(60, 3);
+        let file = small_file(&[
+            (308, 0, 200, 0, loops.as_str()),
+            (408, 0, 0, 0, "1,1.,0.,0.,1."),
+        ]);
+        // It only has to come back, with nothing to draw.
+        assert!(read(&file, Some(1.0)).is_none_or(|m| m.wires.is_empty()));
     }
 
     /// A parametric spline curve: a cubic for each stretch between its break

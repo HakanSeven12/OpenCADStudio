@@ -1,0 +1,197 @@
+use crate::app::OpenCADStudio;
+use document::entities::{Insert, PolyfaceFace, PolyfaceMesh, PolyfaceVertex, Viewport};
+use document::types::Vector3;
+use document::{EntityType, Handle};
+
+fn plate(side: f64) -> EntityType {
+    let mut mesh = PolyfaceMesh::new();
+    for (x, y) in [(0.0, 0.0), (side, 0.0), (side, side), (0.0, side)] {
+        mesh.add_vertex(PolyfaceVertex::new(Vector3::new(x, y, 0.0)));
+    }
+    mesh.add_face(PolyfaceFace::quad(1, 2, 3, 4));
+    EntityType::PolyfaceMesh(mesh)
+}
+
+fn insert(block: &str, x: f64, y: f64) -> EntityType {
+    EntityType::Insert(Insert::new(block, Vector3::new(x, y, 0.0)))
+}
+
+/// A base and three bolts, shown by the one viewport of a layout.
+fn assembly() -> (OpenCADStudio, usize, Handle) {
+    let mut app = OpenCADStudio::new_for_test();
+    app.automation_op(r#"{"op":"new"}"#);
+    let i = app.active_tab;
+    let scene = &mut app.tabs[i].scene;
+    scene.define_block_from_owned_entities(vec![plate(40.0)], "BASE", glam::DVec3::ZERO).unwrap();
+    scene.define_block_from_owned_entities(vec![plate(5.0)], "BOLT", glam::DVec3::ZERO).unwrap();
+    let members = vec![insert("BASE", 0.0, 0.0), insert("BOLT", 50.0, 0.0), insert("BOLT", 60.0, 0.0), insert("BOLT", 70.0, 0.0)];
+    scene.define_block_from_owned_entities(members, "TOP", glam::DVec3::ZERO).unwrap();
+    scene.add_entity(insert("TOP", 0.0, 0.0));
+    let layout = scene
+        .session
+        .document
+        .objects
+        .values()
+        .find_map(|object| match object {
+            document::objects::ObjectType::Layout(layout) if layout.name != "Model" => Some(layout.name.clone()),
+            _ => None,
+        })
+        .unwrap();
+    let mut viewport = Viewport::new();
+    viewport.id = 2;
+    viewport.center = Vector3::new(150.0, 100.0, 0.0);
+    viewport.width = 100.0;
+    viewport.height = 100.0;
+    viewport.view_center = Vector3::new(35.0, 20.0, 0.0);
+    viewport.view_height = 100.0;
+    let handle = scene.session.document.add_entity_to_layout(EntityType::Viewport(Box::new(viewport)), &layout).unwrap();
+    scene.session.current_layout = layout;
+    scene.populate_meshes_from_document();
+    (app, i, handle)
+}
+
+fn found<T>(app: &OpenCADStudio, i: usize, pick: impl Fn(&EntityType) -> Option<T>) -> Vec<T> {
+    app.tabs[i].scene.session.document.entities().filter_map(pick).collect()
+}
+
+fn tables(app: &OpenCADStudio, i: usize) -> Vec<document::entities::Table> {
+    found(app, i, |e| match e {
+        EntityType::Table(table) => Some((**table).clone()),
+        _ => None,
+    })
+}
+
+fn balloons(app: &OpenCADStudio, i: usize) -> Vec<document::entities::MultiLeader> {
+    found(app, i, |e| match e {
+        EntityType::MultiLeader(leader) => Some((**leader).clone()),
+        _ => None,
+    })
+}
+
+#[test]
+fn the_list_has_each_part_once_with_its_quantity() {
+    let (mut app, i, viewport) = assembly();
+    super::place_table(&mut app, i, viewport, [10.0, 200.0, 0.0], &[]);
+    let table = tables(&app, i).remove(0);
+    let row = |r: usize| (0..3).map(|c| table.cell_text(r, c).unwrap_or_default().to_string()).collect::<Vec<_>>();
+    assert_eq!(table.rows.len(), 3);
+    assert_eq!(row(1), ["1", "BASE", "1"]);
+    assert_eq!(row(2), ["2", "BOLT", "3"]);
+}
+
+#[test]
+fn running_the_list_again_updates_its_table_in_place() {
+    let (mut app, i, viewport) = assembly();
+    super::place_table(&mut app, i, viewport, [10.0, 200.0, 0.0], &[]);
+    let _ = app.dispatch_command("PARTSLIST");
+    let after = tables(&app, i);
+    assert_eq!(after.len(), 1);
+    assert_eq!((after[0].insertion_point.x, after[0].insertion_point.y), (10.0, 200.0));
+}
+
+#[test]
+fn balloons_carry_the_lists_numbers_and_point_at_their_parts() {
+    let (mut app, i, _) = assembly();
+    let _ = app.dispatch_command("AUTOBALLOON");
+    // Again: the first ones are replaced.
+    let _ = app.dispatch_command("AUTOBALLOON");
+    let made = balloons(&app, i);
+    assert_eq!(made.len(), 2);
+    let base = made.iter().find(|ml| ml.block_attributes[0].text == "1").expect("item 1");
+    assert!(made.iter().any(|ml| ml.block_attributes[0].text == "2"));
+    // The base spans the sheet's x 115 to 155, y 80 to 120.
+    let tip = base.context.leader_roots[0].lines[0].points[0];
+    assert!(tip.x > 116.0 && tip.x < 154.0 && tip.y > 81.0 && tip.y < 119.0, "{tip:?}");
+    let centre = base.context.block_content_location;
+    // The circle is clear of the base and of the row of bolts, x 165 to 190, y 80 to 85.
+    let clear = |x: [f64; 2], y: [f64; 2]| {
+        let gap = [(x[0] - centre.x).max(centre.x - x[1]).max(0.0), (y[0] - centre.y).max(centre.y - y[1]).max(0.0)];
+        gap[0].hypot(gap[1]) > 2.5
+    };
+    assert!(clear([115.0, 155.0], [80.0, 120.0]) && clear([165.0, 190.0], [80.0, 85.0]), "{centre:?}");
+}
+
+#[test]
+fn the_model_tab_has_no_viewport_to_list() {
+    let (mut app, i, _) = assembly();
+    app.tabs[i].scene.session.current_layout = "Model".into();
+    let _ = app.dispatch_command("PARTSLIST");
+    let _ = app.dispatch_command("AUTOBALLOON");
+    assert!(tables(&app, i).is_empty() && balloons(&app, i).is_empty());
+}
+
+#[test]
+fn the_window_changes_the_table_and_the_balloons_together() {
+    use crate::ui::window::parts_list::PartsListMsg as M;
+    let (mut app, i, viewport) = assembly();
+    super::place_table(&mut app, i, viewport, [10.0, 200.0, 0.0], &[]);
+    let _ = app.dispatch_command("AUTOBALLOON");
+    let places = |app: &OpenCADStudio| {
+        balloons(app, i).iter().map(|ml| (ml.block_attributes[0].text.clone(), ml.context.block_content_location)).collect::<Vec<_>>()
+    };
+    let edit = |app: &mut OpenCADStudio, messages: Vec<M>| {
+        let _ = app.dispatch_command("PARTSLISTEDIT");
+        for message in messages {
+            let _ = app.on_parts_list(message);
+        }
+        let _ = app.on_parts_list(M::Apply);
+        assert!(app.active_modal.is_none());
+    };
+    let cells = |app: &OpenCADStudio| {
+        let table = tables(app, i).remove(0);
+        (1..table.rows.len())
+            .map(|r| (0..3).map(|c| table.cell_text(r, c).unwrap_or_default().to_string()).collect::<Vec<_>>())
+            .collect::<Vec<_>>()
+    };
+    let before = places(&app);
+    edit(&mut app, vec![M::Name(1, "Hex bolt".into()), M::Item(1, "7".into()), M::Select(1), M::MoveUp]);
+    assert_eq!(cells(&app), [["7", "Hex bolt", "3"], ["1", "BASE", "1"]]);
+    let after = places(&app);
+    for (text, at) in &before {
+        let text = if text == "2" { "7" } else { text };
+        assert!(after.contains(&(text.to_string(), *at)), "{after:?}");
+    }
+    // Both commands keep what was set.
+    let _ = app.dispatch_command("PARTSLIST");
+    let _ = app.dispatch_command("AUTOBALLOON");
+    assert_eq!(cells(&app), [["7", "Hex bolt", "3"], ["1", "BASE", "1"]]);
+    assert!(places(&app).iter().any(|(text, _)| text == "7"));
+
+    edit(&mut app, vec![M::Show(1, false)]);
+    assert_eq!(cells(&app), [["7", "Hex bolt", "3"]]);
+    assert_eq!(places(&app).len(), 1);
+    // One undo step takes both back.
+    app.automation_op(r#"{"op":"undo"}"#);
+    assert_eq!((cells(&app).len(), places(&app).len()), (2, 2));
+
+    edit(&mut app, vec![M::Reset]);
+    assert_eq!(cells(&app), [["1", "BASE", "1"], ["2", "BOLT", "3"]]);
+    assert!(super::read_edits(&app, i, viewport).is_empty());
+}
+
+#[test]
+fn a_balloons_circle_moves_and_its_arrow_stays() {
+    use crate::entities::object::GripApply;
+    let (mut app, i, _) = assembly();
+    let _ = app.dispatch_command("AUTOBALLOON");
+    let mut balloon = balloons(&app, i).remove(0);
+    let tip = balloon.context.leader_roots[0].lines[0].points[0];
+    let grip = crate::entities::multileader::grips(&balloon).last().unwrap().id;
+    let doc = app.tabs[i].scene.session.document.clone();
+    let middle = |ml: &document::entities::MultiLeader| {
+        let at = crate::entities::multileader::block_content_insert(&doc, ml).unwrap().insert_point;
+        (at.x, at.y)
+    };
+    for x in [tip.x + 30.0, tip.x - 30.0, tip.x + 30.0] {
+        let to = glam::DVec3::new(x, tip.y + 8.0, 0.0);
+        crate::entities::multileader::apply_grip(&mut balloon, grip, GripApply::Absolute(to));
+        let root = &balloon.context.leader_roots[0];
+        assert_eq!(root.lines[0].points[0], tip);
+        assert_eq!(root.lines[0].points.len(), 1);
+        let end = root.connection_point;
+        let at = middle(&balloon);
+        assert!((at.0 - x).abs() < 1e-6 && (at.1 - to.y).abs() < 1e-6, "{at:?} for {to}");
+        // The leader ends on the side facing its arrow.
+        assert!((end.x - x) * (tip.x - x) > 0.0 && (end.y - to.y).abs() < 1e-9, "{end:?} for {to}");
+    }
+}

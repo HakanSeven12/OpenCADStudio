@@ -15627,3 +15627,20 @@ clip-photo =
         à la photo
     .no-background = Aucun fond blanc ou noir n'a été trouvé autour de la photo.
     .unreadable = Le fichier image n'a pas pu être lu.
+
+parts-list =
+    .group = Pièces
+    .list = Liste des pièces
+    .balloon = Numéroter les pièces
+    .item = Repère
+    .part = Pièce
+    .quantity = Quantité
+    .select-viewport = Sélectionnez une fenêtre :
+    .in-model = __ocs_fmt_0__ : passez d'abord dans l'espace papier d'une présentation.
+    .no-viewport = __ocs_fmt_0__ : la présentation n'a pas de fenêtre.
+    .no-part = __ocs_fmt_0__ : la fenêtre ne montre aucune pièce. Une pièce est un bloc contenant un solide, une surface ou un maillage.
+    .listed = PARTSLIST : __ocs_fmt_0__ pièces différentes, __ocs_fmt_1__ au total.
+    .numbered = AUTOBALLOON : __ocs_fmt_0__ pièces numérotées, __ocs_fmt_1__ non visibles dans la fenêtre.
+    .edit = Modifier la liste des pièces
+    .sort-item = Trier par repère
+    .sort-name = Trier par nom

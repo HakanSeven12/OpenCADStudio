@@ -15612,3 +15612,20 @@ clip-photo =
         截取
     .no-background = 在照片周圍找不到白色或黑色背景。
     .unreadable = 無法讀取影像檔案。
+
+parts-list =
+    .group = 零件
+    .list = 零件明細表
+    .balloon = 自動編號
+    .item = 序號
+    .part = 零件
+    .quantity = 數量
+    .select-viewport = 選取視埠：
+    .in-model = __ocs_fmt_0__：請先切換到配置的圖紙空間。
+    .no-viewport = __ocs_fmt_0__：該配置沒有視埠。
+    .no-part = __ocs_fmt_0__：視埠中沒有顯示零件。零件是包含實體、曲面或網格的圖塊。
+    .listed = PARTSLIST：__ocs_fmt_0__ 種零件，共 __ocs_fmt_1__ 件。
+    .numbered = AUTOBALLOON：已編號 __ocs_fmt_0__ 種零件，__ocs_fmt_1__ 種在視埠中不可見。
+    .edit = 編輯零件明細表
+    .sort-item = 依序號排序
+    .sort-name = 依名稱排序

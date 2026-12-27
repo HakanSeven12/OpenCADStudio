@@ -58,6 +58,7 @@ pub(crate) fn linetype_library_lock() -> std::sync::MutexGuard<'static, ()> {
 }
 mod revcloud_vars;
 pub(crate) use layer_variable::command_layer_variable;
+pub(crate) use parts_list::{listed_viewport, PartsListDialog};
 pub(crate) use plan_sheets_window::PlanSheetsDialog;
 pub(crate) use purge::purge_pass;
 pub(crate) mod block_editor_vars;
@@ -178,6 +179,7 @@ mod property_sets;
 mod property_sets_tests;
 mod process_linework;
 pub(super) mod point_tools;
+mod parts_list;
 mod point_table;
 mod parcel_table;
 mod surface_style;

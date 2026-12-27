@@ -49,6 +49,7 @@ pub use crate::entities::hyperlink;
 pub mod linetype_service;
 pub mod live_map;
 pub mod model;
+pub mod parts;
 pub mod pick;
 pub mod pipeline;
 pub mod plot_edges;

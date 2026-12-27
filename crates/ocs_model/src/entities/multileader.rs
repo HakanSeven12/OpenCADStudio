@@ -829,7 +829,49 @@ pub fn grips(ml: &MultiLeader) -> Vec<GripDef> {
         }
     }
 
+    if ml.content_type == LeaderContentType::Block {
+        let at = &ml.context.block_content_location;
+        result.push(square_grip(id, DVec3::new(at.x, at.y, at.z)));
+    }
+
     result
+}
+
+/// Moves a multileader's block by `shift`: the leader's end goes with it and
+/// the arrowheads stay. A single leader changes to the block's other side
+/// when the block passes over its arrow.
+fn move_block_content(ml: &mut MultiLeader, shift: DVec3) {
+    let shift = document::types::Vector3::new(shift.x, shift.y, shift.z);
+    let context = &mut ml.context;
+    for point in [&mut context.block_content_location, &mut context.content_base_point, &mut context.base_point] {
+        *point = *point + shift;
+    }
+    for root in &mut context.leader_roots {
+        root.connection_point = root.connection_point + shift;
+    }
+    let middle = context.block_content_location;
+    let [root] = context.leader_roots.as_mut_slice() else {
+        return;
+    };
+    let Some(arrow) = root.lines.first().and_then(|line| line.points.first()).copied() else {
+        return;
+    };
+    let ahead = |p: document::types::Vector3| {
+        (p.x - middle.x) * root.direction.x + (p.y - middle.y) * root.direction.y
+    };
+    // Mirrored about the block's middle, which a tag's insertion point is.
+    let (end, past) = (ahead(root.connection_point), ahead(arrow));
+    let length = root.direction.x.hypot(root.direction.y);
+    if length > 1e-9 && end < 0.0 && past > -end {
+        let twice = 2.0 * end / (length * length);
+        let mirror = |p: document::types::Vector3| {
+            document::types::Vector3::new(p.x - root.direction.x * twice, p.y - root.direction.y * twice, p.z)
+        };
+        let connection = mirror(root.connection_point);
+        context.content_base_point = connection;
+        root.connection_point = connection;
+        root.direction = root.direction * -1.0;
+    }
 }
 
 /// Sentinel grip id meaning "translate the whole multileader" — used by the
@@ -900,6 +942,16 @@ pub fn apply_grip(ml: &mut MultiLeader, grip_id: usize, apply: GripApply) {
                 idx += 1;
             }
         }
+    }
+
+    if ml.content_type == LeaderContentType::Block && grip_id == idx {
+        let old = ml.context.block_content_location;
+        let shift = match apply {
+            GripApply::Absolute(a) => DVec3::new(a.x - old.x, a.y - old.y, a.z - old.z),
+            GripApply::Translate(d) => DVec3::new(d.x, d.y, d.z),
+        };
+        move_block_content(ml, shift);
+        return;
     }
 
     if ml.content_type != LeaderContentType::MText {
@@ -2075,6 +2127,13 @@ impl crate::entities::traits::Grippable for MultiLeader {
             if grip_id == width_id {
                 return Vec::new();
             }
+        }
+
+        if self.content_type == LeaderContentType::Block && grip_id == n_vertices {
+            return vec![GripMenuItem {
+                label: "Stretch",
+                action: GripMenuAction::Stretch,
+            }];
         }
 
         vec![

@@ -236,6 +236,8 @@ pub enum Message {
     SelectionCycle(crate::ui::popup::cycle_popup::SelectionCycleMsg),
     /// The Drawing Units dialog.
     DrawingUnits(crate::ui::window::drawing_units::DrawingUnitsMsg),
+    /// The Edit Parts List window (PARTSLISTEDIT).
+    PartsList(crate::ui::window::parts_list::PartsListMsg),
     /// The Plan Sheets window (PLANSHEETS).
     PlanSheets(crate::ui::window::plan_sheets::PlanSheetsMsg),
     /// The Block Definition dialog.

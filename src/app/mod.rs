@@ -1283,6 +1283,7 @@ pub(crate) struct DialogStates {
     design_center: Option<crate::ui::window::design_center::State>,
     drawing_properties: Option<crate::ui::window::drawing_properties::State>,
     geographic_location: Option<crate::ui::window::geographic_location::State>,
+    parts_list: Option<commands::PartsListDialog>,
     plan_sheets: Option<commands::PlanSheetsDialog>,
     review_note: Option<crate::ui::window::review_note::State>,
     /// The View Templates window and the drawing state it was read from.
@@ -3364,6 +3365,7 @@ impl OpenCADStudio {
                 design_center: None,
                 drawing_properties: None,
                 geographic_location: None,
+                parts_list: None,
                 plan_sheets: None,
                 review_note: None,
                 view_templates: None,

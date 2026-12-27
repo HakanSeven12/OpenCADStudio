@@ -15539,3 +15539,20 @@ clip-photo =
         göre kırp
     .no-background = Fotoğrafın çevresinde beyaz veya siyah arka plan bulunamadı.
     .unreadable = Görüntü dosyası okunamadı.
+
+parts-list =
+    .group = Parçalar
+    .list = Parça listesi
+    .balloon = Parçaları numarala
+    .item = Sıra
+    .part = Parça
+    .quantity = Miktar
+    .select-viewport = Bir görünüm penceresi seçin:
+    .in-model = __ocs_fmt_0__: önce bir yerleşimin kağıt uzayına geçin.
+    .no-viewport = __ocs_fmt_0__: yerleşimde görünüm penceresi yok.
+    .no-part = __ocs_fmt_0__: görünüm penceresi hiçbir parça göstermiyor. Parça; katı, yüzey veya ağ içeren bir bloktur.
+    .listed = PARTSLIST: __ocs_fmt_0__ farklı parça, toplam __ocs_fmt_1__.
+    .numbered = AUTOBALLOON: __ocs_fmt_0__ parça numaralandı, __ocs_fmt_1__ parça görünüm penceresinde görünmüyor.
+    .edit = Parça listesini düzenle
+    .sort-item = Sıraya göre sırala
+    .sort-name = Ada göre sırala

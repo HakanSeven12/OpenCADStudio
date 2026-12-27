@@ -139,9 +139,10 @@ impl File<'_> {
         let mut mesh = Mesh::new();
         let mut joined: HashMap<[u64; 3], usize> = HashMap::new();
         for primitive in list(value, "primitives") {
-            // ponytail: triangle lists only; strips, fans and Draco-compressed
-            // primitives are skipped until a file needs them.
-            if primitive.get("mode").and_then(Value::as_u64).unwrap_or(4) != 4
+            // ponytail: points, lines and Draco-compressed primitives are
+            // skipped until a file needs them.
+            let mode = primitive.get("mode").and_then(Value::as_u64).unwrap_or(4);
+            if !matches!(mode, 4..=6)
                 || primitive.pointer("/extensions/KHR_draco_mesh_compression").is_some()
             {
                 continue;
@@ -167,9 +168,15 @@ impl File<'_> {
                     .entry([w.x, w.y, w.z].map(f64::to_bits))
                     .or_insert_with(|| mesh.add_vertex(Vector3::new(w.x, w.y, w.z))))
             };
-            let faces: Vec<Vec<usize>> = corners
-                .chunks_exact(3)
-                .filter_map(|t| Some(vec![vertex(t[0])?, vertex(t[1])?, vertex(t[2])?]))
+            // The places in `corners` of a triangle's three.
+            let (count, places): (usize, fn(usize) -> [usize; 3]) = match mode {
+                // A strip's every second triangle runs the other way.
+                5 => (corners.len().saturating_sub(2), |n| [n, n + 1 + n % 2, n + 2 - n % 2]),
+                6 => (corners.len().saturating_sub(2), |n| [n + 1, n + 2, 0]),
+                _ => (corners.len() / 3, |n| [3 * n, 3 * n + 1, 3 * n + 2]),
+            };
+            let faces: Vec<Vec<usize>> = (0..count)
+                .filter_map(|n| places(n).map(|k| vertex(corners[k])).into_iter().collect::<Option<Vec<_>>>())
                 .filter(|f| f[0] != f[1] && f[1] != f[2] && f[0] != f[2])
                 .collect();
             for face in faces {
@@ -286,5 +293,37 @@ mod tests {
                 [[-1.0, 0.0, -1.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]
             );
         }
+    }
+
+    /// A triangle strip and a triangle fan give the same square as a list
+    /// of its two triangles, both facing the same way.
+    #[test]
+    fn strips_and_fans_come_in_as_their_triangles() {
+        let square = |mode: u32, order: &[[f32; 2]]| {
+            let data: Vec<u8> = order.iter().flat_map(|[x, y]| [*x, *y, 0.0]).flat_map(f32::to_le_bytes).collect();
+            let gltf = String::from_utf8(triangle("", r#", "componentType": 5126"#, &data)).unwrap();
+            let gltf = gltf
+                .replace(r#""count": 3"#, &format!(r#""count": {}"#, order.len()))
+                .replace(r#"{"attributes""#, &format!(r#"{{"mode": {mode}, "attributes""#));
+            let mesh = parse_gltf(gltf.as_bytes(), None, 1.0).expect("a mesh").remove(0);
+            let faces: Vec<([f64; 3], f64)> = mesh
+                .faces
+                .iter()
+                .map(|f| {
+                    let [a, b, c] = [0, 1, 2].map(|k| {
+                        let v = &mesh.vertices[f.vertices[k]];
+                        DVec3::new(v.x, v.y, v.z)
+                    });
+                    let n = (b - a).cross(c - a);
+                    (n.normalize().to_array().map(f64::round), n.length() / 2.0)
+                })
+                .collect();
+            (mesh.vertices.len(), faces)
+        };
+        let (a, b, c, d) = ([0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]);
+        let two = (4, vec![([0.0, -1.0, 0.0], 0.5); 2]);
+        assert_eq!(square(4, &[a, b, c, a, c, d]), two);
+        assert_eq!(square(5, &[a, b, d, c]), two);
+        assert_eq!(square(6, &[a, b, c, d]), two);
     }
 }

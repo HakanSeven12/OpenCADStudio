@@ -585,6 +585,7 @@ async fn load_web_bytes(
     }
     let mut doc = outcome.document;
     normalize_block_origins(&mut doc);
+    crate::entities::drawing_vars::trust_the_open_space(&mut doc);
     ocs_session::annotative::sync_hatch_scales_to_default_context(&mut doc);
     crate::entities::center_native::import(&mut doc);
     if name.to_ascii_lowercase().ends_with(".dxf") {

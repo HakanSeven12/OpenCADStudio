@@ -2020,7 +2020,8 @@ impl OpenCADStudio {
             // POINTCLOUDCLASSIFY the same.
             || tokens[0].eq_ignore_ascii_case("POINTCLOUDCLASSIFY")
             || tokens[0].eq_ignore_ascii_case("STOCKPILEVOLUME")
-            || tokens[0].eq_ignore_ascii_case("POINTCLOUDHIDE")
+            // With or without the `_` a script writes before it.
+            || tokens[0].trim_start_matches(['_', '.']).eq_ignore_ascii_case("POINTCLOUDHIDE")
             // `SLICE [X|Y|Z] <value> [TOP|BOTTOM]` cuts at a world plane in
             // one line; probing the verb alone would start the interactive
             // SLICE and take X as an unknown option.

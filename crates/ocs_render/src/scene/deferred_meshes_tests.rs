@@ -319,3 +319,87 @@ fn an_early_mesh_built_with_old_settings_is_replaced() {
     assert_eq!(scene.install_deferred_meshes(vec![built]), 1);
     assert!(scene.models.block_meshes.contains_key(&handle));
 }
+
+/// A drawing 40 units long whose block "PART" holds a cylinder of radius 50,
+/// placed at `scale`: the block's solid.
+fn scene_with_a_placed_cylinder(scale: f64) -> (Scene, Handle) {
+    use document::entities::Insert;
+    use document::types::Vector3;
+    let body = ocs_solid::model::make_cylinder([0.0; 3], 50.0, 400.0).expect("cylinder");
+    let solid = crate::entities::acis_import::painted_body_entity(&body, None, &[], false)
+        .expect("cylinder entity");
+    let mut scene = Scene::new();
+    scene.session.document.header.model_space_extents_min = Vector3::ZERO;
+    scene.session.document.header.model_space_extents_max = Vector3::new(1.0, 40.0, 1.0);
+    scene.define_block_raw("PART", Vector3::ZERO, vec![solid]);
+    scene.add_entity(EntityType::Insert(
+        Insert::new("PART", Vector3::ZERO).with_uniform_scale(scale),
+    ));
+    let member = scene
+        .session
+        .document
+        .block_records
+        .iter()
+        .find(|record| record.name == "PART")
+        .expect("block PART")
+        .entity_handles[0];
+    (scene, member)
+}
+
+/// The tolerance is a distance in the drawing: a part drawn in millimetres
+/// and placed at 0.001 needs no finer mesh than one drawn in metres, however
+/// its mesh is built.
+#[test]
+fn a_solid_of_a_block_placed_small_is_meshed_for_the_size_it_shows_at() {
+    let triangles = |scale: f64| {
+        let (mut scene, solid) = scene_with_a_placed_cylinder(scale);
+        let count = |scene: &Scene| {
+            scene.models.block_meshes[&solid].lods[0].indices.len() / 3
+        };
+        scene.populate_meshes_from_document();
+        let opened = count(&scene);
+        scene.refresh_meshes_for_handles(&[solid]);
+        let refreshed = count(&scene);
+        scene.models.block_meshes.remove(&solid);
+        scene.models.pending_meshes.insert(solid);
+        let jobs = scene.take_deferred_mesh_jobs(&[solid]);
+        let settings = scene.mesh_build_settings();
+        let built = jobs.iter().map(|job| build_deferred_mesh(job, settings)).collect();
+        assert_eq!(scene.install_deferred_meshes(built), 1);
+        assert_eq!([refreshed, count(&scene)], [opened; 2], "one mesh whichever way it is built");
+        opened
+    };
+    let (small, full) = (triangles(0.001), triangles(1.0));
+    assert!(small * 2 < full, "{small} triangles at 0.001, {full} at full size");
+    assert_eq!(triangles(20.0), full, "placed larger, the drawing's tolerance stays");
+}
+
+/// The scale of a nested block is that of its chain of placements, the
+/// largest where it has several.
+#[test]
+fn a_block_counts_at_the_largest_of_its_placements() {
+    use document::entities::Insert;
+    use document::types::Vector3;
+    let insert = |name: &str, scale: f64| {
+        EntityType::Insert(Insert::new(name, Vector3::ZERO).with_uniform_scale(scale))
+    };
+    let mut scene = Scene::new();
+    let unit = || box_solid([0.0; 3], [1.0; 3]);
+    scene.define_block_raw("Bolt", Vector3::ZERO, vec![unit()]);
+    scene.define_block_raw("Arm", Vector3::ZERO, vec![insert("BOLT", 0.5), insert("Bolt", -0.1)]);
+    scene.define_block_raw("Plate", Vector3::ZERO, vec![unit()]);
+    scene.define_block_raw("Spare", Vector3::ZERO, vec![unit()]);
+    scene.add_entity(insert("Arm", 0.01));
+    scene.add_entity(insert("Plate", 0.01));
+    scene.add_entity(insert("Plate", 2.0));
+    let doc = &scene.session.document;
+    let reduced = crate::entities::solid3d::reduced_blocks(doc);
+    let of = |name: &str| {
+        let block = doc.block_records.iter().find(|block| block.name == name).expect(name);
+        reduced.get(&block.handle).copied()
+    };
+    assert!((of("Arm").expect("Arm") - 0.01).abs() < 1e-12);
+    assert!((of("Bolt").expect("Bolt") - 0.005).abs() < 1e-12);
+    assert_eq!(of("Plate"), None, "one of its placements is larger than drawn");
+    assert_eq!(of("Spare"), None, "placed nowhere");
+}

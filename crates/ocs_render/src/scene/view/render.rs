@@ -2421,10 +2421,15 @@ retained_contributors={}",
             inner.points.cull(&vp.points, view_rot, eye, [clip_size.width, clip_size.height]);
             let silhouette_enabled =
                 vp.display_silhouette && (vp.view_wireframe || vp.show_3d_edges);
+            let silhouette_min =
+                crate::scene::pipeline::silhouette_min_size(vp.uniforms.world_per_pixel, &vp.uniforms.view_rot);
+            let silhouette_region = crate::scene::pipeline::SilhouetteRegion::new(&view_rot, eye);
             let silhouette_key = (
                 Arc::as_ptr(&vp.meshes) as usize,
                 vp.wire_content_id,
                 vp.view_dir.to_array().map(f32::to_bits),
+                silhouette_min.to_bits(),
+                crate::scene::pipeline::SilhouetteRegion::key(silhouette_region),
                 silhouette_enabled,
             );
             if inner.silhouette_key != silhouette_key {
@@ -2438,6 +2443,8 @@ retained_contributors={}",
                     },
                     vp.wire_content_id,
                     vp.view_dir,
+                    silhouette_min,
+                    silhouette_region,
                 );
                 inner.silhouette_key = silhouette_key;
             }

@@ -2705,6 +2705,9 @@ pub struct DeferredMeshJob {
     pub entity: EntityType,
     pub color: [f32; 4],
     pub key: u64,
+    /// The scale its block is placed at where that is smaller than drawn,
+    /// else one ([`crate::entities::solid3d::reduced_blocks`]).
+    pub placed: f64,
     early: Option<EarlyBlockMesh>,
 }
 
@@ -2757,6 +2760,8 @@ pub struct DeferredMesh {
     pub handle: Handle,
     pub key: u64,
     pub settings: MeshBuildSettings,
+    /// The job's [`DeferredMeshJob::placed`].
+    pub placed: f64,
     pub mesh: Option<MeshLodSet>,
 }
 
@@ -2769,6 +2774,7 @@ pub fn build_deferred_mesh(job: &DeferredMeshJob, settings: MeshBuildSettings) -
             if built.handle == job.handle
                 && built.key == job.key
                 && built.settings == settings
+                && built.placed == job.placed
                 && early.color == job.color
             {
                 return built;
@@ -2779,7 +2785,7 @@ pub fn build_deferred_mesh(job: &DeferredMeshJob, settings: MeshBuildSettings) -
         &job.entity,
         job.color,
         settings.facet_res,
-        settings.chordal_deflection,
+        settings.chordal_deflection.map(|chord| chord / job.placed),
         settings.isolines,
         settings.edge_smooth,
     );
@@ -2787,6 +2793,7 @@ pub fn build_deferred_mesh(job: &DeferredMeshJob, settings: MeshBuildSettings) -
         handle: job.handle,
         key: job.key,
         settings,
+        placed: job.placed,
         mesh,
     }
 }
@@ -2835,6 +2842,7 @@ impl Scene {
     /// job, largest first.
     pub fn take_deferred_mesh_jobs(&mut self, handles: &[Handle]) -> Vec<DeferredMeshJob> {
         let mut jobs = Vec::with_capacity(handles.len());
+        let reduced = crate::entities::solid3d::reduced_blocks(&self.session.document);
         for &handle in handles {
             let Some(entity) = self.session.document.get_entity(handle) else {
                 continue;
@@ -2850,6 +2858,7 @@ impl Scene {
                 entity: entity.clone(),
                 color,
                 key,
+                placed: reduced.get(&entity.common().owner_handle).copied().unwrap_or(1.0),
                 early,
             });
             self.models.pending_meshes.insert(handle);
@@ -2934,7 +2943,7 @@ impl Scene {
                     entity,
                     color,
                     now.facet_res,
-                    now.chordal_deflection,
+                    now.chordal_deflection.map(|chord| chord / item.placed),
                     now.isolines,
                     now.edge_smooth,
                 )
@@ -3133,6 +3142,8 @@ pub fn build_derived_caches_impl(
     // definition solids keep block-local coords for per-INSERT instancing. (#123)
     let facet_res = doc.header.facet_resolution;
     let chordal_deflection = crate::entities::solid3d::display_deflection(&doc.header, facet_res);
+    // A solid in a block placed smaller than drawn is meshed that much coarser.
+    let reduced = crate::entities::solid3d::reduced_blocks(doc);
     let isolines = crate::entities::solid3d::clamp_header_isolines(doc.header.isolines);
     // Real layout blocks come from the Layout objects' block_record handles —
     // `BlockRecord::is_layout()` is unreliable here (it flags ordinary blocks).
@@ -3165,6 +3176,7 @@ pub fn build_derived_caches_impl(
                 entity: entity.clone(),
                 color: view::render::adapt_to_bg(raw, LOAD_BG),
                 key,
+                placed: reduced.get(&owner).copied().unwrap_or(1.0),
                 early: None,
             })
         });
@@ -3266,7 +3278,11 @@ pub fn build_derived_caches_impl(
                 e,
                 color,
                 facet_res,
-                chordal_deflection,
+                crate::entities::solid3d::placed_deflection(
+                    chordal_deflection,
+                    &reduced,
+                    e.common().owner_handle,
+                ),
                 isolines,
                 // The open builds at the default angle; the scene that takes
                 // these meshes rebuilds them at another (`Scene::set_edge_smooth`).
@@ -15105,7 +15121,22 @@ impl Scene {
                     return None;
                 }
                 let (edges, edges_low) = set.geometry_edges();
-                (!edges.is_empty()).then_some((handle, edges, edges_low, set.instance_transform))
+                if edges.is_empty() {
+                    return None;
+                }
+                // An assembly's insert is one candidate with a mesh per part:
+                // only the parts under the cursor are searched edge by edge.
+                let ([x0, y0, x1, y1], [z0, z1]) = (set.world_aabb, set.z_aabb);
+                let part = set
+                    .instance_aabb
+                    .unwrap_or([x0, y0, z0, x1, y1, z1].map(f64::from));
+                let (low, high) = ([part[0], part[1], part[2]], [part[3], part[4], part[5]]);
+                if pick::hit_test::box_misses_cursor(
+                    low, high, cursor, view_rot, eye, bounds, tolerance_px,
+                ) {
+                    return None;
+                }
+                Some((handle, edges, edges_low, set.instance_transform))
             }),
             view_rot,
             eye,

@@ -8002,7 +8002,9 @@ impl Scene {
         // different glyph sets even at the same geometry epoch (#403). Paper
         // sheets must also include their layout block: switching layouts does
         // not change the geometry epoch, and a role-only key reused the prior
-        // sheet's glyph coordinates while its wires moved correctly. Tiles
+        // sheet's glyph coordinates while its wires moved correctly. Nor does
+        // splitting the sheet at the viewports: a capture draws it whole, and
+        // took the empty text of the pass under them for its own. Tiles
         // share the resident Model set, so they share one key; tiles and the
         // implicit view mix in the current layout block (BEDIT swaps sets
         // without a geometry delta, and a fixed tile key kept drawing the
@@ -8014,6 +8016,7 @@ impl Scene {
         } else if inst.paper_sheet {
             0x2000_0000_0000_0000
                 | u64::from(inst.sheet_over) << 59
+                | u64::from(sheet_split.is_some()) << 58
                 | self.current_layout_block_handle().value()
         } else if inst.handle == document::Handle::NULL {
             0x4000_0000_0000_0000 | self.current_layout_block_handle().value()

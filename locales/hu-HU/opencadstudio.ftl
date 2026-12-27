@@ -303,6 +303,7 @@ interface-settings =
     .reset-toolbars = Eszköztárak visszaállítása
     .options = Beállítások…
     .qat-position-label = Gyorselérési eszköztár:
+    .qat-layer-width = A gyorselérési fólialista szélessége:
     .menu-bar-position-label = Menüsor helye:
     .show-status-bar = Állapotsor megjelenítése (STATUSBAR)
 
@@ -514,6 +515,7 @@ viewport =
     .preparing-layout = Elrendezés előkészítése…
 
 plugin-busy =
+    .before-save = Ezek a bővítmények még nem végeztek az utolsó módosítással: { $plugins }. A rajz jelenlegi állapotában mentődik; mentse újra, ha elkészültek.
     .prompt = { $command } fut …
     .pill = { $command }
     .pill-tip = Egy bővítményparancs fut. A többi parancs vár, amíg befejeződik.

@@ -309,6 +309,7 @@ interface-settings =
     .reset-toolbars = Przywróć paski narzędzi
     .options = Opcje…
     .qat-position-label = Pasek narzędzi szybkiego dostępu:
+    .qat-layer-width = Szerokość listy warstw paska szybkiego dostępu:
     .menu-bar-position-label = Położenie paska menu:
     .show-status-bar = Pokaż pasek stanu (STATUSBAR)
 
@@ -521,6 +522,7 @@ viewport =
     .preparing-layout = Przygotowywanie układu…
 
 plugin-busy =
+    .before-save = Te wtyczki nie skończyły jeszcze ostatniej zmiany: { $plugins }. Rysunek zapisano w obecnym stanie; zapisz go ponownie, gdy skończą.
     .prompt = { $command } działa …
     .pill = { $command }
     .pill-tip = Trwa polecenie wtyczki. Inne polecenia czekają, aż się zakończy.

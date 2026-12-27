@@ -309,6 +309,7 @@ interface-settings =
     .reset-toolbars = Asboblar panellarini tiklaş
     .options = Parametrlar…
     .qat-position-label = Tezkor kiriş paneli:
+    .qat-layer-width = Tezkor kirish qatlamlar ro'yxati kengligi:
     .menu-bar-position-label = Menyu satrining joyi:
     .show-status-bar = Holat satrini körsatiş (STATUSBAR)
 
@@ -520,6 +521,7 @@ viewport =
     .close = Köriniş oynasini yopiş
 
 plugin-busy =
+    .before-save = Bu plaginlar oxirgi o'zgarishni hali tugatmadi: { $plugins }. Chizma hozirgi holida saqlandi; ular tugatgach, qayta saqlang.
     .prompt = { $command } bajarilmoqda …
     .pill = { $command }
     .pill-tip = Plagin buyrug‘i bajarilmoqda. Boshqa buyruqlar u tugashini kutadi.

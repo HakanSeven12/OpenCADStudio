@@ -309,6 +309,7 @@ interface-settings =
     .reset-toolbars = 도구막대 재설정
     .options = 옵션…
     .qat-position-label = 빠른 접근 도구막대:
+    .qat-layer-width = 빠른 실행 도면층 목록 너비:
     .menu-bar-position-label = 메뉴 막대 위치:
     .show-status-bar = 상태 막대 표시 (STATUSBAR)
 
@@ -521,6 +522,7 @@ viewport =
     .preparing-layout = 배치 준비 중…
 
 plugin-busy =
+    .before-save = 다음 플러그인이 마지막 변경을 아직 끝내지 않았습니다: { $plugins }. 도면은 현재 상태로 저장됩니다. 끝나면 다시 저장하십시오.
     .prompt = { $command } 실행 중…
     .pill = { $command }
     .pill-tip = 플러그인 명령이 실행 중입니다. 다른 명령은 끝날 때까지 기다립니다.

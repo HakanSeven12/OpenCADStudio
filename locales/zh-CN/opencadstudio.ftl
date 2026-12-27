@@ -303,6 +303,7 @@ interface-settings =
     .reset-toolbars = 重置工具栏
     .options = 选项…
     .qat-position-label = 快速访问工具栏：
+    .qat-layer-width = 快速访问图层列表宽度：
     .menu-bar-position-label = 菜单栏位置：
     .show-status-bar = 显示状态栏 (STATUSBAR)
 
@@ -514,6 +515,7 @@ viewport =
     .preparing-layout = 正在准备布局…
 
 plugin-busy =
+    .before-save = 以下插件尚未处理完最后一次更改：{ $plugins }。图形已按当前状态保存；待其完成后请再次保存。
     .prompt = 正在运行 { $command }…
     .pill = { $command }
     .pill-tip = 正在运行插件命令。其他命令将等待其完成。

@@ -309,6 +309,7 @@ interface-settings =
     .reset-toolbars = ຕັ້ງແຖບເຄື່ອງມືຄືນໃໝ່
     .options = ຕົວເລືອກ…
     .qat-position-label = ແຖບເຄື່ອງມືເຂົ້າເຖິງດ່ວນ:
+    .qat-layer-width = ຄວາມກວ້າງຂອງລາຍການຊັ້ນໃນແຖບເຂົ້າເຖິງດ່ວນ:
     .menu-bar-position-label = ຕຳແໜ່ງແຖບເມນູ:
     .show-status-bar = ສະແດງແຖບສະຖານະ (STATUSBAR)
 
@@ -520,6 +521,7 @@ viewport =
     .close = ປິດວິວພອດ
 
 plugin-busy =
+    .before-save = ປລັກອິນເຫຼົ່ານີ້ຍັງບໍ່ສຳເລັດກັບການປ່ຽນແປງຫຼ້າສຸດ: { $plugins }. ແບບແຕ້ມຖືກບັນທຶກຕາມທີ່ເປັນຢູ່; ບັນທຶກອີກຄັ້ງເມື່ອພວກມັນສຳເລັດ.
     .prompt = ກຳລັງແລ່ນ { $command } …
     .pill = { $command }
     .pill-tip = ຄຳສັ່ງປລັກອິນກຳລັງເຮັດວຽກ. ຄຳສັ່ງອື່ນລໍຖ້າຈົນກວ່າມັນຈະແລ້ວ.

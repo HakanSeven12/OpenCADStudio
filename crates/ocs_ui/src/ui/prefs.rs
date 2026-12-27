@@ -33,6 +33,11 @@ pub enum RightClickMode {
     EnterFirst,
 }
 
+/// The width of the layer list in the Quick Access Toolbar, in pixels.
+pub const QAT_LAYER_WIDTH_MIN: u16 = 210;
+
+pub const QAT_LAYER_WIDTH_MAX: u16 = 600;
+
 /// ZOOMFACTOR bounds.
 ///
 /// `ZOOM_FACTOR_SYSVAR_MAX` is where the Options slider stops: the range the

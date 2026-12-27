@@ -1183,13 +1183,17 @@ impl OpenCADStudio {
                     iced::clipboard::read_text().map(|result| {
                         Message::Table(TableMsg::CellsPaste(result.ok().map(|text| (*text).clone())))
                     })
-                } else if let (false, Some(copied)) =
-                    (self.copied.clipboard.is_empty(), self.copied.system_clipboard_hash)
+                } else if !self.copied.clipboard.is_empty()
+                    && self.copied.own_copy.may_be_gone(self.copied.system_clipboard_hash)
                 {
                     // Text copied in another program since the drawing's own
-                    // copy is what the user means to paste. (#4687)
+                    // copy is what the user means to paste. (#4687, #6031)
+                    let (own, copied) = (self.copied.own_copy, self.copied.system_clipboard_hash);
                     let decide = move |text: Option<String>| match text {
-                        Some(text) if !text.is_empty() && Self::clipboard_text_hash(&text) != copied => {
+                        Some(text)
+                            if !text.is_empty()
+                                && own.is_other(copied, Self::clipboard_text_hash(&text)) =>
+                        {
                             if focus == PasteFocus::CommandLine {
                                 Message::Noop
                             } else {
@@ -1257,6 +1261,10 @@ impl OpenCADStudio {
                 } else {
                     self.read_system_clipboard_for_paste()
                 }
+            }
+            ClipboardMsg::OwnCopyText(text) => {
+                self.copied.own_copy = super::super::system_clipboard::OwnCopy::Text(text);
+                Task::none()
             }
             ClipboardMsg::PasteAsHyperlink(text) => self.paste_as_hyperlink(text),
             ClipboardMsg::PasteSpecial(text, picture, link) => {

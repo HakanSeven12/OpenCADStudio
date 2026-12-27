@@ -309,6 +309,7 @@ interface-settings =
     .reset-toolbars = Reset toolbars
     .options = Options…
     .qat-position-label = Quick Access Toolbar:
+    .qat-layer-width = Quick Access layer list width:
     .menu-bar-position-label = Menu bar position:
     .show-status-bar = Show the status bar (STATUSBAR)
 
@@ -520,6 +521,7 @@ viewport =
     .close = Close Viewport
 
 plugin-busy =
+    .before-save = These plugins have not finished with the last change: { $plugins }. The drawing is saved as it is; save it again when they are done.
     .prompt = { $command } is running …
     .pill = { $command }
     .pill-tip = A plugin command is running. Other commands wait until it has finished.

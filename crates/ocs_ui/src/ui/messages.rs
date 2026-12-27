@@ -2281,6 +2281,8 @@ pub enum ClipboardMsg {
         Option<crate::io::ole_embed::EmbeddedImage>,
         Option<crate::sys::clipboard_link::SourceLink>,
     ),
+    /// The text left on the system clipboard by a copy of objects, hashed.
+    OwnCopyText(Option<u64>),
     /// Completion of the system text clipboard read PASTEASHYPERLINK starts.
     PasteAsHyperlink(Option<String>),
     /// Completion of a system text clipboard read requested by PASTECLIP.

@@ -357,6 +357,7 @@ impl OpenCADStudio {
         // The Quick Access User Interface menu shows these as switches.
         self.ribbon.command_line_hidden = self.prefs.command_line_hidden;
         self.ribbon.status_bar_hidden = self.prefs.status_bar_hidden;
+        self.ribbon.set_qat_layer_width(self.prefs.qat_layer_width);
         let windows_after = (
             self.tool_ui.tool_windows.len(),
             self.os_window_count(),

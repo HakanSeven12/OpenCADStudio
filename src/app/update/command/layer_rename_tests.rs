@@ -88,7 +88,7 @@ fn new_layer_stays_below_current_until_its_name_is_committed() {
     app.set_current_layer_name(i, "zulu").unwrap();
     assert_eq!(app.tabs[i].active_layer, "ZULU");
     let _ = app.on_layer_new();
-    let _ = app.update(crate::app::Message::Layer(LayerMsg::RenameStart("ZULU".into())));
+    let _ = app.update(crate::app::Message::Layer(crate::ui::window::layers::LayerMsg::RenameStart("ZULU".into())));
     let panel = &app.tabs[i].layers;
     assert!(panel.pending_new_layer.is_none());
     let shown: Vec<_> = panel.visible_indices().iter()

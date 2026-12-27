@@ -309,6 +309,7 @@ interface-settings =
     .reset-toolbars = Сбросить панели инструментов
     .options = Параметры…
     .qat-position-label = Панель быстрого доступа:
+    .qat-layer-width = Ширина списка слоёв на панели быстрого доступа:
     .menu-bar-position-label = Положение строки меню:
     .show-status-bar = Показывать строку состояния (STATUSBAR)
 
@@ -521,6 +522,7 @@ viewport =
     .preparing-layout = Подготовка листа…
 
 plugin-busy =
+    .before-save = Эти плагины ещё не закончили с последним изменением: { $plugins }. Чертёж сохранён как есть; сохраните его ещё раз, когда они закончат.
     .prompt = { $command } выполняется …
     .pill = { $command }
     .pill-tip = Выполняется команда плагина. Другие команды ждут её завершения.

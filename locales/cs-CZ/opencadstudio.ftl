@@ -311,6 +311,7 @@ interface-settings =
     .reset-toolbars = Obnovit panely nástrojů
     .options = Možnosti…
     .qat-position-label = Panel nástrojů Rychlý přístup:
+    .qat-layer-width = Šířka seznamu hladin na panelu Rychlý přístup:
     .menu-bar-position-label = Umístění panelu nabídek:
     .show-status-bar = Zobrazit stavový řádek (STATUSBAR)
 
@@ -523,6 +524,7 @@ viewport =
     .preparing-layout = Příprava rozvržení…
 
 plugin-busy =
+    .before-save = Tyto doplňky ještě nedokončily poslední změnu: { $plugins }. Výkres byl uložen tak, jak je; uložte jej znovu, až skončí.
     .prompt = { $command } běží …
     .pill = { $command }
     .pill-tip = Běží příkaz zásuvného modulu. Ostatní příkazy čekají, dokud neskončí.

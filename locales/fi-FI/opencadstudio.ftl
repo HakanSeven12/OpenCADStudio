@@ -309,6 +309,7 @@ interface-settings =
     .reset-toolbars = Palauta työkalurivit
     .options = Asetukset…
     .qat-position-label = Pikatyökalurivi:
+    .qat-layer-width = Pikatyökalurivin tasoluettelon leveys:
     .menu-bar-position-label = Valikkorivin sijainti:
     .show-status-bar = Näytä tilarivi (STATUSBAR)
 
@@ -521,6 +522,7 @@ viewport =
     .preparing-layout = Asettelua valmistellaan…
 
 plugin-busy =
+    .before-save = Nämä lisäosat eivät ole vielä käsitelleet viimeisintä muutosta: { $plugins }. Piirustus tallennetaan sellaisenaan; tallenna se uudelleen, kun ne ovat valmiita.
     .prompt = { $command } on käynnissä …
     .pill = { $command }
     .pill-tip = Laajennuksen komento on käynnissä. Muut komennot odottavat, kunnes se valmistuu.

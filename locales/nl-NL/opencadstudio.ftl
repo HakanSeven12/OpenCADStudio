@@ -309,6 +309,7 @@ interface-settings =
     .reset-toolbars = Werkbalken herstellen
     .options = Opties…
     .qat-position-label = Werkbalk Snelle toegang:
+    .qat-layer-width = Breedte van de lagenlijst in de werkbalk Snelle toegang:
     .menu-bar-position-label = Positie menubalk:
     .show-status-bar = Statusbalk tonen (STATUSBAR)
 
@@ -521,6 +522,7 @@ viewport =
     .preparing-layout = Lay-out voorbereiden…
 
 plugin-busy =
+    .before-save = Deze plugins zijn nog niet klaar met de laatste wijziging: { $plugins }. De tekening wordt opgeslagen zoals ze is; sla haar opnieuw op als ze klaar zijn.
     .prompt = { $command } wordt uitgevoerd …
     .pill = { $command }
     .pill-tip = Er loopt een plug-inopdracht. Andere opdrachten wachten tot deze klaar is.

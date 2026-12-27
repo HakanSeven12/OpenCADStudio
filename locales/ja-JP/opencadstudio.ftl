@@ -309,6 +309,7 @@ interface-settings =
     .reset-toolbars = ツールバーをリセット
     .options = オプション…
     .qat-position-label = クイック アクセス ツールバー:
+    .qat-layer-width = クイックアクセスの画層リストの幅:
     .menu-bar-position-label = メニュー バーの位置:
     .show-status-bar = ステータス バーを表示 (STATUSBAR)
 
@@ -521,6 +522,7 @@ viewport =
     .preparing-layout = レイアウトを準備中…
 
 plugin-busy =
+    .before-save = 次のプラグインは最後の変更の処理を終えていません: { $plugins }。図面は現在の状態で保存されます。終わったらもう一度保存してください。
     .prompt = { $command } を実行中…
     .pill = { $command }
     .pill-tip = プラグインのコマンドを実行中です。ほかのコマンドは終了まで待機します。

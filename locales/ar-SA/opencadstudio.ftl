@@ -309,6 +309,7 @@ interface-settings =
     .reset-toolbars = إعادة تعيين أشرطة الأدوات
     .options = خيارات…
     .qat-position-label = شريط أدوات الوصول السريع:
+    .qat-layer-width = عرض قائمة الطبقات في شريط الوصول السريع:
     .menu-bar-position-label = موضع شريط القوائم:
     .show-status-bar = إظهار شريط الحالة (STATUSBAR)
 
@@ -521,6 +522,7 @@ viewport =
     .preparing-layout = جارٍ إعداد التخطيط…
 
 plugin-busy =
+    .before-save = لم تنتهِ الإضافات التالية من آخر تغيير: { $plugins }. حُفظ الرسم كما هو؛ احفظه مرة أخرى عندما تنتهي.
     .prompt = { $command } قيد التشغيل …
     .pill = { $command }
     .pill-tip = يتم تشغيل أمر مكوّن إضافي. تنتظر الأوامر الأخرى حتى ينتهي.

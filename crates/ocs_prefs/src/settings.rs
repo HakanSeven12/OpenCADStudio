@@ -795,6 +795,9 @@ pub struct UserSettings {
     /// When true, saving over an existing file first copies it to a sibling
     /// `<name>.bak` so a faulty or accidental save can be recovered (#205).
     pub backup_on_save: bool,
+    /// How wide the layer list of the Quick Access Toolbar is, in pixels, where
+    /// the window has the room.
+    pub qat_layer_width: u16,
     /// When true (default), the app (re)registers itself as a .dwg/.dxf/.bak
     /// handler on every launch. Toggle with the FILEASSOC command.
     pub file_assoc_enabled: bool,
@@ -1311,6 +1314,7 @@ impl Default for UserSettings {
             delete_objects: 1,
             textfill: true,
             backup_on_save: true,
+            qat_layer_width: crate::ui::prefs::QAT_LAYER_WIDTH_MIN,
             file_assoc_enabled: true,
             show_constraint_values: true,
             auto_constrain: AutoConstrainSettings::default(),
@@ -1765,6 +1769,7 @@ impl UserSettings {
                 self.pick_add_retains = !shift_to_add;
             }
             M::BackupOnSaveChanged(on) => self.backup_on_save = on,
+            M::QatLayerWidthChanged(width) => self.qat_layer_width = width,
             M::CheckMissingFontsChanged(on) => self.check_missing_fonts = on,
             M::CheckUpdatesAtStartupChanged(on) => self.check_updates_at_startup = on,
             M::InstallUpdatesAutomaticallyChanged(on) => self.install_updates_automatically = on,

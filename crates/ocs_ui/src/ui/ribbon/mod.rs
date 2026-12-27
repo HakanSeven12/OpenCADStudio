@@ -409,6 +409,9 @@ pub struct Ribbon {
     /// The command line is hidden (COMMANDLINEHIDE), for the Quick Access
     /// User Interface menu; the app's state, mirrored after each update.
     pub command_line_hidden: bool,
+    /// The width set for the toolbar's layer list, and the one it has: less
+    /// where the title bar is short of room.
+    qat_layer_w: std::cell::Cell<[f32; 2]>,
     /// The status bar is hidden (STATUSBAR 0), mirrored like the above.
     pub status_bar_hidden: bool,
     /// Layout tabs (LAYOUTTAB) visibility — drives the Layout Tabs button highlight.
@@ -676,6 +679,7 @@ impl Ribbon {
             show_parameters_manager: false,
             show_file_tabs: true,
             command_line_hidden: false,
+            qat_layer_w: std::cell::Cell::new([metrics::QAT_COMBO_W; 2]),
             status_bar_hidden: false,
             show_layout_tabs: true,
             show_table_cell_panel: false,
@@ -2145,6 +2149,9 @@ impl Ribbon {
             // Not there: unmeasured again for when it comes back.
             self.title_qat_w
                 .store(f32::NAN.to_bits(), Ordering::Relaxed);
+            // Its own row wraps; the list is no wider than the window.
+            let [set, _] = self.qat_layer_w.get();
+            self.qat_layer_w.set([set, set.min(self.win_w - 80.0).max(metrics::QAT_COMBO_W)]);
         }
         // Right-clicked, the logo and the toolbar offer where the toolbar
         // shows, as the tab row does; the menus keep their own presses.

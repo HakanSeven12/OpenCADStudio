@@ -298,7 +298,33 @@ impl OpenCADStudio {
         }
     }
 
+    /// How many lines the command line shows above its input over the band
+    /// `band` of a pallet docked below; `None` for as many as it is set to.
+    pub(in crate::app) fn recent_line_limit(&self, band: f32) -> Option<usize> {
+        // Lines the user keeps for good all stay over a docked pallet too.
+        (band > 0.0 && !self.command_line.keeps_lines()).then_some(1)
+    }
+
+    /// Gives the texts above the input to the buffers they are selected in. One
+    /// that did not change keeps its selection.
+    fn sync_recent_lines(&mut self) {
+        let docked = self.tabs[self.active_tab].dock_inset.is_some_and(|d| d.2 > 0.0);
+        let band = if docked { self.command_line_band() } else { 0.0 };
+        let texts = self.command_line.recent_texts(self.recent_line_limit(band));
+        let contents = &mut self.command_line_ui.recent_contents;
+        contents.truncate(texts.len());
+        for (k, text) in texts.iter().enumerate() {
+            let fresh = || iced::widget::text_editor::Content::with_text(text);
+            match contents.get_mut(k) {
+                Some(content) if content.text() == *text => {}
+                Some(content) => *content = fresh(),
+                None => contents.push(fresh()),
+            }
+        }
+    }
+
     fn sync_open_command_history(&mut self) {
+        self.sync_recent_lines();
         if !self.command_line.history_open && !self.panels_shown.show_command_history {
             return;
         }

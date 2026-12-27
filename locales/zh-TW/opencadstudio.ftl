@@ -309,6 +309,7 @@ interface-settings =
     .reset-toolbars = 重設工具列
     .options = 選項…
     .qat-position-label = 快速存取工具列：
+    .qat-layer-width = 快速存取圖層清單寬度：
     .menu-bar-position-label = 功能表列位置：
     .show-status-bar = 顯示狀態列 (STATUSBAR)
 
@@ -520,6 +521,7 @@ viewport =
     .preparing-layout = 正在準備配置…
 
 plugin-busy =
+    .before-save = 以下外掛程式尚未處理完最後一次變更：{ $plugins }。圖面已依目前狀態儲存；待其完成後請再次儲存。
     .prompt = 正在執行 { $command }…
     .pill = { $command }
     .pill-tip = 正在執行外掛程式指令。其他指令會等待其完成。

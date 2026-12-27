@@ -309,6 +309,7 @@ interface-settings =
     .reset-toolbars = टूलबार रीसेट करें
     .options = विकल्प…
     .qat-position-label = त्वरित पहुँच टूलबार:
+    .qat-layer-width = क्विक एक्सेस परत सूची की चौड़ाई:
     .menu-bar-position-label = मेनू बार की स्थिति:
     .show-status-bar = स्टेटस बार दिखाएँ (STATUSBAR)
 
@@ -521,6 +522,7 @@ viewport =
     .preparing-layout = लेआउट तैयार हो रहा है…
 
 plugin-busy =
+    .before-save = इन प्लगइन ने अंतिम बदलाव पूरा नहीं किया है: { $plugins }। ड्रॉइंग जैसी है वैसी सहेजी गई है; उनके पूरा होने पर फिर से सहेजें।
     .prompt = { $command } चल रहा है …
     .pill = { $command }
     .pill-tip = एक प्लगइन कमांड चल रहा है। अन्य कमांड इसके पूरा होने तक प्रतीक्षा करते हैं।

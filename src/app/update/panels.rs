@@ -969,6 +969,22 @@ impl OpenCADStudio {
                 self.command_line_ui.history_content = iced::widget::text_editor::Content::new();
                 Task::none()
             }
+            CommandHistoryMsg::Recent(run, action) => {
+                use iced::widget::text_editor::{Action, Edit};
+                match action {
+                    // Words of an input method are for the command line.
+                    Action::Edit(Edit::Paste(text)) => {
+                        return self.on_command_append_char(text.to_string());
+                    }
+                    Action::Edit(_) | Action::Scroll { .. } => {}
+                    action => {
+                        if let Some(content) = self.command_line_ui.recent_contents.get_mut(run) {
+                            content.perform(action);
+                        }
+                    }
+                }
+                Task::none()
+            }
             CommandHistoryMsg::Edit(action) => {
                 // Read-only: drop edits, keep selection/cursor actions, and
                 // route wheel input to the outer scrollbar. The text editor

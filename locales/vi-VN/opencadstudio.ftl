@@ -309,6 +309,7 @@ interface-settings =
     .reset-toolbars = Đặt lại thanh công cụ
     .options = Tùy chọn…
     .qat-position-label = Thanh công cụ truy cập nhanh:
+    .qat-layer-width = Chiều rộng danh sách lớp trên thanh truy cập nhanh:
     .menu-bar-position-label = Vị trí thanh menu:
     .show-status-bar = Hiện thanh trạng thái (STATUSBAR)
 
@@ -520,6 +521,7 @@ viewport =
     .close = Đóng khung nhìn
 
 plugin-busy =
+    .before-save = Các plugin này chưa xử lý xong thay đổi cuối cùng: { $plugins }. Bản vẽ được lưu như hiện tại; hãy lưu lại khi chúng hoàn tất.
     .prompt = Đang chạy { $command } …
     .pill = { $command }
     .pill-tip = Một lệnh plugin đang chạy. Các lệnh khác chờ đến khi nó hoàn tất.

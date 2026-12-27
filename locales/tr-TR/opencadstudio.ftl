@@ -309,6 +309,7 @@ interface-settings =
     .reset-toolbars = Araç çubuklarını sıfırla
     .options = Seçenekler…
     .qat-position-label = Hızlı Erişim Araç Çubuğu:
+    .qat-layer-width = Hızlı Erişim katman listesi genişliği:
     .menu-bar-position-label = Menü çubuğunun konumu:
     .show-status-bar = Durum çubuğunu göster (STATUSBAR)
 
@@ -518,6 +519,7 @@ viewport =
     .close = Görünüm Penceresini Kapat
 
 plugin-busy =
+    .before-save = Şu eklentiler son değişikliği henüz bitirmedi: { $plugins }. Çizim olduğu gibi kaydedildi; bitirdiklerinde yeniden kaydedin.
     .prompt = { $command } çalışıyor …
     .pill = { $command }
     .pill-tip = Bir eklenti komutu çalışıyor. Diğer komutlar bitmesini bekler.

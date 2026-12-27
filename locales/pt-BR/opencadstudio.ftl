@@ -309,6 +309,7 @@ interface-settings =
     .reset-toolbars = Redefinir barras de ferramentas
     .options = Opções…
     .qat-position-label = Barra de ferramentas de acesso rápido:
+    .qat-layer-width = Largura da lista de camadas do acesso rápido:
     .menu-bar-position-label = Posição da barra de menus:
     .show-status-bar = Mostrar a barra de status (STATUSBAR)
 
@@ -521,6 +522,7 @@ viewport =
     .preparing-layout = Preparando layout…
 
 plugin-busy =
+    .before-save = Estes plugins não terminaram a última alteração: { $plugins }. O desenho é salvo como está; salve-o novamente quando terminarem.
     .prompt = { $command } em execução …
     .pill = { $command }
     .pill-tip = Um comando de plugin está em execução. Os outros comandos aguardam até que ele termine.

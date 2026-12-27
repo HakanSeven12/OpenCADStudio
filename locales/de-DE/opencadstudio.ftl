@@ -309,6 +309,7 @@ interface-settings =
     .reset-toolbars = Werkzeugkästen zurücksetzen
     .options = Optionen…
     .qat-position-label = Schnellzugriff-Werkzeugkasten:
+    .qat-layer-width = Breite der Layerliste im Schnellzugriff:
     .menu-bar-position-label = Position der Menüleiste:
     .show-status-bar = Statusleiste anzeigen (STATUSBAR)
 
@@ -521,6 +522,7 @@ viewport =
     .preparing-layout = Layout wird vorbereitet…
 
 plugin-busy =
+    .before-save = Diese Plugins sind mit der letzten Änderung noch nicht fertig: { $plugins }. Die Zeichnung wurde gespeichert, wie sie ist; speichern Sie sie erneut, wenn sie fertig sind.
     .prompt = { $command } läuft …
     .pill = { $command }
     .pill-tip = Ein Plugin-Befehl läuft. Andere Befehle warten, bis er fertig ist.

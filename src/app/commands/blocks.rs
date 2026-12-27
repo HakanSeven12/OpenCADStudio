@@ -133,7 +133,7 @@ impl OpenCADStudio {
     ) -> Task<Message> {
         let strokes = crate::output::svg_clipboard::selection_strokes(&self.tabs[i].scene, handles);
         let Some(svg) = crate::output::svg_clipboard::strokes_svg(&strokes) else {
-            return Task::none();
+            return self.mark_own_copy();
         };
         self.copied.system_clipboard_hash = Some(Self::clipboard_text_hash(&svg));
         #[cfg(target_arch = "wasm32")]
@@ -157,7 +157,7 @@ impl OpenCADStudio {
             if !crate::sys::clipboard_svg::write(&svg, &strokes, dwg.as_deref()) {
                 self.copied.system_clipboard_hash = None;
             }
-            Task::none()
+            self.mark_own_copy()
         }
     }
 
@@ -201,6 +201,7 @@ impl OpenCADStudio {
         self.copied.clipboard_deps = deps;
         self.copied.clipboard_source_tab = None;
         self.copied.system_clipboard_hash = None;
+        self.copied.own_copy = crate::app::system_clipboard::OwnCopy::now();
         self.copied.table_cells = None;
         true
     }
@@ -225,6 +226,7 @@ impl OpenCADStudio {
         self.copied.clipboard_deps = deps;
         self.copied.clipboard_source_tab = self.tabs.get(i).map(|tab| tab.id);
         self.copied.system_clipboard_hash = None;
+        self.copied.own_copy = crate::app::system_clipboard::OwnCopy::now();
         self.copied.table_cells = None;
         count
     }

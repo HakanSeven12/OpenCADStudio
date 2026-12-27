@@ -3444,6 +3444,27 @@ impl OpenCADStudio {
             };
         }
 
+        // The multiline editor an earlier row opened for a new note (MTEXT,
+        // MLEADER): each row is a line of it, a blank one ends it.
+        if self
+            .mtext_editor
+            .as_ref()
+            .is_some_and(|editor| editor.editing.is_none() || editor.joins_run.is_some())
+        {
+            if trimmed.is_empty() {
+                return self.end_script_note();
+            }
+            let started = std::mem::replace(&mut self.scripts.note_rows, true);
+            if let Some(editor) = self.mtext_editor.as_mut() {
+                let text = match started {
+                    true => format!("{}\\P{line}", editor.content.text().trim_end_matches('\n')),
+                    false => line.to_string(),
+                };
+                editor.content = iced::widget::text_editor::Content::with_text(&text);
+            }
+            return Task::none();
+        }
+
         // 2. Blank line submits Enter to the active command (or repeats last).
         if trimmed.is_empty() {
             if self.tabs[i].active_cmd.is_some() {
@@ -3491,6 +3512,19 @@ impl OpenCADStudio {
 
         // 4. No command is active: run as top-level command.
         self.run_command_line(trimmed)
+    }
+
+    /// Close the text editor script rows wrote a note into, keeping the note.
+    pub(in crate::app) fn end_script_note(&mut self) -> Task<Message> {
+        self.scripts.note_rows = false;
+        if self.mtext_editor.is_none() {
+            return Task::none();
+        }
+        let committed = self.mtext_commit();
+        if self.mtext_editor.is_some() {
+            return Task::none();
+        }
+        self.post_editor_closed(committed)
     }
 }
 

@@ -1615,6 +1615,8 @@ pub(crate) struct ScriptRunner {
     /// The next Escape is the runner's own, which ends TEXT after its row:
     /// the rows that follow stay.
     pub(super) escape_keeps_rows: bool,
+    /// Rows are being written into the text editor a row opened.
+    pub(super) note_rows: bool,
 }
 
 
@@ -3547,6 +3549,7 @@ impl OpenCADStudio {
                 script_paused: false,
                 user_runs: Vec::new(),
                 escape_keeps_rows: false,
+                note_rows: false,
             },
             server_prompt: Default::default(),
             missing_fonts_ui: MissingFontsUi {

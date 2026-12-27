@@ -64,6 +64,7 @@ pub mod mesh;
 pub mod mesh_edit;
 pub mod mline;
 pub mod mtext;
+pub mod mtext_plane;
 pub use ocs_text::{mtext_columns, mtext_run, mtext_source, single_line, text_support};
 pub mod multileader;
 pub mod multileader_plane;

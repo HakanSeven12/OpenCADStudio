@@ -15,9 +15,12 @@ use document::entities::{
 use document::types::Vector3;
 use document::{Document, EntityType, Handle};
 
+use crate::entities::mtext_plane::{leveled, stand_up};
+use crate::entities::multileader_plane::dvec;
 use crate::entities::text_support::{
     mtext_visible_text, resolve_dxf_special_chars, text_local_bounds,
 };
+use crate::entities::transform::WorkingPlane;
 use ocs_model::text::lff::Deco;
 use ocs_model::text::signs::{Sign, Signs};
 
@@ -27,14 +30,15 @@ pub struct Txt2MtxtPlan {
     pub add: Vec<EntityType>,
 }
 
-/// One TEXT or MTEXT of the selection, in its own frame.
+/// One TEXT or MTEXT of the selection, in its own frame. The frame of one that does
+/// not lie level is in its object coordinates.
 struct Piece<'a> {
     handle: Handle,
     entity: &'a EntityType,
     /// MTEXT-encoded value.
     content: String,
     height: f64,
-    /// The frame's origin (WCS) and direction.
+    /// The frame's origin and direction.
     origin: [f64; 2],
     rotation: f64,
     /// Box in the frame: left, right, last baseline, top.
@@ -155,6 +159,8 @@ fn piece<'a>(handle: Handle, entity: &'a EntityType, doc: &Document) -> Option<P
             })
         }
         EntityType::MText(m) => {
+            let level = leveled(m);
+            let m = level.as_ref().map_or(&**m, |(level, _)| level);
             let layout = crate::entities::mtext::layout_of(m, doc, false);
             let [left, _, right, top] = layout.block.map(f64::from);
             let baselines = layout.line_baselines.iter().map(|y| f64::from(*y));
@@ -173,7 +179,7 @@ fn piece<'a>(handle: Handle, entity: &'a EntityType, doc: &Document) -> Option<P
     }
 }
 
-/// A new MTEXT with `source`'s layer, colour and style.
+/// A new MTEXT with `source`'s layer, colour and style, at a place in its frame.
 fn mtext_from(
     source: &EntityType,
     value: String,
@@ -182,9 +188,13 @@ fn mtext_from(
     rotation: f64,
 ) -> MText {
     let mut m = MText::new();
-    let (common, style, z, normal) = match source {
-        EntityType::Text(t) => (&t.common, &t.style, t.insertion_point.z, t.normal),
-        EntityType::MText(t) => (&t.common, &t.style, t.insertion_point.z, t.normal),
+    let (common, style, z) = match source {
+        EntityType::Text(t) => (&t.common, &t.style, t.insertion_point.z),
+        EntityType::MText(t) => {
+            let level = leveled(t);
+            let z = level.map_or(t.insertion_point.z, |(level, _)| level.insertion_point.z);
+            (&t.common, &t.style, z)
+        }
         _ => unreachable!("pieces are TEXT or MTEXT"),
     };
     m.common = common.clone();
@@ -192,7 +202,6 @@ fn mtext_from(
     m.common.reactors.clear();
     m.common.xdictionary_handle = None;
     m.style = style.clone();
-    m.normal = normal;
     m.value = value;
     m.insertion_point = Vector3::new(at[0], at[1], z);
     m.height = height;
@@ -203,6 +212,20 @@ fn mtext_from(
     m.line_spacing_style = LineSpacingStyle::AtLeast;
     m.line_spacing_factor = 1.0;
     m
+}
+
+/// `m`, laid out in the frame of `source`, in the drawing.
+fn placed(mut m: MText, source: &EntityType) -> EntityType {
+    let normal = match source {
+        EntityType::Text(t) => t.normal,
+        EntityType::MText(t) => t.normal,
+        _ => unreachable!("pieces are TEXT or MTEXT"),
+    };
+    let plane = WorkingPlane::of_normal(dvec(normal));
+    if !plane.is_identity() {
+        stand_up(&mut m, plane);
+    }
+    EntityType::MText(Box::new(m))
 }
 
 /// Each TEXT and each line of an MTEXT as an MTEXT of its own. A TEXT keeps
@@ -218,7 +241,7 @@ fn separate(p: &Piece, doc: &Document) -> Vec<EntityType> {
             let at = p.point(p.rect[0] + x * (p.rect[1] - p.rect[0]), p.rect[3]);
             let mut m = mtext_from(p.entity, p.content.clone(), at, p.height, p.rotation);
             m.attachment_point = attachment;
-            vec![EntityType::MText(Box::new(m))]
+            vec![placed(m, p.entity)]
         }
         EntityType::MText(m) => {
             // ponytail: a line keeps only its text, not inline formatting.
@@ -233,13 +256,13 @@ fn separate(p: &Piece, doc: &Document) -> Vec<EntityType> {
                 let mut value = String::with_capacity(text.len());
                 text.chars().for_each(|ch| push_literal(&mut value, ch));
                 let height = f64::from(layout.line_caps[i]);
-                let mut line = mtext_from(p.entity, value, p.origin, height, m.rotation);
+                let mut line = mtext_from(p.entity, value, p.origin, height, p.rotation);
                 // It hangs from the top of its letters.
                 let own = crate::entities::mtext::layout_of(&line, doc, false);
                 let up = layout.line_baselines[i] - own.v_offset;
                 let [x, y] = p.point(f64::from(layout.line_starts[i]), f64::from(up));
                 (line.insertion_point.x, line.insertion_point.y) = (x, y);
-                Some(EntityType::MText(Box::new(line)))
+                Some(placed(line, p.entity))
             };
             layout.line_chars.iter().enumerate().filter_map(line).collect()
         }
@@ -335,7 +358,7 @@ pub fn plan(
     }
     Some(Txt2MtxtPlan {
         erase: pieces.iter().map(|p| p.handle).collect(),
-        add: vec![EntityType::MText(Box::new(m))],
+        add: vec![placed(m, first.entity)],
     })
 }
 
@@ -426,6 +449,40 @@ mod tests {
                 };
                 let off = (now[0] - was[0]).hypot(now[1] - was[1]);
                 assert!(off < 1e-3, "{:?} went from {was:?} to {now:?}", line.value);
+            }
+        }
+    }
+
+    /// The texts of an elevation make paragraphs of it, as they do on the level.
+    #[test]
+    fn the_texts_of_an_elevation_stay_in_it() {
+        use crate::entities::mtext_plane::reading_direction;
+        let document = Document::new();
+        let plane = WorkingPlane::new(dvec(Vector3::new(3.0, 4.0, 5.0)), glam::DVec3::X, glam::DVec3::Z);
+        let mut lines = MText::with_value("AB\\PCD", Vector3::new(10.0, 5.0, 0.0));
+        lines.height = 2.0;
+        let mut line = document::entities::Text::with_value("EF", Vector3::new(10.0, 20.0, 0.0));
+        line.height = 2.0;
+        let level = [EntityType::MText(Box::new(lines)), EntityType::Text(line)];
+        for combine in [false, true] {
+            let made = |texts: &[EntityType]| {
+                let selected: Vec<_> = texts.iter().map(|text| (Handle::NULL, text)).collect();
+                let settings = Txt2MtxtSettings { combine, ..Default::default() };
+                plan(&selected, &document, settings).expect("a plan").add
+            };
+            let stood: Vec<_> = level.iter().map(|text| plane.place_entity(text.clone())).collect();
+            let (got, want) = (made(&stood), made(&level));
+            assert_eq!((got.len(), want.len()), if combine { (1, 1) } else { (3, 3) });
+            for (got, want) in got.into_iter().zip(want) {
+                let (EntityType::MText(got), EntityType::MText(want)) = (got, plane.place_entity(want))
+                else {
+                    panic!("paragraphs")
+                };
+                assert_eq!(got.value, want.value);
+                let off = (got.insertion_point - want.insertion_point).length();
+                assert!(off < 1e-4, "{:?}, not {:?}", got.insertion_point, want.insertion_point);
+                assert!((reading_direction(&got) - reading_direction(&want)).length() < 1e-9);
+                assert!((got.normal - want.normal).length() < 1e-9);
             }
         }
     }

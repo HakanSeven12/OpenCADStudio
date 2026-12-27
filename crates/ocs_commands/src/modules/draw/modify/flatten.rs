@@ -49,10 +49,11 @@ pub fn flatten_entity_z(entity: &document::EntityType) -> Option<document::Entit
             text.normal = Vector3::UNIT_Z;
             document::EntityType::Text(text)
         }
-        document::EntityType::MText(source) if positive_z_normal(source.normal) => {
+        // A mirrored one is read from below (MIRRTEXT).
+        document::EntityType::MText(source) if z_axis_normal(source.normal) => {
             let mut text = source.clone();
             text.insertion_point = flatten_point(text.insertion_point)?;
-            text.normal = Vector3::UNIT_Z;
+            text.normal = Vector3::new(0.0, 0.0, source.normal.z.signum());
             document::EntityType::MText(text)
         }
         document::EntityType::Point(source) => {
@@ -383,6 +384,19 @@ mod flatten_tests {
             ],
             [0.0; 4]
         );
+    }
+
+    /// A mirrored paragraph is read from below, and stays so.
+    #[test]
+    fn flattens_a_paragraph_seen_from_behind() {
+        let mut text = document::entities::MText::with_value("AB", Vector3::new(1.0, 2.0, 5.0));
+        text.normal = Vector3::new(0.0, 0.0, -1.0);
+        let entity = flatten_entity_z(&EntityType::MText(Box::new(text))).expect("projection");
+        let EntityType::MText(text) = entity else {
+            panic!("wrong variant")
+        };
+        assert_eq!(text.insertion_point, Vector3::new(1.0, 2.0, 0.0));
+        assert_eq!(text.normal, Vector3::new(0.0, 0.0, -1.0));
     }
 
     #[test]

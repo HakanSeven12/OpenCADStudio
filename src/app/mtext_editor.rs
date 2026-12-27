@@ -147,7 +147,7 @@ pub struct MTextEditorState {
     /// drawing. Zero for a new text.
     pub(super) opened_rotation: f64,
     /// The directions in the drawing that angle goes by, along the text's X and
-    /// Y: those of its plane for a multileader's label.
+    /// Y: those of its plane, or of the working plane a new text is written in.
     pub(super) axes: [DVec3; 2],
     /// Fixed MText box width (drawing units). The text wraps within this —
     /// it is NOT derived from the typed content, so adding characters wraps
@@ -773,7 +773,10 @@ fn seed_mtext_state(state: &mut MTextEditorState, m: &MText) {
     state.attachment = m.attachment_point;
     state.line_spacing = m.line_spacing_factor;
     state.line_spacing_style = m.line_spacing_style;
-    let degrees = format!("{:.6}", m.rotation.to_degrees());
+    state.opened_rotation = crate::entities::mtext_plane::reading_angle(m);
+    let plane = crate::entities::mtext_plane::own_plane(m).unwrap_or_default();
+    state.axes = [plane.x, plane.y];
+    let degrees = format!("{:.6}", state.opened_rotation.to_degrees());
     state.rotation = degrees
         .trim_end_matches('0')
         .trim_end_matches('.')
@@ -891,11 +894,9 @@ impl super::OpenCADStudio {
         // A rotation typed for a new text turns about the working plane's Z,
         // supported only where that is the drawing's.
         if handle.is_none() && self.tabs[self.active_tab].editing_model_space() {
-            state.rotation_plane_supported = self.tabs[self.active_tab]
-                .ucs_xform()
-                .working_plane()
-                .z
-                .abs_diff_eq(DVec3::Z, 1e-12);
+            let plane = self.tabs[self.active_tab].ucs_xform().working_plane();
+            state.rotation_plane_supported = plane.z.abs_diff_eq(DVec3::Z, 1e-12);
+            state.axes = [plane.x, plane.y];
         }
         // Render the draft instead of the original MTEXT so the original
         // doesn't show through the translucent editor or duplicate its text.

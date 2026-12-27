@@ -9,7 +9,7 @@ use document::entities::{LeaderContentType, MultiLeader};
 use document::types::Vector3;
 use glam::DVec3;
 
-use crate::entities::transform::{ocs_axes, WorkingPlane};
+use crate::entities::transform::WorkingPlane;
 
 pub fn dvec(v: Vector3) -> DVec3 {
     DVec3::new(v.x, v.y, v.z)
@@ -32,17 +32,7 @@ pub fn coordinates_of(ml: &MultiLeader) -> WorkingPlane {
     };
     let leaders = context.base_direction.cross(&context.base_vertical);
     let normals = [content, leaders].map(|normal| dvec(normal).try_normalize());
-    let z = normals[0].or(normals[1]).unwrap_or(DVec3::Z);
-    if z.abs_diff_eq(DVec3::Z, 1e-10) {
-        return WorkingPlane::default();
-    }
-    let (x, y) = ocs_axes(z.into());
-    WorkingPlane {
-        origin: DVec3::ZERO,
-        x: x.into(),
-        y: y.into(),
-        z,
-    }
+    WorkingPlane::of_normal(normals[0].or(normals[1]).unwrap_or(DVec3::Z))
 }
 
 /// Make a change that gives a multileader another content, or a text where it

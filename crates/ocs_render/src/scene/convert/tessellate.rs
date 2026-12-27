@@ -1216,6 +1216,36 @@ pub fn tessellate(
     force_text_strokes: bool,
     display_options: crate::scene::cache::block_cache::DisplayOptions,
 ) -> Vec<WireModel> {
+    // A paragraph in a plane of its own is laid out in its object coordinates,
+    // where it lies level, about its insertion point, and is stood up there.
+    if let EntityType::MText(text) = entity {
+        if let Some((mut level, plane)) = crate::entities::mtext_plane::leveled(text) {
+            let turn = text.rotation - level.rotation;
+            level.insertion_point = document::types::Vector3::ZERO;
+            let mut wires = tessellate(
+                document,
+                handle,
+                &EntityType::MText(Box::new(level)),
+                selected,
+                entity_color,
+                pattern_length,
+                pattern,
+                line_weight_px,
+                anno_scale,
+                annotation_scale_handle,
+                world_per_pixel,
+                bg_color,
+                force_text_strokes,
+                display_options,
+            );
+            let at = text.insertion_point;
+            for wire in &mut wires {
+                super::multileader_tess::stand_wire_up(wire, plane, turn as f32);
+                super::multileader_tess::lift_wire_to_world(wire, [at.x, at.y, at.z]);
+            }
+            return wires;
+        }
+    }
     let mut wires = tessellate_wires(
         document,
         handle,
@@ -3404,11 +3434,13 @@ pub fn color_or_inherit(c: &AcadColor, inherited: [f32; 4]) -> [f32; 4] {
 
 // ── Entity Z helper ───────────────────────────────────────────────────────
 
-/// Extract the Z elevation from a text/mtext entity.
+/// Extract the Z elevation from a text, mtext or attribute entity.
 pub fn entity_z(entity: &EntityType) -> f32 {
     match entity {
         EntityType::Text(t) => t.insertion_point.z as f32,
         EntityType::MText(t) => t.insertion_point.z as f32,
+        EntityType::AttributeEntity(a) => a.insertion_point.z as f32,
+        EntityType::AttributeDefinition(a) => a.insertion_point.z as f32,
         _ => 0.0,
     }
 }

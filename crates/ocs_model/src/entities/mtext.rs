@@ -8,7 +8,9 @@ use crate::entities::common::{
     ro_prop as ro, square_grip, triangle_grip,
 };
 use crate::entities::mtext_columns::{clamp_mtext_column_count, scale_columns, MTextColumns};
+use crate::entities::mtext_plane::{leveled, on_the_level, own_plane, read_along, reading_angle};
 use crate::entities::mtext_run::{measure, RunFormat};
+use crate::entities::multileader_plane::dvec;
 use crate::entities::text_support::{
     layout_mtext_as_stored, resolve_dxf_special_chars, resolve_mtext_style, GlyphBox,
     MTextRenderOpts, MTextVAnchor,
@@ -455,49 +457,36 @@ pub fn layout_of(
     layout_mtext_as_stored(&opts, &[t.extents_width])
 }
 
-/// MTEXT has no flag for mirrored text: its normal points down instead, and
-/// its lines, which keep their direction, stack the other way.
-fn is_seen_from_behind(t: &MText) -> bool {
-    t.normal.x.abs() < 1e-12 && t.normal.y.abs() < 1e-12 && t.normal.z < 0.0
-}
-
-/// The plane of a run laid out at `origin`, mirrored over the text direction
-/// through the insertion point.
-fn mirrored_plane(t: &MText, origin: [f64; 2]) -> TextPlane {
-    let (sin, cos) = (2.0 * t.rotation).sin_cos();
-    let at = [t.insertion_point.x, t.insertion_point.y, t.insertion_point.z];
-    let (x, y) = (origin[0] - at[0], origin[1] - at[1]);
-    TextPlane {
-        origin: [at[0] + x * cos + y * sin, at[1] + x * sin - y * cos, at[2]],
-        scale_origin: at,
-        x_axis: [cos, sin, 0.0],
-        y_axis: [sin, -cos, 0.0],
-    }
-}
-
 fn to_render(t: &MText, document: &document::Document) -> RenderEntity {
     to_render_with_background(t, document).0
 }
 
-/// The text as it is drawn, and the boxes its background covers.
+/// The text as it is drawn, and the boxes its background covers, along its lines
+/// and up from them.
 pub fn to_render_with_background(
     t: &MText,
     document: &document::Document,
 ) -> (RenderEntity, Vec<[f32; 4]>) {
-    let mut layout = layout_of(t, document, EDITOR_LAYOUT.get());
-    if is_seen_from_behind(t) {
-        for stroke in &mut layout.strokes {
-            stroke.plane = Some(mirrored_plane(t, stroke.origin));
-        }
-        for [_, bottom, _, top] in &mut layout.background {
-            (*bottom, *top) = (-*top, -*bottom);
-        }
-    }
     let insertion = glam::DVec3::new(
         t.insertion_point.x,
         t.insertion_point.y,
         t.insertion_point.z,
     );
+    let leveled = leveled(t);
+    let level = leveled.as_ref().map_or(t, |(level, _)| level);
+    let mut layout = layout_of(level, document, EDITOR_LAYOUT.get());
+    if let Some((level, plane)) = &leveled {
+        for stroke in &mut layout.strokes {
+            let [x, y] = stroke.origin;
+            let origin = plane.to_world(glam::DVec3::new(x, y, level.insertion_point.z));
+            stroke.plane = Some(TextPlane {
+                origin: origin.into(),
+                scale_origin: insertion.into(),
+                x_axis: plane.x.into(),
+                y_axis: plane.y.into(),
+            });
+        }
+    }
     let drawn = RenderEntity {
         pick_tris: Vec::new(),
         object: RenderObject::Text(layout.strokes),
@@ -569,6 +558,16 @@ fn joined_runs(strokes: Vec<TextStroke>) -> Vec<TextStroke> {
 /// sits where the MTEXT was drawn. Inline colours carry over, index colours
 /// as indices. (#760, #5756)
 pub fn explode_mtext(t: &MText, document: &document::Document) -> Vec<document::EntityType> {
+    if let Some((level, _)) = leveled(t) {
+        // A TEXT stores its place and its angle in its object coordinates.
+        let mut lines = explode_mtext(&level, document);
+        for line in &mut lines {
+            if let EntityType::Text(text) = line {
+                text.normal = t.normal;
+            }
+        }
+        return lines;
+    }
     let RenderObject::Text(strokes) = to_render(t, document).object else {
         return Vec::new();
     };
@@ -603,16 +602,6 @@ pub fn explode_mtext(t: &MText, document: &document::Document) -> Vec<document::
             text.rotation = run.rotation as f64;
             text.width_factor = run.width_factor as f64;
             text.oblique_angle = run.oblique as f64;
-            text.normal = t.normal;
-            if let Some(plane) = stroke.plane {
-                // Backward text turned half a turn reads the same.
-                text.insertion_point =
-                    document::types::Vector3::new(plane.origin[0], plane.origin[1], plane.origin[2]);
-                text.rotation =
-                    (text.rotation + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU);
-                text.generation_flags ^= 2;
-                text.normal = document::types::Vector3::UNIT_Z;
-            }
             Some(document::EntityType::Text(text))
         })
         .collect()
@@ -655,6 +644,14 @@ fn width_grip_axis(t: &MText) -> (glam::DVec3, f64) {
 }
 
 fn grips(t: &MText) -> Vec<GripDef> {
+    if let Some((level, plane)) = leveled(t) {
+        let mut stood = grips(&level);
+        for grip in &mut stood {
+            grip.world = plane.to_world(grip.world);
+            grip.dir = grip.dir.map(|along| plane.vector_to_world(along));
+        }
+        return stood;
+    }
     let p = glam::DVec3::new(
         t.insertion_point.x,
         t.insertion_point.y,
@@ -676,7 +673,6 @@ fn grips(t: &MText) -> Vec<GripDef> {
     if height > 0.0 && !(columns_active && t.column_data.auto_height) {
         let (sin, cos) = t.rotation.sin_cos();
         let down = glam::DVec3::new(sin, -cos, 0.0);
-        let down = if is_seen_from_behind(t) { -down } else { down };
         let (_, vertical) = attach_anchors(t);
         let factor: f64 = match vertical {
             MTextVAnchor::Top => 1.0,
@@ -825,7 +821,7 @@ fn properties(t: &MText, text_style_names: &[String]) -> Vec<PropSection> {
                     &t.style,
                     true,
                 ),
-                edit_angle(t!("Rotation").as_ref(), "rotation", t.rotation.to_degrees()),
+                edit_angle(t!("Rotation").as_ref(), "rotation", reading_angle(t).to_degrees()),
                 edit(
                     t!("Line space factor").as_ref(),
                     "line_spacing",
@@ -1026,7 +1022,7 @@ fn apply_geom_prop(t: &mut MText, field: &str, value: &str) {
         "height" if v > 0.0 => t.height = v,
         "rect_h" if v >= 0.0 => t.rectangle_height = (v > 0.0).then_some(v),
         "rect_w" if v >= 0.0 => set_width(t, v),
-        "rotation" => t.rotation = v.to_radians(),
+        "rotation" => on_the_level(t, |level| level.rotation = v.to_radians()),
         "line_spacing" if (0.25..=4.0).contains(&v) => t.line_spacing_factor = v,
         // Editing the absolute distance back-solves the line-spacing factor so
         // the two stay consistent (distance = height × 5/3 × factor).
@@ -1044,6 +1040,13 @@ fn apply_geom_prop(t: &mut MText, field: &str, value: &str) {
 }
 
 fn apply_grip(t: &mut MText, grip_id: usize, apply: GripApply) {
+    if let Some(plane) = own_plane(t).filter(|_| grip_id != 0) {
+        let apply = match apply {
+            GripApply::Absolute(at) => GripApply::Absolute(plane.to_local(at)),
+            GripApply::Translate(by) => GripApply::Translate(plane.vector_to_local(by)),
+        };
+        return on_the_level(t, |level| apply_grip(level, grip_id, apply));
+    }
     match (grip_id, apply) {
         (0, GripApply::Absolute(p)) => {
             t.insertion_point.x = p.x;
@@ -1077,7 +1080,6 @@ fn apply_grip(t: &mut MText, grip_id: usize, apply: GripApply) {
         (2, GripApply::Absolute(p)) => {
             let (sin, cos) = t.rotation.sin_cos();
             let down = glam::DVec3::new(sin, -cos, 0.0);
-            let down = if is_seen_from_behind(t) { -down } else { down };
             let delta = glam::DVec3::new(
                 p.x - t.insertion_point.x,
                 p.y - t.insertion_point.y,
@@ -1112,8 +1114,8 @@ fn apply_grip(t: &mut MText, grip_id: usize, apply: GripApply) {
 }
 
 fn apply_transform(t: &mut MText, tr: &EntityTransform) {
-    let (height, columns) = (t.height, t.column_data.clone());
-    crate::entities::transform::apply_standard_entity_transform(t, tr, |entity, p1, p2| {
+    let (height, columns, normal) = (t.height, t.column_data.clone(), t.normal);
+    crate::entities::transform::apply_ocs_entity_transform(t, tr, normal, |entity, p1, p2| {
         crate::entities::transform::reflect_xy_point(
             &mut entity.insertion_point.x,
             &mut entity.insertion_point.y,
@@ -1124,7 +1126,11 @@ fn apply_transform(t: &mut MText, tr: &EntityTransform) {
         let dy = p2.y - p1.y;
         let line_angle = dy.atan2(dx);
         entity.rotation = 2.0 * line_angle - entity.rotation;
+        entity.dwg_x_direction = None;
     });
+    if let Some(along) = t.dwg_x_direction {
+        read_along(t, dvec(along));
+    }
     carry_columns(t, height, &columns);
 }
 
@@ -1199,7 +1205,7 @@ impl Grippable for MText {
     ) {
         use crate::entities::object::GripMenuAction as A;
         if matches!(action, A::RotateText) {
-            self.rotation = value.to_radians();
+            on_the_level(self, |level| level.rotation = value.to_radians());
         }
     }
 }
@@ -1235,7 +1241,9 @@ impl crate::entities::traits::TextContent for document::entities::MText {
 #[cfg(test)]
 mod explode_tests {
     use super::*;
+    use crate::entities::mtext_plane::reading_axes;
     use document::EntityType;
+    use glam::DVec3;
 
     /// The texts EXPLODE makes of `content`, with where they start.
     fn exploded(content: &str, width: f64) -> Vec<(String, [f64; 2])> {
@@ -1285,6 +1293,15 @@ mod explode_tests {
         assert_eq!(line, [r"50%%% %%c20 %%%%%%uA {B\L}"]);
     }
 
+    /// Where the letters of a group in a plane of its own are drawn.
+    fn points_in_the_drawing(group: &TextStroke) -> Vec<DVec3> {
+        let plane = group.plane.expect("a plane");
+        let [origin, x, y] = [plane.origin, plane.x_axis, plane.y_axis].map(DVec3::from);
+        let (strokes, fills) = group.outlines();
+        let points = strokes.iter().flatten().chain(&fills);
+        points.map(|&[u, v]| origin + x * f64::from(u) + y * f64::from(v)).collect()
+    }
+
     /// The background of a text seen from behind lies with its lines, on the
     /// other side of the insertion point.
     #[test]
@@ -1295,10 +1312,24 @@ mod explode_tests {
         text.rectangle_width = 20.0;
         let (_, plain) = to_render_with_background(&text, &document);
         text.normal = -text.normal;
-        let (_, turned) = to_render_with_background(&text, &document);
-        let [left, bottom, right, top] = plain[0];
+        let (drawn, turned) = to_render_with_background(&text, &document);
+        let [left, bottom, right, top] = plain[0].map(f64::from);
         assert!(top <= 1.0 && bottom < -2.5, "{plain:?}");
-        assert_eq!(turned, [[left, -top, right, -bottom]]);
+        assert_eq!(turned, plain);
+        let (left, right) = (left - 1e-4, right + 1e-4);
+        let (bottom, top) = (bottom - 1e-4, top + 1e-4);
+        let [along, up] = reading_axes(&text);
+        assert!(along.abs_diff_eq(DVec3::X, 1e-9) && up.abs_diff_eq(DVec3::NEG_Y, 1e-9));
+        let RenderObject::Text(letters) = drawn.object else {
+            panic!("a text renders as text")
+        };
+        let points: Vec<_> = letters.iter().flat_map(points_in_the_drawing).collect();
+        assert!(points.len() > 10);
+        for at in points {
+            let at = at - DVec3::new(5.0, 3.0, 0.0);
+            let (x, y) = (at.dot(along), at.dot(up));
+            assert!(left <= x && x <= right && bottom <= y && y <= top, "{x} {y} in {plain:?}");
+        }
     }
 }
 

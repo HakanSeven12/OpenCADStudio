@@ -70,7 +70,7 @@ fn drawn_in(document: &Document, ml: &MultiLeader) -> Vec<WireModel> {
 }
 
 /// The points of the lines, the fills and the letters of a wire.
-fn points(wire: &WireModel) -> Vec<DVec3> {
+pub(super) fn points(wire: &WireModel) -> Vec<DVec3> {
     let lines = wire.points.iter().filter(|p| p[0].is_finite());
     let at = |p: &[f32; 3]| DVec3::from_array(p.map(f64::from));
     let letters = wire.text_verts.iter().map(|v| at(&v.pos) + at(&v.pos_low));
@@ -137,7 +137,7 @@ fn labels() -> [(&'static str, MultiLeader); 6] {
     })
 }
 
-fn planes() -> impl Iterator<Item = WorkingPlane> {
+pub(super) fn planes() -> impl Iterator<Item = WorkingPlane> {
     let from = DVec3::new(100.0, 50.0, 25.0);
     PLANES
         .into_iter()
@@ -146,7 +146,12 @@ fn planes() -> impl Iterator<Item = WorkingPlane> {
 
 /// The points of the level drawing are those of the one in `plane`, taken there.
 #[track_caller]
-fn assert_stands(name: &str, plane: WorkingPlane, level: &[Vec<DVec3>], stood: &[Vec<DVec3>]) {
+pub(super) fn assert_stands(
+    name: &str,
+    plane: WorkingPlane,
+    level: &[Vec<DVec3>],
+    stood: &[Vec<DVec3>],
+) {
     assert_eq!(level.len(), stood.len(), "{name}");
     for (level, stood) in level.iter().zip(stood) {
         assert_eq!(level.len(), stood.len(), "{name}");

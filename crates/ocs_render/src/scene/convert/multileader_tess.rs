@@ -106,7 +106,11 @@ impl MultiLeaderTess for MultiLeader {
 
 /// Take a wire that was laid out level to `plane`, about the origin both share.
 /// `turn` is what that adds to the angle of its text seen from above.
-fn stand_wire_up(w: &mut crate::display::wire_model::WireModel, plane: WorkingPlane, turn: f32) {
+pub(super) fn stand_wire_up(
+    w: &mut crate::display::wire_model::WireModel,
+    plane: WorkingPlane,
+    turn: f32,
+) {
     use crate::display::wire_model::WireModel;
     let stand = |p: [f64; 3]| -> [f64; 3] { plane.to_world(p.into()).into() };
     let stand_f32 = |p: &mut [f32; 3]| *p = stand(p.map(f64::from)).map(|v| v as f32);
@@ -146,7 +150,10 @@ fn stand_wire_up(w: &mut crate::display::wire_model::WireModel, plane: WorkingPl
 /// Shift a wire built around `origin` back to world coordinates: everything
 /// `shift_wire_to_world` covers plus the fills, pick triangles, snap points,
 /// key vertices and tangents a MULTILEADER emits.
-fn lift_wire_to_world(w: &mut crate::display::wire_model::WireModel, origin: [f64; 3]) {
+pub(super) fn lift_wire_to_world(
+    w: &mut crate::display::wire_model::WireModel,
+    origin: [f64; 3],
+) {
     use crate::scene::convert::tessellate::{shift_wire_to_world, split_ds_xyz};
     shift_wire_to_world(w, origin);
     let lift = |tris: &mut Vec<[f32; 3]>, low: &mut Vec<[f32; 3]>| {

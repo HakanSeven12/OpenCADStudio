@@ -368,9 +368,7 @@ impl MLeaderCommand {
             ml.context.text_height = source.height;
             ml.context.text_width = crate::entities::mtext::defined_width(source);
             // It reads on as the paragraph does in the drawing.
-            let stored = source
-                .dwg_x_direction
-                .unwrap_or_else(|| Vector3::new(source.rotation.cos(), source.rotation.sin(), 0.0));
+            let stored = crate::entities::mtext_plane::reading_direction(source);
             let reading = self.plane.vector_to_local(dvec(stored)).with_z(0.0);
             let reading = reading.normalize_or(DVec3::X);
             ml.context.text_rotation = reading.y.atan2(reading.x);

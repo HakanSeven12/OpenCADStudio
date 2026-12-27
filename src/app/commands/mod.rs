@@ -514,6 +514,16 @@ impl OpenCADStudio {
     }
 
     pub(super) fn dispatch_command(&mut self, cmd: &str) -> Task<Message> {
+        self.dispatch_command_from(cmd, CommandSource::Program)
+    }
+
+    /// Run a command the user picked by its name, as `dispatch_command` does,
+    /// and make it the one Enter repeats, also when it ends at once.
+    pub(in crate::app) fn dispatch_user_command(&mut self, cmd: &str) -> Task<Message> {
+        self.dispatch_command_from(cmd, CommandSource::User)
+    }
+
+    fn dispatch_command_from(&mut self, cmd: &str, source: CommandSource) -> Task<Message> {
         // A command started from a grip mode is set up again after this.
         self.grip_edit.grip_mode_cycle = None;
         // A Text Editor tool works on the open editor, which stays open.
@@ -532,7 +542,7 @@ impl OpenCADStudio {
             self.pending.pending_command_editor_text = None;
         }
         self.remember_selection_before_command(cmd);
-        let task = self.dispatch_command_inner(cmd, false);
+        let task = self.dispatch_command_inner(cmd, source);
         self.ask_annotation_scale_if_first();
         self.clear_idle_tool_highlight();
         task
@@ -587,7 +597,11 @@ impl OpenCADStudio {
                     Task::none()
                 };
             }
-            return self.dispatch_command(cmd);
+            // As Ctrl+Z: one Enter too many after a click must not undo more.
+            if matches!(cmd, "U" | "UNDO" | "REDO" | "MREDO") {
+                return self.dispatch_command(cmd);
+            }
+            return self.dispatch_user_command(cmd);
         }
         let i = self.active_tab;
         let mut tasks = Vec::new();
@@ -595,7 +609,7 @@ impl OpenCADStudio {
             tasks.push(if self.tabs[i].active_cmd.is_some() {
                 self.feed_active_cmd(part)
             } else {
-                self.dispatch_command(part)
+                self.dispatch_user_command(part)
             });
         }
         Task::batch(tasks)
@@ -630,7 +644,7 @@ impl OpenCADStudio {
         if self.refuse_typed_internal_step(cmd) {
             return Task::none();
         }
-        let task = self.dispatch_command_inner(cmd, true);
+        let task = self.dispatch_command_inner(cmd, CommandSource::Typed);
         self.ask_annotation_scale_if_first();
         self.clear_idle_tool_highlight();
         task
@@ -667,19 +681,18 @@ impl OpenCADStudio {
         true
     }
 
-    fn dispatch_command_inner(&mut self, cmd: &str, allow_suggest: bool) -> Task<Message> {
+    fn dispatch_command_inner(&mut self, cmd: &str, source: CommandSource) -> Task<Message> {
         #[cfg(not(target_arch = "wasm32"))]
         self.finish_deferred_meshes_before(cmd);
         self.finish_drawing_views_before(cmd);
-        self.try_dispatch_command(cmd, allow_suggest)
-            .unwrap_or_else(|| {
-                self.command_line
-                    .push_error(crate::tf!("Unknown command: {cmd}").as_ref());
-                // The rows after it were meant as that command's answers;
-                // typed as commands of their own they would do something else.
-                self.stop_user_commands();
-                self.finish_dispatch(cmd)
-            })
+        self.try_dispatch_command(cmd, source).unwrap_or_else(|| {
+            self.command_line
+                .push_error(crate::tf!("Unknown command: {cmd}").as_ref());
+            // The rows after it were meant as that command's answers;
+            // typed as commands of their own they would do something else.
+            self.stop_user_commands();
+            self.finish_dispatch(cmd)
+        })
     }
 
     /// API v15: run a picked quad item's `quadplugin:` action host-side. The
@@ -768,7 +781,7 @@ impl OpenCADStudio {
     pub(in crate::app) fn try_dispatch_command(
         &mut self,
         cmd: &str,
-        allow_suggest: bool,
+        source: CommandSource,
     ) -> Option<Task<Message>> {
         // A plugin command runs beside the window: nothing new until it ends.
         if self.plugin_run_refuses(cmd) {
@@ -1200,9 +1213,11 @@ impl OpenCADStudio {
             // resolution so a partial verb completed via the suggestion
             // fallback (`BAC`) stores the real command (`BACKGROUND`).
             self.command_line.record_recent(cmd);
-            // Enter repeats a typed command that ended at once too (`U`,
-            // #5934), in the drawing it was typed in: CLOSE leaves another.
-            if allow_suggest && self.tabs.get(i).is_some_and(|tab| tab.id == tab_id) {
+            // Enter repeats a user's command that ended at once too (`U`,
+            // #5934), in the drawing it was given in: CLOSE leaves another.
+            if source != CommandSource::Program
+                && self.tabs.get(i).is_some_and(|tab| tab.id == tab_id)
+            {
                 self.tabs[i].remember_command(cmd);
             }
             return Some(t);
@@ -1214,18 +1229,18 @@ impl OpenCADStudio {
         // (`_PCCROPPOLY`), so a name is tried as written first and loses its
         // prefixes only when nothing handles it.
         if let Some(bare) = strip_command_prefixes(cmd) {
-            return self.try_dispatch_command(bare, allow_suggest);
+            return self.try_dispatch_command(bare, source);
         }
 
         // No family matched. From the interactive command line, run the
         // closest autocomplete suggestion instead of erroring, so a partial
         // command completes on Enter (`BAC` → `BACKGROUND`). The verb's own
         // input was already cleared, so rank against `cmd` directly.
-        if allow_suggest {
+        if source == CommandSource::Typed {
             if let Some(top) = self.command_line.ranked(cmd).into_iter().next()
             {
                 if !top.eq_ignore_ascii_case(cmd) {
-                    return self.try_dispatch_command(&top, false);
+                    return self.try_dispatch_command(&top, CommandSource::User);
                 }
             }
         }
@@ -1301,6 +1316,18 @@ impl OpenCADStudio {
             Task::none()
         }
     }
+}
+
+/// Who gave a command. Enter repeats only what the user gave.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::app) enum CommandSource {
+    /// The program itself: a step or a follow-up of another command.
+    Program,
+    /// The user, by its whole name: a suggestion or a ribbon button.
+    User,
+    /// The user, on the command line: a name no command answers to runs the
+    /// closest suggestion.
+    Typed,
 }
 
 /// The command a line starts, in capitals and without its prefixes (`_`, `.`, `-`, `+`).
@@ -2461,7 +2488,7 @@ mod marquee_cancel_tests {
 
         // The raw dispatch probe: None, no notification, no error.
         assert!(app
-            .try_dispatch_command("quadplugin:a:b:c", false)
+            .try_dispatch_command("quadplugin:a:b:c", super::CommandSource::Program)
             .is_none());
         assert!(crate::plugin::v4_support::take_test_dispatch_log().is_empty());
 

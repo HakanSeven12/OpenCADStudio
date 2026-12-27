@@ -4550,7 +4550,12 @@ fn setvar_of_command(
     };
     let tasks: Vec<_> = steps
         .iter()
-        .filter_map(|step| app.try_dispatch_command(&format!("{name} {step}"), false))
+        .filter_map(|step| {
+            app.try_dispatch_command(
+                &format!("{name} {step}"),
+                crate::app::commands::CommandSource::Program,
+            )
+        })
         .collect();
     Some(Task::batch(tasks))
 }

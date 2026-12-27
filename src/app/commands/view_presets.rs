@@ -313,7 +313,10 @@ impl OpenCADStudio {
                     .filter_map(|preset| view_cmd::orthographic_ucs(preset))
                     .find(|(_, _, _, ortho)| *ortho == view.ucs_ortho_type)
                     .map_or("*ACTIVE*", |(name, ..)| name);
-                let mut ucs = document::tables::Ucs::new(name);
+                let mut ucs = self.tabs[i]
+                    .named_ucs_at(view.named_ucs_handle, view.ucs_origin, view.ucs_x_axis, view.ucs_y_axis)
+                    .cloned()
+                    .unwrap_or_else(|| document::tables::Ucs::new(name));
                 ucs.origin = view.ucs_origin;
                 ucs.x_axis = view.ucs_x_axis;
                 ucs.y_axis = view.ucs_y_axis;
@@ -335,7 +338,11 @@ impl OpenCADStudio {
                 view.ucs_y_axis = ucs.y_axis;
                 view.ucs_elevation = ucs.elevation;
                 view.ucs_ortho_type = ucs.ortho_type;
-                view.named_ucs_handle = ucs.named_ucs_handle;
+                view.named_ucs_handle = [ucs.handle, ucs.named_ucs_handle]
+                    .into_iter()
+                    .find_map(|handle| self.tabs[i].named_ucs_at(handle, ucs.origin, ucs.x_axis, ucs.y_axis))
+                    .map_or(document::Handle::NULL, |named| named.handle);
+                view.base_ucs_handle = ucs.base_ucs_handle;
             }
             None => {
                 view.ucs_origin = Vector3::ZERO;

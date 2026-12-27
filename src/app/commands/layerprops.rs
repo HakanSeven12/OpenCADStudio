@@ -1473,6 +1473,14 @@ fn start_ucs_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
                         }
                     }
                 }
+                // A view keeps the plane it was saved with, without the name.
+                for view in app.tabs[i].scene.session.document.views.iter_mut() {
+                    for handle in [&mut view.named_ucs_handle, &mut view.base_ucs_handle] {
+                        if *handle == removed_handle {
+                            *handle = document::Handle::NULL;
+                        }
+                    }
+                }
                 let active_matches =
                     app.tabs[i].active_ucs.as_ref().is_some_and(|ucs| {
                         (!removed_handle.is_null() && ucs.handle == removed_handle)

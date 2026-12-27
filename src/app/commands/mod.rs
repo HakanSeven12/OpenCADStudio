@@ -235,6 +235,8 @@ mod view_template_rows;
 pub(in crate::app) use view_template_rows::VIEW_TEMPLATE_FIELD;
 #[cfg(test)]
 mod view_template_rows_tests;
+#[cfg(test)]
+mod view_ucs_name_tests;
 mod view_templates;
 mod view_templates_window;
 pub(crate) use view_templates_window::ViewTemplatesDialog;

@@ -11,13 +11,15 @@ use document::xdata::XDataValue;
 use document::{Document, EntityType, Handle};
 use glam::DVec2;
 use iced::Task;
+use ocs_session::view_templates as templates;
 
 use crate::app::{Message, OpenCADStudio};
 use crate::command::CadCommand;
 use crate::modules::layout::plan_sheets::{
-    layout_name, Drawing, PlanSheetsCommand, Request, Settings, LABEL_HEIGHT, NAME,
+    layout_name, Drawing, PlanSheetsCommand, Request, Settings, ViewTemplate, LABEL_HEIGHT, NAME,
 };
 use crate::scene::plan_sheets::{SheetMatchLine, SheetView};
+use crate::scene::Scene;
 
 /// The XDATA application that marks the viewports of a set, and the match
 /// lines, labels and key plans drawn for it.
@@ -88,6 +90,7 @@ fn marked(entity: &EntityType) -> Option<Marked> {
             overlap,
             scale,
             factor,
+            view_template: None,
         },
     })
 }
@@ -159,7 +162,11 @@ fn sets(doc: &Document) -> Vec<(String, Settings)> {
         if !layouts.contains_key(&common.owner_handle) {
             continue;
         }
-        let Some(mark) = marked(entity) else { continue };
+        let Some(mut mark) = marked(entity) else {
+            continue;
+        };
+        mark.settings.view_template =
+            templates::link_of(doc, common.handle).map(|link| link.template);
         let key = mark.set.to_lowercase();
         // The oldest viewport speaks for the set: a copy can be out of date.
         if found
@@ -215,7 +222,11 @@ impl OpenCADStudio {
         }
     }
 
-    fn plan_sheets_write(&mut self, i: usize, request: &Request) -> Result<Vec<String>, String> {
+    pub(super) fn plan_sheets_write(
+        &mut self,
+        i: usize,
+        request: &Request,
+    ) -> Result<Vec<String>, String> {
         let settings = &request.settings;
         let grid = settings.grid().map_err(|error| error.message())?;
         let last = grid.centres.len();
@@ -226,6 +237,14 @@ impl OpenCADStudio {
         } else {
             BTreeMap::new()
         };
+        // A viewport the user gave another view template keeps it while that
+        // of the set stays the same.
+        let template = settings.view_template;
+        let new_template = !request.change
+            || sets(doc)
+                .iter()
+                .find(|(set, _)| set.eq_ignore_ascii_case(&request.set))
+                .is_none_or(|(_, old)| old.view_template != template);
         let blocks: HashSet<Handle> = before.values().map(|(_, block)| *block).collect();
         let mut old = drawn_for(doc, &request.set, &blocks);
         let gone = before.split_off(&(last + 1));
@@ -280,6 +299,7 @@ impl OpenCADStudio {
             scene.session.document.remove_text_field(*handle);
         }
         scene.erase_constraint_owned(&old);
+        let mut follow = Vec::new();
         for (index, name) in names.iter().enumerate() {
             let number = index + 1;
             let viewport = before.get(&number).map(|(viewport, _)| *viewport);
@@ -304,6 +324,22 @@ impl OpenCADStudio {
                     APP,
                     Some(marks(&request.set, number, settings)),
                 );
+                if new_template || viewport.is_none() {
+                    follow.push((name, handle, view));
+                }
+            }
+        }
+        if let Some(id) = template {
+            let viewports: Vec<Handle> = follow.iter().map(|(_, handle, _)| *handle).collect();
+            scene.link_view_template(&viewports, id);
+            // The sheets fit together at the scale of the set only, so it goes
+            // before one of the template.
+            for (name, handle, view) in &follow {
+                scene.place_sheet_viewport(name, Some(*handle), view);
+            }
+        } else {
+            for (_, handle, _) in &follow {
+                templates::unlink(&mut scene.session.document, *handle);
             }
         }
         if last > 1 {
@@ -398,21 +434,23 @@ impl OpenCADStudio {
     }
 }
 
-fn start_plan_sheets(
-    app: &mut OpenCADStudio,
-    command_text: &str,
-    i: usize,
-) -> Option<Task<Message>> {
-    let scene = &app.tabs[i].scene;
-    if scene.session.current_layout != "Model" {
+/// Whether drawing `i` shows model space, where the plan area is picked.
+pub(super) fn in_model_space(app: &mut OpenCADStudio, i: usize) -> bool {
+    let model = app.tabs[i].scene.session.current_layout == "Model";
+    if !model {
         app.command_line
             .push_error(crate::t!("PLANSHEETS: switch to model space first.").as_ref());
-        return Some(Task::none());
     }
-    let names = scene.layout_names();
-    let drawing = Drawing {
-        sets: sets(&scene.session.document),
-        pages: names
+    model
+}
+
+/// What the prompts and the window need of the drawing.
+pub(super) fn drawing(scene: &Scene) -> Drawing {
+    let document = &scene.session.document;
+    Drawing {
+        sets: sets(document),
+        pages: scene
+            .layout_names()
             .into_iter()
             .filter(|name| name != "Model")
             .filter_map(|name| scene.layout_page_mm(&name).map(|page| (name, page)))
@@ -421,15 +459,33 @@ fn start_plan_sheets(
         sheet_unit: scene.default_scale_unit_factor(),
         inches: scene.session.prefers_imperial_scales() == Some(true),
         twist: super::view::plan_twist(scene),
-    };
-    let command = PlanSheetsCommand::new(drawing);
+        view_templates: templates::templates(document)
+            .into_iter()
+            .map(|template| ViewTemplate {
+                id: template.id,
+                name: template.name,
+                scale: template.scale,
+            })
+            .collect(),
+    }
+}
+
+fn start_plan_sheets(
+    app: &mut OpenCADStudio,
+    command_text: &str,
+    i: usize,
+) -> Option<Task<Message>> {
+    if !in_model_space(app, i) {
+        return Some(Task::none());
+    }
+    let command = PlanSheetsCommand::new(drawing(&app.tabs[i].scene));
     app.command_line.push_info(&command.prompt());
     app.tabs[i].active_cmd = Some(Box::new(command));
     Some(app.finish_dispatch(command_text))
 }
 
 inventory::submit!(crate::app::commands::AppCommandStart::new(
-    &[NAME],
+    &["-PLANSHEETS"],
     start_plan_sheets
 ));
 

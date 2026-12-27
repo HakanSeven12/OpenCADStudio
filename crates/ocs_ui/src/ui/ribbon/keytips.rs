@@ -657,6 +657,7 @@ const CODES: &[(&str, &str, &str)] = &[
     ("view", "COUNTLIST", "CT"),
     ("view", "FILESPALETTE", "FI"),
     ("view", "SHEETSET", "SS"),
+    ("view", "PLANSHEETS", "PS"),
     ("view", "FILETAB", "FT"),
     ("view", "LAYOUTTAB", "LT"),
     ("view", "HORIZONTAL", "TH"),

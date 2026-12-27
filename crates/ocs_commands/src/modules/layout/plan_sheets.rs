@@ -1,5 +1,7 @@
 // PLANSHEETS — splits a plan too large for one sheet over several layouts.
 //
+// PLANSHEETS opens a window with the settings, and -PLANSHEETS asks for them:
+//
 //   Specify first corner of the plan area or [Change]:
 //   Specify opposite corner:
 //   Enter paper size (width,height or a name such as A3) or [Turn] <420,297 mm>:
@@ -24,6 +26,10 @@ use crate::{t, tf};
 use ocs_model::catalog::paper_catalog::{self, Orientation, PaperUnits};
 
 pub const NAME: &str = "PLANSHEETS";
+/// What brings the settings window back after its area was picked, with the
+/// middle, the size and the turn of it, or was not.
+pub const AREA_PICKED: &str = "PLANSHEETS_AREA_PICKED ";
+pub const AREA_CANCELLED: &str = "PLANSHEETS_AREA_CANCELLED";
 
 /// The most sheets a run makes: a mistyped scale must not fill the drawing.
 pub const MOST_SHEETS: usize = 500;
@@ -296,6 +302,147 @@ pub struct Drawing {
     pub inches: bool,
     /// The turn of the plan view the corners are picked in.
     pub twist: f64,
+    /// The view templates of the drawing.
+    pub view_templates: Vec<ViewTemplate>,
+}
+
+/// A view template that the viewports of a set can follow.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ViewTemplate {
+    pub id: i64,
+    pub name: String,
+    pub scale: Option<String>,
+}
+
+impl Drawing {
+    /// What a new set starts with. It has no area and no scale yet.
+    pub fn new_settings(&self) -> Settings {
+        let paper = self.pages.first().map_or_else(
+            || {
+                let (w, h) = paper_catalog::default_paper().sheet_mm(Orientation::Landscape);
+                DVec2::new(w, h)
+            },
+            |(_, page)| *page,
+        );
+        // 10 mm, or half an inch.
+        let gap = if self.inches { 12.7 } else { 10.0 };
+        Settings {
+            centre: DVec2::ZERO,
+            size: DVec2::ZERO,
+            twist: self.twist,
+            paper,
+            margin: gap,
+            overlap: gap,
+            scale: String::new(),
+            factor: 0.0,
+            view_template: None,
+        }
+    }
+
+    pub fn units(&self) -> PaperUnits {
+        if self.inches {
+            PaperUnits::Inches
+        } else {
+            PaperUnits::Millimeters
+        }
+    }
+
+    /// A paper distance as it can be typed back.
+    pub fn shown(&self, mm: f64) -> String {
+        let value = format!("{:.4}", self.units().from_mm(mm));
+        value
+            .trim_end_matches('0')
+            .trim_end_matches('.')
+            .to_string()
+    }
+
+    pub fn shown_with_unit(&self, mm: f64) -> String {
+        format!("{} {}", self.shown(mm), self.units().short_label())
+    }
+
+    /// The paper `text` asks for: a width and a height, the name of a layout
+    /// to take the page of, or the name of a paper, turned as `shown`.
+    pub fn read_paper(&self, text: &str, shown: DVec2) -> Option<DVec2> {
+        if let Some((_, page)) = self
+            .pages
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case(text))
+        {
+            return Some(*page);
+        }
+        if let Some(paper) = paper_catalog::resolve(text) {
+            let orientation = if shown.x < shown.y {
+                Orientation::Portrait
+            } else {
+                Orientation::Landscape
+            };
+            let (w, h) = paper.sheet_mm(orientation);
+            return Some(DVec2::new(w, h));
+        }
+        let (w, h) = text
+            .split_once(',')
+            .or_else(|| text.split_once(['x', 'X']))?;
+        let read = |text| self.read_distance(text).filter(|value| *value > 0.0);
+        Some(DVec2::new(read(w)?, read(h)?))
+    }
+
+    /// A typed paper distance, in millimetres.
+    pub fn read_distance(&self, text: &str) -> Option<f64> {
+        let units = self.units();
+        units
+            .read(text.trim())
+            .map(|value| units.to_mm(value))
+            .filter(|value| *value >= 0.0)
+    }
+
+    /// The first unused name of `Plan`, `Plan 2` ..
+    pub fn default_name(&self) -> String {
+        let taken = |set: &str| {
+            let first = format!("{set} 01");
+            self.set_named(set).is_some()
+                || self
+                    .pages
+                    .iter()
+                    .any(|(name, _)| name.eq_ignore_ascii_case(&first))
+        };
+        let plan = t!("Plan").into_owned();
+        if !taken(&plan) {
+            return plan;
+        }
+        (2..)
+            .map(|n| format!("{plan} {n}"))
+            .find(|name| !taken(name))
+            .unwrap_or(plan)
+    }
+
+    pub fn set_named(&self, name: &str) -> Option<&(String, Settings)> {
+        self.sets
+            .iter()
+            .find(|(set, _)| set.eq_ignore_ascii_case(name))
+    }
+
+    /// The scale `text` asks for, as its name and the millimetres of paper for
+    /// one drawing unit.
+    pub fn read_scale(&self, text: &str) -> Option<(String, f64)> {
+        read_scale(text, &self.scales, self.sheet_unit)
+            .map(|(label, factor, _)| (label, self.units().to_mm(factor)))
+    }
+
+    /// Why a new set cannot have the name `name`.
+    pub fn name_problem(&self, name: &str) -> Option<String> {
+        if name.contains(|c: char| c.is_control() || "<>/\\\":;?*|,=`".contains(c)) {
+            return Some(
+                tf!("PLANSHEETS: \"{}\" cannot be part of a layout name.", name).into_owned(),
+            );
+        }
+        self.set_named(name).map(|(set, _)| {
+            tf!(
+                "PLANSHEETS: there is a set named \"{}\" already. Use another name, or the Change option.",
+                set
+            )
+            .into_owned()
+        })
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -317,98 +464,45 @@ pub struct PlanSheetsCommand {
     settings: Settings,
     /// The set being changed.
     changing: Option<String>,
+    area_only: bool,
 }
 
 impl PlanSheetsCommand {
     pub fn new(drawing: Drawing) -> Self {
-        let paper = drawing.pages.first().map_or_else(
-            || {
-                let (w, h) = paper_catalog::default_paper().sheet_mm(Orientation::Landscape);
-                DVec2::new(w, h)
-            },
-            |(_, page)| *page,
-        );
-        // 10 mm, or half an inch.
-        let gap = if drawing.inches { 12.7 } else { 10.0 };
-        let settings = Settings {
-            centre: DVec2::ZERO,
-            size: DVec2::ZERO,
-            twist: drawing.twist,
-            paper,
-            margin: gap,
-            overlap: gap,
-            scale: String::new(),
-            factor: 0.0,
-        };
+        let settings = drawing.new_settings();
         Self {
             drawing,
             step: Step::First,
             first: DVec3::ZERO,
             settings,
             changing: None,
+            area_only: false,
         }
     }
 
-    fn units(&self) -> PaperUnits {
-        if self.drawing.inches {
-            PaperUnits::Inches
-        } else {
-            PaperUnits::Millimeters
+    /// Asks for the two corners only, for the settings window, and hands them
+    /// back with [`AREA_PICKED`] or [`AREA_CANCELLED`].
+    pub fn pick_area(twist: f64) -> Self {
+        Self {
+            area_only: true,
+            ..Self::new(Drawing {
+                twist,
+                ..Drawing::default()
+            })
         }
     }
 
-    /// A paper distance as it can be typed back.
-    fn shown(&self, mm: f64) -> String {
-        let value = format!("{:.4}", self.units().from_mm(mm));
-        value
-            .trim_end_matches('0')
-            .trim_end_matches('.')
-            .to_string()
-    }
-
-    fn shown_with_unit(&self, mm: f64) -> String {
-        format!("{} {}", self.shown(mm), self.units().short_label())
+    fn read_paper(&self, text: &str) -> Option<DVec2> {
+        self.drawing.read_paper(text, self.settings.paper)
     }
 
     fn shown_paper(&self) -> String {
         let paper = self.settings.paper;
-        format!("{},{}", self.shown(paper.x), self.shown_with_unit(paper.y))
-    }
-
-    /// The paper `text` asks for: a width and a height, the name of a layout
-    /// to take the page of, or the name of a paper, turned as the paper shown.
-    fn read_paper(&self, text: &str) -> Option<DVec2> {
-        if let Some((_, page)) = self
-            .drawing
-            .pages
-            .iter()
-            .find(|(name, _)| name.eq_ignore_ascii_case(text))
-        {
-            return Some(*page);
-        }
-        if let Some(paper) = paper_catalog::resolve(text) {
-            let orientation = if self.settings.paper.x < self.settings.paper.y {
-                Orientation::Portrait
-            } else {
-                Orientation::Landscape
-            };
-            let (w, h) = paper.sheet_mm(orientation);
-            return Some(DVec2::new(w, h));
-        }
-        let (w, h) = text
-            .split_once(',')
-            .or_else(|| text.split_once(['x', 'X']))?;
-        let read = |text| self.read_distance(text).filter(|value| *value > 0.0);
-        Some(DVec2::new(read(w)?, read(h)?))
-    }
-
-    /// A typed paper distance, in millimetres.
-    fn read_distance(&self, text: &str) -> Option<f64> {
-        let units = self.units();
-        units
-            .read(text.trim())
-            .map(|value| units.to_mm(value))
-            .filter(|value| *value >= 0.0)
+        format!(
+            "{},{}",
+            self.drawing.shown(paper.x),
+            self.drawing.shown_with_unit(paper.y)
+        )
     }
 
     fn next(&mut self, step: Step) -> CmdResult {
@@ -416,36 +510,8 @@ impl PlanSheetsCommand {
         CmdResult::NeedPoint
     }
 
-    /// The first unused name of `Plan`, `Plan 2` ..
-    fn default_name(&self) -> String {
-        let taken = |set: &str| {
-            let first = format!("{set} 01");
-            self.set_named(set).is_some()
-                || self
-                    .drawing
-                    .pages
-                    .iter()
-                    .any(|(name, _)| name.eq_ignore_ascii_case(&first))
-        };
-        let plan = t!("Plan").into_owned();
-        if !taken(&plan) {
-            return plan;
-        }
-        (2..)
-            .map(|n| format!("{plan} {n}"))
-            .find(|name| !taken(name))
-            .unwrap_or(plan)
-    }
-
-    fn set_named(&self, name: &str) -> Option<&(String, Settings)> {
-        self.drawing
-            .sets
-            .iter()
-            .find(|(set, _)| set.eq_ignore_ascii_case(name))
-    }
-
     fn choose_set(&mut self, name: &str) -> CmdResult {
-        let Some((set, settings)) = self.set_named(name).cloned() else {
+        let Some((set, settings)) = self.drawing.set_named(name).cloned() else {
             return CmdResult::ReportError(
                 tf!("PLANSHEETS: there is no set of sheets named \"{}\".", name).into_owned(),
             );
@@ -477,19 +543,8 @@ impl PlanSheetsCommand {
     }
 
     fn name_set(&self, name: &str) -> CmdResult {
-        if name.contains(|c: char| c.is_control() || "<>/\\\":;?*|,=`".contains(c)) {
-            return CmdResult::ReportError(
-                tf!("PLANSHEETS: \"{}\" cannot be part of a layout name.", name).into_owned(),
-            );
-        }
-        if let Some((set, _)) = self.set_named(name) {
-            return CmdResult::ReportError(
-                tf!(
-                    "PLANSHEETS: there is a set named \"{}\" already. Use another name, or the Change option.",
-                    set
-                )
-                .into_owned(),
-            );
+        if let Some(problem) = self.drawing.name_problem(name) {
+            return CmdResult::ReportError(problem);
         }
         self.finish(name.to_string())
     }
@@ -562,12 +617,12 @@ impl CadCommand for PlanSheetsCommand {
             .into_owned(),
             Step::Margin => tf!(
                 "PLANSHEETS  Enter margin on the paper <{}>:",
-                self.shown_with_unit(self.settings.margin)
+                self.drawing.shown_with_unit(self.settings.margin)
             )
             .into_owned(),
             Step::Overlap => tf!(
                 "PLANSHEETS  Enter overlap of the views on the paper <{}>:",
-                self.shown_with_unit(self.settings.overlap)
+                self.drawing.shown_with_unit(self.settings.overlap)
             )
             .into_owned(),
             Step::Name => {
@@ -580,7 +635,7 @@ impl CadCommand for PlanSheetsCommand {
                     columns * rows,
                     columns,
                     rows,
-                    self.default_name()
+                    self.drawing.default_name()
                 )
                 .into_owned()
             }
@@ -629,17 +684,38 @@ impl CadCommand for PlanSheetsCommand {
                 self.next(Step::Second)
             }
             Step::Second => {
-                if self.take_area(pt) {
-                    self.step = Step::Paper;
+                if !self.take_area(pt) {
+                    return CmdResult::NeedPoint;
                 }
-                CmdResult::NeedPoint
+                if self.area_only {
+                    let Settings {
+                        centre,
+                        size,
+                        twist,
+                        ..
+                    } = &self.settings;
+                    return CmdResult::Dispatch(format!(
+                        "{AREA_PICKED}{} {} {} {} {twist}",
+                        centre.x, centre.y, size.x, size.y
+                    ));
+                }
+                self.next(Step::Paper)
             }
             _ => CmdResult::NeedPoint,
         }
     }
 
+    fn on_escape(&mut self) -> CmdResult {
+        if self.area_only {
+            CmdResult::Dispatch(AREA_CANCELLED.to_string())
+        } else {
+            CmdResult::Cancel
+        }
+    }
+
     fn on_enter(&mut self) -> CmdResult {
         match self.step {
+            _ if self.area_only => self.on_escape(),
             Step::First | Step::Second => CmdResult::Cancel,
             Step::ChooseSet => match self.drawing.sets.first().cloned() {
                 Some((set, _)) => self.choose_set(&set),
@@ -651,7 +727,7 @@ impl CadCommand for PlanSheetsCommand {
             Step::Scale => self.next(Step::Margin),
             Step::Margin => self.next(Step::Overlap),
             Step::Overlap => self.after_overlap(),
-            Step::Name => self.finish(self.default_name()),
+            Step::Name => self.finish(self.drawing.default_name()),
         }
     }
 
@@ -688,24 +764,24 @@ impl CadCommand for PlanSheetsCommand {
                     tf!("PLANSHEETS: \"{}\" is not a paper size.", text).into_owned(),
                 ),
             },
-            Step::Scale => match read_scale(text, &self.drawing.scales, self.drawing.sheet_unit) {
-                Some((label, factor, _)) => {
+            Step::Scale => match self.drawing.read_scale(text) {
+                Some((label, factor)) => {
                     self.settings.scale = label;
-                    self.settings.factor = self.units().to_mm(factor);
+                    self.settings.factor = factor;
                     self.next(Step::Margin)
                 }
                 None => CmdResult::ReportError(
                     tf!("PLANSHEETS: \"{}\" is not a scale.", text).into_owned(),
                 ),
             },
-            Step::Margin => match self.read_distance(text) {
+            Step::Margin => match self.drawing.read_distance(text) {
                 Some(margin) => {
                     self.settings.margin = margin;
                     self.next(Step::Overlap)
                 }
                 None => not_a_distance(),
             },
-            Step::Overlap => match self.read_distance(text) {
+            Step::Overlap => match self.drawing.read_distance(text) {
                 Some(overlap) => {
                     self.settings.overlap = overlap;
                     self.after_overlap()
@@ -755,7 +831,7 @@ impl CadCommand for PlanSheetsCommand {
 
 // ── Autocomplete registry ─────────────────────────────────
 inventory::submit!(crate::command::CommandRegistration {
-    names: &["PLANSHEETS"]
+    names: &["PLANSHEETS", "-PLANSHEETS"]
 }); // PlanSheetsCommand
 
 #[cfg(test)]

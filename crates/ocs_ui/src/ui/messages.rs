@@ -214,6 +214,8 @@ pub enum ModalKind {
     ViewTemplates,
     LayerTranslator,
     DrawingUnits,
+    /// PLANSHEETS: the settings of a set of plan sheets.
+    PlanSheets,
     /// Customize User Interface (CUI): the user's ribbon panels.
     RibbonCustomize,
     BlockDefinition,

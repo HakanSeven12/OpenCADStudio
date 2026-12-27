@@ -10,6 +10,7 @@ fn settings(size: (f64, f64), paper: (f64, f64), factor: f64) -> Settings {
         overlap: 20.0,
         scale: String::new(),
         factor,
+        view_template: None,
     }
 }
 

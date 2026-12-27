@@ -2083,6 +2083,7 @@ fn dialog_help_topic(kind: ModalKind) -> Option<&'static str> {
         ModalKind::LayerStateManager | ModalKind::LayerStateEditor => "LAYERSTATE",
         ModalKind::LayerTranslator => "LAYTRANS",
         ModalKind::DrawingUnits => "UNITS",
+        ModalKind::PlanSheets => "PLANSHEETS",
         ModalKind::RibbonCustomize => "CUI",
         ModalKind::BlockDefinition => "BLOCK",
         ModalKind::PdfAttach => "PDFATTACH",

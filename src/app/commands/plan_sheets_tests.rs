@@ -13,7 +13,7 @@ fn app(units: i16) -> OpenCADStudio {
 
 /// Runs the command with `answers`, one for each prompt, typed as a user does.
 fn run(app: &mut OpenCADStudio, answers: &[&str]) {
-    let _ = app.run_command_line(NAME);
+    let _ = app.run_command_line("-PLANSHEETS");
     for answer in answers {
         app.command_line.input = answer.to_string();
         let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
@@ -262,7 +262,7 @@ fn from_a_layout_it_asks_for_model_space() {
     let mut app = app(4);
     let i = app.active_tab;
     app.tabs[i].scene.session.current_layout = "Layout1".to_string();
-    let _ = app.run_command_line(NAME);
+    let _ = app.run_command_line("-PLANSHEETS");
     assert!(app.tabs[i].active_cmd.is_none());
     assert!(app
         .command_line
@@ -364,7 +364,7 @@ fn the_paper_offered_is_the_page_of_the_first_layout() {
         .find(|name| name != "Model")
         .unwrap();
     scene.set_sheet_page(&first, DVec2::new(500.0, 250.0), true);
-    let _ = app.run_command_line(NAME);
+    let _ = app.run_command_line("-PLANSHEETS");
     let _ = app.feed_active_cmd("0,0");
     let _ = app.feed_active_cmd("100,100");
     assert!(app

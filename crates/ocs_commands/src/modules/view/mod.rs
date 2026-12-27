@@ -161,12 +161,26 @@ impl CadModule for ViewModule {
                 // entry here too.
                 RibbonGroup {
                     title: "Plot",
-                    tools: vec![RibbonItem::Tool(ToolDef {
-                        id: "PAGESETUP",
-                        label: "Page Setup",
-                        icon: IconKind::Svg(include_bytes!("../../../../../assets/icons/pagesetup.svg")),
-                        event: ModuleEvent::Command("PAGESETUP".to_string()),
-                    })],
+                    tools: vec![
+                        RibbonItem::Tool(ToolDef {
+                            id: "PAGESETUP",
+                            label: "Page Setup",
+                            icon: IconKind::Svg(include_bytes!(
+                                "../../../../../assets/icons/pagesetup.svg"
+                            )),
+                            event: ModuleEvent::Command("PAGESETUP".to_string()),
+                        }),
+                        // It starts in model space, where the Layout tab is
+                        // not shown.
+                        RibbonItem::Tool(ToolDef {
+                            id: "PLANSHEETS",
+                            label: "Plan Sheets",
+                            icon: IconKind::Svg(include_bytes!(
+                                "../../../../../assets/icons/plan_sheets.svg"
+                            )),
+                            event: ModuleEvent::Command("PLANSHEETS".to_string()),
+                        }),
+                    ],
                 },
             ]
         })

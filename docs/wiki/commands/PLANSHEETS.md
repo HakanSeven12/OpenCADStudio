@@ -1,9 +1,30 @@
 ---
 summary: Splits a plan too large for one sheet over several layouts, at any paper size and any scale, with one locked viewport on each, match lines, "continued on" labels and a key plan.
-related: MVIEW, LAYOUT, PAGESETUP, VPSCALE, PUBLISH, SECTIONSHEETS
+related: VIEWTEMPLATE, MVIEW, LAYOUT, PAGESETUP, VPSCALE, PUBLISH, SECTIONSHEETS
 ---
 
 ## Usage
+1. In model space, run `PLANSHEETS`, or click **Plan Sheets** in the **Plot** group of the **View** tab. A window opens.
+2. Click **Pick area** and pick two corners around the plan. The window comes back.
+3. Choose a paper of the list, or type any width and height. **Turn** changes between landscape and portrait.
+4. Choose a scale of the list or type any ratio (`1:75`, `1:73.5`, `2:1`, `1/4"=1'-0"`).
+5. Set the margin and the overlap. The margin is the space between the edge of the paper and the viewport. The overlap is how much of the plan two neighbouring sheets both show, measured on the paper.
+6. If the drawing has view templates, you can choose one for the viewports.
+7. The window shows the number of sheets, or what is missing. Click **Create**.
+
+The number of sheets follows from the paper and the scale. The layouts are named after the set: `Plan 01`, `Plan 02` and so on, along the top row from the left, then the next row. The sheets are centred on the plan area.
+
+To change a set, choose it at the top of the window, edit the values and click **Change**.
+
+## View template
+The viewports follow the template you choose, as with [`VIEWTEMPLATE`](VIEWTEMPLATE-Command).
+
+- When you choose a template with a scale, the window takes that scale. You can type another one. The scale of the set goes before the scale of the template, because the sheets fit together at that scale only.
+- If you give one viewport another template, **Change** keeps it until you choose another template for the set.
+
+## With prompts
+`-PLANSHEETS` asks for the same values on the command line, for scripts. It has no prompt for the view template: a new set gets none, and a changed set keeps the one it has.
+
 1. In model space, pick two corners around the plan.
 2. Enter the paper size. Type the width and the height (`420,297`, `24in,36in`), a paper name (`A1`, `ANSI D (22.00 x 34.00 Inches)`), or the name of a layout to use its page.
 3. Enter the scale. Choose one of the list or type any ratio (`1:75`, `1:73.5`, `2:1`, `1/4"=1'-0"`).
@@ -11,7 +32,10 @@ related: MVIEW, LAYOUT, PAGESETUP, VPSCALE, PUBLISH, SECTIONSHEETS
 5. Enter the overlap: how much of the plan two neighbouring sheets both show, measured on the paper.
 6. The prompt shows the number of sheets, and the drawing shows their outlines. Enter a name for the set.
 
-The number of sheets follows from the paper and the scale. The layouts are named after the set: `Plan 01`, `Plan 02` and so on, along the top row from the left, then the next row. The sheets are centred on the plan area.
+| Option | What it does |
+|---|---|
+| **Change** (`C`) | At the first prompt, when the drawing has a set. Choose the set, then answer the same prompts for its plan area. Enter keeps a value. |
+| **Turn** (`T`) | At the paper prompt. Changes the paper between landscape and portrait. A paper name typed after it is turned the same way. |
 
 ## Match lines
 Where a neighbouring sheet goes on, a sheet has a match line and a label, such as `Continued on Plan 02`. The line is in the middle of the overlap, so both sheets mark the same line of the plan.
@@ -29,12 +53,6 @@ In the upper right corner of its viewport, each sheet has a small plan of all sh
 - It is on layer `PLAN-SHEET-KEY`. Turn the layer off to hide it.
 
 A set of one sheet has no match lines and no key plan.
-
-## Options
-| Option | What it does |
-|---|---|
-| **Change** (`C`) | At the first prompt, when the drawing has a set. Choose the set, then answer the same prompts for its plan area. Enter keeps a value. |
-| **Turn** (`T`) | At the paper prompt. Changes the paper between landscape and portrait. A paper name typed after it is turned the same way. |
 
 ## Changing a set
 - The sheets do not change until you use **Change**.

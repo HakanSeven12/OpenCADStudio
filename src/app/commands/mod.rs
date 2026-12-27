@@ -58,6 +58,7 @@ pub(crate) fn linetype_library_lock() -> std::sync::MutexGuard<'static, ()> {
 }
 mod revcloud_vars;
 pub(crate) use layer_variable::command_layer_variable;
+pub(crate) use plan_sheets_window::PlanSheetsDialog;
 pub(crate) use purge::purge_pass;
 pub(crate) mod block_editor_vars;
 mod bricscad_visibility;
@@ -161,6 +162,7 @@ pub(in crate::app) mod extend_grade;
 pub(in crate::app) mod alignment_report;
 mod mc_export;
 mod plan_sheets;
+mod plan_sheets_window;
 mod review_notes;
 mod conform_point;
 /// Millimetres in a drawing unit; a unitless drawing is taken as metres.

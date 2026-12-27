@@ -569,6 +569,7 @@ impl OpenCADStudio {
             Message::SelectionCycle(msg) => self.update_selection_cycle(msg),
             Message::Selection(msg) => self.update_selection(msg),
             Message::DrawingUnits(msg) => self.update_drawing_units(msg),
+            Message::PlanSheets(msg) => self.on_plan_sheets(msg),
             Message::ToleranceDialog(msg) => self.update_tolerance_dialog(msg),
             // ── Drafting Settings Dialog ──────────────────────────────────
             Message::Drafting(msg) => self.update_drafting(msg),

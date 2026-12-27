@@ -377,6 +377,8 @@ pub struct PlanSheetsSettings {
     pub scale: String,
     /// Millimetres of paper for one drawing unit, at that scale.
     pub factor: f64,
+    /// The view template the viewports follow, by its ID.
+    pub view_template: Option<i64>,
 }
 
 /// The set of sheets to make, or to make again when `change`.

@@ -150,12 +150,14 @@ struct Reader<'d> {
     face_edges: HashMap<u32, Vec<u32>>,
     /// Where the body is placed.
     place: Place,
+    /// Whether a torus that crosses its axis is read as a spline.
+    spindles_as_splines: bool,
     loss: Loss,
 }
 
 fn lift_one(document: &SatDocument, source: &SatBody<'_>, at: Option<u32>, loss: &mut Loss) -> Option<Lifted> {
     let mut first = Loss::default();
-    if let Some(lifted) = lift_placed(document, source, at, &mut first, false, TOLERANCE) {
+    if let Some(lifted) = lift_placed(document, source, at, &mut first, false, false, TOLERANCE) {
         loss.append(first);
         return Some(lifted);
     }
@@ -163,16 +165,25 @@ fn lift_one(document: &SatDocument, source: &SatBody<'_>, at: Option<u32>, loss:
     // near it is read (#4533): read it moved near the origin, then move the record back.
     // ponytail: retries only a refused body; drop once solidcore#3400 is fixed upstream.
     let mut second = Loss::default();
-    if let Some(lifted) = lift_placed(document, source, at, &mut second, true, TOLERANCE) {
+    if let Some(lifted) = lift_placed(document, source, at, &mut second, true, false, TOLERANCE) {
         loss.append(second);
         return Some(lifted);
     }
     // A body another program wrote to a coarser tolerance: its spline edges lie a little off its
     // spline faces, and the assembler finds no curve of theirs on the face at the fine one.
     let mut third = Loss::default();
-    if let Some(lifted) = lift_placed(document, source, at, &mut third, false, LOOSE_TOLERANCE) {
+    if let Some(lifted) = lift_placed(document, source, at, &mut third, false, false, LOOSE_TOLERANCE) {
         loss.append(third);
         return Some(lifted);
+    }
+    // A face that closes on the axis of a torus whose tube reaches past it (a rounded cap): the
+    // assembler knows no pole on a torus, but it does on the same surface as a spline (#4850).
+    if document.records_of_type("torus-surface").iter().any(|record| spindle_lobe(record).is_some()) {
+        let mut fourth = Loss::default();
+        if let Some(lifted) = lift_placed(document, source, at, &mut fourth, false, true, LOOSE_TOLERANCE) {
+            loss.append(fourth);
+            return Some(lifted);
+        }
     }
     loss.append(first);
     None
@@ -198,6 +209,7 @@ fn lift_placed(
     at: Option<u32>,
     loss: &mut Loss,
     near_origin: bool,
+    spindles_as_splines: bool,
     tolerance: f64,
 ) -> Option<Lifted> {
     // The topology is stored in body space; the body's `transform` record places it, applied
@@ -228,6 +240,7 @@ fn lift_placed(
         edge_origins: HashMap::new(),
         face_edges: HashMap::new(),
         place,
+        spindles_as_splines,
         loss: Loss::default(),
     };
     // Lumps, shells, faces and loops are each a linked list: the record holds the first, and
@@ -571,7 +584,8 @@ impl Reader<'_> {
         }
 
         let surface_record = resolve(self.document, source.surface())?;
-        let (read, flipped) = match read_surface(self.document, surface_record) {
+        let lobe = self.spindles_as_splines.then(|| spindle_lobe(surface_record)).flatten();
+        let (read, flipped) = match lobe.or_else(|| read_surface(self.document, surface_record)) {
             Some(read) => read,
             None => {
                 self.loss.surfaces.push(index_of(surface_record).unwrap_or(index) as usize);
@@ -882,6 +896,56 @@ enum Read {
     Placed(r::Surface),
     /// An elliptical cone or cylinder, whose height its faces fix.
     EllipticCone(EllipticCone),
+}
+
+/// The part a torus record names of a torus whose tube reaches past its axis, as a spline from
+/// one end on the axis to the other: the outer part, or the inner one (the "lemon") where the
+/// major radius is negative. `None` for any other surface.
+fn spindle_lobe(record: &SatRecord) -> Option<(Read, bool)> {
+    let torus = SatTorusSurface::from_record(record)?;
+    let (major, minor) = (torus.major_radius(), torus.minor_radius().abs());
+    if !(major != 0.0 && major.abs() < minor) {
+        return None;
+    }
+    let (cx, cy, cz) = torus.center();
+    let (nx, ny, nz) = torus.normal();
+    let (ux, uy, uz) = torus.u_direction();
+    let f = frame([cx, cy, cz], [ux, uy, uz], [nx, ny, nz])?;
+    let axis = cross(f.x_axis, f.y_axis);
+    // Round the axis (u) and round the tube (v), each a quadratic arc in four parts: the angle
+    // of each control point, how far it stands off the arc, and its weight.
+    let arc = |low: f64, high: f64| {
+        let half = (high - low) / 8.0;
+        (0..9).map(move |i| {
+            let weight = if i % 2 == 0 { 1.0 } else { half.cos() };
+            (low + half * f64::from(i), 1.0 / weight, weight)
+        })
+    };
+    let reach = (-major / minor).acos();
+    let homogeneous = arc(0.0, std::f64::consts::TAU)
+        .map(|(u, out, wu)| {
+            let radial = add(scale(f.x_axis, u.cos() * out), scale(f.y_axis, u.sin() * out));
+            arc(-reach, reach)
+                .enumerate()
+                .map(|(i, (v, off, wv))| {
+                    // Both ends exactly on the axis.
+                    let across = if i == 0 || i == 8 { 0.0 } else { major + minor * off * v.cos() };
+                    let p = add(add(f.origin, scale(radial, across)), scale(axis, minor * off * v.sin()));
+                    let w = wu * wv;
+                    [p[0] * w, p[1] * w, p[2] * w, w]
+                })
+                .collect()
+        })
+        .collect();
+    let knots = |low: f64, high: f64| {
+        [0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 4].map(|k| low + (high - low) * f64::from(k) / 4.0).to_vec()
+    };
+    let surface = r::Surface::RationalSpline {
+        u_knots: knots(0.0, std::f64::consts::TAU),
+        v_knots: knots(-reach, reach),
+        homogeneous,
+    };
+    Some((Read::Surface(surface), torus.minor_radius() < 0.0))
 }
 
 /// A surface record as a record surface, and whether a face on it turns against its natural
@@ -1255,6 +1319,62 @@ mod tests {
             }
         }
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    /// A knob's rounded front: a cap of a torus whose tube reaches past its axis, closed on
+    /// the axis with no edge there (#4850).
+    #[test]
+    fn a_cap_of_a_torus_that_crosses_its_axis_is_read() {
+        use crate::model;
+        use solidcore_ops::sweep::Curve;
+        let minor = 33.3223469656928_f64;
+        let mut outer: Option<SatRecord> = None;
+        for major in [1.919483740421755_f64, -5.361682567764034] {
+            let centre = [major, 0.0, -20.0];
+            let at = |a: f64| [centre[0] + minor * a.cos(), 0.0, centre[2] + minor * a.sin()];
+            let (low, high) = (50f64.to_radians(), (-major / minor).acos());
+            let (rim, foot, top) = (at(low), [at(low)[0], 0.0, 0.0], [0.0, 0.0, at(high)[2]]);
+            let line = |start, end| Curve::Line { start, end };
+            let arc = Curve::Arc {
+                center: centre,
+                axis: [0.0, -1.0, 0.0],
+                reference: [1.0, 0.0, 0.0],
+                radius: minor,
+                start: low,
+                end: high,
+            };
+            let profile = [arc, line(top, [0.0; 3]), line([0.0; 3], foot), line(foot, rim)];
+            let turned = solidcore_ops::sweep::revolve(&profile, [0.0; 3], [0.0, 0.0, 1.0], std::f64::consts::TAU, true);
+            let knob = model::record(&turned.unwrap()).unwrap();
+            let mut sat = SatDocument::new();
+            crate::acis::append(&knob, &mut sat).unwrap();
+            // The writer keeps the inner part as a spline; other programs save it as the same
+            // torus with its major radius negative.
+            let id = match &outer {
+                None => sat.records_of_type("torus-surface")[0].index as usize,
+                Some(_) => sat.records_of_type("spline-surface")[0].index as usize,
+            };
+            let record = sat.record_mut(id).unwrap();
+            if let Some(torus) = &outer {
+                *record = SatRecord { index: record.index, ..SatRecord::clone(torus) };
+                for token in &mut record.tokens {
+                    if let SatToken::Float(v) = token {
+                        if (*v - 1.919483740421755).abs() < 1e-6 {
+                            *v = major;
+                        }
+                    }
+                }
+            }
+            assert!((SatTorusSurface::from_record(record).unwrap().major_radius() - major).abs() < 1e-6);
+            outer = Some(record.clone());
+            let (read, loss) = lift(&sat);
+            let read = read.first().unwrap_or_else(|| panic!("major {major}: {loss:?}"));
+            assert!(model::is_solid(&read.brep));
+            let (want, got) = (model::volume(&knob).unwrap(), model::volume(&read.brep).unwrap());
+            assert!((got - want).abs() < 1e-6 * want, "major {major}: {want} became {got}");
+            // It can be written again.
+            crate::acis::append(&read.brep, &mut SatDocument::new()).unwrap();
+        }
     }
 
     #[test]

@@ -230,6 +230,8 @@ pub struct ViewportData {
     /// drops off-canvas viewports, so this lets the slot detect when it has been
     /// reused by a different viewport and reset its (index-addressed) caches.
     pub(in crate::scene) instance_id: u64,
+    /// Only Model tiles participate in a quick return from a paper layout.
+    model_tile: bool,
     /// A Model visibility change may leave whole regular wire buffers intact.
     reuse_visibility_buffers: bool,
     /// Weak resident source. Scene owns the strong Arc; retaining another one
@@ -2834,6 +2836,11 @@ retained_contributors={}",
             // Memory pressure shortens cold-slot retention without evicting siblings.
             let errors_now = crate::scene::pipeline::gpu_errors_seen();
             let urgent = recovering || errors_now != errors_at_entry;
+            if let [view] = self.viewports.as_slice() {
+                if view.model_tile {
+                    pipeline.note_model_slot(slots[0]);
+                }
+            }
             let released = pipeline.release_idle_slots(device, &slots, urgent);
             if released > 0 && crate::perf::enabled() {
                 crate::perf_record!(
@@ -8164,6 +8171,7 @@ impl Scene {
         let (interaction_selected, interaction_hover) = (lit(interaction_selected), lit(interaction_hover));
         Some(ViewportData {
             instance_id,
+            model_tile: inst.tile_idx.is_some() && self.session.current_layout == "Model",
             reuse_visibility_buffers: self.session.current_layout == "Model"
                 && self
                     .tessellation

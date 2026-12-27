@@ -39,7 +39,7 @@ pub fn upload_bytes(
     });
     if !bytes.is_empty() {
         if bytes.len().is_multiple_of(ALIGN) {
-            write_pages(queue, &buffer, bytes);
+            write_pages(queue, &buffer, bytes.len(), [bytes]);
         } else {
             let mut padded = bytes.to_vec();
             padded.resize(bytes.len().div_ceil(ALIGN) * ALIGN, 0);
@@ -86,25 +86,57 @@ pub fn alloc_with_prefix<T: bytemuck::Pod>(
     buffer
 }
 
-/// Write `bytes` to the front of `buffer`, page by page.
+/// Upload the already ordered parts of a storage buffer in one queue write.
+/// Count the records before opening the write, without flattening them into
+/// another allocation the size of the whole arena.
+pub(super) fn upload_storage_parts<'a, T: bytemuck::Pod>(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    label: &str,
+    parts: impl Iterator<Item = &'a [T]> + Clone,
+) -> wgpu::Buffer {
+    let size = parts.clone().map(std::mem::size_of_val).sum::<usize>();
+    assert!(size.is_multiple_of(wgpu::COPY_BUFFER_ALIGNMENT as usize));
+    let buffer = alloc_with_prefix::<T>(
+        device,
+        queue,
+        label,
+        size.max(std::mem::size_of::<T>()) as u64,
+        &[],
+        wgpu::BufferUsages::STORAGE,
+    );
+    write_pages(queue, &buffer, size, parts.map(bytemuck::cast_slice));
+    buffer
+}
+
+/// Write the parts to the front of `buffer`, page by page.
 ///
 /// `Queue::write_buffer` hands all of them to one memcpy, and glibc copies a
 /// large block from its end when source and target lie the same way in their
 /// pages, as a `Vec` and upload memory do. That memory is new on every write.
 /// Linux maps it when it is touched, 16 pages ahead and none back, so written
 /// from the end every page costs a fault of its own.
-fn write_pages(queue: &wgpu::Queue, buffer: &wgpu::Buffer, bytes: &[u8]) {
+fn write_pages<'a>(
+    queue: &wgpu::Queue,
+    buffer: &wgpu::Buffer,
+    bytes: usize,
+    parts: impl IntoIterator<Item = &'a [u8]>,
+) {
     const PAGE: usize = 4096;
-    let Some(size) = wgpu::BufferSize::new(bytes.len() as u64) else {
+    let Some(size) = wgpu::BufferSize::new(bytes as u64) else {
         return;
     };
     let Some(mut view) = queue.write_buffer_with(buffer, 0, size) else {
         return;
     };
-    for (page, bytes) in bytes.chunks(PAGE).enumerate() {
-        let start = page * PAGE;
-        view.slice(start..start + bytes.len()).copy_from_slice(bytes);
+    let mut start = 0;
+    for part in parts {
+        for page in part.chunks(PAGE) {
+            view.slice(start..start + page.len()).copy_from_slice(page);
+            start += page.len();
+        }
     }
+    debug_assert_eq!(start, bytes);
 }
 
 /// Writes into one buffer, held back so that pieces lying side by side reach
@@ -189,6 +221,46 @@ pub fn write_all(queue: &wgpu::Queue, buffer: &wgpu::Buffer, writes: &[(u64, Vec
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "requires a GPU adapter"]
+    fn parts_of_different_lengths_reach_the_device_in_order() {
+        let (device, queue) = super::super::gpu_tests::test_device();
+        let bytes: Vec<u8> = (0..(5 * 4096 + 64))
+            .map(|n| (n / 7 + n / 257) as u8)
+            .collect();
+        let size = bytes.len() as u64;
+        let buffer = alloc_with_prefix::<u8>(
+            &device,
+            &queue,
+            "parts",
+            size,
+            &[],
+            wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+        );
+        write_pages(
+            &queue,
+            &buffer,
+            bytes.len(),
+            [&bytes[..64], &[], &bytes[64..12800], &bytes[12800..]],
+        );
+        let readback = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("parts readback"),
+            size,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = device.create_command_encoder(&Default::default());
+        encoder.copy_buffer_to_buffer(&buffer, 0, &readback, 0, size);
+        queue.submit([encoder.finish()]);
+        let (tx, rx) = std::sync::mpsc::channel();
+        readback
+            .slice(..)
+            .map_async(wgpu::MapMode::Read, move |r| tx.send(r).unwrap());
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        rx.recv().unwrap().unwrap();
+        assert!(readback.slice(..).get_mapped_range().to_vec() == bytes);
+    }
 
     fn batch(pieces: &[(u64, &[u8])]) -> WriteBatch {
         let mut batch = WriteBatch::default();

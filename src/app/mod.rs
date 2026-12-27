@@ -142,6 +142,8 @@ pub(crate) mod helpers;
 mod history;
 #[cfg(test)]
 mod label_place_tests;
+#[cfg(test)]
+mod dimension_text_place_tests;
 mod layer_filter_store;
 mod layer_filters;
 #[doc(hidden)]

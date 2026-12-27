@@ -20,15 +20,14 @@ fn dimension_text_takes_its_style_width_factor() {
 
     let mut d =
         DimensionLinear::horizontal(Vector3::new(0.0, 0.0, 0.0), Vector3::new(200.0, 0.0, 0.0));
-    d.base.style_name = "NarrowDims".to_string();
-    let Some(EntityType::Text(text)) =
-        baked_dimension_text_entity(&Dimension::Linear(d), &doc, 1.0)
-    else {
-        panic!("a plain measurement is synthesized as TEXT");
+    let mut width = |style: &str| {
+        d.base.style_name = style.to_string();
+        let Some(EntityType::MText(text)) = baked_dimension_text_entity(&Dimension::Linear(d.clone()), &doc, 1.0) else {
+            panic!("a measurement is an MTEXT");
+        };
+        let [left, _, right, _] = crate::entities::mtext::layout_of(&text, &doc, false).block;
+        (right - left) / text.height as f32
     };
-    assert!(
-        (text.width_factor - 0.6).abs() < 1.0e-6,
-        "dimension text uses its style's width factor, got {}",
-        text.width_factor
-    );
+    let (narrow, plain) = (width("NarrowDims"), width("Standard"));
+    assert!((narrow / plain - 0.6).abs() < 0.01, "dimension text uses its style's width factor: {narrow} beside {plain}");
 }

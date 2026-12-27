@@ -205,7 +205,7 @@ pub fn layout(
             mtext.height,
             mtext.rotation,
             mtext.style.clone(),
-            1.0,
+            f64::from(crate::entities::text_support::resolve_text_style(&mtext.style, document).width_factor),
             plain(&mtext.value),
         ),
         _ => return vec![value],
@@ -244,6 +244,20 @@ pub fn layout(
             let dy = match text.vertical_alignment {
                 V::Baseline | V::Bottom => height / 2.0,
                 V::Top => -height / 2.0,
+                _ => 0.0,
+            };
+            along(anchor, dx, dy)
+        }
+        EntityType::MText(mtext) => {
+            use document::entities::AttachmentPoint as A;
+            let dx = match mtext.attachment_point {
+                A::TopLeft | A::MiddleLeft | A::BottomLeft => value_width / 2.0,
+                A::TopRight | A::MiddleRight | A::BottomRight => -value_width / 2.0,
+                _ => 0.0,
+            };
+            let dy = match mtext.attachment_point {
+                A::BottomLeft | A::BottomCenter | A::BottomRight => height / 2.0,
+                A::TopLeft | A::TopCenter | A::TopRight => -height / 2.0,
                 _ => 0.0,
             };
             along(anchor, dx, dy)

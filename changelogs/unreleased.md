@@ -55,6 +55,8 @@
 
 ## Fixes for scripts, plots and damaged files
 
+- **Objects from plugins:** an object that a plugin makes for model space goes there also while a sheet is open. It went to the sheet (#6069).
+- **Dimension texts:** the text of a dimension stands on its text point the way it does in a drawing from another program. It is an `MTEXT` in the dimension's block now, as there. As a `TEXT` it was centred on the ink of its letters and stood up to 0.1 mm beside it on paper (#6070).
 - The text of `MLEADER` and `MTEXT` can follow the points on the same line, or stand on the next rows of a script up to a blank one. The rows were taken for commands (#6066).
 - **Drafting Settings:** while the dialog is open, a click on ortho, polar tracking, object snap, object snap tracking or dynamic input in the status bar works, and OK no longer sets the old state back (#6021).
 - **PDF plots:** a long straight edge of a solid fill between two rounded corners, such as the web of a steel section, stays straight and no longer bows out of its outline (#6020).

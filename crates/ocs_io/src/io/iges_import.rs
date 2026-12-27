@@ -244,7 +244,16 @@ impl Doc {
                 let points = (0..=k)
                     .map(|n| place([v(c0 + 3 * n), v(c0 + 3 * n + 1), v(c0 + 3 * n + 2)]))
                     .collect();
-                EdgeCurve::Nurbs(NurbsCurve3::new(degree, points, knots, Some(weights))?)
+                let curve = NurbsCurve3::new(degree, points, knots, Some(weights))?;
+                // After the points come the parameters the curve starts and
+                // ends at, which may be a part of what its knots span.
+                let ((a, b), v0) = (curve.domain(), c0 + 3 * (k + 1));
+                let (from, to) = (v(v0), v(v0 + 1));
+                let whole = (from - a).abs().max((to - b).abs()) <= 1e-9 * (b - a);
+                let part = (!whole && p.len() > v0 + 1)
+                    .then(|| curve.segment(from, to))
+                    .flatten();
+                EdgeCurve::Nurbs(part.unwrap_or(curve))
             }
             _ => return None,
         })
@@ -1678,6 +1687,51 @@ mod tests {
     const LARGE_REVOLUTION: &[u8] =
         include_bytes!("../../../../tests/fixtures/iges/revolution_large_angle.igs");
 
+    /// A small file in millimetres: each entity's type, transformation
+    /// pointer, status, colour and parameters. The first is directory line
+    /// 1, the next 3, and so on.
+    fn small_file(entities: &[(u32, usize, u32, i32, &str)]) -> Vec<u8> {
+        let mut lines = vec![(String::new(), 'S', 1)];
+        lines.push((
+            ",,4Htest,4Htest,4Htest,4Htest,32,38,6,308,15,,1.,2,2HMM;".into(),
+            'G',
+            1,
+        ));
+        let mut parameters = Vec::new();
+        for (n, (kind, transform, status, colour, data)) in entities.iter().enumerate() {
+            let text: Vec<char> = format!("{kind},{data};").chars().collect();
+            let start = parameters.len() + 1;
+            for piece in text.chunks(64) {
+                parameters.push(piece.iter().collect::<String>());
+            }
+            let count = parameters.len() + 1 - start;
+            lines.push((
+                format!(
+                    "{kind:8}{start:8}{0:8}{0:8}{0:8}{0:8}{transform:8}{0:8}{status:08}",
+                    0
+                ),
+                'D',
+                2 * n + 1,
+            ));
+            lines.push((
+                format!("{kind:8}{0:8}{colour:8}{count:8}{0:8}", 0),
+                'D',
+                2 * n + 2,
+            ));
+        }
+        lines.extend(
+            parameters
+                .into_iter()
+                .enumerate()
+                .map(|(n, p)| (p, 'P', n + 1)),
+        );
+        lines
+            .iter()
+            .map(|(text, section, n)| format!("{text:72}{section}{n:7}\n"))
+            .collect::<String>()
+            .into_bytes()
+    }
+
     fn bounds(body: &Brep) -> ([f64; 3], [f64; 3]) {
         let b = ocs_solid::model::aabb(body).expect("a body with geometry");
         (b.min, b.max)
@@ -1729,6 +1783,25 @@ mod tests {
         let exact = 250.0 * std::f64::consts::PI;
         let v = volume(&body);
         assert!((v - exact).abs() < exact * 0.01, "{v} != {exact}");
+    }
+
+    /// A spline curve may be a part of what its knots span: the file gives
+    /// the parameters it starts and ends at.
+    #[test]
+    fn a_spline_starts_and_ends_at_its_own_parameters() {
+        let ends = |from: &str, to: &str| {
+            let data = format!("1,1,0,0,1,0,0.,0.,8.,8.,1.,1.,0.,0.,0.,16.,0.,0.,{from},{to}");
+            let model = read(&small_file(&[(126, 0, 0, 0, &data)]), Some(1.0)).expect("a model");
+            let curve = &model.curves[0].0;
+            let (t0, t1) = curve.domain();
+            [curve.point_at_knot(t0)[0], curve.point_at_knot(t1)[0]]
+        };
+        assert_eq!(ends("0.", "8."), [0.0, 16.0]);
+        let [a, b] = ends("2.", "5.");
+        assert!((a - 4.0).abs() < 1e-9 && (b - 10.0).abs() < 1e-9, "{a} {b}");
+        // Parameters that make no sense leave the curve whole.
+        assert_eq!(ends("5.", "2."), [0.0, 16.0]);
+        assert_eq!(ends("0.", "0."), [0.0, 16.0]);
     }
 
     #[test]

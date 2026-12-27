@@ -6,7 +6,7 @@ fn settings(size: (f64, f64), paper: (f64, f64), factor: f64) -> Settings {
         size: size.into(),
         twist: 0.0,
         paper: paper.into(),
-        margin: 10.0,
+        margins: Margins::all(10.0),
         overlap: 20.0,
         scale: String::new(),
         factor,
@@ -81,7 +81,7 @@ fn a_paper_with_no_room_and_a_mistyped_scale_are_refused() {
     let small = settings((10.0, 10.0), (30.0, 297.0), 1.0);
     assert_eq!(small.grid(), Err(GridError::NoRoom));
     let mut nan = settings((10.0, 10.0), (420.0, 297.0), 1.0);
-    nan.margin = f64::NAN;
+    nan.margins.top = f64::NAN;
     assert_eq!(nan.grid(), Err(GridError::NoRoom));
     let many = settings((1e9, 1e9), (420.0, 297.0), 1000.0);
     assert!(matches!(many.grid(), Err(GridError::TooMany(count)) if count > 1e12));
@@ -221,7 +221,7 @@ fn a_label_goes_inside_the_line_when_the_paper_ends_too_soon() {
     // the edge of the paper.
     for (margin, overlap, outside) in [(6.0, 0.0, true), (5.0, 1.9, false), (0.0, 12.0, true)] {
         let mut s = settings((700.0, 100.0), (420.0, 297.0), 1.0);
-        (s.margin, s.overlap) = (margin, overlap);
+        (s.margins.right, s.overlap) = (margin, overlap);
         let line = s.match_lines(&s.grid().unwrap(), 0)[0];
         assert_eq!(line.label.x > line.ends[0].x, outside, "{margin} {overlap}");
         assert!(line.label.x + 3.0 <= 420.0, "{margin} {overlap}");

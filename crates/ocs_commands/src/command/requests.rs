@@ -360,6 +360,15 @@ pub enum AtteditKind {
     Classic,
 }
 
+/// The room between the edges of a sheet and its viewport, in millimetres.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SheetMargins {
+    pub left: f64,
+    pub right: f64,
+    pub top: f64,
+    pub bottom: f64,
+}
+
 /// How a plan is split. Paper distances are millimetres.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PlanSheetsSettings {
@@ -370,7 +379,7 @@ pub struct PlanSheetsSettings {
     /// The turn of the plan on the sheets, as VIEWTWIST counts it.
     pub twist: f64,
     pub paper: DVec2,
-    pub margin: f64,
+    pub margins: SheetMargins,
     /// How much of the plan two neighbours both show, on the paper.
     pub overlap: f64,
     /// The scale as it was typed or listed.

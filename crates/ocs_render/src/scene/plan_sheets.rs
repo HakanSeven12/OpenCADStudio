@@ -38,8 +38,9 @@ pub struct SheetMatchLine {
 /// The part of a plan one sheet shows.
 #[derive(Clone, Copy, Debug)]
 pub struct SheetView<'a> {
-    pub paper: DVec2,
-    /// The viewport's size on the paper; it is centred there.
+    /// The middle of the viewport, from the lower left corner of the paper.
+    pub middle: DVec2,
+    /// The viewport's size on the paper.
     pub size: DVec2,
     /// The middle of what it shows, in the world.
     pub target: DVec2,
@@ -174,7 +175,7 @@ impl Scene {
         let layout = self.paper_layout(name)?;
         let (unit, origin) = Self::paper_frame(layout);
         let size = view.size * unit;
-        let centre = origin + view.paper * unit / 2.0;
+        let centre = origin + view.middle * unit;
         let handle = match viewport {
             Some(handle) => handle,
             None => {

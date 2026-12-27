@@ -386,7 +386,7 @@ fn a_listed_scale_with_the_same_name_and_another_value_is_not_taken() {
         .find(|(scale, _)| scale == "1:50")
         .unwrap();
     let view = SheetView {
-        paper: DVec2::new(420.0, 297.0),
+        middle: DVec2::new(210.0, 148.5),
         size: DVec2::new(400.0, 277.0),
         target: DVec2::ZERO,
         twist: 0.0,

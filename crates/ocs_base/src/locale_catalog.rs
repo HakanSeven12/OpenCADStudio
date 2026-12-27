@@ -5190,7 +5190,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "PLANSHEETS  Enter paper size (width,height or a name such as A3) or [Turn] <{}>:" => Some(("layout", "plan-sheets-paper")),
         "PLANSHEETS  Enter scale, such as 1:75:" => Some(("layout", "plan-sheets-scale")),
         "PLANSHEETS  Enter scale, such as 1:75 <{}>:" => Some(("layout", "plan-sheets-scale-default")),
-        "PLANSHEETS  Enter margin on the paper <{}>:" => Some(("layout", "plan-sheets-margin")),
+        "PLANSHEETS  Enter margin on the paper, or left,right,top,bottom <{}>:" => Some(("layout", "plan-sheets-margin")),
         "PLANSHEETS  Enter overlap of the views on the paper <{}>:" => Some(("layout", "plan-sheets-overlap")),
         "PLANSHEETS  Sheets: {} ({} across, {} down). Enter a name for the set <{}>:" => Some(("layout", "plan-sheets-name")),
         "PLANSHEETS: the margins and the overlap leave no room for a view on this paper." => Some(("layout", "plan-sheets-no-room")),

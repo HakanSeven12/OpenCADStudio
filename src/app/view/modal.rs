@@ -832,7 +832,7 @@ impl OpenCADStudio {
             }
             super::super::ModalKind::PlanSheets => {
                 let dialog = self.dialogs.plan_sheets.as_ref()?;
-                sized_flow(ex, 460, 610, |flow| {
+                sized_flow(ex, 460, 700, |flow| {
                     crate::ui::window::plan_sheets::view(&dialog.state, flow)
                 })
             }

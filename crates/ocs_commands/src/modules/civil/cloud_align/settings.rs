@@ -118,6 +118,10 @@ pub struct Choices {
 /// car that moved is there twice, once for each scan.
 const LEAVE_OUT: usize = 2;
 
+/// The most steps of one search. The search for other places keeps a number
+/// for every step east and north, so its memory grows with the square.
+const MOST_STEPS: f64 = 2000.0;
+
 impl Settings {
     pub fn get(&self, setting: Setting) -> f64 {
         self.0[setting as usize]
@@ -153,9 +157,13 @@ impl Settings {
         self.get(setting).to_radians()
     }
 
-    /// Whether the search distances go down from the first to the last.
+    /// Whether the settings go together: the search distances go down from the
+    /// first to the last, and no search takes more steps than [`MOST_STEPS`].
     pub fn in_order(&self) -> bool {
+        let steps = |whole: Setting, step: Setting| self.get(whole) / self.get(step);
         self.get(Setting::SearchStart) >= self.get(Setting::SearchEnd)
+            && steps(Setting::SearchStart, Setting::SearchStep) <= MOST_STEPS
+            && steps(Setting::Reach, Setting::ReachStep) <= MOST_STEPS
     }
 
     pub fn index(&self) -> IndexOptions {

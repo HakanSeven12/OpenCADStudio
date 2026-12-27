@@ -405,7 +405,7 @@ impl OpenCADStudio {
         let tab = self.tabs[i].id;
         let pallet = &self.palettes.cloud_align;
         let Some(work) = pallet.work.as_ref().filter(|work| work.tab == tab && work.running.is_none()) else { return Task::none() };
-        let (Ok(start), Some(scale), false) = (&work.start, work.scale(), work.onto.is_empty()) else { return Task::none() };
+        let (Ok(start), Some(scale), false, true) = (&work.start, work.scale(), work.onto.is_empty(), pallet.settings.in_order()) else { return Task::none() };
         let document = &self.tabs[i].scene.session.document;
         let take = |handle: Handle| {
             let data = cloud(document, handle)?;
@@ -698,7 +698,8 @@ fn start_pointcloudalign(app: &mut OpenCADStudio, command_text: &str, i: usize) 
 fn start_picked(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     app.tabs[i].active_cmd = None;
     app.cloud_align_picked(i, &command_text[PICKED.len()..]);
-    Some(app.finish_dispatch(command_text))
+    // Enter repeats the command, not the point it was given.
+    Some(app.finish_dispatch(NAME))
 }
 
 inventory::submit!(crate::app::commands::AppCommandMatch {

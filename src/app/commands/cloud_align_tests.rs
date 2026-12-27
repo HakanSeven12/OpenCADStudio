@@ -195,6 +195,8 @@ fn a_point_counts_only_in_the_view_it_is_asked_in() {
     site.pick("moving", 1, away(CORNERS[0]));
     assert_eq!(site.work().pairs.len(), 1);
     assert!(site.work().start.is_err());
+    // Enter later repeats the command, not the point
+    assert_eq!(site.app.tabs[site.app.active_tab].last_cmd.as_deref(), Some("POINTCLOUDALIGN"));
     // the way back is one press
     site.say(M::Remove(0));
     assert!(site.work().pairs.is_empty());

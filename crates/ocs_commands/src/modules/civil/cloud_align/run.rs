@@ -251,6 +251,15 @@ fn work(job: &Job, progress: &Progress, kept: &Kept, watch: &Watch<'_>) -> Resul
     })
 }
 
+/// Says that the work ended when it is dropped.
+struct Done<'a>(&'a AtomicBool);
+
+impl Drop for Done<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Relaxed);
+    }
+}
+
 /// Does the job. `None` when it was stopped. Reads files and takes long: call
 /// it on a worker.
 pub fn run(job: &Job, progress: &Progress, kept: &Kept) -> Option<Answer> {
@@ -264,9 +273,9 @@ pub fn run(job: &Job, progress: &Progress, kept: &Kept) -> Option<Answer> {
                 std::thread::sleep(std::time::Duration::from_millis(100));
             }
         });
-        let end = work(job, progress, kept, &Watch::new(&progress.stop, &permille));
-        working.store(false, Ordering::Relaxed);
-        end
+        // Also when the fit panics: the scope waits for the thread above.
+        let _done = Done(&working);
+        work(job, progress, kept, &Watch::new(&progress.stop, &permille))
     });
     match end {
         Ok(answer) => Some(answer),

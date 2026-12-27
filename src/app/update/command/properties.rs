@@ -608,6 +608,15 @@ impl OpenCADStudio {
                         document::objects::ObjectType::Material(m) if m.name == value => Some(*h),
                         _ => None,
                     });
+                // Faces picked with Ctrl+click take it alone; ByLayer and
+                // ByBlock give them back that of the object.
+                let mut handles = handles;
+                let own = mat_handle.filter(|_| !matches!(value.as_str(), "ByLayer" | "ByBlock"));
+                self.give_picked_faces_material(i, &mut handles, own);
+                if handles.is_empty() {
+                    self.tabs[i].properties.edit_choice_open = None;
+                    return Task::none();
+                }
                 self.apply_property_op(i, "CHPROP", &handles, |app, handle| {
                     if app.tabs[i].scene.is_layer_locked(handle) {
                         return;

@@ -14,10 +14,17 @@ use ocs_solid::model::{self, r, Brep};
 
 use super::Message;
 use crate::command::{FacePick, SolidEditAction, SolidEditRequest};
-use crate::scene::convert::acis_import::{body_colors, paint_body};
+use crate::scene::convert::acis_import::{body_colors, body_materials, paint_body, paint_materials};
 use crate::scene::model::solid_model;
 
-type FaceColors = HashMap<u32, Color>;
+/// What a face has of its own.
+#[derive(Clone, Copy, Default, PartialEq)]
+pub(super) struct FaceLook {
+    color: Option<Color>,
+    material: Option<Handle>,
+}
+
+type FaceColors = HashMap<u32, FaceLook>;
 type EdgeColors = HashMap<u32, Color>;
 
 /// A solid's body as its ACIS data holds it, with the colours its faces and
@@ -35,7 +42,14 @@ fn painted(acis: &document::entities::AcisData) -> Option<Painted> {
         return None;
     }
     let body = bodies.pop()?;
-    let (faces, edges) = body_colors(&document, &body);
+    let (colors, edges) = body_colors(&document, &body);
+    let mut faces = FaceColors::new();
+    for (face, color) in colors {
+        faces.entry(face).or_default().color = Some(color);
+    }
+    for (face, material) in body_materials(&document, &body) {
+        faces.entry(face).or_default().material = Some(material);
+    }
     Some(Painted { body: body.brep, faces, edges })
 }
 
@@ -89,6 +103,19 @@ fn picked_edges(body: &Brep, picks: &[FacePick]) -> Option<Vec<u32>> {
         }
     }
     (!edges.is_empty()).then_some(edges)
+}
+
+/// Writes what the faces and edges of `body` have of their own into its data.
+fn paint(
+    document: &mut document::entities::acis::SatDocument,
+    body: &Brep,
+    faces: &FaceColors,
+    edges: &EdgeColors,
+) {
+    let colors = faces.iter().filter_map(|(face, look)| Some((*face, look.color?))).collect();
+    let materials = faces.iter().filter_map(|(face, look)| Some((*face, look.material?))).collect();
+    paint_body(document, body, &colors, edges);
+    paint_materials(document, body, &materials);
 }
 
 /// An own colour, or none for ByLayer and ByBlock: the object's own then.
@@ -451,10 +478,16 @@ impl super::OpenCADStudio {
                     return unresolved(self);
                 };
                 for face in picked {
-                    match own_color(*color) {
-                        Some(color) => faces.insert(face, color),
-                        None => faces.remove(&face),
-                    };
+                    faces.entry(face).or_default().color = own_color(*color);
+                }
+                Some(body.clone())
+            }
+            SolidEditAction::MaterialFaces(material) => {
+                let Some(picked) = picked_faces(&body, &request.picks) else {
+                    return unresolved(self);
+                };
+                for face in picked {
+                    faces.entry(face).or_default().material = *material;
                 }
                 Some(body.clone())
             }
@@ -551,7 +584,7 @@ impl super::OpenCADStudio {
             return false;
         };
         let (faces, edges) = carried(before, result, faces, edges);
-        paint_body(&mut document, result, &faces, &edges);
+        paint(&mut document, result, &faces, &edges);
         if self.tabs[i]
             .scene
             .prepare_solid_model_display(handle, result)
@@ -598,7 +631,7 @@ impl super::OpenCADStudio {
     ) -> Option<Handle> {
         let mut document = crate::scene::convert::acis_export::solid_to_sat(body)?;
         let (faces, edges) = carried(before, body, faces, edges);
-        paint_body(&mut document, body, &faces, &edges);
+        paint(&mut document, body, &faces, &edges);
         let mut solid = Solid3D::new();
         solid.common = fresh_common(common);
         solid.wires = solid_model::edge_wires(body);
@@ -682,8 +715,13 @@ impl super::OpenCADStudio {
                 continue;
             };
             let mut common = fresh_common(source.common());
-            if let Some(color) = colors.get(face) {
-                common.color = *color;
+            let look = colors.get(face).copied().unwrap_or_default();
+            if let Some(color) = look.color {
+                common.color = color;
+            }
+            if let Some(material) = look.material {
+                common.material_flags = 3;
+                common.material_handle = Some(material);
             }
             let planar = model::face_plane(body, *face).is_some();
             let handle = if planar {

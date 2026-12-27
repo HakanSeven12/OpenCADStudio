@@ -262,6 +262,7 @@ pub(crate) fn purge_pass(
             .entities()
             .filter_map(|e| e.common().material_handle)
             .chain(doc.layers.iter().map(|l| l.material))
+            .chain(doc.entities().flat_map(crate::entities::acis_import::materials_named))
             .collect();
         lists[MATERIALS] = doc
             .objects

@@ -67,7 +67,7 @@ What you can do with picked parts:
 - `MOVE` and `ROTATE` change just them, and `SCALE` and `MIRROR` those of polylines and meshes; the neighbours stretch. The edges and vertices of a solid move when it has flat faces and straight edges only; a face that would no longer be flat is split into triangles.
 - `ERASE` deletes the picked faces of a solid or mesh, and the picked segments or vertices of a polyline.
 - `PRESSPULL` starts with the picked faces and closed areas, `FILLETEDGE` and `CHAMFEREDGE` with the picked edges, `HATCH` and `BOUNDARY` with the picked closed areas.
-- The color in **Properties** goes to the picked faces and edges of a solid.
+- The color in **Properties** goes to the picked faces and edges of a solid, and the material to its picked faces (`ByLayer` gives them back the material of the solid).
 - **Properties** lists how many parts of each kind are picked, their total length and area, and the ends, rise and slope of a single segment or edge.
 
 ## Selecting by property

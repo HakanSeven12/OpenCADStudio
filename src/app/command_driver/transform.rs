@@ -103,6 +103,40 @@ impl OpenCADStudio {
         }
     }
 
+    /// Give the picked faces of the partly selected solids in `handles` the
+    /// material `material` (`None`: that of the object), taking those solids
+    /// out of it.
+    pub(in crate::app) fn give_picked_faces_material(
+        &mut self,
+        i: usize,
+        handles: &mut Vec<Handle>,
+        material: Option<Handle>,
+    ) {
+        use crate::command::{FacePick, SolidEditAction, SolidEditRequest};
+        let mut requests = Vec::new();
+        handles.retain(|&handle| {
+            let session = &self.tabs[i].scene.session;
+            let (Some(parts), Some(document::EntityType::Solid3D(_))) =
+                (session.picked_parts(handle), session.document.get_entity(handle))
+            else {
+                return true;
+            };
+            let picks: Vec<FacePick> = parts
+                .iter()
+                .filter(|(part, _)| crate::scene::is_face_part(**part))
+                .map(|(_, at)| FacePick::Add(glam::DVec3::from_array(*at)))
+                .collect();
+            if picks.is_empty() {
+                return true;
+            }
+            requests.push(SolidEditRequest { handle, picks, action: SolidEditAction::MaterialFaces(material) });
+            false
+        });
+        for request in requests {
+            let _ = self.solid_edit(request);
+        }
+    }
+
     pub(super) fn handle_transform_selected(
         &mut self,
         mut handles: Vec<Handle>,

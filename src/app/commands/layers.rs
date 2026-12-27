@@ -973,7 +973,7 @@ impl OpenCADStudio {
         self.apply_layiso(i, selected_layers);
     }
 
-    fn apply_layiso(&mut self, i: usize, selected_layers: rustc_hash::FxHashSet<String>) {
+    pub(in crate::app) fn apply_layiso(&mut self, i: usize, selected_layers: rustc_hash::FxHashSet<String>) {
         let mode = self.tabs[i].layiso_mode;
         let layiso_history_before = self.tabs[i].layiso_state.clone();
         // The current layer is isolated like any other: when none of the

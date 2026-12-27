@@ -63,6 +63,8 @@
 - **STEP import:** tubes and other bodies whose edges lie a little off their faces are no longer dropped. Bodies that cannot be imported are named as an error, a large assembly is read on every processor core, and its big solids are built in the background (#6001).
 - **Opening large references:** a big solid that is built in the background no longer makes the whole drawing build its lines a second time when it arrives (#6002).
 - **Solids at survey coordinates:** moving a solid, and uniting, subtracting or intersecting solids, takes the same time far from the origin as near it. Two plain cylinders took some 20 s to unite, and two partly over each other were refused (#6012).
+- **Layer Manager:** the right-click menu of a layer has Select All, Invert Selection and Isolate Layer. Select All and Ctrl+A take the layers the list shows and leave out those a filter hides, and after a click in the drawing Ctrl+A selects its objects again, not the layers (#6074).
+- **Plan Sheets:** each side of the paper has a margin of its own, which leaves room for a title block along one edge (#6076).
 - **Captures of a sheet:** a capture taken while the window is open shows the sheet's own notes, tables and balloon numbers again; they could be missing (#6073).
 - **Back to the Model tab:** in a large drawing, a quick visit to a layout no longer throws the model's lines off the graphics card, and the search index for picking is built beside the window, not in its way. The long stalls on the way back are gone, and layouts come up faster (#6072).
 - **DXF:** an associative array whose items were replaced by other objects keeps the list of them, in a file from here as in one from AutoCAD (hakanaktt/acadrust#1937).

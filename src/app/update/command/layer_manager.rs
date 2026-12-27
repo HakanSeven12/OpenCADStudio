@@ -384,6 +384,11 @@ impl OpenCADStudio {
         let merge_sources = self.tabs[i].layers.selected_names();
         let panel = &mut self.tabs[i].layers;
         panel.keys_active = true;
+        // These two go by the selection there is, not by the row clicked.
+        if matches!(action, A::SelectAll | A::InvertSelection) {
+            panel.select_shown(action == A::InvertSelection);
+            return Task::none();
+        }
         if action == A::MergeHere {
             // The selection stays as it is.
         } else if !panel.selected_multi.contains(&idx) {
@@ -402,6 +407,12 @@ impl OpenCADStudio {
                     crate::tf!("{} object(s) on the selected layers are selected.", count).as_ref(),
                 );
                 self.refresh_properties();
+                Task::none()
+            }
+            A::SelectAll | A::InvertSelection => Task::none(),
+            A::Isolate => {
+                let layers = self.tabs[i].layers.selected_names();
+                self.apply_layiso(i, layers.into_iter().collect());
                 Task::none()
             }
             A::NewGroup => self.update(Message::Layer(LayerMsg::GroupNew)),
@@ -548,8 +559,7 @@ impl OpenCADStudio {
         }
         match key {
             "CTRL+A" => {
-                let panel = &mut self.tabs[i].layers;
-                panel.selected_multi = panel.visible_indices();
+                self.tabs[i].layers.select_shown(false);
                 Some(Task::none())
             }
             "DELETE"

@@ -338,6 +338,12 @@ pub enum LayerMenuAction {
     FilterObjects,
     /// Merge the other selected layers into this one (LAYMRG).
     MergeHere,
+    /// Select every row shown, as Ctrl+A does.
+    SelectAll,
+    /// Select the rows shown that are not selected, and no others.
+    InvertSelection,
+    /// Turn off or lock every layer but the selected ones (LAYISO).
+    Isolate,
 }
 
 /// Layers the Layer manager never deletes: "0", Defpoints, the current layer
@@ -1444,6 +1450,20 @@ impl LayerPanel {
             })
             .map(|(i, _)| i)
             .collect()
+    }
+
+    /// Selects every row shown, or with `invert` those of them that are not
+    /// selected yet. A row the search or the tree hides is never taken along.
+    pub fn select_shown(&mut self, invert: bool) {
+        let mut rows = self.visible_indices();
+        if invert {
+            rows.retain(|row| self.selected != Some(*row) && !self.selected_multi.contains(row));
+        }
+        if !self.selected.is_some_and(|row| rows.contains(&row)) {
+            self.selected = rows.first().copied();
+        }
+        self.selected_multi = rows;
+        self.tree_focus = false;
     }
 
     /// The Layer Manager as a dock pallet: its title bar, the toolbar across
@@ -2798,6 +2818,10 @@ fn row_menu(name: &str, groups: &[(String, bool)], in_group: bool) -> Element<'s
         entry(t!("Select Objects"), LayerMenuAction::SelectObjects),
         entry(t!("Filter objects..."), LayerMenuAction::FilterObjects),
         entry(t!("Merge selected layers here"), LayerMenuAction::MergeHere),
+        entry(t!("Isolate Layer"), LayerMenuAction::Isolate),
+        Item::Separator,
+        entry(t!("Select All"), LayerMenuAction::SelectAll).shortcut("Ctrl+A"),
+        entry(t!("Invert Selection"), LayerMenuAction::InvertSelection),
         Item::Separator,
         Item::Heading(crate::tr!("layer-groups", "add-to")),
     ];

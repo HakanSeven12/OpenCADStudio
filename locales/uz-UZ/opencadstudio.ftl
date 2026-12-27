@@ -13670,7 +13670,6 @@ cui =
     .ws-prop-default = Standart
     .ws-prop-menu-group = Menyu guruhi
     .ws-prop-title = Sarlavha
-    .ws-prop-diesel = Diesel
     .ws-prop-position = Joylaşuv
     .ws-prop-row = Qator
     .ws-prop-column = Ustun

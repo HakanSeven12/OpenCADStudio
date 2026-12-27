@@ -13678,7 +13678,6 @@ cui =
     .ws-prop-default = افتراضي
     .ws-prop-menu-group = مجموعة القوائم
     .ws-prop-title = العنوان
-    .ws-prop-diesel = Diesel
     .ws-prop-position = الموضع
     .ws-prop-row = صف
     .ws-prop-column = عمود

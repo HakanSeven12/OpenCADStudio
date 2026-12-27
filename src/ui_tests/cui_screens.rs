@@ -104,3 +104,21 @@ fn a_partial_file_takes_a_new_toolbar_and_menu() {
         assert!(window(&app).find("MYTOOLS").is_err(), "no group on the QAT");
     }
 }
+
+/// The tree builds only its rows in view: its last toolbar once scrolled
+/// there, and on a page whose shorter tree fits, its rows, though the tree
+/// was scrolled further before.
+#[test]
+fn the_tree_shows_the_rows_in_view() {
+    let mut app = OpenCADStudio::new_for_test();
+    let _ = app.open_customize_at(crate::ui::window::cui_editor::Node::Toolbars);
+    if let Some(draft) = app.cui_editor.as_mut().and_then(|s| s.draft.as_mut()) {
+        draft.cui.load_partial(partial());
+    }
+    send(&mut app, Msg::TreeHeight(500.0));
+    assert!(window(&app).find("My toolbar").is_err(), "out of view");
+    send(&mut app, Msg::TreeScroll(5000.0));
+    assert!(window(&app).find("My toolbar").is_ok(), "scrolled to");
+    send(&mut app, Msg::Tab(Tab::Menus));
+    assert!(window(&app).find("MYTOOLS").is_ok(), "a shorter tree");
+}

@@ -527,9 +527,9 @@ pub struct State {
     /// Where the Command List is scrolled to and how high its visible part
     /// is: only the rows there are built.
     pub list_view: (f32, f32),
-    /// How far the preview is scrolled sideways: past its start, its left
-    /// edge fades out too.
-    pub preview_x: f32,
+    /// The same of the page's tree; no height before it is known, and then
+    /// every row is built.
+    pub tree_view: (f32, f32),
     /// Said once, at the top of the window: the tools of a file read that
     /// got a command of their own.
     pub note: Option<String>,
@@ -773,10 +773,10 @@ pub enum Msg {
     ToolboxDraft(String),
     /// The Command List scrolled: its offset and visible height.
     ListScroll(f32, f32),
-    /// The preview scrolled sideways, to this offset.
-    PreviewScroll(f32),
-    /// The wheel over the preview: move it this far sideways.
-    PreviewWheel(f32),
+    /// The page's tree scrolled, to this offset.
+    TreeScroll(f32),
+    /// The visible height of the page's tree.
+    TreeHeight(f32),
     /// Put the shipped command back.
     RevertCommand(String),
     /// Ask for a new toolbox's name, for the main file (`None`) or the
@@ -997,9 +997,10 @@ pub fn dialog_view<'a>(ctx: Ctx<'a>) -> Option<Element<'a, Message>> {
     Some(dialog::view(&ctx, dialog))
 }
 
-/// A dragged tool, its picture and title, floating by the pointer once
-/// it has moved.
-fn drag_preview<'a>(state: &State) -> Option<Element<'a, Message>> {
+/// What is dragged, a tool, a control or a row of the tree: its picture
+/// and title, floating by the pointer once it has moved.
+fn drag_preview<'a>(ctx: &Ctx<'_>) -> Option<Element<'a, Message>> {
+    let state = ctx.state;
     let (Some(drag), Some((from, at))) = (&state.drag, state.drag_at) else {
         return None;
     };
@@ -1008,20 +1009,19 @@ fn drag_preview<'a>(state: &State) -> Option<Element<'a, Message>> {
     }
     let (picture, title) = match drag {
         Drag::Tool(tool) => (
-            crate::ui::icons::tool(tools::draft_picture(tool), km::ROW_ICON),
+            Some(crate::ui::icons::tool(
+                tools::draft_picture(tool),
+                km::ROW_ICON,
+            )),
             crate::ui::toolbars::button::title(&tool.title),
         ),
-        Drag::Control(kind) => (
-            iced::widget::Space::new()
-                .width(km::ROW_ICON)
-                .height(km::ROW_ICON)
-                .into(),
-            tree::control_name(*kind),
-        ),
-        Drag::Row(_) => return None,
+        Drag::Control(kind) => (Some(tree::control_icon()), tree::control_name(*kind)),
+        Drag::Row(target) => tree::dragged(ctx, target)?,
     };
     let chip = container(
-        row![picture, text(title).size(ui_text::UI),]
+        row![]
+            .push(picture)
+            .push(text(title).size(ui_text::UI))
             .spacing(km::FORM_BUTTON_GAP)
             .align_y(iced::Center),
     )

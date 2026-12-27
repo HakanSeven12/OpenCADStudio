@@ -13662,7 +13662,6 @@ cui =
     .ws-prop-default = ຄ່າເລີ່ມຕົ້ນ
     .ws-prop-menu-group = ກຸ່ມເມນູ
     .ws-prop-title = ຫົວຂໍ້
-    .ws-prop-diesel = Diesel
     .ws-prop-position = ຕຳແໜ່ງ
     .ws-prop-row = ແຖວ
     .ws-prop-column = ຖັນ

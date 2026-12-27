@@ -554,8 +554,24 @@ impl OpenCADStudio {
         let before = shown(self);
         let before_pick = picked(self);
         let mut task = self.update_cui_editor_msg(msg);
-        self.with_cui_draft(Self::show_cui_long_text);
         let pressed = self.cui_editor.as_ref().is_none_or(|s| s.row_pressed);
+        if !pressed {
+            // A tree row made or moved is the one picked now: the file or
+            // toolbox picked before it is not.
+            if let (Some(before), Some(now)) = (&before_pick, picked(self)) {
+                let made = (&before.0, &before.1, &before.2 .0) != (&now.0, &now.1, &now.2 .0)
+                    && (now.0 .0.is_some()
+                        || now.0 .2.is_some()
+                        || now.1 .0.is_some()
+                        || now.1 .1.is_some()
+                        || now.2 .0.is_some());
+                let state = self.cui_editor.as_mut().filter(|_| made);
+                if let Some(state) = state.filter(|s| s.tools_pick == before.2 .1) {
+                    state.tools_pick = None;
+                }
+            }
+        }
+        self.with_cui_draft(Self::show_cui_long_text);
         if !pressed && picked(self) != before_pick {
             // What was just made or moved: in view.
             task = Task::batch([task, self.with_cui_draft(Self::show_picked_row)]);
@@ -563,10 +579,6 @@ impl OpenCADStudio {
         if shown(self) == before {
             return task;
         }
-        let Some(state) = self.cui_editor.as_mut() else {
-            return task;
-        };
-        state.preview_x = 0.0;
         Task::batch([
             task,
             iced::widget::operation::scroll_to(
@@ -603,9 +615,16 @@ impl OpenCADStudio {
             return;
         };
         if let Some(state) = self.cui_editor.as_mut() {
-            use iced::widget::text_editor::{Action, Content, Motion};
+            use iced::widget::text_editor::{Content, Cursor, Position};
             state.long_text = Content::with_text(&text);
-            state.long_text.perform(Action::Move(Motion::DocumentEnd));
+            // The caret at the end. Placed, not moved there: a move scrolls
+            // the text sideways, as the field has no width yet.
+            let line = state.long_text.line_count().saturating_sub(1);
+            let column = state.long_text.line(line).map_or(0, |l| l.text.len());
+            state.long_text.move_to(Cursor {
+                position: Position { line, column },
+                selection: None,
+            });
         }
     }
 
@@ -709,7 +728,8 @@ impl OpenCADStudio {
                     | Msg::FilesAt(_)
                     | Msg::DragMove(_)
                     | Msg::ListScroll(..)
-                    | Msg::PreviewScroll(_)
+                    | Msg::TreeScroll(_)
+                    | Msg::TreeHeight(_)
             ) {
                 state.add_menu = false;
                 state.tree_menu = None;
@@ -871,11 +891,12 @@ impl OpenCADStudio {
             Msg::SelectItem(alias, index) => Some(TreeTarget::ToolbarItem(alias.clone(), *index)),
             Msg::SelectMenu(path) if !path.1.is_empty() => Some(TreeTarget::Menu(path.clone())),
             Msg::SelectQat(index) => Some(TreeTarget::QatItem(*index)),
-            // On the Ribbon tab: panels, a tab's panels and panel items.
+            // On the Ribbon tab: tabs, panels, a tab's panels and panel items.
             Msg::Ribbon(crate::ui::window::cui_editor::ribbon::RibbonEdit::Select(target))
                 if matches!(
                     target,
-                    TreeTarget::RibbonPanel(_)
+                    TreeTarget::RibbonTab(_)
+                        | TreeTarget::RibbonPanel(_)
                         | TreeTarget::RibbonTabPanel(..)
                         | TreeTarget::PanelPart(_, crate::ui::cui::ribbon::Part::Item(..))
                         | TreeTarget::PanelPart(_, crate::ui::cui::ribbon::Part::Row(..))
@@ -2229,8 +2250,8 @@ fn keeps_list_keys(msg: &Msg) -> bool {
             | Msg::FoldToolbox(_)
             | Msg::FoldMenu(_)
             | Msg::ListScroll(..)
-            | Msg::PreviewScroll(_)
-            | Msg::PreviewWheel(_)
+            | Msg::TreeScroll(_)
+            | Msg::TreeHeight(_)
             | Msg::PressAt(..)
             | Msg::FilesAt(_)
             | Msg::TreeMenu(_)

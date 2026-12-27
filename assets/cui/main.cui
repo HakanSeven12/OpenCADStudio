@@ -19090,7 +19090,7 @@
             <RibbonPanelSourceReference PanelId="rpLayoutDrawingViews"/>
             <RibbonPanelSourceReference PanelId="rpLayoutPlot"/>
           </RibbonTabSource>
-          <RibbonTabSource UID="rtMyTools" Text="My Tools">
+          <RibbonTabSource UID="rtMyTools" Text="My Tools" KeyTip="MT">
             <Name>My Tools</Name>
           </RibbonTabSource>
         </RibbonTabSourceCollection>

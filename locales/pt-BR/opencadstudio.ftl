@@ -13671,7 +13671,6 @@ cui =
     .ws-prop-default = Padrão
     .ws-prop-menu-group = Grupo de menus
     .ws-prop-title = Título
-    .ws-prop-diesel = Diesel
     .ws-prop-position = Posição
     .ws-prop-row = Linha
     .ws-prop-column = Coluna

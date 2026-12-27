@@ -912,21 +912,11 @@ pub fn search_row<'a, M: Clone + 'a>(
     .into()
 }
 
-/// How a [`preview_free`] scrolls: its widget id, whether it is scrolled
-/// away from its start (its left edge fades too), what it sends when it
-/// scrolls (its offset) and what the wheel asks (pixels to move sideways).
-pub struct PreviewScroll<'a, M> {
-    pub id: &'static str,
-    pub scrolled: bool,
-    pub on_scroll: Box<dyn Fn(f32) -> M + 'a>,
-    pub on_wheel: Box<dyn Fn(f32) -> M + 'a>,
-}
-
 /// A preview that stands free on the window: no box, as high as its
 /// content (`content_h`) and the room under it for a shadow, scrolling
-/// sideways with the wheel (no bar), faded out into `background` at its
-/// right edge, and at its left edge once scrolled. `left` is the room
-/// left of the content, for its shadow.
+/// sideways with the wheel (no bar; `id` is the list's), faded out into
+/// `background` at its right edge, and at its left edge once scrolled.
+/// `left` is the room left of the content, for its shadow.
 pub fn preview_free<'a, M: Clone + 'a>(
     content: impl Into<Element<'a, M>>,
     content_h: f32,
@@ -934,64 +924,43 @@ pub fn preview_free<'a, M: Clone + 'a>(
     shadow_room: f32,
     fade_w: f32,
     background: Color,
-    scroll: PreviewScroll<'a, M>,
+    id: &'static str,
 ) -> Element<'a, M> {
-    let PreviewScroll {
-        id,
-        scrolled,
-        on_scroll,
-        on_wheel,
-    } = scroll;
-    let strip = iced::widget::scrollable(container(content).padding(iced::Padding {
+    let content = container(content).padding(iced::Padding {
         left,
         right: fade_w,
         bottom: shadow_room,
         top: shadow_room / 3.0,
-    }))
+    });
+    let strip = iced::widget::scrollable(crate::ui::kit::fade_scrolled(
+        content, background, fade_w,
+    ))
     .id(iced::widget::Id::new(id))
-    .on_scroll(move |viewport| on_scroll(viewport.absolute_offset().x))
     // No bar: the fades show there is more.
     .direction(iced::widget::scrollable::Direction::Horizontal(
         iced::widget::scrollable::Scrollbar::new().width(0).scroller_width(0),
     ))
     .width(Length::Fill)
     .height(Length::Fixed(content_h + shadow_room * 4.0 / 3.0));
-    // The plain wheel scrolls it sideways (the list takes Shift and the
-    // wheel, and a sideways swipe, itself).
-    let strip = iced::widget::mouse_area(strip).on_scroll(move |delta| {
-        let (x, y) = match delta {
-            iced::mouse::ScrollDelta::Lines { x, y } => (x * 60.0, y * 60.0),
-            iced::mouse::ScrollDelta::Pixels { x, y } => (x, y),
-        };
-        on_wheel(-if y != 0.0 { y } else { x })
-    });
-    // Clear to `background` toward the edge: rightward on the right
-    // (a quarter turn), leftward on the left (three quarters).
-    let fade_to = |turn: f32| {
-        iced::gradient::Linear::new(iced::Radians(turn * std::f32::consts::FRAC_PI_2))
-            .add_stop(
-                0.0,
-                Color {
-                    a: 0.0,
-                    ..background
-                },
-            )
-            .add_stop(1.0, background)
-    };
-    let band = move |gradient: iced::gradient::Linear| {
-        container(Space::new())
-            .width(Length::Fixed(fade_w))
-            .height(Length::Fill)
-            .style(move |_: &Theme| fill_with(Background::Gradient(gradient.into())))
-    };
-    let right = container(band(fade_to(1.0))).align_right(Length::Fill);
-    // Always in the stack, so the list keeps its scroll as it shows.
-    let left_fade: Element<'a, M> = if scrolled {
-        band(fade_to(3.0)).into()
-    } else {
-        Space::new().width(0).height(0).into()
-    };
-    iced::widget::stack![strip, right, left_fade].into()
+    // Clear to `background` toward the right edge.
+    let fade = iced::gradient::Linear::new(iced::Radians(std::f32::consts::FRAC_PI_2))
+        .add_stop(
+            0.0,
+            Color {
+                a: 0.0,
+                ..background
+            },
+        )
+        .add_stop(1.0, background);
+    let band = container(Space::new())
+        .width(Length::Fixed(fade_w))
+        .height(Length::Fill)
+        .style(move |_: &Theme| fill_with(Background::Gradient(fade.into())));
+    iced::widget::stack![
+        crate::ui::kit::wheel_sideways(strip),
+        container(band).align_right(Length::Fill)
+    ]
+    .into()
 }
 
 /// A container style of just `background`.

@@ -13636,7 +13636,6 @@ cui =
     .ws-prop-default = 默认
     .ws-prop-menu-group = 菜单组
     .ws-prop-title = 标题
-    .ws-prop-diesel = Diesel
     .ws-prop-position = 位置
     .ws-prop-row = 行
     .ws-prop-column = 列

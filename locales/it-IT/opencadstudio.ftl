@@ -13670,7 +13670,6 @@ cui =
     .ws-prop-default = Predefinita
     .ws-prop-menu-group = Gruppo di menu
     .ws-prop-title = Titolo
-    .ws-prop-diesel = Diesel
     .ws-prop-position = Posizione
     .ws-prop-row = Riga
     .ws-prop-column = Colonna

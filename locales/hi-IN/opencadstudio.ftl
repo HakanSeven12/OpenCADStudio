@@ -13655,7 +13655,6 @@ cui =
     .ws-prop-default = डिफ़ॉल्ट
     .ws-prop-menu-group = मेनू समूह
     .ws-prop-title = शीर्षक
-    .ws-prop-diesel = Diesel
     .ws-prop-position = स्थिति
     .ws-prop-row = पंक्ति
     .ws-prop-column = स्तंभ

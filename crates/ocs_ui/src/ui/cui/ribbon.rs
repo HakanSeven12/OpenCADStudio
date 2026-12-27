@@ -18,7 +18,7 @@
 //!   <RibbonPanelBreak/>
 //!   <RibbonRow>…the slideout…</RibbonRow>
 //! </RibbonPanelSource>
-//! <RibbonTabSource UID="rtMyTools" Text="My Tools" KeyTip="Y">
+//! <RibbonTabSource UID="rtMyTools" Text="My Tools" KeyTip="MT">
 //!   <Name>My Tools</Name>
 //!   <RibbonPanelSourceReference PanelId="my-draw"/>
 //! </RibbonTabSource>

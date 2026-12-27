@@ -226,20 +226,79 @@ fn item_label(item: &PanelItem) -> String {
     }
 }
 
+/// A tool's picture in the tree.
+fn tool_icon<'a>(tool: &crate::ui::cui::Tool) -> Element<'a, Message> {
+    crate::ui::icons::tool(
+        crate::ui::toolbars::button::tool_picture(tool, None),
+        crate::ui::style::kit_metrics::ROW_ICON,
+    )
+}
+
 fn item_icon<'a>(item: &PanelItem) -> Element<'a, Message> {
     let size = crate::ui::style::kit_metrics::ROW_ICON;
+    item_picture(item).unwrap_or_else(|| Space::new().width(size).height(size).into())
+}
+
+/// [`item_icon`], `None` for an item without a picture.
+fn item_picture<'a>(item: &PanelItem) -> Option<Element<'a, Message>> {
     let tool = match item {
         PanelItem::Button { tool, .. } => Some(tool),
         PanelItem::Split(flyout) => flyout.tools.first(),
-        PanelItem::Control { .. } => return super::tree::control_icon(),
+        PanelItem::Control { .. } => return Some(super::tree::control_icon()),
         _ => None,
     };
-    match tool {
-        Some(tool) => {
-            crate::ui::icons::tool(crate::ui::toolbars::button::tool_picture(tool, None), size)
-        }
-        None => Space::new().width(size).height(size).into(),
+    tool.map(tool_icon)
+}
+
+/// A panel's name in the tree, by its alias.
+fn panel_title(ctx: &Ctx<'_>, alias: &str) -> String {
+    ctx.cui.ribbon_panel(alias).map_or_else(
+        || alias.to_string(),
+        |p| crate::ui::toolbars::button::title(p.tree_title()),
+    )
+}
+
+/// A tab's name in the tree.
+fn tab_title(tab: &crate::ui::cui::ribbon::RibbonTabDef) -> String {
+    if tab.tree_title().trim().is_empty() {
+        tab.alias.clone()
+    } else {
+        crate::ui::toolbars::button::title(tab.tree_title())
     }
+}
+
+/// The picture (if it has one) and the title of row `target` of this page,
+/// for its preview as it is dragged.
+pub(super) fn dragged<'a>(
+    ctx: &Ctx<'_>,
+    target: &TreeTarget,
+) -> Option<(Option<Element<'a, Message>>, String)> {
+    let panel_named = |alias: &str| (Some(super::tree::panel_icon()), panel_title(ctx, alias));
+    Some(match target {
+        TreeTarget::RibbonTab(alias) => (None, tab_title(ctx.cui.ribbon_tab(alias)?)),
+        TreeTarget::RibbonPanel(alias) => panel_named(alias),
+        TreeTarget::RibbonTabPanel(tab, index) => {
+            panel_named(ctx.cui.ribbon_tab(tab)?.panels.get(*index)?)
+        }
+        TreeTarget::PanelPart(_, Part::Row(_)) => (None, crate::tr!("cui", "row")),
+        TreeTarget::PanelPart(alias, Part::Item(path, index)) => {
+            let item = ctx.cui.ribbon_panel(alias)?.item_at(path, *index)?;
+            (item_picture(item), item_label(item))
+        }
+        TreeTarget::PanelPart(alias, Part::Entry(path, index, entry)) => {
+            let PanelItem::Split(split) = ctx.cui.ribbon_panel(alias)?.item_at(path, *index)?
+            else {
+                return None;
+            };
+            match split.entries().get(*entry)? {
+                SplitEntry::Tool(tool) => {
+                    (Some(tool_icon(tool)), crate::ui::ribbon::tool_label(tool))
+                }
+                SplitEntry::Separator => (None, "———".to_string()),
+            }
+        }
+        _ => return None,
+    })
 }
 
 /// Whether ribbon tab or panel `alias` (as resolved) comes from the
@@ -339,10 +398,7 @@ fn panel_rows<'a>(
                             depth + 2,
                             target.clone(),
                         )
-                        .icon(crate::ui::icons::tool(
-                            crate::ui::toolbars::button::tool_picture(tool, None),
-                            crate::ui::style::kit_metrics::ROW_ICON,
-                        )),
+                        .icon(tool_icon(tool)),
                         SplitEntry::Separator => {
                             row_line(ctx, "———".to_string(), depth + 2, target.clone())
                         }
@@ -373,14 +429,9 @@ pub fn tree_rows<'a>(
                 let key = tab_key(&tab.alias);
                 let open = state.open_ribbon.contains(&key);
                 let target = TreeTarget::RibbonTab(tab.alias.clone());
-                let title = if tab.tree_title().trim().is_empty() {
-                    tab.alias.clone()
-                } else {
-                    crate::ui::toolbars::button::title(tab.tree_title())
-                };
                 out.push(super::tree::drop_target(
                     ctx,
-                    row_line(ctx, title, 2, target.clone())
+                    row_line(ctx, tab_title(tab), 2, target.clone())
                         .fold(open, edit(RibbonEdit::Fold(key)))
                         .view(),
                     target,
@@ -389,10 +440,7 @@ pub fn tree_rows<'a>(
                     continue;
                 }
                 for (index, alias) in tab.panels.iter().enumerate() {
-                    let label = ctx.cui.ribbon_panel(alias).map_or_else(
-                        || alias.clone(),
-                        |p| crate::ui::toolbars::button::title(p.tree_title()),
-                    );
+                    let label = panel_title(ctx, alias);
                     let target = TreeTarget::RibbonTabPanel(tab.alias.clone(), index);
                     // A double-click opens the panel on the Panels node.
                     let reveal = msg(Msg::Reveal(TreeTarget::RibbonPanel(alias.clone())));

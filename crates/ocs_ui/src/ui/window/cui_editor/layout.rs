@@ -123,7 +123,7 @@ pub fn view_window<'a>(ctx: Ctx<'a>) -> Element<'a, Message> {
         }
         _ => files_menu(state).unwrap_or_else(none),
     };
-    let preview = super::drag_preview(state).unwrap_or_else(none);
+    let preview = super::drag_preview(&ctx).unwrap_or_else(none);
     // Reset all keys or aliases? over the window.
     let ask = ctx
         .keys
@@ -253,16 +253,17 @@ fn columns<'a>(ctx: &Ctx<'a>, narrow: bool, margin: f32) -> Element<'a, Message>
     } else {
         Length::Fill
     };
-    let tree = column![
-        tree_head(ctx),
-        scrollable(tree::view(ctx))
-            .id(iced::widget::Id::new(tree::TREE_ID))
-            .direction(scrollable::Direction::Vertical(pl::side_bar()))
-            .style(pl::scroll_style)
-            .height(Length::Fill),
-    ]
-    .spacing(8)
-    .height(list_h);
+    // Only the tree's rows in view are built too (see `tree::view`).
+    let rows = scrollable(tree::view(ctx))
+        .id(iced::widget::Id::new(tree::TREE_ID))
+        .on_scroll(|viewport| msg(Msg::TreeScroll(viewport.absolute_offset().y)))
+        .direction(scrollable::Direction::Vertical(pl::side_bar()))
+        .style(pl::scroll_style)
+        .height(Length::Fill);
+    let rows = iced::widget::sensor(rows)
+        .on_show(|size| msg(Msg::TreeHeight(size.height)))
+        .on_resize(|size| msg(Msg::TreeHeight(size.height)));
+    let tree = column![tree_head(ctx), rows].spacing(8).height(list_h);
     // The Command List's search stays put at its top; its rows scroll, and
     // only those in view are built (see `tools::list`).
     let rows = scrollable(tools::list(ctx))
@@ -466,12 +467,6 @@ fn preview<'a>(ctx: &Ctx<'a>, margin: f32) -> Option<(Element<'a, Message>, f32)
         });
         return Some((layer.into(), reserved));
     }
-    let scroll = pl::PreviewScroll {
-        id: super::PREVIEW_ID,
-        scrolled: ctx.state.preview_x > 0.5,
-        on_scroll: Box::new(|x| msg(Msg::PreviewScroll(x))),
-        on_wheel: Box::new(|dx| msg(Msg::PreviewWheel(dx))),
-    };
     let free = pl::preview_free(
         content,
         height,
@@ -479,7 +474,7 @@ fn preview<'a>(ctx: &Ctx<'a>, margin: f32) -> Option<(Element<'a, Message>, f32)
         room,
         km::CUI_FADE_W,
         pl::WINDOW(),
-        scroll,
+        super::PREVIEW_ID,
     );
     Some((free, reserved))
 }

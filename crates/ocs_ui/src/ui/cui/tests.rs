@@ -1498,6 +1498,50 @@ fn a_later_menu_and_tab_join_a_workspace_that_lists_its_own() {
     assert_eq!(ids(&w.ribbon_tabs), ["home", "mesh"]);
 }
 
+/// A plugin's ribbon tab shows in a workspace that lists its tabs, also in
+/// the shipped ones, which know of no plugin; one taken out stays out.
+#[test]
+fn a_plugins_tab_joins_the_workspaces_until_it_is_taken_out() {
+    use super::merge::Cui;
+    let main = super::main_cui();
+    let mut cui = Cui::new(main.clone(), Vec::new(), Default::default());
+    let mut tabs: Vec<String> = main
+        .ribbon_tabs
+        .iter()
+        .filter_map(|t| crate::ui::ribbon::native::tab_module(&t.alias))
+        .collect();
+    let without: Vec<_> = {
+        cui.set_shipped_tabs(tabs.clone());
+        cui.resolved().workspaces.clone()
+    };
+    tabs.push("acme.tools".into());
+    cui.set_shipped_tabs(tabs.clone());
+    let lists = |cui: &Cui, name: &str| {
+        let workspace = cui.resolved().workspace(name).unwrap();
+        let tabs = workspace.ribbon_tabs.as_ref().unwrap();
+        tabs.iter().any(|t| t.id == "acme.tools")
+    };
+    for before in &without {
+        assert!(lists(&cui, &before.name), "{}", before.name);
+        let now = cui.resolved().workspace(&before.name).unwrap();
+        let more = now.ribbon_tabs.as_ref().unwrap().len();
+        assert_eq!(more, before.ribbon_tabs.as_ref().unwrap().len() + 1);
+    }
+    let name = &without[0].name;
+    let mut user = super::CuiFile::default();
+    super::edit::edit_workspace(&mut user, cui.resolved(), name, |w| {
+        w.ribbon_tabs
+            .as_mut()
+            .unwrap()
+            .retain(|t| t.id != "acme.tools");
+    })
+    .unwrap();
+    let user = super::xml::read(&super::xml::write(&user)).unwrap();
+    cui.set_user(user);
+    assert!(!lists(&cui, name));
+    assert!(lists(&cui, &without[1].name));
+}
+
 mod toolbar_ids {
     use super::super::merge::Cui;
     use super::super::xml::{read, write};

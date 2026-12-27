@@ -38,16 +38,15 @@ impl OpenCADStudio {
                     state.list_view = (offset, height);
                 }
             }
-            Msg::PreviewScroll(offset) => {
+            Msg::TreeScroll(offset) => {
                 if let Some(state) = self.cui_editor.as_mut() {
-                    state.preview_x = offset;
+                    state.tree_view.0 = offset;
                 }
             }
-            Msg::PreviewWheel(dx) => {
-                return Ok(iced::widget::operation::scroll_by(
-                    iced::widget::Id::new(crate::ui::window::cui_editor::PREVIEW_ID),
-                    iced::widget::scrollable::AbsoluteOffset { x: dx, y: 0.0 },
-                ));
+            Msg::TreeHeight(height) => {
+                if let Some(state) = self.cui_editor.as_mut() {
+                    state.tree_view.1 = height;
+                }
             }
             Msg::RevertCommand(id) => {
                 let base = self.cui.base_commands().to_vec();

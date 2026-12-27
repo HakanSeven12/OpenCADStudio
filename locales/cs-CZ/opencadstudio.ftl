@@ -13678,7 +13678,6 @@ cui =
     .ws-prop-default = Výchozí
     .ws-prop-menu-group = Skupina nabídek
     .ws-prop-title = Titulek
-    .ws-prop-diesel = Diesel
     .ws-prop-position = Poloha
     .ws-prop-row = Řádek
     .ws-prop-column = Sloupec

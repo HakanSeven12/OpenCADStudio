@@ -13649,7 +13649,6 @@ cui =
     .ws-prop-default = Alapértelmezett
     .ws-prop-menu-group = Menücsoport
     .ws-prop-title = Cím
-    .ws-prop-diesel = Diesel
     .ws-prop-position = Helyzet
     .ws-prop-row = Sor
     .ws-prop-column = Oszlop

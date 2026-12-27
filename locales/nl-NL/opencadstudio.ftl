@@ -13669,7 +13669,6 @@ cui =
     .ws-prop-default = Standaard
     .ws-prop-menu-group = Menugroep
     .ws-prop-title = Titel
-    .ws-prop-diesel = Diesel
     .ws-prop-position = Positie
     .ws-prop-row = Rij
     .ws-prop-column = Kolom

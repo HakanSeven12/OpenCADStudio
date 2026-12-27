@@ -13583,7 +13583,6 @@ cui =
     .ws-prop-default = Varsayılan
     .ws-prop-menu-group = Menü grubu
     .ws-prop-title = Başlık
-    .ws-prop-diesel = Diesel
     .ws-prop-position = Konum
     .ws-prop-row = Satır
     .ws-prop-column = Sütun

@@ -13660,7 +13660,6 @@ cui =
     .ws-prop-default = 기본값
     .ws-prop-menu-group = 메뉴 그룹
     .ws-prop-title = 제목
-    .ws-prop-diesel = Diesel
     .ws-prop-position = 위치
     .ws-prop-row = 행
     .ws-prop-column = 열

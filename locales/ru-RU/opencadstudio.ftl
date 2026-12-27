@@ -13676,7 +13676,6 @@ cui =
     .ws-prop-default = По умолчанию
     .ws-prop-menu-group = Группа меню
     .ws-prop-title = Заголовок
-    .ws-prop-diesel = Diesel
     .ws-prop-position = Положение
     .ws-prop-row = Строка
     .ws-prop-column = Столбец

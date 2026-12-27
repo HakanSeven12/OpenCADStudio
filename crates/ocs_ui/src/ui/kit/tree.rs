@@ -266,6 +266,15 @@ impl<'a> TreeRow<'a> {
                 self.on_press.as_ref().filter(|_| self.steps),
             )
         });
+        // Out of view in a tree that builds only the rows in view.
+        if let (Some(guides), Some(index)) = (self.guides.as_ref(), index) {
+            if !self.selected && !guides.shows(index) {
+                return Space::new()
+                    .width(Length::Fill)
+                    .height(Length::Fixed(km::TREE_ROW_H))
+                    .into();
+            }
+        }
         if let Some(guides) = self.guides.as_ref() {
             self.on_press = self.on_press.map(|press| guides.wrap(press));
         }

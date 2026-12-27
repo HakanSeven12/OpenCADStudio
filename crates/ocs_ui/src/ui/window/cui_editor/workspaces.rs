@@ -255,6 +255,26 @@ fn entry_target(
     }
 }
 
+/// What row `target` of this page is called, for its preview as it is
+/// dragged.
+pub(super) fn dragged(ctx: &Ctx<'_>, target: &TreeTarget) -> Option<String> {
+    match target {
+        TreeTarget::WsEntry(index) => {
+            let list = ctx.cui.switch_list();
+            let entry = list.get(*index)?;
+            Some(if entry.is_separator() {
+                entry.name.clone()
+            } else {
+                crate::ui::cui::workspace_title(&entry.name)
+            })
+        }
+        TreeTarget::WsItem(name, which, index) => {
+            Some(entry_label(ctx, ctx.cui.workspace(name)?, *which, *index).0)
+        }
+        _ => None,
+    }
+}
+
 fn panel_label(panel: &WsPanel) -> (String, bool) {
     let title = if panel.title.trim().is_empty() {
         panel.id.clone()
@@ -821,7 +841,6 @@ fn item_props<'a>(
                 prop_row(crate::tr!("cui", "ws-prop-title"), pick_select(&id, menus)),
                 grey(crate::tr!("cui", "ws-prop-id"), &id),
                 display(),
-                grey(crate::tr!("cui", "ws-prop-diesel"), ""),
             ]
         }
         WsList::Toolbars => {

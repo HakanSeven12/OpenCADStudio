@@ -166,8 +166,8 @@ pub struct CuiFile {
     /// written: one the list leaves out that is not among them came later,
     /// and is added (see `merge`). Empty: none kept.
     pub workspace_known: Vec<String>,
-    /// The ribbon tabs that come with OCS, by id, in tab-row order. Not
-    /// read or written: set by the app, for the merge and the edits.
+    /// The ribbon tabs that come with OCS and those of the plugins, by id,
+    /// in tab-row order. Not read or written: set by the app, for the merge and the edits.
     pub shipped_tabs: Vec<String>,
     /// The user's own ribbon panels.
     pub ribbon_panels: Vec<ribbon::RibbonPanelDef>,

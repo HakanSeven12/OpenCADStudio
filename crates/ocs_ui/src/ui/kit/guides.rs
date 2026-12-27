@@ -40,6 +40,8 @@ struct Lines {
     wrap: Option<Wrap>,
     /// ... and what a press on each row sends, for Up and Down.
     presses: Vec<Option<Message>>,
+    /// The rows in view, when only those are built ([`Guides::show_only`]).
+    shown: Option<std::ops::Range<usize>>,
 }
 
 impl Guides {
@@ -78,6 +80,21 @@ impl Guides {
             Some(wrap) => wrap(press),
             None => press,
         }
+    }
+
+    /// Build only `rows` of the tree (and the picked row, so it can be
+    /// found): the others are blank, as high as a row.
+    pub fn show_only(&self, rows: std::ops::Range<usize>) {
+        self.0.borrow_mut().shown = Some(rows);
+    }
+
+    /// Whether row `index` is built, not blank.
+    pub(super) fn shows(&self, index: usize) -> bool {
+        let lines = self.0.borrow();
+        lines
+            .shown
+            .as_ref()
+            .is_none_or(|rows| rows.contains(&index))
     }
 
     /// Count a row at `depth` that is not built (off screen in a list that

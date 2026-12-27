@@ -102,8 +102,8 @@ impl OpenCADStudio {
         self.refresh_cui_bindings();
     }
 
-    /// The customization learns the ribbon tabs that come with OCS, so a
-    /// workspace listing its tabs gets one added since.
+    /// The customization learns the ribbon tabs that come with OCS and those
+    /// of the plugins, so a workspace listing its tabs gets one added since.
     pub(in crate::app) fn publish_shipped_tabs(&mut self) {
         let tabs = self
             .ribbon
@@ -111,7 +111,12 @@ impl OpenCADStudio {
             .into_iter()
             .filter(|(id, _)| !matches!(*id, "table_cell" | "text_editor"))
             .map(|(id, _)| id.to_string())
-            .collect();
+            .collect::<Vec<_>>();
+        // The Customize window's working copy too: Apply puts it in effect.
+        let state = self.cui_editor.as_mut();
+        if let Some(draft) = state.and_then(|state| state.draft.as_mut()) {
+            draft.cui.set_shipped_tabs(tabs.clone());
+        }
         self.cui.set_shipped_tabs(tabs);
     }
 

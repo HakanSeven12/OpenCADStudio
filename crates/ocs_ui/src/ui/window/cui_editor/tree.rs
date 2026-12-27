@@ -9,6 +9,7 @@ use iced::Element;
 use super::{msg, Ctx, Drag, Msg, Node, TreeTarget};
 use crate::ui::cui::{ControlKind, CuiFile, Toolbar, ToolbarItem};
 use crate::ui::message::Message;
+use crate::ui::style::kit_metrics as km;
 
 /// An item's line in the tree.
 pub fn item_label(cui: &CuiFile, item: &ToolbarItem) -> String {
@@ -257,19 +258,71 @@ pub(super) fn panel_icon<'a>() -> Element<'a, Message> {
 /// An item's picture in the tree: a tool's icon, a flyout's face (its own
 /// picture, else its toolbar's first tool), a control's, else a blank.
 fn item_icon<'a>(cui: &CuiFile, item: &ToolbarItem) -> Element<'a, Message> {
+    item_picture(cui, item).unwrap_or_else(|| {
+        iced::widget::Space::new()
+            .width(km::ROW_ICON)
+            .height(km::ROW_ICON)
+            .into()
+    })
+}
+
+/// [`item_icon`], `None` for an item without a picture.
+fn item_picture<'a>(cui: &CuiFile, item: &ToolbarItem) -> Option<Element<'a, Message>> {
     use crate::ui::toolbars::button::{flyout_face, tool_picture};
-    let km = crate::ui::style::kit_metrics::ROW_ICON;
     let picture = match item {
         ToolbarItem::Tool(tool) => Some(tool_picture(tool, None)),
         ToolbarItem::Flyout(flyout) => flyout_face(cui, flyout, &Default::default())
             .map(|tool| tool_picture(tool, flyout.own_icon.as_ref())),
-        ToolbarItem::Control(..) => return control_icon(),
+        ToolbarItem::Control(..) => return Some(control_icon()),
         _ => None,
     };
-    match picture {
-        Some(bytes) => crate::ui::icons::tool(bytes, km),
-        None => iced::widget::Space::new().width(km).height(km).into(),
+    picture.map(|bytes| crate::ui::icons::tool(bytes, km::ROW_ICON))
+}
+
+/// The picture (if it has one) and the title of the tree's row `target`,
+/// for its preview as it is dragged.
+pub(super) fn dragged<'a>(
+    ctx: &Ctx<'_>,
+    target: &TreeTarget,
+) -> Option<(Option<Element<'a, Message>>, String)> {
+    let item = match target {
+        TreeTarget::ToolbarItem(alias, index) => ctx.cui.toolbar(alias)?.items.get(*index)?,
+        TreeTarget::QatItem(index) => ctx.cui.qat.as_ref()?.items.get(*index)?,
+        TreeTarget::Menu((top, path)) => return dragged_menu_entry(ctx.cui, top, path),
+        TreeTarget::WsEntry(_) | TreeTarget::WsItem(..) => {
+            return super::workspaces::dragged(ctx, target).map(|title| (None, title));
+        }
+        _ => return super::ribbon::dragged(ctx, target),
+    };
+    Some((item_picture(ctx.cui, item), item_label(ctx.cui, item)))
+}
+
+/// [`dragged`] for the entry at `path` of menu `top`.
+fn dragged_menu_entry<'a>(
+    cui: &CuiFile,
+    top: &str,
+    path: &[usize],
+) -> Option<(Option<Element<'a, Message>>, String)> {
+    use crate::ui::cui::MenuItem;
+    use crate::ui::menu_bar::shown_title;
+    let (last, parents) = path.split_last()?;
+    let mut menu = cui.menu(top).or_else(|| cui.shortcut_menu(top))?;
+    for index in parents {
+        menu = match menu.items.get(*index)? {
+            MenuItem::Sub(sub) => sub,
+            _ => return None,
+        };
     }
+    Some(match menu.items.get(*last)? {
+        MenuItem::Item(tool) => (
+            crate::ui::cui::tool_icon(tool)
+                .map(|bytes| crate::ui::icons::tool(bytes, km::ROW_ICON)),
+            shown_title(&tool.title),
+        ),
+        MenuItem::Sub(sub) => (None, shown_title(&sub.title)),
+        MenuItem::Kept(text) => (None, kept_label(text)),
+        MenuItem::Separator => (None, "———".to_string()),
+    })
 }
 
 /// A menu item's row with its tool's icon; one without an icon (Enter,
@@ -339,15 +392,43 @@ pub const TREE_ID: &str = "cui-tree";
 
 /// The tree: the main file's group with the page's nodes under it, then
 /// each loaded partial file that adds something to the page, with what it
-/// adds under the same nodes.
+/// adds under the same nodes. Only the rows in view are built, the others
+/// are blank.
 pub fn view<'a>(ctx: &Ctx<'a>) -> Element<'a, Message> {
+    let (offset, height) = ctx.state.tree_view;
+    if height <= 0.0 {
+        return column(rows(ctx, None)).into();
+    }
+    let in_view = |offset: f32| {
+        let first = ((offset.max(0.0) / km::TREE_ROW_H) as usize).saturating_sub(OVERSCAN);
+        let shown = (height / km::TREE_ROW_H).ceil() as usize + 2 * OVERSCAN;
+        Some(first..first + shown)
+    };
+    let out = rows(ctx, in_view(offset));
+    // A tree that got shorter (another page, a fold) shows its end, and
+    // does not tell when all of it fits.
+    let end = (out.len() as f32 * km::TREE_ROW_H - height).max(0.0);
+    if offset > end {
+        return column(rows(ctx, in_view(end))).into();
+    }
+    column(out).into()
+}
+
+/// The rows built above and under those in view.
+const OVERSCAN: usize = 4;
+
+/// The tree's rows from the top; of `shown`, only those are built.
+fn rows<'a>(ctx: &Ctx<'a>, shown: Option<std::ops::Range<usize>>) -> Vec<Element<'a, Message>> {
     ctx.new_keyed_tree(super::KeyList::Tree);
+    if let Some(shown) = shown {
+        ctx.guides.borrow().show_only(shown);
+    }
     let mut rows: Vec<Element<'a, Message>> = Vec::new();
     group_rows(ctx, None, &mut rows);
     for partial in partial_files(ctx) {
         group_rows(ctx, Some(partial.group.as_str()), &mut rows);
     }
-    column(rows).into()
+    rows
 }
 
 /// The key a group's or node's fold is kept under in `State::folded`.

@@ -678,6 +678,12 @@ impl OpenCADStudio {
     pub(in crate::app) fn rebuild_ribbon_modules(&mut self) {
         let modules = crate::plugin::ribbon_modules_enabled(&self.plugin_ui.disabled_plugins);
         self.ribbon.set_modules(modules);
+        // The workspaces list the plugins' tabs as they are now. At start
+        // the customization file is read later, and learns them then.
+        if self.cui.has_shipped_tabs() {
+            self.publish_shipped_tabs();
+            self.show_user_ribbon();
+        }
         // Stage S07: with the tabs rebuilt, the declared commands' buttons
         // take their selection state again (fresh modules start enabled;
         // commands with `applies_to` kinds follow the live selection).

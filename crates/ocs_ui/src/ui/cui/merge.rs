@@ -133,8 +133,13 @@ impl Cui {
         &self.main
     }
 
-    /// The ribbon tabs that come with OCS, by id: a workspace listing its
-    /// tabs gets one added since it was written.
+    /// Whether the ribbon tabs were told (see [`Self::set_shipped_tabs`]).
+    pub fn has_shipped_tabs(&self) -> bool {
+        !self.shipped_tabs.is_empty()
+    }
+
+    /// The ribbon tabs that come with OCS and those of the plugins, by id:
+    /// a workspace listing its tabs gets one added since it was written.
     pub fn set_shipped_tabs(&mut self, tabs: Vec<String>) {
         if self.shipped_tabs != tabs {
             self.shipped_tabs = tabs;
@@ -418,6 +423,7 @@ impl Cui {
         out.shipped_tabs = self.shipped_tabs.clone();
         own_menus_for_all(&mut out, &self.partials);
         add_newer_entries(&mut out, &self.partials);
+        add_plugin_tabs(&mut out, &self.main);
         out.workspace_list = Some(switch_list(&self.main, &self.partials, user_list, &out));
         command::resolve(&mut out);
         self.toolboxes = out.toolbox_index();
@@ -890,6 +896,28 @@ fn add_newer_entries(out: &mut CuiFile, partials: &[CuiFile]) {
         }
         if let Some(list) = workspace.ribbon_tabs.as_mut() {
             add_newer(list, &tabs, &workspace.known_tabs);
+        }
+    }
+}
+
+/// A workspace that lists its ribbon tabs shows those of the plugins too,
+/// after its own: no file lists them. One the user took out of the list
+/// (the workspace knew of it) stays out.
+fn add_plugin_tabs(out: &mut CuiFile, main: &CuiFile) {
+    let shipped = |id: &str| {
+        let alias = crate::ui::ribbon::native::tab_alias(id);
+        main.ribbon_tab(&alias).is_some()
+    };
+    let plugins: Vec<&String> = out.shipped_tabs.iter().filter(|id| !shipped(id)).collect();
+    for workspace in &mut out.workspaces {
+        let Some(list) = workspace.ribbon_tabs.as_mut() else {
+            continue;
+        };
+        for id in &plugins {
+            let listed = list.iter().any(|tab| tab.id.eq_ignore_ascii_case(id));
+            if !listed && !has(&workspace.known_tabs, id) {
+                list.push(super::WsRef::new((*id).clone()));
+            }
         }
     }
 }

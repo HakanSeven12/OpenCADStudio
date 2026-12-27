@@ -300,7 +300,10 @@ pub fn picked(ctx: &Ctx<'_>) -> TreeTarget {
         Node::Workspaces => return state.ws_pick.clone().unwrap_or(TreeTarget::WsRoot),
         Node::Keyboard | Node::Aliases => None,
     };
-    picked.unwrap_or(TreeTarget::Group)
+    picked.unwrap_or_else(|| match &state.tools_pick {
+        Some(file @ TreeTarget::Partial(_)) => file.clone(),
+        _ => TreeTarget::Group,
+    })
 }
 
 /// The tree bar's actions for the picked row (see [`Actions`]).
@@ -332,8 +335,8 @@ pub fn actions(ctx: &Ctx<'_>) -> Actions {
 }
 
 /// The menu + opens: what the picked row's right-click menu makes and adds
-/// (its New and Add rows, a separator among them), or what the page makes
-/// when that menu adds nothing.
+/// (its New and Add rows, a separator among them), and always what the
+/// page makes.
 pub fn add_items(ctx: &Ctx<'_>) -> Vec<Item> {
     // `new-partial` makes a file, not a part of one.
     let is_add = |key: &&&str| {
@@ -353,63 +356,62 @@ pub fn add_items(ctx: &Ctx<'_>) -> Vec<Item> {
             _ => false,
         })
         .collect();
-    if out.is_empty() {
-        if let Some((tip, m)) = add_action(ctx, &target) {
-            out.push(Item::new(tip, m));
-        }
+    // What the page makes comes last, once.
+    let made: Vec<Item> = page_items(ctx, &target)
+        .into_iter()
+        .filter(|new| !out.iter().any(|item| same_label(item, new)))
+        .collect();
+    if !out.is_empty() && !made.is_empty() {
+        out.push(Item::Separator);
     }
+    out.extend(made);
     out
 }
 
-/// What + adds on the page shown: a workspace, a ribbon tab or panel (by
-/// the folder the picked row is in), a toolbar, a Quick Access Toolbar
-/// tool, a menu or a right-click menu.
-fn add_action(ctx: &Ctx<'_>, target: &TreeTarget) -> Option<(String, Message)> {
+/// Whether two rows say the same, the "…" of a dialog aside.
+fn same_label(a: &Item, b: &Item) -> bool {
+    match (a, b) {
+        (Item::Action { label: a, .. }, Item::Action { label: b, .. }) => bare(a) == bare(b),
+        _ => false,
+    }
+}
+
+/// What the page shown makes, whatever row is picked: a workspace, a ribbon
+/// tab and panel, a toolbar, a Quick Access Toolbar tool, a menu or a
+/// right-click menu; in partial file's row `target`, into that file.
+fn page_items(ctx: &Ctx<'_>, target: &TreeTarget) -> Vec<Item> {
     use super::ribbon::RibbonEdit;
-    Some(match ctx.state.node {
-        Node::Workspaces => (
-            crate::tr!("cui", "new-workspace"),
-            msg(Msg::Dialog(Some(Dialog::Title(
-                TitleFor::Workspace(None),
-                String::new(),
-            )))),
-        ),
-        Node::RibbonTabs | Node::RibbonPanels => {
-            let panels = match target {
-                TreeTarget::RibbonNode(node, _) => *node == Node::RibbonPanels,
-                TreeTarget::RibbonPanel(_) | TreeTarget::PanelPart(..) => true,
-                TreeTarget::TabRule(_) | TreeTarget::TabRuleTab(..) => true,
-                _ => false,
-            };
-            let edit = match target {
-                TreeTarget::RibbonNode(node, Some(group)) => {
-                    RibbonEdit::NewIn(group.clone(), *node == Node::RibbonTabs)
-                }
-                _ if panels => RibbonEdit::NewPanel,
-                _ => RibbonEdit::NewTab,
-            };
-            let tip = if panels {
-                crate::tr!("cui", "new-panel")
-            } else {
-                crate::tr!("cui", "new-tab")
-            };
-            (tip, msg(Msg::Ribbon(edit)))
+    let into = match target {
+        TreeTarget::Partial(group) | TreeTarget::RibbonNode(_, Some(group)) => Some(group.clone()),
+        _ => None,
+    };
+    match ctx.state.node {
+        Node::Workspaces => {
+            vec![item!(dialog "new-workspace", title_dialog(TitleFor::Workspace(None)))]
         }
-        Node::Toolbars => (
-            crate::tr!("cui", "new-toolbar"),
-            msg(title_dialog(TitleFor::Toolbar(None))),
-        ),
-        Node::Qat => (crate::tr!("cui", "add-tool"), msg(add_tool())),
-        Node::Menus => (
-            crate::tr!("cui", "new-menu"),
-            msg(title_dialog(TitleFor::Menu(None))),
-        ),
-        Node::ShortcutMenus => (
-            crate::tr!("cui", "new-context-menu"),
-            msg(append_context_menu(None)),
-        ),
-        Node::Keyboard | Node::Aliases => return None,
-    })
+        Node::RibbonTabs | Node::RibbonPanels => {
+            let (tab, panel) = match into {
+                Some(group) => (
+                    RibbonEdit::NewIn(group.clone(), true),
+                    RibbonEdit::NewIn(group, false),
+                ),
+                None => (RibbonEdit::NewTab, RibbonEdit::NewPanel),
+            };
+            vec![
+                item!("new-tab", Msg::Ribbon(tab)),
+                item!("new-panel", Msg::Ribbon(panel)),
+            ]
+        }
+        Node::Toolbars => {
+            vec![item!(dialog "new-toolbar", title_dialog(TitleFor::Toolbar(into)))]
+        }
+        Node::Qat => vec![item!(dialog "add-tool", add_tool())],
+        Node::Menus => vec![item!(dialog "new-menu", title_dialog(TitleFor::Menu(into)))],
+        Node::ShortcutMenus => {
+            vec![item!(dialog "new-context-menu", append_context_menu(into))]
+        }
+        Node::Keyboard | Node::Aliases => Vec::new(),
+    }
 }
 
 /// The icon of a menu row labelled by `cui` key `key`: a plus on what adds,

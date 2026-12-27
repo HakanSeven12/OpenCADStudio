@@ -13668,7 +13668,6 @@ cui =
     .ws-prop-default = Mặc định
     .ws-prop-menu-group = Nhóm menu
     .ws-prop-title = Tiêu đề
-    .ws-prop-diesel = Diesel
     .ws-prop-position = Vị trí
     .ws-prop-row = Hàng
     .ws-prop-column = Cột

@@ -13668,7 +13668,6 @@ cui =
     .ws-prop-default = Oletus
     .ws-prop-menu-group = Valikkoryhmä
     .ws-prop-title = Otsikko
-    .ws-prop-diesel = Diesel
     .ws-prop-position = Sijainti
     .ws-prop-row = Rivi
     .ws-prop-column = Sarake

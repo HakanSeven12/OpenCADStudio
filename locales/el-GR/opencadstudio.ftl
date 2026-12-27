@@ -13671,7 +13671,6 @@ cui =
     .ws-prop-default = Προεπιλογή
     .ws-prop-menu-group = Ομάδα μενού
     .ws-prop-title = Τίτλος
-    .ws-prop-diesel = Diesel
     .ws-prop-position = Θέση
     .ws-prop-row = Σειρά
     .ws-prop-column = Στήλη

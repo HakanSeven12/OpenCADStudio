@@ -146,7 +146,7 @@ A new workspace starts with the default workspace's menus, toolbars and ribbon t
 Properties:
 
 - **Workspace**: Name, ID, Description (the tip in the switch lists), Display (whether the switch lists show it), Default (used at the first start and when the current one is gone), Menu bar and Ribbon (On, Off or Don't change), the Quick Access Toolbar (Don't change, Hidden, In title bar, Before ribbon tabs or Below ribbon) and the toolbar button size.
-- **Menu**, **Toolbar**, **Ribbon tab**: which one (ID) and whether it shows. A workspace that lists menus shows only those, in that order; one that lists ribbon tabs shows only those, in that order. The ribbon tabs and panels you hide belong to the workspace you hide them in, and a menu or tab that a later version of OCS adds is added to a workspace that lists its own.
+- **Menu**, **Toolbar**, **Ribbon tab**: which one (ID) and whether it shows. A workspace that lists menus shows only those, in that order; one that lists ribbon tabs shows only those, in that order. The ribbon tabs and panels you hide belong to the workspace you hide them in, and a menu or tab that a later version of OCS adds is added to a workspace that lists its own. The ribbon tab of a plugin shows in every workspace, until you hide it or take it out there.
 - **Palette**: Display (Yes, No or Don't change) and where it goes: Floating with its place and size, docked Left or Right with its order and width, or Don't change.
 - **On Switch tool**: the command it runs. The tools run in order each time you switch to the workspace, not at start-up and not when you press Apply.
 

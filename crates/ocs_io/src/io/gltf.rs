@@ -235,37 +235,68 @@ impl File<'_> {
             return None;
         }
         let count = accessor.get("count")?.as_u64()? as usize;
-        let view = list(self.root, "bufferViews").get(accessor.get("bufferView")?.as_u64()? as usize)?;
+        let normalized = accessor.get("normalized").and_then(Value::as_bool).unwrap_or(false);
+        let component = accessor.get("componentType")?.as_u64()?;
+        let sparse = accessor.get("sparse");
+        let mut out = match accessor.get("bufferView").and_then(Value::as_u64) {
+            Some(_) => self.elements(accessor, component, count, width, normalized)?,
+            // Without a view the elements are zeros the sparse ones replace:
+            // no more of them than a mesh could use.
+            None => {
+                let mut zeros = Vec::new();
+                zeros.try_reserve_exact(sparse.map(|_| count)?).ok()?;
+                zeros.resize(count, [0.0; 3]);
+                zeros
+            }
+        };
+        if let Some(sparse) = sparse {
+            let changed = sparse.get("count")?.as_u64()? as usize;
+            let (at, values) = (sparse.get("indices")?, sparse.get("values")?);
+            let places = self.elements(at, at.get("componentType")?.as_u64()?, changed, 1, false)?;
+            let values = self.elements(values, component, changed, width, normalized)?;
+            for (place, value) in places.into_iter().zip(values) {
+                *out.get_mut(place[0] as usize)? = value;
+            }
+        }
+        Some(out)
+    }
+
+    /// `count` elements of `width` components of type `component`, from the
+    /// buffer view and offset `source` names.
+    fn elements(
+        &self,
+        source: &Value,
+        component: u64,
+        count: usize,
+        width: usize,
+        normalized: bool,
+    ) -> Option<Vec<[f64; 3]>> {
+        let view = list(self.root, "bufferViews").get(source.get("bufferView")?.as_u64()? as usize)?;
         let buffer = self.buffers.get(view.get("buffer")?.as_u64()? as usize)?.as_deref()?;
         let offset = |v: &Value| v.get("byteOffset").and_then(Value::as_u64).unwrap_or(0) as usize;
-        let start = offset(view) + offset(accessor);
-        let normalized = accessor.get("normalized").and_then(Value::as_bool).unwrap_or(false);
-        let (size, read): (usize, fn(&[u8]) -> f64) = match accessor.get("componentType")?.as_u64()? {
-            5120 => (1, |b| b[0] as i8 as f64),
-            5121 => (1, |b| b[0] as f64),
-            5122 => (2, |b| i16::from_le_bytes([b[0], b[1]]) as f64),
-            5123 => (2, |b| u16::from_le_bytes([b[0], b[1]]) as f64),
-            5125 => (4, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as f64),
-            5126 => (4, |b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]) as f64),
+        let start = offset(view).checked_add(offset(source))?;
+        let (size, read, full): (usize, fn(&[u8]) -> f64, f64) = match component {
+            5120 => (1, |b| b[0] as i8 as f64, 127.0),
+            5121 => (1, |b| b[0] as f64, 255.0),
+            5122 => (2, |b| i16::from_le_bytes([b[0], b[1]]) as f64, 32767.0),
+            5123 => (2, |b| u16::from_le_bytes([b[0], b[1]]) as f64, 65535.0),
+            5125 => (4, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as f64, 1.0),
+            5126 => (4, |b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]) as f64, 1.0),
             _ => return None,
         };
-        let range = match accessor.get("componentType")?.as_u64()? {
-            5120 if normalized => 127.0,
-            5121 if normalized => 255.0,
-            5122 if normalized => 32767.0,
-            5123 if normalized => 65535.0,
-            _ => 1.0,
-        };
+        let range = if normalized { full } else { 1.0 };
         let stride = view
             .get("byteStride")
             .and_then(Value::as_u64)
+            .filter(|s| *s > 0)
             .map_or(size * width, |s| s as usize);
         (0..count)
             .map(|n| {
-                let at = start + n * stride;
+                let at = n.checked_mul(stride)?.checked_add(start)?;
+                let element = buffer.get(at..at.checked_add(size * width)?)?;
                 let mut out = [0.0; 3];
-                for (k, slot) in out.iter_mut().take(width).enumerate() {
-                    *slot = read(buffer.get(at + k * size..at + (k + 1) * size)?) / range;
+                for (slot, bytes) in out.iter_mut().zip(element.chunks_exact(size)) {
+                    *slot = read(bytes) / range;
                     if normalized {
                         // The lowest signed value stands for -1 too.
                         *slot = slot.max(-1.0);
@@ -323,6 +354,44 @@ mod tests {
                     "uri": "data:application/octet-stream;base64,{data}"}}]}}"#
         )
         .into_bytes()
+    }
+
+    /// A sparse accessor lists only the elements that differ from its view,
+    /// or from zero when it has none (a moved copy of a mesh's points).
+    #[test]
+    fn sparse_positions_are_read() {
+        let floats = |v: &[f32]| v.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
+        // Three corners, then the places 1 and 2, then their new values.
+        let mut data = floats(&[5.0, 0.0, 0.0, 6.0, 0.0, 0.0, 7.0, 0.0, 0.0]);
+        data.extend([1, 0, 2, 0]);
+        data.extend(floats(&[1.0, 0.0, 0.0, 0.0, 1.0, 0.0]));
+        let file = |view: bool, place: &str| {
+            let sparse = format!(
+                r#", "componentType": 5126, "sparse": {{"count": 2,
+                    "indices": {{"bufferView": 0, "byteOffset": {place}, "componentType": 5123}},
+                    "values": {{"bufferView": 0, "byteOffset": 40}}}}"#
+            );
+            let gltf = String::from_utf8(triangle("", &sparse, &data)).unwrap();
+            match view {
+                true => gltf,
+                false => gltf.replace(r#"{"bufferView": 0, "count": 3"#, r#"{"count": 3"#),
+            }
+        };
+        assert_eq!(
+            corners(file(true, "36").as_bytes()),
+            [[5.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]
+        );
+        assert_eq!(
+            corners(file(false, "36").as_bytes()),
+            [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]
+        );
+        // Damaged: a place past the end, an offset past every number, more
+        // elements than memory holds.
+        let far = u64::MAX.to_string();
+        assert!(parse_gltf(file(true, "40").as_bytes(), None, 1.0).is_none());
+        assert!(parse_gltf(file(true, &far).as_bytes(), None, 1.0).is_none());
+        let many = file(false, "36").replace(r#""count": 3"#, &format!(r#""count": {far}"#));
+        assert!(parse_gltf(many.as_bytes(), None, 1.0).is_none());
     }
 
     /// The corners of the first face, in its order.

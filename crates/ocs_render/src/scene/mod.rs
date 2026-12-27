@@ -72,6 +72,7 @@ pub mod surface_tie;
 pub mod text;
 pub mod true_curves;
 pub mod view;
+mod view_history;
 
 // Topic submodules split out of this root (each contributes `impl Scene`
 // blocks and/or free functions). Pure text-move from the original mod.rs.
@@ -3780,20 +3781,6 @@ pub struct PlanLock {
     pub seen: u64,
 }
 
-#[derive(Clone)]
-enum ViewSnapshot {
-    Main {
-        layout: String,
-        tile: usize,
-        camera: Camera,
-    },
-    Floating {
-        layout: String,
-        handle: Handle,
-        viewport: Box<document::entities::Viewport>,
-    },
-}
-
 /// Gap (pixels) between Model panes — the `pane_grid` spacing and the visible
 /// divider width. The renderer derives tile rects through this same spacing so
 /// the drawn viewports line up exactly with the pane_grid layout.
@@ -5090,10 +5077,9 @@ impl Highlights {
 /// navigation timing and the background colours.
 pub struct ViewState {
     pub camera: Rc<RefCell<Camera>>,
-    /// View saved immediately before the latest navigation operation. ZOOM
-    /// Previous swaps with this snapshot, allowing the user to toggle between
-    /// the two most recent views without touching drawing history.
-    previous_view: Option<ViewSnapshot>,
+    /// The views before and after this one, for ZOOM Previous and ZOOM Next.
+    /// Not part of the drawing history.
+    history: view_history::ViewHistory,
     /// Model-space tiled viewport layout. One full-window tile by default;
     /// the split buttons / VPORTS subdivide the active tile.
     pub model_tiles: RefCell<Vec<ModelTile>>,
@@ -5170,7 +5156,7 @@ impl ViewState {
     fn new() -> Self {
         Self {
             camera: Rc::new(RefCell::new(Camera::default())),
-            previous_view: None,
+            history: Default::default(),
             model_tiles: RefCell::new(vec![ModelTile {
                 rect: iced::Rectangle {
                     x: 0.0,

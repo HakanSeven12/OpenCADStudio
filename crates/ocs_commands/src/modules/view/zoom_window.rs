@@ -73,6 +73,7 @@ impl CadCommand for ZoomWindowCommand {
             CmdOption::new("Center", "C"),
             CmdOption::new("Extents", "E"),
             CmdOption::new("Previous", "P"),
+            CmdOption::new("Next", "N"),
             CmdOption::new("Object", "O"),
             CmdOption::new("All", "A"),
             CmdOption::new("Dynamic", "D"),
@@ -113,6 +114,7 @@ impl CadCommand for ZoomWindowCommand {
             }
             "E" | "EXTENTS" => "ZOOM EXTENTS",
             "P" | "PREVIOUS" => "ZOOM PREVIOUS",
+            "N" | "NEXT" => "ZOOM NEXT",
             "O" | "OBJECT" => "ZOOM OBJECT",
             "A" | "ALL" => "ZOOM ALL",
             "D" | "DYNAMIC" => "ZOOM DYNAMIC",

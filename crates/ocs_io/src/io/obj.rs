@@ -34,7 +34,8 @@ pub fn parse_obj(src: &str) -> Option<Vec<Mesh>> {
     // A backslash at the end of a line continues it on the next.
     let src = src.replace("\\\r\n", " ").replace("\\\n", " ");
     for line in src.lines() {
-        let line = line.trim();
+        // A comment runs to the end of the line, also behind a statement.
+        let line = line.split('#').next().unwrap_or("");
         let mut parts = line.split_whitespace();
         match parts.next().unwrap_or("") {
             "v" => {
@@ -124,6 +125,14 @@ mod tests {
         let roof = &meshes[1];
         assert_eq!(roof.vertices.len(), 3);
         assert_eq!(roof.vertices[2].z, 1.0);
+    }
+
+    #[test]
+    fn a_comment_behind_a_statement_is_no_part_of_it() {
+        let src = "# box\nv 0 0 0 # origin\nv 1 0 0\nv 1 1 0\nf 1 2 3 # front\nf 3 2 1#back\n#f 1 2 3\n";
+        let meshes = parse_obj(src).unwrap();
+        assert_eq!(meshes[0].faces.len(), 2);
+        assert_eq!(meshes[0].faces[1].vertices.len(), 3);
     }
 
     /// Long faces are often written over several lines.

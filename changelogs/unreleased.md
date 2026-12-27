@@ -29,6 +29,7 @@
 
 ## Fixes for scripts, plots and damaged files
 
+- **PDF plots:** a long straight edge of a solid fill between two rounded corners, such as the web of a steel section, stays straight and no longer bows out of its outline (#6020).
 - **STEP import:** tubes and other bodies whose edges lie a little off their faces are no longer dropped. Bodies that cannot be imported are named as an error, a large assembly is read on every processor core, and its big solids are built in the background (#6001).
 - **Opening large references:** a big solid that is built in the background no longer makes the whole drawing build its lines a second time when it arrives (#6002).
 - **Solids at survey coordinates:** moving a solid, and uniting, subtracting or intersecting solids, takes the same time far from the origin as near it. Two plain cylinders took some 20 s to unite, and two partly over each other were refused (#6012).

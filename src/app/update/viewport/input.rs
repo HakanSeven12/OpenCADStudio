@@ -1242,9 +1242,16 @@ impl OpenCADStudio {
                 loop {
                     if let Some(wires) = next.take() {
                         weak = Arc::downgrade(&wires);
-                        let built = Arc::new(
-                            crate::scene::pick::interaction_index::InteractionIndex::build(&wires),
-                        );
+                        // Task::perform still polls on the GUI executor, which
+                        // normally has one worker. Building a large Model index
+                        // there can stall redraws on a layout switch. Await
+                        // just the CPU work here so replacements stay serial.
+                        use crate::scene::pick::interaction_index::InteractionIndex;
+                        let build = move || Arc::new(InteractionIndex::build(&wires));
+                        #[cfg(not(target_arch = "wasm32"))]
+                        let built = smol::unblock(build).await;
+                        #[cfg(target_arch = "wasm32")]
+                        let built = build();
                         #[cfg(not(target_arch = "wasm32"))]
                         if projected {
                             built.prepare_screen_in_background();

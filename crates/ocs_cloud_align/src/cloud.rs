@@ -304,12 +304,22 @@ impl KdTree {
     /// Every point within the given radius, and how far each one is.
     pub fn within_radius(&self, p: Vec3, radius: f64) -> Vec<(u32, f64)> {
         let mut out = Vec::new();
-        if self.nodes.is_empty() || radius <= 0.0 {
-            return out;
-        }
-        let r2 = radius * radius;
-        self.collect(0, p, r2, &mut out);
+        self.within_radius_into(p, radius, &mut out);
         out
+    }
+
+    /// [`KdTree::within_radius`] into a list that is used again.
+    pub fn within_radius_into(&self, p: Vec3, radius: f64, out: &mut Vec<(u32, f64)>) {
+        out.clear();
+        if self.nodes.is_empty() || radius <= 0.0 {
+            return;
+        }
+        self.collect(0, p, radius * radius, out);
+    }
+
+    /// The points the tree was built over, in their own order.
+    pub fn points(&self) -> &[Vec3] {
+        &self.points
     }
 
     fn collect(&self, node_id: i32, p: Vec3, r2: f64, out: &mut Vec<(u32, f64)>) {
@@ -473,6 +483,42 @@ impl CloudIndex {
     }
 }
 
+/// The plane through a patch of points.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Patch {
+    /// Square to the plane. Only a line: which way it points says nothing.
+    pub normal: Vec3,
+    /// The spread square to the plane as a share of the widest spread, both
+    /// as variances: 0 for a plane, near 1 for a scatter.
+    pub flatness: f64,
+    /// The narrower spread in the plane as a share of the widest one: 0 for
+    /// points on a line, which have no normal, near 1 for a round patch.
+    pub breadth: f64,
+}
+
+/// The one calculation of a normal: the plane through the points `near`.
+pub fn patch(points: &[Vec3], near: &[(u32, f64)]) -> Patch {
+    let mean = mean_of(points, near);
+    let cov = covariance(points, near, mean);
+    let (vals, vecs) = sym3_eigen(&cov);
+    // the smallest eigenvalue belongs to the normal: its eigenvector is the
+    // first column of the matrix
+    let normal = Vec3::new(vecs.m[0], vecs.m[3], vecs.m[6]);
+    let big = vals[2].abs().max(1e-30);
+    Patch { normal, flatness: vals[0].abs() / big, breadth: vals[1].abs() / big }
+}
+
+/// The normal of a patch at `at`, turned to the side it is seen from: towards
+/// the scanner when it is known. When it is not, the side is picked by a fixed
+/// rule and means nothing.
+pub fn turned(normal: Vec3, at: Vec3, scanner: Option<Vec3>) -> Vec3 {
+    match scanner {
+        Some(s) if normal.dot(s - at) < 0.0 => -normal,
+        Some(_) => normal,
+        None => side_of_line(normal),
+    }
+}
+
 /// Normals from the neighbours within the radius, and how flat each
 /// neighbourhood is, with the normal looking the way the scanner looks.
 ///
@@ -494,28 +540,8 @@ fn compute_normals_facing(
         if near.len() < min_neighbours {
             return (Vec3::ZERO, 1.0);
         }
-        let mean = mean_of(points, &near);
-        let cov = covariance(points, &near, mean);
-        let (vals, vecs) = sym3_eigen(&cov);
-        // the smallest eigenvalue belongs to the normal: its eigenvector is
-        // the first column of the matrix
-        let mut n = Vec3::new(vecs.m[0], vecs.m[3], vecs.m[6]);
-        let big = vals[2].abs().max(1e-30);
-        let flat = (vals[0].abs() / big) as f32;
-        match scanner {
-            // the normal looks towards the scanner
-            Some(s) => {
-                if n.dot(s - *p) < 0.0 {
-                    n = -n;
-                }
-            }
-            // no scanner: the normal is only a line, so the side is
-            // picked by a fixed rule
-            None => {
-                n = side_of_line(n);
-            }
-        }
-        (n, flat)
+        let patch = patch(points, &near);
+        (turned(patch.normal, *p, scanner), patch.flatness as f32)
     };
     let (mut normals, mut flatness) = (Vec::with_capacity(points.len()), Vec::with_capacity(points.len()));
     for block in points.chunks(BLOCK) {

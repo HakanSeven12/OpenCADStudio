@@ -630,7 +630,8 @@
 /// host answers `InvalidPart`.
 ///
 /// v107 lets the stroked parts of `entity.graphics_set@1` take a
-/// `"lineweight"` of their own (#6046), and `drawing.drawn@1` a
+/// `"lineweight"` of their own (#6046), an item of it `"scales"` with parts for
+/// single annotation scales (#6054), and `drawing.drawn@1` a
 /// `"before_save"` that makes saves wait for the plugin (#6026). Nothing is
 /// appended to the wire; an older host answers `InvalidPart` and
 /// `InvalidRequest`.

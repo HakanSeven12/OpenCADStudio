@@ -56,6 +56,7 @@
 - **Reopening a DWG:** the layout another program left open is shown, also when this program had saved the drawing with another one open (#6048).
 - **Command line:** the lines above the input can be selected and copied, and a click on them no longer goes through to the drawing. **Ctrl+V** after a copy of objects pastes what was copied in another program since, on every system (#6031).
 - **Layer Manager:** a new layer stays below the current one while its name is typed, also in a sorted or searched list (#6049).
+- **Layer Manager:** the printer of a layer that is not plotted stands in line with the others, with the red cross on its corner (#6053).
 - **Quick Access Toolbar:** Options › Display › Window Elements sets how wide the layer list is, up to 600 pixels. In a narrow window it gives way before a button does (#6051).
 - **Android:** Ctrl, Shift and Alt of a keyboard work, for shortcuts such as Ctrl+Z and for orbiting with Shift (#6027).
 - **Imports:** IGES files bring their lines, arcs, circles and points, and a spline ends where the file ends it (#6042, #6043). OBJ files with continued lines or an unreadable vertex keep their faces (#6034, #6036). 3DS files keep accented names and the faces without a material (#6037, #6038). WMF texts are read in the character set of their font, and a restored drawing state brings back its pen (#6039, #6040). Quantized glTF models come in at full size (#6035). A file embedded in a drawing keeps the accents in its name (#6044).
@@ -404,6 +405,7 @@ A plugin can ask how the user moved, turned, scaled, mirrored or copied whole ob
 ## Plugin API v107
 
 - The lines, polylines, circles and arcs a plugin shows with an object can have a lineweight of their own (`entity.graphics_set@1`, #6046).
+- What a plugin shows in paper units has its size in every viewport, by the annotation scale of that viewport and not that of the Model tab. An object can have parts of its own for single annotation scales (`scales`, #6054).
 - A plugin that keeps coordinates in records of the drawing can make a save wait until it has moved them along (`drawing.drawn@1` with `before_save`, #6026).
 - The start a plugin gives to an empty attribute stays as it is (#6047). Going to another drawing and back no longer makes an undo step of an aborted plugin command (#6033).
 

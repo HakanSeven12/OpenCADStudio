@@ -1356,6 +1356,14 @@ The plugin works them out from the drawing and publishes them with
 - **Paper units:** with `"paper_anchor": [x, y, z]` the parts are offsets from
   that point in paper units, drawn times the annotation scale of each view, so
   a 3.5 high label is 3.5 on paper in a 1:75 and in a 1:100 viewport.
+- **Parts for one scale (API v107):** `"scales": [{"scale": 50, "parts": [...]}]`
+  gives views of that annotation scale a list of their own, for graphics whose
+  shape changes with it, such as the strokes of a strip with fixed ends.
+  `scale` is how many drawing units a paper unit is: 50 for 1:50. All other
+  views show `parts`. At most 32 scales, none twice; every list counts for the
+  caps. With a `paper_anchor` these parts are offsets in paper units too.
+  Publish them once: a view takes its list by itself, on screen, for a pick and
+  on a plot.
 - With `append`, the default mode, the object is drawn too. Its parts are
   drawn, plotted, highlighted, picked, window-selected and snapped to with it,
   and count in ZOOM Extents.

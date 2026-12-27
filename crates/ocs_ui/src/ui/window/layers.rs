@@ -2286,12 +2286,14 @@ fn layer_row<'a>(
     let plot_icon: Element<'_, Message> = if layer.plottable {
         crate::ui::icons::themed(crate::ui::icons::PRINT, ICON_SZ)
     } else {
-        row![
+        // The cross lies on the printer's corner: beside it, it pushed the
+        // printer out of the column's middle.
+        iced::widget::stack![
             crate::ui::icons::themed(crate::ui::icons::PRINT, ICON_SZ),
-            crate::ui::icons::themed_danger(crate::ui::icons::CLOSE, ICON_SZ * 0.65),
+            container(crate::ui::icons::themed_danger(crate::ui::icons::CLOSE, ICON_SZ * 0.65))
+                .align_right(ICON_SZ)
+                .align_bottom(ICON_SZ),
         ]
-        .spacing(0)
-        .align_y(iced::Center)
         .into()
     };
 

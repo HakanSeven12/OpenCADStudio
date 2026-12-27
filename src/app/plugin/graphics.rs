@@ -42,7 +42,7 @@ pub(crate) fn graphics_set(
         let new: usize = checked
             .iter()
             .flatten()
-            .filter_map(|(_, graphics)| Some(graphics.as_ref()?.parts.len()))
+            .filter_map(|(_, graphics)| Some(graphics.as_ref()?.count()))
             .sum();
         let kept = context.session.attached_graphics().parts_of(context.plugin_id, &owners);
         if kept + new > ops::MAX_GRAPHICS_TOTAL_PARTS {
@@ -169,7 +169,7 @@ fn set_item(
     context: &OpContext<'_, '_>,
     args_json: &str,
 ) -> Result<(Handle, Option<AttachedGraphics>), Refusal> {
-    let map = arguments(args_json, &["owner", "mode", "parts", "paper_anchor", "expected_rev"])?;
+    let map = arguments(args_json, &["owner", "mode", "parts", "scales", "paper_anchor", "expected_rev"])?;
     let replaces = match map.get("mode").map(Value::as_str) {
         None | Some(Some("append")) => false,
         Some(Some("replace")) => true,
@@ -207,7 +207,7 @@ fn set_item(
             format!("{} parts for one object; the cap is {}", parts.len(), ops::MAX_GRAPHICS_PARTS),
         ));
     }
-    if parts.is_empty() {
+    if parts.is_empty() && !map.contains_key("scales") {
         return Ok((owner, None));
     }
     if replaces {
@@ -228,15 +228,60 @@ fn set_item(
         }
     }
     let paper_anchor = map.get("paper_anchor").map(|at| point(at, "paper_anchor")).transpose()?;
-    let parts = parts
+    let parts = part_list(parts)?;
+    let scaled = match map.get("scales") {
+        None => Vec::new(),
+        Some(list) => scaled_parts(list)?,
+    };
+    let source = serde_json::json!([map.get("parts"), map.get("scales"), map.get("paper_anchor"), replaces]).to_string();
+    Ok((owner, Some(AttachedGraphics { parts, scaled, paper_anchor, replaces, source })))
+}
+
+fn part_list(parts: &[Value]) -> Result<Vec<(EntityType, PartLook)>, Refusal> {
+    parts
         .iter()
         .enumerate()
         .map(|(index, value)| {
             part(value).map_err(|message| ("InvalidPart", format!("part {index}: {message}")))
         })
-        .collect::<Result<Vec<_>, Refusal>>()?;
-    let source = serde_json::json!([map.get("parts"), map.get("paper_anchor"), replaces]).to_string();
-    Ok((owner, Some(AttachedGraphics { parts, paper_anchor, replaces, source })))
+        .collect()
+}
+
+/// `[{"scale": 50, "parts": [...]}, ...]`: the parts for views of some
+/// annotation scales.
+fn scaled_parts(list: &Value) -> Result<Vec<(f64, Vec<(EntityType, PartLook)>)>, Refusal> {
+    let list = list.as_array().ok_or_else(|| invalid("\"scales\" is a list"))?;
+    if list.len() > ops::MAX_GRAPHICS_SCALES {
+        return Err((
+            "TooManyParts",
+            format!("{} scales for one object; the cap is {}", list.len(), ops::MAX_GRAPHICS_SCALES),
+        ));
+    }
+    let mut scaled: Vec<(f64, Vec<(EntityType, PartLook)>)> = Vec::new();
+    for value in list {
+        let entry = value.as_object().filter(|entry| entry.len() == 2);
+        let scale = entry
+            .and_then(|entry| entry.get("scale"))
+            .and_then(Value::as_f64)
+            .filter(|scale| scale.is_finite() && *scale > 0.0);
+        let parts = entry.and_then(|entry| entry.get("parts")).and_then(Value::as_array);
+        let (Some(scale), Some(parts)) = (scale, parts) else {
+            return Err(invalid(
+                "a scale is {\"scale\": drawing units of a paper unit, \"parts\": [...]}",
+            ));
+        };
+        if scaled.iter().any(|(known, _)| (known - scale).abs() <= 1e-5 * scale) {
+            return Err(invalid(format!("the scale {scale} is there twice")));
+        }
+        if parts.len() > ops::MAX_GRAPHICS_PARTS {
+            return Err((
+                "TooManyParts",
+                format!("{} parts at one scale; the cap is {}", parts.len(), ops::MAX_GRAPHICS_PARTS),
+            ));
+        }
+        scaled.push((scale, part_list(parts)?));
+    }
+    Ok(scaled)
 }
 
 /// Whether all an object shows comes from its lines and letters, which

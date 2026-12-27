@@ -598,6 +598,10 @@ impl Scene {
     /// annotative entity. PSLTSCALE no longer participates because dash scaling
     /// is applied in the wire shader from the viewport uniform.
     pub fn annotation_affects_wires(&self) -> bool {
+        // What plugins show with plain objects can follow the scale too (#6054).
+        if self.session.visibility.attached_graphics.follows_scale() {
+            return true;
+        }
         if let Some((epoch, v)) = self.memos.annotation_affects_wires.get() {
             if epoch == self.epochs.geometry_epoch {
                 return v;
@@ -1172,6 +1176,8 @@ impl Scene {
         }
         let index = self.caches.dependency_index_cache.borrow().clone()?;
         let (locked, xrefs, fade_sig) = self.base_fade_sources();
+        let (late, late_sig) = self.late_scale_objects(&index);
+        let fade_sig = fade_sig ^ late_sig;
         let reached = {
             let mut cached = self.tessellation.base_reached.borrow_mut();
             match cached.as_ref() {
@@ -1197,6 +1203,7 @@ impl Scene {
                     // linetypes stays: each view draws those walks again.
                     let mut reached: HashSet<Handle> = index.annotation_whole_wires.renders().collect();
                     reached.extend(faded.iter().copied());
+                    reached.extend(late.iter().copied());
                     let mut signature = index.annotation_whole_wires.render_count() as u64 ^ 0xBA5E_5E70_0000_0000;
                     for handle in index.annotation_whole_wires.renders() {
                         signature ^= handle.value().wrapping_mul(0x9E37_79B9_7F4A_7C15);
@@ -1227,6 +1234,37 @@ impl Scene {
         self.tessellation.viewport_complex_lt.set(complex);
         *self.tessellation.base_exclude.borrow_mut() = previous;
         Some((wires, gen, reached))
+    }
+
+    /// The objects the annotation scale reaches only since the dependency
+    /// index was built (an annotative text just drawn, an object a plugin now
+    /// shows graphics of the scale with), and their signature: left in the
+    /// base, every view would draw them at the scale of the Model view.
+    fn late_scale_objects(&self, index: &SceneDependencyIndex) -> (Arc<Vec<Handle>>, u64) {
+        let dirty = self.caches.dependency_dirty.borrow();
+        if dirty.is_empty() {
+            return Default::default();
+        }
+        let stamp = (self.epochs.geometry_epoch, dirty.len());
+        let mut cached = self.tessellation.base_late.borrow_mut();
+        if cached.0 != stamp {
+            let late: Vec<Handle> = dirty
+                .iter()
+                .copied()
+                .filter(|handle| {
+                    !index.annotation_whole_wires.renders_contain(handle)
+                        && self.session.document.get_entity(*handle).is_some_and(|entity| {
+                            crate::scene::annotative::is_annotative(&self.session.document, entity)
+                                || self.scale_reaches_plain_object(entity)
+                        })
+                })
+                .collect();
+            let signature = late.iter().fold(0u64, |signature, handle| {
+                signature ^ handle.value().wrapping_mul(0xA24B_AED4_963E_E407)
+            });
+            *cached = (stamp, Arc::new(late), signature);
+        }
+        (Arc::clone(&cached.1), cached.2)
     }
 
     /// What the annotative content of a set of `spec` is drawn at.

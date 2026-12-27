@@ -460,7 +460,18 @@ pub fn tessellate_entity_in(
     // What plugins show with the object draws, plots and is picked as part of
     // it: each part takes the object's handle, layer and properties.
     if let Some(attached) = marks.attached.filter(|store| store.has(entity.common().handle)) {
-        for part in attached.entities(entity.common(), f64::from(anno_scale)) {
+        // The scale of the view, by its record as for annotative objects: a
+        // pick or highlight in a viewport is not told the factor. A sheet's own
+        // objects are in paper units already.
+        let in_model = entity.common().owner_handle == document.header.model_space_block_handle;
+        let attached_scale = match annotation_scale_handle
+            .filter(|_| in_model)
+            .and_then(|handle| document.objects.get(&handle))
+        {
+            Some(ObjectType::Scale(scale)) => scale.inverse_factor(),
+            _ => f64::from(anno_scale),
+        };
+        for part in attached.entities(entity.common(), attached_scale) {
             // A mask has no frame; the fill comes with the other masks
             // (`Scene::attached_masks`).
             if matches!(part, EntityType::Wipeout(_)) {
@@ -4551,6 +4562,9 @@ pub struct Tessellation {
     /// `base_exclude`'s set, by the dependency index it was read from.
     /// Keyed also by [`Scene::base_fade_sources`]' signature.
     base_reached: RefCell<Option<(std::sync::Weak<SceneDependencyIndex>, u64, Arc<HashSet<Handle>>)>>,
+    /// [`Scene::late_scale_objects`], by the geometry epoch and the number of
+    /// objects edited since the dependency index was built.
+    base_late: RefCell<((u64, usize), Arc<Vec<Handle>>, u64)>,
     /// The signature a base set's key mixes for `base_exclude`; its family
     /// key mixes only the annotation part, so a base of another lock set is
     /// derived from this one.
@@ -4673,6 +4687,7 @@ impl Tessellation {
             viewport_complex_lt: std::cell::Cell::new(None),
             base_exclude: RefCell::new(None),
             base_reached: RefCell::new(None),
+            base_late: RefCell::new(Default::default()),
             base_exclude_sig: std::cell::Cell::new(0),
             base_family_sig: std::cell::Cell::new(0),
             base_fade_handles: RefCell::new(Default::default()),
@@ -14110,7 +14125,7 @@ impl Scene {
                     | EntityType::Hatch(_)
                     | EntityType::MLine(_)
             ) || crate::scene::annotative::is_annotative(document, entity)
-                || civil_follows_annotation_scale(entity)
+                || self.scale_reaches_plain_object(entity)
             {
                 return false;
             }
@@ -16911,6 +16926,18 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         })
     }
 
+    /// Whether the annotation scale changes how an object that is not
+    /// annotative is drawn: a civil object, or one shown with graphics of a
+    /// plugin that follow the scale.
+    fn scale_reaches_plain_object(&self, entity: &EntityType) -> bool {
+        civil_follows_annotation_scale(entity)
+            || self
+                .session
+                .visibility
+                .attached_graphics
+                .follows_scale_with(entity.common().handle)
+    }
+
     fn entity_dependency_signature(&self, entity: &EntityType) -> u64 {
         self.entity_dependency_signature_with(
             entity,
@@ -16978,6 +17005,7 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
         };
         category.hash(&mut hasher);
         crate::scene::annotative::is_annotative(&self.session.document, entity).hash(&mut hasher);
+        self.scale_reaches_plain_object(entity).hash(&mut hasher);
 
         for block_use in block_uses {
             block_use.block.hash(&mut hasher);
@@ -17334,7 +17362,8 @@ vis_a[layer={:.1} hidden={:.1} invis={:.1} walk={:.1} block={:.1} full={:.1}]",
                     if crate::scene::annotative::block_is_annotative(&self.session.document, &insert.block_name));
             // A civil object rebuilt from its record sizes its markers and
             // labels by the current annotation scale (#5112).
-            let civil = civil_follows_annotation_scale(entity);
+            // So does an object whose attached graphics follow the scale (#6054).
+            let civil = self.scale_reaches_plain_object(entity);
             let wires_follow_scale = complex_linetype || complex_mline || annotative || civil;
             if wires_follow_scale || hatch {
                 render_handles.extend_into(&mut index.annotation_geometry, common.handle);

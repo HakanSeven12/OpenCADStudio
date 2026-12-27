@@ -302,7 +302,7 @@ pub fn read(
         }
         ModelFormat::Iges => {
             // Solids, then the surfaces as surfaces however flat, then the
-            // free curves as splines; faces and edges carry the object's
+            // free curves as splines, lines, arcs and points; faces and edges carry the object's
             // colour, every object its level's layer.
             let model = crate::io::iges_import::read(bytes, drawing_mm)?;
             let solids = model.bodies.iter().map(|body| (body, false));
@@ -323,6 +323,7 @@ pub fn read(
                 spline.common.layer = layer.clone();
                 entities.push(EntityType::Spline(spline));
             }
+            entities.extend(model.wires);
             Imported {
                 blocks: Vec::new(),
                 entities,

@@ -854,9 +854,7 @@ fn selected(app: &OpenCADStudio) -> Vec<String> {
     names
 }
 
-/// The messages a click on `label` sends from the Layer manager as drawn.
-fn layer_panel_click(app: &OpenCADStudio, label: &str) -> Vec<Message> {
-    let _one = crate::headless_ui_lock();
+fn layer_panel(app: &OpenCADStudio) -> iced_test::Simulator<'_, Message> {
     let view = app.tabs[app.active_tab].layers.view_panel(
         130.0,
         &std::collections::HashMap::new(),
@@ -869,13 +867,202 @@ fn layer_panel_click(app: &OpenCADStudio, label: &str) -> Vec<Message> {
         None,
         None,
     );
-    let mut ui = iced_test::Simulator::with_size(
+    iced_test::Simulator::with_size(
         iced::Settings::default(),
         iced::Size::new(1400.0, 600.0),
         view,
-    );
+    )
+}
+
+/// The messages a click on `label` sends from the Layer manager as drawn.
+fn layer_panel_click(app: &OpenCADStudio, label: &str) -> Vec<Message> {
+    let _one = crate::headless_ui_lock();
+    let mut ui = layer_panel(app);
     ui.click(label).expect(label);
     ui.into_messages().collect()
+}
+
+fn layer_menu_click(app: &mut OpenCADStudio, name: &str, item: &str) {
+    use iced::mouse::{Button, Event};
+    let _one = crate::headless_ui_lock();
+    let mut ui = layer_panel(app);
+    let position = ui.find(name).unwrap().visible_bounds().unwrap().center();
+    ui.point_at(position);
+    ui.simulate([
+        iced::Event::Mouse(Event::CursorMoved { position }),
+        iced::Event::Mouse(Event::ButtonPressed(Button::Right)),
+        iced::Event::Mouse(Event::ButtonReleased(Button::Right)),
+    ]);
+    ui.click(item).expect(item);
+    for msg in ui.into_messages() {
+        let _ = app.update(msg);
+    }
+}
+
+/// #6074: the row menu works without a preceding left click. Changing the
+/// lock of a different selected row then applies to the whole list.
+#[test]
+fn layer_menu_select_all_keeps_the_drawing_selection_and_unlocks_together() {
+    let mut app = app_with_zulu_alpha();
+    let i = app.active_tab;
+    let _ = app.dispatch_command("LAYERS");
+    select_line_on(&mut app, "ALPHA", 0.0);
+    app.tabs[i].scene.session.deselect_all();
+    select_line_on(&mut app, "ZULU", 1.0);
+    let objects = app.tabs[i].scene.session.selection_set.selected.clone();
+    layer_menu_click(&mut app, "ZULU", "Select All");
+    assert_eq!(selected(&app), ["0", "ALPHA", "ZULU"]);
+    assert_eq!(app.tabs[i].scene.session.selection_set.selected, objects);
+    let _ = app.update(Message::Layer(LayerMsg::ToggleLock("ALPHA".into())));
+    let locks = |app: &OpenCADStudio, locked| {
+        assert!(app.tabs[i]
+            .scene
+            .session
+            .document
+            .layers
+            .iter()
+            .all(|layer| layer.is_locked() == locked));
+        assert!(app.tabs[i]
+            .layers
+            .layers
+            .iter()
+            .all(|row| row.locked == locked));
+    };
+    locks(&app, true);
+    let _ = app.update(Message::Layer(LayerMsg::ToggleLock("0".into())));
+    locks(&app, false);
+    app.undo_active_tab();
+    locks(&app, true);
+}
+
+#[test]
+fn layer_select_all_respects_filters_and_releases_the_shortcut_to_the_drawing() {
+    use crate::ui::messages::SelectionEditMsg;
+    let mut app = app_with_zulu_alpha();
+    let i = app.active_tab;
+    let _ = app.dispatch_command("LAYERS");
+    let line = select_line_on(&mut app, "ZULU", 0.0);
+    app.tabs[i].scene.session.deselect_all();
+    let _ = app.update(Message::Layer(LayerMsg::Select("0".into())));
+    let _ = app.update(Message::Layer(LayerMsg::ManagerFilterChanged("l".into())));
+    let key = || {
+        Message::Shortcut(ShortcutMsg::Pressed(format!(
+            "{}+A",
+            crate::app::shortcuts::ACCEL
+        )))
+    };
+    let _ = app.update(key());
+    assert_eq!(
+        selected(&app),
+        ["ALPHA", "ZULU"],
+        "drop the now hidden anchor"
+    );
+    assert!(app.tabs[i].scene.session.selection_set.selected.is_empty());
+    let _ = app.update(Message::Layer(LayerMsg::Select("ALPHA".into())));
+    let _ = app.update(Message::Layer(LayerMsg::DragEnd));
+    let _ = app.update(Message::SelectionEdit(SelectionEditMsg::SelectAllShortcut));
+    assert_eq!(selected(&app), ["ALPHA", "ZULU"]);
+    layer_menu_click(&mut app, "ZULU", "Select All");
+    assert_eq!(selected(&app), ["ALPHA", "ZULU"]);
+    let _ = app.update(Message::Layer(LayerMsg::ManagerFilterChanged(
+        "none".into(),
+    )));
+    let _ = app.update(key());
+    assert!(selected(&app).is_empty());
+    assert!(app.tabs[i].scene.session.selection_set.selected.is_empty());
+
+    let _ = app.update(Message::Layer(
+        LayerMsg::ManagerFilterChanged(String::new()),
+    ));
+    let _ = app.update(Message::Layer(LayerMsg::Select("ALPHA".into())));
+    let _ = app.update(Message::Viewport(ViewportMsg::LeftPress));
+    let _ = app.update(Message::SelectionEdit(SelectionEditMsg::SelectAllShortcut));
+    assert_eq!(selected(&app), ["ALPHA"]);
+    assert!(app.tabs[i]
+        .scene
+        .session
+        .selection_set
+        .selected
+        .contains(&line));
+}
+
+#[test]
+fn layer_menu_inverts_the_list_and_isolates_the_selected_layers() {
+    let mut app = app_with_zulu_alpha();
+    let i = app.active_tab;
+    let _ = app.dispatch_command("LAYERS");
+    let _ = app.update(Message::Layer(LayerMsg::Select("0".into())));
+    layer_menu_click(&mut app, "ALPHA", "Invert Selection");
+    assert_eq!(selected(&app), ["ALPHA", "ZULU"]);
+    layer_menu_click(&mut app, "ZULU", "Isolate Layer");
+    assert!(!row(&app, "0").visible);
+    assert!(row(&app, "ALPHA").visible && row(&app, "ZULU").visible);
+    let _ = app.dispatch_command("LAYUNISO");
+    assert!(row(&app, "0").visible);
+    assert_eq!(app.tabs[i].active_layer, "0");
+}
+
+#[test]
+fn layer_select_all_changes_the_description_of_only_the_shown_rows() {
+    let mut app = app_with_zulu_alpha();
+    let _ = app.dispatch_command("LAYERS");
+    let _ = app.update(Message::Layer(LayerMsg::ManagerFilterChanged("l".into())));
+    let _ = app.update(Message::Layer(LayerMsg::Select("ALPHA".into())));
+    let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("CTRL+A".into())));
+    let _ = app.update(Message::Layer(LayerMsg::DescriptionEdit(
+        "ZULU".into(),
+        "Walls".into(),
+    )));
+    let _ = app.update(Message::Layer(LayerMsg::DescriptionCommit));
+    assert_eq!(row(&app, "ALPHA").description, "Walls");
+    assert_eq!(row(&app, "ZULU").description, "Walls");
+    assert!(row(&app, "0").description.is_empty());
+    app.undo_active_tab();
+    assert!(row(&app, "ALPHA").description.is_empty());
+    assert!(row(&app, "ZULU").description.is_empty());
+}
+
+#[test]
+fn layer_rename_ctrl_a_replaces_only_the_name_text() {
+    use iced::keyboard::{Event, Key, Modifiers};
+    let mut app = app_with_zulu_alpha();
+    let _ = app.dispatch_command("LAYERS");
+    let _ = app.update(Message::Layer(LayerMsg::Select("ALPHA".into())));
+    let _ = app.update(Message::Layer(LayerMsg::RenameStart("ALPHA".into())));
+    let _one = crate::headless_ui_lock();
+    let mut ui = layer_panel(&app);
+    ui.click(crate::ui::window::layers::rename_input_id())
+        .unwrap();
+    let accel = if cfg!(target_os = "macos") {
+        Modifiers::LOGO
+    } else {
+        Modifiers::CTRL
+    };
+    let mut key = iced_test::simulator::press_key(Key::Character("a".into()), None);
+    if let iced::Event::Keyboard(Event::KeyPressed { modifiers, .. }) = &mut key {
+        *modifiers = accel;
+    }
+    let status = ui.simulate([
+        iced::Event::Keyboard(Event::ModifiersChanged(accel)),
+        key.clone(),
+        iced::Event::Keyboard(Event::ModifiersChanged(Modifiers::empty())),
+    ])[1];
+    assert_eq!(status, iced::event::Status::Captured);
+    for main in [true, false] {
+        assert!(crate::app::view::window_event_with_context(
+            key.clone(),
+            status,
+            iced::window::Id::unique(),
+            main,
+        )
+        .is_none());
+    }
+    ui.typewrite("X");
+    for msg in ui.into_messages() {
+        let _ = app.update(msg);
+    }
+    assert_eq!(app.tabs[app.active_tab].layers.edit_buf, "X");
+    assert_eq!(selected(&app), ["ALPHA"]);
 }
 
 /// #4243 beside #236: with every layer selected, a click on a layer's

@@ -34,15 +34,8 @@ impl OpenCADStudio {
                         #[cfg(not(target_arch = "wasm32"))]
                         let previous_epoch = self.tabs[i].scene.epochs.geometry_epoch;
                         self.tabs[i].scene.set_layers_visible(&targets, on);
-                        for name in &targets {
-                            if let Some(pl) = self.tabs[i]
-                                .layers
-                                .layers
-                                .iter_mut()
-                                .find(|l| &l.name == name)
-                            {
-                                pl.visible = on;
-                            }
+                        for row in self.tabs[i].layers.rows_named_mut(&targets) {
+                            row.visible = on;
                         }
                         self.tabs[i].dirty = true;
                         self.commit_layer_undo(i, undo);
@@ -97,14 +90,9 @@ impl OpenCADStudio {
                             if let Some(dl) = self.tabs[i].scene.session.document.layers.get_mut(name) {
                                 dl.flags.locked = locked;
                             }
-                            if let Some(pl) = self.tabs[i]
-                                .layers
-                                .layers
-                                .iter_mut()
-                                .find(|l| &l.name == name)
-                            {
-                                pl.locked = locked;
-                            }
+                        }
+                        for row in self.tabs[i].layers.rows_named_mut(&targets) {
+                            row.locked = locked;
                         }
                         // Lock state changes the display colour in the Model
                         // view, so invalidate all render dependencies as well
@@ -160,14 +148,9 @@ impl OpenCADStudio {
                                     dl.thaw();
                                 }
                             }
-                            if let Some(pl) = self.tabs[i]
-                                .layers
-                                .layers
-                                .iter_mut()
-                                .find(|l| &l.name == name)
-                            {
-                                pl.frozen = frozen;
-                            }
+                        }
+                        for row in self.tabs[i].layers.rows_named_mut(&targets) {
+                            row.frozen = frozen;
                         }
                         self.tabs[i].scene.invalidate_layer_visibility(&targets);
                         self.tabs[i].dirty = true;
@@ -207,15 +190,9 @@ impl OpenCADStudio {
                             if let Some(layer) = self.tabs[i].scene.session.document.layers.get_mut(name) {
                                 layer.is_plottable = plottable;
                             }
-
-                            if let Some(layer) = self.tabs[i]
-                                .layers
-                                .layers
-                                .iter_mut()
-                                .find(|layer| &layer.name == name)
-                            {
-                                layer.plottable = plottable;
-                            }
+                        }
+                        for row in self.tabs[i].layers.rows_named_mut(&targets) {
+                            row.plottable = plottable;
                         }
 
                         // Like the other toggles, no re-sort: the row stays
@@ -399,10 +376,8 @@ impl OpenCADStudio {
                             dl.line_type = lt.clone();
                         }
                     }
-                    for pl in self.tabs[i].layers.layers.iter_mut() {
-                        if names.contains(&pl.name) {
-                            pl.linetype = lt.clone();
-                        }
+                    for row in self.tabs[i].layers.rows_named_mut(&names) {
+                        row.linetype.clone_from(&lt);
                     }
                     self.tabs[i].dirty = true;
                     self.commit_layer_undo(i, undo);
@@ -421,10 +396,8 @@ impl OpenCADStudio {
                             dl.line_weight = lw;
                         }
                     }
-                    for pl in self.tabs[i].layers.layers.iter_mut() {
-                        if names.contains(&pl.name) {
-                            pl.lineweight = lw;
-                        }
+                    for row in self.tabs[i].layers.rows_named_mut(&names) {
+                        row.lineweight = lw;
                     }
                     self.tabs[i].dirty = true;
                     self.commit_layer_undo(i, undo);

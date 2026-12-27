@@ -2192,12 +2192,10 @@ impl OpenCADStudio {
                     dl.book_name = book_name.map(str::to_string);
                 }
             }
-            for pl in self.tabs[i].layers.layers.iter_mut() {
-                if names.contains(&pl.name) {
-                    pl.color = color;
-                    pl.color_name = color_name.map(str::to_string);
-                    pl.book_name = book_name.map(str::to_string);
-                }
+            for row in self.tabs[i].layers.rows_named_mut(names) {
+                row.color = color;
+                row.color_name = color_name.map(str::to_string);
+                row.book_name = book_name.map(str::to_string);
             }
             self.tabs[i].dirty = true;
             self.commit_layer_undo(i, undo);

@@ -15941,3 +15941,11 @@ parts-list =
     .edit = Detallar röyxatini tahrirlaş
     .sort-item = Band böyiça saralaş
     .sort-name = Nom böyiça saralaş
+
+sub-objects = Quyi obyektlar (Ctrl+bosish)
+    .heading = Quyi obyektlar (Ctrl+bosish)
+    .segments-and-edges = Segmentlar va qirralar
+    .faces = Yoqlar
+    .closed-areas = Yopiq sohalar
+    .selected-parts = Tanlangan qismlar
+    .corners-not-moved = Uchlarni ko‘chirib bo‘lmadi: buning uchun tekis yoqli va to‘g‘ri qirrali jism hamda ko‘chirishdan keyin yaroqli shakl kerak.

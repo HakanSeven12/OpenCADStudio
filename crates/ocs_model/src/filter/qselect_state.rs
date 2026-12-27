@@ -66,6 +66,29 @@ pub enum QSelectTarget {
     Set,
 }
 
+/// What Quick Select picks of the objects it finds: them whole, or every
+/// part of one kind.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum QSelectParts {
+    #[default]
+    Objects,
+    Vertices,
+    Edges,
+    Faces,
+}
+
+impl QSelectParts {
+    /// The word that names it on the QSELECT line.
+    pub fn from_word(word: &str) -> Option<Self> {
+        Some(match word.to_ascii_uppercase().as_str() {
+            "VERTICES" => Self::Vertices,
+            "SEGMENTS" | "EDGES" => Self::Edges,
+            "FACES" => Self::Faces,
+            _ => return None,
+        })
+    }
+}
+
 /// Why the matches cannot go to the set named as the target.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SetTargetProblem {
@@ -234,6 +257,8 @@ pub struct QSelectState {
     pub value: String,
     pub mode: QSelectMode,
     pub result: QSelectResult,
+    /// Whole objects, or their parts of one kind.
+    pub parts: QSelectParts,
     /// The selection, or a saved set (`set_name`). Not remembered between
     /// opens.
     pub target: QSelectTarget,
@@ -315,6 +340,7 @@ pub struct QSelectSettings {
     pub value: String,
     pub mode: QSelectMode,
     pub result: QSelectResult,
+    pub parts: QSelectParts,
     pub show: bool,
 }
 
@@ -332,6 +358,7 @@ impl From<&QSelectState> for QSelectSettings {
             value: state.value.clone(),
             mode: state.mode,
             result: state.result,
+            parts: state.parts,
             show: state.show,
         }
     }

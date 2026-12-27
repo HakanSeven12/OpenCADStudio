@@ -2345,13 +2345,21 @@ inventory::submit!(crate::app::commands::AppCommandStart::new(
 /// QSELECT LAYER <name>           — equality on any property
 /// QSELECT RADIUS >= 10           — compare a numeric property
 /// QSELECT NOT LINETYPE Hidden    — turn the whole test around
+/// QSELECT EDGES LAYER Walls      — their edges (VERTICES, SEGMENTS, FACES)
 /// Values take the dialog's wildcards (`*`, `?`, `#`, `~`, a
 /// comma-separated list). Bare QSELECT opens the dialog above.
 fn start_qselect_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
     let cmd = command_text;
     let rest = cmd.split_once(' ').map(|(_, r)| r.trim()).unwrap_or("");
-    let filter = match crate::filter::qselect::parse_command_line(rest) {
-        Ok(filter) => filter,
+    let parse = crate::filter::qselect::parse_command_line;
+    // A part's name leads a whole condition; before a value it is a property.
+    let of_parts = rest.split_once(char::is_whitespace).and_then(|(word, rest)| {
+        let starts_with_op = rest.trim_start().starts_with(['=', '!', '<', '>']);
+        let parts = crate::app::QSelectParts::from_word(word).filter(|_| !starts_with_op)?;
+        Some((parts, parse(rest).ok()?))
+    });
+    let (parts, filter) = match of_parts.map_or_else(|| parse(rest).map(|filter| (Default::default(), filter)), Ok) {
+        Ok(found) => found,
         Err(message) => {
             app.command_line.push_info(message);
             return Some(Task::none());
@@ -2368,12 +2376,16 @@ fn start_qselect_args(app: &mut OpenCADStudio, command_text: &str, i: usize) -> 
             .push_output(crate::t!("QSELECT: no matching entities.").as_ref());
     } else {
         app.tabs[i].scene.session.deselect_all();
-        for h in &matched {
-            app.tabs[i].scene.select_entity(*h, false);
-        }
-        app.command_line.push_output(
-            crate::tf!("QSELECT: {} entity(ies) selected.", matched.len()).as_ref(),
-        );
+        let message = if parts == crate::app::QSelectParts::Objects {
+            for h in &matched {
+                app.tabs[i].scene.select_entity(*h, false);
+            }
+            crate::tf!("QSELECT: {} entity(ies) selected.", matched.len())
+        } else {
+            let count = app.select_found(i, matched, crate::app::QSelectResult::New, parts);
+            crate::tf!("QSELECT: {} object(s) selected.", count)
+        };
+        app.command_line.push_output(message.as_ref());
         app.refresh_properties();
     }
     Some(app.finish_dispatch(command_text))

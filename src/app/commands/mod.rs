@@ -1823,6 +1823,7 @@ inventory::submit!(crate::command::CommandRegistration {
         "REVCLOUDAPPROXARCLEN",
         "PELLIPSE",
         "SELECTIONCYCLING",
+        "SELECTIONMODES",
         "VPCONTROL",
         "OSNAPZ",
         "GEOMARKERVISIBILITY",

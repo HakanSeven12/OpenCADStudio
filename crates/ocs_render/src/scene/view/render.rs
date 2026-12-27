@@ -6693,12 +6693,15 @@ impl Scene {
                 .then(|| self.picked_segment_points(handle).or_else(|| self.picked_part_points(handle)))
                 .flatten()
             {
-                wires.push(WireModel::solid_f64(
-                    handle.value().to_string(),
-                    points,
-                    tint,
-                    true,
-                ));
+                // Only vertices picked: they show as marks.
+                if !points.is_empty() {
+                    wires.push(WireModel::solid_f64(
+                        handle.value().to_string(),
+                        points,
+                        tint,
+                        true,
+                    ));
+                }
                 continue;
             }
             for set in meshes_by_handle.get(&handle).into_iter().flatten() {
@@ -7670,6 +7673,7 @@ impl Scene {
                 && self.highlights.ducs_face_wires.is_empty()
                 && self.highlights.part_hover_wires.is_empty()
                 && self.highlights.picked_face_wires.is_empty()
+                && self.session.selection_set.boundaries.is_empty()
                 && self.highlights.cv_net_wires.is_empty()
                 && cloud_2d_wires.is_empty()
                 && self.previews.temp_graphics.is_empty()
@@ -7709,6 +7713,9 @@ impl Scene {
             v.extend(self.highlights.ducs_face_wires.iter().cloned());
             v.extend(self.highlights.part_hover_wires.iter().cloned());
             v.extend(self.highlights.picked_face_wires.iter().cloned());
+            v.extend(self.session.selection_set.boundaries.iter().flat_map(|picked| &picked.outline).map(
+                |points| WireModel::halo("boundary", points.clone(), WireModel::SELECTED),
+            ));
             v.extend(self.highlights.cv_net_wires.values().flatten().cloned());
             v.extend(cloud_2d_wires);
             v.extend(self.previews.temp_graphics.iter().cloned());

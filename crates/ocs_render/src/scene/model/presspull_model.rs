@@ -365,6 +365,32 @@ pub fn edge_on_face_point(
     best.map(|(_, point)| point)
 }
 
+/// The outline of the area `target` pulls, one line of points for each curve.
+pub fn target_outline(target: &PresspullTarget) -> Vec<Vec<[f64; 3]>> {
+    let geometry = match &target.kind {
+        PresspullTargetKind::Profile { entity, .. } => {
+            profile_geometry(entity).map(|(plane, loops, _)| (plane, loops))
+        }
+        PresspullTargetKind::Face { body, face, .. } => {
+            model::planar_face_profile(body, *face).map(|profile| (profile.plane, profile.loops))
+        }
+    };
+    geometry.map_or(Vec::new(), |(plane, loops)| {
+        loops
+            .into_iter()
+            .flatten()
+            .map(|curve| {
+                curve
+                    .tessellate_angle(ocs_geom::tessellation::DEFAULT_ANGLE)
+                    .into_iter()
+                    .map(|point| plane.point_at(point))
+                    .collect::<Vec<_>>()
+            })
+            .filter(|points| points.len() >= 2)
+            .collect()
+    })
+}
+
 /// A supplied curve handle means explicit edge/preselection. An absent handle
 /// means a bounded-area pick; closed profiles therefore retain their distinct
 /// edge and interior behaviors. A solid handle prefers its exact trimmed face.

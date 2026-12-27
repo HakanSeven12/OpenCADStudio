@@ -477,6 +477,9 @@ struct CycleVertex {
     grip_id: usize,
     /// Where it is on screen (canvas pixels) while the view stays.
     screen: Point,
+    /// Not a grip but a part a Ctrl+click picks (`grip_id` its key), at this
+    /// point of the drawing.
+    part: Option<glam::DVec3>,
 }
 
 struct SelectionCycle {
@@ -1883,6 +1886,9 @@ pub(crate) struct StatusUi {
     /// The vertices in reach of the cursor, which the cycle goes on to after
     /// the objects.
     cycle_vertices: Vec<CycleVertex>,
+    /// The parts of the objects under a held Ctrl, which Tab steps through
+    /// instead of the objects.
+    cycle_parts: Vec<CycleVertex>,
     /// The camera generation and geometry epoch those vertices belong to.
     cycle_vertices_at: (u64, u64),
     /// Which status-bar pills the user has chosen to show (persisted).
@@ -3655,6 +3661,7 @@ impl OpenCADStudio {
                 cycle_point: None,
                 cycle_hits: Vec::new(),
                 cycle_vertices: Vec::new(),
+                cycle_parts: Vec::new(),
                 cycle_vertices_at: (0, 0),
                 perf_hud: false,
                 modemacro: String::new(),

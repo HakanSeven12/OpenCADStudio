@@ -15931,3 +15931,11 @@ parts-list =
     .edit = 부품 목록 편집
     .sort-item = 항목순 정렬
     .sort-name = 이름순 정렬
+
+sub-objects = 하위 객체 (Ctrl+클릭)
+    .heading = 하위 객체 (Ctrl+클릭)
+    .segments-and-edges = 세그먼트와 모서리
+    .faces = 면
+    .closed-areas = 닫힌 영역
+    .selected-parts = 선택한 부분
+    .corners-not-moved = 정점을 이동할 수 없습니다. 평평한 면과 직선 모서리로 된 솔리드여야 하고 이동 후에도 유효한 형상이어야 합니다.

@@ -15907,3 +15907,11 @@ parts-list =
     .edit = 编辑零件明细表
     .sort-item = 按序号排序
     .sort-name = 按名称排序
+
+sub-objects = 子对象（Ctrl+单击）
+    .heading = 子对象（Ctrl+单击）
+    .segments-and-edges = 线段和边
+    .faces = 面
+    .closed-areas = 封闭区域
+    .selected-parts = 所选部分
+    .corners-not-moved = 无法移动顶点：需要由平面和直边构成的实体，并且移动后形状仍然有效。

@@ -15941,3 +15941,11 @@ parts-list =
     .edit = Edit Parts List
     .sort-item = Sort by Item
     .sort-name = Sort by Name
+
+sub-objects = Sub-objects (Ctrl+click)
+    .heading = Sub-objects (Ctrl+click)
+    .segments-and-edges = Segments and edges
+    .faces = Faces
+    .closed-areas = Closed areas
+    .selected-parts = Selected parts
+    .corners-not-moved = The corners could not be moved: this needs a solid of flat faces and straight edges, and a valid shape after the move.

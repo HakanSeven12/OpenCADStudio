@@ -15933,3 +15933,11 @@ parts-list =
     .edit = Edit Parts List
     .sort-item = Sort by Item
     .sort-name = Sort by Name
+
+sub-objects = ວັດຖຸຍ່ອຍ (Ctrl+ຄລິກ)
+    .heading = ວັດຖຸຍ່ອຍ (Ctrl+ຄລິກ)
+    .segments-and-edges = ທ່ອນ ແລະ ຂອບ
+    .faces = ໜ້າ
+    .closed-areas = ພື້ນທີ່ປິດ
+    .selected-parts = ສ່ວນທີ່ເລືອກ
+    .corners-not-moved = ບໍ່ສາມາດຍ້າຍຈຸດມຸມໄດ້: ຕ້ອງເປັນຮູບຕັນທີ່ມີໜ້າພຽງ ແລະ ຂອບຊື່ ແລະ ມີຮູບຮ່າງທີ່ຖືກຕ້ອງຫຼັງຈາກຍ້າຍ.

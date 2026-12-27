@@ -2407,14 +2407,19 @@ impl OpenCADStudio {
 
     fn handle_relaunch(&mut self, cmd: String, handles: Vec<Handle>) -> Task<Message> {
         let i = self.active_tab;
-        // Polylines gathered by segment (SUbobject) keep their picked
-        // segments into the command the selection is handed to.
+        // Objects gathered by part (SUbobject) keep their picked parts into
+        // the command the selection is handed to.
         let segments = std::mem::take(&mut self.tabs[i].scene.session.selection_set.sub_segments);
+        let parts = std::mem::take(&mut self.tabs[i].scene.session.selection_set.sub_parts);
         self.tabs[i].scene.session.deselect_all();
         for h in &handles {
             self.tabs[i].scene.select_entity(*h, false);
         }
         self.tabs[i].scene.session.selection_set.sub_segments = segments
+            .into_iter()
+            .filter(|(handle, _)| handles.contains(handle))
+            .collect();
+        self.tabs[i].scene.session.selection_set.sub_parts = parts
             .into_iter()
             .filter(|(handle, _)| handles.contains(handle))
             .collect();

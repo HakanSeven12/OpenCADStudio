@@ -15940,3 +15940,11 @@ parts-list =
     .edit = Stuklijst bewerken
     .sort-item = Sorteren op positie
     .sort-name = Sorteren op naam
+
+sub-objects = Subobjecten (Ctrl+klik)
+    .heading = Subobjecten (Ctrl+klik)
+    .segments-and-edges = Segmenten en randen
+    .faces = Vlakken
+    .closed-areas = Gesloten gebieden
+    .selected-parts = Geselecteerde delen
+    .corners-not-moved = De hoekpunten konden niet worden verplaatst: dit vereist een solid met platte vlakken en rechte randen, en een geldige vorm na het verplaatsen.

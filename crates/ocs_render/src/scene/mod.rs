@@ -13,7 +13,7 @@ pub mod view_spec;
 pub use point_table::WireSet;
 pub use view_spec::ViewSpec;
 pub use ocs_session::annotative;
-pub use ocs_session::SUB_PART_EDGE;
+pub use ocs_session::{is_face_part, PickedBoundary, SubModes, SUB_PART_EDGE, SUB_PART_VERTEX};
 mod arch_bodies;
 mod off_plan;
 pub mod assoc_array;
@@ -5051,7 +5051,9 @@ pub struct Highlights {
     ducs_face: Option<(Handle, u32)>,
     ducs_face_wires: Vec<WireModel>,
     /// The face or edge of a solid a Ctrl+click would pick, and its halo.
-    part_hover: Option<(Handle, u64)>,
+    part_hover: Option<(Handle, u32)>,
+    /// The state of the drawing `part_hover_wires` was made in.
+    part_hover_epoch: u64,
     part_hover_wires: Vec<WireModel>,
     /// SOLIDEDIT: the outlines of the faces picked so far, and the key of
     /// the picks they were built from.
@@ -5080,6 +5082,7 @@ impl Highlights {
             ducs_face: None,
             ducs_face_wires: Vec::new(),
             part_hover: None,
+            part_hover_epoch: 0,
             part_hover_wires: Vec::new(),
             picked_face_key: 0,
             picked_face_wires: Vec::new(),
@@ -15420,28 +15423,39 @@ impl Scene {
         &self.highlights.part_hover_wires
     }
 
-    /// Ring the face or edge of the solid at `at` (object, point on it) that
-    /// a Ctrl+click there would pick; `None` clears it.
-    pub fn set_part_hover(&mut self, at: Option<(Handle, glam::DVec3)>) {
-        let wires = at.map_or(Vec::new(), |(handle, point)| {
-            self.part_halo(handle, point, crate::scene::sub_select::PartPick::EdgeOrFace, WireModel::hover())
-        });
-        let key = at.map(|(handle, _)| {
-            use std::hash::{Hash, Hasher};
-            let mut hasher = std::collections::hash_map::DefaultHasher::new();
-            for wire in &wires {
-                wire.points.len().hash(&mut hasher);
-                for point in wire.points.iter().take(4) {
-                    point.map(f32::to_bits).hash(&mut hasher);
-                }
-            }
-            (handle, hasher.finish())
-        });
-        if key == self.highlights.part_hover {
+    /// The part [`Self::set_part_hover`] ringed.
+    pub fn part_hover(&self) -> Option<(Handle, u32)> {
+        self.highlights.part_hover
+    }
+
+    /// Ring the part (object, [`Self::sub_part_at`]) a Ctrl+click would pick;
+    /// `None` clears it.
+    pub fn set_part_hover(&mut self, at: Option<(Handle, u32)>) {
+        let epoch = self.epochs.geometry_epoch;
+        if at == self.highlights.part_hover && (at.is_none() || epoch == self.highlights.part_hover_epoch) {
             return;
         }
-        self.highlights.part_hover = key;
+        self.highlights.part_hover_epoch = epoch;
+        let wires = at.map_or(Vec::new(), |(handle, key)| self.sub_halo(handle, key));
+        self.highlights.part_hover = at;
         self.highlights.part_hover_wires = wires;
+        self.bump_hover();
+    }
+
+    /// Ring a closed area (its outline) a Ctrl+click would pick.
+    pub fn set_boundary_hover(&mut self, outline: &[Vec<[f64; 3]>]) {
+        if self.highlights.part_hover.is_some() {
+            return;
+        }
+        let old = &self.highlights.part_hover_wires;
+        if outline.is_empty() && old.is_empty() {
+            return;
+        }
+        self.highlights.part_hover_wires = outline
+            .iter()
+            .filter(|points| points.len() >= 2)
+            .map(|points| WireModel::halo("boundary", points.clone(), WireModel::hover()))
+            .collect();
         self.bump_hover();
     }
 

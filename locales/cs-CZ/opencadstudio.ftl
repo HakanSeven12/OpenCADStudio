@@ -15949,3 +15949,11 @@ parts-list =
     .edit = Upravit kusovník
     .sort-item = Seřadit podle pozice
     .sort-name = Seřadit podle názvu
+
+sub-objects = Podobjekty (Ctrl+kliknutí)
+    .heading = Podobjekty (Ctrl+kliknutí)
+    .segments-and-edges = Segmenty a hrany
+    .faces = Plochy
+    .closed-areas = Uzavřené oblasti
+    .selected-parts = Vybrané části
+    .corners-not-moved = Vrcholy nelze přesunout: je potřeba těleso s rovinnými plochami a přímými hranami a platný tvar po přesunu.

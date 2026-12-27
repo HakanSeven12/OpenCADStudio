@@ -1938,6 +1938,8 @@ pub enum SolidEditAction {
         to: DVec3,
     },
     ColorEdges(document::types::Color),
+    /// Corners of a flat-faced solid moved from one place to another.
+    MoveVertices(Vec<(DVec3, DVec3)>),
     Imprint {
         tool: Handle,
         delete_tool: bool,

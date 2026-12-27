@@ -15927,3 +15927,11 @@ parts-list =
     .edit = 編輯零件明細表
     .sort-item = 依序號排序
     .sort-name = 依名稱排序
+
+sub-objects = 子物件（Ctrl+按一下）
+    .heading = 子物件（Ctrl+按一下）
+    .segments-and-edges = 線段和邊
+    .faces = 面
+    .closed-areas = 封閉區域
+    .selected-parts = 選取的部分
+    .corners-not-moved = 無法移動頂點：需要由平面和直邊構成的實體，並且移動後形狀仍然有效。

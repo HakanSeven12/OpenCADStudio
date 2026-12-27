@@ -15942,3 +15942,11 @@ parts-list =
     .edit = Editar lista de peças
     .sort-item = Ordenar por item
     .sort-name = Ordenar por nome
+
+sub-objects = Subobjetos (Ctrl+clique)
+    .heading = Subobjetos (Ctrl+clique)
+    .segments-and-edges = Segmentos e arestas
+    .faces = Faces
+    .closed-areas = Áreas fechadas
+    .selected-parts = Partes selecionadas
+    .corners-not-moved = Não foi possível mover os vértices: é preciso um sólido de faces planas e arestas retas, e uma forma válida depois do movimento.

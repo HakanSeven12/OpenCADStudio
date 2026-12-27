@@ -15949,3 +15949,11 @@ parts-list =
     .edit = تحرير قائمة الأجزاء
     .sort-item = الفرز حسب البند
     .sort-name = الفرز حسب الاسم
+
+sub-objects = العناصر الفرعية (Ctrl+نقر)
+    .heading = العناصر الفرعية (Ctrl+نقر)
+    .segments-and-edges = المقاطع والحواف
+    .faces = الأوجه
+    .closed-areas = المناطق المغلقة
+    .selected-parts = الأجزاء المحددة
+    .corners-not-moved = تعذر نقل الرؤوس: يتطلب ذلك مجسمًا بأوجه مستوية وحواف مستقيمة، وشكلًا صالحًا بعد النقل.

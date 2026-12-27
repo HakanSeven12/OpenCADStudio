@@ -678,71 +678,35 @@ impl OpenCADStudio {
             }
         }
 
-        // Ctrl+click on a polyline picks the segment under the cursor; the
-        // edit commands then move just that part.
-        // SUbobject at a selection prompt picks segments the same way.
+        // Ctrl+click on a polyline picks the segment or vertex under the
+        // cursor; the edit commands then move just that part.
+        // SUbobject at a selection prompt picks parts the same way.
         let subobject = self.subobject_mode();
-        if self.keys.ctrl_down && self.tabs[i].active_cmd.is_none() || subobject {
-            let (view_rot, eye) = {
-                let cam = self.tabs[i].scene.view_state.camera.borrow();
-                (cam.view_proj_rte(bounds), cam.eye())
-            };
-            let wires = self.tabs[i].scene.pick_wires_near(
-                self.cursor_model_point(i, &None, p, bounds),
-                crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box) * 2.0,
-                view_rot,
-                eye,
-                bounds,
-            );
-            let hit = scene::pick::hit_test::click_hit(
-                p,
-                &wires,
-                view_rot,
-                eye,
-                bounds,
-                self.tabs[i].scene.lineweights_shown(),
-                crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box),
-                &self.tabs[i].scene.draw_depth_map(),
-            )
-            .and_then(Scene::handle_from_wire_name)
-            .filter(|handle| !self.tabs[i].scene.is_layer_locked(*handle));
-            drop(wires);
-            let point = self.tabs[i].last_cursor_world;
-            if let Some(handle) =
-                hit.filter(|handle| self.tabs[i].scene.toggle_sub_segment(*handle, point))
-            {
-                self.tabs[i]
-                    .scene
-                    .selection
-                    .borrow_mut()
-                    .clear_left_selection_gesture();
-                if subobject {
-                    return self.feed_subobject_pick(Some(handle));
-                }
-                self.refresh_properties();
-                return Task::none();
+        let picks_parts = self.keys.ctrl_down && self.tabs[i].active_cmd.is_none() || subobject;
+        let mut on_object = false;
+        if picks_parts {
+            let (path, hit) = self.path_part_under(i, p, bounds);
+            on_object = hit.is_some();
+            if let Some((handle, key, point)) = path {
+                return self.take_sub_part(i, handle, key, point, subobject);
             }
-            let solid = |entity: Option<&document::EntityType>| {
-                matches!(
-                    entity,
-                    Some(
-                        document::EntityType::Solid3D(_)
-                            | document::EntityType::Region(_)
-                            | document::EntityType::Body(_)
-                            | document::EntityType::Surface(_)
-                            | document::EntityType::Mesh(_)
-                    )
-                )
+            let has_parts = |entity: &document::EntityType| {
+                crate::scene::sub_select::is_brep_entity(entity) || matches!(entity, document::EntityType::Mesh(_))
             };
-            if subobject
-                && hit.is_some_and(|handle| !solid(self.tabs[i].scene.session.document.get_entity(handle)))
-            {
-                self.tabs[i]
-                    .scene
-                    .selection
-                    .borrow_mut()
-                    .clear_left_selection_gesture();
-                return self.feed_subobject_pick(None);
+            if subobject {
+                if let Some((handle, key, point)) = self.body_part_under(i, p, bounds) {
+                    return self.take_sub_part(i, handle, key, point, true);
+                }
+                if hit.is_some_and(|handle| {
+                    !self.tabs[i].scene.session.document.get_entity(handle).is_some_and(has_parts)
+                }) {
+                    self.tabs[i]
+                        .scene
+                        .selection
+                        .borrow_mut()
+                        .clear_left_selection_gesture();
+                    return self.feed_subobject_pick(None);
+                }
             }
         }
 
@@ -827,27 +791,21 @@ impl OpenCADStudio {
             }
         }
 
-        // Ctrl+click on any other solid, surface or region picks the face or
-        // edge under the cursor; only that part is selected and glows.
-        if self.keys.ctrl_down
-            && self.tabs[i].active_cmd.is_none()
-            && self.tabs[i].scene.session.current_layout == "Model"
-        {
-            let (view_rot, eye) = {
-                let cam = self.tabs[i].scene.view_state.camera.borrow();
-                (cam.view_proj_rte(bounds), cam.eye())
-            };
-            let hit = self.tabs[i].scene.solid_click_hit_point(p, view_rot, eye, bounds);
-            if let Some((handle, point)) = hit.filter(|(handle, _)| !self.tabs[i].scene.is_layer_locked(*handle)) {
-                if self.tabs[i].scene.toggle_sub_part(handle, point) {
-                    self.tabs[i]
-                        .scene
-                        .selection
-                        .borrow_mut()
-                        .clear_left_selection_gesture();
-                    self.refresh_properties();
-                    return Task::none();
-                }
+        // Ctrl+click on any other solid, surface, region or mesh picks the
+        // face, edge or vertex under the cursor; only that part is selected
+        // and glows. In empty space it picks the closed area there.
+        if self.keys.ctrl_down && self.tabs[i].active_cmd.is_none() {
+            let part = self.body_part_under(i, p, bounds);
+            let on_face = part.map_or(!on_object, |(_, key, _)| crate::scene::is_face_part(key));
+            let boundary = on_face.then(|| self.boundary_under(i, p, bounds)).flatten();
+            if let Some((handle, key, point)) = part.filter(|_| boundary.is_none()) {
+                return self.take_sub_part(i, handle, key, point, false);
+            }
+            if let Some(picked) = boundary {
+                self.tabs[i].scene.selection.borrow_mut().clear_left_selection_gesture();
+                self.toggle_boundary(i, picked);
+                self.refresh_properties();
+                return Task::none();
             }
         }
 
@@ -2891,8 +2849,8 @@ was_selected={}",
                     // Selection filter: keep only allowed types.
                     handles.retain(|&h| self.tabs[i].scene.passes_selection_filter(h));
                     self.filter_handles_reject_locked(i, &mut handles);
-                    // Ctrl+window picks the polyline segments the box
-                    // catches, as Ctrl+click picks one (sub-objects).
+                    // Ctrl+window picks the parts the box catches, as
+                    // Ctrl+click picks one (sub-objects).
                     let mut sub_picked = false;
                     if self.keys.ctrl_down && self.tabs[i].active_cmd.is_none() && !is_gathering {
                         let (view_rot, eye, _) = self.pick_view(i, &edit_cam, bounds);
@@ -2905,10 +2863,19 @@ was_selected={}",
                         let min = [f64::from(a.x.min(p.x)), f64::from(a.y.min(p.y))];
                         let max = [f64::from(a.x.max(p.x)), f64::from(a.y.max(p.y))];
                         let mut picked = false;
-                        for &handle in &handles {
+                        // A window need not hold the whole object to hold a
+                        // part of it.
+                        let mut touched = if crossing {
+                            handles.clone()
+                        } else {
+                            self.box_selection_handles_for_commit(i, &edit_cam, bounds, a, p, true, None).0
+                        };
+                        touched.retain(|&h| self.tabs[i].scene.passes_selection_filter(h));
+                        self.filter_handles_reject_locked(i, &mut touched);
+                        for handle in touched {
                             picked |= self.tabs[i]
                                 .scene
-                                .add_box_sub_segments(handle, to_screen, min, max, crossing);
+                                .add_box_subs(handle, to_screen, min, max, crossing, self.prefs.sub_modes());
                         }
                         sub_picked = picked;
                     }

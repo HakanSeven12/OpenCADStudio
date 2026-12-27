@@ -15939,3 +15939,11 @@ parts-list =
     .edit = Sửa bảng kê chi tiết
     .sort-item = Sắp xếp theo STT
     .sort-name = Sắp xếp theo tên
+
+sub-objects = Đối tượng con (Ctrl+nhấp)
+    .heading = Đối tượng con (Ctrl+nhấp)
+    .segments-and-edges = Đoạn và cạnh
+    .faces = Mặt
+    .closed-areas = Vùng kín
+    .selected-parts = Các phần đã chọn
+    .corners-not-moved = Không thể di chuyển các đỉnh: cần khối đặc có mặt phẳng và cạnh thẳng, và hình dạng hợp lệ sau khi di chuyển.

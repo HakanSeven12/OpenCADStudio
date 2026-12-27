@@ -15854,3 +15854,11 @@ parts-list =
     .edit = Parça listesini düzenle
     .sort-item = Sıraya göre sırala
     .sort-name = Ada göre sırala
+
+sub-objects = Alt nesneler (Ctrl+tıklama)
+    .heading = Alt nesneler (Ctrl+tıklama)
+    .segments-and-edges = Parçalar ve kenarlar
+    .faces = Yüzler
+    .closed-areas = Kapalı alanlar
+    .selected-parts = Seçili kısımlar
+    .corners-not-moved = Köşeler taşınamadı: bunun için yüzleri düz, kenarları doğru olan bir katı ve taşımadan sonra geçerli bir şekil gerekir.

@@ -15944,3 +15944,11 @@ parts-list =
     .edit = Edytuj listę części
     .sort-item = Sortuj według pozycji
     .sort-name = Sortuj według nazwy
+
+sub-objects = Podobiekty (Ctrl+kliknięcie)
+    .heading = Podobiekty (Ctrl+kliknięcie)
+    .segments-and-edges = Segmenty i krawędzie
+    .faces = Ściany
+    .closed-areas = Obszary zamknięte
+    .selected-parts = Wybrane części
+    .corners-not-moved = Nie udało się przesunąć wierzchołków: potrzebna jest bryła o płaskich ścianach i prostych krawędziach oraz prawidłowy kształt po przesunięciu.

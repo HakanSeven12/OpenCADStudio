@@ -15939,3 +15939,11 @@ parts-list =
     .edit = Muokkaa osaluetteloa
     .sort-item = Lajittele numeron mukaan
     .sort-name = Lajittele nimen mukaan
+
+sub-objects = Osaobjektit (Ctrl+napsautus)
+    .heading = Osaobjektit (Ctrl+napsautus)
+    .segments-and-edges = Segmentit ja reunat
+    .faces = Tahkot
+    .closed-areas = Suljetut alueet
+    .selected-parts = Valitut osat
+    .corners-not-moved = Kulmia ei voitu siirtää: tarvitaan kappale, jossa on tasaiset tahkot ja suorat reunat, ja muodon on oltava siirron jälkeen kelvollinen.

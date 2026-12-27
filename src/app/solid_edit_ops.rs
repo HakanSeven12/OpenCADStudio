@@ -470,6 +470,18 @@ impl super::OpenCADStudio {
                 }
                 Some(body.clone())
             }
+            SolidEditAction::MoveVertices(moves) => {
+                let moves: Vec<_> = moves.iter().map(|(from, to)| (from.to_array(), to.to_array())).collect();
+                let moved = model::move_vertices(&body, &moves);
+                if moved.is_none() {
+                    self.command_line.push_error(
+                        crate::t!("The corners could not be moved: this needs a solid of flat faces and straight edges, and a valid shape after the move.")
+                            .as_ref(),
+                    );
+                    return Task::none();
+                }
+                moved
+            }
             SolidEditAction::Clean => {
                 model::clean(&body).ok()
             }

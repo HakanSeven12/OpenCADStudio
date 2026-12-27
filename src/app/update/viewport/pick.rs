@@ -690,6 +690,207 @@ impl OpenCADStudio {
         .or_else(|| scene.solid_click_point_for(cursor, view_rot, eye, bounds, handle))
     }
 
+    /// Call `f` with the sub-object pick at the pane point `p`.
+    fn with_sub_pick<R>(
+        &mut self,
+        i: usize,
+        p: iced::Point,
+        bounds: iced::Rectangle,
+        f: impl FnOnce(&mut Scene, &crate::scene::sub_select::SubPick, glam::Mat4, glam::DVec3) -> R,
+    ) -> R {
+        let (view_rot, eye) = {
+            let cam = self.tabs[i].scene.view_state.camera.borrow();
+            (cam.view_proj_rte(bounds), cam.eye())
+        };
+        let to_screen = |world: glam::DVec3| {
+            let s = scene::pick::hit_test::world_to_screen(world, view_rot, eye, bounds);
+            [f64::from(s.x), f64::from(s.y)]
+        };
+        let pick = crate::scene::sub_select::SubPick {
+            to_screen: &to_screen,
+            at: [f64::from(p.x), f64::from(p.y)],
+            reach: f64::from(crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box).max(6.0)),
+            modes: self.prefs.sub_modes(),
+        };
+        f(&mut self.tabs[i].scene, &pick, view_rot, eye)
+    }
+
+    /// The segment or vertex of the polyline under the pane point `p` a
+    /// Ctrl+click takes, and the object drawn there whatever it is.
+    pub(in crate::app) fn path_part_under(
+        &mut self,
+        i: usize,
+        p: iced::Point,
+        bounds: iced::Rectangle,
+    ) -> (Option<(Handle, u32, glam::DVec3)>, Option<Handle>) {
+        let aperture = crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box);
+        let near = self.cursor_model_point(i, &None, p, bounds);
+        self.with_sub_pick(i, p, bounds, |scene, pick, view_rot, eye| {
+            let wires = scene.pick_wires_near(near, aperture * 2.0, view_rot, eye, bounds);
+            let hit = scene::pick::hit_test::click_hit(
+                p,
+                &wires,
+                view_rot,
+                eye,
+                bounds,
+                scene.lineweights_shown(),
+                aperture,
+                &scene.draw_depth_map(),
+            )
+            .and_then(Scene::handle_from_wire_name)
+            .filter(|handle| !scene.is_layer_locked(*handle));
+            drop(wires);
+            let path = hit.filter(|handle| {
+                scene
+                    .session
+                    .document
+                    .get_entity(*handle)
+                    .is_some_and(crate::scene::sub_select::is_path_entity)
+            });
+            let part = path.and_then(|handle| Some((handle, scene.sub_part_at(handle, pick, None)?, near)));
+            (part, hit)
+        })
+    }
+
+    /// The face, edge or vertex of the solid, surface, region or mesh under
+    /// the pane point `p` a Ctrl+click takes, with the point of it there.
+    pub(in crate::app) fn body_part_under(
+        &mut self,
+        i: usize,
+        p: iced::Point,
+        bounds: iced::Rectangle,
+    ) -> Option<(Handle, u32, glam::DVec3)> {
+        if self.tabs[i].scene.session.current_layout != "Model" {
+            return None;
+        }
+        self.with_sub_pick(i, p, bounds, |scene, pick, view_rot, eye| {
+            let (handle, point) = scene.solid_click_hit_point(p, view_rot, eye, bounds)?;
+            if scene.is_layer_locked(handle) || !scene.passes_selection_filter(handle) {
+                return None;
+            }
+            Some((handle, scene.sub_part_at(handle, pick, Some(point))?, point))
+        })
+    }
+
+    /// Every part at the pane point `p`, near and hidden behind, of the
+    /// polylines, solids and meshes there.
+    pub(in crate::app) fn all_parts_under(
+        &mut self,
+        i: usize,
+        p: iced::Point,
+        bounds: iced::Rectangle,
+        near: glam::DVec3,
+    ) -> Vec<(Handle, u32, glam::DVec3)> {
+        let aperture = crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box);
+        let model = self.tabs[i].scene.session.current_layout == "Model";
+        self.with_sub_pick(i, p, bounds, |scene, pick, view_rot, eye| {
+            let wires = scene.pick_wires_near(near, aperture * 2.0, view_rot, eye, bounds);
+            let mut handles: Vec<Handle> = scene::pick::hit_test::click_hits_all(
+                p,
+                &wires,
+                view_rot,
+                eye,
+                bounds,
+                scene.lineweights_shown(),
+                aperture,
+            )
+            .into_iter()
+            .filter_map(Scene::handle_from_wire_name)
+            .collect();
+            drop(wires);
+            if model {
+                handles.extend(scene.solid_hits_all(p, view_rot, eye, bounds, None, aperture, true));
+            }
+            let mut seen = rustc_hash::FxHashSet::default();
+            handles.retain(|&handle| {
+                seen.insert(handle) && !scene.is_layer_locked(handle) && scene.passes_selection_filter(handle)
+            });
+            let mut found = Vec::new();
+            for handle in handles {
+                let depth = |at: glam::DVec3| f64::from(view_rot.project_point3((at - eye).as_vec3()).z);
+                found.extend(
+                    scene
+                        .sub_parts_under(handle, pick, &depth, near)
+                        .into_iter()
+                        .map(|(key, at)| (handle, key, at)),
+                );
+            }
+            found
+        })
+    }
+
+    /// The closed area round the pane point `p`, on the working plane, where
+    /// no object is (SELECTIONMODES 4).
+    pub(in crate::app) fn boundary_under(
+        &mut self,
+        i: usize,
+        p: iced::Point,
+        bounds: iced::Rectangle,
+    ) -> Option<crate::scene::PickedBoundary> {
+        use crate::scene::model::presspull_model;
+        if !self.prefs.sub_modes().has(crate::scene::SubModes::BOUNDARIES)
+            || self.tabs[i].scene.session.current_layout != "Model"
+        {
+            return None;
+        }
+        let surface = self.with_sub_pick(i, p, bounds, |scene, _, view_rot, eye| {
+            scene.solid_click_hit_point(p, view_rot, eye, bounds)
+        });
+        let (handle, point) = match surface {
+            Some((handle, point)) => (Some(handle), point),
+            None => (None, self.cursor_model_point(i, &None, p, bounds)),
+        };
+        if let Some(handle) = handle {
+            self.tabs[i].scene.restore_solid_models(&[handle]);
+        }
+        let plane = self.tabs[i].ucs_xform().working_plane();
+        let target = presspull_model::resolve_target(&self.tabs[i].scene, handle, point, plane, false).ok()?;
+        // A whole face is picked as a face.
+        if matches!(target.kind, presspull_model::PresspullTargetKind::Face { .. })
+            && self.prefs.sub_modes().has(crate::scene::SubModes::FACES)
+        {
+            return None;
+        }
+        let outline = presspull_model::target_outline(&target);
+        (!outline.is_empty()).then(|| crate::scene::PickedBoundary { at: point.to_array(), outline })
+    }
+
+    /// Pick `picked` as a sub-object, or drop it when it is picked already.
+    pub(in crate::app) fn toggle_boundary(&mut self, i: usize, picked: crate::scene::PickedBoundary) {
+        let session = &mut self.tabs[i].scene.session;
+        let set = &mut session.selection_set.boundaries;
+        match set.iter().position(|other| other.outline == picked.outline) {
+            Some(at) => {
+                set.remove(at);
+            }
+            None => set.push(picked),
+        }
+        session.bump_selection_set();
+        self.tabs[i].scene.set_part_hover(None);
+        self.tabs[i].scene.set_boundary_hover(&[]);
+    }
+
+    /// The click on part `key` of `handle`: pick it or drop it. `prompt`: the
+    /// Select objects: prompt in SUbobject mode takes the selection on.
+    pub(in crate::app) fn take_sub_part(
+        &mut self,
+        i: usize,
+        handle: Handle,
+        key: u32,
+        point: glam::DVec3,
+        prompt: bool,
+    ) -> iced::Task<Message> {
+        let scene = &mut self.tabs[i].scene;
+        scene.toggle_sub(handle, key, point);
+        scene.set_part_hover(None);
+        scene.selection.borrow_mut().clear_left_selection_gesture();
+        if prompt {
+            return self.feed_subobject_pick(Some(handle));
+        }
+        self.refresh_properties();
+        iced::Task::none()
+    }
+
     // Projection + hit-test wires for the active pane. Inside a floating
     // viewport (`edit_cam` Some) it returns the viewport camera and the live
     // **model** wires, so wire / hatch picking lands on the entity under the

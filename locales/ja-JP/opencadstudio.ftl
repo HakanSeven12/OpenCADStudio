@@ -15917,3 +15917,11 @@ parts-list =
     .edit = 部品表を編集
     .sort-item = 番号順に並べ替え
     .sort-name = 名前順に並べ替え
+
+sub-objects = サブオブジェクト (Ctrl+クリック)
+    .heading = サブオブジェクト (Ctrl+クリック)
+    .segments-and-edges = セグメントとエッジ
+    .faces = 面
+    .closed-areas = 閉じた領域
+    .selected-parts = 選択した部分
+    .corners-not-moved = 頂点を移動できませんでした。平らな面と直線のエッジからなるソリッドで、移動後も有効な形状である必要があります。

@@ -2114,12 +2114,17 @@ impl OpenCADStudio {
         name: Option<String>,
     ) -> Task<Message> {
         let i = self.active_tab;
-        let handles = self.property_target_handles(i);
+        let mut handles = self.property_target_handles(i);
         if handles.is_empty() {
             let task = self.on_ribbon_color_changed(color);
             self.ribbon.active_color_book = name.map(|name| (color, name));
             self.refresh_properties();
             return task;
+        }
+        self.color_picked_parts(i, &mut handles, color);
+        if handles.is_empty() {
+            self.tabs[i].properties.color_picker_open = false;
+            return Task::none();
         }
         self.apply_appearance_property_op(i, &handles, |app, handle| {
             if let Some(entity) = app.tabs[i].scene.session.document.get_entity_mut(handle) {

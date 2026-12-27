@@ -556,6 +556,23 @@ pub fn make_pyramid_frustum(origin: [f64; 3], base_radius: f64, top_radius: f64,
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_moved_corner_splits_the_faces_it_leaves() {
+        let body = make_box([0.0; 3], [2.0, 2.0, 2.0]).unwrap();
+        // A corner pulled out: its three faces become two triangles each.
+        let moved = move_vertices(&body, &[([2.0, 2.0, 2.0], [3.0, 3.0, 3.0])]).expect("moved");
+        assert_eq!(moved.faces.len(), 9);
+        assert!(volume(&moved).unwrap() > 8.0);
+        // An edge moved in the plane of one face keeps that face whole.
+        let lifted = [([2.0, 0.0, 2.0], [2.0, 0.0, 3.0]), ([2.0, 2.0, 2.0], [2.0, 2.0, 3.0])];
+        let moved = move_vertices(&body, &lifted).expect("moved");
+        assert_eq!(moved.faces.len(), 6);
+        assert!((volume(&moved).unwrap() - 10.0).abs() < 1e-9);
+        // Neither a curved body nor a place that is no corner.
+        assert!(move_vertices(&make_cylinder([0.0; 3], 1.0, 1.0).unwrap(), &[]).is_none());
+        assert!(move_vertices(&body, &[([1.0, 1.0, 1.0], [3.0, 3.0, 3.0])]).is_none());
+    }
+
     const FAR: [f64; 3] = [500_000.0, 6_900_000.0, 40.0];
 
     fn moved_far(brep: &Brep) -> Brep {
@@ -1812,6 +1829,87 @@ pub fn aabb(brep: &Brep) -> Option<crate::geometry::Aabb> {
     bounds(brep).ok().map(|(min, max)| crate::geometry::Aabb { min, max })
 }
 
+/// `brep`, a body of flat faces and straight edges, with vertices moved to new places: `moves`
+/// names each by where it was. A face its corners no longer lie flat in is split into triangles.
+/// `None` when the body has a curved face or edge, or the result is not a valid body.
+pub fn move_vertices(brep: &Brep, moves: &[([f64; 3], [f64; 3])]) -> Option<Brep> {
+    let near = 1e-6 * size(brep).max(1e-6);
+    let distance = |a: [f64; 3], b: [f64; 3]| crate::geometry::length(crate::geometry::sub(a, b));
+    let mut points: Vec<[f64; 3]> = brep.vertices.iter().map(|vertex| vertex.point).collect();
+    for (from, to) in moves {
+        let index = brep.vertices.iter().position(|vertex| distance(vertex.point, *from) <= near)?;
+        points[index] = *to;
+    }
+    if brep.edges.iter().any(|edge| !matches!(edge.curve, r::Curve::Line { .. })) {
+        return None;
+    }
+    let sides = face_sides(brep);
+    let mut faces: Vec<Vec<Vec<usize>>> = Vec::new();
+    for (index, face) in brep.faces.iter().enumerate() {
+        face_plane(brep, index as u32)?;
+        let mut rings = Vec::with_capacity(face.loops.len());
+        for ring in &face.loops {
+            let r::Loop::Edges { edges } = ring else {
+                return None;
+            };
+            let mut ring: Vec<usize> = edges
+                .iter()
+                .map(|used| Some(brep.edges.get(used.edge as usize)?.vertices[usize::from(!used.forward)] as usize))
+                .collect::<Option<_>>()?;
+            if !sides[index] {
+                ring.reverse();
+            }
+            rings.push(ring);
+        }
+        // The outer ring is the largest.
+        let area = |ring: &Vec<usize>| crate::geometry::length(newell(ring.iter().map(|v| points[*v])));
+        let outer = (0..rings.len()).max_by(|a, b| area(&rings[*a]).total_cmp(&area(&rings[*b])))?;
+        rings.swap(0, outer);
+        let normal = unit(newell(rings[0].iter().map(|v| points[*v])))?;
+        let origin = points[rings[0][0]];
+        let flat = rings
+            .iter()
+            .flatten()
+            .all(|v| dot(crate::geometry::sub(points[*v], origin), normal).abs() <= near);
+        if flat {
+            faces.push(rings);
+            continue;
+        }
+        let axis = unit(cross(normal, if normal[0].abs() < 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] }))?;
+        let up = cross(normal, axis);
+        let onto = |v: &usize| [dot(points[*v], axis), dot(points[*v], up)];
+        let flattened: Vec<Vec<[f64; 2]>> = rings.iter().map(|ring| ring.iter().map(onto).collect()).collect();
+        let (corners, triangles) = ocs_geom::geom2d::triangulate(&flattened[0], &flattened[1..]);
+        let vertex_of = |corner: [f64; 2]| {
+            rings.iter().flatten().copied().find(|v| {
+                let p = onto(v);
+                (p[0] - corner[0]).hypot(p[1] - corner[1]) <= 1e-9 * (1.0 + p[0].abs() + p[1].abs())
+            })
+        };
+        for triangle in triangles {
+            let mut ring: Vec<usize> = triangle.iter().map(|c| vertex_of(corners[*c])).collect::<Option<_>>()?;
+            if dot(newell(ring.iter().map(|v| points[*v])), normal) < 0.0 {
+                ring.reverse();
+            }
+            faces.push(vec![ring]);
+        }
+    }
+    let solid = is_solid(brep);
+    let kind = if solid { solidcore_step::assembly::Kind::Solid } else { solidcore_step::assembly::Kind::Model };
+    let moved = faceted_rings(&points, &faces, kind)?;
+    let sound = check(&moved).is_empty() && (!solid || volume(&moved).is_ok_and(|volume| volume > 0.0));
+    sound.then_some(moved)
+}
+
+/// Newell's normal of a polygon, its length twice the area.
+fn newell(points: impl Iterator<Item = [f64; 3]>) -> [f64; 3] {
+    let points: Vec<[f64; 3]> = points.collect();
+    (0..points.len()).fold([0.0; 3], |n, i| {
+        let (a, b) = (points[i], points[(i + 1) % points.len()]);
+        [n[0] + (a[1] - b[1]) * (a[2] + b[2]), n[1] + (a[2] - b[2]) * (a[0] + b[0]), n[2] + (a[0] - b[0]) * (a[1] + b[1])]
+    })
+}
+
 /// A closed polyhedron: `faces` polygons (vertex indices running counter-clockwise seen from
 /// outside) on `vertices`, assembled into a solid.
 pub fn faceted_solid(vertices: &[[f64; 3]], faces: &[Vec<usize>]) -> Option<Brep> {
@@ -1824,40 +1922,49 @@ pub fn faceted_sheet(vertices: &[[f64; 3]], faces: &[Vec<usize>]) -> Option<Brep
 }
 
 fn faceted(vertices: &[[f64; 3]], faces: &[Vec<usize>], kind: solidcore_step::assembly::Kind) -> Option<Brep> {
+    let faces: Vec<Vec<Vec<usize>>> = faces.iter().map(|face| vec![face.clone()]).collect();
+    faceted_rings(vertices, &faces, kind)
+}
+
+/// Planar `faces`, each its outer ring and then its holes.
+fn faceted_rings(vertices: &[[f64; 3]], faces: &[Vec<Vec<usize>>], kind: solidcore_step::assembly::Kind) -> Option<Brep> {
     use solidcore_step::assembly::{Assembly, Bound};
     static TRACED: crate::geometry::Traced = crate::geometry::Traced;
     let mut assembly = Assembly::new(1e-6, Some(&TRACED));
     let ids: Vec<u32> = vertices.iter().map(|p| assembly.add_vertex(*p).ok()).collect::<Option<_>>()?;
     let mut edges: std::collections::HashMap<(usize, usize), u32> = std::collections::HashMap::new();
     let mut shell = Vec::with_capacity(faces.len());
-    for (index, face) in faces.iter().enumerate() {
-        if face.len() < 3 {
+    for (index, rings) in faces.iter().enumerate() {
+        let outer = rings.first()?;
+        if rings.iter().any(|ring| ring.len() < 3 || ring.iter().any(|v| *v >= vertices.len())) {
             return None;
         }
-        let points: Vec<[f64; 3]> = face.iter().map(|v| vertices.get(*v).copied()).collect::<Option<_>>()?;
         // Newell's normal, the polygon's outward side.
-        let normal = (0..points.len()).fold([0.0; 3], |n, i| {
-            let (a, b) = (points[i], points[(i + 1) % points.len()]);
-            [n[0] + (a[1] - b[1]) * (a[2] + b[2]), n[1] + (a[2] - b[2]) * (a[0] + b[0]), n[2] + (a[0] - b[0]) * (a[1] + b[1])]
-        });
-        let f = crate::geometry::frame(points[0], crate::geometry::sub(points[1], points[0]), normal)?;
-        let mut uses = Vec::with_capacity(face.len());
-        for i in 0..face.len() {
-            let (a, b) = (face[i], face[(i + 1) % face.len()]);
-            let key = (a.min(b), a.max(b));
-            let edge = match edges.get(&key) {
-                Some(edge) => *edge,
-                None => {
-                    let curve = r::Curve::Line { start: vertices[key.0], end: vertices[key.1] };
-                    let (edge, _) = assembly.add_edge(index as u64, curve, [0.0, 1.0], [ids[key.0], ids[key.1]]).ok()?;
-                    edges.insert(key, edge);
-                    edge
-                }
-            };
-            uses.push((edge, a == key.0));
+        let normal = newell(outer.iter().map(|v| vertices[*v]));
+        let origin = vertices[outer[0]];
+        let f = crate::geometry::frame(origin, crate::geometry::sub(vertices[outer[1]], origin), normal)?;
+        let mut bounds = Vec::with_capacity(rings.len());
+        for face in rings {
+            let mut uses = Vec::with_capacity(face.len());
+            for i in 0..face.len() {
+                let (a, b) = (face[i], face[(i + 1) % face.len()]);
+                let key = (a.min(b), a.max(b));
+                let edge = match edges.get(&key) {
+                    Some(edge) => *edge,
+                    None => {
+                        let curve = r::Curve::Line { start: vertices[key.0], end: vertices[key.1] };
+                        let (edge, _) =
+                            assembly.add_edge(index as u64, curve, [0.0, 1.0], [ids[key.0], ids[key.1]]).ok()?;
+                        edges.insert(key, edge);
+                        edge
+                    }
+                };
+                uses.push((edge, a == key.0));
+            }
+            bounds.push(Bound::Edges(uses));
         }
         let surface = r::Surface::Plane { origin: f.origin, u_axis: f.x_axis, v_axis: f.y_axis };
-        let added = assembly.add_face(index as u64, surface, vec![Bound::Edges(uses)], Some(0), true).ok()?;
+        let added = assembly.add_face(index as u64, surface, bounds, Some(0), true).ok()?;
         shell.push((added, true));
     }
     assembly.finish(0, String::new(), vec![shell], kind).ok().map(|solid| solid.brep)

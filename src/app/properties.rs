@@ -3385,6 +3385,9 @@ filter={:.1} local={:.1} aggregate={:.1} entities={}",
                     }
                 }
             };
+            if let Some(section) = self.picked_parts_section(i, &selected) {
+                panel.sections.insert(0, section);
+            }
             if selected.is_empty() {
                 if let Some(item) = self.tabs[i].selected_authoring.and_then(|handle| {
                     let session = self.tabs[i].active_block_edit_session()?;
@@ -4391,6 +4394,7 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
                 // A polyline picked by segment shows only those segments'
                 // vertex and mid grips (vertex `k` is grip `k`, the mid grip
                 // of segment `k` is `n + k`; a heavy polyline has no mid grips).
+                const VERTEX: usize = crate::scene::SUB_PART_VERTEX as usize;
                 let segment_grips: Option<rustc_hash::FxHashSet<usize>> =
                     match (entity, self.tabs[i].scene.session.picked_segments(handle)) {
                         // A spline-fit polyline's segments run between generated
@@ -4412,6 +4416,9 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
                                 segments
                                     .iter()
                                     .flat_map(|&k| {
+                                        if k & VERTEX != 0 {
+                                            return [k & !VERTEX; 2];
+                                        }
                                         let before =
                                             (0..=k).rev().find(|&i| original(i)).unwrap_or(k);
                                         let after = (k + 1..k + 1 + n)
@@ -4425,7 +4432,8 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
                         }
                         (
                             document::EntityType::LwPolyline(_)
-                            | document::EntityType::Polyline2D(_),
+                            | document::EntityType::Polyline2D(_)
+                            | document::EntityType::Polyline3D(_),
                             Some(segments),
                         ) => {
                             let n = match entity {
@@ -4435,13 +4443,19 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
                                 document::EntityType::Polyline2D(polyline) => {
                                     polyline.vertices.len()
                                 }
+                                document::EntityType::Polyline3D(polyline) => {
+                                    polyline.vertices.len()
+                                }
                                 _ => 0,
                             }
                             .max(1);
                             Some(
                                 segments
                                     .iter()
-                                    .flat_map(|&k| [k, (k + 1) % n, n + k])
+                                    .flat_map(|&k| match k & VERTEX {
+                                        0 => [k, (k + 1) % n, n + k],
+                                        _ => [k & !VERTEX; 3],
+                                    })
                                     .collect(),
                             )
                         }
@@ -4507,6 +4521,65 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
         self.refresh_test_action_grips(wo);
         self.refresh_authoring_grips(wo);
         self.refresh_array_grips(wo);
+    }
+
+    /// The parts picked with Ctrl+click on the selected objects: how many of
+    /// each kind, and what they measure.
+    fn picked_parts_section(
+        &self,
+        i: usize,
+        selected: &[(Handle, &EntityType)],
+    ) -> Option<crate::scene::model::object::PropSection> {
+        use crate::entities::common::{format_length, ro_prop};
+        let handles: Vec<Handle> = selected.iter().map(|(handle, _)| *handle).collect();
+        let found = self.tabs[i].scene.sub_measure(&handles);
+        let mut props = Vec::new();
+        for (label, count) in [
+            (t!("Vertices"), found.vertices),
+            (t!("Segments"), found.segments),
+            (t!("Edges"), found.edges),
+            (t!("Faces"), found.faces),
+        ] {
+            if count > 0 {
+                props.push(ro_prop(label.as_ref(), "picked_parts", count.to_string()));
+            }
+        }
+        if props.is_empty() {
+            return None;
+        }
+        let plane = if self.tabs[i].editing_model_space() {
+            self.tabs[i].ucs_xform().working_plane()
+        } else {
+            crate::command::WorkingPlane::default()
+        };
+        let shown = |at: glam::DVec3| {
+            let at = plane.to_local(at);
+            format!("{}, {}, {}", format_length(at.x), format_length(at.y), format_length(at.z))
+        };
+        if let Some(at) = found.vertex {
+            props.push(ro_prop(t!("Position").as_ref(), "picked_position", shown(at)));
+        }
+        if found.segments + found.edges > 0 {
+            props.push(ro_prop(t!("Length").as_ref(), "picked_length", format_length(found.length)));
+        }
+        if let Some((from, to)) = found.ends {
+            let rise = plane.to_local(to).z - plane.to_local(from).z;
+            let run = (plane.to_local(to) - plane.to_local(from)).truncate().length();
+            props.push(ro_prop(t!("Start point").as_ref(), "picked_start", shown(from)));
+            props.push(ro_prop(t!("End point").as_ref(), "picked_end", shown(to)));
+            props.push(ro_prop(t!("Delta Z").as_ref(), "picked_rise", format_length(rise)));
+            if run > 1e-9 {
+                props.push(ro_prop(t!("Slope").as_ref(), "picked_slope", format!("{:.2} %", rise / run * 100.0)));
+            }
+        }
+        if found.faces > 0 {
+            props.push(ro_prop(
+                t!("Area").as_ref(),
+                "picked_area",
+                crate::entities::common::format_area(found.area),
+            ));
+        }
+        Some(crate::scene::model::object::PropSection { title: t!("Selected parts").into_owned(), props })
     }
 
     /// Enumerate one entity's built-in grips exactly as the selection cache

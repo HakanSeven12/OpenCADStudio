@@ -671,6 +671,9 @@ pub struct UserSettings {
     /// Draw the UCS icon at the origin rather than in the corner
     /// (UCSICON ORigin / NOorigin).
     pub ucs_icon_at_origin: bool,
+    /// SELECTIONMODES: the parts of objects a Ctrl+click picks (a sum of 1
+    /// edges, 2 faces, 4 closed areas, 8 vertices).
+    pub selection_modes: u8,
     /// Selection cycling: a click where objects overlap opens a picker.
     pub selection_cycling: bool,
     pub selection_cycling_mode: Option<i16>,
@@ -1174,6 +1177,7 @@ impl Default for UserSettings {
             show_ucs_icon: true,
             show_viewport_controls: true,
             ucs_icon_at_origin: true,
+            selection_modes: 11,
             selection_cycling: false,
             selection_cycling_mode: None,
             osnap_z: false,
@@ -1760,6 +1764,11 @@ mod tests {
 }
 
 impl UserSettings {
+    /// SELECTIONMODES as the picks take it.
+    pub fn sub_modes(&self) -> crate::scene::SubModes {
+        crate::scene::SubModes(self.selection_modes & crate::scene::SubModes::ALL)
+    }
+
     /// Applies an Options change that only sets a preference. Hands back the
     /// messages that reach further, for the application to handle; after an
     /// applied one the caller saves the settings.

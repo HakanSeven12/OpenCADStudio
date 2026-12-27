@@ -64,9 +64,27 @@ impl super::OpenCADStudio {
         self.restore_presspull_bodies();
         let tab = &self.tabs[self.active_tab];
         let plane = tab.ucs_xform().working_plane();
+        let set = &tab.scene.session.selection_set;
+        // Faces and closed areas picked with Ctrl+click.
+        let faces = set
+            .selected_order
+            .iter()
+            .filter_map(|handle| Some((*handle, tab.scene.session.picked_parts(*handle)?)))
+            .flat_map(|(handle, parts)| {
+                (parts.iter().filter(|(part, _)| crate::scene::is_face_part(**part)))
+                    .map(move |(_, at)| (Some(handle), *at))
+            });
+        let areas = set.boundaries.iter().map(|picked| (None, picked.at));
+        let parts: Vec<PresspullTarget> = faces
+            .chain(areas)
+            .filter_map(|(handle, at)| {
+                presspull_model::resolve_target(&tab.scene, handle, DVec3::from_array(at), plane, false).ok()
+            })
+            .collect();
         tab.scene
             .selected_handles_in_order()
             .into_iter()
+            .filter(|handle| tab.scene.session.picked_parts(*handle).is_none())
             .filter_map(|handle| {
                 let entity = tab.scene.session.document.get_entity(handle)?;
                 let (profile_plane, loops, _) = presspull_model::profile_geometry(entity)?;
@@ -74,6 +92,7 @@ impl super::OpenCADStudio {
                 let anchor = DVec3::from_array(profile_plane.point_at(first));
                 presspull_model::resolve_target(&tab.scene, Some(handle), anchor, plane, false).ok()
             })
+            .chain(parts)
             .collect()
     }
 

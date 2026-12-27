@@ -15942,3 +15942,11 @@ parts-list =
     .edit = Modifier la liste des pièces
     .sort-item = Trier par repère
     .sort-name = Trier par nom
+
+sub-objects = Sous-objets (Ctrl+clic)
+    .heading = Sous-objets (Ctrl+clic)
+    .segments-and-edges = Segments et arêtes
+    .faces = Faces
+    .closed-areas = Zones fermées
+    .selected-parts = Parties sélectionnées
+    .corners-not-moved = Les sommets n'ont pas pu être déplacés : il faut un solide à faces planes et à arêtes droites, et une forme valide après le déplacement.

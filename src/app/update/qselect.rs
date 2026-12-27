@@ -1,6 +1,6 @@
 //! Quick Select: the dialog's messages, and read-only object sampling for the selection filter.
 
-use crate::app::{QSelectMode, QSelectScope};
+use crate::app::{QSelectMode, QSelectParts, QSelectScope};
 use crate::app::{OpenCADStudio, QSelectCondition, QSelectState};
 use crate::command::{CadCommand, CmdResult};
 use document::Handle;
@@ -241,6 +241,43 @@ impl OpenCADStudio {
         handles
     }
 
+    /// The objects found become, join or leave the selection, whole or by
+    /// their `parts`; how many objects or parts are selected then.
+    pub(in crate::app) fn select_found(
+        &mut self,
+        i: usize,
+        found: Vec<Handle>,
+        result: crate::app::QSelectResult,
+        parts: QSelectParts,
+    ) -> usize {
+        use crate::app::QSelectResult;
+        use crate::scene::SubModes;
+        let modes = SubModes(match parts {
+            QSelectParts::Objects => return self.tabs[i].scene.apply_found(found, result),
+            QSelectParts::Vertices => SubModes::VERTICES,
+            QSelectParts::Edges => SubModes::EDGES,
+            QSelectParts::Faces => SubModes::FACES,
+        });
+        let scene = &mut self.tabs[i].scene;
+        if result == QSelectResult::New {
+            scene.session.deselect_all();
+        }
+        for handle in found {
+            if scene.is_layer_locked(handle) {
+                continue;
+            }
+            let keys = scene.sub_parts_of(handle, modes);
+            if result == QSelectResult::Remove {
+                scene.drop_subs(handle, &keys);
+            } else {
+                scene.pick_subs(handle, &keys, true);
+            }
+        }
+        let handles = scene.selected_handles_in_order();
+        let picked = scene.sub_measure(&handles);
+        picked.vertices + picked.segments + picked.edges + picked.faces
+    }
+
     /// Count (and, with Show on, highlight) what the conditions find now.
     pub(in crate::app) fn qselect_refresh_live(&mut self) {
         self.dialogs.qselect_input_pending = false;
@@ -328,6 +365,7 @@ mod tests {
             value: "unfinished draft".into(),
             mode: QSelectMode::Exclude,
             result: crate::app::QSelectResult::New,
+            parts: Default::default(),
             target: Default::default(),
             set_name: String::new(),
             error: None,
@@ -719,7 +757,9 @@ impl OpenCADStudio {
                 if to_set {
                     return self.send_matches_to_set(state.result, &state.set_name, &matches);
                 }
-                let matched = self.tabs[i].scene.apply_found(std::sync::Arc::unwrap_or_clone(matches), state.result);
+                let whole = self.selection_ui.transparent_select.is_some() || self.block_dialog_waits();
+                let parts = if whole { QSelectParts::Objects } else { state.parts };
+                let matched = self.select_found(i, std::sync::Arc::unwrap_or_clone(matches), state.result, parts);
                 if self.selection_ui.transparent_select.is_some() {
                     return self.finish_transparent_select(Some(matched));
                 }

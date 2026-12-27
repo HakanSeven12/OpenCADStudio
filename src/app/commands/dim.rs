@@ -104,6 +104,24 @@ fn selected_edge_body(app: &OpenCADStudio, tab: usize) -> Option<document::Handl
     }
 }
 
+/// The edges of `target` picked with Ctrl+click go into an edge command that
+/// starts, as if picked at its prompt.
+fn preselect_edges(
+    app: &OpenCADStudio,
+    tab: usize,
+    target: Option<document::Handle>,
+    command: &mut crate::modules::model::edge_cmd::SolidEdgeCommand,
+) {
+    let Some((handle, parts)) =
+        target.and_then(|handle| Some((handle, app.tabs[tab].scene.session.picked_parts(handle)?)))
+    else {
+        return;
+    };
+    for (_, at) in parts.iter().filter(|(part, _)| **part & crate::scene::SUB_PART_EDGE != 0) {
+        crate::command::CadCommand::on_entity_pick(command, handle, glam::DVec3::from_array(*at));
+    }
+}
+
 fn solid_edge_sources(
     app: &mut OpenCADStudio,
     tab: usize,
@@ -1091,12 +1109,13 @@ fn start_filletedge(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Op
     use crate::modules::model::edge_cmd::{EdgeOperation, SolidEdgeCommand};
     let target = selected_edge_body(app, i);
     let bodies = solid_edge_sources(app, i);
-    let command = SolidEdgeCommand::new(
+    let mut command = SolidEdgeCommand::new(
         EdgeOperation::Fillet,
         target,
         bodies,
         crate::scene::WireModel::SELECTED,
     );
+    preselect_edges(app, i, target, &mut command);
     app.command_line.push_info(&command.prompt());
     app.tabs[i].active_cmd = Some(Box::new(command));
     Some(app.finish_dispatch(command_text))
@@ -1289,12 +1308,13 @@ fn start_chamferedge(app: &mut OpenCADStudio, command_text: &str, i: usize) -> O
     let header = &app.tabs[i].scene.session.document.header;
     let distances = (header.chamfer_distance_a, header.chamfer_distance_b);
     let bodies = solid_edge_sources(app, i);
-    let command = SolidEdgeCommand::new_chamfer(
+    let mut command = SolidEdgeCommand::new_chamfer(
         target,
         bodies,
         crate::scene::WireModel::SELECTED,
         distances,
     );
+    preselect_edges(app, i, target, &mut command);
     let distances = command.chamfer_distances();
     app.command_line.push_output(
         crate::tf!(
@@ -2737,12 +2757,13 @@ fn start_fillet(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option
         use crate::modules::model::edge_cmd::{EdgeOperation, SolidEdgeCommand};
         let target = selected_edge_body(app, i);
         let bodies = solid_edge_sources(app, i);
-        let command = SolidEdgeCommand::new(
+        let mut command = SolidEdgeCommand::new(
             EdgeOperation::Fillet,
             target,
             bodies,
             crate::scene::WireModel::SELECTED,
         );
+        preselect_edges(app, i, target, &mut command);
         app.command_line.push_info(&command.prompt());
         app.tabs[i].active_cmd = Some(Box::new(command));
     } else {
@@ -2771,12 +2792,13 @@ fn start_chamfer(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Optio
         let header = &app.tabs[i].scene.session.document.header;
         let distances = (header.chamfer_distance_a, header.chamfer_distance_b);
         let bodies = solid_edge_sources(app, i);
-        let command = SolidEdgeCommand::new_chamfer(
+        let mut command = SolidEdgeCommand::new_chamfer(
             target,
             bodies,
             crate::scene::WireModel::SELECTED,
             distances,
         );
+        preselect_edges(app, i, target, &mut command);
         let distances = command.chamfer_distances();
         app.command_line.push_output(
             crate::tf!(

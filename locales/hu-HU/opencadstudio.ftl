@@ -15920,3 +15920,11 @@ parts-list =
     .edit = Alkatrészlista szerkesztése
     .sort-item = Rendezés tétel szerint
     .sort-name = Rendezés név szerint
+
+sub-objects = Alobjektumok (Ctrl+kattintás)
+    .heading = Alobjektumok (Ctrl+kattintás)
+    .segments-and-edges = Szakaszok és élek
+    .faces = Lapok
+    .closed-areas = Zárt területek
+    .selected-parts = Kijelölt részek
+    .corners-not-moved = A csúcsok nem mozgathatók: ehhez sík lapokból és egyenes élekből álló test, és a mozgatás után is érvényes alak kell.

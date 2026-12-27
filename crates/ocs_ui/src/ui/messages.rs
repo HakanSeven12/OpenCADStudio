@@ -7,7 +7,7 @@ use crate::filter::Op;
 use crate::filter::QSelectMode;
 use crate::filter::QSelectOp;
 use crate::filter::QSelectPropertyChoice;
-use crate::filter::QSelectResult;
+use crate::filter::{QSelectParts, QSelectResult};
 use crate::filter::QSelectScope;
 use crate::filter::QSelectTarget;
 use crate::filter::dialog_state::FilterBucket;
@@ -644,6 +644,8 @@ pub enum QSelectMsg {
     /// Include or exclude objects matching the filter.
     SetMode(QSelectMode),
     SetResult(QSelectResult),
+    /// Select the objects found, or their parts of one kind.
+    SetParts(QSelectParts),
     /// Where the matches go: the selection or a saved set.
     SetTarget(QSelectTarget),
     /// The name of the set the matches go to.
@@ -2070,6 +2072,8 @@ pub enum StatusBarMsg {
     CloseSelectionFilterPopup,
     /// Include/exclude an entity type from interactive selection.
     ToggleSelectionFilterType(String),
+    /// Turn one kind of sub-object pick (a SELECTIONMODES bit) on or off.
+    ToggleSubObjectPicks(u8),
     /// Toggle the drawing-units picker open/closed.
     ToggleUnitsPopup,
     /// Close the drawing-units picker.

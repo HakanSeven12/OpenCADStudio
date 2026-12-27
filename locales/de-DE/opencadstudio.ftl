@@ -15940,3 +15940,11 @@ parts-list =
     .edit = Stückliste bearbeiten
     .sort-item = Nach Position sortieren
     .sort-name = Nach Name sortieren
+
+sub-objects = Unterobjekte (Strg+Klick)
+    .heading = Unterobjekte (Strg+Klick)
+    .segments-and-edges = Segmente und Kanten
+    .faces = Flächen
+    .closed-areas = Geschlossene Bereiche
+    .selected-parts = Ausgewählte Teile
+    .corners-not-moved = Die Ecken konnten nicht verschoben werden: Dafür sind ein Volumenkörper mit ebenen Flächen und geraden Kanten und nach dem Verschieben eine gültige Form nötig.

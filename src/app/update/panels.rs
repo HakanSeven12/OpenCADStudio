@@ -668,6 +668,11 @@ impl OpenCADStudio {
                 self.selection_ui.selection_filter_popup_open = false;
                 Task::none()
             }
+            StatusBarMsg::ToggleSubObjectPicks(bit) => {
+                self.prefs.selection_modes ^= bit;
+                self.persist_settings_if_changed();
+                Task::none()
+            }
             StatusBarMsg::ToggleSelectionFilterType(name) => {
                 let f = &mut self.tabs[self.active_tab].scene.session.selection_set.selection_filter;
                 if !f.remove(&name) {

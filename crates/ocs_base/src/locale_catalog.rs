@@ -3,6 +3,12 @@
 
 pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static str)> {
     match source {
+        "Sub-objects (Ctrl+click)" => Some(("sub-objects", "heading")),
+        "Segments and edges" => Some(("sub-objects", "segments-and-edges")),
+        "Faces" => Some(("sub-objects", "faces")),
+        "Closed areas" => Some(("sub-objects", "closed-areas")),
+        "Selected parts" => Some(("sub-objects", "selected-parts")),
+        "The corners could not be moved: this needs a solid of flat faces and straight edges, and a valid shape after the move." => Some(("sub-objects", "corners-not-moved")),
         "Clip to\nPhoto" => Some(("clip-photo", "button")),
         "No white or black background was found around the photo." => Some(("clip-photo", "no-background")),
         "The image file could not be read." => Some(("clip-photo", "unreadable")),

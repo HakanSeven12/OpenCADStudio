@@ -3657,6 +3657,29 @@ fn qselect_content<'a>(
                 }))
             }),
     ];
+    // ── What of the matches: them whole, or their parts of one kind ────
+    use crate::app::QSelectParts;
+    let result = if transparent_for.is_none() && state.target == crate::app::QSelectTarget::Selection {
+        result
+            .push(Space::new().height(10))
+            .push(heading(t!("Select")))
+            .push(Space::new().height(5))
+            .push(segmented(
+                [
+                    (QSelectParts::Objects, t!("Objects")),
+                    (QSelectParts::Vertices, t!("Vertices")),
+                    (QSelectParts::Edges, t!("Edges")),
+                    (QSelectParts::Faces, t!("Faces")),
+                ]
+                .into_iter()
+                .map(|(value, caption)| {
+                    (Message::QSelect(QSelectMsg::SetParts(value)), caption, state.parts == value)
+                })
+                .collect(),
+            ))
+    } else {
+        result
+    };
     // ── Target: the selection or a saved set ───────────────────────────
     let result = match &set_target {
         None => result,

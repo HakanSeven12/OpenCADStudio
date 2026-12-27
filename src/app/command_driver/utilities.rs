@@ -3081,7 +3081,16 @@ impl OpenCADStudio {
             // point; an object with no sub-objects of its own to pick is
             // passed over: nothing is found.
             if let Some(handle) = found.filter(|_| self.selection_ui.selection_subobject == Some(key)) {
-                if self.tabs[i].scene.toggle_sub_segment(handle, wcs) {
+                // Seen in plan, as the point was typed; a body at the point.
+                let pick = crate::scene::sub_select::SubPick {
+                    to_screen: &|p: glam::DVec3| [p.x, p.y],
+                    at: [wcs.x, wcs.y],
+                    reach: tolerance.unwrap_or(0.0),
+                    modes: self.prefs.sub_modes(),
+                };
+                let scene = &mut self.tabs[i].scene;
+                if let Some(key) = scene.sub_part_at(handle, &pick, Some(wcs)) {
+                    scene.toggle_sub(handle, key, wcs);
                     return Some(self.feed_subobject_pick(Some(handle)));
                 }
             }

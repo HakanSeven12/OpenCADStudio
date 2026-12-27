@@ -15941,3 +15941,11 @@ parts-list =
     .edit = Modifica elenco parti
     .sort-item = Ordina per elemento
     .sort-name = Ordina per nome
+
+sub-objects = Sotto-oggetti (Ctrl+clic)
+    .heading = Sotto-oggetti (Ctrl+clic)
+    .segments-and-edges = Segmenti e spigoli
+    .faces = Facce
+    .closed-areas = Aree chiuse
+    .selected-parts = Parti selezionate
+    .corners-not-moved = Impossibile spostare i vertici: serve un solido con facce piane e spigoli rettilinei, e una forma valida dopo lo spostamento.

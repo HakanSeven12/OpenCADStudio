@@ -41,6 +41,10 @@ pub(crate) const APP_VARS: &[AppVar] = &[
         run: setvar_planlock,
     },
     AppVar {
+        names: &["SELECTIONMODES"],
+        run: setvar_selectionmodes,
+    },
+    AppVar {
         names: &["LINETYPE3DPLINE"],
         run: setvar_linetype_3d_pline,
     },
@@ -1779,6 +1783,25 @@ fn setvar_gripsize(
             format!("GRIPSIZE = {}", app.theme.model_space.grip_size),
             false,
         )),
+    }
+}
+
+/// SELECTIONMODES: the parts of objects a Ctrl+click picks.
+fn setvar_selectionmodes(
+    app: &mut OpenCADStudio,
+    _i: usize,
+    _name: &String,
+    value: &Option<String>,
+) -> Outcome {
+    let Some(value) = value else {
+        return Ok((format!("SELECTIONMODES = {}", app.prefs.sub_modes().0), false));
+    };
+    match value.trim().parse::<u8>() {
+        Ok(modes @ 0..=crate::scene::SubModes::ALL) => {
+            app.prefs.selection_modes = modes;
+            Ok((format!("SELECTIONMODES = {modes}"), true))
+        }
+        _ => Err("SETVAR: SELECTIONMODES requires an integer from 0 to 15.".into()),
     }
 }
 

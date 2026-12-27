@@ -786,6 +786,19 @@ impl Scene {
     /// Publish the edit as usual, including updates to associative dimensions.
     /// Only a single, isolated camera edit can leave the world geometry intact.
     fn notify_viewport_camera_changed(&mut self, viewport: Handle) {
+        // A title or a scale bar in the same edit would end what is spared
+        // here and draw the model again at each step of a zoom. They follow in
+        // an edit of their own, of a few lines on the sheet.
+        self.view_marks.wait = true;
+        self.publish_viewport_camera(viewport);
+        self.view_marks.wait = false;
+        let followed = self.refresh_view_marks(&[(viewport, ChangeKind::Modified)]);
+        if !followed.is_empty() {
+            self.bump_entities(&followed);
+        }
+    }
+
+    fn publish_viewport_camera(&mut self, viewport: Handle) {
         let previous = self.epochs.geometry_epoch;
         self.notify_viewport_changed(viewport);
         let epoch = self.epochs.geometry_epoch;

@@ -15958,3 +15958,14 @@ sub-objects = Osaobjektit (Ctrl+napsautus)
     .closed-areas = Suljetut alueet
     .selected-parts = Valitut osat
     .corners-not-moved = Kulmia ei voitu siirtää: tarvitaan kappale, jossa on tasaiset tahkot ja suorat reunat, ja muodon on oltava siirron jälkeen kelvollinen.
+
+view-marks =
+    .title = Näkymän otsikko
+    .labels = Näkymien merkinnät
+    .not-to-scale = Ei mittakaavassa
+    .left = Näkymien otsikot tai mittajanat, jotka eivät enää seuraa näkymäikkunaa: __ocs_fmt_0__.
+    .enter-name = Anna näkymän nimi <__ocs_fmt_0__>:
+    .place = Määritä lisäyspiste <näkymäikkunan alla>:
+    .view-n = Näkymä __ocs_fmt_0__
+    .sheet-set-view = VIEWTITLE: arkkisarja sijoitti tämän näkymän ja voi antaa sille otsikkolohkon. Tässä annettu nimi ei muuta arkkisarjaa.
+    .no-attributes = __ocs_fmt_0__: lohkosta __ocs_fmt_1__ puuttuvat attribuutit __ocs_fmt_2__. Lisää ne tai nimeä lohko uudelleen.

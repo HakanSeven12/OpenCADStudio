@@ -2426,6 +2426,10 @@ impl OpenCADStudio {
                 // falls back to a full rebuild instead of presenting a
                 // partial set as complete.
                 scene.bump_history_epoch();
+                // A zoom in a viewport is no step of its own, so the titles and
+                // the scale bars can be back with the scale from before it.
+                // The other branch refreshes them with the changes.
+                scene.refresh_all_view_marks();
             } else {
                 let (records, drawn): (Vec<_>, Vec<_>) = net_changes
                     .iter()
@@ -2457,6 +2461,7 @@ impl OpenCADStudio {
             // A corridor whose stored sections were kept is back with what
             // they were built from, or was told of when the edit was made.
             scene.civil_follow.notices.clear();
+            scene.view_marks.notices.clear();
             scene.clear_preview_wire();
         }
         if reference_session_changed {

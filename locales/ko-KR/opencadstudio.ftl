@@ -15950,3 +15950,14 @@ sub-objects = 하위 객체 (Ctrl+클릭)
     .closed-areas = 닫힌 영역
     .selected-parts = 선택한 부분
     .corners-not-moved = 정점을 이동할 수 없습니다. 평평한 면과 직선 모서리로 된 솔리드여야 하고 이동 후에도 유효한 형상이어야 합니다.
+
+view-marks =
+    .title = 뷰 제목
+    .labels = 뷰 레이블
+    .not-to-scale = 축척 없음
+    .left = 더 이상 뷰포트를 따르지 않는 뷰 제목 또는 축척 막대: __ocs_fmt_0__개.
+    .enter-name = 뷰 이름 입력 <__ocs_fmt_0__>:
+    .place = 삽입점 지정 <뷰포트 아래>:
+    .view-n = 뷰 __ocs_fmt_0__
+    .sheet-set-view = VIEWTITLE: 이 뷰는 시트 세트가 배치했으며 시트 세트에서 레이블 블록을 줄 수 있습니다. 여기에 입력한 이름은 시트 세트를 변경하지 않습니다.
+    .no-attributes = __ocs_fmt_0__: 블록 __ocs_fmt_1__에 속성 __ocs_fmt_2__이(가) 없습니다. 속성을 추가하거나 블록 이름을 바꾸십시오.

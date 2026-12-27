@@ -15961,3 +15961,14 @@ sub-objects = Subobjetos (Ctrl+clic)
     .closed-areas = Áreas cerradas
     .selected-parts = Partes seleccionadas
     .corners-not-moved = No se pudieron mover los vértices: se necesita un sólido de caras planas y aristas rectas, y una forma válida después de moverlos.
+
+view-marks =
+    .title = Título de vista
+    .labels = Rótulos de vista
+    .not-to-scale = Sin escala
+    .left = Títulos de vista o escalas gráficas que ya no siguen a ninguna ventana gráfica: __ocs_fmt_0__.
+    .enter-name = Indique el nombre de la vista <__ocs_fmt_0__>:
+    .place = Especifique el punto de inserción <debajo de la ventana gráfica>:
+    .view-n = Vista __ocs_fmt_0__
+    .sheet-set-view = VIEWTITLE: un conjunto de planos colocó esta vista y puede darle un bloque de rótulo. El nombre indicado aquí no cambia el conjunto de planos.
+    .no-attributes = __ocs_fmt_0__: el bloque __ocs_fmt_1__ no tiene los atributos __ocs_fmt_2__. Añádalos o cambie el nombre del bloque.

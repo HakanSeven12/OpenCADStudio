@@ -940,6 +940,7 @@ impl OpenCADStudio {
                 }
             }
 
+            self.add_viewport_name_row(i, &[handle], &mut sections);
             self.add_view_template_rows(i, &[handle], &mut sections);
 
             // The annotation scale is the drawing's own scale object, named
@@ -3297,6 +3298,7 @@ impl OpenCADStudio {
                     {
                         let viewports: Vec<Handle> =
                             filtered.iter().map(|(handle, _)| *handle).collect();
+                        self.add_viewport_name_row(i, &viewports, &mut sections);
                         self.add_view_template_rows(i, &viewports, &mut sections);
                     }
                     // Mixed annotative objects lose the row the per-type

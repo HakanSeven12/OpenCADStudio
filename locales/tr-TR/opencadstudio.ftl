@@ -15873,3 +15873,14 @@ sub-objects = Alt nesneler (Ctrl+tıklama)
     .closed-areas = Kapalı alanlar
     .selected-parts = Seçili kısımlar
     .corners-not-moved = Köşeler taşınamadı: bunun için yüzleri düz, kenarları doğru olan bir katı ve taşımadan sonra geçerli bir şekil gerekir.
+
+view-marks =
+    .title = Görünüm başlığı
+    .labels = Görünüm etiketleri
+    .not-to-scale = Ölçeksiz
+    .left = Artık bir görünüm penceresini izlemeyen görünüm başlıkları veya ölçek çubukları: __ocs_fmt_0__.
+    .enter-name = Görünüm adını girin <__ocs_fmt_0__>:
+    .place = Ekleme noktasını belirtin <görünüm penceresinin altı>:
+    .view-n = Görünüm __ocs_fmt_0__
+    .sheet-set-view = VIEWTITLE: bu görünümü bir sayfa kümesi yerleştirdi ve ona bir etiket bloğu verebilir. Buraya girilen ad sayfa kümesini değiştirmez.
+    .no-attributes = __ocs_fmt_0__: __ocs_fmt_1__ bloğunda __ocs_fmt_2__ öznitelikleri yok. Bunları ekleyin veya bloğu yeniden adlandırın.

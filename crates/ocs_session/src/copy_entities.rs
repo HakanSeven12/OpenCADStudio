@@ -926,6 +926,7 @@ impl Session {
         }
         remap_copied_reactors(&mut self.document, &handle_map);
         crate::copy_fixups::remap_copied_viewport_clips(&mut self.document, &handle_map, false);
+        crate::entities::view_mark::remap_copies(&mut self.document, &handle_map, false);
         self.copy_viewport_layer_overrides(
             handle_map.iter().map(|(source, copy)| (*source, *copy)),
         );

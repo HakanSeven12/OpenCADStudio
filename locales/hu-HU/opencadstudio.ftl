@@ -15939,3 +15939,14 @@ sub-objects = Alobjektumok (Ctrl+kattintás)
     .closed-areas = Zárt területek
     .selected-parts = Kijelölt részek
     .corners-not-moved = A csúcsok nem mozgathatók: ehhez sík lapokból és egyenes élekből álló test, és a mozgatás után is érvényes alak kell.
+
+view-marks =
+    .title = Nézetcím
+    .labels = Nézetfeliratok
+    .not-to-scale = Nem méretarányos
+    .left = Nézetcímek vagy léptékek, amelyek már nem követnek nézetablakot: __ocs_fmt_0__.
+    .enter-name = Adja meg a nézet nevét <__ocs_fmt_0__>:
+    .place = Adja meg a beszúrási pontot <a nézetablak alatt>:
+    .view-n = __ocs_fmt_0__. nézet
+    .sheet-set-view = VIEWTITLE: ezt a nézetet egy tervlapkészlet helyezte el, és címkeblokkot adhat hozzá. Az itt megadott név nem módosítja a tervlapkészletet.
+    .no-attributes = __ocs_fmt_0__: a(z) __ocs_fmt_1__ blokkból hiányoznak a következő attribútumok: __ocs_fmt_2__. Adja hozzá őket, vagy nevezze át a blokkot.

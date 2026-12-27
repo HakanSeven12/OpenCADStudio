@@ -907,6 +907,10 @@ fn idle_rows(
             )));
         }
         if single_viewport {
+            rows.push(MenuRow::Item(cmd(
+                t!("View Title").into_owned(),
+                "VIEWTITLE",
+            )));
             rows.push(MenuRow::Item(cmd(t!("Parts List").into_owned(), "PARTSLIST")));
             rows.push(MenuRow::Item(cmd(t!("Auto Balloon").into_owned(), "AUTOBALLOON")));
             rows.push(MenuRow::Item(cmd(t!("Edit Parts List").into_owned(), "PARTSLISTEDIT")));

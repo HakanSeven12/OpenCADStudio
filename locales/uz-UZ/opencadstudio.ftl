@@ -15960,3 +15960,14 @@ sub-objects = Quyi obyektlar (Ctrl+bosish)
     .closed-areas = Yopiq sohalar
     .selected-parts = Tanlangan qismlar
     .corners-not-moved = Uchlarni ko‘chirib bo‘lmadi: buning uchun tekis yoqli va to‘g‘ri qirrali jism hamda ko‘chirishdan keyin yaroqli shakl kerak.
+
+view-marks =
+    .title = Köriniş sarlavhasi
+    .labels = Köriniş yorliqlari
+    .not-to-scale = Masştabsiz
+    .left = Endi köriniş oynasiga ergaşmaydigan köriniş sarlavhalari yoki masştab çiziqlari: __ocs_fmt_0__.
+    .enter-name = Köriniş nomini kiriting <__ocs_fmt_0__>:
+    .place = Kiritiş nuqtasini belgilang <köriniş oynasi ostida>:
+    .view-n = Köriniş __ocs_fmt_0__
+    .sheet-set-view = VIEWTITLE: bu körinişni varaqlar töplami joylaştirgan va unga yorliq bloki berişi mumkin. Bu yerda kiritilgan nom varaqlar töplamini özgartirmaydi.
+    .no-attributes = __ocs_fmt_0__: __ocs_fmt_1__ blokida __ocs_fmt_2__ atributlari yöq. Ularni qöşing yoki blok nomini özgartiring.

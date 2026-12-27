@@ -12239,6 +12239,15 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "{name}: the viewport shows no part. A part is a block holding a solid, a surface or a mesh." => Some(("parts-list", "no-part")),
         "PARTSLIST: {count} different parts, {total} in all." => Some(("parts-list", "listed")),
         "AUTOBALLOON: {count} parts numbered, {hidden} not visible in the viewport." => Some(("parts-list", "numbered")),
+        "View Title" => Some(("view-marks", "title")),
+        "View Labels" => Some(("view-marks", "labels")),
+        "Not to scale" => Some(("view-marks", "not-to-scale")),
+        "View titles or scale bars that no longer follow a viewport: {left}." => Some(("view-marks", "left")),
+        "Enter view name <{}>:" => Some(("view-marks", "enter-name")),
+        "Specify insertion point <below the viewport>:" => Some(("view-marks", "place")),
+        "View {n}" => Some(("view-marks", "view-n")),
+        "VIEWTITLE: a sheet set placed this view and can give it a label block. The name entered here does not change the sheet set." => Some(("view-marks", "sheet-set-view")),
+        "{command}: the block {block} has no attributes {tags}. Add them, or rename the block." => Some(("view-marks", "no-attributes")),
         _ => None,
     }
 }

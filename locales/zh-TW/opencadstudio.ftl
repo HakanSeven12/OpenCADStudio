@@ -15946,3 +15946,14 @@ sub-objects = 子物件（Ctrl+按一下）
     .closed-areas = 封閉區域
     .selected-parts = 選取的部分
     .corners-not-moved = 無法移動頂點：需要由平面和直邊構成的實體，並且移動後形狀仍然有效。
+
+view-marks =
+    .title = 檢視標題
+    .labels = 檢視標籤
+    .not-to-scale = 不按比例
+    .left = 不再跟隨視埠的檢視標題或比例尺：__ocs_fmt_0__ 個。
+    .enter-name = 輸入檢視名稱 <__ocs_fmt_0__>：
+    .place = 指定插入點 <視埠下方>：
+    .view-n = 檢視 __ocs_fmt_0__
+    .sheet-set-view = VIEWTITLE：此檢視由圖紙集放置，圖紙集可以為它提供標籤圖塊。此處輸入的名稱不會變更圖紙集。
+    .no-attributes = __ocs_fmt_0__：圖塊 __ocs_fmt_1__ 沒有屬性 __ocs_fmt_2__。請加入這些屬性，或重新命名該圖塊。

@@ -39,25 +39,11 @@ impl Scene {
         let count = selected.len();
         selected.retain(|handle| before.contains(handle) || !hidden.contains(handle));
         let hidden = Arc::new(hidden);
-        // The depth of the view is that of what it shows: a cloud shown again
-        // must not be cut by the depth of the others.
-        let bounds = self.bounds_shown(self.model_space_block_handle(), &hidden);
-        let fit_depth = |camera: &mut Camera| {
-            camera.invalidate_model_bounds();
-            if let Some((min, max)) = bounds {
-                camera.fit_depth_to_bounds_f64(min, max);
-            }
-        };
         match self.view_state.model_tiles.borrow_mut().get_mut(tile) {
-            Some(tile) => {
-                tile.hidden_clouds = hidden;
-                fit_depth(&mut tile.camera);
-            }
+            Some(tile) => tile.hidden_clouds = hidden,
             None => return false,
         }
-        if self.session.current_layout == "Model" && tile == self.view_state.active_model_tile.get() {
-            fit_depth(&mut self.view_state.camera.borrow_mut());
-        }
+        self.fit_view_depth(tile);
         if selected.len() != count {
             self.replace_selection_exact(&selected);
         }

@@ -33,6 +33,7 @@ pub mod bricscad_visibility;
 pub mod files_palette;
 pub mod date_field;
 pub mod browser;
+pub mod cloud_align;
 pub mod count_palette;
 pub mod cui_transfer;
 pub mod close_drawings;

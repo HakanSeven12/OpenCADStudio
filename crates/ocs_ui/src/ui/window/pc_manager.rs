@@ -7,6 +7,7 @@
 //! Apart from the switches, which change the drawing, each cloud has an eye
 //! that hides it in one view of model space for the session.
 
+use crate::entities::point_cloud_align::CloudAlign;
 use crate::entities::point_cloud_state::CloudState;
 use crate::ui::message::Message;
 use crate::scene::hidden_clouds::HiddenClouds;
@@ -123,6 +124,8 @@ pub enum PcManagerMsg {
     OnlySelected,
     /// Show every cloud there.
     ShowAll,
+    /// Fit the cloud onto the placed ones.
+    Align(Handle),
 }
 
 /// One cloud of the tree.
@@ -134,6 +137,8 @@ pub struct Cloud {
     pub scans: Vec<(String, String)>,
     /// How it was attached.
     pub state: CloudState,
+    /// How it was fitted onto others.
+    pub align: CloudAlign,
 }
 
 /// The drawing's point clouds; only the selected ones when any is selected.
@@ -168,6 +173,7 @@ pub fn clouds(document: &Document, selected: &[Handle]) -> Vec<Cloud> {
                 hidden: point_cloud::hidden(data),
                 scans,
                 state: CloudState::of(common),
+                align: CloudAlign::of(common),
             })
         })
         .collect();
@@ -266,6 +272,13 @@ fn scale_note(state: &CloudState) -> Option<String> {
     }
 }
 
+/// What a cloud's row says beside its name.
+fn cloud_note(cloud: &Cloud) -> Option<String> {
+    let by_hand = cloud.align.fit.as_ref().is_some_and(|fit| fit.by_hand);
+    let notes = [by_hand.then(|| crate::tr!("cloud-align", "chosen-by-hand")), scale_note(&cloud.state)];
+    Some(notes.into_iter().flatten().collect::<Vec<_>>().join(", ")).filter(|note| !note.is_empty())
+}
+
 fn msg(m: PcManagerMsg) -> Message {
     Message::PcManager(m)
 }
@@ -273,7 +286,7 @@ fn msg(m: PcManagerMsg) -> Message {
 /// One tree row: indent, fold arrow, icon, label and switch (`None` for a
 /// row that has none to give, drawn off and disabled).
 fn tree_row<'a>(state: &PcManager, views: Option<&Views>, line: TreeLine) -> Element<'a, Message> {
-    let TreeLine { key, depth, fold, icon, label, note, switch, cloud } = line;
+    let TreeLine { key, depth, fold, icon, label, note, switch, cloud, floating } = line;
     let selected = state.selected.as_deref() == Some(key.as_str());
     let press = msg(PcManagerMsg::Select(key.clone()));
     let Some(icon) = icon else {
@@ -333,7 +346,14 @@ fn tree_row<'a>(state: &PcManager, views: Option<&Views>, line: TreeLine) -> Ele
         Some(open) => row.fold(open, msg(PcManagerMsg::Expand(key))),
         None => row.caret_room(),
     };
-    row.view()
+    match cloud.filter(|_| floating) {
+        Some(cloud) => iced_aw::ContextMenu::new(row.view(), move || {
+            let align = crate::tr!("cloud-align", "menu");
+            kit::menu::view(vec![kit::menu::Item::new(align, msg(PcManagerMsg::Align(cloud))).icon(super::cloud_align::ICON)])
+        })
+        .into(),
+        None => row.view(),
+    }
 }
 
 /// The room between a cloud's eye and its switch.
@@ -385,6 +405,8 @@ pub struct TreeLine {
     switch: Option<(Switch, Message)>,
     /// The cloud, on its own row alone.
     cloud: Option<Handle>,
+    /// That cloud is still to be placed.
+    floating: bool,
 }
 
 impl TreeLine {
@@ -428,6 +450,7 @@ pub fn lines(state: &PcManager, document: &Document, selected: &[Handle]) -> Vec
             note: Some(count.to_string()),
             switch: None,
             cloud: None,
+                floating: false,
         });
         if group_open {
             lines.extend(rows);
@@ -466,9 +489,10 @@ fn cloud_lines(
             fold: Some(open(&root)),
             icon: Some(CLOUD_ICON),
             label: cloud.name.clone(),
-            note: scale_note(&cloud.state),
+            note: cloud_note(&cloud),
             switch: switch(Row::Cloud),
             cloud: Some(cloud.handle),
+            floating: !cloud.state.georeferenced,
         });
         if !open(&root) {
             continue;
@@ -484,6 +508,7 @@ fn cloud_lines(
                 note: None,
                 switch: None,
                 cloud: None,
+                floating: false,
             });
         }
         if matches(unassigned) {
@@ -496,6 +521,7 @@ fn cloud_lines(
                 note: None,
                 switch: switch(Row::Unassigned),
                 cloud: None,
+                floating: false,
             });
         }
         if show_scans {
@@ -510,6 +536,7 @@ fn cloud_lines(
                 note: None,
                 switch: switch(Row::Scans),
                 cloud: None,
+                floating: false,
             });
             if scans_open {
                 for (name, id) in scans {
@@ -522,6 +549,7 @@ fn cloud_lines(
                         note: None,
                         switch: switch(Row::Scan(id.clone())),
                         cloud: None,
+                floating: false,
                     });
                 }
             }

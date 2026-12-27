@@ -196,6 +196,8 @@ pub enum PanelId {
     GeometryCleanup,
     /// A temporary section along a line (QUICKPROFILE).
     QuickProfile,
+    /// Fits a point cloud onto placed ones (POINTCLOUDALIGN).
+    CloudAlign,
     /// Every surface, composites with their sources (SURFACEEXPLORER).
     SurfaceExplorer,
     /// The selection sets saved by name (NAMEDSELOPEN).
@@ -242,7 +244,7 @@ pub enum PanelId {
 
 impl PanelId {
     /// Every panel, in the order the pallet menu lists them.
-    pub const ALL: [PanelId; 33] = [
+    pub const ALL: [PanelId; 34] = [
         PanelId::Properties,
         PanelId::GraphicAttributes,
         PanelId::BlockPalette,
@@ -257,6 +259,7 @@ impl PanelId {
         PanelId::Count,
         PanelId::GeometryCleanup,
         PanelId::QuickProfile,
+        PanelId::CloudAlign,
         PanelId::SurfaceExplorer,
         PanelId::NamedSelections,
         PanelId::Keynotes,
@@ -294,6 +297,7 @@ impl PanelId {
             PanelId::Count => "Count",
             PanelId::GeometryCleanup => "Geometry Cleanup",
             PanelId::QuickProfile => "Quick Profile",
+            PanelId::CloudAlign => "Align Point Cloud",
             PanelId::SurfaceExplorer => "Surface Explorer",
             PanelId::NamedSelections => "Selection Sets",
             PanelId::Keynotes => "Keynotes",
@@ -336,6 +340,7 @@ impl PanelId {
             PanelId::Count => include_bytes!("../../../../assets/icons/data_extract.svg"),
             PanelId::GeometryCleanup => crate::ui::window::geometry_cleanup::ICON,
             PanelId::QuickProfile => crate::ui::window::quick_profile::ICON,
+            PanelId::CloudAlign => crate::ui::window::cloud_align::ICON,
             PanelId::SurfaceExplorer => crate::ui::window::surface_explorer::ICON,
             PanelId::NamedSelections => {
                 include_bytes!("../../../../assets/icons/blocks/select_objects.svg")
@@ -378,6 +383,7 @@ impl PanelId {
             PanelId::Count => 280.0,
             PanelId::GeometryCleanup => 280.0,
             PanelId::QuickProfile => 420.0,
+            PanelId::CloudAlign => 400.0,
             PanelId::SurfaceExplorer => 360.0,
             PanelId::NamedSelections => 280.0,
             PanelId::Keynotes => 320.0,

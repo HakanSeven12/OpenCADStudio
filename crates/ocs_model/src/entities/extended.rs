@@ -1,4 +1,5 @@
 use crate::t;
+use crate::entities::point_cloud_align::CloudAlign;
 use crate::entities::point_cloud_state::CloudState;
 use document::entities::{
     ArcAlignedTextData, ExtendedEntity, ExtendedEntityData, GeoPositionMarkerData, PointCloudData,
@@ -1488,7 +1489,7 @@ fn is_yes(value: &str) -> bool {
 }
 
 /// What the drawing keeps of how the cloud was attached.
-fn georeferencing_section(state: CloudState) -> PropSection {
+fn georeferencing_section(state: CloudState, align: &CloudAlign) -> PropSection {
     let yes_no = |on: bool| if on { t!("Yes") } else { t!("No") }.into_owned();
     let mut props = vec![
         ro_prop(t!("Georeferenced").as_ref(), "ext_pcx_georeferenced", yes_no(state.georeferenced)),
@@ -1500,13 +1501,19 @@ fn georeferencing_section(state: CloudState) -> PropSection {
     if let Some(height) = state.height {
         props.push(ro_prop(t!("Factor height").as_ref(), "ext_pcx_factor_height", format!("{height:.3}")));
     }
+    if let Some(fit) = &align.fit {
+        let (miss, overlap) = (format!("{:.1} mm", fit.rms * 1000.0), format!("{:.0} %", fit.overlap * 100.0));
+        props.push(ro_prop(&crate::tr!("cloud-align", "fitted-onto"), "ext_pcx_onto", fit.onto.join(", ")));
+        props.push(ro_prop(&crate::tr!("cloud-align", "fit"), "ext_pcx_fit", crate::tr!("cloud-align", "quality", miss = miss, overlap = overlap)));
+        props.push(ro_prop(&crate::tr!("cloud-align", "chosen-by-hand"), "ext_pcx_by_hand", yes_no(fit.by_hand)));
+    }
     PropSection { title: t!("Georeferencing").into_owned(), props }
 }
 
 // Props: General → 3D Visualization → Geometry → Misc, as the reference
 // lists a point cloud. Saved path, Unit and Unit factor are filled by the
 // Properties panel, where the definition is reachable.
-fn point_cloud_ex_properties(data: &PointCloudExData, state: CloudState) -> Vec<PropSection> {
+fn point_cloud_ex_properties(data: &PointCloudExData, state: CloudState, align: &CloudAlign) -> Vec<PropSection> {
     let stylization = POINT_CLOUD_STYLIZATIONS
         .iter()
         .find(|(_, value)| *value == data.stylization_type)
@@ -1555,7 +1562,7 @@ fn point_cloud_ex_properties(data: &PointCloudExData, state: CloudState) -> Vec<
                 ),
             ],
         },
-        georeferencing_section(state),
+        georeferencing_section(state, align),
         PropSection {
             title: t!("Misc").into_owned(),
             props: vec![
@@ -1917,7 +1924,7 @@ fn properties(entity: &ExtendedEntity) -> Vec<PropSection> {
             ],
         }],
         ExtendedEntityData::PointCloud(data) => point_cloud_properties(data),
-        ExtendedEntityData::PointCloudEx(data) => point_cloud_ex_properties(data, CloudState::of(&entity.common)),
+        ExtendedEntityData::PointCloudEx(data) => point_cloud_ex_properties(data, CloudState::of(&entity.common), &CloudAlign::of(&entity.common)),
         ExtendedEntityData::Proxy(data) => vec![PropSection {
             title: t!("Proxy Entity").into_owned(),
             props: vec![

@@ -76,3 +76,4 @@ At the first **LINK**, the template replaces what its rules set. Layer settings 
 - A copied viewport or layout follows the template too, with the same exceptions. A viewport pasted into another drawing loses the link.
 - The annotation scale of a viewport follows the scale of the template.
 - Templates are saved in the drawing. Each step can be undone at once, for all its viewports.
+- R12 files cannot store view templates. A save as an R12 DWG, or as a DXF with the version R12, asks first. To keep the templates, save in a newer version with [`SAVEAS`](SAVEAS-Command).

@@ -115,10 +115,11 @@ use crate::display::wire_model::WireModel;
 /// a larger margin over whatever bias the pipeline could reintroduce.
 pub const WIPEOUT_DEPTH_BIAS_QUANTA: i32 = 2;
 
+/// One group's outline: its run of a vertex buffer many groups share.
 struct SilhouetteChunk {
     vertex_buffer: wgpu::Buffer,
+    vertices: std::ops::Range<u32>,
     instance_buffer: wgpu::Buffer,
-    vertex_count: u32,
     instance_count: u32,
 }
 
@@ -290,9 +291,6 @@ struct SilhouetteSourceGroup {
     /// The diagonal of the part's box as placed.
     size: f32,
     outline: SilhouetteOutline,
-    /// The shared sources as fine as the zoom shows, for a part of many triangles; every
-    /// reference to one part holds the same.
-    coarse: Option<CoarseSilhouette>,
     /// The centre and half size of the box of each reference.
     boxes: Vec<(glam::DVec3, glam::DVec3)>,
     instance_buffers: Vec<(wgpu::Buffer, u32)>,
@@ -303,6 +301,236 @@ impl SilhouetteSourceGroup {
     fn shown(&self, region: Option<SilhouetteRegion>) -> bool {
         region.is_none_or(|region| self.boxes.iter().any(|&(centre, half)| region.holds(centre, half)))
     }
+
+    /// The part to read in place of the shared sources, where it has more triangles than the
+    /// zoom of `find` can show and is drawn at all.
+    fn coarse_part(&self, find: &SilhouetteFind) -> Option<SilhouettePart> {
+        let SilhouetteOutline::Shared(set, placement) = &self.outline else { return None };
+        let generators = silhouette_generators(set);
+        let cell = find.cell();
+        if cell <= 0.0 || self.size < find.min_size || !self.shown(find.region) {
+            return None;
+        }
+        if generators.iter().map(|g| g.source.len()).sum::<usize>() <= SILHOUETTE_THIN_POINTS {
+            return None;
+        }
+        let scale = placement.map_or(1.0, |p| p.scale());
+        // Rounded, so turned references of one scale agree on it.
+        let own = f64::from((cell / scale) as f32);
+        Some((generators.as_ptr() as usize, own.to_bits()))
+    }
+}
+
+/// What the outlines are found for: [`silhouette_min_size`], [`SilhouetteRegion`] and the view.
+#[derive(Clone, Copy)]
+struct SilhouetteFind {
+    view: glam::DVec3,
+    min_size: f32,
+    region: Option<SilhouetteRegion>,
+}
+
+impl SilhouetteFind {
+    /// Half a pixel; zero where every outline is drawn in full.
+    fn cell(&self) -> f64 {
+        f64::from(self.min_size / SILHOUETTE_MIN_PIXELS * 0.5)
+    }
+}
+
+/// The sources as fine as one zoom shows, of the parts that have more triangles than that.
+#[derive(Clone, Default)]
+struct SilhouetteDetail {
+    min_size: f32,
+    parts: rustc_hash::FxHashMap<SilhouettePart, CoarseSilhouette>,
+}
+
+/// The outlines of `groups`, uploaded, and the coarser sources they were read from, which start
+/// as `detail`.
+fn find_silhouettes(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    groups: &[SilhouetteSourceGroup],
+    mut detail: SilhouetteDetail,
+    find: SilhouetteFind,
+) -> (SilhouetteDetail, Vec<SilhouetteChunk>) {
+    use crate::scene::model::silhouette::SilhouetteSource;
+    use crate::scene::pipeline::mesh_gpu::SilhouetteVertex;
+    if detail.min_size != find.min_size {
+        detail = SilhouetteDetail { min_size: find.min_size, ..Default::default() };
+    }
+    let mut wanted: rustc_hash::FxHashMap<SilhouettePart, usize> = Default::default();
+    for (index, group) in groups.iter().enumerate() {
+        if let Some(part) = group.coarse_part(&find).filter(|part| !detail.parts.contains_key(part)) {
+            wanted.entry(part).or_insert(index);
+        }
+    }
+    let wanted: Vec<(SilhouettePart, usize)> = wanted.into_iter().collect();
+    let coarsen = |&(part, index): &(SilhouettePart, usize)| {
+        let SilhouetteOutline::Shared(set, _) = &groups[index].outline else { return None };
+        let own = f64::from_bits(part.1);
+        let sources = silhouette_generators(set).iter().map(|g| g.source.coarser(own)).collect();
+        Some((part, std::sync::Arc::new(sources)))
+    };
+    let outline = |group: &SilhouetteSourceGroup, detail: &SilhouetteDetail| -> Vec<SilhouetteVertex> {
+        let mut points = Vec::new();
+        if group.size < find.min_size || !group.shown(find.region) {
+            return Vec::new();
+        }
+        let view = find.view.to_array();
+        match &group.outline {
+            SilhouetteOutline::Moved(sources) => {
+                points.extend(sources.iter().flat_map(|source| source.outline(view)));
+            }
+            SilhouetteOutline::Shared(set, placement) => {
+                let mut add = |source: &SilhouetteSource| {
+                    points.extend(match placement {
+                        Some(placement) => source.outline_placed(view, placement),
+                        None => source.outline(view),
+                    });
+                };
+                match group.coarse_part(&find).and_then(|part| detail.parts.get(&part)) {
+                    Some(sources) => sources.iter().for_each(&mut add),
+                    None => silhouette_generators(set).iter().for_each(|g| add(&g.source)),
+                }
+            }
+        }
+        // A threaded bolt a few pixels across has thousands of points.
+        if find.min_size > 0.0 && points.len() > SILHOUETTE_THIN_POINTS {
+            points = crate::scene::model::silhouette::thin_outline(points, find.cell());
+        }
+        points
+            .into_iter()
+            .map(|[x, y, z]| {
+                let high = [x as f32, y as f32, z as f32];
+                SilhouetteVertex {
+                    position: high,
+                    color: group.color,
+                    position_low: [
+                        (x - f64::from(high[0])) as f32,
+                        (y - f64::from(high[1])) as f32,
+                        (z - f64::from(high[2])) as f32,
+                    ],
+                }
+            })
+            .collect()
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    let outlines: Vec<_> = {
+        use rayon::prelude::*;
+        let made: Vec<_> = wanted.par_iter().with_max_len(1).filter_map(coarsen).collect();
+        detail.parts.extend(made);
+        groups.par_iter().map(|group| outline(group, &detail)).collect()
+    };
+    #[cfg(target_arch = "wasm32")]
+    let outlines: Vec<_> = {
+        let made: Vec<_> = wanted.iter().filter_map(coarsen).collect();
+        detail.parts.extend(made);
+        groups.iter().map(|group| outline(group, &detail)).collect()
+    };
+
+    // The groups follow one another in as few buffers as the device allows: one of its own for
+    // each of a thousand took as long as finding the outlines.
+    let max_vertices =
+        gpu_budget::buffer_budget(device) / std::mem::size_of::<SilhouetteVertex>() / 2 * 2;
+    let mut chunks = Vec::new();
+    if max_vertices < 2 {
+        return (detail, chunks);
+    }
+    let total: usize = outlines.iter().map(Vec::len).sum();
+    let mut packed: Vec<SilhouetteVertex> = Vec::with_capacity(total.min(max_vertices));
+    let mut runs: Vec<(usize, std::ops::Range<u32>)> = Vec::new();
+    let mut flush = |packed: &mut Vec<SilhouetteVertex>, runs: &mut Vec<(usize, std::ops::Range<u32>)>| {
+        if packed.is_empty() {
+            return;
+        }
+        let vertex_buffer = gpu_upload::upload_buffer(
+            device,
+            queue,
+            "mesh.silhouette.vbuf",
+            packed,
+            wgpu::BufferUsages::VERTEX,
+        );
+        for (index, vertices) in runs.drain(..) {
+            for (instance_buffer, instance_count) in &groups[index].instance_buffers {
+                chunks.push(SilhouetteChunk {
+                    vertex_buffer: vertex_buffer.clone(),
+                    vertices: vertices.clone(),
+                    instance_buffer: instance_buffer.clone(),
+                    instance_count: *instance_count,
+                });
+            }
+        }
+        packed.clear();
+    };
+    for (index, outline) in outlines.iter().enumerate() {
+        let mut rest = &outline[..outline.len() / 2 * 2];
+        while !rest.is_empty() {
+            if packed.len() == max_vertices {
+                flush(&mut packed, &mut runs);
+            }
+            let (now, later) = rest.split_at(rest.len().min(max_vertices - packed.len()));
+            let start = packed.len() as u32;
+            packed.extend_from_slice(now);
+            runs.push((index, start..packed.len() as u32));
+            rest = later;
+        }
+    }
+    flush(&mut packed, &mut runs);
+    (detail, chunks)
+}
+
+/// See `silhouette_key` of [`Pipeline`]: the meshes, their content, the view direction, the
+/// smallest size and the region drawn, and whether any are.
+pub type SilhouetteKey = (usize, u64, [u32; 3], u32, SilhouetteRegionKey, bool);
+
+const NO_SILHOUETTE_KEY: SilhouetteKey =
+    (usize::MAX, u64::MAX, [u32::MAX; 3], u32::MAX, (0, [0; 2], [0; 3]), false);
+
+/// Outlines being found off the render path, for a view that zooms or slides meanwhile.
+struct SilhouetteJob {
+    key: SilhouetteKey,
+    source_key: (usize, usize, u64),
+    thread: std::thread::JoinHandle<(SilhouetteDetail, Vec<SilhouetteChunk>)>,
+}
+
+/// Outlines being found on threads, and when the last were: the app keeps drawing frames until
+/// they are on screen.
+static SILHOUETTES_IN_FLIGHT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static SILHOUETTES_LANDED_AT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Whether outlines are being found or have just been.
+pub fn silhouettes_pending() -> bool {
+    use std::sync::atomic::Ordering::Acquire;
+    SILHOUETTES_IN_FLIGHT.load(Acquire) > 0 || {
+        let landed = SILHOUETTES_LANDED_AT.load(Acquire);
+        landed != 0 && wire_lod::frame_clock().saturating_sub(landed) < 300
+    }
+}
+
+/// Counts a thread in [`silhouettes_pending`] until it ends, however it does.
+struct SilhouetteFlight;
+
+impl SilhouetteFlight {
+    fn new() -> Self {
+        SILHOUETTES_IN_FLIGHT.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        Self
+    }
+}
+
+impl Drop for SilhouetteFlight {
+    fn drop(&mut self) {
+        use std::sync::atomic::Ordering::{AcqRel, Release};
+        SILHOUETTES_LANDED_AT.store(wire_lod::frame_clock().max(1), Release);
+        SILHOUETTES_IN_FLIGHT.fetch_sub(1, AcqRel);
+    }
+}
+
+/// Outlines found faster than this are found within the frame.
+const SLOW_SILHOUETTES: std::time::Duration = std::time::Duration::from_millis(4);
+
+/// Whether the outlines of `shown` still lie right in the view of `key`: only the zoom or the
+/// place it looks at is another, so they are at worst coarse or missing at the border.
+fn silhouettes_hold(shown: &SilhouetteKey, key: &SilhouetteKey) -> bool {
+    (shown.0, shown.1, shown.2, shown.5) == (key.0, key.1, key.2, key.5)
 }
 use device_capabilities::DeviceCapabilities;
 
@@ -626,10 +854,11 @@ pub struct Pipeline {
     /// Per-frame silhouette line lists from the kernel mesh and current view.
     silhouette_chunks: Vec<SilhouetteChunk>,
     silhouette_source_key: (usize, usize, u64),
-    silhouette_source_groups: Vec<SilhouetteSourceGroup>,
-    /// The cell the groups' `coarse` sources were made for.
-    silhouette_coarse_cell: f32,
-    silhouette_coarse: rustc_hash::FxHashMap<SilhouettePart, CoarseSilhouette>,
+    silhouette_source_groups: std::sync::Arc<Vec<SilhouetteSourceGroup>>,
+    silhouette_detail: SilhouetteDetail,
+    /// Finding the outlines of this drawing once held a frame up for `SLOW_SILHOUETTES`.
+    silhouettes_slow: bool,
+    silhouette_job: Option<SilhouetteJob>,
     /// Last requested render size (the full viewport rect, in pixels). The
     /// geometry passes render at this size; the blit UV is scaled by
     /// `depth_texture_size / alloc_size` so it samples only the filled region.
@@ -735,7 +964,7 @@ pub struct Pipeline {
     /// View/source keys for CPU visibility passes.
     pub hatch_lod_key: (usize, u64, u32, u32, bool),
     pub wipeout_lod_key: (usize, u64, u32, u32, bool),
-    pub silhouette_key: (usize, u64, [u32; 3], u32, SilhouetteRegionKey, bool),
+    silhouette_key: SilhouetteKey,
     /// This content viewport's non-rectangular clip boundary as a triangle-fan
     /// vertex buffer in the render target's normalized device coords (`None` =
     /// rectangular / unclipped, where the viewport's own render rectangle does
@@ -776,6 +1005,7 @@ pub struct Pipeline {
     /// Draw ranges in the same overlay buffers for the pass after text.
     gpu_overlay_late: Vec<WireGpu>,
     pub(in crate::scene) gpu_overlay_block_wires: Vec<BlockWireGpu>,
+    pub(in crate::scene) overlay_blocks: wire_gpu::OverlayBlocks,
     pub(in crate::scene) gpu_overlay_circles: Vec<CircleGpu>,
     pub(in crate::scene) gpu_overlay_ellipses: Vec<EllipseGpu>,
     /// The overlay those lists hold (0 for none).
@@ -834,6 +1064,8 @@ pub struct Pipeline {
     /// This frame's opaque draws of each LOD chunk: `(level, start, count)`.
     /// A chunk without an entry draws `index_buffer` whole.
     mesh_lod_draws: rustc_hash::FxHashMap<usize, Vec<(u8, u32, u32)>>,
+    /// The chunks nothing of which is on the screen.
+    mesh_hidden_chunks: rustc_hash::FxHashSet<usize>,
     mesh_highlight_draws: Vec<MeshHighlightDraw>,
     /// `(geometry_epoch, selection_generation)` the highlight overlay was built for.
     pub cached_highlight_key: (u64, u64),
@@ -2326,7 +2558,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
             }
             // The preview partitioner takes nested/block wires out of the
             // ordinary buffer. Keep that geometry when STRETCH hides its source.
-            self.gpu_preview_block_wires = BlockWireGpu::from_wires(
+            self.gpu_preview_block_wires = BlockWireGpu::from_wires_impl(
                 device,
                 queue,
                 &partitioned.instanced,
@@ -2337,7 +2569,9 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                     mode: self.block_wire_mode,
                 },
                 None,
-            );
+                false,
+                self.overlay_blocks.active(),
+            ).0;
             self.gpu_preview_circles = if partitioned.circle_instances.is_empty() {
                 vec![]
             } else {
@@ -2385,77 +2619,98 @@ analytic={:.1} regular={:.1} blocks={:.1}",
     // The math lives outside the GPU method so it can be unit-tested; see the
     // module test below.
 
-    /// Give each part of many triangles sources no finer than `cell`, half a pixel, so an orbit
-    /// does not read every triangle of a thread at each step. Only for what `region` holds, and
-    /// none at a `cell` of zero.
-    fn coarsen_silhouettes(&mut self, cell: f64, min_size: f32, region: Option<SilhouetteRegion>) {
-        type Part = SilhouettePart;
-        let part = |group: &SilhouetteSourceGroup| -> Option<Part> {
-            if group.coarse.is_some() || !group.shown(region) {
-                return None;
-            }
-            let SilhouetteOutline::Shared(set, placement) = &group.outline else { return None };
-            let generators = silhouette_generators(set);
-            let count: usize = generators.iter().map(|g| g.source.len()).sum();
-            if cell <= 0.0 || group.size < min_size || count <= SILHOUETTE_THIN_POINTS {
-                return None;
-            }
-            let scale = placement.map_or(1.0, |p| p.scale());
-            // Rounded, so turned references of one scale agree on it.
-            let own = f64::from((cell / scale) as f32);
-            Some((generators.as_ptr() as usize, own.to_bits()))
-        };
-        let mut wanted: rustc_hash::FxHashMap<Part, usize> = Default::default();
-        for (index, group) in self.silhouette_source_groups.iter().enumerate() {
-            if let Some(part) = part(group).filter(|p| !self.silhouette_coarse.contains_key(p)) {
-                wanted.entry(part).or_insert(index);
-            }
-        }
-        let wanted: Vec<(Part, usize)> = wanted.into_iter().collect();
-        let groups = &self.silhouette_source_groups;
-        let coarsen = |&(part, index): &(Part, usize)| {
-            let SilhouetteOutline::Shared(set, _) = &groups[index].outline else { return None };
-            let own = f64::from_bits(part.1);
-            let sources = silhouette_generators(set).iter().map(|g| g.source.coarser(own)).collect();
-            Some((part, std::sync::Arc::new(sources)))
-        };
-        #[cfg(not(target_arch = "wasm32"))]
-        let made: Vec<_> = {
-            use rayon::prelude::*;
-            wanted.par_iter().with_max_len(1).filter_map(coarsen).collect()
-        };
-        #[cfg(target_arch = "wasm32")]
-        let made: Vec<_> = wanted.iter().filter_map(coarsen).collect();
-        self.silhouette_coarse.extend(made);
-        for group in &mut self.silhouette_source_groups {
-            if let Some(part) = part(group) {
-                group.coarse = self.silhouette_coarse.get(&part).cloned();
-            }
-        }
+    /// Whether a thread has found outlines the last frame lacked.
+    pub fn silhouettes_due(&self) -> bool {
+        self.silhouette_job.as_ref().is_some_and(|job| job.thread.is_finished())
     }
 
-    /// Rebuild view-dependent silhouette lines through the kernel.
-    pub fn upload_silhouettes(
+    /// The outlines of `sets` for the view of `key`. Where finding them is slow and the caller
+    /// draws again once they are found (`later`), those drawn last stay until then while the
+    /// view only zooms or slides: a zoom over a large assembly stopped for a tenth of a second
+    /// each time it doubled.
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_silhouettes(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         sets: &[std::sync::Arc<MeshLodSet>],
-        content_id: u64,
+        mut key: SilhouetteKey,
         view_dir: glam::Vec3,
-        min_size: f32,
+        mut min_size: f32,
         region: Option<SilhouetteRegion>,
+        later: bool,
     ) {
-        let perf_started = crate::perf::enabled().then(iced::time::Instant::now);
-        let view = glam::DVec3::new(view_dir.x as f64, view_dir.y as f64, view_dir.z as f64)
-            .normalize_or(glam::DVec3::NEG_Z);
-        use crate::scene::pipeline::mesh_gpu::{SilhouetteInstance, SilhouetteVertex};
-        let chunk_bytes = gpu_budget::buffer_budget(device);
-        let max_vertices = chunk_bytes / std::mem::size_of::<SilhouetteVertex>() / 2 * 2;
-        if max_vertices < 2 {
-            self.silhouette_chunks.clear();
+        let source_key = (sets.as_ptr() as usize, sets.len(), key.1);
+        let hold = silhouettes_hold(&self.silhouette_key, &key);
+        if let Some(job) = self.silhouette_job.take().filter(|job| later && job.source_key == source_key) {
+            if !job.thread.is_finished() {
+                self.silhouette_job = Some(job);
+                if hold {
+                    return;
+                }
+                // The view turned: the sources at hand do until the thread's are.
+                min_size = self.silhouette_detail.min_size;
+                key.3 = min_size.to_bits();
+            } else if let Ok((detail, chunks)) = job.thread.join() {
+                // Not over the outlines of this very view, where a zoom turned back.
+                if self.silhouette_key != key {
+                    self.silhouette_detail = detail;
+                    if silhouettes_hold(&job.key, &key) {
+                        self.silhouette_chunks = chunks;
+                        self.silhouette_key = job.key;
+                    }
+                }
+            } else {
+                self.silhouettes_slow = false;
+            }
+        }
+        if self.silhouette_key == key {
             return;
         }
-        let source_key = (sets.as_ptr() as usize, sets.len(), content_id);
+        let find = SilhouetteFind {
+            view: view_dir.as_dvec3().normalize_or(glam::DVec3::NEG_Z),
+            min_size,
+            region,
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        if later
+            && self.silhouettes_slow
+            && self.silhouette_source_key == source_key
+            && silhouettes_hold(&self.silhouette_key, &key)
+        {
+            let (device, queue) = (device.clone(), queue.clone());
+            let groups = std::sync::Arc::clone(&self.silhouette_source_groups);
+            let detail = self.silhouette_detail.clone();
+            let flight = SilhouetteFlight::new();
+            let thread = std::thread::Builder::new().name("silhouettes".into()).spawn(move || {
+                let _flight = flight;
+                find_silhouettes(&device, &queue, &groups, detail, find)
+            });
+            if let Ok(thread) = thread {
+                self.silhouette_job = Some(SilhouetteJob { key, source_key, thread });
+                return;
+            }
+        }
+        let new_source = self.silhouette_source_key != source_key;
+        let started = iced::time::Instant::now();
+        self.upload_silhouettes(device, queue, sets, source_key, find);
+        let slow = started.elapsed() >= SLOW_SILHOUETTES;
+        self.silhouettes_slow = slow || (self.silhouettes_slow && !new_source);
+        self.silhouette_key = key;
+    }
+
+    /// Rebuild view-dependent silhouette lines through the kernel.
+    fn upload_silhouettes(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        sets: &[std::sync::Arc<MeshLodSet>],
+        source_key: (usize, usize, u64),
+        find: SilhouetteFind,
+    ) {
+        let perf_started = crate::perf::enabled().then(iced::time::Instant::now);
+        use crate::scene::pipeline::mesh_gpu::SilhouetteInstance;
+        let chunk_bytes = gpu_budget::buffer_budget(device);
         if self.silhouette_source_key != source_key {
             let mut slots = rustc_hash::FxHashMap::default();
             let mut groups: Vec<Vec<&std::sync::Arc<MeshLodSet>>> = Vec::new();
@@ -2586,7 +2841,6 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                     color,
                     size: glam::Vec3::new(x1 - x0, y1 - y0, z1 - z0).length(),
                     outline,
-                    coarse: None,
                     boxes: group
                         .iter()
                         .map(|set| {
@@ -2599,125 +2853,22 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                     instance_buffers,
                 })
             };
-            self.silhouette_source_groups = groups.into_iter().filter_map(prepare_group).collect();
+            let groups = groups.into_iter().filter_map(prepare_group).collect();
+            self.silhouette_source_groups = std::sync::Arc::new(groups);
             self.silhouette_source_key = source_key;
-            self.silhouette_coarse_cell = f32::NAN;
+            self.silhouette_detail = Default::default();
         }
-        let cell = min_size / SILHOUETTE_MIN_PIXELS * 0.5;
-        if self.silhouette_coarse_cell != cell {
-            self.silhouette_coarse_cell = cell;
-            self.silhouette_coarse.clear();
-            self.silhouette_source_groups.iter_mut().for_each(|group| group.coarse = None);
-        }
-        self.coarsen_silhouettes(f64::from(cell), min_size, region);
-
-        let source_count = self.silhouette_source_groups.len();
-        let compute_group = |group: &SilhouetteSourceGroup| {
-            let mut points = Vec::new();
-            if group.size < min_size || !group.shown(region) {
-                return points;
-            }
-            let view = view.to_array();
-            match &group.outline {
-                SilhouetteOutline::Moved(sources) => {
-                    points.extend(sources.iter().flat_map(|source| source.outline(view)));
-                }
-                SilhouetteOutline::Shared(set, placement) => {
-                    let mut add = |source: &crate::scene::model::silhouette::SilhouetteSource| {
-                        points.extend(match placement {
-                            Some(placement) => source.outline_placed(view, placement),
-                            None => source.outline(view),
-                        });
-                    };
-                    match &group.coarse {
-                        Some(sources) => sources.iter().for_each(&mut add),
-                        None => silhouette_generators(set).iter().for_each(|g| add(&g.source)),
-                    }
-                }
-            }
-            // A threaded bolt a few pixels across has thousands of points.
-            if min_size > 0.0 && points.len() > SILHOUETTE_THIN_POINTS {
-                points = crate::scene::model::silhouette::thin_outline(
-                    points,
-                    f64::from(min_size / SILHOUETTE_MIN_PIXELS) * 0.5,
-                );
-            }
-            points
-        };
-        #[cfg(not(target_arch = "wasm32"))]
-        let points: Vec<_> = {
-            use rayon::prelude::*;
-            self.silhouette_source_groups
-                .par_iter()
-                .map(compute_group)
-                .collect()
-        };
-        #[cfg(target_arch = "wasm32")]
-        let points: Vec<_> = self
-            .silhouette_source_groups
-            .iter()
-            .map(compute_group)
-            .collect();
-        let mut source_vertex_count = 0usize;
-        let mut chunks = Vec::new();
-        for (group, points) in self.silhouette_source_groups.iter().zip(points) {
-            let color = group.color;
-            let mk = |w: glam::DVec3| -> SilhouetteVertex {
-                let (hx, hy, hz) = (w.x as f32, w.y as f32, w.z as f32);
-                SilhouetteVertex {
-                    position: [hx, hy, hz],
-                    color,
-                    position_low: [
-                        (w.x - hx as f64) as f32,
-                        (w.y - hy as f64) as f32,
-                        (w.z - hz as f64) as f32,
-                    ],
-                }
-            };
-            // Sized to this group's points, not to a whole GPU chunk: a full
-            // chunk (32 MB) per group per frame made a drawing with hundreds
-            // of 3-D bodies allocate gigabytes per second.
-            let mut verts: Vec<SilhouetteVertex> =
-                Vec::with_capacity(points.len().min(max_vertices));
-            let push_chunk = |verts: &[SilhouetteVertex], chunks: &mut Vec<SilhouetteChunk>| {
-                let vertex_count = verts.len() / 2 * 2;
-                if vertex_count == 0 {
-                    return;
-                }
-                let vertex_buffer = gpu_upload::upload_buffer(
-                    device,
-                    queue,
-                    "mesh.silhouette.vbuf",
-                    &verts[..vertex_count],
-                    wgpu::BufferUsages::VERTEX,
-                );
-                for (instance_buffer, instance_count) in &group.instance_buffers {
-                    chunks.push(SilhouetteChunk {
-                        vertex_buffer: vertex_buffer.clone(),
-                        instance_buffer: instance_buffer.clone(),
-                        vertex_count: vertex_count as u32,
-                        instance_count: *instance_count,
-                    });
-                }
-            };
-            source_vertex_count += points.len();
-            for point in points {
-                verts.push(mk(glam::DVec3::from_array(point)));
-                if verts.len() == max_vertices {
-                    push_chunk(&verts, &mut chunks);
-                    verts.clear();
-                }
-            }
-            push_chunk(&verts, &mut chunks);
-        }
+        let detail = std::mem::take(&mut self.silhouette_detail);
+        let (detail, chunks) = find_silhouettes(device, queue, &self.silhouette_source_groups, detail, find);
+        self.silhouette_detail = detail;
         self.silhouette_chunks = chunks;
         if let Some(started) = perf_started {
             crate::perf_record!(
                 "[perf] silhouettes {:>7.1}ms sets={} sources={} source_vertices={} chunks={}",
                 started.elapsed().as_secs_f64() * 1000.0,
                 sets.len(),
-                source_count,
-                source_vertex_count,
+                self.silhouette_source_groups.len(),
+                self.silhouette_chunks.iter().map(|chunk| chunk.vertices.len()).sum::<usize>(),
                 self.silhouette_chunks.len(),
             );
         }
@@ -2929,7 +3080,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         self.mesh_orders = now;
         if moved {
             self.silhouette_source_key = Default::default();
-            self.silhouette_key = Default::default();
+            self.silhouette_key = NO_SILHOUETTE_KEY;
         }
         moved
     }
@@ -2999,6 +3150,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         self.gpu_mesh_batch = chunks;
         self.mesh_lod_levels.clear();
         self.mesh_lod_draws.clear();
+        self.mesh_hidden_chunks.clear();
         let indexed_at = iced::time::Instant::now();
         if crate::perf::enabled() {
             let instances: u64 = self
@@ -3170,6 +3322,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         self.gpu_mesh_dynamic = chunks;
         self.mesh_lod_levels.clear();
         self.mesh_lod_draws.clear();
+        self.mesh_hidden_chunks.clear();
         self.rebuild_mesh_range_map();
         if crate::perf::enabled() {
             crate::perf_record!(
@@ -3241,6 +3394,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         }
         self.mesh_lod_levels.clear();
         self.mesh_lod_draws.clear();
+        self.mesh_hidden_chunks.clear();
         if repacked {
             self.rebuild_mesh_range_map();
         } else {
@@ -3388,17 +3542,25 @@ analytic={:.1} regular={:.1} blocks={:.1}",
     /// Draw every mesh at its full level of detail, as a plot does.
     pub(in crate::scene) fn draw_full_mesh_detail(&mut self) {
         self.mesh_lod_draws.clear();
+        self.mesh_hidden_chunks.clear();
     }
 
     pub fn select_mesh_lods(&mut self) {
         let Some((view_rot, eye, viewport)) = self.mesh_lod_view else {
             self.mesh_lod_draws.clear();
+            self.mesh_hidden_chunks.clear();
             return;
         };
         let mut levels = std::mem::take(&mut self.mesh_lod_levels);
         let mut draws = std::mem::take(&mut self.mesh_lod_draws);
         draws.clear();
+        let mut hidden = std::mem::take(&mut self.mesh_hidden_chunks);
+        hidden.clear();
         for (index, chunk) in self.active_mesh_chunks_indexed() {
+            if chunk.bounds.is_some_and(|bounds| mesh_gpu::off_screen(bounds, &view_rot, eye)) {
+                hidden.insert(index);
+                continue;
+            }
             if chunk.lod_entries.is_empty() || chunk.lod_index_buffers.len() != 2 {
                 continue;
             }
@@ -3454,6 +3616,9 @@ analytic={:.1} regular={:.1} blocks={:.1}",
             for (index, chunk) in self.active_mesh_chunks_indexed() {
                 let instances = u64::from(chunk.instance_count.max(1));
                 full += u64::from(chunk.index_count / 3) * instances;
+                if hidden.contains(&index) {
+                    continue;
+                }
                 match draws.get(&index) {
                     Some(ranges) => {
                         for &(_, _, count) in ranges {
@@ -3477,6 +3642,15 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         }
         self.mesh_lod_levels = levels;
         self.mesh_lod_draws = draws;
+        self.mesh_hidden_chunks = hidden;
+    }
+
+    /// The active chunks but those off the screen, as [`Self::select_mesh_lods`] last found them.
+    fn shown_mesh_chunks_indexed(
+        &self,
+    ) -> impl Iterator<Item = (usize, &mesh_gpu::MeshBatchChunk)> {
+        self.active_mesh_chunks_indexed()
+            .filter(|(index, _)| !self.mesh_hidden_chunks.contains(index))
     }
 
     fn active_mesh_chunks_indexed(
@@ -4572,7 +4746,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         }
         pass.set_viewport(raster.x, raster.y, raster.width, raster.height, 0.0, 1.0);
         pass.set_bind_group(0, &self.mesh_depth_bind_group, &[]);
-        for (index, c) in self.active_mesh_chunks_indexed() {
+        for (index, c) in self.shown_mesh_chunks_indexed() {
             pass.set_pipeline(if c.compact_vertices {
                 &self.mesh_plain_occluder_pipeline
             } else {
@@ -4898,7 +5072,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                 if hidden_line {
                     // Depth-only prepass: every solid surface occludes hidden edges,
                     // so both the opaque and the transparent tris write depth here.
-                    for (_, c) in self.active_mesh_chunks_indexed() {
+                    for (_, c) in self.shown_mesh_chunks_indexed() {
                         pass.set_pipeline(if c.compact_vertices {
                             &self.mesh_plain_depth_pipeline
                         } else {
@@ -4930,7 +5104,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                     }
                     pass.set_pipeline(&self.mesh_wireframe_pipeline);
                     pass.set_bind_group(1, &self.mesh_default_material_bind_group, &[]);
-                    for (_, c) in self.active_mesh_chunks_indexed() {
+                    for (_, c) in self.shown_mesh_chunks_indexed() {
                         pass.set_bind_group(
                             1,
                             c.material_bind_group
@@ -4956,13 +5130,13 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                     for chunk in &self.silhouette_chunks {
                         pass.set_vertex_buffer(0, chunk.vertex_buffer.slice(..));
                         pass.set_vertex_buffer(1, chunk.instance_buffer.slice(..));
-                        pass.draw(0..chunk.vertex_count, 0..chunk.instance_count);
+                        pass.draw(chunk.vertices.clone(), 0..chunk.instance_count);
                     }
                     // Occluded edges: the same edges again, dashed, where
                     // a face or a visible edge is nearer.
                     if self.occluded_edges {
                         pass.set_pipeline(&self.mesh_occluded_pipeline);
-                        for (_, c) in self.active_mesh_chunks_indexed() {
+                        for (_, c) in self.shown_mesh_chunks_indexed() {
                             pass.set_bind_group(
                                 1,
                                 c.material_bind_group
@@ -4985,7 +5159,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                     if mesh_wireframe {
                         pass.set_pipeline(&self.mesh_wireframe_pipeline);
                         pass.set_bind_group(1, &self.mesh_default_material_bind_group, &[]);
-                        for (_, c) in self.active_mesh_chunks_indexed() {
+                        for (_, c) in self.shown_mesh_chunks_indexed() {
                             pass.set_bind_group(
                                 1,
                                 c.material_bind_group
@@ -5007,12 +5181,12 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                         for chunk in &self.silhouette_chunks {
                             pass.set_vertex_buffer(0, chunk.vertex_buffer.slice(..));
                             pass.set_vertex_buffer(1, chunk.instance_buffer.slice(..));
-                            pass.draw(0..chunk.vertex_count, 0..chunk.instance_count);
+                            pass.draw(chunk.vertices.clone(), 0..chunk.instance_count);
                         }
                     } else {
                         // Opaque fills first (they write depth), each LOD
                         // chunk at the levels `select_mesh_lods` chose.
-                        for (index, c) in self.active_mesh_chunks_indexed() {
+                        for (index, c) in self.shown_mesh_chunks_indexed() {
                             pass.set_pipeline(if c.compact_vertices {
                                 &self.mesh_plain_pipeline
                             } else {
@@ -5061,7 +5235,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                         // Transparent fills last, with depth writes disabled, so they
                         // blend over the opaque geometry behind them instead of
                         // culling it via the depth buffer.
-                        for (_, c) in self.active_mesh_chunks_indexed() {
+                        for (_, c) in self.shown_mesh_chunks_indexed() {
                             pass.set_pipeline(if c.compact_vertices {
                                 &self.mesh_plain_transparent_pipeline
                             } else {
@@ -5091,7 +5265,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                     // test keeps the edges visible over the fragments the fill wrote.
                     if want_solid_with_edges {
                         pass.set_pipeline(&self.mesh_edge_black_pipeline);
-                        for (_, c) in self.active_mesh_chunks_indexed() {
+                        for (_, c) in self.shown_mesh_chunks_indexed() {
                             pass.set_bind_group(
                                 1,
                                 c.material_bind_group
@@ -5113,7 +5287,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
                         for chunk in &self.silhouette_chunks {
                             pass.set_vertex_buffer(0, chunk.vertex_buffer.slice(..));
                             pass.set_vertex_buffer(1, chunk.instance_buffer.slice(..));
-                            pass.draw(0..chunk.vertex_count, 0..chunk.instance_count);
+                            pass.draw(chunk.vertices.clone(), 0..chunk.instance_count);
                         }
                     }
                 }
@@ -5754,6 +5928,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         self.cached_arena_id = u64::MAX;
         self.see_through.wires = [None; 2];
         self.overlay_id = u64::MAX;
+        self.overlay_blocks = Default::default();
         self.analytic_key = u64::MAX;
         self.analytic_own = false;
         self.cached_selection = (u64::MAX, u64::MAX);
@@ -5782,7 +5957,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         self.wire_cull_view = None;
         self.hatch_lod_key = (usize::MAX, u64::MAX, 0, 0, false);
         self.wipeout_lod_key = (usize::MAX, u64::MAX, 0, 0, false);
-        self.silhouette_key = (usize::MAX, u64::MAX, [u32::MAX; 3], u32::MAX, Default::default(), false);
+        self.silhouette_key = NO_SILHOUETTE_KEY;
         self.silhouette_source_key = (usize::MAX, usize::MAX, u64::MAX);
         self.render_sig = u64::MAX;
         // The retained-upload record is part of the slot's cached state.
@@ -5838,6 +6013,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         self.gpu_overlay_wires.clear();
         self.gpu_overlay_late.clear();
         self.gpu_overlay_block_wires.clear();
+        self.overlay_blocks = Default::default();
         self.gpu_overlay_circles.clear();
         self.gpu_overlay_ellipses.clear();
         self.overlay_shared.clear();
@@ -5879,6 +6055,7 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         self.mesh_ranges_by_handle.clear();
         self.mesh_lod_levels.clear();
         self.mesh_lod_draws.clear();
+        self.mesh_hidden_chunks.clear();
         self.mesh_highlight_draws.clear();
         // The 3D faces' fill, which holds the 2-D fills and the faces of
         // polyface and polygon meshes as well, and their edges.
@@ -5886,7 +6063,9 @@ analytic={:.1} regular={:.1} blocks={:.1}",
         self.gpu_face3d_edges.clear();
         self.see_through = Default::default();
         self.silhouette_chunks.clear();
-        self.silhouette_source_groups.clear();
+        self.silhouette_source_groups = Default::default();
+        self.silhouette_detail = Default::default();
+        self.silhouette_job = None;
         self.clip_boundary = None;
 
         self.text_atlas_gpu = None;
@@ -6703,7 +6882,7 @@ impl Pipeline {
             bytes.overlays +=
                 counter.buffer(&chunk.vertex_buffer) + counter.buffer(&chunk.instance_buffer);
         }
-        for group in &self.silhouette_source_groups {
+        for group in self.silhouette_source_groups.iter() {
             for (buffer, _) in &group.instance_buffers {
                 bytes.overlays += counter.buffer(buffer);
             }
@@ -6868,6 +7047,7 @@ impl MultiPipeline {
         self.hidden_placements.clear();
         self.mesh_batch_cache.clear();
         self.block_geometry.clear();
+        self.previous_overlay = Default::default();
         for inner in &mut self.inners {
             inner.forget_cached_keys();
         }
@@ -6918,6 +7098,7 @@ impl MultiPipeline {
         self.wire_buffer_cache.clear();
         self.mesh_batch_cache.clear();
         self.block_geometry.clear();
+        self.previous_overlay = Default::default();
         image_gpu::release_tile_cache();
         live_map_gpu::release_uploaded();
         released
@@ -6933,6 +7114,7 @@ impl MultiPipeline {
         self.mesh_batch_cache
             .retain(|_, entry| std::sync::Arc::strong_count(&entry.1) > 1);
         self.block_geometry.clear();
+        self.previous_overlay = Default::default();
         self.prune_shared_overlays();
         self.hidden_placements.retain(|_, copy| copy.upgrade().is_some());
         if self.inners.iter().all(|inner| inner.slot_id == u64::MAX) {
@@ -7013,6 +7195,7 @@ impl MultiPipeline {
         // Levels of detail off the screen go before any idle view's arena:
         // first, and the budget is weighed again without them.
         if urgent || over_budget {
+            self.previous_overlay = Default::default();
             let lod_now = self.lod_now();
             self.shed_lod_levels(lod_now, 0, reserved);
         }
@@ -7499,6 +7682,7 @@ pub struct MultiPipeline {
     pub gpu_clean_frames: u32,
     /// Definition geometry shared across viewport slots.
     pub block_geometry: wire_gpu::BlockGeometryCache,
+    pub(in crate::scene) previous_overlay: wire_gpu::PreviousOverlay,
     /// Solid-mesh batches shared across slots, keyed by mesh-set identity.
     pub mesh_batch_cache: MeshBatchCache,
     /// The shared base's block, circle and ellipse uploads with their recorded
@@ -8343,6 +8527,7 @@ impl MultiPipeline {
     ) -> Self {
         Self {
             block_geometry: Default::default(),
+            previous_overlay: Default::default(),
             inners: vec![Pipeline::new(device, queue, format)],
             format,
             slot_by_instance: rustc_hash::FxHashMap::default(),
@@ -8379,6 +8564,7 @@ impl iced::widget::shader::Pipeline for MultiPipeline {
         record_gpu_adapter(device);
         Self {
             block_geometry: Default::default(),
+            previous_overlay: Default::default(),
             inners: vec![Pipeline::new(device, queue, format)],
             format,
             slot_by_instance: rustc_hash::FxHashMap::default(),

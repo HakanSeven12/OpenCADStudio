@@ -19,8 +19,13 @@ impl OpenCADStudio {
     /// The points each point cloud shows in the current view (the renderer's
     /// placed set).
     fn extraction_clouds(&self, i: usize) -> Clouds {
-        let document = &self.tabs[i].scene.session.document;
         let concealed = self.tabs[i].scene.hidden_clouds();
+        self.shown_points(i, |handle| !concealed.contains(&handle))
+    }
+
+    /// The points the drawing shows of the clouds `wanted`.
+    pub(super) fn shown_points(&self, i: usize, wanted: impl Fn(document::Handle) -> bool) -> Clouds {
+        let document = &self.tabs[i].scene.session.document;
         let mut clouds = Vec::new();
         for entity in document.entities() {
             let document::EntityType::Extended(extended) = entity else {
@@ -30,7 +35,7 @@ impl OpenCADStudio {
                 continue;
             };
             let common = entity.common();
-            if concealed.contains(&common.handle) {
+            if !wanted(common.handle) {
                 continue;
             }
             // The colour the renderer places with, so its cached points are reused.

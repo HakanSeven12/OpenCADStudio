@@ -65,17 +65,26 @@ impl OverlayWindow {
     }
 
     pub(super) fn covers(self, view: Self) -> bool {
+        self.miss(view).is_none()
+    }
+
+    pub(super) fn miss(self, view: Self) -> Option<&'static str> {
         let [x0, y0, x1, y1] = view.bounds;
         // Tighten the working set again after a substantial zoom in. Not
         // sooner: what is held was drawn at the scale it was made for, and
         // letting go of it at twice that scale had every "in, in, out, out"
         // of the wheel upload everything again, both ways (#5862).
-        view.world_per_pixel * Self::TIGHTEN_AT >= self.world_per_pixel
-            && view.world_per_pixel <= self.world_per_pixel * 2.0
-            && self.bounds[0] <= x0
-            && self.bounds[1] <= y0
-            && self.bounds[2] >= x1
-            && self.bounds[3] >= y1
+        if view.world_per_pixel * Self::TIGHTEN_AT < self.world_per_pixel {
+            Some("tighten")
+        } else if view.world_per_pixel > self.world_per_pixel * 2.0 {
+            Some("expand")
+        } else if self.bounds[0] <= x0 && self.bounds[1] <= y0
+            && self.bounds[2] >= x1 && self.bounds[3] >= y1
+        {
+            None
+        } else {
+            Some("bounds")
+        }
     }
 
     /// The stub box includes the translated centre lines of every child,
@@ -227,6 +236,18 @@ mod tests {
         assert!(view.intersects(&place(-99.), &mut margins));
         assert!(view.intersects(&place(-110.), &mut margins));
         assert_eq!(margins.len(), 2);
+    }
+
+    #[test]
+    fn overlay_window_reports_the_reason_only_outside_the_reuse_limits() {
+        let view = OverlayWindow { bounds: [0., 0., 1., 1.], world_per_pixel: 1. };
+        let held = view.padded();
+        let at = |world_per_pixel| held.miss(OverlayWindow { world_per_pixel, ..view });
+        assert_eq!(at(1. / 8.), None);
+        assert_eq!(at(2.), None);
+        assert_eq!(at(0.1), Some("tighten"));
+        assert_eq!(at(2.1), Some("expand"));
+        assert_eq!(held.miss(OverlayWindow { bounds: [3., 0., 4., 1.], ..view }), Some("bounds"));
     }
 
     #[test]

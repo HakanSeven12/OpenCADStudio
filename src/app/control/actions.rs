@@ -2346,7 +2346,7 @@ impl OpenCADStudio {
             }
             // Point Cloud Manager tree: "search=<text>", "collapse", "expand",
             // "toggle_node=<key>" or "select=<key>"; for the views of model
-            // space "view=<number from 0>", "eye=<handle>", "only" (what is
+            // space "view=<number from 0>", "eye=<handle>", "align=<handle>", "only" (what is
             // selected in the tree) and "show_all".
             "pc_manager" => {
                 use crate::ui::window::pc_manager::PcManagerMsg as M;
@@ -2361,6 +2361,9 @@ impl OpenCADStudio {
                     "only" => M::OnlySelected,
                     "show_all" => M::ShowAll,
                     "view" => M::View(arg.parse().map_err(|_| failure("invalid_value", "Expected view=<number>"))?),
+                    "align" => M::Align(document::Handle::new(
+                        u64::from_str_radix(arg, 16).map_err(|_| failure("invalid_value", "Expected align=<handle>"))?,
+                    )),
                     "eye" => M::Eye(document::Handle::new(
                         u64::from_str_radix(arg, 16).map_err(|_| failure("invalid_value", "Expected eye=<handle>"))?,
                     )),

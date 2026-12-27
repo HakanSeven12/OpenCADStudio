@@ -143,6 +143,7 @@ impl OpenCADStudio {
             Message::Count(message) => self.on_count(message),
             Message::GeometryCleanup(message) => self.on_geometry_cleanup(message),
             Message::QuickProfile(message) => self.on_quick_profile(message),
+            Message::CloudAlign(message) => self.on_cloud_align(message),
             Message::SurfaceExplorer(message) => self.on_surface_explorer(message),
             Message::NamedSelections(message) => self.on_named_selections(message),
             Message::Keynotes(message) => self.on_keynotes(message),

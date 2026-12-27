@@ -33,9 +33,10 @@ use iced::Task;
 /// keyboard can't reach the main window (command line, F-key toggles, edit
 /// shortcuts) while a dialog is up. `CommandEscape` is handled separately (it
 /// closes the modal); a modal's own text fields emit their own messages, which
-/// are not in this set. See [`OpenCADStudio::update`] and #126. The grid and
-/// grid-snap toggles are not in it: F7 and F9 reach them only through
-/// `ShortcutPressed`, so what is left is a click on their controls.
+/// are not in this set. See [`OpenCADStudio::update`] and #126. The drafting
+/// toggles (grid, snap, ortho, polar, object snaps, tracking, dynamic input)
+/// are not in it: their keys reach them only through `ShortcutMsg::Pressed`,
+/// so what is left is a click on their controls.
 pub(crate) fn is_modal_blocked_key_msg(msg: &Message) -> bool {
     matches!(
         msg,
@@ -56,12 +57,6 @@ pub(crate) fn is_modal_blocked_key_msg(msg: &Message) -> bool {
             | Message::CommandLine(CommandLineMsg::DynTabPrev)
             | Message::MText(MTextMsg::CaretMove(_))
             | Message::SelectionEdit(SelectionEditMsg::DeleteSelected)
-            | Message::StatusBar(StatusBarMsg::ToggleSnapEnabled)
-            | Message::StatusBar(StatusBarMsg::ToggleSnap3dEnabled)
-            | Message::StatusBar(StatusBarMsg::ToggleOrtho)
-            | Message::StatusBar(StatusBarMsg::TogglePolar)
-            | Message::StatusBar(StatusBarMsg::ToggleOTrack)
-            | Message::StatusBar(StatusBarMsg::ToggleDynInput)
             | Message::Shortcut(ShortcutMsg::Pressed(_))
             | Message::Tab(TabMsg::New)
             | Message::FileOpen(FileOpenMsg::OpenFile)

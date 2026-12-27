@@ -1,6 +1,6 @@
 ---
 summary: Opens the Point Cloud Manager palette, which lists the drawing's point clouds and their scans, fixed and floating, and lets you show or hide them in the drawing or in one view.
-related: POINTCLOUDMANAGERCLOSE, POINTCLOUDHIDE, POINTCLOUDATTACH, POINTCLOUDCROP, EXTERNALREFERENCES
+related: POINTCLOUDMANAGERCLOSE, POINTCLOUDHIDE, POINTCLOUDALIGN, POINTCLOUDATTACH, POINTCLOUDCROP, EXTERNALREFERENCES
 ---
 
 ## Usage
@@ -11,8 +11,8 @@ related: POINTCLOUDMANAGERCLOSE, POINTCLOUDHIDE, POINTCLOUDATTACH, POINTCLOUDCRO
 | Item | What it does |
 |---|---|
 | **Fixed** | The clouds on the coordinates of the survey, and how many there are. |
-| **Floating** | The clouds attached as not georeferenced, which still have to be placed. |
-| Point cloud row | Shows or hides the whole cloud. The row ends with the combined factor its plan was scaled by when it was attached, or with **Not scaled**. |
+| **Floating** | The clouds attached as not georeferenced, which still have to be placed. Right-click one and choose **Align…** to fit it onto the placed ones with [`POINTCLOUDALIGN`](POINTCLOUDALIGN-Command). |
+| Point cloud row | Shows or hides the whole cloud. The row ends with the combined factor its plan was scaled by when it was attached, or with **Not scaled**. **Chosen by hand** marks a cloud whose place was chosen out of several that fitted about as well. |
 | **Regions** | Shown, but not available. |
 | **Unassigned Points** | Shows or hides the points that belong to no region. |
 | **Scans** | Shows or hides all scans; expand it to switch single scans. |

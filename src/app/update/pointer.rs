@@ -1167,16 +1167,9 @@ impl OpenCADStudio {
                     // Ctrl+A in the MText editor selects all of its text.
                     self.mtext_select_all();
                     Task::none()
-                } else if self.dock_panel_visible(crate::ui::dock::PanelId::Layers)
-                    && self.tabs[i].layers.selected.is_some()
-                {
-                    // Select every row in the Layer Manager (#236) while the
-                    // user is working in it (a layer row is selected).
-                    let n = self.tabs[i].layers.layers.len();
-                    self.tabs[i].layers.selected_multi = (0..n).collect();
-                    self.tabs[i].layers.selected = (n > 0).then_some(0);
-                    Task::none()
                 } else {
+                    // While the Layer Manager has the keys, its rows were
+                    // selected before this (`layer_manager_key`, #236).
                     self.dispatch_command("SELECTALL")
                 }
             }

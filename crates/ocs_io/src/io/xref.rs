@@ -1067,6 +1067,7 @@ fn finalize_xref_outcome(outcome: &mut document::ReadOutcome) {
     }
     super::fix_viewport_status_flags(doc);
     crate::entities::mtext::settle_linked_columns(doc);
+    super::take_back_civil_proxies(doc);
     super::fix_current_style_names(doc);
 }
 

@@ -31,7 +31,7 @@
 
 ## Corridors that follow elevations
 
-- A lane, shoulder or other strip of a corridor takes the level of its outer edge from a 3D polyline or a feature line (an elevation target). The corridor follows the line when it is edited, and a width target runs to these lines too. Where a line does not reach a section, the section keeps the assembly's shape and the rebuild says so. `EDITCORRIDORPROPERTIES` sets the target from the selected lines (#5845).
+- A lane, shoulder or other strip of a corridor takes the level of its outer edge from a 3D polyline or a feature line (an elevation target). The corridor follows the line when it is edited, and a width target runs to these lines and to alignments too. Where a line does not reach a section, the section keeps the assembly's shape and the rebuild says so. `EDITCORRIDORPROPERTIES` sets the target from the selected lines (#5845).
 
 ## A page for each layout in Print All
 
@@ -63,6 +63,8 @@
 - **STEP import:** tubes and other bodies whose edges lie a little off their faces are no longer dropped. Bodies that cannot be imported are named as an error, a large assembly is read on every processor core, and its big solids are built in the background (#6001).
 - **Opening large references:** a big solid that is built in the background no longer makes the whole drawing build its lines a second time when it arrives (#6002).
 - **Solids at survey coordinates:** moving a solid, and uniting, subtracting or intersecting solids, takes the same time far from the origin as near it. Two plain cylinders took some 20 s to unite, and two partly over each other were refused (#6012).
+- **Layer Manager:** the right-click menu of a layer has Select All, Invert Selection and Isolate Layer. Select All and Ctrl+A take the layers the list shows and leave out those a filter hides, and after a click in the drawing Ctrl+A selects its objects again, not the layers (#6074).
+- **Plan Sheets:** each side of the paper has a margin of its own, which leaves room for a title block along one edge (#6076).
 - **Captures of a sheet:** a capture taken while the window is open shows the sheet's own notes, tables and balloon numbers again; they could be missing (#6073).
 - **Back to the Model tab:** in a large drawing, a quick visit to a layout no longer throws the model's lines off the graphics card, and the search index for picking is built beside the window, not in its way. The long stalls on the way back are gone, and layouts come up faster (#6072).
 - **DXF:** an associative array whose items were replaced by other objects keeps the list of them, in a file from here as in one from AutoCAD (hakanaktt/acadrust#1937).
@@ -78,6 +80,7 @@
 - **Layer Manager:** the printer of a layer that is not plotted stands in line with the others, with the red cross on its corner (#6053).
 - **Quick Access Toolbar:** Options › Display › Window Elements sets how wide the layer list is, up to 600 pixels. In a narrow window it gives way before a button does (#6051).
 - **Android:** Ctrl, Shift and Alt of a keyboard work, for shortcuts such as Ctrl+Z and for orbiting with Shift (#6027).
+- **Civil records from a DXF:** alignments, points and the other Civil objects in a DXF, or in a DWG saved by a program that does not know them, are read as what they are and can be added to. Before, CREATEALIGNMENT was refused there with "root tree node cannot be read". Where that is not possible, the command says which version to save the drawing as (#6068). After an undo of the first one, an alignment can be made again.
 - **Imports:** IGES files bring their lines, arcs, circles, ellipses, parabolas, hyperbolas, polylines, parametric splines and points, and a spline ends where the file ends it (#6042, #6043, #6056, #6061). What an IGES file draws through subfigures (its blocks) comes in at every place they are put (#6067). OBJ files with continued lines, an unreadable vertex or a comment behind a face keep their faces (#6034, #6036, #6065). SVG files in another encoding than UTF-8 are read, and what is fully transparent in one is left out (#6062, #6063). 3DS files keep accented names and the faces without a material (#6037, #6038). WMF texts are read in the character set of their font, and a restored drawing state brings back its pen (#6039, #6040). Quantized glTF models come in at full size (#6035), mirrored parts keep their faces outwards, triangle strips, fans and sparse positions are read, and buffer files with accents in their names are found (#6057, #6058, #6059, #6060). A file embedded in a drawing keeps the accents in its name (#6044).
 - **DWG and DXF:** a table from a DXF keeps its title and header suppression, its rows without a background and its hidden borders. A DXF made from a DWG has the extended data of attributes. An R12 drawing with a damaged application table opens (hakanaktt/acadrust#1951).
 - **Dynamic input:** a polar point such as `@1.5<-12` keeps its `<` on keyboards that type it with Shift. `MOVE`, `STRETCH` and `CIRCLE` took it as the temporary Center snap and went to another point without a word (#5997).

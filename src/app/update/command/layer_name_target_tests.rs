@@ -1002,7 +1002,6 @@ fn layer_row_menu_acts_on_the_row_or_the_selection_it_is_in() {
     assert_eq!(selected(&app), ["ZULU"]);
     assert_eq!(app.tabs[i].scene.session.selection_set.selected.len(), 1);
     assert!(app.tabs[i].scene.session.selection_set.selected.contains(&on_zulu));
-    // Select All / Deselect All left the menu (Ctrl+A and Esc do them).
     let _ = app.update(Message::Layer(LayerMsg::Menu(
         "ALPHA".into(),
         LayerMenuAction::SetCurrent,
@@ -1011,6 +1010,53 @@ fn layer_row_menu_acts_on_the_row_or_the_selection_it_is_in() {
         app.tabs[i].scene.session.document.header.current_layer_name,
         "ALPHA"
     );
+}
+
+/// #6074: Select All takes the rows shown and no hidden one, Invert Selection
+/// the others of them, and once the drawing has the keys Ctrl+A is its own.
+#[test]
+fn layer_row_menu_selects_all_inverts_and_isolates() {
+    use crate::ui::window::layers::LayerMenuAction as A;
+    use document::entities::Line;
+    use document::types::Vector3;
+    let mut app = app_with_zulu_alpha();
+    let i = app.active_tab;
+    app.panels_shown.show_layers = true;
+    app.dock_open_at_default(crate::ui::dock::PanelId::Layers);
+    let menu = |app: &mut OpenCADStudio, row: &str, action: A| {
+        let _ = app.update(Message::Layer(LayerMsg::Menu(row.into(), action)));
+    };
+    let _ = app.update(Message::Layer(LayerMsg::Select("0".into())));
+    // The row clicked does not become the selection first.
+    menu(&mut app, "ZULU", A::InvertSelection);
+    assert_eq!(selected(&app), ["ALPHA", "ZULU"]);
+    menu(&mut app, "ZULU", A::SelectAll);
+    assert_eq!(selected(&app), ["0", "ALPHA", "ZULU"]);
+    let _ = app.update(Message::Layer(LayerMsg::ToggleLock("ALPHA".into())));
+    assert!(app.tabs[i].scene.session.document.layers.iter().all(|l| l.is_locked()));
+    let _ = app.update(Message::Layer(LayerMsg::ToggleLock("ALPHA".into())));
+    menu(&mut app, "ZULU", A::InvertSelection);
+    assert!(selected(&app).is_empty() && app.tabs[i].layers.selected.is_none());
+
+    app.tabs[i].layers.filter = "zu".into();
+    menu(&mut app, "ZULU", A::SelectAll);
+    assert_eq!(selected(&app), ["ZULU"]);
+    let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("CTRL+A".into())));
+    assert_eq!(selected(&app), ["ZULU"], "a hidden row stays out");
+    app.tabs[i].layers.filter.clear();
+
+    let line = Line::from_points(Vector3::ZERO, Vector3::new(1.0, 0.0, 0.0));
+    let _ = app.tabs[i].scene.add_entity(document::EntityType::Line(line));
+    let _ = app.update(Message::Viewport(ViewportMsg::LeftPress));
+    let _ = app.update(Message::Shortcut(ShortcutMsg::Pressed("CTRL+A".into())));
+    assert_eq!(selected(&app), ["ZULU"], "the drawing has the keys");
+    assert_eq!(app.tabs[i].scene.session.selection_set.selected.len(), 1);
+
+    menu(&mut app, "ZULU", A::Isolate);
+    let off = |app: &OpenCADStudio, name: &str| app.tabs[i].scene.session.document.layers.get(name).unwrap().is_off();
+    assert!(off(&app, "0") && off(&app, "ALPHA") && !off(&app, "ZULU"));
+    let _ = app.run_command_line("LAYUNISO");
+    assert!(!off(&app, "0") && !off(&app, "ALPHA"));
 }
 
 #[test]

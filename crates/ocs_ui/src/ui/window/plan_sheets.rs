@@ -10,7 +10,7 @@ use iced::widget::{column, container, row, scrollable, text, text_input, Space};
 use iced::{Element, Fill, Length, Theme};
 
 use crate::entities::common::format_length;
-use crate::modules::layout::plan_sheets::{Drawing, Grid, Request, Settings};
+use crate::modules::layout::plan_sheets::{Drawing, Grid, Margins, Request, Settings};
 use crate::t;
 use crate::tf;
 use crate::ui::message::Message;
@@ -31,7 +31,8 @@ pub enum PlanSheetsMsg {
     Height(String),
     Turn,
     Scale(String),
-    Margin(String),
+    /// The left, right, top or bottom margin, counted from 0.
+    Margin(usize, String),
     Overlap(String),
     ViewTemplate(Option<i64>),
     Apply,
@@ -48,7 +49,8 @@ pub struct State {
     width: String,
     height: String,
     scale: String,
-    margin: String,
+    /// Left, right, top and bottom.
+    margins: [String; 4],
     overlap: String,
     /// Why the sheets were not made.
     pub error: Option<String>,
@@ -64,7 +66,7 @@ impl State {
             width: String::new(),
             height: String::new(),
             scale: String::new(),
-            margin: String::new(),
+            margins: Default::default(),
             overlap: String::new(),
             error: None,
         };
@@ -94,7 +96,10 @@ impl State {
         self.changing = changing;
         self.show_paper(settings.paper);
         self.scale.clone_from(&settings.scale);
-        self.margin = self.drawing.shown(settings.margin);
+        self.margins = settings
+            .margins
+            .sides()
+            .map(|side| self.drawing.shown(side));
         self.overlap = self.drawing.shown(settings.overlap);
         self.settings = settings;
     }
@@ -140,7 +145,11 @@ impl State {
             PlanSheetsMsg::Height(value) => self.height = value,
             PlanSheetsMsg::Turn => std::mem::swap(&mut self.width, &mut self.height),
             PlanSheetsMsg::Scale(value) => self.scale = value,
-            PlanSheetsMsg::Margin(value) => self.margin = value,
+            PlanSheetsMsg::Margin(side, value) => {
+                if let Some(margin) = self.margins.get_mut(side) {
+                    *margin = value;
+                }
+            }
             PlanSheetsMsg::Overlap(value) => self.overlap = value,
             PlanSheetsMsg::ViewTemplate(id) => {
                 self.settings.view_template = id;
@@ -205,9 +214,15 @@ impl State {
                 .into_owned()
             })
         };
+        let [left, right, top, bottom] = &self.margins;
         let settings = Settings {
             paper,
-            margin: distance(&self.margin)?,
+            margins: Margins {
+                left: distance(left)?,
+                right: distance(right)?,
+                top: distance(top)?,
+                bottom: distance(bottom)?,
+            },
             overlap: distance(&self.overlap)?,
             scale,
             factor,
@@ -339,6 +354,7 @@ pub fn view<'a>(state: &'a State, sizing: ModalSizing) -> Element<'a, Message> {
         let (short, long) = (paper.min_element(), paper.max_element());
         paper_catalog::match_dimensions_mm(short, long).map(|paper| paper.display())
     });
+    let [left, right, top, bottom] = &state.margins;
     let sheet = column![
         field(t!("Paper size"), list(papers, paper, PlanSheetsMsg::Paper)),
         field(
@@ -352,7 +368,22 @@ pub fn view<'a>(state: &'a State, sizing: ModalSizing) -> Element<'a, Message> {
             .into(),
         ),
         field(t!("Height"), distance(&state.height, PlanSheetsMsg::Height)),
-        field(t!("Margin"), distance(&state.margin, PlanSheetsMsg::Margin)),
+        field(
+            t!("Left margin"),
+            distance(left, |value| PlanSheetsMsg::Margin(0, value))
+        ),
+        field(
+            t!("Right margin"),
+            distance(right, |value| PlanSheetsMsg::Margin(1, value))
+        ),
+        field(
+            t!("Top margin"),
+            distance(top, |value| PlanSheetsMsg::Margin(2, value))
+        ),
+        field(
+            t!("Bottom margin"),
+            distance(bottom, |value| PlanSheetsMsg::Margin(3, value))
+        ),
         field(
             t!("Overlap of the views"),
             distance(&state.overlap, PlanSheetsMsg::Overlap)

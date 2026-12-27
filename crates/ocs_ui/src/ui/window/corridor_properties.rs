@@ -122,9 +122,12 @@ impl State {
         self.shown_region().and_then(|r| self.slots.get(&r.assembly)).map_or(&[], Vec::as_slice)
     }
 
-    /// The selected lines a target of this kind can follow.
-    fn selected(&self, kind: TargetKind) -> &[u64] {
-        if kind == TargetKind::Elevation { &self.levels } else { &self.lines }
+    /// The selected lines a target of this kind can follow in the shown
+    /// region: not the alignment its own baseline runs along.
+    fn selected(&self, kind: TargetKind) -> Vec<u64> {
+        let own = self.now.baselines.get(self.region.0).map(|b| b.alignment);
+        let all = if kind == TargetKind::Elevation { &self.levels } else { &self.lines };
+        all.iter().copied().filter(|h| Some(*h) != own).collect()
     }
 
     /// Fills the fields from the shown region.
@@ -293,7 +296,7 @@ impl State {
             }
             M::Surface(slot, (_, h)) => self.set_target(slot, vec![h]),
             M::Lines(slot) => {
-                let lines = self.shown_slots().get(slot).map(|s| self.selected(s.kind).to_vec());
+                let lines = self.shown_slots().get(slot).map(|s| self.selected(s.kind));
                 self.set_target(slot, lines.unwrap_or_default());
             }
             M::Clear(slot) => self.set_target(slot, Vec::new()),
@@ -402,7 +405,7 @@ pub fn view_window(state: &State, sizing: crate::ui::modal::ModalSizing) -> Elem
             page = page.push(note(t!("No part of this assembly takes a width or surface target.").into_owned()));
         }
         if open && slots.iter().any(|s| s.kind == TargetKind::Offset) {
-            page = page.push(note(crate::tf!("For a width target, select its polylines or lines in the drawing before opening this panel: {} selected.", state.lines.len()).into_owned()));
+            page = page.push(note(crate::tf!("For a width target, select its lines, polylines or alignments in the drawing before opening this panel: {} selected.", state.selected(TargetKind::Offset).len()).into_owned()));
         }
         if open && slots.iter().any(|s| s.kind == TargetKind::Elevation) {
             page = page.push(note(crate::tf!("A level target takes 3D polylines or feature lines selected the same way: {} selected.", state.levels.len()).into_owned()));

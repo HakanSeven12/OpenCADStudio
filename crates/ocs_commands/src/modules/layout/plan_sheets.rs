@@ -6,7 +6,7 @@
 //   Specify opposite corner:
 //   Enter paper size (width,height or a name such as A3) or [Turn] <420,297 mm>:
 //   Enter scale, such as 1:75:
-//   Enter margin on the paper <10 mm>:
+//   Enter margin on the paper, or left,right,top,bottom <10 mm>:
 //   Enter overlap of the views on the paper <10 mm>:
 //   6 sheets (3 across, 2 down). Enter a name for the set <Plan>:
 //
@@ -17,7 +17,9 @@
 use glam::{DVec2, DVec3, Vec2Swizzles};
 
 use super::mview::read_scale;
-pub use crate::command::requests::{PlanSheetsRequest as Request, PlanSheetsSettings as Settings};
+pub use crate::command::requests::{
+    PlanSheetsRequest as Request, PlanSheetsSettings as Settings, SheetMargins as Margins,
+};
 use crate::command::result::HostRequest;
 use crate::command::{CadCommand, CmdOption, CmdResult, InputKind};
 use crate::scene::model::wire_model::WireModel;
@@ -33,6 +35,39 @@ pub const AREA_CANCELLED: &str = "PLANSHEETS_AREA_CANCELLED";
 
 /// The most sheets a run makes: a mistyped scale must not fill the drawing.
 pub const MOST_SHEETS: usize = 500;
+
+impl Margins {
+    pub fn all(margin: f64) -> Self {
+        Self::from([margin; 4])
+    }
+
+    /// Left, right, top and bottom.
+    pub fn sides(self) -> [f64; 4] {
+        [self.left, self.right, self.top, self.bottom]
+    }
+
+    /// What they leave of `paper`.
+    fn room(self, paper: DVec2) -> DVec2 {
+        paper - DVec2::new(self.left + self.right, self.top + self.bottom)
+    }
+
+    /// The middle of the room they leave on `paper`, from its lower left
+    /// corner.
+    pub fn middle(self, paper: DVec2) -> DVec2 {
+        DVec2::new(self.left, self.bottom) + self.room(paper) / 2.0
+    }
+}
+
+impl From<[f64; 4]> for Margins {
+    fn from([left, right, top, bottom]: [f64; 4]) -> Self {
+        Self {
+            left,
+            right,
+            top,
+            bottom,
+        }
+    }
+}
 
 /// The sheets a plan takes.
 #[derive(Clone, Debug, PartialEq)]
@@ -73,7 +108,7 @@ impl GridError {
 impl Settings {
     /// The sheets that cover the area, centred on it.
     pub fn grid(&self) -> Result<Grid, GridError> {
-        let view = self.paper - DVec2::splat(2.0 * self.margin);
+        let view = self.margins.room(self.paper);
         let step = view - DVec2::splat(self.overlap);
         // Also refuses NaN.
         if !(view.min_element() >= 1.0 && step.min_element() >= 1.0) {
@@ -152,11 +187,14 @@ impl Settings {
         // The label goes outside its line, where the neighbour shows the plan
         // too, or inside when the paper ends too soon.
         let out = LABEL_GAP + LABEL_HEIGHT / 2.0;
-        let out = if self.overlap / 2.0 + self.margin >= 2.0 * out {
-            out
-        } else {
-            -out
-        };
+        let Margins {
+            left,
+            right,
+            top,
+            bottom,
+        } = self.margins;
+        let margins = [left, right, bottom, top];
+        let middle = self.margins.middle(self.paper);
         others
             .into_iter()
             .enumerate()
@@ -170,7 +208,12 @@ impl Settings {
                 };
                 let point = |across: f64, along: f64| {
                     let p = DVec2::new(sign * across, along);
-                    self.paper / 2.0 + if upright { p } else { p.yx() }
+                    middle + if upright { p } else { p.yx() }
+                };
+                let out = if self.overlap / 2.0 + margins[side] >= 2.0 * out {
+                    out
+                } else {
+                    -out
                 };
                 Some(MatchLine {
                     ends: [point(at, low), point(at, high)],
@@ -246,7 +289,8 @@ impl Settings {
             })
         });
         Some(KeyPlan {
-            corner: (self.paper + grid.view) / 2.0 - DVec2::splat(self.overlap / 2.0 + KEY_GAP),
+            corner: self.margins.middle(self.paper) + grid.view / 2.0
+                - DVec2::splat(self.overlap / 2.0 + KEY_GAP),
             cells,
             text_height,
             text_gap: KEY_TEXT_GAP,
@@ -331,7 +375,7 @@ impl Drawing {
             size: DVec2::ZERO,
             twist: self.twist,
             paper,
-            margin: gap,
+            margins: Margins::all(gap),
             overlap: gap,
             scale: String::new(),
             factor: 0.0,
@@ -393,6 +437,28 @@ impl Drawing {
             .read(text.trim())
             .map(|value| units.to_mm(value))
             .filter(|value| *value >= 0.0)
+    }
+
+    /// The margins `text` asks for: one for all sides, or the left, right, top
+    /// and bottom one.
+    pub fn read_margins(&self, text: &str) -> Option<Margins> {
+        if let Some(margin) = self.read_distance(text) {
+            return Some(Margins::all(margin));
+        }
+        let sides: Vec<f64> = text
+            .split(',')
+            .map(|side| self.read_distance(side))
+            .collect::<Option<_>>()?;
+        <[f64; 4]>::try_from(sides).ok().map(Margins::from)
+    }
+
+    /// Margins as they can be typed back, with the unit.
+    fn shown_margins(&self, margins: Margins) -> String {
+        if margins == Margins::all(margins.left) {
+            return self.shown_with_unit(margins.left);
+        }
+        let sides = margins.sides().map(|side| self.shown(side)).join(",");
+        format!("{sides} {}", self.units().short_label())
     }
 
     /// The first unused name of `Plan`, `Plan 2` ..
@@ -616,8 +682,8 @@ impl CadCommand for PlanSheetsCommand {
             )
             .into_owned(),
             Step::Margin => tf!(
-                "PLANSHEETS  Enter margin on the paper <{}>:",
-                self.drawing.shown_with_unit(self.settings.margin)
+                "PLANSHEETS  Enter margin on the paper, or left,right,top,bottom <{}>:",
+                self.drawing.shown_margins(self.settings.margins)
             )
             .into_owned(),
             Step::Overlap => tf!(
@@ -774,9 +840,9 @@ impl CadCommand for PlanSheetsCommand {
                     tf!("PLANSHEETS: \"{}\" is not a scale.", text).into_owned(),
                 ),
             },
-            Step::Margin => match self.drawing.read_distance(text) {
-                Some(margin) => {
-                    self.settings.margin = margin;
+            Step::Margin => match self.drawing.read_margins(text) {
+                Some(margins) => {
+                    self.settings.margins = margins;
                     self.next(Step::Overlap)
                 }
                 None => not_a_distance(),

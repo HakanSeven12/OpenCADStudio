@@ -49,7 +49,10 @@ fn fill(app: &mut OpenCADStudio) {
         PlanSheetsMsg::Width("420".into()),
         PlanSheetsMsg::Height("297".into()),
         PlanSheetsMsg::Scale("1:1".into()),
-        PlanSheetsMsg::Margin("10".into()),
+        PlanSheetsMsg::Margin(0, "10".into()),
+        PlanSheetsMsg::Margin(1, "10".into()),
+        PlanSheetsMsg::Margin(2, "10".into()),
+        PlanSheetsMsg::Margin(3, "10".into()),
         PlanSheetsMsg::Overlap("20".into()),
     ] {
         send(app, message);
@@ -122,11 +125,30 @@ fn the_window_makes_a_new_set() {
     let (name, settings) = &sets[0];
     assert_eq!((sets.len(), name.as_str()), (1, "Ground"));
     assert_eq!(settings.paper, DVec2::new(420.0, 297.0));
-    assert_eq!((settings.margin, settings.overlap), (10.0, 20.0));
+    assert_eq!(settings.margins.sides(), [10.0; 4]);
+    assert_eq!(settings.overlap, 20.0);
     assert_eq!(settings.scale, "1:1");
     assert_eq!(viewports(&app).len(), 4);
     let history = app.command_line.history_plain_text();
     assert!(history.contains("Ground 01 to Ground 04"), "{history}");
+}
+
+#[test]
+fn the_window_has_a_margin_for_each_side() {
+    let mut app = app();
+    fill(&mut app);
+    let sides = [21.0, 12.0, 5.0, 60.0];
+    for (side, margin) in sides.iter().enumerate() {
+        send(&mut app, PlanSheetsMsg::Margin(side, margin.to_string()));
+    }
+    send(&mut app, PlanSheetsMsg::Apply);
+    assert_eq!(sets(&app)[0].1.margins.sides(), sides);
+    // It shows them again for a change.
+    open_window(&mut app);
+    let name = sets(&app)[0].0.clone();
+    send(&mut app, PlanSheetsMsg::Set(Some(name)));
+    let (request, _) = state(&app).request().unwrap();
+    assert_eq!(request.settings.margins.sides(), sides);
 }
 
 #[test]
@@ -246,9 +268,9 @@ fn what_is_wrong_with_a_field_is_said_and_makes_nothing() {
         (Height("tall".into()), "is not a paper size"),
         (Scale(" ".into()), "Enter a scale"),
         (Scale("big".into()), "is not a scale"),
-        (Margin("-1".into()), "is not a distance"),
+        (Margin(3, "-1".into()), "is not a distance"),
         (Overlap("x".into()), "is not a distance"),
-        (Margin("200".into()), "no room"),
+        (Margin(2, "290".into()), "no room"),
         (Scale("100:1".into()), "the most is"),
     ] {
         let mut app = app();
@@ -374,7 +396,7 @@ fn change_gives_a_new_template_to_every_viewport_and_leaves_one_of_the_users_cho
         handles.iter().map(follows).collect::<Vec<_>>()
     };
     // The same template: only the viewport the user changed is different.
-    let after = change(&mut app, PlanSheetsMsg::Margin("11".into()));
+    let after = change(&mut app, PlanSheetsMsg::Margin(0, "11".into()));
     assert_eq!(after, [Some(plan), Some(plan), Some(plan), Some(own)]);
     let after = change(&mut app, PlanSheetsMsg::ViewTemplate(Some(own)));
     assert_eq!(after, [Some(own); 4]);

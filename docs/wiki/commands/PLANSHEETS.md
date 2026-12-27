@@ -8,7 +8,7 @@ related: VIEWTEMPLATE, MVIEW, LAYOUT, PAGESETUP, VPSCALE, PUBLISH, SECTIONSHEETS
 2. Click **Pick area** and pick two corners around the plan. The window comes back.
 3. Choose a paper of the list, or type any width and height. **Turn** changes between landscape and portrait.
 4. Choose a scale of the list or type any ratio (`1:75`, `1:73.5`, `2:1`, `1/4"=1'-0"`).
-5. Set the margin and the overlap. The margin is the space between the edge of the paper and the viewport. The overlap is how much of the plan two neighbouring sheets both show, measured on the paper.
+5. Set the margins and the overlap. A margin is the space between an edge of the paper and the viewport. Each side has its own, so you can leave room for a title block along one edge. The overlap is how much of the plan two neighbouring sheets both show, measured on the paper.
 6. If the drawing has view templates, you can choose one for the viewports.
 7. The window shows the number of sheets, or what is missing. Click **Create**.
 
@@ -28,7 +28,7 @@ The viewports follow the template you choose, as with [`VIEWTEMPLATE`](VIEWTEMPL
 1. In model space, pick two corners around the plan.
 2. Enter the paper size. Type the width and the height (`420,297`, `24in,36in`), a paper name (`A1`, `ANSI D (22.00 x 34.00 Inches)`), or the name of a layout to use its page.
 3. Enter the scale. Choose one of the list or type any ratio (`1:75`, `1:73.5`, `2:1`, `1/4"=1'-0"`).
-4. Enter the margin between the edge of the paper and the viewport.
+4. Enter the margin between the edge of the paper and the viewport. One value (`10`) is for all sides. Four values with commas (`20,10,10,60`) are for the left, right, top and bottom side.
 5. Enter the overlap: how much of the plan two neighbouring sheets both show, measured on the paper.
 6. The prompt shows the number of sheets, and the drawing shows their outlines. Enter a name for the set.
 
@@ -42,7 +42,8 @@ Where a neighbouring sheet goes on, a sheet has a match line and a label, such a
 
 - The label reads the name of the other layout as a field. After you rename a layout, `REGEN` shows the new name.
 - The lines are on layer `PLAN-SHEET-LINES` and the labels on `PLAN-SHEET-TEXT`. Turn a layer off to hide them, or change its colour, linetype and lineweight. The command does not change a layer that is in the drawing.
-- The label is outside the line. When the margin and half the overlap together are less than 6 mm, it is inside.
+- The label is outside the line. When the margin on that side and half the overlap together are less than 6 mm, it is inside.
+- With an overlap of less than 12 mm, a label can reach into the margin, by up to 6 mm without an overlap. Leave that much more room beside a title block.
 
 ## Key plan
 In the upper right corner of its viewport, each sheet has a small plan of all sheets of the set. A thick frame marks the sheet you are on.

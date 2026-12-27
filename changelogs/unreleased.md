@@ -119,6 +119,8 @@ A built corridor keeps millions of short texts in its record, the codes of every
 ## Large assemblies of solids
 
 - Orbit, zoom and hover are faster over a large 3D assembly, and it opens in about a third of the memory: a part of a block placed smaller than drawn is meshed for the size it shows at, and in a parallel view a part a few pixels across draws no silhouette (its edges are still drawn). (#6010)
+- Zooming over a large 3D assembly no longer stops for a moment each time the zoom doubles: the outlines drawn last stay until the new ones are found in the background. Parts outside the view are not drawn (#6018).
+- The edges of white solids inside blocks show on a white sheet in 2D wireframe, as those of solids outside blocks do (#6018).
 
 ## Drawings with a terrain
 

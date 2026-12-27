@@ -7310,8 +7310,8 @@ impl Scene {
     /// active layout or its background are dropped.
     pub fn set_current_layout(&mut self, name: String) {
         if self.session.current_layout != name {
-            if self.tessellation.transient_prune_floor.get() == 0 && self.idle_views_over_budget() {
-                self.discard_views_beside_model();
+            if self.tessellation.transient_prune_floor.get() == 0 {
+                self.prune_idle_views();
             }
             self.session.persist_current_layout_state();
             // An entered viewport belongs to the sheet it sits on. Left set,

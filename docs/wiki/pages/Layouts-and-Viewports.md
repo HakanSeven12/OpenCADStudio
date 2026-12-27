@@ -8,7 +8,7 @@ The **Model** tab and one tab per layout sit under the drawing area. Click a tab
 
 1. Right-click a layout tab › **New layout**, or use `LAYOUT`.
 2. Open the new layout and set the paper with <img src="images/icons/pagesetup.svg" width="20" alt=""> **Page Setup** (`PAGESETUP`): printer, paper size, orientation, plot style table. See [Plotting and Publishing](Plotting-and-Publishing).
-3. Insert the title block, usually as a block.
+3. Insert the title block. [`TITLEBLOCKPLACE`](TITLEBLOCKPLACE-Command) does this and steps 1, 2 and 4 in one window; see [Title blocks](#title-blocks).
 4. Create viewports.
 
 `LAYOUTCREATEVIEWPORT` decides whether a new layout starts with one viewport. `MVSETUP` sets up a layout from the command line.
@@ -44,6 +44,16 @@ Other viewport tools:
 | **Ctrl+R** | Moves to the next viewport. |
 
 Viewports are objects on the layout: copy, move, stretch and erase them, and put them on a layer that does not plot to hide their borders.
+
+## Title blocks
+
+The **Title Blocks** group of the **View** tab has three windows:
+
+1. **Title Block Wizard** ([`TITLEBLOCK`](TITLEBLOCK-Command)) builds a title block with a border and your logo, and keeps it in the drawing or in a library folder.
+2. **Place Title Block** ([`TITLEBLOCKPLACE`](TITLEBLOCKPLACE-Command)) puts it on a new or existing sheet and fills it in.
+3. **Manage Title Blocks** ([`TITLEBLOCKMANAGE`](TITLEBLOCKMANAGE-Command)) changes the values of all sheets, adds revisions and checks the scales.
+
+You can also use any block with attributes as a title block. See [Blocks and Attributes](Blocks-and-Attributes).
 
 ## Scales and linetypes on sheets
 

@@ -72,7 +72,7 @@ impl OpenCADStudio {
     }
 
     /// Show a toggle made outside the open Drafting Settings dialog (the
-    /// status bar, F7, F9) in it: in the checkbox and in the state that the
+    /// status bar, a function key) in it: in the checkbox and in the state that the
     /// dialog opened with, so OK does not set the old state back and the
     /// toggle alone does not ask to discard changes.
     pub(in crate::app) fn show_toggle_in_drafting_settings(

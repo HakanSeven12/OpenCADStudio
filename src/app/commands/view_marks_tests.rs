@@ -69,6 +69,10 @@ fn title(app: &mut OpenCADStudio, i: usize, viewport: Handle, name: &str) -> Han
     place(app, i, TITLE, viewport, Units::Metric, None, name).unwrap()
 }
 
+fn bar(app: &mut OpenCADStudio, i: usize, viewport: Handle) -> Handle {
+    place(app, i, BAR, viewport, Units::Metric, None, "").unwrap()
+}
+
 fn set_scale(app: &mut OpenCADStudio, i: usize, viewport: Handle, factor: f64) {
     assert!(app.tabs[i]
         .scene
@@ -86,14 +90,28 @@ fn marks(app: &OpenCADStudio, i: usize) -> Vec<(Handle, Mark)> {
 }
 
 #[test]
-fn a_title_follows_the_scale() {
+fn a_title_and_a_bar_follow_the_scale() {
     let (mut app, i, viewport) = sheet();
     let title = title(&mut app, i, viewport, "Ground floor");
+    let bar = bar(&mut app, i, viewport);
     assert_eq!(value(&app, i, title, "TITLE"), "Ground floor");
     assert_eq!(value(&app, i, title, "SCALE"), "1:100");
+    assert_eq!(value(&app, i, bar, "END"), "6 m");
+    assert!((insert(&app, i, bar).x_scale() - 60.0).abs() < 1e-6);
 
     set_scale(&mut app, i, viewport, 0.02);
     assert_eq!(value(&app, i, title, "SCALE"), "1:50");
+    assert_eq!(value(&app, i, bar, "MIDDLE"), "2");
+    assert_eq!(value(&app, i, bar, "END"), "4 m");
+    let drawn = insert(&app, i, bar);
+    assert!((drawn.x_scale() - 80.0).abs() < 1e-6);
+    // The last number is still over the end of the bar.
+    let end = drawn.attributes.iter().find(|a| a.tag == "END").unwrap();
+    assert!((end.alignment_point.x - (drawn.insert_point.x + 80.0)).abs() < 1e-6);
+    assert!(
+        (end.height - 2.5).abs() < 1e-9,
+        "the number is not stretched"
+    );
 }
 
 #[test]
@@ -109,11 +127,45 @@ fn a_metre_drawing_shows_the_ratio_on_paper() {
     let (mut app, i, viewport) = sheet();
     app.tabs[i].scene.session.document.header.insertion_units = 6;
     let title = title(&mut app, i, viewport, "Plan");
+    let bar = bar(&mut app, i, viewport);
     // A metre is 10 mm on paper: 1:100.
     set_scale(&mut app, i, viewport, 10.0);
     assert_eq!(value(&app, i, title, "SCALE"), "1:100");
+    assert_eq!(value(&app, i, bar, "END"), "6 m");
     set_scale(&mut app, i, viewport, 1000.0 / 137.0);
     assert_eq!(value(&app, i, title, "SCALE"), "1:137");
+}
+
+#[test]
+fn a_run_of_scales_ends_with_the_bar_it_began_with() {
+    let (mut app, i, viewport) = sheet();
+    let bar = bar(&mut app, i, viewport);
+    let first = insert(&app, i, bar);
+    for factor in [0.02, 0.013, 0.004, 0.11, 0.0007, 0.01] {
+        set_scale(&mut app, i, viewport, factor);
+    }
+    let last = insert(&app, i, bar);
+    assert!((first.x_scale() - last.x_scale()).abs() < 1e-6);
+    assert!(
+        (first.attributes[1].alignment_point.x - last.attributes[1].alignment_point.x).abs() < 1e-6
+    );
+}
+
+#[test]
+fn a_bar_that_the_user_scales_stays_true() {
+    let (mut app, i, viewport) = sheet();
+    let bar = bar(&mut app, i, viewport);
+    let scene = &mut app.tabs[i].scene;
+    if let Some(EntityType::Insert(one)) = scene.session.document.get_entity_mut(bar) {
+        view_mark::stretch_bar(one, 130.0);
+    }
+    scene.bump_entities(&[(bar, ChangeKind::Modified)]);
+    // 130 mm at 1:100 is 13 m; the nearest round distance is 10 m.
+    assert_eq!(value(&app, i, bar, "END"), "10 m");
+    assert!((insert(&app, i, bar).x_scale() - 100.0).abs() < 1e-6);
+    // The size it aims at is the user's now.
+    set_scale(&mut app, i, viewport, 0.02);
+    assert_eq!(value(&app, i, bar, "END"), "6 m");
 }
 
 #[test]
@@ -140,9 +192,10 @@ fn a_name_goes_both_ways_between_the_title_and_the_viewport() {
 }
 
 #[test]
-fn a_perspective_view_shows_no_scale() {
+fn a_perspective_view_shows_no_scale_and_gets_no_bar() {
     let (mut app, i, viewport) = sheet();
     let title = title(&mut app, i, viewport, "View");
+    let bar = bar(&mut app, i, viewport);
     let turn = |app: &mut OpenCADStudio, direction: Vector3, perspective: bool| {
         let scene = &mut app.tabs[i].scene;
         if let Some(EntityType::Viewport(vp)) = scene.session.document.get_entity_mut(viewport) {
@@ -153,17 +206,28 @@ fn a_perspective_view_shows_no_scale() {
     };
     turn(&mut app, Vector3::new(1.0, 1.0, 1.0), false);
     assert_eq!(value(&app, i, title, "SCALE"), "Not to scale");
+    assert_eq!(value(&app, i, bar, "END"), "");
+    assert_eq!(value(&app, i, bar, "MIDDLE"), "Not to scale");
     // An elevation is as true as a plan.
     turn(&mut app, Vector3::new(1.0, 1.0, 0.0), false);
     assert_eq!(value(&app, i, title, "SCALE"), "1:100");
+    assert_eq!(value(&app, i, bar, "END"), "6 m");
     turn(&mut app, Vector3::new(0.0, 0.0, 1.0), true);
     assert_eq!(value(&app, i, title, "SCALE"), "Not to scale");
+    let before = marks(&app, i).len();
+    let _ = app.dispatch_command("SCALEBAR");
+    assert!(
+        app.tabs[i].active_cmd.is_none(),
+        "it does not ask where the bar goes"
+    );
+    assert_eq!(marks(&app, i).len(), before);
 }
 
 #[test]
-fn undo_takes_the_title_back_with_the_scale() {
+fn undo_takes_the_title_and_the_bar_back_with_the_scale() {
     let (mut app, i, viewport) = sheet();
     let title = title(&mut app, i, viewport, "Plan");
+    let bar = bar(&mut app, i, viewport);
     app.apply_property_op(i, "CHPROP", &[viewport], |app, handle| {
         app.tabs[i]
             .scene
@@ -172,6 +236,8 @@ fn undo_takes_the_title_back_with_the_scale() {
     assert_eq!(value(&app, i, title, "SCALE"), "1:50");
     app.undo_active_tab();
     assert_eq!(value(&app, i, title, "SCALE"), "1:100");
+    assert_eq!(value(&app, i, bar, "END"), "6 m");
+    assert!((insert(&app, i, bar).x_scale() - 60.0).abs() < 1e-6);
 }
 
 /// A zoom in a viewport is no undo step. The title of a step before it comes
@@ -181,9 +247,10 @@ fn undo_past_a_zoom_does_not_bring_an_old_scale_back() {
     for whole_drawing in [false, true] {
         let (mut app, i, viewport) = sheet();
         let title = title(&mut app, i, viewport, "Plan");
+        let bar = bar(&mut app, i, viewport);
         app.push_undo_snapshot(i, "MOVE");
         let scene = &mut app.tabs[i].scene;
-        for handle in [title] {
+        for handle in [title, bar] {
             let before = scene.session.document.get_entity_arc(handle);
             scene.record_undo_before(handle, before);
             if let Some(EntityType::Insert(insert)) = scene.session.document.get_entity_mut(handle)
@@ -194,15 +261,16 @@ fn undo_past_a_zoom_does_not_bring_an_old_scale_back() {
         if whole_drawing {
             scene.session.document.header.text_height += 1.0;
         }
-        scene.bump_entities(&[(title, ChangeKind::Modified)]);
+        scene.bump_entities(&[(title, ChangeKind::Modified), (bar, ChangeKind::Modified)]);
         // The step ends here, as it does in the app before the next input.
         app.finish_pending_history(i);
         let moved = insert(&app, i, title).insert_point.y;
         let scene = &mut app.tabs[i].scene;
         scene.session.active_viewport = Some(viewport);
         scene.zoom_active_viewport(2.0, None);
-        let words = value(&app, i, title, "SCALE");
+        let (words, end) = (value(&app, i, title, "SCALE"), value(&app, i, bar, "END"));
         assert_ne!(words, "1:100");
+        assert_ne!(end, "6 m");
 
         app.undo_active_tab();
 
@@ -210,25 +278,32 @@ fn undo_past_a_zoom_does_not_bring_an_old_scale_back() {
         let shown = app.tabs[i].scene.viewport_scale_words(viewport);
         assert_eq!(shown, words, "the undo leaves the zoom alone");
         assert_eq!(value(&app, i, title, "SCALE"), words, "{whole_drawing}");
+        assert_eq!(value(&app, i, bar, "END"), end, "{whole_drawing}");
     }
 }
 
 #[test]
-fn a_zoom_in_the_viewport_updates_the_title() {
+fn a_zoom_in_the_viewport_updates_both() {
     let (mut app, i, viewport) = sheet();
     let title = title(&mut app, i, viewport, "Plan");
+    let bar = bar(&mut app, i, viewport);
     let scene = &mut app.tabs[i].scene;
     scene.session.active_viewport = Some(viewport);
     scene.zoom_active_viewport(1.0, None);
     let words = value(&app, i, title, "SCALE");
     assert_ne!(words, "1:100");
-    assert_eq!(words, app.tabs[i].scene.viewport_scale_words(viewport));
+    let scale = app.tabs[i].scene.viewport_true_scale(viewport).unwrap();
+    let drawn = insert(&app, i, bar);
+    let label = value(&app, i, bar, "END");
+    let metres: f64 = label.strip_suffix(" m").unwrap().parse().unwrap();
+    assert!((drawn.x_scale() / scale / 1000.0 - metres).abs() < 1e-6 * metres);
 }
 
 #[test]
-fn erasing_the_viewport_leaves_the_title_and_says_so() {
+fn erasing_the_viewport_leaves_both_and_says_so() {
     let (mut app, i, viewport) = sheet();
     let title = title(&mut app, i, viewport, "Plan");
+    bar(&mut app, i, viewport);
     app.tabs[i].scene.view_marks.notices.clear();
     app.push_undo_snapshot(i, "ERASE");
     app.tabs[i].scene.erase_entities(&[viewport]);
@@ -244,15 +319,16 @@ fn erasing_the_viewport_leaves_the_title_and_says_so() {
 fn a_copied_layout_has_marks_that_follow_its_own_viewport() {
     let (mut app, i, viewport) = sheet();
     title(&mut app, i, viewport, "Plan");
+    bar(&mut app, i, viewport);
     let source = app.tabs[i].scene.session.current_layout.clone();
     let _ = app.on_layout_copy(source);
     let all = marks(&app, i);
-    assert_eq!(all.len(), 2);
+    assert_eq!(all.len(), 4);
     let copies: Vec<_> = all
         .iter()
         .filter(|(_, mark)| mark.viewport != viewport)
         .collect();
-    assert_eq!(copies.len(), 1);
+    assert_eq!(copies.len(), 2);
     let copy = copies[0].1.viewport;
     assert!(copies.iter().all(|(_, mark)| mark.viewport == copy));
     set_scale(&mut app, i, copy, 0.02);
@@ -315,15 +391,17 @@ fn a_title_pasted_without_its_viewport_follows_nothing() {
 fn a_title_keeps_its_words_after_its_viewport_is_gone() {
     let (mut app, i, viewport) = sheet();
     let title = title(&mut app, i, viewport, "Plan");
+    let bar = bar(&mut app, i, viewport);
     let scene = &mut app.tabs[i].scene;
     scene.erase_entities(&[viewport]);
-    scene.bump_entities(&[(title, ChangeKind::Modified)]);
+    scene.bump_entities(&[(title, ChangeKind::Modified), (bar, ChangeKind::Modified)]);
     assert_eq!(value(&app, i, title, "TITLE"), "Plan");
     assert_eq!(value(&app, i, title, "SCALE"), "1:100");
+    assert_eq!(value(&app, i, bar, "END"), "6 m");
 }
 
 #[test]
-fn the_command_asks_for_what_it_needs() {
+fn the_commands_ask_for_what_they_need() {
     let (mut app, i, first) = sheet();
     // The only viewport needs no pick; it has no name yet.
     let _ = app.dispatch_command("VIEWTITLE");
@@ -346,21 +424,22 @@ fn the_command_asks_for_what_it_needs() {
     assert_eq!((at.x, at.y), (50.0, 41.0), "below the lower left corner");
     // Two viewports: which one.
     add_viewport(&mut app, i, 400.0);
-    let _ = app.dispatch_command("VIEWTITLE");
+    let _ = app.dispatch_command("SCALEBAR");
     assert!(app.tabs[i].active_cmd.as_ref().unwrap().needs_entity_pick());
-    // The title stands for its viewport, and another one goes to a typed point.
-    let _ = app.dispatch_command(&format!("_VIEWMARKFOR VIEWTITLE {:X}", all[0].0.value()));
+    // The title stands for its viewport, and the bar goes to a typed point.
+    let _ = app.dispatch_command(&format!("_VIEWMARKFOR SCALEBAR {:X}", all[0].0.value()));
     assert!(!app.tabs[i].active_cmd.as_ref().unwrap().needs_entity_pick());
     app.tabs[i].active_cmd = None;
     let _ = app.dispatch_command(&format!(
-        "_VIEWMARKPLACE VIEWTITLE {:X} M 7,8 ",
+        "_VIEWMARKPLACE SCALEBAR {:X} FT 7,8 ",
         first.value()
     ));
-    let second = marks(&app, i)
+    let bar = marks(&app, i)
         .into_iter()
-        .find(|(handle, _)| *handle != all[0].0)
+        .find(|(_, mark)| mark.kind != Kind::Title)
         .unwrap();
-    let at = insert(&app, i, second.0).insert_point;
+    assert!(value(&app, i, bar.0, "END").ends_with(" ft"));
+    let at = insert(&app, i, bar.0).insert_point;
     assert_eq!((at.x, at.y), (7.0, 8.0));
 }
 
@@ -375,13 +454,18 @@ fn a_block_of_that_name_without_the_attributes_is_refused() {
         None
     );
     assert!(marks(&app, i).is_empty());
+    // The bar's own block is fine, for a second bar too.
+    bar(&mut app, i, viewport);
+    bar(&mut app, i, viewport);
+    assert_eq!(marks(&app, i).len(), 2);
 }
 
 #[test]
-fn a_title_follows_after_a_save_and_a_reopen() {
+fn both_follow_after_a_save_and_a_reopen() {
     for (extension, save) in [("dwg", "dwg"), ("dxf", "dxf")] {
         let (mut app, i, viewport) = sheet();
         let title = title(&mut app, i, viewport, "Plan");
+        let bar = bar(&mut app, i, viewport);
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join(format!("marks.{extension}"));
         crate::io::save(&app.tabs[i].scene.session.document, &path).unwrap();
@@ -393,6 +477,10 @@ fn a_title_follows_after_a_save_and_a_reopen() {
         assert_eq!(
             read(title).map(|mark| mark.viewport),
             Some(viewport),
+            "{save}"
+        );
+        assert!(
+            matches!(read(bar).map(|mark| mark.kind), Some(Kind::Bar { .. })),
             "{save}"
         );
         assert_eq!(
@@ -429,6 +517,7 @@ fn a_view_of_a_sheet_set_gets_a_notice_and_another_view_does_not() {
 fn a_regen_reads_a_scale_that_another_program_changed() {
     let (mut app, i, viewport) = sheet();
     let title = title(&mut app, i, viewport, "Plan");
+    let bar = bar(&mut app, i, viewport);
     let document = &mut app.tabs[i].scene.session.document;
     if let Some(EntityType::Viewport(vp)) = document.get_entity_mut(viewport) {
         vp.view_height = 5000.0;
@@ -438,6 +527,9 @@ fn a_regen_reads_a_scale_that_another_program_changed() {
     let _ = app.dispatch_command("REGEN");
     assert_eq!(value(&app, i, title, "SCALE"), "1:50");
     assert_eq!(value(&app, i, title, "TITLE"), "Plan");
+    let label = value(&app, i, bar, "END");
+    let metres: f64 = label.strip_suffix(" m").unwrap().parse().unwrap();
+    assert!((insert(&app, i, bar).x_scale() - metres * 20.0).abs() < 1e-6);
 }
 
 #[test]

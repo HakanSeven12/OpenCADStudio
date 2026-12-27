@@ -2488,6 +2488,7 @@ impl Pipeline {
             gpu_overlay_wires: vec![],
             gpu_overlay_late: vec![],
             gpu_overlay_block_wires: vec![],
+            overlay_blocks: Default::default(),
             gpu_overlay_circles: vec![],
             gpu_overlay_ellipses: vec![],
             overlay_shared: Vec::new(),

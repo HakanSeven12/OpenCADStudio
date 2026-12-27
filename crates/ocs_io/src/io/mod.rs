@@ -434,6 +434,7 @@ async fn parse_web_document(name: &str, bytes: &[u8]) -> Result<Document, String
     fix_double_placed_dimension_pictures(&mut doc);
     crate::entities::table::restore_table_text_heights(&mut doc);
     crate::entities::mtext::settle_linked_columns(&mut doc);
+    take_back_civil_proxies(&mut doc);
     fix_current_style_names(&mut doc);
     Ok(doc)
 }
@@ -535,6 +536,7 @@ pub fn load_bytes(name: &str, bytes: Vec<u8>) -> Result<Document, String> {
             fix_double_placed_dimension_pictures(&mut doc);
             crate::entities::table::restore_table_text_heights(&mut doc);
             crate::entities::mtext::settle_linked_columns(&mut doc);
+            take_back_civil_proxies(&mut doc);
             fix_current_style_names(&mut doc);
             crate::entities::field::local_header_dates(&mut doc);
             Ok(doc)
@@ -550,6 +552,7 @@ pub fn load_bytes(name: &str, bytes: Vec<u8>) -> Result<Document, String> {
             fix_double_placed_dimension_pictures(&mut doc);
             crate::entities::table::restore_table_text_heights(&mut doc);
             crate::entities::mtext::settle_linked_columns(&mut doc);
+            take_back_civil_proxies(&mut doc);
             fix_current_style_names(&mut doc);
             crate::entities::field::local_header_dates(&mut doc);
             Ok(doc)
@@ -920,6 +923,7 @@ pub fn finalize_loaded_outcome(
     fix_double_placed_dimension_pictures(doc);
     crate::entities::table::restore_table_text_heights(doc);
     crate::entities::mtext::settle_linked_columns(doc);
+    take_back_civil_proxies(doc);
     fix_current_style_names(doc);
     crate::entities::field::local_header_dates(doc);
     resolve_raster_image_paths(doc, path.parent());
@@ -4081,6 +4085,15 @@ pub async fn serialize_prepared_document(
 }
 
 // ── Post-load fixups ──────────────────────────────────────────────────────
+
+/// Civil records kept as proxies become the records they stand for: a DXF has
+/// no other form for them, and a program without the civil classes saves a
+/// DWG so. As proxies they could not be read or added to (#6068).
+pub fn take_back_civil_proxies(doc: &mut Document) {
+    if let Err(error) = document::classes::aec::civil::adopt_proxies(doc) {
+        log::warn!("civil proxies stay as they are: {error}");
+    }
+}
 
 // Resolve the current text / dimension / multiline style from the handle the
 // DWG header stores into the *name* the app reads. DXF stores these as names

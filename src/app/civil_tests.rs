@@ -1551,3 +1551,69 @@ fn a_picture_of_a_corridor_panel() {
     let mut ui = iced_test::Simulator::with_size(iced::Settings::default(), iced::Size::new(1400.0, 1100.0), app.view_main());
     assert!(ui.snapshot(&iced::Theme::Dark).unwrap().matches_image(var("OCS_PICTURE").expect("OCS_PICTURE")).unwrap());
 }
+
+/// A DXF keeps civil records as proxies: opened again, the alignment in it is
+/// an alignment and another one can be made (#6068). A drawing in a format
+/// before 2007 is refused with words that say what to do.
+#[test]
+fn an_alignment_is_made_in_a_drawing_from_a_dxf() {
+    let (mut app, i) = app();
+    let points = [([0.0, 0.0], 0.0), ([100.0, 0.0], 0.0), ([200.0, 50.0], 0.0)];
+    let line = polyline(&mut app, &points, false);
+    create(&mut app, line, 0.0).unwrap();
+    let before = alignments(&app);
+    let dxf = document::DxfWriter::new(&app.tabs[i].scene.session.document).write_to_vec().unwrap();
+    app.tabs[i].scene.session.document = crate::io::load_bytes("road.dxf", dxf).unwrap();
+    assert_eq!(alignments(&app), before);
+    let line = polyline(&mut app, &points, false);
+    create(&mut app, line, 0.0).unwrap();
+    assert_eq!(alignments(&app).len(), 2);
+
+    let (mut app, i) = self::app();
+    app.tabs[i].scene.session.document.version = document::types::DxfVersion::AC1018;
+    let line = polyline(&mut app, &points, false);
+    let told = create(&mut app, line, 0.0).unwrap_err();
+    assert!(told.contains("DWG 2018"), "{told}");
+}
+
+/// An alignment is made again after the first one was undone, and in a
+/// drawing that came back from a DXF or DWG file with one.
+#[test]
+fn an_alignment_is_made_in_a_drawing_that_had_one() {
+    let line = [([0.0, 0.0], 0.0), ([100.0, 0.0], 0.0), ([100.0, 100.0], 0.0)];
+    let (mut app, _) = app();
+    let handle = polyline(&mut app, &line, false);
+    create(&mut app, handle, 0.0).expect("the first");
+    let _ = app.update(crate::app::Message::History(crate::ui::messages::HistoryMsg::Undo));
+    assert!(alignments(&app).is_empty(), "undone");
+    create(&mut app, handle, 0.0).expect("after undo");
+
+    let dir = std::env::temp_dir().join(format!("ocs_alignment_again_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut failed = Vec::new();
+    for name in ["2018.dwg", "2013.dwg", "2010.dwg", "2004.dwg", "2000.dwg", "2018.dxf", "2010.dxf"] {
+        let path = dir.join(name);
+        let version = name.split('.').next().unwrap();
+        let _ = app.run_command_line(&format!("SAVEAS {version} \"{}\"", path.display()));
+        let doc = match crate::io::load_file(&path) {
+            Ok(doc) => doc,
+            Err(e) => {
+                failed.push(format!("{name}: load {e}"));
+                continue;
+            }
+        };
+        let (mut again, i) = self::app();
+        again.tabs[i].scene.session.document = doc;
+        let handle = polyline(&mut again, &line, false);
+        // A format without a place for civil texts, and a DXF that holds the
+        // records of a newer one, say what to save the drawing as.
+        let refused = matches!(name, "2004.dwg" | "2000.dwg" | "2010.dxf");
+        match create(&mut again, handle, 0.0) {
+            Err(e) if refused && e.contains("DWG 2018") => {}
+            Ok(_) if !refused => {}
+            other => failed.push(format!("{name}: {other:?}")),
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(failed.is_empty(), "{failed:#?}");
+}

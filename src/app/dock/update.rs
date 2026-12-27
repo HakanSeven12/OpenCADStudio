@@ -756,6 +756,7 @@ impl OpenCADStudio {
                     PanelId::Count => self.set_count_palette(true),
                     PanelId::GeometryCleanup => self.palettes.geometry_cleanup.show = true,
                     PanelId::QuickProfile => self.palettes.quick_profile.show = true,
+                    PanelId::CloudAlign => task = self.dispatch_command("POINTCLOUDALIGN"),
                     PanelId::SurfaceExplorer => self.palettes.surface_explorer.show = true,
                     PanelId::NamedSelections => {
                         if !self.palettes.named_selections.show {
@@ -880,6 +881,7 @@ impl OpenCADStudio {
             // ends.
             PanelId::GeometryCleanup => self.set_geometry_cleanup(false),
             PanelId::QuickProfile => self.quick_profile_closed(),
+            PanelId::CloudAlign => self.cloud_align_closed(),
             PanelId::SurfaceExplorer => self.palettes.surface_explorer.show = false,
             PanelId::NamedSelections => {
                 self.palettes.named_selections.show = false;
@@ -1134,6 +1136,7 @@ impl OpenCADStudio {
             PanelId::Count => self.palettes.count_palette.show,
             PanelId::GeometryCleanup => self.palettes.geometry_cleanup.show,
             PanelId::QuickProfile => self.palettes.quick_profile.show,
+            PanelId::CloudAlign => self.palettes.cloud_align.show,
             PanelId::SurfaceExplorer => self.palettes.surface_explorer.show,
             PanelId::NamedSelections => self.palettes.named_selections.show,
             PanelId::Keynotes => self.palettes.keynotes.show,

@@ -4934,6 +4934,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "ocs_cloud_align"
+version = "0.1.0"
+dependencies = [
+ "rayon",
+]
+
+[[package]]
 name = "ocs_commands"
 version = "0.1.0"
 dependencies = [
@@ -4950,6 +4957,7 @@ dependencies = [
  "log",
  "lopdf",
  "ocs_base",
+ "ocs_cloud_align",
  "ocs_geom",
  "ocs_io",
  "ocs_model",
@@ -5313,6 +5321,7 @@ dependencies = [
  "objc2-app-kit 0.2.2",
  "objc2-foundation 0.2.2",
  "ocs_base",
+ "ocs_cloud_align",
  "ocs_commands",
  "ocs_geom",
  "ocs_io",

@@ -161,7 +161,7 @@ impl Plane {
 
 /// Where a pick lands on the cloud: the front-most point in the aperture,
 /// and the drawing size of one pixel there.
-fn surface_hit(clouds: &Clouds, context: &PointPickContext, pt: DVec3) -> Option<(DVec3, f64)> {
+pub(crate) fn surface_hit(clouds: &Clouds, context: &PointPickContext, pt: DVec3) -> Option<(DVec3, f64)> {
     let screen = |p: DVec3| {
         crate::scene::view::projection::project_screen(context.view, context.eye, context.bounds, p)
     };

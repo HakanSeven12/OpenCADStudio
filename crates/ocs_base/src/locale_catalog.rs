@@ -5548,6 +5548,7 @@ pub(super) fn message_attribute(source: &str) -> Option<(&'static str, &'static 
         "Overkill" => Some(("manage", "overkill")),
         "Geometry Cleanup" => Some(("manage", "geometry-cleanup")),
         "Quick Profile" => Some(("quick-profile", "title")),
+        "Align Point Cloud" => Some(("cloud-align", "title")),
         "This error cannot be fixed that way." => Some(("manage", "geometry-cleanup-cannot-fix")),
         "Select objects to find gaps, overshoots, undershoots and lines off an angle." => Some(("manage", "geometry-cleanup-empty")),
         "The error is no longer in the drawing." => Some(("manage", "geometry-cleanup-error-gone")),

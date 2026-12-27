@@ -44,6 +44,8 @@ pub mod compare;
 pub mod convert;
 pub mod creation_style;
 pub mod frame;
+pub mod cloud_look;
+mod views_aside;
 pub mod hidden_clouds;
 pub use crate::entities::hyperlink;
 pub mod linetype_service;
@@ -3758,6 +3760,9 @@ pub struct ModelTile {
     /// The point clouds this viewport does not show. The file does not store
     /// them.
     pub hidden_clouds: hidden_clouds::HiddenClouds,
+    /// How this viewport shows its point clouds while they are aligned. The
+    /// file does not store it.
+    pub cloud_look: Arc<cloud_look::CloudLook>,
     pub geo_map: live_map::GeoMapMode,
 }
 
@@ -5102,6 +5107,8 @@ pub struct ViewState {
     /// Plain field (not a `RefCell`) so the view can borrow it for the
     /// `PaneGrid` widget's lifetime; mutated through `&mut Scene` in update.
     pub model_panes: iced::widget::pane_grid::State<usize>,
+    /// The drawing's own views while a window shows its views instead.
+    aside: Option<views_aside::ViewsAside>,
     /// Natural width of the Model viewport control bar. `DensitySwap` updates
     /// it during layout; every pane-grid geometry calculation reads it on the
     /// next frame so a pane cannot become narrower than its controls.
@@ -5178,11 +5185,13 @@ impl ViewState {
                 spacing: ViewSpacing::default(),
                 plan_lock: PlanLock::default(),
                 hidden_clouds: Default::default(),
+                cloud_look: Default::default(),
                 geo_map: live_map::GeoMapMode::OFF,
             }]),
             active_model_tile: std::cell::Cell::new(0),
             // One pane mapped to tile 0 — matches the single default tile above.
             model_panes: iced::widget::pane_grid::State::new(0).0,
+            aside: None,
             model_pane_min_px: std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0)),
             viewcube_ucs: glam::Mat4::IDENTITY,
             bg_color: [33.0 / 255.0, 40.0 / 255.0, 48.0 / 255.0, 1.0],
@@ -5411,11 +5420,11 @@ pub struct RenderCaches {
     /// The wires of the views that hide point clouds, by view.
     hidden_cloud_wires: RefCell<HashMap<usize, hidden_clouds::HiddenCloudWires>>,
     /// Point clouds shown by the model content, keyed by target block,
-    /// frozen-layer signature, view and the clouds the view hides, per
+    /// frozen-layer signature, view, the clouds the view hides and its look, per
     /// geometry epoch and view focus.
     point_cloud_cache: RefCell<
         HashMap<
-            (Handle, u64, u64, hidden_clouds::HiddenClouds),
+            (Handle, u64, u64, hidden_clouds::HiddenClouds, u64),
             (
                 u64,
                 Option<crate::scene::model::point_cloud::ViewFocus>,
@@ -11689,7 +11698,9 @@ impl Scene {
     /// `view` tells the views apart (each has its own focus) and `focus` is
     /// what it shows: while the view moves the last set stays, and once it
     /// settles the points in view get most of the budget (#4705). `concealed`
-    /// are the clouds this view alone does not show.
+    /// are the clouds this view alone does not show, and `look` how it shows
+    /// the others.
+    #[allow(clippy::too_many_arguments)]
     pub fn point_clouds_for_viewport(
         &self,
         viewport: Handle,
@@ -11697,6 +11708,7 @@ impl Scene {
         paper_sheet: bool,
         view: u64,
         concealed: &hidden_clouds::HiddenClouds,
+        look: &cloud_look::CloudLook,
         focus: Option<crate::scene::model::point_cloud::ViewFocus>,
     ) -> Arc<crate::scene::model::point_cloud::PointCloudSet> {
         use crate::scene::model::point_cloud;
@@ -11716,6 +11728,7 @@ impl Scene {
             Self::frozen_layers_sig(frozen) ^ Self::layer_walk_sig(layer_walk),
             view,
             Arc::clone(concealed),
+            look.stamp(),
         );
         let previous = self.caches.point_cloud_cache.borrow().get(&key).cloned();
         if let Some((epoch, shown, arc)) = &previous {
@@ -11729,17 +11742,11 @@ impl Scene {
             let mut clouds = Vec::new();
             let mut entities = Vec::new();
             self.each_point_cloud(target_block, frozen, layer_walk, |handle, data, object_color, transform| {
-                if concealed.contains(&handle) {
+                if concealed.contains(&handle) && !look.moved.contains_key(&handle) {
                     return;
                 }
-                let placed = point_cloud::placed(
-                    &self.session.document,
-                    data,
-                    object_color,
-                    transform,
-                    &point_cloud::hidden(data),
-                    focus.as_ref(),
-                );
+                let placed =
+                    look.placed(&self.session.document, handle, data, object_color, transform, focus.as_ref());
                 if let Some(cloud) = placed {
                     clouds.push(cloud);
                     entities.push(handle);
@@ -11773,7 +11780,7 @@ impl Scene {
         let mut cache = self.caches.point_cloud_cache.borrow_mut();
         // A view keeps the points of the clouds it shows now, not those of
         // every choice made in it.
-        cache.retain(|kept, _| (kept.0, kept.2) != (key.0, key.2) || kept.3 == key.3);
+        cache.retain(|kept, _| (kept.0, kept.2) != (key.0, key.2) || (&kept.3, kept.4) == (&key.3, key.4));
         cache.insert(key, (self.epochs.geometry_epoch, focus, Arc::clone(&arc)));
         arc
     }

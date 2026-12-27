@@ -41,6 +41,7 @@ members = [
     "crates/ocs_survey",
     "crates/ocs_tin",
     "crates/ocs_corridor",
+    "crates/ocs_cloud_align",
 ]
 
 # Clippy warns at an `unsafe` block that has no `// SAFETY:` comment, the

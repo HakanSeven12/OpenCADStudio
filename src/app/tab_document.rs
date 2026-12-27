@@ -1285,6 +1285,7 @@ impl DocumentTab {
         for tile in self.scene.view_state.model_tiles.borrow_mut().iter_mut() {
             tile.plan_lock = Default::default();
             tile.hidden_clouds = Default::default();
+            tile.cloud_look = Default::default();
         }
         self.servers_asked.clear();
         self.saved_review = None;

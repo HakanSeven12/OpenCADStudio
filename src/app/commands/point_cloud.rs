@@ -1019,3 +1019,7 @@ mod cloud_georeference_tests;
 #[cfg(test)]
 #[path = "cloud_hide_tests.rs"]
 mod cloud_hide_tests;
+
+#[cfg(test)]
+#[path = "cloud_align_tests.rs"]
+mod cloud_align_tests;

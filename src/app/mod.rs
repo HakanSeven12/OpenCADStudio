@@ -1145,6 +1145,8 @@ pub(crate) struct Palettes {
     /// The Geometry Cleanup palette (GEOMETRYCLEANUPOPEN).
     pub(crate) geometry_cleanup: crate::ui::window::geometry_cleanup::GeometryCleanupPalette,
     pub(crate) quick_profile: crate::ui::window::quick_profile::QuickProfilePalette,
+    /// The Align Point Cloud pallet.
+    pub(crate) cloud_align: crate::ui::window::cloud_align::CloudAlign,
     pub(crate) surface_explorer: crate::ui::window::surface_explorer::SurfaceExplorerPalette,
     /// The surface numbers the Surface Explorer worked out.
     pub(crate) surface_facts: std::collections::HashMap<u64, crate::scene::surface_explorer::FactsCache>,
@@ -3312,6 +3314,7 @@ impl OpenCADStudio {
                 count_palette: Default::default(),
                 geometry_cleanup: Default::default(),
                 quick_profile: Default::default(),
+                cloud_align: Default::default(),
                 surface_explorer: Default::default(),
                 surface_facts: Default::default(),
                 named_selections: Default::default(),

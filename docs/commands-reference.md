@@ -581,6 +581,7 @@ Generated from the command registry of OpenCADStudio `main` (commit f664c42, 202
 | `PCEXTRACTCORNER` | — | Point cloud: extracts a corner. † |
 | `PCEXTRACTEDGE` | — | Point cloud: extracts an edge. † |
 | `PCEXTRACTSECTION` | — | Point cloud: extracts a section. † |
+| `POINTCLOUDALIGN` | — | Fits a point cloud onto clouds that are placed already, in a window with three views. |
 | `POINTCLOUDATTACH` | — | Attaches a point cloud. † |
 | `POINTCLOUDCOLORMAP` | — | Point cloud: colour mapping. † |
 | `POINTCLOUDCROP` | — | Point cloud: crops. † |

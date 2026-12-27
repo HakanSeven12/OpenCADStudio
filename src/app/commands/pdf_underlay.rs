@@ -292,6 +292,7 @@ impl OpenCADStudio {
                     self.hide_clouds_in_view(i, views.chosen, HideOption::Only, &chosen);
                 }
             }
+            PcManagerMsg::Align(handle) => return self.dispatch_command(&format!("{} {:X}", crate::modules::civil::cloud_align::pick::NAME, handle.value())),
             PcManagerMsg::ShowAll => {
                 if let Some(views) = self.pc_manager_views(i) {
                     self.hide_clouds_in_view(i, views.chosen, HideOption::All, &[]);

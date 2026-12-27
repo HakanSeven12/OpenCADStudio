@@ -210,9 +210,11 @@ fn what_is_set_for_a_large_assembly_survives_a_save() {
             name: format!("Hexagon head bolt M8 x {k}"),
             quantity: 0,
             shown: k % 2 == 0,
+            assembly: false,
+            inside: None,
         })
         .collect();
-    super::write_edits(&mut app, i, viewport, &rows);
+    super::write_edits(&mut app, i, viewport, &rows, &Default::default());
     assert_eq!(super::read_edits(&app, i, viewport), rows);
     let document = app.tabs[i].document_for_save();
     let bytes = crate::io::save_to_bytes(&document, "dwg", document.version).expect("saved");
@@ -230,4 +232,117 @@ fn a_picked_table_stands_for_its_viewport() {
     let table = tables(&app, i).remove(0).common.handle;
     let _ = app.dispatch_command(&format!("_PARTSLISTFOR PARTSLISTEDIT {:X}", table.value()));
     assert_eq!(app.active_modal, Some(crate::app::ModalKind::PartsList));
+}
+
+/// A frame of two brackets and a bolt; each bracket is a base and two sets of a
+/// bolt and a washer.
+fn nested() -> (OpenCADStudio, usize, Handle) {
+    let (mut app, i, viewport) = assembly();
+    let scene = &mut app.tabs[i].scene;
+    let mut block = |name: &str, members: Vec<EntityType>| {
+        scene.define_block_from_owned_entities(members, name, glam::DVec3::ZERO).unwrap();
+    };
+    block("WASHER", vec![plate(3.0)]);
+    block("BOLT SET", vec![insert("BOLT", 0.0, 0.0), insert("WASHER", 6.0, 0.0)]);
+    block("BRACKET", vec![insert("BASE", 0.0, 0.0), insert("BOLT SET", 0.0, 45.0), insert("BOLT SET", 15.0, 45.0)]);
+    block("FRAME", vec![insert("BRACKET", 0.0, 0.0), insert("BRACKET", 45.0, 0.0), insert("BOLT", 30.0, -10.0)]);
+    let old: Vec<Handle> = scene
+        .session
+        .document
+        .entities()
+        .filter(|e| matches!(e, EntityType::Insert(insert) if insert.block_name == "TOP"))
+        .map(|e| e.common().handle)
+        .collect();
+    scene.erase_entities(&old);
+    scene.session.current_layout = "Model".into();
+    scene.add_entity(insert("FRAME", 0.0, 0.0));
+    scene.session.current_layout = "Layout1".into();
+    scene.populate_meshes_from_document();
+    (app, i, viewport)
+}
+
+fn listed(app: &OpenCADStudio, i: usize) -> Vec<Vec<String>> {
+    let table = tables(app, i).remove(0);
+    (1..table.rows.len())
+        .map(|r| (0..3).map(|c| table.cell_text(r, c).unwrap_or_default().to_string()).collect())
+        .collect()
+}
+
+fn numbers(app: &OpenCADStudio, i: usize) -> Vec<String> {
+    let mut all: Vec<_> = balloons(app, i).iter().map(|ml| ml.block_attributes[0].text.clone()).collect();
+    all.sort();
+    all
+}
+
+#[test]
+fn the_level_is_asked_with_the_point_and_kept() {
+    use crate::app::Message;
+    use crate::ui::command_line::CommandLineMsg;
+    let (mut app, i, viewport) = nested();
+    let type_in = |app: &mut OpenCADStudio, text: &str| {
+        let _ = app.update(Message::CommandInput(text.to_string()));
+        let _ = app.update(Message::CommandLine(CommandLineMsg::Submit));
+    };
+    for text in ["PARTSLIST", "L", "1", "10,200"] {
+        type_in(&mut app, text);
+    }
+    assert_eq!(listed(&app, i), [["1", "BRACKET", "2"], ["2", "BOLT", "1"]]);
+    assert_eq!(super::read_detail(&app, i, viewport).level, Some(1));
+    // The balloons are of the same items, and running the list again keeps them.
+    let _ = app.dispatch_command("AUTOBALLOON");
+    assert_eq!(numbers(&app, i), ["1", "2"]);
+    let _ = app.dispatch_command("PARTSLIST");
+    assert_eq!(listed(&app, i).len(), 2);
+}
+
+#[test]
+fn the_window_takes_assemblies_apart_and_puts_them_together() {
+    use crate::ui::window::parts_list::PartsListMsg as M;
+    let (mut app, i, viewport) = nested();
+    super::place_table(&mut app, i, viewport, [10.0, 200.0, 0.0], &[]);
+    let _ = app.dispatch_command("AUTOBALLOON");
+    let all = [["1", "BASE", "2"], ["2", "BOLT", "5"], ["3", "WASHER", "4"]];
+    assert_eq!(listed(&app, i), all);
+    let edit = |app: &mut OpenCADStudio, messages: Vec<M>| {
+        let _ = app.dispatch_command("PARTSLISTEDIT");
+        for message in messages {
+            let _ = app.on_parts_list(message);
+        }
+        let _ = app.on_parts_list(M::Apply);
+    };
+    edit(&mut app, vec![M::Name(1, "Hex bolt".into()), M::Level(Some(2))]);
+    assert_eq!(listed(&app, i), [["1", "BASE", "2"], ["2", "BOLT SET", "4"], ["3", "Hex bolt", "1"]]);
+    assert_eq!(numbers(&app, i), ["1", "2", "3"]);
+    // One undo step takes the level, the table and the balloons back.
+    app.automation_op(r#"{"op":"undo"}"#);
+    assert_eq!(listed(&app, i), all);
+    assert_eq!(super::read_detail(&app, i, viewport), Default::default());
+
+    // Level 1, with the bracket alone taken apart: its bolt sets stay whole.
+    edit(&mut app, vec![M::Level(Some(1)), M::Select(0), M::OpenAssembly]);
+    assert_eq!(listed(&app, i), [["1", "BASE", "2"], ["2", "BOLT SET", "4"], ["3", "BOLT", "1"]]);
+    // Put together again from one of its parts.
+    edit(&mut app, vec![M::Select(0), M::CloseAssembly]);
+    assert_eq!(listed(&app, i), [["1", "BRACKET", "2"], ["2", "BOLT", "1"]]);
+    assert_eq!(numbers(&app, i), ["1", "2"]);
+    edit(&mut app, vec![M::Reset]);
+    assert_eq!(listed(&app, i), all);
+    assert_eq!(super::read_detail(&app, i, viewport), Default::default());
+}
+
+#[test]
+fn the_level_survives_a_save() {
+    let (mut app, i, viewport) = nested();
+    let mut detail = crate::scene::parts::Detail { level: Some(1), own: Vec::new() };
+    let set = app.tabs[i].scene.session.document.block_records.get("BOLT SET").unwrap().handle;
+    detail.set(set, true);
+    super::write_edits(&mut app, i, viewport, &[], &detail);
+    let document = app.tabs[i].document_for_save();
+    for kind in ["dwg", "dxf"] {
+        let bytes = crate::io::save_to_bytes(&document, kind, document.version).expect("saved");
+        let read = crate::io::load_bytes(&format!("parts.{kind}"), bytes).expect("read again");
+        app.tabs[i].scene.session.document = read;
+        assert_eq!(super::read_detail(&app, i, viewport), detail, "{kind}");
+        assert!(super::read_edits(&app, i, viewport).is_empty(), "{kind}");
+    }
 }

@@ -826,7 +826,7 @@ impl OpenCADStudio {
             }
             super::super::ModalKind::PartsList => {
                 let dialog = self.dialogs.parts_list.as_ref()?;
-                sized_flow(ex, 640, 560, |flow| {
+                sized_flow(ex, 820, 560, |flow| {
                     crate::ui::window::parts_list::view(&dialog.state, flow)
                 })
             }

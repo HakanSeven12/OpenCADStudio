@@ -14,19 +14,48 @@ use super::Scene;
 /// One line of a parts list; its item number is its place in the list, from 1.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Part {
-    /// The block that is the part.
+    /// The block that is the part, or the subassembly listed as one.
     pub block: Handle,
     pub name: String,
     pub quantity: usize,
     /// Places of the sheet where the part shows, in its middle and along its
     /// edges, of each time it is placed; none when others hide it.
     pub points: Vec<DVec2>,
+    /// It is a subassembly that is not taken apart.
+    pub assembly: bool,
+    /// The subassembly that was taken apart to list it, if any.
+    pub inside: Option<Handle>,
+}
+
+/// How far a parts list takes the assemblies apart.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Detail {
+    /// Subassemblies this deep are listed as one item: at 1 those placed in
+    /// the assembly itself. `None` goes down to the parts.
+    pub level: Option<usize>,
+    /// Subassemblies taken apart, or kept whole, whatever their level.
+    pub own: Vec<(Handle, bool)>,
+}
+
+impl Detail {
+    fn opens(&self, block: Handle, depth: usize) -> bool {
+        let own = self.own.iter().find(|(of, _)| *of == block).map(|(_, open)| *open);
+        own.unwrap_or_else(|| self.level.is_none_or(|level| depth < level))
+    }
+
+    /// Takes `block` apart, or keeps it whole.
+    pub fn set(&mut self, block: Handle, open: bool) {
+        self.own.retain(|(of, _)| *of != block);
+        self.own.push((block, open));
+    }
 }
 
 /// What [`Scene::viewport_parts`] finds.
 #[derive(Clone, Debug, Default)]
 pub struct ViewportParts {
     pub parts: Vec<Part>,
+    /// The assemblies in view: what [`Scene::list_parts`] counts.
+    pub roots: Vec<Handle>,
     /// The solids' lower left and upper right corners on the sheet.
     pub drawn: Option<[DVec2; 2]>,
     pub ink: Ink,
@@ -159,50 +188,136 @@ const NO_PART: u32 = u32::MAX - 1;
 /// points.
 const CLEAR_ENOUGH: f64 = 0.6;
 
-/// The parts placed by `block`, in the order they first appear.
-/// `hidden` tells the layers the view does not show.
-fn block_parts(
-    doc: &Document,
-    block: &str,
-    hidden: &dyn Fn(&str) -> bool,
-    open: &mut Vec<String>,
-    memo: &mut FxHashMap<String, Vec<(Handle, usize)>>,
-) -> Vec<(Handle, usize)> {
-    let key = block.to_ascii_uppercase();
-    if let Some(known) = memo.get(&key) {
-        return known.clone();
-    }
-    let Some(record) = doc.block_records.get(block) else {
-        return Vec::new();
-    };
-    if open.contains(&key) {
-        return Vec::new();
-    }
-    open.push(key.clone());
-    let mut found: Vec<(Handle, usize)> = Vec::new();
-    let mut at: FxHashMap<Handle, usize> = FxHashMap::default();
-    let mut add = |part: Handle, count: usize| match at.get(&part) {
-        Some(&k) => found[k].1 += count,
+/// One line of a list being counted.
+#[derive(Clone, Copy)]
+struct Line {
+    block: Handle,
+    count: usize,
+    assembly: bool,
+    inside: Option<Handle>,
+}
+
+/// Adds `line` to `lines`, to the one of the same block if there is one.
+fn add_line(lines: &mut Vec<Line>, at: &mut FxHashMap<Handle, usize>, line: Line) {
+    match at.get(&line.block) {
+        Some(&k) => lines[k].count += line.count,
         None => {
-            at.insert(part, found.len());
-            found.push((part, count));
+            at.insert(line.block, lines.len());
+            lines.push(line);
         }
-    };
-    let shown = |entity: &&EntityType| !entity.common().invisible && !hidden(&entity.common().layer);
-    let members = || record.entity_handles.iter().filter_map(|h| doc.get_entity(*h)).filter(shown);
-    if members().any(draws_through_mesh_cache) {
-        add(record.handle, 1);
     }
-    for member in members() {
-        if let EntityType::Insert(insert) = member {
-            for (part, count) in block_parts(doc, &insert.block_name, hidden, open, memo) {
-                add(part, count * copies(insert));
+}
+
+/// Counts what the blocks of `doc` place.
+struct Walk<'a> {
+    doc: &'a Document,
+    /// The layers the view does not show.
+    hidden: &'a dyn Fn(&str) -> bool,
+    detail: &'a Detail,
+    /// The blocks being walked: one that places itself is not followed.
+    open: Vec<Handle>,
+    lines: FxHashMap<(Handle, usize), Vec<Line>>,
+    levels: FxHashMap<Handle, Option<usize>>,
+}
+
+impl<'a> Walk<'a> {
+    fn new(doc: &'a Document, hidden: &'a dyn Fn(&str) -> bool, detail: &'a Detail) -> Self {
+        Self { doc, hidden, detail, open: Vec::new(), lines: FxHashMap::default(), levels: FxHashMap::default() }
+    }
+
+    fn members(&self, record: &'a document::BlockRecord) -> impl Iterator<Item = &'a EntityType> + 'a {
+        let (doc, hidden) = (self.doc, self.hidden);
+        record
+            .entity_handles
+            .iter()
+            .filter_map(move |handle| doc.get_entity(*handle))
+            .filter(move |entity| !entity.common().invisible && !hidden(&entity.common().layer))
+    }
+
+    fn inserts(&self, record: &'a document::BlockRecord) -> Vec<&'a document::entities::Insert> {
+        self.members(record)
+            .filter_map(|member| match member {
+                EntityType::Insert(insert) => Some(insert),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// How many levels of subassemblies `block` has: 0 for a part, 1 for a
+    /// block placing parts only; `None` when there is no part in it.
+    fn levels(&mut self, block: &str) -> Option<usize> {
+        let record = self.doc.block_records.get(block)?;
+        if let Some(known) = self.levels.get(&record.handle) {
+            return *known;
+        }
+        if self.open.contains(&record.handle) {
+            return None;
+        }
+        self.open.push(record.handle);
+        let inserts = self.inserts(record);
+        let below = inserts.iter().filter_map(|insert| self.levels(&insert.block_name)).max();
+        self.open.pop();
+        let part = self.members(record).any(draws_through_mesh_cache).then_some(0);
+        let levels = below.map(|below| below + 1).or(part);
+        self.levels.insert(record.handle, levels);
+        levels
+    }
+
+    /// The lines an insert of `block`, `depth` deep in the assembly, gives, in
+    /// the order they first appear.
+    fn lines(&mut self, block: &str, depth: usize) -> Vec<Line> {
+        let Some(record) = self.doc.block_records.get(block) else {
+            return Vec::new();
+        };
+        let Some(levels) = self.levels(block) else {
+            return Vec::new();
+        };
+        // Without a level, and past it, a block gives the same at any depth.
+        let key = (record.handle, self.detail.level.map_or(1, |level| depth.min(level)).min(depth));
+        if let Some(known) = self.lines.get(&key) {
+            return known.clone();
+        }
+        if self.open.contains(&record.handle) {
+            return Vec::new();
+        }
+        let itself = Line { block: record.handle, count: 1, assembly: false, inside: None };
+        if depth > 0 && levels > 0 && !self.detail.opens(record.handle, depth) {
+            return vec![Line { assembly: true, ..itself }];
+        }
+        self.open.push(record.handle);
+        let mut found = Vec::new();
+        let mut at = FxHashMap::default();
+        if self.members(record).any(draws_through_mesh_cache) {
+            add_line(&mut found, &mut at, itself);
+        }
+        for insert in self.inserts(record) {
+            for line in self.lines(&insert.block_name, depth + 1) {
+                let inside = line.inside.or((depth > 0).then_some(record.handle));
+                add_line(&mut found, &mut at, Line { count: line.count * copies(insert), inside, ..line });
             }
         }
+        self.open.pop();
+        self.lines.insert(key, found.clone());
+        found
     }
-    open.pop();
-    memo.insert(key, found.clone());
-    found
+
+    /// The block whose line a solid placed through `path` counts in, `first`
+    /// deep in the assembly.
+    fn item(&mut self, path: &[Handle], first: usize) -> Option<Handle> {
+        let mut last = None;
+        for (k, insert) in path.iter().enumerate() {
+            let EntityType::Insert(insert) = self.doc.get_entity(*insert)? else {
+                return None;
+            };
+            let block = self.doc.block_records.get(&insert.block_name)?.handle;
+            last = Some(block);
+            let depth = first + k;
+            if depth > 0 && self.levels(&insert.block_name)? > 0 && !self.detail.opens(block, depth) {
+                break;
+            }
+        }
+        last
+    }
 }
 
 /// How many times an insert places its block.
@@ -213,7 +328,8 @@ fn copies(insert: &document::entities::Insert) -> usize {
 impl Scene {
     /// The parts of the assemblies `viewport` shows. The counts are of the
     /// whole assemblies, also of what the viewport crops or hides.
-    pub fn viewport_parts(&self, viewport: Handle) -> ViewportParts {
+    /// `detail` tells which subassemblies count as one part.
+    pub fn viewport_parts(&self, viewport: Handle, detail: &Detail) -> ViewportParts {
         let doc = &self.session.document;
         let Some(EntityType::Viewport(vp)) = doc.get_entity(viewport) else {
             return ViewportParts::default();
@@ -227,7 +343,8 @@ impl Scene {
         let hidden_handles = self.viewport_hidden_handles(viewport);
         let meshes = self.meshes_for_viewport(viewport, &hidden_handles);
 
-        // Each solid of a block counts as the part that block is.
+        // Each solid of a block counts as the part that block is, or as the
+        // subassembly kept whole that places it.
         let mut part_of_solid: FxHashMap<Handle, Handle> = FxHashMap::default();
         for record in doc.block_records.iter() {
             for &member in &record.entity_handles {
@@ -250,7 +367,7 @@ impl Scene {
         let away = -(camera.rotation * glam::Vec3::Z).as_dvec3();
         // The solids drawn, each with the number its pixels carry: its place
         // in `drawn_parts`, which tells its part.
-        let mut drawn_parts: Vec<Handle> = Vec::new();
+        let mut drawn_parts: Vec<(Handle, &[Handle])> = Vec::new();
         let placed: Vec<(&super::MeshLodSet, u32)> = meshes
             .iter()
             .map(|set| {
@@ -259,7 +376,7 @@ impl Scene {
                     .as_ref()
                     .and_then(|source| part_of_solid.get(&source.handle));
                 let number = part.map_or(NO_PART, |part| {
-                    drawn_parts.push(*part);
+                    drawn_parts.push((*part, &set.instance_path[..]));
                     drawn_parts.len() as u32 - 1
                 });
                 (set.as_ref(), number)
@@ -283,30 +400,17 @@ impl Scene {
             .filter(|(_, seen)| **seen)
             .filter_map(|((set, _), _)| set.instance_handle)
             .collect();
-        let hidden_layer = |name: &str| {
-            doc.layers.get(name).is_some_and(|layer| {
-                layer.flags.off || layer.flags.frozen || vp.frozen_layers.contains(&layer.handle)
-            })
-        };
-        let mut memo = FxHashMap::default();
-        let mut listed: Vec<(Handle, usize)> = Vec::new();
-        let mut at: FxHashMap<Handle, usize> = FxHashMap::default();
+        let hidden_layer = |name: &str| hides_layer(doc, vp, name);
         let model = doc.block_records.get("*Model_Space");
-        for root in model.iter().flat_map(|record| &record.entity_handles) {
-            let Some(EntityType::Insert(insert)) = doc.get_entity(*root).filter(|_| shown.contains(root)) else {
-                continue;
-            };
-            for (part, count) in block_parts(doc, &insert.block_name, &hidden_layer, &mut Vec::new(), &mut memo) {
-                let count = count * copies(insert);
-                match at.get(&part) {
-                    Some(&k) => listed[k].1 += count,
-                    None => {
-                        at.insert(part, listed.len());
-                        listed.push((part, count));
-                    }
-                }
-            }
-        }
+        let roots: Vec<Handle> = model
+            .iter()
+            .flat_map(|record| &record.entity_handles)
+            .copied()
+            .filter(|root| shown.contains(root))
+            .collect();
+        let mut walk = Walk::new(doc, &hidden_layer, detail);
+        let (listed, first) = listed_in(&mut walk, &roots);
+        let at: FxHashMap<Handle, usize> = listed.iter().enumerate().map(|(k, line)| (line.block, k)).collect();
 
         let clip = self.viewport_snap_clip(vp);
         let to_sheet = |x: usize, y: usize| {
@@ -320,7 +424,10 @@ impl Scene {
         };
         let (seen, corners, shows) = picture.inner_points(drawn_parts.len(), visible);
         // The number of each drawn solid's part in the list.
-        let listed_as: Vec<Option<usize>> = drawn_parts.iter().map(|part| at.get(part).copied()).collect();
+        let listed_as: Vec<Option<usize>> = drawn_parts
+            .iter()
+            .map(|(part, path)| at.get(&walk.item(path, first).unwrap_or(*part)).copied())
+            .collect();
         let mut clearest = vec![0u32; listed.len()];
         for (k, (depth, _)) in listed_as.iter().zip(&seen) {
             if let Some(k) = k {
@@ -333,8 +440,6 @@ impl Scene {
                 points[k].extend(pixels.iter().map(|&(x, y)| to_sheet(x, y)));
             }
         }
-        let names: FxHashMap<Handle, &str> =
-            doc.block_records.iter().map(|record| (record.handle, record.name.as_str())).collect();
         let (columns, rows) = (width.div_ceil(INK_PIXELS), height.div_ceil(INK_PIXELS));
         let ink = Ink::new(
             DVec2::new(vp.center.x - vp.width * 0.5, vp.center.y - vp.height * 0.5),
@@ -361,18 +466,81 @@ impl Scene {
         ViewportParts {
             ink,
             lines: self.sheet_lines(),
-            parts: listed
+            parts: named(doc, &listed)
                 .into_iter()
                 .zip(points)
-                .map(|((part, quantity), points)| Part {
-                    block: part,
-                    name: names.get(&part).copied().unwrap_or_default().to_string(),
-                    quantity,
-                    points,
-                })
+                .map(|(part, points)| Part { points, ..part })
                 .collect(),
+            roots,
             drawn: corners.map(|[(x0, y0), (x1, y1)]| [to_sheet(x0, y0), to_sheet(x1, y1)]),
         }
+    }
+}
+
+/// Whether `viewport` does not show the layer `name`.
+fn hides_layer(doc: &Document, viewport: &document::entities::Viewport, name: &str) -> bool {
+    doc.layers.get(name).is_some_and(|layer| {
+        layer.flags.off || layer.flags.frozen || viewport.frozen_layers.contains(&layer.handle)
+    })
+}
+
+/// The lines of the assemblies `roots` place in the model, and how deep the
+/// roots are: one assembly alone is what the list is of, so its own members
+/// are the first level. Otherwise the roots themselves are.
+fn listed_in(walk: &mut Walk, roots: &[Handle]) -> (Vec<Line>, usize) {
+    let inserts: Vec<_> = roots
+        .iter()
+        .filter_map(|root| match walk.doc.get_entity(*root)? {
+            EntityType::Insert(insert) => Some(insert),
+            _ => None,
+        })
+        .collect();
+    let first = usize::from(!matches!(inserts.as_slice(), [one] if copies(one) == 1));
+    let mut listed = Vec::new();
+    let mut at = FxHashMap::default();
+    for insert in inserts {
+        for line in walk.lines(&insert.block_name, first) {
+            add_line(&mut listed, &mut at, Line { count: line.count * copies(insert), ..line });
+        }
+    }
+    (listed, first)
+}
+
+/// `lines` with their blocks' names, and no place on the sheet yet.
+fn named(doc: &Document, lines: &[Line]) -> Vec<Part> {
+    let names: FxHashMap<Handle, &str> =
+        doc.block_records.iter().map(|record| (record.handle, record.name.as_str())).collect();
+    lines
+        .iter()
+        .map(|line| Part {
+            block: line.block,
+            name: names.get(&line.block).copied().unwrap_or_default().to_string(),
+            quantity: line.count,
+            points: Vec::new(),
+            assembly: line.assembly,
+            inside: line.inside,
+        })
+        .collect()
+}
+
+impl Scene {
+    /// The parts of the assemblies `roots` that `viewport` shows, counted
+    /// again at another `detail` without looking where each is seen; and how
+    /// many levels there are to choose from.
+    pub fn list_parts(&self, viewport: Handle, roots: &[Handle], detail: &Detail) -> (Vec<Part>, usize) {
+        let doc = &self.session.document;
+        let Some(EntityType::Viewport(vp)) = doc.get_entity(viewport) else {
+            return Default::default();
+        };
+        let hidden = |name: &str| hides_layer(doc, vp, name);
+        let mut walk = Walk::new(doc, &hidden, detail);
+        let (lines, first) = listed_in(&mut walk, roots);
+        let deepest = roots.iter().filter_map(|root| match doc.get_entity(*root)? {
+            EntityType::Insert(insert) => walk.levels(&insert.block_name),
+            _ => None,
+        });
+        let levels = deepest.max().unwrap_or(0) + first;
+        (named(doc, &lines), levels.max(1))
     }
 }
 

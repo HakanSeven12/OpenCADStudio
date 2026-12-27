@@ -3940,6 +3940,7 @@ fn transform_block_mesh_lod_set(
         instance_source: Some(source),
         instance_transform: Some(*xform),
         instance_handle: None,
+        instance_path: Default::default(),
         instance_color: set.display_color(),
         edge_color: set.edge_color,
         instance_aabb: bounds
@@ -12250,6 +12251,7 @@ impl Scene {
                     }
                 }
                 transformed.instance_handle = Some(context.root_handle);
+                transformed.instance_path = context.insert_handles();
                 transformed.backdrop = backdrop::is_backdrop_in(entity, &context.insert_path);
                 transformed.effective_layer = Some(std::sync::Arc::from(
                     context.effective_layer(&entity.common().layer),

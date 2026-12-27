@@ -3,8 +3,8 @@
 //! name and quantity, and a balloon with the item number pointing at each
 //! part seen (`scene::parts`). Both carry their viewport in XDATA, and
 //! running a command again on it brings what it placed up to date. The
-//! order, numbers and names set in the window, and the parts left out, are
-//! kept in a record of the viewport's dictionary.
+//! order, numbers and names set in the window, the parts left out and how far
+//! the assemblies are taken apart are kept in a record of the viewport's dictionary.
 
 use document::entities::table::CellStylePropertyFlags;
 use document::objects::{Dictionary, ObjectType, XRecord, XRecordEntry, XRecordValue};
@@ -15,7 +15,7 @@ use iced::Task;
 
 use crate::app::{Message, ModalKind, OpenCADStudio};
 use crate::modules::annotate::parts_cmd::PartsCommand;
-use crate::scene::parts::{place_balloons as places_for, BalloonRoom, Ink, ViewportParts};
+use crate::scene::parts::{place_balloons as places_for, BalloonRoom, Detail, Ink, Part, ViewportParts};
 use crate::ui::window::parts_list::{PartsListMsg, Row, State};
 
 /// The application the marks are kept under.
@@ -30,6 +30,11 @@ pub(crate) struct PartsListDialog {
     pub(crate) state: State,
     tab: u64,
     viewport: Handle,
+    /// The assemblies the viewport shows.
+    roots: Vec<Handle>,
+    detail: Detail,
+    /// What was set before for parts not in the list.
+    away: Vec<Row>,
 }
 
 fn mark(kind: &str, viewport: Handle) -> ExtendedDataRecord {
@@ -82,14 +87,33 @@ fn edits_record(doc: &Document, viewport: Handle) -> Option<Handle> {
     }
 }
 
+/// The values of the viewport's record. They come in fours: one for each row,
+/// then those of the detail, which start with a number.
+fn kept_values(doc: &Document, viewport: Handle) -> Vec<&XRecordValue> {
+    match edits_record(doc, viewport).and_then(|handle| doc.objects.get(&handle)) {
+        Some(ObjectType::XRecord(record)) => record.entries.iter().map(|entry| &entry.value).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// How far the viewport's list takes the assemblies apart.
+fn read_detail(app: &OpenCADStudio, i: usize, viewport: Handle) -> Detail {
+    let mut detail = Detail::default();
+    for kept in kept_values(&app.tabs[i].scene.session.document, viewport).chunks_exact(4) {
+        match kept {
+            [XRecordValue::Int16(level), XRecordValue::Int16(_), ..] => {
+                detail.level = usize::try_from(*level).ok().filter(|level| *level > 0);
+            }
+            [XRecordValue::Int16(open), XRecordValue::Handle(block), ..] => detail.set(*block, *open != 0),
+            _ => {}
+        }
+    }
+    detail
+}
+
 /// What was set in the window for the viewport's parts, in the list's order.
 fn read_edits(app: &OpenCADStudio, i: usize, viewport: Handle) -> Vec<Row> {
-    let doc = &app.tabs[i].scene.session.document;
-    let Some(ObjectType::XRecord(record)) = edits_record(doc, viewport).and_then(|h| doc.objects.get(&h)) else {
-        return Vec::new();
-    };
-    let values: Vec<&XRecordValue> = record.entries.iter().map(|entry| &entry.value).collect();
-    values
+    kept_values(&app.tabs[i].scene.session.document, viewport)
         .chunks_exact(4)
         .filter_map(|row| match row {
             [XRecordValue::Handle(block), XRecordValue::Int16(shown), XRecordValue::String(item), XRecordValue::String(name)] => {
@@ -100,6 +124,8 @@ fn read_edits(app: &OpenCADStudio, i: usize, viewport: Handle) -> Vec<Row> {
                     name: name.clone(),
                     quantity: 0,
                     shown: *shown != 0,
+                    assembly: false,
+                    inside: None,
                 })
             }
             _ => None,
@@ -107,12 +133,12 @@ fn read_edits(app: &OpenCADStudio, i: usize, viewport: Handle) -> Vec<Row> {
         .collect()
 }
 
-/// Keeps `rows` with the viewport: in a record of its own dictionary, as
+/// Keeps `rows` and `detail` with the viewport: in a record of its own dictionary, as
 /// extended data holds 32 KB at most and a large assembly has more.
-fn write_edits(app: &mut OpenCADStudio, i: usize, viewport: Handle, rows: &[Row]) {
+fn write_edits(app: &mut OpenCADStudio, i: usize, viewport: Handle, rows: &[Row], detail: &Detail) {
     let doc = &mut app.tabs[i].scene.session.document;
     let known = edits_record(doc, viewport);
-    if rows.is_empty() {
+    if rows.is_empty() && *detail == Detail::default() {
         let dictionary = doc.extension_dictionary_handle(viewport);
         if let (Some(record), Some(dictionary)) = (known, dictionary) {
             doc.objects.remove(&record);
@@ -148,6 +174,21 @@ fn write_edits(app: &mut OpenCADStudio, i: usize, viewport: Handle, rows: &[Row]
             ]
         })
         .collect();
+    let mut keep = |first: i16, second: XRecordEntry, kind: &str| {
+        record.entries.extend([
+            XRecordEntry::new(70, XRecordValue::Int16(first)),
+            second,
+            XRecordEntry::new(1, XRecordValue::String(String::new())),
+            XRecordEntry::new(1, XRecordValue::String(kind.to_string())),
+        ]);
+    };
+    if let Some(level) = detail.level {
+        let level = i16::try_from(level).unwrap_or(i16::MAX);
+        keep(level, XRecordEntry::new(70, XRecordValue::Int16(0)), "LEVEL");
+    }
+    for (block, open) in &detail.own {
+        keep(i16::from(*open), XRecordEntry::new(330, XRecordValue::Handle(*block)), "ASSEMBLY");
+    }
     record.synchronize_object_references();
     let handle = record.handle;
     doc.objects.insert(handle, ObjectType::XRecord(record));
@@ -159,9 +200,8 @@ fn write_edits(app: &mut OpenCADStudio, i: usize, viewport: Handle, rows: &[Row]
 }
 
 /// The parts as found: in the assembly's order, numbered from 1.
-fn plain_rows(found: &ViewportParts) -> Vec<Row> {
-    found
-        .parts
+fn plain_rows(parts: &[Part]) -> Vec<Row> {
+    parts
         .iter()
         .enumerate()
         .map(|(k, part)| Row {
@@ -171,6 +211,8 @@ fn plain_rows(found: &ViewportParts) -> Vec<Row> {
             name: String::new(),
             quantity: part.quantity,
             shown: true,
+            assembly: part.assembly,
+            inside: part.inside,
         })
         .collect()
 }
@@ -187,7 +229,7 @@ fn edited_rows(plain: Vec<Row>, edits: Vec<Row>) -> Vec<Row> {
     for edit in edits {
         let part = plain.iter_mut().find(|row| row.as_ref().is_some_and(|row| row.block == edit.block));
         if let Some(part) = part.and_then(Option::take) {
-            rows.push(Row { block_name: part.block_name, quantity: part.quantity, ..edit });
+            rows.push(Row { item: edit.item, name: edit.name, shown: edit.shown, ..part });
         }
     }
     for part in plain.into_iter().flatten() {
@@ -231,9 +273,9 @@ fn known_viewport(app: &mut OpenCADStudio, i: usize, name: &str) -> Result<Optio
 }
 
 /// The viewport's parts, or a message when it shows none.
-fn parts_of(app: &mut OpenCADStudio, i: usize, name: &str, viewport: Handle) -> Option<ViewportParts> {
+fn parts_of(app: &mut OpenCADStudio, i: usize, name: &str, viewport: Handle, detail: &Detail) -> Option<ViewportParts> {
     app.tabs[i].scene.finish_pending_meshes();
-    let found = app.tabs[i].scene.viewport_parts(viewport);
+    let found = app.tabs[i].scene.viewport_parts(viewport, detail);
     if found.parts.is_empty() {
         let message = crate::tf!("{name}: the viewport shows no part. A part is a block holding a solid, a surface or a mesh.");
         app.command_line.push_error(&message);
@@ -243,12 +285,33 @@ fn parts_of(app: &mut OpenCADStudio, i: usize, name: &str, viewport: Handle) -> 
 }
 
 fn place_table(app: &mut OpenCADStudio, i: usize, viewport: Handle, point: [f64; 3], old: &[Handle]) {
-    let Some(found) = parts_of(app, i, "PARTSLIST", viewport) else {
+    let detail = read_detail(app, i, viewport);
+    let Some(found) = parts_of(app, i, "PARTSLIST", viewport, &detail) else {
         return;
     };
-    let rows = edited_rows(plain_rows(&found), read_edits(app, i, viewport));
+    let rows = edited_rows(plain_rows(&found.parts), read_edits(app, i, viewport));
     app.push_undo_snapshot(i, "PARTSLIST");
     write_table(app, i, viewport, &rows, point, old);
+}
+
+/// Places the first table of `viewport` at another level than kept, and keeps
+/// it. The balloons there are follow, in the same undo step.
+fn place_table_at_level(app: &mut OpenCADStudio, i: usize, viewport: Handle, point: [f64; 3], detail: Detail) {
+    let Some(found) = parts_of(app, i, "PARTSLIST", viewport, &detail) else {
+        return;
+    };
+    let edits = read_edits(app, i, viewport);
+    let plain = plain_rows(&found.parts);
+    let mut state = State::new(Vec::new(), Vec::new(), detail.level, 1);
+    state.relist(plain.clone(), &edits, None);
+    let rows = state.rows;
+    let mut kept = if rows == plain { Vec::new() } else { rows.clone() };
+    let set = |row: &Row| !row.shown || !row.name.trim().is_empty();
+    kept.extend(edits.into_iter().filter(|edit| set(edit) && rows.iter().all(|row| row.block != edit.block)));
+    app.push_undo_snapshot(i, "PARTSLIST");
+    write_edits(app, i, viewport, &kept, &detail);
+    write_table(app, i, viewport, &rows, point, &[]);
+    update_balloons(app, i, viewport, &found, &rows);
 }
 
 /// Puts the table of `rows` at `point`, in the place of the tables `old`.
@@ -316,10 +379,11 @@ fn write_table(app: &mut OpenCADStudio, i: usize, viewport: Handle, rows: &[Row]
 }
 
 fn place_balloons(app: &mut OpenCADStudio, i: usize, viewport: Handle) {
-    let Some(found) = parts_of(app, i, "AUTOBALLOON", viewport) else {
+    let detail = read_detail(app, i, viewport);
+    let Some(found) = parts_of(app, i, "AUTOBALLOON", viewport, &detail) else {
         return;
     };
-    let rows = edited_rows(plain_rows(&found), read_edits(app, i, viewport));
+    let rows = edited_rows(plain_rows(&found.parts), read_edits(app, i, viewport));
     let old = marked(app, i, BALLOON, viewport);
     app.push_undo_snapshot(i, "AUTOBALLOON");
     app.tabs[i].scene.erase_entities(&old);
@@ -481,37 +545,70 @@ fn list_for(app: &mut OpenCADStudio, i: usize, viewport: Handle) -> Task<Message
         place_table(app, i, viewport, [at.x, at.y, at.z], &old);
         return Task::none();
     }
-    app.start_count_command(i, Box::new(PartsCommand::place(viewport)))
+    let detail = read_detail(app, i, viewport);
+    let Some(found) = parts_of(app, i, "PARTSLIST", viewport, &detail) else {
+        return Task::none();
+    };
+    let (_, levels) = app.tabs[i].scene.list_parts(viewport, &found.roots, &detail);
+    let level = detail.level.filter(|level| *level < levels).unwrap_or(0);
+    app.start_count_command(i, Box::new(PartsCommand::place(viewport, level, levels)))
 }
 
 /// Opens the window with the viewport's parts.
 fn open_edit(app: &mut OpenCADStudio, i: usize, viewport: Handle) {
-    let Some(found) = parts_of(app, i, EDIT, viewport) else {
+    let detail = read_detail(app, i, viewport);
+    let Some(found) = parts_of(app, i, EDIT, viewport, &detail) else {
         return;
     };
-    let plain = plain_rows(&found);
-    let rows = edited_rows(plain.clone(), read_edits(app, i, viewport));
+    let (_, levels) = app.tabs[i].scene.list_parts(viewport, &found.roots, &detail);
+    let plain = plain_rows(&found.parts);
+    let edits = read_edits(app, i, viewport);
+    let mut away = edits.clone();
+    away.retain(|edit| plain.iter().all(|row| row.block != edit.block));
+    let rows = edited_rows(plain.clone(), edits);
     app.ribbon.close_dropdown();
     app.dialogs.parts_list =
-        Some(PartsListDialog { state: State::new(rows, plain), tab: app.tabs[i].id, viewport });
+        Some(PartsListDialog {
+            state: State::new(rows, plain, detail.level, levels),
+            tab: app.tabs[i].id,
+            viewport,
+            roots: found.roots,
+            detail,
+            away,
+        });
     app.reset_modal_geometry();
     app.active_modal = Some(ModalKind::PartsList);
 }
 
-/// Keeps `rows` for the viewport, and brings its table and balloons in line.
-fn apply_edits(app: &mut OpenCADStudio, i: usize, viewport: Handle, rows: &[Row]) {
-    let Some(found) = parts_of(app, i, EDIT, viewport) else {
+/// What `state` holds, listed again at `detail`; `selected` is the block whose
+/// row is to be selected.
+fn relist(scene: &crate::scene::Scene, dialog: &mut PartsListDialog, detail: Detail, selected: Option<Handle>) {
+    let (parts, levels) = scene.list_parts(dialog.viewport, &dialog.roots, &detail);
+    let plain = plain_rows(&parts);
+    let before = dialog.state.rows.clone();
+    dialog.state.relist(plain, &dialog.away, selected);
+    dialog.state.level = detail.level;
+    dialog.state.levels = levels;
+    dialog.detail = detail;
+    // Items gone from the list keep a name or being left out, not a number.
+    let listed = |block: Handle| dialog.state.rows.iter().any(|row| row.block == block);
+    let set = before.into_iter().filter(|row| !row.shown || !row.name.trim().is_empty());
+    let mut away: Vec<Row> = set.filter(|row| !listed(row.block)).collect();
+    away.extend(dialog.away.drain(..).filter(|row| !listed(row.block)));
+    dialog.away = away;
+}
+
+/// Keeps `rows`, and `away` for parts not listed now, with the viewport, and
+/// brings its table and balloons in line.
+fn apply_edits(app: &mut OpenCADStudio, i: usize, viewport: Handle, rows: &[Row], away: &[Row], detail: &Detail) {
+    let Some(found) = parts_of(app, i, EDIT, viewport, detail) else {
         return;
     };
-    let plain = plain_rows(&found);
-    let mut kept = if rows == plain { Vec::new() } else { rows.to_vec() };
-    if !kept.is_empty() {
-        // Parts the viewport does not show now keep what was set for them.
-        let away = read_edits(app, i, viewport).into_iter().filter(|edit| rows.iter().all(|row| row.block != edit.block));
-        kept.extend(away);
-    }
+    let mut kept = if rows == plain_rows(&found.parts) { Vec::new() } else { rows.to_vec() };
+    // Parts not listed now keep what was set for them.
+    kept.extend_from_slice(away);
     app.push_undo_snapshot(i, EDIT);
-    write_edits(app, i, viewport, &kept);
+    write_edits(app, i, viewport, &kept, detail);
     let tables = marked(app, i, TABLE, viewport);
     let doc = &app.tabs[i].scene.session.document;
     if let Some(EntityType::Table(table)) = tables.first().and_then(|handle| doc.get_entity(*handle)) {
@@ -531,10 +628,37 @@ impl OpenCADStudio {
         };
         if matches!(message, PartsListMsg::Apply) {
             let (viewport, rows) = (dialog.viewport, dialog.state.rows.clone());
+            let (away, detail) = (dialog.away.clone(), dialog.detail.clone());
             self.close_active_modal();
-            apply_edits(self, i, viewport, &rows);
-        } else {
-            dialog.state.edit(message);
+            apply_edits(self, i, viewport, &rows, &away, &detail);
+            return Task::none();
+        }
+        let scene = &self.tabs[i].scene;
+        let selected = dialog.state.selected().map(|row| (row.block, row.assembly, row.inside));
+        match (&message, selected) {
+            (PartsListMsg::Level(level), selected) => {
+                // The level is of the whole list: what was taken apart or
+                // kept whole by itself follows it again.
+                let detail = Detail { level: *level, own: Vec::new() };
+                relist(scene, dialog, detail, selected.map(|(block, ..)| block));
+            }
+            (PartsListMsg::OpenAssembly, Some((block, true, _))) => {
+                let mut detail = dialog.detail.clone();
+                detail.set(block, true);
+                relist(scene, dialog, detail, None);
+            }
+            (PartsListMsg::CloseAssembly, Some((_, _, Some(assembly)))) => {
+                let mut detail = dialog.detail.clone();
+                detail.set(assembly, false);
+                relist(scene, dialog, detail, Some(assembly));
+            }
+            (PartsListMsg::Reset, _) => {
+                dialog.away.clear();
+                relist(scene, dialog, Detail::default(), None);
+                dialog.away.clear();
+                dialog.state.edit(message);
+            }
+            _ => dialog.state.edit(message),
         }
         Task::none()
     }
@@ -584,10 +708,17 @@ fn start_list_for(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Opti
 inventory::submit!(crate::app::commands::AppCommandPrefix { prefix: "_PARTSLISTFOR ", start: start_list_for });
 
 fn start_list_place(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<Message>> {
-    let (point, viewport) = command_text.split_once(' ')?.1.split_once(' ')?;
+    let (point, rest) = command_text.split_once(' ')?.1.split_once(' ')?;
+    let (viewport, level) = rest.trim().split_once(' ').unwrap_or((rest, ""));
     let p: Vec<f64> = point.split(',').filter_map(|v| v.parse().ok()).collect();
     if let ([x, y, z], Some(viewport)) = (p.as_slice(), handle(viewport)) {
-        place_table(app, i, viewport, [*x, *y, *z], &[]);
+        let detail = read_detail(app, i, viewport);
+        let level = level.trim().parse::<usize>().map_or(detail.level, |level| Some(level).filter(|level| *level > 0));
+        if level == detail.level {
+            place_table(app, i, viewport, [*x, *y, *z], &[]);
+        } else {
+            place_table_at_level(app, i, viewport, [*x, *y, *z], Detail { level, own: Vec::new() });
+        }
     }
     Some(Task::none())
 }

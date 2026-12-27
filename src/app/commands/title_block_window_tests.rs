@@ -1275,3 +1275,23 @@ fn a_sheet_from_another_language_is_not_wrong() {
     run(&mut app, "TITLEBLOCKMANAGE");
     assert_eq!(sheets_state(&app).wrong_scales().len(), 1);
 }
+
+#[test]
+fn the_file_name_comes_without_its_folder() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut app = app();
+    run(&mut app, "TITLEBLOCK");
+    select(&mut app, "DRAWN");
+    wizard(&mut app, TitleBlockMsg::Source(Source::FileName));
+    wizard(&mut app, TitleBlockMsg::Name("Company".into()));
+    wizard(&mut app, TitleBlockMsg::Place(false));
+    finish(&mut app);
+    put(&mut app, "Company", "S-01", &[]);
+    let path = folder.path().join("House.dwg");
+    let save = serde_json::json!({"op": "save", "path": path.to_string_lossy()});
+    let saved = app.automation_op(&save.to_string());
+    assert_eq!(saved["ok"], true, "{saved}");
+    let i = app.active_tab;
+    app.tabs[i].scene.refresh_all_title_fields();
+    assert_eq!(value(&app, "S-01", "DRAWN"), "House.dwg");
+}

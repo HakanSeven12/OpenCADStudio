@@ -541,6 +541,7 @@ pub fn read(bytes: &[u8], fit: [f64; 2]) -> Option<Picture> {
     let mut text_align = 0u16;
     let mut table: Vec<Option<Object>> = Vec::new();
     let mut current = [0.0, 0.0];
+    let mut saved = Vec::new();
     for (function, p) in &records {
         let s = |k: usize| p.get(k).map(|w| *w as i16 as f64).unwrap_or(0.0);
         // `None` when the record holds fewer points than it claims: a
@@ -618,6 +619,21 @@ pub fn read(bytes: &[u8], fit: [f64; 2]) -> Option<Picture> {
             0x01F0 => {
                 if let Some(slot) = table.get_mut(p.first().copied().unwrap_or(0) as usize) {
                     *slot = None;
+                }
+            }
+            // SAVEDC, RESTOREDC (the state so many saves back when negative,
+            // the save of that number otherwise)
+            0x001E => saved.push((pen, brush, font.clone(), text_rgb, text_align, current)),
+            0x0127 => {
+                let level = s(0) as i64;
+                let level = if level < 0 {
+                    saved.len() as i64 + level
+                } else {
+                    level - 1
+                };
+                if let Some(state) = usize::try_from(level).ok().and_then(|k| saved.get(k)) {
+                    (pen, brush, font, text_rgb, text_align, current) = state.clone();
+                    saved.truncate(level as usize);
                 }
             }
             // SETTEXTALIGN
@@ -1377,6 +1393,45 @@ mod tests {
         assert_eq!(lines[1].start_width, 3.0);
         assert!(lines[0].is_closed() && lines[1].is_closed());
         assert_eq!(points(lines[2]), [[500.0, -500.0], [0.0, 0.0]]);
+    }
+
+    /// A program that sets a pen between a save and a restore draws what
+    /// follows with the pen it had before.
+    #[test]
+    fn restoring_the_state_brings_back_the_pen_and_the_position() {
+        const SAVEDC: u16 = 0x001E;
+        const RESTOREDC: u16 = 0x0127;
+        let (red, green, blue) = ([255, 0, 0], [0, 255, 0], [0, 0, 255]);
+        let drawn = |restore: i16| {
+            let file = metafile(&[
+                pen(0, 1, red),
+                pen(0, 1, green),
+                pen(0, 1, blue),
+                record(SELECTOBJECT, &[0]),
+                record(MOVETO, &[10, 20]),
+                record(SAVEDC, &[]),
+                record(SELECTOBJECT, &[1]),
+                record(MOVETO, &[30, 40]),
+                record(SAVEDC, &[]),
+                record(SELECTOBJECT, &[2]),
+                record(MOVETO, &[50, 60]),
+                record(RESTOREDC, &[restore as u16]),
+                record(LINETO, &[70, 80]),
+            ]);
+            let picture = picture(&file, [1000.0, 1000.0]);
+            let line = lines(&picture)[0];
+            (line.common.color, points(line)[0])
+        };
+        let (first, second) = (
+            (Color::Index(1), [20.0, -10.0]),
+            (Color::Index(3), [40.0, -30.0]),
+        );
+        assert_eq!(drawn(-1), second);
+        assert_eq!(drawn(2), second);
+        assert_eq!(drawn(-2), first);
+        assert_eq!(drawn(1), first);
+        // No such save: nothing changes.
+        assert_eq!(drawn(-3), (Color::Index(5), [60.0, -50.0]));
     }
 
     #[test]

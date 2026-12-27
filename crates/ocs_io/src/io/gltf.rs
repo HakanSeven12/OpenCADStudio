@@ -172,7 +172,12 @@ impl File<'_> {
                 .filter_map(|t| Some(vec![vertex(t[0])?, vertex(t[1])?, vertex(t[2])?]))
                 .filter(|f| f[0] != f[1] && f[1] != f[2] && f[0] != f[2])
                 .collect();
-            for face in faces {
+            for mut face in faces {
+                // A mirroring transform turns a face's corners the other way
+                // round, and glTF asks for its front to stay in front.
+                if world.determinant() < 0.0 {
+                    face.swap(1, 2);
+                }
                 mesh.add_face(MeshFace::new(face));
             }
         }
@@ -269,6 +274,30 @@ mod tests {
             .map(|&v| &mesh.vertices[v])
             .map(|v| [v.x, v.y, v.z])
             .collect()
+    }
+
+    const CORNERS: [f32; 9] = [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0];
+
+    fn floats(values: &[f32]) -> Vec<u8> {
+        values.iter().flat_map(|v| v.to_le_bytes()).collect()
+    }
+
+    /// The front of a face stays its front in a mirrored copy, one with an
+    /// odd number of negative scales.
+    #[test]
+    fn a_mirrored_node_keeps_its_faces_turned_outwards() {
+        let front = |node: &str| {
+            let [a, b, c] = corners(&triangle(node, r#", "componentType": 5126"#, &floats(&CORNERS)))[..] else {
+                panic!("a triangle")
+            };
+            let [a, b, c] = [a, b, c].map(DVec3::from_array);
+            (b - a).cross(c - a).normalize().to_array().map(f64::round)
+        };
+        // The file's +z is the drawing's -y.
+        assert_eq!(front(""), [0.0, -1.0, 0.0]);
+        assert_eq!(front(r#", "scale": [-1, 1, 1]"#), [0.0, -1.0, 0.0]);
+        assert_eq!(front(r#", "scale": [-1, -1, 1]"#), [0.0, -1.0, 0.0]);
+        assert_eq!(front(r#", "scale": [1, 1, -1]"#), [0.0, 1.0, 0.0]);
     }
 
     /// Quantized files (glTF-Transform, KHR_mesh_quantization) hold signed

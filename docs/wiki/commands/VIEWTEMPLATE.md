@@ -24,7 +24,17 @@ A rule has a layer name or a pattern, such as `E-*` for every layer that starts 
 
 The rules work from top to bottom. Where two rules set the same thing for a layer, the lower one wins. **Up** and **Down** move a rule. Under the rules you see the layers of the selected rule, and which of them a lower rule takes over.
 
+**Import…** brings the templates of another drawing into the window, see [Templates from another drawing](#templates-from-another-drawing).
+
 The drawing changes when you choose **Apply**, in one undo step for all the viewports. **Close** without **Apply** drops the changes. Close the window before you use Undo.
+
+## Templates from another drawing
+Choose **Import…** in the window and pick a drawing or a drawing template. All its view templates come into the window, and the line at the bottom says how many are new, replaced or the same. Delete those you do not need, then choose **Apply**.
+
+- A template with the name of one you have replaces its rules and its scale. The viewports that follow it stay linked and change with it at **Apply**.
+- A linetype or a scale that your drawing lacks comes along. If your drawing has one of that name, it uses its own.
+- A scale keeps its ratio on paper when the two drawings have different units.
+- Layers do not come along. The rules match the layers of your drawing by name.
 
 ## Options
 Put a name with spaces in quotes.

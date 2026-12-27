@@ -972,6 +972,7 @@ impl OpenCADStudio {
                     | "VPORTS"
                     | "MVIEW"
                     | "PLANSHEETS"
+                    | "-PLANSHEETS"
                     | "WBLOCK"
                     | "PURGE"
                     | "RENAME"

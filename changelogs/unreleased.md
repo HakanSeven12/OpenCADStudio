@@ -383,7 +383,7 @@ A hairline is one pixel wide in a picture taken of the drawing on a scaled displ
 
 ## Sheets
 
-`PLANSHEETS` splits a plan too large for one sheet over several layouts: give the paper, the scale, the margin and the overlap, and each layout gets a locked viewport at the exact scale. *Change* makes a set again with other settings. Where a neighbouring sheet goes on there is a match line with a label that names it, and the label follows a new name of that layout. A key plan in the corner of each sheet shows all sheets of the set with a frame around the current one (#5999).
+`PLANSHEETS` splits a plan too large for one sheet over several layouts: give the paper, the scale, the margin and the overlap, and each layout gets a locked viewport at the exact scale. *Change* makes a set again with other settings. Where a neighbouring sheet goes on there is a match line with a label that names it, and the label follows a new name of that layout. A key plan in the corner of each sheet shows all sheets of the set with a frame around the current one (#5999). The settings are in one window, which counts the sheets while you type and can give the viewports a view template. **Plan Sheets** on the View tab opens it; `-PLANSHEETS` keeps the prompts, for scripts (#6004).
 
 A viewport of a layout inserted from a file keeps the outline that clips it.
 
@@ -397,7 +397,7 @@ A field in an attribute definition goes along when its block goes to another dra
 
 The MTEXT editor shows a text in its own colour or its layer's while you edit it.
 
-`VIEWTEMPLATE` makes a view template from a layer state and links layout viewports to it, so they keep the same layers and, if wanted, the same scale. `UPDATE` brings them up to date, a viewport changed by hand keeps its change until `RESET`, and `UNLINK` or `DELETE` leaves them as they look. `VIEWTEMPLATE` alone, or **View Templates** on the Layout tab, opens a window to edit the templates: name, scale and rules, with the layers that each rule matches. Nothing changes in the drawing until **Apply** (#5988). A layer that is added or renamed while you work follows the rules at once, in the same undo step; for new layers that came with an xref, the command line says how many wait for `UPDATE` (#6000).
+`VIEWTEMPLATE` makes a view template from a layer state and links layout viewports to it, so they keep the same layers and, if wanted, the same scale. `UPDATE` brings them up to date, a viewport changed by hand keeps its change until `RESET`, and `UNLINK` or `DELETE` leaves them as they look. `VIEWTEMPLATE` alone, or **View Templates** on the Layout tab, opens a window to edit the templates: name, scale and rules, with the layers that each rule matches. Nothing changes in the drawing until **Apply** (#5988). A layer that is added or renamed while you work follows the rules at once, in the same undo step; for new layers that came with an xref, the command line says how many wait for `UPDATE` (#6000). Properties of a viewport shows its template, the number of settings that differ and a way back, and the Layer Manager marks each of them with a dot (#6003).
 
 ## Files
 

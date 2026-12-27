@@ -673,7 +673,7 @@ impl OpenCADStudio {
             _ => None,
         };
         let group = key
-            .and_then(|key| tree::file_of(self.cui.partials(), state.node, &key))
+            .and_then(|key| tree::file_of(&self.cui, state.node, &key))
             .unwrap_or_default()
             .to_string();
         if let Some(state) = self.cui_editor.as_mut() {

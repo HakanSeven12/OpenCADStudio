@@ -13745,6 +13745,7 @@ cui =
     .layout-not-saved = Не удалось сохранить файл адаптации: компоновка сохранится только на этот сеанс.
     .file-filter = Customization ({ $types })
     .loaded = CUILOAD: «{ $group }» загружено из «{ $path }».
+    .loaded-workspaces = Добавлены рабочие пространства: { $names }
     .load-failed = CUILOAD: не удаётся прочитать «{ $path }»: { $error }
     .unload-usage = Использование: CUIUNLOAD <group> — выгрузить частичный файл адаптации.
     .unloaded = CUIUNLOAD: «{ $group }» выгружено.

@@ -18,6 +18,7 @@ You can also give the path directly: `CUILOAD C:\path\tools.cui`.
 - What you change in a partial file in the Customize window is kept in OCS's copy. **Save partial file** there writes it to the file you loaded, see [`CUI`](CUI-Command).
 - A `.cuix` file is a zip with the same content cut into parts. OCS reads it and keeps its copy as a `.cui`; it does not write `.cuix` files, so saving one asks for a place for a `.cui`.
 - A workspace of the file shows the file's own menus, without those of OCS. A key the file writes behind a menu label is left out; the menus show the key that runs the command in OCS.
+- A workspace of the file with a name that is already in use shows with the file's group name behind it, for example `3D Modeling (ET)`; yours keeps its name. The name in the file stays as it is. The command line lists the workspaces that were added.
 - OCS stays in the workspace you are in, now and at the next start, also when the file marks one of its own as the default.
 - Its keyboard shortcuts work where the key is still free. A key OCS, you or a file loaded earlier already use keeps doing what it did.
 - Files larger than 8 MB (1 MB in the web app) are not loaded; for a `.cuix`, the size unpacked counts.

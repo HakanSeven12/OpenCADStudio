@@ -13731,6 +13731,7 @@ cui =
     .layout-not-saved = ບໍ່ສາມາດບັນທຶກໄຟລ໌ການປັບແຕ່ງ: ໂຄງຮ່າງຈະຢູ່ສະເພາະເຊດຊັນນີ້.
     .file-filter = Customization ({ $types })
     .loaded = CUILOAD: ໂຫຼດ "{ $group }" ຈາກ "{ $path }" ແລ້ວ.
+    .loaded-workspaces = ເພີ່ມພື້ນທີ່ເຮັດວຽກແລ້ວ: { $names }
     .load-failed = CUILOAD: ບໍ່ສາມາດອ່ານ "{ $path }": { $error }
     .unload-usage = ວິທີໃຊ້: CUIUNLOAD <group> — ຖອນໄຟລ໌ປັບແຕ່ງບາງສ່ວນ.
     .unloaded = CUIUNLOAD: ຖອນ "{ $group }" ແລ້ວ.

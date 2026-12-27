@@ -1379,6 +1379,51 @@ fn a_partial_files_workspaces_follow_a_separator() {
     assert_eq!(names(user), ["b", "a", "-", "extra"]);
 }
 
+/// A partial file's workspace with a name or an ID in use shows beside the
+/// other one, its group behind its name, whatever the user does with the
+/// other; the file keeps the name it gave.
+#[test]
+fn a_partial_files_workspace_with_a_name_in_use_shows_with_its_group() {
+    let file = |group: &str, workspaces: &[(&str, &str)]| CuiFile {
+        group: group.into(),
+        workspaces: workspaces
+            .iter()
+            .map(|(id, name)| Workspace::named(*name, *id))
+            .collect(),
+        ..CuiFile::default()
+    };
+    let main = file("", &[("a", "Draft"), ("b", "Model")]);
+    let load = |user: CuiFile| {
+        let one = file("ONE", &[("x", "Model"), ("y", "Survey")]);
+        let two = file("TWO", &[("x", "model"), ("a", "Draft")]);
+        merge::Cui::new(main.clone(), vec![one, two], user)
+    };
+    let names = |cui: &merge::Cui| -> Vec<String> {
+        let items = cui.resolved().switch_items();
+        let shown = items.into_iter().filter(|item| !item.is_separator());
+        shown.map(|item| item.name).collect()
+    };
+    let theirs = ["Model (ONE)", "Survey", "model (TWO)", "Draft (TWO)"];
+    let mut cui = load(CuiFile::default());
+    assert_eq!(names(&cui), [&["Draft", "Model"][..], &theirs[..]].concat());
+    assert_eq!(cui.partials()[0].workspaces[0].name, "Model");
+    assert_eq!(cui.workspaces_of("two"), ["model (TWO)", "Draft (TWO)"]);
+
+    // Ours taken out: theirs keeps the name it has.
+    let mut user = CuiFile::default();
+    let resolved = cui.resolved().clone();
+    edit_workspace::remove_entry(&mut user, &resolved, 1).unwrap();
+    cui.set_user(user);
+    assert_eq!(names(&cui), [&["Draft"][..], &theirs[..]].concat());
+
+    // Theirs taken out goes from its own file only.
+    let id = cui.resolved().workspace("Draft (TWO)").unwrap().uid();
+    let mut partials = cui.partials().to_vec();
+    assert!(partial::delete_workspace(&mut partials, id));
+    assert_eq!(partials[1].workspaces.len(), 1);
+    assert_eq!(partials[0].workspaces.len(), 2);
+}
+
 /// The default workspace is the one marked so, else the first.
 #[test]
 fn the_default_workspace_is_marked_or_first() {

@@ -197,6 +197,13 @@ impl OpenCADStudio {
     /// one is used instead. `false` when it cannot go.
     fn remove_switch_entry(&mut self, index: usize) -> bool {
         let current = self.workspace_name();
+        let resolved = self.cui.resolved();
+        let id = resolved
+            .switch_list()
+            .get(index)
+            .and_then(|entry| resolved.workspace(&entry.name))
+            .map(|w| w.uid().to_string())
+            .unwrap_or_default();
         let removed = self.edit_cui(|user, resolved| ew::remove_entry(user, resolved, index));
         let Some(removed) = removed else {
             return false;
@@ -205,7 +212,7 @@ impl OpenCADStudio {
             // One of a partial file goes from that file.
             if self.cui_editor.is_some() {
                 self.edit_toolboxes(|files, _| {
-                    crate::ui::cui::partial::delete_workspace(files.partials, &name);
+                    crate::ui::cui::partial::delete_workspace(files.partials, &id);
                     Ok(())
                 });
             }

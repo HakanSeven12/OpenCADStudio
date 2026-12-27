@@ -13724,6 +13724,7 @@ cui =
     .layout-not-saved = अनुकूलन फ़ाइल सहेजी नहीं जा सकी: लेआउट केवल इस सत्र के लिए रहेगा।
     .file-filter = Customization ({ $types })
     .loaded = CUILOAD: "{ $path }" से "{ $group }" लोड किया गया।
+    .loaded-workspaces = जोड़े गए कार्यस्थान: { $names }
     .load-failed = CUILOAD: "{ $path }" पढ़ा नहीं जा सकता: { $error }
     .unload-usage = उपयोग: CUIUNLOAD <group> — आंशिक अनुकूलन फ़ाइल अनलोड करें।
     .unloaded = CUIUNLOAD: "{ $group }" अनलोड किया गया।

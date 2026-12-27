@@ -13739,6 +13739,7 @@ cui =
     .layout-not-saved = Moslaştiriş faylini saqlab bölmadi: joylaşuv faqat şu seans uçun qoladi.
     .file-filter = Customization ({ $types })
     .loaded = CUILOAD: "{ $group }" "{ $path }" dan yuklandi.
+    .loaded-workspaces = Qo‘shilgan ish joylari: { $names }
     .load-failed = CUILOAD: "{ $path }" ni o'qib bo'lmadi: { $error }
     .unload-usage = Foydalanish: CUIUNLOAD <group> — qisman moslash faylini olib tashlash.
     .unloaded = CUIUNLOAD: "{ $group }" olib tashlandi.

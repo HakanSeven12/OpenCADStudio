@@ -13705,6 +13705,7 @@ cui =
     .layout-not-saved = 无法保存自定义文件: 布局仅在本次会话中保留。
     .file-filter = Customization ({ $types })
     .loaded = CUILOAD：已从“{ $path }”加载“{ $group }”。
+    .loaded-workspaces = 已添加的工作空间：{ $names }
     .load-failed = CUILOAD：无法读取“{ $path }”：{ $error }
     .unload-usage = 用法：CUIUNLOAD <group> — 卸载局部自定义文件。
     .unloaded = CUIUNLOAD：已卸载“{ $group }”。

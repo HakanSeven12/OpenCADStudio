@@ -13739,6 +13739,7 @@ cui =
     .layout-not-saved = The customization file could not be saved: the layout is kept for this session only.
     .file-filter = Customization ({ $types })
     .loaded = CUILOAD: loaded "{ $group }" from "{ $path }".
+    .loaded-workspaces = Workspaces added: { $names }
     .load-failed = CUILOAD: cannot read "{ $path }": { $error }
     .unload-usage = Usage: CUIUNLOAD <group> — unload a partial customization file.
     .unloaded = CUIUNLOAD: unloaded "{ $group }".

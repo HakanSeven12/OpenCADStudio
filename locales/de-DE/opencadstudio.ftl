@@ -13738,6 +13738,7 @@ cui =
     .layout-not-saved = Die Anpassungsdatei konnte nicht gespeichert werden: Das Layout bleibt nur für diese Sitzung erhalten.
     .file-filter = Anpassungsdatei ({ $types })
     .loaded = CUILOAD: „{ $group }“ aus „{ $path }“ geladen.
+    .loaded-workspaces = Hinzugefügte Arbeitsbereiche: { $names }
     .load-failed = CUILOAD: „{ $path }“ kann nicht gelesen werden: { $error }
     .unload-usage = Verwendung: CUIUNLOAD <group> — eine Teil-Anpassungsdatei entladen.
     .unloaded = CUIUNLOAD: „{ $group }“ entladen.

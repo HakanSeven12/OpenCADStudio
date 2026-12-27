@@ -405,10 +405,13 @@ impl OpenCADStudio {
         };
         let LoadedFile { path, file, print } = read;
         let group = file.group.clone();
+        let had = draft.cui.workspaces_of(&group);
         draft.cui.load_partial(file);
         draft.cui.set_origin(&group, origin_path(&path), print);
+        let added = draft.cui.workspaces_of(&group);
         self.command_line
             .push_output(&crate::tr!("cui", "loaded", group = group, path = path));
+        self.tell_added_workspaces(added, &had);
     }
 
     /// Before a command unloads the partial file of `group` or puts another

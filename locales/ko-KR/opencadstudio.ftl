@@ -13729,6 +13729,7 @@ cui =
     .layout-not-saved = 사용자화 파일을 저장할 수 없습니다. 배치는 이 세션에서만 유지됩니다.
     .file-filter = Customization ({ $types })
     .loaded = CUILOAD: "{ $path }"에서 "{ $group }"을(를) 로드했습니다.
+    .loaded-workspaces = 추가된 작업공간: { $names }
     .load-failed = CUILOAD: "{ $path }"을(를) 읽을 수 없습니다: { $error }
     .unload-usage = 사용법: CUIUNLOAD <group> — 부분 사용자화 파일을 언로드합니다.
     .unloaded = CUIUNLOAD: "{ $group }"을(를) 언로드했습니다.

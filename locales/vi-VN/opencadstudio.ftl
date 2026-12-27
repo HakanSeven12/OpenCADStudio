@@ -13737,6 +13737,7 @@ cui =
     .layout-not-saved = Không thể lưu tệp tùy biến: bố cục chỉ được giữ trong phiên này.
     .file-filter = Customization ({ $types })
     .loaded = CUILOAD: đã tải "{ $group }" từ "{ $path }".
+    .loaded-workspaces = Không gian làm việc đã thêm: { $names }
     .load-failed = CUILOAD: không thể đọc "{ $path }": { $error }
     .unload-usage = Cách dùng: CUIUNLOAD <group> — gỡ tệp tùy chỉnh một phần.
     .unloaded = CUIUNLOAD: đã gỡ "{ $group }".

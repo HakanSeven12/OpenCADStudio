@@ -13742,6 +13742,7 @@ cui =
     .layout-not-saved = Nie można zapisać pliku dostosowania: układ zostaje tylko na tę sesję.
     .file-filter = Customization ({ $types })
     .loaded = CUILOAD: wczytano „{ $group }” z „{ $path }”.
+    .loaded-workspaces = Dodane obszary robocze: { $names }
     .load-failed = CUILOAD: nie można odczytać „{ $path }”: { $error }
     .unload-usage = Użycie: CUIUNLOAD <group> — usuwa częściowy plik dostosowania.
     .unloaded = CUIUNLOAD: usunięto „{ $group }”.

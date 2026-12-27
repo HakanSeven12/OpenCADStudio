@@ -358,15 +358,16 @@ fn partial_files<'a, 'c>(ctx: &'c Ctx<'a>) -> impl DoubleEndedIterator<Item = &'
 /// The partial file an element of `node` (in effect, by its alias or its
 /// name) comes from; `None` for the main file and the user's own.
 pub(super) fn owner<'a>(ctx: &Ctx<'a>, node: Node, key: &str) -> Option<&'a str> {
-    file_among(partial_files(ctx), node, key)
+    file_among(ctx.cui, partial_files(ctx), node, key)
 }
 
-/// [`owner`] among the loaded partial files `partials`.
-pub fn file_of<'p>(partials: &'p [CuiFile], node: Node, key: &str) -> Option<&'p str> {
-    file_among(partials.iter(), node, key)
+/// [`owner`] among the loaded partial files of `cui`.
+pub fn file_of<'p>(cui: &'p crate::ui::cui::merge::Cui, node: Node, key: &str) -> Option<&'p str> {
+    file_among(cui.resolved(), cui.partials().iter(), node, key)
 }
 
 fn file_among<'p>(
+    resolved: &CuiFile,
     partials: impl DoubleEndedIterator<Item = &'p CuiFile>,
     node: Node,
     key: &str,
@@ -378,10 +379,10 @@ fn file_among<'p>(
                 crate::ui::cui::merge::without_group(&partial.group, key).is_some()
             }
             Node::ShortcutMenus => partial.shortcut_menu(key).is_some(),
-            Node::Workspaces => partial
-                .workspaces
-                .iter()
-                .any(|w| w.name.eq_ignore_ascii_case(key)),
+            // One with a name in use shows under another: by its ID.
+            Node::Workspaces => resolved
+                .workspace(key)
+                .is_some_and(|w| partial.workspace_by_id(w.uid()).is_some()),
             _ => false,
         })
         .map(|partial| partial.group.as_str())

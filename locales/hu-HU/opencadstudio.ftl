@@ -13718,6 +13718,7 @@ cui =
     .layout-not-saved = A testreszabási fájl nem menthető: az elrendezés csak erre a munkamenetre marad meg.
     .file-filter = Customization ({ $types })
     .loaded = CUILOAD: „{ $group }” betöltve innen: „{ $path }”.
+    .loaded-workspaces = Hozzáadott munkaterületek: { $names }
     .load-failed = CUILOAD: „{ $path }” nem olvasható: { $error }
     .unload-usage = Használat: CUIUNLOAD <group> — részleges testreszabási fájl eltávolítása.
     .unloaded = CUIUNLOAD: „{ $group }” eltávolítva.

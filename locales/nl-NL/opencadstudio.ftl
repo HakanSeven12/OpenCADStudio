@@ -13738,6 +13738,7 @@ cui =
     .layout-not-saved = Het aanpassingsbestand kon niet worden opgeslagen: de indeling blijft alleen voor deze sessie bewaard.
     .file-filter = Aanpassingsbestand ({ $types })
     .loaded = CUILOAD: "{ $group }" geladen uit "{ $path }".
+    .loaded-workspaces = Toegevoegde werkruimtes: { $names }
     .load-failed = CUILOAD: kan "{ $path }" niet lezen: { $error }
     .unload-usage = Gebruik: CUIUNLOAD <group> — een gedeeltelijk aanpassingsbestand verwijderen.
     .unloaded = CUIUNLOAD: "{ $group }" verwijderd.

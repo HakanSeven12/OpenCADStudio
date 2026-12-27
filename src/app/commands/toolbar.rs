@@ -78,6 +78,19 @@ impl OpenCADStudio {
         }
     }
 
+    /// Say which workspaces a loaded file brought: those of `now` that it
+    /// did not have before (`had`).
+    pub(in crate::app) fn tell_added_workspaces(&mut self, mut now: Vec<String>, had: &[String]) {
+        now.retain(|name| !had.contains(name));
+        if !now.is_empty() {
+            self.command_line.push_output(&crate::tr!(
+                "cui",
+                "loaded-workspaces",
+                names = now.join(", ")
+            ));
+        }
+    }
+
     /// Load a partial file read by CUILOAD, keep a copy, and say so.
     pub(in crate::app) fn finish_partial_load(
         &mut self,
@@ -88,6 +101,7 @@ impl OpenCADStudio {
             Ok((file, print)) => {
                 let group = file.group.clone();
                 self.keep_unsaved_partial(&group);
+                let had = self.cui.workspaces_of(&group);
                 self.cui.load_partial(file);
                 self.cui.set_origin(&group, origin_path(path), print);
                 self.cui_changed();
@@ -95,9 +109,11 @@ impl OpenCADStudio {
                 self.command_line.push_output(&crate::tr!(
                     "cui",
                     "loaded",
-                    group = group,
+                    group = group.clone(),
                     path = path.to_string()
                 ));
+                let added = self.cui.workspaces_of(&group);
+                self.tell_added_workspaces(added, &had);
             }
             Err(error) => self.command_line.push_error(&crate::tr!(
                 "cui",

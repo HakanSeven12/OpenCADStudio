@@ -13740,6 +13740,7 @@ cui =
     .layout-not-saved = Δεν ήταν δυνατή η αποθήκευση του αρχείου προσαρμογής: η διάταξη διατηρείται μόνο για αυτή την περίοδο λειτουργίας.
     .file-filter = Customization ({ $types })
     .loaded = CUILOAD: φορτώθηκε το «{ $group }» από «{ $path }».
+    .loaded-workspaces = Χώροι εργασίας που προστέθηκαν: { $names }
     .load-failed = CUILOAD: δεν είναι δυνατή η ανάγνωση του «{ $path }»: { $error }
     .unload-usage = Χρήση: CUIUNLOAD <group> — αποφόρτωση μερικού αρχείου προσαρμογής.
     .unloaded = CUIUNLOAD: αποφορτώθηκε το «{ $group }».

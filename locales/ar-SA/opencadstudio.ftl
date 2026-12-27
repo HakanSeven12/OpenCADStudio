@@ -13747,6 +13747,7 @@ cui =
     .layout-not-saved = تعذّر حفظ ملف التخصيص: يبقى التخطيط لهذه الجلسة فقط.
     .file-filter = Customization ({ $types })
     .loaded = CUILOAD: تم تحميل "{ $group }" من "{ $path }".
+    .loaded-workspaces = مساحات العمل المضافة: { $names }
     .load-failed = CUILOAD: تعذّرت قراءة "{ $path }": { $error }
     .unload-usage = الاستخدام: CUIUNLOAD <group> — إلغاء تحميل ملف تخصيص جزئي.
     .unloaded = CUIUNLOAD: تم إلغاء تحميل "{ $group }".

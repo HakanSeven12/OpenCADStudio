@@ -13737,6 +13737,7 @@ cui =
     .layout-not-saved = Mukautustiedostoa ei voitu tallentaa: asettelu säilyy vain tämän istunnon ajan.
     .file-filter = Customization ({ $types })
     .loaded = CUILOAD: ladattiin ”{ $group }” tiedostosta ”{ $path }”.
+    .loaded-workspaces = Lisätyt työtilat: { $names }
     .load-failed = CUILOAD: tiedostoa ”{ $path }” ei voi lukea: { $error }
     .unload-usage = Käyttö: CUIUNLOAD <group> — poistaa osittaisen mukautustiedoston.
     .unloaded = CUIUNLOAD: ”{ $group }” poistettiin.

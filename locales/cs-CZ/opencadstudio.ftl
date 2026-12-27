@@ -13747,6 +13747,7 @@ cui =
     .layout-not-saved = Soubor přizpůsobení nelze uložit: rozvržení zůstane jen pro tuto relaci.
     .file-filter = Customization ({ $types })
     .loaded = CUILOAD: načteno „{ $group }“ z „{ $path }“.
+    .loaded-workspaces = Přidané pracovní prostory: { $names }
     .load-failed = CUILOAD: „{ $path }“ nelze přečíst: { $error }
     .unload-usage = Použití: CUIUNLOAD <group> — uvolní dílčí soubor přizpůsobení.
     .unloaded = CUIUNLOAD: „{ $group }“ uvolněno.

@@ -41,7 +41,7 @@ pub(super) fn own_menus(resolved: &CuiFile, partials: &[CuiFile]) -> Vec<WsRef> 
 }
 
 /// The partial file the workspace `id` in effect comes from.
-fn workspace_owner(partials: &[CuiFile], id: &str) -> Option<usize> {
+pub(super) fn workspace_owner(partials: &[CuiFile], id: &str) -> Option<usize> {
     partials
         .iter()
         .rposition(|p| p.workspaces.iter().any(|w| same(w.uid(), id)))
@@ -535,16 +535,20 @@ pub fn delete_tab(files: Files<'_>, alias: &str) -> Result<(), EditError> {
     Ok(())
 }
 
-/// Delete workspace `name` from the partial file it is in; nothing when it
-/// is in none. Answers whether it was in one.
-pub fn delete_workspace(partials: &mut [CuiFile], name: &str) -> bool {
-    let is = |w: &Workspace| same(&w.name, name);
-    let Some(partial) = partials.iter_mut().rfind(|p| p.workspaces.iter().any(is)) else {
+/// Delete the workspace with ID `id` from the partial file it is in; nothing
+/// when it is in none. Answers whether it was in one.
+pub fn delete_workspace(partials: &mut [CuiFile], id: &str) -> bool {
+    let Some(at) = workspace_owner(partials, id) else {
         return false;
     };
-    partial.workspaces.retain(|w| !is(w));
+    let partial = &mut partials[at];
+    let (gone, kept): (Vec<Workspace>, Vec<Workspace>) =
+        std::mem::take(&mut partial.workspaces)
+            .into_iter()
+            .partition(|w| same(w.uid(), id));
+    partial.workspaces = kept;
     if let Some(list) = &mut partial.workspace_list {
-        list.retain(|e| e.is_separator() || !same(&e.name, name));
+        list.retain(|e| e.is_separator() || !gone.iter().any(|w| same(&e.name, &w.name)));
     }
     true
 }

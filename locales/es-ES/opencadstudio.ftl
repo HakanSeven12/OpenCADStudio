@@ -13740,6 +13740,7 @@ cui =
     .layout-not-saved = No se pudo guardar el archivo de personalización: la disposición se conserva solo para esta sesión.
     .file-filter = Customization ({ $types })
     .loaded = CUILOAD: se ha cargado «{ $group }» desde «{ $path }».
+    .loaded-workspaces = Espacios de trabajo añadidos: { $names }
     .load-failed = CUILOAD: no se puede leer «{ $path }»: { $error }
     .unload-usage = Uso: CUIUNLOAD <group> — descarga un archivo de personalización parcial.
     .unloaded = CUIUNLOAD: se ha descargado «{ $group }».

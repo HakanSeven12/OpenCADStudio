@@ -13652,6 +13652,7 @@ cui =
     .layout-not-saved = Özelleştirme dosyası kaydedilemedi: düzen yalnızca bu oturum için kalır.
     .file-filter = Customization ({ $types })
     .loaded = CUILOAD: "{ $group }", "{ $path }" dosyasından yüklendi.
+    .loaded-workspaces = Eklenen çalışma alanları: { $names }
     .load-failed = CUILOAD: "{ $path }" okunamıyor: { $error }
     .unload-usage = Kullanım: CUIUNLOAD <group> — kısmi özelleştirme dosyasını kaldırır.
     .unloaded = CUIUNLOAD: "{ $group }" kaldırıldı.

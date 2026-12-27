@@ -5,7 +5,8 @@
 //! partial's aliases get its group name in front (`ET:Blocks`), its flyout
 //! targets and workspace entries too, so two groups never clash. The user's
 //! file replaces a toolbar, menu or workspace with the same alias or name
-//! whole, and adds the ones that are new. Commands merge the same way, by
+//! whole, and adds the ones that are new. A partial's workspace with a name
+//! in use shows with its group behind it (`3D Modeling (ET)`). Commands merge the same way, by
 //! id; then every button and menu item is filled from its command.
 //!
 //! A tool a partial or the user's file still holds written out whole is
@@ -16,7 +17,7 @@ use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap};
 
 use super::command::{self, CommandDef, Kept};
-use super::partial::{own_menus, owner};
+use super::partial::{own_menus, owner, workspace_owner};
 use super::rename::{menu_ids, renamed, Renames};
 use super::{CuiFile, ToolbarItem, ToolboxIndex};
 use crate::ui::popup::context_menu::MenuCustomization;
@@ -206,6 +207,20 @@ impl Cui {
         self.partial_at(group).map(|at| &self.partials[at])
     }
 
+    /// The workspaces of the partial file of `group`, by their names in
+    /// effect.
+    pub fn workspaces_of(&self, group: &str) -> Vec<String> {
+        let Some(partial) = self.partial(group) else {
+            return Vec::new();
+        };
+        partial
+            .workspaces
+            .iter()
+            .filter_map(|w| self.resolved.workspace_by_id(w.uid()))
+            .map(|w| w.name.clone())
+            .collect()
+    }
+
     /// Where the loaded partial files came from, by group in lower case.
     pub fn origins(&self) -> &BTreeMap<String, Origin> {
         &self.origins
@@ -292,9 +307,30 @@ impl Cui {
         self.kept_apart.clear();
     }
 
+    /// A workspace of `partial` whose ID the main file or another partial
+    /// file has too gets the group in front of it: both stay.
+    fn own_workspace_ids(&self, partial: &mut CuiFile) {
+        let group = partial.group.clone();
+        let others = self
+            .partials
+            .iter()
+            .filter(|p| !p.group.eq_ignore_ascii_case(&group));
+        let taken: Vec<&str> = std::iter::once(&self.main)
+            .chain(others)
+            .flat_map(|file| file.workspaces.iter().map(super::Workspace::uid))
+            .collect();
+        for workspace in &mut partial.workspaces {
+            let id = workspace.uid();
+            if taken.iter().any(|t| t.eq_ignore_ascii_case(id)) {
+                workspace.id = group_alias(&group, id);
+            }
+        }
+    }
+
     fn add_partial(&mut self, mut partial: CuiFile) -> bool {
         let kept = command::adopt(&mut partial, &self.main.commands);
         let group = partial.group.clone();
+        self.own_workspace_ids(&mut partial);
         self.kept_apart
             .extend(kept.into_iter().map(|k| (group.clone(), k)));
         let print = text_print(&partial);
@@ -366,6 +402,7 @@ impl Cui {
             }
         }
         out.accelerators.retain(|a| !a.key.is_empty());
+        tell_workspaces_apart(&mut out, &self.main, &self.partials, &self.user);
         self.below_user = out.clone();
         let user = self.user.clone();
         let user_list = self.user.workspace_list.as_ref();
@@ -386,6 +423,7 @@ impl Cui {
         for workspace in user.workspaces {
             put(&mut out.workspaces, keyed(workspace), |w| &w.id);
         }
+        tell_workspaces_apart(&mut out, &self.main, &self.partials, &self.user);
         // A main-file workspace the user's list leaves out was removed,
         // unless it came after the list was written.
         if let Some(list) = user_list {
@@ -469,6 +507,58 @@ fn keyed(mut workspace: super::Workspace) -> super::Workspace {
         workspace.id = workspace.name.clone();
     }
     workspace
+}
+
+/// A partial file's workspace whose name another one has shows with its
+/// group behind it: `3D Modeling (ET)`. The main file's keep their names,
+/// and their names stay theirs when the user took them out or renamed them;
+/// so do the user's own.
+fn tell_workspaces_apart(out: &mut CuiFile, main: &CuiFile, partials: &[CuiFile], user: &CuiFile) {
+    if partials.is_empty() {
+        return;
+    }
+    let mut taken: Vec<String> = main
+        .workspaces
+        .iter()
+        .chain(&user.workspaces)
+        .filter(|w| workspace_owner(partials, w.uid()).is_none())
+        .map(|w| w.name.to_lowercase())
+        .collect();
+    for at in 0..out.workspaces.len() {
+        let Some(owner) = workspace_owner(partials, &out.workspaces[at].id) else {
+            continue;
+        };
+        let name = out.workspaces[at].name.clone();
+        if taken.contains(&name.to_lowercase()) {
+            let named = format!("{name} ({})", partials[owner].group);
+            let shown = super::ids::numbered(&named, "-", |name| {
+                taken.contains(&name.to_lowercase())
+                    || out
+                        .workspaces
+                        .iter()
+                        .enumerate()
+                        .any(|(i, w)| i != at && w.name.eq_ignore_ascii_case(name))
+            });
+            out.workspaces[at].name = shown;
+        }
+        taken.push(out.workspaces[at].name.to_lowercase());
+    }
+}
+
+/// The switch list of a partial file, its workspaces by their names in
+/// effect.
+fn shown_list(partial: &CuiFile, out: &CuiFile) -> Vec<super::WsListEntry> {
+    partial
+        .switch_list()
+        .into_iter()
+        .filter_map(|mut entry| {
+            if !entry.is_separator() {
+                let own = partial.workspace(&entry.name)?;
+                entry.name = out.workspace_by_id(own.uid())?.name.clone();
+            }
+            Some(entry)
+        })
+        .collect()
 }
 
 /// Replace the item with `key`'s alias in place, or add it at the end.
@@ -702,7 +792,7 @@ fn switch_list(
         None => {
             let mut list = main.switch_list();
             for partial in partials {
-                let own = partial.switch_list();
+                let own = shown_list(partial, out);
                 if !own.is_empty() {
                     list.push(crate::ui::cui::WsListEntry::separator());
                     list.extend(own);
@@ -729,8 +819,7 @@ fn switch_list(
                 list.iter()
                     .any(|e| !e.is_separator() && e.name.eq_ignore_ascii_case(name))
             };
-            let new: Vec<_> = partial
-                .switch_list()
+            let new: Vec<_> = shown_list(partial, out)
                 .into_iter()
                 .filter(|e| {
                     !e.is_separator() && out.workspace(&e.name).is_some() && !named(&list, &e.name)

@@ -13740,6 +13740,7 @@ cui =
     .layout-not-saved = Файлът за персонализиране не можа да бъде записан: оформлението остава само за тази сесия.
     .file-filter = Customization ({ $types })
     .loaded = CUILOAD: заредено „{ $group }“ от „{ $path }“.
+    .loaded-workspaces = Добавени работни пространства: { $names }
     .load-failed = CUILOAD: „{ $path }“ не може да бъде прочетен: { $error }
     .unload-usage = Употреба: CUIUNLOAD <group> — разтоварва частичен файл за персонализиране.
     .unloaded = CUIUNLOAD: „{ $group }“ е разтоварено.

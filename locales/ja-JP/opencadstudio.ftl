@@ -13715,6 +13715,7 @@ cui =
     .layout-not-saved = カスタマイズ ファイルを保存できませんでした。レイアウトはこのセッションのみ保持されます。
     .file-filter = Customization ({ $types })
     .loaded = CUILOAD: "{ $path }" から "{ $group }" を読み込みました。
+    .loaded-workspaces = 追加されたワークスペース: { $names }
     .load-failed = CUILOAD: "{ $path }" を読み取れません: { $error }
     .unload-usage = 使い方: CUIUNLOAD <group> — 部分カスタマイズ ファイルをアンロードします。
     .unloaded = CUIUNLOAD: "{ $group }" をアンロードしました。

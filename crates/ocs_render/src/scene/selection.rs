@@ -247,6 +247,7 @@ impl Scene {
             .map(|layers| layers.iter().copied().collect());
         let annotation_scale = self.displayed_annotation_scale_handle();
         let all_visible = self.annotation_all_visible();
+        let concealed = self.hidden_clouds();
         let handles = self
             .session.document
             .block_records
@@ -258,7 +259,7 @@ impl Scene {
             .without_sheet_viewports(&handles)
             .into_iter()
             .filter(|handle| self.passes_selection_filter(*handle))
-            .filter(|handle| !self.session.is_reference_only(*handle))
+            .filter(|handle| !self.session.is_reference_only(*handle) && !concealed.contains(handle))
             .filter(|handle| {
                 self.session.document.get_entity(*handle).is_some_and(|entity| {
                     self.resident_entity_visible(
@@ -613,7 +614,9 @@ impl Scene {
         let prev: rustc_hash::FxHashSet<Handle> = self.session.selection_set.selected.iter().copied().collect();
         // Handles only: a block copy drawn as a stub names its reference, so
         // the stubs need not be expanded into a copy of every wire.
-        let all: Vec<Handle> = self.whole_hit_test_wires().handles().collect();
+        let concealed = self.hidden_clouds();
+        let all: Vec<Handle> =
+            self.whole_hit_test_wires().handles().filter(|handle| !concealed.contains(handle)).collect();
         self.session.selection_set.selected.clear();
         self.session.selection_set.selected_order.clear();
         for h in all {

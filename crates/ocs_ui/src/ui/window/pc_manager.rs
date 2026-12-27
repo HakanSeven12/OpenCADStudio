@@ -3,10 +3,15 @@
 //! its points. The clouds stand in two groups: Fixed, on the coordinates of
 //! the survey, and Floating, still to be placed. The switches are the cloud's own hidden scans and regions, so
 //! the tree is read straight from the document on every view.
+//!
+//! Apart from the switches, which change the drawing, each cloud has an eye
+//! that hides it in one view of model space for the session.
 
 use crate::entities::point_cloud_state::CloudState;
 use crate::ui::message::Message;
+use crate::scene::hidden_clouds::HiddenClouds;
 use crate::scene::model::point_cloud::{self, UNASSIGNED_OFF};
+use crate::scene::Scene;
 use crate::ui::dock::PanelId;
 use crate::ui::kit;
 use crate::ui::list_keys::{ListKeys, ListView};
@@ -31,6 +36,34 @@ pub struct PcManager {
     pub search: String,
     /// Up and Down in the tree.
     pub list_keys: ListKeys,
+    /// The view the eyes work on: the drawing's tab, how many views it had,
+    /// and which one. With other views since, it is the current view.
+    pub view: Option<(u64, usize, usize)>,
+}
+
+/// The views of model space, for the eyes.
+pub struct Views {
+    /// Where each view lies, as fractions of the drawing area.
+    pub rects: Vec<iced::Rectangle>,
+    /// The view the eyes work on.
+    pub chosen: usize,
+    /// The clouds it hides.
+    pub hidden: HiddenClouds,
+}
+
+impl Views {
+    /// `None` on a layout, whose viewports hide no cloud.
+    pub fn of(state: &PcManager, tab: u64, scene: &Scene) -> Option<Self> {
+        if scene.session.current_layout != "Model" {
+            return None;
+        }
+        let rects: Vec<iced::Rectangle> = scene.view_state.model_tiles.borrow().iter().map(|tile| tile.rect).collect();
+        let chosen = match state.view {
+            Some((of, count, view)) if of == tab && count == rects.len() && view < count => view,
+            _ => scene.view_state.active_model_tile.get(),
+        };
+        Some(Self { hidden: scene.hidden_clouds_of(chosen), rects, chosen })
+    }
 }
 
 /// The id of the tree, to scroll it to the row an arrow key reaches.
@@ -81,6 +114,15 @@ pub enum PcManagerMsg {
     ExpandAll,
     /// The tree scrolled.
     ListScrolled(ListView),
+    /// The eyes work on this view.
+    View(usize),
+    /// Hide the cloud in that view, or show it again.
+    Eye(Handle),
+    /// Show no cloud there but the one selected in the tree, or those of the
+    /// selected group.
+    OnlySelected,
+    /// Show every cloud there.
+    ShowAll,
 }
 
 /// One cloud of the tree.
@@ -201,6 +243,20 @@ pub fn group_key(fixed: bool) -> &'static str {
     if fixed { "fixed" } else { "floating" }
 }
 
+/// The clouds the row selected in the tree stands for: the cloud it is or
+/// belongs to, or those of the group.
+pub fn chosen_clouds(state: &PcManager, document: &Document) -> Vec<Handle> {
+    let Some(selected) = state.selected.as_deref() else {
+        return Vec::new();
+    };
+    let root = selected.split('/').next().unwrap_or(selected);
+    clouds(document, &[])
+        .into_iter()
+        .filter(|cloud| root == key(cloud.handle) || root == group_key(cloud.state.georeferenced))
+        .map(|cloud| cloud.handle)
+        .collect()
+}
+
 /// What a cloud's row says of its scale; nothing for one attached as it is.
 fn scale_note(state: &CloudState) -> Option<String> {
     if state.factor != 1.0 {
@@ -216,8 +272,8 @@ fn msg(m: PcManagerMsg) -> Message {
 
 /// One tree row: indent, fold arrow, icon, label and switch (`None` for a
 /// row that has none to give, drawn off and disabled).
-fn tree_row<'a>(state: &PcManager, line: TreeLine) -> Element<'a, Message> {
-    let TreeLine { key, depth, fold, icon, label, note, switch } = line;
+fn tree_row<'a>(state: &PcManager, views: Option<&Views>, line: TreeLine) -> Element<'a, Message> {
+    let TreeLine { key, depth, fold, icon, label, note, switch, cloud } = line;
     let selected = state.selected.as_deref() == Some(key.as_str());
     let press = msg(PcManagerMsg::Select(key.clone()));
     let Some(icon) = icon else {
@@ -260,10 +316,12 @@ fn tree_row<'a>(state: &PcManager, line: TreeLine) -> Element<'a, Message> {
             .into(),
         None => checkbox(false).size(km::CHECK).into(),
     };
+    // The eye stands well clear of the switch: they do different things.
+    let eye = cloud.zip(views).map(|(cloud, views)| eye(cloud, views));
     let mut row = kit::tree_row(label)
         .depth(depth)
         .icon(icon)
-        .trailing(container(switch).padding(iced::Padding::ZERO.left(6)))
+        .trailing(iced::widget::row![].extend(eye).push(switch).spacing(EYE_GAP).padding(iced::Padding::ZERO.left(6)).align_y(iced::Center))
         .muted(!enabled)
         .tip_when_cut(true)
         .selected(selected)
@@ -278,6 +336,42 @@ fn tree_row<'a>(state: &PcManager, line: TreeLine) -> Element<'a, Message> {
     row.view()
 }
 
+/// The room between a cloud's eye and its switch.
+const EYE_GAP: f32 = 14.0;
+
+/// The eye of a cloud: open where the view shows it.
+fn eye<'a>(cloud: Handle, views: &Views) -> Element<'a, Message> {
+    let (icon, tip) = if views.hidden.contains(&cloud) {
+        (crate::ui::icons::EYE_OFF, crate::t!("Hidden in this view. Click to show it."))
+    } else {
+        (crate::ui::icons::EYE, crate::t!("Hide in this view"))
+    };
+    kit::bar_button_maybe(icon, tip.into_owned(), Some(msg(PcManagerMsg::Eye(cloud))))
+}
+
+/// The size of the picture of the views.
+const VIEWS_W: f32 = 84.0;
+const VIEWS_H: f32 = 44.0;
+
+/// The views as they lie on the screen, the chosen one lit; a click takes
+/// another one.
+fn views_picture<'a>(views: &Views) -> Element<'a, Message> {
+    let picture = views.rects.iter().enumerate().map(|(index, rect)| {
+        let view = button(iced::widget::Space::new())
+            .on_press(msg(PcManagerMsg::View(index)))
+            .style(kit::flat_button_style(index == views.chosen))
+            .padding(0)
+            .width((rect.width * VIEWS_W - 2.0).max(4.0))
+            .height((rect.height * VIEWS_H - 2.0).max(4.0));
+        let framed = container(view).style(|theme: &iced::Theme| container::Style {
+            border: iced::Border { color: chrome::muted(theme), width: 1.0, radius: 2.0.into() },
+            ..Default::default()
+        });
+        iced::widget::pin(framed).x(rect.x * VIEWS_W).y(rect.y * VIEWS_H).into()
+    });
+    iced::widget::Stack::with_children(picture).width(VIEWS_W).height(VIEWS_H).into()
+}
+
 /// A row of the tree: its key, level, whether it is open when it folds,
 /// icon, label, the note at its end, and its switch when it has one to give.
 pub struct TreeLine {
@@ -289,6 +383,8 @@ pub struct TreeLine {
     label: String,
     note: Option<String>,
     switch: Option<(Switch, Message)>,
+    /// The cloud, on its own row alone.
+    cloud: Option<Handle>,
 }
 
 impl TreeLine {
@@ -331,6 +427,7 @@ pub fn lines(state: &PcManager, document: &Document, selected: &[Handle]) -> Vec
             label: if is_fixed { crate::t!("Fixed") } else { crate::t!("Floating") }.into_owned(),
             note: Some(count.to_string()),
             switch: None,
+            cloud: None,
         });
         if group_open {
             lines.extend(rows);
@@ -371,6 +468,7 @@ fn cloud_lines(
             label: cloud.name.clone(),
             note: scale_note(&cloud.state),
             switch: switch(Row::Cloud),
+            cloud: Some(cloud.handle),
         });
         if !open(&root) {
             continue;
@@ -385,6 +483,7 @@ fn cloud_lines(
                 label: regions.clone(),
                 note: None,
                 switch: None,
+                cloud: None,
             });
         }
         if matches(unassigned) {
@@ -396,6 +495,7 @@ fn cloud_lines(
                 label: unassigned.clone(),
                 note: None,
                 switch: switch(Row::Unassigned),
+                cloud: None,
             });
         }
         if show_scans {
@@ -409,6 +509,7 @@ fn cloud_lines(
                 label: scans_label.clone(),
                 note: None,
                 switch: switch(Row::Scans),
+                cloud: None,
             });
             if scans_open {
                 for (name, id) in scans {
@@ -420,6 +521,7 @@ fn cloud_lines(
                         label: name.clone(),
                         note: None,
                         switch: switch(Row::Scan(id.clone())),
+                        cloud: None,
                     });
                 }
             }
@@ -432,6 +534,7 @@ pub fn view<'a>(
     state: &'a PcManager,
     document: &'a Document,
     selected: &[Handle],
+    views: Option<Views>,
     width: f32,
     chrome: crate::ui::dock::Chrome,
 ) -> Element<'a, Message> {
@@ -447,7 +550,7 @@ pub fn view<'a>(
     let any_folded = lines.iter().any(|line| line.fold == Some(false));
     let mut tree = column![];
     for line in lines {
-        tree = tree.push(tree_row(state, line));
+        tree = tree.push(tree_row(state, views.as_ref(), line));
     }
 
     let header = kit::section_bar(
@@ -465,6 +568,41 @@ pub fn view<'a>(
             ),
         ],
     );
+    // What is hidden in one view, apart from the switches.
+    let in_view = views.map(|views| {
+        let bar = kit::section_bar(
+            crate::t!("CLOUDS IN THIS VIEW").into_owned(),
+            vec![
+                kit::bar_button_maybe(
+                    crate::ui::icons::ST_ISOLATE,
+                    crate::t!("Show only the selected cloud or group in this view").into_owned(),
+                    (!chosen_clouds(state, document).is_empty()).then(|| msg(PcManagerMsg::OnlySelected)),
+                ),
+                kit::bar_button_maybe(
+                    crate::ui::icons::EYE_ALL,
+                    crate::t!("Show every cloud in this view").into_owned(),
+                    (!views.hidden.is_empty()).then(|| msg(PcManagerMsg::ShowAll)),
+                ),
+            ],
+        );
+        // With one view there is nothing to choose.
+        let choice = (views.rects.len() > 1).then(|| {
+            container(
+                iced::widget::row![
+                    views_picture(&views),
+                    iced::widget::text(crate::t!("The eyes work on the highlighted view. Click a view here or in the drawing."))
+                        .size(crate::ui::style::text::UI)
+                        .style(|theme: &iced::Theme| iced::widget::text::Style { color: Some(chrome::muted(theme)) })
+                        .width(Fill),
+                ]
+                .spacing(km::TOOL_GAP * 2.0)
+                .align_y(iced::Center),
+            )
+            .padding(iced::Padding::ZERO.top(km::TOOL_GAP).bottom(km::TOOL_GAP))
+            .into()
+        });
+        kit::band(column![bar].extend(choice))
+    });
     let search = kit::band(kit::search_field(
         &crate::t!("Search"),
         &state.search,
@@ -472,14 +610,14 @@ pub fn view<'a>(
     ));
     kit::palette(
         title_bar,
-        column![
-            search,
+        column![search]
+            .extend(in_view.map(Element::from))
+            .push(
             kit::scroll_area_with_id(column![header, tree], list_id(), |viewport| {
                 msg(PcManagerMsg::ListScrolled(ListView::from_viewport(
                     viewport,
                 )))
-            }),
-        ],
+            })),
         width,
     )
 }

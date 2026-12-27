@@ -4314,6 +4314,9 @@ handles={handles_ms:.1} panel={:.1} ribbon={ribbon_ms:.1} tail={:.1} selected={}
             if let Some(editing) = self.tabs[i].scene.session.mtext_editor_hidden() {
                 selected.retain(|entry| entry.0 != editing);
             }
+            // Nor does a point cloud in a view that hides it.
+            let concealed = self.tabs[i].scene.hidden_clouds();
+            selected.retain(|entry| !concealed.contains(&entry.0));
             let single_handle = (selected.len() == 1
                 && !self.tabs[i].scene.is_layer_locked(selected[0].0)
                 && !self.tabs[i].scene.session.is_reference_only(selected[0].0)

@@ -87,8 +87,13 @@ impl Scene {
 
     /// The bounds of model space as the view worked in shows it, measured
     /// after [`Self::visible_block_bounds`], which measures the plan. `None`
-    /// where that is what the view shows.
-    pub(super) fn off_plan_bounds(&self, block: Handle) -> Option<(glam::DVec3, glam::DVec3)> {
+    /// where that is what the view shows. The `concealed` point clouds are
+    /// left out.
+    pub(super) fn off_plan_bounds(
+        &self,
+        block: Handle,
+        concealed: &hidden_clouds::HiddenClouds,
+    ) -> Option<(glam::DVec3, glam::DVec3)> {
         if block != self.model_space_block_handle() || !self.works_off_plan() {
             return None;
         }
@@ -96,7 +101,7 @@ impl Scene {
         if handles.is_empty() {
             return None;
         }
-        let mut bounds = self.plan_bounds_without(&handles);
+        let mut bounds = self.plan_bounds_without(&handles, concealed);
         for wires in self.off_plan_wires_of(block, &handles, None, 0).values() {
             camera_ops::fold_sane_bounds(&mut bounds, camera_ops::rendered_wire_bounds(wires, 0.0));
         }

@@ -796,6 +796,7 @@ impl OpenCADStudio {
                 &self.palettes.pc_manager,
                 &tab.scene.session.document,
                 &tab.scene.selected_handles_in_order(),
+                crate::ui::window::pc_manager::Views::of(&self.palettes.pc_manager, tab.id, &tab.scene),
                 width,
                 chrome,
             ),

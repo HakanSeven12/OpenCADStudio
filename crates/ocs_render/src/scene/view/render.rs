@@ -7388,6 +7388,8 @@ impl Scene {
         vp_mark("wires");
         let source_gen = self.tessellation.last_model_wire_gen.get();
         let styled_fill_source = Arc::clone(&base_arc);
+        // The point clouds this view alone does not show.
+        let concealed = inst.tile_idx.map(|tile| self.hidden_clouds_of(tile)).unwrap_or_default();
         // A content viewport of a sheet that displays its plot styles draws
         // the shared base, recoloured once for every view, and an overlay of
         // its own (`view_arena_base`): only the overlay needs recolouring.
@@ -7437,7 +7439,14 @@ impl Scene {
                 .wrapping_add(u64::from(inst.sheet_over)),
             None => styled_gen,
         };
-        let wire_patch = if sheet_split.is_some() {
+        // The frames of the point clouds this view does not show leave a copy
+        // of the set, under an id of its own.
+        let concealing = inst.tile_idx.and_then(|tile| self.wires_without_hidden_clouds(tile, &base_arc));
+        let (base_arc, wire_content_id, concealing) = match concealing {
+            Some((wires, sig)) => (wires, (wire_content_id ^ sig.rotate_left(13)).wrapping_mul(0x9E37_79B9_7F4A_7C15), true),
+            None => (base_arc, wire_content_id, false),
+        };
+        let wire_patch = if sheet_split.is_some() || concealing {
             None
         } else {
             self.model_wire_patch_for(wire_content_id)
@@ -7556,7 +7565,11 @@ impl Scene {
             && sheet_split.is_none()
             && !self.is_bounded_model_source(&styled_fill_source)
             && crate::scene::wire_gpu_patch_enabled())
-        .then(|| self.view_arena_base(inst, &all_wires, wire_content_id, &vp_frozen, overlay_styling))
+        .then(|| {
+            // The base holds the frames this view leaves out.
+            let clouds = if concealing { concealed.iter().copied().collect() } else { Default::default() };
+            self.view_arena_base(inst, &all_wires, wire_content_id, &vp_frozen, &clouds, overlay_styling)
+        })
         .flatten();
         // The set left unstyled above: drawn by the viewport itself after all,
         // it is recoloured whole; over the base, only its 3D faces, which the
@@ -7607,7 +7620,7 @@ impl Scene {
         // and a message there instead (drawn with the live overlays).
         let wireframe_2d = inst.render_mode == document::entities::ViewportRenderMode::Wireframe2D;
         let cloud_2d_wires = if wireframe_2d && show_live_overlay && !inst.paper_sheet {
-            self.point_cloud_2d_wires()
+            self.point_cloud_2d_wires(&concealed)
         } else {
             Vec::new()
         };
@@ -7959,6 +7972,7 @@ impl Scene {
                 &vp_frozen,
                 inst.paper_sheet || wireframe_2d,
                 view,
+                &concealed,
                 focus,
             )
         };
@@ -8127,6 +8141,15 @@ impl Scene {
         // size even while idle.
         let (interaction_selected, interaction_hover, interaction_sig) =
             self.cached_viewport_interaction_sets(show_interaction);
+        // A cloud selected in another view is not lit in one that hides it.
+        let lit = |set: Arc<rustc_hash::FxHashSet<Handle>>| {
+            if concealed.iter().any(|handle| set.contains(handle)) {
+                Arc::new(set.iter().copied().filter(|handle| !concealed.contains(handle)).collect())
+            } else {
+                set
+            }
+        };
+        let (interaction_selected, interaction_hover) = (lit(interaction_selected), lit(interaction_hover));
         Some(ViewportData {
             instance_id,
             reuse_visibility_buffers: self.session.current_layout == "Model"
@@ -9223,13 +9246,15 @@ fn camera_view_key(vp: &ViewportData) -> u64 {
 impl Scene {
     /// The shared base a view's wire arena draws and the overlay of the wires
     /// only it shows: `None` for a view whose set is the base itself, or one
-    /// filtered past it (frozen layers, layer overrides).
+    /// filtered past it (frozen layers, layer overrides). `clouds` are the
+    /// point clouds a Model view hides, whose frames the base holds.
     fn view_arena_base(
         &self,
         inst: &crate::scene::ViewportInstance,
         all_wires: &Arc<Vec<WireModel>>,
         view_content: u64,
         frozen: &rustc_hash::FxHashSet<Handle>,
+        clouds: &rustc_hash::FxHashSet<Handle>,
         restyle_overlay: bool,
     ) -> Option<ArenaBase> {
         // Model tiles normally draw their complete resident set directly.
@@ -9266,6 +9291,9 @@ impl Scene {
         // the base too, once for every view.
         let (base, gen) = self.display_styled_wires(base, gen);
         let mut frozen_view = None;
+        if !clouds.is_empty() {
+            frozen_view = Some(self.frozen_view_hidden(clouds, &[])?);
+        }
         if inst.tile_idx.is_none() {
             let viewport = (!inst.handle.is_null()).then_some(inst.handle)?;
             let restyled = if self.viewport_style_key(Some(viewport)) != 0 {

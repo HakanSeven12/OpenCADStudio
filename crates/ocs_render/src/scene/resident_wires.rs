@@ -123,6 +123,7 @@ impl Scene {
         resident
             + t.model_view_wires.borrow().as_ref().map_or(0, |view| view.bytes)
             + t.off_plan_wires.borrow().iter().map(|kept| kept.bytes).sum::<usize>()
+            + self.hidden_cloud_wire_bytes()
     }
 
     /// Conservative byte estimate for the retained sets that drive eviction.
@@ -212,6 +213,7 @@ impl Scene {
         drop(sets);
         bytes += t.model_view_wires.borrow().as_ref().map_or(0, |view| view.bytes);
         bytes += t.off_plan_wires.borrow().iter().map(|kept| kept.bytes).sum::<usize>();
+        bytes += self.hidden_cloud_wire_bytes();
         let keep_memo = beside_model && self.memo_rides_on_model_base(model);
         let resident = t.resident_tess_memo.borrow();
         let culled = t.tess_memo.borrow();
@@ -306,6 +308,7 @@ impl Scene {
 
         let c = &mut *self.caches;
         c.overlay_cache.get_mut().clear();
+        c.hidden_cloud_wires.get_mut().clear();
         *c.interaction_index_cache.get_mut() = Vec::new();
         c.interaction_base_index_cache.get_mut().take();
         c.interaction_overlay_index_cache.get_mut().take();

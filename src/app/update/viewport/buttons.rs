@@ -416,7 +416,7 @@ impl OpenCADStudio {
                     (cam.view_proj_rte(bounds), cam.eye())
                 }
             };
-            let wires = self.tabs[i].scene.hit_test_wires().near(
+            let wires = self.tabs[i].scene.pick_wires_near(
                 self.cursor_model_point(i, &edit_cam, p, bounds),
                 crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box) * 2.0,
                 view_rot,
@@ -645,7 +645,7 @@ impl OpenCADStudio {
                 let cam = self.tabs[i].scene.view_state.camera.borrow();
                 (cam.view_proj_rte(bounds), cam.eye())
             };
-            let wires = self.tabs[i].scene.hit_test_wires().near(
+            let wires = self.tabs[i].scene.pick_wires_near(
                 self.cursor_model_point(i, &None, p, bounds),
                 crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box) * 2.0,
                 view_rot,
@@ -687,7 +687,7 @@ impl OpenCADStudio {
                 let cam = self.tabs[i].scene.view_state.camera.borrow();
                 (cam.view_proj_rte(bounds), cam.eye())
             };
-            let wires = self.tabs[i].scene.hit_test_wires().near(
+            let wires = self.tabs[i].scene.pick_wires_near(
                 self.cursor_model_point(i, &None, p, bounds),
                 crate::ui::overlay::pick_box_aperture_px(self.prefs.pick_box) * 2.0,
                 view_rot,

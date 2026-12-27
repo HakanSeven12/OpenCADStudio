@@ -1,6 +1,7 @@
 // Camera / view operations on `Scene`: zoom, fit-all, named-view restore,
 // camera<->document sync, and per-tile grid/snap. (The actual screen-space
 // hit-testing lives in `scene::pick::hit_test`.)
+use super::hidden_clouds::HiddenClouds;
 use super::point_table::PointTable;
 use super::*;
 
@@ -87,11 +88,14 @@ impl WireExtents {
     }
 
     /// Bounds of everything measured, and the infinite lines' base points.
-    fn total(&self) -> (Option<(glam::DVec3, glam::DVec3)>, Vec<glam::DVec3>) {
+    /// The `concealed` point clouds are left out.
+    fn total(&self, concealed: &HiddenClouds) -> (Option<(glam::DVec3, glam::DVec3)>, Vec<glam::DVec3>) {
         let mut bounds = self.loose;
         fold_sane_bounds(&mut bounds, self.points.1);
-        for &pair in self.per_handle.values() {
-            fold_sane_bounds(&mut bounds, Some(pair));
+        for (handle, &pair) in &self.per_handle {
+            if !concealed.contains(handle) {
+                fold_sane_bounds(&mut bounds, Some(pair));
+            }
         }
         (bounds, self.infinite.values().flatten().copied().collect())
     }
@@ -1445,21 +1449,23 @@ impl Scene {
 
         let metric = self.drawing_is_metric();
         // The entries are in another order than the panes were (the active one
-        // is first), and they do not hold the 2D lock: find it by the rectangle.
+        // is first), and they hold neither the 2D lock nor the hidden point
+        // clouds: find them by the rectangle.
         let old_tiles = self.view_state.model_tiles.borrow().clone();
-        let plan_lock = |vp: &document::tables::VPort| {
+        let of_session = |vp: &document::tables::VPort| {
             old_tiles
                 .iter()
                 .find(|tile| {
                     let (ll, ur) = Self::tile_rect_to_vport(tile.rect);
                     Self::vport_rect_matches(vp, ll, ur)
                 })
-                .map(|tile| tile.plan_lock.clone())
+                .map(|tile| (tile.plan_lock.clone(), Arc::clone(&tile.hidden_clouds)))
                 .unwrap_or_default()
         };
         let tiles: Vec<ModelTile> = active_vports
             .iter()
             .filter_map(|vp| {
+                let (plan_lock, hidden_clouds) = of_session(vp);
                 self.camera_from_vport(vp).map(|cam| ModelTile {
                     rect: Self::vport_to_tile_rect(vp.lower_left, vp.upper_right),
                     camera: cam,
@@ -1467,7 +1473,8 @@ impl Scene {
                     grid_on: vp.grid_on,
                     snap_on: vp.snap_on,
                     spacing: ViewSpacing::of_vport(vp, metric),
-                    plan_lock: plan_lock(vp),
+                    plan_lock,
+                    hidden_clouds,
                     geo_map: live_map::GeoMapMode::of_viewport(&self.session.document, vp.handle),
                 })
             })
@@ -2158,7 +2165,18 @@ impl Scene {
         block: Handle,
         allow_build: bool,
     ) -> Option<Option<(glam::DVec3, glam::DVec3)>> {
-        self.visible_block_bounds_opts(block, allow_build, allow_build)
+        self.visible_block_bounds_opts(block, allow_build, allow_build, &HiddenClouds::default())
+    }
+
+    /// [`Scene::visible_block_bounds`] as a view that hides the `concealed`
+    /// point clouds shows it: Zoom Extents does not reach for a cloud the
+    /// user cannot see.
+    pub(super) fn block_bounds_in_view(
+        &self,
+        block: Handle,
+        concealed: &HiddenClouds,
+    ) -> Option<(glam::DVec3, glam::DVec3)> {
+        self.visible_block_bounds_opts(block, true, true, concealed).flatten()
     }
 
     /// The model's extents as a save stamps them: measured from a resident
@@ -2167,7 +2185,7 @@ impl Scene {
     /// (~400 ms on every autosave of a large drawing).
     pub fn model_extents_for_save(&self) -> Option<(glam::DVec3, glam::DVec3)> {
         let model = self.model_space_block_handle();
-        self.visible_block_bounds_opts(model, false, true)
+        self.visible_block_bounds_opts(model, false, true, &HiddenClouds::default())
             .flatten()
             .or_else(|| self.visible_block_bounds(model))
     }
@@ -2177,6 +2195,7 @@ impl Scene {
         block: Handle,
         allow_build: bool,
         measure_nonwire: bool,
+        concealed: &HiddenClouds,
     ) -> Option<Option<(glam::DVec3, glam::DVec3)>> {
         if block.is_null() {
             return Some(None);
@@ -2279,13 +2298,13 @@ impl Scene {
         // Infinite display segments do not contribute to drawing extents;
         // their base points are a fallback for otherwise empty drawings.
         let (wire_bounds, infinite_base) = if block == self.model_space_block_handle() {
-            self.model_wire_bounds(block, scale, allow_build)?
+            self.model_wire_bounds(block, scale, allow_build, concealed)?
         } else {
             let wires = self.resident_wires_for(&self.view_spec(block, None, scale, None, None));
             let mut extents = WireExtents::default();
             extents.add_wires(&self.session.document, None, &wires.wires, &mut StubBounds::new());
             extents.add_points(&wires.points);
-            extents.total()
+            extents.total(concealed)
         };
         fold!(wire_bounds);
 
@@ -2448,13 +2467,14 @@ impl Scene {
         block: Handle,
         scale: Option<Handle>,
         allow_build: bool,
+        concealed: &HiddenClouds,
     ) -> Option<(Option<(glam::DVec3, glam::DVec3)>, Vec<glam::DVec3>)> {
         // An edit naming more entities than this refolds the whole set.
         const PATCH_LIMIT: usize = 16_384;
         let epoch = self.epochs.geometry_epoch;
         if let Some(cached) = self.caches.model_wire_extents.borrow().as_ref() {
             if cached.epoch == epoch {
-                return Some(cached.total());
+                return Some(cached.total(concealed));
             }
         }
         let built = allow_build.then(|| self.resident_wires_for(&self.view_spec(block, None, scale, None, None)));
@@ -2548,16 +2568,30 @@ impl Scene {
         if let Some(extents) = cache.as_mut() {
             extents.add_points(points);
         }
-        cache.as_ref().map(WireExtents::total)
+        cache.as_ref().map(|extents| extents.total(concealed))
     }
 
-    /// The bounds of model space last measured, without `handles`.
-    pub(super) fn plan_bounds_without(&self, handles: &HashSet<Handle>) -> Option<(glam::DVec3, glam::DVec3)> {
+    /// [`Self::block_bounds_in_view`], of what the view worked in shows of it
+    /// where that does not look straight down.
+    pub(super) fn bounds_shown(&self, block: Handle, concealed: &HiddenClouds) -> Option<(glam::DVec3, glam::DVec3)> {
+        // First: the other reads what this one measures.
+        let plan = self.block_bounds_in_view(block, concealed);
+        self.off_plan_bounds(block, concealed).or(plan)
+    }
+
+    /// The bounds of model space last measured, without `handles` and the
+    /// `concealed` point clouds.
+    pub(super) fn plan_bounds_without(
+        &self,
+        handles: &HashSet<Handle>,
+        concealed: &HiddenClouds,
+    ) -> Option<(glam::DVec3, glam::DVec3)> {
         let mut bounds = self.kept_model_nonwire_bounds().flatten();
         if let Some(extents) = self.caches.model_wire_extents.borrow().as_ref() {
             fold_sane_bounds(&mut bounds, extents.loose);
             fold_sane_bounds(&mut bounds, extents.points.1);
-            for (_, &pair) in extents.per_handle.iter().filter(|(handle, _)| !handles.contains(handle)) {
+            let shown = |handle: &Handle| !handles.contains(handle) && !concealed.contains(handle);
+            for (_, &pair) in extents.per_handle.iter().filter(|(handle, _)| shown(handle)) {
                 fold_sane_bounds(&mut bounds, Some(pair));
             }
         }
@@ -2603,9 +2637,8 @@ impl Scene {
             return;
         }
 
-        let block = self.current_layout_block_handle();
-        let plan = self.visible_block_bounds(block);
-        let Some((min, mut max)) = self.off_plan_bounds(block).or(plan) else {
+        let shown = self.bounds_shown(self.current_layout_block_handle(), &self.hidden_clouds());
+        let Some((min, mut max)) = shown else {
             // Nothing usable to fit: leave the camera where it is.
             return;
         };
@@ -2653,9 +2686,7 @@ impl Scene {
             self.fit_all();
             return;
         }
-        let block = self.current_layout_block_handle();
-        let plan = self.visible_block_bounds(block);
-        let mut bounds = self.off_plan_bounds(block).or(plan);
+        let mut bounds = self.bounds_shown(self.current_layout_block_handle(), &self.hidden_clouds());
         for point in points.iter().copied().filter(|point| point.is_finite()) {
             bounds = Some(match bounds {
                 Some((min, max)) => (min.min(point), max.max(point)),
@@ -2693,6 +2724,17 @@ impl Scene {
         let Some((min, max)) = self.view_state.camera.borrow().fitted_model_bounds() else {
             return;
         };
+        // A view that hides other point clouds than the current one has
+        // extents of its own.
+        let current = self.hidden_clouds();
+        let own: Vec<Option<(glam::DVec3, glam::DVec3)>> = (0..self.view_state.model_tiles.borrow().len())
+            .map(|tile| {
+                let hidden = self.hidden_clouds_of(tile);
+                (hidden != current)
+                    .then(|| self.bounds_shown(self.current_layout_block_handle(), &hidden))
+                    .flatten()
+            })
+            .collect();
 
         let (canvas_w, canvas_h) = self.selection.borrow().view.vp_size;
         let fallback = self.view_state.last_render_aspect.get().max(0.01);
@@ -2723,6 +2765,8 @@ impl Scene {
             } else {
                 let pixels = (tile.rect.width * canvas_w, tile.rect.height * canvas_h);
                 let pixels = (pixels.0 > 0.0 && pixels.1 > 0.0).then_some(pixels);
+                let (min, max) = own.get(index).copied().flatten().unwrap_or((min, max));
+                let max = if min == max { max + glam::DVec3::ONE } else { max };
                 tile.camera.fit_to_bounds_bordered(min, max, aspect, pixels);
             }
         }

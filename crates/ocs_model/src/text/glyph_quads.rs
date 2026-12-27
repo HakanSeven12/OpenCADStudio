@@ -142,42 +142,29 @@ fn layout_with(
 
     use crate::text::lff::{tokenize_run, Deco, Op, Tok};
 
-    // Decoration line positions (glyph units) and half-thickness — mirror the
-    // stroke tessellator's constants so SDF decorations align with strokes.
-    const UNDER_Y: f32 = -1.5;
-    const OVER_Y: f32 = 10.5;
-    const STRIKE_Y: f32 = 4.5;
+    // Half the thickness of a decoration line (glyph units).
     const DECO_HALF: f32 = 0.35;
 
     let face = Face::resolve(font_name);
+    let family = face.drawn_name(font_name);
     let mut cursor_x = 0.0f32;
     let mut quads = Vec::new();
     // Open decoration runs (pen x where each turned on) and the spans to draw.
-    let mut under: Option<f32> = None;
-    let mut over: Option<f32> = None;
-    let mut strike: Option<f32> = None;
-    let mut decos: Vec<(f32, f32, f32)> = Vec::new(); // (start_x, end_x, y)
+    let mut open: [Option<f32>; 3] = [None; 3];
+    let mut decos: Vec<(f32, f32, Deco)> = Vec::new(); // (start_x, end_x, line)
 
     // Same token walk as `tessellate_text_run` (LFF branch): DXF `%%` specials
-    // resolve to glyphs, spaces/missing advance the pen, decoration toggles
+    // resolve to glyphs, spaces advance the pen, decoration toggles
     // open/close underline / overline / strikethrough runs.
     for tok in tokenize_run(text) {
         let ch = match tok {
             Tok::Glyph(c) => c,
             Tok::Space => {
-                cursor_x += face.word_spacing();
-                continue;
-            }
-            Tok::Missing => {
-                cursor_x += 6.0 + face.letter_spacing() * tracking;
+                cursor_x += face.step(' ', None, tracking);
                 continue;
             }
             Tok::Deco(deco, op) => {
-                let (slot, y) = match deco {
-                    Deco::Under => (&mut under, UNDER_Y),
-                    Deco::Over => (&mut over, OVER_Y),
-                    Deco::Strike => (&mut strike, STRIKE_Y),
-                };
+                let slot = &mut open[deco as usize];
                 match op {
                     Op::On => {
                         if slot.is_none() {
@@ -186,13 +173,13 @@ fn layout_with(
                     }
                     Op::Off => {
                         if let Some(s) = slot.take() {
-                            decos.push((s, cursor_x, y));
+                            decos.push((s, cursor_x, deco));
                         }
                     }
                     Op::Toggle => {
                         *slot = match slot.take() {
                             Some(s) => {
-                                decos.push((s, cursor_x, y));
+                                decos.push((s, cursor_x, deco));
                                 None
                             }
                             None => Some(cursor_x),
@@ -202,7 +189,7 @@ fn layout_with(
                 continue;
             }
         };
-        match entry(font_name, ch, bold) {
+        match entry(&family, ch, bold) {
             Some(e) => {
                 let (lo, hi) = (e.plane_min, e.plane_max);
                 quads.push(GlyphQuad {
@@ -216,28 +203,26 @@ fn layout_with(
                     uv_max: e.uv_max,
                     pen: e.pen,
                 });
-                cursor_x += e.advance + face.spacing_after(ch) * tracking;
+                cursor_x += face.step(ch, Some(e.advance), tracking);
             }
             None => {
                 // No ink (whitespace glyph) or atlas full: advance only.
-                cursor_x += match face.glyph(ch) {
-                    Some(g) => g.advance + face.spacing_after(ch) * tracking,
-                    None => 6.0 + face.letter_spacing() * tracking,
-                };
+                cursor_x += face.step(ch, face.glyph(ch).map(|g| g.advance), tracking);
             }
         }
     }
 
     let pen_advance = (cursor_x * scale * wf).abs();
     // Any decoration still open at the end runs to the final pen position.
-    for (slot, y) in [(under, UNDER_Y), (over, OVER_Y), (strike, STRIKE_Y)] {
-        if let Some(s) = slot {
-            decos.push((s, cursor_x, y));
+    for deco in [Deco::Under, Deco::Over, Deco::Strike] {
+        if let Some(s) = open[deco as usize] {
+            decos.push((s, cursor_x, deco));
         }
     }
     // Decoration lines: thin quads sampling the atlas's solid texel so the SDF
     // shader fills them solid in the run colour.
-    for (s, e, y) in decos {
+    for (s, e, deco) in decos {
+        let y = face.decoration_rows()[deco as usize];
         quads.push(GlyphQuad {
             corners: [
                 xform(s, y - DECO_HALF, 0.0),
@@ -252,49 +237,6 @@ fn layout_with(
     }
 
     (quads, pen_advance)
-}
-
-/// The boxes of a run's glyphs without the margin the atlas tiles have round
-/// their ink, for the box of a text (its mask and frame). A box reaches at
-/// least from the baseline to the cap height, as the extents of a line do;
-/// what hangs below or stands above adds to it. The arguments are those the
-/// run was laid out with.
-pub fn ink_quads(
-    quads: &[GlyphQuad],
-    height: f32,
-    rotation: f32,
-    width_factor: f32,
-    oblique_angle: f32,
-) -> Vec<GlyphQuad> {
-    let margin = crate::text::sdf_atlas::SPREAD_UNITS * height / 9.0;
-    let across = margin * width_factor;
-    let lean = margin * oblique_angle.tan();
-    let (sin_r, cos_r) = rotation.sin_cos();
-    quads
-        .iter()
-        .map(|quad| {
-            // A decoration line is drawn to its edge: it has no margin.
-            let tile = quad.uv_min != quad.uv_max;
-            let mut bounds = [f32::MAX, 0.0, f32::MIN, height];
-            for (corner, (sx, sy)) in
-                quad.corners.iter().zip([(1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)])
-            {
-                let mut x = corner[0] * cos_r + corner[1] * sin_r;
-                let mut y = corner[1] * cos_r - corner[0] * sin_r;
-                if tile {
-                    x += sx * across + sy * lean;
-                    y += sy * margin;
-                }
-                bounds = [bounds[0].min(x), bounds[1].min(y), bounds[2].max(x), bounds[3].max(y)];
-            }
-            let [x0, y0, x1, y1] = bounds;
-            GlyphQuad {
-                corners: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
-                    .map(|[x, y]| [x * cos_r - y * sin_r, x * sin_r + y * cos_r]),
-                ..*quad
-            }
-        })
-        .collect()
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────

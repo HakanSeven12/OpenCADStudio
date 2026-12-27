@@ -154,23 +154,28 @@ impl MTextEditorState {
 
     /// The editor frame's top and bottom edges in the layout frame (y up from
     /// the text location): the text that prints with half a text height round
-    /// it, down to the last line (an empty one included), and at least 1.8
-    /// text heights deep so a short text has room to grow.
+    /// it, down to the last line, and at least 1.8 text heights deep so a short
+    /// text has room to grow. An empty line takes one text height of it, however
+    /// high the group that holds it.
     pub(in crate::app) fn frame_extent(&self) -> (f32, f32) {
         let height = self.text_height() as f32;
         let padding = height * 0.5;
-        let top = self
-            .inked_boxes()
-            .iter()
-            .map(|b| b.ymax)
-            .fold(0.0_f32, f32::max)
-            + padding;
-        let bottom = self
+        let inked = self.inked_boxes();
+        let mut printed: Vec<f32> = inked.iter().map(|b| b.baseline).collect();
+        printed.dedup();
+        let empty = self
             .glyph_boxes
             .iter()
-            .map(|b| b.ymin)
-            .fold(-height * 1.8, f32::min)
-            - padding;
+            .filter(|slot| !printed.contains(&slot.baseline))
+            .map(|slot| [slot.ymin.max(slot.ymax - height), slot.ymax]);
+        let [bottom, top] = inked
+            .iter()
+            .map(|b| [b.ymin, b.ymax])
+            .chain(empty)
+            .reduce(|a, b| [a[0].min(b[0]), a[1].max(b[1])])
+            .unwrap_or_default();
+        let bottom = bottom.min(top.min(0.0) - height * 1.8) - padding;
+        let top = top + padding;
         let fixed_height = self
             .rect_height
             .trim()
@@ -448,16 +453,20 @@ impl crate::app::OpenCADStudio {
                         t.drawing_direction = mt.drawing_direction;
                     }
                     Some(EntityType::MultiLeader(ml)) => {
-                        ml.context.text_string = mt.value;
+                        crate::entities::multileader::set_text(ml, mt.value);
                         ml.context.text_height = mt.height;
                         ml.context.line_spacing_factor = mt.line_spacing_factor;
                         ml.context.line_spacing_style = mt.line_spacing_style;
                         if keep_width && mt.rectangle_width > 0.0 {
-                            ml.context.text_width = mt.rectangle_width;
+                            crate::entities::multileader::set_text_width(ml, mt.rectangle_width);
                         }
                     }
                     _ => unreachable!("target checked before the change"),
                 }
+                crate::entities::multileader_text::settle_in(
+                    &mut self.tabs[i].scene.session.document,
+                    h,
+                );
                 if let Some((host, value)) = pending_fields {
                     host.save(&mut self.tabs[i].scene.session.document, h, &value);
                 }

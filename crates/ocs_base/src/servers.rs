@@ -176,7 +176,13 @@ fn web_server(raw: &str) -> Option<String> {
 /// The server of a Windows network path. Windows takes both slashes, and it
 /// has longer forms for the same path: `\\?\UNC\server\share`.
 fn network_server(raw: &str) -> Option<String> {
-    let path = raw.trim().replace('/', "\\");
+    // Every form starts with a slash. A local path leaves here without a
+    // copy: a text asks about its font file at each letter.
+    let raw = raw.trim();
+    if !raw.starts_with(['/', '\\']) {
+        return None;
+    }
+    let path = raw.replace('/', "\\");
     let device = ["\\\\?\\", "\\\\.\\", "\\??\\"]
         .iter()
         .find_map(|prefix| path.strip_prefix(prefix));

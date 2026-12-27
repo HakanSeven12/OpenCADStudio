@@ -189,6 +189,6 @@ fn a_new_attribute_follows_a_backward_style() {
     let EntityType::AttributeDefinition(attribute) = entity else {
         unreachable!()
     };
-    // Drawn as the style XOR its own flags: a copy of the style's would cancel it.
+    // The style's flags draw it so; its own would outlast a change of them.
     assert_eq!(attribute.text_generation_flags, 0);
 }

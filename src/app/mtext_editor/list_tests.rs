@@ -151,10 +151,11 @@ fn an_imported_list_is_continued_and_turned_off_whole() {
 fn a_list_item_body_starts_at_the_hanging_indent() {
     let mut app = app("ab");
     let _ = app.update(Message::MText(MTextMsg::List(Some(ListKind::Bullet))));
-    // Marker at the margin, text at 3 text heights (2.5 × 3).
+    // Marker at the margin, text at 3 text heights (2.5 × 3): the ink of its
+    // first letter, whose box starts a side bearing before it.
     let boxes = &ed(&app).glyph_boxes;
     let body = boxes.iter().find(|b| b.vis == 2).unwrap();
-    assert!((body.xmin - 7.5).abs() < 0.05, "{}", body.xmin);
+    assert!((7.0..=7.5).contains(&body.xmin), "{}", body.xmin);
     let marker = boxes.iter().find(|b| b.vis == 0).unwrap();
     assert!(marker.xmin < 0.5, "{}", marker.xmin);
 }

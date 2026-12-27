@@ -69,7 +69,7 @@ impl OpenCADStudio {
             upper,
             lower,
             style,
-            position: raw_tools::stack_position_of(&ed.content.text()),
+            position: raw_tools::stack_position_of(&props),
             size: format!("{percent}%"),
             range: (range.start, range.end),
         })

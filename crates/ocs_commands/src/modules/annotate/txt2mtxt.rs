@@ -15,7 +15,11 @@ use document::entities::{
 use document::types::Vector3;
 use document::{Document, EntityType, Handle};
 
-use crate::entities::text_support::{resolve_dxf_special_chars, text_local_bounds};
+use crate::entities::text_support::{
+    mtext_visible_text, resolve_dxf_special_chars, text_local_bounds,
+};
+use ocs_model::text::lff::Deco;
+use ocs_model::text::signs::{Sign, Signs};
 
 /// What the command does to the drawing.
 pub struct Txt2MtxtPlan {
@@ -35,6 +39,7 @@ struct Piece<'a> {
     rotation: f64,
     /// Box in the frame: left, right, last baseline, top.
     rect: [f64; 4],
+    first_baseline: f64,
 }
 
 impl Piece<'_> {
@@ -62,9 +67,9 @@ impl Piece<'_> {
 
     /// First and last baselines, as heights in a frame turned by `angle`.
     fn baselines(&self, angle: f64) -> (f64, f64) {
-        let [l, _, b, t] = self.rect;
+        let [l, _, b, _] = self.rect;
         (
-            up(self.point(l, t - self.height), angle),
+            up(self.point(l, self.first_baseline), angle),
             up(self.point(l, b), angle),
         )
     }
@@ -76,54 +81,51 @@ fn up(p: [f64; 2], angle: f64) -> f64 {
     -p[0] * s + p[1] * c
 }
 
-/// A TEXT value as MTEXT content: `%%u` / `%%o` / `%%k` become underline /
-/// overline / strikethrough switches, braces are escaped, other `%%` codes stay, and a backslash is
-/// dropped unless it starts a `\U+` / `\M+` character code.
+/// A TEXT value as MTEXT content: the lines along it (`%%u`, `%%o`, `%%k`) become
+/// the switches of an MTEXT, and its other `%%` codes what they draw. A backslash
+/// is dropped unless it starts a `\U+` / `\M+` character code.
 fn text_content(value: &str) -> String {
-    let chars: Vec<char> = value.chars().collect();
-    let (mut under, mut over, mut strike) = (false, false, false);
+    let signs: Vec<Sign> = Signs(value).collect();
+    let mut on = [false; 3];
     let mut out = String::new();
-    let mut i = 0;
-    while i < chars.len() {
-        let ch = chars[i];
-        let next = chars.get(i + 1).copied();
-        if ch == '%' && next == Some('%') {
-            match chars.get(i + 2).map(|c| c.to_ascii_lowercase()) {
-                Some('u') => {
-                    out.push_str(if under { "\\l" } else { "\\L" });
-                    under = !under;
-                    i += 3;
-                    continue;
-                }
-                Some('o') => {
-                    out.push_str(if over { "\\o" } else { "\\O" });
-                    over = !over;
-                    i += 3;
-                    continue;
-                }
-                Some('k') => {
-                    out.push_str(if strike { "\\k" } else { "\\K" });
-                    strike = !strike;
-                    i += 3;
-                    continue;
-                }
-                _ => {}
+    for (i, sign) in signs.iter().enumerate() {
+        match *sign {
+            Sign::Line(line) => {
+                let on = &mut on[line as usize];
+                *on = !*on;
+                let (starts, ends) = match line {
+                    Deco::Under => ("\\L", "\\l"),
+                    Deco::Over => ("\\O", "\\o"),
+                    Deco::Strike => ("\\K", "\\k"),
+                };
+                out.push_str(if *on { starts } else { ends });
             }
+            Sign::Char('\\') => {
+                let is = |at: usize, chars: &str| {
+                    matches!(signs.get(at), Some(Sign::Char(ch)) if chars.contains(*ch))
+                };
+                if is(i + 1, "UM") && is(i + 2, "+") {
+                    out.push('\\');
+                }
+            }
+            Sign::Char(ch) => push_literal(&mut out, ch),
         }
-        match ch {
-            '{' | '}' => {
-                out.push('\\');
-                out.push(ch);
-            }
-            '\\' if matches!(next, Some('U' | 'M')) && chars.get(i + 2) == Some(&'+') => {
-                out.push(ch)
-            }
-            '\\' => {}
-            _ => out.push(ch),
-        }
-        i += 1;
     }
     out
+}
+
+/// Writes `ch` so that an MTEXT draws it.
+fn push_literal(out: &mut String, ch: char) {
+    match ch {
+        '\\' | '{' | '}' => out.extend(['\\', ch]),
+        '\u{A0}' => out.push_str("\\~"),
+        '\t' => out.push_str("^I"),
+        // A sign drawn by its code has the shape the font keeps for it, and
+        // two percent signs of the text start none.
+        '∅' => out.push_str("%%c"),
+        '%' if out.ends_with('%') => out.push_str("\\U+0025"),
+        _ => out.push(ch),
+    }
 }
 
 fn piece<'a>(handle: Handle, entity: &'a EntityType, doc: &Document) -> Option<Piece<'a>> {
@@ -138,7 +140,7 @@ fn piece<'a>(handle: Handle, entity: &'a EntityType, doc: &Document) -> Option<P
                 &resolve_dxf_special_chars(&t.value),
                 p.height,
                 p.width_factor,
-                p.oblique_angle,
+                p.oblique,
             )
             .map_or(0.0, |b| b.ink_max[0] as f64);
             Some(Piece {
@@ -149,34 +151,13 @@ fn piece<'a>(handle: Handle, entity: &'a EntityType, doc: &Document) -> Option<P
                 origin: p.origin,
                 rotation: p.rotation as f64,
                 rect: [0.0, right, 0.0, p.height as f64],
+                first_baseline: 0.0,
             })
         }
         EntityType::MText(m) => {
             let layout = crate::entities::mtext::layout_of(m, doc, false);
-            let width = layout.line_widths.iter().fold(0.0_f32, |a, w| a.max(*w)) as f64;
-            let anchor = match m.attachment_point {
-                AttachmentPoint::TopCenter
-                | AttachmentPoint::MiddleCenter
-                | AttachmentPoint::BottomCenter => 0.5,
-                AttachmentPoint::TopRight
-                | AttachmentPoint::MiddleRight
-                | AttachmentPoint::BottomRight => 1.0,
-                _ => 0.0,
-            };
-            // The block runs from the first line's cap height down to the
-            // last baseline, hung from the attachment point.
-            let lines = layout.line_count.max(1);
-            let block = m.height + (lines - 1) as f64 * layout.line_height as f64;
-            let top = match m.attachment_point {
-                AttachmentPoint::MiddleLeft
-                | AttachmentPoint::MiddleCenter
-                | AttachmentPoint::MiddleRight => block / 2.0,
-                AttachmentPoint::BottomLeft
-                | AttachmentPoint::BottomCenter
-                | AttachmentPoint::BottomRight => block,
-                _ => 0.0,
-            };
-            let left = -anchor * width;
+            let [left, _, right, top] = layout.block.map(f64::from);
+            let baselines = layout.line_baselines.iter().map(|y| f64::from(*y));
             Some(Piece {
                 handle,
                 entity,
@@ -184,7 +165,8 @@ fn piece<'a>(handle: Handle, entity: &'a EntityType, doc: &Document) -> Option<P
                 height: m.height,
                 origin: [m.insertion_point.x, m.insertion_point.y],
                 rotation: m.rotation,
-                rect: [left, left + width, top - block, top],
+                first_baseline: f64::from(layout.v_offset),
+                rect: [left, right, baselines.fold(top, f64::min), top],
             })
         }
         _ => None,
@@ -215,7 +197,7 @@ fn mtext_from(
     m.insertion_point = Vector3::new(at[0], at[1], z);
     m.height = height;
     m.rotation = rotation;
-    m.rectangle_width = 0.0;
+    crate::entities::mtext::set_width(&mut m, 0.0);
     m.attachment_point = AttachmentPoint::TopLeft;
     m.drawing_direction = DrawingDirection::ByStyle;
     m.line_spacing_style = LineSpacingStyle::AtLeast;
@@ -239,48 +221,27 @@ fn separate(p: &Piece, doc: &Document) -> Vec<EntityType> {
             vec![EntityType::MText(Box::new(m))]
         }
         EntityType::MText(m) => {
-            // The drawn words, grouped into lines by their baseline.
-            // ponytail: a line keeps only its words, not inline formatting.
-            let words = crate::entities::mtext::explode_mtext(m, doc);
-            let mut lines: Vec<(f64, Vec<(f64, &document::entities::Text)>)> = Vec::new();
-            for word in &words {
-                let EntityType::Text(t) = word else { continue };
-                let at = [t.insertion_point.x, t.insertion_point.y];
-                let (s, c) = m.rotation.sin_cos();
-                let along = at[0] * c + at[1] * s;
-                let v = up(at, m.rotation);
-                match lines
-                    .iter_mut()
-                    .find(|(base, _)| (base - v).abs() < m.height * 0.25)
-                {
-                    Some((_, line)) => line.push((along, t)),
-                    None => lines.push((v, vec![(along, t)])),
+            // ponytail: a line keeps only its text, not inline formatting.
+            let layout = crate::entities::mtext::layout_of(m, doc, false);
+            let shown: Vec<char> = mtext_visible_text(&m.value).chars().collect();
+            let line = |(i, chars): (usize, &std::ops::Range<usize>)| {
+                let text: String = shown.get(chars.clone())?.iter().collect();
+                let text = text.trim_end();
+                if text.trim().is_empty() {
+                    return None;
                 }
-            }
-            lines.sort_by(|a, b| b.0.total_cmp(&a.0));
-            // Line k hangs one line step below line k-1 from the block's top.
-            let step = (p.rect[3] - p.rect[2] - p.height) / (lines.len().max(2) - 1) as f64;
-            let origin_along = {
-                let (s, c) = m.rotation.sin_cos();
-                p.origin[0] * c + p.origin[1] * s
+                let mut value = String::with_capacity(text.len());
+                text.chars().for_each(|ch| push_literal(&mut value, ch));
+                let height = f64::from(layout.line_caps[i]);
+                let mut line = mtext_from(p.entity, value, p.origin, height, m.rotation);
+                // It hangs from the top of its letters.
+                let own = crate::entities::mtext::layout_of(&line, doc, false);
+                let up = layout.line_baselines[i] - own.v_offset;
+                let [x, y] = p.point(f64::from(layout.line_starts[i]), f64::from(up));
+                (line.insertion_point.x, line.insertion_point.y) = (x, y);
+                Some(EntityType::MText(Box::new(line)))
             };
-            lines
-                .into_iter()
-                .enumerate()
-                .map(|(k, (_, mut line))| {
-                    line.sort_by(|a, b| a.0.total_cmp(&b.0));
-                    let value = line
-                        .iter()
-                        .map(|(_, t)| t.value.as_str())
-                        .collect::<Vec<_>>()
-                        .join(" ");
-                    let at = p.point(line[0].0 - origin_along, p.rect[3] - k as f64 * step);
-                    let height = line[0].1.height;
-                    EntityType::MText(Box::new(mtext_from(
-                        p.entity, value, at, height, m.rotation,
-                    )))
-                })
-                .collect()
+            layout.line_chars.iter().enumerate().filter_map(line).collect()
         }
         _ => Vec::new(),
     }
@@ -412,11 +373,75 @@ impl Default for Txt2MtxtSettings {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use crate::entities::mtext::layout_of;
+
+    /// What the command makes of `value`, line by line, and the text it came from.
+    fn lines(value: &str, rotation: f64) -> (Document, MText, Vec<MText>) {
+        let document = Document::new();
+        let mut text = MText::with_value(value, Vector3::new(100.0, 50.0, 0.0));
+        text.height = 2.0;
+        text.rotation = rotation;
+        text.attachment_point = AttachmentPoint::MiddleCenter;
+        crate::entities::mtext::set_width(&mut text, 0.0);
+        let entity = EntityType::MText(Box::new(text.clone()));
+        let settings = Txt2MtxtSettings { combine: false, ..Default::default() };
+        let plan = plan(&[(Handle::NULL, &entity)], &document, settings).expect("a plan");
+        let added = plan.add.into_iter().map(|entity| match entity {
+            EntityType::MText(line) => *line,
+            other => panic!("{other:?}"),
+        });
+        (document, text, added.collect())
+    }
+
+    /// Where the lines of `text` start, in the drawing.
+    fn starts(text: &MText, document: &Document) -> Vec<[f64; 2]> {
+        let layout = layout_of(text, document, false);
+        let (sin, cos) = text.rotation.sin_cos();
+        let at = layout.line_starts.iter().zip(&layout.line_baselines);
+        at.map(|(x, y)| (f64::from(*x), f64::from(*y)))
+            .map(|(x, y)| {
+                let from = text.insertion_point;
+                [from.x + x * cos - y * sin, from.y + x * sin + y * cos]
+            })
+            .collect()
+    }
+
+    /// Letters of several scripts, borrowed ones and changes of format leave no
+    /// blanks in a word, and each line stays where it was drawn, whatever the
+    /// height of the others.
     #[test]
-    fn line_codes_become_switches() {
-        assert_eq!(
-            super::text_content("%%uA%%u %%oB%%o %%kC%%K"),
-            "\\LA\\l \\OB\\o \\KC\\k"
-        );
+    fn a_line_of_a_paragraph_is_a_text_of_its_own() {
+        for rotation in [0.0, std::f64::consts::FRAC_PI_2] {
+            let value = "кв.м  120m²{\\C1;x}y\\~z\\P\\P{\\H3x;A{B}}\\P\\{C\\}\\\\D";
+            let (document, text, lines) = lines(value, rotation);
+            let values: Vec<&str> = lines.iter().map(|line| line.value.as_str()).collect();
+            assert_eq!(values, ["кв.м  120m²xy\\~z", "AB", "\\{C\\}\\\\D"]);
+            assert!(lines.iter().map(|line| line.height).eq([2.0, 6.0, 2.0]));
+            let mut was = starts(&text, &document);
+            was.remove(1);
+            for (line, was) in lines.iter().zip(was) {
+                let [now] = starts(line, &document)[..] else {
+                    panic!("one line");
+                };
+                let off = (now[0] - was[0]).hypot(now[1] - was[1]);
+                assert!(off < 1e-3, "{:?} went from {was:?} to {now:?}", line.value);
+            }
+        }
+    }
+
+    /// What a TEXT draws, an MTEXT of the same content draws too.
+    #[test]
+    fn a_text_reads_the_same_as_a_paragraph() {
+        for (value, content) in [
+            ("50%%%", "50%"),
+            ("%%%%c", "%\\U+0025c"),
+            ("%%uA%%u%%oB%%kC", "\\LA\\l\\OB\\KC"),
+            ("%%uA%%u %%oB%%o %%kC%%K", "\\LA\\l \\OB\\o \\KC\\k"),
+            ("%%c20 5%%d %%065", "%%c20 5° A"),
+            ("{A}\\B\\U+00B2", "\\{A\\}B\\U+00B2"),
+        ] {
+            assert_eq!(text_content(value), content, "{value}");
+        }
     }
 }

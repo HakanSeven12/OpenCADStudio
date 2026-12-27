@@ -175,10 +175,15 @@ fn explode_entity_in_context(
         // The codec's explode_from_document refuses a MINSERT; expand it cell
         // by cell from the block's entities instead.
         EntityType::Insert(ins) => {
-            let pieces = ins
-                .block_entities_from_document(document)
-                .map(|entities| crate::entities::transform::explode_insert(document, ins, entities))
-                .unwrap_or_default()
+            let members = ins.block_entities_from_document(document).unwrap_or_default();
+            let mirrored = ins.x_scale() * ins.y_scale() < 0.0;
+            let by_landing = match mirrored {
+                true => labels_by_their_landing(&members, document),
+                false => Vec::new(),
+            };
+            let mut pieces = crate::entities::transform::explode_insert(document, ins, members);
+            settle_mirrored_labels(&by_landing, &mut pieces, document);
+            let pieces = pieces
                 .into_iter()
                 .filter(|entity| {
                     !crate::entities::construction::is_construction(entity.common())
@@ -848,11 +853,9 @@ fn explode_multileader(
     doc: &Document,
     anno_scale: f32,
 ) -> Vec<EntityType> {
-    use crate::entities::multileader::{
-        active_vertical_attachment, block_content_insert, mleader_v_anchor,
-    };
+    use crate::entities::multileader::block_content_insert;
+    use crate::entities::multileader_text::LeaderText;
     use crate::scene::convert::multileader_tess::MultiLeaderTess;
-    use crate::entities::text_support::MTextVAnchor;
     use document::entities::{mtext::{AttachmentPoint, DrawingDirection}, LeaderContentType};
     // Match color_or_inherit: ByLayer/ByBlock inherit the host's colour.
     let common_for = |color: document::types::Color| {
@@ -869,20 +872,26 @@ fn explode_multileader(
         }
         common
     };
-    let mut common = with_dim_linetype(
-        common_for(ml.line_color),
+    // The frame has the colour and the weight of the leader, but the linetype
+    // of the multileader (measured).
+    let mut frame_common = common_for(ml.line_color);
+    if let document::types::LineWeight::Value(v) = ml.line_weight {
+        if v >= 0 {
+            frame_common.line_weight = ml.line_weight;
+        }
+    }
+    let common = with_dim_linetype(
+        frame_common.clone(),
         doc,
         ml.line_type_handle.unwrap_or(Handle::NULL),
     );
-    if let document::types::LineWeight::Value(v) = ml.line_weight {
-        if v >= 0 {
-            common.line_weight = ml.line_weight;
-        }
-    }
-    // Render only leader geometry: keep text as MTEXT and blocks as INSERTs.
+    // Render only leader geometry, the first wire: keep text as MTEXT and
+    // blocks as INSERTs. A landing may run on to a text, so that stays.
     // Keep path segments even when they coincide with a filled arrow's outline.
     let mut geometry = ml.clone();
-    geometry.content_type = LeaderContentType::None;
+    if ml.content_type != LeaderContentType::MText {
+        geometry.content_type = LeaderContentType::None;
+    }
     geometry.context.arrowhead_size = 0.0;
     let tessellate = |geometry: &document::entities::MultiLeader| {
         crate::display::dim_geom::with_lines_to_tip(|| {
@@ -910,11 +919,10 @@ fn explode_multileader(
         .first()
         .map(|model| explode_leader_wire(model, common.clone()))
         .unwrap_or_default();
-    // The arrowheads: the leader drawn again with them and without its
-    // landing, less the runs the first pass already drew. A leader of type
-    // None draws neither, so only its content explodes.
+    // The arrowheads: the leader drawn again with them, less the runs the
+    // first pass already drew. A leader of type None draws neither, so only
+    // its content explodes.
     geometry.context.arrowhead_size = ml.context.arrowhead_size;
-    geometry.enable_landing = false;
     let arrows = tessellate(&geometry).into_iter().next();
     if let (Some(path), Some(mut model)) = (models.first(), arrows) {
         type Run = Vec<([f32; 3], [f32; 3])>;
@@ -949,81 +957,30 @@ fn explode_multileader(
         }
         model.points = points.into();
         model.points_low = points_low.into();
-        pieces.extend(explode_leader_wire(&model, common));
+        pieces.extend(explode_leader_wire(&model, common.clone()));
     }
     let ctx = &ml.context;
-    // Same stored-context correction and fallback scale as MultiLeaderTess.
-    let annotative = crate::entities::annotative::mleader_is_annotative(doc, ml);
-    let correction = if annotative && ctx.scale_factor.abs() > 1e-12 {
-        let ratio = anno_scale as f64 / ctx.scale_factor;
-        if ratio.is_finite() && ratio > 0.0 {
-            ratio
-        } else {
-            1.0
-        }
-    } else {
-        1.0
-    };
-    if ml.content_type == LeaderContentType::MText && !ctx.text_string.is_empty() {
-        let mut text = document::entities::MText::with_value(&ctx.text_string, ctx.text_location);
-        if annotative {
-            if let Some(root) = ctx.leader_roots.first() {
-                text.insertion_point.x = root.connection_point.x
-                    + (ctx.text_location.x - root.connection_point.x) * correction;
-                text.insertion_point.y = root.connection_point.y
-                    + (ctx.text_location.y - root.connection_point.y) * correction;
-            }
-        }
+    if let Some(shown) = LeaderText::shown(ml, doc, f64::from(anno_scale)) {
+        let placed = shown.placed();
+        let [x, y, z] = placed.insertion;
+        let mut text =
+            document::entities::MText::with_value(&ctx.text_string, Vector3::new(x, y, z));
         text.common = common_for(ctx.text_color);
-        text.height = if ctx.text_height > 0.0 {
-            ctx.text_height * correction
-        } else {
-            let scale = if annotative {
-                anno_scale as f64
-            } else if ml.scale_factor.abs() > 1e-12 {
-                ml.scale_factor
-            } else {
-                1.0
-            };
-            ml.text_height * scale
-        };
-        text.rectangle_width = ctx.text_width * correction;
-        let td = ctx.text_direction;
-        text.rotation = if td.x.abs() > 1e-9 || td.y.abs() > 1e-9 {
-            td.y.atan2(td.x)
-        } else {
-            ctx.text_rotation
-        };
-        if ml.text_direction_negative {
-            text.rotation += std::f64::consts::PI;
+        text.height = shown.height;
+        text.rectangle_width = ctx.text_width * shown.scale;
+        text.rotation = placed.rotation;
+        text.attachment_point = AttachmentPoint::from(ctx.text_attachment_point as i16);
+        if ctx.column_type != 0 {
+            let columns = &mut text.column_data;
+            columns.column_type = ctx.column_type;
+            columns.column_count = ctx.column_sizes.len().max(1) as i32;
+            columns.flow_reversed = ctx.column_flow_reversed;
+            columns.auto_height = ctx.text_height_automatic;
+            columns.width = ctx.column_width * shown.scale;
+            columns.gutter = ctx.column_gutter * shown.scale;
+            columns.heights = ctx.column_sizes.iter().map(|h| h * shown.scale).collect();
+            text.rectangle_height = Some(ctx.text_boundary_height * shown.scale);
         }
-        // Level horizontal contexts store the box's top corner; the renderer
-        // anchors those at the landing. Rotated/vertical text uses the stored anchor.
-        let row = if ml.text_attachment_direction
-            == document::entities::TextAttachmentDirectionType::Horizontal
-            && text.rotation.abs() < 1e-3
-            && !ctx.leader_roots.is_empty()
-        {
-            0
-        } else {
-            match mleader_v_anchor(active_vertical_attachment(ml)) {
-                MTextVAnchor::Top => 0,
-                MTextVAnchor::Bottom | MTextVAnchor::BottomOfTopLine => 6,
-                _ => 3,
-            }
-        };
-        let col = crate::entities::multileader::attachment_column(ctx.text_attachment_point);
-        text.attachment_point = [
-            AttachmentPoint::TopLeft,
-            AttachmentPoint::TopCenter,
-            AttachmentPoint::TopRight,
-            AttachmentPoint::MiddleLeft,
-            AttachmentPoint::MiddleCenter,
-            AttachmentPoint::MiddleRight,
-            AttachmentPoint::BottomLeft,
-            AttachmentPoint::BottomCenter,
-            AttachmentPoint::BottomRight,
-        ][row + col];
         text.style = ctx
             .text_style_handle
             .and_then(|h| doc.text_styles.iter().find(|s| s.handle == h))
@@ -1037,21 +994,26 @@ fn explode_multileader(
             document::entities::FlowDirectionType::ByStyle => DrawingDirection::ByStyle,
             _ => DrawingDirection::LeftToRight,
         };
+        // The line the leader carries on under the text.
+        if let Some(rule) = placed.rule {
+            let [from, to] = rule.map(|[x, y]| Vector3::new(x, y, z));
+            let mut line = document::entities::Line::from_points(from, to);
+            line.common = common;
+            pieces.push(EntityType::Line(line));
+        }
         // The frame explodes into its own polyline: the text box grown by the landing gap.
         if ml.text_frame {
-            let v_anchor = [
-                MTextVAnchor::Top,
-                MTextVAnchor::Middle,
-                MTextVAnchor::Bottom,
-            ][row / 3];
-            pieces.extend(text_frame_polyline(
-                &text,
-                doc,
-                col as f32 * 0.5,
-                v_anchor,
-                ctx.landing_gap.max(0.0) * correction,
-                common_for(ctx.text_color),
-            ));
+            let mut frame = LwPolyline::new();
+            frame.common = frame_common;
+            let [a, b, c, d] = placed.corners(placed.layout.block, shown.landing_gap());
+            frame.vertices = [d, c, b, a, d]
+                .map(|[x, y]| {
+                    document::entities::LwVertex::new(document::types::Vector2::new(x, y))
+                })
+                .to_vec();
+            frame.elevation = z;
+            frame.normal = text.normal;
+            pieces.push(EntityType::LwPolyline(frame));
         }
         pieces.push(EntityType::MText(Box::new(text)));
     } else {
@@ -1063,63 +1025,6 @@ fn explode_multileader(
         }
     }
     pieces
-}
-
-/// Frame `gap` outside an MTEXT's laid-out text: five vertices, last = first.
-fn text_frame_polyline(
-    text: &document::entities::MText,
-    doc: &Document,
-    h_anchor: f32,
-    v_anchor: crate::entities::text_support::MTextVAnchor,
-    gap: f64,
-    common: EntityCommon,
-) -> Option<EntityType> {
-    use crate::entities::text_support::{layout_mtext, resolve_text_style, MTextRenderOpts};
-    use document::entities::{mtext::DrawingDirection, LineSpacingStyle, LwVertex};
-    let style = resolve_text_style(&text.style, doc);
-    let layout = layout_mtext(&MTextRenderOpts {
-        layer_color: None,
-        columns: Default::default(),
-        value: &text.value,
-        insertion: [0.0, 0.0, 0.0],
-        height: text.height as f32,
-        rect_w: text.rectangle_width as f32,
-        rotation: 0.0,
-        style: &style,
-        attach_h_anchor: h_anchor,
-        v_anchor,
-        line_spacing_factor: text.line_spacing_factor as f32,
-        exact_line_spacing: matches!(text.line_spacing_style, LineSpacingStyle::Exactly),
-        rectangle_height: 0.0,
-        vertical_text: matches!(text.drawing_direction, DrawingDirection::TopToBottom),
-        want_glyph_boxes: false,
-        break_long_words: false,
-    });
-    let lb = layout.local_bounds;
-    if lb[0] > lb[2] || lb[1] > lb[3] {
-        return None;
-    }
-    let (sin, cos) = text.rotation.sin_cos();
-    let corner = |x: f32, y: f32| {
-        let (x, y) = (x as f64, y as f64);
-        LwVertex::new(document::types::Vector2::new(
-            text.insertion_point.x + x * cos - y * sin,
-            text.insertion_point.y + x * sin + y * cos,
-        ))
-    };
-    let (g, [x0, y0, x1, y1]) = (gap as f32, lb);
-    let mut frame = LwPolyline::new();
-    frame.common = common;
-    frame.vertices = vec![
-        corner(x0 - g, y1 + g),
-        corner(x1 + g, y1 + g),
-        corner(x1 + g, y0 - g),
-        corner(x0 - g, y0 - g),
-        corner(x0 - g, y1 + g),
-    ];
-    frame.elevation = text.insertion_point.z;
-    frame.normal = text.normal;
-    Some(EntityType::LwPolyline(frame))
 }
 
 fn explode_leader_wire(
@@ -1253,6 +1158,34 @@ fn explode_polyline2d(p: &Polyline2D) -> Vec<EntityType> {
         }
     }
     result
+}
+
+/// Of each label among the `members` of a block, whether its landing says where it
+/// stands there.
+fn labels_by_their_landing(members: &[EntityType], document: &Document) -> Vec<bool> {
+    let stored = members.iter().map(|member| document.get_entity(member.common().handle));
+    stored
+        .filter_map(|stored| match stored {
+            Some(EntityType::MultiLeader(label)) => {
+                Some(crate::entities::multileader_text::stands_by_its_landing(label, document))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// The labels among `pieces`, copies in order of those of a block that a mirrored
+/// reference placed, go by the size of their text where they did in the block.
+fn settle_mirrored_labels(by_landing: &[bool], pieces: &mut [EntityType], document: &Document) {
+    let labels = pieces.iter_mut().filter_map(|piece| match piece {
+        EntityType::MultiLeader(label) => Some(label),
+        _ => None,
+    });
+    for (label, by_landing) in labels.zip(by_landing.iter().cycle()) {
+        if *by_landing {
+            crate::entities::multileader_text::settle(label, document);
+        }
+    }
 }
 
 pub fn normalize_insert_entity(mut entity: EntityType) -> EntityType {
@@ -4221,7 +4154,85 @@ mod tests {
         root.connection_point = Vector3::new(10.0, 5.0, 0.0);
         root.direction = Vector3::new(1.0, 0.0, 0.0);
         root.landing_distance = 2.0;
+        // A context with a plane of its own keeps its text where it is stored.
+        ml.context.base_point = Vector3::new(10.0, 5.0, 0.0);
         ml
+    }
+
+    /// The line under the text comes along in the leader's colour, and a
+    /// leader whose landing is off ends where it is drawn to, at the end of it.
+    #[test]
+    fn multileader_explode_keeps_the_line_under_its_text() {
+        let mut ml = explode_test_multileader();
+        ml.context.arrowhead_size = 0.0;
+        ml.context.text_left_attachment = document::entities::TextAttachmentType::BottomLine;
+        ml.line_color = document::types::Color::from_index(1);
+        ml.enable_dogleg = false;
+        let lines = |ml: &document::entities::MultiLeader| -> Vec<_> {
+            let label = EntityType::MultiLeader(Box::new(ml.clone()));
+            explode_entity(&label, &Document::new())
+                .into_iter()
+                .filter_map(|piece| match piece {
+                    EntityType::Line(line) => Some(line),
+                    _ => None,
+                })
+                .collect()
+        };
+        let end = Vector3::new(12.0, 5.0, 0.0);
+        let [leader, under] = &lines(&ml)[..] else {
+            panic!("a leader and a line under its text");
+        };
+        assert_eq!((leader.start, leader.end), (Vector3::ZERO, end));
+        assert_eq!((under.start, under.end.y, under.common.color), (end, 5.0, ml.line_color));
+        assert!(under.end.x > ml.context.text_location.x, "it goes on to the text's far side");
+        ml.text_frame = true;
+        assert_eq!(lines(&ml).len(), 1, "a framed text has no line under it");
+    }
+
+    /// A label comes out of a block that has a base point of its own without the
+    /// plane it did not have, and out of a mirrored one it is still read, by its
+    /// landing.
+    #[test]
+    fn a_label_out_of_a_block_goes_by_its_landing() {
+        use crate::entities::multileader_text::{reading_angle, settle, stands_by_its_landing};
+        let mut document = Document::new();
+        let mut ml = explode_test_multileader();
+        ml.context.text_direction = Vector3::new(1.0, 0.0, 0.0);
+        settle(&mut ml, &document);
+        let mut block = document::tables::BlockRecord::new("NOTES");
+        block.handle = document.allocate_handle();
+        block.base_point = Vector3::new(100.0, 50.0, 0.0);
+        let owner = block.handle;
+        document.block_records.add(block).unwrap();
+        let mut bare = ml.clone();
+        bare.context.base_point = Vector3::ZERO;
+        for mut label in [ml, bare] {
+            label.common.owner_handle = owner;
+            document.add_entity(EntityType::MultiLeader(Box::new(label))).unwrap();
+        }
+        for (x, y, column) in [(1.0, 1.0, 0), (-1.0, 1.0, 2), (1.0, -1.0, 0), (-2.0, -2.0, 0)] {
+            let mut insert = document::entities::Insert::new("NOTES", Vector3::ZERO);
+            insert.set_x_scale(x);
+            insert.set_y_scale(y);
+            let labels: Vec<_> = explode_entity(&EntityType::Insert(insert), &document)
+                .into_iter()
+                .filter_map(|piece| match piece {
+                    EntityType::MultiLeader(label) => Some(label),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(labels.len(), 2);
+            assert_ne!(labels[0].context.base_point, Vector3::ZERO);
+            assert_eq!(labels[1].context.base_point, Vector3::ZERO, "it goes by its landing");
+            for label in &labels {
+                let point = label.context.text_attachment_point;
+                assert_eq!(crate::entities::multileader::attachment_column(point), column);
+                assert!(stands_by_its_landing(label, &document), "{x} by {y}");
+                // Turned over both ways it is turned round, not mirrored.
+                let upright = reading_angle(label).cos() > 0.0;
+                assert_eq!(upright, x * y < 0.0 || x > 0.0, "{x} by {y}");
+            }
+        }
     }
 
     #[test]
@@ -4259,7 +4270,7 @@ mod tests {
                     assert_eq!(text.rotation, std::f64::consts::FRAC_PI_2);
                     assert_eq!(
                         text.attachment_point,
-                        document::entities::mtext::AttachmentPoint::MiddleLeft
+                        document::entities::mtext::AttachmentPoint::TopLeft
                     );
                     assert_eq!(text.style, style_name);
                     assert_eq!(text.common.color, ml.common.color);

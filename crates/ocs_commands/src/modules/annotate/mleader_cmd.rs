@@ -352,12 +352,20 @@ impl MLeaderCommand {
                 line.path_type = self.path_type;
             }
         }
+        // The content picked first says where the landing ends, and the last
+        // point of the leader where the leader does.
+        if content_point.is_none() {
+            crate::entities::multileader::end_leaders_at_connection(&mut ml);
+        } else if let Some(root) = ml.context.leader_roots.first_mut() {
+            let landing = root.direction * root.landing_distance;
+            root.connection_point = ml.context.content_base_point - landing;
+        }
         normalize_content_context(&mut ml);
         if let Some(source) = &self.selected_mtext {
             let scale = self.display_scale.max(1.0e-12);
             ml.text_height = source.height / scale;
             ml.context.text_height = source.height;
-            ml.context.text_width = source.rectangle_width;
+            ml.context.text_width = crate::entities::mtext::defined_width(source);
             ml.context.text_rotation = source.rotation;
             ml.context.text_direction = source
                 .dwg_x_direction
@@ -1267,12 +1275,8 @@ fn place_block_content(
         return;
     };
     let dir = root.direction;
-    // The block sits one landing gap past the landing's end.
-    let landing = if ml.enable_landing {
-        root.landing_distance
-    } else {
-        0.0
-    } + ml.context.landing_gap.max(0.0);
+    // The block sits at the landing's end, drawn or not.
+    let landing = root.landing_distance;
     let factor = if ml.context.scale_factor.abs() > 1.0e-12 {
         ml.context.scale_factor
     } else {
@@ -1343,6 +1347,7 @@ pub fn build_mleader(
         .map(v3)
         .collect();
     let mut ml = MultiLeader::with_text(text, elbow_v3, leader_vertices);
+    ml.context.word_break = false;
     if let Some(style) = style {
         crate::scene::annotative::apply_mleader_style(&mut ml, style);
     } else {

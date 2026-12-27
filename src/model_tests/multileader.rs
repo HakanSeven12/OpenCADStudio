@@ -416,7 +416,8 @@ fn far_from_origin_label_draws_as_near_the_origin() {
     near.context.background_scale_factor = 1.5;
     let offset = [334_050_780.44, 6_218_261_561.70];
     let mut far = near.clone();
-    far.translate(document::types::Vector3::new(offset[0], offset[1], 0.0));
+    let step = DVec3::new(offset[0], offset[1], 0.0);
+    apply_transform(&mut far, &EntityTransform::Translate(step));
 
     let near_pts = drawn_positions(&tess(&near), [0.0, 0.0]);
     let far_pts = drawn_positions(&tess(&far), offset);
@@ -766,8 +767,9 @@ fn underline_reaches_the_connection_without_a_landing() {
 }
 
 /// Values from an MLEADER made in the reference program: block LABEL (circle r4 at its
-/// base point), landing at 60,5 pointing right, gap 0.36. It stores
-/// the block's insertion point 64.36,5 as the block content location.
+/// base point), landing from 60,5 to the right, 0.36 long. It stores
+/// the block's insertion point 64.36,5 as the block content location: the gap
+/// stands between the landing and a text, not a block (measured).
 #[test]
 fn block_content_insert_uses_the_stored_insertion_point() {
     use document::types::Vector3;
@@ -791,14 +793,18 @@ fn block_content_insert_uses_the_stored_insertion_point() {
     let root = ml.context.add_leader_root();
     root.connection_point = Vector3::new(60.0, 5.0, 0.0);
     root.direction = Vector3::new(1.0, 0.0, 0.0);
-    root.landing_distance = 0.0;
-    ml.context.landing_gap = 0.36;
-    let insert = block_content_insert(&doc, &ml).expect("block content");
-    assert!(
-        (insert.insert_point - Vector3::new(64.36, 5.0, 0.0)).length() < 1e-4,
-        "insertion {:?}",
-        insert.insert_point
-    );
+    root.landing_distance = 0.36;
+    ml.context.landing_gap = 0.09;
+    // A landing that is not drawn is still there: the leader runs along it.
+    for drawn in [true, false] {
+        ml.enable_dogleg = drawn;
+        let insert = block_content_insert(&doc, &ml).expect("block content");
+        assert!(
+            (insert.insert_point - Vector3::new(64.36, 5.0, 0.0)).length() < 1e-4,
+            "insertion {:?}",
+            insert.insert_point
+        );
+    }
     // A leader from the right (#2640): AutoCAD keeps the content base
     // point at the block's left edge; the circle still meets the landing.
     ml.context.landing_gap = 0.0;

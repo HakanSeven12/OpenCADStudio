@@ -83,7 +83,7 @@ pub fn write_text_field(entity: &mut EntityType, field: TextEntityField, value: 
         }
         (EntityType::Tolerance(t), TextEntityField::Tolerance) => t.text = value,
         (EntityType::MultiLeader(ml), TextEntityField::MLeader) => {
-            ml.context.text_string = value;
+            crate::entities::multileader::set_text(ml, value);
         }
         _ => return false,
     }

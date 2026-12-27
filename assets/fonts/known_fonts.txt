@@ -1,0 +1,485 @@
+# Where the widths in `known_fonts.bin` come from.
+#
+# A drawing may name a font that this computer does not have. The letters of
+# another one then stand in, each in the room it takes in the font that is named,
+# so that lines keep their length. That room is never read from the file of a font
+# whose licence does not allow it: it comes from a font, public data or a standard
+# that anyone may use and whose letters are as wide.
+#
+# `write_the_table` in `crates/ocs_model/src/text/known_fonts.rs` makes the table
+# of this list and the files it names, and of nothing else.
+#
+# [files]  the letters of the names below: regular, bold, italic and bold italic.
+#          `-` leaves a style out, and `@700` is a weight of a variable font.
+# names | their own files by style | how high their capital A stands, in ems
+#
+# The files default to those of the letters; a name has the styles it has a file
+# of. The height of a text is that of its capitals, so a height is there where it
+# is not that of the letters: 0.7163, 0.5713, 0.5918 and 0.7271 are from capsize
+# (MIT, https://github.com/seek-oss/capsize), 0.674 and 0.562 from Adobe's metrics
+# of Times and Courier, which may be used for any purpose, and 0.6416 is that of
+# the regular Carlito, in all four styles.
+#
+# `@` marks a name of East Asia, which is also one for writing in columns.
+# `~` marks one that none of these fonts has the widths of. It takes those of the
+# nearest one of its kind, by the length of eight lines of text, so that a line is
+# about as long as it was, whatever draws for it.
+
+# Liberation fonts 2.1.5, OFL 1.1, https://github.com/liberationfonts
+[LiberationSans-Regular.ttf LiberationSans-Bold.ttf LiberationSans-Italic.ttf LiberationSans-BoldItalic.ttf]
+liberation sans
+arial | arial.ttf arialbd.ttf ariali.ttf arialbi.ttf | 0.7163
+@arial unicode ms | arialuni.ttf | 0.7163
+microsoft sans serif | micross.ttf | 0.7163
+[LiberationSerif-Regular.ttf LiberationSerif-Bold.ttf LiberationSerif-Italic.ttf LiberationSerif-BoldItalic.ttf]
+liberation serif
+times new roman | times.ttf timesbd.ttf timesi.ttf timesbi.ttf | 0.674
+[LiberationMono-Regular.ttf LiberationMono-Bold.ttf LiberationMono-Italic.ttf LiberationMono-BoldItalic.ttf]
+liberation mono
+courier new | cour.ttf courbd.ttf couri.ttf courbi.ttf | 0.5713 0.5918 0.5713 0.5918
+courier std | courierstd.otf courierstd-bold.otf courierstd-oblique.otf courierstd-boldoblique.otf | 0.562
+~lucida console | lucon.ttf
+~ocr a extended | ocraext.ttf
+
+# Liberation Sans Narrow 1.07.5, GPL 2 with a font exception, same place
+[LiberationSansNarrow-Regular.ttf LiberationSansNarrow-Bold.ttf LiberationSansNarrow-Italic.ttf LiberationSansNarrow-BoldItalic.ttf]
+liberation sans narrow
+arial narrow | arialn.ttf arialnb.ttf arialni.ttf arialnbi.ttf | 0.7163
+
+# Carlito 1.104, OFL 1.1, https://github.com/googlefonts/carlito
+[Carlito-Regular.ttf Carlito-Bold.ttf Carlito-Italic.ttf Carlito-BoldItalic.ttf]
+carlito
+calibri | calibri.ttf calibrib.ttf calibrii.ttf calibriz.ttf | 0.6416
+calibri light | calibril.ttf - calibrili.ttf | 0.6416
+
+# Caladea 1.002 (2013), Apache 2.0, in crosextrafonts-20130214.tar.gz of
+# https://commondatastorage.googleapis.com/chromeos-localmirror/distfiles; the
+# letters of version 1.001 (2020) have other widths
+[Caladea-Regular.ttf Caladea-Bold.ttf Caladea-Italic.ttf Caladea-BoldItalic.ttf]
+cambria | cambria.ttc cambriab.ttf cambriai.ttf cambriaz.ttf
+cambria math | -
+
+# Selawik 1.01, OFL 1.1, https://github.com/microsoft/Selawik
+[selawk.ttf selawkb.ttf]
+selawik
+segoe ui | segoeui.ttf segoeuib.ttf segoeuii.ttf segoeuiz.ttf
+segoe ui symbol | seguisym.ttf
+segoe ui variable text | -
+@microsoft yahei, 微软雅黑, microsoft yahei ui | msyh.ttc msyhbd.ttc
+ebrima | ebrima.ttf ebrimabd.ttf
+gadugi | gadugi.ttf gadugib.ttf
+leelawadee ui | leelawui.ttf leelauib.ttf
+microsoft new tai lue | ntailu.ttf ntailub.ttf
+microsoft phagspa | phagspa.ttf phagspab.ttf
+microsoft tai le | taile.ttf taileb.ttf
+myanmar text | mmrtext.ttf mmrtextb.ttf
+nirmala text | -
+nirmala ui | nirmala.ttc
+segoe ui emoji | seguiemj.ttf
+segoe ui historic | seguihis.ttf
+~bahnschrift | bahnschrift.ttf
+~bahnschrift light, bahnschrift semilight | -
+~berlin sans fb | brlnsr.ttf brlnsb.ttf
+~dubai | dubai-regular.ttf dubai-bold.ttf
+~eras light itc | eraslght.ttf
+~franklin gothic book | frabk.ttf - frabkit.ttf
+~franklin gothic medium | framd.ttf - framdit.ttf
+~leelawadee ui semilight | leeluisl.ttf
+~maiandra gd | maian.ttf
+~myriad pro | myriadpro-regular.otf
+~nirmala text semilight, nirmala ui semilight | -
+~segoe ui semibold | seguisb.ttf - - seguisbi.ttf
+~segoe ui variable | seguivar.ttf
+~trebuchet ms | trebuc.ttf trebucbd.ttf trebucit.ttf trebucbi.ttf
+~tw cen mt | tcm_____.ttf tcb_____.ttf tcmi____.ttf tcbi____.ttf
+[selawkb.ttf]
+~arial rounded mt bold | arlrdbd.ttf
+~artifakt element, artifakt element black, artifakt element book | -
+~artifakt element hair, artifakt element light, artifakt element medium | -
+~artifakt element thin | -
+~britannic bold | britanic.ttf
+~dubai medium | dubai-medium.ttf
+~dutch801 xbd bt | dutcheb.ttf
+~eras medium itc | erasmd.ttf
+~felix titling | felixti.ttf
+~franklin gothic demi | fradm.ttf - fradmit.ttf
+~lucida fax | lfax.ttf lfaxd.ttf lfaxi.ttf lfaxdi.ttf
+~lucida sans | lsans.ttf lsansd.ttf lsansi.ttf lsansdi.ttf
+~lucida sans unicode | l_10646.ttf
+~matura mt script capitals | maturasc.ttf
+~rockwell | rock.ttf rockb.ttf rocki.ttf rockbi.ttf
+~technic | technic_.ttf
+~technicbold | techb___.ttf
+~techniclite | techl___.ttf
+[selawk.ttf selawksb.ttf]
+@malgun gothic, 맑은 고딕 | malgun.ttf malgunbd.ttf
+@microsoft jhenghei, 微軟正黑體, microsoft jhenghei ui | msjh.ttc msjhbd.ttc
+@yu gothic ui | - yugothb.ttc
+[selawkl.ttf]
+selawik light
+segoe ui light | segoeuil.ttf - seguili.ttf
+@microsoft yahei light, microsoft yahei ui light | msyhl.ttc
+@microsoft jhenghei light, microsoft jhenghei ui light | msjhl.ttc
+@yu gothic ui light | -
+[selawksl.ttf]
+selawik semilight
+segoe ui semilight | segoeuisl.ttf - seguisli.ttf
+@malgun gothic semilight | malgunsl.ttf
+@yu gothic ui semilight | -
+
+# Gelasio 1.008, OFL 1.1, https://github.com/SorkinType/Gelasio
+[Gelasio-Regular.ttf Gelasio-Bold.ttf Gelasio-Italic.ttf Gelasio-BoldItalic.ttf]
+gelasio
+georgia | georgia.ttf georgiab.ttf georgiai.ttf georgiaz.ttf
+
+# The Tahoma of Wine, LGPL 2.1 or later, https://gitlab.winehq.org/wine/wine
+[tahoma.ttf tahomabd.ttf]
+tahoma | | 0.7271
+
+# Comic Relief 1.200, OFL 1.1, https://github.com/loudifier/Comic-Relief
+[ComicRelief-Regular.ttf ComicRelief-Bold.ttf]
+comic relief
+comic sans ms | comic.ttf comicbd.ttf comici.ttf comicz.ttf
+
+# URW++ base 35 fonts, AGPL 3 with a font exception,
+# https://github.com/ArtifexSoftware/urw-base35-fonts
+[NimbusSans-Regular.otf NimbusSans-Bold.otf NimbusSans-Italic.otf NimbusSans-BoldItalic.otf]
+nimbus sans
+sansserif | sanss___.ttf sanssb__.ttf sansso__.ttf sanssbo_.ttf
+~bahnschrift semibold | -
+~bodoni mt | bod_r.ttf bod_b.ttf bod_i.ttf bod_bi.ttf
+~commercialscript bt | comsc.ttf
+~corbel | corbel.ttf corbelb.ttf corbeli.ttf corbelz.ttf
+~corbel light | corbell.ttf - corbelli.ttf
+~dubai light | dubai-light.ttf
+~forte | forte.ttf
+~gigi | gigi.ttf
+~gill sans mt | gil_____.ttf gilb____.ttf gili____.ttf gilbi___.ttf
+~gill sans ultra bold condensed | gillubcd.ttf
+~harlow solid italic | harlowsi.ttf
+~harrington | harngton.ttf
+~imprint mt shadow | imprisha.ttf
+~informal roman | infroman.ttf
+~javanese text | javatext.ttf
+~jokerman | jokerman.ttf
+~kristen itc | itckrist.ttf
+~microsoft himalaya | himalaya.ttf
+~modern no. 20 | mod20.ttf
+~mongolian baiti | monbaiti.ttf
+@~ms pgothic, ｍｓ ｐゴシック | -
+@~ms ui gothic, pmingliu-extb | -
+~old english text mt | oldengl.ttf
+~papyrus | papyrus.ttf
+~script mt bold | scriptbl.ttf
+~superfrench | supef___.ttf
+~swis721 bt | swiss.ttf swissb.ttf swissi.ttf swissbi.ttf
+~swis721 lt bt | swissl.ttf - swissli.ttf
+~tempus sans itc | tempsitc.ttf
+~viner hand itc | vineritc.ttf
+@~yu gothic, 游ゴシック | yugothr.ttc
+@~yu gothic light | yugothl.ttc
+@~yu gothic medium | yugothm.ttc
+[NimbusSansNarrow-Regular.otf NimbusSansNarrow-Bold.otf NimbusSansNarrow-Oblique.otf NimbusSansNarrow-BoldOblique.otf]
+nimbus sans narrow
+~agency fb | agencyr.ttf agencyb.ttf
+~bahnschrift condensed, bahnschrift light condensed | -
+~bahnschrift semibold condensed, bahnschrift semilight condensed | -
+~bernard mt condensed | bernhc.ttf
+~blackadder itc | itcblkad.ttf
+~bodoni mt condensed | bod_cr.ttf bod_cb.ttf bod_ci.ttf bod_cbi.ttf
+~bodoni mt poster compressed | bod_pstc.ttf
+~chiller | chiller.ttf
+~cityblueprint | cityb___.ttf
+~edwardian script itc | itcedscr.ttf
+~freestyle script | freescpt.ttf
+~french script mt | frscript.ttf
+~gill sans mt condensed | gilc____.ttf
+~gill sans mt ext condensed bold | glsnecb.ttf
+~gloucester mt extra condensed | glecb.ttf
+~haettenschweiler | hatten.ttf
+~impact | impact.ttf
+~juice itc | juice___.ttf
+~kunstler script | kunstler.ttf
+~mistral | mistral.ttf
+~niagara engraved | niageng.ttf
+~niagara solid | niagsol.ttf
+~onyx | onyx.ttf
+~palace script mt | palscri.ttf
+~parchment | parchm.ttf
+~playbill | playbill.ttf
+~pristina | pristina.ttf
+~rockwell condensed | rocc____.ttf roccb___.ttf
+~swis721 cn bt | swissc.ttf swisscb.ttf swissci.ttf swisscbi.ttf
+~swis721 ltcn bt | swisscl.ttf - swisscli.ttf
+~tw cen mt condensed | tccm____.ttf tccb____.ttf
+~vivaldi | vivaldii.ttf
+~vladimir script | vladimir.ttf
+[NimbusSansNarrow-Bold.otf]
+~bahnschrift light semicondensed, bahnschrift semibold semiconden | -
+~bahnschrift semicondensed, bahnschrift semilight semiconde | -
+~brush script mt | brushsci.ttf
+~countryblueprint | counb___.ttf
+~curlz mt | curlz___.ttf
+~franklin gothic demi cond | fradmcn.ttf
+~franklin gothic medium cond | framdcn.ttf
+~gabriola | gabriola.ttf
+~poor richard | poorich.ttf
+~rage italic | rage.ttf
+~swis721 bdcnoul bt | swisscbo.ttf
+~swis721 blkcn bt | swissck.ttf - swisscki.ttf
+~tw cen mt condensed extra bold | tcceb.ttf
+[NimbusRoman-Regular.otf NimbusRoman-Bold.otf NimbusRoman-Italic.otf NimbusRoman-BoldItalic.otf]
+nimbus roman
+romantic | romantic.ttf romab___.ttf romai___.ttf
+~baskerville old face | baskvill.ttf
+~bell mt | bell.ttf bellb.ttf belli.ttf
+~californian fb | califr.ttf califb.ttf califi.ttf
+~calisto mt | calist.ttf calistb.ttf calisti.ttf calistbi.ttf
+~centaur | centaur.ttf
+~constantia | constan.ttf constanb.ttf constani.ttf constanz.ttf
+~dutch801 rm bt | dutch.ttf dutchb.ttf dutchi.ttf dutchbi.ttf
+~euroroman | eurr____.ttf - eurro___.ttf
+~garamond | gara.ttf garabd.ttf garait.ttf
+~goudy old style | goudos.ttf goudosb.ttf goudosi.ttf
+~high tower text | htowert.ttf - htowerti.ttf
+~minion pro | minionpro-regular.otf
+~panroman | panroman.ttf
+~perpetua | per_____.ttf perb____.ttf peri____.ttf perbi___.ttf
+~sylfaen | sylfaen.ttf
+[NimbusMonoPS-Regular.otf NimbusMonoPS-Bold.otf NimbusMonoPS-Italic.otf NimbusMonoPS-BoldItalic.otf]
+nimbus mono ps
+[URWGothic-Book.otf URWGothic-Demi.otf URWGothic-BookOblique.otf URWGothic-DemiOblique.otf]
+urw gothic
+century gothic | gothic.ttf gothicb.ttf gothici.ttf gothicbi.ttf
+[URWBookman-Light.otf URWBookman-Demi.otf URWBookman-LightItalic.otf URWBookman-DemiItalic.otf]
+urw bookman
+bookman old style | bookos.ttf bookosb.ttf bookosi.ttf bookosbi.ttf
+[P052-Roman.otf P052-Bold.otf P052-Italic.otf P052-BoldItalic.otf]
+p052
+book antiqua | bkant.ttf antquab.ttf antquai.ttf antquabi.ttf
+palatino linotype | pala.ttf palab.ttf palai.ttf palabi.ttf
+[C059-Roman.otf C059-Bold.otf C059-Italic.otf C059-BdIta.otf]
+c059
+century schoolbook | censcbk.ttf schlbkb.ttf schlbki.ttf schlbkbi.ttf
+century | century.ttf
+[Z003-MediumItalic.otf - Z003-MediumItalic.otf]
+z003
+monotype corsiva | mtcorsva.ttf
+[StandardSymbolsPS.otf]
+standard symbols ps
+symbol | symbol.ttf
+
+# DejaVu fonts 2.37, Bitstream Vera licence, https://dejavu-fonts.github.io
+[DejaVuSans.ttf DejaVuSans-Bold.ttf]
+dejavu sans
+~algerian | alger.ttf
+~artifakt element heavy | -
+~elephant | elephnt.ttf - elephnti.ttf
+~eras demi itc | erasdemi.ttf
+~franklin gothic heavy | frahv.ttf - frahvit.ttf
+~ink free | inkfree.ttf
+~lucida calligraphy | lcallig.ttf
+~microsoft yi baiti | msyi.ttf
+~ms reference sans serif | refsan.ttf
+~mv boli | mvboli.ttf
+~perpetua titling mt | pertili.ttf pertibd.ttf
+~segoe ui black | seguibl.ttf - - seguibli.ttf
+~sitka text | sitkavf.ttf - sitkavf-italic.ttf
+~stencil | stencil.ttf
+~stylus bt | stylu.ttf
+~swis721 ltex bt | swissel.ttf
+~verdana | verdana.ttf verdanab.ttf verdanai.ttf verdanaz.ttf
+[DejaVuSans-Bold.ttf]
+~arial black | ariblk.ttf
+~bankgothic lt bt | bgothl.ttf
+~bankgothic md bt | bgothm.ttf
+~bodoni mt black | bod_blar.ttf - - bod_blai.ttf
+~bradley hand itc | bradhitc.ttf
+~broadway | broadw.ttf
+~castellar | castelar.ttf
+~colonna mt | colonna.ttf
+~cooper black | coopbl.ttf
+~copperplate gothic bold | coprgtb.ttf
+~copperplate gothic light | coprgtl.ttf
+~engravers mt | engr.ttf
+~eras bold itc | erasbd.ttf
+~gill sans ultra bold | gilsanub.ttf
+~goudy stout | goudysto.ttf
+~lucida handwriting | lhandw.ttf
+~magneto | magnetob.ttf
+~ravie | ravie.ttf
+~rockwell extra bold | rockeb.ttf
+~segoe print | segoepr.ttf segoeprb.ttf
+~segoe script | segoesc.ttf segoescb.ttf
+~sitka text semibold | -
+~snap itc | snap____.ttf
+~swis721 blk bt | swissk.ttf - swisski.ttf
+~swis721 blkex bt | swissek.ttf
+~swis721 blkoul bt | swissko.ttf
+~swis721 ex bt | swisse.ttf swisseb.ttf
+~vineta bt | vinet.ttf
+~wide latin | latinwd.ttf
+[DejaVuSansMono.ttf DejaVuSansMono-Bold.ttf DejaVuSansMono-Oblique.ttf DejaVuSansMono-BoldOblique.ttf]
+dejavu sans mono
+~cascadia code | cascadiacode.ttf
+~cascadia mono | cascadiamono.ttf
+~consolas | consola.ttf consolab.ttf consolai.ttf consolaz.ttf
+~lucida sans typewriter | ltype.ttf ltypeb.ttf ltypeo.ttf ltypebo.ttf
+~monospac821 bt | monos.ttf monosb.ttf monosi.ttf monosbi.ttf
+[DejaVuSerif.ttf DejaVuSerif-Bold.ttf]
+dejavu serif
+
+# Lato 2.015, OFL 1.1, https://www.latofonts.com
+[Lato-Regular.ttf Lato-Bold.ttf Lato-Italic.ttf Lato-BoldItalic.ttf]
+lato
+
+# Noto fonts, OFL 1.1, https://github.com/notofonts
+[NotoSans-Regular.ttf NotoSans-Bold.ttf NotoSans-Italic.ttf NotoSans-BoldItalic.ttf]
+noto sans
+sans serif collection | sansserifcollection.ttf
+~bauhaus 93 | bauhs93.ttf
+~berlin sans fb demi | brlnsdb.ttf
+~candara | candara.ttf candarab.ttf candarai.ttf candaraz.ttf
+~candara light | candaral.ttf - candarali.ttf
+~footlight mt light | ftltlt.ttf
+@~mingliu-extb | mingliub.ttc
+@~mingliu_hkscs-extb, mingliu_mscs-extb, yu gothic ui semibold | -
+~showcard gothic | showg.ttf
+~swis721 bdoul bt | swissbo.ttf
+[NotoSerif-Regular.ttf NotoSerif-Bold.ttf NotoSerif-Italic.ttf NotoSerif-BoldItalic.ttf]
+noto serif
+~lucida bright | lbrite.ttf lbrited.ttf lbritei.ttf lbritedi.ttf
+[NotoSansMono-Regular.ttf NotoSansMono-Bold.ttf]
+noto sans mono
+[NotoMono-Regular.ttf]
+noto mono
+
+# Ubuntu fonts, Ubuntu Font Licence 1.0, https://github.com/canonical
+[Ubuntu[wdth,wght].ttf@400 Ubuntu[wdth,wght].ttf@700 Ubuntu-Italic[wdth,wght].ttf@400 Ubuntu-Italic[wdth,wght].ttf@700]
+ubuntu | ubuntu[wdth,wght].ttf - ubuntu-italic[wdth,wght].ttf
+[UbuntuMono[wght].ttf@400 UbuntuMono[wght].ttf@700 UbuntuMono-Italic[wght].ttf@400 UbuntuMono-Italic[wght].ttf@700]
+ubuntu mono | ubuntumono[wght].ttf - ubuntumono-italic[wght].ttf
+[UbuntuSans[wdth,wght].ttf@400 UbuntuSans[wdth,wght].ttf@700 UbuntuSans-Italic[wdth,wght].ttf@400 UbuntuSans-Italic[wdth,wght].ttf@700]
+ubuntu sans | ubuntusans[wdth,wght].ttf - ubuntusans-italic[wdth,wght].ttf
+[UbuntuSansMono[wght].ttf@400 UbuntuSansMono[wght].ttf@700 UbuntuSansMono-Italic[wght].ttf@400 UbuntuSansMono-Italic[wght].ttf@700]
+ubuntu sans mono | ubuntusansmono[wght].ttf - ubuntusansmono-italic[wght].ttf
+
+# The letters of A. V. Hershey, for any use with their acknowledgement (see
+# THIRD_PARTY.md), https://github.com/kamalmostafa/hershey-fonts. The strokes of
+# these names in `assets/fonts` are his too, but their files lost the gaps on both
+# sides of a letter. `flush` puts the letters at the left end of their room, and
+# leaves at least so many steps after them, of twenty-one to a text height.
+[hershey/rowmans.jhf]
+romans.shx
+romans | romans__.ttf
+[hershey/rowmans.jhf flush 4]
+simplex.shx
+simplex | simplex_.ttf
+[hershey/rowmand.jhf]
+romand.shx
+romand | romand__.ttf
+[hershey/rowmant.jhf]
+romant.shx
+romant | romant__.ttf
+[hershey/timesr.jhf]
+romanc.shx
+romanc | romanc__.ttf
+complex | complex_.ttf
+[hershey/timesr.jhf flush 0]
+complex.shx
+[hershey/timesi.jhf]
+italicc.shx
+italicc | italicc_.ttf
+italic | italic__.ttf
+[hershey/timesi.jhf flush 0]
+italic.shx
+[hershey/timesib.jhf]
+italict.shx
+italict | italict_.ttf
+[hershey/scripts.jhf]
+scripts.shx
+~scripts | scripts_.ttf
+[hershey/scriptc.jhf]
+scriptc.shx
+~scriptc | scriptc_.ttf
+[hershey/gothgbt.jhf]
+gothice.shx
+gothice | gothice_.ttf
+[hershey/gothicger.jhf]
+gothicg.shx
+gothicg | gothicg_.ttf
+[hershey/gothitt.jhf]
+gothici.shx
+gothici | gothici_.ttf
+[hershey/greek.jhf]
+greeks.shx
+greeks | greeks__.ttf
+[hershey/timesg.jhf]
+greekc.shx
+greekc | greekc__.ttf
+
+# ISO 3098, lettering of type B: lines a tenth of the height thick, letters two
+# tenths apart and words six. The letters are those of `iso3098.lff`, on the grid of
+# tenths they are drawn on. `strokes` are measured on the middle of their line and
+# `outlines` on its edges; `middle` takes the height on the middle too, and in
+# `cells` all have the room of the widest letter.
+[iso3098.lff strokes]
+isocp.shx
+isocp2.shx
+isocp3.shx
+geniso.shx
+g13f12d.shx
+g13f12w.shx
+~exthalf2.shx, gbeitc.shx, gbenor.shx
+[iso3098.lff outlines]
+isocpeur | isocpeur.ttf - isocpeui.ttf
+[iso3098.lff middle]
+isocp | isocp___.ttf
+isocp2 | isocp2__.ttf
+isocp3 | isocp3__.ttf
+geniso | geniso.ttf
+[iso3098.lff cells]
+isoct.shx
+isoct2.shx
+isoct3.shx
+isocteur | isocteur.ttf - isocteui.ttf
+isoct | isoct___.ttf
+isoct2 | isoct2__.ttf
+isoct3 | isoct3__.ttf
+
+# The strokes of `standard.lff`, two thirds of the height wide with a third between
+# them. Those narrower than a quarter stay as they are, in a room of the width given.
+[standard.lff 0.5]
+txt.shx
+txt | txt_____.ttf
+[standard.lff 1.0]
+monotxt.shx
+monotxt8.shx
+monotxt | monotxt_.ttf
+
+# Letters of one width in half a cell, and ideographs, kana and the wide signs of
+# East Asia in a whole one: ten sevenths of the text height, a capital being seven
+# tenths of the em
+[cells LiberationMono-Regular.ttf]
+@simsun, 宋体, nsimsun, 新宋体 | simsun.ttc
+
+# Typefaces known by their name alone, nearly all of symbols. Text in one that is not
+# there is drawn in the outlines of another typeface, at the widths of that one.
+[]
+aigdt | aigdt___.ttf
+amgdt | amgdt___.ttf
+bookshelf symbol 7 | bssym7.ttf
+caladea | caladea-regular.ttf caladea-bold.ttf caladea-italic.ttf caladea-bolditalic.ttf
+commercialpi bt | compi.ttf
+@ms gothic, ｍｓ ゴシック | msgothic.ttc
+ms reference specialty | refspcl.ttf
+syastro | syastro_.ttf
+symap | symap___.ttf
+symath | symath__.ttf
+symeteo | symeteo_.ttf
+symusic | symusic_.ttf
+universalmath1 bt | umath.ttf
+webdings | webdings.ttf
+wingdings 2 | wingdng2.ttf
+wingdings 3 | wingdng3.ttf
+wingdings | wingding.ttf

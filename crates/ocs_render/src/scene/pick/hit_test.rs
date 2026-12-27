@@ -1038,6 +1038,47 @@ pub fn mesh_edge_plan_distance(mesh: MeshEdgePickItem<'_>, point: glam::DVec2) -
         .min_by(f64::total_cmp)
 }
 
+/// Whether nothing inside the world box `low`–`high` can show within
+/// `tolerance_px` of the cursor, so what it holds need not be searched.
+/// `false` whenever that is not certain: a box with no size or no finite
+/// corner, or one that reaches behind the eye.
+pub fn box_misses_cursor(
+    low: [f64; 3],
+    high: [f64; 3],
+    cursor: Point,
+    view_rot: Mat4,
+    eye: glam::DVec3,
+    bounds: Rectangle,
+    tolerance_px: f32,
+) -> bool {
+    let (low, high) = (glam::DVec3::from(low), glam::DVec3::from(high));
+    let size = (high - low).length();
+    if !(low.is_finite() && high.is_finite() && low.cmple(high).all() && size > 0.0) {
+        return false;
+    }
+    // Edges and isolines may stand a chord off the triangles the box is of,
+    // and the box may be rounded to f32.
+    let slack = glam::DVec3::splat(size * 0.01) + (low.abs().max(high.abs())) * 1e-6;
+    let corners = [low - slack, high + slack];
+    let mut shown = [f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY];
+    for corner in 0..8usize {
+        let at = |axis: usize| corners[(corner >> axis) & 1][axis];
+        let world = glam::DVec3::new(at(0), at(1), at(2));
+        let Some(point) = projection::project_screen(view_rot, eye, bounds, world) else {
+            return false;
+        };
+        shown[0] = shown[0].min(point.x);
+        shown[1] = shown[1].min(point.y);
+        shown[2] = shown[2].max(point.x);
+        shown[3] = shown[3].max(point.y);
+    }
+    let reach = tolerance_px.max(1.0) + 1.0;
+    cursor.x < shown[0] - reach
+        || cursor.y < shown[1] - reach
+        || cursor.x > shown[2] + reach
+        || cursor.y > shown[3] + reach
+}
+
 fn mesh_edge_click_result<'a>(
     cursor: Point,
     meshes: impl Iterator<Item = MeshEdgePickItem<'a>>,
@@ -4014,6 +4055,27 @@ mod behind_eye_tests {
             .is_none(),
             "a behind-eye mesh edge must not hit"
         );
+    }
+
+    /// A box is passed over only when no point of it can be under the cursor:
+    /// never one the cursor is on, near, or that reaches behind the eye.
+    #[test]
+    fn a_box_away_from_the_cursor_is_passed_over() {
+        let (view, eye, bounds) = perspective_view();
+        let misses = |low, high, x, y| {
+            box_misses_cursor(low, high, Point::new(x, y), view, eye, bounds, 8.0)
+        };
+        let (low, high) = ([-10.0, -10.0, -110.0], [10.0, 10.0, -90.0]);
+        assert!(!misses(low, high, 400.0, 300.0), "the cursor is on it");
+        assert!(misses(low, high, 5.0, 300.0) && misses(low, high, 400.0, 595.0));
+        // The side of the box nearest the eye, and the aperture beside it.
+        let side = projection::project_screen(view, eye, bounds, glam::DVec3::new(10.0, 0.0, -90.0))
+            .expect("in front of the eye");
+        assert!(!misses(low, high, side.x + 7.0, side.y));
+        assert!(misses(low, high, side.x + 40.0, side.y));
+        assert!(!misses([-10.0, -10.0, -110.0], [10.0, 10.0, 50.0], 5.0, 5.0), "behind the eye");
+        assert!(!misses([0.0; 3], [0.0; 3], 5.0, 5.0), "a box never worked out");
+        assert!(!misses([f64::INFINITY; 3], [f64::NEG_INFINITY; 3], 5.0, 5.0));
     }
 
     fn quad_mesh(name: &str, z: f32) -> MeshModel {

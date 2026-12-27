@@ -1206,6 +1206,7 @@ impl Scene {
         let facet_res = self.session.document.header.facet_resolution;
         let chordal_deflection =
             crate::entities::solid3d::display_deflection(&self.session.document.header, facet_res);
+        let reduced = crate::entities::solid3d::reduced_blocks(&self.session.document);
         let isolines =
             crate::entities::solid3d::clamp_header_isolines(self.session.document.header.isolines);
         let edge_smooth = self.display_settings.edge_smooth;
@@ -1217,7 +1218,11 @@ impl Scene {
                     entity.as_ref(),
                     color,
                     facet_res,
-                    chordal_deflection,
+                    crate::entities::solid3d::placed_deflection(
+                        chordal_deflection,
+                        &reduced,
+                        entity.common().owner_handle,
+                    ),
                     isolines,
                     edge_smooth,
                 )
@@ -4195,6 +4200,7 @@ impl Scene {
         let facet_res = self.session.document.header.facet_resolution;
         let chordal_deflection =
             crate::entities::solid3d::display_deflection(&self.session.document.header, facet_res);
+        let reduced = crate::entities::solid3d::reduced_blocks(&self.session.document);
         let isolines =
             crate::entities::solid3d::clamp_header_isolines(self.session.document.header.isolines);
         let edge_smooth = self.display_settings.edge_smooth;
@@ -4208,7 +4214,11 @@ impl Scene {
                     entity,
                     color,
                     facet_res,
-                    chordal_deflection,
+                    crate::entities::solid3d::placed_deflection(
+                        chordal_deflection,
+                        &reduced,
+                        entity.common().owner_handle,
+                    ),
                     isolines,
                     edge_smooth,
                 )

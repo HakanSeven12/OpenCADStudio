@@ -1342,7 +1342,7 @@ impl Primitive {
             // even if the signature is otherwise unchanged. The request is
             // one-shot per viewport (consumed by the builder that produced
             // this `ViewportData`), so this frame only.
-            if vp.force_rasterize {
+            if vp.force_rasterize || inner.silhouettes_due() {
                 inner.render_sig = u64::MAX;
             }
             let skip = settle_slot(
@@ -2432,22 +2432,16 @@ retained_contributors={}",
                 crate::scene::pipeline::SilhouetteRegion::key(silhouette_region),
                 silhouette_enabled,
             );
-            if inner.silhouette_key != silhouette_key {
-                inner.upload_silhouettes(
-                    device,
-                    queue,
-                    if silhouette_enabled {
-                        &vp.meshes[..]
-                    } else {
-                        &[]
-                    },
-                    vp.wire_content_id,
-                    vp.view_dir,
-                    silhouette_min,
-                    silhouette_region,
-                );
-                inner.silhouette_key = silhouette_key;
-            }
+            inner.update_silhouettes(
+                device,
+                queue,
+                if silhouette_enabled { &vp.meshes[..] } else { &[] },
+                silhouette_key,
+                vp.view_dir,
+                silhouette_min,
+                silhouette_region,
+                !headless,
+            );
             inner.upload_clip_boundary(device, queue, &vp.clip_boundary_ndc);
             let hatch_lod_key = (
                 Arc::as_ptr(&vp.hatches) as usize,

@@ -15876,11 +15876,14 @@ sub-objects = Alt nesneler (Ctrl+tıklama)
 
 view-marks =
     .title = Görünüm başlığı
+    .bar = Ölçek çubuğu
     .labels = Görünüm etiketleri
     .not-to-scale = Ölçeksiz
     .left = Artık bir görünüm penceresini izlemeyen görünüm başlıkları veya ölçek çubukları: __ocs_fmt_0__.
     .enter-name = Görünüm adını girin <__ocs_fmt_0__>:
     .place = Ekleme noktasını belirtin <görünüm penceresinin altı>:
     .view-n = Görünüm __ocs_fmt_0__
+    .no-single-scale = SCALEBAR: perspektif veya eğik bir görünümün tek bir ölçeği yoktur, bu yüzden hiçbir ölçek çubuğu onun için doğru değildir.
+    .no-unit = SCALEBAR: çizimin birimi yok (INSUNITS). Bir çizim birimi milimetre, İngiliz birimli bir çizimde inç olarak okunur.
     .sheet-set-view = VIEWTITLE: bu görünümü bir sayfa kümesi yerleştirdi ve ona bir etiket bloğu verebilir. Buraya girilen ad sayfa kümesini değiştirmez.
     .no-attributes = __ocs_fmt_0__: __ocs_fmt_1__ bloğunda __ocs_fmt_2__ öznitelikleri yok. Bunları ekleyin veya bloğu yeniden adlandırın.

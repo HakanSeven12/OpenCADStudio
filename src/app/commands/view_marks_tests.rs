@@ -66,7 +66,7 @@ fn value(app: &OpenCADStudio, i: usize, handle: Handle, tag: &str) -> String {
 }
 
 fn title(app: &mut OpenCADStudio, i: usize, viewport: Handle, name: &str) -> Handle {
-    place(app, i, TITLE, viewport, None, name).unwrap()
+    place(app, i, TITLE, viewport, Units::Metric, None, name).unwrap()
 }
 
 fn set_scale(app: &mut OpenCADStudio, i: usize, viewport: Handle, factor: f64) {
@@ -370,7 +370,10 @@ fn a_block_of_that_name_without_the_attributes_is_refused() {
     app.tabs[i]
         .scene
         .define_block_raw(view_mark::TITLE_BLOCK, Vector3::ZERO, Vec::new());
-    assert_eq!(place(&mut app, i, TITLE, viewport, None, "Plan"), None);
+    assert_eq!(
+        place(&mut app, i, TITLE, viewport, Units::Metric, None, "Plan"),
+        None
+    );
     assert!(marks(&app, i).is_empty());
 }
 

@@ -1,10 +1,12 @@
-// VIEWTITLE: a title that follows the name and the scale of a layout viewport.
+// VIEWTITLE and SCALEBAR: a title and a scale bar that follow the scale of a
+// layout viewport.
 //
 // Workflow:
 //   1. Select the viewport (skipped when one is selected, or the layout
 //      has only one)
-//   2. Enter the view name (skipped when the viewport has one)
+//   2. VIEWTITLE: enter the view name (skipped when the viewport has one)
 //   3. Specify the insertion point, or Enter for the place below the viewport
+//      SCALEBAR: Units switches between metric and imperial first
 //
 // The host does the rest (`app::commands::view_marks`), handed
 // `_VIEWMARKFOR command viewport` and
@@ -13,11 +15,12 @@
 use document::{EntityType, Handle};
 use glam::DVec3;
 
-use crate::command::{CadCommand, CmdResult};
+use crate::command::{CadCommand, CmdOption, CmdResult};
 use crate::entities::view_mark::Units;
 use crate::modules::{IconKind, ModuleEvent, ToolDef};
 
 pub const TITLE: &str = "VIEWTITLE";
+pub const BAR: &str = "SCALEBAR";
 
 pub fn title_tool() -> ToolDef {
     ToolDef {
@@ -25,6 +28,15 @@ pub fn title_tool() -> ToolDef {
         label: "View Title",
         icon: IconKind::Svg(include_bytes!("../../../../../assets/icons/view_title.svg")),
         event: ModuleEvent::Command(TITLE.to_string()),
+    }
+}
+
+pub fn bar_tool() -> ToolDef {
+    ToolDef {
+        id: BAR,
+        label: "Scale Bar",
+        icon: IconKind::Svg(include_bytes!("../../../../../assets/icons/scale_bar.svg")),
+        event: ModuleEvent::Command(BAR.to_string()),
     }
 }
 
@@ -99,6 +111,17 @@ impl CadCommand for ViewMarkCommand {
         format!("{}  {step}", self.command)
     }
 
+    fn options(&self) -> Vec<CmdOption> {
+        if self.command != BAR || !matches!(self.step, Step::Place(_)) {
+            return Vec::new();
+        }
+        // The one that is not in use.
+        vec![match self.units {
+            Units::Metric => CmdOption::new("Imperial", "I"),
+            Units::Imperial => CmdOption::new("Metric", "M"),
+        }]
+    }
+
     fn needs_entity_pick(&self) -> bool {
         matches!(self.step, Step::Pick)
     }
@@ -121,7 +144,7 @@ impl CadCommand for ViewMarkCommand {
     }
 
     fn wants_text_input(&self) -> bool {
-        matches!(self.step, Step::Name(_))
+        matches!(self.step, Step::Name(_)) || !self.options().is_empty()
     }
 
     /// A view name has spaces in it.
@@ -137,6 +160,14 @@ impl CadCommand for ViewMarkCommand {
                     self.name = text.to_string();
                 }
                 self.step = Step::Place(viewport);
+                Some(CmdResult::NeedPoint)
+            }
+            Step::Place(_) if self.command == BAR => {
+                self.units = match text.to_ascii_uppercase().as_str() {
+                    "I" | "IMPERIAL" => Units::Imperial,
+                    "M" | "METRIC" => Units::Metric,
+                    _ => return None,
+                };
                 Some(CmdResult::NeedPoint)
             }
             _ => None,
@@ -181,4 +212,6 @@ impl crate::command::PickInjection for ViewMarkCommand {
     }
 }
 
-inventory::submit!(crate::command::CommandRegistration { names: &[TITLE] }); // ViewMarkCommand
+inventory::submit!(crate::command::CommandRegistration {
+    names: &[TITLE, BAR]
+}); // ViewMarkCommand

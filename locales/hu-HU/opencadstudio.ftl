@@ -15942,11 +15942,14 @@ sub-objects = Alobjektumok (Ctrl+kattintás)
 
 view-marks =
     .title = Nézetcím
+    .bar = Lépték
     .labels = Nézetfeliratok
     .not-to-scale = Nem méretarányos
     .left = Nézetcímek vagy léptékek, amelyek már nem követnek nézetablakot: __ocs_fmt_0__.
     .enter-name = Adja meg a nézet nevét <__ocs_fmt_0__>:
     .place = Adja meg a beszúrási pontot <a nézetablak alatt>:
     .view-n = __ocs_fmt_0__. nézet
+    .no-single-scale = SCALEBAR: a perspektivikus vagy döntött nézetnek nincs egységes méretaránya, ezért egyetlen lépték sem helyes hozzá.
+    .no-unit = SCALEBAR: a rajznak nincs mértékegysége (INSUNITS). Egy rajzi egység egy milliméternek, angolszász rajzban egy hüvelyknek számít.
     .sheet-set-view = VIEWTITLE: ezt a nézetet egy tervlapkészlet helyezte el, és címkeblokkot adhat hozzá. Az itt megadott név nem módosítja a tervlapkészletet.
     .no-attributes = __ocs_fmt_0__: a(z) __ocs_fmt_1__ blokkból hiányoznak a következő attribútumok: __ocs_fmt_2__. Adja hozzá őket, vagy nevezze át a blokkot.

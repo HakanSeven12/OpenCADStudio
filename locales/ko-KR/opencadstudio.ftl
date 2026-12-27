@@ -15953,11 +15953,14 @@ sub-objects = 하위 객체 (Ctrl+클릭)
 
 view-marks =
     .title = 뷰 제목
+    .bar = 축척 막대
     .labels = 뷰 레이블
     .not-to-scale = 축척 없음
     .left = 더 이상 뷰포트를 따르지 않는 뷰 제목 또는 축척 막대: __ocs_fmt_0__개.
     .enter-name = 뷰 이름 입력 <__ocs_fmt_0__>:
     .place = 삽입점 지정 <뷰포트 아래>:
     .view-n = 뷰 __ocs_fmt_0__
+    .no-single-scale = SCALEBAR: 원근 뷰나 기울어진 뷰에는 단일 축척이 없으므로 맞는 축척 막대가 없습니다.
+    .no-unit = SCALEBAR: 도면에 단위가 없습니다(INSUNITS). 도면 단위 하나를 1밀리미터로, 야드파운드법 도면에서는 1인치로 읽습니다.
     .sheet-set-view = VIEWTITLE: 이 뷰는 시트 세트가 배치했으며 시트 세트에서 레이블 블록을 줄 수 있습니다. 여기에 입력한 이름은 시트 세트를 변경하지 않습니다.
     .no-attributes = __ocs_fmt_0__: 블록 __ocs_fmt_1__에 속성 __ocs_fmt_2__이(가) 없습니다. 속성을 추가하거나 블록 이름을 바꾸십시오.

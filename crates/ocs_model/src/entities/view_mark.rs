@@ -1,11 +1,15 @@
 //! The title and the scale bar of a layout viewport (VIEWTITLE, SCALEBAR).
 //!
 //! Both are ordinary block references with attributes, so any program shows
-//! them. Extended data names the viewport each one follows. A new viewport
-//! scale edits the reference alone and never a block definition.
+//! them. Extended data names the viewport each one follows. The bar's block is
+//! one unit long: the reference's X scale gives its length and the attributes
+//! carry its numbers, so a new viewport scale edits the reference alone and
+//! never a block definition.
 
-use document::entities::{AttributeDefinition, Insert, Line};
-use document::types::Vector3;
+use document::entities::{
+    AttributeDefinition, HorizontalAlignment, Insert, Line, LwPolyline, Solid,
+};
+use document::types::{Vector2, Vector3};
 use document::xdata::XDataValue;
 use document::{Document, EntityType, Handle};
 
@@ -15,9 +19,15 @@ pub const APP: &str = "OCS_VIEW_MARK";
 pub const NAME_APP: &str = "OCS_VIEWPORT_NAME";
 
 pub const TITLE_BLOCK: &str = "OCS_VIEW_TITLE";
+pub const BAR_BLOCK: &str = "OCS_SCALE_BAR";
 
 pub const TITLE_TAG: &str = "TITLE";
 pub const SCALE_TAG: &str = "SCALE";
+/// The numbers of the bar, from its start to its end.
+pub const BAR_TAGS: [&str; 3] = ["START", "MIDDLE", "END"];
+
+/// The printed length a new bar aims at, in millimetres.
+pub const BAR_LENGTH_MM: f64 = 60.0;
 /// The length of the line of the title block, in millimetres.
 pub const TITLE_LENGTH_MM: f64 = 80.0;
 
@@ -171,11 +181,70 @@ pub fn set_viewport_name(document: &mut Document, viewport: Handle, name: &str) 
     super::dispatch::set_entity_xdata(document, viewport, NAME_APP, values);
 }
 
-fn attribute(tag: &str, prompt: &str, x: f64, y: f64, height: f64) -> EntityType {
+/// A bar as it is to be drawn.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Reading {
+    /// Its length on the sheet, in paper units.
+    pub length: f64,
+    /// The numbers at its start, middle and end.
+    pub labels: [String; 3],
+}
+
+/// Distances whose half is a short number too.
+const ROUND: [f64; 4] = [1.0, 2.0, 4.0, 6.0];
+
+/// The round distance nearest to `value`, by ratio.
+fn round_distance(value: f64) -> f64 {
+    let decade = 10f64.powi(value.log10().floor() as i32);
+    let far = |distance: &f64| (distance / value).ln().abs();
+    ROUND
+        .iter()
+        .map(|round| round * decade)
+        .chain([10.0 * decade])
+        .min_by(|a, b| far(a).total_cmp(&far(b)))
+        .unwrap_or(value)
+}
+
+fn number(value: f64) -> String {
+    let text = format!("{value:.6}");
+    text.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+/// The bar nearest to `target` paper units, where a paper unit shows
+/// `ground` metres of the model.
+pub fn read_bar(target: f64, ground: f64, units: Units) -> Option<Reading> {
+    let metres = target * ground;
+    if !metres.is_finite() || metres <= 0.0 || !ground.is_finite() || ground <= 0.0 {
+        return None;
+    }
+    // The unit whose numbers stay short at this distance.
+    let (unit, in_metres) = match units {
+        Units::Metric if metres < 0.8 => ("mm", 0.001),
+        Units::Metric if metres < 1600.0 => ("m", 1.0),
+        Units::Metric => ("km", 1000.0),
+        Units::Imperial if metres < 0.8 * 0.3048 => ("in", 0.0254),
+        Units::Imperial => ("ft", 0.3048),
+    };
+    let distance = round_distance(metres / in_metres);
+    let length = distance * in_metres / ground;
+    (length.is_finite() && length > 0.0).then(|| Reading {
+        length,
+        labels: [
+            "0".to_string(),
+            number(distance / 2.0),
+            format!("{} {unit}", number(distance)),
+        ],
+    })
+}
+
+fn attribute(tag: &str, prompt: &str, x: f64, y: f64, height: f64, centred: bool) -> EntityType {
     let mut definition =
         AttributeDefinition::new(tag.to_string(), prompt.to_string(), String::new());
     definition.set_position(Vector3::new(x, y, 0.0));
     definition.set_height(height);
+    if centred {
+        definition.horizontal_alignment = HorizontalAlignment::Center;
+    }
     EntityType::AttributeDefinition(definition)
 }
 
@@ -186,9 +255,44 @@ pub fn title_block() -> Vec<EntityType> {
             Vector3::ZERO,
             Vector3::new(TITLE_LENGTH_MM, 0.0, 0.0),
         )),
-        attribute(TITLE_TAG, "View name", 0.0, 1.5, 5.0),
-        attribute(SCALE_TAG, "View scale", 0.0, -4.5, 3.0),
+        attribute(TITLE_TAG, "View name", 0.0, 1.5, 5.0, false),
+        attribute(SCALE_TAG, "View scale", 0.0, -4.5, 3.0, false),
     ]
+}
+
+/// The height of the bar, in millimetres.
+const BAR_HEIGHT: f64 = 2.0;
+
+/// The bar: four parts over a length of one, every other one filled. Its
+/// heights are in millimetres.
+pub fn bar_block() -> Vec<EntityType> {
+    let mut outline = LwPolyline::new();
+    for (x, y) in [(0.0, 0.0), (1.0, 0.0), (1.0, BAR_HEIGHT), (0.0, BAR_HEIGHT)] {
+        outline.add_point(Vector2::new(x, y));
+    }
+    outline.is_closed = true;
+    let filled = |from: f64| {
+        let at = |x, y| Vector3::new(x, y, 0.0);
+        // A SOLID's third and fourth corners cross over.
+        EntityType::Solid(Solid::new(
+            at(from, 0.0),
+            at(from + 0.25, 0.0),
+            at(from, BAR_HEIGHT),
+            at(from + 0.25, BAR_HEIGHT),
+        ))
+    };
+    let mut entities = vec![EntityType::LwPolyline(outline), filled(0.0), filled(0.5)];
+    for (n, tag) in BAR_TAGS.iter().enumerate() {
+        entities.push(attribute(
+            tag,
+            tag,
+            n as f64 * 0.5,
+            BAR_HEIGHT + 1.0,
+            2.5,
+            true,
+        ));
+    }
+    entities
 }
 
 /// Whether the block `name` has an attribute for each of `tags`. A block of
@@ -199,6 +303,27 @@ pub fn has_tags(document: &Document, name: &str, tags: &[&str]) -> bool {
             |entity| matches!(entity, EntityType::AttributeDefinition(d) if d.tag.eq_ignore_ascii_case(tag)),
         )
     })
+}
+
+/// Gives the bar `insert` the length `length`. Its numbers go along the bar in
+/// proportion, so one that the user moved keeps its place beside the bar.
+pub fn stretch_bar(insert: &mut Insert, length: f64) {
+    let old = insert.x_scale();
+    if old.abs() <= f64::EPSILON || old == length {
+        return;
+    }
+    let (sin, cos) = insert.rotation.sin_cos();
+    let base = insert.insert_point;
+    let grow = length / old - 1.0;
+    let moved = |p: Vector3| {
+        let along = ((p.x - base.x) * cos + (p.y - base.y) * sin) * grow;
+        Vector3::new(p.x + along * cos, p.y + along * sin, p.z)
+    };
+    for attribute in &mut insert.attributes {
+        attribute.insertion_point = moved(attribute.insertion_point);
+        attribute.alignment_point = moved(attribute.alignment_point);
+    }
+    insert.set_x_scale(length);
 }
 
 /// Sets the attribute `tag` to `value`.

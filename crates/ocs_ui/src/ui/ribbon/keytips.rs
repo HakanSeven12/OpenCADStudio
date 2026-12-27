@@ -629,6 +629,7 @@ const CODES: &[(&str, &str, &str)] = &[
     ("annotate", "AUTOBALLOON", "AB"),
     ("annotate", "PARTSLISTEDIT", "PE"),
     ("annotate", "VIEWTITLE", "VT"),
+    ("annotate", "SCALEBAR", "SB"),
     ("annotate", "WIPEOUT", "WI"),
     ("annotate", "REVCLOUD", "AC"),
     // Every Revision Cloud type is RC in the reference; typing it runs

@@ -6,7 +6,8 @@ use rustc_hash::FxHashSet;
 
 use super::viewport_areas::scale_text;
 use super::{ChangeKind, Scene};
-use crate::entities::view_mark::{self, Kind, Mark};
+use crate::entities::units::conversion_factor;
+use crate::entities::view_mark::{self, Kind, Mark, Units};
 
 /// What the session keeps for the titles and the scale bars.
 #[derive(Default)]
@@ -66,6 +67,31 @@ impl Scene {
                 || scale_text(scale / self.default_scale_unit_factor()),
                 |(name, _)| name,
             )
+    }
+
+    /// The metres of the model that one paper unit shows in `viewport`. A
+    /// drawing without a unit is read as its standard scales read it.
+    fn viewport_ground(&self, viewport: Handle) -> Option<f64> {
+        let scale = self.viewport_true_scale(viewport)?;
+        let units = self.session.document.header.insertion_units;
+        let metres = conversion_factor(units, 6)
+            .filter(|metres| units != 0 && metres.is_finite() && *metres > 0.0)
+            .unwrap_or(if self.session.prefers_imperial_scales() == Some(true) {
+                0.0254
+            } else {
+                0.001
+            });
+        Some(metres / scale)
+    }
+
+    /// The scale bar of `viewport` nearest to `target` paper units.
+    pub fn viewport_bar(
+        &self,
+        viewport: Handle,
+        target: f64,
+        units: Units,
+    ) -> Option<view_mark::Reading> {
+        view_mark::read_bar(target, self.viewport_ground(viewport)?, units)
     }
 
     /// The titles and bars that follow one of `viewports`, on its layout.
@@ -219,16 +245,44 @@ impl Scene {
             return false;
         }
         let mut insert = old.clone();
-        match mark.kind {
+        let mut kind = mark.kind;
+        match &mut kind {
             Kind::Title => {
                 let name = view_mark::viewport_name(document, mark.viewport);
                 view_mark::set_attribute(&mut insert, view_mark::TITLE_TAG, &name);
                 let scale = self.viewport_scale_words(mark.viewport);
                 view_mark::set_attribute(&mut insert, view_mark::SCALE_TAG, &scale);
             }
-            Kind::Bar { .. } => return false,
+            Kind::Bar {
+                units,
+                target,
+                length,
+            } => {
+                let drawn = insert.x_scale();
+                if (drawn.abs() - *length).abs() > 1e-6 * length.abs() {
+                    // The user scaled the bar: that is the size it aims at.
+                    *target = drawn.abs();
+                }
+                let labels = match self.viewport_bar(mark.viewport, *target, *units) {
+                    Some(bar) => {
+                        view_mark::stretch_bar(&mut insert, bar.length.copysign(drawn));
+                        bar.labels
+                    }
+                    // No length on this bar would be true.
+                    None => [
+                        String::new(),
+                        crate::t!("Not to scale").into_owned(),
+                        String::new(),
+                    ],
+                };
+                *length = insert.x_scale().abs();
+                for (tag, label) in view_mark::BAR_TAGS.iter().zip(&labels) {
+                    view_mark::set_attribute(&mut insert, tag, label);
+                }
+            }
         }
-        if insert == *old {
+        let relinked = kind != mark.kind;
+        if insert == *old && !relinked {
             return false;
         }
         self.record_undo_before(handle, Some(before.clone()));
@@ -236,7 +290,10 @@ impl Scene {
         if let Some(EntityType::Insert(slot)) = document.get_entity_mut(handle) {
             *slot = insert;
         }
-        // A text that is not at the left starts elsewhere when it changes.
+        if relinked {
+            Mark { kind, ..mark }.write(document, handle);
+        }
+        // Centred numbers start elsewhere when their digits change.
         crate::entities::text_start::follow_new_values(document, &[(handle, before)]);
         true
     }

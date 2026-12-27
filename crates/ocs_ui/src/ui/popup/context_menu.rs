@@ -911,6 +911,7 @@ fn idle_rows(
                 t!("View Title").into_owned(),
                 "VIEWTITLE",
             )));
+            rows.push(MenuRow::Item(cmd(t!("Scale Bar").into_owned(), "SCALEBAR")));
             rows.push(MenuRow::Item(cmd(t!("Parts List").into_owned(), "PARTSLIST")));
             rows.push(MenuRow::Item(cmd(t!("Auto Balloon").into_owned(), "AUTOBALLOON")));
             rows.push(MenuRow::Item(cmd(t!("Edit Parts List").into_owned(), "PARTSLISTEDIT")));

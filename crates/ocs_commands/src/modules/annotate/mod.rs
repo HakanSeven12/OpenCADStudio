@@ -415,10 +415,13 @@ impl CadModule for AnnotateModule {
                     ],
                 },
                 // ── View Labels ──────────────────────────────────────────────
-                // The title of a layout viewport.
+                // The title and the scale bar of a layout viewport.
                 RibbonGroup {
                     title: "View Labels",
-                    tools: vec![RibbonItem::LargeTool(view_mark_cmd::title_tool())],
+                    tools: vec![
+                        RibbonItem::LargeTool(view_mark_cmd::title_tool()),
+                        RibbonItem::LargeTool(view_mark_cmd::bar_tool()),
+                    ],
                 },
                 // ── Markup ───────────────────────────────────────────────────
                 // Wipeout, then Revision Cloud: its face keeps its name and

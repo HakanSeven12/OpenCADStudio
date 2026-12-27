@@ -1,5 +1,5 @@
-//! VIEWTITLE: places the title of a layout viewport. What keeps it in step
-//! with the viewport is in `scene::view_marks`.
+//! VIEWTITLE and SCALEBAR: place the title or the scale bar of a layout
+//! viewport. What keeps them in step with it is in `scene::view_marks`.
 
 use document::entities::{AttributeEntity, Insert};
 use document::types::Vector3;
@@ -8,18 +8,20 @@ use iced::Task;
 
 use crate::app::{Message, OpenCADStudio, VARIES_LABEL};
 use crate::entities::view_mark::{self, Kind, Mark, Units};
-use crate::modules::annotate::view_mark_cmd::{ViewMarkCommand, TITLE};
+use crate::modules::annotate::view_mark_cmd::{ViewMarkCommand, BAR, TITLE};
 use crate::scene::model::object::{PropSection, PropValue, Property};
 use crate::scene::{ChangeKind, Scene};
 
 /// The Properties row with the name of the viewports.
 pub(in crate::app) const VIEWPORT_NAME_FIELD: &str = "vp_name";
 
-/// The clear height the title needs under the viewport, in millimetres.
+/// The clear height the title needs under the viewport, in millimetres, and
+/// that of a bar which goes under the title.
 const BELOW_MM: f64 = 9.0;
+const UNDER_TITLE_MM: f64 = 20.0;
 
 fn command_name(text: &str) -> Option<&'static str> {
-    [TITLE]
+    [TITLE, BAR]
         .into_iter()
         .find(|name| text.trim().eq_ignore_ascii_case(name))
 }
@@ -90,6 +92,27 @@ fn ask(
     viewport: Handle,
 ) -> Task<Message> {
     let scene = &app.tabs[i].scene;
+    if command == BAR {
+        if scene.viewport_true_scale(viewport).is_none() {
+            app.command_line.push_error(
+                crate::t!("SCALEBAR: a perspective or tilted view has no single scale, so no scale bar is correct for it.")
+                    .as_ref(),
+            );
+            return Task::none();
+        }
+        let units = if scene.session.prefers_imperial_scales() == Some(true) {
+            Units::Imperial
+        } else {
+            Units::Metric
+        };
+        if scene.session.document.header.insertion_units == 0 {
+            app.command_line.push_info(
+                crate::t!("SCALEBAR: the drawing has no unit (INSUNITS). One drawing unit is read as a millimetre, or as an inch in an imperial drawing.")
+                    .as_ref(),
+            );
+        }
+        return app.start_count_command(i, Box::new(ViewMarkCommand::place(BAR, viewport, units)));
+    }
     if is_sheet_set_view(scene, viewport) {
         app.command_line.push_info(
             crate::t!("VIEWTITLE: a sheet set placed this view and can give it a label block. The name entered here does not change the sheet set.")
@@ -100,7 +123,7 @@ fn ask(
     {
         ViewMarkCommand::name(viewport, free_name(&app.tabs[i].scene))
     } else {
-        ViewMarkCommand::place(command, viewport, Units::Metric)
+        ViewMarkCommand::place(TITLE, viewport, Units::Metric)
     };
     app.start_count_command(i, Box::new(next))
 }
@@ -136,7 +159,10 @@ fn start(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<Task<M
     })
 }
 
-inventory::submit!(crate::app::commands::AppCommandStart::new(&[TITLE], start));
+inventory::submit!(crate::app::commands::AppCommandStart::new(
+    &[TITLE, BAR],
+    start
+));
 
 fn handle(text: &str) -> Option<Handle> {
     u64::from_str_radix(text, 16).ok().map(Handle::new)
@@ -165,7 +191,7 @@ fn start_place(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<
     let mut words = command_text.splitn(6, ' ').skip(1);
     let command = command_name(words.next()?)?;
     let viewport = handle(words.next()?)?;
-    Units::from_key(words.next()?)?;
+    let units = Units::from_key(words.next()?)?;
     let point: Vec<f64> = words
         .next()?
         .split(',')
@@ -182,7 +208,7 @@ fn start_place(app: &mut OpenCADStudio, command_text: &str, i: usize) -> Option<
             .push_error(crate::t!("Object selected was not a viewport.").as_ref());
         return Some(Task::none());
     }
-    place(app, i, command, viewport, point, name);
+    place(app, i, command, viewport, units, point, name);
     Some(Task::none())
 }
 
@@ -191,12 +217,13 @@ inventory::submit!(crate::app::commands::AppCommandPrefix {
     start: start_place
 });
 
-/// Places the title of `viewport` at `point`, or below it.
+/// Places the title or the bar of `viewport` at `point`, or below it.
 fn place(
     app: &mut OpenCADStudio,
     i: usize,
     command: &'static str,
     viewport: Handle,
+    units: Units,
     point: Option<(f64, f64)>,
     name: &str,
 ) -> Option<Handle> {
@@ -206,8 +233,32 @@ fn place(
     };
     let unit = paper_unit(scene);
     let (left, bottom) = (vp.center.x - vp.width / 2.0, vp.center.y - vp.height / 2.0);
-    let block = view_mark::TITLE_BLOCK;
-    let tags = &[view_mark::TITLE_TAG, view_mark::SCALE_TAG][..];
+    let width = vp.width;
+    let (block, tags, members, kind, length) = if command == BAR {
+        let target = (view_mark::BAR_LENGTH_MM * unit).min(width);
+        let bar = scene.viewport_bar(viewport, target, units)?;
+        let kind = Kind::Bar {
+            units,
+            target,
+            length: bar.length,
+        };
+        (
+            view_mark::BAR_BLOCK,
+            &view_mark::BAR_TAGS[..],
+            view_mark::bar_block(),
+            kind,
+            bar.length,
+        )
+    } else {
+        let tags = &[view_mark::TITLE_TAG, view_mark::SCALE_TAG][..];
+        (
+            view_mark::TITLE_BLOCK,
+            tags,
+            view_mark::title_block(),
+            Kind::Title,
+            unit,
+        )
+    };
     let known = scene.session.document.block_records.get(block).is_some();
     if known && !view_mark::has_tags(&scene.session.document, block, tags) {
         let tags = tags.join(", ");
@@ -216,21 +267,29 @@ fn place(
         ));
         return None;
     }
-    let (x, y) = point.unwrap_or((left, bottom - BELOW_MM * unit));
+    // Beside the title when there is room for both, else under it.
+    let (x, y) = point.unwrap_or_else(|| {
+        if command != BAR {
+            (left, bottom - BELOW_MM * unit)
+        } else if width >= (view_mark::TITLE_LENGTH_MM + 10.0) * unit + length {
+            (left + width - length, bottom - BELOW_MM * unit)
+        } else {
+            (left, bottom - UNDER_TITLE_MM * unit)
+        }
+    });
     app.push_undo_snapshot(i, command);
     let scene = &mut app.tabs[i].scene;
     if !known {
-        scene.define_block_raw(block, Vector3::ZERO, view_mark::title_block());
+        scene.define_block_raw(block, Vector3::ZERO, members);
     }
-    if !name.trim().is_empty() {
+    if command == TITLE && !name.trim().is_empty() {
         view_mark::set_viewport_name(&mut scene.session.document, viewport, name);
         scene.bump_entities(&[(viewport, ChangeKind::Modified)]);
     }
-    let insert = Insert::new(block, Vector3::new(x, y, 0.0)).with_uniform_scale(unit);
+    let insert = Insert::new(block, Vector3::new(x, y, 0.0)).with_scale(length, unit, unit);
     let insert = with_attributes(&scene.session.document, insert, unit);
     let handle = app.commit_entity_handle_with_units(EntityType::Insert(insert), false)?;
     let scene = &mut app.tabs[i].scene;
-    let kind = Kind::Title;
     Mark { viewport, kind }.write(&mut scene.session.document, handle);
     // The link in place, the values come as they do after any later edit.
     scene.bump_entities(&[
@@ -241,7 +300,8 @@ fn place(
     Some(handle)
 }
 
-/// `insert` with an attribute for each definition of its block.
+/// `insert` with an attribute for each definition of its block. The bar is
+/// stretched along X only, and its numbers must not be.
 fn with_attributes(document: &document::Document, mut insert: Insert, unit: f64) -> Insert {
     let transform = crate::scene::render_graph::insert_transform(document, &insert);
     let definitions = document.entities_in_block(&insert.block_name);

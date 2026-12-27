@@ -15964,11 +15964,14 @@ sub-objects = Subobjetos (Ctrl+clic)
 
 view-marks =
     .title = Título de vista
+    .bar = Escala gráfica
     .labels = Rótulos de vista
     .not-to-scale = Sin escala
     .left = Títulos de vista o escalas gráficas que ya no siguen a ninguna ventana gráfica: __ocs_fmt_0__.
     .enter-name = Indique el nombre de la vista <__ocs_fmt_0__>:
     .place = Especifique el punto de inserción <debajo de la ventana gráfica>:
     .view-n = Vista __ocs_fmt_0__
+    .no-single-scale = SCALEBAR: una vista en perspectiva o inclinada no tiene una escala única, por lo que ninguna escala gráfica es correcta para ella.
+    .no-unit = SCALEBAR: el dibujo no tiene unidad (INSUNITS). Una unidad de dibujo se lee como un milímetro, o como una pulgada en un dibujo imperial.
     .sheet-set-view = VIEWTITLE: un conjunto de planos colocó esta vista y puede darle un bloque de rótulo. El nombre indicado aquí no cambia el conjunto de planos.
     .no-attributes = __ocs_fmt_0__: el bloque __ocs_fmt_1__ no tiene los atributos __ocs_fmt_2__. Añádalos o cambie el nombre del bloque.

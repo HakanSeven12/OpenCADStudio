@@ -96,20 +96,20 @@ pub(super) fn compare_places(
             fits.push((fit, settled));
         }
     }
-    // Finish a place that will be given as an answer.
-    let finished = |k: usize| -> Result<Box<FineFitResult>, FineFitOutcome> {
+    // Finish a place that will be given as an answer. None: it was stopped.
+    let finished = |k: usize| -> Option<Box<FineFitResult>> {
         let rough = fits[k].0.clone();
         if k == 0 {
-            return Ok(rough);
+            return Some(rough);
         }
         match fit_from((source, source_index), targets, rough.pose, options, once, &watch.part(0.8, 1.0)) {
             FineFitOutcome::Found(fine) => {
                 let (apart, turned) = places_apart(&rough, &fine);
                 let same = apart < compare.same_place && turned < compare.same_turn;
-                Ok(if same { fine } else { rough })
+                Some(if same { fine } else { rough })
             }
-            FineFitOutcome::Cancelled => Err(FineFitOutcome::Cancelled),
-            _ => Ok(rough),
+            FineFitOutcome::Cancelled => None,
+            _ => Some(rough),
         }
     };
     let air = (once.air)();
@@ -159,10 +159,7 @@ pub(super) fn compare_places(
             .collect()
     };
     if equal.is_empty() {
-        let mut answer = match finished(best) {
-            Ok(answer) => answer,
-            Err(stopped) => return stopped,
-        };
+        let Some(mut answer) = finished(best) else { return FineFitOutcome::Cancelled };
         answer.others = others_of(best);
         if let Some(other) = answer.others.first() {
             let note = if best == 0 {
@@ -204,10 +201,7 @@ pub(super) fn compare_places(
     let front = agrees.or_else(|| equal.contains(&0).then_some(0)).unwrap_or(best);
     equal.sort_by_key(|&k| k != front);
     let (one, two) = (equal[0], equal[1]);
-    let (mut a, mut b) = match (finished(one), finished(two)) {
-        (Ok(a), Ok(b)) => (a, b),
-        (Err(stopped), _) | (_, Err(stopped)) => return stopped,
-    };
+    let Some((mut a, mut b)) = finished(one).zip(finished(two)) else { return FineFitOutcome::Cancelled };
     let place_of = |r: &FineFitResult| EqualPlace {
         pose: r.pose,
         from_start: from_start(r),

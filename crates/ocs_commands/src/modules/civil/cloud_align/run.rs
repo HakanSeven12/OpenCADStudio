@@ -142,9 +142,12 @@ pub(super) struct Ready {
     index: CloudIndex,
 }
 
+/// A cloud made ready, with the name it is kept under.
+type Named = (String, Arc<Ready>);
+
 /// The clouds made ready so far, kept while the window is open.
 #[derive(Clone, Default)]
-pub struct Kept(pub(super) Arc<Mutex<Vec<(String, Arc<Ready>)>>>);
+pub struct Kept(pub(super) Arc<Mutex<Vec<Named>>>);
 
 impl std::fmt::Debug for Kept {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

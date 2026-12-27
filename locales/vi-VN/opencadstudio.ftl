@@ -15598,6 +15598,7 @@ view-templates =
     .import-failed = Nhập mẫu khung nhìn: __ocs_fmt_0__.
     .import-none = Không có mẫu khung nhìn nào trong __ocs_fmt_0__.
     .imported = __ocs_fmt_0__: __ocs_fmt_1__ mới, __ocs_fmt_2__ đã thay, __ocs_fmt_3__ giữ nguyên.
+    .r12-loss = mẫu khung nhìn (tệp R12 không thể lưu chúng)
     .rule-layers = Các lớp của quy tắc __ocs_fmt_0__
     .linked = Khung nhìn đã liên kết: __ocs_fmt_0__, có ngoại lệ: __ocs_fmt_1__
     .taken-count = __ocs_fmt_0__, bị thay thế: __ocs_fmt_1__

@@ -15601,6 +15601,7 @@ view-templates =
     .import-failed = Importer des modèles de vue : __ocs_fmt_0__.
     .import-none = Aucun modèle de vue dans __ocs_fmt_0__.
     .imported = __ocs_fmt_0__ : __ocs_fmt_1__ nouveau(x), __ocs_fmt_2__ remplacé(s), __ocs_fmt_3__ identique(s).
+    .r12-loss = modèles de vue (les fichiers R12 ne peuvent pas les stocker)
     .rule-layers = Calques de la règle __ocs_fmt_0__
     .linked = Fenêtres liées : __ocs_fmt_0__, avec exceptions : __ocs_fmt_1__
     .taken-count = __ocs_fmt_0__, remplacés : __ocs_fmt_1__

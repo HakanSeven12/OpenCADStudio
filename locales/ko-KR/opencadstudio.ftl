@@ -15590,6 +15590,7 @@ view-templates =
     .import-failed = 뷰 템플릿 가져오기: __ocs_fmt_0__.
     .import-none = __ocs_fmt_0__에 뷰 템플릿이 없습니다.
     .imported = __ocs_fmt_0__: 새 템플릿 __ocs_fmt_1__개, 바꾼 템플릿 __ocs_fmt_2__개, 동일한 템플릿 __ocs_fmt_3__개.
+    .r12-loss = 뷰 템플릿(R12 파일에는 저장할 수 없음)
     .rule-layers = 규칙 __ocs_fmt_0__의 레이어
     .linked = 연결된 뷰포트: __ocs_fmt_0__, 예외 있음: __ocs_fmt_1__
     .taken-count = __ocs_fmt_0__, 대체됨: __ocs_fmt_1__

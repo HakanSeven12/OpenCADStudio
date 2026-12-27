@@ -15600,6 +15600,7 @@ view-templates =
     .import-failed = Import view templates: __ocs_fmt_0__.
     .import-none = No view templates in __ocs_fmt_0__.
     .imported = __ocs_fmt_0__: __ocs_fmt_1__ new, __ocs_fmt_2__ replaced, __ocs_fmt_3__ the same.
+    .r12-loss = view templates (R12 files cannot store them)
     .rule-layers = Layers of rule __ocs_fmt_0__
     .linked = Linked viewports: __ocs_fmt_0__, __ocs_fmt_1__ with exceptions
     .taken-count = __ocs_fmt_0__, __ocs_fmt_1__ taken over

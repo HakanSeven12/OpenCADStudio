@@ -15608,6 +15608,7 @@ view-templates =
     .import-failed = استيراد قوالب العرض: __ocs_fmt_0__.
     .import-none = لا توجد قوالب عرض في __ocs_fmt_0__.
     .imported = __ocs_fmt_0__: الجديدة: __ocs_fmt_1__، المستبدلة: __ocs_fmt_2__، المطابقة: __ocs_fmt_3__.
+    .r12-loss = قوالب العرض (لا يمكن لملفات R12 تخزينها)
     .rule-layers = طبقات القاعدة __ocs_fmt_0__
     .linked = منافذ العرض المرتبطة: __ocs_fmt_0__، منها باستثناءات: __ocs_fmt_1__
     .taken-count = __ocs_fmt_0__، تتجاوزها قاعدة أخرى: __ocs_fmt_1__

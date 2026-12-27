@@ -15598,6 +15598,7 @@ view-templates =
     .import-failed = Tuo näkymämallit: __ocs_fmt_0__.
     .import-none = Ei näkymämalleja tiedostossa __ocs_fmt_0__.
     .imported = __ocs_fmt_0__: uusia: __ocs_fmt_1__, korvattuja: __ocs_fmt_2__, samoja: __ocs_fmt_3__.
+    .r12-loss = näkymämallit (R12-tiedostot eivät voi tallentaa niitä)
     .rule-layers = Säännön __ocs_fmt_0__ tasot
     .linked = Linkitettyjä näkymiä: __ocs_fmt_0__, joista poikkeuksia sisältäviä: __ocs_fmt_1__
     .taken-count = __ocs_fmt_0__, joista korvattu: __ocs_fmt_1__

@@ -1868,6 +1868,16 @@ pub fn dropped_on_save(
         }
     }
     dropped.extend(named(rebuilt_ole));
+    // An R12 DWG has no object dictionary. The check is outside the
+    // same-version case above: templates made in an R12 drawing are lost too.
+    if !is_dxf && target_version == document::DxfVersion::AC1009 {
+        if let Some(handle) = ocs_session::view_templates::templates_record(doc) {
+            dropped.push(DroppedRecord {
+                kind: VIEW_TEMPLATES.to_owned(),
+                handle,
+            });
+        }
+    }
     dropped.sort_by_key(|record| record.handle.value());
     dropped
 }
@@ -1891,6 +1901,24 @@ pub fn dropped_on_dxf_save(
     dropped_by_type(&dropped_on_save(doc, version, true))
 }
 
+/// The kind of the [`DroppedRecord`] of the view templates.
+const VIEW_TEMPLATES: &str = "view templates";
+
+fn view_templates_loss() -> String {
+    crate::t!("view templates (R12 files cannot store them)").into_owned()
+}
+
+/// The warning for view templates when the next DXF save to `path` writes R12.
+/// Only the version option does that ([`set_dxf_save_options`]): without it, a
+/// drawing read from R12 is written as R13, which keeps them.
+pub fn view_templates_lost_in_r12_dxf(doc: &document::Document, path: &Path) -> Option<String> {
+    let pending = DXF_SAVE_OPTIONS.lock().unwrap_or_else(|e| e.into_inner());
+    let r12 = pending
+        .iter()
+        .any(|(p, options)| p == path && options.version == Some(document::DxfVersion::AC1009));
+    (r12 && ocs_session::view_templates::has_templates(doc)).then(view_templates_loss)
+}
+
 /// One line per type of the records a save leaves out.
 pub fn dropped_by_type(records: &[DroppedRecord]) -> Vec<String> {
     let mut types = std::collections::BTreeMap::<&str, usize>::new();
@@ -1902,6 +1930,8 @@ pub fn dropped_by_type(records: &[DroppedRecord]) -> Vec<String> {
         .map(|(name, count)| {
             if name == "proxy text" {
                 crate::tf!("text in {count} proxy record(s)").into_owned()
+            } else if name == VIEW_TEMPLATES {
+                view_templates_loss()
             } else {
                 crate::tf!("{count} {name} object(s)").into_owned()
             }

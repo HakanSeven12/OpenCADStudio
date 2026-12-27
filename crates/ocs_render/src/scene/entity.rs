@@ -374,6 +374,17 @@ impl Scene {
     /// Batch-add several entities, publishing geometry changes once at the end.
     /// This is the fast path used by plugin `add_entities` requests.
     pub fn add_entities(&mut self, entities: Vec<EntityType>) -> Vec<Handle> {
+        self.add_entities_internal(entities, false)
+    }
+
+    /// [`Self::add_entities`] for entities whose owner names the space asked
+    /// for: one owned by model space goes there also while a layout is
+    /// current. One without an owner goes to the current space.
+    pub fn add_entities_where_owned(&mut self, entities: Vec<EntityType>) -> Vec<Handle> {
+        self.add_entities_internal(entities, true)
+    }
+
+    fn add_entities_internal(&mut self, entities: Vec<EntityType>, where_owned: bool) -> Vec<Handle> {
         let mut handles = Vec::with_capacity(entities.len());
         let mut changes = Vec::with_capacity(entities.len());
         let mut block_owners = Vec::new();
@@ -387,7 +398,8 @@ impl Scene {
             } else {
                 None
             };
-            let handle = self.add_entity_internal(entity, false, false);
+            let model_space = where_owned && explicit_owner == self.model_space_block_handle();
+            let handle = self.add_entity_internal(entity, false, model_space);
             handles.push(handle);
             if handle.is_null() {
                 continue;

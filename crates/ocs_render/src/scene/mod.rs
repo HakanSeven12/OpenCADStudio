@@ -3942,6 +3942,7 @@ fn transform_block_mesh_lod_set(
         instance_handle: None,
         instance_color: set.display_color(),
         edge_color: set.edge_color,
+        edge_weight_px: set.edge_weight_px,
         instance_aabb: bounds
             .iter()
             .all(|value| value.is_finite())
@@ -12252,6 +12253,8 @@ impl Scene {
                         material.diffuse = color;
                     }
                 }
+                transformed.edge_weight_px =
+                    Some(context.style_for(&self.session.document, entity).3);
                 transformed.instance_handle = Some(context.root_handle);
                 transformed.backdrop = backdrop::is_backdrop_in(entity, &context.insert_path);
                 transformed.effective_layer = Some(std::sync::Arc::from(

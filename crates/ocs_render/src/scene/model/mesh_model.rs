@@ -235,6 +235,9 @@ pub struct MeshLodSet {
     /// Colour of the edge and silhouette lines when it differs from the
     /// faces': colour 7 drawn against the background it sits on.
     pub edge_color: Option<[f32; 4]>,
+    /// Lineweight of the edges in display pixels after INSERT inheritance, for
+    /// a mesh placed by a block. Other meshes take their entity's.
+    pub edge_weight_px: Option<f32>,
     /// Precise world bounds used by the interaction index.
     pub instance_aabb: Option<[f64; 6]>,
     /// Lazily cached exact f64 world bounds for top-level meshes so repeated
@@ -418,6 +421,7 @@ impl MeshLodSet {
             instance_handle: None,
             instance_color: None,
             edge_color: None,
+            edge_weight_px: None,
             instance_aabb: None,
             cached_interaction_aabb: Default::default(),
             display_lods: Default::default(),

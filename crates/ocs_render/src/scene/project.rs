@@ -1070,8 +1070,11 @@ impl Scene {
             let mut wire = WireModel::solid_f64(handle.value().to_string(), points, color, false);
             wire.set_effective_layer(set.effective_layer.clone());
             if let Some(entity) = self.session.document.get_entity(handle) {
-                wire.line_weight_px =
-                    view::render::render_style_for_viewport(&self.session.document, entity, viewport).3;
+                // `handle` is the reference for a solid in a block, whose own
+                // weight is the one that counts.
+                wire.line_weight_px = set.edge_weight_px.unwrap_or_else(|| {
+                    view::render::render_style_for_viewport(&self.session.document, entity, viewport).3
+                });
                 wire.plot_visible = self
                     .session.document
                     .layers

@@ -3355,6 +3355,17 @@ inquiry =
     .massprop-total-area-2d = Összesen (__ocs_fmt_0__)  Terület=__ocs_fmt_1__  Kerület=__ocs_fmt_2__  Súlypont=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  Terület=__ocs_fmt_1__  Kerület=__ocs_fmt_2__  Súlypont=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
     .massprop-total-area-3d = Összesen (__ocs_fmt_0__)  Terület=__ocs_fmt_1__  Kerület=__ocs_fmt_2__  Súlypont=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-bounding-box = Befoglaló téglalap  X=__ocs_fmt_0__ – __ocs_fmt_1__  Y=__ocs_fmt_2__ – __ocs_fmt_3__
+    .massprop-moments-2d = Tehetetlenségi nyomatékok  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-product-2d = Deviációs nyomaték  XY=__ocs_fmt_0__
+    .massprop-radii-2d = Tehetetlenségi sugarak  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-principal-2d = Fő tehetetlenségi nyomatékok a súlypontra  I=__ocs_fmt_0__ irány __ocs_fmt_1__  J=__ocs_fmt_2__ irány __ocs_fmt_3__
+    .massprop-moments-centroid = Nyomatékok a súlypontra  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  XY=__ocs_fmt_2__
+    .massprop-section-modulus = Keresztmetszeti tényező  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-write-analysis = Az elemzés írása fájlba vagy táblázatba? [File/Table/No] <No>:
+    .massprop-written = MASSPROP: jelentés mentve ide: "__ocs_fmt_0__".
+    .massprop-write-failed = MASSPROP: az írás sikertelen: __ocs_fmt_0__
+    .massprop-no-report = MASSPROP: még nincs jelentés. Először jelöljön ki objektumokat.
     .that-object-has-no-length-to-mark-select-a-lin = That object has no length to mark. Select a line or a curve.
 
 draw =

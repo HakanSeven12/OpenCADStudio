@@ -3346,6 +3346,17 @@ inquiry =
     .massprop-total-area-2d = कुल (__ocs_fmt_0__)  क्षेत्रफल=__ocs_fmt_1__  परिमाप=__ocs_fmt_2__  केन्द्रक=(__ocs_fmt_3__,__ocs_fmt_4__)
     .area-perimeter-centroid-3d = __ocs_fmt_0__  क्षेत्रफल=__ocs_fmt_1__  परिमाप=__ocs_fmt_2__  केन्द्रक=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
     .massprop-total-area-3d = कुल (__ocs_fmt_0__)  क्षेत्रफल=__ocs_fmt_1__  परिमाप=__ocs_fmt_2__  केन्द्रक=(__ocs_fmt_3__,__ocs_fmt_4__,__ocs_fmt_5__)
+    .massprop-bounding-box = सीमा बॉक्स  X=__ocs_fmt_0__ से __ocs_fmt_1__  Y=__ocs_fmt_2__ से __ocs_fmt_3__
+    .massprop-moments-2d = जड़त्व आघूर्ण  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-product-2d = जड़त्व गुणनफल  XY=__ocs_fmt_0__
+    .massprop-radii-2d = घूर्णन त्रिज्याएँ  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-principal-2d = केन्द्रक के सापेक्ष मुख्य आघूर्ण  I=__ocs_fmt_0__ दिशा __ocs_fmt_1__  J=__ocs_fmt_2__ दिशा __ocs_fmt_3__
+    .massprop-moments-centroid = केन्द्रक के सापेक्ष आघूर्ण  X=__ocs_fmt_0__  Y=__ocs_fmt_1__  XY=__ocs_fmt_2__
+    .massprop-section-modulus = परिच्छेद मापांक  X=__ocs_fmt_0__  Y=__ocs_fmt_1__
+    .massprop-write-analysis = विश्लेषण फ़ाइल या तालिका में लिखें? [File/Table/No] <No>:
+    .massprop-written = MASSPROP: रिपोर्ट लिखी गई: "__ocs_fmt_0__".
+    .massprop-write-failed = MASSPROP: लिखना विफल: __ocs_fmt_0__
+    .massprop-no-report = MASSPROP: अभी कोई रिपोर्ट नहीं है। पहले ऑब्जेक्ट चुनें।
     .that-object-has-no-length-to-mark-select-a-lin = That object has no length to mark. Select a line or a curve.
 
 draw =

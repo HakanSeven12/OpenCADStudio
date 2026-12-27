@@ -1537,6 +1537,19 @@ mod import_tests {
         assert!(near(imported_box(&format!("IMPORT /ZUP {path}")), plain));
     }
 
+    /// The same line typed: it neither opens the window nor takes `/YUP` for
+    /// the file.
+    #[test]
+    fn a_typed_import_line_reads_the_file_it_names() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/step/box.step");
+        let mut app = app_with_new_drawing();
+        let task = app.run_command_line(&format!("IMPORT /YUP {path}"));
+        app.drive_headless_task(task).expect("the import task");
+        assert!(app.dialogs.import_dialogs.file.is_none(), "no window");
+        assert!(app.active_modal.is_none());
+        assert!(!app.tabs[app.active_tab].scene.meshes_arc().is_empty());
+    }
+
     /// The window asks for the axis for STEP and IGES, by format or by
     /// extension, starts at Z each time it opens, and imports as chosen.
     #[test]

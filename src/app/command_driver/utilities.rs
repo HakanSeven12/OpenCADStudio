@@ -1924,6 +1924,9 @@ impl OpenCADStudio {
             // alone would open it before `LINETYPE SET X` runs.
             || tokens[0].eq_ignore_ascii_case("LINETYPE")
             || tokens[0].eq_ignore_ascii_case("LT")
+            // Bare IMPORT opens its window or asks for the file; `IMPORT /YUP
+            // pole.stp` names it.
+            || tokens[0].eq_ignore_ascii_case("IMPORT")
             // -LINETYPE takes its option and quoted names on one line.
             || tokens[0].eq_ignore_ascii_case("-LINETYPE")
             // -DIMSTYLE takes its finished answers as a list, and the write

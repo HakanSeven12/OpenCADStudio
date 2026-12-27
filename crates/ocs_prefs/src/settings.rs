@@ -239,6 +239,23 @@ where
     })
 }
 
+/// LINETYPE3DPLINE, or the on/off older settings files hold.
+fn deserialize_linetype_3d_pline<'de, D>(deserializer: D) -> Result<u8, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Mode {
+        Value(u8),
+        On(bool),
+    }
+    Ok(match Mode::deserialize(deserializer)? {
+        Mode::Value(value) => value.min(2),
+        Mode::On(on) => u8::from(on),
+    })
+}
+
 fn deserialize_options_tab<'de, D>(
     deserializer: D,
 ) -> Result<crate::ui::window::options::OptionsTab, D::Error>
@@ -497,9 +514,10 @@ pub struct UserSettings {
     pub file_dia: bool,
     /// OLEHIDE: which OLE objects show (0 all, 1 paper space, 2 model space, 3 none).
     pub ole_hide: i16,
-    /// LINETYPE3DPLINE: 3D polylines draw their linetype (on) or stay
-    /// continuous (off, the default).
-    pub linetype_3d_pline: bool,
+    /// LINETYPE3DPLINE: 3D polylines stay continuous (0, the default), draw
+    /// their linetype (1), or draw it running on through every vertex (2).
+    #[serde(deserialize_with = "deserialize_linetype_3d_pline")]
+    pub linetype_3d_pline: u8,
     /// LWDEFAULT: the width of the Default lineweight, in hundredths of a
     /// millimetre.
     pub default_lineweight: i16,
@@ -1204,7 +1222,7 @@ impl Default for UserSettings {
             layer_lock_fade: 50,
             file_dia: true,
             ole_hide: 0,
-            linetype_3d_pline: false,
+            linetype_3d_pline: 0,
             default_lineweight: 25,
             rebuild_2d_cv: 6,
             rebuild_2d_degree: 3,

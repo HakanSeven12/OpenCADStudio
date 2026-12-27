@@ -3282,7 +3282,7 @@ pub struct DisplayOptions {
     pub image_frame: i16,
     /// LINETYPE3DPLINE: 3D polylines draw their linetype; off, they stay
     /// continuous.
-    pub linetype_3d_pline: bool,
+    pub linetype_3d_pline: u8,
     /// LWDEFAULT: the width of the Default lineweight, in hundredths of a
     /// millimetre.
     pub default_lineweight: i16,
@@ -3293,7 +3293,7 @@ pub struct DisplayOptions {
 
 impl Default for DisplayOptions {
     fn default() -> Self {
-        Self { layer_lock: 50, xref: 70, refedit: 70, field_display: true, ole_hide: 0, image_frame: crate::scene::frame::DEFAULT_PROFILE_IMAGE_FRAME, linetype_3d_pline: false, default_lineweight: DEFAULT_LINEWEIGHT, off_plan: false }
+        Self { layer_lock: 50, xref: 70, refedit: 70, field_display: true, ole_hide: 0, image_frame: crate::scene::frame::DEFAULT_PROFILE_IMAGE_FRAME, linetype_3d_pline: 0, default_lineweight: DEFAULT_LINEWEIGHT, off_plan: false }
     }
 }
 

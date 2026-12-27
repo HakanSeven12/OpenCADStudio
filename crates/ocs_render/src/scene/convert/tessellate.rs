@@ -491,9 +491,10 @@ fn polyline_walks_one_dash_path(
 }
 
 /// A 3D polyline's wire `points` as its linetype runs along them
-/// (LINETYPE3DPLINE on): without linetype generation the pattern starts
+/// (LINETYPE3DPLINE 1): without linetype generation the pattern starts
 /// again at each vertex, so each segment is a run of its own. A fit
-/// polyline, and one with linetype generation, runs on as one. The flag
+/// polyline, one with linetype generation, and every one with
+/// LINETYPE3DPLINE 2 runs on as one. The flag
 /// says the runs restart (the wire's `plinegen` off).
 fn polyline3d_dash_runs(
     entity: &EntityType,
@@ -506,7 +507,7 @@ fn polyline3d_dash_runs(
     };
     let fitted = polyline.flags.spline_fit
         || polyline.smooth_type != document::entities::polyline3d::SmoothSurfaceType::None;
-    if !display_options.linetype_3d_pline
+    if display_options.linetype_3d_pline != 1
         || pattern_length <= 1e-6
         || polyline.flags.linetype_continuous
         || fitted
@@ -2432,7 +2433,7 @@ fn tessellate_wires(
                         | EntityType::Polyline2D(_)
                         | EntityType::Ray(_)
                         | EntityType::XLine(_)
-                ) || matches!(entity, EntityType::Polyline3D(_)) && display_options.linetype_3d_pline
+                ) || matches!(entity, EntityType::Polyline3D(_)) && display_options.linetype_3d_pline != 0
                 {
                     (pattern_length, pattern)
                 } else {

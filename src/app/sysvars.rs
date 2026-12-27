@@ -509,19 +509,16 @@ fn setvar_linetype_3d_pline(
     _name: &String,
     value: &Option<String>,
 ) -> Outcome {
-    match &value {
-        Some(v) => match parse_bool(v) {
-            Some(on) => {
-                app.set_linetype_3d_pline(on);
-                Ok((format!("LINETYPE3DPLINE = {}", on as i32), true))
-            }
-            None => Err("SETVAR: 0 or 1 required.".into()),
-        },
-        None => Ok((
-            format!("LINETYPE3DPLINE = {}", app.prefs.linetype_3d_pline as i32),
-            false,
-        )),
-    }
+    let Some(value) = value else {
+        return Ok((format!("LINETYPE3DPLINE = {}", app.prefs.linetype_3d_pline), false));
+    };
+    let mode = match parse_bool(value) {
+        Some(on) => u8::from(on),
+        None if value.trim() == "2" => 2,
+        None => return Err("SETVAR: 0, 1 or 2 required.".into()),
+    };
+    app.set_linetype_3d_pline(mode);
+    Ok((format!("LINETYPE3DPLINE = {mode}"), true))
 }
 
 /// The widths a lineweight can have, in hundredths of a millimetre.
@@ -571,13 +568,13 @@ impl OpenCADStudio {
         self.save_config();
     }
 
-    /// LINETYPE3DPLINE, a profile setting: 3D polylines draw their linetype,
-    /// or stay continuous. Every drawing is drawn again.
-    pub(crate) fn set_linetype_3d_pline(&mut self, on: bool) {
-        if self.prefs.linetype_3d_pline == on {
+    /// LINETYPE3DPLINE, a profile setting: 3D polylines stay continuous
+    /// (0), draw their linetype (1), or draw it through the vertices (2). Every drawing is drawn again.
+    pub(crate) fn set_linetype_3d_pline(&mut self, mode: u8) {
+        if self.prefs.linetype_3d_pline == mode {
             return;
         }
-        self.prefs.linetype_3d_pline = on;
+        self.prefs.linetype_3d_pline = mode;
         self.sync_display_options();
         for tab in &mut self.tabs {
             tab.scene.bump_geometry();
@@ -592,14 +589,15 @@ fn start_linetype_3d_pline(
     command_text: &str,
     _i: usize,
 ) -> Option<Task<Message>> {
-    let on = !command_text
+    let off = command_text
         .trim()
         .trim_start_matches(['_', '.'])
         .to_ascii_uppercase()
         .starts_with("LINETYPE3DPLINEOFF");
-    app.set_linetype_3d_pline(on);
-    app.command_line
-        .push_output(&format!("LINETYPE3DPLINE = {}", on as i32));
+    // ON keeps a pattern that already runs through the vertices.
+    let mode = if off { 0 } else { app.prefs.linetype_3d_pline.max(1) };
+    app.set_linetype_3d_pline(mode);
+    app.command_line.push_output(&format!("LINETYPE3DPLINE = {mode}"));
     Some(app.finish_dispatch(command_text))
 }
 

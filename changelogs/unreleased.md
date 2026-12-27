@@ -27,6 +27,7 @@
 
 - **STEP import:** tubes and other bodies whose edges lie a little off their faces are no longer dropped. Bodies that cannot be imported are named as an error, a large assembly is read on every processor core, and its big solids are built in the background (#6001).
 - **Opening large references:** a big solid that is built in the background no longer makes the whole drawing build its lines a second time when it arrives (#6002).
+- **Solids at survey coordinates:** moving a solid, and uniting, subtracting or intersecting solids, takes the same time far from the origin as near it. Two plain cylinders took some 20 s to unite, and two partly over each other were refused (#6012).
 - **Dynamic input:** a polar point such as `@1.5<-12` keeps its `<` on keyboards that type it with Shift. `MOVE`, `STRETCH` and `CIRCLE` took it as the temporary Center snap and went to another point without a word (#5997).
 - A drawing written by a script, with its objects on map coordinates and its view left at the origin, opens on its objects instead of an empty screen (#5998).
 - **`--serve`:** plugins are served while no request comes in over stdin, and the new operation `plugin_wait` waits until they have drawn, so the first `plot` after opening a drawing or `OOPS` has their graphics (#5940).

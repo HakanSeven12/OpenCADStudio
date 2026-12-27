@@ -57,6 +57,40 @@ fn arc_net(
     (points, weights, knots)
 }
 
+/// A parametric spline curve (112): a cubic for each stretch between the
+/// break points `at`, its twelve `coefficients` those of 1, s, s², s³ for x,
+/// y and z in turn, s running from the stretch's start. `None` when the break
+/// points don't rise or the coefficients run out.
+pub fn segments(at: &[f64], coefficients: impl Iterator<Item = f64>) -> Option<NurbsCurve3> {
+    let mut coefficients = coefficients.fuse();
+    let (first, last) = (*at.first()?, *at.last()?);
+    let mut points = Vec::new();
+    let mut knots = vec![first; 4];
+    for pair in at.windows(2) {
+        let h = pair[1] - pair[0];
+        if !(h > 0.0) || !h.is_finite() {
+            return None;
+        }
+        let mut corners = [[0.0; 3]; 4];
+        for axis in 0..3 {
+            let [a, b, c, d] = [(); 4].map(|()| coefficients.next());
+            let (a, b, c, d) = (a?, b? * h, c? * h * h, d? * h * h * h);
+            corners[0][axis] = a;
+            corners[1][axis] = a + b / 3.0;
+            corners[2][axis] = a + (2.0 * b + c) / 3.0;
+            corners[3][axis] = a + b + c + d;
+        }
+        // A stretch starts where the one before it ends.
+        points.extend_from_slice(if points.is_empty() { &corners } else { &corners[1..] });
+        knots.extend([pair[1]; 3]);
+    }
+    knots.push(last);
+    if points.iter().flatten().any(|v: &f64| !v.is_finite()) {
+        return None;
+    }
+    NurbsCurve3::new(3, points, knots, None)
+}
+
 /// A curve swept round the axis through `origin` along `axis` from angle
 /// `a0` to `a1` (radians): its parameter runs along the curve (u) and
 /// round the axis (v).

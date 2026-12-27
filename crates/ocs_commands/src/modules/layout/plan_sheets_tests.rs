@@ -228,6 +228,115 @@ fn a_label_goes_inside_the_line_when_the_paper_ends_too_soon() {
     }
 }
 
+/// Room for a title block along one edge: the viewport, the match lines, the
+/// labels and the key plan are all in what the margins leave.
+#[test]
+fn each_side_has_its_own_margin() {
+    let mut s = settings((700.0, 400.0), (420.0, 297.0), 1.0);
+    s.margins = Margins {
+        left: 20.0,
+        right: 5.0,
+        top: 7.0,
+        bottom: 60.0,
+    };
+    let grid = s.grid().unwrap();
+    assert_eq!(grid.view, DVec2::new(395.0, 230.0));
+    assert_eq!((grid.columns, grid.rows), (2, 2));
+    // Left 20 to 415, bottom 60 to 290.
+    assert_eq!(s.margins.middle(s.paper), DVec2::new(217.5, 175.0));
+    let first = s.match_lines(&grid, 0);
+    let [right, down] = first[..] else {
+        panic!("{first:?}")
+    };
+    assert_eq!(
+        right.ends,
+        [DVec2::new(405.0, 70.0), DVec2::new(405.0, 290.0)]
+    );
+    assert_eq!(right.label, DVec2::new(408.0, 180.0));
+    assert_eq!(down.ends, [DVec2::new(20.0, 70.0), DVec2::new(405.0, 70.0)]);
+    assert_eq!(down.label, DVec2::new(212.5, 67.0));
+    let last = s.match_lines(&grid, 3);
+    let [left, up] = last[..] else {
+        panic!("{last:?}")
+    };
+    assert_eq!(left.ends[0], DVec2::new(30.0, 60.0));
+    assert_eq!(up.ends[0], DVec2::new(30.0, 280.0));
+    let key = s.key_plan(&grid, &names(4)).unwrap();
+    assert_eq!(key.corner, DVec2::new(402.0, 277.0));
+}
+
+/// Only the side of the line decides where its label goes.
+#[test]
+fn a_label_is_inside_at_a_narrow_margin_only() {
+    let mut s = settings((1000.0, 700.0), (420.0, 297.0), 1.0);
+    s.overlap = 0.0;
+    for narrow in 0..4 {
+        let mut sides = [20.0; 4];
+        sides[narrow] = 2.0;
+        s.margins = Margins::from(sides);
+        let grid = s.grid().unwrap();
+        assert_eq!((grid.columns, grid.rows), (3, 3));
+        let middle = s.margins.middle(s.paper);
+        // The middle sheet has all four, as left, right, bottom and top.
+        for (line, side) in s.match_lines(&grid, 4).iter().zip([0, 1, 3, 2]) {
+            let from_middle = |p: DVec2| {
+                if line.upright {
+                    p.x - middle.x
+                } else {
+                    p.y - middle.y
+                }
+            };
+            let outside = from_middle(line.label).abs() > from_middle(line.ends[0]).abs();
+            assert_eq!(outside, side != narrow, "{narrow} {line:?}");
+        }
+    }
+}
+
+#[test]
+fn a_margin_is_typed_for_all_sides_or_for_each() {
+    let millimetres = Drawing::default();
+    let sides = |text: &str| millimetres.read_margins(text).map(Margins::sides);
+    assert_eq!(sides("15"), Some([15.0; 4]));
+    assert_eq!(sides("1in"), Some([25.4; 4]));
+    assert_eq!(sides("20, 10,5,2.5in"), Some([20.0, 10.0, 5.0, 63.5]));
+    // One comma is a decimal comma, as in every typed distance.
+    assert_eq!(sides("10,5"), Some([10.5; 4]));
+    for wrong in [
+        "",
+        "10,20,30",
+        "10,20,30,40,50",
+        "10,,10,10",
+        "10,10,10,-1",
+        "a",
+    ] {
+        assert_eq!(sides(wrong), None, "{wrong}");
+    }
+    let inches = Drawing {
+        inches: true,
+        ..Drawing::default()
+    };
+    for drawing in [&millimetres, &inches] {
+        assert!(!drawing.shown_margins(Margins::all(12.7)).contains(','));
+        let margins = Margins::from([12.7, 25.4, 6.35, 63.5]);
+        let shown = drawing.shown_margins(margins);
+        // Without the unit at its end it can be typed back.
+        let typed = shown.rsplit_once(' ').unwrap().0;
+        assert_eq!(drawing.read_margins(typed), Some(margins), "{shown}");
+    }
+}
+
+#[test]
+fn the_prompt_offers_one_margin_or_the_four_of_the_set() {
+    let mut command = command(false);
+    command.step = Step::Margin;
+    let prompt = command.prompt();
+    assert!(prompt.contains("left,right,top,bottom <10 mm>"), "{prompt}");
+    let _ = command.on_text_input("20,10,5,60");
+    command.step = Step::Margin;
+    let prompt = command.prompt();
+    assert!(prompt.contains("<20,10,5,60 mm>"), "{prompt}");
+}
+
 #[test]
 fn one_sheet_has_no_match_line() {
     let s = settings((100.0, 100.0), (420.0, 297.0), 1.0);

@@ -134,6 +134,24 @@ fn the_window_makes_a_new_set() {
 }
 
 #[test]
+fn the_window_has_a_margin_for_each_side() {
+    let mut app = app();
+    fill(&mut app);
+    let sides = [21.0, 12.0, 5.0, 60.0];
+    for (side, margin) in sides.iter().enumerate() {
+        send(&mut app, PlanSheetsMsg::Margin(side, margin.to_string()));
+    }
+    send(&mut app, PlanSheetsMsg::Apply);
+    assert_eq!(sets(&app)[0].1.margins.sides(), sides);
+    // It shows them again for a change.
+    open_window(&mut app);
+    let name = sets(&app)[0].0.clone();
+    send(&mut app, PlanSheetsMsg::Set(Some(name)));
+    let (request, _) = state(&app).request().unwrap();
+    assert_eq!(request.settings.margins.sides(), sides);
+}
+
+#[test]
 fn a_set_made_in_the_window_is_one_undo_step() {
     let mut app = app();
     fill(&mut app);

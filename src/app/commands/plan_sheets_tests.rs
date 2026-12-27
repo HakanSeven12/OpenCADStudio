@@ -112,6 +112,84 @@ fn small_set() -> OpenCADStudio {
     app
 }
 
+/// The left, right, top and bottom room around `viewport` on a 420 x 297 page.
+fn room(viewport: &Viewport) -> [f64; 4] {
+    let (x, y) = (viewport.center.x, viewport.center.y);
+    let (w, h) = (viewport.width / 2.0, viewport.height / 2.0);
+    [x - w, 420.0 - x - w, 297.0 - y - h, y - h]
+}
+
+#[test]
+fn a_set_leaves_room_for_a_title_block_and_keeps_it_when_it_is_changed() {
+    let sides = [20.0, 10.0, 5.0, 60.0];
+    for format in ["dwg", "dxf"] {
+        let mut app = app(4);
+        run(
+            &mut app,
+            &[
+                "0,0",
+                "700,400",
+                "420,297",
+                "1:1",
+                "20,10,5,60",
+                "20",
+                "Plan",
+            ],
+        );
+        let made = sheets(&app, "Plan");
+        assert_eq!(made.len(), 4);
+        for (name, viewport) in &made {
+            for (own, side) in room(viewport).iter().zip(sides) {
+                assert!(near(*own, side), "{name}: {:?}", room(viewport));
+            }
+        }
+        let bytes = crate::io::save_to_bytes(doc(&app), format, doc(&app).version).unwrap();
+        let opened = crate::io::load_bytes(&format!("plan.{format}"), bytes).unwrap();
+        let i = app.active_tab;
+        app.tabs[i].scene.session.document = opened;
+        assert_eq!(sets(doc(&app))[0].1.margins.sides(), sides, "{format}");
+        // Enter keeps all four.
+        run(&mut app, &["C", "Plan", "", "1:2", "", ""]);
+        for (_, viewport) in sheets(&app, "Plan") {
+            for (own, side) in room(&viewport).iter().zip(sides) {
+                assert!(near(*own, side), "{format}: {:?}", room(&viewport));
+            }
+        }
+    }
+}
+
+/// Before each side had its own margin, a set kept 11 numbers.
+#[test]
+fn a_set_with_one_margin_has_it_on_all_sides() {
+    let mut app = small_set();
+    let i = app.active_tab;
+    let handles: Vec<Handle> = sheets(&app, "Plan")
+        .iter()
+        .map(|(_, viewport)| viewport.common.handle)
+        .collect();
+    let before = sets(doc(&app));
+    for (number, handle) in handles.into_iter().enumerate() {
+        let mut old = marks("Plan", number + 1, &before[0].1);
+        old.truncate(2 + 11);
+        crate::entities::dispatch::set_entity_xdata(
+            &mut app.tabs[i].scene.session.document,
+            handle,
+            APP,
+            Some(old),
+        );
+    }
+    assert_eq!(sets(doc(&app)), before);
+    assert_eq!(before[0].1.margins.sides(), [10.0; 4]);
+    // Also in a file, and Enter keeps it through a change.
+    let bytes = crate::io::save_to_bytes(doc(&app), "dwg", doc(&app).version).unwrap();
+    app.tabs[i].scene.session.document = crate::io::load_bytes("plan.dwg", bytes).unwrap();
+    run(&mut app, &["C", "Plan", "", "", "", ""]);
+    assert_eq!(sets(doc(&app)), before);
+    for (_, viewport) in sheets(&app, "Plan") {
+        assert!(room(&viewport).iter().all(|side| near(*side, 10.0)));
+    }
+}
+
 fn layout_names(app: &OpenCADStudio) -> Vec<String> {
     let mut names: Vec<String> = layouts(doc(app)).into_values().collect();
     names.sort();

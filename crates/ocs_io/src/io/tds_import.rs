@@ -129,10 +129,7 @@ impl Reader<'_> {
             .iter()
             .position(|c| *c == 0)
             .map_or(end, |k| at + k);
-        (
-            String::from_utf8_lossy(&self.b[at.min(stop)..stop]).into_owned(),
-            (stop + 1).min(end),
-        )
+        (name_text(&self.b[at.min(stop)..stop]), (stop + 1).min(end))
     }
     /// The chunks between `from` and `to`: id, body start, body end.
     fn chunks(&self, from: usize, to: usize) -> Vec<(u16, usize, usize)> {
@@ -186,6 +183,18 @@ impl Reader<'_> {
             }
         }
         None
+    }
+}
+
+/// A name of the file as text: UTF-8 where it is, otherwise Windows-1252, as
+/// programs older than UTF-8 write it.
+fn name_text(bytes: &[u8]) -> String {
+    match std::str::from_utf8(bytes) {
+        Ok(text) => text.to_string(),
+        Err(_) => encoding_rs::WINDOWS_1252
+            .decode_without_bom_handling(bytes)
+            .0
+            .into_owned(),
     }
 }
 
@@ -776,6 +785,22 @@ mod tests {
         assert_close(camera.position, [0.0, -20.0, 10.0], "camera position");
         assert_close(camera.target, [0.0, 20.0, -20.0], "camera target");
         assert_eq!(camera.lens, 35.0);
+    }
+
+    /// Accented names in the old ANSI code page: they were read as `T?r` with
+    /// a replacement character, so two of them could become one name.
+    #[test]
+    fn names_that_are_not_utf_8_keep_their_letters() {
+        let material = |name: &[u8]| chunk(0xAFFF, &chunk(0xA000, &[name, b"\0"].concat()));
+        let editor = [
+            material(b"T\xFCr"),
+            material(b"T\xF6r"),
+            material("Kapı".as_bytes()),
+        ]
+        .concat();
+        let scene = read(&chunk(0x4D4D, &chunk(0x3D3D, &editor))).expect("a 3D Studio file");
+        let names: Vec<&str> = scene.materials.iter().map(|m| m.name.as_str()).collect();
+        assert_eq!(names, ["Tür", "Tör", "Kapı"]);
     }
 
     #[test]

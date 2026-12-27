@@ -251,7 +251,16 @@ impl Doc {
                 let points = (0..=k)
                     .map(|n| place([v(c0 + 3 * n), v(c0 + 3 * n + 1), v(c0 + 3 * n + 2)]))
                     .collect();
-                EdgeCurve::Nurbs(NurbsCurve3::new(degree, points, knots, Some(weights))?)
+                let curve = NurbsCurve3::new(degree, points, knots, Some(weights))?;
+                // After the points come the parameters the curve starts and
+                // ends at, which may be a part of what its knots span.
+                let ((a, b), v0) = (curve.domain(), c0 + 3 * (k + 1));
+                let (from, to) = (v(v0), v(v0 + 1));
+                let whole = (from - a).abs().max((to - b).abs()) <= 1e-9 * (b - a);
+                let part = (!whole && p.len() > v0 + 1)
+                    .then(|| curve.segment(from, to))
+                    .flatten();
+                EdgeCurve::Nurbs(part.unwrap_or(curve))
             }
             _ => return None,
         })
@@ -1875,6 +1884,25 @@ mod tests {
         let exact = 250.0 * std::f64::consts::PI;
         let v = volume(&body);
         assert!((v - exact).abs() < exact * 0.01, "{v} != {exact}");
+    }
+
+    /// A spline curve may be a part of what its knots span: the file gives
+    /// the parameters it starts and ends at.
+    #[test]
+    fn a_spline_starts_and_ends_at_its_own_parameters() {
+        let ends = |from: &str, to: &str| {
+            let data = format!("1,1,0,0,1,0,0.,0.,8.,8.,1.,1.,0.,0.,0.,16.,0.,0.,{from},{to}");
+            let model = read(&small_file(&[(126, 0, 0, 0, &data)]), Some(1.0)).expect("a model");
+            let curve = &model.curves[0].0;
+            let (t0, t1) = curve.domain();
+            [curve.point_at_knot(t0)[0], curve.point_at_knot(t1)[0]]
+        };
+        assert_eq!(ends("0.", "8."), [0.0, 16.0]);
+        let [a, b] = ends("2.", "5.");
+        assert!((a - 4.0).abs() < 1e-9 && (b - 10.0).abs() < 1e-9, "{a} {b}");
+        // Parameters that make no sense leave the curve whole.
+        assert_eq!(ends("5.", "2."), [0.0, 16.0]);
+        assert_eq!(ends("0.", "0."), [0.0, 16.0]);
     }
 
     #[test]

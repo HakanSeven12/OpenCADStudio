@@ -813,6 +813,13 @@ impl Scene {
                 *stamp = epoch;
             }
         };
+        // An inactive view may miss more camera moves than the journal can
+        // hold. Its current world-space wires are still valid under their
+        // exact view key, just as on a view_masks_only_since hit. Never
+        // advance a set that still has real edits to replay.
+        for set in self.tessellation.resident_wire_sets.get_mut().values_mut() {
+            carry(&mut set.epoch);
+        }
         if let Some((stamp, _)) = self.raster_refresh.raster_sources.get_mut() {
             carry(stamp);
         }

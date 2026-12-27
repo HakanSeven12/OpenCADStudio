@@ -1838,6 +1838,7 @@ mod audit_entity_lifecycle;
 mod embed_picture;
 
 mod kernel_boolean_audits;
+mod solids_far_from_origin;
 
 #[test]
 fn audit_python_ole2frame_creation_rules_over_real_ipc() {
